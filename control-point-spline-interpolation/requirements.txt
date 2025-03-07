@@ -1,0 +1,7 @@
+numpy
+matplotlib
+PyQt5
+bokeh
+scipy>=1.7.0  # Required for B-spline interpolation and optimization
+watchdog  # Required for the development launcher
+geomdl>=5.3.1  # NURBS library for better B-spline operations
