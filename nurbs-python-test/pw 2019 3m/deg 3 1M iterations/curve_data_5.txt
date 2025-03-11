@@ -1,7 +1,7 @@
 Number of control points: 5
 Degree: 3
-Error: 0.027709974490178164
-Duration: 3.0419301986694336 seconds
+Error: 0.02770997449017816
+Duration: 5.282524824142456 seconds
 Control points:
   [1.0, 0.0]
   [0.8261822462081909, 0.07162051647901535]
