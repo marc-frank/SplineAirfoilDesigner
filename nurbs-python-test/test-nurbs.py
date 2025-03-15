@@ -3,6 +3,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 import time
 import math
+import os
 
 def mouse_wheel_zoom(canvas, ax):
     """Enable zooming with the mouse wheel."""
@@ -56,45 +57,15 @@ def load_airfoil_dat(filename):
                 continue
     return points
 
-def plot(evalpts, ctrlpts, pts, number_of_control_points, degree):
-    # Plot points together on the same graph
-    fig = plt.figure(figsize=(10, 8), dpi=96)
-    ax = fig.add_subplot(111)
+def plot(points, curve):
+    curve.delta = 0.0001
+    evalpts = np.array(curve.evalpts)
+    ctrlpts = np.array(curve.ctrlpts)
+    pts = np.array(points)
 
-    plt.plot(
-        evalpts[:, 0],
-        evalpts[:, 1],
-        color="black",
-        linestyle="-",
-        )
-    plt.plot(
-        ctrlpts[:, 0],
-        ctrlpts[:, 1],
-        color="grey",
-        alpha=0.5,
-        linestyle="--",
-        marker="o",
-        markersize=5
-        )
-    plt.plot(
-        pts[:, 0],
-        pts[:, 1],
-        linestyle="",
-        color="red",
-        marker="o",
-        markersize=2
-        )
+    point_to_curve_distances = operations.point_curve_distance_batch(obj=curve, points=points)
+    rms_error = math.sqrt(sum(d[0]**2 for d in point_to_curve_distances) / len(points))
     
-    plt.title(f"Number of Control Points = {number_of_control_points}, Degree = {degree}")
-    plt.axis('equal')
-    plt.tight_layout()
-    
-    # Apply mouse wheel zoom functionality
-    mouse_wheel_zoom(fig.canvas, ax)
-    
-    plt.show()
-
-def plot_dist(points, evalpts, ctrlpts, pts, number_of_control_points, degree, point_to_curve_distances, sample_size):
     # Plot points together on the same graph
     fig = plt.figure(figsize=(10, 8), dpi=96)
     ax = fig.add_subplot(111)
@@ -124,10 +95,10 @@ def plot_dist(points, evalpts, ctrlpts, pts, number_of_control_points, degree, p
         )
     
     # Plot distance vectors
-    for i, dist_info in enumerate(point_to_curve_distances):
+    for i, point_to_curve_distances in enumerate(point_to_curve_distances):
         # Extract original point and distance vector
         original_point = points[i]
-        closest_point = dist_info[2]
+        closest_point = point_to_curve_distances[2]
         
         # Draw a line from the original point to original point + vector
         plt.plot(
@@ -136,7 +107,7 @@ def plot_dist(points, evalpts, ctrlpts, pts, number_of_control_points, degree, p
             color='blue', alpha=0.7, linewidth=1
         )
     
-    plt.title(f"Number of Control Points = {number_of_control_points}, Degree = {degree}, Sample Size = {sample_size}")
+    plt.title(f"Number of Control Points = {curve.ctrlpts_size}, Degree = {curve.degree}, RMS Error = {rms_error}")
     plt.axis('equal')
     plt.tight_layout()
     
@@ -147,45 +118,9 @@ def plot_dist(points, evalpts, ctrlpts, pts, number_of_control_points, degree, p
 
 
 def main():
-    points = load_airfoil_dat("PW 2019 3m.dat")
-    # points = load_airfoil_dat("AG34.dat")
+    # points = load_airfoil_dat("PW 2019 3m.dat")
+    points = load_airfoil_dat("AG34.dat")
     # points = ((0, 0), (3, 4), (-1, 4), (-4, 0), (-4, -3))
-    control_points = (
-        [0.0, 0.0],
-        [6.517583847045898, 6.766287326812744],
-        [-4.994658470153809, 4.158315181732178],
-        [-4.0, -3.0]
-        )
-    
-    best_fit = (
-        [1.0, 0.0],
-        [0.9385011839391457, -0.0022787423105742606],
-        [0.6490673918999138, 0.033607468847924316],
-        [0.22794313119874582, 0.06488393675189222],
-        [0.03818701348274577, 0.041867261523820525],
-        [-0.03581993947611508, -0.023387722393763678],
-        [0.3217210477364791, -0.0265044255083151],
-        [0.6115718425073421, -0.015567233183303391],
-        [0.912762049860192, -0.005270067735746],
-        [1.0, 0.0],
-    )
-
-    knots = [0.0, 0.0, 0.0, 0.0, 0.15052706919411718, 0.3118087510207577, 0.46711890091313735, 0.523316403237668, 0.6811194475530173, 0.8430131818426216, 1.0, 1.0, 1.0, 1.0]
-
-    best_fit_curve = BSpline.Curve()
-    best_fit_curve.degree = 3
-    best_fit_curve.ctrlpts = best_fit
-    best_fit_curve.knotvector = knots
-    best_fit_curve.delta = 0.0001
-    best_fit_curve.evaluate()
-
-    plot(
-        np.array(best_fit_curve.evalpts),
-        np.array(best_fit_curve.ctrlpts),
-        np.array(points),
-        best_fit_curve.ctrlpts_size,
-        best_fit_curve.degree,
-        )
     
     degree = 3
     interpol_curve = fitting.interpolate_curve(points, degree=degree)
@@ -197,12 +132,12 @@ def main():
     point_to_curve_distances = []    
 
     for number_of_control_points in range(max(4, degree+1), interpol_curve.ctrlpts_size):
-            # degree = number_of_control_points - 1
-            degree = degree
+            degree = number_of_control_points - 1
+            # degree = degree
 
             # Do global curve approximation
             start_time = time.time()
-            curve = fitting.approximate_curve_by_distance(
+            curve = fitting.approximate_curve(
                 points=points,
                 degree=degree,
                 ctrlpts_size=number_of_control_points,
@@ -221,7 +156,10 @@ def main():
             pts = np.array(points)
                         
             # Save to a file - using number of control points in filename 
-            with open(f'curve_data_{number_of_control_points}.txt', 'w') as f:
+            path = './AG34 Bezier/geomdl approx/'
+            if not os.path.exists(path):
+                os.makedirs(path)
+            with open(f'{path}curve_data_{number_of_control_points}.txt', 'w') as f:
                 f.write(f"Number of control points: {number_of_control_points}\n")
                 f.write(f"Degree: {degree}\n")
                 f.write(f"Error: {rms_error}\n")
@@ -240,7 +178,7 @@ def main():
             print(str)
             
             # Plot the curve
-            # plot_dist(points, evalpts, ctrlpts, pts, number_of_control_points, degree, point_to_curve_distances, 250)
+            # plot(points, curve)
 
 if __name__ == '__main__':
     main()
