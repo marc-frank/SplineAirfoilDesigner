@@ -1,0 +1,13 @@
+Number of control points: 4
+Degree: 3
+Error: 0.2129243500156037
+Duration: 2.9736452102661133 seconds
+Control points:
+  [0.999609, 0.002248]
+  [0.25139, 0.092743]
+  [0.220741, 0.000529]
+  [1.000002, -1e-06]
+Knots:
+  [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]
+Weights:
+  None
