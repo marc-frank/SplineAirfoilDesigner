@@ -1,8 +1,127 @@
 from geomdl import BSpline, fitting, operations
 import numpy as np
 import matplotlib.pyplot as plt
+from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
+import tkinter as tk
+from tkinter import ttk
 import time
 import math
+import os
+import re
+
+def load_airfoil_dat(filename):
+    """
+    Load airfoil data from a .dat file
+    
+    Parameters:
+        filename (str): Path to the .dat file
+        
+    Returns:
+        list: List of [x, y] coordinates
+    """
+    with open(filename, 'r') as f:
+        # Skip the first line (header)
+        next(f)
+        # Read all data points
+        points = []
+        for line in f:
+            try:
+                values = line.strip().split()
+                if len(values) == 2:
+                    x, y = float(values[0]), float(values[1])
+                    points.append([x, y])
+            except ValueError:
+                continue
+    return points
+
+def get_available_optimizers(base_dir="./AG34/"):
+    """Get list of available optimizer folders"""
+    if not os.path.exists(base_dir):
+        print(f"Error: Directory '{base_dir}' does not exist")
+        return []
+    
+    return [f for f in os.listdir(base_dir) if os.path.isdir(os.path.join(base_dir, f))]
+
+def get_available_control_points(optimizer, base_dir="./AG34/"):
+    """Get list of available control point sizes for a given optimizer"""
+    optimizer_dir = os.path.join(base_dir, optimizer)
+    if not os.path.exists(optimizer_dir):
+        print(f"Error: Optimizer directory '{optimizer_dir}' does not exist")
+        return []
+    
+    ctrlpts_sizes = []
+    for file in os.listdir(optimizer_dir):
+        match = re.search(r'curve_data_(\d+)\.txt', file)
+        if match:
+            ctrlpts_sizes.append(int(match.group(1)))
+    
+    return sorted(ctrlpts_sizes)
+
+def load_curve_data(optimizer, ctrlpts_size, base_dir="./AG34/"):
+    """
+    Load control points and knot vector from curve data file
+    
+    Parameters:
+        optimizer (str): Name of the optimizer folder
+        ctrlpts_size (int): Number of control points
+        base_dir (str): Base directory path
+        
+    Returns:
+        tuple: (control_points, knot_vector, degree, error)
+    """
+    file_path = os.path.join(base_dir, optimizer, f"curve_data_{ctrlpts_size}.txt")
+    
+    if not os.path.exists(file_path):
+        print(f"Error: Curve data file '{file_path}' does not exist")
+        return None, None, None, None
+    
+    with open(file_path, 'r') as f:
+        content = f.read()
+    
+    # Extract degree
+    degree_match = re.search(r'Degree: (\d+)', content)
+    degree = int(degree_match.group(1)) if degree_match else 3
+    
+    # Extract error
+    error_match = re.search(r'Error: ([\d\.e\-]+)', content)
+    error = float(error_match.group(1)) if error_match else None
+    
+    # Extract control points
+    control_points = []
+    cp_section = re.search(r'Control points:(.*?)Knots:', content, re.DOTALL)
+    if cp_section:
+        cp_lines = cp_section.group(1).strip().split('\n')
+        for line in cp_lines:
+            line = line.strip()
+            if not line or not (line.startswith('[') or line.startswith('  [')):
+                continue
+            try:
+                # Extract numbers from [x, y] format
+                coords = line.strip('[]').split(',')
+                if len(coords) == 2:
+                    x, y = float(coords[0]), float(coords[1])
+                    control_points.append([x, y])
+            except (ValueError, IndexError):
+                continue
+    
+    # Extract knot vector
+    knot_vector = []
+    knot_section = re.search(r'Knots:(.*?)Weights:', content, re.DOTALL)
+    if knot_section:
+        knot_lines = knot_section.group(1).strip().split('\n')
+        for line in knot_lines:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                # Extract numbers from the line
+                for val in line.strip('[]').replace(',', ' ').split():
+                    if val:
+                        knot_vector.append(float(val))
+            except ValueError:
+                continue
+    
+    return control_points, knot_vector, degree, error
 
 def mouse_wheel_zoom(canvas, ax):
     """Enable zooming with the mouse wheel."""
@@ -31,144 +150,169 @@ def mouse_wheel_zoom(canvas, ax):
         
     canvas.mpl_connect('scroll_event', zoom_function)
 
-def load_airfoil_dat(filename):
-    """
-    Load airfoil data from a .dat file
-    
-    Parameters:
-        filename (str): Path to the .dat file
+class CurvePlotterApp:
+    def __init__(self, root):
+        self.root = root
+        self.root.title("NURBS Curve Plotter")
+        self.root.geometry("1000x700")  # Set window size
         
-    Returns:
-        list: List of [x, y] coordinates
-    """
-    with open(filename, 'r') as f:
-        # Skip the first line (header)
-        next(f)
-        # Read all data points
-        points = []
-        for line in f:
-            try:
-                values = line.strip().split()
-                if len(values) == 2:
-                    x, y = float(values[0]), float(values[1])
-                    points.append([x, y])
-            except ValueError:
-                continue
-    return points
-
-def plot(points, curve):
-    curve.delta = 0.0001
-    evalpts = np.array(curve.evalpts)
-    ctrlpts = np.array(curve.ctrlpts)
-    pts = np.array(points)
-
-    point_to_curve_distances = operations.point_curve_distance_batch(obj=curve, points=points)
-    rms_error = math.sqrt(sum(d[0]**2 for d in point_to_curve_distances) / len(points))
-    
-    # Plot points together on the same graph
-    fig = plt.figure(figsize=(10, 8), dpi=96)
-    ax = fig.add_subplot(111)
-
-    plt.plot(
-        evalpts[:, 0],
-        evalpts[:, 1],
-        color="black",
-        linestyle="-",
-        )
-    plt.plot(
-        ctrlpts[:, 0],
-        ctrlpts[:, 1],
-        color="grey",
-        alpha=0.5,
-        linestyle="--",
-        marker="o",
-        markersize=5
-        )
-    plt.plot(
-        pts[:, 0],
-        pts[:, 1],
-        linestyle="",
-        color="red",
-        marker="o",
-        markersize=2
-        )
-    
-    # Plot distance vectors
-    for i, point_to_curve_distances in enumerate(point_to_curve_distances):
-        # Extract original point and distance vector
-        original_point = points[i]
-        closest_point = point_to_curve_distances[2]
+        # Load airfoil data points
+        self.points = load_airfoil_dat("AG34.dat")
         
-        # Draw a line from the original point to original point + vector
-        plt.plot(
-            [original_point[0], closest_point[0]],
-            [original_point[1], closest_point[1]],
-            color='blue', alpha=0.7, linewidth=1
+        # Create the main frame
+        self.main_frame = ttk.Frame(self.root, padding=10)
+        self.main_frame.pack(fill=tk.BOTH, expand=True)
+        
+        # Create the control frame
+        self.control_frame = ttk.Frame(self.main_frame)
+        self.control_frame.pack(side=tk.TOP, fill=tk.X, pady=5)
+        
+        # Create the plot frame
+        self.plot_frame = ttk.Frame(self.main_frame)
+        self.plot_frame.pack(side=tk.BOTTOM, fill=tk.BOTH, expand=True)
+        
+        # Get available optimizers
+        self.optimizers = get_available_optimizers()
+        if not self.optimizers:
+            ttk.Label(self.control_frame, text="No optimizer folders found.").pack()
+            return
+        
+        # Create optimizer combobox
+        ttk.Label(self.control_frame, text="Optimizer:").pack(side=tk.LEFT, padx=5)
+        self.optimizer_var = tk.StringVar()
+        self.optimizer_combobox = ttk.Combobox(
+            self.control_frame, 
+            textvariable=self.optimizer_var,
+            values=self.optimizers,
+            state="readonly",
+            width=20
         )
+        self.optimizer_combobox.pack(side=tk.LEFT, padx=5)
+        self.optimizer_combobox.current(0)  # Set default to first optimizer
+        
+        # Create control points combobox
+        ttk.Label(self.control_frame, text="Control Points:").pack(side=tk.LEFT, padx=5)
+        self.ctrlpts_var = tk.StringVar()
+        self.ctrlpts_combobox = ttk.Combobox(
+            self.control_frame,
+            textvariable=self.ctrlpts_var,
+            state="readonly",
+            width=10
+        )
+        self.ctrlpts_combobox.pack(side=tk.LEFT, padx=5)
+        
+        # Create plot button
+        self.plot_button = ttk.Button(
+            self.control_frame,
+            text="Plot",
+            command=self.update_plot
+        )
+        self.plot_button.pack(side=tk.LEFT, padx=20)
+        
+        # Add checkbox for showing distance vectors
+        self.show_vectors_var = tk.BooleanVar(value=False)
+        self.show_vectors_checkbox = ttk.Checkbutton(
+            self.control_frame,
+            text="Show Distance Vectors",
+            variable=self.show_vectors_var,
+            command=self.update_plot
+        )
+        self.show_vectors_checkbox.pack(side=tk.LEFT, padx=5)
+        
+        # Set up the matplotlib figure
+        self.fig = plt.Figure(figsize=(9, 6), dpi=100)
+        self.ax = self.fig.add_subplot(111)
+        
+        # Embed the matplotlib figure in the tkinter window
+        self.canvas = FigureCanvasTkAgg(self.fig, self.plot_frame)
+        self.canvas.get_tk_widget().pack(fill=tk.BOTH, expand=True)
+        
+        # Enable mouse wheel zooming
+        mouse_wheel_zoom(self.canvas, self.ax)
+        
+        # Bind the combobox changes
+        self.optimizer_combobox.bind("<<ComboboxSelected>>", self.on_optimizer_changed)
+        
+        # Initialize control points dropdown
+        self.update_ctrlpts_combobox()
+        
+        # Initial plot
+        self.update_plot()
     
-    plt.title(f"Number of Control Points = {curve.ctrlpts_size}, Degree = {curve.degree}, RMS Error = {rms_error}")
-    plt.axis('equal')
-    plt.tight_layout()
+    def update_ctrlpts_combobox(self):
+        """Update the control points dropdown based on the selected optimizer"""
+        optimizer = self.optimizer_var.get()
+        ctrlpts_sizes = get_available_control_points(optimizer)
+        
+        self.ctrlpts_combobox["values"] = ctrlpts_sizes
+        if ctrlpts_sizes:
+            self.ctrlpts_combobox.current(0)  # Set to first value
     
-    # Apply mouse wheel zoom functionality
-    mouse_wheel_zoom(fig.canvas, ax)
+    def on_optimizer_changed(self, event):
+        """Handler for optimizer combobox selection change"""
+        self.update_ctrlpts_combobox()
     
-    plt.show()
+    def update_plot(self):
+        """Update the plot with current selections"""
+        optimizer = self.optimizer_var.get()
+        ctrlpts_size = int(self.ctrlpts_var.get())
+        
+        # Clear the current plot
+        self.ax.clear()
+        
+        # Load curve data
+        control_points, knot_vector, degree, error = load_curve_data(optimizer, ctrlpts_size)
+        
+        if not control_points or not knot_vector:
+            self.ax.text(0.5, 0.5, f"Error loading curve data for {optimizer}, {ctrlpts_size} control points", 
+                   ha='center', va='center')
+            self.canvas.draw()
+            return
+        
+        # Create B-spline curve
+        curve = BSpline.Curve()
+        curve.degree = degree
+        curve.ctrlpts = control_points
+        curve.knotvector = knot_vector
+        curve.delta = 0.0001
+        curve.evaluate()
+        
+        # Convert to NumPy arrays for plotting
+        evalpts = np.array(curve.evalpts)
+        ctrlpts = np.array(curve.ctrlpts)
+        pts = np.array(self.points)
+        
+        # Calculate error
+        point_to_curve_distances = operations.point_curve_distance_batch(obj=curve, points=self.points)
+        rms_error = math.sqrt(sum(d[0]**2 for d in point_to_curve_distances) / len(self.points))
+        
+        # Plot the data
+        self.ax.plot(evalpts[:, 0], evalpts[:, 1], color="black", linestyle="-")
+        self.ax.plot(ctrlpts[:, 0], ctrlpts[:, 1], color="grey", alpha=0.5, linestyle="--", marker="o", markersize=5)
+        self.ax.plot(pts[:, 0], pts[:, 1], linestyle="", color="red", marker="o", markersize=2)
+        
+        # Plot distance vectors if enabled
+        if self.show_vectors_var.get():
+            for i, distance_data in enumerate(point_to_curve_distances):
+                original_point = self.points[i]
+                closest_point = distance_data[2]
+                self.ax.plot(
+                    [original_point[0], closest_point[0]],
+                    [original_point[1], closest_point[1]],
+                    color='blue', alpha=0.5, linewidth=0.5
+                )
+        
+        # Set title and formatting
+        self.ax.set_title(f"Optimizer: {optimizer}, Control Points: {ctrlpts_size}, Degree: {degree}, Error: {rms_error:.8f}")
+        self.ax.axis('equal')
 
+        # Refresh the canvas
+        self.canvas.draw()
 
 def main():
-    points = load_airfoil_dat("PW 2019 3m.dat")
-    # points = load_airfoil_dat("AG34.dat")
-    # points = ((0, 0), (3, 4), (-1, 4), (-4, 0), (-4, -3))
-    
-    control_points = (
-        [1.0, 0.0],
-        [0.9824280594058405, -0.00019596810132171765],
-        [0.9407000026871096, 0.0008683888991625392],
-        [0.8746025170721051, 0.0067244087125488934],
-        [0.8015885838458314, 0.014119389820750167],
-        [0.7281772880022115, 0.0220597668241165],
-        [0.6548407584152687, 0.029650188575156704],
-        [0.5815517394231781, 0.03652025351400055],
-        [0.508165012405751, 0.042739753956080095],
-        [0.4347407181400429, 0.04809211146472421],
-        [0.36132353652646054, 0.05235930944091482],
-        [0.28835322012081344, 0.054783011216326644],
-        [0.21590623268096892, 0.05493849377955364],
-        [0.145440932428518, 0.051444041682320515],
-        [0.07967876520747305, 0.04309811587390853],
-        [0.031710017545182795, 0.029037535960949136],
-        [0.004403475008493682, 0.01233300691907029],
-        [-0.002396780977287696, -0.002999455897326005],
-        [0.02128350216236883, -0.013524282102033783],
-        [0.06215875179468473, -0.0191977226179151],
-        [0.1255817584626993, -0.023138872249789742],
-        [0.1975465745576494, -0.024446543391193877],
-        [0.27130207008104795, -0.024484905747626583],
-        [0.34498709773440306, -0.02348983932660818],
-        [0.41894921039426913, -0.021851608733699793],
-        [0.492874582365818, -0.019770837032226457],
-        [0.5668515213909748, -0.017432914426325913],
-        [0.6407005353179541, -0.01485691312978073],
-        [0.714580919784555, -0.012170047598723926],
-        [0.7885558101650925, -0.009390089141350366],
-        [0.8626610602877072, -0.006508652394777464],
-        [0.9331703763018039, -0.0037033848748394484],
-        [0.9789395909517435, -0.0013672948675798762],
-        [1.0, 0.0],
-    )
+    root = tk.Tk()
+    app = CurvePlotterApp(root)
+    root.mainloop()
 
-    knots = [0.0, 0.0, 0.0, 0.0, 0.02606696505108751, 0.061876766836557, 0.09840621666750435, 0.1349287757531162, 0.17140238568646898, 0.20776573164107764, 0.24412078611887583, 0.2806340769137971, 0.3169888470559189, 0.353153020151855, 0.3890104842725569, 0.42426224579997496, 0.45807096705892214, 0.48663483791691886, 0.49889410002122436, 0.5036159632730848, 0.5099753474327501, 0.5320459562046835, 0.5668502806364962, 0.6029803601352626, 0.6394256582861306, 0.6759302614455223, 0.7124545949441867, 0.7490717287195438, 0.7856758779873454, 0.8222145693282277, 0.8586933955392018, 0.8953287869910075, 0.9320240067481429, 0.9686956676670387, 1.0, 1.0, 1.0, 1.0]
-
-    best_fit_curve = BSpline.Curve()
-    best_fit_curve.degree = 3
-    best_fit_curve.ctrlpts = control_points
-    best_fit_curve.knotvector = knots
-    best_fit_curve.delta = 0.0001
-    best_fit_curve.evaluate()
-
-    plot(points, best_fit_curve)
-    
 if __name__ == "__main__":
     main()
-    
