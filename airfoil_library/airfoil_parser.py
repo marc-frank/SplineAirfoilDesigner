@@ -12,11 +12,16 @@ def get_precision(s_val):
 def parse_airfoil_data(filepath):
     """
     Parses an airfoil data file, automatically detecting the format.
-    Handles Selig and Lednicer formats (even with a name line).
+    Handles Selig and Lednicer formats (even with a name line) and comments.
     Returns the airfoil name (from filename), coordinates, and max coordinate precision.
     """
+    lines = []
     with open(filepath, 'r', encoding='utf-8', errors='ignore') as f:
-        lines = [line.strip() for line in f.readlines() if line.strip()]
+        for line in f:
+            # Remove comments and strip whitespace
+            line_content = line.split('#', 1)[0].strip()
+            if line_content:
+                lines.append(line_content)
 
     if not lines:
         return None, None, 0
