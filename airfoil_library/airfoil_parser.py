@@ -9,10 +9,28 @@ def get_precision(s_val):
             return len(s_val.split('.')[1])
     return 0
 
+def normalize_coords(coords):
+    """Checks if coords are scaled 0-100 and normalizes them to 0-1."""
+    if not coords:
+        return coords
+    
+    # Find the maximum absolute coordinate value
+    max_val = 0
+    for x, y in coords:
+        max_val = max(max_val, abs(x), abs(y))
+        
+    # If max_val is > 1.1, assume it's scaled 0-100 and normalize.
+    # The 1.1 threshold allows for minor floating point inaccuracies
+    # in 0-1 scaled data that might slightly exceed 1.0.
+    if max_val > 1.1:
+        return [(x / 100.0, y / 100.0) for x, y in coords]
+    
+    return coords
+
 def parse_airfoil_data(filepath):
     """
     Parses an airfoil data file, automatically detecting the format.
-    Handles Selig and Lednicer formats (even with a name line) and comments.
+    Handles Selig and Lednicer formats, comments, and 0-100 scaling.
     Returns the airfoil name (from filename), coordinates, and max coordinate precision.
     """
     lines = []
@@ -67,6 +85,7 @@ def parse_airfoil_data(filepath):
 
         if upper_coords and lower_coords:
             coords = list(reversed(upper_coords)) + lower_coords[1:]
+            coords = normalize_coords(coords)
             return name, coords, max_precision
 
     # --- Assume Selig Format if Lednicer detection fails ---
@@ -98,4 +117,5 @@ def parse_airfoil_data(filepath):
     if not coords:
         return None, None, 0
 
+    coords = normalize_coords(coords)
     return name, coords, max_precision
