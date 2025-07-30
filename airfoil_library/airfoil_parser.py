@@ -119,7 +119,11 @@ def parse_airfoil_data(filepath):
             parts = line.split()
             if len(parts) >= 2:
                 x_str, y_str = parts[0], parts[1]
-                coords.append((float(x_str), float(y_str)))
+                # Clean strings by removing parentheses before float conversion
+                x_str_clean = x_str.strip().strip('()')
+                y_str_clean = y_str.strip().strip('()')
+                
+                coords.append((float(x_str_clean), float(y_str_clean)))
                 precision = max(get_precision(x_str), get_precision(y_str))
                 max_precision = max(max_precision, precision)
         except (ValueError, IndexError):
