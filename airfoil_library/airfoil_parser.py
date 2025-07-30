@@ -21,11 +21,15 @@ def normalize_coords(coords):
     if not coords or len(coords) < 3:
         return coords
 
-    # Preliminary check for 0-100 scaling
+    # Preliminary check for 0-100 scaling and anomalous points
     large_coord_threshold = 2.0
     large_point_count = sum(1 for x, y in coords if abs(x) > large_coord_threshold or abs(y) > large_coord_threshold)
     if large_point_count > len(coords) / 2:
         coords = [(x / 100.0, y / 100.0) for x, y in coords]
+    elif large_point_count > 0:
+        # Filter out a few anomalous large points if data is mostly 0-1 scaled
+        coords = [(x, y) for x, y in coords if abs(x) <= large_coord_threshold and abs(y) <= large_coord_threshold]
+
 
     # 1. Find trailing edge (TE) center
     p_start = coords[0]
