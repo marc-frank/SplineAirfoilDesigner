@@ -1,4 +1,5 @@
 import os
+import math
 
 def get_precision(s_val):
     """Helper to find number of decimal places in a string."""
@@ -11,27 +12,67 @@ def get_precision(s_val):
 
 def normalize_coords(coords):
     """
-    Checks if coords are scaled 0-100 and normalizes them to 0-1.
-    Also filters out single-point anomalies in 0-1 scaled data.
+    Normalizes airfoil coordinates.
+    1. Handles 0-100 scaling.
+    2. Finds TE by averaging the first and last points.
+    3. Finds LE as the point furthest from the TE center.
+    4. Translates, rotates, and scales coordinates to place LE at (0,0) and TE at (1,0).
     """
-    if not coords:
+    if not coords or len(coords) < 3:
         return coords
 
-    large_coord_threshold = 2.0 # Values above this are considered "large"
-    large_point_count = 0
-    for x, y in coords:
-        if abs(x) > large_coord_threshold or abs(y) > large_coord_threshold:
-            large_point_count += 1
-
-    # If a significant portion of points are "large", assume 0-100 scaling.
+    # Preliminary check for 0-100 scaling
+    large_coord_threshold = 2.0
+    large_point_count = sum(1 for x, y in coords if abs(x) > large_coord_threshold or abs(y) > large_coord_threshold)
     if large_point_count > len(coords) / 2:
-        return [(x / 100.0, y / 100.0) for x, y in coords]
-    # Otherwise, assume 0-1 scaling and filter out the few anomalous large points.
-    elif large_point_count > 0:
-        return [(x, y) for x, y in coords if abs(x) <= large_coord_threshold and abs(y) <= large_coord_threshold]
+        coords = [(x / 100.0, y / 100.0) for x, y in coords]
 
-    # If no large points, return original coordinates
-    return coords
+    # 1. Find trailing edge (TE) center
+    p_start = coords[0]
+    p_end = coords[-1]
+    te_center = ((p_start[0] + p_end[0]) / 2.0, (p_start[1] + p_end[1]) / 2.0)
+
+    # 2. Find leading edge (LE)
+    max_dist_sq = -1
+    le_candidates = []
+    for p in coords:
+        dist_sq = (p[0] - te_center[0])**2 + (p[1] - te_center[1])**2
+        if dist_sq > max_dist_sq:
+            max_dist_sq = dist_sq
+            le_candidates = [p]
+        elif dist_sq == max_dist_sq:
+            le_candidates.append(p)
+
+    # If multiple points are at max distance, average them for the LE
+    if len(le_candidates) > 1:
+        le_x = sum(p[0] for p in le_candidates) / len(le_candidates)
+        le_y = sum(p[1] for p in le_candidates) / len(le_candidates)
+        le = (le_x, le_y)
+    else:
+        le = le_candidates[0]
+
+    # 3. Calculate chord length and angle for transformation
+    chord_length = math.sqrt((te_center[0] - le[0])**2 + (te_center[1] - le[1])**2)
+    if chord_length < 1e-6: # Avoid division by zero for degenerate cases
+        return coords 
+
+    # Angle of the chord relative to the x-axis
+    angle = math.atan2(te_center[1] - le[1], te_center[0] - le[0])
+    cos_angle = math.cos(-angle)
+    sin_angle = math.sin(-angle)
+
+    # 4. Translate, rotate, and scale all points
+    normalized_coords = []
+    for x, y in coords:
+        # Translate to move LE to origin
+        tx, ty = x - le[0], y - le[1]
+        # Rotate to align chord with x-axis
+        rx = tx * cos_angle - ty * sin_angle
+        ry = tx * sin_angle + ty * cos_angle
+        # Scale by chord length
+        normalized_coords.append((rx / chord_length, ry / chord_length))
+
+    return normalized_coords
 
 def parse_airfoil_data(filepath):
     """
