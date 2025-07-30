@@ -10,6 +10,42 @@ def get_precision(s_val):
             return len(s_val.split('.')[1])
     return 0
 
+def filter_coordinate_outliers(coords, threshold_factor=5.0):
+    """
+    Filters out significant outliers from a list of coordinates.
+    An outlier is a point that is unusually far from the median of the points.
+    """
+    if not coords or len(coords) < 4:
+        return coords
+
+    # Find the median point (approximated by the point at the median index)
+    # This is a simple but effective way to find a central point robust to outliers
+    sorted_by_x = sorted(coords)
+    median_point = sorted_by_x[len(sorted_by_x) // 2]
+
+    # Calculate distances from the median point
+    distances = [math.sqrt((p[0] - median_point[0])**2 + (p[1] - median_point[1])**2) for p in coords]
+    
+    # Use Interquartile Range (IQR) to find a robust measure of spread
+    sorted_distances = sorted(distances)
+    q1 = sorted_distances[len(sorted_distances) // 4]
+    q3 = sorted_distances[3 * len(sorted_distances) // 4]
+    iqr = q3 - q1
+    
+    # Define a distance threshold to identify outliers
+    # Points far beyond the typical spread are considered outliers
+    distance_threshold = q3 + threshold_factor * iqr
+    
+    # Filter out the outliers
+    filtered_coords = [p for i, p in enumerate(coords) if distances[i] <= distance_threshold]
+    
+    # As a final sanity check, if filtering removes too many points, return original
+    if len(filtered_coords) < len(coords) * 0.8:
+        return coords
+        
+    return filtered_coords
+
+
 def normalize_coords(coords):
     """
     Normalizes airfoil coordinates.
@@ -21,15 +57,11 @@ def normalize_coords(coords):
     if not coords or len(coords) < 3:
         return coords
 
-    # Preliminary check for 0-100 scaling and anomalous points
+    # Preliminary check for 0-100 scaling
     large_coord_threshold = 2.0
     large_point_count = sum(1 for x, y in coords if abs(x) > large_coord_threshold or abs(y) > large_coord_threshold)
     if large_point_count > len(coords) / 2:
         coords = [(x / 100.0, y / 100.0) for x, y in coords]
-    elif large_point_count > 0:
-        # Filter out a few anomalous large points if data is mostly 0-1 scaled
-        coords = [(x, y) for x, y in coords if abs(x) <= large_coord_threshold and abs(y) <= large_coord_threshold]
-
 
     # 1. Find trailing edge (TE) center
     p_start = coords[0]
@@ -146,6 +178,7 @@ def parse_airfoil_data(filepath):
 
         if upper_coords and lower_coords:
             coords = list(reversed(upper_coords)) + lower_coords[1:]
+            coords = filter_coordinate_outliers(coords)
             coords = normalize_coords(coords)
             return filename_name, content_name, coords, max_precision
 
@@ -185,5 +218,6 @@ def parse_airfoil_data(filepath):
     if not coords:
         return None, None, None, 0
 
+    coords = filter_coordinate_outliers(coords)
     coords = normalize_coords(coords)
     return filename_name, content_name, coords, max_precision
