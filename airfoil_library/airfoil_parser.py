@@ -10,21 +10,27 @@ def get_precision(s_val):
     return 0
 
 def normalize_coords(coords):
-    """Checks if coords are scaled 0-100 and normalizes them to 0-1."""
+    """
+    Checks if coords are scaled 0-100 and normalizes them to 0-1.
+    Also filters out single-point anomalies in 0-1 scaled data.
+    """
     if not coords:
         return coords
-    
-    # Find the maximum absolute coordinate value
-    max_val = 0
-    for x, y in coords:
-        max_val = max(max_val, abs(x), abs(y))
 
-    # If max_val is > 90, assume it's scaled 0-100 and normalize.
-    # The 90 threshold allows for minor floating point inaccuracies
-    # in 0-1 scaled data that might slightly exceed 1.0.
-    if max_val > 90:
+    large_coord_threshold = 2.0 # Values above this are considered "large"
+    large_point_count = 0
+    for x, y in coords:
+        if abs(x) > large_coord_threshold or abs(y) > large_coord_threshold:
+            large_point_count += 1
+
+    # If a significant portion of points are "large", assume 0-100 scaling.
+    if large_point_count > len(coords) / 2:
         return [(x / 100.0, y / 100.0) for x, y in coords]
-    
+    # Otherwise, assume 0-1 scaling and filter out the few anomalous large points.
+    elif large_point_count > 0:
+        return [(x, y) for x, y in coords if abs(x) <= large_coord_threshold and abs(y) <= large_coord_threshold]
+
+    # If no large points, return original coordinates
     return coords
 
 def parse_airfoil_data(filepath):
@@ -124,11 +130,6 @@ def parse_airfoil_data(filepath):
                 y_str_clean = y_str.strip().strip('()')
                 
                 x_val, y_val = float(x_str_clean), float(y_str_clean)
-
-                # For Selig format, x should be in the [0, 1] range.
-                # Filter out anomalous points like the "100.0 0.0" example.
-                if not (0 <= x_val <= 1.1): # Allow some tolerance
-                    continue
 
                 coords.append((x_val, y_val))
                 precision = max(get_precision(x_str), get_precision(y_str))
