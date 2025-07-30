@@ -62,6 +62,15 @@ def parse_airfoil_data(filepath):
                 if len(lines) - (i + 1) >= n_upper_cand + n_lower_cand > 0:
                     n_upper, n_lower = n_upper_cand, n_lower_cand
                     header_line_index = i
+                    # If there's a line before the header, it's likely the name
+                    if i > 0:
+                        try:
+                            # Check if the previous line is NOT coordinates
+                            prev_line_parts = lines[i-1].split()
+                            if len(prev_line_parts) < 2 or not all(c.isdigit() or c in '.-+eE' for c in prev_line_parts[0]):
+                                content_name = lines[i-1].strip()
+                        except (ValueError, IndexError):
+                             content_name = lines[i-1].strip()
                     break
         except (ValueError, IndexError):
             continue
