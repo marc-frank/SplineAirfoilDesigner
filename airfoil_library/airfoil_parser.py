@@ -18,11 +18,11 @@ def normalize_coords(coords):
     max_val = 0
     for x, y in coords:
         max_val = max(max_val, abs(x), abs(y))
-        
-    # If max_val is > 1.1, assume it's scaled 0-100 and normalize.
-    # The 1.1 threshold allows for minor floating point inaccuracies
+
+    # If max_val is > 90, assume it's scaled 0-100 and normalize.
+    # The 90 threshold allows for minor floating point inaccuracies
     # in 0-1 scaled data that might slightly exceed 1.0.
-    if max_val > 1.1:
+    if max_val > 90:
         return [(x / 100.0, y / 100.0) for x, y in coords]
     
     return coords
@@ -31,7 +31,7 @@ def parse_airfoil_data(filepath):
     """
     Parses an airfoil data file, automatically detecting the format.
     Handles Selig and Lednicer formats, comments, and 0-100 scaling.
-    Returns the airfoil name (from filename), coordinates, and max coordinate precision.
+    Returns the airfoil name from filename, name from content, coordinates, and max precision.
     """
     lines = []
     with open(filepath, 'r', encoding='utf-8', errors='ignore') as f:
@@ -42,9 +42,10 @@ def parse_airfoil_data(filepath):
                 lines.append(line_content)
 
     if not lines:
-        return None, None, 0
+        return None, None, None, 0
 
-    name = os.path.splitext(os.path.basename(filepath))[0]
+    filename_name = os.path.splitext(os.path.basename(filepath))[0]
+    content_name = filename_name # Default to filename if no name is in the file
     max_precision = 0
 
     # --- Format Detection: Try Lednicer first (more specific format) ---
@@ -86,7 +87,7 @@ def parse_airfoil_data(filepath):
         if upper_coords and lower_coords:
             coords = list(reversed(upper_coords)) + lower_coords[1:]
             coords = normalize_coords(coords)
-            return name, coords, max_precision
+            return filename_name, content_name, coords, max_precision
 
     # --- Assume Selig Format if Lednicer detection fails ---
     data_lines = lines
@@ -100,6 +101,7 @@ def parse_airfoil_data(filepath):
             data_lines = lines
     except (ValueError, IndexError):
         # First line is a name, so data starts from the second line
+        content_name = lines[0].strip()
         data_lines = lines[1:]
 
     coords = []
@@ -115,7 +117,7 @@ def parse_airfoil_data(filepath):
             continue # Skip malformed coordinate lines
     
     if not coords:
-        return None, None, 0
+        return None, None, None, 0
 
     coords = normalize_coords(coords)
-    return name, coords, max_precision
+    return filename_name, content_name, coords, max_precision
