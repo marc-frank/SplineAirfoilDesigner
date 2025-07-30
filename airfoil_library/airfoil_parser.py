@@ -123,7 +123,14 @@ def parse_airfoil_data(filepath):
                 x_str_clean = x_str.strip().strip('()')
                 y_str_clean = y_str.strip().strip('()')
                 
-                coords.append((float(x_str_clean), float(y_str_clean)))
+                x_val, y_val = float(x_str_clean), float(y_str_clean)
+
+                # For Selig format, x should be in the [0, 1] range.
+                # Filter out anomalous points like the "100.0 0.0" example.
+                if not (0 <= x_val <= 1.1): # Allow some tolerance
+                    continue
+
+                coords.append((x_val, y_val))
                 precision = max(get_precision(x_str), get_precision(y_str))
                 max_precision = max(max_precision, precision)
         except (ValueError, IndexError):
