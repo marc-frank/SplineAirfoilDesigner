@@ -207,20 +207,28 @@ def _ctrlpts_from_vars(mode, flat_vars, up_coords, lo_coords, degree, n_ctrl):
 	return ctrl_u, ctrl_l
 
 def _objective_two_splines(flat_vars, up_coords, lo_coords, t_up, t_lo, degree, n_ctrl, mode):
-	# Build curves from variables deterministically per mode and return pure data error
+	# Vectorized objective: build curves then compute average L2 error over both sides
 	try:
 		ctrl_u, ctrl_l = _ctrlpts_from_vars(mode, flat_vars, up_coords, lo_coords, degree, n_ctrl)
 		curve_u = _build_curve(degree, ctrl_u)
 		curve_l = _build_curve(degree, ctrl_l)
-		err_sum = 0.0
-		for (x_i, y_i), t in zip(up_coords, t_up):
-			sx, sy = curve_u.evaluate_single(t)[:2]
-			err_sum += math.hypot(sx - x_i, sy - y_i)
-		for (x_i, y_i), t in zip(lo_coords, t_lo):
-			sx, sy = curve_l.evaluate_single(t)[:2]
-			err_sum += math.hypot(sx - x_i, sy - y_i)
-		n_pts = max(1, len(up_coords) + len(lo_coords))
-		return err_sum / n_pts
+
+		# Upper
+		tu = np.asarray(t_up, dtype=float)
+		sux, suy = curve_u.evaluate_vector(tu)
+		up_arr = np.asarray(up_coords, dtype=float)
+		ux = up_arr[:, 0]; uy = up_arr[:, 1]
+		err_u = np.hypot(sux - ux, suy - uy)
+
+		# Lower
+		tl = np.asarray(t_lo, dtype=float)
+		slx, sly = curve_l.evaluate_vector(tl)
+		lo_arr = np.asarray(lo_coords, dtype=float)
+		lx = lo_arr[:, 0]; ly = lo_arr[:, 1]
+		err_l = np.hypot(slx - lx, sly - ly)
+
+		n_pts = max(1, err_u.size + err_l.size)
+		return float((err_u.sum() + err_l.sum()) / n_pts)
 	except Exception:
 		return 1e6
 
@@ -250,6 +258,10 @@ class MainWindow(QMainWindow):
 		# store split coords
 		self.upper_coords = None
 		self.lower_coords = None
+		# fitting state
+		self._is_fitting = False
+		self._cancel = False
+		self._iter_count = 0
 
 	def _build_ui(self):
 		splitter = QSplitter(Qt.Orientation.Horizontal, self)
@@ -301,6 +313,12 @@ class MainWindow(QMainWindow):
 		self.fit_btn.clicked.connect(self._fit_spline)
 		left_layout.addWidget(self.fit_btn)
 
+		# Cancel button
+		self.cancel_btn = QPushButton("Cancel", left_panel)
+		self.cancel_btn.setEnabled(False)
+		self.cancel_btn.clicked.connect(self._cancel_fit)
+		left_layout.addWidget(self.cancel_btn)
+
 		left_layout.addStretch()
 
 		# Right: two stacked plots (airfoil + live loss)
@@ -342,7 +360,19 @@ class MainWindow(QMainWindow):
 		self.combo_cont.currentIndexChanged.connect(self._update_ctrl_minimum)
 		self._update_ctrl_minimum()
 
-	# Compute the minimum control points from degree and LE continuity
+	def _set_fitting_ui(self, fitting: bool):
+		self._is_fitting = fitting
+		self.fit_btn.setEnabled(not fitting)
+		self.cancel_btn.setEnabled(fitting)
+		self.open_btn.setEnabled(not fitting)
+		self.spin_degree.setEnabled(not fitting)
+		self.spin_ctrl.setEnabled(not fitting)
+		self.combo_cont.setEnabled(not fitting)
+
+	def _cancel_fit(self):
+		self._cancel = True
+		self.statusBar().showMessage("Cancelling optimization...")
+
 	def _update_ctrl_minimum(self):
 		try:
 			degree = int(self.spin_degree.value())
@@ -430,6 +460,8 @@ class MainWindow(QMainWindow):
 		self._eval_count = 0
 		# Clean previous items to avoid duplicates
 		self.loss_plot.clear()
+		# ensure log mode after clear
+		self.loss_plot.getPlotItem().setLogMode(x=False, y=True)
 		self.loss_curve = self.loss_plot.plot([], [], pen=None, symbol='o', symbolSize=5, symbolBrush=(100, 200, 255), symbolPen=None)
 
 	# Compute normalized piecewise-linear parameter t per point
@@ -551,41 +583,53 @@ class MainWindow(QMainWindow):
 
 		# Single optimizer invocation with workers = -1
 		self.statusBar().showMessage(f"Fitting two-segment spline (workers=-1, {mode} at LE)...")
+		self._cancel = False
+		self._iter_count = 0
+		self._set_fitting_ui(True)
 
 		def iter_callback(xk, convergence):
+			# Early cancel
+			if self._cancel:
+				return True
 			val = _objective_two_splines(xk, up_coords, lo_coords, t_up, t_lo, degree, n_ctrl, mode)
 			self._eval_count += 1
+			self._iter_count += 1
 			self.loss_x.append(self._eval_count)
 			self.loss_y.append(max(val, 1e-12))
-			if self.loss_curve is not None:
+
+			# Throttle UI updates to reduce overhead
+			should_update = (self._iter_count % 3 == 0)
+
+			if should_update and self.loss_curve is not None:
 				self.loss_curve.setData(self.loss_x, self.loss_y)
-			# Live curves
-			try:
-				ctrl_u, ctrl_l = _ctrlpts_from_vars(mode, xk, up_coords, lo_coords, degree, n_ctrl)
-				curve_u = _build_curve(degree, ctrl_u)
-				curve_l = _build_curve(degree, ctrl_l)
-				def _plot_live(which, curve):
-					# ...existing code to sample and plot live curves and control points...
-					num_samp = 250
-					ts = [i / (num_samp - 1) for i in range(num_samp)]
-					samples = [curve.evaluate_single(t) for t in ts]
-					sx = [p[0] for p in samples]; sy = [p[1] for p in samples]
-					old = getattr(self, f"live_curve_item_{which}")
-					if old is not None:
-						try: self.plot.removeItem(old)
-						except Exception: pass
-					live_pen = pg.mkPen(100, 150, 255, 120, width=1)
-					setattr(self, f"live_curve_item_{which}", self.plot.plot(sx, sy, pen=live_pen))
-					cxv = [p[0] for p in curve.ctrlpts]; cyv = [p[1] for p in curve.ctrlpts]
-					oldc = getattr(self, f"live_control_item_{which}")
-					if oldc is not None:
-						try: self.plot.removeItem(oldc)
-						except Exception: pass
-					setattr(self, f"live_control_item_{which}", self.plot.plot(cxv, cyv, pen=None, symbol='o', symbolSize=6, symbolBrush=(160,160,160), symbolPen=None))
-				_plot_live("upper", curve_u)
-				_plot_live("lower", curve_l)
-			except Exception:
-				pass
+				self.statusBar().showMessage(f"Fitting... iter {self._iter_count}, loss ~ {val:.6f}")
+
+			# Live curves (throttled)
+			if should_update:
+				try:
+					ctrl_u, ctrl_l = _ctrlpts_from_vars(mode, xk, up_coords, lo_coords, degree, n_ctrl)
+					curve_u = _build_curve(degree, ctrl_u)
+					curve_l = _build_curve(degree, ctrl_l)
+					def _plot_live(which, curve):
+						num_samp = 250
+						ts = np.linspace(0.0, 1.0, num_samp)
+						sx, sy = curve.evaluate_vector(ts)
+						old = getattr(self, f"live_curve_item_{which}")
+						if old is not None:
+							try: self.plot.removeItem(old)
+							except Exception: pass
+						live_pen = pg.mkPen(100, 150, 255, 120, width=1)
+						setattr(self, f"live_curve_item_{which}", self.plot.plot(sx, sy, pen=live_pen))
+						cxv = [p[0] for p in curve.ctrlpts]; cyv = [p[1] for p in curve.ctrlpts]
+						oldc = getattr(self, f"live_control_item_{which}")
+						if oldc is not None:
+							try: self.plot.removeItem(oldc)
+							except Exception: pass
+						setattr(self, f"live_control_item_{which}", self.plot.plot(cxv, cyv, pen=None, symbol='o', symbolSize=6, symbolBrush=(160,160,160), symbolPen=None))
+					_plot_live("upper", curve_u)
+					_plot_live("lower", curve_l)
+				except Exception:
+					pass
 
 			QApplication.processEvents()
 			return False
@@ -605,6 +649,11 @@ class MainWindow(QMainWindow):
 				workers=-1,
 				callback=iter_callback,
 			)
+
+			# Handle cancel
+			if self._cancel:
+				self.statusBar().showMessage("Optimization cancelled.")
+				return
 
 			if not result.success:
 				self.statusBar().showMessage(f"Spline fit did not converge: {result.message}")
@@ -628,14 +677,12 @@ class MainWindow(QMainWindow):
 			# plot final curves and controls
 			def _plot_final(which, curve):
 				num_samp = 600
-				ts = [i / (num_samp - 1) for i in range(num_samp)]
-				samples = [curve.evaluate_single(t) for t in ts]
-				sx = [p[0] for p in samples]; sy = [p[1] for p in samples]
+				ts = np.linspace(0.0, 1.0, num_samp)
+				sx, sy = curve.evaluate_vector(ts)
 				old = getattr(self, f"spline_curve_item_{which}")
 				if old is not None:
 					try: self.plot.removeItem(old)
 					except Exception: pass
-				# fix: use proper mkPen color tuple
 				setattr(self, f"spline_curve_item_{which}", self.plot.plot(sx, sy, pen=pg.mkPen(color=(255, 165, 0), width=2)))
 				cxv = [p[0] for p in curve.ctrlpts]; cyv = [p[1] for p in curve.ctrlpts]
 				oldc = getattr(self, f"control_points_item_{which}")
@@ -650,6 +697,8 @@ class MainWindow(QMainWindow):
 			self.statusBar().showMessage(f"Spline fit complete. Avg error ~ {result.fun:.6f} ({mode} at LE)")
 		except Exception as e:
 			self.statusBar().showMessage(f"Spline fit failed: {e}")
+		finally:
+			self._set_fitting_ui(False)
 
 if __name__ == "__main__":
 	app = QApplication(sys.argv)
