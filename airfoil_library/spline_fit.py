@@ -237,21 +237,24 @@ class MainWindow(QMainWindow):
 		row_cp = QHBoxLayout()
 		row_cp.addWidget(QLabel("Control points:", left_panel))
 		self.spin_ctrl = QSpinBox(left_panel)
-		self.spin_ctrl.setRange(self.spin_degree.value() + 1, 200)
+		# start with a wide range; the minimum will be updated dynamically
+		self.spin_ctrl.setRange(2, 200)
 		self.spin_ctrl.setValue(10)
 		row_cp.addWidget(self.spin_ctrl)
 		left_layout.addLayout(row_cp)
 
 		# Continuity picker (standard CAD/NURBS: G0/G1/G2, default G1)
 		row_cont = QHBoxLayout()
-		row_cont.addWidget(QLabel("LE continuity:", self))
-		self.combo_cont = QComboBox(self)
+		row_cont.addWidget(QLabel("LE continuity:", left_panel))
+		self.combo_cont = QComboBox(left_panel)
 		self.combo_cont.addItem("G0 (position)", userData="G0")
 		self.combo_cont.addItem("G1 (tangent)", userData="G1")
 		self.combo_cont.addItem("G2 (curvature)", userData="G2")
-		self.combo_cont.addItem("G3 (curvature rate)", userData="G3")  # NEW
+		self.combo_cont.addItem("G3 (curvature rate)", userData="G3")
 		self.combo_cont.setCurrentIndex(1)  # default G1
 		row_cont.addWidget(self.combo_cont)
+		# FIX: add the continuity row to the left layout
+		left_layout.addLayout(row_cont)
 
 		# Fit button
 		self.fit_btn = QPushButton("Fit Spline", left_panel)
@@ -264,31 +267,53 @@ class MainWindow(QMainWindow):
 		right_panel = QWidget(self)
 		right_layout = QVBoxLayout(right_panel)
 
-		self.plot = pg.PlotWidget(parent=self)
+		# FIX: parent plot widgets to the right_panel for proper sizing inside the splitter
+		self.plot = pg.PlotWidget(parent=right_panel)
 		self.plot.showGrid(x=True, y=True, alpha=0.25)
-		# Make grid square (equal x/y scale)
 		self.plot.getPlotItem().setAspectLocked(True, ratio=1)
 		self.plot.setLabel("bottom", "x")
 		self.plot.setLabel("left", "y")
 		right_layout.addWidget(self.plot, stretch=3)
 
-		self.loss_plot = pg.PlotWidget(parent=self)
+		self.loss_plot = pg.PlotWidget(parent=right_panel)
 		self.loss_plot.showGrid(x=True, y=True, alpha=0.25)
 		self.loss_plot.setLabel("bottom", "evaluation")
 		self.loss_plot.setLabel("left", "loss")
-		# make loss y-axis logarithmic
 		self.loss_plot.getPlotItem().setLogMode(x=False, y=True)
-		# create an empty scatter (no line)
+		# initialize empty loss series (will be re-created on reset too)
 		self.loss_curve = self.loss_plot.plot([], [], pen=None, symbol='o', symbolSize=5, symbolBrush=(100, 200, 255), symbolPen=None)
 		right_layout.addWidget(self.loss_plot, stretch=2)
 
 		splitter.addWidget(left_panel)
 		splitter.addWidget(right_panel)
+		# Improve initial sizing and avoid accidental collapse of the left panel
+		left_panel.setMinimumWidth(260)
+		splitter.setCollapsible(0, False)
+		splitter.setCollapsible(1, False)
 		splitter.setStretchFactor(0, 0)
 		splitter.setStretchFactor(1, 1)
+		splitter.setSizes([320, 800])
 
 		self.setCentralWidget(splitter)
 		self.statusBar().showMessage("Ready")
+
+		# Keep the control-points minimum coherent with degree and continuity
+		self.spin_degree.valueChanged.connect(self._update_ctrl_minimum)
+		self.combo_cont.currentIndexChanged.connect(self._update_ctrl_minimum)
+		self._update_ctrl_minimum()
+
+	# Compute the minimum control points from degree and LE continuity
+	def _update_ctrl_minimum(self):
+		try:
+			degree = int(self.spin_degree.value())
+			mode = self.combo_cont.currentData() or "G1"
+		except Exception:
+			return
+		req_map = {"G0": 2, "G1": 3, "G2": 4, "G3": 5}
+		min_ctrl = max(degree + 1, req_map.get(mode, 3))
+		self.spin_ctrl.setMinimum(min_ctrl)
+		if self.spin_ctrl.value() < min_ctrl:
+			self.spin_ctrl.setValue(min_ctrl)
 
 	def _open_file_dialog(self):
 		path, _ = QFileDialog.getOpenFileName(
@@ -351,6 +376,8 @@ class MainWindow(QMainWindow):
 				symbolBrush=(255, 165, 0),
 				symbolPen=None,
 			)
+			# Auto-range to make the initial view clean
+			self.plot.autoRange()
 			self.plot.setLabel("bottom", "x")
 			self.plot.setLabel("left", "y")
 			self.statusBar().showMessage(f"Plotted airfoil: {content_name or filename_name}")
@@ -361,12 +388,9 @@ class MainWindow(QMainWindow):
 		self.loss_x = []
 		self.loss_y = []
 		self._eval_count = 0
-		self.loss_curve = None
-		# if loss_curve item exists, remove it
-		if self.loss_curve is None:
-			self.loss_curve = self.loss_plot.plot([], [], pen=None, symbol='o', symbolSize=5, symbolBrush=(100, 200, 255), symbolPen=None)
-		else:
-			self.loss_curve.setData([], [])
+		# Clean previous items to avoid duplicates
+		self.loss_plot.clear()
+		self.loss_curve = self.loss_plot.plot([], [], pen=None, symbol='o', symbolSize=5, symbolBrush=(100, 200, 255), symbolPen=None)
 
 	# Compute normalized piecewise-linear parameter t per point
 	def _compute_t_params(self, coords):
