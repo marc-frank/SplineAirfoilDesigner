@@ -1,5 +1,6 @@
 import os
 import sys
+import math
 import pyqtgraph as pg
 from PyQt6.QtCore import Qt, QDir
 from PyQt6.QtWidgets import (
@@ -13,48 +14,155 @@ from PyQt6.QtWidgets import (
 	QFileDialog,
 	QHBoxLayout,
 	QSpinBox,
+	QComboBox,  # added
 )
-from airfoil_parser import parse_airfoil_data  # added
-from geomdl import BSpline, utilities  # added
-from scipy.optimize import differential_evolution  # added
+from airfoil_parser import parse_airfoil_data
+from geomdl import NURBS, utilities  # changed
+from scipy.optimize import differential_evolution
 
-# --- added: top-level objective for parallel execution ---
-def _de_objective(flat_vars, coords, t_vals, degree):
-	# Pure compute, no GUI calls. Safe for multiprocessing.
+# --- helpers for two-curve fitting with selectable continuity at LE (0,0) ---
+
+def _build_curve(degree, ctrlpts):
+	# switch to NURBS with unit weights (align with CAD/NURBS terminology)
+	curve = NURBS.Curve()
+	curve.degree = degree
+	curve.ctrlpts = [[c[0], c[1]] for c in ctrlpts]
+	curve.weights = [1.0] * len(ctrlpts)
+	curve.knotvector = utilities.generate_knot_vector(degree, len(ctrlpts))
+	return curve
+
+def _curvature_from_derivs(d1, d2, eps=1e-12):
+	# 2D signed curvature: k = (x' y'' - y' x'') / (x'^2 + y'^2)^(3/2)
+	x1, y1 = d1[0], d1[1]
+	x2, y2 = d2[0], d2[1]
+	den = (x1*x1 + y1*y1)
+	if den < eps:
+		return 0.0
+	return (x1*y2 - y1*x2) / max(den * math.sqrt(den), eps)
+
+def _split_and_center(coords):
+	# Split at LE only; parser already normalized so LE ~= (0,0). No translation here.
+	if not coords:
+		return [], [], [], -1
+	# Find index closest to (0,0) as LE
+	le_idx = min(range(len(coords)), key=lambda i: coords[i][0]*coords[i][0] + coords[i][1]*coords[i][1])
+	upper = coords[:le_idx+1]   # top TE -> LE
+	lower = coords[le_idx:]     # LE -> bottom TE
+	return coords, upper, lower, le_idx
+
+def _ctrlpts_from_vars(mode, flat_vars, up_coords, lo_coords, degree, n_ctrl):
+	"""
+	Returns (ctrl_u, ctrl_l) given:
+	- mode in {'G0','G1','G2'}  (standard CAD/NURBS geometric continuity)
+	Variable layout per mode:
+	- G0: [upper_free (2*(n_ctrl-2)), lower_free (2*(n_ctrl-2))]
+	- G1: [upper_free (2*(n_ctrl-3)), lower_free (2*(n_ctrl-3)), theta, s_u, s_l]
+	- G2: [upper_free (2*(n_ctrl-4)), lower_free (2*(n_ctrl-4)), D1x, D1y, D2x, D2y]
+	      (constructed via shared D1/D2 ⇒ at least G2 by enforcing parametric C2)
+	"""
+	p = degree
+	te_top = up_coords[0]
+	le = (0.0, 0.0)
+	te_bot = lo_coords[-1]
+
+	# Open-uniform end span for endpoint derivative relations
+	du = 1.0 / (n_ctrl - p)
+	lam = du / p if p > 0 else 0.0
+	alpha2 = (du * du) / (p * (p - 1)) if p > 1 else 0.0
+
+	def pts_from_flat(arr):
+		return [(arr[i], arr[i+1]) for i in range(0, len(arr), 2)]
+
+	if mode == "G0":
+		n_free = max(0, n_ctrl - 2)
+		f2 = 2 * n_free
+		u_free = flat_vars[:f2]
+		l_free = flat_vars[f2: 2*f2]
+		up_free_pts = pts_from_flat(u_free)
+		lo_free_pts = pts_from_flat(l_free)
+		ctrl_u = [te_top] + up_free_pts + [le]
+		ctrl_l = [le] + lo_free_pts + [te_bot]
+		return ctrl_u, ctrl_l
+
+	if mode == "G1":
+		n_free = max(0, n_ctrl - 3)
+		f2 = 2 * n_free
+		u_free = flat_vars[:f2]
+		l_free = flat_vars[f2: 2*f2]
+		theta, s_u, s_l = flat_vars[2*f2 : 2*f2 + 3]
+		T = (math.cos(theta), math.sin(theta))
+		up_free_pts = pts_from_flat(u_free)
+		lo_free_pts = pts_from_flat(l_free)
+		Pu_nm1 = (le[0] - s_u * T[0], le[1] - s_u * T[1])
+		Pl_1   = (le[0] + s_l * T[0], le[1] + s_l * T[1])
+		ctrl_u = [te_top] + up_free_pts + [Pu_nm1, le]
+		ctrl_l = [le, Pl_1] + lo_free_pts + [te_bot]
+		return ctrl_u, ctrl_l
+
+	# G2: enforce at least curvature continuity by shared D1/D2 (parametric C2 at LE)
+	n_free = max(0, n_ctrl - 4)
+	f2 = 2 * n_free
+	u_free = flat_vars[:f2]
+	l_free = flat_vars[f2: 2*f2]
+	d1x, d1y, d2x, d2y = flat_vars[2*f2: 2*f2 + 4]
+	D1 = (d1x, d1y)
+	D2 = (d2x, d2y)
+	up_free_pts = pts_from_flat(u_free)
+	lo_free_pts = pts_from_flat(l_free)
+	Pu_nm1 = (le[0] - lam * D1[0], le[1] - lam * D1[1])
+	Pu_nm2 = (le[0] - 2.0 * lam * D1[0] + alpha2 * D2[0],
+	          le[1] - 2.0 * lam * D1[1] + alpha2 * D2[1])
+	Pl_1   = (le[0] + lam * D1[0], le[1] + lam * D1[1])
+	Pl_2   = (le[0] + 2.0 * lam * D1[0] + alpha2 * D2[0],
+	          le[1] + 2.0 * lam * D1[1] + alpha2 * D2[1])
+	ctrl_u = [te_top] + up_free_pts + [Pu_nm2, Pu_nm1, le]
+	ctrl_l = [le, Pl_1, Pl_2] + lo_free_pts + [te_bot]
+	return ctrl_u, ctrl_l
+
+def _objective_two_splines(flat_vars, up_coords, lo_coords, t_up, t_lo, degree, n_ctrl, mode):
+	# Build curves from variables deterministically per mode and return pure data error
 	try:
-		curve = BSpline.Curve()
-		curve.degree = degree
-		ctrlpts = [coords[0]] + [(flat_vars[i], flat_vars[i+1]) for i in range(0, len(flat_vars), 2)] + [coords[-1]]
-		curve.ctrlpts = [[c[0], c[1]] for c in ctrlpts]
-		curve.knotvector = utilities.generate_knot_vector(degree, len(ctrlpts))
+		ctrl_u, ctrl_l = _ctrlpts_from_vars(mode, flat_vars, up_coords, lo_coords, degree, n_ctrl)
+		curve_u = _build_curve(degree, ctrl_u)
+		curve_l = _build_curve(degree, ctrl_l)
 		err_sum = 0.0
-		for (x_i, y_i), t in zip(coords, t_vals):
-			sx, sy = curve.evaluate_single(t)[:2]
-			dx = sx - x_i
-			dy = sy - y_i
-			err_sum += (dx*dx + dy*dy) ** 0.5
-		return err_sum / len(coords)
+		for (x_i, y_i), t in zip(up_coords, t_up):
+			sx, sy = curve_u.evaluate_single(t)[:2]
+			err_sum += math.hypot(sx - x_i, sy - y_i)
+		for (x_i, y_i), t in zip(lo_coords, t_lo):
+			sx, sy = curve_l.evaluate_single(t)[:2]
+			err_sum += math.hypot(sx - x_i, sy - y_i)
+		n_pts = max(1, len(up_coords) + len(lo_coords))
+		return err_sum / n_pts
 	except Exception:
 		return 1e6
 
 class MainWindow(QMainWindow):
 	def __init__(self):
 		super().__init__()
-		self.setWindowTitle("File Picker + Plot")
+		self.setWindowTitle("Airfoil Spline Fitter")
 		self._build_ui()
 		# hold current airfoil and fitted spline
 		self.coords = None
-		self.spline_curve_item = None
+		# replace single-curve items with two-curve items
+		self.spline_curve_item_upper = None
+		self.spline_curve_item_lower = None
 		# loss tracking
 		self.loss_curve = None
 		self.loss_x = []
 		self.loss_y = []
 		self._eval_count = 0
 		# live evaluation curve
-		self.live_curve_item = None
-		# add: control points plot items
-		self.control_points_item = None
-		self.live_control_item = None
+		self.live_curve_item_upper = None
+		self.live_curve_item_lower = None
+		# add: control points plot items (upper/lower)
+		self.control_points_item_upper = None
+		self.control_points_item_lower = None
+		self.live_control_item_upper = None
+		self.live_control_item_lower = None
+		# store split coords
+		self.upper_coords = None
+		self.lower_coords = None
 
 	def _build_ui(self):
 		splitter = QSplitter(Qt.Orientation.Horizontal, self)
@@ -87,10 +195,16 @@ class MainWindow(QMainWindow):
 		row_cp.addWidget(self.spin_ctrl)
 		left_layout.addLayout(row_cp)
 
-		# Keep n_ctrl >= degree + 1
-		self.spin_degree.valueChanged.connect(
-			lambda v: self.spin_ctrl.setMinimum(v + 1)
-		)
+		# Continuity picker (standard CAD/NURBS: G0/G1/G2, default G1)
+		row_cont = QHBoxLayout()
+		row_cont.addWidget(QLabel("LE continuity:", self))
+		self.combo_cont = QComboBox(self)
+		self.combo_cont.addItem("G0 (position)", userData="G0")
+		self.combo_cont.addItem("G1 (tangent)", userData="G1")
+		self.combo_cont.addItem("G2 (curvature)", userData="G2")
+		self.combo_cont.setCurrentIndex(1)  # default G1
+		row_cont.addWidget(self.combo_cont)
+		left_layout.addLayout(row_cont)
 
 		# Fit button
 		self.fit_btn = QPushButton("Fit Spline", left_panel)
@@ -151,36 +265,31 @@ class MainWindow(QMainWindow):
 				self.statusBar().showMessage("Failed to parse airfoil data.")
 				return
 
-			self.coords = coords  # store for fitting
-			# reset loss plot on new data
+			# Split at LE (parser already normalized; LE ~ (0,0))
+			shifted, upper, lower, le_idx = _split_and_center(coords)
+			if le_idx < 0 or not upper or not lower:
+				self.statusBar().showMessage("Failed to split airfoil at leading edge.")
+				return
+
+			self.coords = coords
+			self.upper_coords = upper
+			self.lower_coords = lower
+
+			# reset loss plot and remove any previous curve/control items
 			self._reset_loss_plot()
-			# remove previous fitted spline if present
-			if self.spline_curve_item is not None:
-				try:
-					self.plot.removeItem(self.spline_curve_item)
-				except Exception:
-					pass
-				self.spline_curve_item = None
-			# remove live evaluation curve if present
-			if self.live_curve_item is not None:
-				try:
-					self.plot.removeItem(self.live_curve_item)
-				except Exception:
-					pass
-				self.live_curve_item = None
-			# also remove any control points items
-			if self.control_points_item is not None:
-				try:
-					self.plot.removeItem(self.control_points_item)
-				except Exception:
-					pass
-				self.control_points_item = None
-			if self.live_control_item is not None:
-				try:
-					self.plot.removeItem(self.live_control_item)
-				except Exception:
-					pass
-				self.live_control_item = None
+			for item_attr in [
+				"spline_curve_item_upper", "spline_curve_item_lower",
+				"live_curve_item_upper", "live_curve_item_lower",
+				"control_points_item_upper", "control_points_item_lower",
+				"live_control_item_upper", "live_control_item_lower",
+			]:
+				item = getattr(self, item_attr)
+				if item is not None:
+					try:
+						self.plot.removeItem(item)
+					except Exception:
+						pass
+					setattr(self, item_attr, None)
 
 			x = [p[0] for p in coords]
 			y = [p[1] for p in coords]
@@ -229,162 +338,127 @@ class MainWindow(QMainWindow):
 		return [d / total for d in dists]
 
 	def _fit_spline(self):
-		if not self.coords or len(self.coords) < 4:
-			self.statusBar().showMessage("Load an airfoil first (need at least 4 points).")
+		# Require split coords prepared
+		if not self.upper_coords or not self.lower_coords:
+			self.statusBar().showMessage("Load an airfoil first (need upper/lower split).")
 			return
-		# reset loss plot for a new run
 		self._reset_loss_plot()
+
 		# remove any previous live curve/control points
-		if self.live_curve_item is not None:
-			try:
-				self.plot.removeItem(self.live_curve_item)
-			except Exception:
-				pass
-			self.live_curve_item = None
-		if self.live_control_item is not None:
-			try:
-				self.plot.removeItem(self.live_control_item)
-			except Exception:
-				pass
-			self.live_control_item = None
+		for item_attr in [
+			"live_curve_item_upper", "live_curve_item_lower",
+			"live_control_item_upper", "live_control_item_lower",
+		]:
+			item = getattr(self, item_attr)
+			if item is not None:
+				try: self.plot.removeItem(item)
+				except Exception: pass
+				setattr(self, item_attr, None)
 
 		degree = int(self.spin_degree.value())
 		n_ctrl = int(self.spin_ctrl.value())
-		if n_ctrl < degree + 1:
-			self.statusBar().showMessage("Invalid settings: control points must be >= degree + 1.")
+		mode = self.combo_cont.currentData() or "G1"
+
+		# Validate per continuity mode (CAD-style)
+		if mode == "G0":
+			min_deg, min_ctrl = 1, max(degree + 1, 2)
+		elif mode == "G1":
+			min_deg, min_ctrl = 1, max(degree + 1, 3)
+		else:  # G2
+			min_deg, min_ctrl = 2, max(degree + 1, 4)
+
+		if degree < min_deg or n_ctrl < min_ctrl:
+			self.statusBar().showMessage(f"{mode} requires degree >= {min_deg} and control points >= {min_ctrl}.")
 			return
 
-		coords = self.coords
-		t_vals = self._compute_t_params(coords)
+		up_coords = self.upper_coords
+		lo_coords = self.lower_coords
+		t_up = self._compute_t_params(up_coords)
+		t_lo = self._compute_t_params(lo_coords)
 
-		# Bounds for interior control points within a 3x-expanded bbox (centered on data)
-		min_x = min(p[0] for p in coords)
-		max_x = max(p[0] for p in coords)
-		min_y = min(p[1] for p in coords)
-		max_y = max(p[1] for p in coords)
-
-		cx = 0.5 * (min_x + max_x)
-		cy = 0.5 * (min_y + max_y)
-
-		w = max_x - min_x
-		h = max_y - min_y
-		base_w = w if w > 0 else 1.0
-		base_h = h if h > 0 else 1.0
-
-		half_w_3x = 1.5 * base_w
-		half_h_3x = 1.5 * base_h
-
+		# Bounds over a 3x-expanded bbox of all points
+		allc = self.coords
+		min_x = min(p[0] for p in allc); max_x = max(p[0] for p in allc)
+		min_y = min(p[1] for p in allc); max_y = max(p[1] for p in allc)
+		cx = 0.5 * (min_x + max_x); cy = 0.5 * (min_y + max_y)
+		w = max_x - min_x; h = max_y - min_y
+		base_w = w if w > 0 else 1.0; base_h = h if h > 0 else 1.0
+		half_w_3x = 1.5 * base_w; half_h_3x = 1.5 * base_h
 		x_lo, x_hi = cx - half_w_3x, cx + half_w_3x
 		y_lo, y_hi = cy - half_h_3x, cy + half_h_3x
 
-		# Variable vector packs interior control points: [x1, y1, x2, y2, ...]
-		n_interior = max(0, n_ctrl - 2)
-		var_count = 2 * n_interior
-
-		# Special case: no interior control points -> straight segment
-		if var_count == 0:
-			ctrlpts = [coords[0], coords[-1]]
-			try:
-				curve = BSpline.Curve()
-				curve.degree = min(degree, 1)  # line
-				curve.ctrlpts = [[c[0], c[1]] for c in ctrlpts]
-				curve.knotvector = utilities.generate_knot_vector(curve.degree, len(ctrlpts))
-				# sample and plot
-				num_samp = 400
-				ts = [i / (num_samp - 1) for i in range(num_samp)]
-				samples = [curve.evaluate_single(t) for t in ts]
-				sx = [p[0] for p in samples]
-				sy = [p[1] for p in samples]
-				if self.spline_curve_item is not None:
-					try:
-						self.plot.removeItem(self.spline_curve_item)
-					except Exception:
-						pass
-				# spline in orange
-				self.spline_curve_item = self.plot.plot(sx, sy, pen=pg.mkPen(255, 165, 0, width=2))
-				# plot control points as grey dots (no line)
-				if self.control_points_item is not None:
-					try:
-						self.plot.removeItem(self.control_points_item)
-					except Exception:
-						pass
-				cx = [p[0] for p in ctrlpts]
-				cy = [p[1] for p in ctrlpts]
-				self.control_points_item = self.plot.plot(cx, cy, pen=None, symbol='o', symbolSize=6, symbolBrush=(160,160,160), symbolPen=None)
-				self.statusBar().showMessage("Fitted straight-line spline (no interior control points).")
-			except Exception as e:
-				self.statusBar().showMessage(f"Spline fit failed: {e}")
-			return
-
+		# Bounds for free variables per mode (no duplicates)
 		bounds = []
-		for _ in range(n_interior):
-			bounds.extend([(x_lo, x_hi), (y_lo, y_hi)])
+		def add_point_bounds(n_points):
+			for _ in range(n_points):
+				bounds.extend([(x_lo, x_hi), (y_lo, y_hi)])
 
-		# Choose parallel path when multiple CPUs available
+		if mode == "G0":
+			n_free = max(0, n_ctrl - 2)
+			add_point_bounds(2 * n_free)  # upper + lower
+		elif mode == "G1":
+			n_free = max(0, n_ctrl - 3)
+			add_point_bounds(2 * n_free)  # upper + lower
+			# theta, s_u, s_l
+			smax = 3.0 * max(base_w, base_h)
+			bounds.extend([(-math.pi, math.pi), (0.0, smax), (0.0, smax)])
+		else:  # G2
+			n_free = max(0, n_ctrl - 4)
+			add_point_bounds(2 * n_free)  # upper + lower
+			# D1, D2
+			bounds.extend([
+				(-3.0 * base_w, 3.0 * base_w), (-3.0 * base_h, 3.0 * base_h),   # D1
+				(-10.0 * base_w, 10.0 * base_w), (-10.0 * base_h, 10.0 * base_h) # D2
+			])
+
 		use_parallel = (os.cpu_count() or 1) > 1
 
 		if not use_parallel:
-			# --- existing single-worker path with per-evaluation live updates ---
 			def objective(flat_vars):
-				interior = [(flat_vars[i], flat_vars[i+1]) for i in range(0, len(flat_vars), 2)]
-				ctrlpts = [coords[0]] + interior + [coords[-1]]
+				val = _objective_two_splines(flat_vars, up_coords, lo_coords, t_up, t_lo, degree, n_ctrl, mode)
+				# Live curves
 				try:
-					curve = BSpline.Curve()
-					curve.degree = degree
-					curve.ctrlpts = [[c[0], c[1]] for c in ctrlpts]
-					curve.knotvector = utilities.generate_knot_vector(degree, len(ctrlpts))
-					err_sum = 0.0
-					for (x_i, y_i), t in zip(coords, t_vals):
-						sx, sy = curve.evaluate_single(t)[:2]
-						dx = sx - x_i
-						dy = sy - y_i
-						err_sum += (dx*dx + dy*dy) ** 0.5
-					val = err_sum / len(coords)
-
-					# live plot of current spline (semi-transparent)
-					num_samp = 250
-					ts = [i / (num_samp - 1) for i in range(num_samp)]
-					samples = [curve.evaluate_single(t) for t in ts]
-					sx = [p[0] for p in samples]
-					sy = [p[1] for p in samples]
-					if self.live_curve_item is not None:
-						try:
-							self.plot.removeItem(self.live_curve_item)
-						except Exception:
-							pass
-					live_pen = pg.mkPen(100, 150, 255, 120, width=1)
-					self.live_curve_item = self.plot.plot(sx, sy, pen=live_pen)
-
-					# live plot of control points (grey dots, no line)
-					if self.live_control_item is not None:
-						try:
-							self.plot.removeItem(self.live_control_item)
-						except Exception:
-							pass
-					cx = [p[0] for p in ctrlpts]
-					cy = [p[1] for p in ctrlpts]
-					self.live_control_item = self.plot.plot(cx, cy, pen=None, symbol='o', symbolSize=6, symbolBrush=(160,160,160), symbolPen=None)
-
+					ctrl_u, ctrl_l = _ctrlpts_from_vars(mode, flat_vars, up_coords, lo_coords, degree, n_ctrl)
+					curve_u = _build_curve(degree, ctrl_u)
+					curve_l = _build_curve(degree, ctrl_l)
+					def _plot_live(which, curve):
+						# ...existing code to sample and plot live curves and control points...
+						num_samp = 250
+						ts = [i / (num_samp - 1) for i in range(num_samp)]
+						samples = [curve.evaluate_single(t) for t in ts]
+						sx = [p[0] for p in samples]; sy = [p[1] for p in samples]
+						old = getattr(self, f"live_curve_item_{which}")
+						if old is not None:
+							try: self.plot.removeItem(old)
+							except Exception: pass
+						live_pen = pg.mkPen(100, 150, 255, 120, width=1)
+						setattr(self, f"live_curve_item_{which}", self.plot.plot(sx, sy, pen=live_pen))
+						cxv = [p[0] for p in curve.ctrlpts]; cyv = [p[1] for p in curve.ctrlpts]
+						oldc = getattr(self, f"live_control_item_{which}")
+						if oldc is not None:
+							try: self.plot.removeItem(oldc)
+							except Exception: pass
+						setattr(self, f"live_control_item_{which}", self.plot.plot(cxv, cyv, pen=None, symbol='o', symbolSize=6, symbolBrush=(160,160,160), symbolPen=None))
+					_plot_live("upper", curve_u)
+					_plot_live("lower", curve_l)
 				except Exception:
-					val = 1e6
-
-				# log and live update scatter (no line), clamp to avoid log(0)
+					pass
+				# ...existing code to update loss plot...
 				self._eval_count += 1
 				self.loss_x.append(self._eval_count)
-				plot_val = max(val, 1e-12)
-				self.loss_y.append(plot_val)
+				self.loss_y.append(max(val, 1e-12))
 				if self.loss_curve is not None:
 					self.loss_curve.setData(self.loss_x, self.loss_y)
 				QApplication.processEvents()
 				return val
 
-			self.statusBar().showMessage("Fitting spline (single-core)...")
+			self.statusBar().showMessage(f"Fitting two-segment spline (single-core, {mode} at LE)...")
 			try:
 				result = differential_evolution(
 					objective,
 					bounds=bounds,
 					strategy="best1bin",
-					maxiter=100000,
+					maxiter=10000,
 					popsize=15,
 					tol=1e-4,
 					polish=True,
@@ -396,182 +470,164 @@ class MainWindow(QMainWindow):
 					self.statusBar().showMessage(f"Spline fit did not converge: {result.message}")
 					return
 
-				interior = [(result.x[i], result.x[i+1]) for i in range(0, len(result.x), 2)]
-				ctrlpts = [coords[0]] + interior + [coords[-1]]
-
-				curve = BSpline.Curve()
-				curve.degree = degree
-				curve.ctrlpts = [[c[0], c[1]] for c in ctrlpts]
-				curve.knotvector = utilities.generate_knot_vector(degree, len(ctrlpts))
+				# Build final curves from best vars
+				ctrl_u, ctrl_l = _ctrlpts_from_vars(mode, result.x, up_coords, lo_coords, degree, n_ctrl)
+				curve_u = _build_curve(degree, ctrl_u); curve_l = _build_curve(degree, ctrl_l)
 
 				# remove live visuals
-				if self.live_curve_item is not None:
-					try:
-						self.plot.removeItem(self.live_curve_item)
-					except Exception:
-						pass
-					self.live_curve_item = None
-				if self.live_control_item is not None:
-					try:
-						self.plot.removeItem(self.live_control_item)
-					except Exception:
-						pass
-					self.live_control_item = None
+				for item_attr in [
+					"live_curve_item_upper", "live_curve_item_lower",
+					"live_control_item_upper", "live_control_item_lower",
+				]:
+					item = getattr(self, item_attr)
+					if item is not None:
+						try: self.plot.removeItem(item)
+						except Exception: pass
+						setattr(self, item_attr, None)
 
-				# sample and overlay final
-				num_samp = 600
-				ts = [i / (num_samp - 1) for i in range(num_samp)]
-				samples = [curve.evaluate_single(t) for t in ts]
-				sx = [p[0] for p in samples]
-				sy = [p[1] for p in samples]
+				# plot final curves and control points
+				def _plot_final(which, curve):
+					num_samp = 600
+					ts = [i / (num_samp - 1) for i in range(num_samp)]
+					samples = [curve.evaluate_single(t) for t in ts]
+					sx = [p[0] for p in samples]; sy = [p[1] for p in samples]
+					old = getattr(self, f"spline_curve_item_{which}")
+					if old is not None:
+						try: self.plot.removeItem(old)
+						except Exception: pass
+					setattr(self, f"spline_curve_item_{which}", self.plot.plot(sx, sy, pen=pg.mkPen(255, 165, 0, width=2)))
+					cxv = [p[0] for p in curve.ctrlpts]; cyv = [p[1] for p in curve.ctrlpts]
+					oldc = getattr(self, f"control_points_item_{which}")
+					if oldc is not None:
+						try: self.plot.removeItem(oldc)
+						except Exception: pass
+					setattr(self, f"control_points_item_{which}", self.plot.plot(cxv, cyv, pen=None, symbol='o', symbolSize=6, symbolBrush=(160,160,160), symbolPen=None))
 
-				if self.spline_curve_item is not None:
-					try:
-						self.plot.removeItem(self.spline_curve_item)
-					except Exception:
-						pass
-				# spline in orange
-				self.spline_curve_item = self.plot.plot(sx, sy, pen=pg.mkPen(255, 165, 0, width=2))
+				_plot_final("upper", curve_u)
+				_plot_final("lower", curve_l)
 
-				# final control points as grey dots (no line)
-				if self.control_points_item is not None:
-					try:
-						self.plot.removeItem(self.control_points_item)
-					except Exception:
-						pass
-				cx = [p[0] for p in ctrlpts]
-				cy = [p[1] for p in ctrlpts]
-				self.control_points_item = self.plot.plot(cx, cy, pen=None, symbol='o', symbolSize=6, symbolBrush=(160,160,160), symbolPen=None)
-
-				self.statusBar().showMessage(f"Spline fit complete. Avg error ~ {result.fun:.6f}")
+				self.statusBar().showMessage(f"Spline fit complete. Avg error ~ {result.fun:.6f} ({mode} at LE)")
 			except Exception as e:
 				self.statusBar().showMessage(f"Spline fit failed: {e}")
 			return
 
-		# --- Parallel path: use all CPUs and update GUI once per iteration via callback ---
-		self.statusBar().showMessage("Fitting spline (parallel, all cores)...")
+		# Parallel path: all cores, GUI updates via callback
+		self.statusBar().showMessage(f"Fitting two-segment spline (parallel, {mode} at LE)...")
 
 		def iter_callback(xk, convergence):
-			# Update loss (best-so-far) and live visuals on main thread
-			val = _de_objective(xk, coords, t_vals, degree)
+			val = _objective_two_splines(xk, up_coords, lo_coords, t_up, t_lo, degree, n_ctrl, mode)
 			self._eval_count += 1
 			self.loss_x.append(self._eval_count)
-			plot_val = max(val, 1e-12)
-			self.loss_y.append(plot_val)
+			self.loss_y.append(max(val, 1e-12))
 			if self.loss_curve is not None:
 				self.loss_curve.setData(self.loss_x, self.loss_y)
-
-			# Live curve from xk
-			interior = [(xk[i], xk[i+1]) for i in range(0, len(xk), 2)]
-			ctrlpts = [coords[0]] + interior + [coords[-1]]
-
+			# Live curves
 			try:
-				curve = BSpline.Curve()
-				curve.degree = degree
-				curve.ctrlpts = [[c[0], c[1]] for c in ctrlpts]
-				curve.knotvector = utilities.generate_knot_vector(degree, len(ctrlpts))
-
-				num_samp = 250
-				ts = [i / (num_samp - 1) for i in range(num_samp)]
-				samples = [curve.evaluate_single(t) for t in ts]
-				sx = [p[0] for p in samples]
-				sy = [p[1] for p in samples]
-
-				if self.live_curve_item is not None:
-					try:
-						self.plot.removeItem(self.live_curve_item)
-					except Exception:
-						pass
-				live_pen = pg.mkPen(100, 150, 255, 120, width=1)
-				self.live_curve_item = self.plot.plot(sx, sy, pen=live_pen)
-
-				if self.live_control_item is not None:
-					try:
-						self.plot.removeItem(self.live_control_item)
-					except Exception:
-						pass
-				cx = [p[0] for p in ctrlpts]
-				cy = [p[1] for p in ctrlpts]
-				self.live_control_item = self.plot.plot(cx, cy, pen=None, symbol='o', symbolSize=6, symbolBrush=(160,160,160), symbolPen=None)
+				ctrl_u, ctrl_l = _ctrlpts_from_vars(mode, xk, up_coords, lo_coords, degree, n_ctrl)
+				curve_u = _build_curve(degree, ctrl_u)
+				curve_l = _build_curve(degree, ctrl_l)
+				def _plot_live(which, curve):
+					# ...existing code to sample and plot live curves and control points...
+					num_samp = 250
+					ts = [i / (num_samp - 1) for i in range(num_samp)]
+					samples = [curve.evaluate_single(t) for t in ts]
+					sx = [p[0] for p in samples]; sy = [p[1] for p in samples]
+					old = getattr(self, f"live_curve_item_{which}")
+					if old is not None:
+						try: self.plot.removeItem(old)
+						except Exception: pass
+					live_pen = pg.mkPen(100, 150, 255, 120, width=1)
+					setattr(self, f"live_curve_item_{which}", self.plot.plot(sx, sy, pen=live_pen))
+					cxv = [p[0] for p in curve.ctrlpts]; cyv = [p[1] for p in curve.ctrlpts]
+					oldc = getattr(self, f"live_control_item_{which}")
+					if oldc is not None:
+						try: self.plot.removeItem(oldc)
+						except Exception: pass
+					setattr(self, f"live_control_item_{which}", self.plot.plot(cxv, cyv, pen=None, symbol='o', symbolSize=6, symbolBrush=(160,160,160), symbolPen=None))
+				_plot_live("upper", curve_u)
+				_plot_live("lower", curve_l)
 			except Exception:
 				pass
 
 			QApplication.processEvents()
-			return False  # continue
+			return False
 
 		try:
 			result = None
 			try:
+				# try real parallel run
 				result = differential_evolution(
-					_de_objective,
+					_objective_two_splines,
 					bounds=bounds,
-					args=(coords, t_vals, degree),
+					args=(up_coords, lo_coords, t_up, t_lo, degree, n_ctrl, mode),  # pass mode
 					strategy="best1bin",
-					maxiter=1000000,
-					popsize=5,
-					tol=1e-6,
+					maxiter=10000,
+					popsize=15,
+					tol=1e-4,
 					polish=True,
 					disp=False,
 					updating='deferred',
-					workers=-1,  # all available CPUs
+					workers=(os.cpu_count() or 1),  # int workers
 					callback=iter_callback,
 				)
-			except TypeError:
-				# SciPy too old for workers/updating -> fallback to single-core path
-				return self._fit_spline()
+			except (TypeError, ValueError):
+				# Fallback: older SciPy or map-like workers error => single-core
+				result = differential_evolution(
+					_objective_two_splines,
+					bounds=bounds,
+					args=(up_coords, lo_coords, t_up, t_lo, degree, n_ctrl, mode),
+					strategy="best1bin",
+					maxiter=10000,
+					popsize=15,
+					tol=1e-4,
+					polish=True,
+					disp=False,
+					updating='immediate',
+					workers=1,
+					callback=iter_callback,
+				)
 
 			if not result.success:
 				self.statusBar().showMessage(f"Spline fit did not converge: {result.message}")
 				return
 
-			interior = [(result.x[i], result.x[i+1]) for i in range(0, len(result.x), 2)]
-			ctrlpts = [coords[0]] + interior + [coords[-1]]
-
-			curve = BSpline.Curve()
-			curve.degree = degree
-			curve.ctrlpts = [[c[0], c[1]] for c in ctrlpts]
-			curve.knotvector = utilities.generate_knot_vector(degree, len(ctrlpts))
+			# Final curves
+			ctrl_u, ctrl_l = _ctrlpts_from_vars(mode, result.x, up_coords, lo_coords, degree, n_ctrl)
+			curve_u = _build_curve(degree, ctrl_u); curve_l = _build_curve(degree, ctrl_l)
 
 			# remove live visuals
-			if self.live_curve_item is not None:
-				try:
-					self.plot.removeItem(self.live_curve_item)
-				except Exception:
-					pass
-				self.live_curve_item = None
-			if self.live_control_item is not None:
-				try:
-					self.plot.removeItem(self.live_control_item)
-				except Exception:
-					pass
-				self.live_control_item = None
+			for item_attr in [
+				"live_curve_item_upper", "live_curve_item_lower",
+				"live_control_item_upper", "live_control_item_lower",
+			]:
+				item = getattr(self, item_attr)
+				if item is not None:
+					try: self.plot.removeItem(item)
+					except Exception: pass
+					setattr(self, item_attr, None)
 
-			# sample and overlay final
-			num_samp = 600
-			ts = [i / (num_samp - 1) for i in range(num_samp)]
-			samples = [curve.evaluate_single(t) for t in ts]
-			sx = [p[0] for p in samples]
-			sy = [p[1] for p in samples]
+			# plot final curves and controls
+			def _plot_final(which, curve):
+				num_samp = 600
+				ts = [i / (num_samp - 1) for i in range(num_samp)]
+				samples = [curve.evaluate_single(t) for t in ts]
+				sx = [p[0] for p in samples]; sy = [p[1] for p in samples]
+				old = getattr(self, f"spline_curve_item_{which}")
+				if old is not None:
+					try: self.plot.removeItem(old)
+					except Exception: pass
+				setattr(self, f"spline_curve_item_{which}", self.plot.plot(sx, sy, pen=pg.mkPen(255, 165, 0, width=2)))
+				cxv = [p[0] for p in curve.ctrlpts]; cyv = [p[1] for p in curve.ctrlpts]
+				oldc = getattr(self, f"control_points_item_{which}")
+				if oldc is not None:
+					try: self.plot.removeItem(oldc)
+					except Exception: pass
+				setattr(self, f"control_points_item_{which}", self.plot.plot(cxv, cyv, pen=None, symbol='o', symbolSize=6, symbolBrush=(160,160,160), symbolPen=None))
 
-			if self.spline_curve_item is not None:
-				try:
-					self.plot.removeItem(self.spline_curve_item)
-				except Exception:
-					pass
-			# spline in orange
-			self.spline_curve_item = self.plot.plot(sx, sy, pen=pg.mkPen(255, 165, 0, width=2))
+			_plot_final("upper", curve_u)
+			_plot_final("lower", curve_l)
 
-			# final control points as grey dots (no line)
-			if self.control_points_item is not None:
-				try:
-					self.plot.removeItem(self.control_points_item)
-				except Exception:
-					pass
-			cx = [p[0] for p in ctrlpts]
-			cy = [p[1] for p in ctrlpts]
-			self.control_points_item = self.plot.plot(cx, cy, pen=None, symbol='o', symbolSize=6, symbolBrush=(160,160,160), symbolPen=None)
-
-			self.statusBar().showMessage(f"Spline fit complete. Avg error ~ {result.fun:.6f}")
+			self.statusBar().showMessage(f"Spline fit complete. Avg error ~ {result.fun:.6f} ({mode} at LE)")
 		except Exception as e:
 			self.statusBar().showMessage(f"Spline fit failed: {e}")
 
