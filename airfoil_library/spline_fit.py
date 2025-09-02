@@ -18,7 +18,6 @@ from PyQt6.QtWidgets import (
 )
 from airfoil_parser import parse_airfoil_data
 from scipy.optimize import differential_evolution
-from geomdl import BSpline, utilities
 import numpy as np
 from scipy.interpolate import BSpline as SciBS
 
@@ -34,8 +33,11 @@ def _knot_open_uniform(degree, n_ctrl):
     kv = [0.0] * (p + 1)
     if interior > 0:
         step = 1.0 / (n - p)
-        kv += [i * step for i in range(1, interior)]
+        # include all interior knots i=1..(n-p-1)
+        kv += [i * step for i in range(1, interior + 1)]
     kv += [1.0] * (p + 1)
+    # sanity check: length must be n + p + 1
+    assert len(kv) == n + p + 1, f"Invalid knot vector length: {len(kv)} != {n + p + 1}"
     return np.asarray(kv, dtype=float)
 
 class _Curve2D:
