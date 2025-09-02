@@ -17,17 +17,55 @@ from PyQt6.QtWidgets import (
 	QComboBox,  # added
 )
 from airfoil_parser import parse_airfoil_data
-from geomdl import BSpline, utilities
 from scipy.optimize import differential_evolution
+from geomdl import BSpline, utilities
+import numpy as np
+from scipy.interpolate import BSpline as SciBS
 
 # --- helpers for two-curve fitting with selectable continuity at LE (0,0) ---
 
+def _knot_open_uniform(degree, n_ctrl):
+    # Open-uniform normalized knot vector on [0, 1]
+    p = degree
+    n = n_ctrl
+    if n <= p:
+        raise ValueError("n_ctrl must be > degree")
+    interior = n - p - 1
+    kv = [0.0] * (p + 1)
+    if interior > 0:
+        step = 1.0 / (n - p)
+        kv += [i * step for i in range(1, interior)]
+    kv += [1.0] * (p + 1)
+    return np.asarray(kv, dtype=float)
+
+class _Curve2D:
+    def __init__(self, degree, ctrlpts):
+        self.degree = degree
+        self.ctrlpts = [[c[0], c[1]] for c in ctrlpts]
+        self.knotvector = _knot_open_uniform(degree, len(ctrlpts))
+        cx = np.asarray([c[0] for c in self.ctrlpts], dtype=float)
+        cy = np.asarray([c[1] for c in self.ctrlpts], dtype=float)
+        self._sx = SciBS(self.knotvector, cx, degree, extrapolate=False)
+        self._sy = SciBS(self.knotvector, cy, degree, extrapolate=False)
+
+    def evaluate_single(self, t):
+        return [float(self._sx(t)), float(self._sy(t))]
+
+    def evaluate_vector(self, t_vec):
+        t = np.asarray(t_vec, dtype=float)
+        return self._sx(t), self._sy(t)
+
+    def derivatives(self, t, order=2):
+        out = []
+        out.append([float(self._sx(t)), float(self._sy(t))])
+        if order >= 1:
+            out.append([float(self._sx.derivative(1)(t)), float(self._sy.derivative(1)(t))])
+        if order >= 2:
+            out.append([float(self._sx.derivative(2)(t)), float(self._sy.derivative(2)(t))])
+        return out
+
 def _build_curve(degree, ctrlpts):
-	curve = BSpline.Curve()
-	curve.degree = degree
-	curve.ctrlpts = [[c[0], c[1]] for c in ctrlpts]
-	curve.knotvector = utilities.generate_knot_vector(degree, len(ctrlpts))
-	return curve
+    return _Curve2D(degree, ctrlpts)
 
 def _curvature_from_derivs(d1, d2, eps=1e-12):
 	# 2D signed curvature: k = (x' y'' - y' x'') / (x'^2 + y'^2)^(3/2)
