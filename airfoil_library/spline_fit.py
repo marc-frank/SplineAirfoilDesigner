@@ -466,6 +466,17 @@ class MainWindow(QMainWindow):
 				except Exception: pass
 				setattr(self, item_attr, None)
 
+		# also remove any previous final curves/control points to avoid over-plotting between fits
+		for item_attr in [
+			"spline_curve_item_upper", "spline_curve_item_lower",
+			"control_points_item_upper", "control_points_item_lower",
+		]:
+			item = getattr(self, item_attr)
+			if item is not None:
+				try: self.plot.removeItem(item)
+				except Exception: pass
+				setattr(self, item_attr, None)
+
 		degree = int(self.spin_degree.value())
 		n_ctrl = int(self.spin_ctrl.value())
 		mode = self.combo_cont.currentData() or "G1"
@@ -624,7 +635,8 @@ class MainWindow(QMainWindow):
 				if old is not None:
 					try: self.plot.removeItem(old)
 					except Exception: pass
-				setattr(self, f"spline_curve_item_{which}", self.plot.plot(sx, sy, pen=pg.mkPen(255, 165, 0, width=2)))
+				# fix: use proper mkPen color tuple
+				setattr(self, f"spline_curve_item_{which}", self.plot.plot(sx, sy, pen=pg.mkPen(color=(255, 165, 0), width=2)))
 				cxv = [p[0] for p in curve.ctrlpts]; cyv = [p[1] for p in curve.ctrlpts]
 				oldc = getattr(self, f"control_points_item_{which}")
 				if oldc is not None:
