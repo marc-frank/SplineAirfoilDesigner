@@ -15,6 +15,7 @@ from PyQt6.QtWidgets import (
 	QHBoxLayout,
 	QSpinBox,
 	QComboBox,  # added
+	QCheckBox,  # added
 )
 from airfoil_parser import parse_airfoil_data
 from scipy.optimize import differential_evolution
@@ -228,7 +229,11 @@ def _objective_two_splines(flat_vars, up_coords, lo_coords, t_up, t_lo, degree, 
 		err_l = np.hypot(slx - lx, sly - ly)
 
 		n_pts = max(1, err_u.size + err_l.size)
-		return float((err_u.sum() + err_l.sum()) / n_pts)
+		val = float((err_u.sum() + err_l.sum()) / n_pts)
+		# guard against NaN/inf propagating into the optimizer/loss plot
+		if not np.isfinite(val):
+			return 1e6
+		return val
 	except Exception:
 		return 1e6
 
@@ -307,6 +312,29 @@ class MainWindow(QMainWindow):
 		row_cont.addWidget(self.combo_cont)
 		# FIX: add the continuity row to the left layout
 		left_layout.addLayout(row_cont)
+
+		# Live preview toggle
+		self.check_live = QCheckBox("Live preview", left_panel)
+		self.check_live.setChecked(True)
+		left_layout.addWidget(self.check_live)
+
+		# Seed selector (-1 = random)
+		row_seed = QHBoxLayout()
+		row_seed.addWidget(QLabel("Seed:", left_panel))
+		self.spin_seed = QSpinBox(left_panel)
+		self.spin_seed.setRange(-1, 2**31 - 1)
+		self.spin_seed.setValue(-1)
+		row_seed.addWidget(self.spin_seed)
+		left_layout.addLayout(row_seed)
+
+		# Max iterations
+		row_maxiter = QHBoxLayout()
+		row_maxiter.addWidget(QLabel("Max iterations:", left_panel))
+		self.spin_maxiter = QSpinBox(left_panel)
+		self.spin_maxiter.setRange(10, 100000)
+		self.spin_maxiter.setValue(3000)
+		row_maxiter.addWidget(self.spin_maxiter)
+		left_layout.addLayout(row_maxiter)
 
 		# Fit button
 		self.fit_btn = QPushButton("Fit Spline", left_panel)
@@ -512,6 +540,9 @@ class MainWindow(QMainWindow):
 		degree = int(self.spin_degree.value())
 		n_ctrl = int(self.spin_ctrl.value())
 		mode = self.combo_cont.currentData() or "G1"
+		# new: read optimizer controls
+		seed_val = int(self.spin_seed.value()) if hasattr(self, "spin_seed") else -1
+		max_iters = int(self.spin_maxiter.value()) if hasattr(self, "spin_maxiter") else 10000
 
 		# Validate per continuity mode (CAD-style)
 		if mode == "G0":
@@ -582,7 +613,7 @@ class MainWindow(QMainWindow):
 			])
 
 		# Single optimizer invocation with workers = -1
-		self.statusBar().showMessage(f"Fitting two-segment spline (workers=-1, {mode} at LE)...")
+		self.statusBar().showMessage(f"Fitting two-segment spline (workers=-1, {mode} at LE, maxiter={max_iters})...")
 		self._cancel = False
 		self._iter_count = 0
 		self._set_fitting_ui(True)
@@ -598,7 +629,12 @@ class MainWindow(QMainWindow):
 			self.loss_y.append(max(val, 1e-12))
 
 			# Throttle UI updates to reduce overhead
-			should_update = (self._iter_count % 3 == 0)
+			live_on = True
+			try:
+				live_on = self.check_live.isChecked()
+			except Exception:
+				pass
+			should_update = live_on and (self._iter_count % 3 == 0)
 
 			if should_update and self.loss_curve is not None:
 				self.loss_curve.setData(self.loss_x, self.loss_y)
@@ -640,7 +676,7 @@ class MainWindow(QMainWindow):
 				bounds=bounds,
 				args=(up_coords, lo_coords, t_up, t_lo, degree, n_ctrl, mode),
 				strategy="best1bin",
-				maxiter=10000,
+				maxiter=max_iters,
 				popsize=15,
 				tol=1e-4,
 				polish=True,
@@ -648,6 +684,7 @@ class MainWindow(QMainWindow):
 				updating='deferred',
 				workers=-1,
 				callback=iter_callback,
+				seed=(None if seed_val < 0 else seed_val),
 			)
 
 			# Handle cancel
@@ -658,6 +695,10 @@ class MainWindow(QMainWindow):
 			if not result.success:
 				self.statusBar().showMessage(f"Spline fit did not converge: {result.message}")
 				return
+
+			# ensure the loss plot reflects the final trajectory even if live preview was off
+			if self.loss_curve is not None:
+				self.loss_curve.setData(self.loss_x, self.loss_y)
 
 			# Final curves
 			ctrl_u, ctrl_l = _ctrlpts_from_vars(mode, result.x, up_coords, lo_coords, degree, n_ctrl)
