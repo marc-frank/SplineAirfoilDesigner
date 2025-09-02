@@ -411,108 +411,8 @@ class MainWindow(QMainWindow):
 				(-10.0 * base_w, 10.0 * base_w), (-10.0 * base_h, 10.0 * base_h) # D2
 			])
 
-		use_parallel = (os.cpu_count() or 1) > 1
-
-		if not use_parallel:
-			def objective(flat_vars):
-				val = _objective_two_splines(flat_vars, up_coords, lo_coords, t_up, t_lo, degree, n_ctrl, mode)
-				# Live curves
-				try:
-					ctrl_u, ctrl_l = _ctrlpts_from_vars(mode, flat_vars, up_coords, lo_coords, degree, n_ctrl)
-					curve_u = _build_curve(degree, ctrl_u)
-					curve_l = _build_curve(degree, ctrl_l)
-					def _plot_live(which, curve):
-						# ...existing code to sample and plot live curves and control points...
-						num_samp = 250
-						ts = [i / (num_samp - 1) for i in range(num_samp)]
-						samples = [curve.evaluate_single(t) for t in ts]
-						sx = [p[0] for p in samples]; sy = [p[1] for p in samples]
-						old = getattr(self, f"live_curve_item_{which}")
-						if old is not None:
-							try: self.plot.removeItem(old)
-							except Exception: pass
-						live_pen = pg.mkPen(100, 150, 255, 120, width=1)
-						setattr(self, f"live_curve_item_{which}", self.plot.plot(sx, sy, pen=live_pen))
-						cxv = [p[0] for p in curve.ctrlpts]; cyv = [p[1] for p in curve.ctrlpts]
-						oldc = getattr(self, f"live_control_item_{which}")
-						if oldc is not None:
-							try: self.plot.removeItem(oldc)
-							except Exception: pass
-						setattr(self, f"live_control_item_{which}", self.plot.plot(cxv, cyv, pen=None, symbol='o', symbolSize=6, symbolBrush=(160,160,160), symbolPen=None))
-					_plot_live("upper", curve_u)
-					_plot_live("lower", curve_l)
-				except Exception:
-					pass
-				# ...existing code to update loss plot...
-				self._eval_count += 1
-				self.loss_x.append(self._eval_count)
-				self.loss_y.append(max(val, 1e-12))
-				if self.loss_curve is not None:
-					self.loss_curve.setData(self.loss_x, self.loss_y)
-				QApplication.processEvents()
-				return val
-
-			self.statusBar().showMessage(f"Fitting two-segment spline (single-core, {mode} at LE)...")
-			try:
-				result = differential_evolution(
-					objective,
-					bounds=bounds,
-					strategy="best1bin",
-					maxiter=10000,
-					popsize=15,
-					tol=1e-4,
-					polish=True,
-					disp=False,
-					updating='immediate',
-					workers=1,
-				)
-				if not result.success:
-					self.statusBar().showMessage(f"Spline fit did not converge: {result.message}")
-					return
-
-				# Build final curves from best vars
-				ctrl_u, ctrl_l = _ctrlpts_from_vars(mode, result.x, up_coords, lo_coords, degree, n_ctrl)
-				curve_u = _build_curve(degree, ctrl_u); curve_l = _build_curve(degree, ctrl_l)
-
-				# remove live visuals
-				for item_attr in [
-					"live_curve_item_upper", "live_curve_item_lower",
-					"live_control_item_upper", "live_control_item_lower",
-				]:
-					item = getattr(self, item_attr)
-					if item is not None:
-						try: self.plot.removeItem(item)
-						except Exception: pass
-						setattr(self, item_attr, None)
-
-				# plot final curves and control points
-				def _plot_final(which, curve):
-					num_samp = 600
-					ts = [i / (num_samp - 1) for i in range(num_samp)]
-					samples = [curve.evaluate_single(t) for t in ts]
-					sx = [p[0] for p in samples]; sy = [p[1] for p in samples]
-					old = getattr(self, f"spline_curve_item_{which}")
-					if old is not None:
-						try: self.plot.removeItem(old)
-						except Exception: pass
-					setattr(self, f"spline_curve_item_{which}", self.plot.plot(sx, sy, pen=pg.mkPen(255, 165, 0, width=2)))
-					cxv = [p[0] for p in curve.ctrlpts]; cyv = [p[1] for p in curve.ctrlpts]
-					oldc = getattr(self, f"control_points_item_{which}")
-					if oldc is not None:
-						try: self.plot.removeItem(oldc)
-						except Exception: pass
-					setattr(self, f"control_points_item_{which}", self.plot.plot(cxv, cyv, pen=None, symbol='o', symbolSize=6, symbolBrush=(160,160,160), symbolPen=None))
-
-				_plot_final("upper", curve_u)
-				_plot_final("lower", curve_l)
-
-				self.statusBar().showMessage(f"Spline fit complete. Avg error ~ {result.fun:.6f} ({mode} at LE)")
-			except Exception as e:
-				self.statusBar().showMessage(f"Spline fit failed: {e}")
-			return
-
-		# Parallel path: all cores, GUI updates via callback
-		self.statusBar().showMessage(f"Fitting two-segment spline (parallel, {mode} at LE)...")
+		# Single optimizer invocation with workers = -1
+		self.statusBar().showMessage(f"Fitting two-segment spline (workers=-1, {mode} at LE)...")
 
 		def iter_callback(xk, convergence):
 			val = _objective_two_splines(xk, up_coords, lo_coords, t_up, t_lo, degree, n_ctrl, mode)
@@ -553,39 +453,20 @@ class MainWindow(QMainWindow):
 			return False
 
 		try:
-			result = None
-			try:
-				# try real parallel run
-				result = differential_evolution(
-					_objective_two_splines,
-					bounds=bounds,
-					args=(up_coords, lo_coords, t_up, t_lo, degree, n_ctrl, mode),  # pass mode
-					strategy="best1bin",
-					maxiter=10000,
-					popsize=15,
-					tol=1e-4,
-					polish=True,
-					disp=False,
-					updating='deferred',
-					workers=(os.cpu_count() or 1),  # int workers
-					callback=iter_callback,
-				)
-			except (TypeError, ValueError):
-				# Fallback: older SciPy or map-like workers error => single-core
-				result = differential_evolution(
-					_objective_two_splines,
-					bounds=bounds,
-					args=(up_coords, lo_coords, t_up, t_lo, degree, n_ctrl, mode),
-					strategy="best1bin",
-					maxiter=10000,
-					popsize=15,
-					tol=1e-4,
-					polish=True,
-					disp=False,
-					updating='immediate',
-					workers=1,
-					callback=iter_callback,
-				)
+			result = differential_evolution(
+				_objective_two_splines,
+				bounds=bounds,
+				args=(up_coords, lo_coords, t_up, t_lo, degree, n_ctrl, mode),
+				strategy="best1bin",
+				maxiter=10000,
+				popsize=15,
+				tol=1e-4,
+				polish=True,
+				disp=False,
+				updating='deferred',
+				workers=-1,
+				callback=iter_callback,
+			)
 
 			if not result.success:
 				self.statusBar().showMessage(f"Spline fit did not converge: {result.message}")
