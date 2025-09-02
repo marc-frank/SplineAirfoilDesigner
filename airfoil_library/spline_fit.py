@@ -17,17 +17,15 @@ from PyQt6.QtWidgets import (
 	QComboBox,  # added
 )
 from airfoil_parser import parse_airfoil_data
-from geomdl import NURBS, utilities  # changed
+from geomdl import BSpline, utilities
 from scipy.optimize import differential_evolution
 
 # --- helpers for two-curve fitting with selectable continuity at LE (0,0) ---
 
 def _build_curve(degree, ctrlpts):
-	# switch to NURBS with unit weights (align with CAD/NURBS terminology)
-	curve = NURBS.Curve()
+	curve = BSpline.Curve()
 	curve.degree = degree
 	curve.ctrlpts = [[c[0], c[1]] for c in ctrlpts]
-	curve.weights = [1.0] * len(ctrlpts)
 	curve.knotvector = utilities.generate_knot_vector(degree, len(ctrlpts))
 	return curve
 
@@ -47,18 +45,23 @@ def _split_and_center(coords):
 	# Find index closest to (0,0) as LE
 	le_idx = min(range(len(coords)), key=lambda i: coords[i][0]*coords[i][0] + coords[i][1]*coords[i][1])
 	upper = coords[:le_idx+1]   # top TE -> LE
-	lower = coords[le_idx:]     # LE -> bottom TE
+	lower = coords[le_idx:]	 # LE -> bottom TE
 	return coords, upper, lower, le_idx
 
 def _ctrlpts_from_vars(mode, flat_vars, up_coords, lo_coords, degree, n_ctrl):
 	"""
 	Returns (ctrl_u, ctrl_l) given:
-	- mode in {'G0','G1','G2'}  (standard CAD/NURBS geometric continuity)
+	- mode in {'G0','G1','G2','G3'}
 	Variable layout per mode:
 	- G0: [upper_free (2*(n_ctrl-2)), lower_free (2*(n_ctrl-2))]
 	- G1: [upper_free (2*(n_ctrl-3)), lower_free (2*(n_ctrl-3)), theta, s_u, s_l]
-	- G2: [upper_free (2*(n_ctrl-4)), lower_free (2*(n_ctrl-4)), D1x, D1y, D2x, D2y]
-	      (constructed via shared D1/D2 ⇒ at least G2 by enforcing parametric C2)
+	- G2 (geometric): [upper_free (2*(n_ctrl-4)), lower_free (2*(n_ctrl-4)),
+					   D1x, D1y, D2x, D2y, lambda, mu]
+	- G3 (geometric): [upper_free (2*(n_ctrl-5)), lower_free (2*(n_ctrl-5)),
+					   D1x, D1y, D2x, D2y, D3x, D3y, lambda, mu, nu]
+	Notes:
+	- lambda > 0 scales speed on the lower curve.
+	- mu, nu are reparameterization coefficients for G2/G3.
 	"""
 	p = degree
 	te_top = up_coords[0]
@@ -67,8 +70,9 @@ def _ctrlpts_from_vars(mode, flat_vars, up_coords, lo_coords, degree, n_ctrl):
 
 	# Open-uniform end span for endpoint derivative relations
 	du = 1.0 / (n_ctrl - p)
-	lam = du / p if p > 0 else 0.0
+	lam_end = du / p if p > 0 else 0.0
 	alpha2 = (du * du) / (p * (p - 1)) if p > 1 else 0.0
+	alpha3 = (du * du * du) / (p * (p - 1) * (p - 2)) if p > 2 else 0.0
 
 	def pts_from_flat(arr):
 		return [(arr[i], arr[i+1]) for i in range(0, len(arr), 2)]
@@ -99,22 +103,65 @@ def _ctrlpts_from_vars(mode, flat_vars, up_coords, lo_coords, degree, n_ctrl):
 		ctrl_l = [le, Pl_1] + lo_free_pts + [te_bot]
 		return ctrl_u, ctrl_l
 
-	# G2: enforce at least curvature continuity by shared D1/D2 (parametric C2 at LE)
+	if mode == "G3":
+		# Geometric G3: relate lower derivatives to upper via lambda, mu, nu
+		n_free = max(0, n_ctrl - 5)
+		f2 = 2 * n_free
+		u_free = flat_vars[:f2]
+		l_free = flat_vars[f2: 2*f2]
+		d1x, d1y, d2x, d2y, d3x, d3y, lmbda, mu, nu = flat_vars[2*f2: 2*f2 + 9]
+		D1u = (d1x, d1y); D2u = (d2x, d2y); D3u = (d3x, d3y)
+		# right/lower derivatives by reparameterization
+		D1l = (lmbda * D1u[0], lmbda * D1u[1])
+		D2l = (lmbda*lmbda * D2u[0] + mu * D1u[0],
+			   lmbda*lmbda * D2u[1] + mu * D1u[1])
+		D3l = (lmbda*lmbda*lmbda * D3u[0] + 3.0*lmbda*mu * D2u[0] + nu * D1u[0],
+			   lmbda*lmbda*lmbda * D3u[1] + 3.0*lmbda*mu * D2u[1] + nu * D1u[1])
+
+		up_free_pts = pts_from_flat(u_free)
+		lo_free_pts = pts_from_flat(l_free)
+
+		# Upper end CPs (ending at LE)
+		Pu_nm1 = (le[0] - lam_end * D1u[0], le[1] - lam_end * D1u[1])
+		Pu_nm2 = (le[0] - 2.0 * lam_end * D1u[0] + alpha2 * D2u[0],
+				  le[1] - 2.0 * lam_end * D1u[1] + alpha2 * D2u[1])
+		Pu_nm3 = (le[0] - 3.0 * lam_end * D1u[0] + 3.0 * alpha2 * D2u[0] - alpha3 * D3u[0],
+				  le[1] - 3.0 * lam_end * D1u[1] + 3.0 * alpha2 * D2u[1] - alpha3 * D3u[1])
+
+		# Lower start CPs (starting at LE)
+		Pl_1   = (le[0] + lam_end * D1l[0], le[1] + lam_end * D1l[1])
+		Pl_2   = (le[0] + 2.0 * lam_end * D1l[0] + alpha2 * D2l[0],
+				  le[1] + 2.0 * lam_end * D1l[1] + alpha2 * D2l[1])
+		Pl_3   = (le[0] + 3.0 * lam_end * D1l[0] + 3.0 * alpha2 * D2l[0] + alpha3 * D3l[0],
+				  le[1] + 3.0 * lam_end * D1l[1] + 3.0 * alpha2 * D2l[1] + alpha3 * D3l[1])
+
+		ctrl_u = [te_top] + up_free_pts + [Pu_nm3, Pu_nm2, Pu_nm1, le]
+		ctrl_l = [le, Pl_1, Pl_2, Pl_3] + lo_free_pts + [te_bot]
+		return ctrl_u, ctrl_l
+
+	# G2: geometric (Alias-style) via lambda/mu mapping between sides
 	n_free = max(0, n_ctrl - 4)
 	f2 = 2 * n_free
 	u_free = flat_vars[:f2]
 	l_free = flat_vars[f2: 2*f2]
-	d1x, d1y, d2x, d2y = flat_vars[2*f2: 2*f2 + 4]
-	D1 = (d1x, d1y)
-	D2 = (d2x, d2y)
+	d1x, d1y, d2x, d2y, lmbda, mu = flat_vars[2*f2: 2*f2 + 6]
+	D1u = (d1x, d1y)
+	D2u = (d2x, d2y)
+	# lower derivatives via reparameterization
+	D1l = (lmbda * D1u[0], lmbda * D1u[1])
+	D2l = (lmbda*lmbda * D2u[0] + mu * D1u[0],
+		   lmbda*lmbda * D2u[1] + mu * D1u[1])
+
 	up_free_pts = pts_from_flat(u_free)
 	lo_free_pts = pts_from_flat(l_free)
-	Pu_nm1 = (le[0] - lam * D1[0], le[1] - lam * D1[1])
-	Pu_nm2 = (le[0] - 2.0 * lam * D1[0] + alpha2 * D2[0],
-	          le[1] - 2.0 * lam * D1[1] + alpha2 * D2[1])
-	Pl_1   = (le[0] + lam * D1[0], le[1] + lam * D1[1])
-	Pl_2   = (le[0] + 2.0 * lam * D1[0] + alpha2 * D2[0],
-	          le[1] + 2.0 * lam * D1[1] + alpha2 * D2[1])
+
+	Pu_nm1 = (le[0] - lam_end * D1u[0], le[1] - lam_end * D1u[1])
+	Pu_nm2 = (le[0] - 2.0 * lam_end * D1u[0] + alpha2 * D2u[0],
+			  le[1] - 2.0 * lam_end * D1u[1] + alpha2 * D2u[1])
+	Pl_1   = (le[0] + lam_end * D1l[0], le[1] + lam_end * D1l[1])
+	Pl_2   = (le[0] + 2.0 * lam_end * D1l[0] + alpha2 * D2l[0],
+			  le[1] + 2.0 * lam_end * D1l[1] + alpha2 * D2l[1])
+
 	ctrl_u = [te_top] + up_free_pts + [Pu_nm2, Pu_nm1, le]
 	ctrl_l = [le, Pl_1, Pl_2] + lo_free_pts + [te_bot]
 	return ctrl_u, ctrl_l
@@ -202,9 +249,9 @@ class MainWindow(QMainWindow):
 		self.combo_cont.addItem("G0 (position)", userData="G0")
 		self.combo_cont.addItem("G1 (tangent)", userData="G1")
 		self.combo_cont.addItem("G2 (curvature)", userData="G2")
+		self.combo_cont.addItem("G3 (curvature rate)", userData="G3")  # NEW
 		self.combo_cont.setCurrentIndex(1)  # default G1
 		row_cont.addWidget(self.combo_cont)
-		left_layout.addLayout(row_cont)
 
 		# Fit button
 		self.fit_btn = QPushButton("Fit Spline", left_panel)
@@ -364,8 +411,10 @@ class MainWindow(QMainWindow):
 			min_deg, min_ctrl = 1, max(degree + 1, 2)
 		elif mode == "G1":
 			min_deg, min_ctrl = 1, max(degree + 1, 3)
-		else:  # G2
+		elif mode == "G2":
 			min_deg, min_ctrl = 2, max(degree + 1, 4)
+		else:  # G3
+			min_deg, min_ctrl = 3, max(degree + 1, 5)
 
 		if degree < min_deg or n_ctrl < min_ctrl:
 			self.statusBar().showMessage(f"{mode} requires degree >= {min_deg} and control points >= {min_ctrl}.")
@@ -402,13 +451,27 @@ class MainWindow(QMainWindow):
 			# theta, s_u, s_l
 			smax = 3.0 * max(base_w, base_h)
 			bounds.extend([(-math.pi, math.pi), (0.0, smax), (0.0, smax)])
-		else:  # G2
+		elif mode == "G2":
 			n_free = max(0, n_ctrl - 4)
 			add_point_bounds(2 * n_free)  # upper + lower
-			# D1, D2
+			# D1, D2 (upper), lambda, mu
 			bounds.extend([
-				(-3.0 * base_w, 3.0 * base_w), (-3.0 * base_h, 3.0 * base_h),   # D1
-				(-10.0 * base_w, 10.0 * base_w), (-10.0 * base_h, 10.0 * base_h) # D2
+				(-3.0 * base_w, 3.0 * base_w), (-3.0 * base_h, 3.0 * base_h),	# D1u
+				(-10.0 * base_w, 10.0 * base_w), (-10.0 * base_h, 10.0 * base_h),# D2u
+				(0.05, 20.0),   # lambda > 0
+				(-100.0, 100.0) # mu
+			])
+		else:  # G3
+			n_free = max(0, n_ctrl - 5)
+			add_point_bounds(2 * n_free)  # upper + lower
+			# D1u, D2u, D3u, lambda, mu, nu
+			bounds.extend([
+				(-3.0 * base_w, 3.0 * base_w), (-3.0 * base_h, 3.0 * base_h),	 # D1u
+				(-10.0 * base_w, 10.0 * base_w), (-10.0 * base_h, 10.0 * base_h), # D2u
+				(-50.0 * base_w, 50.0 * base_w), (-50.0 * base_h, 50.0 * base_h), # D3u
+				(0.05, 20.0),   # lambda > 0
+				(-100.0, 100.0),# mu
+				(-1000.0, 1000.0) # nu
 			])
 
 		# Single optimizer invocation with workers = -1
