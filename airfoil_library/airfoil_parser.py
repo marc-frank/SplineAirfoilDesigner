@@ -221,3 +221,32 @@ def parse_airfoil_data(filepath):
     coords = filter_coordinate_outliers(coords)
     coords = normalize_coords(coords)
     return filename_name, content_name, coords, max_precision
+
+def export_airfoil_data(filepath, coords, name=None, precision=None):
+    """
+    Exports airfoil coordinates to a .dat file in Selig format.
+    - filepath: destination path (e.g., 'airfoil.dat').
+    - coords: iterable of (x, y) tuples in Selig ordering
+              (upper TE -> LE, then lower LE -> TE), with LE not duplicated.
+    - name: optional header line; if None, no header line is written.
+    - precision: number of decimal places; defaults to 6 if None.
+    """
+    if not coords:
+        raise ValueError("No coordinates to export.")
+
+    # Clamp precision to a sensible range
+    if precision is None:
+        precision = 6
+    precision = max(0, min(int(precision), 16))
+    fmt = f"{{:.{precision}f}} {{:.{precision}f}}"
+
+    # Ensure directory exists
+    out_dir = os.path.dirname(os.path.abspath(filepath))
+    if out_dir and not os.path.exists(out_dir):
+        os.makedirs(out_dir, exist_ok=True)
+
+    with open(filepath, "w", encoding="utf-8") as f:
+        if name:
+            f.write(str(name).strip() + "\n")
+        for x, y in coords:
+            f.write(fmt.format(float(x), float(y)) + "\n")

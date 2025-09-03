@@ -17,7 +17,7 @@ from PyQt6.QtWidgets import (
 	QComboBox,  # added
 	QCheckBox,  # added
 )
-from airfoil_parser import parse_airfoil_data
+from airfoil_parser import parse_airfoil_data, export_airfoil_data
 from scipy.optimize import differential_evolution
 import numpy as np
 from scipy.interpolate import BSpline as SciBS
@@ -208,7 +208,7 @@ def _ctrlpts_from_vars(mode, flat_vars, up_coords, lo_coords, degree, n_ctrl):
 	return ctrl_u, ctrl_l
 
 def _objective_two_splines(flat_vars, up_coords, lo_coords, t_up, t_lo, degree, n_ctrl, mode):
-	# Vectorized objective: build curves then compute average L2 error over both sides
+	# Objective: average L2 error weighted by 1/|x| (with epsilon safeguard)
 	try:
 		ctrl_u, ctrl_l = _ctrlpts_from_vars(mode, flat_vars, up_coords, lo_coords, degree, n_ctrl)
 		curve_u = _build_curve(degree, ctrl_u)
@@ -228,9 +228,15 @@ def _objective_two_splines(flat_vars, up_coords, lo_coords, t_up, t_lo, degree, 
 		lx = lo_arr[:, 0]; ly = lo_arr[:, 1]
 		err_l = np.hypot(slx - lx, sly - ly)
 
-		n_pts = max(1, err_u.size + err_l.size)
-		val = float((err_u.sum() + err_l.sum()) / n_pts)
-		# guard against NaN/inf propagating into the optimizer/loss plot
+		# Weights: 1 / max(|x|, eps) to emphasize the LE (x ~ 0) and avoid div-by-zero/negatives
+		eps_w = 1e-4
+		w_u = 1.0 / np.maximum(np.abs(ux), eps_w)
+		w_l = 1.0 / np.maximum(np.abs(lx), eps_w)
+
+		weighted_sum = float((w_u * err_u).sum() + (w_l * err_l).sum())
+		w_total = float(w_u.sum() + w_l.sum())
+		val = weighted_sum / max(w_total, 1e-12)
+
 		if not np.isfinite(val):
 			return 1e6
 		return val
@@ -267,6 +273,13 @@ class MainWindow(QMainWindow):
 		self._is_fitting = False
 		self._cancel = False
 		self._iter_count = 0
+		# metadata and final-fit storage for export
+		self.filename_name = None
+		self.content_name = None
+		self.max_precision = 6
+		self.final_ctrl_upper = None
+		self.final_ctrl_lower = None
+		self.final_degree = None
 
 	def _build_ui(self):
 		splitter = QSplitter(Qt.Orientation.Horizontal, self)
@@ -280,6 +293,12 @@ class MainWindow(QMainWindow):
 		self.open_btn.clicked.connect(self._open_file_dialog)
 		left_layout.addWidget(self.open_btn)
 		left_layout.addWidget(self.path_label)
+
+		# Add Save button (disabled until a successful fit)
+		self.save_btn = QPushButton("Save Fitted...", left_panel)
+		self.save_btn.setEnabled(False)
+		self.save_btn.clicked.connect(self._save_fitted)
+		left_layout.addWidget(self.save_btn)
 
 		# Degree spinner
 		row_deg = QHBoxLayout()
@@ -296,7 +315,7 @@ class MainWindow(QMainWindow):
 		self.spin_ctrl = QSpinBox(left_panel)
 		# start with a wide range; the minimum will be updated dynamically
 		self.spin_ctrl.setRange(2, 200)
-		self.spin_ctrl.setValue(10)
+		self.spin_ctrl.setValue(25)
 		row_cp.addWidget(self.spin_ctrl)
 		left_layout.addLayout(row_cp)
 
@@ -331,8 +350,8 @@ class MainWindow(QMainWindow):
 		row_maxiter = QHBoxLayout()
 		row_maxiter.addWidget(QLabel("Max iterations:", left_panel))
 		self.spin_maxiter = QSpinBox(left_panel)
-		self.spin_maxiter.setRange(10, 100000)
-		self.spin_maxiter.setValue(3000)
+		self.spin_maxiter.setRange(10, 1000000000)
+		self.spin_maxiter.setValue(10000)
 		row_maxiter.addWidget(self.spin_maxiter)
 		left_layout.addLayout(row_maxiter)
 
@@ -363,8 +382,8 @@ class MainWindow(QMainWindow):
 
 		self.loss_plot = pg.PlotWidget(parent=right_panel)
 		self.loss_plot.showGrid(x=True, y=True, alpha=0.25)
-		self.loss_plot.setLabel("bottom", "evaluation")
-		self.loss_plot.setLabel("left", "loss")
+		self.loss_plot.setLabel("bottom", "Iterations")
+		self.loss_plot.setLabel("left", "Error")
 		self.loss_plot.getPlotItem().setLogMode(x=False, y=True)
 		# initialize empty loss series (will be re-created on reset too)
 		self.loss_curve = self.loss_plot.plot([], [], pen=None, symbol='o', symbolSize=5, symbolBrush=(100, 200, 255), symbolPen=None)
@@ -396,6 +415,9 @@ class MainWindow(QMainWindow):
 		self.spin_degree.setEnabled(not fitting)
 		self.spin_ctrl.setEnabled(not fitting)
 		self.combo_cont.setEnabled(not fitting)
+		# Disable save while fitting; re-enable only if we have a final fit afterwards
+		if hasattr(self, "save_btn"):
+			self.save_btn.setEnabled(False if fitting else (self.final_ctrl_upper is not None))
 
 	def _cancel_fit(self):
 		self._cancel = True
@@ -444,23 +466,16 @@ class MainWindow(QMainWindow):
 			self.coords = coords
 			self.upper_coords = upper
 			self.lower_coords = lower
-
-			# reset loss plot and remove any previous curve/control items
-			self._reset_loss_plot()
-			for item_attr in [
-				"spline_curve_item_upper", "spline_curve_item_lower",
-				"live_curve_item_upper", "live_curve_item_lower",
-				"control_points_item_upper", "control_points_item_lower",
-				"live_control_item_upper", "live_control_item_lower",
-			]:
-				item = getattr(self, item_attr)
-				if item is not None:
-					try:
-						self.plot.removeItem(item)
-					except Exception:
-						pass
-					setattr(self, item_attr, None)
-
+			# reset export-related metadata and final-fit storage
+			self.filename_name = filename_name
+			self.content_name = content_name
+			self.max_precision = max_precision if isinstance(max_precision, int) and max_precision >= 0 else 6
+			self.final_ctrl_upper = None
+			self.final_ctrl_lower = None
+			self.final_degree = None
+			if hasattr(self, "save_btn"):
+				self.save_btn.setEnabled(False)
+			# ...existing plotting code...
 			x = [p[0] for p in coords]
 			y = [p[1] for p in coords]
 
@@ -638,7 +653,17 @@ class MainWindow(QMainWindow):
 
 			if should_update and self.loss_curve is not None:
 				self.loss_curve.setData(self.loss_x, self.loss_y)
-				self.statusBar().showMessage(f"Fitting... iter {self._iter_count}, loss ~ {val:.6f}")
+				# Nicely format small/large errors as mantissa*10^exp
+				val_disp = float(val)
+				if not math.isfinite(val_disp):
+					err_str = str(val_disp)
+				elif (0 < abs(val_disp) < 1e-3) or (abs(val_disp) >= 1e4):
+					exp = int(math.floor(math.log10(abs(val_disp))))
+					mant = val_disp / (10 ** exp)
+					err_str = f"{mant:.3f}*10^{exp}"
+				else:
+					err_str = f"{val_disp:.6f}"
+				self.statusBar().showMessage(f"Fitting... Iteration {self._iter_count}, Error ~ {err_str}")
 
 			# Live curves (throttled)
 			if should_update:
@@ -735,11 +760,68 @@ class MainWindow(QMainWindow):
 			_plot_final("upper", curve_u)
 			_plot_final("lower", curve_l)
 
+			# store final fit for export
+			self.final_ctrl_upper = ctrl_u
+			self.final_ctrl_lower = ctrl_l
+			self.final_degree = degree
+			if hasattr(self, "save_btn"):
+				self.save_btn.setEnabled(True)
+
 			self.statusBar().showMessage(f"Spline fit complete. Avg error ~ {result.fun:.6f} ({mode} at LE)")
 		except Exception as e:
 			self.statusBar().showMessage(f"Spline fit failed: {e}")
 		finally:
 			self._set_fitting_ui(False)
+
+	def _save_fitted(self):
+		# Require a successful fit
+		if not self.final_ctrl_upper or not self.final_ctrl_lower or self.final_degree is None:
+			self.statusBar().showMessage("No fitted spline to save. Fit first.")
+			return
+
+		# Rebuild curves from stored control points
+		try:
+			curve_u = _build_curve(self.final_degree, self.final_ctrl_upper)
+			curve_l = _build_curve(self.final_degree, self.final_ctrl_lower)
+		except Exception as e:
+			self.statusBar().showMessage(f"Failed to rebuild fitted curves: {e}")
+			return
+
+		# Sample counts based on original split sizes (fallbacks provided)
+		n_u = max(2, len(self.upper_coords) if self.upper_coords else 200)
+		n_l = max(2, len(self.lower_coords) if self.lower_coords else 200)
+		ts_u = np.linspace(0.0, 1.0, n_u)
+		ts_l = np.linspace(0.0, 1.0, n_l)
+		sux, suy = curve_u.evaluate_vector(ts_u)  # upper: TE -> LE
+		slx, sly = curve_l.evaluate_vector(ts_l)  # lower: LE -> TE
+
+		# Build Selig-order list: upper TE->LE + lower LE->TE (skip duplicate LE)
+		coords_out = [(float(x), float(y)) for x, y in zip(sux, suy)]
+		coords_out += [(float(x), float(y)) for x, y in zip(slx[1:], sly[1:])]
+
+		# File dialog
+		default_name = self.content_name or self.filename_name or "airfoil"
+		default_path = os.path.join(QDir.homePath(), f"{default_name}_fitted.dat")
+		save_path, _ = QFileDialog.getSaveFileName(
+			self,
+			"Save Fitted Airfoil",
+			default_path,
+			"Airfoil Data (*.dat)"
+		)
+		if not save_path:
+			self.statusBar().showMessage("Save cancelled.")
+			return
+
+		try:
+			export_airfoil_data(
+				save_path,
+				coords_out,
+				name=default_name,
+				precision=(self.max_precision if isinstance(self.max_precision, int) else 6),
+			)
+			self.statusBar().showMessage(f"Saved fitted airfoil to: {save_path}")
+		except Exception as e:
+			self.statusBar().showMessage(f"Failed to save: {e}")
 
 if __name__ == "__main__":
 	app = QApplication(sys.argv)
