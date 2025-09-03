@@ -553,10 +553,10 @@ class MainWindow(QMainWindow):
 			y = [p[1] for p in coords]
 
 			self.plot.clear()
-			orange_pen = pg.mkPen(color=(255, 165, 0), width=2)
+			# draw input airfoil coordinates as dots only (no connecting line)
 			self.plot.plot(
 				x, y,
-				pen=orange_pen,
+				pen=None,  # no line
 				symbol='o',
 				symbolSize=5,
 				symbolBrush=(255, 165, 0),
@@ -766,21 +766,25 @@ class MainWindow(QMainWindow):
 					curve_u = _build_curve(degree, ctrl_u)
 					curve_l = _build_curve(degree, ctrl_l)
 					def _plot_live(which, curve):
-						num_samp = 250
+						# more samples for smoother live preview
+						num_samp = 1000
 						ts = np.linspace(0.0, 1.0, num_samp)
 						sx, sy = curve.evaluate_vector(ts)
 						old = getattr(self, f"live_curve_item_{which}")
 						if old is not None:
 							try: self.plot.removeItem(old)
 							except Exception: pass
-						live_pen = pg.mkPen(100, 150, 255, 120, width=1)
+						# orange live preview curve
+						live_pen = pg.mkPen(color=(255, 165, 0), width=2)
 						setattr(self, f"live_curve_item_{which}", self.plot.plot(sx, sy, pen=live_pen))
+						# dashed grey control polygon (no symbols)
 						cxv = [p[0] for p in curve.ctrlpts]; cyv = [p[1] for p in curve.ctrlpts]
 						oldc = getattr(self, f"live_control_item_{which}")
 						if oldc is not None:
 							try: self.plot.removeItem(oldc)
 							except Exception: pass
-						setattr(self, f"live_control_item_{which}", self.plot.plot(cxv, cyv, pen=None, symbol='o', symbolSize=6, symbolBrush=(160,160,160), symbolPen=None))
+						ctrl_pen = pg.mkPen(color=(160, 160, 160), width=1, style=Qt.PenStyle.DashLine)
+						setattr(self, f"live_control_item_{which}", self.plot.plot(cxv, cyv, pen=ctrl_pen, symbol='o', symbolSize=5, symbolBrush=(160, 160, 160), symbolPen=None))
 					_plot_live("upper", curve_u)
 					_plot_live("lower", curve_l)
 				except Exception:
@@ -819,40 +823,9 @@ class MainWindow(QMainWindow):
 			if self.loss_curve is not None:
 				self.loss_curve.setData(self.loss_x, self.loss_y)
 
-			# Final curves
+			# compute final for export, but do not draw extra final splines/control polygons
 			ctrl_u, ctrl_l = _ctrlpts_from_vars(mode, result.x, up_coords, lo_coords, degree, n_ctrl)
-			curve_u = _build_curve(degree, ctrl_u); curve_l = _build_curve(degree, ctrl_l)
-
-			# remove live visuals
-			for item_attr in [
-				"live_curve_item_upper", "live_curve_item_lower",
-				"live_control_item_upper", "live_control_item_lower",
-			]:
-				item = getattr(self, item_attr)
-				if item is not None:
-					try: self.plot.removeItem(item)
-					except Exception: pass
-					setattr(self, item_attr, None)
-
-			# plot final curves and controls
-			def _plot_final(which, curve):
-				num_samp = 600
-				ts = np.linspace(0.0, 1.0, num_samp)
-				sx, sy = curve.evaluate_vector(ts)
-				old = getattr(self, f"spline_curve_item_{which}")
-				if old is not None:
-					try: self.plot.removeItem(old)
-					except Exception: pass
-				setattr(self, f"spline_curve_item_{which}", self.plot.plot(sx, sy, pen=pg.mkPen(color=(255, 165, 0), width=2)))
-				cxv = [p[0] for p in curve.ctrlpts]; cyv = [p[1] for p in curve.ctrlpts]
-				oldc = getattr(self, f"control_points_item_{which}")
-				if oldc is not None:
-					try: self.plot.removeItem(oldc)
-					except Exception: pass
-				setattr(self, f"control_points_item_{which}", self.plot.plot(cxv, cyv, pen=None, symbol='o', symbolSize=6, symbolBrush=(160,160,160), symbolPen=None))
-
-			_plot_final("upper", curve_u)
-			_plot_final("lower", curve_l)
+			# keep live preview on screen as the visual result
 
 			# store final fit for export
 			self.final_ctrl_upper = ctrl_u
