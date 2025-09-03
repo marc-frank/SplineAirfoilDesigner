@@ -24,6 +24,21 @@ from scipy.interpolate import BSpline as SciBS
 
 # --- helpers for two-curve fitting with selectable continuity at LE (0,0) ---
 
+def _format_error(val) -> str:
+	# Format small/large numbers as mantissa*10^exp; otherwise fixed-point
+	try:
+		val_disp = float(val)
+	except Exception:
+		return str(val)
+	if not math.isfinite(val_disp):
+		return str(val_disp)
+	a = abs(val_disp)
+	if (0 < a < 1e-3) or (a >= 1e4):
+		exp = int(math.floor(math.log10(a)))
+		mant = val_disp / (10 ** exp)
+		return f"{mant:.3f}*10^{exp}"
+	return f"{val_disp:.6f}"
+
 def _knot_open_uniform(degree, n_ctrl):
     # Open-uniform normalized knot vector on [0, 1]
     p = degree
@@ -66,6 +81,15 @@ class _Curve2D:
         if order >= 2:
             out.append([float(self._sx.derivative(2)(t)), float(self._sy.derivative(2)(t))])
         return out
+
+    def length(self):
+        # Compute the curve length using numerical integration
+        n_samples = 100
+        t_vals = np.linspace(0, 1, n_samples)
+        x_vals, y_vals = self.evaluate_vector(t_vals)
+        dx = np.gradient(x_vals)
+        dy = np.gradient(y_vals)
+        return np.sum(np.sqrt(dx**2 + dy**2)) * (1 / n_samples)
 
 def _build_curve(degree, ctrlpts):
     return _Curve2D(degree, ctrlpts)
@@ -228,18 +252,23 @@ def _objective_two_splines(flat_vars, up_coords, lo_coords, t_up, t_lo, degree, 
 		lx = lo_arr[:, 0]; ly = lo_arr[:, 1]
 		err_l = np.hypot(slx - lx, sly - ly)
 
-		# Weights: 1 / max(|x|, eps) to emphasize the LE (x ~ 0) and avoid div-by-zero/negatives
-		eps_w = 1e-4
-		w_u = 1.0 / np.maximum(np.abs(ux), eps_w)
-		w_l = 1.0 / np.maximum(np.abs(lx), eps_w)
+		# # Weights: 1 / max(|x|, eps) to emphasize the LE (x ~ 0) and avoid div-by-zero/negatives
+		# eps_w = 1e-4
+		# w_u = 1.0 / np.maximum(np.abs(ux), eps_w)
+		# w_l = 1.0 / np.maximum(np.abs(lx), eps_w)
+		# 
+		# weighted_sum = float((w_u * err_u).sum() + (w_l * err_l).sum())
+		# w_total = float(w_u.sum() + w_l.sum())
+		# val = weighted_sum / max(w_total, 1e-12)
 
-		weighted_sum = float((w_u * err_u).sum() + (w_l * err_l).sum())
-		w_total = float(w_u.sum() + w_l.sum())
-		val = weighted_sum / max(w_total, 1e-12)
+		curve_u_length = curve_u.length()
+		curve_l_length = curve_l.length()
 
-		if not np.isfinite(val):
+		error = err_u.mean() + err_l.mean() + curve_u_length + curve_l_length
+
+		if not np.isfinite(error):
 			return 1e6
-		return val
+		return error
 	except Exception:
 		return 1e6
 
@@ -654,15 +683,7 @@ class MainWindow(QMainWindow):
 			if should_update and self.loss_curve is not None:
 				self.loss_curve.setData(self.loss_x, self.loss_y)
 				# Nicely format small/large errors as mantissa*10^exp
-				val_disp = float(val)
-				if not math.isfinite(val_disp):
-					err_str = str(val_disp)
-				elif (0 < abs(val_disp) < 1e-3) or (abs(val_disp) >= 1e4):
-					exp = int(math.floor(math.log10(abs(val_disp))))
-					mant = val_disp / (10 ** exp)
-					err_str = f"{mant:.3f}*10^{exp}"
-				else:
-					err_str = f"{val_disp:.6f}"
+				err_str = _format_error(val)
 				self.statusBar().showMessage(f"Fitting... Iteration {self._iter_count}, Error ~ {err_str}")
 
 			# Live curves (throttled)
@@ -767,7 +788,8 @@ class MainWindow(QMainWindow):
 			if hasattr(self, "save_btn"):
 				self.save_btn.setEnabled(True)
 
-			self.statusBar().showMessage(f"Spline fit complete. Avg error ~ {result.fun:.6f} ({mode} at LE)")
+			err_str = _format_error(result.fun)
+			self.statusBar().showMessage(f"Spline fit complete. Avg error ~ {err_str} ({mode} at LE)")
 		except Exception as e:
 			self.statusBar().showMessage(f"Spline fit failed: {e}")
 		finally:
