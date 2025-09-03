@@ -252,19 +252,7 @@ def _objective_two_splines(flat_vars, up_coords, lo_coords, t_up, t_lo, degree, 
 		lx = lo_arr[:, 0]; ly = lo_arr[:, 1]
 		err_l = np.hypot(slx - lx, sly - ly)
 
-		# # Weights: 1 / max(|x|, eps) to emphasize the LE (x ~ 0) and avoid div-by-zero/negatives
-		# eps_w = 1e-4
-		# w_u = 1.0 / np.maximum(np.abs(ux), eps_w)
-		# w_l = 1.0 / np.maximum(np.abs(lx), eps_w)
-		# 
-		# weighted_sum = float((w_u * err_u).sum() + (w_l * err_l).sum())
-		# w_total = float(w_u.sum() + w_l.sum())
-		# val = weighted_sum / max(w_total, 1e-12)
-
-		curve_u_length = curve_u.length()
-		curve_l_length = curve_l.length()
-
-		error = err_u.mean() + err_l.mean() + curve_u_length + curve_l_length
+		error = err_u.mean() + err_l.mean()
 
 		if not np.isfinite(error):
 			return 1e6
