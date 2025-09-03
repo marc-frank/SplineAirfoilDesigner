@@ -231,32 +231,88 @@ def _ctrlpts_from_vars(mode, flat_vars, up_coords, lo_coords, degree, n_ctrl):
 	ctrl_l = [le, Pl_1, Pl_2] + lo_free_pts + [te_bot]
 	return ctrl_u, ctrl_l
 
-def _objective_two_splines(flat_vars, up_coords, lo_coords, t_up, t_lo, degree, n_ctrl, mode):
-	# Objective: average L2 error weighted by 1/|x| (with epsilon safeguard)
+def _objective_two_splines(
+	flat_vars,
+	up_coords,
+	lo_coords,
+	t_up,
+	t_lo,
+	degree,
+	n_ctrl,
+	mode,
+	w_up=None,
+	w_lo=None,
+	huber_delta=0.0,
+	reg_lambda=0.0,
+):
+	"""
+	Weighted robust objective for two B-spline segments (upper/lower).
+
+	- Data fidelity: Huber loss of Euclidean distances between spline and data,
+	  weighted by trapezoidal arc-length weights (if provided).
+	- Smoothness: optional second-difference penalty on control polygons (reg_lambda).
+	"""
 	try:
 		ctrl_u, ctrl_l = _ctrlpts_from_vars(mode, flat_vars, up_coords, lo_coords, degree, n_ctrl)
 		curve_u = _build_curve(degree, ctrl_u)
 		curve_l = _build_curve(degree, ctrl_l)
 
-		# Upper
+		# Evaluate spline at data parameters
 		tu = np.asarray(t_up, dtype=float)
-		sux, suy = curve_u.evaluate_vector(tu)
-		up_arr = np.asarray(up_coords, dtype=float)
-		ux = up_arr[:, 0]; uy = up_arr[:, 1]
-		err_u = np.hypot(sux - ux, suy - uy)
-
-		# Lower
 		tl = np.asarray(t_lo, dtype=float)
+		sux, suy = curve_u.evaluate_vector(tu)
 		slx, sly = curve_l.evaluate_vector(tl)
+
+		up_arr = np.asarray(up_coords, dtype=float)
 		lo_arr = np.asarray(lo_coords, dtype=float)
-		lx = lo_arr[:, 0]; ly = lo_arr[:, 1]
-		err_l = np.hypot(slx - lx, sly - ly)
 
-		error = err_u.mean() + err_l.mean()
+		err_u = np.hypot(sux - up_arr[:, 0], suy - up_arr[:, 1])
+		err_l = np.hypot(slx - lo_arr[:, 0], sly - lo_arr[:, 1])
 
-		if not np.isfinite(error):
+		# Robustify with Huber loss (delta=0 -> plain L2)
+		if huber_delta and huber_delta > 0.0:
+			d = huber_delta
+			def _huber(e):
+				a = np.abs(e)
+				quad = 0.5 * np.minimum(a, d)**2
+				lin = d * (a - 0.5 * d)
+				return np.where(a <= d, quad, lin)
+			ru = _huber(err_u)
+			rl = _huber(err_l)
+		else:
+			# plain squared loss keeps scale comparable, but mean of distances also works
+			ru = 0.5 * err_u * err_u
+			rl = 0.5 * err_l * err_l
+
+		# Trapezoidal arc-length weights (default to uniform if none provided)
+		if w_up is None or len(w_up) != len(ru):
+			wu = np.full_like(ru, 1.0 / max(1, len(ru)))
+		else:
+			wu = np.asarray(w_up, dtype=float)
+		if w_lo is None or len(w_lo) != len(rl):
+			wl = np.full_like(rl, 1.0 / max(1, len(rl)))
+		else:
+			wl = np.asarray(w_lo, dtype=float)
+
+		data_term = float(np.sum(wu * ru) + np.sum(wl * rl))
+
+		# Mild smoothness: control-polygon second-difference penalty
+		def _second_diff_penalty(ctrl):
+			if len(ctrl) < 3:
+				return 0.0
+			c = np.asarray(ctrl, dtype=float)
+			d2 = c[:-2] - 2.0 * c[1:-1] + c[2:]
+			# sum of squared norms
+			return float(np.sum(d2[:, 0] * d2[:, 0] + d2[:, 1] * d2[:, 1]))
+
+		reg_term = 0.0
+		if reg_lambda and reg_lambda > 0.0:
+			reg_term = reg_lambda * (_second_diff_penalty(ctrl_u) + _second_diff_penalty(ctrl_l))
+
+		total = data_term + reg_term
+		if not np.isfinite(total):
 			return 1e6
-		return error
+		return total
 	except Exception:
 		return 1e6
 
@@ -540,6 +596,25 @@ class MainWindow(QMainWindow):
 			return [0.0] * len(coords)
 		return [d / total for d in dists]
 
+	def _compute_trapz_weights(self, coords):
+		# Arc-length trapezoidal weights per vertex; sum to ~1.0
+		arr = np.asarray(coords, dtype=float)
+		n = len(arr)
+		if n == 0:
+			return np.array([], dtype=float)
+		if n == 1:
+			return np.array([1.0], dtype=float)
+		d = np.sqrt(np.sum(np.diff(arr, axis=0) ** 2, axis=1))
+		w = np.zeros(n, dtype=float)
+		w[0] = d[0]
+		w[-1] = d[-1]
+		if n > 2:
+			w[1:-1] = d[:-1] + d[1:]
+		s = float(w.sum())
+		if s <= 1e-16:
+			return np.full(n, 1.0 / n, dtype=float)
+		return w / s
+
 	def _fit_spline(self):
 		# Require split coords prepared
 		if not self.upper_coords or not self.lower_coords:
@@ -595,6 +670,10 @@ class MainWindow(QMainWindow):
 		t_up = self._compute_t_params(up_coords)
 		t_lo = self._compute_t_params(lo_coords)
 
+		# Trapezoidal arc-length weights (robust to non-uniform samples)
+		w_up = self._compute_trapz_weights(up_coords)
+		w_lo = self._compute_trapz_weights(lo_coords)
+
 		# Bounds over a 3x-expanded bbox of all points
 		allc = self.coords
 		min_x = min(p[0] for p in allc); max_x = max(p[0] for p in allc)
@@ -602,6 +681,9 @@ class MainWindow(QMainWindow):
 		cx = 0.5 * (min_x + max_x); cy = 0.5 * (min_y + max_y)
 		w = max_x - min_x; h = max_y - min_y
 		base_w = w if w > 0 else 1.0; base_h = h if h > 0 else 1.0
+		# Robustness/regularization hyperparameters (tunable)
+		huber_delta = 0.005 * max(base_w, base_h)
+		reg_lambda = 1e-4
 		half_w_3x = 1.5 * base_w; half_h_3x = 1.5 * base_h
 		x_lo, x_hi = cx - half_w_3x, cx + half_w_3x
 		y_lo, y_hi = cy - half_h_3x, cy + half_h_3x
@@ -654,7 +736,10 @@ class MainWindow(QMainWindow):
 			# Early cancel
 			if self._cancel:
 				return True
-			val = _objective_two_splines(xk, up_coords, lo_coords, t_up, t_lo, degree, n_ctrl, mode)
+			val = _objective_two_splines(
+				xk, up_coords, lo_coords, t_up, t_lo, degree, n_ctrl, mode,
+				w_up, w_lo, huber_delta, reg_lambda
+			)
 			self._eval_count += 1
 			self._iter_count += 1
 			self.loss_x.append(self._eval_count)
@@ -708,7 +793,7 @@ class MainWindow(QMainWindow):
 			result = differential_evolution(
 				_objective_two_splines,
 				bounds=bounds,
-				args=(up_coords, lo_coords, t_up, t_lo, degree, n_ctrl, mode),
+				args=(up_coords, lo_coords, t_up, t_lo, degree, n_ctrl, mode, w_up, w_lo, huber_delta, reg_lambda),
 				strategy="best1bin",
 				maxiter=max_iters,
 				popsize=15,
