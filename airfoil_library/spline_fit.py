@@ -21,6 +21,7 @@ from airfoil_parser import parse_airfoil_data, export_airfoil_data
 from scipy.optimize import differential_evolution, least_squares  # added least_squares
 import numpy as np
 from scipy.interpolate import BSpline as SciBS
+from scipy.stats import qmc  # NEW: Sobol sampler for multi-start LS
 
 # --- helpers for two-curve fitting with selectable continuity at LE (0,0) ---
 
@@ -355,6 +356,9 @@ class MainWindow(QMainWindow):
 		self.final_ctrl_upper = None
 		self.final_ctrl_lower = None
 		self.final_degree = None
+		# optimizer ui state
+		self.combo_opt = None
+		self.spin_restarts = None
 
 	def _build_ui(self):
 		splitter = QSplitter(Qt.Orientation.Horizontal, self)
@@ -430,6 +434,28 @@ class MainWindow(QMainWindow):
 		row_maxiter.addWidget(self.spin_maxiter)
 		left_layout.addLayout(row_maxiter)
 
+		# NEW: Optimizer selector
+		row_opt = QHBoxLayout()
+		row_opt.addWidget(QLabel("Optimizer:", left_panel))
+		self.combo_opt = QComboBox(left_panel)
+		self.combo_opt.addItem("DE (global)", userData="de")
+		self.combo_opt.addItem("DE + LS polish", userData="de_ls")  # default (keeps current behavior)
+		self.combo_opt.addItem("Multi-start LS", userData="ms_ls")
+		self.combo_opt.setCurrentIndex(1)
+		self.combo_opt.currentIndexChanged.connect(self._update_opt_controls_enabled)
+		row_opt.addWidget(self.combo_opt)
+		left_layout.addLayout(row_opt)
+
+		# NEW: Restarts (for multi-start LS)
+		row_rs = QHBoxLayout()
+		row_rs.addWidget(QLabel("Restarts:", left_panel))
+		self.spin_restarts = QSpinBox(left_panel)
+		self.spin_restarts.setRange(1, 1000)
+		self.spin_restarts.setValue(8)
+		row_rs.addWidget(self.spin_restarts)
+		left_layout.addLayout(row_rs)
+		self._update_opt_controls_enabled()
+
 		# Fit button
 		self.fit_btn = QPushButton("Fit Spline", left_panel)
 		self.fit_btn.clicked.connect(self._fit_spline)
@@ -482,6 +508,15 @@ class MainWindow(QMainWindow):
 		self.combo_cont.currentIndexChanged.connect(self._update_ctrl_minimum)
 		self._update_ctrl_minimum()
 
+	def _update_opt_controls_enabled(self):
+		try:
+			mode = self.combo_opt.currentData() if self.combo_opt is not None else "de_ls"
+		except Exception:
+			mode = "de_ls"
+		enabled = (mode == "ms_ls")
+		if self.spin_restarts is not None:
+			self.spin_restarts.setEnabled(enabled)
+
 	def _set_fitting_ui(self, fitting: bool):
 		self._is_fitting = fitting
 		self.fit_btn.setEnabled(not fitting)
@@ -490,6 +525,10 @@ class MainWindow(QMainWindow):
 		self.spin_degree.setEnabled(not fitting)
 		self.spin_ctrl.setEnabled(not fitting)
 		self.combo_cont.setEnabled(not fitting)
+		if self.combo_opt is not None:
+			self.combo_opt.setEnabled(not fitting)
+		if self.spin_restarts is not None:
+			self.spin_restarts.setEnabled(not fitting and (self.combo_opt.currentData() == "ms_ls"))
 		# Disable save while fitting; re-enable only if we have a final fit afterwards
 		if hasattr(self, "save_btn"):
 			self.save_btn.setEnabled(False if fitting else (self.final_ctrl_upper is not None))
@@ -652,6 +691,8 @@ class MainWindow(QMainWindow):
 		# new: read optimizer controls
 		seed_val = int(self.spin_seed.value()) if hasattr(self, "spin_seed") else -1
 		max_iters = int(self.spin_maxiter.value()) if hasattr(self, "spin_maxiter") else 10000
+		opt_mode = (self.combo_opt.currentData() if self.combo_opt is not None else "de_ls")
+		n_restarts = int(self.spin_restarts.value()) if self.spin_restarts is not None else 8
 
 		# Validate per continuity mode (CAD-style)
 		if mode == "G0":
@@ -728,7 +769,12 @@ class MainWindow(QMainWindow):
 				(-1000.0, 1000.0) # nu
 			])
 
-		# Single optimizer invocation with workers = -1
+		# Precompute bound arrays and base scale
+		lb = np.array([b[0] for b in bounds], dtype=float)
+		ub = np.array([b[1] for b in bounds], dtype=float)
+		base_scale = max(base_w, base_h)
+
+		# Single optimizer invocation with workers = -1 (DE paths)
 		self.statusBar().showMessage(f"Fitting two-segment spline (workers=-1, {mode} at LE, maxiter={max_iters})...")
 		self._cancel = False
 		self._iter_count = 0
@@ -796,64 +842,133 @@ class MainWindow(QMainWindow):
 			return False
 
 		try:
-			result = differential_evolution(
-				_objective_two_splines,
-				bounds=bounds,
-				args=(up_coords, lo_coords, t_up, t_lo, degree, n_ctrl, mode, w_up, w_lo, huber_delta, reg_lambda),
-				strategy="best1bin",
-				maxiter=max_iters,
-				popsize=15,
-				tol=1e-4,
-				polish=True,
-				disp=False,
-				updating='deferred',
-				workers=-1,
-				callback=iter_callback,
-				seed=(None if seed_val < 0 else seed_val),
-			)
+			if opt_mode == "ms_ls":
+				# NEW: Multi-start bounded robust least-squares (fast local)
+				dim = lb.size
+				rng = np.random.default_rng(None if seed_val < 0 else seed_val)
+				# Sobol sequence in [0,1]^dim then map to bounds; include center point as one start
+				starts = []
+				# center
+				starks_mid = 0.5 * (lb + ub)
+				starts.append(starks_mid)
+				# sobol
+				n_extra = max(0, n_restarts - 1)
+				if n_extra > 0 and dim > 0:
+					try:
+						sampler = qmc.Sobol(d=dim, scramble=True, seed=None if seed_val < 0 else seed_val)
+						U = sampler.random(n=n_extra)
+					except Exception:
+						U = rng.random((n_extra, dim))
+					cands = lb + U * (ub - lb)
+					for i in range(n_extra):
+						starts.append(cands[i])
 
-			# Handle cancel
-			if self._cancel:
-				self.statusBar().showMessage("Optimization cancelled.")
-				return
+				best_x = None
+				best_f = np.inf
 
-			if not result.success:
-				self.statusBar().showMessage(f"Spline fit did not converge: {result.message}")
-				return
+				for i, x0 in enumerate(starts, start=1):
+					if self._cancel:
+						break
+					ls_res = least_squares(
+						self._residuals_two_splines,
+						x0,
+						bounds=(lb, ub),
+						args=(up_coords, lo_coords, t_up, t_lo, degree, n_ctrl, mode, w_up, w_lo, reg_lambda, base_scale),
+						method="trf",
+						loss="huber",
+						f_scale=huber_delta,
+						xtol=1e-8, ftol=1e-8, gtol=1e-8,
+						max_nfev=max(500, min(5000, 20 * dim)),
+						verbose=0,
+					)
+					val = float(_objective_two_splines(
+						ls_res.x, up_coords, lo_coords, t_up, t_lo, degree, n_ctrl,
+						mode, w_up, w_lo, huber_delta, reg_lambda
+					))
+					self._eval_count += 1
+					self.loss_x.append(self._eval_count)
+					self.loss_y.append(max(val, 1e-12))
+					if self.loss_curve is not None:
+						self.loss_curve.setData(self.loss_x, self.loss_y)
+					err_str = _format_error(val)
+					self.statusBar().showMessage(f"Multi-start LS {i}/{len(starts)} done, Error ~ {err_str}")
+					QApplication.processEvents()
 
-			# ensure the loss plot reflects the final trajectory even if live preview was off
-			if self.loss_curve is not None:
-				self.loss_curve.setData(self.loss_x, self.loss_y)
+					if np.isfinite(val) and val < best_f:
+						best_f = val
+						best_x = ls_res.x
 
-			# OPTIONAL: fast local polish with robust least-squares on residuals
-			try:
-				lb = np.array([b[0] for b in bounds], dtype=float)
-				ub = np.array([b[1] for b in bounds], dtype=float)
-				base_scale = max(base_w, base_h)
-				ls_res = least_squares(
-					self._residuals_two_splines,
-					result.x,
-					bounds=(lb, ub),
-					args=(up_coords, lo_coords, t_up, t_lo, degree, n_ctrl, mode, w_up, w_lo, reg_lambda, base_scale),
-					method="trf",
-					loss="huber",
-					f_scale=huber_delta,
-					xtol=1e-8, ftol=1e-8, gtol=1e-8,
-					max_nfev=2000,
-					verbose=0,
+				if self._cancel:
+					self.statusBar().showMessage("Optimization cancelled.")
+					return
+
+				if best_x is None or not np.isfinite(best_f):
+					self.statusBar().showMessage("Multi-start LS failed to find a finite solution.")
+					return
+
+				# shim to look like DE result
+				class _Res: pass
+				result = _Res()
+				result.x = best_x
+				result.fun = best_f
+				result.success = True
+				result.message = "multi-start least_squares"
+			else:
+				# Existing DE path (optionally with LS polish)
+				result = differential_evolution(
+					_objective_two_splines,
+					bounds=bounds,
+					args=(up_coords, lo_coords, t_up, t_lo, degree, n_ctrl, mode, w_up, w_lo, huber_delta, reg_lambda),
+					strategy="best1bin",
+					maxiter=max_iters,
+					popsize=15,
+					tol=1e-4,
+					polish=(opt_mode == "de_ls"),
+					disp=False,
+					updating='deferred',
+					workers=-1,
+					callback=iter_callback,
+					seed=(None if seed_val < 0 else seed_val),
 				)
-				# accept if improvement
-				prev = float(result.fun)
-				after = float(_objective_two_splines(
-					ls_res.x, up_coords, lo_coords, t_up, t_lo, degree, n_ctrl, mode, w_up, w_lo, huber_delta, reg_lambda
-				))
-				if np.isfinite(after) and after < prev:
-					result.x = ls_res.x
-					result.fun = after
-					self.statusBar().showMessage("Spline fit complete (polished).")
-			except Exception:
-				# polishing is optional; ignore failures
-				pass
+
+				# Handle cancel
+				if self._cancel:
+					self.statusBar().showMessage("Optimization cancelled.")
+					return
+
+				if not result.success:
+					self.statusBar().showMessage(f"Spline fit did not converge: {result.message}")
+					return
+
+				# ensure the loss plot reflects the final trajectory even if live preview was off
+				if self.loss_curve is not None:
+					self.loss_curve.setData(self.loss_x, self.loss_y)
+
+				# OPTIONAL: fast local polish with robust least-squares if 'de_ls'
+				if opt_mode == "de_ls":
+					try:
+						ls_res = least_squares(
+							self._residuals_two_splines,
+							result.x,
+							bounds=(lb, ub),
+							args=(up_coords, lo_coords, t_up, t_lo, degree, n_ctrl, mode, w_up, w_lo, reg_lambda, base_scale),
+							method="trf",
+							loss="huber",
+							f_scale=huber_delta,
+							xtol=1e-8, ftol=1e-8, gtol=1e-8,
+							max_nfev=2000,
+							verbose=0,
+						)
+						prev = float(result.fun)
+						after = float(_objective_two_splines(
+							ls_res.x, up_coords, lo_coords, t_up, t_lo, degree, n_ctrl, mode, w_up, w_lo, huber_delta, reg_lambda
+						))
+						if np.isfinite(after) and after < prev:
+							result.x = ls_res.x
+							result.fun = after
+							self.statusBar().showMessage("Spline fit complete (polished).")
+					except Exception:
+						pass
 
 			# compute final for export, but do not draw extra final splines/control polygons
 			ctrl_u, ctrl_l = _ctrlpts_from_vars(mode, result.x, up_coords, lo_coords, degree, n_ctrl)
@@ -867,7 +982,7 @@ class MainWindow(QMainWindow):
 				self.save_btn.setEnabled(True)
 
 			err_str = _format_error(result.fun)
-			self.statusBar().showMessage(f"Spline fit complete. Avg error ~ {err_str} ({mode} at LE)")
+			self.statusBar().showMessage(f"Spline fit complete. Avg error ~ {err_str} ({mode} at LE, opt={opt_mode})")
 		except Exception as e:
 			self.statusBar().showMessage(f"Spline fit failed: {e}")
 		finally:
