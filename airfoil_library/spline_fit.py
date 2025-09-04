@@ -18,7 +18,7 @@ from PyQt6.QtWidgets import (
 	QCheckBox,  # added
 )
 from airfoil_parser import parse_airfoil_data, export_airfoil_data
-from scipy.optimize import differential_evolution
+from scipy.optimize import differential_evolution, least_squares  # added least_squares
 import numpy as np
 from scipy.interpolate import BSpline as SciBS
 
@@ -825,6 +825,36 @@ class MainWindow(QMainWindow):
 			if self.loss_curve is not None:
 				self.loss_curve.setData(self.loss_x, self.loss_y)
 
+			# OPTIONAL: fast local polish with robust least-squares on residuals
+			try:
+				lb = np.array([b[0] for b in bounds], dtype=float)
+				ub = np.array([b[1] for b in bounds], dtype=float)
+				base_scale = max(base_w, base_h)
+				ls_res = least_squares(
+					self._residuals_two_splines,
+					result.x,
+					bounds=(lb, ub),
+					args=(up_coords, lo_coords, t_up, t_lo, degree, n_ctrl, mode, w_up, w_lo, reg_lambda, base_scale),
+					method="trf",
+					loss="huber",
+					f_scale=huber_delta,
+					xtol=1e-8, ftol=1e-8, gtol=1e-8,
+					max_nfev=2000,
+					verbose=0,
+				)
+				# accept if improvement
+				prev = float(result.fun)
+				after = float(_objective_two_splines(
+					ls_res.x, up_coords, lo_coords, t_up, t_lo, degree, n_ctrl, mode, w_up, w_lo, huber_delta, reg_lambda
+				))
+				if np.isfinite(after) and after < prev:
+					result.x = ls_res.x
+					result.fun = after
+					self.statusBar().showMessage("Spline fit complete (polished).")
+			except Exception:
+				# polishing is optional; ignore failures
+				pass
+
 			# compute final for export, but do not draw extra final splines/control polygons
 			ctrl_u, ctrl_l = _ctrlpts_from_vars(mode, result.x, up_coords, lo_coords, degree, n_ctrl)
 			# keep live preview on screen as the visual result
@@ -842,6 +872,73 @@ class MainWindow(QMainWindow):
 			self.statusBar().showMessage(f"Spline fit failed: {e}")
 		finally:
 			self._set_fitting_ui(False)
+
+	# NEW: residualized counterpart of the scalar objective for fast LS polishing
+	def _residuals_two_splines(
+		self,
+		flat_vars,
+		up_coords,
+		lo_coords,
+		t_up,
+		t_lo,
+		degree,
+		n_ctrl,
+		mode,
+		w_up,
+		w_lo,
+		reg_lambda,
+		base_scale,
+	):
+		try:
+			ctrl_u, ctrl_l = _ctrlpts_from_vars(mode, flat_vars, up_coords, lo_coords, degree, n_ctrl)
+			curve_u = _build_curve(degree, ctrl_u)
+			curve_l = _build_curve(degree, ctrl_l)
+
+			# Evaluate at fixed data parameters
+			tu = np.asarray(t_up, dtype=float)
+			tl = np.asarray(t_lo, dtype=float)
+			sux, suy = curve_u.evaluate_vector(tu)
+			slx, sly = curve_l.evaluate_vector(tl)
+
+			up_arr = np.asarray(up_coords, dtype=float)
+			lo_arr = np.asarray(lo_coords, dtype=float)
+
+			# Data residuals, per-component, weight by sqrt of trapz weights
+			wu = np.asarray(w_up, dtype=float) if w_up is not None else np.full(len(up_arr), 1.0 / max(1, len(up_arr)))
+			wl = np.asarray(w_lo, dtype=float) if w_lo is not None else np.full(len(lo_arr), 1.0 / max(1, len(lo_arr)))
+			wu_s = np.sqrt(np.maximum(wu, 0.0))
+			wl_s = np.sqrt(np.maximum(wl, 0.0))
+
+			res = []
+			res.append(wu_s * (sux - up_arr[:, 0]))
+			res.append(wu_s * (suy - up_arr[:, 1]))
+			res.append(wl_s * (slx - lo_arr[:, 0]))
+			res.append(wl_s * (sly - lo_arr[:, 1]))
+
+			# Smoothness residuals on control polygons (second differences), scale-invariant
+			def _d2(ctrl):
+				if len(ctrl) < 3:
+					return np.zeros((0, 2), dtype=float)
+				c = np.asarray(ctrl, dtype=float)
+				return c[:-2] - 2.0 * c[1:-1] + c[2:]
+
+			if reg_lambda and reg_lambda > 0.0:
+				d2u = _d2(ctrl_u)
+				d2l = _d2(ctrl_l)
+				den = float(len(ctrl_u) + len(ctrl_l))
+				# scale by sqrt(reg_lambda/den) and normalize by geometry scale
+				scale = math.sqrt(reg_lambda / max(den, 1.0)) / max(base_scale, 1e-12)
+				if d2u.size:
+					res.append(scale * d2u[:, 0])
+					res.append(scale * d2u[:, 1])
+				if d2l.size:
+					res.append(scale * d2l[:, 0])
+					res.append(scale * d2l[:, 1])
+
+			return np.concatenate([r.ravel() for r in res]) if res else np.zeros(1, dtype=float)
+		except Exception:
+			# Large synthetic residual to steer optimizer away from invalid regions
+			return np.array([1e3], dtype=float)
 
 	def _save_fitted(self):
 		# Require a successful fit
