@@ -232,89 +232,91 @@ def _ctrlpts_from_vars(mode, flat_vars, up_coords, lo_coords, degree, n_ctrl):
 	return ctrl_u, ctrl_l
 
 def _objective_two_splines(
-	flat_vars,
-	up_coords,
-	lo_coords,
-	t_up,
-	t_lo,
-	degree,
-	n_ctrl,
-	mode,
-	w_up=None,
-	w_lo=None,
-	huber_delta=0.0,
-	reg_lambda=0.0,
+    flat_vars,
+    up_coords,
+    lo_coords,
+    t_up,
+    t_lo,
+    degree,
+    n_ctrl,
+    mode,
+    w_up=None,
+    w_lo=None,
+    huber_delta=1.0,
+    reg_lambda=1,
+    hausdorff_lambda=0,
 ):
-	"""
-	Weighted robust objective for two B-spline segments (upper/lower).
+    """
+    Hybrid objective for fitting two B-splines (upper/lower).
 
-	- Data fidelity: Huber loss of Euclidean distances between spline and data,
-	  weighted by trapezoidal arc-length weights (if provided).
-	- Smoothness: optional second-difference penalty on control polygons (reg_lambda).
-	"""
-	try:
-		ctrl_u, ctrl_l = _ctrlpts_from_vars(mode, flat_vars, up_coords, lo_coords, degree, n_ctrl)
-		curve_u = _build_curve(degree, ctrl_u)
-		curve_l = _build_curve(degree, ctrl_l)
+    Terms:
+    - Data fidelity: Huber (or L2) loss of pointwise spline → data error,
+      weighted by trapezoidal arc-length weights if provided.
+    - Smoothness: optional second-difference penalty on control polygons,
+      normalized by #control points (reg_lambda).
+    - Hausdorff safeguard: optional penalty on maximum deviation across
+      sampled points (hausdorff_lambda).
+    """
+    try:
+        ctrl_u, ctrl_l = _ctrlpts_from_vars(mode, flat_vars, up_coords, lo_coords, degree, n_ctrl)
+        curve_u = _build_curve(degree, ctrl_u)
+        curve_l = _build_curve(degree, ctrl_l)
 
-		# Evaluate spline at data parameters
-		tu = np.asarray(t_up, dtype=float)
-		tl = np.asarray(t_lo, dtype=float)
-		sux, suy = curve_u.evaluate_vector(tu)
-		slx, sly = curve_l.evaluate_vector(tl)
+        # Evaluate splines at given parameters
+        tu = np.asarray(t_up, dtype=float)
+        tl = np.asarray(t_lo, dtype=float)
+        sux, suy = curve_u.evaluate_vector(tu)
+        slx, sly = curve_l.evaluate_vector(tl)
 
-		up_arr = np.asarray(up_coords, dtype=float)
-		lo_arr = np.asarray(lo_coords, dtype=float)
+        up_arr = np.asarray(up_coords, dtype=float)
+        lo_arr = np.asarray(lo_coords, dtype=float)
 
-		err_u = np.hypot(sux - up_arr[:, 0], suy - up_arr[:, 1])
-		err_l = np.hypot(slx - lo_arr[:, 0], sly - lo_arr[:, 1])
+        err_u = np.hypot(sux - up_arr[:, 0], suy - up_arr[:, 1])
+        err_l = np.hypot(slx - lo_arr[:, 0], sly - lo_arr[:, 1])
 
-		# Robustify with Huber loss (delta=0 -> plain L2)
-		if huber_delta and huber_delta > 0.0:
-			d = huber_delta
-			def _huber(e):
-				a = np.abs(e)
-				quad = 0.5 * np.minimum(a, d)**2
-				lin = d * (a - 0.5 * d)
-				return np.where(a <= d, quad, lin)
-			ru = _huber(err_u)
-			rl = _huber(err_l)
-		else:
-			# plain squared loss keeps scale comparable, but mean of distances also works
-			ru = 0.5 * err_u * err_u
-			rl = 0.5 * err_l * err_l
+        # Robustify with Huber (delta=0 → plain squared loss)
+        if huber_delta and huber_delta > 0.0:
+            d = huber_delta
+            def _huber(e):
+                a = np.abs(e)
+                quad = 0.5 * np.minimum(a, d)**2
+                lin = d * (a - 0.5 * d)
+                return np.where(a <= d, quad, lin)
+            ru, rl = _huber(err_u), _huber(err_l)
+        else:
+            ru, rl = 0.5 * err_u * err_u, 0.5 * err_l * err_l
 
-		# Trapezoidal arc-length weights (default to uniform if none provided)
-		if w_up is None or len(w_up) != len(ru):
-			wu = np.full_like(ru, 1.0 / max(1, len(ru)))
-		else:
-			wu = np.asarray(w_up, dtype=float)
-		if w_lo is None or len(w_lo) != len(rl):
-			wl = np.full_like(rl, 1.0 / max(1, len(rl)))
-		else:
-			wl = np.asarray(w_lo, dtype=float)
+        # Arc-length weights (fallback uniform)
+        wu = np.asarray(w_up, dtype=float) if w_up is not None and len(w_up) == len(ru) else np.full_like(ru, 1.0 / max(1, len(ru)))
+        wl = np.asarray(w_lo, dtype=float) if w_lo is not None and len(w_lo) == len(rl) else np.full_like(rl, 1.0 / max(1, len(rl)))
 
-		data_term = float(np.sum(wu * ru) + np.sum(wl * rl))
+        data_term = float(np.sum(wu * ru) + np.sum(wl * rl))
 
-		# Mild smoothness: control-polygon second-difference penalty
-		def _second_diff_penalty(ctrl):
-			if len(ctrl) < 3:
-				return 0.0
-			c = np.asarray(ctrl, dtype=float)
-			d2 = c[:-2] - 2.0 * c[1:-1] + c[2:]
-			# sum of squared norms
-			return float(np.sum(d2[:, 0] * d2[:, 0] + d2[:, 1] * d2[:, 1]))
+        # Smoothness: normalized second-difference penalty
+        def _second_diff_penalty(ctrl):
+            if len(ctrl) < 3:
+                return 0.0
+            c = np.asarray(ctrl, dtype=float)
+            d2 = c[:-2] - 2.0 * c[1:-1] + c[2:]
+            return float(np.sum(d2[:, 0]**2 + d2[:, 1]**2))
 
-		reg_term = 0.0
-		if reg_lambda and reg_lambda > 0.0:
-			reg_term = reg_lambda * (_second_diff_penalty(ctrl_u) + _second_diff_penalty(ctrl_l))
+        reg_term = 0.0
+        if reg_lambda and reg_lambda > 0.0:
+            denom = float(len(ctrl_u) + len(ctrl_l))
+            reg_term = reg_lambda * (_second_diff_penalty(ctrl_u) + _second_diff_penalty(ctrl_l)) / denom
 
-		total = data_term + reg_term
-		if not np.isfinite(total):
-			return 1e6
-		return total
-	except Exception:
-		return 1e6
+        # Hausdorff-like term: penalize worst-case deviation
+        hausdorff_term = 0.0
+        if hausdorff_lambda and hausdorff_lambda > 0.0:
+            max_err = max(np.max(err_u), np.max(err_l))
+            hausdorff_term = hausdorff_lambda * max_err
+
+        total = data_term + reg_term + hausdorff_term
+        if not np.isfinite(total):
+            return 1e6
+        return total
+    except Exception:
+        return 1e6
 
 class MainWindow(QMainWindow):
 	def __init__(self):
