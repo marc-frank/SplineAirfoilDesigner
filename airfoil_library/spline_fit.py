@@ -22,48 +22,56 @@ from airfoil_parser import parse_airfoil_data, export_airfoil_data
 from scipy.optimize import differential_evolution
 import numpy as np
 from scipy.interpolate import BSpline as SciBS
-from typing import Any, Callable, Dict, Optional, Sequence, Tuple, NamedTuple
+from typing import Any, Callable, Optional, Sequence, Tuple, NamedTuple
 
-# --- Optimizer infrastructure (pluggable) ---
+# --- Barebones optimizer selection ---
 
 class OptimResult(NamedTuple):
-	"""Standardized optimizer result used by the app."""
+	"""Minimal optimizer result."""
 	x: np.ndarray
 	fun: float
 	nit: int
 
-# Registry of optimizers: key -> runner function
-# Signature: runner(objective, bounds, args, iter_callback, options) -> OptimResult
-_OPTIMIZERS: Dict[str, Callable[..., OptimResult]] = {}
-
-def _register_optimizer(name: str):
-	def _decorator(fn: Callable[..., OptimResult]):
-		_OPTIMIZERS[name] = fn
-		return fn
-	return _decorator
-
-def _run_optimizer(
-	name: str,
+def run_optimizer(
+	opt_key: str,
 	objective: Callable[..., float],
 	bounds: Sequence[Tuple[float, float]],
 	args: Tuple[Any, ...],
 	iter_callback: Optional[Callable[[np.ndarray, float], bool]],
-	options: Dict[str, Any],
+	options: dict,
 ) -> OptimResult:
-	runner = _OPTIMIZERS.get(name)
-	if runner is None:
-		raise ValueError(f"Unknown optimizer: {name}")
-	return runner(objective, bounds, args, iter_callback, options)
+	"""Run a selected SciPy optimizer in the simplest possible way.
 
-@_register_optimizer("de")
-def _optimizer_de(
-	objective: Callable[..., float],
-	bounds: Sequence[Tuple[float, float]],
-	args: Tuple[Any, ...],
-	iter_callback: Optional[Callable[[np.ndarray, float], bool]],
-	options: Dict[str, Any],
-) -> OptimResult:
-	# Map generic options to SciPy DE parameters; keep sensible defaults.
+	opt_key: 'de' for Differential Evolution, 'da' for Dual Annealing.
+	"""
+	opt = (opt_key or "de").lower()
+	if opt == "da":
+		# Dual Annealing (no workers/updating/polish params)
+		from scipy.optimize import dual_annealing
+
+		def _cb(x, f, context):
+			if iter_callback is None:
+				return False
+			try:
+				return bool(iter_callback(np.asarray(x, dtype=float), float(f)))
+			except Exception:
+				return False
+
+		res = dual_annealing(
+			objective,
+			bounds=bounds,
+			args=args,
+			callback=_cb,
+			maxiter=options.get("maxiter", 1000),
+			seed=options.get("seed", None),
+		)
+		return OptimResult(
+			x=np.asarray(getattr(res, "x", []), dtype=float),
+			fun=float(getattr(res, "fun", np.inf)),
+			nit=int(getattr(res, "nit", 0)),
+		)
+
+	# Default: Differential Evolution
 	res = differential_evolution(
 		objective,
 		bounds=bounds,
@@ -77,46 +85,13 @@ def _optimizer_de(
 		tol=options.get("tol", 1e-4),
 		disp=False,
 	)
-	nit = int(getattr(res, "nit", 0))
-	x = np.asarray(getattr(res, "x", []), dtype=float)
-	fun_raw = getattr(res, "fun", np.inf)
-	fun = float(fun_raw) if np.isfinite(fun_raw) else float("inf")
-	return OptimResult(x=x, fun=fun, nit=nit)
-
-@_register_optimizer("da")
-def _optimizer_da(
-	objective: Callable[..., float],
-	bounds: Sequence[Tuple[float, float]],
-	args: Tuple[Any, ...],
-	iter_callback: Optional[Callable[[np.ndarray, float], bool]],
-	options: Dict[str, Any],
-) -> OptimResult:
-	# Dual Annealing global optimizer
-	from scipy.optimize import dual_annealing
-
-	def _cb(x, f, context):
-		if iter_callback is None:
-			return False
-		try:
-			# Our app's callback accepts (x, value) and may return True to stop
-			return bool(iter_callback(np.asarray(x, dtype=float), float(f)))
-		except Exception:
-			return False
-
-	res = dual_annealing(
-		objective,
-		bounds=bounds,
-		args=args,
-		callback=_cb,
-		maxiter=options.get("maxiter", 1000),
-		seed=options.get("seed", None),
+	fun_val = getattr(res, "fun", np.inf)
+	return OptimResult(
+		x=np.asarray(getattr(res, "x", []), dtype=float),
+		fun=float(fun_val) if np.isfinite(fun_val) else float("inf"),
+		nit=int(getattr(res, "nit", 0)),
 	)
-	nit = int(getattr(res, "nit", 0))
-	x = np.asarray(getattr(res, "x", []), dtype=float)
-	fun_raw = getattr(res, "fun", np.inf)
-	fun = float(fun_raw) if np.isfinite(fun_raw) else float("inf")
-	return OptimResult(x=x, fun=fun, nit=nit)
-# --- End optimizer infrastructure ---
+# --- End barebones optimizer selection ---
 
 def _format_error(val) -> str:
 	# Format small/large numbers as mantissa*10^exp; otherwise fixed-point
@@ -830,7 +805,7 @@ class MainWindow(QMainWindow):
 
 		# Run optimizer via registry (currently only 'de' is registered)
 		try:
-			res = _run_optimizer(
+			res = run_optimizer(
 				opt_key,
 				_objective_two_splines,
 				bounds,
