@@ -80,42 +80,12 @@ class _Curve2D:
         self._sx = SciBS(self.knotvector, cx, degree, extrapolate=False)
         self._sy = SciBS(self.knotvector, cy, degree, extrapolate=False)
 
-    def evaluate_single(self, t):
-        return [float(self._sx(t)), float(self._sy(t))]
-
     def evaluate_vector(self, t_vec):
         t = np.asarray(t_vec, dtype=float)
         return self._sx(t), self._sy(t)
 
-    def derivatives(self, t, order=2):
-        out = []
-        out.append([float(self._sx(t)), float(self._sy(t))])
-        if order >= 1:
-            out.append([float(self._sx.derivative(1)(t)), float(self._sy.derivative(1)(t))])
-        if order >= 2:
-            out.append([float(self._sx.derivative(2)(t)), float(self._sy.derivative(2)(t))])
-        return out
-
-    def length(self):
-        # Compute the curve length using numerical integration
-        n_samples = 100
-        t_vals = np.linspace(0, 1, n_samples)
-        x_vals, y_vals = self.evaluate_vector(t_vals)
-        dx = np.gradient(x_vals)
-        dy = np.gradient(y_vals)
-        return np.sum(np.sqrt(dx**2 + dy**2)) * (1 / n_samples)
-
 def _build_curve(degree, ctrlpts):
     return _Curve2D(degree, ctrlpts)
-
-def _curvature_from_derivs(d1, d2, eps=1e-12):
-	# 2D signed curvature: k = (x' y'' - y' x'') / (x'^2 + y'^2)^(3/2)
-	x1, y1 = d1[0], d1[1]
-	x2, y2 = d2[0], d2[1]
-	den = (x1*x1 + y1*y1)
-	if den < eps:
-		return 0.0
-	return (x1*y2 - y1*x2) / max(den * math.sqrt(den), eps)
 
 def _split_and_center(coords):
 	# Split at LE only; parser already normalized so LE ~= (0,0). No translation here.
@@ -275,14 +245,13 @@ def _objective_two_splines(
 		up_arr = np.asarray(up_coords, dtype=float)
 		lo_arr = np.asarray(lo_coords, dtype=float)
 
-		# Pointwise Euclidean errors
+		# Pointwise Euclidean errors -> scalar objective (sum)
 		err_u = np.hypot(sux - up_arr[:, 0], suy - up_arr[:, 1])
 		err_l = np.hypot(slx - lo_arr[:, 0], sly - lo_arr[:, 1])
-
-		total = err_u + err_l
-		if not (np.isfinite(total)):
+		total = float(np.sum(err_u) + np.sum(err_l))
+		if not np.isfinite(total):
 			return 1e6
-		return float(total)
+		return total
 	except Exception:
 		# Penalize invalid parameter sets
 		return 1e6
@@ -584,25 +553,6 @@ class MainWindow(QMainWindow):
 			return [0.0] * len(coords)
 		return [d / total for d in dists]
 
-	def _compute_trapz_weights(self, coords):
-		# Arc-length trapezoidal weights per vertex; sum to ~1.0
-		arr = np.asarray(coords, dtype=float)
-		n = len(arr)
-		if n == 0:
-			return np.array([], dtype=float)
-		if n == 1:
-			return np.array([1.0], dtype=float)
-		d = np.sqrt(np.sum(np.diff(arr, axis=0) ** 2, axis=1))
-		w = np.zeros(n, dtype=float)
-		w[0] = d[0]
-		w[-1] = d[-1]
-		if n > 2:
-			w[1:-1] = d[:-1] + d[1:]
-		s = float(w.sum())
-		if s <= 1e-16:
-			return np.full(n, 1.0 / n, dtype=float)
-		return w / s
-
 	def _fit_spline(self):
 		# Require split coords prepared
 		if not self.upper_coords or not self.lower_coords:
@@ -659,10 +609,6 @@ class MainWindow(QMainWindow):
 		t_up = self._compute_t_params(up_coords)
 		t_lo = self._compute_t_params(lo_coords)
 
-		# Trapezoidal arc-length weights (robust to non-uniform samples)
-		w_up = self._compute_trapz_weights(up_coords)
-		w_lo = self._compute_trapz_weights(lo_coords)
-
 		# Bounds over a 3x-expanded bbox of all points
 		allc = self.coords
 		min_x = min(p[0] for p in allc); max_x = max(p[0] for p in allc)
@@ -670,9 +616,6 @@ class MainWindow(QMainWindow):
 		cx = 0.5 * (min_x + max_x); cy = 0.5 * (min_y + max_y)
 		w = max_x - min_x; h = max_y - min_y
 		base_w = w if w > 0 else 1.0; base_h = h if h > 0 else 1.0
-		# Robustness/regularization hyperparameters (tunable)
-		huber_delta = 0.005 * max(base_w, base_h)
-		reg_lambda = 1e-4
 		half_w_3x = 1.5 * base_w; half_h_3x = 1.5 * base_h
 		x_lo, x_hi = cx - half_w_3x, cx + half_w_3x
 		y_lo, y_hi = cy - half_h_3x, cy + half_h_3x
@@ -715,10 +658,7 @@ class MainWindow(QMainWindow):
 				(-1000.0, 1000.0) # nu
 			])
 
-		# Precompute bound arrays and base scale
-		lb = np.array([b[0] for b in bounds], dtype=float)
-		ub = np.array([b[1] for b in bounds], dtype=float)
-		base_scale = max(base_w, base_h)
+		# Bounds ready for optimizer
 
 		# Single optimizer invocation with workers = -1 (DE paths)
 		self.statusBar().showMessage(f"Fitting two-segment spline (workers=-1, {mode} at LE, maxiter={max_iters})...")
@@ -733,8 +673,7 @@ class MainWindow(QMainWindow):
 			if self._cancel:
 				return True
 			val = _objective_two_splines(
-				xk, up_coords, lo_coords, t_up, t_lo, degree, n_ctrl, mode,
-				w_up, w_lo, huber_delta, reg_lambda
+				xk, up_coords, lo_coords, t_up, t_lo, degree, n_ctrl, mode
 			)
 			self._eval_count += 1
 			self._iter_count += 1
@@ -804,12 +743,7 @@ class MainWindow(QMainWindow):
 					t_lo,
 					degree,
 					n_ctrl,
-					mode,
-					w_up,
-					w_lo,
-					huber_delta,
-					reg_lambda,
-					base_scale,
+					mode
 				),
 				callback=iter_callback,
 				maxiter=max_iters,
