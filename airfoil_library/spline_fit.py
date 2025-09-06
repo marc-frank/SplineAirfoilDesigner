@@ -849,15 +849,17 @@ class MainWindow(QMainWindow):
 							setattr(self, item_attr, None)
 
 					# Plot final smooth curves
-					def _plot_final(which, curve, color=(50, 200, 120)):
-						ts = np.linspace(0.0, 1.0, 1200)
+					def _plot_final(which, curve, color=(255, 165, 0)):
+						# Match live preview sampling for identical look
+						ts = np.linspace(0.0, 1.0, 1000)
 						sx, sy = curve.evaluate_vector(ts)
-						pen = pg.mkPen(color=color, width=3)
+						# Orange spline curve, same as live preview
+						pen = pg.mkPen(color=color, width=2)
 						setattr(self, f"spline_curve_item_{which}", self.plot.plot(sx, sy, pen=pen))
-						# Control polygon (solid, circles)
+						# Grey dashed control polygon with small circle symbols, same as live preview
 						cxv = [p[0] for p in curve.ctrlpts]; cyv = [p[1] for p in curve.ctrlpts]
-						cpen = pg.mkPen(color=(80, 160, 200), width=1)
-						setattr(self, f"control_points_item_{which}", self.plot.plot(cxv, cyv, pen=cpen, symbol='o', symbolSize=6, symbolBrush=(80,160,200), symbolPen=None))
+						cpen = pg.mkPen(color=(160, 160, 160), width=1, style=Qt.PenStyle.DashLine)
+						setattr(self, f"control_points_item_{which}", self.plot.plot(cxv, cyv, pen=cpen, symbol='o', symbolSize=5, symbolBrush=(160,160,160), symbolPen=None))
 
 					_plot_final("upper", curve_u)
 					_plot_final("lower", curve_l)
