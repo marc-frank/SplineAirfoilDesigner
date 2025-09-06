@@ -23,7 +23,6 @@ from scipy.optimize import differential_evolution
 import numpy as np
 from scipy.interpolate import BSpline as SciBS
 
-# --- helpers for two-curve fitting with selectable continuity at LE (0,0) ---
 
 def _format_error(val) -> str:
 	# Format small/large numbers as mantissa*10^exp; otherwise fixed-point
@@ -255,11 +254,6 @@ def _objective_two_splines(
 	degree,
 	n_ctrl,
 	mode,
-	w_up=None,
-	w_lo=None,
-	huber_delta=None,
-	reg_lambda=0.0,
-	base_scale=None,
 ):
 	"""Scalar objective used by the optimizer.
 
@@ -285,50 +279,7 @@ def _objective_two_splines(
 		err_u = np.hypot(sux - up_arr[:, 0], suy - up_arr[:, 1])
 		err_l = np.hypot(slx - lo_arr[:, 0], sly - lo_arr[:, 1])
 
-		# Weights (default to uniform)
-		if w_up is None:
-			wu = np.full(len(err_u), 1.0 / max(1, len(err_u)), dtype=float)
-		else:
-			wu = np.asarray(w_up, dtype=float)
-		if w_lo is None:
-			wl = np.full(len(err_l), 1.0 / max(1, len(err_l)), dtype=float)
-		else:
-			wl = np.asarray(w_lo, dtype=float)
-
-		# Robust loss (Huber) or plain squared error
-		if huber_delta is not None and huber_delta > 0:
-			d = float(huber_delta)
-			def huber(v):
-				a = np.abs(v)
-				mask = a <= d
-				out = np.empty_like(a)
-				out[mask] = 0.5 * (a[mask] ** 2)
-				out[~mask] = d * (a[~mask] - 0.5 * d)
-				return out
-			data_term = float(np.sum(wu * huber(err_u)) + np.sum(wl * huber(err_l)))
-		else:
-			data_term = float(np.sum(wu * (err_u ** 2)) + np.sum(wl * (err_l ** 2)))
-
-		# Optional smoothness regularization based on control polygon second differences
-		reg_term = 0.0
-		if reg_lambda and reg_lambda > 0.0:
-			def d2(ctrl):
-				if len(ctrl) < 3:
-					return np.zeros((0, 2), dtype=float)
-				c = np.asarray(ctrl, dtype=float)
-				return c[:-2] - 2.0 * c[1:-1] + c[2:]
-			d2u = d2(ctrl_u)
-			d2l = d2(ctrl_l)
-			bs = (float(base_scale) if base_scale is not None else 1.0)
-			denom = max(bs, 1e-12)
-			reg = 0.0
-			if d2u.size:
-				reg += float(np.sum(d2u ** 2))
-			if d2l.size:
-				reg += float(np.sum(d2l ** 2))
-			reg_term = float(reg_lambda) * (reg / (denom * denom))
-
-		total = data_term + reg_term
+		total = err_u + err_l
 		if not (np.isfinite(total)):
 			return 1e6
 		return float(total)
@@ -802,7 +753,10 @@ class MainWindow(QMainWindow):
 				self.loss_curve.setData(self.loss_x, self.loss_y)
 				# Nicely format small/large errors as mantissa*10^exp
 				err_str = _format_error(val)
-				self.statusBar().showMessage(f"Fitting... Iteration {self._iter_count}, Error ~ {err_str}")
+				elapsed = time.perf_counter() - _fit_start_time
+				self.statusBar().showMessage(
+					f"Fitting... t={_format_duration(elapsed)} | Iter {self._iter_count} | Error ~ {err_str}"
+				)
 
 			# Live curves (throttled)
 			if should_update:
@@ -837,6 +791,88 @@ class MainWindow(QMainWindow):
 
 			QApplication.processEvents()
 			return False
+
+		# Run optimizer (Differential Evolution)
+		try:
+			res = differential_evolution(
+				_objective_two_splines,
+				bounds=bounds,
+				args=(
+					up_coords,
+					lo_coords,
+					t_up,
+					t_lo,
+					degree,
+					n_ctrl,
+					mode,
+					w_up,
+					w_lo,
+					huber_delta,
+					reg_lambda,
+					base_scale,
+				),
+				callback=iter_callback,
+				maxiter=max_iters,
+				seed=(None if seed_val < 0 else seed_val),
+				workers=-1,
+				updating='deferred',
+				polish=False,
+				tol=1e-4,
+				disp=False,
+			)
+			elapsed_total = time.perf_counter() - _fit_start_time
+			best_x = res.x if hasattr(res, 'x') else None
+			best_f = float(res.fun) if hasattr(res, 'fun') and np.isfinite(res.fun) else None
+			n_iter = int(getattr(res, 'nit', self._iter_count))
+			# Build final curves from result (if available)
+			if best_x is not None:
+				try:
+					ctrl_u, ctrl_l = _ctrlpts_from_vars(mode, best_x, up_coords, lo_coords, degree, n_ctrl)
+					curve_u = _build_curve(degree, ctrl_u)
+					curve_l = _build_curve(degree, ctrl_l)
+					# Remove live items before plotting final
+					for item_attr in [
+						"live_curve_item_upper", "live_curve_item_lower",
+						"live_control_item_upper", "live_control_item_lower",
+					]:
+						item = getattr(self, item_attr)
+						if item is not None:
+							try: self.plot.removeItem(item)
+							except Exception: pass
+							setattr(self, item_attr, None)
+
+					# Plot final smooth curves
+					def _plot_final(which, curve, color=(50, 200, 120)):
+						ts = np.linspace(0.0, 1.0, 1200)
+						sx, sy = curve.evaluate_vector(ts)
+						pen = pg.mkPen(color=color, width=3)
+						setattr(self, f"spline_curve_item_{which}", self.plot.plot(sx, sy, pen=pen))
+						# Control polygon (solid, circles)
+						cxv = [p[0] for p in curve.ctrlpts]; cyv = [p[1] for p in curve.ctrlpts]
+						cpen = pg.mkPen(color=(80, 160, 200), width=1)
+						setattr(self, f"control_points_item_{which}", self.plot.plot(cxv, cyv, pen=cpen, symbol='o', symbolSize=6, symbolBrush=(80,160,200), symbolPen=None))
+
+					_plot_final("upper", curve_u)
+					_plot_final("lower", curve_l)
+
+					# Store for saving
+					self.final_ctrl_upper = ctrl_u
+					self.final_ctrl_lower = ctrl_l
+					self.final_degree = degree
+					if hasattr(self, "save_btn"):
+						self.save_btn.setEnabled(True)
+				except Exception:
+					pass
+
+			# Compose completion message with timer
+			if self._cancel:
+				msg = f"Cancelled after {n_iter} iters, elapsed { _format_duration(elapsed_total) }"
+			else:
+				err_str = (_format_error(best_f) if best_f is not None else "n/a")
+				msg = f"Done in { _format_duration(elapsed_total) } | Iters {n_iter} | Final error ~ {err_str}"
+			self.statusBar().showMessage(msg)
+		finally:
+			self._set_fitting_ui(False)
 
 	def _save_fitted(self):
 		# Require a successful fit
