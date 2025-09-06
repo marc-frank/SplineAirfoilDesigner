@@ -20,11 +20,69 @@ from PyQt6.QtWidgets import (
 )
 from airfoil_parser import parse_airfoil_data, export_airfoil_data
 from scipy.optimize import differential_evolution
-from skopt import gp_minimize
-from skopt.space import Real as SkReal
 import numpy as np
 from scipy.interpolate import BSpline as SciBS
+from typing import Any, Callable, Dict, Optional, Sequence, Tuple, NamedTuple
 
+# --- Optimizer infrastructure (pluggable) ---
+
+class OptimResult(NamedTuple):
+	"""Standardized optimizer result used by the app."""
+	x: np.ndarray
+	fun: float
+	nit: int
+
+# Registry of optimizers: key -> runner function
+# Signature: runner(objective, bounds, args, iter_callback, options) -> OptimResult
+_OPTIMIZERS: Dict[str, Callable[..., OptimResult]] = {}
+
+def _register_optimizer(name: str):
+	def _decorator(fn: Callable[..., OptimResult]):
+		_OPTIMIZERS[name] = fn
+		return fn
+	return _decorator
+
+def _run_optimizer(
+	name: str,
+	objective: Callable[..., float],
+	bounds: Sequence[Tuple[float, float]],
+	args: Tuple[Any, ...],
+	iter_callback: Optional[Callable[[np.ndarray, float], bool]],
+	options: Dict[str, Any],
+) -> OptimResult:
+	runner = _OPTIMIZERS.get(name)
+	if runner is None:
+		raise ValueError(f"Unknown optimizer: {name}")
+	return runner(objective, bounds, args, iter_callback, options)
+
+@_register_optimizer("de")
+def _optimizer_de(
+	objective: Callable[..., float],
+	bounds: Sequence[Tuple[float, float]],
+	args: Tuple[Any, ...],
+	iter_callback: Optional[Callable[[np.ndarray, float], bool]],
+	options: Dict[str, Any],
+) -> OptimResult:
+	# Map generic options to SciPy DE parameters; keep sensible defaults.
+	res = differential_evolution(
+		objective,
+		bounds=bounds,
+		args=args,
+		callback=iter_callback,
+		maxiter=options.get("maxiter", 10000),
+		seed=options.get("seed", None),
+		workers=options.get("workers", -1),
+		updating=options.get("updating", "deferred"),
+		polish=options.get("polish", False),
+		tol=options.get("tol", 1e-4),
+		disp=False,
+	)
+	nit = int(getattr(res, "nit", 0))
+	x = np.asarray(getattr(res, "x", []), dtype=float)
+	fun_raw = getattr(res, "fun", np.inf)
+	fun = float(fun_raw) if np.isfinite(fun_raw) else float("inf")
+	return OptimResult(x=x, fun=fun, nit=nit)
+# --- End optimizer infrastructure ---
 
 def _format_error(val) -> str:
 	# Format small/large numbers as mantissa*10^exp; otherwise fixed-point
@@ -297,7 +355,6 @@ class MainWindow(QMainWindow):
 		self.final_degree = None
 		# optimizer ui state
 		self.combo_opt = None
-		self._opt_mode = "de"  # persisted selection: 'de' or 'bayes'
 
 
 	def _build_ui(self):
@@ -348,6 +405,7 @@ class MainWindow(QMainWindow):
 		self.combo_cont.addItem("G3 (curvature rate)", userData="G3")
 		self.combo_cont.setCurrentIndex(1)  # default G1
 		row_cont.addWidget(self.combo_cont)
+		# FIX: add the continuity row to the left layout
 		left_layout.addLayout(row_cont)
 
 		# Live preview toggle
@@ -373,14 +431,13 @@ class MainWindow(QMainWindow):
 		row_maxiter.addWidget(self.spin_maxiter)
 		left_layout.addLayout(row_maxiter)
 
-		# Optimizer selector
+		# NEW: Optimizer selector (keep combobox, DE only)
 		row_opt = QHBoxLayout()
 		row_opt.addWidget(QLabel("Optimizer:", left_panel))
 		self.combo_opt = QComboBox(left_panel)
 		self.combo_opt.addItem("DE (global)", userData="de")
-		if gp_minimize is not None and SkReal is not None:
-			self.combo_opt.addItem("Bayes (skopt)", userData="bayes")
-		self.combo_opt.currentIndexChanged.connect(self._on_opt_changed)
+		# Only one option; ensure index 0 is selected
+		self.combo_opt.setCurrentIndex(0)
 		row_opt.addWidget(self.combo_opt)
 		left_layout.addLayout(row_opt)
 
@@ -402,7 +459,7 @@ class MainWindow(QMainWindow):
 		right_panel = QWidget(self)
 		right_layout = QVBoxLayout(right_panel)
 
-		# Parent plot widgets to the right_panel for proper sizing inside the splitter
+		# FIX: parent plot widgets to the right_panel for proper sizing inside the splitter
 		self.plot = pg.PlotWidget(parent=right_panel)
 		self.plot.showGrid(x=True, y=True, alpha=0.25)
 		self.plot.getPlotItem().setAspectLocked(True, ratio=1)
@@ -436,19 +493,6 @@ class MainWindow(QMainWindow):
 		self.spin_degree.valueChanged.connect(self._update_ctrl_minimum)
 		self.combo_cont.currentIndexChanged.connect(self._update_ctrl_minimum)
 		self._update_ctrl_minimum()
-		# Initialize persisted optimizer selection once UI is built
-		self._on_opt_changed()
-
-	def _selected_optimizer(self) -> str:
-		"""Return canonical optimizer key from dropdown: 'de' or 'bayes'. Defaults to 'de'."""
-		if self.combo_opt:
-			# .currentData() retrieves the value from the userData role
-			return self.combo_opt.currentData() or "de"
-		return "de"
-
-	def _on_opt_changed(self):
-		"""Signal handler for optimizer combobox change; persists selection to _opt_mode."""
-		self._opt_mode = self._selected_optimizer()
 
 
 	def _set_fitting_ui(self, fitting: bool):
@@ -601,11 +645,10 @@ class MainWindow(QMainWindow):
 		degree = int(self.spin_degree.value())
 		n_ctrl = int(self.spin_ctrl.value())
 		mode = self.combo_cont.currentData() or "G1"
-		# new: read optimizer controls
+		# new: read optimizer controls (DE only)
 		seed_val = int(self.spin_seed.value()) if hasattr(self, "spin_seed") else -1
 		max_iters = int(self.spin_maxiter.value()) if hasattr(self, "spin_maxiter") else 10000
-		# use persisted selection to avoid unreliable widget state at click time
-		opt_mode = getattr(self, "_opt_mode", "de")
+		# opt_mode restricted to DE; no restarts UI
 
 		# Validate per continuity mode (CAD-style)
 		if mode == "G0":
@@ -677,31 +720,20 @@ class MainWindow(QMainWindow):
 
 		# Bounds ready for optimizer
 
-		# Single optimizer invocation (DE: workers=-1 | Bayes: serial)
-		if opt_mode == "de":
-			opt_tag = "[DE]"
-			self.statusBar().showMessage(f"Fitting two-segment spline {opt_tag} (workers=-1, {mode} at LE, maxiter={max_iters})...")
-			# loss x-axis label reflects iteration meaning
-			try:
-				self.loss_plot.setLabel("bottom", "Iterations (DE)")
-			except Exception:
-				pass
-		else:
-			opt_tag = "[Bayes]"
-			self.statusBar().showMessage(f"Fitting two-segment spline {opt_tag} (GP, {mode} at LE, n_calls={max_iters})...")
-			try:
-				self.loss_plot.setLabel("bottom", "Calls (Bayes)")
-			except Exception:
-				pass
-		# also print to stdout for unambiguous logging
+		# Set up optimizer selection and options (pluggable)
+		# Safe fallback if the combobox is absent/uninitialized
+		opt_key = "de"
 		try:
-			print(f"USING OPTIMIZER: {opt_mode.upper()} | mode={mode} | degree={degree} | n_ctrl={n_ctrl} | limit={max_iters}")
+			if self.combo_opt is not None:
+				opt_key = self.combo_opt.currentData() or "de"
 		except Exception:
 			pass
+		self.statusBar().showMessage(
+			f"Fitting two-segment spline [{opt_key}] ({mode} at LE, maxiter={max_iters})..."
+		)
 		self._cancel = False
 		self._iter_count = 0
 		self._set_fitting_ui(True)
-		# start timer for fit duration
 		_fit_start_time = time.perf_counter()
 
 		def iter_callback(xk, convergence):
@@ -730,7 +762,7 @@ class MainWindow(QMainWindow):
 				err_str = _format_error(val)
 				elapsed = time.perf_counter() - _fit_start_time
 				self.statusBar().showMessage(
-					f"Fitting {opt_tag}... t={_format_duration(elapsed)} | Iter {self._iter_count} | Error ~ {err_str}"
+					f"Fitting... t={_format_duration(elapsed)} | Iter {self._iter_count} | Error ~ {err_str}"
 				)
 
 			# Live curves (throttled)
@@ -767,123 +799,35 @@ class MainWindow(QMainWindow):
 			QApplication.processEvents()
 			return False
 
-		# Run optimizer
+		# Run optimizer via registry (currently only 'de' is registered)
 		try:
-			if opt_mode == "de":
-				res = differential_evolution(
-					_objective_two_splines,
-					bounds=bounds,
-					args=(
-						up_coords,
-						lo_coords,
-						t_up,
-						t_lo,
-						degree,
-						n_ctrl,
-						mode
-					),
-					callback=iter_callback,
-					maxiter=max_iters,
-					seed=(None if seed_val < 0 else seed_val),
-					workers=-1,
-					updating='deferred',
-					polish=False,
-					tol=1e-4,
-					disp=False,
-				)
-				elapsed_total = time.perf_counter() - _fit_start_time
-				best_x = res.x if hasattr(res, 'x') else None
-				best_f = float(res.fun) if hasattr(res, 'fun') and np.isfinite(res.fun) else None
-				n_iter = int(getattr(res, 'nit', self._iter_count))
-			else:
-				# Bayesian optimization via scikit-optimize (if available)
-				if gp_minimize is None or SkReal is None:
-					self.statusBar().showMessage("skopt not installed. Select DE or install 'scikit-optimize'.")
-					return
-				# define dimensions from bounds
-				dimensions = [SkReal(lo, hi, prior="uniform") for (lo, hi) in bounds]
-				# throttle initial random evaluations heuristically
-				n_init = max(5, min(30, max_iters // 5))
-				# wrap objective to match skopt signature
-				def _obj_wrap(z):
-					return _objective_two_splines(
-						z,
-						up_coords,
-						lo_coords,
-						t_up,
-						t_lo,
-						degree,
-						n_ctrl,
-						mode,
-					)
-				# callback after each iteration to update UI and support cancel
-				def _sk_cb(res_cb):
-					# Early cancel
-					if self._cancel:
-						return True
-					try:
-						val = float(res_cb.func_vals[-1])
-						xk = list(res_cb.x_iters[-1])
-						self._eval_count += 1
-						self._iter_count += 1
-						self.loss_x.append(self._eval_count)
-						self.loss_y.append(max(val, 1e-12))
-						live_on = True
-						try:
-							live_on = self.check_live.isChecked()
-						except Exception:
-							pass
-						should_update = live_on and (self._iter_count % 3 == 0)
-						if should_update and self.loss_curve is not None:
-							self.loss_curve.setData(self.loss_x, self.loss_y)
-							err_str = _format_error(val)
-							elapsed = time.perf_counter() - _fit_start_time
-							self.statusBar().showMessage(
-								f"Fitting {opt_tag}... t={_format_duration(elapsed)} | Iter {self._iter_count} | Error ~ {err_str}"
-							)
-						if should_update:
-							try:
-								ctrl_u, ctrl_l = _ctrlpts_from_vars(mode, xk, up_coords, lo_coords, degree, n_ctrl)
-								curve_u = _build_curve(degree, ctrl_u)
-								curve_l = _build_curve(degree, ctrl_l)
-								def _plot_live(which, curve):
-									num_samp = 1000
-									ts = np.linspace(0.0, 1.0, num_samp)
-									sx, sy = curve.evaluate_vector(ts)
-									old = getattr(self, f"live_curve_item_{which}")
-									if old is not None:
-										try: self.plot.removeItem(old)
-										except Exception: pass
-									live_pen = pg.mkPen(color=(255, 165, 0), width=2)
-									setattr(self, f"live_curve_item_{which}", self.plot.plot(sx, sy, pen=live_pen))
-									cxv = [p[0] for p in curve.ctrlpts]; cyv = [p[1] for p in curve.ctrlpts]
-									oldc = getattr(self, f"live_control_item_{which}")
-									if oldc is not None:
-										try: self.plot.removeItem(oldc)
-										except Exception: pass
-									ctrl_pen = pg.mkPen(color=(160, 160, 160), width=1, style=Qt.PenStyle.DashLine)
-									setattr(self, f"live_control_item_{which}", self.plot.plot(cxv, cyv, pen=ctrl_pen, symbol='o', symbolSize=5, symbolBrush=(160, 160, 160), symbolPen=None))
-								_plot_live("upper", curve_u)
-								_plot_live("lower", curve_l)
-							except Exception:
-								pass
-					finally:
-						QApplication.processEvents()
-					return False
-
-				res = gp_minimize(
-					_obj_wrap,
-					dimensions,
-					n_calls=max_iters,
-					random_state=(None if seed_val < 0 else seed_val),
-					n_initial_points=n_init,
-					callback=[_sk_cb],
-					acq_func="gp_hedge",
-				)
-				elapsed_total = time.perf_counter() - _fit_start_time
-				best_x = res.x if hasattr(res, 'x') else None
-				best_f = float(res.fun) if hasattr(res, 'fun') and np.isfinite(res.fun) else None
-				n_iter = int(len(getattr(res, 'func_vals', []) or [])) or self._iter_count
+			res = _run_optimizer(
+				opt_key,
+				_objective_two_splines,
+				bounds,
+				args=(
+					up_coords,
+					lo_coords,
+					t_up,
+					t_lo,
+					degree,
+					n_ctrl,
+					mode,
+				),
+				iter_callback=iter_callback,
+				options={
+					"maxiter": max_iters,
+					"seed": (None if seed_val < 0 else seed_val),
+					"workers": -1,
+					"updating": "deferred",
+					"polish": False,
+					"tol": 1e-4,
+				},
+			)
+			elapsed_total = time.perf_counter() - _fit_start_time
+			best_x = res.x if res and res.x is not None else None
+			best_f = float(res.fun) if res and math.isfinite(res.fun) else None
+			n_iter = int(res.nit if res else self._iter_count)
 			# Build final curves from result (if available)
 			if best_x is not None:
 				try:
@@ -926,10 +870,10 @@ class MainWindow(QMainWindow):
 
 			# Compose completion message with timer
 			if self._cancel:
-				msg = f"{opt_tag} Cancelled after {n_iter} iters, elapsed { _format_duration(elapsed_total) }"
+				msg = f"Cancelled after {n_iter} iters, elapsed { _format_duration(elapsed_total) }"
 			else:
 				err_str = (_format_error(best_f) if best_f is not None else "n/a")
-				msg = f"{opt_tag} Done in { _format_duration(elapsed_total) } | Iters {n_iter} | Final error ~ {err_str}"
+				msg = f"Done in { _format_duration(elapsed_total) } | Iters {n_iter} | Final error ~ {err_str}"
 			self.statusBar().showMessage(msg)
 		finally:
 			self._set_fitting_ui(False)
