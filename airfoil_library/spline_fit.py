@@ -82,6 +82,40 @@ def _optimizer_de(
 	fun_raw = getattr(res, "fun", np.inf)
 	fun = float(fun_raw) if np.isfinite(fun_raw) else float("inf")
 	return OptimResult(x=x, fun=fun, nit=nit)
+
+@_register_optimizer("da")
+def _optimizer_da(
+	objective: Callable[..., float],
+	bounds: Sequence[Tuple[float, float]],
+	args: Tuple[Any, ...],
+	iter_callback: Optional[Callable[[np.ndarray, float], bool]],
+	options: Dict[str, Any],
+) -> OptimResult:
+	# Dual Annealing global optimizer
+	from scipy.optimize import dual_annealing
+
+	def _cb(x, f, context):
+		if iter_callback is None:
+			return False
+		try:
+			# Our app's callback accepts (x, value) and may return True to stop
+			return bool(iter_callback(np.asarray(x, dtype=float), float(f)))
+		except Exception:
+			return False
+
+	res = dual_annealing(
+		objective,
+		bounds=bounds,
+		args=args,
+		callback=_cb,
+		maxiter=options.get("maxiter", 1000),
+		seed=options.get("seed", None),
+	)
+	nit = int(getattr(res, "nit", 0))
+	x = np.asarray(getattr(res, "x", []), dtype=float)
+	fun_raw = getattr(res, "fun", np.inf)
+	fun = float(fun_raw) if np.isfinite(fun_raw) else float("inf")
+	return OptimResult(x=x, fun=fun, nit=nit)
 # --- End optimizer infrastructure ---
 
 def _format_error(val) -> str:
@@ -435,7 +469,8 @@ class MainWindow(QMainWindow):
 		row_opt = QHBoxLayout()
 		row_opt.addWidget(QLabel("Optimizer:", left_panel))
 		self.combo_opt = QComboBox(left_panel)
-		self.combo_opt.addItem("DE (global)", userData="de")
+		self.combo_opt.addItem("DE (Differential Evolution)", userData="de")
+		self.combo_opt.addItem("DA (Dual Annealing)", userData="da")
 		# Only one option; ensure index 0 is selected
 		self.combo_opt.setCurrentIndex(0)
 		row_opt.addWidget(self.combo_opt)
@@ -720,17 +755,8 @@ class MainWindow(QMainWindow):
 
 		# Bounds ready for optimizer
 
-		# Require explicit optimizer selection; no fallback
-		if getattr(self, "combo_opt", None) is None:
-			self.statusBar().showMessage("Optimizer selection not available.")
-			return
-		opt_key = self.combo_opt.currentData()
-		if not opt_key:
-			self.statusBar().showMessage("No optimizer selected.")
-			return
-		if opt_key not in _OPTIMIZERS:
-			self.statusBar().showMessage(f"Unknown optimizer: {opt_key}")
-			return
+		# Use optimizer selected in combobox (defaults to 'de')
+		opt_key = (self.combo_opt.currentData() if self.combo_opt is not None else "de") or "de"
 		self.statusBar().showMessage(
 			f"Fitting two-segment spline [{opt_key}] ({mode} at LE, maxiter={max_iters})..."
 		)
@@ -765,7 +791,7 @@ class MainWindow(QMainWindow):
 				err_str = _format_error(val)
 				elapsed = time.perf_counter() - _fit_start_time
 				self.statusBar().showMessage(
-					f"Fitting... t={_format_duration(elapsed)} | Iter {self._iter_count} | Error ~ {err_str}"
+					f"Fitting [{opt_key}]... t={_format_duration(elapsed)} | Iter {self._iter_count} | Error ~ {err_str}"
 				)
 
 			# Live curves (throttled)
