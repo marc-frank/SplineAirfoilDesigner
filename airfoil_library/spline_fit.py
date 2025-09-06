@@ -20,7 +20,6 @@ from PyQt6.QtWidgets import (
 )
 from airfoil_parser import parse_airfoil_data, export_airfoil_data
 from scipy.optimize import differential_evolution
-from skopt import gp_minimize
 import numpy as np
 from scipy.interpolate import BSpline as SciBS
 from typing import Any, Callable, Dict, Optional, Sequence, Tuple, NamedTuple
@@ -83,90 +82,6 @@ def _optimizer_de(
 	fun_raw = getattr(res, "fun", np.inf)
 	fun = float(fun_raw) if np.isfinite(fun_raw) else float("inf")
 	return OptimResult(x=x, fun=fun, nit=nit)
-
-# NEW: Bayesian optimizer (Gaussian Process) via skopt.gp_minimize
-@_register_optimizer("bo")
-def _optimizer_bo(
-	objective: Callable[..., float],
-	bounds: Sequence[Tuple[float, float]],
-	args: Tuple[Any, ...],
-	iter_callback: Optional[Callable[[np.ndarray, float], bool]],
-	options: Dict[str, Any],
-) -> OptimResult:
-	# Dimensions can be simple (low, high) tuples for Real variables.
-	dimensions = [(float(lo), float(hi)) for (lo, hi) in bounds]
-
-	# Track best-so-far when stopping early from inside objective.
-	class _EarlyStop(Exception):
-		pass
-
-	best_x = [None]
-	best_f = [float("inf")]
-
-	def _wrapped_obj(x_list):
-		x = np.asarray(x_list, dtype=float)
-		val = float(objective(x, *args))
-		# track best
-		if math.isfinite(val) and val < best_f[0]:
-			best_f[0] = val
-			best_x[0] = x.copy()
-		# live updates even within an iteration (optional)
-		if iter_callback is not None:
-			try:
-				should_stop = bool(iter_callback(x, 0.0))
-				if should_stop:
-					raise _EarlyStop()
-			except _EarlyStop:
-				raise
-			except Exception:
-				# ignore UI issues
-				pass
-		return val
-
-	def _cb_sk(res):
-		# Called after each iteration; can stop optimization by returning True.
-		try:
-			if iter_callback is None:
-				return False
-			if not getattr(res, "x_iters", None) or not getattr(res, "func_vals", None):
-				return False
-			xk = np.asarray(res.x_iters[-1], dtype=float)
-			return bool(iter_callback(xk, 0.0))
-		except Exception:
-			return False
-
-	n_calls = int(options.get("maxiter", 100))
-	seed = options.get("seed", None)
-	n_initial_points = int(options.get("n_initial_points", 15))
-	acq_func = options.get("acq_func", "gp_hedge")
-
-	res = None
-	try:
-		res = gp_minimize(
-			_wrapped_obj,
-			dimensions=dimensions,
-			n_calls=n_calls,
-			random_state=seed,
-			n_initial_points=n_initial_points,
-			acq_func=acq_func,
-			callback=[_cb_sk],
-		)
-	except _EarlyStop:
-		# Graceful early stop; fall back to best-so-far tracked in wrapper.
-		pass
-
-	if res is not None and getattr(res, "x", None) is not None and math.isfinite(getattr(res, "fun", float("inf"))):
-		x = np.asarray(res.x, dtype=float)
-		fun = float(res.fun)
-		nit = int(len(getattr(res, "x_iters", []) or []))
-		return OptimResult(x=x, fun=fun, nit=nit)
-
-	# Fallback if stopped early or failed: use best-so-far
-	x = np.asarray(best_x[0] if best_x[0] is not None else [], dtype=float)
-	fun = float(best_f[0]) if best_x[0] is not None else float("inf")
-	nit = int(len(getattr(res, "x_iters", []) or [])) if res is not None else 0
-	return OptimResult(x=x, fun=fun, nit=nit)
-
 # --- End optimizer infrastructure ---
 
 def _format_error(val) -> str:
@@ -516,14 +431,13 @@ class MainWindow(QMainWindow):
 		row_maxiter.addWidget(self.spin_maxiter)
 		left_layout.addLayout(row_maxiter)
 
-		# NEW: Optimizer selector (keep combobox, add DE and Bayesian GP)
+		# NEW: Optimizer selector (keep combobox, DE only)
 		row_opt = QHBoxLayout()
 		row_opt.addWidget(QLabel("Optimizer:", left_panel))
 		self.combo_opt = QComboBox(left_panel)
 		self.combo_opt.addItem("DE (global)", userData="de")
-		self.combo_opt.addItem("Bayesian (GP)", userData="bo")  # new option
-		# Keep DE as default
-		# self.combo_opt.setCurrentIndex(0)
+		# Only one option; ensure index 0 is selected
+		self.combo_opt.setCurrentIndex(0)
 		row_opt.addWidget(self.combo_opt)
 		left_layout.addLayout(row_opt)
 
@@ -774,22 +688,16 @@ class MainWindow(QMainWindow):
 
 		if mode == "G0":
 			n_free = max(0, n_ctrl - 2)
-			# upper free points + lower free points
-			add_point_bounds(n_free)
-			add_point_bounds(n_free)
+			add_point_bounds(2 * n_free)  # upper + lower
 		elif mode == "G1":
 			n_free = max(0, n_ctrl - 3)
-			# upper free points + lower free points
-			add_point_bounds(n_free)
-			add_point_bounds(n_free)
+			add_point_bounds(2 * n_free)  # upper + lower
 			# theta, s_u, s_l
 			smax = 3.0 * max(base_w, base_h)
 			bounds.extend([(-math.pi, math.pi), (0.0, smax), (0.0, smax)])
 		elif mode == "G2":
 			n_free = max(0, n_ctrl - 4)
-			# upper free points + lower free points
-			add_point_bounds(n_free)
-			add_point_bounds(n_free)
+			add_point_bounds(2 * n_free)  # upper + lower
 			# D1, D2 (upper), lambda, mu
 			bounds.extend([
 				(-3.0 * base_w, 3.0 * base_w), (-3.0 * base_h, 3.0 * base_h),	# D1u
@@ -799,9 +707,7 @@ class MainWindow(QMainWindow):
 			])
 		else:  # G3
 			n_free = max(0, n_ctrl - 5)
-			# upper free points + lower free points
-			add_point_bounds(n_free)
-			add_point_bounds(n_free)
+			add_point_bounds(2 * n_free)  # upper + lower
 			# D1u, D2u, D3u, lambda, mu, nu
 			bounds.extend([
 				(-3.0 * base_w, 3.0 * base_w), (-3.0 * base_h, 3.0 * base_h),	 # D1u
@@ -814,20 +720,19 @@ class MainWindow(QMainWindow):
 
 		# Bounds ready for optimizer
 
-		opt_index = 1
-		if self.combo_opt is not None:
-			opt_index = self.combo_opt.currentIndex()
-		
-		# Index 0 = DE, Index 1 = Bayesian
-		if opt_index == 1:
-			opt_key = "bo"
-			opt_label = "Bayesian (GP)"
-		else:
-			opt_key = "de" 
-			opt_label = "DE (global)"
-
+		# Require explicit optimizer selection; no fallback
+		if getattr(self, "combo_opt", None) is None:
+			self.statusBar().showMessage("Optimizer selection not available.")
+			return
+		opt_key = self.combo_opt.currentData()
+		if not opt_key:
+			self.statusBar().showMessage("No optimizer selected.")
+			return
+		if opt_key not in _OPTIMIZERS:
+			self.statusBar().showMessage(f"Unknown optimizer: {opt_key}")
+			return
 		self.statusBar().showMessage(
-			f"Fitting two-segment spline [{opt_label}] ({mode} at LE, maxiter={max_iters})..."
+			f"Fitting two-segment spline [{opt_key}] ({mode} at LE, maxiter={max_iters})..."
 		)
 		self._cancel = False
 		self._iter_count = 0
@@ -860,7 +765,7 @@ class MainWindow(QMainWindow):
 				err_str = _format_error(val)
 				elapsed = time.perf_counter() - _fit_start_time
 				self.statusBar().showMessage(
-					f"[{opt_label}] t={_format_duration(elapsed)} | Iter {self._iter_count} | Error ~ {err_str}"
+					f"Fitting... t={_format_duration(elapsed)} | Iter {self._iter_count} | Error ~ {err_str}"
 				)
 
 			# Live curves (throttled)
@@ -897,108 +802,37 @@ class MainWindow(QMainWindow):
 			QApplication.processEvents()
 			return False
 
-		# Caveman approach: explicitly branch and call the chosen optimizer directly
+		# Run optimizer via registry (currently only 'de' is registered)
 		try:
-			best_x = None
-			best_f = None
-			n_iter = 0
-
-			if opt_key == "de":
-				# Differential Evolution (SciPy)
-				de_res = differential_evolution(
-					lambda x: _objective_two_splines(
-						x,
-						up_coords,
-						lo_coords,
-						t_up,
-						t_lo,
-						degree,
-						n_ctrl,
-						mode,
-					),
-					bounds=bounds,
-					callback=iter_callback,
-					maxiter=max_iters,
-					seed=(None if seed_val < 0 else seed_val),
-					workers=-1,
-					updating="deferred",
-					polish=False,
-					tol=1e-4,
-					disp=False,
-				)
-				n_iter = int(getattr(de_res, "nit", self._iter_count))
-				best_x = np.asarray(getattr(de_res, "x", []), dtype=float)
-				fun_raw = getattr(de_res, "fun", np.inf)
-				best_f = float(fun_raw) if np.isfinite(fun_raw) else float("inf")
-
-			elif opt_key == "bo":
-				# Bayesian optimizer via skopt.gp_minimize
-				dimensions = [(float(lo), float(hi)) for (lo, hi) in bounds]
-
-				class _EarlyStop(Exception):
-					pass
-
-				best_x_local = [None]
-				best_f_local = [float("inf")]
-
-				def _wrapped_obj(x_list):
-					x = np.asarray(x_list, dtype=float)
-					val = float(_objective_two_splines(
-						x,
-						up_coords,
-						lo_coords,
-						t_up,
-						t_lo,
-						degree,
-						n_ctrl,
-						mode,
-					))
-					if math.isfinite(val) and val < best_f_local[0]:
-						best_f_local[0] = val
-						best_x_local[0] = x.copy()
-					# Use existing UI callback for live updates and cancellation
-					try:
-						if bool(iter_callback(x, 0.0)):
-							raise _EarlyStop()
-					except _EarlyStop:
-						raise
-					except Exception:
-						pass
-					return val
-
-				n_calls = int(max(1, max_iters))
-				rnd = (None if seed_val < 0 else seed_val)
-				bo_res = None
-				try:
-					bo_res = gp_minimize(
-						_wrapped_obj,
-						dimensions=dimensions,
-						n_calls=n_calls,
-						random_state=rnd,
-						n_initial_points=15,
-						acq_func="gp_hedge",
-					)
-				except _EarlyStop:
-					# Early cancellation - fall back to best-so-far
-					pass
-
-				if bo_res is not None and getattr(bo_res, "x", None) is not None and math.isfinite(getattr(bo_res, "fun", float("inf"))):
-					best_x = np.asarray(bo_res.x, dtype=float)
-					best_f = float(bo_res.fun)
-					n_iter = int(len(getattr(bo_res, "x_iters", []) or []))
-				else:
-					best_x = np.asarray(best_x_local[0] if best_x_local[0] is not None else [], dtype=float)
-					best_f = float(best_f_local[0]) if best_x_local[0] is not None else float("inf")
-					n_iter = self._iter_count
-					
-			else:
-				# Should not happen
-				self.statusBar().showMessage(f"Unknown optimizer key: {opt_key}")
-				return
-			
+			res = _run_optimizer(
+				opt_key,
+				_objective_two_splines,
+				bounds,
+				args=(
+					up_coords,
+					lo_coords,
+					t_up,
+					t_lo,
+					degree,
+					n_ctrl,
+					mode,
+				),
+				iter_callback=iter_callback,
+				options={
+					"maxiter": max_iters,
+					"seed": (None if seed_val < 0 else seed_val),
+					"workers": -1,
+					"updating": "deferred",
+					"polish": False,
+					"tol": 1e-4,
+				},
+			)
 			elapsed_total = time.perf_counter() - _fit_start_time
+			best_x = res.x if res and res.x is not None else None
+			best_f = float(res.fun) if res and math.isfinite(res.fun) else None
+			n_iter = int(res.nit if res else self._iter_count)
 			# Build final curves from result (if available)
-			if best_x is not None and getattr(best_x, "size", 0) > 0:
+			if best_x is not None:
 				try:
 					ctrl_u, ctrl_l = _ctrlpts_from_vars(mode, best_x, up_coords, lo_coords, degree, n_ctrl)
 					curve_u = _build_curve(degree, ctrl_u)
@@ -1014,22 +848,16 @@ class MainWindow(QMainWindow):
 							except Exception: pass
 							setattr(self, item_attr, None)
 
-					# Plot final smooth curves using the same style as live preview (orange + grey)
+					# Plot final smooth curves
 					def _plot_final(which, curve, color=(50, 200, 120)):
-						ts = np.linspace(0.0, 1.0, 1000)
+						ts = np.linspace(0.0, 1.0, 1200)
 						sx, sy = curve.evaluate_vector(ts)
-						pen = pg.mkPen(color=(255, 165, 0), width=2)
+						pen = pg.mkPen(color=color, width=3)
 						setattr(self, f"spline_curve_item_{which}", self.plot.plot(sx, sy, pen=pen))
+						# Control polygon (solid, circles)
 						cxv = [p[0] for p in curve.ctrlpts]; cyv = [p[1] for p in curve.ctrlpts]
-						ctrl_pen = pg.mkPen(color=(160, 160, 160), width=1, style=Qt.PenStyle.DashLine)
-						setattr(self, f"control_points_item_{which}", self.plot.plot(
-							cxv, cyv,
-							pen=ctrl_pen,
-							symbol='o',
-							symbolSize=5,
-							symbolBrush=(160, 160, 160),
-							symbolPen=None
-						))
+						cpen = pg.mkPen(color=(80, 160, 200), width=1)
+						setattr(self, f"control_points_item_{which}", self.plot.plot(cxv, cyv, pen=cpen, symbol='o', symbolSize=6, symbolBrush=(80,160,200), symbolPen=None))
 
 					_plot_final("upper", curve_u)
 					_plot_final("lower", curve_l)
@@ -1045,10 +873,10 @@ class MainWindow(QMainWindow):
 
 			# Compose completion message with timer
 			if self._cancel:
-				msg = f"[{opt_label}] Cancelled after {n_iter} iters, elapsed { _format_duration(elapsed_total) }"
+				msg = f"Cancelled after {n_iter} iters, elapsed { _format_duration(elapsed_total) }"
 			else:
 				err_str = (_format_error(best_f) if best_f is not None else "n/a")
-				msg = f"[{opt_label}] Done in { _format_duration(elapsed_total) } | Iters {n_iter} | Final error ~ {err_str}"
+				msg = f"Done in { _format_duration(elapsed_total) } | Iters {n_iter} | Final error ~ {err_str}"
 			self.statusBar().showMessage(msg)
 		finally:
 			self._set_fitting_ui(False)
