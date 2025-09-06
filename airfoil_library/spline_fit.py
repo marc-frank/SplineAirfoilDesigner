@@ -18,10 +18,9 @@ from PyQt6.QtWidgets import (
 	QCheckBox,  # added
 )
 from airfoil_parser import parse_airfoil_data, export_airfoil_data
-from scipy.optimize import differential_evolution, least_squares  # added least_squares
+from scipy.optimize import differential_evolution
 import numpy as np
 from scipy.interpolate import BSpline as SciBS
-from scipy.stats import qmc  # NEW: Sobol sampler for multi-start LS
 
 # --- helpers for two-curve fitting with selectable continuity at LE (0,0) ---
 
@@ -233,91 +232,94 @@ def _ctrlpts_from_vars(mode, flat_vars, up_coords, lo_coords, degree, n_ctrl):
 	return ctrl_u, ctrl_l
 
 def _objective_two_splines(
-    flat_vars,
-    up_coords,
-    lo_coords,
-    t_up,
-    t_lo,
-    degree,
-    n_ctrl,
-    mode,
-    w_up=None,
-    w_lo=None,
-    huber_delta=1.0,
-    reg_lambda=1,
-    hausdorff_lambda=0,
+	flat_vars,
+	up_coords,
+	lo_coords,
+	t_up,
+	t_lo,
+	degree,
+	n_ctrl,
+	mode,
+	w_up=None,
+	w_lo=None,
+	huber_delta=None,
+	reg_lambda=0.0,
+	base_scale=None,
 ):
-    """
-    Hybrid objective for fitting two B-splines (upper/lower).
+	"""Scalar objective used by the optimizer.
 
-    Terms:
-    - Data fidelity: Huber (or L2) loss of pointwise spline → data error,
-      weighted by trapezoidal arc-length weights if provided.
-    - Smoothness: optional second-difference penalty on control polygons,
-      normalized by #control points (reg_lambda).
-    - Hausdorff safeguard: optional penalty on maximum deviation across
-      sampled points (hausdorff_lambda).
-    """
-    try:
-        ctrl_u, ctrl_l = _ctrlpts_from_vars(mode, flat_vars, up_coords, lo_coords, degree, n_ctrl)
-        curve_u = _build_curve(degree, ctrl_u)
-        curve_l = _build_curve(degree, ctrl_l)
+	Accepts optional weighting/robustness/regularization args but works fine if they are omitted.
+	Returns a finite float; on failure, returns a large penalty.
+	"""
+	try:
+		# Build curves from current variables
+		ctrl_u, ctrl_l = _ctrlpts_from_vars(mode, flat_vars, up_coords, lo_coords, degree, n_ctrl)
+		curve_u = _build_curve(degree, ctrl_u)
+		curve_l = _build_curve(degree, ctrl_l)
 
-        # Evaluate splines at given parameters
-        tu = np.asarray(t_up, dtype=float)
-        tl = np.asarray(t_lo, dtype=float)
-        sux, suy = curve_u.evaluate_vector(tu)
-        slx, sly = curve_l.evaluate_vector(tl)
+		# Evaluate splines at given parameters
+		tu = np.asarray(t_up, dtype=float)
+		tl = np.asarray(t_lo, dtype=float)
+		sux, suy = curve_u.evaluate_vector(tu)
+		slx, sly = curve_l.evaluate_vector(tl)
 
-        up_arr = np.asarray(up_coords, dtype=float)
-        lo_arr = np.asarray(lo_coords, dtype=float)
+		up_arr = np.asarray(up_coords, dtype=float)
+		lo_arr = np.asarray(lo_coords, dtype=float)
 
-        err_u = np.hypot(sux - up_arr[:, 0], suy - up_arr[:, 1])
-        err_l = np.hypot(slx - lo_arr[:, 0], sly - lo_arr[:, 1])
+		# Pointwise Euclidean errors
+		err_u = np.hypot(sux - up_arr[:, 0], suy - up_arr[:, 1])
+		err_l = np.hypot(slx - lo_arr[:, 0], sly - lo_arr[:, 1])
 
-        # Robustify with Huber (delta=0 → plain squared loss)
-        if huber_delta and huber_delta > 0.0:
-            d = huber_delta
-            def _huber(e):
-                a = np.abs(e)
-                quad = 0.5 * np.minimum(a, d)**2
-                lin = d * (a - 0.5 * d)
-                return np.where(a <= d, quad, lin)
-            ru, rl = _huber(err_u), _huber(err_l)
-        else:
-            ru, rl = 0.5 * err_u * err_u, 0.5 * err_l * err_l
+		# Weights (default to uniform)
+		if w_up is None:
+			wu = np.full(len(err_u), 1.0 / max(1, len(err_u)), dtype=float)
+		else:
+			wu = np.asarray(w_up, dtype=float)
+		if w_lo is None:
+			wl = np.full(len(err_l), 1.0 / max(1, len(err_l)), dtype=float)
+		else:
+			wl = np.asarray(w_lo, dtype=float)
 
-        # Arc-length weights (fallback uniform)
-        wu = np.asarray(w_up, dtype=float) if w_up is not None and len(w_up) == len(ru) else np.full_like(ru, 1.0 / max(1, len(ru)))
-        wl = np.asarray(w_lo, dtype=float) if w_lo is not None and len(w_lo) == len(rl) else np.full_like(rl, 1.0 / max(1, len(rl)))
+		# Robust loss (Huber) or plain squared error
+		if huber_delta is not None and huber_delta > 0:
+			d = float(huber_delta)
+			def huber(v):
+				a = np.abs(v)
+				mask = a <= d
+				out = np.empty_like(a)
+				out[mask] = 0.5 * (a[mask] ** 2)
+				out[~mask] = d * (a[~mask] - 0.5 * d)
+				return out
+			data_term = float(np.sum(wu * huber(err_u)) + np.sum(wl * huber(err_l)))
+		else:
+			data_term = float(np.sum(wu * (err_u ** 2)) + np.sum(wl * (err_l ** 2)))
 
-        data_term = float(np.sum(wu * ru) + np.sum(wl * rl))
+		# Optional smoothness regularization based on control polygon second differences
+		reg_term = 0.0
+		if reg_lambda and reg_lambda > 0.0:
+			def d2(ctrl):
+				if len(ctrl) < 3:
+					return np.zeros((0, 2), dtype=float)
+				c = np.asarray(ctrl, dtype=float)
+				return c[:-2] - 2.0 * c[1:-1] + c[2:]
+			d2u = d2(ctrl_u)
+			d2l = d2(ctrl_l)
+			bs = (float(base_scale) if base_scale is not None else 1.0)
+			denom = max(bs, 1e-12)
+			reg = 0.0
+			if d2u.size:
+				reg += float(np.sum(d2u ** 2))
+			if d2l.size:
+				reg += float(np.sum(d2l ** 2))
+			reg_term = float(reg_lambda) * (reg / (denom * denom))
 
-        # Smoothness: normalized second-difference penalty
-        def _second_diff_penalty(ctrl):
-            if len(ctrl) < 3:
-                return 0.0
-            c = np.asarray(ctrl, dtype=float)
-            d2 = c[:-2] - 2.0 * c[1:-1] + c[2:]
-            return float(np.sum(d2[:, 0]**2 + d2[:, 1]**2))
-
-        reg_term = 0.0
-        if reg_lambda and reg_lambda > 0.0:
-            denom = float(len(ctrl_u) + len(ctrl_l))
-            reg_term = reg_lambda * (_second_diff_penalty(ctrl_u) + _second_diff_penalty(ctrl_l)) / denom
-
-        # Hausdorff-like term: penalize worst-case deviation
-        hausdorff_term = 0.0
-        if hausdorff_lambda and hausdorff_lambda > 0.0:
-            max_err = max(np.max(err_u), np.max(err_l))
-            hausdorff_term = hausdorff_lambda * max_err
-
-        total = data_term + reg_term + hausdorff_term
-        if not np.isfinite(total):
-            return 1e6
-        return total
-    except Exception:
-        return 1e6
+		total = data_term + reg_term
+		if not (np.isfinite(total)):
+			return 1e6
+		return float(total)
+	except Exception:
+		# Penalize invalid parameter sets
+		return 1e6
 
 class MainWindow(QMainWindow):
 	def __init__(self):
@@ -439,8 +441,6 @@ class MainWindow(QMainWindow):
 		row_opt.addWidget(QLabel("Optimizer:", left_panel))
 		self.combo_opt = QComboBox(left_panel)
 		self.combo_opt.addItem("DE (global)", userData="de")
-		self.combo_opt.addItem("DE + LS polish", userData="de_ls")  # default (keeps current behavior)
-		self.combo_opt.addItem("Multi-start LS", userData="ms_ls")
 		self.combo_opt.setCurrentIndex(1)
 		self.combo_opt.currentIndexChanged.connect(self._update_opt_controls_enabled)
 		row_opt.addWidget(self.combo_opt)
@@ -842,133 +842,34 @@ class MainWindow(QMainWindow):
 			return False
 
 		try:
-			if opt_mode == "ms_ls":
-				# NEW: Multi-start bounded robust least-squares (fast local)
-				dim = lb.size
-				rng = np.random.default_rng(None if seed_val < 0 else seed_val)
-				# Sobol sequence in [0,1]^dim then map to bounds; include center point as one start
-				starts = []
-				# center
-				starks_mid = 0.5 * (lb + ub)
-				starts.append(starks_mid)
-				# sobol
-				n_extra = max(0, n_restarts - 1)
-				if n_extra > 0 and dim > 0:
-					try:
-						sampler = qmc.Sobol(d=dim, scramble=True, seed=None if seed_val < 0 else seed_val)
-						U = sampler.random(n=n_extra)
-					except Exception:
-						U = rng.random((n_extra, dim))
-					cands = lb + U * (ub - lb)
-					for i in range(n_extra):
-						starts.append(cands[i])
+			result = differential_evolution(
+				_objective_two_splines,
+				bounds=bounds,
+				args=(up_coords, lo_coords, t_up, t_lo, degree, n_ctrl, mode, w_up, w_lo, huber_delta, reg_lambda),
+				strategy="best1bin",
+				maxiter=max_iters,
+				popsize=15,
+				tol=1e-4,
+				polish=(opt_mode == "de_ls"),
+				disp=False,
+				updating='deferred',
+				workers=-1,
+				callback=iter_callback,
+				seed=(None if seed_val < 0 else seed_val),
+			)
 
-				best_x = None
-				best_f = np.inf
+			# Handle cancel
+			if self._cancel:
+				self.statusBar().showMessage("Optimization cancelled.")
+				return
 
-				for i, x0 in enumerate(starts, start=1):
-					if self._cancel:
-						break
-					ls_res = least_squares(
-						self._residuals_two_splines,
-						x0,
-						bounds=(lb, ub),
-						args=(up_coords, lo_coords, t_up, t_lo, degree, n_ctrl, mode, w_up, w_lo, reg_lambda, base_scale),
-						method="trf",
-						loss="huber",
-						f_scale=huber_delta,
-						xtol=1e-8, ftol=1e-8, gtol=1e-8,
-						max_nfev=max(500, min(5000, 20 * dim)),
-						verbose=0,
-					)
-					val = float(_objective_two_splines(
-						ls_res.x, up_coords, lo_coords, t_up, t_lo, degree, n_ctrl,
-						mode, w_up, w_lo, huber_delta, reg_lambda
-					))
-					self._eval_count += 1
-					self.loss_x.append(self._eval_count)
-					self.loss_y.append(max(val, 1e-12))
-					if self.loss_curve is not None:
-						self.loss_curve.setData(self.loss_x, self.loss_y)
-					err_str = _format_error(val)
-					self.statusBar().showMessage(f"Multi-start LS {i}/{len(starts)} done, Error ~ {err_str}")
-					QApplication.processEvents()
+			if not result.success:
+				self.statusBar().showMessage(f"Spline fit did not converge: {result.message}")
+				return
 
-					if np.isfinite(val) and val < best_f:
-						best_f = val
-						best_x = ls_res.x
-
-				if self._cancel:
-					self.statusBar().showMessage("Optimization cancelled.")
-					return
-
-				if best_x is None or not np.isfinite(best_f):
-					self.statusBar().showMessage("Multi-start LS failed to find a finite solution.")
-					return
-
-				# shim to look like DE result
-				class _Res: pass
-				result = _Res()
-				result.x = best_x
-				result.fun = best_f
-				result.success = True
-				result.message = "multi-start least_squares"
-			else:
-				# Existing DE path (optionally with LS polish)
-				result = differential_evolution(
-					_objective_two_splines,
-					bounds=bounds,
-					args=(up_coords, lo_coords, t_up, t_lo, degree, n_ctrl, mode, w_up, w_lo, huber_delta, reg_lambda),
-					strategy="best1bin",
-					maxiter=max_iters,
-					popsize=15,
-					tol=1e-4,
-					polish=(opt_mode == "de_ls"),
-					disp=False,
-					updating='deferred',
-					workers=-1,
-					callback=iter_callback,
-					seed=(None if seed_val < 0 else seed_val),
-				)
-
-				# Handle cancel
-				if self._cancel:
-					self.statusBar().showMessage("Optimization cancelled.")
-					return
-
-				if not result.success:
-					self.statusBar().showMessage(f"Spline fit did not converge: {result.message}")
-					return
-
-				# ensure the loss plot reflects the final trajectory even if live preview was off
-				if self.loss_curve is not None:
-					self.loss_curve.setData(self.loss_x, self.loss_y)
-
-				# OPTIONAL: fast local polish with robust least-squares if 'de_ls'
-				if opt_mode == "de_ls":
-					try:
-						ls_res = least_squares(
-							self._residuals_two_splines,
-							result.x,
-							bounds=(lb, ub),
-							args=(up_coords, lo_coords, t_up, t_lo, degree, n_ctrl, mode, w_up, w_lo, reg_lambda, base_scale),
-							method="trf",
-							loss="huber",
-							f_scale=huber_delta,
-							xtol=1e-8, ftol=1e-8, gtol=1e-8,
-							max_nfev=2000,
-							verbose=0,
-						)
-						prev = float(result.fun)
-						after = float(_objective_two_splines(
-							ls_res.x, up_coords, lo_coords, t_up, t_lo, degree, n_ctrl, mode, w_up, w_lo, huber_delta, reg_lambda
-						))
-						if np.isfinite(after) and after < prev:
-							result.x = ls_res.x
-							result.fun = after
-							self.statusBar().showMessage("Spline fit complete (polished).")
-					except Exception:
-						pass
+			# ensure the loss plot reflects the final trajectory even if live preview was off
+			if self.loss_curve is not None:
+				self.loss_curve.setData(self.loss_x, self.loss_y)
 
 			# compute final for export, but do not draw extra final splines/control polygons
 			ctrl_u, ctrl_l = _ctrlpts_from_vars(mode, result.x, up_coords, lo_coords, degree, n_ctrl)
@@ -987,73 +888,6 @@ class MainWindow(QMainWindow):
 			self.statusBar().showMessage(f"Spline fit failed: {e}")
 		finally:
 			self._set_fitting_ui(False)
-
-	# NEW: residualized counterpart of the scalar objective for fast LS polishing
-	def _residuals_two_splines(
-		self,
-		flat_vars,
-		up_coords,
-		lo_coords,
-		t_up,
-		t_lo,
-		degree,
-		n_ctrl,
-		mode,
-		w_up,
-		w_lo,
-		reg_lambda,
-		base_scale,
-	):
-		try:
-			ctrl_u, ctrl_l = _ctrlpts_from_vars(mode, flat_vars, up_coords, lo_coords, degree, n_ctrl)
-			curve_u = _build_curve(degree, ctrl_u)
-			curve_l = _build_curve(degree, ctrl_l)
-
-			# Evaluate at fixed data parameters
-			tu = np.asarray(t_up, dtype=float)
-			tl = np.asarray(t_lo, dtype=float)
-			sux, suy = curve_u.evaluate_vector(tu)
-			slx, sly = curve_l.evaluate_vector(tl)
-
-			up_arr = np.asarray(up_coords, dtype=float)
-			lo_arr = np.asarray(lo_coords, dtype=float)
-
-			# Data residuals, per-component, weight by sqrt of trapz weights
-			wu = np.asarray(w_up, dtype=float) if w_up is not None else np.full(len(up_arr), 1.0 / max(1, len(up_arr)))
-			wl = np.asarray(w_lo, dtype=float) if w_lo is not None else np.full(len(lo_arr), 1.0 / max(1, len(lo_arr)))
-			wu_s = np.sqrt(np.maximum(wu, 0.0))
-			wl_s = np.sqrt(np.maximum(wl, 0.0))
-
-			res = []
-			res.append(wu_s * (sux - up_arr[:, 0]))
-			res.append(wu_s * (suy - up_arr[:, 1]))
-			res.append(wl_s * (slx - lo_arr[:, 0]))
-			res.append(wl_s * (sly - lo_arr[:, 1]))
-
-			# Smoothness residuals on control polygons (second differences), scale-invariant
-			def _d2(ctrl):
-				if len(ctrl) < 3:
-					return np.zeros((0, 2), dtype=float)
-				c = np.asarray(ctrl, dtype=float)
-				return c[:-2] - 2.0 * c[1:-1] + c[2:]
-
-			if reg_lambda and reg_lambda > 0.0:
-				d2u = _d2(ctrl_u)
-				d2l = _d2(ctrl_l)
-				den = float(len(ctrl_u) + len(ctrl_l))
-				# scale by sqrt(reg_lambda/den) and normalize by geometry scale
-				scale = math.sqrt(reg_lambda / max(den, 1.0)) / max(base_scale, 1e-12)
-				if d2u.size:
-					res.append(scale * d2u[:, 0])
-					res.append(scale * d2u[:, 1])
-				if d2l.size:
-					res.append(scale * d2l[:, 0])
-					res.append(scale * d2l[:, 1])
-
-			return np.concatenate([r.ravel() for r in res]) if res else np.zeros(1, dtype=float)
-		except Exception:
-			# Large synthetic residual to steer optimizer away from invalid regions
-			return np.array([1e3], dtype=float)
 
 	def _save_fitted(self):
 		# Require a successful fit
