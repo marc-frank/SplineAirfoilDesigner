@@ -20,13 +20,8 @@ from PyQt6.QtWidgets import (
 )
 from airfoil_parser import parse_airfoil_data, export_airfoil_data
 from scipy.optimize import differential_evolution
-# Optional: scikit-optimize for Bayesian optimization
-try:
-	from skopt import gp_minimize
-	from skopt.space import Real as SkReal
-except Exception:
-	gp_minimize = None
-	SkReal = None
+from skopt import gp_minimize
+from skopt.space import Real as SkReal
 import numpy as np
 from scipy.interpolate import BSpline as SciBS
 
@@ -353,7 +348,6 @@ class MainWindow(QMainWindow):
 		self.combo_cont.addItem("G3 (curvature rate)", userData="G3")
 		self.combo_cont.setCurrentIndex(1)  # default G1
 		row_cont.addWidget(self.combo_cont)
-		# FIX: add the continuity row to the left layout
 		left_layout.addLayout(row_cont)
 
 		# Live preview toggle
@@ -379,38 +373,14 @@ class MainWindow(QMainWindow):
 		row_maxiter.addWidget(self.spin_maxiter)
 		left_layout.addLayout(row_maxiter)
 
-		# NEW: Optimizer selector (keep combobox, DE only)
+		# Optimizer selector
 		row_opt = QHBoxLayout()
 		row_opt.addWidget(QLabel("Optimizer:", left_panel))
 		self.combo_opt = QComboBox(left_panel)
-		# Set explicit userData for reliability across Qt bindings
-		try:
-			self.combo_opt.addItem("DE (global)")
-			self.combo_opt.setItemData(0, "de", Qt.ItemDataRole.UserRole)
-		except Exception:
-			# Fallback if role not available
-			self.combo_opt.addItem("DE (global)", userData="de")
-		# Only expose skopt option if available
-		try:
-			if gp_minimize is not None and SkReal is not None:
-				idx = self.combo_opt.count()
-				self.combo_opt.addItem("Bayes (skopt)")
-				try:
-					self.combo_opt.setItemData(idx, "bayes", Qt.ItemDataRole.UserRole)
-				except Exception:
-					# Fallback
-					self.combo_opt.setItemData(idx, "bayes")
-			else:
-				# keep UI simple; don't add unavailable option
-				pass
-		except Exception:
-			pass
-		# Ensure default selection and persist it
-		self.combo_opt.setCurrentIndex(0)
-		try:
-			self.combo_opt.currentIndexChanged.connect(self._on_opt_changed)
-		except Exception:
-			pass
+		self.combo_opt.addItem("DE (global)", userData="de")
+		if gp_minimize is not None and SkReal is not None:
+			self.combo_opt.addItem("Bayes (skopt)", userData="bayes")
+		self.combo_opt.currentIndexChanged.connect(self._on_opt_changed)
 		row_opt.addWidget(self.combo_opt)
 		left_layout.addLayout(row_opt)
 
@@ -432,7 +402,7 @@ class MainWindow(QMainWindow):
 		right_panel = QWidget(self)
 		right_layout = QVBoxLayout(right_panel)
 
-		# FIX: parent plot widgets to the right_panel for proper sizing inside the splitter
+		# Parent plot widgets to the right_panel for proper sizing inside the splitter
 		self.plot = pg.PlotWidget(parent=right_panel)
 		self.plot.showGrid(x=True, y=True, alpha=0.25)
 		self.plot.getPlotItem().setAspectLocked(True, ratio=1)
@@ -467,65 +437,18 @@ class MainWindow(QMainWindow):
 		self.combo_cont.currentIndexChanged.connect(self._update_ctrl_minimum)
 		self._update_ctrl_minimum()
 		# Initialize persisted optimizer selection once UI is built
-		try:
-			self._on_opt_changed()
-		except Exception:
-			pass
+		self._on_opt_changed()
 
 	def _selected_optimizer(self) -> str:
 		"""Return canonical optimizer key from dropdown: 'de' or 'bayes'. Defaults to 'de'."""
-		try:
-			if self.combo_opt is None:
-				return "de"
-			# Prefer explicit UserRole to avoid None on some Qt bindings
-			try:
-				data = self.combo_opt.currentData(Qt.ItemDataRole.UserRole)
-			except Exception:
-				data = self.combo_opt.currentData()
-			if data is not None:
-				try:
-					s = str(data).strip().lower()
-					if "bayes" in s or "skopt" in s:
-						return "bayes"
-					if s in ("de", "differential_evolution", "evolution"):
-						return "de"
-					# if non-empty fallback, assume it's a canonical key
-					if len(s) > 0:
-						return s
-				except Exception:
-					pass
-			# Try itemData via index
-			try:
-				idx = self.combo_opt.currentIndex()
-				data2 = self.combo_opt.itemData(idx, Qt.ItemDataRole.UserRole)
-				if data2 is not None:
-					s2 = str(data2).strip().lower()
-					if "bayes" in s2 or "skopt" in s2:
-						return "bayes"
-					if s2 in ("de", "differential_evolution", "evolution"):
-						return "de"
-					if len(s2) > 0:
-						return s2
-			except Exception:
-				pass
-			# Fallback to normalized text if userData missing
-			text = (self.combo_opt.currentText() or "").strip().lower()
-			if "bayes" in text or "skopt" in text:
-				return "bayes"
-			return "de"
-		except Exception:
-			return "de"
+		if self.combo_opt:
+			# .currentData() retrieves the value from the userData role
+			return self.combo_opt.currentData() or "de"
+		return "de"
 
 	def _on_opt_changed(self):
 		"""Signal handler for optimizer combobox change; persists selection to _opt_mode."""
-		try:
-			self._opt_mode = self._selected_optimizer()
-			# guard Bayes if skopt missing; revert to DE
-			if self._opt_mode == "bayes" and gp_minimize is None:
-				self._opt_mode = "de"
-				self.statusBar().showMessage("scikit-optimize not installed; using DE.")
-		except Exception:
-			self._opt_mode = "de"
+		self._opt_mode = self._selected_optimizer()
 
 
 	def _set_fitting_ui(self, fitting: bool):
@@ -683,17 +606,6 @@ class MainWindow(QMainWindow):
 		max_iters = int(self.spin_maxiter.value()) if hasattr(self, "spin_maxiter") else 10000
 		# use persisted selection to avoid unreliable widget state at click time
 		opt_mode = getattr(self, "_opt_mode", "de")
-		# Debug: report optimizer selection sources
-		try:
-			idx_dbg = self.combo_opt.currentIndex() if self.combo_opt is not None else -1
-			try:
-				data_dbg = self.combo_opt.currentData(Qt.ItemDataRole.UserRole)
-			except Exception:
-				data_dbg = (self.combo_opt.currentData() if self.combo_opt is not None else None)
-			text_dbg = (self.combo_opt.currentText() if self.combo_opt is not None else "")
-			print(f"OPT-DEBUG: idx={idx_dbg} text='{text_dbg}' data='{data_dbg}' has_skopt={gp_minimize is not None} opt_mode='{opt_mode}'")
-		except Exception:
-			pass
 
 		# Validate per continuity mode (CAD-style)
 		if mode == "G0":
