@@ -363,7 +363,7 @@ class MainWindow(QMainWindow):
 		self.final_ctrl_lower = None
 		self.final_degree = None
 		# optimizer ui state
-		self.combo_opt = None
+		self._optimizer_key = "de" # 'de' or 'da'
 
 
 	def _build_ui(self):
@@ -440,18 +440,6 @@ class MainWindow(QMainWindow):
 		row_maxiter.addWidget(self.spin_maxiter)
 		left_layout.addLayout(row_maxiter)
 
-		# NEW: Optimizer selector (keep combobox, DE only)
-		row_opt = QHBoxLayout()
-		row_opt.addWidget(QLabel("Optimizer:", left_panel))
-		self.combo_opt = QComboBox(left_panel)
-		self.combo_opt.addItem("DE (Differential Evolution)", userData="de")
-		self.combo_opt.addItem("DA (Dual Annealing)", userData="da")
-		# Only one option; ensure index 0 is selected
-		self.combo_opt.setCurrentIndex(0)
-		row_opt.addWidget(self.combo_opt)
-		left_layout.addLayout(row_opt)
-
-
 		# Fit button
 		self.fit_btn = QPushButton("Fit Spline", left_panel)
 		self.fit_btn.clicked.connect(self._fit_spline)
@@ -513,8 +501,6 @@ class MainWindow(QMainWindow):
 		self.spin_degree.setEnabled(not fitting)
 		self.spin_ctrl.setEnabled(not fitting)
 		self.combo_cont.setEnabled(not fitting)
-		if self.combo_opt is not None:
-			self.combo_opt.setEnabled(not fitting)
 		# Disable save while fitting; re-enable only if we have a final fit afterwards
 		if hasattr(self, "save_btn"):
 			self.save_btn.setEnabled(False if fitting else (self.final_ctrl_upper is not None))
@@ -731,7 +717,7 @@ class MainWindow(QMainWindow):
 		# Bounds ready for optimizer
 
 		# Use optimizer selected in combobox (defaults to 'de')
-		opt_key = self.combo_opt.currentData()
+		opt_key = self._optimizer_key
 		self.statusBar().showMessage(
 			f"Fitting two-segment spline [{opt_key}] ({mode} at LE, maxiter={max_iters})..."
 		)
