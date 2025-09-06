@@ -375,7 +375,7 @@ class MainWindow(QMainWindow):
 		self.final_degree = None
 		# optimizer ui state
 		self.combo_opt = None
-		self.spin_restarts = None
+
 
 	def _build_ui(self):
 		splitter = QSplitter(Qt.Orientation.Horizontal, self)
@@ -451,25 +451,16 @@ class MainWindow(QMainWindow):
 		row_maxiter.addWidget(self.spin_maxiter)
 		left_layout.addLayout(row_maxiter)
 
-		# NEW: Optimizer selector
+		# NEW: Optimizer selector (keep combobox, DE only)
 		row_opt = QHBoxLayout()
 		row_opt.addWidget(QLabel("Optimizer:", left_panel))
 		self.combo_opt = QComboBox(left_panel)
 		self.combo_opt.addItem("DE (global)", userData="de")
-		self.combo_opt.setCurrentIndex(1)
-		self.combo_opt.currentIndexChanged.connect(self._update_opt_controls_enabled)
+		# Only one option; ensure index 0 is selected
+		self.combo_opt.setCurrentIndex(0)
 		row_opt.addWidget(self.combo_opt)
 		left_layout.addLayout(row_opt)
 
-		# NEW: Restarts (for multi-start LS)
-		row_rs = QHBoxLayout()
-		row_rs.addWidget(QLabel("Restarts:", left_panel))
-		self.spin_restarts = QSpinBox(left_panel)
-		self.spin_restarts.setRange(1, 1000)
-		self.spin_restarts.setValue(8)
-		row_rs.addWidget(self.spin_restarts)
-		left_layout.addLayout(row_rs)
-		self._update_opt_controls_enabled()
 
 		# Fit button
 		self.fit_btn = QPushButton("Fit Spline", left_panel)
@@ -523,14 +514,6 @@ class MainWindow(QMainWindow):
 		self.combo_cont.currentIndexChanged.connect(self._update_ctrl_minimum)
 		self._update_ctrl_minimum()
 
-	def _update_opt_controls_enabled(self):
-		try:
-			mode = self.combo_opt.currentData() if self.combo_opt is not None else "de"
-		except Exception:
-			mode = "de"
-		enabled = (mode == "de")
-		if self.spin_restarts is not None:
-			self.spin_restarts.setEnabled(enabled)
 
 	def _set_fitting_ui(self, fitting: bool):
 		self._is_fitting = fitting
@@ -542,8 +525,6 @@ class MainWindow(QMainWindow):
 		self.combo_cont.setEnabled(not fitting)
 		if self.combo_opt is not None:
 			self.combo_opt.setEnabled(not fitting)
-		if self.spin_restarts is not None:
-			self.spin_restarts.setEnabled(not fitting and (self.combo_opt.currentData() == "ms_ls"))
 		# Disable save while fitting; re-enable only if we have a final fit afterwards
 		if hasattr(self, "save_btn"):
 			self.save_btn.setEnabled(False if fitting else (self.final_ctrl_upper is not None))
@@ -703,11 +684,10 @@ class MainWindow(QMainWindow):
 		degree = int(self.spin_degree.value())
 		n_ctrl = int(self.spin_ctrl.value())
 		mode = self.combo_cont.currentData() or "G1"
-		# new: read optimizer controls
+		# new: read optimizer controls (DE only)
 		seed_val = int(self.spin_seed.value()) if hasattr(self, "spin_seed") else -1
 		max_iters = int(self.spin_maxiter.value()) if hasattr(self, "spin_maxiter") else 10000
-		opt_mode = (self.combo_opt.currentData() if self.combo_opt is not None else "de_ls")
-		n_restarts = int(self.spin_restarts.value()) if self.spin_restarts is not None else 8
+		# opt_mode restricted to DE; no restarts UI
 
 		# Validate per continuity mode (CAD-style)
 		if mode == "G0":
