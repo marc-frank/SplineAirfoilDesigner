@@ -731,7 +731,7 @@ class MainWindow(QMainWindow):
 		# Bounds ready for optimizer
 
 		# Use optimizer selected in combobox (defaults to 'de')
-		opt_key = (self.combo_opt.currentData() if self.combo_opt is not None else "de") or "de"
+		opt_key = self.combo_opt.currentData()
 		self.statusBar().showMessage(
 			f"Fitting two-segment spline [{opt_key}] ({mode} at LE, maxiter={max_iters})..."
 		)
