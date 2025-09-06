@@ -1,6 +1,7 @@
 import os
 import sys
 import math
+import time
 import pyqtgraph as pg
 from PyQt6.QtCore import Qt, QDir
 from PyQt6.QtWidgets import (
@@ -38,6 +39,20 @@ def _format_error(val) -> str:
 		mant = val_disp / (10 ** exp)
 		return f"{mant:.3f}*10^{exp}"
 	return f"{val_disp:.6f}"
+
+def _format_duration(seconds: float) -> str:
+	# Friendly duration formatting
+	if seconds < 1e-3:
+		return f"{seconds*1e6:.0f} µs"
+	if seconds < 1.0:
+		return f"{seconds*1e3:.0f} ms"
+	if seconds < 60.0:
+		return f"{seconds:.2f} s"
+	m, s = divmod(seconds, 60.0)
+	if m < 60:
+		return f"{int(m)}m {int(s)}s"
+	h, m = divmod(int(m), 60)
+	return f"{int(h)}h {int(m)}m {int(s)}s"
 
 def _knot_open_uniform(degree, n_ctrl):
     # Open-uniform normalized knot vector on [0, 1]
@@ -510,10 +525,10 @@ class MainWindow(QMainWindow):
 
 	def _update_opt_controls_enabled(self):
 		try:
-			mode = self.combo_opt.currentData() if self.combo_opt is not None else "de_ls"
+			mode = self.combo_opt.currentData() if self.combo_opt is not None else "de"
 		except Exception:
-			mode = "de_ls"
-		enabled = (mode == "ms_ls")
+			mode = "de"
+		enabled = (mode == "de")
 		if self.spin_restarts is not None:
 			self.spin_restarts.setEnabled(enabled)
 
@@ -779,6 +794,8 @@ class MainWindow(QMainWindow):
 		self._cancel = False
 		self._iter_count = 0
 		self._set_fitting_ui(True)
+		# start timer for fit duration
+		_fit_start_time = time.perf_counter()
 
 		def iter_callback(xk, convergence):
 			# Early cancel
@@ -840,54 +857,6 @@ class MainWindow(QMainWindow):
 
 			QApplication.processEvents()
 			return False
-
-		try:
-			result = differential_evolution(
-				_objective_two_splines,
-				bounds=bounds,
-				args=(up_coords, lo_coords, t_up, t_lo, degree, n_ctrl, mode, w_up, w_lo, huber_delta, reg_lambda),
-				strategy="best1bin",
-				maxiter=max_iters,
-				popsize=15,
-				tol=1e-4,
-				polish=(opt_mode == "de_ls"),
-				disp=False,
-				updating='deferred',
-				workers=-1,
-				callback=iter_callback,
-				seed=(None if seed_val < 0 else seed_val),
-			)
-
-			# Handle cancel
-			if self._cancel:
-				self.statusBar().showMessage("Optimization cancelled.")
-				return
-
-			if not result.success:
-				self.statusBar().showMessage(f"Spline fit did not converge: {result.message}")
-				return
-
-			# ensure the loss plot reflects the final trajectory even if live preview was off
-			if self.loss_curve is not None:
-				self.loss_curve.setData(self.loss_x, self.loss_y)
-
-			# compute final for export, but do not draw extra final splines/control polygons
-			ctrl_u, ctrl_l = _ctrlpts_from_vars(mode, result.x, up_coords, lo_coords, degree, n_ctrl)
-			# keep live preview on screen as the visual result
-
-			# store final fit for export
-			self.final_ctrl_upper = ctrl_u
-			self.final_ctrl_lower = ctrl_l
-			self.final_degree = degree
-			if hasattr(self, "save_btn"):
-				self.save_btn.setEnabled(True)
-
-			err_str = _format_error(result.fun)
-			self.statusBar().showMessage(f"Spline fit complete. Avg error ~ {err_str} ({mode} at LE, opt={opt_mode})")
-		except Exception as e:
-			self.statusBar().showMessage(f"Spline fit failed: {e}")
-		finally:
-			self._set_fitting_ui(False)
 
 	def _save_fitted(self):
 		# Require a successful fit
