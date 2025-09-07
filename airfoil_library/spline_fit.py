@@ -366,6 +366,9 @@ class MainWindow(QMainWindow):
 		self._optimizer_key = "de" # 'de' or 'da'
 
 
+	def _on_optimizer_changed(self, index):
+		self._optimizer_key = self.combo_opt.currentData() or "de"
+
 	def _build_ui(self):
 		splitter = QSplitter(Qt.Orientation.Horizontal, self)
 
@@ -416,6 +419,17 @@ class MainWindow(QMainWindow):
 		row_cont.addWidget(self.combo_cont)
 		# FIX: add the continuity row to the left layout
 		left_layout.addLayout(row_cont)
+
+		# Optimizer selector
+		row_opt = QHBoxLayout()
+		row_opt.addWidget(QLabel("Optimizer:", left_panel))
+		self.combo_opt = QComboBox(left_panel)
+		self.combo_opt.addItem("Differential Evolution", userData="de")
+		self.combo_opt.addItem("Dual Annealing", userData="da")
+		self.combo_opt.setCurrentIndex(0)
+		self.combo_opt.currentIndexChanged.connect(self._on_optimizer_changed)
+		row_opt.addWidget(self.combo_opt)
+		left_layout.addLayout(row_opt)
 
 		# Live preview toggle
 		self.check_live = QCheckBox("Live preview", left_panel)
@@ -501,6 +515,7 @@ class MainWindow(QMainWindow):
 		self.spin_degree.setEnabled(not fitting)
 		self.spin_ctrl.setEnabled(not fitting)
 		self.combo_cont.setEnabled(not fitting)
+		self.combo_opt.setEnabled(not fitting)
 		# Disable save while fitting; re-enable only if we have a final fit afterwards
 		if hasattr(self, "save_btn"):
 			self.save_btn.setEnabled(False if fitting else (self.final_ctrl_upper is not None))
@@ -744,7 +759,8 @@ class MainWindow(QMainWindow):
 				live_on = self.check_live.isChecked()
 			except Exception:
 				pass
-			should_update = live_on and (self._iter_count % 3 == 0)
+			
+			should_update = live_on and True # (self._iter_count % 3 == 0)
 
 			if should_update and self.loss_curve is not None:
 				self.loss_curve.setData(self.loss_x, self.loss_y)
