@@ -229,14 +229,14 @@ def export_airfoil_data(filepath, coords, name=None, precision=None):
     - coords: iterable of (x, y) tuples in Selig ordering
               (upper TE -> LE, then lower LE -> TE), with LE not duplicated.
     - name: optional header line; if None, no header line is written.
-    - precision: number of decimal places; defaults to 6 if None.
+    - precision: number of decimal places; defaults to 8 if None.
     """
     if not coords:
         raise ValueError("No coordinates to export.")
 
     # Clamp precision to a sensible range
     if precision is None:
-        precision = 6
+        precision = 8
     precision = max(0, min(int(precision), 16))
     fmt = f"{{:.{precision}f}} {{:.{precision}f}}"
 

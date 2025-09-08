@@ -23,6 +23,8 @@ from scipy.optimize import differential_evolution
 import numpy as np
 from scipy.interpolate import BSpline as SciBS
 from typing import Any, Callable, Optional, Sequence, Tuple, NamedTuple
+from datetime import datetime
+import traceback
 
 # --- Barebones optimizer selection ---
 
@@ -364,6 +366,9 @@ class MainWindow(QMainWindow):
 		self.final_degree = None
 		# optimizer ui state
 		self._optimizer_key = "de" # 'de' or 'da'
+		# batch conversion state
+		self.batch_src_dir = ""
+		self.batch_dst_dir = ""
 
 
 	def _on_optimizer_changed(self, index):
@@ -393,6 +398,27 @@ class MainWindow(QMainWindow):
 		self.save_spline_btn.setEnabled(False)
 		self.save_spline_btn.clicked.connect(self._save_spline)
 		left_layout.addWidget(self.save_spline_btn)
+
+		# Batch conversion controls
+		left_layout.addWidget(QLabel("Batch source dir:", left_panel))
+		self.src_btn = QPushButton("Choose source...", left_panel)
+		self.src_btn.clicked.connect(self._select_source_dir)
+		left_layout.addWidget(self.src_btn)
+		self.src_label = QLabel("Not set", left_panel)
+		self.src_label.setWordWrap(True)
+		left_layout.addWidget(self.src_label)
+
+		left_layout.addWidget(QLabel("Batch target dir:", left_panel))
+		self.dst_btn = QPushButton("Choose target...", left_panel)
+		self.dst_btn.clicked.connect(self._select_target_dir)
+		left_layout.addWidget(self.dst_btn)
+		self.dst_label = QLabel("Not set", left_panel)
+		self.dst_label.setWordWrap(True)
+		left_layout.addWidget(self.dst_label)
+
+		self.batch_btn = QPushButton("Batch Convert (.dat -> .spline.dat)", left_panel)
+		self.batch_btn.clicked.connect(self._batch_convert)
+		left_layout.addWidget(self.batch_btn)
 
 		# Degree spinner
 		row_deg = QHBoxLayout()
@@ -522,6 +548,15 @@ class MainWindow(QMainWindow):
 		self.spin_ctrl.setEnabled(not fitting)
 		self.combo_cont.setEnabled(not fitting)
 		self.combo_opt.setEnabled(not fitting)
+		# Disable batch controls as well
+		if hasattr(self, "src_btn"):
+			self.src_btn.setEnabled(not fitting)
+		if hasattr(self, "dst_btn"):
+			self.dst_btn.setEnabled(not fitting)
+		if hasattr(self, "batch_btn"):
+			self.batch_btn.setEnabled(not fitting)
+		if hasattr(self, "check_live"):
+			self.check_live.setEnabled(not fitting)
 		# Disable save while fitting; re-enable only if we have a final fit afterwards
 		if hasattr(self, "save_btn"):
 			self.save_btn.setEnabled(False if fitting else (self.final_ctrl_upper is not None))
@@ -982,6 +1017,249 @@ class MainWindow(QMainWindow):
 			self.statusBar().showMessage(f"Saved spline data to: {save_path}")
 		except Exception as e:
 			self.statusBar().showMessage(f"Failed to save spline: {e}")
+
+	def _select_source_dir(self):
+		path = QFileDialog.getExistingDirectory(self, "Select source directory", QDir.homePath())
+		if path:
+			self.batch_src_dir = path
+			self.src_label.setText(path)
+			self.statusBar().showMessage(f"Source set: {path}")
+
+	def _select_target_dir(self):
+		path = QFileDialog.getExistingDirectory(self, "Select target directory", QDir.homePath())
+		if path:
+			self.batch_dst_dir = path
+			self.dst_label.setText(path)
+			self.statusBar().showMessage(f"Target set: {path}")
+
+	def _batch_convert(self):
+		# Validate directories
+		src = getattr(self, "batch_src_dir", "") or ""
+		dst = getattr(self, "batch_dst_dir", "") or ""
+		if not src or not os.path.isdir(src):
+			self.statusBar().showMessage("Set a valid source directory.")
+			return
+		if not dst or not os.path.isdir(dst):
+			self.statusBar().showMessage("Set a valid target directory.")
+			return
+
+		# Validate settings
+		degree = int(self.spin_degree.value())
+		n_ctrl = int(self.spin_ctrl.value())
+		mode = self.combo_cont.currentData() or "G1"
+		if mode == "G0":
+			min_deg, min_ctrl = 1, max(degree + 1, 2)
+		elif mode == "G1":
+			min_deg, min_ctrl = 1, max(degree + 1, 3)
+		elif mode == "G2":
+			min_deg, min_ctrl = 2, max(degree + 1, 4)
+		else:
+			min_deg, min_ctrl = 3, max(degree + 1, 5)
+		if degree < min_deg or n_ctrl < min_ctrl:
+			self.statusBar().showMessage(f"{mode} requires degree >= {min_deg} and control points >= {min_ctrl}.")
+			return
+
+		# Optimizer settings
+		seed_val = int(self.spin_seed.value()) if hasattr(self, "spin_seed") else -1
+		max_iters = int(self.spin_maxiter.value()) if hasattr(self, "spin_maxiter") else 10000
+		opt_key = self._optimizer_key
+
+		# Gather source files
+		files = [f for f in sorted(os.listdir(src)) if f.lower().endswith('.dat') and '.spline.' not in f.lower()]
+		if not files:
+			self.statusBar().showMessage("No .dat files found in source.")
+			return
+
+		# Prepare log file in target directory
+		log_name = f"batch_spline_fit_{datetime.now().strftime('%Y%m%d_%H%M%S')}.log"
+		log_path = os.path.join(dst, log_name)
+		def log(msg: str):
+			try:
+				with open(log_path, 'a', encoding='utf-8') as lf:
+					lf.write(f"[{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}] {msg}\n")
+			except Exception:
+				pass
+
+		log("=== Batch Spline Fit START ===")
+		log(f"Source: {src}")
+		log(f"Target: {dst}")
+		log(f"Python: {sys.version.splitlines()[0]}")
+		log(f"NumPy: {np.__version__}")
+		log(f"Settings -> degree={degree}, ctrl_pts={n_ctrl}, mode={mode}, optimizer={opt_key}, seed={seed_val}, maxiter={max_iters}")
+
+		self._cancel = False
+		self._set_fitting_ui(True)
+		start_all = time.perf_counter()
+		done = 0
+		failed = 0
+		for idx, fname in enumerate(files, 1):
+			if self._cancel:
+				log("Cancellation requested; stopping batch loop.")
+				break
+			fpath = os.path.join(src, fname)
+			log("")
+			log(f"--- [{idx}/{len(files)}] START file: {fname} ---")
+			try:
+				filename_name, content_name, coords, max_precision = parse_airfoil_data(fpath)
+				log(f"Parsed: filename_name={filename_name}, content_name={content_name}, points={len(coords) if coords else 0}, max_precision={max_precision}")
+				if not coords:
+					raise RuntimeError("parse failed: empty coordinates")
+				# Split
+				_, upper, lower, le_idx = _split_and_center(coords)
+				log(f"Split: le_idx={le_idx}, upper_pts={len(upper) if upper else 0}, lower_pts={len(lower) if lower else 0}")
+				if le_idx < 0 or not upper or not lower:
+					raise RuntimeError("split failed: invalid LE or sides")
+
+				# Determine output path and skip if already done
+				base_name = filename_name or content_name or os.path.splitext(fname)[0]
+				header_name = content_name or filename_name or base_name
+				out_path = os.path.join(dst, f"{base_name}.deg{int(degree)}.spline.dat")
+				if os.path.exists(out_path):
+					msg = f"[{idx}/{len(files)}] Skip exists: {out_path}"
+					self.statusBar().showMessage(msg)
+					log(msg)
+					QApplication.processEvents()
+					continue
+
+				# Parameters for fitting this file
+				t_up = self._compute_t_params(upper)
+				t_lo = self._compute_t_params(lower)
+				log(f"t params: upper_n={len(t_up)}, lower_n={len(t_lo)}")
+
+				# Bounds based on this airfoil's bbox
+				min_x = min(p[0] for p in coords); max_x = max(p[0] for p in coords)
+				min_y = min(p[1] for p in coords); max_y = max(p[1] for p in coords)
+				cx = 0.5 * (min_x + max_x); cy = 0.5 * (min_y + max_y)
+				w = max_x - min_x; h = max_y - min_y
+				base_w = w if w > 0 else 1.0; base_h = h if h > 0 else 1.0
+				half_w_3x = 1.5 * base_w; half_h_3x = 1.5 * base_h
+				x_lo, x_hi = cx - half_w_3x, cx + half_w_3x
+				y_lo, y_hi = cy - half_h_3x, cy + half_h_3x
+				log(f"bbox: min=({min_x:.6f},{min_y:.6f}), max=({max_x:.6f},{max_y:.6f}), center=({cx:.6f},{cy:.6f}), size=({w:.6f},{h:.6f})")
+
+				bounds = []
+				def add_point_bounds(n_points):
+					for _ in range(n_points):
+						bounds.extend([(x_lo, x_hi), (y_lo, y_hi)])
+
+				if mode == "G0":
+					n_free = max(0, n_ctrl - 2)
+					add_point_bounds(2 * n_free)
+				elif mode == "G1":
+					n_free = max(0, n_ctrl - 3)
+					add_point_bounds(2 * n_free)
+					smax = 3.0 * max(base_w, base_h)
+					bounds.extend([(-math.pi, math.pi), (0.0, smax), (0.0, smax)])
+				elif mode == "G2":
+					n_free = max(0, n_ctrl - 4)
+					add_point_bounds(2 * n_free)
+					bounds.extend([
+						(-3.0 * base_w, 3.0 * base_w), (-3.0 * base_h, 3.0 * base_h),
+						(-10.0 * base_w, 10.0 * base_w), (-10.0 * base_h, 10.0 * base_h),
+						(0.05, 20.0),
+						(-100.0, 100.0)
+					])
+				else:  # G3
+					n_free = max(0, n_ctrl - 5)
+					add_point_bounds(2 * n_free)
+					bounds.extend([
+						(-3.0 * base_w, 3.0 * base_w), (-3.0 * base_h, 3.0 * base_h),
+						(-10.0 * base_w, 10.0 * base_w), (-10.0 * base_h, 10.0 * base_h),
+						(-50.0 * base_w, 50.0 * base_w), (-50.0 * base_h, 50.0 * base_h),
+						(0.05, 20.0),
+						(-100.0, 100.0),
+						(-1000.0, 1000.0)
+					])
+				log(f"bounds: count={len(bounds)}")
+
+				# Status
+				self.statusBar().showMessage(f"[{idx}/{len(files)}] Fitting {fname} with {opt_key}...")
+				log(f"Optimization start: file={fname}")
+				QApplication.processEvents()
+
+				file_start = time.perf_counter()
+				self._eval_count = 0
+				self._iter_count = 0
+
+				def iter_callback(xk, conv):
+					if self._cancel:
+						log("Cancellation requested during optimization; early stop.")
+						return True
+					# Light status update
+					if (self._iter_count % 10) == 0:
+						val = _objective_two_splines(xk, upper, lower, t_up, t_lo, degree, n_ctrl, mode)
+						elapsed = time.perf_counter() - file_start
+						msg = f"[{idx}/{len(files)}] {fname}: it {self._iter_count} | err ~ {_format_error(val)} | t={_format_duration(elapsed)}"
+						self.statusBar().showMessage(msg)
+						log(f"progress: iter={self._iter_count}, err={val:.12e}, elapsed={elapsed:.3f}s")
+						QApplication.processEvents()
+					self._iter_count += 1
+					return False
+
+				res = run_optimizer(
+					opt_key,
+					_objective_two_splines,
+					bounds,
+					args=(upper, lower, t_up, t_lo, degree, n_ctrl, mode),
+					iter_callback=iter_callback,
+					options={
+						"maxiter": max_iters,
+						"seed": (None if seed_val < 0 else seed_val),
+						"workers": -1,
+						"updating": "deferred",
+						"polish": False,
+						"tol": 1e-4,
+					},
+				)
+
+				elapsed = time.perf_counter() - file_start
+				log(f"Optimization end: nit={getattr(res, 'nit', None)}, fun={getattr(res, 'fun', None)}, elapsed={elapsed:.3f}s")
+
+				# If optimizer hit max iterations, do not save
+				if res and isinstance(res.nit, int) and res.nit >= max_iters:
+					failed += 1
+					msg = f"[{idx}/{len(files)}] Max iterations reached for {fname}; skipping save."
+					self.statusBar().showMessage(msg)
+					log(msg)
+					QApplication.processEvents()
+					continue
+
+				best_x = res.x if res and res.x is not None else None
+				if best_x is None:
+					raise RuntimeError("no solution from optimizer")
+
+				ctrl_u, ctrl_l = _ctrlpts_from_vars(mode, best_x, upper, lower, degree, n_ctrl)
+				log(f"solution: ctrl_upper={len(ctrl_u)} pts, ctrl_lower={len(ctrl_l)} pts, degree={degree}")
+
+				# Save spline (by now out_path is defined and was checked for existence)
+				export_spline_data(out_path, degree, ctrl_u, ctrl_l, name=header_name, precision=8)
+
+				done += 1
+				msg = f"[{idx}/{len(files)}] Saved: {out_path}"
+				self.statusBar().showMessage(msg)
+				log(msg)
+				QApplication.processEvents()
+			except Exception as e:
+				failed += 1
+				self.statusBar().showMessage(f"[{idx}/{len(files)}] Failed: {fname}")
+				log(f"ERROR processing {fname}: {e}")
+				log(traceback.format_exc())
+				QApplication.processEvents()
+			finally:
+				log(f"--- [{idx}/{len(files)}] END file: {fname} ---")
+
+		elapsed_all = time.perf_counter() - start_all
+		if self._cancel:
+			msg = f"Batch cancelled. Done {done}, failed {failed}. Elapsed { _format_duration(elapsed_all) }"
+			self.statusBar().showMessage(msg)
+			log(msg)
+		else:
+			msg = f"Batch complete. Done {done}, failed {failed}. Elapsed { _format_duration(elapsed_all) }"
+			self.statusBar().showMessage(msg)
+			log(msg)
+		log("=== Batch Spline Fit END ===")
+		log(f"Log saved at: {log_path}")
+		self._set_fitting_ui(False)
 
 if __name__ == "__main__":
 	app = QApplication(sys.argv)
