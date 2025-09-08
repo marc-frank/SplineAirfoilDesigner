@@ -251,12 +251,16 @@ def export_airfoil_data(filepath, coords, name=None, precision=None):
         for x, y in coords:
             f.write(fmt.format(float(x), float(y)) + "\n")
 
-def export_spline_data(filepath, upper_ctrl_pts, lower_ctrl_pts, name=None, precision=None):
+def export_spline_data(filepath, degree, upper_ctrl_pts, lower_ctrl_pts, name=None, precision=None):
     """
-    Exports B-spline control points to a file, similar to a .dat file.
-    - filepath: destination path (e.g., 'airfoil.p5.spline.dat').
-    - upper_ctrl_pts: list of (x, y) control points for the upper curve.
-    - lower_ctrl_pts: list of (x, y) control points for the lower curve.
+    Exports spline control points in Selig-like .dat format (header + XY pairs only).
+    Note: degree is expected to be encoded in the filename (e.g., *.deg{degree}.spline.dat)
+    and is not written inside the file content.
+
+    - filepath: destination path (e.g., 'airfoil.deg5.spline.dat').
+    - degree: integer, degree of the B-spline (used for naming; not embedded in content).
+    - upper_ctrl_pts: list of (x, y) control points for the upper curve (TE -> LE).
+    - lower_ctrl_pts: list of (x, y) control points for the lower curve (LE -> TE).
     - name: optional header line.
     - precision: number of decimal places; defaults to 8 if None.
     """
@@ -277,11 +281,8 @@ def export_spline_data(filepath, upper_ctrl_pts, lower_ctrl_pts, name=None, prec
     with open(filepath, "w", encoding="utf-8") as f:
         if name:
             f.write(str(name).strip() + "\n")
-        
+        # Write control points in Selig order: upper (TE->LE) + lower (LE->TE), skip duplicate LE
         for x, y in upper_ctrl_pts:
             f.write(fmt.format(float(x), float(y)) + "\n")
-        
-        f.write("\n") # Blank line separator
-
-        for x, y in lower_ctrl_pts:
+        for x, y in lower_ctrl_pts[1:]:  # skip the LE which is already written by upper tail
             f.write(fmt.format(float(x), float(y)) + "\n")

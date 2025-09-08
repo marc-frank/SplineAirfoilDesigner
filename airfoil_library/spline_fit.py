@@ -18,7 +18,7 @@ from PyQt6.QtWidgets import (
 	QComboBox,  # added
 	QCheckBox,  # added
 )
-from airfoil_parser import parse_airfoil_data, export_airfoil_data
+from airfoil_parser import parse_airfoil_data, export_airfoil_data, export_spline_data
 from scipy.optimize import differential_evolution
 import numpy as np
 from scipy.interpolate import BSpline as SciBS
@@ -383,10 +383,16 @@ class MainWindow(QMainWindow):
 		left_layout.addWidget(self.path_label)
 
 		# Add Save button (disabled until a successful fit)
-		self.save_btn = QPushButton("Save Fitted...", left_panel)
+		self.save_btn = QPushButton("Save Fitted (.dat)...", left_panel)
 		self.save_btn.setEnabled(False)
 		self.save_btn.clicked.connect(self._save_fitted)
 		left_layout.addWidget(self.save_btn)
+
+		# Add Save Spline button
+		self.save_spline_btn = QPushButton("Save Spline (.spline.dat)...", left_panel)
+		self.save_spline_btn.setEnabled(False)
+		self.save_spline_btn.clicked.connect(self._save_spline)
+		left_layout.addWidget(self.save_spline_btn)
 
 		# Degree spinner
 		row_deg = QHBoxLayout()
@@ -519,6 +525,8 @@ class MainWindow(QMainWindow):
 		# Disable save while fitting; re-enable only if we have a final fit afterwards
 		if hasattr(self, "save_btn"):
 			self.save_btn.setEnabled(False if fitting else (self.final_ctrl_upper is not None))
+		if hasattr(self, "save_spline_btn"):
+			self.save_spline_btn.setEnabled(False if fitting else (self.final_ctrl_upper is not None))
 
 	def _cancel_fit(self):
 		self._cancel = True
@@ -576,6 +584,8 @@ class MainWindow(QMainWindow):
 			self.final_degree = None
 			if hasattr(self, "save_btn"):
 				self.save_btn.setEnabled(False)
+			if hasattr(self, "save_spline_btn"):
+				self.save_spline_btn.setEnabled(False)
 			# ...existing plotting code...
 			x = [p[0] for p in coords]
 			y = [p[1] for p in coords]
@@ -873,6 +883,8 @@ class MainWindow(QMainWindow):
 					self.final_degree = degree
 					if hasattr(self, "save_btn"):
 						self.save_btn.setEnabled(True)
+					if hasattr(self, "save_spline_btn"):
+						self.save_spline_btn.setEnabled(True)
 				except Exception:
 					pass
 
@@ -935,6 +947,41 @@ class MainWindow(QMainWindow):
 			self.statusBar().showMessage(f"Saved fitted airfoil to: {save_path}")
 		except Exception as e:
 			self.statusBar().showMessage(f"Failed to save: {e}")
+
+	def _save_spline(self):
+		# Require a successful fit
+		if not self.final_ctrl_upper or not self.final_ctrl_lower or self.final_degree is None:
+			self.statusBar().showMessage("No fitted spline to save. Fit first.")
+			return
+
+		# Build default filename using original filename base and degree in extension
+		base_name = self.filename_name or self.content_name or "airfoil"
+		header_name = self.content_name or self.filename_name or base_name
+		default_path = os.path.join(QDir.homePath(), f"{base_name}.deg{int(self.final_degree)}.spline.dat")
+
+		# File dialog
+		save_path, _ = QFileDialog.getSaveFileName(
+			self,
+			"Save Spline Control Points",
+			default_path,
+			"Spline Data (*.spline.dat)"
+		)
+		if not save_path:
+			self.statusBar().showMessage("Save cancelled.")
+			return
+
+		try:
+			export_spline_data(
+				save_path,
+				self.final_degree,
+				self.final_ctrl_upper,
+				self.final_ctrl_lower,
+				name=header_name,
+				precision=8,
+			)
+			self.statusBar().showMessage(f"Saved spline data to: {save_path}")
+		except Exception as e:
+			self.statusBar().showMessage(f"Failed to save spline: {e}")
 
 if __name__ == "__main__":
 	app = QApplication(sys.argv)
