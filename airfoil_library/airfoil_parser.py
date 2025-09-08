@@ -250,3 +250,41 @@ def export_airfoil_data(filepath, coords, name=None, precision=None):
             f.write(str(name).strip() + "\n")
         for x, y in coords:
             f.write(fmt.format(float(x), float(y)) + "\n")
+
+def export_spline_data(filepath, degree, upper_ctrl_pts, lower_ctrl_pts, name=None, precision=None):
+    """
+    Exports B-spline data to a file.
+    - filepath: destination path (e.g., 'airfoil.spline.dat').
+    - degree: integer, degree of the B-spline.
+    - upper_ctrl_pts: list of (x, y) control points for the upper curve.
+    - lower_ctrl_pts: list of (x, y) control points for the lower curve.
+    - name: optional header line.
+    - precision: number of decimal places; defaults to 8 if None.
+    """
+    if not upper_ctrl_pts or not lower_ctrl_pts:
+        raise ValueError("No control points to export.")
+
+    # Clamp precision to a sensible range
+    if precision is None:
+        precision = 8
+    precision = max(0, min(int(precision), 16))
+    fmt = f"{{:.{precision}f}} {{:.{precision}f}}"
+
+    # Ensure directory exists
+    out_dir = os.path.dirname(os.path.abspath(filepath))
+    if out_dir and not os.path.exists(out_dir):
+        os.makedirs(out_dir, exist_ok=True)
+
+    with open(filepath, "w", encoding="utf-8") as f:
+        if name:
+            f.write(str(name).strip() + "\n")
+        
+        f.write(f"degree: {int(degree)}\n")
+
+        f.write("upper\n")
+        for x, y in upper_ctrl_pts:
+            f.write(fmt.format(float(x), float(y)) + "\n")
+        
+        f.write("lower\n")
+        for x, y in lower_ctrl_pts:
+            f.write(fmt.format(float(x), float(y)) + "\n")
