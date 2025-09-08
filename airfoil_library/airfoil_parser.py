@@ -251,11 +251,10 @@ def export_airfoil_data(filepath, coords, name=None, precision=None):
         for x, y in coords:
             f.write(fmt.format(float(x), float(y)) + "\n")
 
-def export_spline_data(filepath, degree, upper_ctrl_pts, lower_ctrl_pts, name=None, precision=None):
+def export_spline_data(filepath, upper_ctrl_pts, lower_ctrl_pts, name=None, precision=None):
     """
-    Exports B-spline data to a file.
-    - filepath: destination path (e.g., 'airfoil.spline.dat').
-    - degree: integer, degree of the B-spline.
+    Exports B-spline control points to a file, similar to a .dat file.
+    - filepath: destination path (e.g., 'airfoil.p5.spline.dat').
     - upper_ctrl_pts: list of (x, y) control points for the upper curve.
     - lower_ctrl_pts: list of (x, y) control points for the lower curve.
     - name: optional header line.
@@ -279,12 +278,10 @@ def export_spline_data(filepath, degree, upper_ctrl_pts, lower_ctrl_pts, name=No
         if name:
             f.write(str(name).strip() + "\n")
         
-        f.write(f"degree: {int(degree)}\n")
-
-        f.write("upper\n")
         for x, y in upper_ctrl_pts:
             f.write(fmt.format(float(x), float(y)) + "\n")
         
-        f.write("lower\n")
+        f.write("\n") # Blank line separator
+
         for x, y in lower_ctrl_pts:
             f.write(fmt.format(float(x), float(y)) + "\n")
