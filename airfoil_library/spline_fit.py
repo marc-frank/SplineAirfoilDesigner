@@ -35,65 +35,98 @@ class OptimResult(NamedTuple):
 	nit: int
 
 def run_optimizer(
-	opt_key: str,
-	objective: Callable[..., float],
-	bounds: Sequence[Tuple[float, float]],
-	args: Tuple[Any, ...],
-	iter_callback: Optional[Callable[[np.ndarray, float], bool]],
-	options: dict,
+    opt_key: str,
+    objective: Callable[..., float],
+    bounds: Sequence[Tuple[float, float]],
+    args: Tuple[Any, ...],
+    iter_callback: Optional[Callable[[np.ndarray, float], bool]],
+    options: dict,
 ) -> OptimResult:
-	"""Run a selected SciPy optimizer in the simplest possible way.
+    """Run a selected SciPy optimizer in the simplest possible way.
 
-	opt_key: 'de' for Differential Evolution, 'da' for Dual Annealing.
-	"""
-	opt = (opt_key or "de").lower()
-	if opt == "da":
-		# Dual Annealing (no workers/updating/polish params)
-		from scipy.optimize import dual_annealing
+    opt_key: 'de' for Differential Evolution, 'da' for Dual Annealing, 'bh' for Basin-hopping.
+    """
+    opt = (opt_key or "de").lower()
+    if opt == "da":
+        # Dual Annealing (no workers/updating/polish params)
+        from scipy.optimize import dual_annealing
 
-		def _cb(x, f, context):
-			if iter_callback is None:
-				return False
-			try:
-				return bool(iter_callback(np.asarray(x, dtype=float), float(f)))
-			except Exception:
-				return False
+        def _cb(x, f, context):
+            if iter_callback is None:
+                return False
+            try:
+                return bool(iter_callback(np.asarray(x, dtype=float), float(f)))
+            except Exception:
+                return False
 
-		res = dual_annealing(
-			objective,
-			bounds=bounds,
-			args=args,
-			callback=_cb,
-			maxiter=options.get("maxiter", 1000),
-			seed=options.get("seed", None),
-		)
-		return OptimResult(
-			x=np.asarray(getattr(res, "x", []), dtype=float),
-			fun=float(getattr(res, "fun", np.inf)),
-			nit=int(getattr(res, "nit", 0)),
-		)
+        res = dual_annealing(
+            objective,
+            bounds=bounds,
+            args=args,
+            callback=_cb,
+            maxiter=options.get("maxiter", 1000),
+            seed=options.get("seed", None),
+        )
+        return OptimResult(
+            x=np.asarray(getattr(res, "x", []), dtype=float),
+            fun=float(getattr(res, "fun", np.inf)),
+            nit=int(getattr(res, "nit", 0)),
+        )
 
-	# Default: Differential Evolution
-	res = differential_evolution(
-		objective,
-		bounds=bounds,
-		args=args,
-		callback=iter_callback,
-		maxiter=options.get("maxiter", 10000),
-		seed=options.get("seed", None),
-		workers=options.get("workers", -1),
-		updating=options.get("updating", "deferred"),
-		polish=options.get("polish", False),
-		tol=options.get("tol", 1e-4),
-		disp=False,
-	)
-	fun_val = getattr(res, "fun", np.inf)
-	return OptimResult(
-		x=np.asarray(getattr(res, "x", []), dtype=float),
-		fun=float(fun_val) if np.isfinite(fun_val) else float("inf"),
-		nit=int(getattr(res, "nit", 0)),
-	)
-# --- End barebones optimizer selection ---
+    if opt == "bh":
+        # Basin-hopping with L-BFGS-B local minimizer and bounds
+        from scipy.optimize import basinhopping
+
+        def _cb(x, f, accept):
+            if iter_callback is None:
+                return False
+            try:
+                return bool(iter_callback(np.asarray(x, dtype=float), float(f)))
+            except Exception:
+                return False
+
+        # Mid-point initialization within bounds
+        x0 = np.asarray([(lo + hi) * 0.5 for (lo, hi) in bounds], dtype=float)
+
+        res = basinhopping(
+            objective,
+            x0=x0,
+            niter=options.get("maxiter", 1000),
+            callback=_cb,
+            seed=options.get("seed", None),
+            minimizer_kwargs={
+                "method": "L-BFGS-B",
+                "bounds": bounds,
+                "args": args,
+            },
+            disp=False,
+        )
+        return OptimResult(
+            x=np.asarray(getattr(res, "x", []), dtype=float),
+            fun=float(getattr(res, "fun", np.inf)),
+            nit=int(getattr(res, "niter", 0)),
+        )
+
+    # Default: Differential Evolution
+    res = differential_evolution(
+        objective,
+        bounds=bounds,
+        args=args,
+        callback=iter_callback,
+        maxiter=options.get("maxiter", 10000),
+        seed=options.get("seed", None),
+        workers=options.get("workers", -1),
+        updating=options.get("updating", "deferred"),
+        polish=options.get("polish", False),
+        tol=options.get("tol", 1e-4),
+        disp=False,
+    )
+    fun_val = getattr(res, "fun", np.inf)
+    return OptimResult(
+        x=np.asarray(getattr(res, "x", []), dtype=float),
+        fun=float(fun_val) if np.isfinite(fun_val) else float("inf"),
+        nit=int(getattr(res, "nit", 0)),
+    )
 
 def _format_error(val) -> str:
 	# Format small/large numbers as mantissa*10^exp; otherwise fixed-point
@@ -458,6 +491,7 @@ class MainWindow(QMainWindow):
 		self.combo_opt = QComboBox(left_panel)
 		self.combo_opt.addItem("Differential Evolution", userData="de")
 		self.combo_opt.addItem("Dual Annealing", userData="da")
+		self.combo_opt.addItem("Basin-hopping", userData="bh")
 		self.combo_opt.setCurrentIndex(0)
 		self.combo_opt.currentIndexChanged.connect(self._on_optimizer_changed)
 		row_opt.addWidget(self.combo_opt)
@@ -850,7 +884,6 @@ class MainWindow(QMainWindow):
 			QApplication.processEvents()
 			return False
 
-		# Run optimizer via registry (currently only 'de' is registered)
 		try:
 			res = run_optimizer(
 				opt_key,
