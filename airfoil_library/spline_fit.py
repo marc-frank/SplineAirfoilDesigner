@@ -15,6 +15,7 @@ from PyQt6.QtWidgets import (
 	QFileDialog,
 	QHBoxLayout,
 	QSpinBox,
+	QDoubleSpinBox,
 	QComboBox,  # added
 	QCheckBox,  # added
 )
@@ -26,7 +27,151 @@ from typing import Any, Callable, Optional, Sequence, Tuple, NamedTuple
 from datetime import datetime
 import traceback
 
-# --- Barebones optimizer selection ---
+# --- Helpers for local optimizers (initial guess and early stop) ---
+class _EarlyStop(Exception):
+	pass
+
+def _clamp_to_bounds(vec, bounds):
+	out = []
+	for i, v in enumerate(vec):
+		lo, hi = bounds[i]
+		if lo is None:
+			lo = -float("inf")
+		if hi is None:
+			hi = float("inf")
+		out.append(min(max(float(v), float(lo)), float(hi)))
+	return out
+
+def _interp_by_t(coords, t_coords, t_values):
+	"""Linear interpolation along a polyline given normalized t per point (0..1)."""
+	pts = []
+	if not coords:
+		return [(0.0, 0.0) for _ in t_values]
+	n = len(coords)
+	t_arr = np.asarray(t_coords, dtype=float) if len(t_coords) == n else np.linspace(0.0, 1.0, n)
+	for tv in t_values:
+		if tv <= t_arr[0]:
+			pts.append((float(coords[0][0]), float(coords[0][1])))
+			continue
+		if tv >= t_arr[-1]:
+			pts.append((float(coords[-1][0]), float(coords[-1][1])))
+			continue
+		idx = int(np.searchsorted(t_arr, tv) - 1)
+		if idx < 0:
+			idx = 0
+		if idx >= n - 1:
+			idx = n - 2
+		t0, t1 = t_arr[idx], t_arr[idx + 1]
+		p0x, p0y = coords[idx]
+		p1x, p1y = coords[idx + 1]
+		w = 0.0 if t1 == t0 else float((tv - t0) / (t1 - t0))
+		x = p0x + w * (p1x - p0x)
+		y = p0y + w * (p1y - p0y)
+		pts.append((float(x), float(y)))
+	return pts
+
+def _initial_guess(mode, up_coords, lo_coords, t_up, t_lo, degree, n_ctrl, bounds):
+	"""Construct a reasonable x0 by distributing control points along the polylines
+	and estimating LE derivatives from neighboring points."""
+	p = int(degree)
+	le = (0.0, 0.0)
+	# Knot scaling terms (match _ctrlpts_from_vars)
+	du = 1.0 / (n_ctrl - p)
+	lam_end = du / p if p > 0 else 0.0
+	alpha2 = (du * du) / (p * (p - 1)) if p > 1 else 0.0
+	alpha3 = (du * du * du) / (p * (p - 1) * (p - 2)) if p > 2 else 0.0
+
+	def flat(pts):
+		arr = []
+		for x, y in pts:
+			arr.extend([float(x), float(y)])
+		return arr
+
+	# Utility: vectors near LE
+	def _vec(a, b):
+		return np.array([a[0] - b[0], a[1] - b[1]], dtype=float)
+
+	# Sample helpers for interior free points per side
+	if mode == "G0":
+		n_free = max(0, n_ctrl - 2)
+		# interior locations between endpoints (TE..LE for upper, LE..TE for lower)
+		t_int = [i / (n_ctrl - 1) for i in range(1, n_ctrl - 1)]
+		up_free = _interp_by_t(up_coords, t_up, t_int)
+		lo_free = _interp_by_t(lo_coords, t_lo, t_int)
+		x0 = flat(up_free) + flat(lo_free)
+		return np.asarray(_clamp_to_bounds(x0, bounds), dtype=float)
+
+	if mode == "G1":
+		n_free = max(0, n_ctrl - 3)
+		t_int = [i / (n_ctrl - 1) for i in range(1, n_ctrl - 2)]  # len = n_ctrl-3
+		up_free = _interp_by_t(up_coords, t_up, t_int)
+		lo_free = _interp_by_t(lo_coords, t_lo, t_int)
+		# Tangent direction at LE as blended upper/lower directions
+		vu = _vec(le, up_coords[-2]) if len(up_coords) >= 2 else np.array([1.0, 0.0])
+		vl = _vec(lo_coords[1], le) if len(lo_coords) >= 2 else np.array([1.0, 0.0])
+		# Normalize
+		def _safe_norm(v):
+			m = float(np.hypot(v[0], v[1]))
+			return (v / m) if m > 1e-12 else np.array([1.0, 0.0])
+		tu = _safe_norm(vu)
+		tl = _safe_norm(vl)
+		T = tu + tl
+		mT = float(np.hypot(T[0], T[1]))
+		if mT <= 1e-12:
+			T = tl if float(np.hypot(tl[0], tl[1])) > 1e-12 else tu
+			theta = math.atan2(T[1], T[0])
+		else:
+			theta = math.atan2(T[1] / mT, T[0] / mT)
+		s_u = float(np.hypot(vu[0], vu[1]))
+		s_l = float(np.hypot(vl[0], vl[1]))
+		x0 = flat(up_free) + flat(lo_free) + [theta, s_u, s_l]
+		return np.asarray(_clamp_to_bounds(x0, bounds), dtype=float)
+
+	if mode == "G2":
+		n_free = max(0, n_ctrl - 4)
+		t_int = [i / (n_ctrl - 1) for i in range(1, n_ctrl - 3)]  # len = n_ctrl-4
+		up_free = _interp_by_t(up_coords, t_up, t_int)
+		lo_free = _interp_by_t(lo_coords, t_lo, t_int)
+		# D1u from near-LE point
+		vu = _vec(le, up_coords[-2]) if len(up_coords) >= 2 else np.array([1.0, 0.0])
+		D1u = vu / lam_end if lam_end > 1e-12 else vu
+		# D2u to roughly hit the second-nearest point
+		if alpha2 > 1e-12 and len(up_coords) >= 3:
+			A = np.array(up_coords[-3], dtype=float)
+			LE = np.array(le, dtype=float)
+			D2u = (A - LE + 2.0 * lam_end * D1u) / alpha2
+		else:
+			D2u = np.array([0.0, 0.0], dtype=float)
+		lmbda = 1.0
+		mu = 0.0
+		x0 = flat(up_free) + flat(lo_free) + [float(D1u[0]), float(D1u[1]), float(D2u[0]), float(D2u[1]), lmbda, mu]
+		return np.asarray(_clamp_to_bounds(x0, bounds), dtype=float)
+
+	# G3
+	n_free = max(0, n_ctrl - 5)
+	t_int = [i / (n_ctrl - 1) for i in range(1, n_ctrl - 4)]  # len = n_ctrl-5
+	up_free = _interp_by_t(up_coords, t_up, t_int)
+	lo_free = _interp_by_t(lo_coords, t_lo, t_int)
+	vu = _vec(le, up_coords[-2]) if len(up_coords) >= 2 else np.array([1.0, 0.0])
+	D1u = vu / lam_end if lam_end > 1e-12 else vu
+	if alpha2 > 1e-12 and len(up_coords) >= 3:
+		A = np.array(up_coords[-3], dtype=float)
+		LE = np.array(le, dtype=float)
+		D2u = (A - LE + 2.0 * lam_end * D1u) / alpha2
+	else:
+		D2u = np.array([0.0, 0.0], dtype=float)
+	if alpha3 > 1e-12 and len(up_coords) >= 4:
+		B = np.array(up_coords[-4], dtype=float)
+		LE = np.array(le, dtype=float)
+		# From Pu_nm3 formula: B ≈ LE - 3*lam_end*D1u + 3*alpha2*D2u - alpha3*D3u
+		D3u = (LE - B + 3.0 * lam_end * D1u - 3.0 * alpha2 * D2u) / alpha3
+	else:
+		D3u = np.array([0.0, 0.0], dtype=float)
+	lmbda = 1.0
+	mu = 0.0
+	nu = 0.0
+	x0 = flat(up_free) + flat(lo_free) + [float(D1u[0]), float(D1u[1]), float(D2u[0]), float(D2u[1]), float(D3u[0]), float(D3u[1]), lmbda, mu, nu]
+	return np.asarray(_clamp_to_bounds(x0, bounds), dtype=float)
 
 class OptimResult(NamedTuple):
 	"""Minimal optimizer result."""
@@ -74,7 +219,7 @@ def run_optimizer(
         )
 
     if opt == "bh":
-        # Basin-hopping with L-BFGS-B local minimizer and bounds
+# Basin-hopping with SLSQP local minimizer and bounds
         from scipy.optimize import basinhopping
 
         def _cb(x, f, accept):
@@ -95,7 +240,7 @@ def run_optimizer(
             callback=_cb,
             seed=options.get("seed", None),
             minimizer_kwargs={
-                "method": "L-BFGS-B",
+                "method": "SLSQP",
                 "bounds": bounds,
                 "args": args,
             },
@@ -106,6 +251,62 @@ def run_optimizer(
             fun=float(getattr(res, "fun", np.inf)),
             nit=int(getattr(res, "niter", 0)),
         )
+
+    if opt == "slsqp":
+        # Local SLSQP; requires an initial guess
+        from scipy.optimize import minimize
+
+        # Build x0: use provided if any, else generate data-driven initial guess
+        x0 = options.get("x0", None)
+        if x0 is None:
+            try:
+                # args = (up_coords, lo_coords, t_up, t_lo, degree, n_ctrl, mode)
+                x0 = _initial_guess(args[6], args[0], args[1], args[2], args[3], args[4], args[5], bounds)
+            except Exception:
+                x0 = np.asarray([(lo + hi) * 0.5 for (lo, hi) in bounds], dtype=float)
+        x0 = np.asarray(_clamp_to_bounds(x0, bounds), dtype=float)
+
+        last_x = None
+        def _cb_loc(xk):
+            nonlocal last_x
+            last_x = np.asarray(xk, dtype=float)
+            if iter_callback is None:
+                return
+            try:
+                fval = float(objective(last_x, *args))
+                # If callback requests stop, raise to abort SLSQP cleanly
+                if bool(iter_callback(last_x, fval)):
+                    raise _EarlyStop("stop")
+            except _EarlyStop:
+                raise
+            except Exception:
+                return
+
+        try:
+            res = minimize(
+                lambda x: objective(x, *args),
+                x0=x0,
+                method="SLSQP",
+                bounds=bounds,
+                callback=_cb_loc,
+                options={
+                    "maxiter": options.get("maxiter", 1000),
+                    "ftol": options.get("tol", 1e-4),
+                    "disp": False,
+                },
+            )
+            return OptimResult(
+                x=np.asarray(getattr(res, "x", x0), dtype=float),
+                fun=float(getattr(res, "fun", objective(np.asarray(getattr(res, "x", x0), dtype=float), *args))),
+                nit=int(getattr(res, "nit", 0)),
+            )
+        except _EarlyStop:
+            xbest = np.asarray(last_x if last_x is not None else x0, dtype=float)
+            try:
+                fbest = float(objective(xbest, *args))
+            except Exception:
+                fbest = float("inf")
+            return OptimResult(x=xbest, fun=fbest, nit=int(options.get("maxiter", 0)))
 
     # Default: Differential Evolution
     res = differential_evolution(
@@ -492,6 +693,7 @@ class MainWindow(QMainWindow):
 		self.combo_opt.addItem("Differential Evolution", userData="de")
 		self.combo_opt.addItem("Dual Annealing", userData="da")
 		self.combo_opt.addItem("Basin-hopping", userData="bh")
+		self.combo_opt.addItem("SLSQP (local)", userData="slsqp")
 		self.combo_opt.setCurrentIndex(0)
 		self.combo_opt.currentIndexChanged.connect(self._on_optimizer_changed)
 		row_opt.addWidget(self.combo_opt)
@@ -519,6 +721,17 @@ class MainWindow(QMainWindow):
 		self.spin_maxiter.setValue(10000)
 		row_maxiter.addWidget(self.spin_maxiter)
 		left_layout.addLayout(row_maxiter)
+
+		# BBox expansion scale
+		row_bbox = QHBoxLayout()
+		row_bbox.addWidget(QLabel("BBox scale:", left_panel))
+		self.spin_bbox_scale = QDoubleSpinBox(left_panel)
+		self.spin_bbox_scale.setRange(1.0, 20.0)
+		self.spin_bbox_scale.setDecimals(2)
+		self.spin_bbox_scale.setSingleStep(0.1)
+		self.spin_bbox_scale.setValue(3.0)
+		row_bbox.addWidget(self.spin_bbox_scale)
+		left_layout.addLayout(row_bbox)
 
 		# Fit button
 		self.fit_btn = QPushButton("Fit Spline", left_panel)
@@ -759,16 +972,17 @@ class MainWindow(QMainWindow):
 		t_up = self._compute_t_params(up_coords)
 		t_lo = self._compute_t_params(lo_coords)
 
-		# Bounds over a 3x-expanded bbox of all points
+		# Bounds over an expanded bbox of all points (configurable scale)
 		allc = self.coords
 		min_x = min(p[0] for p in allc); max_x = max(p[0] for p in allc)
 		min_y = min(p[1] for p in allc); max_y = max(p[1] for p in allc)
 		cx = 0.5 * (min_x + max_x); cy = 0.5 * (min_y + max_y)
 		w = max_x - min_x; h = max_y - min_y
 		base_w = w if w > 0 else 1.0; base_h = h if h > 0 else 1.0
-		half_w_3x = 1.5 * base_w; half_h_3x = 1.5 * base_h
-		x_lo, x_hi = cx - half_w_3x, cx + half_w_3x
-		y_lo, y_hi = cy - half_h_3x, cy + half_h_3x
+		bbox_scale = float(self.spin_bbox_scale.value()) if hasattr(self, "spin_bbox_scale") else 3.0
+		half_w = 0.5 * bbox_scale * base_w; half_h = 0.5 * bbox_scale * base_h
+		x_lo, x_hi = cx - half_w, cx + half_w
+		y_lo, y_hi = cy - half_h, cy + half_h
 
 		# Bounds for free variables per mode (no duplicates)
 		bounds = []
@@ -1118,7 +1332,7 @@ class MainWindow(QMainWindow):
 		log(f"Target: {dst}")
 		log(f"Python: {sys.version.splitlines()[0]}")
 		log(f"NumPy: {np.__version__}")
-		log(f"Settings -> degree={degree}, ctrl_pts={n_ctrl}, mode={mode}, optimizer={opt_key}, seed={seed_val}, maxiter={max_iters}")
+		log(f"Settings -> degree={degree}, ctrl_pts={n_ctrl}, mode={mode}, optimizer={opt_key}, seed={seed_val}, maxiter={max_iters}, bbox_scale={float(self.spin_bbox_scale.value()) if hasattr(self, 'spin_bbox_scale') else 3.0}")
 
 		self._cancel = False
 		self._set_fitting_ui(True)
@@ -1159,16 +1373,17 @@ class MainWindow(QMainWindow):
 				t_lo = self._compute_t_params(lower)
 				log(f"t params: upper_n={len(t_up)}, lower_n={len(t_lo)}")
 
-				# Bounds based on this airfoil's bbox
+				# Bounds based on this airfoil's bbox (configurable scale)
 				min_x = min(p[0] for p in coords); max_x = max(p[0] for p in coords)
 				min_y = min(p[1] for p in coords); max_y = max(p[1] for p in coords)
 				cx = 0.5 * (min_x + max_x); cy = 0.5 * (min_y + max_y)
 				w = max_x - min_x; h = max_y - min_y
 				base_w = w if w > 0 else 1.0; base_h = h if h > 0 else 1.0
-				half_w_3x = 1.5 * base_w; half_h_3x = 1.5 * base_h
-				x_lo, x_hi = cx - half_w_3x, cx + half_w_3x
-				y_lo, y_hi = cy - half_h_3x, cy + half_h_3x
-				log(f"bbox: min=({min_x:.6f},{min_y:.6f}), max=({max_x:.6f},{max_y:.6f}), center=({cx:.6f},{cy:.6f}), size=({w:.6f},{h:.6f})")
+				bbox_scale = float(self.spin_bbox_scale.value()) if hasattr(self, "spin_bbox_scale") else 3.0
+				half_w = 0.5 * bbox_scale * base_w; half_h = 0.5 * bbox_scale * base_h
+				x_lo, x_hi = cx - half_w, cx + half_w
+				y_lo, y_hi = cy - half_h, cy + half_h
+				log(f"bbox: min=({min_x:.6f},{min_y:.6f}), max=({max_x:.6f},{max_y:.6f}), center=({cx:.6f},{cy:.6f}), size=({w:.6f},{h:.6f}), scale={bbox_scale}")
 
 				bounds = []
 				def add_point_bounds(n_points):
