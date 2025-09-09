@@ -3,7 +3,7 @@ import sys
 import math
 import time
 import pyqtgraph as pg
-from PyQt6.QtCore import Qt, QDir
+from PyQt6.QtCore import Qt, QDir, QSettings
 from PyQt6.QtWidgets import (
 	QApplication,
 	QMainWindow,
@@ -604,7 +604,6 @@ class MainWindow(QMainWindow):
 		self.batch_src_dir = ""
 		self.batch_dst_dir = ""
 
-
 	def _on_optimizer_changed(self, index):
 		self._optimizer_key = self.combo_opt.currentData() or "de"
 
@@ -785,6 +784,24 @@ class MainWindow(QMainWindow):
 		self.combo_cont.currentIndexChanged.connect(self._update_ctrl_minimum)
 		self._update_ctrl_minimum()
 
+		# Persist and restore bbox scale setting
+		self._settings = None
+		try:
+			self._settings = QSettings("MSFra", "AirfoilSplineFitter")
+			if hasattr(self, "spin_bbox_scale"):
+				val = self._settings.value("bbox_scale", 3.0, type=float)
+				if val is not None:
+					self.spin_bbox_scale.setValue(float(val))
+				self.spin_bbox_scale.valueChanged.connect(self._on_bbox_scale_changed)
+		except Exception:
+			pass
+
+	def _on_bbox_scale_changed(self, val: float):
+		try:
+			if getattr(self, "_settings", None) is not None:
+				self._settings.setValue("bbox_scale", float(val))
+		except Exception:
+			pass
 
 	def _set_fitting_ui(self, fitting: bool):
 		self._is_fitting = fitting
@@ -1510,8 +1527,31 @@ class MainWindow(QMainWindow):
 		self._set_fitting_ui(False)
 
 if __name__ == "__main__":
+	# Optional CLI override for bbox scale: --bbox-scale <float> or --bbox-scale=<float>
+	_bbox_override = None
+	try:
+		_args = sys.argv[1:]
+		for i, tok in enumerate(_args):
+			if tok == "--bbox-scale" and i + 1 < len(_args):
+				try:
+					_bbox_override = float(_args[i + 1])
+				except Exception:
+					pass
+			elif tok.startswith("--bbox-scale="):
+				try:
+					_bbox_override = float(tok.split("=", 1)[1])
+				except Exception:
+					pass
+	except Exception:
+		pass
+
 	app = QApplication(sys.argv)
 	win = MainWindow()
+	try:
+		if _bbox_override is not None and hasattr(win, "spin_bbox_scale"):
+			win.spin_bbox_scale.setValue(float(_bbox_override))
+	except Exception:
+		pass
 	win.resize(1000, 600)
 	win.show()
 	sys.exit(app.exec())
