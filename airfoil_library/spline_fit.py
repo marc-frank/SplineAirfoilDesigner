@@ -1563,22 +1563,16 @@ class MainWindow(QMainWindow):
 			self.statusBar().showMessage("No .dat files found in source.")
 			return
 
-		# Prepare log file in target directory
-		log_name = f"batch_spline_fit_{datetime.now().strftime('%Y%m%d_%H%M%S')}.log"
-		log_path = os.path.join(dst, log_name)
+		# Per-file logging (one log per airfoil). current_log_path updated each iteration.
+		current_log_path = None
 		def log(msg: str):
+			if not current_log_path:
+				return
 			try:
-				with open(log_path, 'a', encoding='utf-8') as lf:
+				with open(current_log_path, 'a', encoding='utf-8') as lf:
 					lf.write(f"[{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}] {msg}\n")
 			except Exception:
 				pass
-
-		log("=== Batch Spline Fit START ===")
-		log(f"Source: {src}")
-		log(f"Target: {dst}")
-		log(f"Python: {sys.version.splitlines()[0]}")
-		log(f"NumPy: {np.__version__}")
-		log(f"Settings -> degree={degree}, ctrl_pts={n_ctrl}, mode={mode}, optimizer={opt_key}, metric={metric_key}, seed={seed_val}, maxiter={max_iters}, bbox_scale={float(self.spin_bbox_scale.value()) if hasattr(self, 'spin_bbox_scale') else 3.0}")
 
 		self._cancel = False
 		self._set_fitting_ui(True)
@@ -1587,39 +1581,43 @@ class MainWindow(QMainWindow):
 		failed = 0
 		for idx, fname in enumerate(files, 1):
 			if self._cancel:
-				log("Cancellation requested; stopping batch loop.")
+				# user requested cancellation
 				break
 			fpath = os.path.join(src, fname)
-			log("")
-			log(f"--- [{idx}/{len(files)}] START file: {fname} ---")
+			filename_name = content_name = None  # ensure defined for exception scope
 			try:
 				filename_name, content_name, coords, max_precision = parse_airfoil_data(fpath)
-				log(f"Parsed: filename_name={filename_name}, content_name={content_name}, points={len(coords) if coords else 0}, max_precision={max_precision}")
 				if not coords:
 					raise RuntimeError("parse failed: empty coordinates")
-				# Split
 				_, upper, lower, le_idx = _split_and_center(coords)
-				log(f"Split: le_idx={le_idx}, upper_pts={len(upper) if upper else 0}, lower_pts={len(lower) if lower else 0}")
 				if le_idx < 0 or not upper or not lower:
 					raise RuntimeError("split failed: invalid LE or sides")
 
-				# Determine output path and skip if already done
 				base_name = filename_name or content_name or os.path.splitext(fname)[0]
 				header_name = content_name or filename_name or base_name
 				out_path = os.path.join(dst, f"{base_name}.deg{int(degree)}.spline.dat")
+
+				# Set up per-airfoil log path and write header (overwrite if exists)
+				current_log_path = os.path.join(dst, f"{base_name}.deg{int(degree)}.fit.log")
+				try:
+					with open(current_log_path, 'w', encoding='utf-8') as lf:
+						lf.write(f"Airfoil spline fit log\nFile: {fname}\nBase name: {base_name}\n")
+				except Exception:
+					pass
+				log(f"Settings -> degree={degree}, ctrl_pts={n_ctrl}, mode={mode}, optimizer={opt_key}, metric={metric_key}, seed={seed_val}, maxiter={max_iters}")
+
 				if os.path.exists(out_path):
-					msg = f"[{idx}/{len(files)}] Skip exists: {out_path}"
-					self.statusBar().showMessage(msg)
-					log(msg)
+					msg_skip = f"[{idx}/{len(files)}] Skip exists: {out_path}"
+					self.statusBar().showMessage(msg_skip)
+					log(msg_skip)
 					QApplication.processEvents()
 					continue
 
-				# Parameters for fitting this file
 				t_up = self._compute_t_params(upper)
 				t_lo = self._compute_t_params(lower)
+				log(f"Parsed: filename_name={filename_name}, content_name={content_name}, points={len(coords)}, upper_pts={len(upper)}, lower_pts={len(lower)}")
 				log(f"t params: upper_n={len(t_up)}, lower_n={len(t_lo)}")
 
-				# Bounds based on this airfoil's bbox (configurable scale)
 				min_x = min(p[0] for p in coords); max_x = max(p[0] for p in coords)
 				min_y = min(p[1] for p in coords); max_y = max(p[1] for p in coords)
 				cx = 0.5 * (min_x + max_x); cy = 0.5 * (min_y + max_y)
@@ -1666,16 +1664,15 @@ class MainWindow(QMainWindow):
 					])
 				log(f"bounds: count={len(bounds)}")
 
-				# Status
 				self.statusBar().showMessage(f"[{idx}/{len(files)}] Fitting {fname} with {opt_key}...")
-				log(f"Optimization start: file={fname}")
+				log("Optimization start")
 				QApplication.processEvents()
 
 				file_start = time.perf_counter()
 				self._eval_count = 0
 				self._iter_count = 0
 
-				# Batch early-stop state (magnitude-independent)
+				# Plateau detection (relative improvement) per file
 				rel_improve_tol = 1e-16
 				patience = max(50, max_iters // 20)
 				best_val = float("inf")
@@ -1686,21 +1683,18 @@ class MainWindow(QMainWindow):
 					if self._cancel:
 						log("Cancellation requested during optimization; early stop.")
 						return True
-					# Compute current objective for plateau detection
 					val = _objective_two_splines(xk, upper, lower, t_up, t_lo, degree, n_ctrl, mode, metric_key)
-					# Plateau logic (relative improvement)
 					nonlocal best_val, no_improve, early_stop_batch
 					if math.isfinite(val):
-						rel_prev = abs(best_val) if math.isfinite(best_val) and abs(best_val) > 0 else None
-						if rel_prev is None or val < best_val:
+						if not math.isfinite(best_val) or val < best_val:
 							best_val = val
 							no_improve = 0
 						else:
 							no_improve += 1
 							if no_improve >= patience:
 								early_stop_batch = True
+								log("Early stop (plateau)")
 								return True
-					# Light status update
 					if (self._iter_count % 10) == 0:
 						elapsed = time.perf_counter() - file_start
 						msg = f"[{idx}/{len(files)}] {fname}: it {self._iter_count} | err ~ {_format_error(val)} | t={_format_duration(elapsed)}"
@@ -1729,7 +1723,6 @@ class MainWindow(QMainWindow):
 				elapsed = time.perf_counter() - file_start
 				log(f"Optimization end: nit={getattr(res, 'nit', None)}, fun={getattr(res, 'fun', None)}, elapsed={elapsed:.3f}s")
 
-				# If optimizer hit max iterations, do not save
 				if res and isinstance(res.nit, int) and res.nit >= max_iters and not early_stop_batch:
 					failed += 1
 					msg = f"[{idx}/{len(files)}] Max iterations reached for {fname}; skipping save."
@@ -1738,19 +1731,13 @@ class MainWindow(QMainWindow):
 					QApplication.processEvents()
 					continue
 
-				if early_stop_batch:
-					log(f"Early stop (plateau) after {getattr(res, 'nit', None)} iterations; best_err={best_val:.12e}")
-
 				best_x = res.x if res and res.x is not None else None
 				if best_x is None:
 					raise RuntimeError("no solution from optimizer")
 
 				ctrl_u, ctrl_l = _ctrlpts_from_vars(mode, best_x, upper, lower, degree, n_ctrl)
 				log(f"solution: ctrl_upper={len(ctrl_u)} pts, ctrl_lower={len(ctrl_l)} pts, degree={degree}")
-
-				# Save spline (by now out_path is defined and was checked for existence)
 				export_spline_data(out_path, degree, ctrl_u, ctrl_l, name=header_name, precision=8)
-
 				done += 1
 				msg = f"[{idx}/{len(files)}] Saved: {out_path}"
 				self.statusBar().showMessage(msg)
@@ -1763,19 +1750,15 @@ class MainWindow(QMainWindow):
 				log(traceback.format_exc())
 				QApplication.processEvents()
 			finally:
-				log(f"--- [{idx}/{len(files)}] END file: {fname} ---")
+				log("--- END file ---")
 
 		elapsed_all = time.perf_counter() - start_all
 		if self._cancel:
 			msg = f"Batch cancelled. Done {done}, failed {failed}. Elapsed { _format_duration(elapsed_all) }"
 			self.statusBar().showMessage(msg)
-			log(msg)
 		else:
 			msg = f"Batch complete. Done {done}, failed {failed}. Elapsed { _format_duration(elapsed_all) }"
 			self.statusBar().showMessage(msg)
-			log(msg)
-		log("=== Batch Spline Fit END ===")
-		log(f"Log saved at: {log_path}")
 		self._set_fitting_ui(False)
 
 if __name__ == "__main__":
