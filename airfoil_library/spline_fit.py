@@ -252,6 +252,112 @@ def run_optimizer(
             nit=int(getattr(res, "niter", 0)),
         )
 
+    # Generic local optimizers via scipy.optimize.minimize
+    local_methods_map = {
+        "nelder-mead": "Nelder-Mead",
+        "powell": "Powell",
+        "cg": "CG",
+        "bfgs": "BFGS",
+        "newton-cg": "Newton-CG",
+        "l-bfgs-b": "L-BFGS-B",
+        "tnc": "TNC",
+        "cobyla": "COBYLA",
+        "slsqp": "SLSQP",
+        "trust-constr": "trust-constr",
+        "dogleg": "dogleg",
+        "trust-ncg": "trust-ncg",
+        "trust-krylov": "trust-krylov",
+        "trust-exact": "trust-exact",
+    }
+    if opt in local_methods_map:
+        from scipy.optimize import minimize
+        method_name = local_methods_map[opt]
+
+        # Build x0: use provided if any, else generate data-driven initial guess
+        x0 = options.get("x0", None)
+        if x0 is None:
+            try:
+                # args = (up_coords, lo_coords, t_up, t_lo, degree, n_ctrl, mode)
+                x0 = _initial_guess(args[6], args[0], args[1], args[2], args[3], args[4], args[5], bounds)
+            except Exception:
+                x0 = np.asarray([(lo + hi) * 0.5 for (lo, hi) in bounds], dtype=float)
+        x0 = np.asarray(_clamp_to_bounds(x0, bounds), dtype=float)
+
+        last_x = None
+        def _cb_loc(xk):
+            nonlocal last_x
+            last_x = np.asarray(xk, dtype=float)
+            if iter_callback is None:
+                return
+            try:
+                fval = float(objective(last_x, *args))
+                if bool(iter_callback(last_x, fval)):
+                    raise _EarlyStop("stop")
+            except _EarlyStop:
+                raise
+            except Exception:
+                return
+
+        try:
+            opt_kwargs = {"maxiter": options.get("maxiter", 1000), "disp": False}
+            if method_name == "SLSQP":
+                opt_kwargs["ftol"] = options.get("tol", 0)
+            res = minimize(
+                lambda x: objective(x, *args),
+                x0=x0,
+                method=method_name,
+                # bounds=bounds,
+                callback=_cb_loc,
+                tol=options.get("tol", 0),
+                options=opt_kwargs,
+            )
+            return OptimResult(
+                x=np.asarray(getattr(res, "x", x0), dtype=float),
+                fun=float(getattr(res, "fun", objective(np.asarray(getattr(res, "x", x0), dtype=float), *args))),
+                nit=int(getattr(res, "nit", 0)),
+            )
+        except _EarlyStop:
+            xbest = np.asarray(last_x if last_x is not None else x0, dtype=float)
+            try:
+                fbest = float(objective(xbest, *args))
+            except Exception:
+                fbest = float("inf")
+            return OptimResult(x=xbest, fun=fbest, nit=int(options.get("maxiter", 0)))
+
+    if opt == "bh":
+# Basin-hopping with SLSQP local minimizer and bounds
+        from scipy.optimize import basinhopping
+
+        def _cb(x, f, accept):
+            if iter_callback is None:
+                return False
+            try:
+                return bool(iter_callback(np.asarray(x, dtype=float), float(f)))
+            except Exception:
+                return False
+
+        # Mid-point initialization within bounds
+        x0 = np.asarray([(lo + hi) * 0.5 for (lo, hi) in bounds], dtype=float)
+
+        res = basinhopping(
+            objective,
+            x0=x0,
+            niter=options.get("maxiter", 1000),
+            callback=_cb,
+            seed=options.get("seed", None),
+            minimizer_kwargs={
+                "method": "SLSQP",
+                "bounds": bounds,
+                "args": args,
+            },
+            disp=False,
+        )
+        return OptimResult(
+            x=np.asarray(getattr(res, "x", []), dtype=float),
+            fun=float(getattr(res, "fun", np.inf)),
+            nit=int(getattr(res, "niter", 0)),
+        )
+
     if opt == "slsqp":
         # Local SLSQP; requires an initial guess
         from scipy.optimize import minimize
@@ -286,12 +392,12 @@ def run_optimizer(
             res = minimize(
                 lambda x: objective(x, *args),
                 x0=x0,
-                method="SLSQP",
+				method="SLSQP",
                 bounds=bounds,
                 callback=_cb_loc,
                 options={
                     "maxiter": options.get("maxiter", 1000),
-                    "ftol": options.get("tol", 1e-4),
+                    "ftol": options.get("tol", 0),
                     "disp": False,
                 },
             )
@@ -319,7 +425,7 @@ def run_optimizer(
         workers=options.get("workers", -1),
         updating=options.get("updating", "deferred"),
         polish=options.get("polish", False),
-        tol=options.get("tol", 1e-4),
+        tol=options.get("tol", 0),
         disp=False,
     )
     fun_val = getattr(res, "fun", np.inf)
@@ -529,11 +635,14 @@ def _objective_two_splines(
 	degree,
 	n_ctrl,
 	mode,
+	metric="avg_point",
 ):
 	"""Scalar objective used by the optimizer.
 
-	Accepts optional weighting/robustness/regularization args but works fine if they are omitted.
-	Returns a finite float; on failure, returns a large penalty.
+	metric options:
+	- 'avg_point': average parametric pointwise distance (current param t supplied)
+	- 'orthogonal': average global orthogonal (closest-point) distance, each point projects over t in [0,1]
+	- 'orthogonal_local': average local orthogonal distance; each point projects only within the span of its two neighboring sample parameters to avoid crossing large spans.
 	"""
 	try:
 		# Build curves from current variables
@@ -541,24 +650,72 @@ def _objective_two_splines(
 		curve_u = _build_curve(degree, ctrl_u)
 		curve_l = _build_curve(degree, ctrl_l)
 
-		# Evaluate splines at given parameters
+		up_arr = np.asarray(up_coords, dtype=float)
+		lo_arr = np.asarray(lo_coords, dtype=float)
+
+		if metric in ("orthogonal", "orthogonal_local"):
+			from scipy.optimize import minimize_scalar
+			def proj_avg(curve, pts, t_params=None, local=False):
+				acc = 0.0; m = 0
+				N = len(pts)
+				for i, (px, py) in enumerate(pts):
+					if local and t_params is not None and N >= 2:
+						# Determine local bracket [a,b] between neighboring parameters
+						if i == 0:
+							a = float(t_params[0]); b = float(t_params[1]) if N > 1 else a
+						elif i == N - 1:
+							a = float(t_params[-2]); b = float(t_params[-1])
+						else:
+							a = float(t_params[i-1]); b = float(t_params[i+1])
+						# Ensure ordering and minimal span
+						if b < a:
+							a, b = b, a
+						if b - a < 1e-6:
+							# Degenerate span: just evaluate distance at midpoint
+							mid = 0.5 * (a + b)
+							_sx, _sy = curve.evaluate_vector([mid])
+							dx = _sx[0] - px; dy = _sy[0] - py
+							acc += math.hypot(dx, dy); m += 1
+							continue
+						bounds = (max(0.0, a), min(1.0, b))
+					else:
+						bounds = (0.0, 1.0)
+
+					def d2(t):
+						_sx, _sy = curve.evaluate_vector([t])
+						dx = _sx[0] - px; dy = _sy[0] - py
+						return dx*dx + dy*dy
+					try:
+						res = minimize_scalar(d2, bounds=bounds, method='bounded', options={'xatol':1e-4})
+						dval = res.fun if res.success else d2(min(max(getattr(res,'x',0.5),bounds[0]),bounds[1]))
+						if not math.isfinite(dval):
+							return float('inf')
+						acc += math.sqrt(max(dval,0.0)); m += 1
+					except Exception:
+						return float('inf')
+				return acc / m if m>0 else float('inf')
+
+			local = (metric == "orthogonal_local")
+			du = proj_avg(curve_u, up_arr, t_params=np.asarray(t_up) if local else None, local=local)
+			dl = proj_avg(curve_l, lo_arr, t_params=np.asarray(t_lo) if local else None, local=local)
+			if not (math.isfinite(du) and math.isfinite(dl)):
+				return 1e6
+			return (du + dl) * 0.5
+
+		# Default: average parametric pointwise distance
+		# Evaluate splines at given parameters (use provided chord parameters)
 		tu = np.asarray(t_up, dtype=float)
 		tl = np.asarray(t_lo, dtype=float)
 		sux, suy = curve_u.evaluate_vector(tu)
 		slx, sly = curve_l.evaluate_vector(tl)
-
-		up_arr = np.asarray(up_coords, dtype=float)
-		lo_arr = np.asarray(lo_coords, dtype=float)
-
-		# Pointwise Euclidean errors -> scalar objective (sum)
 		err_u = np.hypot(sux - up_arr[:, 0], suy - up_arr[:, 1])
 		err_l = np.hypot(slx - lo_arr[:, 0], sly - lo_arr[:, 1])
-		total = float(np.sum(err_u) + np.sum(err_l))
-		if not np.isfinite(total):
+		n_tot = int(up_arr.shape[0] + lo_arr.shape[0])
+		total_sum = float(np.sum(err_u) + np.sum(err_l))
+		if (not np.isfinite(total_sum)) or (n_tot <= 0):
 			return 1e6
-		return total
+		return total_sum / float(n_tot)
 	except Exception:
-		# Penalize invalid parameter sets
 		return 1e6
 
 class MainWindow(QMainWindow):
@@ -603,9 +760,19 @@ class MainWindow(QMainWindow):
 		# batch conversion state
 		self.batch_src_dir = ""
 		self.batch_dst_dir = ""
+		# internal stop-state flags
+		self._early_stop_interactive = False
+		# error metric key
+		self._error_metric_key = "avg_point"
 
 	def _on_optimizer_changed(self, index):
 		self._optimizer_key = self.combo_opt.currentData() or "de"
+		# sync error metric key when selector exists
+		try:
+			if hasattr(self, 'combo_err'):
+				self._error_metric_key = self.combo_err.currentData() or 'avg_point'
+		except Exception:
+			pass
 
 	def _build_ui(self):
 		splitter = QSplitter(Qt.Orientation.Horizontal, self)
@@ -692,11 +859,36 @@ class MainWindow(QMainWindow):
 		self.combo_opt.addItem("Differential Evolution", userData="de")
 		self.combo_opt.addItem("Dual Annealing", userData="da")
 		self.combo_opt.addItem("Basin-hopping", userData="bh")
+		# Local optimizers (scipy.optimize.minimize)
+		self.combo_opt.addItem("Nelder-Mead (local)", userData="nelder-mead")
+		self.combo_opt.addItem("Powell (local)", userData="powell")
+		self.combo_opt.addItem("CG (local)", userData="cg")
+		self.combo_opt.addItem("BFGS (local)", userData="bfgs")
+		# self.combo_opt.addItem("Newton-CG (local)", userData="newton-cg")
+		self.combo_opt.addItem("L-BFGS-B (local)", userData="l-bfgs-b")
+		self.combo_opt.addItem("TNC (local)", userData="tnc")
+		self.combo_opt.addItem("COBYLA (local)", userData="cobyla")
 		self.combo_opt.addItem("SLSQP (local)", userData="slsqp")
+		# self.combo_opt.addItem("trust-constr (local)", userData="trust-constr")
+		# self.combo_opt.addItem("dogleg (local)", userData="dogleg")
+		# self.combo_opt.addItem("trust-ncg (local)", userData="trust-ncg")
+		# self.combo_opt.addItem("trust-krylov (local)", userData="trust-krylov")
+		# self.combo_opt.addItem("trust-exact (local)", userData="trust-exact")
 		self.combo_opt.setCurrentIndex(0)
 		self.combo_opt.currentIndexChanged.connect(self._on_optimizer_changed)
 		row_opt.addWidget(self.combo_opt)
 		left_layout.addLayout(row_opt)
+
+		# Error metric selector
+		row_err = QHBoxLayout()
+		row_err.addWidget(QLabel("Error metric:", left_panel))
+		self.combo_err = QComboBox(left_panel)
+		self.combo_err.addItem("Avg pointwise", userData="avg_point")
+		self.combo_err.addItem("Avg orthogonal", userData="orthogonal")
+		self.combo_err.addItem("Avg orthogonal (local)", userData="orthogonal_local")
+		self.combo_err.setCurrentIndex(0)
+		row_err.addWidget(self.combo_err)
+		left_layout.addLayout(row_err)
 
 		# Live preview toggle
 		self.check_live = QCheckBox("Live preview", left_panel)
@@ -725,7 +917,7 @@ class MainWindow(QMainWindow):
 		row_bbox = QHBoxLayout()
 		row_bbox.addWidget(QLabel("BBox scale:", left_panel))
 		self.spin_bbox_scale = QDoubleSpinBox(left_panel)
-		self.spin_bbox_scale.setRange(1.0, 20.0)
+		self.spin_bbox_scale.setRange(1.0, 100.0)
 		self.spin_bbox_scale.setDecimals(2)
 		self.spin_bbox_scale.setSingleStep(0.1)
 		self.spin_bbox_scale.setValue(3.0)
@@ -968,7 +1160,10 @@ class MainWindow(QMainWindow):
 		# new: read optimizer controls (DE only)
 		seed_val = int(self.spin_seed.value()) if hasattr(self, "spin_seed") else -1
 		max_iters = int(self.spin_maxiter.value()) if hasattr(self, "spin_maxiter") else 10000
-		# opt_mode restricted to DE; no restarts UI
+		# error metric selection
+		if hasattr(self, 'combo_err'):
+			self._error_metric_key = self.combo_err.currentData() or 'avg_point'
+		metric_key = self._error_metric_key
 
 		# Validate per continuity mode (CAD-style)
 		if mode == "G0":
@@ -1044,24 +1239,52 @@ class MainWindow(QMainWindow):
 		# Use optimizer selected in combobox (defaults to 'de')
 		opt_key = self._optimizer_key
 		self.statusBar().showMessage(
-			f"Fitting two-segment spline [{opt_key}] ({mode} at LE, maxiter={max_iters})..."
+			f"Fitting two-segment spline [{opt_key}] ({mode} at LE, maxiter={max_iters}, metric={metric_key})..."
 		)
 		self._cancel = False
 		self._iter_count = 0
 		self._set_fitting_ui(True)
 		_fit_start_time = time.perf_counter()
 
+		# Early-stop settings independent of absolute error magnitude
+		rel_improve_tol = 1e-6  # relative improvement threshold
+		patience = max(50, max_iters // 20)  # generations without significant improvement
+		best_val = float("inf")
+		no_improve = 0
+		self._early_stop_interactive = False
+
 		def iter_callback(xk, convergence):
 			# Early cancel
 			if self._cancel:
 				return True
 			val = _objective_two_splines(
-				xk, up_coords, lo_coords, t_up, t_lo, degree, n_ctrl, mode
+				xk, up_coords, lo_coords, t_up, t_lo, degree, n_ctrl, mode, metric_key
 			)
 			self._eval_count += 1
 			self._iter_count += 1
 			self.loss_x.append(self._eval_count)
 			self.loss_y.append(max(val, 1e-12))
+
+			# Magnitude-independent plateau detection (relative improvement with patience)
+			nonlocal best_val, no_improve
+			if math.isfinite(val):
+				rel_prev = abs(best_val) if math.isfinite(best_val) and abs(best_val) > 0 else None
+				improved = False
+				if rel_prev is None or val < best_val:
+					# Evaluate relative improvement only if we had a previous finite best
+					if rel_prev is not None:
+						rel_improve = (best_val - val) / rel_prev
+						improved = rel_improve > rel_improve_tol
+					# Update best regardless
+					best_val = val
+					no_improve = 0 if improved else 0  # reset on any new best
+				else:
+					# No new best; consider as no significant improvement
+					no_improve += 1
+				# Trigger early stop on prolonged plateau
+				if no_improve >= patience:
+					self._early_stop_interactive = True
+					return True
 
 			# Throttle UI updates to reduce overhead
 			live_on = True
@@ -1128,6 +1351,7 @@ class MainWindow(QMainWindow):
 					degree,
 					n_ctrl,
 					mode,
+					metric_key,
 				),
 				iter_callback=iter_callback,
 				options={
@@ -1136,7 +1360,7 @@ class MainWindow(QMainWindow):
 					"workers": -1,
 					"updating": "deferred",
 					"polish": False,
-					"tol": 1e-4,
+					"tol": 0,
 				},
 			)
 			elapsed_total = time.perf_counter() - _fit_start_time
@@ -1190,6 +1414,8 @@ class MainWindow(QMainWindow):
 			# Compose completion message with timer
 			if self._cancel:
 				msg = f"Cancelled after {n_iter} iters, elapsed { _format_duration(elapsed_total) }"
+			elif getattr(self, "_early_stop_interactive", False):
+				msg = f"Early stop (plateau) after {n_iter} iters, elapsed { _format_duration(elapsed_total) } | Final error ~ { _format_error(best_f) if best_f is not None else 'n/a' }"
 			else:
 				err_str = (_format_error(best_f) if best_f is not None else "n/a")
 				msg = f"Done in { _format_duration(elapsed_total) } | Iters {n_iter} | Final error ~ {err_str}"
@@ -1327,6 +1553,9 @@ class MainWindow(QMainWindow):
 		seed_val = int(self.spin_seed.value()) if hasattr(self, "spin_seed") else -1
 		max_iters = int(self.spin_maxiter.value()) if hasattr(self, "spin_maxiter") else 10000
 		opt_key = self._optimizer_key
+		if hasattr(self, 'combo_err'):
+			self._error_metric_key = self.combo_err.currentData() or 'avg_point'
+		metric_key = self._error_metric_key
 
 		# Gather source files
 		files = [f for f in sorted(os.listdir(src)) if f.lower().endswith('.dat') and '.spline.' not in f.lower()]
@@ -1349,7 +1578,7 @@ class MainWindow(QMainWindow):
 		log(f"Target: {dst}")
 		log(f"Python: {sys.version.splitlines()[0]}")
 		log(f"NumPy: {np.__version__}")
-		log(f"Settings -> degree={degree}, ctrl_pts={n_ctrl}, mode={mode}, optimizer={opt_key}, seed={seed_val}, maxiter={max_iters}, bbox_scale={float(self.spin_bbox_scale.value()) if hasattr(self, 'spin_bbox_scale') else 3.0}")
+		log(f"Settings -> degree={degree}, ctrl_pts={n_ctrl}, mode={mode}, optimizer={opt_key}, metric={metric_key}, seed={seed_val}, maxiter={max_iters}, bbox_scale={float(self.spin_bbox_scale.value()) if hasattr(self, 'spin_bbox_scale') else 3.0}")
 
 		self._cancel = False
 		self._set_fitting_ui(True)
@@ -1416,7 +1645,7 @@ class MainWindow(QMainWindow):
 					smax = 3.0 * max(base_w, base_h)
 					bounds.extend([(-math.pi, math.pi), (0.0, smax), (0.0, smax)])
 				elif mode == "G2":
-					n_free = max(0, n_ctrl - 4)
+					n_free = max(0, n_ctrl -  4)
 					add_point_bounds(2 * n_free)
 					bounds.extend([
 						(-3.0 * base_w, 3.0 * base_w), (-3.0 * base_h, 3.0 * base_h),
@@ -1446,13 +1675,33 @@ class MainWindow(QMainWindow):
 				self._eval_count = 0
 				self._iter_count = 0
 
+				# Batch early-stop state (magnitude-independent)
+				rel_improve_tol = 1e-16
+				patience = max(50, max_iters // 20)
+				best_val = float("inf")
+				no_improve = 0
+				early_stop_batch = False
+
 				def iter_callback(xk, conv):
 					if self._cancel:
 						log("Cancellation requested during optimization; early stop.")
 						return True
+					# Compute current objective for plateau detection
+					val = _objective_two_splines(xk, upper, lower, t_up, t_lo, degree, n_ctrl, mode, metric_key)
+					# Plateau logic (relative improvement)
+					nonlocal best_val, no_improve, early_stop_batch
+					if math.isfinite(val):
+						rel_prev = abs(best_val) if math.isfinite(best_val) and abs(best_val) > 0 else None
+						if rel_prev is None or val < best_val:
+							best_val = val
+							no_improve = 0
+						else:
+							no_improve += 1
+							if no_improve >= patience:
+								early_stop_batch = True
+								return True
 					# Light status update
 					if (self._iter_count % 10) == 0:
-						val = _objective_two_splines(xk, upper, lower, t_up, t_lo, degree, n_ctrl, mode)
 						elapsed = time.perf_counter() - file_start
 						msg = f"[{idx}/{len(files)}] {fname}: it {self._iter_count} | err ~ {_format_error(val)} | t={_format_duration(elapsed)}"
 						self.statusBar().showMessage(msg)
@@ -1465,7 +1714,7 @@ class MainWindow(QMainWindow):
 					opt_key,
 					_objective_two_splines,
 					bounds,
-					args=(upper, lower, t_up, t_lo, degree, n_ctrl, mode),
+					args=(upper, lower, t_up, t_lo, degree, n_ctrl, mode, metric_key),
 					iter_callback=iter_callback,
 					options={
 						"maxiter": max_iters,
@@ -1473,7 +1722,7 @@ class MainWindow(QMainWindow):
 						"workers": -1,
 						"updating": "deferred",
 						"polish": False,
-						"tol": 1e-4,
+						"tol": 0,
 					},
 				)
 
@@ -1481,13 +1730,16 @@ class MainWindow(QMainWindow):
 				log(f"Optimization end: nit={getattr(res, 'nit', None)}, fun={getattr(res, 'fun', None)}, elapsed={elapsed:.3f}s")
 
 				# If optimizer hit max iterations, do not save
-				if res and isinstance(res.nit, int) and res.nit >= max_iters:
+				if res and isinstance(res.nit, int) and res.nit >= max_iters and not early_stop_batch:
 					failed += 1
 					msg = f"[{idx}/{len(files)}] Max iterations reached for {fname}; skipping save."
 					self.statusBar().showMessage(msg)
 					log(msg)
 					QApplication.processEvents()
 					continue
+
+				if early_stop_batch:
+					log(f"Early stop (plateau) after {getattr(res, 'nit', None)} iterations; best_err={best_val:.12e}")
 
 				best_x = res.x if res and res.x is not None else None
 				if best_x is None:
