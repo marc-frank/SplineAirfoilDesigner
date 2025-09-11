@@ -1010,11 +1010,11 @@ class MainWindow(QMainWindow):
 		# quantity selector: kappa, dk/ds, d2k/ds2, d3k/ds3
 		row_comb.addWidget(QLabel("Show", left_panel))
 		self.combo_curv_qty = QComboBox(left_panel)
-		# Spoken-language labels for clarity
+		# Single-word professional terms
 		self.combo_curv_qty.addItem("Curvature", userData=0)
-		self.combo_curv_qty.addItem("Rate of change of curvature (dk/ds)", userData=1)
-		self.combo_curv_qty.addItem("Curvature acceleration (d2k/ds2)", userData=2)
-		self.combo_curv_qty.addItem("Third derivative of curvature (d3k/ds3)", userData=3)
+		self.combo_curv_qty.addItem("Gradient", userData=1)
+		self.combo_curv_qty.addItem("Acceleration", userData=2)
+		self.combo_curv_qty.addItem("Jerk", userData=3)
 		self.combo_curv_qty.setCurrentIndex(0)
 		self.combo_curv_qty.currentIndexChanged.connect(self._refresh_curvature_comb)
 		row_comb.addWidget(self.combo_curv_qty)
