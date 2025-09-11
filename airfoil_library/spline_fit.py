@@ -26,6 +26,77 @@ from scipy.interpolate import BSpline as SciBS
 from typing import Any, Callable, Optional, Sequence, Tuple, NamedTuple
 from datetime import datetime
 import traceback
+import multiprocessing as mp
+import atexit
+
+# --- Multiprocessing support for orthogonal distance projection ---
+_MP_POOL = None
+_MP_POOL_SIZE = None
+
+def _get_mp_pool(n_procs: int | None = None):
+	"""Lazily create (and reuse) a process pool used for orthogonal distance projection.
+
+	We intentionally manage our own pool instead of relying on SciPy's optimizer
+	"workers" argument so that the *optimizer* stays single‑threaded (per user
+	requirement) while the expensive per-iteration orthogonal point projections
+	are parallelized.
+	"""
+	global _MP_POOL, _MP_POOL_SIZE
+	if _MP_POOL is not None:
+		return _MP_POOL
+	# Use all logical CPUs unless user sets AIRFOIL_MP_PROCS env var
+	try:
+		if n_procs is None:
+			env_val = os.environ.get("AIRFOIL_MP_PROCS", "")
+			if env_val.strip():
+				n_procs = max(1, int(env_val))
+			else:
+				n_procs = max(1, mp.cpu_count())
+	except Exception:
+		n_procs = max(1, (mp.cpu_count() if hasattr(mp, 'cpu_count') else 1))
+	_MP_POOL_SIZE = n_procs
+	# On Windows the default start method is spawn (good). Just create pool.
+	_MP_POOL = mp.Pool(processes=n_procs)
+	return _MP_POOL
+
+def _shutdown_mp_pool():
+	global _MP_POOL, _MP_POOL_SIZE
+	if _MP_POOL is not None:
+		try:
+			_MP_POOL.close()
+			_MP_POOL.join()
+		except Exception:
+			pass
+		_MP_POOL = None
+		_MP_POOL_SIZE = None
+
+@atexit.register
+def _cleanup_at_exit():  # pragma: no cover - best effort cleanup
+	_shutdown_mp_pool()
+
+def _orth_point_distance_task(args):
+	"""Worker task: compute orthogonal distance from a single point to a spline curve.
+
+	Args tuple:
+	(knot, cx, cy, degree, px, py, bounds, xatol)
+	"""
+	from scipy.optimize import minimize_scalar
+	try:
+		knot, cx, cy, degree, px, py, bounds, xatol = args
+		# Rebuild BSpline objects locally (lightweight compared to scalar minimizer calls)
+		sx = SciBS(knot, cx, degree, extrapolate=False)
+		sy = SciBS(knot, cy, degree, extrapolate=False)
+		def d2(t):
+			_sx = sx([t])[0]; _sy = sy([t])[0]
+			dx = _sx - px; dy = _sy - py
+			return dx*dx + dy*dy
+		res = minimize_scalar(d2, bounds=bounds, method='bounded', options={'xatol': xatol})
+		dval = res.fun if getattr(res, 'success', False) else d2(min(max(getattr(res, 'x', 0.5), bounds[0]), bounds[1]))
+		if not math.isfinite(dval):
+			return float('inf')
+		return math.sqrt(max(0.0, dval))
+	except Exception:
+		return float('inf')
 
 # --- Helpers for local optimizers (initial guess and early stop) ---
 class _EarlyStop(Exception):
@@ -415,6 +486,7 @@ def run_optimizer(
             return OptimResult(x=xbest, fun=fbest, nit=int(options.get("maxiter", 0)))
 
     # Default: Differential Evolution
+    # Force single-threaded DE so our internal orthogonal projection pool provides parallelism.
     res = differential_evolution(
         objective,
         bounds=bounds,
@@ -422,7 +494,7 @@ def run_optimizer(
         callback=iter_callback,
         maxiter=options.get("maxiter", 10000),
         seed=options.get("seed", None),
-        workers=options.get("workers", -1),
+        workers=1,
         updating=options.get("updating", "deferred"),
         polish=options.get("polish", False),
         tol=options.get("tol", 0),
@@ -654,53 +726,79 @@ def _objective_two_splines(
 		lo_arr = np.asarray(lo_coords, dtype=float)
 
 		if metric in ("orthogonal", "orthogonal_local"):
-			from scipy.optimize import minimize_scalar
-			def proj_avg(curve, pts, t_params=None, local=False):
-				acc = 0.0; m = 0
-				N = len(pts)
-				for i, (px, py) in enumerate(pts):
-					if local and t_params is not None and N >= 2:
-						# Determine local bracket [a,b] between neighboring parameters
-						if i == 0:
-							a = float(t_params[0]); b = float(t_params[1]) if N > 1 else a
-						elif i == N - 1:
-							a = float(t_params[-2]); b = float(t_params[-1])
-						else:
-							a = float(t_params[i-1]); b = float(t_params[i+1])
-						# Ensure ordering and minimal span
-						if b < a:
-							a, b = b, a
-						if b - a < 1e-6:
-							# Degenerate span: just evaluate distance at midpoint
-							mid = 0.5 * (a + b)
-							_sx, _sy = curve.evaluate_vector([mid])
-							dx = _sx[0] - px; dy = _sy[0] - py
-							acc += math.hypot(dx, dy); m += 1
-							continue
-						bounds = (max(0.0, a), min(1.0, b))
-					else:
-						bounds = (0.0, 1.0)
-
-					def d2(t):
-						_sx, _sy = curve.evaluate_vector([t])
-						dx = _sx[0] - px; dy = _sy[0] - py
-						return dx*dx + dy*dy
-					try:
-						res = minimize_scalar(d2, bounds=bounds, method='bounded', options={'xatol':1e-4})
-						dval = res.fun if res.success else d2(min(max(getattr(res,'x',0.5),bounds[0]),bounds[1]))
-						if not math.isfinite(dval):
-							return float('inf')
-						acc += math.sqrt(max(dval,0.0)); m += 1
-					except Exception:
-						return float('inf')
-				return acc / m if m>0 else float('inf')
-
+			# Parallel projection distances using our multiprocessing pool.
 			local = (metric == "orthogonal_local")
-			du = proj_avg(curve_u, up_arr, t_params=np.asarray(t_up) if local else None, local=local)
-			dl = proj_avg(curve_l, lo_arr, t_params=np.asarray(t_lo) if local else None, local=local)
-			if not (math.isfinite(du) and math.isfinite(dl)):
+			# Pre-extract spline internals (knot vector and coefficients) to ship minimal data.
+			knot_u = curve_u.knotvector; knot_l = curve_l.knotvector
+			cx_u = np.asarray([p[0] for p in curve_u.ctrlpts], dtype=float)
+			cy_u = np.asarray([p[1] for p in curve_u.ctrlpts], dtype=float)
+			cx_l = np.asarray([p[0] for p in curve_l.ctrlpts], dtype=float)
+			cy_l = np.asarray([p[1] for p in curve_l.ctrlpts], dtype=float)
+			deg = int(curve_u.degree)
+			# Build task argument list.
+			args_u = []
+			if local:
+				# Local brackets based on neighboring chord parameters.
+				t_params_u = np.asarray(t_up, dtype=float)
+				N = len(up_arr)
+				for i, (px, py) in enumerate(up_arr):
+					if N >= 2:
+						if i == 0:
+							a = float(t_params_u[0]); b = float(t_params_u[1]) if N > 1 else a
+						elif i == N - 1:
+							a = float(t_params_u[-2]); b = float(t_params_u[-1])
+						else:
+							a = float(t_params_u[i-1]); b = float(t_params_u[i+1])
+						if b < a: a, b = b, a
+						if (b - a) < 1e-6:
+							# Degenerate span: just use midpoint as a fixed eval by setting tight bounds.
+							mid = 0.5 * (a + b)
+							a = max(0.0, min(1.0, mid - 5e-7))
+							b = max(0.0, min(1.0, mid + 5e-7))
+					else:
+						a, b = 0.0, 1.0
+					args_u.append((knot_u, cx_u, cy_u, deg, float(px), float(py), (max(0.0, a), min(1.0, b)), 1e-4))
+			else:
+				for (px, py) in up_arr:
+					args_u.append((knot_u, cx_u, cy_u, deg, float(px), float(py), (0.0, 1.0), 1e-4))
+			args_l = []
+			if local:
+				t_params_l = np.asarray(t_lo, dtype=float)
+				N = len(lo_arr)
+				for i, (px, py) in enumerate(lo_arr):
+					if N >= 2:
+						if i == 0:
+							a = float(t_params_l[0]); b = float(t_params_l[1]) if N > 1 else a
+						elif i == N - 1:
+							a = float(t_params_l[-2]); b = float(t_params_l[-1])
+						else:
+							a = float(t_params_l[i-1]); b = float(t_params_l[i+1])
+						if b < a: a, b = b, a
+						if (b - a) < 1e-6:
+							mid = 0.5 * (a + b)
+							a = max(0.0, min(1.0, mid - 5e-7))
+							b = max(0.0, min(1.0, mid + 5e-7))
+					else:
+						a, b = 0.0, 1.0
+					args_l.append((knot_l, cx_l, cy_l, deg, float(px), float(py), (max(0.0, a), min(1.0, b)), 1e-4))
+			else:
+				for (px, py) in lo_arr:
+					args_l.append((knot_l, cx_l, cy_l, deg, float(px), float(py), (0.0, 1.0), 1e-4))
+			# Acquire shared pool
+			pool = _get_mp_pool()
+			try:
+				# Map in two batches to overlap some scheduling latency (could also concatenate).
+				res_u = pool.map(_orth_point_distance_task, args_u)
+				res_l = pool.map(_orth_point_distance_task, args_l)
+				if (not res_u) or (not res_l):
+					return 1e6
+				if any((not math.isfinite(r)) for r in res_u + res_l):
+					return 1e6
+				du = float(sum(res_u) / len(res_u))
+				dl = float(sum(res_l) / len(res_l))
+				return (du + dl) * 0.5
+			except Exception:
 				return 1e6
-			return (du + dl) * 0.5
 
 		# Default: average parametric pointwise distance
 		# Evaluate splines at given parameters (use provided chord parameters)
@@ -1492,7 +1590,7 @@ class MainWindow(QMainWindow):
 				options={
 					"maxiter": max_iters,
 					"seed": (None if seed_val < 0 else seed_val),
-					"workers": -1,
+					"workers": 1,
 					"updating": "deferred",
 					"polish": False,
 					"tol": 0,
@@ -1853,7 +1951,7 @@ class MainWindow(QMainWindow):
 					options={
 						"maxiter": max_iters,
 						"seed": (None if seed_val < 0 else seed_val),
-						"workers": -1,
+						"workers": 1,
 						"updating": "deferred",
 						"polish": False,
 						"tol": 0,
