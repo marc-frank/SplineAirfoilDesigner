@@ -27,57 +27,6 @@ from typing import Any, Callable, Optional, Sequence, Tuple, NamedTuple
 from datetime import datetime
 import traceback
 
-# --- Global config for parallel orthogonal distance projection ---
-ORTH_PROJ_THREADS = 1  # set dynamically before fitting (1 = sequential)
-_ORTH_POOL = None
-_ORTH_POOL_N = 0
-
-def _get_orth_pool():
-	"""Return a (cached) ThreadPoolExecutor for orthogonal projections or None if disabled."""
-	global _ORTH_POOL, _ORTH_POOL_N
-	if ORTH_PROJ_THREADS <= 1:
-		return None
-	try:
-		from concurrent.futures import ThreadPoolExecutor
-	except Exception:
-		return None
-	if _ORTH_POOL is None or _ORTH_POOL_N != ORTH_PROJ_THREADS:
-		# Rebuild pool
-		try:
-			if _ORTH_POOL is not None:
-				_ORTH_POOL.shutdown(wait=False)
-		except Exception:
-			pass
-		try:
-			_ORTH_POOL = ThreadPoolExecutor(max_workers=ORTH_PROJ_THREADS, thread_name_prefix="orthproj")
-			_ORTH_POOL_N = ORTH_PROJ_THREADS
-		except Exception:
-			_ORTH_POOL = None
-			_ORTH_POOL_N = 0
-	return _ORTH_POOL
-
-def _project_point_distance(curve, px, py, bounds):
-	"""Compute orthogonal (closest) distance from a point to the curve within [a,b] bounds using 1D minimization.
-	Returns float distance (>=0) or inf on failure.
-	"""
-	from scipy.optimize import minimize_scalar
-	def d2(t):
-		try:
-			_sx, _sy = curve.evaluate_vector([t])
-			dx = _sx[0] - px; dy = _sy[0] - py
-			return dx*dx + dy*dy
-		except Exception:
-			return float('inf')
-	try:
-		res = minimize_scalar(d2, bounds=bounds, method='bounded', options={'xatol':1e-4})
-		if not res.success:
-			# evaluate at returned x anyway
-			val = d2(min(max(getattr(res,'x',0.5), bounds[0]), bounds[1]))
-			return math.sqrt(val) if math.isfinite(val) else float('inf')
-		return math.sqrt(res.fun) if math.isfinite(res.fun) else float('inf')
-	except Exception:
-		return float('inf')
-
 # --- Helpers for local optimizers (initial guess and early stop) ---
 class _EarlyStop(Exception):
 	pass
@@ -705,72 +654,46 @@ def _objective_two_splines(
 		lo_arr = np.asarray(lo_coords, dtype=float)
 
 		if metric in ("orthogonal", "orthogonal_local"):
+			from scipy.optimize import minimize_scalar
 			def proj_avg(curve, pts, t_params=None, local=False):
+				acc = 0.0; m = 0
 				N = len(pts)
-				if N == 0:
-					return float('inf')
-				pool = _get_orth_pool()
-				jobs = []
-				if pool is None:
-					# sequential fallback
-					acc = 0.0; m = 0
-					for i, (px, py) in enumerate(pts):
-						if local and t_params is not None and N >= 2:
-							if i == 0:
-								a = float(t_params[0]); b = float(t_params[1]) if N > 1 else a
-							elif i == N - 1:
-								a = float(t_params[-2]); b = float(t_params[-1])
-							else:
-								a = float(t_params[i-1]); b = float(t_params[i+1])
-							if b < a:
-								a,b = b,a
-							if b - a < 1e-6:
-								mid = 0.5*(a+b)
-								_sx,_sy = curve.evaluate_vector([mid])
-								dx=_sx[0]-px; dy=_sy[0]-py
-								acc += math.hypot(dx,dy); m+=1; continue
-							bounds = (max(0.0,a), min(1.0,b))
-						else:
-							bounds = (0.0,1.0)
-						acc += _project_point_distance(curve, px, py, bounds)
-						m += 1
-					return acc/m if m>0 else float('inf')
-				# parallel path
-				from concurrent.futures import as_completed
 				for i, (px, py) in enumerate(pts):
 					if local and t_params is not None and N >= 2:
+						# Determine local bracket [a,b] between neighboring parameters
 						if i == 0:
-							a = float(t_params[0]); b = float(t_params[1]) if N>1 else a
+							a = float(t_params[0]); b = float(t_params[1]) if N > 1 else a
 						elif i == N - 1:
 							a = float(t_params[-2]); b = float(t_params[-1])
 						else:
 							a = float(t_params[i-1]); b = float(t_params[i+1])
+						# Ensure ordering and minimal span
 						if b < a:
-							a,b = b,a
+							a, b = b, a
 						if b - a < 1e-6:
-							mid = 0.5*(a+b)
-							_sx,_sy = curve.evaluate_vector([mid])
-							dx=_sx[0]-px; dy=_sy[0]-py
-							dist = math.hypot(dx,dy)
-							jobs.append((None, dist))
+							# Degenerate span: just evaluate distance at midpoint
+							mid = 0.5 * (a + b)
+							_sx, _sy = curve.evaluate_vector([mid])
+							dx = _sx[0] - px; dy = _sy[0] - py
+							acc += math.hypot(dx, dy); m += 1
 							continue
-						bounds = (max(0.0,a), min(1.0,b))
+						bounds = (max(0.0, a), min(1.0, b))
 					else:
-						bounds = (0.0,1.0)
-					fut = pool.submit(_project_point_distance, curve, px, py, bounds)
-					jobs.append((fut,None))
-				acc = 0.0; m = 0
-				for fut, direct in jobs:
-					if fut is None:
-						acc += direct; m += 1; continue
+						bounds = (0.0, 1.0)
+
+					def d2(t):
+						_sx, _sy = curve.evaluate_vector([t])
+						dx = _sx[0] - px; dy = _sy[0] - py
+						return dx*dx + dy*dy
 					try:
-						val = fut.result(timeout=5.0)
-						if not math.isfinite(val):
+						res = minimize_scalar(d2, bounds=bounds, method='bounded', options={'xatol':1e-4})
+						dval = res.fun if res.success else d2(min(max(getattr(res,'x',0.5),bounds[0]),bounds[1]))
+						if not math.isfinite(dval):
 							return float('inf')
-						acc += val; m += 1
+						acc += math.sqrt(max(dval,0.0)); m += 1
 					except Exception:
 						return float('inf')
-				return acc/m if m>0 else float('inf')
+				return acc / m if m>0 else float('inf')
 
 			local = (metric == "orthogonal_local")
 			du = proj_avg(curve_u, up_arr, t_params=np.asarray(t_up) if local else None, local=local)
@@ -1001,15 +924,6 @@ class MainWindow(QMainWindow):
 		row_comb.addWidget(QLabel("Pts", left_panel))
 		row_comb.addWidget(self.spin_curv_density)
 		left_layout.addLayout(row_comb)
-
-		# Orthogonal projection threads (for orthogonal metrics)
-		row_threads = QHBoxLayout()
-		row_threads.addWidget(QLabel("Orth proj threads:", left_panel))
-		self.spin_orth_threads = QSpinBox(left_panel)
-		self.spin_orth_threads.setRange(1, 64)
-		self.spin_orth_threads.setValue(1)
-		row_threads.addWidget(self.spin_orth_threads)
-		left_layout.addLayout(row_threads)
 
 		# Seed selector (-1 = random)
 		row_seed = QHBoxLayout()
@@ -1347,14 +1261,6 @@ class MainWindow(QMainWindow):
 			self.statusBar().showMessage("Load an airfoil first (need upper/lower split).")
 			return
 		self._reset_loss_plot()
-
-		# Update global orthogonal projection thread setting
-		global ORTH_PROJ_THREADS
-		try:
-			if hasattr(self, 'spin_orth_threads'):
-				ORTH_PROJ_THREADS = int(self.spin_orth_threads.value())
-		except Exception:
-			ORTH_PROJ_THREADS = 1
 
 		# remove any previous live curve/control points
 		for item_attr in [
@@ -1796,14 +1702,6 @@ class MainWindow(QMainWindow):
 		if not files:
 			self.statusBar().showMessage("No .dat files found in source.")
 			return
-
-		# Update global thread count for orthogonal projections
-		global ORTH_PROJ_THREADS
-		try:
-			if hasattr(self, 'spin_orth_threads'):
-				ORTH_PROJ_THREADS = int(self.spin_orth_threads.value())
-		except Exception:
-			ORTH_PROJ_THREADS = 1
 
 		# Per-file logging (one log per airfoil). current_log_path updated each iteration.
 		current_log_path = None
