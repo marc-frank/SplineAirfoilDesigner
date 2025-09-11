@@ -27,6 +27,57 @@ from typing import Any, Callable, Optional, Sequence, Tuple, NamedTuple
 from datetime import datetime
 import traceback
 
+# --- Global config for parallel orthogonal distance projection ---
+ORTH_PROJ_THREADS = 1  # set dynamically before fitting (1 = sequential)
+_ORTH_POOL = None
+_ORTH_POOL_N = 0
+
+def _get_orth_pool():
+	"""Return a (cached) ThreadPoolExecutor for orthogonal projections or None if disabled."""
+	global _ORTH_POOL, _ORTH_POOL_N
+	if ORTH_PROJ_THREADS <= 1:
+		return None
+	try:
+		from concurrent.futures import ThreadPoolExecutor
+	except Exception:
+		return None
+	if _ORTH_POOL is None or _ORTH_POOL_N != ORTH_PROJ_THREADS:
+		# Rebuild pool
+		try:
+			if _ORTH_POOL is not None:
+				_ORTH_POOL.shutdown(wait=False)
+		except Exception:
+			pass
+		try:
+			_ORTH_POOL = ThreadPoolExecutor(max_workers=ORTH_PROJ_THREADS, thread_name_prefix="orthproj")
+			_ORTH_POOL_N = ORTH_PROJ_THREADS
+		except Exception:
+			_ORTH_POOL = None
+			_ORTH_POOL_N = 0
+	return _ORTH_POOL
+
+def _project_point_distance(curve, px, py, bounds):
+	"""Compute orthogonal (closest) distance from a point to the curve within [a,b] bounds using 1D minimization.
+	Returns float distance (>=0) or inf on failure.
+	"""
+	from scipy.optimize import minimize_scalar
+	def d2(t):
+		try:
+			_sx, _sy = curve.evaluate_vector([t])
+			dx = _sx[0] - px; dy = _sy[0] - py
+			return dx*dx + dy*dy
+		except Exception:
+			return float('inf')
+	try:
+		res = minimize_scalar(d2, bounds=bounds, method='bounded', options={'xatol':1e-4})
+		if not res.success:
+			# evaluate at returned x anyway
+			val = d2(min(max(getattr(res,'x',0.5), bounds[0]), bounds[1]))
+			return math.sqrt(val) if math.isfinite(val) else float('inf')
+		return math.sqrt(res.fun) if math.isfinite(res.fun) else float('inf')
+	except Exception:
+		return float('inf')
+
 # --- Helpers for local optimizers (initial guess and early stop) ---
 class _EarlyStop(Exception):
 	pass
@@ -654,46 +705,72 @@ def _objective_two_splines(
 		lo_arr = np.asarray(lo_coords, dtype=float)
 
 		if metric in ("orthogonal", "orthogonal_local"):
-			from scipy.optimize import minimize_scalar
 			def proj_avg(curve, pts, t_params=None, local=False):
-				acc = 0.0; m = 0
 				N = len(pts)
+				if N == 0:
+					return float('inf')
+				pool = _get_orth_pool()
+				jobs = []
+				if pool is None:
+					# sequential fallback
+					acc = 0.0; m = 0
+					for i, (px, py) in enumerate(pts):
+						if local and t_params is not None and N >= 2:
+							if i == 0:
+								a = float(t_params[0]); b = float(t_params[1]) if N > 1 else a
+							elif i == N - 1:
+								a = float(t_params[-2]); b = float(t_params[-1])
+							else:
+								a = float(t_params[i-1]); b = float(t_params[i+1])
+							if b < a:
+								a,b = b,a
+							if b - a < 1e-6:
+								mid = 0.5*(a+b)
+								_sx,_sy = curve.evaluate_vector([mid])
+								dx=_sx[0]-px; dy=_sy[0]-py
+								acc += math.hypot(dx,dy); m+=1; continue
+							bounds = (max(0.0,a), min(1.0,b))
+						else:
+							bounds = (0.0,1.0)
+						acc += _project_point_distance(curve, px, py, bounds)
+						m += 1
+					return acc/m if m>0 else float('inf')
+				# parallel path
+				from concurrent.futures import as_completed
 				for i, (px, py) in enumerate(pts):
 					if local and t_params is not None and N >= 2:
-						# Determine local bracket [a,b] between neighboring parameters
 						if i == 0:
-							a = float(t_params[0]); b = float(t_params[1]) if N > 1 else a
+							a = float(t_params[0]); b = float(t_params[1]) if N>1 else a
 						elif i == N - 1:
 							a = float(t_params[-2]); b = float(t_params[-1])
 						else:
 							a = float(t_params[i-1]); b = float(t_params[i+1])
-						# Ensure ordering and minimal span
 						if b < a:
-							a, b = b, a
+							a,b = b,a
 						if b - a < 1e-6:
-							# Degenerate span: just evaluate distance at midpoint
-							mid = 0.5 * (a + b)
-							_sx, _sy = curve.evaluate_vector([mid])
-							dx = _sx[0] - px; dy = _sy[0] - py
-							acc += math.hypot(dx, dy); m += 1
+							mid = 0.5*(a+b)
+							_sx,_sy = curve.evaluate_vector([mid])
+							dx=_sx[0]-px; dy=_sy[0]-py
+							dist = math.hypot(dx,dy)
+							jobs.append((None, dist))
 							continue
-						bounds = (max(0.0, a), min(1.0, b))
+						bounds = (max(0.0,a), min(1.0,b))
 					else:
-						bounds = (0.0, 1.0)
-
-					def d2(t):
-						_sx, _sy = curve.evaluate_vector([t])
-						dx = _sx[0] - px; dy = _sy[0] - py
-						return dx*dx + dy*dy
+						bounds = (0.0,1.0)
+					fut = pool.submit(_project_point_distance, curve, px, py, bounds)
+					jobs.append((fut,None))
+				acc = 0.0; m = 0
+				for fut, direct in jobs:
+					if fut is None:
+						acc += direct; m += 1; continue
 					try:
-						res = minimize_scalar(d2, bounds=bounds, method='bounded', options={'xatol':1e-4})
-						dval = res.fun if res.success else d2(min(max(getattr(res,'x',0.5),bounds[0]),bounds[1]))
-						if not math.isfinite(dval):
+						val = fut.result(timeout=5.0)
+						if not math.isfinite(val):
 							return float('inf')
-						acc += math.sqrt(max(dval,0.0)); m += 1
+						acc += val; m += 1
 					except Exception:
 						return float('inf')
-				return acc / m if m>0 else float('inf')
+				return acc/m if m>0 else float('inf')
 
 			local = (metric == "orthogonal_local")
 			du = proj_avg(curve_u, up_arr, t_params=np.asarray(t_up) if local else None, local=local)
@@ -755,6 +832,13 @@ class MainWindow(QMainWindow):
 		self.final_ctrl_upper = None
 		self.final_ctrl_lower = None
 		self.final_degree = None
+		# curvature comb items and cached curves
+		self.curvature_comb_item_upper = None
+		self.curvature_comb_item_lower = None
+		self.curvature_comb_tips_item_upper = None
+		self.curvature_comb_tips_item_lower = None
+		self._last_live_curve_upper = None
+		self._last_live_curve_lower = None
 		# optimizer ui state
 		self._optimizer_key = "de" # 'de' or 'da'
 		# batch conversion state
@@ -895,6 +979,38 @@ class MainWindow(QMainWindow):
 		self.check_live.setChecked(True)
 		left_layout.addWidget(self.check_live)
 
+		# Curvature comb controls
+		row_comb = QHBoxLayout()
+		self.check_curv = QCheckBox("Curvature comb", left_panel)
+		self.check_curv.setChecked(False)
+		self.check_curv.stateChanged.connect(self._update_curvature_comb_visibility)
+		row_comb.addWidget(self.check_curv)
+		self.spin_curv_scale = QDoubleSpinBox(left_panel)
+		self.spin_curv_scale.setRange(0.0, 1000.0)
+		self.spin_curv_scale.setDecimals(4)
+		self.spin_curv_scale.setSingleStep(0.01)
+		self.spin_curv_scale.setValue(0.05)
+		self.spin_curv_scale.valueChanged.connect(self._refresh_curvature_comb)
+		row_comb.addWidget(QLabel("Scale", left_panel))
+		row_comb.addWidget(self.spin_curv_scale)
+		# density control
+		self.spin_curv_density = QSpinBox(left_panel)
+		self.spin_curv_density.setRange(5, 2000)
+		self.spin_curv_density.setValue(120)
+		self.spin_curv_density.valueChanged.connect(self._refresh_curvature_comb)
+		row_comb.addWidget(QLabel("Pts", left_panel))
+		row_comb.addWidget(self.spin_curv_density)
+		left_layout.addLayout(row_comb)
+
+		# Orthogonal projection threads (for orthogonal metrics)
+		row_threads = QHBoxLayout()
+		row_threads.addWidget(QLabel("Orth proj threads:", left_panel))
+		self.spin_orth_threads = QSpinBox(left_panel)
+		self.spin_orth_threads.setRange(1, 64)
+		self.spin_orth_threads.setValue(1)
+		row_threads.addWidget(self.spin_orth_threads)
+		left_layout.addLayout(row_threads)
+
 		# Seed selector (-1 = random)
 		row_seed = QHBoxLayout()
 		row_seed.addWidget(QLabel("Seed:", left_panel))
@@ -994,6 +1110,106 @@ class MainWindow(QMainWindow):
 				self._settings.setValue("bbox_scale", float(val))
 		except Exception:
 			pass
+
+	def _compute_curve_derivatives(self, curve: _Curve2D, t: np.ndarray):
+		"""Return x,y and first & second derivatives for curvature computation.
+		We evaluate derivative splines by constructing derivative BSplines from the original coefficients.
+		"""
+		try:
+			p = curve.degree
+			# SciPy BSpline derivative convenience: the .derivative() method returns new BSpline
+			sx = curve._sx
+			sy = curve._sy
+			d1x = sx.derivative(1)(t)
+			d1y = sy.derivative(1)(t)
+			d2x = sx.derivative(2)(t)
+			d2y = sy.derivative(2)(t)
+			xv, yv = sx(t), sy(t)
+			return xv, yv, d1x, d1y, d2x, d2y
+		except Exception:
+			# Fallback zeros if derivative fails
+			t = np.asarray(t, dtype=float)
+			z = np.zeros_like(t)
+			return z, z, z, z, z, z
+
+	def _compute_curvature(self, d1x, d1y, d2x, d2y):
+		# kappa = (x'y'' - y'x'') / ( (x'^2 + y'^2)^(3/2) )
+		num = d1x * d2y - d1y * d2x
+		den = (d1x * d1x + d1y * d1y) ** 1.5
+		with np.errstate(divide='ignore', invalid='ignore'):
+			kappa = np.where(den > 1e-12, num / den, 0.0)
+		return kappa
+
+	def _update_curvature_comb_visibility(self):
+		show = self.check_curv.isChecked() if hasattr(self, 'check_curv') else False
+		if not show:
+			# remove existing items
+			for attr in ["curvature_comb_item_upper", "curvature_comb_item_lower"]:
+				item = getattr(self, attr, None)
+				if item is not None:
+					try: self.plot.removeItem(item)
+					except Exception: pass
+					setattr(self, attr, None)
+		else:
+			# (re)draw comb for last known curves (final if available else live)
+			self._refresh_curvature_comb()
+
+	def _refresh_curvature_comb(self):
+		# Called when scale changes or visibility toggled; uses available curve objects.
+		if not hasattr(self, 'check_curv') or not self.check_curv.isChecked():
+			return
+		# Determine source curves: prefer final, else last live
+		curves = []
+		if self.final_ctrl_upper is not None and self.final_ctrl_lower is not None and self.final_degree is not None:
+			try:
+				cu = _build_curve(self.final_degree, self.final_ctrl_upper)
+				cl = _build_curve(self.final_degree, self.final_ctrl_lower)
+				curves = [("upper", cu), ("lower", cl)]
+			except Exception:
+				curves = []
+		elif self._last_live_curve_upper is not None and self._last_live_curve_lower is not None:
+			curves = [("upper", self._last_live_curve_upper), ("lower", self._last_live_curve_lower)]
+		if not curves:
+			return
+		# Remove old items first
+		for attr in ["curvature_comb_item_upper", "curvature_comb_item_lower", "curvature_comb_tips_item_upper", "curvature_comb_tips_item_lower"]:
+			item = getattr(self, attr, None)
+			if item is not None:
+				try: self.plot.removeItem(item)
+				except Exception: pass
+				setattr(self, attr, None)
+		scale = float(self.spin_curv_scale.value()) if hasattr(self, 'spin_curv_scale') else 0.05
+		density = int(self.spin_curv_density.value()) if hasattr(self, 'spin_curv_density') else 120
+		for which, curve in curves:
+			try:
+				# sample 'density' points
+				density = max(5, density)
+				ts = np.linspace(0.0, 1.0, density)
+				xv, yv, d1x, d1y, d2x, d2y = self._compute_curve_derivatives(curve, ts)
+				kappa = self._compute_curvature(d1x, d1y, d2x, d2y)
+				# normal direction (original): rotate tangent (-y', x'); we will draw comb on opposite side -> invert
+				mag = np.hypot(d1x, d1y)
+				with np.errstate(divide='ignore', invalid='ignore'):
+					nx = np.where(mag > 1e-12, d1y / mag, 0.0)  # flipped sign
+					ny = np.where(mag > 1e-12, -d1x / mag, 0.0)
+				# curvature offset (tip points)
+				cx = xv + nx * kappa * scale
+				cy = yv + ny * kappa * scale
+				# Build comb segments with NaN separators
+				seg_x = []
+				seg_y = []
+				for x0, y0, x1, y1 in zip(xv, yv, cx, cy):
+					seg_x.extend([x0, x1, np.nan])
+					seg_y.extend([y0, y1, np.nan])
+				pen = pg.mkPen(color=(200, 0, 200) if which == 'upper' else (0, 120, 255), width=1)
+				item = self.plot.plot(seg_x, seg_y, pen=pen)
+				setattr(self, f"curvature_comb_item_{which}", item)
+				# connect tips with polyline
+				pen_tips = pg.mkPen(color=(130, 0, 130) if which == 'upper' else (0, 70, 180), width=1, style=Qt.PenStyle.DashLine)
+				tips_item = self.plot.plot(cx, cy, pen=pen_tips)
+				setattr(self, f"curvature_comb_tips_item_{which}", tips_item)
+			except Exception:
+				pass
 
 	def _set_fitting_ui(self, fitting: bool):
 		self._is_fitting = fitting
@@ -1132,6 +1348,14 @@ class MainWindow(QMainWindow):
 			return
 		self._reset_loss_plot()
 
+		# Update global orthogonal projection thread setting
+		global ORTH_PROJ_THREADS
+		try:
+			if hasattr(self, 'spin_orth_threads'):
+				ORTH_PROJ_THREADS = int(self.spin_orth_threads.value())
+		except Exception:
+			ORTH_PROJ_THREADS = 1
+
 		# remove any previous live curve/control points
 		for item_attr in [
 			"live_curve_item_upper", "live_curve_item_lower",
@@ -1147,6 +1371,8 @@ class MainWindow(QMainWindow):
 		for item_attr in [
 			"spline_curve_item_upper", "spline_curve_item_lower",
 			"control_points_item_upper", "control_points_item_lower",
+			"curvature_comb_item_upper", "curvature_comb_item_lower",
+			"curvature_comb_tips_item_upper", "curvature_comb_tips_item_lower",
 		]:
 			item = getattr(self, item_attr)
 			if item is not None:
@@ -1310,6 +1536,9 @@ class MainWindow(QMainWindow):
 					ctrl_u, ctrl_l = _ctrlpts_from_vars(mode, xk, up_coords, lo_coords, degree, n_ctrl)
 					curve_u = _build_curve(degree, ctrl_u)
 					curve_l = _build_curve(degree, ctrl_l)
+					# cache for curvature comb
+					self._last_live_curve_upper = curve_u
+					self._last_live_curve_lower = curve_l
 					def _plot_live(which, curve):
 						# more samples for smoother live preview
 						num_samp = 1000
@@ -1399,6 +1628,11 @@ class MainWindow(QMainWindow):
 
 					_plot_final("upper", curve_u)
 					_plot_final("lower", curve_l)
+
+					# update curvature comb if enabled
+					self._last_live_curve_upper = curve_u
+					self._last_live_curve_lower = curve_l
+					self._refresh_curvature_comb()
 
 					# Store for saving
 					self.final_ctrl_upper = ctrl_u
@@ -1562,6 +1796,14 @@ class MainWindow(QMainWindow):
 		if not files:
 			self.statusBar().showMessage("No .dat files found in source.")
 			return
+
+		# Update global thread count for orthogonal projections
+		global ORTH_PROJ_THREADS
+		try:
+			if hasattr(self, 'spin_orth_threads'):
+				ORTH_PROJ_THREADS = int(self.spin_orth_threads.value())
+		except Exception:
+			ORTH_PROJ_THREADS = 1
 
 		# Per-file logging (one log per airfoil). current_log_path updated each iteration.
 		current_log_path = None
