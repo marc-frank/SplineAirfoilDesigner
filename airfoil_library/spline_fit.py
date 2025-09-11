@@ -1010,10 +1010,11 @@ class MainWindow(QMainWindow):
 		# quantity selector: kappa, dk/ds, d2k/ds2, d3k/ds3
 		row_comb.addWidget(QLabel("Show", left_panel))
 		self.combo_curv_qty = QComboBox(left_panel)
-		self.combo_curv_qty.addItem("κ", userData=0)
-		self.combo_curv_qty.addItem("dκ/ds", userData=1)
-		self.combo_curv_qty.addItem("d²κ/ds²", userData=2)
-		self.combo_curv_qty.addItem("d³κ/ds³", userData=3)
+		# Spoken-language labels for clarity
+		self.combo_curv_qty.addItem("Curvature", userData=0)
+		self.combo_curv_qty.addItem("Rate of change of curvature (dk/ds)", userData=1)
+		self.combo_curv_qty.addItem("Curvature acceleration (d2k/ds2)", userData=2)
+		self.combo_curv_qty.addItem("Third derivative of curvature (d3k/ds3)", userData=3)
 		self.combo_curv_qty.setCurrentIndex(0)
 		self.combo_curv_qty.currentIndexChanged.connect(self._refresh_curvature_comb)
 		row_comb.addWidget(self.combo_curv_qty)
@@ -1205,7 +1206,9 @@ class MainWindow(QMainWindow):
 		density = int(self.spin_curv_density.value()) if hasattr(self, 'spin_curv_density') else 120
 		qty = 0
 		try:
-			qty = int(self.combo_curv_qty.currentData()) if self.combo_curv_qty is not None else 0
+			if self.combo_curv_qty is not None:
+				data = self.combo_curv_qty.currentData()
+				qty = int(data) if data is not None else int(self.combo_curv_qty.currentIndex())
 		except Exception:
 			qty = 0
 		for which, curve in curves:
