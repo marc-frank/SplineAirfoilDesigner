@@ -1177,6 +1177,12 @@ class MainWindow(QMainWindow):
 		else:
 			# (re)draw comb for last known curves (final if available else live)
 			self._refresh_curvature_comb()
+			# Also connect selection change if not already connected (idempotent)
+			try:
+				self.combo_curv_qty.currentIndexChanged.disconnect(self._refresh_curvature_comb)
+			except Exception:
+				pass
+			self.combo_curv_qty.currentIndexChanged.connect(self._refresh_curvature_comb)
 
 	def _refresh_curvature_comb(self):
 		# Called when scale changes or visibility toggled; uses available curve objects.
@@ -1204,11 +1210,9 @@ class MainWindow(QMainWindow):
 				setattr(self, attr, None)
 		scale = float(self.spin_curv_scale.value()) if hasattr(self, 'spin_curv_scale') else 0.05
 		density = int(self.spin_curv_density.value()) if hasattr(self, 'spin_curv_density') else 120
-		qty = 0
+		# Derivative order: 0=Curvature, 1=Gradient, 2=Acceleration, 3=Jerk
 		try:
-			if self.combo_curv_qty is not None:
-				data = self.combo_curv_qty.currentData()
-				qty = int(data) if data is not None else int(self.combo_curv_qty.currentIndex())
+			qty = int(self.combo_curv_qty.currentIndex()) if self.combo_curv_qty is not None else 0
 		except Exception:
 			qty = 0
 		for which, curve in curves:
