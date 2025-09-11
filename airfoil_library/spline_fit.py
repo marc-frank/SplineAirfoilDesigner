@@ -858,7 +858,6 @@ class MainWindow(QMainWindow):
 		self.curvature_comb_item_lower = None
 		self.curvature_comb_tips_item_upper = None
 		self.curvature_comb_tips_item_lower = None
-		self.combo_curv_qty = None  # selector for curvature derivatives
 		self._last_live_curve_upper = None
 		self._last_live_curve_lower = None
 		# optimizer ui state
@@ -870,6 +869,9 @@ class MainWindow(QMainWindow):
 		self._early_stop_interactive = False
 		# error metric key
 		self._error_metric_key = "avg_point"
+
+		# UI elements that are created in _build_ui
+		self.combo_curv_qty = None
 
 	def _on_optimizer_changed(self, index):
 		self._optimizer_key = self.combo_opt.currentData() or "de"
