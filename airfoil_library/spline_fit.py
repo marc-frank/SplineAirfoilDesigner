@@ -870,8 +870,7 @@ class MainWindow(QMainWindow):
 		# error metric key
 		self._error_metric_key = "avg_point"
 
-		# UI elements that are created in _build_ui
-		self.combo_curv_qty = None
+		# UI elements are created in _build_ui; don't overwrite them here
 
 	def _on_optimizer_changed(self, index):
 		self._optimizer_key = self.combo_opt.currentData() or "de"
@@ -1169,8 +1168,11 @@ class MainWindow(QMainWindow):
 	def _update_curvature_comb_visibility(self):
 		show = self.check_curv.isChecked() if hasattr(self, 'check_curv') else False
 		if not show:
-			# remove existing items
-			for attr in ["curvature_comb_item_upper", "curvature_comb_item_lower"]:
+			# remove existing items (lines and tips)
+			for attr in [
+				"curvature_comb_item_upper", "curvature_comb_item_lower",
+				"curvature_comb_tips_item_upper", "curvature_comb_tips_item_lower",
+			]:
 				item = getattr(self, attr, None)
 				if item is not None:
 					try: self.plot.removeItem(item)
@@ -1180,11 +1182,12 @@ class MainWindow(QMainWindow):
 			# (re)draw comb for last known curves (final if available else live)
 			self._refresh_curvature_comb()
 			# Also connect selection change if not already connected (idempotent)
-			try:
-				self.combo_curv_qty.currentIndexChanged.disconnect(self._refresh_curvature_comb)
-			except Exception:
-				pass
-			self.combo_curv_qty.currentIndexChanged.connect(self._refresh_curvature_comb)
+			if getattr(self, 'combo_curv_qty', None) is not None:
+				try:
+					self.combo_curv_qty.currentIndexChanged.disconnect(self._refresh_curvature_comb)
+				except Exception:
+					pass
+				self.combo_curv_qty.currentIndexChanged.connect(self._refresh_curvature_comb)
 
 	def _refresh_curvature_comb(self):
 		# Called when scale changes or visibility toggled; uses available curve objects.
