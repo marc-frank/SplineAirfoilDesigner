@@ -16,7 +16,7 @@ from PyQt6.QtWidgets import (
 	QHBoxLayout,
 	QSpinBox,
 	QDoubleSpinBox,
-	QComboBox,  # added
+		QComboBox,  # added
 	QCheckBox,  # added
 )
 from airfoil_parser import parse_airfoil_data, export_airfoil_data, export_spline_data
@@ -858,6 +858,7 @@ class MainWindow(QMainWindow):
 		self.curvature_comb_item_lower = None
 		self.curvature_comb_tips_item_upper = None
 		self.curvature_comb_tips_item_lower = None
+		self.combo_curv_qty = None  # selector for curvature derivatives
 		self._last_live_curve_upper = None
 		self._last_live_curve_lower = None
 		# optimizer ui state
@@ -1006,6 +1007,16 @@ class MainWindow(QMainWindow):
 		self.check_curv.setChecked(False)
 		self.check_curv.stateChanged.connect(self._update_curvature_comb_visibility)
 		row_comb.addWidget(self.check_curv)
+		# quantity selector: kappa, dk/ds, d2k/ds2, d3k/ds3
+		row_comb.addWidget(QLabel("Show", left_panel))
+		self.combo_curv_qty = QComboBox(left_panel)
+		self.combo_curv_qty.addItem("κ", userData=0)
+		self.combo_curv_qty.addItem("dκ/ds", userData=1)
+		self.combo_curv_qty.addItem("d²κ/ds²", userData=2)
+		self.combo_curv_qty.addItem("d³κ/ds³", userData=3)
+		self.combo_curv_qty.setCurrentIndex(0)
+		self.combo_curv_qty.currentIndexChanged.connect(self._refresh_curvature_comb)
+		row_comb.addWidget(self.combo_curv_qty)
 		self.spin_curv_scale = QDoubleSpinBox(left_panel)
 		self.spin_curv_scale.setRange(0.0, 1000.0)
 		self.spin_curv_scale.setDecimals(4)
@@ -1192,6 +1203,11 @@ class MainWindow(QMainWindow):
 				setattr(self, attr, None)
 		scale = float(self.spin_curv_scale.value()) if hasattr(self, 'spin_curv_scale') else 0.05
 		density = int(self.spin_curv_density.value()) if hasattr(self, 'spin_curv_density') else 120
+		qty = 0
+		try:
+			qty = int(self.combo_curv_qty.currentData()) if self.combo_curv_qty is not None else 0
+		except Exception:
+			qty = 0
 		for which, curve in curves:
 			try:
 				# sample 'density' points
@@ -1199,14 +1215,53 @@ class MainWindow(QMainWindow):
 				ts = np.linspace(0.0, 1.0, density)
 				xv, yv, d1x, d1y, d2x, d2y = self._compute_curve_derivatives(curve, ts)
 				kappa = self._compute_curvature(d1x, d1y, d2x, d2y)
-				# normal direction (original): rotate tangent (-y', x'); we will draw comb on opposite side -> invert
+				# arc-length parameter s(t) via trapezoidal integration of speed
+				spd = np.hypot(d1x, d1y)
+				dt = float(ts[1] - ts[0]) if len(ts) > 1 else 1.0
+				ds = np.empty_like(spd)
+				ds[0] = 0.0
+				if len(spd) > 1:
+					seg = 0.5 * (spd[1:] + spd[:-1]) * dt
+					# ensure non-negative
+					seg = np.maximum(seg, 0.0)
+					ds[1:] = seg
+				s = np.cumsum(ds)
+				# guard strictly increasing s for numerical derivatives
+				if len(s) >= 2:
+					# add tiny epsilon where plateaus occur
+					mask = (np.diff(s) <= 1e-14)
+					if np.any(mask):
+						# spread a tiny ramp over zeros to avoid identical spacing
+						fix = np.maximum(np.diff(s), 0.0)
+						fix[mask] = 1e-12
+						s[1:] = s[0] + np.cumsum(fix)
+
+				# compute quantity along s
+				val = kappa
+				try:
+					if qty >= 1:
+						val = np.gradient(kappa, s, edge_order=2)
+					if qty >= 2:
+						val = np.gradient(val, s, edge_order=2)
+					if qty >= 3:
+						val = np.gradient(val, s, edge_order=2)
+				except Exception:
+					# fallback: simple uniform-grid gradients if s misbehaves
+					if qty >= 1:
+						val = np.gradient(kappa, edge_order=2)
+					if qty >= 2:
+						val = np.gradient(val, edge_order=2)
+					if qty >= 3:
+						val = np.gradient(val, edge_order=2)
+
+				# normal direction from tangent
 				mag = np.hypot(d1x, d1y)
 				with np.errstate(divide='ignore', invalid='ignore'):
-					nx = np.where(mag > 1e-12, d1y / mag, 0.0)  # flipped sign
+					nx = np.where(mag > 1e-12, d1y / mag, 0.0)
 					ny = np.where(mag > 1e-12, -d1x / mag, 0.0)
-				# curvature offset (tip points)
-				cx = xv + nx * kappa * scale
-				cy = yv + ny * kappa * scale
+				# offset tips
+				cx = xv + nx * val * scale
+				cy = yv + ny * val * scale
 				# Build comb segments with NaN separators
 				seg_x = []
 				seg_y = []
