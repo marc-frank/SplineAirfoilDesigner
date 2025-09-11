@@ -1247,11 +1247,17 @@ class MainWindow(QMainWindow):
 				val = kappa
 				try:
 					if qty >= 1:
-						val = np.gradient(kappa, s, edge_order=2)
+						# dk/ds
+						dk_ds = np.gradient(kappa, s, edge_order=2)
+						val = dk_ds
 					if qty >= 2:
-						val = np.gradient(val, s, edge_order=2)
+						# d2k/ds2
+						d2k_ds2 = np.gradient(dk_ds, s, edge_order=2)
+						val = d2k_ds2
 					if qty >= 3:
-						val = np.gradient(val, s, edge_order=2)
+						# d3k/ds3
+						d3k_ds3 = np.gradient(d2k_ds2, s, edge_order=2)
+						val = d3k_ds3
 				except Exception:
 					# fallback: simple uniform-grid gradients if s misbehaves
 					if qty >= 1:
