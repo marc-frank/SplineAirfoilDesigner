@@ -2167,4 +2167,33 @@ def _fairness_regularizer(ctrl_u, ctrl_l, curve_u, curve_l, weights_tuple):
     reg += w_curv   * 0.5 * (curv_u + curv_l)
     reg += w_grad   * 0.5 * (grad_u + grad_l)
     return float(reg)
-# ...existing code...
+
+if __name__ == "__main__":
+	# Optional CLI override for bbox scale: --bbox-scale <float> or --bbox-scale=<float>
+	_bbox_override = None
+	try:
+		_args = sys.argv[1:]
+		for i, tok in enumerate(_args):
+			if tok == "--bbox-scale" and i + 1 < len(_args):
+				try:
+					_bbox_override = float(_args[i + 1])
+				except Exception:
+					pass
+			elif tok.startswith("--bbox-scale="):
+				try:
+					_bbox_override = float(tok.split("=", 1)[1])
+				except Exception:
+					pass
+	except Exception:
+		pass
+
+	app = QApplication(sys.argv)
+	win = MainWindow()
+	try:
+		if _bbox_override is not None and hasattr(win, "spin_bbox_scale"):
+			win.spin_bbox_scale.setValue(float(_bbox_override))
+	except Exception:
+		pass
+	win.resize(1000, 600)
+	win.show()
+	sys.exit(app.exec())
