@@ -2072,32 +2072,99 @@ class MainWindow(QMainWindow):
 			self.statusBar().showMessage(msg)
 		self._set_fitting_ui(False)
 
-if __name__ == "__main__":
-	# Optional CLI override for bbox scale: --bbox-scale <float> or --bbox-scale=<float>
-	_bbox_override = None
-	try:
-		_args = sys.argv[1:]
-		for i, tok in enumerate(_args):
-			if tok == "--bbox-scale" and i + 1 < len(_args):
-				try:
-					_bbox_override = float(_args[i + 1])
-				except Exception:
-					pass
-			elif tok.startswith("--bbox-scale="):
-				try:
-					_bbox_override = float(tok.split("=", 1)[1])
-				except Exception:
-					pass
-	except Exception:
-		pass
+# --- Fairness regularization helpers (GUI-controlled weights) ---
+def _ctrl_polygon_metrics(ctrlpts):
+    """Return dict of control-polygon metrics: lenvar, short, bend, end_handle."""
+    arr = np.asarray(ctrlpts, dtype=float)
+    out = {"lenvar": 0.0, "short": 0.0, "bend": 0.0, "end_handle": 0.0}
+    if arr.shape[0] < 2:
+        return out
+    # Edge lengths
+    diff = arr[1:] - arr[:-1]
+    L = np.hypot(diff[:, 0], diff[:, 1])
+    if L.size == 0:
+        return out
+    Lm = float(np.mean(L)) if np.isfinite(np.mean(L)) and np.mean(L) > 1e-12 else 1.0
+    # Even spacing: variance normalized by mean^2
+    out["lenvar"] = float(np.var(L) / (Lm * Lm + 1e-18))
+    # Anti-bunching: penalize edges shorter than 0.5*mean (quadratic)
+    r = L / Lm
+    out["short"] = float(np.mean(np.maximum(0.0, 0.5 - r) ** 2))
+    # Second difference (fairness of control polygon)
+    if arr.shape[0] >= 3:
+        d2 = arr[:-2] - 2.0 * arr[1:-1] + arr[2:]
+        out["bend"] = float(np.sum(d2[:, 0] ** 2 + d2[:, 1] ** 2) / max(1, (arr.shape[0] - 2)))
+    # End handle length (last segment)
+    out["end_handle"] = float(np.hypot(*(arr[-1] - arr[-2])))
+    return out
 
-	app = QApplication(sys.argv)
-	win = MainWindow()
-	try:
-		if _bbox_override is not None and hasattr(win, "spin_bbox_scale"):
-			win.spin_bbox_scale.setValue(float(_bbox_override))
-	except Exception:
-		pass
-	win.resize(1000, 600)
-	win.show()
-	sys.exit(app.exec())
+def _curve_energy_terms(curve, samples=120):
+    """Return dict: curv2, grad2 measured along the curve (approx, dimensionless after scaling outside)."""
+    ts = np.linspace(0.0, 1.0, max(5, int(samples)))
+    try:
+        sx = curve._sx; sy = curve._sy
+        d1x = sx.derivative(1)(ts); d1y = sy.derivative(1)(ts)
+        d2x = sx.derivative(2)(ts); d2y = sy.derivative(2)(ts)
+        # curvature
+        num = d1x * d2y - d1y * d2x
+        den = (d1x * d1x + d1y * d1y) ** 1.5
+        with np.errstate(divide='ignore', invalid='ignore'):
+            kappa = np.where(den > 1e-18, num / den, 0.0)
+        # arc-length s
+        speed = np.hypot(d1x, d1y)
+        dt = float(ts[1] - ts[0]) if len(ts) > 1 else 1.0
+        seg = 0.5 * (speed[1:] + speed[:-1]) * dt if len(speed) > 1 else np.array([0.0])
+        s = np.concatenate([[0.0], np.cumsum(np.maximum(seg, 0.0))])
+        curv2 = float(np.mean(kappa * kappa))
+        if len(s) >= 3:
+            dkds = np.gradient(kappa, s, edge_order=2)
+            grad2 = float(np.mean(dkds * dkds))
+        else:
+            grad2 = 0.0
+        return {"curv2": curv2, "grad2": grad2}
+    except Exception:
+        return {"curv2": 0.0, "grad2": 0.0}
+
+def _fairness_regularizer(ctrl_u, ctrl_l, curve_u, curve_l, weights_tuple):
+    """Combine fairness terms with GUI weights.
+    weights_tuple = (w_lenvar, w_bend, w_short, w_tangent, w_curv, w_grad)
+    """
+    if not weights_tuple:
+        return 0.0
+    w_lenvar, w_bend, w_short, w_tangent, w_curv, w_grad = [float(x) for x in weights_tuple]
+
+    if (w_lenvar + w_bend + w_short + w_tangent + w_curv + w_grad) <= 0.0:
+        return 0.0
+
+    # Scale from combined bbox to make terms roughly dimensionless
+    all_pts = np.asarray(ctrl_u + ctrl_l, dtype=float)
+    if all_pts.size == 0:
+        return 0.0
+    xspan = float(all_pts[:, 0].max() - all_pts[:, 0].min())
+    yspan = float(all_pts[:, 1].max() - all_pts[:, 1].min())
+    scale = max(xspan, yspan, 1e-6)
+
+    mu = _ctrl_polygon_metrics(ctrl_u)
+    ml = _ctrl_polygon_metrics(ctrl_l)
+    ce_u = _curve_energy_terms(curve_u)
+    ce_l = _curve_energy_terms(curve_l)
+
+    # Normalize polygon 'bend' by scale^2; handle length by scale; curvature energies by scale powers
+    bend_u = mu["bend"] / (scale * scale)
+    bend_l = ml["bend"] / (scale * scale)
+    end_u = mu["end_handle"] / scale
+    end_l = ml["end_handle"] / scale
+    curv_u = ce_u["curv2"] * (scale * scale)
+    curv_l = ce_l["curv2"] * (scale * scale)
+    grad_u = ce_u["grad2"] * (scale ** 4)
+    grad_l = ce_l["grad2"] * (scale ** 4)
+
+    reg = 0.0
+    reg += w_lenvar * 0.5 * (mu["lenvar"] + ml["lenvar"])
+    reg += w_short  * 0.5 * (mu["short"]  + ml["short"])
+    reg += w_bend   * 0.5 * (bend_u + bend_l)
+    reg += w_tangent* 0.5 * (end_u + end_l)
+    reg += w_curv   * 0.5 * (curv_u + curv_l)
+    reg += w_grad   * 0.5 * (grad_u + grad_l)
+    return float(reg)
+# ...existing code...
