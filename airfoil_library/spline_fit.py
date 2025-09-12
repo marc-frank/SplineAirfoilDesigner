@@ -699,15 +699,17 @@ def _ctrlpts_from_vars(mode, flat_vars, up_coords, lo_coords, degree, n_ctrl):
 	return ctrl_u, ctrl_l
 
 def _objective_two_splines(
-	flat_vars,
-	up_coords,
-	lo_coords,
-	t_up,
-	t_lo,
-	degree,
-	n_ctrl,
-	mode,
-	metric="avg_point",
+    flat_vars,
+    up_coords,
+    lo_coords,
+    t_up,
+    t_lo,
+    degree,
+    n_ctrl,
+    mode,
+    metric="avg_point",
+    # NEW: GUI-provided fairness weights tuple (w_lenvar, w_bend, w_short, w_tangent, w_curv, w_grad)
+    reg_weights=None,
 ):
 	"""Scalar objective used by the optimizer.
 
@@ -725,20 +727,18 @@ def _objective_two_splines(
 		up_arr = np.asarray(up_coords, dtype=float)
 		lo_arr = np.asarray(lo_coords, dtype=float)
 
+		# --- compute data-fit error into data_err (no early returns) ---
+		data_err = 1e6
 		if metric in ("orthogonal", "orthogonal_local"):
-			# Parallel projection distances using our multiprocessing pool.
 			local = (metric == "orthogonal_local")
-			# Pre-extract spline internals (knot vector and coefficients) to ship minimal data.
 			knot_u = curve_u.knotvector; knot_l = curve_l.knotvector
 			cx_u = np.asarray([p[0] for p in curve_u.ctrlpts], dtype=float)
 			cy_u = np.asarray([p[1] for p in curve_u.ctrlpts], dtype=float)
 			cx_l = np.asarray([p[0] for p in curve_l.ctrlpts], dtype=float)
 			cy_l = np.asarray([p[1] for p in curve_l.ctrlpts], dtype=float)
 			deg = int(curve_u.degree)
-			# Build task argument list.
 			args_u = []
 			if local:
-				# Local brackets based on neighboring chord parameters.
 				t_params_u = np.asarray(t_up, dtype=float)
 				N = len(up_arr)
 				for i, (px, py) in enumerate(up_arr):
@@ -790,29 +790,35 @@ def _objective_two_splines(
 				# Map in two batches to overlap some scheduling latency (could also concatenate).
 				res_u = pool.map(_orth_point_distance_task, args_u)
 				res_l = pool.map(_orth_point_distance_task, args_l)
-				if (not res_u) or (not res_l):
-					return 1e6
-				if any((not math.isfinite(r)) for r in res_u + res_l):
-					return 1e6
-				du = float(sum(res_u) / len(res_u))
-				dl = float(sum(res_l) / len(res_l))
-				return (du + dl) * 0.5
+				if (not res_u) or (not res_l) or any((not math.isfinite(r)) for r in res_u + res_l):
+					data_err = 1e6
+				else:
+					du = float(sum(res_u) / len(res_u))
+					dl = float(sum(res_l) / len(res_l))
+					data_err = (du + dl) * 0.5
 			except Exception:
-				return 1e6
+				data_err = 1e6
+		else:
+			# Default: average parametric pointwise distance
+			tu = np.asarray(t_up, dtype=float)
+			tl = np.asarray(t_lo, dtype=float)
+			sux, suy = curve_u.evaluate_vector(tu)
+			slx, sly = curve_l.evaluate_vector(tl)
+			err_u = np.hypot(sux - up_arr[:, 0], suy - up_arr[:, 1])
+			err_l = np.hypot(slx - lo_arr[:, 0], sly - lo_arr[:, 1])
+			n_tot = int(up_arr.shape[0] + lo_arr.shape[0])
+			total_sum = float(np.sum(err_u) + np.sum(err_l))
+			data_err = total_sum / float(n_tot) if (np.isfinite(total_sum) and n_tot > 0) else 1e6
 
-		# Default: average parametric pointwise distance
-		# Evaluate splines at given parameters (use provided chord parameters)
-		tu = np.asarray(t_up, dtype=float)
-		tl = np.asarray(t_lo, dtype=float)
-		sux, suy = curve_u.evaluate_vector(tu)
-		slx, sly = curve_l.evaluate_vector(tl)
-		err_u = np.hypot(sux - up_arr[:, 0], suy - up_arr[:, 1])
-		err_l = np.hypot(slx - lo_arr[:, 0], sly - lo_arr[:, 1])
-		n_tot = int(up_arr.shape[0] + lo_arr.shape[0])
-		total_sum = float(np.sum(err_u) + np.sum(err_l))
-		if (not np.isfinite(total_sum)) or (n_tot <= 0):
-			return 1e6
-		return total_sum / float(n_tot)
+		# --- Add fairness regularization from GUI weights ---
+		reg = 0.0
+		try:
+			if reg_weights is not None:
+				reg = _fairness_regularizer(ctrl_u, ctrl_l, curve_u, curve_l, reg_weights)
+		except Exception:
+			reg = 0.0
+
+		return float(data_err) + float(reg)
 	except Exception:
 		return 1e6
 
