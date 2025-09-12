@@ -1042,395 +1042,46 @@ class MainWindow(QMainWindow):
 		row_comb.addWidget(self.spin_curv_density)
 		left_layout.addLayout(row_comb)
 
-		# Seed selector (-1 = random)
-		row_seed = QHBoxLayout()
-		row_seed.addWidget(QLabel("Seed:", left_panel))
-		self.spin_seed = QSpinBox(left_panel)
-		self.spin_seed.setRange(-1, 2**31 - 1)
-		self.spin_seed.setValue(-1)
-		row_seed.addWidget(self.spin_seed)
-		left_layout.addLayout(row_seed)
+		# Fairness (regularization) controls
+		left_layout.addWidget(QLabel("Fairness regularization", left_panel))
+		self.check_fair = QCheckBox("Enable fairness", left_panel)
+		self.check_fair.setChecked(False)
+		left_layout.addWidget(self.check_fair)
 
-		# Max iterations
-		row_maxiter = QHBoxLayout()
-		row_maxiter.addWidget(QLabel("Max iterations:", left_panel))
-		self.spin_maxiter = QSpinBox(left_panel)
-		self.spin_maxiter.setRange(10, 1000000000)
-		self.spin_maxiter.setValue(10000)
-		row_maxiter.addWidget(self.spin_maxiter)
-		left_layout.addLayout(row_maxiter)
+		def _add_weight_row(label_txt, attr_name, default_val):
+			row = QHBoxLayout()
+			row.addWidget(QLabel(label_txt, left_panel))
+			spin = QDoubleSpinBox(left_panel)
+			spin.setRange(0.0, 1.0)
+			spin.setDecimals(4)
+			spin.setSingleStep(0.001)
+			spin.setValue(default_val)
+			setattr(self, attr_name, spin)
+			row.addWidget(spin)
+			left_layout.addLayout(row)
 
-		# BBox expansion scale
-		row_bbox = QHBoxLayout()
-		row_bbox.addWidget(QLabel("BBox scale:", left_panel))
-		self.spin_bbox_scale = QDoubleSpinBox(left_panel)
-		self.spin_bbox_scale.setRange(1.0, 100.0)
-		self.spin_bbox_scale.setDecimals(2)
-		self.spin_bbox_scale.setSingleStep(0.1)
-		self.spin_bbox_scale.setValue(3.0)
-		row_bbox.addWidget(self.spin_bbox_scale)
-		left_layout.addLayout(row_bbox)
-
-		# Fit button
-		self.fit_btn = QPushButton("Fit Spline", left_panel)
-		self.fit_btn.clicked.connect(self._fit_spline)
-		left_layout.addWidget(self.fit_btn)
-
-		# Cancel button
-		self.cancel_btn = QPushButton("Cancel", left_panel)
-		self.cancel_btn.setEnabled(False)
-		self.cancel_btn.clicked.connect(self._cancel_fit)
-		left_layout.addWidget(self.cancel_btn)
-
-		left_layout.addStretch()
-
-		# Right: two stacked plots (airfoil + live loss)
-		right_panel = QWidget(self)
-		right_layout = QVBoxLayout(right_panel)
-
-		# FIX: parent plot widgets to the right_panel for proper sizing inside the splitter
-		self.plot = pg.PlotWidget(parent=right_panel)
-		self.plot.showGrid(x=True, y=True, alpha=0.25)
-		self.plot.getPlotItem().setAspectLocked(True, ratio=1)
-		self.plot.setLabel("bottom", "x")
-		self.plot.setLabel("left", "y")
-		right_layout.addWidget(self.plot, stretch=3)
-
-		self.loss_plot = pg.PlotWidget(parent=right_panel)
-		self.loss_plot.showGrid(x=True, y=True, alpha=0.25)
-		self.loss_plot.setLabel("bottom", "Iterations")
-		self.loss_plot.setLabel("left", "Error")
-		self.loss_plot.getPlotItem().setLogMode(x=False, y=True)
-		# initialize empty loss series (will be re-created on reset too)
-		self.loss_curve = self.loss_plot.plot([], [], pen=None, symbol='o', symbolSize=5, symbolBrush=(100, 200, 255), symbolPen=None)
-		right_layout.addWidget(self.loss_plot, stretch=2)
-
-		splitter.addWidget(left_panel)
-		splitter.addWidget(right_panel)
-		# Improve initial sizing and avoid accidental collapse of the left panel
-		left_panel.setMinimumWidth(260)
-		splitter.setCollapsible(0, False)
-		splitter.setCollapsible(1, False)
-		splitter.setStretchFactor(0, 0)
-		splitter.setStretchFactor(1, 1)
-		splitter.setSizes([320, 800])
-
-		self.setCentralWidget(splitter)
-		self.statusBar().showMessage("Ready")
-
-		# Keep the control-points minimum coherent with degree and continuity
-		self.spin_degree.valueChanged.connect(self._update_ctrl_minimum)
-		self.combo_cont.currentIndexChanged.connect(self._update_ctrl_minimum)
-		self._update_ctrl_minimum()
-
-		# Persist and restore bbox scale setting
-		self._settings = None
+		_add_weight_row("Even spacing (lenvar):", "spin_w_lenvar", 0.00)
+		_add_weight_row("Polygon fairness (bend):", "spin_w_bend", 0.00)
+		_add_weight_row("Anti-bunching (short):", "spin_w_short", 0.00)
+		_add_weight_row("LE handle (tangent):", "spin_w_tangent", 0.00)
+		_add_weight_row("Curvature^2 (curv):", "spin_w_curv", 0.00)
+		_add_weight_row("Grad(k)^2 (wiggle):", "spin_w_grad", 0.00)
+# ...existing code...
+	def _get_reg_weights(self):
+		"""Return a tuple of GUI weights or all zeros if fairness disabled."""
 		try:
-			self._settings = QSettings("MSFra", "AirfoilSplineFitter")
-			if hasattr(self, "spin_bbox_scale"):
-				val = self._settings.value("bbox_scale", 3.0, type=float)
-				if val is not None:
-					self.spin_bbox_scale.setValue(float(val))
-				self.spin_bbox_scale.valueChanged.connect(self._on_bbox_scale_changed)
+			if hasattr(self, "check_fair") and self.check_fair.isChecked():
+				return (
+					float(self.spin_w_lenvar.value()) if hasattr(self, "spin_w_lenvar") else 0.0,
+					float(self.spin_w_bend.value()) if hasattr(self, "spin_w_bend") else 0.0,
+					float(self.spin_w_short.value()) if hasattr(self, "spin_w_short") else 0.0,
+					float(self.spin_w_tangent.value()) if hasattr(self, "spin_w_tangent") else 0.0,
+					float(self.spin_w_curv.value()) if hasattr(self, "spin_w_curv") else 0.0,
+					float(self.spin_w_grad.value()) if hasattr(self, "spin_w_grad") else 0.0,
+				)
 		except Exception:
 			pass
-
-	def _on_bbox_scale_changed(self, val: float):
-		try:
-			if getattr(self, "_settings", None) is not None:
-				self._settings.setValue("bbox_scale", float(val))
-		except Exception:
-			pass
-
-	def _compute_curve_derivatives(self, curve: _Curve2D, t: np.ndarray):
-		"""Return x,y and first & second derivatives for curvature computation.
-		We evaluate derivative splines by constructing derivative BSplines from the original coefficients.
-		"""
-		try:
-			p = curve.degree
-			# SciPy BSpline derivative convenience: the .derivative() method returns new BSpline
-			sx = curve._sx
-			sy = curve._sy
-			d1x = sx.derivative(1)(t)
-			d1y = sy.derivative(1)(t)
-			d2x = sx.derivative(2)(t)
-			d2y = sy.derivative(2)(t)
-			xv, yv = sx(t), sy(t)
-			return xv, yv, d1x, d1y, d2x, d2y
-		except Exception:
-			# Fallback zeros if derivative fails
-			t = np.asarray(t, dtype=float)
-			z = np.zeros_like(t)
-			return z, z, z, z, z, z
-
-	def _compute_curvature(self, d1x, d1y, d2x, d2y):
-		# kappa = (x'y'' - y'x'') / ( (x'^2 + y'^2)^(3/2) )
-		num = d1x * d2y - d1y * d2x
-		den = (d1x * d1x + d1y * d1y) ** 1.5
-		with np.errstate(divide='ignore', invalid='ignore'):
-			kappa = np.where(den > 1e-12, num / den, 0.0)
-		return kappa
-
-	def _update_curvature_comb_visibility(self):
-		show = self.check_curv.isChecked() if hasattr(self, 'check_curv') else False
-		if not show:
-			# remove existing items (lines and tips)
-			for attr in [
-				"curvature_comb_item_upper", "curvature_comb_item_lower",
-				"curvature_comb_tips_item_upper", "curvature_comb_tips_item_lower",
-			]:
-				item = getattr(self, attr, None)
-				if item is not None:
-					try: self.plot.removeItem(item)
-					except Exception: pass
-					setattr(self, attr, None)
-		else:
-			# (re)draw comb for last known curves (final if available else live)
-			self._refresh_curvature_comb()
-			# Also connect selection change if not already connected (idempotent)
-			if getattr(self, 'combo_curv_qty', None) is not None:
-				try:
-					self.combo_curv_qty.currentIndexChanged.disconnect(self._refresh_curvature_comb)
-				except Exception:
-					pass
-				self.combo_curv_qty.currentIndexChanged.connect(self._refresh_curvature_comb)
-
-	def _refresh_curvature_comb(self):
-		# Called when scale changes or visibility toggled; uses available curve objects.
-		if not hasattr(self, 'check_curv') or not self.check_curv.isChecked():
-			return
-		# Determine source curves: prefer final, else last live
-		curves = []
-		if self.final_ctrl_upper is not None and self.final_ctrl_lower is not None and self.final_degree is not None:
-			try:
-				cu = _build_curve(self.final_degree, self.final_ctrl_upper)
-				cl = _build_curve(self.final_degree, self.final_ctrl_lower)
-				curves = [("upper", cu), ("lower", cl)]
-			except Exception:
-				curves = []
-		elif self._last_live_curve_upper is not None and self._last_live_curve_lower is not None:
-			curves = [("upper", self._last_live_curve_upper), ("lower", self._last_live_curve_lower)]
-		if not curves:
-			return
-		# Remove old items first
-		for attr in ["curvature_comb_item_upper", "curvature_comb_item_lower", "curvature_comb_tips_item_upper", "curvature_comb_tips_item_lower"]:
-			item = getattr(self, attr, None)
-			if item is not None:
-				try: self.plot.removeItem(item)
-				except Exception: pass
-				setattr(self, attr, None)
-		scale = float(self.spin_curv_scale.value()) if hasattr(self, 'spin_curv_scale') else 0.05
-		density = int(self.spin_curv_density.value()) if hasattr(self, 'spin_curv_density') else 120
-		# Derivative order: 0=Curvature, 1=Gradient, 2=Acceleration, 3=Jerk
-		try:
-			qty = int(self.combo_curv_qty.currentIndex()) if self.combo_curv_qty is not None else 0
-		except Exception:
-			qty = 0
-		for which, curve in curves:
-			try:
-				# sample 'density' points
-				density = max(5, density)
-				ts = np.linspace(0.0, 1.0, density)
-				xv, yv, d1x, d1y, d2x, d2y = self._compute_curve_derivatives(curve, ts)
-				kappa = self._compute_curvature(d1x, d1y, d2x, d2y)
-				# arc-length parameter s(t) via trapezoidal integration of speed
-				spd = np.hypot(d1x, d1y)
-				dt = float(ts[1] - ts[0]) if len(ts) > 1 else 1.0
-				ds = np.empty_like(spd)
-				ds[0] = 0.0
-				if len(spd) > 1:
-					seg = 0.5 * (spd[1:] + spd[:-1]) * dt
-					# ensure non-negative
-					seg = np.maximum(seg, 0.0)
-					ds[1:] = seg
-				s = np.cumsum(ds)
-				# guard strictly increasing s for numerical derivatives
-				if len(s) >= 2:
-					# add tiny epsilon where plateaus occur
-					mask = (np.diff(s) <= 1e-14)
-					if np.any(mask):
-						# spread a tiny ramp over zeros to avoid identical spacing
-						fix = np.maximum(np.diff(s), 0.0)
-						fix[mask] = 1e-12
-						s[1:] = s[0] + np.cumsum(fix)
-
-				# compute quantity along s
-				val = kappa
-				try:
-					if qty >= 1:
-						# dk/ds
-						dk_ds = np.gradient(kappa, s, edge_order=2)
-						val = dk_ds
-					if qty >= 2:
-						# d2k/ds2
-						d2k_ds2 = np.gradient(dk_ds, s, edge_order=2)
-						val = d2k_ds2
-					if qty >= 3:
-						# d3k/ds3
-						d3k_ds3 = np.gradient(d2k_ds2, s, edge_order=2)
-						val = d3k_ds3
-				except Exception:
-					# fallback: simple uniform-grid gradients if s misbehaves
-					if qty >= 1:
-						val = np.gradient(kappa, edge_order=2)
-					if qty >= 2:
-						val = np.gradient(val, edge_order=2)
-					if qty >= 3:
-						val = np.gradient(val, edge_order=2)
-
-				# normal direction from tangent
-				mag = np.hypot(d1x, d1y)
-				with np.errstate(divide='ignore', invalid='ignore'):
-					nx = np.where(mag > 1e-12, d1y / mag, 0.0)
-					ny = np.where(mag > 1e-12, -d1x / mag, 0.0)
-				# offset tips
-				cx = xv + nx * val * scale
-				cy = yv + ny * val * scale
-				# Build comb segments with NaN separators
-				seg_x = []
-				seg_y = []
-				for x0, y0, x1, y1 in zip(xv, yv, cx, cy):
-					seg_x.extend([x0, x1, np.nan])
-					seg_y.extend([y0, y1, np.nan])
-				pen = pg.mkPen(color=(200, 0, 200) if which == 'upper' else (0, 120, 255), width=1)
-				item = self.plot.plot(seg_x, seg_y, pen=pen)
-				setattr(self, f"curvature_comb_item_{which}", item)
-				# connect tips with polyline
-				pen_tips = pg.mkPen(color=(130, 0, 130) if which == 'upper' else (0, 70, 180), width=1, style=Qt.PenStyle.DashLine)
-				tips_item = self.plot.plot(cx, cy, pen=pen_tips)
-				setattr(self, f"curvature_comb_tips_item_{which}", tips_item)
-			except Exception:
-				pass
-
-	def _set_fitting_ui(self, fitting: bool):
-		self._is_fitting = fitting
-		self.fit_btn.setEnabled(not fitting)
-		self.cancel_btn.setEnabled(fitting)
-		self.open_btn.setEnabled(not fitting)
-		self.spin_degree.setEnabled(not fitting)
-		self.spin_ctrl.setEnabled(not fitting)
-		self.combo_cont.setEnabled(not fitting)
-		self.combo_opt.setEnabled(not fitting)
-		# Disable batch controls as well
-		if hasattr(self, "src_btn"):
-			self.src_btn.setEnabled(not fitting)
-		if hasattr(self, "dst_btn"):
-			self.dst_btn.setEnabled(not fitting)
-		if hasattr(self, "batch_btn"):
-			self.batch_btn.setEnabled(not fitting)
-		if hasattr(self, "check_live"):
-			self.check_live.setEnabled(not fitting)
-		# Disable save while fitting; re-enable only if we have a final fit afterwards
-		if hasattr(self, "save_btn"):
-			self.save_btn.setEnabled(False if fitting else (self.final_ctrl_upper is not None))
-		if hasattr(self, "save_spline_btn"):
-			self.save_spline_btn.setEnabled(False if fitting else (self.final_ctrl_upper is not None))
-
-	def _cancel_fit(self):
-		self._cancel = True
-		self.statusBar().showMessage("Cancelling optimization...")
-
-	def _update_ctrl_minimum(self):
-		try:
-			degree = int(self.spin_degree.value())
-			mode = self.combo_cont.currentData() or "G1"
-		except Exception:
-			return
-		req_map = {"G0": 2, "G1": 3, "G2": 4, "G3": 5}
-		min_ctrl = max(degree + 1, req_map.get(mode, 3))
-		self.spin_ctrl.setMinimum(min_ctrl)
-		if self.spin_ctrl.value() < min_ctrl:
-			self.spin_ctrl.setValue(min_ctrl)
-
-	def _open_file_dialog(self):
-		path, _ = QFileDialog.getOpenFileName(
-			self,
-			"Open Airfoil .dat",
-			QDir.homePath(),
-			"Airfoil Data (*.dat)",  # only .dat files
-		)
-		if path:
-			self.path_label.setText(path)
-			self._load_and_plot(path)
-
-	def _load_and_plot(self, path: str):
-		ext = os.path.splitext(path)[1].lower()
-		if ext != ".dat":
-			self.statusBar().showMessage(f"Unsupported file type: {ext}. Please select a .dat airfoil file.")
-			return
-		try:
-			filename_name, content_name, coords, max_precision = parse_airfoil_data(path)
-			if not coords:
-				self.statusBar().showMessage("Failed to parse airfoil data.")
-				return
-
-			# Split at LE (parser already normalized; LE ~ (0,0))
-			shifted, upper, lower, le_idx = _split_and_center(coords)
-			if le_idx < 0 or not upper or not lower:
-				self.statusBar().showMessage("Failed to split airfoil at leading edge.")
-				return
-
-			self.coords = coords
-			self.upper_coords = upper
-			self.lower_coords = lower
-			# reset export-related metadata and final-fit storage
-			self.filename_name = filename_name
-			self.content_name = content_name
-			self.max_precision = max_precision if isinstance(max_precision, int) and max_precision >= 0 else 6
-			self.final_ctrl_upper = None
-			self.final_ctrl_lower = None
-			self.final_degree = None
-			if hasattr(self, "save_btn"):
-				self.save_btn.setEnabled(False)
-			if hasattr(self, "save_spline_btn"):
-				self.save_spline_btn.setEnabled(False)
-			# ...existing plotting code...
-			x = [p[0] for p in coords]
-			y = [p[1] for p in coords]
-
-			self.plot.clear()
-			# draw input airfoil coordinates as dots only (no connecting line)
-			self.plot.plot(
-				x, y,
-				pen=None,  # no line
-				symbol='o',
-				symbolSize=5,
-				symbolBrush=(255, 165, 0),
-				symbolPen=None,
-			)
-			# Auto-range to make the initial view clean
-			self.plot.autoRange()
-			self.plot.setLabel("bottom", "x")
-			self.plot.setLabel("left", "y")
-			self.statusBar().showMessage(f"Plotted airfoil: {content_name or filename_name}")
-		except Exception as e:
-			self.statusBar().showMessage(f"Failed to parse: {os.path.basename(path)} ({e})")
-
-	def _reset_loss_plot(self):
-		self.loss_x = []
-		self.loss_y = []
-		self._eval_count = 0
-		# Clean previous items to avoid duplicates
-		self.loss_plot.clear()
-		# ensure log mode after clear
-		self.loss_plot.getPlotItem().setLogMode(x=False, y=True)
-		self.loss_curve = self.loss_plot.plot([], [], pen=None, symbol='o', symbolSize=5, symbolBrush=(100, 200, 255), symbolPen=None)
-
-	# Compute normalized piecewise-linear parameter t per point
-	def _compute_t_params(self, coords):
-		if not coords or len(coords) < 2:
-			return [0.0] * len(coords)
-		dists = [0.0]
-		total = 0.0
-		for i in range(1, len(coords)):
-			dx = coords[i][0] - coords[i-1][0]
-			dy = coords[i][1] - coords[i-1][1]
-			seg = (dx*dx + dy*dy) ** 0.5
-			total += seg
-			dists.append(total)
-		if total <= 0:
-			return [0.0] * len(coords)
-		return [d / total for d in dists]
+		return (0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
 
 	def _fit_spline(self):
 		# Require split coords prepared
@@ -1567,7 +1218,7 @@ class MainWindow(QMainWindow):
 			if self._cancel:
 				return True
 			val = _objective_two_splines(
-				xk, up_coords, lo_coords, t_up, t_lo, degree, n_ctrl, mode, metric_key
+				xk, up_coords, lo_coords, t_up, t_lo, degree, n_ctrl, mode, metric_key, reg_weights
 			)
 			self._eval_count += 1
 			self._iter_count += 1
@@ -1664,6 +1315,7 @@ class MainWindow(QMainWindow):
 					n_ctrl,
 					mode,
 					metric_key,
+					reg_weights,  # NEW
 				),
 				iter_callback=iter_callback,
 				options={
@@ -2108,9 +1760,12 @@ def _curve_energy_terms(curve, samples=120):
     """Return dict: curv2, grad2 measured along the curve (approx, dimensionless after scaling outside)."""
     ts = np.linspace(0.0, 1.0, max(5, int(samples)))
     try:
-        sx = curve._sx; sy = curve._sy
-        d1x = sx.derivative(1)(ts); d1y = sy.derivative(1)(ts)
-        d2x = sx.derivative(2)(ts); d2y = sy.derivative(2)(ts)
+        sx = curve._sx
+        sy = curve._sy
+        d1x = sx.derivative(1)(ts)
+        d1y = sy.derivative(1)(ts)
+        d2x = sx.derivative(2)(ts)
+        d2y = sy.derivative(2)(ts)
         # curvature
         num = d1x * d2y - d1y * d2x
         den = (d1x * d1x + d1y * d1y) ** 1.5
