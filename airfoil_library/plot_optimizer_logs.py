@@ -159,7 +159,7 @@ def plot_all_logs(logs, log_scale=True, show_legend=True, use_evaluations=False)
     
     ax.set_xlabel(x_label, fontsize=12)
     ax.set_ylabel('Error', fontsize=12)
-    ax.set_xlim(left=0, right=250)
+    # ax.set_xlim(left=0, right=250)
     title = f'Optimizer Convergence: Error vs {x_label}'
     ax.set_title(title, fontsize=14)
     
@@ -270,8 +270,8 @@ def main():
                         help='Print summary table only, no plot')
     parser.add_argument('--save', type=str, default=None,
                         help='Save plot to file instead of showing')
-    parser.add_argument('--evaluations', '-e', action='store_true',
-                        help='Plot by function evaluations instead of iterations')
+    parser.add_argument('--iterations', '-i', action='store_true',
+                        help='Plot by iterations instead of function evaluations')
     
     args = parser.parse_args()
     
@@ -292,7 +292,7 @@ def main():
     
     # Plot
     log_scale = not args.no_log_scale
-    use_evals = args.evaluations
+    use_evals = not args.iterations
     
     if args.by_optimizer:
         fig, _ = plot_by_optimizer(logs, log_scale=log_scale, use_evaluations=use_evals)
