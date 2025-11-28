@@ -1205,7 +1205,7 @@ class MainWindow(QMainWindow):
 		right_layout.addWidget(self.plot, stretch=3)
 		self.loss_plot = pg.PlotWidget(parent=right_panel)
 		self.loss_plot.showGrid(x=True, y=True, alpha=0.25)
-		self.loss_plot.setLabel("bottom", "Iterations")
+		self.loss_plot.setLabel("bottom", "Evaluations")
 		self.loss_plot.setLabel("left", "Error")
 		self.loss_plot.getPlotItem().setLogMode(x=False, y=True)
 		self.loss_curve = self.loss_plot.plot([], [], pen=None, symbol='o', symbolSize=5, symbolBrush=(100, 200, 255), symbolPen=None)
@@ -1743,7 +1743,7 @@ class MainWindow(QMainWindow):
 				err_str = _format_error(val)
 				elapsed = time.perf_counter() - _fit_start_time
 				self.statusBar().showMessage(
-					f"Fitting [{opt_key}]... t={_format_duration(elapsed)} | Iter {self._iter_count} | Error ~ {err_str}"
+					f"Fitting [{opt_key}]... t={_format_duration(elapsed)} | Evals {self._eval_count} | Error ~ {err_str}"
 				)
 
 			# Live curves (throttled)
@@ -1864,12 +1864,12 @@ class MainWindow(QMainWindow):
 
 			# Compose completion message with timer
 			if self._cancel:
-				msg = f"Cancelled after {n_iter} iters, elapsed { _format_duration(elapsed_total) }"
+				msg = f"Cancelled after {self._eval_count} evals, elapsed { _format_duration(elapsed_total) }"
 			elif getattr(self, "_early_stop_interactive", False):
-				msg = f"Early stop (plateau) after {n_iter} iters, elapsed { _format_duration(elapsed_total) } | Final error ~ { _format_error(best_f) if best_f is not None else 'n/a' }"
+				msg = f"Early stop (plateau) after {self._eval_count} evals, elapsed { _format_duration(elapsed_total) } | Final error ~ { _format_error(best_f) if best_f is not None else 'n/a' }"
 			else:
 				err_str = (_format_error(best_f) if best_f is not None else "n/a")
-				msg = f"Done in { _format_duration(elapsed_total) } | Iters {n_iter} | Final error ~ {err_str}"
+				msg = f"Done in { _format_duration(elapsed_total) } | Evals {self._eval_count} | Final error ~ {err_str}"
 			self.statusBar().showMessage(msg)
 
 			# Save optimizer error log
