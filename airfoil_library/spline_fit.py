@@ -32,6 +32,23 @@ import traceback
 import multiprocessing as mp
 import atexit
 
+# --- Global evaluation tracking for plotting ---
+_EVAL_COUNTER = 0
+_EVAL_HISTORY = []  # list of (eval_count, error) tuples
+
+def _reset_eval_tracking():
+	global _EVAL_COUNTER, _EVAL_HISTORY
+	_EVAL_COUNTER = 0
+	_EVAL_HISTORY = []
+
+def _get_eval_count():
+	global _EVAL_COUNTER
+	return _EVAL_COUNTER
+
+def _get_eval_history():
+	global _EVAL_HISTORY
+	return _EVAL_HISTORY
+
 # --- Multiprocessing support for orthogonal distance projection ---
 _MP_POOL = None
 _MP_POOL_SIZE = None
@@ -793,6 +810,9 @@ def _objective_two_splines(
 	- 'orthogonal': average global orthogonal (closest-point) distance, each point projects over t in [0,1]
 	- 'orthogonal_local': average local orthogonal distance; each point projects only within the span of its two neighboring sample parameters to avoid crossing large spans.
 	"""
+	global _EVAL_COUNTER, _EVAL_HISTORY
+	_EVAL_COUNTER += 1
+	
 	try:
 		# Build curves from current variables
 		ctrl_u, ctrl_l = _ctrlpts_from_vars(mode, flat_vars, up_coords, lo_coords, degree, n_ctrl)
@@ -893,8 +913,11 @@ def _objective_two_splines(
 		except Exception:
 			reg = 0.0
 
-		return float(data_err) + float(reg)
+		result = float(data_err) + float(reg)
+		_EVAL_HISTORY.append((_EVAL_COUNTER, result))
+		return result
 	except Exception:
+		_EVAL_HISTORY.append((_EVAL_COUNTER, 1e6))
 		return 1e6
 
 class MainWindow(QMainWindow):
@@ -1396,6 +1419,7 @@ class MainWindow(QMainWindow):
 						val = d3k_ds3
 				except Exception:
 					# fallback: simple uniform-grid gradients if s misbehaves
+				
 					if qty >= 1:
 						val = np.gradient(kappa, edge_order=2)
 					if qty >= 2:
@@ -1535,11 +1559,14 @@ class MainWindow(QMainWindow):
 		self.loss_x = []
 		self.loss_y = []
 		self._eval_count = 0
+		self._iter_count = 0
+		# Reset global evaluation tracking
+		_reset_eval_tracking()
 		# Clean previous items to avoid duplicates
 		self.loss_plot.clear()
 		# ensure log mode after clear
 		self.loss_plot.getPlotItem().setLogMode(x=False, y=True)
-		self.loss_curve = self.loss_plot.plot([], [], pen=None, symbol='o', symbolSize=5, symbolBrush=(100, 200, 255), symbolPen=None)
+		self.loss_curve = self.loss_plot.plot([], [], pen=None, symbol='o', symbolSize=3, symbolBrush=(100, 200, 255), symbolPen=None)
 
 	# Compute normalized piecewise-linear parameter t per point
 	def _compute_t_params(self, coords):
@@ -1696,29 +1723,37 @@ class MainWindow(QMainWindow):
 			# Early cancel
 			if self._cancel:
 				return True
-			val = _objective_two_splines(
-				xk, up_coords, lo_coords, t_up, t_lo, degree, n_ctrl, mode, metric_key, reg_weights
-			)
-			self._eval_count += 1
+			
+			# Get current evaluation count and history from global tracker
+			current_eval = _get_eval_count()
+			history = _get_eval_history()
+			
 			self._iter_count += 1
-			self.loss_x.append(self._eval_count)
-			self.loss_y.append(max(val, 1e-12))
+			
+			# Update loss plot with all evaluations
+			if history:
+				self.loss_x = [h[0] for h in history]
+				self.loss_y = [max(h[1], 1e-12) for h in history]
+			
+			# Get the best (minimum) error so far for status display
+			val = history[-1][1] if history else float('inf')
+			best_val_so_far = min(h[1] for h in history) if history else float('inf')
 
 			# Log error for this iteration (with evaluation count)
-			error_logger.log(self._iter_count, self._eval_count, val)
+			error_logger.log(self._iter_count, current_eval, val)
 
 			# Magnitude-independent plateau detection (relative improvement with patience)
 			nonlocal best_val, no_improve
-			if math.isfinite(val):
+			if math.isfinite(best_val_so_far):
 				rel_prev = abs(best_val) if math.isfinite(best_val) and abs(best_val) > 0 else None
 				improved = False
-				if rel_prev is None or val < best_val:
+				if rel_prev is None or best_val_so_far < best_val:
 					# Evaluate relative improvement only if we had a previous finite best
 					if rel_prev is not None:
-						rel_improve = (best_val - val) / rel_prev
+						rel_improve = (best_val - best_val_so_far) / rel_prev
 						improved = rel_improve > rel_improve_tol
 					# Update best regardless
-					best_val = val
+					best_val = best_val_so_far
 					no_improve = 0 if improved else 0  # reset on any new best
 				else:
 					# No new best; consider as no significant improvement
@@ -1740,10 +1775,10 @@ class MainWindow(QMainWindow):
 			if should_update and self.loss_curve is not None:
 				self.loss_curve.setData(self.loss_x, self.loss_y)
 				# Nicely format small/large errors as mantissa*10^exp
-				err_str = _format_error(val)
+				err_str = _format_error(best_val_so_far)
 				elapsed = time.perf_counter() - _fit_start_time
 				self.statusBar().showMessage(
-					f"Fitting [{opt_key}]... t={_format_duration(elapsed)} | Evals {self._eval_count} | Error ~ {err_str}"
+					f"Fitting [{opt_key}]... t={_format_duration(elapsed)} | Evals {current_eval} | Best ~ {err_str}"
 				)
 
 			# Live curves (throttled)
@@ -1752,9 +1787,6 @@ class MainWindow(QMainWindow):
 					ctrl_u, ctrl_l = _ctrlpts_from_vars(mode, xk, up_coords, lo_coords, degree, n_ctrl)
 					curve_u = _build_curve(degree, ctrl_u)
 					curve_l = _build_curve(degree, ctrl_l)
-					# cache for curvature comb
-					self._last_live_curve_upper = curve_u
-					self._last_live_curve_lower = curve_l
 					def _plot_live(which, curve):
 						# more samples for smoother live preview
 						num_samp = 1000
@@ -1863,13 +1895,14 @@ class MainWindow(QMainWindow):
 					pass
 
 			# Compose completion message with timer
+			final_eval_count = _get_eval_count()
 			if self._cancel:
-				msg = f"Cancelled after {self._eval_count} evals, elapsed { _format_duration(elapsed_total) }"
+				msg = f"Cancelled after {final_eval_count} evals, elapsed { _format_duration(elapsed_total) }"
 			elif getattr(self, "_early_stop_interactive", False):
-				msg = f"Early stop (plateau) after {self._eval_count} evals, elapsed { _format_duration(elapsed_total) } | Final error ~ { _format_error(best_f) if best_f is not None else 'n/a' }"
+				msg = f"Early stop (plateau) after {final_eval_count} evals, elapsed { _format_duration(elapsed_total) } | Final error ~ { _format_error(best_f) if best_f is not None else 'n/a' }"
 			else:
 				err_str = (_format_error(best_f) if best_f is not None else "n/a")
-				msg = f"Done in { _format_duration(elapsed_total) } | Evals {self._eval_count} | Final error ~ {err_str}"
+				msg = f"Done in { _format_duration(elapsed_total) } | Evals {final_eval_count} | Final error ~ {err_str}"
 			self.statusBar().showMessage(msg)
 
 			# Save optimizer error log
