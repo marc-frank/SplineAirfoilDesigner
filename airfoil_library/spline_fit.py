@@ -539,6 +539,74 @@ def _format_duration(seconds: float) -> str:
 	h, m = divmod(int(m), 60)
 	return f"{int(h)}h {int(m)}m {int(s)}s"
 
+# --- Optimizer error logging ---
+_OPTIMIZER_LOG_FOLDER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "optimizer_logs")
+
+class OptimizerErrorLogger:
+	"""Logs error vs iteration for each optimizer run to a separate file."""
+	
+	def __init__(self, run_name: str = None):
+		"""Initialize logger for a new optimizer run.
+		
+		Args:
+			run_name: Optional descriptive name for the run (e.g., airfoil name)
+		"""
+		self.iterations = []
+		self.errors = []
+		self.run_name = run_name or "unnamed"
+		self.start_time = datetime.now()
+		self._file_path = None
+	
+	def log(self, iteration: int, error: float):
+		"""Log an iteration and its error value."""
+		self.iterations.append(iteration)
+		self.errors.append(error)
+	
+	def save(self, optimizer_key: str = "unknown", extra_info: str = ""):
+		"""Save the logged data to a file.
+		
+		Args:
+			optimizer_key: Name of the optimizer used
+			extra_info: Additional info to include in the file header
+		"""
+		if not self.iterations:
+			return None
+		
+		# Ensure log folder exists
+		os.makedirs(_OPTIMIZER_LOG_FOLDER, exist_ok=True)
+		
+		# Generate filename with timestamp
+		timestamp = self.start_time.strftime("%Y%m%d_%H%M%S")
+		safe_name = "".join(c if c.isalnum() or c in "_-" else "_" for c in self.run_name)
+		filename = f"{timestamp}_{safe_name}_{optimizer_key}.csv"
+		self._file_path = os.path.join(_OPTIMIZER_LOG_FOLDER, filename)
+		
+		try:
+			with open(self._file_path, "w", encoding="utf-8") as f:
+				# Write header comment
+				f.write(f"# Optimizer Error Log\n")
+				f.write(f"# Run: {self.run_name}\n")
+				f.write(f"# Optimizer: {optimizer_key}\n")
+				f.write(f"# Start Time: {self.start_time.isoformat()}\n")
+				if extra_info:
+					f.write(f"# Info: {extra_info}\n")
+				f.write(f"# Total Iterations: {len(self.iterations)}\n")
+				if self.errors:
+					f.write(f"# Final Error: {self.errors[-1]:.12e}\n")
+					f.write(f"# Min Error: {min(self.errors):.12e}\n")
+				f.write("#\n")
+				f.write("iteration,error\n")
+				for it, err in zip(self.iterations, self.errors):
+					f.write(f"{it},{err:.12e}\n")
+			return self._file_path
+		except Exception as e:
+			print(f"Failed to save optimizer log: {e}")
+			return None
+
+	def get_file_path(self) -> Optional[str]:
+		"""Return the path of the saved log file, or None if not saved yet."""
+		return self._file_path
+
 def _knot_open_uniform(degree, n_ctrl):
 	# Open-uniform normalized knot vector on [0, 1]
 	p = degree
@@ -1587,6 +1655,10 @@ class MainWindow(QMainWindow):
 		self._set_fitting_ui(True)
 		_fit_start_time = time.perf_counter()
 
+		# Initialize error logger for this run
+		run_name = getattr(self, 'content_name', None) or getattr(self, 'filename_name', None) or "interactive"
+		error_logger = OptimizerErrorLogger(run_name=run_name)
+
 		# Early-stop settings independent of absolute error magnitude
 		rel_improve_tol = 1e-6  # relative improvement threshold
 		patience = max(50, max_iters // 20)  # generations without significant improvement
@@ -1605,6 +1677,9 @@ class MainWindow(QMainWindow):
 			self._iter_count += 1
 			self.loss_x.append(self._eval_count)
 			self.loss_y.append(max(val, 1e-12))
+
+			# Log error for this iteration
+			error_logger.log(self._iter_count, val)
 
 			# Magnitude-independent plateau detection (relative improvement with patience)
 			nonlocal best_val, no_improve
@@ -1770,6 +1845,12 @@ class MainWindow(QMainWindow):
 				err_str = (_format_error(best_f) if best_f is not None else "n/a")
 				msg = f"Done in { _format_duration(elapsed_total) } | Iters {n_iter} | Final error ~ {err_str}"
 			self.statusBar().showMessage(msg)
+
+			# Save optimizer error log
+			extra_info = f"mode={mode}, degree={degree}, n_ctrl={n_ctrl}, metric={metric_key}"
+			log_path = error_logger.save(optimizer_key=opt_key, extra_info=extra_info)
+			if log_path:
+				print(f"Optimizer log saved: {log_path}")
 		finally:
 			self._set_fitting_ui(False)
 
