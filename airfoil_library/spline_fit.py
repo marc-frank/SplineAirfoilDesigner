@@ -2104,6 +2104,9 @@ class MainWindow(QMainWindow):
 				self._eval_count = 0
 				self._iter_count = 0
 
+				# Initialize error logger for this batch run
+				batch_error_logger = OptimizerErrorLogger(run_name=fname)
+
 				# Plateau detection (relative improvement) per file
 				rel_improve_tol = 1e-16
 				patience = max(50, max_iters // 20)
@@ -2117,6 +2120,10 @@ class MainWindow(QMainWindow):
 						return True
 					val = _objective_two_splines(xk, upper, lower, t_up, t_lo, degree, n_ctrl, mode, metric_key, reg_weights)
 					nonlocal best_val, no_improve, early_stop_batch
+
+					# Log error for this iteration
+					batch_error_logger.log(self._iter_count + 1, val)
+
 					if math.isfinite(val):
 						if not math.isfinite(best_val) or val < best_val:
 							best_val = val
@@ -2154,6 +2161,12 @@ class MainWindow(QMainWindow):
 
 				elapsed = time.perf_counter() - file_start
 				log(f"Optimization end: nit={getattr(res, 'nit', None)}, fun={getattr(res, 'fun', None)}, elapsed={elapsed:.3f}s")
+
+				# Save optimizer error log for this batch file
+				extra_info = f"mode={mode}, degree={degree}, n_ctrl={n_ctrl}, metric={metric_key}"
+				batch_log_path = batch_error_logger.save(optimizer_key=opt_key, extra_info=extra_info)
+				if batch_log_path:
+					log(f"Optimizer log saved: {batch_log_path}")
 
 				if res and isinstance(res.nit, int) and res.nit >= max_iters and not early_stop_batch:
 					failed += 1
