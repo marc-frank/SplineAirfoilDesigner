@@ -16,8 +16,11 @@ from PyQt6.QtWidgets import (
 	QHBoxLayout,
 	QSpinBox,
 	QDoubleSpinBox,
-		QComboBox,  # added
-	QCheckBox,  # added
+	QComboBox,
+	QCheckBox,
+	QScrollArea,
+	QGroupBox,
+	QFormLayout,
 )
 from airfoil_parser import parse_airfoil_data, export_airfoil_data, export_spline_data
 from scipy.optimize import differential_evolution
@@ -889,241 +892,247 @@ class MainWindow(QMainWindow):
 
 	def _build_ui(self):
 		splitter = QSplitter(Qt.Orientation.Horizontal, self)
-
-		# Left: simple panel with a file dialog button
-		left_panel = QWidget(self)
+		# Left column: scrollable panel with grouped controls
+		left_scroll = QScrollArea(self)
+		left_scroll.setWidgetResizable(True)
+		left_panel = QWidget()
+		left_scroll.setWidget(left_panel)
 		left_layout = QVBoxLayout(left_panel)
-		self.open_btn = QPushButton("Open File...", left_panel)
-		self.path_label = QLabel("No file selected", left_panel)
-		self.path_label.setWordWrap(True)
-		self.open_btn.clicked.connect(self._open_file_dialog)
-		left_layout.addWidget(self.open_btn)
-		left_layout.addWidget(self.path_label)
+		left_layout.setContentsMargins(8, 8, 8, 8)
+		left_layout.setSpacing(12)
 
-		# Add Save button (disabled until a successful fit)
-		self.save_btn = QPushButton("Save Fitted (.dat)...", left_panel)
+		file_group = QGroupBox("Airfoil File", left_panel)
+		file_layout = QVBoxLayout(file_group)
+		self.open_btn = QPushButton("Open File...", file_group)
+		self.open_btn.clicked.connect(self._open_file_dialog)
+		file_layout.addWidget(self.open_btn)
+		self.path_label = QLabel("No file selected", file_group)
+		self.path_label.setWordWrap(True)
+		file_layout.addWidget(self.path_label)
+		self.save_btn = QPushButton("Save Fitted (.dat)...", file_group)
 		self.save_btn.setEnabled(False)
 		self.save_btn.clicked.connect(self._save_fitted)
-		left_layout.addWidget(self.save_btn)
-
-		# Add Save Spline button
-		self.save_spline_btn = QPushButton("Save Spline (.spline.dat)...", left_panel)
+		file_layout.addWidget(self.save_btn)
+		self.save_spline_btn = QPushButton("Save Spline (.spline.dat)...", file_group)
 		self.save_spline_btn.setEnabled(False)
 		self.save_spline_btn.clicked.connect(self._save_spline)
-		left_layout.addWidget(self.save_spline_btn)
+		file_layout.addWidget(self.save_spline_btn)
+		left_layout.addWidget(file_group)
 
-		# Batch conversion controls
-		left_layout.addWidget(QLabel("Batch source dir:", left_panel))
-		self.src_btn = QPushButton("Choose source...", left_panel)
+		batch_group = QGroupBox("Batch Conversion", left_panel)
+		batch_layout = QVBoxLayout(batch_group)
+		self.src_btn = QPushButton("Choose source...", batch_group)
 		self.src_btn.clicked.connect(self._select_source_dir)
-		left_layout.addWidget(self.src_btn)
-		self.src_label = QLabel("Not set", left_panel)
+		batch_layout.addWidget(self.src_btn)
+		self.src_label = QLabel("Not set", batch_group)
 		self.src_label.setWordWrap(True)
-		left_layout.addWidget(self.src_label)
-
-		left_layout.addWidget(QLabel("Batch target dir:", left_panel))
-		self.dst_btn = QPushButton("Choose target...", left_panel)
+		batch_layout.addWidget(self.src_label)
+		self.dst_btn = QPushButton("Choose target...", batch_group)
 		self.dst_btn.clicked.connect(self._select_target_dir)
-		left_layout.addWidget(self.dst_btn)
-		self.dst_label = QLabel("Not set", left_panel)
+		batch_layout.addWidget(self.dst_btn)
+		self.dst_label = QLabel("Not set", batch_group)
 		self.dst_label.setWordWrap(True)
-		left_layout.addWidget(self.dst_label)
-
-		self.batch_btn = QPushButton("Batch Convert (.dat -> .spline.dat)", left_panel)
+		batch_layout.addWidget(self.dst_label)
+		self.batch_btn = QPushButton("Batch Convert (.dat -> .spline.dat)", batch_group)
 		self.batch_btn.clicked.connect(self._batch_convert)
-		left_layout.addWidget(self.batch_btn)
+		batch_layout.addWidget(self.batch_btn)
+		left_layout.addWidget(batch_group)
 
-		# Degree spinner
-		row_deg = QHBoxLayout()
-		row_deg.addWidget(QLabel("Degree:", left_panel))
-		self.spin_degree = QSpinBox(left_panel)
+		setup_group = QGroupBox("Spline Setup", left_panel)
+		setup_form = QFormLayout(setup_group)
+		setup_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
+		self.spin_degree = QSpinBox(setup_group)
 		self.spin_degree.setRange(1, 10)
 		self.spin_degree.setValue(5)
-		row_deg.addWidget(self.spin_degree)
-		left_layout.addLayout(row_deg)
-
-		# Control points spinner
-		row_cp = QHBoxLayout()
-		row_cp.addWidget(QLabel("Control points:", left_panel))
-		self.spin_ctrl = QSpinBox(left_panel)
-		# start with a wide range; the minimum will be updated dynamically
+		setup_form.addRow("Degree:", self.spin_degree)
+		self.spin_ctrl = QSpinBox(setup_group)
 		self.spin_ctrl.setRange(2, 200)
 		self.spin_ctrl.setValue(25)
-		row_cp.addWidget(self.spin_ctrl)
-		left_layout.addLayout(row_cp)
-
-		# Continuity picker (standard CAD/NURBS: G0/G1/G2, default G1)
-		row_cont = QHBoxLayout()
-		row_cont.addWidget(QLabel("LE continuity:", left_panel))
-		self.combo_cont = QComboBox(left_panel)
+		setup_form.addRow("Control points:", self.spin_ctrl)
+		self.combo_cont = QComboBox(setup_group)
 		self.combo_cont.addItem("G0 (position)", userData="G0")
 		self.combo_cont.addItem("G1 (tangent)", userData="G1")
 		self.combo_cont.addItem("G2 (curvature)", userData="G2")
 		self.combo_cont.addItem("G3 (curvature rate)", userData="G3")
-		self.combo_cont.setCurrentIndex(1)  # default G1
-		row_cont.addWidget(self.combo_cont)
-		# FIX: add the continuity row to the left layout
-		left_layout.addLayout(row_cont)
+		self.combo_cont.setCurrentIndex(1)
+		setup_form.addRow("LE continuity:", self.combo_cont)
+		self.spin_bbox_scale = QDoubleSpinBox(setup_group)
+		self.spin_bbox_scale.setRange(1.0, 100.0)
+		self.spin_bbox_scale.setDecimals(2)
+		self.spin_bbox_scale.setSingleStep(0.1)
+		self.spin_bbox_scale.setValue(3.0)
+		setup_form.addRow("BBox scale:", self.spin_bbox_scale)
+		left_layout.addWidget(setup_group)
 
-		# Optimizer selector
-		row_opt = QHBoxLayout()
-		row_opt.addWidget(QLabel("Optimizer:", left_panel))
-		self.combo_opt = QComboBox(left_panel)
+		opt_group = QGroupBox("Optimization", left_panel)
+		opt_form = QFormLayout(opt_group)
+		opt_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
+		self.combo_opt = QComboBox(opt_group)
 		self.combo_opt.addItem("Differential Evolution", userData="de")
 		self.combo_opt.addItem("Dual Annealing", userData="da")
 		self.combo_opt.addItem("Basin-hopping", userData="bh")
-		# Local optimizers (scipy.optimize.minimize)
 		self.combo_opt.addItem("Nelder-Mead (local)", userData="nelder-mead")
 		self.combo_opt.addItem("Powell (local)", userData="powell")
 		self.combo_opt.addItem("CG (local)", userData="cg")
 		self.combo_opt.addItem("BFGS (local)", userData="bfgs")
-		# self.combo_opt.addItem("Newton-CG (local)", userData="newton-cg")
 		self.combo_opt.addItem("L-BFGS-B (local)", userData="l-bfgs-b")
 		self.combo_opt.addItem("TNC (local)", userData="tnc")
 		self.combo_opt.addItem("COBYLA (local)", userData="cobyla")
 		self.combo_opt.addItem("SLSQP (local)", userData="slsqp")
-		# self.combo_opt.addItem("trust-constr (local)", userData="trust-constr")
-		# self.combo_opt.addItem("dogleg (local)", userData="dogleg")
-		# self.combo_opt.addItem("trust-ncg (local)", userData="trust-ncg")
-		# self.combo_opt.addItem("trust-krylov (local)", userData="trust-krylov")
-		# self.combo_opt.addItem("trust-exact (local)", userData="trust-exact")
 		self.combo_opt.setCurrentIndex(0)
 		self.combo_opt.currentIndexChanged.connect(self._on_optimizer_changed)
-		row_opt.addWidget(self.combo_opt)
-		left_layout.addLayout(row_opt)
-
-		# Error metric selector
-		row_err = QHBoxLayout()
-		row_err.addWidget(QLabel("Error metric:", left_panel))
-		self.combo_err = QComboBox(left_panel)
+		opt_form.addRow("Optimizer:", self.combo_opt)
+		self.combo_err = QComboBox(opt_group)
 		self.combo_err.addItem("Avg pointwise", userData="avg_point")
 		self.combo_err.addItem("Avg orthogonal", userData="orthogonal")
 		self.combo_err.addItem("Avg orthogonal (local)", userData="orthogonal_local")
 		self.combo_err.setCurrentIndex(0)
-		row_err.addWidget(self.combo_err)
-		left_layout.addLayout(row_err)
+		opt_form.addRow("Error metric:", self.combo_err)
+		self.spin_seed = QSpinBox(opt_group)
+		self.spin_seed.setRange(-1, 2**31 - 1)
+		self.spin_seed.setValue(-1)
+		opt_form.addRow("Seed:", self.spin_seed)
+		self.spin_maxiter = QSpinBox(opt_group)
+		self.spin_maxiter.setRange(10, 1_000_000_000)
+		self.spin_maxiter.setValue(10000)
+		opt_form.addRow("Max iterations:", self.spin_maxiter)
+		left_layout.addWidget(opt_group)
 
-		# Live preview toggle
-		self.check_live = QCheckBox("Live preview", left_panel)
+		display_group = QGroupBox("Display", left_panel)
+		display_layout = QVBoxLayout(display_group)
+		display_layout.setSpacing(8)
+		self.check_live = QCheckBox("Live preview", display_group)
 		self.check_live.setChecked(True)
-		left_layout.addWidget(self.check_live)
-
-		# Curvature comb controls
-		row_comb = QHBoxLayout()
-		self.check_curv = QCheckBox("Curvature comb", left_panel)
+		display_layout.addWidget(self.check_live)
+		comb_row = QHBoxLayout()
+		comb_row.setSpacing(6)
+		self.check_curv = QCheckBox("Curvature comb", display_group)
 		self.check_curv.setChecked(False)
 		self.check_curv.stateChanged.connect(self._update_curvature_comb_visibility)
-		row_comb.addWidget(self.check_curv)
-		# quantity selector: kappa, dk/ds, d2k/ds2, d3k/ds3
-		row_comb.addWidget(QLabel("Show", left_panel))
-		self.combo_curv_qty = QComboBox(left_panel)
-		# Single-word professional terms
+		comb_row.addWidget(self.check_curv)
+		comb_row.addWidget(QLabel("Show", display_group))
+		self.combo_curv_qty = QComboBox(display_group)
 		self.combo_curv_qty.addItem("Curvature", userData=0)
 		self.combo_curv_qty.addItem("Gradient", userData=1)
 		self.combo_curv_qty.addItem("Acceleration", userData=2)
 		self.combo_curv_qty.addItem("Jerk", userData=3)
 		self.combo_curv_qty.setCurrentIndex(0)
 		self.combo_curv_qty.currentIndexChanged.connect(self._refresh_curvature_comb)
-		row_comb.addWidget(self.combo_curv_qty)
-		self.spin_curv_scale = QDoubleSpinBox(left_panel)
+		comb_row.addWidget(self.combo_curv_qty)
+		comb_row.addWidget(QLabel("Scale", display_group))
+		self.spin_curv_scale = QDoubleSpinBox(display_group)
 		self.spin_curv_scale.setRange(0.0, 1000.0)
 		self.spin_curv_scale.setDecimals(4)
 		self.spin_curv_scale.setSingleStep(0.01)
 		self.spin_curv_scale.setValue(0.05)
 		self.spin_curv_scale.valueChanged.connect(self._refresh_curvature_comb)
-		row_comb.addWidget(QLabel("Scale", left_panel))
-		row_comb.addWidget(self.spin_curv_scale)
-		# density control
-		self.spin_curv_density = QSpinBox(left_panel)
+		comb_row.addWidget(self.spin_curv_scale)
+		comb_row.addWidget(QLabel("Pts", display_group))
+		self.spin_curv_density = QSpinBox(display_group)
 		self.spin_curv_density.setRange(5, 2000)
 		self.spin_curv_density.setValue(120)
 		self.spin_curv_density.valueChanged.connect(self._refresh_curvature_comb)
-		row_comb.addWidget(QLabel("Pts", left_panel))
-		row_comb.addWidget(self.spin_curv_density)
-		left_layout.addLayout(row_comb)
+		comb_row.addWidget(self.spin_curv_density)
+		comb_row.addStretch()
+		display_layout.addLayout(comb_row)
+		left_layout.addWidget(display_group)
 
-		# Seed selector (-1 = random)
-		row_seed = QHBoxLayout()
-		row_seed.addWidget(QLabel("Seed:", left_panel))
-		self.spin_seed = QSpinBox(left_panel)
-		self.spin_seed.setRange(-1, 2**31 - 1)
-		self.spin_seed.setValue(-1)
-		row_seed.addWidget(self.spin_seed)
-		left_layout.addLayout(row_seed)
+		fair_group = QGroupBox("Fairness Regularization", left_panel)
+		fair_layout = QVBoxLayout(fair_group)
+		fair_layout.setSpacing(6)
+		self.check_fair = QCheckBox("Enable fairness", fair_group)
+		self.check_fair.setChecked(False)
+		self.check_fair.toggled.connect(self._update_fairness_enabled_state)
+		fair_layout.addWidget(self.check_fair)
+		self._fairness_weights_container = QWidget(fair_group)
+		weights_form = QFormLayout(self._fairness_weights_container)
+		weights_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
+		self.spin_w_lenvar = QDoubleSpinBox(self._fairness_weights_container)
+		self.spin_w_lenvar.setRange(0.0, 1.0)
+		self.spin_w_lenvar.setDecimals(4)
+		self.spin_w_lenvar.setSingleStep(0.001)
+		self.spin_w_lenvar.setValue(0.0)
+		weights_form.addRow("Even spacing (lenvar):", self.spin_w_lenvar)
+		self.spin_w_bend = QDoubleSpinBox(self._fairness_weights_container)
+		self.spin_w_bend.setRange(0.0, 1.0)
+		self.spin_w_bend.setDecimals(4)
+		self.spin_w_bend.setSingleStep(0.001)
+		self.spin_w_bend.setValue(0.0)
+		weights_form.addRow("Polygon fairness (bend):", self.spin_w_bend)
+		self.spin_w_short = QDoubleSpinBox(self._fairness_weights_container)
+		self.spin_w_short.setRange(0.0, 1.0)
+		self.spin_w_short.setDecimals(4)
+		self.spin_w_short.setSingleStep(0.001)
+		self.spin_w_short.setValue(0.0)
+		weights_form.addRow("Anti-bunching (short):", self.spin_w_short)
+		self.spin_w_tangent = QDoubleSpinBox(self._fairness_weights_container)
+		self.spin_w_tangent.setRange(0.0, 1.0)
+		self.spin_w_tangent.setDecimals(4)
+		self.spin_w_tangent.setSingleStep(0.001)
+		self.spin_w_tangent.setValue(0.0)
+		weights_form.addRow("LE handle (tangent):", self.spin_w_tangent)
+		self.spin_w_curv = QDoubleSpinBox(self._fairness_weights_container)
+		self.spin_w_curv.setRange(0.0, 1.0)
+		self.spin_w_curv.setDecimals(4)
+		self.spin_w_curv.setSingleStep(0.001)
+		self.spin_w_curv.setValue(0.0)
+		weights_form.addRow("Curvature^2 (curv):", self.spin_w_curv)
+		self.spin_w_grad = QDoubleSpinBox(self._fairness_weights_container)
+		self.spin_w_grad.setRange(0.0, 1.0)
+		self.spin_w_grad.setDecimals(4)
+		self.spin_w_grad.setSingleStep(0.001)
+		self.spin_w_grad.setValue(0.0)
+		weights_form.addRow("Grad(k)^2 (wiggle):", self.spin_w_grad)
+		fair_layout.addWidget(self._fairness_weights_container)
+		left_layout.addWidget(fair_group)
+		self._update_fairness_enabled_state(self.check_fair.isChecked())
 
-		# Max iterations
-		row_maxiter = QHBoxLayout()
-		row_maxiter.addWidget(QLabel("Max iterations:", left_panel))
-		self.spin_maxiter = QSpinBox(left_panel)
-		self.spin_maxiter.setRange(10, 1000000000)
-		self.spin_maxiter.setValue(10000)
-		row_maxiter.addWidget(self.spin_maxiter)
-		left_layout.addLayout(row_maxiter)
-
-		# BBox expansion scale
-		row_bbox = QHBoxLayout()
-		row_bbox.addWidget(QLabel("BBox scale:", left_panel))
-		self.spin_bbox_scale = QDoubleSpinBox(left_panel)
-		self.spin_bbox_scale.setRange(1.0, 100.0)
-		self.spin_bbox_scale.setDecimals(2)
-		self.spin_bbox_scale.setSingleStep(0.1)
-		self.spin_bbox_scale.setValue(3.0)
-		row_bbox.addWidget(self.spin_bbox_scale)
-		left_layout.addLayout(row_bbox)
-
-		# Fit button
-		self.fit_btn = QPushButton("Fit Spline", left_panel)
+		run_group = QGroupBox("Run", left_panel)
+		run_layout = QHBoxLayout(run_group)
+		run_layout.setSpacing(8)
+		self.fit_btn = QPushButton("Fit Spline", run_group)
 		self.fit_btn.clicked.connect(self._fit_spline)
-		left_layout.addWidget(self.fit_btn)
-
-		# Cancel button
-		self.cancel_btn = QPushButton("Cancel", left_panel)
+		run_layout.addWidget(self.fit_btn)
+		self.cancel_btn = QPushButton("Cancel", run_group)
 		self.cancel_btn.setEnabled(False)
 		self.cancel_btn.clicked.connect(self._cancel_fit)
-		left_layout.addWidget(self.cancel_btn)
-
+		run_layout.addWidget(self.cancel_btn)
+		run_layout.addStretch()
+		left_layout.addWidget(run_group)
 		left_layout.addStretch()
 
-		# Right: two stacked plots (airfoil + live loss)
 		right_panel = QWidget(self)
 		right_layout = QVBoxLayout(right_panel)
-
-		# FIX: parent plot widgets to the right_panel for proper sizing inside the splitter
 		self.plot = pg.PlotWidget(parent=right_panel)
 		self.plot.showGrid(x=True, y=True, alpha=0.25)
 		self.plot.getPlotItem().setAspectLocked(True, ratio=1)
 		self.plot.setLabel("bottom", "x")
 		self.plot.setLabel("left", "y")
 		right_layout.addWidget(self.plot, stretch=3)
-
 		self.loss_plot = pg.PlotWidget(parent=right_panel)
 		self.loss_plot.showGrid(x=True, y=True, alpha=0.25)
 		self.loss_plot.setLabel("bottom", "Iterations")
 		self.loss_plot.setLabel("left", "Error")
 		self.loss_plot.getPlotItem().setLogMode(x=False, y=True)
-		# initialize empty loss series (will be re-created on reset too)
 		self.loss_curve = self.loss_plot.plot([], [], pen=None, symbol='o', symbolSize=5, symbolBrush=(100, 200, 255), symbolPen=None)
 		right_layout.addWidget(self.loss_plot, stretch=2)
 
-		splitter.addWidget(left_panel)
+		splitter.addWidget(left_scroll)
 		splitter.addWidget(right_panel)
-		# Improve initial sizing and avoid accidental collapse of the left panel
-		left_panel.setMinimumWidth(260)
+		left_scroll.setMinimumWidth(300)
 		splitter.setCollapsible(0, False)
 		splitter.setCollapsible(1, False)
 		splitter.setStretchFactor(0, 0)
 		splitter.setStretchFactor(1, 1)
-		splitter.setSizes([320, 800])
+		splitter.setSizes([360, 800])
 
 		self.setCentralWidget(splitter)
 		self.statusBar().showMessage("Ready")
 
-		# Keep the control-points minimum coherent with degree and continuity
 		self.spin_degree.valueChanged.connect(self._update_ctrl_minimum)
 		self.combo_cont.currentIndexChanged.connect(self._update_ctrl_minimum)
 		self._update_ctrl_minimum()
 
-		# Persist and restore bbox scale setting
 		self._settings = None
 		try:
 			self._settings = QSettings("MSFra", "AirfoilSplineFitter")
@@ -1135,31 +1144,11 @@ class MainWindow(QMainWindow):
 		except Exception:
 			pass
 
-				# Fairness (regularization) controls
-		left_layout.addWidget(QLabel("Fairness regularization", left_panel))
-		self.check_fair = QCheckBox("Enable fairness", left_panel)
-		self.check_fair.setChecked(False)
-		left_layout.addWidget(self.check_fair)
+	def _update_fairness_enabled_state(self, enabled: bool):
+		container = getattr(self, '_fairness_weights_container', None)
+		if container is not None:
+			container.setEnabled(bool(enabled))
 
-		def _add_weight_row(label_txt, attr_name, default_val):
-			row = QHBoxLayout()
-			row.addWidget(QLabel(label_txt, left_panel))
-			spin = QDoubleSpinBox(left_panel)
-			spin.setRange(0.0, 1.0)
-			spin.setDecimals(4)
-			spin.setSingleStep(0.001)
-			spin.setValue(default_val)
-			setattr(self, attr_name, spin)
-			row.addWidget(spin)
-			left_layout.addLayout(row)
-
-		_add_weight_row("Even spacing (lenvar):", "spin_w_lenvar", 0.00)
-		_add_weight_row("Polygon fairness (bend):", "spin_w_bend", 0.00)
-		_add_weight_row("Anti-bunching (short):", "spin_w_short", 0.00)
-		_add_weight_row("LE handle (tangent):", "spin_w_tangent", 0.00)
-		_add_weight_row("Curvature^2 (curv):", "spin_w_curv", 0.00)
-		_add_weight_row("Grad(k)^2 (wiggle):", "spin_w_grad", 0.00)
-		
 	def _get_reg_weights(self):
 		"""Return a tuple of GUI weights or all zeros if fairness disabled."""
 		try:
@@ -2125,101 +2114,151 @@ class MainWindow(QMainWindow):
 
 # --- Fairness regularization helpers (GUI-controlled weights) ---
 def _ctrl_polygon_metrics(ctrlpts):
-	"""Return dict of control-polygon metrics: lenvar, short, bend, end_handle."""
+	"""Return normalized control-polygon metrics used for fairness weights."""
 	arr = np.asarray(ctrlpts, dtype=float)
 	out = {"lenvar": 0.0, "short": 0.0, "bend": 0.0, "end_handle": 0.0}
 	if arr.shape[0] < 2:
 		return out
-	# Edge lengths
 	diff = arr[1:] - arr[:-1]
-	L = np.hypot(diff[:, 0], diff[:, 1])
-	if L.size == 0:
+	edge_len = np.hypot(diff[:, 0], diff[:, 1])
+	mask = np.isfinite(edge_len)
+	if not np.any(mask):
 		return out
-	Lm = float(np.mean(L)) if np.isfinite(np.mean(L)) and np.mean(L) > 1e-12 else 1.0
-	# Even spacing: variance normalized by mean^2
-	out["lenvar"] = float(np.var(L) / (Lm * Lm + 1e-18))
-	# Anti-bunching: penalize edges shorter than 0.5*mean (quadratic)
-	r = L / Lm
-	out["short"] = float(np.mean(np.maximum(0.0, 0.5 - r) ** 2))
-	# Second difference (fairness of control polygon)
+	edge_len = edge_len[mask]
+	mean_len = float(np.mean(edge_len))
+	if (not np.isfinite(mean_len)) or mean_len < 1e-12:
+		mean_len = 1.0
+	coeff_var = float(np.std(edge_len) / mean_len)
+	out["lenvar"] = coeff_var * coeff_var
+	ratio = edge_len / mean_len
+	out["short"] = float(np.mean(np.maximum(0.0, 0.5 - ratio) ** 2))
 	if arr.shape[0] >= 3:
 		d2 = arr[:-2] - 2.0 * arr[1:-1] + arr[2:]
-		out["bend"] = float(np.sum(d2[:, 0] ** 2 + d2[:, 1] ** 2) / max(1, (arr.shape[0] - 2)))
-	# End handle length (last segment)
-	out["end_handle"] = float(np.hypot(*(arr[-1] - arr[-2])))
+		mag_sq = np.sum(d2 * d2, axis=1)
+		mag_sq = mag_sq[np.isfinite(mag_sq)]
+		if mag_sq.size:
+			out["bend"] = float(np.mean(mag_sq) / (mean_len * mean_len))
+	if edge_len.size:
+		front = edge_len[0] / mean_len
+		back = edge_len[-1] / mean_len
+		out["end_handle"] = float(0.5 * ((front - 1.0) ** 2 + (back - 1.0) ** 2))
 	return out
 
-def _curve_energy_terms(curve, samples=120):
-	"""Return dict: curv2, grad2 measured along the curve (approx, dimensionless after scaling outside)."""
-	ts = np.linspace(0.0, 1.0, max(5, int(samples)))
+_GAUSS_CACHE = {}
+
+def _gauss_legendre_nodes_weights(order=5):
+	order = max(2, int(order))
+	cache = _GAUSS_CACHE.get(order)
+	if cache is not None:
+		return cache
+	nodes, weights = np.polynomial.legendre.leggauss(order)
+	nodes = nodes.astype(float)
+	weights = weights.astype(float)
+	_GAUSS_CACHE[order] = (nodes, weights)
+	return nodes, weights
+
+def _curve_energy_terms(curve, samples_per_span=5):
+	"""Return length-normalized curvature energies for a spline curve."""
+	if curve is None:
+		return {"length": 0.0, "curv2": 0.0, "grad2": 0.0}
 	try:
+		kv = np.asarray(curve.knotvector, dtype=float)
+		if kv.size < 2 or not np.all(np.isfinite(kv)):
+			return {"length": 0.0, "curv2": 0.0, "grad2": 0.0}
+		nodes, weights = _gauss_legendre_nodes_weights(max(3, samples_per_span))
 		sx = curve._sx
 		sy = curve._sy
-		d1x = sx.derivative(1)(ts)
-		d1y = sy.derivative(1)(ts)
-		d2x = sx.derivative(2)(ts)
-		d2y = sy.derivative(2)(ts)
-		# curvature
-		num = d1x * d2y - d1y * d2x
-		den = (d1x * d1x + d1y * d1y) ** 1.5
-		with np.errstate(divide='ignore', invalid='ignore'):
-			kappa = np.where(den > 1e-18, num / den, 0.0)
-		# arc-length s
-		speed = np.hypot(d1x, d1y)
-		dt = float(ts[1] - ts[0]) if len(ts) > 1 else 1.0
-		seg = 0.5 * (speed[1:] + speed[:-1]) * dt if len(speed) > 1 else np.array([0.0])
-		s = np.concatenate([[0.0], np.cumsum(np.maximum(seg, 0.0))])
-		curv2 = float(np.mean(kappa * kappa))
-		if len(s) >= 3:
-			dkds = np.gradient(kappa, s, edge_order=2)
-			grad2 = float(np.mean(dkds * dkds))
-		else:
-			grad2 = 0.0
-		return {"curv2": curv2, "grad2": grad2}
+		d1x_spl = sx.derivative(1)
+		d1y_spl = sy.derivative(1)
+		degree = int(getattr(curve, "degree", 0))
+		d2x_spl = sx.derivative(2) if degree >= 2 else None
+		d2y_spl = sy.derivative(2) if degree >= 2 else None
+		d3x_spl = sx.derivative(3) if degree >= 3 else None
+		d3y_spl = sy.derivative(3) if degree >= 3 else None
+		length = 0.0
+		curv_int = 0.0
+		grad_int = 0.0
+		for a, b in zip(kv[:-1], kv[1:]):
+			if not (np.isfinite(a) and np.isfinite(b)):
+				continue
+			if b <= a + 1e-12:
+				continue
+			half = 0.5 * (b - a)
+			mid = 0.5 * (a + b)
+			ts = mid + half * nodes
+			vx = d1x_spl(ts)
+			vy = d1y_spl(ts)
+			speed = np.hypot(vx, vy)
+			speed = np.where(np.isfinite(speed), speed, 0.0)
+			speed = np.maximum(speed, 1e-12)
+			weight = weights * half
+			length += float(np.sum(weight * speed))
+			if d2x_spl is None or d2y_spl is None:
+				continue
+			ax = d2x_spl(ts)
+			ay = d2y_spl(ts)
+			cross = vx * ay - vy * ax
+			kappa = cross / (speed ** 3)
+			curv_int += float(np.sum(weight * (kappa * kappa) * speed))
+			if d3x_spl is None or d3y_spl is None:
+				continue
+			jx = d3x_spl(ts)
+			jy = d3y_spl(ts)
+			cross_prime = vx * jy - vy * jx
+			dot = vx * ax + vy * ay
+			num = cross_prime * (speed ** 2) - 3.0 * cross * dot
+			dkds = num / (speed ** 6)
+			grad_int += float(np.sum(weight * (dkds * dkds) * speed))
+		length = float(length)
+		if length <= 1e-12 or not math.isfinite(length):
+			return {"length": 0.0, "curv2": 0.0, "grad2": 0.0}
+		curv2 = float(curv_int / length) if curv_int > 0.0 else 0.0
+		grad2 = float(grad_int / length) if grad_int > 0.0 else 0.0
+		return {"length": length, "curv2": curv2, "grad2": grad2}
 	except Exception:
-		return {"curv2": 0.0, "grad2": 0.0}
+		return {"length": 0.0, "curv2": 0.0, "grad2": 0.0}
 
 def _fairness_regularizer(ctrl_u, ctrl_l, curve_u, curve_l, weights_tuple):
-	"""Combine fairness terms with GUI weights.
-	weights_tuple = (w_lenvar, w_bend, w_short, w_tangent, w_curv, w_grad)
-	"""
+	"""Combine fairness terms with GUI weights."""
 	if not weights_tuple:
 		return 0.0
 	w_lenvar, w_bend, w_short, w_tangent, w_curv, w_grad = [float(x) for x in weights_tuple]
-
 	if (w_lenvar + w_bend + w_short + w_tangent + w_curv + w_grad) <= 0.0:
 		return 0.0
-
-	# Scale from combined bbox to make terms roughly dimensionless
-	all_pts = np.asarray(ctrl_u + ctrl_l, dtype=float)
-	if all_pts.size == 0:
-		return 0.0
-	xspan = float(all_pts[:, 0].max() - all_pts[:, 0].min())
-	yspan = float(all_pts[:, 1].max() - all_pts[:, 1].min())
-	scale = max(xspan, yspan, 1e-6)
-
-	mu = _ctrl_polygon_metrics(ctrl_u)
-	ml = _ctrl_polygon_metrics(ctrl_l)
-	ce_u = _curve_energy_terms(curve_u)
-	ce_l = _curve_energy_terms(curve_l)
-
-	# Normalize polygon 'bend' by scale^2; handle length by scale; curvature energies by scale powers
-	bend_u = mu["bend"] / (scale * scale)
-	bend_l = ml["bend"] / (scale * scale)
-	end_u = mu["end_handle"] / scale
-	end_l = ml["end_handle"] / scale
-	curv_u = ce_u["curv2"] * (scale * scale)
-	curv_l = ce_l["curv2"] * (scale * scale)
-	grad_u = ce_u["grad2"] * (scale ** 4)
-	grad_l = ce_l["grad2"] * (scale ** 4)
-
+	metrics_u = _ctrl_polygon_metrics(ctrl_u)
+	metrics_l = _ctrl_polygon_metrics(ctrl_l)
+	energy_u = _curve_energy_terms(curve_u)
+	energy_l = _curve_energy_terms(curve_l)
+	lengths = [energy_u.get("length", 0.0), energy_l.get("length", 0.0)]
+	valid_lengths = [v for v in lengths if v > 1e-12 and math.isfinite(v)]
+	length_scale = float(np.mean(valid_lengths)) if valid_lengths else 0.0
+	combined = ctrl_u + ctrl_l
+	bbox_scale = 0.0
+	if combined:
+		arr = np.asarray(combined, dtype=float)
+		if arr.size >= 2 and np.all(np.isfinite(arr)):
+			xspan = float(np.max(arr[:, 0]) - np.min(arr[:, 0]))
+			yspan = float(np.max(arr[:, 1]) - np.min(arr[:, 1]))
+			bbox_scale = max(xspan, yspan)
+	scale = max(length_scale, bbox_scale, 1e-6)
+	lenvar = 0.5 * (metrics_u["lenvar"] + metrics_l["lenvar"])
+	bend = 0.5 * (metrics_u["bend"] + metrics_l["bend"])
+	short = 0.5 * (metrics_u["short"] + metrics_l["short"])
+	tangent = 0.5 * (metrics_u["end_handle"] + metrics_l["end_handle"])
+	curv = 0.5 * (energy_u.get("curv2", 0.0) + energy_l.get("curv2", 0.0)) * (scale * scale)
+	grad = 0.5 * (energy_u.get("grad2", 0.0) + energy_l.get("grad2", 0.0)) * (scale ** 4)
+	terms = [lenvar, bend, short, tangent, curv, grad]
+	for i, val in enumerate(terms):
+		if not math.isfinite(val) or val < 0.0:
+			terms[i] = 0.0
+	lenvar, bend, short, tangent, curv, grad = terms
 	reg = 0.0
-	reg += w_lenvar * 0.5 * (mu["lenvar"] + ml["lenvar"])
-	reg += w_short  * 0.5 * (mu["short"]  + ml["short"])
-	reg += w_bend   * 0.5 * (bend_u + bend_l)
-	reg += w_tangent* 0.5 * (end_u + end_l)
-	reg += w_curv   * 0.5 * (curv_u + curv_l)
-	reg += w_grad   * 0.5 * (grad_u + grad_l)
+	reg += w_lenvar * lenvar
+	reg += w_bend * bend
+	reg += w_short * short
+	reg += w_tangent * tangent
+	reg += w_curv * curv
+	reg += w_grad * grad
 	return float(reg)
 
 if __name__ == "__main__":
