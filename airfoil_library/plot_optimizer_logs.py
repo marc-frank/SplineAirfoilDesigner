@@ -1,5 +1,5 @@
 """
-Plot error vs iteration for all optimizer log files.
+Plot error vs iteration/evaluation for all optimizer log files.
 Reads CSV files from the optimizer_logs folder and creates comparison plots.
 """
 
@@ -18,22 +18,25 @@ def parse_log_file(filepath):
     """Parse a single optimizer log CSV file.
     
     Returns:
-        dict with keys: 'iterations', 'errors', 'run_name', 'optimizer', 'info'
+        dict with keys: 'iterations', 'evaluations', 'errors', 'run_name', 'optimizer', 'info'
         or None if parsing fails
     """
     iterations = []
+    evaluations = []
     errors = []
     metadata = {
         'run_name': os.path.basename(filepath),
         'optimizer': 'unknown',
         'info': '',
         'total_iters': 0,
+        'total_evals': 0,
         'final_error': None,
         'min_error': None,
     }
     
     try:
         with open(filepath, 'r', encoding='utf-8') as f:
+            header_cols = None
             for line in f:
                 line = line.strip()
                 if not line:
@@ -52,6 +55,11 @@ def parse_log_file(filepath):
                             metadata['total_iters'] = int(line.split(':', 1)[1].strip())
                         except ValueError:
                             pass
+                    elif line.startswith('# Total Evaluations:'):
+                        try:
+                            metadata['total_evals'] = int(line.split(':', 1)[1].strip())
+                        except ValueError:
+                            pass
                     elif line.startswith('# Final Error:'):
                         try:
                             metadata['final_error'] = float(line.split(':', 1)[1].strip())
@@ -64,17 +72,37 @@ def parse_log_file(filepath):
                             pass
                     continue
                 
-                # Skip CSV header
+                # Parse CSV header to determine format
                 if line.lower().startswith('iteration'):
+                    header_cols = [c.strip().lower() for c in line.split(',')]
                     continue
                 
                 # Parse data rows
                 parts = line.split(',')
-                if len(parts) >= 2:
+                if header_cols and len(parts) >= len(header_cols):
+                    try:
+                        row = {header_cols[i]: parts[i] for i in range(len(header_cols))}
+                        it = int(row.get('iteration', 0))
+                        # Support both old format (no evaluation column) and new format
+                        ev = int(row.get('evaluation', it))  # fallback to iteration if no evaluation
+                        err = float(row.get('error', 0))
+                        iterations.append(it)
+                        evaluations.append(ev)
+                        errors.append(err)
+                    except (ValueError, KeyError):
+                        continue
+                elif len(parts) >= 2:
+                    # Fallback for files without proper header parsing
                     try:
                         it = int(parts[0])
-                        err = float(parts[1])
+                        if len(parts) >= 3:
+                            ev = int(parts[1])
+                            err = float(parts[2])
+                        else:
+                            ev = it
+                            err = float(parts[1])
                         iterations.append(it)
+                        evaluations.append(ev)
                         errors.append(err)
                     except ValueError:
                         continue
@@ -84,6 +112,7 @@ def parse_log_file(filepath):
         
         return {
             'iterations': np.array(iterations),
+            'evaluations': np.array(evaluations),
             'errors': np.array(errors),
             **metadata
         }
@@ -107,7 +136,7 @@ def load_all_logs(log_folder=LOG_FOLDER):
     return logs
 
 
-def plot_all_logs(logs, log_scale=True, show_legend=True):
+def plot_all_logs(logs, log_scale=True, show_legend=True, use_evaluations=False):
     """Plot all logs on a single figure."""
     if not logs:
         print("No logs to plot.")
@@ -119,14 +148,20 @@ def plot_all_logs(logs, log_scale=True, show_legend=True):
     cmap = plt.cm.get_cmap('tab20')
     colors = [cmap(i / max(1, len(logs) - 1)) for i in range(len(logs))]
     
+    x_key = 'evaluations' if use_evaluations else 'iterations'
+    x_label = 'Function Evaluations' if use_evaluations else 'Iteration'
+    
     for i, log in enumerate(logs):
         label = f"{log['run_name']} ({log['optimizer']})"
-        ax.plot(log['iterations'], log['errors'], 
+        x_data = log.get(x_key, log['iterations'])
+        ax.plot(x_data, log['errors'], 
                 label=label, color=colors[i], alpha=0.8, linewidth=1.5)
     
-    ax.set_xlabel('Iteration', fontsize=12)
+    ax.set_xlabel(x_label, fontsize=12)
     ax.set_ylabel('Error', fontsize=12)
-    ax.set_title('Optimizer Convergence: Error vs Iteration', fontsize=14)
+    ax.set_xlim(left=0, right=250)
+    title = f'Optimizer Convergence: Error vs {x_label}'
+    ax.set_title(title, fontsize=14)
     
     if log_scale:
         ax.set_yscale('log')
@@ -144,7 +179,7 @@ def plot_all_logs(logs, log_scale=True, show_legend=True):
     return fig, ax
 
 
-def plot_by_optimizer(logs, log_scale=True):
+def plot_by_optimizer(logs, log_scale=True, use_evaluations=False):
     """Create separate subplots for each optimizer type."""
     if not logs:
         print("No logs to plot.")
@@ -165,17 +200,22 @@ def plot_by_optimizer(logs, log_scale=True):
     fig, axes = plt.subplots(1, n_opts, figsize=(6 * n_opts, 6), squeeze=False)
     axes = axes[0]
     
+    x_key = 'evaluations' if use_evaluations else 'iterations'
+    x_label = 'Function Evaluations' if use_evaluations else 'Iteration'
+    
     for idx, (opt_name, opt_logs) in enumerate(sorted(by_optimizer.items())):
         ax = axes[idx]
         cmap = plt.cm.get_cmap('tab10')
         
         for i, log in enumerate(opt_logs):
             color = cmap(i % 10)
-            ax.plot(log['iterations'], log['errors'],
+            x_data = log.get(x_key, log['iterations'])
+            ax.plot(x_data, log['errors'],
                     label=log['run_name'], color=color, alpha=0.8, linewidth=1.5)
         
-        ax.set_xlabel('Iteration', fontsize=11)
+        ax.set_xlabel(x_label, fontsize=11)
         ax.set_ylabel('Error', fontsize=11)
+        ax.set_xlim(left=0, right=500)
         ax.set_title(f'Optimizer: {opt_name}', fontsize=12)
         
         if log_scale:
@@ -196,19 +236,20 @@ def print_summary(logs):
         print("No logs found.")
         return
     
-    print(f"\n{'='*80}")
-    print(f"{'Run Name':<30} {'Optimizer':<12} {'Iters':>8} {'Final Error':>15} {'Min Error':>15}")
-    print(f"{'='*80}")
+    print(f"\n{'='*95}")
+    print(f"{'Run Name':<30} {'Optimizer':<12} {'Iters':>8} {'Evals':>8} {'Final Error':>15} {'Min Error':>15}")
+    print(f"{'='*95}")
     
     for log in logs:
         name = log['run_name'][:28] if len(log['run_name']) > 28 else log['run_name']
         opt = log['optimizer'][:10] if len(log['optimizer']) > 10 else log['optimizer']
         iters = len(log['iterations'])
+        evals = log['evaluations'][-1] if len(log.get('evaluations', [])) > 0 else iters
         final = log['errors'][-1] if len(log['errors']) > 0 else float('nan')
         min_err = np.min(log['errors']) if len(log['errors']) > 0 else float('nan')
-        print(f"{name:<30} {opt:<12} {iters:>8} {final:>15.6e} {min_err:>15.6e}")
+        print(f"{name:<30} {opt:<12} {iters:>8} {evals:>8} {final:>15.6e} {min_err:>15.6e}")
     
-    print(f"{'='*80}")
+    print(f"{'='*95}")
     print(f"Total: {len(logs)} log files\n")
 
 
@@ -229,6 +270,8 @@ def main():
                         help='Print summary table only, no plot')
     parser.add_argument('--save', type=str, default=None,
                         help='Save plot to file instead of showing')
+    parser.add_argument('--evaluations', '-e', action='store_true',
+                        help='Plot by function evaluations instead of iterations')
     
     args = parser.parse_args()
     
@@ -249,11 +292,12 @@ def main():
     
     # Plot
     log_scale = not args.no_log_scale
+    use_evals = args.evaluations
     
     if args.by_optimizer:
-        fig, _ = plot_by_optimizer(logs, log_scale=log_scale)
+        fig, _ = plot_by_optimizer(logs, log_scale=log_scale, use_evaluations=use_evals)
     else:
-        fig, _ = plot_all_logs(logs, log_scale=log_scale, show_legend=not args.no_legend)
+        fig, _ = plot_all_logs(logs, log_scale=log_scale, show_legend=not args.no_legend, use_evaluations=use_evals)
     
     if args.save:
         fig.savefig(args.save, dpi=150, bbox_inches='tight')

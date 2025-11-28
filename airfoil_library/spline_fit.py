@@ -543,7 +543,7 @@ def _format_duration(seconds: float) -> str:
 _OPTIMIZER_LOG_FOLDER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "optimizer_logs")
 
 class OptimizerErrorLogger:
-	"""Logs error vs iteration for each optimizer run to a separate file."""
+	"""Logs error vs iteration/evaluation for each optimizer run to a separate file."""
 	
 	def __init__(self, run_name: str = None):
 		"""Initialize logger for a new optimizer run.
@@ -552,14 +552,16 @@ class OptimizerErrorLogger:
 			run_name: Optional descriptive name for the run (e.g., airfoil name)
 		"""
 		self.iterations = []
+		self.evaluations = []
 		self.errors = []
 		self.run_name = run_name or "unnamed"
 		self.start_time = datetime.now()
 		self._file_path = None
 	
-	def log(self, iteration: int, error: float):
-		"""Log an iteration and its error value."""
+	def log(self, iteration: int, evaluation: int, error: float):
+		"""Log an iteration, evaluation count, and its error value."""
 		self.iterations.append(iteration)
+		self.evaluations.append(evaluation)
 		self.errors.append(error)
 	
 	def save(self, optimizer_key: str = "unknown", extra_info: str = ""):
@@ -591,13 +593,15 @@ class OptimizerErrorLogger:
 				if extra_info:
 					f.write(f"# Info: {extra_info}\n")
 				f.write(f"# Total Iterations: {len(self.iterations)}\n")
+				if self.evaluations:
+					f.write(f"# Total Evaluations: {self.evaluations[-1]}\n")
 				if self.errors:
 					f.write(f"# Final Error: {self.errors[-1]:.12e}\n")
 					f.write(f"# Min Error: {min(self.errors):.12e}\n")
 				f.write("#\n")
-				f.write("iteration,error\n")
-				for it, err in zip(self.iterations, self.errors):
-					f.write(f"{it},{err:.12e}\n")
+				f.write("iteration,evaluation,error\n")
+				for it, ev, err in zip(self.iterations, self.evaluations, self.errors):
+					f.write(f"{it},{ev},{err:.12e}\n")
 			return self._file_path
 		except Exception as e:
 			print(f"Failed to save optimizer log: {e}")
@@ -1700,8 +1704,8 @@ class MainWindow(QMainWindow):
 			self.loss_x.append(self._eval_count)
 			self.loss_y.append(max(val, 1e-12))
 
-			# Log error for this iteration
-			error_logger.log(self._iter_count, val)
+			# Log error for this iteration (with evaluation count)
+			error_logger.log(self._iter_count, self._eval_count, val)
 
 			# Magnitude-independent plateau detection (relative improvement with patience)
 			nonlocal best_val, no_improve
@@ -2143,8 +2147,11 @@ class MainWindow(QMainWindow):
 					val = _objective_two_splines(xk, upper, lower, t_up, t_lo, degree, n_ctrl, mode, metric_key, reg_weights)
 					nonlocal best_val, no_improve, early_stop_batch
 
-					# Log error for this iteration
-					batch_error_logger.log(self._iter_count + 1, val)
+					# Increment eval count before logging
+					self._eval_count += 1
+
+					# Log error for this iteration (with evaluation count)
+					batch_error_logger.log(self._iter_count + 1, self._eval_count, val)
 
 					if math.isfinite(val):
 						if not math.isfinite(best_val) or val < best_val:
