@@ -1230,8 +1230,8 @@ class MainWindow(QMainWindow):
 		self.loss_plot.showGrid(x=True, y=True, alpha=0.25)
 		self.loss_plot.setLabel("bottom", "Evaluations")
 		self.loss_plot.setLabel("left", "Error")
-		self.loss_plot.getPlotItem().setLogMode(x=False, y=True)
-		self.loss_curve = self.loss_plot.plot([], [], pen=None, symbol='o', symbolSize=5, symbolBrush=(100, 200, 255), symbolPen=None)
+		self.loss_plot.getPlotItem().setLogMode(x=True, y=True)
+		self.loss_curve = self.loss_plot.plot([], [], pen=None, symbol='o', symbolSize=3, symbolBrush=(100, 200, 255), symbolPen=None)
 		right_layout.addWidget(self.loss_plot, stretch=2)
 
 		splitter.addWidget(left_scroll)
@@ -1419,7 +1419,6 @@ class MainWindow(QMainWindow):
 						val = d3k_ds3
 				except Exception:
 					# fallback: simple uniform-grid gradients if s misbehaves
-				
 					if qty >= 1:
 						val = np.gradient(kappa, edge_order=2)
 					if qty >= 2:
@@ -1565,7 +1564,7 @@ class MainWindow(QMainWindow):
 		# Clean previous items to avoid duplicates
 		self.loss_plot.clear()
 		# ensure log mode after clear
-		self.loss_plot.getPlotItem().setLogMode(x=False, y=True)
+		self.loss_plot.getPlotItem().setLogMode(x=True, y=True)
 		self.loss_curve = self.loss_plot.plot([], [], pen=None, symbol='o', symbolSize=3, symbolBrush=(100, 200, 255), symbolPen=None)
 
 	# Compute normalized piecewise-linear parameter t per point
@@ -1971,7 +1970,7 @@ class MainWindow(QMainWindow):
 
 		# Build default filename using original filename base and degree in extension
 		base_name = self.filename_name or self.content_name or "airfoil"
-		header_name = self.content_name or self.filename_name or base_name
+		header_name = content_name or filename_name or base_name
 		default_path = os.path.join(QDir.homePath(), f"{base_name}.deg{int(self.final_degree)}.spline.dat")
 
 		# File dialog

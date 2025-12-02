@@ -159,7 +159,7 @@ def plot_all_logs(logs, log_scale=True, show_legend=True, use_evaluations=False)
     
     ax.set_xlabel(x_label, fontsize=12)
     ax.set_ylabel('Error', fontsize=12)
-    # ax.set_xlim(left=0, right=250)
+    ax.set_xlim(left=0, right=25000)
     title = f'Optimizer Convergence: Error vs {x_label}'
     ax.set_title(title, fontsize=14)
     
