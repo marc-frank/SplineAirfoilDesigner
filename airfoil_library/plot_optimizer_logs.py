@@ -136,6 +136,42 @@ def load_all_logs(log_folder=LOG_FOLDER):
     return logs
 
 
+# Curated list of distinct, visually appealing colors
+PLOT_COLORS = [
+    '#e6194b',  # red
+    '#3cb44b',  # green
+    '#0082c8',  # blue
+    '#f58231',  # orange
+    '#911eb4',  # purple
+    '#46f0f0',  # cyan
+    '#f032e6',  # magenta
+    '#d2f53c',  # lime
+    '#fabebe',  # pink
+    '#008080',  # teal
+    '#e6beff',  # lavender
+    '#aa6e28',  # brown
+    '#fffac8',  # beige
+    '#800000',  # maroon
+    '#aaffc3',  # mint
+    '#808000',  # olive
+    '#ffd8b1',  # apricot
+    '#000080',  # navy
+    '#808080',  # grey
+    '#000000',  # black
+]
+
+
+def get_colors(n):
+    """Get n distinct colors for plotting."""
+    if n <= len(PLOT_COLORS):
+        return PLOT_COLORS[:n]
+    # If we need more colors, cycle through with varying alpha
+    colors = []
+    for i in range(n):
+        colors.append(PLOT_COLORS[i % len(PLOT_COLORS)])
+    return colors
+
+
 def plot_all_logs(logs, log_scale=True, show_legend=True, use_evaluations=False):
     """Plot all logs on a single figure."""
     if not logs:
@@ -144,9 +180,7 @@ def plot_all_logs(logs, log_scale=True, show_legend=True, use_evaluations=False)
     
     fig, ax = plt.subplots(figsize=(12, 7))
     
-    # Color map for different runs
-    cmap = plt.cm.get_cmap('tab20')
-    colors = [cmap(i / max(1, len(logs) - 1)) for i in range(len(logs))]
+    colors = get_colors(len(logs))
     
     x_key = 'evaluations' if use_evaluations else 'iterations'
     x_label = 'Function Evaluations' if use_evaluations else 'Iteration'
@@ -155,7 +189,7 @@ def plot_all_logs(logs, log_scale=True, show_legend=True, use_evaluations=False)
         label = f"{log['run_name']} ({log['optimizer']})"
         x_data = log.get(x_key, log['iterations'])
         ax.plot(x_data, log['errors'], 
-                label=label, color=colors[i], alpha=0.8, linewidth=1.5)
+                label=label, color=colors[i], alpha=0.85, linewidth=2)
     
     ax.set_xlabel(x_label, fontsize=12)
     ax.set_ylabel('Error', fontsize=12)
@@ -205,13 +239,12 @@ def plot_by_optimizer(logs, log_scale=True, use_evaluations=False):
     
     for idx, (opt_name, opt_logs) in enumerate(sorted(by_optimizer.items())):
         ax = axes[idx]
-        cmap = plt.cm.get_cmap('tab10')
+        colors = get_colors(len(opt_logs))
         
         for i, log in enumerate(opt_logs):
-            color = cmap(i % 10)
             x_data = log.get(x_key, log['iterations'])
             ax.plot(x_data, log['errors'],
-                    label=log['run_name'], color=color, alpha=0.8, linewidth=1.5)
+                    label=log['run_name'], color=colors[i], alpha=0.85, linewidth=2)
         
         ax.set_xlabel(x_label, fontsize=11)
         ax.set_ylabel('Error', fontsize=11)
