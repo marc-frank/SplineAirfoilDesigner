@@ -14,18 +14,13 @@ This module provides:
 from __future__ import annotations
 
 import os
-import sys
 import time
 import math
 from typing import Optional, List, Tuple
 import numpy as np
 
-# Platform-specific audio for completion chime
-if sys.platform == "win32":
-    import winsound
-
 import pyqtgraph as pg
-from PyQt6.QtCore import Qt, QDir, QSettings
+from PyQt6.QtCore import Qt, QDir, QSettings, QTimer, QUrl
 from PyQt6.QtWidgets import (
     QApplication,
     QMainWindow,
@@ -44,6 +39,7 @@ from PyQt6.QtWidgets import (
     QGroupBox,
     QFormLayout,
 )
+from PyQt6.QtMultimedia import QSoundEffect
 
 from .models import (
     AirfoilData,
@@ -1096,10 +1092,50 @@ class SplineFitterWindow(QMainWindow):
     def _play_completion_chime(self):
         """Play a chime sound to indicate optimization completion."""
         try:
-            if sys.platform == "win32":
-                # Play a pleasant two-tone chime
-                winsound.Beep(523, 150)  # C5
-                winsound.Beep(659, 200)  # E5
+            import tempfile
+            import wave
+            import struct
+            
+            # Generate a two-tone chime (C5 -> E5)
+            sample_rate = 44100
+            
+            def generate_tone(freq: float, duration: float) -> np.ndarray:
+                t = np.linspace(0, duration, int(sample_rate * duration), False)
+                # Sine wave with exponential decay envelope
+                envelope = np.exp(-t * 5)
+                return (np.sin(2 * np.pi * freq * t) * envelope * 0.5).astype(np.float32)
+            
+            tone1 = generate_tone(523.25, 0.15)  # C5
+            tone2 = generate_tone(659.25, 0.25)  # E5
+            samples = np.concatenate([tone1, tone2])
+            
+            # Convert to 16-bit PCM
+            samples_int = (samples * 32767).astype(np.int16)
+            
+            # Write to temporary WAV file
+            with tempfile.NamedTemporaryFile(suffix='.wav', delete=False) as f:
+                temp_path = f.name
+                with wave.open(f, 'wb') as wav:
+                    wav.setnchannels(1)
+                    wav.setsampwidth(2)
+                    wav.setframerate(sample_rate)
+                    wav.writeframes(samples_int.tobytes())
+            
+            # Play using QSoundEffect
+            self._chime_sound = QSoundEffect()
+            self._chime_sound.setSource(QUrl.fromLocalFile(temp_path))
+            self._chime_sound.setVolume(0.5)
+            self._chime_sound.play()
+            
+            # Clean up temp file after playback (delayed)
+            def cleanup():
+                try:
+                    os.remove(temp_path)
+                except Exception:
+                    pass
+            
+            QTimer.singleShot(1000, cleanup)
+            
         except Exception:
             pass  # Silently ignore audio errors
     
