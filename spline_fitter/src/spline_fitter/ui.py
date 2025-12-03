@@ -1071,14 +1071,15 @@ class SplineFitterWindow(QMainWindow):
             if self._cancel_requested:
                 msg = f"Cancelled after {eval_count} evals, {format_duration(elapsed)}"
             elif early_stopped:
-                msg = f"Early stop after {eval_count} evals, {format_duration(elapsed)} | Error â‰ˆ {format_error(result.fun)}"
+                msg = f"Early stop after {eval_count} evals, {format_duration(elapsed)} | Error ≈ {format_error(result.fun)}"
             else:
-                msg = f"Done in {format_duration(elapsed)} | Evals {eval_count} | Error â‰ˆ {format_error(result.fun)}"
+                msg = f"Done in {format_duration(elapsed)} | Evals {eval_count} | Error ≈ {format_error(result.fun)}"
             
             self.statusBar().showMessage(msg)
             
-            # Play completion chime
-            self._play_completion_chime()
+            # Play completion chime (only if not cancelled)
+            if not self._cancel_requested:
+                self._play_completion_chime()
             
         finally:
             self._set_fitting_ui(False)
