@@ -388,6 +388,15 @@ class SplineFitterWindow(QMainWindow):
         self._combo_loss_x.addItem("Iterations", userData="iters")
         self._combo_loss_x.setCurrentIndex(0)
         loss_row.addWidget(self._combo_loss_x)
+        
+        loss_row.addWidget(QLabel("Log:"))
+        self._combo_log_scale = QComboBox()
+        self._combo_log_scale.addItem("Both", userData="both")
+        self._combo_log_scale.addItem("Y only", userData="y")
+        self._combo_log_scale.addItem("X only", userData="x")
+        self._combo_log_scale.addItem("None", userData="none")
+        self._combo_log_scale.setCurrentIndex(0)  # Default to both
+        loss_row.addWidget(self._combo_log_scale)
         loss_row.addStretch()
         layout.addLayout(loss_row)
 
@@ -520,6 +529,7 @@ class SplineFitterWindow(QMainWindow):
         # Display options
         self._slider_live.valueChanged.connect(self._update_live_mode_label)
         self._combo_loss_x.currentIndexChanged.connect(self._update_loss_plot_axis)
+        self._combo_log_scale.currentIndexChanged.connect(self._update_loss_plot_log_scale)
         self._check_comb.stateChanged.connect(self._update_curvature_comb)
         self._combo_comb_qty.currentIndexChanged.connect(self._refresh_curvature_comb)
         self._spin_comb_scale.valueChanged.connect(self._refresh_curvature_comb)
@@ -626,6 +636,13 @@ class SplineFitterWindow(QMainWindow):
             self._loss_plot.setLabel("bottom", "Evaluations")
             if self._loss_x and self._loss_y:
                 self._loss_curve.setData(self._loss_x, self._loss_y)
+    
+    def _update_loss_plot_log_scale(self):
+        """Update loss plot log scale based on combo selection."""
+        scale = self._combo_log_scale.currentData()
+        log_x = scale in ("both", "x")
+        log_y = scale in ("both", "y")
+        self._loss_plot.getPlotItem().setLogMode(x=log_x, y=log_y)
 
     # -------------------------------------------------------------------------
     # UI State Management
@@ -1257,7 +1274,11 @@ class SplineFitterWindow(QMainWindow):
         self._loss_x_iters = []
         self._loss_y = []
         self._loss_plot.clear()
-        self._loss_plot.getPlotItem().setLogMode(x=True, y=True)
+        # Apply log scale based on current selection
+        scale = self._combo_log_scale.currentData()
+        log_x = scale in ("both", "x")
+        log_y = scale in ("both", "y")
+        self._loss_plot.getPlotItem().setLogMode(x=log_x, y=log_y)
         # Update axis label based on current selection
         use_iters = self._combo_loss_x.currentData() == "iters"
         self._loss_plot.setLabel("bottom", "Iterations" if use_iters else "Evaluations")
