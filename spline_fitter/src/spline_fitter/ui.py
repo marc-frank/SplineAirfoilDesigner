@@ -629,11 +629,14 @@ class SplineFitterWindow(QMainWindow):
             self.statusBar().showMessage(f"Unsupported file type: {ext}")
             return
         
+        self.statusBar().showMessage(f"Loading: {os.path.basename(path)}...")
+        QApplication.processEvents()
+        
         try:
             filename_name, content_name, coords, max_precision = parse_airfoil_data(path)
             
             if not coords:
-                self.statusBar().showMessage("Failed to parse airfoil data.")
+                self.statusBar().showMessage("Failed to parse airfoil data - no coordinates found")
                 return
             
             # Create airfoil data object
@@ -668,7 +671,12 @@ class SplineFitterWindow(QMainWindow):
             self._plot.autoRange()
             
             display_name = content_name or filename_name
-            self.statusBar().showMessage(f"Loaded: {display_name}")
+            n_points = len(coords)
+            n_upper = len(self._airfoil.upper_surface)
+            n_lower = len(self._airfoil.lower_surface)
+            self.statusBar().showMessage(
+                f"Loaded: {display_name} ({n_points} pts: {n_upper} upper, {n_lower} lower)"
+            )
             
         except Exception as e:
             self.statusBar().showMessage(f"Failed to load: {e}")
@@ -872,17 +880,38 @@ class SplineFitterWindow(QMainWindow):
                 reset_evaluation_tracking()
                 
                 # Status update
+                batch_start = time.perf_counter()
                 self.statusBar().showMessage(f"[{idx}/{len(files)}] Fitting {fname}...")
                 QApplication.processEvents()
                 
-                # Run optimization (no live callback for batch)
+                # Batch callback for progress updates
+                batch_last_update = batch_start
+                
+                def batch_callback(x: np.ndarray, error: float) -> bool:
+                    nonlocal batch_last_update
+                    if self._cancel_requested:
+                        return True
+                    
+                    current_time = time.perf_counter()
+                    if current_time - batch_last_update >= 1.0:  # Update every 1 second
+                        batch_last_update = current_time
+                        eval_count = get_evaluation_count()
+                        batch_elapsed = current_time - batch_start
+                        self.statusBar().showMessage(
+                            f"[{idx}/{len(files)}] {fname}: {eval_count} evals, "
+                            f"err ≈ {format_error(error)}, t={format_duration(batch_elapsed)}"
+                        )
+                        QApplication.processEvents()
+                    return False
+                
+                # Run optimization with progress callback
                 result = run_optimization(
                     config,
                     opt_config,
                     airfoil,
                     fairness_weights,
                     bounds,
-                    callback=None,
+                    callback=batch_callback,
                 )
                 
                 if result.x is None:
@@ -907,20 +936,25 @@ class SplineFitterWindow(QMainWindow):
                 )
                 
                 done += 1
-                self.statusBar().showMessage(f"[{idx}/{len(files)}] Saved: {out_path}")
+                batch_elapsed = time.perf_counter() - batch_start
+                eval_count = get_evaluation_count()
+                self.statusBar().showMessage(
+                    f"[{idx}/{len(files)}] Done: {fname} | {eval_count} evals, "
+                    f"err ≈ {format_error(result.fun)}, t={format_duration(batch_elapsed)}"
+                )
                 QApplication.processEvents()
                 
             except Exception as e:
                 failed += 1
-                self.statusBar().showMessage(f"[{idx}/{len(files)}] Failed: {fname}")
+                self.statusBar().showMessage(f"[{idx}/{len(files)}] Failed: {fname} - {e}")
                 QApplication.processEvents()
         
         elapsed = time.perf_counter() - start_time
         
         if self._cancel_requested:
-            msg = f"Batch cancelled. Done {done}, failed {failed}. {format_duration(elapsed)}"
+            msg = f"Batch cancelled after {format_duration(elapsed)}. Completed {done}/{len(files)}, failed {failed}."
         else:
-            msg = f"Batch complete. Done {done}, failed {failed}. {format_duration(elapsed)}"
+            msg = f"Batch complete! {done} files in {format_duration(elapsed)} ({failed} failed)"
         
         self.statusBar().showMessage(msg)
         self._set_fitting_ui(False)
@@ -943,8 +977,18 @@ class SplineFitterWindow(QMainWindow):
             self.statusBar().showMessage(str(e))
             return
         
+        # Show setup message
+        n_ctrl = config.num_control_points
+        degree = config.degree
+        mode = config.continuity.name
+        self.statusBar().showMessage(
+            f"Preparing {n_ctrl} control points, degree {degree}, {mode} continuity..."
+        )
+        QApplication.processEvents()
+        
         # Compute bounds
         bounds = compute_optimization_bounds(self._airfoil, config)
+        n_vars = len(bounds)
         
         # Reset state
         self._cancel_requested = False
@@ -961,13 +1005,25 @@ class SplineFitterWindow(QMainWindow):
         no_improvement = 0
         early_stopped = False
         
+        # Progress tracking for non-live mode
+        last_status_update = start_time
+        status_update_interval = 0.5  # Update status bar every 0.5 seconds
+
         # Initialize logger
         run_name = self._airfoil.name or self._airfoil.filename
         error_logger = OptimizerErrorLogger(run_name=run_name)
         
+        # Show initial status
+        opt_name = opt_config.optimizer.display_name
+        metric_name = opt_config.metric.display_name
+        self.statusBar().showMessage(
+            f"Starting {opt_name} ({n_vars} variables, {metric_name} error)..."
+        )
+        QApplication.processEvents()
+
         def iteration_callback(x: np.ndarray, error: float) -> bool:
             """Handle optimizer iteration updates."""
-            nonlocal best_error, no_improvement, early_stopped
+            nonlocal best_error, no_improvement, early_stopped, last_status_update
             
             # Check cancellation
             if self._cancel_requested:
@@ -981,7 +1037,7 @@ class SplineFitterWindow(QMainWindow):
             # Log error
             error_logger.log(iteration, eval_count, error)
             
-            # Update loss plot
+            # Update loss plot data
             if history:
                 self._loss_x = [h.evaluation_number for h in history]
                 self._loss_y = [max(h.error_value, 1e-12) for h in history]
@@ -1005,16 +1061,35 @@ class SplineFitterWindow(QMainWindow):
                 early_stopped = True
                 return True
             
-            # Update UI
+            # Current time for status updates
+            current_time = time.perf_counter()
+            elapsed = current_time - start_time
+            
+            # Update UI based on live preview setting
             if self._check_live.isChecked():
+                # Live mode: full plot updates
                 self._update_live_plot(x, config)
                 self._loss_curve.setData(self._loss_x, self._loss_y)
                 
-                elapsed = time.perf_counter() - start_time
                 self.statusBar().showMessage(
                     f"Fitting... t={format_duration(elapsed)} | "
-                    f"Evals {eval_count} | Best â‰ˆ {format_error(best_so_far)}"
+                    f"Iter {iteration} | Evals {eval_count} | Best ≈ {format_error(best_so_far)}"
                 )
+            else:
+                # Non-live mode: periodic status updates only
+                if current_time - last_status_update >= status_update_interval:
+                    last_status_update = current_time
+                    
+                    # Calculate progress estimate
+                    progress_pct = min(99, int(100 * iteration / opt_config.max_iterations))
+                    
+                    self.statusBar().showMessage(
+                        f"Fitting [{progress_pct}%] t={format_duration(elapsed)} | "
+                        f"Iter {iteration} | Evals {eval_count} | Best ≈ {format_error(best_so_far)}"
+                    )
+                    
+                    # Update loss plot even in non-live mode
+                    self._loss_curve.setData(self._loss_x, self._loss_y)
             
             QApplication.processEvents()
             return False
@@ -1066,14 +1141,17 @@ class SplineFitterWindow(QMainWindow):
             if log_path:
                 print(f"Log saved: {log_path}")
             
-            # Status message
+            # Status message with detailed info
             eval_count = get_evaluation_count()
+            iterations = result.nit
+            opt_name = opt_config.optimizer.display_name
+            
             if self._cancel_requested:
-                msg = f"Cancelled after {eval_count} evals, {format_duration(elapsed)}"
+                msg = f"Cancelled: {iterations} iters, {eval_count} evals in {format_duration(elapsed)} | Best ≈ {format_error(result.fun)}"
             elif early_stopped:
-                msg = f"Early stop after {eval_count} evals, {format_duration(elapsed)} | Error ≈ {format_error(result.fun)}"
+                msg = f"Converged ({opt_name}): {iterations} iters, {eval_count} evals in {format_duration(elapsed)} | Error ≈ {format_error(result.fun)}"
             else:
-                msg = f"Done in {format_duration(elapsed)} | Evals {eval_count} | Error ≈ {format_error(result.fun)}"
+                msg = f"Completed ({opt_name}): {iterations} iters, {eval_count} evals in {format_duration(elapsed)} | Error ≈ {format_error(result.fun)}"
             
             self.statusBar().showMessage(msg)
             
@@ -1087,7 +1165,7 @@ class SplineFitterWindow(QMainWindow):
     def _on_cancel(self):
         """Handle cancel button click."""
         self._cancel_requested = True
-        self.statusBar().showMessage("Cancelling...")
+        self.statusBar().showMessage("Cancelling... please wait")
     
     def _play_completion_chime(self):
         """Play a chime sound to indicate optimization completion."""

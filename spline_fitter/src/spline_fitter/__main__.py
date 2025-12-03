@@ -71,8 +71,8 @@ def main(bbox_scale: Optional[float] = None) -> int:
             pass
     
     # Show window
-    window.resize(1000, 600)
-    window.show()
+    # window.resize(1000, 600)
+    window.showMaximized()
     
     # Run event loop
     return app.exec()
