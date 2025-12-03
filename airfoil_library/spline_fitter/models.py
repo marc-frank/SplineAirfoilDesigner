@@ -1,0 +1,483 @@
+"""
+Data Models
+===========
+
+Immutable data structures for the spline fitting application.
+
+This module defines all the core data types used throughout the application,
+following the principle of making state explicit and easy to reason about.
+
+All models are implemented as dataclasses or NamedTuples for immutability,
+clear documentation, and automatic comparison/hashing support.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from enum import Enum, auto
+from typing import List, Tuple, Optional, Sequence
+import numpy as np
+
+
+# =============================================================================
+# Type Aliases
+# =============================================================================
+
+Point2D = Tuple[float, float]
+"""A 2D point represented as (x, y) coordinates."""
+
+PointList = List[Point2D]
+"""A list of 2D points forming a polyline or point cloud."""
+
+Bounds = Tuple[float, float]
+"""A numeric range represented as (lower, upper) bounds."""
+
+
+# =============================================================================
+# Enumerations
+# =============================================================================
+
+class ContinuityMode(Enum):
+    """
+    Geometric continuity level at the leading edge junction.
+    
+    Airfoils are fit with separate upper and lower splines that meet at the
+    leading edge. This enum specifies how smoothly they should connect.
+    
+    Attributes:
+        G0: Position continuity only (curves meet but may have a corner)
+        G1: Tangent continuity (smooth tangent direction, cusp-free)
+        G2: Curvature continuity (matching curvature at junction)
+        G3: Curvature-rate continuity (smoothest possible connection)
+    """
+    G0 = auto()
+    G1 = auto()
+    G2 = auto()
+    G3 = auto()
+    
+    @property
+    def minimum_degree(self) -> int:
+        """Return the minimum spline degree required for this continuity level."""
+        return {
+            ContinuityMode.G0: 1,
+            ContinuityMode.G1: 1,
+            ContinuityMode.G2: 2,
+            ContinuityMode.G3: 3,
+        }[self]
+    
+    @property
+    def constrained_control_points(self) -> int:
+        """Return the number of control points constrained at the leading edge."""
+        return {
+            ContinuityMode.G0: 1,  # Just the LE point
+            ContinuityMode.G1: 2,  # LE + 1 tangent control point per side
+            ContinuityMode.G2: 3,  # LE + 2 curvature control points per side
+            ContinuityMode.G3: 4,  # LE + 3 curvature-rate control points per side
+        }[self]
+    
+    def minimum_control_points(self, degree: int) -> int:
+        """
+        Calculate minimum control points needed for given degree and continuity.
+        
+        Args:
+            degree: The B-spline degree
+            
+        Returns:
+            Minimum number of control points per curve segment
+        """
+        # Need at least degree+1 for a valid B-spline
+        base_minimum = degree + 1
+        # Plus enough for the constrained LE points
+        return max(base_minimum, self.constrained_control_points + 1)
+
+
+class OptimizerType(Enum):
+    """
+    Available optimization algorithms.
+    
+    Global optimizers explore the entire search space:
+        - DE: Differential Evolution (default, robust for complex landscapes)
+        - DA: Dual Annealing (simulated annealing variant)
+        - BH: Basin-hopping (local optimizer with random restarts)
+    
+    Local optimizers refine from an initial guess:
+        - NELDER_MEAD: Simplex method (derivative-free)
+        - POWELL: Direction-set method (derivative-free)
+        - CG: Conjugate Gradient
+        - BFGS: Quasi-Newton method
+        - L_BFGS_B: Limited-memory BFGS with bounds
+        - TNC: Truncated Newton
+        - COBYLA: Constrained optimization
+        - SLSQP: Sequential Least Squares
+    """
+    # Global optimizers
+    DE = "de"
+    DA = "da"
+    BH = "bh"
+    
+    # Local optimizers
+    NELDER_MEAD = "nelder-mead"
+    POWELL = "powell"
+    CG = "cg"
+    BFGS = "bfgs"
+    L_BFGS_B = "l-bfgs-b"
+    TNC = "tnc"
+    COBYLA = "cobyla"
+    SLSQP = "slsqp"
+    
+    @property
+    def is_global(self) -> bool:
+        """Return True if this is a global optimizer."""
+        return self in (OptimizerType.DE, OptimizerType.DA, OptimizerType.BH)
+    
+    @property
+    def display_name(self) -> str:
+        """Return a human-readable name for the optimizer."""
+        names = {
+            OptimizerType.DE: "Differential Evolution",
+            OptimizerType.DA: "Dual Annealing",
+            OptimizerType.BH: "Basin-hopping",
+            OptimizerType.NELDER_MEAD: "Nelder-Mead (local)",
+            OptimizerType.POWELL: "Powell (local)",
+            OptimizerType.CG: "CG (local)",
+            OptimizerType.BFGS: "BFGS (local)",
+            OptimizerType.L_BFGS_B: "L-BFGS-B (local)",
+            OptimizerType.TNC: "TNC (local)",
+            OptimizerType.COBYLA: "COBYLA (local)",
+            OptimizerType.SLSQP: "SLSQP (local)",
+        }
+        return names.get(self, self.value)
+
+
+class ErrorMetric(Enum):
+    """
+    Distance metric for measuring spline fit quality.
+    
+    Attributes:
+        PARAMETRIC: Average distance at corresponding parameter values (fast)
+        ORTHOGONAL: Average closest-point distance (accurate but slower)
+        ORTHOGONAL_LOCAL: Orthogonal within local parameter neighborhood (balanced)
+    """
+    PARAMETRIC = "avg_point"
+    ORTHOGONAL = "orthogonal"
+    ORTHOGONAL_LOCAL = "orthogonal_local"
+    
+    @property
+    def display_name(self) -> str:
+        """Return a human-readable name for the metric."""
+        names = {
+            ErrorMetric.PARAMETRIC: "Avg pointwise",
+            ErrorMetric.ORTHOGONAL: "Avg orthogonal",
+            ErrorMetric.ORTHOGONAL_LOCAL: "Avg orthogonal (local)",
+        }
+        return names.get(self, self.value)
+
+
+# =============================================================================
+# Data Classes
+# =============================================================================
+
+@dataclass(frozen=True)
+class AirfoilData:
+    """
+    Parsed airfoil coordinate data with metadata.
+    
+    This represents a complete airfoil as loaded from a .dat file,
+    with both the raw coordinates and extracted metadata.
+    
+    Attributes:
+        coordinates: All (x, y) points in Selig format (TE → LE → TE)
+        upper_surface: Points from trailing edge to leading edge (upper)
+        lower_surface: Points from leading edge to trailing edge (lower)
+        leading_edge_index: Index of the leading edge point in coordinates
+        filename: Original filename without path
+        name: Airfoil name from file content (may differ from filename)
+        precision: Number of decimal places in the original data
+    """
+    coordinates: Tuple[Point2D, ...]
+    upper_surface: Tuple[Point2D, ...]
+    lower_surface: Tuple[Point2D, ...]
+    leading_edge_index: int
+    filename: str = ""
+    name: str = ""
+    precision: int = 6
+    
+    @property
+    def trailing_edge_upper(self) -> Point2D:
+        """Return the upper trailing edge point."""
+        return self.upper_surface[0] if self.upper_surface else (1.0, 0.0)
+    
+    @property
+    def trailing_edge_lower(self) -> Point2D:
+        """Return the lower trailing edge point."""
+        return self.lower_surface[-1] if self.lower_surface else (1.0, 0.0)
+    
+    @property
+    def leading_edge(self) -> Point2D:
+        """Return the leading edge point (normalized to origin)."""
+        return (0.0, 0.0)
+    
+    @property
+    def num_points(self) -> int:
+        """Return the total number of coordinate points."""
+        return len(self.coordinates)
+    
+    def as_numpy(self) -> np.ndarray:
+        """Return coordinates as a numpy array of shape (N, 2)."""
+        return np.array(self.coordinates, dtype=np.float64)
+
+
+@dataclass(frozen=True)
+class SplineConfig:
+    """
+    Configuration for B-spline curve fitting.
+    
+    Defines the mathematical properties of the fitted spline curves.
+    
+    Attributes:
+        degree: Polynomial degree of the B-spline (typically 3-5)
+        num_control_points: Number of control points per curve segment
+        continuity: Geometric continuity level at the leading edge
+        bbox_scale: Scale factor for control point bounding box (1.0 = data bbox)
+    """
+    degree: int = 5
+    num_control_points: int = 25
+    continuity: ContinuityMode = ContinuityMode.G1
+    bbox_scale: float = 3.0
+    
+    def __post_init__(self):
+        """Validate configuration parameters."""
+        if self.degree < self.continuity.minimum_degree:
+            raise ValueError(
+                f"{self.continuity.name} continuity requires degree >= "
+                f"{self.continuity.minimum_degree}, got {self.degree}"
+            )
+        
+        min_ctrl = self.continuity.minimum_control_points(self.degree)
+        if self.num_control_points < min_ctrl:
+            raise ValueError(
+                f"{self.continuity.name} with degree {self.degree} requires >= "
+                f"{min_ctrl} control points, got {self.num_control_points}"
+            )
+    
+    @property
+    def num_free_variables_per_side(self) -> int:
+        """
+        Calculate the number of free (optimizable) control points per side.
+        
+        Each side has: [TE endpoint] + [free points] + [constrained LE points]
+        """
+        # Total minus TE endpoint minus constrained LE points
+        return self.num_control_points - 1 - (self.continuity.constrained_control_points - 1)
+
+
+@dataclass(frozen=True)
+class OptimizationConfig:
+    """
+    Configuration for the optimization process.
+    
+    Attributes:
+        optimizer: Which optimization algorithm to use
+        metric: Distance metric for error computation
+        max_iterations: Maximum optimizer iterations
+        seed: Random seed for reproducibility (-1 for random)
+        early_stop_patience: Iterations without improvement before stopping
+        relative_tolerance: Relative improvement threshold for early stopping
+    """
+    optimizer: OptimizerType = OptimizerType.DE
+    metric: ErrorMetric = ErrorMetric.PARAMETRIC
+    max_iterations: int = 10000
+    seed: int = -1
+    early_stop_patience: int = 50
+    relative_tolerance: float = 1e-6
+    
+    @property
+    def random_seed(self) -> Optional[int]:
+        """Return the seed value, or None if random."""
+        return None if self.seed < 0 else self.seed
+
+
+@dataclass(frozen=True)
+class FairnessWeights:
+    """
+    Weights for fairness regularization terms.
+    
+    Fairness regularization encourages aesthetically pleasing control
+    point distributions and smooth curvature profiles. Each weight
+    controls how strongly to penalize a particular aspect of unfairness.
+    
+    All weights should be in range [0, 1]. A value of 0 disables the term.
+    
+    Attributes:
+        length_variance: Penalize uneven spacing between control points
+        polygon_bend: Penalize sharp bends in the control polygon
+        anti_bunching: Penalize control points that are too close together
+        end_handles: Penalize unusual tangent handle lengths at endpoints
+        curvature_squared: Penalize high curvature (bending energy)
+        curvature_gradient: Penalize rapid curvature changes (wiggliness)
+    """
+    length_variance: float = 0.0
+    polygon_bend: float = 0.0
+    anti_bunching: float = 0.0
+    end_handles: float = 0.0
+    curvature_squared: float = 0.0
+    curvature_gradient: float = 0.0
+    
+    @property
+    def is_enabled(self) -> bool:
+        """Return True if any fairness term has nonzero weight."""
+        return any([
+            self.length_variance > 0,
+            self.polygon_bend > 0,
+            self.anti_bunching > 0,
+            self.end_handles > 0,
+            self.curvature_squared > 0,
+            self.curvature_gradient > 0,
+        ])
+    
+    @property
+    def total_weight(self) -> float:
+        """Return the sum of all weights."""
+        return (
+            self.length_variance +
+            self.polygon_bend +
+            self.anti_bunching +
+            self.end_handles +
+            self.curvature_squared +
+            self.curvature_gradient
+        )
+    
+    def as_tuple(self) -> Tuple[float, ...]:
+        """Return weights as a tuple for passing to optimization."""
+        return (
+            self.length_variance,
+            self.polygon_bend,
+            self.anti_bunching,
+            self.end_handles,
+            self.curvature_squared,
+            self.curvature_gradient,
+        )
+
+
+@dataclass
+class FitResult:
+    """
+    Results from a spline fitting operation.
+    
+    Contains both the fitted control points and metadata about the
+    optimization process.
+    
+    Attributes:
+        upper_control_points: Control points for the upper surface curve
+        lower_control_points: Control points for the lower surface curve
+        degree: Spline degree used
+        final_error: Final objective function value
+        num_iterations: Number of optimizer iterations completed
+        num_evaluations: Total objective function evaluations
+        elapsed_seconds: Total optimization time
+        converged: Whether optimization converged (vs. max iter or cancel)
+        early_stopped: Whether optimization stopped due to plateau detection
+        cancelled: Whether optimization was cancelled by user
+    """
+    upper_control_points: PointList
+    lower_control_points: PointList
+    degree: int
+    final_error: float
+    num_iterations: int
+    num_evaluations: int
+    elapsed_seconds: float
+    converged: bool = True
+    early_stopped: bool = False
+    cancelled: bool = False
+    
+    def __post_init__(self):
+        """Ensure control points are stored as lists, not tuples."""
+        if isinstance(self.upper_control_points, tuple):
+            object.__setattr__(self, 'upper_control_points', list(self.upper_control_points))
+        if isinstance(self.lower_control_points, tuple):
+            object.__setattr__(self, 'lower_control_points', list(self.lower_control_points))
+
+
+@dataclass
+class BoundingBox:
+    """
+    Axis-aligned bounding box for 2D points.
+    
+    Attributes:
+        x_min: Minimum x coordinate
+        x_max: Maximum x coordinate
+        y_min: Minimum y coordinate
+        y_max: Maximum y coordinate
+    """
+    x_min: float
+    x_max: float
+    y_min: float
+    y_max: float
+    
+    @property
+    def center(self) -> Point2D:
+        """Return the center point of the bounding box."""
+        return (
+            (self.x_min + self.x_max) / 2.0,
+            (self.y_min + self.y_max) / 2.0,
+        )
+    
+    @property
+    def width(self) -> float:
+        """Return the width (x-extent) of the bounding box."""
+        return self.x_max - self.x_min
+    
+    @property
+    def height(self) -> float:
+        """Return the height (y-extent) of the bounding box."""
+        return self.y_max - self.y_min
+    
+    @property
+    def diagonal(self) -> float:
+        """Return the diagonal length of the bounding box."""
+        return np.hypot(self.width, self.height)
+    
+    def scaled(self, factor: float) -> BoundingBox:
+        """
+        Return a new bounding box scaled around its center.
+        
+        Args:
+            factor: Scale factor (1.0 = no change, 2.0 = double size)
+            
+        Returns:
+            New BoundingBox with scaled dimensions
+        """
+        cx, cy = self.center
+        half_w = self.width / 2.0 * factor
+        half_h = self.height / 2.0 * factor
+        return BoundingBox(
+            x_min=cx - half_w,
+            x_max=cx + half_w,
+            y_min=cy - half_h,
+            y_max=cy + half_h,
+        )
+    
+    def x_bounds(self) -> Bounds:
+        """Return (x_min, x_max) as a tuple."""
+        return (self.x_min, self.x_max)
+    
+    def y_bounds(self) -> Bounds:
+        """Return (y_min, y_max) as a tuple."""
+        return (self.y_min, self.y_max)
+
+
+@dataclass
+class EvaluationRecord:
+    """
+    Record of a single objective function evaluation.
+    
+    Used for tracking optimization progress and generating convergence plots.
+    
+    Attributes:
+        evaluation_number: Sequential evaluation count (1-indexed)
+        iteration_number: Optimizer iteration this evaluation belongs to
+        error_value: Objective function value at this evaluation
+    """
+    evaluation_number: int
+    iteration_number: int
+    error_value: float

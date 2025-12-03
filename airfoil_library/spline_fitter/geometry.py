@@ -1,0 +1,385 @@
+"""
+Geometry Utilities
+==================
+
+Functions for processing airfoil coordinates and geometric computations.
+
+This module provides:
+    - Splitting airfoil data into upper/lower surfaces
+    - Arc-length parameterization
+    - Bounding box computation
+    - Polyline interpolation
+    - Control point bounds generation for optimization
+"""
+
+from __future__ import annotations
+
+import math
+from typing import List, Tuple, Sequence, Optional
+import numpy as np
+
+from .models import (
+    Point2D,
+    PointList,
+    AirfoilData,
+    BoundingBox,
+    SplineConfig,
+    ContinuityMode,
+    Bounds,
+)
+
+
+# =============================================================================
+# Coordinate Splitting
+# =============================================================================
+
+def find_leading_edge_index(coordinates: Sequence[Point2D]) -> int:
+    """
+    Find the index of the leading edge point in airfoil coordinates.
+    
+    The leading edge is identified as the point closest to the origin,
+    since coordinates should be normalized with LE at (0, 0).
+    
+    Args:
+        coordinates: List of (x, y) airfoil coordinates in Selig format
+        
+    Returns:
+        Index of the leading edge point
+        
+    Raises:
+        ValueError: If coordinates is empty
+    """
+    if not coordinates:
+        raise ValueError("Cannot find leading edge in empty coordinate list")
+    
+    # Find point with minimum distance to origin
+    min_dist_sq = float('inf')
+    le_index = 0
+    
+    for i, (x, y) in enumerate(coordinates):
+        dist_sq = x * x + y * y
+        if dist_sq < min_dist_sq:
+            min_dist_sq = dist_sq
+            le_index = i
+    
+    return le_index
+
+
+def split_at_leading_edge(coordinates: Sequence[Point2D]) -> Tuple[PointList, PointList, int]:
+    """
+    Split airfoil coordinates into upper and lower surfaces.
+    
+    Assumes Selig format: coordinates run from upper trailing edge,
+    around the leading edge, to lower trailing edge.
+    
+    Args:
+        coordinates: List of (x, y) airfoil coordinates
+        
+    Returns:
+        Tuple of (upper_surface, lower_surface, le_index) where:
+            - upper_surface: Points from upper TE to LE (inclusive)
+            - lower_surface: Points from LE to lower TE (inclusive)
+            - le_index: Index of leading edge in original coordinates
+            
+    Raises:
+        ValueError: If coordinates has fewer than 3 points
+    """
+    if len(coordinates) < 3:
+        raise ValueError("Need at least 3 coordinates to split airfoil")
+    
+    le_index = find_leading_edge_index(coordinates)
+    
+    # Upper surface: indices 0 to le_index (inclusive)
+    # Lower surface: indices le_index to end (inclusive)
+    upper = list(coordinates[:le_index + 1])
+    lower = list(coordinates[le_index:])
+    
+    return upper, lower, le_index
+
+
+def create_airfoil_data(
+    coordinates: Sequence[Point2D],
+    filename: str = "",
+    name: str = "",
+    precision: int = 6,
+) -> AirfoilData:
+    """
+    Create an AirfoilData object from raw coordinates.
+    
+    Handles the coordinate splitting and packages everything into
+    an immutable data structure.
+    
+    Args:
+        coordinates: List of (x, y) normalized airfoil coordinates
+        filename: Original filename (without path)
+        name: Airfoil name from file content
+        precision: Number of decimal places in original data
+        
+    Returns:
+        AirfoilData object with split surfaces
+    """
+    upper, lower, le_index = split_at_leading_edge(coordinates)
+    
+    return AirfoilData(
+        coordinates=tuple(coordinates),
+        upper_surface=tuple(upper),
+        lower_surface=tuple(lower),
+        leading_edge_index=le_index,
+        filename=filename,
+        name=name,
+        precision=precision,
+    )
+
+
+# =============================================================================
+# Parameterization
+# =============================================================================
+
+def compute_arc_length_parameters(points: Sequence[Point2D]) -> List[float]:
+    """
+    Compute normalized arc-length parameters for a sequence of points.
+    
+    Each point is assigned a parameter value proportional to the
+    cumulative arc length from the first point. The parameters
+    are normalized to [0, 1].
+    
+    Args:
+        points: Sequence of (x, y) coordinates forming a polyline
+        
+    Returns:
+        List of parameter values with same length as points,
+        ranging from 0.0 (first point) to 1.0 (last point)
+    """
+    if not points:
+        return []
+    
+    if len(points) == 1:
+        return [0.0]
+    
+    # Compute cumulative distances
+    cumulative = [0.0]
+    total = 0.0
+    
+    for i in range(1, len(points)):
+        dx = points[i][0] - points[i - 1][0]
+        dy = points[i][1] - points[i - 1][1]
+        segment_length = math.hypot(dx, dy)
+        total += segment_length
+        cumulative.append(total)
+    
+    # Normalize to [0, 1]
+    if total <= 0:
+        # Degenerate case: all points coincident
+        return [i / (len(points) - 1) for i in range(len(points))]
+    
+    return [c / total for c in cumulative]
+
+
+def interpolate_along_polyline(
+    points: Sequence[Point2D],
+    t_params: Sequence[float],
+    query_t: Sequence[float],
+) -> List[Point2D]:
+    """
+    Interpolate positions along a polyline at specified parameter values.
+    
+    Uses linear interpolation between consecutive points based on
+    the arc-length parameterization.
+    
+    Args:
+        points: The polyline vertices
+        t_params: Parameter value for each vertex (same length as points)
+        query_t: Parameter values at which to interpolate
+        
+    Returns:
+        List of interpolated (x, y) positions
+    """
+    if not points:
+        return [(0.0, 0.0) for _ in query_t]
+    
+    if len(points) == 1:
+        return [points[0] for _ in query_t]
+    
+    n = len(points)
+    t_arr = np.asarray(t_params, dtype=np.float64)
+    
+    results = []
+    for t_val in query_t:
+        # Handle boundary cases
+        if t_val <= t_arr[0]:
+            results.append((float(points[0][0]), float(points[0][1])))
+            continue
+        
+        if t_val >= t_arr[-1]:
+            results.append((float(points[-1][0]), float(points[-1][1])))
+            continue
+        
+        # Find the segment containing t_val
+        idx = int(np.searchsorted(t_arr, t_val)) - 1
+        idx = max(0, min(idx, n - 2))
+        
+        # Linear interpolation within segment
+        t0, t1 = t_arr[idx], t_arr[idx + 1]
+        if t1 <= t0:
+            weight = 0.0
+        else:
+            weight = (t_val - t0) / (t1 - t0)
+        
+        x0, y0 = points[idx]
+        x1, y1 = points[idx + 1]
+        
+        x = x0 + weight * (x1 - x0)
+        y = y0 + weight * (y1 - y0)
+        
+        results.append((float(x), float(y)))
+    
+    return results
+
+
+# =============================================================================
+# Bounding Box
+# =============================================================================
+
+def compute_bounding_box(points: Sequence[Point2D]) -> BoundingBox:
+    """
+    Compute the axis-aligned bounding box of a point set.
+    
+    Args:
+        points: Sequence of (x, y) coordinates
+        
+    Returns:
+        BoundingBox containing all points
+        
+    Raises:
+        ValueError: If points is empty
+    """
+    if not points:
+        raise ValueError("Cannot compute bounding box of empty point set")
+    
+    x_coords = [p[0] for p in points]
+    y_coords = [p[1] for p in points]
+    
+    return BoundingBox(
+        x_min=min(x_coords),
+        x_max=max(x_coords),
+        y_min=min(y_coords),
+        y_max=max(y_coords),
+    )
+
+
+# =============================================================================
+# Optimization Bounds
+# =============================================================================
+
+def compute_optimization_bounds(
+    airfoil: AirfoilData,
+    config: SplineConfig,
+) -> List[Bounds]:
+    """
+    Compute the variable bounds for optimization.
+    
+    The bounds are derived from the airfoil bounding box, scaled by
+    the configuration's bbox_scale factor. Different continuity modes
+    require different variables with different bounds.
+    
+    Args:
+        airfoil: The airfoil data being fitted
+        config: Spline configuration specifying continuity mode, etc.
+        
+    Returns:
+        List of (lower, upper) bounds for each optimization variable
+    """
+    # Compute scaled bounding box
+    bbox = compute_bounding_box(airfoil.coordinates)
+    scaled_bbox = bbox.scaled(config.bbox_scale)
+    
+    x_lo, x_hi = scaled_bbox.x_bounds()
+    y_lo, y_hi = scaled_bbox.y_bounds()
+    
+    # Ensure positive dimensions for derivative bounds
+    base_w = max(bbox.width, 1e-6)
+    base_h = max(bbox.height, 1e-6)
+    
+    bounds: List[Bounds] = []
+    
+    def add_point_bounds(count: int) -> None:
+        """Add bounds for control point (x, y) pairs."""
+        for _ in range(count):
+            bounds.append((x_lo, x_hi))
+            bounds.append((y_lo, y_hi))
+    
+    # Free control points per side (excluding TE and constrained LE points)
+    n_free = config.num_free_variables_per_side
+    
+    if config.continuity == ContinuityMode.G0:
+        # Variables: [upper_free_pts, lower_free_pts]
+        add_point_bounds(2 * n_free)
+        
+    elif config.continuity == ContinuityMode.G1:
+        # Variables: [upper_free_pts, lower_free_pts, theta, s_upper, s_lower]
+        add_point_bounds(2 * n_free)
+        
+        # Tangent angle theta in [-pi, pi]
+        bounds.append((-math.pi, math.pi))
+        
+        # Tangent lengths (positive)
+        s_max = 3.0 * max(base_w, base_h)
+        bounds.append((0.0, s_max))  # s_upper
+        bounds.append((0.0, s_max))  # s_lower
+        
+    elif config.continuity == ContinuityMode.G2:
+        # Variables: [upper_free_pts, lower_free_pts, D1x, D1y, D2x, D2y, lambda, mu]
+        add_point_bounds(2 * n_free)
+        
+        # First derivative vector bounds
+        bounds.append((-3.0 * base_w, 3.0 * base_w))  # D1x
+        bounds.append((-3.0 * base_h, 3.0 * base_h))  # D1y
+        
+        # Second derivative vector bounds (larger range)
+        bounds.append((-10.0 * base_w, 10.0 * base_w))  # D2x
+        bounds.append((-10.0 * base_h, 10.0 * base_h))  # D2y
+        
+        # Reparameterization coefficients
+        bounds.append((0.05, 20.0))    # lambda > 0 (speed ratio)
+        bounds.append((-100.0, 100.0))  # mu
+        
+    else:  # G3
+        # Variables: [upper/lower_free_pts, D1, D2, D3, lambda, mu, nu]
+        add_point_bounds(2 * n_free)
+        
+        # Derivative vectors
+        bounds.append((-3.0 * base_w, 3.0 * base_w))    # D1x
+        bounds.append((-3.0 * base_h, 3.0 * base_h))    # D1y
+        bounds.append((-10.0 * base_w, 10.0 * base_w))  # D2x
+        bounds.append((-10.0 * base_h, 10.0 * base_h))  # D2y
+        bounds.append((-50.0 * base_w, 50.0 * base_w))  # D3x
+        bounds.append((-50.0 * base_h, 50.0 * base_h))  # D3y
+        
+        # Reparameterization coefficients
+        bounds.append((0.05, 20.0))       # lambda > 0
+        bounds.append((-100.0, 100.0))    # mu
+        bounds.append((-1000.0, 1000.0))  # nu
+    
+    return bounds
+
+
+def clamp_to_bounds(
+    values: Sequence[float], 
+    bounds: Sequence[Bounds],
+) -> List[float]:
+    """
+    Clamp values to their corresponding bounds.
+    
+    Args:
+        values: The values to clamp
+        bounds: Sequence of (lower, upper) bound pairs
+        
+    Returns:
+        List of clamped values
+    """
+    result = []
+    for value, (lo, hi) in zip(values, bounds):
+        lo = lo if lo is not None else float('-inf')
+        hi = hi if hi is not None else float('inf')
+        result.append(min(max(float(value), float(lo)), float(hi)))
+    return result

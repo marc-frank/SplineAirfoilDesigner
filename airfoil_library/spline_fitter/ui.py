@@ -1,0 +1,1368 @@
+"""
+User Interface Components
+=========================
+
+PyQt6-based graphical user interface for the spline fitter.
+
+This module provides:
+    - SplineFitterWindow: Main application window
+    - UI building utilities for consistent widget creation
+    - Event handlers for user interactions
+    - Live visualization during optimization
+"""
+
+from __future__ import annotations
+
+import os
+import time
+import math
+from typing import Optional, List, Tuple
+import numpy as np
+
+import pyqtgraph as pg
+from PyQt6.QtCore import Qt, QDir, QSettings
+from PyQt6.QtWidgets import (
+    QApplication,
+    QMainWindow,
+    QSplitter,
+    QWidget,
+    QVBoxLayout,
+    QHBoxLayout,
+    QPushButton,
+    QLabel,
+    QFileDialog,
+    QSpinBox,
+    QDoubleSpinBox,
+    QComboBox,
+    QCheckBox,
+    QScrollArea,
+    QGroupBox,
+    QFormLayout,
+)
+
+from .models import (
+    AirfoilData,
+    SplineConfig,
+    OptimizationConfig,
+    FairnessWeights,
+    FitResult,
+    ContinuityMode,
+    OptimizerType,
+    ErrorMetric,
+    Point2D,
+    PointList,
+)
+from .spline import BSplineCurve2D, compute_signed_curvature
+from .geometry import (
+    create_airfoil_data,
+    compute_arc_length_parameters,
+    compute_optimization_bounds,
+)
+from .optimization import (
+    run_optimization,
+    construct_control_points,
+    reset_evaluation_tracking,
+    get_evaluation_count,
+    get_evaluation_history,
+    increment_iteration,
+    OptimizerErrorLogger,
+)
+from .formatting import format_error, format_duration
+
+# Import airfoil parser from parent directory
+import sys
+sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
+from airfoil_parser import parse_airfoil_data, export_airfoil_data, export_spline_data
+
+
+# =============================================================================
+# UI Color Scheme
+# =============================================================================
+
+class Colors:
+    """Application color constants."""
+    
+    # Data points
+    AIRFOIL_POINTS = (255, 165, 0)  # Orange
+    
+    # Curves
+    SPLINE_CURVE = (255, 165, 0)  # Orange
+    CONTROL_POLYGON = (160, 160, 160)  # Gray
+    
+    # Curvature comb
+    COMB_UPPER = (200, 0, 200)  # Purple
+    COMB_LOWER = (0, 120, 255)  # Blue
+    COMB_TIPS_UPPER = (130, 0, 130)  # Dark purple
+    COMB_TIPS_LOWER = (0, 70, 180)  # Dark blue
+    
+    # Loss plot
+    LOSS_POINTS = (100, 200, 255)  # Light blue
+
+
+# =============================================================================
+# Main Window
+# =============================================================================
+
+class SplineFitterWindow(QMainWindow):
+    """
+    Main application window for airfoil spline fitting.
+    
+    Provides:
+        - File loading and saving
+        - Spline parameter configuration
+        - Optimization control
+        - Real-time visualization
+        - Batch processing
+    """
+    
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle("Airfoil Spline Fitter")
+        
+        # Application state
+        self._airfoil: Optional[AirfoilData] = None
+        self._fit_result: Optional[FitResult] = None
+        self._is_fitting = False
+        self._cancel_requested = False
+        
+        # Plot items (will be created as needed)
+        self._curve_items = {}
+        self._loss_curve = None
+        self._loss_x: List[float] = []
+        self._loss_y: List[float] = []
+        
+        # Curvature comb items
+        self._comb_items = {}
+        
+        # Batch processing state
+        self._batch_src_dir = ""
+        self._batch_dst_dir = ""
+        
+        # Settings persistence
+        self._settings = QSettings("MSFra", "AirfoilSplineFitter")
+        
+        # Build UI
+        self._build_ui()
+        self._connect_signals()
+        self._restore_settings()
+    
+    # -------------------------------------------------------------------------
+    # UI Construction
+    # -------------------------------------------------------------------------
+    
+    def _build_ui(self):
+        """Build the main window layout."""
+        splitter = QSplitter(Qt.Orientation.Horizontal, self)
+        
+        # Left panel: Controls (scrollable)
+        left_scroll = QScrollArea(self)
+        left_scroll.setWidgetResizable(True)
+        left_panel = QWidget()
+        left_scroll.setWidget(left_panel)
+        left_layout = QVBoxLayout(left_panel)
+        left_layout.setContentsMargins(8, 8, 8, 8)
+        left_layout.setSpacing(12)
+        
+        # Add control groups
+        left_layout.addWidget(self._build_file_group())
+        left_layout.addWidget(self._build_batch_group())
+        left_layout.addWidget(self._build_spline_group())
+        left_layout.addWidget(self._build_optimizer_group())
+        left_layout.addWidget(self._build_display_group())
+        left_layout.addWidget(self._build_fairness_group())
+        left_layout.addWidget(self._build_run_group())
+        left_layout.addStretch()
+        
+        # Right panel: Plots
+        right_panel = QWidget(self)
+        right_layout = QVBoxLayout(right_panel)
+        
+        # Main plot (airfoil visualization)
+        self._plot = pg.PlotWidget(parent=right_panel)
+        self._plot.showGrid(x=True, y=True, alpha=0.25)
+        self._plot.getPlotItem().setAspectLocked(True, ratio=1)
+        self._plot.setLabel("bottom", "x")
+        self._plot.setLabel("left", "y")
+        right_layout.addWidget(self._plot, stretch=3)
+        
+        # Loss plot (convergence visualization)
+        self._loss_plot = pg.PlotWidget(parent=right_panel)
+        self._loss_plot.showGrid(x=True, y=True, alpha=0.25)
+        self._loss_plot.setLabel("bottom", "Evaluations")
+        self._loss_plot.setLabel("left", "Error")
+        self._loss_plot.getPlotItem().setLogMode(x=True, y=True)
+        self._loss_curve = self._loss_plot.plot(
+            [], [],
+            pen=None,
+            symbol='o',
+            symbolSize=3,
+            symbolBrush=Colors.LOSS_POINTS,
+            symbolPen=None,
+        )
+        right_layout.addWidget(self._loss_plot, stretch=2)
+        
+        # Configure splitter
+        splitter.addWidget(left_scroll)
+        splitter.addWidget(right_panel)
+        left_scroll.setMinimumWidth(300)
+        splitter.setCollapsible(0, False)
+        splitter.setCollapsible(1, False)
+        splitter.setStretchFactor(0, 0)
+        splitter.setStretchFactor(1, 1)
+        splitter.setSizes([360, 800])
+        
+        self.setCentralWidget(splitter)
+        self.statusBar().showMessage("Ready")
+    
+    def _build_file_group(self) -> QGroupBox:
+        """Build the file operations group."""
+        group = QGroupBox("Airfoil File")
+        layout = QVBoxLayout(group)
+        
+        # Open button
+        open_row = QHBoxLayout()
+        self._btn_open = QPushButton("Open File...")
+        open_row.addWidget(self._btn_open)
+        open_row.addStretch()
+        layout.addLayout(open_row)
+        
+        # Path label
+        self._lbl_path = QLabel("No file selected")
+        self._lbl_path.setWordWrap(True)
+        layout.addWidget(self._lbl_path)
+        
+        # Save buttons
+        save_row = QHBoxLayout()
+        self._btn_save_dat = QPushButton("Save Fitted (.dat)...")
+        self._btn_save_dat.setEnabled(False)
+        save_row.addWidget(self._btn_save_dat)
+        save_row.addStretch()
+        layout.addLayout(save_row)
+        
+        save_spline_row = QHBoxLayout()
+        self._btn_save_spline = QPushButton("Save Spline (.spline.dat)...")
+        self._btn_save_spline.setEnabled(False)
+        save_spline_row.addWidget(self._btn_save_spline)
+        save_spline_row.addStretch()
+        layout.addLayout(save_spline_row)
+        
+        return group
+    
+    def _build_batch_group(self) -> QGroupBox:
+        """Build the batch conversion group."""
+        group = QGroupBox("Batch Conversion")
+        layout = QVBoxLayout(group)
+        
+        # Source directory
+        src_row = QHBoxLayout()
+        self._btn_src = QPushButton("Choose source...")
+        src_row.addWidget(self._btn_src)
+        src_row.addStretch()
+        layout.addLayout(src_row)
+        
+        self._lbl_src = QLabel("Not set")
+        self._lbl_src.setWordWrap(True)
+        layout.addWidget(self._lbl_src)
+        
+        # Target directory
+        dst_row = QHBoxLayout()
+        self._btn_dst = QPushButton("Choose target...")
+        dst_row.addWidget(self._btn_dst)
+        dst_row.addStretch()
+        layout.addLayout(dst_row)
+        
+        self._lbl_dst = QLabel("Not set")
+        self._lbl_dst.setWordWrap(True)
+        layout.addWidget(self._lbl_dst)
+        
+        # Convert button
+        convert_row = QHBoxLayout()
+        self._btn_batch = QPushButton("Batch Convert (.dat → .spline.dat)")
+        convert_row.addWidget(self._btn_batch)
+        convert_row.addStretch()
+        layout.addLayout(convert_row)
+        
+        return group
+    
+    def _build_spline_group(self) -> QGroupBox:
+        """Build the spline configuration group."""
+        group = QGroupBox("Spline Setup")
+        form = QFormLayout(group)
+        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
+        
+        # Degree
+        self._spin_degree = QSpinBox()
+        self._spin_degree.setRange(1, 10)
+        self._spin_degree.setValue(5)
+        form.addRow("Degree:", self._spin_degree)
+        
+        # Control points
+        self._spin_ctrl = QSpinBox()
+        self._spin_ctrl.setRange(2, 200)
+        self._spin_ctrl.setValue(25)
+        form.addRow("Control points:", self._spin_ctrl)
+        
+        # Continuity mode
+        self._combo_cont = QComboBox()
+        self._combo_cont.addItem("G0 (position)", userData=ContinuityMode.G0)
+        self._combo_cont.addItem("G1 (tangent)", userData=ContinuityMode.G1)
+        self._combo_cont.addItem("G2 (curvature)", userData=ContinuityMode.G2)
+        self._combo_cont.addItem("G3 (curvature rate)", userData=ContinuityMode.G3)
+        self._combo_cont.setCurrentIndex(1)  # G1 default
+        form.addRow("LE continuity:", self._combo_cont)
+        
+        # Bounding box scale
+        self._spin_bbox = QDoubleSpinBox()
+        self._spin_bbox.setRange(1.0, 100.0)
+        self._spin_bbox.setDecimals(2)
+        self._spin_bbox.setSingleStep(0.1)
+        self._spin_bbox.setValue(3.0)
+        form.addRow("BBox scale:", self._spin_bbox)
+        
+        return group
+    
+    def _build_optimizer_group(self) -> QGroupBox:
+        """Build the optimization settings group."""
+        group = QGroupBox("Optimization")
+        form = QFormLayout(group)
+        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
+        
+        # Optimizer selection
+        self._combo_opt = QComboBox()
+        for opt_type in OptimizerType:
+            self._combo_opt.addItem(opt_type.display_name, userData=opt_type)
+        self._combo_opt.setCurrentIndex(0)  # DE default
+        form.addRow("Optimizer:", self._combo_opt)
+        
+        # Error metric
+        self._combo_err = QComboBox()
+        for metric in ErrorMetric:
+            self._combo_err.addItem(metric.display_name, userData=metric)
+        self._combo_err.setCurrentIndex(0)  # Parametric default
+        form.addRow("Error metric:", self._combo_err)
+        
+        # Random seed
+        self._spin_seed = QSpinBox()
+        self._spin_seed.setRange(-1, 2**31 - 1)
+        self._spin_seed.setValue(-1)
+        form.addRow("Seed:", self._spin_seed)
+        
+        # Max iterations
+        self._spin_maxiter = QSpinBox()
+        self._spin_maxiter.setRange(10, 1_000_000_000)
+        self._spin_maxiter.setValue(10000)
+        form.addRow("Max iterations:", self._spin_maxiter)
+        
+        return group
+    
+    def _build_display_group(self) -> QGroupBox:
+        """Build the display options group."""
+        group = QGroupBox("Display")
+        layout = QVBoxLayout(group)
+        layout.setSpacing(8)
+        
+        # Live preview toggle
+        self._check_live = QCheckBox("Live preview")
+        self._check_live.setChecked(True)
+        layout.addWidget(self._check_live)
+        
+        # Curvature comb row 1
+        comb_row1 = QHBoxLayout()
+        comb_row1.setSpacing(6)
+        
+        self._check_comb = QCheckBox("Curvature comb")
+        self._check_comb.setChecked(False)
+        comb_row1.addWidget(self._check_comb)
+        
+        comb_row1.addWidget(QLabel("Show"))
+        
+        self._combo_comb_qty = QComboBox()
+        self._combo_comb_qty.addItem("Curvature", userData=0)
+        self._combo_comb_qty.addItem("Gradient", userData=1)
+        self._combo_comb_qty.addItem("Acceleration", userData=2)
+        self._combo_comb_qty.addItem("Jerk", userData=3)
+        self._combo_comb_qty.setCurrentIndex(0)
+        comb_row1.addWidget(self._combo_comb_qty)
+        comb_row1.addStretch()
+        layout.addLayout(comb_row1)
+        
+        # Curvature comb row 2
+        comb_row2 = QHBoxLayout()
+        comb_row2.setSpacing(6)
+        
+        comb_row2.addWidget(QLabel("Scale"))
+        self._spin_comb_scale = QDoubleSpinBox()
+        self._spin_comb_scale.setRange(0.0, 1000.0)
+        self._spin_comb_scale.setDecimals(4)
+        self._spin_comb_scale.setSingleStep(0.01)
+        self._spin_comb_scale.setValue(0.05)
+        comb_row2.addWidget(self._spin_comb_scale)
+        
+        comb_row2.addWidget(QLabel("Pts"))
+        self._spin_comb_density = QSpinBox()
+        self._spin_comb_density.setRange(5, 2000)
+        self._spin_comb_density.setValue(120)
+        comb_row2.addWidget(self._spin_comb_density)
+        comb_row2.addStretch()
+        layout.addLayout(comb_row2)
+        
+        return group
+    
+    def _build_fairness_group(self) -> QGroupBox:
+        """Build the fairness regularization group."""
+        group = QGroupBox("Fairness Regularization")
+        layout = QVBoxLayout(group)
+        layout.setSpacing(6)
+        
+        # Enable toggle
+        self._check_fairness = QCheckBox("Enable fairness")
+        self._check_fairness.setChecked(False)
+        layout.addWidget(self._check_fairness)
+        
+        # Weights container
+        self._fairness_container = QWidget()
+        weights_form = QFormLayout(self._fairness_container)
+        weights_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
+        
+        def create_weight_spin() -> QDoubleSpinBox:
+            spin = QDoubleSpinBox()
+            spin.setRange(0.0, 1.0)
+            spin.setDecimals(4)
+            spin.setSingleStep(0.001)
+            spin.setValue(0.0)
+            return spin
+        
+        self._spin_w_lenvar = create_weight_spin()
+        weights_form.addRow("Even spacing:", self._spin_w_lenvar)
+        
+        self._spin_w_bend = create_weight_spin()
+        weights_form.addRow("Polygon fairness:", self._spin_w_bend)
+        
+        self._spin_w_short = create_weight_spin()
+        weights_form.addRow("Anti-bunching:", self._spin_w_short)
+        
+        self._spin_w_tangent = create_weight_spin()
+        weights_form.addRow("LE handle:", self._spin_w_tangent)
+        
+        self._spin_w_curv = create_weight_spin()
+        weights_form.addRow("Curvature²:", self._spin_w_curv)
+        
+        self._spin_w_grad = create_weight_spin()
+        weights_form.addRow("Grad(κ)²:", self._spin_w_grad)
+        
+        layout.addWidget(self._fairness_container)
+        self._fairness_container.setEnabled(False)
+        
+        return group
+    
+    def _build_run_group(self) -> QGroupBox:
+        """Build the run controls group."""
+        group = QGroupBox("Run")
+        layout = QHBoxLayout(group)
+        layout.setSpacing(8)
+        
+        self._btn_fit = QPushButton("Fit Spline")
+        layout.addWidget(self._btn_fit)
+        
+        self._btn_cancel = QPushButton("Cancel")
+        self._btn_cancel.setEnabled(False)
+        layout.addWidget(self._btn_cancel)
+        
+        layout.addStretch()
+        
+        return group
+    
+    # -------------------------------------------------------------------------
+    # Signal Connections
+    # -------------------------------------------------------------------------
+    
+    def _connect_signals(self):
+        """Connect UI signals to handlers."""
+        # File operations
+        self._btn_open.clicked.connect(self._on_open_file)
+        self._btn_save_dat.clicked.connect(self._on_save_fitted)
+        self._btn_save_spline.clicked.connect(self._on_save_spline)
+        
+        # Batch operations
+        self._btn_src.clicked.connect(self._on_select_source)
+        self._btn_dst.clicked.connect(self._on_select_target)
+        self._btn_batch.clicked.connect(self._on_batch_convert)
+        
+        # Spline configuration
+        self._spin_degree.valueChanged.connect(self._update_ctrl_minimum)
+        self._combo_cont.currentIndexChanged.connect(self._update_ctrl_minimum)
+        
+        # Display options
+        self._check_comb.stateChanged.connect(self._update_curvature_comb)
+        self._combo_comb_qty.currentIndexChanged.connect(self._refresh_curvature_comb)
+        self._spin_comb_scale.valueChanged.connect(self._refresh_curvature_comb)
+        self._spin_comb_density.valueChanged.connect(self._refresh_curvature_comb)
+        
+        # Fairness
+        self._check_fairness.toggled.connect(
+            lambda checked: self._fairness_container.setEnabled(checked)
+        )
+        
+        # Run controls
+        self._btn_fit.clicked.connect(self._on_fit)
+        self._btn_cancel.clicked.connect(self._on_cancel)
+        
+        # Settings persistence
+        self._spin_bbox.valueChanged.connect(self._save_settings)
+    
+    # -------------------------------------------------------------------------
+    # Settings Persistence
+    # -------------------------------------------------------------------------
+    
+    def _restore_settings(self):
+        """Restore settings from persistent storage."""
+        try:
+            bbox = self._settings.value("bbox_scale", 3.0, type=float)
+            if bbox is not None:
+                self._spin_bbox.setValue(float(bbox))
+        except Exception:
+            pass
+    
+    def _save_settings(self):
+        """Save current settings to persistent storage."""
+        try:
+            self._settings.setValue("bbox_scale", float(self._spin_bbox.value()))
+        except Exception:
+            pass
+    
+    # -------------------------------------------------------------------------
+    # Configuration Helpers
+    # -------------------------------------------------------------------------
+    
+    def _get_spline_config(self) -> SplineConfig:
+        """Build SplineConfig from current UI state."""
+        return SplineConfig(
+            degree=self._spin_degree.value(),
+            num_control_points=self._spin_ctrl.value(),
+            continuity=self._combo_cont.currentData(),
+            bbox_scale=self._spin_bbox.value(),
+        )
+    
+    def _get_optimization_config(self) -> OptimizationConfig:
+        """Build OptimizationConfig from current UI state."""
+        return OptimizationConfig(
+            optimizer=self._combo_opt.currentData(),
+            metric=self._combo_err.currentData(),
+            max_iterations=self._spin_maxiter.value(),
+            seed=self._spin_seed.value(),
+        )
+    
+    def _get_fairness_weights(self) -> FairnessWeights:
+        """Build FairnessWeights from current UI state."""
+        if not self._check_fairness.isChecked():
+            return FairnessWeights()
+        
+        return FairnessWeights(
+            length_variance=self._spin_w_lenvar.value(),
+            polygon_bend=self._spin_w_bend.value(),
+            anti_bunching=self._spin_w_short.value(),
+            end_handles=self._spin_w_tangent.value(),
+            curvature_squared=self._spin_w_curv.value(),
+            curvature_gradient=self._spin_w_grad.value(),
+        )
+    
+    def _update_ctrl_minimum(self):
+        """Update minimum control points based on degree and continuity."""
+        try:
+            degree = self._spin_degree.value()
+            mode = self._combo_cont.currentData()
+            if mode is None:
+                return
+            
+            min_ctrl = mode.minimum_control_points(degree)
+            self._spin_ctrl.setMinimum(min_ctrl)
+            
+            if self._spin_ctrl.value() < min_ctrl:
+                self._spin_ctrl.setValue(min_ctrl)
+        except Exception:
+            pass
+    
+    # -------------------------------------------------------------------------
+    # UI State Management
+    # -------------------------------------------------------------------------
+    
+    def _set_fitting_ui(self, fitting: bool):
+        """Enable/disable UI elements during fitting."""
+        self._is_fitting = fitting
+        
+        # Toggle buttons
+        self._btn_fit.setEnabled(not fitting)
+        self._btn_cancel.setEnabled(fitting)
+        self._btn_open.setEnabled(not fitting)
+        self._btn_src.setEnabled(not fitting)
+        self._btn_dst.setEnabled(not fitting)
+        self._btn_batch.setEnabled(not fitting)
+        
+        # Toggle controls
+        self._spin_degree.setEnabled(not fitting)
+        self._spin_ctrl.setEnabled(not fitting)
+        self._combo_cont.setEnabled(not fitting)
+        self._combo_opt.setEnabled(not fitting)
+        self._check_live.setEnabled(not fitting)
+        
+        # Save buttons depend on fit result
+        has_result = self._fit_result is not None
+        self._btn_save_dat.setEnabled(not fitting and has_result)
+        self._btn_save_spline.setEnabled(not fitting and has_result)
+    
+    # -------------------------------------------------------------------------
+    # File Operations
+    # -------------------------------------------------------------------------
+    
+    def _on_open_file(self):
+        """Handle open file button click."""
+        path, _ = QFileDialog.getOpenFileName(
+            self,
+            "Open Airfoil .dat",
+            QDir.homePath(),
+            "Airfoil Data (*.dat)",
+        )
+        if path:
+            self._load_airfoil(path)
+    
+    def _load_airfoil(self, path: str):
+        """Load and display an airfoil file."""
+        ext = os.path.splitext(path)[1].lower()
+        if ext != ".dat":
+            self.statusBar().showMessage(f"Unsupported file type: {ext}")
+            return
+        
+        try:
+            filename_name, content_name, coords, max_precision = parse_airfoil_data(path)
+            
+            if not coords:
+                self.statusBar().showMessage("Failed to parse airfoil data.")
+                return
+            
+            # Create airfoil data object
+            self._airfoil = create_airfoil_data(
+                coords,
+                filename=filename_name or os.path.basename(path),
+                name=content_name or filename_name or "",
+                precision=max_precision if isinstance(max_precision, int) else 6,
+            )
+            
+            # Clear previous fit
+            self._fit_result = None
+            self._btn_save_dat.setEnabled(False)
+            self._btn_save_spline.setEnabled(False)
+            
+            # Update path label
+            self._lbl_path.setText(path)
+            
+            # Plot airfoil
+            self._plot.clear()
+            x = [p[0] for p in coords]
+            y = [p[1] for p in coords]
+            
+            self._plot.plot(
+                x, y,
+                pen=None,
+                symbol='o',
+                symbolSize=5,
+                symbolBrush=Colors.AIRFOIL_POINTS,
+                symbolPen=None,
+            )
+            self._plot.autoRange()
+            
+            display_name = content_name or filename_name
+            self.statusBar().showMessage(f"Loaded: {display_name}")
+            
+        except Exception as e:
+            self.statusBar().showMessage(f"Failed to load: {e}")
+    
+    def _on_save_fitted(self):
+        """Save fitted airfoil as sampled points."""
+        if self._fit_result is None or self._airfoil is None:
+            self.statusBar().showMessage("No fitted spline to save.")
+            return
+        
+        try:
+            # Build curves
+            upper_curve = BSplineCurve2D(
+                self._fit_result.degree,
+                self._fit_result.upper_control_points,
+            )
+            lower_curve = BSplineCurve2D(
+                self._fit_result.degree,
+                self._fit_result.lower_control_points,
+            )
+            
+            # Sample points
+            n_upper = max(2, len(self._airfoil.upper_surface))
+            n_lower = max(2, len(self._airfoil.lower_surface))
+            
+            ux, uy = upper_curve.sample(n_upper)
+            lx, ly = lower_curve.sample(n_lower)
+            
+            # Build coordinate list (skip duplicate LE)
+            coords = [(float(x), float(y)) for x, y in zip(ux, uy)]
+            coords += [(float(x), float(y)) for x, y in zip(lx[1:], ly[1:])]
+            
+            # File dialog
+            default_name = self._airfoil.name or self._airfoil.filename
+            default_path = os.path.join(QDir.homePath(), f"{default_name}_fitted.dat")
+            
+            save_path, _ = QFileDialog.getSaveFileName(
+                self,
+                "Save Fitted Airfoil",
+                default_path,
+                "Airfoil Data (*.dat)",
+            )
+            
+            if not save_path:
+                self.statusBar().showMessage("Save cancelled.")
+                return
+            
+            export_airfoil_data(
+                save_path,
+                coords,
+                name=default_name,
+                precision=self._airfoil.precision,
+            )
+            
+            self.statusBar().showMessage(f"Saved: {save_path}")
+            
+        except Exception as e:
+            self.statusBar().showMessage(f"Save failed: {e}")
+    
+    def _on_save_spline(self):
+        """Save spline control points."""
+        if self._fit_result is None or self._airfoil is None:
+            self.statusBar().showMessage("No fitted spline to save.")
+            return
+        
+        try:
+            base_name = self._airfoil.filename or self._airfoil.name
+            header_name = self._airfoil.name or base_name
+            degree = self._fit_result.degree
+            
+            default_path = os.path.join(
+                QDir.homePath(),
+                f"{base_name}.deg{degree}.spline.dat"
+            )
+            
+            save_path, _ = QFileDialog.getSaveFileName(
+                self,
+                "Save Spline Control Points",
+                default_path,
+                "Spline Data (*.spline.dat)",
+            )
+            
+            if not save_path:
+                self.statusBar().showMessage("Save cancelled.")
+                return
+            
+            export_spline_data(
+                save_path,
+                degree,
+                self._fit_result.upper_control_points,
+                self._fit_result.lower_control_points,
+                name=header_name,
+                precision=8,
+            )
+            
+            self.statusBar().showMessage(f"Saved: {save_path}")
+            
+        except Exception as e:
+            self.statusBar().showMessage(f"Save failed: {e}")
+    
+    # -------------------------------------------------------------------------
+    # Batch Operations
+    # -------------------------------------------------------------------------
+    
+    def _on_select_source(self):
+        """Select source directory for batch conversion."""
+        path = QFileDialog.getExistingDirectory(
+            self,
+            "Select source directory",
+            QDir.homePath(),
+        )
+        if path:
+            self._batch_src_dir = path
+            self._lbl_src.setText(path)
+            self.statusBar().showMessage(f"Source: {path}")
+    
+    def _on_select_target(self):
+        """Select target directory for batch conversion."""
+        path = QFileDialog.getExistingDirectory(
+            self,
+            "Select target directory",
+            QDir.homePath(),
+        )
+        if path:
+            self._batch_dst_dir = path
+            self._lbl_dst.setText(path)
+            self.statusBar().showMessage(f"Target: {path}")
+    
+    def _on_batch_convert(self):
+        """Run batch conversion."""
+        # Validate directories
+        if not self._batch_src_dir or not os.path.isdir(self._batch_src_dir):
+            self.statusBar().showMessage("Set a valid source directory.")
+            return
+        if not self._batch_dst_dir or not os.path.isdir(self._batch_dst_dir):
+            self.statusBar().showMessage("Set a valid target directory.")
+            return
+        
+        # Gather .dat files
+        files = [
+            f for f in sorted(os.listdir(self._batch_src_dir))
+            if f.lower().endswith('.dat') and '.spline.' not in f.lower()
+        ]
+        
+        if not files:
+            self.statusBar().showMessage("No .dat files found in source.")
+            return
+        
+        # Get configuration
+        try:
+            config = self._get_spline_config()
+            opt_config = self._get_optimization_config()
+            fairness_weights = self._get_fairness_weights()
+        except ValueError as e:
+            self.statusBar().showMessage(str(e))
+            return
+        
+        self._cancel_requested = False
+        self._set_fitting_ui(True)
+        
+        start_time = time.perf_counter()
+        done = 0
+        failed = 0
+        
+        for idx, fname in enumerate(files, 1):
+            if self._cancel_requested:
+                break
+            
+            fpath = os.path.join(self._batch_src_dir, fname)
+            
+            try:
+                # Parse airfoil
+                filename_name, content_name, coords, max_precision = parse_airfoil_data(fpath)
+                
+                if not coords:
+                    raise RuntimeError("Failed to parse")
+                
+                airfoil = create_airfoil_data(
+                    coords,
+                    filename=filename_name or fname,
+                    name=content_name or filename_name or "",
+                    precision=max_precision if isinstance(max_precision, int) else 6,
+                )
+                
+                # Check for existing output
+                base_name = airfoil.filename or airfoil.name
+                out_path = os.path.join(
+                    self._batch_dst_dir,
+                    f"{base_name}.deg{config.degree}.spline.dat"
+                )
+                
+                if os.path.exists(out_path):
+                    self.statusBar().showMessage(f"[{idx}/{len(files)}] Skip: {out_path}")
+                    QApplication.processEvents()
+                    continue
+                
+                # Compute bounds
+                bounds = compute_optimization_bounds(airfoil, config)
+                
+                # Reset tracking
+                reset_evaluation_tracking()
+                
+                # Status update
+                self.statusBar().showMessage(f"[{idx}/{len(files)}] Fitting {fname}...")
+                QApplication.processEvents()
+                
+                # Run optimization (no live callback for batch)
+                result = run_optimization(
+                    config,
+                    opt_config,
+                    airfoil,
+                    fairness_weights,
+                    bounds,
+                    callback=None,
+                )
+                
+                if result.x is None:
+                    raise RuntimeError("Optimization failed")
+                
+                # Construct control points
+                upper_ctrl, lower_ctrl = construct_control_points(
+                    result.x, config,
+                    list(airfoil.upper_surface),
+                    list(airfoil.lower_surface),
+                )
+                
+                # Export
+                header_name = airfoil.name or airfoil.filename
+                export_spline_data(
+                    out_path,
+                    config.degree,
+                    upper_ctrl,
+                    lower_ctrl,
+                    name=header_name,
+                    precision=8,
+                )
+                
+                done += 1
+                self.statusBar().showMessage(f"[{idx}/{len(files)}] Saved: {out_path}")
+                QApplication.processEvents()
+                
+            except Exception as e:
+                failed += 1
+                self.statusBar().showMessage(f"[{idx}/{len(files)}] Failed: {fname}")
+                QApplication.processEvents()
+        
+        elapsed = time.perf_counter() - start_time
+        
+        if self._cancel_requested:
+            msg = f"Batch cancelled. Done {done}, failed {failed}. {format_duration(elapsed)}"
+        else:
+            msg = f"Batch complete. Done {done}, failed {failed}. {format_duration(elapsed)}"
+        
+        self.statusBar().showMessage(msg)
+        self._set_fitting_ui(False)
+    
+    # -------------------------------------------------------------------------
+    # Fitting Operation
+    # -------------------------------------------------------------------------
+    
+    def _on_fit(self):
+        """Run spline fitting on the current airfoil."""
+        if self._airfoil is None:
+            self.statusBar().showMessage("Load an airfoil first.")
+            return
+        
+        try:
+            config = self._get_spline_config()
+            opt_config = self._get_optimization_config()
+            fairness_weights = self._get_fairness_weights()
+        except ValueError as e:
+            self.statusBar().showMessage(str(e))
+            return
+        
+        # Compute bounds
+        bounds = compute_optimization_bounds(self._airfoil, config)
+        
+        # Reset state
+        self._cancel_requested = False
+        self._clear_plot_items()
+        self._reset_loss_plot()
+        reset_evaluation_tracking()
+        
+        self._set_fitting_ui(True)
+        start_time = time.perf_counter()
+        
+        # Early stopping state
+        best_error = float('inf')
+        patience = max(50, opt_config.max_iterations // 20)
+        no_improvement = 0
+        early_stopped = False
+        
+        # Initialize logger
+        run_name = self._airfoil.name or self._airfoil.filename
+        error_logger = OptimizerErrorLogger(run_name=run_name)
+        
+        def iteration_callback(x: np.ndarray, error: float) -> bool:
+            """Handle optimizer iteration updates."""
+            nonlocal best_error, no_improvement, early_stopped
+            
+            # Check cancellation
+            if self._cancel_requested:
+                return True
+            
+            # Get current state
+            eval_count = get_evaluation_count()
+            history = get_evaluation_history()
+            iteration = increment_iteration()
+            
+            # Log error
+            error_logger.log(iteration, eval_count, error)
+            
+            # Update loss plot
+            if history:
+                self._loss_x = [h.evaluation_number for h in history]
+                self._loss_y = [max(h.error_value, 1e-12) for h in history]
+            
+            # Find best error
+            best_so_far = min(h.error_value for h in history) if history else error
+            
+            # Check for improvement
+            if math.isfinite(best_so_far) and best_so_far < best_error:
+                improvement = (best_error - best_so_far) / abs(best_error) if abs(best_error) > 0 else 1.0
+                if improvement > 1e-6:
+                    no_improvement = 0
+                else:
+                    no_improvement += 1
+                best_error = best_so_far
+            else:
+                no_improvement += 1
+            
+            # Early stopping
+            if no_improvement >= patience:
+                early_stopped = True
+                return True
+            
+            # Update UI
+            if self._check_live.isChecked():
+                self._update_live_plot(x, config)
+                self._loss_curve.setData(self._loss_x, self._loss_y)
+                
+                elapsed = time.perf_counter() - start_time
+                self.statusBar().showMessage(
+                    f"Fitting... t={format_duration(elapsed)} | "
+                    f"Evals {eval_count} | Best ≈ {format_error(best_so_far)}"
+                )
+            
+            QApplication.processEvents()
+            return False
+        
+        try:
+            # Run optimization
+            result = run_optimization(
+                config,
+                opt_config,
+                self._airfoil,
+                fairness_weights,
+                bounds,
+                callback=iteration_callback,
+            )
+            
+            elapsed = time.perf_counter() - start_time
+            
+            if result.x is not None:
+                # Build fit result
+                upper_ctrl, lower_ctrl = construct_control_points(
+                    result.x, config,
+                    list(self._airfoil.upper_surface),
+                    list(self._airfoil.lower_surface),
+                )
+                
+                self._fit_result = FitResult(
+                    upper_control_points=upper_ctrl,
+                    lower_control_points=lower_ctrl,
+                    degree=config.degree,
+                    final_error=result.fun,
+                    num_iterations=result.nit,
+                    num_evaluations=get_evaluation_count(),
+                    elapsed_seconds=elapsed,
+                    converged=not (self._cancel_requested or early_stopped),
+                    early_stopped=early_stopped,
+                    cancelled=self._cancel_requested,
+                )
+                
+                # Plot final result
+                self._plot_final_result()
+                self._refresh_curvature_comb()
+            
+            # Save log
+            extra_info = f"mode={config.continuity.name}, degree={config.degree}"
+            log_path = error_logger.save(
+                optimizer_key=opt_config.optimizer.value,
+                extra_info=extra_info,
+            )
+            if log_path:
+                print(f"Log saved: {log_path}")
+            
+            # Status message
+            eval_count = get_evaluation_count()
+            if self._cancel_requested:
+                msg = f"Cancelled after {eval_count} evals, {format_duration(elapsed)}"
+            elif early_stopped:
+                msg = f"Early stop after {eval_count} evals, {format_duration(elapsed)} | Error ≈ {format_error(result.fun)}"
+            else:
+                msg = f"Done in {format_duration(elapsed)} | Evals {eval_count} | Error ≈ {format_error(result.fun)}"
+            
+            self.statusBar().showMessage(msg)
+            
+        finally:
+            self._set_fitting_ui(False)
+    
+    def _on_cancel(self):
+        """Handle cancel button click."""
+        self._cancel_requested = True
+        self.statusBar().showMessage("Cancelling...")
+    
+    # -------------------------------------------------------------------------
+    # Visualization
+    # -------------------------------------------------------------------------
+    
+    def _clear_plot_items(self):
+        """Remove all curve and control point items from the plot."""
+        for key in list(self._curve_items.keys()):
+            item = self._curve_items.pop(key)
+            try:
+                self._plot.removeItem(item)
+            except Exception:
+                pass
+        
+        for key in list(self._comb_items.keys()):
+            item = self._comb_items.pop(key)
+            try:
+                self._plot.removeItem(item)
+            except Exception:
+                pass
+    
+    def _reset_loss_plot(self):
+        """Clear the loss plot."""
+        self._loss_x = []
+        self._loss_y = []
+        self._loss_plot.clear()
+        self._loss_plot.getPlotItem().setLogMode(x=True, y=True)
+        self._loss_curve = self._loss_plot.plot(
+            [], [],
+            pen=None,
+            symbol='o',
+            symbolSize=3,
+            symbolBrush=Colors.LOSS_POINTS,
+            symbolPen=None,
+        )
+    
+    def _update_live_plot(self, variables: np.ndarray, config: SplineConfig):
+        """Update the live preview during optimization."""
+        if self._airfoil is None:
+            return
+        
+        try:
+            # Build curves
+            upper_ctrl, lower_ctrl = construct_control_points(
+                variables, config,
+                list(self._airfoil.upper_surface),
+                list(self._airfoil.lower_surface),
+            )
+            
+            upper_curve = BSplineCurve2D(config.degree, upper_ctrl)
+            lower_curve = BSplineCurve2D(config.degree, lower_ctrl)
+            
+            # Plot curves
+            for which, curve, ctrl in [
+                ('upper', upper_curve, upper_ctrl),
+                ('lower', lower_curve, lower_ctrl),
+            ]:
+                # Spline curve
+                ux, uy = curve.sample(1000)
+                
+                key = f'live_curve_{which}'
+                if key in self._curve_items:
+                    try:
+                        self._plot.removeItem(self._curve_items[key])
+                    except Exception:
+                        pass
+                
+                pen = pg.mkPen(color=Colors.SPLINE_CURVE, width=2)
+                self._curve_items[key] = self._plot.plot(ux, uy, pen=pen)
+                
+                # Control polygon
+                cx = [p[0] for p in ctrl]
+                cy = [p[1] for p in ctrl]
+                
+                key = f'live_ctrl_{which}'
+                if key in self._curve_items:
+                    try:
+                        self._plot.removeItem(self._curve_items[key])
+                    except Exception:
+                        pass
+                
+                ctrl_pen = pg.mkPen(
+                    color=Colors.CONTROL_POLYGON,
+                    width=1,
+                    style=Qt.PenStyle.DashLine,
+                )
+                self._curve_items[key] = self._plot.plot(
+                    cx, cy,
+                    pen=ctrl_pen,
+                    symbol='o',
+                    symbolSize=5,
+                    symbolBrush=Colors.CONTROL_POLYGON,
+                    symbolPen=None,
+                )
+                
+        except Exception:
+            pass
+    
+    def _plot_final_result(self):
+        """Plot the final fitted splines."""
+        if self._fit_result is None:
+            return
+        
+        # Clear live items
+        self._clear_plot_items()
+        
+        try:
+            upper_curve = BSplineCurve2D(
+                self._fit_result.degree,
+                self._fit_result.upper_control_points,
+            )
+            lower_curve = BSplineCurve2D(
+                self._fit_result.degree,
+                self._fit_result.lower_control_points,
+            )
+            
+            for which, curve, ctrl in [
+                ('upper', upper_curve, self._fit_result.upper_control_points),
+                ('lower', lower_curve, self._fit_result.lower_control_points),
+            ]:
+                # Spline curve
+                sx, sy = curve.sample(1000)
+                
+                pen = pg.mkPen(color=Colors.SPLINE_CURVE, width=2)
+                self._curve_items[f'final_curve_{which}'] = self._plot.plot(sx, sy, pen=pen)
+                
+                # Control polygon
+                cx = [p[0] for p in ctrl]
+                cy = [p[1] for p in ctrl]
+                
+                ctrl_pen = pg.mkPen(
+                    color=Colors.CONTROL_POLYGON,
+                    width=1,
+                    style=Qt.PenStyle.DashLine,
+                )
+                self._curve_items[f'final_ctrl_{which}'] = self._plot.plot(
+                    cx, cy,
+                    pen=ctrl_pen,
+                    symbol='o',
+                    symbolSize=5,
+                    symbolBrush=Colors.CONTROL_POLYGON,
+                    symbolPen=None,
+                )
+                
+        except Exception:
+            pass
+    
+    # -------------------------------------------------------------------------
+    # Curvature Comb
+    # -------------------------------------------------------------------------
+    
+    def _update_curvature_comb(self):
+        """Show or hide curvature comb based on checkbox."""
+        if not self._check_comb.isChecked():
+            # Remove comb items
+            for key in list(self._comb_items.keys()):
+                item = self._comb_items.pop(key)
+                try:
+                    self._plot.removeItem(item)
+                except Exception:
+                    pass
+        else:
+            self._refresh_curvature_comb()
+    
+    def _refresh_curvature_comb(self):
+        """Refresh the curvature comb visualization."""
+        if not self._check_comb.isChecked():
+            return
+        
+        if self._fit_result is None:
+            return
+        
+        # Clear existing comb items
+        for key in list(self._comb_items.keys()):
+            item = self._comb_items.pop(key)
+            try:
+                self._plot.removeItem(item)
+            except Exception:
+                pass
+        
+        scale = self._spin_comb_scale.value()
+        density = max(5, self._spin_comb_density.value())
+        qty = self._combo_comb_qty.currentData() or 0
+        
+        try:
+            upper_curve = BSplineCurve2D(
+                self._fit_result.degree,
+                self._fit_result.upper_control_points,
+            )
+            lower_curve = BSplineCurve2D(
+                self._fit_result.degree,
+                self._fit_result.lower_control_points,
+            )
+            
+            for which, curve in [('upper', upper_curve), ('lower', lower_curve)]:
+                self._draw_curvature_comb(which, curve, scale, density, qty)
+                
+        except Exception:
+            pass
+    
+    def _draw_curvature_comb(
+        self,
+        which: str,
+        curve: BSplineCurve2D,
+        scale: float,
+        density: int,
+        quantity: int,
+    ):
+        """Draw curvature comb for a single curve."""
+        t = np.linspace(0.0, 1.0, density)
+        derivs = curve.evaluate_derivatives(t, max_order=min(3, curve.degree))
+        
+        x = derivs['x']
+        y = derivs['y']
+        dx = derivs.get('dx', np.zeros_like(x))
+        dy = derivs.get('dy', np.zeros_like(y))
+        d2x = derivs.get('d2x', np.zeros_like(x))
+        d2y = derivs.get('d2y', np.zeros_like(y))
+        
+        # Compute curvature
+        kappa = compute_signed_curvature(dx, dy, d2x, d2y)
+        
+        # Compute arc length
+        speed = np.hypot(dx, dy)
+        dt = 1.0 / (density - 1) if density > 1 else 1.0
+        ds = np.maximum(0.5 * (speed[1:] + speed[:-1]) * dt, 0.0)
+        s = np.zeros_like(x)
+        s[1:] = np.cumsum(ds)
+        
+        # Ensure strictly increasing s
+        mask = np.diff(s) <= 1e-14
+        if np.any(mask):
+            fix = np.maximum(np.diff(s), 1e-12)
+            s[1:] = s[0] + np.cumsum(fix)
+        
+        # Compute displayed quantity
+        if quantity >= 1:
+            val = np.gradient(kappa, s, edge_order=2)
+        else:
+            val = kappa
+        
+        if quantity >= 2:
+            val = np.gradient(val, s, edge_order=2)
+        
+        if quantity >= 3:
+            val = np.gradient(val, s, edge_order=2)
+        
+        # Compute normals
+        mag = np.hypot(dx, dy)
+        with np.errstate(divide='ignore', invalid='ignore'):
+            nx = np.where(mag > 1e-12, dy / mag, 0.0)
+            ny = np.where(mag > 1e-12, -dx / mag, 0.0)
+        
+        # Comb tips
+        cx = x + nx * val * scale
+        cy = y + ny * val * scale
+        
+        # Build comb segments
+        seg_x = []
+        seg_y = []
+        for x0, y0, x1, y1 in zip(x, y, cx, cy):
+            seg_x.extend([x0, x1, np.nan])
+            seg_y.extend([y0, y1, np.nan])
+        
+        # Colors
+        if which == 'upper':
+            comb_color = Colors.COMB_UPPER
+            tips_color = Colors.COMB_TIPS_UPPER
+        else:
+            comb_color = Colors.COMB_LOWER
+            tips_color = Colors.COMB_TIPS_LOWER
+        
+        # Draw comb lines
+        pen = pg.mkPen(color=comb_color, width=1)
+        self._comb_items[f'comb_{which}'] = self._plot.plot(seg_x, seg_y, pen=pen)
+        
+        # Draw tips
+        tips_pen = pg.mkPen(color=tips_color, width=1, style=Qt.PenStyle.DashLine)
+        self._comb_items[f'tips_{which}'] = self._plot.plot(cx, cy, pen=tips_pen)
