@@ -38,6 +38,7 @@ dependencies = [
     "scipy>=1.7",
     "PyQt6>=6.2",
     "pyqtgraph>=0.13",
+    "chime>=0.7",
 ]
 
 [project.optional-dependencies]
