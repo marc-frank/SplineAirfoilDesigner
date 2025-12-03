@@ -38,6 +38,7 @@ from PyQt6.QtWidgets import (
     QScrollArea,
     QGroupBox,
     QFormLayout,
+    QSlider,
 )
 
 from .models import (
@@ -358,10 +359,24 @@ class SplineFitterWindow(QMainWindow):
         layout = QVBoxLayout(group)
         layout.setSpacing(8)
         
-        # Live preview toggle
-        self._check_live = QCheckBox("Live preview")
-        self._check_live.setChecked(True)
-        layout.addWidget(self._check_live)
+        # Live preview mode slider (0=Minimal, 1=Moderate, 2=Detailed)
+        preview_row = QHBoxLayout()
+        preview_row.setSpacing(6)
+        preview_row.addWidget(QLabel("Live updates:"))
+        
+        self._slider_live = QSlider(Qt.Orientation.Horizontal)
+        self._slider_live.setRange(0, 2)
+        self._slider_live.setValue(1)  # Default to Moderate
+        self._slider_live.setTickPosition(QSlider.TickPosition.TicksBelow)
+        self._slider_live.setTickInterval(1)
+        self._slider_live.setFixedWidth(80)
+        preview_row.addWidget(self._slider_live)
+        
+        self._lbl_live_mode = QLabel("Moderate")
+        self._lbl_live_mode.setFixedWidth(55)
+        preview_row.addWidget(self._lbl_live_mode)
+        preview_row.addStretch()
+        layout.addLayout(preview_row)
         
         # Curvature comb row 1
         comb_row1 = QHBoxLayout()
@@ -490,6 +505,7 @@ class SplineFitterWindow(QMainWindow):
         self._combo_cont.currentIndexChanged.connect(self._update_ctrl_minimum)
         
         # Display options
+        self._slider_live.valueChanged.connect(self._update_live_mode_label)
         self._check_comb.stateChanged.connect(self._update_curvature_comb)
         self._combo_comb_qty.currentIndexChanged.connect(self._refresh_curvature_comb)
         self._spin_comb_scale.valueChanged.connect(self._refresh_curvature_comb)
@@ -579,6 +595,12 @@ class SplineFitterWindow(QMainWindow):
         except Exception:
             pass
     
+    def _update_live_mode_label(self):
+        """Update the live mode label when slider changes."""
+        mode_names = ["Minimal", "Moderate", "Detailed"]
+        value = self._slider_live.value()
+        self._lbl_live_mode.setText(mode_names[value])
+    
     # -------------------------------------------------------------------------
     # UI State Management
     # -------------------------------------------------------------------------
@@ -600,7 +622,7 @@ class SplineFitterWindow(QMainWindow):
         self._spin_ctrl.setEnabled(not fitting)
         self._combo_cont.setEnabled(not fitting)
         self._combo_opt.setEnabled(not fitting)
-        self._check_live.setEnabled(not fitting)
+        self._slider_live.setEnabled(not fitting)
         
         # Save buttons depend on fit result
         has_result = self._fit_result is not None
@@ -1065,31 +1087,34 @@ class SplineFitterWindow(QMainWindow):
             current_time = time.perf_counter()
             elapsed = current_time - start_time
             
-            # Update UI based on live preview setting
-            if self._check_live.isChecked():
-                # Live mode: full plot updates
+            # Get live preview mode: 0=Minimal, 1=Moderate, 2=Detailed
+            live_mode = self._slider_live.value()
+            
+            # Build status message
+            status_msg = (
+                f"Fitting... t={format_duration(elapsed)} | "
+                f"Iter {iteration} | Evals {eval_count} | Best ≈ {format_error(best_so_far)}"
+            )
+            
+            if live_mode == 2:
+                # Detailed: update plots on every callback
                 self._update_live_plot(x, config)
                 self._loss_curve.setData(self._loss_x, self._loss_y)
+                self.statusBar().showMessage(status_msg)
                 
-                self.statusBar().showMessage(
-                    f"Fitting... t={format_duration(elapsed)} | "
-                    f"Iter {iteration} | Evals {eval_count} | Best ≈ {format_error(best_so_far)}"
-                )
+            elif live_mode == 1:
+                # Moderate: update plots every 1 second
+                if current_time - last_status_update >= 1.0:
+                    last_status_update = current_time
+                    self._update_live_plot(x, config)
+                    self._loss_curve.setData(self._loss_x, self._loss_y)
+                    self.statusBar().showMessage(status_msg)
+                    
             else:
-                # Non-live mode: periodic status updates only
+                # Minimal: only status bar updates (every 0.5s)
                 if current_time - last_status_update >= status_update_interval:
                     last_status_update = current_time
-                    
-                    # Calculate progress estimate
-                    progress_pct = min(99, int(100 * iteration / opt_config.max_iterations))
-                    
-                    self.statusBar().showMessage(
-                        f"Fitting [{progress_pct}%] t={format_duration(elapsed)} | "
-                        f"Iter {iteration} | Evals {eval_count} | Best ≈ {format_error(best_so_far)}"
-                    )
-                    
-                    # Update loss plot even in non-live mode
-                    self._loss_curve.setData(self._loss_x, self._loss_y)
+                    self.statusBar().showMessage(status_msg)
             
             QApplication.processEvents()
             return False
