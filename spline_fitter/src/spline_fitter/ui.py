@@ -14,10 +14,15 @@ This module provides:
 from __future__ import annotations
 
 import os
+import sys
 import time
 import math
 from typing import Optional, List, Tuple
 import numpy as np
+
+# Platform-specific audio for completion chime
+if sys.platform == "win32":
+    import winsound
 
 import pyqtgraph as pg
 from PyQt6.QtCore import Qt, QDir, QSettings
@@ -1077,6 +1082,9 @@ class SplineFitterWindow(QMainWindow):
             
             self.statusBar().showMessage(msg)
             
+            # Play completion chime
+            self._play_completion_chime()
+            
         finally:
             self._set_fitting_ui(False)
     
@@ -1084,6 +1092,16 @@ class SplineFitterWindow(QMainWindow):
         """Handle cancel button click."""
         self._cancel_requested = True
         self.statusBar().showMessage("Cancelling...")
+    
+    def _play_completion_chime(self):
+        """Play a chime sound to indicate optimization completion."""
+        try:
+            if sys.platform == "win32":
+                # Play a pleasant two-tone chime
+                winsound.Beep(523, 150)  # C5
+                winsound.Beep(659, 200)  # E5
+        except Exception:
+            pass  # Silently ignore audio errors
     
     # -------------------------------------------------------------------------
     # Visualization
