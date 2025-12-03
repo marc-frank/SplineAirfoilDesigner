@@ -126,7 +126,8 @@ class SplineFitterWindow(QMainWindow):
         # Plot items (will be created as needed)
         self._curve_items = {}
         self._loss_curve = None
-        self._loss_x: List[float] = []
+        self._loss_x: List[float] = []      # Evaluation numbers
+        self._loss_x_iters: List[float] = []  # Iteration numbers
         self._loss_y: List[float] = []
         
         # Curvature comb items
@@ -378,6 +379,18 @@ class SplineFitterWindow(QMainWindow):
         preview_row.addStretch()
         layout.addLayout(preview_row)
         
+        # Loss plot X-axis toggle
+        loss_row = QHBoxLayout()
+        loss_row.setSpacing(6)
+        loss_row.addWidget(QLabel("Loss plot X:"))
+        self._combo_loss_x = QComboBox()
+        self._combo_loss_x.addItem("Evaluations", userData="evals")
+        self._combo_loss_x.addItem("Iterations", userData="iters")
+        self._combo_loss_x.setCurrentIndex(0)
+        loss_row.addWidget(self._combo_loss_x)
+        loss_row.addStretch()
+        layout.addLayout(loss_row)
+
         # Curvature comb row 1
         comb_row1 = QHBoxLayout()
         comb_row1.setSpacing(6)
@@ -506,6 +519,7 @@ class SplineFitterWindow(QMainWindow):
         
         # Display options
         self._slider_live.valueChanged.connect(self._update_live_mode_label)
+        self._combo_loss_x.currentIndexChanged.connect(self._update_loss_plot_axis)
         self._check_comb.stateChanged.connect(self._update_curvature_comb)
         self._combo_comb_qty.currentIndexChanged.connect(self._refresh_curvature_comb)
         self._spin_comb_scale.valueChanged.connect(self._refresh_curvature_comb)
@@ -601,6 +615,18 @@ class SplineFitterWindow(QMainWindow):
         value = self._slider_live.value()
         self._lbl_live_mode.setText(mode_names[value])
     
+    def _update_loss_plot_axis(self):
+        """Update loss plot X-axis based on combo selection."""
+        use_iters = self._combo_loss_x.currentData() == "iters"
+        if use_iters:
+            self._loss_plot.setLabel("bottom", "Iterations")
+            if self._loss_x_iters and self._loss_y:
+                self._loss_curve.setData(self._loss_x_iters, self._loss_y)
+        else:
+            self._loss_plot.setLabel("bottom", "Evaluations")
+            if self._loss_x and self._loss_y:
+                self._loss_curve.setData(self._loss_x, self._loss_y)
+
     # -------------------------------------------------------------------------
     # UI State Management
     # -------------------------------------------------------------------------
@@ -1062,6 +1088,7 @@ class SplineFitterWindow(QMainWindow):
             # Update loss plot data
             if history:
                 self._loss_x = [h.evaluation_number for h in history]
+                self._loss_x_iters = [h.iteration_number for h in history]
                 self._loss_y = [max(h.error_value, 1e-12) for h in history]
             
             # Find best error
@@ -1099,7 +1126,7 @@ class SplineFitterWindow(QMainWindow):
             if live_mode == 2:
                 # Detailed: update plots on every callback
                 self._update_live_plot(x, config)
-                self._loss_curve.setData(self._loss_x, self._loss_y)
+                self._set_loss_curve_data()
                 self.statusBar().showMessage(status_msg)
                 
             elif live_mode == 1:
@@ -1107,7 +1134,7 @@ class SplineFitterWindow(QMainWindow):
                 if current_time - last_status_update >= 1.0:
                     last_status_update = current_time
                     self._update_live_plot(x, config)
-                    self._loss_curve.setData(self._loss_x, self._loss_y)
+                    self._set_loss_curve_data()
                     self.statusBar().showMessage(status_msg)
                     
             else:
@@ -1159,7 +1186,7 @@ class SplineFitterWindow(QMainWindow):
             
             # Always update loss plot at completion (for Minimal mode)
             if self._loss_x and self._loss_y:
-                self._loss_curve.setData(self._loss_x, self._loss_y)
+                self._set_loss_curve_data()
             
             # Save log
             extra_info = f"mode={config.continuity.name}, degree={config.degree}"
@@ -1227,9 +1254,13 @@ class SplineFitterWindow(QMainWindow):
     def _reset_loss_plot(self):
         """Clear the loss plot."""
         self._loss_x = []
+        self._loss_x_iters = []
         self._loss_y = []
         self._loss_plot.clear()
         self._loss_plot.getPlotItem().setLogMode(x=True, y=True)
+        # Update axis label based on current selection
+        use_iters = self._combo_loss_x.currentData() == "iters"
+        self._loss_plot.setLabel("bottom", "Iterations" if use_iters else "Evaluations")
         self._loss_curve = self._loss_plot.plot(
             [], [],
             pen=None,
@@ -1238,6 +1269,15 @@ class SplineFitterWindow(QMainWindow):
             symbolBrush=Colors.LOSS_POINTS,
             symbolPen=None,
         )
+    
+    def _set_loss_curve_data(self):
+        """Update loss curve with data based on current X-axis selection."""
+        if not self._loss_y:
+            return
+        use_iters = self._combo_loss_x.currentData() == "iters"
+        x_data = self._loss_x_iters if use_iters else self._loss_x
+        if x_data:
+            self._loss_curve.setData(x_data, self._loss_y)
     
     def _update_live_plot(self, variables: np.ndarray, config: SplineConfig):
         """Update the live preview during optimization."""
