@@ -69,7 +69,8 @@ def get_pool(num_processes: Optional[int] = None) -> Pool:
     
     if num_processes is None:
         try:
-            num_processes = max(1, mp.cpu_count())
+            num_processes = max(1, mp.cpu_count() - 2)
+            print(f"Using {num_processes} parallel processes.")
         except Exception:
             num_processes = 1
     

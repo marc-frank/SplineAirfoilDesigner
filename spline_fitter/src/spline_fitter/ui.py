@@ -69,10 +69,7 @@ from .optimization import (
 )
 from .formatting import format_error, format_duration
 
-# Import airfoil parser from parent directory
-import sys
-sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
-from airfoil_parser import parse_airfoil_data, export_airfoil_data, export_spline_data
+from .io import parse_airfoil_data, export_airfoil_data, export_spline_data
 
 
 # =============================================================================
@@ -277,7 +274,7 @@ class SplineFitterWindow(QMainWindow):
         
         # Convert button
         convert_row = QHBoxLayout()
-        self._btn_batch = QPushButton("Batch Convert (.dat → .spline.dat)")
+        self._btn_batch = QPushButton("Batch Convert (.dat â†’ .spline.dat)")
         convert_row.addWidget(self._btn_batch)
         convert_row.addStretch()
         layout.addLayout(convert_row)
@@ -445,10 +442,10 @@ class SplineFitterWindow(QMainWindow):
         weights_form.addRow("LE handle:", self._spin_w_tangent)
         
         self._spin_w_curv = create_weight_spin()
-        weights_form.addRow("Curvature²:", self._spin_w_curv)
+        weights_form.addRow("CurvatureÂ²:", self._spin_w_curv)
         
         self._spin_w_grad = create_weight_spin()
-        weights_form.addRow("Grad(κ)²:", self._spin_w_grad)
+        weights_form.addRow("Grad(Îº)Â²:", self._spin_w_grad)
         
         layout.addWidget(self._fairness_container)
         self._fairness_container.setEnabled(False)
@@ -1016,7 +1013,7 @@ class SplineFitterWindow(QMainWindow):
                 elapsed = time.perf_counter() - start_time
                 self.statusBar().showMessage(
                     f"Fitting... t={format_duration(elapsed)} | "
-                    f"Evals {eval_count} | Best ≈ {format_error(best_so_far)}"
+                    f"Evals {eval_count} | Best â‰ˆ {format_error(best_so_far)}"
                 )
             
             QApplication.processEvents()
@@ -1074,9 +1071,9 @@ class SplineFitterWindow(QMainWindow):
             if self._cancel_requested:
                 msg = f"Cancelled after {eval_count} evals, {format_duration(elapsed)}"
             elif early_stopped:
-                msg = f"Early stop after {eval_count} evals, {format_duration(elapsed)} | Error ≈ {format_error(result.fun)}"
+                msg = f"Early stop after {eval_count} evals, {format_duration(elapsed)} | Error â‰ˆ {format_error(result.fun)}"
             else:
-                msg = f"Done in {format_duration(elapsed)} | Evals {eval_count} | Error ≈ {format_error(result.fun)}"
+                msg = f"Done in {format_duration(elapsed)} | Evals {eval_count} | Error â‰ˆ {format_error(result.fun)}"
             
             self.statusBar().showMessage(msg)
             
@@ -1366,3 +1363,4 @@ class SplineFitterWindow(QMainWindow):
         # Draw tips
         tips_pen = pg.mkPen(color=tips_color, width=1, style=Qt.PenStyle.DashLine)
         self._comb_items[f'tips_{which}'] = self._plot.plot(cx, cy, pen=tips_pen)
+

@@ -1,3 +1,18 @@
+"""
+Airfoil File I/O
+================
+
+Functions for parsing and exporting airfoil coordinate data files.
+
+This module handles multiple airfoil file formats:
+    - Selig format: Name header followed by x y coordinate pairs
+    - Lednicer format: Point counts header followed by upper/lower surfaces
+
+The coordinates are automatically normalized to:
+    - Leading edge at origin (0, 0)
+    - Trailing edge at (1, 0)
+    - Chord length of 1.0
+"""
 import os
 import math
 
@@ -286,3 +301,4 @@ def export_spline_data(filepath, degree, upper_ctrl_pts, lower_ctrl_pts, name=No
             f.write(fmt.format(float(x), float(y)) + "\n")
         for x, y in lower_ctrl_pts[1:]:  # skip the LE which is already written by upper tail
             f.write(fmt.format(float(x), float(y)) + "\n")
+
