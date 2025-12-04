@@ -756,7 +756,6 @@ def run_optimization(
             if callback is None:
                 return False
             try:
-                increment_iteration()
                 err = objective(xk)
                 return bool(callback(xk, err))
             except Exception:
@@ -787,7 +786,6 @@ def run_optimization(
             if callback is None:
                 return False
             try:
-                increment_iteration()
                 return bool(callback(np.asarray(x), float(f)))
             except Exception:
                 return False
@@ -812,7 +810,6 @@ def run_optimization(
             if callback is None:
                 return False
             try:
-                increment_iteration()
                 return bool(callback(np.asarray(x), float(f)))
             except Exception:
                 return False
@@ -865,7 +862,6 @@ def run_optimization(
         if callback is None:
             return
         try:
-            increment_iteration()
             fval = objective(last_x)
             if callback(last_x, fval):
                 raise EarlyStopException("Early stop requested")
