@@ -1120,9 +1120,12 @@ class SplineFitterWindow(QMainWindow):
                 self._loss_x = [h.evaluation_number for h in history]
                 self._loss_x_iters = [h.iteration_number for h in history]
                 self._loss_y = [max(h.error_value, 1e-12) for h in history]
-            # Update iteration-level data from logger (one per iteration, for time plotting)
-            self._loss_x_time = list(error_logger.elapsed_times)
-            self._loss_y_iters = [max(e, 1e-12) for e in error_logger.errors]
+                # Build time array: assign each eval the timestamp of its iteration
+                elapsed_times = error_logger.elapsed_times
+                self._loss_x_time = [
+                    elapsed_times[h.iteration_number - 1] if h.iteration_number <= len(elapsed_times) else elapsed
+                    for h in history
+                ]
             
             # Find best error
             best_so_far = min(h.error_value for h in history) if history else error
@@ -1284,9 +1287,8 @@ class SplineFitterWindow(QMainWindow):
         """Clear the loss plot."""
         self._loss_x = []
         self._loss_x_iters = []
-        self._loss_y = []
         self._loss_x_time = []
-        self._loss_y_iters = []
+        self._loss_y = []
         self._loss_plot.clear()
         # Apply log scale based on current selection
         scale = self._combo_log_scale.currentData()
@@ -1318,17 +1320,13 @@ class SplineFitterWindow(QMainWindow):
         
         mode = self._combo_loss_x.currentData()
         if mode == "time":
-            # Time mode uses iteration-level data (one point per iteration)
             x_data = self._loss_x_time
-            y_data = self._loss_y_iters
         elif mode == "iters":
-            # Iteration mode uses per-evaluation data
             x_data = self._loss_x_iters
-            y_data = self._loss_y
         else:
-            # Evaluation mode uses per-evaluation data
             x_data = self._loss_x
-            y_data = self._loss_y
+        
+        y_data = self._loss_y
         
         if not x_data or not y_data:
             return
