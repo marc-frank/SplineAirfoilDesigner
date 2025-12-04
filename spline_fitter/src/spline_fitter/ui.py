@@ -74,6 +74,14 @@ from .io import parse_airfoil_data, export_airfoil_data, export_spline_data
 
 
 # =============================================================================
+# Constants
+# =============================================================================
+
+# Maximum number of points to plot in the loss graph (to prevent UI freeze)
+MAX_PLOT_POINTS = 100_000
+
+
+# =============================================================================
 # UI Color Scheme
 # =============================================================================
 
@@ -628,14 +636,8 @@ class SplineFitterWindow(QMainWindow):
     def _update_loss_plot_axis(self):
         """Update loss plot X-axis based on combo selection."""
         use_iters = self._combo_loss_x.currentData() == "iters"
-        if use_iters:
-            self._loss_plot.setLabel("bottom", "Iterations")
-            if self._loss_x_iters and self._loss_y:
-                self._loss_curve.setData(self._loss_x_iters, self._loss_y)
-        else:
-            self._loss_plot.setLabel("bottom", "Evaluations")
-            if self._loss_x and self._loss_y:
-                self._loss_curve.setData(self._loss_x, self._loss_y)
+        self._loss_plot.setLabel("bottom", "Iterations" if use_iters else "Evaluations")
+        self._set_loss_curve_data()
     
     def _update_loss_plot_log_scale(self):
         """Update loss plot log scale based on combo selection."""
@@ -1297,8 +1299,20 @@ class SplineFitterWindow(QMainWindow):
             return
         use_iters = self._combo_loss_x.currentData() == "iters"
         x_data = self._loss_x_iters if use_iters else self._loss_x
-        if x_data:
-            self._loss_curve.setData(x_data, self._loss_y)
+        if not x_data:
+            return
+        
+        # Downsample if too many points to avoid UI freeze
+        n = len(x_data)
+        if n > MAX_PLOT_POINTS:
+            step = n // MAX_PLOT_POINTS
+            x_plot = x_data[::step]
+            y_plot = self._loss_y[::step]
+        else:
+            x_plot = x_data
+            y_plot = self._loss_y
+        
+        self._loss_curve.setData(x_plot, y_plot)
     
     def _update_live_plot(self, variables: np.ndarray, config: SplineConfig):
         """Update the live preview during optimization."""
