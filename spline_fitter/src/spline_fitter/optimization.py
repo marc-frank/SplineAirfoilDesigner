@@ -621,10 +621,11 @@ class OptimizerErrorLogger:
         self.iterations: List[int] = []
         self.evaluations: List[int] = []
         self.errors: List[float] = []
+        self.elapsed_times: List[float] = []
         
         self._file_path: Optional[str] = None
     
-    def log(self, iteration: int, evaluation: int, error: float) -> None:
+    def log(self, iteration: int, evaluation: int, error: float, elapsed: float = 0.0) -> None:
         """
         Record an iteration's data.
         
@@ -632,10 +633,12 @@ class OptimizerErrorLogger:
             iteration: Iteration number
             evaluation: Cumulative evaluation count
             error: Current best error value
+            elapsed: Elapsed time in seconds since optimization start
         """
         self.iterations.append(iteration)
         self.evaluations.append(evaluation)
         self.errors.append(error)
+        self.elapsed_times.append(elapsed)
     
     def save(self, optimizer_key: str = "unknown", extra_info: str = "") -> Optional[str]:
         """
@@ -675,12 +678,14 @@ class OptimizerErrorLogger:
                 if self.errors:
                     f.write(f"# Final Error: {self.errors[-1]:.12e}\n")
                     f.write(f"# Min Error: {min(self.errors):.12e}\n")
+                if self.elapsed_times:
+                    f.write(f"# Total Time: {self.elapsed_times[-1]:.3f}s\n")
                 f.write("#\n")
-                f.write("iteration,evaluation,error\n")
+                f.write("iteration,evaluation,error,elapsed_s\n")
                 
                 # Write data
-                for it, ev, err in zip(self.iterations, self.evaluations, self.errors):
-                    f.write(f"{it},{ev},{err:.12e}\n")
+                for it, ev, err, t in zip(self.iterations, self.evaluations, self.errors, self.elapsed_times):
+                    f.write(f"{it},{ev},{err:.12e},{t:.3f}\n")
             
             return self._file_path
             

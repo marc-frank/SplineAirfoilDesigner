@@ -134,8 +134,9 @@ class SplineFitterWindow(QMainWindow):
         # Plot items (will be created as needed)
         self._curve_items = {}
         self._loss_curve = None
-        self._loss_x: List[float] = []      # Evaluation numbers
-        self._loss_x_iters: List[float] = []  # Iteration numbers
+        self._loss_x: List[float] = []        # Evaluation numbers
+        self._loss_x_iters: List[float] = []  # Iteration numbers  
+        self._loss_x_time: List[float] = []   # Elapsed time in seconds
         self._loss_y: List[float] = []
         
         # Curvature comb items
@@ -394,6 +395,7 @@ class SplineFitterWindow(QMainWindow):
         self._combo_loss_x = QComboBox()
         self._combo_loss_x.addItem("Evaluations", userData="evals")
         self._combo_loss_x.addItem("Iterations", userData="iters")
+        self._combo_loss_x.addItem("Time (s)", userData="time")
         self._combo_loss_x.setCurrentIndex(0)
         loss_row.addWidget(self._combo_loss_x)
         
@@ -635,8 +637,13 @@ class SplineFitterWindow(QMainWindow):
     
     def _update_loss_plot_axis(self):
         """Update loss plot X-axis based on combo selection."""
-        use_iters = self._combo_loss_x.currentData() == "iters"
-        self._loss_plot.setLabel("bottom", "Iterations" if use_iters else "Evaluations")
+        mode = self._combo_loss_x.currentData()
+        if mode == "iters":
+            self._loss_plot.setLabel("bottom", "Iterations")
+        elif mode == "time":
+            self._loss_plot.setLabel("bottom", "Time (s)")
+        else:
+            self._loss_plot.setLabel("bottom", "Evaluations")
         self._set_loss_curve_data()
     
     def _update_loss_plot_log_scale(self):
@@ -1101,14 +1108,20 @@ class SplineFitterWindow(QMainWindow):
             history = get_evaluation_history()
             iteration = increment_iteration()
             
-            # Log error
-            error_logger.log(iteration, eval_count, error)
+            # Calculate elapsed time
+            current_time = time.perf_counter()
+            elapsed = current_time - start_time
+            
+            # Log error with elapsed time
+            error_logger.log(iteration, eval_count, error, elapsed)
             
             # Update loss plot data
             if history:
                 self._loss_x = [h.evaluation_number for h in history]
                 self._loss_x_iters = [h.iteration_number for h in history]
                 self._loss_y = [max(h.error_value, 1e-12) for h in history]
+            # Update time data from logger (one per iteration, not per evaluation)
+            self._loss_x_time = list(error_logger.elapsed_times)
             
             # Find best error
             best_so_far = min(h.error_value for h in history) if history else error
@@ -1128,10 +1141,6 @@ class SplineFitterWindow(QMainWindow):
             if no_improvement >= patience:
                 early_stopped = True
                 return True
-            
-            # Current time for status updates
-            current_time = time.perf_counter()
-            elapsed = current_time - start_time
             
             # Get live preview mode: 0=Minimal, 1=Moderate, 2=Detailed
             live_mode = self._slider_live.value()
@@ -1274,6 +1283,7 @@ class SplineFitterWindow(QMainWindow):
         """Clear the loss plot."""
         self._loss_x = []
         self._loss_x_iters = []
+        self._loss_x_time = []
         self._loss_y = []
         self._loss_plot.clear()
         # Apply log scale based on current selection
@@ -1282,8 +1292,14 @@ class SplineFitterWindow(QMainWindow):
         log_y = scale in ("both", "y")
         self._loss_plot.getPlotItem().setLogMode(x=log_x, y=log_y)
         # Update axis label based on current selection
-        use_iters = self._combo_loss_x.currentData() == "iters"
-        self._loss_plot.setLabel("bottom", "Iterations" if use_iters else "Evaluations")
+        mode = self._combo_loss_x.currentData()
+        if mode == "iters":
+            label = "Iterations"
+        elif mode == "time":
+            label = "Time (s)"
+        else:
+            label = "Evaluations"
+        self._loss_plot.setLabel("bottom", label)
         self._loss_curve = self._loss_plot.plot(
             [], [],
             pen=None,
@@ -1297,9 +1313,28 @@ class SplineFitterWindow(QMainWindow):
         """Update loss curve with data based on current X-axis selection."""
         if not self._loss_y:
             return
-        use_iters = self._combo_loss_x.currentData() == "iters"
-        x_data = self._loss_x_iters if use_iters else self._loss_x
+        
+        mode = self._combo_loss_x.currentData()
+        if mode == "iters":
+            x_data = self._loss_x_iters
+        elif mode == "time":
+            x_data = self._loss_x_time
+        else:
+            x_data = self._loss_x
+        
         if not x_data:
+            return
+        
+        # For time mode, use iteration-level y data (from logger) not evaluation-level
+        if mode == "time":
+            y_data = [max(e, 1e-12) for e in self._loss_y[-len(x_data):]]
+            if len(y_data) < len(x_data):
+                # Use logger errors directly if available
+                y_data = self._loss_y[:len(x_data)] if self._loss_y else []
+        else:
+            y_data = self._loss_y
+        
+        if not y_data:
             return
         
         # Downsample if too many points to avoid UI freeze
@@ -1307,12 +1342,14 @@ class SplineFitterWindow(QMainWindow):
         if n > MAX_PLOT_POINTS:
             step = n // MAX_PLOT_POINTS
             x_plot = x_data[::step]
-            y_plot = self._loss_y[::step]
+            y_plot = y_data[::step]
         else:
             x_plot = x_data
-            y_plot = self._loss_y
+            y_plot = y_data
         
-        self._loss_curve.setData(x_plot, y_plot)
+        # Ensure same length
+        min_len = min(len(x_plot), len(y_plot))
+        self._loss_curve.setData(x_plot[:min_len], y_plot[:min_len])
     
     def _update_live_plot(self, variables: np.ndarray, config: SplineConfig):
         """Update the live preview during optimization."""
