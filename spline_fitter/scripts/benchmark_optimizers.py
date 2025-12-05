@@ -77,6 +77,9 @@ OPT_CONFIG_BASE = OptimizationConfig(
 
 FAIRNESS_WEIGHTS = FairnessWeights()  # Default (all zeros)
 
+# Timeout per optimizer (seconds) - good optimizers finish in <30s
+TIMEOUT_SECONDS = 60.0
+
 
 # =============================================================================
 # Benchmark Functions
@@ -103,12 +106,13 @@ def run_single_benchmark(
     spline_config: SplineConfig,
     opt_config: OptimizationConfig,
     fairness_weights: FairnessWeights,
-) -> Tuple[float, float, int]:
+    timeout: float = 60.0,
+) -> Tuple[float, float, int, bool]:
     """
     Run a single optimizer on a single airfoil.
     
     Returns:
-        (final_error, elapsed_time, evaluations)
+        (final_error, elapsed_time, evaluations, timed_out)
     """
     reset_evaluation_tracking()
     
@@ -120,16 +124,23 @@ def run_single_benchmark(
     logger = OptimizerErrorLogger(run_name=run_name)
     start_time = time.perf_counter()
     
-    # Callback for logging
+    # Callback for logging and timeout
     best_error = [float('inf')]
+    timed_out = [False]
     
     def callback(x, error):
         elapsed = time.perf_counter() - start_time
+        
+        # Check timeout
+        if elapsed > timeout:
+            timed_out[0] = True
+            return True  # Signal early stop
+        
         if error < best_error[0]:
             best_error[0] = error
             iteration = len(logger.iterations) + 1
             logger.log(iteration, get_evaluation_count(), error, elapsed)
-        return False  # Don't stop early
+        return False  # Continue
     
     # Run optimization
     opt_config_with_optimizer = OptimizationConfig(
@@ -155,10 +166,11 @@ def run_single_benchmark(
         logger.log(len(logger.iterations) + 1, get_evaluation_count(), result.fun, elapsed)
     
     # Save log
-    extra_info = f"mode={spline_config.continuity.name}, degree={spline_config.degree}"
+    timeout_note = " (TIMEOUT)" if timed_out[0] else ""
+    extra_info = f"mode={spline_config.continuity.name}, degree={spline_config.degree}{timeout_note}"
     logger.save(optimizer.value, extra_info)
     
-    return result.fun, elapsed, get_evaluation_count()
+    return best_error[0], elapsed, get_evaluation_count(), timed_out[0]
 
 
 def run_benchmark():
@@ -195,15 +207,17 @@ def run_benchmark():
             print(f"  Testing {optimizer.display_name}...", end=" ", flush=True)
             
             try:
-                error, elapsed, evals = run_single_benchmark(
+                error, elapsed, evals, timed_out = run_single_benchmark(
                     airfoil, optimizer,
-                    SPLINE_CONFIG, OPT_CONFIG_BASE, FAIRNESS_WEIGHTS
+                    SPLINE_CONFIG, OPT_CONFIG_BASE, FAIRNESS_WEIGHTS,
+                    timeout=TIMEOUT_SECONDS
                 )
-                results[airfoil_file][optimizer.value] = (error, elapsed, evals)
-                print(f"error={error:.6e}, time={elapsed:.1f}s, evals={evals}")
+                results[airfoil_file][optimizer.value] = (error, elapsed, evals, timed_out)
+                timeout_str = " TIMEOUT" if timed_out else ""
+                print(f"error={error:.6e}, time={elapsed:.1f}s, evals={evals}{timeout_str}")
             except Exception as e:
                 print(f"FAILED: {e}")
-                results[airfoil_file][optimizer.value] = (float('inf'), 0, 0)
+                results[airfoil_file][optimizer.value] = (float('inf'), 0, 0, False)
     
     # Print summary
     print_summary(results)
@@ -230,20 +244,26 @@ def print_summary(results: dict):
     for airfoil_file, opt_results in results.items():
         row = f"{airfoil_file[:24]:<25}"
         for opt in TEST_OPTIMIZERS:
-            error, _, _ = opt_results.get(opt.value, (float('inf'), 0, 0))
+            result = opt_results.get(opt.value, (float('inf'), 0, 0, False))
+            error = result[0]
+            timed_out = result[3] if len(result) > 3 else False
             if error < float('inf'):
-                row += f"{error:>12.2e}"
+                suffix = "*" if timed_out else ""
+                row += f"{error:>11.2e}{suffix}"
             else:
                 row += f"{'FAIL':>12}"
         print(row)
     
     # Rows (time)
-    print("\nTime (seconds):")
+    print("\nTime (seconds):  (* = timed out)")
     for airfoil_file, opt_results in results.items():
         row = f"{airfoil_file[:24]:<25}"
         for opt in TEST_OPTIMIZERS:
-            _, elapsed, _ = opt_results.get(opt.value, (float('inf'), 0, 0))
-            row += f"{elapsed:>12.1f}"
+            result = opt_results.get(opt.value, (float('inf'), 0, 0, False))
+            elapsed = result[1]
+            timed_out = result[3] if len(result) > 3 else False
+            suffix = "*" if timed_out else ""
+            row += f"{elapsed:>11.1f}{suffix}"
         print(row)
     
     # Winner analysis
@@ -253,7 +273,8 @@ def print_summary(results: dict):
         best_opt = None
         best_error = float('inf')
         for opt in TEST_OPTIMIZERS:
-            error, _, _ = opt_results.get(opt.value, (float('inf'), 0, 0))
+            result = opt_results.get(opt.value, (float('inf'), 0, 0, False))
+            error = result[0]
             if error < best_error:
                 best_error = error
                 best_opt = opt.value
@@ -271,15 +292,17 @@ def save_summary_csv(results: dict):
         # Header
         f.write("airfoil")
         for opt in TEST_OPTIMIZERS:
-            f.write(f",{opt.value}_error,{opt.value}_time,{opt.value}_evals")
+            f.write(f",{opt.value}_error,{opt.value}_time,{opt.value}_evals,{opt.value}_timeout")
         f.write("\n")
         
         # Data rows
         for airfoil_file, opt_results in results.items():
             f.write(airfoil_file)
             for opt in TEST_OPTIMIZERS:
-                error, elapsed, evals = opt_results.get(opt.value, (float('inf'), 0, 0))
-                f.write(f",{error:.12e},{elapsed:.3f},{evals}")
+                result = opt_results.get(opt.value, (float('inf'), 0, 0, False))
+                error, elapsed, evals = result[0], result[1], result[2]
+                timed_out = result[3] if len(result) > 3 else False
+                f.write(f",{error:.12e},{elapsed:.3f},{evals},{1 if timed_out else 0}")
             f.write("\n")
     
     print(f"\nSummary saved to: {summary_path}")
