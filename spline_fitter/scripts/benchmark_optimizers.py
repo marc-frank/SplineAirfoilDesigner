@@ -23,13 +23,13 @@ src_path = Path(__file__).parent.parent / "src"
 sys.path.insert(0, str(src_path))
 
 from spline_fitter.io import parse_airfoil_data
-from spline_fitter.geometry import create_airfoil_data
+from spline_fitter.geometry import create_airfoil_data, compute_optimization_bounds
 from spline_fitter.models import (
     SplineConfig, OptimizationConfig, FairnessWeights,
     OptimizerType, ContinuityMode, ErrorMetric,
 )
 from spline_fitter.optimization import (
-    run_optimization, compute_variable_bounds,
+    run_optimization,
     reset_evaluation_tracking, get_evaluation_count, get_evaluation_history,
     OptimizerErrorLogger,
 )
@@ -66,13 +66,13 @@ TEST_OPTIMIZERS = [
 SPLINE_CONFIG = SplineConfig(
     degree=5,
     num_control_points=25,
-    continuity_mode=ContinuityMode.G1,
+    continuity=ContinuityMode.G1,
 )
 
 OPT_CONFIG_BASE = OptimizationConfig(
     max_iterations=10000,
-    error_metric=ErrorMetric.PARAMETRIC,
-    random_seed=42,
+    metric=ErrorMetric.PARAMETRIC,
+    seed=42,
 )
 
 FAIRNESS_WEIGHTS = FairnessWeights()  # Default (all zeros)
@@ -113,7 +113,7 @@ def run_single_benchmark(
     reset_evaluation_tracking()
     
     # Compute bounds
-    bounds = compute_variable_bounds(spline_config, airfoil)
+    bounds = compute_optimization_bounds(airfoil, spline_config)
     
     # Set up logger
     run_name = f"{airfoil.name} ({len(airfoil.coordinates)} pts)"
@@ -135,8 +135,8 @@ def run_single_benchmark(
     opt_config_with_optimizer = OptimizationConfig(
         optimizer=optimizer,
         max_iterations=opt_config.max_iterations,
-        error_metric=opt_config.error_metric,
-        random_seed=opt_config.random_seed,
+        metric=opt_config.metric,
+        seed=opt_config.seed,
     )
     
     result = run_optimization(
@@ -155,7 +155,7 @@ def run_single_benchmark(
         logger.log(len(logger.iterations) + 1, get_evaluation_count(), result.fun, elapsed)
     
     # Save log
-    extra_info = f"mode={spline_config.continuity_mode.name}, degree={spline_config.degree}"
+    extra_info = f"mode={spline_config.continuity.name}, degree={spline_config.degree}"
     logger.save(optimizer.value, extra_info)
     
     return result.fun, elapsed, get_evaluation_count()
@@ -169,7 +169,7 @@ def run_benchmark():
     print(f"Start time: {datetime.now().isoformat()}")
     print(f"Spline config: degree={SPLINE_CONFIG.degree}, "
           f"control_points={SPLINE_CONFIG.num_control_points}, "
-          f"continuity={SPLINE_CONFIG.continuity_mode.name}")
+          f"continuity={SPLINE_CONFIG.continuity.name}")
     print(f"Max iterations: {OPT_CONFIG_BASE.max_iterations}")
     print()
     
