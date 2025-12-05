@@ -77,8 +77,10 @@ OPT_CONFIG_BASE = OptimizationConfig(
 
 FAIRNESS_WEIGHTS = FairnessWeights()  # Default (all zeros)
 
-# Timeout per optimizer (seconds) - good optimizers finish in <30s
-TIMEOUT_SECONDS = 60.0
+# Timeout per optimizer (seconds)
+# BFGS/L-BFGS-B/CG finish in <30s, SLSQP needs ~2-3min for full convergence
+# Powell/Nelder-Mead take 30-80min and aren't competitive
+TIMEOUT_SECONDS = 180.0
 
 
 # =============================================================================
