@@ -44,14 +44,6 @@ AIRFOIL_LIBRARY = Path(r"C:\Users\MSFra\Desktop\airfoil_library\airfoils")
 # Test airfoils with diverse characteristics
 # Organized by category for systematic coverage
 TEST_AIRFOILS = [
-    # === Previous test set (6) ===
-    "NACA0012-bf.dat",      # 202 pts, 12% thick, symmetric baseline
-    "naca4415-uiuc.dat",    # 97 pts, 15% thick, 4% camber
-    "e387-uiuc.dat",        # 61 pts, 9% thick, popular RC
-    "s1223-uiuc.dat",       # 81 pts, 12% thick, extreme high-lift
-    "clarky-uiuc.dat",      # 121 pts, 11.7% thick, flat bottom classic
-    "ag24-uiuc.dat",        # 160 pts, 8.5% thick, sailplane
-    
     # === NACA 4-digit series (4) - varying thickness/camber ===
     "naca0006-uiuc.dat",    # 35 pts, 6% thick, very thin symmetric
     "naca2412-uiuc.dat",    # 35 pts, 12% thick, 2% camber, GA classic
@@ -71,7 +63,7 @@ TEST_AIRFOILS = [
     "sd7037-uiuc.dat",      # 61 pts, popular RC
     "sd8020-uiuc.dat",      # 61 pts, symmetric aerobatic
     
-    # === Other designers (6) ===
+    # === Other designers (7) ===
     "rg15-uiuc.dat",        # 62 pts, Roncz sailplane
     "mh32-uiuc.dat",        # 68 pts, Hepperle
     "mh60-uiuc.dat",        # 68 pts, Hepperle flying wing
@@ -80,7 +72,7 @@ TEST_AIRFOILS = [
     "sa7035-uiuc.dat",      # 81 pts, Selig-Ashok
     "s8036-uiuc.dat",       # 81 pts, Selig low-drag
     
-    # === Transonic/special (3) ===
+    # === Transonic/special (4) ===
     "rae2822-uiuc.dat",     # 129 pts, transonic research
     "whitcomb-uiuc.dat",    # 73 pts, supercritical
     "ah93w145-uiuc.dat",    # 97 pts, Althaus wind turbine
