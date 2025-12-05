@@ -42,13 +42,49 @@ from spline_fitter.optimization import (
 AIRFOIL_LIBRARY = Path(r"C:\Users\MSFra\Desktop\airfoil_library\airfoils")
 
 # Test airfoils with diverse characteristics
+# Organized by category for systematic coverage
 TEST_AIRFOILS = [
-    "NACA0012-bf.dat",      # 202 pts, 12% thick, symmetric
+    # === Previous test set (6) ===
+    "NACA0012-bf.dat",      # 202 pts, 12% thick, symmetric baseline
     "naca4415-uiuc.dat",    # 97 pts, 15% thick, 4% camber
-    "e387-uiuc.dat",        # 61 pts, 9% thick, 4% camber
-    "s1223-uiuc.dat",       # 81 pts, 12% thick, 8.7% camber (extreme high-lift)
-    "clarky-uiuc.dat",      # 121 pts, 11.7% thick, flat bottom
-    "ag24-uiuc.dat",        # 160 pts, 8.5% thick, thin sailplane
+    "e387-uiuc.dat",        # 61 pts, 9% thick, popular RC
+    "s1223-uiuc.dat",       # 81 pts, 12% thick, extreme high-lift
+    "clarky-uiuc.dat",      # 121 pts, 11.7% thick, flat bottom classic
+    "ag24-uiuc.dat",        # 160 pts, 8.5% thick, sailplane
+    
+    # === NACA 4-digit series (4) - varying thickness/camber ===
+    "naca0006-uiuc.dat",    # 35 pts, 6% thick, very thin symmetric
+    "naca2412-uiuc.dat",    # 35 pts, 12% thick, 2% camber, GA classic
+    "naca4412-uiuc.dat",    # 35 pts, 12% thick, 4% camber
+    "naca6412-uiuc.dat",    # 62 pts, 12% thick, 6% camber, high camber
+    
+    # === NACA 5-digit series (1) ===
+    "naca23012-uiuc.dat",   # 61 pts, 12% thick, reflex camber
+    
+    # === Eppler series (3) - glider/sailplane ===
+    "e193-uiuc.dat",        # 61 pts, high-lift
+    "e205-uiuc.dat",        # 61 pts, sailplane
+    "e211-uiuc.dat",        # 61 pts, sailplane
+    
+    # === Selig series (3) - RC/drone ===
+    "sd7003-uiuc.dat",      # 61 pts, low Re classic
+    "sd7037-uiuc.dat",      # 61 pts, popular RC
+    "sd8020-uiuc.dat",      # 61 pts, symmetric aerobatic
+    
+    # === Other designers (6) ===
+    "rg15-uiuc.dat",        # 62 pts, Roncz sailplane
+    "mh32-uiuc.dat",        # 68 pts, Hepperle
+    "mh60-uiuc.dat",        # 68 pts, Hepperle flying wing
+    "mh114-uiuc.dat",       # 68 pts, Hepperle
+    "hq3510-uiuc.dat",      # 77 pts, Horstmann-Quast sailplane
+    "sa7035-uiuc.dat",      # 81 pts, Selig-Ashok
+    "s8036-uiuc.dat",       # 81 pts, Selig low-drag
+    
+    # === Transonic/special (3) ===
+    "rae2822-uiuc.dat",     # 129 pts, transonic research
+    "whitcomb-uiuc.dat",    # 73 pts, supercritical
+    "ah93w145-uiuc.dat",    # 97 pts, Althaus wind turbine
+    "goe795-uiuc.dat",      # 97 pts, Göttingen historical
 ]
 
 # Optimizers to test (local optimizers only for fair comparison)
@@ -80,7 +116,7 @@ FAIRNESS_WEIGHTS = FairnessWeights()  # Default (all zeros)
 # Timeout per optimizer (seconds)
 # BFGS/L-BFGS-B/CG finish in <30s, SLSQP needs ~2-3min for full convergence
 # Powell/Nelder-Mead take 30-80min and aren't competitive
-TIMEOUT_SECONDS = 180.0
+TIMEOUT_SECONDS = 5 * 60  # 5 minutes
 
 
 # =============================================================================
