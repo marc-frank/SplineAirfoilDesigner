@@ -43,25 +43,49 @@ AIRFOIL_LIBRARY = Path(r"C:\Users\MSFra\Desktop\airfoil_library\airfoils")
 
 # Test airfoils with diverse characteristics
 # Organized by category for systematic coverage
+# 40 airfoils × 7 optimizers × 5min timeout = ~23hrs worst case, ~10hrs realistic
 TEST_AIRFOILS = [
-    # === NACA 4-digit series (4) - varying thickness/camber ===
-    "naca0006-uiuc.dat",    # 35 pts, 6% thick, very thin symmetric
-    "naca2412-uiuc.dat",    # 35 pts, 12% thick, 2% camber, GA classic
-    "naca4412-uiuc.dat",    # 35 pts, 12% thick, 4% camber
-    "naca6412-uiuc.dat",    # 62 pts, 12% thick, 6% camber, high camber
+    # === NACA 4-digit symmetric (5) - thickness variation ===
+    "naca0006-uiuc.dat",    # 35 pts, 6% thick
+    "naca0008-uiuc.dat",    # 35 pts, 8% thick
+    "naca0012-uiuc.dat",    # 35 pts, 12% thick (different from bf version)
+    "naca0015-uiuc.dat",    # 35 pts, 15% thick
+    "naca0018-uiuc.dat",    # 35 pts, 18% thick
+    
+    # === NACA 4-digit cambered (8) - camber/thickness variation ===
+    "naca1408-uiuc.dat",    # 35 pts, 1% camber, 8% thick
+    "naca1412-uiuc.dat",    # 35 pts, 1% camber, 12% thick
+    "naca2408-uiuc.dat",    # 35 pts, 2% camber, 8% thick
+    "naca2412-uiuc.dat",    # 35 pts, 2% camber, 12% thick, GA classic
+    "naca2415-uiuc.dat",    # 35 pts, 2% camber, 15% thick
+    "naca4412-uiuc.dat",    # 35 pts, 4% camber, 12% thick
+    "naca4418-uiuc.dat",    # 35 pts, 4% camber, 18% thick
+    "naca6412-uiuc.dat",    # 62 pts, 6% camber, 12% thick
     
     # === NACA 5-digit series (1) ===
     "naca23012-uiuc.dat",   # 61 pts, 12% thick, reflex camber
     
-    # === Eppler series (3) - glider/sailplane ===
+    # === Eppler series (6) - glider/sailplane ===
     "e193-uiuc.dat",        # 61 pts, high-lift
     "e205-uiuc.dat",        # 61 pts, sailplane
     "e211-uiuc.dat",        # 61 pts, sailplane
+    "e374-uiuc.dat",        # 61 pts, low drag
+    "e395-uiuc.dat",        # 72 pts, sailplane
+    "e423-uiuc.dat",        # 72 pts, high-lift sailplane
     
-    # === Selig series (3) - RC/drone ===
+    # === Selig SD series (5) - RC/drone ===
     "sd7003-uiuc.dat",      # 61 pts, low Re classic
     "sd7037-uiuc.dat",      # 61 pts, popular RC
+    "sd7062-uiuc.dat",      # 61 pts, RC glider
+    "sd7080-uiuc.dat",      # 61 pts, RC (your original test!)
     "sd8020-uiuc.dat",      # 61 pts, symmetric aerobatic
+    
+    # === Selig S series (5) - high-lift ===
+    "s1210-uiuc.dat",       # 81 pts, high-lift
+    "s1221-uiuc.dat",       # 72 pts, high-lift
+    "s2027-uiuc.dat",       # 62 pts
+    "s3010-uiuc.dat",       # 61 pts
+    "s6063-uiuc.dat",       # 61 pts
     
     # === Other designers (7) ===
     "rg15-uiuc.dat",        # 62 pts, Roncz sailplane
