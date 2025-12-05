@@ -1,0 +1,289 @@
+#!/usr/bin/env python3
+"""
+Optimizer Benchmark Script
+==========================
+
+Runs all local optimizers against a set of test airfoils and logs results.
+
+Usage:
+    python scripts/benchmark_optimizers.py
+
+Results are saved to src/optimizer_logs/ with timestamped filenames.
+"""
+
+import sys
+import os
+import time
+from pathlib import Path
+from datetime import datetime
+from typing import List, Tuple, Optional
+
+# Add src to path for imports
+src_path = Path(__file__).parent.parent / "src"
+sys.path.insert(0, str(src_path))
+
+from spline_fitter.io import parse_airfoil_data
+from spline_fitter.geometry import create_airfoil_data
+from spline_fitter.models import (
+    SplineConfig, OptimizationConfig, FairnessWeights,
+    OptimizerType, ContinuityMode, ErrorMetric,
+)
+from spline_fitter.optimization import (
+    run_optimization, compute_variable_bounds,
+    reset_evaluation_tracking, get_evaluation_count, get_evaluation_history,
+    OptimizerErrorLogger,
+)
+
+
+# =============================================================================
+# Configuration
+# =============================================================================
+
+AIRFOIL_LIBRARY = Path(r"C:\Users\MSFra\Desktop\airfoil_library\airfoils")
+
+# Test airfoils with diverse characteristics
+TEST_AIRFOILS = [
+    "NACA0012-bf.dat",      # 202 pts, 12% thick, symmetric
+    "naca4415-uiuc.dat",    # 97 pts, 15% thick, 4% camber
+    "e387-uiuc.dat",        # 61 pts, 9% thick, 4% camber
+    "s1223-uiuc.dat",       # 81 pts, 12% thick, 8.7% camber (extreme high-lift)
+    "clarky-uiuc.dat",      # 121 pts, 11.7% thick, flat bottom
+    "ag24-uiuc.dat",        # 160 pts, 8.5% thick, thin sailplane
+]
+
+# Optimizers to test (local optimizers only for fair comparison)
+TEST_OPTIMIZERS = [
+    OptimizerType.BFGS,
+    OptimizerType.L_BFGS_B,
+    OptimizerType.CG,
+    OptimizerType.SLSQP,
+    OptimizerType.POWELL,
+    OptimizerType.NELDER_MEAD,
+    OptimizerType.COBYLA,
+]
+
+# Common configuration
+SPLINE_CONFIG = SplineConfig(
+    degree=5,
+    num_control_points=25,
+    continuity_mode=ContinuityMode.G1,
+)
+
+OPT_CONFIG_BASE = OptimizationConfig(
+    max_iterations=10000,
+    error_metric=ErrorMetric.PARAMETRIC,
+    random_seed=42,
+)
+
+FAIRNESS_WEIGHTS = FairnessWeights()  # Default (all zeros)
+
+
+# =============================================================================
+# Benchmark Functions
+# =============================================================================
+
+def load_airfoil(filename: str):
+    """Load an airfoil from the library."""
+    filepath = AIRFOIL_LIBRARY / filename
+    if not filepath.exists():
+        print(f"  ERROR: File not found: {filepath}")
+        return None
+    
+    filename_name, content_name, coords, precision = parse_airfoil_data(str(filepath))
+    if coords is None:
+        print(f"  ERROR: Failed to parse: {filepath}")
+        return None
+    
+    return create_airfoil_data(coords, filename_name, content_name or filename_name, precision)
+
+
+def run_single_benchmark(
+    airfoil,
+    optimizer: OptimizerType,
+    spline_config: SplineConfig,
+    opt_config: OptimizationConfig,
+    fairness_weights: FairnessWeights,
+) -> Tuple[float, float, int]:
+    """
+    Run a single optimizer on a single airfoil.
+    
+    Returns:
+        (final_error, elapsed_time, evaluations)
+    """
+    reset_evaluation_tracking()
+    
+    # Compute bounds
+    bounds = compute_variable_bounds(spline_config, airfoil)
+    
+    # Set up logger
+    run_name = f"{airfoil.name} ({len(airfoil.coordinates)} pts)"
+    logger = OptimizerErrorLogger(run_name=run_name)
+    start_time = time.perf_counter()
+    
+    # Callback for logging
+    best_error = [float('inf')]
+    
+    def callback(x, error):
+        elapsed = time.perf_counter() - start_time
+        if error < best_error[0]:
+            best_error[0] = error
+            iteration = len(logger.iterations) + 1
+            logger.log(iteration, get_evaluation_count(), error, elapsed)
+        return False  # Don't stop early
+    
+    # Run optimization
+    opt_config_with_optimizer = OptimizationConfig(
+        optimizer=optimizer,
+        max_iterations=opt_config.max_iterations,
+        error_metric=opt_config.error_metric,
+        random_seed=opt_config.random_seed,
+    )
+    
+    result = run_optimization(
+        config=spline_config,
+        opt_config=opt_config_with_optimizer,
+        airfoil=airfoil,
+        fairness_weights=fairness_weights,
+        bounds=bounds,
+        callback=callback,
+    )
+    
+    elapsed = time.perf_counter() - start_time
+    
+    # Final log entry
+    if result.fun < best_error[0]:
+        logger.log(len(logger.iterations) + 1, get_evaluation_count(), result.fun, elapsed)
+    
+    # Save log
+    extra_info = f"mode={spline_config.continuity_mode.name}, degree={spline_config.degree}"
+    logger.save(optimizer.value, extra_info)
+    
+    return result.fun, elapsed, get_evaluation_count()
+
+
+def run_benchmark():
+    """Run the full benchmark suite."""
+    print("=" * 70)
+    print("OPTIMIZER BENCHMARK")
+    print("=" * 70)
+    print(f"Start time: {datetime.now().isoformat()}")
+    print(f"Spline config: degree={SPLINE_CONFIG.degree}, "
+          f"control_points={SPLINE_CONFIG.num_control_points}, "
+          f"continuity={SPLINE_CONFIG.continuity_mode.name}")
+    print(f"Max iterations: {OPT_CONFIG_BASE.max_iterations}")
+    print()
+    
+    # Results storage: results[airfoil][optimizer] = (error, time, evals)
+    results = {}
+    
+    for airfoil_file in TEST_AIRFOILS:
+        print(f"\n{'='*70}")
+        print(f"AIRFOIL: {airfoil_file}")
+        print("=" * 70)
+        
+        airfoil = load_airfoil(airfoil_file)
+        if airfoil is None:
+            continue
+        
+        print(f"  Points: {len(airfoil.coordinates)}")
+        print(f"  Name: {airfoil.name}")
+        print()
+        
+        results[airfoil_file] = {}
+        
+        for optimizer in TEST_OPTIMIZERS:
+            print(f"  Testing {optimizer.display_name}...", end=" ", flush=True)
+            
+            try:
+                error, elapsed, evals = run_single_benchmark(
+                    airfoil, optimizer,
+                    SPLINE_CONFIG, OPT_CONFIG_BASE, FAIRNESS_WEIGHTS
+                )
+                results[airfoil_file][optimizer.value] = (error, elapsed, evals)
+                print(f"error={error:.6e}, time={elapsed:.1f}s, evals={evals}")
+            except Exception as e:
+                print(f"FAILED: {e}")
+                results[airfoil_file][optimizer.value] = (float('inf'), 0, 0)
+    
+    # Print summary
+    print_summary(results)
+    
+    # Save summary CSV
+    save_summary_csv(results)
+
+
+def print_summary(results: dict):
+    """Print a summary table of results."""
+    print("\n" + "=" * 70)
+    print("SUMMARY")
+    print("=" * 70)
+    
+    # Header
+    header = f"{'Airfoil':<25}"
+    for opt in TEST_OPTIMIZERS:
+        header += f"{opt.value:>12}"
+    print(header)
+    print("-" * len(header))
+    
+    # Rows (error)
+    print("\nFinal Error:")
+    for airfoil_file, opt_results in results.items():
+        row = f"{airfoil_file[:24]:<25}"
+        for opt in TEST_OPTIMIZERS:
+            error, _, _ = opt_results.get(opt.value, (float('inf'), 0, 0))
+            if error < float('inf'):
+                row += f"{error:>12.2e}"
+            else:
+                row += f"{'FAIL':>12}"
+        print(row)
+    
+    # Rows (time)
+    print("\nTime (seconds):")
+    for airfoil_file, opt_results in results.items():
+        row = f"{airfoil_file[:24]:<25}"
+        for opt in TEST_OPTIMIZERS:
+            _, elapsed, _ = opt_results.get(opt.value, (float('inf'), 0, 0))
+            row += f"{elapsed:>12.1f}"
+        print(row)
+    
+    # Winner analysis
+    print("\n" + "-" * 70)
+    print("WINNER BY AIRFOIL (lowest error):")
+    for airfoil_file, opt_results in results.items():
+        best_opt = None
+        best_error = float('inf')
+        for opt in TEST_OPTIMIZERS:
+            error, _, _ = opt_results.get(opt.value, (float('inf'), 0, 0))
+            if error < best_error:
+                best_error = error
+                best_opt = opt.value
+        print(f"  {airfoil_file}: {best_opt} ({best_error:.2e})")
+
+
+def save_summary_csv(results: dict):
+    """Save a summary CSV file."""
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    summary_path = src_path / "optimizer_logs" / f"{timestamp}_benchmark_summary.csv"
+    
+    os.makedirs(summary_path.parent, exist_ok=True)
+    
+    with open(summary_path, "w", encoding="utf-8") as f:
+        # Header
+        f.write("airfoil")
+        for opt in TEST_OPTIMIZERS:
+            f.write(f",{opt.value}_error,{opt.value}_time,{opt.value}_evals")
+        f.write("\n")
+        
+        # Data rows
+        for airfoil_file, opt_results in results.items():
+            f.write(airfoil_file)
+            for opt in TEST_OPTIMIZERS:
+                error, elapsed, evals = opt_results.get(opt.value, (float('inf'), 0, 0))
+                f.write(f",{error:.12e},{elapsed:.3f},{evals}")
+            f.write("\n")
+    
+    print(f"\nSummary saved to: {summary_path}")
+
+
+if __name__ == "__main__":
+    run_benchmark()
