@@ -95,35 +95,45 @@ class OptimizerType(Enum):
     """
     Available optimization algorithms.
     
-    Global optimizers explore the entire search space:
-        - DE: Differential Evolution (default, robust for complex landscapes)
-        - DA: Dual Annealing (simulated annealing variant)
-        - BH: Basin-hopping (local optimizer with random restarts)
+    Ordered by recommended usage based on benchmark testing (41 airfoils):
     
-    Local optimizers refine from an initial guess:
-        - NELDER_MEAD: Simplex method (derivative-free)
-        - POWELL: Direction-set method (derivative-free)
-        - CG: Conjugate Gradient
-        - BFGS: Quasi-Newton method
-        - L_BFGS_B: Limited-memory BFGS with bounds
+    Tier 1 - Production (recommended):
+        - BFGS: Best speed/accuracy tradeoff (~9s, 90% of best accuracy)
+        - SLSQP: Highest accuracy but 26x slower (~220s)
+    
+    Tier 2 - Acceptable alternatives:
+        - L_BFGS_B: Fastest optimizer (~3s), lower accuracy
+        - CG: Conjugate Gradient, moderate performance
+    
+    Tier 3 - Not recommended:
         - TNC: Truncated Newton
-        - COBYLA: Constrained optimization
-        - SLSQP: Sequential Least Squares
+        - POWELL: High timeout rate (68%)
+        - NELDER_MEAD: Poor accuracy (74x worse)
+        - COBYLA: Poor accuracy (41x worse)
+    
+    Global optimizers (slow but thorough):
+        - DE: Differential Evolution
+        - DA: Dual Annealing
+        - BH: Basin-hopping
     """
-    # Global optimizers
+    # Tier 1: Recommended (ordered by speed/accuracy tradeoff)
+    BFGS = "bfgs"
+    SLSQP = "slsqp"
+    
+    # Tier 2: Acceptable alternatives
+    L_BFGS_B = "l-bfgs-b"
+    CG = "cg"
+    
+    # Tier 3: Not recommended (poor performance in benchmarks)
+    TNC = "tnc"
+    POWELL = "powell"
+    NELDER_MEAD = "nelder-mead"
+    COBYLA = "cobyla"
+    
+    # Global optimizers (slow but thorough search)
     DE = "de"
     DA = "da"
     BH = "bh"
-    
-    # Local optimizers
-    NELDER_MEAD = "nelder-mead"
-    POWELL = "powell"
-    CG = "cg"
-    BFGS = "bfgs"
-    L_BFGS_B = "l-bfgs-b"
-    TNC = "tnc"
-    COBYLA = "cobyla"
-    SLSQP = "slsqp"
     
     @property
     def is_global(self) -> bool:
@@ -134,19 +144,88 @@ class OptimizerType(Enum):
     def display_name(self) -> str:
         """Return a human-readable name for the optimizer."""
         names = {
-            OptimizerType.DE: "Differential Evolution",
-            OptimizerType.DA: "Dual Annealing",
-            OptimizerType.BH: "Basin-hopping",
-            OptimizerType.NELDER_MEAD: "Nelder-Mead (local)",
-            OptimizerType.POWELL: "Powell (local)",
-            OptimizerType.CG: "CG (local)",
-            OptimizerType.BFGS: "BFGS (local)",
-            OptimizerType.L_BFGS_B: "L-BFGS-B (local)",
-            OptimizerType.TNC: "TNC (local)",
-            OptimizerType.COBYLA: "COBYLA (local)",
-            OptimizerType.SLSQP: "SLSQP (local)",
+            # Tier 1: Recommended
+            OptimizerType.BFGS: "BFGS (recommended)",
+            OptimizerType.SLSQP: "SLSQP (most accurate)",
+            # Tier 2: Acceptable
+            OptimizerType.L_BFGS_B: "L-BFGS-B (fastest)",
+            OptimizerType.CG: "CG",
+            # Tier 3: Not recommended
+            OptimizerType.TNC: "TNC",
+            OptimizerType.POWELL: "Powell",
+            OptimizerType.NELDER_MEAD: "Nelder-Mead",
+            OptimizerType.COBYLA: "COBYLA",
+            # Global
+            OptimizerType.DE: "Differential Evolution (global)",
+            OptimizerType.DA: "Dual Annealing (global)",
+            OptimizerType.BH: "Basin-hopping (global)",
         }
         return names.get(self, self.value)
+    
+    @property
+    def tooltip(self) -> str:
+        """Return a tooltip description with benchmark performance info."""
+        tooltips = {
+            # Tier 1: Recommended
+            OptimizerType.BFGS: (
+                "Quasi-Newton method. Best speed/accuracy tradeoff.\n"
+                "Benchmark: ~9s avg, 7.8×10⁻⁵ error, 100% reliable.\n"
+                "Recommended for interactive use."
+            ),
+            OptimizerType.SLSQP: (
+                "Sequential Least Squares Programming.\n"
+                "Benchmark: ~220s avg, 7.0×10⁻⁵ error (best), 100% reliable.\n"
+                "Use when maximum accuracy is needed."
+            ),
+            # Tier 2: Acceptable
+            OptimizerType.L_BFGS_B: (
+                "Limited-memory BFGS with bounds.\n"
+                "Benchmark: ~3s avg, 1.7×10⁻⁴ error, 100% reliable.\n"
+                "Fastest option, lower accuracy."
+            ),
+            OptimizerType.CG: (
+                "Conjugate Gradient method.\n"
+                "Benchmark: ~10s avg, 1.8×10⁻⁴ error, 100% reliable.\n"
+                "No clear advantage over BFGS."
+            ),
+            # Tier 3: Not recommended
+            OptimizerType.TNC: (
+                "Truncated Newton method.\n"
+                "Not benchmarked. Use BFGS instead."
+            ),
+            OptimizerType.POWELL: (
+                "Powell's direction-set method.\n"
+                "Benchmark: 68% timeout rate (>5 min).\n"
+                "Not recommended for spline fitting."
+            ),
+            OptimizerType.NELDER_MEAD: (
+                "Simplex method (derivative-free).\n"
+                "Benchmark: 74× worse accuracy than SLSQP.\n"
+                "Not recommended for spline fitting."
+            ),
+            OptimizerType.COBYLA: (
+                "Constrained Optimization BY Linear Approximation.\n"
+                "Benchmark: 41× worse accuracy than SLSQP.\n"
+                "Not recommended for spline fitting."
+            ),
+            # Global optimizers
+            OptimizerType.DE: (
+                "Differential Evolution (global optimizer).\n"
+                "Explores entire search space. Very slow but robust.\n"
+                "Use only if local optimizers fail."
+            ),
+            OptimizerType.DA: (
+                "Dual Annealing (global optimizer).\n"
+                "Simulated annealing variant. Very slow.\n"
+                "Use only if local optimizers fail."
+            ),
+            OptimizerType.BH: (
+                "Basin-hopping (global optimizer).\n"
+                "Local optimizer with random restarts. Slow.\n"
+                "Use only if local optimizers fail."
+            ),
+        }
+        return tooltips.get(self, "")
 
 
 class ErrorMetric(Enum):

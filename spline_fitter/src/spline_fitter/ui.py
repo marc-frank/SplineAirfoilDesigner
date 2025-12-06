@@ -335,12 +335,18 @@ class SplineFitterWindow(QMainWindow):
         form = QFormLayout(group)
         form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
         
-        # Optimizer selection
+        # Optimizer selection with tooltips
         self._combo_opt = QComboBox()
-        for opt_type in OptimizerType:
+        for idx, opt_type in enumerate(OptimizerType):
             self._combo_opt.addItem(opt_type.display_name, userData=opt_type)
-        self._combo_opt.setCurrentIndex(0)  # DE default
+            self._combo_opt.setItemData(idx, opt_type.tooltip, Qt.ItemDataRole.ToolTipRole)
+        self._combo_opt.setCurrentIndex(0)  # BFGS default (first in reordered enum)
         form.addRow("Optimizer:", self._combo_opt)
+        
+        # View benchmark report button
+        self._btn_report = QPushButton("View Benchmark Report...")
+        self._btn_report.setToolTip("Open the optimizer benchmark report (41 airfoils tested)")
+        form.addRow("", self._btn_report)
         
         # Error metric
         self._combo_err = QComboBox()
@@ -383,7 +389,7 @@ class SplineFitterWindow(QMainWindow):
         preview_row.addWidget(self._slider_live)
         
         self._lbl_live_mode = QLabel("Moderate")
-        self._lbl_live_mode.setFixedWidth(55)
+        self._lbl_live_mode.setFixedWidth(75)
         preview_row.addWidget(self._lbl_live_mode)
         preview_row.addStretch()
         layout.addLayout(preview_row)
@@ -393,19 +399,19 @@ class SplineFitterWindow(QMainWindow):
         loss_row.setSpacing(6)
         loss_row.addWidget(QLabel("Loss plot X:"))
         self._combo_loss_x = QComboBox()
-        self._combo_loss_x.addItem("Evaluations", userData="evals")
         self._combo_loss_x.addItem("Iterations", userData="iters")
+        self._combo_loss_x.addItem("Evaluations", userData="evals")
         self._combo_loss_x.addItem("Time (s)", userData="time")
         self._combo_loss_x.setCurrentIndex(0)
         loss_row.addWidget(self._combo_loss_x)
         
         loss_row.addWidget(QLabel("Log:"))
         self._combo_log_scale = QComboBox()
-        self._combo_log_scale.addItem("Both", userData="both")
         self._combo_log_scale.addItem("Y only", userData="y")
-        self._combo_log_scale.addItem("X only", userData="x")
+        self._combo_log_scale.addItem("Both", userData="both")
         self._combo_log_scale.addItem("None", userData="none")
-        self._combo_log_scale.setCurrentIndex(0)  # Default to both
+        self._combo_log_scale.addItem("X only", userData="x")
+        self._combo_log_scale.setCurrentIndex(0)  # Default to Y only
         loss_row.addWidget(self._combo_log_scale)
         loss_row.addStretch()
         layout.addLayout(loss_row)
@@ -549,6 +555,9 @@ class SplineFitterWindow(QMainWindow):
         self._check_fairness.toggled.connect(
             lambda checked: self._fairness_container.setEnabled(checked)
         )
+        
+        # Optimizer help
+        self._btn_report.clicked.connect(self._on_view_report)
         
         # Run controls
         self._btn_fit.clicked.connect(self._on_fit)
@@ -695,6 +704,31 @@ class SplineFitterWindow(QMainWindow):
         )
         if path:
             self._load_airfoil(path)
+    
+    def _on_view_report(self):
+        """Open the optimizer benchmark report in the system viewer."""
+        import subprocess
+        import sys
+        
+        # Find report path relative to this module
+        module_dir = os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
+        report_path = os.path.join(module_dir, "docs", "optimizer_benchmark_report.md")
+        
+        if not os.path.exists(report_path):
+            self.statusBar().showMessage(f"Report not found: {report_path}")
+            return
+        
+        # Open with system default application
+        try:
+            if sys.platform == "win32":
+                os.startfile(report_path)
+            elif sys.platform == "darwin":
+                subprocess.run(["open", report_path], check=True)
+            else:
+                subprocess.run(["xdg-open", report_path], check=True)
+            self.statusBar().showMessage("Opened benchmark report")
+        except Exception as e:
+            self.statusBar().showMessage(f"Failed to open report: {e}")
     
     def _load_airfoil(self, path: str):
         """Load and display an airfoil file."""
