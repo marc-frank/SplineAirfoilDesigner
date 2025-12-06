@@ -39,6 +39,8 @@ from PyQt6.QtWidgets import (
     QGroupBox,
     QFormLayout,
     QSlider,
+    QDialog,
+    QTextBrowser,
 )
 
 from .models import (
@@ -706,10 +708,7 @@ class SplineFitterWindow(QMainWindow):
             self._load_airfoil(path)
     
     def _on_view_report(self):
-        """Open the optimizer benchmark report in the system viewer."""
-        import subprocess
-        import sys
-        
+        """Open the optimizer benchmark report in a rendered markdown viewer."""
         # Find report path relative to this module
         module_dir = os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
         report_path = os.path.join(module_dir, "docs", "optimizer_benchmark_report.md")
@@ -718,17 +717,146 @@ class SplineFitterWindow(QMainWindow):
             self.statusBar().showMessage(f"Report not found: {report_path}")
             return
         
-        # Open with system default application
         try:
-            if sys.platform == "win32":
-                os.startfile(report_path)
-            elif sys.platform == "darwin":
-                subprocess.run(["open", report_path], check=True)
-            else:
-                subprocess.run(["xdg-open", report_path], check=True)
-            self.statusBar().showMessage("Opened benchmark report")
+            with open(report_path, "r", encoding="utf-8") as f:
+                markdown_text = f.read()
+            
+            # Convert markdown to HTML
+            html = self._markdown_to_html(markdown_text)
+            
+            # Create and show dialog
+            dialog = QDialog(self)
+            dialog.setWindowTitle("Optimizer Benchmark Report")
+            dialog.resize(900, 700)
+            
+            layout = QVBoxLayout(dialog)
+            
+            browser = QTextBrowser()
+            browser.setOpenExternalLinks(True)
+            browser.setHtml(html)
+            layout.addWidget(browser)
+            
+            close_btn = QPushButton("Close")
+            close_btn.clicked.connect(dialog.accept)
+            layout.addWidget(close_btn)
+            
+            dialog.exec()
+            
         except Exception as e:
             self.statusBar().showMessage(f"Failed to open report: {e}")
+    
+    def _markdown_to_html(self, md: str) -> str:
+        """Convert markdown to HTML for display in QTextBrowser."""
+        import re
+        
+        # Start with basic HTML structure
+        lines = md.split("\n")
+        html_lines = []
+        in_code_block = False
+        in_table = False
+        table_rows = []
+        
+        for line in lines:
+            # Code blocks
+            if line.startswith("```"):
+                if in_code_block:
+                    html_lines.append("</pre>")
+                    in_code_block = False
+                else:
+                    html_lines.append('<pre style="background-color: #f4f4f4; padding: 10px; border-radius: 4px; overflow-x: auto;">')
+                    in_code_block = True
+                continue
+            
+            if in_code_block:
+                html_lines.append(line.replace("<", "&lt;").replace(">", "&gt;"))
+                continue
+            
+            # Tables
+            if "|" in line and not line.strip().startswith("#"):
+                cells = [c.strip() for c in line.split("|")]
+                cells = [c for c in cells if c]  # Remove empty from edges
+                
+                # Skip separator rows
+                if cells and all(set(c) <= set("-: ") for c in cells):
+                    continue
+                
+                if not in_table:
+                    html_lines.append('<table style="border-collapse: collapse; width: 100%; margin: 10px 0;">')
+                    in_table = True
+                    # First row is header
+                    html_lines.append("<tr>")
+                    for cell in cells:
+                        html_lines.append(f'<th style="border: 1px solid #ddd; padding: 8px; background-color: #f0f0f0;">{self._inline_markdown(cell)}</th>')
+                    html_lines.append("</tr>")
+                else:
+                    html_lines.append("<tr>")
+                    for cell in cells:
+                        html_lines.append(f'<td style="border: 1px solid #ddd; padding: 8px;">{self._inline_markdown(cell)}</td>')
+                    html_lines.append("</tr>")
+                continue
+            elif in_table:
+                html_lines.append("</table>")
+                in_table = False
+            
+            # Headings
+            if line.startswith("#"):
+                level = len(line) - len(line.lstrip("#"))
+                level = min(level, 6)
+                text = line.lstrip("# ").strip()
+                sizes = {1: "24px", 2: "20px", 3: "16px", 4: "14px", 5: "12px", 6: "11px"}
+                html_lines.append(f'<h{level} style="font-size: {sizes.get(level, "14px")}; margin: 15px 0 10px 0;">{self._inline_markdown(text)}</h{level}>')
+                continue
+            
+            # Horizontal rules
+            if line.strip() in ("---", "***", "___"):
+                html_lines.append('<hr style="border: none; border-top: 1px solid #ccc; margin: 15px 0;">')
+                continue
+            
+            # Lists
+            list_match = re.match(r"^(\s*)([-*+]|\d+\.)\s+(.*)$", line)
+            if list_match:
+                indent = len(list_match.group(1))
+                content = list_match.group(3)
+                marker = "•" if list_match.group(2) in "-*+" else list_match.group(2)
+                padding = indent * 10 + 20
+                html_lines.append(f'<div style="padding-left: {padding}px; margin: 3px 0;">{marker} {self._inline_markdown(content)}</div>')
+                continue
+            
+            # Empty lines
+            if not line.strip():
+                html_lines.append("<br>")
+                continue
+            
+            # Regular paragraphs
+            html_lines.append(f"<p style=\"margin: 5px 0;\">{self._inline_markdown(line)}</p>")
+        
+        if in_table:
+            html_lines.append("</table>")
+        
+        body = "\n".join(html_lines)
+        return f'''
+        <html>
+        <head>
+            <style>
+                body {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; padding: 20px; line-height: 1.5; }}
+                pre {{ font-family: "Consolas", "Monaco", monospace; font-size: 13px; }}
+            </style>
+        </head>
+        <body>{body}</body>
+        </html>
+        '''
+    
+    def _inline_markdown(self, text: str) -> str:
+        """Convert inline markdown (bold, italic, code, links) to HTML."""
+        import re
+        # Code (must come first to avoid conflicts)
+        text = re.sub(r"`([^`]+)`", r'<code style="background-color: #f4f4f4; padding: 2px 5px; border-radius: 3px; font-family: monospace;">\1</code>', text)
+        # Bold
+        text = re.sub(r"\*\*([^*]+)\*\*", r"<b>\1</b>", text)
+        # Italic
+        text = re.sub(r"\*([^*]+)\*", r"<i>\1</i>", text)
+        # Superscript for scientific notation (×10⁻⁵ etc already in Unicode)
+        return text
     
     def _load_airfoil(self, path: str):
         """Load and display an airfoil file."""
