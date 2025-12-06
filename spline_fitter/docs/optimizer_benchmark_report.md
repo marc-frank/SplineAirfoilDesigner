@@ -30,6 +30,7 @@ SLSQP achieves the highest accuracy (6.97×10⁻⁵ average error) but requires 
 ### Optimizers Tested
 
 All 7 local optimizers from SciPy's `minimize` function:
+
 - **Gradient-based:** BFGS, L-BFGS-B, CG, SLSQP
 - **Derivative-free:** Nelder-Mead, Powell, COBYLA
 
@@ -51,7 +52,7 @@ All 7 local optimizers from SciPy's `minimize` function:
 
 ### Win Distribution (Best Error per Airfoil)
 
-```
+```text
 SLSQP:    ████████████████████████████████████████████████████████████  30 wins (73%)
 BFGS:     ████████████████████  10 wins (24%)
 L-BFGS-B: ██  1 win (2%)
@@ -109,12 +110,14 @@ Others:   0 wins
 ### Tier 1: Production Ready
 
 #### BFGS
+
 - **Strengths:** Excellent accuracy/speed tradeoff, 100% reliability, consistent performance
 - **Weaknesses:** Slightly lower accuracy than SLSQP on most airfoils
 - **Best for:** Interactive GUI, iterative design, batch processing
 - **Recommendation:** **Default optimizer**
 
-#### SLSQP  
+#### SLSQP
+
 - **Strengths:** Highest accuracy, handles constraints natively, 100% reliability
 - **Weaknesses:** 26× slower than BFGS
 - **Best for:** Final publication fits, when accuracy is paramount
@@ -123,11 +126,13 @@ Others:   0 wins
 ### Tier 2: Acceptable Alternatives
 
 #### L-BFGS-B
+
 - **Strengths:** Fastest optimizer (3.4s), memory-efficient
 - **Weaknesses:** 2.2× worse accuracy than BFGS
 - **Best for:** Very large batch jobs where speed trumps accuracy
 
 #### CG (Conjugate Gradient)
+
 - **Strengths:** Reasonable accuracy, moderate speed
 - **Weaknesses:** No clear advantage over BFGS
 - **Best for:** Specific problems where CG converges better
@@ -135,14 +140,17 @@ Others:   0 wins
 ### Tier 3: Not Recommended
 
 #### Powell
+
 - **Fatal flaw:** 68% timeout rate (28/41 airfoils exceeded 5 minutes)
 - **Do not use** for production
 
 #### Nelder-Mead
+
 - **Fatal flaw:** 74× worse accuracy than SLSQP
 - **Do not use** for spline fitting
 
 #### COBYLA
+
 - **Fatal flaw:** 41× worse accuracy than SLSQP
 - **Do not use** for spline fitting
 
@@ -173,6 +181,7 @@ OptimizationConfig(
 ### Implementation Suggestion
 
 Consider a two-stage approach in the GUI:
+
 1. **Fast preview:** Run BFGS for immediate feedback (~9s)
 2. **Refine button:** Option to run SLSQP for maximum accuracy (~220s)
 
@@ -181,10 +190,12 @@ Consider a two-stage approach in the GUI:
 ## Appendix: Raw Data
 
 Full benchmark results are stored in:
+
 - `src/optimizer_logs/20251206_040753_benchmark_summary.csv`
 - Individual optimizer logs in `src/optimizer_logs/`
 
 ### Test Environment
+
 - Python 3.12
 - SciPy (minimize function)
 - Hardware: [User's machine]
