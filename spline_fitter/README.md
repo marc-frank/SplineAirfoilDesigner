@@ -58,7 +58,7 @@ filename, name, coords, precision = parse_airfoil_data("naca0012.dat")
 The package is organized into focused modules:
 
 | Module | Purpose |
-|--------|---------|
+| ------ | ------- |
 | `models.py` | Data structures (AirfoilData, SplineConfig, etc.) |
 | `spline.py` | B-spline mathematics and curve evaluation |
 | `geometry.py` | Coordinate processing and geometric utilities |

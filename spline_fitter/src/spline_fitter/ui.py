@@ -41,6 +41,7 @@ from PyQt6.QtWidgets import (
     QSlider,
     QDialog,
     QTextBrowser,
+    QTabWidget,
 )
 
 from .models import (
@@ -164,7 +165,13 @@ class SplineFitterWindow(QMainWindow):
         """Build the main window layout."""
         splitter = QSplitter(Qt.Orientation.Horizontal, self)
         
-        # Left panel: Controls (scrollable)
+        # Left panel container (scroll area + fixed run controls)
+        left_container = QWidget(self)
+        left_container_layout = QVBoxLayout(left_container)
+        left_container_layout.setContentsMargins(0, 0, 0, 0)
+        left_container_layout.setSpacing(0)
+        
+        # Scrollable area for most controls
         left_scroll = QScrollArea(self)
         left_scroll.setWidgetResizable(True)
         left_panel = QWidget()
@@ -173,15 +180,24 @@ class SplineFitterWindow(QMainWindow):
         left_layout.setContentsMargins(8, 8, 8, 8)
         left_layout.setSpacing(12)
         
-        # Add control groups
-        left_layout.addWidget(self._build_file_group())
-        left_layout.addWidget(self._build_batch_group())
+        # Tab widget for File and Batch operations
+        self._file_tabs = QTabWidget()
+        self._file_tabs.addTab(self._build_file_group(), "Single File")
+        self._file_tabs.addTab(self._build_batch_group(), "Batch Process")
+        left_layout.addWidget(self._file_tabs)
+        
+        # Add remaining control groups
         left_layout.addWidget(self._build_spline_group())
         left_layout.addWidget(self._build_optimizer_group())
         left_layout.addWidget(self._build_display_group())
         left_layout.addWidget(self._build_fairness_group())
-        left_layout.addWidget(self._build_run_group())
         left_layout.addStretch()
+        
+        # Add scroll area to container
+        left_container_layout.addWidget(left_scroll, stretch=1)
+        
+        # Fixed run controls at bottom (outside scroll area)
+        left_container_layout.addWidget(self._build_run_group())
         
         # Right panel: Plots
         right_panel = QWidget(self)
@@ -212,9 +228,9 @@ class SplineFitterWindow(QMainWindow):
         right_layout.addWidget(self._loss_plot, stretch=2)
         
         # Configure splitter
-        splitter.addWidget(left_scroll)
+        splitter.addWidget(left_container)
         splitter.addWidget(right_panel)
-        left_scroll.setMinimumWidth(300)
+        left_container.setMinimumWidth(300)
         splitter.setCollapsible(0, False)
         splitter.setCollapsible(1, False)
         splitter.setStretchFactor(0, 0)
@@ -224,10 +240,11 @@ class SplineFitterWindow(QMainWindow):
         self.setCentralWidget(splitter)
         self.statusBar().showMessage("Ready")
     
-    def _build_file_group(self) -> QGroupBox:
-        """Build the file operations group."""
-        group = QGroupBox("Airfoil File")
-        layout = QVBoxLayout(group)
+    def _build_file_group(self) -> QWidget:
+        """Build the file operations tab."""
+        widget = QWidget()
+        layout = QVBoxLayout(widget)
+        layout.setContentsMargins(8, 8, 8, 8)
         
         # Open button
         open_row = QHBoxLayout()
@@ -256,12 +273,14 @@ class SplineFitterWindow(QMainWindow):
         save_spline_row.addStretch()
         layout.addLayout(save_spline_row)
         
-        return group
+        layout.addStretch()
+        return widget
     
-    def _build_batch_group(self) -> QGroupBox:
-        """Build the batch conversion group."""
-        group = QGroupBox("Batch Conversion")
-        layout = QVBoxLayout(group)
+    def _build_batch_group(self) -> QWidget:
+        """Build the batch conversion tab."""
+        widget = QWidget()
+        layout = QVBoxLayout(widget)
+        layout.setContentsMargins(8, 8, 8, 8)
         
         # Source directory
         src_row = QHBoxLayout()
