@@ -18,7 +18,7 @@ SLSQP achieves the highest accuracy (6.97×10⁻⁵ average error) but requires 
 ### Airfoil Selection (41 total)
 
 | Category | Airfoils | Rationale |
-|----------|----------|-----------|
+| ---------- | ---------- | ----------- |
 | **NACA 4-digit** | 0006, 0008, 0015, 0018, 1408, 1412, 2408, 2412, 2415, 4412, 4418, 6412 | Symmetric and cambered variants, varying thickness |
 | **NACA 5-digit** | 23012 | Complex camber line |
 | **Eppler** | E193, E205, E211, E374, E395, E423 | High-performance sailplane sections |
@@ -41,7 +41,7 @@ All 7 local optimizers from SciPy's `minimize` function:
 ### Overall Performance Summary
 
 | Rank | Optimizer | Avg Error | Avg Time | Timeouts | Speed Factor |
-|------|-----------|-----------|----------|----------|--------------|
+| ------ | ----------- | ----------- | ---------- | ---------- | -------------- |
 | 1 | **SLSQP** | 6.97×10⁻⁵ | 222.3s | 0/41 | 1.0× (baseline) |
 | 2 | **BFGS** | 7.77×10⁻⁵ | 8.6s | 0/41 | **25.8×** |
 | 3 | L-BFGS-B | 1.74×10⁻⁴ | 3.4s | 0/41 | 65.4× |
@@ -62,7 +62,7 @@ Others:   0 wins
 ### Head-to-Head: BFGS vs SLSQP
 
 | Metric | BFGS | SLSQP | Ratio |
-|--------|------|-------|-------|
+| -------- | ------ | ------- | ------- |
 | Mean Error | 7.77×10⁻⁵ | 6.97×10⁻⁵ | 1.11× worse |
 | Median Error | 6.82×10⁻⁵ | 6.70×10⁻⁵ | 1.02× worse |
 | Mean Time | 8.6s | 222.3s | **25.8× faster** |
@@ -78,7 +78,7 @@ Others:   0 wins
 ### SLSQP Wins (30 airfoils)
 
 | Airfoil | SLSQP Error | BFGS Error | SLSQP Advantage |
-|---------|-------------|------------|-----------------|
+| --------- | ------------- | ------------ | ----------------- |
 | naca4418 | 2.40×10⁻⁶ | 1.78×10⁻⁵ | 7.4× better |
 | naca0018 | 3.94×10⁻⁶ | 1.14×10⁻⁵ | 2.9× better |
 | naca0015 | 4.81×10⁻⁶ | 9.68×10⁻⁶ | 2.0× better |
@@ -89,7 +89,7 @@ Others:   0 wins
 ### BFGS Wins (10 airfoils)
 
 | Airfoil | BFGS Error | SLSQP Error | BFGS Advantage |
-|---------|------------|-------------|----------------|
+| --------- | ------------ | ------------- | ---------------- |
 | goe795 | 1.11×10⁻⁴ | 1.30×10⁻⁴ | 1.2× better |
 | mh32 | 1.76×10⁻⁴ | 1.98×10⁻⁴ | 1.1× better |
 | naca6412 | 5.48×10⁻⁵ | 6.45×10⁻⁵ | 1.2× better |
@@ -171,7 +171,7 @@ OptimizationConfig(
 ### Use Case Matrix
 
 | Scenario | Recommended Optimizer | Expected Time | Expected Error |
-|----------|----------------------|---------------|----------------|
+| ---------- | ---------------------- | --------------- | ---------------- |
 | Interactive GUI editing | BFGS | ~9s | ~8×10⁻⁵ |
 | Quick preview | L-BFGS-B | ~3s | ~2×10⁻⁴ |
 | Publication-quality fit | SLSQP | ~220s | ~7×10⁻⁵ |

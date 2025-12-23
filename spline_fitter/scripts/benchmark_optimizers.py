@@ -39,7 +39,7 @@ from spline_fitter.optimization import (
 # Configuration
 # =============================================================================
 
-AIRFOIL_LIBRARY = Path(r"C:\Users\MSFra\Desktop\airfoil_library\airfoils")
+AIRFOIL_LIBRARY = Path("C:/Users/MSFra/Desktop/airfoil_library/airfoils")
 
 # Test airfoils with diverse characteristics
 # Organized by category for systematic coverage
