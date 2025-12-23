@@ -312,6 +312,18 @@ class SplineFitterWindow(QMainWindow):
         self._spin_ctrl.setValue(25)
         form.addRow("Control points:", self._spin_ctrl)
         
+        # Number of curve sections
+        self._spin_sections = QSpinBox()
+        self._spin_sections.setRange(1, 10)
+        self._spin_sections.setValue(2)
+        self._spin_sections.setToolTip(
+            "Number of curve sections.\n"
+            "1 = single wrap-around curve (no junction constraints)\n"
+            "2 = upper/lower split at leading edge (default)\n"
+            "n = n curves with n-1 junctions (equal arc-length divisions)"
+        )
+        form.addRow("Sections:", self._spin_sections)
+        
         # Continuity mode
         self._combo_cont = QComboBox()
         self._combo_cont.addItem("G0 (position)", userData=ContinuityMode.G0)
@@ -562,6 +574,9 @@ class SplineFitterWindow(QMainWindow):
         self._spin_comb_scale.valueChanged.connect(self._refresh_curvature_comb)
         self._spin_comb_density.valueChanged.connect(self._refresh_curvature_comb)
         
+        # Section count changes require re-splitting the airfoil
+        self._spin_sections.valueChanged.connect(self._on_sections_changed)
+        
         # Fairness
         self._check_fairness.toggled.connect(
             lambda checked: self._fairness_container.setEnabled(checked)
@@ -606,6 +621,7 @@ class SplineFitterWindow(QMainWindow):
         return SplineConfig(
             degree=self._spin_degree.value(),
             num_control_points=self._spin_ctrl.value(),
+            num_sections=self._spin_sections.value(),
             continuity=self._combo_cont.currentData(),
             bbox_scale=self._spin_bbox.value(),
         )
@@ -633,6 +649,51 @@ class SplineFitterWindow(QMainWindow):
             curvature_squared=self._spin_w_curv.value(),
             curvature_gradient=self._spin_w_grad.value(),
         )
+    
+    def _on_sections_changed(self):
+        """Handle section count change - re-split the loaded airfoil."""
+        if self._airfoil is None:
+            return
+        
+        try:
+            num_sections = self._spin_sections.value()
+            
+            # Re-create airfoil data with new section count
+            self._airfoil = create_airfoil_data(
+                list(self._airfoil.coordinates),
+                filename=self._airfoil.filename,
+                name=self._airfoil.name,
+                precision=self._airfoil.precision,
+                num_sections=num_sections,
+            )
+            
+            # Clear previous fit (no longer valid)
+            self._fit_result = None
+            self._btn_save_dat.setEnabled(False)
+            self._btn_save_spline.setEnabled(False)
+            
+            # Update status
+            section_sizes = [len(sec) for sec in self._airfoil.sections]
+            self.statusBar().showMessage(
+                f"Re-split: {self._airfoil.name or self._airfoil.filename} "
+                f"({self._airfoil.num_points} pts, {num_sections} sections: {section_sizes})"
+            )
+            
+            # Refresh the plot to show the new split (clear fitted curves)
+            self._plot.clear()
+            x = [p[0] for p in self._airfoil.coordinates]
+            y = [p[1] for p in self._airfoil.coordinates]
+            self._plot.plot(
+                x, y,
+                pen=None,
+                symbol='o',
+                symbolSize=5,
+                symbolBrush=Colors.AIRFOIL_POINTS,
+                symbolPen=None,
+            )
+            
+        except Exception as e:
+            self.statusBar().showMessage(f"Failed to re-split airfoil: {e}")
     
     def _update_ctrl_minimum(self):
         """Update minimum control points based on degree and continuity."""
@@ -693,6 +754,7 @@ class SplineFitterWindow(QMainWindow):
         # Toggle controls
         self._spin_degree.setEnabled(not fitting)
         self._spin_ctrl.setEnabled(not fitting)
+        self._spin_sections.setEnabled(not fitting)
         self._combo_cont.setEnabled(not fitting)
         self._combo_opt.setEnabled(not fitting)
         self._slider_live.setEnabled(not fitting)
@@ -885,12 +947,14 @@ class SplineFitterWindow(QMainWindow):
                 self.statusBar().showMessage("Failed to parse airfoil data - no coordinates found")
                 return
             
-            # Create airfoil data object
+            # Create airfoil data object with current section count
+            num_sections = self._spin_sections.value()
             self._airfoil = create_airfoil_data(
                 coords,
                 filename=filename_name or os.path.basename(path),
                 name=content_name or filename_name or "",
                 precision=max_precision if isinstance(max_precision, int) else 6,
+                num_sections=num_sections,
             )
             
             # Clear previous fit
@@ -1101,6 +1165,7 @@ class SplineFitterWindow(QMainWindow):
                     filename=filename_name or fname,
                     name=content_name or filename_name or "",
                     precision=max_precision if isinstance(max_precision, int) else 6,
+                    num_sections=config.num_sections,
                 )
                 
                 # Check for existing output
