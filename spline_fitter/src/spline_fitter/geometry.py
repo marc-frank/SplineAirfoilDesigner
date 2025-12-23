@@ -72,6 +72,8 @@ def split_at_leading_edge(coordinates: Sequence[Point2D]) -> Tuple[PointList, Po
     Assumes Selig format: coordinates run from upper trailing edge,
     around the leading edge, to lower trailing edge.
     
+    This is a convenience wrapper around split_into_sections(n=2).
+    
     Args:
         coordinates: List of (x, y) airfoil coordinates
         
@@ -84,21 +86,84 @@ def split_at_leading_edge(coordinates: Sequence[Point2D]) -> Tuple[PointList, Po
     Raises:
         ValueError: If coordinates has fewer than 3 points
     """
-    if len(coordinates) < 3:
-        raise ValueError("Need at least 3 coordinates to split airfoil")
+    sections, junction_indices = split_into_sections(coordinates, num_sections=2)
+    return sections[0], sections[1], junction_indices[0]
+
+
+def split_into_sections(
+    coordinates: Sequence[Point2D],
+    num_sections: int,
+) -> Tuple[Tuple[Tuple[Point2D, ...], ...], Tuple[int, ...]]:
+    """
+    Split airfoil coordinates into n curve sections using equal arc-length divisions.
     
-    le_index = find_leading_edge_index(coordinates)
+    For n=1: Returns full wrap-around curve (all coordinates as single section)
+    For n=2: Splits at leading edge (equivalent to upper/lower split)
+    For n>2: Divides curve into n sections with junctions at equal arc-length intervals
     
-    # Upper surface: indices 0 to le_index (inclusive)
-    # Lower surface: indices le_index to end (inclusive)
-    upper = list(coordinates[:le_index + 1])
-    lower = list(coordinates[le_index:])
+    Args:
+        coordinates: List of (x, y) airfoil coordinates in Selig format
+        num_sections: Number of curve sections to create
+        
+    Returns:
+        Tuple of (sections, junction_indices) where:
+            - sections: Tuple of n curve sections, each as tuple of points
+            - junction_indices: Tuple of n-1 junction point indices (where sections meet)
+            
+    Raises:
+        ValueError: If coordinates has fewer than num_sections+1 points
+        ValueError: If num_sections < 1
+    """
+    if num_sections < 1:
+        raise ValueError(f"num_sections must be >= 1, got {num_sections}")
     
-    return upper, lower, le_index
+    if len(coordinates) < num_sections + 1:
+        raise ValueError(
+            f"Need at least {num_sections + 1} points for {num_sections} sections, "
+            f"got {len(coordinates)}"
+        )
+    
+    # Special case: n=1 means single wrap-around curve
+    if num_sections == 1:
+        return (tuple([tuple(coordinates)]),), tuple()
+    
+    # For n=2, use LE as the junction point
+    if num_sections == 2:
+        le_index = find_leading_edge_index(coordinates)
+        upper = list(coordinates[:le_index + 1])
+        lower = list(coordinates[le_index:])
+        return (tuple([tuple(upper), tuple(lower)]),), (le_index,)
+    
+    # For n>2: Divide by equal arc-length
+    # Compute arc-length parameters for all points
+    arc_params = compute_arc_length_parameters(coordinates)
+    
+    # Find junction indices at equal arc-length intervals
+    junction_indices = []
+    for i in range(1, num_sections):
+        target_param = i / num_sections
+        # Find the closest point index to this parameter value
+        closest_idx = min(range(len(arc_params)), key=lambda idx: abs(arc_params[idx] - target_param))
+        junction_indices.append(closest_idx)
+    
+    # Build sections from junction to junction
+    sections = []
+    start_idx = 0
+    for junction_idx in junction_indices:
+        section = list(coordinates[start_idx:junction_idx + 1])
+        sections.append(tuple(section))
+        start_idx = junction_idx
+    
+    # Final section from last junction to end
+    final_section = list(coordinates[start_idx:])
+    sections.append(tuple(final_section))
+    
+    return tuple(sections), tuple(junction_indices)
 
 
 def create_airfoil_data(
     coordinates: Sequence[Point2D],
+    num_sections: int = 2,
     filename: str = "",
     name: str = "",
     precision: int = 6,
@@ -111,20 +176,21 @@ def create_airfoil_data(
     
     Args:
         coordinates: List of (x, y) normalized airfoil coordinates
+        num_sections: Number of curve sections to create
         filename: Original filename (without path)
         name: Airfoil name from file content
         precision: Number of decimal places in original data
         
     Returns:
-        AirfoilData object with split surfaces
+        AirfoilData object with n split sections
     """
-    upper, lower, le_index = split_at_leading_edge(coordinates)
+    sections, junction_indices = split_into_sections(coordinates, num_sections)
     
     return AirfoilData(
         coordinates=tuple(coordinates),
-        upper_surface=tuple(upper),
-        lower_surface=tuple(lower),
-        leading_edge_index=le_index,
+        sections=sections,
+        junction_indices=junction_indices,
+        num_sections=num_sections,
         filename=filename,
         name=name,
         precision=precision,

@@ -39,10 +39,10 @@ Bounds = Tuple[float, float]
 
 class ContinuityMode(Enum):
     """
-    Geometric continuity level at the leading edge junction.
+    Geometric continuity level at curve junctions.
     
-    Airfoils are fit with separate upper and lower splines that meet at the
-    leading edge. This enum specifies how smoothly they should connect.
+    Airfoils are fit with n separate splines that meet at junction points.
+    This enum specifies how smoothly they should connect at each junction.
     
     Attributes:
         G0: Position continuity only (curves meet but may have a corner)
@@ -67,7 +67,7 @@ class ContinuityMode(Enum):
     
     @property
     def constrained_control_points(self) -> int:
-        """Return the number of control points constrained at the leading edge."""
+        """Return the number of control points constrained at each junction."""
         return {
             ContinuityMode.G0: 1,  # Just the LE point
             ContinuityMode.G1: 2,  # LE + 1 tangent control point per side
@@ -266,35 +266,20 @@ class AirfoilData:
     
     Attributes:
         coordinates: All (x, y) points in Selig format (TE → LE → TE)
-        upper_surface: Points from trailing edge to leading edge (upper)
-        lower_surface: Points from leading edge to trailing edge (lower)
-        leading_edge_index: Index of the leading edge point in coordinates
+        sections: List of n curve sections (each as tuple of points)
+        junction_indices: Indices in coordinates of junction points between sections
+        num_sections: int
         filename: Original filename without path
         name: Airfoil name from file content (may differ from filename)
         precision: Number of decimal places in the original data
     """
     coordinates: Tuple[Point2D, ...]
-    upper_surface: Tuple[Point2D, ...]
-    lower_surface: Tuple[Point2D, ...]
-    leading_edge_index: int
+    sections: Tuple[Tuple[Point2D, ...], ...]
+    junction_indices: Tuple[int, ...]
+    num_sections: int
     filename: str = ""
     name: str = ""
     precision: int = 6
-    
-    @property
-    def trailing_edge_upper(self) -> Point2D:
-        """Return the upper trailing edge point."""
-        return self.upper_surface[0] if self.upper_surface else (1.0, 0.0)
-    
-    @property
-    def trailing_edge_lower(self) -> Point2D:
-        """Return the lower trailing edge point."""
-        return self.lower_surface[-1] if self.lower_surface else (1.0, 0.0)
-    
-    @property
-    def leading_edge(self) -> Point2D:
-        """Return the leading edge point (normalized to origin)."""
-        return (0.0, 0.0)
     
     @property
     def num_points(self) -> int:
@@ -331,16 +316,23 @@ class SplineConfig:
                 f"{self.continuity.name} continuity requires degree >= "
                 f"{self.continuity.minimum_degree}, got {self.degree}"
             )
-        
-        min_ctrl = self.continuity.minimum_control_points(self.degree)
-        if self.num_control_points < min_ctrl:
-            raise ValueError(
-                f"{self.continuity.name} with degree {self.degree} requires >= "
-                f"{min_ctrl} control points, got {self.num_control_points}"
-            )
+        num_sections: Number of curve sections (1 = single wrap, 2 = upper/lower split)
+        continuity: Geometric continuity level at junctions
+        bbox_scale: Scale factor for control point bounding box (1.0 = data bbox)
+    """
+    degree: int = 5
+    num_control_points: int = 25
+    num_sections: int = 2
+    continuity: ContinuityMode = ContinuityMode.G1
+    bbox_scale: float = 3.0
     
-    @property
-    def num_free_variables_per_side(self) -> int:
+    def __post_init__(self):
+        """Validate configuration parameters."""
+        if self.num_sections < 1:
+            raise ValueError(
+                f"num_sections must be >= 1, got {self.num_sections}"
+            )
+        :
         """
         Calculate the number of free (optimizable) control points per side.
         
@@ -457,11 +449,17 @@ class FitResult:
         num_evaluations: Total objective function evaluations
         elapsed_seconds: Total optimization time
         converged: Whether optimization converged (vs. max iter or cancel)
+        section_control_points: List of control point lists, one per curve section
+        degree: Spline degree used
+        final_error: Final objective function value
+        num_iterations: Number of optimizer iterations completed
+        num_evaluations: Total objective function evaluations
+        elapsed_seconds: Total optimization time
+        converged: Whether optimization converged (vs. max iter or cancel)
         early_stopped: Whether optimization stopped due to plateau detection
         cancelled: Whether optimization was cancelled by user
     """
-    upper_control_points: PointList
-    lower_control_points: PointList
+    section_control_points: List[PointList]
     degree: int
     final_error: float
     num_iterations: int
@@ -473,18 +471,13 @@ class FitResult:
     
     def __post_init__(self):
         """Ensure control points are stored as lists, not tuples."""
-        if isinstance(self.upper_control_points, tuple):
-            object.__setattr__(self, 'upper_control_points', list(self.upper_control_points))
-        if isinstance(self.lower_control_points, tuple):
-            object.__setattr__(self, 'lower_control_points', list(self.lower_control_points))
-
-
-@dataclass
-class BoundingBox:
-    """
-    Axis-aligned bounding box for 2D points.
-    
-    Attributes:
+        converted_sections = []
+        for section_points in self.section_control_points:
+            if isinstance(section_points, tuple):
+                converted_sections.append(list(section_points))
+            else:
+                converted_sections.append(section_points)
+        object.__setattr__(self, 'section_control_points', converted_sections
         x_min: Minimum x coordinate
         x_max: Maximum x coordinate
         y_min: Minimum y coordinate
