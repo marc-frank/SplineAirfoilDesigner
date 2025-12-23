@@ -33,7 +33,7 @@ from .models import (
     FairnessWeights, FitResult, ContinuityMode, OptimizerType, ErrorMetric,
     BoundingBox, EvaluationRecord, Bounds,
 )
-from .spline import BSplineCurve2D
+from .spline import BSplineCurve2D, create_open_uniform_knots
 from .geometry import compute_arc_length_parameters, interpolate_along_polyline
 from .fairness import compute_fairness_penalty
 from .parallel import (
@@ -82,10 +82,20 @@ def increment_iteration() -> int:
 # =============================================================================
 
 class RawOptimResult(NamedTuple):
-    """Raw result from an optimizer before post-processing."""
+    """Raw result from an optimizer before post-processing.
+    
+    For iterative optimizers:
+        - x: flat optimization variable vector
+        - section_control_points: None (computed via construct_control_points)
+        
+    For algebraic methods:
+        - x: flattened control points (for logging compatibility)
+        - section_control_points: directly computed control points
+    """
     x: np.ndarray
     fun: float
     nit: int
+    section_control_points: Optional[List[PointList]] = None
 
 
 # =============================================================================
@@ -826,6 +836,183 @@ class OptimizerErrorLogger:
 
 
 # =============================================================================
+# Algebraic (Non-Iterative) Spline Fitting
+# =============================================================================
+
+def _check_scipy_version_for_splprep() -> None:
+    """Check that scipy version supports make_splprep (>= 1.15.0)."""
+    import scipy
+    version_parts = scipy.__version__.split(".")
+    major = int(version_parts[0])
+    minor = int(version_parts[1].split("rc")[0].split("a")[0].split("b")[0])
+    
+    if major < 1 or (major == 1 and minor < 15):
+        raise RuntimeError(
+            f"Algebraic spline fitting requires scipy >= 1.15.0, "
+            f"but found {scipy.__version__}. "
+            f"Please upgrade scipy: pip install --upgrade scipy"
+        )
+
+
+def run_algebraic_fit(
+    config: SplineConfig,
+    opt_config: OptimizationConfig,
+    airfoil: AirfoilData,
+) -> Tuple[List[PointList], float]:
+    """
+    Fit splines to airfoil data using scipy's algebraic methods.
+    
+    This bypasses iterative optimization by computing control points
+    directly via least-squares. Fits each section independently with
+    G0 continuity at junctions.
+    
+    Args:
+        config: Spline configuration (degree, num_control_points)
+        opt_config: Optimization configuration (smoothing_factor, optimizer type)
+        airfoil: Airfoil data with sections
+        
+    Returns:
+        Tuple of (section_control_points, final_error)
+        
+    Raises:
+        RuntimeError: If scipy version < 1.15.0
+    """
+    _check_scipy_version_for_splprep()
+    
+    from scipy.interpolate import make_splprep, make_lsq_spline, BSpline as ScipyBSpline
+    
+    sections = [list(sec) for sec in airfoil.sections]
+    degree = config.degree
+    smoothing = opt_config.smoothing_factor if opt_config.smoothing_factor is not None else 0.0
+    use_fixed_cps = opt_config.optimizer == OptimizerType.SPLPREP_FIXED
+    
+    section_control_points: List[PointList] = []
+    section_splines: List[Any] = []  # Store scipy splines for error computation
+    
+    for section_idx, section in enumerate(sections):
+        pts = np.array(section, dtype=np.float64)
+        x_data = pts[:, 0]
+        y_data = pts[:, 1]
+        n_pts = len(pts)
+        
+        if use_fixed_cps:
+            # Use make_lsq_spline with user-specified number of control points
+            n_ctrl = config.num_control_points
+            
+            # Need at least degree + 1 control points
+            if n_ctrl <= degree:
+                n_ctrl = degree + 1
+            
+            # Compute arc-length parameterization
+            t_params = compute_arc_length_parameters(section)
+            u = np.array(t_params, dtype=np.float64)
+            
+            # Build interior knot vector for LSQ spline
+            # Total knots = n_ctrl + degree + 1
+            # Clamped: (degree+1) at start, (degree+1) at end
+            # Interior: n_ctrl - degree - 1 knots
+            n_interior = n_ctrl - degree - 1
+            
+            if n_interior > 0:
+                # Place interior knots at data point parameters (averaging)
+                # Use de Boor's method: average of degree consecutive parameter values
+                interior_knots = []
+                # We need n_interior interior knots
+                # Sample from interior data points
+                if n_pts > degree + 1:
+                    indices = np.linspace(degree, n_pts - degree - 1, n_interior + 2)[1:-1]
+                    for idx in indices:
+                        # Average nearby parameter values
+                        i = int(idx)
+                        frac = idx - i
+                        if i + 1 < n_pts:
+                            interior_knots.append(u[i] * (1 - frac) + u[i + 1] * frac)
+                        else:
+                            interior_knots.append(u[i])
+                else:
+                    # Not enough points, use uniform interior knots
+                    interior_knots = list(np.linspace(0, 1, n_interior + 2)[1:-1])
+                
+                # Ensure knots are strictly increasing and within (0, 1)
+                interior_knots = np.clip(interior_knots, 1e-10, 1 - 1e-10)
+                interior_knots = np.sort(np.unique(interior_knots))
+                
+                # Pad if we don't have enough
+                while len(interior_knots) < n_interior:
+                    # Add midpoints
+                    new_knots = []
+                    for i in range(len(interior_knots) - 1):
+                        new_knots.append((interior_knots[i] + interior_knots[i + 1]) / 2)
+                    interior_knots = np.sort(np.concatenate([interior_knots, new_knots]))
+                interior_knots = interior_knots[:n_interior]
+            else:
+                interior_knots = np.array([])
+            
+            # Build full knot vector
+            t_knots = np.concatenate([
+                np.zeros(degree + 1),
+                interior_knots,
+                np.ones(degree + 1)
+            ])
+            
+            # Fit x and y separately with make_lsq_spline
+            try:
+                spl_x = make_lsq_spline(u, x_data, t_knots, k=degree)
+                spl_y = make_lsq_spline(u, y_data, t_knots, k=degree)
+                
+                # Extract control points
+                ctrl_x = spl_x.c
+                ctrl_y = spl_y.c
+                ctrl_pts = [(float(ctrl_x[i]), float(ctrl_y[i])) for i in range(len(ctrl_x))]
+                
+                # Store as tuple of (spl_x, spl_y, u) for LSQ case
+                section_splines.append(('lsq', spl_x, spl_y, u))
+            except Exception as e:
+                # Fall back to simpler approach if LSQ fails
+                # (can happen with ill-conditioned data)
+                spl, u_out = make_splprep([x_data, y_data], k=degree, s=smoothing)
+                # spl.c has shape (n_ctrl, ndim) for make_splprep
+                ctrl_pts = [(float(spl.c[i, 0]), float(spl.c[i, 1])) for i in range(len(spl.c))]
+                section_splines.append(('splprep', spl, u_out))
+        else:
+            # Use make_splprep with automatic control point determination
+            spl, u_out = make_splprep([x_data, y_data], k=degree, s=smoothing)
+            
+            # spl.c has shape (n_ctrl, ndim) for make_splprep
+            ctrl_pts = [(float(spl.c[i, 0]), float(spl.c[i, 1])) for i in range(len(spl.c))]
+            section_splines.append(('splprep', spl, u_out))
+        
+        section_control_points.append(ctrl_pts)
+    
+    # Compute final error using the fitted scipy splines
+    total_error = 0.0
+    total_points = 0
+    
+    for section_idx, (section, spline_info) in enumerate(zip(sections, section_splines)):
+        pts = np.array(section, dtype=np.float64)
+        
+        if spline_info[0] == 'lsq':
+            # LSQ case: separate x and y splines
+            _, spl_x, spl_y, u_params = spline_info
+            sx = spl_x(u_params)
+            sy = spl_y(u_params)
+            err = np.hypot(sx - pts[:, 0], sy - pts[:, 1])
+        else:
+            # splprep case: parametric spline
+            # spl(u) returns shape (ndim, n_pts)
+            _, spl, u_params = spline_info
+            spline_pts = spl(u_params)  # Shape: (ndim, n_pts)
+            err = np.hypot(spline_pts[0] - pts[:, 0], spline_pts[1] - pts[:, 1])
+        
+        total_error += float(np.sum(err))
+        total_points += len(pts)
+    
+    final_error = total_error / total_points if total_points > 0 else 0.0
+    
+    return section_control_points, final_error
+
+
+# =============================================================================
 # Optimizer Dispatch
 # =============================================================================
 
@@ -856,6 +1043,28 @@ def run_optimization(
     Returns:
         RawOptimResult with best solution found
     """
+    optimizer = opt_config.optimizer
+    
+    # -------------------------------------------------------------------------
+    # Algebraic (Non-Iterative) Methods
+    # -------------------------------------------------------------------------
+    
+    if optimizer.is_algebraic:
+        section_ctrl_pts, final_error = run_algebraic_fit(config, opt_config, airfoil)
+        
+        # Flatten control points to variable vector for logging compatibility
+        flat_vars = []
+        for ctrl_pts in section_ctrl_pts:
+            for x, y in ctrl_pts:
+                flat_vars.extend([x, y])
+        
+        return RawOptimResult(
+            x=np.array(flat_vars, dtype=np.float64),
+            fun=final_error,
+            nit=1,  # Single "iteration" for algebraic solve
+            section_control_points=section_ctrl_pts,
+        )
+    
     # Convert sections to lists and compute arc-length parameters
     sections = [list(sec) for sec in airfoil.sections]
     t_params = [compute_arc_length_parameters(sec) for sec in sections]
@@ -869,8 +1078,6 @@ def run_optimization(
             fairness_weights,
             optimize_le_position=optimize_le,
         )
-    
-    optimizer = opt_config.optimizer
     
     # Prepare common options
     options = {

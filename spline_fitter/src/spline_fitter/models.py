@@ -135,10 +135,19 @@ class OptimizerType(Enum):
     DA = "da"
     BH = "bh"
     
+    # Algebraic (non-iterative) methods - requires scipy >= 1.15.0
+    SPLPREP_AUTO = "splprep-auto"
+    SPLPREP_FIXED = "splprep-fixed"
+    
     @property
     def is_global(self) -> bool:
         """Return True if this is a global optimizer."""
         return self in (OptimizerType.DE, OptimizerType.DA, OptimizerType.BH)
+    
+    @property
+    def is_algebraic(self) -> bool:
+        """Return True if this is an algebraic (non-iterative) method."""
+        return self in (OptimizerType.SPLPREP_AUTO, OptimizerType.SPLPREP_FIXED)
     
     @property
     def display_name(self) -> str:
@@ -159,6 +168,9 @@ class OptimizerType(Enum):
             OptimizerType.DE: "Differential Evolution (global)",
             OptimizerType.DA: "Dual Annealing (global)",
             OptimizerType.BH: "Basin-hopping (global)",
+            # Algebraic
+            OptimizerType.SPLPREP_AUTO: "Algebraic splprep (auto CPs)",
+            OptimizerType.SPLPREP_FIXED: "Algebraic splprep (fixed CPs)",
         }
         return names.get(self, self.value)
     
@@ -223,6 +235,21 @@ class OptimizerType(Enum):
                 "Basin-hopping (global optimizer).\n"
                 "Local optimizer with random restarts. Slow.\n"
                 "Use only if local optimizers fail."
+            ),
+            # Algebraic methods
+            OptimizerType.SPLPREP_AUTO: (
+                "Direct least-squares B-spline fitting (scipy make_splprep).\n"
+                "Non-iterative: computes control points algebraically.\n"
+                "Auto-determines number of control points via smoothing.\n"
+                "Very fast. G0 continuity only at junctions.\n"
+                "Requires scipy >= 1.15.0."
+            ),
+            OptimizerType.SPLPREP_FIXED: (
+                "Direct least-squares B-spline fitting (scipy make_lsq_spline).\n"
+                "Non-iterative: computes control points algebraically.\n"
+                "Uses the configured number of control points.\n"
+                "Very fast. G0 continuity only at junctions.\n"
+                "Requires scipy >= 1.15.0."
             ),
         }
         return tooltips.get(self, "")
@@ -347,10 +374,12 @@ class OptimizationConfig:
         early_stop_patience: Iterations without improvement before stopping
         relative_tolerance: Relative improvement threshold for early stopping
         optimize_le_position: If True, LE point (x, y) becomes optimization variables
+        smoothing_factor: Smoothing parameter for algebraic methods (0 = interpolation)
     """
     optimizer: OptimizerType = OptimizerType.DE
     metric: ErrorMetric = ErrorMetric.PARAMETRIC
     max_iterations: int = 10000
+    smoothing_factor: Optional[float] = None
     seed: int = -1
     early_stop_patience: int = 50
     relative_tolerance: float = 1e-6

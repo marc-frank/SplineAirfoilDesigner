@@ -306,12 +306,13 @@ class SplineFitterWindow(QMainWindow):
         
         # Convert button
         convert_row = QHBoxLayout()
-        self._btn_batch = QPushButton("Batch Convert (.dat â†’ .spline.dat)")
+        self._btn_batch = QPushButton("Batch Convert (.dat -> .spline.dat)")
         convert_row.addWidget(self._btn_batch)
         convert_row.addStretch()
         layout.addLayout(convert_row)
         
-        return group
+        layout.addStretch()
+        return widget
     
     def _build_spline_group(self) -> QGroupBox:
         """Build the spline configuration group."""
@@ -383,6 +384,7 @@ class SplineFitterWindow(QMainWindow):
             self._combo_opt.addItem(opt_type.display_name, userData=opt_type)
             self._combo_opt.setItemData(idx, opt_type.tooltip, Qt.ItemDataRole.ToolTipRole)
         self._combo_opt.setCurrentIndex(0)  # BFGS default (first in reordered enum)
+        self._combo_opt.currentIndexChanged.connect(self._on_optimizer_changed)
         form.addRow("Optimizer:", self._combo_opt)
         
         # View benchmark report button
@@ -403,13 +405,43 @@ class SplineFitterWindow(QMainWindow):
         self._spin_seed.setValue(-1)
         form.addRow("Seed:", self._spin_seed)
         
-        # Max iterations
+        # Max iterations (for iterative optimizers)
         self._spin_maxiter = QSpinBox()
         self._spin_maxiter.setRange(10, 1_000_000_000)
         self._spin_maxiter.setValue(10000)
-        form.addRow("Max iterations:", self._spin_maxiter)
+        self._lbl_maxiter = QLabel("Max iterations:")
+        form.addRow(self._lbl_maxiter, self._spin_maxiter)
+        
+        # Smoothing factor (for algebraic methods)
+        self._spin_smoothing = QDoubleSpinBox()
+        self._spin_smoothing.setRange(0.0, 1.0)
+        self._spin_smoothing.setDecimals(6)
+        self._spin_smoothing.setSingleStep(0.0001)
+        self._spin_smoothing.setValue(0.0)
+        self._spin_smoothing.setToolTip(
+            "Smoothing factor for algebraic fitting.\\n"
+            "0 = interpolation (passes through all points)\\n"
+            "> 0 = smoothing approximation (larger = smoother)"
+        )
+        self._lbl_smoothing = QLabel("Smoothing:")
+        form.addRow(self._lbl_smoothing, self._spin_smoothing)
+        
+        # Initially hide smoothing controls (shown when algebraic method selected)
+        self._lbl_smoothing.setVisible(False)
+        self._spin_smoothing.setVisible(False)
         
         return group
+    
+    def _on_optimizer_changed(self, index: int):
+        """Handle optimizer selection change to show/hide relevant controls."""
+        opt_type = self._combo_opt.currentData()
+        is_algebraic = opt_type.is_algebraic if opt_type else False
+        
+        # Show/hide controls based on optimizer type
+        self._lbl_maxiter.setVisible(not is_algebraic)
+        self._spin_maxiter.setVisible(not is_algebraic)
+        self._lbl_smoothing.setVisible(is_algebraic)
+        self._spin_smoothing.setVisible(is_algebraic)
     
     def _build_display_group(self) -> QGroupBox:
         """Build the display options group."""
@@ -647,12 +679,20 @@ class SplineFitterWindow(QMainWindow):
     
     def _get_optimization_config(self) -> OptimizationConfig:
         """Build OptimizationConfig from current UI state."""
+        opt_type = self._combo_opt.currentData()
+        
+        # Get smoothing factor for algebraic methods
+        smoothing = None
+        if opt_type.is_algebraic:
+            smoothing = self._spin_smoothing.value()
+        
         return OptimizationConfig(
-            optimizer=self._combo_opt.currentData(),
+            optimizer=opt_type,
             metric=self._combo_err.currentData(),
             max_iterations=self._spin_maxiter.value(),
             seed=self._spin_seed.value(),
             optimize_le_position=self._check_optimize_le.isChecked(),
+            smoothing_factor=smoothing,
         )
     
     def _get_fairness_weights(self) -> FairnessWeights:
@@ -946,7 +986,7 @@ class SplineFitterWindow(QMainWindow):
         text = re.sub(r"\*\*([^*]+)\*\*", r"<b>\1</b>", text)
         # Italic
         text = re.sub(r"\*([^*]+)\*", r"<i>\1</i>", text)
-        # Superscript for scientific notation (×10⁻⁵ etc already in Unicode)
+        # Superscript for scientific notation (×10?5 etc already in Unicode)
         return text
     
     def _load_airfoil(self, path: str):
@@ -1228,7 +1268,7 @@ class SplineFitterWindow(QMainWindow):
                         batch_elapsed = current_time - batch_start
                         self.statusBar().showMessage(
                             f"[{idx}/{len(files)}] {fname}: {eval_count} evals, "
-                            f"err ≈ {format_error(error)}, t={format_duration(batch_elapsed)}"
+                            f"err ˜ {format_error(error)}, t={format_duration(batch_elapsed)}"
                         )
                         QApplication.processEvents()
                     return False
@@ -1268,7 +1308,7 @@ class SplineFitterWindow(QMainWindow):
                 eval_count = get_evaluation_count()
                 self.statusBar().showMessage(
                     f"[{idx}/{len(files)}] Done: {fname} | {eval_count} evals, "
-                    f"err ≈ {format_error(result.fun)}, t={format_duration(batch_elapsed)}"
+                    f"err ˜ {format_error(result.fun)}, t={format_duration(batch_elapsed)}"
                 )
                 QApplication.processEvents()
                 
@@ -1409,7 +1449,7 @@ class SplineFitterWindow(QMainWindow):
             # Build status message
             status_msg = (
                 f"Fitting... t={format_duration(elapsed)} | "
-                f"Iter {iteration} | Evals {eval_count} | Best ≈ {format_error(best_so_far)}"
+                f"Iter {iteration} | Evals {eval_count} | Best ˜ {format_error(best_so_far)}"
             )
             
             if live_mode == 2:
@@ -1450,11 +1490,15 @@ class SplineFitterWindow(QMainWindow):
             
             if result.x is not None:
                 # Build fit result
-                section_ctrl_pts = construct_control_points(
-                    result.x, config,
-                    [list(sec) for sec in self._airfoil.sections],
-                    optimize_le_position=opt_config.optimize_le_position,
-                )
+                # For algebraic methods, control points are computed directly
+                if result.section_control_points is not None:
+                    section_ctrl_pts = result.section_control_points
+                else:
+                    section_ctrl_pts = construct_control_points(
+                        result.x, config,
+                        [list(sec) for sec in self._airfoil.sections],
+                        optimize_le_position=opt_config.optimize_le_position,
+                    )
                 
                 self._fit_result = FitResult(
                     section_control_points=section_ctrl_pts,
@@ -1491,11 +1535,11 @@ class SplineFitterWindow(QMainWindow):
             opt_name = opt_config.optimizer.display_name
             
             if self._cancel_requested:
-                msg = f"Cancelled: {iterations} iters, {eval_count} evals in {format_duration(elapsed)} | Best ≈ {format_error(result.fun)}"
+                msg = f"Cancelled: {iterations} iters, {eval_count} evals in {format_duration(elapsed)} | Best ˜ {format_error(result.fun)}"
             elif early_stopped:
-                msg = f"Converged ({opt_name}): {iterations} iters, {eval_count} evals in {format_duration(elapsed)} | Error ≈ {format_error(result.fun)}"
+                msg = f"Converged ({opt_name}): {iterations} iters, {eval_count} evals in {format_duration(elapsed)} | Error ˜ {format_error(result.fun)}"
             else:
-                msg = f"Completed ({opt_name}): {iterations} iters, {eval_count} evals in {format_duration(elapsed)} | Error ≈ {format_error(result.fun)}"
+                msg = f"Completed ({opt_name}): {iterations} iters, {eval_count} evals in {format_duration(elapsed)} | Error ˜ {format_error(result.fun)}"
             
             self.statusBar().showMessage(msg)
             
