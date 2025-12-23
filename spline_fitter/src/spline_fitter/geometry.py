@@ -274,6 +274,7 @@ def compute_bounding_box(points: Sequence[Point2D]) -> BoundingBox:
 def compute_optimization_bounds(
     airfoil: AirfoilData,
     config: SplineConfig,
+    optimize_le_position: bool = False,
 ) -> List[Bounds]:
     """
     Compute the variable bounds for optimization.
@@ -285,6 +286,7 @@ def compute_optimization_bounds(
     Args:
         airfoil: The airfoil data being fitted
         config: Spline configuration specifying continuity mode, etc.
+        optimize_le_position: If True, add bounds for LE (x, y) at end of variable vector
         
     Returns:
         List of (lower, upper) bounds for each optimization variable
@@ -359,6 +361,13 @@ def compute_optimization_bounds(
         bounds.append((0.05, 20.0))       # lambda > 0
         bounds.append((-100.0, 100.0))    # mu
         bounds.append((-1000.0, 1000.0))  # nu
+    
+    # Optional LE position variables (appended at end)
+    if optimize_le_position:
+        # Allow LE to move within a small range around origin
+        le_range = 0.02  # ±2% of chord
+        bounds.append((-le_range, le_range))  # LE x
+        bounds.append((-le_range, le_range))  # LE y
     
     return bounds
 

@@ -321,6 +321,15 @@ class SplineFitterWindow(QMainWindow):
         self._combo_cont.setCurrentIndex(1)  # G1 default
         form.addRow("LE continuity:", self._combo_cont)
         
+        # Optimize LE position checkbox
+        self._check_optimize_le = QCheckBox()
+        self._check_optimize_le.setChecked(False)
+        self._check_optimize_le.setToolTip(
+            "Allow the leading edge point to move during optimization.\n"
+            "Adds 2 variables (x, y) with ±0.02 range around origin."
+        )
+        form.addRow("Optimize LE pos:", self._check_optimize_le)
+        
         # Bounding box scale
         self._spin_bbox = QDoubleSpinBox()
         self._spin_bbox.setRange(1.0, 100.0)
@@ -608,6 +617,7 @@ class SplineFitterWindow(QMainWindow):
             metric=self._combo_err.currentData(),
             max_iterations=self._spin_maxiter.value(),
             seed=self._spin_seed.value(),
+            optimize_le_position=self._check_optimize_le.isChecked(),
         )
     
     def _get_fairness_weights(self) -> FairnessWeights:
@@ -1110,7 +1120,10 @@ class SplineFitterWindow(QMainWindow):
                     continue
                 
                 # Compute bounds
-                bounds = compute_optimization_bounds(airfoil, config)
+                bounds = compute_optimization_bounds(
+                    airfoil, config,
+                    optimize_le_position=opt_config.optimize_le_position,
+                )
                 
                 # Reset tracking
                 reset_evaluation_tracking()
@@ -1158,6 +1171,7 @@ class SplineFitterWindow(QMainWindow):
                     result.x, config,
                     list(airfoil.upper_surface),
                     list(airfoil.lower_surface),
+                    optimize_le_position=opt_config.optimize_le_position,
                 )
                 
                 # Export
@@ -1223,7 +1237,10 @@ class SplineFitterWindow(QMainWindow):
         QApplication.processEvents()
         
         # Compute bounds
-        bounds = compute_optimization_bounds(self._airfoil, config)
+        bounds = compute_optimization_bounds(
+            self._airfoil, config,
+            optimize_le_position=opt_config.optimize_le_position,
+        )
         n_vars = len(bounds)
         
         # Reset state
@@ -1319,7 +1336,7 @@ class SplineFitterWindow(QMainWindow):
             
             if live_mode == 2:
                 # Detailed: update plots on every callback
-                self._update_live_plot(x, config)
+                self._update_live_plot(x, config, opt_config.optimize_le_position)
                 self._set_loss_curve_data()
                 self.statusBar().showMessage(status_msg)
                 
@@ -1327,7 +1344,7 @@ class SplineFitterWindow(QMainWindow):
                 # Moderate: update plots every 1 second
                 if current_time - last_status_update >= 1.0:
                     last_status_update = current_time
-                    self._update_live_plot(x, config)
+                    self._update_live_plot(x, config, opt_config.optimize_le_position)
                     self._set_loss_curve_data()
                     self.statusBar().showMessage(status_msg)
                     
@@ -1359,6 +1376,7 @@ class SplineFitterWindow(QMainWindow):
                     result.x, config,
                     list(self._airfoil.upper_surface),
                     list(self._airfoil.lower_surface),
+                    optimize_le_position=opt_config.optimize_le_position,
                 )
                 
                 self._fit_result = FitResult(
@@ -1507,7 +1525,12 @@ class SplineFitterWindow(QMainWindow):
         min_len = min(len(x_plot), len(y_plot))
         self._loss_curve.setData(x_plot[:min_len], y_plot[:min_len])
     
-    def _update_live_plot(self, variables: np.ndarray, config: SplineConfig):
+    def _update_live_plot(
+        self,
+        variables: np.ndarray,
+        config: SplineConfig,
+        optimize_le_position: bool = False,
+    ):
         """Update the live preview during optimization."""
         if self._airfoil is None:
             return
@@ -1518,6 +1541,7 @@ class SplineFitterWindow(QMainWindow):
                 variables, config,
                 list(self._airfoil.upper_surface),
                 list(self._airfoil.lower_surface),
+                optimize_le_position=optimize_le_position,
             )
             
             upper_curve = BSplineCurve2D(config.degree, upper_ctrl)

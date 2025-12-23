@@ -362,6 +362,7 @@ class OptimizationConfig:
         seed: Random seed for reproducibility (-1 for random)
         early_stop_patience: Iterations without improvement before stopping
         relative_tolerance: Relative improvement threshold for early stopping
+        optimize_le_position: If True, LE point (x, y) becomes optimization variables
     """
     optimizer: OptimizerType = OptimizerType.DE
     metric: ErrorMetric = ErrorMetric.PARAMETRIC
@@ -369,6 +370,7 @@ class OptimizationConfig:
     seed: int = -1
     early_stop_patience: int = 50
     relative_tolerance: float = 1e-6
+    optimize_le_position: bool = False
     
     @property
     def random_seed(self) -> Optional[int]:

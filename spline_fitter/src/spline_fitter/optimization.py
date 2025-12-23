@@ -97,6 +97,7 @@ def construct_control_points(
     config: SplineConfig,
     upper_surface: PointList,
     lower_surface: PointList,
+    optimize_le_position: bool = False,
 ) -> Tuple[PointList, PointList]:
     """
     Construct control points from optimization variables.
@@ -115,6 +116,7 @@ def construct_control_points(
         config: Spline configuration with continuity mode
         upper_surface: Original upper surface points (for TE location)
         lower_surface: Original lower surface points (for TE location)
+        optimize_le_position: If True, extract LE (x, y) from last 2 variables
         
     Returns:
         Tuple of (upper_control_points, lower_control_points)
@@ -126,7 +128,12 @@ def construct_control_points(
     # Fixed endpoints
     te_upper = upper_surface[0] if upper_surface else (1.0, 0.0)
     te_lower = lower_surface[-1] if lower_surface else (1.0, 0.0)
-    le = (0.0, 0.0)
+    
+    # Leading edge: either from variables (last 2) or fixed at origin
+    if optimize_le_position:
+        le = (float(variables[-2]), float(variables[-1]))
+    else:
+        le = (0.0, 0.0)
     
     # Knot span scaling factors for derivative-to-control-point conversion
     delta_u = 1.0 / (n_ctrl - degree)
@@ -286,6 +293,7 @@ def generate_initial_guess(
     t_upper: List[float],
     t_lower: List[float],
     bounds: Sequence[Bounds],
+    optimize_le_position: bool = False,
 ) -> np.ndarray:
     """
     Generate a data-driven initial guess for local optimizers.
@@ -302,6 +310,7 @@ def generate_initial_guess(
         t_upper: Arc-length parameters for upper surface
         t_lower: Arc-length parameters for lower surface
         bounds: Variable bounds for clamping
+        optimize_le_position: If True, append LE (x, y) initial guess
         
     Returns:
         Initial guess as a numpy array
@@ -420,6 +429,10 @@ def generate_initial_guess(
               [D1_upper[0], D1_upper[1], D2_upper[0], D2_upper[1],
                D3_upper[0], D3_upper[1], lam, mu, nu])
     
+    # Append LE position initial guess if optimizing it
+    if optimize_le_position:
+        x0 = list(x0) + [0.0, 0.0]  # Start at origin
+    
     # Clamp to bounds
     x0_clamped = []
     for i, val in enumerate(x0):
@@ -444,6 +457,7 @@ def compute_fitting_error(
     t_upper: List[float],
     t_lower: List[float],
     fairness_weights: FairnessWeights,
+    optimize_le_position: bool = False,
 ) -> float:
     """
     Compute the spline fitting objective function.
@@ -461,6 +475,7 @@ def compute_fitting_error(
         t_upper: Parameter values for upper surface
         t_lower: Parameter values for lower surface
         fairness_weights: Weights for regularization terms
+        optimize_le_position: If True, LE position is in variables
         
     Returns:
         Total objective function value
@@ -471,7 +486,8 @@ def compute_fitting_error(
     try:
         # Build curves from current variables
         upper_ctrl, lower_ctrl = construct_control_points(
-            variables, config, upper_surface, lower_surface
+            variables, config, upper_surface, lower_surface,
+            optimize_le_position=optimize_le_position,
         )
         
         upper_curve = BSplineCurve2D(config.degree, upper_ctrl)
@@ -735,12 +751,15 @@ def run_optimization(
     t_upper = compute_arc_length_parameters(upper_surface)
     t_lower = compute_arc_length_parameters(lower_surface)
     
+    optimize_le = opt_config.optimize_le_position
+    
     def objective(x):
         return compute_fitting_error(
             x, config, opt_config,
             upper_surface, lower_surface,
             t_upper, t_lower,
             fairness_weights,
+            optimize_le_position=optimize_le,
         )
     
     optimizer = opt_config.optimizer
@@ -844,7 +863,8 @@ def run_optimization(
     
     # Generate initial guess
     x0 = generate_initial_guess(
-        config, upper_surface, lower_surface, t_upper, t_lower, bounds
+        config, upper_surface, lower_surface, t_upper, t_lower, bounds,
+        optimize_le_position=optimize_le,
     )
     
     method_map = {
