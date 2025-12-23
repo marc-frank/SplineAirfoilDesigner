@@ -35,7 +35,7 @@ from .models import (
 )
 from .spline import BSplineCurve2D
 from .geometry import compute_arc_length_parameters, interpolate_along_polyline
-from .fairness import compute_fairness_penalty, compute_fairness_penalty_n
+from .fairness import compute_fairness_penalty
 from .parallel import (
     compute_orthogonal_distances_parallel,
     prepare_orthogonal_distance_tasks,
@@ -93,196 +93,6 @@ class RawOptimResult(NamedTuple):
 # =============================================================================
 
 def construct_control_points(
-    variables: np.ndarray,
-    config: SplineConfig,
-    upper_surface: PointList,
-    lower_surface: PointList,
-    optimize_le_position: bool = False,
-) -> Tuple[PointList, PointList]:
-    """
-    Construct control points from optimization variables.
-    
-    This function interprets the flat optimization variable vector
-    according to the specified continuity mode and constructs the
-    full set of control points for both upper and lower curves.
-    
-    The control points are arranged so that:
-        - Upper curve goes from trailing edge to leading edge
-        - Lower curve goes from leading edge to trailing edge
-        - Continuity constraints are satisfied at the leading edge
-    
-    Args:
-        variables: Flat array of optimization variables
-        config: Spline configuration with continuity mode
-        upper_surface: Original upper surface points (for TE location)
-        lower_surface: Original lower surface points (for TE location)
-        optimize_le_position: If True, extract LE (x, y) from last 2 variables
-        
-    Returns:
-        Tuple of (upper_control_points, lower_control_points)
-    """
-    degree = config.degree
-    n_ctrl = config.num_control_points
-    mode = config.continuity
-    
-    # Fixed endpoints
-    te_upper = upper_surface[0] if upper_surface else (1.0, 0.0)
-    te_lower = lower_surface[-1] if lower_surface else (1.0, 0.0)
-    
-    # Leading edge: either from variables (last 2) or fixed at origin
-    if optimize_le_position:
-        le = (float(variables[-2]), float(variables[-1]))
-    else:
-        le = (0.0, 0.0)
-    
-    # Knot span scaling factors for derivative-to-control-point conversion
-    delta_u = 1.0 / (n_ctrl - degree)
-    lambda_end = delta_u / degree if degree > 0 else 0.0
-    alpha_2 = (delta_u ** 2) / (degree * (degree - 1)) if degree > 1 else 0.0
-    alpha_3 = (delta_u ** 3) / (degree * (degree - 1) * (degree - 2)) if degree > 2 else 0.0
-    
-    def unpack_points(flat: Sequence[float]) -> PointList:
-        """Convert flat array to list of (x, y) tuples."""
-        return [(flat[i], flat[i + 1]) for i in range(0, len(flat), 2)]
-    
-    # -------------------------------------------------------------------------
-    # G0: Position continuity only
-    # -------------------------------------------------------------------------
-    if mode == ContinuityMode.G0:
-        n_free = max(0, n_ctrl - 2)
-        f2 = 2 * n_free
-        
-        upper_free = unpack_points(variables[:f2])
-        lower_free = unpack_points(variables[f2:2 * f2])
-        
-        upper_ctrl = [te_upper] + upper_free + [le]
-        lower_ctrl = [le] + lower_free + [te_lower]
-        
-        return upper_ctrl, lower_ctrl
-    
-    # -------------------------------------------------------------------------
-    # G1: Tangent continuity (shared tangent direction at LE)
-    # -------------------------------------------------------------------------
-    if mode == ContinuityMode.G1:
-        n_free = max(0, n_ctrl - 3)
-        f2 = 2 * n_free
-        
-        upper_free = unpack_points(variables[:f2])
-        lower_free = unpack_points(variables[f2:2 * f2])
-        
-        # Tangent parameters: angle and magnitudes
-        theta, s_upper, s_lower = variables[2 * f2:2 * f2 + 3]
-        
-        # Tangent direction vector
-        tangent = (math.cos(theta), math.sin(theta))
-        
-        # Control points adjacent to LE (for G1 continuity)
-        # Upper: point before LE along -tangent direction
-        p_upper_n1 = (le[0] - s_upper * tangent[0], 
-                      le[1] - s_upper * tangent[1])
-        # Lower: point after LE along +tangent direction
-        p_lower_1 = (le[0] + s_lower * tangent[0],
-                     le[1] + s_lower * tangent[1])
-        
-        upper_ctrl = [te_upper] + upper_free + [p_upper_n1, le]
-        lower_ctrl = [le, p_lower_1] + lower_free + [te_lower]
-        
-        return upper_ctrl, lower_ctrl
-    
-    # -------------------------------------------------------------------------
-    # G2: Curvature continuity (matching curvature at LE)
-    # -------------------------------------------------------------------------
-    if mode == ContinuityMode.G2:
-        n_free = max(0, n_ctrl - 4)
-        f2 = 2 * n_free
-        
-        upper_free = unpack_points(variables[:f2])
-        lower_free = unpack_points(variables[f2:2 * f2])
-        
-        # Derivative vectors and reparameterization
-        d1x, d1y, d2x, d2y, lam, mu = variables[2 * f2:2 * f2 + 6]
-        
-        D1_upper = (d1x, d1y)  # First derivative at LE for upper curve
-        D2_upper = (d2x, d2y)  # Second derivative at LE for upper curve
-        
-        # Lower derivatives via reparameterization: s_lower = λ * s_upper
-        # D1_lower = λ * D1_upper
-        # D2_lower = λ² * D2_upper + μ * D1_upper
-        D1_lower = (lam * D1_upper[0], lam * D1_upper[1])
-        D2_lower = (lam * lam * D2_upper[0] + mu * D1_upper[0],
-                    lam * lam * D2_upper[1] + mu * D1_upper[1])
-        
-        # Upper control points near LE (counting from LE = P_n)
-        # P_{n-1} = P_n - λ_end * D1
-        p_upper_n1 = (le[0] - lambda_end * D1_upper[0],
-                      le[1] - lambda_end * D1_upper[1])
-        # P_{n-2} = P_n - 2*λ_end*D1 + α_2*D2
-        p_upper_n2 = (le[0] - 2 * lambda_end * D1_upper[0] + alpha_2 * D2_upper[0],
-                      le[1] - 2 * lambda_end * D1_upper[1] + alpha_2 * D2_upper[1])
-        
-        # Lower control points near LE (counting from LE = P_0)
-        # P_1 = P_0 + λ_end * D1
-        p_lower_1 = (le[0] + lambda_end * D1_lower[0],
-                     le[1] + lambda_end * D1_lower[1])
-        # P_2 = P_0 + 2*λ_end*D1 + α_2*D2
-        p_lower_2 = (le[0] + 2 * lambda_end * D1_lower[0] + alpha_2 * D2_lower[0],
-                     le[1] + 2 * lambda_end * D1_lower[1] + alpha_2 * D2_lower[1])
-        
-        upper_ctrl = [te_upper] + upper_free + [p_upper_n2, p_upper_n1, le]
-        lower_ctrl = [le, p_lower_1, p_lower_2] + lower_free + [te_lower]
-        
-        return upper_ctrl, lower_ctrl
-    
-    # -------------------------------------------------------------------------
-    # G3: Curvature-rate continuity
-    # -------------------------------------------------------------------------
-    # mode == ContinuityMode.G3
-    n_free = max(0, n_ctrl - 5)
-    f2 = 2 * n_free
-    
-    upper_free = unpack_points(variables[:f2])
-    lower_free = unpack_points(variables[f2:2 * f2])
-    
-    # Derivative vectors and reparameterization coefficients
-    d1x, d1y, d2x, d2y, d3x, d3y, lam, mu, nu = variables[2 * f2:2 * f2 + 9]
-    
-    D1_upper = (d1x, d1y)
-    D2_upper = (d2x, d2y)
-    D3_upper = (d3x, d3y)
-    
-    # Reparameterization for G3:
-    # D1_lower = λ * D1_upper
-    # D2_lower = λ² * D2_upper + μ * D1_upper
-    # D3_lower = λ³ * D3_upper + 3λμ * D2_upper + ν * D1_upper
-    D1_lower = (lam * D1_upper[0], lam * D1_upper[1])
-    D2_lower = (lam * lam * D2_upper[0] + mu * D1_upper[0],
-                lam * lam * D2_upper[1] + mu * D1_upper[1])
-    D3_lower = (lam ** 3 * D3_upper[0] + 3 * lam * mu * D2_upper[0] + nu * D1_upper[0],
-                lam ** 3 * D3_upper[1] + 3 * lam * mu * D2_upper[1] + nu * D1_upper[1])
-    
-    # Upper control points near LE
-    p_upper_n1 = (le[0] - lambda_end * D1_upper[0],
-                  le[1] - lambda_end * D1_upper[1])
-    p_upper_n2 = (le[0] - 2 * lambda_end * D1_upper[0] + alpha_2 * D2_upper[0],
-                  le[1] - 2 * lambda_end * D1_upper[1] + alpha_2 * D2_upper[1])
-    p_upper_n3 = (le[0] - 3 * lambda_end * D1_upper[0] + 3 * alpha_2 * D2_upper[0] - alpha_3 * D3_upper[0],
-                  le[1] - 3 * lambda_end * D1_upper[1] + 3 * alpha_2 * D2_upper[1] - alpha_3 * D3_upper[1])
-    
-    # Lower control points near LE
-    p_lower_1 = (le[0] + lambda_end * D1_lower[0],
-                 le[1] + lambda_end * D1_lower[1])
-    p_lower_2 = (le[0] + 2 * lambda_end * D1_lower[0] + alpha_2 * D2_lower[0],
-                 le[1] + 2 * lambda_end * D1_lower[1] + alpha_2 * D2_lower[1])
-    p_lower_3 = (le[0] + 3 * lambda_end * D1_lower[0] + 3 * alpha_2 * D2_lower[0] + alpha_3 * D3_lower[0],
-                 le[1] + 3 * lambda_end * D1_lower[1] + 3 * alpha_2 * D2_lower[1] + alpha_3 * D3_lower[1])
-    
-    upper_ctrl = [te_upper] + upper_free + [p_upper_n3, p_upper_n2, p_upper_n1, le]
-    lower_ctrl = [le, p_lower_1, p_lower_2, p_lower_3] + lower_free + [te_lower]
-    
-    return upper_ctrl, lower_ctrl
-
-
-def construct_control_points_n(
     variables: np.ndarray,
     config: SplineConfig,
     sections: List[PointList],
@@ -623,164 +433,6 @@ def _compute_junction_cps_after(
 
 def generate_initial_guess(
     config: SplineConfig,
-    upper_surface: PointList,
-    lower_surface: PointList,
-    t_upper: List[float],
-    t_lower: List[float],
-    bounds: Sequence[Bounds],
-    optimize_le_position: bool = False,
-) -> np.ndarray:
-    """
-    Generate a data-driven initial guess for local optimizers.
-    
-    The guess is constructed by:
-        1. Distributing free control points along the original polylines
-        2. Estimating derivative vectors from neighboring points
-        3. Clamping all values to the provided bounds
-    
-    Args:
-        config: Spline configuration
-        upper_surface: Original upper surface points
-        lower_surface: Original lower surface points
-        t_upper: Arc-length parameters for upper surface
-        t_lower: Arc-length parameters for lower surface
-        bounds: Variable bounds for clamping
-        optimize_le_position: If True, append LE (x, y) initial guess
-        
-    Returns:
-        Initial guess as a numpy array
-    """
-    degree = config.degree
-    n_ctrl = config.num_control_points
-    mode = config.continuity
-    
-    le = np.array([0.0, 0.0])
-    
-    # Knot scaling factors
-    delta_u = 1.0 / (n_ctrl - degree)
-    lambda_end = delta_u / degree if degree > 0 else 0.0
-    alpha_2 = (delta_u ** 2) / (degree * (degree - 1)) if degree > 1 else 0.0
-    alpha_3 = (delta_u ** 3) / (degree * (degree - 1) * (degree - 2)) if degree > 2 else 0.0
-    
-    def flatten_points(points: PointList) -> List[float]:
-        """Flatten list of (x, y) to [x0, y0, x1, y1, ...]."""
-        result = []
-        for x, y in points:
-            result.extend([float(x), float(y)])
-        return result
-    
-    def safe_normalize(v: np.ndarray) -> np.ndarray:
-        """Normalize vector, returning unit x if degenerate."""
-        mag = float(np.hypot(v[0], v[1]))
-        return v / mag if mag > 1e-12 else np.array([1.0, 0.0])
-    
-    def get_vector(point_a: Point2D, point_b: Point2D) -> np.ndarray:
-        """Vector from point_a to point_b."""
-        return np.array([point_b[0] - point_a[0], point_b[1] - point_a[1]])
-    
-    # Sample interior points along polylines
-    if mode == ContinuityMode.G0:
-        n_free = max(0, n_ctrl - 2)
-        t_interior = [i / (n_ctrl - 1) for i in range(1, n_ctrl - 1)]
-        upper_free = interpolate_along_polyline(upper_surface, t_upper, t_interior)
-        lower_free = interpolate_along_polyline(lower_surface, t_lower, t_interior)
-        x0 = flatten_points(upper_free) + flatten_points(lower_free)
-        
-    elif mode == ContinuityMode.G1:
-        n_free = max(0, n_ctrl - 3)
-        t_interior = [i / (n_ctrl - 1) for i in range(1, n_ctrl - 2)]
-        upper_free = interpolate_along_polyline(upper_surface, t_upper, t_interior)
-        lower_free = interpolate_along_polyline(lower_surface, t_lower, t_interior)
-        
-        # Estimate tangent from neighbors of LE
-        v_upper = get_vector(upper_surface[-2], le) if len(upper_surface) >= 2 else np.array([1.0, 0.0])
-        v_lower = get_vector(le, lower_surface[1]) if len(lower_surface) >= 2 else np.array([1.0, 0.0])
-        
-        t_upper_dir = safe_normalize(v_upper)
-        t_lower_dir = safe_normalize(v_lower)
-        
-        # Average tangent direction
-        tangent = t_upper_dir + t_lower_dir
-        mag = float(np.hypot(tangent[0], tangent[1]))
-        if mag <= 1e-12:
-            tangent = t_lower_dir if np.hypot(t_lower_dir[0], t_lower_dir[1]) > 1e-12 else t_upper_dir
-            theta = math.atan2(tangent[1], tangent[0])
-        else:
-            theta = math.atan2(tangent[1] / mag, tangent[0] / mag)
-        
-        s_upper = float(np.hypot(v_upper[0], v_upper[1]))
-        s_lower = float(np.hypot(v_lower[0], v_lower[1]))
-        
-        x0 = flatten_points(upper_free) + flatten_points(lower_free) + [theta, s_upper, s_lower]
-        
-    elif mode == ContinuityMode.G2:
-        n_free = max(0, n_ctrl - 4)
-        t_interior = [i / (n_ctrl - 1) for i in range(1, n_ctrl - 3)]
-        upper_free = interpolate_along_polyline(upper_surface, t_upper, t_interior)
-        lower_free = interpolate_along_polyline(lower_surface, t_lower, t_interior)
-        
-        # Estimate D1 from nearest neighbor
-        v_upper = get_vector(upper_surface[-2], le) if len(upper_surface) >= 2 else np.array([1.0, 0.0])
-        D1_upper = v_upper / lambda_end if lambda_end > 1e-12 else v_upper
-        
-        # Estimate D2 from second neighbor
-        if alpha_2 > 1e-12 and len(upper_surface) >= 3:
-            A = np.array(upper_surface[-3])
-            D2_upper = (A - le + 2 * lambda_end * D1_upper) / alpha_2
-        else:
-            D2_upper = np.array([0.0, 0.0])
-        
-        lam = 1.0  # Default reparameterization
-        mu = 0.0
-        
-        x0 = (flatten_points(upper_free) + flatten_points(lower_free) +
-              [D1_upper[0], D1_upper[1], D2_upper[0], D2_upper[1], lam, mu])
-        
-    else:  # G3
-        n_free = max(0, n_ctrl - 5)
-        t_interior = [i / (n_ctrl - 1) for i in range(1, n_ctrl - 4)]
-        upper_free = interpolate_along_polyline(upper_surface, t_upper, t_interior)
-        lower_free = interpolate_along_polyline(lower_surface, t_lower, t_interior)
-        
-        # Estimate derivatives
-        v_upper = get_vector(upper_surface[-2], le) if len(upper_surface) >= 2 else np.array([1.0, 0.0])
-        D1_upper = v_upper / lambda_end if lambda_end > 1e-12 else v_upper
-        
-        if alpha_2 > 1e-12 and len(upper_surface) >= 3:
-            A = np.array(upper_surface[-3])
-            D2_upper = (A - le + 2 * lambda_end * D1_upper) / alpha_2
-        else:
-            D2_upper = np.array([0.0, 0.0])
-        
-        if alpha_3 > 1e-12 and len(upper_surface) >= 4:
-            B = np.array(upper_surface[-4])
-            D3_upper = (le - B + 3 * lambda_end * D1_upper - 3 * alpha_2 * D2_upper) / alpha_3
-        else:
-            D3_upper = np.array([0.0, 0.0])
-        
-        lam, mu, nu = 1.0, 0.0, 0.0
-        
-        x0 = (flatten_points(upper_free) + flatten_points(lower_free) +
-              [D1_upper[0], D1_upper[1], D2_upper[0], D2_upper[1],
-               D3_upper[0], D3_upper[1], lam, mu, nu])
-    
-    # Append LE position initial guess if optimizing it
-    if optimize_le_position:
-        x0 = list(x0) + [0.0, 0.0]  # Start at origin
-    
-    # Clamp to bounds
-    x0_clamped = []
-    for i, val in enumerate(x0):
-        lo, hi = bounds[i]
-        lo = lo if lo is not None else float('-inf')
-        hi = hi if hi is not None else float('inf')
-        x0_clamped.append(min(max(float(val), float(lo)), float(hi)))
-    
-    return np.array(x0_clamped, dtype=np.float64)
-
-
-def generate_initial_guess_n(
-    config: SplineConfig,
     sections: List[PointList],
     t_params: List[List[float]],
     bounds: Sequence[Bounds],
@@ -929,147 +581,6 @@ def compute_fitting_error(
     variables: np.ndarray,
     config: SplineConfig,
     opt_config: OptimizationConfig,
-    upper_surface: PointList,
-    lower_surface: PointList,
-    t_upper: List[float],
-    t_lower: List[float],
-    fairness_weights: FairnessWeights,
-    optimize_le_position: bool = False,
-) -> float:
-    """
-    Compute the spline fitting objective function.
-    
-    This is the function minimized by the optimizer. It combines:
-        1. Data fitting error (distance from data points to curves)
-        2. Fairness regularization (optional smoothness penalties)
-    
-    Args:
-        variables: Current optimization variable vector
-        config: Spline configuration
-        opt_config: Optimization configuration (metric selection)
-        upper_surface: Target upper surface points
-        lower_surface: Target lower surface points
-        t_upper: Parameter values for upper surface
-        t_lower: Parameter values for lower surface
-        fairness_weights: Weights for regularization terms
-        optimize_le_position: If True, LE position is in variables
-        
-    Returns:
-        Total objective function value
-    """
-    global _evaluation_count, _evaluation_history, _iteration_count
-    _evaluation_count += 1
-    
-    try:
-        # Build curves from current variables
-        upper_ctrl, lower_ctrl = construct_control_points(
-            variables, config, upper_surface, lower_surface,
-            optimize_le_position=optimize_le_position,
-        )
-        
-        upper_curve = BSplineCurve2D(config.degree, upper_ctrl)
-        lower_curve = BSplineCurve2D(config.degree, lower_ctrl)
-        
-        # Convert surfaces to numpy arrays
-        upper_arr = np.array(upper_surface, dtype=np.float64)
-        lower_arr = np.array(lower_surface, dtype=np.float64)
-        
-        # Compute data fitting error
-        metric = opt_config.metric
-        
-        if metric in (ErrorMetric.ORTHOGONAL, ErrorMetric.ORTHOGONAL_LOCAL):
-            # Orthogonal (closest-point) distance
-            local_search = (metric == ErrorMetric.ORTHOGONAL_LOCAL)
-            
-            # Prepare upper curve tasks
-            upper_tasks = prepare_orthogonal_distance_tasks(
-                upper_curve.knot_vector,
-                np.array([p[0] for p in upper_curve.control_points]),
-                np.array([p[1] for p in upper_curve.control_points]),
-                config.degree,
-                upper_arr,
-                np.array(t_upper) if local_search else None,
-                local_search=local_search,
-            )
-            
-            # Prepare lower curve tasks
-            lower_tasks = prepare_orthogonal_distance_tasks(
-                lower_curve.knot_vector,
-                np.array([p[0] for p in lower_curve.control_points]),
-                np.array([p[1] for p in lower_curve.control_points]),
-                config.degree,
-                lower_arr,
-                np.array(t_lower) if local_search else None,
-                local_search=local_search,
-            )
-            
-            # Compute distances in parallel
-            upper_dists = compute_orthogonal_distances_parallel(upper_tasks)
-            lower_dists = compute_orthogonal_distances_parallel(lower_tasks)
-            
-            # Check for failures
-            if (not upper_dists or not lower_dists or
-                    any(not math.isfinite(d) for d in upper_dists + lower_dists)):
-                data_error = 1e6
-            else:
-                upper_mean = sum(upper_dists) / len(upper_dists)
-                lower_mean = sum(lower_dists) / len(lower_dists)
-                data_error = 0.5 * (upper_mean + lower_mean)
-        else:
-            # Parametric (corresponding-point) distance
-            t_up = np.array(t_upper, dtype=np.float64)
-            t_lo = np.array(t_lower, dtype=np.float64)
-            
-            su_x, su_y = upper_curve.evaluate_array(t_up)
-            sl_x, sl_y = lower_curve.evaluate_array(t_lo)
-            
-            upper_err = np.hypot(su_x - upper_arr[:, 0], su_y - upper_arr[:, 1])
-            lower_err = np.hypot(sl_x - lower_arr[:, 0], sl_y - lower_arr[:, 1])
-            
-            n_total = len(upper_arr) + len(lower_arr)
-            total_sum = float(np.sum(upper_err) + np.sum(lower_err))
-            
-            if np.isfinite(total_sum) and n_total > 0:
-                data_error = total_sum / n_total
-            else:
-                data_error = 1e6
-        
-        # Compute fairness regularization
-        regularization = 0.0
-        if fairness_weights.is_enabled:
-            try:
-                regularization = compute_fairness_penalty(
-                    upper_ctrl, lower_ctrl,
-                    upper_curve, lower_curve,
-                    fairness_weights
-                )
-            except Exception:
-                regularization = 0.0
-        
-        result = float(data_error) + float(regularization)
-        
-        # Record evaluation
-        _evaluation_history.append(EvaluationRecord(
-            evaluation_number=_evaluation_count,
-            iteration_number=_iteration_count,
-            error_value=result,
-        ))
-        
-        return result
-        
-    except Exception:
-        _evaluation_history.append(EvaluationRecord(
-            evaluation_number=_evaluation_count,
-            iteration_number=_iteration_count,
-            error_value=1e6,
-        ))
-        return 1e6
-
-
-def compute_fitting_error_n(
-    variables: np.ndarray,
-    config: SplineConfig,
-    opt_config: OptimizationConfig,
     sections: List[PointList],
     t_params: List[List[float]],
     fairness_weights: FairnessWeights,
@@ -1100,7 +611,7 @@ def compute_fitting_error_n(
     
     try:
         # Build curves from current variables
-        section_ctrl_pts = construct_control_points_n(
+        section_ctrl_pts = construct_control_points(
             variables, config, sections,
             optimize_le_position=optimize_le_position,
         )
@@ -1162,7 +673,7 @@ def compute_fitting_error_n(
         regularization = 0.0
         if fairness_weights.is_enabled:
             try:
-                regularization = compute_fairness_penalty_n(
+                regularization = compute_fairness_penalty(
                     section_ctrl_pts, curves, fairness_weights
                 )
             except Exception:
@@ -1352,7 +863,7 @@ def run_optimization(
     optimize_le = opt_config.optimize_le_position
     
     def objective(x):
-        return compute_fitting_error_n(
+        return compute_fitting_error(
             x, config, opt_config,
             sections, t_params,
             fairness_weights,
@@ -1459,7 +970,7 @@ def run_optimization(
     # -------------------------------------------------------------------------
     
     # Generate initial guess
-    x0 = generate_initial_guess_n(
+    x0 = generate_initial_guess(
         config, sections, t_params, bounds,
         optimize_le_position=optimize_le,
     )

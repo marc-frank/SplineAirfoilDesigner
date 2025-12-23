@@ -85,11 +85,8 @@ from .optimization import (
     run_optimization,
     OptimizerErrorLogger,
     construct_control_points,
-    construct_control_points_n,
     generate_initial_guess,
-    generate_initial_guess_n,
     compute_fitting_error,
-    compute_fitting_error_n,
 )
 
 # Fairness metrics
@@ -97,7 +94,6 @@ from .fairness import (
     compute_polygon_metrics,
     compute_curve_energy,
     compute_fairness_penalty,
-    compute_fairness_penalty_n,
 )
 
 # UI components
@@ -137,16 +133,12 @@ __all__ = [
     "run_optimization",
     "OptimizerErrorLogger",
     "construct_control_points",
-    "construct_control_points_n",
     "generate_initial_guess",
-    "generate_initial_guess_n",
     "compute_fitting_error",
-    "compute_fitting_error_n",
     # Fairness
     "compute_polygon_metrics",
     "compute_curve_energy",
     "compute_fairness_penalty",
-    "compute_fairness_penalty_n",
     # UI
     "SplineFitterWindow",
 ]

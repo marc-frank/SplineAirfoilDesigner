@@ -301,21 +301,6 @@ class SplineConfig:
     Attributes:
         degree: Polynomial degree of the B-spline (typically 3-5)
         num_control_points: Number of control points per curve segment
-        continuity: Geometric continuity level at the leading edge
-        bbox_scale: Scale factor for control point bounding box (1.0 = data bbox)
-    """
-    degree: int = 5
-    num_control_points: int = 25
-    continuity: ContinuityMode = ContinuityMode.G1
-    bbox_scale: float = 3.0
-    
-    def __post_init__(self):
-        """Validate configuration parameters."""
-        if self.degree < self.continuity.minimum_degree:
-            raise ValueError(
-                f"{self.continuity.name} continuity requires degree >= "
-                f"{self.continuity.minimum_degree}, got {self.degree}"
-            )
         num_sections: Number of curve sections (1 = single wrap, 2 = upper/lower split)
         continuity: Geometric continuity level at junctions
         bbox_scale: Scale factor for control point bounding box (1.0 = data bbox)
@@ -332,14 +317,21 @@ class SplineConfig:
             raise ValueError(
                 f"num_sections must be >= 1, got {self.num_sections}"
             )
-        :
+        if self.degree < self.continuity.minimum_degree:
+            raise ValueError(
+                f"{self.continuity.name} continuity requires degree >= "
+                f"{self.continuity.minimum_degree}, got {self.degree}"
+            )
+    
+    @property
+    def free_control_points_per_section(self) -> int:
         """
-        Calculate the number of free (optimizable) control points per side.
+        Calculate the number of free (optimizable) control points per section.
         
-        Each side has: [TE endpoint] + [free points] + [constrained LE points]
+        Each section has: [endpoint] + [free points] + [constrained junction points]
         """
-        # Total minus TE endpoint minus constrained LE points
-        return self.num_control_points - 1 - (self.continuity.constrained_control_points - 1)
+        # Total minus endpoints (2) minus constrained junction points
+        return self.num_control_points - 2 - (self.continuity.constrained_control_points - 1)
 
 
 @dataclass(frozen=True)
@@ -441,14 +433,6 @@ class FitResult:
     optimization process.
     
     Attributes:
-        upper_control_points: Control points for the upper surface curve
-        lower_control_points: Control points for the lower surface curve
-        degree: Spline degree used
-        final_error: Final objective function value
-        num_iterations: Number of optimizer iterations completed
-        num_evaluations: Total objective function evaluations
-        elapsed_seconds: Total optimization time
-        converged: Whether optimization converged (vs. max iter or cancel)
         section_control_points: List of control point lists, one per curve section
         degree: Spline degree used
         final_error: Final objective function value
@@ -477,7 +461,15 @@ class FitResult:
                 converted_sections.append(list(section_points))
             else:
                 converted_sections.append(section_points)
-        object.__setattr__(self, 'section_control_points', converted_sections
+        object.__setattr__(self, 'section_control_points', converted_sections)
+
+
+@dataclass(frozen=True)
+class BoundingBox:
+    """
+    Axis-aligned bounding box.
+    
+    Attributes:
         x_min: Minimum x coordinate
         x_max: Maximum x coordinate
         y_min: Minimum y coordinate

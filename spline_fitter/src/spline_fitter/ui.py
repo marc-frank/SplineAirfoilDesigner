@@ -64,7 +64,6 @@ from .geometry import (
 from .optimization import (
     run_optimization,
     construct_control_points,
-    construct_control_points_n,
     reset_evaluation_tracking,
     get_evaluation_count,
     get_evaluation_history,
@@ -1164,7 +1163,7 @@ class SplineFitterWindow(QMainWindow):
                     raise RuntimeError("Optimization failed")
                 
                 # Construct control points for all sections
-                section_ctrl_pts = construct_control_points_n(
+                section_ctrl_pts = construct_control_points(
                     result.x, config,
                     [list(sec) for sec in airfoil.sections],
                     optimize_le_position=opt_config.optimize_le_position,
@@ -1367,7 +1366,7 @@ class SplineFitterWindow(QMainWindow):
             
             if result.x is not None:
                 # Build fit result
-                section_ctrl_pts = construct_control_points_n(
+                section_ctrl_pts = construct_control_points(
                     result.x, config,
                     [list(sec) for sec in self._airfoil.sections],
                     optimize_le_position=opt_config.optimize_le_position,
@@ -1530,7 +1529,7 @@ class SplineFitterWindow(QMainWindow):
         
         try:
             # Build curves for all sections
-            section_ctrl_pts = construct_control_points_n(
+            section_ctrl_pts = construct_control_points(
                 variables, config,
                 [list(sec) for sec in self._airfoil.sections],
                 optimize_le_position=optimize_le_position,
