@@ -72,6 +72,7 @@ from .spline import (
 from .geometry import (
     find_leading_edge_index,
     split_at_leading_edge,
+    split_into_sections,
     create_airfoil_data,
     compute_arc_length_parameters,
     interpolate_along_polyline,
@@ -84,8 +85,11 @@ from .optimization import (
     run_optimization,
     OptimizerErrorLogger,
     construct_control_points,
+    construct_control_points_n,
     generate_initial_guess,
+    generate_initial_guess_n,
     compute_fitting_error,
+    compute_fitting_error_n,
 )
 
 # Fairness metrics
@@ -93,6 +97,7 @@ from .fairness import (
     compute_polygon_metrics,
     compute_curve_energy,
     compute_fairness_penalty,
+    compute_fairness_penalty_n,
 )
 
 # UI components
@@ -122,6 +127,7 @@ __all__ = [
     # Geometry
     "find_leading_edge_index",
     "split_at_leading_edge",
+    "split_into_sections",
     "create_airfoil_data",
     "compute_arc_length_parameters",
     "interpolate_along_polyline",
@@ -131,12 +137,16 @@ __all__ = [
     "run_optimization",
     "OptimizerErrorLogger",
     "construct_control_points",
+    "construct_control_points_n",
     "generate_initial_guess",
+    "generate_initial_guess_n",
     "compute_fitting_error",
+    "compute_fitting_error_n",
     # Fairness
     "compute_polygon_metrics",
     "compute_curve_energy",
     "compute_fairness_penalty",
+    "compute_fairness_penalty_n",
     # UI
     "SplineFitterWindow",
 ]

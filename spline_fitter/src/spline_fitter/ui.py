@@ -64,6 +64,7 @@ from .geometry import (
 from .optimization import (
     run_optimization,
     construct_control_points,
+    construct_control_points_n,
     reset_evaluation_tracking,
     get_evaluation_count,
     get_evaluation_history,
@@ -918,10 +919,9 @@ class SplineFitterWindow(QMainWindow):
             
             display_name = content_name or filename_name
             n_points = len(coords)
-            n_upper = len(self._airfoil.upper_surface)
-            n_lower = len(self._airfoil.lower_surface)
+            section_sizes = [len(sec) for sec in self._airfoil.sections]
             self.statusBar().showMessage(
-                f"Loaded: {display_name} ({n_points} pts: {n_upper} upper, {n_lower} lower)"
+                f"Loaded: {display_name} ({n_points} pts, {len(section_sizes)} sections: {section_sizes})"
             )
             
         except Exception as e:
@@ -934,26 +934,24 @@ class SplineFitterWindow(QMainWindow):
             return
         
         try:
-            # Build curves
-            upper_curve = BSplineCurve2D(
-                self._fit_result.degree,
-                self._fit_result.upper_control_points,
-            )
-            lower_curve = BSplineCurve2D(
-                self._fit_result.degree,
-                self._fit_result.lower_control_points,
-            )
+            # Build curves for each section
+            curves = [
+                BSplineCurve2D(self._fit_result.degree, ctrl_pts)
+                for ctrl_pts in self._fit_result.section_control_points
+            ]
             
-            # Sample points
-            n_upper = max(2, len(self._airfoil.upper_surface))
-            n_lower = max(2, len(self._airfoil.lower_surface))
-            
-            ux, uy = upper_curve.sample(n_upper)
-            lx, ly = lower_curve.sample(n_lower)
-            
-            # Build coordinate list (skip duplicate LE)
-            coords = [(float(x), float(y)) for x, y in zip(ux, uy)]
-            coords += [(float(x), float(y)) for x, y in zip(lx[1:], ly[1:])]
+            # Sample points for each section
+            coords = []
+            for section_idx, (curve, section_data) in enumerate(zip(curves, self._airfoil.sections)):
+                n_pts = max(2, len(section_data))
+                sx, sy = curve.sample(n_pts)
+                section_coords = [(float(x), float(y)) for x, y in zip(sx, sy)]
+                
+                # Skip first point of subsequent sections (junction overlap)
+                if section_idx > 0:
+                    section_coords = section_coords[1:]
+                    
+                coords.extend(section_coords)
             
             # File dialog
             default_name = self._airfoil.name or self._airfoil.filename
@@ -1012,8 +1010,7 @@ class SplineFitterWindow(QMainWindow):
             export_spline_data(
                 save_path,
                 degree,
-                self._fit_result.upper_control_points,
-                self._fit_result.lower_control_points,
+                self._fit_result.section_control_points,
                 name=header_name,
                 precision=8,
             )
@@ -1166,11 +1163,10 @@ class SplineFitterWindow(QMainWindow):
                 if result.x is None:
                     raise RuntimeError("Optimization failed")
                 
-                # Construct control points
-                upper_ctrl, lower_ctrl = construct_control_points(
+                # Construct control points for all sections
+                section_ctrl_pts = construct_control_points_n(
                     result.x, config,
-                    list(airfoil.upper_surface),
-                    list(airfoil.lower_surface),
+                    [list(sec) for sec in airfoil.sections],
                     optimize_le_position=opt_config.optimize_le_position,
                 )
                 
@@ -1179,8 +1175,7 @@ class SplineFitterWindow(QMainWindow):
                 export_spline_data(
                     out_path,
                     config.degree,
-                    upper_ctrl,
-                    lower_ctrl,
+                    section_ctrl_pts,
                     name=header_name,
                     precision=8,
                 )
@@ -1372,16 +1367,14 @@ class SplineFitterWindow(QMainWindow):
             
             if result.x is not None:
                 # Build fit result
-                upper_ctrl, lower_ctrl = construct_control_points(
+                section_ctrl_pts = construct_control_points_n(
                     result.x, config,
-                    list(self._airfoil.upper_surface),
-                    list(self._airfoil.lower_surface),
+                    [list(sec) for sec in self._airfoil.sections],
                     optimize_le_position=opt_config.optimize_le_position,
                 )
                 
                 self._fit_result = FitResult(
-                    upper_control_points=upper_ctrl,
-                    lower_control_points=lower_ctrl,
+                    section_control_points=section_ctrl_pts,
                     degree=config.degree,
                     final_error=result.fun,
                     num_iterations=result.nit,
@@ -1536,26 +1529,21 @@ class SplineFitterWindow(QMainWindow):
             return
         
         try:
-            # Build curves
-            upper_ctrl, lower_ctrl = construct_control_points(
+            # Build curves for all sections
+            section_ctrl_pts = construct_control_points_n(
                 variables, config,
-                list(self._airfoil.upper_surface),
-                list(self._airfoil.lower_surface),
+                [list(sec) for sec in self._airfoil.sections],
                 optimize_le_position=optimize_le_position,
             )
             
-            upper_curve = BSplineCurve2D(config.degree, upper_ctrl)
-            lower_curve = BSplineCurve2D(config.degree, lower_ctrl)
-            
-            # Plot curves
-            for which, curve, ctrl in [
-                ('upper', upper_curve, upper_ctrl),
-                ('lower', lower_curve, lower_ctrl),
-            ]:
+            # Plot each section
+            for section_idx, ctrl_pts in enumerate(section_ctrl_pts):
+                curve = BSplineCurve2D(config.degree, ctrl_pts)
+                
                 # Spline curve
                 ux, uy = curve.sample(1000)
                 
-                key = f'live_curve_{which}'
+                key = f'live_curve_{section_idx}'
                 if key in self._curve_items:
                     try:
                         self._plot.removeItem(self._curve_items[key])
@@ -1566,10 +1554,10 @@ class SplineFitterWindow(QMainWindow):
                 self._curve_items[key] = self._plot.plot(ux, uy, pen=pen)
                 
                 # Control polygon
-                cx = [p[0] for p in ctrl]
-                cy = [p[1] for p in ctrl]
+                cx = [p[0] for p in ctrl_pts]
+                cy = [p[1] for p in ctrl_pts]
                 
-                key = f'live_ctrl_{which}'
+                key = f'live_ctrl_{section_idx}'
                 if key in self._curve_items:
                     try:
                         self._plot.removeItem(self._curve_items[key])
@@ -1602,35 +1590,26 @@ class SplineFitterWindow(QMainWindow):
         self._clear_plot_items()
         
         try:
-            upper_curve = BSplineCurve2D(
-                self._fit_result.degree,
-                self._fit_result.upper_control_points,
-            )
-            lower_curve = BSplineCurve2D(
-                self._fit_result.degree,
-                self._fit_result.lower_control_points,
-            )
-            
-            for which, curve, ctrl in [
-                ('upper', upper_curve, self._fit_result.upper_control_points),
-                ('lower', lower_curve, self._fit_result.lower_control_points),
-            ]:
+            # Plot each section
+            for section_idx, ctrl_pts in enumerate(self._fit_result.section_control_points):
+                curve = BSplineCurve2D(self._fit_result.degree, ctrl_pts)
+                
                 # Spline curve
                 sx, sy = curve.sample(1000)
                 
                 pen = pg.mkPen(color=Colors.SPLINE_CURVE, width=2)
-                self._curve_items[f'final_curve_{which}'] = self._plot.plot(sx, sy, pen=pen)
+                self._curve_items[f'final_curve_{section_idx}'] = self._plot.plot(sx, sy, pen=pen)
                 
                 # Control polygon
-                cx = [p[0] for p in ctrl]
-                cy = [p[1] for p in ctrl]
+                cx = [p[0] for p in ctrl_pts]
+                cy = [p[1] for p in ctrl_pts]
                 
                 ctrl_pen = pg.mkPen(
                     color=Colors.CONTROL_POLYGON,
                     width=1,
                     style=Qt.PenStyle.DashLine,
                 )
-                self._curve_items[f'final_ctrl_{which}'] = self._plot.plot(
+                self._curve_items[f'final_ctrl_{section_idx}'] = self._plot.plot(
                     cx, cy,
                     pen=ctrl_pen,
                     symbol='o',
@@ -1680,17 +1659,12 @@ class SplineFitterWindow(QMainWindow):
         qty = self._combo_comb_qty.currentData() or 0
         
         try:
-            upper_curve = BSplineCurve2D(
-                self._fit_result.degree,
-                self._fit_result.upper_control_points,
-            )
-            lower_curve = BSplineCurve2D(
-                self._fit_result.degree,
-                self._fit_result.lower_control_points,
-            )
-            
-            for which, curve in [('upper', upper_curve), ('lower', lower_curve)]:
-                self._draw_curvature_comb(which, curve, scale, density, qty)
+            # Draw comb for each section
+            for section_idx, ctrl_pts in enumerate(self._fit_result.section_control_points):
+                curve = BSplineCurve2D(self._fit_result.degree, ctrl_pts)
+                # Use alternating colors for different sections
+                which = 'upper' if section_idx % 2 == 0 else 'lower'
+                self._draw_curvature_comb(f'{which}_{section_idx}', curve, scale, density, qty)
                 
         except Exception:
             pass
@@ -1759,8 +1733,8 @@ class SplineFitterWindow(QMainWindow):
             seg_x.extend([x0, x1, np.nan])
             seg_y.extend([y0, y1, np.nan])
         
-        # Colors
-        if which == 'upper':
+        # Colors based on which key (handles 'upper_0', 'lower_1', etc.)
+        if which.startswith('upper'):
             comb_color = Colors.COMB_UPPER
             tips_color = Colors.COMB_TIPS_UPPER
         else:
