@@ -125,14 +125,14 @@ def split_into_sections(
     
     # Special case: n=1 means single wrap-around curve
     if num_sections == 1:
-        return (tuple([tuple(coordinates)]),), tuple()
+        return (tuple(coordinates),), ()
     
     # For n=2, use LE as the junction point
     if num_sections == 2:
         le_index = find_leading_edge_index(coordinates)
-        upper = list(coordinates[:le_index + 1])
-        lower = list(coordinates[le_index:])
-        return (tuple([tuple(upper), tuple(lower)]),), (le_index,)
+        upper = tuple(coordinates[:le_index + 1])
+        lower = tuple(coordinates[le_index:])
+        return (upper, lower), (le_index,)
     
     # For n>2: Divide by equal arc-length
     # Compute arc-length parameters for all points
@@ -376,60 +376,66 @@ def compute_optimization_bounds(
             bounds.append((x_lo, x_hi))
             bounds.append((y_lo, y_hi))
     
-    # Free control points per side (excluding TE and constrained LE points)
-    n_free = config.num_free_variables_per_side
+    # Get parameters for n-section architecture
+    num_sections = config.num_sections
+    n_ctrl = config.num_control_points
+    mode = config.continuity
+    n_constrained = mode.constrained_control_points
     
-    if config.continuity == ContinuityMode.G0:
-        # Variables: [upper_free_pts, lower_free_pts]
-        add_point_bounds(2 * n_free)
-        
-    elif config.continuity == ContinuityMode.G1:
-        # Variables: [upper_free_pts, lower_free_pts, theta, s_upper, s_lower]
-        add_point_bounds(2 * n_free)
-        
-        # Tangent angle theta in [-pi, pi]
-        bounds.append((-math.pi, math.pi))
-        
-        # Tangent lengths (positive)
-        s_max = 3.0 * max(base_w, base_h)
-        bounds.append((0.0, s_max))  # s_upper
-        bounds.append((0.0, s_max))  # s_lower
-        
-    elif config.continuity == ContinuityMode.G2:
-        # Variables: [upper_free_pts, lower_free_pts, D1x, D1y, D2x, D2y, lambda, mu]
-        add_point_bounds(2 * n_free)
-        
-        # First derivative vector bounds
-        bounds.append((-3.0 * base_w, 3.0 * base_w))  # D1x
-        bounds.append((-3.0 * base_h, 3.0 * base_h))  # D1y
-        
-        # Second derivative vector bounds (larger range)
-        bounds.append((-10.0 * base_w, 10.0 * base_w))  # D2x
-        bounds.append((-10.0 * base_h, 10.0 * base_h))  # D2y
-        
-        # Reparameterization coefficients
-        bounds.append((0.05, 20.0))    # lambda > 0 (speed ratio)
-        bounds.append((-100.0, 100.0))  # mu
-        
-    else:  # G3
-        # Variables: [upper/lower_free_pts, D1, D2, D3, lambda, mu, nu]
-        add_point_bounds(2 * n_free)
-        
-        # Derivative vectors
-        bounds.append((-3.0 * base_w, 3.0 * base_w))    # D1x
-        bounds.append((-3.0 * base_h, 3.0 * base_h))    # D1y
-        bounds.append((-10.0 * base_w, 10.0 * base_w))  # D2x
-        bounds.append((-10.0 * base_h, 10.0 * base_h))  # D2y
-        bounds.append((-50.0 * base_w, 50.0 * base_w))  # D3x
-        bounds.append((-50.0 * base_h, 50.0 * base_h))  # D3y
-        
-        # Reparameterization coefficients
-        bounds.append((0.05, 20.0))       # lambda > 0
-        bounds.append((-100.0, 100.0))    # mu
-        bounds.append((-1000.0, 1000.0))  # nu
+    # Compute free control points per section
+    def get_n_free_for_section(section_idx: int) -> int:
+        if num_sections == 1:
+            return n_ctrl - 2  # Just endpoints
+        elif section_idx == 0 or section_idx == num_sections - 1:
+            # End sections: 1 endpoint + n_free + n_constrained junction CPs
+            return max(0, n_ctrl - 1 - n_constrained)
+        else:
+            # Interior: junction both sides (shared points)
+            return max(0, n_ctrl - 2 * n_constrained + 1)
+    
+    # Add bounds for free control points in all sections
+    for section_idx in range(num_sections):
+        n_free = get_n_free_for_section(section_idx)
+        add_point_bounds(n_free)
+    
+    # Add bounds for junction parameters (n-1 junctions for n sections)
+    num_junctions = max(0, num_sections - 1)
+    
+    for _junction_idx in range(num_junctions):
+        if mode == ContinuityMode.G0:
+            # No extra parameters for G0
+            pass
+            
+        elif mode == ContinuityMode.G1:
+            # theta (tangent angle), s_before, s_after
+            bounds.append((-math.pi, math.pi))  # theta
+            s_max = 3.0 * max(base_w, base_h)
+            bounds.append((0.0, s_max))  # s_before
+            bounds.append((0.0, s_max))  # s_after
+            
+        elif mode == ContinuityMode.G2:
+            # D1x, D1y, D2x, D2y, lambda, mu
+            bounds.append((-3.0 * base_w, 3.0 * base_w))    # D1x
+            bounds.append((-3.0 * base_h, 3.0 * base_h))    # D1y
+            bounds.append((-10.0 * base_w, 10.0 * base_w))  # D2x
+            bounds.append((-10.0 * base_h, 10.0 * base_h))  # D2y
+            bounds.append((0.05, 20.0))     # lambda > 0
+            bounds.append((-100.0, 100.0))  # mu
+            
+        else:  # G3
+            # D1, D2, D3, lambda, mu, nu
+            bounds.append((-3.0 * base_w, 3.0 * base_w))      # D1x
+            bounds.append((-3.0 * base_h, 3.0 * base_h))      # D1y
+            bounds.append((-10.0 * base_w, 10.0 * base_w))    # D2x
+            bounds.append((-10.0 * base_h, 10.0 * base_h))    # D2y
+            bounds.append((-50.0 * base_w, 50.0 * base_w))    # D3x
+            bounds.append((-50.0 * base_h, 50.0 * base_h))    # D3y
+            bounds.append((0.05, 20.0))        # lambda > 0
+            bounds.append((-100.0, 100.0))     # mu
+            bounds.append((-1000.0, 1000.0))   # nu
     
     # Optional LE position variables (appended at end)
-    if optimize_le_position:
+    if optimize_le_position and num_sections >= 2:
         # Allow LE to move within a small range around origin
         le_range = 0.02  # ±2% of chord
         bounds.append((-le_range, le_range))  # LE x
