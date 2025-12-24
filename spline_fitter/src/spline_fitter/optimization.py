@@ -1140,71 +1140,60 @@ def _solve_coupled_sections_lsq(
         # For B-splines, the second derivative relates to second differences of control points:
         # C'' ∝ (P[i+2] - 2*P[i+1] + P[i]) / Δu²
         #
-        # We enforce: ΔΔP_after = λ² * ΔΔP_before + μ * ΔP_before
-        # where ΔΔP = P[i+2] - 2*P[i+1] + P[i] and ΔP = P[i+1] - P[i]
+        # True G2 (geometric) continuity requires matching curvature magnitude:
+        #   κ = |C' × C''| / |C'|³
+        # This is nonlinear in control points.
         #
-        # With λ and μ as free scalars, this is nonlinear. For LSQ we make λ=1 (C2)
-        # or estimate λ from data and fix it.
+        # For LSQ, we use C2 (parametric) continuity: C''_before = C''_after
+        # which translates to matching second differences of control points.
+        # This is a good approximation when tangent magnitudes are similar.
         
         if mode in (ContinuityMode.G2, ContinuityMode.G3):
             if n_ctrl >= 3:
+                idx_nm1_j = ctrl_offset_j + n_ctrl - 2
                 idx_nm2_j = ctrl_offset_j + n_ctrl - 3
+                idx_1_j1 = ctrl_offset_j1 + 1
                 idx_2_j1 = ctrl_offset_j1 + 2
                 
-                # Estimate reparameterization ratio λ from tangent magnitudes in data
-                # λ = |tangent_after| / |tangent_before|
-                norm_before = np.linalg.norm(t_before) if 't_before' in dir() else 1.0
-                norm_after = np.linalg.norm(t_after) if 't_after' in dir() else 1.0
-                if norm_before > 1e-10:
-                    lam = norm_after / norm_before
-                else:
-                    lam = 1.0
-                
-                # G2 constraint: ΔΔP_after = λ² * ΔΔP_before
-                # (P_{j+1}[2] - 2*P_{j+1}[1] + P_{j+1}[0]) = λ² * (P_j[-1] - 2*P_j[-2] + P_j[-3])
-                # Rearranged: -λ²*P_j[-1] + 2λ²*P_j[-2] - λ²*P_j[-3] + P_{j+1}[2] - 2*P_{j+1}[1] + P_{j+1}[0] = 0
-                
-                lam_sq = lam * lam
+                # C2 constraint: ΔΔP_before = ΔΔP_after
+                # (P_j[-1] - 2*P_j[-2] + P_j[-3]) = (P_{j+1}[2] - 2*P_{j+1}[1] + P_{j+1}[0])
                 
                 row = np.zeros(total_ctrl)
-                row[idx_end_j] = -lam_sq
-                row[idx_nm1_j] = 2.0 * lam_sq
-                row[idx_nm2_j] = -lam_sq
-                row[idx_2_j1] = 1.0
-                row[idx_1_j1] = -2.0
-                row[idx_start_j1] = 1.0
+                row[idx_end_j] = 1.0
+                row[idx_nm1_j] = -2.0
+                row[idx_nm2_j] = 1.0
+                row[idx_2_j1] = -1.0
+                row[idx_1_j1] = 2.0
+                row[idx_start_j1] = -1.0
                 C_rows.append(row)
                 c_x.append(0.0)
                 c_y.append(0.0)
         
-        # G3 continuity (third derivative)
-        # G3 requires: C'''_after = λ³ * C'''_before + 3λμ * C''_before + ν * C'_before
+        # C3 continuity (third derivative matching)
         # For B-splines: C''' ∝ ΔΔΔP = P[i+3] - 3*P[i+2] + 3*P[i+1] - P[i]
-        #
-        # With μ, ν as additional free scalars from G2, this is complex.
-        # Simplified G3 (assuming μ=0): ΔΔΔP_after = λ³ * ΔΔΔP_before
         
         if mode == ContinuityMode.G3:
             if n_ctrl >= 4:
+                idx_nm1_j = ctrl_offset_j + n_ctrl - 2
+                idx_nm2_j = ctrl_offset_j + n_ctrl - 3
                 idx_nm3_j = ctrl_offset_j + n_ctrl - 4
+                idx_1_j1 = ctrl_offset_j1 + 1
+                idx_2_j1 = ctrl_offset_j1 + 2
                 idx_3_j1 = ctrl_offset_j1 + 3
                 
-                # Get λ from G2 block above (already computed)
-                lam_cubed = lam * lam * lam if 'lam' in dir() else 1.0
-                
-                # G3 constraint: ΔΔΔP_after = λ³ * ΔΔΔP_before
-                # (P_{j+1}[3] - 3*P_{j+1}[2] + 3*P_{j+1}[1] - P_{j+1}[0]) 
-                #   = λ³ * (P_j[-1] - 3*P_j[-2] + 3*P_j[-3] - P_j[-4])
+                # C3 constraint: ΔΔΔP_before = ΔΔΔP_after
+                # (P_j[-1] - 3*P_j[-2] + 3*P_j[-3] - P_j[-4]) = 
+                #   (P_{j+1}[3] - 3*P_{j+1}[2] + 3*P_{j+1}[1] - P_{j+1}[0])
                 
                 row = np.zeros(total_ctrl)
-                row[idx_end_j] = -lam_cubed
-                row[idx_nm1_j] = 3.0 * lam_cubed
-                row[idx_nm2_j] = -3.0 * lam_cubed
-                row[idx_nm3_j] = lam_cubed
-                row[idx_3_j1] = 1.0
-                row[idx_2_j1] = -3.0
-                row[idx_1_j1] = 3.0
-                row[idx_start_j1] = -1.0
+                row[idx_end_j] = 1.0
+                row[idx_nm1_j] = -3.0
+                row[idx_nm2_j] = 3.0
+                row[idx_nm3_j] = -1.0
+                row[idx_3_j1] = -1.0
+                row[idx_2_j1] = 3.0
+                row[idx_1_j1] = -3.0
+                row[idx_start_j1] = 1.0
                 C_rows.append(row)
                 c_x.append(0.0)
                 c_y.append(0.0)
