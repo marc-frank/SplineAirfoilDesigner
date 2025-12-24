@@ -458,6 +458,24 @@ class SplineFitterWindow(QMainWindow):
         self._spin_maxiter.setVisible(not is_algebraic)
         self._lbl_smoothing.setVisible(is_algebraic)
         self._spin_smoothing.setVisible(is_algebraic)
+        
+        # Continuity type only applies to optimizer-based methods
+        # Constrained LSQ is inherently parametric (exact derivative matching)
+        self._combo_cont_type.setEnabled(not is_algebraic)
+        if is_algebraic:
+            # Force parametric for LSQ and show explanation
+            self._combo_cont_type.setCurrentIndex(0)  # Parametric
+            self._combo_cont_type.setToolTip(
+                "Constrained LSQ always uses parametric (C) continuity.\n"
+                "The algebraic method enforces exact derivative matching.\n"
+                "Use an optimizer-based method for geometric (G) continuity."
+            )
+        else:
+            # Restore normal tooltip
+            self._combo_cont_type.setToolTip(
+                self._combo_cont_type.currentData().tooltip 
+                if self._combo_cont_type.currentData() else ""
+            )
     
     def _build_display_group(self) -> QGroupBox:
         """Build the display options group."""
@@ -658,6 +676,9 @@ class SplineFitterWindow(QMainWindow):
         
         # Settings persistence
         self._spin_bbox.valueChanged.connect(self._save_settings)
+        
+        # Initialize optimizer-dependent UI state
+        self._on_optimizer_changed(self._combo_opt.currentIndex())
     
     # -------------------------------------------------------------------------
     # Settings Persistence
