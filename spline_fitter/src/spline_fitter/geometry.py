@@ -25,6 +25,7 @@ from .models import (
     BoundingBox,
     SplineConfig,
     ContinuityMode,
+    ContinuityType,
     Bounds,
 )
 
@@ -447,6 +448,8 @@ def compute_optimization_bounds(
     
     # Add bounds for junction parameters (n-1 junctions for n sections)
     num_junctions = max(0, num_sections - 1)
+    cont_type = config.continuity_type
+    is_parametric = (cont_type == ContinuityType.PARAMETRIC)
     
     for _junction_idx in range(num_junctions):
         if mode == ContinuityMode.G0:
@@ -454,32 +457,41 @@ def compute_optimization_bounds(
             pass
             
         elif mode == ContinuityMode.G1:
-            # theta (tangent angle), s_before, s_after
-            bounds.append((-math.pi, math.pi))  # theta
-            s_max = 3.0 * max(base_w, base_h)
-            bounds.append((0.0, s_max))  # s_before
-            bounds.append((0.0, s_max))  # s_after
+            if is_parametric:
+                # Parametric G1: D1x, D1y (same derivative both sides)
+                bounds.append((-3.0 * base_w, 3.0 * base_w))  # D1x
+                bounds.append((-3.0 * base_h, 3.0 * base_h))  # D1y
+            else:
+                # Geometric G1: theta (tangent angle), s_before, s_after
+                bounds.append((-math.pi, math.pi))  # theta
+                s_max = 3.0 * max(base_w, base_h)
+                bounds.append((0.0, s_max))  # s_before
+                bounds.append((0.0, s_max))  # s_after
             
         elif mode == ContinuityMode.G2:
-            # D1x, D1y, D2x, D2y, lambda, mu
+            # D1x, D1y, D2x, D2y (always needed)
             bounds.append((-3.0 * base_w, 3.0 * base_w))    # D1x
             bounds.append((-3.0 * base_h, 3.0 * base_h))    # D1y
             bounds.append((-10.0 * base_w, 10.0 * base_w))  # D2x
             bounds.append((-10.0 * base_h, 10.0 * base_h))  # D2y
-            bounds.append((0.05, 20.0))     # lambda > 0
-            bounds.append((-100.0, 100.0))  # mu
+            if not is_parametric:
+                # Geometric G2: add lambda, mu for reparameterization
+                bounds.append((0.05, 20.0))     # lambda > 0
+                bounds.append((-100.0, 100.0))  # mu
             
         else:  # G3
-            # D1, D2, D3, lambda, mu, nu
+            # D1, D2, D3 (always needed)
             bounds.append((-3.0 * base_w, 3.0 * base_w))      # D1x
             bounds.append((-3.0 * base_h, 3.0 * base_h))      # D1y
             bounds.append((-10.0 * base_w, 10.0 * base_w))    # D2x
             bounds.append((-10.0 * base_h, 10.0 * base_h))    # D2y
             bounds.append((-50.0 * base_w, 50.0 * base_w))    # D3x
             bounds.append((-50.0 * base_h, 50.0 * base_h))    # D3y
-            bounds.append((0.05, 20.0))        # lambda > 0
-            bounds.append((-100.0, 100.0))     # mu
-            bounds.append((-1000.0, 1000.0))   # nu
+            if not is_parametric:
+                # Geometric G3: add lambda, mu, nu for reparameterization
+                bounds.append((0.05, 20.0))        # lambda > 0
+                bounds.append((-100.0, 100.0))     # mu
+                bounds.append((-1000.0, 1000.0))   # nu
     
     # Optional LE position variables (appended at end)
     if optimize_le_position and num_sections >= 2:

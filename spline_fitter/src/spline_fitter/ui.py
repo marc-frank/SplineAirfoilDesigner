@@ -51,6 +51,7 @@ from .models import (
     FairnessWeights,
     FitResult,
     ContinuityMode,
+    ContinuityType,
     OptimizerType,
     ErrorMetric,
     Point2D,
@@ -344,14 +345,29 @@ class SplineFitterWindow(QMainWindow):
         )
         form.addRow("Sections:", self._spin_sections)
         
-        # Continuity mode
+        # Continuity type (Parametric vs Geometric)
+        self._combo_cont_type = QComboBox()
+        for idx, cont_type in enumerate(ContinuityType):
+            self._combo_cont_type.addItem(cont_type.display_name, userData=cont_type)
+            self._combo_cont_type.setItemData(idx, cont_type.tooltip, Qt.ItemDataRole.ToolTipRole)
+        self._combo_cont_type.setCurrentIndex(1)  # Geometric default
+        form.addRow("Continuity type:", self._combo_cont_type)
+        
+        # Continuity level
         self._combo_cont = QComboBox()
-        self._combo_cont.addItem("G0 (position)", userData=ContinuityMode.G0)
-        self._combo_cont.addItem("G1 (tangent)", userData=ContinuityMode.G1)
-        self._combo_cont.addItem("G2 (curvature)", userData=ContinuityMode.G2)
-        self._combo_cont.addItem("G3 (curvature rate)", userData=ContinuityMode.G3)
-        self._combo_cont.setCurrentIndex(1)  # G1 default
-        form.addRow("LE continuity:", self._combo_cont)
+        self._combo_cont.addItem("0 - Position", userData=ContinuityMode.G0)
+        self._combo_cont.addItem("1 - Tangent", userData=ContinuityMode.G1)
+        self._combo_cont.addItem("2 - Curvature", userData=ContinuityMode.G2)
+        self._combo_cont.addItem("3 - Curvature rate", userData=ContinuityMode.G3)
+        self._combo_cont.setCurrentIndex(1)  # Level 1 (tangent) default
+        self._combo_cont.setToolTip(
+            "Continuity level at leading edge junction:\n"
+            "0 = Position only (curves meet but may have corner)\n"
+            "1 = Tangent (smooth direction, no cusp)\n"
+            "2 = Curvature (matching curvature at junction)\n"
+            "3 = Curvature rate (smoothest possible connection)"
+        )
+        form.addRow("Continuity level:", self._combo_cont)
         
         # Optimize LE position checkbox
         self._check_optimize_le = QCheckBox()
@@ -674,6 +690,7 @@ class SplineFitterWindow(QMainWindow):
             num_control_points=self._spin_ctrl.value(),
             num_sections=self._spin_sections.value(),
             continuity=self._combo_cont.currentData(),
+            continuity_type=self._combo_cont_type.currentData(),
             bbox_scale=self._spin_bbox.value(),
         )
     
@@ -1348,7 +1365,10 @@ class SplineFitterWindow(QMainWindow):
         # Show setup message
         n_ctrl = config.num_control_points
         degree = config.degree
-        mode = config.continuity.name
+        # Format continuity as "C1" or "G1" based on type
+        cont_prefix = "C" if config.continuity_type == ContinuityType.PARAMETRIC else "G"
+        cont_level = config.continuity.name[1]  # Extract the number from "G0", "G1", etc.
+        mode = f"{cont_prefix}{cont_level}"
         self.statusBar().showMessage(
             f"Preparing {n_ctrl} control points, degree {degree}, {mode} continuity..."
         )
@@ -1521,7 +1541,9 @@ class SplineFitterWindow(QMainWindow):
                 self._set_loss_curve_data()
             
             # Save log
-            extra_info = f"mode={config.continuity.name}, degree={config.degree}"
+            cont_prefix = "C" if config.continuity_type == ContinuityType.PARAMETRIC else "G"
+            cont_level = config.continuity.name[1]
+            extra_info = f"mode={cont_prefix}{cont_level}, degree={config.degree}"
             log_path = error_logger.save(
                 optimizer_key=opt_config.optimizer.value,
                 extra_info=extra_info,
