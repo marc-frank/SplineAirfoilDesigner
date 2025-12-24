@@ -1066,80 +1066,273 @@ def _solve_coupled_sections_lsq(
             c_x.append(junction_pt[0])
             c_y.append(junction_pt[1])
         
-        # Tangent continuity for G1+
+        # Tangent continuity for G1+ (collinearity constraint with FREE magnitudes)
+        # Instead of prescribing tangent lengths, we enforce collinearity:
+        # (P_j[-1] - P_j[-2]) × (P_{j+1}[1] - P_{j+1}[0]) = 0
+        # This is a cross-product = 0 constraint, which is nonlinear in general.
+        # For LSQ, we linearize by enforcing both tangent vectors are parallel to
+        # the average tangent direction from the data, but magnitudes are FREE.
+        #
+        # We use a perpendicular constraint: tangent · t_perp = 0
+        # where t_perp is perpendicular to the desired tangent direction.
+        # This is a SINGLE scalar constraint per tangent vector that leaves magnitude free.
+        
         if mode in (ContinuityMode.G1, ContinuityMode.G2, ContinuityMode.G3):
             # Get tangent direction from data
             t_before = np.array(sections[j][-1]) - np.array(sections[j][-2])
             t_after = np.array(sections[j+1][1]) - np.array(sections[j+1][0])
             
-            # Average tangent direction
-            t_avg = t_before / (np.linalg.norm(t_before) + 1e-10) + t_after / (np.linalg.norm(t_after) + 1e-10)
+            # Average tangent direction (normalized)
+            norm_before = np.linalg.norm(t_before)
+            norm_after = np.linalg.norm(t_after)
+            if norm_before > 1e-10 and norm_after > 1e-10:
+                t_avg = t_before / norm_before + t_after / norm_after
+            elif norm_before > 1e-10:
+                t_avg = t_before / norm_before
+            else:
+                t_avg = t_after / norm_after
+            
             t_norm = np.linalg.norm(t_avg)
             if t_norm > 1e-10:
                 t_dir = t_avg / t_norm
             else:
-                t_dir = t_before / (np.linalg.norm(t_before) + 1e-10)
+                t_dir = np.array([1.0, 0.0])  # Fallback
             
-            # Perpendicular direction for constraint
+            # Perpendicular direction
             t_perp = np.array([-t_dir[1], t_dir[0]])
             
-            # Constraint: (P_j[-1] - P_j[-2]) perpendicular to t_perp = 0
-            # i.e., tangent vector lies along t_dir
-            # For x: t_perp[0] * (P_j[-1].x - P_j[-2].x) + t_perp[1] * (P_j[-1].y - P_j[-2].y) = 0
-            # This is a coupled x-y constraint, handle via combined system
-            
-            # Indices for P_j[-2] and P_j[-1]
+            # Indices for control points
             idx_nm1_j = ctrl_offset_j + n_ctrl - 2
-            
-            # Constraint on section j's tangent
-            row = np.zeros(total_ctrl)
-            row[idx_end_j] = 1.0
-            row[idx_nm1_j] = -1.0
-            C_rows.append(row)
-            # RHS: this should be s * t_dir for some s > 0
-            # We'll use the data-derived length as target
-            s_before = np.linalg.norm(t_before)
-            c_x.append(s_before * t_dir[0])
-            c_y.append(s_before * t_dir[1])
-            
-            # Constraint on section j+1's tangent
             idx_1_j1 = ctrl_offset_j1 + 1
             
-            row = np.zeros(total_ctrl)
-            row[idx_1_j1] = 1.0
-            row[idx_start_j1] = -1.0
-            C_rows.append(row)
-            s_after = np.linalg.norm(t_after)
-            c_x.append(s_after * t_dir[0])
-            c_y.append(s_after * t_dir[1])
+            # G1 Constraint 1: (P_j[-1] - P_j[-2]) · t_perp = 0
+            # Expands to: t_perp[0]*(P[-1].x - P[-2].x) + t_perp[1]*(P[-1].y - P[-2].y) = 0
+            # This is a coupled x-y constraint. We need to solve a combined system.
+            # For now, we'll add it to the constraint matrix as a MIXED constraint.
+            # Mixed constraint row: [... t_perp[0] ... -t_perp[0] ... | ... t_perp[1] ... -t_perp[1] ...]
+            # We store these separately and build a combined system later.
+            
+            # For the standard KKT approach with separate x,y solves, we can't directly
+            # enforce this mixed constraint. Instead, we use the constraint:
+            # The control point edge P[-1]-P[-2] is collinear with edge P[1]-P[0].
+            # Enforce: (P_j[-1] - P_j[-2]) = λ * (P_{j+1}[1] - P_{j+1}[0]) for some λ > 0
+            # This gives: P_j[-1] - P_j[-2] - λ*(P_{j+1}[1] - P_{j+1}[0]) = 0
+            # 
+            # We linearize by eliminating λ using the cross product constraint:
+            # (P_j[-1] - P_j[-2]) × (P_{j+1}[1] - P_{j+1}[0]) = 0
+            # Which is: (P_j[-1].x - P_j[-2].x)*(P_{j+1}[1].y - P_{j+1}[0].y) 
+            #         - (P_j[-1].y - P_j[-2].y)*(P_{j+1}[1].x - P_{j+1}[0].x) = 0
+            #
+            # This is bilinear in x and y, so we can't solve it with separate x,y LSQ.
+            # 
+            # SOLUTION: Build a combined x-y system with 2*total_ctrl unknowns.
+            # We'll handle this in a combined solve below. For now, mark that we need it.
+            pass  # Combined constraints handled below
         
         # Curvature continuity for G2+
+        # True G2 geometric continuity requires matching curvature MAGNITUDE.
+        # For a parametric curve C(u), curvature κ = |C' × C''| / |C'|³
+        # 
+        # At a junction with reparameterization ratio λ = |C'_after| / |C'_before|,
+        # G2 requires: C''_after = λ² * C''_before + μ * C'_before
+        # where μ is a free scalar (accounts for curvature derivative discontinuity).
+        #
+        # For B-splines, the second derivative relates to second differences of control points:
+        # C'' ∝ (P[i+2] - 2*P[i+1] + P[i]) / Δu²
+        #
+        # We enforce: ΔΔP_after = λ² * ΔΔP_before + μ * ΔP_before
+        # where ΔΔP = P[i+2] - 2*P[i+1] + P[i] and ΔP = P[i+1] - P[i]
+        #
+        # With λ and μ as free scalars, this is nonlinear. For LSQ we make λ=1 (C2)
+        # or estimate λ from data and fix it.
+        
         if mode in (ContinuityMode.G2, ContinuityMode.G3):
-            # For B-splines, G2 means the second control point differences match (scaled)
-            # P_j[-1] - 2*P_j[-2] + P_j[-3] ∝ P_{j+1}[2] - 2*P_{j+1}[1] + P_{j+1}[0]
-            
             if n_ctrl >= 3:
                 idx_nm2_j = ctrl_offset_j + n_ctrl - 3
                 idx_2_j1 = ctrl_offset_j1 + 2
                 
-                # Second difference on section j side (approaching junction)
-                # Second difference on section j+1 side (leaving junction)
-                # For G2, these should be equal (or scaled equal for geometric continuity)
+                # Estimate reparameterization ratio λ from tangent magnitudes in data
+                # λ = |tangent_after| / |tangent_before|
+                norm_before = np.linalg.norm(t_before) if 't_before' in dir() else 1.0
+                norm_after = np.linalg.norm(t_after) if 't_after' in dir() else 1.0
+                if norm_before > 1e-10:
+                    lam = norm_after / norm_before
+                else:
+                    lam = 1.0
                 
-                # Simplified constraint: match curvature direction
-                # (P_j[-1] - 2*P_j[-2] + P_j[-3]) = k * (P_{j+1}[2] - 2*P_{j+1}[1] + P_{j+1}[0])
-                # Using k=1 for now (C2 continuity)
+                # G2 constraint: ΔΔP_after = λ² * ΔΔP_before
+                # (P_{j+1}[2] - 2*P_{j+1}[1] + P_{j+1}[0]) = λ² * (P_j[-1] - 2*P_j[-2] + P_j[-3])
+                # Rearranged: -λ²*P_j[-1] + 2λ²*P_j[-2] - λ²*P_j[-3] + P_{j+1}[2] - 2*P_{j+1}[1] + P_{j+1}[0] = 0
+                
+                lam_sq = lam * lam
                 
                 row = np.zeros(total_ctrl)
-                row[idx_end_j] = 1.0
-                row[idx_nm1_j] = -2.0
-                row[idx_nm2_j] = 1.0
-                row[idx_2_j1] = -1.0
-                row[idx_1_j1] = 2.0
+                row[idx_end_j] = -lam_sq
+                row[idx_nm1_j] = 2.0 * lam_sq
+                row[idx_nm2_j] = -lam_sq
+                row[idx_2_j1] = 1.0
+                row[idx_1_j1] = -2.0
+                row[idx_start_j1] = 1.0
+                C_rows.append(row)
+                c_x.append(0.0)
+                c_y.append(0.0)
+        
+        # G3 continuity (third derivative)
+        # G3 requires: C'''_after = λ³ * C'''_before + 3λμ * C''_before + ν * C'_before
+        # For B-splines: C''' ∝ ΔΔΔP = P[i+3] - 3*P[i+2] + 3*P[i+1] - P[i]
+        #
+        # With μ, ν as additional free scalars from G2, this is complex.
+        # Simplified G3 (assuming μ=0): ΔΔΔP_after = λ³ * ΔΔΔP_before
+        
+        if mode == ContinuityMode.G3:
+            if n_ctrl >= 4:
+                idx_nm3_j = ctrl_offset_j + n_ctrl - 4
+                idx_3_j1 = ctrl_offset_j1 + 3
+                
+                # Get λ from G2 block above (already computed)
+                lam_cubed = lam * lam * lam if 'lam' in dir() else 1.0
+                
+                # G3 constraint: ΔΔΔP_after = λ³ * ΔΔΔP_before
+                # (P_{j+1}[3] - 3*P_{j+1}[2] + 3*P_{j+1}[1] - P_{j+1}[0]) 
+                #   = λ³ * (P_j[-1] - 3*P_j[-2] + 3*P_j[-3] - P_j[-4])
+                
+                row = np.zeros(total_ctrl)
+                row[idx_end_j] = -lam_cubed
+                row[idx_nm1_j] = 3.0 * lam_cubed
+                row[idx_nm2_j] = -3.0 * lam_cubed
+                row[idx_nm3_j] = lam_cubed
+                row[idx_3_j1] = 1.0
+                row[idx_2_j1] = -3.0
+                row[idx_1_j1] = 3.0
                 row[idx_start_j1] = -1.0
                 C_rows.append(row)
                 c_x.append(0.0)
                 c_y.append(0.0)
+    
+    # ========================================================================
+    # For G1+ we need a combined x-y system to enforce collinearity constraint
+    # (cross product = 0), since it couples x and y coordinates.
+    # ========================================================================
+    needs_combined_system = mode in (ContinuityMode.G1, ContinuityMode.G2, ContinuityMode.G3)
+    
+    if needs_combined_system:
+        # Build combined system with variables [P_x; P_y] of size 2*total_ctrl
+        # Constraint matrix C_combined, RHS c_combined
+        
+        C_combined_rows = []
+        c_combined = []
+        
+        # Add existing constraints (they apply to x and y separately)
+        for i, row in enumerate(C_rows):
+            # x constraint: row applied to x variables
+            row_x = np.zeros(2 * total_ctrl)
+            row_x[:total_ctrl] = row
+            C_combined_rows.append(row_x)
+            c_combined.append(c_x[i])
+            
+            # y constraint: row applied to y variables  
+            row_y = np.zeros(2 * total_ctrl)
+            row_y[total_ctrl:] = row
+            C_combined_rows.append(row_y)
+            c_combined.append(c_y[i])
+        
+        # Add collinearity constraints for each junction (G1+)
+        for j in range(num_sections - 1):
+            ctrl_offset_j = j * n_ctrl
+            ctrl_offset_j1 = (j + 1) * n_ctrl
+            
+            idx_end_j = ctrl_offset_j + n_ctrl - 1
+            idx_nm1_j = ctrl_offset_j + n_ctrl - 2
+            idx_start_j1 = ctrl_offset_j1
+            idx_1_j1 = ctrl_offset_j1 + 1
+            
+            # Cross product constraint:
+            # (P_j[-1].x - P_j[-2].x) * (P_{j+1}[1].y - P_{j+1}[0].y)
+            # - (P_j[-1].y - P_j[-2].y) * (P_{j+1}[1].x - P_{j+1}[0].x) = 0
+            #
+            # This is bilinear: Δx_before * Δy_after - Δy_before * Δx_after = 0
+            # 
+            # To linearize, we fix the "after" tangent direction from data and constrain
+            # the "before" tangent to be parallel. This gives a LINEAR constraint.
+            # Then we also constrain "after" tangent to the same direction.
+            #
+            # Alternative: Use the homogeneous form with a shared direction variable.
+            # Here we use the averaged direction from data.
+            
+            t_before = np.array(sections[j][-1]) - np.array(sections[j][-2])
+            t_after = np.array(sections[j+1][1]) - np.array(sections[j+1][0])
+            
+            norm_before = np.linalg.norm(t_before)
+            norm_after = np.linalg.norm(t_after)
+            if norm_before > 1e-10 and norm_after > 1e-10:
+                t_avg = t_before / norm_before + t_after / norm_after
+            elif norm_before > 1e-10:
+                t_avg = t_before
+            else:
+                t_avg = t_after
+            
+            t_norm = np.linalg.norm(t_avg)
+            if t_norm > 1e-10:
+                t_dir = t_avg / t_norm
+            else:
+                t_dir = np.array([1.0, 0.0])
+            
+            # Perpendicular direction
+            t_perp = np.array([-t_dir[1], t_dir[0]])
+            
+            # Constraint 1: (P_j[-1] - P_j[-2]) · t_perp = 0
+            # t_perp[0] * (P[-1].x - P[-2].x) + t_perp[1] * (P[-1].y - P[-2].y) = 0
+            row = np.zeros(2 * total_ctrl)
+            row[idx_end_j] = t_perp[0]      # x component
+            row[idx_nm1_j] = -t_perp[0]
+            row[total_ctrl + idx_end_j] = t_perp[1]  # y component
+            row[total_ctrl + idx_nm1_j] = -t_perp[1]
+            C_combined_rows.append(row)
+            c_combined.append(0.0)
+            
+            # Constraint 2: (P_{j+1}[1] - P_{j+1}[0]) · t_perp = 0
+            row = np.zeros(2 * total_ctrl)
+            row[idx_1_j1] = t_perp[0]       # x component
+            row[idx_start_j1] = -t_perp[0]
+            row[total_ctrl + idx_1_j1] = t_perp[1]   # y component
+            row[total_ctrl + idx_start_j1] = -t_perp[1]
+            C_combined_rows.append(row)
+            c_combined.append(0.0)
+        
+        # Build combined basis matrix (block diagonal for x and y)
+        N_combined = np.zeros((2 * total_pts, 2 * total_ctrl))
+        N_combined[:total_pts, :total_ctrl] = N_full  # x part
+        N_combined[total_pts:, total_ctrl:] = N_full  # y part
+        
+        # Combined data vector
+        all_data = np.concatenate([all_pts[:, 0], all_pts[:, 1]])
+        
+        # Build KKT system
+        C_comb = np.array(C_combined_rows)
+        c_comb = np.array(c_combined)
+        n_c_comb = len(c_combined)
+        
+        NtN_comb = N_combined.T @ N_combined + 1e-10 * np.eye(2 * total_ctrl)
+        
+        KKT = np.zeros((2 * total_ctrl + n_c_comb, 2 * total_ctrl + n_c_comb))
+        KKT[:2*total_ctrl, :2*total_ctrl] = NtN_comb
+        KKT[:2*total_ctrl, 2*total_ctrl:] = C_comb.T
+        KKT[2*total_ctrl:, :2*total_ctrl] = C_comb
+        
+        rhs = np.concatenate([N_combined.T @ all_data, c_comb])
+        
+        sol = solve(KKT, rhs)
+        
+        # Extract control points per section
+        section_control_points = []
+        for section_idx in range(num_sections):
+            ctrl_offset = section_idx * n_ctrl
+            ctrl_x = sol[ctrl_offset:ctrl_offset + n_ctrl]
+            ctrl_y = sol[total_ctrl + ctrl_offset:total_ctrl + ctrl_offset + n_ctrl]
+            ctrl_pts = [(float(ctrl_x[i]), float(ctrl_y[i])) for i in range(n_ctrl)]
+            section_control_points.append(ctrl_pts)
+        
+        return section_control_points
     
     # Convert to arrays
     C = np.array(C_rows)
