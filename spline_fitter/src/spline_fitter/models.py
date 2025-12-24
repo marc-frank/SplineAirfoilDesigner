@@ -135,9 +135,7 @@ class OptimizerType(Enum):
     DA = "da"
     BH = "bh"
     
-    # Algebraic (non-iterative) methods - requires scipy >= 1.15.0
-    SPLPREP_AUTO = "splprep-auto"
-    SPLPREP_FIXED = "splprep-fixed"
+    # Algebraic (non-iterative) method
     CONSTRAINED_LSQ = "constrained-lsq"
     
     @property
@@ -148,8 +146,7 @@ class OptimizerType(Enum):
     @property
     def is_algebraic(self) -> bool:
         """Return True if this is an algebraic (non-iterative) method."""
-        return self in (OptimizerType.SPLPREP_AUTO, OptimizerType.SPLPREP_FIXED,
-                        OptimizerType.CONSTRAINED_LSQ)
+        return self == OptimizerType.CONSTRAINED_LSQ
     
     @property
     def display_name(self) -> str:
@@ -171,8 +168,6 @@ class OptimizerType(Enum):
             OptimizerType.DA: "Dual Annealing (global)",
             OptimizerType.BH: "Basin-hopping (global)",
             # Algebraic
-            OptimizerType.SPLPREP_AUTO: "Algebraic splprep (auto CPs)",
-            OptimizerType.SPLPREP_FIXED: "Algebraic splprep (fixed CPs)",
             OptimizerType.CONSTRAINED_LSQ: "Constrained LSQ (algebraic)",
         }
         return names.get(self, self.value)
@@ -239,21 +234,7 @@ class OptimizerType(Enum):
                 "Local optimizer with random restarts. Slow.\n"
                 "Use only if local optimizers fail."
             ),
-            # Algebraic methods
-            OptimizerType.SPLPREP_AUTO: (
-                "Direct least-squares B-spline fitting (scipy make_splprep).\n"
-                "Non-iterative: computes control points algebraically.\n"
-                "Auto-determines number of control points via smoothing.\n"
-                "Very fast. G0 continuity only at junctions.\n"
-                "Requires scipy >= 1.15.0."
-            ),
-            OptimizerType.SPLPREP_FIXED: (
-                "Direct least-squares B-spline fitting (scipy make_lsq_spline).\n"
-                "Non-iterative: computes control points algebraically.\n"
-                "Uses the configured number of control points.\n"
-                "Very fast. G0 continuity only at junctions.\n"
-                "Requires scipy >= 1.15.0."
-            ),
+            # Algebraic method
             OptimizerType.CONSTRAINED_LSQ: (
                 "Constrained Least-Squares B-spline fitting.\n"
                 "Non-iterative: algebraically optimal control points.\n"
