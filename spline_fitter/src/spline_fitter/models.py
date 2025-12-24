@@ -138,6 +138,7 @@ class OptimizerType(Enum):
     # Algebraic (non-iterative) methods - requires scipy >= 1.15.0
     SPLPREP_AUTO = "splprep-auto"
     SPLPREP_FIXED = "splprep-fixed"
+    CONSTRAINED_LSQ = "constrained-lsq"
     
     @property
     def is_global(self) -> bool:
@@ -147,7 +148,8 @@ class OptimizerType(Enum):
     @property
     def is_algebraic(self) -> bool:
         """Return True if this is an algebraic (non-iterative) method."""
-        return self in (OptimizerType.SPLPREP_AUTO, OptimizerType.SPLPREP_FIXED)
+        return self in (OptimizerType.SPLPREP_AUTO, OptimizerType.SPLPREP_FIXED,
+                        OptimizerType.CONSTRAINED_LSQ)
     
     @property
     def display_name(self) -> str:
@@ -171,6 +173,7 @@ class OptimizerType(Enum):
             # Algebraic
             OptimizerType.SPLPREP_AUTO: "Algebraic splprep (auto CPs)",
             OptimizerType.SPLPREP_FIXED: "Algebraic splprep (fixed CPs)",
+            OptimizerType.CONSTRAINED_LSQ: "Constrained LSQ (algebraic)",
         }
         return names.get(self, self.value)
     
@@ -250,6 +253,13 @@ class OptimizerType(Enum):
                 "Uses the configured number of control points.\n"
                 "Very fast. G0 continuity only at junctions.\n"
                 "Requires scipy >= 1.15.0."
+            ),
+            OptimizerType.CONSTRAINED_LSQ: (
+                "Constrained Least-Squares B-spline fitting.\n"
+                "Non-iterative: algebraically optimal control points.\n"
+                "Fixed TE endpoints, configurable continuity (G0-G2).\n"
+                "Junction positions fixed or free via 'Optimize junctions' checkbox.\n"
+                "Very fast with proper constraint enforcement."
             ),
         }
         return tooltips.get(self, "")

@@ -1013,6 +1013,342 @@ def run_algebraic_fit(
 
 
 # =============================================================================
+# Constrained Least-Squares Spline Fitting
+# =============================================================================
+
+def run_constrained_lsq_fit(
+    config: SplineConfig,
+    opt_config: OptimizationConfig,
+    airfoil: AirfoilData,
+) -> Tuple[List[PointList], float]:
+    """
+    Fit splines using constrained least-squares.
+    
+    Solves for control points that:
+    1. Minimize least-squares fitting error
+    2. Fix TE endpoints (first CP of first section, last CP of last section)
+    3. Satisfy continuity constraints at junctions (G0/G1/G2)
+    
+    Junction positions can be either:
+    - Fixed to data points (optimize_le_position=False)
+    - Free to optimize (optimize_le_position=True)
+    
+    Args:
+        config: Spline configuration
+        opt_config: Optimization configuration  
+        airfoil: Airfoil data with sections
+        
+    Returns:
+        Tuple of (section_control_points, final_error)
+    """
+    from scipy.interpolate import BSpline as ScipyBSpline
+    from scipy.linalg import solve
+    
+    sections = [list(sec) for sec in airfoil.sections]
+    degree = config.degree
+    n_ctrl = config.num_control_points
+    mode = config.continuity
+    num_sections = len(sections)
+    free_junctions = opt_config.optimize_le_position
+    
+    # Create knot vector (same for all sections)
+    knots = create_open_uniform_knots(degree, n_ctrl)
+    
+    # Precompute basis functions for each section
+    section_data = []
+    for section_idx, section in enumerate(sections):
+        pts = np.array(section, dtype=np.float64)
+        n_pts = len(pts)
+        
+        # Arc-length parameterization
+        t_params = compute_arc_length_parameters(section)
+        u = np.array(t_params, dtype=np.float64)
+        
+        # Build basis matrix N[j,i] = N_i(u_j)
+        N = np.zeros((n_pts, n_ctrl))
+        for i in range(n_ctrl):
+            c = np.zeros(n_ctrl)
+            c[i] = 1.0
+            basis = ScipyBSpline(knots, c, degree)
+            N[:, i] = basis(u)
+        
+        section_data.append({
+            'pts': pts,
+            'u': u,
+            'N': N,
+            'n_pts': n_pts,
+        })
+    
+    # Solve based on number of sections
+    if num_sections == 1:
+        # Single section: just fix endpoints
+        section_control_points = _solve_single_section(
+            section_data[0], sections[0], n_ctrl
+        )
+    else:
+        # Multiple sections: coupled system with continuity
+        section_control_points = _solve_coupled_sections_lsq(
+            section_data, sections, config, knots, free_junctions
+        )
+    
+    # Compute final error
+    total_error = 0.0
+    total_points = 0
+    
+    for section_idx, (section, ctrl_pts) in enumerate(zip(sections, section_control_points)):
+        pts = np.array(section, dtype=np.float64)
+        N = section_data[section_idx]['N']
+        
+        # Predicted points
+        ctrl_arr = np.array(ctrl_pts)
+        pred_x = N @ ctrl_arr[:, 0]
+        pred_y = N @ ctrl_arr[:, 1]
+        
+        err = np.hypot(pred_x - pts[:, 0], pred_y - pts[:, 1])
+        total_error += float(np.sum(err))
+        total_points += len(pts)
+    
+    final_error = total_error / total_points if total_points > 0 else 0.0
+    
+    return section_control_points, final_error
+
+
+def _solve_single_section(
+    data: Dict[str, Any],
+    section: PointList,
+    n_ctrl: int,
+) -> List[PointList]:
+    """Solve single section with fixed endpoints."""
+    from scipy.linalg import solve
+    
+    pts = data['pts']
+    N = data['N']
+    
+    # Endpoint constraints: P[0] = pts[0], P[-1] = pts[-1]
+    C = np.zeros((2, n_ctrl))
+    C[0, 0] = 1.0
+    C[1, -1] = 1.0
+    
+    c_vals_x = np.array([pts[0, 0], pts[-1, 0]])
+    c_vals_y = np.array([pts[0, 1], pts[-1, 1]])
+    
+    # Build KKT system
+    NtN = N.T @ N + 1e-10 * np.eye(n_ctrl)
+    n_c = 2
+    
+    KKT = np.zeros((n_ctrl + n_c, n_ctrl + n_c))
+    KKT[:n_ctrl, :n_ctrl] = NtN
+    KKT[:n_ctrl, n_ctrl:] = C.T
+    KKT[n_ctrl:, :n_ctrl] = C
+    
+    rhs_x = np.concatenate([N.T @ pts[:, 0], c_vals_x])
+    rhs_y = np.concatenate([N.T @ pts[:, 1], c_vals_y])
+    
+    sol_x = solve(KKT, rhs_x)
+    sol_y = solve(KKT, rhs_y)
+    
+    ctrl_x = sol_x[:n_ctrl]
+    ctrl_y = sol_y[:n_ctrl]
+    
+    ctrl_pts = [(float(ctrl_x[i]), float(ctrl_y[i])) for i in range(n_ctrl)]
+    return [ctrl_pts]
+
+
+def _solve_coupled_sections_lsq(
+    section_data: List[Dict[str, Any]],
+    sections: List[PointList],
+    config: SplineConfig,
+    knots: np.ndarray,
+    free_junctions: bool,
+) -> List[PointList]:
+    """
+    Solve all sections as a coupled system with continuity constraints.
+    
+    Args:
+        section_data: Precomputed basis matrices and data for each section
+        sections: Original point data for each section
+        config: Spline configuration
+        knots: Knot vector
+        free_junctions: If True, junction positions are optimized; if False, fixed to data
+    """
+    from scipy.linalg import solve
+    
+    degree = config.degree
+    n_ctrl = config.num_control_points
+    mode = config.continuity
+    num_sections = len(sections)
+    
+    # Total unknowns: n_ctrl per section
+    total_ctrl = n_ctrl * num_sections
+    
+    # Build block-diagonal basis matrix
+    total_pts = sum(d['n_pts'] for d in section_data)
+    N_full = np.zeros((total_pts, total_ctrl))
+    
+    pts_offset = 0
+    for section_idx, data in enumerate(section_data):
+        n_pts = data['n_pts']
+        ctrl_offset = section_idx * n_ctrl
+        N_full[pts_offset:pts_offset + n_pts, ctrl_offset:ctrl_offset + n_ctrl] = data['N']
+        pts_offset += n_pts
+    
+    # Collect all data points
+    all_pts = np.vstack([d['pts'] for d in section_data])
+    
+    # Build constraint equations
+    C_rows = []
+    c_x = []
+    c_y = []
+    
+    # ----- Constraint: First section P[0] = TE start (always fixed) -----
+    row = np.zeros(total_ctrl)
+    row[0] = 1.0
+    C_rows.append(row)
+    c_x.append(sections[0][0][0])
+    c_y.append(sections[0][0][1])
+    
+    # ----- Constraint: Last section P[-1] = TE end (always fixed) -----
+    row = np.zeros(total_ctrl)
+    row[-1] = 1.0
+    C_rows.append(row)
+    c_x.append(sections[-1][-1][0])
+    c_y.append(sections[-1][-1][1])
+    
+    # ----- Junction constraints -----
+    for j in range(num_sections - 1):
+        junction_pt = np.array(sections[j][-1])  # Same as sections[j+1][0]
+        
+        ctrl_offset_j = j * n_ctrl
+        ctrl_offset_j1 = (j + 1) * n_ctrl
+        
+        # Index of last CP in section j and first CP in section j+1
+        idx_end_j = ctrl_offset_j + n_ctrl - 1
+        idx_start_j1 = ctrl_offset_j1
+        
+        # Position continuity: P_j[-1] = P_{j+1}[0]
+        row = np.zeros(total_ctrl)
+        row[idx_end_j] = 1.0
+        row[idx_start_j1] = -1.0
+        C_rows.append(row)
+        c_x.append(0.0)
+        c_y.append(0.0)
+        
+        if not free_junctions:
+            # Fix junction to data point
+            row = np.zeros(total_ctrl)
+            row[idx_end_j] = 1.0
+            C_rows.append(row)
+            c_x.append(junction_pt[0])
+            c_y.append(junction_pt[1])
+        
+        # Tangent continuity for G1+
+        if mode in (ContinuityMode.G1, ContinuityMode.G2, ContinuityMode.G3):
+            # Get tangent direction from data
+            t_before = np.array(sections[j][-1]) - np.array(sections[j][-2])
+            t_after = np.array(sections[j+1][1]) - np.array(sections[j+1][0])
+            
+            # Average tangent direction
+            t_avg = t_before / (np.linalg.norm(t_before) + 1e-10) + t_after / (np.linalg.norm(t_after) + 1e-10)
+            t_norm = np.linalg.norm(t_avg)
+            if t_norm > 1e-10:
+                t_dir = t_avg / t_norm
+            else:
+                t_dir = t_before / (np.linalg.norm(t_before) + 1e-10)
+            
+            # Perpendicular direction for constraint
+            t_perp = np.array([-t_dir[1], t_dir[0]])
+            
+            # Constraint: (P_j[-1] - P_j[-2]) perpendicular to t_perp = 0
+            # i.e., tangent vector lies along t_dir
+            # For x: t_perp[0] * (P_j[-1].x - P_j[-2].x) + t_perp[1] * (P_j[-1].y - P_j[-2].y) = 0
+            # This is a coupled x-y constraint, handle via combined system
+            
+            # Indices for P_j[-2] and P_j[-1]
+            idx_nm1_j = ctrl_offset_j + n_ctrl - 2
+            
+            # Constraint on section j's tangent
+            row = np.zeros(total_ctrl)
+            row[idx_end_j] = 1.0
+            row[idx_nm1_j] = -1.0
+            C_rows.append(row)
+            # RHS: this should be s * t_dir for some s > 0
+            # We'll use the data-derived length as target
+            s_before = np.linalg.norm(t_before)
+            c_x.append(s_before * t_dir[0])
+            c_y.append(s_before * t_dir[1])
+            
+            # Constraint on section j+1's tangent
+            idx_1_j1 = ctrl_offset_j1 + 1
+            
+            row = np.zeros(total_ctrl)
+            row[idx_1_j1] = 1.0
+            row[idx_start_j1] = -1.0
+            C_rows.append(row)
+            s_after = np.linalg.norm(t_after)
+            c_x.append(s_after * t_dir[0])
+            c_y.append(s_after * t_dir[1])
+        
+        # Curvature continuity for G2+
+        if mode in (ContinuityMode.G2, ContinuityMode.G3):
+            # For B-splines, G2 means the second control point differences match (scaled)
+            # P_j[-1] - 2*P_j[-2] + P_j[-3] ∝ P_{j+1}[2] - 2*P_{j+1}[1] + P_{j+1}[0]
+            
+            if n_ctrl >= 3:
+                idx_nm2_j = ctrl_offset_j + n_ctrl - 3
+                idx_2_j1 = ctrl_offset_j1 + 2
+                
+                # Second difference on section j side (approaching junction)
+                # Second difference on section j+1 side (leaving junction)
+                # For G2, these should be equal (or scaled equal for geometric continuity)
+                
+                # Simplified constraint: match curvature direction
+                # (P_j[-1] - 2*P_j[-2] + P_j[-3]) = k * (P_{j+1}[2] - 2*P_{j+1}[1] + P_{j+1}[0])
+                # Using k=1 for now (C2 continuity)
+                
+                row = np.zeros(total_ctrl)
+                row[idx_end_j] = 1.0
+                row[idx_nm1_j] = -2.0
+                row[idx_nm2_j] = 1.0
+                row[idx_2_j1] = -1.0
+                row[idx_1_j1] = 2.0
+                row[idx_start_j1] = -1.0
+                C_rows.append(row)
+                c_x.append(0.0)
+                c_y.append(0.0)
+    
+    # Convert to arrays
+    C = np.array(C_rows)
+    c_x = np.array(c_x)
+    c_y = np.array(c_y)
+    n_c = len(C_rows)
+    
+    # Build and solve KKT system
+    NtN = N_full.T @ N_full + 1e-10 * np.eye(total_ctrl)
+    
+    KKT = np.zeros((total_ctrl + n_c, total_ctrl + n_c))
+    KKT[:total_ctrl, :total_ctrl] = NtN
+    KKT[:total_ctrl, total_ctrl:] = C.T
+    KKT[total_ctrl:, :total_ctrl] = C
+    
+    rhs_x = np.concatenate([N_full.T @ all_pts[:, 0], c_x])
+    rhs_y = np.concatenate([N_full.T @ all_pts[:, 1], c_y])
+    
+    sol_x = solve(KKT, rhs_x)
+    sol_y = solve(KKT, rhs_y)
+    
+    # Extract control points per section
+    section_control_points = []
+    for section_idx in range(num_sections):
+        ctrl_offset = section_idx * n_ctrl
+        ctrl_x = sol_x[ctrl_offset:ctrl_offset + n_ctrl]
+        ctrl_y = sol_y[ctrl_offset:ctrl_offset + n_ctrl]
+        ctrl_pts = [(float(ctrl_x[i]), float(ctrl_y[i])) for i in range(n_ctrl)]
+        section_control_points.append(ctrl_pts)
+    
+    return section_control_points
+
+
+# =============================================================================
 # Optimizer Dispatch
 # =============================================================================
 
@@ -1050,7 +1386,12 @@ def run_optimization(
     # -------------------------------------------------------------------------
     
     if optimizer.is_algebraic:
-        section_ctrl_pts, final_error = run_algebraic_fit(config, opt_config, airfoil)
+        if optimizer == OptimizerType.CONSTRAINED_LSQ:
+            section_ctrl_pts, final_error = run_constrained_lsq_fit(
+                config, opt_config, airfoil
+            )
+        else:
+            section_ctrl_pts, final_error = run_algebraic_fit(config, opt_config, airfoil)
         
         # Flatten control points to variable vector for logging compatibility
         flat_vars = []
