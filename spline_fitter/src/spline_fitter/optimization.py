@@ -141,11 +141,9 @@ def construct_control_points(
     mode = config.continuity
     num_sections = len(sections)
     
-    # Knot span scaling factors for derivative-to-control-point conversion
-    delta_u = 1.0 / (n_ctrl - degree)
-    lambda_end = delta_u / degree if degree > 0 else 0.0
-    alpha_2 = (delta_u ** 2) / (degree * (degree - 1)) if degree > 1 else 0.0
-    alpha_3 = (delta_u ** 3) / (degree * (degree - 1) * (degree - 2)) if degree > 2 else 0.0
+    # Create knot vector for derivative coefficient computation
+    from spline_fitter.spline import create_open_uniform_knots
+    knots = create_open_uniform_knots(degree, n_ctrl)
     
     def unpack_points(flat: Sequence[float]) -> PointList:
         """Convert flat array to list of (x, y) tuples."""
@@ -272,7 +270,7 @@ def construct_control_points(
                 junction_params = variables[jp_start:jp_start + params_per_junction]
                 
                 constrained_end = _compute_junction_cps_before(
-                    junction_pt, junction_params, mode, lambda_end, alpha_2, alpha_3
+                    junction_pt, junction_params, mode, knots, n_ctrl, degree
                 )
                 ctrl_pts = [start_pt] + free_pts + constrained_end + [junction_pt]
                 
@@ -295,7 +293,7 @@ def construct_control_points(
                 junction_params = variables[jp_start:jp_start + params_per_junction]
                 
                 constrained_start = _compute_junction_cps_after(
-                    junction_pt, junction_params, mode, lambda_end, alpha_2, alpha_3
+                    junction_pt, junction_params, mode, knots, n_ctrl, degree
                 )
                 ctrl_pts = [junction_pt] + constrained_start + free_pts + [end_pt]
         else:
@@ -313,14 +311,14 @@ def construct_control_points(
                 jp_left_start = junction_var_start + left_junction_idx * params_per_junction
                 left_params = variables[jp_left_start:jp_left_start + params_per_junction]
                 constrained_left = _compute_junction_cps_after(
-                    left_junction_pt, left_params, mode, lambda_end, alpha_2, alpha_3
+                    left_junction_pt, left_params, mode, knots, n_ctrl, degree
                 )
                 
                 # Right junction constrained CPs (before junction)
                 jp_right_start = junction_var_start + right_junction_idx * params_per_junction
                 right_params = variables[jp_right_start:jp_right_start + params_per_junction]
                 constrained_right = _compute_junction_cps_before(
-                    right_junction_pt, right_params, mode, lambda_end, alpha_2, alpha_3
+                    right_junction_pt, right_params, mode, knots, n_ctrl, degree
                 )
                 
                 ctrl_pts = [left_junction_pt] + constrained_left + free_pts + constrained_right + [right_junction_pt]
@@ -334,56 +332,51 @@ def _compute_junction_cps_before(
     junction_pt: Point2D,
     params: np.ndarray,
     mode: ContinuityMode,
-    lambda_end: float,
-    alpha_2: float,
-    alpha_3: float,
+    knots: np.ndarray,
+    n_ctrl: int,
+    degree: int,
 ) -> PointList:
     """
     Compute constrained control points BEFORE a junction (approaching it).
     
     These are the control points on the incoming curve side, 
     ordered from free region toward the junction.
-    """
-    jx, jy = junction_pt
     
+    Uses correct B-spline derivative formulas that account for knot spacing.
+    """
     if mode == ContinuityMode.G1:
         theta, s_before, _s_after = params
-        tangent = (math.cos(theta), math.sin(theta))
-        # Point before junction along -tangent direction
-        p_n1 = (jx - s_before * tangent[0], jy - s_before * tangent[1])
-        return [p_n1]
+        # D1 = s * tangent (parametric first derivative)
+        D1 = (s_before * math.cos(theta), s_before * math.sin(theta))
+        return _compute_junction_cps_from_derivatives(
+            junction_pt, D1, None, None, knots, n_ctrl, degree, mode, is_before=True
+        )
     
     elif mode == ContinuityMode.G2:
         d1x, d1y, d2x, d2y, _lam, _mu = params
         D1 = (d1x, d1y)
         D2 = (d2x, d2y)
-        
-        p_n1 = (jx - lambda_end * D1[0], jy - lambda_end * D1[1])
-        p_n2 = (jx - 2 * lambda_end * D1[0] + alpha_2 * D2[0],
-                jy - 2 * lambda_end * D1[1] + alpha_2 * D2[1])
-        return [p_n2, p_n1]
+        return _compute_junction_cps_from_derivatives(
+            junction_pt, D1, D2, None, knots, n_ctrl, degree, mode, is_before=True
+        )
     
     else:  # G3
         d1x, d1y, d2x, d2y, d3x, d3y, _lam, _mu, _nu = params
         D1 = (d1x, d1y)
         D2 = (d2x, d2y)
         D3 = (d3x, d3y)
-        
-        p_n1 = (jx - lambda_end * D1[0], jy - lambda_end * D1[1])
-        p_n2 = (jx - 2 * lambda_end * D1[0] + alpha_2 * D2[0],
-                jy - 2 * lambda_end * D1[1] + alpha_2 * D2[1])
-        p_n3 = (jx - 3 * lambda_end * D1[0] + 3 * alpha_2 * D2[0] - alpha_3 * D3[0],
-                jy - 3 * lambda_end * D1[1] + 3 * alpha_2 * D2[1] - alpha_3 * D3[1])
-        return [p_n3, p_n2, p_n1]
+        return _compute_junction_cps_from_derivatives(
+            junction_pt, D1, D2, D3, knots, n_ctrl, degree, mode, is_before=True
+        )
 
 
 def _compute_junction_cps_after(
     junction_pt: Point2D,
     params: np.ndarray,
     mode: ContinuityMode,
-    lambda_end: float,
-    alpha_2: float,
-    alpha_3: float,
+    knots: np.ndarray,
+    n_ctrl: int,
+    degree: int,
 ) -> PointList:
     """
     Compute constrained control points AFTER a junction (leaving it).
@@ -391,15 +384,16 @@ def _compute_junction_cps_after(
     These are the control points on the outgoing curve side,
     ordered from junction toward free region.
     Uses reparameterization to ensure geometric continuity.
-    """
-    jx, jy = junction_pt
     
+    Uses correct B-spline derivative formulas that account for knot spacing.
+    """
     if mode == ContinuityMode.G1:
         theta, _s_before, s_after = params
-        tangent = (math.cos(theta), math.sin(theta))
-        # Point after junction along +tangent direction
-        p_1 = (jx + s_after * tangent[0], jy + s_after * tangent[1])
-        return [p_1]
+        # D1 = s * tangent (parametric first derivative)
+        D1 = (s_after * math.cos(theta), s_after * math.sin(theta))
+        return _compute_junction_cps_from_derivatives(
+            junction_pt, D1, None, None, knots, n_ctrl, degree, mode, is_before=False
+        )
     
     elif mode == ContinuityMode.G2:
         d1x, d1y, d2x, d2y, lam, mu = params
@@ -411,10 +405,9 @@ def _compute_junction_cps_after(
         D2_after = (lam * lam * D2_before[0] + mu * D1_before[0],
                     lam * lam * D2_before[1] + mu * D1_before[1])
         
-        p_1 = (jx + lambda_end * D1_after[0], jy + lambda_end * D1_after[1])
-        p_2 = (jx + 2 * lambda_end * D1_after[0] + alpha_2 * D2_after[0],
-               jy + 2 * lambda_end * D1_after[1] + alpha_2 * D2_after[1])
-        return [p_1, p_2]
+        return _compute_junction_cps_from_derivatives(
+            junction_pt, D1_after, D2_after, None, knots, n_ctrl, degree, mode, is_before=False
+        )
     
     else:  # G3
         d1x, d1y, d2x, d2y, d3x, d3y, lam, mu, nu = params
@@ -429,12 +422,9 @@ def _compute_junction_cps_after(
         D3_after = (lam ** 3 * D3_before[0] + 3 * lam * mu * D2_before[0] + nu * D1_before[0],
                     lam ** 3 * D3_before[1] + 3 * lam * mu * D2_before[1] + nu * D1_before[1])
         
-        p_1 = (jx + lambda_end * D1_after[0], jy + lambda_end * D1_after[1])
-        p_2 = (jx + 2 * lambda_end * D1_after[0] + alpha_2 * D2_after[0],
-               jy + 2 * lambda_end * D1_after[1] + alpha_2 * D2_after[1])
-        p_3 = (jx + 3 * lambda_end * D1_after[0] + 3 * alpha_2 * D2_after[0] + alpha_3 * D3_after[0],
-               jy + 3 * lambda_end * D1_after[1] + 3 * alpha_2 * D2_after[1] + alpha_3 * D3_after[1])
-        return [p_1, p_2, p_3]
+        return _compute_junction_cps_from_derivatives(
+            junction_pt, D1_after, D2_after, D3_after, knots, n_ctrl, degree, mode, is_before=False
+        )
 
 
 # =============================================================================
@@ -1141,6 +1131,160 @@ def _compute_derivative_constraint_coeffs(
         
     else:
         raise ValueError(f"Derivative order {order} not supported (must be 1, 2, or 3)")
+
+
+def _compute_junction_cps_from_derivatives(
+    junction_pt: Point2D,
+    D1: Tuple[float, float],
+    D2: Optional[Tuple[float, float]],
+    D3: Optional[Tuple[float, float]],
+    knots: np.ndarray,
+    n_ctrl: int,
+    degree: int,
+    mode: ContinuityMode,
+    is_before: bool,
+) -> PointList:
+    """
+    Compute constrained control points from parametric derivatives.
+    
+    This function correctly inverts the B-spline derivative formulas to find
+    control points that produce the specified derivatives at the junction.
+    
+    For B-splines with clamped knot vectors, the relationship between
+    control points and derivatives depends on the knot spacing:
+    
+        d¹C/du = coef · [P_boundary, P_adjacent, ...]
+        
+    We solve for the unknown control points given the known junction point
+    and derivative values.
+    
+    Args:
+        junction_pt: The junction point (x, y)
+        D1: First derivative (dx/du, dy/du) at junction
+        D2: Second derivative (if mode >= G2)
+        D3: Third derivative (if mode == G3)
+        knots: Knot vector
+        n_ctrl: Number of control points
+        degree: Spline degree
+        mode: Continuity mode
+        is_before: True if computing CPs approaching junction (u→1),
+                   False if leaving junction (u→0)
+    
+    Returns:
+        List of control points (excluding junction point itself) in order
+        from junction toward interior of curve
+    """
+    jx, jy = junction_pt
+    
+    if mode == ContinuityMode.G1:
+        # Only need first derivative
+        coef_end_c1, coef_start_c1 = _compute_derivative_constraint_coeffs(
+            knots, n_ctrl, degree, order=1
+        )
+        
+        if is_before:
+            # At u=1: d1 = coef_end[0]*P[-2] + coef_end[1]*P[-1]
+            # P[-1] is junction point, solve for P[-2]:
+            # P[-2] = (d1 - coef_end[1]*P[-1]) / coef_end[0]
+            coef = coef_end_c1
+            p_adjacent = (
+                (D1[0] - coef[1] * jx) / coef[0],
+                (D1[1] - coef[1] * jy) / coef[0]
+            )
+            return [p_adjacent]
+        else:
+            # At u=0: d1 = coef_start[0]*P[0] + coef_start[1]*P[1]
+            # P[0] is junction point, solve for P[1]:
+            # P[1] = (d1 - coef_start[0]*P[0]) / coef_start[1]
+            coef = coef_start_c1
+            p_adjacent = (
+                (D1[0] - coef[0] * jx) / coef[1],
+                (D1[1] - coef[0] * jy) / coef[1]
+            )
+            return [p_adjacent]
+    
+    elif mode == ContinuityMode.G2:
+        # Need first and second derivatives
+        coef_end_c1, coef_start_c1 = _compute_derivative_constraint_coeffs(
+            knots, n_ctrl, degree, order=1
+        )
+        coef_end_c2, coef_start_c2 = _compute_derivative_constraint_coeffs(
+            knots, n_ctrl, degree, order=2
+        )
+        
+        if is_before:
+            # At u=1: P[-1] is junction (known)
+            # d1 = c1[0]*P[-2] + c1[1]*P[-1]  => P[-2] = (d1 - c1[1]*P[-1]) / c1[0]
+            # d2 = c2[0]*P[-3] + c2[1]*P[-2] + c2[2]*P[-1]  => P[-3]
+            c1 = coef_end_c1
+            c2 = coef_end_c2
+            
+            p_nm1_x = (D1[0] - c1[1] * jx) / c1[0]
+            p_nm1_y = (D1[1] - c1[1] * jy) / c1[0]
+            
+            p_nm2_x = (D2[0] - c2[2] * jx - c2[1] * p_nm1_x) / c2[0]
+            p_nm2_y = (D2[1] - c2[2] * jy - c2[1] * p_nm1_y) / c2[0]
+            
+            return [(p_nm2_x, p_nm2_y), (p_nm1_x, p_nm1_y)]
+        else:
+            # At u=0: P[0] is junction (known)
+            # d1 = c1[0]*P[0] + c1[1]*P[1]  => P[1]
+            # d2 = c2[0]*P[0] + c2[1]*P[1] + c2[2]*P[2]  => P[2]
+            c1 = coef_start_c1
+            c2 = coef_start_c2
+            
+            p_1_x = (D1[0] - c1[0] * jx) / c1[1]
+            p_1_y = (D1[1] - c1[0] * jy) / c1[1]
+            
+            p_2_x = (D2[0] - c2[0] * jx - c2[1] * p_1_x) / c2[2]
+            p_2_y = (D2[1] - c2[0] * jy - c2[1] * p_1_y) / c2[2]
+            
+            return [(p_1_x, p_1_y), (p_2_x, p_2_y)]
+    
+    else:  # G3
+        # Need first, second, and third derivatives
+        coef_end_c1, coef_start_c1 = _compute_derivative_constraint_coeffs(
+            knots, n_ctrl, degree, order=1
+        )
+        coef_end_c2, coef_start_c2 = _compute_derivative_constraint_coeffs(
+            knots, n_ctrl, degree, order=2
+        )
+        coef_end_c3, coef_start_c3 = _compute_derivative_constraint_coeffs(
+            knots, n_ctrl, degree, order=3
+        )
+        
+        if is_before:
+            # At u=1: P[-1] is junction (known)
+            c1 = coef_end_c1
+            c2 = coef_end_c2
+            c3 = coef_end_c3
+            
+            p_nm1_x = (D1[0] - c1[1] * jx) / c1[0]
+            p_nm1_y = (D1[1] - c1[1] * jy) / c1[0]
+            
+            p_nm2_x = (D2[0] - c2[2] * jx - c2[1] * p_nm1_x) / c2[0]
+            p_nm2_y = (D2[1] - c2[2] * jy - c2[1] * p_nm1_y) / c2[0]
+            
+            p_nm3_x = (D3[0] - c3[3] * jx - c3[2] * p_nm1_x - c3[1] * p_nm2_x) / c3[0]
+            p_nm3_y = (D3[1] - c3[3] * jy - c3[2] * p_nm1_y - c3[1] * p_nm2_y) / c3[0]
+            
+            return [(p_nm3_x, p_nm3_y), (p_nm2_x, p_nm2_y), (p_nm1_x, p_nm1_y)]
+        else:
+            # At u=0: P[0] is junction (known)
+            c1 = coef_start_c1
+            c2 = coef_start_c2
+            c3 = coef_start_c3
+            
+            p_1_x = (D1[0] - c1[0] * jx) / c1[1]
+            p_1_y = (D1[1] - c1[0] * jy) / c1[1]
+            
+            p_2_x = (D2[0] - c2[0] * jx - c2[1] * p_1_x) / c2[2]
+            p_2_y = (D2[1] - c2[0] * jy - c2[1] * p_1_y) / c2[2]
+            
+            p_3_x = (D3[0] - c3[0] * jx - c3[1] * p_1_x - c3[2] * p_2_x) / c3[3]
+            p_3_y = (D3[1] - c3[0] * jy - c3[1] * p_1_y - c3[2] * p_2_y) / c3[3]
+            
+            return [(p_1_x, p_1_y), (p_2_x, p_2_y), (p_3_x, p_3_y)]
 
 
 def _solve_coupled_sections_lsq(
