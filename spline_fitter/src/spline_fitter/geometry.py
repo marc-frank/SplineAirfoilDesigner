@@ -134,29 +134,76 @@ def split_into_sections(
         lower = tuple(coordinates[le_index:])
         return (upper, lower), (le_index,)
     
-    # For n>2: Divide by equal arc-length
-    # Compute arc-length parameters for all points
-    arc_params = compute_arc_length_parameters(coordinates)
+    # For n>2: Ensure LE is always at center junction for even n
+    # Then divide remaining sections evenly on upper and lower surfaces
+    le_index = find_leading_edge_index(coordinates)
     
-    # Find junction indices at equal arc-length intervals
-    junction_indices = []
-    for i in range(1, num_sections):
-        target_param = i / num_sections
-        # Find the closest point index to this parameter value
-        closest_idx = min(range(len(arc_params)), key=lambda idx: abs(arc_params[idx] - target_param))
-        junction_indices.append(closest_idx)
+    # Compute arc-length parameters for upper and lower surfaces separately
+    upper_coords = list(coordinates[:le_index + 1])
+    lower_coords = list(coordinates[le_index:])
     
-    # Build sections from junction to junction
+    if num_sections % 2 == 0:
+        # Even n: LE is the center junction
+        # Upper gets n/2 sections, lower gets n/2 sections
+        n_upper = num_sections // 2
+        n_lower = num_sections // 2
+    else:
+        # Odd n: Distribute as evenly as possible
+        # Upper gets ceil(n/2) sections, lower gets floor(n/2) sections
+        # (or vice versa - we'll give upper the extra one)
+        n_upper = (num_sections + 1) // 2
+        n_lower = num_sections // 2
+    
     sections = []
-    start_idx = 0
-    for junction_idx in junction_indices:
-        section = list(coordinates[start_idx:junction_idx + 1])
-        sections.append(tuple(section))
-        start_idx = junction_idx
+    junction_indices = []
     
-    # Final section from last junction to end
-    final_section = list(coordinates[start_idx:])
-    sections.append(tuple(final_section))
+    # Split upper surface into n_upper sections
+    if n_upper == 1:
+        sections.append(tuple(upper_coords))
+    else:
+        upper_arc_params = compute_arc_length_parameters(upper_coords)
+        upper_junctions = []
+        for i in range(1, n_upper):
+            target_param = i / n_upper
+            closest_idx = min(range(len(upper_arc_params)), 
+                            key=lambda idx: abs(upper_arc_params[idx] - target_param))
+            upper_junctions.append(closest_idx)
+        
+        # Build upper sections
+        start_idx = 0
+        for j_idx in upper_junctions:
+            section = list(upper_coords[start_idx:j_idx + 1])
+            sections.append(tuple(section))
+            junction_indices.append(j_idx)  # Index in original coordinates
+            start_idx = j_idx
+        # Last upper section ends at LE
+        sections.append(tuple(upper_coords[start_idx:]))
+    
+    # LE junction
+    junction_indices.append(le_index)
+    
+    # Split lower surface into n_lower sections
+    if n_lower == 1:
+        sections.append(tuple(lower_coords))
+    else:
+        lower_arc_params = compute_arc_length_parameters(lower_coords)
+        lower_junctions = []
+        for i in range(1, n_lower):
+            target_param = i / n_lower
+            closest_idx = min(range(len(lower_arc_params)),
+                            key=lambda idx: abs(lower_arc_params[idx] - target_param))
+            lower_junctions.append(closest_idx)
+        
+        # Build lower sections
+        start_idx = 0
+        for j_idx in lower_junctions:
+            section = list(lower_coords[start_idx:j_idx + 1])
+            sections.append(tuple(section))
+            # Convert to original coordinate index
+            junction_indices.append(le_index + j_idx)
+            start_idx = j_idx
+        # Last lower section ends at TE
+        sections.append(tuple(lower_coords[start_idx:]))
     
     return tuple(sections), tuple(junction_indices)
 
