@@ -459,19 +459,28 @@ class SplineFitterWindow(QMainWindow):
         self._lbl_smoothing.setVisible(is_algebraic)
         self._spin_smoothing.setVisible(is_algebraic)
         
-        # Continuity type only applies to optimizer-based methods
-        # Constrained LSQ is inherently parametric (exact derivative matching)
-        self._combo_cont_type.setEnabled(not is_algebraic)
+        # Continuity type now applies to both optimizer and LSQ methods
+        # LSQ uses two-pass approach for geometric: first parametric, then λ-scaled
+        self._combo_cont_type.setEnabled(True)
         if is_algebraic:
-            # Force parametric for LSQ and show explanation
-            self._combo_cont_type.setCurrentIndex(0)  # Parametric
-            self._combo_cont_type.setToolTip(
-                "Constrained LSQ always uses parametric (C) continuity.\n"
-                "The algebraic method enforces exact derivative matching.\n"
-                "Use an optimizer-based method for geometric (G) continuity."
-            )
+            # Update tooltip to explain LSQ geometric behavior
+            cont_type = self._combo_cont_type.currentData()
+            if cont_type and cont_type == ContinuityType.GEOMETRIC:
+                self._combo_cont_type.setToolTip(
+                    "Geometric (G) continuity with LSQ:\n"
+                    "Uses two-pass approach - first parametric solve,\n"
+                    "then re-solve with λ-scaled constraints to allow\n"
+                    "different derivative magnitudes at junction.\n"
+                    "For G2/G3, uses parametric internally (curvature\n"
+                    "matching requires equal tangent vectors)."
+                )
+            else:
+                self._combo_cont_type.setToolTip(
+                    "Parametric (C) continuity: exact derivative matching.\n"
+                    "Both magnitude and direction of derivatives match."
+                )
         else:
-            # Restore normal tooltip
+            # Restore normal tooltip for optimizer methods
             self._combo_cont_type.setToolTip(
                 self._combo_cont_type.currentData().tooltip 
                 if self._combo_cont_type.currentData() else ""

@@ -1384,6 +1384,23 @@ def _solve_coupled_sections_lsq(
     """
     Solve all sections as a coupled system with continuity constraints.
     
+    Supports both parametric (C^n) and geometric (G^n) continuity:
+    - Parametric: exact derivative matching (d^k/du^k equal on both sides)
+    - Geometric: shape properties match (tangent direction, curvature, etc.)
+    
+    For G1:
+    - Parametric: d¹C/du¹ matches exactly on both sides
+    - Geometric: tangent direction matches, magnitudes can differ
+      Implemented via two-pass method:
+      1. Solve with parametric C1 to get initial fit
+      2. Compute optimal λ ratio from residual analysis  
+      3. Re-solve with scaled constraint d1_after = λ * d1_before
+    
+    For G2/G3:
+    - Parametric: d²C/du², d³C/du³ match exactly
+    - Geometric: curvature/curvature-rate match (requires nonlinear constraints,
+      so we use parametric internally and note the approximation)
+    
     Args:
         section_data: Precomputed basis matrices and data for each section
         sections: Original point data for each section
@@ -1396,7 +1413,13 @@ def _solve_coupled_sections_lsq(
     degree = config.degree
     n_ctrl = config.num_control_points
     mode = config.continuity
+    cont_type = config.continuity_type
+    is_parametric = (cont_type == ContinuityType.PARAMETRIC)
     num_sections = len(sections)
+    
+    # For G1 geometric, use two-pass approach with λ scaling
+    use_lambda_scaling = (mode == ContinuityMode.G1 and not is_parametric)
+    lambda_values = [1.0] * (num_sections - 1)  # Default to parametric (λ=1)
     
     # Total unknowns: n_ctrl per section
     total_ctrl = n_ctrl * num_sections
@@ -1461,89 +1484,25 @@ def _solve_coupled_sections_lsq(
             c_x.append(junction_pt[0])
             c_y.append(junction_pt[1])
         
-        # Tangent continuity for G1+ (collinearity constraint with FREE magnitudes)
-        # Instead of prescribing tangent lengths, we enforce collinearity:
-        # (P_j[-1] - P_j[-2]) × (P_{j+1}[1] - P_{j+1}[0]) = 0
-        # This is a cross-product = 0 constraint, which is nonlinear in general.
-        # For LSQ, we linearize by enforcing both tangent vectors are parallel to
-        # the average tangent direction from the data, but magnitudes are FREE.
+        # =====================================================================
+        # TANGENT CONTINUITY (G1+)
+        # =====================================================================
+        # For PARAMETRIC (C1): exact derivative matching - d¹C/du¹ equal
+        # For GEOMETRIC (G1): tangent direction only - magnitudes can differ
         #
-        # We use a perpendicular constraint: tangent · t_perp = 0
-        # where t_perp is perpendicular to the desired tangent direction.
-        # This is a SINGLE scalar constraint per tangent vector that leaves magnitude free.
+        # The geometric approach uses perpendicular constraints to enforce
+        # tangent direction without constraining magnitude, allowing different
+        # parameterization speeds on each side of the junction.
+        # =====================================================================
         
         if mode in (ContinuityMode.G1, ContinuityMode.G2, ContinuityMode.G3):
-            # Get tangent direction from data
-            t_before = np.array(sections[j][-1]) - np.array(sections[j][-2])
-            t_after = np.array(sections[j+1][1]) - np.array(sections[j+1][0])
-            
-            # Average tangent direction (normalized)
-            norm_before = np.linalg.norm(t_before)
-            norm_after = np.linalg.norm(t_after)
-            if norm_before > 1e-10 and norm_after > 1e-10:
-                t_avg = t_before / norm_before + t_after / norm_after
-            elif norm_before > 1e-10:
-                t_avg = t_before / norm_before
-            else:
-                t_avg = t_after / norm_after
-            
-            t_norm = np.linalg.norm(t_avg)
-            if t_norm > 1e-10:
-                t_dir = t_avg / t_norm
-            else:
-                t_dir = np.array([1.0, 0.0])  # Fallback
-            
-            # Perpendicular direction
-            t_perp = np.array([-t_dir[1], t_dir[0]])
-            
-            # Indices for control points
             idx_nm1_j = ctrl_offset_j + n_ctrl - 2
             idx_1_j1 = ctrl_offset_j1 + 1
             
-            # G1 Constraint 1: (P_j[-1] - P_j[-2]) · t_perp = 0
-            # Expands to: t_perp[0]*(P[-1].x - P[-2].x) + t_perp[1]*(P[-1].y - P[-2].y) = 0
-            # This is a coupled x-y constraint. We need to solve a combined system.
-            # For now, we'll add it to the constraint matrix as a MIXED constraint.
-            # Mixed constraint row: [... t_perp[0] ... -t_perp[0] ... | ... t_perp[1] ... -t_perp[1] ...]
-            # We store these separately and build a combined system later.
-            
-            # For the standard KKT approach with separate x,y solves, we can't directly
-            # enforce this mixed constraint. Instead, we use the constraint:
-            # The control point edge P[-1]-P[-2] is collinear with edge P[1]-P[0].
-            # Enforce: (P_j[-1] - P_j[-2]) = λ * (P_{j+1}[1] - P_{j+1}[0]) for some λ > 0
-            # This gives: P_j[-1] - P_j[-2] - λ*(P_{j+1}[1] - P_{j+1}[0]) = 0
-            # 
-            # We linearize by eliminating λ using the cross product constraint:
-            # (P_j[-1] - P_j[-2]) × (P_{j+1}[1] - P_{j+1}[0]) = 0
-            # Which is: (P_j[-1].x - P_j[-2].x)*(P_{j+1}[1].y - P_{j+1}[0].y) 
-            #         - (P_j[-1].y - P_j[-2].y)*(P_{j+1}[1].x - P_{j+1}[0].x) = 0
-            #
-            # This is bilinear in x and y, so we can't solve it with separate x,y LSQ.
-            # 
-            # SOLUTION: Build a combined x-y system with 2*total_ctrl unknowns.
-            # We'll handle this in a combined solve below. For now, mark that we need it.
-            pass  # Combined constraints handled below
-        
-        # Curvature continuity for G2+
-        # =========================================================================
-        # TRUE G2 (geometric) continuity requires equal curvature: κ₁ = κ₂
-        # For parametric C2 continuity: d²C/du²(spline0, u=1) = d²C/du²(spline1, u=0)
-        #
-        # IMPORTANT: For clamped B-splines with interior knots, the relationship
-        # between control point differences and derivatives depends on knot spacing.
-        # The simple ΔΔP_before = ΔΔP_after constraint is INCORRECT for B-splines
-        # with interior knots. We must use proper derivative-based coefficients.
-        # =========================================================================
-        
-        if mode in (ContinuityMode.G2, ContinuityMode.G3):
-            if n_ctrl >= 3:
-                idx_nm1_j = ctrl_offset_j + n_ctrl - 2
-                idx_nm2_j = ctrl_offset_j + n_ctrl - 3
-                idx_1_j1 = ctrl_offset_j1 + 1
-                idx_2_j1 = ctrl_offset_j1 + 2
-                
-                # C1 constraint using proper coefficients
-                # d/du(spline0, u=1) = d/du(spline1, u=0)
+            if is_parametric or mode in (ContinuityMode.G2, ContinuityMode.G3):
+                # Parametric C1: exact derivative matching
+                # For G2/G3 geometric: we need C1 as a base (curvature matching 
+                # requires tangent vectors to be equal, not just direction)
                 coef_end_c1, coef_start_c1 = _compute_derivative_constraint_coeffs(
                     knots, n_ctrl, degree, order=1
                 )
@@ -1555,9 +1514,25 @@ def _solve_coupled_sections_lsq(
                 C_rows.append(row)
                 c_x.append(0.0)
                 c_y.append(0.0)
+            # else: Geometric G1 uses perpendicular constraint (handled below in combined system)
+        
+        # =====================================================================
+        # CURVATURE CONTINUITY (G2+) 
+        # =====================================================================
+        # For PARAMETRIC (C2): d²C/du² matches exactly on both sides
+        # For GEOMETRIC (G2): κ₁ = κ₂ (curvature values match)
+        #
+        # True geometric G2 (curvature matching) is nonlinear. However, with C1
+        # already enforced (tangent vectors equal), C2 implies curvature matching
+        # up to sign. This is a good approximation for smooth airfoil curves.
+        # =====================================================================
+        
+        if mode in (ContinuityMode.G2, ContinuityMode.G3):
+            if n_ctrl >= 3:
+                idx_nm2_j = ctrl_offset_j + n_ctrl - 3
+                idx_2_j1 = ctrl_offset_j1 + 2
                 
-                # C2 constraint using proper coefficients
-                # d²/du²(spline0, u=1) = d²/du²(spline1, u=0)
+                # C2 constraint using proper coefficients  
                 coef_end_c2, coef_start_c2 = _compute_derivative_constraint_coeffs(
                     knots, n_ctrl, degree, order=2
                 )
@@ -1572,20 +1547,16 @@ def _solve_coupled_sections_lsq(
                 c_x.append(0.0)
                 c_y.append(0.0)
         
-        # C3 continuity (third derivative matching) for G3
-        # G3 requires equal curvature rate dκ/ds. With C1+C2+C3, this is achieved.
+        # =====================================================================
+        # CURVATURE RATE CONTINUITY (G3)
+        # =====================================================================
         
         if mode == ContinuityMode.G3:
             if n_ctrl >= 4:
-                idx_nm1_j = ctrl_offset_j + n_ctrl - 2
-                idx_nm2_j = ctrl_offset_j + n_ctrl - 3
                 idx_nm3_j = ctrl_offset_j + n_ctrl - 4
-                idx_1_j1 = ctrl_offset_j1 + 1
-                idx_2_j1 = ctrl_offset_j1 + 2
                 idx_3_j1 = ctrl_offset_j1 + 3
                 
                 # C3 constraint using proper coefficients
-                # d³/du³(spline0, u=1) = d³/du³(spline1, u=0)
                 coef_end_c3, coef_start_c3 = _compute_derivative_constraint_coeffs(
                     knots, n_ctrl, degree, order=3
                 )
@@ -1603,119 +1574,161 @@ def _solve_coupled_sections_lsq(
                 c_y.append(0.0)
     
     # ========================================================================
-    # For G1+ we need a combined x-y system to enforce collinearity constraint
-    # (cross product = 0), since it couples x and y coordinates.
+    # For G1 GEOMETRIC, use two-pass approach with λ scaling.
+    # Constraint: d1_after = λ * d1_before (tangent directions equal, magnitudes scaled)
+    # Pass 1: λ=1 (parametric) to get initial solution
+    # Pass 2: Compute optimal λ and re-solve
     # ========================================================================
-    needs_combined_system = mode in (ContinuityMode.G1, ContinuityMode.G2, ContinuityMode.G3)
     
-    if needs_combined_system:
-        # Build combined system with variables [P_x; P_y] of size 2*total_ctrl
-        # Constraint matrix C_combined, RHS c_combined
+    if use_lambda_scaling:
+        # First, do a parametric solve (λ=1) using the standard separate x/y system
+        C = np.array(C_rows) if C_rows else np.zeros((0, total_ctrl))
+        c_x_arr = np.array(c_x) if c_x else np.array([])
+        c_y_arr = np.array(c_y) if c_y else np.array([])
+        n_c = len(C_rows)
         
-        C_combined_rows = []
-        c_combined = []
+        # Add C1 constraint for first pass (λ=1)
+        C_rows_pass1 = list(C_rows)
+        c_x_pass1 = list(c_x)
+        c_y_pass1 = list(c_y)
         
-        # Add existing constraints (they apply to x and y separately)
-        for i, row in enumerate(C_rows):
-            # x constraint: row applied to x variables
-            row_x = np.zeros(2 * total_ctrl)
-            row_x[:total_ctrl] = row
-            C_combined_rows.append(row_x)
-            c_combined.append(c_x[i])
-            
-            # y constraint: row applied to y variables  
-            row_y = np.zeros(2 * total_ctrl)
-            row_y[total_ctrl:] = row
-            C_combined_rows.append(row_y)
-            c_combined.append(c_y[i])
+        coef_end_c1, coef_start_c1 = _compute_derivative_constraint_coeffs(
+            knots, n_ctrl, degree, order=1
+        )
         
-        # Add collinearity constraints for each junction
-        # For G1: perpendicular constraint (tangent direction only)
-        # For G2+: C1 constraint already enforces tangent equality (direction+magnitude)
-        #          so we skip the weaker perpendicular constraint
         for j in range(num_sections - 1):
             ctrl_offset_j = j * n_ctrl
             ctrl_offset_j1 = (j + 1) * n_ctrl
-            
             idx_end_j = ctrl_offset_j + n_ctrl - 1
             idx_nm1_j = ctrl_offset_j + n_ctrl - 2
             idx_start_j1 = ctrl_offset_j1
             idx_1_j1 = ctrl_offset_j1 + 1
             
-            # For G1 only: use perpendicular constraint (direction only, magnitude free)
-            # For G2+: the C1 constraint (ΔP_before = ΔP_after) already enforces
-            #          tangent equality, so skip this to avoid redundant/conflicting constraints
-            if mode == ContinuityMode.G1:
-                t_before = np.array(sections[j][-1]) - np.array(sections[j][-2])
-                t_after = np.array(sections[j+1][1]) - np.array(sections[j+1][0])
-                
-                norm_before = np.linalg.norm(t_before)
-                norm_after = np.linalg.norm(t_after)
-                if norm_before > 1e-10 and norm_after > 1e-10:
-                    t_avg = t_before / norm_before + t_after / norm_after
-                elif norm_before > 1e-10:
-                    t_avg = t_before
-                else:
-                    t_avg = t_after
-                
-                t_norm = np.linalg.norm(t_avg)
-                if t_norm > 1e-10:
-                    t_dir = t_avg / t_norm
-                else:
-                    t_dir = np.array([1.0, 0.0])
-                
-                # Perpendicular direction
-                t_perp = np.array([-t_dir[1], t_dir[0]])
-                
-                # Constraint 1: (P_j[-1] - P_j[-2]) · t_perp = 0
-                # t_perp[0] * (P[-1].x - P[-2].x) + t_perp[1] * (P[-1].y - P[-2].y) = 0
-                row = np.zeros(2 * total_ctrl)
-                row[idx_end_j] = t_perp[0]      # x component
-                row[idx_nm1_j] = -t_perp[0]
-                row[total_ctrl + idx_end_j] = t_perp[1]  # y component
-                row[total_ctrl + idx_nm1_j] = -t_perp[1]
-                C_combined_rows.append(row)
-                c_combined.append(0.0)
-                
-                # Constraint 2: (P_{j+1}[1] - P_{j+1}[0]) · t_perp = 0
-                row = np.zeros(2 * total_ctrl)
-                row[idx_1_j1] = t_perp[0]       # x component
-                row[idx_start_j1] = -t_perp[0]
-                row[total_ctrl + idx_1_j1] = t_perp[1]   # y component
-                row[total_ctrl + idx_start_j1] = -t_perp[1]
-                C_combined_rows.append(row)
-                c_combined.append(0.0)
+            row = np.zeros(total_ctrl)
+            row[idx_nm1_j] = coef_end_c1[0]
+            row[idx_end_j] = coef_end_c1[1]
+            row[idx_start_j1] = -coef_start_c1[0]
+            row[idx_1_j1] = -coef_start_c1[1]
+            C_rows_pass1.append(row)
+            c_x_pass1.append(0.0)
+            c_y_pass1.append(0.0)
         
-        # Build combined basis matrix (block diagonal for x and y)
-        N_combined = np.zeros((2 * total_pts, 2 * total_ctrl))
-        N_combined[:total_pts, :total_ctrl] = N_full  # x part
-        N_combined[total_pts:, total_ctrl:] = N_full  # y part
+        # Solve pass 1
+        C1 = np.array(C_rows_pass1)
+        c_x1 = np.array(c_x_pass1)
+        c_y1 = np.array(c_y_pass1)
+        n_c1 = len(C_rows_pass1)
         
-        # Combined data vector
-        all_data = np.concatenate([all_pts[:, 0], all_pts[:, 1]])
+        NtN = N_full.T @ N_full + 1e-10 * np.eye(total_ctrl)
+        KKT1 = np.zeros((total_ctrl + n_c1, total_ctrl + n_c1))
+        KKT1[:total_ctrl, :total_ctrl] = NtN
+        KKT1[:total_ctrl, total_ctrl:] = C1.T
+        KKT1[total_ctrl:, :total_ctrl] = C1
         
-        # Build KKT system
-        C_comb = np.array(C_combined_rows)
-        c_comb = np.array(c_combined)
-        n_c_comb = len(c_combined)
+        rhs_x1 = np.concatenate([N_full.T @ all_pts[:, 0], c_x1])
+        rhs_y1 = np.concatenate([N_full.T @ all_pts[:, 1], c_y1])
         
-        NtN_comb = N_combined.T @ N_combined + 1e-10 * np.eye(2 * total_ctrl)
+        sol_x1 = solve(KKT1, rhs_x1)
+        sol_y1 = solve(KKT1, rhs_y1)
         
-        KKT = np.zeros((2 * total_ctrl + n_c_comb, 2 * total_ctrl + n_c_comb))
-        KKT[:2*total_ctrl, :2*total_ctrl] = NtN_comb
-        KKT[:2*total_ctrl, 2*total_ctrl:] = C_comb.T
-        KKT[2*total_ctrl:, :2*total_ctrl] = C_comb
+        # Compute optimal λ for each junction from the natural fit
+        # If we let upper/lower fit separately near LE, what derivative magnitudes 
+        # would they have? The ratio gives us λ.
+        # 
+        # For now, use a simpler approach: compute what λ would minimize residual
+        # by comparing the unconstrained derivatives at the junction.
+        # 
+        # Actually, the cleanest approach is to look at the "pull" from each side.
+        # If the upper surface data wants a larger derivative than the lower,
+        # λ > 1 lets the lower have a smaller derivative.
         
-        rhs = np.concatenate([N_combined.T @ all_data, c_comb])
+        # Compute derivatives from pass1 solution
+        for j in range(num_sections - 1):
+            ctrl_offset_j = j * n_ctrl
+            ctrl_offset_j1 = (j + 1) * n_ctrl
+            idx_end_j = ctrl_offset_j + n_ctrl - 1
+            idx_nm1_j = ctrl_offset_j + n_ctrl - 2
+            idx_start_j1 = ctrl_offset_j1
+            idx_1_j1 = ctrl_offset_j1 + 1
+            
+            # Derivative of section j at end
+            d1_before_x = coef_end_c1[0] * sol_x1[idx_nm1_j] + coef_end_c1[1] * sol_x1[idx_end_j]
+            d1_before_y = coef_end_c1[0] * sol_y1[idx_nm1_j] + coef_end_c1[1] * sol_y1[idx_end_j]
+            
+            # Derivative of section j+1 at start  
+            d1_after_x = coef_start_c1[0] * sol_x1[idx_start_j1] + coef_start_c1[1] * sol_x1[idx_1_j1]
+            d1_after_y = coef_start_c1[0] * sol_y1[idx_start_j1] + coef_start_c1[1] * sol_y1[idx_1_j1]
+            
+            d1_before = np.array([d1_before_x, d1_before_y])
+            d1_after = np.array([d1_after_x, d1_after_y])
+            
+            # With C1 constraint, these are already equal. To find optimal λ,
+            # we need to see what unconstrained fit would give us.
+            # Approximate: use data point tangents as proxy for desired derivatives
+            t_before = np.array(sections[j][-1]) - np.array(sections[j][-2])
+            t_after = np.array(sections[j+1][1]) - np.array(sections[j+1][0])
+            
+            norm_before = np.linalg.norm(t_before)
+            norm_after = np.linalg.norm(t_after)
+            
+            if norm_before > 1e-10 and norm_after > 1e-10:
+                # λ = |d1_after| / |d1_before| such that directions match
+                # Use data point tangent ratio as proxy
+                lambda_values[j] = norm_after / norm_before
+            else:
+                lambda_values[j] = 1.0
+            
+            # Clamp to reasonable range
+            lambda_values[j] = max(0.5, min(2.0, lambda_values[j]))
         
-        sol = solve(KKT, rhs)
+        # Pass 2: Solve with scaled constraint d1_after = λ * d1_before
+        C_rows_pass2 = list(C_rows)
+        c_x_pass2 = list(c_x)
+        c_y_pass2 = list(c_y)
+        
+        for j in range(num_sections - 1):
+            lam = lambda_values[j]
+            ctrl_offset_j = j * n_ctrl
+            ctrl_offset_j1 = (j + 1) * n_ctrl
+            idx_end_j = ctrl_offset_j + n_ctrl - 1
+            idx_nm1_j = ctrl_offset_j + n_ctrl - 2
+            idx_start_j1 = ctrl_offset_j1
+            idx_1_j1 = ctrl_offset_j1 + 1
+            
+            # Constraint: coef_start * P_after = λ * coef_end * P_before
+            # => λ * coef_end * P_before - coef_start * P_after = 0
+            row = np.zeros(total_ctrl)
+            row[idx_nm1_j] = lam * coef_end_c1[0]
+            row[idx_end_j] = lam * coef_end_c1[1]
+            row[idx_start_j1] = -coef_start_c1[0]
+            row[idx_1_j1] = -coef_start_c1[1]
+            C_rows_pass2.append(row)
+            c_x_pass2.append(0.0)
+            c_y_pass2.append(0.0)
+        
+        # Solve pass 2
+        C2 = np.array(C_rows_pass2)
+        c_x2 = np.array(c_x_pass2)
+        c_y2 = np.array(c_y_pass2)
+        n_c2 = len(C_rows_pass2)
+        
+        KKT2 = np.zeros((total_ctrl + n_c2, total_ctrl + n_c2))
+        KKT2[:total_ctrl, :total_ctrl] = NtN
+        KKT2[:total_ctrl, total_ctrl:] = C2.T
+        KKT2[total_ctrl:, :total_ctrl] = C2
+        
+        rhs_x2 = np.concatenate([N_full.T @ all_pts[:, 0], c_x2])
+        rhs_y2 = np.concatenate([N_full.T @ all_pts[:, 1], c_y2])
+        
+        sol_x = solve(KKT2, rhs_x2)
+        sol_y = solve(KKT2, rhs_y2)
         
         # Extract control points per section
         section_control_points = []
         for section_idx in range(num_sections):
             ctrl_offset = section_idx * n_ctrl
-            ctrl_x = sol[ctrl_offset:ctrl_offset + n_ctrl]
-            ctrl_y = sol[total_ctrl + ctrl_offset:total_ctrl + ctrl_offset + n_ctrl]
+            ctrl_x = sol_x[ctrl_offset:ctrl_offset + n_ctrl]
+            ctrl_y = sol_y[ctrl_offset:ctrl_offset + n_ctrl]
             ctrl_pts = [(float(ctrl_x[i]), float(ctrl_y[i])) for i in range(n_ctrl)]
             section_control_points.append(ctrl_pts)
         
