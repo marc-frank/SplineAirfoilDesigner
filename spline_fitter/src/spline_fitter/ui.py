@@ -135,6 +135,11 @@ class SplineFitterWindow(QMainWindow):
         self._is_fitting = False
         self._cancel_requested = False
         
+        # Sweep results: list of (num_ctrl, FitResult) tuples
+        self._sweep_results: List[Tuple[int, FitResult]] = []
+        self._sweep_mode = False  # True when displaying sweep results
+        self._sweep_marker = None  # Selection marker on sweep loss plot
+        
         # Plot items (will be created as needed)
         self._curve_items = {}
         self._loss_curve = None
@@ -227,6 +232,31 @@ class SplineFitterWindow(QMainWindow):
             symbolPen=None,
         )
         right_layout.addWidget(self._loss_plot, stretch=2)
+        
+        # Sweep result slider (hidden by default)
+        self._sweep_slider_container = QWidget()
+        sweep_slider_layout = QHBoxLayout(self._sweep_slider_container)
+        sweep_slider_layout.setContentsMargins(4, 4, 4, 4)
+        sweep_slider_layout.setSpacing(8)
+        
+        sweep_slider_layout.addWidget(QLabel("Control points:"))
+        self._slider_sweep = QSlider(Qt.Orientation.Horizontal)
+        self._slider_sweep.setRange(4, 40)
+        self._slider_sweep.setValue(20)
+        self._slider_sweep.setTickPosition(QSlider.TickPosition.TicksBelow)
+        self._slider_sweep.setTickInterval(5)
+        sweep_slider_layout.addWidget(self._slider_sweep, stretch=1)
+        
+        self._lbl_sweep_value = QLabel("20")
+        self._lbl_sweep_value.setMinimumWidth(30)
+        sweep_slider_layout.addWidget(self._lbl_sweep_value)
+        
+        self._lbl_sweep_error = QLabel("")
+        self._lbl_sweep_error.setMinimumWidth(120)
+        sweep_slider_layout.addWidget(self._lbl_sweep_error)
+        
+        right_layout.addWidget(self._sweep_slider_container)
+        self._sweep_slider_container.setVisible(False)
         
         # Configure splitter
         splitter.addWidget(left_container)
@@ -446,6 +476,47 @@ class SplineFitterWindow(QMainWindow):
         self._lbl_smoothing.setVisible(False)
         self._spin_smoothing.setVisible(False)
         
+        # Control point sweep (for algebraic methods)
+        self._check_sweep = QCheckBox()
+        self._check_sweep.setChecked(False)
+        self._check_sweep.setToolTip(
+            "Generate fits with varying control point counts.\n"
+            "Loss plot will show error vs. number of control points.\n"
+            "A slider lets you select which fit to display."
+        )
+        self._lbl_sweep = QLabel("Sweep ctrl pts:")
+        form.addRow(self._lbl_sweep, self._check_sweep)
+        
+        # Min/max control points row
+        sweep_range_widget = QWidget()
+        sweep_range_layout = QHBoxLayout(sweep_range_widget)
+        sweep_range_layout.setContentsMargins(0, 0, 0, 0)
+        sweep_range_layout.setSpacing(6)
+        
+        sweep_range_layout.addWidget(QLabel("Min:"))
+        self._spin_sweep_min = QSpinBox()
+        self._spin_sweep_min.setRange(4, 200)
+        self._spin_sweep_min.setValue(8)
+        sweep_range_layout.addWidget(self._spin_sweep_min)
+        
+        sweep_range_layout.addWidget(QLabel("Max:"))
+        self._spin_sweep_max = QSpinBox()
+        self._spin_sweep_max.setRange(4, 200)
+        self._spin_sweep_max.setValue(40)
+        sweep_range_layout.addWidget(self._spin_sweep_max)
+        
+        sweep_range_layout.addStretch()
+        
+        self._lbl_sweep_range = QLabel("Range:")
+        form.addRow(self._lbl_sweep_range, sweep_range_widget)
+        
+        # Initially hide sweep controls (shown when algebraic method selected)
+        self._lbl_sweep.setVisible(False)
+        self._check_sweep.setVisible(False)
+        self._lbl_sweep_range.setVisible(False)
+        sweep_range_widget.setVisible(False)
+        self._sweep_range_widget = sweep_range_widget
+        
         return group
     
     def _on_optimizer_changed(self, index: int):
@@ -458,6 +529,12 @@ class SplineFitterWindow(QMainWindow):
         self._spin_maxiter.setVisible(not is_algebraic)
         self._lbl_smoothing.setVisible(is_algebraic)
         self._spin_smoothing.setVisible(is_algebraic)
+        
+        # Show/hide sweep controls (only for algebraic methods)
+        self._lbl_sweep.setVisible(is_algebraic)
+        self._check_sweep.setVisible(is_algebraic)
+        self._lbl_sweep_range.setVisible(is_algebraic)
+        self._sweep_range_widget.setVisible(is_algebraic)
         
         # Continuity type now applies to both optimizer and LSQ methods
         # LSQ uses two-pass approach for geometric: first parametric, then λ-scaled
@@ -667,6 +744,9 @@ class SplineFitterWindow(QMainWindow):
         self._combo_comb_qty.currentIndexChanged.connect(self._refresh_curvature_comb)
         self._spin_comb_scale.valueChanged.connect(self._refresh_curvature_comb)
         self._spin_comb_density.valueChanged.connect(self._refresh_curvature_comb)
+        
+        # Sweep result slider
+        self._slider_sweep.valueChanged.connect(self._on_sweep_slider_changed)
         
         # Section count changes require re-splitting the airfoil
         self._spin_sections.valueChanged.connect(self._on_sections_changed)
@@ -1392,6 +1472,16 @@ class SplineFitterWindow(QMainWindow):
             self.statusBar().showMessage(str(e))
             return
         
+        # Check if sweep mode is enabled for algebraic optimizer
+        if opt_config.optimizer.is_algebraic and self._check_sweep.isChecked():
+            self._run_sweep_fit(config, opt_config, fairness_weights)
+            return
+        
+        # Clear sweep state when doing single fit
+        self._sweep_results = []
+        self._sweep_mode = False
+        self._sweep_slider_container.setVisible(False)
+        
         # Show setup message
         n_ctrl = config.num_control_points
         degree = config.degree
@@ -1606,6 +1696,219 @@ class SplineFitterWindow(QMainWindow):
         """Handle cancel button click."""
         self._cancel_requested = True
         self.statusBar().showMessage("Cancelling... please wait")
+    
+    def _run_sweep_fit(
+        self,
+        config: SplineConfig,
+        opt_config: OptimizationConfig,
+        fairness_weights: FairnessWeights,
+    ):
+        """Run sweep of fits with varying control point counts."""
+        from dataclasses import replace
+        
+        min_ctrl = self._spin_sweep_min.value()
+        max_ctrl = self._spin_sweep_max.value()
+        
+        # Ensure min <= max
+        if min_ctrl > max_ctrl:
+            min_ctrl, max_ctrl = max_ctrl, min_ctrl
+        
+        # Ensure minimum is valid for degree + continuity
+        degree = config.degree
+        mode = config.continuity
+        actual_min = mode.minimum_control_points(degree)
+        if min_ctrl < actual_min:
+            min_ctrl = actual_min
+            self.statusBar().showMessage(
+                f"Adjusted min control points to {actual_min} (required for degree {degree}, {mode.name})"
+            )
+            QApplication.processEvents()
+        
+        # Reset state
+        self._cancel_requested = False
+        self._sweep_results = []
+        self._sweep_mode = True
+        self._clear_plot_items()
+        
+        self._set_fitting_ui(True)
+        start_time = time.perf_counter()
+        
+        # Calculate control point values to test
+        ctrl_values = list(range(min_ctrl, max_ctrl + 1))
+        total_fits = len(ctrl_values)
+        
+        self.statusBar().showMessage(
+            f"Sweep: fitting {total_fits} splines ({min_ctrl} to {max_ctrl} control points)..."
+        )
+        QApplication.processEvents()
+        
+        # Perform sweep
+        for idx, n_ctrl in enumerate(ctrl_values):
+            if self._cancel_requested:
+                break
+            
+            # Create config with current control point count
+            sweep_config = replace(config, num_control_points=n_ctrl)
+            
+            # Compute bounds for this config
+            bounds = compute_optimization_bounds(
+                self._airfoil, sweep_config,
+                optimize_le_position=opt_config.optimize_le_position,
+            )
+            
+            # Reset tracking for each fit
+            reset_evaluation_tracking()
+            
+            try:
+                # Run optimization
+                result = run_optimization(
+                    sweep_config,
+                    opt_config,
+                    self._airfoil,
+                    fairness_weights,
+                    bounds,
+                    callback=None,  # No live updates for sweep
+                )
+                
+                if result.x is not None and result.section_control_points is not None:
+                    fit_result = FitResult(
+                        section_control_points=result.section_control_points,
+                        degree=sweep_config.degree,
+                        final_error=result.fun,
+                        num_iterations=result.nit,
+                        num_evaluations=1,  # LSQ is single-shot
+                        elapsed_seconds=0.0,
+                        converged=True,
+                        early_stopped=False,
+                        cancelled=False,
+                    )
+                    self._sweep_results.append((n_ctrl, fit_result))
+                    
+            except Exception as e:
+                print(f"Sweep fit failed for n_ctrl={n_ctrl}: {e}")
+            
+            # Update progress
+            progress = (idx + 1) / total_fits * 100
+            elapsed = time.perf_counter() - start_time
+            self.statusBar().showMessage(
+                f"Sweep: {idx + 1}/{total_fits} ({progress:.0f}%) | "
+                f"n={n_ctrl} | t={format_duration(elapsed)}"
+            )
+            QApplication.processEvents()
+        
+        elapsed = time.perf_counter() - start_time
+        
+        if self._sweep_results:
+            # Update loss plot to show error vs control points
+            self._update_sweep_loss_plot()
+            
+            # Setup slider
+            ctrl_values_done = [r[0] for r in self._sweep_results]
+            self._slider_sweep.setRange(min(ctrl_values_done), max(ctrl_values_done))
+            
+            # Select the fit with minimum error by default
+            best_idx = min(range(len(self._sweep_results)), 
+                          key=lambda i: self._sweep_results[i][1].final_error)
+            best_n_ctrl = self._sweep_results[best_idx][0]
+            self._slider_sweep.setValue(best_n_ctrl)
+            
+            # Show slider and update display
+            self._sweep_slider_container.setVisible(True)
+            self._on_sweep_slider_changed(best_n_ctrl)
+            
+            # Update the main control point spinner to match best result
+            self._spin_ctrl.setValue(best_n_ctrl)
+            
+            # Set _fit_result to the best one
+            self._fit_result = self._sweep_results[best_idx][1]
+            self._btn_save_dat.setEnabled(True)
+            self._btn_save_spline.setEnabled(True)
+            
+            msg = (
+                f"Sweep complete: {len(self._sweep_results)} fits in {format_duration(elapsed)} | "
+                f"Best: {best_n_ctrl} ctrl pts, error ˜ {format_error(self._sweep_results[best_idx][1].final_error)}"
+            )
+        else:
+            msg = f"Sweep failed - no successful fits"
+        
+        self.statusBar().showMessage(msg)
+        
+        # Play completion chime
+        if not self._cancel_requested and self._sweep_results:
+            self._play_completion_chime()
+        
+        self._set_fitting_ui(False)
+    
+    def _update_sweep_loss_plot(self):
+        """Update loss plot to show error vs control points for sweep results."""
+        if not self._sweep_results:
+            return
+        
+        # Clear and reconfigure loss plot for sweep mode
+        self._loss_plot.clear()
+        self._loss_plot.setLabel("bottom", "Control Points")
+        self._loss_plot.setLabel("left", "Error")
+        
+        # Use log Y only for sweep (control points are linear)
+        self._loss_plot.getPlotItem().setLogMode(x=False, y=True)
+        
+        # Extract data
+        x_data = [r[0] for r in self._sweep_results]
+        y_data = [max(r[1].final_error, 1e-12) for r in self._sweep_results]
+        
+        # Plot with line connecting points
+        pen = pg.mkPen(color=Colors.LOSS_POINTS, width=1)
+        self._loss_curve = self._loss_plot.plot(
+            x_data, y_data,
+            pen=pen,
+            symbol='o',
+            symbolSize=6,
+            symbolBrush=Colors.LOSS_POINTS,
+            symbolPen=None,
+        )
+    
+    def _on_sweep_slider_changed(self, value: int):
+        """Handle sweep slider value change - display selected fit."""
+        self._lbl_sweep_value.setText(str(value))
+        
+        # Find the fit result for this control point count
+        for n_ctrl, fit_result in self._sweep_results:
+            if n_ctrl == value:
+                self._fit_result = fit_result
+                self._lbl_sweep_error.setText(f"Error: {format_error(fit_result.final_error)}")
+                
+                # Update marker on loss plot to show selected point
+                self._update_sweep_selection_marker(n_ctrl, fit_result.final_error)
+                
+                # Update the display
+                self._plot_final_result()
+                self._refresh_curvature_comb()
+                
+                # Enable save buttons
+                self._btn_save_dat.setEnabled(True)
+                self._btn_save_spline.setEnabled(True)
+                break
+        else:
+            self._lbl_sweep_error.setText("")
+    
+    def _update_sweep_selection_marker(self, n_ctrl: int, error: float):
+        """Update the selection marker on the sweep loss plot."""
+        # Remove existing marker
+        if hasattr(self, '_sweep_marker') and self._sweep_marker is not None:
+            try:
+                self._loss_plot.removeItem(self._sweep_marker)
+            except Exception:
+                pass
+        
+        # Add marker at selected point
+        self._sweep_marker = self._loss_plot.plot(
+            [n_ctrl], [max(error, 1e-12)],
+            pen=None,
+            symbol='o',
+            symbolSize=12,
+            symbolBrush=(255, 100, 100),  # Red/orange highlight
+            symbolPen=pg.mkPen(color='white', width=2),
+        )
     
     def _play_completion_chime(self):
         """Play a chime sound to indicate optimization completion."""
