@@ -476,13 +476,14 @@ class SplineFitterWindow(QMainWindow):
         self._lbl_smoothing.setVisible(False)
         self._spin_smoothing.setVisible(False)
         
-        # Control point sweep (for algebraic methods)
+        # Control point sweep
         self._check_sweep = QCheckBox()
         self._check_sweep.setChecked(False)
         self._check_sweep.setToolTip(
             "Generate fits with varying control point counts.\n"
             "Loss plot will show error vs. number of control points.\n"
-            "A slider lets you select which fit to display."
+            "A slider lets you select which fit to display.\n"
+            "Note: Can be slow for iterative optimizers."
         )
         self._lbl_sweep = QLabel("Sweep ctrl pts:")
         form.addRow(self._lbl_sweep, self._check_sweep)
@@ -510,11 +511,7 @@ class SplineFitterWindow(QMainWindow):
         self._lbl_sweep_range = QLabel("Range:")
         form.addRow(self._lbl_sweep_range, sweep_range_widget)
         
-        # Initially hide sweep controls (shown when algebraic method selected)
-        self._lbl_sweep.setVisible(False)
-        self._check_sweep.setVisible(False)
-        self._lbl_sweep_range.setVisible(False)
-        sweep_range_widget.setVisible(False)
+        # Store reference to sweep range widget for visibility control
         self._sweep_range_widget = sweep_range_widget
         
         return group
@@ -530,11 +527,11 @@ class SplineFitterWindow(QMainWindow):
         self._lbl_smoothing.setVisible(is_algebraic)
         self._spin_smoothing.setVisible(is_algebraic)
         
-        # Show/hide sweep controls (only for algebraic methods)
-        self._lbl_sweep.setVisible(is_algebraic)
-        self._check_sweep.setVisible(is_algebraic)
-        self._lbl_sweep_range.setVisible(is_algebraic)
-        self._sweep_range_widget.setVisible(is_algebraic)
+        # Sweep controls are always visible (works for all optimizers)
+        self._lbl_sweep.setVisible(True)
+        self._check_sweep.setVisible(True)
+        self._lbl_sweep_range.setVisible(True)
+        self._sweep_range_widget.setVisible(True)
         
         # Continuity type now applies to both optimizer and LSQ methods
         # LSQ uses two-pass approach for geometric: first parametric, then λ-scaled
@@ -1472,8 +1469,8 @@ class SplineFitterWindow(QMainWindow):
             self.statusBar().showMessage(str(e))
             return
         
-        # Check if sweep mode is enabled for algebraic optimizer
-        if opt_config.optimizer.is_algebraic and self._check_sweep.isChecked():
+        # Check if sweep mode is enabled
+        if self._check_sweep.isChecked():
             self._run_sweep_fit(config, opt_config, fairness_weights)
             return
         
@@ -1770,13 +1767,24 @@ class SplineFitterWindow(QMainWindow):
                     callback=None,  # No live updates for sweep
                 )
                 
-                if result.x is not None and result.section_control_points is not None:
+                if result.x is not None:
+                    # For algebraic methods, control points are computed directly
+                    if result.section_control_points is not None:
+                        section_ctrl_pts = result.section_control_points
+                    else:
+                        # For iterative optimizers, construct control points from result
+                        section_ctrl_pts = construct_control_points(
+                            result.x, sweep_config,
+                            [list(sec) for sec in self._airfoil.sections],
+                            optimize_le_position=opt_config.optimize_le_position,
+                        )
+                    
                     fit_result = FitResult(
-                        section_control_points=result.section_control_points,
+                        section_control_points=section_ctrl_pts,
                         degree=sweep_config.degree,
                         final_error=result.fun,
                         num_iterations=result.nit,
-                        num_evaluations=1,  # LSQ is single-shot
+                        num_evaluations=get_evaluation_count(),
                         elapsed_seconds=0.0,
                         converged=True,
                         early_stopped=False,
@@ -1787,13 +1795,20 @@ class SplineFitterWindow(QMainWindow):
             except Exception as e:
                 print(f"Sweep fit failed for n_ctrl={n_ctrl}: {e}")
             
-            # Update progress
+            # Update progress with error if available
             progress = (idx + 1) / total_fits * 100
             elapsed = time.perf_counter() - start_time
-            self.statusBar().showMessage(
-                f"Sweep: {idx + 1}/{total_fits} ({progress:.0f}%) | "
-                f"n={n_ctrl} | t={format_duration(elapsed)}"
-            )
+            if self._sweep_results and self._sweep_results[-1][0] == n_ctrl:
+                last_error = self._sweep_results[-1][1].final_error
+                self.statusBar().showMessage(
+                    f"Sweep: {idx + 1}/{total_fits} ({progress:.0f}%) | "
+                    f"n={n_ctrl}, err={format_error(last_error)} | t={format_duration(elapsed)}"
+                )
+            else:
+                self.statusBar().showMessage(
+                    f"Sweep: {idx + 1}/{total_fits} ({progress:.0f}%) | "
+                    f"n={n_ctrl} | t={format_duration(elapsed)}"
+                )
             QApplication.processEvents()
         
         elapsed = time.perf_counter() - start_time
