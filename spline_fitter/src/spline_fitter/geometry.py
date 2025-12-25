@@ -99,8 +99,10 @@ def split_into_sections(
     Split airfoil coordinates into n curve sections using equal arc-length divisions.
     
     For n=1: Returns full wrap-around curve (all coordinates as single section)
-    For n=2: Splits at leading edge (equivalent to upper/lower split)
-    For n>2: Divides curve into n sections with junctions at equal arc-length intervals
+    For even n: Splits at leading edge, then subdivides upper/lower surfaces equally.
+                E.g., n=2 gives upper/lower split at LE; n=4 gives 2 upper + 2 lower.
+    For odd n: Divides entire curve into n equal arc-length sections (no LE junction).
+               The center section wraps around the LE.
     
     Args:
         coordinates: List of (x, y) airfoil coordinates in Selig format
@@ -135,25 +137,40 @@ def split_into_sections(
         lower = tuple(coordinates[le_index:])
         return (upper, lower), (le_index,)
     
-    # For n>2: Ensure LE is always at center junction for even n
-    # Then divide remaining sections evenly on upper and lower surfaces
+    # For odd n: Split entire curve into equal arc-length sections (no LE junction)
+    # This allows a center section to wrap around the LE naturally
+    if num_sections % 2 == 1:
+        arc_params = compute_arc_length_parameters(list(coordinates))
+        junction_indices_list = []
+        
+        for i in range(1, num_sections):
+            target_param = i / num_sections
+            closest_idx = min(range(len(arc_params)),
+                            key=lambda idx: abs(arc_params[idx] - target_param))
+            junction_indices_list.append(closest_idx)
+        
+        # Build sections
+        sections = []
+        start_idx = 0
+        for j_idx in junction_indices_list:
+            section = list(coordinates[start_idx:j_idx + 1])
+            sections.append(tuple(section))
+            start_idx = j_idx
+        # Last section
+        sections.append(tuple(coordinates[start_idx:]))
+        
+        return tuple(sections), tuple(junction_indices_list)
+    
+    # For even n>2: Ensure LE is at center junction
+    # Upper gets n/2 sections, lower gets n/2 sections
     le_index = find_leading_edge_index(coordinates)
     
     # Compute arc-length parameters for upper and lower surfaces separately
     upper_coords = list(coordinates[:le_index + 1])
     lower_coords = list(coordinates[le_index:])
     
-    if num_sections % 2 == 0:
-        # Even n: LE is the center junction
-        # Upper gets n/2 sections, lower gets n/2 sections
-        n_upper = num_sections // 2
-        n_lower = num_sections // 2
-    else:
-        # Odd n: Distribute as evenly as possible
-        # Upper gets ceil(n/2) sections, lower gets floor(n/2) sections
-        # (or vice versa - we'll give upper the extra one)
-        n_upper = (num_sections + 1) // 2
-        n_lower = num_sections // 2
+    n_upper = num_sections // 2
+    n_lower = num_sections // 2
     
     sections = []
     junction_indices = []
