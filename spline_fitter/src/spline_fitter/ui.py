@@ -1375,7 +1375,7 @@ class SplineFitterWindow(QMainWindow):
                 self._loss_y = [r.error_value for r in last_run.loss_history]
                 
                 # Update plots
-                self._plot_final_result()
+                self._plot_fitted_spline()
                 self._set_loss_curve_data()
                 self._btn_save_dat.setEnabled(True)
                 self._btn_save_spline.setEnabled(True)
@@ -1943,7 +1943,7 @@ class SplineFitterWindow(QMainWindow):
                 )
                 
                 # Plot final result
-                self._plot_final_result()
+                self._plot_fitted_spline()
                 self._refresh_curvature_comb()
             
             # Always update loss plot at completion (for Minimal mode)
@@ -2213,7 +2213,7 @@ class SplineFitterWindow(QMainWindow):
                 self._update_sweep_selection_marker(n_ctrl, fit_result.final_error)
                 
                 # Update the display
-                self._plot_final_result()
+                self._plot_fitted_spline()
                 self._refresh_curvature_comb()
                 
                 # Enable save buttons
@@ -2419,7 +2419,7 @@ class SplineFitterWindow(QMainWindow):
         except Exception:
             pass
     
-    def _plot_final_result(self):
+    def _plot_fitted_spline(self):
         """Plot the final fitted splines."""
         if self._fit_result is None:
             return
