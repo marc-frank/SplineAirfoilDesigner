@@ -2339,6 +2339,11 @@ class SplineFitterWindow(QMainWindow):
             # Play completion chime (only if not cancelled)
             if not self._cancel_requested:
                 self._play_completion_chime()
+        
+        except ValueError as e:
+            # Handle errors like "control points must be greater than degree"
+            self.statusBar().showMessage(f"Fitting error: {e}")
+            self._play_error_chime()
             
         finally:
             self._set_fitting_ui(False)
@@ -2608,6 +2613,14 @@ class SplineFitterWindow(QMainWindow):
         try:
             import chime
             chime.success()
+        except Exception:
+            pass  # Silently ignore if chime not installed or audio fails
+    
+    def _play_error_chime(self):
+        """Play a chime sound to indicate an error occurred."""
+        try:
+            import chime
+            chime.error()
         except Exception:
             pass  # Silently ignore if chime not installed or audio fails
     
