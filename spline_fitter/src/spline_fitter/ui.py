@@ -1369,7 +1369,7 @@ class SplineFitterWindow(QMainWindow):
             self._btn_save_project_as.setEnabled(True)
             
             # Update visualization
-            self._clear_fit_plots()
+            self._clear_plot_items()
             self._plot_airfoil()
             
             # If project has runs, load the last one
