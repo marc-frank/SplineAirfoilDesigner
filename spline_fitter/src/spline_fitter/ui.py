@@ -915,17 +915,7 @@ class SplineFitterWindow(QMainWindow):
             )
             
             # Refresh the plot to show the new split (clear fitted curves)
-            self._plot.clear()
-            x = [p[0] for p in self._airfoil.coordinates]
-            y = [p[1] for p in self._airfoil.coordinates]
-            self._plot.plot(
-                x, y,
-                pen=None,
-                symbol='o',
-                symbolSize=5,
-                symbolBrush=Colors.AIRFOIL_POINTS,
-                symbolPen=None,
-            )
+            self._plot_airfoil()
             
         except Exception as e:
             self.statusBar().showMessage(f"Failed to re-split airfoil: {e}")
@@ -1209,19 +1199,7 @@ class SplineFitterWindow(QMainWindow):
             self._lbl_path.setText(path)
             
             # Plot airfoil
-            self._plot.clear()
-            x = [p[0] for p in coords]
-            y = [p[1] for p in coords]
-            
-            self._plot.plot(
-                x, y,
-                pen=None,
-                symbol='o',
-                symbolSize=5,
-                symbolBrush=Colors.AIRFOIL_POINTS,
-                symbolPen=None,
-            )
-            self._plot.autoRange()
+            self._plot_airfoil(coords)
             
             display_name = content_name or filename_name
             n_points = len(coords)
@@ -1370,18 +1348,7 @@ class SplineFitterWindow(QMainWindow):
             
             # Update visualization - plot airfoil points
             self._clear_plot_items()
-            self._plot.clear()
-            x = [p[0] for p in project.airfoil.coordinates]
-            y = [p[1] for p in project.airfoil.coordinates]
-            self._plot.plot(
-                x, y,
-                pen=None,
-                symbol='o',
-                symbolSize=5,
-                symbolBrush=Colors.AIRFOIL_POINTS,
-                symbolPen=None,
-            )
-            self._plot.autoRange()
+            self._plot_airfoil()
             
             # If project has runs, load the last one
             if project.optimization_runs:
@@ -2302,6 +2269,30 @@ class SplineFitterWindow(QMainWindow):
                 self._plot.removeItem(item)
             except Exception:
                 pass
+    
+    def _plot_airfoil(self, coords=None):
+        """Plot airfoil coordinate points.
+        
+        Args:
+            coords: Optional list of (x, y) tuples. If None, uses self._airfoil.coordinates.
+        """
+        if coords is None:
+            if self._airfoil is None:
+                return
+            coords = self._airfoil.coordinates
+        
+        self._plot.clear()
+        x = [p[0] for p in coords]
+        y = [p[1] for p in coords]
+        self._plot.plot(
+            x, y,
+            pen=None,
+            symbol='o',
+            symbolSize=5,
+            symbolBrush=Colors.AIRFOIL_POINTS,
+            symbolPen=None,
+        )
+        self._plot.autoRange()
     
     def _reset_loss_plot(self):
         """Clear the loss plot."""
