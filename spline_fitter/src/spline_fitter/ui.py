@@ -1375,8 +1375,8 @@ class SplineFitterWindow(QMainWindow):
                 self._loss_y = [r.error_value for r in last_run.loss_history]
                 
                 # Update plots
-                self._plot_fitted_spline()
-                self._update_loss_plot()
+                self._plot_final_result()
+                self._set_loss_curve_data()
                 self._btn_save_dat.setEnabled(True)
                 self._btn_save_spline.setEnabled(True)
                 
