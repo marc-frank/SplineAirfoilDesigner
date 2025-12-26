@@ -48,6 +48,7 @@ __author__ = "Airfoil Library Project"
 # Core data models
 from .models import (
     ContinuityMode,
+    ContinuityType,
     OptimizerType,
     ErrorMetric,
     AirfoilData,
@@ -57,6 +58,9 @@ from .models import (
     FitResult,
     BoundingBox,
     EvaluationRecord,
+    OptimizationRun,
+    ProjectFile,
+    ProjectMetadata,
 )
 
 # Spline mathematics
@@ -99,12 +103,23 @@ from .fairness import (
 # UI components
 from .ui import SplineFitterWindow
 
+# Project file I/O
+from .project_io import (
+    save_project,
+    load_project,
+    create_project,
+    create_project_metadata,
+    create_optimization_run,
+    get_run_summary,
+)
+
 __all__ = [
     # Version
     "__version__",
     "__author__",
     # Data models
     "ContinuityMode",
+    "ContinuityType",
     "OptimizerType", 
     "ErrorMetric",
     "AirfoilData",
@@ -114,6 +129,9 @@ __all__ = [
     "FitResult",
     "BoundingBox",
     "EvaluationRecord",
+    "OptimizationRun",
+    "ProjectFile",
+    "ProjectMetadata",
     # Spline math
     "BSplineCurve2D",
     "create_open_uniform_knots",
@@ -139,6 +157,13 @@ __all__ = [
     "compute_polygon_metrics",
     "compute_curve_energy",
     "compute_fairness_penalty",
+    # Project I/O
+    "save_project",
+    "load_project",
+    "create_project",
+    "create_project_metadata",
+    "create_optimization_run",
+    "get_run_summary",
     # UI
     "SplineFitterWindow",
 ]

@@ -609,7 +609,74 @@ class EvaluationRecord:
         evaluation_number: Sequential evaluation count (1-indexed)
         iteration_number: Optimizer iteration this evaluation belongs to
         error_value: Objective function value at this evaluation
+        elapsed_seconds: Time elapsed since optimization start
     """
     evaluation_number: int
     iteration_number: int
     error_value: float
+    elapsed_seconds: float = 0.0
+
+
+@dataclass(frozen=True)
+class ProjectMetadata:
+    """
+    Metadata for a spline fitting project file.
+    
+    Attributes:
+        format_version: File format version for compatibility checking
+        created: ISO 8601 timestamp when project was created
+        modified: ISO 8601 timestamp of last modification
+        app_version: Application version that created the file
+        platform: OS/platform information
+    """
+    format_version: str = "1.0.0"
+    created: str = ""
+    modified: str = ""
+    app_version: str = ""
+    platform: str = ""
+
+
+@dataclass
+class OptimizationRun:
+    """
+    Complete record of a single optimization run.
+    
+    Stores all configuration, results, and history for reproducibility
+    and comparison between different optimization approaches.
+    
+    Attributes:
+        run_id: Unique identifier (UUID) for this run
+        timestamp: ISO 8601 timestamp when run was executed
+        spline_config: Spline configuration used
+        optimization_config: Optimizer configuration used
+        fairness_weights: Fairness regularization weights used
+        result: Optimization result (errors, timing, convergence)
+        loss_history: Complete history of all evaluations
+        section_control_points: Final fitted control points per section
+    """
+    run_id: str
+    timestamp: str
+    spline_config: SplineConfig
+    optimization_config: OptimizationConfig
+    fairness_weights: FairnessWeights
+    result: FitResult
+    loss_history: List[EvaluationRecord]
+    section_control_points: List[PointList]
+
+
+@dataclass
+class ProjectFile:
+    """
+    Complete spline fitting project file.
+    
+    Contains the reference airfoil data and all optimization runs
+    performed on it, enabling session restore and run comparison.
+    
+    Attributes:
+        metadata: Project file metadata (version, timestamps)
+        airfoil: Original reference airfoil coordinate data
+        optimization_runs: List of all optimization runs in this project
+    """
+    metadata: ProjectMetadata
+    airfoil: AirfoilData
+    optimization_runs: List[OptimizationRun] = field(default_factory=list)

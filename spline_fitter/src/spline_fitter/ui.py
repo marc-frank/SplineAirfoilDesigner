@@ -56,6 +56,9 @@ from .models import (
     ErrorMetric,
     Point2D,
     PointList,
+    EvaluationRecord,
+    OptimizationRun,
+    ProjectFile,
 )
 from .spline import BSplineCurve2D, compute_signed_curvature
 from .geometry import (
@@ -75,6 +78,13 @@ from .optimization import (
 from .formatting import format_error, format_duration
 
 from .io import parse_airfoil_data, export_airfoil_data, export_spline_data
+from .project_io import (
+    save_project,
+    load_project,
+    create_project,
+    create_optimization_run,
+    get_run_summary,
+)
 
 
 # =============================================================================
@@ -134,6 +144,11 @@ class SplineFitterWindow(QMainWindow):
         self._fit_result: Optional[FitResult] = None
         self._is_fitting = False
         self._cancel_requested = False
+        
+        # Project state
+        self._project: Optional[ProjectFile] = None
+        self._project_path: Optional[str] = None
+        self._project_modified = False
         
         # Sweep results: list of (num_ctrl, FitResult) tuples
         self._sweep_results: List[Tuple[int, FitResult]] = []
@@ -303,6 +318,38 @@ class SplineFitterWindow(QMainWindow):
         save_spline_row.addWidget(self._btn_save_spline)
         save_spline_row.addStretch()
         layout.addLayout(save_spline_row)
+        
+        # Project file operations (horizontal separator)
+        layout.addSpacing(8)
+        project_label = QLabel("— Project Files —")
+        project_label.setStyleSheet("color: gray; font-size: 10px;")
+        project_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        layout.addWidget(project_label)
+        
+        # Open project button
+        open_proj_row = QHBoxLayout()
+        self._btn_open_project = QPushButton("Open Project...")
+        open_proj_row.addWidget(self._btn_open_project)
+        open_proj_row.addStretch()
+        layout.addLayout(open_proj_row)
+        
+        # Save project buttons
+        save_proj_row = QHBoxLayout()
+        self._btn_save_project = QPushButton("Save Project")
+        self._btn_save_project.setEnabled(False)
+        save_proj_row.addWidget(self._btn_save_project)
+        
+        self._btn_save_project_as = QPushButton("Save Project As...")
+        self._btn_save_project_as.setEnabled(False)
+        save_proj_row.addWidget(self._btn_save_project_as)
+        save_proj_row.addStretch()
+        layout.addLayout(save_proj_row)
+        
+        # Project info label
+        self._lbl_project = QLabel("No project")
+        self._lbl_project.setWordWrap(True)
+        self._lbl_project.setStyleSheet("color: gray; font-size: 10px;")
+        layout.addWidget(self._lbl_project)
         
         layout.addStretch()
         return widget
@@ -723,6 +770,11 @@ class SplineFitterWindow(QMainWindow):
         self._btn_open.clicked.connect(self._on_open_file)
         self._btn_save_dat.clicked.connect(self._on_save_fitted)
         self._btn_save_spline.clicked.connect(self._on_save_spline)
+        
+        # Project operations
+        self._btn_open_project.clicked.connect(self._on_open_project)
+        self._btn_save_project.clicked.connect(self._on_save_project)
+        self._btn_save_project_as.clicked.connect(self._on_save_project_as)
         
         # Batch operations
         self._btn_src.clicked.connect(self._on_select_source)
@@ -1145,6 +1197,14 @@ class SplineFitterWindow(QMainWindow):
             self._btn_save_dat.setEnabled(False)
             self._btn_save_spline.setEnabled(False)
             
+            # Reset project state for new airfoil
+            self._project = None
+            self._project_path = None
+            self._project_modified = False
+            self._lbl_project.setText("No project")
+            self._btn_save_project.setEnabled(False)
+            self._btn_save_project_as.setEnabled(False)
+            
             # Update path label
             self._lbl_path.setText(path)
             
@@ -1265,6 +1325,189 @@ class SplineFitterWindow(QMainWindow):
             
         except Exception as e:
             self.statusBar().showMessage(f"Save failed: {e}")
+    
+    # -------------------------------------------------------------------------
+    # Project Operations
+    # -------------------------------------------------------------------------
+    
+    def _on_open_project(self):
+        """Open a project file."""
+        file_path, _ = QFileDialog.getOpenFileName(
+            self,
+            "Open Project",
+            QDir.homePath(),
+            "Spline Project (*.splineproj);;All Files (*)",
+        )
+        
+        if not file_path:
+            return
+        
+        try:
+            project = load_project(file_path)
+            
+            # Set project state
+            self._project = project
+            self._project_path = file_path
+            self._project_modified = False
+            
+            # Load airfoil from project
+            self._airfoil = project.airfoil
+            
+            # Update UI state
+            self._lbl_path.setText(f"{project.airfoil.name} ({project.airfoil.num_points} pts)")
+            self._spin_sections.setValue(project.airfoil.num_sections)
+            
+            # Update project info label
+            n_runs = len(project.optimization_runs)
+            self._lbl_project.setText(
+                f"Project: {os.path.basename(file_path)}\n"
+                f"{n_runs} optimization run(s)"
+            )
+            
+            # Enable save buttons
+            self._btn_save_project.setEnabled(True)
+            self._btn_save_project_as.setEnabled(True)
+            
+            # Update visualization
+            self._clear_fit_plots()
+            self._plot_airfoil()
+            
+            # If project has runs, load the last one
+            if project.optimization_runs:
+                last_run = project.optimization_runs[-1]
+                self._fit_result = last_run.result
+                
+                # Restore config to UI
+                cfg = last_run.spline_config
+                self._spin_degree.setValue(cfg.degree)
+                self._spin_ctrl.setValue(cfg.num_control_points)
+                for i in range(self._combo_cont.count()):
+                    if self._combo_cont.itemData(i) == cfg.continuity:
+                        self._combo_cont.setCurrentIndex(i)
+                        break
+                for i in range(self._combo_cont_type.count()):
+                    if self._combo_cont_type.itemData(i) == cfg.continuity_type:
+                        self._combo_cont_type.setCurrentIndex(i)
+                        break
+                
+                # Restore loss history
+                self._loss_x = [r.evaluation_number for r in last_run.loss_history]
+                self._loss_x_iters = [r.iteration_number for r in last_run.loss_history]
+                self._loss_x_time = [r.elapsed_seconds for r in last_run.loss_history]
+                self._loss_y = [r.error_value for r in last_run.loss_history]
+                
+                # Update plots
+                self._plot_fitted_spline()
+                self._update_loss_plot()
+                self._btn_save_dat.setEnabled(True)
+                self._btn_save_spline.setEnabled(True)
+                
+                self.statusBar().showMessage(
+                    f"Loaded project with {n_runs} run(s). "
+                    f"Showing: {last_run.optimization_config.optimizer.display_name}"
+                )
+            else:
+                self.statusBar().showMessage(f"Loaded project: {os.path.basename(file_path)}")
+            
+        except Exception as e:
+            self.statusBar().showMessage(f"Failed to load project: {e}")
+    
+    def _on_save_project(self):
+        """Save project to current path."""
+        if self._project is None or self._project_path is None:
+            self._on_save_project_as()
+            return
+        
+        try:
+            save_project(self._project, self._project_path)
+            self._project_modified = False
+            n_runs = len(self._project.optimization_runs)
+            self._lbl_project.setText(
+                f"Project: {os.path.basename(self._project_path)}\n"
+                f"{n_runs} optimization run(s)"
+            )
+            self.statusBar().showMessage(f"Saved: {self._project_path}")
+        except Exception as e:
+            self.statusBar().showMessage(f"Save failed: {e}")
+    
+    def _on_save_project_as(self):
+        """Save project to a new path."""
+        if self._airfoil is None:
+            self.statusBar().showMessage("No airfoil loaded to save.")
+            return
+        
+        # Create project if needed
+        if self._project is None:
+            self._project = create_project(self._airfoil)
+        
+        default_name = self._airfoil.name or self._airfoil.filename or "project"
+        default_path = os.path.join(QDir.homePath(), f"{default_name}.splineproj")
+        
+        save_path, _ = QFileDialog.getSaveFileName(
+            self,
+            "Save Project As",
+            default_path,
+            "Spline Project (*.splineproj)",
+        )
+        
+        if not save_path:
+            self.statusBar().showMessage("Save cancelled.")
+            return
+        
+        try:
+            save_project(self._project, save_path)
+            self._project_path = save_path
+            self._project_modified = False
+            
+            n_runs = len(self._project.optimization_runs)
+            self._lbl_project.setText(
+                f"Project: {os.path.basename(save_path)}\n"
+                f"{n_runs} optimization run(s)"
+            )
+            
+            # Enable save button now that we have a path
+            self._btn_save_project.setEnabled(True)
+            self._btn_save_project_as.setEnabled(True)
+            
+            self.statusBar().showMessage(f"Saved: {save_path}")
+        except Exception as e:
+            self.statusBar().showMessage(f"Save failed: {e}")
+    
+    def _add_optimization_run_to_project(
+        self,
+        spline_config: SplineConfig,
+        opt_config: OptimizationConfig,
+        fairness_weights: FairnessWeights,
+        result: FitResult,
+        loss_history: List[EvaluationRecord],
+    ):
+        """Add a completed optimization run to the current project."""
+        if self._airfoil is None:
+            return
+        
+        # Create project if needed
+        if self._project is None:
+            self._project = create_project(self._airfoil)
+            self._btn_save_project_as.setEnabled(True)
+        
+        # Create and add run
+        run = create_optimization_run(
+            spline_config=spline_config,
+            optimization_config=opt_config,
+            fairness_weights=fairness_weights,
+            result=result,
+            loss_history=loss_history,
+        )
+        self._project.optimization_runs.append(run)
+        self._project_modified = True
+        
+        # Update project info label
+        n_runs = len(self._project.optimization_runs)
+        proj_name = os.path.basename(self._project_path) if self._project_path else "Unsaved"
+        self._lbl_project.setText(
+            f"Project: {proj_name}*\n"
+            f"{n_runs} optimization run(s)"
+        )
     
     # -------------------------------------------------------------------------
     # Batch Operations
@@ -1647,6 +1890,28 @@ class SplineFitterWindow(QMainWindow):
                     converged=not (self._cancel_requested or early_stopped),
                     early_stopped=early_stopped,
                     cancelled=self._cancel_requested,
+                )
+                
+                # Build loss history with timing for project
+                history = get_evaluation_history()
+                elapsed_times = error_logger.elapsed_times
+                loss_history = [
+                    EvaluationRecord(
+                        evaluation_number=h.evaluation_number,
+                        iteration_number=h.iteration_number,
+                        error_value=h.error_value,
+                        elapsed_seconds=elapsed_times[h.iteration_number - 1] if h.iteration_number <= len(elapsed_times) else elapsed,
+                    )
+                    for h in history
+                ]
+                
+                # Add optimization run to project
+                self._add_optimization_run_to_project(
+                    spline_config=config,
+                    opt_config=opt_config,
+                    fairness_weights=fairness_weights,
+                    result=self._fit_result,
+                    loss_history=loss_history,
                 )
                 
                 # Plot final result
