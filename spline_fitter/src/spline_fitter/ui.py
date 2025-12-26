@@ -1015,6 +1015,7 @@ class SplineFitterWindow(QMainWindow):
             
         except Exception as e:
             self.statusBar().showMessage(f"Failed to re-split airfoil: {e}")
+            self._play_error_chime()
     
     def _update_ctrl_minimum(self):
         """Update minimum control points based on degree and continuity."""
@@ -1137,6 +1138,7 @@ class SplineFitterWindow(QMainWindow):
             
         except Exception as e:
             self.statusBar().showMessage(f"Failed to open report: {e}")
+            self._play_error_chime()
     
     def _markdown_to_html(self, md: str) -> str:
         """Convert markdown to HTML for display in QTextBrowser."""
@@ -1266,6 +1268,7 @@ class SplineFitterWindow(QMainWindow):
             
             if not coords:
                 self.statusBar().showMessage("Failed to parse airfoil data - no coordinates found")
+                self._play_error_chime()
                 return
             
             # Create airfoil data object with current section count
@@ -1306,6 +1309,7 @@ class SplineFitterWindow(QMainWindow):
             
         except Exception as e:
             self.statusBar().showMessage(f"Failed to load: {e}")
+            self._play_error_chime()
     
     def _on_save_fitted(self):
         """Save fitted airfoil as sampled points."""
@@ -1359,6 +1363,7 @@ class SplineFitterWindow(QMainWindow):
             
         except Exception as e:
             self.statusBar().showMessage(f"Save failed: {e}")
+            self._play_error_chime()
     
     def _on_save_spline(self):
         """Save spline control points."""
@@ -1399,6 +1404,7 @@ class SplineFitterWindow(QMainWindow):
             
         except Exception as e:
             self.statusBar().showMessage(f"Save failed: {e}")
+            self._play_error_chime()
     
     # -------------------------------------------------------------------------
     # Project Operations
@@ -1488,6 +1494,7 @@ class SplineFitterWindow(QMainWindow):
             
         except Exception as e:
             self.statusBar().showMessage(f"Failed to load project: {e}")
+            self._play_error_chime()
     
     def _on_save_project(self):
         """Save project to current path."""
@@ -1506,6 +1513,7 @@ class SplineFitterWindow(QMainWindow):
             self.statusBar().showMessage(f"Saved: {self._project_path}")
         except Exception as e:
             self.statusBar().showMessage(f"Save failed: {e}")
+            self._play_error_chime()
     
     def _on_save_project_as(self):
         """Save project to a new path."""
@@ -1549,6 +1557,7 @@ class SplineFitterWindow(QMainWindow):
             self.statusBar().showMessage(f"Saved: {save_path}")
         except Exception as e:
             self.statusBar().showMessage(f"Save failed: {e}")
+            self._play_error_chime()
     
     def _add_optimization_run_to_project(
         self,
@@ -2071,6 +2080,7 @@ class SplineFitterWindow(QMainWindow):
             except Exception as e:
                 failed += 1
                 self.statusBar().showMessage(f"[{idx}/{len(files)}] Failed: {fname} - {e}")
+                self._play_error_chime()
                 QApplication.processEvents()
         
         elapsed = time.perf_counter() - start_time
