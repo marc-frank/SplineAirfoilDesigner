@@ -4,7 +4,7 @@ Project File I/O
 
 Functions for saving and loading complete spline fitting project files.
 
-Project files (.splineproj) store:
+Project files (.asfproj) store:
     - Original reference airfoil coordinates
     - All optimization runs with full configuration
     - Loss history for every evaluation

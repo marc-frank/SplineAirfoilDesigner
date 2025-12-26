@@ -1336,7 +1336,7 @@ class SplineFitterWindow(QMainWindow):
             self,
             "Open Project",
             QDir.homePath(),
-            "Spline Project (*.splineproj);;All Files (*)",
+            "Spline Project (*.asfproj);;All Files (*)",
         )
         
         if not file_path:
@@ -1441,13 +1441,13 @@ class SplineFitterWindow(QMainWindow):
             self._project = create_project(self._airfoil)
         
         default_name = self._airfoil.name or self._airfoil.filename or "project"
-        default_path = os.path.join(QDir.homePath(), f"{default_name}.splineproj")
+        default_path = os.path.join(QDir.homePath(), f"{default_name}.asfproj")
         
         save_path, _ = QFileDialog.getSaveFileName(
             self,
             "Save Project As",
             default_path,
-            "Spline Project (*.splineproj)",
+            "Spline Project (*.asfproj)",
         )
         
         if not save_path:
