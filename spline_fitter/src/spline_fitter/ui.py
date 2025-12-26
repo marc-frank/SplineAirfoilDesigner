@@ -1368,9 +1368,20 @@ class SplineFitterWindow(QMainWindow):
             self._btn_save_project.setEnabled(True)
             self._btn_save_project_as.setEnabled(True)
             
-            # Update visualization
+            # Update visualization - plot airfoil points
             self._clear_plot_items()
-            self._plot_airfoil()
+            self._plot.clear()
+            x = [p[0] for p in project.airfoil.coordinates]
+            y = [p[1] for p in project.airfoil.coordinates]
+            self._plot.plot(
+                x, y,
+                pen=None,
+                symbol='o',
+                symbolSize=5,
+                symbolBrush=Colors.AIRFOIL_POINTS,
+                symbolPen=None,
+            )
+            self._plot.autoRange()
             
             # If project has runs, load the last one
             if project.optimization_runs:
