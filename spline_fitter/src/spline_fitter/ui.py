@@ -42,6 +42,8 @@ from PyQt6.QtWidgets import (
     QDialog,
     QTextBrowser,
     QTabWidget,
+    QTreeWidget,
+    QTreeWidgetItem,
 )
 
 from .models import (
@@ -170,6 +172,11 @@ class SplineFitterWindow(QMainWindow):
         self._batch_src_dir = ""
         self._batch_dst_dir = ""
         
+        # Project explorer state
+        self._selected_runs: List[OptimizationRun] = []
+        self._comparison_curve = None
+        self._comparison_marker = None
+        
         # Settings persistence
         self._settings = QSettings("MSFra", "AirfoilSplineFitter")
         
@@ -184,7 +191,8 @@ class SplineFitterWindow(QMainWindow):
     
     def _build_ui(self):
         """Build the main window layout."""
-        splitter = QSplitter(Qt.Orientation.Horizontal, self)
+        # Main horizontal splitter: [Controls] | [Plots] | [Explorer]
+        self._main_splitter = QSplitter(Qt.Orientation.Horizontal, self)
         
         # Left panel container (scroll area + fixed run controls)
         left_container = QWidget(self)
@@ -220,20 +228,20 @@ class SplineFitterWindow(QMainWindow):
         # Fixed run controls at bottom (outside scroll area)
         left_container_layout.addWidget(self._build_run_group())
         
-        # Right panel: Plots
-        right_panel = QWidget(self)
-        right_layout = QVBoxLayout(right_panel)
+        # Center panel: Plots
+        center_panel = QWidget(self)
+        center_layout = QVBoxLayout(center_panel)
         
         # Main plot (airfoil visualization)
-        self._plot = pg.PlotWidget(parent=right_panel)
+        self._plot = pg.PlotWidget(parent=center_panel)
         self._plot.showGrid(x=True, y=True, alpha=0.25)
         self._plot.getPlotItem().setAspectLocked(True, ratio=1)
         self._plot.setLabel("bottom", "x")
         self._plot.setLabel("left", "y")
-        right_layout.addWidget(self._plot, stretch=3)
+        center_layout.addWidget(self._plot, stretch=3)
         
         # Loss plot (convergence visualization)
-        self._loss_plot = pg.PlotWidget(parent=right_panel)
+        self._loss_plot = pg.PlotWidget(parent=center_panel)
         self._loss_plot.showGrid(x=True, y=True, alpha=0.25)
         self._loss_plot.setLabel("bottom", "Evaluations")
         self._loss_plot.setLabel("left", "Error")
@@ -246,7 +254,7 @@ class SplineFitterWindow(QMainWindow):
             symbolBrush=Colors.LOSS_POINTS,
             symbolPen=None,
         )
-        right_layout.addWidget(self._loss_plot, stretch=2)
+        center_layout.addWidget(self._loss_plot, stretch=2)
         
         # Sweep result slider (hidden by default)
         self._sweep_slider_container = QWidget()
@@ -270,21 +278,95 @@ class SplineFitterWindow(QMainWindow):
         self._lbl_sweep_error.setMinimumWidth(120)
         sweep_slider_layout.addWidget(self._lbl_sweep_error)
         
-        right_layout.addWidget(self._sweep_slider_container)
+        center_layout.addWidget(self._sweep_slider_container)
         self._sweep_slider_container.setVisible(False)
         
-        # Configure splitter
-        splitter.addWidget(left_container)
-        splitter.addWidget(right_panel)
-        left_container.setMinimumWidth(300)
-        splitter.setCollapsible(0, False)
-        splitter.setCollapsible(1, False)
-        splitter.setStretchFactor(0, 0)
-        splitter.setStretchFactor(1, 1)
-        splitter.setSizes([360, 800])
+        # Right panel: Project Explorer
+        explorer_panel = self._build_project_explorer()
         
-        self.setCentralWidget(splitter)
+        # Configure splitter
+        self._main_splitter.addWidget(left_container)
+        self._main_splitter.addWidget(center_panel)
+        self._main_splitter.addWidget(explorer_panel)
+        left_container.setMinimumWidth(300)
+        explorer_panel.setMinimumWidth(0)  # Allows collapsing
+        self._main_splitter.setCollapsible(0, False)
+        self._main_splitter.setCollapsible(1, False)
+        self._main_splitter.setCollapsible(2, True)  # Explorer is collapsible
+        self._main_splitter.setStretchFactor(0, 0)
+        self._main_splitter.setStretchFactor(1, 1)
+        self._main_splitter.setStretchFactor(2, 0)
+        self._main_splitter.setSizes([360, 700, 280])
+        
+        self.setCentralWidget(self._main_splitter)
         self.statusBar().showMessage("Ready")
+    
+    def _build_project_explorer(self) -> QWidget:
+        """Build the project explorer panel with tree view and comparison plot."""
+        panel = QWidget()
+        layout = QVBoxLayout(panel)
+        layout.setContentsMargins(4, 4, 4, 4)
+        layout.setSpacing(8)
+        
+        # Header with toggle button
+        header = QHBoxLayout()
+        header.addWidget(QLabel("<b>Project Explorer</b>"))
+        header.addStretch()
+        self._btn_toggle_explorer = QPushButton("◀")
+        self._btn_toggle_explorer.setFixedWidth(24)
+        self._btn_toggle_explorer.setToolTip("Collapse explorer panel")
+        header.addWidget(self._btn_toggle_explorer)
+        layout.addLayout(header)
+        
+        # Tree view for runs
+        self._project_tree = QTreeWidget()
+        self._project_tree.setHeaderLabels(["Optimization Runs"])
+        self._project_tree.setSelectionMode(QTreeWidget.SelectionMode.ExtendedSelection)
+        self._project_tree.setRootIsDecorated(True)
+        self._project_tree.setAnimated(True)
+        layout.addWidget(self._project_tree, stretch=2)
+        
+        # Comparison plot (error vs control points)
+        self._comparison_plot = pg.PlotWidget(parent=panel)
+        self._comparison_plot.showGrid(x=True, y=True, alpha=0.25)
+        self._comparison_plot.setLabel("bottom", "Control Points")
+        self._comparison_plot.setLabel("left", "Error")
+        self._comparison_plot.getPlotItem().setLogMode(x=False, y=True)
+        self._comparison_curve = self._comparison_plot.plot(
+            [], [],
+            pen=pg.mkPen(color=(100, 200, 255), width=2),
+            symbol='o',
+            symbolSize=8,
+            symbolBrush=(100, 200, 255),
+            symbolPen=None,
+        )
+        # Add selection marker
+        self._comparison_marker = self._comparison_plot.plot(
+            [], [],
+            pen=None,
+            symbol='o',
+            symbolSize=14,
+            symbolBrush=(255, 165, 0),
+            symbolPen=pg.mkPen(color=(255, 255, 255), width=2),
+        )
+        layout.addWidget(self._comparison_plot, stretch=1)
+        
+        # Run details label
+        self._lbl_run_details = QLabel("Select a run to view details")
+        self._lbl_run_details.setWordWrap(True)
+        self._lbl_run_details.setStyleSheet("color: gray; font-size: 10px; padding: 4px;")
+        layout.addWidget(self._lbl_run_details)
+        
+        # Action buttons
+        btn_row = QHBoxLayout()
+        self._btn_delete_run = QPushButton("Delete")
+        self._btn_delete_run.setEnabled(False)
+        self._btn_delete_run.setToolTip("Delete selected run(s) from project")
+        btn_row.addWidget(self._btn_delete_run)
+        btn_row.addStretch()
+        layout.addLayout(btn_row)
+        
+        return panel
     
     def _build_file_group(self) -> QWidget:
         """Build the file operations tab."""
@@ -814,6 +896,12 @@ class SplineFitterWindow(QMainWindow):
         
         # Settings persistence
         self._spin_bbox.valueChanged.connect(self._save_settings)
+        
+        # Project explorer
+        self._btn_toggle_explorer.clicked.connect(self._on_toggle_explorer)
+        self._project_tree.itemSelectionChanged.connect(self._on_tree_selection_changed)
+        self._project_tree.itemDoubleClicked.connect(self._on_tree_item_double_clicked)
+        self._btn_delete_run.clicked.connect(self._on_delete_selected_runs)
         
         # Initialize optimizer-dependent UI state
         self._on_optimizer_changed(self._combo_opt.currentIndex())
@@ -1387,6 +1475,9 @@ class SplineFitterWindow(QMainWindow):
             else:
                 self.statusBar().showMessage(f"Loaded project: {os.path.basename(file_path)}")
             
+            # Populate the project tree
+            self._populate_project_tree()
+            
         except Exception as e:
             self.statusBar().showMessage(f"Failed to load project: {e}")
     
@@ -1500,6 +1591,9 @@ class SplineFitterWindow(QMainWindow):
             f"Project: {proj_name}*\n"
             f"{n_runs} optimization run(s)"
         )
+        
+        # Refresh the project tree
+        self._populate_project_tree()
     
     def _configs_match(
         self,
@@ -1536,6 +1630,265 @@ class SplineFitterWindow(QMainWindow):
             return False
         
         return True
+    
+    # -------------------------------------------------------------------------
+    # Project Explorer
+    # -------------------------------------------------------------------------
+    
+    def _on_toggle_explorer(self):
+        """Toggle the project explorer panel visibility."""
+        sizes = self._main_splitter.sizes()
+        if sizes[2] > 0:
+            # Collapse explorer
+            self._explorer_saved_width = sizes[2]
+            self._main_splitter.setSizes([sizes[0], sizes[1] + sizes[2], 0])
+            self._btn_toggle_explorer.setText("▶")
+            self._btn_toggle_explorer.setToolTip("Expand explorer panel")
+        else:
+            # Expand explorer
+            restore_width = getattr(self, '_explorer_saved_width', 280)
+            self._main_splitter.setSizes([sizes[0], sizes[1] - restore_width, restore_width])
+            self._btn_toggle_explorer.setText("◀")
+            self._btn_toggle_explorer.setToolTip("Collapse explorer panel")
+    
+    def _populate_project_tree(self):
+        """Populate the project tree with optimization runs grouped hierarchically."""
+        self._project_tree.clear()
+        
+        if self._project is None or not self._project.optimization_runs:
+            return
+        
+        # Group runs by: optimizer -> degree -> continuity -> control points
+        from collections import defaultdict
+        
+        # Build hierarchical structure
+        tree_data = defaultdict(lambda: defaultdict(lambda: defaultdict(list)))
+        
+        for run in self._project.optimization_runs:
+            opt_name = run.optimization_config.optimizer.display_name
+            cfg = run.spline_config
+            degree_key = f"Degree {cfg.degree}"
+            cont_key = f"{cfg.continuity.name} ({cfg.continuity_type.name[0]})"
+            tree_data[opt_name][degree_key][cont_key].append(run)
+        
+        # Build tree items
+        for opt_name, degrees in sorted(tree_data.items()):
+            opt_item = QTreeWidgetItem([f"🔧 {opt_name}"])
+            opt_item.setData(0, Qt.ItemDataRole.UserRole, ("optimizer", opt_name))
+            
+            for degree_key, continuities in sorted(degrees.items()):
+                degree_item = QTreeWidgetItem([f"📐 {degree_key}"])
+                degree_item.setData(0, Qt.ItemDataRole.UserRole, ("degree", degree_key))
+                
+                for cont_key, runs in sorted(continuities.items()):
+                    cont_item = QTreeWidgetItem([f"🔗 {cont_key}"])
+                    cont_item.setData(0, Qt.ItemDataRole.UserRole, ("continuity", cont_key, runs))
+                    
+                    # Sort runs by control points
+                    runs_sorted = sorted(runs, key=lambda r: r.spline_config.num_control_points)
+                    
+                    for run in runs_sorted:
+                        n_ctrl = run.spline_config.num_control_points
+                        error = run.result.final_error
+                        run_item = QTreeWidgetItem([f"📄 {n_ctrl} pts ({error:.2e})"])
+                        run_item.setData(0, Qt.ItemDataRole.UserRole, ("run", run))
+                        run_item.setToolTip(0, f"Time: {run.result.elapsed_seconds:.2f}s, "
+                                              f"Evals: {run.result.num_evaluations}")
+                        cont_item.addChild(run_item)
+                    
+                    degree_item.addChild(cont_item)
+                opt_item.addChild(degree_item)
+            self._project_tree.addTopLevelItem(opt_item)
+        
+        # Expand all by default
+        self._project_tree.expandAll()
+    
+    def _on_tree_selection_changed(self):
+        """Handle tree selection changes."""
+        selected_items = self._project_tree.selectedItems()
+        
+        if not selected_items:
+            self._selected_runs = []
+            self._btn_delete_run.setEnabled(False)
+            self._lbl_run_details.setText("Select a run to view details")
+            self._comparison_curve.setData([], [])
+            self._comparison_marker.setData([], [])
+            return
+        
+        # Collect all selected runs (including from folder selections)
+        runs = []
+        for item in selected_items:
+            data = item.data(0, Qt.ItemDataRole.UserRole)
+            if data is None:
+                continue
+            
+            if data[0] == "run":
+                runs.append(data[1])
+            elif data[0] == "continuity":
+                # Clicking a continuity folder selects all its runs
+                runs.extend(data[2])
+        
+        self._selected_runs = runs
+        self._btn_delete_run.setEnabled(len(runs) > 0)
+        
+        if len(runs) == 0:
+            self._lbl_run_details.setText("Select a run to view details")
+            self._comparison_curve.setData([], [])
+            self._comparison_marker.setData([], [])
+        elif len(runs) == 1:
+            # Single run selected - show details and update main plots
+            run = runs[0]
+            self._show_run_details(run)
+            self._load_run_to_plots(run)
+            # Update comparison plot with siblings
+            self._update_comparison_plot_for_run(run)
+        else:
+            # Multiple runs selected - show comparison
+            self._lbl_run_details.setText(f"{len(runs)} runs selected")
+            self._update_comparison_plot(runs)
+    
+    def _on_tree_item_double_clicked(self, item: QTreeWidgetItem, column: int):
+        """Handle double-click to load run settings into UI."""
+        data = item.data(0, Qt.ItemDataRole.UserRole)
+        if data is None or data[0] != "run":
+            return
+        
+        run = data[1]
+        cfg = run.spline_config
+        opt = run.optimization_config
+        
+        # Load settings into UI controls
+        self._spin_degree.setValue(cfg.degree)
+        self._spin_ctrl.setValue(cfg.num_control_points)
+        
+        for i in range(self._combo_cont.count()):
+            if self._combo_cont.itemData(i) == cfg.continuity:
+                self._combo_cont.setCurrentIndex(i)
+                break
+        
+        for i in range(self._combo_cont_type.count()):
+            if self._combo_cont_type.itemData(i) == cfg.continuity_type:
+                self._combo_cont_type.setCurrentIndex(i)
+                break
+        
+        for i in range(self._combo_opt.count()):
+            if self._combo_opt.itemData(i) == opt.optimizer:
+                self._combo_opt.setCurrentIndex(i)
+                break
+        
+        self.statusBar().showMessage(f"Loaded settings from run: {cfg.num_control_points} ctrl pts, {opt.optimizer.display_name}")
+    
+    def _show_run_details(self, run: OptimizationRun):
+        """Display details for a single run."""
+        cfg = run.spline_config
+        opt = run.optimization_config
+        res = run.result
+        
+        details = (
+            f"<b>{opt.optimizer.display_name}</b><br>"
+            f"Degree: {cfg.degree}, Ctrl pts: {cfg.num_control_points}<br>"
+            f"Continuity: {cfg.continuity.name} ({cfg.continuity_type.name})<br>"
+            f"Metric: {opt.metric.display_name}<br>"
+            f"<br>"
+            f"<b>Result:</b><br>"
+            f"Error: {res.final_error:.4e}<br>"
+            f"Iterations: {res.num_iterations}<br>"
+            f"Evaluations: {res.num_evaluations}<br>"
+            f"Time: {res.elapsed_seconds:.2f}s<br>"
+            f"Converged: {'✓' if res.converged else '✗'}"
+        )
+        self._lbl_run_details.setText(details)
+    
+    def _load_run_to_plots(self, run: OptimizationRun):
+        """Load a run's data into the main plots."""
+        # Update fit result
+        self._fit_result = run.result
+        
+        # Update loss history
+        self._loss_x = [r.evaluation_number for r in run.loss_history]
+        self._loss_x_iters = [r.iteration_number for r in run.loss_history]
+        self._loss_x_time = [r.elapsed_seconds for r in run.loss_history]
+        self._loss_y = [r.error_value for r in run.loss_history]
+        
+        # Update plots
+        self._plot_fitted_spline()
+        self._set_loss_curve_data()
+        self._refresh_curvature_comb()
+        
+        # Enable save buttons
+        self._btn_save_dat.setEnabled(True)
+        self._btn_save_spline.setEnabled(True)
+    
+    def _update_comparison_plot_for_run(self, selected_run: OptimizationRun):
+        """Update comparison plot showing siblings of the selected run."""
+        if self._project is None:
+            return
+        
+        # Find all runs with same optimizer, degree, and continuity
+        siblings = []
+        for run in self._project.optimization_runs:
+            if (run.optimization_config.optimizer == selected_run.optimization_config.optimizer and
+                run.spline_config.degree == selected_run.spline_config.degree and
+                run.spline_config.continuity == selected_run.spline_config.continuity and
+                run.spline_config.continuity_type == selected_run.spline_config.continuity_type):
+                siblings.append(run)
+        
+        if len(siblings) > 1:
+            # Sort by control points
+            siblings.sort(key=lambda r: r.spline_config.num_control_points)
+            x = [r.spline_config.num_control_points for r in siblings]
+            y = [r.result.final_error for r in siblings]
+            self._comparison_curve.setData(x, y)
+            
+            # Mark selected run
+            sel_x = selected_run.spline_config.num_control_points
+            sel_y = selected_run.result.final_error
+            self._comparison_marker.setData([sel_x], [sel_y])
+        else:
+            self._comparison_curve.setData([], [])
+            self._comparison_marker.setData([], [])
+    
+    def _update_comparison_plot(self, runs: List[OptimizationRun]):
+        """Update comparison plot for multiple selected runs."""
+        if not runs:
+            self._comparison_curve.setData([], [])
+            self._comparison_marker.setData([], [])
+            return
+        
+        # Sort by control points
+        runs_sorted = sorted(runs, key=lambda r: r.spline_config.num_control_points)
+        x = [r.spline_config.num_control_points for r in runs_sorted]
+        y = [r.result.final_error for r in runs_sorted]
+        self._comparison_curve.setData(x, y)
+        self._comparison_marker.setData([], [])  # No single selection when multiple selected
+    
+    def _on_delete_selected_runs(self):
+        """Delete selected runs from the project."""
+        if not self._selected_runs or self._project is None:
+            return
+        
+        count = len(self._selected_runs)
+        
+        # Remove runs from project
+        for run in self._selected_runs:
+            if run in self._project.optimization_runs:
+                self._project.optimization_runs.remove(run)
+        
+        self._project_modified = True
+        self._selected_runs = []
+        
+        # Refresh tree
+        self._populate_project_tree()
+        
+        # Update project label
+        n_runs = len(self._project.optimization_runs)
+        proj_name = os.path.basename(self._project_path) if self._project_path else "Unsaved"
+        self._lbl_project.setText(
+            f"Project: {proj_name}*\n"
+            f"{n_runs} optimization run(s)"
+        )
+        
+        self.statusBar().showMessage(f"Deleted {count} run(s)")
     
     # -------------------------------------------------------------------------
     # Batch Operations
