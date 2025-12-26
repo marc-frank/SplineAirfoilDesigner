@@ -232,7 +232,7 @@ class SplineFitterWindow(QMainWindow):
         center_panel = QWidget(self)
         center_layout = QVBoxLayout(center_panel)
         
-        # Main plot (airfoil visualization)
+        # Main plot (airfoil visualization) - full width at top
         self._plot = pg.PlotWidget(parent=center_panel)
         self._plot.showGrid(x=True, y=True, alpha=0.25)
         self._plot.getPlotItem().setAspectLocked(True, ratio=1)
@@ -240,8 +240,14 @@ class SplineFitterWindow(QMainWindow):
         self._plot.setLabel("left", "y")
         center_layout.addWidget(self._plot, stretch=3)
         
+        # Bottom row: Loss plot and Comparison plot side by side
+        bottom_plots = QWidget()
+        bottom_plots_layout = QHBoxLayout(bottom_plots)
+        bottom_plots_layout.setContentsMargins(0, 0, 0, 0)
+        bottom_plots_layout.setSpacing(4)
+        
         # Loss plot (convergence visualization)
-        self._loss_plot = pg.PlotWidget(parent=center_panel)
+        self._loss_plot = pg.PlotWidget(parent=bottom_plots)
         self._loss_plot.showGrid(x=True, y=True, alpha=0.25)
         self._loss_plot.setLabel("bottom", "Evaluations")
         self._loss_plot.setLabel("left", "Error")
@@ -254,7 +260,34 @@ class SplineFitterWindow(QMainWindow):
             symbolBrush=Colors.LOSS_POINTS,
             symbolPen=None,
         )
-        center_layout.addWidget(self._loss_plot, stretch=2)
+        bottom_plots_layout.addWidget(self._loss_plot, stretch=1)
+        
+        # Comparison plot (error vs control points)
+        self._comparison_plot = pg.PlotWidget(parent=bottom_plots)
+        self._comparison_plot.showGrid(x=True, y=True, alpha=0.25)
+        self._comparison_plot.setLabel("bottom", "Control Points")
+        self._comparison_plot.setLabel("left", "Error")
+        self._comparison_plot.getPlotItem().setLogMode(x=False, y=True)
+        self._comparison_curve = self._comparison_plot.plot(
+            [], [],
+            pen=pg.mkPen(color=(100, 200, 255), width=2),
+            symbol='o',
+            symbolSize=8,
+            symbolBrush=(100, 200, 255),
+            symbolPen=None,
+        )
+        # Selection marker for comparison plot
+        self._comparison_marker = self._comparison_plot.plot(
+            [], [],
+            pen=None,
+            symbol='o',
+            symbolSize=14,
+            symbolBrush=(255, 165, 0),
+            symbolPen=pg.mkPen(color=(255, 255, 255), width=2),
+        )
+        bottom_plots_layout.addWidget(self._comparison_plot, stretch=1)
+        
+        center_layout.addWidget(bottom_plots, stretch=2)
         
         # Sweep result slider (hidden by default)
         self._sweep_slider_container = QWidget()
@@ -324,32 +357,7 @@ class SplineFitterWindow(QMainWindow):
         self._project_tree.setSelectionMode(QTreeWidget.SelectionMode.ExtendedSelection)
         self._project_tree.setRootIsDecorated(True)
         self._project_tree.setAnimated(True)
-        layout.addWidget(self._project_tree, stretch=2)
-        
-        # Comparison plot (error vs control points)
-        self._comparison_plot = pg.PlotWidget(parent=panel)
-        self._comparison_plot.showGrid(x=True, y=True, alpha=0.25)
-        self._comparison_plot.setLabel("bottom", "Control Points")
-        self._comparison_plot.setLabel("left", "Error")
-        self._comparison_plot.getPlotItem().setLogMode(x=False, y=True)
-        self._comparison_curve = self._comparison_plot.plot(
-            [], [],
-            pen=pg.mkPen(color=(100, 200, 255), width=2),
-            symbol='o',
-            symbolSize=8,
-            symbolBrush=(100, 200, 255),
-            symbolPen=None,
-        )
-        # Add selection marker
-        self._comparison_marker = self._comparison_plot.plot(
-            [], [],
-            pen=None,
-            symbol='o',
-            symbolSize=14,
-            symbolBrush=(255, 165, 0),
-            symbolPen=pg.mkPen(color=(255, 255, 255), width=2),
-        )
-        layout.addWidget(self._comparison_plot, stretch=1)
+        layout.addWidget(self._project_tree, stretch=1)
         
         # Run details label
         self._lbl_run_details = QLabel("Select a run to view details")
