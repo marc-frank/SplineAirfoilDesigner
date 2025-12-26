@@ -2622,6 +2622,7 @@ class SplineFitterWindow(QMainWindow):
         """Play a chime sound to indicate optimization completion."""
         try:
             import chime
+            chime.theme('material')
             chime.success()
         except Exception:
             pass  # Silently ignore if chime not installed or audio fails
@@ -2630,6 +2631,7 @@ class SplineFitterWindow(QMainWindow):
         """Play a chime sound to indicate an error occurred."""
         try:
             import chime
+            chime.theme('material')
             chime.error()
         except Exception:
             pass  # Silently ignore if chime not installed or audio fails
