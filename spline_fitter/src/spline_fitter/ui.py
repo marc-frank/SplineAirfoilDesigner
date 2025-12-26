@@ -1481,7 +1481,10 @@ class SplineFitterWindow(QMainWindow):
         result: FitResult,
         loss_history: List[EvaluationRecord],
     ):
-        """Add a completed optimization run to the current project."""
+        """Add a completed optimization run to the current project.
+        
+        If a run with identical configuration exists, it will be replaced.
+        """
         if self._airfoil is None:
             return
         
@@ -1490,7 +1493,7 @@ class SplineFitterWindow(QMainWindow):
             self._project = create_project(self._airfoil)
             self._btn_save_project_as.setEnabled(True)
         
-        # Create and add run
+        # Create new run
         run = create_optimization_run(
             spline_config=spline_config,
             optimization_config=opt_config,
@@ -1498,7 +1501,18 @@ class SplineFitterWindow(QMainWindow):
             result=result,
             loss_history=loss_history,
         )
-        self._project.optimization_runs.append(run)
+        
+        # Check for duplicate configuration and replace if found
+        replaced = False
+        for i, existing in enumerate(self._project.optimization_runs):
+            if self._configs_match(existing, spline_config, opt_config, fairness_weights):
+                self._project.optimization_runs[i] = run
+                replaced = True
+                break
+        
+        if not replaced:
+            self._project.optimization_runs.append(run)
+        
         self._project_modified = True
         
         # Update project info label
@@ -1508,6 +1522,42 @@ class SplineFitterWindow(QMainWindow):
             f"Project: {proj_name}*\n"
             f"{n_runs} optimization run(s)"
         )
+    
+    def _configs_match(
+        self,
+        existing_run: OptimizationRun,
+        spline_config: SplineConfig,
+        opt_config: OptimizationConfig,
+        fairness_weights: FairnessWeights,
+    ) -> bool:
+        """Check if an existing run has identical configuration."""
+        ec = existing_run.spline_config
+        eo = existing_run.optimization_config
+        ef = existing_run.fairness_weights
+        
+        # Compare spline config
+        if (ec.degree != spline_config.degree or
+            ec.num_control_points != spline_config.num_control_points or
+            ec.num_sections != spline_config.num_sections or
+            ec.continuity != spline_config.continuity or
+            ec.continuity_type != spline_config.continuity_type):
+            return False
+        
+        # Compare optimization config
+        if (eo.optimizer != opt_config.optimizer or
+            eo.metric != opt_config.metric):
+            return False
+        
+        # Compare fairness weights
+        if (ef.length_variance != fairness_weights.length_variance or
+            ef.polygon_bend != fairness_weights.polygon_bend or
+            ef.anti_bunching != fairness_weights.anti_bunching or
+            ef.end_handles != fairness_weights.end_handles or
+            ef.curvature_squared != fairness_weights.curvature_squared or
+            ef.curvature_gradient != fairness_weights.curvature_gradient):
+            return False
+        
+        return True
     
     # -------------------------------------------------------------------------
     # Batch Operations
@@ -2020,6 +2070,7 @@ class SplineFitterWindow(QMainWindow):
             
             # Reset tracking for each fit
             reset_evaluation_tracking()
+            fit_start_time = time.perf_counter()
             
             try:
                 # Run optimization
@@ -2031,6 +2082,8 @@ class SplineFitterWindow(QMainWindow):
                     bounds,
                     callback=None,  # No live updates for sweep
                 )
+                
+                fit_elapsed = time.perf_counter() - fit_start_time
                 
                 if result.x is not None:
                     # For algebraic methods, control points are computed directly
@@ -2050,12 +2103,33 @@ class SplineFitterWindow(QMainWindow):
                         final_error=result.fun,
                         num_iterations=result.nit,
                         num_evaluations=get_evaluation_count(),
-                        elapsed_seconds=0.0,
+                        elapsed_seconds=fit_elapsed,
                         converged=True,
                         early_stopped=False,
                         cancelled=False,
                     )
                     self._sweep_results.append((n_ctrl, fit_result))
+                    
+                    # Build loss history from evaluation tracking
+                    history = get_evaluation_history()
+                    loss_history = [
+                        EvaluationRecord(
+                            evaluation_number=h.evaluation_number,
+                            iteration_number=h.iteration_number,
+                            error_value=h.error_value,
+                            elapsed_seconds=0.0,  # Timing not tracked per-eval in sweep
+                        )
+                        for h in history
+                    ]
+                    
+                    # Add to project (will replace if same config exists)
+                    self._add_optimization_run_to_project(
+                        spline_config=sweep_config,
+                        opt_config=opt_config,
+                        fairness_weights=fairness_weights,
+                        result=fit_result,
+                        loss_history=loss_history,
+                    )
                     
             except Exception as e:
                 print(f"Sweep fit failed for n_ctrl={n_ctrl}: {e}")
