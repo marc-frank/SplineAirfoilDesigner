@@ -1811,11 +1811,12 @@ class SplineFitterWindow(QMainWindow):
         if self._project is None:
             return
         
-        # Find all runs with same optimizer, degree, and continuity
+        # Find all runs with same optimizer, degree, sections, and continuity
         siblings = []
         for run in self._project.optimization_runs:
             if (run.optimization_config.optimizer == selected_run.optimization_config.optimizer and
                 run.spline_config.degree == selected_run.spline_config.degree and
+                run.spline_config.num_sections == selected_run.spline_config.num_sections and
                 run.spline_config.continuity == selected_run.spline_config.continuity and
                 run.spline_config.continuity_type == selected_run.spline_config.continuity_type):
                 siblings.append(run)
