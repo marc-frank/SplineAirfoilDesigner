@@ -1640,45 +1640,51 @@ class SplineFitterWindow(QMainWindow):
         if self._project is None or not self._project.optimization_runs:
             return
         
-        # Group runs by: optimizer -> degree -> continuity -> control points
+        # Group runs by: optimizer -> degree -> sections -> continuity -> control points
         from collections import defaultdict
         
-        # Build hierarchical structure
-        tree_data = defaultdict(lambda: defaultdict(lambda: defaultdict(list)))
+        # Build hierarchical structure (5 levels)
+        tree_data = defaultdict(lambda: defaultdict(lambda: defaultdict(lambda: defaultdict(list))))
         
         for run in self._project.optimization_runs:
             opt_name = run.optimization_config.optimizer.display_name
             cfg = run.spline_config
             degree_key = f"Degree {cfg.degree}"
+            sections_key = f"{cfg.num_sections} section{'s' if cfg.num_sections > 1 else ''}"
             cont_key = f"{cfg.continuity.name} ({cfg.continuity_type.name[0]})"
-            tree_data[opt_name][degree_key][cont_key].append(run)
+            tree_data[opt_name][degree_key][sections_key][cont_key].append(run)
         
         # Build tree items
         for opt_name, degrees in sorted(tree_data.items()):
             opt_item = QTreeWidgetItem([f"🔧 {opt_name}"])
             opt_item.setData(0, Qt.ItemDataRole.UserRole, ("optimizer", opt_name))
             
-            for degree_key, continuities in sorted(degrees.items()):
+            for degree_key, sections in sorted(degrees.items()):
                 degree_item = QTreeWidgetItem([f"📐 {degree_key}"])
                 degree_item.setData(0, Qt.ItemDataRole.UserRole, ("degree", degree_key))
                 
-                for cont_key, runs in sorted(continuities.items()):
-                    cont_item = QTreeWidgetItem([f"🔗 {cont_key}"])
-                    cont_item.setData(0, Qt.ItemDataRole.UserRole, ("continuity", cont_key, runs))
+                for sections_key, continuities in sorted(sections.items()):
+                    sections_item = QTreeWidgetItem([f"📊 {sections_key}"])
+                    sections_item.setData(0, Qt.ItemDataRole.UserRole, ("sections", sections_key))
                     
-                    # Sort runs by control points
-                    runs_sorted = sorted(runs, key=lambda r: r.spline_config.num_control_points)
-                    
-                    for run in runs_sorted:
-                        n_ctrl = run.spline_config.num_control_points
-                        error = run.result.final_error
-                        run_item = QTreeWidgetItem([f"📄 {n_ctrl} pts ({error:.2e})"])
-                        run_item.setData(0, Qt.ItemDataRole.UserRole, ("run", run))
-                        run_item.setToolTip(0, f"Time: {run.result.elapsed_seconds:.2f}s, "
-                                              f"Evals: {run.result.num_evaluations}")
-                        cont_item.addChild(run_item)
-                    
-                    degree_item.addChild(cont_item)
+                    for cont_key, runs in sorted(continuities.items()):
+                        cont_item = QTreeWidgetItem([f"🔗 {cont_key}"])
+                        cont_item.setData(0, Qt.ItemDataRole.UserRole, ("continuity", cont_key, runs))
+                        
+                        # Sort runs by control points
+                        runs_sorted = sorted(runs, key=lambda r: r.spline_config.num_control_points)
+                        
+                        for run in runs_sorted:
+                            n_ctrl = run.spline_config.num_control_points
+                            error = run.result.final_error
+                            run_item = QTreeWidgetItem([f"📄 {n_ctrl} pts ({error:.2e})"])
+                            run_item.setData(0, Qt.ItemDataRole.UserRole, ("run", run))
+                            run_item.setToolTip(0, f"Time: {run.result.elapsed_seconds:.2f}s, "
+                                                  f"Evals: {run.result.num_evaluations}")
+                            cont_item.addChild(run_item)
+                        
+                        sections_item.addChild(cont_item)
+                    degree_item.addChild(sections_item)
                 opt_item.addChild(degree_item)
             self._project_tree.addTopLevelItem(opt_item)
         
