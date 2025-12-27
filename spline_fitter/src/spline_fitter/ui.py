@@ -1530,7 +1530,7 @@ class SplineFitterWindow(QMainWindow):
         opt_config: OptimizationConfig,
         fairness_weights: FairnessWeights,
         result: FitResult,
-        loss_history: List[EvaluationRecord],
+        loss_history: List[IterationRecord],
     ):
         """Add a completed optimization run to the current project.
         
