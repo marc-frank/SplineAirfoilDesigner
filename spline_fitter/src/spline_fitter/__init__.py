@@ -57,7 +57,8 @@ from .models import (
     FairnessWeights,
     FitResult,
     BoundingBox,
-    EvaluationRecord,
+    IterationRecord,
+    EvaluationRecord,  # Backwards compatibility alias
     OptimizationRun,
     ProjectFile,
     ProjectMetadata,
@@ -128,7 +129,8 @@ __all__ = [
     "FairnessWeights",
     "FitResult",
     "BoundingBox",
-    "EvaluationRecord",
+    "IterationRecord",
+    "EvaluationRecord",  # Backwards compatibility alias
     "OptimizationRun",
     "ProjectFile",
     "ProjectMetadata",

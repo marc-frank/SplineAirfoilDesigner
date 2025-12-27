@@ -34,7 +34,7 @@ from .models import (
     OptimizationConfig,
     FairnessWeights,
     FitResult,
-    EvaluationRecord,
+    IterationRecord,
     OptimizationRun,
     ProjectFile,
     ProjectMetadata,
@@ -169,10 +169,9 @@ def _encode_fit_result(result: FitResult) -> Dict[str, Any]:
     }
 
 
-def _encode_evaluation_record(record: EvaluationRecord) -> Dict[str, Any]:
-    """Encode EvaluationRecord to JSON-serializable dict."""
+def _encode_iteration_record(record: IterationRecord) -> Dict[str, Any]:
+    """Encode IterationRecord to JSON-serializable dict."""
     return {
-        "eval": record.evaluation_number,
         "iter": record.iteration_number,
         "error": record.error_value,
         "time": record.elapsed_seconds,
@@ -188,7 +187,7 @@ def _encode_optimization_run(run: OptimizationRun) -> Dict[str, Any]:
         "optimization_config": _encode_optimization_config(run.optimization_config),
         "fairness_weights": _encode_fairness_weights(run.fairness_weights),
         "result": _encode_fit_result(run.result),
-        "loss_history": [_encode_evaluation_record(r) for r in run.loss_history],
+        "loss_history": [_encode_iteration_record(r) for r in run.loss_history],
         "section_control_points": [
             [[float(x), float(y)] for x, y in section]
             for section in run.section_control_points
@@ -287,10 +286,12 @@ def _decode_fit_result(data: Dict[str, Any], section_control_points: List[PointL
     )
 
 
-def _decode_evaluation_record(data: Dict[str, Any]) -> EvaluationRecord:
-    """Decode EvaluationRecord from JSON dict."""
-    return EvaluationRecord(
-        evaluation_number=data["eval"],
+def _decode_iteration_record(data: Dict[str, Any]) -> IterationRecord:
+    """Decode IterationRecord from JSON dict.
+    
+    Handles both old format (with 'eval' field) and new format (without).
+    """
+    return IterationRecord(
         iteration_number=data["iter"],
         error_value=data["error"],
         elapsed_seconds=data.get("time", 0.0),
@@ -312,7 +313,7 @@ def _decode_optimization_run(data: Dict[str, Any]) -> OptimizationRun:
         optimization_config=_decode_optimization_config(data["optimization_config"]),
         fairness_weights=_decode_fairness_weights(data["fairness_weights"]),
         result=_decode_fit_result(data["result"], section_control_points),
-        loss_history=[_decode_evaluation_record(r) for r in data["loss_history"]],
+        loss_history=[_decode_iteration_record(r) for r in data["loss_history"]],
         section_control_points=section_control_points,
     )
 
@@ -366,7 +367,7 @@ def create_optimization_run(
     optimization_config: OptimizationConfig,
     fairness_weights: FairnessWeights,
     result: FitResult,
-    loss_history: List[EvaluationRecord],
+    loss_history: List[IterationRecord],
 ) -> OptimizationRun:
     """
     Create a new optimization run record.
@@ -376,7 +377,7 @@ def create_optimization_run(
         optimization_config: Optimizer configuration used
         fairness_weights: Fairness weights used
         result: Optimization result
-        loss_history: Complete evaluation history
+        loss_history: Iteration history (one record per optimizer iteration)
         
     Returns:
         OptimizationRun with unique ID and current timestamp

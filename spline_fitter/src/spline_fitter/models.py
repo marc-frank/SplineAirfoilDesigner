@@ -599,22 +599,25 @@ class BoundingBox:
 
 
 @dataclass
-class EvaluationRecord:
+class IterationRecord:
     """
-    Record of a single objective function evaluation.
+    Record of a single optimizer iteration.
     
     Used for tracking optimization progress and generating convergence plots.
+    Records are created once per optimizer iteration (not per evaluation).
     
     Attributes:
-        evaluation_number: Sequential evaluation count (1-indexed)
-        iteration_number: Optimizer iteration this evaluation belongs to
-        error_value: Objective function value at this evaluation
+        iteration_number: Optimizer iteration number (1-indexed)
+        error_value: Best objective function value at this iteration
         elapsed_seconds: Time elapsed since optimization start
     """
-    evaluation_number: int
     iteration_number: int
     error_value: float
     elapsed_seconds: float = 0.0
+
+
+# Backwards compatibility alias
+EvaluationRecord = IterationRecord
 
 
 @dataclass(frozen=True)
@@ -660,7 +663,7 @@ class OptimizationRun:
     optimization_config: OptimizationConfig
     fairness_weights: FairnessWeights
     result: FitResult
-    loss_history: List[EvaluationRecord]
+    loss_history: List[IterationRecord]
     section_control_points: List[PointList]
 
 

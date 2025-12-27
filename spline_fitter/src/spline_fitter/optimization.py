@@ -31,7 +31,7 @@ from scipy.optimize import differential_evolution, dual_annealing, basinhopping,
 from .models import (
     Point2D, PointList, AirfoilData, SplineConfig, OptimizationConfig,
     FairnessWeights, FitResult, ContinuityMode, ContinuityType, OptimizerType, ErrorMetric,
-    BoundingBox, EvaluationRecord, Bounds,
+    BoundingBox, IterationRecord, Bounds,
 )
 from .spline import BSplineCurve2D, create_open_uniform_knots
 from .geometry import compute_arc_length_parameters, interpolate_along_polyline
@@ -48,16 +48,18 @@ from .formatting import format_error, format_duration, sanitize_filename
 # =============================================================================
 
 _evaluation_count: int = 0
-_evaluation_history: List[EvaluationRecord] = []
 _iteration_count: int = 0
 
 
-def reset_evaluation_tracking() -> None:
-    """Reset the global evaluation counter and history."""
-    global _evaluation_count, _evaluation_history, _iteration_count
+def reset_iteration_tracking() -> None:
+    """Reset the global evaluation counter and iteration counter."""
+    global _evaluation_count, _iteration_count
     _evaluation_count = 0
-    _evaluation_history = []
     _iteration_count = 0
+
+
+# Backwards compatibility alias
+reset_evaluation_tracking = reset_iteration_tracking
 
 
 def get_evaluation_count() -> int:
@@ -65,9 +67,11 @@ def get_evaluation_count() -> int:
     return _evaluation_count
 
 
-def get_evaluation_history() -> List[EvaluationRecord]:
-    """Return a copy of the evaluation history."""
-    return list(_evaluation_history)
+def increment_evaluation() -> int:
+    """Increment and return the evaluation counter (called by objective function)."""
+    global _evaluation_count
+    _evaluation_count += 1
+    return _evaluation_count
 
 
 def increment_iteration() -> int:
@@ -693,7 +697,7 @@ def compute_fitting_error(
     Returns:
         Total objective function value
     """
-    global _evaluation_count, _evaluation_history, _iteration_count
+    global _evaluation_count
     _evaluation_count += 1
     
     try:
@@ -768,21 +772,9 @@ def compute_fitting_error(
         
         result = float(data_error) + float(regularization)
         
-        # Record evaluation
-        _evaluation_history.append(EvaluationRecord(
-            evaluation_number=_evaluation_count,
-            iteration_number=_iteration_count,
-            error_value=result,
-        ))
-        
         return result
         
     except Exception:
-        _evaluation_history.append(EvaluationRecord(
-            evaluation_number=_evaluation_count,
-            iteration_number=_iteration_count,
-            error_value=1e6,
-        ))
         return 1e6
 
 

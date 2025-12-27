@@ -30,7 +30,7 @@ from spline_fitter.models import (
 )
 from spline_fitter.optimization import (
     run_optimization,
-    reset_evaluation_tracking, get_evaluation_count, get_evaluation_history,
+    reset_iteration_tracking, get_evaluation_count,
     OptimizerErrorLogger,
 )
 
@@ -168,7 +168,7 @@ def run_single_benchmark(
     Returns:
         (final_error, elapsed_time, evaluations, timed_out)
     """
-    reset_evaluation_tracking()
+    reset_iteration_tracking()
     
     # Compute bounds
     bounds = compute_optimization_bounds(airfoil, spline_config)

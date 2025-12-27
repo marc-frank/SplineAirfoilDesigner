@@ -58,7 +58,7 @@ from .models import (
     ErrorMetric,
     Point2D,
     PointList,
-    EvaluationRecord,
+    IterationRecord,
     OptimizationRun,
     ProjectFile,
 )
@@ -71,9 +71,8 @@ from .geometry import (
 from .optimization import (
     run_optimization,
     construct_control_points,
-    reset_evaluation_tracking,
+    reset_iteration_tracking,
     get_evaluation_count,
-    get_evaluation_history,
     increment_iteration,
     OptimizerErrorLogger,
 )
@@ -159,7 +158,6 @@ class SplineFitterWindow(QMainWindow):
         # Plot items (will be created as needed)
         self._curve_items = {}
         self._loss_curve = None
-        self._loss_x: List[float] = []        # Evaluation numbers
         self._loss_x_iters: List[float] = []  # Iteration numbers  
         self._loss_x_time: List[float] = []   # Elapsed time in seconds
         self._loss_y: List[float] = []
@@ -702,7 +700,6 @@ class SplineFitterWindow(QMainWindow):
         loss_row.addWidget(QLabel("Loss plot X:"))
         self._combo_loss_x = QComboBox()
         self._combo_loss_x.addItem("Iterations", userData="iters")
-        self._combo_loss_x.addItem("Evaluations", userData="evals")
         self._combo_loss_x.addItem("Time (s)", userData="time")
         self._combo_loss_x.setCurrentIndex(0)
         loss_row.addWidget(self._combo_loss_x)
@@ -1015,10 +1012,8 @@ class SplineFitterWindow(QMainWindow):
         mode = self._combo_loss_x.currentData()
         if mode == "iters":
             self._loss_plot.setLabel("bottom", "Iterations")
-        elif mode == "time":
+        else:  # time
             self._loss_plot.setLabel("bottom", "Time (s)")
-        else:
-            self._loss_plot.setLabel("bottom", "Evaluations")
         self._set_loss_curve_data()
     
     def _update_loss_plot_log_scale(self):
@@ -1442,7 +1437,6 @@ class SplineFitterWindow(QMainWindow):
                         break
                 
                 # Restore loss history
-                self._loss_x = [r.evaluation_number for r in last_run.loss_history]
                 self._loss_x_iters = [r.iteration_number for r in last_run.loss_history]
                 self._loss_x_time = [r.elapsed_seconds for r in last_run.loss_history]
                 self._loss_y = [r.error_value for r in last_run.loss_history]
@@ -1793,7 +1787,6 @@ class SplineFitterWindow(QMainWindow):
         self._fit_result = run.result
         
         # Update loss history
-        self._loss_x = [r.evaluation_number for r in run.loss_history]
         self._loss_x_iters = [r.iteration_number for r in run.loss_history]
         self._loss_x_time = [r.elapsed_seconds for r in run.loss_history]
         self._loss_y = [r.error_value for r in run.loss_history]
@@ -1982,7 +1975,7 @@ class SplineFitterWindow(QMainWindow):
                 )
                 
                 # Reset tracking
-                reset_evaluation_tracking()
+                reset_iteration_tracking()
                 
                 # Status update
                 batch_start = time.perf_counter()
@@ -2114,7 +2107,7 @@ class SplineFitterWindow(QMainWindow):
         self._cancel_requested = False
         self._clear_plot_items()
         self._reset_loss_plot()
-        reset_evaluation_tracking()
+        reset_iteration_tracking()
         
         self._set_fitting_ui(True)
         start_time = time.perf_counter()
@@ -2151,7 +2144,6 @@ class SplineFitterWindow(QMainWindow):
             
             # Get current state
             eval_count = get_evaluation_count()
-            history = get_evaluation_history()
             iteration = increment_iteration()
             
             # Calculate elapsed time
@@ -2161,20 +2153,13 @@ class SplineFitterWindow(QMainWindow):
             # Log error with elapsed time
             error_logger.log(iteration, eval_count, error, elapsed)
             
-            # Update loss plot data
-            if history:
-                self._loss_x = [h.evaluation_number for h in history]
-                self._loss_x_iters = [h.iteration_number for h in history]
-                self._loss_y = [max(h.error_value, 1e-12) for h in history]
-                # Build time array: assign each eval the timestamp of its iteration
-                elapsed_times = error_logger.elapsed_times
-                self._loss_x_time = [
-                    elapsed_times[h.iteration_number - 1] if h.iteration_number <= len(elapsed_times) else elapsed
-                    for h in history
-                ]
+            # Update loss plot data from logger (iteration-based only)
+            self._loss_x_iters = list(error_logger.iterations)
+            self._loss_y = [max(e, 1e-12) for e in error_logger.errors]
+            self._loss_x_time = list(error_logger.elapsed_times)
             
             # Find best error
-            best_so_far = min(h.error_value for h in history) if history else error
+            best_so_far = min(error_logger.errors) if error_logger.errors else error
             
             # Check for improvement
             if math.isfinite(best_so_far) and best_so_far < best_error:
@@ -2261,17 +2246,18 @@ class SplineFitterWindow(QMainWindow):
                     cancelled=self._cancel_requested,
                 )
                 
-                # Build loss history with timing for project
-                history = get_evaluation_history()
-                elapsed_times = error_logger.elapsed_times
+                # Build loss history from logger (iteration-based)
                 loss_history = [
-                    EvaluationRecord(
-                        evaluation_number=h.evaluation_number,
-                        iteration_number=h.iteration_number,
-                        error_value=h.error_value,
-                        elapsed_seconds=elapsed_times[h.iteration_number - 1] if h.iteration_number <= len(elapsed_times) else elapsed,
+                    IterationRecord(
+                        iteration_number=it,
+                        error_value=err,
+                        elapsed_seconds=t,
                     )
-                    for h in history
+                    for it, err, t in zip(
+                        error_logger.iterations,
+                        error_logger.errors,
+                        error_logger.elapsed_times,
+                    )
                 ]
                 
                 # Add optimization run to project
@@ -2393,7 +2379,7 @@ class SplineFitterWindow(QMainWindow):
             )
             
             # Reset tracking for each fit
-            reset_evaluation_tracking()
+            reset_iteration_tracking()
             fit_start_time = time.perf_counter()
             
             # Initialize logger for this fit (same as single fit)
@@ -2414,7 +2400,6 @@ class SplineFitterWindow(QMainWindow):
                     return True
                 
                 eval_count = get_evaluation_count()
-                history = get_evaluation_history()
                 iteration = increment_iteration()
                 
                 current_time = time.perf_counter()
@@ -2424,7 +2409,7 @@ class SplineFitterWindow(QMainWindow):
                 error_logger.log(iteration, eval_count, error, elapsed)
                 
                 # Find best error
-                best_so_far = min(h.error_value for h in history) if history else error
+                best_so_far = min(error_logger.errors) if error_logger.errors else error
                 
                 # Check for improvement
                 if math.isfinite(best_so_far) and best_so_far < best_error:
@@ -2481,17 +2466,18 @@ class SplineFitterWindow(QMainWindow):
                     )
                     self._sweep_results.append((n_ctrl, fit_result))
                     
-                    # Build loss history with proper timing (same as single fit)
-                    history = get_evaluation_history()
-                    elapsed_times = error_logger.elapsed_times
+                    # Build loss history from logger (iteration-based)
                     loss_history = [
-                        EvaluationRecord(
-                            evaluation_number=h.evaluation_number,
-                            iteration_number=h.iteration_number,
-                            error_value=h.error_value,
-                            elapsed_seconds=elapsed_times[h.iteration_number - 1] if h.iteration_number <= len(elapsed_times) else fit_elapsed,
+                        IterationRecord(
+                            iteration_number=it,
+                            error_value=err,
+                            elapsed_seconds=t,
                         )
-                        for h in history
+                        for it, err, t in zip(
+                            error_logger.iterations,
+                            error_logger.errors,
+                            error_logger.elapsed_times,
+                        )
                     ]
                     
                     # Add to project (will replace if same config exists)
@@ -2628,7 +2614,6 @@ class SplineFitterWindow(QMainWindow):
     
     def _reset_loss_plot(self):
         """Clear the loss plot."""
-        self._loss_x = []
         self._loss_x_iters = []
         self._loss_x_time = []
         self._loss_y = []
@@ -2642,10 +2627,8 @@ class SplineFitterWindow(QMainWindow):
         mode = self._combo_loss_x.currentData()
         if mode == "iters":
             label = "Iterations"
-        elif mode == "time":
+        else:  # time
             label = "Time (s)"
-        else:
-            label = "Evaluations"
         self._loss_plot.setLabel("bottom", label)
         self._loss_curve = self._loss_plot.plot(
             [], [],
@@ -2664,10 +2647,8 @@ class SplineFitterWindow(QMainWindow):
         mode = self._combo_loss_x.currentData()
         if mode == "time":
             x_data = self._loss_x_time
-        elif mode == "iters":
+        else:  # iters (default)
             x_data = self._loss_x_iters
-        else:
-            x_data = self._loss_x
         
         y_data = self._loss_y
         
