@@ -25,6 +25,9 @@ from typing import Dict, Any, List, Tuple, Optional
 from collections import defaultdict
 from dataclasses import dataclass
 
+import matplotlib.pyplot as plt
+import numpy as np
+
 
 @dataclass
 class SearchResult:
@@ -458,6 +461,78 @@ def print_results(analysis: Dict[str, Any], threshold: float):
             print(f"    Linear is faster by: {format_time(-time_diff)}")
 
 
+def plot_jump_size_analysis(analysis: Dict[str, Any], threshold: float, output_path: Optional[Path] = None):
+    """Plot total time vs jump size for each optimizer and overall."""
+    results = analysis["results"]
+    jump_sizes = analysis["jump_sizes"]
+    
+    # Collect data per optimizer
+    optimizer_data = defaultdict(lambda: {"js_times": defaultdict(float), "linear_time": 0.0})
+    
+    for r in results:
+        if not r['linear']['found']:
+            continue
+        
+        opt = r['optimizer']
+        optimizer_data[opt]["linear_time"] += r['linear']['total_time']
+        
+        for js in jump_sizes:
+            optimizer_data[opt]["js_times"][js] += r['binary_by_jump'][js]['total_time']
+    
+    # Calculate totals
+    total_linear = sum(d["linear_time"] for d in optimizer_data.values())
+    total_by_js = {js: sum(d["js_times"][js] for d in optimizer_data.values()) for js in jump_sizes}
+    
+    # Create figure with subplots
+    fig, axes = plt.subplots(1, 2, figsize=(14, 5))
+    
+    # Plot 1: Total time by jump size
+    ax1 = axes[0]
+    js_array = np.array(jump_sizes)
+    times_array = np.array([total_by_js[js] / 60 for js in jump_sizes])  # Convert to minutes
+    
+    ax1.plot(js_array, times_array, 'b-o', linewidth=2, markersize=6, label='Binary search')
+    ax1.axhline(y=total_linear / 60, color='r', linestyle='--', linewidth=2, label='Linear search')
+    
+    # Mark minimum
+    min_idx = np.argmin(times_array)
+    min_js = jump_sizes[min_idx]
+    min_time = times_array[min_idx]
+    ax1.scatter([min_js], [min_time], color='green', s=150, zorder=5, marker='*', label=f'Best: JS={min_js}')
+    
+    ax1.set_xlabel('Jump Size', fontsize=12)
+    ax1.set_ylabel('Total Time (minutes)', fontsize=12)
+    ax1.set_title(f'Total Search Time vs Jump Size\n(threshold: {threshold:.0e})', fontsize=14)
+    ax1.legend(loc='best')
+    ax1.grid(True, alpha=0.3)
+    ax1.set_xlim(0, max(jump_sizes) + 10)
+    
+    # Plot 2: Per-optimizer breakdown
+    ax2 = axes[1]
+    colors = plt.cm.tab10(np.linspace(0, 1, len(optimizer_data)))
+    
+    for (opt, data), color in zip(optimizer_data.items(), colors):
+        times = [data["js_times"][js] / 60 for js in jump_sizes]
+        ax2.plot(js_array, times, '-o', color=color, linewidth=1.5, markersize=4, label=opt)
+        # Add linear reference as horizontal dashed line
+        ax2.axhline(y=data["linear_time"] / 60, color=color, linestyle=':', alpha=0.5)
+    
+    ax2.set_xlabel('Jump Size', fontsize=12)
+    ax2.set_ylabel('Time (minutes)', fontsize=12)
+    ax2.set_title('Search Time by Optimizer\n(dashed = linear search)', fontsize=14)
+    ax2.legend(loc='best', fontsize=9)
+    ax2.grid(True, alpha=0.3)
+    ax2.set_xlim(0, max(jump_sizes) + 10)
+    
+    plt.tight_layout()
+    
+    if output_path:
+        plt.savefig(output_path, dpi=150, bbox_inches='tight')
+        print(f"\nPlot saved to: {output_path}")
+    
+    plt.show()
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="Compare linear vs binary search for finding optimal control points"
@@ -468,6 +543,22 @@ def main():
         type=float,
         default=1e-5,
         help="Error threshold to find (default: 1e-5)"
+    )
+    parser.add_argument(
+        "--plot", "-p",
+        action="store_true",
+        help="Generate plot of jump size analysis"
+    )
+    parser.add_argument(
+        "--output", "-o",
+        type=str,
+        default=None,
+        help="Output path for plot (optional)"
+    )
+    parser.add_argument(
+        "--fine-grid",
+        action="store_true",
+        help="Use fine grid of jump sizes (5, 10, 15, ..., 200)"
     )
     
     args = parser.parse_args()
@@ -483,8 +574,20 @@ def main():
     
     print(f"Analyzing {len(data.get('optimization_runs', []))} runs...")
     
-    results = analyze_project(data, args.threshold)
-    print_results(results, args.threshold)
+    # Choose jump sizes
+    if args.fine_grid:
+        jump_sizes = list(range(5, 205, 5))  # 5, 10, 15, ..., 200
+    else:
+        jump_sizes = [10, 25, 50, 100, 150, 200]
+    
+    analysis = analyze_project(data, args.threshold, jump_sizes)
+    
+    if not args.plot:
+        print_results(analysis, args.threshold)
+    
+    if args.plot or args.fine_grid:
+        output_path = Path(args.output) if args.output else None
+        plot_jump_size_analysis(analysis, args.threshold, output_path)
 
 
 if __name__ == "__main__":
