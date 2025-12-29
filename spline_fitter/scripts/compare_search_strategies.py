@@ -97,13 +97,10 @@ def binary_search_with_jumps(
     Simulate binary search with initial large jumps.
     
     Strategy:
-    1. Start at min_ctrl
-    2. Jump by jump_size, testing each position
-    3. If ANY test shows error < threshold, do binary search in that region
-    4. Binary search between last "bad" and first "good" to find exact threshold
+    1. Start at min_ctrl, jump by jump_size until we find error < threshold
+    2. Once found, binary search between last "bad" and first "good" to find exact transition
     
-    Note: This assumes error generally decreases with more control points,
-    but handles non-monotonic behavior by checking all jump points.
+    This stops as soon as we find a good point (like linear), then refines backward.
     
     Args:
         runs: List of (control_points, error, time) tuples, sorted by control_points
@@ -141,50 +138,46 @@ def binary_search_with_jumps(
             search_path.append(ctrl)
             total_time += time_by_ctrl[ctrl]
         return ctrl, error_by_ctrl[ctrl]
-        return ctrl, error_by_ctrl[ctrl]
     
-    # Phase 1: Jump by jump_size, collecting info about each region
+    # Phase 1: Jump by jump_size until we find a good point (or exhaust range)
     current = max(min_ctrl, min_available)
-    jump_points = []  # List of (ctrl, error) at jump points
+    last_bad = None  # Last point where error >= threshold
+    first_good = None  # First point where error < threshold
     
     while current <= max_ctrl:
         actual, err = test(current)
         if err is not None:
-            jump_points.append((actual, err))
+            if err < threshold:
+                first_good = actual
+                break  # Found a good point, stop jumping
+            else:
+                last_bad = actual
         current += jump_size
     
-    # Also test the max if not already tested
-    if max_ctrl not in tested:
-        actual, err = test(max_ctrl)
-        if err is not None:
-            jump_points.append((actual, err))
+    # If we didn't find any good point in jumps, threshold not reachable
+    if first_good is None:
+        # Try max as last resort
+        if max_ctrl not in tested:
+            actual, err = test(max_ctrl)
+            if err is not None and err < threshold:
+                first_good = actual
+        
+        if first_good is None:
+            return SearchResult(
+                found=False,
+                control_points=None,
+                fits_required=len(search_path),
+                search_path=search_path,
+                total_time=total_time,
+            )
     
-    # Check if any jump point found error < threshold
-    good_points = [(c, e) for c, e in jump_points if e < threshold]
-    if not good_points:
-        return SearchResult(
-            found=False,
-            control_points=None,
-            fits_required=len(search_path),
-            search_path=search_path,
-            total_time=total_time,
-        )
-    
-    # Find the region to binary search: between the lowest "good" jump point
-    # and the previous jump point (which should be "bad" or before it)
-    first_good_jump = min(good_points, key=lambda x: x[0])
-    first_good_ctrl = first_good_jump[0]
-    
-    # Find the previous jump point (last "bad" before first good)
-    prev_points = [(c, e) for c, e in jump_points if c < first_good_ctrl]
-    if prev_points:
-        last_bad = max(prev_points, key=lambda x: x[0])[0]
-    else:
+    # If first test was already good, or no bad point before it
+    if last_bad is None:
         last_bad = min_available
     
-    # Phase 2: Binary search between last_bad and first_good_ctrl
+    # Phase 2: Binary search between last_bad and first_good to find exact transition
     low = last_bad
-    high = first_good_ctrl
+    high = first_good
     
     while high - low > 1:
         mid = (low + high) // 2
@@ -558,7 +551,7 @@ def main():
     parser.add_argument(
         "--fine-grid",
         action="store_true",
-        help="Use fine grid of jump sizes (5, 10, 15, ..., 200)"
+        help="Use fine grid of jump sizes (1, 2, 3, ..., 200)"
     )
     
     args = parser.parse_args()
@@ -576,7 +569,7 @@ def main():
     
     # Choose jump sizes
     if args.fine_grid:
-        jump_sizes = list(range(5, 205, 5))  # 5, 10, 15, ..., 200
+        jump_sizes = list(range(1, 201, 1))  # 1, 2, 3, ..., 200
     else:
         jump_sizes = [10, 25, 50, 100, 150, 200]
     
