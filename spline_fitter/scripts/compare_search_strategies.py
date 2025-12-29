@@ -455,7 +455,7 @@ def print_results(analysis: Dict[str, Any], threshold: float):
 
 
 def plot_jump_size_analysis(analysis: Dict[str, Any], threshold: float, output_path: Optional[Path] = None):
-    """Plot total time vs jump size for each optimizer and overall."""
+    """Plot total time vs jump size for each optimizer in separate subplots."""
     results = analysis["results"]
     jump_sizes = analysis["jump_sizes"]
     
@@ -476,54 +476,87 @@ def plot_jump_size_analysis(analysis: Dict[str, Any], threshold: float, output_p
     total_linear = sum(d["linear_time"] for d in optimizer_data.values())
     total_by_js = {js: sum(d["js_times"][js] for d in optimizer_data.values()) for js in jump_sizes}
     
-    # Create figure with subplots
-    fig, axes = plt.subplots(1, 2, figsize=(14, 5))
+    # Create figure with subplots - one for total + one per optimizer
+    num_optimizers = len(optimizer_data)
+    num_plots = 1 + num_optimizers  # Total + each optimizer
+    
+    # 16:9 aspect ratio
+    fig_width = 16
+    fig_height = 9
+    
+    # Arrange subplots - prefer 2 rows
+    if num_plots <= 3:
+        ncols = num_plots
+        nrows = 1
+    else:
+        ncols = (num_plots + 1) // 2
+        nrows = 2
+    
+    fig, axes = plt.subplots(nrows, ncols, figsize=(fig_width, fig_height))
+    axes = np.array(axes).flatten()  # Flatten for easy indexing
+    
+    js_array = np.array(jump_sizes)
     
     # Plot 1: Total time by jump size
-    ax1 = axes[0]
-    js_array = np.array(jump_sizes)
+    ax = axes[0]
     times_array = np.array([total_by_js[js] / 60 for js in jump_sizes])  # Convert to minutes
     
-    ax1.plot(js_array, times_array, 'b-o', linewidth=2, markersize=6, label='Binary search')
-    ax1.axhline(y=total_linear / 60, color='r', linestyle='--', linewidth=2, label='Linear search')
+    ax.plot(js_array, times_array, 'b-', linewidth=1.5, markersize=3, label='Binary search')
+    ax.axhline(y=total_linear / 60, color='r', linestyle='--', linewidth=2, label='Linear search')
     
     # Mark minimum
     min_idx = np.argmin(times_array)
     min_js = jump_sizes[min_idx]
     min_time = times_array[min_idx]
-    ax1.scatter([min_js], [min_time], color='green', s=150, zorder=5, marker='*', label=f'Best: JS={min_js}')
+    ax.scatter([min_js], [min_time], color='green', s=100, zorder=5, marker='*', label=f'Best: JS={min_js}')
     
-    ax1.set_xlabel('Jump Size', fontsize=12)
-    ax1.set_ylabel('Total Time (minutes)', fontsize=12)
-    ax1.set_title(f'Total Search Time vs Jump Size\n(threshold: {threshold:.0e})', fontsize=14)
-    ax1.legend(loc='best')
-    ax1.grid(True, alpha=0.3)
-    ax1.set_xlim(0, max(jump_sizes) + 10)
+    ax.set_xlabel('Jump Size', fontsize=10)
+    ax.set_ylabel('Total Time (minutes)', fontsize=10)
+    ax.set_title(f'TOTAL (threshold: {threshold:.0e})', fontsize=12, fontweight='bold')
+    ax.legend(loc='best', fontsize=8)
+    ax.grid(True, alpha=0.3)
+    ax.set_xlim(0, max(jump_sizes) + 10)
     
-    # Plot 2: Per-optimizer breakdown
-    ax2 = axes[1]
-    colors = plt.cm.tab10(np.linspace(0, 1, len(optimizer_data)))
+    # Plot each optimizer in its own subplot
+    colors = plt.cm.tab10(np.linspace(0, 1, num_optimizers))
     
-    for (opt, data), color in zip(optimizer_data.items(), colors):
-        times = [data["js_times"][js] / 60 for js in jump_sizes]
-        ax2.plot(js_array, times, '-o', color=color, linewidth=1.5, markersize=4, label=opt)
-        # Add linear reference as horizontal dashed line
-        ax2.axhline(y=data["linear_time"] / 60, color=color, linestyle=':', alpha=0.5)
+    for idx, ((opt, data), color) in enumerate(zip(optimizer_data.items(), colors)):
+        ax = axes[idx + 1]
+        times = np.array([data["js_times"][js] / 60 for js in jump_sizes])
+        linear_time = data["linear_time"] / 60
+        
+        ax.plot(js_array, times, '-', color=color, linewidth=1.5, label='Binary search')
+        ax.axhline(y=linear_time, color='r', linestyle='--', linewidth=2, label='Linear search')
+        
+        # Mark minimum
+        min_idx = np.argmin(times)
+        min_js = jump_sizes[min_idx]
+        min_time = times[min_idx]
+        ax.scatter([min_js], [min_time], color='green', s=100, zorder=5, marker='*', label=f'Best: JS={min_js}')
+        
+        # Calculate speedup
+        speedup = linear_time / min_time if min_time > 0 else 0
+        
+        ax.set_xlabel('Jump Size', fontsize=10)
+        ax.set_ylabel('Time (minutes)', fontsize=10)
+        ax.set_title(f'{opt}\n(best JS={min_js}, {speedup:.1f}x faster)', fontsize=11, fontweight='bold')
+        ax.legend(loc='best', fontsize=8)
+        ax.grid(True, alpha=0.3)
+        ax.set_xlim(0, max(jump_sizes) + 10)
     
-    ax2.set_xlabel('Jump Size', fontsize=12)
-    ax2.set_ylabel('Time (minutes)', fontsize=12)
-    ax2.set_title('Search Time by Optimizer\n(dashed = linear search)', fontsize=14)
-    ax2.legend(loc='best', fontsize=9)
-    ax2.grid(True, alpha=0.3)
-    ax2.set_xlim(0, max(jump_sizes) + 10)
+    # Hide unused subplots
+    for idx in range(num_plots, len(axes)):
+        axes[idx].set_visible(False)
     
     plt.tight_layout()
     
-    if output_path:
-        plt.savefig(output_path, dpi=150, bbox_inches='tight')
-        print(f"\nPlot saved to: {output_path}")
+    # Default output path if not specified
+    if output_path is None:
+        output_path = Path("jump_size_analysis.png")
     
-    plt.show()
+    plt.savefig(output_path, dpi=600, bbox_inches='tight')
+    print(f"\nPlot saved to: {output_path}")
+    plt.close(fig)
 
 
 def main():
