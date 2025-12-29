@@ -456,7 +456,7 @@ class SplineFitterWindow(QMainWindow):
     
     def _build_spline_group(self) -> QGroupBox:
         """Build the spline configuration group."""
-        group = QGroupBox("Spline Setup")
+        group = QGroupBox("Curve Shape")
         form = QFormLayout(group)
         form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
         
@@ -464,25 +464,35 @@ class SplineFitterWindow(QMainWindow):
         self._spin_degree = QSpinBox()
         self._spin_degree.setRange(1, 10)
         self._spin_degree.setValue(5)
-        form.addRow("Degree:", self._spin_degree)
+        self._spin_degree.setToolTip(
+            "Polynomial degree of B-spline basis functions.\n"
+            "Higher degrees produce smoother curves.\n"
+            "Typical values: 3 (cubic), 4, or 5 (quintic)."
+        )
+        form.addRow("Spline Degree:", self._spin_degree)
         
         # Control points
         self._spin_ctrl = QSpinBox()
         self._spin_ctrl.setRange(2, 200)
         self._spin_ctrl.setValue(25)
-        form.addRow("Control points:", self._spin_ctrl)
+        self._spin_ctrl.setToolTip(
+            "Number of control points per curve section.\n"
+            "More points = more flexibility but more variables.\n"
+            "Minimum depends on degree and continuity level."
+        )
+        form.addRow("Control Points / Section:", self._spin_ctrl)
         
         # Number of curve sections
         self._spin_sections = QSpinBox()
         self._spin_sections.setRange(1, 10)
         self._spin_sections.setValue(2)
         self._spin_sections.setToolTip(
-            "Number of curve sections.\n"
+            "Number of separate spline segments.\n"
             "1 = single wrap-around curve (no junction constraints)\n"
             "2 = upper/lower split at leading edge (default)\n"
             "n = n curves with n-1 junctions (equal arc-length divisions)"
         )
-        form.addRow("Sections:", self._spin_sections)
+        form.addRow("Curve Sections:", self._spin_sections)
         
         # Continuity type (Parametric vs Geometric)
         self._combo_cont_type = QComboBox()
@@ -490,40 +500,46 @@ class SplineFitterWindow(QMainWindow):
             self._combo_cont_type.addItem(cont_type.display_name, userData=cont_type)
             self._combo_cont_type.setItemData(idx, cont_type.tooltip, Qt.ItemDataRole.ToolTipRole)
         self._combo_cont_type.setCurrentIndex(1)  # Geometric default
-        form.addRow("Continuity type:", self._combo_cont_type)
+        form.addRow("Junction Mode:", self._combo_cont_type)
         
-        # Continuity level
+        # Continuity level (smoothness at junctions)
         self._combo_cont = QComboBox()
-        self._combo_cont.addItem("0 - Position", userData=ContinuityMode.G0)
-        self._combo_cont.addItem("1 - Tangent", userData=ContinuityMode.G1)
-        self._combo_cont.addItem("2 - Curvature", userData=ContinuityMode.G2)
-        self._combo_cont.addItem("3 - Curvature rate", userData=ContinuityMode.G3)
+        self._combo_cont.addItem("G0 - Position", userData=ContinuityMode.G0)
+        self._combo_cont.addItem("G1 - Tangent", userData=ContinuityMode.G1)
+        self._combo_cont.addItem("G2 - Curvature", userData=ContinuityMode.G2)
+        self._combo_cont.addItem("G3 - Torsion", userData=ContinuityMode.G3)
         self._combo_cont.setCurrentIndex(1)  # Level 1 (tangent) default
         self._combo_cont.setToolTip(
-            "Continuity level at leading edge junction:\n"
-            "0 = Position only (curves meet but may have corner)\n"
-            "1 = Tangent (smooth direction, no cusp)\n"
-            "2 = Curvature (matching curvature at junction)\n"
-            "3 = Curvature rate (smoothest possible connection)"
+            "Smoothness at curve junctions:\n"
+            "G0 = Position only (curves meet but may have corner)\n"
+            "G1 = Tangent direction (smooth, no cusp)\n"
+            "G2 = Curvature magnitude (smooth bending)\n"
+            "G3 = Curvature rate (smoothest connection)"
         )
-        form.addRow("Continuity level:", self._combo_cont)
+        form.addRow("Smoothness Level:", self._combo_cont)
         
-        # Optimize LE position checkbox
-        self._check_optimize_le = QCheckBox()
+        # Optimize junction position checkbox
+        self._check_optimize_le = QCheckBox("Optimize Junction Position")
         self._check_optimize_le.setChecked(False)
         self._check_optimize_le.setToolTip(
-            "Allow the leading edge point to move during optimization.\n"
-            "Adds 2 variables (x, y) with ±0.02 range around origin."
+            "Allow the leading edge junction point to move during optimization.\n"
+            "Adds 2 variables (x, y) bounded to ±2% of chord.\n"
+            "Useful when detected LE position is slightly off."
         )
-        form.addRow("Optimize LE pos:", self._check_optimize_le)
+        form.addRow("", self._check_optimize_le)
         
-        # Bounding box scale
+        # Search space scale (bounding box multiplier)
         self._spin_bbox = QDoubleSpinBox()
         self._spin_bbox.setRange(1.0, 100.0)
         self._spin_bbox.setDecimals(2)
         self._spin_bbox.setSingleStep(0.1)
         self._spin_bbox.setValue(3.0)
-        form.addRow("BBox scale:", self._spin_bbox)
+        self._spin_bbox.setToolTip(
+            "Multiplier for optimization search bounds.\n"
+            "Control points can move this far beyond data extents.\n"
+            "Larger = more freedom but slower convergence."
+        )
+        form.addRow("Search Space Scale:", self._spin_bbox)
         
         return group
     
@@ -540,31 +556,41 @@ class SplineFitterWindow(QMainWindow):
             self._combo_opt.setItemData(idx, opt_type.tooltip, Qt.ItemDataRole.ToolTipRole)
         self._combo_opt.setCurrentIndex(0)  # BFGS default (first in reordered enum)
         self._combo_opt.currentIndexChanged.connect(self._on_optimizer_changed)
-        form.addRow("Optimizer:", self._combo_opt)
+        form.addRow("Algorithm:", self._combo_opt)
         
         # View benchmark report button
         self._btn_report = QPushButton("View Benchmark Report...")
         self._btn_report.setToolTip("Open the optimizer benchmark report (41 airfoils tested)")
-        form.addRow("", self._btn_report)
+        form.addRow("Benchmarks:", self._btn_report)
         
         # Error metric
         self._combo_err = QComboBox()
         for metric in ErrorMetric:
             self._combo_err.addItem(metric.display_name, userData=metric)
         self._combo_err.setCurrentIndex(0)  # Parametric default
-        form.addRow("Error metric:", self._combo_err)
+        form.addRow("Error Measurement:", self._combo_err)
         
         # Random seed
         self._spin_seed = QSpinBox()
         self._spin_seed.setRange(-1, 2**31 - 1)
         self._spin_seed.setValue(-1)
-        form.addRow("Seed:", self._spin_seed)
+        self._spin_seed.setToolTip(
+            "Random seed for reproducibility.\n"
+            "-1 = use system random (non-deterministic)\n"
+            "≥0 = deterministic results for global optimizers"
+        )
+        form.addRow("Random Seed:", self._spin_seed)
         
         # Max iterations (for iterative optimizers)
         self._spin_maxiter = QSpinBox()
         self._spin_maxiter.setRange(10, 1_000_000_000)
         self._spin_maxiter.setValue(10000)
-        self._lbl_maxiter = QLabel("Max iterations:")
+        self._spin_maxiter.setToolTip(
+            "Maximum optimizer iterations.\n"
+            "Optimization stops if this limit is reached.\n"
+            "Also affects early stopping patience."
+        )
+        self._lbl_maxiter = QLabel("Iteration Limit:")
         form.addRow(self._lbl_maxiter, self._spin_maxiter)
         
         # Smoothing factor (for algebraic methods)
@@ -574,11 +600,11 @@ class SplineFitterWindow(QMainWindow):
         self._spin_smoothing.setSingleStep(0.0001)
         self._spin_smoothing.setValue(0.0)
         self._spin_smoothing.setToolTip(
-            "Smoothing factor for algebraic fitting.\\n"
-            "0 = interpolation (passes through all points)\\n"
+            "Smoothing factor for algebraic fitting.\n"
+            "0 = exact interpolation (curve passes through points)\n"
             "> 0 = smoothing approximation (larger = smoother)"
         )
-        self._lbl_smoothing = QLabel("Smoothing:")
+        self._lbl_smoothing = QLabel("LSQ Smoothing:")
         form.addRow(self._lbl_smoothing, self._spin_smoothing)
         
         # Initially hide smoothing controls (shown when algebraic method selected)
@@ -586,15 +612,15 @@ class SplineFitterWindow(QMainWindow):
         self._spin_smoothing.setVisible(False)
         
         # Control point sweep
-        self._check_sweep = QCheckBox()
+        self._check_sweep = QCheckBox("Parameter Sweep")
         self._check_sweep.setChecked(False)
         self._check_sweep.setToolTip(
-            "Generate fits with varying control point counts.\n"
-            "Loss plot will show error vs. number of control points.\n"
-            "A slider lets you select which fit to display.\n"
+            "Run multiple fits with varying control point counts.\n"
+            "Results plotted as error vs. control points.\n"
+            "Helps find optimal model complexity.\n"
             "Note: Can be slow for iterative optimizers."
         )
-        self._lbl_sweep = QLabel("Sweep ctrl pts:")
+        self._lbl_sweep = QLabel("")
         form.addRow(self._lbl_sweep, self._check_sweep)
         
         # Min/max control points row
@@ -617,7 +643,7 @@ class SplineFitterWindow(QMainWindow):
         
         sweep_range_layout.addStretch()
         
-        self._lbl_sweep_range = QLabel("Range:")
+        self._lbl_sweep_range = QLabel("Control Points Range:")
         form.addRow(self._lbl_sweep_range, sweep_range_widget)
         
         # Store reference to sweep range widget for visibility control
@@ -671,14 +697,14 @@ class SplineFitterWindow(QMainWindow):
     
     def _build_display_group(self) -> QGroupBox:
         """Build the display options group."""
-        group = QGroupBox("Display")
+        group = QGroupBox("Visualization")
         layout = QVBoxLayout(group)
         layout.setSpacing(8)
         
         # Live preview mode slider (0=Minimal, 1=Moderate, 2=Detailed)
         preview_row = QHBoxLayout()
         preview_row.setSpacing(6)
-        preview_row.addWidget(QLabel("Live updates:"))
+        preview_row.addWidget(QLabel("Preview Frequency:"))
         
         self._slider_live = QSlider(Qt.Orientation.Horizontal)
         self._slider_live.setRange(0, 2)
@@ -697,14 +723,14 @@ class SplineFitterWindow(QMainWindow):
         # Loss plot X-axis toggle
         loss_row = QHBoxLayout()
         loss_row.setSpacing(6)
-        loss_row.addWidget(QLabel("Loss plot X:"))
+        loss_row.addWidget(QLabel("Convergence X-Axis:"))
         self._combo_loss_x = QComboBox()
         self._combo_loss_x.addItem("Iterations", userData="iters")
         self._combo_loss_x.addItem("Time (s)", userData="time")
         self._combo_loss_x.setCurrentIndex(0)
         loss_row.addWidget(self._combo_loss_x)
         
-        loss_row.addWidget(QLabel("Log:"))
+        loss_row.addWidget(QLabel("Axis Scale:"))
         self._combo_log_scale = QComboBox()
         self._combo_log_scale.addItem("Y only", userData="y")
         self._combo_log_scale.addItem("Both", userData="both")
@@ -719,18 +745,28 @@ class SplineFitterWindow(QMainWindow):
         comb_row1 = QHBoxLayout()
         comb_row1.setSpacing(6)
         
-        self._check_comb = QCheckBox("Curvature comb")
+        self._check_comb = QCheckBox("Show Curvature Comb")
         self._check_comb.setChecked(False)
+        self._check_comb.setToolTip(
+            "Display curvature as perpendicular lines from curve.\n"
+            "Classical CAD tool for assessing surface fairness."
+        )
         comb_row1.addWidget(self._check_comb)
         
-        comb_row1.addWidget(QLabel("Show"))
+        comb_row1.addWidget(QLabel("Quantity:"))
         
         self._combo_comb_qty = QComboBox()
-        self._combo_comb_qty.addItem("Curvature", userData=0)
-        self._combo_comb_qty.addItem("Gradient", userData=1)
-        self._combo_comb_qty.addItem("Acceleration", userData=2)
-        self._combo_comb_qty.addItem("Jerk", userData=3)
+        self._combo_comb_qty.addItem("Curvature (κ)", userData=0)
+        self._combo_comb_qty.addItem("Gradient (dκ/ds)", userData=1)
+        self._combo_comb_qty.addItem("Acceleration (d²κ/ds²)", userData=2)
+        self._combo_comb_qty.addItem("Jerk (d³κ/ds³)", userData=3)
         self._combo_comb_qty.setCurrentIndex(0)
+        self._combo_comb_qty.setToolTip(
+            "Geometric quantity to visualize:\n"
+            "κ = signed curvature\n"
+            "dκ/ds = curvature rate of change\n"
+            "Higher derivatives reveal subtle variations"
+        )
         comb_row1.addWidget(self._combo_comb_qty)
         comb_row1.addStretch()
         layout.addLayout(comb_row1)
@@ -739,18 +775,20 @@ class SplineFitterWindow(QMainWindow):
         comb_row2 = QHBoxLayout()
         comb_row2.setSpacing(6)
         
-        comb_row2.addWidget(QLabel("Scale"))
+        comb_row2.addWidget(QLabel("Height:"))
         self._spin_comb_scale = QDoubleSpinBox()
         self._spin_comb_scale.setRange(0.0, 1000.0)
         self._spin_comb_scale.setDecimals(4)
         self._spin_comb_scale.setSingleStep(0.01)
         self._spin_comb_scale.setValue(0.05)
+        self._spin_comb_scale.setToolTip("Scale multiplier for comb line length")
         comb_row2.addWidget(self._spin_comb_scale)
         
-        comb_row2.addWidget(QLabel("Pts"))
+        comb_row2.addWidget(QLabel("Density:"))
         self._spin_comb_density = QSpinBox()
         self._spin_comb_density.setRange(5, 2000)
         self._spin_comb_density.setValue(120)
+        self._spin_comb_density.setToolTip("Number of sample points along curve")
         comb_row2.addWidget(self._spin_comb_density)
         comb_row2.addStretch()
         layout.addLayout(comb_row2)
@@ -759,13 +797,17 @@ class SplineFitterWindow(QMainWindow):
     
     def _build_fairness_group(self) -> QGroupBox:
         """Build the fairness regularization group."""
-        group = QGroupBox("Fairness Regularization")
+        group = QGroupBox("Regularization")
         layout = QVBoxLayout(group)
         layout.setSpacing(6)
         
         # Enable toggle
-        self._check_fairness = QCheckBox("Enable fairness")
+        self._check_fairness = QCheckBox("Enable Regularization")
         self._check_fairness.setChecked(False)
+        self._check_fairness.setToolTip(
+            "Add fairness penalties to the objective function.\n"
+            "Encourages aesthetically pleasing control point distributions."
+        )
         layout.addWidget(self._check_fairness)
         
         # Weights container
@@ -782,22 +824,28 @@ class SplineFitterWindow(QMainWindow):
             return spin
         
         self._spin_w_lenvar = create_weight_spin()
-        weights_form.addRow("Even spacing:", self._spin_w_lenvar)
+        self._spin_w_lenvar.setToolTip("Penalize uneven spacing between control points")
+        weights_form.addRow("Uniform Edge Length:", self._spin_w_lenvar)
         
         self._spin_w_bend = create_weight_spin()
-        weights_form.addRow("Polygon fairness:", self._spin_w_bend)
+        self._spin_w_bend.setToolTip("Penalize sharp bends in the control polygon")
+        weights_form.addRow("Polygon Smoothness:", self._spin_w_bend)
         
         self._spin_w_short = create_weight_spin()
-        weights_form.addRow("Anti-bunching:", self._spin_w_short)
+        self._spin_w_short.setToolTip("Penalize control points that are too close together")
+        weights_form.addRow("Minimum Spacing:", self._spin_w_short)
         
         self._spin_w_tangent = create_weight_spin()
-        weights_form.addRow("LE handle:", self._spin_w_tangent)
+        self._spin_w_tangent.setToolTip("Penalize unusual edge lengths at curve endpoints")
+        weights_form.addRow("End Handle Length:", self._spin_w_tangent)
         
         self._spin_w_curv = create_weight_spin()
-        weights_form.addRow("CurvatureÂ²:", self._spin_w_curv)
+        self._spin_w_curv.setToolTip("Minimize bending energy: integral of curvature squared")
+        weights_form.addRow("Bending Energy:", self._spin_w_curv)
         
         self._spin_w_grad = create_weight_spin()
-        weights_form.addRow("Grad(Îº)Â²:", self._spin_w_grad)
+        self._spin_w_grad.setToolTip("Minimize wiggle energy: integral of curvature gradient squared")
+        weights_form.addRow("Wiggle Energy:", self._spin_w_grad)
         
         layout.addWidget(self._fairness_container)
         self._fairness_container.setEnabled(False)
