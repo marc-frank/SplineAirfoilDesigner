@@ -89,8 +89,12 @@ def binary_search_with_jumps(
     
     Strategy:
     1. Start at min_ctrl
-    2. If error >= threshold, jump by jump_size until error < threshold or max reached
-    3. Binary search between last "bad" and first "good" to find exact threshold
+    2. Jump by jump_size, testing each position
+    3. If ANY test shows error < threshold, do binary search in that region
+    4. Binary search between last "bad" and first "good" to find exact threshold
+    
+    Note: This assumes error generally decreases with more control points,
+    but handles non-monotonic behavior by checking all jump points.
     
     Args:
         runs: List of (control_points, error) tuples, sorted by control_points
@@ -105,50 +109,45 @@ def binary_search_with_jumps(
     error_by_ctrl = {ctrl: err for ctrl, err in runs}
     available_ctrls = sorted(error_by_ctrl.keys())
     max_ctrl = max(available_ctrls)
-    
-    def get_error(ctrl: int) -> Optional[float]:
-        """Get error for control point count, or None if not available."""
-        return error_by_ctrl.get(ctrl)
-    
-    def find_nearest_available(target: int) -> int:
-        """Find nearest available control point count."""
-        if target in error_by_ctrl:
-            return target
-        # Find closest
-        best = min(available_ctrls, key=lambda x: abs(x - target))
-        return best
+    min_available = min(available_ctrls)
     
     search_path = []
     tested = set()
     
-    def test(ctrl: int) -> Optional[float]:
-        """Test a control point count and record it."""
-        ctrl = find_nearest_available(ctrl)
+    def test(ctrl: int) -> Tuple[int, Optional[float]]:
+        """Test a control point count and record it. Returns (actual_ctrl, error)."""
+        # Clamp to available range
+        if ctrl < min_available:
+            ctrl = min_available
+        elif ctrl > max_ctrl:
+            ctrl = max_ctrl
+        # Find exact match or skip
+        if ctrl not in error_by_ctrl:
+            return ctrl, None
         if ctrl not in tested:
             tested.add(ctrl)
             search_path.append(ctrl)
-        return error_by_ctrl.get(ctrl)
+        return ctrl, error_by_ctrl[ctrl]
     
-    # Phase 1: Jump by jump_size until we find error < threshold
-    current = min_ctrl
-    last_bad = None  # Last control point where error >= threshold
-    first_good = None  # First control point where error < threshold
+    # Phase 1: Jump by jump_size, collecting info about each region
+    current = max(min_ctrl, min_available)
+    jump_points = []  # List of (ctrl, error) at jump points
     
     while current <= max_ctrl:
-        err = test(current)
-        if err is None:
-            current += jump_size
-            continue
-            
-        if err < threshold:
-            first_good = find_nearest_available(current)
-            break
-        else:
-            last_bad = find_nearest_available(current)
-            current += jump_size
+        actual, err = test(current)
+        if err is not None:
+            jump_points.append((actual, err))
+        current += jump_size
     
-    # If we never found error < threshold
-    if first_good is None:
+    # Also test the max if not already tested
+    if max_ctrl not in tested:
+        actual, err = test(max_ctrl)
+        if err is not None:
+            jump_points.append((actual, err))
+    
+    # Check if any jump point found error < threshold
+    good_points = [(c, e) for c, e in jump_points if e < threshold]
+    if not good_points:
         return SearchResult(
             found=False,
             control_points=None,
@@ -156,50 +155,46 @@ def binary_search_with_jumps(
             search_path=search_path,
         )
     
-    # If first test was already good, we found minimum
-    if last_bad is None:
-        return SearchResult(
-            found=True,
-            control_points=first_good,
-            fits_required=len(search_path),
-            search_path=search_path,
-        )
+    # Find the region to binary search: between the lowest "good" jump point
+    # and the previous jump point (which should be "bad" or before it)
+    first_good_jump = min(good_points, key=lambda x: x[0])
+    first_good_ctrl = first_good_jump[0]
     
-    # Phase 2: Binary search between last_bad and first_good
+    # Find the previous jump point (last "bad" before first good)
+    prev_points = [(c, e) for c, e in jump_points if c < first_good_ctrl]
+    if prev_points:
+        last_bad = max(prev_points, key=lambda x: x[0])[0]
+    else:
+        last_bad = min_available
+    
+    # Phase 2: Binary search between last_bad and first_good_ctrl
     low = last_bad
-    high = first_good
-    best_good = first_good
+    high = first_good_ctrl
     
     while high - low > 1:
         mid = (low + high) // 2
-        mid = find_nearest_available(mid)
         
-        # Avoid retesting
-        if mid == low or mid == high:
-            break
-            
-        err = test(mid)
+        actual, err = test(mid)
+        
         if err is None:
-            break
-            
+            # No data at this point, find nearest available
+            candidates = [c for c in available_ctrls if low < c < high and c not in tested]
+            if not candidates:
+                break
+            mid = candidates[len(candidates) // 2]
+            actual, err = test(mid)
+            if err is None:
+                break
+        
         if err < threshold:
-            high = mid
-            best_good = mid
+            high = actual
         else:
-            low = mid
+            low = actual
     
-    # Final check: find the actual minimum in the range [low, high]
-    # by checking each available point
-    result_ctrl = best_good
-    for ctrl in available_ctrls:
-        if low < ctrl < best_good and ctrl not in tested:
-            err = test(ctrl)
-            if err is not None and err < threshold:
-                result_ctrl = min(result_ctrl, ctrl)
-    
+    # high is now the first control point where error < threshold
     return SearchResult(
         found=True,
-        control_points=result_ctrl,
+        control_points=high,
         fits_required=len(search_path),
         search_path=search_path,
     )
