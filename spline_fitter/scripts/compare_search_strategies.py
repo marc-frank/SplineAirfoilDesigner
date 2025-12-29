@@ -213,13 +213,21 @@ def binary_search_with_jumps(
     )
 
 
-def analyze_project(data: Dict[str, Any], threshold: float) -> Dict[str, Any]:
+def analyze_project(data: Dict[str, Any], threshold: float, jump_sizes: List[int] = None) -> Dict[str, Any]:
     """
     Analyze all run groups in a project.
     
     Groups runs by: optimizer -> degree -> sections -> continuity
-    For each group, simulates both search strategies.
+    For each group, simulates linear search and binary search with multiple jump sizes.
+    
+    Args:
+        data: Project data dict
+        threshold: Error threshold
+        jump_sizes: List of jump sizes to test (default: [10, 25, 50, 100, 150, 200])
     """
+    if jump_sizes is None:
+        jump_sizes = [10, 25, 50, 100, 150, 200]
+    
     runs = data.get("optimization_runs", [])
     
     # Group runs
@@ -253,7 +261,18 @@ def analyze_project(data: Dict[str, Any], threshold: float) -> Dict[str, Any]:
         
         # Run both strategies
         linear_result = linear_search(run_data, threshold, min_ctrl)
-        binary_result = binary_search_with_jumps(run_data, threshold, min_ctrl)
+        
+        # Test multiple jump sizes for binary search
+        binary_results = {}
+        for js in jump_sizes:
+            binary_results[js] = binary_search_with_jumps(run_data, threshold, min_ctrl, jump_size=js)
+        
+        # Find best binary result by time (if found) or fits
+        best_js = min(jump_sizes, key=lambda js: (
+            not binary_results[js].found,  # Prefer found
+            binary_results[js].total_time if binary_results[js].found else float('inf')
+        ))
+        best_binary = binary_results[best_js]
         
         # Find actual minimum (ground truth)
         actual_min = None
@@ -276,23 +295,33 @@ def analyze_project(data: Dict[str, Any], threshold: float) -> Dict[str, Any]:
                 "fits_required": linear_result.fits_required,
                 "total_time": linear_result.total_time,
             },
-            "binary": {
-                "found": binary_result.found,
-                "control_points": binary_result.control_points,
-                "fits_required": binary_result.fits_required,
-                "total_time": binary_result.total_time,
+            "binary_by_jump": {
+                js: {
+                    "found": binary_results[js].found,
+                    "control_points": binary_results[js].control_points,
+                    "fits_required": binary_results[js].fits_required,
+                    "total_time": binary_results[js].total_time,
+                }
+                for js in jump_sizes
+            },
+            "best_jump_size": best_js,
+            "best_binary": {
+                "found": best_binary.found,
+                "control_points": best_binary.control_points,
+                "fits_required": best_binary.fits_required,
+                "total_time": best_binary.total_time,
             },
             "speedup": (
-                linear_result.fits_required / binary_result.fits_required
-                if binary_result.fits_required > 0 else 0
+                linear_result.fits_required / best_binary.fits_required
+                if best_binary.fits_required > 0 else 0
             ),
             "time_speedup": (
-                linear_result.total_time / binary_result.total_time
-                if binary_result.total_time > 0 else 0
+                linear_result.total_time / best_binary.total_time
+                if best_binary.total_time > 0 else 0
             ),
         })
     
-    return results
+    return {"results": results, "jump_sizes": jump_sizes}
 
 
 def format_time(seconds: float) -> str:
@@ -307,30 +336,36 @@ def format_time(seconds: float) -> str:
         return f"{hours:.1f}h"
 
 
-def print_results(results: List[Dict], threshold: float):
+def print_results(analysis: Dict[str, Any], threshold: float):
     """Print analysis results in a formatted table."""
-    print(f"\n{'='*130}")
+    results = analysis["results"]
+    jump_sizes = analysis["jump_sizes"]
+    
+    print(f"\n{'='*140}")
     print(f"SEARCH STRATEGY COMPARISON (threshold: {threshold:.0e})")
-    print(f"{'='*130}")
+    print(f"Jump sizes tested: {jump_sizes}")
+    print(f"{'='*140}")
     
     # Header
-    print(f"\n{'Config':<40} {'Runs':>5} {'Min':>6} {'Linear':>8} {'Lin Time':>10} {'Binary':>8} {'Bin Time':>10} {'Fit Spdup':>9} {'Time Spdup':>10}")
-    print("-" * 130)
+    print(f"\n{'Config':<40} {'Runs':>5} {'Min':>6} {'Linear':>8} {'Lin Time':>10} {'Best JS':>7} {'Binary':>8} {'Bin Time':>10} {'Fit Spd':>7} {'Time Spd':>8}")
+    print("-" * 140)
     
     total_linear_fits = 0
     total_binary_fits = 0
     total_linear_time = 0.0
     total_binary_time = 0.0
     found_count = 0
+    best_js_counts = defaultdict(int)
     
     for r in results:
         config = f"{r['optimizer'][:15]}, d{r['degree']}, {r['sections']}s, {r['continuity']}"
         
         actual = str(r['actual_minimum']) if r['actual_minimum'] else "N/A"
         linear_fits = r['linear']['fits_required']
-        binary_fits = r['binary']['fits_required']
+        binary_fits = r['best_binary']['fits_required']
         linear_time = r['linear']['total_time']
-        binary_time = r['binary']['total_time']
+        binary_time = r['best_binary']['total_time']
+        best_js = r['best_jump_size']
         fit_speedup = r['speedup']
         time_speedup = r['time_speedup']
         
@@ -340,37 +375,87 @@ def print_results(results: List[Dict], threshold: float):
             total_linear_time += linear_time
             total_binary_time += binary_time
             found_count += 1
+            best_js_counts[best_js] += 1
             fit_speedup_str = f"{fit_speedup:.1f}x"
             time_speedup_str = f"{time_speedup:.1f}x"
         else:
             fit_speedup_str = "N/A"
             time_speedup_str = "N/A"
         
-        print(f"{config:<40} {r['num_runs']:>5} {actual:>6} {linear_fits:>8} {format_time(linear_time):>10} {binary_fits:>8} {format_time(binary_time):>10} {fit_speedup_str:>9} {time_speedup_str:>10}")
+        print(f"{config:<40} {r['num_runs']:>5} {actual:>6} {linear_fits:>8} {format_time(linear_time):>10} {best_js:>7} {binary_fits:>8} {format_time(binary_time):>10} {fit_speedup_str:>7} {time_speedup_str:>8}")
     
-    print("-" * 130)
+    print("-" * 140)
     
     if found_count > 0:
         avg_fit_speedup = total_linear_fits / total_binary_fits if total_binary_fits > 0 else 0
         avg_time_speedup = total_linear_time / total_binary_time if total_binary_time > 0 else 0
-        print(f"{'TOTAL (where threshold found)':<40} {found_count:>5} {'':<6} {total_linear_fits:>8} {format_time(total_linear_time):>10} {total_binary_fits:>8} {format_time(total_binary_time):>10} {avg_fit_speedup:.1f}x {avg_time_speedup:>9.1f}x")
+        print(f"{'TOTAL (where threshold found)':<40} {found_count:>5} {'':<6} {total_linear_fits:>8} {format_time(total_linear_time):>10} {'':<7} {total_binary_fits:>8} {format_time(total_binary_time):>10} {avg_fit_speedup:.1f}x {avg_time_speedup:>7.1f}x")
     
-    print(f"\n{'='*130}")
+    # Jump size comparison table
+    print(f"\n{'='*140}")
+    print("JUMP SIZE COMPARISON (time for groups where threshold was found)")
+    print(f"{'='*140}")
+    
+    # Build header for jump size columns
+    js_header = "Config".ljust(40) + "Linear".rjust(10)
+    for js in jump_sizes:
+        js_header += f"JS={js}".rjust(10)
+    js_header += "Best".rjust(8)
+    print(js_header)
+    print("-" * 140)
+    
+    js_totals = {js: 0.0 for js in jump_sizes}
+    
+    for r in results:
+        if not r['linear']['found']:
+            continue
+            
+        config = f"{r['optimizer'][:15]}, d{r['degree']}, {r['sections']}s, {r['continuity']}"
+        row = config.ljust(40) + format_time(r['linear']['total_time']).rjust(10)
+        
+        best_time = float('inf')
+        best_js = None
+        for js in jump_sizes:
+            t = r['binary_by_jump'][js]['total_time']
+            if r['binary_by_jump'][js]['found'] and t < best_time:
+                best_time = t
+                best_js = js
+            js_totals[js] += t
+            row += format_time(t).rjust(10)
+        
+        row += f"{best_js}".rjust(8) if best_js else "N/A".rjust(8)
+        print(row)
+    
+    print("-" * 140)
+    totals_row = "TOTAL".ljust(40) + format_time(total_linear_time).rjust(10)
+    for js in jump_sizes:
+        totals_row += format_time(js_totals[js]).rjust(10)
+    print(totals_row)
+    
+    # Summary
+    print(f"\n{'='*140}")
     print("SUMMARY")
-    print(f"{'='*130}")
+    print(f"{'='*140}")
     print(f"  Groups analyzed: {len(results)}")
     print(f"  Groups where threshold reached: {found_count}")
+    
     if found_count > 0:
-        print(f"\n  Fits:")
-        print(f"    Linear total: {total_linear_fits}")
-        print(f"    Binary total: {total_binary_fits}")
-        print(f"    Fits saved: {total_linear_fits - total_binary_fits}")
-        print(f"    Fit speedup: {total_linear_fits / total_binary_fits:.1f}x")
-        print(f"\n  Time:")
-        print(f"    Linear total: {format_time(total_linear_time)} ({total_linear_time:.1f}s)")
-        print(f"    Binary total: {format_time(total_binary_time)} ({total_binary_time:.1f}s)")
-        print(f"    Time saved: {format_time(total_linear_time - total_binary_time)} ({total_linear_time - total_binary_time:.1f}s)")
-        print(f"    Time speedup: {total_linear_time / total_binary_time:.1f}x")
+        print(f"\n  Best jump size frequency:")
+        for js in sorted(best_js_counts.keys()):
+            print(f"    JS={js}: {best_js_counts[js]} groups")
+        
+        # Find overall best jump size by total time
+        best_overall_js = min(jump_sizes, key=lambda js: js_totals[js])
+        print(f"\n  Best overall jump size by total time: {best_overall_js} ({format_time(js_totals[best_overall_js])})")
+        
+        print(f"\n  Linear vs Best Binary:")
+        print(f"    Linear total time: {format_time(total_linear_time)} ({total_linear_time:.1f}s)")
+        print(f"    Best binary total time: {format_time(total_binary_time)} ({total_binary_time:.1f}s)")
+        time_diff = total_linear_time - total_binary_time
+        if time_diff > 0:
+            print(f"    Time saved with binary: {format_time(time_diff)}")
+        else:
+            print(f"    Linear is faster by: {format_time(-time_diff)}")
 
 
 def main():
