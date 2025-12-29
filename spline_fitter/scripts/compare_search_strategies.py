@@ -19,7 +19,6 @@ Example:
 
 import sys
 import json
-import argparse
 from pathlib import Path
 from typing import Dict, Any, List, Tuple, Optional
 from collections import defaultdict
@@ -560,39 +559,15 @@ def plot_jump_size_analysis(analysis: Dict[str, Any], threshold: float, output_p
 
 
 def main():
-    parser = argparse.ArgumentParser(
-        description="Compare linear vs binary search for finding optimal control points"
-    )
-    parser.add_argument("project", help="Path to .asfproj file")
-    parser.add_argument(
-        "--threshold", "-t",
-        type=float,
-        default=1e-5,
-        help="Error threshold to find (default: 1e-5)"
-    )
-    parser.add_argument(
-        "--plot", "-p",
-        action="store_true",
-        help="Generate plot of jump size analysis"
-    )
-    parser.add_argument(
-        "--output", "-o",
-        type=str,
-        default=None,
-        help="Output path for plot (optional)"
-    )
-    parser.add_argument(
-        "--fine-grid",
-        action="store_true",
-        help="Use fine grid of jump sizes (1, 2, 3, ..., 200)"
-    )
+    # Load project file from docs
+    script_dir = Path(__file__).parent
+    project_path = script_dir.parent / "docs" / "AG 25.asfproj"
     
-    args = parser.parse_args()
-    
-    project_path = Path(args.project)
     if not project_path.exists():
         print(f"Error: File not found: {project_path}")
         sys.exit(1)
+    
+    threshold = 1e-5
     
     print(f"Loading: {project_path}")
     with open(project_path, 'r', encoding='utf-8') as f:
@@ -600,20 +575,15 @@ def main():
     
     print(f"Analyzing {len(data.get('optimization_runs', []))} runs...")
     
-    # Choose jump sizes
-    if args.fine_grid:
-        jump_sizes = list(range(1, 201, 1))  # 1, 2, 3, ..., 200
-    else:
-        jump_sizes = [10, 25, 50, 100, 150, 200]
+    # Use fine grid of jump sizes
+    jump_sizes = list(range(1, 201, 1))  # 1, 2, 3, ..., 200
     
-    analysis = analyze_project(data, args.threshold, jump_sizes)
+    analysis = analyze_project(data, threshold, jump_sizes)
+    print_results(analysis, threshold)
     
-    if not args.plot:
-        print_results(analysis, args.threshold)
-    
-    if args.plot or args.fine_grid:
-        output_path = Path(args.output) if args.output else None
-        plot_jump_size_analysis(analysis, args.threshold, output_path)
+    # Save plot
+    output_path = script_dir.parent / "docs" / "jump_size_analysis.png"
+    plot_jump_size_analysis(analysis, threshold, output_path)
 
 
 if __name__ == "__main__":
