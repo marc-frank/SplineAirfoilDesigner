@@ -33,10 +33,11 @@ class SearchResult:
     control_points: Optional[int]
     fits_required: int
     search_path: List[int]  # Control points tested in order
+    total_time: float = 0.0  # Total time in seconds
 
 
 def linear_search(
-    runs: List[Tuple[int, float]],  # (control_points, error) sorted by control_points
+    runs: List[Tuple[int, float, float]],  # (control_points, error, time) sorted by control_points
     threshold: float,
     min_ctrl: int,
 ) -> SearchResult:
@@ -44,30 +45,34 @@ def linear_search(
     Simulate linear search starting from min_ctrl.
     
     Args:
-        runs: List of (control_points, error) tuples, sorted by control_points
+        runs: List of (control_points, error, time) tuples, sorted by control_points
         threshold: Error threshold to find (e.g., 1e-5)
         min_ctrl: Minimum control points to start from
         
     Returns:
-        SearchResult with number of fits required
+        SearchResult with number of fits required and total time
     """
-    # Build lookup dict
-    error_by_ctrl = {ctrl: err for ctrl, err in runs}
-    max_ctrl = max(ctrl for ctrl, _ in runs)
+    # Build lookup dicts
+    error_by_ctrl = {ctrl: err for ctrl, err, _ in runs}
+    time_by_ctrl = {ctrl: t for ctrl, _, t in runs}
+    max_ctrl = max(ctrl for ctrl, _, _ in runs)
     
     search_path = []
     fits = 0
+    total_time = 0.0
     
     for ctrl in range(min_ctrl, max_ctrl + 1):
         if ctrl in error_by_ctrl:
             fits += 1
             search_path.append(ctrl)
+            total_time += time_by_ctrl[ctrl]
             if error_by_ctrl[ctrl] < threshold:
                 return SearchResult(
                     found=True,
                     control_points=ctrl,
                     fits_required=fits,
                     search_path=search_path,
+                    total_time=total_time,
                 )
     
     return SearchResult(
@@ -75,11 +80,12 @@ def linear_search(
         control_points=None,
         fits_required=fits,
         search_path=search_path,
+        total_time=total_time,
     )
 
 
 def binary_search_with_jumps(
-    runs: List[Tuple[int, float]],  # (control_points, error) sorted by control_points
+    runs: List[Tuple[int, float, float]],  # (control_points, error, time) sorted by control_points
     threshold: float,
     min_ctrl: int,
     jump_size: int = 100,
@@ -97,25 +103,28 @@ def binary_search_with_jumps(
     but handles non-monotonic behavior by checking all jump points.
     
     Args:
-        runs: List of (control_points, error) tuples, sorted by control_points
+        runs: List of (control_points, error, time) tuples, sorted by control_points
         threshold: Error threshold to find (e.g., 1e-5)
         min_ctrl: Minimum control points to start from
         jump_size: Initial jump size (default 100)
         
     Returns:
-        SearchResult with number of fits required
+        SearchResult with number of fits required and total time
     """
-    # Build lookup dict and get available control point values
-    error_by_ctrl = {ctrl: err for ctrl, err in runs}
+    # Build lookup dicts and get available control point values
+    error_by_ctrl = {ctrl: err for ctrl, err, _ in runs}
+    time_by_ctrl = {ctrl: t for ctrl, _, t in runs}
     available_ctrls = sorted(error_by_ctrl.keys())
     max_ctrl = max(available_ctrls)
     min_available = min(available_ctrls)
     
     search_path = []
     tested = set()
+    total_time = 0.0
     
     def test(ctrl: int) -> Tuple[int, Optional[float]]:
         """Test a control point count and record it. Returns (actual_ctrl, error)."""
+        nonlocal total_time
         # Clamp to available range
         if ctrl < min_available:
             ctrl = min_available
@@ -127,6 +136,8 @@ def binary_search_with_jumps(
         if ctrl not in tested:
             tested.add(ctrl)
             search_path.append(ctrl)
+            total_time += time_by_ctrl[ctrl]
+        return ctrl, error_by_ctrl[ctrl]
         return ctrl, error_by_ctrl[ctrl]
     
     # Phase 1: Jump by jump_size, collecting info about each region
@@ -153,6 +164,7 @@ def binary_search_with_jumps(
             control_points=None,
             fits_required=len(search_path),
             search_path=search_path,
+            total_time=total_time,
         )
     
     # Find the region to binary search: between the lowest "good" jump point
@@ -197,6 +209,7 @@ def binary_search_with_jumps(
         control_points=high,
         fits_required=len(search_path),
         search_path=search_path,
+        total_time=total_time,
     )
 
 
@@ -222,7 +235,8 @@ def analyze_project(data: Dict[str, Any], threshold: float) -> Dict[str, Any]:
         key = (opt, degree, sections, continuity, cont_type)
         ctrl = cfg["num_control_points"]
         error = run["result"]["final_error"]
-        groups[key].append((ctrl, error))
+        elapsed = run["result"].get("elapsed_seconds", 0.0)
+        groups[key].append((ctrl, error, elapsed))
     
     results = []
     
@@ -243,7 +257,7 @@ def analyze_project(data: Dict[str, Any], threshold: float) -> Dict[str, Any]:
         
         # Find actual minimum (ground truth)
         actual_min = None
-        for ctrl, err in run_data:
+        for ctrl, err, _ in run_data:
             if err < threshold:
                 actual_min = ctrl
                 break
@@ -260,34 +274,53 @@ def analyze_project(data: Dict[str, Any], threshold: float) -> Dict[str, Any]:
                 "found": linear_result.found,
                 "control_points": linear_result.control_points,
                 "fits_required": linear_result.fits_required,
+                "total_time": linear_result.total_time,
             },
             "binary": {
                 "found": binary_result.found,
                 "control_points": binary_result.control_points,
                 "fits_required": binary_result.fits_required,
+                "total_time": binary_result.total_time,
             },
             "speedup": (
                 linear_result.fits_required / binary_result.fits_required
                 if binary_result.fits_required > 0 else 0
+            ),
+            "time_speedup": (
+                linear_result.total_time / binary_result.total_time
+                if binary_result.total_time > 0 else 0
             ),
         })
     
     return results
 
 
+def format_time(seconds: float) -> str:
+    """Format time in a human-readable way."""
+    if seconds < 60:
+        return f"{seconds:.1f}s"
+    elif seconds < 3600:
+        mins = seconds / 60
+        return f"{mins:.1f}m"
+    else:
+        hours = seconds / 3600
+        return f"{hours:.1f}h"
+
+
 def print_results(results: List[Dict], threshold: float):
     """Print analysis results in a formatted table."""
-    print(f"\n{'='*100}")
+    print(f"\n{'='*130}")
     print(f"SEARCH STRATEGY COMPARISON (threshold: {threshold:.0e})")
-    print(f"{'='*100}")
+    print(f"{'='*130}")
     
     # Header
-    print(f"\n{'Config':<40} {'Runs':>6} {'Actual':>8} {'Linear':>10} {'Binary':>10} {'Speedup':>8}")
-    print(f"{'':<40} {'':>6} {'Min':>8} {'Fits':>10} {'Fits':>10} {'':>8}")
-    print("-" * 100)
+    print(f"\n{'Config':<40} {'Runs':>5} {'Min':>6} {'Linear':>8} {'Lin Time':>10} {'Binary':>8} {'Bin Time':>10} {'Fit Spdup':>9} {'Time Spdup':>10}")
+    print("-" * 130)
     
-    total_linear = 0
-    total_binary = 0
+    total_linear_fits = 0
+    total_binary_fits = 0
+    total_linear_time = 0.0
+    total_binary_time = 0.0
     found_count = 0
     
     for r in results:
@@ -296,34 +329,48 @@ def print_results(results: List[Dict], threshold: float):
         actual = str(r['actual_minimum']) if r['actual_minimum'] else "N/A"
         linear_fits = r['linear']['fits_required']
         binary_fits = r['binary']['fits_required']
-        speedup = r['speedup']
+        linear_time = r['linear']['total_time']
+        binary_time = r['binary']['total_time']
+        fit_speedup = r['speedup']
+        time_speedup = r['time_speedup']
         
         if r['linear']['found']:
-            total_linear += linear_fits
-            total_binary += binary_fits
+            total_linear_fits += linear_fits
+            total_binary_fits += binary_fits
+            total_linear_time += linear_time
+            total_binary_time += binary_time
             found_count += 1
-            speedup_str = f"{speedup:.1f}x"
+            fit_speedup_str = f"{fit_speedup:.1f}x"
+            time_speedup_str = f"{time_speedup:.1f}x"
         else:
-            speedup_str = "N/A"
+            fit_speedup_str = "N/A"
+            time_speedup_str = "N/A"
         
-        print(f"{config:<40} {r['num_runs']:>6} {actual:>8} {linear_fits:>10} {binary_fits:>10} {speedup_str:>8}")
+        print(f"{config:<40} {r['num_runs']:>5} {actual:>6} {linear_fits:>8} {format_time(linear_time):>10} {binary_fits:>8} {format_time(binary_time):>10} {fit_speedup_str:>9} {time_speedup_str:>10}")
     
-    print("-" * 100)
+    print("-" * 130)
     
     if found_count > 0:
-        avg_speedup = total_linear / total_binary if total_binary > 0 else 0
-        print(f"{'TOTAL (groups where threshold found)':<40} {found_count:>6} {'':<8} {total_linear:>10} {total_binary:>10} {avg_speedup:.1f}x")
+        avg_fit_speedup = total_linear_fits / total_binary_fits if total_binary_fits > 0 else 0
+        avg_time_speedup = total_linear_time / total_binary_time if total_binary_time > 0 else 0
+        print(f"{'TOTAL (where threshold found)':<40} {found_count:>5} {'':<6} {total_linear_fits:>8} {format_time(total_linear_time):>10} {total_binary_fits:>8} {format_time(total_binary_time):>10} {avg_fit_speedup:.1f}x {avg_time_speedup:>9.1f}x")
     
-    print(f"\n{'='*100}")
+    print(f"\n{'='*130}")
     print("SUMMARY")
-    print(f"{'='*100}")
+    print(f"{'='*130}")
     print(f"  Groups analyzed: {len(results)}")
     print(f"  Groups where threshold reached: {found_count}")
     if found_count > 0:
-        print(f"  Total fits (linear): {total_linear}")
-        print(f"  Total fits (binary): {total_binary}")
-        print(f"  Overall speedup: {total_linear / total_binary:.1f}x")
-        print(f"  Fits saved: {total_linear - total_binary}")
+        print(f"\n  Fits:")
+        print(f"    Linear total: {total_linear_fits}")
+        print(f"    Binary total: {total_binary_fits}")
+        print(f"    Fits saved: {total_linear_fits - total_binary_fits}")
+        print(f"    Fit speedup: {total_linear_fits / total_binary_fits:.1f}x")
+        print(f"\n  Time:")
+        print(f"    Linear total: {format_time(total_linear_time)} ({total_linear_time:.1f}s)")
+        print(f"    Binary total: {format_time(total_binary_time)} ({total_binary_time:.1f}s)")
+        print(f"    Time saved: {format_time(total_linear_time - total_binary_time)} ({total_linear_time - total_binary_time:.1f}s)")
+        print(f"    Time speedup: {total_linear_time / total_binary_time:.1f}x")
 
 
 def main():
