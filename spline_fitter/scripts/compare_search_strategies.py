@@ -27,24 +27,25 @@ from dataclasses import dataclass
 import matplotlib.pyplot as plt
 import numpy as np
 
-# VS Code-like dark theme
-VSCODE_COLORS = {
+# colors for a dark theme
+COLORS = {
     'bg': '#1e1e1e',
     'fg': '#d4d4d4',
     'grid': '#3c3c3c',
     'accent': '#007acc',
 }
+
 plt.rcParams.update({
-    'figure.facecolor': VSCODE_COLORS['bg'],
-    'axes.facecolor': VSCODE_COLORS['bg'],
-    'axes.edgecolor': VSCODE_COLORS['fg'],
-    'axes.labelcolor': VSCODE_COLORS['fg'],
-    'text.color': VSCODE_COLORS['fg'],
-    'xtick.color': VSCODE_COLORS['fg'],
-    'ytick.color': VSCODE_COLORS['fg'],
-    'grid.color': VSCODE_COLORS['grid'],
+    'figure.facecolor': COLORS['bg'],
+    'axes.facecolor': COLORS['bg'],
+    'axes.edgecolor': COLORS['fg'],
+    'axes.labelcolor': COLORS['fg'],
+    'text.color': COLORS['fg'],
+    'xtick.color': COLORS['fg'],
+    'ytick.color': COLORS['fg'],
+    'grid.color': COLORS['grid'],
     'legend.facecolor': '#252526',
-    'legend.edgecolor': VSCODE_COLORS['grid'],
+    'legend.edgecolor': COLORS['grid'],
 })
 
 
