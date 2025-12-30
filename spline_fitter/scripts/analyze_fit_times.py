@@ -19,8 +19,25 @@ from collections import defaultdict
 import matplotlib.pyplot as plt
 import numpy as np
 
-# Use dark mode style
-plt.style.use('dark_background')
+# VS Code-like dark theme
+VSCODE_COLORS = {
+    'bg': '#1e1e1e',
+    'fg': '#d4d4d4',
+    'grid': '#3c3c3c',
+    'accent': '#007acc',
+}
+plt.rcParams.update({
+    'figure.facecolor': VSCODE_COLORS['bg'],
+    'axes.facecolor': VSCODE_COLORS['bg'],
+    'axes.edgecolor': VSCODE_COLORS['fg'],
+    'axes.labelcolor': VSCODE_COLORS['fg'],
+    'text.color': VSCODE_COLORS['fg'],
+    'xtick.color': VSCODE_COLORS['fg'],
+    'ytick.color': VSCODE_COLORS['fg'],
+    'grid.color': VSCODE_COLORS['grid'],
+    'legend.facecolor': '#252526',
+    'legend.edgecolor': VSCODE_COLORS['grid'],
+})
 
 
 def load_project(project_path: Path) -> Dict[str, Any]:
@@ -130,7 +147,7 @@ def plot_fit_times(optimizer_data: Dict[str, List[tuple]], output_path: Path):
         ax.annotate(f'Range: {min_time:.2f} - {max_time:.2f} {time_unit}',
                    xy=(0.98, 0.02), xycoords='axes fraction',
                    ha='right', va='bottom', fontsize=8,
-                   bbox=dict(boxstyle='round', facecolor='#333333', alpha=0.7, edgecolor='#666666'))
+                   bbox=dict(boxstyle='round', facecolor='#252526', alpha=0.9, edgecolor='#3c3c3c'))
     
     # Hide unused subplots
     for idx in range(num_optimizers, len(axes)):

@@ -27,8 +27,25 @@ from dataclasses import dataclass
 import matplotlib.pyplot as plt
 import numpy as np
 
-# Use dark mode style
-plt.style.use('dark_background')
+# VS Code-like dark theme
+VSCODE_COLORS = {
+    'bg': '#1e1e1e',
+    'fg': '#d4d4d4',
+    'grid': '#3c3c3c',
+    'accent': '#007acc',
+}
+plt.rcParams.update({
+    'figure.facecolor': VSCODE_COLORS['bg'],
+    'axes.facecolor': VSCODE_COLORS['bg'],
+    'axes.edgecolor': VSCODE_COLORS['fg'],
+    'axes.labelcolor': VSCODE_COLORS['fg'],
+    'text.color': VSCODE_COLORS['fg'],
+    'xtick.color': VSCODE_COLORS['fg'],
+    'ytick.color': VSCODE_COLORS['fg'],
+    'grid.color': VSCODE_COLORS['grid'],
+    'legend.facecolor': '#252526',
+    'legend.edgecolor': VSCODE_COLORS['grid'],
+})
 
 
 @dataclass
