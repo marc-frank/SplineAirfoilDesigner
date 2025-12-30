@@ -27,6 +27,9 @@ from dataclasses import dataclass
 import matplotlib.pyplot as plt
 import numpy as np
 
+# Use dark mode style
+plt.style.use('dark_background')
+
 
 @dataclass
 class SearchResult:
@@ -500,14 +503,14 @@ def plot_jump_size_analysis(analysis: Dict[str, Any], threshold: float, output_p
     ax = axes[0]
     times_array = np.array([total_by_js[js] / 60 for js in jump_sizes])  # Convert to minutes
     
-    ax.plot(js_array, times_array, 'b-', linewidth=1.5, markersize=3, label='Binary search')
-    ax.axhline(y=total_linear / 60, color='r', linestyle='--', linewidth=2, label='Linear search')
+    ax.plot(js_array, times_array, '#00BFFF', linewidth=1.5, markersize=3, label='Binary search')
+    ax.axhline(y=total_linear / 60, color='#FF6B6B', linestyle='--', linewidth=2, label='Linear search')
     
     # Mark minimum
     min_idx = np.argmin(times_array)
     min_js = jump_sizes[min_idx]
     min_time = times_array[min_idx]
-    ax.scatter([min_js], [min_time], color='green', s=100, zorder=5, marker='*', label=f'Best: JS={min_js}')
+    ax.scatter([min_js], [min_time], color='#00FF7F', s=100, zorder=5, marker='*', label=f'Best: JS={min_js}')
     
     ax.set_xlabel('Jump Size', fontsize=10)
     ax.set_ylabel('Total Time (minutes)', fontsize=10)
@@ -524,14 +527,14 @@ def plot_jump_size_analysis(analysis: Dict[str, Any], threshold: float, output_p
         times = np.array([data["js_times"][js] / 60 for js in jump_sizes])
         linear_time = data["linear_time"] / 60
         
-        ax.plot(js_array, times, '-', color=color, linewidth=1.5, label='Binary search')
-        ax.axhline(y=linear_time, color='r', linestyle='--', linewidth=2, label='Linear search')
+        ax.plot(js_array, times, '-', color='#00BFFF', linewidth=1.5, label='Binary search')
+        ax.axhline(y=linear_time, color='#FF6B6B', linestyle='--', linewidth=2, label='Linear search')
         
         # Mark minimum
         min_idx = np.argmin(times)
         min_js = jump_sizes[min_idx]
         min_time = times[min_idx]
-        ax.scatter([min_js], [min_time], color='green', s=100, zorder=5, marker='*', label=f'Best: JS={min_js}')
+        ax.scatter([min_js], [min_time], color='#00FF7F', s=100, zorder=5, marker='*', label=f'Best: JS={min_js}')
         
         # Calculate speedup
         speedup = linear_time / min_time if min_time > 0 else 0

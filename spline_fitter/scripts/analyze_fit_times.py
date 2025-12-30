@@ -19,6 +19,9 @@ from collections import defaultdict
 import matplotlib.pyplot as plt
 import numpy as np
 
+# Use dark mode style
+plt.style.use('dark_background')
+
 
 def load_project(project_path: Path) -> Dict[str, Any]:
     """Load project file."""
@@ -77,7 +80,7 @@ def plot_fit_times(optimizer_data: Dict[str, List[tuple]], output_path: Path):
         axes = np.array([axes])
     axes = np.array(axes).flatten()
     
-    colors = plt.cm.tab10(np.linspace(0, 1, num_optimizers))
+    colors = ['#00BFFF', '#FF6B6B', '#00FF7F', '#FFD700', '#FF69B4', '#00CED1', '#FFA500', '#9370DB']
     
     for idx, ((opt, data), color) in enumerate(zip(optimizer_data.items(), colors)):
         ax = axes[idx]
@@ -106,7 +109,7 @@ def plot_fit_times(optimizer_data: Dict[str, List[tuple]], output_path: Path):
                 coeffs = np.polyfit(ctrls, times_plot, 2)
                 poly = np.poly1d(coeffs)
                 x_smooth = np.linspace(ctrls.min(), ctrls.max(), 100)
-                ax.plot(x_smooth, poly(x_smooth), 'r-', linewidth=2, alpha=0.7, label='Quadratic fit')
+                ax.plot(x_smooth, poly(x_smooth), '#FF6B6B', linewidth=2, alpha=0.7, label='Quadratic fit')
                 has_fit = True
             except:
                 pass
@@ -127,7 +130,7 @@ def plot_fit_times(optimizer_data: Dict[str, List[tuple]], output_path: Path):
         ax.annotate(f'Range: {min_time:.2f} - {max_time:.2f} {time_unit}',
                    xy=(0.98, 0.02), xycoords='axes fraction',
                    ha='right', va='bottom', fontsize=8,
-                   bbox=dict(boxstyle='round', facecolor='wheat', alpha=0.5))
+                   bbox=dict(boxstyle='round', facecolor='#333333', alpha=0.7, edgecolor='#666666'))
     
     # Hide unused subplots
     for idx in range(num_optimizers, len(axes)):
@@ -146,9 +149,10 @@ def plot_combined_fit_times(optimizer_data: Dict[str, List[tuple]], output_path:
     
     fig, ax = plt.subplots(figsize=(16, 9))
     
-    colors = plt.cm.tab10(np.linspace(0, 1, len(optimizer_data)))
+    colors = ['#00BFFF', '#FF6B6B', '#00FF7F', '#FFD700', '#FF69B4', '#00CED1', '#FFA500', '#9370DB']
     
-    for (opt, data), color in zip(optimizer_data.items(), colors):
+    for idx, (opt, data) in enumerate(optimizer_data.items()):
+        color = colors[idx % len(colors)]
         ctrls = np.array([d[0] for d in data])
         times = np.array([d[1] for d in data])  # Keep in seconds for log scale
         
