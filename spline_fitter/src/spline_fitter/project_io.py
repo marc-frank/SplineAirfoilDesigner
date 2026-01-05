@@ -28,7 +28,7 @@ from datetime import datetime
 from dataclasses import asdict
 from typing import Any, Dict, List, Optional
 
-from .optimizers.models import (
+from .optimization.models import (
     AirfoilData,
     SplineConfig,
     OptimizationConfig,

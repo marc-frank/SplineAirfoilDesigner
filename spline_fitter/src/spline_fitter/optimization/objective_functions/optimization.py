@@ -28,7 +28,7 @@ from typing import (
 import numpy as np
 from scipy.optimize import differential_evolution, dual_annealing, basinhopping, minimize
 
-from .optimizers.models import (
+from ..models import (
     Point2D, PointList, AirfoilData, SplineConfig, OptimizationConfig,
     FairnessWeights, FitResult, ContinuityMode, ContinuityType, OptimizerType, ErrorMetric,
     BoundingBox, IterationRecord, Bounds,
@@ -36,7 +36,7 @@ from .optimizers.models import (
 from ...spline.spline import BSplineCurve2D, create_open_uniform_knots
 from ...geometry import compute_arc_length_parameters, interpolate_along_polyline
 from ...spline.fairness import compute_fairness_penalty
-from .optimizers.parallel import (
+from ..parallel import (
     compute_orthogonal_distances_parallel,
     prepare_orthogonal_distance_tasks,
 )
@@ -146,7 +146,6 @@ def construct_control_points(
     num_sections = len(sections)
     
     # Create knot vector for derivative coefficient computation
-    from spline_fitter.spline.spline import create_open_uniform_knots
     knots = create_open_uniform_knots(degree, n_ctrl)
     
     def unpack_points(flat: Sequence[float]) -> PointList:
@@ -1322,7 +1321,7 @@ def _compute_junction_cps_from_derivatives(
     
     else:  # G3
         # Need first, second, and third derivatives
-        coef_end_c1, coef_start_c1 = _compute_derivative_constraint_coeffs(s
+        coef_end_c1, coef_start_c1 = _compute_derivative_constraint_coeffs(
             knots, n_ctrl, degree, order=1
         )
         coef_end_c2, coef_start_c2 = _compute_derivative_constraint_coeffs(

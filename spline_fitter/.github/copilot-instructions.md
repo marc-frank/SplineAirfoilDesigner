@@ -7,14 +7,34 @@ B-spline curve fitting tool for airfoil coordinates. PyQt6 GUI with SciPy optimi
 
 ### Data Flow
 ```
-io.py (parse) → geometry.py (split surfaces) → optimization.py (fit) → spline.py (evaluate) → ui.py (display)
+io.py (parse) → geometry.py (split surfaces) → optimization/ (fit) → spline/ (evaluate) → gui/ui.py (display)
+```
+
+### Package Structure
+```
+src/spline_fitter/
+├── __init__.py          # Package API exports
+├── io.py                # Airfoil file I/O (Selig/Lednicer formats)
+├── geometry.py          # Coordinate processing, splitting, arc-length
+├── formatting.py        # Display formatting utilities
+├── project_io.py        # Project file save/load (.asfproj)
+├── optimization/        # Optimization infrastructure
+│   ├── models.py        # Data structures (AirfoilData, SplineConfig, etc.)
+│   ├── parallel.py      # Multiprocessing for orthogonal distance
+│   └── objective_functions/
+│       └── optimization.py  # Optimizer wrappers, objective function
+├── spline/              # B-spline mathematics
+│   ├── spline.py        # BSplineCurve2D, knot vectors, curvature
+│   └── fairness.py      # Smoothness metrics, regularization
+└── gui/                 # User interface
+    └── ui.py            # PyQt6 main window
 ```
 
 ### Key Module Responsibilities
-- **`models.py`**: Immutable dataclasses and enums. All state flows through these types. See `SplineConfig`, `OptimizationConfig`, `FairnessWeights`.
-- **`optimization.py`**: Converts flat variable vectors ↔ structured control points. Handles continuity constraints in `construct_control_points()`.
-- **`spline.py`**: `BSplineCurve2D` wraps SciPy's BSpline for 2D parametric curves. Creates open uniform (clamped) knot vectors.
-- **`parallel.py`**: Lazy-initialized process pool for orthogonal distance computation. Controlled via `AIRFOIL_MP_PROCS` env var.
+- **`optimization/models.py`**: Immutable dataclasses and enums. All state flows through these types. See `SplineConfig`, `OptimizationConfig`, `FairnessWeights`.
+- **`optimization/objective_functions/optimization.py`**: Converts flat variable vectors ↔ structured control points. Handles continuity constraints in `construct_control_points()`.
+- **`spline/spline.py`**: `BSplineCurve2D` wraps SciPy's BSpline for 2D parametric curves. Creates open uniform (clamped) knot vectors.
+- **`optimization/parallel.py`**: Lazy-initialized process pool for orthogonal distance computation. Controlled via `AIRFOIL_MP_PROCS` env var.
 
 ### Continuity Constraints at Leading Edge
 The core challenge is fitting two splines that meet smoothly. `ContinuityMode` (G0/G1/G2/G3) determines how many control points near the LE are constrained vs. optimized. See `ContinuityMode.constrained_control_points` property.
