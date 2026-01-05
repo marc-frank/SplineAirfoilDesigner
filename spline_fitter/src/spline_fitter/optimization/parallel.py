@@ -256,12 +256,15 @@ def prepare_orthogonal_distance_tasks(
             # Restrict to neighborhood of this point's parameter
             if n_points >= 2:
                 if i == 0:
-                    t_lo = float(t_params[0])
-                    t_hi = float(t_params[1]) if n_points > 1 else t_lo
+                    # First point: search from curve start to next point's param
+                    t_lo = 0.0
+                    t_hi = float(t_params[1]) if n_points > 1 else 1.0
                 elif i == n_points - 1:
+                    # Last point: search from previous point's param to curve end
                     t_lo = float(t_params[-2])
-                    t_hi = float(t_params[-1])
+                    t_hi = 1.0
                 else:
+                    # Middle points: search between adjacent params
                     t_lo = float(t_params[i - 1])
                     t_hi = float(t_params[i + 1])
                 
