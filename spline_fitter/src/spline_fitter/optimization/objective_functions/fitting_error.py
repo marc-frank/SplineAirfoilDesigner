@@ -4,11 +4,15 @@ Fitting Error Objective Function
 
 Computes the spline fitting objective function that combines
 data fitting error with optional fairness regularization.
+
+This module orchestrates the three error metrics:
+    - PARAMETRIC: Fast, corresponding-point distance (parametric.py)
+    - ORTHOGONAL: Accurate, closest-point distance (orthogonal.py)
+    - ORTHOGONAL_LOCAL: Balanced, local closest-point search (orthogonal.py)
 """
 
 from __future__ import annotations
 
-import math
 from typing import List, TYPE_CHECKING
 
 import numpy as np
@@ -24,10 +28,8 @@ if TYPE_CHECKING:
 from ..models import ErrorMetric
 from ...spline.spline import BSplineCurve2D
 from ...spline.fairness import compute_fairness_penalty
-from ..parallel import (
-    compute_orthogonal_distances_parallel,
-    prepare_orthogonal_distance_tasks,
-)
+from .parametric import compute_parametric_error
+from .orthogonal import compute_orthogonal_error
 
 
 # =============================================================================
@@ -110,41 +112,21 @@ def compute_fitting_error(
         
         for section_idx, (section, t_sec, curve) in enumerate(zip(sections, t_params, curves)):
             section_arr = np.array(section, dtype=np.float64)
+            t_arr = np.array(t_sec, dtype=np.float64)
             n_pts = len(section_arr)
             total_points += n_pts
             
             if metric in (ErrorMetric.ORTHOGONAL, ErrorMetric.ORTHOGONAL_LOCAL):
                 # Orthogonal (closest-point) distance
                 local_search = (metric == ErrorMetric.ORTHOGONAL_LOCAL)
-                
-                tasks = prepare_orthogonal_distance_tasks(
-                    curve.knot_vector,
-                    np.array([p[0] for p in curve.control_points]),
-                    np.array([p[1] for p in curve.control_points]),
-                    config.degree,
-                    section_arr,
-                    np.array(t_sec) if local_search else None,
-                    local_search=local_search,
+                error_sum, _ = compute_orthogonal_error(
+                    curve, section_arr, t_arr if local_search else None, local_search
                 )
-                
-                dists = compute_orthogonal_distances_parallel(tasks)
-                
-                if not dists or any(not math.isfinite(d) for d in dists):
-                    section_errors.append((1e6, n_pts))
-                else:
-                    section_errors.append((sum(dists), n_pts))
+                section_errors.append((error_sum, n_pts))
             else:
                 # Parametric (corresponding-point) distance
-                t_arr = np.array(t_sec, dtype=np.float64)
-                sx, sy = curve.evaluate_array(t_arr)
-                
-                err = np.hypot(sx - section_arr[:, 0], sy - section_arr[:, 1])
-                err_sum = float(np.sum(err))
-                
-                if np.isfinite(err_sum):
-                    section_errors.append((err_sum, n_pts))
-                else:
-                    section_errors.append((1e6, n_pts))
+                error_sum, _ = compute_parametric_error(curve, section_arr, t_arr)
+                section_errors.append((error_sum, n_pts))
         
         # Compute weighted average error
         if total_points > 0:
