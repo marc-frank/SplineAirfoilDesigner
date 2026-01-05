@@ -42,7 +42,7 @@ from .parallel import (
     prepare_orthogonal_distance_tasks,
 )
 
-from .objective_functions.optimization import (
+from .engine import (
     run_optimization,
     OptimizerErrorLogger,
     construct_control_points,

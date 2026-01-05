@@ -27,24 +27,24 @@ from typing import (
 )
 import numpy as np
 
-from ..models import (
+from .models import (
     Point2D, PointList, AirfoilData, SplineConfig, OptimizationConfig,
     FairnessWeights, FitResult, ContinuityMode, ContinuityType, OptimizerType, ErrorMetric,
     BoundingBox, IterationRecord, Bounds,
 )
-from ..optimizers import (
+from .optimizers import (
     RawOptimResult,
     EarlyStopException,
     get_optimizer,
 )
-from ...spline.spline import BSplineCurve2D, create_open_uniform_knots
-from ...geometry import compute_arc_length_parameters, interpolate_along_polyline
-from ...spline.fairness import compute_fairness_penalty
-from ..parallel import (
+from ..spline.spline import BSplineCurve2D, create_open_uniform_knots
+from ..geometry import compute_arc_length_parameters, interpolate_along_polyline
+from ..spline.fairness import compute_fairness_penalty
+from .parallel import (
     compute_orthogonal_distances_parallel,
     prepare_orthogonal_distance_tasks,
 )
-from ...formatting import format_error, format_duration, sanitize_filename
+from ..formatting import format_error, format_duration, sanitize_filename
 
 
 # =============================================================================

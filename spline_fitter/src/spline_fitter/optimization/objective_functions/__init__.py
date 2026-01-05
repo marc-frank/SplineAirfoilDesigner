@@ -2,30 +2,19 @@
 Objective Functions Package
 ===========================
 
-Optimizer wrappers and objective functions for spline fitting.
+Objective functions for spline fitting optimization.
 """
 
-from .optimization import (
-    run_optimization,
-    OptimizerErrorLogger,
-    construct_control_points,
-    generate_initial_guess,
+from .fitting_error import (
     compute_fitting_error,
-    reset_iteration_tracking,
+    reset_evaluation_count,
     get_evaluation_count,
-    increment_iteration,
+    increment_evaluation,
 )
-from ..optimizers import RawOptimResult, EarlyStopException
 
 __all__ = [
-    "run_optimization",
-    "OptimizerErrorLogger",
-    "construct_control_points",
-    "generate_initial_guess",
     "compute_fitting_error",
-    "reset_iteration_tracking",
+    "reset_evaluation_count",
     "get_evaluation_count",
-    "increment_iteration",
-    "RawOptimResult",
-    "EarlyStopException",
+    "increment_evaluation",
 ]
