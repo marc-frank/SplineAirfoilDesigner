@@ -28,19 +28,19 @@ from typing import (
 import numpy as np
 from scipy.optimize import differential_evolution, dual_annealing, basinhopping, minimize
 
-from .models import (
+from .optimizers.models import (
     Point2D, PointList, AirfoilData, SplineConfig, OptimizationConfig,
     FairnessWeights, FitResult, ContinuityMode, ContinuityType, OptimizerType, ErrorMetric,
     BoundingBox, IterationRecord, Bounds,
 )
-from .spline import BSplineCurve2D, create_open_uniform_knots
-from .geometry import compute_arc_length_parameters, interpolate_along_polyline
-from .fairness import compute_fairness_penalty
-from .parallel import (
+from ...spline.spline import BSplineCurve2D, create_open_uniform_knots
+from ...geometry import compute_arc_length_parameters, interpolate_along_polyline
+from ...spline.fairness import compute_fairness_penalty
+from .optimizers.parallel import (
     compute_orthogonal_distances_parallel,
     prepare_orthogonal_distance_tasks,
 )
-from .formatting import format_error, format_duration, sanitize_filename
+from ...formatting import format_error, format_duration, sanitize_filename
 
 
 # =============================================================================
@@ -146,7 +146,7 @@ def construct_control_points(
     num_sections = len(sections)
     
     # Create knot vector for derivative coefficient computation
-    from spline_fitter.spline import create_open_uniform_knots
+    from spline_fitter.spline.spline import create_open_uniform_knots
     knots = create_open_uniform_knots(degree, n_ctrl)
     
     def unpack_points(flat: Sequence[float]) -> PointList:
@@ -1322,7 +1322,7 @@ def _compute_junction_cps_from_derivatives(
     
     else:  # G3
         # Need first, second, and third derivatives
-        coef_end_c1, coef_start_c1 = _compute_derivative_constraint_coeffs(
+        coef_end_c1, coef_start_c1 = _compute_derivative_constraint_coeffs(s
             knots, n_ctrl, degree, order=1
         )
         coef_end_c2, coef_start_c2 = _compute_derivative_constraint_coeffs(

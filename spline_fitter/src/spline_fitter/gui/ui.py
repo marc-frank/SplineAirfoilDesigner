@@ -46,7 +46,7 @@ from PyQt6.QtWidgets import (
     QTreeWidgetItem,
 )
 
-from .models import (
+from ..optimizers.models import (
     AirfoilData,
     SplineConfig,
     OptimizationConfig,
@@ -62,13 +62,13 @@ from .models import (
     OptimizationRun,
     ProjectFile,
 )
-from .spline import BSplineCurve2D, compute_signed_curvature
-from .geometry import (
+from ..spline.spline import BSplineCurve2D, compute_signed_curvature
+from ..geometry import (
     create_airfoil_data,
     compute_arc_length_parameters,
     compute_optimization_bounds,
 )
-from .optimization import (
+from ..optimization.objective_functions.optimization import (
     run_optimization,
     construct_control_points,
     reset_iteration_tracking,
@@ -76,10 +76,10 @@ from .optimization import (
     increment_iteration,
     OptimizerErrorLogger,
 )
-from .formatting import format_error, format_duration
+from ..formatting import format_error, format_duration
 
-from .io import parse_airfoil_data, export_airfoil_data, export_spline_data
-from .project_io import (
+from ..io import parse_airfoil_data, export_airfoil_data, export_spline_data
+from ..project_io import (
     save_project,
     load_project,
     create_project,

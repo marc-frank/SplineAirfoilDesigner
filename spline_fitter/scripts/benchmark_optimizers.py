@@ -24,11 +24,11 @@ sys.path.insert(0, str(src_path))
 
 from spline_fitter.io import parse_airfoil_data
 from spline_fitter.geometry import create_airfoil_data, compute_optimization_bounds
-from spline_fitter.models import (
+from spline_fitter.optimizers.models import (
     SplineConfig, OptimizationConfig, FairnessWeights,
     OptimizerType, ContinuityMode, ErrorMetric,
 )
-from spline_fitter.optimization import (
+from spline_fitter.optimization.objective_functions.optimization import (
     run_optimization,
     reset_iteration_tracking, get_evaluation_count,
     OptimizerErrorLogger,

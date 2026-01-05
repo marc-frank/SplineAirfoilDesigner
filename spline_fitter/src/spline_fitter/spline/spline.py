@@ -20,7 +20,7 @@ from typing import Tuple, Sequence, Optional
 import numpy as np
 from scipy.interpolate import BSpline as ScipyBSpline
 
-from .models import Point2D, PointList
+from ..optimizers.models import Point2D, PointList
 
 
 # =============================================================================

@@ -18,7 +18,7 @@ import math
 from typing import List, Tuple, Sequence, Optional
 import numpy as np
 
-from .models import (
+from .optimizers.models import (
     Point2D,
     PointList,
     AirfoilData,

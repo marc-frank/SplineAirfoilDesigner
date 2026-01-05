@@ -46,7 +46,7 @@ __version__ = "2.0.0"
 __author__ = "Airfoil Library Project"
 
 # Core data models
-from .models import (
+from .optimizers.models import (
     ContinuityMode,
     ContinuityType,
     OptimizerType,
@@ -65,7 +65,7 @@ from .models import (
 )
 
 # Spline mathematics
-from .spline import (
+from .spline.spline import (
     BSplineCurve2D,
     create_open_uniform_knots,
     compute_signed_curvature,
@@ -86,7 +86,7 @@ from .geometry import (
 )
 
 # Optimization engine
-from .optimization import (
+from .optimization.objective_functions.optimization import (
     run_optimization,
     OptimizerErrorLogger,
     construct_control_points,
@@ -95,14 +95,14 @@ from .optimization import (
 )
 
 # Fairness metrics
-from .fairness import (
+from .spline.fairness import (
     compute_polygon_metrics,
     compute_curve_energy,
     compute_fairness_penalty,
 )
 
 # UI components
-from .ui import SplineFitterWindow
+from .gui.ui import SplineFitterWindow
 
 # Project file I/O
 from .project_io import (

@@ -55,7 +55,7 @@ def main(bbox_scale: Optional[float] = None) -> int:
         Exit code (0 for success)
     """
     from PyQt6.QtWidgets import QApplication
-    from .ui import SplineFitterWindow
+    from .gui.ui import SplineFitterWindow
     
     # Create application
     app = QApplication(sys.argv)

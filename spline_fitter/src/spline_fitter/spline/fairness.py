@@ -31,7 +31,7 @@ import math
 from typing import Dict, Tuple, Optional, Sequence
 import numpy as np
 
-from .models import Point2D, PointList, FairnessWeights
+from ..optimizers.models import Point2D, PointList, FairnessWeights
 from .spline import BSplineCurve2D
 
 
