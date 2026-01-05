@@ -264,13 +264,19 @@ def prepare_orthogonal_distance_tasks(
                     t_lo = float(t_params[-2])
                     t_hi = 1.0
                 else:
-                    # Middle points: search between adjacent params
+                    # Middle points: search between adjacent params with padding
                     t_lo = float(t_params[i - 1])
                     t_hi = float(t_params[i + 1])
                 
                 # Ensure proper ordering
                 if t_hi < t_lo:
                     t_lo, t_hi = t_hi, t_lo
+                
+                # Add padding to handle noise displacement (50% expansion each side)
+                span = t_hi - t_lo
+                padding = 0.5 * span
+                t_lo = max(0.0, t_lo - padding)
+                t_hi = min(1.0, t_hi + padding)
                 
                 # Handle degenerate spans
                 if t_hi - t_lo < 1e-6:
