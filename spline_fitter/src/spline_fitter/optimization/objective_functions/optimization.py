@@ -23,15 +23,19 @@ import math
 import time
 from datetime import datetime
 from typing import (
-    List, Tuple, Optional, Callable, Sequence, Any, Dict, NamedTuple
+    List, Tuple, Optional, Callable, Sequence, Any, Dict
 )
 import numpy as np
-from scipy.optimize import differential_evolution, dual_annealing, basinhopping, minimize
 
 from ..models import (
     Point2D, PointList, AirfoilData, SplineConfig, OptimizationConfig,
     FairnessWeights, FitResult, ContinuityMode, ContinuityType, OptimizerType, ErrorMetric,
     BoundingBox, IterationRecord, Bounds,
+)
+from ..optimizers import (
+    RawOptimResult,
+    EarlyStopException,
+    get_optimizer,
 )
 from ...spline.spline import BSplineCurve2D, create_open_uniform_knots
 from ...geometry import compute_arc_length_parameters, interpolate_along_polyline
@@ -57,7 +61,6 @@ def reset_iteration_tracking() -> None:
     _evaluation_count = 0
     _iteration_count = 0
 
-
 # Backwards compatibility alias
 reset_evaluation_tracking = reset_iteration_tracking
 
@@ -79,27 +82,6 @@ def increment_iteration() -> int:
     global _iteration_count
     _iteration_count += 1
     return _iteration_count
-
-
-# =============================================================================
-# Optimization Result Type
-# =============================================================================
-
-class RawOptimResult(NamedTuple):
-    """Raw result from an optimizer before post-processing.
-    
-    For iterative optimizers:
-        - x: flat optimization variable vector
-        - section_control_points: None (computed via construct_control_points)
-        
-    For algebraic methods:
-        - x: flattened control points (for logging compatibility)
-        - section_control_points: directly computed control points
-    """
-    x: np.ndarray
-    fun: float
-    nit: int
-    section_control_points: Optional[List[PointList]] = None
 
 
 # =============================================================================
@@ -775,15 +757,6 @@ def compute_fitting_error(
         
     except Exception:
         return 1e6
-
-
-# =============================================================================
-# Early Stopping
-# =============================================================================
-
-class EarlyStopException(Exception):
-    """Raised to signal early termination of optimization."""
-    pass
 
 
 # =============================================================================
@@ -1788,29 +1761,39 @@ def run_optimization(
     Returns:
         RawOptimResult with best solution found
     """
-    optimizer = opt_config.optimizer
+    optimizer_type = opt_config.optimizer
+    
+    # Get the optimizer instance
+    optimizer = get_optimizer(optimizer_type)
     
     # -------------------------------------------------------------------------
     # Algebraic (Non-Iterative) Methods
     # -------------------------------------------------------------------------
     
     if optimizer.is_algebraic:
-        section_ctrl_pts, final_error = run_constrained_lsq_fit(
-            config, opt_config, airfoil
-        )
-        
-        # Flatten control points to variable vector for logging compatibility
-        flat_vars = []
-        for ctrl_pts in section_ctrl_pts:
-            for x, y in ctrl_pts:
-                flat_vars.extend([x, y])
-        
-        return RawOptimResult(
-            x=np.array(flat_vars, dtype=np.float64),
-            fun=final_error,
-            nit=1,  # Single "iteration" for algebraic solve
-            section_control_points=section_ctrl_pts,
-        )
+        # Algebraic optimizers use their own fit() method
+        from ..optimizers.constrained_lsq import ConstrainedLSQOptimizer
+        if isinstance(optimizer, ConstrainedLSQOptimizer):
+            return optimizer.fit(config, opt_config, airfoil)
+        else:
+            # Fallback for other algebraic methods
+            section_ctrl_pts, final_error = run_constrained_lsq_fit(
+                config, opt_config, airfoil
+            )
+            flat_vars = []
+            for ctrl_pts in section_ctrl_pts:
+                for x, y in ctrl_pts:
+                    flat_vars.extend([x, y])
+            return RawOptimResult(
+                x=np.array(flat_vars, dtype=np.float64),
+                fun=final_error,
+                nit=1,
+                section_control_points=section_ctrl_pts,
+            )
+    
+    # -------------------------------------------------------------------------
+    # Iterative Optimizers (Global and Local)
+    # -------------------------------------------------------------------------
     
     # Convert sections to lists and compute arc-length parameters
     sections = [list(sec) for sec in airfoil.sections]
@@ -1826,162 +1809,18 @@ def run_optimization(
             optimize_le_position=optimize_le,
         )
     
-    # Prepare common options
-    options = {
-        "maxiter": opt_config.max_iterations,
-        "seed": opt_config.random_seed,
-    }
-    
-    # -------------------------------------------------------------------------
-    # Global Optimizers
-    # -------------------------------------------------------------------------
-    
-    if optimizer == OptimizerType.DE:
-        # Differential Evolution
-        def de_callback(xk, convergence):
-            if callback is None:
-                return False
-            try:
-                err = objective(xk)
-                return bool(callback(xk, err))
-            except Exception:
-                return False
-        
-        result = differential_evolution(
-            objective,
-            bounds=bounds,
-            callback=de_callback,
-            maxiter=options["maxiter"],
-            seed=options["seed"],
-            workers=1,  # Parallelism handled in objective
-            updating="deferred",
-            polish=False,
-            tol=0,
-            disp=False,
-        )
-        
-        return RawOptimResult(
-            x=np.asarray(result.x, dtype=np.float64),
-            fun=float(result.fun) if np.isfinite(result.fun) else float('inf'),
-            nit=int(result.nit),
-        )
-    
-    elif optimizer == OptimizerType.DA:
-        # Dual Annealing
-        def da_callback(x, f, context):
-            if callback is None:
-                return False
-            try:
-                return bool(callback(np.asarray(x), float(f)))
-            except Exception:
-                return False
-        
-        result = dual_annealing(
-            objective,
-            bounds=bounds,
-            callback=da_callback,
-            maxiter=options["maxiter"],
-            seed=options["seed"],
-        )
-        
-        return RawOptimResult(
-            x=np.asarray(result.x, dtype=np.float64),
-            fun=float(result.fun) if np.isfinite(result.fun) else float('inf'),
-            nit=int(result.nit),
-        )
-    
-    elif optimizer == OptimizerType.BH:
-        # Basin-hopping
-        def bh_callback(x, f, accept):
-            if callback is None:
-                return False
-            try:
-                return bool(callback(np.asarray(x), float(f)))
-            except Exception:
-                return False
-        
-        # Start from midpoint of bounds
-        x0 = np.array([(lo + hi) * 0.5 for lo, hi in bounds], dtype=np.float64)
-        
-        result = basinhopping(
-            objective,
-            x0=x0,
-            niter=options["maxiter"],
-            callback=bh_callback,
-            seed=options["seed"],
-            minimizer_kwargs={"method": "SLSQP", "bounds": bounds},
-            disp=False,
-        )
-        
-        return RawOptimResult(
-            x=np.asarray(result.x, dtype=np.float64),
-            fun=float(result.fun) if np.isfinite(result.fun) else float('inf'),
-            nit=int(getattr(result, "niter", 0)),
-        )
-    
-    # -------------------------------------------------------------------------
-    # Local Optimizers
-    # -------------------------------------------------------------------------
-    
-    # Generate initial guess
+    # Generate initial guess for local optimizers
     x0 = generate_initial_guess(
         config, sections, t_params, bounds,
         optimize_le_position=optimize_le,
     )
     
-    method_map = {
-        OptimizerType.NELDER_MEAD: "Nelder-Mead",
-        OptimizerType.POWELL: "Powell",
-        OptimizerType.CG: "CG",
-        OptimizerType.BFGS: "BFGS",
-        OptimizerType.L_BFGS_B: "L-BFGS-B",
-        OptimizerType.TNC: "TNC",
-        OptimizerType.COBYLA: "COBYLA",
-        OptimizerType.SLSQP: "SLSQP",
-    }
-    
-    method_name = method_map.get(optimizer, "Nelder-Mead")
-    last_x = x0.copy()
-    
-    def local_callback(xk):
-        nonlocal last_x
-        last_x = np.asarray(xk, dtype=np.float64)
-        if callback is None:
-            return
-        try:
-            fval = objective(last_x)
-            if callback(last_x, fval):
-                raise EarlyStopException("Early stop requested")
-        except EarlyStopException:
-            raise
-        except Exception:
-            pass
-    
-    try:
-        min_options = {"maxiter": options["maxiter"], "disp": False}
-        if method_name == "SLSQP":
-            min_options["ftol"] = 0
-        
-        result = minimize(
-            objective,
-            x0=x0,
-            method=method_name,
-            callback=local_callback,
-            tol=0,
-            options=min_options,
-        )
-        
-        return RawOptimResult(
-            x=np.asarray(result.x, dtype=np.float64),
-            fun=float(result.fun) if np.isfinite(result.fun) else objective(result.x),
-            nit=int(getattr(result, "nit", 0)),
-        )
-        
-    except EarlyStopException:
-        # Return best known solution
-        try:
-            f_best = objective(last_x)
-        except Exception:
-            f_best = float('inf')
-        
-        return RawOptimResult(x=last_x, fun=f_best, nit=_iteration_count)
+    # Run the optimizer
+    return optimizer.optimize(
+        objective=objective,
+        x0=x0,
+        bounds=bounds,
+        max_iterations=opt_config.max_iterations,
+        callback=callback,
+        seed=opt_config.random_seed,
+    )

@@ -8,6 +8,7 @@ This package provides:
     - models: Data structures (AirfoilData, SplineConfig, etc.)
     - parallel: Multiprocessing utilities for orthogonal distance computation
     - objective_functions: Optimizer wrappers and objective functions
+    - optimizers: Individual optimizer implementations
 """
 
 from .models import (
@@ -52,6 +53,14 @@ from .objective_functions.optimization import (
     increment_iteration,
 )
 
+from .optimizers import (
+    RawOptimResult,
+    EarlyStopException,
+    BaseOptimizer,
+    AlgebraicOptimizer,
+    get_optimizer,
+)
+
 __all__ = [
     # Type aliases
     "Point2D",
@@ -88,4 +97,10 @@ __all__ = [
     "reset_iteration_tracking",
     "get_evaluation_count",
     "increment_iteration",
+    # Optimizer classes
+    "RawOptimResult",
+    "EarlyStopException",
+    "BaseOptimizer",
+    "AlgebraicOptimizer",
+    "get_optimizer",
 ]

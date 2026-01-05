@@ -15,6 +15,7 @@ from .optimization import (
     get_evaluation_count,
     increment_iteration,
 )
+from ..optimizers import RawOptimResult, EarlyStopException
 
 __all__ = [
     "run_optimization",
@@ -25,4 +26,6 @@ __all__ = [
     "reset_iteration_tracking",
     "get_evaluation_count",
     "increment_iteration",
+    "RawOptimResult",
+    "EarlyStopException",
 ]
