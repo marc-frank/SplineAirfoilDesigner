@@ -264,7 +264,7 @@ def prepare_orthogonal_distance_tasks(
                     t_lo = float(t_params[-2])
                     t_hi = 1.0
                 else:
-                    # Middle points: search between adjacent params with padding
+                    # Middle points: search between adjacent params
                     t_lo = float(t_params[i - 1])
                     t_hi = float(t_params[i + 1])
                 
@@ -272,17 +272,20 @@ def prepare_orthogonal_distance_tasks(
                 if t_hi < t_lo:
                     t_lo, t_hi = t_hi, t_lo
                 
-                # Add padding to handle noise displacement (50% expansion each side)
+                # Ensure minimum search range (5% of curve) for dense point clouds
+                # Plus 25% padding on each side for sparser data
+                min_range = 0.05
                 span = t_hi - t_lo
-                padding = 0.5 * span
-                t_lo = max(0.0, t_lo - padding)
-                t_hi = min(1.0, t_hi + padding)
-                
-                # Handle degenerate spans
-                if t_hi - t_lo < 1e-6:
+                if span < min_range:
+                    # Expand to minimum range centered on midpoint
                     mid = 0.5 * (t_lo + t_hi)
-                    t_lo = max(0.0, min(1.0, mid - 5e-7))
-                    t_hi = max(0.0, min(1.0, mid + 5e-7))
+                    t_lo = max(0.0, mid - min_range / 2)
+                    t_hi = min(1.0, mid + min_range / 2)
+                else:
+                    # Add 25% padding for wider spans
+                    padding = 0.25 * span
+                    t_lo = max(0.0, t_lo - padding)
+                    t_hi = min(1.0, t_hi + padding)
             else:
                 t_lo, t_hi = 0.0, 1.0
         else:
