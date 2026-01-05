@@ -4,12 +4,10 @@ Multiprocessing Utilities
 
 Process pool management for parallelizing expensive computations.
 
-The orthogonal distance computation (finding the closest point on a curve
-to each data point) is the bottleneck of spline fitting. This module
-provides a managed process pool that parallelizes these computations
-across CPU cores.
+This module provides generic parallel infrastructure - a managed process
+pool that can execute worker functions across CPU cores.
 
-The pool is lazily initialized and reused across fitting operations.
+The pool is lazily initialized and reused across operations.
 Proper cleanup is registered via atexit to ensure clean shutdown.
 """
 
@@ -20,7 +18,7 @@ import math
 import atexit
 import multiprocessing as mp
 from multiprocessing.pool import Pool
-from typing import TYPE_CHECKING, Optional, Tuple, Any, List
+from typing import Optional, Tuple, List, Callable, Any
 import numpy as np
 from scipy.optimize import minimize_scalar
 from scipy.interpolate import BSpline as ScipyBSpline
@@ -111,11 +109,50 @@ def get_pool_size() -> int:
 atexit.register(shutdown_pool)
 
 
+def run_parallel(
+    worker_fn: Callable[[Any], Any],
+    task_args: List[Any],
+) -> List[Any]:
+    """
+    Execute a worker function on multiple tasks in parallel.
+    
+    Args:
+        worker_fn: Function to execute for each task
+        task_args: List of argument tuples for the worker
+        
+    Returns:
+        List of results corresponding to each input task
+    """
+    if not task_args:
+        return []
+    
+    pool = get_pool()
+    
+    try:
+        return pool.map(worker_fn, task_args)
+    except Exception:
+        # Fallback to sequential execution on pool failure
+        return [worker_fn(args) for args in task_args]
+
+
 # =============================================================================
-# Worker Task
+# Orthogonal Distance Worker
 # =============================================================================
 
-def _orthogonal_distance_worker(args: Tuple) -> float:
+# Type for orthogonal distance task arguments
+OrthogonalDistanceArgs = Tuple[
+    np.ndarray,           # knots
+    np.ndarray,           # cx (x coefficients)
+    np.ndarray,           # cy (y coefficients)
+    int,                  # degree
+    float,                # px (query point x)
+    float,                # py (query point y)
+    Tuple[float, float],  # bounds (t_min, t_max)
+    float,                # tolerance
+]
+
+
+def orthogonal_distance_worker(args: OrthogonalDistanceArgs) -> float:
     """
     Compute orthogonal distance from a point to a B-spline curve.
     
@@ -173,135 +210,3 @@ def _orthogonal_distance_worker(args: Tuple) -> float:
         
     except Exception:
         return float('inf')
-
-
-# =============================================================================
-# Batch Distance Computation
-# =============================================================================
-
-OrthogonalDistanceArgs = Tuple[
-    np.ndarray,  # knots
-    np.ndarray,  # cx
-    np.ndarray,  # cy
-    int,         # degree
-    float,       # px
-    float,       # py
-    Tuple[float, float],  # bounds
-    float,       # tolerance
-]
-
-
-def compute_orthogonal_distances_parallel(
-    task_args: List[OrthogonalDistanceArgs],
-) -> List[float]:
-    """
-    Compute orthogonal distances for multiple points in parallel.
-    
-    Uses the shared process pool to distribute the expensive
-    closest-point computations across available CPU cores.
-    
-    Args:
-        task_args: List of argument tuples for _orthogonal_distance_worker
-        
-    Returns:
-        List of distances corresponding to each input task
-    """
-    if not task_args:
-        return []
-    
-    pool = get_pool()
-    
-    try:
-        distances = pool.map(_orthogonal_distance_worker, task_args)
-        return distances
-    except Exception:
-        # Fallback to sequential execution on pool failure
-        return [_orthogonal_distance_worker(args) for args in task_args]
-
-
-def prepare_orthogonal_distance_tasks(
-    curve_knots: np.ndarray,
-    curve_cx: np.ndarray,
-    curve_cy: np.ndarray,
-    degree: int,
-    points: np.ndarray,
-    t_params: Optional[np.ndarray] = None,
-    local_search: bool = False,
-    tolerance: float = 1e-4,
-) -> List[OrthogonalDistanceArgs]:
-    """
-    Prepare worker task arguments for a batch of points.
-    
-    Args:
-        curve_knots: Knot vector of the curve
-        curve_cx: X control point coefficients
-        curve_cy: Y control point coefficients
-        degree: Spline degree
-        points: Array of shape (N, 2) containing query points
-        t_params: Optional parameter values for local search bounds
-        local_search: If True, restrict search to neighborhood of t_params
-        tolerance: Minimizer tolerance
-        
-    Returns:
-        List of argument tuples ready for parallel execution
-    """
-    tasks = []
-    n_points = len(points)
-    
-    for i in range(n_points):
-        px, py = float(points[i, 0]), float(points[i, 1])
-        
-        # Determine search bounds
-        if local_search and t_params is not None and len(t_params) >= n_points:
-            # Restrict to neighborhood of this point's parameter
-            if n_points >= 2:
-                if i == 0:
-                    # First point: search from curve start to next point's param
-                    t_lo = 0.0
-                    t_hi = float(t_params[1]) if n_points > 1 else 1.0
-                elif i == n_points - 1:
-                    # Last point: search from previous point's param to curve end
-                    t_lo = float(t_params[-2])
-                    t_hi = 1.0
-                else:
-                    # Middle points: search between adjacent params
-                    t_lo = float(t_params[i - 1])
-                    t_hi = float(t_params[i + 1])
-                
-                # Ensure proper ordering
-                if t_hi < t_lo:
-                    t_lo, t_hi = t_hi, t_lo
-                
-                # Ensure minimum search range (5% of curve) for dense point clouds
-                # Plus 25% padding on each side for sparser data
-                min_range = 0.05
-                span = t_hi - t_lo
-                if span < min_range:
-                    # Expand to minimum range centered on midpoint
-                    mid = 0.5 * (t_lo + t_hi)
-                    t_lo = max(0.0, mid - min_range / 2)
-                    t_hi = min(1.0, mid + min_range / 2)
-                else:
-                    # Add 25% padding for wider spans
-                    padding = 0.25 * span
-                    t_lo = max(0.0, t_lo - padding)
-                    t_hi = min(1.0, t_hi + padding)
-            else:
-                t_lo, t_hi = 0.0, 1.0
-        else:
-            t_lo, t_hi = 0.0, 1.0
-        
-        bounds = (max(0.0, t_lo), min(1.0, t_hi))
-        
-        tasks.append((
-            curve_knots,
-            curve_cx,
-            curve_cy,
-            degree,
-            px,
-            py,
-            bounds,
-            tolerance,
-        ))
-    
-    return tasks

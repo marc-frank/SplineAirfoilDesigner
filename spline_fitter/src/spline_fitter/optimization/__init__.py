@@ -38,8 +38,9 @@ from .models import (
 from .parallel import (
     get_pool,
     shutdown_pool,
-    compute_orthogonal_distances_parallel,
-    prepare_orthogonal_distance_tasks,
+    run_parallel,
+    orthogonal_distance_worker,
+    OrthogonalDistanceArgs,
 )
 
 from .engine import (
@@ -86,8 +87,9 @@ __all__ = [
     # Parallel utilities
     "get_pool",
     "shutdown_pool",
-    "compute_orthogonal_distances_parallel",
-    "prepare_orthogonal_distance_tasks",
+    "run_parallel",
+    "orthogonal_distance_worker",
+    "OrthogonalDistanceArgs",
     # Optimization functions
     "run_optimization",
     "OptimizerErrorLogger",
