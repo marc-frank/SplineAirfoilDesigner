@@ -41,6 +41,7 @@ from .local import (
     COBYLAOptimizer,
 )
 from .constrained_lsq import ConstrainedLSQOptimizer
+from .param_optimizer import ParamOptimizer
 
 if TYPE_CHECKING:
     from ..models import OptimizerType
@@ -108,6 +109,8 @@ def get_optimizer(optimizer_type: "OptimizerType") -> BaseOptimizer:
         OptimizerType.COBYLA: COBYLAOptimizer,
         # Algebraic
         OptimizerType.CONSTRAINED_LSQ: ConstrainedLSQOptimizer,
+        # Two-stage parameterization
+        OptimizerType.PARAM_OPT: ParamOptimizer,
     }
     
     optimizer_class = optimizer_map.get(optimizer_type)
@@ -139,6 +142,8 @@ __all__ = [
     "COBYLAOptimizer",
     # Algebraic
     "ConstrainedLSQOptimizer",
+    # Two-stage parameterization
+    "ParamOptimizer",
     # Factory function
     "get_optimizer",
     # Iteration tracking

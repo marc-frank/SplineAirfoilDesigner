@@ -182,6 +182,9 @@ class OptimizerType(Enum):
     # Algebraic (non-iterative) method
     CONSTRAINED_LSQ = "constrained-lsq"
     
+    # Two-stage parameterization optimizer
+    PARAM_OPT = "param-opt"
+    
     @property
     def is_global(self) -> bool:
         """Return True if this is a global optimizer."""
@@ -191,6 +194,11 @@ class OptimizerType(Enum):
     def is_algebraic(self) -> bool:
         """Return True if this is an algebraic (non-iterative) method."""
         return self == OptimizerType.CONSTRAINED_LSQ
+    
+    @property
+    def is_param_optimizer(self) -> bool:
+        """Return True if this is the two-stage parameterization optimizer."""
+        return self == OptimizerType.PARAM_OPT
     
     @property
     def display_name(self) -> str:
@@ -213,6 +221,8 @@ class OptimizerType(Enum):
             OptimizerType.BH: "Basin-hopping (global)",
             # Algebraic
             OptimizerType.CONSTRAINED_LSQ: "Constrained LSQ (algebraic)",
+            # Two-stage parameterization
+            OptimizerType.PARAM_OPT: "Param Optimizer (two-stage)",
         }
         return names.get(self, self.value)
     
@@ -285,6 +295,14 @@ class OptimizerType(Enum):
                 "Fixed TE endpoints, configurable continuity (G0-G2).\n"
                 "Junction positions fixed or free via 'Optimize junctions' checkbox.\n"
                 "Very fast with proper constraint enforcement."
+            ),
+            # Two-stage parameterization optimizer
+            OptimizerType.PARAM_OPT: (
+                "Two-stage parameterization optimization.\n"
+                "Outer: Optimizes parameter (t) values for each data point.\n"
+                "Inner: Constrained LSQ fits control points.\n"
+                "Objective: Minimize orthogonal distance or bending energy.\n"
+                "Use Param Optimizer settings panel to configure."
             ),
         }
         return tooltips.get(self, "")
@@ -402,7 +420,7 @@ class SplineConfig:
 class OptimizationConfig:
     """
     Configuration for the optimization process.
-    
+
     Attributes:
         optimizer: Which optimization algorithm to use
         metric: Distance metric for error computation
@@ -412,6 +430,10 @@ class OptimizationConfig:
         relative_tolerance: Relative improvement threshold for early stopping
         optimize_le_position: If True, LE point (x, y) becomes optimization variables
         smoothing_factor: Smoothing parameter for algebraic methods (0 = interpolation)
+        custom_parameters: Optional per-section parameter values for data points.
+            If provided, must be a list with one array per section, each array
+            having same length as data points in that section. Values should
+            be in [0, 1] range. If None, arc-length parametrisation is used.
     """
     optimizer: OptimizerType = OptimizerType.DE
     metric: ErrorMetric = ErrorMetric.PARAMETRIC
@@ -421,6 +443,7 @@ class OptimizationConfig:
     early_stop_patience: int = 50
     relative_tolerance: float = 1e-6
     optimize_le_position: bool = False
+    custom_parameters: Optional[List[np.ndarray]] = None
     
     @property
     def random_seed(self) -> Optional[int]:

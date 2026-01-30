@@ -215,6 +215,7 @@ class SplineFitterWindow(QMainWindow):
         # Add remaining control groups
         left_layout.addWidget(self._build_spline_group())
         left_layout.addWidget(self._build_optimizer_group())
+        left_layout.addWidget(self._build_param_opt_group())
         left_layout.addWidget(self._build_display_group())
         left_layout.addWidget(self._build_fairness_group())
         left_layout.addStretch()
@@ -655,12 +656,16 @@ class SplineFitterWindow(QMainWindow):
         """Handle optimizer selection change to show/hide relevant controls."""
         opt_type = self._combo_opt.currentData()
         is_algebraic = opt_type.is_algebraic if opt_type else False
+        is_param_opt = opt_type.is_param_optimizer if opt_type else False
         
         # Show/hide controls based on optimizer type
         self._lbl_maxiter.setVisible(not is_algebraic)
         self._spin_maxiter.setVisible(not is_algebraic)
         self._lbl_smoothing.setVisible(is_algebraic)
         self._spin_smoothing.setVisible(is_algebraic)
+        
+        # Show/hide param optimizer group
+        self._param_opt_group.setVisible(is_param_opt)
         
         # Sweep controls are always visible (works for all optimizers)
         self._lbl_sweep.setVisible(True)
@@ -694,6 +699,57 @@ class SplineFitterWindow(QMainWindow):
                 self._combo_cont_type.currentData().tooltip 
                 if self._combo_cont_type.currentData() else ""
             )
+    
+    def _build_param_opt_group(self) -> QGroupBox:
+        """Build the parameterization optimizer settings group."""
+        group = QGroupBox("Param Optimizer Settings")
+        form = QFormLayout(group)
+        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
+        
+        # Outer optimizer selection (excludes PARAM_OPT itself and algebraic methods)
+        self._combo_param_opt_outer = QComboBox()
+        for idx, opt_type in enumerate(OptimizerType):
+            # Exclude param-opt itself and algebraic methods
+            if opt_type.is_param_optimizer or opt_type.is_algebraic:
+                continue
+            self._combo_param_opt_outer.addItem(opt_type.display_name, userData=opt_type)
+            self._combo_param_opt_outer.setItemData(
+                self._combo_param_opt_outer.count() - 1,
+                opt_type.tooltip,
+                Qt.ItemDataRole.ToolTipRole
+            )
+        # Default to L-BFGS-B (fastest)
+        for i in range(self._combo_param_opt_outer.count()):
+            if self._combo_param_opt_outer.itemData(i) == OptimizerType.L_BFGS_B:
+                self._combo_param_opt_outer.setCurrentIndex(i)
+                break
+        self._combo_param_opt_outer.setToolTip(
+            "Optimizer for the outer loop that optimizes\n"
+            "parameter (t) values for each data point."
+        )
+        form.addRow("Outer Optimizer:", self._combo_param_opt_outer)
+        
+        # Objective mode selection
+        self._combo_param_opt_objective = QComboBox()
+        self._combo_param_opt_objective.addItem("Orthogonal Distance", userData="orthogonal")
+        self._combo_param_opt_objective.addItem("Bending Energy", userData="bending")
+        self._combo_param_opt_objective.setCurrentIndex(0)
+        self._combo_param_opt_objective.setToolTip(
+            "Objective function for outer optimization:\n\n"
+            "Orthogonal Distance: Minimize true geometric\n"
+            "distance from data points to curve.\n\n"
+            "Bending Energy: Minimize curve bending\n"
+            "(curvature²) while staying close to data."
+        )
+        form.addRow("Objective:", self._combo_param_opt_objective)
+        
+        # Store reference for visibility control
+        self._param_opt_group = group
+        
+        # Initially hidden (shown when PARAM_OPT selected)
+        group.setVisible(False)
+        
+        return group
     
     def _build_display_group(self) -> QGroupBox:
         """Build the display options group."""
@@ -982,6 +1038,16 @@ class SplineFitterWindow(QMainWindow):
             optimize_le_position=self._check_optimize_le.isChecked(),
             smoothing_factor=smoothing,
         )
+    
+    def _get_param_opt_settings(self) -> Tuple[Optional[OptimizerType], str]:
+        """Get parameterization optimizer settings from UI state.
+        
+        Returns:
+            Tuple of (outer_optimizer_type, objective_mode)
+        """
+        outer_opt = self._combo_param_opt_outer.currentData()
+        objective_mode = self._combo_param_opt_objective.currentData()
+        return (outer_opt, objective_mode)
     
     def _get_fairness_weights(self) -> FairnessWeights:
         """Build FairnessWeights from current UI state."""
@@ -2057,6 +2123,9 @@ class SplineFitterWindow(QMainWindow):
                         QApplication.processEvents()
                     return False
                 
+                # Get param optimizer settings
+                param_opt_outer, param_opt_mode = self._get_param_opt_settings()
+                
                 # Run optimization with progress callback
                 result = run_optimization(
                     config,
@@ -2065,6 +2134,8 @@ class SplineFitterWindow(QMainWindow):
                     fairness_weights,
                     bounds,
                     callback=batch_callback,
+                    param_opt_outer_optimizer=param_opt_outer,
+                    param_opt_objective_mode=param_opt_mode,
                 )
                 
                 if result.x is None:
@@ -2264,6 +2335,9 @@ class SplineFitterWindow(QMainWindow):
             QApplication.processEvents()
             return False
         
+        # Get param optimizer settings
+        param_opt_outer, param_opt_mode = self._get_param_opt_settings()
+        
         try:
             # Run optimization
             result = run_optimization(
@@ -2273,6 +2347,8 @@ class SplineFitterWindow(QMainWindow):
                 fairness_weights,
                 bounds,
                 callback=iteration_callback,
+                param_opt_outer_optimizer=param_opt_outer,
+                param_opt_objective_mode=param_opt_mode,
             )
             
             elapsed = time.perf_counter() - start_time
@@ -2386,6 +2462,9 @@ class SplineFitterWindow(QMainWindow):
         min_ctrl = self._spin_sweep_min.value()
         max_ctrl = self._spin_sweep_max.value()
         
+        # Get param optimizer settings (used if PARAM_OPT selected)
+        param_opt_outer, param_opt_mode = self._get_param_opt_settings()
+        
         # Ensure min <= max
         if min_ctrl > max_ctrl:
             min_ctrl, max_ctrl = max_ctrl, min_ctrl
@@ -2493,6 +2572,8 @@ class SplineFitterWindow(QMainWindow):
                     fairness_weights,
                     bounds,
                     callback=sweep_iteration_callback,
+                    param_opt_outer_optimizer=param_opt_outer,
+                    param_opt_objective_mode=param_opt_mode,
                 )
                 
                 fit_elapsed = time.perf_counter() - fit_start_time
