@@ -1771,7 +1771,7 @@ def run_optimization(
     
     if optimizer.is_algebraic:
         # Algebraic optimizers use their own fit() method
-        from ..optimizers.constrained_lsq import ConstrainedLSQOptimizer
+        from .optimizers.constrained_lsq import ConstrainedLSQOptimizer
         if isinstance(optimizer, ConstrainedLSQOptimizer):
             return optimizer.fit(config, opt_config, airfoil)
         else:

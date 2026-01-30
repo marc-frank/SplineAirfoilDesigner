@@ -2405,7 +2405,7 @@ class SplineFitterWindow(QMainWindow):
                 self._refresh_curvature_comb()
             
             # Always update loss plot at completion (for Minimal mode)
-            if self._loss_x and self._loss_y:
+            if self._loss_x_iters and self._loss_y:
                 self._set_loss_curve_data()
             
             # Save log
