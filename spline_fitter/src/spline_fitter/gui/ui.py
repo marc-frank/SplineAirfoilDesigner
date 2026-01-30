@@ -702,15 +702,24 @@ class SplineFitterWindow(QMainWindow):
     
     def _build_param_opt_group(self) -> QGroupBox:
         """Build the parameterization optimizer settings group."""
+        from ..optimization.optimizers import get_optimizer  # Check supports_bounds
+        
         group = QGroupBox("Param Optimizer Settings")
         form = QFormLayout(group)
         form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
         
-        # Outer optimizer selection (excludes PARAM_OPT itself and algebraic methods)
+        # Outer optimizer selection (only bounded optimizers - t must stay in [0,1])
         self._combo_param_opt_outer = QComboBox()
         for idx, opt_type in enumerate(OptimizerType):
-            # Exclude param-opt itself and algebraic methods
+            # Exclude param-opt itself, algebraic methods, and unbounded optimizers
             if opt_type.is_param_optimizer or opt_type.is_algebraic:
+                continue
+            # Check if optimizer supports bounds (required for t in [0,1])
+            try:
+                opt = get_optimizer(opt_type)
+                if not opt.supports_bounds:
+                    continue
+            except Exception:
                 continue
             self._combo_param_opt_outer.addItem(opt_type.display_name, userData=opt_type)
             self._combo_param_opt_outer.setItemData(
