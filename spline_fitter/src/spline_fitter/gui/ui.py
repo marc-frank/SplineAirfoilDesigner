@@ -732,12 +732,15 @@ class SplineFitterWindow(QMainWindow):
         # Objective mode selection
         self._combo_param_opt_objective = QComboBox()
         self._combo_param_opt_objective.addItem("Orthogonal Distance", userData="orthogonal")
+        self._combo_param_opt_objective.addItem("Parametric Distance", userData="parametric")
         self._combo_param_opt_objective.addItem("Bending Energy", userData="bending")
         self._combo_param_opt_objective.setCurrentIndex(0)
         self._combo_param_opt_objective.setToolTip(
             "Objective function for outer optimization:\n\n"
             "Orthogonal Distance: Minimize true geometric\n"
             "distance from data points to curve.\n\n"
+            "Parametric Distance: Minimize pointwise distance\n"
+            "at assigned t-values (faster, same optimum).\n\n"
             "Bending Energy: Minimize curve bending\n"
             "(curvature²) while staying close to data."
         )

@@ -194,6 +194,12 @@ class ParamOptimizer(BaseOptimizer):
                     inner_result.section_control_points,
                     custom_params,
                 )
+            elif self._objective_mode == "parametric":
+                # Parametric distance objective (faster, same optimum as orthogonal)
+                error = self._compute_parametric_objective(
+                    inner_result.section_control_points,
+                    custom_params,
+                )
             else:
                 # Orthogonal distance objective (default)
                 error = self._compute_orthogonal_objective(
@@ -274,6 +280,36 @@ class ParamOptimizer(BaseOptimizer):
             )
             total_error += err_sum
             total_points += n_pts
+        
+        return total_error / total_points if total_points > 0 else 1e10
+    
+    def _compute_parametric_objective(
+        self,
+        section_control_points: List["PointList"],
+        t_params: List[List[float]],
+    ) -> float:
+        """Compute parametric distance error (pointwise at assigned t-values)."""
+        from ...spline.spline import BSplineCurve2D, create_open_uniform_knots
+        
+        total_error = 0.0
+        total_points = 0
+        
+        for section_idx, ctrl_pts in enumerate(section_control_points):
+            # Build curve
+            knots = create_open_uniform_knots(self._config.degree, len(ctrl_pts))
+            curve = BSplineCurve2D(self._config.degree, ctrl_pts, knots)
+            
+            # Get section points and t values
+            section_pts = np.array(self._sections[section_idx], dtype=np.float64)
+            section_t = np.array(t_params[section_idx], dtype=np.float64)
+            
+            # Compute pointwise distance at assigned t-values
+            for i, t in enumerate(section_t):
+                pt = curve.evaluate(float(t))
+                dx = pt[0] - section_pts[i, 0]
+                dy = pt[1] - section_pts[i, 1]
+                total_error += np.hypot(dx, dy)
+                total_points += 1
         
         return total_error / total_points if total_points > 0 else 1e10
     
