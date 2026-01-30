@@ -212,26 +212,31 @@ class ParamOptimizer(BaseOptimizer):
                 best_error[0] = error
                 best_result[0] = inner_result
             
+            # Call user callback with control points (not t-values) for visualization
+            # The GUI expects control point variables, so pass inner_result.x
+            if callback is not None and inner_result.x is not None:
+                try:
+                    if callback(inner_result.x, error):
+                        raise EarlyStopException("Callback requested stop")
+                except EarlyStopException:
+                    raise
+                except Exception:
+                    pass
+            
             return error
-        
-        def wrapped_callback(x: np.ndarray, error: float) -> bool:
-            """Wrap user callback with error value."""
-            if callback is not None:
-                return callback(x, error)
-            return False
         
         # Get outer optimizer (import here to avoid circular import)
         from . import get_optimizer
         outer_optimizer = get_optimizer(outer_type)
         
-        # Run outer optimization
+        # Run outer optimization (no callback - we call it directly in objective)
         try:
             outer_result = outer_optimizer.optimize(
                 objective=objective,
                 x0=t_init,
                 bounds=bounds,
                 max_iterations=opt_config.max_iterations,
-                callback=wrapped_callback,
+                callback=None,  # Callback called in objective() with control points
                 seed=opt_config.random_seed,  # Returns None if seed < 0
             )
         except EarlyStopException:
