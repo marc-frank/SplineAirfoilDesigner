@@ -1766,11 +1766,17 @@ def run_optimization(
             )
     
     # -------------------------------------------------------------------------
-    # Algebraic (Non-Iterative) Methods
+    # Algebraic and Iterative-Algebraic Methods
     # -------------------------------------------------------------------------
     
+    # Handle iterative-algebraic methods (with callback support)
+    if opt_config.optimizer.is_iterative_algebraic:
+        from .optimizers.orthogonal_lsq import OrthogonalLSQOptimizer
+        if isinstance(optimizer, OrthogonalLSQOptimizer):
+            return optimizer.fit(config, opt_config, airfoil, callback=callback)
+    
+    # Handle pure algebraic methods (no iteration)
     if optimizer.is_algebraic:
-        # Algebraic optimizers use their own fit() method
         from .optimizers.constrained_lsq import ConstrainedLSQOptimizer
         if isinstance(optimizer, ConstrainedLSQOptimizer):
             return optimizer.fit(config, opt_config, airfoil)

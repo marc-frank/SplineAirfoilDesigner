@@ -17,7 +17,7 @@ distance accuracy with LSQ speed per iteration.
 from __future__ import annotations
 
 import math
-from typing import List, Optional, TYPE_CHECKING
+from typing import Callable, List, Optional, TYPE_CHECKING
 
 import numpy as np
 
@@ -90,8 +90,17 @@ class OrthogonalLSQOptimizer(AlgebraicOptimizer):
         config: "SplineConfig",
         opt_config: "OptimizationConfig",
         airfoil: "AirfoilData",
+        callback: Optional[Callable[[np.ndarray, float], bool]] = None,
     ) -> RawOptimResult:
-        """Fit using alternating LSQ + foot-point projection."""
+        """Fit using alternating LSQ + foot-point projection.
+        
+        Args:
+            config: Spline configuration
+            opt_config: Optimization configuration  
+            airfoil: Airfoil data to fit
+            callback: Optional callback(x, error) called each iteration.
+                      Return True to stop early.
+        """
         from ..models import OptimizationConfig, OptimizerType
         from ...geometry import compute_arc_length_parameters
         from ...spline.spline import create_open_uniform_knots
@@ -110,7 +119,10 @@ class OrthogonalLSQOptimizer(AlgebraicOptimizer):
         best_result = None
         best_error = float('inf')
         
-        for iteration in range(self._max_outer_iterations):
+        # Use opt_config.max_iterations, fall back to default
+        max_iters = opt_config.max_iterations if opt_config.max_iterations > 0 else self._max_outer_iterations
+        
+        for iteration in range(max_iters):
             # Stage 1: LSQ solve with current t-values
             inner_config = OptimizationConfig(
                 optimizer=OptimizerType.CONSTRAINED_LSQ,
@@ -156,6 +168,15 @@ class OrthogonalLSQOptimizer(AlgebraicOptimizer):
             if avg_error < best_error:
                 best_error = avg_error
                 best_result = result
+            
+            # Call callback with current control points and error
+            if callback is not None and result.x is not None:
+                try:
+                    if callback(result.x, avg_error):
+                        # Early stop requested
+                        break
+                except Exception:
+                    pass
             
             # Check convergence: t-values stabilized?
             max_delta = max(
