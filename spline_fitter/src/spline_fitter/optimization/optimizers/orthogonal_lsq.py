@@ -24,6 +24,7 @@ import numpy as np
 from .base import AlgebraicOptimizer, RawOptimResult
 from .constrained_lsq import ConstrainedLSQOptimizer
 from ..parallel import run_parallel
+from ..objective_functions.orthogonal import _compute_local_bounds
 
 if TYPE_CHECKING:
     from ..models import AirfoilData, OptimizationConfig, PointList, SplineConfig
@@ -141,7 +142,7 @@ class OrthogonalLSQOptimizer(AlgebraicOptimizer):
             if result.section_control_points is None:
                 break
             
-            # Stage 2: Update t-values via foot-point projection
+            # Stage 2: Update t-values via foot-point projection (local search)
             new_t_params = []
             total_error = 0.0
             total_points = 0
@@ -150,11 +151,14 @@ class OrthogonalLSQOptimizer(AlgebraicOptimizer):
                 cx = np.array([p[0] for p in ctrl_pts])
                 cy = np.array([p[1] for p in ctrl_pts])
                 sec_pts = np.array(sections[sec_idx], dtype=np.float64)
+                sec_t = t_params[sec_idx]
+                n_pts = len(sec_pts)
                 
-                # Build tasks for parallel foot-point computation
+                # Build tasks with local search bounds around current t-values
                 tasks = [
-                    (knots, cx, cy, degree, sec_pts[i, 0], sec_pts[i, 1], (0.0, 1.0), 1e-5)
-                    for i in range(len(sec_pts))
+                    (knots, cx, cy, degree, sec_pts[i, 0], sec_pts[i, 1],
+                     _compute_local_bounds(i, n_pts, sec_t), 1e-5)
+                    for i in range(n_pts)
                 ]
                 
                 results = run_parallel(_foot_point_worker, tasks)
