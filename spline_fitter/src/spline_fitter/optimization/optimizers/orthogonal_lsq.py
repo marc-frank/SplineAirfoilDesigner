@@ -1,0 +1,180 @@
+"""
+Orthogonal LSQ Optimizer
+========================
+
+Alternating least-squares for orthogonal distance minimization.
+
+Algorithm (Point Distance Minimization):
+    1. Initialize t-values with arc-length parameterization
+    2. Solve constrained LSQ for control points (linear)
+    3. Find closest curve point for each data point → new t-values
+    4. Repeat 2-3 until convergence
+
+This converges in 3-10 iterations typically, giving orthogonal
+distance accuracy with LSQ speed per iteration.
+"""
+
+from __future__ import annotations
+
+import math
+from typing import List, Optional, TYPE_CHECKING
+
+import numpy as np
+
+from .base import AlgebraicOptimizer, RawOptimResult
+from .constrained_lsq import ConstrainedLSQOptimizer
+from ..parallel import run_parallel
+
+if TYPE_CHECKING:
+    from ..models import AirfoilData, OptimizationConfig, PointList, SplineConfig
+
+
+def _foot_point_worker(args) -> tuple:
+    """
+    Find closest point on curve to query point.
+    
+    Returns (distance, t_optimal).
+    """
+    from scipy.optimize import minimize_scalar
+    from scipy.interpolate import BSpline as ScipyBSpline
+    
+    knots, cx, cy, degree, px, py, bounds, tolerance = args
+    
+    try:
+        spline_x = ScipyBSpline(knots, cx, degree, extrapolate=False)
+        spline_y = ScipyBSpline(knots, cy, degree, extrapolate=False)
+        
+        def squared_distance(t: float) -> float:
+            dx = spline_x(t) - px
+            dy = spline_y(t) - py
+            return dx * dx + dy * dy
+        
+        result = minimize_scalar(
+            squared_distance,
+            bounds=bounds,
+            method='bounded',
+            options={'xatol': tolerance}
+        )
+        
+        t_best = float(result.x)
+        dist = math.sqrt(max(0.0, result.fun))
+        return (dist, t_best)
+        
+    except Exception:
+        # Fallback: midpoint of bounds
+        return (float('inf'), 0.5 * (bounds[0] + bounds[1]))
+
+
+class OrthogonalLSQOptimizer(AlgebraicOptimizer):
+    """
+    Alternating LSQ optimizer for orthogonal distance fitting.
+    
+    Iterates between:
+    - LSQ solve for control points (fast, linear)
+    - Foot-point projection to update t-values (parallel)
+    
+    Converges when t-values stabilize (typically 3-10 iterations).
+    """
+    
+    def __init__(self, max_outer_iterations: int = 20, tol: float = 1e-6):
+        self._max_outer_iterations = max_outer_iterations
+        self._tol = tol
+        self._lsq = ConstrainedLSQOptimizer()
+    
+    @property
+    def name(self) -> str:
+        return "Orthogonal LSQ"
+    
+    def fit(
+        self,
+        config: "SplineConfig",
+        opt_config: "OptimizationConfig",
+        airfoil: "AirfoilData",
+    ) -> RawOptimResult:
+        """Fit using alternating LSQ + foot-point projection."""
+        from ..models import OptimizationConfig, OptimizerType
+        from ...geometry import compute_arc_length_parameters
+        from ...spline.spline import create_open_uniform_knots
+        
+        sections = [list(sec) for sec in airfoil.sections]
+        n_ctrl = config.num_control_points
+        degree = config.degree
+        knots = create_open_uniform_knots(degree, n_ctrl)
+        
+        # Initialize t-values with arc-length parameterization
+        t_params = [
+            np.array(compute_arc_length_parameters(sec), dtype=np.float64)
+            for sec in sections
+        ]
+        
+        best_result = None
+        best_error = float('inf')
+        
+        for iteration in range(self._max_outer_iterations):
+            # Stage 1: LSQ solve with current t-values
+            inner_config = OptimizationConfig(
+                optimizer=OptimizerType.CONSTRAINED_LSQ,
+                metric=opt_config.metric,
+                max_iterations=1,
+                optimize_le_position=opt_config.optimize_le_position,
+                custom_parameters=[t.tolist() for t in t_params],
+            )
+            
+            result = self._lsq.fit(config, inner_config, airfoil)
+            
+            if result.section_control_points is None:
+                break
+            
+            # Stage 2: Update t-values via foot-point projection
+            new_t_params = []
+            total_error = 0.0
+            total_points = 0
+            
+            for sec_idx, ctrl_pts in enumerate(result.section_control_points):
+                cx = np.array([p[0] for p in ctrl_pts])
+                cy = np.array([p[1] for p in ctrl_pts])
+                sec_pts = np.array(sections[sec_idx], dtype=np.float64)
+                
+                # Build tasks for parallel foot-point computation
+                tasks = [
+                    (knots, cx, cy, degree, sec_pts[i, 0], sec_pts[i, 1], (0.0, 1.0), 1e-5)
+                    for i in range(len(sec_pts))
+                ]
+                
+                results = run_parallel(_foot_point_worker, tasks)
+                
+                new_t = np.array([r[1] for r in results], dtype=np.float64)
+                dists = [r[0] for r in results]
+                
+                new_t_params.append(new_t)
+                total_error += sum(d for d in dists if math.isfinite(d))
+                total_points += len(dists)
+            
+            avg_error = total_error / total_points if total_points > 0 else float('inf')
+            
+            # Track best
+            if avg_error < best_error:
+                best_error = avg_error
+                best_result = result
+            
+            # Check convergence: t-values stabilized?
+            max_delta = max(
+                np.max(np.abs(new_t - old_t))
+                for new_t, old_t in zip(new_t_params, t_params)
+            )
+            
+            if max_delta < self._tol:
+                break
+            
+            t_params = new_t_params
+        
+        if best_result is None:
+            # Fallback to plain LSQ
+            return self._lsq.fit(config, opt_config, airfoil)
+        
+        return RawOptimResult(
+            x=best_result.x,
+            fun=best_error,
+            nit=iteration + 1,
+            section_control_points=best_result.section_control_points,
+        )

@@ -182,6 +182,9 @@ class OptimizerType(Enum):
     # Algebraic (non-iterative) method
     CONSTRAINED_LSQ = "constrained-lsq"
     
+    # Alternating LSQ for orthogonal distance
+    ORTHOGONAL_LSQ = "orthogonal-lsq"
+    
     # Two-stage parameterization optimizer
     PARAM_OPT = "param-opt"
     
@@ -193,7 +196,7 @@ class OptimizerType(Enum):
     @property
     def is_algebraic(self) -> bool:
         """Return True if this is an algebraic (non-iterative) method."""
-        return self == OptimizerType.CONSTRAINED_LSQ
+        return self in (OptimizerType.CONSTRAINED_LSQ, OptimizerType.ORTHOGONAL_LSQ)
     
     @property
     def is_param_optimizer(self) -> bool:
@@ -221,6 +224,7 @@ class OptimizerType(Enum):
             OptimizerType.BH: "Basin-hopping (global)",
             # Algebraic
             OptimizerType.CONSTRAINED_LSQ: "Constrained LSQ (algebraic)",
+            OptimizerType.ORTHOGONAL_LSQ: "Orthogonal LSQ (alternating)",
             # Two-stage parameterization
             OptimizerType.PARAM_OPT: "Param Optimizer (two-stage)",
         }
@@ -295,6 +299,12 @@ class OptimizerType(Enum):
                 "Fixed TE endpoints, configurable continuity (G0-G2).\n"
                 "Junction positions fixed or free via 'Optimize junctions' checkbox.\n"
                 "Very fast with proper constraint enforcement."
+            ),
+            OptimizerType.ORTHOGONAL_LSQ: (
+                "Alternating LSQ for orthogonal distance fitting.\n"
+                "Iterates: LSQ solve → foot-point projection → repeat.\n"
+                "Combines LSQ speed with orthogonal distance accuracy.\n"
+                "Typically converges in 3-10 iterations."
             ),
             # Two-stage parameterization optimizer
             OptimizerType.PARAM_OPT: (
