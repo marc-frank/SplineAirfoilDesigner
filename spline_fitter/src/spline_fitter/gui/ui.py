@@ -2318,6 +2318,9 @@ class SplineFitterWindow(QMainWindow):
             # Get live preview mode: 0=Minimal, 1=Moderate, 2=Detailed
             live_mode = self._slider_live.value()
             
+            # Check if optimizer uses direct control points (iterative algebraic)
+            is_direct_cp = opt_config.optimizer.is_iterative_algebraic
+            
             # Build status message
             status_msg = (
                 f"Fitting... t={format_duration(elapsed)} | "
@@ -2326,7 +2329,7 @@ class SplineFitterWindow(QMainWindow):
             
             if live_mode == 2:
                 # Detailed: update plots on every callback
-                self._update_live_plot(x, config, opt_config.optimize_le_position)
+                self._update_live_plot(x, config, opt_config.optimize_le_position, is_direct_cp)
                 self._set_loss_curve_data()
                 self.statusBar().showMessage(status_msg)
                 
@@ -2334,7 +2337,7 @@ class SplineFitterWindow(QMainWindow):
                 # Moderate: update plots every 1 second
                 if current_time - last_status_update >= 1.0:
                     last_status_update = current_time
-                    self._update_live_plot(x, config, opt_config.optimize_le_position)
+                    self._update_live_plot(x, config, opt_config.optimize_le_position, is_direct_cp)
                     self._set_loss_curve_data()
                     self.statusBar().showMessage(status_msg)
                     
@@ -2822,18 +2825,43 @@ class SplineFitterWindow(QMainWindow):
         variables: np.ndarray,
         config: SplineConfig,
         optimize_le_position: bool = False,
+        is_direct_control_points: bool = False,
     ):
-        """Update the live preview during optimization."""
+        """Update the live preview during optimization.
+        
+        Args:
+            variables: Either optimization variables OR flattened control points
+            config: Spline configuration
+            optimize_le_position: Whether LE position is being optimized
+            is_direct_control_points: If True, variables are flattened control points
+                                      (for algebraic methods like Orthogonal LSQ)
+        """
         if self._airfoil is None:
             return
         
         try:
             # Build curves for all sections
-            section_ctrl_pts = construct_control_points(
-                variables, config,
-                [list(sec) for sec in self._airfoil.sections],
-                optimize_le_position=optimize_le_position,
-            )
+            if is_direct_control_points:
+                # Variables are flattened control points: [x0,y0,x1,y1,...] per section
+                # Reconstruct section_ctrl_pts from flat array
+                n_ctrl = config.num_control_points
+                num_sections = config.num_sections
+                section_ctrl_pts = []
+                offset = 0
+                for _ in range(num_sections):
+                    pts = []
+                    for i in range(n_ctrl):
+                        x = float(variables[offset + 2*i])
+                        y = float(variables[offset + 2*i + 1])
+                        pts.append((x, y))
+                    section_ctrl_pts.append(pts)
+                    offset += 2 * n_ctrl
+            else:
+                section_ctrl_pts = construct_control_points(
+                    variables, config,
+                    [list(sec) for sec in self._airfoil.sections],
+                    optimize_le_position=optimize_le_position,
+                )
             
             # Plot each section
             for section_idx, ctrl_pts in enumerate(section_ctrl_pts):
