@@ -197,14 +197,14 @@ class OrthogonalLSQOptimizer(AlgebraicOptimizer):
                 except Exception:
                     pass
             
-            # Check convergence: t-values stabilized?
-            max_delta = max(
-                np.max(np.abs(new_t - old_t))
-                for new_t, old_t in zip(new_t_params, t_params)
-            )
-            
-            if max_delta < self._tol:
-                break
+            # Check convergence: t-values stabilized? (temporarily disabled)
+            # max_delta = max(
+            #     np.max(np.abs(new_t - old_t))
+            #     for new_t, old_t in zip(new_t_params, t_params)
+            # )
+            # 
+            # if max_delta < self._tol:
+            #     break
             
             t_params = new_t_params
         
