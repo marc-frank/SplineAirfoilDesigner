@@ -184,9 +184,9 @@ class OrthogonalLSQOptimizer(AlgebraicOptimizer):
             else:
                 no_improvement += 1
             
-            # Early stopping if no improvement for patience iterations
-            if no_improvement >= patience:
-                break
+            # Early stopping disabled - user wants manual control
+            # if no_improvement >= patience:
+            #     break
             
             # Call callback with current control points and error
             if callback is not None and result.x is not None:
