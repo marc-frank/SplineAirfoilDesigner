@@ -89,6 +89,7 @@ class ParamOptimizer(BaseOptimizer):
         opt_config: "OptimizationConfig",
         airfoil: "AirfoilData",
         outer_optimizer_type: Optional["OptimizerType"] = None,
+        use_local_bounds: bool = True,
         fairness_weights: Optional["FairnessWeights"] = None,
         callback: Optional[Callable[[np.ndarray, float], bool]] = None,
     ) -> RawOptimResult:
@@ -100,6 +101,7 @@ class ParamOptimizer(BaseOptimizer):
             opt_config: Optimization configuration
             airfoil: Airfoil data with sections
             outer_optimizer_type: Optimizer for outer loop
+            use_local_bounds: If True, constrain t-values to local bounds
             fairness_weights: Weights for bending energy
             callback: Optional callback(x, error) returning True to stop
             
@@ -108,7 +110,7 @@ class ParamOptimizer(BaseOptimizer):
         """
         from ..models import OptimizerType, OptimizationConfig
         from ...geometry import compute_arc_length_parameters
-        from ..engine import increment_evaluation, get_evaluation_count
+        from ..engine import increment_evaluation
         from ..objective_functions.orthogonal import _compute_local_bounds
         
         # Store state for objective function
@@ -144,12 +146,15 @@ class ParamOptimizer(BaseOptimizer):
             custom_parameters=None,  # Will be set per evaluation
         )
         
-        # Define bounds: local neighborhood for each t value
-        bounds = []
-        for sec_idx, sec_t in enumerate(t_init_per_section):
-            n_pts = len(sec_t)
-            for i in range(n_pts):
-                bounds.append(_compute_local_bounds(i, n_pts, sec_t))
+        # Define bounds for t values
+        if use_local_bounds:
+            bounds = []
+            for sec_t in t_init_per_section:
+                n_pts = len(sec_t)
+                for i in range(n_pts):
+                    bounds.append(_compute_local_bounds(i, n_pts, sec_t))
+        else:
+            bounds = [(0.0, 1.0)] * total_points
         
         # Track best result
         best_result: List[Optional[RawOptimResult]] = [None]
