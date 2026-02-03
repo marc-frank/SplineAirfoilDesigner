@@ -2310,10 +2310,10 @@ class SplineFitterWindow(QMainWindow):
             else:
                 no_improvement += 1
             
-            # Early stopping (temporarily disabled for testing)
-            # if no_improvement >= patience:
-            #     early_stopped = True
-            #     return True
+            # Early stopping
+            if no_improvement >= patience:
+                early_stopped = True
+                return True
             
             # Get live preview mode: 0=Minimal, 1=Moderate, 2=Detailed
             live_mode = self._slider_live.value()

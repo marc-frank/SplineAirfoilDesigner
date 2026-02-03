@@ -72,14 +72,13 @@ class OrthogonalLSQOptimizer(AlgebraicOptimizer):
     
     Iterates between:
     - LSQ solve for control points (fast, linear)
-    - Foot-point projection to update t-values (parallel)
+    - Foot-point projection to update t-values (parallel, local search)
     
-    Converges when t-values stabilize (typically 3-10 iterations).
+    Early stopping is handled by the GUI callback.
     """
     
-    def __init__(self, max_outer_iterations: int = 20, tol: float = 1e-6):
+    def __init__(self, max_outer_iterations: int = 20):
         self._max_outer_iterations = max_outer_iterations
-        self._tol = tol
         self._lsq = ConstrainedLSQOptimizer()
     
     @property
@@ -122,10 +121,6 @@ class OrthogonalLSQOptimizer(AlgebraicOptimizer):
         
         # Use opt_config.max_iterations, fall back to default
         max_iters = opt_config.max_iterations if opt_config.max_iterations > 0 else self._max_outer_iterations
-        
-        # Early stopping: same logic as GUI uses for other optimizers
-        patience = max(50, max_iters // 20)
-        no_improvement = 0
         
         for iteration in range(max_iters):
             # Stage 1: LSQ solve with current t-values
@@ -172,39 +167,19 @@ class OrthogonalLSQOptimizer(AlgebraicOptimizer):
             
             avg_error = total_error / total_points if total_points > 0 else float('inf')
             
-            # Check for improvement (same logic as GUI early stopping)
-            if math.isfinite(avg_error) and avg_error < best_error:
-                rel_improvement = (best_error - avg_error) / abs(best_error) if abs(best_error) > 0 else 1.0
-                if rel_improvement > 1e-6:
-                    no_improvement = 0
-                else:
-                    no_improvement += 1
+            # Track best result
+            if avg_error < best_error:
                 best_error = avg_error
                 best_result = result
-            else:
-                no_improvement += 1
-            
-            # Early stopping disabled - user wants manual control
-            # if no_improvement >= patience:
-            #     break
             
             # Call callback with current control points and error
             if callback is not None and result.x is not None:
                 try:
                     if callback(result.x, avg_error):
-                        # Early stop requested by callback
+                        # Early stop requested by callback (GUI handles early stopping)
                         break
                 except Exception:
                     pass
-            
-            # Check convergence: t-values stabilized? (temporarily disabled)
-            # max_delta = max(
-            #     np.max(np.abs(new_t - old_t))
-            #     for new_t, old_t in zip(new_t_params, t_params)
-            # )
-            # 
-            # if max_delta < self._tol:
-            #     break
             
             t_params = new_t_params
         
