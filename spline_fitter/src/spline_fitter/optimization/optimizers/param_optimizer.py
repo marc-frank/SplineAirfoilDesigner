@@ -154,6 +154,13 @@ class ParamOptimizer(BaseOptimizer):
                 n_pts = len(sec_t)
                 for i in range(n_pts):
                     bounds.append(_compute_local_bounds(i, sec_pts))
+            if bounds:
+                spans = [hi - lo for (lo, hi) in bounds]
+                print(
+                    "[ParamOptimizer] local bounds spans: "
+                    f"min={min(spans):.6f}, max={max(spans):.6f}, "
+                    f"mean={float(np.mean(spans)):.6f}"
+                )
         else:
             bounds = [(0.0, 1.0)] * total_points
         
