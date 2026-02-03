@@ -80,22 +80,8 @@ def _compute_local_bounds(
     if t_hi < t_lo:
         t_lo, t_hi = t_hi, t_lo
     
-    # Ensure minimum search range (5% of curve) for dense point clouds
-    # Plus 25% padding on each side for sparser data
-    min_range = 0.05
-    span = t_hi - t_lo
-    if span < min_range:
-        # Expand to minimum range centered on midpoint
-        mid = 0.5 * (t_lo + t_hi)
-        t_lo = max(0.0, mid - min_range / 2)
-        t_hi = min(1.0, mid + min_range / 2)
-    else:
-        # Add 25% padding for wider spans
-        padding = 0.25 * span
-        t_lo = max(0.0, t_lo - padding)
-        t_hi = min(1.0, t_hi + padding)
-    
-    return (t_lo, t_hi)
+    # Keep bounds strictly between adjacent data points (no fixed padding)
+    return (max(0.0, t_lo), min(1.0, t_hi))
 
 
 def _prepare_tasks(
