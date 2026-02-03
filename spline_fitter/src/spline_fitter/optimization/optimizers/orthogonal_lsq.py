@@ -91,6 +91,7 @@ class OrthogonalLSQOptimizer(AlgebraicOptimizer):
         opt_config: "OptimizationConfig",
         airfoil: "AirfoilData",
         callback: Optional[Callable[[np.ndarray, float], bool]] = None,
+        use_local_bounds: bool = True,
     ) -> RawOptimResult:
         """Fit using alternating LSQ + foot-point projection.
         
@@ -144,7 +145,7 @@ class OrthogonalLSQOptimizer(AlgebraicOptimizer):
             if result.section_control_points is None:
                 break
             
-            # Stage 2: Update t-values via foot-point projection (local search)
+            # Stage 2: Update t-values via foot-point projection
             new_t_params = []
             total_error = 0.0
             total_points = 0
@@ -157,11 +158,18 @@ class OrthogonalLSQOptimizer(AlgebraicOptimizer):
                 n_pts = len(sec_pts)
                 
                 # Build tasks with local search bounds around current t-values
-                tasks = [
-                    (knots, cx, cy, degree, sec_pts[i, 0], sec_pts[i, 1],
-                     _compute_local_bounds(i, sec_pts), 1e-5)
-                    for i in range(n_pts)
-                ]
+                if use_local_bounds:
+                    tasks = [
+                        (knots, cx, cy, degree, sec_pts[i, 0], sec_pts[i, 1],
+                         _compute_local_bounds(i, sec_pts), 1e-5)
+                        for i in range(n_pts)
+                    ]
+                else:
+                    tasks = [
+                        (knots, cx, cy, degree, sec_pts[i, 0], sec_pts[i, 1],
+                         (0.0, 1.0), 1e-5)
+                        for i in range(n_pts)
+                    ]
                 
                 results = run_parallel(_foot_point_worker, tasks)
                 
@@ -196,7 +204,7 @@ class OrthogonalLSQOptimizer(AlgebraicOptimizer):
             return self._lsq.fit(config, opt_config, airfoil)
 
         # Report bound hits for best t-values
-        if best_t_params is not None:
+        if use_local_bounds and best_t_params is not None:
             eps = 1e-6
             lower_hits = 0
             upper_hits = 0

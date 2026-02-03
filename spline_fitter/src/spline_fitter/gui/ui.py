@@ -570,6 +570,15 @@ class SplineFitterWindow(QMainWindow):
             self._combo_err.addItem(metric.display_name, userData=metric)
         self._combo_err.setCurrentIndex(0)  # Parametric default
         form.addRow("Error Measurement:", self._combo_err)
+
+        # Orthogonal LSQ local bounds toggle (only visible for Orthogonal LSQ)
+        self._check_orth_lsq_local_bounds = QCheckBox("Orthogonal LSQ: use local t bounds")
+        self._check_orth_lsq_local_bounds.setChecked(False)
+        self._check_orth_lsq_local_bounds.setToolTip(
+            "Restrict foot-point search to local bounds derived from\n"
+            "data-point spacing. Disable for full [0,1] search."
+        )
+        form.addRow("", self._check_orth_lsq_local_bounds)
         
         # Random seed
         self._spin_seed = QSpinBox()
@@ -666,6 +675,11 @@ class SplineFitterWindow(QMainWindow):
         
         # Show/hide param optimizer group
         self._param_opt_group.setVisible(is_param_opt)
+
+        # Show/hide Orthogonal LSQ local-bounds toggle
+        self._check_orth_lsq_local_bounds.setVisible(
+            opt_type == OptimizerType.ORTHOGONAL_LSQ
+        )
         
         # Sweep controls are always visible (works for all optimizers)
         self._lbl_sweep.setVisible(True)
@@ -2128,6 +2142,7 @@ class SplineFitterWindow(QMainWindow):
                     bounds,
                     callback=batch_callback,
                     param_opt_outer_optimizer=param_opt_outer,
+                    orth_lsq_use_local_bounds=self._check_orth_lsq_local_bounds.isChecked(),
                 )
                 
                 if result.x is None:
@@ -2346,6 +2361,7 @@ class SplineFitterWindow(QMainWindow):
                 bounds,
                 callback=iteration_callback,
                 param_opt_outer_optimizer=param_opt_outer,
+                orth_lsq_use_local_bounds=self._check_orth_lsq_local_bounds.isChecked(),
             )
             
             elapsed = time.perf_counter() - start_time
@@ -2570,6 +2586,7 @@ class SplineFitterWindow(QMainWindow):
                     bounds,
                     callback=sweep_iteration_callback,
                     param_opt_outer_optimizer=param_opt_outer,
+                    orth_lsq_use_local_bounds=self._check_orth_lsq_local_bounds.isChecked(),
                 )
                 
                 fit_elapsed = time.perf_counter() - fit_start_time

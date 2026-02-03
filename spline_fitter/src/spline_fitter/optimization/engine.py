@@ -1720,6 +1720,7 @@ def run_optimization(
     bounds: Sequence[Bounds],
     callback: Optional[Callable[[np.ndarray, float], bool]] = None,
     param_opt_outer_optimizer: Optional["OptimizerType"] = None,
+    orth_lsq_use_local_bounds: bool = True,
 ) -> RawOptimResult:
     """
     Run the optimization algorithm to fit splines to airfoil data.
@@ -1737,6 +1738,7 @@ def run_optimization(
         bounds: Variable bounds
         callback: Optional callback(x, error) returning True to stop
         param_opt_outer_optimizer: Outer optimizer for PARAM_OPT mode
+        orth_lsq_use_local_bounds: If True, Orthogonal LSQ uses local bounds
         
     Returns:
         RawOptimResult with best solution found
@@ -1770,7 +1772,13 @@ def run_optimization(
     if opt_config.optimizer.is_iterative_algebraic:
         from .optimizers.orthogonal_lsq import OrthogonalLSQOptimizer
         if isinstance(optimizer, OrthogonalLSQOptimizer):
-            return optimizer.fit(config, opt_config, airfoil, callback=callback)
+            return optimizer.fit(
+                config,
+                opt_config,
+                airfoil,
+                callback=callback,
+                use_local_bounds=orth_lsq_use_local_bounds,
+            )
     
     # Handle pure algebraic methods (no iteration)
     if optimizer.is_algebraic:
