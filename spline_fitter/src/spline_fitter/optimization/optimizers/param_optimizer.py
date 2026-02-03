@@ -17,7 +17,6 @@ import numpy as np
 
 from .base import BaseOptimizer, RawOptimResult, EarlyStopException
 from .constrained_lsq import ConstrainedLSQOptimizer
-from ..engine import increment_evaluation, get_evaluation_count
 
 if TYPE_CHECKING:
     from ..models import (
@@ -109,6 +108,7 @@ class ParamOptimizer(BaseOptimizer):
         """
         from ..models import OptimizerType, OptimizationConfig
         from ...geometry import compute_arc_length_parameters
+        from ..engine import increment_evaluation, get_evaluation_count
         
         # Store state for objective function
         self._config = config
