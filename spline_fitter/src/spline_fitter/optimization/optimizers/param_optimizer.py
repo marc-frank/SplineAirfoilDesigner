@@ -89,7 +89,6 @@ class ParamOptimizer(BaseOptimizer):
         opt_config: "OptimizationConfig",
         airfoil: "AirfoilData",
         outer_optimizer_type: Optional["OptimizerType"] = None,
-        use_local_bounds: bool = True,
         fairness_weights: Optional["FairnessWeights"] = None,
         callback: Optional[Callable[[np.ndarray, float], bool]] = None,
     ) -> RawOptimResult:
@@ -101,7 +100,6 @@ class ParamOptimizer(BaseOptimizer):
             opt_config: Optimization configuration
             airfoil: Airfoil data with sections
             outer_optimizer_type: Optimizer for outer loop
-            use_local_bounds: If True, constrain t-values to local bounds
             fairness_weights: Weights for bending energy
             callback: Optional callback(x, error) returning True to stop
             
@@ -111,7 +109,6 @@ class ParamOptimizer(BaseOptimizer):
         from ..models import OptimizerType, OptimizationConfig
         from ...geometry import compute_arc_length_parameters
         from ..engine import increment_evaluation
-        from ..objective_functions.orthogonal import _compute_local_bounds
         
         # Store state for objective function
         self._config = config
@@ -146,23 +143,8 @@ class ParamOptimizer(BaseOptimizer):
             custom_parameters=None,  # Will be set per evaluation
         )
         
-        # Define bounds for t values
-        if use_local_bounds:
-            bounds = []
-            for sec_idx, sec_t in enumerate(t_init_per_section):
-                sec_pts = np.array(self._sections[sec_idx], dtype=np.float64)
-                n_pts = len(sec_t)
-                for i in range(n_pts):
-                    bounds.append(_compute_local_bounds(i, sec_pts))
-            if bounds:
-                spans = [hi - lo for (lo, hi) in bounds]
-                print(
-                    "[ParamOptimizer] local bounds spans: "
-                    f"min={min(spans):.6f}, max={max(spans):.6f}, "
-                    f"mean={float(np.mean(spans)):.6f}"
-                )
-        else:
-            bounds = [(0.0, 1.0)] * total_points
+        # Define bounds for t values (full range)
+        bounds = [(0.0, 1.0)] * total_points
         
         # Track best result
         best_result: List[Optional[RawOptimResult]] = [None]
@@ -262,20 +244,6 @@ class ParamOptimizer(BaseOptimizer):
         # Return best result found
         if best_result[0] is not None:
             result = best_result[0]
-            if use_local_bounds and best_t_flat[0] is not None:
-                eps = 1e-6
-                at_lower = 0
-                at_upper = 0
-                for t_val, (lo, hi) in zip(best_t_flat[0], bounds):
-                    if abs(t_val - lo) <= eps:
-                        at_lower += 1
-                    if abs(t_val - hi) <= eps:
-                        at_upper += 1
-                total = len(bounds)
-                print(
-                    f"[ParamOptimizer] t at bounds: "
-                    f"lower={at_lower}/{total}, upper={at_upper}/{total}"
-                )
             return RawOptimResult(
                 x=result.x,
                 fun=best_error[0],

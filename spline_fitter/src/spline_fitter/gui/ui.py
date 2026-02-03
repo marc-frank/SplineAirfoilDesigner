@@ -737,15 +737,6 @@ class SplineFitterWindow(QMainWindow):
             "parameter (t) values for each data point."
         )
         form.addRow("Outer Optimizer:", self._combo_param_opt_outer)
-
-        # Local bounds toggle
-        self._check_param_opt_local_bounds = QCheckBox("Constrain t to local bounds")
-        self._check_param_opt_local_bounds.setChecked(True)
-        self._check_param_opt_local_bounds.setToolTip(
-            "Restrict each t-value to its local neighborhood\n"
-            "between adjacent points (with padding)."
-        )
-        form.addRow("t-Range:", self._check_param_opt_local_bounds)
         
         # Store reference for visibility control
         self._param_opt_group = group
@@ -1043,16 +1034,13 @@ class SplineFitterWindow(QMainWindow):
             smoothing_factor=smoothing,
         )
     
-    def _get_param_opt_settings(self) -> Tuple[Optional[OptimizerType], bool]:
+    def _get_param_opt_settings(self) -> Optional[OptimizerType]:
         """Get parameterization optimizer settings from UI state.
         
         Returns:
-            (outer_optimizer_type, use_local_bounds)
+            Outer optimizer type for param optimizer
         """
-        return (
-            self._combo_param_opt_outer.currentData(),
-            self._check_param_opt_local_bounds.isChecked(),
-        )
+        return self._combo_param_opt_outer.currentData()
     
     def _get_fairness_weights(self) -> FairnessWeights:
         """Build FairnessWeights from current UI state."""
@@ -2129,7 +2117,7 @@ class SplineFitterWindow(QMainWindow):
                     return False
                 
                 # Get param optimizer settings
-                param_opt_outer, param_opt_local_bounds = self._get_param_opt_settings()
+                param_opt_outer = self._get_param_opt_settings()
                 
                 # Run optimization with progress callback
                 result = run_optimization(
@@ -2140,7 +2128,6 @@ class SplineFitterWindow(QMainWindow):
                     bounds,
                     callback=batch_callback,
                     param_opt_outer_optimizer=param_opt_outer,
-                    param_opt_use_local_bounds=param_opt_local_bounds,
                 )
                 
                 if result.x is None:
@@ -2347,7 +2334,7 @@ class SplineFitterWindow(QMainWindow):
             return False
         
         # Get param optimizer settings
-        param_opt_outer, param_opt_local_bounds = self._get_param_opt_settings()
+        param_opt_outer = self._get_param_opt_settings()
         
         try:
             # Run optimization
@@ -2359,7 +2346,6 @@ class SplineFitterWindow(QMainWindow):
                 bounds,
                 callback=iteration_callback,
                 param_opt_outer_optimizer=param_opt_outer,
-                param_opt_use_local_bounds=param_opt_local_bounds,
             )
             
             elapsed = time.perf_counter() - start_time
@@ -2474,7 +2460,7 @@ class SplineFitterWindow(QMainWindow):
         max_ctrl = self._spin_sweep_max.value()
         
         # Get param optimizer settings (used if PARAM_OPT selected)
-        param_opt_outer, param_opt_local_bounds = self._get_param_opt_settings()
+        param_opt_outer = self._get_param_opt_settings()
         
         # Ensure min <= max
         if min_ctrl > max_ctrl:
@@ -2584,7 +2570,6 @@ class SplineFitterWindow(QMainWindow):
                     bounds,
                     callback=sweep_iteration_callback,
                     param_opt_outer_optimizer=param_opt_outer,
-                    param_opt_use_local_bounds=param_opt_local_bounds,
                 )
                 
                 fit_elapsed = time.perf_counter() - fit_start_time
