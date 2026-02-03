@@ -147,6 +147,8 @@ class ParamOptimizer(BaseOptimizer):
         # Track best result
         best_result: List[Optional[RawOptimResult]] = [None]
         best_error: List[float] = [float('inf')]
+        last_result: List[Optional[RawOptimResult]] = [None]
+        last_error: List[float] = [float('inf')]
         
         def objective(t_flat: np.ndarray) -> float:
             """Objective function: fit with given t values, return bending energy."""
@@ -187,22 +189,32 @@ class ParamOptimizer(BaseOptimizer):
                 custom_params,
             )
             
+            # Track last result for iteration callback
+            last_result[0] = inner_result
+            last_error[0] = error
+            
             # Track best
             if error < best_error[0]:
                 best_error[0] = error
                 best_result[0] = inner_result
             
-            # Call user callback with control points for visualization
-            if callback is not None and inner_result.x is not None:
-                try:
-                    if callback(inner_result.x, error):
-                        raise EarlyStopException("Callback requested stop")
-                except EarlyStopException:
-                    raise
-                except Exception:
-                    pass
-            
             return error
+        
+        # Wrapper callback for outer optimizer - called once per iteration
+        def iteration_wrapper(t_flat: np.ndarray, obj_value: float) -> bool:
+            """Pass control points (not t-values) to user callback."""
+            if callback is None:
+                return False
+            if last_result[0] is None or last_result[0].x is None:
+                return False
+            try:
+                if callback(last_result[0].x, last_error[0]):
+                    raise EarlyStopException("Callback requested stop")
+            except EarlyStopException:
+                raise
+            except Exception:
+                pass
+            return False
         
         # Get outer optimizer
         from . import get_optimizer
@@ -215,7 +227,7 @@ class ParamOptimizer(BaseOptimizer):
                 x0=t_init,
                 bounds=bounds,
                 max_iterations=opt_config.max_iterations,
-                callback=None,  # Callback called in objective() with control points
+                callback=iteration_wrapper,  # Called once per iteration with control points
                 seed=opt_config.random_seed,
             )
         except EarlyStopException:
