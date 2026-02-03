@@ -17,6 +17,7 @@ import numpy as np
 
 from .base import BaseOptimizer, RawOptimResult, EarlyStopException
 from .constrained_lsq import ConstrainedLSQOptimizer
+from . import increment_evaluation, get_evaluation_count
 
 if TYPE_CHECKING:
     from ..models import (
@@ -146,11 +147,11 @@ class ParamOptimizer(BaseOptimizer):
         # Track best result
         best_result: List[Optional[RawOptimResult]] = [None]
         best_error: List[float] = [float('inf')]
-        iteration_count: List[int] = [0]
         
         def objective(t_flat: np.ndarray) -> float:
             """Objective function: fit with given t values, return bending energy."""
-            iteration_count[0] += 1
+            # Increment global evaluation counter
+            increment_evaluation()
             
             # Unpack t values per section
             custom_params = []
@@ -226,7 +227,7 @@ class ParamOptimizer(BaseOptimizer):
             return RawOptimResult(
                 x=result.x,
                 fun=best_error[0],
-                nit=iteration_count[0],
+                nit=get_evaluation_count(),  # Use global evaluation count
                 section_control_points=result.section_control_points,
             )
         

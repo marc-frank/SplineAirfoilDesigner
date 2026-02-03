@@ -25,6 +25,7 @@ from .base import AlgebraicOptimizer, RawOptimResult
 from .constrained_lsq import ConstrainedLSQOptimizer
 from ..parallel import run_parallel
 from ..objective_functions.orthogonal import _compute_local_bounds
+from . import increment_evaluation
 
 if TYPE_CHECKING:
     from ..models import AirfoilData, OptimizationConfig, PointList, SplineConfig
@@ -123,6 +124,9 @@ class OrthogonalLSQOptimizer(AlgebraicOptimizer):
         max_iters = opt_config.max_iterations if opt_config.max_iterations > 0 else self._max_outer_iterations
         
         for iteration in range(max_iters):
+            # Track evaluation count for GUI display
+            increment_evaluation()
+            
             # Stage 1: LSQ solve with current t-values
             inner_config = OptimizationConfig(
                 optimizer=OptimizerType.CONSTRAINED_LSQ,
