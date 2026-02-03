@@ -2294,7 +2294,10 @@ class SplineFitterWindow(QMainWindow):
             
             # Check for improvement
             if math.isfinite(best_so_far) and best_so_far < best_error:
-                improvement = (best_error - best_so_far) / abs(best_error) if abs(best_error) > 0 else 1.0
+                if math.isfinite(best_error) and abs(best_error) > 0:
+                    improvement = (best_error - best_so_far) / abs(best_error)
+                else:
+                    improvement = 1.0
                 if improvement > 1e-6:
                     no_improvement = 0
                 else:
