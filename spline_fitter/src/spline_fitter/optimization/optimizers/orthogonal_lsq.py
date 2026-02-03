@@ -158,7 +158,7 @@ class OrthogonalLSQOptimizer(AlgebraicOptimizer):
                 # Build tasks with local search bounds around current t-values
                 tasks = [
                     (knots, cx, cy, degree, sec_pts[i, 0], sec_pts[i, 1],
-                     _compute_local_bounds(i, n_pts, sec_t), 1e-5)
+                     _compute_local_bounds(i, sec_pts), 1e-5)
                     for i in range(n_pts)
                 ]
                 

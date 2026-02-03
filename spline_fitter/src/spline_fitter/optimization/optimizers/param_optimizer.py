@@ -149,10 +149,11 @@ class ParamOptimizer(BaseOptimizer):
         # Define bounds for t values
         if use_local_bounds:
             bounds = []
-            for sec_t in t_init_per_section:
+            for sec_idx, sec_t in enumerate(t_init_per_section):
+                sec_pts = np.array(self._sections[sec_idx], dtype=np.float64)
                 n_pts = len(sec_t)
                 for i in range(n_pts):
-                    bounds.append(_compute_local_bounds(i, n_pts, sec_t))
+                    bounds.append(_compute_local_bounds(i, sec_pts))
         else:
             bounds = [(0.0, 1.0)] * total_points
         

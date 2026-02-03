@@ -43,8 +43,7 @@ PointList = List[Tuple[float, float]]
 
 def _compute_local_bounds(
     i: int,
-    n_points: int,
-    t_params: np.ndarray,
+    section_points: np.ndarray,
 ) -> Tuple[float, float]:
     """
     Compute local search bounds for point i.
@@ -54,27 +53,36 @@ def _compute_local_bounds(
     
     Args:
         i: Index of current point
-        n_points: Total number of points
-        t_params: Parameter values for all points
+        section_points: Data points as (N, 2) array
         
     Returns:
         (t_lo, t_hi) search bounds
     """
+    n_points = len(section_points)
     if n_points < 2:
         return (0.0, 1.0)
+
+    # Compute cumulative chord-length parameters from data points
+    deltas = np.diff(section_points, axis=0)
+    seg_lengths = np.linalg.norm(deltas, axis=1)
+    total_length = float(np.sum(seg_lengths))
+    if total_length <= 0.0:
+        return (0.0, 1.0)
+
+    cumulative = np.concatenate(([0.0], np.cumsum(seg_lengths)))
     
     if i == 0:
         # First point: search from curve start to next point's param
         t_lo = 0.0
-        t_hi = float(t_params[1]) if n_points > 1 else 1.0
+        t_hi = float(cumulative[1] / total_length) if n_points > 1 else 1.0
     elif i == n_points - 1:
         # Last point: search from previous point's param to curve end
-        t_lo = float(t_params[-2])
+        t_lo = float(cumulative[-2] / total_length)
         t_hi = 1.0
     else:
         # Middle points: search between adjacent params
-        t_lo = float(t_params[i - 1])
-        t_hi = float(t_params[i + 1])
+        t_lo = float(cumulative[i - 1] / total_length)
+        t_hi = float(cumulative[i + 1] / total_length)
     
     # Ensure proper ordering
     if t_hi < t_lo:
@@ -117,7 +125,7 @@ def _prepare_tasks(
         py = float(section_points[i, 1])
         
         if local_search and t_params is not None and len(t_params) >= n_points:
-            bounds = _compute_local_bounds(i, n_points, t_params)
+            bounds = _compute_local_bounds(i, section_points)
         else:
             bounds = (0.0, 1.0)
         
