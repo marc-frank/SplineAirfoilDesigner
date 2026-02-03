@@ -738,23 +738,6 @@ class SplineFitterWindow(QMainWindow):
         )
         form.addRow("Outer Optimizer:", self._combo_param_opt_outer)
         
-        # Objective mode selection
-        self._combo_param_opt_objective = QComboBox()
-        self._combo_param_opt_objective.addItem("Orthogonal Distance", userData="orthogonal")
-        self._combo_param_opt_objective.addItem("Parametric Distance", userData="parametric")
-        self._combo_param_opt_objective.addItem("Bending Energy", userData="bending")
-        self._combo_param_opt_objective.setCurrentIndex(0)
-        self._combo_param_opt_objective.setToolTip(
-            "Objective function for outer optimization:\n\n"
-            "Orthogonal Distance: Minimize true geometric\n"
-            "distance from data points to curve.\n\n"
-            "Parametric Distance: Minimize pointwise distance\n"
-            "at assigned t-values (faster, same optimum).\n\n"
-            "Bending Energy: Minimize curve bending\n"
-            "(curvature²) while staying close to data."
-        )
-        form.addRow("Objective:", self._combo_param_opt_objective)
-        
         # Store reference for visibility control
         self._param_opt_group = group
         
@@ -1051,15 +1034,13 @@ class SplineFitterWindow(QMainWindow):
             smoothing_factor=smoothing,
         )
     
-    def _get_param_opt_settings(self) -> Tuple[Optional[OptimizerType], str]:
+    def _get_param_opt_settings(self) -> Optional[OptimizerType]:
         """Get parameterization optimizer settings from UI state.
         
         Returns:
-            Tuple of (outer_optimizer_type, objective_mode)
+            Outer optimizer type for param optimizer
         """
-        outer_opt = self._combo_param_opt_outer.currentData()
-        objective_mode = self._combo_param_opt_objective.currentData()
-        return (outer_opt, objective_mode)
+        return self._combo_param_opt_outer.currentData()
     
     def _get_fairness_weights(self) -> FairnessWeights:
         """Build FairnessWeights from current UI state."""
@@ -2136,7 +2117,7 @@ class SplineFitterWindow(QMainWindow):
                     return False
                 
                 # Get param optimizer settings
-                param_opt_outer, param_opt_mode = self._get_param_opt_settings()
+                param_opt_outer = self._get_param_opt_settings()
                 
                 # Run optimization with progress callback
                 result = run_optimization(
@@ -2147,7 +2128,6 @@ class SplineFitterWindow(QMainWindow):
                     bounds,
                     callback=batch_callback,
                     param_opt_outer_optimizer=param_opt_outer,
-                    param_opt_objective_mode=param_opt_mode,
                 )
                 
                 if result.x is None:
@@ -2351,7 +2331,7 @@ class SplineFitterWindow(QMainWindow):
             return False
         
         # Get param optimizer settings
-        param_opt_outer, param_opt_mode = self._get_param_opt_settings()
+        param_opt_outer = self._get_param_opt_settings()
         
         try:
             # Run optimization
@@ -2363,7 +2343,6 @@ class SplineFitterWindow(QMainWindow):
                 bounds,
                 callback=iteration_callback,
                 param_opt_outer_optimizer=param_opt_outer,
-                param_opt_objective_mode=param_opt_mode,
             )
             
             elapsed = time.perf_counter() - start_time
@@ -2478,7 +2457,7 @@ class SplineFitterWindow(QMainWindow):
         max_ctrl = self._spin_sweep_max.value()
         
         # Get param optimizer settings (used if PARAM_OPT selected)
-        param_opt_outer, param_opt_mode = self._get_param_opt_settings()
+        param_opt_outer = self._get_param_opt_settings()
         
         # Ensure min <= max
         if min_ctrl > max_ctrl:
@@ -2588,7 +2567,6 @@ class SplineFitterWindow(QMainWindow):
                     bounds,
                     callback=sweep_iteration_callback,
                     param_opt_outer_optimizer=param_opt_outer,
-                    param_opt_objective_mode=param_opt_mode,
                 )
                 
                 fit_elapsed = time.perf_counter() - fit_start_time

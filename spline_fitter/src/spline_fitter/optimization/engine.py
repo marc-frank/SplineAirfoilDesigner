@@ -1720,7 +1720,6 @@ def run_optimization(
     bounds: Sequence[Bounds],
     callback: Optional[Callable[[np.ndarray, float], bool]] = None,
     param_opt_outer_optimizer: Optional["OptimizerType"] = None,
-    param_opt_objective_mode: str = "orthogonal",
 ) -> RawOptimResult:
     """
     Run the optimization algorithm to fit splines to airfoil data.
@@ -1738,7 +1737,6 @@ def run_optimization(
         bounds: Variable bounds
         callback: Optional callback(x, error) returning True to stop
         param_opt_outer_optimizer: Outer optimizer for PARAM_OPT mode
-        param_opt_objective_mode: "orthogonal" or "bending" for PARAM_OPT
         
     Returns:
         RawOptimResult with best solution found
@@ -1760,7 +1758,6 @@ def run_optimization(
                 opt_config=opt_config,
                 airfoil=airfoil,
                 outer_optimizer_type=param_opt_outer_optimizer,
-                objective_mode=param_opt_objective_mode,
                 fairness_weights=fairness_weights,
                 callback=callback,
             )
