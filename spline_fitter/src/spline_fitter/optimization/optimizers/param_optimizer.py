@@ -17,7 +17,7 @@ import numpy as np
 
 from .base import BaseOptimizer, RawOptimResult, EarlyStopException
 from .constrained_lsq import ConstrainedLSQOptimizer
-from . import increment_evaluation, get_evaluation_count
+from ..engine import increment_evaluation, get_evaluation_count
 
 if TYPE_CHECKING:
     from ..models import (

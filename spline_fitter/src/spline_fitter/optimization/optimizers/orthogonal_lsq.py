@@ -25,7 +25,7 @@ from .base import AlgebraicOptimizer, RawOptimResult
 from .constrained_lsq import ConstrainedLSQOptimizer
 from ..parallel import run_parallel
 from ..objective_functions.orthogonal import _compute_local_bounds
-from . import increment_evaluation
+from ..engine import increment_evaluation
 
 if TYPE_CHECKING:
     from ..models import AirfoilData, OptimizationConfig, PointList, SplineConfig
