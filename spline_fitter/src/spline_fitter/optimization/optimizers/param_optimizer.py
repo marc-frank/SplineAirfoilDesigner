@@ -149,6 +149,7 @@ class ParamOptimizer(BaseOptimizer):
         best_error: List[float] = [float('inf')]
         last_result: List[Optional[RawOptimResult]] = [None]
         last_error: List[float] = [float('inf')]
+        iteration_count: List[int] = [0]
         
         def objective(t_flat: np.ndarray) -> float:
             """Objective function: fit with given t values, return bending energy."""
@@ -203,6 +204,7 @@ class ParamOptimizer(BaseOptimizer):
         # Wrapper callback for outer optimizer - called once per iteration
         def iteration_wrapper(t_flat: np.ndarray, obj_value: float) -> bool:
             """Pass control points (not t-values) to user callback."""
+            iteration_count[0] += 1
             if callback is None:
                 return False
             if last_result[0] is None or last_result[0].x is None:
@@ -239,7 +241,7 @@ class ParamOptimizer(BaseOptimizer):
             return RawOptimResult(
                 x=result.x,
                 fun=best_error[0],
-                nit=get_evaluation_count(),  # Use global evaluation count
+                nit=iteration_count[0],  # Use actual iteration count
                 section_control_points=result.section_control_points,
             )
         

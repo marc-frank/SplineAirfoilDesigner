@@ -201,7 +201,7 @@ class OptimizerType(Enum):
     @property
     def is_iterative_algebraic(self) -> bool:
         """Return True if this uses iterative algebraic (LSQ) steps."""
-        return self == OptimizerType.ORTHOGONAL_LSQ
+        return self in (OptimizerType.ORTHOGONAL_LSQ, OptimizerType.PARAM_OPT)
     
     @property
     def is_param_optimizer(self) -> bool:
