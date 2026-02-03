@@ -109,6 +109,7 @@ class ParamOptimizer(BaseOptimizer):
         from ..models import OptimizerType, OptimizationConfig
         from ...geometry import compute_arc_length_parameters
         from ..engine import increment_evaluation, get_evaluation_count
+        from ..objective_functions.orthogonal import _compute_local_bounds
         
         # Store state for objective function
         self._config = config
@@ -127,9 +128,11 @@ class ParamOptimizer(BaseOptimizer):
         
         # Initialize t values with arc-length parameterization
         t_init = []
+        t_init_per_section = []
         for section in self._sections:
             t_params = compute_arc_length_parameters(section)
             t_init.extend(t_params)
+            t_init_per_section.append(np.array(t_params, dtype=np.float64))
         t_init = np.array(t_init, dtype=np.float64)
         
         # Create opt_config for inner LSQ (without custom_parameters initially)
@@ -141,8 +144,12 @@ class ParamOptimizer(BaseOptimizer):
             custom_parameters=None,  # Will be set per evaluation
         )
         
-        # Define bounds: all t values in [0, 1]
-        bounds = [(0.0, 1.0)] * total_points
+        # Define bounds: local neighborhood for each t value
+        bounds = []
+        for sec_idx, sec_t in enumerate(t_init_per_section):
+            n_pts = len(sec_t)
+            for i in range(n_pts):
+                bounds.append(_compute_local_bounds(i, n_pts, sec_t))
         
         # Track best result
         best_result: List[Optional[RawOptimResult]] = [None]
