@@ -159,8 +159,10 @@ class ParamOptimizer(BaseOptimizer):
         # Track best result
         best_result: List[Optional[RawOptimResult]] = [None]
         best_error: List[float] = [float('inf')]
+        best_t_flat: List[Optional[np.ndarray]] = [None]
         last_result: List[Optional[RawOptimResult]] = [None]
         last_error: List[float] = [float('inf')]
+        last_t_flat: List[Optional[np.ndarray]] = [None]
         iteration_count: List[int] = [0]
         
         def objective(t_flat: np.ndarray) -> float:
@@ -205,11 +207,13 @@ class ParamOptimizer(BaseOptimizer):
             # Track last result for iteration callback
             last_result[0] = inner_result
             last_error[0] = error
+            last_t_flat[0] = t_flat.copy()
             
             # Track best
             if error < best_error[0]:
                 best_error[0] = error
                 best_result[0] = inner_result
+                best_t_flat[0] = t_flat.copy()
             
             return error
         
@@ -250,6 +254,20 @@ class ParamOptimizer(BaseOptimizer):
         # Return best result found
         if best_result[0] is not None:
             result = best_result[0]
+            if use_local_bounds and best_t_flat[0] is not None:
+                eps = 1e-6
+                at_lower = 0
+                at_upper = 0
+                for t_val, (lo, hi) in zip(best_t_flat[0], bounds):
+                    if abs(t_val - lo) <= eps:
+                        at_lower += 1
+                    if abs(t_val - hi) <= eps:
+                        at_upper += 1
+                total = len(bounds)
+                print(
+                    f"[ParamOptimizer] t at bounds: "
+                    f"lower={at_lower}/{total}, upper={at_upper}/{total}"
+                )
             return RawOptimResult(
                 x=result.x,
                 fun=best_error[0],
