@@ -63,6 +63,7 @@ from scipy.interpolate import BSpline as ScipyBSpline
 from .base import AlgebraicOptimizer, RawOptimResult
 from .constrained_lsq import ConstrainedLSQOptimizer
 from ..footpoint import iterative_footpoint_projection, compute_distances
+from ..constraints import compute_derivative_constraint_coeffs
 
 if TYPE_CHECKING:
     from ..models import (
@@ -507,56 +508,65 @@ def build_coupled_system(
         
         # G1 continuity: tangent direction
         if continuity in (ContinuityMode.G1, ContinuityMode.G2, ContinuityMode.G3):
-            # Derivative constraint coefficients for open uniform knots
-            t = knots
-            p = degree
-            n = n_ctrl
-            
-            denom_start = t[p + 1] - t[1]
-            denom_end = t[n + p - 1] - t[n - 1]
+            # Use shared constraint coefficient function
+            coef_end_c1, coef_start_c1 = compute_derivative_constraint_coeffs(knots, n_ctrl, degree, 1)
             
             idx_nm1_j = ctrl_offset_j + n_ctrl - 2
             idx_1_j1 = ctrl_offset_j1 + 1
             
             row = np.zeros(total_ctrl)
-            row[idx_nm1_j] = -p / denom_end
-            row[idx_end_j] = p / denom_end
-            row[idx_start_j1] = p / denom_start
-            row[idx_1_j1] = -p / denom_start
+            # End of section j: coef_end_c1[0]*P[n-2] + coef_end_c1[1]*P[n-1]
+            row[idx_nm1_j] = coef_end_c1[0]
+            row[idx_end_j] = coef_end_c1[1]
+            # Start of section j+1: -(coef_start_c1[0]*P[0] + coef_start_c1[1]*P[1])
+            row[idx_start_j1] = -coef_start_c1[0]
+            row[idx_1_j1] = -coef_start_c1[1]
             C_rows.append(row)
             d_rows.append(np.array([0.0, 0.0]))
         
         # G2 continuity: curvature
         if continuity in (ContinuityMode.G2, ContinuityMode.G3) and n_ctrl >= 3:
-            t = knots
-            p = degree
-            n = n_ctrl
+            coef_end_c2, coef_start_c2 = compute_derivative_constraint_coeffs(knots, n_ctrl, degree, 2)
             
-            # Second derivative coefficients
-            denom_Q0 = t[p + 1] - t[1]
-            denom_Q1 = t[p + 2] - t[2]
-            denom_R0 = t[p + 1] - t[2]
-            
-            alpha = (p - 1) * p / (denom_R0 * denom_Q1)
-            beta = (p - 1) * p / (denom_R0 * denom_Q0)
-            
-            denom_Qnm2 = t[n + p - 1] - t[n - 1]
-            denom_Qnm3 = t[n + p - 2] - t[n - 2]
-            denom_Rnm3 = t[n + p - 1] - t[n - 1]
-            
-            gamma = (p - 1) * p / (denom_Rnm3 * denom_Qnm2)
-            delta = (p - 1) * p / (denom_Rnm3 * denom_Qnm3)
-            
+            idx_nm1_j = ctrl_offset_j + n_ctrl - 2
             idx_nm2_j = ctrl_offset_j + n_ctrl - 3
+            idx_1_j1 = ctrl_offset_j1 + 1
             idx_2_j1 = ctrl_offset_j1 + 2
             
             row = np.zeros(total_ctrl)
-            row[idx_nm2_j] = delta
-            row[idx_nm1_j] = -gamma - delta
-            row[idx_end_j] = gamma
-            row[idx_start_j1] = -beta
-            row[idx_1_j1] = alpha + beta
-            row[idx_2_j1] = -alpha
+            # End of section j: coef_end_c2[0]*P[n-3] + coef_end_c2[1]*P[n-2] + coef_end_c2[2]*P[n-1]
+            row[idx_nm2_j] = coef_end_c2[0]
+            row[idx_nm1_j] = coef_end_c2[1]
+            row[idx_end_j] = coef_end_c2[2]
+            # Start of section j+1: -(coef_start_c2[0]*P[0] + coef_start_c2[1]*P[1] + coef_start_c2[2]*P[2])
+            row[idx_start_j1] = -coef_start_c2[0]
+            row[idx_1_j1] = -coef_start_c2[1]
+            row[idx_2_j1] = -coef_start_c2[2]
+            C_rows.append(row)
+            d_rows.append(np.array([0.0, 0.0]))
+        
+        # G3 continuity: curvature rate
+        if continuity == ContinuityMode.G3 and n_ctrl >= 4:
+            coef_end_c3, coef_start_c3 = compute_derivative_constraint_coeffs(knots, n_ctrl, degree, 3)
+            
+            idx_nm1_j = ctrl_offset_j + n_ctrl - 2
+            idx_nm2_j = ctrl_offset_j + n_ctrl - 3
+            idx_nm3_j = ctrl_offset_j + n_ctrl - 4
+            idx_1_j1 = ctrl_offset_j1 + 1
+            idx_2_j1 = ctrl_offset_j1 + 2
+            idx_3_j1 = ctrl_offset_j1 + 3
+            
+            row = np.zeros(total_ctrl)
+            # End of section j
+            row[idx_nm3_j] = coef_end_c3[0]
+            row[idx_nm2_j] = coef_end_c3[1]
+            row[idx_nm1_j] = coef_end_c3[2]
+            row[idx_end_j] = coef_end_c3[3]
+            # Start of section j+1
+            row[idx_start_j1] = -coef_start_c3[0]
+            row[idx_1_j1] = -coef_start_c3[1]
+            row[idx_2_j1] = -coef_start_c3[2]
+            row[idx_3_j1] = -coef_start_c3[3]
             C_rows.append(row)
             d_rows.append(np.array([0.0, 0.0]))
     
