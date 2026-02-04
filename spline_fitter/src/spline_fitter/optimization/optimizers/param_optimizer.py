@@ -306,7 +306,7 @@ class ParamOptimizer(BaseOptimizer):
         avg_fitting_error = fitting_error / total_points if total_points > 0 else 0.0
         
         # Combine: bending + fitting (weighted to keep both relevant)
-        return bending_penalty + 10.0 * avg_fitting_error
+        return bending_penalty + 10.0 * avg_fitting_error**2
     
     def optimize(
         self,

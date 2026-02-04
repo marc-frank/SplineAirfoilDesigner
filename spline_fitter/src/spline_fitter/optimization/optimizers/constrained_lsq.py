@@ -81,9 +81,24 @@ class ConstrainedLSQOptimizer(AlgebraicOptimizer):
             pts = np.array(section, dtype=np.float64)
             n_pts = len(pts)
             
-            # Arc-length parameterization
-            t_params = compute_arc_length_parameters(section)
-            u = np.array(t_params, dtype=np.float64)
+            # Parameterization: custom or arc-length
+            if opt_config.custom_parameters is not None:
+                if section_idx >= len(opt_config.custom_parameters):
+                    raise ValueError(
+                        f"custom_parameters has {len(opt_config.custom_parameters)} sections, "
+                        f"but section {section_idx} requested"
+                    )
+                custom_t = opt_config.custom_parameters[section_idx]
+                if len(custom_t) != n_pts:
+                    raise ValueError(
+                        f"custom_parameters[{section_idx}] has {len(custom_t)} values, "
+                        f"but section has {n_pts} points"
+                    )
+                u = np.array(custom_t, dtype=np.float64)
+            else:
+                # Arc-length parameterization (default behavior)
+                t_params = compute_arc_length_parameters(section)
+                u = np.array(t_params, dtype=np.float64)
             
             # Build basis matrix N[j,i] = N_i(u_j)
             N = np.zeros((n_pts, n_ctrl))
