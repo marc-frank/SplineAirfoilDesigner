@@ -104,25 +104,16 @@ class VarProConfig:
     
     Attributes:
         max_iterations: Maximum outer iterations (P-step + t-step cycles)
-        tol_param: Convergence tolerance on parameter change
-        tol_residual: Convergence tolerance on relative residual change
-        tol_gradient: Convergence tolerance on gradient norm
+        tol_param: Convergence tolerance on parameter change (set very small to disable)
+        tol_residual: Convergence tolerance on relative residual change (set very small to disable)
         footpoint_iters: Newton iterations for foot-point projection per outer iter
         regularization: Tikhonov regularization for basis matrix
-        stall_threshold: Relative change threshold for stall detection
-        stall_count: Number of consecutive stall iterations before stopping
-        abs_tol: Absolute error change tolerance for convergence
     """
-    max_iterations: int = 50
-    tol_param: float = 1e-8
-    tol_residual: float = 1e-6  # 0.0001% relative change - strict convergence
-    tol_gradient: float = 1e-10
-    footpoint_iters: int = 5  # 5 Newton iterations per outer iteration
+    max_iterations: int = 1000  # High default - let user control via opt_config
+    tol_param: float = 1e-14    # Very strict - effectively disabled
+    tol_residual: float = 1e-12 # Very strict - effectively disabled
+    footpoint_iters: int = 5    # 5 Newton iterations per outer iteration
     regularization: float = 1e-12
-    # Stall detection for linear convergence
-    stall_threshold: float = 0.02  # 2% relative change indicates linear regime
-    stall_count: int = 5  # Stop after 5 consecutive stall iterations
-    abs_tol: float = 1e-10  # Absolute error change tolerance
 
 
 # =============================================================================
@@ -556,9 +547,6 @@ class VarProLSQOptimizer(AlgebraicOptimizer):
         best_result = None
         best_t_params = None
         prev_error = float('inf')
-        
-        # Stall detection for linear convergence
-        consecutive_stalls = 0
         converged = False
         convergence_reason = "max_iterations"
         
@@ -668,38 +656,19 @@ class VarProLSQOptimizer(AlgebraicOptimizer):
                     pass
             
             # ================================================================
-            # CONVERGENCE CHECKS with stall detection
+            # CONVERGENCE CHECKS - only strict tolerances, no early stopping
             # ================================================================
             
             if math.isfinite(prev_error):
-                abs_change = abs(prev_error - current_error)
-                relative_change = abs_change / (prev_error + 1e-16)
+                relative_change = abs(prev_error - current_error) / (prev_error + 1e-16)
                 
-                # Check 1: Strict convergence (quadratic regime)
+                # Only stop if we've truly converged to machine precision
                 if relative_change < cfg.tol_residual:
                     converged = True
                     convergence_reason = "relative_tolerance"
                     break
-                
-                # Check 2: Absolute change convergence
-                if abs_change < cfg.abs_tol:
-                    converged = True
-                    convergence_reason = "absolute_tolerance"
-                    break
-                
-                # Check 3: Stall detection (linear convergence regime)
-                # If relative change is small but not tiny, we're in linear regime
-                if relative_change < cfg.stall_threshold:
-                    consecutive_stalls += 1
-                    if consecutive_stalls >= cfg.stall_count:
-                        converged = True
-                        convergence_reason = f"stall_detected_{consecutive_stalls}_iterations"
-                        break
-                else:
-                    # Reset stall counter if we see significant improvement
-                    consecutive_stalls = 0
             
-            # Check 4: Parameter change convergence
+            # Parameter change convergence (very strict)
             if max_t_change < cfg.tol_param:
                 converged = True
                 convergence_reason = "parameter_tolerance"
