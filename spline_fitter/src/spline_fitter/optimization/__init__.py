@@ -17,7 +17,6 @@ from .models import (
     PointList,
     Bounds,
     # Enumerations
-    ContinuityType,
     ContinuityMode,
     OptimizerType,
     ErrorMetric,
@@ -68,7 +67,6 @@ __all__ = [
     "PointList",
     "Bounds",
     # Enumerations
-    "ContinuityType",
     "ContinuityMode",
     "OptimizerType",
     "ErrorMetric",

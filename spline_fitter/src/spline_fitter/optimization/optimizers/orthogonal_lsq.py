@@ -16,54 +16,17 @@ distance accuracy with LSQ speed per iteration.
 
 from __future__ import annotations
 
-import math
 from typing import Callable, List, Optional, TYPE_CHECKING
 
 import numpy as np
+from scipy.interpolate import BSpline as ScipyBSpline
 
 from .base import AlgebraicOptimizer, RawOptimResult
 from .constrained_lsq import ConstrainedLSQOptimizer
-from ..parallel import run_parallel
-from ..objective_functions.orthogonal import _compute_local_bounds
+from ..footpoint import iterative_footpoint_projection
 
 if TYPE_CHECKING:
     from ..models import AirfoilData, OptimizationConfig, PointList, SplineConfig
-
-
-def _foot_point_worker(args) -> tuple:
-    """
-    Find closest point on curve to query point.
-    
-    Returns (distance, t_optimal).
-    """
-    from scipy.optimize import minimize_scalar
-    from scipy.interpolate import BSpline as ScipyBSpline
-    
-    knots, cx, cy, degree, px, py, bounds, tolerance = args
-    
-    try:
-        spline_x = ScipyBSpline(knots, cx, degree, extrapolate=False)
-        spline_y = ScipyBSpline(knots, cy, degree, extrapolate=False)
-        
-        def squared_distance(t: float) -> float:
-            dx = spline_x(t) - px
-            dy = spline_y(t) - py
-            return dx * dx + dy * dy
-        
-        result = minimize_scalar(
-            squared_distance,
-            bounds=bounds,
-            method='bounded',
-            options={'xatol': tolerance}
-        )
-        
-        t_best = float(result.x)
-        dist = math.sqrt(max(0.0, result.fun))
-        return (dist, t_best)
-        
-    except Exception:
-        # Fallback: midpoint of bounds
-        return (float('inf'), 0.5 * (bounds[0] + bounds[1]))
 
 
 class OrthogonalLSQOptimizer(AlgebraicOptimizer):
@@ -72,7 +35,10 @@ class OrthogonalLSQOptimizer(AlgebraicOptimizer):
     
     Iterates between:
     - LSQ solve for control points (fast, linear)
-    - Foot-point projection to update t-values (parallel, local search)
+    - Vectorized Newton-Raphson foot-point projection to update t-values
+    
+    Uses the new footpoint.py module for fast, vectorized foot-point
+    computation instead of expensive per-point minimize_scalar calls.
     
     Early stopping is handled by the GUI callback.
     """
@@ -91,9 +57,8 @@ class OrthogonalLSQOptimizer(AlgebraicOptimizer):
         opt_config: "OptimizationConfig",
         airfoil: "AirfoilData",
         callback: Optional[Callable[[np.ndarray, float], bool]] = None,
-        use_local_bounds: bool = True,
     ) -> RawOptimResult:
-        """Fit using alternating LSQ + foot-point projection.
+        """Fit using alternating LSQ + vectorized foot-point projection.
         
         Args:
             config: Spline configuration
@@ -145,7 +110,7 @@ class OrthogonalLSQOptimizer(AlgebraicOptimizer):
             if result.section_control_points is None:
                 break
             
-            # Stage 2: Update t-values via foot-point projection
+            # Stage 2: Update t-values via vectorized foot-point projection
             new_t_params = []
             total_error = 0.0
             total_points = 0
@@ -155,29 +120,25 @@ class OrthogonalLSQOptimizer(AlgebraicOptimizer):
                 cy = np.array([p[1] for p in ctrl_pts])
                 sec_pts = np.array(sections[sec_idx], dtype=np.float64)
                 sec_t = t_params[sec_idx]
-                n_pts = len(sec_pts)
                 
-                # Build tasks with local search bounds around current t-values
-                if use_local_bounds:
-                    tasks = [
-                        (knots, cx, cy, degree, sec_pts[i, 0], sec_pts[i, 1],
-                         _compute_local_bounds(i, sec_pts), 1e-5)
-                        for i in range(n_pts)
-                    ]
-                else:
-                    tasks = [
-                        (knots, cx, cy, degree, sec_pts[i, 0], sec_pts[i, 1],
-                         (0.0, 1.0), 1e-5)
-                        for i in range(n_pts)
-                    ]
+                # Create SciPy BSpline objects for this section
+                spline_x = ScipyBSpline(knots, cx, degree, extrapolate=False)
+                spline_y = ScipyBSpline(knots, cy, degree, extrapolate=False)
                 
-                results = run_parallel(_foot_point_worker, tasks)
-                
-                new_t = np.array([r[1] for r in results], dtype=np.float64)
-                dists = [r[0] for r in results]
+                # Vectorized Newton-Raphson foot-point projection
+                # max_iter=3 is typically sufficient for convergence
+                new_t, dists = iterative_footpoint_projection(
+                    t_init=sec_t,
+                    data_points=sec_pts,
+                    spline_x=spline_x,
+                    spline_y=spline_y,
+                    max_iter=3,
+                    tol=1e-8,
+                    use_second_derivative=True,
+                )
                 
                 new_t_params.append(new_t)
-                total_error += sum(d for d in dists if math.isfinite(d))
+                total_error += np.sum(dists)
                 total_points += len(dists)
             
             avg_error = total_error / total_points if total_points > 0 else float('inf')
@@ -202,27 +163,6 @@ class OrthogonalLSQOptimizer(AlgebraicOptimizer):
         if best_result is None:
             # Fallback to plain LSQ
             return self._lsq.fit(config, opt_config, airfoil)
-
-        # Report bound hits for best t-values
-        if use_local_bounds and best_t_params is not None:
-            eps = 1e-6
-            lower_hits = 0
-            upper_hits = 0
-            total = 0
-            for sec_idx, sec_t in enumerate(best_t_params):
-                sec_pts = np.array(sections[sec_idx], dtype=np.float64)
-                n_pts = len(sec_t)
-                for i in range(n_pts):
-                    lo, hi = _compute_local_bounds(i, sec_pts)
-                    if abs(sec_t[i] - lo) <= eps:
-                        lower_hits += 1
-                    if abs(sec_t[i] - hi) <= eps:
-                        upper_hits += 1
-                    total += 1
-            print(
-                f"[OrthogonalLSQ] t at bounds: "
-                f"lower={lower_hits}/{total}, upper={upper_hits}/{total}"
-            )
         
         return RawOptimResult(
             x=best_result.x,

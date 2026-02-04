@@ -25,7 +25,6 @@ from .optimization.models import (
     BoundingBox,
     SplineConfig,
     ContinuityMode,
-    ContinuityType,
     Bounds,
 )
 
@@ -306,6 +305,51 @@ def compute_arc_length_parameters(points: Sequence[Point2D]) -> List[float]:
     return [c / total for c in cumulative]
 
 
+def centripetal_parametrize(points: Sequence[Point2D], alpha: float = 0.5) -> List[float]:
+    """
+    Compute parametrization using centripetal or chord-length method.
+    
+    This is an alternative to arc-length parametrization that can provide
+    better results for curves with sharp corners or high curvature regions.
+    
+    Args:
+        points: Sequence of (x, y) coordinates forming a polyline
+        alpha: Exponent controlling the parametrization:
+               - alpha=0.0: Uniform parametrization
+               - alpha=0.5: Centripetal parametrization (recommended for most cases)
+               - alpha=1.0: Chord-length parametrization (same as arc-length)
+               
+    Returns:
+        List of parameter values with same length as points,
+        ranging from 0.0 (first point) to 1.0 (last point)
+    """
+    if not points:
+        return []
+    
+    if len(points) == 1:
+        return [0.0]
+    
+    # Convert to numpy for efficient computation
+    pts = np.array(points, dtype=np.float64)
+    
+    # Compute segment lengths
+    diffs = np.diff(pts, axis=0)
+    dists = np.linalg.norm(diffs, axis=1)
+    
+    # Apply alpha exponent
+    dt = np.power(dists, alpha)
+    
+    # Cumulative sum with leading zero
+    t = np.concatenate([[0.0], np.cumsum(dt)])
+    
+    # Normalize to [0, 1]
+    if t[-1] <= 0:
+        # Degenerate case: all points coincident
+        return [i / (len(points) - 1) for i in range(len(points))]
+    
+    return (t / t[-1]).tolist()
+
+
 def interpolate_along_polyline(
     points: Sequence[Point2D],
     t_params: Sequence[float],
@@ -465,8 +509,6 @@ def compute_optimization_bounds(
     
     # Add bounds for junction parameters (n-1 junctions for n sections)
     num_junctions = max(0, num_sections - 1)
-    cont_type = config.continuity_type
-    is_parametric = (cont_type == ContinuityType.PARAMETRIC)
     
     for _junction_idx in range(num_junctions):
         if mode == ContinuityMode.G0:
@@ -474,41 +516,25 @@ def compute_optimization_bounds(
             pass
             
         elif mode == ContinuityMode.G1:
-            if is_parametric:
-                # Parametric G1: D1x, D1y (same derivative both sides)
-                bounds.append((-3.0 * base_w, 3.0 * base_w))  # D1x
-                bounds.append((-3.0 * base_h, 3.0 * base_h))  # D1y
-            else:
-                # Geometric G1: theta (tangent angle), s_before, s_after
-                bounds.append((-math.pi, math.pi))  # theta
-                s_max = 3.0 * max(base_w, base_h)
-                bounds.append((0.0, s_max))  # s_before
-                bounds.append((0.0, s_max))  # s_after
+            # Parametric G1: D1x, D1y (same derivative both sides)
+            bounds.append((-3.0 * base_w, 3.0 * base_w))  # D1x
+            bounds.append((-3.0 * base_h, 3.0 * base_h))  # D1y
             
         elif mode == ContinuityMode.G2:
-            # D1x, D1y, D2x, D2y (always needed)
+            # Parametric G2: D1x, D1y, D2x, D2y
             bounds.append((-3.0 * base_w, 3.0 * base_w))    # D1x
             bounds.append((-3.0 * base_h, 3.0 * base_h))    # D1y
             bounds.append((-10.0 * base_w, 10.0 * base_w))  # D2x
             bounds.append((-10.0 * base_h, 10.0 * base_h))  # D2y
-            if not is_parametric:
-                # Geometric G2: add lambda, mu for reparameterization
-                bounds.append((0.05, 20.0))     # lambda > 0
-                bounds.append((-100.0, 100.0))  # mu
             
         else:  # G3
-            # D1, D2, D3 (always needed)
+            # Parametric G3: D1, D2, D3
             bounds.append((-3.0 * base_w, 3.0 * base_w))      # D1x
             bounds.append((-3.0 * base_h, 3.0 * base_h))      # D1y
             bounds.append((-10.0 * base_w, 10.0 * base_w))    # D2x
             bounds.append((-10.0 * base_h, 10.0 * base_h))    # D2y
             bounds.append((-50.0 * base_w, 50.0 * base_w))    # D3x
             bounds.append((-50.0 * base_h, 50.0 * base_h))    # D3y
-            if not is_parametric:
-                # Geometric G3: add lambda, mu, nu for reparameterization
-                bounds.append((0.05, 20.0))        # lambda > 0
-                bounds.append((-100.0, 100.0))     # mu
-                bounds.append((-1000.0, 1000.0))   # nu
     
     # Optional LE position variables (appended at end)
     if optimize_le_position and num_sections >= 2:

@@ -37,46 +37,6 @@ Bounds = Tuple[float, float]
 # Enumerations
 # =============================================================================
 
-class ContinuityType(Enum):
-    """
-    Type of continuity constraint at curve junctions.
-    
-    Attributes:
-        PARAMETRIC: Derivatives match exactly (C^n continuity).
-            More restrictive - both curves have same "speed" at junction.
-            Constrained LSQ produces this naturally.
-        GEOMETRIC: Only geometric properties match (G^n continuity).
-            More flexible - allows different parameterization speeds.
-            Better fitting at cost of more optimizer variables.
-    """
-    PARAMETRIC = auto()
-    GEOMETRIC = auto()
-    
-    @property
-    def display_name(self) -> str:
-        """Human-readable name for UI display."""
-        return {
-            ContinuityType.PARAMETRIC: "Parametric (C)",
-            ContinuityType.GEOMETRIC: "Geometric (G)",
-        }[self]
-    
-    @property
-    def tooltip(self) -> str:
-        """Detailed description for tooltips."""
-        return {
-            ContinuityType.PARAMETRIC: (
-                "Parametric (C^n) continuity: derivative vectors match exactly.\n"
-                "More restrictive but fewer optimizer variables.\n"
-                "Both curves traverse the junction at the same 'speed'."
-            ),
-            ContinuityType.GEOMETRIC: (
-                "Geometric (G^n) continuity: only shape properties match.\n"
-                "More flexible - curves can have different parameterization speeds.\n"
-                "Better fitting quality at cost of extra optimizer variables."
-            ),
-        }[self]
-
-
 class ContinuityMode(Enum):
     """
     Continuity level at curve junctions.
@@ -84,9 +44,7 @@ class ContinuityMode(Enum):
     Airfoils are fit with n separate splines that meet at junction points.
     This enum specifies how smoothly they should connect at each junction.
     
-    Works with both parametric (C^n) and geometric (G^n) continuity types:
-    - Parametric: Actual derivative vectors must match
-    - Geometric: Only geometric properties (direction, curvature) must match
+    Uses parametric (C^n) continuity where actual derivative vectors must match.
     
     Attributes:
         G0: Position continuity only (curves meet but may have a corner)
@@ -185,6 +143,9 @@ class OptimizerType(Enum):
     # Alternating LSQ for orthogonal distance
     ORTHOGONAL_LSQ = "orthogonal-lsq"
     
+    # Variable Projection (VARPRO) Gauss-Newton
+    VARPRO_LSQ = "varpro-lsq"
+    
     # Two-stage parameterization optimizer
     PARAM_OPT = "param-opt"
     
@@ -201,7 +162,7 @@ class OptimizerType(Enum):
     @property
     def is_iterative_algebraic(self) -> bool:
         """Return True if this uses iterative algebraic (LSQ) steps."""
-        return self in (OptimizerType.ORTHOGONAL_LSQ, OptimizerType.PARAM_OPT)
+        return self in (OptimizerType.ORTHOGONAL_LSQ, OptimizerType.PARAM_OPT, OptimizerType.VARPRO_LSQ)
     
     @property
     def is_param_optimizer(self) -> bool:
@@ -230,6 +191,7 @@ class OptimizerType(Enum):
             # Algebraic
             OptimizerType.CONSTRAINED_LSQ: "Constrained LSQ (algebraic)",
             OptimizerType.ORTHOGONAL_LSQ: "Orthogonal LSQ (alternating)",
+            OptimizerType.VARPRO_LSQ: "VARPRO LSQ (Gauss-Newton)",
             # Two-stage parameterization
             OptimizerType.PARAM_OPT: "Param Optimizer (two-stage)",
         }
@@ -310,6 +272,12 @@ class OptimizerType(Enum):
                 "Iterates: LSQ solve → foot-point projection → repeat.\n"
                 "Combines LSQ speed with orthogonal distance accuracy.\n"
                 "Typically converges in 3-10 iterations."
+            ),
+            OptimizerType.VARPRO_LSQ: (
+                "Variable Projection (VARPRO) Gauss-Newton solver.\n"
+                "Separable NLS: eliminates control points, optimizes t only.\n"
+                "Quadratic convergence near solution (vs linear for alternating).\n"
+                "Typically converges in 3-10 iterations with high accuracy."
             ),
             # Two-stage parameterization optimizer
             OptimizerType.PARAM_OPT: (
@@ -398,14 +366,12 @@ class SplineConfig:
         num_control_points: Number of control points per curve segment
         num_sections: Number of curve sections (1 = single wrap, 2 = upper/lower split)
         continuity: Continuity level at junctions (G0/G1/G2/G3)
-        continuity_type: Type of continuity (PARAMETRIC or GEOMETRIC)
         bbox_scale: Scale factor for control point bounding box (1.0 = data bbox)
     """
     degree: int = 5
     num_control_points: int = 25
     num_sections: int = 2
     continuity: ContinuityMode = ContinuityMode.G1
-    continuity_type: ContinuityType = ContinuityType.GEOMETRIC
     bbox_scale: float = 3.0
     
     def __post_init__(self):

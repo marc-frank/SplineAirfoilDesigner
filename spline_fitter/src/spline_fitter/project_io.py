@@ -22,6 +22,7 @@ File format: JSON with the following structure:
 from __future__ import annotations
 
 import json
+import logging
 import platform
 import uuid
 from datetime import datetime
@@ -39,7 +40,6 @@ from .optimization.models import (
     ProjectFile,
     ProjectMetadata,
     ContinuityMode,
-    ContinuityType,
     OptimizerType,
     ErrorMetric,
     Point2D,
@@ -75,13 +75,8 @@ def _continuity_mode_from_str(s: str) -> ContinuityMode:
     return mapping.get(s.upper(), ContinuityMode.G1)
 
 
-def _continuity_type_from_str(s: str) -> ContinuityType:
-    """Convert string to ContinuityType enum."""
-    mapping = {
-        'PARAMETRIC': ContinuityType.PARAMETRIC,
-        'GEOMETRIC': ContinuityType.GEOMETRIC,
-    }
-    return mapping.get(s.upper(), ContinuityType.GEOMETRIC)
+# Logger for migration warnings
+_logger = logging.getLogger(__name__)
 
 
 def _optimizer_type_from_str(s: str) -> OptimizerType:
@@ -124,7 +119,6 @@ def _encode_spline_config(config: SplineConfig) -> Dict[str, Any]:
         "num_control_points": config.num_control_points,
         "num_sections": config.num_sections,
         "continuity": config.continuity.name,
-        "continuity_type": config.continuity_type.name,
         "bbox_scale": config.bbox_scale,
     }
 
@@ -234,13 +228,25 @@ def _decode_airfoil(data: Dict[str, Any]) -> AirfoilData:
 
 
 def _decode_spline_config(data: Dict[str, Any]) -> SplineConfig:
-    """Decode SplineConfig from JSON dict."""
+    """Decode SplineConfig from JSON dict.
+    
+    Handles migration from old projects that had continuity_type field.
+    GEOMETRIC continuity is no longer supported and will be treated as PARAMETRIC.
+    """
+    # Migration: warn if old project used GEOMETRIC continuity
+    if "continuity_type" in data:
+        old_type = data["continuity_type"].upper()
+        if old_type == "GEOMETRIC":
+            _logger.warning(
+                "Project used GEOMETRIC continuity which is no longer supported. "
+                "Using PARAMETRIC continuity instead."
+            )
+    
     return SplineConfig(
         degree=data["degree"],
         num_control_points=data["num_control_points"],
         num_sections=data.get("num_sections", 2),
         continuity=_continuity_mode_from_str(data["continuity"]),
-        continuity_type=_continuity_type_from_str(data["continuity_type"]),
         bbox_scale=data.get("bbox_scale", 3.0),
     )
 
@@ -491,7 +497,7 @@ def get_run_summary(run: OptimizationRun) -> str:
         f"Time: {run.timestamp}",
         f"Optimizer: {opt.optimizer.display_name}",
         f"Degree: {cfg.degree}, Control Points: {cfg.num_control_points}",
-        f"Continuity: {cfg.continuity.name} ({cfg.continuity_type.name})",
+        f"Continuity: {cfg.continuity.name}",
         f"Metric: {opt.metric.display_name}",
         f"Final Error: {res.final_error:.6e}",
         f"Iterations: {res.num_iterations}, Evaluations: {res.num_evaluations}",

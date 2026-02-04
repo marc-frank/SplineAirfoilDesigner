@@ -29,7 +29,7 @@ import numpy as np
 
 from .models import (
     Point2D, PointList, AirfoilData, SplineConfig, OptimizationConfig,
-    FairnessWeights, FitResult, ContinuityMode, ContinuityType, OptimizerType, ErrorMetric,
+    FairnessWeights, FitResult, ContinuityMode, OptimizerType, ErrorMetric,
     BoundingBox, IterationRecord, Bounds,
 )
 from .optimizers import (
@@ -37,6 +37,7 @@ from .optimizers import (
     EarlyStopException,
     get_optimizer,
 )
+from .constraints import compute_derivative_constraint_coeffs
 from ..spline.spline import BSplineCurve2D, create_open_uniform_knots
 from ..geometry import compute_arc_length_parameters, interpolate_along_polyline
 from ..spline.fairness import compute_fairness_penalty
@@ -208,27 +209,16 @@ def construct_control_points(
     # Junction parameters start after free points
     junction_var_start = free_vars_end
     
-    # Determine junction parameter count based on continuity mode and type
-    cont_type = config.continuity_type
-    is_parametric = (cont_type == ContinuityType.PARAMETRIC)
-    
+    # Determine junction parameter count based on continuity mode
+    # (Only parametric/C^n continuity is supported)
     if mode == ContinuityMode.G0:
         params_per_junction = 0  # Junction point is just the shared endpoint
     elif mode == ContinuityMode.G1:
-        if is_parametric:
-            params_per_junction = 2  # D1x, D1y (same derivative both sides)
-        else:
-            params_per_junction = 3  # theta, s_before, s_after (geometric)
+        params_per_junction = 2  # D1x, D1y (same derivative both sides)
     elif mode == ContinuityMode.G2:
-        if is_parametric:
-            params_per_junction = 4  # D1x, D1y, D2x, D2y
-        else:
-            params_per_junction = 6  # D1x, D1y, D2x, D2y, lambda, mu
+        params_per_junction = 4  # D1x, D1y, D2x, D2y
     else:  # G3
-        if is_parametric:
-            params_per_junction = 6  # D1x, D1y, D2x, D2y, D3x, D3y
-        else:
-            params_per_junction = 9  # D1x, D1y, D2x, D2y, D3x, D3y, lambda, mu, nu
+        params_per_junction = 6  # D1x, D1y, D2x, D2y, D3x, D3y
     
     # For n=2 with optimize_le_position, extract LE from end of variables
     # (This is a special case for backward compatibility with LE optimization)
@@ -265,7 +255,7 @@ def construct_control_points(
                 junction_params = variables[jp_start:jp_start + params_per_junction]
                 
                 constrained_end = _compute_junction_cps_before(
-                    junction_pt, junction_params, mode, knots, n_ctrl, degree, is_parametric
+                    junction_pt, junction_params, mode, knots, n_ctrl, degree
                 )
                 ctrl_pts = [start_pt] + free_pts + constrained_end + [junction_pt]
                 
@@ -288,7 +278,7 @@ def construct_control_points(
                 junction_params = variables[jp_start:jp_start + params_per_junction]
                 
                 constrained_start = _compute_junction_cps_after(
-                    junction_pt, junction_params, mode, knots, n_ctrl, degree, is_parametric
+                    junction_pt, junction_params, mode, knots, n_ctrl, degree
                 )
                 ctrl_pts = [junction_pt] + constrained_start + free_pts + [end_pt]
         else:
@@ -306,14 +296,14 @@ def construct_control_points(
                 jp_left_start = junction_var_start + left_junction_idx * params_per_junction
                 left_params = variables[jp_left_start:jp_left_start + params_per_junction]
                 constrained_left = _compute_junction_cps_after(
-                    left_junction_pt, left_params, mode, knots, n_ctrl, degree, is_parametric
+                    left_junction_pt, left_params, mode, knots, n_ctrl, degree
                 )
                 
                 # Right junction constrained CPs (before junction)
                 jp_right_start = junction_var_start + right_junction_idx * params_per_junction
                 right_params = variables[jp_right_start:jp_right_start + params_per_junction]
                 constrained_right = _compute_junction_cps_before(
-                    right_junction_pt, right_params, mode, knots, n_ctrl, degree, is_parametric
+                    right_junction_pt, right_params, mode, knots, n_ctrl, degree
                 )
                 
                 ctrl_pts = [left_junction_pt] + constrained_left + free_pts + constrained_right + [right_junction_pt]
@@ -330,7 +320,6 @@ def _compute_junction_cps_before(
     knots: np.ndarray,
     n_ctrl: int,
     degree: int,
-    is_parametric: bool = False,
 ) -> PointList:
     """
     Compute constrained control points BEFORE a junction (approaching it).
@@ -339,36 +328,27 @@ def _compute_junction_cps_before(
     ordered from free region toward the junction.
     
     Uses correct B-spline derivative formulas that account for knot spacing.
+    Uses parametric (C^n) continuity where derivatives match exactly.
     
     Args:
         junction_pt: The junction point (x, y)
-        params: Junction parameters from optimizer
+        params: Junction parameters from optimizer [D1x, D1y, ...]
         mode: Continuity mode (G1/G2/G3)
         knots: B-spline knot vector
         n_ctrl: Number of control points
         degree: B-spline degree
-        is_parametric: If True, use parametric continuity (C^n); if False, geometric (G^n)
     """
     if mode == ContinuityMode.G1:
-        if is_parametric:
-            # Parametric G1: params = [D1x, D1y]
-            d1x, d1y = params
-            D1 = (d1x, d1y)
-        else:
-            # Geometric G1: params = [theta, s_before, s_after]
-            theta, s_before, _s_after = params
-            D1 = (s_before * math.cos(theta), s_before * math.sin(theta))
+        # Parametric G1: params = [D1x, D1y]
+        d1x, d1y = params
+        D1 = (d1x, d1y)
         return _compute_junction_cps_from_derivatives(
             junction_pt, D1, None, None, knots, n_ctrl, degree, mode, is_before=True
         )
     
     elif mode == ContinuityMode.G2:
-        if is_parametric:
-            # Parametric G2: params = [D1x, D1y, D2x, D2y]
-            d1x, d1y, d2x, d2y = params
-        else:
-            # Geometric G2: params = [D1x, D1y, D2x, D2y, lam, mu]
-            d1x, d1y, d2x, d2y, _lam, _mu = params
+        # Parametric G2: params = [D1x, D1y, D2x, D2y]
+        d1x, d1y, d2x, d2y = params
         D1 = (d1x, d1y)
         D2 = (d2x, d2y)
         return _compute_junction_cps_from_derivatives(
@@ -376,12 +356,8 @@ def _compute_junction_cps_before(
         )
     
     else:  # G3
-        if is_parametric:
-            # Parametric G3: params = [D1x, D1y, D2x, D2y, D3x, D3y]
-            d1x, d1y, d2x, d2y, d3x, d3y = params
-        else:
-            # Geometric G3: params = [D1x, D1y, D2x, D2y, D3x, D3y, lam, mu, nu]
-            d1x, d1y, d2x, d2y, d3x, d3y, _lam, _mu, _nu = params
+        # Parametric G3: params = [D1x, D1y, D2x, D2y, D3x, D3y]
+        d1x, d1y, d2x, d2y, d3x, d3y = params
         D1 = (d1x, d1y)
         D2 = (d2x, d2y)
         D3 = (d3x, d3y)
@@ -397,7 +373,6 @@ def _compute_junction_cps_after(
     knots: np.ndarray,
     n_ctrl: int,
     degree: int,
-    is_parametric: bool = False,
 ) -> PointList:
     """
     Compute constrained control points AFTER a junction (leaving it).
@@ -405,75 +380,41 @@ def _compute_junction_cps_after(
     These are the control points on the outgoing curve side,
     ordered from junction toward free region.
     
-    For geometric continuity, uses reparameterization (lam, mu, nu) to allow
-    different parameterization speeds while maintaining geometric smoothness.
-    
-    For parametric continuity, derivatives match exactly on both sides.
+    Uses parametric (C^n) continuity where derivatives match exactly on both sides.
     
     Uses correct B-spline derivative formulas that account for knot spacing.
     
     Args:
         junction_pt: The junction point (x, y)
-        params: Junction parameters from optimizer
+        params: Junction parameters from optimizer [D1x, D1y, ...]
         mode: Continuity mode (G1/G2/G3)
         knots: B-spline knot vector
         n_ctrl: Number of control points
         degree: B-spline degree
-        is_parametric: If True, use parametric continuity (C^n); if False, geometric (G^n)
     """
     if mode == ContinuityMode.G1:
-        if is_parametric:
-            # Parametric G1: params = [D1x, D1y] - same derivative both sides
-            d1x, d1y = params
-            D1 = (d1x, d1y)
-        else:
-            # Geometric G1: params = [theta, s_before, s_after]
-            theta, _s_before, s_after = params
-            D1 = (s_after * math.cos(theta), s_after * math.sin(theta))
+        # Parametric G1: params = [D1x, D1y] - same derivative both sides
+        d1x, d1y = params
+        D1 = (d1x, d1y)
         return _compute_junction_cps_from_derivatives(
             junction_pt, D1, None, None, knots, n_ctrl, degree, mode, is_before=False
         )
     
     elif mode == ContinuityMode.G2:
-        if is_parametric:
-            # Parametric G2: params = [D1x, D1y, D2x, D2y] - same derivatives both sides
-            d1x, d1y, d2x, d2y = params
-            D1_after = (d1x, d1y)
-            D2_after = (d2x, d2y)
-        else:
-            # Geometric G2: params = [D1x, D1y, D2x, D2y, lam, mu]
-            d1x, d1y, d2x, d2y, lam, mu = params
-            D1_before = (d1x, d1y)
-            D2_before = (d2x, d2y)
-            # Reparameterized derivatives for after junction
-            D1_after = (lam * D1_before[0], lam * D1_before[1])
-            D2_after = (lam * lam * D2_before[0] + mu * D1_before[0],
-                        lam * lam * D2_before[1] + mu * D1_before[1])
-        
+        # Parametric G2: params = [D1x, D1y, D2x, D2y] - same derivatives both sides
+        d1x, d1y, d2x, d2y = params
+        D1_after = (d1x, d1y)
+        D2_after = (d2x, d2y)
         return _compute_junction_cps_from_derivatives(
             junction_pt, D1_after, D2_after, None, knots, n_ctrl, degree, mode, is_before=False
         )
     
     else:  # G3
-        if is_parametric:
-            # Parametric G3: params = [D1x, D1y, D2x, D2y, D3x, D3y] - same derivatives both sides
-            d1x, d1y, d2x, d2y, d3x, d3y = params
-            D1_after = (d1x, d1y)
-            D2_after = (d2x, d2y)
-            D3_after = (d3x, d3y)
-        else:
-            # Geometric G3: params = [D1x, D1y, D2x, D2y, D3x, D3y, lam, mu, nu]
-            d1x, d1y, d2x, d2y, d3x, d3y, lam, mu, nu = params
-            D1_before = (d1x, d1y)
-            D2_before = (d2x, d2y)
-            D3_before = (d3x, d3y)
-            # Reparameterized derivatives
-            D1_after = (lam * D1_before[0], lam * D1_before[1])
-            D2_after = (lam * lam * D2_before[0] + mu * D1_before[0],
-                        lam * lam * D2_before[1] + mu * D1_before[1])
-            D3_after = (lam ** 3 * D3_before[0] + 3 * lam * mu * D2_before[0] + nu * D1_before[0],
-                        lam ** 3 * D3_before[1] + 3 * lam * mu * D2_before[1] + nu * D1_before[1])
-        
+        # Parametric G3: params = [D1x, D1y, D2x, D2y, D3x, D3y] - same derivatives both sides
+        d1x, d1y, d2x, d2y, d3x, d3y = params
+        D1_after = (d1x, d1y)
+        D2_after = (d2x, d2y)
+        D3_after = (d3x, d3y)
         return _compute_junction_cps_from_derivatives(
             junction_pt, D1_after, D2_after, D3_after, knots, n_ctrl, degree, mode, is_before=False
         )
@@ -506,8 +447,6 @@ def generate_initial_guess(
     degree = config.degree
     n_ctrl = config.num_control_points
     mode = config.continuity
-    cont_type = config.continuity_type
-    is_parametric = (cont_type == ContinuityType.PARAMETRIC)
     num_sections = len(sections)
     
     # Knot scaling factors
@@ -567,27 +506,10 @@ def generate_initial_guess(
             elif mode == ContinuityMode.G1:
                 # Estimate tangent direction at junction
                 v_before = get_vector(section_before[-2], junction_pt) if len(section_before) >= 2 else np.array([1.0, 0.0])
-                v_after = get_vector(junction_pt, section_after[1]) if len(section_after) >= 2 else np.array([1.0, 0.0])
                 
-                if is_parametric:
-                    # Parametric G1: D1x, D1y (same derivative both sides)
-                    D1 = v_before / lambda_end if lambda_end > 1e-12 else v_before
-                    x0.extend([D1[0], D1[1]])
-                else:
-                    # Geometric G1: theta, s_before, s_after
-                    t_before = safe_normalize(v_before)
-                    t_after = safe_normalize(v_after)
-                    tangent = t_before + t_after
-                    mag = float(np.hypot(tangent[0], tangent[1]))
-                    if mag > 1e-12:
-                        theta = math.atan2(tangent[1] / mag, tangent[0] / mag)
-                    else:
-                        theta = math.atan2(t_after[1], t_after[0])
-                    
-                    s_before = float(np.hypot(v_before[0], v_before[1]))
-                    s_after = float(np.hypot(v_after[0], v_after[1]))
-                    
-                    x0.extend([theta, s_before, s_after])
+                # Parametric G1: D1x, D1y (same derivative both sides)
+                D1 = v_before / lambda_end if lambda_end > 1e-12 else v_before
+                x0.extend([D1[0], D1[1]])
                 
             elif mode == ContinuityMode.G2:
                 # Estimate derivatives
@@ -600,12 +522,8 @@ def generate_initial_guess(
                 else:
                     D2 = np.array([0.0, 0.0])
                 
-                if is_parametric:
-                    # Parametric G2: D1x, D1y, D2x, D2y
-                    x0.extend([D1[0], D1[1], D2[0], D2[1]])
-                else:
-                    # Geometric G2: D1x, D1y, D2x, D2y, lam, mu
-                    x0.extend([D1[0], D1[1], D2[0], D2[1], 1.0, 0.0])  # lam=1, mu=0
+                # Parametric G2: D1x, D1y, D2x, D2y
+                x0.extend([D1[0], D1[1], D2[0], D2[1]])
                 
             else:  # G3
                 v_before = get_vector(section_before[-2], junction_pt) if len(section_before) >= 2 else np.array([1.0, 0.0])
@@ -618,12 +536,8 @@ def generate_initial_guess(
                     D2 = np.array([0.0, 0.0])
                 
                 D3 = np.array([0.0, 0.0])  # Default
-                if is_parametric:
-                    # Parametric G3: D1, D2, D3
-                    x0.extend([D1[0], D1[1], D2[0], D2[1], D3[0], D3[1]])
-                else:
-                    # Geometric G3: D1, D2, D3, lam, mu, nu
-                    x0.extend([D1[0], D1[1], D2[0], D2[1], D3[0], D3[1], 1.0, 0.0, 0.0])
+                # Parametric G3: D1, D2, D3
+                x0.extend([D1[0], D1[1], D2[0], D2[1], D3[0], D3[1]])
     
     # Append LE position if optimizing (for n=2 backward compatibility)
     if optimize_le_position and num_sections >= 2:
@@ -998,168 +912,8 @@ def _solve_single_section(
     return [ctrl_pts]
 
 
-def _compute_derivative_constraint_coeffs(
-    knots: np.ndarray,
-    n_ctrl: int,
-    degree: int,
-    order: int,
-) -> Tuple[np.ndarray, np.ndarray]:
-    """
-    Compute constraint coefficients for matching k-th derivative at junction.
-    
-    For B-splines with clamped ends, the relationship between derivatives and
-    control points depends on the knot vector. This function computes the correct
-    coefficients for d^k C/du^k at u=0 and u=1.
-    
-    Args:
-        knots: The knot vector
-        n_ctrl: Number of control points
-        degree: Spline degree
-        order: Derivative order (1, 2, or 3)
-        
-    Returns:
-        (coef_end, coef_start) where:
-        - coef_end: coefficients for P[n-k-1], ..., P[n-1] at u=1
-        - coef_start: coefficients for P[0], ..., P[k] at u=0
-    """
-    t = knots
-    p = degree
-    n = n_ctrl
-    
-    if order == 1:
-        # d/du at u=0: coef * (P[1] - P[0])
-        # d/du at u=1: coef * (P[n-1] - P[n-2])
-        denom_start = t[p + 1] - t[1]
-        denom_end = t[n + p - 1] - t[n - 1]
-        
-        coef_start = np.array([-p / denom_start, p / denom_start])
-        coef_end = np.array([-p / denom_end, p / denom_end])
-        
-        return coef_end, coef_start
-        
-    elif order == 2:
-        # For d²/du² we use the recurrence through Q coefficients
-        # At u=0: R_0 = beta*P[0] + (-alpha-beta)*P[1] + alpha*P[2]
-        # At u=1: R_{n-3} = delta*P[-3] + (-gamma-delta)*P[-2] + gamma*P[-1]
-        
-        # Start (u=0) coefficients
-        denom_Q0 = t[p + 1] - t[1]
-        denom_Q1 = t[p + 2] - t[2]
-        denom_R0 = t[p + 1] - t[2]
-        
-        alpha = (p - 1) * p / (denom_R0 * denom_Q1)
-        beta = (p - 1) * p / (denom_R0 * denom_Q0)
-        
-        coef_start = np.array([beta, -alpha - beta, alpha])
-        
-        # End (u=1) coefficients
-        denom_Qnm2 = t[n + p - 1] - t[n - 1]
-        denom_Qnm3 = t[n + p - 2] - t[n - 2]
-        denom_Rnm3 = t[n + p - 1] - t[n - 1]
-        
-        gamma = (p - 1) * p / (denom_Rnm3 * denom_Qnm2)
-        delta = (p - 1) * p / (denom_Rnm3 * denom_Qnm3)
-        
-        coef_end = np.array([delta, -gamma - delta, gamma])
-        
-        return coef_end, coef_start
-        
-    elif order == 3:
-        # For d³/du³ we extend the recurrence one more level
-        # This requires computing S coefficients from R coefficients
-        # S_i = (p-2) * (R_{i+1} - R_i) / (t_{i+p+1} - t_{i+3})
-        
-        # For simplicity, we compute this numerically by evaluating
-        # the constraint that makes d³ equal at the junction
-        
-        # At u=0, d³ depends on P[0], P[1], P[2], P[3]
-        # At u=1, d³ depends on P[n-4], P[n-3], P[n-2], P[n-1]
-        
-        # We need to derive the coefficients through the recurrence:
-        # R_i depends on Q_{i+1}, Q_i
-        # S_i depends on R_{i+1}, R_i
-        
-        # Start (u=0):
-        denom_Q0 = t[p + 1] - t[1]
-        denom_Q1 = t[p + 2] - t[2]
-        denom_Q2 = t[p + 3] - t[3]
-        denom_R0 = t[p + 1] - t[2]
-        denom_R1 = t[p + 2] - t[3]
-        denom_S0 = t[p + 1] - t[3]
-        
-        # Q_i = p / denom_Qi * DP_i
-        cQ0 = p / denom_Q0
-        cQ1 = p / denom_Q1
-        cQ2 = p / denom_Q2
-        
-        # R_0 = (p-1)/denom_R0 * (Q_1 - Q_0) = (p-1)/denom_R0 * (cQ1*DP_1 - cQ0*DP_0)
-        # R_1 = (p-1)/denom_R1 * (Q_2 - Q_1) = (p-1)/denom_R1 * (cQ2*DP_2 - cQ1*DP_1)
-        cR0_dp0 = -(p - 1) / denom_R0 * cQ0
-        cR0_dp1 = (p - 1) / denom_R0 * cQ1
-        cR1_dp1 = -(p - 1) / denom_R1 * cQ1
-        cR1_dp2 = (p - 1) / denom_R1 * cQ2
-        
-        # S_0 = (p-2)/denom_S0 * (R_1 - R_0)
-        # S_0 = (p-2)/denom_S0 * (cR1_dp1*DP_1 + cR1_dp2*DP_2 - cR0_dp0*DP_0 - cR0_dp1*DP_1)
-        #     = (p-2)/denom_S0 * (-cR0_dp0*DP_0 + (cR1_dp1 - cR0_dp1)*DP_1 + cR1_dp2*DP_2)
-        
-        scale_S0 = (p - 2) / denom_S0
-        cS0_dp0 = scale_S0 * (-cR0_dp0)
-        cS0_dp1 = scale_S0 * (cR1_dp1 - cR0_dp1)
-        cS0_dp2 = scale_S0 * cR1_dp2
-        
-        # Now convert from DP coefficients to P coefficients
-        # DP_0 = P_1 - P_0, DP_1 = P_2 - P_1, DP_2 = P_3 - P_2
-        # S_0 = cS0_dp0*(P_1-P_0) + cS0_dp1*(P_2-P_1) + cS0_dp2*(P_3-P_2)
-        #     = -cS0_dp0*P_0 + (cS0_dp0 - cS0_dp1)*P_1 + (cS0_dp1 - cS0_dp2)*P_2 + cS0_dp2*P_3
-        
-        coef_start = np.array([
-            -cS0_dp0,
-            cS0_dp0 - cS0_dp1,
-            cS0_dp1 - cS0_dp2,
-            cS0_dp2
-        ])
-        
-        # End (u=1):
-        denom_Qnm2 = t[n + p - 1] - t[n - 1]
-        denom_Qnm3 = t[n + p - 2] - t[n - 2]
-        denom_Qnm4 = t[n + p - 3] - t[n - 3]
-        denom_Rnm3 = t[n + p - 1] - t[n - 1]
-        denom_Rnm4 = t[n + p - 2] - t[n - 2]
-        denom_Snm4 = t[n + p - 1] - t[n - 1]
-        
-        cQnm2 = p / denom_Qnm2
-        cQnm3 = p / denom_Qnm3
-        cQnm4 = p / denom_Qnm4
-        
-        # R_{n-3} = (p-1)/denom_Rnm3 * (Q_{n-2} - Q_{n-3})
-        # R_{n-4} = (p-1)/denom_Rnm4 * (Q_{n-3} - Q_{n-4})
-        cRnm3_dpnm2 = (p - 1) / denom_Rnm3 * cQnm2
-        cRnm3_dpnm3 = -(p - 1) / denom_Rnm3 * cQnm3
-        cRnm4_dpnm3 = (p - 1) / denom_Rnm4 * cQnm3
-        cRnm4_dpnm4 = -(p - 1) / denom_Rnm4 * cQnm4
-        
-        # S_{n-4} = (p-2)/denom_Snm4 * (R_{n-3} - R_{n-4})
-        scale_Snm4 = (p - 2) / denom_Snm4
-        cSnm4_dpnm4 = scale_Snm4 * (-cRnm4_dpnm4)
-        cSnm4_dpnm3 = scale_Snm4 * (cRnm3_dpnm3 - cRnm4_dpnm3)
-        cSnm4_dpnm2 = scale_Snm4 * cRnm3_dpnm2
-        
-        # Convert to P coefficients
-        # DP_{n-4} = P[-3] - P[-4], DP_{n-3} = P[-2] - P[-3], DP_{n-2} = P[-1] - P[-2]
-        # S_{n-4} = cSnm4_dpnm4*(P[-3]-P[-4]) + cSnm4_dpnm3*(P[-2]-P[-3]) + cSnm4_dpnm2*(P[-1]-P[-2])
-        
-        coef_end = np.array([
-            -cSnm4_dpnm4,
-            cSnm4_dpnm4 - cSnm4_dpnm3,
-            cSnm4_dpnm3 - cSnm4_dpnm2,
-            cSnm4_dpnm2
-        ])
-        
-        return coef_end, coef_start
-        
-    else:
-        raise ValueError(f"Derivative order {order} not supported (must be 1, 2, or 3)")
+# Use shared implementation from constraints module
+_compute_derivative_constraint_coeffs = compute_derivative_constraint_coeffs
 
 
 def _compute_junction_cps_from_derivatives(
@@ -1326,22 +1080,10 @@ def _solve_coupled_sections_lsq(
     """
     Solve all sections as a coupled system with continuity constraints.
     
-    Supports both parametric (C^n) and geometric (G^n) continuity:
-    - Parametric: exact derivative matching (d^k/du^k equal on both sides)
-    - Geometric: shape properties match (tangent direction, curvature, etc.)
-    
-    For G1:
-    - Parametric: d¹C/du¹ matches exactly on both sides
-    - Geometric: tangent direction matches, magnitudes can differ
-      Implemented via two-pass method:
-      1. Solve with parametric C1 to get initial fit
-      2. Compute optimal λ ratio from residual analysis  
-      3. Re-solve with scaled constraint d1_after = λ * d1_before
-    
-    For G2/G3:
-    - Parametric: d²C/du², d³C/du³ match exactly
-    - Geometric: curvature/curvature-rate match (requires nonlinear constraints,
-      so we use parametric internally and note the approximation)
+    Uses parametric (C^n) continuity where exact derivative matching is enforced:
+    - C1: d¹C/du¹ matches exactly on both sides
+    - C2: d²C/du² matches exactly on both sides
+    - C3: d³C/du³ matches exactly on both sides
     
     Args:
         section_data: Precomputed basis matrices and data for each section
@@ -1355,13 +1097,7 @@ def _solve_coupled_sections_lsq(
     degree = config.degree
     n_ctrl = config.num_control_points
     mode = config.continuity
-    cont_type = config.continuity_type
-    is_parametric = (cont_type == ContinuityType.PARAMETRIC)
     num_sections = len(sections)
-    
-    # For G1 geometric, use two-pass approach with λ scaling
-    use_lambda_scaling = (mode == ContinuityMode.G1 and not is_parametric)
-    lambda_values = [1.0] * (num_sections - 1)  # Default to parametric (λ=1)
     
     # Total unknowns: n_ctrl per section
     total_ctrl = n_ctrl * num_sections
@@ -1429,44 +1165,30 @@ def _solve_coupled_sections_lsq(
         # =====================================================================
         # TANGENT CONTINUITY (G1+)
         # =====================================================================
-        # For PARAMETRIC (C1): exact derivative matching - d¹C/du¹ equal
-        # For GEOMETRIC (G1): tangent direction only - magnitudes can differ
-        #
-        # The geometric approach uses perpendicular constraints to enforce
-        # tangent direction without constraining magnitude, allowing different
-        # parameterization speeds on each side of the junction.
+        # Parametric (C1): exact derivative matching - d¹C/du¹ equal on both sides
         # =====================================================================
         
         if mode in (ContinuityMode.G1, ContinuityMode.G2, ContinuityMode.G3):
             idx_nm1_j = ctrl_offset_j + n_ctrl - 2
             idx_1_j1 = ctrl_offset_j1 + 1
             
-            if is_parametric or mode in (ContinuityMode.G2, ContinuityMode.G3):
-                # Parametric C1: exact derivative matching
-                # For G2/G3 geometric: we need C1 as a base (curvature matching 
-                # requires tangent vectors to be equal, not just direction)
-                coef_end_c1, coef_start_c1 = _compute_derivative_constraint_coeffs(
-                    knots, n_ctrl, degree, order=1
-                )
-                row = np.zeros(total_ctrl)
-                row[idx_nm1_j] = coef_end_c1[0]  # P[-2] coef
-                row[idx_end_j] = coef_end_c1[1]   # P[-1] coef
-                row[idx_start_j1] = -coef_start_c1[0]  # -P[0] coef
-                row[idx_1_j1] = -coef_start_c1[1]      # -P[1] coef
-                C_rows.append(row)
-                c_x.append(0.0)
-                c_y.append(0.0)
-            # else: Geometric G1 uses perpendicular constraint (handled below in combined system)
+            # Parametric C1: exact derivative matching
+            coef_end_c1, coef_start_c1 = _compute_derivative_constraint_coeffs(
+                knots, n_ctrl, degree, order=1
+            )
+            row = np.zeros(total_ctrl)
+            row[idx_nm1_j] = coef_end_c1[0]  # P[-2] coef
+            row[idx_end_j] = coef_end_c1[1]   # P[-1] coef
+            row[idx_start_j1] = -coef_start_c1[0]  # -P[0] coef
+            row[idx_1_j1] = -coef_start_c1[1]      # -P[1] coef
+            C_rows.append(row)
+            c_x.append(0.0)
+            c_y.append(0.0)
         
         # =====================================================================
         # CURVATURE CONTINUITY (G2+) 
         # =====================================================================
-        # For PARAMETRIC (C2): d²C/du² matches exactly on both sides
-        # For GEOMETRIC (G2): κ₁ = κ₂ (curvature values match)
-        #
-        # True geometric G2 (curvature matching) is nonlinear. However, with C1
-        # already enforced (tangent vectors equal), C2 implies curvature matching
-        # up to sign. This is a good approximation for smooth airfoil curves.
+        # Parametric (C2): d²C/du² matches exactly on both sides
         # =====================================================================
         
         if mode in (ContinuityMode.G2, ContinuityMode.G3):
@@ -1514,167 +1236,6 @@ def _solve_coupled_sections_lsq(
                 C_rows.append(row)
                 c_x.append(0.0)
                 c_y.append(0.0)
-    
-    # ========================================================================
-    # For G1 GEOMETRIC, use two-pass approach with λ scaling.
-    # Constraint: d1_after = λ * d1_before (tangent directions equal, magnitudes scaled)
-    # Pass 1: λ=1 (parametric) to get initial solution
-    # Pass 2: Compute optimal λ and re-solve
-    # ========================================================================
-    
-    if use_lambda_scaling:
-        # First, do a parametric solve (λ=1) using the standard separate x/y system
-        C = np.array(C_rows) if C_rows else np.zeros((0, total_ctrl))
-        c_x_arr = np.array(c_x) if c_x else np.array([])
-        c_y_arr = np.array(c_y) if c_y else np.array([])
-        n_c = len(C_rows)
-        
-        # Add C1 constraint for first pass (λ=1)
-        C_rows_pass1 = list(C_rows)
-        c_x_pass1 = list(c_x)
-        c_y_pass1 = list(c_y)
-        
-        coef_end_c1, coef_start_c1 = _compute_derivative_constraint_coeffs(
-            knots, n_ctrl, degree, order=1
-        )
-        
-        for j in range(num_sections - 1):
-            ctrl_offset_j = j * n_ctrl
-            ctrl_offset_j1 = (j + 1) * n_ctrl
-            idx_end_j = ctrl_offset_j + n_ctrl - 1
-            idx_nm1_j = ctrl_offset_j + n_ctrl - 2
-            idx_start_j1 = ctrl_offset_j1
-            idx_1_j1 = ctrl_offset_j1 + 1
-            
-            row = np.zeros(total_ctrl)
-            row[idx_nm1_j] = coef_end_c1[0]
-            row[idx_end_j] = coef_end_c1[1]
-            row[idx_start_j1] = -coef_start_c1[0]
-            row[idx_1_j1] = -coef_start_c1[1]
-            C_rows_pass1.append(row)
-            c_x_pass1.append(0.0)
-            c_y_pass1.append(0.0)
-        
-        # Solve pass 1
-        C1 = np.array(C_rows_pass1)
-        c_x1 = np.array(c_x_pass1)
-        c_y1 = np.array(c_y_pass1)
-        n_c1 = len(C_rows_pass1)
-        
-        NtN = N_full.T @ N_full + 1e-10 * np.eye(total_ctrl)
-        KKT1 = np.zeros((total_ctrl + n_c1, total_ctrl + n_c1))
-        KKT1[:total_ctrl, :total_ctrl] = NtN
-        KKT1[:total_ctrl, total_ctrl:] = C1.T
-        KKT1[total_ctrl:, :total_ctrl] = C1
-        
-        rhs_x1 = np.concatenate([N_full.T @ all_pts[:, 0], c_x1])
-        rhs_y1 = np.concatenate([N_full.T @ all_pts[:, 1], c_y1])
-        
-        sol_x1 = solve(KKT1, rhs_x1)
-        sol_y1 = solve(KKT1, rhs_y1)
-        
-        # Compute optimal λ for each junction from the natural fit
-        # If we let upper/lower fit separately near LE, what derivative magnitudes 
-        # would they have? The ratio gives us λ.
-        # 
-        # For now, use a simpler approach: compute what λ would minimize residual
-        # by comparing the unconstrained derivatives at the junction.
-        # 
-        # Actually, the cleanest approach is to look at the "pull" from each side.
-        # If the upper surface data wants a larger derivative than the lower,
-        # λ > 1 lets the lower have a smaller derivative.
-        
-        # Compute derivatives from pass1 solution
-        for j in range(num_sections - 1):
-            ctrl_offset_j = j * n_ctrl
-            ctrl_offset_j1 = (j + 1) * n_ctrl
-            idx_end_j = ctrl_offset_j + n_ctrl - 1
-            idx_nm1_j = ctrl_offset_j + n_ctrl - 2
-            idx_start_j1 = ctrl_offset_j1
-            idx_1_j1 = ctrl_offset_j1 + 1
-            
-            # Derivative of section j at end
-            d1_before_x = coef_end_c1[0] * sol_x1[idx_nm1_j] + coef_end_c1[1] * sol_x1[idx_end_j]
-            d1_before_y = coef_end_c1[0] * sol_y1[idx_nm1_j] + coef_end_c1[1] * sol_y1[idx_end_j]
-            
-            # Derivative of section j+1 at start  
-            d1_after_x = coef_start_c1[0] * sol_x1[idx_start_j1] + coef_start_c1[1] * sol_x1[idx_1_j1]
-            d1_after_y = coef_start_c1[0] * sol_y1[idx_start_j1] + coef_start_c1[1] * sol_y1[idx_1_j1]
-            
-            d1_before = np.array([d1_before_x, d1_before_y])
-            d1_after = np.array([d1_after_x, d1_after_y])
-            
-            # With C1 constraint, these are already equal. To find optimal λ,
-            # we need to see what unconstrained fit would give us.
-            # Approximate: use data point tangents as proxy for desired derivatives
-            t_before = np.array(sections[j][-1]) - np.array(sections[j][-2])
-            t_after = np.array(sections[j+1][1]) - np.array(sections[j+1][0])
-            
-            norm_before = np.linalg.norm(t_before)
-            norm_after = np.linalg.norm(t_after)
-            
-            if norm_before > 1e-10 and norm_after > 1e-10:
-                # λ = |d1_after| / |d1_before| such that directions match
-                # Use data point tangent ratio as proxy
-                lambda_values[j] = norm_after / norm_before
-            else:
-                lambda_values[j] = 1.0
-            
-            # Clamp to reasonable range
-            lambda_values[j] = max(0.5, min(2.0, lambda_values[j]))
-        
-        # Pass 2: Solve with scaled constraint d1_after = λ * d1_before
-        C_rows_pass2 = list(C_rows)
-        c_x_pass2 = list(c_x)
-        c_y_pass2 = list(c_y)
-        
-        for j in range(num_sections - 1):
-            lam = lambda_values[j]
-            ctrl_offset_j = j * n_ctrl
-            ctrl_offset_j1 = (j + 1) * n_ctrl
-            idx_end_j = ctrl_offset_j + n_ctrl - 1
-            idx_nm1_j = ctrl_offset_j + n_ctrl - 2
-            idx_start_j1 = ctrl_offset_j1
-            idx_1_j1 = ctrl_offset_j1 + 1
-            
-            # Constraint: coef_start * P_after = λ * coef_end * P_before
-            # => λ * coef_end * P_before - coef_start * P_after = 0
-            row = np.zeros(total_ctrl)
-            row[idx_nm1_j] = lam * coef_end_c1[0]
-            row[idx_end_j] = lam * coef_end_c1[1]
-            row[idx_start_j1] = -coef_start_c1[0]
-            row[idx_1_j1] = -coef_start_c1[1]
-            C_rows_pass2.append(row)
-            c_x_pass2.append(0.0)
-            c_y_pass2.append(0.0)
-        
-        # Solve pass 2
-        C2 = np.array(C_rows_pass2)
-        c_x2 = np.array(c_x_pass2)
-        c_y2 = np.array(c_y_pass2)
-        n_c2 = len(C_rows_pass2)
-        
-        KKT2 = np.zeros((total_ctrl + n_c2, total_ctrl + n_c2))
-        KKT2[:total_ctrl, :total_ctrl] = NtN
-        KKT2[:total_ctrl, total_ctrl:] = C2.T
-        KKT2[total_ctrl:, :total_ctrl] = C2
-        
-        rhs_x2 = np.concatenate([N_full.T @ all_pts[:, 0], c_x2])
-        rhs_y2 = np.concatenate([N_full.T @ all_pts[:, 1], c_y2])
-        
-        sol_x = solve(KKT2, rhs_x2)
-        sol_y = solve(KKT2, rhs_y2)
-        
-        # Extract control points per section
-        section_control_points = []
-        for section_idx in range(num_sections):
-            ctrl_offset = section_idx * n_ctrl
-            ctrl_x = sol_x[ctrl_offset:ctrl_offset + n_ctrl]
-            ctrl_y = sol_y[ctrl_offset:ctrl_offset + n_ctrl]
-            ctrl_pts = [(float(ctrl_x[i]), float(ctrl_y[i])) for i in range(n_ctrl)]
-            section_control_points.append(ctrl_pts)
-        
-        return section_control_points
     
     # Convert to arrays
     C = np.array(C_rows)
@@ -1771,13 +1332,21 @@ def run_optimization(
     # Handle iterative-algebraic methods (with callback support)
     if opt_config.optimizer.is_iterative_algebraic:
         from .optimizers.orthogonal_lsq import OrthogonalLSQOptimizer
+        from .optimizers.varpro_lsq import VarProLSQOptimizer
+        
         if isinstance(optimizer, OrthogonalLSQOptimizer):
             return optimizer.fit(
                 config,
                 opt_config,
                 airfoil,
                 callback=callback,
-                use_local_bounds=orth_lsq_use_local_bounds,
+            )
+        elif isinstance(optimizer, VarProLSQOptimizer):
+            return optimizer.fit(
+                config,
+                opt_config,
+                airfoil,
+                callback=callback,
             )
     
     # Handle pure algebraic methods (no iteration)

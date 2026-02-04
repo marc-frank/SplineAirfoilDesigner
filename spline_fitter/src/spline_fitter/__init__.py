@@ -7,7 +7,7 @@ A professional-grade tool for fitting B-spline curves to airfoil coordinate data
 This package provides:
     - Interactive GUI for airfoil spline fitting with real-time visualization
     - Multiple optimizer backends (Differential Evolution, Basin-hopping, local methods)
-    - Configurable geometric continuity constraints (G0, G1, G2, G3) at the leading edge
+    - Configurable continuity constraints (C0, C1, C2, C3) at the leading edge
     - Fairness regularization for aesthetically pleasing control point distributions
     - Batch processing capabilities for converting entire airfoil libraries
 
@@ -48,7 +48,6 @@ __author__ = "Airfoil Library Project"
 # Core data models
 from .optimization.models import (
     ContinuityMode,
-    ContinuityType,
     OptimizerType,
     ErrorMetric,
     AirfoilData,
@@ -120,7 +119,6 @@ __all__ = [
     "__author__",
     # Data models
     "ContinuityMode",
-    "ContinuityType",
     "OptimizerType", 
     "ErrorMetric",
     "AirfoilData",

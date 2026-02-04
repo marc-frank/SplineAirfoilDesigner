@@ -53,7 +53,6 @@ from ..optimization.models import (
     FairnessWeights,
     FitResult,
     ContinuityMode,
-    ContinuityType,
     OptimizerType,
     ErrorMetric,
     Point2D,
@@ -495,14 +494,6 @@ class SplineFitterWindow(QMainWindow):
         )
         form.addRow("Curve Sections:", self._spin_sections)
         
-        # Continuity type (Parametric vs Geometric)
-        self._combo_cont_type = QComboBox()
-        for idx, cont_type in enumerate(ContinuityType):
-            self._combo_cont_type.addItem(cont_type.display_name, userData=cont_type)
-            self._combo_cont_type.setItemData(idx, cont_type.tooltip, Qt.ItemDataRole.ToolTipRole)
-        self._combo_cont_type.setCurrentIndex(1)  # Geometric default
-        form.addRow("Junction Mode:", self._combo_cont_type)
-        
         # Continuity level (smoothness at junctions)
         self._combo_cont = QComboBox()
         self._combo_cont.addItem("G0 - Position", userData=ContinuityMode.G0)
@@ -686,33 +677,6 @@ class SplineFitterWindow(QMainWindow):
         self._check_sweep.setVisible(True)
         self._lbl_sweep_range.setVisible(True)
         self._sweep_range_widget.setVisible(True)
-        
-        # Continuity type now applies to both optimizer and LSQ methods
-        # LSQ uses two-pass approach for geometric: first parametric, then λ-scaled
-        self._combo_cont_type.setEnabled(True)
-        if is_algebraic:
-            # Update tooltip to explain LSQ geometric behavior
-            cont_type = self._combo_cont_type.currentData()
-            if cont_type and cont_type == ContinuityType.GEOMETRIC:
-                self._combo_cont_type.setToolTip(
-                    "Geometric (G) continuity with LSQ:\n"
-                    "Uses two-pass approach - first parametric solve,\n"
-                    "then re-solve with λ-scaled constraints to allow\n"
-                    "different derivative magnitudes at junction.\n"
-                    "For G2/G3, uses parametric internally (curvature\n"
-                    "matching requires equal tangent vectors)."
-                )
-            else:
-                self._combo_cont_type.setToolTip(
-                    "Parametric (C) continuity: exact derivative matching.\n"
-                    "Both magnitude and direction of derivatives match."
-                )
-        else:
-            # Restore normal tooltip for optimizer methods
-            self._combo_cont_type.setToolTip(
-                self._combo_cont_type.currentData().tooltip 
-                if self._combo_cont_type.currentData() else ""
-            )
     
     def _build_param_opt_group(self) -> QGroupBox:
         """Build the parameterization optimizer settings group."""
@@ -725,8 +689,8 @@ class SplineFitterWindow(QMainWindow):
         # Outer optimizer selection (only bounded optimizers - t must stay in [0,1])
         self._combo_param_opt_outer = QComboBox()
         for idx, opt_type in enumerate(OptimizerType):
-            # Exclude param-opt itself, algebraic methods, and unbounded optimizers
-            if opt_type.is_param_optimizer or opt_type.is_algebraic:
+            # Exclude param-opt itself, algebraic methods (including iterative), and unbounded optimizers
+            if opt_type.is_param_optimizer or opt_type.is_algebraic or opt_type.is_iterative_algebraic:
                 continue
             # Check if optimizer supports bounds (required for t in [0,1])
             try:
@@ -1026,7 +990,6 @@ class SplineFitterWindow(QMainWindow):
             num_control_points=self._spin_ctrl.value(),
             num_sections=self._spin_sections.value(),
             continuity=self._combo_cont.currentData(),
-            continuity_type=self._combo_cont_type.currentData(),
             bbox_scale=self._spin_bbox.value(),
         )
     
@@ -1552,10 +1515,6 @@ class SplineFitterWindow(QMainWindow):
                     if self._combo_cont.itemData(i) == cfg.continuity:
                         self._combo_cont.setCurrentIndex(i)
                         break
-                for i in range(self._combo_cont_type.count()):
-                    if self._combo_cont_type.itemData(i) == cfg.continuity_type:
-                        self._combo_cont_type.setCurrentIndex(i)
-                        break
                 
                 # Restore loss history
                 self._loss_x_iters = [r.iteration_number for r in last_run.loss_history]
@@ -1714,8 +1673,7 @@ class SplineFitterWindow(QMainWindow):
         if (ec.degree != spline_config.degree or
             ec.num_control_points != spline_config.num_control_points or
             ec.num_sections != spline_config.num_sections or
-            ec.continuity != spline_config.continuity or
-            ec.continuity_type != spline_config.continuity_type):
+            ec.continuity != spline_config.continuity):
             return False
         
         # Compare optimization config
@@ -1772,7 +1730,7 @@ class SplineFitterWindow(QMainWindow):
             cfg = run.spline_config
             degree_key = f"Degree {cfg.degree}"
             sections_key = f"{cfg.num_sections} section{'s' if cfg.num_sections > 1 else ''}"
-            cont_key = f"{cfg.continuity.name} ({cfg.continuity_type.name[0]})"
+            cont_key = f"{cfg.continuity.name}"
             tree_data[opt_name][degree_key][sections_key][cont_key].append(run)
         
         # Build tree items
@@ -1875,11 +1833,6 @@ class SplineFitterWindow(QMainWindow):
                 self._combo_cont.setCurrentIndex(i)
                 break
         
-        for i in range(self._combo_cont_type.count()):
-            if self._combo_cont_type.itemData(i) == cfg.continuity_type:
-                self._combo_cont_type.setCurrentIndex(i)
-                break
-        
         for i in range(self._combo_opt.count()):
             if self._combo_opt.itemData(i) == opt.optimizer:
                 self._combo_opt.setCurrentIndex(i)
@@ -1896,7 +1849,7 @@ class SplineFitterWindow(QMainWindow):
         details = (
             f"<b>{opt.optimizer.display_name}</b><br>"
             f"Degree: {cfg.degree}, Ctrl pts: {cfg.num_control_points}<br>"
-            f"Continuity: {cfg.continuity.name} ({cfg.continuity_type.name})<br>"
+            f"Continuity: {cfg.continuity.name}<br>"
             f"Metric: {opt.metric.display_name}<br>"
             f"<br>"
             f"<b>Result:</b><br>"
@@ -1938,8 +1891,7 @@ class SplineFitterWindow(QMainWindow):
             if (run.optimization_config.optimizer == selected_run.optimization_config.optimizer and
                 run.spline_config.degree == selected_run.spline_config.degree and
                 run.spline_config.num_sections == selected_run.spline_config.num_sections and
-                run.spline_config.continuity == selected_run.spline_config.continuity and
-                run.spline_config.continuity_type == selected_run.spline_config.continuity_type):
+                run.spline_config.continuity == selected_run.spline_config.continuity):
                 siblings.append(run)
         
         if len(siblings) > 1:
@@ -2220,10 +2172,9 @@ class SplineFitterWindow(QMainWindow):
         # Show setup message
         n_ctrl = config.num_control_points
         degree = config.degree
-        # Format continuity as "C1" or "G1" based on type
-        cont_prefix = "C" if config.continuity_type == ContinuityType.PARAMETRIC else "G"
+        # Format continuity as "C1", "C2" etc. (parametric continuity)
         cont_level = config.continuity.name[1]  # Extract the number from "G0", "G1", etc.
-        mode = f"{cont_prefix}{cont_level}"
+        mode = f"C{cont_level}"
         self.statusBar().showMessage(
             f"Preparing {n_ctrl} control points, degree {degree}, {mode} continuity..."
         )
@@ -2422,9 +2373,8 @@ class SplineFitterWindow(QMainWindow):
                 self._set_loss_curve_data()
             
             # Save log
-            cont_prefix = "C" if config.continuity_type == ContinuityType.PARAMETRIC else "G"
             cont_level = config.continuity.name[1]
-            extra_info = f"mode={cont_prefix}{cont_level}, degree={config.degree}"
+            extra_info = f"mode=C{cont_level}, degree={config.degree}"
             log_path = error_logger.save(
                 optimizer_key=opt_config.optimizer.value,
                 extra_info=extra_info,
