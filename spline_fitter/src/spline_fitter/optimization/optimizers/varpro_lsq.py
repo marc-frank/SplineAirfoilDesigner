@@ -230,11 +230,76 @@ class VarProConfig:
     max_iterations: int = 1000  # High default - let user control via opt_config
     tol_param: float = 1e-14    # Very strict - effectively disabled
     tol_residual: float = 1e-12 # Very strict - effectively disabled
-    footpoint_iters: int = 5    # 5 Newton iterations per outer iteration
+    footpoint_iters: int = 3    # 3 Newton iterations per outer iteration (typically sufficient)
     regularization: float = 1e-12
     anderson_depth: int = 5     # Anderson acceleration history size (m)
     anderson_beta: float = 1.0  # Mixing parameter for accelerated update
     relaxation: float = 1.8     # Over-relaxation factor (optimal ~1.8 for most problems)
+
+
+# =============================================================================
+# Spline Cache for Reusing BSpline Objects
+# =============================================================================
+
+class _SplineCache:
+    """
+    Cache for reusing BSpline objects to avoid recreation overhead.
+    
+    Instead of creating new BSpline objects each iteration, we update
+    the coefficients of existing objects. This saves allocation and
+    initialization costs.
+    """
+    
+    __slots__ = ('_splines_x', '_splines_y', '_knots', '_degree')
+    
+    def __init__(self, knots: np.ndarray, degree: int, num_sections: int):
+        """
+        Initialize the cache.
+        
+        Args:
+            knots: Knot vector (same for all sections)
+            degree: Spline degree
+            num_sections: Number of sections to cache
+        """
+        self._knots = knots
+        self._degree = degree
+        self._splines_x: List[Optional[ScipyBSpline]] = [None] * num_sections
+        self._splines_y: List[Optional[ScipyBSpline]] = [None] * num_sections
+    
+    def get_splines(
+        self,
+        section_idx: int,
+        ctrl_pts: np.ndarray,
+    ) -> Tuple[ScipyBSpline, ScipyBSpline]:
+        """
+        Get or create spline objects for a section, updating coefficients.
+        
+        Args:
+            section_idx: Index of the section
+            ctrl_pts: Control points, shape (n_ctrl, 2)
+            
+        Returns:
+            Tuple of (spline_x, spline_y) BSpline objects
+        """
+        spline_x = self._splines_x[section_idx]
+        spline_y = self._splines_y[section_idx]
+        
+        if spline_x is None:
+            # First time: create new splines
+            spline_x = ScipyBSpline(
+                self._knots, ctrl_pts[:, 0], self._degree, extrapolate=False
+            )
+            spline_y = ScipyBSpline(
+                self._knots, ctrl_pts[:, 1], self._degree, extrapolate=False
+            )
+            self._splines_x[section_idx] = spline_x
+            self._splines_y[section_idx] = spline_y
+        else:
+            # Update coefficients in place
+            spline_x.c[:] = ctrl_pts[:, 0]
+            spline_y.c[:] = ctrl_pts[:, 1]
+        
+        return spline_x, spline_y
 
 
 # =============================================================================
@@ -687,6 +752,9 @@ class VarProLSQOptimizer(AlgebraicOptimizer):
         g_history: List[np.ndarray] = []  # History of g(x) = fixed-point iteration result
         aa_restarts = 0  # Counter for debugging
         
+        # Create spline cache to reuse BSpline objects
+        spline_cache = _SplineCache(knots, degree, num_sections)
+        
         for iteration in range(max_iters):
             increment_evaluation()
             
@@ -741,10 +809,14 @@ class VarProLSQOptimizer(AlgebraicOptimizer):
                 ctrl_pts = section_ctrl_pts_arrays[sec_idx]
                 t_current = t_params[sec_idx]
                 
-                # Newton foot-point projection
-                t_projected, distances = footpoint_update_for_section(
-                    t_current, data, ctrl_pts, knots, degree,
-                    max_iter=cfg.footpoint_iters, tol=cfg.tol_param
+                # Get cached splines with updated coefficients
+                spline_x, spline_y = spline_cache.get_splines(sec_idx, ctrl_pts)
+                
+                # Newton foot-point projection using cached splines
+                t_projected, distances = iterative_footpoint_projection(
+                    t_current, data, spline_x, spline_y,
+                    max_iter=cfg.footpoint_iters, tol=cfg.tol_param,
+                    use_second_derivative=True
                 )
                 
                 # Apply over-relaxation: t_new = t_old + omega * (t_projected - t_old)
@@ -855,6 +927,12 @@ class VarProLSQOptimizer(AlgebraicOptimizer):
             if max_t_change < cfg.tol_param:
                 converged = True
                 convergence_reason = "parameter_tolerance"
+                break
+            
+            # Early exit when t-values have stabilized (iteration > 5 avoids premature exit)
+            if max_t_change < 1e-8 and iteration > 5:
+                converged = True
+                convergence_reason = "t_change_stabilized"
                 break
             
             prev_error = current_error
