@@ -97,6 +97,120 @@ class VarProState:
     iteration: int
 
 
+# =============================================================================
+# Anderson Acceleration
+# =============================================================================
+
+def _flatten_t_params(t_params: List[np.ndarray]) -> np.ndarray:
+    """
+    Flatten a list of per-section t-value arrays into a single vector.
+    
+    Args:
+        t_params: List of t-value arrays, one per section
+        
+    Returns:
+        Flattened vector containing all t-values
+    """
+    return np.concatenate(t_params)
+
+
+def _unflatten_t_params(flat_t: np.ndarray, section_sizes: List[int]) -> List[np.ndarray]:
+    """
+    Unflatten a vector of t-values back into per-section arrays.
+    
+    Args:
+        flat_t: Flattened t-value vector
+        section_sizes: Number of points per section
+        
+    Returns:
+        List of t-value arrays, one per section
+    """
+    t_params = []
+    offset = 0
+    for size in section_sizes:
+        t_params.append(flat_t[offset:offset + size])
+        offset += size
+    return t_params
+
+
+def _anderson_acceleration(
+    x_history: List[np.ndarray],
+    g_history: List[np.ndarray],
+    beta: float = 1.0,
+) -> Tuple[np.ndarray, bool]:
+    """
+    Compute Anderson-accelerated iterate using the simplified Type-II formulation.
+    
+    This uses the more numerically stable approach where we:
+    1. Form the residual difference matrix ΔR = [r_k - r_{k-1}, ..., r_k - r_{k-m+1}]
+    2. Solve min_γ ||r_k - ΔR @ γ||² (unconstrained least-squares)
+    3. Apply the same γ weights to the iterate differences
+    4. Compute: x_{k+1} = g_k - Σ γ_j (g_{k-j+1} - g_{k-j})
+    
+    This avoids the constraint sum(α) = 1 and is the standard formulation
+    used in computational chemistry (DIIS) and electronic structure.
+    
+    Args:
+        x_history: List of previous iterates [x_{k-m+1}, ..., x_k]
+        g_history: List of g(x) values [g(x_{k-m+1}), ..., g(x_k)]
+        beta: Mixing parameter (1.0 = full acceleration, < 1.0 for damping)
+        
+    Returns:
+        Tuple of (accelerated_iterate, success_flag)
+        success_flag is False if acceleration should be restarted
+    """
+    m = len(x_history)
+    if m < 2:
+        return g_history[-1], True
+    
+    # Compute residuals: r_i = g(x_i) - x_i
+    residuals = [g_history[i] - x_history[i] for i in range(m)]
+    r_k = residuals[-1]
+    
+    # Form matrix of residual differences: ΔR[:, j] = r_k - r_j
+    # This has m-1 columns
+    n_cols = m - 1
+    delta_R = np.column_stack([residuals[-1] - residuals[j] for j in range(n_cols)])
+    
+    # Solve min_γ ||r_k - ΔR @ γ||² via normal equations
+    # This finds γ such that r_k ≈ ΔR @ γ, minimizing the residual
+    RtR = delta_R.T @ delta_R
+    Rtr = delta_R.T @ r_k
+    
+    # Regularize for stability (important for near-singular cases)
+    trace_RtR = np.trace(RtR)
+    reg = 1e-8 * (trace_RtR / n_cols if trace_RtR > 0 else 1.0)
+    RtR += reg * np.eye(n_cols)
+    
+    try:
+        gamma = np.linalg.solve(RtR, Rtr)
+    except np.linalg.LinAlgError:
+        return g_history[-1], False
+    
+    # Check for numerical issues
+    if np.any(~np.isfinite(gamma)) or np.max(np.abs(gamma)) > 1e4:
+        return g_history[-1], False
+    
+    # Compute accelerated iterate: x_{k+1} = g_k - Σ γ_j (g_{k-j+1} - g_{k-j})
+    # This can be rewritten as: x_{k+1} = g_k - ΔG @ γ where ΔG has same structure as ΔR
+    delta_G = np.column_stack([g_history[-1] - g_history[j] for j in range(n_cols)])
+    x_accel = g_history[-1] - delta_G @ gamma
+    
+    # Apply mixing/damping parameter
+    if beta < 1.0:
+        x_accel = (1.0 - beta) * g_history[-1] + beta * x_accel
+    
+    # Safeguard: check if step is reasonable
+    accel_step = np.linalg.norm(x_accel - x_history[-1])
+    typical_step = np.linalg.norm(r_k)
+    
+    # Allow somewhat aggressive steps but reject clearly unstable ones
+    if typical_step > 1e-15 and accel_step > 100.0 * typical_step:
+        return g_history[-1], False
+    
+    return x_accel, True
+
+
 @dataclass 
 class VarProConfig:
     """
@@ -108,12 +222,18 @@ class VarProConfig:
         tol_residual: Convergence tolerance on relative residual change (set very small to disable)
         footpoint_iters: Newton iterations for foot-point projection per outer iter
         regularization: Tikhonov regularization for basis matrix
+        anderson_depth: History size for Anderson acceleration (0 to disable)
+        anderson_beta: Mixing parameter for Anderson update (0 < beta <= 1)
+        relaxation: Over-relaxation factor for t-update (1.0 = standard, >1.0 = accelerated)
     """
     max_iterations: int = 1000  # High default - let user control via opt_config
     tol_param: float = 1e-14    # Very strict - effectively disabled
     tol_residual: float = 1e-12 # Very strict - effectively disabled
     footpoint_iters: int = 5    # 5 Newton iterations per outer iteration
     regularization: float = 1e-12
+    anderson_depth: int = 5     # Anderson acceleration history size (m)
+    anderson_beta: float = 1.0  # Mixing parameter for accelerated update
+    relaxation: float = 1.8     # Over-relaxation factor (optimal ~1.8 for most problems)
 
 
 # =============================================================================
@@ -550,6 +670,13 @@ class VarProLSQOptimizer(AlgebraicOptimizer):
         converged = False
         convergence_reason = "max_iterations"
         
+        # Anderson acceleration state
+        anderson_m = cfg.anderson_depth
+        section_sizes = [len(sec) for sec in sections]  # For flatten/unflatten
+        x_history: List[np.ndarray] = []  # History of t-value vectors
+        g_history: List[np.ndarray] = []  # History of g(x) = fixed-point iteration result
+        aa_restarts = 0  # Counter for debugging
+        
         for iteration in range(max_iters):
             increment_evaluation()
             
@@ -605,10 +732,19 @@ class VarProLSQOptimizer(AlgebraicOptimizer):
                 t_current = t_params[sec_idx]
                 
                 # Newton foot-point projection
-                new_t, distances = footpoint_update_for_section(
+                t_projected, distances = footpoint_update_for_section(
                     t_current, data, ctrl_pts, knots, degree,
                     max_iter=cfg.footpoint_iters, tol=cfg.tol_param
                 )
+                
+                # Apply over-relaxation: t_new = t_old + omega * (t_projected - t_old)
+                # omega > 1 takes larger steps, accelerating convergence
+                if cfg.relaxation != 1.0:
+                    delta_t = t_projected - t_current
+                    new_t = t_current + cfg.relaxation * delta_t
+                    new_t = np.clip(new_t, 0.0, 1.0)  # Keep in valid range
+                else:
+                    new_t = t_projected
                 
                 new_t_params.append(new_t)
                 total_dist_sq += np.sum(distances ** 2)
@@ -617,14 +753,51 @@ class VarProLSQOptimizer(AlgebraicOptimizer):
             # Compute current RMS error
             current_error = math.sqrt(total_dist_sq / total_pts) if total_pts > 0 else float('inf')
             
-            # Compute max t-change for convergence check
+            # Compute max t-change for convergence check (before acceleration)
             max_t_change = max(
                 np.max(np.abs(new_t_params[i] - t_params[i]))
                 for i in range(num_sections)
             )
             
-            # Update t-values
-            t_params = new_t_params
+            # ================================================================
+            # ANDERSON ACCELERATION
+            # ================================================================
+            if anderson_m > 0:
+                # Flatten current and new t-params
+                x_k = _flatten_t_params(t_params)
+                g_k = _flatten_t_params(new_t_params)
+                
+                # Add to history
+                x_history.append(x_k)
+                g_history.append(g_k)
+                
+                # Keep only the last m entries
+                if len(x_history) > anderson_m:
+                    x_history.pop(0)
+                    g_history.pop(0)
+                
+                # Compute accelerated iterate if we have enough history
+                if len(x_history) >= 2:
+                    x_accel, success = _anderson_acceleration(
+                        x_history, g_history, beta=cfg.anderson_beta
+                    )
+                    if not success:
+                        # Restart: clear history and use standard update
+                        x_history.clear()
+                        g_history.clear()
+                        t_params = new_t_params
+                        aa_restarts += 1
+                    else:
+                        # Clamp t-values to valid range [0, 1]
+                        x_accel = np.clip(x_accel, 0.0, 1.0)
+                        # Unflatten back to per-section arrays
+                        t_params = _unflatten_t_params(x_accel, section_sizes)
+                else:
+                    # Not enough history yet, use standard update
+                    t_params = new_t_params
+            else:
+                # No Anderson acceleration, standard update
+                t_params = new_t_params
             
             # Convert control points to list format for output
             section_ctrl_pts = []
