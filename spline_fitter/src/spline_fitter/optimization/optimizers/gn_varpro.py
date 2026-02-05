@@ -572,6 +572,68 @@ class VarProProblem:
             offset += size
         return t_params
     
+    def _build_basis_matrices(
+        self, t_flat: np.ndarray, with_derivatives: bool = False
+    ) -> Tuple[np.ndarray, np.ndarray, Optional[np.ndarray], KKTSolver]:
+        """
+        Build basis matrices, solve KKT, and optionally compute derivatives.
+        
+        Caches results so that compute_residual and compute_jacobian called
+        at the same t_flat share the expensive computation.
+        
+        Returns:
+            Tuple of (N_full, P_star, dN_full_or_None, kkt_solver)
+        """
+        t_key = t_flat.tobytes()
+        need_derivs = with_derivatives
+        
+        # Check cache
+        if (hasattr(self, '_cache_key') and self._cache_key == t_key
+                and (not need_derivs or self._cache_dN is not None)):
+            return self._cache_N, self._cache_P, self._cache_dN, self._cache_kkt
+        
+        t_params = self.unflatten_t(t_flat)
+        
+        # Build block-diagonal basis matrix (and derivatives if needed)
+        N_full = np.zeros((self.total_pts, self.total_ctrl))
+        dN_full = np.zeros((self.total_pts, self.total_ctrl)) if need_derivs else None
+        
+        pts_offset = 0
+        for sec_idx, t_sec in enumerate(t_params):
+            n_pts = self.section_sizes[sec_idx]
+            ctrl_offset = sec_idx * self.n_ctrl
+            
+            N_sec = _build_basis_matrix(t_sec, self.knots, self.degree, self.n_ctrl)
+            N_full[pts_offset:pts_offset + n_pts, ctrl_offset:ctrl_offset + self.n_ctrl] = N_sec
+            
+            if need_derivs:
+                dN_sec = _build_basis_derivatives(t_sec, self.knots, self.degree, self.n_ctrl)
+                dN_full[pts_offset:pts_offset + n_pts, ctrl_offset:ctrl_offset + self.n_ctrl] = dN_sec
+            
+            pts_offset += n_pts
+        
+        # Get constraints (cached internally)
+        C, d = self._build_constraints(self.sections_data)
+        
+        # Build and factorize KKT system
+        NtN = N_full.T @ N_full
+        kkt_solver = KKTSolver(NtN, C, self.reg)
+        
+        # Solve for optimal control points P*
+        all_data = np.vstack(self.sections_data)
+        NtD = N_full.T @ all_data
+        d_vals = d if d is not None else None
+        P_star = kkt_solver.solve(NtD, d_vals)
+        
+        # Cache results
+        self._cache_key = t_key
+        self._cache_N = N_full
+        self._cache_P = P_star
+        self._cache_dN = dN_full
+        self._cache_kkt = kkt_solver
+        
+        return N_full, P_star, dN_full, kkt_solver
+    
     def compute_residual(self, t_flat: np.ndarray) -> np.ndarray:
         """
         Compute the residual vector r = N(t)P*(t) - D.
@@ -580,41 +642,22 @@ class VarProProblem:
             t_flat: Flattened parameter values, shape (total_pts,)
             
         Returns:
-            Residual vector, shape (2 * total_pts,) - flattened (x, y) residuals
+            Residual vector, shape (2 * total_pts,) - interleaved (x, y) residuals
         """
-        t_params = self.unflatten_t(t_flat)
-        
-        # Build block-diagonal basis matrix
-        N_full = np.zeros((self.total_pts, self.total_ctrl))
-        pts_offset = 0
-        for sec_idx, t_sec in enumerate(t_params):
-            n_pts = self.section_sizes[sec_idx]
-            ctrl_offset = sec_idx * self.n_ctrl
-            
-            N_sec = _build_basis_matrix(t_sec, self.knots, self.degree, self.n_ctrl)
-            N_full[pts_offset:pts_offset + n_pts, ctrl_offset:ctrl_offset + self.n_ctrl] = N_sec
-            pts_offset += n_pts
-        
-        # Stack all data points
+        N_full, P_star, _, _ = self._build_basis_matrices(t_flat)
         all_data = np.vstack(self.sections_data)
         
-        # Get constraints
-        C, d = self._build_constraints(self.sections_data)
-        
-        # Build and solve KKT system
-        NtN = N_full.T @ N_full
-        kkt_solver = KKTSolver(NtN, C, self.reg)
-        
-        NtD = N_full.T @ all_data
-        d_vals = d if d is not None else None
-        P_star = kkt_solver.solve(NtD, d_vals)
-        
         # Compute residual: r = N @ P* - D
-        predicted = N_full @ P_star
-        residual = predicted - all_data
+        residual_2d = N_full @ P_star - all_data  # (n, 2)
         
-        # Flatten residuals: [r_x_0, r_y_0, r_x_1, r_y_1, ...]
-        return residual.ravel()
+        # Store for callback access
+        self._last_P_star = P_star
+        self._last_rms_error = float(np.sqrt(
+            np.sum(residual_2d[:, 0]**2 + residual_2d[:, 1]**2) / self.total_pts
+        ))
+        
+        # Interleaved: [r_x_0, r_y_0, r_x_1, r_y_1, ...]
+        return residual_2d.ravel()
     
     def compute_jacobian(self, t_flat: np.ndarray) -> np.ndarray:
         """
@@ -637,72 +680,35 @@ class VarProProblem:
         Returns:
             Jacobian matrix, shape (2 * total_pts, total_pts)
         """
-        t_params = self.unflatten_t(t_flat)
-        
-        # Build basis matrices and derivatives
-        N_full = np.zeros((self.total_pts, self.total_ctrl))
-        dN_full = np.zeros((self.total_pts, self.total_ctrl))
-        
-        pts_offset = 0
-        for sec_idx, t_sec in enumerate(t_params):
-            n_pts = self.section_sizes[sec_idx]
-            ctrl_offset = sec_idx * self.n_ctrl
-            
-            N_sec = _build_basis_matrix(t_sec, self.knots, self.degree, self.n_ctrl)
-            dN_sec = _build_basis_derivatives(t_sec, self.knots, self.degree, self.n_ctrl)
-            
-            N_full[pts_offset:pts_offset + n_pts, ctrl_offset:ctrl_offset + self.n_ctrl] = N_sec
-            dN_full[pts_offset:pts_offset + n_pts, ctrl_offset:ctrl_offset + self.n_ctrl] = dN_sec
-            pts_offset += n_pts
-        
-        # Stack all data
+        # Reuse cached N_full/P_star from compute_residual if same t
+        N_full, P_star, dN_full, kkt_solver = self._build_basis_matrices(
+            t_flat, with_derivatives=True
+        )
         all_data = np.vstack(self.sections_data)
         
-        # Get constraints
-        C, d = self._build_constraints(self.sections_data)
-        
-        # Build KKT solver
-        NtN = N_full.T @ N_full
-        kkt_solver = KKTSolver(NtN, C, self.reg)
-        
-        # Solve for optimal control points P*
-        NtD = N_full.T @ all_data
-        d_vals = d if d is not None else None
-        P_star = kkt_solver.solve(NtD, d_vals)
+        # Precompute curve derivatives at all points: dN @ P* → (n, 2)
+        direct_all = dN_full @ P_star  # shape (total_pts, 2)
         
         # Initialize Jacobian: shape (2*total_pts, total_pts)
-        # Each residual has x and y components
         J = np.zeros((2 * self.total_pts, self.total_pts))
         
         # For each parameter t_j, compute ∂r/∂t_j
         for j in range(self.total_pts):
-            # Row j of basis matrices
-            N_j = N_full[j, :]    # shape (total_ctrl,)
             dN_j = dN_full[j, :]  # shape (total_ctrl,)
-            
-            # Direct effect (only for row j): δ_{ij} * dN_i · P*
-            # dN_j · P* gives the curve derivative at t_j
-            direct_x = dN_j @ P_star[:, 0]
-            direct_y = dN_j @ P_star[:, 1]
             
             # Compute ∂P*/∂t_j via KKT sensitivity
             dP_dtj = _compute_p_sensitivity_single(
                 j, N_full, dN_j, P_star, all_data, kkt_solver
             )
             
-            # Coupling effect: N_i · ∂P*/∂t_j for all i
+            # Coupling effect: N_i · ∂P*/∂t_j for all i (vectorized)
             coupling = N_full @ dP_dtj  # shape (total_pts, 2)
             
-            # Fill column j of Jacobian
-            # Direct effect only contributes to row j
-            J[2*j, j] = direct_x + coupling[j, 0]
-            J[2*j + 1, j] = direct_y + coupling[j, 1]
-            
-            # Coupling effect contributes to all other rows
-            for i in range(self.total_pts):
-                if i != j:
-                    J[2*i, j] = coupling[i, 0]
-                    J[2*i + 1, j] = coupling[i, 1]
+            # Fill column j: coupling for ALL rows, then add direct for row j
+            J[0::2, j] = coupling[:, 0]
+            J[1::2, j] = coupling[:, 1]
+            J[2*j, j] += direct_all[j, 0]
+            J[2*j + 1, j] += direct_all[j, 1]
         
         return J
     
@@ -833,34 +839,23 @@ class GNVarProOptimizer(AlgebraicOptimizer):
         bounds_lower = np.zeros(len(t0))
         bounds_upper = np.ones(len(t0))
         
-        # Track iterations for callback
-        iteration_count = [0]
-        best_result = [None]
-        best_error = [float('inf')]
+        # Track evaluations and embed callback in residual function
+        eval_count = [0]
         
-        def lsq_callback(xk, *args):
-            """Callback for least_squares iterations."""
-            nonlocal iteration_count, best_result, best_error
-            iteration_count[0] += 1
-            
-            # Compute current residual norm
-            r = problem.compute_residual(xk)
-            current_error = np.sqrt(np.mean(r**2) / 2)  # RMS error (r has x,y interleaved)
-            
-            if current_error < best_error[0]:
-                best_error[0] = current_error
-                best_result[0] = xk.copy()
+        def residual_with_callback(t_flat):
+            """Residual function with embedded callback for error progression."""
+            r = problem.compute_residual(t_flat)
+            eval_count[0] += 1
             
             if callback is not None:
-                # Get control points for callback
-                P_star = problem.compute_optimal_control_points(xk)
-                flat_vars = P_star.ravel()
+                # problem.compute_residual stores _last_P_star and _last_rms_error
+                flat_vars = problem._last_P_star.ravel()
                 try:
-                    if callback(flat_vars, current_error):
-                        # Return non-zero to stop (though least_squares may not respect this)
-                        return True
+                    callback(flat_vars, problem._last_rms_error)
                 except Exception:
                     pass
+            
+            return r
         
         # Choose Jacobian function
         jac = problem.compute_jacobian if self.config.use_exact_jacobian else '2-point'
@@ -871,7 +866,7 @@ class GNVarProOptimizer(AlgebraicOptimizer):
         # Run scipy.optimize.least_squares
         try:
             result = least_squares(
-                problem.compute_residual,
+                residual_with_callback,
                 t0,
                 jac=jac,
                 bounds=(bounds_lower, bounds_upper),
@@ -884,7 +879,7 @@ class GNVarProOptimizer(AlgebraicOptimizer):
             )
             
             t_final = result.x
-            nit = result.nfev  # Number of function evaluations
+            nit = eval_count[0]
             
         except Exception as e:
             # Fallback to initial values if optimization fails
@@ -896,9 +891,9 @@ class GNVarProOptimizer(AlgebraicOptimizer):
         # Compute final optimal control points
         P_star = problem.compute_optimal_control_points(t_final)
         
-        # Compute final RMS error
+        # Compute final RMS error: sqrt(mean(||r_i||^2))
         r_final = problem.compute_residual(t_final)
-        final_error = np.sqrt(np.mean(r_final**2) / 2)  # Divide by 2 because residual has x,y
+        final_error = problem._last_rms_error
         
         # Convert to per-section control point lists
         section_control_points = []
@@ -1004,29 +999,22 @@ class GNVarProOptimizer(AlgebraicOptimizer):
             d_vals = d if d is not None else None
             P_star = kkt_solver.solve(NtD, d_vals)
             
-            # Build Jacobian
+            # Build Jacobian (vectorized)
+            direct_all = dN @ P_star  # (n_pts, 2)
             J = np.zeros((2 * n_pts, n_pts))
             
             for j in range(n_pts):
-                N_j = N[j, :]
                 dN_j = dN[j, :]
-                
-                # Direct effect
-                direct_x = dN_j @ P_star[:, 0]
-                direct_y = dN_j @ P_star[:, 1]
                 
                 # Coupling effect
                 dP_dtj = _compute_p_sensitivity_single(j, N, dN_j, P_star, data, kkt_solver)
                 coupling = N @ dP_dtj
                 
-                # Fill Jacobian
-                J[2*j, j] = direct_x + coupling[j, 0]
-                J[2*j + 1, j] = direct_y + coupling[j, 1]
-                
-                for i in range(n_pts):
-                    if i != j:
-                        J[2*i, j] = coupling[i, 0]
-                        J[2*i + 1, j] = coupling[i, 1]
+                # Fill column j: coupling for all rows + direct for row j
+                J[0::2, j] = coupling[:, 0]
+                J[1::2, j] = coupling[:, 1]
+                J[2*j, j] += direct_all[j, 0]
+                J[2*j + 1, j] += direct_all[j, 1]
             
             return J
         
