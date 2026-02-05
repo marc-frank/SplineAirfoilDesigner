@@ -334,60 +334,6 @@ class TestConstraints:
 
 
 # =============================================================================
-# Tests for varpro_lsq.py
-# =============================================================================
-
-class TestVarProLSQ:
-    """Tests for Variable Projection Gauss-Newton optimizer."""
-    
-    def test_build_basis_matrix_shape(self):
-        """Test basis matrix has correct shape."""
-        from spline_fitter.optimization.optimizers.varpro_lsq import build_basis_matrix
-        from spline_fitter.spline.spline import create_open_uniform_knots
-        
-        degree = 3
-        n_ctrl = 8
-        knots = create_open_uniform_knots(degree, n_ctrl)
-        
-        t_values = np.linspace(0, 1, 20)
-        N = build_basis_matrix(t_values, knots, degree, n_ctrl)
-        
-        assert N.shape == (20, n_ctrl)
-    
-    def test_build_basis_matrix_partition_of_unity(self):
-        """Test that basis functions sum to 1 at each parameter."""
-        from spline_fitter.optimization.optimizers.varpro_lsq import build_basis_matrix
-        from spline_fitter.spline.spline import create_open_uniform_knots
-        
-        degree = 4
-        n_ctrl = 10
-        knots = create_open_uniform_knots(degree, n_ctrl)
-        
-        t_values = np.linspace(0, 1, 50)
-        N = build_basis_matrix(t_values, knots, degree, n_ctrl)
-        
-        # Each row should sum to 1 (partition of unity)
-        row_sums = N.sum(axis=1)
-        np.testing.assert_allclose(row_sums, 1.0, atol=1e-10)
-    
-    def test_varpro_optimizer_instantiation(self):
-        """Test that VarProLSQOptimizer can be instantiated."""
-        from spline_fitter.optimization.optimizers.varpro_lsq import VarProLSQOptimizer
-        
-        optimizer = VarProLSQOptimizer()
-        assert optimizer.name == "VARPRO LSQ"
-    
-    def test_varpro_config_defaults(self):
-        """Test VarProConfig has sensible defaults."""
-        from spline_fitter.optimization.optimizers.varpro_lsq import VarProConfig
-        
-        config = VarProConfig()
-        assert config.max_iterations > 0
-        assert config.tol_param > 0
-        assert config.tol_residual > 0
-
-
-# =============================================================================
 # Integration Tests
 # =============================================================================
 

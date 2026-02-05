@@ -143,9 +143,6 @@ class OptimizerType(Enum):
     # Alternating LSQ for orthogonal distance
     ORTHOGONAL_LSQ = "orthogonal-lsq"
     
-    # Variable Projection (VARPRO) Gauss-Newton
-    VARPRO_LSQ = "varpro-lsq"
-    
     # Two-stage parameterization optimizer
     PARAM_OPT = "param-opt"
     
@@ -174,7 +171,6 @@ class OptimizerType(Enum):
         return self in (
             OptimizerType.ORTHOGONAL_LSQ, 
             OptimizerType.PARAM_OPT, 
-            OptimizerType.VARPRO_LSQ,
             OptimizerType.HIERARCHICAL_LSQ,
             OptimizerType.GN_VARPRO,
         )
@@ -206,7 +202,6 @@ class OptimizerType(Enum):
             # Algebraic
             OptimizerType.CONSTRAINED_LSQ: "Constrained LSQ (algebraic)",
             OptimizerType.ORTHOGONAL_LSQ: "Orthogonal LSQ (alternating)",
-            OptimizerType.VARPRO_LSQ: "VARPRO LSQ (alternating)",
             # Two-stage parameterization
             OptimizerType.PARAM_OPT: "Param Optimizer (two-stage)",
             # New high-performance optimizers
@@ -291,12 +286,6 @@ class OptimizerType(Enum):
                 "Iterates: LSQ solve → foot-point projection → repeat.\n"
                 "Combines LSQ speed with orthogonal distance accuracy.\n"
                 "Typically converges in 3-10 iterations."
-            ),
-            OptimizerType.VARPRO_LSQ: (
-                "Variable Projection (VARPRO) alternating solver.\n"
-                "Separable NLS: eliminates control points, optimizes t only.\n"
-                "Linear convergence with Anderson acceleration.\n"
-                "Fast and reliable for most cases."
             ),
             # Two-stage parameterization optimizer
             OptimizerType.PARAM_OPT: (

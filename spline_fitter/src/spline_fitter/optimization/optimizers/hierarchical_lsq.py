@@ -41,7 +41,7 @@ from typing import Callable, List, Optional, Tuple, TYPE_CHECKING
 import numpy as np
 
 from .base import AlgebraicOptimizer, RawOptimResult
-from .varpro_lsq import VarProLSQOptimizer, VarProConfig
+from .gn_varpro import GNVarProOptimizer, GNVarProConfig
 from .constrained_lsq import ConstrainedLSQOptimizer, Parameterization
 
 if TYPE_CHECKING:
@@ -68,11 +68,11 @@ class HierarchicalConfig:
         final_iterations: Max iterations for the final target resolution.
                           Default: 10
         use_direct_init: If True, use DirectLSQ for the coarsest level
-                         (fastest possible initialization). If False, use VarPro.
+                         (fastest possible initialization). If False, use GN VarPro.
                          Default: True
-        varpro_config: Configuration for the VarPro optimizer used at each level.
-                       Default: VarProConfig with reasonable defaults.
-        gn_polish_iterations: Number of Gauss-Newton VarPro iterations to run
+        gn_varpro_config: Configuration for the GN VarPro optimizer used at each level.
+                          Default: GNVarProConfig with reasonable defaults.
+        gn_polish_iterations: Number of extra Gauss-Newton VarPro iterations to run
                               as a final polish step. 0 = disabled (default).
                               2-3 iterations typically improves accuracy 10-100x
                               with minimal additional time (~10-50ms).
@@ -81,7 +81,7 @@ class HierarchicalConfig:
     iterations_per_level: List[int] = field(default_factory=lambda: [20, 10, 5])
     final_iterations: int = 10
     use_direct_init: bool = True
-    varpro_config: VarProConfig = field(default_factory=VarProConfig)
+    gn_varpro_config: GNVarProConfig = field(default_factory=GNVarProConfig)
     gn_polish_iterations: int = 0  # 0 = disabled, 2-3 recommended for high precision
     
     def __post_init__(self) -> None:
@@ -252,7 +252,7 @@ class HierarchicalLSQOptimizer(AlgebraicOptimizer):
         # If target is <= min coarse level, just do a direct fit at target
         if not active_levels:
             # No coarse levels, just fit at target resolution
-            varpro = VarProLSQOptimizer(config=self._config.varpro_config)
+            varpro = GNVarProOptimizer(config=self._config.gn_varpro_config)
             level_opt_config = OptimizationConfig(
                 optimizer=opt_config.optimizer,
                 metric=opt_config.metric,
@@ -307,8 +307,8 @@ class HierarchicalLSQOptimizer(AlgebraicOptimizer):
                 optimizer = ConstrainedLSQOptimizer(parameterization=Parameterization.CENTRIPETAL)
                 level_result = optimizer.fit(level_spline_config, level_opt_config, airfoil)
             else:
-                # Use VarPro with warm-started t-values
-                varpro = VarProLSQOptimizer(config=self._config.varpro_config)
+                # Use GN VarPro with warm-started t-values
+                varpro = GNVarProOptimizer(config=self._config.gn_varpro_config)
                 level_result = varpro.fit(
                     level_spline_config, level_opt_config, airfoil,
                     callback=callback if is_final_level else None,
@@ -340,8 +340,6 @@ class HierarchicalLSQOptimizer(AlgebraicOptimizer):
         # Optional GN polish step for high precision
         if self._config.gn_polish_iterations > 0 and current_result is not None:
             try:
-                from .gn_varpro import GNVarProOptimizer, GNVarProConfig
-                
                 # Extract t-values from final result for warm start
                 final_t_values = _extract_t_values_from_result(
                     current_result, sections, target_n_ctrl, degree
@@ -372,8 +370,6 @@ class HierarchicalLSQOptimizer(AlgebraicOptimizer):
                         section_control_points=polish_result.section_control_points,
                     )
                     total_iterations += polish_result.nit
-            except ImportError:
-                pass  # GN VarPro not available, skip polish
             except Exception:
                 pass  # Any error in polish, use hierarchical result
         
@@ -459,7 +455,7 @@ class HierarchicalLSQOptimizer(AlgebraicOptimizer):
                 optimizer = ConstrainedLSQOptimizer(parameterization=Parameterization.CENTRIPETAL)
                 level_result = optimizer.fit(level_spline_config, level_opt_config, airfoil)
             else:
-                varpro = VarProLSQOptimizer(config=self._config.varpro_config)
+                varpro = GNVarProOptimizer(config=self._config.gn_varpro_config)
                 level_result = varpro.fit(level_spline_config, level_opt_config, airfoil)
             
             elapsed_ms = (time.perf_counter() - start_time) * 1000
