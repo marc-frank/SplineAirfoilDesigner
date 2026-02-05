@@ -1333,6 +1333,8 @@ def run_optimization(
     if opt_config.optimizer.is_iterative_algebraic:
         from .optimizers.orthogonal_lsq import OrthogonalLSQOptimizer
         from .optimizers.varpro_lsq import VarProLSQOptimizer
+        from .optimizers.hierarchical_lsq import HierarchicalLSQOptimizer
+        from .optimizers.gn_varpro import GNVarProOptimizer
         
         if isinstance(optimizer, OrthogonalLSQOptimizer):
             return optimizer.fit(
@@ -1348,11 +1350,28 @@ def run_optimization(
                 airfoil,
                 callback=callback,
             )
+        elif isinstance(optimizer, HierarchicalLSQOptimizer):
+            return optimizer.fit(
+                config,
+                opt_config,
+                airfoil,
+                callback=callback,
+            )
+        elif isinstance(optimizer, GNVarProOptimizer):
+            return optimizer.fit(
+                config,
+                opt_config,
+                airfoil,
+                callback=callback,
+            )
     
     # Handle pure algebraic methods (no iteration)
     if optimizer.is_algebraic:
         from .optimizers.constrained_lsq import ConstrainedLSQOptimizer
+        from .optimizers.direct_lsq import DirectLSQOptimizer
         if isinstance(optimizer, ConstrainedLSQOptimizer):
+            return optimizer.fit(config, opt_config, airfoil)
+        elif isinstance(optimizer, DirectLSQOptimizer):
             return optimizer.fit(config, opt_config, airfoil)
         else:
             # Fallback for other algebraic methods

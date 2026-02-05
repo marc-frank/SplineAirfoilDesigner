@@ -44,6 +44,9 @@ from .constrained_lsq import ConstrainedLSQOptimizer
 from .orthogonal_lsq import OrthogonalLSQOptimizer
 from .param_optimizer import ParamOptimizer
 from .varpro_lsq import VarProLSQOptimizer, VarProConfig
+from .direct_lsq import DirectLSQOptimizer
+from .hierarchical_lsq import HierarchicalLSQOptimizer
+from .gn_varpro import GNVarProOptimizer
 
 if TYPE_CHECKING:
     from ..models import OptimizerType
@@ -113,6 +116,9 @@ def get_optimizer(optimizer_type: "OptimizerType") -> BaseOptimizer:
         OptimizerType.CONSTRAINED_LSQ: ConstrainedLSQOptimizer,
         OptimizerType.ORTHOGONAL_LSQ: OrthogonalLSQOptimizer,
         OptimizerType.VARPRO_LSQ: VarProLSQOptimizer,
+        OptimizerType.DIRECT_LSQ: DirectLSQOptimizer,
+        OptimizerType.HIERARCHICAL_LSQ: HierarchicalLSQOptimizer,
+        OptimizerType.GN_VARPRO: GNVarProOptimizer,
         # Two-stage parameterization
         OptimizerType.PARAM_OPT: ParamOptimizer,
     }
@@ -149,6 +155,9 @@ __all__ = [
     "OrthogonalLSQOptimizer",
     "VarProLSQOptimizer",
     "VarProConfig",
+    "DirectLSQOptimizer",
+    "HierarchicalLSQOptimizer",
+    "GNVarProOptimizer",
     # Two-stage parameterization
     "ParamOptimizer",
     # Factory function

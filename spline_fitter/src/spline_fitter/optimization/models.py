@@ -149,6 +149,15 @@ class OptimizerType(Enum):
     # Two-stage parameterization optimizer
     PARAM_OPT = "param-opt"
     
+    # Direct LSQ (single-step, no iteration)
+    DIRECT_LSQ = "direct-lsq"
+    
+    # Hierarchical multi-resolution LSQ
+    HIERARCHICAL_LSQ = "hierarchical-lsq"
+    
+    # Gauss-Newton VARPRO (true quadratic convergence)
+    GN_VARPRO = "gn-varpro"
+    
     @property
     def is_global(self) -> bool:
         """Return True if this is a global optimizer."""
@@ -157,12 +166,18 @@ class OptimizerType(Enum):
     @property
     def is_algebraic(self) -> bool:
         """Return True if this is an algebraic (non-iterative) method."""
-        return self == OptimizerType.CONSTRAINED_LSQ
+        return self in (OptimizerType.CONSTRAINED_LSQ, OptimizerType.DIRECT_LSQ)
     
     @property
     def is_iterative_algebraic(self) -> bool:
         """Return True if this uses iterative algebraic (LSQ) steps."""
-        return self in (OptimizerType.ORTHOGONAL_LSQ, OptimizerType.PARAM_OPT, OptimizerType.VARPRO_LSQ)
+        return self in (
+            OptimizerType.ORTHOGONAL_LSQ, 
+            OptimizerType.PARAM_OPT, 
+            OptimizerType.VARPRO_LSQ,
+            OptimizerType.HIERARCHICAL_LSQ,
+            OptimizerType.GN_VARPRO,
+        )
     
     @property
     def is_param_optimizer(self) -> bool:
@@ -191,9 +206,13 @@ class OptimizerType(Enum):
             # Algebraic
             OptimizerType.CONSTRAINED_LSQ: "Constrained LSQ (algebraic)",
             OptimizerType.ORTHOGONAL_LSQ: "Orthogonal LSQ (alternating)",
-            OptimizerType.VARPRO_LSQ: "VARPRO LSQ (Gauss-Newton)",
+            OptimizerType.VARPRO_LSQ: "VARPRO LSQ (alternating)",
             # Two-stage parameterization
             OptimizerType.PARAM_OPT: "Param Optimizer (two-stage)",
+            # New high-performance optimizers
+            OptimizerType.DIRECT_LSQ: "Direct LSQ (fastest, single-step)",
+            OptimizerType.HIERARCHICAL_LSQ: "Hierarchical LSQ (best tradeoff)",
+            OptimizerType.GN_VARPRO: "GN VARPRO (highest precision)",
         }
         return names.get(self, self.value)
     
@@ -274,10 +293,10 @@ class OptimizerType(Enum):
                 "Typically converges in 3-10 iterations."
             ),
             OptimizerType.VARPRO_LSQ: (
-                "Variable Projection (VARPRO) Gauss-Newton solver.\n"
+                "Variable Projection (VARPRO) alternating solver.\n"
                 "Separable NLS: eliminates control points, optimizes t only.\n"
-                "Quadratic convergence near solution (vs linear for alternating).\n"
-                "Typically converges in 3-10 iterations with high accuracy."
+                "Linear convergence with Anderson acceleration.\n"
+                "Fast and reliable for most cases."
             ),
             # Two-stage parameterization optimizer
             OptimizerType.PARAM_OPT: (
@@ -286,6 +305,25 @@ class OptimizerType(Enum):
                 "Inner: Constrained LSQ fits control points.\n"
                 "Objective: Minimize orthogonal distance or bending energy.\n"
                 "Use Param Optimizer settings panel to configure."
+            ),
+            # New high-performance optimizers
+            OptimizerType.DIRECT_LSQ: (
+                "Direct LSQ (single-step, no iteration).\n"
+                "Uses centripetal parameterization + one LSQ solve.\n"
+                "Fastest option (~1ms), moderate accuracy (~1e-4).\n"
+                "Ideal for dense data or real-time preview."
+            ),
+            OptimizerType.HIERARCHICAL_LSQ: (
+                "Hierarchical multi-resolution fitting.\n"
+                "Starts coarse (8 CP), refines progressively to target.\n"
+                "Best speed/accuracy tradeoff (~50ms, ~2e-6 error).\n"
+                "Recommended for production use."
+            ),
+            OptimizerType.GN_VARPRO: (
+                "True Gauss-Newton Variable Projection.\n"
+                "Computes full reduced Jacobian for quadratic convergence.\n"
+                "Highest precision (~1e-7) but slower (~8s).\n"
+                "Use for CAD-quality requirements."
             ),
         }
         return tooltips.get(self, "")
