@@ -46,7 +46,7 @@ from .base import AlgebraicOptimizer, RawOptimResult
 from .varpro_lsq import build_basis_matrix, solve_constrained_lsq
 
 if TYPE_CHECKING:
-    from ..models import AirfoilData, OptimizationConfig, SplineConfig
+    from ..models import AirfoilData, ContinuityMode, OptimizationConfig, SplineConfig
 
 
 @dataclass(frozen=True)
