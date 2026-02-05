@@ -7,6 +7,7 @@ Algebraic (non-iterative) spline fitting using constrained LSQ.
 
 from __future__ import annotations
 
+from enum import Enum
 from typing import Any, Dict, List, TYPE_CHECKING
 
 import numpy as np
@@ -26,6 +27,12 @@ if TYPE_CHECKING:
     )
 
 
+class Parameterization(Enum):
+    """Parameterization strategy for the design matrix."""
+    ARC_LENGTH = "arc_length"
+    CENTRIPETAL = "centripetal"
+
+
 class ConstrainedLSQOptimizer(AlgebraicOptimizer):
     """
     Constrained Least-Squares spline fitting.
@@ -42,8 +49,26 @@ class ConstrainedLSQOptimizer(AlgebraicOptimizer):
     This is very fast with proper constraint enforcement.
     """
     
+    def __init__(
+        self,
+        parameterization: Parameterization = Parameterization.ARC_LENGTH,
+        alpha: float = 0.5,
+    ) -> None:
+        """
+        Initialize the Constrained LSQ optimizer.
+        
+        Args:
+            parameterization: Strategy for assigning parameter values to data points.
+            alpha: Centripetal exponent (only used when parameterization=CENTRIPETAL).
+                   0.5 = centripetal (recommended), 1.0 = chord-length, 0.0 = uniform.
+        """
+        self.parameterization = parameterization
+        self.alpha = alpha
+    
     @property
     def name(self) -> str:
+        if self.parameterization == Parameterization.CENTRIPETAL:
+            return "Direct LSQ"
         return "Constrained LSQ"
     
     def fit(
@@ -64,7 +89,7 @@ class ConstrainedLSQOptimizer(AlgebraicOptimizer):
             RawOptimResult with computed control points
         """
         from ...spline.spline import create_open_uniform_knots
-        from ...geometry import compute_arc_length_parameters
+        from ...geometry import compute_arc_length_parameters, centripetal_parametrize
         
         sections = [list(sec) for sec in airfoil.sections]
         degree = config.degree
@@ -81,7 +106,7 @@ class ConstrainedLSQOptimizer(AlgebraicOptimizer):
             pts = np.array(section, dtype=np.float64)
             n_pts = len(pts)
             
-            # Parameterization: custom or arc-length
+            # Parameterization: custom, centripetal, or arc-length
             if opt_config.custom_parameters is not None:
                 if section_idx >= len(opt_config.custom_parameters):
                     raise ValueError(
@@ -95,6 +120,9 @@ class ConstrainedLSQOptimizer(AlgebraicOptimizer):
                         f"but section has {n_pts} points"
                     )
                 u = np.array(custom_t, dtype=np.float64)
+            elif self.parameterization == Parameterization.CENTRIPETAL:
+                t_params = centripetal_parametrize(section, alpha=self.alpha)
+                u = np.array(t_params, dtype=np.float64)
             else:
                 # Arc-length parameterization (default behavior)
                 t_params = compute_arc_length_parameters(section)

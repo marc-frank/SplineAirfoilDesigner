@@ -42,7 +42,7 @@ import numpy as np
 
 from .base import AlgebraicOptimizer, RawOptimResult
 from .varpro_lsq import VarProLSQOptimizer, VarProConfig
-from .direct_lsq import DirectLSQOptimizer
+from .constrained_lsq import ConstrainedLSQOptimizer, Parameterization
 
 if TYPE_CHECKING:
     from ..models import (
@@ -303,8 +303,8 @@ class HierarchicalLSQOptimizer(AlgebraicOptimizer):
             
             # Choose optimizer for this level
             if is_first_level and self._config.use_direct_init:
-                # Use DirectLSQ for fastest possible initialization
-                optimizer = DirectLSQOptimizer()
+                # Use centripetal ConstrainedLSQ for fastest possible initialization
+                optimizer = ConstrainedLSQOptimizer(parameterization=Parameterization.CENTRIPETAL)
                 level_result = optimizer.fit(level_spline_config, level_opt_config, airfoil)
             else:
                 # Use VarPro with warm-started t-values
@@ -456,7 +456,7 @@ class HierarchicalLSQOptimizer(AlgebraicOptimizer):
             start_time = time.perf_counter()
             
             if is_first_level and self._config.use_direct_init:
-                optimizer = DirectLSQOptimizer()
+                optimizer = ConstrainedLSQOptimizer(parameterization=Parameterization.CENTRIPETAL)
                 level_result = optimizer.fit(level_spline_config, level_opt_config, airfoil)
             else:
                 varpro = VarProLSQOptimizer(config=self._config.varpro_config)

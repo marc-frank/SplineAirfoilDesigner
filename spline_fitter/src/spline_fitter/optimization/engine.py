@@ -1368,10 +1368,7 @@ def run_optimization(
     # Handle pure algebraic methods (no iteration)
     if optimizer.is_algebraic:
         from .optimizers.constrained_lsq import ConstrainedLSQOptimizer
-        from .optimizers.direct_lsq import DirectLSQOptimizer
         if isinstance(optimizer, ConstrainedLSQOptimizer):
-            return optimizer.fit(config, opt_config, airfoil)
-        elif isinstance(optimizer, DirectLSQOptimizer):
             return optimizer.fit(config, opt_config, airfoil)
         else:
             # Fallback for other algebraic methods
