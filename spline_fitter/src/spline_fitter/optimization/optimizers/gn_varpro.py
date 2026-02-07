@@ -113,7 +113,126 @@ class GNVarProConfig:
     regularization: float = 1e-12
     method: str = "lm"  # Levenberg-Marquardt is ideal for nonlinear least squares
     use_exact_jacobian: bool = True
+    use_monotone_reparam: bool = True
     verbose: int = 0
+
+
+# =============================================================================
+# Monotone Reparameterization (softplus)
+# =============================================================================
+
+def _softplus(x: np.ndarray) -> np.ndarray:
+    """Numerically stable softplus: log(1 + exp(x)). Always positive."""
+    return np.where(x > 20.0, x, np.log1p(np.exp(np.clip(x, -500.0, 20.0))))
+
+
+def _sigmoid(x: np.ndarray) -> np.ndarray:
+    """Numerically stable sigmoid: 1/(1+exp(-x)). Derivative of softplus."""
+    pos = x >= 0
+    exp_neg = np.exp(-np.abs(x))
+    return np.where(pos, 1.0 / (1.0 + exp_neg), exp_neg / (1.0 + exp_neg))
+
+
+def _inverse_softplus(y: np.ndarray) -> np.ndarray:
+    """Inverse of softplus: log(exp(y) - 1). Requires y > 0."""
+    y_safe = np.maximum(y, 1e-15)
+    return np.where(y_safe > 20.0, y_safe, np.log(np.expm1(np.clip(y_safe, 1e-15, 20.0))))
+
+
+def _sections_t_to_eta(
+    t_params: List[np.ndarray],
+) -> Tuple[np.ndarray, List[int]]:
+    """
+    Convert per-section monotone t-values to flat unconstrained eta vector.
+    
+    For each section with n_s points, the n_s - 1 inter-point gaps are
+    mapped through inverse-softplus to produce unconstrained eta values.
+    
+    Args:
+        t_params: List of per-section t arrays (each sorted in [0,1])
+        
+    Returns:
+        Tuple of (eta_flat, eta_sizes) where eta_sizes[i] = section_sizes[i] - 1
+    """
+    eta_sections = []
+    eta_sizes = []
+    for t_sec in t_params:
+        deltas = np.diff(t_sec)
+        deltas = np.maximum(deltas, 1e-15)  # ensure strictly positive
+        eta_sec = _inverse_softplus(deltas)
+        eta_sections.append(eta_sec)
+        eta_sizes.append(len(eta_sec))
+    return np.concatenate(eta_sections), eta_sizes
+
+
+def _sections_eta_to_t(
+    eta_flat: np.ndarray,
+    section_sizes: List[int],
+) -> Tuple[np.ndarray, List[np.ndarray]]:
+    """
+    Convert flat unconstrained eta to flat monotone t-values and per-section arrays.
+    
+    For each section, applies softplus to get positive gaps, then normalizes
+    the cumulative sum to [0, 1].
+    
+    Args:
+        eta_flat: Flat eta vector, length sum(section_sizes) - num_sections
+        section_sizes: Number of data points per section
+        
+    Returns:
+        Tuple of (t_flat, t_sections)
+    """
+    t_sections = []
+    eta_offset = 0
+    for n_s in section_sizes:
+        n_eta = n_s - 1
+        eta_sec = eta_flat[eta_offset:eta_offset + n_eta]
+        eta_offset += n_eta
+        
+        deltas = _softplus(eta_sec)
+        cumsum = np.cumsum(deltas)
+        S = cumsum[-1]
+        
+        t_sec = np.empty(n_s)
+        t_sec[0] = 0.0
+        t_sec[1:] = cumsum / S
+        t_sections.append(t_sec)
+    
+    return np.concatenate(t_sections), t_sections
+
+
+def _build_reparam_jacobian_block(
+    eta_sec: np.ndarray,
+    t_sec: np.ndarray,
+) -> np.ndarray:
+    """
+    Compute the Jacobian dt/deta for a single section.
+    
+    For the reparameterization t_k = cumsum(softplus(eta))_k / S:
+    
+        dt_k/deta_j = sigmoid(eta_j)/S * (1_{j<k} - t_k)
+    
+    Args:
+        eta_sec: Eta values for this section, shape (n_s - 1,)
+        t_sec: Resulting t values, shape (n_s,)
+        
+    Returns:
+        G matrix of shape (n_s, n_s - 1)
+    """
+    n_s = len(t_sec)
+    n_eta = len(eta_sec)
+    
+    sig = _sigmoid(eta_sec)  # (n_eta,)
+    deltas = _softplus(eta_sec)
+    S = np.sum(deltas)
+    
+    # indicator[k, j] = 1 if j < k (lower triangular, offset -1)
+    indicator = np.tri(n_s, n_eta, k=-1)
+    
+    # G[k,j] = (sig[j] / S) * (indicator[k,j] - t[k])
+    G = (sig / S)[np.newaxis, :] * (indicator - t_sec[:, np.newaxis])
+    
+    return G
 
 
 # =============================================================================
@@ -871,58 +990,131 @@ class GNVarProOptimizer(AlgebraicOptimizer):
         # Flatten initial t-values
         t0 = problem.flatten_t(t_params)
         
-        # Bounds on t: [0, 1] for all parameters
-        bounds_lower = np.zeros(len(t0))
-        bounds_upper = np.ones(len(t0))
-        
         # Track evaluations and embed callback in residual function
         eval_count = [0]
-        
-        def residual_with_callback(t_flat):
-            """Residual function with embedded callback for error progression."""
-            r = problem.compute_residual(t_flat)
-            eval_count[0] += 1
-            
-            if callback is not None:
-                # problem.compute_residual stores _last_P_star and _last_rms_error
-                flat_vars = problem._last_P_star.ravel()
-                try:
-                    callback(flat_vars, problem._last_rms_error)
-                except Exception:
-                    pass
-            
-            return r
-        
-        # Choose Jacobian function
-        jac = problem.compute_jacobian if self.config.use_exact_jacobian else '2-point'
         
         # Get max iterations
         max_iters = opt_config.max_iterations if opt_config.max_iterations > 0 else self.config.max_iterations
         
-        # Run scipy.optimize.least_squares
-        try:
-            result = least_squares(
-                residual_with_callback,
-                t0,
-                jac=jac,
-                bounds=(bounds_lower, bounds_upper),
-                method=self.config.method if self.config.method != 'lm' else 'trf',  # LM doesn't support bounds
-                ftol=self.config.tol_cost,
-                xtol=self.config.tol_step,
-                gtol=self.config.tol_grad,
-                max_nfev=max_iters * (len(t0) + 1),  # Scale with problem size
-                verbose=self.config.verbose,
-            )
+        if self.config.use_monotone_reparam:
+            # --- Monotone reparameterization path ---
+            # Optimize unconstrained eta (softplus gaps) instead of bounded t.
+            # Benefits: structural monotonicity, no bound clipping artifacts,
+            # true Levenberg-Marquardt (no bounds needed), fixed endpoints.
             
-            t_final = result.x
-            nit = eval_count[0]
+            eta0, eta_sizes = _sections_t_to_eta(t_params)
             
-        except Exception as e:
-            # Fallback to initial values if optimization fails
-            if self.config.verbose > 0:
-                print(f"GN-VarPro optimization failed: {e}")
-            t_final = t0
-            nit = 0
+            def residual_eta(eta_flat):
+                """Residual in eta-space: eta -> t -> VarPro residual."""
+                t_flat, _ = _sections_eta_to_t(eta_flat, problem.section_sizes)
+                r = problem.compute_residual(t_flat)
+                eval_count[0] += 1
+                
+                if callback is not None:
+                    flat_vars = problem._last_P_star.ravel()
+                    try:
+                        callback(flat_vars, problem._last_rms_error)
+                    except Exception:
+                        pass
+                
+                return r
+            
+            def jacobian_eta(eta_flat):
+                """Jacobian in eta-space: J_eta = J_t @ G (chain rule)."""
+                t_flat, t_sections = _sections_eta_to_t(eta_flat, problem.section_sizes)
+                J_t = problem.compute_jacobian(t_flat)
+                
+                # Build per-section reparam Jacobian blocks and apply chain rule
+                n_total = problem.total_pts
+                n_eta_total = len(eta_flat)
+                J_eta = np.zeros((2 * n_total, n_eta_total))
+                
+                t_offset = 0
+                eta_offset = 0
+                sec_eta_offset = 0
+                for s, n_s in enumerate(problem.section_sizes):
+                    n_eta_s = n_s - 1
+                    eta_sec = eta_flat[sec_eta_offset:sec_eta_offset + n_eta_s]
+                    G_s = _build_reparam_jacobian_block(eta_sec, t_sections[s])
+                    
+                    # J_t[:, t_offset:t_offset+n_s] @ G_s -> J_eta[:, eta_offset:eta_offset+n_eta_s]
+                    J_eta[:, eta_offset:eta_offset + n_eta_s] = (
+                        J_t[:, t_offset:t_offset + n_s] @ G_s
+                    )
+                    
+                    t_offset += n_s
+                    eta_offset += n_eta_s
+                    sec_eta_offset += n_eta_s
+                
+                return J_eta
+            
+            jac = jacobian_eta if self.config.use_exact_jacobian else '2-point'
+            
+            try:
+                result = least_squares(
+                    residual_eta,
+                    eta0,
+                    jac=jac,
+                    method='lm',  # True LM — no bounds needed
+                    ftol=self.config.tol_cost,
+                    xtol=self.config.tol_step,
+                    gtol=self.config.tol_grad,
+                    max_nfev=max_iters * (len(eta0) + 1),
+                    verbose=self.config.verbose,
+                )
+                
+                t_final, _ = _sections_eta_to_t(result.x, problem.section_sizes)
+                nit = eval_count[0]
+                
+            except Exception as e:
+                if self.config.verbose > 0:
+                    print(f"GN-VarPro (monotone) optimization failed: {e}")
+                t_final = t0
+                nit = 0
+        
+        else:
+            # --- Original bounded t path ---
+            bounds_lower = np.zeros(len(t0))
+            bounds_upper = np.ones(len(t0))
+            
+            def residual_with_callback(t_flat):
+                """Residual function with embedded callback for error progression."""
+                r = problem.compute_residual(t_flat)
+                eval_count[0] += 1
+                
+                if callback is not None:
+                    flat_vars = problem._last_P_star.ravel()
+                    try:
+                        callback(flat_vars, problem._last_rms_error)
+                    except Exception:
+                        pass
+                
+                return r
+            
+            jac = problem.compute_jacobian if self.config.use_exact_jacobian else '2-point'
+            
+            try:
+                result = least_squares(
+                    residual_with_callback,
+                    t0,
+                    jac=jac,
+                    bounds=(bounds_lower, bounds_upper),
+                    method=self.config.method if self.config.method != 'lm' else 'trf',
+                    ftol=self.config.tol_cost,
+                    xtol=self.config.tol_step,
+                    gtol=self.config.tol_grad,
+                    max_nfev=max_iters * (len(t0) + 1),
+                    verbose=self.config.verbose,
+                )
+                
+                t_final = result.x
+                nit = eval_count[0]
+                
+            except Exception as e:
+                if self.config.verbose > 0:
+                    print(f"GN-VarPro optimization failed: {e}")
+                t_final = t0
+                nit = 0
         
         # Compute final optimal control points
         P_star = problem.compute_optimal_control_points(t_final)
