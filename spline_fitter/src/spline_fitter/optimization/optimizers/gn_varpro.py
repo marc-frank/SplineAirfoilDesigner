@@ -1207,8 +1207,8 @@ class GNVarProOptimizer(AlgebraicOptimizer):
                     jac=jac,
                     method='lm',  # True LM — no bounds needed
                     ftol=self.config.tol_cost,
-                    xtol=0,  # Disabled — scales with problem size
-                    gtol=0,  # Disabled — scales with problem size
+                    xtol=1e-15,  # Effectively disabled (LM requires > eps)
+                    gtol=1e-15,  # Effectively disabled (LM requires > eps)
                     max_nfev=max_iters * (len(eta0) + 1),
                     verbose=self.config.verbose,
                 )
@@ -1261,8 +1261,8 @@ class GNVarProOptimizer(AlgebraicOptimizer):
                     bounds=(bounds_lower, bounds_upper),
                     method=self.config.method if self.config.method != 'lm' else 'trf',
                     ftol=self.config.tol_cost,
-                    xtol=0,  # Disabled — scales with problem size
-                    gtol=0,  # Disabled — scales with problem size
+                    xtol=1e-15,  # Effectively disabled (scales with problem size)
+                    gtol=1e-15,  # Effectively disabled (scales with problem size)
                     max_nfev=max_iters * (len(t0) + 1),
                     verbose=self.config.verbose,
                 )
