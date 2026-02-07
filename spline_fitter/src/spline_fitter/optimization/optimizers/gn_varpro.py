@@ -111,6 +111,7 @@ class GNVarProConfig:
     tol_step: float = 1e-8
     tol_cost: float = 1e-8
     regularization: float = 1e-12
+    smoothing_weight: float = 1e-3
     method: str = "lm"  # Levenberg-Marquardt is ideal for nonlinear least squares
     use_exact_jacobian: bool = True
     use_monotone_reparam: bool = True
@@ -233,6 +234,117 @@ def _build_reparam_jacobian_block(
     G = (sig / S)[np.newaxis, :] * (indicator - t_sec[:, np.newaxis])
     
     return G
+
+
+# =============================================================================
+# Bending Energy Matrix (smoothness regularization)
+# =============================================================================
+
+def _build_bending_energy_matrix(
+    knots: np.ndarray,
+    degree: int,
+    n_ctrl: int,
+    quad_order: int = 8,
+) -> np.ndarray:
+    """
+    Build the bending energy Gram matrix S for a B-spline basis.
+    
+    S[i,j] = int_0^1 B_i''(t) * B_j''(t) dt
+    
+    When used as a regularizer P^T S P, this penalizes the integrated
+    squared second derivative of the curve (bending energy), preventing
+    loops and oscillations in the control polygon.
+    
+    Uses Gauss-Legendre quadrature per knot span for accurate integration.
+    
+    Args:
+        knots: Knot vector
+        degree: Spline degree
+        n_ctrl: Number of control points
+        quad_order: Quadrature points per knot span
+        
+    Returns:
+        Symmetric positive semi-definite matrix S of shape (n_ctrl, n_ctrl)
+    """
+    if degree < 2:
+        return np.zeros((n_ctrl, n_ctrl))
+    
+    # Get Gauss-Legendre nodes and weights on [-1, 1]
+    gl_nodes, gl_weights = np.polynomial.legendre.leggauss(quad_order)
+    
+    S = np.zeros((n_ctrl, n_ctrl))
+    
+    # Build second-derivative splines for each basis function
+    d2_splines = []
+    for j in range(n_ctrl):
+        coeffs = np.zeros(n_ctrl)
+        coeffs[j] = 1.0
+        basis = ScipyBSpline(knots, coeffs, degree, extrapolate=False)
+        d2_splines.append(basis.derivative(nu=2))
+    
+    # Integrate over each knot span
+    unique_knots = np.unique(knots)
+    for i_span in range(len(unique_knots) - 1):
+        a = unique_knots[i_span]
+        b = unique_knots[i_span + 1]
+        if b - a < 1e-14:
+            continue
+        
+        # Map quadrature points from [-1,1] to [a,b]
+        half = 0.5 * (b - a)
+        mid = 0.5 * (a + b)
+        t_quad = mid + half * gl_nodes
+        w_quad = gl_weights * half  # Jacobian of the mapping
+        
+        # Evaluate all second-derivative basis functions at quadrature points
+        d2_vals = np.zeros((len(t_quad), n_ctrl))
+        for j in range(n_ctrl):
+            d2_vals[:, j] = d2_splines[j](t_quad)
+        
+        # S += d2_vals^T @ diag(w) @ d2_vals
+        S += d2_vals.T @ (d2_vals * w_quad[:, np.newaxis])
+    
+    # Normalize so that trace(S) = n_ctrl.
+    # This makes the smoothing weight interpretable: lambda=1e-3 means
+    # the smoothing term is ~0.1% of the data term (trace(N'N) ~ n_pts).
+    tr = np.trace(S)
+    if tr > 1e-15:
+        S *= n_ctrl / tr
+    
+    return S
+
+
+def _build_block_bending_energy(
+    knots: np.ndarray,
+    degree: int,
+    n_ctrl: int,
+    num_sections: int,
+    quad_order: int = 8,
+) -> np.ndarray:
+    """
+    Build block-diagonal bending energy matrix for multiple sections.
+    
+    Each section gets the same S matrix on its diagonal block.
+    
+    Args:
+        knots: Knot vector (shared across sections)
+        degree: Spline degree
+        n_ctrl: Number of control points per section
+        num_sections: Number of sections
+        quad_order: Quadrature points per knot span
+        
+    Returns:
+        Block-diagonal matrix of shape (total_ctrl, total_ctrl)
+    """
+    S_single = _build_bending_energy_matrix(knots, degree, n_ctrl, quad_order)
+    total_ctrl = n_ctrl * num_sections
+    S_full = np.zeros((total_ctrl, total_ctrl))
+    
+    for s in range(num_sections):
+        offset = s * n_ctrl
+        S_full[offset:offset + n_ctrl, offset:offset + n_ctrl] = S_single
+    
+    return S_full
 
 
 # =============================================================================
@@ -544,6 +656,7 @@ class VarProProblem:
         continuity: "ContinuityMode",
         free_junctions: bool,
         reg: float = 1e-12,
+        smoothing_weight: float = 1e-4,
     ):
         """
         Initialize the VarPro problem.
@@ -556,6 +669,7 @@ class VarProProblem:
             continuity: Continuity mode at junctions
             free_junctions: Whether junction positions are free to optimize
             reg: Regularization parameter
+            smoothing_weight: Weight for bending energy smoothing (0 = disabled)
         """
         self.sections_data = sections_data
         self.knots = knots
@@ -569,6 +683,15 @@ class VarProProblem:
         self.section_sizes = [len(sec) for sec in sections_data]
         self.total_pts = sum(self.section_sizes)
         self.total_ctrl = n_ctrl * self.num_sections
+        
+        # Bending energy matrix (precomputed, independent of t)
+        self.smoothing_weight = smoothing_weight
+        if smoothing_weight > 0:
+            self._S = _build_block_bending_energy(
+                knots, degree, n_ctrl, self.num_sections
+            )
+        else:
+            self._S = None
         
         # Cache for constraint matrix (doesn't depend on t)
         self._C = None
@@ -753,6 +876,11 @@ class VarProProblem:
         
         # Build and factorize KKT system
         NtN = N_full.T @ N_full
+        
+        # Add bending energy smoothing: N'N + λS
+        if self._S is not None and self.smoothing_weight > 0:
+            NtN = NtN + self.smoothing_weight * self._S
+        
         kkt_solver = KKTSolver(NtN, C, self.reg)
         
         # Solve for optimal control points P*
@@ -894,6 +1022,11 @@ class VarProProblem:
         C, d = self._build_constraints(self.sections_data)
         
         NtN = N_full.T @ N_full
+        
+        # Add bending energy smoothing (consistent with _build_basis_matrices)
+        if self._S is not None and self.smoothing_weight > 0:
+            NtN = NtN + self.smoothing_weight * self._S
+        
         kkt_solver = KKTSolver(NtN, C, self.reg)
         
         NtD = N_full.T @ all_data
@@ -985,6 +1118,7 @@ class GNVarProOptimizer(AlgebraicOptimizer):
             continuity=spline_config.continuity,
             free_junctions=opt_config.optimize_le_position,
             reg=self.config.regularization,
+            smoothing_weight=self.config.smoothing_weight,
         )
         
         # Flatten initial t-values
