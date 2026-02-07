@@ -312,6 +312,23 @@ class KKTSolver:
             
             return np.column_stack([sol_x[:self.n_ctrl], sol_y[:self.n_ctrl]])
 
+    def solve_batched(self, RHS: np.ndarray) -> np.ndarray:
+        """
+        Solve the KKT system for multiple right-hand sides at once.
+        
+        Uses the cached LU factorization to solve K @ X = RHS for X,
+        leveraging LAPACK's batched triangular solve for efficiency.
+        
+        Args:
+            RHS: Right-hand side matrix, shape (n_ctrl + n_c, k)
+                 where k is the number of right-hand sides
+                 
+        Returns:
+            Solution matrix X[:n_ctrl, :], shape (n_ctrl, k)
+        """
+        sol = lu_solve((self.lu, self.piv), RHS)
+        return sol[:self.n_ctrl, :]
+
 
 # =============================================================================
 # Control Point Sensitivity (∂P*/∂t_j)
@@ -686,29 +703,48 @@ class VarProProblem:
         )
         all_data = np.vstack(self.sections_data)
         
+        n = self.total_pts
+        m = self.total_ctrl
+        n_c = kkt_solver.n_c
+        kkt_size = m + n_c
+        
         # Precompute curve derivatives at all points: dN @ P* → (n, 2)
-        direct_all = dN_full @ P_star  # shape (total_pts, 2)
+        direct_all = dN_full @ P_star  # shape (n, 2)
         
-        # Initialize Jacobian: shape (2*total_pts, total_pts)
-        J = np.zeros((2 * self.total_pts, self.total_pts))
+        # Precompute residuals at all points
+        r_all = all_data - N_full @ P_star  # shape (n, 2)
         
-        # For each parameter t_j, compute ∂r/∂t_j
-        for j in range(self.total_pts):
-            dN_j = dN_full[j, :]  # shape (total_ctrl,)
-            
-            # Compute ∂P*/∂t_j via KKT sensitivity
-            dP_dtj = _compute_p_sensitivity_single(
-                j, N_full, dN_j, P_star, all_data, kkt_solver
-            )
-            
-            # Coupling effect: N_i · ∂P*/∂t_j for all i (vectorized)
-            coupling = N_full @ dP_dtj  # shape (total_pts, 2)
-            
-            # Fill column j: coupling for ALL rows, then add direct for row j
-            J[0::2, j] = coupling[:, 0]
-            J[1::2, j] = coupling[:, 1]
-            J[2*j, j] += direct_all[j, 0]
-            J[2*j + 1, j] += direct_all[j, 1]
+        # --- Batched sensitivity: build all n RHS columns at once ---
+        # For each t_j, the KKT RHS (ctrl block) is:
+        #   rhs_x[:, j] = dN_full[j, :] * r_all[j, 0] - N_full[j, :] * direct_all[j, 0]
+        #   rhs_y[:, j] = dN_full[j, :] * r_all[j, 1] - N_full[j, :] * direct_all[j, 1]
+        # Vectorized: dN^T * diag(r_x) - N^T * diag(dC_x), shape (m, n)
+        RHS_x = dN_full.T * r_all[:, 0] - N_full.T * direct_all[:, 0]  # (m, n)
+        RHS_y = dN_full.T * r_all[:, 1] - N_full.T * direct_all[:, 1]  # (m, n)
+        
+        # Pad with zeros for constraint rows, shape (kkt_size, n)
+        RHS_full_x = np.zeros((kkt_size, n))
+        RHS_full_y = np.zeros((kkt_size, n))
+        RHS_full_x[:m, :] = RHS_x
+        RHS_full_y[:m, :] = RHS_y
+        
+        # Single batched KKT solve for all sensitivities
+        dP_all_x = kkt_solver.solve_batched(RHS_full_x)  # (m, n)
+        dP_all_y = kkt_solver.solve_batched(RHS_full_y)  # (m, n)
+        
+        # --- Batched coupling: N @ dP_all for all columns at once ---
+        coupling_x = N_full @ dP_all_x  # (n, n)
+        coupling_y = N_full @ dP_all_y  # (n, n)
+        
+        # --- Assemble Jacobian: interleave x/y rows ---
+        J = np.zeros((2 * n, n))
+        J[0::2, :] = coupling_x  # coupling x: rows 0,2,4,...
+        J[1::2, :] = coupling_y  # coupling y: rows 1,3,5,...
+        
+        # Add direct (diagonal) term: only affects row 2j and 2j+1 for column j
+        diag_idx = np.arange(n)
+        J[2 * diag_idx, diag_idx] += direct_all[:, 0]
+        J[2 * diag_idx + 1, diag_idx] += direct_all[:, 1]
         
         return J
     
@@ -987,8 +1023,8 @@ class GNVarProOptimizer(AlgebraicOptimizer):
             N = _build_basis_matrix(t_clamped, knots, degree, n_ctrl)
             dN = _build_basis_derivatives(t_clamped, knots, degree, n_ctrl)
             
-            # Solve for control points
-            NtN = N.T @ N + self.config.regularization * np.eye(n_ctrl)
+            # Solve for control points (no manual reg — KKTSolver adds it)
+            NtN = N.T @ N
             
             if C is None:
                 kkt_solver = KKTSolver(NtN, None, self.config.regularization)
@@ -999,22 +1035,39 @@ class GNVarProOptimizer(AlgebraicOptimizer):
             d_vals = d if d is not None else None
             P_star = kkt_solver.solve(NtD, d_vals)
             
-            # Build Jacobian (vectorized)
-            direct_all = dN @ P_star  # (n_pts, 2)
-            J = np.zeros((2 * n_pts, n_pts))
+            # --- Vectorized Jacobian (batched sensitivity) ---
+            n_c_local = kkt_solver.n_c
+            kkt_size = n_ctrl + n_c_local
             
-            for j in range(n_pts):
-                dN_j = dN[j, :]
-                
-                # Coupling effect
-                dP_dtj = _compute_p_sensitivity_single(j, N, dN_j, P_star, data, kkt_solver)
-                coupling = N @ dP_dtj
-                
-                # Fill column j: coupling for all rows + direct for row j
-                J[0::2, j] = coupling[:, 0]
-                J[1::2, j] = coupling[:, 1]
-                J[2*j, j] += direct_all[j, 0]
-                J[2*j + 1, j] += direct_all[j, 1]
+            direct_all = dN @ P_star  # (n_pts, 2)
+            r_all = data - N @ P_star  # (n_pts, 2)
+            
+            # Build all RHS columns: shape (n_ctrl, n_pts)
+            RHS_x = dN.T * r_all[:, 0] - N.T * direct_all[:, 0]
+            RHS_y = dN.T * r_all[:, 1] - N.T * direct_all[:, 1]
+            
+            # Pad for KKT constraints
+            RHS_full_x = np.zeros((kkt_size, n_pts))
+            RHS_full_y = np.zeros((kkt_size, n_pts))
+            RHS_full_x[:n_ctrl, :] = RHS_x
+            RHS_full_y[:n_ctrl, :] = RHS_y
+            
+            # Single batched solve
+            dP_all_x = kkt_solver.solve_batched(RHS_full_x)  # (n_ctrl, n_pts)
+            dP_all_y = kkt_solver.solve_batched(RHS_full_y)  # (n_ctrl, n_pts)
+            
+            # Batched coupling
+            coupling_x = N @ dP_all_x  # (n_pts, n_pts)
+            coupling_y = N @ dP_all_y  # (n_pts, n_pts)
+            
+            # Assemble interleaved Jacobian
+            J = np.zeros((2 * n_pts, n_pts))
+            J[0::2, :] = coupling_x
+            J[1::2, :] = coupling_y
+            
+            diag_idx = np.arange(n_pts)
+            J[2 * diag_idx, diag_idx] += direct_all[:, 0]
+            J[2 * diag_idx + 1, diag_idx] += direct_all[:, 1]
             
             return J
         
