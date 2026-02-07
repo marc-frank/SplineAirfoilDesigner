@@ -88,6 +88,19 @@ if TYPE_CHECKING:
 
 
 # =============================================================================
+# Exceptions
+# =============================================================================
+
+class _StopOptimization(Exception):
+    """Raised inside residual/Jacobian to break out of scipy.optimize.least_squares.
+    
+    This is the only reliable way to stop least_squares early (e.g. cancel button,
+    GUI early stopping). The last good state is stored before raising.
+    """
+    pass
+
+
+# =============================================================================
 # Configuration
 # =============================================================================
 
@@ -1126,6 +1139,7 @@ class GNVarProOptimizer(AlgebraicOptimizer):
         
         # Track evaluations and embed callback in residual function
         eval_count = [0]
+        last_state = [None]  # Last good parameter vector for recovery after _StopOptimization
         
         # Get max iterations
         max_iters = opt_config.max_iterations if opt_config.max_iterations > 0 else self.config.max_iterations
@@ -1144,12 +1158,14 @@ class GNVarProOptimizer(AlgebraicOptimizer):
                 r = problem.compute_residual(t_flat)
                 eval_count[0] += 1
                 
+                # Save last good state for recovery after _StopOptimization
+                last_state[0] = eta_flat.copy()
+                
                 if callback is not None:
                     flat_vars = problem._last_P_star.ravel()
-                    try:
-                        callback(flat_vars, problem._last_rms_error)
-                    except Exception:
-                        pass
+                    should_stop = callback(flat_vars, problem._last_rms_error)
+                    if should_stop:
+                        raise _StopOptimization()
                 
                 return r
             
@@ -1191,13 +1207,21 @@ class GNVarProOptimizer(AlgebraicOptimizer):
                     jac=jac,
                     method='lm',  # True LM — no bounds needed
                     ftol=self.config.tol_cost,
-                    xtol=self.config.tol_step,
-                    gtol=self.config.tol_grad,
+                    xtol=0,  # Disabled — scales with problem size
+                    gtol=0,  # Disabled — scales with problem size
                     max_nfev=max_iters * (len(eta0) + 1),
                     verbose=self.config.verbose,
                 )
                 
                 t_final, _ = _sections_eta_to_t(result.x, problem.section_sizes)
+                nit = eval_count[0]
+                
+            except _StopOptimization:
+                # Cancelled or early-stopped via callback — use last good state
+                if last_state[0] is not None:
+                    t_final, _ = _sections_eta_to_t(last_state[0], problem.section_sizes)
+                else:
+                    t_final = t0
                 nit = eval_count[0]
                 
             except Exception as e:
@@ -1216,12 +1240,14 @@ class GNVarProOptimizer(AlgebraicOptimizer):
                 r = problem.compute_residual(t_flat)
                 eval_count[0] += 1
                 
+                # Save last good state for recovery after _StopOptimization
+                last_state[0] = t_flat.copy()
+                
                 if callback is not None:
                     flat_vars = problem._last_P_star.ravel()
-                    try:
-                        callback(flat_vars, problem._last_rms_error)
-                    except Exception:
-                        pass
+                    should_stop = callback(flat_vars, problem._last_rms_error)
+                    if should_stop:
+                        raise _StopOptimization()
                 
                 return r
             
@@ -1235,13 +1261,18 @@ class GNVarProOptimizer(AlgebraicOptimizer):
                     bounds=(bounds_lower, bounds_upper),
                     method=self.config.method if self.config.method != 'lm' else 'trf',
                     ftol=self.config.tol_cost,
-                    xtol=self.config.tol_step,
-                    gtol=self.config.tol_grad,
+                    xtol=0,  # Disabled — scales with problem size
+                    gtol=0,  # Disabled — scales with problem size
                     max_nfev=max_iters * (len(t0) + 1),
                     verbose=self.config.verbose,
                 )
                 
                 t_final = result.x
+                nit = eval_count[0]
+                
+            except _StopOptimization:
+                # Cancelled or early-stopped via callback — use last good state
+                t_final = last_state[0] if last_state[0] is not None else t0
                 nit = eval_count[0]
                 
             except Exception as e:
