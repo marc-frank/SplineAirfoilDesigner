@@ -1350,6 +1350,7 @@ def run_optimization(
                 callback=callback,
             )
         elif isinstance(optimizer, GNVarProOptimizer):
+            optimizer.config.smoothing_weight = opt_config.smoothing_weight
             return optimizer.fit(
                 config,
                 opt_config,

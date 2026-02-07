@@ -438,6 +438,9 @@ class OptimizationConfig:
         relative_tolerance: Relative improvement threshold for early stopping
         optimize_le_position: If True, LE point (x, y) becomes optimization variables
         smoothing_factor: Smoothing parameter for algebraic methods (0 = interpolation)
+        smoothing_weight: Bending energy smoothing weight for GN-VarPro (0 = disabled).
+            Controls how strongly to penalize curvature in the inner solve.
+            Typical range: 1e-4 (light) to 1e-1 (heavy). Default 1e-3.
         custom_parameters: Optional per-section parameter values for data points.
             If provided, must be a list with one array per section, each array
             having same length as data points in that section. Values should
@@ -451,6 +454,7 @@ class OptimizationConfig:
     early_stop_patience: int = 50
     relative_tolerance: float = 1e-6
     optimize_le_position: bool = False
+    smoothing_weight: float = 1e-3
     custom_parameters: Optional[List[np.ndarray]] = None
     
     @property

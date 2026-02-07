@@ -612,6 +612,28 @@ class SplineFitterWindow(QMainWindow):
         self._lbl_smoothing.setVisible(False)
         self._spin_smoothing.setVisible(False)
         
+        # Bending energy smoothing weight (for GN-VarPro)
+        self._spin_smoothing_weight = QDoubleSpinBox()
+        self._spin_smoothing_weight.setRange(0.0, 1.0)
+        self._spin_smoothing_weight.setDecimals(5)
+        self._spin_smoothing_weight.setSingleStep(0.001)
+        self._spin_smoothing_weight.setValue(0.001)
+        self._spin_smoothing_weight.setToolTip(
+            "Bending energy smoothing weight (λ) for GN-VarPro.\n"
+            "Adds λ·∫B''(t)² dt regularization to the inner solve.\n"
+            "0 = disabled (no smoothing)\n"
+            "1e-4 = very light smoothing\n"
+            "1e-3 = default (recommended)\n"
+            "1e-2 = moderate smoothing\n"
+            "1e-1 = heavy smoothing"
+        )
+        self._lbl_smoothing_weight = QLabel("Smoothing Weight:")
+        form.addRow(self._lbl_smoothing_weight, self._spin_smoothing_weight)
+        
+        # Initially hide (shown when GN-VarPro selected)
+        self._lbl_smoothing_weight.setVisible(False)
+        self._spin_smoothing_weight.setVisible(False)
+        
         # Control point sweep
         self._check_sweep = QCheckBox("Parameter Sweep")
         self._check_sweep.setChecked(False)
@@ -663,6 +685,11 @@ class SplineFitterWindow(QMainWindow):
         self._spin_maxiter.setVisible(not is_algebraic)
         self._lbl_smoothing.setVisible(is_algebraic)
         self._spin_smoothing.setVisible(is_algebraic)
+        
+        # Show/hide bending energy smoothing weight (GN-VarPro only)
+        is_gn_varpro = opt_type == OptimizerType.GN_VARPRO if opt_type else False
+        self._lbl_smoothing_weight.setVisible(is_gn_varpro)
+        self._spin_smoothing_weight.setVisible(is_gn_varpro)
         
         # Show/hide param optimizer group
         self._param_opt_group.setVisible(is_param_opt)
@@ -1009,6 +1036,7 @@ class SplineFitterWindow(QMainWindow):
             seed=self._spin_seed.value(),
             optimize_le_position=self._check_optimize_le.isChecked(),
             smoothing_factor=smoothing,
+            smoothing_weight=self._spin_smoothing_weight.value(),
         )
     
     def _get_param_opt_settings(self) -> Optional[OptimizerType]:
