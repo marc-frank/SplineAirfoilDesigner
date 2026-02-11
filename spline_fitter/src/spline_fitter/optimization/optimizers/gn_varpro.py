@@ -287,13 +287,12 @@ def _build_bending_energy_matrix(
     
     S = np.zeros((n_ctrl, n_ctrl))
     
-    # Build second-derivative splines for each basis function
-    d2_splines = []
-    for j in range(n_ctrl):
-        coeffs = np.zeros(n_ctrl)
-        coeffs[j] = 1.0
-        basis = ScipyBSpline(knots, coeffs, degree, extrapolate=False)
-        d2_splines.append(basis.derivative(nu=2))
+    # Vectorized construction of second-derivative basis
+    # Construct a matrix-valued B-spline where the coefficients are the identity matrix.
+    # Evaluating this spline at t returns the basis matrix B(t) directly.
+    # Taking the 2nd derivative gives B''(t).
+    c = np.eye(n_ctrl)
+    d2_basis = ScipyBSpline(knots, c, degree, extrapolate=False).derivative(nu=2)
     
     # Integrate over each knot span
     unique_knots = np.unique(knots)
@@ -309,17 +308,15 @@ def _build_bending_energy_matrix(
         t_quad = mid + half * gl_nodes
         w_quad = gl_weights * half  # Jacobian of the mapping
         
-        # Evaluate all second-derivative basis functions at quadrature points
-        d2_vals = np.zeros((len(t_quad), n_ctrl))
-        for j in range(n_ctrl):
-            d2_vals[:, j] = d2_splines[j](t_quad)
+        # Evaluate second derivatives of all basis functions at quadrature points
+        # d2_vals shape: (n_quad_points, n_ctrl)
+        d2_vals = d2_basis(t_quad)
         
         # S += d2_vals^T @ diag(w) @ d2_vals
+        # w_quad[:, np.newaxis] broadcasts weight to each row
         S += d2_vals.T @ (d2_vals * w_quad[:, np.newaxis])
     
     # Normalize so that trace(S) = n_ctrl.
-    # This makes the smoothing weight interpretable: lambda=1e-3 means
-    # the smoothing term is ~0.1% of the data term (trace(N'N) ~ n_pts).
     tr = np.trace(S)
     if tr > 1e-15:
         S *= n_ctrl / tr
@@ -387,21 +384,12 @@ def _build_basis_matrix(
     t_clamped = np.clip(t_values, 0.0, 1.0)
     
     try:
-        N = ScipyBSpline.design_matrix(t_clamped, knots, degree).toarray()
-        return N
+        # Utilize Scipy's fast sparse design matrix if available
+        return ScipyBSpline.design_matrix(t_clamped, knots, degree).toarray()
     except AttributeError:
-        pass
-    
-    # Manual construction fallback
-    n_pts = len(t_values)
-    N = np.zeros((n_pts, n_ctrl))
-    for j in range(n_ctrl):
-        coeffs = np.zeros(n_ctrl)
-        coeffs[j] = 1.0
-        basis = ScipyBSpline(knots, coeffs, degree, extrapolate=False)
-        N[:, j] = basis(t_clamped)
-    
-    return N
+        # Efficient vectorized fallback using matrix-valued BSpline
+        c = np.eye(n_ctrl)
+        return ScipyBSpline(knots, c, degree, extrapolate=False)(t_clamped)
 
 
 def _build_basis_derivatives(
@@ -425,19 +413,12 @@ def _build_basis_derivatives(
         Basis derivative matrix dN of shape (n_pts, n_ctrl)
     """
     t_clamped = np.clip(t_values, 0.0, 1.0)
-    n_pts = len(t_values)
-    dN = np.zeros((n_pts, n_ctrl))
     
-    # Create the derivative spline for each basis function
-    for j in range(n_ctrl):
-        coeffs = np.zeros(n_ctrl)
-        coeffs[j] = 1.0
-        basis = ScipyBSpline(knots, coeffs, degree, extrapolate=False)
-        # Take derivative (returns a BSpline of degree-1)
-        basis_deriv = basis.derivative(nu=1)
-        dN[:, j] = basis_deriv(t_clamped)
-    
-    return dN
+    # Vectorized computation using Identity coefficients
+    # This evaluates all basis function derivatives in a single C-level call
+    c = np.eye(n_ctrl)
+    basis_deriv = ScipyBSpline(knots, c, degree, extrapolate=False).derivative(nu=1)
+    return basis_deriv(t_clamped)
 
 
 def _build_basis_second_derivatives(
@@ -460,21 +441,15 @@ def _build_basis_second_derivatives(
     Returns:
         Basis second derivative matrix d2N of shape (n_pts, n_ctrl)
     """
-    t_clamped = np.clip(t_values, 0.0, 1.0)
-    n_pts = len(t_values)
-    d2N = np.zeros((n_pts, n_ctrl))
-    
     if degree < 2:
-        return d2N  # Second derivative is zero for linear splines
+        return np.zeros((len(t_values), n_ctrl))
+        
+    t_clamped = np.clip(t_values, 0.0, 1.0)
     
-    for j in range(n_ctrl):
-        coeffs = np.zeros(n_ctrl)
-        coeffs[j] = 1.0
-        basis = ScipyBSpline(knots, coeffs, degree, extrapolate=False)
-        basis_deriv2 = basis.derivative(nu=2)
-        d2N[:, j] = basis_deriv2(t_clamped)
-    
-    return d2N
+    # Vectorized computation using Identity coefficients
+    c = np.eye(n_ctrl)
+    basis_deriv2 = ScipyBSpline(knots, c, degree, extrapolate=False).derivative(nu=2)
+    return basis_deriv2(t_clamped)
 
 
 # =============================================================================
@@ -1206,7 +1181,7 @@ class GNVarProOptimizer(AlgebraicOptimizer):
                     eta0,
                     jac=jac,
                     method='lm',  # True LM — no bounds needed
-                    ftol=self.config.tol_cost,
+                    ftol=1e-15,  # Effectively disabled (LM requires > eps) self.config.tol_cost,
                     xtol=1e-15,  # Effectively disabled (LM requires > eps)
                     gtol=1e-15,  # Effectively disabled (LM requires > eps)
                     max_nfev=max_iters * (len(eta0) + 1),
@@ -1260,7 +1235,7 @@ class GNVarProOptimizer(AlgebraicOptimizer):
                     jac=jac,
                     bounds=(bounds_lower, bounds_upper),
                     method=self.config.method if self.config.method != 'lm' else 'trf',
-                    ftol=self.config.tol_cost,
+                    ftol=1e-15,  # Effectively disabled (scales with problem size) self.config.tol_cost,
                     xtol=1e-15,  # Effectively disabled (scales with problem size)
                     gtol=1e-15,  # Effectively disabled (scales with problem size)
                     max_nfev=max_iters * (len(t0) + 1),
