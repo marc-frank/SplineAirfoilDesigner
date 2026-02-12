@@ -45,9 +45,9 @@ Since N depends on t row-wise, ∂N/∂t_j only affects row j of N.
 
 Implementation Details
 ----------------------
-We use scipy.optimize.least_squares with method='lm' (Levenberg-Marquardt) or 'trf'
-(Trust Region Reflective), providing the analytically computed Jacobian for
-efficient convergence.
+We use scipy.optimize.least_squares with method='lm' (Levenberg-Marquardt),
+providing the analytically computed Jacobian for efficient convergence.
+Monotonicity of t-values is enforced structurally via softplus reparameterization.
 
 Key functions:
 - _build_basis_and_derivatives: Compute N(t) and dN/dt for all points
@@ -111,23 +111,15 @@ class GNVarProConfig:
     
     Attributes:
         max_iterations: Maximum Gauss-Newton iterations
-        tol_grad: Gradient norm tolerance for convergence
-        tol_step: Step size tolerance for convergence
-        tol_cost: Cost function change tolerance
         regularization: Tikhonov regularization for numerical stability
-        method: scipy.optimize.least_squares method ('lm', 'trf', or 'dogbox')
+        smoothing_weight: Weight for bending energy regularization
         use_exact_jacobian: If True, compute exact Jacobian; else use finite diff
         verbose: Verbosity level (0=silent, 1=summary, 2=per-iteration)
     """
     max_iterations: int = 50
-    tol_grad: float = 1e-8
-    tol_step: float = 1e-8
-    tol_cost: float = 1e-8
     regularization: float = 1e-12
     smoothing_weight: float = 1e-3
-    method: str = "lm"  # Levenberg-Marquardt is ideal for nonlinear least squares
     use_exact_jacobian: bool = True
-    use_monotone_reparam: bool = True
     verbose: int = 0
 
 
@@ -1119,142 +1111,89 @@ class GNVarProOptimizer(AlgebraicOptimizer):
         # Get max iterations
         max_iters = opt_config.max_iterations if opt_config.max_iterations > 0 else self.config.max_iterations
         
-        if self.config.use_monotone_reparam:
-            # --- Monotone reparameterization path ---
-            # Optimize unconstrained eta (softplus gaps) instead of bounded t.
-            # Benefits: structural monotonicity, no bound clipping artifacts,
-            # true Levenberg-Marquardt (no bounds needed), fixed endpoints.
-            
-            eta0, eta_sizes = _sections_t_to_eta(t_params)
-            
-            def residual_eta(eta_flat):
-                """Residual in eta-space: eta -> t -> VarPro residual."""
-                t_flat, _ = _sections_eta_to_t(eta_flat, problem.section_sizes)
-                r = problem.compute_residual(t_flat)
-                eval_count[0] += 1
-                
-                # Save last good state for recovery after _StopOptimization
-                last_state[0] = eta_flat.copy()
-                
-                if callback is not None:
-                    flat_vars = problem._last_P_star.ravel()
-                    should_stop = callback(flat_vars, problem._last_rms_error)
-                    if should_stop:
-                        raise _StopOptimization()
-                
-                return r
-            
-            def jacobian_eta(eta_flat):
-                """Jacobian in eta-space: J_eta = J_t @ G (chain rule)."""
-                t_flat, t_sections = _sections_eta_to_t(eta_flat, problem.section_sizes)
-                J_t = problem.compute_jacobian(t_flat)
-                
-                # Build per-section reparam Jacobian blocks and apply chain rule
-                n_total = problem.total_pts
-                n_eta_total = len(eta_flat)
-                J_eta = np.zeros((2 * n_total, n_eta_total))
-                
-                t_offset = 0
-                eta_offset = 0
-                sec_eta_offset = 0
-                for s, n_s in enumerate(problem.section_sizes):
-                    n_eta_s = n_s - 1
-                    eta_sec = eta_flat[sec_eta_offset:sec_eta_offset + n_eta_s]
-                    G_s = _build_reparam_jacobian_block(eta_sec, t_sections[s])
-                    
-                    # J_t[:, t_offset:t_offset+n_s] @ G_s -> J_eta[:, eta_offset:eta_offset+n_eta_s]
-                    J_eta[:, eta_offset:eta_offset + n_eta_s] = (
-                        J_t[:, t_offset:t_offset + n_s] @ G_s
-                    )
-                    
-                    t_offset += n_s
-                    eta_offset += n_eta_s
-                    sec_eta_offset += n_eta_s
-                
-                return J_eta
-            
-            jac = jacobian_eta if self.config.use_exact_jacobian else '2-point'
-            
-            try:
-                result = least_squares(
-                    residual_eta,
-                    eta0,
-                    jac=jac,
-                    method='lm',  # True LM — no bounds needed
-                    ftol=1e-15,  # Effectively disabled (LM requires > eps) self.config.tol_cost,
-                    xtol=1e-15,  # Effectively disabled (LM requires > eps)
-                    gtol=1e-15,  # Effectively disabled (LM requires > eps)
-                    max_nfev=max_iters * (len(eta0) + 1),
-                    verbose=self.config.verbose,
-                )
-                
-                t_final, _ = _sections_eta_to_t(result.x, problem.section_sizes)
-                nit = eval_count[0]
-                
-            except _StopOptimization:
-                # Cancelled or early-stopped via callback — use last good state
-                if last_state[0] is not None:
-                    t_final, _ = _sections_eta_to_t(last_state[0], problem.section_sizes)
-                else:
-                    t_final = t0
-                nit = eval_count[0]
-                
-            except Exception as e:
-                if self.config.verbose > 0:
-                    print(f"GN-VarPro (monotone) optimization failed: {e}")
-                t_final = t0
-                nit = 0
+        # Monotone reparameterization: optimize unconstrained eta (softplus gaps)
+        # instead of bounded t. Benefits: structural monotonicity, no bound
+        # clipping artifacts, true Levenberg-Marquardt, fixed endpoints.
         
-        else:
-            # --- Original bounded t path ---
-            bounds_lower = np.zeros(len(t0))
-            bounds_upper = np.ones(len(t0))
+        eta0, eta_sizes = _sections_t_to_eta(t_params)
+        
+        def residual_eta(eta_flat):
+            """Residual in eta-space: eta -> t -> VarPro residual."""
+            t_flat, _ = _sections_eta_to_t(eta_flat, problem.section_sizes)
+            r = problem.compute_residual(t_flat)
+            eval_count[0] += 1
             
-            def residual_with_callback(t_flat):
-                """Residual function with embedded callback for error progression."""
-                r = problem.compute_residual(t_flat)
-                eval_count[0] += 1
-                
-                # Save last good state for recovery after _StopOptimization
-                last_state[0] = t_flat.copy()
-                
-                if callback is not None:
-                    flat_vars = problem._last_P_star.ravel()
-                    should_stop = callback(flat_vars, problem._last_rms_error)
-                    if should_stop:
-                        raise _StopOptimization()
-                
-                return r
+            # Save last good state for recovery after _StopOptimization
+            last_state[0] = eta_flat.copy()
             
-            jac = problem.compute_jacobian if self.config.use_exact_jacobian else '2-point'
+            if callback is not None:
+                flat_vars = problem._last_P_star.ravel()
+                should_stop = callback(flat_vars, problem._last_rms_error)
+                if should_stop:
+                    raise _StopOptimization()
             
-            try:
-                result = least_squares(
-                    residual_with_callback,
-                    t0,
-                    jac=jac,
-                    bounds=(bounds_lower, bounds_upper),
-                    method=self.config.method if self.config.method != 'lm' else 'trf',
-                    ftol=1e-15,  # Effectively disabled (scales with problem size) self.config.tol_cost,
-                    xtol=1e-15,  # Effectively disabled (scales with problem size)
-                    gtol=1e-15,  # Effectively disabled (scales with problem size)
-                    max_nfev=max_iters * (len(t0) + 1),
-                    verbose=self.config.verbose,
+            return r
+        
+        def jacobian_eta(eta_flat):
+            """Jacobian in eta-space: J_eta = J_t @ G (chain rule)."""
+            t_flat, t_sections = _sections_eta_to_t(eta_flat, problem.section_sizes)
+            J_t = problem.compute_jacobian(t_flat)
+            
+            # Build per-section reparam Jacobian blocks and apply chain rule
+            n_total = problem.total_pts
+            n_eta_total = len(eta_flat)
+            J_eta = np.zeros((2 * n_total, n_eta_total))
+            
+            t_offset = 0
+            eta_offset = 0
+            sec_eta_offset = 0
+            for s, n_s in enumerate(problem.section_sizes):
+                n_eta_s = n_s - 1
+                eta_sec = eta_flat[sec_eta_offset:sec_eta_offset + n_eta_s]
+                G_s = _build_reparam_jacobian_block(eta_sec, t_sections[s])
+                
+                # J_t[:, t_offset:t_offset+n_s] @ G_s -> J_eta[:, eta_offset:eta_offset+n_eta_s]
+                J_eta[:, eta_offset:eta_offset + n_eta_s] = (
+                    J_t[:, t_offset:t_offset + n_s] @ G_s
                 )
                 
-                t_final = result.x
-                nit = eval_count[0]
-                
-            except _StopOptimization:
-                # Cancelled or early-stopped via callback — use last good state
-                t_final = last_state[0] if last_state[0] is not None else t0
-                nit = eval_count[0]
-                
-            except Exception as e:
-                if self.config.verbose > 0:
-                    print(f"GN-VarPro optimization failed: {e}")
+                t_offset += n_s
+                eta_offset += n_eta_s
+                sec_eta_offset += n_eta_s
+            
+            return J_eta
+        
+        jac = jacobian_eta if self.config.use_exact_jacobian else '2-point'
+        
+        try:
+            result = least_squares(
+                residual_eta,
+                eta0,
+                jac=jac,
+                method='lm',
+                ftol=1e-15,  # Convergence handled by GUI callback
+                xtol=1e-15,
+                gtol=1e-15,
+                max_nfev=max_iters * (len(eta0) + 1),
+                verbose=self.config.verbose,
+            )
+            
+            t_final, _ = _sections_eta_to_t(result.x, problem.section_sizes)
+            nit = eval_count[0]
+            
+        except _StopOptimization:
+            # Cancelled or early-stopped via callback — use last good state
+            if last_state[0] is not None:
+                t_final, _ = _sections_eta_to_t(last_state[0], problem.section_sizes)
+            else:
                 t_final = t0
-                nit = 0
+            nit = eval_count[0]
+            
+        except Exception as e:
+            if self.config.verbose > 0:
+                print(f"GN-VarPro optimization failed: {e}")
+            t_final = t0
+            nit = 0
         
         # Compute final optimal control points
         P_star = problem.compute_optimal_control_points(t_final)
@@ -1282,159 +1221,3 @@ class GNVarProOptimizer(AlgebraicOptimizer):
             nit=nit,
             section_control_points=section_control_points,
         )
-    
-    def fit_single_section(
-        self,
-        data: np.ndarray,
-        knots: np.ndarray,
-        degree: int,
-        n_ctrl: int,
-        t_init: Optional[np.ndarray] = None,
-        C: Optional[np.ndarray] = None,
-        d: Optional[np.ndarray] = None,
-    ) -> Tuple[np.ndarray, np.ndarray, float]:
-        """
-        Fit a single B-spline section using GN-VarPro.
-        
-        Lower-level interface for fitting without the full airfoil context.
-        
-        Args:
-            data: Data points to fit, shape (n_pts, 2)
-            knots: Knot vector
-            degree: Spline degree
-            n_ctrl: Number of control points
-            t_init: Initial parameter values, or None for uniform
-            C: Constraint matrix, optional
-            d: Constraint values, optional
-            
-        Returns:
-            Tuple of (control_points, t_values, final_error)
-        """
-        from ..models import ContinuityMode
-        
-        n_pts = len(data)
-        
-        # Initialize t-values
-        if t_init is None:
-            t = np.linspace(0.0, 1.0, n_pts)
-        else:
-            t = t_init.copy()
-        
-        def residual_func(t_flat: np.ndarray) -> np.ndarray:
-            """Compute residual for single section."""
-            t_clamped = np.clip(t_flat, 0.0, 1.0)
-            N = _build_basis_matrix(t_clamped, knots, degree, n_ctrl)
-            
-            # Solve for control points
-            NtN = N.T @ N + self.config.regularization * np.eye(n_ctrl)
-            
-            if C is None:
-                P_star = np.linalg.solve(NtN, N.T @ data)
-            else:
-                n_c = C.shape[0]
-                KKT = np.zeros((n_ctrl + n_c, n_ctrl + n_c))
-                KKT[:n_ctrl, :n_ctrl] = NtN
-                KKT[:n_ctrl, n_ctrl:] = C.T
-                KKT[n_ctrl:, :n_ctrl] = C
-                
-                rhs_x = np.concatenate([N.T @ data[:, 0], d[:, 0] if d.ndim > 1 else d])
-                rhs_y = np.concatenate([N.T @ data[:, 1], d[:, 1] if d.ndim > 1 else d])
-                
-                sol_x = np.linalg.solve(KKT, rhs_x)
-                sol_y = np.linalg.solve(KKT, rhs_y)
-                P_star = np.column_stack([sol_x[:n_ctrl], sol_y[:n_ctrl]])
-            
-            # Residual
-            predicted = N @ P_star
-            residual = predicted - data
-            return residual.ravel()
-        
-        def jacobian_func(t_flat: np.ndarray) -> np.ndarray:
-            """Compute Jacobian for single section."""
-            t_clamped = np.clip(t_flat, 0.0, 1.0)
-            N = _build_basis_matrix(t_clamped, knots, degree, n_ctrl)
-            dN = _build_basis_derivatives(t_clamped, knots, degree, n_ctrl)
-            
-            # Solve for control points (no manual reg — KKTSolver adds it)
-            NtN = N.T @ N
-            
-            if C is None:
-                kkt_solver = KKTSolver(NtN, None, self.config.regularization)
-            else:
-                kkt_solver = KKTSolver(NtN, C, self.config.regularization)
-            
-            NtD = N.T @ data
-            d_vals = d if d is not None else None
-            P_star = kkt_solver.solve(NtD, d_vals)
-            
-            # --- Vectorized Jacobian (batched sensitivity) ---
-            n_c_local = kkt_solver.n_c
-            kkt_size = n_ctrl + n_c_local
-            
-            direct_all = dN @ P_star  # (n_pts, 2)
-            r_all = data - N @ P_star  # (n_pts, 2)
-            
-            # Build all RHS columns: shape (n_ctrl, n_pts)
-            RHS_x = dN.T * r_all[:, 0] - N.T * direct_all[:, 0]
-            RHS_y = dN.T * r_all[:, 1] - N.T * direct_all[:, 1]
-            
-            # Pad for KKT constraints
-            RHS_full_x = np.zeros((kkt_size, n_pts))
-            RHS_full_y = np.zeros((kkt_size, n_pts))
-            RHS_full_x[:n_ctrl, :] = RHS_x
-            RHS_full_y[:n_ctrl, :] = RHS_y
-            
-            # Single batched solve
-            dP_all_x = kkt_solver.solve_batched(RHS_full_x)  # (n_ctrl, n_pts)
-            dP_all_y = kkt_solver.solve_batched(RHS_full_y)  # (n_ctrl, n_pts)
-            
-            # Batched coupling
-            coupling_x = N @ dP_all_x  # (n_pts, n_pts)
-            coupling_y = N @ dP_all_y  # (n_pts, n_pts)
-            
-            # Assemble interleaved Jacobian
-            J = np.zeros((2 * n_pts, n_pts))
-            J[0::2, :] = coupling_x
-            J[1::2, :] = coupling_y
-            
-            diag_idx = np.arange(n_pts)
-            J[2 * diag_idx, diag_idx] += direct_all[:, 0]
-            J[2 * diag_idx + 1, diag_idx] += direct_all[:, 1]
-            
-            return J
-        
-        # Run optimization
-        bounds_lower = np.zeros(n_pts)
-        bounds_upper = np.ones(n_pts)
-        
-        jac = jacobian_func if self.config.use_exact_jacobian else '2-point'
-        
-        result = least_squares(
-            residual_func,
-            t,
-            jac=jac,
-            bounds=(bounds_lower, bounds_upper),
-            method='trf',
-            ftol=self.config.tol_cost,
-            xtol=self.config.tol_step,
-            gtol=self.config.tol_grad,
-            max_nfev=self.config.max_iterations * (n_pts + 1),
-        )
-        
-        t_final = result.x
-        
-        # Compute final control points
-        N_final = _build_basis_matrix(t_final, knots, degree, n_ctrl)
-        NtN = N_final.T @ N_final + self.config.regularization * np.eye(n_ctrl)
-        
-        if C is None:
-            P_final = np.linalg.solve(NtN, N_final.T @ data)
-        else:
-            kkt_solver = KKTSolver(NtN, C, self.config.regularization)
-            P_final = kkt_solver.solve(N_final.T @ data, d)
-        
-        # Final error
-        r_final = residual_func(t_final)
-        final_error = np.sqrt(np.mean(r_final**2) / 2)
-        
-        return P_final, t_final, final_error
