@@ -74,6 +74,7 @@ from ..optimization import (
     get_evaluation_count,
     increment_iteration,
     OptimizerErrorLogger,
+    select_num_control_points,
 )
 from ..formatting import format_error, format_duration
 
@@ -480,7 +481,18 @@ class SplineFitterWindow(QMainWindow):
             "More points = more flexibility but more variables.\n"
             "Minimum depends on degree and continuity level."
         )
-        form.addRow("Control Points / Section:", self._spin_ctrl)
+        self._btn_auto_ctrl = QPushButton("Auto")
+        self._btn_auto_ctrl.setToolTip(
+            "Automatically select optimal number of control points\n"
+            "using the Bayesian Information Criterion (BIC).\n"
+            "Requires a loaded airfoil."
+        )
+        self._btn_auto_ctrl.setFixedWidth(50)
+        ctrl_layout = QHBoxLayout()
+        ctrl_layout.setContentsMargins(0, 0, 0, 0)
+        ctrl_layout.addWidget(self._spin_ctrl)
+        ctrl_layout.addWidget(self._btn_auto_ctrl)
+        form.addRow("Control Points / Section:", ctrl_layout)
         
         # Number of curve sections
         self._spin_sections = QSpinBox()
@@ -949,6 +961,7 @@ class SplineFitterWindow(QMainWindow):
         # Spline configuration
         self._spin_degree.valueChanged.connect(self._update_ctrl_minimum)
         self._combo_cont.currentIndexChanged.connect(self._update_ctrl_minimum)
+        self._btn_auto_ctrl.clicked.connect(self._on_auto_select_ctrl)
         
         # Display options
         self._slider_live.valueChanged.connect(self._update_live_mode_label)
@@ -1113,6 +1126,35 @@ class SplineFitterWindow(QMainWindow):
         except Exception:
             pass
     
+    def _on_auto_select_ctrl(self):
+        """Automatically select optimal number of control points via BIC."""
+        if self._airfoil is None:
+            self.statusBar().showMessage("Load an airfoil first.")
+            return
+        
+        degree = self._spin_degree.value()
+        continuity = self._combo_cont.currentData()
+        if continuity is None:
+            return
+        
+        self.statusBar().showMessage("Running BIC sweep for optimal control points...")
+        QApplication.processEvents()
+        
+        try:
+            result = select_num_control_points(
+                self._airfoil,
+                degree=degree,
+                continuity=continuity,
+            )
+            self._spin_ctrl.setValue(result.optimal_m)
+            self.statusBar().showMessage(
+                f"BIC optimal: {result.optimal_m} control points "
+                f"(swept {result.m_values[0]}–{result.m_values[-1]})"
+            )
+        except Exception as e:
+            self.statusBar().showMessage(f"Auto-select failed: {e}")
+            self._play_error_chime()
+    
     def _update_live_mode_label(self):
         """Update the live mode label when slider changes."""
         mode_names = ["Minimal", "Moderate", "Detailed"]
@@ -1154,6 +1196,7 @@ class SplineFitterWindow(QMainWindow):
         # Toggle controls
         self._spin_degree.setEnabled(not fitting)
         self._spin_ctrl.setEnabled(not fitting)
+        self._btn_auto_ctrl.setEnabled(not fitting)
         self._spin_sections.setEnabled(not fitting)
         self._combo_cont.setEnabled(not fitting)
         self._combo_opt.setEnabled(not fitting)
