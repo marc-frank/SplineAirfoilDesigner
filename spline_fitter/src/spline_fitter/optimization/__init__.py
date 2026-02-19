@@ -61,11 +61,6 @@ from .optimizers import (
     get_optimizer,
 )
 
-from .auto_select import (
-    select_num_control_points,
-    AutoSelectResult,
-)
-
 __all__ = [
     # Type aliases
     "Point2D",
@@ -108,7 +103,4 @@ __all__ = [
     "BaseOptimizer",
     "AlgebraicOptimizer",
     "get_optimizer",
-    # Auto-selection
-    "select_num_control_points",
-    "AutoSelectResult",
 ]
