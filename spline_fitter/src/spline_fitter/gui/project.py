@@ -21,6 +21,7 @@ from ..optimization.models import (
     AirfoilData,
     SplineConfig,
     OptimizationConfig,
+    OptimizerType,
     FairnessWeights,
     FitResult,
     IterationRecord,
@@ -312,6 +313,10 @@ class ProjectManager:
         if eo.optimizer != opt_config.optimizer or eo.metric != opt_config.metric:
             return False
 
+        # Compare smoothing weight (distinguishes GN-VarPro sweep runs)
+        if eo.smoothing_weight != opt_config.smoothing_weight:
+            return False
+
         # Compare fairness weights
         if (
             ef.length_variance != fairness_weights.length_variance
@@ -407,8 +412,15 @@ class ProjectManager:
                         for run in runs_sorted:
                             n_ctrl = run.spline_config.num_control_points
                             error = run.result.final_error
+                            # Show smoothing weight for GN-VarPro runs
+                            sw_suffix = ""
+                            sw_tip = ""
+                            if run.optimization_config.optimizer == OptimizerType.GN_VARPRO:
+                                sw = run.optimization_config.smoothing_weight
+                                sw_suffix = f", sw={sw:.5g}"
+                                sw_tip = f", Smoothing: {sw:.5g}"
                             run_item = QTreeWidgetItem(
-                                [f"\U0001f4c4 {n_ctrl} pts ({error:.2e})"]
+                                [f"\U0001f4c4 {n_ctrl} pts ({error:.2e}{sw_suffix})"]
                             )
                             run_item.setData(
                                 0, Qt.ItemDataRole.UserRole, ("run", run)
@@ -416,7 +428,8 @@ class ProjectManager:
                             run_item.setToolTip(
                                 0,
                                 f"Time: {run.result.elapsed_seconds:.2f}s, "
-                                f"Evals: {run.result.num_evaluations}",
+                                f"Evals: {run.result.num_evaluations}"
+                                f"{sw_tip}",
                             )
                             cont_item.addChild(run_item)
 
