@@ -1174,6 +1174,7 @@ class GNVarProOptimizer(AlgebraicOptimizer):
                 ftol=1e-15,  # Convergence handled by GUI callback
                 xtol=1e-15,
                 gtol=1e-15,
+                x_scale='jac',  # adaptive scaling from Jacobian columns
                 max_nfev=max_iters * (len(eta0) + 1),
                 verbose=self.config.verbose,
             )

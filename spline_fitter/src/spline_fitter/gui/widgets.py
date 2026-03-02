@@ -22,6 +22,7 @@ from PyQt6.QtWidgets import (
     QPushButton,
     QLabel,
     QSpinBox,
+    QDoubleSpinBox,
 )
 
 
@@ -195,4 +196,113 @@ class SweepableSpinBox(QWidget):
 
     @property
     def spinbox(self) -> QSpinBox:
+        return self._spin
+
+
+# =============================================================================
+# Sweepable Double SpinBox Widget (for float parameters)
+# =============================================================================
+
+class SweepableDoubleSpinBox(QWidget):
+    """A double-spinbox with an inline sweep-range toggle and step count.
+
+    When the [\u2194] button is toggled, \u2192 [max] and Steps fields appear,
+    turning the single value into a range for parameter sweeps.  Only one
+    sweepable widget in a *group* can be active at a time (works with
+    both SweepableSpinBox and SweepableDoubleSpinBox in the same group).
+    """
+
+    def __init__(
+        self,
+        spin_box: QDoubleSpinBox,
+        group: Optional[list] = None,
+        default_steps: int = 10,
+        parent=None,
+    ):
+        super().__init__(parent)
+        self._sweep_active = False
+        self._group = group
+        if group is not None:
+            group.append(self)
+
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(4)
+
+        self._spin = spin_box
+        lay.addWidget(self._spin, stretch=1)
+
+        self._btn_sweep = QPushButton("\u2194")
+        self._btn_sweep.setFixedSize(28, 28)
+        self._btn_sweep.setToolTip("Toggle parameter sweep range")
+        self._btn_sweep.setCheckable(True)
+        self._btn_sweep.setStyleSheet(
+            "QPushButton { font-size: 14px; border: 1px solid palette(mid); border-radius: 3px; }"
+            "QPushButton:checked { background: palette(highlight); color: palette(highlighted-text); }"
+        )
+        self._btn_sweep.clicked.connect(self._on_toggle_sweep)
+        lay.addWidget(self._btn_sweep)
+
+        self._lbl_arrow = QLabel("\u2192")
+        self._lbl_arrow.setVisible(False)
+        lay.addWidget(self._lbl_arrow)
+
+        self._spin_max = QDoubleSpinBox()
+        self._spin_max.setRange(self._spin.minimum(), self._spin.maximum())
+        self._spin_max.setDecimals(self._spin.decimals())
+        self._spin_max.setSingleStep(self._spin.singleStep())
+        self._spin_max.setValue(min(self._spin.value() * 10, self._spin.maximum()))
+        self._spin_max.setVisible(False)
+        lay.addWidget(self._spin_max, stretch=1)
+
+        self._lbl_steps = QLabel("Steps:")
+        self._lbl_steps.setVisible(False)
+        lay.addWidget(self._lbl_steps)
+
+        self._spin_steps = QSpinBox()
+        self._spin_steps.setRange(2, 100)
+        self._spin_steps.setValue(default_steps)
+        self._spin_steps.setToolTip("Number of evenly-spaced values in sweep")
+        self._spin_steps.setVisible(False)
+        lay.addWidget(self._spin_steps)
+
+    # ------------------------------------------------------------------
+    def _on_toggle_sweep(self, checked: bool):
+        if checked and self._group:
+            for other in self._group:
+                if other is not self and other._sweep_active:
+                    other._btn_sweep.setChecked(False)
+                    other._sweep_active = False
+                    other._lbl_arrow.setVisible(False)
+                    if hasattr(other, '_spin_max'):
+                        other._spin_max.setVisible(False)
+                    if hasattr(other, '_lbl_steps'):
+                        other._lbl_steps.setVisible(False)
+                    if hasattr(other, '_spin_steps'):
+                        other._spin_steps.setVisible(False)
+        self._sweep_active = checked
+        self._lbl_arrow.setVisible(checked)
+        self._spin_max.setVisible(checked)
+        self._lbl_steps.setVisible(checked)
+        self._spin_steps.setVisible(checked)
+        if checked:
+            self._spin_max.setMinimum(self._spin.minimum())
+            self._spin_max.setValue(min(self._spin.value() * 10, self._spin.maximum()))
+
+    @property
+    def is_sweep_active(self) -> bool:
+        return self._sweep_active
+
+    @property
+    def sweep_range(self) -> Tuple[float, float]:
+        """Return (min_val, max_val) for the sweep."""
+        return (self._spin.value(), self._spin_max.value())
+
+    @property
+    def sweep_steps(self) -> int:
+        """Return the number of sweep steps."""
+        return self._spin_steps.value()
+
+    @property
+    def spinbox(self) -> QDoubleSpinBox:
         return self._spin

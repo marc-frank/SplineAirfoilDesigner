@@ -55,7 +55,7 @@ from ..spline import BSplineCurve2D
 from ..geometry import create_airfoil_data
 from ..io import parse_airfoil_data, export_airfoil_data, export_spline_data
 
-from .widgets import Colors, CollapsibleSection, SweepableSpinBox
+from .widgets import Colors, CollapsibleSection, SweepableSpinBox, SweepableDoubleSpinBox
 from .plotting import PlotManager
 from .project import ProjectManager
 from .fitting import FittingController
@@ -506,7 +506,7 @@ class SplineFitterWindow(QMainWindow):
         self._spin_smoothing.setVisible(False)
         adv_form.addRow(self._lbl_smoothing, self._spin_smoothing)
 
-        # Bending energy weight (GN-VarPro)
+        # Bending energy weight (GN-VarPro, sweepable)
         self._lbl_smoothing_weight = QLabel("Smoothing Weight:")
         self._spin_smoothing_weight = QDoubleSpinBox()
         self._spin_smoothing_weight.setRange(0.0, 1.0)
@@ -514,9 +514,12 @@ class SplineFitterWindow(QMainWindow):
         self._spin_smoothing_weight.setSingleStep(0.001)
         self._spin_smoothing_weight.setValue(0.001)
         self._spin_smoothing_weight.setToolTip("Bending energy weight for GN-VarPro (0=off, 1e-3=default).")
+        self._sweep_smoothing_weight = SweepableDoubleSpinBox(
+            self._spin_smoothing_weight, group=self._sweep_group, default_steps=10,
+        )
         self._lbl_smoothing_weight.setVisible(False)
-        self._spin_smoothing_weight.setVisible(False)
-        adv_form.addRow(self._lbl_smoothing_weight, self._spin_smoothing_weight)
+        self._sweep_smoothing_weight.setVisible(False)
+        adv_form.addRow(self._lbl_smoothing_weight, self._sweep_smoothing_weight)
 
         # Orthogonal LSQ local bounds
         self._check_orth_lsq_local_bounds = QCheckBox("Use local t bounds")
@@ -703,7 +706,7 @@ class SplineFitterWindow(QMainWindow):
         self._lbl_smoothing.setVisible(is_algebraic)
         self._spin_smoothing.setVisible(is_algebraic)
         self._lbl_smoothing_weight.setVisible(is_gn_varpro)
-        self._spin_smoothing_weight.setVisible(is_gn_varpro)
+        self._sweep_smoothing_weight.setVisible(is_gn_varpro)
         self._param_opt_container.setVisible(is_param_opt)
         self._check_orth_lsq_local_bounds.setVisible(
             opt_type == OptimizerType.ORTHOGONAL_LSQ

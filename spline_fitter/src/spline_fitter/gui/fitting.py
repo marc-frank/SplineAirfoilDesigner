@@ -13,7 +13,7 @@ from __future__ import annotations
 import math
 import time
 from dataclasses import replace as dc_replace
-from typing import TYPE_CHECKING, List, Optional, Tuple
+from typing import TYPE_CHECKING, List, Optional, Tuple, Union
 
 import numpy as np
 from PyQt6.QtWidgets import QApplication
@@ -38,7 +38,7 @@ from ..formatting import format_error, format_duration
 
 if TYPE_CHECKING:
     from .ui import SplineFitterWindow
-    from .widgets import SweepableSpinBox
+    from .widgets import SweepableSpinBox, SweepableDoubleSpinBox
 
 
 class FittingController:
@@ -46,7 +46,7 @@ class FittingController:
 
     def __init__(self, window: SplineFitterWindow):
         self._window = window
-        self._sweep_results: List[Tuple[int, FitResult]] = []
+        self._sweep_results: List[Tuple[Union[int, float], FitResult]] = []
         self._sweep_mode = False
 
     # ------------------------------------------------------------------
@@ -351,7 +351,7 @@ class FittingController:
         config: SplineConfig,
         opt_config: OptimizationConfig,
         fairness_weights: FairnessWeights,
-        sweep_box: Optional[SweepableSpinBox] = None,
+        sweep_box=None,
     ):
         """Run sweep of fits with varying parameter values."""
         w = self._window
@@ -369,6 +369,7 @@ class FittingController:
             min_val, max_val = max_val, min_val
 
         # Determine which parameter is being swept
+        is_opt_config_sweep = False
         if sweep_box is w._sweep_ctrl:
             param_name = "Control Points"
             actual_min = config.continuity.minimum_control_points(config.degree)
@@ -379,16 +380,29 @@ class FittingController:
                     f"(required for degree {config.degree}, {config.continuity.name})"
                 )
                 QApplication.processEvents()
-            sweep_values = list(range(min_val, max_val + 1))
+            sweep_values = list(range(int(min_val), int(max_val) + 1))
 
             def make_config(v):
-                return dc_replace(config, num_control_points=v)
+                return dc_replace(config, num_control_points=v), opt_config
         elif sweep_box is w._sweep_degree:
             param_name = "Degree"
-            sweep_values = list(range(min_val, max_val + 1))
+            sweep_values = list(range(int(min_val), int(max_val) + 1))
 
             def make_config(v):
-                return dc_replace(config, degree=v)
+                return dc_replace(config, degree=v), opt_config
+        elif sweep_box is w._sweep_smoothing_weight:
+            param_name = "Smoothing Weight"
+            is_opt_config_sweep = True
+            n_steps = sweep_box.sweep_steps
+            if n_steps < 2:
+                n_steps = 2
+            sweep_values = [
+                min_val + (max_val - min_val) * i / (n_steps - 1)
+                for i in range(n_steps)
+            ]
+
+            def make_config(v):
+                return config, dc_replace(opt_config, smoothing_weight=v)
         else:
             return
 
@@ -414,11 +428,11 @@ class FittingController:
             if w._cancel_requested:
                 break
 
-            sweep_config = make_config(val)
+            sweep_config, sweep_opt_config = make_config(val)
 
             bounds = compute_optimization_bounds(
                 w._airfoil, sweep_config,
-                optimize_le_position=opt_config.optimize_le_position,
+                optimize_le_position=sweep_opt_config.optimize_le_position,
             )
 
             reset_iteration_tracking()
@@ -472,7 +486,7 @@ class FittingController:
             try:
                 result = run_optimization(
                     sweep_config,
-                    opt_config,
+                    sweep_opt_config,
                     w._airfoil,
                     fairness_weights,
                     bounds,
@@ -523,7 +537,7 @@ class FittingController:
                     # Add to project
                     w._project_manager.add_optimization_run(
                         spline_config=sweep_config,
-                        opt_config=opt_config,
+                        opt_config=sweep_opt_config,
                         fairness_weights=fairness_weights,
                         result=fit_result,
                         loss_history=loss_history,
@@ -535,17 +549,18 @@ class FittingController:
             # Update progress
             progress = (idx + 1) / total_fits * 100
             elapsed = time.perf_counter() - sweep_start_time
+            val_str = f"{val:.5g}" if is_opt_config_sweep else str(val)
             if self._sweep_results and self._sweep_results[-1][0] == val:
                 last_error = self._sweep_results[-1][1].final_error
                 w.statusBar().showMessage(
                     f"Sweep: {idx + 1}/{total_fits} ({progress:.0f}%) | "
-                    f"{param_name}={val}, err={format_error(last_error)} | "
+                    f"{param_name}={val_str}, err={format_error(last_error)} | "
                     f"t={format_duration(elapsed)}"
                 )
             else:
                 w.statusBar().showMessage(
                     f"Sweep: {idx + 1}/{total_fits} ({progress:.0f}%) | "
-                    f"{param_name}={val} | t={format_duration(elapsed)}"
+                    f"{param_name}={val_str} | t={format_duration(elapsed)}"
                 )
             QApplication.processEvents()
 
@@ -577,10 +592,11 @@ class FittingController:
             w._refresh_curvature_comb()
             w._set_save_enabled(True)
 
+            best_val_str = f"{best_val:.5g}" if is_opt_config_sweep else str(best_val)
             msg = (
                 f"Sweep complete: {len(self._sweep_results)} fits "
                 f"in {format_duration(elapsed)} | "
-                f"Best: {param_name}={best_val}, "
+                f"Best: {param_name}={best_val_str}, "
                 f"error \u02dc {format_error(best_result.final_error)}"
             )
         else:
