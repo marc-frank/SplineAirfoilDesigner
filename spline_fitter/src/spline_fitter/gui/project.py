@@ -585,14 +585,13 @@ class ProjectManager:
                 siblings.append(run)
 
         if len(siblings) > 1:
-            # Sort by control points
-            siblings.sort(key=lambda r: r.spline_config.num_control_points)
-            x = [r.spline_config.num_control_points for r in siblings]
-            y = [r.result.final_error for r in siblings]
+            # Detect which parameter varies among siblings
+            x, y, label = self._detect_sweep_axis(siblings)
+            self._window._plot_manager.set_comparison_label(label)
             self._window._plot_manager.set_comparison_data(x, y)
 
             # Mark selected run
-            sel_x = selected_run.spline_config.num_control_points
+            sel_x = self._get_run_axis_value(selected_run, label)
             sel_y = selected_run.result.final_error
             self._window._plot_manager.set_comparison_marker([sel_x], [sel_y])
         else:
@@ -606,13 +605,58 @@ class ProjectManager:
             self._window._plot_manager.set_comparison_marker([], [])
             return
 
-        # Sort by control points
-        runs_sorted = sorted(runs, key=lambda r: r.spline_config.num_control_points)
-        x = [r.spline_config.num_control_points for r in runs_sorted]
-        y = [r.result.final_error for r in runs_sorted]
+        x, y, label = self._detect_sweep_axis(runs)
+        self._window._plot_manager.set_comparison_label(label)
         self._window._plot_manager.set_comparison_data(x, y)
         # No single selection when multiple selected
         self._window._plot_manager.set_comparison_marker([], [])
+
+    # ------------------------------------------------------------------
+    # Sweep axis detection helpers
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _detect_sweep_axis(
+        runs: List[OptimizationRun],
+    ) -> tuple:
+        """Detect which parameter varies among runs and return (x, y, label).
+
+        Checks smoothing_weight first (float sweep), then falls back to
+        num_control_points (integer sweep), then degree.
+        """
+        sw_values = {r.optimization_config.smoothing_weight for r in runs}
+        cp_values = {r.spline_config.num_control_points for r in runs}
+        deg_values = {r.spline_config.degree for r in runs}
+
+        if len(sw_values) > 1 and len(cp_values) == 1 and len(deg_values) == 1:
+            label = "Smoothing Weight"
+            sorted_runs = sorted(
+                runs, key=lambda r: r.optimization_config.smoothing_weight
+            )
+            x = [r.optimization_config.smoothing_weight for r in sorted_runs]
+        elif len(deg_values) > 1 and len(cp_values) == 1:
+            label = "Degree"
+            sorted_runs = sorted(runs, key=lambda r: r.spline_config.degree)
+            x = [r.spline_config.degree for r in sorted_runs]
+        else:
+            label = "Control Points"
+            sorted_runs = sorted(
+                runs, key=lambda r: r.spline_config.num_control_points
+            )
+            x = [r.spline_config.num_control_points for r in sorted_runs]
+
+        y = [r.result.final_error for r in sorted_runs]
+        return x, y, label
+
+    @staticmethod
+    def _get_run_axis_value(run: OptimizationRun, label: str) -> float:
+        """Return the x-axis value for a run given the detected axis label."""
+        if label == "Smoothing Weight":
+            return run.optimization_config.smoothing_weight
+        elif label == "Degree":
+            return run.spline_config.degree
+        else:
+            return run.spline_config.num_control_points
 
     # ------------------------------------------------------------------
     # Delete runs
