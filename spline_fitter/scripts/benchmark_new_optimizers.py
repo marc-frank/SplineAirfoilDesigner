@@ -9,7 +9,7 @@ Compares performance of the new optimizers:
 - varpro-lsq (new VARPRO Gauss-Newton solver)
 
 Usage:
-    $env:PYTHONPATH = "src"; python scripts/benchmark_new_optimizers.py
+    python scripts/benchmark_new_optimizers.py
 """
 
 from __future__ import annotations

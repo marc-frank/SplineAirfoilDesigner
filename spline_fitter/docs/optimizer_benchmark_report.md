@@ -191,8 +191,8 @@ Consider a two-stage approach in the GUI:
 
 Full benchmark results are stored in:
 
-- `src/optimizer_logs/20251206_040753_benchmark_summary.csv`
-- Individual optimizer logs in `src/optimizer_logs/`
+- `optimizer_logs/20251206_040753_benchmark_summary.csv`
+- Individual optimizer logs in `optimizer_logs/`
 
 ### Test Environment
 

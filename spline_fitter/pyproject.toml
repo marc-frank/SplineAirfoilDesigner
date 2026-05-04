@@ -62,7 +62,8 @@ Documentation = "https://github.com/airfoil-library/spline-fitter#readme"
 Issues = "https://github.com/airfoil-library/spline-fitter/issues"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/spline_fitter"]
+packages = ["spline_fitter"]
+exclude = ["spline_fitter/optimizer_logs/**"]
 
 [tool.black]
 line-length = 100

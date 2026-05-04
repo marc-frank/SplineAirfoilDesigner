@@ -8,7 +8,7 @@ Runs all local optimizers against a set of test airfoils and logs results.
 Usage:
     python scripts/benchmark_optimizers.py
 
-Results are saved to src/optimizer_logs/ with timestamped filenames.
+Results are saved to optimizer_logs/ (project root) with timestamped filenames.
 """
 
 import sys
@@ -18,9 +18,9 @@ from pathlib import Path
 from datetime import datetime
 from typing import List, Tuple, Optional
 
-# Add src to path for imports
-src_path = Path(__file__).parent.parent / "src"
-sys.path.insert(0, str(src_path))
+# Add project root to path so `import spline_fitter` resolves
+project_root = Path(__file__).parent.parent
+sys.path.insert(0, str(project_root))
 
 from spline_fitter.io import parse_airfoil_data
 from spline_fitter.geometry import create_airfoil_data, compute_optimization_bounds
@@ -338,7 +338,7 @@ def print_summary(results: dict):
 def save_summary_csv(results: dict):
     """Save a summary CSV file."""
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    summary_path = src_path / "optimizer_logs" / f"{timestamp}_benchmark_summary.csv"
+    summary_path = project_root / "optimizer_logs" / f"{timestamp}_benchmark_summary.csv"
     
     os.makedirs(summary_path.parent, exist_ok=True)
     
