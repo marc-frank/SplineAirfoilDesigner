@@ -121,6 +121,8 @@ class GNVarProConfig:
     smoothing_weight: float = 1e-3
     use_exact_jacobian: bool = True
     verbose: int = 0
+    max_nfev: Optional[int] = None
+    tolerance: float = 1e-10
 
 
 # =============================================================================
@@ -672,6 +674,14 @@ class VarProProblem:
             )
         else:
             self._S = None
+
+        # R.T @ R equals the complete inner penalty. The outer residual must
+        # include R @ P too, otherwise it optimizes a different objective.
+        penalty = reg * np.eye(self.total_ctrl)
+        if self._S is not None:
+            penalty += smoothing_weight * self._S
+        eigenvalues, eigenvectors = np.linalg.eigh(penalty)
+        self._R = np.sqrt(np.maximum(eigenvalues, 0.0))[:, None] * eigenvectors.T
         
         # Cache for constraint matrix (doesn't depend on t)
         self._C = None
@@ -880,13 +890,13 @@ class VarProProblem:
     
     def compute_residual(self, t_flat: np.ndarray) -> np.ndarray:
         """
-        Compute the residual vector r = N(t)P*(t) - D.
+        Compute data residuals followed by the inner penalty residual R P*(t).
         
         Args:
             t_flat: Flattened parameter values, shape (total_pts,)
             
         Returns:
-            Residual vector, shape (2 * total_pts,) - interleaved (x, y) residuals
+            Interleaved (x, y) rows, shape (2 * (total_pts + total_ctrl),).
         """
         N_full, P_star, _, _ = self._build_basis_matrices(t_flat)
         all_data = np.vstack(self.sections_data)
@@ -901,7 +911,7 @@ class VarProProblem:
         ))
         
         # Interleaved: [r_x_0, r_y_0, r_x_1, r_y_1, ...]
-        return residual_2d.ravel()
+        return np.concatenate((residual_2d.ravel(), (self._R @ P_star).ravel()))
     
     def compute_jacobian(self, t_flat: np.ndarray) -> np.ndarray:
         """
@@ -922,7 +932,7 @@ class VarProProblem:
             t_flat: Flattened parameter values, shape (total_pts,)
             
         Returns:
-            Jacobian matrix, shape (2 * total_pts, total_pts)
+            Jacobian including penalty rows, shape (2 * (total_pts + total_ctrl), total_pts).
         """
         # Reuse cached N_full/P_star from compute_residual if same t
         N_full, P_star, dN_full, kkt_solver = self._build_basis_matrices(
@@ -973,7 +983,10 @@ class VarProProblem:
         J[2 * diag_idx, diag_idx] += direct_all[:, 0]
         J[2 * diag_idx + 1, diag_idx] += direct_all[:, 1]
         
-        return J
+        penalty_J = np.empty((2 * m, n))
+        penalty_J[0::2] = self._R @ dP_all_x
+        penalty_J[1::2] = self._R @ dP_all_y
+        return np.vstack((J, penalty_J))
     
     def compute_optimal_control_points(self, t_flat: np.ndarray) -> np.ndarray:
         """
@@ -1079,6 +1092,13 @@ class GNVarProOptimizer(AlgebraicOptimizer):
         
         # Prepare section data as numpy arrays
         sections_data = [np.array(sec, dtype=np.float64) for sec in sections]
+        if (not sections_data or any(len(sec) < 2 or not np.all(np.isfinite(sec))
+                                     for sec in sections_data)):
+            raise ValueError("GN VarPro requires at least two finite points per section.")
+        if n_ctrl < degree + 1:
+            raise ValueError("Control-point count must be at least degree + 1.")
+        if not np.isfinite(self.config.smoothing_weight) or self.config.smoothing_weight < 0:
+            raise ValueError("Smoothing weight must be finite and nonnegative.")
         
         # Initialize t-values with centripetal parameterization (better than arc-length)
         if opt_config.custom_parameters is not None:
@@ -1088,6 +1108,12 @@ class GNVarProOptimizer(AlgebraicOptimizer):
                 np.array(centripetal_parametrize(sec), dtype=np.float64)
                 for sec in sections
             ]
+        if (len(t_params) != len(sections_data) or any(
+            len(t) != len(sec) or not np.all(np.isfinite(t)) or
+            np.any(np.diff(t) < 0) or not np.isclose(t[0], 0) or not np.isclose(t[-1], 1)
+            for t, sec in zip(t_params, sections_data)
+        )):
+            raise ValueError("Parameters must match each section and increase from 0 to 1.")
         
         # Create VarPro problem
         problem = VarProProblem(
@@ -1119,6 +1145,8 @@ class GNVarProOptimizer(AlgebraicOptimizer):
         
         def residual_eta(eta_flat):
             """Residual in eta-space: eta -> t -> VarPro residual."""
+            from ..engine import increment_evaluation
+            increment_evaluation()
             t_flat, _ = _sections_eta_to_t(eta_flat, problem.section_sizes)
             r = problem.compute_residual(t_flat)
             eval_count[0] += 1
@@ -1142,7 +1170,7 @@ class GNVarProOptimizer(AlgebraicOptimizer):
             # Build per-section reparam Jacobian blocks and apply chain rule
             n_total = problem.total_pts
             n_eta_total = len(eta_flat)
-            J_eta = np.zeros((2 * n_total, n_eta_total))
+            J_eta = np.zeros((J_t.shape[0], n_eta_total))
             
             t_offset = 0
             eta_offset = 0
@@ -1171,16 +1199,18 @@ class GNVarProOptimizer(AlgebraicOptimizer):
                 eta0,
                 jac=jac,
                 method='lm',
-                ftol=1e-15,  # Convergence handled by GUI callback
-                xtol=1e-15,
-                gtol=1e-15,
+                ftol=self.config.tolerance,
+                xtol=self.config.tolerance,
+                gtol=self.config.tolerance,
                 x_scale='jac',  # adaptive scaling from Jacobian columns
-                max_nfev=max_iters * (len(eta0) + 1),
+                max_nfev=self.config.max_nfev or max_iters,
                 verbose=self.config.verbose,
             )
             
             t_final, _ = _sections_eta_to_t(result.x, problem.section_sizes)
             nit = eval_count[0]
+            success, message = False, "Stopped by callback."
+            success, message = result.success, result.message
             
         except _StopOptimization:
             # Cancelled or early-stopped via callback — use last good state
@@ -1190,11 +1220,8 @@ class GNVarProOptimizer(AlgebraicOptimizer):
                 t_final = t0
             nit = eval_count[0]
             
-        except Exception as e:
-            if self.config.verbose > 0:
-                print(f"GN-VarPro optimization failed: {e}")
-            t_final = t0
-            nit = 0
+        except (ValueError, np.linalg.LinAlgError) as e:
+            raise ValueError(f"GN VarPro optimization failed: {e}") from e
         
         # Compute final optimal control points
         P_star = problem.compute_optimal_control_points(t_final)
@@ -1221,4 +1248,7 @@ class GNVarProOptimizer(AlgebraicOptimizer):
             fun=final_error,
             nit=nit,
             section_control_points=section_control_points,
+            parameters=problem.unflatten_t(t_final),
+            success=bool(success),
+            message=str(message),
         )

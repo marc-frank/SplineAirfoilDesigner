@@ -316,6 +316,8 @@ class ProjectManager:
         # Compare smoothing weight (distinguishes GN-VarPro sweep runs)
         if eo.smoothing_weight != opt_config.smoothing_weight:
             return False
+        if eo.auto_select != opt_config.auto_select:
+            return False
 
         # Compare fairness weights
         if (
@@ -501,7 +503,10 @@ class ProjectManager:
 
         # Load settings into UI controls
         self._window._spin_degree.setValue(cfg.degree)
+        self._window._spin_ctrl.setMaximum(max(self._window._spin_ctrl.maximum(), cfg.num_control_points))
         self._window._spin_ctrl.setValue(cfg.num_control_points)
+        self._window._spin_smoothing_weight.setValue(opt.smoothing_weight)
+        self._window._check_auto_fit.setChecked(opt.auto_select)
 
         for i in range(self._window._combo_cont.count()):
             if self._window._combo_cont.itemData(i) == cfg.continuity:
@@ -541,6 +546,13 @@ class ProjectManager:
             f"Time: {res.elapsed_seconds:.2f}s<br>"
             f"Converged: {'\u2713' if res.converged else '\u2717'}"
         )
+        if res.model_selection:
+            report = res.model_selection
+            details += (f"<br><b>Automatic selection:</b><br>"
+                        f"Smoothing: {report['smoothing_weight']:.6g}<br>"
+                        f"Validation RMS: {report['validation_rms']:.4e}<br>"
+                        f"Candidates: {len(report['candidates'])}")
+            details += "".join(f"<br>{warning}" for warning in report["warnings"])
         self._window._lbl_run_details.setText(details)
 
     def _load_run_to_plots(self, run: OptimizationRun):
@@ -567,6 +579,9 @@ class ProjectManager:
 
     def _update_comparison_plot_for_run(self, selected_run: OptimizationRun):
         """Update comparison plot showing siblings of the selected run."""
+        if selected_run.result.model_selection:
+            self._window._plot_manager.plot_model_selection(selected_run.result.model_selection)
+            return
         if self._project is None:
             return
 

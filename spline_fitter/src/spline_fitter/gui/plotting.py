@@ -112,6 +112,24 @@ class PlotManager:
     def set_comparison_label(self, label: str) -> None:
         """Change the comparison plot X-axis label."""
         self._comparison_plot.setLabel("bottom", label)
+        self._comparison_plot.setLabel("left", "Error")
+        self._comparison_plot.setTitle("")
+
+    def plot_model_selection(self, report: dict) -> None:
+        """Show each count's best held-out error, with the selected pair marked."""
+        scores = {}
+        for candidate in report["candidates"]:
+            mse = candidate["validation_mse"]
+            if mse is not None:
+                count = candidate["num_control_points"]
+                scores[count] = min(scores.get(count, float("inf")), mse)
+        counts = sorted(scores)
+        self.set_comparison_label("Control Points")
+        self._comparison_plot.setLabel("left", "Validation RMS")
+        self._comparison_plot.setTitle("Automatic fit: withheld-point error")
+        self.set_comparison_data(counts, [max(float(np.sqrt(scores[n])), 1e-16) for n in counts])
+        self.set_comparison_marker([report["num_control_points"]],
+                                   [max(report["validation_rms"], 1e-16)])
 
     # -----------------------------------------------------------------
     # Loss plot helpers

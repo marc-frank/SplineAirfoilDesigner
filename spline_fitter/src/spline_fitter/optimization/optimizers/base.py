@@ -42,7 +42,8 @@ class RawOptimResult:
         section_control_points: Direct control points (for algebraic methods)
     """
     
-    __slots__ = ("x", "fun", "nit", "section_control_points")
+    __slots__ = ("x", "fun", "nit", "section_control_points", "parameters", "success",
+                 "message", "model_selection")
     
     def __init__(
         self,
@@ -50,11 +51,19 @@ class RawOptimResult:
         fun: float,
         nit: int,
         section_control_points: Optional[List["PointList"]] = None,
+        parameters=None,
+        success: bool = True,
+        message: str = "",
+        model_selection=None,
     ) -> None:
         self.x = x
         self.fun = fun
         self.nit = nit
         self.section_control_points = section_control_points
+        self.parameters = parameters
+        self.success = success
+        self.message = message
+        self.model_selection = model_selection
 
 
 class EarlyStopException(Exception):

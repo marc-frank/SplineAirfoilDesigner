@@ -61,7 +61,12 @@ from .optimizers import (
     get_optimizer,
 )
 
+from .model_selection import AutoFitConfig, SelectionCancelled, select_gn_varpro_settings
+
 __all__ = [
+    "AutoFitConfig",
+    "SelectionCancelled",
+    "select_gn_varpro_settings",
     # Type aliases
     "Point2D",
     "PointList",

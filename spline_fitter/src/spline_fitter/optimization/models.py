@@ -439,8 +439,10 @@ class OptimizationConfig:
         optimize_le_position: If True, LE point (x, y) becomes optimization variables
         smoothing_factor: Smoothing parameter for algebraic methods (0 = interpolation)
         smoothing_weight: Bending energy smoothing weight for GN-VarPro (0 = disabled).
-            Controls how strongly to penalize curvature in the inner solve.
-            Typical range: 1e-4 (light) to 1e-1 (heavy). Default 1e-3.
+            Weight of the integrated squared parameter second derivative.
+            The same penalty is included in the inner solve and outer objective.
+        auto_select: Select GN VarPro smoothing and control-point count by refitted
+            geometric cross-validation. Ignores manual count, weight, and initial parameters.
         custom_parameters: Optional per-section parameter values for data points.
             If provided, must be a list with one array per section, each array
             having same length as data points in that section. Values should
@@ -456,6 +458,7 @@ class OptimizationConfig:
     optimize_le_position: bool = False
     smoothing_weight: float = 1e-3
     custom_parameters: Optional[List[np.ndarray]] = None
+    auto_select: bool = False
     
     @property
     def random_seed(self) -> Optional[int]:
@@ -553,6 +556,7 @@ class FitResult:
     converged: bool = True
     early_stopped: bool = False
     cancelled: bool = False
+    model_selection: Optional[dict] = None
     
     def __post_init__(self):
         """Ensure control points are stored as lists, not tuples."""

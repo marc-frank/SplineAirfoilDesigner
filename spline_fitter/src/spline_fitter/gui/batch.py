@@ -188,6 +188,15 @@ class BatchController:
                 # Get param optimizer settings
                 param_opt_outer = self._window._get_param_opt_settings()
 
+                def selection_progress(message):
+                    nonlocal batch_last_update
+                    now = time.perf_counter()
+                    if now - batch_last_update >= 0.1:
+                        self._window.statusBar().showMessage(f"[{idx}/{len(files)}] {fname}: {message}")
+                        QApplication.processEvents()
+                        batch_last_update = now
+                    return self._window._cancel_requested
+
                 # Run optimization with progress callback
                 result = run_optimization(
                     config,
@@ -198,13 +207,18 @@ class BatchController:
                     callback=batch_callback,
                     param_opt_outer_optimizer=param_opt_outer,
                     orth_lsq_use_local_bounds=self._window._check_orth_lsq_local_bounds.isChecked(),
+                    selection_progress=selection_progress,
                 )
 
                 if result.x is None:
                     raise RuntimeError("Optimization failed")
+                if self._window._cancel_requested:
+                    break
+                if not result.success:
+                    raise ValueError("Optimizer did not converge: " + result.message)
 
                 # Construct control points for all sections
-                section_ctrl_pts = construct_control_points(
+                section_ctrl_pts = result.section_control_points or construct_control_points(
                     result.x, config,
                     [list(sec) for sec in airfoil.sections],
                     optimize_le_position=opt_config.optimize_le_position,

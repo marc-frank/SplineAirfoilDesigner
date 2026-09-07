@@ -1282,6 +1282,8 @@ def run_optimization(
     callback: Optional[Callable[[np.ndarray, float], bool]] = None,
     param_opt_outer_optimizer: Optional["OptimizerType"] = None,
     orth_lsq_use_local_bounds: bool = True,
+    selection_progress: Optional[Callable[[str], bool]] = None,
+    auto_fit_config=None,
 ) -> RawOptimResult:
     """
     Run the optimization algorithm to fit splines to airfoil data.
@@ -1300,11 +1302,27 @@ def run_optimization(
         callback: Optional callback(x, error) returning True to stop
         param_opt_outer_optimizer: Outer optimizer for PARAM_OPT mode
         orth_lsq_use_local_bounds: If True, Orthogonal LSQ uses local bounds
+        selection_progress: Automatic-search status callback; return True to cancel.
+            Fitting callbacks are reserved for the final full-data fit.
+        auto_fit_config: Optional AutoFitConfig search limits and numerical budget.
         
     Returns:
         RawOptimResult with best solution found
     """
     optimizer_type = opt_config.optimizer
+
+    if optimizer_type == OptimizerType.GN_VARPRO and opt_config.auto_select:
+        from dataclasses import replace
+        from .model_selection import select_gn_varpro_settings
+        report = select_gn_varpro_settings(config, opt_config, airfoil,
+                                          settings=auto_fit_config, progress=selection_progress)
+        selected_config = replace(config, num_control_points=report["num_control_points"])
+        selected_options = replace(opt_config, auto_select=False, custom_parameters=None,
+                                   smoothing_weight=report["smoothing_weight"])
+        result = run_optimization(selected_config, selected_options, airfoil, fairness_weights,
+                                  bounds, callback=callback)
+        result.model_selection = report
+        return result
     
     # Get the optimizer instance
     optimizer = get_optimizer(optimizer_type)
