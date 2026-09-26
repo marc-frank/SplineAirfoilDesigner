@@ -43,7 +43,6 @@ from .local import (
 from .constrained_lsq import ConstrainedLSQOptimizer, Parameterization
 from .orthogonal_lsq import OrthogonalLSQOptimizer
 from .param_optimizer import ParamOptimizer
-from .hierarchical_lsq import HierarchicalLSQOptimizer
 from .gn_varpro import GNVarProOptimizer
 
 if TYPE_CHECKING:
@@ -118,7 +117,6 @@ def get_optimizer(optimizer_type: "OptimizerType") -> BaseOptimizer:
         # Algebraic
         OptimizerType.CONSTRAINED_LSQ: ConstrainedLSQOptimizer,
         OptimizerType.ORTHOGONAL_LSQ: OrthogonalLSQOptimizer,
-        OptimizerType.HIERARCHICAL_LSQ: HierarchicalLSQOptimizer,
         OptimizerType.GN_VARPRO: GNVarProOptimizer,
         # Two-stage parameterization
         OptimizerType.PARAM_OPT: ParamOptimizer,
@@ -155,7 +153,6 @@ __all__ = [
     "ConstrainedLSQOptimizer",
     "Parameterization",
     "OrthogonalLSQOptimizer",
-    "HierarchicalLSQOptimizer",
     "GNVarProOptimizer",
     # Two-stage parameterization
     "ParamOptimizer",

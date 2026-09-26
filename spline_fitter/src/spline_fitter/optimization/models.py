@@ -39,12 +39,15 @@ Bounds = Tuple[float, float]
 
 class ContinuityMode(Enum):
     """
-    Continuity level at curve junctions.
+    Continuity order at curve junctions.
     
     Airfoils are fit with n separate splines that meet at junction points.
-    This enum specifies how smoothly they should connect at each junction.
-    
-    Uses parametric (C^n) continuity where actual derivative vectors must match.
+    This enum specifies how many derivatives are linked at each junction.
+    Whether they are linked geometrically (G^n: matching tangent direction,
+    curvature, curvature rate) or parametrically (C^n: equal derivative
+    vectors) is chosen by ``SplineConfig.geometric_continuity``. Only the
+    VarPro LM optimizer supports geometric continuity; the other optimizers
+    always use the parametric form.
     
     Attributes:
         G0: Position continuity only (curves meet but may have a corner)
@@ -149,9 +152,6 @@ class OptimizerType(Enum):
     # Direct LSQ (single-step, no iteration)
     DIRECT_LSQ = "direct-lsq"
     
-    # Hierarchical multi-resolution LSQ
-    HIERARCHICAL_LSQ = "hierarchical-lsq"
-    
     # Levenberg-Marquardt variable projection (bspline-varpro library)
     GN_VARPRO = "gn-varpro"
     
@@ -171,7 +171,6 @@ class OptimizerType(Enum):
         return self in (
             OptimizerType.ORTHOGONAL_LSQ, 
             OptimizerType.PARAM_OPT, 
-            OptimizerType.HIERARCHICAL_LSQ,
             OptimizerType.GN_VARPRO,
         )
     
@@ -206,8 +205,7 @@ class OptimizerType(Enum):
             OptimizerType.PARAM_OPT: "Param Optimizer (two-stage)",
             # New high-performance optimizers
             OptimizerType.DIRECT_LSQ: "Direct LSQ (fastest, single-step)",
-            OptimizerType.HIERARCHICAL_LSQ: "Hierarchical LSQ (best tradeoff)",
-            OptimizerType.GN_VARPRO: "VarPro LM (highest precision)",
+            OptimizerType.GN_VARPRO: "VarPro LM (CAD: tolerance, G1-G3)",
         }
         return names.get(self, self.value)
     
@@ -302,17 +300,12 @@ class OptimizerType(Enum):
                 "Fastest option (~1ms), moderate accuracy (~1e-4).\n"
                 "Ideal for dense data or real-time preview."
             ),
-            OptimizerType.HIERARCHICAL_LSQ: (
-                "Hierarchical multi-resolution fitting.\n"
-                "Starts coarse (8 CP), refines progressively to target.\n"
-                "Best speed/accuracy tradeoff (~50ms, ~2e-6 error).\n"
-                "Recommended for production use."
-            ),
             OptimizerType.GN_VARPRO: (
                 "Levenberg-Marquardt Variable Projection (bspline-varpro).\n"
-                "Uses the exact reduced Jacobian for fast local convergence.\n"
-                "Highest precision (~1e-7) but slower (~8s).\n"
-                "Use for CAD-quality requirements."
+                "Tolerance mode: fewest control points within a maximum\n"
+                "orthogonal deviation, non-uniform knots, curvature fairing.\n"
+                "Geometric (G) or parametric (C) continuity per junction.\n"
+                "Recommended for CAD-quality results."
             ),
         }
         return tooltips.get(self, "")
@@ -392,14 +385,20 @@ class SplineConfig:
         degree: Polynomial degree of the B-spline (typically 3-5)
         num_control_points: Number of control points per curve segment
         num_sections: Number of curve sections (1 = single wrap, 2 = upper/lower split)
-        continuity: Continuity level at junctions (G0/G1/G2/G3)
+        continuity: Continuity order at junctions (G0/G1/G2/G3)
         bbox_scale: Scale factor for control point bounding box (1.0 = data bbox)
+        geometric_continuity: Link junction derivatives geometrically (G^n)
+            instead of parametrically (C^n). VarPro LM only.
+        junction_continuity: Optional per-junction overrides such as
+            ``("G2", "C1", "G3")``, one per junction (VarPro LM only).
     """
     degree: int = 5
     num_control_points: int = 25
     num_sections: int = 2
     continuity: ContinuityMode = ContinuityMode.G1
     bbox_scale: float = 3.0
+    geometric_continuity: bool = False
+    junction_continuity: Tuple[str, ...] = ()
     
     def __post_init__(self):
         """Validate configuration parameters."""
@@ -412,6 +411,26 @@ class SplineConfig:
                 f"{self.continuity.name} continuity requires degree >= "
                 f"{self.continuity.minimum_degree}, got {self.degree}"
             )
+        object.__setattr__(self, "junction_continuity",
+                           tuple(s.strip().upper() for s in self.junction_continuity))
+        if self.junction_continuity:
+            if len(self.junction_continuity) != self.num_sections - 1:
+                raise ValueError(
+                    f"{self.num_sections} sections have {self.num_sections - 1} junction(s), "
+                    f"but {len(self.junction_continuity)} continuity entries were given"
+                )
+            for spec in self.junction_continuity:
+                if len(spec) != 2 or spec[0] not in "CG" or spec[1] not in "0123":
+                    raise ValueError(f"Invalid junction continuity {spec!r}; use e.g. G2 or C1")
+                if int(spec[1]) > self.degree:
+                    raise ValueError(f"{spec} continuity requires degree >= {spec[1]}")
+
+    def junction_specs(self) -> List[str]:
+        """Continuity of every junction as ``"G2"``/``"C1"`` style strings."""
+        if self.junction_continuity:
+            return list(self.junction_continuity)
+        kind = "G" if self.geometric_continuity else "C"
+        return [f"{kind}{self.continuity.name[1]}"] * (self.num_sections - 1)
     
     @property
     def free_control_points_per_section(self) -> int:
@@ -445,6 +464,11 @@ class OptimizationConfig:
             If provided, must be a list with one array per section, each array
             having same length as data points in that section. Values should
             be in [0, 1] range. If None, arc-length parametrisation is used.
+        tolerance: Maximum orthogonal deviation for VarPro LM tolerance mode,
+            which picks the number of control points and the knots itself.
+            None fits the configured number of control points.
+        fairing: In tolerance mode, spend the remaining tolerance on a
+            smoother curvature distribution.
     """
     optimizer: OptimizerType = OptimizerType.DE
     metric: ErrorMetric = ErrorMetric.PARAMETRIC
@@ -456,6 +480,12 @@ class OptimizationConfig:
     optimize_le_position: bool = False
     smoothing_weight: float = 1e-3
     custom_parameters: Optional[List[np.ndarray]] = None
+    tolerance: Optional[float] = None
+    fairing: bool = True
+
+    def __post_init__(self):
+        if self.tolerance is not None and not self.tolerance > 0:
+            raise ValueError(f"tolerance must be positive, got {self.tolerance}")
     
     @property
     def random_seed(self) -> Optional[int]:
@@ -543,6 +573,10 @@ class FitResult:
         converged: Whether optimization converged (vs. max iter or cancel)
         early_stopped: Whether optimization stopped due to plateau detection
         cancelled: Whether optimization was cancelled by user
+        section_knots: Knot vector of every section; None means open uniform
+            knots (the fixed-count optimizers).
+        report: Quality report (deviation, curvature, junctions), see
+            :func:`spline_fitter.analysis.fit_report`.
     """
     section_control_points: List[PointList]
     degree: int
@@ -553,6 +587,8 @@ class FitResult:
     converged: bool = True
     early_stopped: bool = False
     cancelled: bool = False
+    section_knots: Optional[List[List[float]]] = None
+    report: Optional[dict] = None
     
     def __post_init__(self):
         """Ensure control points are stored as lists, not tuples."""
@@ -563,6 +599,26 @@ class FitResult:
             else:
                 converted_sections.append(section_points)
         object.__setattr__(self, 'section_control_points', converted_sections)
+        if self.section_knots is not None:
+            self.section_knots = [[float(k) for k in knots] for knots in self.section_knots]
+
+    def knots(self, section: int) -> np.ndarray:
+        """Knot vector of one section (open uniform when none was stored)."""
+        from ..spline.spline import create_open_uniform_knots
+        if self.section_knots is not None:
+            return np.asarray(self.section_knots[section], dtype=np.float64)
+        return create_open_uniform_knots(self.degree, len(self.section_control_points[section]))
+
+    def curves(self) -> list:
+        """One :class:`~spline_fitter.spline.BSplineCurve2D` per section."""
+        from ..spline.spline import BSplineCurve2D
+        return [BSplineCurve2D(self.degree, ctrl, self.knots(i))
+                for i, ctrl in enumerate(self.section_control_points)]
+
+    @property
+    def num_control_points(self) -> int:
+        """Distinct control points of the chain (junction points counted once)."""
+        return sum(len(c) for c in self.section_control_points) - (len(self.section_control_points) - 1)
 
 
 @dataclass(frozen=True)

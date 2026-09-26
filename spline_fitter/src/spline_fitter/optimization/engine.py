@@ -1332,17 +1332,9 @@ def run_optimization(
     # Handle iterative-algebraic methods (with callback support)
     if opt_config.optimizer.is_iterative_algebraic:
         from .optimizers.orthogonal_lsq import OrthogonalLSQOptimizer
-        from .optimizers.hierarchical_lsq import HierarchicalLSQOptimizer
         from .optimizers.gn_varpro import GNVarProOptimizer
         
         if isinstance(optimizer, OrthogonalLSQOptimizer):
-            return optimizer.fit(
-                config,
-                opt_config,
-                airfoil,
-                callback=callback,
-            )
-        elif isinstance(optimizer, HierarchicalLSQOptimizer):
             return optimizer.fit(
                 config,
                 opt_config,

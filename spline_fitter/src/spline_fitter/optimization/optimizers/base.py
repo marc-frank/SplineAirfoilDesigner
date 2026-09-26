@@ -40,10 +40,11 @@ class RawOptimResult:
         fun: Objective function value at solution
         nit: Number of iterations performed
         section_control_points: Direct control points (for algebraic methods)
+        section_knots: Knot vector per section (None = open uniform)
     """
     
     __slots__ = ("x", "fun", "nit", "section_control_points", "parameters", "success",
-                 "message")
+                 "message", "section_knots")
     
     def __init__(
         self,
@@ -54,6 +55,7 @@ class RawOptimResult:
         parameters=None,
         success: bool = True,
         message: str = "",
+        section_knots: Optional[List[List[float]]] = None,
     ) -> None:
         self.x = x
         self.fun = fun
@@ -62,6 +64,7 @@ class RawOptimResult:
         self.parameters = parameters
         self.success = success
         self.message = message
+        self.section_knots = section_knots
 
 
 class EarlyStopException(Exception):
