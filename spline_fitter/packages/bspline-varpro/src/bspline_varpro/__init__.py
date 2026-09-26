@@ -21,7 +21,9 @@ from .constraints import (
     end_derivative_coefficients,
     parse_junctions,
 )
+from .fairing import fair, refine
 from .fitting import ChainOptions, FitResult, fit
+from .joint import JointProblem
 from .problem import KKTSolver, VarProProblem
 from .tolerance import fit_to_tolerance, polish_knots
 
@@ -33,6 +35,9 @@ __all__ = [
     "fit",
     "fit_to_tolerance",
     "polish_knots",
+    "fair",
+    "refine",
+    "JointProblem",
     "ChainOptions",
     "FitResult",
     "VarProProblem",

@@ -87,7 +87,7 @@ def polish_knots(
     data-parameter and shape columns are exact.
     """
     sections = as_sections(points)
-    options = options or ChainOptions(continuity=result.continuity or "G1")
+    options = options or result.options or ChainOptions(continuity=result.continuity or "G1")
     degree = result.degree
     counts = [len(interior_knots(k, degree)) for k in result.knots]
     if sum(counts) == 0:
@@ -170,6 +170,8 @@ def fit_to_tolerance(
     max_control_points: Optional[int] = None,
     optimize_knots: bool = True,
     remove_knots: bool = True,
+    fairing: bool = True,
+    fairing_tolerance: Optional[float] = None,
     max_nfev: int = 200,
     max_iterations: int = 40,
     callback: Optional[ProgressCallback] = None,
@@ -189,6 +191,10 @@ def fit_to_tolerance(
         max_control_points: Upper limit per section.
         optimize_knots: Polish interior knot positions once the tolerance is met.
         remove_knots: Try to remove knots once the tolerance is met.
+        fairing: Finish with :func:`~bspline_varpro.fairing.fair`: the smoothest
+            curvature comb (integral of (dkappa/ds)^2 ds) whose deviation stays
+            within ``fairing_tolerance``. Planar chains of degree >= 3 only.
+        fairing_tolerance: Deviation allowed after fairing (default ``tolerance``).
         max_nfev: Residual evaluations per refit.
         max_iterations: Maximum insertion rounds.
         callback: ``callback(result, max_deviation)`` after every refit; return
@@ -232,6 +238,7 @@ def fit_to_tolerance(
     def finish(result, deviation, success, message):
         result.max_deviation = deviation
         result.history = history
+        result.options = options
         result.success = success
         result.message = message
         return result
@@ -295,5 +302,14 @@ def fit_to_tolerance(
                         return finish(result, deviation, False, "Stopped by callback.")
                 else:
                     failures += 1
+
+    if fairing and sections[0].shape[1] == 2 and degree >= 3:
+        from .fairing import fair
+        result.options = options
+        faired = fair(sections, result, tolerance=fairing_tolerance or tolerance)
+        if faired.success:
+            history.extend(faired.history)
+            result, deviation = faired, faired.max_deviation
+            record("fair", result, deviation)
 
     return finish(result, deviation, True, f"Within tolerance {tolerance:g}.")

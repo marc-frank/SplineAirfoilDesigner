@@ -41,6 +41,8 @@ class FitResult:
         max_deviation: Largest orthogonal distance of a data point to its
             section's curve, when computed (tolerance fits and fairing).
         history: Progress records of multi-stage procedures.
+        options: Constraint settings the fit was made with (reused by
+            :func:`~bspline_varpro.fairing.fair` and refinements).
     """
 
     control_points: List[np.ndarray]
@@ -57,6 +59,7 @@ class FitResult:
     theta: np.ndarray = field(default_factory=lambda: np.zeros(0))
     max_deviation: Optional[float] = None
     history: List[dict] = field(default_factory=list)
+    options: Optional["ChainOptions"] = None
 
     @property
     def num_control_points(self) -> List[int]:
@@ -228,10 +231,14 @@ def fit(
         theta0 = np.asarray(initial_theta, dtype=np.float64)
         if theta0.shape != (problem.num_params,):
             raise ValueError(f"initial_theta must have {problem.num_params} entries.")
-        return solve_problem(problem, t_sections, theta0, max_nfev=max_nfev, tolerance=tolerance,
-                             exact_jacobian=exact_jacobian, verbose=verbose, callback=callback)
-    return solve_with_continuation(problem, options, t_sections, max_nfev=max_nfev, tolerance=tolerance,
-                                   exact_jacobian=exact_jacobian, verbose=verbose, callback=callback)
+        result = solve_problem(problem, t_sections, theta0, max_nfev=max_nfev, tolerance=tolerance,
+                               exact_jacobian=exact_jacobian, verbose=verbose, callback=callback)
+    else:
+        result = solve_with_continuation(problem, options, t_sections, max_nfev=max_nfev,
+                                         tolerance=tolerance, exact_jacobian=exact_jacobian,
+                                         verbose=verbose, callback=callback)
+    result.options = options
+    return result
 
 
 def parametric_options(options: ChainOptions, problem: VarProProblem) -> ChainOptions:

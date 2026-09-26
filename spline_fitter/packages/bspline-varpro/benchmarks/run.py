@@ -127,8 +127,8 @@ def scipy_splprep(case: Case, tol: float) -> Optional[Attempt]:
     return [best], len(best.c)
 
 
-def tolerance_fit(case: Case, tol: float) -> Optional[Attempt]:
-    result = bv.fit_to_tolerance(case.sections, tol, DEGREE, continuity="G2")
+def tolerance_fit(case: Case, tol: float, fairing: bool = False) -> Optional[Attempt]:
+    result = bv.fit_to_tolerance(case.sections, tol, DEGREE, continuity="G2", fairing=fairing)
     if not result.success:
         return None
     return result.curves(), _chain_ctrl_count(result.curves())
@@ -138,6 +138,7 @@ METHODS: Dict[str, Callable[[Case, float], Optional[Attempt]]] = {
     "splprep": scipy_splprep,
     "uniform-varpro": uniform_varpro,
     "tolerance": tolerance_fit,
+    "tolerance+fair": lambda case, tol: tolerance_fit(case, tol, fairing=True),
 }
 
 
