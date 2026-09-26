@@ -35,7 +35,6 @@ from ..optimization import (
 )
 from ..geometry import compute_optimization_bounds
 from ..formatting import format_error, format_duration
-from ..optimization.model_selection import SelectionCancelled
 
 if TYPE_CHECKING:
     from .ui import SplineFitterWindow
@@ -186,9 +185,6 @@ class FittingController:
 
             # Check if optimizer uses direct control points (iterative algebraic)
             is_direct_cp = opt_config.optimizer.is_iterative_algebraic
-            preview_config = config
-            if opt_config.auto_select:
-                preview_config = dc_replace(config, num_control_points=len(x) // (2 * config.num_sections))
 
             # Build status message
             status_msg = (
@@ -199,7 +195,7 @@ class FittingController:
             if live_mode == 2:
                 # Detailed: update plots on every callback
                 w._plot_manager.update_live_plot(
-                    x, preview_config, w._airfoil.sections,
+                    x, config, w._airfoil.sections,
                     opt_config.optimize_le_position, is_direct_cp,
                 )
                 w._plot_manager.set_loss_curve_data(w._combo_loss_x.currentData())
@@ -210,7 +206,7 @@ class FittingController:
                 if current_time - last_status_update >= 1.0:
                     last_status_update = current_time
                     w._plot_manager.update_live_plot(
-                        x, preview_config, w._airfoil.sections,
+                        x, config, w._airfoil.sections,
                         opt_config.optimize_le_position, is_direct_cp,
                     )
                     w._plot_manager.set_loss_curve_data(w._combo_loss_x.currentData())
@@ -228,15 +224,6 @@ class FittingController:
         # Get param optimizer settings
         param_opt_outer = w._get_param_opt_settings()
 
-        def selection_progress(message: str) -> bool:
-            nonlocal last_status_update
-            now = time.perf_counter()
-            if now - last_status_update >= 0.1:
-                w.statusBar().showMessage(message)
-                QApplication.processEvents()
-                last_status_update = now
-            return w._cancel_requested
-
         try:
             # Run optimization
             result = run_optimization(
@@ -248,16 +235,7 @@ class FittingController:
                 callback=iteration_callback,
                 param_opt_outer_optimizer=param_opt_outer,
                 orth_lsq_use_local_bounds=w._check_orth_lsq_local_bounds.isChecked(),
-                selection_progress=selection_progress,
             )
-
-            if result.model_selection is not None:
-                report = result.model_selection
-                config = dc_replace(config, num_control_points=report["num_control_points"])
-                opt_config = dc_replace(opt_config, smoothing_weight=report["smoothing_weight"])
-                w._spin_ctrl.setMaximum(max(w._spin_ctrl.maximum(), config.num_control_points))
-                w._spin_ctrl.setValue(config.num_control_points)
-                w._spin_smoothing_weight.setValue(opt_config.smoothing_weight)
 
             elapsed = time.perf_counter() - start_time
 
@@ -282,7 +260,6 @@ class FittingController:
                     converged=result.success and not (w._cancel_requested or early_stopped),
                     early_stopped=early_stopped,
                     cancelled=w._cancel_requested,
-                    model_selection=result.model_selection,
                 )
 
                 # Build loss history from logger
@@ -351,13 +328,6 @@ class FittingController:
                     f"in {format_duration(elapsed)} | Error \u02dc {format_error(result.fun)}"
                 )
 
-            if result.model_selection is not None:
-                report = result.model_selection
-                msg += (f" | Auto: {report['num_control_points']} CP, "
-                        f"smoothing={report['smoothing_weight']:.6g}, "
-                        f"validation RMS={report['validation_rms']:.3g}")
-                if report["warnings"]:
-                    msg += " | " + " ".join(report["warnings"])
             if not result.success and not w._cancel_requested:
                 msg += " | Solver did not converge: " + result.message
             w.statusBar().showMessage(msg)

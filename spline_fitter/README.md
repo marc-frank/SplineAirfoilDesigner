@@ -10,9 +10,9 @@ Professional B-spline curve fitting tool for airfoil coordinate data.
 - **Fairness regularization**: Control polygon smoothness metrics
 - **Curvature visualization**: Interactive curvature comb display
 - **Batch processing**: Convert entire airfoil libraries
-- **Automatic GN VarPro fitting**: jointly select smoothing and control-point count
-  for each airfoil using withheld-point validation. Select GN VARPRO, leave the
-  automatic option checked, and press Fit. See [method and API details](docs/automatic_gn_varpro.md).
+- **VarPro LM fitting**: highest-precision fits by Levenberg-Marquardt variable
+  projection, provided by the standalone [`bspline-varpro`](packages/bspline-varpro)
+  library
 
 ## Installation
 
@@ -25,6 +25,7 @@ Or for development:
 ```bash
 git clone https://github.com/airfoil-library/spline-fitter.git
 cd spline-fitter
+pip install -e packages/bspline-varpro
 pip install -e ".[dev]"
 ```
 

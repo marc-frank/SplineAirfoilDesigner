@@ -188,15 +188,6 @@ class BatchController:
                 # Get param optimizer settings
                 param_opt_outer = self._window._get_param_opt_settings()
 
-                def selection_progress(message):
-                    nonlocal batch_last_update
-                    now = time.perf_counter()
-                    if now - batch_last_update >= 0.1:
-                        self._window.statusBar().showMessage(f"[{idx}/{len(files)}] {fname}: {message}")
-                        QApplication.processEvents()
-                        batch_last_update = now
-                    return self._window._cancel_requested
-
                 # Run optimization with progress callback
                 result = run_optimization(
                     config,
@@ -207,7 +198,6 @@ class BatchController:
                     callback=batch_callback,
                     param_opt_outer_optimizer=param_opt_outer,
                     orth_lsq_use_local_bounds=self._window._check_orth_lsq_local_bounds.isChecked(),
-                    selection_progress=selection_progress,
                 )
 
                 if result.x is None:

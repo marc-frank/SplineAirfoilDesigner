@@ -131,7 +131,6 @@ def _encode_optimization_config(config: OptimizationConfig) -> Dict[str, Any]:
         "max_iterations": config.max_iterations,
         "smoothing_factor": config.smoothing_factor,
         "smoothing_weight": config.smoothing_weight,
-        "auto_select": config.auto_select,
         "seed": config.seed,
         "early_stop_patience": config.early_stop_patience,
         "relative_tolerance": config.relative_tolerance,
@@ -160,7 +159,6 @@ def _encode_fit_result(result: FitResult) -> Dict[str, Any]:
         "num_evaluations": result.num_evaluations,
         "elapsed_seconds": result.elapsed_seconds,
         "converged": result.converged,
-        "model_selection": result.model_selection,
         "early_stopped": result.early_stopped,
         "cancelled": result.cancelled,
     }
@@ -262,7 +260,6 @@ def _decode_optimization_config(data: Dict[str, Any]) -> OptimizationConfig:
         max_iterations=data.get("max_iterations", 10000),
         smoothing_factor=data.get("smoothing_factor"),
         smoothing_weight=data.get("smoothing_weight", 1e-3),
-        auto_select=data.get("auto_select", False),
         seed=data.get("seed", -1),
         early_stop_patience=data.get("early_stop_patience", 50),
         relative_tolerance=data.get("relative_tolerance", 1e-6),
@@ -292,7 +289,6 @@ def _decode_fit_result(data: Dict[str, Any], section_control_points: List[PointL
         num_evaluations=data["num_evaluations"],
         elapsed_seconds=data["elapsed_seconds"],
         converged=data.get("converged", True),
-        model_selection=data.get("model_selection"),
         early_stopped=data.get("early_stopped", False),
         cancelled=data.get("cancelled", False),
     )
@@ -510,12 +506,4 @@ def get_run_summary(run: OptimizationRun) -> str:
         f"Time: {res.elapsed_seconds:.2f}s",
         f"Converged: {res.converged}, Early Stopped: {res.early_stopped}",
     ]
-    if res.model_selection:
-        report = res.model_selection
-        lines.extend([
-            f"Auto smoothing: {report['smoothing_weight']:.6g}",
-            f"Validation RMS: {report['validation_rms']:.6e}",
-            f"Candidates: {len(report['candidates'])}",
-            *report["warnings"],
-        ])
     return "\n".join(lines)

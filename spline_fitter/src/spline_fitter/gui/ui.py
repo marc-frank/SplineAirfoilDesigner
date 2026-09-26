@@ -465,18 +465,6 @@ class SplineFitterWindow(QMainWindow):
         self._combo_opt.currentIndexChanged.connect(self._on_optimizer_changed)
         form.addRow("Algorithm:", self._combo_opt)
 
-        self._check_auto_fit = QCheckBox("Auto-select control points and smoothing")
-        self._check_auto_fit.setChecked(True)
-        self._check_auto_fit.setVisible(False)
-        self._check_auto_fit.setToolTip(
-            "Fit withheld points to select both settings for this airfoil.\n"
-            "Tests every count supported by the training data and refines smoothing.\n"
-            "Slower than one fit; the status bar reports progress."
-        )
-        self._check_auto_fit.toggled.connect(
-            lambda: self._on_optimizer_changed(self._combo_opt.currentIndex()))
-        form.addRow(self._check_auto_fit)
-
         # Error metric
         self._combo_err = QComboBox()
         for metric in ErrorMetric:
@@ -719,10 +707,8 @@ class SplineFitterWindow(QMainWindow):
         self._spin_smoothing.setVisible(is_algebraic)
         self._lbl_smoothing_weight.setVisible(is_gn_varpro)
         self._sweep_smoothing_weight.setVisible(is_gn_varpro)
-        self._check_auto_fit.setVisible(is_gn_varpro)
-        automatic = is_gn_varpro and self._check_auto_fit.isChecked()
-        self._sweep_ctrl.setEnabled(not automatic and not self._is_fitting)
-        self._sweep_smoothing_weight.setEnabled(not automatic and not self._is_fitting)
+        self._sweep_ctrl.setEnabled(not self._is_fitting)
+        self._sweep_smoothing_weight.setEnabled(not self._is_fitting)
         self._param_opt_container.setVisible(is_param_opt)
         self._check_orth_lsq_local_bounds.setVisible(
             opt_type == OptimizerType.ORTHOGONAL_LSQ
@@ -836,7 +822,6 @@ class SplineFitterWindow(QMainWindow):
             optimize_le_position=self._check_optimize_le.isChecked(),
             smoothing_factor=smoothing,
             smoothing_weight=self._spin_smoothing_weight.value(),
-            auto_select=(opt_type == OptimizerType.GN_VARPRO and self._check_auto_fit.isChecked()),
         )
 
     def _get_param_opt_settings(self) -> Optional[OptimizerType]:
@@ -952,8 +937,6 @@ class SplineFitterWindow(QMainWindow):
 
     def _get_active_sweep(self) -> Optional[SweepableSpinBox]:
         """Return the SweepableSpinBox that has sweep mode active, or None."""
-        if self._get_optimization_config().auto_select:
-            return None
         for sweep_box in self._sweep_group:
             if sweep_box.is_sweep_active:
                 return sweep_box
@@ -976,7 +959,6 @@ class SplineFitterWindow(QMainWindow):
         self._combo_cont.setEnabled(not fitting)
         self._combo_opt.setEnabled(not fitting)
         self._slider_live.setEnabled(not fitting)
-        self._check_auto_fit.setEnabled(not fitting)
         self._on_optimizer_changed(self._combo_opt.currentIndex())
 
         # Save buttons depend on fit result

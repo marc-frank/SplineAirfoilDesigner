@@ -75,7 +75,7 @@ False and `message` is `"Stopped by callback."`.
 | `smoothing` | 1e-3 | Bending-energy weight (0 disables it) |
 | `regularization` | 1e-12 | Ridge term for a well-posed linear solve |
 | `initial_parameters` | centripetal | Start parameters, increasing from 0 to 1 per section |
-| `max_nfev` | 50 | Residual evaluation budget |
+| `max_nfev` | 200 | Residual evaluation budget |
 | `tolerance` | 1e-10 | `ftol`, `xtol`, and `gtol` of the solver |
 | `exact_jacobian` | True | Analytic reduced Jacobian, or finite differences if False |
 | `verbose` | 0 | Passed to `scipy.optimize.least_squares` |

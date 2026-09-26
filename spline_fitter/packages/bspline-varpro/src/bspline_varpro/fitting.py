@@ -69,7 +69,7 @@ def fit(
     smoothing: float = 1e-3,
     regularization: float = 1e-12,
     initial_parameters: Optional[Sequence[np.ndarray]] = None,
-    max_nfev: int = 50,
+    max_nfev: int = 200,
     tolerance: float = 1e-10,
     exact_jacobian: bool = True,
     verbose: int = 0,

@@ -43,7 +43,7 @@ class RawOptimResult:
     """
     
     __slots__ = ("x", "fun", "nit", "section_control_points", "parameters", "success",
-                 "message", "model_selection")
+                 "message")
     
     def __init__(
         self,
@@ -54,7 +54,6 @@ class RawOptimResult:
         parameters=None,
         success: bool = True,
         message: str = "",
-        model_selection=None,
     ) -> None:
         self.x = x
         self.fun = fun
@@ -63,7 +62,6 @@ class RawOptimResult:
         self.parameters = parameters
         self.success = success
         self.message = message
-        self.model_selection = model_selection
 
 
 class EarlyStopException(Exception):

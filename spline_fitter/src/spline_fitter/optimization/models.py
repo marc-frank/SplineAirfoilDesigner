@@ -152,7 +152,7 @@ class OptimizerType(Enum):
     # Hierarchical multi-resolution LSQ
     HIERARCHICAL_LSQ = "hierarchical-lsq"
     
-    # Gauss-Newton VARPRO (true quadratic convergence)
+    # Levenberg-Marquardt variable projection (bspline-varpro library)
     GN_VARPRO = "gn-varpro"
     
     @property
@@ -207,7 +207,7 @@ class OptimizerType(Enum):
             # New high-performance optimizers
             OptimizerType.DIRECT_LSQ: "Direct LSQ (fastest, single-step)",
             OptimizerType.HIERARCHICAL_LSQ: "Hierarchical LSQ (best tradeoff)",
-            OptimizerType.GN_VARPRO: "GN VARPRO (highest precision)",
+            OptimizerType.GN_VARPRO: "VarPro LM (highest precision)",
         }
         return names.get(self, self.value)
     
@@ -309,8 +309,8 @@ class OptimizerType(Enum):
                 "Recommended for production use."
             ),
             OptimizerType.GN_VARPRO: (
-                "True Gauss-Newton Variable Projection.\n"
-                "Computes full reduced Jacobian for quadratic convergence.\n"
+                "Levenberg-Marquardt Variable Projection (bspline-varpro).\n"
+                "Uses the exact reduced Jacobian for fast local convergence.\n"
                 "Highest precision (~1e-7) but slower (~8s).\n"
                 "Use for CAD-quality requirements."
             ),
@@ -441,8 +441,6 @@ class OptimizationConfig:
         smoothing_weight: Bending energy smoothing weight for GN-VarPro (0 = disabled).
             Weight of the integrated squared parameter second derivative.
             The same penalty is included in the inner solve and outer objective.
-        auto_select: Select GN VarPro smoothing and control-point count by refitted
-            geometric cross-validation. Ignores manual count, weight, and initial parameters.
         custom_parameters: Optional per-section parameter values for data points.
             If provided, must be a list with one array per section, each array
             having same length as data points in that section. Values should
@@ -458,7 +456,6 @@ class OptimizationConfig:
     optimize_le_position: bool = False
     smoothing_weight: float = 1e-3
     custom_parameters: Optional[List[np.ndarray]] = None
-    auto_select: bool = False
     
     @property
     def random_seed(self) -> Optional[int]:
@@ -556,7 +553,6 @@ class FitResult:
     converged: bool = True
     early_stopped: bool = False
     cancelled: bool = False
-    model_selection: Optional[dict] = None
     
     def __post_init__(self):
         """Ensure control points are stored as lists, not tuples."""
