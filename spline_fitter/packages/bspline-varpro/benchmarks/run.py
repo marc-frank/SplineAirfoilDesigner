@@ -63,9 +63,15 @@ def _search(attempt: Callable[[int], Optional[Attempt]], sections, tol: float,
     return cache[hi][1]
 
 
+class Skip(Exception):
+    """Method not run for this case."""
+
+
 def uniform_varpro(case: Case, tol: float, smoothing: float = 1e-3,
                    continuity="C2") -> Optional[Attempt]:
     sections = case.sections
+    if len(case.points) > 1000:
+        raise Skip("dense LM on every point does not finish in reasonable time")
 
     def attempt(n):
         try:
@@ -121,10 +127,17 @@ def scipy_splprep(case: Case, tol: float) -> Optional[Attempt]:
     return [best], len(best.c)
 
 
+def tolerance_fit(case: Case, tol: float) -> Optional[Attempt]:
+    result = bv.fit_to_tolerance(case.sections, tol, DEGREE, continuity="G2")
+    if not result.success:
+        return None
+    return result.curves(), _chain_ctrl_count(result.curves())
+
+
 METHODS: Dict[str, Callable[[Case, float], Optional[Attempt]]] = {
     "splprep": scipy_splprep,
     "uniform-varpro": uniform_varpro,
-    "uniform-G2": lambda case, tol: uniform_varpro(case, tol, continuity="G2"),
+    "tolerance": tolerance_fit,
 }
 
 
@@ -166,7 +179,12 @@ def main(argv=None) -> int:
         for tol in case.tolerances:
             for name in methods:
                 start = time.perf_counter()
-                outcome = METHODS[name](case, tol)
+                try:
+                    outcome = METHODS[name](case, tol)
+                except Skip as reason:
+                    print(f"{case.name:22} {tol:7.0e} {name:16} skipped: {reason}")
+                    rows.append({"case": case.name, "tolerance": tol, "method": name, "skipped": str(reason)})
+                    continue
                 seconds = time.perf_counter() - start
                 if outcome is None:
                     print(f"{case.name:22} {tol:7.0e} {name:16} {'failed':>5}")

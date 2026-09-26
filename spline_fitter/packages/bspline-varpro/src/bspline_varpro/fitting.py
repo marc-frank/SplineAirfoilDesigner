@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Callable, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
@@ -10,7 +10,7 @@ from scipy.interpolate import BSpline
 from scipy.optimize import least_squares
 
 from .basis import centripetal_parameters, open_uniform_knots
-from .constraints import ContinuitySpec, End
+from .constraints import ContinuitySpec, End, Junction
 from .problem import VarProProblem
 from .reparam import eta_jacobian_block, eta_to_t, t_to_eta
 
@@ -38,6 +38,9 @@ class FitResult:
             linking each junction ((1, 0, 0) for parametric joins).
         theta: Raw constraint parameters (shape and tangent magnitudes), usable
             as ``initial_theta`` to warm start another fit.
+        max_deviation: Largest orthogonal distance of a data point to its
+            section's curve, when computed (tolerance fits and fairing).
+        history: Progress records of multi-stage procedures.
     """
 
     control_points: List[np.ndarray]
@@ -52,6 +55,8 @@ class FitResult:
     continuity: List[str] = field(default_factory=list)
     shape_parameters: List[Tuple[float, float, float]] = field(default_factory=list)
     theta: np.ndarray = field(default_factory=lambda: np.zeros(0))
+    max_deviation: Optional[float] = None
+    history: List[dict] = field(default_factory=list)
 
     @property
     def num_control_points(self) -> List[int]:
@@ -65,6 +70,30 @@ class FitResult:
         """Orthogonal distance of every point to its section's curve."""
         from .diagnostics import section_deviations
         return section_deviations(sections, self.curves())
+
+
+@dataclass(frozen=True)
+class ChainOptions:
+    """Constraint and penalty settings shared by every fit of one chain."""
+
+    continuity: Union[ContinuitySpec, Sequence[ContinuitySpec]] = "G1"
+    fix_junctions: bool = True
+    fix_ends: bool = True
+    start_tangent: Optional[Sequence[float]] = None
+    end_tangent: Optional[Sequence[float]] = None
+    smoothing: float = 1e-3
+    regularization: float = 1e-12
+
+    def problem(self, sections, knots, degree: int) -> VarProProblem:
+        return VarProProblem(
+            sections, knots, degree,
+            continuity=list(self.continuity) if isinstance(self.continuity, tuple) else self.continuity,
+            fix_junctions=self.fix_junctions,
+            smoothing=self.smoothing,
+            regularization=self.regularization,
+            start=End(self.fix_ends, None if self.start_tangent is None else tuple(self.start_tangent)),
+            end=End(self.fix_ends, None if self.end_tangent is None else tuple(self.end_tangent)),
+        )
 
 
 class _Stop(Exception):
@@ -191,22 +220,47 @@ def fit(
     else:
         t_sections = _validate_parameters(initial_parameters, sections)
 
-    problem = VarProProblem(
-        sections, knot_vectors, degree,
-        continuity=continuity,
-        fix_junctions=fix_junctions,
-        smoothing=smoothing,
-        regularization=regularization,
-        start=End(fixed=fix_ends, tangent=None if start_tangent is None else tuple(start_tangent)),
-        end=End(fixed=fix_ends, tangent=None if end_tangent is None else tuple(end_tangent)),
-    )
+    options = ChainOptions(continuity, fix_junctions, fix_ends, start_tangent, end_tangent,
+                           smoothing, regularization)
+    problem = options.problem(sections, knot_vectors, degree)
     theta0 = problem.theta
     if initial_theta is not None:
         theta0 = np.asarray(initial_theta, dtype=np.float64)
         if theta0.shape != (problem.num_params,):
             raise ValueError(f"initial_theta must have {problem.num_params} entries.")
-    return solve_problem(problem, t_sections, theta0, max_nfev=max_nfev, tolerance=tolerance,
-                         exact_jacobian=exact_jacobian, verbose=verbose, callback=callback)
+        return solve_problem(problem, t_sections, theta0, max_nfev=max_nfev, tolerance=tolerance,
+                             exact_jacobian=exact_jacobian, verbose=verbose, callback=callback)
+    return solve_with_continuation(problem, options, t_sections, max_nfev=max_nfev, tolerance=tolerance,
+                                   exact_jacobian=exact_jacobian, verbose=verbose, callback=callback)
+
+
+def parametric_options(options: ChainOptions, problem: VarProProblem) -> ChainOptions:
+    """The same chain with every geometric junction replaced by its parametric version."""
+    junctions = [Junction(jn.order, geometric=False, fixed=jn.fixed, tangent=jn.tangent)
+                 for jn in problem.junctions]
+    return replace(options, continuity=junctions)
+
+
+def solve_with_continuation(
+    problem: VarProProblem, options: ChainOptions, t_sections, **kwargs,
+) -> FitResult:
+    """Solve geometric junctions starting from the converged parametric solution.
+
+    The geometric problem has flat directions (shape parameters trade off
+    against the data parameterization) that make a cold start drift; the
+    parametric C^k fit is a feasible, well-determined starting point.
+    """
+    if not problem.constraints.has_shape_parameters:
+        return solve_problem(problem, t_sections, problem.theta, **kwargs)
+    base_problem = parametric_options(options, problem).problem(
+        problem.sections, problem.knots, problem.degree)
+    base = solve_problem(base_problem, t_sections, base_problem.theta, **kwargs)
+    if base.message == "Stopped by callback.":
+        return base
+    theta0 = problem.constraints.theta_from_parametric(base.theta)
+    result = solve_problem(problem, base.parameters, theta0, **kwargs)
+    result.nfev += base.nfev
+    return result
 
 
 def solve_problem(
@@ -242,33 +296,12 @@ def solve_problem(
         return r
 
     def jacobian(x: np.ndarray) -> np.ndarray:
-        (t_flat, t_secs), theta = unpack(x)
-        eta = x[:n_eta]
-        J_t = problem.jacobian(t_flat, theta)
-        J = np.empty((J_t.shape[0], len(x)))
-        t_off = eta_off = 0
-        for n_s, t_sec in zip(sizes, t_secs):
-            G = eta_jacobian_block(eta[eta_off:eta_off + n_s - 1], t_sec)
-            J[:, eta_off:eta_off + n_s - 1] = J_t[:, t_off:t_off + n_s] @ G
-            t_off += n_s
-            eta_off += n_s - 1
-        J[:, n_eta:] = problem.parameter_jacobian(t_flat, theta)
-        return J
+        return reduced_jacobian(problem, x[:n_eta], x[n_eta:])
 
     x0 = np.concatenate([t_to_eta(t_sections), theta0])
     try:
-        solution = least_squares(
-            residual,
-            x0,
-            jac=jacobian if exact_jacobian else "2-point",
-            method="lm",
-            ftol=tolerance,
-            xtol=tolerance,
-            gtol=tolerance,
-            x_scale="jac",
-            max_nfev=max_nfev,
-            verbose=verbose,
-        )
+        solution = levenberg_marquardt(residual, jacobian if exact_jacobian else "2-point", x0,
+                                       max_nfev=max_nfev, tolerance=tolerance, verbose=verbose)
         x_final = solution.x
         success, message = bool(solution.success), str(solution.message)
     except _Stop:
@@ -278,7 +311,61 @@ def solve_problem(
         raise ValueError(f"VarPro fit failed: {exc}") from exc
 
     (t_final, _), theta = unpack(x_final)
-    problem.theta = theta.copy()
+    return result_from_problem(problem, t_final, theta, nfev, success, message)
+
+
+def levenberg_marquardt(residual, jacobian, x0, *, max_nfev=200, tolerance=1e-10, verbose=0,
+                        max_restarts=8):
+    """MINPACK Levenberg-Marquardt, restarted while it stops on ``xtol`` but still improves.
+
+    MINPACK's ``xtol`` test compares against the trust-region radius, which
+    collapses after a few rejected steps in strongly curved valleys; a restart
+    resets the radius. Returns the final ``OptimizeResult`` with ``nfev`` summed.
+    """
+    x = np.asarray(x0, dtype=np.float64)
+    used = 0
+    cost = np.inf
+    solution = None
+    for _ in range(max_restarts + 1):
+        solution = least_squares(
+            residual, x, jac=jacobian, method="lm",
+            ftol=tolerance, xtol=tolerance, gtol=tolerance,
+            # Jacobian scaling stalls on collapsed parameter gaps (tiny columns).
+            x_scale=1.0,
+            max_nfev=max(max_nfev - used, 1), verbose=verbose,
+        )
+        used += solution.nfev
+        improved = solution.cost < 0.99 * cost
+        cost = min(cost, solution.cost)
+        x = solution.x
+        if solution.status != 3 or not improved or used >= max_nfev:
+            break
+    solution.nfev = used
+    return solution
+
+
+def reduced_jacobian(problem: VarProProblem, eta: np.ndarray, theta: np.ndarray) -> np.ndarray:
+    """Jacobian of the reduced residual w.r.t. ``[eta, theta]``."""
+    sizes = problem.section_sizes
+    t_flat, t_secs = eta_to_t(eta, sizes)
+    J_t = problem.jacobian(t_flat, theta)
+    J = np.empty((J_t.shape[0], len(eta) + len(theta)))
+    t_off = eta_off = 0
+    for n_s, t_sec in zip(sizes, t_secs):
+        G = eta_jacobian_block(eta[eta_off:eta_off + n_s - 1], t_sec)
+        J[:, eta_off:eta_off + n_s - 1] = J_t[:, t_off:t_off + n_s] @ G
+        t_off += n_s
+        eta_off += n_s - 1
+    J[:, len(eta):] = problem.parameter_jacobian(t_flat, theta)
+    return J
+
+
+def result_from_problem(
+    problem: VarProProblem, t_final: np.ndarray, theta: np.ndarray,
+    nfev: int, success: bool, message: str,
+) -> FitResult:
+    """Assemble a :class:`FitResult` from the problem state at (t, theta)."""
+    problem.theta = np.asarray(theta, dtype=np.float64).copy()
     problem.residual(t_final, theta)
     P = problem.last_control_points
     N = problem.solve(t_final, theta=theta)[0]

@@ -161,7 +161,7 @@ class VarProProblem:
     def _constraints(self, theta: np.ndarray):
         key = theta.tobytes()
         if self._constraint_key != key:
-            self._constraint_cache = self.constraints.build(theta, with_derivatives=True)
+            self._constraint_cache = self.constraints.build(theta.copy(), with_derivatives=True)
             self._constraint_key = key
         return self._constraint_cache
 
@@ -180,7 +180,8 @@ class VarProProblem:
         self, t_flat: np.ndarray, with_derivatives: bool = False, theta: Optional[np.ndarray] = None,
     ) -> Tuple[np.ndarray, np.ndarray, Optional[np.ndarray], KKTSolver]:
         """Return ``(N, P*, dN or None, kkt)`` at (t, theta), cached for the last call."""
-        theta = self.theta if theta is None else np.asarray(theta, dtype=np.float64)
+        # Copy: solvers may pass views of buffers they free later, and theta is cached.
+        theta = self.theta if theta is None else np.array(theta, dtype=np.float64)
         key = t_flat.tobytes() + b"|" + theta.tobytes()
         if self._cache_key == key:
             if with_derivatives and self._cache[2] is None:

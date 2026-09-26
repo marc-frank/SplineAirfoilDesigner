@@ -116,6 +116,16 @@ def parse_junctions(
     return [parse_junction(continuity, fixed)] * num_junctions
 
 
+def minimum_control_points(
+    junctions: Sequence[Junction], degree: int, start: End = End(), end: End = End(),
+) -> List[int]:
+    """Fewest control points per section so that end conditions do not overlap."""
+    orders = [1 if start.tangent is not None else 0]
+    orders += [max(jn.order, 1 if jn.tangent is not None else 0) for jn in junctions]
+    orders += [1 if end.tangent is not None else 0]
+    return [max(degree + 1, orders[s] + orders[s + 1] + 2) for s in range(len(junctions) + 1)]
+
+
 def _unit(direction, dim: int) -> np.ndarray:
     v = np.asarray(direction, dtype=np.float64).ravel()
     norm = np.linalg.norm(v)
@@ -156,12 +166,7 @@ class ChainConstraints:
             if junction.order > degree:
                 raise ValueError(f"Junction {j}: continuity order exceeds the degree.")
 
-        # Required control points per section: constraints at both ends must not overlap.
-        tangent_order = [1 if start.tangent is not None else 0]
-        tangent_order += [max(jn.order, 1 if jn.tangent is not None else 0) for jn in self.junctions]
-        tangent_order += [1 if end.tangent is not None else 0]
-        for s, n in enumerate(self.n_ctrl):
-            need = max(degree + 1, tangent_order[s] + tangent_order[s + 1] + 2)
+        for s, (n, need) in enumerate(zip(self.n_ctrl, minimum_control_points(self.junctions, degree, start, end))):
             if n < need:
                 raise ValueError(f"Section {s} needs at least {need} control points for its end conditions.")
 
@@ -208,6 +213,21 @@ class ChainConstraints:
             elif kind == "tangent":
                 theta[i] = inverse_softplus(np.array(self._section_length(index)))
         return theta
+
+    def theta_from_parametric(self, tangent_theta: np.ndarray) -> np.ndarray:
+        """Theta of the parametric join (alpha = 1, beta = gamma = 0) with given tangent magnitudes."""
+        theta = np.zeros(self.num_params)
+        tangents = iter(np.asarray(tangent_theta, dtype=np.float64))
+        for i, (kind, _, slot) in enumerate(self._layout):
+            if kind == "tangent":
+                theta[i] = next(tangents)
+            elif slot == "alpha":
+                theta[i] = inverse_softplus(np.array(1.0))
+        return theta
+
+    @property
+    def has_shape_parameters(self) -> bool:
+        return any(kind == "shape" for kind, _, _ in self._layout)
 
     def shape_values(self, theta: np.ndarray) -> List[Tuple[float, float, float]]:
         """``(alpha, beta, gamma)`` per junction (1, 0, 0 for parametric joins)."""

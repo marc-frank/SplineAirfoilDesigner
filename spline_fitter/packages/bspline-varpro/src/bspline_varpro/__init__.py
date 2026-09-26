@@ -21,8 +21,9 @@ from .constraints import (
     end_derivative_coefficients,
     parse_junctions,
 )
-from .fitting import FitResult, fit
+from .fitting import ChainOptions, FitResult, fit
 from .problem import KKTSolver, VarProProblem
+from .tolerance import fit_to_tolerance, polish_knots
 
 __version__ = "0.3.0"
 
@@ -30,6 +31,9 @@ __all__ = [
     "airfoil",
     "diagnostics",
     "fit",
+    "fit_to_tolerance",
+    "polish_knots",
+    "ChainOptions",
     "FitResult",
     "VarProProblem",
     "KKTSolver",

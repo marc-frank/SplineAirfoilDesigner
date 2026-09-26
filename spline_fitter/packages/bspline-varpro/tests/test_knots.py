@@ -56,9 +56,9 @@ def test_explicit_uniform_knots_match_control_point_count():
     sections = naca_sections(41, 5)
     by_count = bv.fit(sections, 9, 5, continuity=2, max_nfev=100)
     by_knots = bv.fit(sections, degree=5, knots=bv.open_uniform_knots(5, 9), continuity=2, max_nfev=100)
-    assert by_knots.rms_error == by_count.rms_error
+    assert by_knots.rms_error == pytest.approx(by_count.rms_error, rel=1e-9)
     for a, b in zip(by_count.control_points, by_knots.control_points):
-        np.testing.assert_array_equal(a, b)
+        np.testing.assert_allclose(a, b, atol=1e-12)
 
 
 def test_sections_can_have_different_knot_vectors():

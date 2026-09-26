@@ -15,8 +15,8 @@ def test_projection_matches_brute_force():
     curve = _arc()
     q = np.random.default_rng(0).normal(size=(300, 2)) * 0.4 + [0.0, 0.5]
     u, d = dg.project(q, curve)
-    fine = np.linspace(0, 1, 400001)
-    brute = np.min(np.linalg.norm(curve(fine)[None] - q[:, None], axis=2), axis=1)
+    samples = curve(np.linspace(0, 1, 400001))
+    brute = np.array([np.min(np.linalg.norm(samples - p, axis=1)) for p in q])
     assert np.all(d <= brute + 1e-12)
     assert np.max(brute - d) < 1e-8
     np.testing.assert_allclose(np.linalg.norm(curve(u) - q, axis=1), d, atol=1e-15)

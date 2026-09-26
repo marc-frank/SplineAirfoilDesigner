@@ -43,6 +43,8 @@ def eta_to_t(
     """Map a flat eta vector to ``(t_flat, t_sections)``."""
     t_sections = []
     offset = 0
+    # Huge LM steps must not overflow the cumulative sum.
+    eta = np.clip(np.nan_to_num(eta, nan=0.0), -700.0, 700.0)
     for n_s in section_sizes:
         cumsum = np.cumsum(softplus(eta[offset:offset + n_s - 1]))
         offset += n_s - 1
