@@ -12,7 +12,7 @@ from .basis import (
     open_uniform_knots,
     validate_knots,
 )
-from . import airfoil, diagnostics
+from . import airfoil, diagnostics, export
 from .constraints import (
     ChainConstraints,
     End,
@@ -27,11 +27,12 @@ from .joint import JointProblem
 from .problem import KKTSolver, VarProProblem
 from .tolerance import fit_to_tolerance, polish_knots
 
-__version__ = "0.3.0"
+__version__ = "0.8.0"
 
 __all__ = [
     "airfoil",
     "diagnostics",
+    "export",
     "fit",
     "fit_to_tolerance",
     "polish_knots",

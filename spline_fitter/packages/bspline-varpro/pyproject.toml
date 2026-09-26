@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "bspline-varpro"
 dynamic = ["version"]
-description = "Constrained B-spline curve fitting by Levenberg-Marquardt variable projection"
+description = "CAD-grade B-spline curve fitting: tolerance-driven knots, geometric G1-G3 continuity, curvature fairing, STEP/IGES/DXF export"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
@@ -22,6 +22,12 @@ keywords = [
     "levenberg-marquardt",
     "least-squares",
     "parameterization",
+    "airfoil",
+    "cad",
+    "step",
+    "iges",
+    "dxf",
+    "fairing",
 ]
 classifiers = [
     "Development Status :: 4 - Beta",
@@ -46,7 +52,7 @@ path = "src/bspline_varpro/__init__.py"
 packages = ["src/bspline_varpro"]
 
 [tool.hatch.build.targets.sdist]
-include = ["src/bspline_varpro", "tests", "README.md", "LICENSE"]
+include = ["src/bspline_varpro", "tests", "benchmarks", "README.md", "LICENSE"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
