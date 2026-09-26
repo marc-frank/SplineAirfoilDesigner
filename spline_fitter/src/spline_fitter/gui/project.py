@@ -602,8 +602,10 @@ class ProjectManager:
                 and run.spline_config.degree == selected_run.spline_config.degree
                 and run.spline_config.num_sections
                 == selected_run.spline_config.num_sections
-                and run.spline_config.continuity
-                == selected_run.spline_config.continuity
+                and run.spline_config.junction_specs()
+                == selected_run.spline_config.junction_specs()
+                and (run.optimization_config.tolerance is None)
+                == (selected_run.optimization_config.tolerance is None)
             ):
                 siblings.append(run)
 
@@ -647,8 +649,9 @@ class ProjectManager:
         Checks smoothing_weight first (float sweep), then falls back to
         num_control_points (integer sweep), then degree.
         """
+        cp = ProjectManager._run_control_points
         sw_values = {r.optimization_config.smoothing_weight for r in runs}
-        cp_values = {r.spline_config.num_control_points for r in runs}
+        cp_values = {cp(r) for r in runs}
         deg_values = {r.spline_config.degree for r in runs}
 
         if len(sw_values) > 1 and len(cp_values) == 1 and len(deg_values) == 1:
@@ -663,13 +666,18 @@ class ProjectManager:
             x = [r.spline_config.degree for r in sorted_runs]
         else:
             label = "Control Points"
-            sorted_runs = sorted(
-                runs, key=lambda r: r.spline_config.num_control_points
-            )
-            x = [r.spline_config.num_control_points for r in sorted_runs]
+            sorted_runs = sorted(runs, key=cp)
+            x = [cp(r) for r in sorted_runs]
 
         y = [r.result.final_error for r in sorted_runs]
         return x, y, label
+
+    @staticmethod
+    def _run_control_points(run: OptimizationRun) -> int:
+        """Configured count per section, or the fitted chain's count for tolerance runs."""
+        if run.optimization_config.tolerance is not None:
+            return run.result.num_control_points
+        return run.spline_config.num_control_points
 
     @staticmethod
     def _get_run_axis_value(run: OptimizationRun, label: str) -> float:
@@ -679,7 +687,7 @@ class ProjectManager:
         elif label == "Degree":
             return run.spline_config.degree
         else:
-            return run.spline_config.num_control_points
+            return ProjectManager._run_control_points(run)
 
     # ------------------------------------------------------------------
     # Delete runs

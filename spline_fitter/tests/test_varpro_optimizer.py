@@ -95,15 +95,11 @@ def test_engine_uses_configured_smoothing_weight():
     assert results[0].fun < results[1].fun
 
 
-@pytest.mark.xfail(strict=True, raises=ValueError,
-                   reason="Hierarchical foot-point projection returns non-monotone parameters")
-def test_hierarchical_optimizer_still_runs_on_library():
-    from spline_fitter.optimization.engine import run_optimization
-    result = run_optimization(SplineConfig(degree=3, num_control_points=20),
-                              OptimizationConfig(optimizer=OptimizerType.HIERARCHICAL_LSQ),
-                              small_airfoil(0.0005, n=81), FairnessWeights(), [])
-    assert [len(cp) for cp in result.section_control_points] == [20, 20]
-    assert np.isfinite(result.fun)
+def test_retired_hierarchical_runs_load_as_varpro():
+    from spline_fitter.project_io import _decode_optimization_config
+    assert not hasattr(OptimizerType, "HIERARCHICAL_LSQ")
+    options = _decode_optimization_config({"optimizer": "hierarchical-lsq", "metric": "avg_point"})
+    assert options.optimizer == OptimizerType.GN_VARPRO
 
 
 def test_projects_saved_with_automatic_selection_still_load():
@@ -138,6 +134,7 @@ def test_gui_fits_with_varpro(monkeypatch):
     window._spin_degree.setValue(3)
     window._spin_ctrl.setValue(8)
     window._combo_opt.setCurrentIndex(window._combo_opt.findData(OptimizerType.GN_VARPRO))
+    window._check_tolerance_mode.setChecked(False)
     window._spin_maxiter.setValue(300)
     window._slider_live.setValue(2)
     assert window._sweep_ctrl.isEnabled()

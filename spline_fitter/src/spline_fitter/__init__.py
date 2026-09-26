@@ -6,10 +6,12 @@ A professional-grade tool for fitting B-spline curves to airfoil coordinate data
 
 This package provides:
     - Interactive GUI for airfoil spline fitting with real-time visualization
-    - Multiple optimizer backends (Differential Evolution, Basin-hopping, local methods)
-    - Configurable continuity constraints (C0, C1, C2, C3) at the leading edge
+    - Multiple optimizer backends (VarPro Levenberg-Marquardt via bspline-varpro,
+      Differential Evolution, Basin-hopping, local methods)
+    - Tolerance mode: fewest control points (non-uniform knots) within a maximum deviation
+    - Parametric (C0-C3) or geometric (G1-G3) continuity, selectable per junction
     - Fairness regularization for aesthetically pleasing control point distributions
-    - Batch processing capabilities for converting entire airfoil libraries
+    - Fit reports, STEP/IGES/DXF export and batch conversion of airfoil libraries
 
 Architecture
 ------------
@@ -21,6 +23,7 @@ The package is organized into focused modules:
     optimization    Optimizer wrappers, objectives, and error logging
     fairness        Smoothness metrics and regularization terms
     parallel        Multiprocessing utilities for orthogonal distance computation
+    analysis        Deviation, curvature and junction reports of a fit
     ui              PyQt6-based graphical user interface
     formatting      Display formatting utilities
 
@@ -100,6 +103,9 @@ from .spline import (
     compute_fairness_penalty,
 )
 
+# Fit analysis
+from .analysis import fit_report, scipy_curves
+
 # UI components
 from .gui import SplineFitterWindow
 
@@ -157,6 +163,9 @@ __all__ = [
     "compute_polygon_metrics",
     "compute_curve_energy",
     "compute_fairness_penalty",
+    # Analysis
+    "fit_report",
+    "scipy_curves",
     # Project I/O
     "save_project",
     "load_project",

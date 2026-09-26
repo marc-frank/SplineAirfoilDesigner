@@ -134,7 +134,7 @@ def decimal_places(points: np.ndarray, max_decimals: int = 10) -> Optional[int]:
     return None
 
 
-def noise_level(points: np.ndarray, window: int = 9, degree: int = 5) -> float:
+def noise_level(points: np.ndarray, window: int = 9, degree: int = 6) -> float:
     """Robust estimate of the normal noise standard deviation of ordered points.
 
     A polynomial is fitted in a local frame to every window of consecutive
@@ -193,7 +193,7 @@ def default_tolerance(points: np.ndarray, relative_floor: float = 1e-6,
     d = decimal_places(pts) if decimals is None else decimals
     if d is not None:
         tol = max(tol, 10.0 ** -d)
-        if sigma <= 2.0 * 10.0 ** -d / math.sqrt(12.0):
+        if sigma <= 3.0 * 10.0 ** -d / math.sqrt(12.0):
             return float(tol)
     expected_max = math.sqrt(2.0 * math.log(max(len(pts), 2))) + 0.5
     return float(max(tol, expected_max * sigma))
