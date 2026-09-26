@@ -56,6 +56,8 @@ def test_default_tolerance():
     assert 3e-4 < airfoil.default_tolerance(noisy) < 6e-4
     assert airfoil.precision_floor(np.round(exact, 5)) == pytest.approx(0.5 * np.sqrt(2) * 1e-5)
     assert airfoil.precision_floor(exact) == 0.0
+    scaled = np.round(exact, 5) * 1.0000001
+    assert airfoil.default_tolerance(scaled, decimals=5) == pytest.approx(1e-5)
 
 
 def test_split_at_leading_edge():

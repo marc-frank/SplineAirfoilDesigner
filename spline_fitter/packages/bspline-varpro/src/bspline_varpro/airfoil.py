@@ -174,18 +174,23 @@ def precision_floor(points: np.ndarray) -> float:
     return 0.0 if d is None else 0.5 * math.sqrt(2.0) * 10.0 ** -d
 
 
-def default_tolerance(points: np.ndarray, relative_floor: float = 1e-6) -> float:
+def default_tolerance(points: np.ndarray, relative_floor: float = 1e-6,
+                      decimals: Optional[int] = None) -> float:
     """Tolerance a fit can meet without chasing rounding or noise.
 
     The largest of: one unit in the last decimal of rounded data, the expected
     maximum of the estimated noise over all points (unless the noise is
     explained by the rounding), and ``relative_floor`` times the chord.
+
+    Args:
+        decimals: Decimal places of the source file, for coordinates that were
+            transformed after reading (detected from the values when omitted).
     """
     pts = np.asarray(points, dtype=np.float64)
     chord = float(np.max(np.ptp(pts, axis=0)))
     tol = relative_floor * chord
     sigma = noise_level(pts)
-    d = decimal_places(pts)
+    d = decimal_places(pts) if decimals is None else decimals
     if d is not None:
         tol = max(tol, 10.0 ** -d)
         if sigma <= 2.0 * 10.0 ** -d / math.sqrt(12.0):

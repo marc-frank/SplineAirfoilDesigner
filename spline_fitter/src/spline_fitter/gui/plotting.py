@@ -43,6 +43,8 @@ class PlotManager:
         # Plot item tracking
         self._curve_items: dict = {}
         self._comb_items: dict = {}
+        self._knot_items: dict = {}
+        self.show_knots = False
 
         # Loss data
         self._loss_x_iters: List[float] = []
@@ -146,6 +148,35 @@ class PlotManager:
                 self._plot.removeItem(item)
             except Exception:
                 pass
+        self.clear_knot_items()
+
+    def clear_knot_items(self) -> None:
+        """Remove the knot markers from the plot."""
+        for key in list(self._knot_items.keys()):
+            item = self._knot_items.pop(key)
+            try:
+                self._plot.removeItem(item)
+            except Exception:
+                pass
+
+    def refresh_knots(self, fit_result: Optional[FitResult]) -> None:
+        """Mark the curve points at the knots of every section (if enabled)."""
+        self.clear_knot_items()
+        if fit_result is None or not self.show_knots:
+            return
+        try:
+            xs, ys = [], []
+            for i, curve in enumerate(fit_result.curves()):
+                knots = np.unique(fit_result.knots(i))
+                kx, ky = curve.evaluate_array(knots)
+                xs.extend(kx.tolist())
+                ys.extend(ky.tolist())
+            self._knot_items['knots'] = self._plot.plot(
+                xs, ys, pen=None, symbol='d', symbolSize=8,
+                symbolBrush=Colors.KNOTS, symbolPen=None,
+            )
+        except Exception:
+            pass
 
     def clear_comb_items(self) -> None:
         """Remove all curvature comb items from the plot."""
@@ -232,6 +263,7 @@ class PlotManager:
         sections: list,
         optimize_le_position: bool = False,
         is_direct_control_points: bool = False,
+        preview=None,
     ) -> None:
         """Update the live preview during optimization.
 
@@ -242,10 +274,17 @@ class PlotManager:
             optimize_le_position: Whether LE position is being optimized
             is_direct_control_points: If True, variables are flattened control points
                                       (for algebraic methods like Orthogonal LSQ)
+            preview: Optional ``(section_control_points, section_knots, degree)``
+                from optimizers whose control-point counts and knots change
+                (VarPro tolerance mode); takes precedence over ``variables``.
         """
         try:
+            section_knots = None
+            degree = config.degree
             # Build curves for all sections
-            if is_direct_control_points:
+            if preview is not None:
+                section_ctrl_pts, section_knots, degree = preview
+            elif is_direct_control_points:
                 # Variables are flattened control points: [x0,y0,x1,y1,...] per section
                 n_ctrl = config.num_control_points
                 num_sections = config.num_sections
@@ -266,9 +305,19 @@ class PlotManager:
                     optimize_le_position=optimize_le_position,
                 )
 
+            # Drop items of sections that no longer exist
+            for key in [k for k in self._curve_items if k.startswith('live_')]:
+                if int(key.rsplit('_', 1)[1]) >= len(section_ctrl_pts):
+                    try:
+                        self._plot.removeItem(self._curve_items.pop(key))
+                    except Exception:
+                        pass
+
             # Plot each section
             for section_idx, ctrl_pts in enumerate(section_ctrl_pts):
-                curve = BSplineCurve2D(config.degree, ctrl_pts)
+                ctrl_pts = [(float(p[0]), float(p[1])) for p in ctrl_pts]
+                knots = None if section_knots is None else section_knots[section_idx]
+                curve = BSplineCurve2D(degree, ctrl_pts, knots)
 
                 # Spline curve
                 ux, uy = curve.sample(1000)
@@ -322,8 +371,9 @@ class PlotManager:
 
         try:
             # Plot each section
+            curves = fit_result.curves()
             for section_idx, ctrl_pts in enumerate(fit_result.section_control_points):
-                curve = BSplineCurve2D(fit_result.degree, ctrl_pts)
+                curve = curves[section_idx]
 
                 # Spline curve
                 sx, sy = curve.sample(1000)
@@ -351,6 +401,7 @@ class PlotManager:
 
         except Exception:
             pass
+        self.refresh_knots(fit_result)
 
     # -----------------------------------------------------------------
     # Curvature Comb
@@ -381,8 +432,7 @@ class PlotManager:
 
         try:
             # Draw comb for each section
-            for section_idx, ctrl_pts in enumerate(fit_result.section_control_points):
-                curve = BSplineCurve2D(fit_result.degree, ctrl_pts)
+            for section_idx, curve in enumerate(fit_result.curves()):
                 # Use alternating colors for different sections
                 which = 'upper' if section_idx % 2 == 0 else 'lower'
                 self._draw_curvature_comb(f'{which}_{section_idx}', curve, scale, density, qty)

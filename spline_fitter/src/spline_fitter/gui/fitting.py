@@ -35,6 +35,7 @@ from ..optimization import (
 )
 from ..geometry import compute_optimization_bounds
 from ..formatting import format_error, format_duration
+from ..analysis import fit_report, summary_line
 
 if TYPE_CHECKING:
     from .ui import SplineFitterWindow
@@ -82,10 +83,11 @@ class FittingController:
         # Show setup message
         n_ctrl = config.num_control_points
         degree = config.degree
-        cont_level = config.continuity.name[1]
-        mode = f"C{cont_level}"
+        mode = ", ".join(config.junction_specs()) or config.continuity.name
+        size = (f"tolerance {opt_config.tolerance:.2e}" if opt_config.tolerance
+                else f"{n_ctrl} control points")
         w.statusBar().showMessage(
-            f"Preparing {n_ctrl} control points, degree {degree}, {mode} continuity..."
+            f"Preparing {size}, degree {degree}, {mode} continuity..."
         )
         QApplication.processEvents()
 
@@ -132,7 +134,7 @@ class FittingController:
         )
         QApplication.processEvents()
 
-        def iteration_callback(x: np.ndarray, error: float) -> bool:
+        def iteration_callback(x: np.ndarray, error: float, preview=None) -> bool:
             """Handle optimizer iteration updates."""
             nonlocal best_error, no_improvement, early_stopped, last_status_update
 
@@ -196,7 +198,7 @@ class FittingController:
                 # Detailed: update plots on every callback
                 w._plot_manager.update_live_plot(
                     x, config, w._airfoil.sections,
-                    opt_config.optimize_le_position, is_direct_cp,
+                    opt_config.optimize_le_position, is_direct_cp, preview=preview,
                 )
                 w._plot_manager.set_loss_curve_data(w._combo_loss_x.currentData())
                 w.statusBar().showMessage(status_msg)
@@ -207,7 +209,7 @@ class FittingController:
                     last_status_update = current_time
                     w._plot_manager.update_live_plot(
                         x, config, w._airfoil.sections,
-                        opt_config.optimize_le_position, is_direct_cp,
+                        opt_config.optimize_le_position, is_direct_cp, preview=preview,
                     )
                     w._plot_manager.set_loss_curve_data(w._combo_loss_x.currentData())
                     w.statusBar().showMessage(status_msg)
@@ -260,7 +262,9 @@ class FittingController:
                     converged=result.success and not (w._cancel_requested or early_stopped),
                     early_stopped=early_stopped,
                     cancelled=w._cancel_requested,
+                    section_knots=result.section_knots,
                 )
+                self._attach_report(w._fit_result, opt_config)
 
                 # Build loss history from logger
                 loss_history = [
@@ -328,6 +332,8 @@ class FittingController:
                     f"in {format_duration(elapsed)} | Error \u02dc {format_error(result.fun)}"
                 )
 
+            if w._fit_result is not None and w._fit_result.report:
+                msg += " | " + summary_line(w._fit_result.report)
             if not result.success and not w._cancel_requested:
                 msg += " | Solver did not converge: " + result.message
             w.statusBar().showMessage(msg)
@@ -347,6 +353,18 @@ class FittingController:
 
         finally:
             w._set_fitting_ui(False)
+
+    def _attach_report(self, fit_result: FitResult, opt_config: OptimizationConfig) -> None:
+        """Measure deviation, curvature and junctions of a fit (never fails the fit)."""
+        w = self._window
+        try:
+            fit_result.report = fit_report(
+                w._airfoil.sections, fit_result,
+                precision=w._airfoil.precision, tolerance=opt_config.tolerance,
+            )
+        except Exception as e:
+            print(f"Fit report failed: {e}")
+            fit_result.report = None
 
     def on_cancel(self):
         """Handle cancel button click."""
@@ -528,7 +546,9 @@ class FittingController:
                         converged=result.success and not (w._cancel_requested or early_stopped),
                         early_stopped=early_stopped,
                         cancelled=w._cancel_requested,
+                        section_knots=result.section_knots,
                     )
+                    self._attach_report(fit_result, sweep_opt_config)
                     self._sweep_results.append((val, fit_result))
 
                     # Build loss history

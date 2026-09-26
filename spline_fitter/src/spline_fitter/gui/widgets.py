@@ -47,6 +47,7 @@ class Colors:
     # Curves
     SPLINE_CURVE = (255, 165, 0)  # Orange
     CONTROL_POLYGON = (160, 160, 160)  # Gray
+    KNOTS = (0, 200, 120)  # Green
 
     # Curvature comb
     COMB_UPPER = (200, 0, 200)  # Purple

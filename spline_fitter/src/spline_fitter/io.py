@@ -266,20 +266,29 @@ def export_airfoil_data(filepath, coords, name=None, precision=None):
         for x, y in coords:
             f.write(fmt.format(float(x), float(y)) + "\n")
 
-def export_spline_data(filepath, degree, section_control_points, name=None, precision=None):
+SPLINE_FORMAT_TAG = "spline-fitter B-spline v2"
+
+
+def export_spline_data(filepath, degree, section_control_points, name=None, precision=None,
+                       section_knots=None, continuity=None):
     """
-    Exports spline control points in Selig-like .dat format (header + XY pairs only).
-    Note: degree is expected to be encoded in the filename (e.g., *.deg{degree}.spline.dat)
-    and is not written inside the file content.
+    Exports spline control points in Selig-like .dat format.
+
+    The XY lines hold the control points of all sections, with each junction
+    point written once. Degree, per-section control-point counts, knot
+    vectors and junction continuity are stored in ``#`` comment lines, which
+    plain .dat readers skip, so the file still loads as a point list.
 
     - filepath: destination path (e.g., 'airfoil.deg5.spline.dat').
-    - degree: integer, degree of the B-spline (used for naming; not embedded in content).
+    - degree: integer, degree of the B-spline.
     - section_control_points: list of control point lists, one per section.
       Each section's control points follow the curve direction.
       For n=2: [upper_ctrl_pts (TE->LE), lower_ctrl_pts (LE->TE)]
       For n=1: [single_ctrl_pts (TE->TE around airfoil)]
     - name: optional header line.
     - precision: number of decimal places; defaults to 8 if None.
+    - section_knots: optional knot vector per section (default: open uniform).
+    - continuity: optional junction continuity labels, e.g. ["G2"].
     """
     if not section_control_points or not any(section_control_points):
         raise ValueError("No control points to export.")
@@ -290,6 +299,15 @@ def export_spline_data(filepath, degree, section_control_points, name=None, prec
     precision = max(0, min(int(precision), 16))
     fmt = f"{{:.{precision}f}} {{:.{precision}f}}"
 
+    if section_knots is None:
+        from .spline.spline import create_open_uniform_knots
+        section_knots = [create_open_uniform_knots(degree, len(c)) for c in section_control_points]
+    if len(section_knots) != len(section_control_points):
+        raise ValueError("Need one knot vector per section.")
+    for knots, ctrl in zip(section_knots, section_control_points):
+        if len(knots) != len(ctrl) + degree + 1:
+            raise ValueError("Knot vector length must be control points + degree + 1.")
+
     # Ensure directory exists
     out_dir = os.path.dirname(os.path.abspath(filepath))
     if out_dir and not os.path.exists(out_dir):
@@ -298,9 +316,84 @@ def export_spline_data(filepath, degree, section_control_points, name=None, prec
     with open(filepath, "w", encoding="utf-8") as f:
         if name:
             f.write(str(name).strip() + "\n")
+        f.write(f"# {SPLINE_FORMAT_TAG}\n")
+        f.write(f"# degree {int(degree)}\n")
+        f.write(f"# sections {len(section_control_points)}\n")
+        if continuity:
+            f.write("# continuity " + " ".join(continuity) + "\n")
+        for section_idx, (ctrl_pts, knots) in enumerate(zip(section_control_points, section_knots), 1):
+            f.write(f"# section {section_idx} control_points {len(ctrl_pts)}\n")
+            f.write(f"# knots {section_idx} " + " ".join(repr(float(k)) for k in knots) + "\n")
         # Write control points in order: section 0 fully, then section 1+ skipping first point (junction)
         for section_idx, ctrl_pts in enumerate(section_control_points):
             start_idx = 1 if section_idx > 0 else 0  # skip junction point for subsequent sections
             for x, y in ctrl_pts[start_idx:]:
                 f.write(fmt.format(float(x), float(y)) + "\n")
+
+
+def parse_spline_data(filepath):
+    """
+    Reads a file written by :func:`export_spline_data`.
+
+    Returns:
+        dict with ``name``, ``degree``, ``section_control_points`` (list of
+        (x, y) lists), ``section_knots`` (list of lists, or None for files
+        without knots) and ``continuity`` (list of labels or None).
+
+    Files from before knots were stored hold only the XY lines; they are
+    returned as one section with the degree taken from a ``.deg{N}.`` part
+    of the filename, if present.
+    """
+    import re
+
+    name = ""
+    degree = None
+    counts = {}
+    knots = {}
+    continuity = None
+    points = []
+    with open(filepath, "r", encoding="utf-8", errors="ignore") as f:
+        lines = f.read().splitlines()
+    for i, line in enumerate(lines):
+        text = line.strip()
+        if not text:
+            continue
+        if text.startswith("#"):
+            words = text[1:].split()
+            if len(words) >= 2 and words[0] == "degree":
+                degree = int(words[1])
+            elif len(words) >= 4 and words[0] == "section" and words[2] == "control_points":
+                counts[int(words[1])] = int(words[3])
+            elif len(words) >= 3 and words[0] == "knots":
+                knots[int(words[1])] = [float(v) for v in words[2:]]
+            elif len(words) >= 2 and words[0] == "continuity":
+                continuity = words[1:]
+            continue
+        parts = text.split()
+        try:
+            points.append((float(parts[0]), float(parts[1])))
+        except (ValueError, IndexError):
+            if i == 0:
+                name = text
+    if degree is None:
+        match = re.search(r"\.deg(\d+)\.", os.path.basename(filepath))
+        degree = int(match.group(1)) if match else None
+    if not counts:
+        return {"name": name, "degree": degree, "section_control_points": [points],
+                "section_knots": None, "continuity": continuity}
+    sections = []
+    offset = 0
+    for s in sorted(counts):
+        n = counts[s]
+        if s == min(counts):
+            sections.append(points[offset:offset + n])
+            offset += n
+        else:
+            sections.append([sections[-1][-1]] + points[offset:offset + n - 1])
+            offset += n - 1
+    if offset != len(points):
+        raise ValueError(f"{filepath}: expected {offset} control points, found {len(points)}.")
+    section_knots = [knots[s] for s in sorted(counts)] if len(knots) == len(counts) else None
+    return {"name": name, "degree": degree, "section_control_points": sections,
+            "section_knots": section_knots, "continuity": continuity}
 

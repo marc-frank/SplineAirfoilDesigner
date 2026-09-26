@@ -79,11 +79,21 @@ def _continuity_mode_from_str(s: str) -> ContinuityMode:
 _logger = logging.getLogger(__name__)
 
 
+_RETIRED_OPTIMIZERS = {
+    # Its coarse-to-fine role is taken over by VarPro LM tolerance mode.
+    "hierarchical-lsq": OptimizerType.GN_VARPRO,
+}
+
+
 def _optimizer_type_from_str(s: str) -> OptimizerType:
     """Convert string to OptimizerType enum."""
     for opt in OptimizerType:
         if opt.value == s.lower():
             return opt
+    if s.lower() in _RETIRED_OPTIMIZERS:
+        _logger.warning("Optimizer %r was retired; showing the run as %s.", s,
+                        _RETIRED_OPTIMIZERS[s.lower()].display_name)
+        return _RETIRED_OPTIMIZERS[s.lower()]
     return OptimizerType.BFGS
 
 
@@ -120,6 +130,8 @@ def _encode_spline_config(config: SplineConfig) -> Dict[str, Any]:
         "num_sections": config.num_sections,
         "continuity": config.continuity.name,
         "bbox_scale": config.bbox_scale,
+        "geometric_continuity": config.geometric_continuity,
+        "junction_continuity": list(config.junction_continuity),
     }
 
 
@@ -135,6 +147,8 @@ def _encode_optimization_config(config: OptimizationConfig) -> Dict[str, Any]:
         "early_stop_patience": config.early_stop_patience,
         "relative_tolerance": config.relative_tolerance,
         "optimize_le_position": config.optimize_le_position,
+        "tolerance": config.tolerance,
+        "fairing": config.fairing,
     }
 
 
@@ -161,6 +175,8 @@ def _encode_fit_result(result: FitResult) -> Dict[str, Any]:
         "converged": result.converged,
         "early_stopped": result.early_stopped,
         "cancelled": result.cancelled,
+        "section_knots": result.section_knots,
+        "report": result.report,
     }
 
 
@@ -231,24 +247,20 @@ def _decode_airfoil(data: Dict[str, Any]) -> AirfoilData:
 def _decode_spline_config(data: Dict[str, Any]) -> SplineConfig:
     """Decode SplineConfig from JSON dict.
     
-    Handles migration from old projects that had continuity_type field.
-    GEOMETRIC continuity is no longer supported and will be treated as PARAMETRIC.
+    Old projects stored a ``continuity_type`` field ("GEOMETRIC" or
+    "PARAMETRIC"); it maps to ``geometric_continuity``.
     """
-    # Migration: warn if old project used GEOMETRIC continuity
-    if "continuity_type" in data:
-        old_type = data["continuity_type"].upper()
-        if old_type == "GEOMETRIC":
-            _logger.warning(
-                "Project used GEOMETRIC continuity which is no longer supported. "
-                "Using PARAMETRIC continuity instead."
-            )
-    
+    geometric = data.get("geometric_continuity")
+    if geometric is None:
+        geometric = str(data.get("continuity_type", "")).upper() == "GEOMETRIC"
     return SplineConfig(
         degree=data["degree"],
         num_control_points=data["num_control_points"],
         num_sections=data.get("num_sections", 2),
         continuity=_continuity_mode_from_str(data["continuity"]),
         bbox_scale=data.get("bbox_scale", 3.0),
+        geometric_continuity=bool(geometric),
+        junction_continuity=tuple(data.get("junction_continuity", ())),
     )
 
 
@@ -264,6 +276,8 @@ def _decode_optimization_config(data: Dict[str, Any]) -> OptimizationConfig:
         early_stop_patience=data.get("early_stop_patience", 50),
         relative_tolerance=data.get("relative_tolerance", 1e-6),
         optimize_le_position=data.get("optimize_le_position", False),
+        tolerance=data.get("tolerance"),
+        fairing=data.get("fairing", True),
     )
 
 
@@ -291,6 +305,8 @@ def _decode_fit_result(data: Dict[str, Any], section_control_points: List[PointL
         converged=data.get("converged", True),
         early_stopped=data.get("early_stopped", False),
         cancelled=data.get("cancelled", False),
+        section_knots=data.get("section_knots"),
+        report=data.get("report"),
     )
 
 
@@ -498,8 +514,10 @@ def get_run_summary(run: OptimizationRun) -> str:
         f"Run ID: {run.run_id[:8]}...",
         f"Time: {run.timestamp}",
         f"Optimizer: {opt.optimizer.display_name}",
-        f"Degree: {cfg.degree}, Control Points: {cfg.num_control_points}",
-        f"Continuity: {cfg.continuity.name}",
+        f"Degree: {cfg.degree}, Control Points: "
+        f"{res.num_control_points if opt.tolerance else cfg.num_control_points}",
+        f"Continuity: {', '.join(cfg.junction_specs()) or cfg.continuity.name}",
+        *([f"Tolerance: {opt.tolerance:.3e}"] if opt.tolerance else []),
         f"Metric: {opt.metric.display_name}",
         f"Final Error: {res.final_error:.6e}",
         f"Iterations: {res.num_iterations}, Evaluations: {res.num_evaluations}",
