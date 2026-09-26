@@ -2,8 +2,23 @@
 
 from __future__ import annotations
 
+from functools import lru_cache
+
 import numpy as np
 from scipy.interpolate import BSpline
+
+
+@lru_cache(maxsize=None)
+def _gauss_legendre(order: int):
+    nodes, weights = np.polynomial.legendre.leggauss(order)
+    nodes.flags.writeable = False
+    weights.flags.writeable = False
+    return nodes, weights
+
+
+def gauss_legendre(order: int):
+    """Cached Gauss-Legendre nodes and weights on [-1, 1] (read-only arrays)."""
+    return _gauss_legendre(int(order))
 
 
 def open_uniform_knots(degree: int, num_control_points: int) -> np.ndarray:
@@ -143,12 +158,19 @@ def bending_energy_matrix(knots: np.ndarray, degree: int, quad_order: int = 8) -
     the smoothing weight roughly independent of the control-point count.
     Integrated exactly by Gauss-Legendre quadrature on each knot span.
     """
+    knots = np.asarray(knots, dtype=np.float64)
+    return _bending_energy(knots.tobytes(), int(degree), int(quad_order)).copy()
+
+
+@lru_cache(maxsize=1024)
+def _bending_energy(knot_bytes: bytes, degree: int, quad_order: int) -> np.ndarray:
+    knots = np.frombuffer(knot_bytes, dtype=np.float64)
     n_ctrl = len(knots) - degree - 1
     S = np.zeros((n_ctrl, n_ctrl))
     if degree < 2:
         return S
 
-    nodes, weights = np.polynomial.legendre.leggauss(quad_order)
+    nodes, weights = gauss_legendre(quad_order)
     d2_basis = BSpline(knots, np.eye(n_ctrl), degree, extrapolate=False).derivative(nu=2)
 
     breaks = np.unique(knots)

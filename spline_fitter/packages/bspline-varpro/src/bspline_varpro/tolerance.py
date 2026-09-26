@@ -25,11 +25,47 @@ from .reparam import eta_to_t, inverse_softplus, softplus, t_to_eta
 ProgressCallback = Callable[[FitResult, float], Optional[bool]]
 
 
-def _refit(sections, knots, degree, options: ChainOptions, t_sections, theta, max_nfev) -> FitResult:
+def _refit(sections, knots, degree, options: ChainOptions, t_sections, theta, max_nfev,
+           max_points: Optional[int] = None) -> FitResult:
+    if max_points is not None and any(len(s) > max_points for s in sections):
+        return fit_subsampled(sections, knots, degree, options, t_sections, theta, max_nfev, max_points)
     problem = options.problem(sections, knots, degree)
     if theta is None or len(theta) != problem.num_params:
         return solve_with_continuation(problem, options, t_sections, max_nfev=max_nfev)
     return solve_problem(problem, t_sections, theta, max_nfev=max_nfev)
+
+
+def subsample_indices(n: int, max_points: int) -> np.ndarray:
+    """Evenly spaced indices including both ends."""
+    if n <= max_points:
+        return np.arange(n)
+    return np.unique(np.round(np.linspace(0, n - 1, max_points)).astype(int))
+
+
+def fit_subsampled(sections, knots, degree, options: ChainOptions, t_sections, theta, max_nfev,
+                   max_points: int) -> FitResult:
+    """Variable projection on a subsample, then joint refinement on all points.
+
+    Variable projection costs O(n^3) per iteration in the number of points,
+    the joint solver O(n k^2) in the number of control coordinates k.
+    """
+    from .diagnostics import project
+    from .fairing import refine
+
+    indices = [subsample_indices(len(s), max_points) for s in sections]
+    subsets = [s[i] for s, i in zip(sections, indices)]
+    t_sub = [np.asarray(t)[i] for t, i in zip(t_sections, indices)]
+    coarse = _refit(subsets, knots, degree, options, t_sub, theta, max_nfev)
+    t_all = []
+    for sec, curve in zip(sections, coarse.curves()):
+        t = np.maximum.accumulate(np.clip(project(sec, curve)[0], 0.0, 1.0))
+        t[0], t[-1] = 0.0, 1.0
+        t_all.append(t)
+    coarse.parameters = t_all
+    coarse.options = options
+    refined = refine(sections, coarse, options)
+    refined.nfev += coarse.nfev
+    return refined
 
 
 def _spans(knots: np.ndarray, t: np.ndarray):
@@ -172,6 +208,7 @@ def fit_to_tolerance(
     remove_knots: bool = True,
     fairing: bool = True,
     fairing_tolerance: Optional[float] = None,
+    max_points_per_section: Optional[int] = 200,
     max_nfev: int = 200,
     max_iterations: int = 40,
     callback: Optional[ProgressCallback] = None,
@@ -195,6 +232,9 @@ def fit_to_tolerance(
             curvature comb (integral of (dkappa/ds)^2 ds) whose deviation stays
             within ``fairing_tolerance``. Planar chains of degree >= 3 only.
         fairing_tolerance: Deviation allowed after fairing (default ``tolerance``).
+        max_points_per_section: Larger sections are fitted by variable
+            projection on an evenly spaced subsample, then refined jointly on
+            all points (knot polishing is skipped). None uses all points.
         max_nfev: Residual evaluations per refit.
         max_iterations: Maximum insertion rounds.
         callback: ``callback(result, max_deviation)`` after every refit; return
@@ -245,7 +285,7 @@ def fit_to_tolerance(
 
     result = None
     for _ in range(max_iterations):
-        result = _refit(sections, knots, degree, options, t_sections, theta, max_nfev)
+        result = _refit(sections, knots, degree, options, t_sections, theta, max_nfev, max_points_per_section)
         t_sections, theta = result.parameters, result.theta
         devs = section_deviations(sections, result.curves())
         deviation = float(max(np.max(d) for d in devs))
@@ -268,13 +308,6 @@ def fit_to_tolerance(
     else:
         return finish(result, deviation, False, "Tolerance not reached within max_iterations.")
 
-    if optimize_knots:
-        polished = polish_knots(sections, result, options)
-        polished_dev = _max_deviation(sections, polished)
-        if polished_dev <= tolerance:
-            result, deviation = polished, polished_dev
-            record("polish", result, deviation)
-
     if remove_knots:
         for s in range(len(sections)):
             failures = 0
@@ -290,11 +323,9 @@ def fit_to_tolerance(
                 trial_knots = list(result.knots)
                 inner = interior_knots(result.knots[s], degree)
                 trial_knots[s] = clamped_knots(degree, np.delete(inner, np.argmin(np.abs(inner - k))))
-                trial = _refit(sections, trial_knots, degree, options, result.parameters, result.theta, max_nfev)
+                trial = _refit(sections, trial_knots, degree, options, result.parameters, result.theta,
+                               max_nfev, max_points_per_section)
                 trial_dev = _max_deviation(sections, trial)
-                if trial_dev > tolerance and optimize_knots:
-                    trial = polish_knots(sections, trial, options)
-                    trial_dev = _max_deviation(sections, trial)
                 if trial_dev <= tolerance:
                     result, deviation, failures = trial, trial_dev, 0
                     tried.clear()
@@ -302,6 +333,14 @@ def fit_to_tolerance(
                         return finish(result, deviation, False, "Stopped by callback.")
                 else:
                     failures += 1
+
+    dense = max_points_per_section is not None and any(len(s) > max_points_per_section for s in sections)
+    if optimize_knots and not dense:
+        polished = polish_knots(sections, result, options)
+        polished_dev = _max_deviation(sections, polished)
+        if polished_dev <= tolerance and polished.rms_error <= result.rms_error:
+            result, deviation = polished, polished_dev
+            record("polish", result, deviation)
 
     if fairing and sections[0].shape[1] == 2 and degree >= 3:
         from .fairing import fair

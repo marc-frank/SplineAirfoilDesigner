@@ -23,6 +23,7 @@ Optional tangent directions fix a derivative up to a positive magnitude,
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import List, Optional, Sequence, Tuple, Union
 
 import numpy as np
@@ -46,9 +47,16 @@ def end_derivative_coefficients(
         ``(coef_end, coef_start)``, each of length ``order + 1``.
     """
     knots = np.asarray(knots, dtype=np.float64)
-    n_ctrl = len(knots) - degree - 1
     if order == 0:
         return np.ones(1), np.ones(1)
+    coef_end, coef_start = _end_coefficients(knots.tobytes(), degree, order)
+    return coef_end.copy(), coef_start.copy()
+
+
+@lru_cache(maxsize=4096)
+def _end_coefficients(knot_bytes: bytes, degree: int, order: int):
+    knots = np.frombuffer(knot_bytes, dtype=np.float64)
+    n_ctrl = len(knots) - degree - 1
     derivative = BSpline(knots, np.eye(n_ctrl), degree).derivative(nu=order)
     return derivative(knots[-1])[n_ctrl - order - 1:], derivative(knots[0])[:order + 1]
 

@@ -7,7 +7,8 @@ from typing import Callable, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 from scipy.interpolate import BSpline
-from scipy.optimize import least_squares
+from scipy.linalg import cho_factor, cho_solve
+from scipy.optimize import OptimizeResult
 
 from .basis import centripetal_parameters, open_uniform_knots
 from .constraints import ContinuitySpec, End, Junction
@@ -148,6 +149,7 @@ def fit(
     regularization: float = 1e-12,
     initial_parameters: Optional[Sequence[np.ndarray]] = None,
     initial_theta: Optional[np.ndarray] = None,
+    max_points_per_section: Optional[int] = None,
     max_nfev: int = 200,
     tolerance: float = 1e-10,
     exact_jacobian: bool = True,
@@ -186,6 +188,10 @@ def fit(
         initial_parameters: Starting parameter values, one increasing array from
             0 to 1 per section. Defaults to centripetal parameterization.
         initial_theta: Starting raw constraint parameters (``FitResult.theta``).
+        max_points_per_section: For dense data: sections with more points are
+            fitted on an evenly spaced subsample, then refined jointly on all
+            points (:func:`~bspline_varpro.fairing.refine`). The callback only
+            sees the subsample stage.
         max_nfev: Maximum number of residual evaluations.
         tolerance: ``ftol``, ``xtol`` and ``gtol`` for the solver.
         exact_jacobian: Use the analytic reduced Jacobian instead of finite differences.
@@ -225,6 +231,14 @@ def fit(
 
     options = ChainOptions(continuity, fix_junctions, fix_ends, start_tangent, end_tangent,
                            smoothing, regularization)
+    if max_points_per_section is not None and any(len(s) > max_points_per_section for s in sections):
+        if max_points_per_section < 2:
+            raise ValueError("max_points_per_section must be at least 2.")
+        from .tolerance import fit_subsampled
+        result = fit_subsampled(sections, knot_vectors, degree, options, t_sections, initial_theta,
+                                max_nfev, max_points_per_section)
+        result.options = options
+        return result
     problem = options.problem(sections, knot_vectors, degree)
     theta0 = problem.theta
     if initial_theta is not None:
@@ -321,26 +335,113 @@ def solve_problem(
     return result_from_problem(problem, t_final, theta, nfev, success, message)
 
 
+_MESSAGES = {
+    0: "The maximum number of function evaluations is exceeded.",
+    1: "`gtol` termination condition is satisfied.",
+    2: "`ftol` termination condition is satisfied.",
+    3: "`xtol` termination condition is satisfied.",
+}
+
+
+def _forward_difference(residual, x, r):
+    J = np.empty((len(r), len(x)))
+    for j in range(len(x)):
+        h = np.sqrt(np.finfo(float).eps) * max(1.0, abs(x[j]))
+        step = x.copy()
+        step[j] += h
+        J[:, j] = (residual(step) - r) / h
+    return J
+
+
+def _lm_run(residual, jacobian, x0, max_nfev, tolerance, verbose):
+    """One Levenberg-Marquardt run on the normal equations (Cholesky, BLAS).
+
+    Marquardt scaling with the running maximum of diag(J'J), Nielsen damping
+    updates, and MINPACK's ftol / xtol / gtol tests.
+    """
+    x = np.array(x0, dtype=np.float64)
+    r = residual(x)
+    nfev = 1
+    cost = 0.5 * float(r @ r)
+
+    def linearize(x, r):
+        nonlocal nfev
+        if jacobian == "2-point":
+            J = _forward_difference(residual, x, r)
+            nfev += len(x)
+        else:
+            J = jacobian(x)
+        return J, J.T @ J, J.T @ r
+
+    J, A, g = linearize(x, r)
+    scale = np.maximum(np.diag(A), 1e-300)
+    mu, nu = 1e-3, 2.0
+    status = 0
+    while nfev < max_nfev:
+        column_norms = np.sqrt(np.maximum(np.diag(A), 0.0))
+        r_norm = np.sqrt(2 * cost)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            cosines = np.where(column_norms > 0, np.abs(g) / (column_norms * r_norm), 0.0)
+        if r_norm == 0 or np.max(cosines, initial=0.0) <= tolerance:
+            status = 1
+            break
+        try:
+            factor = cho_factor(A + mu * np.diag(scale), check_finite=False)
+            step = -cho_solve(factor, g, check_finite=False)
+        except np.linalg.LinAlgError:
+            mu *= nu
+            nu *= 2.0
+            continue
+        if not np.all(np.isfinite(step)):
+            mu *= nu
+            nu *= 2.0
+            continue
+        if np.linalg.norm(scale ** 0.5 * step) <= tolerance * (tolerance + np.linalg.norm(scale ** 0.5 * x)):
+            status = 3
+            break
+        x_new = x + step
+        r_new = residual(x_new)
+        nfev += 1
+        cost_new = 0.5 * float(r_new @ r_new)
+        predicted = -(g @ step + 0.5 * step @ (A @ step))
+        rho = (cost - cost_new) / predicted if predicted > 0 else -1.0
+        if verbose > 1:
+            print(f"LM nfev={nfev} cost={cost_new:.6e} mu={mu:.2e} rho={rho:.3f}")
+        if rho > 0 and np.isfinite(cost_new):
+            actual_reduction = (cost - cost_new) / cost if cost > 0 else 0.0
+            x, r, cost = x_new, r_new, cost_new
+            if actual_reduction <= tolerance and predicted / max(cost, 1e-300) <= tolerance:
+                status = 2
+                break
+            J, A, g = linearize(x, r)
+            scale = np.maximum(scale, np.diag(A))
+            mu *= max(1.0 / 3.0, 1.0 - (2.0 * rho - 1.0) ** 3)
+            nu = 2.0
+        else:
+            mu *= nu
+            nu *= 2.0
+            if mu > 1e20:
+                status = 3
+                break
+    return OptimizeResult(x=x, cost=cost, fun=r, nfev=nfev, status=status,
+                          success=status > 0, message=_MESSAGES[status])
+
+
 def levenberg_marquardt(residual, jacobian, x0, *, max_nfev=200, tolerance=1e-10, verbose=0,
                         max_restarts=8):
-    """MINPACK Levenberg-Marquardt, restarted while it stops on ``xtol`` but still improves.
+    """Levenberg-Marquardt, restarted while it stops on ``xtol`` but still improves.
 
-    MINPACK's ``xtol`` test compares against the trust-region radius, which
-    collapses after a few rejected steps in strongly curved valleys; a restart
-    resets the radius. Returns the final ``OptimizeResult`` with ``nfev`` summed.
+    After a series of rejected steps the damping grows until the step length
+    triggers the ``xtol`` test in strongly curved valleys; a restart resets
+    the damping. ``jacobian`` may be ``"2-point"`` for forward differences.
+    Returns an ``OptimizeResult`` with ``nfev`` summed over restarts.
     """
     x = np.asarray(x0, dtype=np.float64)
     used = 0
     cost = np.inf
     solution = None
     for _ in range(max_restarts + 1):
-        solution = least_squares(
-            residual, x, jac=jacobian, method="lm",
-            ftol=tolerance, xtol=tolerance, gtol=tolerance,
-            # Jacobian scaling stalls on collapsed parameter gaps (tiny columns).
-            x_scale=1.0,
-            max_nfev=max(max_nfev - used, 1), verbose=verbose,
-        )
+        solution = _lm_run(residual, jacobian, x, max(max_nfev - used, 1), tolerance, verbose)
         used += solution.nfev
         improved = solution.cost < 0.99 * cost
         cost = min(cost, solution.cost)

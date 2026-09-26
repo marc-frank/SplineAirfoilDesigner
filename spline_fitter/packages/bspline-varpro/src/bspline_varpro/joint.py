@@ -23,7 +23,7 @@ from typing import Sequence, Tuple
 import numpy as np
 from scipy.linalg import block_diag
 
-from .basis import basis_derivative_matrix, basis_matrix, bending_energy_matrix
+from .basis import basis_derivative_matrix, basis_matrix, bending_energy_matrix, gauss_legendre
 
 
 def fairness_terms(d1: np.ndarray, d2: np.ndarray, d3: np.ndarray):
@@ -107,7 +107,7 @@ class JointProblem:
         self.fairness = fairness
         self.B = None
         if fairness > 0:
-            nodes, weights = np.polynomial.legendre.leggauss(quad_order)
+            nodes, weights = gauss_legendre(quad_order)
             blocks = [[], [], []]
             w_all = []
             for s, k in enumerate(self.knots):
