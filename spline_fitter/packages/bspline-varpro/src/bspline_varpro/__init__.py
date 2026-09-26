@@ -1,4 +1,8 @@
-"""Constrained B-spline curve fitting by Levenberg-Marquardt variable projection."""
+"""CAD-grade B-spline curve fitting by Levenberg-Marquardt variable projection.
+
+Tolerance-driven non-uniform knots, geometric G1-G3 continuity per junction,
+curvature fairing, diagnostics, airfoil helpers and STEP/IGES/DXF export.
+"""
 
 from .basis import (
     averaged_knots,
@@ -27,7 +31,7 @@ from .joint import JointProblem
 from .problem import KKTSolver, VarProProblem
 from .tolerance import fit_to_tolerance, polish_knots
 
-__version__ = "0.8.0"
+__version__ = "1.0.0"
 
 __all__ = [
     "airfoil",
