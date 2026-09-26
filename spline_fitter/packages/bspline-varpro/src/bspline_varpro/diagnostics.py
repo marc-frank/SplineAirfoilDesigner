@@ -201,10 +201,10 @@ def junctions(curves: Sequence[BSpline]) -> List[Dict[str, float]]:
     for a, b in zip(curves[:-1], curves[1:]):
         ua, ub = a.t[-1], b.t[0]
         ta, tb = a(ua, nu=1), b(ub, nu=1)
-        cos = np.dot(ta, tb) / (np.linalg.norm(ta) * np.linalg.norm(tb))
+        ta, tb = ta / np.linalg.norm(ta), tb / np.linalg.norm(tb)
         report.append({
             "gap": float(np.linalg.norm(a(ua) - b(ub))),
-            "tangent_angle": float(np.arccos(np.clip(cos, -1.0, 1.0))),
+            "tangent_angle": float(2 * np.arctan2(np.linalg.norm(ta - tb), np.linalg.norm(ta + tb))),
             "curvature_jump": float(abs(curvature(a, ua) - curvature(b, ub))),
             "curvature_slope_jump": float(abs(curvature_slope(a, ua) - curvature_slope(b, ub))),
         })

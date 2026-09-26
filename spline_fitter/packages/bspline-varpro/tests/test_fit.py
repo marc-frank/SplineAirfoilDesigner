@@ -89,7 +89,7 @@ def test_recovers_a_known_curve_from_a_nearby_parameterization():
     points = truth(np.linspace(0, 1, 60) ** 1.3)
     result = bv.fit(points, 7, 3, smoothing=0.0, max_nfev=500,
                     initial_parameters=[np.linspace(0, 1, 60) ** 1.2])
-    assert result.control_points.shape == (1, 7, 2)
+    assert len(result.control_points) == 1 and result.control_points[0].shape == (7, 2)
     assert result.success
     assert result.rms_error < 1e-8
 
@@ -108,12 +108,12 @@ def test_callback_can_stop_the_fit():
     calls = []
 
     def stop_after_three(control_points, rms):
-        calls.append((control_points.shape, rms))
+        calls.append(([cp.shape for cp in control_points], rms))
         return len(calls) == 3
 
     result = bv.fit(two_sections(0.002), 8, 3, max_nfev=300, callback=stop_after_three)
     assert len(calls) == 3 and result.nfev == 3
-    assert calls[0][0] == (2, 8, 2)
+    assert calls[0][0] == [(8, 2), (8, 2)]
     assert not result.success and result.message == "Stopped by callback."
     assert np.isfinite(result.rms_error)
 
@@ -128,14 +128,17 @@ def test_finite_difference_jacobian_reaches_same_cost():
 def test_initial_parameters_are_used():
     sections = two_sections(0.002)
     first = bv.fit(sections, 8, 3, max_nfev=300)
-    warm = bv.fit(sections, 8, 3, max_nfev=300, initial_parameters=first.parameters)
+    warm = bv.fit(sections, 8, 3, max_nfev=300, initial_parameters=first.parameters,
+                  initial_theta=first.theta)
     assert warm.nfev < first.nfev
     assert warm.rms_error <= first.rms_error * (1 + 1e-6)
 
 
 @pytest.mark.parametrize("kwargs, message", [
     (dict(num_control_points=3, degree=3), "degree \\+ 1"),
-    (dict(num_control_points=8, degree=2, continuity=3), "Continuity"),
+    (dict(num_control_points=8, degree=2, continuity=3), "continuity order exceeds"),
+    (dict(num_control_points=8, continuity="X2"), "Invalid continuity"),
+    (dict(num_control_points=[8, 8, 8]), "one control-point count per section"),
     (dict(num_control_points=8, smoothing=-1.0), "Smoothing"),
     (dict(num_control_points=8, initial_parameters=[np.linspace(0, 1, 5)] * 2), "Parameters"),
 ])

@@ -26,6 +26,81 @@ def open_uniform_knots(degree: int, num_control_points: int) -> np.ndarray:
     return np.concatenate([np.zeros(degree + 1), interior, np.ones(degree + 1)])
 
 
+def clamped_knots(degree: int, interior=()) -> np.ndarray:
+    """Clamped knot vector on [0, 1] with the given interior knots (sorted)."""
+    interior = np.sort(np.asarray(interior, dtype=np.float64).ravel())
+    return np.concatenate([np.zeros(degree + 1), interior, np.ones(degree + 1)])
+
+
+def interior_knots(knots: np.ndarray, degree: int) -> np.ndarray:
+    """Interior knots of a clamped knot vector."""
+    return np.asarray(knots, dtype=np.float64)[degree + 1:len(knots) - degree - 1]
+
+
+def validate_knots(knots: np.ndarray, degree: int) -> np.ndarray:
+    """Check a clamped knot vector on [0, 1]; returns it as a float array."""
+    knots = np.asarray(knots, dtype=np.float64)
+    if knots.ndim != 1 or len(knots) < 2 * (degree + 1) or not np.all(np.isfinite(knots)):
+        raise ValueError(f"Knot vector needs at least {2 * (degree + 1)} finite values.")
+    if np.any(np.diff(knots) < 0):
+        raise ValueError("Knot vector must be nondecreasing.")
+    if np.any(knots[:degree + 1] != 0.0) or np.any(knots[-degree - 1:] != 1.0):
+        raise ValueError("Knot vector must be clamped on [0, 1] (degree + 1 zeros and ones).")
+    inner = interior_knots(knots, degree)
+    if len(inner) and (inner[0] <= 0.0 or inner[-1] >= 1.0):
+        raise ValueError("Interior knots must lie strictly inside (0, 1).")
+    if len(inner):
+        _, counts = np.unique(inner, return_counts=True)
+        if np.max(counts) > degree:
+            raise ValueError("Interior knot multiplicity must not exceed the degree.")
+    return knots
+
+
+def averaged_knots(t: np.ndarray, num_control_points: int, degree: int) -> np.ndarray:
+    """Clamped knots placed by the data parameters (Piegl & Tiller eq. 9.68-9.69).
+
+    Every knot span then contains data, which keeps least-squares fits well
+    posed (Schoenberg-Whitney) when the data are unevenly spaced.
+    """
+    t = np.asarray(t, dtype=np.float64)
+    n, m = num_control_points, len(t)
+    if n <= degree:
+        raise ValueError("Control-point count must exceed the degree.")
+    num_interior = n - degree - 1
+    if num_interior == 0:
+        return clamped_knots(degree)
+    ratio = m / (n - degree)
+    j = np.arange(1, num_interior + 1)
+    i = np.floor(j * ratio).astype(int)
+    alpha = j * ratio - i
+    i = np.clip(i, 1, m - 1)
+    interior = (1 - alpha) * t[i - 1] + alpha * t[i]
+    eps = 1e-9
+    interior = np.clip(interior, eps, 1 - eps)
+    return clamped_knots(degree, np.maximum.accumulate(interior))
+
+
+def insert_knot(
+    knots: np.ndarray, control_points: np.ndarray, degree: int, u: float,
+) -> tuple:
+    """Insert knot ``u`` once without changing the curve (Boehm's algorithm).
+
+    Returns:
+        ``(new_knots, new_control_points)``.
+    """
+    knots = np.asarray(knots, dtype=np.float64)
+    P = np.asarray(control_points, dtype=np.float64)
+    k = int(np.searchsorted(knots, u, side="right")) - 1
+    k = min(max(k, degree), len(P) - 1)
+    new_P = np.empty((len(P) + 1,) + P.shape[1:])
+    new_P[:k - degree + 1] = P[:k - degree + 1]
+    new_P[k + 1:] = P[k:]
+    for i in range(k - degree + 1, k + 1):
+        a = (u - knots[i]) / (knots[i + degree] - knots[i])
+        new_P[i] = (1 - a) * P[i - 1] + a * P[i]
+    return np.insert(knots, k + 1, u), new_P
+
+
 def centripetal_parameters(points: np.ndarray, alpha: float = 0.5) -> np.ndarray:
     """Monotone parameter values in [0, 1] for an ordered polyline.
 

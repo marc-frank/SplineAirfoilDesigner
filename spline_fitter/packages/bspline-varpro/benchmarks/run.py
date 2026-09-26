@@ -63,12 +63,13 @@ def _search(attempt: Callable[[int], Optional[Attempt]], sections, tol: float,
     return cache[hi][1]
 
 
-def uniform_varpro(case: Case, tol: float, smoothing: float = 1e-3) -> Optional[Attempt]:
+def uniform_varpro(case: Case, tol: float, smoothing: float = 1e-3,
+                   continuity="C2") -> Optional[Attempt]:
     sections = case.sections
 
     def attempt(n):
         try:
-            res = bv.fit(sections, n, DEGREE, continuity=2, smoothing=smoothing, max_nfev=300)
+            res = bv.fit(sections, n, DEGREE, continuity=continuity, smoothing=smoothing, max_nfev=300)
         except ValueError:
             return None
         return res.curves(), _chain_ctrl_count(res.curves())
@@ -123,6 +124,7 @@ def scipy_splprep(case: Case, tol: float) -> Optional[Attempt]:
 METHODS: Dict[str, Callable[[Case, float], Optional[Attempt]]] = {
     "splprep": scipy_splprep,
     "uniform-varpro": uniform_varpro,
+    "uniform-G2": lambda case, tol: uniform_varpro(case, tol, continuity="G2"),
 }
 
 
