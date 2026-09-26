@@ -7,13 +7,16 @@ from .basis import (
     centripetal_parameters,
     open_uniform_knots,
 )
+from . import airfoil, diagnostics
 from .constraints import build_constraints, end_derivative_coefficients
 from .fitting import FitResult, fit
 from .problem import KKTSolver, VarProProblem
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 __all__ = [
+    "airfoil",
+    "diagnostics",
     "fit",
     "FitResult",
     "VarProProblem",
