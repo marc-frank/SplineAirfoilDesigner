@@ -186,6 +186,11 @@ class SweepableSpinBox(QWidget):
             self._spin_max.setMinimum(self._spin.minimum())
             self._spin_max.setValue(min(self._spin.value() * 2, self._spin.maximum()))
 
+    def stop_sweep(self) -> None:
+        """Leave sweep mode."""
+        self._btn_sweep.setChecked(False)
+        self._on_toggle_sweep(False)
+
     @property
     def is_sweep_active(self) -> bool:
         return self._sweep_active
@@ -289,6 +294,11 @@ class SweepableDoubleSpinBox(QWidget):
         if checked:
             self._spin_max.setMinimum(self._spin.minimum())
             self._spin_max.setValue(min(self._spin.value() * 10, self._spin.maximum()))
+
+    def stop_sweep(self) -> None:
+        """Leave sweep mode."""
+        self._btn_sweep.setChecked(False)
+        self._on_toggle_sweep(False)
 
     @property
     def is_sweep_active(self) -> bool:

@@ -132,6 +132,7 @@ class ProjectManager:
                     if self._window._combo_cont.itemData(i) == cfg.continuity:
                         self._window._combo_cont.setCurrentIndex(i)
                         break
+                self._window._apply_run_config(cfg, last_run.optimization_config)
 
                 # Restore loss history
                 self._window._plot_manager.update_loss_data(
@@ -306,7 +307,12 @@ class ProjectManager:
             or ec.num_control_points != spline_config.num_control_points
             or ec.num_sections != spline_config.num_sections
             or ec.continuity != spline_config.continuity
+            or ec.geometric_continuity != spline_config.geometric_continuity
+            or ec.junction_continuity != spline_config.junction_continuity
         ):
+            return False
+
+        if eo.tolerance != opt_config.tolerance or eo.fairing != opt_config.fairing:
             return False
 
         # Compare optimization config
@@ -376,7 +382,7 @@ class ProjectManager:
             sections_key = (
                 f"{cfg.num_sections} section{'s' if cfg.num_sections > 1 else ''}"
             )
-            cont_key = f"{cfg.continuity.name}"
+            cont_key = ", ".join(dict.fromkeys(cfg.junction_specs())) or cfg.continuity.name
             tree_data[opt_name][degree_key][sections_key][cont_key].append(run)
 
         # Build tree items
@@ -415,7 +421,12 @@ class ProjectManager:
                             # Show smoothing weight for GN-VarPro runs
                             sw_suffix = ""
                             sw_tip = ""
-                            if run.optimization_config.optimizer == OptimizerType.GN_VARPRO:
+                            tol = run.optimization_config.tolerance
+                            if tol is not None:
+                                n_ctrl = run.result.num_control_points
+                                sw_suffix = f", tol={tol:.1e}"
+                                sw_tip = f", Tolerance: {tol:.3e}"
+                            elif run.optimization_config.optimizer == OptimizerType.GN_VARPRO:
                                 sw = run.optimization_config.smoothing_weight
                                 sw_suffix = f", sw={sw:.5g}"
                                 sw_tip = f", Smoothing: {sw:.5g}"
@@ -514,6 +525,7 @@ class ProjectManager:
             if self._window._combo_opt.itemData(i) == opt.optimizer:
                 self._window._combo_opt.setCurrentIndex(i)
                 break
+        self._window._apply_run_config(cfg, opt)
 
         self._window.statusBar().showMessage(
             f"Loaded settings from run: {cfg.num_control_points} ctrl pts, "
@@ -530,14 +542,23 @@ class ProjectManager:
         opt = run.optimization_config
         res = run.result
 
+        continuity = ", ".join(cfg.junction_specs()) or cfg.continuity.name
+        ctrl = res.num_control_points if opt.tolerance else cfg.num_control_points
+        tolerance = f"Tolerance: {opt.tolerance:.3e}<br>" if opt.tolerance else ""
+        deviation = ""
+        if res.report:
+            deviation = (f"Max deviation: {res.report['max_deviation']:.3e}<br>"
+                         f"RMS deviation: {res.report['rms_deviation']:.3e}<br>")
         details = (
             f"<b>{opt.optimizer.display_name}</b><br>"
-            f"Degree: {cfg.degree}, Ctrl pts: {cfg.num_control_points}<br>"
-            f"Continuity: {cfg.continuity.name}<br>"
+            f"Degree: {cfg.degree}, Ctrl pts: {ctrl}<br>"
+            f"Continuity: {continuity}<br>"
+            f"{tolerance}"
             f"Metric: {opt.metric.display_name}<br>"
             f"<br>"
             f"<b>Result:</b><br>"
             f"Error: {res.final_error:.4e}<br>"
+            f"{deviation}"
             f"Iterations: {res.num_iterations}<br>"
             f"Evaluations: {res.num_evaluations}<br>"
             f"Time: {res.elapsed_seconds:.2f}s<br>"

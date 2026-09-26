@@ -1,4 +1,5 @@
 from __future__ import annotations
+from dataclasses import replace as dc_replace
 from typing import TYPE_CHECKING
 import os
 import time
@@ -16,6 +17,7 @@ from ..optimization import (
 from ..geometry import create_airfoil_data, compute_optimization_bounds
 from ..io import parse_airfoil_data, export_spline_data
 from ..formatting import format_error, format_duration
+from ..analysis import default_tolerance
 
 if TYPE_CHECKING:
     from .ui import SplineFitterWindow
@@ -151,6 +153,12 @@ class BatchController:
                     QApplication.processEvents()
                     continue
 
+                file_opt_config = opt_config
+                if opt_config.tolerance is not None and self._window._check_auto_tolerance.isChecked():
+                    file_opt_config = dc_replace(
+                        opt_config, tolerance=default_tolerance(airfoil.coordinates, airfoil.precision),
+                    )
+
                 # Compute bounds
                 bounds = compute_optimization_bounds(
                     airfoil, config,
@@ -191,7 +199,7 @@ class BatchController:
                 # Run optimization with progress callback
                 result = run_optimization(
                     config,
-                    opt_config,
+                    file_opt_config,
                     airfoil,
                     fairness_weights,
                     bounds,
@@ -221,7 +229,9 @@ class BatchController:
                     config.degree,
                     section_ctrl_pts,
                     name=header_name,
-                    precision=8,
+                    precision=12,
+                    section_knots=result.section_knots,
+                    continuity=config.junction_specs(),
                 )
 
                 done += 1

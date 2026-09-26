@@ -37,8 +37,11 @@ from PyQt6.QtWidgets import (
     QFormLayout,
     QSlider,
     QDialog,
+    QDialogButtonBox,
     QTextBrowser,
     QTreeWidget,
+    QLineEdit,
+    QInputDialog,
 )
 
 from ..optimization.models import (
@@ -51,9 +54,9 @@ from ..optimization.models import (
     OptimizerType,
     ErrorMetric,
 )
-from ..spline import BSplineCurve2D
 from ..geometry import create_airfoil_data
 from ..io import parse_airfoil_data, export_airfoil_data, export_spline_data
+from ..analysis import default_tolerance, fit_report, format_report_html, scipy_curves
 
 from .widgets import Colors, CollapsibleSection, SweepableSpinBox, SweepableDoubleSpinBox
 from .plotting import PlotManager
@@ -232,6 +235,9 @@ class SplineFitterWindow(QMainWindow):
         self._action_save_dat.setEnabled(False)
         self._action_save_spline = file_menu.addAction("Save Spline (.spline.dat)...")
         self._action_save_spline.setEnabled(False)
+        self._action_export_cad = file_menu.addAction("Export CAD (STEP/IGES/DXF)...")
+        self._action_export_cad.setShortcut("Ctrl+E")
+        self._action_export_cad.setEnabled(False)
 
         file_menu.addSeparator()
         self._action_open_project = file_menu.addAction("Open &Project...")
@@ -251,6 +257,9 @@ class SplineFitterWindow(QMainWindow):
 
         # View menu
         view_menu = menubar.addMenu("&View")
+        self._action_fit_report = view_menu.addAction("&Fit Report...")
+        self._action_fit_report.setShortcut("Ctrl+R")
+        self._action_fit_report.setEnabled(False)
         self._action_view_report = view_menu.addAction("&Benchmark Report...")
 
         # Help menu
@@ -281,8 +290,12 @@ class SplineFitterWindow(QMainWindow):
         save_row.addWidget(self._btn_save_dat)
         self._btn_save_spline = QPushButton("Save Spline")
         self._btn_save_spline.setEnabled(False)
-        self._btn_save_spline.setToolTip("Save spline control points (.spline.dat)")
+        self._btn_save_spline.setToolTip("Save spline control points and knots (.spline.dat)")
         save_row.addWidget(self._btn_save_spline)
+        self._btn_export_cad = QPushButton("Export CAD")
+        self._btn_export_cad.setEnabled(False)
+        self._btn_export_cad.setToolTip("Export the exact B-spline curves as STEP, IGES or DXF")
+        save_row.addWidget(self._btn_export_cad)
         save_row.addStretch()
         layout.addLayout(save_row)
 
@@ -409,17 +422,39 @@ class SplineFitterWindow(QMainWindow):
 
         # Smoothness
         self._combo_cont = QComboBox()
-        self._combo_cont.addItem("G0 - Position", userData=ContinuityMode.G0)
-        self._combo_cont.addItem("G1 - Tangent", userData=ContinuityMode.G1)
-        self._combo_cont.addItem("G2 - Curvature", userData=ContinuityMode.G2)
-        self._combo_cont.addItem("G3 - Torsion", userData=ContinuityMode.G3)
-        self._combo_cont.setCurrentIndex(1)
+        self._combo_cont.addItem("0 - Position", userData=ContinuityMode.G0)
+        self._combo_cont.addItem("1 - Tangent", userData=ContinuityMode.G1)
+        self._combo_cont.addItem("2 - Curvature", userData=ContinuityMode.G2)
+        self._combo_cont.addItem("3 - Curvature rate", userData=ContinuityMode.G3)
+        self._combo_cont.setCurrentIndex(2)
         self._combo_cont.setToolTip(
             "Smoothness at junctions:\n"
-            "G0 = Position only, G1 = Tangent,\n"
-            "G2 = Curvature, G3 = Curvature rate"
+            "0 = Position only, 1 = Tangent,\n"
+            "2 = Curvature, 3 = Curvature rate"
         )
         form.addRow("Smoothness:", self._combo_cont)
+
+        self._combo_cont_kind = QComboBox()
+        self._combo_cont_kind.addItem("Geometric (G)", userData=True)
+        self._combo_cont_kind.addItem("Parametric (C)", userData=False)
+        self._combo_cont_kind.setToolTip(
+            "Geometric: tangent direction, curvature and curvature rate match\n"
+            "across the junction (what CAD calls G1/G2/G3).\n"
+            "Parametric: the derivative vectors themselves match (C1/C2/C3),\n"
+            "which is stricter and needs more control points.\n"
+            "Only VarPro LM supports geometric continuity; other optimizers\n"
+            "always use parametric."
+        )
+        form.addRow("Continuity Type:", self._combo_cont_kind)
+
+        self._edit_junctions = QLineEdit()
+        self._edit_junctions.setPlaceholderText("e.g. G2, C1  (blank = same everywhere)")
+        self._edit_junctions.setToolTip(
+            "Continuity of each junction in order, overriding the two settings\n"
+            "above. One entry per junction (sections - 1), each G0-G3 or C0-C3.\n"
+            "VarPro LM only."
+        )
+        form.addRow("Per Junction:", self._edit_junctions)
 
         section.add_layout(form)
 
@@ -473,6 +508,49 @@ class SplineFitterWindow(QMainWindow):
         form.addRow("Error Metric:", self._combo_err)
 
         section.add_layout(form)
+
+        # VarPro tolerance mode
+        self._tolerance_container = QWidget()
+        tol_form = QFormLayout(self._tolerance_container)
+        tol_form.setContentsMargins(0, 0, 0, 0)
+        tol_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
+
+        self._check_tolerance_mode = QCheckBox("Tolerance mode")
+        self._check_tolerance_mode.setChecked(True)
+        self._check_tolerance_mode.setToolTip(
+            "Find the fewest control points (with non-uniform knots) that keep\n"
+            "every data point within the tolerance. The control point count\n"
+            "setting is ignored."
+        )
+        tol_form.addRow("", self._check_tolerance_mode)
+
+        tol_row = QHBoxLayout()
+        tol_row.setSpacing(4)
+        self._spin_tolerance = QDoubleSpinBox()
+        self._spin_tolerance.setRange(1e-9, 1.0)
+        self._spin_tolerance.setDecimals(9)
+        self._spin_tolerance.setSingleStep(1e-6)
+        self._spin_tolerance.setValue(1e-5)
+        self._spin_tolerance.setToolTip("Maximum orthogonal distance of any data point to the curve.")
+        tol_row.addWidget(self._spin_tolerance, stretch=1)
+        self._check_auto_tolerance = QCheckBox("Auto")
+        self._check_auto_tolerance.setChecked(True)
+        self._check_auto_tolerance.setToolTip(
+            "Derive the tolerance from the decimal precision of the file and\n"
+            "the estimated noise of the points."
+        )
+        tol_row.addWidget(self._check_auto_tolerance)
+        tol_form.addRow("Tolerance:", tol_row)
+
+        self._check_fairing = QCheckBox("Fair within tolerance")
+        self._check_fairing.setChecked(True)
+        self._check_fairing.setToolTip(
+            "Use the remaining tolerance to smooth the curvature distribution\n"
+            "(minimizes the integral of (d\u03ba/ds)\u00b2)."
+        )
+        tol_form.addRow("", self._check_fairing)
+        self._tolerance_container.setVisible(False)
+        section.add_widget(self._tolerance_container)
 
         # Algorithm Settings (collapsed subsection)
         self._opt_advanced = CollapsibleSection("Algorithm Settings", expanded=False)
@@ -646,6 +724,11 @@ class SplineFitterWindow(QMainWindow):
         self._check_comb.setToolTip("Display curvature as perpendicular lines from curve.")
         layout.addWidget(self._check_comb)
 
+        self._check_knots = QCheckBox("Show Knots")
+        self._check_knots.setChecked(False)
+        self._check_knots.setToolTip("Mark the curve points at the knots of every section.")
+        layout.addWidget(self._check_knots)
+
         # Comb settings (nested, collapsed)
         comb_section = CollapsibleSection("Comb Settings", expanded=False)
         comb_form = QFormLayout()
@@ -705,14 +788,36 @@ class SplineFitterWindow(QMainWindow):
         self._spin_maxiter.setVisible(not is_algebraic)
         self._lbl_smoothing.setVisible(is_algebraic)
         self._spin_smoothing.setVisible(is_algebraic)
-        self._lbl_smoothing_weight.setVisible(is_gn_varpro)
-        self._sweep_smoothing_weight.setVisible(is_gn_varpro)
-        self._sweep_ctrl.setEnabled(not self._is_fitting)
+        tolerance_mode = is_gn_varpro and self._check_tolerance_mode.isChecked()
+        self._tolerance_container.setVisible(is_gn_varpro)
+        self._spin_tolerance.setEnabled(tolerance_mode and not self._check_auto_tolerance.isChecked())
+        self._check_auto_tolerance.setEnabled(tolerance_mode)
+        self._check_fairing.setEnabled(tolerance_mode)
+        self._lbl_smoothing_weight.setVisible(is_gn_varpro and not tolerance_mode)
+        self._sweep_smoothing_weight.setVisible(is_gn_varpro and not tolerance_mode)
+        if tolerance_mode:
+            for sweep_box in (self._sweep_ctrl, self._sweep_smoothing_weight):
+                if sweep_box.is_sweep_active:
+                    sweep_box.stop_sweep()
+        self._sweep_ctrl.setEnabled(not self._is_fitting and not tolerance_mode)
         self._sweep_smoothing_weight.setEnabled(not self._is_fitting)
         self._param_opt_container.setVisible(is_param_opt)
         self._check_orth_lsq_local_bounds.setVisible(
             opt_type == OptimizerType.ORTHOGONAL_LSQ
         )
+        geometric_ok = is_gn_varpro
+        self._combo_cont_kind.setEnabled(geometric_ok and not self._is_fitting)
+        self._edit_junctions.setEnabled(geometric_ok and not self._is_fitting)
+
+    def _update_auto_tolerance(self):
+        """Fill in the automatic tolerance for the loaded airfoil."""
+        if self._airfoil is None or not self._check_auto_tolerance.isChecked():
+            return
+        try:
+            tol = default_tolerance(self._airfoil.coordinates, self._airfoil.precision)
+            self._spin_tolerance.setValue(tol)
+        except Exception:
+            pass
 
     # -------------------------------------------------------------------------
     # Signal Connections
@@ -729,10 +834,22 @@ class SplineFitterWindow(QMainWindow):
         self._action_save_project_as.triggered.connect(self._project_manager.on_save_project_as)
         self._action_batch.triggered.connect(self._batch_controller.on_batch_dialog)
         self._action_view_report.triggered.connect(self._on_view_report)
+        self._action_export_cad.triggered.connect(self._on_export_cad)
+        self._action_fit_report.triggered.connect(self._on_fit_report)
 
         # Save buttons
         self._btn_save_dat.clicked.connect(self._on_save_fitted)
         self._btn_save_spline.clicked.connect(self._on_save_spline)
+        self._btn_export_cad.clicked.connect(self._on_export_cad)
+
+        # Tolerance mode
+        self._check_tolerance_mode.toggled.connect(
+            lambda _: self._on_optimizer_changed(self._combo_opt.currentIndex())
+        )
+        self._check_auto_tolerance.toggled.connect(
+            lambda _: (self._update_auto_tolerance(),
+                       self._on_optimizer_changed(self._combo_opt.currentIndex()))
+        )
 
         # Spline configuration
         self._spin_degree.valueChanged.connect(self._update_ctrl_minimum)
@@ -743,6 +860,7 @@ class SplineFitterWindow(QMainWindow):
         self._combo_loss_x.currentIndexChanged.connect(self._update_loss_plot_axis)
         self._combo_log_scale.currentIndexChanged.connect(self._update_loss_plot_log_scale)
         self._check_comb.stateChanged.connect(self._update_curvature_comb)
+        self._check_knots.toggled.connect(self._update_knots)
         self._combo_comb_qty.currentIndexChanged.connect(self._refresh_curvature_comb)
         self._spin_comb_scale.valueChanged.connect(self._refresh_curvature_comb)
         self._spin_comb_density.valueChanged.connect(self._refresh_curvature_comb)
@@ -797,12 +915,19 @@ class SplineFitterWindow(QMainWindow):
 
     def _get_spline_config(self) -> SplineConfig:
         """Build SplineConfig from current UI state."""
+        is_gn_varpro = self._combo_opt.currentData() == OptimizerType.GN_VARPRO
+        junctions = ()
+        if is_gn_varpro:
+            text = self._edit_junctions.text().replace(",", " ").replace(";", " ")
+            junctions = tuple(text.split())
         return SplineConfig(
             degree=self._spin_degree.value(),
             num_control_points=self._spin_ctrl.value(),
             num_sections=self._spin_sections.value(),
             continuity=self._combo_cont.currentData(),
             bbox_scale=self._spin_bbox.value(),
+            geometric_continuity=is_gn_varpro and bool(self._combo_cont_kind.currentData()),
+            junction_continuity=junctions,
         )
 
     def _get_optimization_config(self) -> OptimizationConfig:
@@ -814,6 +939,12 @@ class SplineFitterWindow(QMainWindow):
         if opt_type.is_algebraic:
             smoothing = self._spin_smoothing.value()
 
+        tolerance = None
+        if opt_type == OptimizerType.GN_VARPRO and self._check_tolerance_mode.isChecked():
+            if self._check_auto_tolerance.isChecked() and self._airfoil is not None:
+                self._update_auto_tolerance()
+            tolerance = float(self._spin_tolerance.value())
+
         return OptimizationConfig(
             optimizer=opt_type,
             metric=self._combo_err.currentData(),
@@ -822,7 +953,22 @@ class SplineFitterWindow(QMainWindow):
             optimize_le_position=self._check_optimize_le.isChecked(),
             smoothing_factor=smoothing,
             smoothing_weight=self._spin_smoothing_weight.value(),
+            tolerance=tolerance,
+            fairing=self._check_fairing.isChecked(),
         )
+
+    def _apply_run_config(self, cfg: SplineConfig, opt: OptimizationConfig) -> None:
+        """Show the continuity and tolerance settings of a stored run."""
+        for i in range(self._combo_cont_kind.count()):
+            if self._combo_cont_kind.itemData(i) == cfg.geometric_continuity:
+                self._combo_cont_kind.setCurrentIndex(i)
+                break
+        self._edit_junctions.setText(", ".join(cfg.junction_continuity))
+        self._check_tolerance_mode.setChecked(opt.tolerance is not None)
+        if opt.tolerance is not None:
+            self._check_auto_tolerance.setChecked(False)
+            self._spin_tolerance.setValue(opt.tolerance)
+        self._check_fairing.setChecked(opt.fairing)
 
     def _get_param_opt_settings(self) -> Optional[OptimizerType]:
         """Get parameterization optimizer settings from UI state.
@@ -927,8 +1073,11 @@ class SplineFitterWindow(QMainWindow):
         """Enable/disable all save-related controls."""
         self._btn_save_dat.setEnabled(enabled)
         self._btn_save_spline.setEnabled(enabled)
+        self._btn_export_cad.setEnabled(enabled)
         self._action_save_dat.setEnabled(enabled)
         self._action_save_spline.setEnabled(enabled)
+        self._action_export_cad.setEnabled(enabled)
+        self._action_fit_report.setEnabled(enabled)
 
     def _set_project_save_enabled(self, enabled: bool):
         """Enable/disable project save controls."""
@@ -959,6 +1108,7 @@ class SplineFitterWindow(QMainWindow):
         self._combo_cont.setEnabled(not fitting)
         self._combo_opt.setEnabled(not fitting)
         self._slider_live.setEnabled(not fitting)
+        self._tolerance_container.setEnabled(not fitting)
         self._on_optimizer_changed(self._combo_opt.currentIndex())
 
         # Save buttons depend on fit result
@@ -1172,6 +1322,7 @@ class SplineFitterWindow(QMainWindow):
 
             # Plot airfoil
             self._plot_manager.plot_airfoil(coords)
+            self._update_auto_tolerance()
 
             display_name = content_name or filename_name
             n_points = len(coords)
@@ -1191,24 +1342,19 @@ class SplineFitterWindow(QMainWindow):
             return
 
         try:
-            # Build curves for each section
-            curves = [
-                BSplineCurve2D(self._fit_result.degree, ctrl_pts)
-                for ctrl_pts in self._fit_result.section_control_points
-            ]
+            from bspline_varpro.airfoil import resample
 
-            # Sample points for each section
-            coords = []
-            for section_idx, (curve, section_data) in enumerate(zip(curves, self._airfoil.sections)):
-                n_pts = max(2, len(section_data))
-                sx, sy = curve.sample(n_pts)
-                section_coords = [(float(x), float(y)) for x, y in zip(sx, sy)]
-
-                # Skip first point of subsequent sections (junction overlap)
-                if section_idx > 0:
-                    section_coords = section_coords[1:]
-
-                coords.extend(section_coords)
+            default_n = max(20, (self._airfoil.num_points + 1) // 2)
+            n_per_side, ok = QInputDialog.getInt(
+                self, "Save Fitted Airfoil",
+                "Points per side (cosine spacing, clustered at LE and TE):",
+                default_n, 3, 100000,
+            )
+            if not ok:
+                self.statusBar().showMessage("Save cancelled.")
+                return
+            points = resample(scipy_curves(self._fit_result), n_per_side, spacing="cosine")
+            coords = [(float(x), float(y)) for x, y in points]
 
             # File dialog
             default_name = self._airfoil.name or self._airfoil.filename
@@ -1229,7 +1375,7 @@ class SplineFitterWindow(QMainWindow):
                 save_path,
                 coords,
                 name=default_name,
-                precision=self._airfoil.precision,
+                precision=max(6, self._airfoil.precision),
             )
 
             self.statusBar().showMessage(f"Saved: {save_path}")
@@ -1265,12 +1411,19 @@ class SplineFitterWindow(QMainWindow):
                 self.statusBar().showMessage("Save cancelled.")
                 return
 
+            try:
+                continuity = self._get_spline_config().junction_specs()
+            except ValueError:
+                continuity = None
             export_spline_data(
                 save_path,
                 degree,
                 self._fit_result.section_control_points,
                 name=header_name,
-                precision=8,
+                precision=12,
+                section_knots=[self._fit_result.knots(i).tolist()
+                               for i in range(len(self._fit_result.section_control_points))],
+                continuity=continuity,
             )
 
             self.statusBar().showMessage(f"Saved: {save_path}")
@@ -1278,6 +1431,123 @@ class SplineFitterWindow(QMainWindow):
         except Exception as e:
             self.statusBar().showMessage(f"Save failed: {e}")
             self._play_error_chime()
+
+    def _on_export_cad(self):
+        """Export the exact B-spline curves to STEP, IGES or DXF."""
+        if self._fit_result is None or self._airfoil is None:
+            self.statusBar().showMessage("No fitted spline to export.")
+            return
+
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Export CAD")
+        form = QFormLayout(dialog)
+        combo_format = QComboBox()
+        combo_format.addItem("STEP AP214 (*.step)", userData=".step")
+        combo_format.addItem("IGES 5.3 (*.igs)", userData=".igs")
+        combo_format.addItem("DXF R2000 (*.dxf)", userData=".dxf")
+        combo_format.setCurrentIndex(self._settings.value("cad_format", 0, type=int))
+        form.addRow("Format:", combo_format)
+        combo_units = QComboBox()
+        for units in ("mm", "m", "inch"):
+            combo_units.addItem(units, userData=units)
+        combo_units.setCurrentIndex(max(0, combo_units.findData(self._settings.value("cad_units", "mm"))))
+        form.addRow("Units:", combo_units)
+        spin_scale = QDoubleSpinBox()
+        spin_scale.setRange(1e-6, 1e9)
+        spin_scale.setDecimals(6)
+        spin_scale.setValue(self._settings.value("cad_scale", 1.0, type=float))
+        spin_scale.setToolTip("Coordinates are multiplied by this factor (e.g. the chord length).")
+        form.addRow("Scale (chord):", spin_scale)
+        check_merge = QCheckBox("Merge sections into one curve")
+        check_merge.setChecked(self._settings.value("cad_merge", False, type=bool))
+        check_merge.setToolTip(
+            "Write the whole chain as a single B-spline (junctions become knots).\n"
+            "Otherwise every section is its own curve."
+        )
+        form.addRow("", check_merge)
+        check_te = QCheckBox("Close blunt trailing edge with a line")
+        check_te.setChecked(self._settings.value("cad_close_te", True, type=bool))
+        form.addRow("", check_te)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok
+                                   | QDialogButtonBox.StandardButton.Cancel)
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        form.addRow(buttons)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            self.statusBar().showMessage("Export cancelled.")
+            return
+
+        suffix = combo_format.currentData()
+        self._settings.setValue("cad_format", combo_format.currentIndex())
+        self._settings.setValue("cad_units", combo_units.currentData())
+        self._settings.setValue("cad_scale", spin_scale.value())
+        self._settings.setValue("cad_merge", check_merge.isChecked())
+        self._settings.setValue("cad_close_te", check_te.isChecked())
+
+        base_name = self._airfoil.filename or self._airfoil.name or "airfoil"
+        save_path, _ = QFileDialog.getSaveFileName(
+            self, "Export CAD", os.path.join(QDir.homePath(), base_name + suffix),
+            combo_format.currentText(),
+        )
+        if not save_path:
+            self.statusBar().showMessage("Export cancelled.")
+            return
+        try:
+            path = self.export_cad(save_path, units=combo_units.currentData(),
+                                   scale=spin_scale.value(), merge=check_merge.isChecked(),
+                                   close_trailing_edge=check_te.isChecked())
+            self.statusBar().showMessage(f"Exported: {path}")
+        except Exception as e:
+            self.statusBar().showMessage(f"Export failed: {e}")
+            self._play_error_chime()
+
+    def export_cad(self, path: str, units: str = "mm", scale: float = 1.0,
+                   merge: bool = False, close_trailing_edge: bool = True) -> str:
+        """Write the current fit to ``path`` (format from the suffix)."""
+        from bspline_varpro import export
+        from bspline_varpro.airfoil import trailing_edge_segment
+
+        curves = scipy_curves(self._fit_result)
+        if merge:
+            curves = [export.merge_curves(curves)]
+        if close_trailing_edge:
+            segment = trailing_edge_segment(curves)
+            if segment is not None:
+                curves.append(segment)
+        name = self._airfoil.name or self._airfoil.filename or "airfoil"
+        return str(export.write(path, curves, name=name, units=units, scale=scale))
+
+    def _on_fit_report(self):
+        """Show deviation, curvature and junction measurements of the current fit."""
+        if self._fit_result is None or self._airfoil is None:
+            self.statusBar().showMessage("No fitted spline.")
+            return
+        try:
+            report = self._fit_result.report
+            if report is None:
+                report = fit_report(self._airfoil.sections, self._fit_result,
+                                    precision=self._airfoil.precision)
+                self._fit_result.report = report
+            dialog = QDialog(self)
+            dialog.setWindowTitle("Fit Report")
+            dialog.resize(560, 520)
+            layout = QVBoxLayout(dialog)
+            browser = QTextBrowser()
+            title = self._airfoil.name or self._airfoil.filename or "Fit report"
+            browser.setHtml(format_report_html(report, title))
+            layout.addWidget(browser)
+            close_btn = QPushButton("Close")
+            close_btn.clicked.connect(dialog.accept)
+            layout.addWidget(close_btn)
+            dialog.exec()
+        except Exception as e:
+            self.statusBar().showMessage(f"Report failed: {e}")
+            self._play_error_chime()
+
+    def _update_knots(self):
+        """Show or hide the knot markers."""
+        self._plot_manager.show_knots = self._check_knots.isChecked()
+        self._plot_manager.refresh_knots(self._fit_result)
 
     def _play_completion_chime(self):
         """Play a chime sound to indicate optimization completion."""
