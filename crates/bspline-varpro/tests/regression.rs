@@ -220,28 +220,34 @@ fn search(placement: KnotPlacement) -> (bspline_varpro::FitResult, Vec<(Vec<usiz
     (result, refits.0)
 }
 
-/// About 20 seconds; run with `cargo test --release -- --ignored`.
+/// About 20 seconds; run with `cargo test --release -- --ignored`. With
+/// the bending of the curve itself the search ends at 11 and 12 control
+/// points; while the penalty was divided by a property of the knots, which
+/// weighed it far more at few control points, it took 19 and 18.
 #[test]
 #[ignore]
 fn varpro_g2_tolerance_search_uniform() {
     let (result, refits) = search(KnotPlacement::Uniform);
     let counts: Vec<Vec<usize>> = refits.iter().map(|r| r.0.clone()).collect();
-    assert_eq!(counts, [[6, 6], [7, 7], [9, 9], [13, 12], [16, 14], [18, 15], [20, 16], [20, 18], [19, 18]]);
-    assert_eq!(result.num_control_points(), vec![19, 18]);
-    assert!(close(result.max_deviation.unwrap(), 9.7673e-7, 1e-3), "{:?}", result.max_deviation);
+    assert_eq!(counts, [[6, 6], [7, 7], [8, 8], [9, 9], [10, 10], [11, 11], [11, 12]]);
+    assert_eq!(result.num_control_points(), vec![11, 12]);
+    assert!(close(result.max_deviation.unwrap(), 8.7243e-7, 1e-3), "{:?}", result.max_deviation);
 }
 
-/// Specification 21, item 11: about three minutes; run with
-/// `cargo test --release -- --ignored`.
+/// Specification 21, item 11: about a minute; run with
+/// `cargo test --release -- --ignored`. Python's search ended at 11 and 11
+/// control points (7.9338e-7) after 9 refits, with the bending weighed by
+/// a property of the knots; with the bending of the curve itself it ends
+/// at 9 and 10 after 8.
 #[test]
 #[ignore]
 fn varpro_g2_tolerance_search_free() {
     let (result, refits) = search(KnotPlacement::Free);
     let counts: Vec<Vec<usize>> = refits.iter().map(|r| r.0.clone()).collect();
-    assert_eq!(counts, [[6, 6], [7, 7], [9, 9], [11, 10], [13, 11], [13, 12], [12, 12], [11, 12], [11, 11]]);
-    assert_eq!(result.num_control_points(), vec![11, 11]);
+    assert_eq!(counts, [[6, 6], [7, 7], [8, 8], [9, 9], [9, 10], [10, 11], [9, 11], [9, 10]]);
+    assert_eq!(result.num_control_points(), vec![9, 10]);
     // The finite-difference knot columns amplify rounding differences of the
-    // linear algebra over a few thousand evaluations: the deviations match
-    // the reference to about 0.2 %.
-    assert!(close(result.max_deviation.unwrap(), 7.9338e-7, 1e-2), "{:?}", result.max_deviation);
+    // linear algebra over a few thousand evaluations: the deviation is held
+    // to 1 %.
+    assert!(close(result.max_deviation.unwrap(), 9.3527e-7, 1e-2), "{:?}", result.max_deviation);
 }

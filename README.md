@@ -392,6 +392,11 @@ Python results), and differs on purpose where the behaviour was a defect:
   weights their runs were fitted with, of Python's kind.
   - The reference fit is 8.961e-7 in 29 evaluations (Python 8.978e-7 in
     33).
+  - The reference tolerance search (1e-6, G2, free knots) ends at 9 and
+    10 control points after 8 refits, max deviation 9.35e-7 (Python 11
+    and 11 after 9, 7.93e-7); on uniform knots at 11 and 12 (19 and 18
+    with the old penalty, which weighed the bending far more at few
+    control points).
   - A short section's bending counts like any part of the curve's, where
     the trace all but exempted it: the three-point face of a cut nose,
     between two corners, is flattened by 4.3e-5 at its middle point by the
