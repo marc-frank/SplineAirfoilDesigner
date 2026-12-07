@@ -389,17 +389,21 @@ pub(crate) mod tests {
     }
 
     /// A section of very few points between two corners is fitted to its
-    /// own points whatever the smoothing, by either method, and with
-    /// smoothing (or with the parameters fixed, as Direct LSQ has them) its
-    /// control points stay on the face they describe. Without smoothing,
-    /// VarPro's seven points do not decide the six control points: with
-    /// their parameters free they tell the curve ten numbers, against eight
-    /// free coordinates and five parameters, and the fit bends off the face
-    /// to meet the added points closer (RMS 2.8e-10 where the curve on the
-    /// face has 9.2e-8). It kept to the face while every section's
-    /// parameters shared one normalization with the 250 points beside it,
-    /// which held the face's parameters near their start for 2678
-    /// evaluations.
+    /// own points whatever the smoothing, by either method, and meets its
+    /// neighbours at a corner. With smoothing (or with the parameters fixed,
+    /// as Direct LSQ has them) its control points stay on the face they
+    /// describe. Without smoothing, VarPro's seven points do not decide the
+    /// six control points: with their parameters free they tell the curve
+    /// ten numbers, against eight free coordinates and five parameters, and
+    /// the fit leaves the face to meet the added points closer (RMS 2.8e-10
+    /// in 46 evaluations). Its curve then runs 5.1e-4 past each corner (to
+    /// |y| = 4.5e-3, 13 % of the face's half-height beyond it), turns back,
+    /// and reaches 3.5e-5 into the airfoil; the tangent breaks at the
+    /// corners are 99.3 degrees, not 80.5. Nothing asks a fit without
+    /// smoothing to keep to a face its points do not determine. It kept to
+    /// the face while every section's parameters shared one normalization
+    /// with the 250 points beside it, which held the face's parameters near
+    /// their start for 2678 evaluations.
     #[test]
     fn a_few_points_between_corners_decide_their_section() {
         use crate::geometry::tests::cut_nose;
@@ -421,6 +425,9 @@ pub(crate) mod tests {
             let middle = bspline_varpro::chain::chain_deviations(&face[1..2], std::slice::from_ref(&curve))[0];
             assert!(middle < 2e-6, "{optimizer} {smoothing_weight}: {middle}");
             assert!(r.rms_error.is_finite() && r.rms_error < 1e-4, "{optimizer} {smoothing_weight}: {}", r.rms_error);
+            // The sections meet at a corner, never folded back onto each other.
+            let breaks = tangent_breaks(&r.section_control_points);
+            assert!(breaks.iter().all(|b| (60.0..100.0).contains(b)), "{optimizer} {smoothing_weight}: {breaks:?}");
             if optimizer == OptimizerType::VarPro && smoothing_weight == 0.0 {
                 continue;
             }
@@ -430,8 +437,6 @@ pub(crate) mod tests {
             let within = |p: &Vec2| (-0.000201..=1e-9).contains(&p.x) && p.y.abs() <= 0.004 + 1e-9;
             assert!(on_face.iter().all(within), "{optimizer} {smoothing_weight}: {control:?}");
             assert!(on_face.windows(2).all(|w| w[1].y < w[0].y), "{optimizer} {smoothing_weight}: {control:?}");
-            let breaks = tangent_breaks(&r.section_control_points);
-            assert!(breaks.iter().all(|b| (60.0..100.0).contains(b)), "{optimizer} {smoothing_weight}: {breaks:?}");
         }
     }
 
