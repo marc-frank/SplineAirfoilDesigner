@@ -352,6 +352,18 @@ pub fn matrix_root(a: &DMatrix<f64>) -> DMatrix<f64> {
     linalg::cholesky_upper(a).unwrap_or_else(|| linalg::eigen_root(a))
 }
 
+/// Exponent of the centripetal parameterization, the one VarPro fits start
+/// from.
+pub const CENTRIPETAL: f64 = 0.5;
+
+/// The measure `Σ |ΔD|^alpha` of an ordered polyline in the
+/// parameterization of exponent `alpha` ([`centripetal_parameters`]): the
+/// parameter interval the polyline's points take, before it is normalized
+/// to `[0, 1]`.
+pub fn parameter_measure(points: &[Vec2], alpha: f64) -> f64 {
+    points.windows(2).map(|w| (w[1] - w[0]).norm().powf(alpha)).sum()
+}
+
 /// Monotone parameters in `[0, 1]` of an ordered polyline: `alpha` 0.5 is
 /// centripetal, 1 chord length, 0 uniform. Coincident points fall back to
 /// uniform spacing.

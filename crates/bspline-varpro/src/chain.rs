@@ -6,7 +6,7 @@
 //! (their junction) is one data point at the integer between them: the end
 //! of the one and the start of the other.
 
-use crate::basis::centripetal_parameters;
+use crate::basis::{centripetal_parameters, CENTRIPETAL};
 use crate::curve::BSpline;
 use crate::diagnostics::distance_to_curves;
 use crate::reparam::Blocks;
@@ -93,7 +93,7 @@ pub fn chain_parameters(local: &[Vec<f64>], sections: &[Vec<Vec2>]) -> Vec<f64> 
 
 /// Centripetal chain parameters of the sections.
 pub fn initial_chain_parameters(sections: &[Vec<Vec2>]) -> Vec<f64> {
-    let local: Vec<Vec<f64>> = sections.iter().map(|s| centripetal_parameters(s, 0.5)).collect();
+    let local: Vec<Vec<f64>> = sections.iter().map(|s| centripetal_parameters(s, CENTRIPETAL)).collect();
     chain_parameters(&local, sections)
 }
 

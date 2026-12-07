@@ -71,8 +71,8 @@ fn reference_session() {
     finish(&mut h);
     {
         let app = h.state();
-        assert!(app.status.starts_with("Completed (VarPro LM): 34 evaluations in "), "{}", app.status);
-        assert!(app.status.ends_with(" | RMS error 8.887e-07 | max deviation 4.50e-06, RMS 8.89e-07, 49 control points"), "{}", app.status);
+        assert!(app.status.starts_with("Completed (VarPro LM): 32 evaluations in "), "{}", app.status);
+        assert!(app.status.ends_with(" | RMS error 8.889e-07 | max deviation 4.51e-06, RMS 8.89e-07, 49 control points"), "{}", app.status);
         assert_eq!(app.projects.label(), "Unsaved project*\n1 airfoil, 1 optimization run");
         assert_eq!(app.fit.as_ref().unwrap().section_counts(), vec![25, 25]);
     }
@@ -92,7 +92,7 @@ fn reference_session() {
     {
         let app = h.state();
         assert!(app.status.starts_with("Completed (Direct LSQ): 1 evaluation in "), "{}", app.status);
-        assert!(app.status.ends_with(" | RMS error 1.896e-05 | max deviation 4.54e-05, RMS 8.78e-06, 49 control points"), "{}", app.status);
+        assert!(app.status.ends_with(" | RMS error 1.893e-05 | max deviation 4.31e-05, RMS 8.75e-06, 49 control points"), "{}", app.status);
         assert_eq!(app.projects.runs().len(), 2);
     }
     shot(&mut h, "4_direct_lsq");
@@ -117,7 +117,7 @@ fn reference_session() {
     {
         let app = h.state();
         assert!(app.status.starts_with("Sweep complete: 2 fits in "), "{}", app.status);
-        assert!(app.status.ends_with(" | Best: Control points 25, RMS deviation 8.887e-07"), "{}", app.status);
+        assert!(app.status.ends_with(" | Best: Control points 25, RMS deviation 8.889e-07"), "{}", app.status);
         assert!(!app.settings.control_points.active);
         assert_eq!(app.settings.control_points.value.value, 25);
     }

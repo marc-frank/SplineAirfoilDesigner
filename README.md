@@ -321,22 +321,29 @@ Python results), and differs on purpose where the behaviour was a defect:
   or fitted junction: control points 5.6e-9 to 1.9e-6 apart, now 5e-14 to
   3e-12; a wedge in four sections, G3: control points 1.2e-2 off its
   mirror image, now 2e-9). The reference fit took 39 evaluations for
-  Python's 33 (31 with the junction point's parameter free); it takes 34
+  Python's 33 (31 with the junction point's parameter free); it takes 32
   since the smoothing weighs the curve's bending (below).
 - A parametric junction (C1 to C3, and every junction of Direct LSQ) is
-  the join of one curve whose parameter intervals are in proportion to
-  the sections' lengths: `C_a^(r)(1) / L_a^r = C_b^(r)(0) / L_b^r`, the
-  geometric junction with its speed ratio fixed at `L_a / L_b`
-  (`constraints.rs`). Python equated the derivatives per unit of each
-  section's own parameter, which asked the shorter section to cross the
-  junction as fast as the longer one, so where the cut fell shaped the
-  curve. Sections of equal length are joined as before, and reversing
-  the points asks for the same curve. NACA 2412 cut at points 70 and 80
-  (15, 8 and 15 control points, the nose section 1/19 as long as the
-  upper one), VarPro: RMS 7.48e-6, 8.08e-6, 6.63e-6 at C1, C2, C3, now
-  4.85e-6, 5.26e-6, 5.70e-6. The reference Direct LSQ C2 fit is 1.896e-5,
-  max deviation 4.544e-5, RMS deviation 8.776e-6 (Python 1.897e-5,
-  4.722e-5, 8.807e-6), its sections 1.014 times as long as each other.
+  the join of one curve over the points' parameter, cut where the
+  sections meet: `C_a^(r)(1) / T_a^r = C_b^(r)(0) / T_b^r` with
+  `T_s = Σ |ΔD|^e` the interval of section `s`'s points in their
+  parameterization (centripetal, `e` = 0.5, for VarPro; Direct LSQ's own),
+  the geometric junction with its speed ratio fixed at `T_a / T_b`
+  (`constraints.rs`); a geometric junction's speed ratio is pulled
+  towards the same `T_a / T_b`. Python equated the derivatives per unit
+  of each section's own parameter, which asked the section of the shorter
+  interval to cross the junction as fast as the other, so where the cut
+  fell shaped the curve, and took the speed ratio of a geometric junction
+  from the sections' lengths, which centripetal points do not imply.
+  Sections of equal intervals are joined as before, and reversing the
+  points asks for the same curve. NACA 2412 cut at points 70 and 80 (15,
+  8 and 15 control points, the nose section 1/19 as long as the upper
+  one), VarPro: RMS 7.48e-6, 8.08e-6, 6.63e-6 at C1, C2, C3, now 3.39e-6,
+  3.48e-6, 3.64e-6 (4.85e-6, 5.26e-6, 5.70e-6 with the lengths' ratio);
+  Direct LSQ, centripetal: 4.90e-5, 5.43e-5, 7.70e-5 (6.42e-5, 2.17e-4,
+  3.35e-4 with the lengths' ratio). The reference Direct LSQ C2 fit is
+  1.893e-5, max deviation 4.313e-5, RMS deviation 8.747e-6 (Python
+  1.897e-5, 4.722e-5, 8.807e-6).
 - A junction between sections that share no point (the library and the
   Python module take such chains; the application always cuts at a
   point) is fitted, pinned or not (`ChainConstraints`): there is no data
@@ -384,10 +391,18 @@ Python results), and differs on purpose where the behaviour was a defect:
   of refining the previous step's: the solver's steps move a point's
   parameter anywhere on the curve, and the refined feet then joined points to
   the wrong part of it (whiskers across the airfoil).
-- The Smoothing weight weighs the curve's own bending,
-  `Σ_s (L/L_s)³ ∫|C_s''|² du` with `L_s` the length of section `s`'s
-  points and `L` the chain's: about `L³ ∫κ² ds`
-  (`problem::bending_weights`). Python divided each section's
+- The Smoothing weight weighs the chain's parametric bending as one
+  curve, `Σ_s (T/T_s)³ ∫|C_s''|² du` with `T_s` the interval of section
+  `s`'s points in their centripetal parameterization and `T` the chain's
+  (`problem::bending_weights`): the same for the same curve on any knots
+  and at any count, and cut anywhere the points' parameters are in step
+  with their measure. It is parametric, as Python's was: it measures how
+  the curve is run as well as its shape, equals `L³ ∫κ² ds` only at a
+  steady speed, and the fit, which moves the points' parameters, lowers it
+  mostly by running the curve more evenly (NACA 2412, two sections of 25,
+  G2: the default smoothing lowers it 45 times from the fit without
+  smoothing, RMS 1.64e-7 to 8.79e-7, the geometric bending the same to
+  five digits). Python divided each section's
   `∫|C''|² du` by the trace of its matrix, a property of the knots, so the
   weight acted per knot span (per unit of smoothing 8.3e-4 at 8 control
   points, 8.3e-6 at 25, 8.8e-7 at 60 on NACA 2412) and per section length
@@ -395,8 +410,8 @@ Python results), and differs on purpose where the behaviour was a defect:
   without changing the curve (NACA 0012, two sections of 12, G2: both
   sections' first knots at 0.05, 0.10, 0.15, RMS 5.04e-7 against 4.55e-7
   on uniform knots; now none on the floor, 2.79e-7 against 2.94e-7). The
-  weight now has no unit and means the same at any scale, knots,
-  control-point count and cut. It weighs the bending against the mean
+  weight now has no unit and means the same at any scale, knots and
+  control-point count. It weighs the bending against the mean
   squared distance of the points (the penalty times the point count),
   where Python weighed it against their sum, so more points of the same
   outline turned the smoothing down: NACA 2412, G3, 15 control points, 81
@@ -411,8 +426,8 @@ Python results), and differs on purpose where the behaviour was a defect:
   weight. The window keeps the sidebar's weight under a new name, so a
   smoothing kept by an earlier version is not read; project files keep the
   weights their runs were fitted with, of Python's kind.
-  - The reference fit is 8.887e-7 in 34 evaluations (Python 8.978e-7 in
-    33), max deviation 4.503e-6 (Python 4.587e-6).
+  - The reference fit is 8.889e-7 in 32 evaluations (Python 8.978e-7 in
+    33), max deviation 4.509e-6 (Python 4.587e-6).
   - The reference tolerance search (1e-6, G2, free knots) ends at 9 and
     10 control points after 8 refits, max deviation 9.32e-7 (Python 11
     and 11 after 9, 7.93e-7); on uniform knots at 11 and 12 (19 and 18

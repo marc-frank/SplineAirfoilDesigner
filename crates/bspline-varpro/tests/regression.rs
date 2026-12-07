@@ -28,10 +28,10 @@ fn varpro_g3_fixed_count() {
     assert_eq!(result.message, "`ftol` termination condition is satisfied.");
     // Python's 8.978e-7 (in 33 evaluations) was fitted with the bending
     // weighed by a property of the knots; the default smoothing of the
-    // curve's own bending, against the mean squared distance, weighs it
-    // 0.77 times as much here.
-    assert!(close(result.rms_error, 8.887e-7, 1e-3), "rms {}", result.rms_error);
-    assert_eq!(result.nfev, 34);
+    // chain's bending over the points' parameter, against the mean squared
+    // distance, weighs it 0.77 times as much here.
+    assert!(close(result.rms_error, 8.889e-7, 1e-3), "rms {}", result.rms_error);
+    assert_eq!(result.nfev, 32);
 }
 
 /// A fit does not depend on the end its points are listed from, so the
@@ -257,7 +257,7 @@ fn varpro_g2_tolerance_search_uniform() {
     let counts: Vec<Vec<usize>> = refits.iter().map(|r| r.0.clone()).collect();
     assert_eq!(counts, [[6, 6], [7, 7], [8, 8], [9, 9], [10, 10], [11, 11], [11, 12]]);
     assert_eq!(result.num_control_points(), vec![11, 12]);
-    assert!(close(result.max_deviation.unwrap(), 8.3773e-7, 1e-3), "{:?}", result.max_deviation);
+    assert!(close(result.max_deviation.unwrap(), 8.3929e-7, 1e-3), "{:?}", result.max_deviation);
 }
 
 /// Specification 21, item 11: about a minute; run with
@@ -275,5 +275,5 @@ fn varpro_g2_tolerance_search_free() {
     // The finite-difference knot columns amplify rounding differences of the
     // linear algebra over a few thousand evaluations: the deviation is held
     // to 1 %.
-    assert!(close(result.max_deviation.unwrap(), 9.3224e-7, 1e-2), "{:?}", result.max_deviation);
+    assert!(close(result.max_deviation.unwrap(), 9.3180e-7, 1e-2), "{:?}", result.max_deviation);
 }

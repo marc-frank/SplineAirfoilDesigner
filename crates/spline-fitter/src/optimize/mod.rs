@@ -257,7 +257,7 @@ pub(crate) mod tests {
     /// Evaluations of the reference G3 fit (specification 21, item 11: 33
     /// in Python, whose junctions were written from one section's side; 31
     /// while the junction point's parameter was an unknown).
-    pub const REFERENCE_EVALUATIONS: usize = 34;
+    pub const REFERENCE_EVALUATIONS: usize = 32;
 
     fn close(a: f64, b: f64) -> bool {
         (a - b).abs() <= 1e-3 * b.abs()
@@ -638,14 +638,14 @@ pub(crate) mod tests {
         let config = SplineConfig::default();
         let options = OptimizationConfig::default();
         let r = run_optimization(&config, &options, &airfoil, &mut Unmonitored).unwrap();
-        assert!(close(r.error, 8.887e-7), "{}", r.error);
+        assert!(close(r.error, 8.889e-7), "{}", r.error);
         assert_eq!((r.iterations, r.evaluations), (REFERENCE_EVALUATIONS, REFERENCE_EVALUATIONS));
         assert_eq!(r.message, "`ftol` termination condition is satisfied.");
 
         let config = SplineConfig { continuity: ContinuityMode::G2, geometric_continuity: false, ..Default::default() };
         let options = OptimizationConfig { optimizer: OptimizerType::DirectLsq, ..options };
         let r = run_optimization(&config, &options, &airfoil, &mut Unmonitored).unwrap();
-        assert!(close(r.error, 1.896e-5), "{}", r.error);
+        assert!(close(r.error, 1.893e-5), "{}", r.error);
         assert_eq!((r.iterations, r.evaluations), (1, 1));
         assert_eq!(r.section_control_points.iter().map(Vec::len).collect::<Vec<_>>(), vec![25, 25]);
     }

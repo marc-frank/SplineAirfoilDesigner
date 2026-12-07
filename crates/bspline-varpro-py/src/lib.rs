@@ -345,10 +345,12 @@ fn chain_options(
 /// `"G2, C1"`). `knots` is `"uniform"` or `"free"` (knot positions become
 /// unknowns). `fix_junctions` pins each junction to the point its two
 /// sections share; sections that share no point have none to pin it to,
-/// and their junction is fitted either way. `smoothing` weighs the curve's
-/// bending against the mean squared distance of the points: it has no unit
-/// and means the same at any scale, knots, control-point count, cut and
-/// number of points.
+/// and their junction is fitted either way. `smoothing` weighs the
+/// chain's parametric bending (as one curve over the points' centripetal
+/// parameter) against the mean squared distance of the points: it has no
+/// unit and means the same at any scale, knots, control-point count and
+/// number of points. It measures how the curve is run as well as its
+/// shape, so it is not the geometric bending of the curve.
 #[pyfunction]
 #[pyo3(signature = (
     sections, control_points, degree = 5, continuity = ContinuityArg::All("G2".into()),

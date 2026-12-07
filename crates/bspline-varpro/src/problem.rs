@@ -6,11 +6,11 @@
 //! min ‖N(u)P - D‖² + (P - c)ᵀ(mλS + reg·I)(P - c)   s.t.  C(θ)P = d
 //! ```
 //!
-//! is linear in `P`. `S` is the chain's bending ([`bending_weights`]), the
-//! same for the same curve whatever its knots, and the smoothing `λ` weighs
-//! it against the mean squared distance of the `m` points. The ridge pulls
-//! towards the data centroid `c`, so a fit does not change when the data
-//! move.
+//! is linear in `P`. `S` is the chain's parametric bending
+//! ([`bending_weights`]), the same for the same curve whatever its knots,
+//! and the smoothing `λ` weighs it against the mean squared distance of
+//! the `m` points. The ridge pulls towards the data centroid `c`, so a fit
+//! does not change when the data move.
 //! Variable projection (Golub & Pereyra 1973) eliminates `P` by solving
 //! the KKT system for every `(u, θ)`, leaving a reduced problem in the
 //! outer variables whose residual `[N(u) P* - D ; R(P* - c)]`
@@ -25,7 +25,7 @@ use std::cell::RefCell;
 
 use nalgebra::{DMatrix, DVector};
 
-use crate::basis::{bending_energy_matrix, matrix_root, num_control_points, validate_knots, SparseRows};
+use crate::basis::{bending_energy_matrix, matrix_root, num_control_points, validate_knots, SparseRows, CENTRIPETAL};
 use crate::chain::{chain_data, chain_parameters, initial_chain_parameters, locate};
 use crate::constraints::{ChainConstraints, Constraints, End, Junction};
 use crate::kkt::KktSolver;
@@ -47,20 +47,35 @@ pub const SPEED_PULL: f64 = 1e-3;
 /// change in the centripetal parameters, that costs nothing.
 pub const SPEED_SLACK: f64 = 1.0;
 
-/// The bending penalty matrix of a chain, `Σ_s (L/L_s)³ S_s` (block
-/// diagonal), with `S_s` the [`bending_energy_matrix`] of section `s`, `L_s`
-/// the polyline length of its data and `L` that of the whole chain's data.
+/// The bending penalty matrix of a chain, `Σ_s (T/T_s)³ S_s` (block
+/// diagonal), with `S_s` the [`bending_energy_matrix`] of section `s`, `T_s`
+/// the interval its points take in the centripetal parameterization the fit
+/// starts from ([`ChainConstraints::measures`]) and `T` their sum.
 ///
-/// A section run at a steady speed has `∫|C_s''|² du = L_s³ ∫κ² ds`, so the
-/// penalty is about `L³ ∫κ² ds` along the chain: the curve's bending, the
-/// same on any knots, at any control-point count and wherever the chain is
-/// cut, and scaled with the data like the squared distances it is weighed
-/// against, so the smoothing weight has no unit. The lengths are the
-/// data's, so nothing the fit moves changes the weights.
-pub(crate) fn bending_weights(data: &[Vec2], lengths: &[f64], knots: &[Vec<f64>], degree: usize) -> DMatrix<f64> {
-    let chain: f64 = data.windows(2).map(|w| (w[1] - w[0]).norm()).sum();
+/// `PᵀSP = ∫₀¹ |C''(τ)|² dτ` is the bending of the chain as one curve over
+/// a parameter `τ` that gives each section the share `T_s / T` of
+/// `[0, 1]`: the same for the same curve on any knots and at any
+/// control-point count, scaled with the data like the squared distances it
+/// is weighed against (so the smoothing weight has no unit), and the same
+/// for the same curve cut at any point whose parameter is its share of the
+/// measure, as every point's is when a fit starts. The weights are the
+/// data's, so nothing the fit moves changes them.
+///
+/// The penalty is parametric: it measures how the curve is run as well as
+/// its shape, and is `L³ ∫κ² ds` (`L` the curve's length) only for a curve
+/// run at a steady speed. VarPro moves the points' parameters, and the
+/// curve's speed with them; a fitted airfoil is far from steady at its
+/// nose, where much of the penalty is the change of speed, and the same
+/// curve cut at a point whose fitted parameter has left its share of the
+/// measure has another penalty. (NACA 2412, two sections of 25, G2: the
+/// default smoothing lowers the penalty 45 times from that of the fit
+/// without smoothing, the geometric bending the same to five digits; the
+/// same G3 curve cut also at point 70, fitted at `u = 0.836` of its section
+/// where the measure puts 0.918, has 2.3 times the penalty.)
+pub(crate) fn bending_weights(measures: &[f64], knots: &[Vec<f64>], degree: usize) -> DMatrix<f64> {
+    let chain: f64 = measures.iter().sum();
     let blocks: Vec<DMatrix<f64>> =
-        knots.iter().zip(lengths).map(|(k, &length)| bending_energy_matrix(k, degree) * (chain / length).powi(3)).collect();
+        knots.iter().zip(measures).map(|(k, &measure)| bending_energy_matrix(k, degree) * (chain / measure).powi(3)).collect();
     block_diag(&blocks)
 }
 
@@ -159,7 +174,7 @@ impl VarProProblem {
             offsets.push(offsets.last().unwrap() + num_control_points(k, degree));
         }
         let total = *offsets.last().unwrap();
-        let constraints = ChainConstraints::new(sections, &knots, degree, junctions, ends.0, ends.1)?;
+        let constraints = ChainConstraints::new(sections, &knots, degree, junctions, ends.0, ends.1, CENTRIPETAL)?;
         let theta = constraints.initial_params();
 
         // The data term is a sum over the points and the penalty one term,
@@ -168,7 +183,7 @@ impl VarProProblem {
         // outline do not turn it down.
         let weight = smoothing * data.len() as f64;
         let mut penalty = DMatrix::identity(total, total) * regularization;
-        let bending_energy = (smoothing > 0.0).then(|| bending_weights(&data, constraints.lengths(), &knots, degree));
+        let bending_energy = (smoothing > 0.0).then(|| bending_weights(constraints.measures(), &knots, degree));
         if let Some(s) = &bending_energy {
             penalty += s * weight;
         }
@@ -190,7 +205,7 @@ impl VarProProblem {
         let chords: Vec<f64> = data.windows(2).map(|w| (w[1] - w[0]).norm()).collect();
         let largest = chords.iter().copied().fold(0.0, f64::max);
         let moving: Vec<bool> = chords.iter().map(|&c| c > 1e-12 * largest.max(1e-300)).collect();
-        let local: Vec<Vec<f64>> = sections.iter().map(|s| centripetal_parameters(s, 0.5)).collect();
+        let local: Vec<Vec<f64>> = sections.iter().map(|s| centripetal_parameters(s, CENTRIPETAL)).collect();
         let reference = chain_parameters(&local, sections);
         // A gap belongs to the section that holds both its points (a shared
         // junction point is in both); the step between sections that share
@@ -677,6 +692,39 @@ mod tests {
         let p_moved = p.map_with_location(|_, k, v| v * scale + shift[k]);
         let again = penalty(&other, &p_moved);
         assert!((again - scale * scale * base).abs() < 1e-9 * scale * scale * base, "{base} {again}");
+    }
+
+    /// The penalty is that of the chain as one curve over the data's
+    /// parameter: a Bézier curve fitted as one section, and the same curve
+    /// cut where a data point's centripetal parameter puts it and fitted as
+    /// two, bend the same, at any data point.
+    #[test]
+    fn the_same_curve_cut_at_a_point_bends_the_same() {
+        let points: Vec<Vec2> =
+            (0..21).map(|i| (i as f64 / 20.0).powf(1.6) * 2.5).map(|a: f64| Vec2::new(a.cos(), 0.3 * a.sin() + 0.1 * a)).collect();
+        let curve: Vec<Vec2> = (0..6).map(|i| Vec2::new(i as f64 * 0.2, ((i * i * 3) % 5) as f64 * 0.1 - 0.17)).collect();
+        let bezier = open_uniform_knots(5, 6).unwrap();
+        let problem = |sections: &[Vec<Vec2>]| {
+            let junctions = vec![Junction::new(0, false, true).unwrap(); sections.len() - 1];
+            VarProProblem::new(sections, vec![bezier.clone(); sections.len()], 5, junctions, (End::default(), End::default()), 1e-9, 0.0)
+                .unwrap()
+        };
+        let whole = penalty(&problem(std::slice::from_ref(&points)), &points_to_matrix(&curve));
+        assert!(whole > 0.0);
+        let t = centripetal_parameters(&points, CENTRIPETAL);
+        for j in [3, 10, 17] {
+            // De Casteljau at the point's parameter: the pieces over [0, t] and [t, 1].
+            let mut rows = vec![curve.clone()];
+            while rows.last().unwrap().len() > 1 {
+                let last = rows.last().unwrap();
+                rows.push(last.windows(2).map(|w| w[0] * (1.0 - t[j]) + w[1] * t[j]).collect());
+            }
+            let first: Vec<Vec2> = rows.iter().map(|r| r[0]).collect();
+            let second: Vec<Vec2> = rows.iter().rev().map(|r| r[r.len() - 1]).collect();
+            let cut = problem(&[points[..=j].to_vec(), points[j..].to_vec()]);
+            let again = penalty(&cut, &points_to_matrix(&[first, second].concat()));
+            assert!((again - whole).abs() < 1e-10 * whole, "cut at {j}: {whole:e} {again:e}");
+        }
     }
 
     #[test]

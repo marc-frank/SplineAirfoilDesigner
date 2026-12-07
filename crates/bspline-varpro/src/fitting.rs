@@ -55,11 +55,15 @@ pub struct ChainOptions {
     pub fix_ends: bool,
     /// Weight of the bending penalty against the mean squared distance of
     /// the points (0 disables it), so more points of the same outline do
-    /// not turn it down. The penalty is the curve's bending,
-    /// `Σ_s (L/L_s)³ ∫|C_s''|² du` with `L_s` the length of section `s`'s
-    /// points and `L` the chain's: about `L³ ∫κ² ds`. So the weight has no
-    /// unit and means the same at any scale, knots, control-point count and
-    /// cut of the chain.
+    /// not turn it down. The penalty is the parametric bending of the chain
+    /// as one curve, `Σ_s (T/T_s)³ ∫|C_s''|² du` with `T_s` the interval of
+    /// section `s`'s points in their centripetal parameterization and `T`
+    /// the chain's. The weight has no unit and means the same at any scale,
+    /// knots and control-point count, and for any cut that is in step with
+    /// the points' parameters. It is `L³ ∫κ² ds` only for a curve run at a
+    /// steady speed: the fit moves the parameters, and the penalty measures
+    /// the change of the curve's speed as well as its bending
+    /// ([`bending_weights`](crate::problem::bending_weights)).
     pub smoothing: f64,
     /// Ridge towards the data centroid that keeps the solve well posed.
     pub regularization: f64,
