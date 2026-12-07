@@ -162,7 +162,7 @@ fit.export("naca2412.step", scale=100.0, units="mm", merge=True)
 | `split_sections(points, count=2)` | Sections sharing their junction points, as the app cuts an airfoil |
 | `corners(points)` | `(index, turn, clear)` of every corner of any ordered points |
 | `split_at_corners(points)` | Any ordered points cut at their clear corners, for a `"G0"` fit |
-| `smoothest_through(points, count)` | `count` points on the smoothest curve through a few |
+| `smoothest_through(points, count)` | At least `count` points on the smoothest curve through a few |
 | `default_tolerance(points, decimals=None)` | The tolerance the data support |
 | `fit_airfoil(points, tolerance=None, ...)` | The app's tolerance search with its defaults (`corners=True`: G0 at a junction on a corner of the data; `bezier=True`: one Bézier curve a section, the search from `degree` to the lowest degree within the tolerance) |
 | `fit(sections, control_points, ...)` | A fit with fixed control-point counts |

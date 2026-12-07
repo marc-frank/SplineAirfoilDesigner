@@ -293,9 +293,11 @@ fn split_at_corners<'py>(py: Python<'py>, points: Vec<[f64; 2]>) -> PyResult<Vec
     sections.iter().map(|s| point_array(py, s)).collect()
 }
 
-/// `count` points on the smoothest curve through `points` (a natural cubic
-/// spline over their chord lengths; the straight line through two), the
-/// given points among them. A section with fewer points than control
+/// At least `count` points on the smoothest curve through `points` (a
+/// natural cubic spline over their chord lengths; the straight line through
+/// two), the given points among them. The added points go where the
+/// spacing is widest, and gaps of the same spacing get one each, so more
+/// than `count` can come back. A section with fewer points than control
 /// points is fitted to these, so that its points decide every control
 /// point (`fit_airfoil` does so for sections that end at a corner).
 #[pyfunction]

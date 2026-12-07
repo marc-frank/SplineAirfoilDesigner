@@ -120,6 +120,8 @@ def test_few_points_get_company_on_their_smoothest_curve():
     for i, (x, y) in enumerate(line):
         assert (x, y) == pytest.approx((0.25 * i, 0.5 * i))
     assert len(bv.smoothest_through([(0, 0), (1, 1), (3, 0)], 7)) == 7
+    # Gaps of the same spacing get a point each: count is a lower bound.
+    assert len(bv.smoothest_through([(0, 0), (1, 0), (2, 0)], 6)) == 7
 
 
 @pytest.mark.parametrize("call, message", [
