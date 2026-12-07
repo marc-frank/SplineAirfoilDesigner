@@ -703,6 +703,30 @@ fn a_run_that_is_no_curve_fails_to_load() {
     assert_eq!(sound.state().projects.runs().len(), 2);
 }
 
+/// A saved report's curvature measures are taken again when it is shown:
+/// they are of the curve alone, and a report saved before the extrema
+/// were counted along the chain had each section's count, beside
+/// curvature points that count along it.
+#[test]
+fn a_saved_report_is_measured_again_when_shown() {
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("0012", 41, true);
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    let report = |h: &Harness<'static, App>| h.state().fit.as_ref().unwrap().report.clone().unwrap();
+    let measured = report(&h).fairness.unwrap();
+    // As an earlier version saved it: the leading edge's peak, on the
+    // junction, not counted.
+    let app = h.state_mut();
+    app.fit.as_mut().unwrap().report.as_mut().unwrap().fairness.as_mut().unwrap().curvature_extrema -= 1;
+    app.report_panel = None;
+    app.on_report();
+    h.run_steps(3);
+    assert_eq!(h.state().report_panel.as_ref().unwrap().report.fairness.as_ref(), Some(&measured));
+    assert_eq!(report(&h).fairness.as_ref(), Some(&measured));
+}
+
 /// Cancel ends a sweep also when it comes as a fit has just ended: the
 /// fit is kept, and the next combination does not start.
 #[test]

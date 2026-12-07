@@ -86,25 +86,7 @@ pub fn fit_report_for(
     let section_max_deviation =
         (0..curves.len()).map(|s| (0..data.len()).filter(|&i| nearest[i] == s).map(|i| deviation[i]).fold(0.0, f64::max)).collect();
     let degree = fit.degree;
-    let fairness = (degree >= 2).then(|| {
-        let f = fairness(&curves);
-        FairnessReport {
-            curvature_extrema: f.curvature_extrema,
-            roughness: f.roughness,
-            max_curvature_slope: f.max_curvature_slope,
-            max_curvature: f.max_curvature,
-            junctions: junctions(&curves)
-                .into_iter()
-                .map(|j| JunctionReport {
-                    gap: j.gap,
-                    tangent_angle_deg: j.tangent_angle.to_degrees(),
-                    curvature_jump: j.curvature_jump,
-                    curvature_slope_jump: j.curvature_slope_jump,
-                })
-                .collect(),
-            leading_edge_radius: Some(leading_edge_radius(&curves)).filter(|r| !r.is_nan()),
-        }
-    });
+    let fairness = fairness_report(&curves, degree);
     let mut report = Report {
         max_deviation: deviation.iter().copied().fold(f64::NEG_INFINITY, f64::max),
         rms_deviation: (deviation.iter().map(|d| d * d).sum::<f64>() / deviation.len() as f64).sqrt(),
@@ -122,6 +104,32 @@ pub fn fit_report_for(
     };
     report.echo(fit, precision, tolerance, tolerance_metric);
     report
+}
+
+/// The curvature measures of a fitted chain of `degree`, `None` below
+/// degree 2. They are of the curves alone, so the window measures a stored
+/// report's again when it shows it: one saved by an earlier version, or by
+/// Python, counted the curvature extrema of each section on its own.
+pub fn fairness_report(curves: &[BSpline], degree: usize) -> Option<FairnessReport> {
+    (degree >= 2).then(|| {
+        let f = fairness(curves);
+        FairnessReport {
+            curvature_extrema: f.curvature_extrema,
+            roughness: f.roughness,
+            max_curvature_slope: f.max_curvature_slope,
+            max_curvature: f.max_curvature,
+            junctions: junctions(curves)
+                .into_iter()
+                .map(|j| JunctionReport {
+                    gap: j.gap,
+                    tangent_angle_deg: j.tangent_angle.to_degrees(),
+                    curvature_jump: j.curvature_jump,
+                    curvature_slope_jump: j.curvature_slope_jump,
+                })
+                .collect(),
+            leading_edge_radius: Some(leading_edge_radius(curves)).filter(|r| !r.is_nan()),
+        }
+    })
 }
 
 /// Thickness and camber of a fitted chain, or `None` if it is no airfoil.

@@ -1016,7 +1016,13 @@ impl App {
             return true;
         }
         let curves = fit.curves();
+        let degree = fit.degree;
         if let Some(report) = &mut fit.report {
+            // The curvature measures are of the curves alone, and how they
+            // are taken has changed (the extrema are counted along the
+            // chain): a saved report's are measured again, so that its
+            // count is that of the curvature points drawn beside it.
+            report.fairness = spline_fitter::analysis::fairness_report(&curves, degree);
             // A report saved before the shape was measured gets it now.
             if !report.shape_measured {
                 report.shape = spline_fitter::analysis::airfoil_shape(&curves);

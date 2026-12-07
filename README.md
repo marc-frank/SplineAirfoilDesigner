@@ -529,7 +529,9 @@ Python results), and differs on purpose where the behaviour was a defect:
   right, so a quadratic whose curvature rises to a knot, drops there and
   rises again lost those two extrema (a degree-2 G1 fit of NACA 0012 with
   15 control points a section counts 29, 21 sampled once), and an extremum
-  at a knot was a sample before it one way and at it the other.
+  at a knot was a sample before it one way and at it the other. A report
+  saved earlier, or by Python, has its curvature measures taken again
+  when it is shown, so that its count is that of the curvature points.
 - Every plot autoscales as pyqtgraph's do: it follows its data until you
   zoom or pan; then a button in its lower left corner (the corners of a
   frame, where pyqtgraph shows "A") or a double-click shows all the data
