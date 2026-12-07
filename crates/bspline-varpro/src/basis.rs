@@ -353,6 +353,34 @@ pub fn bending_rows(knots: &[f64], degree: usize) -> SparseRows {
     SparseRows { columns: n, width, starts, values }
 }
 
+/// The rows `√w_q B'(u_q)` of the stretching energy `∫|C'(u)|² du`, one per
+/// node of a Gauss rule on every nonempty knot span, so that `|R P|²` is
+/// the energy of the curve. The integrand is a polynomial of degree
+/// `2 (p - 1)` on every span, which a rule of `p` points integrates
+/// exactly. It is the fairing of a curve of degree 1, which has no bending
+/// to measure: its least value puts control points that nothing else
+/// decides on the line between their neighbours, evenly in the parameter.
+/// Like [`bending_rows`], the rows have no preferred end.
+pub fn stretching_rows(knots: &[f64], degree: usize) -> SparseRows {
+    let n = num_control_points(knots, degree);
+    let width = degree + 1;
+    let (mut starts, mut values) = (Vec::new(), Vec::new());
+    if degree >= 1 {
+        let (nodes, weights) = gauss_legendre(degree);
+        for span in nonempty_spans(knots, degree) {
+            let (a, b) = (knots[span], knots[span + 1]);
+            let (mid, half) = (0.5 * (a + b), 0.5 * (b - a));
+            for (&x, &w) in nodes.iter().zip(&weights) {
+                let root = (half * w).sqrt();
+                let ders = derivatives_of(knots, degree, span, mid + half * x, 1);
+                starts.push(span - degree);
+                values.extend(ders[width..2 * width].iter().map(|&v| root * v));
+            }
+        }
+    }
+    SparseRows { columns: n, width, starts, values }
+}
+
 /// The Gauss rule of the bending energy. The integrand is a polynomial of
 /// degree 2 (p - 2) on every span, which a rule of p - 1 points integrates
 /// exactly; 8 points do up to degree 9, and are kept there. With 8 points
@@ -578,5 +606,30 @@ mod tests {
         assert!((0..=100).all(|i| (curve.point(i as f64 / 100.0) - original.point(i as f64 / 100.0)).norm() < 1e-13));
         let after = bending(&knots, 5, &refined);
         assert!((after - before).abs() < 1e-10 * before, "{before} {after}");
+    }
+
+    /// The stretching rows measure `∫|C'(u)|² du` exactly: a line run at a
+    /// steady speed over `[0, 1]` (its control points at the Greville
+    /// abscissae) has stretching 1 at every degree, on uniform and uneven
+    /// knots, and with its own knots reversed the rows are the same.
+    #[test]
+    fn stretching_rows_measure_the_first_derivative() {
+        for degree in 1..=5 {
+            for knots in [open_uniform_knots(degree, degree + 6).unwrap(), {
+                let mut k = vec![0.0; degree + 1];
+                k.extend([0.1, 0.15, 0.5, 0.9]);
+                k.extend(vec![1.0; degree + 1]);
+                k
+            }] {
+                let n = num_control_points(&knots, degree);
+                let line = DMatrix::from_fn(n, 1, |i, _| knots[i + 1..=i + degree].iter().sum::<f64>() / degree as f64);
+                let energy = stretching_rows(&knots, degree).mul(&line).norm_squared();
+                assert!((energy - 1.0).abs() < 1e-13, "degree {degree}: {energy}");
+                let reversed: Vec<f64> = knots.iter().rev().map(|t| 1.0 - t).collect();
+                let (forward, backward) = (stretching_rows(&knots, degree).gram(), stretching_rows(&reversed, degree).gram());
+                let flipped = DMatrix::from_fn(n, n, |i, j| backward[(n - 1 - i, n - 1 - j)]);
+                assert!((forward - flipped).amax() < 1e-12, "degree {degree}");
+            }
+        }
     }
 }

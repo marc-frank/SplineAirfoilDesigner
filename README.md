@@ -383,9 +383,13 @@ Python results), and differs on purpose where the behaviour was a defect:
   fit the points equally well the fit now takes the one that bends least
   (7.2e-5 from the airfoil), whatever the points' position and direction.
   A fit the points determine changes by less than 1e-6 of its RMS (the
-  reference C2 fit by 4e-10). Counts the points do not determine are
-  fitted rather than refused: Direct LSQ is the method that always gives
-  a curve from one solve.
+  reference C2 fit by 4e-10). A chain of degree 1, which does not bend,
+  takes the one that stretches least (weight 1e-11): control points the
+  points leave open lie on the line between their neighbours, 1.46e-3
+  from the airfoil at 30 control points to 21 points a side, where the
+  smallest offsets dipped towards the centroid, 2e-2. Counts the points do
+  not determine are fitted rather than refused: Direct LSQ is the method
+  that always gives a curve from one solve.
 - The KKT solver (`KktSolver`) scales every constraint row to unit norm
   before its regularity test, its LU and its fallback, and scales the
   multipliers back. A G3 row's entries grow as the cube of the control

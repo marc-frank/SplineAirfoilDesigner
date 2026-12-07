@@ -34,7 +34,7 @@ pub use constraints::{minimum_control_points, ChainConstraints, End, Junction};
 pub use curve::BSpline;
 pub use fitting::{fit, ChainOptions, Continuity, FitOptions, FitResult, KnotPlacement, LM_TOLERANCE, MIN_KNOT_GAP};
 pub use kkt::KktSolver;
-pub use problem::bending_weights;
+pub use problem::{bending_weights, stretching_weights};
 pub use tolerance::{fit_to_tolerance, solve_free_knots, ToleranceOptions};
 
 /// Planar point or vector.

@@ -12,9 +12,14 @@
 //! control points than they determine, or knot spans they barely reach) it
 //! takes, of the curves that fit them as well, the one that bends least: the
 //! solve carries a fairing term, the chain's bending as VarPro's smoothing
-//! weighs it ([`bending_weights`]), at [`FAIRING`]. Like the curve, the
-//! bending does not change when the points are moved, turned or listed the
-//! other way round. The solve is for the control points' offsets from the
+//! weighs it ([`bending_weights`]), at [`FAIRING`]. A chain of degree 1 does
+//! not bend: it takes the one that stretches least ([`stretching_weights`],
+//! at [`STRETCHING`]), so a control point the points leave open lies on the
+//! line between its neighbours. (It took the control points nearest the
+//! centroid, and the curve dipped towards it between the points: 2e-2 from
+//! the airfoil at 30 control points to 21 points a side, 1.5e-3 now.) Like
+//! the curve, either energy does not change when the points are moved,
+//! turned or listed the other way round. The solve is for the control points' offsets from the
 //! data centroid, as VarPro's is. (It used a ridge `1e-10·|P|²` on the
 //! control points as they lie, which pulled them towards the coordinate
 //! origin: NACA 2412 moved by 1e5 gave control points 1.05e-5 apart at 25
@@ -25,7 +30,7 @@
 
 use bspline_varpro::basis::SparseRows;
 use bspline_varpro::chain::{chain_data, chain_parameters, evaluate_chain, locate};
-use bspline_varpro::{bending_weights, centripetal_parameters, open_uniform_knots, BSpline, ChainConstraints, End, Junction, KktSolver};
+use bspline_varpro::{bending_weights, centripetal_parameters, stretching_weights, open_uniform_knots, BSpline, ChainConstraints, End, Junction, KktSolver};
 use nalgebra::DMatrix;
 
 use super::{Chain, Monitor, RawResult, Update, UpdateKind};
@@ -43,6 +48,18 @@ use crate::{Result, Vec2};
 /// curve without it strays 8.7e-3 from the airfoil between the points
 /// (1.8e-5 with it), for 9e-4 of the RMS at the points.
 const FAIRING: f64 = 1e-15;
+
+/// The fairing weight of a chain of degree 1, whose bending is zero: its
+/// stretching ([`stretching_weights`]), which puts control points the
+/// points leave open on the line between their neighbours. The stretching
+/// of an airfoil is far smaller than its bending, so [`FAIRING`] would
+/// leave the open directions near rounding (21 points a side, 30 control
+/// points: fits 5e-6 apart for the points moved by 1e5 or reversed); at
+/// 1e-11 they are 4.6e-10 apart (NACA 2412 and 0012, 6 to 21 points a side,
+/// 30 to 60 control points: up to 3.3e-9), and a fit the points determine
+/// (81 points a side, 25 to 75 control points) changes by less than 2e-12
+/// of its RMS.
+const STRETCHING: f64 = 1e-11;
 
 pub fn fit(config: &SplineConfig, options: &OptimizationConfig, chain: &Chain, monitor: &mut dyn Monitor) -> Result<RawResult> {
     let alpha = match options.parameterization {
@@ -88,11 +105,15 @@ fn solve(
     let centered = DMatrix::from_fn(data.len(), 2, |i, k| data[i][k] - center[k]);
     let center_rows = DMatrix::from_fn(*offsets.last().unwrap(), 2, |_, k| center[k]);
     // The bending vanishes only on a straight section, which two of its
-    // points determine, so with it the system is regular at any count (from
-    // degree 2; below, the solver's null-space fallback takes the offsets of
-    // the smallest norm).
-    let bending = bending_weights(joined.measures(), &knots, p);
-    let a = basis.gram() + bending.tr_mul(&bending) * (FAIRING * data.len() as f64);
+    // points determine, and the stretching of a degree-1 chain only on a
+    // section that is one point, which any of its points determines, so
+    // the system is regular at any count.
+    let (fairing, weight) = if p >= 2 {
+        (bending_weights(joined.measures(), &knots, p), FAIRING)
+    } else {
+        (stretching_weights(joined.measures(), &knots, p), STRETCHING)
+    };
+    let a = basis.gram() + fairing.tr_mul(&fairing) * (weight * data.len() as f64);
     let d = &constraints.d - &constraints.c * &center_rows;
     let control = KktSolver::new(&a, &constraints.c, 0.0).solve(&basis.tr_mul(&centered), Some(&d)) + center_rows;
 
@@ -166,11 +187,11 @@ mod tests {
     }
 
     /// The Direct LSQ control points of `points` moved by `shift`, moved back.
-    fn fitted(points: &[Vec2], count: usize, order: usize, free: bool, shift: Vec2) -> Vec<Vec<Vec2>> {
+    fn fitted(points: &[Vec2], degree: usize, count: usize, order: usize, free: bool, shift: Vec2) -> Vec<Vec<Vec2>> {
         use crate::geometry::AirfoilData;
         use crate::models::{ContinuityMode, OptimizerType};
         let continuity = [ContinuityMode::G0, ContinuityMode::G1, ContinuityMode::G2, ContinuityMode::G3][order];
-        let config = SplineConfig { num_control_points: count, continuity, geometric_continuity: false, ..SplineConfig::default() };
+        let config = SplineConfig { degree, num_control_points: count, continuity, geometric_continuity: false, ..SplineConfig::default() };
         let options = OptimizationConfig { optimizer: OptimizerType::DirectLsq, optimize_le_position: free, ..OptimizationConfig::default() };
         let moved: Vec<Vec2> = points.iter().map(|p| p + shift).collect();
         let airfoil = AirfoilData::new(moved, config.split(), "", "", 6).unwrap();
@@ -192,9 +213,9 @@ mod tests {
         let points = naca2412(81);
         for order in [2, 3] {
             for free in [false, true] {
-                let here = fitted(&points, 25, order, free, Vec2::zeros());
+                let here = fitted(&points, 5, 25, order, free, Vec2::zeros());
                 for shift in [Vec2::new(1e5, 0.0), Vec2::new(1e5, -1e5)] {
-                    let there = fitted(&points, 25, order, free, shift);
+                    let there = fitted(&points, 5, 25, order, free, shift);
                     assert!(apart(&here, &there) < 1e-9, "C{order}, free {free}, {shift:?}: {:e}", apart(&here, &there));
                 }
             }
@@ -212,16 +233,43 @@ mod tests {
     #[test]
     fn counts_the_points_leave_open_take_the_fairest_curve() {
         let points = naca2412(21);
-        let here = fitted(&points, 30, 2, false, Vec2::zeros());
-        let there = fitted(&points, 30, 2, false, Vec2::new(1e5, -1e5));
+        let here = fitted(&points, 5, 30, 2, false, Vec2::zeros());
+        let there = fitted(&points, 5, 30, 2, false, Vec2::new(1e5, -1e5));
         assert!(apart(&here, &there) < 1e-6, "moved: {:e}", apart(&here, &there));
         let reversed: Vec<Vec2> = points.iter().rev().copied().collect();
-        let back: Vec<Vec<Vec2>> = fitted(&reversed, 30, 2, false, Vec2::zeros()).iter().rev().map(|s| s.iter().rev().copied().collect()).collect();
+        let back: Vec<Vec<Vec2>> = fitted(&reversed, 5, 30, 2, false, Vec2::zeros()).iter().rev().map(|s| s.iter().rev().copied().collect()).collect();
         assert!(apart(&here, &back) < 1e-6, "reversed: {:e}", apart(&here, &back));
         let curves: Vec<BSpline> =
             here.iter().map(|c| BSpline { degree: 5, knots: open_uniform_knots(5, c.len()).unwrap(), control_points: c.clone() }).collect();
         let truth = Naca4::new("2412", true).unwrap().points(1001);
         let worst = bspline_varpro::chain::chain_deviations(&truth, &curves).into_iter().fold(0.0, f64::max);
         assert!(worst < 2e-4, "{worst:e}");
+    }
+
+    /// A chain of degree 1 with more control points than points (30 to the
+    /// 21 points of a side, C0, the junction free or fixed) puts the control
+    /// points the points leave open on the line between their neighbours:
+    /// the curve is within 2e-3 of the airfoil (1.46e-3 measured, the
+    /// distance of the straight lines between its points; the control points
+    /// nearest the centroid left it by 2e-2), and it is the same for the
+    /// points moved by 1e5 and listed the other way to 5e-9 (4.6e-10 and
+    /// 3.5e-10 measured).
+    #[test]
+    fn a_degree_one_chain_left_open_takes_the_straightest_curve() {
+        let points = naca2412(21);
+        for free in [true, false] {
+            let here = fitted(&points, 1, 30, 0, free, Vec2::zeros());
+            let there = fitted(&points, 1, 30, 0, free, Vec2::new(1e5, -1e5));
+            assert!(apart(&here, &there) < 5e-9, "free {free}, moved: {:e}", apart(&here, &there));
+            let reversed: Vec<Vec2> = points.iter().rev().copied().collect();
+            let back: Vec<Vec<Vec2>> =
+                fitted(&reversed, 1, 30, 0, free, Vec2::zeros()).iter().rev().map(|s| s.iter().rev().copied().collect()).collect();
+            assert!(apart(&here, &back) < 5e-9, "free {free}, reversed: {:e}", apart(&here, &back));
+            let curves: Vec<BSpline> =
+                here.iter().map(|c| BSpline { degree: 1, knots: open_uniform_knots(1, c.len()).unwrap(), control_points: c.clone() }).collect();
+            let truth = Naca4::new("2412", true).unwrap().points(1001);
+            let worst = bspline_varpro::chain::chain_deviations(&truth, &curves).into_iter().fold(0.0, f64::max);
+            assert!(worst < 2e-3, "free {free}: {worst:e}");
+        }
     }
 }

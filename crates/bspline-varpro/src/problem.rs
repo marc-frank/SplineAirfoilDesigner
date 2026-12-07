@@ -31,8 +31,8 @@ use std::cell::RefCell;
 use nalgebra::{DMatrix, DVector};
 
 use crate::basis::{
-    bending_rows, bending_rule, derivatives_of, find_span, nonempty_spans, num_control_points, span_bending_rows, validate_knots,
-    SparseRows, CENTRIPETAL,
+    bending_rows, bending_rule, derivatives_of, find_span, nonempty_spans, num_control_points, span_bending_rows, stretching_rows,
+    validate_knots, SparseRows, CENTRIPETAL,
 };
 use crate::chain::{chain_data, chain_parameters, initial_chain_parameters, locate};
 use crate::constraints::{ChainConstraints, Constraints, End, Junction};
@@ -87,8 +87,23 @@ pub const SPEED_SLACK: f64 = 1.0;
 /// same G3 curve cut also at point 70, fitted at `u = 0.836` of its section
 /// where the measure puts 0.918, has 2.3 times the penalty.)
 pub fn bending_weights(measures: &[f64], knots: &[Vec<f64>], degree: usize) -> DMatrix<f64> {
-    let scales = section_scales(measures);
     let sections: Vec<SparseRows> = knots.iter().map(|k| bending_rows(k, degree)).collect();
+    chain_rows(&sections, &section_scales(measures, 2), knots, degree)
+}
+
+/// The stretching `∫₀¹ |C'(τ)|² dτ` of the chain as one curve over the
+/// parameter `τ` of [`bending_weights`]: section `s`'s [`stretching_rows`]
+/// times `(T/T_s)^{1/2}`, with the measures and the units of the bending
+/// (the squared distances'). It is the fairing of a chain of degree 1,
+/// whose bending is zero.
+pub fn stretching_weights(measures: &[f64], knots: &[Vec<f64>], degree: usize) -> DMatrix<f64> {
+    let sections: Vec<SparseRows> = knots.iter().map(|k| stretching_rows(k, degree)).collect();
+    chain_rows(&sections, &section_scales(measures, 1), knots, degree)
+}
+
+/// The sections' rows times their scales, side by side in the chain's
+/// control points.
+fn chain_rows(sections: &[SparseRows], scales: &[f64], knots: &[Vec<f64>], degree: usize) -> DMatrix<f64> {
     let total: usize = knots.iter().map(|k| num_control_points(k, degree)).sum();
     let mut out = DMatrix::zeros(sections.iter().map(SparseRows::nrows).sum(), total);
     let (mut row, mut column) = (0, 0);
@@ -105,10 +120,11 @@ pub fn bending_weights(measures: &[f64], knots: &[Vec<f64>], degree: usize) -> D
     out
 }
 
-/// `(T/T_s)^{3/2}` per section: the root of its weight in the chain.
-fn section_scales(measures: &[f64]) -> Vec<f64> {
+/// `(T/T_s)^{order - 1/2}` per section: the root of its weight in the
+/// chain for an energy of the derivative of that order.
+fn section_scales(measures: &[f64], order: i32) -> Vec<f64> {
     let chain: f64 = measures.iter().sum();
-    measures.iter().map(|&measure| (chain / measure).powi(3).sqrt()).collect()
+    measures.iter().map(|&measure| (chain / measure).powi(2 * order - 1).sqrt()).collect()
 }
 
 /// Everything solved at one `(u, θ)`.
@@ -235,7 +251,7 @@ impl VarProProblem {
             penalty_root[(bending_rows + i, i)] = regularization.sqrt();
         }
         let bending_scales: Vec<f64> = if smoothing > 0.0 {
-            section_scales(constraints.measures()).iter().map(|f| f * weight.sqrt()).collect()
+            section_scales(constraints.measures(), 2).iter().map(|f| f * weight.sqrt()).collect()
         } else {
             vec![0.0; num_sections]
         };
