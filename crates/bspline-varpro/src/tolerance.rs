@@ -650,6 +650,9 @@ pub fn fit_to_tolerance(
         }
         let mut inserted = false;
         let mut narrow = false;
+        // The sections whose next step the limit holds back, each with the
+        // control points the step takes and the limit.
+        let mut limited: Vec<(usize, usize, usize)> = Vec::new();
         for (s, (rows, local)) in groups(&u, num_sections).into_iter().enumerate() {
             let dev: Vec<f64> = rows.iter().map(|&i| devs[i]).collect();
             if dev.iter().copied().fold(0.0, f64::max) <= tolerance {
@@ -665,6 +668,10 @@ pub fn fit_to_tolerance(
             // not inserted, as taking some would pick them by their place.
             let new = new_knots(&knots[s], &local, &dev, tolerance, min_span, tie);
             narrow |= room > 0 && new.is_empty() && too_narrow(&knots[s], &local, &dev, tolerance, min_span);
+            let step = if uniform { 1 } else { new.len() };
+            if step > 0 && step as i64 > room {
+                limited.push((s, count + step, limits[s]));
+            }
             if uniform && room > 0 {
                 knots[s] = open_uniform_knots(degree, count + 1)?;
                 inserted = true;
@@ -680,9 +687,18 @@ pub fn fit_to_tolerance(
             u.clone_from(&closest.as_ref().expect("set above").1.parameters);
         }
         if !inserted {
-            // Free knots crowd where the curve is hard to fit, down to the
-            // knot spacing the user chose: say so, it is the setting to change.
-            let message = if !uniform && narrow && options.min_knot_gap > MIN_SPAN {
+            // Name the setting that stopped the search, so the user sees what
+            // to change: the limit of control points, which every section
+            // held back reaches, or the knot spacing, down to which free knots
+            // crowd where the curve is hard to fit.
+            let message = if !limited.is_empty() {
+                let sections: Vec<String> =
+                    limited.iter().map(|(s, n, limit)| format!("section {}: {n} of at most {limit}", s + 1)).collect();
+                format!(
+                    "Tolerance not reached: the next refinement takes more control points than the limit allows ({}).",
+                    sections.join("; ")
+                )
+            } else if !uniform && narrow && options.min_knot_gap > MIN_SPAN {
                 format!(
                     "Tolerance not reached: the worst knot spans are as narrow as the knot spacing {} allows.",
                     crate::numfmt::general6(options.min_knot_gap)
@@ -1035,6 +1051,42 @@ mod tests {
         let error = fit_to_tolerance(&sections[..1], 1e-4, 5, &limited, &mut crate::Silent).unwrap_err().to_string();
         assert!(error.starts_with("Section 1 needs "), "{error}");
         assert!(error.ends_with("more than the limit of 5."), "{error}");
+    }
+
+    /// A search the limit of control points stops says so, with the
+    /// sections it holds back. (It said no knot span could be refined
+    /// further.) One section holding both surfaces of NACA 0012, free
+    /// knots, 1e-4: its two ends tie and take a knot each, 8 control points
+    /// where the limit is 7; two sections, uniform knots, G3, 1e-5: both
+    /// take an eighth.
+    #[test]
+    fn a_search_the_limit_stops_names_it() {
+        let points: Vec<Vec2> = crate::airfoil::Naca4::new("0012", true)
+            .unwrap()
+            .points(61)
+            .iter()
+            .map(|p| p.map(|v| (v * 1e6).round_ties_even() / 1e6))
+            .collect();
+        let g3 = crate::Continuity::All(crate::Junction { order: 3, geometric: true, fixed: true });
+        for (sections, continuity, knot_placement, tolerance, limited) in [
+            (vec![points.clone()], crate::Continuity::Each(vec![]), KnotPlacement::Free, 1e-4, "section 1: 8 of at most 7"),
+            (
+                vec![points[..61].to_vec(), points[60..].to_vec()],
+                g3,
+                KnotPlacement::Uniform,
+                1e-5,
+                "section 1: 8 of at most 7; section 2: 8 of at most 7",
+            ),
+        ] {
+            let chain = ChainOptions { continuity, ..ToleranceOptions::default().chain };
+            let options = ToleranceOptions { chain, knot_placement, max_control_points: Some(7), ..Default::default() };
+            let result = fit_to_tolerance(&sections, tolerance, 5, &options, &mut crate::Silent).unwrap();
+            assert!(!result.success);
+            assert_eq!(
+                result.message,
+                format!("Tolerance not reached: the next refinement takes more control points than the limit allows ({limited}).")
+            );
+        }
     }
 
     #[test]

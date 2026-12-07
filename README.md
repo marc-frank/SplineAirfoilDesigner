@@ -802,6 +802,13 @@ Python results), and differs on purpose where the behaviour was a defect:
 - A tolerance fit of a section with too few points names the section and
   the counts ("Section 1 has 4 points, too few for its end conditions: they
   need 6 control points, so at least 7 points.").
+- A library tolerance search (`fit_to_tolerance`, also in the Python
+  module) that the limit of control points stops says so, with the
+  sections it holds back ("Tolerance not reached: the next refinement
+  takes more control points than the limit allows (section 1: 8 of at most
+  7)."); Python said no knot span could be refined further. With free
+  knots a section's tied knots are inserted together or not at all, so the
+  limit can stop a search with room for one control point left.
 - Enter in a dialog presses its accept button (or the push button that has
   the focus). In the Python window the segmented choices were push buttons
   that took the default: Enter chose "Closed" in New NACA airfoil and "mm"
