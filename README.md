@@ -359,6 +359,12 @@ Python results), and differs on purpose where the behaviour was a defect:
   Python's Height (a share of the chord the tolerance was stretched to) is
   a Scale: whiskers and the tolerance line are that many times the real
   distance, 100 by default, so the line shows how far the tolerance really is.
+- A deviation whisker runs on the line from the point's foot to the point.
+  Where the foot is a junction, it is on both sections, and its side is
+  that of both; Python took the first-listed section's normal, so at a
+  corner the whisker pointed along one section's normal, another one when
+  the points were listed the other way, and reached the point in neither.
+  Beyond an open end of the chain it now reaches the point too.
 - The live deviation searches the foot points on each step's curve instead
   of refining the previous step's: the solver's steps move a point's
   parameter anywhere on the curve, and the refined feet then joined points to

@@ -347,13 +347,16 @@ impl ReportRow {
     }
 }
 
-/// Signed orthogonal distances of points to the nearest section of a fit.
+/// Signed distances of points to the nearest section of a fit.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FootPoints {
     /// Positive to the right of the direction of travel (outside for
     /// Selig-ordered data): `foot + distance * normal` is the point.
     pub distance: Vec<f64>,
     pub foot: Vec<Vec2>,
+    /// The unit direction from the foot to the point, turned to the right
+    /// of the direction of travel: the curve's normal where the foot is
+    /// inside a curve.
     pub normal: Vec<Vec2>,
     /// The nearest section of every point (nondecreasing along the chain).
     pub section: Vec<usize>,
@@ -363,6 +366,13 @@ pub struct FootPoints {
 /// every curve. Not refined from a previous fit: the solver's steps can move
 /// a point's parameter anywhere on the curve, so a search started from the
 /// previous step's parameters lands on the wrong part of it.
+///
+/// A foot on a junction is on both curves that meet there, so neither
+/// curve's normal is the point's: the point's direction is the line from the
+/// foot to the point, and its side is that of the sum of both curves'
+/// normals (at a corner the point is on the same side of both). The same
+/// line serves at an open end of the chain, where the point lies beyond
+/// the curve rather than across it.
 pub fn foot_points(points: &[Vec2], curves: &[BSpline]) -> FootPoints {
     let n = points.len();
     let per_curve: Vec<Vec<(f64, f64)>> = curves.iter().map(|c| project(points, c)).collect();
@@ -381,9 +391,20 @@ pub fn foot_points(points: &[Vec2], curves: &[BSpline]) -> FootPoints {
             .collect();
         let best = (0..curves.len()).fold(0, |b, s| if candidates[s].1 < candidates[b].1 { s } else { b });
         let (foot, distance) = candidates[best];
-        let tangent = curves[best].derivative(parameters[i][best], 1);
-        let normal = Vec2::new(tangent.y, -tangent.x) / tangent.norm().max(1e-300);
-        let signed = distance.copysign((point - foot).dot(&normal));
+        // The right-hand normals of every curve whose foot is this one.
+        let right = |s: usize| {
+            let tangent = curves[s].derivative(parameters[i][s], 1);
+            Vec2::new(tangent.y, -tangent.x) / tangent.norm().max(1e-300)
+        };
+        let side: Vec2 = (0..curves.len())
+            .filter(|&s| candidates[s].1 <= distance + tie && (candidates[s].0 - foot).norm() <= tie)
+            .map(right)
+            .sum();
+        // Normals opposite each other (a cusp) say no side: the nearest curve's.
+        let side = if side.norm() > 1e-9 { side } else { right(best) };
+        let away = point - foot;
+        let signed = distance.copysign(away.dot(&side));
+        let normal = if distance > 0.0 { away / signed } else { side / side.norm() };
         let section = (0..curves.len()).find(|&s| candidates[s].1 <= distance + tie).unwrap_or(best);
         running = running.max(section);
         result.distance.push(signed);
@@ -499,6 +520,35 @@ mod tests {
             assert_eq!((s.max_camber, s.max_camber_x), (0.0, 0.5), "{s:?}");
             assert!((s.max_thickness - shapes[0].max_thickness).abs() < 1e-10, "{s:?}");
         }
+    }
+
+    /// A point whose nearest curve point is a junction is as near both
+    /// sections there: its whisker runs on the line from the junction to
+    /// the point, on the side of both sections, whichever is listed first
+    /// (listed the other way round, the direction of travel and so the
+    /// signs turn round). So does a point beyond an open end of the chain;
+    /// inside a curve the direction is the curve's normal.
+    #[test]
+    fn a_foot_on_a_junction_is_on_both_sections() {
+        let line = |a: Vec2, b: Vec2| BSpline { degree: 1, knots: bspline_varpro::open_uniform_knots(1, 2).unwrap(), control_points: vec![a, b] };
+        let (end, corner, top) = (Vec2::new(1.0, 0.0), Vec2::zeros(), Vec2::new(0.0, 1.0));
+        // Beyond the corner, beyond the chain's first point, above the first section.
+        let points = [Vec2::new(-0.1, -0.1), Vec2::new(1.1, 0.05), Vec2::new(0.5, 0.2)];
+        let forward = foot_points(&points, &[line(end, corner), line(corner, top)]);
+        let reversed = foot_points(&points, &[line(top, corner), line(corner, end)]);
+        for (i, point) in points.iter().enumerate() {
+            for feet in [&forward, &reversed] {
+                assert!((feet.foot[i] + feet.normal[i] * feet.distance[i] - point).norm() < 1e-15, "{i}: {feet:?}");
+                assert!((feet.normal[i].norm() - 1.0).abs() < 1e-15, "{i}: {feet:?}");
+            }
+            assert!((forward.foot[i] - reversed.foot[i]).norm() < 1e-15, "{i}");
+            assert!((forward.distance[i] + reversed.distance[i]).abs() < 1e-15, "{i}");
+            assert!((forward.normal[i] + reversed.normal[i]).norm() < 1e-15, "{i}");
+        }
+        // Outside the turn, so left of both sections as they run.
+        assert!(forward.distance[0] < 0.0 && forward.foot[0].norm() < 1e-15, "{forward:?}");
+        assert!((forward.normal[0] - Vec2::new(1.0, 1.0) / 2f64.sqrt()).norm() < 1e-15, "{forward:?}");
+        assert!((forward.normal[2] - Vec2::new(0.0, 1.0)).norm() < 1e-15 && (forward.distance[2] - 0.2).abs() < 1e-15, "{forward:?}");
     }
 
     /// The point two sections share is in both: its deviation counts in
