@@ -853,7 +853,7 @@ mod tests {
         let (scale, shift) = (3.7, Vec2::new(0.3, -2.0));
         for (curve, radius) in [(polyline, 0.0), (joined(0.0), 0.0045), (joined(0.02), 0.0)] {
             for degrees in [0.0, 57.5, 68.0, 123.4, 250.0] {
-                let chain = placed(&[curve.clone()], degrees, scale, shift);
+                let chain = placed(std::slice::from_ref(&curve), degrees, scale, shift);
                 for chain in [chain.clone(), reversed(&chain)] {
                     let le = leading_edge(&chain);
                     assert!((le.point - shift).norm() < 1e-14, "{degrees}: {le:?}");
@@ -872,7 +872,7 @@ mod tests {
         let top = whole.point(0.5);
         assert!((top - Vec2::new(0.025, 0.0)).norm() < 1e-15);
         let radius = 1.0 / whole.curvature(0.5).abs();
-        assert!((leading_edge(&[whole.clone()]).point - top).norm() < 1e-12);
+        assert!((leading_edge(std::slice::from_ref(&whole)).point - top).norm() < 1e-12);
         // Cut (de Casteljau) 1e-7 before and after the top (at 0.5 of the
         // whole), well inside one sample spacing (2.5e-4 of the whole): the
         // farthest sample is then the junction,
