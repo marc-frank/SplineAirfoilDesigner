@@ -601,7 +601,9 @@ Python results), and differs on purpose where the behaviour was a defect:
   (Deviation, Fairness, Junctions, Curve, Shape with the thickness and
   camber chart, Solver with the convergence chart first); Deviation and
   Solver start open and each group's state is kept between sessions. View
-  > Fit report or Ctrl+R shows it. The copy glyph in its tab row puts the
+  > Fit report or Ctrl+R shows it, also without a fit (the report then
+  says how to make one, where the spec has the status `No fitted
+  spline.`). The copy glyph in its tab row puts the
   report on the clipboard as tab separated text, which pastes into a
   spreadsheet as cells.
 - The empty window says how to start: the main plot names the ways to load

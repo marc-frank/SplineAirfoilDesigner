@@ -186,6 +186,22 @@ impl App {
                 .show(ui, |ui| self.fit_area(ui));
             let top = area.response.rect;
             ui.painter().hline(top.x_range(), top.top(), egui::Stroke::new(1.0, p.rule));
+            // The form's scroll bar floats in the column's right inset, at
+            // the place a solid one takes, so the form keeps its width
+            // whether it scrolls or not: its controls end on the Fit
+            // area's right edge either way.
+            ui.spacing_mut().scroll = egui::style::ScrollStyle {
+                floating: true,
+                floating_width: ui.spacing().scroll.bar_width,
+                floating_allocated_width: 0.0,
+                dormant_background_opacity: 1.0,
+                active_background_opacity: 1.0,
+                interact_background_opacity: 1.0,
+                dormant_handle_opacity: 1.0,
+                active_handle_opacity: 1.0,
+                interact_handle_opacity: 1.0,
+                ..ui.spacing().scroll
+            };
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                 // Sections and their rules follow without gaps.
                 ui.spacing_mut().item_spacing.y = 0.0;
@@ -559,9 +575,7 @@ impl App {
         let field = field_width(ui);
         row(ui, &p, "Live preview", true, |ui| {
             let mut mode = self.live_mode as usize;
-            let tip = "How often the plots update while fitting.
-Minimal: only at the end. Moderate: once a second.
-Detailed: every iteration (slower).";
+            let tip = "How often the plots update while fitting.\nMinimal: only at the end. Moderate: once a second.\nDetailed: every iteration (slower).";
             if widgets::named_combo(ui, &p, "live_mode", "Live preview", &mut mode, &LiveMode::LABELS, field, tip) {
                 self.live_mode = LiveMode::ALL[mode];
                 if let Some(live) = self.running.as_ref().map(|r| r.live()) {

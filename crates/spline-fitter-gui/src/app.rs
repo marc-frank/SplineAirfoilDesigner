@@ -488,7 +488,7 @@ impl App {
         if pressed(ctrl(Key::E)) && self.fit.is_some() {
             self.on_export_cad();
         }
-        if pressed(ctrl(Key::R)) && self.fit.is_some() {
+        if pressed(ctrl(Key::R)) {
             self.on_report();
         }
         // Ctrl+Enter fits, also from a settings field: the field gives up
@@ -740,7 +740,7 @@ impl App {
                     ("&Scrolling and zooming...", ""),
                 ];
                 let m = MenuLayout::of(ui, &entries, true);
-                if m.item(ui, &p, entries[0], has_fit, None) {
+                if m.item(ui, &p, entries[0], true, None) {
                     self.on_report();
                 }
                 menu_separator(ui);

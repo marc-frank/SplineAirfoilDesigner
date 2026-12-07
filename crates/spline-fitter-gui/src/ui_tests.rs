@@ -512,8 +512,9 @@ fn the_x_axis_choice_is_at_the_right() {
     shot(&mut h, "c_chart_view");
     // The convergence chart's choices, in the report column.
     let column = h.state().regions.report.unwrap();
-    let iterations = wheel_into_view(&mut h, column, "Iterations");
-    let log_scale = combo(&h, "Log scale");
+    // (The report's header stays pinned: the choices scroll under it.)
+    let log_scale = wheel_into_view(&mut h, column, "Log scale");
+    let iterations = rects_of(&h, "Iterations").into_iter().find(|r| column.contains_rect(*r)).expect("Iterations over Log scale");
     assert!(column.contains_rect(log_scale) && iterations.bottom() <= log_scale.top(), "{iterations:?} {log_scale:?}");
 }
 
@@ -2839,11 +2840,9 @@ fn the_log_fills_its_band_and_the_report_has_the_info() {
     let dir = tempfile::tempdir().unwrap();
     let said = "AS5045 (15%) | Ref: http://www.krnet.org/as504x/ [original link: http://amber.aae.uiuc.edu/~m-selig/]";
     let points = spline_fitter::bspline_varpro::airfoil::Naca4::new("2415", true).unwrap().points(41);
-    let lines: String = points.iter().map(|p| format!("{:.6} {:.6}
-", p.x, p.y)).collect();
+    let lines: String = points.iter().map(|p| format!("{:.6} {:.6}\n", p.x, p.y)).collect();
     let path = dir.path().join("as5045.dat");
-    std::fs::write(&path, format!("{said}
-{lines}")).unwrap();
+    std::fs::write(&path, format!("{said}\n{lines}")).unwrap();
     let mut h = harness();
     // No runs: the table says so beside its row names, not over them.
     h.state_mut().explorer.pivot = true;
@@ -2891,8 +2890,7 @@ fn the_log_fills_its_band_and_the_report_has_the_info() {
         assert!(labels.contains(&"RMS deviation") && !labels.contains(&"RMS error") && !labels.contains(&"Corners"));
     }
     // An airfoil without a file has no description.
-    let text: String = points.iter().map(|p| format!("{:.6} {:.6}
-", p.x, p.y)).collect();
+    let text: String = points.iter().map(|p| format!("{:.6} {:.6}\n", p.x, p.y)).collect();
     h.state_mut().paste_text(&text);
     h.run_steps(3);
     assert_eq!(h.state().airfoil.as_ref().unwrap().display_name(), "Pasted airfoil");
@@ -4158,15 +4156,17 @@ fn harness_of(width: f32, height: f32) -> Harness<'static, App> {
 
 /// The frame follows the window (Logbook, section 5): the report column
 /// stands beside the profile where it leaves the profile 640 wide (a window
-/// of 1262 and more), 320 wide from 1440 and 280 below; narrower, its tabs
-/// fold into the sheet's title row. The log takes about 48 % of the body in
-/// whole rows of 22. Down to the minimum window every region has room.
+/// of 1262 and more: 342 + 280 + 640, its 1-point rule its own), 320 wide
+/// from 1440 and 280 below; narrower, its tabs fold into the sheet's title
+/// row. The log takes about 48 % of the body in whole rows of 22. Down to
+/// the minimum window every region has room.
 #[test]
 fn the_frame_follows_the_window() {
     // (window, report column width or folded, log height, sheet height)
-    let cases: [([f32; 2], Option<f32>, f32, f32); 5] = [
+    let cases: [([f32; 2], Option<f32>, f32, f32); 6] = [
         ([1500.0, 950.0], Some(320.0), 424.0, 471.0),
         ([1366.0, 768.0], Some(280.0), 336.0, 377.0),
+        ([1262.0, 768.0], Some(280.0), 336.0, 377.0),
         ([1261.0, 768.0], None, 336.0, 377.0),
         ([911.0, 512.0], None, 204.0, 253.0),
         ([880.0, 420.0], None, 160.0, 205.0),
@@ -4182,6 +4182,10 @@ fn the_frame_follows_the_window() {
         assert_eq!(r.title.height(), 30.0);
         assert_eq!(r.legend.height(), 30.0);
         assert!(r.profile.height() > 100.0 && r.profile.width() >= if column.is_some() { 640.0 } else { 500.0 }, "{:?} at {w}", r.profile);
+        // The profile and the column share the sheet's width, the rule in the column.
+        if let Some(c) = r.report {
+            assert_eq!(r.profile.width() + c.width(), r.sheet.width(), "at {w}");
+        }
         // Folded, Report and Points are tabs of the title row.
         let tabs = rects_of(&h, "Report").into_iter().filter(|t| r.title.contains(t.center())).count();
         assert_eq!(tabs, usize::from(column.is_none()), "the folded tabs at {w}");
@@ -4259,6 +4263,36 @@ fn the_convergence_chart_stays_in_the_report_after_a_fit() {
             h.run_steps(12);
         }
         assert!(seen.height() >= 88.0 && area.contains_rect(seen), "{seen:?} in {area:?} at {w}");
+        // Scrolling the report past the chart did not zoom it: it still
+        // follows its data. A turn of the wheel on it scrolls the report.
+        assert!(h.state().loss.view.follow, "the chart was zoomed as it passed under the pointer at {w}");
+        let wheel = |h: &mut Harness<'static, App>, at: egui::Pos2, modifiers: egui::Modifiers| {
+            h.input_mut().events.push(egui::Event::PointerMoved(at));
+            h.input_mut().events.push(egui::Event::ModifiersChanged(modifiers));
+            h.run_steps(1);
+            h.input_mut().events.push(egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Line,
+                delta: egui::vec2(0.0, 1.0),
+                modifiers,
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Wheel,
+            });
+            h.run_steps(12);
+            h.input_mut().events.push(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
+            h.run_steps(1);
+        };
+        wheel(&mut h, seen.center(), egui::Modifiers::NONE);
+        assert!(h.state().loss.view.follow, "the plain wheel is the report's at {w}");
+        // Ctrl+wheel zooms the chart.
+        let chart = h.state().convergence_seen.unwrap();
+        wheel(&mut h, chart.center(), egui::Modifiers::COMMAND);
+        assert!(!h.state().loss.view.follow, "Ctrl+wheel zooms the chart at {w}");
+        // In the column the header (the run and its verdict) stays pinned
+        // over the groups that scrolled.
+        if let Some(column) = r.report {
+            let title = rects_of(&h, "Run 1").into_iter().find(|t| column.contains(t.center()));
+            assert!(title.is_some_and(|t| t.top() < column.top() + 30.0 + 2.0 * crate::theme::size::INSET), "{title:?} in {column:?}");
+        }
         shot(&mut h, &format!("f_convergence_{w}"));
     }
 }
@@ -4267,18 +4301,39 @@ fn the_convergence_chart_stays_in_the_report_after_a_fit() {
 /// directly above it, every control ending on one right edge.
 #[test]
 fn fit_spline_is_the_last_control_under_live_preview() {
+    use egui::accesskit::Role;
     use egui_kittest::kittest::Queryable;
+    // While the form scrolls (911 x 512) its scroll bar stays in the
+    // column's inset: the form's widest controls still end where Live
+    // preview and Fit spline do.
+    for (w, ht) in [(1500.0, 950.0), (911.0, 512.0)] {
+        let mut h = harness_of(w, ht);
+        h.state_mut().new_naca_airfoil("2412", 41, true);
+        h.run_steps(3);
+        let side = h.state().sidebar_rect;
+        let fit = h.get_by_label("Fit spline").rect();
+        let live = h.get_by_role_and_label(Role::ComboBox, "Live preview").rect();
+        assert!((fit.right() - live.right()).abs() < 0.5, "one right edge at {w}: {fit:?} {live:?}");
+        let form = side.with_min_y(side.top() + crate::theme::size::BAR_HEIGHT).with_max_y(live.top() - 30.0);
+        // (Sweep icons stand in the trailing slot, right of that edge.)
+        let right = [Role::ComboBox, Role::TextInput, Role::Button, Role::RadioButton]
+            .into_iter()
+            .flat_map(|role| h.query_all_by_role(role).map(|n| n.rect()).collect::<Vec<_>>())
+            .filter(|r| form.contains(r.center()) && r.right() <= live.right() + 0.5)
+            .map(|r| r.right())
+            .fold(0.0, f32::max);
+        assert!((right - live.right()).abs() < 0.5, "the form's controls end at {right}, Live preview at {} at {w}", live.right());
+    }
     let mut h = harness();
     h.state_mut().new_naca_airfoil("2412", 41, true);
     h.run_steps(3);
     let side = h.state().sidebar_rect;
     let fit = h.get_by_label("Fit spline").rect();
-    let live = h.get_by_role_and_label(egui::accesskit::Role::ComboBox, "Live preview").rect();
+    let live = h.get_by_role_and_label(Role::ComboBox, "Live preview").rect();
     assert!(side.contains_rect(fit) && side.contains_rect(live));
     assert!((fit.top() - live.bottom() - crate::theme::size::LABEL_GAP).abs() <= crate::theme::size::LABEL_GAP, "{live:?} right above {fit:?}");
     assert!((fit.right() - live.right()).abs() < 0.5, "one right edge: {fit:?} {live:?}");
     // Nothing that takes a click below it in the column.
-    use egui::accesskit::Role;
     let below = [Role::Button, Role::ComboBox, Role::CheckBox, Role::TextInput]
         .into_iter()
         .flat_map(|role| h.query_all_by_role(role).map(|n| n.rect()).collect::<Vec<_>>())
@@ -4315,6 +4370,17 @@ fn the_rule_between_sheet_and_log_is_dragged() {
     double_click_at(&mut h, x, rule.center().y);
     h.run_steps(3);
     assert_eq!(h.state().regions.log.unwrap().height(), log, "the default again");
+    // Dragged down past the window's edge, the log keeps its least height,
+    // and that is what is remembered.
+    let rule = h.state().regions.rule.unwrap();
+    drag(&mut h, egui::pos2(x, rule.center().y), egui::pos2(x, 2000.0));
+    h.run_steps(2);
+    let least = crate::theme::size::LOG_FIXED + crate::theme::size::ROW_HEIGHT;
+    assert_eq!(h.state().regions.log.unwrap().height(), least);
+    assert_eq!(h.state().store.float("panels/log_height", 0.0) as f32, least, "kept as the least, not past the window");
+    let rule = h.state().regions.rule.unwrap();
+    double_click_at(&mut h, x, rule.center().y);
+    h.run_steps(3);
     // Dragged up past the sheet's minimum, the sheet folds to its title row.
     let rule = h.state().regions.rule.unwrap();
     drag(&mut h, egui::pos2(x, rule.center().y), egui::pos2(x, 60.0));
@@ -4330,6 +4396,251 @@ fn the_rule_between_sheet_and_log_is_dragged() {
     h.get_by_label("Show the project explorer").click();
     h.run_steps(2);
     assert_eq!(h.state().regions.log.unwrap().height(), log);
+}
+
+/// A report column dragged wide narrows in a smaller window before it
+/// folds: it folds only where the default width does not fit either.
+#[test]
+fn a_wide_report_column_narrows_before_it_folds() {
+    let mut h = harness_of(1500.0, 950.0);
+    h.state_mut().new_naca_airfoil("2412", 41, true);
+    h.state_mut().report_width = Some(480.0);
+    h.run_steps(3);
+    assert_eq!(h.state().regions.report.map(|c| c.width()), Some(480.0));
+    // 1366: a sheet of 1024 leaves 384 beside a profile of 640.
+    h.set_size(egui::vec2(1366.0, 768.0));
+    h.run_steps(3);
+    let r = h.state().regions;
+    assert_eq!(r.report.map(|c| c.width()), Some(r.sheet.width() - 640.0));
+    assert_eq!(r.profile.width(), 640.0);
+    // Below 1262 it folds, as the default would.
+    h.set_size(egui::vec2(1261.0, 768.0));
+    h.run_steps(3);
+    assert!(h.state().regions.report.is_none());
+    // A column narrowed to 240 shows where 240 leaves the profile 640.
+    h.state_mut().report_width = Some(240.0);
+    h.run_steps(3);
+    assert_eq!(h.state().regions.report.map(|c| c.width()), Some(240.0));
+}
+
+/// The folded title row keeps its tabs whole and clear of the Export icon,
+/// whatever the airfoil is called: the run drops first, then the verdict
+/// keeps its lamp and first word, then the name is cut short (section 7.2).
+#[test]
+fn the_folded_title_row_drops_by_priority() {
+    use egui_kittest::kittest::Queryable;
+    for (w, ht) in [(911.0, 512.0), (880.0, 420.0)] {
+        let mut h = harness_of(w, ht);
+        // Few points: the search ends on as many control points as they
+        // allow, and misses its tolerance.
+        h.state_mut().new_naca_airfoil("2412", 12, true);
+        h.run_steps(2);
+        {
+            let app = h.state_mut();
+            app.settings.tolerance_goal = true;
+            app.settings.auto_tolerance = false;
+            app.settings.tolerance = 1e-9;
+        }
+        h.run_steps(2);
+        h.state_mut().on_fit();
+        finish(&mut h);
+        h.state_mut().airfoil.as_mut().unwrap().filename = "naca4415_modified_smoothed_v2_final_for_the_wind_tunnel".into();
+        h.run_steps(4);
+        assert_eq!(h.state().verdict().and_then(|v| v.lamp), Some(crate::theme::Glyph::LampMissed));
+        let r = h.state().regions;
+        assert!(r.report.is_none(), "folded at {w}");
+        let export = h.get_by_label("Export").rect();
+        for tab in crate::sheet::SHEET_TABS {
+            let t = rects_of(&h, tab).into_iter().find(|t| (t.center().y - r.title.center().y).abs() < 15.0).unwrap_or_else(|| panic!("{tab} at {w}"));
+            assert!(r.title.contains_rect(t), "{tab} {t:?} in the title row {:?} at {w}", r.title);
+            assert!(t.right() <= export.left(), "{tab} {t:?} clear of Export {export:?} at {w}");
+        }
+        // The verdict keeps at least its lamp and first word; the run made room.
+        assert!(h.query_by_label("Missed").is_some() || h.query_by_label_contains("Missed 1e-09").is_some(), "at {w}");
+        assert!(h.query_by_label_contains("of search 1").is_none(), "the run dropped first at {w}");
+        shot(&mut h, &format!("f_title_drops_{w}"));
+        // Its tabs work: Points shows the tables.
+        let points = rects_of(&h, "Points").into_iter().find(|t| r.title.contains_rect(*t)).unwrap();
+        click_at(&mut h, points.center().x, points.center().y);
+        h.run_steps(2);
+        assert_eq!(h.state().sheet_tab, 2);
+    }
+}
+
+/// Where the legend strip's toggles do not fit, the wheel scrolls it
+/// sideways, so every toggle and its settings can be reached: the
+/// Deviation popover too.
+#[test]
+fn every_toggle_of_a_narrow_legend_strip_is_reachable() {
+    for (w, ht) in [(911.0, 512.0), (880.0, 420.0)] {
+        let mut h = harness_of(w, ht);
+        h.state_mut().new_naca_airfoil("2412", 41, true);
+        h.run_steps(3);
+        let strip = h.state().regions.legend;
+        let mut seen = None;
+        for _ in 0..30 {
+            seen = rects_of(&h, "Deviation settings").into_iter().find(|r| strip.contains_rect(*r));
+            if seen.is_some() {
+                break;
+            }
+            h.input_mut().events.push(egui::Event::PointerMoved(strip.center()));
+            h.run_steps(1);
+            h.input_mut().events.push(egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Line,
+                delta: egui::vec2(0.0, -1.0),
+                modifiers: Default::default(),
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Wheel,
+            });
+            h.run_steps(12);
+        }
+        let at = seen.unwrap_or_else(|| panic!("the Deviation chevron scrolls into the strip at {w}"));
+        click_at(&mut h, at.center().x, at.center().y);
+        h.run_steps(3);
+        assert!(crate::dialogs::settings_open(&h.ctx, "deviation_settings"), "the Deviation popover opens at {w}");
+        shot(&mut h, &format!("f_legend_scrolled_{w}"));
+    }
+}
+
+/// View > Fit report (Ctrl+R) shows the report column, or picks the folded
+/// sheet's Report tab; without a fit too, where the report says how to make
+/// one. Where the column shows, the folded sheet keeps the profile, so a
+/// narrower window still shows the profile.
+#[test]
+fn fit_report_shows_the_column_or_the_tab() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = harness_of(911.0, 512.0);
+    h.state_mut().new_naca_airfoil("2412", 41, true);
+    h.run_steps(3);
+    key(&mut h, egui::Key::R, egui::Modifiers::COMMAND);
+    h.run_steps(2);
+    assert_eq!(h.state().sheet_tab, 1, "no fit, folded: the Report tab");
+    assert!(h.query_by_label_contains("The report of the shown fit appears here").is_some());
+    h.state_mut().set_sheet_tab(0);
+    h.set_size(egui::vec2(1500.0, 950.0));
+    h.run_steps(3);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    key(&mut h, egui::Key::R, egui::Modifiers::COMMAND);
+    h.run_steps(2);
+    assert!(h.state().regions.report.is_some());
+    assert_eq!(h.state().sheet_tab, 0, "the column shows: the folded sheet keeps the profile");
+    h.set_size(egui::vec2(911.0, 512.0));
+    h.run_steps(3);
+    assert!(h.state().regions.report.is_none() && h.state().regions.profile.height() > 100.0, "the profile at 911");
+}
+
+/// The keys act on the selected runs in every view of the log: Delete asks
+/// to delete them and Ctrl+C copies them, in the Chart view too, where the
+/// runs table is not drawn.
+#[test]
+fn the_run_keys_work_in_every_log_view() {
+    use crate::dialogs::Dialog;
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 41, true);
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    h.run_steps(3);
+    let cell = run_cell(&h, "1").expect("run 1 in the Run column");
+    click_at(&mut h, cell.center().x, cell.center().y);
+    h.run_steps(2);
+    assert_eq!(h.state().projects.selected.len(), 1);
+    // The log keeps the keys from view to view: Ctrl+C copies the run.
+    for view in [0, 1, 2] {
+        h.state_mut().set_log_view(view);
+        h.run_steps(3);
+        h.input_mut().events.push(egui::Event::Copy);
+        h.step();
+        let copied: Vec<String> = h
+            .output()
+            .platform_output
+            .commands
+            .iter()
+            .filter_map(|c| match c {
+                egui::OutputCommand::CopyText(text) => Some(text.clone()),
+                _ => None,
+            })
+            .collect();
+        h.run_steps(2);
+        assert!(copied.iter().any(|t| t.starts_with("Run\t") && t.lines().count() == 2), "Ctrl+C in view {view}: {copied:?}");
+    }
+    // Delete asks first (its dialog then has the keys).
+    for view in [0, 1, 2] {
+        h.state_mut().set_log_view(view);
+        h.run_steps(3);
+        key(&mut h, egui::Key::Delete, egui::Modifiers::NONE);
+        h.run_steps(2);
+        assert!(matches!(h.state().dialog, Some(Dialog::Confirm(_))), "Delete in view {view}");
+        h.state_mut().dialog = None;
+        h.run_steps(2);
+    }
+}
+
+/// The report's Deviation group: the tolerance "2e-06, met" from the
+/// deviation itself (a cancelled fit's last step may meet it), and the
+/// rounding of the data marked when the tolerance is below it. An older
+/// project's run shown again gets its worst point measured, so the verdict
+/// says where it is.
+#[test]
+fn the_report_says_what_the_tolerance_and_rounding_mean() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 41, true);
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    h.state_mut().on_report();
+    h.run_steps(3);
+    let floor = h.state().fit.as_ref().unwrap().report.as_ref().unwrap().precision_floor.unwrap();
+    let decimals = h.state().airfoil.as_ref().unwrap().precision;
+    let rounding = format!("{}, {decimals} decimals", spline_fitter::formatting::format_error(floor));
+    assert!(h.query_by_label(&rounding).is_some(), "{rounding}");
+    // A tolerance below the rounding.
+    let below = floor / 10.0;
+    h.state_mut().fit.as_mut().unwrap().report.as_mut().unwrap().tolerance = Some(below);
+    h.run_steps(3);
+    let short = spline_fitter::formatting::number(below, ".3g");
+    assert!(h.query_by_label(&format!("the tolerance {short} is below it")).is_some(), "the rounding is marked");
+    assert!(h.query_by_label(&format!("{short}, not met")).is_some());
+    // Cancelled, but within its tolerance: met.
+    {
+        let fit = h.state_mut().fit.as_mut().unwrap();
+        fit.cancelled = true;
+        fit.report.as_mut().unwrap().tolerance = Some(0.1);
+    }
+    h.run_steps(3);
+    assert_eq!(h.state().verdict().map(|v| v.short), Some("Cancelled".to_string()));
+    assert!(h.query_by_label("0.1, met").is_some());
+    // A report stored before the worst point was measured.
+    {
+        let fit = h.state_mut().fit.as_mut().unwrap();
+        fit.cancelled = false;
+        let report = fit.report.as_mut().unwrap();
+        report.tolerance = None;
+        report.worst_point = None;
+    }
+    h.run_steps(3);
+    let full = h.state().verdict().unwrap().full;
+    assert!(full.contains(" at x ") || full.contains(" at the nose"), "{full}");
+    // The junctions say where they are.
+    h.state_mut().store.set_bool("report/open/Junctions", true);
+    h.run_steps(3);
+    assert!(h.query_by_label_contains("Junction at the nose").is_some());
+}
+
+/// In a page narrower than the report's label column (the browser has no
+/// least window) the report still draws.
+#[test]
+fn a_very_narrow_page_draws_the_report() {
+    let mut h = harness_of(300.0, 200.0);
+    h.state_mut().new_naca_airfoil("2412", 41, true);
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    h.state_mut().set_sheet_tab(1);
+    h.run_steps(3);
+    assert_eq!(h.state().sheet_tab, 1);
 }
 
 /// The window at the sizes of the design, for screenshots to put beside its

@@ -19,8 +19,13 @@ pub struct Regions {
     pub title: Rect,
     pub profile: Rect,
     pub legend: Rect,
-    /// The report column; none while it is folded into the title row.
+    /// The report column, the 1-point rule at its left included; none
+    /// while it is folded into the title row or hidden.
     pub report: Option<Rect>,
+    /// Whether the report column has room beside the profile (shown or
+    /// hidden by the user): View > Fit report picks the sheet's Report tab
+    /// only where it has not.
+    pub column_fits: bool,
     /// The log; none while it is hidden.
     pub log: Option<Rect>,
     /// The rule between the sheet and the log.
@@ -30,18 +35,38 @@ pub struct Regions {
 impl Default for Regions {
     fn default() -> Self {
         let none = Rect::NOTHING;
-        Regions { body: none, sheet: none, title: none, profile: none, legend: none, report: None, log: None, rule: None }
+        Regions {
+            body: none,
+            sheet: none,
+            title: none,
+            profile: none,
+            legend: none,
+            report: None,
+            column_fits: false,
+            log: None,
+            rule: None,
+        }
     }
 }
 
 /// The tabs of the sheet's title row while the report column is folded.
 pub const SHEET_TABS: [&str; 3] = ["Profile", "Report", "Points"];
 
+/// The verdict's lamp glyph in the title row.
+const LAMP: f32 = 10.0;
+
 /// The log's height by default for a body this tall: about 48 % of it, in
 /// whole rows.
 pub fn default_log_height(body: f32) -> f32 {
     let rows = ((size::LOG_SHARE * body - size::LOG_FIXED) / size::ROW_HEIGHT).floor().max(1.0);
     size::LOG_FIXED + rows * size::ROW_HEIGHT
+}
+
+/// The least and the most height of the log in a body this tall while the
+/// sheet is not folded: one row, and what leaves the sheet its minimum.
+fn log_range(body: f32) -> (f32, f32) {
+    let least = size::LOG_FIXED + size::ROW_HEIGHT;
+    (least, (body - size::SHEET_MIN_HEIGHT - 1.0).max(least))
 }
 
 /// The display toggles of the legend strip.
@@ -97,7 +122,10 @@ impl App {
                     if let Some(at) = response.interact_pointer_pos() {
                         let sheet = at.y - body.top();
                         self.sheet_folded = sheet < size::SHEET_MIN_HEIGHT;
-                        self.log_height = Some(body.bottom() - at.y);
+                        // Kept within what the log can be, so a drag past
+                        // the window's edge is remembered as the least.
+                        let (least, most) = log_range(body.height());
+                        self.log_height = Some((body.bottom() - at.y).clamp(least, most));
                     }
                 } else if response.drag_stopped() {
                     if let Some(h) = self.log_height {
@@ -118,11 +146,10 @@ impl App {
     /// drag or its default, whole rows, never past the sheet's minimum
     /// (unless the sheet was folded to its title row).
     fn split(&self, body: Rect) -> (Rect, Rect, Rect) {
-        let least = size::LOG_FIXED + size::ROW_HEIGHT;
         let log = if self.sheet_folded {
             body.height() - size::BAR_HEIGHT - 1.0
         } else {
-            let most = (body.height() - size::SHEET_MIN_HEIGHT - 1.0).max(least);
+            let (least, most) = log_range(body.height());
             self.log_height.unwrap_or_else(|| default_log_height(body.height())).clamp(least, most)
         };
         let log = log.min(body.height() - size::BAR_HEIGHT - 1.0).max(0.0);
@@ -132,11 +159,19 @@ impl App {
         (sheet, rule, log)
     }
 
-    /// The width of the report column in a window this wide: the user's,
-    /// else 280, or 320 in windows of 1440 and more.
-    pub fn report_width(&self, window: f32) -> f32 {
+    /// The report column's width in a sheet `sheet` wide, in a window
+    /// `window` wide; none where it does not fit. Its default is 280, or
+    /// 320 in windows of 1440 and more. It shows while the smaller of the
+    /// user's width and the default leaves the profile 640 (section 5: a
+    /// window of 1262 at the least settings column), and then has the
+    /// user's width as far as the profile keeps its 640: a column dragged
+    /// wide narrows in a smaller window before it folds. The 1-point rule at
+    /// its left is part of it.
+    pub fn report_column_width(&self, sheet: f32, window: f32) -> Option<f32> {
         let default = if window >= size::REPORT_WIDE_WINDOW { size::REPORT_WIDE } else { size::REPORT_NARROW };
-        self.report_width.unwrap_or(default).clamp(size::REPORT_MIN, size::REPORT_MAX)
+        let wanted = self.report_width.unwrap_or(default).clamp(size::REPORT_MIN, size::REPORT_MAX);
+        let room = sheet - size::PROFILE_MIN_WIDTH;
+        (room >= wanted.min(default)).then(|| wanted.min(room))
     }
 
     /// The sheet in `rect`: the report column at its right when it leaves
@@ -144,20 +179,21 @@ impl App {
     fn sheet(&mut self, ui: &mut Ui, rect: Rect, window: f32, regions: &mut Regions) {
         let p = self.palette.clone();
         regions.sheet = rect;
-        let width = self.report_width(window);
-        let column = self.report_column && rect.width() - width - 1.0 >= size::PROFILE_MIN_WIDTH;
-        let left = if column {
+        let fits = self.report_column_width(rect.width(), window);
+        regions.column_fits = fits.is_some();
+        let column = fits.filter(|_| self.report_column);
+        let left = if let Some(width) = column {
             let report = Rect::from_min_max(egui::pos2(rect.right() - width, rect.top()), rect.max);
-            let line = Rect::from_min_max(egui::pos2(report.left() - 1.0, rect.top()), egui::pos2(report.left(), rect.bottom()));
+            let line = Rect::from_min_max(report.min, egui::pos2(report.left() + 1.0, rect.bottom()));
             regions.report = Some(report);
-            self.report_side(ui, report);
+            self.report_side(ui, report.with_min_x(line.right()));
             let response = widgets::drag_rule(ui, &p, egui::Id::unique("report_rule"), line);
             if response.double_clicked() {
                 self.report_width = None;
                 self.store.set_float("panels/report_width", -1.0);
             } else if response.dragged() {
                 if let Some(at) = response.interact_pointer_pos() {
-                    let most = (rect.width() - 1.0 - size::PROFILE_MIN_WIDTH).min(size::REPORT_MAX);
+                    let most = (rect.width() - size::PROFILE_MIN_WIDTH).min(size::REPORT_MAX);
                     self.report_width = Some((rect.right() - at.x).clamp(size::REPORT_MIN, most.max(size::REPORT_MIN)));
                 }
             } else if response.drag_stopped() {
@@ -165,20 +201,20 @@ impl App {
                     self.store.set_float("panels/report_width", f64::from(w));
                 }
             }
-            Rect::from_min_max(rect.min, egui::pos2(line.left(), rect.bottom()))
+            Rect::from_min_max(rect.min, egui::pos2(report.left(), rect.bottom()))
         } else {
             rect
         };
         let title = Rect::from_min_size(left.min, egui::vec2(left.width(), size::BAR_HEIGHT.min(left.height())));
         regions.title = title;
-        self.title_row(ui, title, !column, rect.width() >= width + 1.0 + size::PROFILE_MIN_WIDTH);
+        self.title_row(ui, title, column.is_none(), fits.is_some());
         ui.painter().hline(title.x_range(), title.bottom() - 0.5, egui::Stroke::new(1.0, p.rule));
         let below = Rect::from_min_max(egui::pos2(left.left(), title.bottom()), left.max);
         if below.height() < 1.0 {
             return;
         }
         // Folded, the title row's tabs choose what the sheet shows.
-        if !column && self.sheet_tab != 0 {
+        if column.is_none() && self.sheet_tab != 0 {
             self.report_tab_content(ui, below);
             return;
         }
@@ -229,35 +265,68 @@ impl App {
             self.export_menu(ui);
             ui.min_rect().width()
         });
-        let used = right.inner + size::LABEL_GAP;
-        let room = (rect.width() - 2.0 * size::INSET - used).max(0.0);
+        let gap = size::LABEL_GAP;
+        let room = (rect.width() - 2.0 * size::INSET - right.inner - gap).max(0.0);
         let mut left = row.new_child(
             egui::UiBuilder::new()
                 .max_rect(Rect::from_min_size(row.max_rect().min, egui::vec2(room, row.max_rect().height())))
                 .layout(Layout::left_to_right(Align::Center)),
         );
-        left.spacing_mut().item_spacing.x = size::LABEL_GAP;
+        left.spacing_mut().item_spacing.x = gap;
         let name = match &self.airfoil {
             Some(a) => a.display_name().to_string(),
             None => "No airfoil".to_string(),
         };
-        left.add(egui::Label::new(RichText::new(name).font(crate::fonts::bold_id(typeface::TITLE)).color(p.ink)).truncate());
+        let title_font = crate::fonts::bold_id(typeface::TITLE);
+        let base = egui::FontId::proportional(typeface::BASE);
         let run = self.run_words();
-        if !run.is_empty() {
+        // Folded, the tabs keep their room and the verdict joins the run.
+        // Where the row is still too narrow the run drops first, then the
+        // verdict keeps only its lamp and first word, and only then is the
+        // name cut short (section 7.2).
+        let verdict = if folded {
+            // An older project's run gets its worst point measured here too.
+            self.ensure_report_panel();
+            self.verdict()
+        } else {
+            None
+        };
+        let tabs = if folded { widgets::caption_tabs_width(&left, &SHEET_TABS) + gap } else { 0.0 };
+        let texts = (room - tabs).max(0.0);
+        let width = |text: &str, font: &egui::FontId| if text.is_empty() { 0.0 } else { crate::fonts::layout_width(&left, text, font) + gap };
+        let name_width = crate::fonts::layout_width(&left, &name, &title_font);
+        let run_width = width(&run, &base);
+        let lamp = verdict.as_ref().and_then(|v| v.lamp).map_or(0.0, |_| LAMP + size::CONTROL_GAP);
+        let short = verdict.as_ref().map(|v| v.short.clone()).unwrap_or_default();
+        let first = short.split_whitespace().next().unwrap_or_default().to_string();
+        let (show_run, short) = if name_width + run_width + lamp + width(&short, &base) <= texts {
+            (true, short)
+        } else if name_width + lamp + width(&short, &base) <= texts {
+            (false, short)
+        } else {
+            (false, first)
+        };
+        let verdict_width = verdict.as_ref().map_or(0.0, |_| lamp + width(&short, &base));
+        let name_room = (texts - verdict_width - if show_run { run_width } else { 0.0 }).max(0.0);
+        left.scope(|ui| {
+            ui.set_max_width(name_room);
+            ui.add(egui::Label::new(RichText::new(name).font(title_font).color(p.ink)).truncate());
+        });
+        if show_run && !run.is_empty() {
             left.add(egui::Label::new(RichText::new(run).color(p.pencil)).truncate());
         }
         if !folded {
             return;
         }
-        if let Some(v) = self.verdict() {
+        if let Some(v) = verdict {
             let shown = left.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = size::CONTROL_GAP;
                 if let Some(lamp) = v.lamp {
-                    let (r, _) = ui.allocate_exact_size(egui::vec2(10.0, size::CONTROL_HEIGHT), Sense::hover());
+                    let (r, _) = ui.allocate_exact_size(egui::vec2(LAMP, size::CONTROL_HEIGHT), Sense::hover());
                     let color = if lamp == Glyph::LampCancelled { p.pencil } else { p.alert };
-                    lamp.paint(ui.painter(), r.center(), 10.0, color);
+                    lamp.paint(ui.painter(), r.center(), LAMP, color);
                 }
-                ui.add(egui::Label::new(RichText::new(&v.short).color(p.ink)).truncate());
+                ui.add(egui::Label::new(RichText::new(&short).color(p.ink)).truncate());
             });
             shown.response.on_hover_text(&v.full);
         }
@@ -320,17 +389,47 @@ impl App {
     }
 
     /// The legend strip: the plot's toggles in one row; where they do not
-    /// fit, the row scrolls sideways.
+    /// fit, the row scrolls sideways, with the wheel too, and a thin bar
+    /// along its bottom edge says there is more.
     fn legend_strip(&mut self, ui: &mut Ui, rect: Rect) {
         let p = self.palette.clone();
         ui.painter().rect_filled(rect.with_min_y(rect.top() + 1.0), 0.0, p.frame);
         let inner = rect.shrink2(egui::vec2(size::CONTROL_GAP, 0.0)).with_min_y(rect.top() + 1.0);
         let mut strip = ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(Layout::left_to_right(Align::Center)));
         strip.set_clip_rect(inner.intersect(ui.clip_rect()));
+        // The strip only scrolls sideways: the wheel's turn does that.
+        if strip.rect_contains_pointer(inner) {
+            strip.input_mut(|i| {
+                if i.smooth_scroll_delta.x == 0.0 {
+                    i.smooth_scroll_delta = egui::vec2(i.smooth_scroll_delta.y, 0.0);
+                }
+            });
+        }
+        // The bar floats in the 2 points under the toggles, always drawn
+        // while the strip overflows, and widens under the pointer to be
+        // dragged. Its colours are the scroll thumb's; the toggles keep
+        // their own.
+        let visuals = strip.visuals().clone();
+        crate::theme::scroll_handles(&mut strip, &p);
+        strip.visuals_mut().extreme_bg_color = p.frame;
+        strip.spacing_mut().scroll = egui::style::ScrollStyle {
+            floating: true,
+            floating_width: 2.0,
+            floating_allocated_width: 0.0,
+            bar_outer_margin: 0.0,
+            dormant_background_opacity: 0.0,
+            active_background_opacity: 0.0,
+            interact_background_opacity: 1.0,
+            dormant_handle_opacity: 1.0,
+            active_handle_opacity: 1.0,
+            interact_handle_opacity: 1.0,
+            ..strip.spacing().scroll
+        };
         egui::ScrollArea::horizontal()
             .id_salt("legend_strip")
-            .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+            .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
             .show(&mut strip, |ui| {
+                *ui.visuals_mut() = visuals;
                 ui.set_min_height(inner.height());
                 ui.horizontal_centered(|ui| {
                     ui.spacing_mut().item_spacing.x = size::CONTROL_GAP;

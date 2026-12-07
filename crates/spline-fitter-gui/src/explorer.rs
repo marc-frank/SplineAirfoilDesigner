@@ -394,11 +394,11 @@ enum RowKind {
     InSearch,
 }
 
-/// What the empty run table says.
 /// The least width the log's filter keeps: room for a comparison and a
 /// word. The project name, then the view's segments, give way to it.
 const LOG_FILTER_MIN: f32 = 240.0;
 
+/// What the empty run table says.
 pub const EMPTY_TABLE_HINT: &str = "Every fit is kept here as a run, to compare, reload and save as a project";
 
 impl Default for ExplorerState {
@@ -1205,6 +1205,7 @@ impl App {
         let below = below.with_min_y(below.top() + 1.0);
         if self.explorer.chart {
             self.log_chart(ui, below);
+            self.run_keys(ui);
             return;
         }
         self.explorer.table_rect = below;
@@ -1213,6 +1214,7 @@ impl App {
         inside.set_clip_rect(below.intersect(ui.clip_rect()));
         let pivoted = self.explorer.pivot;
         self.run_grid(&mut inside, pivoted);
+        self.run_keys(ui);
         // No runs yet: what will be here, where the cells will be (beside
         // the row names, below the header).
         if self.projects.runs().is_empty() {
@@ -1332,7 +1334,11 @@ impl App {
         }
         let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(plot).layout(Layout::top_down(Align::Min)));
         inside.set_clip_rect(plot.intersect(ui.clip_rect()));
-        if let Some(i) = self.comparison.show(&mut inside, &p, self.zoom_ms) {
+        let clicked = self.comparison.show(&mut inside, &p, self.zoom_ms);
+        // A run picked in the chart gives the log the keys, as one clicked
+        // in the table does (Ctrl+C copies the selected runs).
+        table_focus_target(&inside, clicked.is_some());
+        if let Some(i) = clicked {
             self.click_plotted_run(i);
         }
     }
@@ -1692,24 +1698,6 @@ impl App {
         let viewport = egui::Rect::from_min_max(body.min, (body.max - tracks).max(body.min));
         let page = (viewport.height() / ROW_HEIGHT).floor().max(1.0) as usize;
         let reveal = self.table_keys(ui, order, pivoted, if pivoted { 1 } else { page }).or_else(|| self.take_reveal(order));
-        let delete = ui.input(|i| i.key_pressed(egui::Key::Delete));
-        // Ctrl+C copies the selected runs while the table has the keys: the
-        // heads of the columns in the order shown, then a line a run, tab
-        // separated, so they paste into a spreadsheet as cells.
-        let copy = ui.memory(|m| m.has_focus(table_focus())) && ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Copy)));
-        if copy {
-            let picked: Vec<String> = rows
-                .iter()
-                .filter(|(id, _)| self.projects.selected.contains(id))
-                .map(|(_, cells)| columns.iter().map(|&c| cells[c].1.as_str()).collect::<Vec<_>>().join("\t"))
-                .collect();
-            if !picked.is_empty() {
-                let heads = columns.iter().map(|&c| COLUMNS[c].name).collect::<Vec<_>>().join("\t");
-                ui.ctx().copy_text(format!("{heads}\n{}\n", picked.join("\n")));
-                self.status = format!("Copied {} run{}", picked.len(), if picked.len() == 1 { "" } else { "s" });
-                self.status_failed = false;
-            }
-        }
         let mut clicked: Option<(Row, egui::Modifiers)> = None;
         let mut double: Option<Row> = None;
         let mut toggle: Option<(u32, bool)> = None;
@@ -1872,8 +1860,38 @@ impl App {
                 self.load_settings(row);
             }
         }
-        if delete && !self.projects.selected.is_empty() && !ui.ctx().egui_wants_keyboard_input() {
+    }
+
+    /// The keys on the selected runs, in every view of the log (the table,
+    /// the pivot and the chart): Delete asks to delete them, and Ctrl+C,
+    /// while the log has the keys (a run was clicked in it), copies them:
+    /// the heads of the columns in the order shown, then a line a run, tab
+    /// separated, so they paste into a spreadsheet as cells.
+    fn run_keys(&mut self, ui: &Ui) {
+        // Delete is the log's while nothing else has the keys (a field
+        // would take it to delete a character).
+        let free = ui.memory(|m| m.focused().is_none_or(|id| id == table_focus()));
+        let delete = ui.input(|i| i.key_pressed(egui::Key::Delete));
+        if delete && free && !self.projects.selected.is_empty() {
             self.confirm_delete_runs();
+        }
+        let copy = ui.memory(|m| m.has_focus(table_focus())) && ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Copy)));
+        if !copy {
+            return;
+        }
+        let table = self.table();
+        let columns = &self.explorer.order;
+        let picked: Vec<String> = table
+            .rows
+            .iter()
+            .filter(|(id, _)| self.projects.selected.contains(id))
+            .map(|(_, cells)| columns.iter().map(|&c| cells[c].1.as_str()).collect::<Vec<_>>().join("\t"))
+            .collect();
+        if !picked.is_empty() {
+            let heads = columns.iter().map(|&c| COLUMNS[c].name).collect::<Vec<_>>().join("\t");
+            ui.ctx().copy_text(format!("{heads}\n{}\n", picked.join("\n")));
+            self.status = format!("Copied {} run{}", picked.len(), if picked.len() == 1 { "" } else { "s" });
+            self.status_failed = false;
         }
     }
 

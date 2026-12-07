@@ -28,6 +28,13 @@ pub fn caption_tabs(ui: &mut Ui, p: &Palette, current: &mut usize, names: &[&str
     ui.scope(|ui| caption_tab_row(ui, p, current, names)).inner
 }
 
+/// The width [`caption_tabs`] take for `names`.
+pub fn caption_tabs_width(ui: &Ui, names: &[&str]) -> f32 {
+    let font = FontId::proportional(typeface::BASE);
+    let words: f32 = names.iter().map(|name| crate::fonts::layout_width(ui, name, &font)).sum();
+    words + size::WIDE_GAP * names.len().saturating_sub(1) as f32
+}
+
 fn caption_tab_row(ui: &mut Ui, p: &Palette, current: &mut usize, names: &[&str]) -> bool {
     let mut changed = false;
     ui.spacing_mut().item_spacing.x = size::WIDE_GAP;

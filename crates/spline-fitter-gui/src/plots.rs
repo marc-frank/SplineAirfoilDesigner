@@ -47,6 +47,9 @@ pub struct View {
     /// Width of the left axis's labels and height of the bottom axis's.
     left_text: f32,
     bottom_text: f32,
+    /// The plot sits in a page that scrolls (the report's charts): the
+    /// wheel scrolls the page, and zooms the plot only with Ctrl (Cmd).
+    pub in_page: bool,
 }
 
 impl Default for View {
@@ -62,6 +65,7 @@ impl Default for View {
             shown: None,
             left_text: 30.0,
             bottom_text: 18.0,
+            in_page: false,
         }
     }
 }
@@ -70,7 +74,7 @@ impl View {
     /// Back to following its data; the axes keep the room their labels
     /// took (pyqtgraph's axes outlive a cleared plot).
     pub fn reset(&mut self) {
-        *self = View { left_text: self.left_text, bottom_text: self.bottom_text, ..View::default() };
+        *self = View { left_text: self.left_text, bottom_text: self.bottom_text, in_page: self.in_page, ..View::default() };
     }
 
     /// Shows `bounds` (padded as an automatic range) on the next frame.
@@ -348,6 +352,7 @@ pub fn show_plot(
         }
         PlotBounds::from_min_max([x0, y0], [x1, y1])
     });
+    let in_page = view.in_page;
     let glide = &mut view.glide;
     let mut user_moved = false;
     let response = ui
@@ -364,8 +369,10 @@ pub fn show_plot(
                 if response.double_clicked() {
                     user_moved = false;
                 }
-                // Wheel: glide the zoom about the cursor.
-                if response.hovered() {
+                // Wheel: glide the zoom about the cursor (in a page that
+                // scrolls, only with Ctrl: the plain wheel is the page's).
+                let zooms = !in_page || plot_ui.ctx().input(|i| i.modifiers.command);
+                if response.hovered() && zooms {
                     let notches = crate::widgets::wheel_notches(plot_ui.ctx());
                     if notches != 0.0 {
                         let log = 1.02f64.ln() * 15.0 * notches;

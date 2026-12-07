@@ -262,18 +262,38 @@ one line that ends in an ellipsis and shows whole on hover. In the body:
   to 420 (`SIDEBAR_MAX_WIDTH`), remembered; Ctrl+B folds it to a 28 rail.
   Its head row (30) says "Fit settings" with Load settings and the hide
   chevron at its right; the Fit area (plan line, Live preview, Fit
-  spline) is pinned under the scrolling form.
+  spline) is pinned under the scrolling form. The form's scroll bar
+  floats in the column's right inset, so the form keeps its width
+  whether it scrolls or not and its controls end on the Fit area's
+  right edge either way.
 - **The sheet** across the top of the rest: a title row (30, frame) with
   the airfoil and the run, and the Export icon (a tray with an arrow out)
   whose menu holds the three exports; the profile; the legend strip (30,
-  frame) of the plot's toggles.
+  frame) of the plot's toggles. Where the toggles do not fit, the strip
+  scrolls sideways, with the wheel too, and a thin bar along its bottom
+  edge says there is more. (The design's fallback, every toggle as its
+  swatch alone, comes with the swatches.)
 - **The report column** at the sheet's right where it leaves the profile
   at least 640 (`PROFILE_MIN_WIDTH`): 280 wide, 320 in windows of 1440 and
-  more, dragged from 240 to 480 and remembered. View > Report column hides
-  it. Its tab row has Report and Points, the copy icon and the hide
-  chevron. Where it does not fit, Report and Points are tabs of the
-  title row (Profile | Report | Points), and the short verdict stands
-  beside the run.
+  more, dragged from 240 to 480 and remembered; the 1-point rule at its
+  left is its own, so it shows from a window of 1262 (342 + 280 + 640).
+  It folds only where the smaller of the user's width and the default
+  does not leave the profile 640; a column dragged wide narrows first
+  (`App::report_column_width`). View > Report column hides it. Its tab
+  row has Report and Points, the copy icon and the hide chevron. Where it
+  does not fit, Report and Points are tabs of the title row (Profile |
+  Report | Points), and the short verdict stands beside the run. The tabs
+  and the icons keep their room; where the row is still too narrow the
+  run drops first, then the verdict keeps its lamp and first word, and
+  only then is the name cut short. View > Fit report (Ctrl+R) shows the
+  column, or picks the Report tab where it is folded; without a fit the
+  report says how to make one.
+- **The Report tab** heads with the run, what it is and its verdict. The
+  header stays pinned over the groups while it leaves them room for a
+  group head and the whole convergence chart (`GROUPS_LEAST`); in a lower
+  sheet it scrolls with them. The report's charts sit in a page that
+  scrolls: the wheel scrolls the page, Ctrl+wheel zooms a chart
+  (`View::in_page`).
 - **The log** across the full width under the sheet, past a draggable
   1-point rule (`widgets::drag_rule`, a 6-point grab): about 48 % of the
   body in whole rows (`LOG_SHARE`), dragged and remembered, a double-click
@@ -281,7 +301,10 @@ one line that ends in an ellipsis and shows whole on hover. In the body:
   title row. Its top row: the project, the filter with Invert, the count,
   [Rows | Pivot | Chart], Load settings, Delete and the hide chevron. The
   filter keeps 240 (`LOG_FILTER_MIN`): as the row narrows the project
-  drops first, then the view becomes a dropdown.
+  drops first, then the view becomes a dropdown. Delete and Ctrl+C act
+  on the selected runs in every view, the Chart's too. The log is sized
+  in the design's rows of 22; its rows are drawn 28 tall until the log
+  rows are built (phase 6), so the last one can be cut until then.
 
 Every size is worked out on every frame from the window and the drags,
 never from content. The least window is 880 x 420 (`MIN_WINDOW`).
@@ -365,7 +388,7 @@ that takes the `Palette`; none sets colours of its own.
 | Icon button | `widgets::icon_button` (can be on) and `flat_icon_button`: 26 square, the glyph in ink, raised under the pointer. Always with a tooltip, and named for a screen reader by it. `named_icon_button` keeps an action's old name ("Load settings", "Delete", "Export") and dims with the reason in its tooltip |
 | Tool of a block | `widgets::copy_button`: a flat glyph at the block's top right, never a worded button under it; a check shows for 1.5 s after a copy |
 | Tabs of a block | `widgets::caption_tabs`: Base text, pencil or ink, a 2-point ink underline under the current tab |
-| Report facts | `report.rs`: a group head (chevron, Base Bold name, its values in pencil while closed), then label (Base pencil, 112 wide) and value (Base ink, selectable) rows; a value that needs attention in alert with a 3-point bar |
+| Report facts | `report.rs`: a group head (chevron, Base Bold name, its values in pencil while closed), then label (Base pencil, 112 wide) and value (Base ink, selectable) rows; a value that needs attention in alert with a 3-point bar, and a Micro pencil note under it. A block head (a junction's: "Junction at the nose, fitted G3") is a Base ink line across the width over its facts |
 | Draggable rule | `widgets::drag_rule`: a 1-point rule with a 6-point grab and the resize cursor; the edge grey under the pointer |
 | Progress | `widgets::progress_bar`: a raised track filled in ink |
 | Plot | `plots::show_plot` with its `Axes`; items painted through the `Canvas` in palette colours and the line grammar, in drawing order |

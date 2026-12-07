@@ -651,14 +651,16 @@ impl App {
 
     /// View > Fit report: the report of the shown fit, in the report
     /// column (shown again if it was hidden), or the sheet's Report tab
-    /// where the column is folded.
+    /// where the column is folded. Without a fit the report says how to
+    /// make one.
     pub fn on_report(&mut self) {
-        if !self.ensure_report_panel() {
-            return self.set_status("No fitted spline.");
-        }
         self.set_report_column(true);
         self.set_report_tab(0);
-        self.sheet_tab = 1;
+        // Where the column stands beside the profile the folded sheet keeps
+        // its tab, so narrowing the window later shows the profile.
+        if !self.regions.column_fits {
+            self.sheet_tab = 1;
+        }
     }
 
     // -----------------------------------------------------------------
