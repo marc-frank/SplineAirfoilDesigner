@@ -13,14 +13,15 @@ use crate::{bail, BSpline, Observer, Progress, Result, Vec2, STOPPED};
 /// Convergence tolerance (ftol, xtol and gtol) of every fit, for the work
 /// of the free-knot tolerance search: a tighter one changes neither its
 /// counts nor its deviations (to 1e-4 of them) but takes more residual
-/// evaluations (NACA 2412, G2, to 1e-5: 1568 at 1e-8, 3661 at 1e-10, 4190
-/// at 1e-12; to 3e-6: 4752, 4908 and 6303). A fixed-count fit takes an
-/// evaluation or two more at 1e-10 or 1e-12 for the same curve. (It was
-/// loosened from 1e-10 for a junction whose β grew without limit in a
-/// valley without a minimum; the symmetric junction parameters have no such
-/// valley, and that fit ends in 8 or 9 evaluations at any of the three.
-/// Should one reappear, bound the junction parameters rather than loosen
-/// this for every fit.)
+/// evaluations (NACA 2412, G2, the search's smoothing 5e-16, exact knot
+/// columns, to 1e-5: 3429 at 1e-8, 4505 at 1e-10, 6634 at 1e-12; to 3e-6:
+/// 4633, 11509 and 29732). A fixed-count fit takes an evaluation or two
+/// more at 1e-10 or 1e-12 for the same curve. (It was loosened from 1e-10
+/// for a junction whose β grew without limit in a valley without a
+/// minimum; the symmetric junction parameters have no such valley, and that
+/// fit ends in 28, 29 or 31 evaluations at the three, at the default
+/// smoothing. Should one reappear, bound the junction parameters rather
+/// than loosen this for every fit.)
 pub const LM_TOLERANCE: f64 = 1e-8;
 
 /// Default smallest spacing of free knots, as a fraction of a section.
