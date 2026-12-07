@@ -227,8 +227,10 @@ pub fn curvature_extrema(curves: &[BSpline]) -> Vec<(usize, f64)> {
 /// machine epsilon, half the digits of a unit vector. The constraints of a
 /// junction fitted with G1 or C1 and up hold to rounding, far below this; a
 /// corner turns by degrees. The curves alone are measured, so a chain
-/// drawn while it is fitted is counted as its report will be.
-const TANGENT_CONTINUOUS: f64 = 1.4901161193847656e-8;
+/// drawn while it is fitted is counted as its report will be. A leading
+/// edge on a junction that turns more than this is sharp
+/// ([`crate::airfoil::leading_edge_radius`]).
+pub(crate) const TANGENT_CONTINUOUS: f64 = 1.4901161193847656e-8;
 
 /// The curvature samples of a chain as the sequences extrema are counted
 /// on: `(curve, parameter)` and `κ` of each sample, curve after curve, a

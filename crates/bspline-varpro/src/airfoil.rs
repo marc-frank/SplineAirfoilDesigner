@@ -11,6 +11,7 @@ use nalgebra::DMatrix;
 use crate::basis::linspace;
 use crate::chain::largest_extent;
 use crate::curve::{cross, BSpline};
+use crate::diagnostics::{junctions, TANGENT_CONTINUOUS};
 use crate::linalg::pinv;
 use crate::{bail, Result, Vec2};
 
@@ -160,128 +161,173 @@ fn chain_end(curves: &[BSpline]) -> Vec2 {
     curves[curves.len() - 1].end()
 }
 
-/// `(section, parameter, point)` of the chain point farthest from the
+/// Where the leading edge of a chain is: the point farthest from the
 /// trailing-edge midpoint.
-pub fn leading_edge(curves: &[BSpline]) -> (usize, f64, Vec2) {
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LeadingEdge {
+    /// The curve it is on; on a junction, the curve that ends there.
+    pub section: usize,
+    /// Its parameter on that curve; on a junction, the curve's end.
+    pub parameter: f64,
+    pub point: Vec2,
+    /// The junction it is on, if it is on one: `k` is the junction where
+    /// curve `k` ends and curve `k + 1` starts.
+    pub junction: Option<usize>,
+}
+
+/// The chain point farthest from the trailing-edge midpoint.
+///
+/// The chain is one curve here: a junction belongs to both curves, so a
+/// leading edge on or beside one is found from both sides of it, whichever
+/// curve is listed first. Every curve is sampled at 2001 parameters from end
+/// to end, and the farthest sample is refined to where the distance stops
+/// growing: the zero of its derivative `(C - te)·C'`, bisected between the
+/// sample and the neighbour toward which the distance grows. The zero is
+/// found to rounding, where the flat top of the distance itself would place
+/// it only to about the square root of the machine epsilon, and so to the
+/// same point whichever end the chain is listed from. When the farthest
+/// sample is a junction, the derivative on each side says where the top is:
+/// if the distance grows up to the junction from both sides (a corner, as
+/// of a sharp nose, or a smooth top exactly there), the leading edge is the
+/// junction, whose point is the middle of the two curves' ends (one point
+/// where they meet); otherwise the top is on the side where the distance
+/// grows away from the junction.
+pub fn leading_edge(curves: &[BSpline]) -> LeadingEdge {
+    const SAMPLES: usize = 2001;
+    let last = SAMPLES - 1;
     let te = 0.5 * (chain_start(curves) + chain_end(curves));
-    let mut best: Option<(f64, usize, Vec<f64>, usize)> = None;
-    for (i, curve) in curves.iter().enumerate() {
-        let (lo, hi) = curve.domain();
-        let u = linspace(lo, hi, 2001);
-        let d: Vec<f64> = u.iter().map(|&v| (curve.point(v) - te).norm()).collect();
-        let j = (0..d.len()).fold(0, |b, k| if d[k] > d[b] { k } else { b });
-        if best.as_ref().is_none_or(|b| d[j] > b.0) {
-            best = Some((d[j], i, u, j));
+    let distance = |s: usize, u: f64| (curves[s].point(u) - te).norm();
+    // Half the derivative of the squared distance along curve `s`.
+    let slope = |s: usize, u: f64| {
+        let d = curves[s].derivatives(u, 1);
+        (d[0] - te).dot(&d[1])
+    };
+    // The top of the distance between parameters `lo`, where it grows, and
+    // `hi`, where it does not; the end it grows to when it does not turn.
+    let climb = |s: usize, lo: f64, hi: f64| -> f64 {
+        if slope(s, hi) > 0.0 {
+            return hi;
+        }
+        if !(slope(s, lo) > 0.0) {
+            return lo;
+        }
+        let (mut a, mut b) = (lo, hi);
+        loop {
+            let m = 0.5 * (a + b);
+            if !(a < m && m < b) {
+                break;
+            }
+            if slope(s, m) > 0.0 {
+                a = m;
+            } else {
+                b = m;
+            }
+        }
+        if distance(s, a) >= distance(s, b) {
+            a
+        } else {
+            b
+        }
+    };
+    let grids: Vec<Vec<f64>> = curves
+        .iter()
+        .map(|c| {
+            let (lo, hi) = c.domain();
+            linspace(lo, hi, SAMPLES)
+        })
+        .collect();
+    let mut best = (f64::NEG_INFINITY, 0, 0);
+    for (s, grid) in grids.iter().enumerate() {
+        for (j, &u) in grid.iter().enumerate() {
+            let d = distance(s, u);
+            if d > best.0 {
+                best = (d, s, j);
+            }
         }
     }
-    let (_, i, u, j) = best.unwrap();
-    let curve = &curves[i];
-    let (lo, hi) = (u[j.saturating_sub(1)], u[(j + 1).min(u.len() - 1)]);
-    let (v, f) = fminbound(|v| -(curve.point(v) - te).norm(), lo, hi, 1e-14);
-    let v = if -f >= (curve.point(u[j]) - te).norm() { v } else { u[j] };
-    (i, v, curve.point(v))
+    let (_, s, j) = best;
+    let junction = match j {
+        0 if s > 0 => Some(s - 1),
+        _ if j == last && s + 1 < curves.len() => Some(s),
+        _ => None,
+    };
+    let (s, v) = match junction {
+        None => {
+            let (grid, g) = (&grids[s], slope(s, grids[s][j]));
+            match j {
+                _ if g > 0.0 && j < last => (s, climb(s, grid[j], grid[j + 1])),
+                _ if g < 0.0 && j > 0 => (s, climb(s, grid[j - 1], grid[j])),
+                _ => (s, grid[j]),
+            }
+        }
+        Some(k) => {
+            let (end, start) = (curves[k].domain().1, curves[k + 1].domain().0);
+            // The distance grows toward the junction along the curve
+            // ending there, and away from it along the one starting there.
+            let grows_to_end = slope(k, end) >= 0.0;
+            let falls_from_start = slope(k + 1, start) <= 0.0;
+            let mut sides = Vec::new();
+            if !grows_to_end {
+                sides.push((k, climb(k, grids[k][last - 1], end)));
+            }
+            if !falls_from_start {
+                sides.push((k + 1, climb(k + 1, start, grids[k + 1][1])));
+            }
+            sides.into_iter().fold((k, end), |b, c| if distance(c.0, c.1) > distance(b.0, b.1) { c } else { b })
+        }
+    };
+    on_chain(curves, s, v)
+}
+
+/// The leading edge at parameter `v` of curve `s`, put on the junction
+/// when `v` is an end that another curve continues from.
+fn on_chain(curves: &[BSpline], s: usize, v: f64) -> LeadingEdge {
+    let (lo, hi) = curves[s].domain();
+    let junction = if v >= hi && s + 1 < curves.len() {
+        Some(s)
+    } else if v <= lo && s > 0 {
+        Some(s - 1)
+    } else {
+        None
+    };
+    match junction {
+        Some(k) => {
+            let end = curves[k].domain().1;
+            let point = 0.5 * (curves[k].point(end) + curves[k + 1].start());
+            LeadingEdge { section: k, parameter: end, point, junction }
+        }
+        None => LeadingEdge { section: s, parameter: v, point: curves[s].point(v), junction: None },
+    }
 }
 
 /// Radius of curvature at the leading edge (infinite for zero curvature).
+///
+/// On a junction, the junction belongs to both curves: where their tangents
+/// turn (a corner, such as a sharp nose) the leading edge is sharp and its
+/// radius 0; where the tangent goes on, the radius is the smaller of the
+/// two sides' (they differ where only the tangent is continuous, G1 or C1,
+/// and agree from G2 and C2 up). So neither the order the curves are listed
+/// in nor the side the junction is read from decides it.
 pub fn leading_edge_radius(curves: &[BSpline]) -> f64 {
-    let (i, u, _) = leading_edge(curves);
-    let d = curves[i].derivatives(u, 2);
-    let kappa = cross(d[1], d[2]).abs() / d[1].norm().powi(3);
+    let le = leading_edge(curves);
+    let curvature = |s: usize, u: f64| {
+        let d = curves[s].derivatives(u, 2);
+        cross(d[1], d[2]).abs() / d[1].norm().powi(3)
+    };
+    let kappa = match le.junction {
+        None => curvature(le.section, le.parameter),
+        Some(k) => {
+            if !(junctions(&curves[k..=k + 1])[0].tangent_angle <= TANGENT_CONTINUOUS) {
+                return 0.0;
+            }
+            curvature(k, curves[k].domain().1).max(curvature(k + 1, curves[k + 1].domain().0))
+        }
+    };
     if kappa > 0.0 {
         1.0 / kappa
     } else {
         f64::INFINITY
     }
-}
-
-/// Brent's bounded minimization of `f` on `[a, b]` (as SciPy's `fminbound`):
-/// returns `(x, f(x))`.
-pub fn fminbound(f: impl Fn(f64) -> f64, a: f64, b: f64, xatol: f64) -> (f64, f64) {
-    const MAX_EVALUATIONS: usize = 500;
-    let sqrt_eps = 2.2e-16f64.sqrt();
-    let golden_mean = 0.5 * (3.0 - 5f64.sqrt());
-    let (mut a, mut b) = (a, b);
-    let mut fulc = a + golden_mean * (b - a);
-    let (mut nfc, mut xf) = (fulc, fulc);
-    let (mut rat, mut e) = (0.0f64, 0.0f64);
-    let mut fx = f(xf);
-    let mut evaluations = 1;
-    let (mut ffulc, mut fnfc) = (fx, fx);
-    let mut xm = 0.5 * (a + b);
-    let mut tol1 = sqrt_eps * xf.abs() + xatol / 3.0;
-    let mut tol2 = 2.0 * tol1;
-    let sign = |v: f64| {
-        if v > 0.0 {
-            1.0
-        } else if v < 0.0 {
-            -1.0
-        } else {
-            0.0
-        }
-    };
-    while (xf - xm).abs() > tol2 - 0.5 * (b - a) {
-        let mut golden = true;
-        if e.abs() > tol1 {
-            golden = false;
-            let mut r = (xf - nfc) * (fx - ffulc);
-            let mut q = (xf - fulc) * (fx - fnfc);
-            let mut p = (xf - fulc) * q - (xf - nfc) * r;
-            q = 2.0 * (q - r);
-            if q > 0.0 {
-                p = -p;
-            }
-            q = q.abs();
-            r = e;
-            e = rat;
-            if p.abs() < (0.5 * q * r).abs() && p > q * (a - xf) && p < q * (b - xf) {
-                rat = p / q;
-                let x = xf + rat;
-                if (x - a) < tol2 || (b - x) < tol2 {
-                    let si = sign(xm - xf) + if xm - xf == 0.0 { 1.0 } else { 0.0 };
-                    rat = tol1 * si;
-                }
-            } else {
-                golden = true;
-            }
-        }
-        if golden {
-            e = if xf >= xm { a - xf } else { b - xf };
-            rat = golden_mean * e;
-        }
-        let si = sign(rat) + if rat == 0.0 { 1.0 } else { 0.0 };
-        let x = xf + si * rat.abs().max(tol1);
-        let fu = f(x);
-        evaluations += 1;
-        if fu <= fx {
-            if x >= xf {
-                a = xf
-            } else {
-                b = xf
-            }
-            (fulc, ffulc) = (nfc, fnfc);
-            (nfc, fnfc) = (xf, fx);
-            (xf, fx) = (x, fu);
-        } else {
-            if x < xf {
-                a = x
-            } else {
-                b = x
-            }
-            if fu <= fnfc || nfc == xf {
-                (fulc, ffulc) = (nfc, fnfc);
-                (nfc, fnfc) = (x, fu);
-            } else if fu <= ffulc || fulc == xf || fulc == nfc {
-                (fulc, ffulc) = (x, fu);
-            }
-        }
-        xm = 0.5 * (a + b);
-        tol1 = sqrt_eps * xf.abs() + xatol / 3.0;
-        tol2 = 2.0 * tol1;
-        if evaluations >= MAX_EVALUATIONS {
-            break;
-        }
-    }
-    (xf, fx)
 }
 
 /// Arc-length table `(u, s)` of a curve on 4096 samples (trapezoid rule).
@@ -337,7 +383,7 @@ pub fn resample(curves: &[BSpline], n_per_side: usize) -> Result<Vec<Vec2>> {
         ss.extend(s.iter().map(|v| v + offset));
         offset += total;
     }
-    let (i, u_le, p_le) = leading_edge(curves);
+    let LeadingEdge { section: i, parameter: u_le, point: p_le, .. } = leading_edge(curves);
     let rows: Vec<usize> = (0..sections.len()).filter(|&k| sections[k] == i).collect();
     let row_u: Vec<f64> = rows.iter().map(|&k| us[k]).collect();
     let row_s: Vec<f64> = rows.iter().map(|&k| ss[k]).collect();
@@ -404,7 +450,7 @@ fn peak(x: &[f64], y: &[f64]) -> (f64, f64) {
 pub fn thickness_and_camber(curves: &[BSpline]) -> Result<Shape> {
     const SAMPLES: usize = 4000;
     const STATIONS: usize = 201;
-    let (section, u_le, _) = leading_edge(curves);
+    let LeadingEdge { section, parameter: u_le, .. } = leading_edge(curves);
     let start = curves[0].domain().0;
     let end = curves[curves.len() - 1].domain().1;
     if (section == 0 && u_le <= start) || (section == curves.len() - 1 && u_le >= end) {
@@ -478,9 +524,73 @@ mod tests {
         assert!(Naca4::new("24x2", true).is_err());
     }
 
+    fn bezier(points: [(f64, f64); 4]) -> BSpline {
+        BSpline::uniform(3, points.iter().map(|&(x, y)| Vec2::new(x, y)).collect()).unwrap()
+    }
+
+    /// The chain listed from its other end.
+    fn reversed(curves: &[BSpline]) -> Vec<BSpline> {
+        curves
+            .iter()
+            .rev()
+            .map(|c| BSpline { knots: c.knots.iter().rev().map(|t| 1.0 - t).collect(), control_points: c.control_points.iter().rev().copied().collect(), ..c.clone() })
+            .collect()
+    }
+
+    /// A leading edge on a junction is the junction's whichever curve is
+    /// listed first: sharp (radius 0) where the tangents turn, the smaller
+    /// radius of the two sides where only the tangent goes on (G1).
     #[test]
-    fn fminbound_finds_minimum() {
-        let (x, _) = fminbound(|x| (x - 0.3) * (x - 0.3), 0.0, 1.0, 1e-14);
-        assert!((x - 0.3).abs() < 1e-7);
+    fn a_leading_edge_on_a_junction_belongs_to_both_sides() {
+        // Upper and lower surfaces meeting at the origin, the trailing-edge
+        // midpoint at (1, 0): the nose is the farthest point.
+        let upper = bezier([(1.0, 0.1), (0.3, 0.12), (0.0, 0.05), (0.0, 0.0)]);
+        let smooth = bezier([(0.0, 0.0), (0.0, -0.03), (0.3, -0.1), (1.0, -0.1)]);
+        let sharp = bezier([(0.0, 0.0), (0.02, -0.05), (0.3, -0.1), (1.0, -0.1)]);
+        let upper_sharp = bezier([(1.0, 0.1), (0.3, 0.12), (0.02, 0.05), (0.0, 0.0)]);
+        // G1: the tangent goes on, the curvature jumps from 80 to 222.2.
+        let g1 = [upper.clone(), smooth];
+        assert!((g1[0].curvature(1.0).abs() - 80.0).abs() < 1e-9 && (g1[1].curvature(0.0).abs() - 2000.0 / 9.0).abs() < 1e-9);
+        for chain in [g1.to_vec(), reversed(&g1)] {
+            let le = leading_edge(&chain);
+            assert_eq!((le.junction, le.point), (Some(0), Vec2::zeros()));
+            assert!((leading_edge_radius(&chain) - 0.0045).abs() < 1e-15, "{}", leading_edge_radius(&chain));
+        }
+        // A corner, of one side or both: sharp.
+        for pair in [[upper.clone(), sharp.clone()], [upper_sharp.clone(), sharp], [upper_sharp, bezier([(0.0, 0.0), (0.0, -0.03), (0.3, -0.1), (1.0, -0.1)])]] {
+            for chain in [pair.to_vec(), reversed(&pair)] {
+                let le = leading_edge(&chain);
+                assert_eq!((le.junction, le.point), (Some(0), Vec2::zeros()));
+                assert_eq!(leading_edge_radius(&chain), 0.0);
+            }
+        }
+    }
+
+    /// A leading edge beside a junction is found across it, at the same
+    /// point and radius as on the curve in one piece, from either end.
+    #[test]
+    fn a_leading_edge_beside_a_junction_is_found_across_it() {
+        let whole = bezier([(1.0, 0.1), (-0.3, 0.1), (-0.3, -0.1), (1.0, -0.1)]);
+        // De Casteljau at 0.45: the top (at 0.5 of the whole) is in the
+        // second piece, a little past the junction.
+        let p = whole.control_points.clone();
+        let lerp = |a: Vec2, b: Vec2| a + (b - a) * 0.45;
+        let (q0, q1, q2) = (lerp(p[0], p[1]), lerp(p[1], p[2]), lerp(p[2], p[3]));
+        let (r0, r1) = (lerp(q0, q1), lerp(q1, q2));
+        let cut = lerp(r0, r1);
+        let pieces = [
+            BSpline::uniform(3, vec![p[0], q0, r0, cut]).unwrap(),
+            BSpline::uniform(3, vec![cut, r1, q2, p[3]]).unwrap(),
+        ];
+        let top = whole.point(0.5);
+        assert!((top - Vec2::new(0.025, 0.0)).norm() < 1e-15);
+        let radius = 1.0 / whole.curvature(0.5).abs();
+        assert!((leading_edge(&[whole.clone()]).point - top).norm() < 1e-12);
+        for chain in [pieces.to_vec(), reversed(&pieces)] {
+            let le = leading_edge(&chain);
+            assert_eq!(le.junction, None);
+            assert!((le.point - top).norm() < 1e-12, "{:?}", le.point);
+            assert!((leading_edge_radius(&chain) - radius).abs() < 1e-12 * radius);
+        }
     }
 }

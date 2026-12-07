@@ -173,7 +173,10 @@ impl Fit {
     /// chain, across junctions where the tangent is continuous and anew
     /// after a corner, so a peak on a junction counts; at a knot where the
     /// curvature may jump (every knot of a quadratic) both its limits are
-    /// sampled.
+    /// sampled. The leading edge is looked for along the chain as one
+    /// curve: on a junction whose tangents turn (a sharp nose)
+    /// `leading_edge_radius` is 0, on one where the tangent goes on it is
+    /// the smaller of the two sides' radii.
     #[pyo3(signature = (points = None))]
     fn measure<'py>(&self, py: Python<'py>, points: Option<Vec<[f64; 2]>>) -> PyResult<Bound<'py, PyDict>> {
         let curves = self.curves();

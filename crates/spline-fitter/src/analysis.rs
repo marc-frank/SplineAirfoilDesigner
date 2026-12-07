@@ -18,7 +18,8 @@ pub struct FairnessReport {
     pub max_curvature_slope: f64,
     pub max_curvature: f64,
     pub junctions: Vec<JunctionReport>,
-    /// `None` when it could not be measured.
+    /// `None` when it could not be measured; 0 for a sharp leading edge
+    /// (a corner on a junction, [`leading_edge_radius`]), shown as "sharp".
     pub leading_edge_radius: Option<f64>,
 }
 
@@ -235,8 +236,13 @@ impl Report {
                 ReportRow::new("Curvature extrema (wiggles)", f.curvature_extrema.to_string()),
                 ReportRow::new("Roughness ∫(dκ/ds)² ds", number(f.roughness, ".4g")),
             ]);
-            if let Some(r) = f.leading_edge_radius.filter(|r| *r != 0.0) {
-                rows.push(ReportRow::new("Leading-edge radius", number(r, ".6g")));
+            // A radius of 0 is a sharp leading edge. Reports saved before,
+            // by this app or by Python, never hold 0: they took the
+            // radius of one side, 1/κ.
+            match f.leading_edge_radius {
+                Some(r) if r == 0.0 => rows.push(ReportRow::new("Leading-edge radius", "sharp".to_string())),
+                Some(r) => rows.push(ReportRow::new("Leading-edge radius", number(r, ".6g"))),
+                None => {}
             }
         }
         if let Some(s) = &self.shape {
@@ -428,5 +434,39 @@ mod tests {
         // the leading edge's peak (κ = 70.86) on the junction; the curve as
         // one piece has 9.
         assert_eq!(r.fairness.unwrap().curvature_extrema, 9);
+    }
+
+    /// A radius of 0 is a sharp leading edge, and the report says so; no
+    /// radius, no row.
+    #[test]
+    fn a_sharp_leading_edge_is_reported_as_sharp() {
+        let fairness = |radius: Option<f64>| FairnessReport {
+            curvature_extrema: 1,
+            roughness: 1.0,
+            max_curvature_slope: 1.0,
+            max_curvature: 1.0,
+            junctions: vec![],
+            leading_edge_radius: radius,
+        };
+        let report = |radius: Option<f64>| Report {
+            max_deviation: 1e-6,
+            rms_deviation: 1e-7,
+            section_max_deviation: vec![1e-6],
+            control_points: 10,
+            section_control_points: vec![10],
+            section_interior_knots: vec![4],
+            degree: 5,
+            tolerance: None,
+            tolerance_metric: ToleranceMetric::MaxDeviation,
+            precision_floor: None,
+            fairness: Some(fairness(radius)),
+            shape: None,
+            shape_measured: true,
+        };
+        let row = |radius: Option<f64>| report(radius).rows().into_iter().find(|r| r.label == "Leading-edge radius").map(|r| r.value);
+        assert_eq!(row(Some(0.0)).as_deref(), Some("sharp"));
+        assert_eq!(row(Some(0.0157)).as_deref(), Some("0.0157"));
+        assert_eq!(row(Some(f64::INFINITY)).as_deref(), Some("inf"));
+        assert_eq!(row(None), None);
     }
 }

@@ -532,6 +532,19 @@ Python results), and differs on purpose where the behaviour was a defect:
   at a knot was a sample before it one way and at it the other. A report
   saved earlier, or by Python, has its curvature measures taken again
   when it is shown, so that its count is that of the curvature points.
+- The leading edge is looked for along the chain as one curve
+  (`airfoil::leading_edge`): a junction belongs to both sections, so a
+  leading edge on or beside one is found from both sides of it. On a
+  junction whose tangents turn, a sharp nose, the leading-edge radius is 0
+  and the report says "sharp" (projects store the number 0); where only the
+  tangent goes on (G1, C1) it is the smaller of the two sides' radii, and
+  from G2 up the one radius both sides have. Python took the first-listed
+  section's end, so a sharp nose reported a finite radius that depended on
+  the direction of the points (a cambered nose of 157.5°: 0.6488 one way,
+  1.1005 the other; a symmetric wedge 1050). The leading edge is the zero
+  of the distance's derivative, bisected, so the two directions find the
+  same point to rounding (2e-9 apart before, Brent's method on the flat
+  top of the distance).
 - Every plot autoscales as pyqtgraph's do: it follows its data until you
   zoom or pan; then a button in its lower left corner (the corners of a
   frame, where pyqtgraph shows "A") or a double-click shows all the data

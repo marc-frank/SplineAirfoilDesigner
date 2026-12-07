@@ -920,7 +920,7 @@ Two process-global integers. `reset_iteration_tracking()` sets both to 0 (no `re
 4. if tolerance truthy: `Tolerance`: `"{number(tol,'.3e')} ({verdict})"`, verdict `<span class='ok'>met</span>` when `max <= tol·(1 + 1e-9)`, else `<b class='warn'>not met</b>`
 5. if `precision_floor` truthy: `Rounding error of the data`: `number(floor,'.2e')`, plus ` <b class='warn'>(tolerance is below the data rounding)</b>` when a tolerance is set and below the floor
 6. `Degree`, `Control points (chain)`, `Control points per section` (`", "`-joined), `Interior knots per section`
-7. if `max_curvature` present: `Max curvature` (`.4g`), `Curvature extrema (wiggles)`, `Roughness ∫(dκ/ds)² ds` (`.4g`); and `Leading-edge radius` (`.6g`) when it is truthy (so not `None`, 0 or missing; infinity is shown as `inf`)
+7. if `max_curvature` present: `Max curvature` (`.4g`), `Curvature extrema (wiggles)`, `Roughness ∫(dκ/ds)² ds` (`.4g`); and `Leading-edge radius` (`.6g`) when it is truthy (so not `None`, 0 or missing; infinity is shown as `inf`) [Rust: also when it is 0, shown as `sharp`: 13.2 gives 0 for a sharp leading edge, and no earlier report holds a 0]
 8. if `max_thickness` is not `None`: `Max thickness` and `Max camber` as `"{number(100v,'.3f')}% at {number(100x,'.1f')}% chord"`.
 
 Then `</table>`. If `junctions` is a non-empty list: `<h4>Junctions</h4><table>` with header `<tr><th align='left'>Junction</th><th align='left'>Gap</th><th align='left'>Tangent angle</th><th align='left'>Δκ</th><th align='left'>Δ dκ/ds</th></tr>` and one row per junction (1-based index; gap `.1e`; angle `.2e` followed by `°`; jumps `.2e`), all cells `class='num'`, then `</table>`.
@@ -975,6 +975,8 @@ Curve inputs (`as_curves`): an object with a callable `curves()` (a library `Fit
 `leading_edge(curves)`: `te` = midpoint of the chain start and end. For each curve, 2001 samples `linspace(t[p], t[-p-1], 2001)`, distances to `te`; keep the curve and sample `j` of the overall largest distance (first curve on ties). Refine with bounded Brent minimization of `-|C(v) - te|` on `[u_{j-1}, u_{j+1}]` (clamped), `xatol = 1e-14`; use the minimizer if its distance `>=` that of `u_j`, else `u_j`. Return `(section, v, C(v))`.
 
 `leading_edge_radius(curves)`: at that point `κ = |d1 × d2| / |d1|³`; `1/κ` if `κ > 0`, else `inf`.
+
+[Rust: the chain is one curve, and a junction belongs to both of its curves; first curve on ties chose the side of a leading edge on a junction by the order the curves were listed in (a cambered sharp nose, G0: radius 0.6488 one way, 1.1005 the other; a symmetric wedge: 1050). `leading_edge(curves)` returns `LeadingEdge { section, parameter, point, junction }`. The samples are the same; the farthest sample is refined to the zero of the distance's derivative `g(u) = (C(u) - te)·C'(u)`, bisected to adjacent floating-point numbers between the sample and the neighbour toward which `g` points (the flat top of the distance placed it only to about `sqrt(eps)`, 2e-9 apart between the two listing orders of a NACA 2412 fit). When the farthest sample is the end of a curve that another continues (a junction `k`, between curve `k` and `k + 1`): if `g >= 0` at the end of curve `k` and `g <= 0` at the start of curve `k + 1`, the leading edge is the junction: `section = k`, `parameter` its end, `point` the middle of the two curves' ends, `junction = k`; else the zero is bisected on each side where the distance grows away from the junction, between the junction and that side's next sample, and the farther kept. `leading_edge_radius`: on a junction whose tangents meet at more than `sqrt(eps)` radians (12.2's corner) the radius is 0, a sharp leading edge; else `1/max(κ_k, κ_{k+1})` of the two sides' curvatures, which differ at G1 and C1 and agree from G2 and C2 up.]
 
 ### 13.3 Thickness and camber (`thickness_and_camber(curves, stations=201, samples=4000)`)
 
@@ -2250,7 +2252,7 @@ The aim is that every behaviour of the application is specified and nothing is l
   | Direct LSQ KKT solve (10, `scipy.linalg.solve` with the default structure detection, which finds the KKT matrix symmetric) | `dsysv` (Bunch-Kaufman, lower triangle) with a `dsycon` condition estimate; a singular matrix raises, an ill-conditioned one only warns |
   | pseudo-inverses (8.3, 12.6) | `dgesdd` |
   | knot removal fit (14.7) | `dgelsd` |
-  | bounded leading-edge search (13.2) | Brent's bounded minimization (`fminbound`, `xatol = 1e-14`) |
+  | bounded leading-edge search (13.2) | Brent's bounded minimization (`fminbound`, `xatol = 1e-14`) [Rust: bisection of the distance's derivative, 13.2] |
   | Gauss-Legendre nodes (2.5) | `numpy.polynomial.legendre.leggauss` (companion-matrix eigenvalues, one Newton correction, symmetrized) |
 
   On the reference build, repeated runs give bit-identical results (23.2: three processes, identical hashes of all outputs of the item-11 fits). With another correct LAPACK implementation, the rounding inside these routines differs in the last bits. Because the solvers stop on relative tests (`1e-10`, `1e-12`), results then agree to the tolerances of section 21 item 11, which is the conformance test for such builds.
