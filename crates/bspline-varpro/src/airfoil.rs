@@ -358,14 +358,27 @@ pub fn leading_edge_radius(curves: &[BSpline]) -> f64 {
     }
 }
 
-/// Arc-length table `(u, s)` of a curve on 4096 samples (trapezoid rule).
-pub(crate) fn arc_table(curve: &BSpline) -> (Vec<f64>, Vec<f64>) {
+/// Arc-length table `(u, s)` of a curve on 4096 samples and its knots
+/// (trapezoid rule).
+///
+/// The knots are samples too, and each step takes its speeds from inside
+/// the step: at a knot where the speed jumps (a vertex of a degree-1
+/// curve), the step before it the limit from the left, the step after it
+/// the one from the right. A step across such a knot averaged the speeds
+/// of two spans, and where rounding put a sample just before one knot and
+/// just after its mirror image, a mirror-symmetric curve had arc lengths,
+/// and so resampled points, that were not.
+fn arc_table(curve: &BSpline) -> (Vec<f64>, Vec<f64>) {
     let (lo, hi) = curve.domain();
-    let u = linspace(lo, hi, 4096);
+    let mut u = linspace(lo, hi, 4096);
+    u.extend(curve.knots.iter().copied().filter(|&t| lo < t && t < hi));
+    u.sort_by(f64::total_cmp);
+    u.dedup();
     let speed: Vec<f64> = u.iter().map(|&v| curve.derivative(v, 1).norm()).collect();
     let mut s = vec![0.0];
     for i in 1..u.len() {
-        s.push(s[i - 1] + 0.5 * (speed[i] + speed[i - 1]) * (u[i] - u[i - 1]));
+        let end = if curve.knots.contains(&u[i]) { curve.left_derivatives(u[i], 1)[1].norm() } else { speed[i] };
+        s.push(s[i - 1] + 0.5 * (end + speed[i - 1]) * (u[i] - u[i - 1]));
     }
     (u, s)
 }
@@ -570,6 +583,32 @@ mod tests {
 
     fn bezier(points: [(f64, f64); 4]) -> BSpline {
         BSpline::uniform(3, points.iter().map(|&(x, y)| Vec2::new(x, y)).collect()).unwrap()
+    }
+
+    /// The arc-length table is exact on a polyline, whose speed is constant
+    /// on each span and jumps at every knot, so on a mirror-symmetric one it
+    /// is mirror-symmetric. A step across a knot averaged two spans' speeds:
+    /// the table was up to 3.8e-4 off here.
+    #[test]
+    fn the_arc_length_table_is_exact_on_a_polyline() {
+        let corners: Vec<Vec2> = [(1.0, 0.0), (0.3, 0.08), (0.02, 0.04), (0.02, -0.04), (0.3, -0.08), (1.0, 0.0)].iter().map(|&(x, y)| Vec2::new(x, y)).collect();
+        let polyline = BSpline::uniform(1, corners.clone()).unwrap();
+        // The length up to `u`, leg by leg.
+        let knots = &polyline.knots[1..polyline.knots.len() - 1];
+        let exact = |u: f64| -> f64 {
+            (0..corners.len() - 1)
+                .map(|i| {
+                    let part = ((u - knots[i]) / (knots[i + 1] - knots[i])).clamp(0.0, 1.0);
+                    part * (corners[i + 1] - corners[i]).norm()
+                })
+                .sum()
+        };
+        let (u, s) = arc_table(&polyline);
+        let total = s[s.len() - 1];
+        assert!((total - exact(1.0)).abs() < 1e-11, "{total} {}", total - exact(1.0));
+        for (&u, &s) in u.iter().zip(&s) {
+            assert!((s - exact(u)).abs() < 1e-11, "{u}: {s} {}", exact(u));
+        }
     }
 
     /// The chain listed from its other end.

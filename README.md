@@ -568,6 +568,13 @@ Python results), and differs on purpose where the behaviour was a defect:
   axis, and NACA 2412 reads 1.907 % camber at 41.7 % where Python read
   2.000 % at 40.65 %. The report of a saved fit takes its shape again when
   it is shown, as it does its curvature measures.
+- The arc-length table that resampling (`airfoil::resample`, the
+  resampled export) and the thickness and camber measures place points by
+  has every knot among its samples, and each trapezoid step takes the
+  speeds of the span it lies in. Python's steps across a knot where the
+  speed jumps (a vertex of a degree-1 curve) averaged two spans' speeds,
+  up to 3.8e-4 off on a five-leg polyline, and differently on the two
+  sides of a mirror-symmetric one.
 - The dκ/ds and d³κ/ds³ combs stay on their side when the points are
   listed the other way, as the κ and d²κ/ds² combs always did: their
   teeth are drawn along the right-hand normal times the orientation of
