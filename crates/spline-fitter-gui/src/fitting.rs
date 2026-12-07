@@ -18,7 +18,7 @@ use spline_fitter::BSpline;
 
 use crate::app::App;
 use crate::job::{FitJob, Live, Outcome};
-use crate::settings::{combination_configs, combinations, sweep_axes, Axis, AxisValue};
+use crate::settings::{combination_configs, sweep_axes, Axis, AxisValue};
 
 /// A sweep in progress.
 pub struct Sweep {
@@ -76,15 +76,54 @@ impl Running {
         }
     }
 
+    /// The settings of the fit running now (of a sweep's, its step's base).
+    pub fn configs(&self) -> (&SplineConfig, &OptimizationConfig) {
+        match self {
+            Running::Fit(j) | Running::Sweep(j, _) | Running::Batch(j, _) => (&j.config, &j.options),
+        }
+    }
+
     pub fn live(&self) -> Arc<Live> {
         match self {
             Running::Fit(j) | Running::Sweep(j, _) | Running::Batch(j, _) => j.live.clone(),
         }
     }
 
+    /// How far the job is, for the Fit area: a fit's evaluations, the
+    /// fit a search is on, or the finished fits of a sweep or batch.
+    pub fn progress(&self) -> Progress {
+        let live = self.live();
+        match self {
+            Running::Fit(j) if j.options.tolerance.is_some() => Progress::Search { fit: live.refits().len() + 1 },
+            Running::Fit(_) => Progress::Fit { evaluations: live.evaluations() },
+            Running::Sweep(_, sweep) => Progress::Steps { done: sweep.index, of: sweep.combos.len() },
+            // A batch counts its file on starting it.
+            Running::Batch(_, batch) => Progress::Steps { done: batch.index.saturating_sub(1), of: batch.files.len() },
+        }
+    }
+
+    /// What a sweep fits now: "Control points 12, Degree 5".
+    pub fn step_label(&self) -> Option<String> {
+        match self {
+            Running::Sweep(_, sweep) => sweep.combos.get(sweep.index).map(|c| App::sweep_label(c)),
+            _ => None,
+        }
+    }
+
     pub fn cancel(&self) {
         self.live().cancel.store(true, std::sync::atomic::Ordering::Relaxed);
     }
+}
+
+/// How far a running job is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Progress {
+    /// A single fit, with the evaluations it took so far.
+    Fit { evaluations: usize },
+    /// A tolerance search, on its `fit`th fit.
+    Search { fit: usize },
+    /// A sweep or batch: `done` of `of` fits finished.
+    Steps { done: usize, of: usize },
 }
 
 fn plural_noun(k: usize, noun: &str) -> String {
@@ -502,16 +541,7 @@ impl App {
             })
             .map(|a| a.0)
             .unwrap();
-        let mut left_out = 0;
-        let combos: Vec<_> = combinations(&axes)
-            .into_iter()
-            .filter(|combo| {
-                let (c, _) = combination_configs(&base, &opt, combo);
-                let fits = c.num_control_points >= c.minimum_control_points();
-                left_out += usize::from(!fits);
-                fits
-            })
-            .collect();
+        let (combos, left_out) = crate::settings::sweep_fits(&base, &opt, &axes);
         self.comparison.x_label = x_axis.name().into();
         self.comparison.y_label = "RMS deviation".into();
         self.comparison.log_x = false;

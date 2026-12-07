@@ -1,63 +1,137 @@
-//! The sidebar: data, method, curve and advanced settings, and the run bar.
+//! The settings column (Logbook, section 7.1): its top row with the state
+//! line, the Airfoil block, the sections Goal, Curve and Solver on one
+//! grid, and the Fit area pinned under them, whose last control is Fit
+//! spline.
+//!
+//! Every row takes its parts from [`SettingsGrid::row`]: a label column, a
+//! control column and a trailing slot. Every control fills the control
+//! column, so all of them start and end on the same two edges, and only
+//! sweep icons stand in the slot.
 
-use eframe::egui::{self, Align, Layout, RichText, Ui};
+use eframe::egui::{self, Align, FontId, Layout, Rect, RichText, Sense, Ui, UiBuilder, Vec2};
+use spline_fitter::analysis::ToleranceSource;
 use spline_fitter::bspline_varpro::KnotPlacement;
 use spline_fitter::formatting::number;
-use spline_fitter::geometry::{corners, find_leading_edge_index, split_into_sections, Corner};
-use spline_fitter::models::{OptimizerType, Parameterization, ToleranceMetric};
-use spline_fitter::Vec2;
+use spline_fitter::geometry::{corners, find_leading_edge_index, side_of, split_into_sections, Corner, Side};
+use spline_fitter::models::{OptimizationConfig, OptimizerType, Parameterization, SplineConfig, ToleranceMetric};
+use spline_fitter::project::Run;
+use spline_fitter::Vec2 as Point;
 
 use crate::app::App;
-use crate::settings::{Change, IntSweep};
+use crate::chain::{self, Junction};
+use crate::explorer::Row;
+use crate::fitting::Progress;
 use crate::job::LiveMode;
-use crate::theme::{size, typeface, Glyph, Palette, SettingsGrid, SETTINGS_CHOICES, SETTINGS_LABELS};
-use crate::widgets::{self, caption, muted, Field, IntOptions};
+use crate::settings::{FloatSweep, IntSweep, Settings};
+use crate::theme::{size, typeface, Glyph, GridRow, Palette, SettingsGrid, SETTINGS_CHOICES, SETTINGS_LABELS};
+use crate::widgets::{self, Field, IntOptions};
 
-/// The tooltip of the Data section's Open button: it opens either kind of
+/// The tooltip of the Airfoil block's Open button: it opens either kind of
 /// file the app opens.
-const OPEN_TIP: &str = "Open an airfoil coordinate file or a project";
-
-/// A section's margins; the bottom one holds the rule below it (Qt draws
-/// a border inside the margin).
-const SECTION_MARGIN: egui::Margin = egui::Margin { left: 12, right: 12, top: 10, bottom: 11 };
-
-/// A section of the sidebar: caption, content, bottom rule.
-fn section(ui: &mut Ui, p: &Palette, title: &str, content: impl FnOnce(&mut Ui)) {
-    egui::Frame::new().inner_margin(SECTION_MARGIN).show(ui, |ui| {
-        ui.spacing_mut().item_spacing.y = size::CONTROL_GAP;
-        let caption = caption(ui, p, title);
-        // The caption takes a line of its own, a group's space above the content.
-        ui.add_space(typeface::BASE_LINE - caption.rect.height() + size::LABEL_GAP - size::CONTROL_GAP);
-        content(ui);
-    });
-    widgets::rule(ui, p);
-}
-
-/// The control column's width: the room right of the label column and its
-/// gap, less the trailing slot (a gap and one icon button) that sweep
-/// icons stand in, so that every control ends on one right edge.
-fn field_width(ui: &Ui) -> f32 {
-    (ui.available_width() - SettingsGrid::of(ui.ctx()).label - size::LABEL_GAP - SLOT).max(size::FIELD_MIN_WIDTH)
-}
+const OPEN_TIP: &str = "Open an airfoil coordinate file or a project (Ctrl+O)";
 
 /// The trailing slot of the settings grid: a gap and one icon button.
 const SLOT: f32 = size::CONTROL_GAP + size::CONTROL_HEIGHT;
 
-/// A settings row. Its label is one of those the settings grid is
-/// measured from, so a new or longer label widens the grid.
-fn row<R>(ui: &mut Ui, p: &Palette, label: &str, enabled: bool, field: impl FnOnce(&mut Ui) -> R) -> R {
-    debug_assert!(SETTINGS_LABELS.contains(&label), "{label:?} is not in theme::SETTINGS_LABELS");
-    widgets::form_row(ui, p, label, enabled, "", field)
+/// Below a section's last row, before the rule under it.
+const SECTION_END: f32 = 10.0;
+
+/// Below the Airfoil block's text, before the rule under it.
+const BLOCK_END: f32 = 12.0;
+
+/// How long a section takes to open or close.
+const SECTION_MOTION: f32 = 0.12;
+
+/// Where Goal's rows point to while Direct LSQ is chosen.
+const NEEDS_VARPRO: &str = "A tolerance search needs VarPro LM (Solver)";
+
+/// A field of the settings that differs from the shown run's: the row it
+/// ticks, its name in the state line and the value the run used.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Difference {
+    pub key: &'static str,
+    pub name: String,
+    pub used: String,
 }
 
-/// A settings row holding a checkbox, its label measured as [`row`]'s.
-fn check<R>(ui: &mut Ui, p: &Palette, label: &str, enabled: bool, field: impl FnOnce(&mut Ui) -> R) -> R {
-    debug_assert!(SETTINGS_LABELS.contains(&label), "{label:?} is not in theme::SETTINGS_LABELS");
-    widgets::check_row(ui, p, label, enabled, field)
+/// What the state line says, and the ticks of the rows that differ.
+#[derive(Debug, Clone, Default)]
+struct State {
+    line: String,
+    /// (key, tooltip) of every row that differs.
+    ticks: Vec<(&'static str, String)>,
+    /// The row selected in the log is the run compared, and its settings
+    /// are these: Load settings has nothing to load.
+    loaded: bool,
 }
 
-/// A segmented choice of the settings column. Its choices are among
-/// those the grid is measured from, so a wider one widens the column.
+/// The rows of a column as they are drawn: the palette, the grid, the
+/// ticks of the fields that differ and the rows so far.
+struct Form {
+    p: Palette,
+    grid: SettingsGrid,
+    /// The column's inset each side of its rows (none where a frame's
+    /// margin holds it).
+    inset: f32,
+    ticks: Vec<(&'static str, String)>,
+    rows: Vec<(String, GridRow)>,
+}
+
+impl Form {
+    /// A row `height` tall across `ui`: its label in the label column, in
+    /// the disabled grey unless `enabled`, saying `tip` on hover; the tick
+    /// of `key` where the shown run differs. Its label is one of those the
+    /// settings grid is measured from, so a new or longer label widens the
+    /// grid.
+    fn row(&mut self, ui: &mut Ui, label: &str, key: &str, enabled: bool, tip: &str, height: f32) -> GridRow {
+        debug_assert!(label.is_empty() || SETTINGS_LABELS.contains(&label), "{label:?} is not in theme::SETTINGS_LABELS");
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::hover());
+        let row = self.grid.row(rect.shrink2(Vec2::new(self.inset, 0.0)));
+        // The label stands beside the control's first line.
+        let band = row.label.with_max_y(row.label.top() + size::CONTROL_HEIGHT);
+        let p = &self.p;
+        if !label.is_empty() {
+            let color = if enabled && ui.is_enabled() { p.ink } else { p.disabled };
+            ui.painter().text(band.left_center(), egui::Align2::LEFT_CENTER, label, FontId::proportional(typeface::BASE), color);
+            if !tip.is_empty() {
+                ui.interact(band, ui.make_persistent_id(("label", label)), Sense::hover()).on_hover_text(tip).on_disabled_hover_text(tip);
+            }
+        }
+        if let Some((_, used)) = self.ticks.iter().find(|(k, _)| *k == key) {
+            let [w, h] = size::DIFF_TICK;
+            let gap = Rect::from_x_y_ranges(band.right()..=band.right() + size::LABEL_GAP, band.y_range());
+            ui.painter().rect_filled(Rect::from_center_size(gap.center(), Vec2::new(w, h)), 0.0, p.ink);
+            ui.interact(gap, ui.make_persistent_id(("tick", key)), Sense::hover()).on_hover_text(used).on_disabled_hover_text(used);
+        }
+        self.rows.push((label.to_string(), row));
+        row
+    }
+
+    /// A note under a row: Micro, from the control column's left edge,
+    /// wrapped at its right edge, never cut short; pencil, or the disabled
+    /// grey where its row is not available.
+    fn note(&mut self, ui: &mut Ui, text: &str, enabled: bool) -> egui::Response {
+        let width = ui.available_width() - 2.0 * self.inset;
+        let control = self.grid.control_width(width);
+        let color = if enabled && ui.is_enabled() { self.p.pencil } else { self.p.disabled };
+        let galley = ui.painter().layout(text.to_string(), FontId::proportional(typeface::MICRO), color, control);
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), galley.size().y), Sense::hover());
+        let at = egui::pos2(rect.left() + self.inset + self.grid.label + size::LABEL_GAP, rect.top());
+        ui.put(Rect::from_min_size(at, galley.size()), egui::Label::new(galley).selectable(false))
+    }
+}
+
+/// Runs `add` in `rect` (a part of a row), left to right with no spacing,
+/// centred on the row.
+fn place<R>(ui: &mut Ui, rect: Rect, salt: impl std::hash::Hash + std::fmt::Debug, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let mut child = ui.new_child(UiBuilder::new().id_salt(salt).max_rect(rect).layout(Layout::left_to_right(Align::Center)));
+    child.spacing_mut().item_spacing.x = 0.0;
+    add(&mut child)
+}
+
+/// A segmented choice of the settings column across `width`. Its choices
+/// are among those the grid is measured from, so a wider one widens the
+/// column.
 fn choice<T: PartialEq + Copy>(ui: &mut Ui, p: &Palette, value: &mut T, items: &[(T, &str, &str)], width: f32) -> bool {
     debug_assert!(
         SETTINGS_CHOICES.iter().any(|c| c.len() == items.len() && c.iter().zip(items).all(|(a, (_, b, _))| a == b)),
@@ -67,11 +141,68 @@ fn choice<T: PartialEq + Copy>(ui: &mut Ui, p: &Palette, value: &mut T, items: &
     widgets::segmented(ui, p, value, items, width)
 }
 
+/// The "to" of a sweep pair, in pencil, centred in its gap.
+fn sweep_to(ui: &mut Ui, p: &Palette) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(size::SWEEP_TO, size::CONTROL_HEIGHT), Sense::hover());
+    let color = if ui.is_enabled() { p.pencil } else { p.disabled };
+    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, "to", FontId::proportional(typeface::BASE), color);
+}
+
+/// The widths of a sweep pair's ends across `width`: the first end and the
+/// last share what the "to" leaves.
+fn pair_widths(width: f32) -> (f32, f32) {
+    let first = ((width - size::SWEEP_TO) / 2.0).floor();
+    (first, width - size::SWEEP_TO - first)
+}
+
+/// An integer setting across the control column: one field, or while
+/// swept "[start] to [end]".
+fn int_sweep(ui: &mut Ui, p: &Palette, id: &str, sweep: &mut IntSweep, width: f32, tooltip: &str) {
+    let v = &mut sweep.value;
+    if !sweep.active {
+        widgets::int_field(ui, p, (id, "value"), &mut v.value, (v.min, v.max), Field::new(width, tooltip), IntOptions::default());
+        return;
+    }
+    let (first, last) = pair_widths(width);
+    widgets::int_field(ui, p, (id, "value"), &mut v.value, (v.min, v.max), Field::new(first, tooltip), IntOptions::default());
+    sweep_to(ui, p);
+    let e = &mut sweep.end;
+    widgets::int_field(ui, p, (id, "end"), &mut e.value, (e.min, e.max), Field::new(last, "The last value of the sweep"), IntOptions::default());
+}
+
+/// The smoothing weight across the control column: one field, or while
+/// swept "[start] to [end]".
+fn float_sweep(ui: &mut Ui, p: &Palette, sweep: &mut FloatSweep, width: f32, tooltip: &str) {
+    if !sweep.active {
+        widgets::scientific_field(ui, p, "smoothing", &mut sweep.value, (0.0, f64::INFINITY), 1e-3, Field::new(width, tooltip));
+        return;
+    }
+    let (first, last) = pair_widths(width);
+    widgets::scientific_field(ui, p, "smoothing", &mut sweep.value, (0.0, f64::INFINITY), 1e-3, Field::new(first, tooltip));
+    sweep_to(ui, p);
+    widgets::scientific_field(ui, p, "smoothing_end", &mut sweep.end, (0.0, f64::INFINITY), 1e-3, Field::new(last, "The last value of the sweep"));
+}
+
+/// What a junction's continuity asks of the curve there.
+pub(crate) fn continuity_tip(order: usize, geometric: bool) -> String {
+    let order = order.min(3);
+    if order == 0 {
+        return format!("{}0: the sections meet, with a corner allowed", if geometric { 'G' } else { 'C' });
+    }
+    let what = ["", "the tangent direction", "the curvature", "the rate of curvature"][order];
+    if geometric {
+        format!("G{order}: {what} matches across the junction (what CAD calls G{order})")
+    } else {
+        let derivatives = ["", "first derivative", "first two derivatives", "first three derivatives"][order];
+        format!("C{order}: the {derivatives} match across the junction, stricter than G{order}, and needing more control points")
+    }
+}
+
 /// Where the junctions of `sections` sections sit on a corner of the
-/// outline, as the points show them: the text beside the Corners check
-/// box, and what it says on hover. Empty without any corner. Read from the
+/// outline, as the points show them: the note under the Corners checkbox,
+/// and what it says on hover. Empty without any corner. Read from the
 /// points alone, no fit.
-fn corners_found(coords: &[Vec2], sections: usize) -> (String, String) {
+fn corners_found(coords: &[Point], sections: usize) -> (String, String) {
     let found = corners(coords);
     let junctions = split_into_sections(coords, sections).map(|s| s.1).unwrap_or_default();
     let le = find_leading_edge_index(coords).unwrap_or(0);
@@ -112,59 +243,170 @@ no junction: it is fitted like the rest of its side.", places(&clear)),
     )
 }
 
-/// The Corners row: whether a junction that sits on a corner of the data
-/// is joined with G0, and where the open airfoil has such junctions with
-/// the Sections setting.
-fn corners_row(ui: &mut Ui, p: &Palette, s: &mut crate::settings::Settings, airfoil: Option<&spline_fitter::geometry::AirfoilData>) {
-    let sections = s.sections.value.value.max(1) as usize;
-    let (found, found_tip) = airfoil.map_or((String::new(), String::new()), |a| corners_found(&a.coordinates, sections));
-    let tip = "Join the sections with G0 (C0 with parametric continuity) at a junction
-that sits on a corner of the data, whatever Continuity is set for it:
-one smooth curve squeezes a corner into a curvature spike. With two
-sections that is a sharp nose. The Sections setting alone places the
-junctions; a corner without a junction on it is fitted like the rest
-of its side. Per junction in the run table says what each run had.
-Off: every junction has the Continuity set.";
-    check(ui, p, "Corners", true, |ui| {
-        widgets::checkbox(ui, p, &mut s.corners, "Join with G0").on_hover_text(tip);
-    });
-    // Where the corners are: a note under the checkbox, wrapped, never cut
-    // short; its hover text says what it means.
-    if !found.is_empty() {
-        widgets::note_row(ui, p, &found).on_hover_text(found_tip);
+/// Where each junction of `sections` sections sits on `coords`: "the
+/// nose", "x 0.400, upper side".
+fn junction_places(coords: &[Point], sections: usize) -> Vec<String> {
+    let junctions = split_into_sections(coords, sections).map(|s| s.1).unwrap_or_default();
+    junctions
+        .iter()
+        .filter(|&&i| i < coords.len())
+        .map(|&i| match side_of(coords, i) {
+            Side::Nose => "the nose".to_string(),
+            Side::Upper => format!("x {}, upper side", number(coords[i].x, ".3f")),
+            Side::Lower => format!("x {}, lower side", number(coords[i].x, ".3f")),
+        })
+        .collect()
+}
+
+/// The fields of `now` that differ from `then` (the settings of the run
+/// compared, applied to a copy of `now`), in the column's order: only those
+/// `now` shows as used, as the log compares runs for "same settings".
+pub fn differences(now: &Settings, then: &Settings) -> Vec<Difference> {
+    let mut found = Vec::new();
+    let mut add = |key: &'static str, name: &str, differs: bool, used: String| {
+        if differs {
+            found.push(Difference { key, name: name.to_string(), used });
+        }
+    };
+    let g = |v: f64| number(v, ".3g");
+    let close = |a: f64, b: f64| (a - b).abs() <= 1e-9 * a.abs().max(b.abs());
+    let varpro = now.varpro() && then.varpro();
+    add("goal", "goal", now.varpro() && now.tolerance_goal != then.tolerance_goal, if then.tolerance_goal { "Tolerance" } else { "Fixed count" }.into());
+    let searching = now.tolerance_mode() && then.tolerance_mode();
+    add("target", "target", searching && now.tolerance_metric != then.tolerance_metric, then.tolerance_metric.name().into());
+    let tolerance = now.tolerance_metric.name().to_lowercase();
+    add("tolerance", &tolerance, searching && !close(now.tolerance, then.tolerance), g(then.tolerance));
+    let (degree, then_degree) = (now.degree.value.value, then.degree.value.value);
+    add("degree", "degree", degree != then_degree, then_degree.to_string());
+    let count = if now.tolerance_mode() { "start count" } else { "control points" };
+    let then_count = then.control_points.value.value;
+    add("count", count, now.control_points.value.value != then_count, then_count.to_string());
+    add("bezier", "Bézier", now.bezier != then.bezier, if then.bezier { "single spans" } else { "several spans" }.into());
+    let then_sections = then.sections.value.value;
+    add("sections", "sections", now.sections.value.value != then_sections, then_sections.to_string());
+    add("continuity", "continuity", now.has_junctions() && now.continuity_spec() != then.continuity_spec(), then.continuity_spec());
+    let overrides = |s: &Settings| (0..s.sections.value.value.saturating_sub(1)).any(|i| s.junction_overridden(i));
+    let junctions_differ = now.junction_specs() != then.junction_specs() && (overrides(now) || overrides(then));
+    add("per_junction", "per junction", now.varpro() && now.has_junctions() && junctions_differ, then.junction_specs().join(", "));
+    add("corners", "corners", now.corners != then.corners, if then.corners { "G0 at corners" } else { "no G0 at corners" }.into());
+    add("optimizer", "optimizer", now.optimizer != then.optimizer, then.optimizer.display_name().into());
+    add("knots", "knots", varpro && now.knot_placement != then.knot_placement, placement_name(then.knot_placement).into());
+    let lsq = !now.varpro() && !then.varpro();
+    add("parameterization", "parameterization", lsq && now.parameterization != then.parameterization, parameterization_name(then.parameterization).into());
+    let free = |s: &Settings| s.view(false).free_knots;
+    add("knot_gap", "knot spacing", free(now) && free(then) && !close(now.knot_gap, then.knot_gap), number(then.knot_gap, ".3f"));
+    add("smoothing", "smoothing", varpro && !close(now.smoothing.value, then.smoothing.value), g(then.smoothing.value));
+    add(
+        "junctions",
+        "junctions",
+        now.has_junctions() && now.optimize_junctions != then.optimize_junctions,
+        if then.optimize_junctions { "optimized positions" } else { "fixed positions" }.into(),
+    );
+    found
+}
+
+/// "Same as run 9", "Differs from run 9 in degree and smoothing": up to
+/// three fields, then how many more.
+fn state_sentence(reference: &str, names: &[String]) -> String {
+    let list = match names {
+        [] => return format!("Same as {reference}"),
+        [one] => one.clone(),
+        [a, b] => format!("{a} and {b}"),
+        [a, b, c] => format!("{a}, {b} and {c}"),
+        [a, b, c, rest @ ..] => format!("{a}, {b}, {c} and {} more", rest.len()),
+    };
+    format!("Differs from {reference} in {list}")
+}
+
+fn placement_name(placement: KnotPlacement) -> &'static str {
+    match placement {
+        KnotPlacement::Uniform => "Uniform",
+        KnotPlacement::Free => "Free",
     }
 }
 
-/// An integer spin box with its sweep toggle in the trailing slot, and
-/// its end box beside it while swept: the boxes share the control column.
-fn sweep_field(ui: &mut Ui, p: &Palette, id: &str, sweep: &mut IntSweep, width: f32, tooltip: &str) {
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = size::CONTROL_GAP;
-        let boxes = if sweep.active { 2.0 } else { 1.0 };
-        let each = ((width - (boxes - 1.0) * size::CONTROL_GAP) / boxes).max(48.0);
-        let v = &mut sweep.value;
-        widgets::int_field(ui, p, (id, "value"), &mut v.value, (v.min, v.max), Field::new(each, tooltip), IntOptions::default());
-        if sweep.active {
-            let e = &mut sweep.end;
-            widgets::int_field(ui, p, (id, "end"), &mut e.value, (e.min, e.max), Field::new(each, ""), IntOptions::default());
-        }
-        let mut active = sweep.active;
-        if widgets::sweep_toggle(ui, p, &mut active, sweep.allowed) {
-            sweep.toggle(active);
-        }
-    });
+fn parameterization_name(parameterization: Parameterization) -> &'static str {
+    match parameterization {
+        Parameterization::Centripetal => "Centripetal",
+        Parameterization::ArcLength => "Arc length",
+    }
+}
+
+/// "1st", "2nd", "23rd", "11th".
+fn ordinal(n: usize) -> String {
+    let suffix = match (n % 10, n % 100) {
+        (_, 11..=13) => "th",
+        (1, _) => "st",
+        (2, _) => "nd",
+        (3, _) => "rd",
+        _ => "th",
+    };
+    format!("{n}{suffix}")
+}
+
+/// A value of an integer setting as its closed section names it: "5", or
+/// "5 to 7" while swept.
+fn range_of(w: &IntSweep) -> String {
+    if w.active {
+        format!("{} to {}", w.value.value, w.end.value)
+    } else {
+        w.value.value.to_string()
+    }
+}
+
+/// What a fit of `c` and `o` fits: "2 × 25 control points, degree 5, G3".
+pub(crate) fn fit_words(c: &SplineConfig, o: &OptimizationConfig) -> String {
+    let sections = c.num_sections.max(1);
+    let count = if sections > 1 { format!("{sections} × {}", c.num_control_points) } else { c.num_control_points.to_string() };
+    let letter = if o.optimizer == OptimizerType::VarPro && c.geometric_continuity { 'G' } else { 'C' };
+    let joined = if sections > 1 { format!(", {letter}{}", c.continuity.order()) } else { String::new() };
+    format!("{count} control points, degree {}{joined}", c.degree)
+}
+
+/// What Goal's closed head says.
+fn goal_values(s: &Settings) -> String {
+    if s.tolerance_mode() {
+        format!("Tolerance {}, {}", number(s.tolerance, ".3g"), s.tolerance_metric.name().to_lowercase())
+    } else {
+        "Fixed count".into()
+    }
+}
+
+/// What Curve's closed head says.
+fn curve_values(s: &Settings) -> String {
+    let count = if s.tolerance_mode() { format!("from {} control points", range_of(&s.control_points)) } else { format!("{} control points", range_of(&s.control_points)) };
+    let sections = if s.sections.active || s.sections.value.value != 1 { format!("{} sections", range_of(&s.sections)) } else { "1 section".into() };
+    let mut parts = vec![format!("Degree {}", range_of(&s.degree)), count, sections];
+    if s.has_junctions() {
+        parts.push(s.continuity_spec());
+    }
+    if s.bezier {
+        parts.push("Bézier".into());
+    }
+    parts.join(", ")
+}
+
+/// What Solver's closed head says.
+fn solver_values(s: &Settings) -> String {
+    if s.varpro() {
+        let smoothing = if s.smoothing.active { format!("{} to {}", number(s.smoothing.value, ".3g"), number(s.smoothing.end, ".3g")) } else { number(s.smoothing.value, ".3g") };
+        format!("VarPro LM, {} knots, smoothing {smoothing}", placement_name(s.knot_placement).to_lowercase())
+    } else {
+        format!("Direct LSQ, {}", parameterization_name(s.parameterization).to_lowercase())
+    }
 }
 
 impl App {
-    /// The settings column: its top row, the settings of the next fit (they
-    /// scroll), and the Fit area pinned under them, whose last control is
-    /// Fit spline.
+    /// The settings column: its top row and state line, the settings of
+    /// the next fit (they scroll), and the Fit area pinned under them,
+    /// whose last control is Fit spline.
     pub fn sidebar(&mut self, ui: &mut Ui) {
         let p = self.palette.clone();
         let frame = egui::Frame::new().fill(p.frame);
+        let grid = SettingsGrid::of(ui.ctx());
         // Room for the settings grid as B612 lays it out: its least width,
         // which is also its default.
-        let least = SettingsGrid::of(ui.ctx()).sidebar_min();
+        let least = grid.sidebar_min();
         let mut panel = egui::Panel::left("sidebar")
             .resizable(true)
             .default_size((self.store.float("panels/sidebar_width", f64::from(least)) as f32).clamp(least, size::SIDEBAR_MAX_WIDTH))
@@ -174,16 +416,20 @@ impl App {
         if std::mem::take(&mut self.reset_sidebar) {
             panel = panel.exact_size(least);
         }
+        let state = self.state();
+        let mut rows = Vec::new();
         let shown = panel.show(ui, |ui| {
+            // The top row, the state line under it, and their rule.
+            let head = size::BAR_HEIGHT + size::CONTROL_GAP + size::STATE_LINES as f32 * typeface::MICRO_LINE + 2.0;
             let head = egui::Panel::top("settings_head")
-                .exact_size(size::BAR_HEIGHT)
+                .exact_size(head)
                 .frame(egui::Frame::new().fill(p.frame).inner_margin(egui::Margin::symmetric(size::INSET as i8, 0)))
-                .show(ui, |ui| self.settings_head(ui));
+                .show(ui, |ui| self.settings_head(ui, &state));
             let r = head.response.rect;
             ui.painter().hline(r.x_range(), r.bottom() - 0.5, egui::Stroke::new(1.0, p.rule));
             let area = egui::Panel::bottom("fit_area")
-                .frame(egui::Frame::new().fill(p.frame).inner_margin(egui::Margin { left: 12, right: 12, top: 8, bottom: 8 }))
-                .show(ui, |ui| self.fit_area(ui));
+                .frame(egui::Frame::new().fill(p.frame).inner_margin(egui::Margin { left: 12, right: 12, top: 9, bottom: 8 }))
+                .show(ui, |ui| self.fit_area(ui, &mut rows));
             let top = area.response.rect;
             ui.painter().hline(top.x_range(), top.top(), egui::Stroke::new(1.0, p.rule));
             // The form's scroll bar floats in the column's right inset, at
@@ -203,17 +449,21 @@ impl App {
                 ..ui.spacing().scroll
             };
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                // Sections and their rules follow without gaps.
+                // Blocks, sections and their rules follow without gaps.
                 ui.spacing_mut().item_spacing.y = 0.0;
-                self.data_card(ui);
-                let fitting = self.fitting();
-                widgets::lock_form(ui, fitting, |ui| {
-                    self.method_section(ui);
-                    self.curve_section(ui);
-                });
-                self.advanced_section(ui);
+                let ticks = if self.fitting() { Vec::new() } else { state.ticks.clone() };
+                let mut form = Form { p: p.clone(), grid, inset: size::INSET, ticks, rows: Vec::new() };
+                self.airfoil_block(ui, &form);
+                widgets::rule(ui, &p);
+                self.settings_section(ui, &mut form, "Goal", goal_values(&self.settings), Self::goal_rows);
+                widgets::rule(ui, &p);
+                self.settings_section(ui, &mut form, "Curve", curve_values(&self.settings), Self::curve_rows);
+                widgets::rule(ui, &p);
+                self.settings_section(ui, &mut form, "Solver", solver_values(&self.settings), Self::solver_rows);
+                rows.extend(form.rows);
             });
         });
+        self.settings_rows = rows;
         let rect = shown.response.rect;
         self.sidebar_rect = rect;
         self.remember_width(ui.ctx(), "panels/sidebar_width", rect.width());
@@ -224,31 +474,80 @@ impl App {
         }
     }
 
+    /// The run the settings are compared with: the shown run, or the
+    /// search selected in the log whose fit is shown, as its settings
+    /// (Load settings loads them). Its name, its settings and its row.
+    fn compared_run(&self) -> Option<(String, std::borrow::Cow<'_, Run>, Row)> {
+        let shown = self.projects.shown()?;
+        let selected = self.projects.selected.iter().next().copied().filter(|_| self.projects.selected.len() == 1);
+        if let Some(Row::Search(n)) = selected {
+            if let Some(search) = self.projects.search(n) {
+                let ends_on = self.projects.search_result(search).is_some_and(|r| r.number == shown.number);
+                if let (true, Some(run)) = (ends_on, self.projects.search_as_run(search, false)) {
+                    return Some((format!("search {n}"), std::borrow::Cow::Owned(run), Row::Search(n)));
+                }
+            }
+        }
+        Some((format!("run {}", shown.number), std::borrow::Cow::Borrowed(shown), Row::Run(shown.number)))
+    }
+
+    /// The state line and the ticks: how these settings stand to the run
+    /// compared.
+    fn state(&self) -> State {
+        if self.fitting() {
+            return State { line: "Fitting with these settings. Esc cancels.".into(), ..State::default() };
+        }
+        let Some((name, run, row)) = self.compared_run() else {
+            return State { line: "No run shown".into(), ..State::default() };
+        };
+        let mut then = self.settings.clone();
+        then.apply_run(&run);
+        let found = differences(&self.settings, &then);
+        let mut named = name.clone();
+        named[..1].make_ascii_uppercase();
+        let names: Vec<String> = found.iter().map(|d| d.name.clone()).collect();
+        let selected = self.projects.selected.len() == 1 && self.projects.selected.contains(&row);
+        State {
+            line: state_sentence(&name, &names),
+            ticks: found.iter().map(|d| (d.key, format!("{named} used {}", d.used))).collect(),
+            loaded: selected && found.is_empty(),
+        }
+    }
+
     /// The column's top row: its name, Load settings ending on the control
-    /// column's edge, and in the trailing slot the button that hides it.
-    fn settings_head(&mut self, ui: &mut Ui) {
+    /// column's edge and in the trailing slot the button that hides the
+    /// column; under it the state line.
+    fn settings_head(&mut self, ui: &mut Ui, state: &State) {
         let p = self.palette.clone();
-        ui.horizontal_centered(|ui| {
-            ui.spacing_mut().item_spacing.x = size::CONTROL_GAP;
-            widgets::caption(ui, &p, "Fit settings");
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if widgets::flat_icon_button(ui, &p, Glyph::ChevronLeft, "Hide the sidebar (Ctrl+B)").clicked() {
-                    self.set_sidebar_visible(false);
-                }
-                let k = self.projects.selected.len();
-                let row = self.projects.selected.iter().next().copied().filter(|_| k == 1);
-                let tip = match row {
-                    Some(crate::explorer::Row::Run(n)) => format!("Load the settings of run {n} into these fields (or double-click the run)"),
-                    Some(crate::explorer::Row::Search(n)) => format!("Load the settings of search {n} into these fields (or double-click it)"),
-                    None => "Load the settings of the selected run into these fields: select one run".to_string(),
-                };
-                if widgets::named_icon_button(ui, &p, Glyph::LoadSettings, row.is_some() && !self.fitting(), "Load settings", &tip).clicked() {
-                    if let Some(row) = row {
-                        self.load_settings(row);
-                    }
-                }
-            });
-        });
+        let grid = SettingsGrid::of(ui.ctx());
+        ui.spacing_mut().item_spacing.y = 0.0;
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), size::BAR_HEIGHT), Sense::hover());
+        let row = grid.row(rect);
+        ui.painter().text(row.label.left_center(), egui::Align2::LEFT_CENTER, "Fit settings", crate::fonts::bold_id(typeface::BASE), p.ink);
+        let load = Rect::from_x_y_ranges(row.control.right() - size::CONTROL_HEIGHT..=row.control.right(), rect.y_range());
+        let k = self.projects.selected.len();
+        let selected = self.projects.selected.iter().next().copied().filter(|_| k == 1);
+        let tip = match selected {
+            Some(Row::Run(n)) if state.loaded => format!("These fields hold the settings of run {n}"),
+            Some(Row::Search(n)) if state.loaded => format!("These fields hold the settings of search {n}"),
+            Some(Row::Run(n)) => format!("Load the settings of run {n} into these fields (Enter in the log)"),
+            Some(Row::Search(n)) => format!("Load the settings of search {n} into these fields (Enter in the log)"),
+            None => "Load the settings of the selected run into these fields: select one run".to_string(),
+        };
+        let enabled = selected.is_some() && !self.fitting() && !state.loaded;
+        if place(ui, load, "load_settings", |ui| widgets::named_icon_button(ui, &p, Glyph::LoadSettings, enabled, "Load settings", &tip)).clicked() {
+            if let Some(row) = selected {
+                self.load_settings(row);
+            }
+        }
+        if place(ui, row.slot, "hide_sidebar", |ui| widgets::flat_icon_button(ui, &p, Glyph::ChevronLeft, "Hide the sidebar (Ctrl+B)")).clicked() {
+            self.set_sidebar_visible(false);
+        }
+        // The state line, as wide as the controls: at most two lines.
+        ui.add_space(size::CONTROL_GAP);
+        let reach = row.control.right() - row.label.left();
+        let galley = wrapped(ui, &state.line, reach, size::STATE_LINES, p.pencil);
+        ui.add(egui::Label::new(galley).selectable(false)).on_hover_text(&state.line);
     }
 
     /// The hidden sidebar: a rail with the button that shows it.
@@ -265,286 +564,338 @@ impl App {
             });
     }
 
-    fn data_card(&mut self, ui: &mut Ui) {
-        let p = self.palette.clone();
+    /// The Airfoil block: its head with Open in the slot, the airfoil's
+    /// name, the first line of its file and its points.
+    fn airfoil_block(&mut self, ui: &mut Ui, form: &Form) {
+        let p = &form.p;
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), size::BAR_HEIGHT), Sense::hover());
+        let row = form.grid.row(rect.shrink2(Vec2::new(form.inset, 0.0)));
+        ui.painter().text(row.label.left_center(), egui::Align2::LEFT_CENTER, "Airfoil", crate::fonts::bold_id(typeface::BASE), p.ink);
         let fitting = self.fitting();
-        section(ui, &p, "Data", |ui| {
-            ui.horizontal(|ui| {
-                let (name, detail) = match &self.airfoil {
-                    Some(a) => (a.display_name().to_string(), format!("{} points, {} decimals", a.coordinates.len(), a.precision)),
-                    None => ("No airfoil loaded".to_string(), "Open a .dat file or a project".to_string()),
-                };
-                // The tooltip: what the file says of its airfoil in its first
-                // line, and where the file is.
-                let source = self.airfoil_source();
-                let said = self.airfoil.as_ref().and_then(|a| a.description());
-                let tip = [said.unwrap_or(""), crate::store::shown_path(&source)].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join("\n");
-                ui.vertical(|ui| {
-                    ui.set_width(ui.available_width() - 80.0 - SLOT);
-                    ui.spacing_mut().item_spacing.y = 0.0;
-                    let r = ui.add(
-                        egui::Label::new(RichText::new(name).font(crate::fonts::bold_id(typeface::BASE)).color(p.ink)).truncate(),
-                    );
-                    let m = muted(ui, &p, detail);
-                    if !tip.is_empty() {
-                        r.on_hover_text(&tip);
-                        m.on_hover_text(&tip);
-                    }
-                });
-                // Ending on the control column's edge, centred on the two
-                // lines of text: their 16 and 15 points, the rest halved
-                // and rounded down.
-                let row = ui.max_rect();
-                let width = widgets::push_button_width(ui, "Open...");
-                let drop = ((16.0 + 15.0 - size::CONTROL_HEIGHT) / 2.0_f32).floor();
-                let rect = egui::Rect::from_min_size(
-                    egui::pos2(row.right() - SLOT - width, row.top() + drop),
-                    egui::vec2(width, size::CONTROL_HEIGHT),
-                );
-                let mut place = ui.new_child(egui::UiBuilder::new().max_rect(rect));
-                if widgets::push_button(&mut place, &p, !fitting, "Open...").on_hover_text(OPEN_TIP).clicked() {
-                    self.on_open();
+        if place(ui, row.slot, "open", |ui| widgets::named_icon_button(ui, p, Glyph::Open, !fitting, "Open...", OPEN_TIP)).clicked() {
+            self.on_open();
+        }
+        let (name, said, detail) = match &self.airfoil {
+            Some(a) => (
+                a.display_name().to_string(),
+                a.description().map(str::to_string),
+                format!("{} points, {} decimals", a.coordinates.len(), a.precision),
+            ),
+            None => ("No airfoil loaded".to_string(), None, "Open a .dat file or a project".to_string()),
+        };
+        // On hover: what the file says of its airfoil in its first line,
+        // and where the file is.
+        let source = self.airfoil_source();
+        let tip = [said.as_deref().unwrap_or(""), crate::store::shown_path(&source)].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join("\n");
+        let text = Rect::from_x_y_ranges(row.label.left()..=row.control.right(), rect.bottom()..=f32::INFINITY);
+        ui.scope_builder(UiBuilder::new().max_rect(text).layout(Layout::top_down(Align::Min)), |ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            let mut lines = vec![ui.add(egui::Label::new(RichText::new(name).font(crate::fonts::bold_id(typeface::TITLE)).color(p.ink)).truncate())];
+            if let Some(said) = said {
+                lines.push(ui.add(egui::Label::new(RichText::new(said).color(p.pencil)).truncate()));
+            }
+            lines.push(ui.add(egui::Label::new(RichText::new(detail).color(p.pencil)).truncate()));
+            if !tip.is_empty() {
+                for line in lines {
+                    line.on_hover_text(&tip);
                 }
-            });
+            }
         });
+        ui.add_space(BLOCK_END);
     }
 
-    fn method_section(&mut self, ui: &mut Ui) {
-        let p = self.palette.clone();
-        section(ui, &p, "Method", |ui| {
-            let s = &mut self.settings;
-            let width = field_width(ui);
-            row(ui, &p, "Optimizer", true, |ui| {
+    /// A section of the settings that opens and closes: its head, and its
+    /// rows under it unless closed, opening and closing in 120 ms. Its
+    /// rows are locked while a fit runs; its head is not.
+    fn settings_section(&mut self, ui: &mut Ui, form: &mut Form, title: &'static str, values: String, rows: fn(&mut Self, &mut Form, &mut Ui)) {
+        let key = format!("settings/open/{title}");
+        let was = self.store.bool(&key, true);
+        let mut open = was;
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), size::BAR_HEIGHT), Sense::hover());
+        let values_from = form.grid.row(rect.shrink2(Vec2::new(form.inset, 0.0))).control.left();
+        widgets::section_head(ui, &form.p, rect, title, &mut open, values_from, &values);
+        if open != was {
+            self.store.set_bool(&key, open);
+        }
+        let id = ui.make_persistent_id(("section_body", title));
+        let t = ui.ctx().animate_bool_with_time(id, open, SECTION_MOTION);
+        if t <= 0.0 {
+            return;
+        }
+        let shown = egui::emath::easing::cubic_out(t);
+        let width = ui.available_width();
+        let top = ui.cursor().min;
+        let full_id = id.with("height");
+        let known = ui.ctx().data(|d| d.get_temp::<f32>(full_id));
+        let room = Rect::from_min_size(top, Vec2::new(width, f32::INFINITY));
+        let mut body = ui.new_child(UiBuilder::new().id_salt(("section", title)).max_rect(room).layout(Layout::top_down(Align::Min)));
+        body.spacing_mut().item_spacing.y = size::CONTROL_GAP;
+        if t < 1.0 {
+            let clip = Rect::from_min_size(top, Vec2::new(width, known.unwrap_or(0.0) * shown));
+            body.set_clip_rect(clip.intersect(ui.clip_rect()));
+        }
+        let fitting = self.fitting();
+        widgets::lock_form(&mut body, fitting, |ui| rows(self, form, ui));
+        let full = body.min_rect().height() + SECTION_END;
+        ui.ctx().data_mut(|d| d.insert_temp(full_id, full));
+        ui.allocate_exact_size(Vec2::new(width, full * shown), Sense::hover());
+    }
+
+    /// Goal: the fixed count or the tolerance search, and the tolerance.
+    fn goal_rows(&mut self, form: &mut Form, ui: &mut Ui) {
+        let p = form.p.clone();
+        let s = &mut self.settings;
+        let varpro = s.varpro();
+        let view = s.view(false);
+        let why = if varpro { "" } else { NEEDS_VARPRO };
+        let row = form.row(ui, "Goal", "goal", varpro, why, size::CONTROL_HEIGHT);
+        place(ui, row.control, "goal", |ui| {
+            ui.add_enabled_ui(varpro, |ui| {
+                // With Direct LSQ the goal in effect: a fixed count.
+                let mut shown = s.tolerance_goal && varpro;
+                let goal = if varpro { &mut s.tolerance_goal } else { &mut shown };
                 choice(
                     ui,
                     &p,
-                    &mut s.optimizer,
+                    goal,
                     &[
-                        (OptimizerType::VarPro, "VarPro LM", OptimizerType::VarPro.tooltip()),
-                        (OptimizerType::DirectLsq, "Direct LSQ", OptimizerType::DirectLsq.tooltip()),
+                        (false, "Fixed count", "Fit the given number of control points per section."),
+                        (true, "Tolerance", "Find the fewest control points that keep\nevery data point within the tolerance."),
                     ],
-                    width,
+                    row.control.width(),
                 );
             });
-            let view = s.view(false);
-            if view.varpro {
-                row(ui, &p, "Goal", true, |ui| {
-                    choice(
-                        ui,
-                        &p,
-                        &mut s.tolerance_goal,
-                        &[
-                            (false, "Fixed count", "Fit the given number of control points per section."),
-                            (true, "Tolerance", "Find the fewest control points that keep\nevery data point within the tolerance."),
-                        ],
-                        width,
-                    );
-                });
-                row(ui, &p, "Target", view.tolerance_mode, |ui| {
-                    ui.add_enabled_ui(view.tolerance_mode, |ui| {
-                        choice(
-                            ui,
-                            &p,
-                            &mut s.tolerance_metric,
-                            &[
-                                (
-                                    ToleranceMetric::MaxDeviation,
-                                    ToleranceMetric::MaxDeviation.name(),
-                                    "Every data point within the tolerance of the curve.",
-                                ),
-                                (
-                                    ToleranceMetric::RmsDeviation,
-                                    ToleranceMetric::RmsDeviation.name(),
-                                    "The root mean square of the points' distances to the\ncurve within the tolerance: single points may lie farther.",
-                                ),
-                            ],
-                            width,
-                        );
-                    });
-                });
-                // Named for what it limits.
-                let tolerance_tip = match s.tolerance_metric {
-                    ToleranceMetric::MaxDeviation => "Maximum orthogonal distance of any data point to the curve.",
-                    ToleranceMetric::RmsDeviation => "Root mean square of the orthogonal distances of the data points to the curve.",
-                };
-                let tolerance_label = s.tolerance_metric.name();
-                row(ui, &p, tolerance_label, view.tolerance_mode, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = size::CONTROL_GAP;
-                        let auto_w = widgets::checkbox_width(ui, "Auto");
-                        ui.add_enabled_ui(view.tolerance_mode && !s.auto_tolerance, |ui| {
-                            widgets::scientific_field(
-                                ui,
-                                &p,
-                                "tolerance",
-                                &mut s.tolerance,
-                                (1e-9, f64::INFINITY),
-                                1e-6,
-                                Field::new(width - auto_w - size::CONTROL_GAP, tolerance_tip),
-                            );
-                        });
-                        ui.add_enabled_ui(view.tolerance_mode, |ui| {
-                            widgets::checkbox(ui, &p, &mut s.auto_tolerance, "Auto").on_hover_text(
-                                "Derive the tolerance from the decimal precision of the file and\nthe estimated noise of the points.",
-                            );
-                        });
-                    });
-                });
-                row(ui, &p, "Knots", true, |ui| {
-                    choice(
-                        ui,
-                        &p,
-                        &mut s.knot_placement,
-                        &[
-                            (KnotPlacement::Uniform, "Uniform", "Knots stay evenly spaced in the curve parameter."),
-                            (KnotPlacement::Free, "Free", "Knots move to where they reduce the error most."),
-                        ],
-                        width,
-                    );
-                });
-                let view = s.view(false);
-                row(ui, &p, "Knot spacing", view.free_knots, |ui| {
-                    ui.add_enabled_ui(view.knot_gap_enabled, |ui| knot_gap_field(ui, &p, &mut s.knot_gap, width));
-                });
-            } else {
-                row(ui, &p, "Parameterization", true, |ui| {
-                    choice(ui, &p, &mut s.parameterization, &[
-                        (Parameterization::Centripetal, "Centripetal", "Space the data parameters by the square root of the point distances.\nFollows tight curvature, such as the leading edge, more closely."),
-                        (Parameterization::ArcLength, "Arc length", "Space the data parameters by the distance along the data."),
-                    ], width);
-                });
-            }
         });
-    }
-
-    fn curve_section(&mut self, ui: &mut Ui) {
-        let p = self.palette.clone();
-        section(ui, &p, "Curve", |ui| {
-            let s = &mut self.settings;
-            let view = s.view(false);
-            let width = field_width(ui);
-            row(ui, &p, "Degree", true, |ui| {
-                sweep_field(
+        let row = form.row(ui, "Target", "target", view.tolerance_mode, why, size::CONTROL_HEIGHT);
+        place(ui, row.control, "target", |ui| {
+            ui.add_enabled_ui(view.tolerance_mode, |ui| {
+                choice(
                     ui,
                     &p,
-                    "degree",
-                    &mut s.degree,
-                    width,
-                    "Polynomial degree of B-spline basis functions.\nTypical: 3 (cubic), 4, or 5 (quintic).",
+                    &mut s.tolerance_metric,
+                    &[
+                        (ToleranceMetric::MaxDeviation, ToleranceMetric::MaxDeviation.name(), "Every data point within the tolerance of the curve."),
+                        (
+                            ToleranceMetric::RmsDeviation,
+                            ToleranceMetric::RmsDeviation.name(),
+                            "The root mean square of the points' distances to the\ncurve within the tolerance: single points may lie farther.",
+                        ),
+                    ],
+                    row.control.width(),
                 );
             });
-            let count_label = if view.tolerance_mode { "Start count" } else { "Control points" };
-            row(ui, &p, count_label, true, |ui| {
-                ui.add_enabled_ui(true, |ui| {
-                    sweep_field(
-                        ui,
-                        &p,
-                        "count",
-                        &mut s.control_points,
-                        width,
-                        "Control points per section.\nMore = more flexibility but more variables.",
-                    );
-                });
-            });
-            check(ui, &p, "Bézier", true, |ui| {
-                widgets::checkbox(ui, &p, &mut s.bezier, "Single span").on_hover_text(
-                    "On: every section is one Bézier curve, a single span whose control\npoints are one more than its degree. Setting the degree sets the\ncontrol points and the other way round, a sweep of one sweeps both,\nand a tolerance search raises and lowers the degree with the count.\nOff: degree and control points are set apart, and a section can have\nseveral spans.",
-                );
-            });
-            row(ui, &p, "Sections", true, |ui| {
-                sweep_field(ui, &p, "sections", &mut s.sections, width, "Number of sections, each its own spline, joined at junctions.\n2 (default) splits upper and lower surface at the leading edge.");
-            });
-            let letter = s.continuity_letter();
-            let labels: Vec<String> = (0..4).map(|i| format!("{letter}{i}")).collect();
-            let tips = [
-                "Position matches across junctions",
-                "Tangent matches across junctions",
-                "Curvature matches across junctions",
-                "Curvature rate matches across junctions",
-            ];
-            row(ui, &p, "Continuity", view.has_junctions, |ui| {
-                ui.add_enabled_ui(view.has_junctions, |ui| {
-                    let items: Vec<(usize, &str, &str)> = (0..4).map(|i| (i, labels[i].as_str(), tips[i])).collect();
-                    choice(ui, &p, &mut s.continuity, &items, width);
-                });
-            });
-            corners_row(ui, &p, s, self.airfoil.as_ref());
-            if view.varpro {
-                row(ui, &p, "Type", view.has_junctions, |ui| {
-                    ui.add_enabled_ui(view.has_junctions, |ui| {
-                        let tip = "Geometric: tangent direction, curvature and curvature rate match\nacross the junction (what CAD calls G1/G2/G3).\nParametric: the derivative vectors themselves match (C1/C2/C3),\nwhich is stricter and needs more control points.\nOnly VarPro LM supports geometric continuity; other optimizers\nalways use parametric.";
-                        choice(ui, &p, &mut s.geometric, &[(true, "Geometric", tip), (false, "Parametric", tip)], width);
-                    });
-                });
-            }
         });
+        // Named for what it limits.
+        let tolerance_tip = match s.tolerance_metric {
+            ToleranceMetric::MaxDeviation => "Maximum orthogonal distance of any data point to the curve.",
+            ToleranceMetric::RmsDeviation => "Root mean square of the orthogonal distances of the data points to the curve.",
+        };
+        let row = form.row(ui, s.tolerance_metric.name(), "tolerance", view.tolerance_mode && !s.auto_tolerance, "", size::CONTROL_HEIGHT);
+        let has_airfoil = self.airfoil.is_some();
+        place(ui, row.control, "tolerance", |ui| {
+            ui.add_enabled_ui(view.tolerance_mode, |ui| {
+                if s.auto_tolerance {
+                    // Set by the rule, not typed: the value in pencil.
+                    let text = if has_airfoil { number(s.tolerance, ".3g") } else { "From the airfoil".into() };
+                    widgets::derived_value(ui, &p, &text, row.control.width(), "Derived from the airfoil: uncheck Auto to type a tolerance");
+                } else {
+                    widgets::scientific_field(ui, &p, "tolerance", &mut s.tolerance, (1e-9, f64::INFINITY), 1e-6, Field::new(row.control.width(), tolerance_tip));
+                }
+            });
+        });
+        // Auto has a row of its own under the field it sets; its label
+        // column stays empty.
+        let row = form.row(ui, "", "auto", view.tolerance_mode, "", size::CONTROL_HEIGHT);
+        let was = s.auto_tolerance;
+        place(ui, row.control, "auto", |ui| {
+            ui.add_enabled_ui(view.tolerance_mode, |ui| {
+                widgets::checkbox(ui, &p, &mut s.auto_tolerance, "Auto").on_hover_text(
+                    "Derive the tolerance from the decimal precision of the file and\nthe estimated noise of the points.",
+                );
+            });
+        });
+        let auto = s.auto_tolerance;
+        if auto && !was {
+            self.update_auto_tolerance();
+        }
+        if let (true, Some(source)) = (auto && has_airfoil, self.tolerance_source) {
+            let note = match source {
+                ToleranceSource::Decimals => "One unit of the file's last decimal",
+                ToleranceSource::Noise => "Set by the noise of the points",
+                ToleranceSource::Size => "One millionth of the airfoil's size",
+            };
+            form.note(ui, note, view.tolerance_mode);
+        }
     }
 
-    fn advanced_section(&mut self, ui: &mut Ui) {
-        let p = self.palette.clone();
-        let (badge, badge_tip) = self.baseline.badge(&self.settings);
-        let fitting = self.fitting();
-        egui::Frame::new().inner_margin(SECTION_MARGIN).show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = size::CONTROL_GAP;
-            widgets::collapsible_header(ui, &p, "Advanced", &mut self.advanced_open, &badge, &badge_tip);
-            if !self.advanced_open {
-                return;
-            }
-            ui.add_space(size::LABEL_GAP - size::CONTROL_GAP);
-            widgets::lock_form(ui, fitting, |ui| {
-                let s = &mut self.settings;
-                let view = s.view(false);
-                let width = field_width(ui);
-                if view.varpro {
-                    let response = row(ui, &p, "Per junction", view.has_junctions, |ui| {
-                        ui.add_enabled_ui(view.has_junctions, |ui| {
-                            widgets::text_field(ui, &p, "per_junction", &mut s.per_junction, width, "G2, C1  (blank = same everywhere)", 0)
-                                .on_hover_text("Continuity of each junction in order, overriding the Continuity\nsetting. One entry per junction (sections - 1), each G0-G3 or C0-C3.\nVarPro LM only.")
-                        })
-                        .inner
-                    });
-                    if response.lost_focus() {
-                        s.keep_curve_valid(Change::Other);
-                    }
-                    row(ui, &p, "Smoothing", view.smoothing_enabled, |ui| {
-                        ui.add_enabled_ui(view.smoothing_enabled, |ui| {
-                            ui.vertical(|ui| {
-                                ui.horizontal(|ui| {
-                                    ui.spacing_mut().item_spacing.x = size::CONTROL_GAP;
-                                    let sm = &mut s.smoothing;
-                                    let boxes = if sm.active { 2.0 } else { 1.0 };
-                                    let each = ((width - size::CONTROL_GAP * (boxes - 1.0)) / boxes).max(56.0);
-                                    widgets::scientific_field(ui, &p, "smoothing", &mut sm.value, (0.0, f64::INFINITY), 1e-3, Field::new(each, "Bending energy weight for VarPro LM (0 turns it off; default 0.001)."));
-                                    if sm.active {
-                                        widgets::scientific_field(ui, &p, "smoothing_end", &mut sm.end, (0.0, f64::INFINITY), 1e-3, Field::new(each, ""));
-                                    }
-                                    let mut active = sm.active;
-                                    if widgets::sweep_toggle(ui, &p, &mut active, true) {
-                                        sm.toggle(active);
-                                    }
-                                });
-                                if s.smoothing.active {
-                                    ui.horizontal(|ui| {
-                                        let label = ui.label(RichText::new("Step").color(p.pencil)).rect.width();
-                                        let sm = &mut s.smoothing;
-                                        let min = sm.single_step / 1000.0;
-                                        // Ending on the control column's edge, as every field.
-                                        let field = (width - label - ui.spacing().item_spacing.x).max(60.0);
-                                        widgets::scientific_field(ui, &p, "smoothing_step", &mut sm.step, (min, f64::INFINITY), 1e-3, Field::new(field, "Distance between the swept values"));
-                                    });
-                                }
-                            });
-                        });
-                    });
+    /// Curve: degree, control points, Bézier, sections, how they join and
+    /// the corners.
+    fn curve_rows(&mut self, form: &mut Form, ui: &mut Ui) {
+        let p = form.p.clone();
+        let places = self.airfoil.as_ref().map(|a| junction_places(&a.coordinates, self.settings.sections.value.value.max(1)));
+        let corners = self.airfoil.as_ref().map(|a| corners_found(&a.coordinates, self.settings.sections.value.value.max(1)));
+        let s = &mut self.settings;
+        let view = s.view(false);
+        let sweep_row = |form: &mut Form, ui: &mut Ui, label: &str, key: &'static str, sweep: &mut IntSweep, why_not: &str, tooltip: &str| {
+            let row = form.row(ui, label, key, true, "", size::CONTROL_HEIGHT);
+            place(ui, row.control, key, |ui| int_sweep(ui, &p, key, sweep, row.control.width(), tooltip));
+            place(ui, row.slot, (key, "sweep"), |ui| {
+                let mut active = sweep.active;
+                if widgets::sweep_toggle(ui, &p, &mut active, sweep.allowed, why_not) {
+                    sweep.toggle(active);
                 }
-                check(ui, &p, "Junctions", view.has_junctions, |ui| {
-                    ui.add_enabled_ui(view.has_junctions, |ui| {
-                        widgets::checkbox(ui, &p, &mut s.optimize_junctions, "Optimize positions").on_hover_text("Optimize the position of every junction, instead of keeping the\nsection split points fixed. The split points are where the junctions\nstart; the data is fitted by the whole curve, so points move between\nsections with them.");
-                    });
+            });
+        };
+        let degree_why = "With Bézier a tolerance search sets the degree with the count";
+        sweep_row(form, ui, "Degree", "degree", &mut s.degree, degree_why, "Polynomial degree of B-spline basis functions.\nTypical: 3 (cubic), 4, or 5 (quintic).");
+        let count_label = if view.tolerance_mode { "Start count" } else { "Control points" };
+        let count_why = "A tolerance search sets the count itself";
+        sweep_row(form, ui, count_label, "count", &mut s.control_points, count_why, "Control points per section.\nMore = more flexibility but more variables.");
+        let row = form.row(ui, "Bézier", "bezier", true, "", size::CONTROL_HEIGHT);
+        place(ui, row.control, "bezier", |ui| {
+            widgets::checkbox(ui, &p, &mut s.bezier, "Single span").on_hover_text(
+                "On: every section is one Bézier curve, a single span whose control\npoints are one more than its degree. Setting the degree sets the\ncontrol points and the other way round, a sweep of one sweeps both,\nand a tolerance search raises and lowers the degree with the count.\nOff: degree and control points are set apart, and a section can have\nseveral spans.",
+            );
+        });
+        sweep_row(form, ui, "Sections", "sections", &mut s.sections, "", "Number of sections, each its own spline, joined at junctions.\n2 (default) splits upper and lower surface at the leading edge.");
+        // The continuity matrix: a cell sets the order and the kind.
+        let none = "One section has no junctions";
+        let tip = if view.has_junctions { "" } else { none };
+        let row = form.row(ui, "Continuity", "continuity", view.has_junctions, tip, 2.0 * size::CONTROL_HEIGHT);
+        let varpro = s.varpro();
+        let cell_tip = |order: usize, geometric: bool| {
+            if !view.has_junctions {
+                none.to_string()
+            } else if geometric && !varpro {
+                "Direct LSQ joins sections parametrically".to_string()
+            } else {
+                continuity_tip(order, geometric)
+            }
+        };
+        let chosen = (s.continuity, s.geometric && varpro);
+        let picked = place(ui, row.control, "continuity", |ui| {
+            ui.add_enabled_ui(view.has_junctions, |ui| {
+                widgets::continuity_matrix(ui, &p, ui.make_persistent_id("continuity_matrix"), chosen, [varpro, true], row.control.width(), &cell_tip)
+            })
+            .inner
+        });
+        if let Some((order, geometric)) = picked {
+            s.continuity = order;
+            if varpro {
+                s.geometric = geometric;
+            }
+        }
+        // The junction chain: one chip a junction (VarPro LM only, as the
+        // Per junction text was).
+        if varpro {
+            let specs = s.junction_specs();
+            let junctions: Vec<Junction> = specs
+                .iter()
+                .enumerate()
+                .map(|(i, spec)| Junction {
+                    spec: spec.clone(),
+                    overridden: s.junction_overridden(i),
+                    place: places.as_ref().and_then(|p| p.get(i)).cloned().unwrap_or_default(),
+                })
+                .collect();
+            let tip = if view.has_junctions { "The continuity of each junction: a chip sets one apart from Continuity" } else { none };
+            let row = form.row(ui, "Per junction", "per_junction", view.has_junctions, tip, chain::chain_height());
+            let continuity = s.continuity_spec();
+            let edit = place(ui, row.control, "per_junction", |ui| chain::chain(ui, &p, row.control.width(), &junctions, view.has_junctions, &continuity));
+            if let Some((i, spec)) = edit {
+                s.set_junction(i, spec.as_deref());
+            }
+        }
+        // Corners: whether a junction on a corner of the data is joined
+        // with G0, and where the open airfoil has such junctions.
+        let row = form.row(ui, "Corners", "corners", true, "", size::CONTROL_HEIGHT);
+        let tip = "Join the sections with G0 (C0 with parametric continuity) at a junction
+that sits on a corner of the data, whatever Continuity is set for it:
+one smooth curve squeezes a corner into a curvature spike. With two
+sections that is a sharp nose. The Sections setting alone places the
+junctions; a corner without a junction on it is fitted like the rest
+of its side. Per junction in the run table says what each run had.
+Off: every junction has the Continuity set.";
+        place(ui, row.control, "corners", |ui| {
+            widgets::checkbox(ui, &p, &mut s.corners, "Join with G0").on_hover_text(tip);
+        });
+        if let Some((found, found_tip)) = corners.filter(|c| !c.0.is_empty()) {
+            form.note(ui, &found, true).on_hover_text(found_tip);
+        }
+    }
+
+    /// Solver: the optimizer and its own settings.
+    fn solver_rows(&mut self, form: &mut Form, ui: &mut Ui) {
+        let p = form.p.clone();
+        let s = &mut self.settings;
+        let row = form.row(ui, "Optimizer", "optimizer", true, "", size::CONTROL_HEIGHT);
+        place(ui, row.control, "optimizer", |ui| {
+            choice(
+                ui,
+                &p,
+                &mut s.optimizer,
+                &[
+                    (OptimizerType::VarPro, "VarPro LM", OptimizerType::VarPro.tooltip()),
+                    (OptimizerType::DirectLsq, "Direct LSQ", OptimizerType::DirectLsq.tooltip()),
+                ],
+                row.control.width(),
+            );
+        });
+        let view = s.view(false);
+        if view.varpro {
+            let row = form.row(ui, "Knots", "knots", true, "", size::CONTROL_HEIGHT);
+            place(ui, row.control, "knots", |ui| {
+                choice(
+                    ui,
+                    &p,
+                    &mut s.knot_placement,
+                    &[
+                        (KnotPlacement::Uniform, "Uniform", "Knots stay evenly spaced in the curve parameter."),
+                        (KnotPlacement::Free, "Free", "Knots move to where they reduce the error most."),
+                    ],
+                    row.control.width(),
+                );
+            });
+            let view = s.view(false);
+            let tip = if view.free_knots { "" } else { "Free knots only: uniform knots are evenly spaced" };
+            let row = form.row(ui, "Knot spacing", "knot_gap", view.free_knots, tip, size::CONTROL_HEIGHT);
+            place(ui, row.control, "knot_gap", |ui| {
+                ui.add_enabled_ui(view.knot_gap_enabled, |ui| knot_gap_field(ui, &p, &mut s.knot_gap, row.control.width()));
+            });
+            let row = form.row(ui, "Smoothing", "smoothing", true, "", size::CONTROL_HEIGHT);
+            let tip = "Bending energy weight for VarPro LM (0 turns it off; default 0.001).";
+            place(ui, row.control, "smoothing", |ui| float_sweep(ui, &p, &mut s.smoothing, row.control.width(), tip));
+            place(ui, row.slot, ("smoothing", "sweep"), |ui| {
+                let mut active = s.smoothing.active;
+                if widgets::sweep_toggle(ui, &p, &mut active, true, "") {
+                    s.smoothing.toggle(active);
+                }
+            });
+            // The step of the sweep, while it sweeps (its slot empty).
+            if s.smoothing.active {
+                let row = form.row(ui, "Step", "smoothing_step", true, "", size::CONTROL_HEIGHT);
+                let sm = &mut s.smoothing;
+                let min = sm.single_step / 1000.0;
+                place(ui, row.control, "smoothing_step", |ui| {
+                    widgets::scientific_field(ui, &p, "smoothing_step", &mut sm.step, (min, f64::INFINITY), 1e-3, Field::new(row.control.width(), "Distance between the swept values"));
                 });
+            }
+        } else {
+            let row = form.row(ui, "Parameterization", "parameterization", true, "", size::CONTROL_HEIGHT);
+            place(ui, row.control, "parameterization", |ui| {
+                choice(ui, &p, &mut s.parameterization, &[
+                    (Parameterization::Centripetal, "Centripetal", "Space the data parameters by the square root of the point distances.\nFollows tight curvature, such as the leading edge, more closely."),
+                    (Parameterization::ArcLength, "Arc length", "Space the data parameters by the distance along the data."),
+                ], row.control.width());
+            });
+        }
+        let tip = if view.has_junctions { "" } else { "One section has no junctions" };
+        let row = form.row(ui, "Junctions", "junctions", view.has_junctions, tip, size::CONTROL_HEIGHT);
+        place(ui, row.control, "junctions", |ui| {
+            ui.add_enabled_ui(view.has_junctions, |ui| {
+                widgets::checkbox(ui, &p, &mut s.optimize_junctions, "Optimize positions").on_hover_text("Optimize the position of every junction, instead of keeping the\nsection split points fixed. The split points are where the junctions\nstart; the data is fitted by the whole curve, so points move between\nsections with them.");
             });
         });
-        widgets::rule(ui, &p);
     }
 
     /// Stops the running fit (or the one about to start).
@@ -561,30 +912,38 @@ impl App {
     /// The Fit area, pinned under the settings: the plan line, Live
     /// preview, then Fit spline, the column's last control (Cancel takes
     /// its place while a fit runs). Both end on the control column's edge.
-    fn fit_area(&mut self, ui: &mut Ui) {
+    fn fit_area(&mut self, ui: &mut Ui, rows: &mut Vec<(String, GridRow)>) {
         let p = self.palette.clone();
-        let width = ui.available_width() - SLOT;
-        ui.spacing_mut().item_spacing.y = size::CONTROL_GAP;
+        let mut form = Form { p: p.clone(), grid: SettingsGrid::of(ui.ctx()), inset: 0.0, ticks: Vec::new(), rows: Vec::new() };
+        ui.spacing_mut().item_spacing.y = 0.0;
+        let reach = ui.available_width() - SLOT;
         let plan = self.plan_line();
-        ui.scope(|ui| {
-            ui.set_max_width(width);
-            ui.add(egui::Label::new(RichText::new(plan).size(typeface::MICRO).color(p.pencil)).wrap());
-        });
-        ui.add_space(size::CELL_PADDING - size::CONTROL_GAP);
+        let galley = wrapped(ui, &plan, reach, size::PLAN_LINES, p.pencil);
+        ui.add(egui::Label::new(galley).selectable(false)).on_hover_text(&plan);
+        ui.add_space(size::CELL_PADDING);
         // About the fit in progress: live while it runs.
-        let field = field_width(ui);
-        row(ui, &p, "Live preview", true, |ui| {
+        let row = form.row(ui, "Live preview", "live_preview", true, "", size::CONTROL_HEIGHT);
+        place(ui, row.control, "live_preview", |ui| {
             let mut mode = self.live_mode as usize;
             let tip = "How often the plots update while fitting.\nMinimal: only at the end. Moderate: once a second.\nDetailed: every iteration (slower).";
-            if widgets::named_combo(ui, &p, "live_mode", "Live preview", &mut mode, &LiveMode::LABELS, field, tip) {
+            if widgets::named_combo(ui, &p, "live_mode", "Live preview", &mut mode, &LiveMode::LABELS, row.control.width(), tip) {
                 self.live_mode = LiveMode::ALL[mode];
                 if let Some(live) = self.running.as_ref().map(|r| r.live()) {
                     live.set_mode(self.live_mode);
                 }
             }
         });
+        ui.add_space(size::CONTROL_GAP);
         if self.fitting() {
-            if ui.add_sized([width, size::CONTROL_HEIGHT], egui::Button::new("Cancel")).on_hover_text("Stop the fit (Esc)").clicked() {
+            // Busy: Cancel in its place, with how far the job is.
+            let (progress, share) = match self.running.as_ref().map(|r| r.progress()) {
+                Some(Progress::Fit { evaluations }) => (format!("{evaluations} evaluation{}", if evaluations == 1 { "" } else { "s" }), None),
+                Some(Progress::Search { fit }) => (format!("searching, fit {fit}"), None),
+                Some(Progress::Steps { done, of }) => (format!("{} of {of}", (done + 1).min(of)), Some(done as f32 / of.max(1) as f32)),
+                None => (String::new(), None),
+            };
+            let cancelling = self.running.as_ref().is_some_and(|r| r.live().cancelled());
+            if widgets::busy_button(ui, &p, reach, &progress, share, cancelling).on_hover_text("Stop the fit (Esc)").clicked() {
                 self.on_cancel();
             }
         } else {
@@ -592,27 +951,39 @@ impl App {
             // says how to start.
             let ready = self.airfoil.is_some();
             let tip = if ready { "Fit the spline (Ctrl+Enter)" } else { "Open an airfoil to fit it (Ctrl+O)" };
-            if widgets::primary_button(ui, &p, "Fit spline", "Ctrl+Enter", width, ready).on_hover_text(tip).clicked() {
+            if widgets::primary_button(ui, &p, "Fit spline", "Ctrl+Enter", reach, ready).on_hover_text(tip).clicked() {
                 self.on_fit();
             }
         }
+        rows.extend(form.rows);
     }
 
-    /// What Fit spline will do, in a sentence (or that a fit runs).
+    /// What Fit spline will do, in a sentence, or what the running fit is
+    /// doing.
     pub(crate) fn plan_line(&self) -> String {
+        if let Some(running) = &self.running {
+            return running.doing();
+        }
         if self.fitting() {
-            return "Fitting with these settings. Esc cancels.".into();
+            return "Starting the fit.".into();
         }
         if self.airfoil.is_none() {
             return "Open an airfoil to fit it (Ctrl+O)".into();
         }
         let s = &self.settings;
         let sections = s.sections.value.value.max(1);
-        let joined = if sections > 1 { format!(", {}{}", s.continuity_letter(), s.continuity) } else { String::new() };
+        let joined = if sections > 1 { format!(", {}", s.continuity_spec()) } else { String::new() };
         let degree = s.degree.value.value;
         if s.sweeping() {
             let axes = crate::settings::sweep_axes(s);
-            let fits = crate::settings::combinations(&axes).len();
+            // The sweep's own count and rule of what it leaves out.
+            let (fits, left_out) = match (s.spline_config(), s.optimization_config()) {
+                (Ok(c), Ok(o)) => {
+                    let (fits, left_out) = crate::settings::sweep_fits(&c, &o, &axes);
+                    (fits.len(), left_out)
+                }
+                _ => (crate::settings::combinations(&axes).len(), 0),
+            };
             let ranges: Vec<String> = axes
                 .iter()
                 .map(|(axis, values)| {
@@ -621,7 +992,12 @@ impl App {
                 })
                 .collect();
             let fixed_degree = if s.degree.active { String::new() } else { format!(", degree {degree}") };
-            return format!("{} fit{}: {}{fixed_degree}{joined}.", fits, if fits == 1 { "" } else { "s" }, ranges.join(", "));
+            let left = match left_out {
+                0 => String::new(),
+                1 => " 1 is left out, with too few control points for its degree and junctions.".into(),
+                k => format!(" {k} are left out, with too few control points for their degree and junctions."),
+            };
+            return format!("{} fit{}: {}{fixed_degree}{joined}.{left}", fits, if fits == 1 { "" } else { "s" }, ranges.join(", "));
         }
         if s.tolerance_mode() {
             let within = match s.tolerance_metric {
@@ -635,6 +1011,47 @@ impl App {
         let count = if sections > 1 { format!("{sections} × {count}") } else { count.to_string() };
         format!("Fit {count} control points, degree {degree}{joined}.")
     }
+}
+
+impl crate::fitting::Running {
+    /// What the running job is doing, for the plan line.
+    pub fn doing(&self) -> String {
+        use crate::fitting::Running;
+        let (config, options) = self.configs();
+        match (self, self.progress()) {
+            (Running::Fit(_), Progress::Search { fit }) => {
+                let refits = self.live().refits();
+                let sections = config.num_sections.max(1);
+                let count = |k: f64| if sections > 1 { format!("{sections} × {}", k as usize) } else { (k as usize).to_string() };
+                match refits.last() {
+                    Some([k, error]) => format!(
+                        "Tolerance search: fit {fit}; the last fitted {} control points with a {} of {}.",
+                        count(*k),
+                        options.tolerance_metric.name().to_lowercase(),
+                        number(*error, ".2e")
+                    ),
+                    None => format!("Tolerance search: fit {fit}, from {} control points.", count(config.num_control_points as f64)),
+                }
+            }
+            (Running::Fit(_), _) => format!("Fitting {}.", fit_words(config, options)),
+            (Running::Sweep(..), Progress::Steps { done, of }) => {
+                let step = self.step_label().map(|l| format!(": {}", l.to_lowercase())).unwrap_or_default();
+                format!("Fitting the {} of {of}{step}.", ordinal(done + 1))
+            }
+            (_, Progress::Steps { done, of }) => format!("Converting the {} of {of} files.", ordinal((done + 1).min(of))),
+            _ => format!("Fitting {}.", fit_words(config, options)),
+        }
+    }
+}
+
+/// `text` in Micro, wrapped at `width`, at most `lines` lines (the last
+/// cut short with an ellipsis).
+fn wrapped(ui: &Ui, text: &str, width: f32, lines: usize, color: egui::Color32) -> std::sync::Arc<egui::Galley> {
+    let mut job = egui::text::LayoutJob::simple(text.to_string(), FontId::proportional(typeface::MICRO), color, width);
+    job.wrap.max_rows = lines;
+    job.wrap.break_anywhere = false;
+    job.wrap.overflow_character = Some('…');
+    ui.painter().layout_job(job)
 }
 
 /// The Knot spacing field: three decimals, 0 to 0.5 in steps of 0.01.
@@ -655,5 +1072,56 @@ pub(crate) fn count_text(counts: &[usize]) -> String {
         [one] => one.to_string(),
         [first, ..] if counts.iter().all(|c| c == first) => format!("{} × {first}", counts.len()),
         _ => (counts.iter().sum::<usize>() + 1 - counts.len()).to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_state_line_names_up_to_three_fields() {
+        let names = |k: usize| ["degree", "control points", "sections", "smoothing", "knots"][..k].iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(state_sentence("run 9", &names(0)), "Same as run 9");
+        assert_eq!(state_sentence("run 9", &names(2)), "Differs from run 9 in degree and control points");
+        assert_eq!(state_sentence("run 9", &names(3)), "Differs from run 9 in degree, control points and sections");
+        assert_eq!(state_sentence("run 9", &names(5)), "Differs from run 9 in degree, control points, sections and 2 more");
+    }
+
+    #[test]
+    fn ordinals() {
+        let said: Vec<String> = [1, 2, 3, 4, 11, 12, 13, 21, 22, 23, 101, 111].into_iter().map(ordinal).collect();
+        assert_eq!(said, ["1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st", "22nd", "23rd", "101st", "111th"]);
+    }
+
+    /// Only the fields the settings show as used differ: a target or a
+    /// tolerance not searched for does not, nor the smoothing of Direct
+    /// LSQ.
+    #[test]
+    fn the_differences_follow_what_is_used() {
+        let now = Settings::default();
+        let mut then = now.clone();
+        then.tolerance_metric = ToleranceMetric::RmsDeviation;
+        then.tolerance = 1.0;
+        then.degree.value.set(4);
+        let keys: Vec<&str> = differences(&now, &then).iter().map(|d| d.key).collect();
+        assert_eq!(keys, ["degree"]);
+        let mut lsq = now.clone();
+        lsq.optimizer = OptimizerType::DirectLsq;
+        let mut then = lsq.clone();
+        then.smoothing.value = 0.5;
+        then.knot_placement = KnotPlacement::Free;
+        assert!(differences(&lsq, &then).is_empty());
+        // Direct LSQ joins parametrically: its run's C3 is not G3.
+        let found = differences(&now, &lsq);
+        let said: Vec<(&str, &str)> = found.iter().map(|d| (d.key, d.used.as_str())).collect();
+        assert_eq!(said, [("continuity", "C3"), ("optimizer", "Direct LSQ")]);
+    }
+
+    #[test]
+    fn continuity_tips_say_what_matches() {
+        assert!(continuity_tip(2, true).starts_with("G2: the curvature matches"));
+        assert!(continuity_tip(3, false).starts_with("C3: the first three derivatives match"));
+        assert!(continuity_tip(0, true).starts_with("G0"));
     }
 }

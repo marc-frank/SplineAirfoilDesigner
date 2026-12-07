@@ -8,6 +8,7 @@
 mod actions;
 mod app;
 mod axes;
+mod chain;
 mod chime;
 mod dialogs;
 mod explorer;

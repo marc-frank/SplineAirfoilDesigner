@@ -17,6 +17,11 @@ fn harness() -> Harness<'static, App> {
     Harness::builder().with_size([1500.0, 950.0]).wgpu().build_eframe(|cc| App::new(cc))
 }
 
+/// The control column of the settings row labelled `label`, as last drawn.
+fn settings_control(h: &Harness<'static, App>, label: &str) -> egui::Rect {
+    h.state().settings_rows.iter().find(|(l, _)| l == label).map(|(_, r)| r.control).unwrap_or_else(|| panic!("no settings row {label:?}"))
+}
+
 /// Runs frames until the running fit (or sweep) ends.
 fn finish(h: &mut Harness<'static, App>) {
     for _ in 0..3000 {
@@ -139,14 +144,11 @@ fn reference_session() {
     }
     shot(&mut h, "5_sweep");
 
-    // A run selected in the explorer, then Advanced open.
+    // A run selected in the explorer: the state line compares with it.
     let first = h.state().projects.runs()[0].number;
     h.state_mut().select_run(Row::Run(first));
     h.run_steps(3);
     shot(&mut h, "8_selected");
-    h.state_mut().advanced_open = true;
-    h.run_steps(3);
-    shot(&mut h, "9_advanced");
     h.state_mut().explorer.pivot = true;
     h.run_steps(3);
     shot(&mut h, "10_pivot");
@@ -183,7 +185,6 @@ fn light_theme_and_dialogs() {
         let fewest = spline_fitter::models::SplineConfig::default().minimum_control_points();
         app.settings.control_points.value.set(fewest);
         app.settings.sections.value.set(3);
-        app.advanced_open = true;
     }
     h.run_steps(3);
     shot(&mut h, "6a_light_settings");
@@ -1701,7 +1702,8 @@ fn settings_and_panels_behave_as_in_python() {
     h.run_steps(2);
     let current = h.state().settings.values();
     h.state_mut().history.commit(&current);
-    click_at(&mut h, 200.0, 397.0);
+    let field = settings_control(&h, "Control points");
+    click_at(&mut h, field.left() + 30.0, field.center().y);
     assert!(h.ctx.memory(|m| m.focused()).is_some(), "the control points field has the focus");
     key(&mut h, egui::Key::Z, egui::Modifiers::COMMAND);
     h.run_steps(2);
@@ -2051,7 +2053,8 @@ fn ctrl_enter_fits_with_the_typed_value_and_esc_cancels() {
     }
     h.run_steps(2);
     // Into the Max deviation field (below Target), a new value typed and not yet committed.
-    click_at(&mut h, 220.0, 264.0);
+    let field = settings_control(&h, "Max deviation");
+    click_at(&mut h, field.left() + 30.0, field.center().y);
     key(&mut h, egui::Key::A, egui::Modifiers::COMMAND);
     h.input_mut().events.push(egui::Event::Text("1e-7".into()));
     h.run_steps(1);
@@ -2085,7 +2088,8 @@ fn the_wheel_steps_a_number_field() {
     h.run_steps(2);
     let wheel = |h: &mut Harness<'static, App>, notches: f32| {
         // Over the Max deviation field (below Target), not clicked.
-        h.input_mut().events.push(egui::Event::PointerMoved(egui::pos2(220.0, 264.0)));
+        let field = settings_control(h, "Max deviation");
+        h.input_mut().events.push(egui::Event::PointerMoved(egui::pos2(field.left() + 30.0, field.center().y)));
         h.run_steps(1);
         h.input_mut().events.push(egui::Event::MouseWheel {
             unit: egui::MouseWheelUnit::Line,
@@ -2119,11 +2123,11 @@ fn the_sidebar_hides_to_a_rail() {
     click_at(&mut h, 16.0, 46.0);
     h.run_steps(2);
     assert!(shown(&h), "the rail button shows it again");
-    // Its own hide button, on the Data caption line at the right.
+    // Its own hide button, in the trailing slot of the top row.
     let right = h.state().sidebar_rect.right();
     click_at(&mut h, right - 12.0 - 12.0, 46.0);
     h.run_steps(2);
-    assert!(!h.state().sidebar_visible, "the Data caption's button hides it");
+    assert!(!h.state().sidebar_visible, "the top row's button hides it");
 }
 
 /// The log's view, [Rows | Pivot | Chart] in its top row, is kept between
@@ -2869,10 +2873,13 @@ fn the_log_fills_its_band_and_the_report_has_the_info() {
     h.run_steps(3);
     shot(&mut h, "x_table_pivoted");
     assert_eq!(table(&h).bottom(), log.bottom(), "the table keeps its place when Pivot is switched");
-    // The report heads with the run, the airfoil and the file's first line.
+    // The report heads with the run, the airfoil and the file's first line
+    // (as the settings column's Airfoil block does).
     let column = h.state().regions.report.unwrap();
-    let description = h.get_by_label(said).rect();
-    assert!(column.contains(description.center()), "{description:?} in {column:?}");
+    let side = h.state().sidebar_rect;
+    let description = rects_of(&h, said);
+    assert!(description.iter().any(|r| column.contains(r.center())), "{description:?} in {column:?}");
+    assert!(description.iter().any(|r| side.contains(r.center())), "{description:?} in {side:?}");
     let number = h.state().projects.runs()[0].number;
     h.state_mut().select_run(Row::Run(number));
     h.run_steps(4);
@@ -4070,8 +4077,8 @@ fn a_batch_into_an_existing_airfoil_keeps_each_runs_cut() {
 }
 
 /// Logbook's one control height: every button, field, dropdown and icon
-/// button in the window is 26 tall, in both modes and with the advanced
-/// settings open; the menu bar's titles fill its bar. A checkbox (its box
+/// button in the window is 26 tall, in both modes with every settings
+/// section open; the menu bar's titles fill its bar. A checkbox (its box
 /// and text) stands in a 26-tall row. Every button and checkbox has a name
 /// a screen reader can say, icon buttons too, and every kind of control
 /// checked is found.
@@ -4085,7 +4092,6 @@ fn every_control_is_control_height() {
     h.run_steps(3);
     h.state_mut().on_fit();
     finish(&mut h);
-    h.state_mut().advanced_open = true;
     h.run_steps(3);
     let controls = [Role::Button, Role::TextInput, Role::CheckBox];
     for mode in [ThemeMode::Dark, ThemeMode::Light] {
@@ -4346,6 +4352,188 @@ fn fit_spline_is_the_last_control_under_live_preview() {
     assert!(h.state().regions.title.contains(export.center()));
 }
 
+/// Every control of the settings column starts on the control column's
+/// left edge, and every field, sweep pair, choice, continuity matrix and
+/// dropdown ends on its right edge, at the column's least width and at its
+/// widest; checkboxes start there and the junction chain stays inside.
+/// Only sweep icons stand in the trailing slot.
+#[test]
+fn every_settings_control_ends_on_one_right_edge() {
+    use egui::accesskit::Role;
+    use egui_kittest::kittest::{NodeT, Queryable};
+    // Tall enough for the whole column, none of it scrolled away.
+    let mut h = harness_of(1500.0, 1400.0);
+    h.state_mut().new_naca_airfoil("2412", 41, true);
+    h.run_steps(3);
+    for wide in [false, true] {
+        if wide {
+            let edge = h.state().sidebar_rect.right();
+            drag(&mut h, egui::pos2(edge, 600.0), egui::pos2(edge + 200.0, 600.0));
+            h.run_steps(3);
+        }
+        let width = h.state().sidebar_rect.width();
+        let least = crate::theme::SettingsGrid::of(&h.ctx).sidebar_min();
+        assert_eq!(width, if wide { crate::theme::size::SIDEBAR_MAX_WIDTH } else { least });
+        for setup in ["sweeps", "search"] {
+            {
+                let s = &mut h.state_mut().settings;
+                s.stop_sweeps();
+                s.tolerance_goal = setup == "search";
+                s.auto_tolerance = false;
+                s.knot_placement = spline_fitter::bspline_varpro::KnotPlacement::Free;
+                if setup == "sweeps" {
+                    s.degree.toggle(true);
+                    s.smoothing.toggle(true);
+                }
+            }
+            h.run_steps(3);
+            let side = h.state().sidebar_rect;
+            let rows = h.state().settings_rows.clone();
+            let labels: Vec<&str> = rows.iter().map(|(l, _)| l.as_str()).collect();
+            assert!(labels.contains(&"Continuity") && labels.contains(&"Per junction") && labels.contains(&"Live preview"), "{labels:?}");
+            // A number field's text ends where the step strip inside its
+            // frame begins: the field is both.
+            let whole = |role: Role, r: egui::Rect| if role == Role::TextInput { r.with_max_x(r.right() + crate::theme::size::STEP_STRIP) } else { r };
+            let nodes: Vec<(Role, String, egui::Rect)> = [Role::Button, Role::TextInput, Role::ComboBox, Role::CheckBox]
+                .into_iter()
+                .flat_map(|role| h.query_all_by_role(role).map(|n| (role, n.accesskit_node().label().unwrap_or_default(), whole(role, n.rect()))).collect::<Vec<_>>())
+                .filter(|(_, _, r)| side.contains(r.center()))
+                .collect();
+            for (label, row) in &rows {
+                let at = format!("{label:?} ({setup}) at {width}");
+                let inside: Vec<&(Role, String, egui::Rect)> =
+                    nodes.iter().filter(|(_, _, r)| row.control.y_range().contains(r.center().y) && r.center().x > row.control.left() - 1.0).collect();
+                let (slot, control): (Vec<_>, Vec<_>) = inside.into_iter().partition(|(_, _, r)| r.center().x > row.control.right());
+                for (_, name, r) in &slot {
+                    assert!(row.slot.contains(r.center()) && name.starts_with("Sweep a range"), "{name:?} in the slot of {at}: {r:?}");
+                }
+                assert!(!control.is_empty(), "no control in {at}");
+                for (_, name, r) in &control {
+                    assert!(r.left() >= row.control.left() - 0.5 && r.right() <= row.control.right() + 0.5, "{name:?} leaves the control column of {at}: {r:?} {:?}", row.control);
+                }
+                // The chain's chips stand between its section lines, which
+                // span the column.
+                if label == "Per junction" {
+                    continue;
+                }
+                let left = control.iter().map(|(_, _, r)| r.left()).fold(f32::INFINITY, f32::min);
+                assert!((left - row.control.left()).abs() < 0.5, "{at} starts at {left}, not {}", row.control.left());
+                if control.iter().any(|(role, _, _)| *role != Role::CheckBox) {
+                    let right = control.iter().map(|(_, _, r)| r.right()).fold(0.0, f32::max);
+                    assert!((right - row.control.right()).abs() < 0.5, "{at} ends at {right}, not {}", row.control.right());
+                }
+            }
+            // One right edge for the whole column.
+            let rights: Vec<f32> = rows.iter().map(|(_, r)| r.control.right()).collect();
+            assert!(rights.iter().all(|r| (r - rights[0]).abs() < 0.5), "{rights:?}");
+        }
+    }
+}
+
+/// The settings column in its states, for screenshots to put beside the
+/// design's mockups: each goal, each optimizer, free knots, a sweep of the
+/// degree, a column differing from the shown run, a running search with
+/// its busy Cancel, a missed tolerance, and the column folded to its rail,
+/// at 1500 x 950 light and dark, 1366 x 768 and 911 x 512.
+#[test]
+fn the_settings_column_in_its_states() {
+    use egui_kittest::kittest::Queryable;
+    for (w, ht, dark) in [(1500.0, 950.0, false), (1500.0, 950.0, true), (1366.0, 768.0, false), (911.0, 512.0, false)] {
+        let size = format!("{}_{}_{}", if dark { "dark" } else { "light" }, w, ht);
+        let mut h = harness_of(w, ht);
+        let mode = if dark { crate::theme::ThemeMode::Dark } else { crate::theme::ThemeMode::Light };
+        h.state_mut().set_theme(Some(mode), Some(0));
+        h.run_steps(3);
+        assert!(h.query_by_label("Fit spline").is_some());
+        shot(&mut h, &format!("column_{size}_empty"));
+        h.state_mut().new_naca_airfoil("2412", 81, true);
+        h.run_steps(3);
+        shot(&mut h, &format!("column_{size}_fixed_count"));
+        h.state_mut().on_fit();
+        finish(&mut h);
+        h.state_mut().settings.degree.value.set(4);
+        h.state_mut().settings.smoothing.value = 0.01;
+        h.run_steps(3);
+        assert!(h.query_by_label("Differs from run 1 in degree and smoothing").is_some(), "the state line");
+        shot(&mut h, &format!("column_{size}_differs"));
+        h.state_mut().settings.degree.value.set(5);
+        h.state_mut().settings.smoothing.value = 0.001;
+        h.state_mut().settings.tolerance_goal = true;
+        h.run_steps(3);
+        shot(&mut h, &format!("column_{size}_tolerance"));
+        h.state_mut().settings.optimizer = spline_fitter::models::OptimizerType::DirectLsq;
+        h.run_steps(3);
+        shot(&mut h, &format!("column_{size}_direct_lsq"));
+        {
+            let s = &mut h.state_mut().settings;
+            s.optimizer = spline_fitter::models::OptimizerType::VarPro;
+            s.tolerance_goal = false;
+            s.knot_placement = spline_fitter::bspline_varpro::KnotPlacement::Free;
+            s.set_junction(0, Some("G2"));
+        }
+        h.run_steps(3);
+        shot(&mut h, &format!("column_{size}_free_knots"));
+        {
+            let s = &mut h.state_mut().settings;
+            s.knot_placement = spline_fitter::bspline_varpro::KnotPlacement::Uniform;
+            s.per_junction.clear();
+            s.degree.toggle(true);
+        }
+        h.run_steps(3);
+        assert!(h.query_by_label_contains(" fits: degree 5 to ").is_some(), "the plan line of the sweep");
+        shot(&mut h, &format!("column_{size}_degree_sweep"));
+        h.state_mut().settings.stop_sweeps();
+        // Goal, Curve and Solver closed: their heads say their values.
+        let head = |h: &Harness<'static, App>, title: &str| rects_of(h, title).into_iter().find(|r| h.state().sidebar_rect.contains(r.center())).unwrap();
+        for section in ["Goal", "Curve", "Solver"] {
+            let r = head(&h, section);
+            click_at(&mut h, r.center().x, r.center().y);
+        }
+        h.run_steps(2);
+        assert!(!h.state().store.bool("settings/open/Curve", true));
+        shot(&mut h, &format!("column_{size}_closed"));
+        for section in ["Goal", "Curve", "Solver"] {
+            h.state_mut().store.set_bool(&format!("settings/open/{section}"), true);
+        }
+        // A tolerance search running: Cancel in Fit spline's place.
+        {
+            let s = &mut h.state_mut().settings;
+            s.tolerance_goal = true;
+            s.auto_tolerance = false;
+            s.tolerance = 1e-5;
+            s.control_points.value.set(12);
+        }
+        h.run_steps(2);
+        h.state_mut().on_fit();
+        let mut seen = false;
+        for _ in 0..3000 {
+            h.step();
+            if !h.state().fitting() {
+                break;
+            }
+            if !seen && h.state().running.is_some() && h.query_by_label("Cancel").is_some() {
+                seen = true;
+                h.run_steps(1);
+                shot(&mut h, &format!("column_{size}_running"));
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(seen, "Cancel stood in Fit spline's place");
+        h.run_steps(3);
+        // A search that misses its tolerance.
+        h.state_mut().new_naca_airfoil("2412", 12, true);
+        h.state_mut().settings.tolerance = 1e-9;
+        h.state_mut().settings.control_points.value.set(6);
+        h.run_steps(2);
+        h.state_mut().on_fit();
+        finish(&mut h);
+        shot(&mut h, &format!("column_{size}_missed"));
+        h.state_mut().set_sidebar_visible(false);
+        h.run_steps(3);
+        shot(&mut h, &format!("column_{size}_rail"));
+    }
+}
+
 /// The rule between the sheet and the log is dragged: the log follows the
 /// pointer and keeps its height for the next session; a double-click puts
 /// the default back. Hidden, the log gives the sheet the whole body and the
@@ -4584,7 +4772,7 @@ fn the_run_keys_work_in_every_log_view() {
 /// says where it is.
 #[test]
 fn the_report_says_what_the_tolerance_and_rounding_mean() {
-    use egui_kittest::kittest::Queryable;
+    use egui_kittest::kittest::{NodeT, Queryable};
     let mut h = harness();
     h.state_mut().new_naca_airfoil("2412", 41, true);
     h.run_steps(2);
@@ -4626,7 +4814,11 @@ fn the_report_says_what_the_tolerance_and_rounding_mean() {
     // The junctions say where they are.
     h.state_mut().store.set_bool("report/open/Junctions", true);
     h.run_steps(3);
-    assert!(h.query_by_label_contains("Junction at the nose").is_some());
+    let column = h.state().regions.report.unwrap();
+    let said: Vec<egui::Rect> = h.query_all_by_label_contains("Junction at the nose").map(|n| n.rect()).collect();
+    assert!(said.iter().any(|r| column.contains(r.center())), "{said:?}");
+    // The settings column's chip of the junction says where it is too.
+    assert!(said.iter().any(|r| h.state().sidebar_rect.contains(r.center())), "{said:?}");
 }
 
 /// In a page narrower than the report's label column (the browser has no

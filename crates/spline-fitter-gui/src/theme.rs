@@ -376,6 +376,20 @@ pub mod size {
     pub const MENU_RADIUS: u8 = 4;
     pub const DIALOG_RADIUS: u8 = 6;
 
+    /// The gap of a sweep pair, "[start] to [end]", that holds the "to".
+    pub const SWEEP_TO: f32 = 20.0;
+    /// The tick before a settings row whose value differs from the shown
+    /// run's: this wide and tall, in the gap before the control column.
+    pub const DIFF_TICK: [f32; 2] = [2.0, 12.0];
+    /// The state line and the plan line: at most this many lines.
+    pub const STATE_LINES: usize = 2;
+    pub const PLAN_LINES: usize = 3;
+    /// The border of a junction chip that overrides Continuity.
+    pub const OVERRIDE_BORDER: f32 = 1.5;
+    /// A section of the junction chain is drawn at least this long; where
+    /// the chips leave less, the last chip lists the rest.
+    pub const CHAIN_SECTION_MIN: f32 = 16.0;
+
     /// The least width of a field (the label column of a form is measured:
     /// [`super::SettingsGrid`]).
     pub const FIELD_MIN_WIDTH: f32 = 70.0;
@@ -447,7 +461,8 @@ pub mod typeface {
     /// Every size (the digit test checks each).
     #[cfg_attr(not(test), allow(dead_code))]
     pub const SCALE: [f32; 5] = [MICRO, BASE, READING, TITLE, DISPLAY];
-    /// Line heights of Base and Reading.
+    /// Line heights of Micro, Base and Reading.
+    pub const MICRO_LINE: f32 = 13.0;
     pub const BASE_LINE: f32 = 15.0;
     pub const READING_LINE: f32 = 18.0;
 }
@@ -526,7 +541,7 @@ pub struct SettingsGrid {
 /// The labels of the settings column: the sidebar writes no other (its
 /// rows check that they are here), so the grid is measured from what it
 /// shows.
-pub const SETTINGS_LABELS: [&str; 21] = [
+pub const SETTINGS_LABELS: [&str; 20] = [
     "Goal",
     "Target",
     "Max deviation",
@@ -538,7 +553,6 @@ pub const SETTINGS_LABELS: [&str; 21] = [
     "Bézier",
     "Sections",
     "Continuity",
-    "Type",
     "Per junction",
     "Corners",
     "Optimizer",
@@ -552,15 +566,15 @@ pub const SETTINGS_LABELS: [&str; 21] = [
 
 /// The choices of the settings column, whose cells share its width (the
 /// sidebar's choices check that they are here).
-pub const SETTINGS_CHOICES: [&[&str]; 8] = [
+pub const SETTINGS_CHOICES: [&[&str]; 7] = [
     &["Fixed count", "Tolerance"],
     &["Max deviation", "RMS deviation"],
     &["VarPro LM", "Direct LSQ"],
     &["Uniform", "Free"],
     &["Centripetal", "Arc length"],
+    // The rows of the continuity matrix.
     &["G0", "G1", "G2", "G3"],
     &["C0", "C1", "C2", "C3"],
-    &["Geometric", "Parametric"],
 ];
 
 impl SettingsGrid {
@@ -597,12 +611,44 @@ impl SettingsGrid {
         SettingsGrid { label: up(label), control: up(control) }
     }
 
+    /// The control column in a column whose content, inside its insets,
+    /// is `content` wide: the room the label column, its gap and the
+    /// trailing slot leave. At the least width it is [`Self::control`].
+    pub fn control_width(&self, content: f32) -> f32 {
+        (content - self.label - size::LABEL_GAP - size::CONTROL_GAP - size::CONTROL_HEIGHT).max(0.0)
+    }
+
+    /// The parts of a settings row at `rect` (as wide as the column's
+    /// content): the label column, the control column and the trailing
+    /// slot, each as tall as the row. Every row of the settings column
+    /// takes its control's place from here, so every control starts and
+    /// ends on the same edges.
+    pub fn row(&self, rect: egui::Rect) -> GridRow {
+        let control = self.control_width(rect.width());
+        let x = |offset: f32| rect.left() + offset;
+        let span = |from: f32, width: f32| egui::Rect::from_x_y_ranges(x(from)..=x(from + width), rect.y_range());
+        GridRow {
+            label: span(0.0, self.label),
+            control: span(self.label + size::LABEL_GAP, control),
+            slot: span(self.label + size::LABEL_GAP + control + size::CONTROL_GAP, size::CONTROL_HEIGHT),
+        }
+    }
+
     /// The sidebar's least width: the inset, the label column, its gap, the
     /// control column, a gap, the trailing slot (one icon button) and the
     /// inset.
     pub fn sidebar_min(&self) -> f32 {
         size::INSET + self.label + size::LABEL_GAP + self.control + size::CONTROL_GAP + size::CONTROL_HEIGHT + size::INSET
     }
+}
+
+/// A row of the settings grid: its label column, control column and
+/// trailing slot ([`SettingsGrid::row`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GridRow {
+    pub label: egui::Rect,
+    pub control: egui::Rect,
+    pub slot: egui::Rect,
 }
 
 /// The line grammar of technical drawing: the weight says what a line is,
@@ -711,6 +757,8 @@ pub enum Glyph {
     Export,
     /// Load settings: a bar with an arrow into it.
     LoadSettings,
+    /// Open: a folder.
+    Open,
     /// Delete: a bin.
     Delete,
     /// Lamps of a run that needs attention, on a 10 grid: missed (a filled
@@ -762,6 +810,7 @@ impl Glyph {
             ],
             Glyph::Copy => &[&[(2.0, 5.0), (11.0, 5.0), (11.0, 14.0), (2.0, 14.0), (2.0, 5.0)], &[(5.0, 5.0), (5.0, 2.0), (14.0, 2.0), (14.0, 11.0), (11.0, 11.0)]],
             Glyph::Export => &[&[(2.0, 10.0), (2.0, 14.0), (14.0, 14.0), (14.0, 10.0)], &[(8.0, 11.0), (8.0, 2.0)], &[(5.0, 5.0), (8.0, 2.0), (11.0, 5.0)]],
+            Glyph::Open => &[&[(2.0, 13.0), (2.0, 4.0), (6.0, 4.0), (7.5, 5.5), (14.0, 5.5), (14.0, 13.0), (2.0, 13.0)]],
             Glyph::LoadSettings => &[&[(3.0, 3.0), (3.0, 13.0)], &[(14.0, 8.0), (6.0, 8.0)], &[(9.0, 5.0), (6.0, 8.0), (9.0, 11.0)]],
             Glyph::Delete => &[
                 &[(3.0, 4.0), (13.0, 4.0)],
@@ -933,5 +982,15 @@ mod tests {
         out.textures_delta.clear();
         let grid = grid.unwrap();
         assert_eq!((grid.label, grid.control, grid.sidebar_min()), (92.0, 188.0, 342.0));
+        // A row at the least width: the columns of section 7.1, every
+        // control from x 112 to 300, the slot from 304 to 330.
+        let content = |w: f32| egui::Rect::from_min_size(egui::pos2(size::INSET, 0.0), egui::vec2(w - 2.0 * size::INSET, size::CONTROL_HEIGHT));
+        let row = grid.row(content(342.0));
+        assert_eq!((row.label.left(), row.label.right()), (12.0, 104.0));
+        assert_eq!((row.control.left(), row.control.right()), (112.0, 300.0));
+        assert_eq!((row.slot.left(), row.slot.right()), (304.0, 330.0));
+        // Wider, every point goes to the control column.
+        let row = grid.row(content(420.0));
+        assert_eq!((row.control.left(), row.control.width(), row.slot.right()), (112.0, 266.0, 408.0));
     }
 }

@@ -2,7 +2,7 @@
 //! fields with step chevrons, the sweep toggle, captions and headers. Each
 //! takes its colours from the palette it is given.
 
-use eframe::egui::{self, Align, Button, CornerRadius, FontId, Key, Layout, Response, RichText, Sense, TextEdit, Ui, Vec2};
+use eframe::egui::{self, Button, CornerRadius, FontId, Key, Response, RichText, Sense, TextEdit, Ui, Vec2};
 use spline_fitter::formatting::{decimal_point, number};
 
 use crate::theme::{size, typeface, Glyph, Line, Palette, SettingsGrid};
@@ -156,17 +156,6 @@ fn form_row_of<R>(ui: &mut Ui, p: &Palette, label: &str, enabled: bool, tooltip:
         .inner;
     ui.spacing_mut().interact_size.y = interact;
     inner
-}
-
-/// A note under a form row's control: Micro pencil, from the control
-/// column's left edge, wrapped at the right, never cut short.
-pub fn note_row(ui: &mut Ui, p: &Palette, text: &str) -> Response {
-    let indent = SettingsGrid::of(ui.ctx()).label + size::LABEL_GAP;
-    ui.horizontal(|ui| {
-        ui.add_space(indent);
-        ui.add(egui::Label::new(RichText::new(text).size(typeface::MICRO).color(p.pencil)).wrap())
-    })
-    .inner
 }
 
 /// The primary action, the one per window: an ink button with its label
@@ -719,10 +708,10 @@ pub fn segmented<T: PartialEq + Copy>(ui: &mut Ui, p: &Palette, value: &mut T, i
 
 fn segmented_body<T: PartialEq + Copy>(ui: &mut Ui, p: &Palette, value: &mut T, items: &[(T, &str, &str)], width: f32) -> bool {
     let mut changed = false;
-    let n = items.len() as f32;
-    let each = (width / n).floor();
+    let n = items.len();
+    let width = width.round();
     let enabled = ui.is_enabled();
-    let (whole, _) = ui.allocate_exact_size(Vec2::new(each * n, size::CONTROL_HEIGHT), Sense::hover());
+    let (whole, _) = ui.allocate_exact_size(Vec2::new(width, size::CONTROL_HEIGHT), Sense::hover());
     let r = size::CONTROL_RADIUS;
     let font = FontId::proportional(typeface::BASE);
     for (i, (item, text, tooltip)) in items.iter().enumerate() {
@@ -732,7 +721,7 @@ fn segmented_body<T: PartialEq + Copy>(ui: &mut Ui, p: &Palette, value: &mut T, 
             ne: if i + 1 == items.len() { r } else { 0 },
             se: if i + 1 == items.len() { r } else { 0 },
         };
-        let rect = egui::Rect::from_min_size(whole.min + Vec2::new(i as f32 * each, 0.0), Vec2::new(each, size::CONTROL_HEIGHT));
+        let rect = egui::Rect::from_x_y_ranges(whole.left() + cell_edge(width, i, n)..=whole.left() + cell_edge(width, i + 1, n), whole.y_range());
         let checked = *value == *item;
         let id = ui.make_persistent_id(("segment", text, i));
         let mut response = ui.interact(rect, id, if enabled { Sense::click() } else { Sense::hover() });
@@ -766,6 +755,12 @@ fn segmented_body<T: PartialEq + Copy>(ui: &mut Ui, p: &Palette, value: &mut T, 
     let outline = if enabled { p.edge } else { p.rule };
     ui.painter().rect_stroke(whole, control_radius(), egui::Stroke::new(1.0, outline), egui::StrokeKind::Inside);
     changed
+}
+
+/// The left edge of cell `i` of `n` equal cells across `width`, on a whole
+/// point: the cells share the width, so the last ends where it does.
+fn cell_edge(width: f32, i: usize, n: usize) -> f32 {
+    (width * i as f32 / n as f32).round()
 }
 
 /// Width and tooltip of a field.
@@ -1096,9 +1091,13 @@ pub fn scientific_field(
 
 /// The sweep toggle: a bar, a double arrow, a bar, as a drawing marks a
 /// span.
-pub fn sweep_toggle(ui: &mut Ui, p: &Palette, active: &mut bool, allowed: bool) -> bool {
+/// Not `allowed`, it dims and says `why_not` on hover.
+pub fn sweep_toggle(ui: &mut Ui, p: &Palette, active: &mut bool, allowed: bool, why_not: &str) -> bool {
     const TIP: &str = "Sweep a range of values: one fit per value, or per combination with the other swept settings";
-    let response = ui.add_enabled_ui(allowed && ui.is_enabled(), |ui| icon_button(ui, p, Glyph::Sweep, *active, TIP)).inner;
+    let mut response = ui.add_enabled_ui(allowed && ui.is_enabled(), |ui| icon_button(ui, p, Glyph::Sweep, *active, TIP)).inner;
+    if !allowed && !why_not.is_empty() {
+        response = response.on_disabled_hover_text(why_not);
+    }
     if response.clicked() {
         *active = !*active;
         return true;
@@ -1106,34 +1105,223 @@ pub fn sweep_toggle(ui: &mut Ui, p: &Palette, active: &mut bool, allowed: bool) 
     false
 }
 
-/// The head of a collapsible section: a disclosure chevron and the title
-/// in Base Bold ink, and a badge at the right. The chevron and the title
-/// open and close the section.
-pub fn collapsible_header(ui: &mut Ui, p: &Palette, title: &str, open: &mut bool, badge: &str, badge_tip: &str) {
-    let font = crate::fonts::bold_id(typeface::BASE);
-    let galley = ui.painter().layout_no_wrap(title.to_string(), font, p.ink);
-    let height = typeface::BASE_LINE;
-    let indent = size::GLYPH + size::CONTROL_GAP;
-    let interact = ui.spacing().interact_size.y;
-    ui.spacing_mut().interact_size.y = height;
-    ui.horizontal(|ui| {
-        let (rect, response) = ui.allocate_exact_size(Vec2::new(indent + galley.size().x, height), Sense::click());
-        let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
-        let glyph = if *open { Glyph::ChevronDown } else { Glyph::ChevronRight };
-        let middle = rect.top() + galley.size().y / 2.0;
-        glyph.paint(ui.painter(), egui::pos2(rect.left() + size::GLYPH / 2.0, middle), size::GLYPH, p.ink);
-        ui.painter().galley(egui::pos2(rect.left() + indent, rect.top()), galley, p.ink);
-        if response.clicked() {
-            *open = !*open;
-        }
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if !badge.is_empty() {
-                let r = ui.label(RichText::new(badge).color(p.pencil).size(typeface::MICRO));
-                r.on_hover_text(badge_tip);
+/// The head of a settings section in a bar row as wide as `rect` (the
+/// column's whole width): inside its insets the disclosure chevron and the
+/// title in Base Bold, and while closed the section's values in pencil
+/// from `values_from` (the control column's left edge) to the inset, cut
+/// short with an ellipsis and whole on hover, so nothing hides. The head is
+/// a control, 26 tall in the middle of the row, raised under the pointer;
+/// the whole of it opens and closes the section, also while a fit runs.
+pub fn section_head(ui: &mut Ui, p: &Palette, rect: egui::Rect, title: &str, open: &mut bool, values_from: f32, values: &str) -> Response {
+    let rect = egui::Rect::from_center_size(rect.center(), Vec2::new(rect.width(), size::CONTROL_HEIGHT));
+    let response = ui.interact(rect, ui.make_persistent_id(("section_head", title)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+    if response.hovered() {
+        ui.painter().rect_filled(rect, 0.0, p.raised);
+    }
+    let middle = rect.center().y;
+    let left = rect.left() + size::INSET;
+    let glyph = if *open { Glyph::ChevronDown } else { Glyph::ChevronRight };
+    glyph.paint(ui.painter(), egui::pos2(left + size::GLYPH / 2.0, middle), size::GLYPH, p.ink);
+    let title_at = egui::pos2(left + size::GLYPH + size::CONTROL_GAP, middle);
+    ui.painter().text(title_at, egui::Align2::LEFT_CENTER, title, crate::fonts::bold_id(typeface::BASE), p.ink);
+    let mut response = response;
+    if !*open && !values.is_empty() {
+        let room = (rect.right() - size::INSET - values_from).max(0.0);
+        let mut job = egui::text::LayoutJob::simple_singleline(values.to_string(), FontId::proportional(typeface::BASE), p.pencil);
+        job.wrap = egui::text::TextWrapping::truncate_at_width(room);
+        let galley = ui.painter().layout_job(job);
+        ui.painter().galley(egui::pos2(values_from, middle - galley.size().y / 2.0), galley, p.pencil);
+        response = response.on_hover_text(values);
+    }
+    if response.clicked() {
+        *open = !*open;
+    }
+    let state = *open;
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, state, title));
+    response
+}
+
+/// The continuity matrix: two rows of four cells across `width`, G0 to
+/// G3 above and C0 to C3 below, in one edge outline. A cell sets the
+/// order and the kind together; `chosen` is the cell shown chosen. A row
+/// that is not available (`rows[0]` the G row, `rows[1]` the C row) dims
+/// its labels, its chosen cell staying readable in the edge grey. Returns
+/// the cell clicked: (order, geometric).
+pub fn continuity_matrix(
+    ui: &mut Ui,
+    p: &Palette,
+    id: egui::Id,
+    chosen: (usize, bool),
+    rows: [bool; 2],
+    width: f32,
+    tip: &dyn Fn(usize, bool) -> String,
+) -> Option<(usize, bool)> {
+    unfaded(ui, |ui| {
+        let live = ui.is_enabled();
+        let width = width.round();
+        let (whole, _) = ui.allocate_exact_size(Vec2::new(width, 2.0 * size::CONTROL_HEIGHT), Sense::hover());
+        let r = size::CONTROL_RADIUS;
+        let font = FontId::proportional(typeface::BASE);
+        let mut clicked = None;
+        for (row, geometric) in [(0, true), (1, false)] {
+            let enabled = live && rows[row];
+            for order in 0..4 {
+                let radius = CornerRadius {
+                    nw: if row == 0 && order == 0 { r } else { 0 },
+                    ne: if row == 0 && order == 3 { r } else { 0 },
+                    sw: if row == 1 && order == 0 { r } else { 0 },
+                    se: if row == 1 && order == 3 { r } else { 0 },
+                };
+                let top = whole.top() + row as f32 * size::CONTROL_HEIGHT;
+                let x = whole.left() + cell_edge(width, order, 4)..=whole.left() + cell_edge(width, order + 1, 4);
+                let rect = egui::Rect::from_x_y_ranges(x, top..=top + size::CONTROL_HEIGHT);
+                let text = format!("{}{order}", if geometric { 'G' } else { 'C' });
+                let checked = chosen == (order, geometric);
+                let response = ui.interact(rect, id.with((row, order)), if enabled { Sense::click() } else { Sense::hover() });
+                let pressed = enabled && response.is_pointer_button_down_on();
+                let (fill, label) = match (enabled, checked) {
+                    (false, true) => (Some(p.edge), p.sheet),
+                    (false, false) => (None, p.disabled),
+                    (true, true) if pressed => (Some(p.ink_pressed), p.sheet),
+                    (true, true) if response.hovered() => (Some(p.ink_hover), p.sheet),
+                    (true, true) => (Some(p.ink), p.sheet),
+                    (true, false) if pressed => (Some(p.selected), p.ink),
+                    (true, false) if response.hovered() => (Some(p.raised), p.ink),
+                    (true, false) => (None, p.ink),
+                };
+                if let Some(fill) = fill {
+                    ui.painter().rect_filled(rect, radius, fill);
+                }
+                if order > 0 {
+                    ui.painter().vline(rect.left(), rect.y_range(), egui::Stroke::new(1.0, p.rule));
+                }
+                ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, &text, font.clone(), label);
+                let name = text.clone();
+                response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, checked, &name));
+                let tip = tip(order, geometric);
+                let response = response.on_hover_text(&tip).on_disabled_hover_text(&tip);
+                if response.clicked() && !checked {
+                    clicked = Some((order, geometric));
+                }
             }
-        });
+        }
+        let middle = whole.top() + size::CONTROL_HEIGHT;
+        ui.painter().hline(whole.x_range(), middle, egui::Stroke::new(1.0, p.rule));
+        let outline = if live && (rows[0] || rows[1]) { p.edge } else { p.rule };
+        ui.painter().rect_stroke(whole, control_radius(), egui::Stroke::new(1.0, outline), egui::StrokeKind::Inside);
+        clicked
+    })
+}
+
+/// A chip that names a junction's continuity: 26 tall, its text in Base
+/// ink in a rule border, a 1.5 ink border where it overrides Continuity;
+/// raised under the pointer. Named `name` for a screen reader.
+pub fn chip(ui: &mut Ui, p: &Palette, rect: egui::Rect, id: egui::Id, text: &str, overridden: bool, name: &str, tooltip: &str) -> Response {
+    let live = ui.is_enabled();
+    let response = ui.interact(rect, id, if live { Sense::click() } else { Sense::hover() });
+    unfaded(ui, |ui| {
+        let painter = ui.painter();
+        if live && response.is_pointer_button_down_on() {
+            painter.rect_filled(rect, control_radius(), p.selected);
+        } else if live && response.hovered() {
+            painter.rect_filled(rect, control_radius(), p.raised);
+        } else {
+            painter.rect_filled(rect, control_radius(), p.frame);
+        }
+        let border = if overridden {
+            egui::Stroke::new(size::OVERRIDE_BORDER, if live { p.ink } else { p.pencil })
+        } else {
+            egui::Stroke::new(1.0, p.rule)
+        };
+        painter.rect_stroke(rect, control_radius(), border, egui::StrokeKind::Inside);
+        let color = match state(ui) {
+            State::Live => p.ink,
+            State::Locked => p.pencil,
+            State::Off => p.disabled,
+        };
+        painter.text(rect.center(), egui::Align2::CENTER_CENTER, text, FontId::proportional(typeface::BASE), color);
     });
-    ui.spacing_mut().interact_size.y = interact;
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, live, name));
+    response.on_hover_text(tooltip)
+}
+
+/// The width of a chip of `text`: the text and 8 each side, at least
+/// square.
+pub fn chip_width(ui: &Ui, text: &str) -> f32 {
+    (crate::fonts::layout_width(ui, text, &FontId::proportional(typeface::BASE)) + 2.0 * size::LABEL_GAP).max(size::CONTROL_HEIGHT)
+}
+
+/// The primary button while its job runs: Cancel on a raised track, the
+/// progress at its right in pencil ("12 evaluations", "searching, fit 4",
+/// "5 of 23"). With a `share` of the work done (a sweep or a batch), an
+/// ink fill grows from the left one finished fit at a time, and the
+/// label is drawn twice, in the sheet colour over the ink and in ink over
+/// the track. Cancelling, it reads "Cancelling..." in the disabled grey
+/// and takes no click. Named by its label for a screen reader.
+pub fn busy_button(ui: &mut Ui, p: &Palette, width: f32, progress: &str, share: Option<f32>, cancelling: bool) -> Response {
+    let sense = if cancelling { Sense::hover() } else { Sense::click() };
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, size::CONTROL_HEIGHT), sense);
+    let label = if cancelling { "Cancelling..." } else { "Cancel" };
+    unfaded(ui, |ui| {
+        let painter = ui.painter();
+        let track = if !cancelling && response.is_pointer_button_down_on() {
+            p.selected
+        } else if !cancelling && response.hovered() {
+            mix_toward(p.raised, p.selected)
+        } else {
+            p.raised
+        };
+        painter.rect_filled(rect, control_radius(), track);
+        let middle = rect.center().y;
+        let draw = |painter: &egui::Painter, text_color: egui::Color32, hint: egui::Color32| {
+            painter.text(egui::pos2(rect.left() + size::BUTTON_PADDING, middle), egui::Align2::LEFT_CENTER, label, crate::fonts::bold_id(typeface::BASE), text_color);
+            if !progress.is_empty() && !cancelling {
+                painter.text(egui::pos2(rect.right() - size::BUTTON_PADDING, middle), egui::Align2::RIGHT_CENTER, progress, FontId::proportional(typeface::BASE), hint);
+            }
+        };
+        let (ink, hint) = if cancelling { (p.disabled, p.disabled) } else { (p.ink, p.pencil) };
+        draw(painter, ink, hint);
+        if let Some(share) = share.filter(|_| !cancelling) {
+            let done = (rect.width() * share.clamp(0.0, 1.0)).round();
+            if done > 0.0 {
+                let filled = egui::Rect::from_min_size(rect.min, Vec2::new(done, rect.height()));
+                let clipped = painter.with_clip_rect(filled.intersect(painter.clip_rect()));
+                clipped.rect_filled(rect, control_radius(), p.ink);
+                draw(&clipped, p.sheet, p.key_hint);
+            }
+        }
+        if response.has_focus() {
+            painter.add(focus_ring(p, rect));
+        }
+    });
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, !cancelling, label));
+    if cancelling {
+        response
+    } else {
+        response.on_hover_cursor(egui::CursorIcon::PointingHand)
+    }
+}
+
+/// The fill of the raised track under the pointer: a step toward selected.
+fn mix_toward(from: egui::Color32, to: egui::Color32) -> egui::Color32 {
+    crate::theme::mix(to, from, 0.5)
+}
+
+/// A derived value across `width`: the value in pencil with no fill, so
+/// it reads as set by a rule, not typed; the edge grey all round under the
+/// pointer. Locked or not available, the value dims as a field's does.
+pub fn derived_value(ui: &mut Ui, p: &Palette, text: &str, width: f32, tooltip: &str) -> Response {
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, size::CONTROL_HEIGHT), Sense::hover());
+    unfaded(ui, |ui| {
+        let state = state(ui);
+        if state == State::Live && response.hovered() {
+            ui.painter().rect_stroke(rect, control_radius(), egui::Stroke::new(1.0, p.edge), egui::StrokeKind::Inside);
+        }
+        let color = if state == State::Off { p.disabled } else { p.pencil };
+        let at = egui::pos2(rect.left() + size::CELL_PADDING, rect.center().y);
+        ui.painter().text(at, egui::Align2::LEFT_CENTER, text, FontId::proportional(typeface::BASE), color);
+    });
+    response.on_hover_text(tooltip)
 }
 
 /// A size grip with its bottom right at `corner`: a triangle of dots that

@@ -147,11 +147,13 @@ fn colours_come_from_the_theme() {
 }
 
 /// Colour is information: sky and earth mean the two sides, so only the
-/// plots draw in them.
+/// plots and the junction chain (a diagram of the sections) draw in them.
 #[test]
 fn sky_and_earth_only_on_plots() {
     for (name, code) in sources() {
-        if ["theme.rs", "plots.rs"].contains(&name.as_str()) {
+        // The junction chain is a diagram of the curve's sections, drawn
+        // in their sides' colours as the plots draw them.
+        if ["theme.rs", "plots.rs", "chain.rs"].contains(&name.as_str()) {
             continue;
         }
         // A palette's sky or earth, whatever the palette is called.
@@ -256,20 +258,34 @@ fn radii_come_from_the_tokens() {
     }
 }
 
-/// The settings grid is computed from the sidebar's labels and choices:
-/// the sidebar draws its rows only through `row`, `check` and `choice`,
-/// which check that theirs are among those the grid is measured from.
+/// The settings grid is computed from the sidebar's labels and choices,
+/// and every row of the settings column takes its parts from it: the
+/// sidebar lays its rows out only through `Form::row`, which checks that
+/// the label is among those the grid is measured from and places the row
+/// by `SettingsGrid::row`, and its choices only through `choice`. Only
+/// sweep toggles stand in a row's trailing slot. The window tests check
+/// the edges themselves: every settings control ends on one right edge,
+/// and Fit spline is the last control, under Live preview.
 #[test]
 fn the_settings_grid_measures_the_sidebar() {
     let sidebar = sources().into_iter().find(|(n, _)| n == "sidebar.rs").unwrap().1;
-    for f in ["form_row(", "check_row(", "segmented("] {
-        assert_eq!(sidebar.matches(f).count(), 1, "sidebar.rs calls {f} outside its row helpers");
+    assert_eq!(sidebar.matches("segmented(").count(), 1, "sidebar.rs draws a choice outside `choice`");
+    for gone in ["form_row(", "check_row(", "add_sized(", "ui.horizontal("] {
+        assert!(!sidebar.contains(gone), "sidebar.rs lays a row out by hand with {gone}");
     }
-    for helper in ["fn row<", "fn check<", "fn choice<"] {
-        assert!(sidebar.contains(helper), "sidebar.rs has no {helper}");
+    assert!(sidebar.contains("fn row(") && sidebar.contains("SETTINGS_LABELS.contains(&label)") && sidebar.contains("self.grid.row("));
+    assert!(sidebar.contains("fn choice<") && sidebar.contains("SETTINGS_CHOICES.iter().any("));
+    // What stands in a row's slot: sweep toggles (the top rows also hold
+    // the button that hides the column and Open).
+    for (k, _) in sidebar.match_indices("place(ui, row.slot,") {
+        let call = &sidebar[k..];
+        let call = &call[..call.find("});").or_else(|| call.find(".clicked()")).unwrap()];
+        assert!(["sweep_toggle(", "Glyph::ChevronLeft", "Glyph::Open"].iter().any(|f| call.contains(f)), "sidebar.rs puts more than a sweep icon in a slot: {call}");
     }
-    assert_eq!(sidebar.matches("SETTINGS_LABELS.contains(&label)").count(), 2);
-    assert!(sidebar.contains("SETTINGS_CHOICES.iter().any("));
+    let tests = whole("ui_tests.rs");
+    for test in ["fn every_settings_control_ends_on_one_right_edge()", "fn fit_spline_is_the_last_control_under_live_preview()"] {
+        assert!(tests.contains(test), "the window test {test} is in ui_tests.rs");
+    }
 }
 
 /// Every icon button has a tooltip and a name a screen reader can say.

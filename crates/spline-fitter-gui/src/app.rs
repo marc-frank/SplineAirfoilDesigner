@@ -13,7 +13,7 @@ use crate::fitting::Running;
 use crate::history::History;
 use crate::job::LiveMode;
 use crate::plots::{ComparisonPlot, LossPlot, MainPlot};
-use crate::settings::{AdvancedBaseline, Settings, Values};
+use crate::settings::{Settings, Values};
 use crate::store::Store;
 use crate::theme::{self, size, typeface, Palette, ThemeMode};
 use crate::widgets;
@@ -59,8 +59,11 @@ pub struct App {
     pub history: History<Values>,
     /// Changes made now are the program's, not the user's (no undo step).
     pub quiet: bool,
-    pub baseline: AdvancedBaseline,
-    pub advanced_open: bool,
+    /// Where an automatic tolerance came from (Auto's note).
+    pub tolerance_source: Option<spline_fitter::analysis::ToleranceSource>,
+    /// The rows of the settings column as last drawn: each label and its
+    /// parts of the grid (the tests find the fields by them).
+    pub settings_rows: Vec<(String, crate::theme::GridRow)>,
     /// The airfoil on screen: the project's `current` one, cut as it was
     /// last fitted.
     pub airfoil: Option<AirfoilData>,
@@ -177,10 +180,10 @@ impl App {
             store,
             history: History::new(settings.values()),
             before: settings.clone(),
-            baseline: AdvancedBaseline::of(&settings),
             settings,
             quiet: false,
-            advanced_open: false,
+            tolerance_source: None,
+            settings_rows: Vec::new(),
             airfoil: None,
             fit: None,
             status: "Ready".into(),

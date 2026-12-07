@@ -77,6 +77,8 @@ pub struct Live {
     /// The finished fits of a tolerance search: control points per
     /// section and largest deviation.
     refits: Mutex<Vec<[f64; 2]>>,
+    /// Evaluations of the fit running (of a search's, the one it is on).
+    evaluations: AtomicUsize,
 }
 
 impl Live {
@@ -88,6 +90,7 @@ impl Live {
             published: Mutex::new(Published::default()),
             drawn: Condvar::new(),
             refits: Mutex::new(Vec::new()),
+            evaluations: AtomicUsize::new(0),
         })
     }
 
@@ -106,6 +109,11 @@ impl Live {
     /// The finished refits so far: `[control points, largest deviation]`.
     pub fn refits(&self) -> Vec<[f64; 2]> {
         self.refits.lock().unwrap().clone()
+    }
+
+    /// How many evaluations the fit running has taken so far.
+    pub fn evaluations(&self) -> usize {
+        self.evaluations.load(Ordering::Relaxed)
     }
 
     /// The error history: `(iteration, seconds, error)`.
@@ -158,6 +166,7 @@ impl Monitor for Progress {
             return false;
         }
         self.iteration += 1;
+        self.live.evaluations.store(u.evaluations, Ordering::Relaxed);
         let elapsed = self.start.elapsed().as_secs_f64();
         self.live.log.lock().unwrap().log(self.iteration, u.evaluations, u.error, elapsed);
         self.best = self.best.min(u.error);

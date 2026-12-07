@@ -27,6 +27,7 @@ anything in `crates/spline-fitter-gui/src/`.
   given and never write `Color32::from_rgb` or hex colours.
 - Sheet for reading surfaces, frame for chrome, ink for text, the fitted
   curve and the one primary button. Sky and earth mean the two sides (plots
+  and the settings column's junction chain, a diagram of the sections,
   only); alert red only for what needs the user. Everything else is grey.
 - Every input and button is 26 tall (`size::CONTROL_HEIGHT`), every bar row
   30. In the settings column all controls have the same width, a sweep

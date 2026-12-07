@@ -208,13 +208,16 @@ B612 (`SettingsGrid`, checked by `the_settings_grid_follows_b612`):
 
 The least sidebar width is their sum, **342**. The grid is computed, not
 typed: `SettingsGrid::of` measures it once, when the fonts are in place,
-from `SETTINGS_LABELS` and `SETTINGS_CHOICES`, and every form row
-(`widgets::form_row`, the dialogs' too) lays its label column out from
-it. The sidebar draws its rows only through its `row`, `check` and
-`choice` helpers, which check that their label or choices are in those
-lists (`the_settings_grid_measures_the_sidebar` checks that it uses
-nothing else). A new or longer label so widens the grid, and the
-columns stay aligned.
+from `SETTINGS_LABELS` and `SETTINGS_CHOICES`, and the dialogs' form rows
+(`widgets::form_row`) lay their label column out from it. Every row of
+the settings column takes its three parts from `SettingsGrid::row`: the
+sidebar lays its rows out only through `Form::row` (which checks that
+the label is in `SETTINGS_LABELS`, paints it and the row's tick, and
+gives the label column, control column and slot) and its choices only
+through `choice` (`the_settings_grid_measures_the_sidebar` checks that
+it uses nothing else, and that only sweep toggles stand in a row's
+slot). A new or longer label so widens the grid, and the columns stay
+aligned.
 
 Three rules of the owner's hold for the settings column (section 7.1 of
 the design):
@@ -232,7 +235,10 @@ the design):
      no right edge to keep. A checkbox never follows a field in its row:
      Auto has a row of its own under the tolerance field, its label
      column empty, with the source of the value under it in a Micro
-     pencil note (`widgets::note_row`).
+     pencil note (`Form::note`: "One unit of the file's last decimal",
+     "Set by the noise of the points" or "One millionth of the airfoil's
+     size", from `airfoil::default_tolerance_and_source`). Checked, the
+     field shows the derived value in pencil (`widgets::derived_value`).
    - **Notes** start on the control column's left edge and wrap at its
      right edge, never cut short.
    - **The trailing slot** (26) holds only icon buttons: a row's sweep
@@ -248,10 +254,72 @@ the design):
    thing in the report column's Solver group, open by default, for every
    run (from its stored loss history), and live while fitting.
 
-The frame (phase 2 of the design) has the Fit area in this order and the
-convergence chart in the report column. The sidebar still lays its rows
-out by hand in places (fields of different widths, Auto beside its
-field); phase 3 gives every row the grid.
+`every_settings_control_ends_on_one_right_edge` checks the first rule in
+the window, at 342 and at 420 with every kind of row showing, and
+`fit_spline_is_the_last_control_under_live_preview` the second.
+
+**The column, from the top** (`sidebar.rs`):
+
+- **Top row** (30): "Fit settings" in Base Bold, Load settings (an icon,
+  named "Load settings") ending on the control edge, the hide chevron in
+  the slot. Load settings dims where the fields already hold the
+  selected run's settings.
+- **State line** (Micro pencil, at most two lines, as wide as the
+  controls): "Same as run 9", "Differs from run 9 in degree and
+  smoothing" (up to three fields, then "and 2 more"), "No run shown";
+  while fitting "Fitting with these settings. Esc cancels." The run
+  compared is the shown run, or the selected search whose fit is shown
+  (as its settings). Only fields the settings show as used count. Each
+  row that differs has a 2 x 12 ink tick centred in the gap before its
+  control, saying "Run 9 used 25" on hover.
+- **Airfoil block**: its head (30) with Open (a folder icon, named
+  "Open...") in the slot; the name in Title Bold, the file's first line
+  and "161 points, 6 decimals" in Base pencil, each one line.
+- **Sections Goal, Curve and Solver**: a head (30) with the chevron and
+  the title in Base Bold; closed, the section's values in pencil from the
+  control column's left edge ("Solver  VarPro LM, uniform knots,
+  smoothing 0.001"), cut with an ellipsis, whole on hover. The whole head
+  opens and closes it, in 120 ms (cubic ease-out), also while a fit runs;
+  each is remembered (`settings/open/<name>`), open by default. Rows are
+  26 tall, 4 apart; 10 under the last row; a rule between sections.
+  - Goal: Goal, Target, the tolerance field named by its metric, Auto,
+    and Auto's note. With Direct LSQ, Goal and Target dim and say "A
+    tolerance search needs VarPro LM (Solver)".
+  - Curve: Degree, Control points (Start count in a search), Bézier,
+    Sections, Continuity (the matrix), Per junction (the chain, VarPro
+    LM), Corners and its note.
+  - Solver: Optimizer, Knots, Knot spacing, Smoothing (with its Step row
+    while swept) and Junctions, or with Direct LSQ Parameterization and
+    Junctions.
+- **The continuity matrix** (`widgets::continuity_matrix`): G0 to G3 over
+  C0 to C3 across the control column, 2 x 26; a cell sets the order and
+  the kind. With Direct LSQ the G row dims ("Direct LSQ joins sections
+  parametrically"); with one section the whole matrix ("One section has
+  no junctions").
+- **The junction chain** (`chain.rs`): a line for each section, in its
+  side's colour (sky, earth, as the plots), its number in a gap at its
+  middle; between them a 26-tall chip a junction with the continuity the
+  next fit gives it (a 1.5 ink border where it is set apart from
+  Continuity), a gap of 4 each side, its place under it in Micro
+  ("nose", "x 0.400"). A chip opens a popover, "Junction at the nose",
+  with the matrix and "Same as Continuity (G3)". Past the width, a last
+  chip "+4 more" lists the rest. The Per junction setting always holds one
+  valid entry a junction, or none for "as Continuity"; an entry that is
+  Continuity's follows it, and a section count resizes it.
+- **Sweeps**: the sweep icon in the slot; swept, "[start] to [end]"
+  fills the control column. In a tolerance search the count's icon dims
+  ("A tolerance search sets the count itself").
+- **The Fit area**: rule, 9, the plan line (Micro pencil, at most three
+  lines, as wide as the controls), 6, Live preview, 4, Fit spline, 8.
+  The plan line says what Fit spline will do (a sweep: how many fits,
+  and how many the sweep's rule leaves out), or while running what the
+  job does ("Tolerance search: fit 4; the last fitted 2 × 23 control
+  points with a max deviation of 1.20e-05.", "Fitting the 5th of 23:
+  control points 12."). While a fit runs, Fit spline's place holds the
+  busy button (`widgets::busy_button`): Cancel on a raised track with how
+  far the job is at its right ("12 evaluations", "searching, fit 4",
+  "5 of 23"; a sweep or batch fills the track with ink as its fits end),
+  "Cancelling..." once cancelled. Esc cancels too.
 
 ### The frame (`sheet.rs`, `report.rs`)
 
@@ -373,9 +441,12 @@ that takes the `Palette`; none sets colours of its own.
 
 | Component | How |
 |---|---|
-| Section head | `widgets::caption`: Base Bold, ink, sentence case. `widgets::collapsible_header` adds a chevron |
-| Form row | `widgets::form_row` (label in ink, in disabled grey when the row is off or locked) and `widgets::check_row`; `widgets::note_row` for a note under a control |
-| Primary button | `widgets::primary_button`: ink fill (ink hover, ink pressed), its label Base Bold in the sheet colour 12 in from the left, its shortcut ("Ctrl+Enter") at the right in `key_hint`; the focus ring; not available, raised with the label in `disabled` and the reason in its tooltip (Fit spline without an airfoil). **One per view**: Fit spline. Its busy state (Cancel on a raised track with the count) comes with the Fit area |
+| Section head | `widgets::caption`: Base Bold, ink, sentence case. `widgets::section_head` is a settings section's: a bar row with the chevron, the title and, closed, its values |
+| Form row | `widgets::form_row` (label in ink, in disabled grey when the row is off or locked) and `widgets::check_row` in dialogs; the settings column's `Form::row` and `Form::note` (section 7.1 above) |
+| Continuity matrix | `widgets::continuity_matrix`: two rows of four cells as a segmented choice, one chosen |
+| Chip | `widgets::chip`: 26 tall, its text and 8 each side in a rule border, raised under the pointer; a 1.5 ink border where it is set apart |
+| Derived value | `widgets::derived_value`: a value set by a rule, in pencil with no fill |
+| Primary button | `widgets::primary_button`: ink fill (ink hover, ink pressed), its label Base Bold in the sheet colour 12 in from the left, its shortcut ("Ctrl+Enter") at the right in `key_hint`; the focus ring; not available, raised with the label in `disabled` and the reason in its tooltip (Fit spline without an airfoil). **One per view**: Fit spline. Busy, `widgets::busy_button` takes its place: Cancel in Base Bold on a raised track, the progress at its right in pencil, an ink fill for the share of a sweep or batch done (the label drawn twice, sheet over the ink), "Cancelling..." dimmed once cancelled |
 | Secondary button | `widgets::push_button`: no fill, a rule border, raised under the pointer |
 | Toggle | `widgets::toggle_button`: raised fill while on |
 | Segmented choice (2 to 4 options) | `widgets::segmented`: equal cells in an edge outline, the chosen one ink with a sheet label. Locked or not available: a rule outline, labels in `disabled`, the chosen cell in `edge` with a sheet label, at full strength |
@@ -434,14 +505,15 @@ selected and copied; the words beside them are not.
 5. Run `cargo test -p spline-fitter-gui`. `tests/design_language.rs`
    checks the sources, all of each file but its module of tests
    (`the_checks_read_all_the_code`): colours only from `theme.rs`, sky and
-   earth only on plots, no monospace face, the copy rules, control heights
+   earth only on plots and the junction chain, no monospace face, the copy rules, control heights
    and radii from tokens, dashes only through `theme::Line` and only on
    plots, icon buttons with tooltips and names, and the sidebar's rows
    measured by the grid. The window tests check what only the running
    window shows: every control 26 tall and every button and checkbox
-   named (`every_control_is_control_height`), a choice that is not
-   available drawn at full strength, the tabular digits and the settings
-   grid. They can save screenshots of each step (`SPLINE_FITTER_SHOTS`).
+   named (`every_control_is_control_height`), every settings control on
+   one right edge (`every_settings_control_ends_on_one_right_edge`), Fit
+   spline the last control, a choice that is not available drawn at full
+   strength, the tabular digits and the settings grid. They can save screenshots of each step (`SPLINE_FITTER_SHOTS`).
 
 The licence of B612 travels with every copy: beside the app in the
 packages, and in the app itself (Help > Licences...), so a lone

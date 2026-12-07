@@ -509,9 +509,37 @@ Python results), and differs on purpose where the behaviour was a defect:
   the facts of the selected run, each with its label (the optimizer too,
   which was the details' title). The empty table's hint stands beside the
   row names when pivoted, not over them.
-- The Fit spline button is at the end of the run bar and stays there: the
-  result of a fit (its readouts and the three export buttons) shows above
-  it, where Python showed it below and the button moved up with every fit.
+- Fit spline is the last control of the settings column and stays there,
+  under Live preview and a plan line that says what it will do ("Fit 2 ×
+  25 control points, degree 5, G3.", "23 fits: control points 8 to 30,
+  degree 5, G3." with how many the sweep leaves out, "Tolerance search:
+  the fewest control points, from 6, ...") or what the running fit does;
+  Python's button moved up with every fit and said nothing before a sweep.
+  While a fit runs, Cancel takes its place with how far it is ("12
+  evaluations", "searching, fit 4", "5 of 23", a sweep's share filled in
+  ink); Esc cancels too.
+- The settings column has the sections Goal, Curve and Solver under the
+  Airfoil block, each opening and closing (remembered), a closed one
+  saying its values; the Advanced section is gone (Per junction is in
+  Curve, Smoothing and Optimize positions in Solver), and with it its "N
+  changed" badge. Every control fills one control column, so all end on
+  one right edge; the trailing slot holds only sweep icons, and a swept
+  setting reads "[start] to [end]". A state line under the column's head
+  says how the fields stand to the shown run ("Differs from run 9 in
+  degree and smoothing"), and a tick marks each such field, saying what
+  the run used on hover.
+- Continuity and Type are one matrix, G0 to G3 over C0 to C3: a cell sets
+  the order and the kind together (Direct LSQ dims the G row). The Per
+  junction text field is a chain of the sections with a chip a junction
+  (its continuity, its place under it); a chip sets the junction apart or
+  back to Continuity, so the setting always holds one valid entry a
+  junction (the wrong count or an unknown entry can no longer be typed).
+  An entry that is Continuity's follows Continuity, and a new section
+  count keeps the entries of the junctions that stay.
+- Auto has a row of its own under the tolerance field, which then shows
+  the derived value in pencil, with a note saying where it comes from:
+  one unit of the file's last decimal, the noise of the points, or one
+  millionth of the airfoil's size.
 - The facts of a run say what its curve is, where they said its settings:
   Continuity is the continuity at each junction of the fitted curve, G0
   where a junction sat on a corner (the setting, G3, was shown there,
@@ -527,7 +555,7 @@ Python results), and differs on purpose where the behaviour was a defect:
   curve in a second column, Fitted control points, which is gone.
 - A tolerance can limit the largest deviation (as in Python) or the RMS
   deviation: Target in the sidebar, under Goal. The field below is named
-  for it, and the search, the report ("RMS tolerance"), the readout under
+  for it, and the search, the report ("RMS tolerance"), the plan line over
   Fit spline, the run table's Target column and the runs plot's tolerance
   line follow it. The deviation overlay draws its tolerance line only for
   the largest deviation, a bound for every point. Projects record each

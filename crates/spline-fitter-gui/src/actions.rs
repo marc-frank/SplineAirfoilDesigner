@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use web_time::Instant;
 
-use spline_fitter::analysis::default_tolerance;
+use spline_fitter::analysis::default_tolerance_and_source;
 use spline_fitter::bspline_varpro::airfoil::{resample, trailing_edge_segment, Naca4};
 use spline_fitter::bspline_varpro::export::{self, merge_curves, Units};
 use spline_fitter::formatting::file_stem;
@@ -461,9 +461,12 @@ impl App {
     }
 
     /// Sets the tolerance from the airfoil when Auto is checked.
+    /// Where it came from is Auto's note.
     pub fn update_auto_tolerance(&mut self) {
         if let (true, Some(a)) = (self.settings.auto_tolerance, &self.airfoil) {
-            self.settings.tolerance = default_tolerance(&a.coordinates, a.precision).max(1e-9);
+            let (tolerance, source) = default_tolerance_and_source(&a.coordinates, a.precision);
+            self.settings.tolerance = tolerance.max(1e-9);
+            self.tolerance_source = Some(source);
         }
     }
 
