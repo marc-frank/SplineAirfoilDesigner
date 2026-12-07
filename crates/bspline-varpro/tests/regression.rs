@@ -104,22 +104,33 @@ fn the_direction_of_the_points_does_not_matter() {
 /// symmetric, the junctions off the axis included. Each of those is the
 /// end of one section and the start of the next, listed one way above the
 /// axis and the other way below it, so a rule that took the junction point
-/// from one section made the fit lopsided (control points 1.2e-2 apart from
-/// their mirror images, the curve 1.2e-4). Part-way to rounding, converged
-/// as far as the fit converges.
+/// from one section made the fit lopsided (G3: control points 1.2e-2 apart
+/// from their mirror images, the curve 1.2e-4; G1 1e-1). Part-way to
+/// rounding at every order. Converged, G2 and G3 to rounding as far as the
+/// fit converges (2e-8); at G1 the symmetric fit is unstable for this
+/// shape: rounding of about 1e-14 makes it lopsided by a factor of about
+/// three each evaluation (5e-10 after 10, 2e-6 after 18) until the solver
+/// stops, 6e-6 apart pinned and 3e-7 fitted (the data moved or scaled
+/// alike, 2e-6 to 1e-5 of its size). Which side it turns to is set by
+/// rounding, not by a one-sided rule: a step commutes with reversing the
+/// points to about 1e-14.
 #[test]
 fn a_symmetric_wedge_in_four_sections_gets_a_symmetric_curve() {
     let xs: Vec<f64> = (0..=50).map(|i| 1.0 - i as f64 * 0.02).collect();
     let half = |x: f64| 0.1 * x.min(1.0 - x) + 0.02 * x;
     let points: Vec<Vec2> = xs.iter().map(|&x| Vec2::new(x, half(x))).chain(xs.iter().rev().skip(1).map(|&x| Vec2::new(x, -half(x)))).collect();
     let sections: Vec<Vec<Vec2>> = (0..4).map(|s| points[25 * s..=25 * (s + 1)].to_vec()).collect();
-    let chain = ChainOptions { continuity: Continuity::All(Junction::new(3, true, true).unwrap()), ..ChainOptions::default() };
-    for (max_nfev, bound) in [(Some(10), 1e-9), (None, 1e-8)] {
-        let result = fit(&sections, &[12; 4], 5, &FitOptions { chain: chain.clone(), max_nfev, ..FitOptions::default() }, &mut Silent).unwrap();
-        let flat: Vec<Vec2> = result.control_points.iter().flatten().copied().collect();
-        let n = flat.len();
-        let apart = (0..n).map(|i| (Vec2::new(flat[n - 1 - i].x, -flat[n - 1 - i].y) - flat[i]).norm()).fold(0.0, f64::max);
-        assert!(apart < bound, "max_nfev {max_nfev:?}: {apart:e}");
+    for fixed in [true, false] {
+        for order in 1..=3 {
+            let chain = ChainOptions { continuity: Continuity::All(Junction::new(order, true, true).unwrap()), fix_junctions: fixed, ..ChainOptions::default() };
+            for (max_nfev, bound) in [(Some(5), 1e-9), (None, if order == 1 { 1e-4 } else { 1e-7 })] {
+                let result = fit(&sections, &[12; 4], 5, &FitOptions { chain: chain.clone(), max_nfev, ..FitOptions::default() }, &mut Silent).unwrap();
+                let flat: Vec<Vec2> = result.control_points.iter().flatten().copied().collect();
+                let n = flat.len();
+                let apart = (0..n).map(|i| (Vec2::new(flat[n - 1 - i].x, -flat[n - 1 - i].y) - flat[i]).norm()).fold(0.0, f64::max);
+                assert!(apart < bound, "G{order}, pinned {fixed}, max_nfev {max_nfev:?}: {apart:e}");
+            }
+        }
     }
 }
 

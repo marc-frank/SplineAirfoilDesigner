@@ -303,7 +303,11 @@ Python results), and differs on purpose where the behaviour was a defect:
   come out lopsided: there the points no longer decide the curve (fits
   that differ by 0.05 in their control points differ by 1 % in an RMS
   error below the rounding of the points), and the solver, on its way
-  through thousands of steps, turns to one side.
+  through thousands of steps, turns to one side. So does a fit whose
+  symmetric form is unstable: a symmetric wedge in four sections, G1,
+  smoothing 1e-3, ends 6e-6 off its mirror image in its control points
+  (G2 and G3 within 2e-8), rounding of about 1e-14 growing threefold each
+  evaluation.
 - Nothing at a junction is taken from one section's side. The point two
   sections share has its integer as its parameter, no unknown, and is a
   point of both sections (in the fit, in the knot gaps, insertions and
