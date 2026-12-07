@@ -297,17 +297,20 @@ Python results), and differs on purpose where the behaviour was a defect:
   same amounts. They are the same junctions, but listing the points from
   the other end now only changes signs of the junction's parameters, so a
   fit does not depend on the direction of its points and a symmetric
-  outline gets a symmetric curve without a rule for it (NACA 0010, G3,
-  smoothing 1e-3: control points mirror within 1.5e-12, 1e-7 before). With
-  a smoothing below about 1e-6 a G3 fit of a symmetric outline can still
-  come out lopsided: there the points no longer decide the curve (fits
-  that differ by 0.05 in their control points differ by 1 % in an RMS
-  error below the rounding of the points), and the solver, on its way
-  through thousands of steps, turns to one side. So does a fit whose
+  outline gets a symmetric curve without a rule for it (NACA 0010, G3, 25
+  control points a side, the default smoothing: control points mirror
+  within 3.4e-12; with one section the reference, 1e-7 at the smoothing of
+  that time). With a smoothing below about 1e-15 a G3 fit of a symmetric
+  outline can still come out lopsided (5.4e-7 at 1e-15, 2.2e-2 at 1e-16,
+  2.9e-2 without smoothing; 8e-10 at 1e-14): there the points no longer
+  decide the curve (its RMS error, 1.6e-7 to 2.2e-7, is below the
+  rounding of the points to 1e-6), and the solver, on its way through
+  hundreds to thousands of steps, turns to one side. So does a fit whose
   symmetric form is unstable: a symmetric wedge in four sections, G1,
-  smoothing 1e-3, ends 6e-6 off its mirror image in its control points
-  (G2 and G3 within 2e-8), rounding of about 1e-14 growing threefold each
-  evaluation.
+  ends 7.7e-8 off its mirror image in its control points with the
+  junctions pinned and 5.3e-7 with them fitted (G2 and G3 within 1e-8),
+  rounding of about 1e-12 after ten evaluations growing about twofold
+  each evaluation.
 - Nothing at a junction is taken from one section's side. The point two
   sections share has its integer as its parameter, no unknown, and is a
   point of both sections (in the fit, in the knot gaps, insertions and
