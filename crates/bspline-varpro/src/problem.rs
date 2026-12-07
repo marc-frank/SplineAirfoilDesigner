@@ -162,9 +162,19 @@ impl VarProProblem {
         let moving: Vec<bool> = chords.iter().map(|&c| c > 1e-12 * largest.max(1e-300)).collect();
         let local: Vec<Vec<f64>> = sections.iter().map(|s| centripetal_parameters(s, 0.5)).collect();
         let reference = chain_parameters(&local, sections);
-        let gap_section: Vec<f64> = reference.windows(2).map(|w| (0.5 * (w[0] + w[1])).floor().min(num_sections as f64 - 1.0)).collect();
-        let speed_pairs: Vec<usize> =
-            (0..chords.len().saturating_sub(1)).filter(|&i| moving[i] && moving[i + 1] && gap_section[i] == gap_section[i + 1]).collect();
+        // A gap belongs to the section that holds both its points (a shared
+        // junction point is in both); the step between sections that share
+        // no point belongs to neither.
+        let gap_section: Vec<Option<usize>> = reference
+            .windows(2)
+            .map(|w| {
+                let s = w[0].floor().min(num_sections as f64 - 1.0);
+                (w[1] <= s + 1.0).then_some(s as usize)
+            })
+            .collect();
+        let speed_pairs: Vec<usize> = (0..chords.len().saturating_sub(1))
+            .filter(|&i| moving[i] && moving[i + 1] && gap_section[i].is_some() && gap_section[i] == gap_section[i + 1])
+            .collect();
         let log_chords = chords.iter().zip(&moving).map(|(c, &m)| if m { c.ln() } else { 0.0 }).collect();
         let speed_pull = SPEED_PULL * spread.sqrt();
 

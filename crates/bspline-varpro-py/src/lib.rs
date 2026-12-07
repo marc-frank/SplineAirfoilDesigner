@@ -341,7 +341,9 @@ fn chain_options(
 /// one count for every section or one per section. `continuity` is one
 /// spec for all junctions (`"G2"`, `"C1"`) or one per junction (a list or
 /// `"G2, C1"`). `knots` is `"uniform"` or `"free"` (knot positions become
-/// unknowns).
+/// unknowns). `fix_junctions` pins each junction to the point its two
+/// sections share; sections that share no point have none to pin it to,
+/// and their junction is fitted either way.
 #[pyfunction]
 #[pyo3(signature = (
     sections, control_points, degree = 5, continuity = ContinuityArg::All("G2".into()),

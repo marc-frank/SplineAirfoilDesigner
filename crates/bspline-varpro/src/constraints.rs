@@ -35,6 +35,7 @@ use std::str::FromStr;
 use nalgebra::DMatrix;
 
 use crate::basis::{basis_derivatives, find_span, num_control_points};
+use crate::chain::shared_junctions;
 use crate::{bail, Error, Result, Vec2};
 
 /// Factor by which a geometric junction's speed ratio may leave `[1, ratio]`.
@@ -47,7 +48,9 @@ pub struct Junction {
     pub order: usize,
     /// Geometric `G^k` (true) or parametric `C^k` (false).
     pub geometric: bool,
-    /// Pin the junction to the last data point of the ending section.
+    /// Pin the junction to the data point its sections share. Sections
+    /// that share no point have no point to pin it to: their junction is
+    /// fitted either way.
     pub fixed: bool,
 }
 
@@ -181,6 +184,8 @@ pub struct ChainConstraints {
     offsets: Vec<usize>,
     /// First and last data point of every section.
     ends: Vec<(Vec2, Vec2)>,
+    /// Whether each junction's sections share its point.
+    shared: Vec<bool>,
     /// Data polyline length of every section (1 if zero).
     lengths: Vec<f64>,
     /// `(end, start)` derivative coefficients per section and order 0..=3.
@@ -237,6 +242,7 @@ impl ChainConstraints {
             end,
             offsets,
             ends: sections.iter().map(|s| (s[0], s[s.len() - 1])).collect(),
+            shared: shared_junctions(sections),
             lengths,
             coefficients,
             slots,
@@ -344,7 +350,10 @@ impl ChainConstraints {
             self.place(&mut row, a, 0, true, 1.0);
             self.place(&mut row, b, 0, false, -1.0);
             add(row, Vec2::zeros(), vec![]);
-            if jn.fixed {
+            // Pinned to the point both sections hold. Between sections that
+            // share no point, the last point of one or the first of the other
+            // would make that section the reference: there is none to pin to.
+            if jn.fixed && self.shared[j] {
                 let mut row = new_row();
                 self.place(&mut row, a, 0, true, 1.0);
                 add(row, self.ends[a].1, vec![]);
@@ -506,6 +515,25 @@ mod tests {
         for (row, sign) in [(0, -1.0), (1, 1.0), (2, -1.0), (3, 1.0)] {
             assert!((one[(row, 0)] - sign * other[(row, 0)]).abs() < 1e-9 * (1.0 + one[(row, 0)].abs()), "row {row}: {} {}", one[(row, 0)], other[(row, 0)]);
         }
+    }
+
+    /// A pinned junction holds the point its sections share; sections that
+    /// share none leave it to the fit rather than pin it to either one's end.
+    #[test]
+    fn only_a_shared_point_pins_a_junction() {
+        let first: Vec<Vec2> = (0..10).map(|i| Vec2::new(1.0 - i as f64 / 9.0, 0.1 * (i as f64).sin())).collect();
+        let mut second: Vec<Vec2> = (0..14).map(|i| Vec2::new(i as f64 / 13.0, -0.05 * (i as f64).cos())).collect();
+        let knots = vec![open_uniform_knots(5, 9).unwrap(); 2];
+        let pinned = vec![Junction::new(1, true, true).unwrap()];
+        let free = End { fixed: false };
+        let rows = |sections: &[Vec<Vec2>]| ChainConstraints::new(sections, &knots, 5, pinned.clone(), free, free).unwrap().build(&[0.0]);
+        let apart = rows(&[first.clone(), second.clone()]);
+        // The common point and the order-1 row.
+        assert_eq!(apart.c.nrows(), 2);
+        second[0] = first[9];
+        let shared = rows(&[first.clone(), second]);
+        assert_eq!(shared.c.nrows(), 3);
+        assert_eq!((shared.d[(1, 0)], shared.d[(1, 1)]), (first[9].x, first[9].y));
     }
 
     #[test]

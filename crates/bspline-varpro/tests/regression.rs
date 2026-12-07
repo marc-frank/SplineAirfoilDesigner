@@ -74,6 +74,33 @@ fn the_direction_of_the_points_does_not_matter() {
     assert!((t[0] + r[0]).abs() < 1e-5 && (t[1] - r[1]).abs() < 1e-3 * t[1].abs() && (t[2] + r[2]).abs() < 1e-3 * t[2].abs(), "{t:?} {r:?}");
 }
 
+/// Sections that share no point have no point to pin their junction to:
+/// pinned or not, it is fitted, and neither section's end point is the
+/// reference, so the fit is the same from either end.
+#[test]
+fn sections_that_share_no_point_are_fitted_alike_from_either_end() {
+    let points: Vec<Vec2> = Naca4::new("2412", true).unwrap().points(41).iter().map(|p| p.map(|v| (v * 1e6).round_ties_even() / 1e6)).collect();
+    let reversed: Vec<Vec2> = points.iter().rev().copied().collect();
+    let fit_cut = |p: &[Vec2], at: usize, fixed: bool| {
+        let chain = ChainOptions {
+            continuity: Continuity::All(Junction::new(1, true, true).unwrap()),
+            fix_junctions: fixed,
+            ..ChainOptions::default()
+        };
+        fit(&[p[..at].to_vec(), p[at..].to_vec()], &[12, 12], 5, &FitOptions { chain, ..FitOptions::default() }, &mut Silent).unwrap()
+    };
+    // Points 0 to 39 and 40 to 80, the nose point (40) starting the second.
+    let one = fit_cut(&points, 40, true);
+    assert!(one.success, "{}", one.message);
+    assert_eq!(one.control_points, fit_cut(&points, 40, false).control_points);
+    let junction = one.curves()[0].point(1.0);
+    assert!((junction - points[39]).norm() > 1e-4 && (junction - points[40]).norm() > 1e-6, "{junction:?}");
+    let other = fit_cut(&reversed, 41, true);
+    let back: Vec<Vec2> = other.control_points.iter().rev().flat_map(|s| s.iter().rev().copied()).collect();
+    let apart = one.control_points.iter().flatten().zip(&back).map(|(a, b)| (a - b).norm()).fold(0.0, f64::max);
+    assert!(apart < 1e-9, "{apart:e}");
+}
+
 fn g2(smoothing: f64) -> ChainOptions {
     ChainOptions { continuity: Continuity::All(Junction::new(2, true, true).unwrap()), smoothing, ..ChainOptions::default() }
 }

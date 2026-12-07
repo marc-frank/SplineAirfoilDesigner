@@ -55,17 +55,36 @@ pub fn chain_data(sections: &[Vec<Vec2>]) -> Vec<Vec2> {
 /// Chain parameters from local parameters in `[0, 1]` per section.
 ///
 /// A shared junction point is one point at the integer. Where sections do
-/// not share it, the next section's first point starts halfway along its
-/// first step: two points at one parameter could never move apart.
+/// not share it, no point is on the junction: the ending section's last
+/// point starts halfway along its last step and the next section's first
+/// point halfway along its first, each on its own section. (Two points at
+/// one parameter could never move apart, and one of them on the integer
+/// would lie on the other section.)
 pub fn chain_parameters(local: &[Vec<f64>], sections: &[Vec<Vec2>]) -> Vec<f64> {
     let shared = shared_junctions(sections);
     let mut u = Vec::new();
     for (s, t) in local.iter().enumerate() {
         let mut t = t.clone();
+        let n = t.len();
+        let (off_start, off_end) = (s > 0 && !shared[s - 1] && n > 1, s + 1 < local.len() && !shared[s] && n > 1);
+        if off_start && off_end && n == 2 {
+            // Both points of a two-point section move: halfway along their
+            // step each would put them on one parameter, so each goes
+            // halfway to the middle instead.
+            t = vec![0.25, 0.75];
+        } else {
+            // Both from the given values, so the rule is the same from
+            // either end.
+            let (first, last) = (0.5 * t[1.min(n - 1)], 0.5 * (t[n.saturating_sub(2)] + 1.0));
+            if off_start {
+                t[0] = first;
+            }
+            if off_end {
+                t[n - 1] = last;
+            }
+        }
         if s > 0 && shared[s - 1] {
             t.remove(0);
-        } else if s > 0 && t.len() > 1 {
-            t[0] = 0.5 * t[1];
         }
         u.extend(t.iter().map(|v| v + s as f64));
     }
@@ -168,6 +187,34 @@ mod tests {
         let u = initial_chain_parameters(&s);
         assert_eq!(u.len(), 5);
         assert_eq!((u[0], u[2], u[4]), (0.0, 1.0, 2.0));
+    }
+
+    /// Without a shared point no point is on the junction: the two end
+    /// points sit half a step off it, each on its own section, the same
+    /// from either end.
+    #[test]
+    fn sections_that_share_no_point_have_none_on_the_junction() {
+        let mut s = sections();
+        s[1][0] = Vec2::new(0.05, -0.02);
+        let u = initial_chain_parameters(&s);
+        let local: Vec<Vec<f64>> = s.iter().map(|p| centripetal_parameters(p, 0.5)).collect();
+        assert_eq!(u.len(), 6);
+        assert_eq!(u[2], 0.5 * (local[0][1] + 1.0));
+        assert_eq!(u[3], 1.0 + 0.5 * local[1][1]);
+        // A middle section of two points that shares neither end.
+        let mut three = s.clone();
+        three[1].remove(1);
+        three.push(vec![Vec2::new(1.1, -0.1), Vec2::new(1.2, 0.0)]);
+        assert_eq!(initial_chain_parameters(&three)[3..5], [1.25, 1.75]);
+        for s in [s, three] {
+            let u = initial_chain_parameters(&s);
+            let reversed: Vec<Vec<Vec2>> = s.iter().rev().map(|p| p.iter().rev().copied().collect()).collect();
+            let back = initial_chain_parameters(&reversed);
+            let count = s.len() as f64;
+            for (x, y) in u.iter().zip(back.iter().rev()) {
+                assert!((x - (count - y)).abs() < 1e-15, "{u:?} {back:?}");
+            }
+        }
     }
 
     #[test]

@@ -46,7 +46,11 @@ pub enum Continuity {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ChainOptions {
     pub continuity: Continuity,
-    /// Pin each junction to the last point of its section (else it is fitted).
+    /// Pin each junction to the data point its sections share (else it is
+    /// fitted). Sections that share no point have none to pin the junction
+    /// to: it is fitted either way. (Pinning it to the last point of the one
+    /// or the first of the other would make that section the reference; an
+    /// error would make this default fail for every such chain.)
     pub fix_junctions: bool,
     /// Interpolate the first and last point of the chain.
     pub fix_ends: bool,

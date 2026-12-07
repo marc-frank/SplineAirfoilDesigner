@@ -303,6 +303,16 @@ Python results), and differs on purpose where the behaviour was a defect:
   that differ by 0.05 in their control points differ by 1 % in an RMS
   error below the rounding of the points), and the solver, on its way
   through thousands of steps, turns to one side.
+- A junction between sections that share no point (the library and the
+  Python module take such chains; the application always cuts at a
+  point) is fitted, pinned or not (`ChainConstraints`): there is no data
+  point on it to pin it to. Python pinned it to the last point of the
+  ending section and evaluated that point on the next one, so listed the
+  other way round the other section's first point was the reference
+  (NACA 2412 cut as points `[..80]` and `[80..]`, G2: pinned at
+  (4.1e-5, 3.49e-3) one way and (0, 0) the other, control points 1.0e-2
+  apart). Both end points now start half a step off the junction, each
+  on its own section (`chain_parameters`).
 - Open uniform knots are mirror-exact (`open_uniform_knots`): the upper
   half is `i / m` and each lower knot `1 -` its mirror image, so the
   vector reversed is itself bit for bit. Python's `i * (1 / m)` left a
