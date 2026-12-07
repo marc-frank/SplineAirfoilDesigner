@@ -381,7 +381,9 @@ Python results), and differs on purpose where the behaviour was a defect:
   (30 to 21 points a side) a shift of 1 moved the curve by 0.10, and the
   curve left the airfoil by 2.2e-3 between the points. Of the curves that
   fit the points equally well the fit now takes the one that bends least
-  (7.2e-5 from the airfoil), whatever the points' position and direction.
+  (7.2e-5 from the airfoil), whatever the points' position and direction
+  (to the rounding of a solve the points leave ill-conditioned: 4e-8 at
+  worst for the points moved by 1e5 or reversed).
   A fit the points determine changes by less than 1e-6 of its RMS (the
   reference C2 fit by 4e-10). A chain of degree 1, which does not bend,
   takes the one that stretches least (weight 1e-11): control points the

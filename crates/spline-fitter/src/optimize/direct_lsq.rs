@@ -42,10 +42,13 @@ use crate::{Result, Vec2};
 /// 5e-12): small enough that a fit the points determine moves by less than
 /// 1e-6 of its RMS (NACA 2412, 81 points a side, 25 and 60 control points:
 /// 4e-10 and 1.1e-6), large enough to be solved well above rounding where
-/// they do not (21 points a side, 30 control points: the same control
-/// points to 7e-9 for data moved by 1e5). Where the points barely reach a span it decides
-/// the curve between them: at 75 control points to 81 points a side the
-/// curve without it strays 8.7e-3 from the airfoil between the points
+/// they do not: a fit the points leave open is the same for the points
+/// moved by 1e5 or listed the other way to 4e-8 (NACA 0012 and 2412, 6 to
+/// 21 points a side, degrees 3 to 5, 25 to 80 control points: 3.6e-8 at
+/// worst, 7.1e-9 and 1.1e-8 for 30 control points to 21 points a side).
+/// Where the points barely reach a span it decides the curve between
+/// them: at 75 control points to 81 points a side the curve without it
+/// strays 8.7e-3 from the airfoil between the points
 /// (1.8e-5 with it), for 9e-4 of the RMS at the points.
 const FAIRING: f64 = 1e-15;
 
@@ -229,16 +232,17 @@ mod tests {
     /// nearest the coordinate origin by 2.2e-3, a shift of 1 moving them by
     /// 0.10). It does not depend on where the points lie or the direction
     /// they run, beyond the rounding of a solve the points leave
-    /// ill-conditioned (7e-9 and 1e-8 measured).
+    /// ill-conditioned: to 1e-7 for the points moved by 1e5 and reversed
+    /// (7.1e-9 and 1.1e-8 measured).
     #[test]
     fn counts_the_points_leave_open_take_the_fairest_curve() {
         let points = naca2412(21);
         let here = fitted(&points, 5, 30, 2, false, Vec2::zeros());
         let there = fitted(&points, 5, 30, 2, false, Vec2::new(1e5, -1e5));
-        assert!(apart(&here, &there) < 1e-6, "moved: {:e}", apart(&here, &there));
+        assert!(apart(&here, &there) < 1e-7, "moved: {:e}", apart(&here, &there));
         let reversed: Vec<Vec2> = points.iter().rev().copied().collect();
         let back: Vec<Vec<Vec2>> = fitted(&reversed, 5, 30, 2, false, Vec2::zeros()).iter().rev().map(|s| s.iter().rev().copied().collect()).collect();
-        assert!(apart(&here, &back) < 1e-6, "reversed: {:e}", apart(&here, &back));
+        assert!(apart(&here, &back) < 1e-7, "reversed: {:e}", apart(&here, &back));
         let curves: Vec<BSpline> =
             here.iter().map(|c| BSpline { degree: 5, knots: open_uniform_knots(5, c.len()).unwrap(), control_points: c.clone() }).collect();
         let truth = Naca4::new("2412", true).unwrap().points(1001);
