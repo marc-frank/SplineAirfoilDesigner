@@ -108,24 +108,28 @@ fn spline_and_airfoil_files_match_python() {
 
 #[test]
 fn projects_round_trip_with_python() {
-    use spline_fitter::project::{parse_project, project_text, save_project};
-    let text = include_str!("fixtures/python.asfproj");
-    let loaded = parse_project(text).unwrap();
-    assert!(loaded.warnings.is_empty());
+    use spline_fitter::project::v3::{open, project_bytes, Opened, FORMAT_VERSION};
+    use spline_fitter::project::ProjectFile;
+    let bytes = include_bytes!("fixtures/python.asfproj").to_vec();
+    let Ok(Opened::Older(import)) = open(bytes) else { panic!("Python's project is not imported") };
+    let loaded = import.finish().unwrap();
+    assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
     let project = &loaded.project;
-    assert_eq!(project.runs.len(), 2);
+    assert_eq!(project.read_version.as_deref(), Some("1.0.0"));
     assert_eq!(project.runs.iter().map(|r| r.number).collect::<Vec<_>>(), vec![1, 2]);
     let report = project.runs[0].result.report.as_ref().unwrap();
     assert!(report.fairness.as_ref().unwrap().leading_edge_radius.is_some());
     assert!(report.shape.is_some());
     // Python's project has one airfoil, which its runs fitted.
     assert_eq!(project.airfoils.len(), 1);
-    assert!(project.runs.iter().all(|r| r.airfoil == project.airfoils[0].id));
+    assert!(project.runs.iter().all(|r| r.airfoil == project.airfoils[0].key));
     // Rust writes what it read, field for field, in its own format.
-    let mut again = parse_project(&project_text(project)).unwrap().project;
-    assert_eq!((&again.airfoils, &again.runs, &again.searches), (&project.airfoils, &project.runs, &project.searches));
-    assert_eq!((project.metadata.format_version.as_str(), again.metadata.format_version.as_str()), ("1.0.0", "2.0.0"));
+    let bytes = project_bytes(project).unwrap();
+    let Ok(Opened::Format3(reader)) = open(bytes.clone()) else { panic!("not written in format 3") };
+    let again = reader.finish().unwrap();
+    assert!(again.warnings.is_empty(), "{:?}", again.warnings);
+    assert_eq!(again.project, ProjectFile { read_version: Some(FORMAT_VERSION.into()), ..project.clone() });
     if let Some(path) = std::env::var_os("SPLINE_FITTER_PROJECT_OUT") {
-        save_project(&mut again, std::path::Path::new(&path)).unwrap();
+        std::fs::write(path, bytes).unwrap();
     }
 }

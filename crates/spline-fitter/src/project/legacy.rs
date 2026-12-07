@@ -1,27 +1,259 @@
-//! The text of project files of formats 1 and 2: the stepped reader with
-//! its JSON tree, the decoders and the migrations of older projects, and the
-//! writer of format 2.
+//! The reader of release 0.2: the text of project files of formats 1 and 2,
+//! read in steps into its JSON tree, with the decoders and the migrations
+//! of older projects, into the project as that release kept it. It reads a
+//! file for the import into the project of format 3 ([`super::import`]),
+//! and the worker's messages ([`super::wire`]) are read with its decoders.
+//! Read for itself, as release 0.2 read a file (kept for the tests, which
+//! hold the import to it), it also links runs and searches as that release
+//! did and brings their settings to the continuity fitted.
+//!
+//! The versions it reads: 1.0, the Python application's (also a file
+//! without a version). 1.1: a tolerance run's `smoothing_weight` is the
+//! weight it was fitted with; before, tolerance fits ignored it and used
+//! [`OLD_TOLERANCE_SMOOTHING`]. 1.2: tolerance searches
+//! (`tolerance_searches`), whose fits are fixed-count runs with a `search`
+//! key; readers of 1.0 see those runs as plain fixed-count runs. 2.0:
+//! several airfoils (`airfoils`, each with an `airfoil_id`; every run and
+//! search names its `airfoil`), without the copies format 1 carried
+//! (`airfoil.sections`, `airfoil.num_sections`, `result.degree`,
+//! `metadata.format_version`), a list of numbers on one line and the loss
+//! history as three lists.
 
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
 
 use bspline_varpro::numfmt::shortest;
 use bspline_varpro::KnotPlacement;
 
-use super::{
-    new_id, now_iso, number_runs, number_searches, read_project_text, OptimizationRun, ProjectAirfoil, ProjectFile, ProjectMetadata,
-    ToleranceSearch, FORMAT_VERSION,
-};
 use crate::analysis::{FairnessReport, JunctionReport, Report, ShapeReport};
 use crate::geometry::{AirfoilData, Seam, Split};
 use crate::models::{
-    placement_from_value, placement_value, ContinuityMode, FitResult, IterationRecord, OptimizationConfig, OptimizerType, Parameterization,
-    SplineConfig, ToleranceMetric,
+    placement_from_value, ContinuityMode, FitResult, IterationRecord, OptimizationConfig, OptimizerType, Parameterization, SplineConfig,
+    ToleranceMetric,
 };
 use crate::{bail, Error, Result, Vec2};
 
+/// Writes the text of format 2, for the tests of the reader and the import.
+#[cfg(test)]
+pub(super) mod format2;
+
 /// The smoothing weight of tolerance fits in projects before format 1.1.
-pub const OLD_TOLERANCE_SMOOTHING: f64 = 1e-7;
+const OLD_TOLERANCE_SMOOTHING: f64 = 1e-7;
+
+// ---------------------------------------------------------------------------
+// The project as release 0.2 kept it
+
+/// When a project was written, and in which format.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProjectMetadata {
+    /// The version of the file read.
+    pub format_version: String,
+    pub created: String,
+    pub modified: String,
+}
+
+/// One fit with its settings.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OptimizationRun {
+    pub run_id: String,
+    /// 1, 2, ... in the order runs were added; 0 until numbered.
+    pub number: usize,
+    /// The airfoil it fitted (its id in the project).
+    pub airfoil: String,
+    pub timestamp: String,
+    pub spline_config: SplineConfig,
+    pub optimization_config: OptimizationConfig,
+    pub result: FitResult,
+    pub loss_history: Vec<IterationRecord>,
+    /// The tolerance search this run is a fit of (its `search_id`).
+    pub search: Option<String>,
+}
+
+#[cfg(test)]
+impl OptimizationRun {
+    /// A run of now, not numbered yet.
+    pub fn new(
+        airfoil: &str,
+        spline_config: SplineConfig,
+        optimization_config: OptimizationConfig,
+        result: FitResult,
+        loss_history: Vec<IterationRecord>,
+    ) -> Self {
+        OptimizationRun {
+            run_id: new_id(),
+            number: 0,
+            airfoil: airfoil.to_string(),
+            timestamp: super::now_iso(),
+            spline_config,
+            optimization_config,
+            result,
+            loss_history,
+            search: None,
+        }
+    }
+}
+
+/// A tolerance search: its settings (the start count, the tolerance) and
+/// how it ended. Its fits are runs of their own, fixed-count runs that name
+/// it, each exactly the run its count makes on its own.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ToleranceSearch {
+    pub search_id: String,
+    /// 1, 2, ... in the order searches were added.
+    pub number: usize,
+    /// The airfoil it fitted (its id in the project).
+    pub airfoil: String,
+    pub timestamp: String,
+    /// The sidebar's settings: `num_control_points` is the start count.
+    pub spline_config: SplineConfig,
+    /// With the tolerance.
+    pub optimization_config: OptimizationConfig,
+    /// The run it ended on.
+    pub result_run: String,
+    /// Control points per section of that run.
+    pub control_points: usize,
+    pub max_deviation: f64,
+    pub met: bool,
+    pub message: String,
+    pub fits: usize,
+    pub evaluations: usize,
+    pub elapsed_seconds: f64,
+    pub cancelled: bool,
+}
+
+/// An airfoil of a project. Its split is the one it was last fitted with.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProjectAirfoil {
+    /// What its runs and searches name it by.
+    pub id: String,
+    pub data: AirfoilData,
+}
+
+/// Airfoils, their runs and their tolerance searches.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProjectFile {
+    pub metadata: ProjectMetadata,
+    pub airfoils: Vec<ProjectAirfoil>,
+    pub runs: Vec<OptimizationRun>,
+    pub searches: Vec<ToleranceSearch>,
+}
+
+#[cfg(test)]
+impl Default for ProjectFile {
+    /// An empty project of now, of format 2.
+    fn default() -> Self {
+        let now = super::now_iso();
+        let metadata = ProjectMetadata { format_version: format2::FORMAT_VERSION.into(), created: now.clone(), modified: now };
+        ProjectFile { metadata, airfoils: vec![], runs: vec![], searches: vec![] }
+    }
+}
+
+impl ProjectFile {
+    fn airfoil(&self, id: &str) -> Option<&AirfoilData> {
+        self.airfoils.iter().find(|a| a.id == id).map(|a| &a.data)
+    }
+
+    /// The junctions of an airfoil of the project cut for `config`, when
+    /// that gives `junctions` of them: as the airfoil is kept, when it is
+    /// cut for that section count and with or without corners as `config`
+    /// says (in a project written while corners cut the outline themselves,
+    /// also at corners beside the layout's junctions), else cut anew.
+    fn seams_of(&self, airfoil: &str, config: &SplineConfig, junctions: usize) -> Option<Vec<Seam>> {
+        let kept = self.airfoil(airfoil)?;
+        let as_kept = kept.split.sections == config.num_sections && kept.split.corners == config.split_at_corners && kept.seams.len() == junctions;
+        if as_kept {
+            return Some(kept.seams.clone());
+        }
+        let seams = kept.resplit(config.split()).ok()?.seams;
+        (seams.len() == junctions).then_some(seams)
+    }
+
+    /// The settings as a run that fitted an airfoil of the project with
+    /// them, into a curve of `junctions` junctions, saved them: with the
+    /// continuity as fitted ([`SplineConfig::as_fitted`]). As they are
+    /// where the project does not tell how the airfoil was cut.
+    fn config_as_fitted(&self, airfoil: &str, config: &SplineConfig, junctions: usize) -> SplineConfig {
+        self.seams_of(airfoil, config, junctions).map_or_else(|| config.clone(), |seams| config.as_fitted(&seams))
+    }
+}
+
+#[cfg(test)]
+impl ProjectFile {
+    /// A project of one airfoil, and that airfoil's id.
+    pub fn new(airfoil: AirfoilData) -> (Self, String) {
+        let mut project = ProjectFile::default();
+        let id = project.add_airfoil(airfoil);
+        (project, id)
+    }
+
+    /// Adds an airfoil and returns its id; one the project holds already
+    /// (the same points, names and decimals, however it is split) stays as
+    /// it is.
+    pub fn add_airfoil(&mut self, airfoil: AirfoilData) -> String {
+        let same = |a: &AirfoilData| {
+            a.coordinates == airfoil.coordinates && a.name == airfoil.name && a.filename == airfoil.filename && a.precision == airfoil.precision
+        };
+        if let Some(kept) = self.airfoils.iter().find(|a| same(&a.data)) {
+            return kept.id.clone();
+        }
+        let id = new_id();
+        self.airfoils.push(ProjectAirfoil { id: id.clone(), data: airfoil });
+        id
+    }
+
+    /// The continuity at each junction of a run's curve, from the start of
+    /// the outline on: `G0` (`C0`) at the corner the run joined, else what
+    /// its settings give that junction. Nothing for a curve of one section.
+    /// Where the project does not tell how the run's airfoil was cut, the
+    /// junctions are those of the settings alone.
+    pub fn junction_continuity(&self, run: &OptimizationRun) -> Vec<String> {
+        let config = &run.spline_config;
+        let junctions = run.result.section_control_points.len().saturating_sub(1);
+        let specs = match self.seams_of(&run.airfoil, config, junctions) {
+            Some(seams) => config.seam_specs(&seams),
+            None => config.junction_specs(),
+        };
+        if specs.len() == junctions {
+            specs
+        } else {
+            vec![]
+        }
+    }
+
+    /// The runs of an airfoil, in the order they were added.
+    pub fn airfoil_runs<'a>(&'a self, id: &'a str) -> impl Iterator<Item = &'a OptimizationRun> + 'a {
+        self.runs.iter().filter(move |r| r.airfoil == id)
+    }
+
+    /// The runs of a search, in the order they were added.
+    pub fn search_runs<'a>(&'a self, id: &'a str) -> impl Iterator<Item = &'a OptimizationRun> + 'a {
+        self.runs.iter().filter(move |r| r.search.as_deref() == Some(id))
+    }
+}
+
+/// Numbers the runs without a number (`<= 0`) after the largest one (or
+/// `after`); returns the last number.
+pub fn number_runs(runs: &mut [OptimizationRun], after: usize) -> usize {
+    let mut last = runs.iter().map(|r| r.number).max().unwrap_or(0).max(after);
+    for run in runs.iter_mut().filter(|r| r.number == 0) {
+        last += 1;
+        run.number = last;
+    }
+    last
+}
+
+/// Numbers the searches without a number after the largest one.
+fn number_searches(searches: &mut [ToleranceSearch]) {
+    let mut last = searches.iter().map(|s| s.number).max().unwrap_or(0);
+    for s in searches.iter_mut().filter(|s| s.number == 0) {
+        last += 1;
+        s.number = last;
+    }
+}
+
+/// An id of a run, search or airfoil, which format 2 named them by.
+fn new_id() -> String {
+    uuid::Uuid::new_v4().to_string()
+}
 
 // ---------------------------------------------------------------------------
 // JSON values with the distinctions the file format keeps
@@ -37,38 +269,6 @@ pub enum Json {
     Str(String),
     Array(Vec<Json>),
     Object(Vec<(String, Json)>),
-}
-
-fn obj(fields: Vec<(&str, Json)>) -> Json {
-    Json::Object(fields.into_iter().map(|(k, v)| (k.to_string(), v)).collect())
-}
-
-fn float(v: f64) -> Json {
-    Json::Float(v)
-}
-
-fn int(v: usize) -> Json {
-    Json::Int(v as i64)
-}
-
-fn opt_float(v: Option<f64>) -> Json {
-    v.map_or(Json::Null, Json::Float)
-}
-
-fn string(s: &str) -> Json {
-    Json::Str(s.to_string())
-}
-
-fn points(p: &[Vec2]) -> Json {
-    Json::Array(p.iter().map(|p| Json::Array(vec![float(p.x), float(p.y)])).collect())
-}
-
-fn floats(v: &[f64]) -> Json {
-    Json::Array(v.iter().map(|&x| float(x)).collect())
-}
-
-fn ints(v: &[usize]) -> Json {
-    Json::Array(v.iter().map(|&x| int(x)).collect())
 }
 
 impl Json {
@@ -207,377 +407,6 @@ fn mark_non_finite(text: &str) -> String {
         rest = &rest[c.len_utf8()..];
     }
     out
-}
-
-// ---------------------------------------------------------------------------
-// Encoding
-
-/// An airfoil: its points and where they are split (the sections follow
-/// from the two).
-fn encode_airfoil(a: &AirfoilData) -> Json {
-    let mut json = obj(vec![
-        ("name", string(&a.name)),
-        ("filename", string(&a.filename)),
-        ("precision", Json::Int(a.precision as i64)),
-        ("coordinates", points(&a.coordinates)),
-        ("junction_indices", ints(&a.junction_indices)),
-    ]);
-    // An airfoil cut at its corners says what each junction is; one cut
-    // by the section count alone has only the junction indices.
-    if a.split.corners {
-        if let Json::Object(fields) = &mut json {
-            fields.push(("split_at_corners".into(), Json::Bool(true)));
-            fields.push(("layout_sections".into(), int(a.split.sections)));
-            fields.push(("section_points".into(), int(a.split.least)));
-            fields.push(("corner_junctions".into(), Json::Array(a.seams.iter().map(|s| Json::Bool(s.corner)).collect())));
-            fields.push(("layout_junctions".into(), Json::Array(a.seams.iter().map(|s| s.layout.map_or(Json::Null, int)).collect())));
-        }
-    }
-    json
-}
-
-fn encode_spline_config(c: &SplineConfig) -> Json {
-    let mut json = obj(vec![
-        ("degree", int(c.degree)),
-        ("num_control_points", int(c.num_control_points)),
-        ("num_sections", int(c.num_sections)),
-        ("continuity", string(c.continuity.name())),
-        ("geometric_continuity", Json::Bool(c.geometric_continuity)),
-        ("junction_continuity", Json::Array(c.junction_continuity.iter().map(|s| string(s)).collect())),
-    ]);
-    // Written only when set: settings without it keep the layout of format
-    // 1.0, and are read as they were made, without it.
-    if let Json::Object(fields) = &mut json {
-        if c.split_at_corners {
-            fields.push(("split_at_corners".into(), Json::Bool(true)));
-        }
-        if c.bezier {
-            fields.push(("bezier".into(), Json::Bool(true)));
-        }
-    }
-    json
-}
-
-fn encode_optimization_config(c: &OptimizationConfig) -> Json {
-    let mut json = obj(vec![
-        ("optimizer", string(c.optimizer.value())),
-        ("smoothing_weight", float(c.smoothing_weight)),
-        ("optimize_le_position", Json::Bool(c.optimize_le_position)),
-        ("parameterization", string(c.parameterization.value())),
-        ("tolerance", opt_float(c.tolerance)),
-        ("knot_placement", string(placement_value(c.knot_placement))),
-        ("min_knot_gap", float(c.min_knot_gap)),
-        // Kept for older readers: data parameters given by the caller, never set.
-        ("custom_parameters", Json::Null),
-    ]);
-    // Written only when not the default, so other projects keep the layout
-    // of format 1.0.
-    if c.tolerance_metric != ToleranceMetric::MaxDeviation {
-        if let Json::Object(fields) = &mut json {
-            fields.push(("tolerance_metric".into(), string(c.tolerance_metric.value())));
-        }
-    }
-    json
-}
-
-fn encode_report(r: &Report) -> Json {
-    let mut fields = vec![
-        ("max_deviation", float(r.max_deviation)),
-        ("rms_deviation", float(r.rms_deviation)),
-        ("section_max_deviation", floats(&r.section_max_deviation)),
-        ("control_points", int(r.control_points)),
-        ("section_control_points", ints(&r.section_control_points)),
-        ("section_interior_knots", ints(&r.section_interior_knots)),
-        ("degree", int(r.degree)),
-        ("tolerance", opt_float(r.tolerance)),
-        ("precision_floor", opt_float(r.precision_floor)),
-    ];
-    if r.tolerance_metric != ToleranceMetric::MaxDeviation {
-        fields.push(("tolerance_metric", string(r.tolerance_metric.value())));
-    }
-    if let Some(f) = &r.fairness {
-        fields.extend([
-            ("curvature_extrema", int(f.curvature_extrema)),
-            ("roughness", float(f.roughness)),
-            ("max_curvature_slope", float(f.max_curvature_slope)),
-            ("max_curvature", float(f.max_curvature)),
-            (
-                "junctions",
-                Json::Array(
-                    f.junctions
-                        .iter()
-                        .map(|j| {
-                            obj(vec![
-                                ("gap", float(j.gap)),
-                                ("tangent_angle_deg", float(j.tangent_angle_deg)),
-                                ("curvature_jump", float(j.curvature_jump)),
-                                ("curvature_slope_jump", float(j.curvature_slope_jump)),
-                            ])
-                        })
-                        .collect(),
-                ),
-            ),
-            ("leading_edge_radius", opt_float(f.leading_edge_radius)),
-        ]);
-    }
-    let shape = r.shape.as_ref();
-    if r.shape_measured {
-        fields.extend([
-            ("max_thickness", opt_float(shape.map(|s| s.max_thickness))),
-            ("max_thickness_x", opt_float(shape.map(|s| s.max_thickness_x))),
-            ("max_camber", opt_float(shape.map(|s| s.max_camber))),
-            ("max_camber_x", opt_float(shape.map(|s| s.max_camber_x))),
-        ]);
-    }
-    obj(fields)
-}
-
-/// Whether every section's knots are, bit for bit, the open uniform ones
-/// its control points would be given.
-fn open_uniform(r: &FitResult) -> bool {
-    let same = |a: &[f64], b: &[f64]| a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.to_bits() == y.to_bits());
-    crate::models::open_uniform_sections(r.degree, &r.section_control_points)
-        .is_ok_and(|uniform| uniform.len() == r.section_knots.len() && uniform.iter().zip(&r.section_knots).all(|(u, k)| same(u, k)))
-}
-
-/// A run's result. Direct LSQ gives no knots of its own, and this format
-/// writes none for it (null: open uniform), as it always has.
-fn encode_fit_result(r: &FitResult, optimizer: OptimizerType) -> Json {
-    let knots = if optimizer == OptimizerType::DirectLsq && open_uniform(r) {
-        Json::Null
-    } else {
-        Json::Array(r.section_knots.iter().map(|v| floats(v)).collect())
-    };
-    obj(vec![
-        ("final_error", float(r.final_error)),
-        ("num_iterations", int(r.num_iterations)),
-        ("num_evaluations", int(r.num_evaluations)),
-        ("elapsed_seconds", float(r.elapsed_seconds)),
-        ("converged", Json::Bool(r.converged)),
-        ("cancelled", Json::Bool(r.cancelled)),
-        ("section_knots", knots),
-        ("report", r.report.as_ref().map_or(Json::Null, encode_report)),
-        ("rms_error", float(r.rms_error)),
-    ])
-}
-
-fn encode_run(run: &OptimizationRun) -> Json {
-    let mut fields = vec![
-        ("run_id", string(&run.run_id)),
-        ("number", int(run.number)),
-        ("airfoil", string(&run.airfoil)),
-        ("timestamp", string(&run.timestamp)),
-        ("spline_config", encode_spline_config(&run.spline_config)),
-        ("optimization_config", encode_optimization_config(&run.optimization_config)),
-        ("result", encode_fit_result(&run.result, run.optimization_config.optimizer)),
-        (
-            "loss_history",
-            obj(vec![
-                ("iter", Json::Array(run.loss_history.iter().map(|r| int(r.iteration)).collect())),
-                ("error", Json::Array(run.loss_history.iter().map(|r| float(r.error)).collect())),
-                ("time", Json::Array(run.loss_history.iter().map(|r| float(r.elapsed_seconds)).collect())),
-            ]),
-        ),
-        ("section_control_points", Json::Array(run.result.section_control_points.iter().map(|s| points(s)).collect())),
-    ];
-    if let Some(search) = &run.search {
-        fields.push(("search", string(search)));
-    }
-    obj(fields)
-}
-
-fn encode_search(s: &ToleranceSearch) -> Json {
-    obj(vec![
-        ("search_id", string(&s.search_id)),
-        ("number", int(s.number)),
-        ("airfoil", string(&s.airfoil)),
-        ("timestamp", string(&s.timestamp)),
-        ("spline_config", encode_spline_config(&s.spline_config)),
-        ("optimization_config", encode_optimization_config(&s.optimization_config)),
-        ("result_run", string(&s.result_run)),
-        ("control_points", int(s.control_points)),
-        ("max_deviation", float(s.max_deviation)),
-        ("met", Json::Bool(s.met)),
-        ("message", string(&s.message)),
-        ("fits", int(s.fits)),
-        ("evaluations", int(s.evaluations)),
-        ("elapsed_seconds", float(s.elapsed_seconds)),
-        ("cancelled", Json::Bool(s.cancelled)),
-    ])
-}
-
-/// An airfoil of a project as its file has it.
-fn encode_project_airfoil(a: &ProjectAirfoil) -> Json {
-    let mut json = encode_airfoil(&a.data);
-    if let Json::Object(fields) = &mut json {
-        fields.insert(0, ("airfoil_id".into(), string(&a.id)));
-    }
-    json
-}
-
-/// The members of a project file before its lists.
-fn encode_head(p: &ProjectFile) -> Json {
-    let m = &p.metadata;
-    // This format, whatever format the project was read from.
-    obj(vec![
-        ("format_version", string(FORMAT_VERSION)),
-        (
-            "metadata",
-            obj(vec![
-                ("created", string(&m.created)),
-                ("modified", string(&m.modified)),
-                ("app_version", string(&m.app_version)),
-                ("platform", string(&m.platform)),
-            ]),
-        ),
-    ])
-}
-
-/// The lists of a project file, in the order it has them after its head.
-const WRITTEN_LISTS: [&str; 3] = ["airfoils", "optimization_runs", "tolerance_searches"];
-
-/// How far the text of a project is written: the file's head, then the
-/// items of its lists one by one.
-#[derive(Debug, Clone, Copy, Default)]
-struct Written {
-    /// 0: the head is next; 1 to 3: a list of `WRITTEN_LISTS`; then done.
-    part: usize,
-    /// The next item of that list.
-    item: usize,
-    /// Items written, of all lists.
-    items: usize,
-}
-
-impl Written {
-    fn done(&self) -> bool {
-        self.part > WRITTEN_LISTS.len()
-    }
-}
-
-/// Writes the text of a project on by one step: the file's head, or an
-/// item of a list (an airfoil, a run, a search); false when the text is
-/// whole. A list without items is written with the step before it. The
-/// steps together write what `Json::to_text` writes of the whole file as
-/// one object.
-fn write_step(p: &ProjectFile, at: &mut Written, out: &mut String) -> bool {
-    if at.done() {
-        return false;
-    }
-    let counts = [p.airfoils.len(), p.runs.len(), p.searches.len()];
-    let open = |out: &mut String, part: usize| {
-        out.push_str(",\n  ");
-        out.push_str(&serde_json::to_string(WRITTEN_LISTS[part - 1]).unwrap());
-        out.push_str(": [");
-    };
-    const END: &str = "\n}";
-    match at.part {
-        0 => {
-            let head = encode_head(p).to_text();
-            out.push_str(&head[..head.len() - END.len()]);
-            at.part = 1;
-        }
-        part => {
-            if at.item == 0 {
-                open(out, part);
-            } else {
-                out.push(',');
-            }
-            out.push_str("\n    ");
-            let item = match part {
-                1 => encode_project_airfoil(&p.airfoils[at.item]),
-                2 => encode_run(&p.runs[at.item]),
-                _ => encode_search(&p.searches[at.item]),
-            };
-            item.write(out, 2);
-            at.item += 1;
-            at.items += 1;
-            if at.item == counts[part - 1] {
-                out.push_str("\n  ]");
-                at.part += 1;
-                at.item = 0;
-            }
-        }
-    }
-    while !at.done() && counts[at.part - 1] == 0 {
-        open(out, at.part);
-        out.push(']');
-        at.part += 1;
-    }
-    if at.done() {
-        out.push_str(END);
-    }
-    !at.done()
-}
-
-/// The text of a project file.
-pub fn project_text(project: &ProjectFile) -> String {
-    let (mut at, mut text) = (Written::default(), String::new());
-    while write_step(project, &mut at, &mut text) {}
-    text
-}
-
-/// A project as it is saved now: `modified` set to now, in this format.
-fn stamp_to_save(project: &mut ProjectFile) {
-    project.metadata.modified = now_iso();
-    // Loading brought older runs to this format.
-    project.metadata.format_version = FORMAT_VERSION.into();
-}
-
-/// The text of a project as it is saved now: `modified` set to now, in
-/// this format.
-pub fn project_text_to_save(project: &mut ProjectFile) -> String {
-    stamp_to_save(project);
-    project_text(project)
-}
-
-/// Makes the text of a project to save in steps, so that a window can show
-/// how far the writing is and can give it up: the counterpart of
-/// [`ProjectReader`]. A step ([`Self::advance`]) writes one airfoil, run or
-/// search. The text is of the project as it was when the writer was made
-/// (it keeps a copy), whatever happens to the project meanwhile, and is the
-/// text [`project_text_to_save`] makes.
-pub struct ProjectWriter {
-    project: ProjectFile,
-    at: Written,
-    text: String,
-}
-
-impl ProjectWriter {
-    /// Of the project as it is saved now: its `modified` is set to now.
-    pub fn new(project: &mut ProjectFile) -> Self {
-        stamp_to_save(project);
-        ProjectWriter { project: project.clone(), at: Written::default(), text: String::new() }
-    }
-
-    /// The share of the project's airfoils, runs and searches that is
-    /// written, 0 to 1.
-    pub fn progress(&self) -> f32 {
-        let p = &self.project;
-        let items = p.airfoils.len() + p.runs.len() + p.searches.len();
-        if self.at.done() || items == 0 {
-            1.0
-        } else {
-            (self.at.items as f64 / items as f64) as f32
-        }
-    }
-
-    /// Writes on by one step; false when the text is whole.
-    pub fn advance(&mut self) -> bool {
-        write_step(&self.project, &mut self.at, &mut self.text)
-    }
-
-    /// The whole text (what is left of it is written now).
-    pub fn finish(mut self) -> String {
-        while self.advance() {}
-        self.text
-    }
-}
-
-/// Writes a project atomically, with `modified` set to now. A failure
-/// leaves an existing file untouched.
-#[cfg(not(target_arch = "wasm32"))]
-pub fn save_project(project: &mut ProjectFile, path: &Path) -> Result<()> {
-    super::write_project_text(&project_text_to_save(project), path)
 }
 
 // ---------------------------------------------------------------------------
@@ -1035,13 +864,9 @@ pub struct LoadedProject {
     pub warnings: Vec<String>,
 }
 
-/// Reads a project file. Errors name the part that is wrong.
-pub fn load_project(path: &Path) -> Result<LoadedProject> {
-    ProjectReader::new(read_project_text(path)?).read()
-}
-
-/// Reads the text of a project file.
-pub fn parse_project(text: &str) -> Result<LoadedProject> {
+/// Reads the text of a project file as release 0.2 read it.
+#[cfg(test)]
+pub(crate) fn parse_project(text: &str) -> Result<LoadedProject> {
     ProjectReader::new(text.to_string()).read()
 }
 
@@ -1201,9 +1026,6 @@ pub struct ProjectReader {
     airfoils: Option<Items<ProjectAirfoil>>,
     /// The text is not what the steps take it for.
     whole: bool,
-    check: Option<fn(&AirfoilData) -> Result<()>>,
-    /// The first airfoil's error from `check`.
-    unfit: Option<Error>,
     /// Sent here by the dispatch of format 3 ([`super::v3::open`]), which
     /// reads a file that begins with a format_version of major 3 itself:
     /// one of major 3 found here did not come first.
@@ -1225,8 +1047,6 @@ impl ProjectReader {
             searches: None,
             airfoils: None,
             whole: false,
-            check: None,
-            unfit: None,
             dispatched: false,
             importing: false,
         }
@@ -1248,13 +1068,6 @@ impl ProjectReader {
     /// said in a warning.
     pub(super) fn importing(mut self) -> Self {
         self.importing = true;
-        self
-    }
-
-    /// Also checks every airfoil of the project, as it is read: the first
-    /// airfoil's error is [`Self::finish`]'s when the file itself is right.
-    pub fn checking(mut self, check: fn(&AirfoilData) -> Result<()>) -> Self {
-        self.check = Some(check);
         self
     }
 
@@ -1281,6 +1094,7 @@ impl ProjectReader {
     }
 
     /// Reads the whole text and makes the project of it.
+    #[cfg(test)]
     pub fn read(mut self) -> Result<LoadedProject> {
         while self.advance() {}
         self.finish()
@@ -1363,10 +1177,7 @@ impl ProjectReader {
                         self.searches.as_mut()?.add(&json);
                     }
                     List::Airfoils => {
-                        let airfoil = self.airfoils.as_mut()?.add(&json);
-                        if let (Some(a), Some(check), true) = (airfoil, self.check, self.unfit.is_none()) {
-                            self.unfit = check(&a.data).err();
-                        }
+                        self.airfoils.as_mut()?.add(&json);
                     }
                 }
                 self.pos = end;
@@ -1384,13 +1195,13 @@ impl ProjectReader {
     /// The project of the text read. Errors name the part that is wrong.
     pub fn finish(mut self) -> Result<LoadedProject> {
         while self.advance() {}
-        let ProjectReader { text, members, runs, searches, airfoils, whole, check, unfit, dispatched, importing, .. } = self;
+        let ProjectReader { text, members, runs, searches, airfoils, whole, dispatched, importing, .. } = self;
         // The lists were read in steps, or are in the text read whole.
-        let (json, runs, searches, airfoils, unfit) = if whole {
+        let (json, runs, searches, airfoils) = if whole {
             let json = Json::parse(&text).map_err(|e| Error::new(format!("The file is not a project file: {e}.")))?;
-            (json, None, None, None, None)
+            (json, None, None, None)
         } else {
-            (Json::Object(members), runs, searches, airfoils, unfit)
+            (Json::Object(members), runs, searches, airfoils)
         };
         drop(text);
         if !matches!(json, Json::Object(_)) {
@@ -1452,9 +1263,11 @@ impl ProjectReader {
             format_version: version.clone(),
             created: m.text_or("created", "")?.to_string(),
             modified: m.text_or("modified", "")?.to_string(),
-            app_version: m.text_or("app_version", "")?.to_string(),
-            platform: m.text_or("platform", "")?.to_string(),
         };
+        // Which application wrote it, and where, is not kept (the next save
+        // says its own), but must be texts all the same.
+        m.text_or("app_version", "")?;
+        m.text_or("platform", "")?;
         let searches = match (searches, root.optional("tolerance_searches")) {
             (Some(read), _) => Some(read),
             (None, Some(v)) => Some(searches_of_list().all(root.list_of("tolerance_searches", v)?)),
@@ -1526,15 +1339,6 @@ impl ProjectReader {
             }
             airfoils
         };
-        // The check of the airfoils, where the steps did not make it (the
-        // text read whole, the one airfoil of format 1).
-        if let Some(check) = check {
-            let checked = !whole && major >= 2;
-            let first = if checked { unfit } else { airfoils.iter().find_map(|a| check(&a.data).err()) };
-            if let Some(e) = first {
-                return Err(e);
-            }
-        }
         let mut project = ProjectFile { metadata, airfoils, runs, searches };
         if !importing {
             project.save_continuity_as_fitted();
@@ -1579,8 +1383,110 @@ impl ProjectFile {
 
 #[cfg(test)]
 mod tests {
+    use super::format2::{project_text, FORMAT_VERSION};
     use super::*;
-    use crate::project::tests::{larger_project, project, with_search};
+
+    /// A project of one airfoil and one run.
+    fn project() -> ProjectFile {
+        let pts = bspline_varpro::airfoil::Naca4::new("0012", true).unwrap().points(11);
+        let airfoil = AirfoilData::new(pts, 2, "naca0012", "NACA 0012", 6).unwrap();
+        let result = FitResult {
+            section_control_points: vec![vec![Vec2::new(1.0, 0.0), Vec2::new(0.1, 0.06)], vec![Vec2::new(0.1, 0.06), Vec2::new(1.0, 0.0)]],
+            degree: 5,
+            final_error: 1.5e-7,
+            num_iterations: 3,
+            num_evaluations: 4,
+            elapsed_seconds: 0.25,
+            converged: true,
+            cancelled: false,
+            section_knots: vec![vec![0.0, 0.0, 1.0, 1.0]; 2],
+            report: None,
+            rms_error: 1e-7,
+            message: String::new(),
+        };
+        let (mut p, id) = ProjectFile::new(airfoil);
+        p.runs.push(OptimizationRun::new(
+            &id,
+            SplineConfig::default(),
+            OptimizationConfig::default(),
+            result,
+            vec![IterationRecord { iteration: 1, error: 0.5, elapsed_seconds: 0.0 }],
+        ));
+        number_runs(&mut p.runs, 0);
+        p
+    }
+
+    /// The project with a tolerance search of one fit.
+    fn with_search(mut p: ProjectFile) -> ProjectFile {
+        let mut run = p.runs[0].clone();
+        run.run_id = "fit-of-search".into();
+        run.number = 0;
+        run.search = Some("s1".into());
+        p.runs.push(run);
+        number_runs(&mut p.runs, 0);
+        p.searches.push(ToleranceSearch {
+            search_id: "s1".into(),
+            number: 1,
+            airfoil: p.airfoils[0].id.clone(),
+            timestamp: "2026-11-19T10:00:00".into(),
+            spline_config: SplineConfig::default(),
+            optimization_config: OptimizationConfig {
+                tolerance: Some(1e-4),
+                tolerance_metric: ToleranceMetric::RmsDeviation,
+                ..OptimizationConfig::default()
+            },
+            result_run: "fit-of-search".into(),
+            control_points: 2,
+            max_deviation: 9e-5,
+            met: true,
+            message: "Within tolerance 0.0001.".into(),
+            fits: 1,
+            evaluations: 4,
+            elapsed_seconds: 0.25,
+            cancelled: false,
+        });
+        p
+    }
+
+    /// A project of two airfoils, three runs and a search.
+    fn larger_project() -> ProjectFile {
+        let mut p = with_search(project());
+        let other = AirfoilData::new(bspline_varpro::airfoil::Naca4::new("2412", true).unwrap().points(11), 2, "naca2412", "NACA 2412", 6).unwrap();
+        let second = p.add_airfoil(other);
+        let mut run = p.runs[0].clone();
+        run.run_id = new_id();
+        run.number = 0;
+        run.airfoil = second;
+        p.runs.push(run);
+        number_runs(&mut p.runs, 0);
+        p
+    }
+
+    /// The continuity of a run's junctions is that of its curve: the
+    /// settings' where the outline has no corner there, none for one section.
+    #[test]
+    fn a_run_has_the_continuity_of_its_curve() {
+        let mut p = project();
+        let run = p.runs[0].clone();
+        assert!(run.spline_config.split_at_corners);
+        assert_eq!(p.junction_continuity(&run), ["G3"]);
+        // Per junction, and parametric.
+        let mut listed = run.clone();
+        listed.spline_config.junction_continuity = vec!["C1".into()];
+        assert_eq!(p.junction_continuity(&listed), ["C1"]);
+        // One section: no junction, whatever the settings say.
+        let mut one = run.clone();
+        one.result.section_control_points.truncate(1);
+        assert!(p.junction_continuity(&one).is_empty());
+        // Sections the airfoil is not cut into (a corner the run found in
+        // an airfoil that is another now): not told.
+        let mut three = run.clone();
+        three.result.section_control_points.push(three.result.section_control_points[0].clone());
+        assert!(p.junction_continuity(&three).is_empty());
+        // Without its airfoil: what the settings give.
+        p.airfoils.clear();
+        assert_eq!(p.junction_continuity(&run), ["G3"]);
+    }
 
     #[test]
     fn reports_keep_their_shape_keys_or_their_absence() {
@@ -1616,11 +1522,8 @@ mod tests {
 
     #[test]
     fn round_trip() {
-        let mut p = project();
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("a.asfproj");
-        save_project(&mut p, &path).unwrap();
-        let loaded = load_project(&path).unwrap();
+        let p = project();
+        let loaded = parse_project(&project_text(&p)).unwrap();
         assert_eq!(loaded.project, p);
         assert!(loaded.warnings.is_empty());
     }
@@ -1839,12 +1742,9 @@ mod tests {
             j["optimization_runs"][0]["optimization_config"]["smoothing_weight"] = 1e-3.into();
         });
         assert_eq!(smoothing(&fixed), 1e-3);
-        // Saving writes the current format, so the weight is kept as loaded.
-        let mut p = parse_project(&tolerance_run("1.0.0")).unwrap().project;
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("a.asfproj");
-        save_project(&mut p, &path).unwrap();
-        let again = load_project(&path).unwrap().project;
+        // Written as format 2, the weight is kept as it was read.
+        let p = parse_project(&tolerance_run("1.0.0")).unwrap().project;
+        let again = parse_project(&project_text(&p)).unwrap().project;
         assert_eq!(again.metadata.format_version, FORMAT_VERSION);
         assert_eq!(again.runs[0].optimization_config.smoothing_weight, OLD_TOLERANCE_SMOOTHING);
     }
@@ -1887,67 +1787,6 @@ mod tests {
         let old = parse_project(&format_1(&p, "1.2.0", |_| {})).unwrap().project;
         assert_eq!(old.searches[0].airfoil, old.airfoils[0].id);
         assert_eq!(old.runs.iter().filter(|r| r.airfoil == old.airfoils[0].id).count(), 2);
-    }
-
-
-    /// A run saves the continuity it was fitted with: G0 where its airfoil
-    /// has a sharp nose. Runs of projects written before, which saved their
-    /// settings, are brought to it when they are read.
-    #[test]
-    fn runs_have_the_continuity_they_were_fitted_with() {
-        use crate::geometry::tests::{cut_at_every_corner, cut_nose, saratov, wedge};
-        let settings = SplineConfig::default();
-        assert!(settings.split_at_corners && settings.continuity == ContinuityMode::G3);
-        let section = |n: usize| vec![vec![Vec2::new(1.0, 0.0), Vec2::new(0.1, 0.06)]; n];
-        // (the airfoil as the project keeps it, the sections of its run)
-        let kept = [
-            ("sharp", AirfoilData::new(wedge(0.005, None), settings.split(), "sharp", "", 5).unwrap(), 2),
-            ("round", AirfoilData::new(bspline_varpro::airfoil::Naca4::new("2412", true).unwrap().points(81), settings.split(), "round", "", 5).unwrap(), 2),
-            // Of before: a ridge behind a round nose, a nose cut off straight.
-            ("ridge", cut_at_every_corner(saratov(), settings.split(), "ridge", ""), 3),
-            ("blunt", cut_at_every_corner(cut_nose(), settings.split(), "blunt", ""), 3),
-        ];
-        let mut p = ProjectFile::default();
-        for (_, airfoil, sections) in &kept {
-            let id = p.add_airfoil(airfoil.clone());
-            let mut run = project().runs[0].clone();
-            (run.run_id, run.number, run.airfoil) = (new_id(), 0, id);
-            run.spline_config = settings.clone();
-            run.result.section_control_points = section(*sections);
-            run.result.section_knots = vec![vec![0.0, 0.0, 1.0, 1.0]; *sections];
-            run.result.degree = 1;
-            p.runs.push(run);
-        }
-        number_runs(&mut p.runs, 0);
-        let fitted = |p: &ProjectFile| -> Vec<(String, Vec<String>)> {
-            p.runs.iter().map(|r| (r.spline_config.continuity_label(), p.junction_continuity(r))).collect()
-        };
-        let specs = |s: &[&str]| s.iter().map(|x| x.to_string()).collect::<Vec<_>>();
-        // As written before: every run with its settings, G3.
-        assert_eq!(fitted(&p).iter().map(|f| f.0.as_str()).collect::<Vec<_>>(), ["G3", "G3", "G3", "G3"]);
-        let read = parse_project(&project_text(&p)).unwrap().project;
-        assert_eq!(
-            fitted(&read),
-            [
-                ("G0".to_string(), specs(&["G0"])),
-                ("G3".to_string(), specs(&["G3"])),
-                // A corner beside the layout's junction has no place in the
-                // settings; the curve has it.
-                ("G3".to_string(), specs(&["G3", "G0"])),
-                ("G0".to_string(), specs(&["G0", "G0"])),
-            ]
-        );
-        assert!(read.runs.iter().all(|r| r.spline_config.split_at_corners && r.spline_config.junction_continuity.is_empty()));
-        assert_eq!(read.airfoils, p.airfoils);
-        // Read again, nothing changes; and a new fit of these settings
-        // saves the same.
-        let again = parse_project(&project_text(&read)).unwrap().project;
-        assert_eq!(again, read);
-        for (run, saved) in p.runs.iter().zip(&read.runs) {
-            let junctions = run.result.section_control_points.len() - 1;
-            assert_eq!(read.config_as_fitted(&run.airfoil, &settings, junctions), saved.spline_config);
-            assert_eq!(read.config_as_fitted(&run.airfoil, &saved.spline_config, junctions), saved.spline_config);
-        }
     }
 
     /// Fits do not grow any more. A tolerance fit of a project written
@@ -2007,9 +1846,8 @@ mod tests {
     }
 
     /// The project of `text` read whole, not in steps.
-    fn whole(text: &str, check: Option<fn(&AirfoilData) -> Result<()>>) -> Result<LoadedProject> {
+    fn whole(text: &str) -> Result<LoadedProject> {
         let mut reader = ProjectReader::new(text.to_string());
-        reader.check = check;
         reader.whole = true;
         reader.at = At::Done;
         reader.finish()
@@ -2032,21 +1870,11 @@ mod tests {
     /// project or the error, whatever is wrong with the text.
     #[test]
     fn reading_in_steps_reads_what_reading_whole_does() {
-        fn not_2412(a: &AirfoilData) -> Result<()> {
-            if a.filename == "naca2412" {
-                bail!("{} does not split.", a.filename);
-            }
-            Ok(())
-        }
         // Compared as text: a NaN read is not equal to itself.
         let same = |text: &str| {
             let said = |read: Result<LoadedProject>| format!("{:?}", outcome(read));
-            let (steps, all) = (said(parse_project(text)), said(whole(text, None)));
+            let (steps, all) = (said(parse_project(text)), said(whole(text)));
             assert!(steps == all, "in steps: {steps:.300}
-whole: {all:.300}
-of: {text}");
-            let (steps, all) = (said(ProjectReader::new(text.to_string()).checking(not_2412).read()), said(whole(text, Some(not_2412))));
-            assert!(steps == all, "checked in steps: {steps:.300}
 whole: {all:.300}
 of: {text}");
         };
@@ -2112,14 +1940,6 @@ of: {text}");
         ] {
             same(&text);
         }
-        // The first airfoil that does not pass the check is the error, after
-        // those of the file itself.
-        let check = |text: &str| ProjectReader::new(text.to_string()).checking(not_2412).read().map_err(|e| e.0);
-        assert_eq!(check(&pretty).unwrap_err(), "naca2412 does not split.");
-        let gone = pretty.replace("\"airfoil\": \"", "\"airfoil\": \"gone");
-        assert_eq!(check(&gone).unwrap_err(), "Run 1: its airfoil is not in the project.");
-        let one = project();
-        assert_eq!(check(&project_text(&one)).unwrap().project, one);
     }
 
     /// A step reads an item of a list; the share read grows to the whole.
@@ -2158,74 +1978,6 @@ of: {text}");
             let said = parse_project(&json.to_string()).unwrap_err().0;
             assert_eq!(said, "Airfoil 1: 'coordinates' holds fewer than two points.", "{points}");
         }
-    }
-
-    /// The steps of the writer write the text the file has as one JSON
-    /// object, an item of a list a step; the share written grows to the
-    /// whole, and the text is of the project as it was at the start.
-    #[test]
-    fn a_step_writes_an_item() {
-        let whole = |p: &ProjectFile| {
-            let m = &p.metadata;
-            let airfoils = Json::Array(p.airfoils.iter().map(encode_project_airfoil).collect());
-            obj(vec![
-                ("format_version", string(FORMAT_VERSION)),
-                (
-                    "metadata",
-                    obj(vec![
-                        ("created", string(&m.created)),
-                        ("modified", string(&m.modified)),
-                        ("app_version", string(&m.app_version)),
-                        ("platform", string(&m.platform)),
-                    ]),
-                ),
-                ("airfoils", airfoils),
-                ("optimization_runs", Json::Array(p.runs.iter().map(encode_run).collect())),
-                ("tolerance_searches", Json::Array(p.searches.iter().map(encode_search).collect())),
-            ])
-            .to_text()
-        };
-        let mut without_lists = larger_project();
-        without_lists.airfoils.clear();
-        without_lists.runs.clear();
-        without_lists.searches.clear();
-        let mut without_searches = larger_project();
-        without_searches.runs.iter_mut().for_each(|r| r.search = None);
-        without_searches.searches.clear();
-        for p in [project(), larger_project(), without_searches, without_lists] {
-            assert_eq!(project_text(&p), whole(&p));
-        }
-
-        let mut p = larger_project();
-        p.metadata.modified = "then".into();
-        let mut writer = ProjectWriter::new(&mut p);
-        assert_ne!(p.metadata.modified, "then", "saved now");
-        let saved = p.clone();
-        // What happens to the project meanwhile is not in the text.
-        p.runs.clear();
-        assert_eq!(writer.progress(), 0.0);
-        let (mut steps, mut last) = (0, 0.0);
-        while writer.advance() {
-            steps += 1;
-            assert!(writer.progress() >= last && writer.progress() < 1.0, "{steps}");
-            // Past the head, every step writes an item.
-            assert!(steps == 1 || writer.progress() > last, "{steps}");
-            last = writer.progress();
-        }
-        // The head, then two airfoils, three runs and a search; the last
-        // step, the search, ends the text.
-        assert_eq!(steps, 1 + 2 + 3);
-        assert_eq!(writer.progress(), 1.0);
-        let text = writer.finish();
-        assert_eq!(text, whole(&saved));
-        assert_eq!(parse_project(&text).unwrap().project, saved);
-        // All at once, and without items.
-        assert_eq!(ProjectWriter::new(&mut p).finish(), whole(&p));
-        let mut empty = ProjectFile::default();
-        let mut writer = ProjectWriter::new(&mut empty);
-        assert_eq!(writer.progress(), 1.0);
-        while writer.advance() {}
-        assert_eq!(writer.finish(), whole(&empty));
     }
 
     /// Python's layout, with a list of plain values on one line.

@@ -10,9 +10,10 @@ use spline_fitter::batch::airfoil_files;
 use spline_fitter::batch::{prepare, prepare_bytes, result_text, write_result, BatchItem};
 use spline_fitter::bspline_varpro::KnotPlacement;
 use spline_fitter::formatting::{format_count, format_duration, format_error, number};
-use spline_fitter::geometry::AirfoilData;
+use spline_fitter::geometry::{AirfoilData, Seam};
 use spline_fitter::models::{FitResult, IterationRecord, OptimizationConfig, SplineConfig};
-use spline_fitter::project::{number_runs, OptimizationRun, ProjectFile, ToleranceSearch};
+use spline_fitter::optimize::fitted_junctions;
+use spline_fitter::project::{AirfoilKey, ProjectFile, Run, Search, SearchOutcomeStored};
 use spline_fitter::BSpline;
 
 use crate::app::App;
@@ -49,7 +50,7 @@ pub struct Batch {
     /// Files whose mistakes the reader removed.
     corrected: usize,
     /// The airfoil of the latest fit kept in the project.
-    kept: Option<String>,
+    kept: Option<AirfoilKey>,
     started: Instant,
     /// The browser's batch: the source files read first and the names in
     /// the target folder, which it writes into as each fit finishes.
@@ -109,13 +110,18 @@ fn preview_curves(preview: &crate::job::Preview) -> Vec<BSpline> {
 }
 
 impl App {
-    /// One continuity label per junction of a curve fitted with `config`:
-    /// those of the open airfoil's junctions (a corner of the data is G0)
-    /// when it is cut as `config` cuts it, else those of the layout.
-    pub fn junction_labels(&self, config: &SplineConfig) -> Vec<String> {
+    /// One continuity label per junction of a curve fitted with `config`
+    /// and `options`, as the fit joins them ([`fitted_junctions`]: Direct
+    /// LSQ with C continuity): at the open airfoil's junctions (a corner of
+    /// the data is G0, C0) when it is cut as `config` cuts it, else at the
+    /// junctions of the layout.
+    pub fn junction_labels(&self, config: &SplineConfig, options: &OptimizationConfig) -> Vec<String> {
         match &self.airfoil {
-            Some(a) if a.split == config.split() => config.seam_specs(&a.seams),
-            _ => config.junction_specs(),
+            Some(a) if a.split == config.split() => fitted_junctions(config, options, &a.seams),
+            _ => {
+                let layout: Vec<Seam> = (0..config.num_sections.saturating_sub(1)).map(|k| Seam { corner: false, layout: Some(k) }).collect();
+                fitted_junctions(config, options, &layout)
+            }
         }
     }
 
@@ -130,24 +136,24 @@ impl App {
         Ok((config, self.settings.optimization_config()?))
     }
 
-    /// The Fit spline button. The split belongs to the fit: the airfoil is
+    /// The Fit spline button. The split belongs to the fit: the outline is
     /// cut for the section count and the corners setting here, not when
-    /// they change.
+    /// they change, and anew, not where the run on screen was cut. The run
+    /// keeps the cut; the project, the outline.
     pub fn on_fit(&mut self) {
-        let Some(mut airfoil) = self.airfoil.clone() else {
+        let Some(shown) = &self.airfoil else {
             return self.set_status("Load an airfoil first.");
         };
+        let outline = shown.outline();
         let (config, opt) = match self.configs() {
             Ok(c) => c,
             Err(e) => return self.set_status(e.0),
         };
-        if airfoil.split != config.split() {
-            airfoil = match airfoil.resplit(config.split()) {
-                Ok(a) => a,
-                Err(e) => return self.set_status(e.0),
-            };
-            self.set_current_split(airfoil.clone());
-        }
+        let airfoil = match outline.cut(config.split()) {
+            Ok(a) => a,
+            Err(e) => return self.set_status(e.0),
+        };
+        self.airfoil = Some(airfoil.clone());
         if self.settings.sweeping() {
             return self.start_sweep(config, opt);
         }
@@ -157,8 +163,9 @@ impl App {
             Some(t) => format!("tolerance {}", number(t, ".2e")),
             None => format!("{} control points", config.num_control_points),
         };
-        // Every junction as it will be joined: a corner of the data with G0.
-        let specs = config.seam_specs(&airfoil.seams);
+        // Every junction as it will be joined: a corner of the data with G0
+        // (C0), every junction of a Direct LSQ fit with C continuity.
+        let specs = fitted_junctions(&config, &opt, &airfoil.seams);
         let mode = if specs.is_empty() { format!("G{}", config.continuity.order()) } else { specs.join(", ") };
         self.set_status(format!("Preparing {size}, degree {}, {mode} continuity...", config.degree));
         self.preparing = Some(Box::new((config, opt, airfoil)));
@@ -244,37 +251,51 @@ impl App {
         }
     }
 
-    /// Stores a tolerance search of an airfoil of the project: a folder of
-    /// its fits, each a fixed-count run of its own count (as that run made
-    /// alone) with the loss history of its own fit, and the search's
-    /// settings and outcome. That airfoil's search of the same settings is
-    /// replaced, its number kept; a cancelled search does not replace a
-    /// finished one (then false). `every_fit`: all its fits; without it
-    /// (a batch, whose project would grow by every fit of every file) only
-    /// the fit it ended on, the one within the tolerance or else the
-    /// closest, in a folder that still says how many fits the search took.
+    /// Stores a tolerance search of an airfoil of the project: its settings
+    /// as they were set, the cut it was fitted on, its outcome, and its
+    /// fits, each a run of its own count (as that run made alone) with the
+    /// loss history of its own fit. That airfoil's search of the same cut
+    /// and settings ([`Search::same_fit`]) is replaced, its number kept; a
+    /// cancelled search does not replace a finished one (then Ok(false)).
+    /// `every_fit`: all its fits; without it (a batch, whose project would
+    /// grow by every fit of every file) only the fit it ended on, the one
+    /// within the tolerance or else the closest, under a search that still
+    /// says how many fits it took. An error, the project unchanged, when
+    /// the project has no number left to give.
     fn add_search(
         &mut self,
-        airfoil: &str,
+        airfoil: AirfoilKey,
         job: &FitJob,
         outcome: &Outcome,
         history: &[IterationRecord],
         every_fit: bool,
         replot: bool,
-    ) -> bool {
-        let (Some(found), Some(file)) = (outcome.raw.search.clone(), self.projects.file.as_mut()) else { return false };
-        // Saved, as its runs, with the continuity it was fitted with.
-        let saved = file.config_as_fitted(airfoil, &job.config, outcome.fit.section_control_points.len().saturating_sub(1));
-        let existing = file.searches.iter().position(|s| s.airfoil == airfoil && s.spline_config == saved && s.optimization_config == job.options);
-        if outcome.cancelled && existing.is_some_and(|i| !file.searches[i].cancelled) {
-            return false;
+    ) -> spline_fitter::Result<bool> {
+        let (Some(found), Some(file)) = (outcome.raw.search.clone(), self.projects.file.as_mut()) else { return Ok(false) };
+        let mut search = Search {
+            number: 0,
+            airfoil,
+            timestamp: spline_fitter::project::now_iso(),
+            spline_config: job.config.clone(),
+            optimization_config: job.options.clone(),
+            cut: Some(job.cut.clone()),
+            outcome: SearchOutcomeStored {
+                control_points: found.count,
+                max_deviation: found.max_deviation,
+                deviation: Some(found.deviation),
+                met: found.met && !outcome.cancelled,
+                cancelled: outcome.cancelled,
+                fits: found.fits,
+                evaluations: found.evaluations,
+                seconds: found.seconds,
+                message: found.message,
+            },
+            ended_on: None,
+        };
+        let existing = file.searches.iter().position(|s| s.same_fit(&search));
+        if outcome.cancelled && existing.is_some_and(|i| !file.searches[i].outcome.cancelled) {
+            return Ok(false);
         }
-        let number = existing.map(|i| {
-            let old = file.searches.remove(i);
-            file.runs.retain(|r| r.search.as_deref() != Some(old.search_id.as_str()));
-            old.number
-        });
-        let search_id = spline_fitter::project::new_id();
         // The fits in the order they ran, each with the seconds at its end.
         let mut fits: Vec<(f64, FitResult, bool)> = outcome
             .raw
@@ -285,8 +306,36 @@ impl App {
             .collect();
         fits.push((outcome.raw.seconds.unwrap_or(outcome.elapsed), outcome.fit.clone(), true));
         fits.sort_by(|a, b| a.0.total_cmp(&b.0));
+        // The numbers first: a project without enough of them to give stays
+        // as it was.
+        let counters = (file.next_run, file.next_search);
+        let kept = if every_fit { fits.len() } else { 1 };
+        let numbers = (0..kept).map(|_| file.take_run_number()).collect::<spline_fitter::Result<Vec<u32>>>().and_then(|numbers| {
+            let number = match existing {
+                Some(i) => file.searches[i].number,
+                None => file.take_search_number()?,
+            };
+            Ok((numbers, number))
+        });
+        let (numbers, number) = match numbers {
+            Ok(numbers) => numbers,
+            Err(e) => {
+                (file.next_run, file.next_search) = counters;
+                return Err(e);
+            }
+        };
+        search.number = number;
+        // The fits of the search it replaces go, and so do those deleted:
+        // restored, they would be fits of a search that is no more.
+        if existing.is_some() {
+            file.runs.retain(|r| r.search != Some(number));
+            for deleted in &mut self.projects.deleted {
+                deleted.forget_fits_of(number);
+            }
+            self.projects.deleted.retain(|d| !d.is_empty());
+        }
+        let mut numbers = numbers.into_iter();
         let mut since = 0.0;
-        let mut result_run = String::new();
         // One record per evaluation, the fits' in the order they ran.
         let mut records = history.iter().copied();
         for (seconds, mut fit, ended_on) in fits {
@@ -303,43 +352,34 @@ impl App {
             if !(every_fit || ended_on) {
                 continue;
             }
-            // The count that makes this fit: a section at a corner may
-            // take fewer.
-            // The count that makes this fit, and its degree (a Bezier
-            // search's fits each have their own).
-            let mut config = saved.clone();
-            config.num_control_points = fit.section_control_points.iter().map(Vec::len).max().unwrap_or(0);
-            config.degree = fit.degree;
-            let opt = OptimizationConfig { tolerance: None, ..job.options.clone() };
-            let mut run = OptimizationRun::new(airfoil, config, opt, fit, own);
-            run.search = Some(search_id.clone());
+            let run = numbers.next().expect("a number for every fit kept");
             if ended_on {
-                result_run = run.run_id.clone();
+                search.ended_on = Some(run);
             }
-            file.runs.push(run);
+            // Its count and degree (a Bezier search's fits each have their
+            // own); the search's date and cut.
+            let (spline_config, optimization_config) = search.derived_fit_settings(&fit);
+            // The numbers are the largest yet: the runs stay in their order.
+            file.runs.push(Arc::new(Run {
+                number: run,
+                airfoil,
+                search: Some(number),
+                timestamp: search.timestamp.clone(),
+                spline_config,
+                optimization_config,
+                cut: search.cut.clone(),
+                result: fit,
+                loss_history: own,
+            }));
         }
-        self.projects.last_number = number_runs(&mut file.runs, self.projects.last_number);
-        let number = number.unwrap_or_else(|| file.searches.iter().map(|s| s.number).max().unwrap_or(0) + 1);
-        file.searches.push(ToleranceSearch {
-            search_id,
-            number,
-            airfoil: airfoil.to_string(),
-            timestamp: spline_fitter::project::now_iso(),
-            spline_config: saved,
-            optimization_config: job.options.clone(),
-            result_run: result_run.clone(),
-            control_points: found.count,
-            max_deviation: found.max_deviation,
-            met: found.met && !outcome.cancelled,
-            message: found.message,
-            fits: found.fits,
-            evaluations: found.evaluations,
-            elapsed_seconds: found.seconds,
-            cancelled: outcome.cancelled,
-        });
+        let ended_on = search.ended_on;
+        match existing {
+            Some(i) => file.searches[i] = Arc::new(search),
+            None => file.searches.push(Arc::new(search)),
+        }
         // The fit of the airfoil on screen is the one shown.
         if self.projects.of_current(airfoil) {
-            self.projects.shown_run = Some(result_run);
+            self.projects.shown_run = ended_on;
         }
         self.projects.modified = true;
         self.projects.touch();
@@ -348,7 +388,7 @@ impl App {
             self.explorer.forget_points();
             self.refresh_comparison();
         }
-        true
+        Ok(true)
     }
 
     fn finish_fit(&mut self, job: &mut FitJob) {
@@ -374,21 +414,22 @@ impl App {
             Ok(outcome) => {
                 let history: Vec<IterationRecord> =
                     log.history().map(|(i, t, e)| IterationRecord { iteration: i, error: e, elapsed_seconds: t }).collect();
-                // A fit is of the airfoil on screen.
-                let airfoil = self.projects.current.clone().unwrap_or_default();
-                let kept = if outcome.raw.search.is_some() {
-                    !self.add_search(&airfoil, job, &outcome, &history, true, true)
-                } else {
-                    !self.add_run(&airfoil, &job.config, &job.options, outcome.fit.clone(), history, true)
+                // A fit is of the airfoil on screen, which the project holds.
+                let added = match self.projects.current {
+                    Some(airfoil) if outcome.raw.search.is_some() => self.add_search(airfoil, job, &outcome, &history, true, true),
+                    Some(airfoil) => {
+                        self.add_run(airfoil, &job.config, &job.options, Some(job.cut.clone()), outcome.fit.clone(), history, true)
+                    }
+                    None => Ok(false),
                 };
-                if kept {
+                if added.as_ref().map_or(true, |added| !added) {
                     // Not added, so not replotted: the runs plot may show the search's refits.
                     self.explorer.forget_points();
                     self.refresh_comparison();
                 }
                 self.fit = Some(outcome.fit.clone());
                 self.show_current_fit();
-                let specs = self.junction_labels(&job.config);
+                let specs = fitted_junctions(&job.config, &job.options, &job.cut.seams);
                 let continuity = if specs.is_empty() {
                     "none".to_string()
                 } else if specs.iter().all(|s| *s == specs[0]) {
@@ -423,11 +464,15 @@ impl App {
                     }
                     _ => {}
                 }
-                if kept {
-                    let what = if outcome.raw.search.is_some() { "search" } else { "run" };
-                    status += &format!(" | The project keeps its finished {what} of these settings");
+                match added {
+                    Ok(true) => self.set_status(status),
+                    Ok(false) => {
+                        let what = if outcome.raw.search.is_some() { "search" } else { "run" };
+                        self.set_status(status + &format!(" | The project keeps its finished {what} of these settings"));
+                    }
+                    // Fitted, but not kept.
+                    Err(e) => self.fail(format!("{status} | {e}")),
                 }
-                self.set_status(status);
                 if !outcome.cancelled {
                     crate::chime::completion();
                 }
@@ -552,13 +597,18 @@ impl App {
             Ok(outcome) => {
                 let history: Vec<IterationRecord> =
                     log.history().map(|(i, t, e)| IterationRecord { iteration: i, error: e, elapsed_seconds: t }).collect();
-                let airfoil = self.projects.current.clone().unwrap_or_default();
-                if outcome.raw.search.is_some() {
-                    self.add_search(&airfoil, job, &outcome, &history, true, false);
-                } else {
-                    self.add_run(&airfoil, &job.config, &job.options, outcome.fit.clone(), history, false);
-                }
-                if outcome.cancelled {
+                let added = match self.projects.current {
+                    Some(airfoil) if outcome.raw.search.is_some() => self.add_search(airfoil, job, &outcome, &history, true, false),
+                    Some(airfoil) => {
+                        self.add_run(airfoil, &job.config, &job.options, Some(job.cut.clone()), outcome.fit.clone(), history, false)
+                    }
+                    None => Ok(false),
+                };
+                if let Err(e) = added {
+                    // Fitted, but not kept.
+                    sweep.failed += 1;
+                    status += &format!(" | Failed: {e}");
+                } else if outcome.cancelled {
                     sweep.cancelled = true;
                     status += " | Cancelled";
                 } else {
@@ -594,14 +644,6 @@ impl App {
         self.comparison.marked = best.map(|(c, f)| vec![[x_of(c), f.rms_deviation()]]).unwrap_or_default();
     }
 
-    /// `config` as a run that fits the airfoil on screen with it saves it:
-    /// with the continuity as fitted (G0 at a junction on a corner).
-    fn as_saved(&self, config: &SplineConfig) -> SplineConfig {
-        let Some(a) = &self.airfoil else { return config.clone() };
-        let seams = if a.split == config.split() { Some(a.seams.clone()) } else { a.resplit(config.split()).ok().map(|a| a.seams) };
-        seams.map_or_else(|| config.clone(), |seams| config.as_fitted(&seams))
-    }
-
     /// `(axis value, comparison error)` of the runs of the airfoil on screen
     /// that match the configuration in everything but the swept settings,
     /// sorted; of runs at the same swept values the latest counts.
@@ -612,39 +654,43 @@ impl App {
             Axis::Sections => c.num_sections as f64,
             Axis::Smoothing => o.smoothing_weight,
         };
-        let value_of = |run: &spline_fitter::project::OptimizationRun, a: Axis| match a {
+        let value_of = |run: &Run, a: Axis| match a {
             Axis::ControlPoints if run.optimization_config.tolerance.is_some() => run.result.num_control_points() as f64,
             _ => fixed(&run.spline_config, &run.optimization_config, a),
         };
         let mut by_values: Vec<(Vec<f64>, [f64; 2])> = Vec::new();
         // A tolerance sweep compares searches (each as its settings and the
         // fit it ended on); a fixed-count sweep, runs.
-        let candidates: Vec<spline_fitter::project::OptimizationRun> = if opt.tolerance.is_some() {
-            self.projects.searches().iter().filter_map(|s| self.projects.search_as_run(s, false)).collect()
+        let searches: Vec<Run>;
+        let candidates: Vec<&Run> = if opt.tolerance.is_some() {
+            searches = self.projects.searches().iter().filter_map(|s| self.projects.search_as_run(s, false)).collect();
+            searches.iter().collect()
         } else {
-            self.projects.runs().to_vec()
+            self.projects.runs().iter().map(|r| &**r).collect()
         };
-        // What a run of the configuration saves, at a section count and a
-        // degree (the cut is of both): its continuity is the fitted one.
-        let mut saved: std::collections::BTreeMap<(usize, usize), SplineConfig> = Default::default();
-        for run in candidates.iter().filter(|r| self.projects.of_current(&r.airfoil)) {
+        for run in candidates.into_iter().filter(|r| self.projects.of_current(r.airfoil)) {
             let (c, o) = (&run.spline_config, &run.optimization_config);
-            let base = saved.entry((c.num_sections, c.degree)).or_insert_with(|| {
-                let mut at = SplineConfig { num_sections: c.num_sections, degree: c.degree, ..base.clone() };
-                // A list per junction is of one section count.
-                if at.num_sections != base.num_sections {
-                    at.junction_continuity.clear();
-                }
-                self.as_saved(&at)
-            });
-            let base: &SplineConfig = base;
+            // The continuity as fitted on the run's own cut, as a refit
+            // compares it ([`Run::same_fit`]): a run whose settings say G2 at
+            // a sharp nose of two sections is G0 there, as a fit of the
+            // sweep's G3 is, and a run of an older file kept the G0 it was
+            // fitted with. The sweep's settings at the run's section count
+            // (a list per junction is of one section count); without a cut,
+            // both as they are.
+            let at = SplineConfig {
+                num_sections: c.num_sections,
+                junction_continuity: if c.num_sections == base.num_sections { base.junction_continuity.clone() } else { Vec::new() },
+                ..base.clone()
+            };
+            let as_fitted = |config: &SplineConfig| run.cut.as_ref().map_or_else(|| config.clone(), |cut| config.as_fitted(&cut.seams));
+            let (fitted, wanted) = (as_fitted(c), as_fitted(&at));
             // Along the sections axis the junction count changes: compare the
             // continuity setting instead of the junctions themselves.
             let same_junctions = c.split_at_corners == base.split_at_corners
                 && if swept.contains(&Axis::Sections) {
-                    c.continuity == base.continuity && c.geometric_continuity == base.geometric_continuity
+                    fitted.continuity == wanted.continuity && fitted.geometric_continuity == wanted.geometric_continuity
                 } else {
-                    c.junction_specs() == base.junction_specs()
+                    fitted.junction_specs() == wanted.junction_specs()
                 };
             let others_equal = [Axis::ControlPoints, Axis::Degree, Axis::Sections, Axis::Smoothing]
                 .into_iter()
@@ -695,7 +741,7 @@ impl App {
                 self.fit = Some(fit.clone());
                 // The run on screen is the best fit's, not the last step's:
                 // what is saved or exported of it takes its settings.
-                if let Some(run) = self.projects.runs().iter().rev().find(|r| &r.result == fit).map(|r| r.run_id.clone()) {
+                if let Some(run) = self.projects.runs().iter().rev().find(|r| &r.result == fit).map(|r| r.number) {
                     self.projects.shown_run = Some(run);
                 }
                 self.show_current_fit();
@@ -888,16 +934,24 @@ impl App {
             // of a tolerance search, the fit it ended on.
             let history: Vec<IterationRecord> =
                 log.history().map(|(i, t, e)| IterationRecord { iteration: i, error: e, elapsed_seconds: t }).collect();
-            let id = self.projects.file.get_or_insert_with(ProjectFile::default).add_airfoil(item.airfoil.clone());
+            // The outline, which an airfoil the project holds already does
+            // not add again; the run keeps the cut it was fitted on.
+            let project = self.projects.file.get_or_insert_with(ProjectFile::default);
+            let airfoils = project.airfoils.len();
+            let key = project.add_airfoil(item.airfoil.outline());
+            if project.airfoils.len() != airfoils {
+                self.projects.modified = true;
+                self.projects.touch();
+            }
             if batch.read.is_none() {
-                self.projects.sources.insert(id.clone(), batch.source.join(&file).to_string_lossy().into_owned());
+                self.projects.sources.insert(key, batch.source.join(&file).to_string_lossy().into_owned());
             }
             if outcome.raw.search.is_some() {
-                self.add_search(&id, job, &outcome, &history, false, false);
+                self.add_search(key, job, &outcome, &history, false, false)?;
             } else {
-                self.add_run(&id, &job.config, &job.options, outcome.fit.clone(), history, false);
+                self.add_run(key, &job.config, &job.options, Some(job.cut.clone()), outcome.fit.clone(), history, false)?;
             }
-            batch.kept = Some(id);
+            batch.kept = Some(key);
             if let Some(search) = outcome.raw.search.as_ref().filter(|s| !s.met) {
                 return Err(spline_fitter::Error::new(search.message.clone()));
             }
@@ -969,8 +1023,8 @@ impl App {
                 }
             }
             // None was: the last one fitted shows.
-            (None, Some(id)) => {
-                if let Some(run) = self.projects.last_run_of(&id).cloned() {
+            (None, Some(key)) => {
+                if let Some(run) = self.projects.last_run_of(key).cloned() {
                     self.show_run(&run);
                 }
             }

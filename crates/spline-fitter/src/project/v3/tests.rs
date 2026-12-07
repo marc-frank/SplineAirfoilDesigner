@@ -1591,7 +1591,7 @@ fn files_go_to_the_reader_of_their_format() {
     // A file of release 0.2, and one of the first, which had no version:
     // both imported.
     let older = crate::project::import::tests::older();
-    let Ok(Opened::Older(import)) = open(crate::project::project_text(&older).into_bytes()) else { panic!("not to the import") };
+    let Ok(Opened::Older(import)) = open(crate::project::legacy::format2::project_text(&older).into_bytes()) else { panic!("not to the import") };
     let imported = import.finish().unwrap();
     assert!(imported.warnings.is_empty());
     assert_eq!((imported.project.read_version.as_deref(), imported.project.runs.len()), (Some("2.0.0"), 1));
@@ -1610,7 +1610,7 @@ fn files_go_to_the_reader_of_their_format() {
 /// airfoil, which the runs do not name), as the tests of `legacy` make it.
 fn first_format() -> String {
     let p = crate::project::import::tests::older();
-    let mut json: serde_json::Value = serde_json::from_str(&crate::project::project_text(&p)).unwrap();
+    let mut json: serde_json::Value = serde_json::from_str(&crate::project::legacy::format2::project_text(&p)).unwrap();
     let mut airfoil = json["airfoils"][0].take();
     let map = json.as_object_mut().unwrap();
     map.remove("format_version");
@@ -1645,7 +1645,10 @@ fn first_format() -> String {
 /// file of format 3 as one of a later version.
 #[test]
 fn release_0_2_refuses_format_3() {
-    assert_eq!(crate::project::parse_project(golden_text()).unwrap_err().0, "Project file version 3.0.0 is not supported. Please update the application.");
+    assert_eq!(
+        crate::project::legacy::parse_project(golden_text()).unwrap_err().0,
+        "Project file version 3.0.0 is not supported. Please update the application."
+    );
 }
 
 // ---------------------------------------------------------------------------

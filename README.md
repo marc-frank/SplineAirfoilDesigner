@@ -521,8 +521,11 @@ Python results), and differs on purpose where the behaviour was a defect:
   whether they are shown between sessions.
 - Pivot is a small icon toggle beside Invert and stays on or off between
   sessions.
-- Unsaved runs, replacing a project file and deleting runs ask in a dialog
-  of the app, in its theme, instead of the system's message box.
+- Unsaved changes (runs, and airfoils added or removed), replacing a
+  project file and deleting runs ask in a dialog of the app, in its theme,
+  instead of the system's message box; the question about unsaved changes
+  is titled `Unsaved changes` and says `Changes that are not saved are
+  lost.`
 - The fit report is not a window: the bottom-left block has tabs for the
   convergence plot, the report and the thickness and camber chart of the
   shown fit (View > Fit report or Ctrl+R picks Report), and the chosen tab

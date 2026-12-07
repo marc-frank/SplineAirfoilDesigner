@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use spline_fitter::bspline_varpro::KnotPlacement;
 use spline_fitter::formatting::{decimal_point, format_duration, number};
 use spline_fitter::models::OptimizerType;
-use spline_fitter::project::OptimizationRun;
+use spline_fitter::project::Run;
 
 /// A cell value.
 #[derive(Debug, Clone, PartialEq)]
@@ -16,6 +16,10 @@ pub enum Cell {
     Int(i64),
     Float(f64),
     Text(String),
+    /// Text that sorts by a number of its own, which its text does not
+    /// order: a date by its instant, a search by its number. Text all the
+    /// same to filters and plots.
+    Keyed(f64, String),
 }
 
 impl Cell {
@@ -49,20 +53,20 @@ pub struct Column {
     pub log: bool,
     format: Format,
     /// Of a run and the name of its airfoil.
-    value: fn(&OptimizationRun, &str) -> Cell,
+    value: fn(&Run, &str) -> Cell,
     /// The value only applies when this holds.
-    applies: fn(&OptimizationRun) -> bool,
+    applies: fn(&Run) -> bool,
 }
 
-fn varpro(r: &OptimizationRun) -> bool {
+fn varpro(r: &Run) -> bool {
     r.optimization_config.optimizer == OptimizerType::VarPro
 }
 
-fn always(_: &OptimizationRun) -> bool {
+fn always(_: &Run) -> bool {
     true
 }
 
-fn junctions(r: &OptimizationRun) -> bool {
+fn junctions(r: &Run) -> bool {
     r.spline_config.num_sections > 1
 }
 
@@ -198,16 +202,16 @@ pub const COLUMNS: [Column; 25] = [
     },
     Column {
         name: "Per junction",
-        tooltip: "",
+        tooltip: "The continuity the curve has at each junction, from the start of the outline on:\nG0 (C0) where a junction sits on a corner of the data; Direct LSQ joins with C continuity",
         log: false,
         format: Format::Plain,
-        value: |r, _| Cell::Text(r.spline_config.junction_continuity.join(", ")),
-        applies: varpro,
+        value: |r, _| r.curve_continuity().filter(|labels| !labels.is_empty()).map_or(Cell::Empty, |labels| Cell::Text(labels.join(", "))),
+        applies: always,
     },
     Column {
         name: "G0 at corners",
-        tooltip: "A junction that sits on a corner of the data is joined with G0:
-the Continuity of a run that had one says so",
+        tooltip: "A junction that sits on a corner of the data is joined with G0 (C0):
+Per junction of a run that had one says so",
         log: false,
         format: Format::Plain,
         value: |r, _| Cell::Bool(r.spline_config.split_at_corners),
@@ -282,7 +286,12 @@ the Continuity of a run that had one says so",
         tooltip: "",
         log: false,
         format: Format::Plain,
-        value: |r, _| Cell::Text(r.timestamp.chars().take(16).collect::<String>().replace('T', " ")),
+        // The minute as the clock where it was fitted showed it, sorted by
+        // the instant (a date of an older project, as local time).
+        value: |r, _| {
+            let instant = spline_fitter::project::date_instant(&r.timestamp).map_or(f64::NAN, |t| t as f64);
+            Cell::Keyed(instant, r.timestamp.chars().take(16).collect::<String>().replace('T', " "))
+        },
         applies: always,
     },
 ];
@@ -321,7 +330,7 @@ impl XAxis {
 }
 
 impl Column {
-    pub fn cell(&self, run: &OptimizationRun, airfoil: &str) -> Cell {
+    pub fn cell(&self, run: &Run, airfoil: &str) -> Cell {
         if (self.applies)(run) {
             (self.value)(run, airfoil)
         } else {
@@ -337,13 +346,13 @@ impl Column {
             (Cell::Float(v), Format::Spec(spec)) => number(*v, spec),
             (Cell::Int(i), _) => i.to_string(),
             (Cell::Float(v), Format::Plain) => spline_fitter::bspline_varpro::numfmt::shortest(*v),
-            (Cell::Text(t), _) => t.clone(),
+            (Cell::Text(t), _) | (Cell::Keyed(_, t), _) => t.clone(),
         }
     }
 }
 
 /// Every cell of a run with its text; `airfoil` is the name of its airfoil.
-pub fn row(run: &OptimizationRun, airfoil: &str) -> Vec<(Cell, String)> {
+pub fn row(run: &Run, airfoil: &str) -> Vec<(Cell, String)> {
     COLUMNS
         .iter()
         .map(|c| {
@@ -355,11 +364,16 @@ pub fn row(run: &OptimizationRun, airfoil: &str) -> Vec<(Cell, String)> {
 }
 
 /// Sort order of cells: empty cells last (in both directions, so the caller
-/// sorts empty cells apart), numbers by value, others by case-folded text.
+/// sorts empty cells apart), numbers by value, keyed texts by their key
+/// (one without, last), others by case-folded text.
 pub fn compare(a: &(Cell, String), b: &(Cell, String)) -> Ordering {
-    match (a.0.number(), b.0.number()) {
-        (Some(x), Some(y)) => x.total_cmp(&y),
-        _ => a.1.to_lowercase().cmp(&b.1.to_lowercase()),
+    let text = || a.1.to_lowercase().cmp(&b.1.to_lowercase());
+    match (&a.0, &b.0) {
+        (Cell::Keyed(x, _), Cell::Keyed(y, _)) => x.total_cmp(y).then_with(text),
+        _ => match (a.0.number(), b.0.number()) {
+            (Some(x), Some(y)) => x.total_cmp(&y),
+            _ => text(),
+        },
     }
 }
 
@@ -506,6 +520,55 @@ mod tests {
         };
         assert_eq!(shown("=free"), vec![false, true, false]);
         assert_eq!(shown("!=free"), vec![true, false, true]);
+    }
+
+    /// Dates sort by the instant, not by the clock time they show: ten past
+    /// two in winter time comes after half past two in summer time, the
+    /// night the clocks go back. Searches sort by number.
+    #[test]
+    fn keyed_cells_sort_by_their_key() {
+        let date = COLUMNS.iter().find(|c| c.name == "Date").unwrap();
+        let result = spline_fitter::models::FitResult {
+            section_control_points: vec![],
+            degree: 3,
+            final_error: 0.0,
+            num_iterations: 0,
+            num_evaluations: 0,
+            elapsed_seconds: 0.0,
+            converged: true,
+            cancelled: false,
+            section_knots: vec![],
+            report: None,
+            rms_error: 0.0,
+            message: String::new(),
+        };
+        let mut run = spline_fitter::project::Run {
+            number: 1,
+            airfoil: spline_fitter::project::AirfoilKey(1),
+            timestamp: String::new(),
+            spline_config: Default::default(),
+            optimization_config: Default::default(),
+            cut: None,
+            result,
+            loss_history: vec![],
+            search: None,
+        };
+        let mut at = |timestamp: &str| {
+            run.timestamp = timestamp.into();
+            let cell = date.cell(&run, "");
+            let text = date.text(&cell);
+            (cell, text)
+        };
+        let summer = at("2026-10-25T02:30:00.000000+02:00");
+        let winter = at("2026-10-25T02:10:00.000000+01:00");
+        assert_eq!((summer.1.as_str(), winter.1.as_str()), ("2026-10-25 02:30", "2026-10-25 02:10"));
+        assert_eq!(compare(&summer, &winter), Ordering::Less);
+        // A text that is no date goes after the dates.
+        assert_eq!(compare(&at("unknown"), &summer), Ordering::Greater);
+        let search = |n: u32| (Cell::Keyed(n.into(), format!("Search {n}")), format!("Search {n}"));
+        assert_eq!(compare(&search(2), &search(10)), Ordering::Less);
+        // Beside a run's number, as text: runs first.
+        assert_eq!(compare(&(Cell::Int(12), "12".into()), &search(2)), Ordering::Less);
     }
 
     #[test]

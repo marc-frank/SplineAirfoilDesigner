@@ -22,7 +22,7 @@ use web_time::Instant;
 
 use spline_fitter::analysis::fit_report_for;
 use spline_fitter::formatting::{format_duration, format_error};
-use spline_fitter::geometry::AirfoilData;
+use spline_fitter::geometry::{AirfoilData, Cut};
 use spline_fitter::models::{FitResult, OptimizationConfig, SplineConfig};
 #[cfg(not(target_arch = "wasm32"))]
 use spline_fitter::optimize::run_optimization;
@@ -209,6 +209,8 @@ pub struct FitJob {
     pub live: Arc<Live>,
     pub config: SplineConfig,
     pub options: OptimizationConfig,
+    /// Where the outline was cut for the fit: the run keeps it.
+    pub cut: Cut,
     #[cfg(not(target_arch = "wasm32"))]
     handle: Option<JoinHandle<Result<Outcome>>>,
     #[cfg(target_arch = "wasm32")]
@@ -231,6 +233,7 @@ impl FitJob {
             best: f64::INFINITY,
             last_refit: None,
         };
+        let cut = airfoil.cut();
         let (c, o, a) = (config.clone(), options.clone(), airfoil);
         #[cfg(not(target_arch = "wasm32"))]
         let handle = std::thread::Builder::new()
@@ -239,7 +242,7 @@ impl FitJob {
             .expect("the worker thread starts");
         #[cfg(target_arch = "wasm32")]
         let handle = browser::WorkerFit::start(c, o, a, monitor);
-        FitJob { live, config, options, handle: Some(handle), last_draw: None, last_status: None, shown_refits: 0 }
+        FitJob { live, config, options, cut, handle: Some(handle), last_draw: None, last_status: None, shown_refits: 0 }
     }
 
     #[cfg(not(target_arch = "wasm32"))]

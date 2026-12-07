@@ -35,13 +35,17 @@ pub struct CadChoice {
 }
 
 /// A question before an action: the accept button does it (after saving
-/// the project, for `save_first`), `other` does it without saving, Cancel
-/// or closing leaves things as they are with the status `cancelled`.
+/// the project, for `save_first`), `other` does it without saving (or does
+/// `otherwise`), Cancel or closing leaves things as they are with the
+/// status `cancelled`.
 pub struct Confirm {
     pub title: String,
     pub message: String,
     pub accept: String,
     pub other: Option<String>,
+    /// What the other button does where that is not the action without
+    /// saving: Save as..., before a file of an older format is converted.
+    pub otherwise: Option<Box<dyn FnOnce(&mut App)>>,
     pub save_first: bool,
     /// Enter answers with the accept button; else with Cancel (replacing
     /// a file, as Qt's question defaulted to No).
@@ -610,26 +614,15 @@ impl App {
                     Answer::Open if !other => true,
                     Answer::Accept | Answer::Open => {
                         let Dialog::Confirm(c) = dialog else { unreachable!() };
-                        if c.save_first && !other {
-                            self.on_save_project();
-                            // Being saved behind its bar: it goes on when
-                            // the file is written.
-                            if let Some(Dialog::Saving(saving)) = &mut self.dialog {
-                                saving.then = Some(c.then);
-                                return;
-                            }
-                            // Or handed to the browser, which finishes the
-                            // save in its own time: it goes on then.
-                            if let Some(later) = &mut self.saved_later {
-                                later.then = Some(c.then);
-                                return;
-                            }
-                            if self.projects.modified {
-                                // Not saved (Save as was cancelled): nothing goes on.
-                                return;
-                            }
+                        match c.otherwise {
+                            Some(otherwise) if other => otherwise(self),
+                            // It goes on once the file is written, which may
+                            // be behind the saving's bar, after the question
+                            // before converting an older file, or when the
+                            // browser has written it; not saved, it does not.
+                            _ if c.save_first && !other => self.save_project_then(Some(c.then)),
+                            _ => (c.then)(self),
                         }
-                        (c.then)(self);
                         return;
                     }
                     Answer::Reject => {

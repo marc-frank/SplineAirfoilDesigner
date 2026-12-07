@@ -7,7 +7,7 @@ use spline_fitter::models::{
     minimum_control_points, placement_from_value, placement_value, ContinuityMode, OptimizationConfig, OptimizerType, Parameterization,
     SplineConfig, ToleranceMetric,
 };
-use spline_fitter::project::OptimizationRun;
+use spline_fitter::project::Run;
 use spline_fitter::Result;
 
 /// Maximum of integer fields without a limit.
@@ -601,9 +601,10 @@ impl Settings {
         .validated()
     }
 
-    /// Sets the sidebar to a run's settings (19.10); the next fit splits
-    /// the airfoil for the section count.
-    pub fn apply_run(&mut self, run: &OptimizationRun) {
+    /// Sets the sidebar to a run's settings as they were set (19.10), not
+    /// as fitted: a junction a corner joined with G0 keeps the continuity
+    /// chosen for it. The next fit cuts the airfoil for the section count.
+    pub fn apply_run(&mut self, run: &Run) {
         let (c, o) = (&run.spline_config, &run.optimization_config);
         self.optimizer = o.optimizer;
         self.tolerance_goal = o.tolerance.is_some();

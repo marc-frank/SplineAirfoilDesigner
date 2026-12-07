@@ -50,10 +50,10 @@ const CHUNK: usize = 1 << 20;
 // ---------------------------------------------------------------------------
 // Opening
 
-/// A project file opened to be read in steps into the project of
-/// [`super::model`], by the reader of its format. Reading it is
-/// [`Self::advance`] until that says it is done, then [`Self::finish`];
-/// dropping it gives the reading up.
+/// A project file opened to be read in steps into a [`ProjectFile`], by
+/// the reader of its format. Reading it is [`Self::advance`] until that
+/// says it is done, then [`Self::finish`]; dropping it gives the reading
+/// up.
 pub enum Opened {
     /// Format 3.
     Format3(ProjectReader),

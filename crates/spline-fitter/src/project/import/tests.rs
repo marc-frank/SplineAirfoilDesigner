@@ -11,7 +11,7 @@ use crate::geometry::tests::saratov;
 use crate::geometry::Seam;
 use crate::models::{ContinuityMode, IterationRecord, ToleranceMetric};
 use crate::project::v3::{open, project_bytes, Opened};
-use crate::project::{number_runs, parse_project, project_text};
+use crate::project::legacy::{format2::project_text, number_runs, parse_project};
 use crate::Vec2;
 
 /// The Python app's project: one airfoil, cut at its nose, and two runs.
@@ -314,13 +314,59 @@ fn a_corner_cut_of_format_1_2_keeps_its_layout() {
     saved_and_read(p);
 }
 
+/// A run keeps the settings it was written with, as they were set: the
+/// import does not bring them to the continuity fitted, which each run's
+/// cut gives (G0 where its airfoil has a sharp nose), as the reader of
+/// before told it. That reader also wrote it into the settings, which
+/// format 3 never does: saved and read again, the settings stay.
+#[test]
+fn imported_runs_keep_the_continuity_that_was_set() {
+    use crate::geometry::tests::{cut_at_every_corner, cut_nose, wedge};
+    let settings = SplineConfig::default();
+    assert!(settings.split_at_corners && settings.continuity == ContinuityMode::G3);
+    // (the airfoil as the project kept it, the sections of its run)
+    let kept = [
+        (AirfoilData::new(wedge(0.005, None), settings.split(), "sharp", "", 5).unwrap(), 2),
+        (AirfoilData::new(bspline_varpro::airfoil::Naca4::new("2412", true).unwrap().points(81), settings.split(), "round", "", 5).unwrap(), 2),
+        // Of before: a ridge behind a round nose, a nose cut off straight.
+        (cut_at_every_corner(saratov(), settings.split(), "ridge", ""), 3),
+        (cut_at_every_corner(cut_nose(), settings.split(), "blunt", ""), 3),
+    ];
+    let mut old = legacy::ProjectFile::default();
+    for (airfoil, sections) in &kept {
+        let id = old.add_airfoil(airfoil.clone());
+        // A curve of the settings' degree, a Bezier curve a section.
+        let mut result = crate::project::model::tests::curve();
+        let degree = settings.degree;
+        let points: Vec<Vec2> = (0..=degree).map(|i| Vec2::new(1.0 - i as f64 / degree as f64, 0.06)).collect();
+        result.section_control_points = vec![points; *sections];
+        result.section_knots = crate::models::open_uniform_sections(degree, &result.section_control_points).unwrap();
+        (result.degree, result.report) = (degree, None);
+        old.runs.push(OptimizationRun::new(&id, settings.clone(), OptimizationConfig::default(), result, vec![]));
+    }
+    number_runs(&mut old.runs, 0);
+    let (loaded, paths) = imported(project_text(&old).as_bytes());
+    assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
+    assert_eq!(paths, [4, 0, 0], "each on the cut its airfoil kept");
+    let p = &loaded.project;
+    let set = |r: &Run| (r.spline_config.continuity, r.spline_config.junction_continuity.clone(), r.spline_config.split_at_corners);
+    assert!(p.runs.iter().all(|r| set(r) == (ContinuityMode::G3, vec![], true)), "{:?}", p.runs.iter().map(|r| set(r)).collect::<Vec<_>>());
+    // What the curve has: a corner beside the layout's junction, which the
+    // settings have no place for, too.
+    let specs = |s: &[&str]| s.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+    let fitted: Vec<Vec<String>> = p.runs.iter().map(|r| r.fitted_continuity()).collect();
+    assert_eq!(fitted, [specs(&["G0"]), specs(&["G3"]), specs(&["G3", "G0"]), specs(&["G0", "G0"])]);
+    assert_eq!(fitted, old.runs.iter().map(|r| old.junction_continuity(r)).collect::<Vec<_>>());
+    saved_and_read(p);
+}
+
 /// A project of release 0.2 as it kept it: the NACA 0012 of 21 points, cut
 /// into two sections, and a run on it of degree 3, four control points a
 /// section.
-pub(crate) fn older() -> crate::project::ProjectFile {
+pub(crate) fn older() -> legacy::ProjectFile {
     let points = bspline_varpro::airfoil::Naca4::new("0012", true).unwrap().points(11);
     let airfoil = AirfoilData::new(points, 2, "naca0012", "NACA 0012", 6).unwrap();
-    let (mut p, id) = crate::project::ProjectFile::new(airfoil);
+    let (mut p, id) = legacy::ProjectFile::new(airfoil);
     let config = SplineConfig { degree: 3, num_control_points: 4, split_at_corners: false, ..SplineConfig::default() };
     let history = vec![IterationRecord { iteration: 1, error: 0.5, elapsed_seconds: 0.01 }];
     p.runs.push(OptimizationRun::new(&id, config, OptimizationConfig::default(), crate::project::model::tests::curve(), history));

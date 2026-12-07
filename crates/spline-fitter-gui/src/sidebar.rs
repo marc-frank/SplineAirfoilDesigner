@@ -93,7 +93,7 @@ that sits on a corner of the data, whatever Continuity is set for it:
 one smooth curve squeezes a corner into a curvature spike. With two
 sections that is a sharp nose. The Sections setting alone places the
 junctions; a corner without a junction on it is fitted like the rest
-of its side. The run has the continuity it was fitted with.
+of its side. Per junction in the run table says what each run had.
 Off: every junction has the Continuity set.";
     widgets::check_row(ui, p, "Corners", true, |ui| {
         ui.spacing_mut().item_spacing.x = size::GROUP;

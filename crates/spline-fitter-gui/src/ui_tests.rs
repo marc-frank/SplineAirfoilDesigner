@@ -6,15 +6,15 @@ use std::time::Duration;
 use eframe::egui;
 use egui_kittest::Harness;
 use spline_fitter::models::{OptimizerType, ToleranceMetric};
+use spline_fitter::project::ProjectFile;
 
 use crate::app::App;
+use crate::explorer::Row;
 
+/// The window, whose numbers have the decimal point `.` under test
+/// ([`crate::locale::decimal_point`]).
 fn harness() -> Harness<'static, App> {
-    Harness::builder().with_size([1500.0, 950.0]).wgpu().build_eframe(|cc| {
-        let app = App::new(cc);
-        spline_fitter::formatting::set_decimal_point('.');
-        app
-    })
+    Harness::builder().with_size([1500.0, 950.0]).wgpu().build_eframe(|cc| App::new(cc))
 }
 
 /// Runs frames until the running fit (or sweep) ends.
@@ -28,6 +28,16 @@ fn finish(h: &mut Harness<'static, App>) {
         std::thread::sleep(Duration::from_millis(10));
     }
     panic!("the fit did not end");
+}
+
+/// Writes a file of `project` as it is, as File > Save project writes it.
+fn save_project(project: &ProjectFile, path: &std::path::Path) {
+    std::fs::write(path, spline_fitter::project::v3::project_bytes(project).unwrap()).unwrap();
+}
+
+/// The project a file holds, read as File > Open project reads it.
+fn read_project(path: &std::path::Path) -> ProjectFile {
+    spline_fitter::project::v3::open(std::fs::read(path).unwrap()).unwrap().finish().unwrap().project
 }
 
 /// Saves a screenshot when `SPLINE_FITTER_SHOTS` names a folder.
@@ -88,12 +98,18 @@ fn reference_session() {
     }
     h.run_steps(2);
     h.state_mut().on_fit();
+    // Direct LSQ joins the sections with C continuity.
+    assert_eq!(h.state().status, "Preparing 25 control points, degree 5, C2 continuity...");
     finish(&mut h);
     {
         let app = h.state();
         assert!(app.status.starts_with("Completed (Direct LSQ): 1 evaluation in "), "{}", app.status);
         assert!(app.status.ends_with(" | RMS error 1.897e-05 | max deviation 4.72e-05, RMS 8.81e-06, 49 control points"), "{}", app.status);
         assert_eq!(app.projects.runs().len(), 2);
+        // The table says so of its run, as of the VarPro run's G3.
+        let per_junction = crate::runs::COLUMNS.iter().find(|c| c.name == "Per junction").unwrap();
+        let said: Vec<String> = app.projects.runs().iter().map(|r| per_junction.text(&per_junction.cell(r, ""))).collect();
+        assert_eq!(said, ["G3", "C2"]);
     }
     shot(&mut h, "4_direct_lsq");
 
@@ -124,8 +140,8 @@ fn reference_session() {
     shot(&mut h, "5_sweep");
 
     // A run selected in the explorer, then Advanced open.
-    let first = h.state().projects.runs()[0].run_id.clone();
-    h.state_mut().select_run(&first);
+    let first = h.state().projects.runs()[0].number;
+    h.state_mut().select_run(Row::Run(first));
     h.run_steps(3);
     shot(&mut h, "8_selected");
     h.state_mut().advanced_open = true;
@@ -213,26 +229,26 @@ fn light_theme_and_dialogs() {
         let search = &file.searches[0];
         assert_eq!((search.number, search.optimization_config.tolerance), (1, Some(2e-6)));
         let runs = app.projects.runs();
-        assert!(runs.iter().all(|r| r.search.as_deref() == Some(search.search_id.as_str())));
+        assert!(runs.iter().all(|r| r.search == Some(search.number)));
         assert!(runs.iter().all(|r| r.optimization_config.tolerance.is_none()));
         let counts: Vec<usize> = runs.iter().map(|r| r.spline_config.num_control_points).collect();
         assert!(runs.iter().all(|r| r.result.section_counts() == vec![r.spline_config.num_control_points; 2]), "{counts:?}");
         assert!(counts.windows(2).all(|w| w[1] == w[0] + 1), "one more a fit: {counts:?}");
         let result = app.projects.search_result(search).unwrap();
         assert_eq!(result.result.section_counts(), app.fit.as_ref().unwrap().section_counts());
-        assert_eq!(search.control_points, result.spline_config.num_control_points);
+        assert_eq!(search.outcome.control_points, result.spline_config.num_control_points);
         // Each run keeps only its own evaluations.
         assert!(runs.iter().all(|r| !r.loss_history.is_empty()));
         let own: usize = runs.iter().map(|r| r.loss_history.len()).sum();
-        assert_eq!(own, search.evaluations);
+        assert_eq!(own, search.outcome.evaluations);
         // In the table the search is one row, closed.
         let rows = app.visible_rows();
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].1[0].1, "Search 1");
     }
     // Open, its runs follow it.
-    let search_id = h.state().projects.searches()[0].search_id.clone();
-    h.state_mut().toggle_search(&search_id, true);
+    let search = h.state().projects.searches()[0].number;
+    h.state_mut().toggle_search(search, true);
     h.run_steps(2);
     assert_eq!(h.state().visible_rows().len(), 1 + h.state().projects.runs().len());
     h.state_mut().main_plot.deviation_on = true;
@@ -274,11 +290,11 @@ fn light_theme_and_dialogs() {
         let last = app.comparison.points.len() - 1;
         let point = app.comparison.points[last];
         app.click_plotted_run(last);
-        let id = app.projects.selected.iter().next().unwrap().clone();
-        assert_eq!(app.projects.selected.len(), 1);
-        assert_eq!(app.projects.shown_run.as_deref(), Some(id.as_str()));
+        let selected: Vec<Row> = app.projects.selected.iter().copied().collect();
+        let [Row::Run(number)] = selected[..] else { panic!("one run selected: {selected:?}") };
+        assert_eq!(app.projects.shown_run, Some(number));
         assert_eq!(app.comparison.marked, vec![point]);
-        let run = app.projects.run(&id).unwrap();
+        let run = app.projects.run(number).unwrap();
         assert_eq!(run.spline_config.num_control_points as f64, point[0]);
         assert!(app.comparison.labels[last].starts_with(&format!("Run {}: ", run.number)));
     }
@@ -287,10 +303,10 @@ fn light_theme_and_dialogs() {
     {
         let app = h.state_mut();
         let run = app.projects.runs()[0].clone();
-        app.load_settings(&run.run_id);
+        app.load_settings(Row::Run(run.number));
         let s = &app.settings;
         assert!(!s.tolerance_mode() && s.control_points.value.value == run.spline_config.num_control_points);
-        app.load_settings(&crate::explorer::search_row(&search_id));
+        app.load_settings(Row::Search(search));
         let s = &app.settings;
         assert!(s.tolerance_mode() && !s.auto_tolerance && s.tolerance == 2e-6);
         // Its start count, the fewest, is the sidebar's again.
@@ -664,9 +680,12 @@ fn a_run_that_is_no_curve_fails_to_load() {
     }
     let dir = tempfile::tempdir().unwrap();
     let whole = dir.path().join("whole.asfproj");
-    let mut project = h.state().projects.file.clone().unwrap();
-    spline_fitter::project::save_project(&mut project, &whole).unwrap();
+    let project = h.state().projects.file.clone().unwrap();
+    save_project(&project, &whole);
     let text = std::fs::read_to_string(&whole).unwrap();
+    // A run's knots, written out: open uniform knots go without saying, and
+    // a curve read without them has those of its control points.
+    let knots = |k: usize| serde_json::json!(project.runs[k].result.section_knots);
     let damaged = |name: &str, edit: &dyn Fn(&mut serde_json::Value)| {
         let mut json: serde_json::Value = serde_json::from_str(&text).unwrap();
         edit(&mut json);
@@ -680,22 +699,29 @@ fn a_run_that_is_no_curve_fails_to_load() {
     };
     // The first run a point short: its knots are for one more.
     let short = damaged("short.asfproj", &|json| {
-        json["optimization_runs"][0]["section_control_points"][0].as_array_mut().unwrap().pop();
+        let curve = &mut json["airfoils"][0]["runs"][0]["curve"];
+        curve["knots"] = knots(0);
+        let points = curve["points"][0].as_array_mut().unwrap();
+        points.truncate(points.len() - 2);
     });
-    assert!(short.starts_with("Failed to load project: Run 1: section 1 is no curve of degree 5"), "{short}");
+    assert!(short.starts_with("Failed to load project: Airfoil 1 (naca2412), run 1 curve: section 1 is no curve of degree 5"), "{short}");
     // A knot vector missing.
     let fewer = damaged("fewer.asfproj", &|json| {
-        json["optimization_runs"][1]["result"]["section_knots"].as_array_mut().unwrap().pop();
+        let curve = &mut json["airfoils"][0]["runs"][1]["curve"];
+        curve["knots"] = knots(1);
+        curve["knots"].as_array_mut().unwrap().pop();
     });
-    assert_eq!(fewer, "Failed to load project: Run 2: it has 2 sections of control points but not as many knot vectors");
+    assert_eq!(fewer, "Failed to load project: Airfoil 1 (naca2412), run 2 curve: it has 2 sections of control points but not as many knot vectors.");
     // No knots, and too few control points for the degree. Run 1 deleted:
     // the run is named by its number, not by its place in the file.
     let few = damaged("few.asfproj", &|json| {
-        json["optimization_runs"][1]["result"]["section_knots"] = serde_json::Value::Null;
-        json["optimization_runs"][1]["section_control_points"][0].as_array_mut().unwrap().truncate(3);
-        json["optimization_runs"].as_array_mut().unwrap().remove(0);
+        let runs = json["airfoils"][0]["runs"].as_array_mut().unwrap();
+        let curve = &mut runs[1]["curve"];
+        curve.as_object_mut().unwrap().remove("knots");
+        curve["points"][0].as_array_mut().unwrap().truncate(6);
+        runs.remove(0);
     });
-    assert!(few.starts_with("Failed to load project: Run 2: section 1 is no curve of degree 5"), "{few}");
+    assert!(few.starts_with("Failed to load project: Airfoil 1 (naca2412), run 2 curve: section 1 is no curve of degree 5"), "{few}");
     // The file as saved opens.
     let mut sound = harness();
     assert!(sound.state_mut().open_project(&whole));
@@ -783,8 +809,7 @@ fn nothing_happens_behind_a_dialog() {
     h.state_mut().on_fit();
     finish(&mut h);
     let saved = dir.path().join("other.asfproj");
-    let mut project = h.state().projects.file.clone().unwrap();
-    spline_fitter::project::save_project(&mut project, &saved).unwrap();
+    save_project(h.state().projects.file.as_ref().unwrap(), &saved);
     let mut behind = harness();
     behind.state_mut().new_naca_airfoil("4415", 41, true);
     behind.run_steps(2);
@@ -804,9 +829,9 @@ fn nothing_happens_behind_a_dialog() {
     assert_eq!(behind.state().status, "Cancel the running fit to open a file");
     finish(&mut behind);
     let app = behind.state();
-    assert_eq!(app.projects.airfoils().iter().map(|a| a.data.name.clone()).collect::<Vec<_>>(), ["NACA 4415"]);
+    assert_eq!(app.projects.airfoils().iter().map(|a| a.outline.name.clone()).collect::<Vec<_>>(), ["NACA 4415"]);
     assert_eq!(app.projects.runs().len(), 1);
-    assert_eq!(app.projects.airfoil_name(&app.projects.runs()[0].airfoil), "naca4415");
+    assert_eq!(app.projects.airfoil_name(app.projects.runs()[0].airfoil), "naca4415");
 }
 
 /// The headers of the two plots under the main one keep their choices
@@ -867,7 +892,7 @@ fn a_sweep_ends_on_its_best_run() {
     let deviations: Vec<f64> = runs.iter().map(|r| r.result.rms_deviation()).collect();
     assert!(deviations[0] < deviations[1] && deviations[1] < deviations[2], "{deviations:?}");
     let shown = app.projects.shown().expect("a run is shown");
-    assert_eq!(shown.run_id, runs[0].run_id, "the best run, not the last step");
+    assert_eq!(shown.number, runs[0].number, "the best run, not the last step");
     assert_eq!(app.fit.as_ref(), Some(&shown.result));
     assert_eq!(shown.optimization_config.smoothing_weight, 0.001);
 }
@@ -956,6 +981,9 @@ fn a_save_finished_later_is_of_the_project_as_it_was() {
     assert!(!h.state().projects.modified && h.state().saved_later.is_none());
     assert_eq!(h.state().status, "Went on");
     assert_eq!(h.state().projects.path.as_deref(), Some(std::path::Path::new("fsa/1/saved.asfproj")));
+    // Its file is of format 3 now: a later Save does not ask to convert it.
+    let read_version = h.state().projects.file.as_ref().unwrap().read_version.clone();
+    assert_eq!(read_version.as_deref(), Some(spline_fitter::project::v3::FORMAT_VERSION));
     // A fit ended while the browser wrote: its run is not in the file, the
     // project stays unsaved and nothing goes on.
     let mut h = made();
@@ -1494,8 +1522,7 @@ fn the_side_bars_open_takes_every_file_the_app_opens() {
 
     // A project: the one of this airfoil and its run, opened in a new window.
     let project_path = dir.path().join("made_up.asfproj");
-    let mut project = h.state().projects.file.clone().unwrap();
-    spline_fitter::project::save_project(&mut project, &project_path).unwrap();
+    save_project(h.state().projects.file.as_ref().unwrap(), &project_path);
     let mut again = harness();
     again.run_steps(2);
     again.state_mut().open_path(&project_path);
@@ -1673,7 +1700,7 @@ fn sweeps_show_the_whole_project_range() {
     let cell = cell.expect("run 1 in the Run column");
     click_at(&mut h, cell.center().x / ppp, cell.center().y / ppp);
     // In the order shown.
-    let ids: Vec<String> = h.state().visible_rows().into_iter().map(|(id, _)| id).collect();
+    let ids: Vec<Row> = h.state().visible_rows().into_iter().map(|(id, _)| id).collect();
     let selected = |h: &Harness<'static, App>| h.state().projects.selected.iter().cloned().collect::<Vec<_>>();
     assert_eq!(selected(&h), [ids[0].clone()]);
     key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
@@ -1937,7 +1964,7 @@ fn the_target_can_be_the_rms_deviation() {
     let app = h.state();
     let search = &app.projects.searches()[0];
     assert_eq!(search.optimization_config.tolerance_metric, ToleranceMetric::RmsDeviation);
-    assert!(search.met, "{}", search.message);
+    assert!(search.outcome.met, "{}", search.outcome.message);
     let report = app.fit.as_ref().unwrap().report.clone().unwrap();
     assert!(report.tolerance_metric == ToleranceMetric::RmsDeviation && report.rms_deviation <= 2e-5);
     let rows = app.visible_rows();
@@ -2057,7 +2084,7 @@ fn pivot_is_an_icon_toggle_that_is_kept() {
     assert!(!h.state().explorer.pivot && !h.state().store.bool("explorer/pivot", true));
 }
 
-/// Unsaved runs, replacing a file and deleting runs ask in the app's own
+/// Unsaved changes, replacing a file and deleting runs ask in the app's own
 /// dialog, and its answer finishes the action that asked.
 #[test]
 fn questions_are_dialogs_of_the_app() {
@@ -2072,6 +2099,7 @@ fn questions_are_dialogs_of_the_app() {
     h.state_mut().on_new_project();
     h.run_steps(3);
     assert!(matches!(h.state().dialog, Some(crate::dialogs::Dialog::Confirm(_))));
+    assert!(h.query_by_label("Save the changes to the project? Changes that are not saved are lost.").is_some());
     shot(&mut h, "q_unsaved_runs");
     assert_eq!(h.state().airfoil.as_ref().unwrap().name, "NACA 2412", "nothing changed yet");
     h.get_by_label("Cancel").click();
@@ -2095,8 +2123,8 @@ fn questions_are_dialogs_of_the_app() {
     // Deleting runs asks too; Delete deletes.
     h.state_mut().on_fit();
     finish(&mut h);
-    let id = h.state().projects.runs()[0].run_id.clone();
-    h.state_mut().select_run(&id);
+    let number = h.state().projects.runs()[0].number;
+    h.state_mut().select_run(Row::Run(number));
     h.state_mut().confirm_delete_runs();
     h.run_steps(3);
     shot(&mut h, "q_delete_runs");
@@ -2111,6 +2139,7 @@ fn questions_are_dialogs_of_the_app() {
         message: "x.asfproj already exists. Replace it?".into(),
         accept: "Replace".into(),
         other: None,
+        otherwise: None,
         save_first: false,
         default_accept: false,
         cancelled: "Save cancelled.".into(),
@@ -2122,6 +2151,25 @@ fn questions_are_dialogs_of_the_app() {
     h.run_steps(2);
     assert!(h.state().dialog.is_none());
     assert_eq!(h.state().status, "Save cancelled.");
+    // A question whose other button does something of its own (Save as...,
+    // before a file of an older format is converted) does that, not the
+    // action.
+    h.state_mut().dialog = Some(crate::dialogs::Dialog::Confirm(crate::dialogs::Confirm {
+        title: "Save project".into(),
+        message: "x.asfproj was saved by an older version.".into(),
+        accept: "Convert".into(),
+        other: Some("Elsewhere".into()),
+        otherwise: Some(Box::new(|app: &mut App| app.set_status("Saved elsewhere"))),
+        save_first: false,
+        default_accept: true,
+        cancelled: "Save cancelled.".into(),
+        then: Box::new(|app: &mut App| app.set_status("Converted")),
+    }));
+    h.run_steps(3);
+    h.get_by_label("Elsewhere").click();
+    h.run_steps(2);
+    assert!(h.state().dialog.is_none());
+    assert_eq!(h.state().status, "Saved elsewhere");
 }
 
 /// The plot toggles, the live preview, the convergence axes and the runs
@@ -2363,10 +2411,12 @@ fn a_junction_on_a_corner_is_joined_with_g0() {
         // The settings are the user's: two sections, G3 where they join smoothly.
         assert_eq!((s.sections.value.value, s.continuity, a.num_sections()), (2, 3, 2));
         assert!(a.seams[0].corner && breaks(app)[0] > 150.0, "{:?}", breaks(app));
-        // The run has the continuity it was fitted with, and says that the
-        // nose was looked at.
-        let saved = &app.projects.runs()[0].spline_config;
-        assert_eq!((saved.continuity.name(), saved.split_at_corners, saved.junction_continuity.len()), ("G0", true, 0));
+        // The run keeps its settings as they were set, and says that the
+        // nose was looked at; its curve is G0 there.
+        let run = &app.projects.runs()[0];
+        let set = &run.spline_config;
+        assert_eq!((set.continuity.name(), set.split_at_corners, set.junction_continuity.len()), ("G3", true, 0));
+        assert_eq!(run.fitted_continuity(), ["G0"]);
     }
     shot(&mut h, "n_sharp_nose_fit");
     // Fitted again with the same settings: the run is replaced, not added.
@@ -2393,7 +2443,7 @@ fn a_junction_on_a_corner_is_joined_with_g0() {
     h.run_steps(3);
     // It joins the wedge in the project; nothing is asked.
     assert!(h.state().dialog.is_none());
-    let names: Vec<&str> = h.state().projects.airfoils().iter().map(|a| a.data.name.as_str()).collect();
+    let names: Vec<&str> = h.state().projects.airfoils().iter().map(|a| a.outline.name.as_str()).collect();
     assert_eq!(names[names.len() - 2..], ["wedge", "flapped"]);
     assert_eq!(h.state().airfoil.as_ref().unwrap().name, "flapped");
     assert_eq!(spline_fitter::bspline_varpro::corners::clear_corners(&h.state().airfoil.as_ref().unwrap().coordinates).len(), 2);
@@ -2416,12 +2466,12 @@ fn a_junction_on_a_corner_is_joined_with_g0() {
         assert_eq!(run.control_points_per_section(), 8);
     }
     shot(&mut h, "n_flap_corner_fit");
-    // The info box and the table say what each run's curve is: G0 where
-    // it joined a sharp nose.
-    let runs: Vec<(String, String)> = h.state().projects.runs().iter().map(|r| (h.state().projects.airfoil_name(&r.airfoil).to_string(), r.run_id.clone())).collect();
+    // The info box and the table's Per junction say what each run's curve
+    // is: G0 where it joined a sharp nose.
+    let runs: Vec<(String, u32)> = h.state().projects.runs().iter().map(|r| (h.state().projects.airfoil_name(r.airfoil).to_string(), r.number)).collect();
     let mut said = Vec::new();
-    for (airfoil, id) in &runs {
-        h.state_mut().projects.selected = [id.clone()].into();
+    for (airfoil, number) in &runs {
+        h.state_mut().projects.selected = [Row::Run(*number)].into();
         let info = h.state().info();
         let fact = |label: &str| info.pairs.iter().find(|(l, _)| l == label).map(|(_, v)| v.clone());
         said.push((airfoil.clone(), fact("Continuity"), fact("G0 at corners"), fact("Control points")));
@@ -2436,14 +2486,62 @@ fn a_junction_on_a_corner_is_joined_with_g0() {
             ("flapped".to_string(), some("G0"), some("yes"), some("2 × 8")),
         ]
     );
-    let continuity = crate::runs::COLUMNS.iter().position(|c| c.name == "Continuity").unwrap();
-    let cells: Vec<String> = h.state().visible_rows().iter().map(|(_, cells)| cells[continuity].1.clone()).collect();
-    assert_eq!(cells, ["G0", "G3", "G0"]);
-    // Loading such a run's settings sets the sidebar to what it saved.
-    let first = runs[0].1.clone();
-    h.state_mut().load_settings(&first);
+    let cells = |h: &Harness<'static, App>, name: &str| -> Vec<String> {
+        let column = crate::runs::COLUMNS.iter().position(|c| c.name == name).unwrap();
+        h.state().visible_rows().iter().map(|(_, cells)| cells[column].1.clone()).collect()
+    };
+    assert_eq!(cells(&h, "Per junction"), ["G0", "G3", "G0"]);
+    // Its Continuity column, what was set.
+    assert_eq!(cells(&h, "Continuity"), ["G3", "G3", "G3"]);
+    // Loading such a run's settings sets the sidebar to what was set: G3,
+    // corners looked for.
+    h.state_mut().settings.continuity = 1;
+    h.state_mut().load_settings(Row::Run(runs[0].1));
     h.run_steps(2);
-    assert_eq!((h.state().settings.continuity, h.state().settings.corners), (0, true));
+    assert_eq!((h.state().settings.continuity, h.state().settings.corners), (3, true));
+}
+
+/// A sweep shows the runs of its settings beside its own, their continuity
+/// compared as fitted, as a refit that replaces a run compares it: at a
+/// sharp nose of two sections, a run whose settings say G2 is G0 there, as
+/// the fits of a G3 sweep are, and is one of the sweep's series.
+#[test]
+fn a_sweep_compares_the_continuity_as_fitted() {
+    let mut h = harness();
+    // A wedge: straight sides meeting at a point.
+    let xs: Vec<f64> = (0..=200).map(|i| 1.0 - i as f64 * 0.005).collect();
+    let half = |x: f64| 0.1 * x.min(1.0 - x) + 0.02 * x;
+    let upper = xs.iter().map(|&x| format!("{x} {}\n", half(x)));
+    let lower = xs.iter().rev().skip(1).map(|&x| format!("{x} {}\n", -half(x)));
+    h.state_mut().paste_text(&format!("wedge\n{}", upper.chain(lower).collect::<String>()));
+    h.run_steps(3);
+    {
+        let s = &mut h.state_mut().settings;
+        s.sections.value.set(2);
+        s.continuity = 2;
+        s.control_points.value.set(8);
+    }
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    {
+        let run = &h.state().projects.runs()[0];
+        assert_eq!((run.spline_config.continuity.name(), run.fitted_continuity()), ("G2", vec!["G0".to_string()]));
+    }
+    // G3 over 9 and 10 control points.
+    {
+        let app = h.state_mut();
+        app.settings.continuity = 3;
+        app.settings.control_points.value.set(9);
+        app.settings.control_points.toggle(true);
+        app.settings.control_points.end.set(10);
+    }
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    assert_eq!(h.state().projects.runs().len(), 3);
+    let xs: Vec<f64> = h.state().comparison.points.iter().map(|p| p[0]).collect();
+    assert_eq!(xs, [8.0, 9.0, 10.0]);
 }
 
 /// A project holds several airfoils: opening another adds it, every run
@@ -2456,7 +2554,8 @@ fn a_project_holds_several_airfoils() {
     let mut h = harness();
     h.state_mut().new_naca_airfoil("2412", 41, true);
     h.run_steps(2);
-    assert_eq!(h.state().projects.label(), "Unsaved project\n1 airfoil, 0 optimization runs");
+    // An airfoil added is a change to the project.
+    assert_eq!(h.state().projects.label(), "Unsaved project*\n1 airfoil, 0 optimization runs");
     h.state_mut().settings.control_points.value.set(10);
     h.state_mut().on_fit();
     finish(&mut h);
@@ -2469,19 +2568,19 @@ fn a_project_holds_several_airfoils() {
         assert_eq!(app.projects.label(), "Unsaved project*\n2 airfoils, 1 optimization run");
         assert_eq!(app.airfoil.as_ref().unwrap().name, "NACA 0012");
         assert!(app.fit.is_none() && app.projects.shown_run.is_none());
-        assert_eq!(app.projects.current, Some(app.projects.airfoils()[1].id.clone()));
+        assert_eq!(app.projects.current, Some(app.projects.airfoils()[1].key));
     }
     h.state_mut().on_fit();
     finish(&mut h);
     h.state_mut().settings.control_points.value.set(12);
     h.state_mut().on_fit();
     finish(&mut h);
-    let ids: Vec<String> = h.state().projects.airfoils().iter().map(|a| a.id.clone()).collect();
+    let ids: Vec<spline_fitter::project::AirfoilKey> = h.state().projects.airfoils().iter().map(|a| a.key).collect();
     {
         let app = h.state();
         // A run names the airfoil it fitted; the same settings on another
         // airfoil are a run of their own.
-        let of: Vec<(usize, &str)> = app.projects.runs().iter().map(|r| (r.number, app.projects.airfoil_name(&r.airfoil))).collect();
+        let of: Vec<(u32, &str)> = app.projects.runs().iter().map(|r| (r.number, app.projects.airfoil_name(r.airfoil))).collect();
         assert_eq!(of, vec![(1, "naca2412"), (2, "naca0012"), (3, "naca0012")]);
         let airfoil = COLUMNS.iter().position(|c| c.name == "Airfoil").unwrap();
         let cells: Vec<String> = app.visible_rows().iter().map(|(_, cells)| cells[airfoil].1.clone()).collect();
@@ -2493,18 +2592,18 @@ fn a_project_holds_several_airfoils() {
     assert_eq!(h.state().airfoil.as_ref().unwrap().display_name(), "naca0012");
     assert_eq!(h.query_all_by_label("naca0012").count(), 4, "its two runs in the table, the Data section and the info box");
     // Selecting a run of the other airfoil shows that airfoil and the fit.
-    let first = h.state().projects.runs()[0].run_id.clone();
-    h.state_mut().select_run(&first);
+    let first = h.state().projects.runs()[0].number;
+    h.state_mut().select_run(Row::Run(first));
     h.run_steps(3);
     {
         let app = h.state();
         assert_eq!(app.airfoil.as_ref().unwrap().name, "NACA 2412");
-        assert_eq!(app.projects.current.as_deref(), Some(ids[0].as_str()));
-        assert_eq!(app.projects.shown_run.as_deref(), Some(first.as_str()));
+        assert_eq!(app.projects.current, Some(ids[0]));
+        assert_eq!(app.projects.shown_run, Some(first));
         assert_eq!(app.fit.as_ref().unwrap().section_counts(), vec![10, 10]);
     }
     // The list shows an airfoil with its latest fit.
-    h.state_mut().switch_airfoil(&ids[1]);
+    h.state_mut().switch_airfoil(ids[1]);
     h.run_steps(3);
     assert_eq!(h.state().status, "Showing naca0012 (81 points), run 3");
     assert_eq!(h.state().fit.as_ref().unwrap().section_counts(), vec![12, 12]);
@@ -2512,8 +2611,8 @@ fn a_project_holds_several_airfoils() {
     h.state_mut().new_naca_airfoil("2412", 41, true);
     h.run_steps(3);
     assert_eq!(h.state().projects.airfoils().len(), 2);
-    assert_eq!(h.state().projects.current.as_deref(), Some(ids[0].as_str()));
-    assert_eq!(h.state().projects.shown_run.as_deref(), Some(first.as_str()));
+    assert_eq!(h.state().projects.current, Some(ids[0]));
+    assert_eq!(h.state().projects.shown_run, Some(first));
     // A fit of these settings replaces the run of this airfoil only.
     h.state_mut().on_fit();
     finish(&mut h);
@@ -2522,8 +2621,7 @@ fn a_project_holds_several_airfoils() {
     // Saved and opened again: the airfoils, and each run on its own.
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("two.asfproj");
-    let mut project = h.state().projects.file.clone().unwrap();
-    spline_fitter::project::save_project(&mut project, &path).unwrap();
+    save_project(h.state().projects.file.as_ref().unwrap(), &path);
     let mut again = harness();
     assert!(again.state_mut().open_project(&path));
     again.run_steps(3);
@@ -2531,12 +2629,12 @@ fn a_project_holds_several_airfoils() {
         let app = again.state();
         assert_eq!(app.status, "Loaded project with 2 airfoils and 4 runs, showing VarPro LM");
         assert_eq!(app.projects.label(), "two.asfproj\n2 airfoils, 4 optimization runs");
-        assert_eq!(app.projects.file.as_ref().unwrap().airfoil_runs(&ids[1]).count(), 2);
+        assert_eq!(app.projects.file.as_ref().unwrap().runs_of(ids[1]).count(), 2);
         // The table's first run is selected, as by a click on it: it shows
         // in the plots, on its airfoil, and in the info box.
         let runs = app.projects.runs();
-        assert_eq!(app.projects.selected.iter().collect::<Vec<_>>(), [&runs[0].run_id]);
-        assert_eq!(app.projects.shown_run.as_deref(), Some(runs[0].run_id.as_str()));
+        assert_eq!(app.projects.selected.iter().collect::<Vec<_>>(), [&Row::Run(runs[0].number)]);
+        assert_eq!(app.projects.shown_run, Some(runs[0].number));
         assert_eq!(app.airfoil.as_ref().unwrap().name, "NACA 2412");
         assert_eq!(app.fit.as_ref().unwrap().section_counts(), runs[0].result.section_counts());
         let info = app.info();
@@ -2549,7 +2647,7 @@ fn a_project_holds_several_airfoils() {
     assert_eq!(again.query_all_by_label("naca2412").count(), 4, "two runs in the table, the Data section and the info box");
 
     // Removing an airfoil takes its runs along; restoring brings both back.
-    h.state_mut().switch_airfoil(&ids[1]);
+    h.state_mut().switch_airfoil(ids[1]);
     h.run_steps(3);
     // (The info box stays with the selected run, one of the other airfoil.)
     assert_eq!(h.state().info().airfoil.unwrap().0, "naca2412");
@@ -2574,7 +2672,7 @@ fn a_project_holds_several_airfoils() {
     {
         let app = h.state();
         assert_eq!(app.status, "Restored naca0012 and its 2 runs");
-        assert_eq!(app.projects.airfoils().iter().map(|a| a.id.clone()).collect::<Vec<_>>(), ids);
+        assert_eq!(app.projects.airfoils().iter().map(|a| a.key).collect::<Vec<_>>(), ids);
         assert_eq!(app.projects.runs().iter().map(|r| r.number).collect::<Vec<_>>(), vec![1, 2, 3, 4]);
         assert_eq!(app.airfoil.as_ref().unwrap().name, "NACA 0012");
     }
@@ -2609,20 +2707,20 @@ fn a_batch_adds_its_fits_to_the_project() {
     h.run_steps(2);
     h.state_mut().start_batch();
     finish(&mut h);
-    let ids: Vec<String> = h.state().projects.airfoils().iter().map(|a| a.id.clone()).collect();
+    let ids: Vec<spline_fitter::project::AirfoilKey> = h.state().projects.airfoils().iter().map(|a| a.key).collect();
     {
         let app = h.state();
         assert!(app.status.starts_with("Batch complete: 3 files in "), "{}", app.status);
         assert_eq!(std::fs::read_dir(&target).unwrap().count(), 3);
         assert_eq!(app.projects.label(), "Unsaved project*\n3 airfoils, 3 optimization runs");
-        let of: Vec<&str> = app.projects.runs().iter().map(|r| app.projects.airfoil_name(&r.airfoil)).collect();
+        let of: Vec<&str> = app.projects.runs().iter().map(|r| app.projects.airfoil_name(r.airfoil)).collect();
         assert_eq!(of, vec!["naca0012", "naca2412", "naca4415"]);
         assert!(app.projects.runs().iter().all(|r| !r.loss_history.is_empty() && r.result.report.is_some()));
         // No airfoil was on screen: the last one fitted shows, with its fit.
         // It is called by its file; the first line of the file says more.
         let shown = app.airfoil.as_ref().unwrap();
         assert_eq!((shown.display_name(), shown.description(), shown.name.as_str()), ("naca4415", Some("NACA 4415"), "NACA 4415"));
-        assert_eq!(app.projects.shown_run.as_deref(), Some(app.projects.runs()[2].run_id.as_str()));
+        assert_eq!(app.projects.shown_run, Some(app.projects.runs()[2].number));
         assert_eq!(app.airfoil_source(), source.join("naca4415.dat").to_string_lossy());
     }
     // Again with these settings: the files are there, so nothing is fitted
@@ -2633,7 +2731,7 @@ fn a_batch_adds_its_fits_to_the_project() {
     assert_eq!(h.state().projects.runs().len(), 3);
     // Other settings fit the same airfoils again: runs of the airfoils the
     // project holds, and the airfoil on screen stays.
-    h.state_mut().switch_airfoil(&ids[0]);
+    h.state_mut().switch_airfoil(ids[0]);
     {
         let app = h.state_mut();
         app.settings.tolerance_goal = true;
@@ -2645,27 +2743,28 @@ fn a_batch_adds_its_fits_to_the_project() {
     finish(&mut h);
     let app = h.state();
     assert!(app.status.starts_with("Batch complete: 3 files in "), "{}", app.status);
-    assert_eq!(app.projects.airfoils().iter().map(|a| a.id.clone()).collect::<Vec<_>>(), ids);
-    assert_eq!(app.projects.searches().iter().map(|s| s.airfoil.clone()).collect::<Vec<_>>(), ids);
+    assert_eq!(app.projects.airfoils().iter().map(|a| a.key).collect::<Vec<_>>(), ids);
+    assert_eq!(app.projects.searches().iter().map(|s| s.airfoil).collect::<Vec<_>>(), ids);
     // Of each search the project keeps the fit it ended on, not the others
-    // it went through: the folder holds that one run and says how many
-    // fits the search took.
+    // it went through: the search holds that one fit and says how many
+    // fits it took.
     for s in app.projects.searches() {
-        let kept: Vec<&spline_fitter::project::OptimizationRun> = app.projects.runs().iter().filter(|r| r.search.as_deref() == Some(s.search_id.as_str())).collect();
-        assert_eq!(kept.iter().map(|r| r.run_id.as_str()).collect::<Vec<_>>(), vec![s.result_run.as_str()]);
+        let kept: Vec<&spline_fitter::project::Run> = app.projects.runs().iter().map(|r| &**r).filter(|r| r.search == Some(s.number)).collect();
+        assert_eq!(kept.iter().map(|r| Some(r.number)).collect::<Vec<_>>(), vec![s.ended_on]);
         assert_eq!(kept[0].airfoil, s.airfoil);
-        assert!(s.met && s.fits > 1, "{} fits", s.fits);
+        let o = &s.outcome;
+        assert!(o.met && o.fits > 1, "{} fits", o.fits);
         let fit = &kept[0].result;
-        assert_eq!(fit.section_control_points[0].len(), s.control_points);
-        assert_eq!(fit.report.as_ref().map(|r| r.max_deviation), Some(s.max_deviation));
+        assert_eq!(fit.section_control_points[0].len(), o.control_points);
+        assert_eq!(fit.report.as_ref().map(|r| r.max_deviation), Some(o.max_deviation));
         assert_eq!(kept[0].loss_history.len(), fit.num_evaluations);
     }
     assert_eq!(app.projects.label(), "Unsaved project*\n3 airfoils, 6 optimization runs, 3 tolerance searches");
     assert_eq!(app.airfoil.as_ref().unwrap().name, "NACA 0012");
-    assert_eq!(app.projects.current.as_deref(), Some(ids[0].as_str()));
+    assert_eq!(app.projects.current, Some(ids[0]));
     // It shows the fit the batch made of it.
     let shown = app.projects.shown().unwrap();
-    assert_eq!((shown.airfoil.as_str(), shown.search.as_deref()), (ids[0].as_str(), Some(app.projects.searches()[0].search_id.as_str())));
+    assert_eq!((shown.airfoil, shown.search), (ids[0], Some(app.projects.searches()[0].number)));
     assert_eq!(app.fit.as_ref(), Some(&shown.result));
 }
 
@@ -2683,11 +2782,7 @@ fn the_explorer_fits_its_table_and_has_one_info_box() {
     std::fs::write(&path, format!("{said}\n{lines}")).unwrap();
     // A window taller than the whole table.
     const HEIGHT: f32 = 1100.0;
-    let mut h = Harness::builder().with_size([1500.0, HEIGHT]).wgpu().build_eframe(|cc| {
-        let app = App::new(cc);
-        spline_fitter::formatting::set_decimal_point('.');
-        app
-    });
+    let mut h = Harness::builder().with_size([1500.0, HEIGHT]).wgpu().build_eframe(|cc| App::new(cc));
     // No runs: the table says so beside its row names, not over them.
     h.state_mut().explorer.pivot = true;
     h.run_steps(3);
@@ -2734,8 +2829,8 @@ fn the_explorer_fits_its_table_and_has_one_info_box() {
     // A selected run: its facts in the same box, every one with its label
     // (the optimizer too) and the airfoil named once, as the title; nothing
     // moves.
-    let id = h.state().projects.runs()[0].run_id.clone();
-    h.state_mut().select_run(&id);
+    let number = h.state().projects.runs()[0].number;
+    h.state_mut().select_run(Row::Run(number));
     h.run_steps(4);
     shot(&mut h, "x_table_selected");
     assert_eq!(buttons(&h).bottom(), end);
@@ -2786,8 +2881,7 @@ fn a_project_long_to_read_opens_behind_a_progress_bar() {
     h.run_steps(2);
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("long.asfproj");
-    let mut project = h.state().projects.file.clone().unwrap();
-    spline_fitter::project::save_project(&mut project, &path).unwrap();
+    save_project(h.state().projects.file.as_ref().unwrap(), &path);
     const LOADED: &str = "Loaded project with 2 airfoils and 1 run, showing VarPro LM";
 
     // Read within the first slice of time: open at once, no dialog.
@@ -2831,8 +2925,10 @@ fn a_project_long_to_read_opens_behind_a_progress_bar() {
             shown += 1;
         }
     }
-    // An item of the file's lists a frame: two airfoils and a run among them.
-    assert!(frames >= 5, "{frames}");
+    // A unit of the file a frame: the head's six members after the version,
+    // each airfoil's four (name, file, decimals, points) and the one run,
+    // the first of them read as the reading began; then the file's end.
+    assert_eq!(frames, 15);
     assert_eq!(reading.state().status, LOADED);
     assert_eq!(reading.state().projects.label(), "long.asfproj\n2 airfoils, 1 optimization run");
     assert_eq!(reading.state().airfoil.as_ref().unwrap().name, "NACA 2412");
@@ -2848,7 +2944,7 @@ fn a_project_long_to_read_opens_behind_a_progress_bar() {
     cancelled.run_steps(3);
     assert!(cancelled.state().dialog.is_none());
     assert_eq!(cancelled.state().status, "Open cancelled.");
-    assert_eq!(cancelled.state().projects.label(), "Unsaved project\n1 airfoil, 0 optimization runs");
+    assert_eq!(cancelled.state().projects.label(), "Unsaved project*\n1 airfoil, 0 optimization runs");
 
     // Unsaved runs are asked about when the project is read, and the
     // project read then opens: it is not read a second time.
@@ -2888,7 +2984,7 @@ fn a_project_long_to_read_opens_behind_a_progress_bar() {
 
 /// A project that takes long to write is saved in a dialog that shows how
 /// far the writing is and can cancel it; one written within a second is
-/// saved at once. The file is written when its text is whole, and is of the
+/// saved at once. The file is written when it is whole, and is of the
 /// project as it was when the saving began.
 #[test]
 fn a_project_long_to_write_is_saved_behind_a_progress_bar() {
@@ -2916,14 +3012,10 @@ fn a_project_long_to_write_is_saved_behind_a_progress_bar() {
         (h, path)
     };
     let saved = |path: &std::path::Path| format!("Saved: {}", path.display());
-    let in_file = |path: &std::path::Path| spline_fitter::project::load_project(path).unwrap().project;
-    // The project as its file keeps it: format 2 has no place for the
-    // fitting library's message.
-    let kept = |h: &Harness<'static, App>| {
-        let mut project = h.state().projects.file.clone().unwrap();
-        project.runs.iter_mut().for_each(|r| r.result.message.clear());
-        project
-    };
+    let in_file = |path: &std::path::Path| read_project(path);
+    // The project as its file keeps it: saved, it is of the format written,
+    // as read from its file.
+    let kept = |h: &Harness<'static, App>| h.state().projects.file.clone().unwrap();
     let share = |h: &Harness<'static, App>| match &h.state().dialog {
         Some(Dialog::Saving(saving)) => Some(saving.progress()),
         _ => None,
@@ -2939,17 +3031,20 @@ fn a_project_long_to_write_is_saved_behind_a_progress_bar() {
 
     // Written within the first slice of time: saved at once, no dialog.
     let (mut at_once, path) = made("at_once.asfproj", false);
+    assert_eq!(at_once.state().projects.file.as_ref().unwrap().read_version, None, "made in the session");
     at_once.state_mut().on_save_project();
     assert!(at_once.state().dialog.is_none());
     assert_eq!(at_once.state().status, saved(&path));
     assert!(!at_once.state().projects.modified);
+    assert_eq!(kept(&at_once).read_version.as_deref(), Some(spline_fitter::project::v3::FORMAT_VERSION));
     assert_eq!(in_file(&path), kept(&at_once));
 
     // A frame that writes one step only: the project is saved over many frames.
     let (mut writing, path) = made("long.asfproj", true);
     writing.state_mut().on_save_project();
+    // The head is written with the first slice.
     let mut last = share(&writing).expect("the dialog is open");
-    assert_eq!(last, 0.0);
+    assert!(last > 0.0 && last < 0.1, "{last}");
     let (mut frames, mut shown) = (0, 0);
     while writing.state().dialog.is_some() {
         assert!(!path.exists(), "the file is written at the end");
@@ -2972,8 +3067,8 @@ fn a_project_long_to_write_is_saved_behind_a_progress_bar() {
             shown += 1;
         }
     }
-    // An airfoil or a run a frame: five airfoils and a run.
-    assert_eq!(frames, 6);
+    // A unit a frame: five airfoils, a run, and the file's end.
+    assert_eq!(frames, 7);
     assert_eq!(writing.state().status, saved(&path));
     assert!(!writing.state().projects.modified);
     assert_eq!(writing.state().projects.label(), "long.asfproj\n5 airfoils, 1 optimization run");
@@ -3041,6 +3136,80 @@ fn a_project_long_to_write_is_saved_behind_a_progress_bar() {
     std::fs::set_permissions(&path, permissions).unwrap();
 }
 
+/// Saving over a file of format 1 or 2 asks first: format 3 is what
+/// versions before 0.3 cannot open. Cancel leaves the file as it was;
+/// Convert saves the project to it, and a later Save does not ask again.
+/// Asked between Save and the action that asked to save first, the action
+/// goes on once the file is converted.
+#[test]
+fn saving_over_an_older_file_asks_first() {
+    use crate::dialogs::Dialog;
+    use egui_kittest::kittest::Queryable;
+    const PYTHON: &[u8] = include_bytes!("../../spline-fitter/tests/fixtures/python.asfproj");
+    const ASKED: &str =
+        "python.asfproj was saved by an older version. Saving converts it to format 3, which versions before 0.3 cannot open.";
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("python.asfproj");
+    std::fs::write(&path, PYTHON).unwrap();
+    let opened = || {
+        let mut h = harness();
+        assert!(h.state_mut().open_project(&path));
+        h.run_steps(2);
+        h
+    };
+    let asked = |h: &Harness<'static, App>| matches!(&h.state().dialog, Some(Dialog::Confirm(c)) if c.message == ASKED);
+    let saved = format!("Saved: {}", path.display());
+    let mut h = opened();
+    assert_eq!(h.state().projects.file.as_ref().unwrap().read_version.as_deref(), Some("1.0.0"));
+    h.state_mut().on_save_project();
+    h.run_steps(3);
+    assert!(asked(&h));
+    assert!(h.query_by_label(ASKED).is_some() && h.query_by_label("Save as...").is_some());
+    shot(&mut h, "q_convert");
+    // Cancel: nothing is written.
+    h.get_by_label("Cancel").click();
+    h.run_steps(3);
+    assert!(h.state().dialog.is_none());
+    assert_eq!(h.state().status, "Save cancelled.");
+    assert_eq!(std::fs::read(&path).unwrap(), PYTHON);
+    // Convert: the file is of format 3.
+    h.state_mut().on_save_project();
+    h.run_steps(3);
+    h.get_by_label("Convert").click();
+    h.run_steps(3);
+    assert!(h.state().dialog.is_none());
+    assert_eq!(h.state().status, saved);
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.starts_with("{\"format_version\":\"3.0.0\","), "{}", &text[..80]);
+    assert_eq!(read_project(&path).runs.len(), h.state().projects.runs().len());
+    // Asked once: the next Save saves at once.
+    h.state_mut().set_status("");
+    h.state_mut().on_save_project();
+    assert!(h.state().dialog.is_none());
+    assert_eq!(h.state().status, saved);
+
+    // Saving first, before a new project: the question comes between, and
+    // Convert goes on to the new project.
+    std::fs::write(&path, PYTHON).unwrap();
+    let mut h = opened();
+    h.state_mut().new_naca_airfoil("0012", 41, true);
+    h.run_steps(2);
+    assert!(h.state().projects.modified);
+    h.state_mut().on_new_project();
+    h.run_steps(3);
+    assert!(h.query_by_label("Save the changes to python.asfproj? Changes that are not saved are lost.").is_some());
+    h.get_by_label("Save").click();
+    h.run_steps(3);
+    assert!(asked(&h));
+    assert!(h.state().projects.file.is_some(), "nothing went on yet");
+    h.get_by_label("Convert").click();
+    h.run_steps(3);
+    assert!(h.state().dialog.is_none());
+    assert_eq!(h.state().status, "New project");
+    assert!(h.state().projects.file.is_none());
+    assert_eq!(read_project(&path).airfoils.len(), 2, "the airfoil added is in the file");
+}
+
 /// The Fit spline button stays where it is: at the end of the run bar,
 /// with the result of a fit above it, and Cancel in its place while a fit
 /// runs.
@@ -3081,11 +3250,7 @@ fn the_fit_button_stays_at_the_end_of_the_run_bar() {
 #[test]
 fn the_pivoted_table_scrolls_through_its_runs() {
     // A window tall enough to show every row (setting) of the pivot.
-    let mut h = Harness::builder().with_size([1500.0, 1100.0]).wgpu().build_eframe(|cc| {
-        let app = App::new(cc);
-        spline_fitter::formatting::set_decimal_point('.');
-        app
-    });
+    let mut h = Harness::builder().with_size([1500.0, 1100.0]).wgpu().build_eframe(|cc| App::new(cc));
     h.state_mut().new_naca_airfoil("2412", 41, true);
     h.run_steps(2);
     {
@@ -3101,7 +3266,7 @@ fn the_pivoted_table_scrolls_through_its_runs() {
     h.state_mut().refresh_comparison();
     h.state_mut().explorer.pivot = true;
     h.run_steps(4);
-    let ids: Vec<String> = h.state().projects.runs().iter().map(|r| r.run_id.clone()).collect();
+    let ids: Vec<Row> = h.state().projects.runs().iter().map(|r| Row::Run(r.number)).collect();
     assert_eq!((ids.len(), h.state().explorer.scrolled), (20, 0.0));
     let table = h.state().explorer.table_rect;
     assert_eq!(table.height(), crate::explorer::table_box_height(), "every row shows");
@@ -3229,7 +3394,7 @@ fn the_runs_plot_plots_any_column_and_sorted() {
     {
         let app = h.state();
         let best = app.projects.runs().iter().min_by(|a, b| a.result.rms_deviation().total_cmp(&b.result.rms_deviation())).unwrap();
-        assert_eq!(app.projects.selected.iter().collect::<Vec<_>>(), [&best.run_id]);
+        assert_eq!(app.projects.selected.iter().collect::<Vec<_>>(), [&Row::Run(best.number)]);
         assert_eq!(app.comparison.marked, [app.comparison.points[0]]);
     }
     // Sorted by a column of text: in the order of its labels.
@@ -3345,8 +3510,8 @@ fn the_plot_keeps_its_view_when_the_airfoil_changes() {
     // the zoomed view.
     h.state_mut().on_fit();
     finish(&mut h);
-    let first = h.state().projects.airfoils()[0].id.clone();
-    h.state_mut().switch_airfoil(&first);
+    let first = h.state().projects.airfoils()[0].key;
+    h.state_mut().switch_airfoil(first);
     h.run_steps(2);
     h.state_mut().on_fit();
     finish(&mut h);
@@ -3365,9 +3530,9 @@ fn the_plot_keeps_its_view_when_the_airfoil_changes() {
     });
     h.run_steps(30);
     assert!(!h.state().main_plot.view.follow, "zoomed");
-    let other = h.state().projects.runs()[0].run_id.clone();
-    assert_ne!(h.state().projects.shown_run.as_deref(), Some(other.as_str()));
-    h.state_mut().select_run(&other);
+    let other = h.state().projects.runs()[0].number;
+    assert_ne!(h.state().projects.shown_run, Some(other));
+    h.state_mut().select_run(Row::Run(other));
     assert!(!h.state().main_plot.view.fits_next());
     h.run_steps(3);
     assert_eq!(h.state().airfoil.as_ref().unwrap().name, "NACA 0012");
@@ -3422,8 +3587,8 @@ fn bezier_sections_are_fitted_and_searched() {
         assert!(app.status.starts_with("Completed (VarPro LM): "), "{}", app.status);
         let file = app.projects.file.as_ref().unwrap();
         let search = &file.searches[0];
-        assert!(search.met && search.spline_config.bezier, "{}", search.message);
-        let fits: Vec<_> = app.projects.runs().iter().filter(|r| r.search.as_deref() == Some(search.search_id.as_str())).collect();
+        assert!(search.outcome.met && search.spline_config.bezier, "{}", search.outcome.message);
+        let fits: Vec<&spline_fitter::project::Run> = app.projects.runs().iter().map(|r| &**r).filter(|r| r.search == Some(search.number)).collect();
         assert!(fits.len() >= 2, "{}", fits.len());
         for run in &fits {
             let c = &run.spline_config;
@@ -3432,18 +3597,309 @@ fn bezier_sections_are_fitted_and_searched() {
         }
         // It ended on the lowest degree within the tolerance.
         let result = app.projects.search_result(search).unwrap();
-        let within = |r: &&&spline_fitter::project::OptimizationRun| r.result.report.as_ref().unwrap().max_deviation <= 1e-4;
+        let within = |r: &&&spline_fitter::project::Run| r.result.report.as_ref().unwrap().max_deviation <= 1e-4;
         assert_eq!(fits.iter().filter(within).map(|r| r.spline_config.degree).min(), Some(result.spline_config.degree));
         assert_eq!(app.fit.as_ref().unwrap().degree, result.spline_config.degree);
-        assert_eq!(search.control_points, result.spline_config.degree + 1);
+        assert_eq!(search.outcome.control_points, result.spline_config.degree + 1);
     }
     shot(&mut h, "b_bezier_search");
     // A run's settings bring the option back.
     h.state_mut().settings.bezier = false;
     h.run_steps(2);
-    let first = h.state().projects.runs()[0].run_id.clone();
-    h.state_mut().load_settings(&first);
+    let first = h.state().projects.runs()[0].number;
+    h.state_mut().load_settings(Row::Run(first));
     h.run_steps(2);
     assert!(h.state().settings.bezier);
     assert_eq!((h.state().settings.degree.value.value, h.state().settings.control_points.value.value), (8, 9));
+}
+
+/// A run is drawn on the sections it was fitted on, whatever the Sections
+/// setting is now: on its own cut, or, for a run of an older file whose cut
+/// is not known, on the cut its own settings make.
+#[test]
+fn a_run_of_another_section_count_draws_on_its_own_sections() {
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 41, true);
+    h.run_steps(2);
+    h.state_mut().settings.control_points.value.set(10);
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    h.state_mut().settings.sections.value.set(3);
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    assert_eq!(h.state().airfoil.as_ref().unwrap().num_sections(), 3);
+    let (first, second) = (h.state().projects.runs()[0].number, h.state().projects.runs()[1].number);
+    let shown = |h: &Harness<'static, App>| {
+        let app = h.state();
+        (app.airfoil.as_ref().unwrap().num_sections(), app.fit.as_ref().unwrap().section_counts().len())
+    };
+    // The first run, of two sections, on its own two; the sidebar keeps
+    // its three.
+    h.state_mut().select_run(Row::Run(first));
+    h.run_steps(3);
+    assert_eq!(shown(&h), (2, 2));
+    {
+        let app = h.state();
+        assert_eq!(Some(app.airfoil.as_ref().unwrap().cut()), app.projects.runs()[0].cut.clone());
+        assert_eq!(app.settings.sections.value.value, 3, "showing a run leaves the sidebar as it is");
+    }
+    // Its report is made for the sections it shows on.
+    h.state_mut().fit.as_mut().unwrap().report = None;
+    assert!(h.state_mut().ensure_report_panel());
+    assert_eq!(h.state().fit.as_ref().unwrap().report.as_ref().unwrap().section_max_deviation.len(), 2);
+    h.state_mut().select_run(Row::Run(second));
+    h.run_steps(3);
+    assert_eq!(shown(&h), (3, 3));
+    // A run whose cut is not known, of two sections where the sidebar has
+    // three: cut as its own settings cut the outline.
+    let run = std::sync::Arc::make_mut(&mut h.state_mut().projects.file.as_mut().unwrap().runs[0]);
+    run.cut = None;
+    h.state_mut().select_run(Row::Run(first));
+    h.run_steps(3);
+    assert_eq!(shown(&h), (2, 2));
+    // The info box says what its settings give its one junction.
+    let info = h.state().info();
+    assert_eq!(info.pairs.iter().find(|(label, _)| label == "Continuity").map(|(_, v)| v.as_str()), Some("G3"));
+}
+
+/// Deleting the fit a search ended on keeps the search, which then shows
+/// its last fit; Restore gives it back the fit it ended on. Deleting every
+/// fit of a search takes the search along.
+#[test]
+fn deleting_the_fit_a_search_ended_on_keeps_the_search() {
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 41, true);
+    h.run_steps(2);
+    {
+        let app = h.state_mut();
+        app.settings.tolerance_goal = true;
+        app.settings.auto_tolerance = false;
+        app.settings.tolerance = 2e-5;
+        let fewest = spline_fitter::models::SplineConfig::default().minimum_control_points();
+        app.settings.control_points.value.set(fewest);
+    }
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    let (search, ended_on) = {
+        let s = &h.state().projects.searches()[0];
+        (s.number, s.ended_on.expect("it ended on a fit"))
+    };
+    let fits = |h: &Harness<'static, App>| h.state().projects.runs().iter().filter(|r| r.search == Some(search)).map(|r| r.number).collect::<Vec<_>>();
+    let all = fits(&h);
+    assert!(all.len() >= 2 && all.contains(&ended_on), "{all:?}, ended on {ended_on}");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("search.asfproj");
+    // The fit it ended on deleted: the search stays, and shows its last fit.
+    h.state_mut().toggle_search(search, true);
+    h.state_mut().select_run(Row::Run(ended_on));
+    h.state_mut().delete_selected_runs();
+    h.run_steps(2);
+    let last = *all.iter().filter(|&&f| f != ended_on).max().unwrap();
+    {
+        let app = h.state();
+        let s = app.projects.search(search).expect("the search stays");
+        assert_eq!(s.ended_on, None);
+        assert_eq!(fits(&h).len(), all.len() - 1);
+        assert_eq!(app.projects.run_of_row(Row::Search(search)).map(|r| r.number), Some(last));
+        assert!(app.projects.modified);
+    }
+    // So it is saved.
+    save_project(h.state().projects.file.as_ref().unwrap(), &path);
+    assert_eq!(read_project(&path).search(search).unwrap().ended_on, None);
+    // Restored: the fit is back in its place, and the search ends on it.
+    h.state_mut().restore_deleted_runs();
+    h.run_steps(2);
+    {
+        let app = h.state();
+        assert_eq!(fits(&h), all);
+        assert_eq!(app.projects.search(search).unwrap().ended_on, Some(ended_on));
+        assert_eq!(app.projects.run_of_row(Row::Search(search)).map(|r| r.number), Some(ended_on));
+        assert_eq!(app.projects.selected.iter().copied().collect::<Vec<_>>(), [Row::Run(ended_on)]);
+    }
+    save_project(h.state().projects.file.as_ref().unwrap(), &path);
+    assert_eq!(read_project(&path).search(search).unwrap().ended_on, Some(ended_on));
+    // Every fit deleted: the search goes with them, and comes back with them.
+    h.state_mut().projects.selected = all.iter().map(|&f| Row::Run(f)).collect();
+    h.state_mut().delete_selected_runs();
+    h.run_steps(2);
+    assert!(h.state().projects.searches().is_empty() && h.state().projects.runs().is_empty());
+    h.state_mut().restore_deleted_runs();
+    h.run_steps(2);
+    let app = h.state();
+    assert_eq!((fits(&h), app.projects.search(search).and_then(|s| s.ended_on)), (all, Some(ended_on)));
+    assert_eq!(app.projects.selected.iter().copied().collect::<Vec<_>>(), [Row::Search(search)]);
+}
+
+/// The number of a run or a search is never given again: not after it is
+/// deleted, also not after the project is saved and opened again. A fit of
+/// a run's airfoil, cut and settings takes that run's place and number.
+#[test]
+fn numbers_are_not_given_again_after_reopening() {
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 41, true);
+    h.run_steps(2);
+    for count in [10, 11] {
+        h.state_mut().settings.control_points.value.set(count);
+        h.run_steps(2);
+        h.state_mut().on_fit();
+        finish(&mut h);
+    }
+    {
+        let app = h.state_mut();
+        app.settings.tolerance_goal = true;
+        app.settings.auto_tolerance = false;
+        app.settings.tolerance = 1e-4;
+    }
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    // The last run and the search deleted, then saved and opened again.
+    let last = h.state().projects.runs().iter().filter(|r| r.search.is_none()).map(|r| r.number).max().unwrap();
+    assert_eq!(last, 2);
+    h.state_mut().projects.selected = [Row::Run(last), Row::Search(1)].into();
+    h.state_mut().delete_selected_runs();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("numbers.asfproj");
+    save_project(h.state().projects.file.as_ref().unwrap(), &path);
+    let (next_run, next_search) = {
+        let file = h.state().projects.file.as_ref().unwrap();
+        (file.next_run, file.next_search)
+    };
+    assert!(next_run > 3 && next_search == 2, "{next_run} {next_search}");
+    let mut again = harness();
+    assert!(again.state_mut().open_project(&path));
+    again.run_steps(2);
+    let numbers = |h: &Harness<'static, App>| h.state().projects.runs().iter().map(|r| r.number).collect::<Vec<_>>();
+    assert_eq!(numbers(&again), [1]);
+    let file = again.state().projects.file.as_ref().unwrap();
+    assert_eq!((file.next_run, file.next_search), (next_run, next_search));
+    // Fitted with the settings of run 1 (the sidebar has them): run 1 again.
+    let before = again.state().projects.runs()[0].timestamp.clone();
+    again.state_mut().on_fit();
+    finish(&mut again);
+    assert_eq!(numbers(&again), [1]);
+    assert_ne!(again.state().projects.runs()[0].timestamp, before, "fitted anew");
+    // Other settings: a new run, of the next number.
+    again.state_mut().settings.control_points.value.set(11);
+    again.run_steps(2);
+    again.state_mut().on_fit();
+    finish(&mut again);
+    assert_eq!(numbers(&again), [1, next_run]);
+    // And a search, of the next search number.
+    {
+        let app = again.state_mut();
+        app.settings.tolerance_goal = true;
+        app.settings.auto_tolerance = false;
+        app.settings.tolerance = 1e-4;
+    }
+    again.run_steps(2);
+    again.state_mut().on_fit();
+    finish(&mut again);
+    assert_eq!(again.state().projects.searches().iter().map(|s| s.number).collect::<Vec<_>>(), [next_search]);
+    assert!(again.state().projects.runs().iter().filter(|r| r.search.is_some()).all(|r| r.number > next_run));
+}
+
+/// An airfoil added to the project is a change to save, as one removed is;
+/// opened again, an airfoil the project holds is none.
+#[test]
+fn adding_an_airfoil_marks_the_project_modified() {
+    use egui_kittest::kittest::Queryable;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("airfoils.asfproj");
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 41, true);
+    h.run_steps(2);
+    assert!(h.state().projects.modified, "an airfoil added");
+    h.state_mut().projects.path = Some(path.clone());
+    h.state_mut().on_save_project();
+    h.run_steps(2);
+    assert!(!h.state().projects.modified);
+    assert_eq!(read_project(&path).airfoils.len(), 1);
+    // The same airfoil again: the one the project holds.
+    h.state_mut().new_naca_airfoil("2412", 41, true);
+    h.run_steps(2);
+    assert_eq!(h.state().projects.label(), "airfoils.asfproj\n1 airfoil, 0 optimization runs");
+    // Another: a change.
+    h.state_mut().new_naca_airfoil("0012", 41, true);
+    h.run_steps(2);
+    assert_eq!(h.state().projects.label(), "airfoils.asfproj*\n2 airfoils, 0 optimization runs");
+    // Asked about before the project is closed.
+    h.state_mut().on_new_project();
+    h.run_steps(3);
+    assert!(matches!(h.state().dialog, Some(crate::dialogs::Dialog::Confirm(_))));
+    h.get_by_label("Save").click();
+    h.run_steps(3);
+    assert_eq!(h.state().status, "New project");
+    assert_eq!(read_project(&path).airfoils.len(), 2);
+    // Removed from a saved project: a change too.
+    let mut again = harness();
+    assert!(again.state_mut().open_project(&path));
+    again.run_steps(2);
+    assert!(!again.state().projects.modified);
+    again.state_mut().confirm_remove_airfoil();
+    again.run_steps(2);
+    assert_eq!(again.state().projects.label(), "airfoils.asfproj*\n1 airfoil, 0 optimization runs");
+}
+
+/// A batch that fits an airfoil the project holds adds its runs to that
+/// airfoil, each with the cut it was fitted on: the run fitted before keeps
+/// its own, each shows on its own sections, and both are saved so.
+#[test]
+fn a_batch_into_an_existing_airfoil_keeps_each_runs_cut() {
+    let dir = tempfile::tempdir().unwrap();
+    let (source, target) = (dir.path().join("in"), dir.path().join("out"));
+    std::fs::create_dir_all(&source).unwrap();
+    std::fs::create_dir_all(&target).unwrap();
+    let points = spline_fitter::bspline_varpro::airfoil::Naca4::new("2412", true).unwrap().points(41);
+    let lines: String = points.iter().map(|p| format!("{:.6} {:.6}\n", p.x, p.y)).collect();
+    let file = source.join("naca2412.dat");
+    std::fs::write(&file, format!("NACA 2412\n{lines}")).unwrap();
+    // The airfoil opened and fitted in two sections.
+    let mut h = harness();
+    h.state_mut().open_path(&file);
+    h.run_steps(2);
+    h.state_mut().settings.control_points.value.set(10);
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    // A batch of three sections over its folder.
+    {
+        let app = h.state_mut();
+        app.batch_source = source.to_string_lossy().into_owned();
+        app.batch_target = target.to_string_lossy().into_owned();
+        app.settings.sections.value.set(3);
+    }
+    h.run_steps(2);
+    h.state_mut().start_batch();
+    finish(&mut h);
+    let cuts: Vec<usize> = {
+        let app = h.state();
+        assert!(app.status.starts_with("Batch complete: 1 files in "), "{}", app.status);
+        assert_eq!(app.projects.airfoils().len(), 1, "the airfoil the project holds");
+        let runs = app.projects.runs();
+        assert!(runs.iter().all(|r| r.airfoil == app.projects.airfoils()[0].key));
+        assert_eq!(runs.iter().map(|r| r.result.section_counts().len()).collect::<Vec<_>>(), [2, 3]);
+        // The batch's fit is on screen, on its three sections.
+        assert_eq!(app.projects.shown_run, Some(runs[1].number));
+        assert_eq!(Some(app.airfoil.as_ref().unwrap().cut()), runs[1].cut.clone());
+        runs.iter().map(|r| r.cut.as_ref().unwrap().junction_indices.len()).collect()
+    };
+    assert_eq!(cuts, [1, 2]);
+    let first = h.state().projects.runs()[0].number;
+    h.state_mut().select_run(Row::Run(first));
+    h.run_steps(3);
+    {
+        let app = h.state();
+        assert_eq!(Some(app.airfoil.as_ref().unwrap().cut()), app.projects.runs()[0].cut.clone());
+        assert_eq!(app.fit.as_ref().unwrap().section_counts().len(), 2);
+    }
+    // Saved, each run keeps its cut.
+    let path = dir.path().join("batch.asfproj");
+    save_project(h.state().projects.file.as_ref().unwrap(), &path);
+    let read = read_project(&path);
+    let kept: Vec<_> = h.state().projects.runs().iter().map(|r| r.cut.clone()).collect();
+    assert_eq!(read.runs.iter().map(|r| r.cut.clone()).collect::<Vec<_>>(), kept);
 }
