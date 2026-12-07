@@ -11,9 +11,16 @@ use crate::reparam::{apply_eta_jacobian, apply_eta_jacobian_transpose, eta_congr
 use crate::tolerance::Setup;
 use crate::{bail, BSpline, Observer, Progress, Result, Vec2, STOPPED};
 
-/// Convergence tolerance (ftol, xtol and gtol) of every fit. At 1e-10 a fit
-/// in a valley without a minimum (a junction's β growing without limit for
-/// ever smaller gains) never ended.
+/// Convergence tolerance (ftol, xtol and gtol) of every fit, for the time of
+/// the free-knot tolerance search: a tighter one changes neither its counts
+/// nor its deviations (to 1e-4 of them) but costs time (NACA 2412, G2, to
+/// 1e-5: 10.6 s at 1e-8, 66.6 s at 1e-10, 85.5 s at 1e-12; to 3e-6: 80, 96
+/// and 109 s). A fixed-count fit takes an evaluation or two more at 1e-10
+/// or 1e-12 for the same curve. (It was loosened from 1e-10 for a junction
+/// whose β grew without limit in a valley without a minimum; the symmetric
+/// junction parameters have no such valley, and that fit ends in 12
+/// evaluations at any of the three. Should one reappear, bound the junction
+/// parameters rather than loosen this for every fit.)
 pub const LM_TOLERANCE: f64 = 1e-8;
 
 /// Default smallest spacing of free knots, as a fraction of a section.
