@@ -482,7 +482,13 @@ Python results), and differs on purpose where the behaviour was a defect:
   deviation, 2.35e-5 against 2.49e-5). More control points in all can be
   the price: a symmetric search stops where the symmetric step misses the
   tolerance. A tied group is inserted or removed in one round, so a round
-  can add or remove more than one knot.
+  can add or remove more than one knot. The search is as symmetric as its
+  fits and no more: where rounding turns a fit of a symmetric outline to
+  one side (G1 to G3 junctions at the search's weak smoothing, spec 8.11),
+  the search goes on from it (NACA 0012, two sections, G3, uniform knots,
+  2e-6: 9 and 7 control points, the 9 on the surface listed first, as the
+  warm-started fit at 9 and 9 is 1.22e-6 off one surface and 6.79e-7 the
+  other).
 - Tolerance fits use the sidebar's Smoothing weight (Python used a fixed
   1e-7 and greyed the field out), and it can be swept in tolerance mode.
   Project files are format 1.1.0; tolerance runs of older files are loaded

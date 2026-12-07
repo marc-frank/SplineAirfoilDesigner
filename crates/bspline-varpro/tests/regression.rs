@@ -296,7 +296,10 @@ fn knots_apart(one: &[f64], other: &[f64]) -> f64 {
 /// with mirror-image counts and knots. (The search lowered section 0 first,
 /// as far as the tolerance allowed, and section 1 got what was left: 6 and 8
 /// control points on uniform knots, 6 and 7 with free knots, the knot in
-/// section 1, whichever surface was listed first.)
+/// section 1, whichever surface was listed first.) It holds as far as the
+/// fits are symmetric, which the search does not make them: at 2e-6 the
+/// warm-started uniform fit at 9 and 9 is lopsided (1.22e-6 and 6.79e-7, a
+/// fresh one is symmetric at 2.02e-6), and the search ends at 9 and 7.
 #[test]
 fn a_symmetric_outline_gets_a_symmetric_tolerance_search() {
     let (forward, backward) = naca_cut("0012", 61);

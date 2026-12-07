@@ -392,7 +392,9 @@ fn fit(
 /// `max_control_points` limits it. No section goes first: counts and knots
 /// are lowered in rounds from one common fit, and sections or knot spans
 /// whose deviations tie are refined or lowered together, so a symmetric
-/// outline gets a symmetric result.
+/// outline gets a symmetric result as far as its fits are symmetric (a fit
+/// that rounding turns to one side, as G1 to G3 junctions at the weak
+/// default smoothing can, leaves the search lopsided).
 #[pyfunction]
 #[pyo3(signature = (
     sections, tolerance, degree = 5, continuity = ContinuityArg::All("G2".into()),

@@ -51,7 +51,11 @@ write("naca2412.step".as_ref(), &result.curves(), 250.0, Units::Millimetre)?;
 A tie is a tie: deviations that agree to 1e-4 of their size, what the fits'
 stopping test resolves, are equal and nothing picks one by its index, so no
 section goes first and a symmetric outline gets a symmetric result, whichever
-end its points are listed from.
+end its points are listed from, as far as its fits are symmetric. Where
+rounding turns a fit of a symmetric outline to one side, as fits with G1 to G3
+junctions at the search's weak smoothing can, the search goes on from that
+fit, and the surface listed first can end with more control points (NACA
+0012, 61 points a side, two sections, G3, uniform knots, 2e-6: 9 and 7).
 
 Every refit is the same single fit. With free placement the interior knot
 positions are unknowns of its Levenberg-Marquardt loop, kept at least

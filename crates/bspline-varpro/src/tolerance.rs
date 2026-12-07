@@ -16,7 +16,16 @@
 //! A tie is a tie: deviations that agree to the fits' resolution (1e-4 of
 //! their size, the square root of the fits' stopping tolerance) are equal,
 //! and nothing picks one of them by its index. A symmetric outline then
-//! gets a symmetric search, whichever end its points are listed from.
+//! gets a symmetric search, whichever end its points are listed from, as
+//! far as its fits are symmetric. The search compares the fits it is given
+//! and does not make them so: where rounding turns a fit of a symmetric
+//! outline to one side (spec 8.11; G1 to G3 junctions at the search's weak
+//! smoothing do), the search goes on from that lopsided fit, and which
+//! surface ends with more control points follows the order of the points.
+//! NACA 0012, 61 points a side, two sections, G3, uniform knots, 2e-6: the
+//! warm-started fit at 9 and 9 control points is 1.22e-6 off the points on
+//! the first-listed surface and 6.79e-7 on the other, so the search ends at
+//! 9 and 7, the 9 on whichever surface was listed first.
 
 use nalgebra::{DMatrix, DVector};
 
