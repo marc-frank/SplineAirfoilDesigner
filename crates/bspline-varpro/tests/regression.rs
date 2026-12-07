@@ -316,7 +316,13 @@ fn free_c3_knots_reach_the_gap_floor_only_at_the_nose() {
 /// side, G1, G2, G3 and C2,
 /// RMS 1.97e-6, 1.96e-6, 5.95e-6 and 6.48e-6 against 8.71e-6, 8.66e-6,
 /// 1.31e-5 and 8.72e-6. (Its knots crowd at the curvature jump of the mean
-/// line, a feature of the data: see `varpro_g2_free_knots`.)
+/// line, a feature of the data: see `varpro_g2_free_knots`.) A plain
+/// property of a cambered outline, not a regression check: the penalty
+/// divided by a property of the knots, with its Cholesky root and
+/// forward-difference knot columns, passed it too (6.68e-6, 6.67e-6,
+/// 6.70e-6 and 6.57e-6 against 2.08e-5, 2.08e-5, 2.26e-5 and 2.08e-5).
+/// The NACA 0012 cases above, where that penalty made free knots worse
+/// or packed them at the trailing edge, are the ones that catch it.
 #[test]
 fn free_knots_are_no_worse_than_uniform_knots() {
     for (order, geometric) in [(1, true), (2, true), (3, true), (2, false)] {
