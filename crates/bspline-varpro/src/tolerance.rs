@@ -4,10 +4,12 @@
 //! optimization of [`solve_problem`](crate::fitting) or, with free knots,
 //! of [`solve_free_knots`], whose unknowns include the interior knot
 //! positions. Nothing runs between or after those fits. The tolerance search
-//! starts from the fewest control points the end conditions allow and adds
-//! one control point per round to every section beyond the tolerance (with
-//! free knots a knot in its worst span, one in each of tied spans),
-//! refitting warm-started; once the tolerance is met it removes the control
+//! starts from the fewest control points the end conditions allow and, in
+//! rounds, refines every section beyond the tolerance, refitting
+//! warm-started: uniform knots take one control point more, free knots a
+//! knot at each peak of the tied worst deviations, in the worst span or the
+//! spans tied for it (neighbouring tied points are one peak, so a span can
+//! take more than one). Once the tolerance is met it removes the control
 //! points that are not needed, in rounds from one common fit, so that no
 //! section goes first.
 //!
@@ -660,8 +662,10 @@ pub fn fit_to_tolerance(
             }
             let count = num_control_points(&knots[s], degree);
             let room = limits[s] as i64 - count as i64;
-            // One control point a round, or with free knots one knot in each
-            // span tied for the worst deviation: the fits then do not depend on
+            // One control point a round, or with free knots a knot at each
+            // peak of the tied worst deviations, in the worst span or the
+            // spans tied for it (neighbouring tied points are one peak, and a
+            // span can hold more than one): the fits then do not depend on
             // the tolerance, which only says where the search stops, so a
             // looser tolerance never ends with more control points than a
             // tighter one. Tied knots that do not all fit under the limit are
