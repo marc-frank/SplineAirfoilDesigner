@@ -591,26 +591,32 @@ mod tests {
     #[test]
     fn a_leading_edge_beside_a_junction_is_found_across_it() {
         let whole = bezier([(1.0, 0.1), (-0.3, 0.1), (-0.3, -0.1), (1.0, -0.1)]);
-        // De Casteljau at 0.45: the top (at 0.5 of the whole) is in the
-        // second piece, a little past the junction.
-        let p = whole.control_points.clone();
-        let lerp = |a: Vec2, b: Vec2| a + (b - a) * 0.45;
-        let (q0, q1, q2) = (lerp(p[0], p[1]), lerp(p[1], p[2]), lerp(p[2], p[3]));
-        let (r0, r1) = (lerp(q0, q1), lerp(q1, q2));
-        let cut = lerp(r0, r1);
-        let pieces = [
-            BSpline::uniform(3, vec![p[0], q0, r0, cut]).unwrap(),
-            BSpline::uniform(3, vec![cut, r1, q2, p[3]]).unwrap(),
-        ];
         let top = whole.point(0.5);
         assert!((top - Vec2::new(0.025, 0.0)).norm() < 1e-15);
         let radius = 1.0 / whole.curvature(0.5).abs();
         assert!((leading_edge(&[whole.clone()]).point - top).norm() < 1e-12);
-        for chain in [pieces.to_vec(), reversed(&pieces)] {
-            let le = leading_edge(&chain);
-            assert_eq!(le.junction, None);
-            assert!((le.point - top).norm() < 1e-12, "{:?}", le.point);
-            assert!((leading_edge_radius(&chain) - radius).abs() < 1e-12 * radius);
+        // Cut (de Casteljau) 1e-7 before and after the top (at 0.5 of the
+        // whole), well inside one sample spacing (2.5e-4 of the whole): the
+        // farthest sample is then the junction,
+        // and the top is just past it on one side or the other. A search
+        // kept to the curve whose end is the farthest sample stops at the
+        // junction, 3e-8 from the top.
+        for at in [0.5 - 1e-7, 0.5 + 1e-7] {
+            let p = whole.control_points.clone();
+            let lerp = |a: Vec2, b: Vec2| a + (b - a) * at;
+            let (q0, q1, q2) = (lerp(p[0], p[1]), lerp(p[1], p[2]), lerp(p[2], p[3]));
+            let (r0, r1) = (lerp(q0, q1), lerp(q1, q2));
+            let cut = lerp(r0, r1);
+            let pieces = [
+                BSpline::uniform(3, vec![p[0], q0, r0, cut]).unwrap(),
+                BSpline::uniform(3, vec![cut, r1, q2, p[3]]).unwrap(),
+            ];
+            for chain in [pieces.to_vec(), reversed(&pieces)] {
+                let le = leading_edge(&chain);
+                assert_eq!(le.junction, None);
+                assert!((le.point - top).norm() < 1e-12, "{at}: {:?}", le.point);
+                assert!((leading_edge_radius(&chain) - radius).abs() < 1e-12 * radius, "{at}");
+            }
         }
     }
 
