@@ -4,7 +4,7 @@
 //! A plot is a framed canvas with axes on the left and bottom, drawn as the
 //! Python version drew them (see `axes`); egui_plot supplies the transform
 //! and panning. Every item is painted through the transform, so lines
-//! break at gaps, markers have the Loft shapes and items stack in drawing
+//! break at gaps, markers have the Logbook shapes and items stack in drawing
 //! order. Log axes plot `log10` of the values with decade labels. The
 //! wheel zooms about the cursor in a short glide.
 
@@ -17,8 +17,8 @@ use spline_fitter::bspline_varpro::basis::{distinct, linspace};
 use spline_fitter::{BSpline, Vec2};
 
 use crate::axes;
-use crate::overlays::{comb, deviation, tolerance_line, Deviation, ParityStrokes, Strokes, OUTSIDE};
-use crate::theme::{alpha, size, typeface, Glyph, Palette, INK, TEETH_ALPHA};
+use crate::overlays::{comb, deviation, tolerance_line, Deviation, ParityStrokes, Strokes};
+use crate::theme::{self, size, typeface, Glyph, Line, Palette};
 
 /// A running zoom glide.
 struct Glide {
@@ -151,7 +151,7 @@ pub fn marker_pad(side: f32, pen: f32) -> f32 {
 /// of an export, rounded up, inside the 1 px border).
 const FRAME_INSET: f32 = 3.0;
 /// The plot item's margins: small at the axes, even above and right.
-const AXIS_MARGIN: f32 = size::TIGHT;
+const AXIS_MARGIN: f32 = size::CONTROL_GAP;
 const PLOT_MARGIN: f32 = 24.0;
 /// What an axis label adds to its axis (0.8 of the label's 24 px box).
 const LABEL_EXTENT: f32 = 19.2;
@@ -271,11 +271,11 @@ fn autoscale_rect(frame: Rect) -> Rect {
 fn autoscale_button(ui: &mut Ui, p: &Palette, id: &str, frame: Rect) -> bool {
     let rect = autoscale_rect(frame);
     let response = ui.interact(rect, ui.make_persistent_id((id, "autoscale")), egui::Sense::click());
-    let radius = egui::CornerRadius::same(size::RADIUS);
-    let fill = if response.hovered() { p.field_hover } else { p.field };
+    let radius = egui::CornerRadius::same(size::CONTROL_RADIUS);
+    let fill = if response.hovered() { p.raised } else { p.field };
     ui.painter().rect_filled(rect, radius, fill);
-    ui.painter().rect_stroke(rect, radius, Stroke::new(1.0, if response.hovered() { p.rule_strong } else { p.rule }), egui::StrokeKind::Inside);
-    Glyph::Autoscale.paint(ui.painter(), rect.center(), size::GLYPH, if response.hovered() { p.text } else { p.text_2 });
+    ui.painter().rect_stroke(rect, radius, Stroke::new(1.0, if response.hovered() { p.edge } else { p.rule }), egui::StrokeKind::Inside);
+    Glyph::Autoscale.paint(ui.painter(), rect.center(), size::GLYPH, if response.hovered() { p.ink } else { p.pencil });
     if response.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
@@ -293,8 +293,8 @@ pub fn show_plot(
     paint: impl FnOnce(&Canvas),
 ) -> Response {
     let outer = ui.available_rect_before_wrap();
-    let radius = egui::CornerRadius::same(size::RADIUS);
-    ui.painter().rect_filled(outer, radius, p.canvas);
+    let radius = egui::CornerRadius::ZERO;
+    ui.painter().rect_filled(outer, radius, p.sheet);
     ui.painter().rect_stroke(outer, radius, Stroke::new(1.0, p.rule), egui::StrokeKind::Inside);
     let item = outer.shrink(FRAME_INSET);
     let left = item.left() + AXIS_MARGIN + view.left_text + TICK_OFFSET[0] + LABEL_EXTENT;
@@ -424,7 +424,7 @@ pub fn show_plot(
     }
     let tick_font = egui::FontId::proportional(TICK_FONT);
     // Label boxes as Qt measures them: every glyph hinted to whole pixels.
-    let line = ui.painter().layout_no_wrap("0".to_string(), tick_font.clone(), p.text_2).size().y.ceil();
+    let line = ui.painter().layout_no_wrap("0".to_string(), tick_font.clone(), p.pencil).size().y.ceil();
     let measure = |text: &str| EVec2::new(crate::fonts::layout_width(ui, text, &tick_font), line);
     let x_ticks = axis_ticks(
         (bounds.min()[0], bounds.max()[0]),
@@ -449,8 +449,9 @@ pub fn show_plot(
     // The grid: every tick level, fainter for lower levels.
     let painter = ui.painter_at(frame);
     let grid = |index: usize, count: usize, length: f32| {
-        let a = axes::grid_alpha(index, count, length as f64, crate::theme::GRID_ALPHA as f64);
-        alpha(p.text_2, a.round().clamp(0.0, 255.0) as u8)
+        // The top level in the grid colour, lower levels fading into the sheet.
+        let share = axes::grid_alpha(index, count, length as f64, 255.0) / 255.0;
+        theme::mix(p.grid, p.sheet, share.clamp(0.0, 1.0) as f32)
     };
     for (i, level) in x_ticks.levels.iter().enumerate() {
         let color = grid(i, level.len(), frame.width());
@@ -470,13 +471,13 @@ pub fn show_plot(
 
     // Axis lines, tick labels and axis labels.
     let painter = ui.painter_at(outer);
-    let line = Stroke::new(1.0, p.text_2);
+    let line = Stroke::new(1.0, p.rule);
     painter.vline(frame.left() - 0.5, frame.top() - 1.0..=frame.bottom() + 1.0, line);
     painter.hline(frame.left() - 1.0..=frame.right() + 1.0, frame.bottom() + 0.5, line);
     let mut widest: f32 = 0.0;
     for (y, text) in y_ticks.levels.iter().flatten() {
         let Some(text) = text else { continue };
-        let galley = painter.layout_no_wrap(text.clone(), tick_font.clone(), p.text_2);
+        let galley = painter.layout_no_wrap(text.clone(), tick_font.clone(), p.pencil);
         let size = galley.size();
         let half = (size.y * 0.8).ceil() / 2.0;
         if y - half < frame.top() - 0.5 || y + half > frame.bottom() + 0.5 {
@@ -485,30 +486,30 @@ pub fn show_plot(
         // As wide as Qt lays the label out, right-aligned at the offset.
         let width = measure(text).x;
         widest = widest.max(width);
-        painter.galley(egui::pos2(frame.left() - TICK_OFFSET[0] - width, y - size.y / 2.0), galley, p.text_2);
+        painter.galley(egui::pos2(frame.left() - TICK_OFFSET[0] - width, y - size.y / 2.0), galley, p.pencil);
     }
     let mut tallest: f32 = 0.0;
     for (x, text) in x_ticks.levels.iter().flatten() {
         let Some(text) = text else { continue };
-        let galley = painter.layout_no_wrap(text.clone(), tick_font.clone(), p.text_2);
+        let galley = painter.layout_no_wrap(text.clone(), tick_font.clone(), p.pencil);
         let size = galley.size();
         if x - size.x / 2.0 < frame.left() - 0.5 || x + size.x / 2.0 > frame.right() + 0.5 {
             continue;
         }
         tallest = tallest.max(size.y * 0.8);
-        painter.galley(egui::pos2(x - size.x / 2.0, frame.bottom() + TICK_OFFSET[1] + 0.5), galley, p.text_2);
+        painter.galley(egui::pos2(x - size.x / 2.0, frame.bottom() + TICK_OFFSET[1] + 0.5), galley, p.pencil);
     }
     let label_font = egui::FontId::proportional(typeface::BASE);
     if !axes.x_label.is_empty() {
         let bottom_axis = view.bottom_text + TICK_OFFSET[1] + LABEL_EXTENT;
         let at = egui::pos2(frame.center().x, frame.bottom() + bottom_axis - 6.0);
-        painter.text(at, egui::Align2::CENTER_CENTER, axes.x_label, label_font.clone(), p.text_2);
+        painter.text(at, egui::Align2::CENTER_CENTER, axes.x_label, label_font.clone(), p.pencil);
     }
     if !axes.y_label.is_empty() {
-        let galley = painter.layout_no_wrap(axes.y_label.to_string(), label_font, p.text_2);
+        let galley = painter.layout_no_wrap(axes.y_label.to_string(), label_font, p.pencil);
         let center = egui::pos2(item.left() + AXIS_MARGIN + 6.0, frame.center().y);
         let at = center + EVec2::new(-galley.size().y / 2.0, galley.size().x / 2.0);
-        painter.add(egui::epaint::TextShape::new(at, galley, p.text_2).with_angle(-std::f32::consts::FRAC_PI_2));
+        painter.add(egui::epaint::TextShape::new(at, galley, p.pencil).with_angle(-std::f32::consts::FRAC_PI_2));
     }
     let left_text = axes::text_space(view.left_text, widest);
     let bottom_text = axes::text_space(view.bottom_text, tallest.max(18.0));
@@ -554,11 +555,12 @@ impl Canvas {
         (x.is_finite() && y.is_finite()).then(|| self.transform.position_from_point(&PlotPoint::new(x, y)))
     }
 
-    /// A polyline, broken where points are missing. Only its part inside
-    /// the frame is drawn: zoomed far in, the line is millions of pixels
-    /// long, too long to cut into dashes. A dash pattern keeps its phase
-    /// along the whole line, so it does not crawl as the view pans.
-    pub fn polyline(&self, points: impl IntoIterator<Item = [f64; 2]>, stroke: Stroke, dashed: bool) {
+    /// A polyline in one of the line grammar's patterns, broken where
+    /// points are missing. Only its part inside the frame is drawn: zoomed
+    /// far in, the line is millions of pixels long, too long to cut into
+    /// dashes. A dash pattern keeps its phase along the whole line, so it
+    /// does not crawl as the view pans.
+    pub fn polyline(&self, points: impl IntoIterator<Item = [f64; 2]>, stroke: Stroke, line: Line) {
         let clip = self.frame().expand(stroke.width + 2.0);
         // Visible runs with the distance along the line where each starts.
         let mut runs: Vec<(f64, Vec<Pos2>)> = Vec::new();
@@ -592,13 +594,9 @@ impl Canvas {
             if run.len() < 2 {
                 continue;
             }
-            if dashed {
-                // The pattern: 6 px dash, 4 px gap.
-                let offset = start.rem_euclid(10.0) as f32;
-                self.painter.extend(Shape::dashed_line_with_offset(&run, stroke, &[6.0], &[4.0], offset));
-            } else {
-                self.painter.add(Shape::line(run, stroke));
-            }
+            // The phase, reduced in double precision: the distance can be huge.
+            let period: f32 = line.pattern().map_or(1.0, |(dashes, gaps)| dashes.iter().chain(gaps).sum());
+            line.draw(&self.painter, &run, stroke, start.rem_euclid(f64::from(period)) as f32);
         }
     }
 
@@ -848,7 +846,7 @@ impl MainPlot {
     }
 
     pub fn show(&mut self, ui: &mut Ui, p: &Palette, motion_ms: u64) {
-        let pad = marker_pad(size::CONTROL_SIZE, 1.0);
+        let pad = marker_pad(size::CONTROL_SQUARE, 1.0);
         let axes = Axes {
             x_label: "x",
             y_label: "y",
@@ -862,50 +860,54 @@ impl MainPlot {
             marker_pad: pad,
         };
         show_plot(ui, p, "main_plot", &mut self.view, &axes, motion_ms, |c| {
+            // Sections alternate sky and earth: the comb's sections, and the
+            // deviation's inside (sky) and outside (earth).
+            let tooth = |parity: usize| p.tooth(parity);
             let draw_strokes = |strokes: &[Strokes; 2], dots: Option<&[Vec<Vec2>; 2]>, color: &dyn Fn(usize) -> Color32| {
                 for (parity, s) in strokes.iter().enumerate() {
                     let color = color(parity);
                     let Strokes { teeth, envelopes } = s;
-                    c.segments(teeth, Stroke::new(1.0, alpha(color, TEETH_ALPHA)));
+                    c.segments(teeth, Stroke::new(Line::Thin.width(), tooth(parity)));
                     for env in envelopes {
-                        c.polyline(env.iter().map(xy), Stroke::new(1.5, color), false);
+                        c.polyline(env.iter().map(xy), Stroke::new(Line::Medium.width(), color), Line::Medium);
                     }
                     if let Some(dots) = dots {
-                        c.markers(dots[parity].iter().map(xy), Marker::Circle, size::DATA_SIZE, color, Stroke::NONE);
+                        c.markers(dots[parity].iter().map(xy), Marker::Circle, size::DATA_RING, color, Stroke::NONE);
                     }
                 }
             };
             if let Some(strokes) = &self.comb_strokes {
-                draw_strokes(strokes, None, &|parity| p.comb(parity));
+                draw_strokes(strokes, None, &|parity| p.section(parity));
             }
             if let Some(d) = &self.deviation {
-                draw_strokes(&d.strokes, Some(&d.dots), &|side| p.deviation(side == OUTSIDE));
+                draw_strokes(&d.strokes, Some(&d.dots), &|side| p.section(side));
             }
-            c.polyline(self.tolerance_line.iter().map(xy), Stroke::new(1.0, alpha(p.construction, 110)), true);
+            // Limits: the tolerance, a phantom line.
+            c.polyline(self.tolerance_line.iter().map(xy), Stroke::new(Line::Phantom.width(), p.pencil), Line::Phantom);
             // Construction: the control polygon.
             for curve in self.curves.iter().filter(|_| self.show_polygon) {
-                c.polyline(curve.control_points.iter().map(xy), Stroke::new(1.0, alpha(p.construction, 170)), true);
+                c.polyline(curve.control_points.iter().map(xy), Stroke::new(Line::Dashed.width(), p.edge), Line::Dashed);
                 c.markers(
                     curve.control_points.iter().map(xy),
                     Marker::Square,
-                    size::CONTROL_SIZE,
-                    p.canvas,
-                    Stroke::new(1.0, p.construction),
+                    size::CONTROL_SQUARE,
+                    p.sheet,
+                    Stroke::new(Line::Thin.width(), p.pencil),
                 );
             }
-            // Measured data.
-            c.markers(self.data.iter().map(xy), Marker::Circle, size::DATA_SIZE, alpha(p.data(), 220), Stroke::NONE);
+            // Measured data: rings, so the curve shows through them.
+            c.markers(self.data.iter().map(xy), Marker::Circle, size::DATA_RING, p.sheet, Stroke::new(Line::Thin.width(), p.edge));
             // The curve.
             for section in &self.sampled {
-                c.polyline(section.iter().map(xy), Stroke::new(size::CURVE_WIDTH, INK), false);
+                c.polyline(section.iter().map(xy), Stroke::new(p.curve_width(), p.ink), Line::Thick);
             }
-            c.markers(self.knots.iter().map(xy), Marker::Diamond, size::KNOT_SIZE, p.knots, Stroke::new(1.0, p.canvas));
+            c.markers(self.knots.iter().map(xy), Marker::Diamond, size::KNOT_MARK, p.pencil, Stroke::new(1.0, p.sheet));
             // Derived, in their section's comb colour: the curvature extrema
             // as dots, the inflections (where the comb crosses the curve) as rings.
             for parity in 0..2 {
                 let of = |found: &[(usize, Vec2)]| found.iter().filter(|(s, _)| s % 2 == parity).map(|(_, q)| xy(q)).collect::<Vec<_>>();
-                c.markers(of(&self.extrema), Marker::Circle, size::EXTREMUM_SIZE, p.comb(parity), Stroke::new(2.0, p.canvas));
-                c.markers(of(&self.inflections), Marker::Circle, size::EXTREMUM_SIZE, p.canvas, Stroke::new(2.0, p.comb(parity)));
+                c.markers(of(&self.extrema), Marker::Circle, size::EXTREMUM_DOT, p.section(parity), Stroke::new(2.0, p.sheet));
+                c.markers(of(&self.inflections), Marker::Circle, size::INFLECTION_RING, p.sheet, Stroke::new(2.0, p.section(parity)));
             }
             // Nothing loaded yet: the ways to start.
             if self.data.is_empty() {
@@ -922,7 +924,7 @@ pub const EMPTY_PLOT_HINT: &str =
 /// A hint in the caption grey, wrapped in the plot's frame, every line
 /// centred.
 fn empty_hint(c: &Canvas, p: &Palette, text: &str) {
-    centred_hint(&c.painter, c.frame(), text, p.text_3, size::PAD_LARGE);
+    centred_hint(&c.painter, c.frame(), text, p.pencil, size::WIDE_GAP);
 }
 
 /// `text` in the middle of `rect`, wrapped `margin` inside it, every line
@@ -993,11 +995,11 @@ impl LossPlot {
             }
         }
         let x_label = if self.x_axis == 0 { "Iterations" } else { "Time (s)" };
-        let pad = marker_pad(size::TRACE_POINT, 0.0);
+        let pad = marker_pad(size::RUN_DOT, 0.0);
         let axes =
             Axes { x_label, y_label: "RMS error", log_x, log_y, x_ticks: None, whole_x: false, y_ticks: None, whole_y: false, equal_aspect: false, marker_pad: pad };
         show_plot(ui, p, "loss_plot", &mut self.view, &axes, motion_ms, |c| {
-            c.markers(points.iter().copied(), Marker::Circle, size::TRACE_POINT, p.trace(), Stroke::NONE);
+            c.markers(points.iter().copied(), Marker::Circle, size::RUN_DOT, p.pencil, Stroke::NONE);
         });
     }
 }
@@ -1058,25 +1060,25 @@ impl ComparisonPlot {
             equal_aspect: false,
             // Room for the run marker around every point, so moving the
             // marker never rescales the plot.
-            marker_pad: marker_pad(size::MARKER_SIZE, 2.0),
+            marker_pad: marker_pad(size::MARKED_RING, 2.0),
         };
         let (points, marked, connected, tolerance) = (&self.points, &self.marked, self.connected, self.tolerance);
         let mut screen: Vec<(usize, Pos2)> = Vec::new();
         let response = show_plot(ui, p, "comparison_plot", &mut self.view, &axes, motion_ms, |c| {
             screen = points.iter().enumerate().filter_map(|(i, q)| c.screen(*q).filter(|s| c.frame().contains(*s)).map(|s| (i, s))).collect();
-            // As in the main plot: a dashed construction line.
+            // As in the main plot: the tolerance as a phantom line.
             if let Some(y) = tolerance.zip(points.first()).and_then(|(t, q)| c.screen([q[0], t])).map(|s| s.y) {
                 let frame = c.frame();
                 if frame.y_range().contains(y) {
                     let line = [egui::pos2(frame.left(), y), egui::pos2(frame.right(), y)];
-                    c.painter.extend(Shape::dashed_line(&line, Stroke::new(1.0, alpha(p.construction, 110)), 6.0, 4.0));
+                    Line::Phantom.draw(&c.painter, &line, Stroke::new(Line::Phantom.width(), p.pencil), 0.0);
                 }
             }
             if connected {
-                c.polyline(points.iter().copied(), Stroke::new(1.5, p.trace()), false);
+                c.polyline(points.iter().copied(), Stroke::new(Line::Medium.width(), p.pencil), Line::Medium);
             }
-            c.markers(points.iter().copied(), Marker::Circle, 6.0, p.trace(), Stroke::NONE);
-            c.markers(marked.iter().copied(), Marker::Circle, size::MARKER_SIZE, INK, Stroke::new(2.0, p.canvas));
+            c.markers(points.iter().copied(), Marker::Circle, 6.0, p.pencil, Stroke::NONE);
+            c.markers(marked.iter().copied(), Marker::Circle, size::MARKED_RING, p.ink, Stroke::new(2.0, p.sheet));
         });
         // The run under the pointer: its tooltip, and a click selects it.
         let near = response.hover_pos().and_then(|at| {
@@ -1123,41 +1125,36 @@ pub fn shape_plot(ui: &mut Ui, p: &Palette, shape: &spline_fitter::bspline_varpr
         marker_pad: marker_pad(7.0, 2.0),
     };
     show_plot(ui, p, "shape_plot", view, &axes, 0, |c| {
-        c.polyline(thickness.iter().copied(), Stroke::new(1.5, p.trace()), false);
-        c.polyline(camber.iter().copied(), Stroke::new(1.5, p.construction), true);
+        c.polyline(thickness.iter().copied(), Stroke::new(Line::Medium.width(), p.pencil), Line::Medium);
+        c.polyline(camber.iter().copied(), Stroke::new(Line::Medium.width(), p.edge), Line::Dashed);
         c.markers(
             [[100.0 * shape.max_thickness_x, 100.0 * shape.max_thickness]],
             Marker::Circle,
             7.0,
-            p.trace(),
-            Stroke::new(2.0, p.canvas),
+            p.pencil,
+            Stroke::new(2.0, p.sheet),
         );
         c.markers(
             [[100.0 * shape.max_camber_x, 100.0 * shape.max_camber]],
             Marker::Circle,
             7.0,
-            p.construction,
-            Stroke::new(2.0, p.canvas),
+            p.edge,
+            Stroke::new(2.0, p.sheet),
         );
         // The legend: a line sample beside each name, inset at the top right.
         let font = egui::FontId::proportional(typeface::BASE);
-        let names = [("Thickness", p.trace(), false), ("Camber", p.construction, true)];
+        let names = [("Thickness", p.pencil, Line::Medium), ("Camber", p.edge, Line::Dashed)];
         let widest =
-            names.iter().map(|(n, ..)| c.painter.layout_no_wrap(n.to_string(), font.clone(), p.text_2).size().x).fold(0.0, f32::max);
+            names.iter().map(|(n, ..)| c.painter.layout_no_wrap(n.to_string(), font.clone(), p.pencil).size().x).fold(0.0, f32::max);
         let left = c.frame().right() - LEGEND_INSET - widest;
-        for (i, (name, color, dashed)) in names.into_iter().enumerate() {
+        for (i, (name, color, pattern)) in names.into_iter().enumerate() {
             // A short chart (the bottom block) keeps its legend in the top
             // corner, clear of the thickness curve.
             let (first, row) = if c.frame().height() < 160.0 { (8.0, 16.0) } else { (LEGEND_FIRST, LEGEND_ROW) };
             let y = c.frame().top() + first + i as f32 * row;
             let sample = [egui::pos2(left - 30.0, y), egui::pos2(left - 10.0, y)];
-            let stroke = Stroke::new(1.5, color);
-            if dashed {
-                c.painter.extend(Shape::dashed_line(&sample, stroke, 6.0, 4.0));
-            } else {
-                c.painter.line_segment(sample, stroke);
-            }
-            c.painter.text(egui::pos2(left, y), egui::Align2::LEFT_CENTER, name, font.clone(), p.text_2);
+            pattern.draw(&c.painter, &sample, Stroke::new(Line::Medium.width(), color), 0.0);
+            c.painter.text(egui::pos2(left, y), egui::Align2::LEFT_CENTER, name, font.clone(), p.pencil);
         }
     });
 }

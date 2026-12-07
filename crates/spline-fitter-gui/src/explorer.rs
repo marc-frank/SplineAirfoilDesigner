@@ -499,7 +499,7 @@ pub(crate) struct Info {
 }
 
 /// Tables of points in their box: a band of column heads that stays in
-/// view, and under it a row a point, its numbers monospaced and
+/// view, and under it a row a point, its numbers in tabular digits and
 /// right-aligned in columns as wide as their widest text; where there are
 /// several tables, each under its title, a caption. Only the rows in view
 /// are laid out. The row under the pointer is in the hover grey, as in the
@@ -519,7 +519,7 @@ fn point_grid(ui: &mut Ui, p: &Palette, table: &PointTable, selection: &mut Opti
         .flat_map(|(title, rows)| title.as_deref().map(Line::Title).into_iter().chain(rows.iter().map(|row| Line::Point(row))))
         .collect();
     let text = egui::FontId::proportional(crate::theme::typeface::BASE);
-    let mono = egui::FontId::monospace(crate::theme::typeface::BASE);
+    let mono = egui::FontId::proportional(crate::theme::typeface::BASE);
     // A column: its head, or its longest cell (digits are all as wide).
     let digit = crate::fonts::layout_width(ui, "0", &mono);
     let widths: Vec<f32> = table
@@ -533,36 +533,36 @@ fn point_grid(ui: &mut Ui, p: &Palette, table: &PointTable, selection: &mut Opti
         .collect();
     let rights: Vec<f32> = widths.iter().scan(0.0, |at, w| {
         *at += w;
-        Some(*at - size::GAP)
+        Some(*at - size::CELL_PADDING)
     }).collect();
     let full = ui.available_rect_before_wrap();
     ui.spacing_mut().item_spacing.y = 0.0;
     let (band, _) = ui.allocate_exact_size(egui::vec2(full.width(), ROW_HEIGHT), Sense::hover());
     for (head, right) in table.heads.iter().zip(&rights) {
-        ui.painter().text(egui::pos2(band.left() + right, band.center().y), egui::Align2::RIGHT_CENTER, *head, text.clone(), p.text_3);
+        ui.painter().text(egui::pos2(band.left() + right, band.center().y), egui::Align2::RIGHT_CENTER, *head, text.clone(), p.pencil);
     }
     ui.painter().hline(band.x_range(), band.bottom() - 0.5, egui::Stroke::new(1.0, p.rule));
-    let caption_font = crate::fonts::bold_id(crate::theme::typeface::MICRO);
+    let caption_font = crate::fonts::bold_id(crate::theme::typeface::BASE);
     egui::ScrollArea::vertical().id_salt(("points", table.noun)).auto_shrink([false, false]).show_rows(ui, ROW_HEIGHT, lines.len(), |ui, range| {
         for (index, line) in lines[range.clone()].iter().enumerate().map(|(k, line)| (range.start + k, line)) {
             let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), ROW_HEIGHT), Sense::click());
             let row = match line {
                 Line::Point(row) => row,
                 Line::Title(title) => {
-                    // A caption, at the foot of its line: it belongs to the
-                    // rows under it.
-                    let at = egui::pos2(rect.left() + size::GAP, rect.bottom() - size::TIGHT);
-                    let galley = ui.painter().layout_no_wrap(title.to_uppercase(), caption_font.clone(), p.text_3);
-                    ui.painter().galley(at - egui::vec2(0.0, galley.size().y), galley, p.text_3);
+                    // A caption in sentence case, at the foot of its line:
+                    // it belongs to the rows under it.
+                    let at = egui::pos2(rect.left() + size::CELL_PADDING, rect.bottom() - size::CONTROL_GAP);
+                    let galley = ui.painter().layout_no_wrap(title.to_string(), caption_font.clone(), p.ink);
+                    ui.painter().galley(at - egui::vec2(0.0, galley.size().y), galley, p.ink);
                     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, *title));
                     continue;
                 }
             };
             if response.hovered() {
-                ui.painter().rect_filled(rect, 0.0, p.field_hover);
+                ui.painter().rect_filled(rect, 0.0, p.hover);
             }
             // The column under the pointer; beside them all, the whole row.
-            let cell_at = |x: f32| rights.iter().position(|right| x <= rect.left() + right + size::GAP);
+            let cell_at = |x: f32| rights.iter().position(|right| x <= rect.left() + right + size::CELL_PADDING);
             if response.clicked() {
                 clicked = true;
                 let at = response.interact_pointer_pos().and_then(|q| cell_at(q.x));
@@ -576,14 +576,14 @@ fn point_grid(ui: &mut Ui, p: &Palette, table: &PointTable, selection: &mut Opti
             if let Some(((a, b), (c, d))) = *selection {
                 if (a.min(c)..=a.max(c)).contains(&index) {
                     for k in b.min(d)..=b.max(d).min(row.len() - 1) {
-                        let left = if k == 0 { 0.0 } else { rights[k - 1] + size::GAP };
-                        let cell = egui::Rect::from_min_max(egui::pos2(rect.left() + left, rect.top()), egui::pos2(rect.left() + rights[k] + size::GAP, rect.bottom()));
-                        ui.painter().rect_filled(cell, 0.0, p.select);
+                        let left = if k == 0 { 0.0 } else { rights[k - 1] + size::CELL_PADDING };
+                        let cell = egui::Rect::from_min_max(egui::pos2(rect.left() + left, rect.top()), egui::pos2(rect.left() + rights[k] + size::CELL_PADDING, rect.bottom()));
+                        ui.painter().rect_filled(cell, 0.0, p.selected);
                     }
                 }
             }
             for (cell, right) in row.iter().zip(&rights) {
-                ui.painter().text(egui::pos2(rect.left() + right, rect.center().y), egui::Align2::RIGHT_CENTER, cell, mono.clone(), p.text);
+                ui.painter().text(egui::pos2(rect.left() + right, rect.center().y), egui::Align2::RIGHT_CENTER, cell, mono.clone(), p.ink);
             }
             // Painted: the row's text for a screen reader.
             response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, row.join(" ")));
@@ -596,13 +596,13 @@ fn point_grid(ui: &mut Ui, p: &Palette, table: &PointTable, selection: &mut Opti
 /// per column, the strip of its scroll bar and the box's border. The table
 /// of runs has the same, so the box stays as it is when Pivot is switched.
 pub(crate) fn table_box_height() -> f32 {
-    COLUMNS.len() as f32 * ROW_HEIGHT + size::SCROLL_TRACK + 2.0
+    COLUMNS.len() as f32 * ROW_HEIGHT + size::SCROLL_BAR + 2.0
 }
-const CELL_EXTRA: f32 = 2.0 * size::GAP;
+const CELL_EXTRA: f32 = 2.0 * size::CELL_PADDING;
 /// Centers of the filter chevron and the sort arrow, from the right edge.
 const CHEVRON_INSET: f32 = 9.0;
 const ARROW_INSET: f32 = 21.0;
-const HEADER_EXTRA: f32 = size::GAP + size::TIGHT + ARROW_INSET + size::GLYPH / 2.0;
+const HEADER_EXTRA: f32 = size::CELL_PADDING + size::CONTROL_GAP + ARROW_INSET + size::GLYPH / 2.0;
 
 /// Where the items along one axis of the run table begin: rows of one
 /// height, or columns of their own widths.
@@ -756,7 +756,7 @@ impl App {
                 Row::Run(_) => RowKind::Run,
             })
             .collect();
-        let indent = if kinds.iter().any(|k| *k != RowKind::Run) { size::GLYPH + size::TIGHT } else { 0.0 };
+        let indent = if kinds.iter().any(|k| *k != RowKind::Run) { size::GLYPH + size::CONTROL_GAP } else { 0.0 };
         let table = std::rc::Rc::new(Table { key, rows, order, kinds, indent, widths: Default::default(), lefts: Default::default() });
         self.explorer.table = Some(table.clone());
         table
@@ -1198,7 +1198,7 @@ impl App {
         egui::Panel::right("explorer_rail")
             .resizable(false)
             .exact_size(size::CONTROL_HEIGHT + 8.0)
-            .frame(egui::Frame::new().fill(p.panel).inner_margin(egui::Margin { left: 4, right: 4, top: 10, bottom: 12 }))
+            .frame(egui::Frame::new().fill(p.frame).inner_margin(egui::Margin { left: 4, right: 4, top: 10, bottom: 12 }))
             .show(ui, |ui| {
                 if widgets::flat_icon_button(ui, &p, Glyph::ChevronLeft, "Show the project explorer (Ctrl+Shift+E)").clicked() {
                     self.set_explorer_visible(true);
@@ -1212,12 +1212,12 @@ impl App {
             .resizable(true)
             .default_size(self.store.float("panels/explorer_width", f64::from(size::EXPLORER_WIDTH + size::SPLITTER)) as f32)
             .size_range(size::EXPLORER_MIN_WIDTH..=ui.available_width() * 0.6)
-            .frame(egui::Frame::new().fill(p.panel).inner_margin(egui::Margin { left: 12, right: 12, top: 10, bottom: 12 }));
+            .frame(egui::Frame::new().fill(p.frame).inner_margin(egui::Margin { left: 12, right: 12, top: 10, bottom: 12 }));
         if std::mem::take(&mut self.reset_explorer) {
             panel = panel.exact_size(size::EXPLORER_WIDTH + size::SPLITTER);
         }
         let shown = panel.show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = size::GROUP;
+            ui.spacing_mut().item_spacing.y = size::LABEL_GAP;
             ui.horizontal(|ui| {
                 caption(ui, &p, "Project");
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -1235,17 +1235,17 @@ impl App {
                 return self.points_tab(ui);
             }
             self.filter_bar(ui);
-            ui.add_space(size::GAP - size::GROUP);
+            ui.add_space(size::CONTROL_GAP - size::LABEL_GAP);
             // The table is as tall as its pivoted view needs, less where the
             // info box and the buttons below it (a group's space before
             // each) leave less.
-            let below = self.explorer.details_height + size::CONTROL_HEIGHT + 2.0 * size::GROUP;
+            let below = self.explorer.details_height + size::CONTROL_HEIGHT + 2.0 * size::LABEL_GAP;
             let table_height = (ui.available_height() - below).max(80.0).min(table_box_height());
             let width = ui.available_width();
             let (rect, _) = ui.allocate_exact_size(egui::vec2(width, table_height), Sense::hover());
             self.explorer.table_rect = rect;
-            let radius = egui::CornerRadius::same(size::RADIUS);
-            ui.painter().rect_filled(rect, radius, p.panel);
+            let radius = egui::CornerRadius::ZERO;
+            ui.painter().rect_filled(rect, radius, p.sheet);
             let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(rect.shrink(1.0)));
             inside.set_clip_rect(rect.shrink(1.0));
             let pivoted = self.explorer.pivot;
@@ -1254,7 +1254,7 @@ impl App {
             // the row names, below the header).
             if self.projects.runs().is_empty() {
                 let cells = egui::Rect::from_min_max(rect.min + self.explorer.names, rect.max);
-                crate::plots::centred_hint(ui.painter(), cells, EMPTY_TABLE_HINT, p.text_3, size::PAD);
+                crate::plots::centred_hint(ui.painter(), cells, EMPTY_TABLE_HINT, p.pencil, size::INSET);
             }
             ui.painter().rect_stroke(rect, radius, egui::Stroke::new(1.0, p.rule), egui::StrokeKind::Inside);
             // The buttons at the panel's end; the info box between the table
@@ -1263,7 +1263,7 @@ impl App {
                 let fitting = self.fitting();
                 let k = self.projects.selected.len();
                 ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = size::GROUP;
+                    ui.spacing_mut().item_spacing.x = size::LABEL_GAP;
                     if widgets::push_button(ui, &p, !fitting && k == 1, "Load settings")
                         .on_hover_text("Set the sidebar to the selected run's settings (or double-click the run)")
                         .clicked()
@@ -1417,14 +1417,14 @@ impl App {
                 widgets::mark_copied(ui.ctx(), &copy);
             }
         }
-        ui.add_space(size::GAP - size::GROUP);
+        ui.add_space(size::CONTROL_GAP - size::LABEL_GAP);
         let height = ui.available_height().max(80.0);
         let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), height), Sense::hover());
         self.explorer.table_rect = rect;
-        let radius = egui::CornerRadius::same(size::RADIUS);
-        ui.painter().rect_filled(rect, radius, p.panel);
+        let radius = egui::CornerRadius::ZERO;
+        ui.painter().rect_filled(rect, radius, p.sheet);
         if table.len() == 0 {
-            crate::plots::centred_hint(ui.painter(), rect, table.hint, p.text_3, size::PAD);
+            crate::plots::centred_hint(ui.painter(), rect, table.hint, p.pencil, size::INSET);
         } else {
             let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(rect.shrink(1.0)));
             inside.set_clip_rect(rect.shrink(1.0));
@@ -1559,21 +1559,21 @@ impl App {
         let over = !response.dragged() && response.hover_pos().is_some_and(|q| q.x >= button.left());
         let open = self.explorer.popup.as_ref().is_some_and(|popup| popup.column == column);
         if over || open {
-            ui.painter().rect_filled(button, egui::CornerRadius::same(size::RADIUS), p.field_hover);
+            ui.painter().rect_filled(button, egui::CornerRadius::same(size::CONTROL_RADIUS), p.raised);
             self.explorer.shaded = Some((column, button));
         }
         ui.painter().text(
-            rect.left_center() + egui::vec2(size::GAP, 0.0),
+            rect.left_center() + egui::vec2(size::CELL_PADDING, 0.0),
             egui::Align2::LEFT_CENTER,
             col.name,
             egui::FontId::proportional(crate::theme::typeface::BASE),
-            p.text_3,
+            p.pencil,
         );
         let glyph = if filtered { Glyph::Filter } else { Glyph::ChevronDown };
-        glyph.paint(ui.painter(), egui::pos2(glyph_x, rect.center().y), size::GLYPH, if filtered || over || open { p.text } else { p.text_3 });
+        glyph.paint(ui.painter(), egui::pos2(glyph_x, rect.center().y), size::GLYPH, if filtered || over || open { p.ink } else { p.pencil });
         if self.explorer.sort.0 == column {
             let arrow = if self.explorer.sort.1 { Glyph::SortUp } else { Glyph::SortDown };
-            arrow.paint(ui.painter(), egui::pos2(rect.right() - ARROW_INSET, rect.center().y), size::GLYPH, p.text_2);
+            arrow.paint(ui.painter(), egui::pos2(rect.right() - ARROW_INSET, rect.center().y), size::GLYPH, p.pencil);
         }
         let response = if col.tooltip.is_empty() { response } else { response.on_hover_text(col.tooltip) };
         if response.clicked() {
@@ -1633,7 +1633,7 @@ impl App {
             self.explorer.closed_by_press = None;
         }
         let text = egui::FontId::proportional(crate::theme::typeface::BASE);
-        let mono = egui::FontId::monospace(crate::theme::typeface::BASE);
+        let mono = egui::FontId::proportional(crate::theme::typeface::BASE);
         let measure = |s: &str, font: &egui::FontId| crate::fonts::layout_width(ui, s, font);
         let header_width = |c: usize| crate::fonts::layout_width(ui, COLUMNS[c].name, &text) + HEADER_EXTRA;
         let scale = ui.ctx().pixels_per_point().to_bits();
@@ -1695,10 +1695,10 @@ impl App {
         let content = xy(runs.end(), settings.end());
         let mut bars = [false; 2];
         for _ in 0..2 {
-            bars[0] = content.x > body.width() - if bars[1] { size::SCROLL_TRACK } else { 0.0 };
-            bars[1] = content.y > body.height() - if bars[0] { size::SCROLL_TRACK } else { 0.0 };
+            bars[0] = content.x > body.width() - if bars[1] { size::SCROLL_BAR } else { 0.0 };
+            bars[1] = content.y > body.height() - if bars[0] { size::SCROLL_BAR } else { 0.0 };
         }
-        let tracks = egui::vec2(if bars[1] { size::SCROLL_TRACK } else { 0.0 }, if bars[0] { size::SCROLL_TRACK } else { 0.0 });
+        let tracks = egui::vec2(if bars[1] { size::SCROLL_BAR } else { 0.0 }, if bars[0] { size::SCROLL_BAR } else { 0.0 });
         let viewport = egui::Rect::from_min_max(body.min, (body.max - tracks).max(body.min));
         let page = (viewport.height() / ROW_HEIGHT).floor().max(1.0) as usize;
         let reveal = self.table_keys(ui, order, pivoted, if pivoted { 1 } else { page }).or_else(|| self.take_reveal(order));
@@ -1749,7 +1749,7 @@ impl App {
         }
         // A selected run in the selection grey, the one under the pointer
         // in the hover grey of a field.
-        let (selection, hover) = (p.select, p.field_hover);
+        let (selection, hover) = (p.selected, p.raised);
         // How far the cells are scrolled as they are drawn.
         let mut drawn = egui::Vec2::ZERO;
         let mut cells_ui = ui.new_child(egui::UiBuilder::new().max_rect(viewport));
@@ -1795,14 +1795,14 @@ impl App {
                         let stand_in = if k == 0 { indent } else { 0.0 };
                         (rect.left_center() + egui::vec2(CELL_EXTRA / 2.0 + stand_in, 0.0), egui::Align2::LEFT_CENTER)
                     };
-                    ui.painter().text(at, align, value, font, p.text);
+                    ui.painter().text(at, align, value, font, p.ink);
                     // A search's row opens and closes at its first cell.
                     if let (false, 0, RowKind::Search { open }, Some(search)) = (pivoted, k, kinds[i], id.search()) {
                         let centre = egui::pos2(rect.left() + CELL_EXTRA / 2.0 + size::GLYPH / 2.0, rect.center().y);
-                        let hit = egui::Rect::from_center_size(centre, egui::vec2(size::GLYPH + size::TIGHT, ROW_HEIGHT));
+                        let hit = egui::Rect::from_center_size(centre, egui::vec2(size::GLYPH + size::CONTROL_GAP, ROW_HEIGHT));
                         let chevron = ui.interact(hit, grid.with(("open_search", search)), Sense::click());
                         let glyph = if open { Glyph::ChevronDown } else { Glyph::ChevronRight };
-                        glyph.paint(ui.painter(), centre, size::GLYPH, if chevron.hovered() { p.text } else { p.text_2 });
+                        glyph.paint(ui.painter(), centre, size::GLYPH, if chevron.hovered() { p.ink } else { p.pencil });
                         let chevron = chevron.on_hover_text(if open { "Hide the runs of this search" } else { "Show the runs of this search" });
                         if chevron.clicked() {
                             toggle = Some((search, !open));
@@ -1857,8 +1857,8 @@ impl App {
         }
         // The scroll bars at the box's edges, beside and below the cells.
         let bar_tracks = [
-            egui::Rect::from_min_max(egui::pos2(body.left(), full.bottom() - size::SCROLL_TRACK), egui::pos2(viewport.right(), full.bottom())),
-            egui::Rect::from_min_max(egui::pos2(full.right() - size::SCROLL_TRACK, body.top()), egui::pos2(full.right(), viewport.bottom())),
+            egui::Rect::from_min_max(egui::pos2(body.left(), full.bottom() - size::SCROLL_BAR), egui::pos2(viewport.right(), full.bottom())),
+            egui::Rect::from_min_max(egui::pos2(full.right() - size::SCROLL_BAR, body.top()), egui::pos2(full.right(), viewport.bottom())),
         ];
         for (axis, sideways) in [(0, true), (1, false)] {
             if !bars[axis] {
@@ -1983,16 +1983,16 @@ impl App {
         let small = |text: &str, color| RichText::new(text).size(crate::theme::typeface::MICRO).color(color);
         ui.scope(|ui| {
             ui.set_width(ui.available_width());
-            ui.spacing_mut().item_spacing.y = size::TIGHT;
+            ui.spacing_mut().item_spacing.y = size::CONTROL_GAP;
             if let Some((name, description)) = &airfoil {
-                ui.add(egui::Label::new(RichText::new(name).color(p.text)).truncate());
+                ui.add(egui::Label::new(RichText::new(name).color(p.ink)).truncate());
                 if let Some(description) = description {
-                    ui.add(egui::Label::new(small(description, p.text_3)).wrap());
+                    ui.add(egui::Label::new(small(description, p.pencil)).wrap());
                 }
-                ui.add_space(size::GROUP - size::TIGHT);
+                ui.add_space(size::LABEL_GAP - size::CONTROL_GAP);
             }
             if let Some(note) = &note {
-                ui.add(egui::Label::new(small(note, p.text_3)).wrap());
+                ui.add(egui::Label::new(small(note, p.pencil)).wrap());
             }
             widgets::readout_list(ui, &p, &pairs);
         })
@@ -2143,7 +2143,7 @@ impl App {
         let column = popup.column;
         // Under the section's left edge, or right-aligned to its right edge
         // (as far as it shows) where it would pass the window's edge.
-        let width = POPUP_CONTENT_WIDTH.max(size::POPUP_MIN_WIDTH - 2.0 * size::PAD) + 2.0 * size::PAD;
+        let width = POPUP_CONTENT_WIDTH.max(size::POPUP_MIN_WIDTH - 2.0 * size::INSET) + 2.0 * size::INSET;
         let screen = ctx.content_rect();
         let anchor = popup.anchor;
         let x = if anchor.left() + width > screen.right() { anchor.right().min(screen.right()) - width } else { anchor.left() };
@@ -2152,14 +2152,15 @@ impl App {
         let mut close = false;
         let area = egui::Area::new(egui::Id::unique("column_popup")).order(egui::Order::Foreground).fixed_pos(position).show(ctx, |ui| {
             let frame = egui::Frame::new()
-                .fill(p.field)
-                .stroke(egui::Stroke::new(1.0, p.rule_strong))
-                .corner_radius(egui::CornerRadius::same(size::RADIUS))
-                .inner_margin(egui::Margin::same(size::PAD as i8));
+                .fill(p.sheet)
+                .stroke(egui::Stroke::new(1.0, p.rule))
+                .corner_radius(egui::CornerRadius::same(size::MENU_RADIUS))
+                .shadow(egui::Shadow { offset: [0, 2], blur: 8, spread: 0, color: p.popup_shadow })
+                .inner_margin(egui::Margin::same(size::INSET as i8));
             frame.show(ui, |ui| {
-                ui.set_width(POPUP_CONTENT_WIDTH.max(size::POPUP_MIN_WIDTH - 2.0 * size::PAD));
-                ui.spacing_mut().item_spacing.y = size::GAP;
-                let half = (POPUP_CONTENT_WIDTH - size::GAP) / 2.0;
+                ui.set_width(POPUP_CONTENT_WIDTH.max(size::POPUP_MIN_WIDTH - 2.0 * size::INSET));
+                ui.spacing_mut().item_spacing.y = size::CONTROL_GAP;
+                let half = (POPUP_CONTENT_WIDTH - size::CONTROL_GAP) / 2.0;
                 caption(ui, &p, COLUMNS[column].name);
                 ui.horizontal(|ui| {
                     for (text, ascending) in [("Sort ascending", true), ("Sort descending", false)] {
@@ -2234,8 +2235,8 @@ impl App {
                 // The values in a framed list, at most ten rows tall.
                 let rows = values.len().clamp(1, 10) as f32;
                 let (list, _) = ui.allocate_exact_size(egui::vec2(POPUP_CONTENT_WIDTH, rows * POPUP_ROW + 4.0), egui::Sense::hover());
-                let radius = egui::CornerRadius::same(size::RADIUS);
-                ui.painter().rect(list, radius, p.panel, egui::Stroke::new(1.0, p.rule), egui::StrokeKind::Inside);
+                let radius = egui::CornerRadius::same(size::CONTROL_RADIUS);
+                ui.painter().rect(list, radius, p.field, egui::Stroke::new(1.0, p.rule), egui::StrokeKind::Inside);
                 let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(list.shrink(2.0)));
                 crate::theme::scroll_handles(&mut inside, &p);
                 egui::ScrollArea::vertical().auto_shrink([false, false]).show(&mut inside, |ui| {
@@ -2243,12 +2244,12 @@ impl App {
                     for v in &values {
                         let mut checked = !shown_excluded.contains(&v.1);
                         let text = if v.1.is_empty() { "Not used" } else { v.1.as_str() };
-                        let color = if ruled_out.contains(&v.1) { p.text_3 } else { p.text };
+                        let color = if ruled_out.contains(&v.1) { p.pencil } else { p.ink };
                         let (row, hover) = ui.allocate_exact_size(egui::vec2(ui.available_width(), POPUP_ROW), egui::Sense::hover());
                         if hover.hovered() {
-                            ui.painter().rect_filled(row, 0.0, p.field_hover);
+                            ui.painter().rect_filled(row, 0.0, p.raised);
                         }
-                        let mut cell = ui.new_child(egui::UiBuilder::new().max_rect(row.shrink2(egui::vec2(size::TIGHT, 0.0))).layout(Layout::left_to_right(Align::Center)));
+                        let mut cell = ui.new_child(egui::UiBuilder::new().max_rect(row.shrink2(egui::vec2(size::CONTROL_GAP, 0.0))).layout(Layout::left_to_right(Align::Center)));
                         if widgets::checkbox(&mut cell, &p, &mut checked, RichText::new(text).color(color)).clicked() {
                             keep(popup, false);
                             if checked {

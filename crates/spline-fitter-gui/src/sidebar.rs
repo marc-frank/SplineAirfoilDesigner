@@ -23,10 +23,10 @@ const SECTION_MARGIN: egui::Margin = egui::Margin { left: 12, right: 12, top: 10
 /// A section of the sidebar: caption, content, bottom rule.
 fn section(ui: &mut Ui, p: &Palette, title: &str, content: impl FnOnce(&mut Ui)) {
     egui::Frame::new().inner_margin(SECTION_MARGIN).show(ui, |ui| {
-        ui.spacing_mut().item_spacing.y = size::GAP;
+        ui.spacing_mut().item_spacing.y = size::CONTROL_GAP;
         let caption = caption(ui, p, title);
         // The caption takes a line of its own, a group's space above the content.
-        ui.add_space(size::CAPTION_LINE - caption.rect.height() + size::GROUP - size::GAP);
+        ui.add_space(typeface::BASE_LINE - caption.rect.height() + size::LABEL_GAP - size::CONTROL_GAP);
         content(ui);
     });
     widgets::rule(ui, p);
@@ -34,7 +34,7 @@ fn section(ui: &mut Ui, p: &Palette, title: &str, content: impl FnOnce(&mut Ui))
 
 /// The field width beside a form label.
 fn field_width(ui: &Ui) -> f32 {
-    (ui.available_width() - size::LABEL_WIDTH - size::GROUP).max(size::FIELD_MIN_WIDTH)
+    (ui.available_width() - size::LABEL_WIDTH - size::LABEL_GAP).max(size::FIELD_MIN_WIDTH)
 }
 
 /// Where the junctions of `sections` sections sit on a corner of the
@@ -96,13 +96,13 @@ junctions; a corner without a junction on it is fitted like the rest
 of its side. Per junction in the run table says what each run had.
 Off: every junction has the Continuity set.";
     widgets::check_row(ui, p, "Corners", true, |ui| {
-        ui.spacing_mut().item_spacing.x = size::GROUP;
+        ui.spacing_mut().item_spacing.x = size::LABEL_GAP;
         widgets::checkbox(ui, p, &mut s.corners, "Join with G0").on_hover_text(tip);
         if !found.is_empty() {
             // A long list is cut short; the hover text has all of it.
             let hover = format!("{found}
 {found_tip}");
-            ui.add(egui::Label::new(RichText::new(found).color(p.text_2)).truncate()).on_hover_text(hover);
+            ui.add(egui::Label::new(RichText::new(found).color(p.pencil)).truncate()).on_hover_text(hover);
         }
     });
 }
@@ -110,10 +110,10 @@ Off: every junction has the Continuity set.";
 /// An integer spin box with its sweep toggle and end box.
 fn sweep_field(ui: &mut Ui, p: &Palette, id: &str, sweep: &mut IntSweep, width: f32, tooltip: &str) {
     ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = size::TIGHT;
-        let toggle_w = size::CONTROL_HEIGHT + size::TIGHT;
+        ui.spacing_mut().item_spacing.x = size::CONTROL_GAP;
+        let toggle_w = size::CONTROL_HEIGHT + size::CONTROL_GAP;
         let boxes = if sweep.active { 2.0 } else { 1.0 };
-        let each = ((width - toggle_w - (boxes - 1.0) * size::TIGHT) / boxes).max(48.0);
+        let each = ((width - toggle_w - (boxes - 1.0) * size::CONTROL_GAP) / boxes).max(48.0);
         let v = &mut sweep.value;
         widgets::int_field(ui, p, (id, "value"), &mut v.value, (v.min, v.max), Field::new(each, tooltip), IntOptions::default());
         let mut active = sweep.active;
@@ -130,18 +130,20 @@ fn sweep_field(ui: &mut Ui, p: &Palette, id: &str, sweep: &mut IntSweep, width: 
 impl App {
     pub fn sidebar(&mut self, ui: &mut Ui) {
         let p = self.palette.clone();
-        let frame = egui::Frame::new().fill(p.panel);
+        let frame = egui::Frame::new().fill(p.frame);
         let mut panel = egui::Panel::left("sidebar")
             .resizable(true)
             .default_size(self.store.float("panels/sidebar_width", f64::from(size::SIDEBAR_WIDTH + size::SPLITTER)) as f32)
-            .min_size(size::SIDEBAR_MIN_WIDTH)
+            // Room for the settings grid as B612 lays it out.
+            .min_size(crate::theme::SettingsGrid::measure(ui.ctx()).sidebar_min())
+            .max_size(size::SIDEBAR_MAX_WIDTH)
             .frame(frame);
         if std::mem::take(&mut self.reset_sidebar) {
             panel = panel.exact_size(size::SIDEBAR_WIDTH + size::SPLITTER);
         }
         let shown = panel.show(ui, |ui| {
             let bar = egui::Panel::bottom("run_bar")
-                .frame(egui::Frame::new().fill(p.window).inner_margin(egui::Margin::same(12)))
+                .frame(egui::Frame::new().fill(p.frame).inner_margin(egui::Margin::same(size::INSET as i8)))
                 .show(ui, |ui| self.run_bar(ui));
             let top = bar.response.rect;
             ui.painter().hline(top.x_range(), top.top(), egui::Stroke::new(1.0, p.rule));
@@ -174,7 +176,7 @@ impl App {
         egui::Panel::left("sidebar_rail")
             .resizable(false)
             .exact_size(size::CONTROL_HEIGHT + 8.0)
-            .frame(egui::Frame::new().fill(p.panel).inner_margin(egui::Margin { left: 4, right: 4, top: 10, bottom: 12 }))
+            .frame(egui::Frame::new().fill(p.frame).inner_margin(egui::Margin { left: 4, right: 4, top: 10, bottom: 12 }))
             .show(ui, |ui| {
                 if widgets::flat_icon_button(ui, &p, Glyph::ChevronRight, "Show the sidebar (Ctrl+B)").clicked() {
                     self.set_sidebar_visible(true);
@@ -190,7 +192,7 @@ impl App {
         let top = ui.max_rect();
         let line = egui::Rect::from_min_size(
             egui::pos2(top.right() - SECTION_MARGIN.right as f32 - size::CONTROL_HEIGHT, top.top() + SECTION_MARGIN.top as f32),
-            egui::vec2(size::CONTROL_HEIGHT, size::CAPTION_LINE),
+            egui::vec2(size::CONTROL_HEIGHT, typeface::BASE_LINE),
         );
         let button = egui::Rect::from_center_size(line.center(), egui::vec2(size::CONTROL_HEIGHT, size::CONTROL_HEIGHT));
         let mut place = ui.new_child(egui::UiBuilder::new().max_rect(button));
@@ -213,7 +215,7 @@ impl App {
                     ui.set_width(ui.available_width() - 80.0);
                     ui.spacing_mut().item_spacing.y = 0.0;
                     let r = ui.add(
-                        egui::Label::new(RichText::new(name).font(crate::fonts::bold_id(typeface::BASE)).color(p.text)).truncate(),
+                        egui::Label::new(RichText::new(name).font(crate::fonts::bold_id(typeface::BASE)).color(p.ink)).truncate(),
                     );
                     let m = muted(ui, &p, detail);
                     if !tip.is_empty() {
@@ -299,7 +301,7 @@ impl App {
                 let tolerance_label = s.tolerance_metric.name();
                 form_row(ui, &p, tolerance_label, view.tolerance_mode, "", |ui| {
                     ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = size::GAP;
+                        ui.spacing_mut().item_spacing.x = size::CONTROL_GAP;
                         let auto_w = widgets::checkbox_width(ui, "Auto");
                         ui.add_enabled_ui(view.tolerance_mode && !s.auto_tolerance, |ui| {
                             widgets::scientific_field(
@@ -309,7 +311,7 @@ impl App {
                                 &mut s.tolerance,
                                 (1e-9, f64::INFINITY),
                                 1e-6,
-                                Field::new(width - auto_w - size::GAP, tolerance_tip),
+                                Field::new(width - auto_w - size::CONTROL_GAP, tolerance_tip),
                             );
                         });
                         ui.add_enabled_ui(view.tolerance_mode, |ui| {
@@ -414,12 +416,12 @@ impl App {
         let (badge, badge_tip) = self.baseline.badge(&self.settings);
         let fitting = self.fitting();
         egui::Frame::new().inner_margin(SECTION_MARGIN).show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = size::GAP;
+            ui.spacing_mut().item_spacing.y = size::CONTROL_GAP;
             widgets::collapsible_header(ui, &p, "Advanced", &mut self.advanced_open, &badge, &badge_tip);
             if !self.advanced_open {
                 return;
             }
-            ui.add_space(size::GROUP - size::GAP);
+            ui.add_space(size::LABEL_GAP - size::CONTROL_GAP);
             ui.add_enabled_ui(!fitting, |ui| {
                 let s = &mut self.settings;
                 let view = s.view(false);
@@ -439,10 +441,10 @@ impl App {
                         ui.add_enabled_ui(view.smoothing_enabled, |ui| {
                             ui.vertical(|ui| {
                                 ui.horizontal(|ui| {
-                                    ui.spacing_mut().item_spacing.x = size::TIGHT;
+                                    ui.spacing_mut().item_spacing.x = size::CONTROL_GAP;
                                     let sm = &mut s.smoothing;
                                     let boxes = if sm.active { 2.0 } else { 1.0 };
-                                    let each = ((width - size::CONTROL_HEIGHT - size::TIGHT * boxes) / boxes).max(56.0);
+                                    let each = ((width - size::CONTROL_HEIGHT - size::CONTROL_GAP * boxes) / boxes).max(56.0);
                                     widgets::scientific_field(ui, &p, "smoothing", &mut sm.value, (0.0, f64::INFINITY), 1e-3, Field::new(each, "Bending energy weight for VarPro LM (0 turns it off; default 0.001)."));
                                     let mut active = sm.active;
                                     if widgets::sweep_toggle(ui, &p, &mut active, true) {
@@ -454,7 +456,7 @@ impl App {
                                 });
                                 if s.smoothing.active {
                                     ui.horizontal(|ui| {
-                                        ui.label(RichText::new("Step").color(p.text_2));
+                                        ui.label(RichText::new("Step").color(p.pencil));
                                         let sm = &mut s.smoothing;
                                         let min = sm.single_step / 1000.0;
                                         widgets::scientific_field(ui, &p, "smoothing_step", &mut sm.step, (min, f64::INFINITY), 1e-3, Field::new((width - 40.0).max(60.0), "Distance between the swept values"));
@@ -491,16 +493,17 @@ impl App {
     fn run_bar(&mut self, ui: &mut Ui) {
         // As wide as the bar, whatever the result above it rounds to.
         let width = ui.available_width();
+        let p = self.palette.clone();
         if let Some(fit) = self.fit.clone().filter(|_| !self.fitting()) {
             self.result_box(ui, &fit);
-            ui.add_space(size::PAD - ui.spacing().item_spacing.y);
+            ui.add_space(size::INSET - ui.spacing().item_spacing.y);
         }
         if self.fitting() {
             // Cancel takes the Fit button's place.
             if ui.add_sized([width, size::CONTROL_HEIGHT], egui::Button::new("Cancel")).on_hover_text("Stop the fit (Esc)").clicked() {
                 self.on_cancel();
             }
-        } else if widgets::primary_button(ui, "Fit spline", width).on_hover_text("Fit the spline (Ctrl+Enter)").clicked() {
+        } else if widgets::primary_button(ui, &p, "Fit spline", width).on_hover_text("Fit the spline (Ctrl+Enter)").clicked() {
             self.on_fit();
         }
     }
@@ -518,9 +521,9 @@ impl App {
         // A tolerance the fit missed shows in the status colour: the search
         // stopped short, and the readout says so at a glance.
         let (error_color, error_tip) = match fit.report.as_ref().and_then(|r| r.tolerance.filter(|t| *t > 0.0).map(|t| (r, t))) {
-            Some((r, t)) if r.within_tolerance() == Some(false) => (p.warn, format!("Above the tolerance {}", number(t, ".2e"))),
-            Some((_, t)) => (p.text, format!("Within the tolerance {}", number(t, ".2e"))),
-            None => (p.text, String::new()),
+            Some((r, t)) if r.within_tolerance() == Some(false) => (p.alert, format!("Above the tolerance {}", number(t, ".2e"))),
+            Some((_, t)) => (p.ink, format!("Within the tolerance {}", number(t, ".2e"))),
+            None => (p.ink, String::new()),
         };
         let counts = fit.section_counts();
         let count_text = count_text(&counts);
@@ -530,30 +533,30 @@ impl App {
             String::new()
         };
         // Three readouts in equal columns, a caption above each value.
-        let column = (width - 2.0 * size::GROUP) / 3.0;
+        let column = (width - 2.0 * size::LABEL_GAP) / 3.0;
         ui.horizontal_top(|ui| {
-            ui.spacing_mut().item_spacing.x = size::GROUP;
+            ui.spacing_mut().item_spacing.x = size::LABEL_GAP;
             let readouts = [
                 (error_caption, error_value, error_tip, error_color),
-                ("Control points", count_text, count_tip, p.text),
-                ("Time", format_duration(fit.elapsed_seconds), String::new(), p.text),
+                ("Control points", count_text, count_tip, p.ink),
+                ("Time", format_duration(fit.elapsed_seconds), String::new(), p.ink),
             ];
             for (caption, value, tip, color) in readouts {
                 ui.allocate_ui_with_layout(egui::vec2(column, 0.0), Layout::top_down(Align::Min), |ui| {
                     ui.set_width(column);
                     ui.spacing_mut().item_spacing.y = 0.0;
                     muted(ui, &p, caption);
-                    let r = ui.label(RichText::new(value).monospace().size(typeface::READING).color(color));
-                    ui.add_space((size::READOUT_LINE - r.rect.height()).max(0.0));
+                    let r = ui.label(RichText::new(value).size(typeface::READING).color(color));
+                    ui.add_space((typeface::READING_LINE - r.rect.height()).max(0.0));
                     if !tip.is_empty() {
                         r.on_hover_text(tip);
                     }
                 });
             }
         });
-        ui.add_space(size::PAD - ui.spacing().item_spacing.y);
+        ui.add_space(size::INSET - ui.spacing().item_spacing.y);
         // The exports share the row in equal widths.
-        let each = (width - 2.0 * size::GAP) / 3.0;
+        let each = (width - 2.0 * size::CONTROL_GAP) / 3.0;
         ui.horizontal(|ui| {
             let exports: [Export; 3] = [
                 ("Save .dat", "Save fitted airfoil coordinates (.dat)", App::on_save_airfoil),

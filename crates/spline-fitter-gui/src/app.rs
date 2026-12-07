@@ -50,7 +50,7 @@ pub struct App {
     pub temperature: i32,
     pub scroll_ms: u64,
     pub zoom_ms: u64,
-    applied: Option<(bool, i32, u64)>,
+    applied: Option<(ThemeMode, i32, u64)>,
     pub store: Store,
     pub settings: Settings,
     /// The settings as of the end of the previous frame.
@@ -305,23 +305,24 @@ impl App {
         crate::chime::error();
     }
 
-    /// The decimal point, theme and motion settings in effect.
+    /// The theme and motion settings in effect, before anything is drawn.
+    /// Both of egui's styles, light and dark, are built from the palettes
+    /// up front, so a switch of the mode (by the user or by the system)
+    /// only picks the other one and never draws a frame of the wrong
+    /// widgets; the palette for painting is read from the mode egui shows.
     fn apply_theme(&mut self, ctx: &egui::Context) {
-        let dark = match self.theme_mode {
-            ThemeMode::Light => false,
-            ThemeMode::Dark => true,
-            ThemeMode::System => ctx.system_theme().is_none_or(|t| t == egui::Theme::Dark),
-        };
-        let key = (dark, self.temperature, self.scroll_ms);
-        if self.applied == Some(key) {
-            return;
+        let key = (self.theme_mode, self.temperature, self.scroll_ms);
+        if self.applied != Some(key) {
+            self.applied = Some(key);
+            theme::install(ctx, self.temperature);
+            let seconds = self.scroll_ms as f32 / 1000.0;
+            ctx.all_styles_mut(|s| s.scroll_animation.duration = egui::Rangef::new(seconds * 0.3, seconds));
+            ctx.set_theme(self.theme_mode.preference());
         }
-        self.applied = Some(key);
-        self.palette = Palette::new(dark, self.temperature);
-        theme::apply(ctx, &self.palette);
-        let seconds = self.scroll_ms as f32 / 1000.0;
-        ctx.all_styles_mut(|s| s.scroll_animation.duration = egui::Rangef::new(seconds * 0.3, seconds));
-        ctx.set_theme(if dark { egui::Theme::Dark } else { egui::Theme::Light });
+        let dark = ctx.theme() == egui::Theme::Dark;
+        if self.palette.dark != dark || self.palette != Palette::new(dark, self.temperature) {
+            self.palette = Palette::new(dark, self.temperature);
+        }
     }
 
     pub fn set_theme(&mut self, mode: Option<ThemeMode>, temperature: Option<i32>) {
@@ -577,7 +578,7 @@ impl App {
         let bar = egui::style::StyleModifier::new(|style| {
             egui::containers::menu::menu_style(style);
             style.spacing.button_padding = egui::vec2(10.0, 4.0);
-            style.spacing.item_spacing.x = size::GAP;
+            style.spacing.item_spacing.x = size::CONTROL_GAP;
         });
         // Menus on the field grey, 4 px above and below their items.
         let field = self.palette.field;
@@ -592,7 +593,7 @@ impl App {
         let p = self.palette.clone();
         let mut titles = Vec::new();
         egui::MenuBar::new().style(bar).config(egui::containers::menu::MenuConfig::new().style(items)).ui(ui, |ui| {
-            ui.add_space(size::GAP);
+            ui.add_space(size::CONTROL_GAP);
             titles.push(bar_menu(ui, "&File", |ui| {
                 let has_project = self.projects.file.is_some();
                 let entries = [
@@ -752,12 +753,12 @@ impl App {
             // for a newer release. A newer release that is known is
             // offered left of it.
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.add_space(size::GAP);
+                ui.add_space(size::CONTROL_GAP);
                 let this = format!("v{}", spline_fitter::VERSION);
                 let name = format!("{} {}", spline_fitter::APP_NAME, spline_fitter::VERSION);
                 // In the browser the page is the release: nothing to check.
                 #[cfg(target_arch = "wasm32")]
-                ui.label(RichText::new(this).color(p.text_3)).on_hover_text(name);
+                ui.label(RichText::new(this).color(p.pencil)).on_hover_text(name);
                 #[cfg(not(target_arch = "wasm32"))]
                 {
                     let latest = self.updates.latest.as_ref().map(|release| release.version.clone());
@@ -765,7 +766,7 @@ impl App {
                         Some(version) => format!("{name}. {version} is available. Click to check again."),
                         None => format!("{name}. Click to check for a newer release."),
                     };
-                    if ui.add(egui::Button::new(RichText::new(this).color(p.text_3))).on_hover_text(tip).clicked() {
+                    if ui.add(egui::Button::new(RichText::new(this).color(p.pencil))).on_hover_text(tip).clicked() {
                         self.check_for_updates(ui.ctx());
                     }
                     if let Some(version) = latest {
@@ -814,8 +815,8 @@ impl App {
     fn status_bar(&mut self, ui: &mut Ui) {
         let p = &self.palette;
         let margin = egui::Margin { left: 8, right: 8, top: 2, bottom: 3 };
-        egui::Panel::bottom("status").frame(egui::Frame::new().fill(p.window).inner_margin(margin)).show(ui, |ui| {
-            let color = if self.status_failed { p.error } else { p.text_2 };
+        egui::Panel::bottom("status").exact_size(size::STATUS_HEIGHT).frame(egui::Frame::new().fill(p.frame).inner_margin(margin)).show(ui, |ui| {
+            let color = if self.status_failed { p.alert } else { p.pencil };
             ui.label(RichText::new(&self.status).color(color));
             // The size grip in the window's corner (none when maximized).
             if !ui.input(|i| i.viewport().maximized.unwrap_or(false)) {
@@ -834,14 +835,14 @@ impl App {
 
     fn central(&mut self, ui: &mut Ui) {
         let p = self.palette.clone();
-        let frame = egui::Frame::new().fill(p.window).inner_margin(egui::Margin::same(8));
+        let frame = egui::Frame::new().fill(p.frame).inner_margin(egui::Margin::same(8));
         egui::CentralPanel::default().frame(frame).show(ui, |ui| {
             // Toolbar, main plot and the bottom plots a gap apart; the plots
             // share the height 3 : 2.
-            ui.spacing_mut().item_spacing = egui::vec2(size::GAP, size::GAP);
+            ui.spacing_mut().item_spacing = egui::vec2(size::CONTROL_GAP, size::CONTROL_GAP);
             self.plot_toolbar(ui);
             let total = ui.available_height();
-            let main_height = (total - size::GAP) * 0.6;
+            let main_height = (total - size::CONTROL_GAP) * 0.6;
             // The tolerance line follows the sidebar: shown as soon as the
             // goal is a largest deviation, drawn from the data, not the fit.
             let s = &self.settings;
@@ -849,18 +850,18 @@ impl App {
             self.main_plot.set_tolerance(Some(s.tolerance).filter(|t| goal && t.is_finite() && *t > 0.0));
             ui.allocate_ui(egui::vec2(ui.available_width(), main_height), |ui| self.main_plot.show(ui, &p, self.zoom_ms));
             let rest = ui.available_height();
-            let wide = ui.available_width() >= 2.0 * 440.0 + size::GROUP;
+            let wide = ui.available_width() >= 2.0 * 440.0 + size::LABEL_GAP;
             // The bottom plots are a group's space apart.
-            let between = size::GROUP - size::GAP;
+            let between = size::LABEL_GAP - size::CONTROL_GAP;
             if wide {
-                let half = (ui.available_width() - size::GROUP) / 2.0;
+                let half = (ui.available_width() - size::LABEL_GAP) / 2.0;
                 ui.horizontal(|ui| {
                     ui.allocate_ui(egui::vec2(half, rest), |ui| self.loss_block(ui));
                     ui.add_space(between);
                     ui.allocate_ui(egui::vec2(half, rest), |ui| self.comparison_block(ui));
                 });
             } else {
-                let half = (rest - size::GROUP) / 2.0;
+                let half = (rest - size::LABEL_GAP) / 2.0;
                 ui.allocate_ui(egui::vec2(ui.available_width(), half), |ui| self.loss_block(ui));
                 ui.add_space(between);
                 ui.allocate_ui(egui::vec2(ui.available_width(), half), |ui| self.comparison_block(ui));
@@ -873,7 +874,7 @@ impl App {
         // The live preview setting at the right of the display toggles, or
         // under them when the plot is too narrow for both.
         let font = egui::FontId::proportional(crate::theme::typeface::BASE);
-        let live_width = crate::fonts::layout_width(ui, "Live preview", &font) + size::GAP + widgets::combo_width(ui, &LiveMode::LABELS);
+        let live_width = crate::fonts::layout_width(ui, "Live preview", &font) + size::CONTROL_GAP + widgets::combo_width(ui, &LiveMode::LABELS);
         let mut wraps = false;
         // The toggles in the order of what they show: the curve and what
         // makes it, then what is measured on it. As many to a row as fit.
@@ -881,24 +882,24 @@ impl App {
         let mut used = 0.0;
         for toggle in PlotToggle::ALL {
             let width = toggle.width(ui);
-            if used > 0.0 && used + size::GAP + width > ui.available_width() {
+            if used > 0.0 && used + size::CONTROL_GAP + width > ui.available_width() {
                 rows.push(vec![]);
                 used = 0.0;
             }
-            used += if used > 0.0 { size::GAP } else { 0.0 } + width;
+            used += if used > 0.0 { size::CONTROL_GAP } else { 0.0 } + width;
             rows.last_mut().unwrap().push(toggle);
         }
         let last = rows.len() - 1;
         for (i, row) in rows.into_iter().enumerate() {
             if i > 0 {
-                ui.add_space(size::GAP - ui.spacing().item_spacing.y);
+                ui.add_space(size::CONTROL_GAP - ui.spacing().item_spacing.y);
             }
             ui.horizontal(|ui| {
                 for toggle in row {
                     self.plot_toggle(ui, &p, toggle);
                 }
                 if i == last {
-                    wraps = ui.available_width() < live_width + size::GAP;
+                    wraps = ui.available_width() < live_width + size::CONTROL_GAP;
                     if !wraps {
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| self.live_preview(ui, &p, true));
                     }
@@ -906,7 +907,7 @@ impl App {
             });
         }
         if wraps {
-            ui.add_space(size::GAP - ui.spacing().item_spacing.y);
+            ui.add_space(size::CONTROL_GAP - ui.spacing().item_spacing.y);
             ui.horizontal(|ui| self.live_preview(ui, &p, false));
         }
     }
@@ -992,7 +993,7 @@ impl PlotToggle {
     }
 
     fn width(self, ui: &Ui) -> f32 {
-        widgets::tool_button_width(ui, self.text()) + if self.has_settings() { size::ARROW_BUTTON_WIDTH } else { 0.0 }
+        widgets::push_button_width(ui, self.text()) + if self.has_settings() { size::SPLIT_ARROW } else { 0.0 }
     }
 }
 
@@ -1060,12 +1061,12 @@ impl MenuLayout {
         let (rect, response) =
             ui.allocate_exact_size(egui::vec2(self.width, Self::ROW), if enabled { egui::Sense::click() } else { egui::Sense::hover() });
         if enabled && response.hovered() {
-            ui.painter().rect_filled(rect, 0.0, p.select);
+            ui.painter().rect_filled(rect, 0.0, p.selected);
         }
-        let color = if enabled { p.text } else { p.text_3 };
+        let color = if enabled { p.ink } else { p.disabled };
         let font = egui::FontId::proportional(typeface::BASE);
         if check == Some(true) {
-            crate::theme::Glyph::MenuCheck.paint(ui.painter(), egui::pos2(rect.left() + 7.0, rect.center().y + 0.5), 12.0, color);
+            crate::theme::Glyph::Check.paint(ui.painter(), egui::pos2(rect.left() + 7.0, rect.center().y + 0.5), size::CHECK_BOX, color);
         }
         paint_access_text(ui, egui::pos2(rect.left() + self.text_x, rect.center().y), text, color);
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, access_key(text).0));
@@ -1163,7 +1164,7 @@ fn bar_menu<'t>(ui: &mut Ui, title: &'t str, content: impl FnOnce(&mut Ui)) -> (
 
 /// The arrow of a submenu entry: a small triangle near the menu's edge.
 fn submenu_arrow(ui: &Ui, p: &crate::theme::Palette, rect: egui::Rect) {
-    let color = if ui.is_enabled() { p.text_2 } else { p.text_3 };
+    let color = if ui.is_enabled() { p.pencil } else { p.pencil };
     let tip = egui::pos2(rect.right() - 5.5, rect.center().y);
     let points = vec![tip + egui::vec2(-4.5, -4.5), tip + egui::vec2(-4.5, 4.5), tip];
     ui.painter().add(egui::Shape::convex_polygon(points, color, egui::Stroke::NONE));
@@ -1224,7 +1225,7 @@ impl eframe::App for App {
         }
 
         let p = self.palette.clone();
-        let menu = egui::Panel::top("menu").exact_size(size::MENU_BAR_HEIGHT).frame(egui::Frame::new().fill(p.window)).show(ui, |ui| {
+        let menu = egui::Panel::top("menu").exact_size(size::MENU_BAR_HEIGHT).frame(egui::Frame::new().fill(p.frame)).show(ui, |ui| {
             ui.spacing_mut().interact_size.y = size::MENU_BAR_HEIGHT - 1.0;
             self.menu_bar(ui)
         });

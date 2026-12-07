@@ -1,25 +1,28 @@
-//! Controls of the Loft design: form rows, segmented controls, numeric
-//! fields with step arrows, the sweep toggle, captions and headers.
+//! Controls of the Logbook design: form rows, segmented choices, number
+//! fields with step chevrons, the sweep toggle, captions and headers. Each
+//! takes its colours from the palette it is given.
 
 use eframe::egui::{self, Align, Button, CornerRadius, FontId, Key, Layout, Response, RichText, Sense, TextEdit, Ui, Vec2};
 use spline_fitter::formatting::{decimal_point, number};
 
-use crate::theme::{size, typeface, Glyph, Palette, INK, INK_HOVER, ON_INK};
+use crate::theme::{size, typeface, Glyph, Line, Palette};
 
-/// An uppercase caption naming a region.
+/// The corners of a control: things you press or type into.
+fn control_radius() -> CornerRadius {
+    CornerRadius::same(size::CONTROL_RADIUS)
+}
+
+/// A caption naming a region: its name in sentence case, Base Bold, ink.
 pub fn caption(ui: &mut Ui, p: &Palette, text: &str) -> Response {
-    let rich =
-        RichText::new(text.to_uppercase()).font(crate::fonts::bold_id(typeface::MICRO)).color(p.text_3).extra_letter_spacing(1.0);
-    let galley = egui::WidgetText::from(rich).into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, egui::TextStyle::Body);
-    // A line of a caption's height, the text at its top (as a Qt label).
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(galley.size().x, size::CAPTION_LINE), Sense::hover());
-    ui.painter().galley(rect.min, galley, p.text_3);
+    let galley = ui.painter().layout_no_wrap(text.to_string(), crate::fonts::bold_id(typeface::BASE), p.ink);
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(galley.size().x, typeface::BASE_LINE), Sense::hover());
+    ui.painter().galley(rect.min, galley, p.ink);
     response
 }
 
-/// Captions that choose a block's view, as tabs: the chosen one in the
-/// text colour, the others in the caption grey (lighter on hover); true
-/// when the choice changed.
+/// Tabs that choose a block's view: Base labels in pencil, the current one
+/// in ink over a 2-point ink underline (never bold, so the tabs never
+/// shift), ink under the pointer; true when the choice changed.
 pub fn caption_tabs(ui: &mut Ui, p: &Palette, current: &mut usize, names: &[&str]) -> bool {
     // The tabs' wider spacing stays with them, not the rest of the row.
     ui.scope(|ui| caption_tab_row(ui, p, current, names)).inner
@@ -27,24 +30,21 @@ pub fn caption_tabs(ui: &mut Ui, p: &Palette, current: &mut usize, names: &[&str
 
 fn caption_tab_row(ui: &mut Ui, p: &Palette, current: &mut usize, names: &[&str]) -> bool {
     let mut changed = false;
-    ui.spacing_mut().item_spacing.x = size::PAD_LARGE;
+    ui.spacing_mut().item_spacing.x = size::WIDE_GAP;
     for (i, name) in names.iter().enumerate() {
-        let font = crate::fonts::bold_id(typeface::MICRO);
-        let rich = RichText::new(name.to_uppercase()).font(font).extra_letter_spacing(1.0);
-        let galley = egui::WidgetText::from(rich).into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, egui::TextStyle::Body);
-        let (rect, response) = ui.allocate_exact_size(Vec2::new(galley.size().x, size::CAPTION_LINE), Sense::click());
+        let galley = ui.painter().layout_no_wrap(name.to_string(), FontId::proportional(typeface::BASE), p.ink);
+        let (rect, response) = ui.allocate_exact_size(Vec2::new(galley.size().x, typeface::BASE_LINE + 4.0), Sense::click());
         let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
-        let color = if i == *current {
-            p.text
-        } else if response.hovered() {
-            p.text_2
-        } else {
-            p.text_3
-        };
+        let chosen = i == *current;
+        let color = if chosen || response.hovered() { p.ink } else { p.pencil };
         ui.painter().galley(rect.min, galley, color);
+        if chosen {
+            let under = egui::Rect::from_min_max(egui::pos2(rect.left() - 4.0, rect.bottom() - 2.0), egui::pos2(rect.right() + 4.0, rect.bottom()));
+            ui.painter().rect_filled(under, 0.0, p.ink);
+        }
         // Painted, not a widget of egui's: named for a screen reader here.
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, *name));
-        if response.clicked() && i != *current {
+        if response.clicked() && !chosen {
             *current = i;
             changed = true;
         }
@@ -52,37 +52,33 @@ fn caption_tab_row(ui: &mut Ui, p: &Palette, current: &mut usize, names: &[&str]
     changed
 }
 
-/// A toolbar label in the second text grey, as wide as Qt lays it out (so
-/// rows computed from Qt's widths fit exactly).
+/// A label in a toolbar, before the control it names.
 pub fn toolbar_label(ui: &mut Ui, p: &Palette, text: &str) -> Response {
     let font = FontId::proportional(typeface::BASE);
     let width = crate::fonts::layout_width(ui, text, &font);
-    let galley = ui.painter().layout_no_wrap(text.to_string(), font, p.text_2);
+    let galley = ui.painter().layout_no_wrap(text.to_string(), font, p.ink);
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, galley.size().y), Sense::hover());
-    ui.painter().galley(rect.min, galley, p.text_2);
+    ui.painter().galley(rect.min, galley, p.ink);
     response
 }
 
-/// A progress bar as wide as the room: a field-coloured track, filled from
-/// the left in the second text grey as far as `share` (0 to 1) of the work
-/// is done. Grey, not ink: it is chrome, and gone when the work is done.
+/// A determinate progress bar as wide as the room: a raised track filled
+/// in ink from the left as far as `share` (0 to 1) of the work is done.
 pub fn progress_bar(ui: &mut Ui, p: &Palette, share: f32) -> Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), size::PROGRESS), Sense::hover());
-    let radius = CornerRadius::same(size::RADIUS);
-    ui.painter().rect_filled(rect, radius, p.field);
+    ui.painter().rect_filled(rect, 0.0, p.raised);
     let done = rect.width() * share.clamp(0.0, 1.0);
     if done > 0.0 {
-        // At least as long as it is tall, so that its ends stay round.
-        let filled = egui::Rect::from_min_size(rect.min, Vec2::new(done.max(size::PROGRESS), size::PROGRESS));
-        ui.painter().rect_filled(filled, radius, p.text_2);
+        let filled = egui::Rect::from_min_size(rect.min, Vec2::new(done, size::PROGRESS));
+        ui.painter().rect_filled(filled, 0.0, p.ink);
     }
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ProgressIndicator, true, format!("{:.0} %", 100.0 * share)));
     response
 }
 
-/// Muted text: hints and notes, a size below the base.
+/// A note: Micro in pencil, under what it is about.
 pub fn muted(ui: &mut Ui, p: &Palette, text: impl Into<String>) -> Response {
-    ui.label(RichText::new(text.into()).size(typeface::MICRO).color(p.text_3))
+    ui.label(RichText::new(text.into()).size(typeface::MICRO).color(p.pencil))
 }
 
 /// A form row: a label column of fixed width, then the field.
@@ -90,9 +86,9 @@ pub fn form_row<R>(ui: &mut Ui, p: &Palette, label: &str, enabled: bool, tooltip
     form_row_of(ui, p, label, enabled, tooltip, size::CONTROL_HEIGHT, field)
 }
 
-/// A form row holding a check box: as tall as a line of text.
+/// A form row holding a checkbox: a control tall, as every row.
 pub fn check_row<R>(ui: &mut Ui, p: &Palette, label: &str, enabled: bool, field: impl FnOnce(&mut Ui) -> R) -> R {
-    form_row_of(ui, p, label, enabled, "", size::CHECK_ROW_HEIGHT, field)
+    form_row_of(ui, p, label, enabled, "", size::CONTROL_HEIGHT, field)
 }
 
 fn form_row_of<R>(ui: &mut Ui, p: &Palette, label: &str, enabled: bool, tooltip: &str, height: f32, field: impl FnOnce(&mut Ui) -> R) -> R {
@@ -102,9 +98,10 @@ fn form_row_of<R>(ui: &mut Ui, p: &Palette, label: &str, enabled: bool, tooltip:
     let inner = ui
         .horizontal(|ui| {
             ui.set_min_height(height);
-            let color = if enabled { p.text_2 } else { p.text_3 };
+            // A label of a control that is not available dims.
+            let color = if enabled { p.ink } else { p.disabled };
             let (rect, response) = ui.allocate_exact_size(Vec2::new(size::LABEL_WIDTH, height), Sense::hover());
-            ui.add_space(size::GROUP - ui.spacing().item_spacing.x);
+            ui.add_space(size::LABEL_GAP - ui.spacing().item_spacing.x);
             ui.painter().text(rect.left_center(), egui::Align2::LEFT_CENTER, label, FontId::proportional(typeface::BASE), color);
             if !tooltip.is_empty() {
                 response.on_hover_text(tooltip);
@@ -116,84 +113,100 @@ fn form_row_of<R>(ui: &mut Ui, p: &Palette, label: &str, enabled: bool, tooltip:
     inner
 }
 
-/// The primary action, in ink.
-pub fn primary_button(ui: &mut Ui, text: &str, width: f32) -> Response {
+/// The primary action, the one per window: an ink button with its label in
+/// the sheet colour, Base Bold.
+pub fn primary_button(ui: &mut Ui, p: &Palette, text: &str, width: f32) -> Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, size::CONTROL_HEIGHT), Sense::click());
     let fill = if response.is_pointer_button_down_on() {
-        crate::theme::INK_PRESSED
+        p.ink_pressed
     } else if response.hovered() {
-        INK_HOVER
+        p.ink_hover
     } else {
-        INK
+        p.ink
     };
-    ui.painter().rect_filled(rect, CornerRadius::same(size::RADIUS), fill);
-    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, text, crate::fonts::bold_id(typeface::BASE), ON_INK);
+    ui.painter().rect_filled(rect, control_radius(), fill);
+    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, text, crate::fonts::bold_id(typeface::BASE), p.sheet);
     // Painted, not a widget of egui's: named for a screen reader here.
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, text));
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-/// The outline of a checked button or segment: the selection line.
+/// A 1-point ink outline: the default button of a dialog, the focused
+/// segment.
 pub fn outline_checked(ui: &Ui, p: &Palette, response: &Response, radius: CornerRadius) {
     if ui.is_enabled() {
-        ui.painter().rect_stroke(response.rect, radius, egui::Stroke::new(1.0, p.select_line), egui::StrokeKind::Inside);
+        ui.painter().rect_stroke(response.rect, radius, egui::Stroke::new(1.0, p.ink), egui::StrokeKind::Inside);
     }
 }
 
-/// A push button as wide as Qt makes it: its text and 11 px each side.
+/// Adds a widget of egui's for its behaviour and its name for assistive
+/// tools, without drawing it: the caller paints it.
+fn unpainted<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    ui.scope(|ui| {
+        ui.set_opacity(0.0);
+        add(ui)
+    })
+    .inner
+}
+
+/// A secondary button: its text and 12 points each side, no fill, a rule
+/// border; raised under the pointer.
 pub fn push_button(ui: &mut Ui, p: &Palette, enabled: bool, text: &str) -> Response {
     let padding = ui.spacing().button_padding.x;
     ui.spacing_mut().button_padding.x = 0.0;
     let width = push_button_width(ui, text);
-    let response = ui.add_enabled(enabled, Button::new(text).min_size(Vec2::new(width, size::CONTROL_HEIGHT)));
+    let button = Button::new(text).min_size(Vec2::new(width, size::CONTROL_HEIGHT));
+    let response = if enabled && ui.is_enabled() {
+        ui.add(button)
+    } else {
+        let response = unpainted(ui, |ui| ui.add_enabled(false, button));
+        paint_disabled_button(ui, p, &response, text, control_radius());
+        response
+    };
     ui.spacing_mut().button_padding.x = padding;
-    if !enabled || !ui.is_enabled() {
-        paint_disabled_button(ui, p, &response, text, CornerRadius::same(size::RADIUS));
-    }
     response
 }
 
-/// A disabled button as the Python window draws one: on the panel grey in
-/// a rule border, its text in the third text grey (not the enabled look
-/// faded, as egui draws it).
+/// A button that is not available: no fill, a rule border, its text in
+/// the disabled grey (not egui's faded enabled look).
 pub fn paint_disabled_button(ui: &Ui, p: &Palette, response: &Response, text: &str, radius: CornerRadius) {
-    paint_disabled(ui, p, response, text, radius, p.panel, egui::Align2::CENTER_CENTER);
+    paint_disabled(ui, p, response.rect, text, radius, egui::Align2::CENTER_CENTER);
 }
 
-/// Paints a disabled control over egui's faded one, unfaded: `fill` in a
-/// rule border, its text in the third grey (centered, or 8 px in for a
-/// combo box).
-fn paint_disabled(ui: &Ui, p: &Palette, response: &Response, text: &str, radius: CornerRadius, fill: egui::Color32, align: egui::Align2) {
-    let painter = ui.ctx().layer_painter(response.layer_id).with_clip_rect(ui.clip_rect());
-    let rect = response.rect;
-    painter.rect(rect, radius, fill, egui::Stroke::new(1.0, p.rule), egui::StrokeKind::Inside);
-    let at = if align == egui::Align2::CENTER_CENTER { rect.center() } else { egui::pos2(rect.left() + size::COMBO_PADDING, rect.center().y) };
-    painter.text(at, align, text, FontId::proportional(typeface::BASE), p.text_3);
+/// Paints a control that is not available: a rule border, its text in
+/// the disabled grey (centred, or at a field's padding).
+fn paint_disabled(ui: &Ui, p: &Palette, rect: egui::Rect, text: &str, radius: CornerRadius, align: egui::Align2) {
+    let painter = ui.painter();
+    painter.rect_stroke(rect, radius, egui::Stroke::new(1.0, p.rule), egui::StrokeKind::Inside);
+    let at = if align == egui::Align2::CENTER_CENTER { rect.center() } else { egui::pos2(rect.left() + size::CELL_PADDING, rect.center().y) };
+    painter.text(at, align, text, FontId::proportional(typeface::BASE), p.disabled);
 }
 
-/// A push button's width: Qt's text width and the padding beside it.
+/// A button's width: its text and the padding beside it.
 pub fn push_button_width(ui: &Ui, text: &str) -> f32 {
     crate::fonts::layout_width(ui, text, &FontId::proportional(typeface::BASE)) + 2.0 * size::BUTTON_PADDING
 }
 
-/// A tool button's width: Qt's text width and the padding beside it.
-pub fn tool_button_width(ui: &Ui, text: &str) -> f32 {
-    crate::fonts::layout_width(ui, text, &FontId::proportional(typeface::BASE)) + 2.0 * size::TOOL_BUTTON_PADDING
-}
-
-/// A checkable tool button, outlined when checked.
+/// A toggle: a button that is on or off. On, it is raised with an ink
+/// label; off, it has no fill and a pencil label.
 pub fn toggle_button(ui: &mut Ui, p: &Palette, text: &str, checked: bool, tooltip: &str) -> Response {
     let padding = ui.spacing().button_padding.x;
     ui.spacing_mut().button_padding.x = 0.0;
-    let width = tool_button_width(ui, text);
-    let response = ui.add(Button::new(text).selected(checked).min_size(Vec2::new(width, size::CONTROL_HEIGHT)));
+    let width = push_button_width(ui, text);
+    let label = RichText::new(text).color(if checked { p.ink } else { p.pencil });
+    let button = Button::new(label).selected(checked).min_size(Vec2::new(width, size::CONTROL_HEIGHT));
+    let response = if ui.is_enabled() {
+        ui.scope(|ui| {
+            ui.visuals_mut().selection.bg_fill = p.raised;
+            ui.add(button)
+        })
+        .inner
+    } else {
+        let response = unpainted(ui, |ui| ui.add(button));
+        paint_disabled_button(ui, p, &response, text, control_radius());
+        response
+    };
     ui.spacing_mut().button_padding.x = padding;
-    if !ui.is_enabled() {
-        paint_disabled_button(ui, p, &response, text, CornerRadius::same(size::RADIUS));
-    }
-    if checked {
-        outline_checked(ui, p, &response, CornerRadius::same(size::RADIUS));
-    }
     if tooltip.is_empty() {
         response
     } else {
@@ -201,19 +214,18 @@ pub fn toggle_button(ui: &mut Ui, p: &Palette, text: &str, checked: bool, toolti
     }
 }
 
-/// A check box: a 14 px box (the selection grey with a check when
-/// checked), 6 px, then its text; a line of text tall.
+/// A checkbox: a 14-point box (field fill, edge border; checked, ink with
+/// a check in the sheet colour), 8 points, then its text.
 pub fn checkbox(ui: &mut Ui, p: &Palette, checked: &mut bool, text: impl Into<RichText>) -> Response {
     tristate_checkbox(ui, p, checked, false, text)
 }
 
-/// The width of a check box with `text`: its box, a gap and the text as Qt
-/// measures it.
+/// The width of a checkbox with `text`: its box, the gap and the text.
 pub fn checkbox_width(ui: &Ui, text: &str) -> f32 {
-    size::CHECK_BOX + size::GAP + crate::fonts::layout_width(ui, text, &FontId::proportional(typeface::BASE))
+    size::CHECK_BOX + size::LABEL_GAP + crate::fonts::layout_width(ui, text, &FontId::proportional(typeface::BASE))
 }
 
-/// A check box that can show a dash: some of what it stands for checked.
+/// A checkbox that can show a bar: some of what it stands for checked.
 pub fn tristate_checkbox(ui: &mut Ui, p: &Palette, checked: &mut bool, partly: bool, text: impl Into<RichText>) -> Response {
     let text: RichText = text.into();
     unfaded(ui, |ui| checkbox_body(ui, p, checked, partly, text))
@@ -223,7 +235,7 @@ fn checkbox_body(ui: &mut Ui, p: &Palette, checked: &mut bool, partly: bool, tex
     const BOX: f32 = size::CHECK_BOX;
     let enabled = ui.is_enabled();
     let width = checkbox_width(ui, text.text());
-    let color = if enabled { p.text } else { p.text_3 };
+    let color = if enabled { p.ink } else { p.disabled };
     let galley = egui::WidgetText::from(text).into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, egui::TextStyle::Body);
     let height = galley.size().y.max(BOX);
     let (rect, mut response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
@@ -232,27 +244,32 @@ fn checkbox_body(ui: &mut Ui, p: &Palette, checked: &mut bool, partly: bool, tex
         response.mark_changed();
     }
     let indicator = egui::Rect::from_center_size(egui::pos2(rect.left() + BOX / 2.0, rect.center().y), Vec2::splat(BOX));
-    let (fill, border) = match (enabled, *checked || partly) {
-        (false, _) => (p.panel, p.rule),
-        (true, true) => (p.select, p.select_line),
-        (true, false) if response.hovered() => (p.field, p.select_line),
-        (true, false) => (p.field, p.rule_strong),
+    let on = *checked || partly;
+    let (fill, border) = match (enabled, on) {
+        // Locked or not available: the box dims; a checked one stays
+        // readable in pencil.
+        (false, true) => (p.pencil, p.pencil),
+        (false, false) => (p.field, p.disabled),
+        (true, true) if response.is_pointer_button_down_on() => (p.ink_pressed, p.ink_pressed),
+        (true, true) => (p.ink, p.ink),
+        (true, false) if response.is_pointer_button_down_on() => (p.selected, p.ink),
+        (true, false) if response.hovered() => (p.field, p.ink),
+        (true, false) => (p.field, p.edge),
     };
-    ui.painter().rect(indicator, CornerRadius::same(2), fill, egui::Stroke::new(1.0, border), egui::StrokeKind::Inside);
-    // The glyph fills the box inside its border.
+    ui.painter().rect(indicator, control_radius(), fill, egui::Stroke::new(1.0, border), egui::StrokeKind::Inside);
     if partly {
-        Glyph::Dash.paint(ui.painter(), indicator.center(), BOX - 2.0, p.text);
+        Glyph::Dash.paint(ui.painter(), indicator.center(), BOX, p.sheet);
     } else if *checked {
-        Glyph::Check.paint(ui.painter(), indicator.center(), BOX - 2.0, p.text);
+        Glyph::Check.paint(ui.painter(), indicator.center(), BOX, p.sheet);
     }
-    ui.painter().galley(egui::pos2(indicator.right() + size::GAP, rect.center().y - galley.size().y / 2.0), galley, color);
+    ui.painter().galley(egui::pos2(indicator.right() + size::LABEL_GAP, rect.center().y - galley.size().y / 2.0), galley, color);
     response.on_hover_cursor(egui::CursorIcon::Default)
 }
 
 /// A scroll bar in `track`, down it or (`sideways`) along it, for a view
-/// showing `view` of `content` from `offset`, drawn as the theme's (a
-/// handle in the strong rule, the text grey when hovered). Dragging the
-/// handle or clicking the track (a page) returns the new offset.
+/// showing `view` of `content` from `offset`: the scroll thumb, the edge
+/// grey under the pointer. Dragging the handle or clicking the track (a
+/// page) returns the new offset.
 #[allow(clippy::too_many_arguments)]
 pub fn scroll_bar(ui: &mut Ui, p: &Palette, id: egui::Id, track: egui::Rect, offset: f32, content: f32, view: f32, sideways: bool) -> Option<f32> {
     let range = (content - view).max(0.0);
@@ -271,8 +288,8 @@ pub fn scroll_bar(ui: &mut Ui, p: &Palette, id: egui::Id, track: egui::Rect, off
     let handle = egui::Rect::from_min_size(inner.min + place(start, 0.0), place(length, across));
     let track_response = ui.interact(track, id.with("track"), Sense::click());
     let response = ui.interact(handle, id.with("handle"), Sense::drag());
-    let color = if response.hovered() || response.dragged() { p.text_3 } else { p.rule_strong };
-    ui.painter().rect_filled(handle, CornerRadius::same(3), color);
+    let color = if response.hovered() || response.dragged() { p.edge } else { p.scroll_thumb };
+    ui.painter().rect_filled(handle, control_radius(), color);
     if response.dragged() {
         return Some((offset + along(response.drag_delta()) * range / travel).clamp(0.0, range));
     }
@@ -284,11 +301,11 @@ pub fn scroll_bar(ui: &mut Ui, p: &Palette, id: egui::Id, track: egui::Rect, off
     None
 }
 
-/// The width Qt gives a spin box that can show `texts` (its least and
-/// greatest values): the widest with a space after it, in the number face,
-/// and the room for the cursor, frame and arrows.
+/// The width of a number field that can show `texts` (its least and
+/// greatest values): the widest with a space after it, and the room for
+/// the padding and the step chevrons.
 pub fn spin_width(ui: &Ui, texts: &[&str]) -> f32 {
-    let font = FontId::monospace(typeface::BASE);
+    let font = FontId::proportional(typeface::BASE);
     texts.iter().map(|t| crate::fonts::layout_width(ui, &format!("{t} "), &font)).fold(0.0, f32::max) + size::SPIN_EXTRA
 }
 
@@ -305,8 +322,8 @@ fn select_on_focus(ui: &Ui, response: &Response, chars: usize) {
     }
 }
 
-/// A one-line text field in the Loft frame (as a spin box's, without
-/// arrows); at most `limit` characters (0: any).
+/// A one-line text field (a number field's frame, without the step
+/// chevrons); at most `limit` characters (0: any).
 pub fn text_field(ui: &mut Ui, p: &Palette, id_salt: &str, text: &mut String, width: f32, hint: &str, limit: usize) -> Response {
     field_of(ui, p, id_salt, text, width, hint, limit, false).0
 }
@@ -333,8 +350,7 @@ fn field_of(
 }
 
 /// Runs `add` with a disabled `ui` drawn at full opacity: a field draws
-/// its disabled colors itself (Qt's: the panel grey, the rule, the third
-/// text grey) instead of egui's faded enabled look.
+/// its disabled look itself instead of egui's faded enabled look.
 fn unfaded<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
     if ui.is_enabled() {
         return add(ui);
@@ -344,6 +360,36 @@ fn unfaded<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
         add(ui)
     })
     .inner
+}
+
+/// The frame of a field or a dropdown: the field fill, a rule on three
+/// sides and an edge at the bottom (3:1 on the frame), the edge all round
+/// under the pointer, and the focus ring outside. Not available or locked,
+/// it has no fill and a rule border.
+fn field_frame(p: &Palette, rect: egui::Rect, enabled: bool, hovered: bool, focused: bool) -> egui::Shape {
+    let radius = control_radius();
+    let mut shapes = Vec::new();
+    if !enabled {
+        shapes.push(egui::Shape::Rect(egui::epaint::RectShape::stroke(rect, radius, egui::Stroke::new(1.0, p.rule), egui::StrokeKind::Inside)));
+        return egui::Shape::Vec(shapes);
+    }
+    let border = if hovered || focused { p.edge } else { p.rule };
+    shapes.push(egui::Shape::Rect(egui::epaint::RectShape::new(rect, radius, p.field, egui::Stroke::new(1.0, border), egui::StrokeKind::Inside)));
+    if !(hovered || focused) {
+        let y = rect.bottom() - 0.5;
+        shapes.push(egui::Shape::hline(rect.left() + 1.0..=rect.right() - 1.0, y, egui::Stroke::new(1.0, p.edge)));
+    }
+    if focused {
+        shapes.push(focus_ring(p, rect));
+    }
+    egui::Shape::Vec(shapes)
+}
+
+/// The focus ring: 2 points of ink, a point outside the control.
+fn focus_ring(p: &Palette, rect: egui::Rect) -> egui::Shape {
+    let ring = rect.expand(1.0);
+    let radius = CornerRadius::same(size::CONTROL_RADIUS + 1);
+    egui::Shape::Rect(egui::epaint::RectShape::stroke(ring, radius, egui::Stroke::new(Line::Thick.width(), p.ink), egui::StrokeKind::Outside))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -363,18 +409,15 @@ fn field_body(
     let show_clear = clearable && enabled && !text.is_empty();
     let edit_rect = if clearable { egui::Rect::from_min_max(outer.min, egui::pos2(outer.right() - CLEAR, outer.bottom())) } else { outer };
     let background = ui.painter().add(egui::Shape::Noop);
+    let padding = size::CELL_PADDING;
     let mut edit = TextEdit::singleline(text)
         .id(ui.make_persistent_id(id_salt))
-        .frame(egui::Frame::NONE.inner_margin(egui::Margin {
-            left: size::FIELD_TEXT_INSET as i8,
-            right: size::FIELD_TEXT_INSET as i8,
-            top: 0,
-            bottom: 0,
-        }))
-        .hint_text(hint)
-        .text_color(if enabled { p.text } else { p.text_3 })
+        .frame(egui::Frame::NONE.inner_margin(egui::Margin { left: padding as i8, right: padding as i8, top: 0, bottom: 0 }))
+        .hint_text(RichText::new(hint).color(p.pencil))
+        // Locked while a fit runs, a value stays readable in pencil.
+        .text_color(if enabled { p.ink } else { p.pencil })
         .align(egui::Align2::LEFT_CENTER)
-        .desired_width(edit_rect.width() - 2.0 * size::FIELD_TEXT_INSET)
+        .desired_width(edit_rect.width() - 2.0 * padding)
         .min_size(edit_rect.size());
     if limit > 0 {
         edit = edit.char_limit(limit);
@@ -386,36 +429,19 @@ fn field_body(
         let button = egui::Rect::from_min_max(egui::pos2(outer.right() - CLEAR, outer.top()), outer.max);
         let clear =
             ui.interact(button, ui.make_persistent_id((id_salt, "clear")), Sense::click()).on_hover_cursor(egui::CursorIcon::Default);
-        let color = if clear.hovered() { p.text } else { p.text_3 };
-        Glyph::Cross.paint(ui.painter(), button.center(), size::GLYPH, color);
+        let color = if clear.hovered() { p.ink } else { p.pencil };
+        Glyph::Cross.paint(ui.painter(), button.center(), size::GLYPH * 0.75, color);
         cleared = clear.clicked();
     }
-    let border = if !enabled {
-        p.rule
-    } else if response.has_focus() {
-        p.select_line
-    } else if response.hovered() || frame_response.hovered() {
-        p.rule_strong
-    } else {
-        p.rule
-    };
-    ui.painter().set(
-        background,
-        egui::Shape::Rect(egui::epaint::RectShape::new(
-            outer,
-            CornerRadius::same(size::RADIUS),
-            if enabled { p.field } else { p.panel },
-            egui::Stroke::new(1.0, border),
-            egui::StrokeKind::Inside,
-        )),
-    );
+    let hovered = response.hovered() || frame_response.hovered();
+    ui.painter().set(background, field_frame(p, outer, enabled, hovered, response.has_focus()));
     (response, cleared)
 }
 
-/// The temperature slider: a 4 px groove from cool to warm and a 12 px
-/// round handle; values -100 to 100.
+/// The temperature slider: a 4-point groove from cool to warm and a
+/// 12-point round handle; values -100 to 100.
 pub fn temperature_slider(ui: &mut Ui, p: &Palette, value: &mut i32, width: f32) -> Response {
-    let height = 24.0;
+    let height = size::CONTROL_HEIGHT;
     let (rect, mut response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click_and_drag());
     let handle = 12.0;
     let span = (rect.left() + handle / 2.0)..=(rect.right() - handle / 2.0);
@@ -433,7 +459,7 @@ pub fn temperature_slider(ui: &mut Ui, p: &Palette, value: &mut i32, width: f32)
     let mut mesh = egui::Mesh::default();
     for i in 0..=steps {
         let t = i as f32 / steps as f32;
-        let color = crate::theme::grey(0.62, -4.0 + 8.0 * t as f64);
+        let color = crate::theme::temperature_groove(t);
         let x = groove.left() + t * groove.width();
         mesh.colored_vertex(egui::pos2(x, groove.top()), color);
         mesh.colored_vertex(egui::pos2(x, groove.bottom()), color);
@@ -445,18 +471,22 @@ pub fn temperature_slider(ui: &mut Ui, p: &Palette, value: &mut i32, width: f32)
     }
     ui.painter().add(egui::Shape::mesh(mesh));
     let x = span.start() + (*value as f32 + 100.0) / 200.0 * (span.end() - span.start());
-    let fill = if response.hovered() || response.dragged() { p.text } else { p.text_2 };
-    ui.painter().circle(egui::pos2(x, rect.center().y), handle / 2.0, fill, egui::Stroke::new(1.0, p.canvas));
+    let fill = if response.hovered() || response.dragged() { p.ink_hover } else { p.ink };
+    ui.painter().circle(egui::pos2(x, rect.center().y), handle / 2.0, fill, egui::Stroke::new(1.0, p.sheet));
     response
 }
 
-/// A flat square button showing a glyph: no frame until hovered.
+/// A flat icon button: a 16-point glyph in ink, no fill until it is under
+/// the pointer.
 pub fn flat_icon_button(ui: &mut Ui, p: &Palette, glyph: Glyph, tooltip: &str) -> Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(size::CONTROL_HEIGHT), Sense::click());
-    if response.hovered() && ui.is_enabled() {
-        ui.painter().rect_filled(rect, CornerRadius::same(size::RADIUS), p.field_hover);
+    let enabled = ui.is_enabled();
+    if enabled && response.is_pointer_button_down_on() {
+        ui.painter().rect_filled(rect, control_radius(), p.selected);
+    } else if enabled && response.hovered() {
+        ui.painter().rect_filled(rect, control_radius(), p.raised);
     }
-    glyph.paint(ui.painter(), rect.center(), size::GLYPH, if ui.is_enabled() { p.text_2 } else { p.text_3 });
+    glyph.paint(ui.painter(), rect.center(), size::GLYPH, if enabled { p.ink } else { p.disabled });
     if tooltip.is_empty() {
         response
     } else {
@@ -479,14 +509,14 @@ pub fn copy_button(ui: &mut Ui, p: &Palette, enabled: bool, tooltip: &str) -> Re
         ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(left));
     }
     if enabled && response.hovered() {
-        ui.painter().rect_filled(rect, CornerRadius::same(size::RADIUS), p.field_hover);
+        ui.painter().rect_filled(rect, control_radius(), p.raised);
     }
     let (glyph, color) = match (enabled, left.is_some()) {
-        (false, _) => (Glyph::Copy, p.text_3),
-        (true, true) => (Glyph::Check, p.text),
-        (true, false) => (Glyph::Copy, p.text_2),
+        (false, _) => (Glyph::Copy, p.disabled),
+        (true, true) => (Glyph::Copied, p.ink),
+        (true, false) => (Glyph::Copy, p.ink),
     };
-    glyph.paint(ui.painter(), rect.center(), size::GLYPH_TOOL, color);
+    glyph.paint(ui.painter(), rect.center(), size::GLYPH, color);
     // Without a text: named for assistive tools by what it does.
     let name = if left.is_some() { "Copied" } else { "Copy" };
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, name));
@@ -500,22 +530,29 @@ pub fn mark_copied(ctx: &egui::Context, button: &Response) {
     ctx.request_repaint();
 }
 
-/// A square button showing a glyph.
+/// An icon button that can be on (a sweep toggle, Pivot): flat, raised
+/// while on, the glyph in ink.
 pub fn icon_button(ui: &mut Ui, p: &Palette, glyph: Glyph, checked: bool, tooltip: &str) -> Response {
     let side = size::CONTROL_HEIGHT;
-    let response = ui.add(Button::new("").min_size(Vec2::splat(side)).selected(checked));
-    if checked {
-        outline_checked(ui, p, &response, CornerRadius::same(size::RADIUS));
-    }
-    let color = if !ui.is_enabled() {
-        p.text_3
-    } else if checked {
-        p.text
+    let enabled = ui.is_enabled();
+    let response = unpainted(ui, |ui| ui.add(Button::new("").min_size(Vec2::splat(side)).selected(checked)));
+    let rect = response.rect;
+    let fill = if !enabled {
+        None
+    } else if response.is_pointer_button_down_on() {
+        Some(p.selected)
+    } else if checked || response.hovered() {
+        Some(p.raised)
     } else {
-        p.text_2
+        None
     };
-    let glyph_side = if matches!(glyph, Glyph::Range | Glyph::Pivot) { size::GLYPH_LARGE } else { size::GLYPH };
-    glyph.paint(ui.painter(), response.rect.center(), glyph_side, color);
+    if let Some(fill) = fill {
+        ui.painter().rect_filled(rect, control_radius(), fill);
+    }
+    if response.has_focus() {
+        ui.painter().add(focus_ring(p, rect));
+    }
+    glyph.paint(ui.painter(), rect.center(), size::GLYPH, if enabled { p.ink } else { p.disabled });
     if tooltip.is_empty() {
         response
     } else {
@@ -523,44 +560,60 @@ pub fn icon_button(ui: &mut Ui, p: &Palette, glyph: Glyph, checked: bool, toolti
     }
 }
 
-/// Joined buttons for a choice of two to four short options; returns true
-/// when the choice changed.
+/// A segmented choice of two to four options: cells of equal width that
+/// share `width`, in a 1-point edge outline with rules between them. The
+/// chosen one is ink with its label in the sheet colour; the others have
+/// no fill. Not available, the outline is a rule, the labels dim and the
+/// chosen cell stays readable in the edge grey. True when the choice
+/// changed.
 pub fn segmented<T: PartialEq + Copy>(ui: &mut Ui, p: &Palette, value: &mut T, items: &[(T, &str, &str)], width: f32) -> bool {
-    let select_line = ui.visuals().widgets.active.bg_stroke.color;
     let mut changed = false;
     let n = items.len() as f32;
     let each = (width / n).floor();
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 0.0;
-        for (i, (item, text, tooltip)) in items.iter().enumerate() {
-            let r = size::RADIUS;
-            let radius = CornerRadius {
-                nw: if i == 0 { r } else { 0 },
-                sw: if i == 0 { r } else { 0 },
-                ne: if i + 1 == items.len() { r } else { 0 },
-                se: if i + 1 == items.len() { r } else { 0 },
-            };
-            let checked = *value == *item;
-            let mut response = ui.add_sized([each, size::CONTROL_HEIGHT], Button::new(*text).selected(checked).corner_radius(radius));
-            // Outlined when checked, and while it has the focus (Qt's segments
-            // are push buttons: the focused one is the default). Disabled, in
-            // Qt's disabled colors; the checked one keeps its grey.
-            if (checked || response.has_focus()) && ui.is_enabled() {
-                ui.painter().rect_stroke(response.rect, radius, egui::Stroke::new(1.0, select_line), egui::StrokeKind::Inside);
-            }
-            if !ui.is_enabled() {
-                let fill = if checked { p.select } else { p.panel };
-                paint_disabled(ui, p, &response, text, radius, fill, egui::Align2::CENTER_CENTER);
-            }
-            if !tooltip.is_empty() {
-                response = response.on_hover_text(*tooltip);
-            }
-            if response.clicked() && *value != *item {
-                *value = *item;
-                changed = true;
-            }
+    let enabled = ui.is_enabled();
+    let (whole, _) = ui.allocate_exact_size(Vec2::new(each * n, size::CONTROL_HEIGHT), Sense::hover());
+    let r = size::CONTROL_RADIUS;
+    let font = FontId::proportional(typeface::BASE);
+    for (i, (item, text, tooltip)) in items.iter().enumerate() {
+        let radius = CornerRadius {
+            nw: if i == 0 { r } else { 0 },
+            sw: if i == 0 { r } else { 0 },
+            ne: if i + 1 == items.len() { r } else { 0 },
+            se: if i + 1 == items.len() { r } else { 0 },
+        };
+        let rect = egui::Rect::from_min_size(whole.min + Vec2::new(i as f32 * each, 0.0), Vec2::new(each, size::CONTROL_HEIGHT));
+        let checked = *value == *item;
+        let id = ui.make_persistent_id(("segment", text, i));
+        let mut response = ui.interact(rect, id, if enabled { Sense::click() } else { Sense::hover() });
+        let pressed = enabled && response.is_pointer_button_down_on();
+        let (fill, label) = match (enabled, checked) {
+            (false, true) => (Some(p.edge), p.sheet),
+            (false, false) => (None, p.disabled),
+            (true, true) if pressed => (Some(p.ink_pressed), p.sheet),
+            (true, true) if response.hovered() => (Some(p.ink_hover), p.sheet),
+            (true, true) => (Some(p.ink), p.sheet),
+            (true, false) if pressed => (Some(p.selected), p.ink),
+            (true, false) if response.hovered() => (Some(p.raised), p.ink),
+            (true, false) => (None, p.ink),
+        };
+        if let Some(fill) = fill {
+            ui.painter().rect_filled(rect, radius, fill);
         }
-    });
+        if i > 0 {
+            ui.painter().vline(rect.left(), rect.y_range(), egui::Stroke::new(1.0, p.rule));
+        }
+        ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, *text, font.clone(), label);
+        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, checked, *text));
+        if !tooltip.is_empty() {
+            response = response.on_hover_text(*tooltip);
+        }
+        if response.clicked() && *value != *item {
+            *value = *item;
+            changed = true;
+        }
+    }
+    let outline = if enabled { p.edge } else { p.rule };
+    ui.painter().rect_stroke(whole, control_radius(), egui::Stroke::new(1.0, outline), egui::StrokeKind::Inside);
     changed
 }
 
@@ -696,7 +749,7 @@ fn number_body(
     let id = ui.make_persistent_id(id_salt);
     let buffer_id = id.with("buffer");
     let mut changed = false;
-    let arrows = 16.0;
+    let arrows = size::STEP_STRIP;
     let enabled = ui.is_enabled();
     let (outer, frame_response) = ui.allocate_exact_size(Vec2::new(width.max(40.0), size::CONTROL_HEIGHT), Sense::hover());
     let background = ui.painter().add(egui::Shape::Noop);
@@ -705,11 +758,12 @@ fn number_body(
     let text_rect = egui::Rect::from_min_max(outer.min, egui::pos2(outer.right() - arrows, outer.bottom()));
     let edit = TextEdit::singleline(&mut text)
         .id(id)
-        .frame(egui::Frame::NONE.inner_margin(egui::Margin { left: size::FIELD_TEXT_INSET as i8, right: 0, top: 0, bottom: 0 }))
-        .font(FontId::monospace(typeface::BASE))
-        .text_color(if enabled { p.text } else { p.text_3 })
+        .frame(egui::Frame::NONE.inner_margin(egui::Margin { left: size::CELL_PADDING as i8, right: 0, top: 0, bottom: 0 }))
+        .font(FontId::proportional(typeface::BASE))
+        // Locked while a fit runs, a value stays readable in pencil.
+        .text_color(if enabled { p.ink } else { p.pencil })
         .align(egui::Align2::LEFT_CENTER)
-        .desired_width(text_rect.width() - size::FIELD_TEXT_INSET)
+        .desired_width(text_rect.width() - size::CELL_PADDING)
         .min_size(text_rect.size());
     // In a child, so the layout cursor stays after the whole field.
     let response = ui.new_child(egui::UiBuilder::new().max_rect(text_rect)).add(edit);
@@ -748,10 +802,12 @@ fn number_body(
         changed |= commit(&text, value);
         ui.data_mut(|d| d.remove::<EditBuffer>(buffer_id));
     }
-    // Step arrows inside the frame, gone while disabled.
+    // Step chevrons in a strip at the right, shown while the field is under
+    // the pointer or has the focus, gone while it is disabled.
     let arrow_rect = egui::Rect::from_min_max(egui::pos2(outer.right() - arrows, outer.top()), outer.max);
     let half = arrow_rect.height() / 2.0;
     let mut hovered = frame_response.hovered() || response.hovered();
+    let mut steps = Vec::new();
     if enabled {
         for (k, glyph) in [(1, Glyph::ChevronUp), (-1, Glyph::ChevronDown)] {
             let r = if k == 1 {
@@ -761,10 +817,7 @@ fn number_body(
             };
             let arrow = ui.interact(r, id.with(k), Sense::click());
             hovered |= arrow.hovered();
-            if arrow.hovered() {
-                ui.painter().rect_filled(r.shrink(1.0), 0.0, p.field_hover);
-            }
-            glyph.paint(ui.painter(), r.center(), 9.0, p.text_2);
+            steps.push((r, glyph, arrow.is_pointer_button_down_on()));
             if arrow.clicked() {
                 let v = (fmt.step)(*value, k).clamp(range.0, range.1);
                 changed |= v != *value;
@@ -795,26 +848,15 @@ fn number_body(
             });
         }
     }
-    let border = if !enabled {
-        p.rule
-    } else if response.has_focus() {
-        p.select_line
-    } else if hovered {
-        p.rule_strong
-    } else {
-        p.rule
-    };
-    let radius = CornerRadius::same(size::RADIUS);
-    ui.painter().set(
-        background,
-        egui::Shape::Rect(egui::epaint::RectShape::new(
-            outer,
-            radius,
-            if enabled { p.field } else { p.panel },
-            egui::Stroke::new(1.0, border),
-            egui::StrokeKind::Inside,
-        )),
-    );
+    ui.painter().set(background, field_frame(p, outer, enabled, hovered, response.has_focus()));
+    if hovered || response.has_focus() {
+        for (r, glyph, pressed) in steps {
+            if pressed {
+                ui.painter().rect_filled(r.shrink(1.0), 0.0, p.selected);
+            }
+            glyph.paint(ui.painter(), r.center(), size::GLYPH, p.ink);
+        }
+    }
     if changed {
         response.mark_changed();
     }
@@ -901,10 +943,11 @@ pub fn scientific_field(
     number_field(ui, p, id_salt, value, range, field, &fmt)
 }
 
-/// The sweep toggle: a dimension line `|←→|`.
+/// The sweep toggle: a bar, a double arrow, a bar, as a drawing marks a
+/// span.
 pub fn sweep_toggle(ui: &mut Ui, p: &Palette, active: &mut bool, allowed: bool) -> bool {
     const TIP: &str = "Sweep a range of values: one fit per value, or per combination with the other swept settings";
-    let response = ui.add_enabled_ui(allowed && ui.is_enabled(), |ui| icon_button(ui, p, Glyph::Range, *active, TIP)).inner;
+    let response = ui.add_enabled_ui(allowed && ui.is_enabled(), |ui| icon_button(ui, p, Glyph::Sweep, *active, TIP)).inner;
     if response.clicked() {
         *active = !*active;
         return true;
@@ -912,37 +955,29 @@ pub fn sweep_toggle(ui: &mut Ui, p: &Palette, active: &mut bool, allowed: bool) 
     false
 }
 
-/// The header of a collapsible section: chevron, uppercase title, badge.
-/// The chevron and title toggle the section and brighten on hover.
+/// The head of a collapsible section: a disclosure chevron and the title
+/// in Base Bold ink, and a badge at the right. The chevron and the title
+/// open and close the section.
 pub fn collapsible_header(ui: &mut Ui, p: &Palette, title: &str, open: &mut bool, badge: &str, badge_tip: &str) {
-    let font = crate::fonts::bold_id(typeface::MICRO);
-    let text = title.to_uppercase();
-    let galley = ui.painter().layout_no_wrap(text.clone(), font.clone(), p.text_3);
-    let height = galley.size().y.max(size::CAPTION_LINE);
-    let indent = size::GLYPH + 9.0;
+    let font = crate::fonts::bold_id(typeface::BASE);
+    let galley = ui.painter().layout_no_wrap(title.to_string(), font, p.ink);
+    let height = typeface::BASE_LINE;
+    let indent = size::GLYPH + size::CONTROL_GAP;
     let interact = ui.spacing().interact_size.y;
     ui.spacing_mut().interact_size.y = height;
     ui.horizontal(|ui| {
-        let (rect, response) =
-            ui.allocate_exact_size(Vec2::new(indent + galley.size().x + 1.0 * text.len() as f32, height), Sense::click());
+        let (rect, response) = ui.allocate_exact_size(Vec2::new(indent + galley.size().x, height), Sense::click());
         let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
-        let color = if response.hovered() { p.text } else { p.text_3 };
         let glyph = if *open { Glyph::ChevronDown } else { Glyph::ChevronRight };
-        // Text and chevron on the caption's line, at the top as in a label.
         let middle = rect.top() + galley.size().y / 2.0;
-        glyph.paint(ui.painter(), egui::pos2(rect.left() + size::GLYPH / 2.0, middle), size::GLYPH, color);
-        let job = egui::text::LayoutJob::single_section(
-            text,
-            egui::TextFormat { font_id: font, color, extra_letter_spacing: 1.0, ..Default::default() },
-        );
-        let galley = ui.painter().layout_job(job);
-        ui.painter().galley(egui::pos2(rect.left() + indent, rect.top()), galley, color);
+        glyph.paint(ui.painter(), egui::pos2(rect.left() + size::GLYPH / 2.0, middle), size::GLYPH, p.ink);
+        ui.painter().galley(egui::pos2(rect.left() + indent, rect.top()), galley, p.ink);
         if response.clicked() {
             *open = !*open;
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if !badge.is_empty() {
-                let r = ui.label(RichText::new(badge).color(p.text_2).size(typeface::MICRO));
+                let r = ui.label(RichText::new(badge).color(p.pencil).size(typeface::MICRO));
                 r.on_hover_text(badge_tip);
             }
         });
@@ -950,7 +985,6 @@ pub fn collapsible_header(ui: &mut Ui, p: &Palette, title: &str, open: &mut bool
     ui.spacing_mut().interact_size.y = interact;
 }
 
-/// A thin horizontal rule.
 /// A size grip with its bottom right at `corner`: a triangle of dots that
 /// resizes the window when dragged.
 pub fn size_grip(ui: &mut Ui, p: &Palette, corner: egui::Pos2) {
@@ -959,32 +993,34 @@ pub fn size_grip(ui: &mut Ui, p: &Palette, corner: egui::Pos2) {
     if response.drag_started() {
         ui.ctx().send_viewport_cmd(egui::ViewportCommand::BeginResize(egui::viewport::ResizeDirection::SouthEast));
     }
-    // Four rows of 2 px dots, 3 px apart, 1 px in from the corner.
+    // Four rows of 2-point dots, 3 apart, 1 in from the corner.
     for row in 0..4 {
         for col in 0..=row {
             let at = corner - Vec2::new(3.0 + 3.0 * col as f32, 3.0 + 3.0 * (3 - row) as f32);
-            ui.painter().rect_filled(egui::Rect::from_min_size(at, Vec2::splat(2.0)), 0.0, p.rule_strong);
+            ui.painter().rect_filled(egui::Rect::from_min_size(at, Vec2::splat(2.0)), 0.0, p.edge);
         }
     }
 }
 
+/// A 1-point rule across the room.
 pub fn rule(ui: &mut Ui, p: &Palette) {
     let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 1.0), Sense::hover());
     ui.painter().rect_filled(rect, 0.0, p.rule);
 }
 
-/// Label and value pairs in as many columns as fit.
+/// Label and value pairs in as many columns as fit: labels in Micro
+/// pencil, values in Base ink.
 pub fn readout_list(ui: &mut Ui, p: &Palette, pairs: &[(String, String)]) {
     if pairs.is_empty() {
         return;
     }
     let label_font = FontId::proportional(typeface::MICRO);
-    let value_font = FontId::monospace(typeface::BASE);
+    let value_font = FontId::proportional(typeface::BASE);
     let painter = ui.painter().clone();
-    let labels: Vec<_> = pairs.iter().map(|(l, _)| painter.layout_no_wrap(l.clone(), label_font.clone(), p.text_3)).collect();
-    let values: Vec<_> = pairs.iter().map(|(_, v)| painter.layout_no_wrap(v.clone(), value_font.clone(), p.text)).collect();
+    let labels: Vec<_> = pairs.iter().map(|(l, _)| painter.layout_no_wrap(l.clone(), label_font.clone(), p.pencil)).collect();
+    let values: Vec<_> = pairs.iter().map(|(_, v)| painter.layout_no_wrap(v.clone(), value_font.clone(), p.ink)).collect();
     let label_w: Vec<f32> = labels.iter().map(|g| g.size().x).collect();
-    let value_w: Vec<f32> = values.iter().map(|g| g.size().x + size::GROUP).collect();
+    let value_w: Vec<f32> = values.iter().map(|g| g.size().x + size::LABEL_GAP).collect();
     // Per column of pairs: the widest label and value.
     let columns_of = |n: usize| -> Vec<(f32, f32)> {
         (0..n)
@@ -994,7 +1030,7 @@ pub fn readout_list(ui: &mut Ui, p: &Palette, pairs: &[(String, String)]) {
             })
             .collect()
     };
-    let needed = |n: usize| columns_of(n).iter().map(|(l, v)| l + v).sum::<f32>() + (n as f32 - 1.0) * size::PAD_LARGE;
+    let needed = |n: usize| columns_of(n).iter().map(|(l, v)| l + v).sum::<f32>() + (n as f32 - 1.0) * size::WIDE_GAP;
     let available = ui.available_width();
     // As many pairs to a line as fit, the spare width shared between them.
     let n = (2..=pairs.len()).rev().find(|&n| needed(n) <= available).unwrap_or(1);
@@ -1005,19 +1041,19 @@ pub fn readout_list(ui: &mut Ui, p: &Palette, pairs: &[(String, String)]) {
     let (rect, _) = ui.allocate_exact_size(Vec2::new(available, rows as f32 * (line + 1.0) - 1.0), Sense::hover());
     for (i, (label, value)) in labels.into_iter().zip(values).enumerate() {
         let (row, c) = (i / n, i % n);
-        let x = rect.left() + columns[..c].iter().map(|(l, v)| l + v + size::PAD_LARGE + spare).sum::<f32>();
+        let x = rect.left() + columns[..c].iter().map(|(l, v)| l + v + size::WIDE_GAP + spare).sum::<f32>();
         let y = rect.top() + row as f32 * (line + 1.0);
         let (lh, vh) = (label.size().y, value.size().y);
-        painter.galley(egui::pos2(x, y + (line - lh) / 2.0), label, p.text_3);
+        painter.galley(egui::pos2(x, y + (line - lh) / 2.0), label, p.pencil);
         // The value as a label of the toolkit's, so that it can be selected
         // and copied (a painted text cannot).
-        let at = egui::pos2(x + columns[c].0 + size::GROUP, y + (line - vh) / 2.0);
+        let at = egui::pos2(x + columns[c].0 + size::LABEL_GAP, y + (line - vh) / 2.0);
         let mut place = ui.new_child(egui::UiBuilder::new().max_rect(egui::Rect::from_min_size(at, value.size())));
         place.add(egui::Label::new(value).selectable(true));
     }
 }
 
-/// A combo box of texts; returns true when the choice changed.
+/// A dropdown of texts; returns true when the choice changed.
 pub fn combo(
     ui: &mut Ui,
     p: &Palette,
@@ -1030,8 +1066,10 @@ pub fn combo(
     named_combo(ui, p, id_salt, "", selected, items, width, tooltip)
 }
 
-/// A combo box with a name for assistive tools: that of the label drawn
-/// beside it. One without a tooltip has no other name.
+/// A dropdown with a name for assistive tools: that of the label drawn
+/// beside it. One without a tooltip has no other name. It looks like a
+/// field: the field fill, a rule border with an edge at the bottom, its
+/// value in Base ink and an 8-point chevron at the right.
 #[allow(clippy::too_many_arguments)]
 pub fn named_combo(
     ui: &mut Ui,
@@ -1044,50 +1082,64 @@ pub fn named_combo(
     tooltip: &str,
 ) -> bool {
     let before = *selected;
-    // As wide as the longest item, its padding and the drop-down glyph.
+    // As wide as the longest item, its padding and the chevron.
     let width = if width > 0.0 { width } else { combo_width(ui, items) };
-    let glyph = p.text_2;
-    // Qt's layout: the text 8 px in, the chevron centred 11.5 px from the
-    // right edge; the gap between them gives way to keep the width.
+    let enabled = ui.is_enabled();
+    let chevron = if enabled { p.ink } else { p.disabled };
     let text = items.get(*selected).copied().unwrap_or("");
     let font = FontId::proportional(typeface::BASE);
-    let text_width = ui.painter().layout_no_wrap(text.to_string(), font, p.text).size().x;
+    let text_width = ui.painter().layout_no_wrap(text.to_string(), font, p.ink).size().x;
     let spacing = ui.spacing().clone();
-    let pad = size::COMBO_PADDING;
-    let icon = 2.0 * (size::COMBO_CHEVRON_INSET - pad);
-    let gap = (width - 2.0 * pad - icon - text_width).clamp(0.0, size::COMBO_EXTRA);
+    let visuals = ui.visuals().clone();
+    let pad = size::CELL_PADDING;
+    let icon = size::GLYPH;
+    let gap = (width - 2.0 * pad - icon - text_width).max(0.0);
     ui.spacing_mut().button_padding.x = pad;
     ui.spacing_mut().icon_width = icon;
     ui.spacing_mut().icon_spacing = gap;
-    let response = egui::ComboBox::from_id_salt(id_salt)
+    // The button as a field: its fill and border whatever the state.
+    let states = &mut ui.visuals_mut().widgets;
+    for state in [&mut states.inactive, &mut states.hovered, &mut states.open] {
+        state.weak_bg_fill = p.field;
+    }
+    states.inactive.bg_stroke.color = p.rule;
+    let combo = egui::ComboBox::from_id_salt(id_salt)
         .width(width)
         .selected_text(text)
-        .icon(move |ui, rect, _visuals, _open| Glyph::ChevronDown.paint(ui.painter(), rect.center(), size::GLYPH, glyph))
-        .show_ui(ui, |ui| {
-            *ui.spacing_mut() = spacing.clone();
-            for (i, item) in items.iter().enumerate() {
-                ui.selectable_value(selected, i, *item);
-            }
-        })
-        .response;
+        .icon(move |ui, rect, _visuals, _open| Glyph::ChevronDown.paint(ui.painter(), rect.center(), size::GLYPH, chevron));
+    let show = |ui: &mut Ui, selected: &mut usize| {
+        combo
+            .show_ui(ui, |ui| {
+                *ui.spacing_mut() = spacing.clone();
+                *ui.visuals_mut() = visuals.clone();
+                for (i, item) in items.iter().enumerate() {
+                    ui.selectable_value(selected, i, *item);
+                }
+            })
+            .response
+    };
+    let response = if enabled { show(ui, selected) } else { unpainted(ui, |ui| show(ui, selected)) };
     *ui.spacing_mut() = spacing;
+    *ui.visuals_mut() = visuals;
     if !name.is_empty() {
-        let enabled = ui.is_enabled();
         response.widget_info(|| {
             let mut info = egui::WidgetInfo::labeled(egui::Role::ComboBox, enabled, name);
             info.current_text_value = Some(text.to_string());
             info
         });
     }
-    if !ui.is_enabled() {
-        paint_disabled(ui, p, &response, text, CornerRadius::same(size::RADIUS), p.panel, egui::Align2::LEFT_CENTER);
-        let chevron = egui::pos2(response.rect.right() - size::COMBO_CHEVRON_INSET, response.rect.center().y);
-        Glyph::ChevronDown.paint(&ui.ctx().layer_painter(response.layer_id).with_clip_rect(ui.clip_rect()), chevron, size::GLYPH, p.text_3);
-    }
-    // Focused, its border is the selection line (as a field's).
-    if response.has_focus() {
-        let stroke = egui::Stroke::new(1.0, ui.visuals().widgets.active.bg_stroke.color);
-        ui.painter().rect_stroke(response.rect, CornerRadius::same(size::RADIUS), stroke, egui::StrokeKind::Inside);
+    let rect = response.rect;
+    if enabled {
+        if !(response.hovered() || response.has_focus()) {
+            ui.painter().hline(rect.left() + 1.0..=rect.right() - 1.0, rect.bottom() - 0.5, egui::Stroke::new(1.0, p.edge));
+        }
+        if response.has_focus() {
+            ui.painter().add(focus_ring(p, rect));
+        }
+    } else {
+        paint_disabled(ui, p, rect, text, control_radius(), egui::Align2::LEFT_CENTER);
+        let at = egui::pos2(rect.right() - pad - icon / 2.0, rect.center().y);
+        Glyph::ChevronDown.paint(ui.painter(), at, size::GLYPH, p.disabled);
     }
     if !tooltip.is_empty() {
         response.on_hover_text(tooltip);
@@ -1095,11 +1147,11 @@ pub fn named_combo(
     *selected != before
 }
 
-/// The width of a combo box that fits `items`: as Qt sizes one, the
-/// longest item's ink and the room around it.
+/// The width of a dropdown that fits `items`: the longest item and the
+/// room around it.
 pub fn combo_width(ui: &Ui, items: &[&str]) -> f32 {
     let font = FontId::proportional(typeface::BASE);
-    items.iter().map(|t| crate::fonts::layout_width(ui, t, &font)).fold(0.0, f32::max) + size::COMBO_EXTRA
+    items.iter().map(|t| crate::fonts::layout_width(ui, t, &font)).fold(0.0, f32::max) + size::DROPDOWN_EXTRA
 }
 
 #[cfg(test)]

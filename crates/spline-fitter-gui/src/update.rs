@@ -611,14 +611,14 @@ fn runs(line: &str) -> Vec<(String, Run)> {
     runs
 }
 
-/// A line of the notes laid out: strong runs semibold, code monospaced.
+/// A line of the notes laid out: strong runs bold, code in the body face.
 fn laid_out(line: &str, color: egui::Color32) -> egui::text::LayoutJob {
     let mut job = egui::text::LayoutJob::default();
     for (text, run) in runs(line) {
         let font = match run {
             Run::Plain => egui::FontId::proportional(typeface::BASE),
             Run::Strong => crate::fonts::bold_id(typeface::BASE),
-            Run::Code => egui::FontId::monospace(typeface::BASE),
+            Run::Code => egui::FontId::proportional(typeface::BASE),
         };
         job.append(&text, 0.0, egui::TextFormat { font_id: font, color, ..Default::default() });
     }
@@ -632,25 +632,25 @@ pub fn notes_ui(ui: &mut Ui, p: &Palette, notes: &str) {
         match block {
             Block::Heading(text) => {
                 if i > 0 {
-                    ui.add_space(size::GROUP);
+                    ui.add_space(size::LABEL_GAP);
                 }
                 widgets::caption(ui, p, &text);
             }
             Block::Text(text) => {
-                wrapped(ui, &text, p.text);
+                wrapped(ui, &text, p.ink);
             }
             Block::Bullet(text) => {
                 ui.horizontal_top(|ui| {
                     ui.spacing_mut().item_spacing.x = 0.0;
                     let line = ui.text_style_height(&egui::TextStyle::Body);
-                    let (mark, _) = ui.allocate_exact_size(egui::vec2(size::PAD_LARGE, line), egui::Sense::hover());
-                    ui.painter().circle_filled(mark.center(), 1.5, p.text_3);
-                    wrapped(ui, &text, p.text);
+                    let (mark, _) = ui.allocate_exact_size(egui::vec2(size::WIDE_GAP, line), egui::Sense::hover());
+                    ui.painter().circle_filled(mark.center(), 1.5, p.pencil);
+                    wrapped(ui, &text, p.ink);
                 });
             }
             Block::Table(rows) => {
                 let columns = rows.iter().map(Vec::len).max().unwrap_or(0);
-                let color = |row: usize| if row == 0 { p.text_3 } else { p.text };
+                let color = |row: usize| if row == 0 { p.pencil } else { p.ink };
                 // Every column as wide as its widest cell; the last takes
                 // the room the others leave, wrapped.
                 let widths: Vec<f32> = (0..columns.saturating_sub(1))
@@ -661,7 +661,7 @@ pub fn notes_ui(ui: &mut Ui, p: &Palette, notes: &str) {
                     .collect();
                 for (r, row) in rows.iter().enumerate() {
                     ui.horizontal_top(|ui| {
-                        ui.spacing_mut().item_spacing.x = size::PAD_LARGE;
+                        ui.spacing_mut().item_spacing.x = size::WIDE_GAP;
                         for c in 0..columns {
                             let cell = row.get(c).map_or("", String::as_str);
                             match widths.get(c) {

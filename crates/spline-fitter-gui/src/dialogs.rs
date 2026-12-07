@@ -215,7 +215,7 @@ enum Answer {
 }
 
 /// Padding of a settings dialog, and of a Qt input dialog.
-const DIALOG_MARGIN: f32 = size::PAD_LARGE;
+const DIALOG_MARGIN: f32 = size::WIDE_GAP;
 const INPUT_DIALOG_MARGIN: f32 = 11.0;
 
 /// A dialog in a window of its own, `width` wide; its height follows the
@@ -249,7 +249,7 @@ fn open_dialog(ctx: &egui::Context, title: &str, width: f32, margin: f32, conten
         let used = frame
             .show(ui, |ui| {
                 ui.set_width(width - 2.0 * margin);
-                ui.spacing_mut().item_spacing.y = size::GAP;
+                ui.spacing_mut().item_spacing.y = size::CONTROL_GAP;
                 focus_first_control(ui, title);
                 if let Some(content) = content.take() {
                     answer = content(ui);
@@ -337,7 +337,7 @@ fn dialog_button(ui: &mut Ui, p: &Palette, text: &str, default: bool, enabled: b
         ui.memory(|m| m.focused()).is_some_and(|f| f != response.id && ui.ctx().data(|d| d.get_temp::<egui::Id>(last_focused)) == Some(f));
     let is_default = enabled && (focused || (default && !other));
     if is_default {
-        widgets::outline_checked(ui, p, &response, egui::CornerRadius::same(size::RADIUS));
+        widgets::outline_checked(ui, p, &response, egui::CornerRadius::same(size::CONTROL_RADIUS));
     }
     // A focused button answers Enter itself (as a click).
     response.clicked() || (is_default && !focused && ui.input(|i| i.key_pressed(egui::Key::Enter)))
@@ -392,7 +392,7 @@ impl App {
         let Some(mut dialog) = self.dialog.take() else { return };
         let p = self.palette.clone();
         let parent = self.parent.as_ref();
-        let form = |width: f32| width - 2.0 * DIALOG_MARGIN - size::LABEL_WIDTH - size::GROUP;
+        let form = |width: f32| width - 2.0 * DIALOG_MARGIN - size::LABEL_WIDTH - size::LABEL_GAP;
         let keep = match &mut dialog {
             Dialog::Naca { code, per_side, closed } => {
                 let valid = code.len() == 4 && code.chars().all(|c| c.is_ascii_digit());
@@ -483,7 +483,7 @@ impl App {
                                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                                     // A folder the browser picked shows by its name.
                                     let text = if folder.is_empty() { "Not chosen" } else { crate::store::shown_path(folder) };
-                                    ui.add(egui::Label::new(RichText::new(text).color(p.text_3)).truncate());
+                                    ui.add(egui::Label::new(RichText::new(text).color(p.pencil)).truncate());
                                 });
                             });
                         });
@@ -516,7 +516,7 @@ impl App {
                         widgets::segmented(ui, &p, &mut mode, &items, form(WIDTH));
                     });
                     form_row(ui, &p, "Temperature", true, "", |ui| {
-                        ui.label(RichText::new("Cool").color(p.text_2));
+                        ui.label(RichText::new("Cool").color(p.pencil));
                         let r = widgets::temperature_slider(ui, &p, slider, size::SLIDER_WIDTH)
                             .on_hover_text("Tint the greys cool (blue) or warm (sand); neutral in the middle");
                         if r.dragged() && slider.abs() <= 4 {
@@ -525,7 +525,7 @@ impl App {
                         if r.changed() {
                             *pending = Some((*slider, Instant::now()));
                         }
-                        ui.label(RichText::new("Warm").color(p.text_2));
+                        ui.label(RichText::new("Warm").color(p.pencil));
                     });
                     let (_, r, z) = buttons(ui, &p, None, "Close", Some(("Neutral", "Untinted greys (the default)")));
                     if z {
@@ -579,8 +579,8 @@ impl App {
                 const WIDTH: f32 = 380.0;
                 let mut other = false;
                 let answer = open_dialog(ctx, &c.title, WIDTH, DIALOG_MARGIN, |ui| {
-                    ui.add(egui::Label::new(RichText::new(&c.message).color(p.text)).wrap());
-                    ui.add_space(size::GROUP - size::GAP);
+                    ui.add(egui::Label::new(RichText::new(&c.message).color(p.ink)).wrap());
+                    ui.add_space(size::LABEL_GAP - size::CONTROL_GAP);
                     // At the right, as Windows orders them: the accept button
                     // first (it takes the focus and answers Enter), the other
                     // choice, then Cancel.
@@ -640,7 +640,7 @@ impl App {
                     let on_check = ui.memory(|m| m.focused()).is_some_and(|f| report.checks.contains(&f));
                     let enter = on_check && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
                     read_report_content(ui, &p, report, zoom_ms);
-                    ui.add_space(size::GROUP - size::GAP);
+                    ui.add_space(size::LABEL_GAP - size::CONTROL_GAP);
                     let (a, r, _) = buttons(ui, &p, Some(("Load", true)), "Cancel", None);
                     answer_of(a || enter, r)
                 });
@@ -661,7 +661,7 @@ impl App {
             Dialog::PointsPerSide { value } => {
                 const WIDTH: f32 = 370.0;
                 let answer = open_dialog(ctx, "Save fitted airfoil", WIDTH, INPUT_DIALOG_MARGIN, |ui| {
-                    let text = RichText::new("Points per side, spaced closer toward the leading and trailing edge").color(p.text);
+                    let text = RichText::new("Points per side, spaced closer toward the leading and trailing edge").color(p.ink);
                     ui.add(egui::Label::new(text).extend());
                     let f = Field::new(WIDTH - 2.0 * INPUT_DIALOG_MARGIN, "");
                     widgets::int_field(ui, &p, "points_per_side", value, (3, 100_000), f, IntOptions::default());
@@ -686,10 +686,10 @@ impl App {
                 // Reads on, then shows how far it is.
                 let more = opening.read(self.file_slice);
                 let answer = open_dialog(ctx, "Open project", WIDTH, DIALOG_MARGIN, |ui| {
-                    let text = RichText::new(format!("Reading {}", opening.name())).color(p.text);
+                    let text = RichText::new(format!("Reading {}", opening.name())).color(p.ink);
                     ui.add(egui::Label::new(text).truncate());
                     widgets::progress_bar(ui, &p, opening.progress());
-                    ui.add_space(size::GROUP - size::GAP);
+                    ui.add_space(size::LABEL_GAP - size::CONTROL_GAP);
                     let (_, r, _) = buttons(ui, &p, None, "Cancel", None);
                     answer_of(false, r)
                 });
@@ -714,10 +714,10 @@ impl App {
                 // Writes on, then shows how far it is.
                 let more = saving.write(self.file_slice);
                 let answer = open_dialog(ctx, "Save project", WIDTH, DIALOG_MARGIN, |ui| {
-                    let text = RichText::new(format!("Writing {}", saving.name())).color(p.text);
+                    let text = RichText::new(format!("Writing {}", saving.name())).color(p.ink);
                     ui.add(egui::Label::new(text).truncate());
                     widgets::progress_bar(ui, &p, saving.progress());
-                    ui.add_space(size::GROUP - size::GAP);
+                    ui.add_space(size::LABEL_GAP - size::CONTROL_GAP);
                     let (_, r, _) = buttons(ui, &p, None, "Cancel", None);
                     answer_of(false, r)
                 });
@@ -752,29 +752,29 @@ impl App {
                         update.release.version,
                         spline_fitter::VERSION
                     );
-                    ui.add(egui::Label::new(RichText::new(line).color(p.text)).wrap());
+                    ui.add(egui::Label::new(RichText::new(line).color(p.ink)).wrap());
                     // What changed: the release's notes, as a document.
-                    egui::Frame::new().fill(p.field).corner_radius(size::RADIUS).inner_margin(egui::Margin::same(size::GROUP as i8)).show(ui, |ui| {
+                    egui::Frame::new().fill(p.field).stroke(egui::Stroke::new(1.0, p.rule)).inner_margin(egui::Margin::same(size::LABEL_GAP as i8)).show(ui, |ui| {
                         egui::ScrollArea::vertical().max_height(NOTES_HEIGHT).min_scrolled_height(NOTES_HEIGHT).auto_shrink([false, true]).show(ui, |ui| {
                             ui.set_width(ui.available_width());
                             crate::update::notes_ui(ui, &p, &update.release.notes);
                         });
                     });
                     if let Some(failed) = &update.failed {
-                        ui.add(egui::Label::new(RichText::new(failed).color(p.error)).wrap());
+                        ui.add(egui::Label::new(RichText::new(failed).color(p.alert)).wrap());
                     }
                     match &update.download {
                         Some(download) if downloading => {
-                            let text = RichText::new(format!("Downloading {}", download.name())).color(p.text);
+                            let text = RichText::new(format!("Downloading {}", download.name())).color(p.ink);
                             ui.add(egui::Label::new(text).truncate());
                             widgets::progress_bar(ui, &p, download.progress());
-                            ui.add_space(size::GROUP - size::GAP);
+                            ui.add_space(size::LABEL_GAP - size::CONTROL_GAP);
                             let (_, r, _) = buttons(ui, &p, None, "Cancel", None);
                             stop = r;
                             Answer::Open
                         }
                         _ => {
-                            ui.add_space(size::GROUP - size::GAP);
+                            ui.add_space(size::LABEL_GAP - size::CONTROL_GAP);
                             let label = update.release.file.as_ref().map_or("Open the release page", |file| file.kind.button());
                             let (a, r, _) = buttons(ui, &p, Some((label, true)), "Later", None);
                             answer_of(a, r)
@@ -952,8 +952,8 @@ impl App {
                     shape_plot(&mut child, &p, panel.shape.as_ref().unwrap(), &mut panel.view);
                 }
                 _ => {
-                    let radius = egui::CornerRadius::same(size::RADIUS);
-                    ui.painter().rect_filled(rect, radius, p.canvas);
+                    let radius = egui::CornerRadius::ZERO;
+                    ui.painter().rect_filled(rect, radius, p.sheet);
                     ui.painter().rect_stroke(rect, radius, egui::Stroke::new(1.0, p.rule), egui::StrokeKind::Inside);
                     let text = if self.fitting() {
                         "Shown when the fit is done"
@@ -962,7 +962,7 @@ impl App {
                     } else {
                         "The thickness and camber of the shown fit: fit a spline or pick a run"
                     };
-                    crate::plots::centred_hint(ui.painter(), rect, text, p.text_3, size::PAD_LARGE);
+                    crate::plots::centred_hint(ui.painter(), rect, text, p.pencil, size::WIDE_GAP);
                 }
             }
         });
@@ -1034,38 +1034,38 @@ pub const BOTTOM_VIEWS: [&str; 3] = ["Convergence", "Report", "Shape"];
 fn report_document(ui: &mut Ui, p: &Palette, rect: egui::Rect, title: &str, report: &Report) {
     // Rows as close as the run details beside it: the block is short.
     const ROW: f32 = 24.0;
-    let radius = egui::CornerRadius::same(size::RADIUS);
+    let radius = egui::CornerRadius::ZERO;
     // Framed as the plots beside it.
-    ui.painter().rect_filled(rect, radius, p.canvas);
+    ui.painter().rect_filled(rect, radius, p.sheet);
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect.shrink(1.0)));
     crate::theme::scroll_handles(&mut child, p);
     let body = egui::FontId::proportional(crate::theme::typeface::BASE);
-    let mono = egui::FontId::monospace(crate::theme::typeface::BASE);
+    let mono = egui::FontId::proportional(crate::theme::typeface::BASE);
     let painter = child.painter().clone();
-    let width = |text: &str, font: &egui::FontId| painter.layout_no_wrap(text.to_string(), font.clone(), p.text).size().x;
+    let width = |text: &str, font: &egui::FontId| painter.layout_no_wrap(text.to_string(), font.clone(), p.ink).size().x;
     let rows = report.rows();
     let label_w = rows.iter().map(|r| width(r.label, &body)).fold(0.0, f32::max);
     egui::ScrollArea::vertical().id_salt("report_document").auto_shrink([false, false]).show(&mut child, |ui| {
-        egui::Frame::new().inner_margin(egui::Margin::same(size::PAD_LARGE as i8)).show(ui, |ui| {
+        egui::Frame::new().inner_margin(egui::Margin::same(size::WIDE_GAP as i8)).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
-            ui.label(RichText::new(title).font(crate::fonts::bold_id(crate::theme::typeface::TITLE)).color(p.text));
-            ui.add_space(size::PAD);
+            ui.label(RichText::new(title).font(crate::fonts::bold_id(crate::theme::typeface::TITLE)).color(p.ink));
+            ui.add_space(size::INSET);
             for row in &rows {
                 ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), ROW), Layout::left_to_right(Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 0.0;
                     ui.add_space(3.0);
                     let (cell, _) = ui.allocate_exact_size(egui::vec2(label_w + 14.0, ROW), egui::Sense::hover());
-                    ui.painter().text(cell.left_center(), egui::Align2::LEFT_CENTER, row.label, body.clone(), p.text);
-                    ui.label(RichText::new(&row.value).font(mono.clone()).color(p.text));
+                    ui.painter().text(cell.left_center(), egui::Align2::LEFT_CENTER, row.label, body.clone(), p.ink);
+                    ui.label(RichText::new(&row.value).font(mono.clone()).color(p.ink));
                     match row.note {
                         Some(Note::Ok(t)) => {
-                            ui.label(RichText::new(format!(" ({t})")).font(mono.clone()).color(p.ok));
+                            ui.label(RichText::new(format!(" ({t})")).font(mono.clone()).color(p.pencil));
                         }
                         Some(Note::Warn(t)) => {
                             ui.label(
                                 RichText::new(format!(" ({t})"))
                                     .font(crate::fonts::bold_id(crate::theme::typeface::BASE))
-                                    .color(p.warn),
+                                    .color(p.alert),
                             );
                         }
                         None => {}
@@ -1074,9 +1074,9 @@ fn report_document(ui: &mut Ui, p: &Palette, rect: egui::Rect, title: &str, repo
             }
             let junctions = report.junction_rows();
             if !junctions.is_empty() {
-                ui.add_space(size::PAD);
-                ui.label(RichText::new("Junctions").font(crate::fonts::bold_id(crate::theme::typeface::BASE)).color(p.text));
-                ui.add_space(size::GAP);
+                ui.add_space(size::INSET);
+                ui.label(RichText::new("Junctions").font(crate::fonts::bold_id(crate::theme::typeface::BASE)).color(p.ink));
+                ui.add_space(size::CONTROL_GAP);
                 let widths: Vec<f32> = (0..5)
                     .map(|c| {
                         let head = width(JUNCTION_COLUMNS[c], &body);
@@ -1088,9 +1088,9 @@ fn report_document(ui: &mut Ui, p: &Palette, rect: egui::Rect, title: &str, repo
                     let mut x = r.left() + 3.0;
                     for (c, text) in cells.iter().enumerate() {
                         let (font, color) = if header {
-                            (crate::fonts::bold_id(crate::theme::typeface::BASE), p.text_3)
+                            (crate::fonts::bold_id(crate::theme::typeface::BASE), p.pencil)
                         } else {
-                            (mono.clone(), p.text)
+                            (mono.clone(), p.ink)
                         };
                         if header {
                             ui.painter().text(egui::pos2(x, r.center().y), egui::Align2::LEFT_CENTER, text, font, color);
@@ -1136,11 +1136,11 @@ fn read_report_content(ui: &mut Ui, p: &Palette, report: &mut ReadReport, motion
         removed,
         report.parsed.read_points.len(),
     );
-    ui.add(egui::Label::new(RichText::new(message).color(p.text)).wrap());
-    ui.add_space(size::GROUP - size::GAP);
+    ui.add(egui::Label::new(RichText::new(message).color(p.ink)).wrap());
+    ui.add_space(size::LABEL_GAP - size::CONTROL_GAP);
 
     let body = egui::FontId::proportional(crate::theme::typeface::BASE);
-    let mono = egui::FontId::monospace(crate::theme::typeface::BASE);
+    let mono = egui::FontId::proportional(crate::theme::typeface::BASE);
     let header = crate::fonts::bold_id(crate::theme::typeface::BASE);
     let g = |v: f64| number(v, "g");
     let rows: Vec<[String; 4]> = report
@@ -1149,22 +1149,22 @@ fn read_report_content(ui: &mut Ui, p: &Palette, report: &mut ReadReport, motion
         .map(|f| [f.line.map_or(String::new(), |l| l.to_string()), g(f.point.x), g(f.point.y), f.description()])
         .collect();
     let painter = ui.painter().clone();
-    let width = |text: &str, font: &egui::FontId| painter.layout_no_wrap(text.to_string(), font.clone(), p.text).size().x;
+    let width = |text: &str, font: &egui::FontId| painter.layout_no_wrap(text.to_string(), font.clone(), p.ink).size().x;
     let heads = ["Line", "x", "y", "Mistake"];
     // The check box, then line, x and y as wide as their widest text; the mistake takes the rest.
-    let check = size::CHECK_BOX + size::PAD;
-    let widths: Vec<f32> = (0..3).map(|c| rows.iter().map(|r| width(&r[c], &mono)).fold(width(heads[c], &header), f32::max) + size::PAD).collect();
+    let check = size::CHECK_BOX + size::INSET;
+    let widths: Vec<f32> = (0..3).map(|c| rows.iter().map(|r| width(&r[c], &mono)).fold(width(heads[c], &header), f32::max) + size::INSET).collect();
     let cells = |ui: &Ui, r: egui::Rect, texts: [&str; 4], head: bool| {
         let mut x = r.left() + check;
         for (c, text) in texts.iter().enumerate() {
             let (font, color) = match (head, c) {
-                (true, _) => (header.clone(), p.text_3),
-                (false, 3) => (body.clone(), p.text),
-                _ => (mono.clone(), p.text),
+                (true, _) => (header.clone(), p.pencil),
+                (false, 3) => (body.clone(), p.ink),
+                _ => (mono.clone(), p.ink),
             };
             // Numbers right-aligned in their column, the words left.
             if c < 3 {
-                let right = x + widths[c] - size::PAD;
+                let right = x + widths[c] - size::INSET;
                 ui.painter().text(egui::pos2(right, r.center().y), egui::Align2::RIGHT_CENTER, *text, font, color);
                 x += widths[c];
             } else {
@@ -1195,14 +1195,14 @@ fn read_report_content(ui: &mut Ui, p: &Palette, report: &mut ReadReport, motion
         for (i, r) in rows.iter().enumerate() {
             let (rect, row) = ui.allocate_exact_size(egui::vec2(ui.available_width(), ROW), egui::Sense::click());
             let fill = if report.selected == Some(i) {
-                Some(p.select)
+                Some(p.selected)
             } else if row.hovered() {
-                Some(p.field_hover)
+                Some(p.raised)
             } else {
                 None
             };
             if let Some(fill) = fill {
-                ui.painter().rect_filled(rect, egui::CornerRadius::same(size::RADIUS), fill);
+                ui.painter().rect_filled(rect, egui::CornerRadius::same(size::CONTROL_RADIUS), fill);
             }
             let check = ui.put(check_rect(rect), |ui: &mut Ui| widgets::checkbox(ui, p, &mut report.accept[i], ""));
             report.checks.push(check.id);
@@ -1220,8 +1220,8 @@ fn read_report_content(ui: &mut Ui, p: &Palette, report: &mut ReadReport, motion
             ui.ctx().copy_text(row.join("\t"));
         }
     }
-    ui.spacing_mut().item_spacing.y = size::GAP;
-    ui.add_space(size::GROUP - size::GAP);
+    ui.spacing_mut().item_spacing.y = size::CONTROL_GAP;
+    ui.add_space(size::LABEL_GAP - size::CONTROL_GAP);
 
     // The preview, in the file's own coordinates.
     if let Some(i) = clicked {
@@ -1246,19 +1246,19 @@ fn read_report_content(ui: &mut Ui, p: &Palette, report: &mut ReadReport, motion
         y_ticks: None,
         whole_y: false,
         equal_aspect: true,
-        marker_pad: crate::plots::marker_pad(size::MARKER_SIZE, 1.5),
+        marker_pad: crate::plots::marker_pad(size::MARKED_RING, 1.5),
     };
     let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), PREVIEW_HEIGHT), egui::Sense::hover());
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
     crate::plots::show_plot(&mut child, p, "read_report_preview", &mut report.view, &axes, motion_ms, |c| {
         use crate::plots::Marker;
         // Drawing order: the outline that is loaded, the data, then the rings.
-        c.polyline(line.iter().copied(), egui::Stroke::new(1.0, p.construction), false);
-        c.markers(points.iter().map(|q| [q.x, q.y]), Marker::Circle, size::DATA_SIZE, p.data(), egui::Stroke::NONE);
+        c.polyline(line.iter().copied(), egui::Stroke::new(crate::theme::Line::Thin.width(), p.edge), crate::theme::Line::Thin);
+        c.markers(points.iter().map(|q| [q.x, q.y]), Marker::Circle, size::DATA_RING, p.edge, egui::Stroke::NONE);
         let ring = |stroke: egui::Color32, width: f32| egui::Stroke::new(width, stroke);
-        c.markers(kept_back.iter().map(xy), Marker::Circle, size::EXTREMUM_SIZE + 1.0, egui::Color32::TRANSPARENT, ring(p.text_3, 1.5));
-        c.markers(removed.iter().map(xy), Marker::Circle, size::EXTREMUM_SIZE + 1.0, egui::Color32::TRANSPARENT, ring(p.warn, 1.5));
-        c.markers(selected.iter().map(xy), Marker::Circle, size::MARKER_SIZE, egui::Color32::TRANSPARENT, ring(p.text, 1.5));
+        c.markers(kept_back.iter().map(xy), Marker::Circle, size::EXTREMUM_DOT + 1.0, egui::Color32::TRANSPARENT, ring(p.pencil, 1.5));
+        c.markers(removed.iter().map(xy), Marker::Circle, size::EXTREMUM_DOT + 1.0, egui::Color32::TRANSPARENT, ring(p.alert, 1.5));
+        c.markers(selected.iter().map(xy), Marker::Circle, size::MARKED_RING, egui::Color32::TRANSPARENT, ring(p.ink, 1.5));
     });
     muted(
         ui,
@@ -1294,9 +1294,9 @@ fn split_toggle(
     let mut changed = false;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
-        let left = egui::CornerRadius { nw: size::RADIUS, sw: size::RADIUS, ne: 0, se: 0 };
+        let left = egui::CornerRadius { nw: size::CONTROL_RADIUS, sw: size::CONTROL_RADIUS, ne: 0, se: 0 };
         ui.spacing_mut().button_padding.x = 0.0;
-        let width = widgets::tool_button_width(ui, text);
+        let width = widgets::push_button_width(ui, text);
         let r = ui
             .add(egui::Button::new(text).selected(*on).corner_radius(left).min_size(egui::vec2(width, size::CONTROL_HEIGHT)))
             .on_hover_text(tip);
@@ -1307,7 +1307,7 @@ fn split_toggle(
             *on = !*on;
             toggled = true;
         }
-        let right = egui::CornerRadius { nw: 0, sw: 0, ne: size::RADIUS, se: size::RADIUS };
+        let right = egui::CornerRadius { nw: 0, sw: 0, ne: size::CONTROL_RADIUS, se: size::CONTROL_RADIUS };
         ui.spacing_mut().button_padding.x = 0.0;
         // The drop-down stays open while the rest of the window is used; its
         // arrow (checked while it is open) or Escape closes it. Whether it
@@ -1320,7 +1320,7 @@ fn split_toggle(
                 egui::Button::new("")
                     .selected(open)
                     .corner_radius(right)
-                    .min_size(egui::vec2(size::ARROW_BUTTON_WIDTH, size::CONTROL_HEIGHT)),
+                    .min_size(egui::vec2(size::SPLIT_ARROW, size::CONTROL_HEIGHT)),
             )
             .on_hover_text(arrow_tip);
         // Without a text: named for assistive tools by what it opens.
@@ -1328,7 +1328,7 @@ fn split_toggle(
         if open {
             widgets::outline_checked(ui, p, &arrow, right);
         }
-        Glyph::ChevronDown.paint(ui.painter(), arrow.rect.center(), size::GLYPH, if open { p.text } else { p.text_2 });
+        Glyph::ChevronDown.paint(ui.painter(), arrow.rect.center(), size::GLYPH, if open { p.ink } else { p.pencil });
         if arrow.clicked() {
             open = !open;
         }
