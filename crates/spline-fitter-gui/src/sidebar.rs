@@ -11,10 +11,9 @@
 use eframe::egui::{self, Align, FontId, Layout, Rect, RichText, Sense, Ui, UiBuilder, Vec2};
 use spline_fitter::analysis::ToleranceSource;
 use spline_fitter::bspline_varpro::KnotPlacement;
-use spline_fitter::formatting::number;
-use spline_fitter::geometry::{corners, find_leading_edge_index, side_of, split_into_sections, Corner, Side};
+use spline_fitter::formatting::{format_count, number};
+use spline_fitter::geometry::{corners, cut_into_sections, find_leading_edge_index, side_of, split_into_sections, Corner, Side, Split};
 use spline_fitter::models::{OptimizationConfig, OptimizerType, Parameterization, SplineConfig, ToleranceMetric};
-use spline_fitter::project::Run;
 use spline_fitter::Vec2 as Point;
 
 use crate::app::App;
@@ -44,6 +43,9 @@ const SECTION_MOTION: f32 = 0.12;
 
 /// Where Goal's rows point to while Direct LSQ is chosen.
 const NEEDS_VARPRO: &str = "A tolerance search needs VarPro LM (Solver)";
+
+/// Why Target and the tolerance are not available with a fixed count.
+const ONLY_SEARCHES: &str = "Only a tolerance search has a target and a tolerance: choose Tolerance (Goal)";
 
 /// A field of the settings that differs from the shown run's: the row it
 /// ticks, its name in the state line and the value the run used.
@@ -129,16 +131,16 @@ fn place<R>(ui: &mut Ui, rect: Rect, salt: impl std::hash::Hash + std::fmt::Debu
     add(&mut child)
 }
 
-/// A segmented choice of the settings column across `width`. Its choices
-/// are among those the grid is measured from, so a wider one widens the
-/// column.
-fn choice<T: PartialEq + Copy>(ui: &mut Ui, p: &Palette, value: &mut T, items: &[(T, &str, &str)], width: f32) -> bool {
+/// A segmented choice of the settings column across `width`; not
+/// available, it says `why_not` over every cell. Its choices are among
+/// those the grid is measured from, so a wider one widens the column.
+fn choice<T: PartialEq + Copy>(ui: &mut Ui, p: &Palette, value: &mut T, items: &[(T, &str, &str)], width: f32, why_not: &str) -> bool {
     debug_assert!(
         SETTINGS_CHOICES.iter().any(|c| c.len() == items.len() && c.iter().zip(items).all(|(a, (_, b, _))| a == b)),
         "{:?} is not in theme::SETTINGS_CHOICES",
         items.iter().map(|i| i.1).collect::<Vec<_>>()
     );
-    widgets::segmented(ui, p, value, items, width)
+    widgets::segmented_why(ui, p, value, items, width, why_not)
 }
 
 /// The "to" of a sweep pair, in pencil, centred in its gap.
@@ -243,6 +245,13 @@ no junction: it is fitted like the rest of its side.", places(&clear)),
     )
 }
 
+/// For each junction of `sections` sections, whether it sits on a clear
+/// corner of `coords`: the junctions a fit with Corners checked joins with
+/// G0 (the cut the fit makes, [`cut_into_sections`]).
+fn corner_junctions(coords: &[Point], sections: usize) -> Vec<bool> {
+    cut_into_sections(coords, Split::at_corners(sections, 0)).map(|(_, _, seams)| seams.iter().map(|s| s.corner).collect()).unwrap_or_default()
+}
+
 /// Where each junction of `sections` sections sits on `coords`: "the
 /// nose", "x 0.400, upper side".
 fn junction_places(coords: &[Point], sections: usize) -> Vec<String> {
@@ -260,7 +269,9 @@ fn junction_places(coords: &[Point], sections: usize) -> Vec<String> {
 
 /// The fields of `now` that differ from `then` (the settings of the run
 /// compared, applied to a copy of `now`), in the column's order: only those
-/// `now` shows as used, as the log compares runs for "same settings".
+/// `now` shows as used, as the log compares runs for "same settings". A
+/// field that sweeps differs whatever its start: the next fit is a sweep,
+/// and a range is not the run's one value.
 pub fn differences(now: &Settings, then: &Settings) -> Vec<Difference> {
     let mut found = Vec::new();
     let mut add = |key: &'static str, name: &str, differs: bool, used: String| {
@@ -277,15 +288,15 @@ pub fn differences(now: &Settings, then: &Settings) -> Vec<Difference> {
     let tolerance = now.tolerance_metric.name().to_lowercase();
     add("tolerance", &tolerance, searching && !close(now.tolerance, then.tolerance), g(then.tolerance));
     let (degree, then_degree) = (now.degree.value.value, then.degree.value.value);
-    add("degree", "degree", degree != then_degree, then_degree.to_string());
+    add("degree", "degree", now.degree.active || degree != then_degree, then_degree.to_string());
     let count = if now.tolerance_mode() { "start count" } else { "control points" };
     let then_count = then.control_points.value.value;
-    add("count", count, now.control_points.value.value != then_count, then_count.to_string());
+    add("count", count, now.control_points.active || now.control_points.value.value != then_count, then_count.to_string());
     add("bezier", "Bézier", now.bezier != then.bezier, if then.bezier { "single spans" } else { "several spans" }.into());
     let then_sections = then.sections.value.value;
-    add("sections", "sections", now.sections.value.value != then_sections, then_sections.to_string());
+    add("sections", "sections", now.sections.active || now.sections.value.value != then_sections, then_sections.to_string());
     add("continuity", "continuity", now.has_junctions() && now.continuity_spec() != then.continuity_spec(), then.continuity_spec());
-    let overrides = |s: &Settings| (0..s.sections.value.value.saturating_sub(1)).any(|i| s.junction_overridden(i));
+    let overrides = |s: &Settings| s.junction_overrides().contains(&true);
     let junctions_differ = now.junction_specs() != then.junction_specs() && (overrides(now) || overrides(then));
     add("per_junction", "per junction", now.varpro() && now.has_junctions() && junctions_differ, then.junction_specs().join(", "));
     add("corners", "corners", now.corners != then.corners, if then.corners { "G0 at corners" } else { "no G0 at corners" }.into());
@@ -295,7 +306,7 @@ pub fn differences(now: &Settings, then: &Settings) -> Vec<Difference> {
     add("parameterization", "parameterization", lsq && now.parameterization != then.parameterization, parameterization_name(then.parameterization).into());
     let free = |s: &Settings| s.view(false).free_knots;
     add("knot_gap", "knot spacing", free(now) && free(then) && !close(now.knot_gap, then.knot_gap), number(then.knot_gap, ".3f"));
-    add("smoothing", "smoothing", varpro && !close(now.smoothing.value, then.smoothing.value), g(then.smoothing.value));
+    add("smoothing", "smoothing", varpro && (now.smoothing.active || !close(now.smoothing.value, then.smoothing.value)), g(then.smoothing.value));
     add(
         "junctions",
         "junctions",
@@ -363,36 +374,55 @@ pub(crate) fn fit_words(c: &SplineConfig, o: &OptimizationConfig) -> String {
     format!("{count} control points, degree {}{joined}", c.degree)
 }
 
+/// What a closed section's head says: its values in full, and in short
+/// for a column too narrow for them (the head shows the full ones where
+/// they fit, and on hover always).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct HeadValues {
+    pub full: String,
+    pub short: String,
+}
+
 /// What Goal's closed head says.
-fn goal_values(s: &Settings) -> String {
+fn goal_values(s: &Settings) -> HeadValues {
     if s.tolerance_mode() {
-        format!("Tolerance {}, {}", number(s.tolerance, ".3g"), s.tolerance_metric.name().to_lowercase())
+        let tolerance = format!("Tolerance {}", number(s.tolerance, ".3g"));
+        HeadValues { full: format!("{tolerance}, {}", s.tolerance_metric.name().to_lowercase()), short: tolerance }
     } else {
-        "Fixed count".into()
+        HeadValues { full: "Fixed count".into(), short: "Fixed count".into() }
     }
 }
 
-/// What Curve's closed head says.
-fn curve_values(s: &Settings) -> String {
-    let count = if s.tolerance_mode() { format!("from {} control points", range_of(&s.control_points)) } else { format!("{} control points", range_of(&s.control_points)) };
+/// What Curve's closed head says: in short the count as "2 × 25", as the
+/// plan line and the log write it.
+fn curve_values(s: &Settings) -> HeadValues {
+    let from = if s.tolerance_mode() { "from " } else { "" };
+    let count = range_of(&s.control_points);
     let sections = if s.sections.active || s.sections.value.value != 1 { format!("{} sections", range_of(&s.sections)) } else { "1 section".into() };
-    let mut parts = vec![format!("Degree {}", range_of(&s.degree)), count, sections];
-    if s.has_junctions() {
-        parts.push(s.continuity_spec());
+    let together = if s.sections.active || s.sections.value.value != 1 { format!("{} × {count}", range_of(&s.sections)) } else { count.clone() };
+    let degree = format!("Degree {}", range_of(&s.degree));
+    let mut full = vec![degree.clone(), format!("{from}{count} control points"), sections];
+    let mut short = vec![degree, format!("{from}{together}")];
+    if s.has_junctions() || s.sections.active {
+        full.push(s.continuity_spec());
+        short.push(s.continuity_spec());
     }
     if s.bezier {
-        parts.push("Bézier".into());
+        full.push("Bézier".into());
+        short.push("Bézier".into());
     }
-    parts.join(", ")
+    HeadValues { full: full.join(", "), short: short.join(", ") }
 }
 
-/// What Solver's closed head says.
-fn solver_values(s: &Settings) -> String {
+/// What Solver's closed head says: in short the knots without the word.
+fn solver_values(s: &Settings) -> HeadValues {
     if s.varpro() {
         let smoothing = if s.smoothing.active { format!("{} to {}", number(s.smoothing.value, ".3g"), number(s.smoothing.end, ".3g")) } else { number(s.smoothing.value, ".3g") };
-        format!("VarPro LM, {} knots, smoothing {smoothing}", placement_name(s.knot_placement).to_lowercase())
+        let knots = placement_name(s.knot_placement).to_lowercase();
+        HeadValues { full: format!("VarPro LM, {knots} knots, smoothing {smoothing}"), short: format!("VarPro LM, {knots}, smoothing {smoothing}") }
     } else {
-        format!("Direct LSQ, {}", parameterization_name(s.parameterization).to_lowercase())
+        let full = format!("Direct LSQ, {}", parameterization_name(s.parameterization).to_lowercase());
+        HeadValues { full: full.clone(), short: full }
     }
 }
 
@@ -474,44 +504,56 @@ impl App {
         }
     }
 
-    /// The run the settings are compared with: the shown run, or the
-    /// search selected in the log whose fit is shown, as its settings
-    /// (Load settings loads them). Its name, its settings and its row.
-    fn compared_run(&self) -> Option<(String, std::borrow::Cow<'_, Run>, Row)> {
-        let shown = self.projects.shown()?;
-        let selected = self.projects.selected.iter().next().copied().filter(|_| self.projects.selected.len() == 1);
-        if let Some(Row::Search(n)) = selected {
-            if let Some(search) = self.projects.search(n) {
-                let ends_on = self.projects.search_result(search).is_some_and(|r| r.number == shown.number);
-                if let (true, Some(run)) = (ends_on, self.projects.search_as_run(search, false)) {
-                    return Some((format!("search {n}"), std::borrow::Cow::Owned(run), Row::Search(n)));
-                }
-            }
+    /// The settings of a row of the log: a run's, or the settings a search
+    /// ran with (what Load settings loads from its row).
+    fn row_settings(&self, row: Row) -> Option<(&SplineConfig, &OptimizationConfig)> {
+        match row {
+            Row::Run(n) => self.projects.run(n).map(|r| (&r.spline_config, &r.optimization_config)),
+            Row::Search(n) => self.projects.search(n).map(|s| (&s.spline_config, &s.optimization_config)),
         }
-        Some((format!("run {}", shown.number), std::borrow::Cow::Borrowed(shown), Row::Run(shown.number)))
     }
 
-    /// The state line and the ticks: how these settings stand to the run
+    /// The row the fields are compared with: the shown run, or where it is
+    /// a fit of a tolerance search, that search (the fields hold a search's
+    /// settings, not one of its fits'), whichever row is selected. Its
+    /// name and its row.
+    fn compared_row(&self) -> Option<(String, Row)> {
+        let shown = self.projects.shown()?;
+        match shown.search.filter(|&n| self.projects.search(n).is_some()) {
+            Some(n) => Some((format!("search {n}"), Row::Search(n))),
+            None => Some((format!("run {}", shown.number), Row::Run(shown.number))),
+        }
+    }
+
+    /// The fields that differ from the settings of `row`.
+    fn differences_from(&self, row: Row) -> Option<Vec<Difference>> {
+        let (c, o) = self.row_settings(row)?;
+        let mut then = self.settings.clone();
+        then.apply_configs(c, o);
+        Some(differences(&self.settings, &then))
+    }
+
+    /// The state line and the ticks: how these settings stand to the row
     /// compared.
     fn state(&self) -> State {
         if self.fitting() {
             return State { line: "Fitting with these settings. Esc cancels.".into(), ..State::default() };
         }
-        let Some((name, run, row)) = self.compared_run() else {
+        let Some((found, name, row)) = self.compared_row().and_then(|(name, row)| Some((self.differences_from(row)?, name, row))) else {
             return State { line: "No run shown".into(), ..State::default() };
         };
-        let mut then = self.settings.clone();
-        then.apply_run(&run);
-        let found = differences(&self.settings, &then);
         let mut named = name.clone();
         named[..1].make_ascii_uppercase();
         let names: Vec<String> = found.iter().map(|d| d.name.clone()).collect();
-        let selected = self.projects.selected.len() == 1 && self.projects.selected.contains(&row);
-        State {
-            line: state_sentence(&name, &names),
-            ticks: found.iter().map(|d| (d.key, format!("{named} used {}", d.used))).collect(),
-            loaded: selected && found.is_empty(),
-        }
+        // Load settings has nothing to load where the fields hold the
+        // settings of the row selected, compared or not.
+        let selected = self.projects.selected.iter().next().copied().filter(|_| self.projects.selected.len() == 1);
+        let loaded = match selected {
+            Some(s) if s == row => found.is_empty(),
+            Some(s) => self.differences_from(s).is_some_and(|d| d.is_empty()),
+            None => false,
+        };
+        State { line: state_sentence(&name, &names), ticks: found.iter().map(|d| (d.key, format!("{named} used {}", d.used))).collect(), loaded }
     }
 
     /// The column's top row: its name, Load settings ending on the control
@@ -579,46 +621,51 @@ impl App {
             Some(a) => (
                 a.display_name().to_string(),
                 a.description().map(str::to_string),
-                format!("{} points, {} decimals", a.coordinates.len(), a.precision),
+                format!("{}, {}", format_count(a.coordinates.len(), "point"), format_count(a.precision.max(0) as usize, "decimal")),
             ),
-            None => ("No airfoil loaded".to_string(), None, "Open a .dat file or a project".to_string()),
+            // The empty state invites its one action, with its key.
+            None => ("No airfoil loaded".to_string(), None, "Open a .dat file or a project (Ctrl+O)".to_string()),
         };
         // On hover: what the file says of its airfoil in its first line,
         // and where the file is.
         let source = self.airfoil_source();
         let tip = [said.as_deref().unwrap_or(""), crate::store::shown_path(&source)].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join("\n");
-        let text = Rect::from_x_y_ranges(row.label.left()..=row.control.right(), rect.bottom()..=f32::INFINITY);
-        ui.scope_builder(UiBuilder::new().max_rect(text).layout(Layout::top_down(Align::Min)), |ui| {
-            ui.spacing_mut().item_spacing.y = 0.0;
-            let mut lines = vec![ui.add(egui::Label::new(RichText::new(name).font(crate::fonts::bold_id(typeface::TITLE)).color(p.ink)).truncate())];
-            if let Some(said) = said {
-                lines.push(ui.add(egui::Label::new(RichText::new(said).color(p.pencil)).truncate()));
-            }
-            lines.push(ui.add(egui::Label::new(RichText::new(detail).color(p.pencil)).truncate()));
+        // Each line on its type's line height: the name a Title line, the
+        // others Base lines, from the label column's left edge to the
+        // control column's right one.
+        let mut lines = vec![(RichText::new(name).font(crate::fonts::bold_id(typeface::TITLE)).color(p.ink), typeface::TITLE_LINE)];
+        if let Some(said) = said {
+            lines.push((RichText::new(said).size(typeface::BASE).color(p.pencil), typeface::BASE_LINE));
+        }
+        lines.push((RichText::new(detail).size(typeface::BASE).color(p.pencil), typeface::BASE_LINE));
+        for (text, height) in lines {
+            let (line, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::hover());
+            let at = Rect::from_x_y_ranges(row.label.left()..=row.control.right(), line.y_range());
+            let shown = ui.scope_builder(UiBuilder::new().max_rect(at).layout(Layout::left_to_right(Align::Center)), |ui| ui.add(egui::Label::new(text).truncate())).inner;
             if !tip.is_empty() {
-                for line in lines {
-                    line.on_hover_text(&tip);
-                }
+                shown.on_hover_text(&tip);
             }
-        });
+        }
         ui.add_space(BLOCK_END);
     }
 
     /// A section of the settings that opens and closes: its head, and its
     /// rows under it unless closed, opening and closing in 120 ms. Its
     /// rows are locked while a fit runs; its head is not.
-    fn settings_section(&mut self, ui: &mut Ui, form: &mut Form, title: &'static str, values: String, rows: fn(&mut Self, &mut Form, &mut Ui)) {
+    fn settings_section(&mut self, ui: &mut Ui, form: &mut Form, title: &'static str, values: HeadValues, rows: fn(&mut Self, &mut Form, &mut Ui)) {
         let key = format!("settings/open/{title}");
         let was = self.store.bool(&key, true);
         let mut open = was;
         let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), size::BAR_HEIGHT), Sense::hover());
         let values_from = form.grid.row(rect.shrink2(Vec2::new(form.inset, 0.0))).control.left();
-        widgets::section_head(ui, &form.p, rect, title, &mut open, values_from, &values);
+        widgets::section_head(ui, &form.p, rect, title, &mut open, values_from, (&values.full, &values.short));
         if open != was {
             self.store.set_bool(&key, open);
         }
         let id = ui.make_persistent_id(("section_body", title));
-        let t = ui.ctx().animate_bool_with_time(id, open, SECTION_MOTION);
+        // At once where the browser asks for reduced motion.
+        let motion = if self.reduced_motion { 0.0 } else { SECTION_MOTION };
+        let t = ui.ctx().animate_bool_with_time(id, open, motion);
         if t <= 0.0 {
             return;
         }
@@ -663,10 +710,14 @@ impl App {
                         (true, "Tolerance", "Find the fewest control points that keep\nevery data point within the tolerance."),
                     ],
                     row.control.width(),
+                    why,
                 );
             });
         });
-        let row = form.row(ui, "Target", "target", view.tolerance_mode, why, size::CONTROL_HEIGHT);
+        // Target is a tolerance search's: with Direct LSQ where to change
+        // that, else that a fixed count has none.
+        let target_why = if !varpro { NEEDS_VARPRO } else if view.tolerance_mode { "" } else { ONLY_SEARCHES };
+        let row = form.row(ui, "Target", "target", view.tolerance_mode, target_why, size::CONTROL_HEIGHT);
         place(ui, row.control, "target", |ui| {
             ui.add_enabled_ui(view.tolerance_mode, |ui| {
                 choice(
@@ -682,6 +733,7 @@ impl App {
                         ),
                     ],
                     row.control.width(),
+                    target_why,
                 );
             });
         });
@@ -690,14 +742,15 @@ impl App {
             ToleranceMetric::MaxDeviation => "Maximum orthogonal distance of any data point to the curve.",
             ToleranceMetric::RmsDeviation => "Root mean square of the orthogonal distances of the data points to the curve.",
         };
-        let row = form.row(ui, s.tolerance_metric.name(), "tolerance", view.tolerance_mode && !s.auto_tolerance, "", size::CONTROL_HEIGHT);
+        let row = form.row(ui, s.tolerance_metric.name(), "tolerance", view.tolerance_mode && !s.auto_tolerance, target_why, size::CONTROL_HEIGHT);
         let has_airfoil = self.airfoil.is_some();
         place(ui, row.control, "tolerance", |ui| {
             ui.add_enabled_ui(view.tolerance_mode, |ui| {
                 if s.auto_tolerance {
                     // Set by the rule, not typed: the value in pencil.
                     let text = if has_airfoil { number(s.tolerance, ".3g") } else { "From the airfoil".into() };
-                    widgets::derived_value(ui, &p, &text, row.control.width(), "Derived from the airfoil: uncheck Auto to type a tolerance");
+                    let tip = if target_why.is_empty() { "Derived from the airfoil: uncheck Auto to type a tolerance" } else { target_why };
+                    widgets::derived_value(ui, &p, &text, row.control.width(), tip);
                 } else {
                     widgets::scientific_field(ui, &p, "tolerance", &mut s.tolerance, (1e-9, f64::INFINITY), 1e-6, Field::new(row.control.width(), tolerance_tip));
                 }
@@ -705,7 +758,7 @@ impl App {
         });
         // Auto has a row of its own under the field it sets; its label
         // column stays empty.
-        let row = form.row(ui, "", "auto", view.tolerance_mode, "", size::CONTROL_HEIGHT);
+        let row = form.row(ui, "", "auto", view.tolerance_mode, target_why, size::CONTROL_HEIGHT);
         let was = s.auto_tolerance;
         place(ui, row.control, "auto", |ui| {
             ui.add_enabled_ui(view.tolerance_mode, |ui| {
@@ -732,8 +785,16 @@ impl App {
     /// the corners.
     fn curve_rows(&mut self, form: &mut Form, ui: &mut Ui) {
         let p = form.p.clone();
+        let fitting = self.fitting();
         let places = self.airfoil.as_ref().map(|a| junction_places(&a.coordinates, self.settings.sections.value.value.max(1)));
         let corners = self.airfoil.as_ref().map(|a| corners_found(&a.coordinates, self.settings.sections.value.value.max(1)));
+        // Which junctions the next fit joins with G0: those on a clear
+        // corner of the data while Corners is checked, by the cut the fit
+        // makes.
+        let on_corner = match &self.airfoil {
+            Some(a) if self.settings.corners => corner_junctions(&a.coordinates, self.settings.sections.value.value.max(1)),
+            _ => Vec::new(),
+        };
         let s = &mut self.settings;
         let view = s.view(false);
         let sweep_row = |form: &mut Form, ui: &mut Ui, label: &str, key: &'static str, sweep: &mut IntSweep, why_not: &str, tooltip: &str| {
@@ -788,13 +849,16 @@ impl App {
         // The junction chain: one chip a junction (VarPro LM only, as the
         // Per junction text was).
         if varpro {
-            let specs = s.junction_specs();
-            let junctions: Vec<Junction> = specs
-                .iter()
+            let overrides = s.junction_overrides();
+            let corner = format!("{}0", s.continuity_letter());
+            let junctions: Vec<Junction> = s
+                .junction_specs()
+                .into_iter()
                 .enumerate()
                 .map(|(i, spec)| Junction {
-                    spec: spec.clone(),
-                    overridden: s.junction_overridden(i),
+                    spec,
+                    overridden: overrides.get(i).copied().unwrap_or(false),
+                    corner: on_corner.get(i).copied().unwrap_or(false).then(|| corner.clone()),
                     place: places.as_ref().and_then(|p| p.get(i)).cloned().unwrap_or_default(),
                 })
                 .collect();
@@ -802,7 +866,8 @@ impl App {
             let row = form.row(ui, "Per junction", "per_junction", view.has_junctions, tip, chain::chain_height());
             let continuity = s.continuity_spec();
             let edit = place(ui, row.control, "per_junction", |ui| chain::chain(ui, &p, row.control.width(), &junctions, view.has_junctions, &continuity));
-            if let Some((i, spec)) = edit {
+            // Nothing in the column changes while a fit runs.
+            if let Some((i, spec)) = edit.filter(|_| !fitting) {
                 s.set_junction(i, spec.as_deref());
             }
         }
@@ -839,6 +904,7 @@ Off: every junction has the Continuity set.";
                     (OptimizerType::DirectLsq, "Direct LSQ", OptimizerType::DirectLsq.tooltip()),
                 ],
                 row.control.width(),
+                "",
             );
         });
         let view = s.view(false);
@@ -854,6 +920,7 @@ Off: every junction has the Continuity set.";
                         (KnotPlacement::Free, "Free", "Knots move to where they reduce the error most."),
                     ],
                     row.control.width(),
+                    "",
                 );
             });
             let view = s.view(false);
@@ -886,7 +953,7 @@ Off: every junction has the Continuity set.";
                 choice(ui, &p, &mut s.parameterization, &[
                     (Parameterization::Centripetal, "Centripetal", "Space the data parameters by the square root of the point distances.\nFollows tight curvature, such as the leading edge, more closely."),
                     (Parameterization::ArcLength, "Arc length", "Space the data parameters by the distance along the data."),
-                ], row.control.width());
+                ], row.control.width(), "");
             });
         }
         let tip = if view.has_junctions { "" } else { "One section has no junctions" };
@@ -984,20 +1051,7 @@ Off: every junction has the Continuity set.";
                 }
                 _ => (crate::settings::combinations(&axes).len(), 0),
             };
-            let ranges: Vec<String> = axes
-                .iter()
-                .map(|(axis, values)| {
-                    let (first, last) = (values.first().map(|v| v.label()).unwrap_or_default(), values.last().map(|v| v.label()).unwrap_or_default());
-                    format!("{} {first} to {last}", axis.name().to_lowercase())
-                })
-                .collect();
-            let fixed_degree = if s.degree.active { String::new() } else { format!(", degree {degree}") };
-            let left = match left_out {
-                0 => String::new(),
-                1 => " 1 is left out, with too few control points for its degree and junctions.".into(),
-                k => format!(" {k} are left out, with too few control points for their degree and junctions."),
-            };
-            return format!("{} fit{}: {}{fixed_degree}{joined}.{left}", fits, if fits == 1 { "" } else { "s" }, ranges.join(", "));
+            return sweep_plan(s, fits, left_out);
         }
         if s.tolerance_mode() {
             let within = match s.tolerance_metric {
@@ -1042,6 +1096,65 @@ impl crate::fitting::Running {
             _ => format!("Fitting {}.", fit_words(config, options)),
         }
     }
+}
+
+/// What a sweep of `s` will do: `fits` steps, each a fit or a tolerance
+/// search, and every setting they use, the swept ones as ranges and the
+/// others as their values; then how many combinations it leaves out.
+/// "23 fits: control points 8 to 30, degree 5, G3."
+fn sweep_plan(s: &Settings, fits: usize, left_out: usize) -> String {
+    let ends = |values: Vec<usize>| format!("{} to {}", values.first().copied().unwrap_or(0), values.last().copied().unwrap_or(0));
+    let searching = s.tolerance_mode();
+    let sections = s.sections.value.value.max(1);
+    let count = s.control_points.value.value;
+    let mut parts = Vec::new();
+    // The count, with the sections where they are one value: "2 × 25".
+    parts.push(if searching {
+        format!("from {count} control points")
+    } else if s.control_points.active {
+        format!("control points {}", ends(s.control_points.values()))
+    } else if s.sections.active {
+        format!("{count} control points a section")
+    } else if sections > 1 {
+        format!("{sections} × {count} control points")
+    } else {
+        format!("{count} control points")
+    });
+    parts.push(if s.degree.active { format!("degree {}", ends(s.degree.values())) } else { format!("degree {}", s.degree.value.value) });
+    if s.sections.active {
+        parts.push(format!("sections {}", ends(s.sections.values())));
+    } else if sections > 1 && (searching || s.control_points.active) {
+        parts.push(format!("{sections} sections"));
+    }
+    // How they join, wherever a step has junctions.
+    let most_sections = if s.sections.active { s.sections.values().into_iter().max().unwrap_or(1) } else { sections };
+    if most_sections > 1 {
+        parts.push(s.continuity_spec());
+    }
+    if s.smoothing.active && s.varpro() {
+        let values = s.smoothing.values();
+        let label = |v: Option<&f64>| v.map(|v| crate::settings::AxisValue::Float(*v).label()).unwrap_or_default();
+        parts.push(format!("smoothing {} to {}", label(values.first()), label(values.last())));
+    }
+    if searching {
+        let within = match s.tolerance_metric {
+            ToleranceMetric::MaxDeviation => "every point within",
+            ToleranceMetric::RmsDeviation => "the RMS deviation within",
+        };
+        parts.push(format!("{within} {}", number(s.tolerance, ".3g")));
+    }
+    let what = match (searching, fits) {
+        (true, 1) => "tolerance search",
+        (true, _) => "tolerance searches",
+        (false, 1) => "fit",
+        (false, _) => "fits",
+    };
+    let left = match left_out {
+        0 => String::new(),
+        1 => " 1 is left out, with too few control points for its degree and junctions.".into(),
+        k => format!(" {k} are left out, with too few control points for their degree and junctions."),
+    };
+    format!("{fits} {what}: {}.{left}", parts.join(", "))
 }
 
 /// `text` in Micro, wrapped at `width`, at most `lines` lines (the last
@@ -1116,6 +1229,71 @@ mod tests {
         let found = differences(&now, &lsq);
         let said: Vec<(&str, &str)> = found.iter().map(|d| (d.key, d.used.as_str())).collect();
         assert_eq!(said, [("continuity", "C3"), ("optimizer", "Direct LSQ")]);
+        // A field that sweeps differs, even from its own start: the next
+        // fit is a sweep.
+        let mut swept = now.clone();
+        swept.degree.toggle(true);
+        swept.smoothing.toggle(true);
+        let mut then = swept.clone();
+        then.degree.value.set(swept.degree.value.value);
+        let found = differences(&swept, &then);
+        let said: Vec<(&str, &str)> = found.iter().map(|d| (d.key, d.used.as_str())).collect();
+        assert_eq!(said, [("degree", "5"), ("smoothing", "0.001")]);
+        let mut swept = now.clone();
+        swept.control_points.toggle(true);
+        assert_eq!(differences(&swept, &swept.clone()).iter().map(|d| d.key).collect::<Vec<_>>(), ["count"]);
+        let mut swept = now.clone();
+        swept.sections.toggle(true);
+        assert_eq!(differences(&swept, &swept.clone()).iter().map(|d| d.key).collect::<Vec<_>>(), ["sections"]);
+    }
+
+    /// The plan line of a sweep names every setting its fits use, the
+    /// swept ones as ranges and the others as values, and says when each
+    /// step is a tolerance search.
+    #[test]
+    fn the_sweep_plan_names_every_setting() {
+        let mut s = Settings::default();
+        s.degree.toggle(true);
+        s.degree.end.set(10);
+        assert_eq!(sweep_plan(&s, 6, 0), "6 fits: 2 × 25 control points, degree 5 to 10, G3.");
+        let mut count = Settings::default();
+        count.control_points.toggle(true);
+        count.control_points.value.set(8);
+        count.control_points.end.set(30);
+        assert_eq!(sweep_plan(&count, 23, 0), "23 fits: control points 8 to 30, degree 5, 2 sections, G3.");
+        // Each step a tolerance search.
+        let mut search = s.clone();
+        search.tolerance_goal = true;
+        search.tolerance = 1e-6;
+        assert_eq!(sweep_plan(&search, 6, 0), "6 tolerance searches: from 25 control points, degree 5 to 10, 2 sections, G3, every point within 1e-06.");
+        search.tolerance_metric = ToleranceMetric::RmsDeviation;
+        assert!(sweep_plan(&search, 1, 0).starts_with("1 tolerance search: "), "{}", sweep_plan(&search, 1, 0));
+        assert!(sweep_plan(&search, 1, 0).ends_with("the RMS deviation within 1e-06."));
+        // Sections swept from 1: the continuity of the steps with junctions.
+        let mut sections = Settings::default();
+        sections.sections.value.set(1);
+        sections.sections.toggle(true);
+        sections.sections.end.set(3);
+        assert_eq!(sweep_plan(&sections, 3, 1), "3 fits: 25 control points a section, degree 5, sections 1 to 3, G3. 1 is left out, with too few control points for its degree and junctions.");
+        // Smoothing alone: the count and the sections as they are.
+        let mut smoothing = Settings::default();
+        smoothing.smoothing.toggle(true);
+        let plan = sweep_plan(&smoothing, 10, 0);
+        assert!(plan.starts_with("10 fits: 2 × 25 control points, degree 5, G3, smoothing 0.001 to 0.01"), "{plan}");
+    }
+
+    /// A closed head's values in full and in short: the short ones keep
+    /// every value.
+    #[test]
+    fn closed_heads_say_every_value_in_short() {
+        let s = Settings::default();
+        assert_eq!(curve_values(&s), HeadValues { full: "Degree 5, 25 control points, 2 sections, G3".into(), short: "Degree 5, 2 × 25, G3".into() });
+        assert_eq!(solver_values(&s).short, "VarPro LM, uniform, smoothing 0.001");
+        let mut t = s.clone();
+        t.tolerance_goal = true;
+        t.tolerance = 2e-6;
+        assert_eq!(goal_values(&t), HeadValues { full: "Tolerance 2e-06, max deviation".into(), short: "Tolerance 2e-06".into() });
+        assert_eq!(curve_values(&t).short, "Degree 5, from 2 × 25, G3");
     }
 
     #[test]

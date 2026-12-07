@@ -267,24 +267,37 @@ the window, at 342 and at 420 with every kind of row showing, and
 - **State line** (Micro pencil, at most two lines, as wide as the
   controls): "Same as run 9", "Differs from run 9 in degree and
   smoothing" (up to three fields, then "and 2 more"), "No run shown";
-  while fitting "Fitting with these settings. Esc cancels." The run
-  compared is the shown run, or the selected search whose fit is shown
-  (as its settings). Only fields the settings show as used count. Each
-  row that differs has a 2 x 12 ink tick centred in the gap before its
-  control, saying "Run 9 used 25" on hover.
+  while fitting "Fitting with these settings. Esc cancels." The row
+  compared is the shown run, or where the shown run is a fit of a
+  tolerance search, that search ("Same as search 4": the fields hold a
+  search's settings), whichever row is selected. Only fields the
+  settings show as used count, and a field that sweeps always differs
+  (the next fit is a sweep). Each row that differs has a 2 x 12 ink tick
+  centred in the gap before its control, saying "Run 9 used 25" on
+  hover. Load settings dims where the fields hold the selected row's
+  settings, compared or not.
 - **Airfoil block**: its head (30) with Open (a folder icon, named
-  "Open...") in the slot; the name in Title Bold, the file's first line
-  and "161 points, 6 decimals" in Base pencil, each one line.
+  "Open...") in the slot; the name in Title Bold on an 18 line, the
+  file's first line and "1,161 points, 6 decimals" (`format_count`) in
+  Base pencil on 15 lines, each one line. Empty: "No airfoil loaded" and
+  "Open a .dat file or a project (Ctrl+O)".
 - **Sections Goal, Curve and Solver**: a head (30) with the chevron and
   the title in Base Bold; closed, the section's values in pencil from the
   control column's left edge ("Solver  VarPro LM, uniform knots,
-  smoothing 0.001"), cut with an ellipsis, whole on hover. The whole head
-  opens and closes it, in 120 ms (cubic ease-out), also while a fit runs;
-  each is remembered (`settings/open/<name>`), open by default. Rows are
-  26 tall, 4 apart; 10 under the last row; a rule between sections.
+  smoothing 0.001"). Where they do not fit, the head says them in short
+  ("VarPro LM, uniform, smoothing 0.001", "Degree 5, 2 × 25, G3"), every
+  value kept; only then is anything cut with an ellipsis, and they are
+  whole on hover. The whole head opens and closes it, in 120 ms (cubic
+  ease-out; at once where the browser asks for reduced motion), also
+  while a fit runs; it takes the focus ring. Each is remembered
+  (`settings/open/<name>`), open by default. Rows are 26 tall, 4 apart;
+  10 under the last row; a rule between sections.
   - Goal: Goal, Target, the tolerance field named by its metric, Auto,
     and Auto's note. With Direct LSQ, Goal and Target dim and say "A
-    tolerance search needs VarPro LM (Solver)".
+    tolerance search needs VarPro LM (Solver)" over the label and the
+    control alike; with a fixed count Target, the tolerance and Auto say
+    "Only a tolerance search has a target and a tolerance: choose
+    Tolerance (Goal)".
   - Curve: Degree, Control points (Start count in a search), Bézier,
     Sections, Continuity (the matrix), Per junction (the chain, VarPro
     LM), Corners and its note.
@@ -295,24 +308,35 @@ the window, at 342 and at 420 with every kind of row showing, and
   C0 to C3 across the control column, 2 x 26; a cell sets the order and
   the kind. With Direct LSQ the G row dims ("Direct LSQ joins sections
   parametrically"); with one section the whole matrix ("One section has
-  no junctions").
+  no junctions"). It is one Tab stop: the ring goes around the whole
+  matrix, Left and Right move the order and Up and Down the kind. A
+  segmented choice is one stop too, with Left and Right.
 - **The junction chain** (`chain.rs`): a line for each section, in its
   side's colour (sky, earth, as the plots), its number in a gap at its
   middle; between them a 26-tall chip a junction with the continuity the
   next fit gives it (a 1.5 ink border where it is set apart from
-  Continuity), a gap of 4 each side, its place under it in Micro
-  ("nose", "x 0.400"). A chip opens a popover, "Junction at the nose",
-  with the matrix and "Same as Continuity (G3)". Past the width, a last
-  chip "+4 more" lists the rest. The Per junction setting always holds one
-  valid entry a junction, or none for "as Continuity"; an entry that is
-  Continuity's follows it, and a section count resizes it.
+  Continuity; G0 in pencil, set by the rule, where Corners joins a
+  junction on a corner of the data, which its tooltip says), a gap of 4
+  each side, its place under it in Micro ("nose", "x 0.400"); a chip
+  takes the focus ring. A chip opens a popover, "Junction at the nose",
+  with the matrix and "Same as Continuity (G3)"; a fit starting closes
+  it. Past the width, a last chip "+4 more" lists the rest (only the
+  chips that fit are laid out, so thousands of junctions cost no more).
+  The Per junction setting always holds one valid entry a junction, or
+  none for "as Continuity"; an entry that is Continuity's follows it, and
+  a section count resizes it, under either optimizer. A change that sets
+  the entries themselves (a run's settings loaded) keeps them as set;
+  text the chain cannot show is neither restored nor fitted.
 - **Sweeps**: the sweep icon in the slot; swept, "[start] to [end]"
   fills the control column. In a tolerance search the count's icon dims
   ("A tolerance search sets the count itself").
 - **The Fit area**: rule, 9, the plan line (Micro pencil, at most three
   lines, as wide as the controls), 6, Live preview, 4, Fit spline, 8.
-  The plan line says what Fit spline will do (a sweep: how many fits,
-  and how many the sweep's rule leaves out), or while running what the
+  The plan line says what Fit spline will do (a sweep: how many fits or
+  tolerance searches, every setting they use, the swept ones as ranges
+  and the others as values, "23 fits: control points 8 to 30, degree 5,
+  2 sections, G3.", and how many the sweep's rule leaves out), or while
+  running what the
   job does ("Tolerance search: fit 4; the last fitted 2 × 23 control
   points with a max deviation of 1.20e-05.", "Fitting the 5th of 23:
   control points 12."). While a fit runs, Fit spline's place holds the

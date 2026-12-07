@@ -461,10 +461,11 @@ pub mod typeface {
     /// Every size (the digit test checks each).
     #[cfg_attr(not(test), allow(dead_code))]
     pub const SCALE: [f32; 5] = [MICRO, BASE, READING, TITLE, DISPLAY];
-    /// Line heights of Micro, Base and Reading.
+    /// Line heights of Micro, Base, Reading and Title.
     pub const MICRO_LINE: f32 = 13.0;
     pub const BASE_LINE: f32 = 15.0;
     pub const READING_LINE: f32 = 18.0;
+    pub const TITLE_LINE: f32 = 18.0;
 }
 
 /// egui's text styles in B612: Monospace points at B612 too, so no widget

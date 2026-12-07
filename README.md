@@ -512,8 +512,10 @@ Python results), and differs on purpose where the behaviour was a defect:
 - Fit spline is the last control of the settings column and stays there,
   under Live preview and a plan line that says what it will do ("Fit 2 ×
   25 control points, degree 5, G3.", "23 fits: control points 8 to 30,
-  degree 5, G3." with how many the sweep leaves out, "Tolerance search:
-  the fewest control points, from 6, ...") or what the running fit does;
+  degree 5, 2 sections, G3." with every setting the sweep's fits use and
+  how many the sweep leaves out, "6 tolerance searches: ..." where each
+  step is a search, "Tolerance search: the fewest control points, from 6,
+  ...") or what the running fit does;
   Python's button moved up with every fit and said nothing before a sweep.
   While a fit runs, Cancel takes its place with how far it is ("12
   evaluations", "searching, fit 4", "5 of 23", a sweep's share filled in
@@ -525,9 +527,10 @@ Python results), and differs on purpose where the behaviour was a defect:
   changed" badge. Every control fills one control column, so all end on
   one right edge; the trailing slot holds only sweep icons, and a swept
   setting reads "[start] to [end]". A state line under the column's head
-  says how the fields stand to the shown run ("Differs from run 9 in
-  degree and smoothing"), and a tick marks each such field, saying what
-  the run used on hover.
+  says how the fields stand to the shown run, or to the tolerance search
+  the shown run is a fit of ("Differs from run 9 in degree and
+  smoothing", "Same as search 4"; a swept field always differs), and a
+  tick marks each such field, saying what the run used on hover.
 - Continuity and Type are one matrix, G0 to G3 over C0 to C3: a cell sets
   the order and the kind together (Direct LSQ dims the G row). The Per
   junction text field is a chain of the sections with a chip a junction
@@ -535,7 +538,12 @@ Python results), and differs on purpose where the behaviour was a defect:
   back to Continuity, so the setting always holds one valid entry a
   junction (the wrong count or an unknown entry can no longer be typed).
   An entry that is Continuity's follows Continuity, and a new section
-  count keeps the entries of the junctions that stay.
+  count keeps the entries of the junctions that stay; a run's settings
+  loaded keep the run's entries as they were. A junction that Corners
+  joins with G0 shows G0 (in pencil, the tooltip saying why), where
+  Python's text field showed only the setting. A per-junction text kept
+  from before that the chain cannot show is dropped on start, not left
+  to block every fit.
 - Auto has a row of its own under the tolerance field, which then shows
   the derived value in pencil, with a note saying where it comes from:
   one unit of the file's last decimal, the noise of the points, or one

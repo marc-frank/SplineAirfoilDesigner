@@ -51,6 +51,9 @@ pub struct App {
     pub temperature: i32,
     pub scroll_ms: u64,
     pub zoom_ms: u64,
+    /// The browser asks for reduced motion (`prefers-reduced-motion`):
+    /// the glides and the opening of a section take no time.
+    pub reduced_motion: bool,
     applied: Option<(ThemeMode, i32, u64)>,
     pub store: Store,
     pub settings: Settings,
@@ -155,6 +158,12 @@ impl App {
         let temperature = store.int("theme/temperature", 0).clamp(-100, 100) as i32;
         let scroll_ms = (store.int("motion/scroll_ms", DEFAULT_SCROLL_MS as i64).clamp(0, MAX_MOTION_MS as i64)) as u64;
         let zoom_ms = (store.int("motion/zoom_ms", DEFAULT_ZOOM_MS as i64).clamp(0, MAX_MOTION_MS as i64)) as u64;
+        #[cfg(target_arch = "wasm32")]
+        let reduced_motion = crate::web::reduces_motion();
+        #[cfg(not(target_arch = "wasm32"))]
+        let reduced_motion = false;
+        // Reduced motion sets both glides to 0 (the user's own stay stored).
+        let (scroll_ms, zoom_ms) = if reduced_motion { (0, 0) } else { (scroll_ms, zoom_ms) };
         let mut explorer = ExplorerState::with_column_names(&store.string("explorer/columns", ""));
         explorer.pivot = store.bool("explorer/pivot", false);
         explorer.chart = store.bool("explorer/chart", false);
@@ -176,6 +185,7 @@ impl App {
             temperature,
             scroll_ms,
             zoom_ms,
+            reduced_motion,
             applied: None,
             store,
             history: History::new(settings.values()),

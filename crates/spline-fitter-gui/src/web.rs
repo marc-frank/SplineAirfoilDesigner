@@ -434,6 +434,12 @@ pub fn save_settings(key: &str, value: &str) {
     }
 }
 
+/// Whether the browser asks for reduced motion (`prefers-reduced-motion:
+/// reduce`): the glides and the opening of a section then take no time.
+pub fn reduces_motion() -> bool {
+    web_sys::window().and_then(|w| w.match_media("(prefers-reduced-motion: reduce)").ok().flatten()).is_some_and(|m| m.matches())
+}
+
 /// The browser's language, as `de-DE`.
 pub fn language() -> String {
     web_sys::window().and_then(|w| w.navigator().language()).unwrap_or_default()

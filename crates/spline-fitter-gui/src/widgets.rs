@@ -702,16 +702,55 @@ pub fn icon_button(ui: &mut Ui, p: &Palette, glyph: Glyph, checked: bool, toolti
 /// chosen cell stays readable in the edge grey. True when the choice
 /// changed.
 pub fn segmented<T: PartialEq + Copy>(ui: &mut Ui, p: &Palette, value: &mut T, items: &[(T, &str, &str)], width: f32) -> bool {
-    // Disabled, it draws its own look rather than egui's faded one.
-    unfaded(ui, |ui| segmented_body(ui, p, value, items, width))
+    segmented_why(ui, p, value, items, width, "")
 }
 
-fn segmented_body<T: PartialEq + Copy>(ui: &mut Ui, p: &Palette, value: &mut T, items: &[(T, &str, &str)], width: f32) -> bool {
+/// A segmented choice that says `why_not` over every cell while it is not
+/// available (else each cell's own tooltip).
+pub fn segmented_why<T: PartialEq + Copy>(ui: &mut Ui, p: &Palette, value: &mut T, items: &[(T, &str, &str)], width: f32, why_not: &str) -> bool {
+    // Disabled, it draws its own look rather than egui's faded one.
+    unfaded(ui, |ui| segmented_body(ui, p, value, items, width, why_not))
+}
+
+/// One Tab stop for a group of cells that holds one choice (a segmented
+/// choice, the continuity matrix) over `whole`: the cells take clicks, the
+/// group takes the focus. While it has focus the ring is around the whole
+/// group and an arrow pressed is returned, for the caller to move the
+/// choice; the arrows then move nothing else.
+fn choice_focus(ui: &mut Ui, p: &Palette, id: egui::Id, whole: egui::Rect) -> Option<egui::Key> {
+    if !ui.is_enabled() {
+        return None;
+    }
+    let response = ui.interact(whole, id, Sense::FOCUSABLE);
+    if !response.has_focus() {
+        return None;
+    }
+    let arrows = egui::EventFilter { horizontal_arrows: true, vertical_arrows: true, ..Default::default() };
+    ui.memory_mut(|m| m.set_focus_lock_filter(id, arrows));
+    ui.painter().add(focus_ring(p, whole));
+    [egui::Key::ArrowLeft, egui::Key::ArrowRight, egui::Key::ArrowUp, egui::Key::ArrowDown]
+        .into_iter()
+        .find(|&key| ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, key)))
+}
+
+fn segmented_body<T: PartialEq + Copy>(ui: &mut Ui, p: &Palette, value: &mut T, items: &[(T, &str, &str)], width: f32, why_not: &str) -> bool {
     let mut changed = false;
     let n = items.len();
     let width = width.round();
     let enabled = ui.is_enabled();
     let (whole, _) = ui.allocate_exact_size(Vec2::new(width, size::CONTROL_HEIGHT), Sense::hover());
+    // Left and Right move the choice while the group has the focus.
+    let at = items.iter().position(|(item, _, _)| *item == *value);
+    let group = ui.make_persistent_id(("segmented", items.iter().map(|i| i.1).collect::<Vec<_>>()));
+    let moved = match (choice_focus(ui, p, group, whole), at) {
+        (Some(egui::Key::ArrowLeft), Some(i)) if i > 0 => Some(i - 1),
+        (Some(egui::Key::ArrowRight), Some(i)) if i + 1 < n => Some(i + 1),
+        _ => None,
+    };
+    if let Some(i) = moved {
+        *value = items[i].0;
+        changed = true;
+    }
     let r = size::CONTROL_RADIUS;
     let font = FontId::proportional(typeface::BASE);
     for (i, (item, text, tooltip)) in items.iter().enumerate() {
@@ -724,7 +763,8 @@ fn segmented_body<T: PartialEq + Copy>(ui: &mut Ui, p: &Palette, value: &mut T, 
         let rect = egui::Rect::from_x_y_ranges(whole.left() + cell_edge(width, i, n)..=whole.left() + cell_edge(width, i + 1, n), whole.y_range());
         let checked = *value == *item;
         let id = ui.make_persistent_id(("segment", text, i));
-        let mut response = ui.interact(rect, id, if enabled { Sense::click() } else { Sense::hover() });
+        // The group, not the cell, takes the focus: one Tab stop.
+        let mut response = ui.interact(rect, id, if enabled { Sense::CLICK } else { Sense::hover() });
         let pressed = enabled && response.is_pointer_button_down_on();
         let (fill, label) = match (enabled, checked) {
             (false, true) => (Some(p.edge), p.sheet),
@@ -746,6 +786,10 @@ fn segmented_body<T: PartialEq + Copy>(ui: &mut Ui, p: &Palette, value: &mut T, 
         response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, checked, *text));
         if !tooltip.is_empty() {
             response = response.on_hover_text(*tooltip);
+        }
+        // Not available: the reason where the pointer is, on the control.
+        if !why_not.is_empty() {
+            response = response.on_disabled_hover_text(why_not);
         }
         if response.clicked() && *value != *item {
             *value = *item;
@@ -1112,11 +1156,19 @@ pub fn sweep_toggle(ui: &mut Ui, p: &Palette, active: &mut bool, allowed: bool, 
 /// short with an ellipsis and whole on hover, so nothing hides. The head is
 /// a control, 26 tall in the middle of the row, raised under the pointer;
 /// the whole of it opens and closes the section, also while a fit runs.
-pub fn section_head(ui: &mut Ui, p: &Palette, rect: egui::Rect, title: &str, open: &mut bool, values_from: f32, values: &str) -> Response {
+///
+/// `values` are `(full, short)`: the full ones where they fit the room,
+/// else the short ones, so a narrow column still shows every value.
+pub fn section_head(ui: &mut Ui, p: &Palette, rect: egui::Rect, title: &str, open: &mut bool, values_from: f32, values: (&str, &str)) -> Response {
+    let (values, short) = values;
     let rect = egui::Rect::from_center_size(rect.center(), Vec2::new(rect.width(), size::CONTROL_HEIGHT));
     let response = ui.interact(rect, ui.make_persistent_id(("section_head", title)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
     if response.hovered() {
         ui.painter().rect_filled(rect, 0.0, p.raised);
+    }
+    if response.has_focus() {
+        // Inside the column's insets, so the ring is not cut by its edges.
+        ui.painter().add(focus_ring(p, rect.shrink2(Vec2::new(size::INSET / 2.0, 2.0))));
     }
     let middle = rect.center().y;
     let left = rect.left() + size::INSET;
@@ -1127,7 +1179,9 @@ pub fn section_head(ui: &mut Ui, p: &Palette, rect: egui::Rect, title: &str, ope
     let mut response = response;
     if !*open && !values.is_empty() {
         let room = (rect.right() - size::INSET - values_from).max(0.0);
-        let mut job = egui::text::LayoutJob::simple_singleline(values.to_string(), FontId::proportional(typeface::BASE), p.pencil);
+        let font = FontId::proportional(typeface::BASE);
+        let shown = if crate::fonts::layout_width(ui, values, &font) <= room { values } else { short };
+        let mut job = egui::text::LayoutJob::simple_singleline(shown.to_string(), font, p.pencil);
         job.wrap = egui::text::TextWrapping::truncate_at_width(room);
         let galley = ui.painter().layout_job(job);
         ui.painter().galley(egui::pos2(values_from, middle - galley.size().y / 2.0), galley, p.pencil);
@@ -1162,7 +1216,20 @@ pub fn continuity_matrix(
         let (whole, _) = ui.allocate_exact_size(Vec2::new(width, 2.0 * size::CONTROL_HEIGHT), Sense::hover());
         let r = size::CONTROL_RADIUS;
         let font = FontId::proportional(typeface::BASE);
-        let mut clicked = None;
+        // The arrows move the choice in two dimensions while the matrix
+        // has the focus: Left and Right the order, Up and Down the kind,
+        // onto a row that is available.
+        let (order, geometric) = chosen;
+        let row_of = |geometric: bool| usize::from(!geometric);
+        let moved = match choice_focus(ui, p, id.with("group"), whole) {
+            Some(egui::Key::ArrowLeft) if order > 0 => Some((order - 1, geometric)),
+            Some(egui::Key::ArrowRight) if order < 3 => Some((order + 1, geometric)),
+            Some(egui::Key::ArrowUp) if !geometric && rows[row_of(true)] => Some((order, true)),
+            Some(egui::Key::ArrowDown) if geometric && rows[row_of(false)] => Some((order, false)),
+            _ => None,
+        };
+        let chosen = moved.unwrap_or(chosen);
+        let mut clicked = moved;
         for (row, geometric) in [(0, true), (1, false)] {
             let enabled = live && rows[row];
             for order in 0..4 {
@@ -1177,7 +1244,8 @@ pub fn continuity_matrix(
                 let rect = egui::Rect::from_x_y_ranges(x, top..=top + size::CONTROL_HEIGHT);
                 let text = format!("{}{order}", if geometric { 'G' } else { 'C' });
                 let checked = chosen == (order, geometric);
-                let response = ui.interact(rect, id.with((row, order)), if enabled { Sense::click() } else { Sense::hover() });
+                // The matrix, not the cell, takes the focus: one Tab stop.
+                let response = ui.interact(rect, id.with((row, order)), if enabled { Sense::CLICK } else { Sense::hover() });
                 let pressed = enabled && response.is_pointer_button_down_on();
                 let (fill, label) = match (enabled, checked) {
                     (false, true) => (Some(p.edge), p.sheet),
@@ -1213,10 +1281,23 @@ pub fn continuity_matrix(
     })
 }
 
+/// How a junction chip reads.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ChipLook {
+    /// It overrides Continuity: the 1.5 ink border.
+    pub overridden: bool,
+    /// Its value is set by a rule, not chosen (G0 on a corner): in
+    /// pencil, as a derived value is.
+    pub derived: bool,
+}
+
 /// A chip that names a junction's continuity: 26 tall, its text in Base
-/// ink in a rule border, a 1.5 ink border where it overrides Continuity;
-/// raised under the pointer. Named `name` for a screen reader.
-pub fn chip(ui: &mut Ui, p: &Palette, rect: egui::Rect, id: egui::Id, text: &str, overridden: bool, name: &str, tooltip: &str) -> Response {
+/// ink in a rule border, a 1.5 ink border where it overrides Continuity,
+/// the text in pencil where a rule set it; raised under the pointer, the
+/// focus ring around it. Named `name` for a screen reader.
+#[allow(clippy::too_many_arguments)]
+pub fn chip(ui: &mut Ui, p: &Palette, rect: egui::Rect, id: egui::Id, text: &str, look: ChipLook, name: &str, tooltip: &str) -> Response {
+    let ChipLook { overridden, derived } = look;
     let live = ui.is_enabled();
     let response = ui.interact(rect, id, if live { Sense::click() } else { Sense::hover() });
     unfaded(ui, |ui| {
@@ -1235,11 +1316,15 @@ pub fn chip(ui: &mut Ui, p: &Palette, rect: egui::Rect, id: egui::Id, text: &str
         };
         painter.rect_stroke(rect, control_radius(), border, egui::StrokeKind::Inside);
         let color = match state(ui) {
+            State::Live if derived => p.pencil,
             State::Live => p.ink,
             State::Locked => p.pencil,
             State::Off => p.disabled,
         };
         painter.text(rect.center(), egui::Align2::CENTER_CENTER, text, FontId::proportional(typeface::BASE), color);
+        if response.has_focus() {
+            painter.add(focus_ring(p, rect));
+        }
     });
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, live, name));
     response.on_hover_text(tooltip)
@@ -1321,7 +1406,8 @@ pub fn derived_value(ui: &mut Ui, p: &Palette, text: &str, width: f32, tooltip: 
         let at = egui::pos2(rect.left() + size::CELL_PADDING, rect.center().y);
         ui.painter().text(at, egui::Align2::LEFT_CENTER, text, FontId::proportional(typeface::BASE), color);
     });
-    response.on_hover_text(tooltip)
+    // Not available, the caller's tooltip says why.
+    response.on_hover_text(tooltip).on_disabled_hover_text(tooltip)
 }
 
 /// A size grip with its bottom right at `corner`: a triangle of dots that

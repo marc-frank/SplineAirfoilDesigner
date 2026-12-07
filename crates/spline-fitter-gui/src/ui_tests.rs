@@ -1568,7 +1568,7 @@ fn the_side_bars_open_takes_every_file_the_app_opens() {
     let mut h = harness();
     h.run_steps(2);
     // Under the name of what is loaded the side bar says what Open takes.
-    assert!(h.query_by_label("Open a .dat file or a project").is_some() && h.query_by_label("Open...").is_some());
+    assert!(h.query_by_label("Open a .dat file or a project (Ctrl+O)").is_some() && h.query_by_label("Open...").is_some());
 
     // An airfoil's coordinates.
     let naca = spline_fitter::bspline_varpro::airfoil::Naca4::new("2412", true).unwrap().points(41);
@@ -1821,12 +1821,13 @@ fn dialogs_focus_their_first_control() {
     h.run_steps(3);
     assert!(h.state().dialog.is_none(), "Enter pressed Create");
     assert_eq!(h.state().airfoil.as_ref().map(|a| a.name.clone()), Some("NACA 0012".into()));
-    // In Theme, Tab past the segments and the slider reaches Neutral, which
-    // Enter then presses (Close is no longer the default).
+    // In Theme, Tab past the segmented choice (one stop, its arrows move
+    // the choice) and the slider reaches Neutral, which Enter then presses
+    // (Close is no longer the default).
     h.state_mut().dialog = Some(Dialog::theme(h.state()));
     h.run_steps(4);
     h.state_mut().temperature = 40;
-    for _ in 0..4 {
+    for _ in 0..2 {
         key(&mut h, egui::Key::Tab, egui::Modifiers::NONE);
     }
     shot(&mut h, "d_theme_neutral_focused");
@@ -4480,7 +4481,9 @@ fn the_settings_column_in_its_states() {
             s.degree.toggle(true);
         }
         h.run_steps(3);
-        assert!(h.query_by_label_contains(" fits: degree 5 to ").is_some(), "the plan line of the sweep");
+        assert!(h.query_by_label_contains(" fits: 2 × 25 control points, degree 5 to ").is_some(), "the plan line of the sweep");
+        // The fields sweep the degree: they differ from the run in it.
+        assert!(h.query_by_label("Differs from run 1 in degree").is_some(), "a sweep differs from the run");
         shot(&mut h, &format!("column_{size}_degree_sweep"));
         h.state_mut().settings.stop_sweeps();
         // Goal, Curve and Solver closed: their heads say their values.
@@ -4532,6 +4535,167 @@ fn the_settings_column_in_its_states() {
         h.run_steps(3);
         shot(&mut h, &format!("column_{size}_rail"));
     }
+}
+
+/// After a tolerance search the fields hold the search's settings, and the
+/// state line compares them with the search the shown run belongs to,
+/// whichever row is selected: "Same as search 1", no ticks.
+#[test]
+fn the_state_line_compares_with_the_search_shown() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 41, true);
+    {
+        let s = &mut h.state_mut().settings;
+        s.tolerance_goal = true;
+        s.auto_tolerance = false;
+        s.tolerance = 1e-4;
+        s.control_points.value.set(6);
+    }
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    let shown = h.state().projects.shown().cloned().expect("the search shows the fit it ended on");
+    assert_eq!(shown.search, Some(1));
+    assert!(h.state().projects.selected.is_empty() || h.state().projects.selected.contains(&Row::Search(1)));
+    assert!(h.query_by_label("Same as search 1").is_some(), "the state line after a search");
+    // A field changed: the tick names the search.
+    h.state_mut().settings.tolerance = 2e-4;
+    h.run_steps(2);
+    assert!(h.query_by_label("Differs from search 1 in max deviation").is_some());
+}
+
+/// Load settings gives the run's per-junction continuity as it was, also
+/// an entry equal to the Continuity the fields had before.
+#[test]
+fn load_settings_keeps_the_runs_junctions() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 41, true);
+    h.state_mut().settings.sections.value.set(3);
+    h.run_steps(2);
+    h.state_mut().settings.set_junction(1, Some("G2"));
+    h.run_steps(2);
+    assert_eq!(h.state().settings.per_junction, "G3, G2");
+    h.state_mut().on_fit();
+    finish(&mut h);
+    let number = h.state().projects.shown().unwrap().number;
+    h.state_mut().settings.continuity = 2;
+    h.run_steps(2);
+    h.state_mut().settings.sections.value.set(2);
+    h.run_steps(2);
+    h.state_mut().load_settings(Row::Run(number));
+    h.run_steps(2);
+    let s = &h.state().settings;
+    assert_eq!((s.per_junction.as_str(), s.continuity_spec().as_str(), s.sections.value.value), ("G3, G2", "G3", 3));
+    assert!(h.query_by_label(&format!("Same as run {number}")).is_some());
+}
+
+/// A junction popover closes when a fit starts: nothing in the settings
+/// column is edited while a fit runs.
+#[test]
+fn the_junction_popover_closes_while_fitting() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 81, true);
+    {
+        let s = &mut h.state_mut().settings;
+        s.tolerance_goal = true;
+        s.auto_tolerance = false;
+        s.tolerance = 1e-12;
+    }
+    h.run_steps(3);
+    h.get_by_label("Junction at the nose").click();
+    h.run_steps(2);
+    assert!(h.query_by_label("Same as Continuity (G3)").is_some(), "the popover is open");
+    h.state_mut().on_fit();
+    h.run_steps(3);
+    assert!(h.state().fitting());
+    assert!(h.query_by_label("Same as Continuity (G3)").is_none(), "the popover closed");
+    h.state_mut().on_cancel();
+    finish(&mut h);
+    assert_eq!(h.state().settings.per_junction, "");
+    // It stays closed after the fit.
+    h.run_steps(2);
+    assert!(h.query_by_label("Same as Continuity (G3)").is_none());
+}
+
+/// A junction on a corner of the data, with Corners checked, shows the G0
+/// the fit gives it, in pencil, saying why; unchecked, its own continuity.
+#[test]
+fn a_junction_on_a_corner_shows_g0() {
+    use egui_kittest::kittest::{NodeT, Queryable};
+    let mut h = harness();
+    // A wedge: straight sides meeting at a point.
+    let xs: Vec<f64> = (0..=200).map(|i| 1.0 - i as f64 * 0.005).collect();
+    let half = |x: f64| 0.1 * x.min(1.0 - x) + 0.02 * x;
+    let upper = xs.iter().map(|&x| format!("{x} {}\n", half(x)));
+    let lower = xs.iter().rev().skip(1).map(|&x| format!("{x} {}\n", -half(x)));
+    h.state_mut().paste_text(&format!("wedge\n{}", upper.chain(lower).collect::<String>()));
+    h.run_steps(3);
+    assert!(h.state().settings.corners);
+    let tip = |h: &Harness<'static, App>| h.get_by_label("Junction at the nose").accesskit_node().description().unwrap_or_default().to_string();
+    assert!(tip(&h).starts_with("Junction at the nose: G0, on a corner of the data (Corners)"), "{}", tip(&h));
+    shot(&mut h, "corner_chip");
+    h.state_mut().settings.corners = false;
+    h.run_steps(3);
+    assert_eq!(tip(&h), "Junction at the nose: G3, as Continuity");
+}
+
+/// A chain of thousands of junctions (no airfoil, so the section count has
+/// no bound) draws as quickly as one of a few: only the chips that fit are
+/// laid out.
+#[test]
+fn a_long_junction_chain_draws_quickly() {
+    let mut h = harness();
+    h.run_steps(2);
+    h.state_mut().settings.sections.value.set(20000);
+    h.run_steps(3);
+    assert_eq!(h.state().settings.sections.value.value, 20000);
+    let mut fastest = f64::INFINITY;
+    for _ in 0..3 {
+        let start = std::time::Instant::now();
+        h.step();
+        fastest = fastest.min(start.elapsed().as_secs_f64());
+    }
+    assert!(fastest < 0.1, "a frame took {fastest} s");
+}
+
+/// A segmented choice and the continuity matrix are one Tab stop each,
+/// with the ring around the whole; the arrows move the choice (the matrix
+/// in two dimensions).
+#[test]
+fn choices_move_with_the_arrows() {
+    let p = crate::theme::Palette::new(true, 0);
+    let matrix = egui::Id::unique("matrix");
+    let mut h = Harness::new_ui_state(
+        move |ui, state: &mut ((usize, bool), bool)| {
+            if let Some(picked) = crate::widgets::continuity_matrix(ui, &p, matrix, state.0, [true, true], 200.0, &|_, _| String::new()) {
+                state.0 = picked;
+            }
+            crate::widgets::segmented(ui, &p, &mut state.1, &[(false, "Fixed count", ""), (true, "Tolerance", "")], 200.0);
+        },
+        ((3, true), false),
+    );
+    h.run();
+    let press = |h: &mut Harness<'_, ((usize, bool), bool)>, key: egui::Key| {
+        h.key_press(key);
+        h.run();
+    };
+    press(&mut h, egui::Key::Tab);
+    assert_eq!(h.ctx.memory(|m| m.focused()), Some(matrix.with("group")), "the matrix is the first stop");
+    press(&mut h, egui::Key::ArrowLeft);
+    press(&mut h, egui::Key::ArrowDown);
+    assert_eq!(h.state().0, (2, false));
+    press(&mut h, egui::Key::ArrowDown);
+    press(&mut h, egui::Key::ArrowRight);
+    press(&mut h, egui::Key::ArrowRight);
+    assert_eq!(h.state().0, (3, false), "no cell past the last");
+    press(&mut h, egui::Key::Tab);
+    press(&mut h, egui::Key::ArrowRight);
+    assert_eq!(h.state(), &((3, false), true), "the segmented choice is the next stop");
+    press(&mut h, egui::Key::Tab);
+    assert_eq!(h.state(), &((3, false), true));
 }
 
 /// The rule between the sheet and the log is dragged: the log follows the
@@ -4772,7 +4936,7 @@ fn the_run_keys_work_in_every_log_view() {
 /// says where it is.
 #[test]
 fn the_report_says_what_the_tolerance_and_rounding_mean() {
-    use egui_kittest::kittest::{NodeT, Queryable};
+    use egui_kittest::kittest::Queryable;
     let mut h = harness();
     h.state_mut().new_naca_airfoil("2412", 41, true);
     h.run_steps(2);

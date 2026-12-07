@@ -269,7 +269,9 @@ fn radii_come_from_the_tokens() {
 #[test]
 fn the_settings_grid_measures_the_sidebar() {
     let sidebar = sources().into_iter().find(|(n, _)| n == "sidebar.rs").unwrap().1;
-    assert_eq!(sidebar.matches("segmented(").count(), 1, "sidebar.rs draws a choice outside `choice`");
+    // `choice` draws with `segmented_why` (a choice that says why it is
+    // not available); nothing else draws one.
+    assert_eq!(sidebar.matches("segmented(").count() + sidebar.matches("segmented_why(").count(), 1, "sidebar.rs draws a choice outside `choice`");
     for gone in ["form_row(", "check_row(", "add_sized(", "ui.horizontal("] {
         assert!(!sidebar.contains(gone), "sidebar.rs lays a row out by hand with {gone}");
     }
