@@ -587,8 +587,28 @@ pub struct Shape {
 /// `t = x - x1`: in the coefficients of `x` itself its value at the top is
 /// the difference of terms some 1e7 times larger (`x²` times a step of 1e-4
 /// over the cube of the step), which left rounding of 1e-10 in the peak.
+///
+/// The values are fractions of the chord. Every sample next to the largest
+/// whose `|y|` is within rounding of it (1e-12) is as much the peak, and
+/// where there are several, the peak is at the middle of that level rather
+/// than at the first of them in order of x. A peak within rounding of zero,
+/// as the camber of a symmetric airfoil, is zero and has no sign, and its
+/// level is the whole chord, so it is at the middle: the largest rounding
+/// noise placed it, and its sign, where it happened to be largest.
 fn peak(x: &[f64], y: &[f64]) -> (f64, f64) {
     let j = (0..y.len()).fold(0, |b, k| if y[k].abs() > y[b].abs() { k } else { b });
+    let level = |k: usize| y[k].abs() >= y[j].abs() - ROUNDING;
+    let (mut first, mut last) = (j, j);
+    while first > 0 && level(first - 1) {
+        first -= 1;
+    }
+    while last + 1 < y.len() && level(last + 1) {
+        last += 1;
+    }
+    if first < last {
+        let value = if y[j].abs() <= ROUNDING { 0.0 } else { y[j] };
+        return (0.5 * (x[first] + x[last]), value);
+    }
     if j > 0 && j + 1 < y.len() {
         let (d0, d2) = (x[j - 1] - x[j], x[j + 1] - x[j]);
         let (s0, s2) = ((y[j - 1] - y[j]) / d0, (y[j + 1] - y[j]) / d2);
@@ -921,6 +941,30 @@ mod tests {
                     assert!(shape.max_camber.abs() < 1e-10, "{i} {degrees}: {shape:?}");
                     assert!((shape.max_thickness - thickness).abs() < 1e-10, "{i} {degrees}: {shape:?}");
                 }
+            }
+        }
+    }
+
+    /// A level peak is at the middle of the level, and a camber within
+    /// rounding of zero is zero, at mid-chord, however a symmetric airfoil
+    /// is placed: the largest rounding noise placed it, and gave it a sign,
+    /// where it happened to be largest (1.8e-15 at 4.4e-8 of a NACA 0012
+    /// fit, -1.8e-15 at 0.0135 when turned by 10°).
+    #[test]
+    fn a_level_peak_is_at_the_middle_of_the_level() {
+        let x: Vec<f64> = (0..9).map(f64::from).collect();
+        assert_eq!(peak(&x, &[0.0, 1.0, 2.0, 3.0, 3.0, 3.0, 3.0, 2.0, 1.0]), (4.5, 3.0));
+        assert_eq!(peak(&x, &[0.0, -1.0, -2.0, -3.0, -3.0, -3.0, -3.0, -2.0, -1.0]), (4.5, -3.0));
+        assert_eq!(peak(&x, &[0.0, 1e-15, -2e-15, 3e-16, 0.0, -1e-15, 2e-15, 0.0, 0.0]), (4.0, 0.0));
+        let symmetric = [
+            bezier([(1.0, 0.0), (0.6, 0.1), (0.0, 0.08), (0.0, 0.0)]),
+            bezier([(0.0, 0.0), (0.0, -0.08), (0.6, -0.1), (1.0, 0.0)]),
+        ];
+        for degrees in (0..36).map(|k| f64::from(k) * 10.0 + 3.7) {
+            let chain = placed(&symmetric, degrees, 2.5, Vec2::new(3.0, -1.0));
+            for chain in [chain.clone(), reversed(&chain)] {
+                let shape = thickness_and_camber(&chain).unwrap();
+                assert_eq!((shape.max_camber, shape.max_camber_x), (0.0, 0.5), "{degrees}");
             }
         }
     }

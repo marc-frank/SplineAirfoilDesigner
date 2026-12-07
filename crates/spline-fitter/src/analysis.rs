@@ -473,7 +473,8 @@ mod tests {
             })
             .collect();
         for s in &shapes {
-            assert!(s.max_camber.abs() < 1e-10, "{s:?}");
+            // Rounding of zero is zero, at the middle of the chord.
+            assert_eq!((s.max_camber, s.max_camber_x), (0.0, 0.5), "{s:?}");
             assert!((s.max_thickness - shapes[0].max_thickness).abs() < 1e-10, "{s:?}");
         }
     }

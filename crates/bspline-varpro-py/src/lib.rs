@@ -182,7 +182,8 @@ impl Fit {
     /// radii. Where two tops are equally far from the trailing edge (a
     /// symmetric nose that is flat or bulges on both sides of its middle),
     /// both are the leading edge: the chord runs through their middle and
-    /// the radius is the smaller of theirs.
+    /// the radius is the smaller of theirs. A camber within rounding of zero
+    /// (1e-12 of the chord) is 0, at `max_camber_x` 0.5.
     #[pyo3(signature = (points = None))]
     fn measure<'py>(&self, py: Python<'py>, points: Option<Vec<[f64; 2]>>) -> PyResult<Bound<'py, PyDict>> {
         let curves = self.curves();

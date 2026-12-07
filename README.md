@@ -573,7 +573,11 @@ Python results), and differs on purpose where the behaviour was a defect:
   with the airfoil's angle: a NACA 2412 fit turned by 1° had a camber of
   -1.563 % at the leading edge, by -3° +5.694 % at 18.7 %. They are now
   the same at any angle, position and scale and in either direction of
-  the points (within 2e-13). On a cambered nose the point farthest from
+  the points (within 2e-13). A camber within rounding of zero (1e-12 of
+  the chord), as of a symmetric airfoil, is 0 at 50 % of the chord, the
+  middle of a level that is the whole chord: its sign and place were
+  those of the largest rounding noise, and moved when the airfoil was
+  turned. On a cambered nose the point farthest from
   the trailing edge is a little above the mean line's start (0.0016 on
   NACA 2412), so the chord is turned by a little (0.09°) against the x
   axis, and NACA 2412 reads 1.907 % camber at 41.7 % where Python read
