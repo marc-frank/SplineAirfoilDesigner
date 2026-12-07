@@ -4025,3 +4025,37 @@ fn a_batch_into_an_existing_airfoil_keeps_each_runs_cut() {
     let kept: Vec<_> = h.state().projects.runs().iter().map(|r| r.cut.clone()).collect();
     assert_eq!(read.runs.iter().map(|r| r.cut.clone()).collect::<Vec<_>>(), kept);
 }
+
+/// Logbook's one control height: every button, field, dropdown, checkbox
+/// row and icon button in the window is 26 tall, in both modes and with
+/// the advanced settings open; the menu bar's titles fill its bar. Every
+/// button has a name a screen reader can say, icon buttons too.
+#[test]
+fn every_control_is_control_height() {
+    use crate::theme::{size, ThemeMode};
+    use egui::accesskit::Role;
+    use egui_kittest::kittest::{NodeT, Queryable};
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 81, true);
+    h.run_steps(3);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    h.state_mut().advanced_open = true;
+    h.run_steps(3);
+    let controls = [Role::Button, Role::TextInput, Role::ComboBox, Role::CheckBox, Role::SpinButton, Role::Slider, Role::RadioButton];
+    for mode in [ThemeMode::Dark, ThemeMode::Light] {
+        h.state_mut().set_theme(Some(mode), None);
+        h.run_steps(3);
+        let mut seen = 0;
+        for role in controls {
+            for node in h.query_all_by_role(role) {
+                let (rect, name) = (node.rect(), node.accesskit_node().label().unwrap_or_default());
+                assert!(!name.trim().is_empty() || role != Role::Button, "a button at {rect:?} has no name");
+                let height = if rect.top() < size::MENU_BAR_HEIGHT { size::MENU_BAR_HEIGHT - 1.0 } else { size::CONTROL_HEIGHT };
+                assert_eq!(rect.height(), height, "{role:?} {name:?} at {rect:?}");
+                seen += 1;
+            }
+        }
+        assert!(seen > 40, "only {seen} controls");
+    }
+}

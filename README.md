@@ -635,7 +635,7 @@ Python results), and differs on purpose where the behaviour was a defect:
   `relative_tolerance`, `custom_parameters`) are gone; projects that hold
   them still open.
 
-The GUI follows the **Loft** design language,
+The GUI follows the **Logbook** design language,
 [docs/design-language.md](docs/design-language.md).
 
 ## License

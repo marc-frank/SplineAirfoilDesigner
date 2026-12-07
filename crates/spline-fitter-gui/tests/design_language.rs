@@ -1,5 +1,9 @@
-//! The rules of the Loft design language (docs/design-language.md) that the
-//! sources can be checked for.
+//! The rules of the Logbook design language (docs/design-language.md) that
+//! the sources can be checked for. What only the running window shows is
+//! checked by the GUI tests: every control 26 tall and every button named
+//! (`every_control_is_control_height` in src/ui_tests.rs), the digits
+//! tabular (`digits_are_tabular` in src/fonts.rs) and the settings grid
+//! measured in B612 (`the_settings_grid_follows_b612` in src/theme.rs).
 
 use std::fs;
 use std::path::PathBuf;
@@ -21,6 +25,11 @@ fn sources() -> Vec<(String, String)> {
         .collect();
     files.sort();
     files
+}
+
+/// The whole text of one source file, its tests included.
+fn whole(name: &str) -> String {
+    fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src").join(name)).unwrap()
 }
 
 /// The string literals of a source (plain `"..."`, escapes kept).
@@ -52,44 +61,85 @@ fn literals(code: &str) -> Vec<String> {
     out
 }
 
+/// The body of `fn name` in `code`: from its signature to the next
+/// top-level item.
+fn body<'a>(code: &'a str, name: &str) -> &'a str {
+    let start = code.find(&format!("fn {name}(")).unwrap_or_else(|| panic!("no fn {name}"));
+    let rest = &code[start..];
+    let end = rest.find("\n}\n").map_or(rest.len(), |k| k + 3);
+    &rest[..end]
+}
+
+/// Colours come from the palette: no other module makes a colour.
 #[test]
-fn colors_come_from_the_theme() {
-    let constructors = [
+fn colours_come_from_the_theme() {
+    let made = [
         "Color32::from_rgb",
         "Color32::from_rgba",
         "Color32::from_gray",
+        "Color32::from_black_alpha",
+        "Color32::from_white_alpha",
+        "Color32::from_hex",
         "Color32::WHITE",
         "Color32::BLACK",
         "Color32::RED",
         "Color32::GRAY",
+        "Color32::DARK_GRAY",
+        "Color32::LIGHT_GRAY",
+        "Color32::ORANGE",
+        "Color32::YELLOW",
+        "Color32::BLUE",
+        "Color32::GREEN",
     ];
     for (name, code) in sources() {
         if name == "theme.rs" {
             continue;
         }
-        for c in constructors {
-            assert!(!code.contains(c), "{name} makes its own color with {c}");
+        for c in made {
+            assert!(!code.contains(c), "{name} makes its own colour with {c}");
         }
         for lit in literals(&code) {
-            let hex = lit.starts_with('#') && lit.len() == 7 && lit[1..].chars().all(|c| c.is_ascii_hexdigit());
-            assert!(!hex, "{name} writes the color {lit}");
+            let hex = lit.starts_with('#') && matches!(lit.len(), 4 | 7 | 9) && lit[1..].chars().all(|c| c.is_ascii_hexdigit());
+            assert!(!hex, "{name} writes the colour {lit}");
         }
     }
 }
 
+/// Colour is information: sky and earth mean the two sides, so only the
+/// plots draw in them.
 #[test]
-fn ink_only_where_allowed() {
-    // The fitted curve and the current-run marker (plots), the primary button (widgets).
+fn sky_and_earth_only_on_plots() {
     for (name, code) in sources() {
-        let uses_ink = code.contains("INK") && !code.contains("INK_");
-        if uses_ink || code.contains(" INK,") || code.contains("(INK") {
-            assert!(["theme.rs", "plots.rs", "widgets.rs"].contains(&name.as_str()), "{name} uses the ink");
+        if ["theme.rs", "plots.rs"].contains(&name.as_str()) {
+            continue;
+        }
+        for token in ["p.sky", "p.earth", ".section(", ".tooth(", "sky_tooth", "earth_tooth"] {
+            assert!(!code.contains(token), "{name} draws in {token}");
         }
     }
 }
 
+/// One family, B612: no text is set in a monospace face. Numbers line up
+/// because B612's digits are tabular.
 #[test]
-fn labels_follow_the_wording_rules() {
+fn no_monospace_family() {
+    for (name, code) in sources() {
+        if ["theme.rs", "fonts.rs"].contains(&name.as_str()) {
+            continue;
+        }
+        for bad in ["FontFamily::Monospace", "FontId::monospace", ".monospace()", "TextStyle::Monospace", ".code("] {
+            assert!(!code.contains(bad), "{name} sets text in a monospace face with {bad}");
+        }
+    }
+    assert!(whole("fonts.rs").contains("fn digits_are_tabular()"), "the digit test is in fonts.rs");
+    assert!(whole("theme.rs").contains("fn the_settings_grid_follows_b612()"), "the grid test is in theme.rs");
+}
+
+/// Labels: sentence case, spelled out, no trailing colons, no emoji and no
+/// bullets. Captions are not set in capitals: only a character is ever
+/// made upper case (an access key, the first letter of a sentence).
+#[test]
+fn labels_follow_the_copy_rules() {
     let abbreviations = [" pts", "Ctrl pts", " num ", " cfg", " opt "];
     for (name, code) in sources() {
         for lit in literals(&code) {
@@ -103,19 +153,84 @@ fn labels_follow_the_wording_rules() {
                 for a in abbreviations {
                     assert!(!label.contains(a), "{name}: abbreviation in {lit:?}");
                 }
+                // Sentence case: a label of several words is not all capitals.
+                let letters: Vec<char> = label.chars().filter(|c| c.is_alphabetic()).collect();
+                assert!(letters.len() < 4 || letters.iter().any(|c| c.is_lowercase()), "{name}: a label in capitals: {lit:?}");
             }
             assert!(!lit.chars().any(|c| matches!(c as u32, 0x1F300..=0x1FAFF | 0x2600..=0x27BF)), "{name}: emoji in {lit:?}");
             assert!(!lit.contains('·') && !lit.contains('•'), "{name}: bullet or middle dot in {lit:?}");
         }
+        for (k, _) in code.match_indices(".to_uppercase()") {
+            let before = &code[code[..k].rfind(|c: char| !(c.is_alphanumeric() || c == '_')).map_or(0, |i| i + 1)..k];
+            assert!(before == "c" || before == "first", "{name}: text set in capitals ({before}.to_uppercase())");
+        }
     }
 }
 
+/// One control height: heights of controls come from the token, never a
+/// number.
 #[test]
-fn every_control_is_control_height() {
-    // Heights of controls come from the token, never a number.
+fn every_control_height_is_the_token() {
     for (name, code) in sources() {
-        for bad in ["min_size(egui::vec2(0.0, 24", "min_size(egui::vec2(0.0, 26", "min_size(egui::vec2(0.0, 28"] {
+        for bad in ["min_size(egui::vec2(0.0, 2", "interact_size.y = 2", "interact_size = egui::vec2("] {
             assert!(!code.contains(bad), "{name} sets a control height by number");
+        }
+        for (k, _) in code.match_indices("add_sized([") {
+            let size = &code[k + "add_sized([".len()..];
+            let height = size[..size.find(']').unwrap()].rsplit(',').next().unwrap().trim();
+            assert!(!height.starts_with(|c: char| c.is_ascii_digit()), "{name} sizes a control {height} tall");
+        }
+    }
+}
+
+/// The line grammar: every pattern is drawn by `theme::Line`, and the
+/// patterned lines (construction, reference, limit, level, provisional)
+/// are drawn only on plots.
+#[test]
+fn dashes_follow_the_line_grammar() {
+    for (name, code) in sources() {
+        if name != "theme.rs" {
+            assert!(!code.contains("dashed_line"), "{name} draws its own dashes");
+        }
+        if !["theme.rs", "plots.rs", "dialogs.rs"].contains(&name.as_str()) {
+            for pattern in ["Line::Dotted", "Line::Dashed", "Line::LongDashed", "Line::Chain", "Line::Phantom"] {
+                assert!(!code.contains(pattern), "{name} draws a {pattern} line off a plot");
+            }
+        }
+    }
+}
+
+/// Radii say what a surface is: only the theme names them.
+#[test]
+fn radii_come_from_the_tokens() {
+    for (name, code) in sources() {
+        if name == "theme.rs" {
+            continue;
+        }
+        for (k, _) in code.match_indices("CornerRadius::same(") {
+            let arg = &code[k + "CornerRadius::same(".len()..];
+            assert!(!arg.starts_with(|c: char| c.is_ascii_digit()), "{name} writes a radius by number");
+        }
+    }
+}
+
+/// Every icon button has a tooltip and a name a screen reader can say.
+#[test]
+fn icon_buttons_are_named() {
+    let widgets = sources().into_iter().find(|(n, _)| n == "widgets.rs").unwrap().1;
+    for f in ["icon_button", "flat_icon_button", "copy_button"] {
+        let b = body(&widgets, f);
+        assert!(b.contains("tooltip: &str"), "{f} takes a tooltip");
+        assert!(b.contains("on_hover_text"), "{f} shows its tooltip");
+        assert!(b.contains("widget_info") || b.contains("Button::"), "{f} is named for a screen reader");
+    }
+    for (name, code) in sources() {
+        for f in ["widgets::icon_button(", "widgets::flat_icon_button(", "widgets::copy_button("] {
+            for (k, _) in code.match_indices(f) {
+                let call = &code[k..];
+                let call = &call[..call.find(");").or_else(|| call.find(")\n")).unwrap_or(call.len())];
+                assert!(!call.contains("\"\""), "{name}: {f} with an empty tooltip");
+            }
         }
     }
 }

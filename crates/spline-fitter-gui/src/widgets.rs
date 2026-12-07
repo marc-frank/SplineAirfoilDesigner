@@ -42,8 +42,8 @@ fn caption_tab_row(ui: &mut Ui, p: &Palette, current: &mut usize, names: &[&str]
             let under = egui::Rect::from_min_max(egui::pos2(rect.left() - 4.0, rect.bottom() - 2.0), egui::pos2(rect.right() + 4.0, rect.bottom()));
             ui.painter().rect_filled(under, 0.0, p.ink);
         }
-        // Painted, not a widget of egui's: named for a screen reader here.
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, *name));
+        // Painted, not a widget of egui's: a tab, named for a screen reader here.
+        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, chosen, *name));
         if response.clicked() && !chosen {
             *current = i;
             changed = true;
@@ -487,10 +487,20 @@ pub fn flat_icon_button(ui: &mut Ui, p: &Palette, glyph: Glyph, tooltip: &str) -
         ui.painter().rect_filled(rect, control_radius(), p.raised);
     }
     glyph.paint(ui.painter(), rect.center(), size::GLYPH, if enabled { p.ink } else { p.disabled });
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, spoken(tooltip)));
     if tooltip.is_empty() {
         response
     } else {
         response.on_hover_text(tooltip)
+    }
+}
+
+/// What an icon button is called for a screen reader: its tooltip without
+/// the shortcut in brackets at its end.
+fn spoken(tooltip: &str) -> &str {
+    match tooltip.rfind(" (") {
+        Some(k) if tooltip.ends_with(')') => &tooltip[..k],
+        _ => tooltip,
     }
 }
 
@@ -553,6 +563,7 @@ pub fn icon_button(ui: &mut Ui, p: &Palette, glyph: Glyph, checked: bool, toolti
         ui.painter().add(focus_ring(p, rect));
     }
     glyph.paint(ui.painter(), rect.center(), size::GLYPH, if enabled { p.ink } else { p.disabled });
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, checked, spoken(tooltip)));
     if tooltip.is_empty() {
         response
     } else {
