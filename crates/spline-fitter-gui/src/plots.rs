@@ -653,6 +653,9 @@ fn paint_profile_axes(
     let line = Stroke::new(Line::Thin.width(), p.rule);
     let gap = 2.0;
     let title_line = typeface::MICRO_LINE;
+    // The y title stands under the focus line (2-point ink) along the
+    // profile's top.
+    let title_top = frame.top() - size::PROFILE_GUTTER[3] + Line::Thick.width();
     for (y, text) in y_ticks.levels.iter().flatten() {
         if *y < frame.top() - 0.5 || *y > frame.bottom() + 0.5 {
             continue;
@@ -662,7 +665,7 @@ fn paint_profile_axes(
         let Some(text) = text else { continue };
         let half = measure(text).y / 2.0;
         // Clear of the title at the top of the gutter.
-        if y - half < frame.top() + title_line - size::PROFILE_GUTTER[3] || y + half > frame.bottom() + 0.5 {
+        if y - half < title_top + title_line || y + half > frame.bottom() + 0.5 {
             continue;
         }
         painter.text(egui::pos2(frame.left() - size::AXIS_TICK - gap, y), egui::Align2::RIGHT_CENTER, text, font.clone(), p.pencil);
@@ -681,7 +684,7 @@ fn paint_profile_axes(
         painter.text(egui::pos2(x, frame.bottom() + size::AXIS_TICK + 1.0), egui::Align2::CENTER_TOP, text, font.clone(), p.pencil);
     }
     let right = frame.left() - size::AXIS_TICK - gap;
-    painter.text(egui::pos2(right, frame.top() - size::PROFILE_GUTTER[3]), egui::Align2::RIGHT_TOP, axes.y_label, font.clone(), p.pencil);
+    painter.text(egui::pos2(right, title_top), egui::Align2::RIGHT_TOP, axes.y_label, font.clone(), p.pencil);
     painter.text(egui::pos2(right, frame.bottom() + size::AXIS_TICK + 1.0), egui::Align2::RIGHT_TOP, axes.x_label, font.clone(), p.pencil);
 }
 
@@ -919,6 +922,8 @@ pub struct Drawn {
     pub scale: f64,
     /// The plot's own id: F6 gives it the keys.
     pub id: Option<egui::Id>,
+    /// The layers that drew something, back to front.
+    pub layers: Vec<&'static str>,
 }
 
 /// The main plot, the profile: the data, the fit and its overlays, drawn
@@ -1043,6 +1048,11 @@ impl MainPlot {
             self.view.fit(bounds);
             self.view.follow = true;
         }
+    }
+
+    /// Whether a curve is shown (a fit's, or a running fit's step).
+    pub fn has_curve(&self) -> bool {
+        !self.curves.is_empty()
     }
 
     /// Whether data points are shown.
@@ -1235,11 +1245,13 @@ impl MainPlot {
         // 1. The chord: a reference, never a toggle.
         if let Some((leading, trailing)) = self.chord {
             c.polyline([xy(&leading), xy(&trailing)], Stroke::new(Line::Chain.width(), p.rule), Line::Chain);
+            drawn.layers.push("chord");
         }
         // 2. The comb: teeth in the section's tooth colour, the envelope in
         // the section's colour.
         if let Some(teeth) = self.comb_teeth.as_ref().filter(|_| self.comb_on) {
             drawn.clipped_teeth = paint_comb(c, p, teeth, &self.comb, scale);
+            drawn.layers.push("comb");
         }
         // 3. Deviation: whiskers in pencil, and in alert, thicker with a
         // larger tip, beyond the tolerance. The side is the tip: a dot
@@ -1254,6 +1266,7 @@ impl MainPlot {
             if let Some(d) = deviation(&self.data, feet, factor, self.tolerance, cap) {
                 drawn.broken = d.broken.len();
                 paint_deviation(c, p, &d);
+                drawn.layers.push("deviation");
             }
         }
         // 4. The tolerance limit: a phantom line the reference length out
@@ -1262,11 +1275,15 @@ impl MainPlot {
             let reach = if self.deviation_auto { f64::from(size::DEVIATION_REFERENCE) / scale } else { t * self.deviation_scale };
             drawn.tolerance_line = tolerance_line(&self.data, reach);
             c.polyline(drawn.tolerance_line.iter().map(xy), Stroke::new(Line::Phantom.width(), p.pencil), Line::Phantom);
+            drawn.layers.push("tolerance line");
         }
         // 5. Construction: the control polygon.
         for curve in self.curves.iter().filter(|_| self.show_polygon) {
             c.polyline(curve.control_points.iter().map(xy), Stroke::new(Line::Dashed.width(), p.edge), Line::Dashed);
             c.markers(curve.control_points.iter().map(xy), Marker::Square, size::CONTROL_SQUARE, p.sheet, Stroke::new(thin, p.pencil));
+        }
+        if self.show_polygon && !self.curves.is_empty() {
+            drawn.layers.push("polygon");
         }
         // 6. Measured data: rings, so the curve shows through them; dots
         // where they stand too close for rings.
@@ -1276,30 +1293,48 @@ impl MainPlot {
         } else {
             c.markers(self.data.iter().map(xy), Marker::Circle, size::DATA_RING, p.sheet, Stroke::new(thin, p.edge));
         }
+        if !self.data.is_empty() {
+            drawn.layers.push("data");
+        }
         // 8. The curve; long-dashed while it is a step of a running fit,
         // or the last step of a cancelled one.
         let curve = if self.provisional { Line::LongDashed } else { Line::Thick };
         for section in &self.sampled {
             c.polyline(section.iter().map(xy), Stroke::new(p.curve_width(), p.ink), curve);
         }
+        if !self.sampled.is_empty() {
+            drawn.layers.push("curve");
+        }
         // 9. Knots: ticks across the curve.
-        c.ticks(self.knots.iter().map(|(q, d)| (xy(q), xy(d))), size::KNOT_MARK, Stroke::new(Line::Medium.width(), p.pencil));
+        // Drawn only while their toggle is on, whatever was measured.
+        let knots = self.knots.iter().filter(|_| self.show_knots);
+        c.ticks(knots.map(|(q, d)| (xy(q), xy(d))), size::KNOT_MARK, Stroke::new(Line::Medium.width(), p.pencil));
+        if self.show_knots && !self.knots.is_empty() {
+            drawn.layers.push("knots");
+        }
         // 10. Junctions: an ink tick across the curve; the chip goes on
         // top of the marks below.
         drawn.chips = self.paint_junctions(c, p, facts, &drawn.data);
+        if self.curves.len() > 1 {
+            drawn.layers.push("junctions");
+        }
         // 11. Derived, in their section's colour: the curvature extrema as
         // dots, the inflections (where the comb crosses the curve) as rings.
-        for parity in 0..2 {
+        for parity in (0..2).filter(|_| self.show_extrema) {
             let of = |found: &[(usize, Vec2)]| found.iter().filter(|(s, _)| s % 2 == parity).map(|(_, q)| xy(q)).collect::<Vec<_>>();
             let halo = Stroke::new(thin, p.sheet);
             c.markers(of(&self.extrema), Marker::Circle, size::EXTREMUM_DOT + 2.0 * thin, p.section(parity), halo);
-            c.markers(of(&self.inflections), Marker::Circle, size::INFLECTION_RING, p.sheet, Stroke::new(Line::Thick.width(), p.section(parity)));
+            c.markers(of(&self.inflections), Marker::Circle, size::INFLECTION_RING, p.sheet, Stroke::new(Line::Medium.width(), p.section(parity)));
+        }
+        if self.show_extrema && !(self.extrema.is_empty() && self.inflections.is_empty()) {
+            drawn.layers.push("curvature points");
         }
         // 12. The worst point: a target, its callout on a miss.
         if let Some(worst) = &facts.worst {
             if let Some(at) = self.data.get(worst.index).and_then(|q| c.screen(xy(q))) {
                 paint_target(&c.painter, p, at, worst.beyond);
                 drawn.worst = Some(at);
+                drawn.layers.push("worst point");
                 if worst.beyond {
                     let rect = callout(&c.painter, p, c.frame(), at, &worst.callout);
                     drawn.callout = Some((rect, worst.callout.clone()));
@@ -1310,6 +1345,9 @@ impl MainPlot {
         let ring = Stroke::new(Line::Medium.width(), p.ink);
         c.markers(facts.selected_points.iter().filter_map(|&i| self.data.get(i)).map(xy), Marker::Circle, size::MARKED_RING, Color32::TRANSPARENT, ring);
         c.markers(facts.selected_controls.iter().map(xy), Marker::Square, size::MARKED_RING, Color32::TRANSPARENT, ring);
+        if !(facts.selected_points.is_empty() && facts.selected_controls.is_empty()) {
+            drawn.layers.push("selection");
+        }
         Self::paint_chips(c, p, &drawn.chips);
         // The key: a line for each scale in use.
         if let Some(teeth) = self.comb_teeth.as_ref().filter(|_| self.comb_on && !self.curves.is_empty()) {
@@ -1463,7 +1501,11 @@ impl MainPlot {
             }
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
             let clicked = response.clicked();
-            response.clone().on_hover_text_at_pointer(&text);
+            // One line, however long: the tooltip's width would break it.
+            let line = text.clone();
+            response.clone().on_hover_ui_at_pointer(|ui| {
+                ui.add(egui::Label::new(line).extend());
+            });
             drawn.hover = Some(text);
             return clicked.then_some(i);
         }
@@ -1507,20 +1549,29 @@ fn walk(path: &[Pos2], distance: f32) -> Option<Pos2> {
     path.last().copied()
 }
 
+/// How the comb's teeth are scaled: the data units a unit of the law's
+/// length takes, and the law's reference. At the automatic scale the
+/// reference is the run's median, drawn 8 points long. At the fixed scale
+/// a tooth is `height` chords for each unit of the quantity, on the airfoil
+/// scaled to a unit chord, and the compressed law's reference is fixed at
+/// 1 there too (true to the quantity below 1, its logarithm above), so one
+/// value draws one length in every run.
+fn comb_scale(teeth: &CombTeeth, settings: &CombSettings, scale: f64) -> (f64, f64) {
+    if !settings.auto {
+        return (teeth.chord * settings.height, 1.0);
+    }
+    let reference = teeth.reference;
+    let unit = settings.law.length(reference, reference);
+    (if unit > 0.0 { f64::from(size::COMB_MEDIAN) / scale / unit } else { 0.0 }, reference)
+}
+
 /// The comb: teeth along the normal at the law and scale chosen; in the
 /// linear law at the automatic scale a tooth longer than the clip ends
 /// open, a gap before a short cap, and the envelope breaks there. The
 /// number of teeth cut.
 fn paint_comb(c: &Canvas, p: &Palette, teeth: &CombTeeth, settings: &CombSettings, scale: f64) -> usize {
     let law = settings.law;
-    let reference = teeth.reference;
-    let unit = law.length(reference, reference);
-    // Data units a unit of the law's length.
-    let factor = if settings.auto {
-        if unit > 0.0 { f64::from(size::COMB_MEDIAN) / scale / unit } else { 0.0 }
-    } else {
-        teeth.chord * settings.height
-    };
+    let (factor, reference) = comb_scale(teeth, settings, scale);
     let clip = (settings.auto && law == CombLaw::Linear).then(|| f64::from(size::COMB_CLIP) / scale);
     let gap = f64::from(size::COMB_CLIP_GAP) / scale;
     let cap = f64::from(size::COMB_CAP) / scale / 2.0;
@@ -1671,7 +1722,8 @@ fn paint_key(painter: &egui::Painter, p: &Palette, frame: Rect, lines: &[String]
 }
 
 /// A legend swatch: what a toggle of the legend strip draws, 16 x 12. On,
-/// in its colours; off, a grey outline.
+/// in its colours; off, a grey outline (in the disabled grey where the
+/// toggle is disabled).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Swatch {
     Curve,
@@ -1682,12 +1734,21 @@ pub enum Swatch {
     Deviation,
 }
 
+/// How a swatch is drawn: in colour or as a grey outline, and the fill of
+/// the toggle it stands on, which its hollow marks are filled with.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SwatchLook {
+    pub on: bool,
+    pub grey: Color32,
+    pub ground: Color32,
+}
+
 impl Swatch {
     /// Paints the swatch centred at `center`.
-    pub fn paint(self, painter: &egui::Painter, p: &Palette, center: Pos2, on: bool) {
+    pub fn paint(self, painter: &egui::Painter, p: &Palette, center: Pos2, look: SwatchLook) {
         let [w, h] = size::SWATCH;
         let r = Rect::from_center_size(center, EVec2::new(w, h));
-        let grey = p.edge;
+        let SwatchLook { on, grey, ground } = look;
         let pick = |c: Color32| if on { c } else { grey };
         let at = |x: f32, y: f32| Pos2::new(r.left() + x, r.top() + y);
         let arc = |lift: f32| (0..=12).map(|i| {
@@ -1703,7 +1764,7 @@ impl Swatch {
                 let (a, b) = (at(3.0, 9.0), at(13.0, 3.0));
                 Line::Dashed.draw(painter, &[a, b], Stroke::new(thin, pick(p.edge)), 0.0);
                 for q in [a, b] {
-                    painter.rect(Rect::from_center_size(q, EVec2::splat(4.0)), 0.0, p.frame, Stroke::new(thin, pick(p.pencil)), egui::StrokeKind::Middle);
+                    painter.rect(Rect::from_center_size(q, EVec2::splat(4.0)), 0.0, ground, Stroke::new(thin, pick(p.pencil)), egui::StrokeKind::Middle);
                 }
             }
             Swatch::Knots => {
@@ -1740,7 +1801,7 @@ impl Swatch {
                     let color = pick(if last { p.alert } else { p.pencil });
                     painter.line_segment([foot, tip], Stroke::new(if last { Line::Thick.width() } else { thin }, color));
                     if k == 1 && on {
-                        painter.circle(tip, size::TIP_RING / 2.0 - thin / 2.0, p.frame, Stroke::new(thin, color));
+                        painter.circle(tip, size::TIP_RING / 2.0 - thin / 2.0, ground, Stroke::new(thin, color));
                     } else if on {
                         painter.circle_filled(tip, size::TIP_DOT / 2.0 + if last { 0.5 } else { 0.0 }, color);
                     } else {
@@ -2028,5 +2089,31 @@ mod tests {
         view.autoscale();
         assert!(view.follow);
         assert_eq!(view.pending, Some(data));
+    }
+
+    /// At the fixed scale one value of the quantity draws one tooth length
+    /// in every run, whatever the run's median, under either law; at the
+    /// automatic scale the median is what is fixed (8 points).
+    #[test]
+    fn a_fixed_comb_draws_one_value_one_length() {
+        let run = |reference: f64| CombTeeth { sections: vec![], chord: 1.0, reference };
+        let length = |teeth: &CombTeeth, settings: &CombSettings, value: f64| {
+            let (factor, reference) = comb_scale(teeth, settings, 400.0);
+            factor * settings.law.length(value, reference)
+        };
+        for law in [CombLaw::Compressed, CombLaw::Linear] {
+            let fixed = CombSettings { law, auto: false, height: 0.05, ..CombSettings::default() };
+            for value in [0.3, 1.0, 100.0] {
+                let (a, b) = (length(&run(0.5), &fixed, value), length(&run(2.0), &fixed, value));
+                assert!((a - b).abs() <= 1e-12 * a.abs(), "{law:?} {value}: {a} against {b}");
+            }
+            // Small values are true to size under both laws.
+            assert!((length(&run(0.5), &fixed, 1e-3) - 0.05e-3).abs() < 1e-9);
+            let auto = CombSettings { law, auto: true, ..CombSettings::default() };
+            for median in [0.5, 2.0] {
+                let drawn = length(&run(median), &auto, median) * 400.0;
+                assert!((drawn - f64::from(size::COMB_MEDIAN)).abs() < 1e-9, "{law:?}: the median is {drawn} points");
+            }
+        }
     }
 }

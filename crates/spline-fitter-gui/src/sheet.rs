@@ -246,12 +246,9 @@ impl App {
         regions.profile = profile;
         regions.legend = legend;
         if profile.height() > 1.0 {
-            // The tolerance line follows the settings: shown as soon as the
-            // goal is a largest deviation, drawn from the data, not the fit.
-            let s = &self.settings;
-            let goal = s.tolerance_mode() && s.tolerance_metric == spline_fitter::models::ToleranceMetric::MaxDeviation;
-            self.main_plot.set_tolerance(Some(s.tolerance).filter(|t| goal && t.is_finite() && *t > 0.0));
-            let facts = self.profile_facts();
+            let tolerance = self.profile_tolerance();
+            self.main_plot.set_tolerance(tolerance);
+            let facts = self.profile_facts(tolerance);
             ui.painter().rect_filled(profile, 0.0, p.sheet);
             let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(profile).layout(Layout::top_down(Align::Min)));
             inside.set_clip_rect(profile.intersect(ui.clip_rect()));
@@ -437,13 +434,23 @@ impl App {
         }
     }
 
+    /// Whether the profile's display toggles have a curve to draw on: a
+    /// fit shown, or one running (its live curve may come any moment).
+    /// Without, every toggle is disabled (section 8.1); the arrows of
+    /// those with settings stay live, so the settings can be chosen first.
+    pub(crate) fn overlays_live(&self) -> bool {
+        self.fitting() || self.main_plot.has_curve()
+    }
+
     /// One of the plot's display toggles.
     fn plot_toggle(&mut self, ui: &mut Ui, toggle: PlotToggle, names: bool) {
         let p = self.palette.clone();
+        let live = self.overlays_live();
         let plot = &mut self.main_plot;
         let radius = egui::CornerRadius::same(size::CONTROL_RADIUS);
         let plain = |ui: &mut Ui, swatch: Swatch, on: bool, tip: &str| {
-            widgets::legend_toggle(ui, &p, toggle.text(), names, on, tip, radius, |painter, centre, lit| swatch.paint(painter, &p, centre, lit)).clicked()
+            let paint = |painter: &egui::Painter, centre, look| swatch.paint(painter, &p, centre, look);
+            ui.add_enabled_ui(live, |ui| widgets::legend_toggle(ui, &p, toggle.text(), names, on, tip, radius, paint)).inner.clicked()
         };
         match toggle {
             PlotToggle::Curve => crate::dialogs::curve_toggle(self, ui, names),
@@ -471,10 +478,29 @@ impl App {
         }
     }
 
+    /// The largest-deviation tolerance the profile judges against: the
+    /// deviation's reference, its pencil or alert, the tolerance line, the
+    /// key and the worst point all take this one. With a fit shown it is
+    /// the shown run's own (none where the run had no largest-deviation
+    /// tolerance), so the next fit's settings never judge it; before the
+    /// first fit and while fitting it follows the settings, drawn from the
+    /// data as soon as the goal is a largest deviation.
+    pub(crate) fn profile_tolerance(&mut self) -> Option<f64> {
+        let positive = |t: &f64| t.is_finite() && *t > 0.0;
+        if !self.fitting() && self.ensure_report_panel() {
+            let run = self.reported_run().map(|(_, r)| r);
+            let report = self.fit.as_ref().and_then(|f| f.report.as_ref())?;
+            return self.tolerance_of(report, run.as_ref()).filter(|(_, m)| *m == ToleranceMetric::MaxDeviation).map(|(t, _)| t).filter(positive);
+        }
+        let s = &self.settings;
+        let goal = s.tolerance_mode() && s.tolerance_metric == ToleranceMetric::MaxDeviation;
+        Some(s.tolerance).filter(|t| goal && positive(t))
+    }
+
     /// What the profile shows of the shown run beside its curve: the
     /// junctions' chips, the worst point and the points selected in the
     /// Points tab.
-    fn profile_facts(&mut self) -> ProfileFacts {
+    fn profile_facts(&mut self, tolerance: Option<f64>) -> ProfileFacts {
         let mut facts = ProfileFacts { decimals: self.airfoil.as_ref().map_or(4, |a| a.precision.clamp(0, 16) as usize), ..Default::default() };
         let points = self.airfoil.as_ref().map_or(0, |a| a.coordinates.len());
         // The rows selected in the Points tab: a line a point, under a
@@ -520,7 +546,7 @@ impl App {
         }
         // The worst point: always on a miss, else with the deviation.
         if let Some(i) = report.worst_point.filter(|&i| i < points) {
-            let tolerance = self.tolerance_of(report, run.as_ref()).filter(|(_, m)| *m == ToleranceMetric::MaxDeviation).map(|(t, _)| t);
+            // The profile's one tolerance (see `profile_tolerance`).
             let beyond = tolerance.is_some_and(|t| report.max_deviation > t);
             let md = number(report.max_deviation, ".2e");
             let callout = match tolerance {
@@ -548,6 +574,9 @@ impl App {
         let _ = self.point_table(1);
         self.explorer.point_selection = Some(((i, 0), (i, 2)));
         self.explorer.points_scroll_to = Some(i);
+        // The table has the keys, as after a click in it: Ctrl+C copies
+        // the point picked.
+        self.explorer.points_have_keys = true;
         if column {
             self.set_report_tab(1);
         }
@@ -593,7 +622,9 @@ impl App {
         ui.add_space(size::WIDE_GAP - size::CONTROL_GAP);
         widgets::caption(&mut ui, &p, "Recent files");
         let keys = [egui::Key::Num1, egui::Key::Num2, egui::Key::Num3, egui::Key::Num4, egui::Key::Num5];
-        let typing = ui.ctx().egui_wants_keyboard_input();
+        // Not behind a dialog, which in the browser is drawn inside this
+        // window and does not clear its input.
+        let free = !self.typing(ui.ctx()) && !self.modal_open();
         for (k, file) in recent.iter().enumerate() {
             let shown = crate::store::shown_path(file);
             let path = std::path::Path::new(shown);
@@ -620,7 +651,7 @@ impl App {
             }
             response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
             let response = response.on_hover_text(shown).on_hover_cursor(egui::CursorIcon::PointingHand);
-            let pressed = !typing && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, keys[k]));
+            let pressed = free && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, keys[k]));
             if response.clicked() || pressed {
                 self.open_path(std::path::Path::new(file));
                 return;

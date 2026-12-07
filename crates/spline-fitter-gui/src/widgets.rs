@@ -319,11 +319,13 @@ pub fn legend_toggle_width(ui: &Ui, name: &str, show_name: bool) -> f32 {
 
 /// A toggle of the legend strip: its swatch, then its name unless the strip
 /// has room for swatches only. On, it is raised with an ink label and the
-/// swatch in colour; off, it has no fill, a pencil label and the swatch as
-/// a grey outline. `corners` round its ends (a split arrow takes the right
+/// swatch in colour (under the pointer, raised a step further); off, it has
+/// no fill, a pencil label and the swatch as a grey outline; disabled (a
+/// disabled Ui), no fill, and the label and the swatch's outline in the
+/// disabled grey. `corners` round its ends (a split arrow takes the right
 /// ones). Named by `name` for a screen reader, and its tooltip names it
-/// where the name is not shown. `swatch` paints the swatch at a centre, on
-/// or off.
+/// where the name is not shown. `swatch` paints the swatch at a centre, as
+/// it looks.
 #[allow(clippy::too_many_arguments)]
 pub fn legend_toggle(
     ui: &mut Ui,
@@ -333,14 +335,15 @@ pub fn legend_toggle(
     on: bool,
     tooltip: &str,
     corners: CornerRadius,
-    swatch: impl FnOnce(&egui::Painter, egui::Pos2, bool),
+    swatch: impl FnOnce(&egui::Painter, egui::Pos2, crate::plots::SwatchLook),
 ) -> Response {
     let width = legend_toggle_width(ui, name, show_name);
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, size::CONTROL_HEIGHT), Sense::click());
     let enabled = ui.is_enabled();
     let fill = if !enabled {
         None
-    } else if response.is_pointer_button_down_on() {
+    } else if response.is_pointer_button_down_on() || (on && response.hovered()) {
+        // Raised a step further: the next grey of the scale.
         Some(p.selected)
     } else if on {
         Some(p.raised)
@@ -353,11 +356,9 @@ pub fn legend_toggle(
     if let Some(fill) = fill {
         painter.rect_filled(rect, corners, fill);
     }
-    if on && response.hovered() {
-        painter.rect_stroke(rect, corners, egui::Stroke::new(1.0, p.edge), egui::StrokeKind::Inside);
-    }
     let centre = egui::pos2(rect.left() + size::LABEL_GAP + size::SWATCH[0] / 2.0, rect.center().y);
-    swatch(painter, centre, on);
+    let look = crate::plots::SwatchLook { on: on && enabled, grey: if enabled { p.edge } else { p.disabled }, ground: fill.unwrap_or(p.frame) };
+    swatch(painter, centre, look);
     if show_name {
         let color = if !enabled { p.disabled } else if on { p.ink } else { p.pencil };
         let at = egui::pos2(rect.left() + size::LABEL_GAP + size::SWATCH[0] + size::CELL_PADDING, rect.center().y);
@@ -377,7 +378,7 @@ pub fn legend_toggle(
 /// in ink while its popover is open.
 pub fn legend_arrow(ui: &mut Ui, p: &Palette, on: bool, open: bool, tooltip: &str, corners: CornerRadius) -> Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::new(size::SPLIT_ARROW, size::CONTROL_HEIGHT), Sense::click());
-    let fill = if response.is_pointer_button_down_on() {
+    let fill = if response.is_pointer_button_down_on() || ((on || open) && response.hovered()) {
         Some(p.selected)
     } else if on || open {
         Some(p.raised)
