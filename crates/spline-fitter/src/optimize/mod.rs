@@ -7,7 +7,7 @@ use bspline_varpro::chain::shared_junctions;
 use bspline_varpro::corners::smoothest_through;
 use bspline_varpro::{minimum_control_points, Junction};
 
-use crate::geometry::AirfoilData;
+use crate::geometry::{AirfoilData, Seam};
 use crate::models::{OptimizationConfig, OptimizerType, SplineConfig};
 use crate::{bail, Result, Vec2};
 
@@ -75,6 +75,17 @@ pub struct RawResult {
     pub search: Option<SearchOutcome>,
 }
 
+impl RawResult {
+    /// The knot vector of every section: its own, else open uniform (a
+    /// section with no more control points than its degree has none).
+    pub fn knots(&self) -> Result<Vec<Vec<f64>>> {
+        match &self.section_knots {
+            Some(knots) => Ok(knots.clone()),
+            None => crate::models::open_uniform_sections(self.degree, &self.section_control_points),
+        }
+    }
+}
+
 /// How a tolerance search ended.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SearchOutcome {
@@ -121,20 +132,35 @@ pub(crate) struct Chain {
     own: Vec<bool>,
 }
 
+/// The continuity a fit with these settings gives each junction of an
+/// outline cut at `seams`: `G2`, `C0`, ... It is what the curve has, so the
+/// labels a run shows are those it was fitted with, and [`Chain`] joins its
+/// sections by it.
+///
+/// VarPro joins each junction as set for the layout junction it is, and a
+/// corner with G0 (C0 with parametric continuity)
+/// ([`SplineConfig::seam_specs`]). Direct LSQ joins every junction alike,
+/// parametrically, with the order of the continuity set: C0 on a corner,
+/// else `C{order}`.
+pub fn fitted_junctions(config: &SplineConfig, options: &OptimizationConfig, seams: &[Seam]) -> Vec<String> {
+    match options.optimizer {
+        OptimizerType::VarPro => config.seam_specs(seams),
+        OptimizerType::DirectLsq => seams.iter().map(|seam| format!("C{}", if seam.corner { 0 } else { config.continuity.order() })).collect(),
+    }
+}
+
 impl Chain {
     pub fn new(config: &SplineConfig, options: &OptimizationConfig, airfoil: &AirfoilData) -> Result<Self> {
-        let junctions: Vec<Junction> = if options.optimizer == OptimizerType::VarPro {
+        if options.optimizer == OptimizerType::VarPro {
             // The settings name the junctions of a layout: the airfoil's.
             let layout = config.junction_specs().len();
             if layout + 1 != airfoil.split.sections {
                 bail!("Expected {} continuity entries, got {layout}.", airfoil.split.sections.saturating_sub(1));
             }
-            config.seam_specs(&airfoil.seams).iter().map(|s| s.parse::<Junction>()).collect::<Result<_>>()?
-        } else {
-            // Direct LSQ joins every junction of the layout alike, parametrically.
-            let order = |seam: &crate::geometry::Seam| if seam.corner { 0 } else { config.continuity.order() };
-            airfoil.seams.iter().map(|seam| Junction::new(order(seam), false, true)).collect::<Result<_>>()?
-        };
+        }
+        // Joined as the labels say, read from the same text, so that a
+        // run's labels and its fit cannot disagree.
+        let junctions: Vec<Junction> = fitted_junctions(config, options, &airfoil.seams).iter().map(|s| s.parse::<Junction>()).collect::<Result<_>>()?;
         let need = minimum_control_points(&junctions.iter().map(|j| j.order).collect::<Vec<_>>(), config.degree);
         let at_corner = airfoil.at_corner();
         let most: Vec<Option<usize>> =
@@ -307,6 +333,58 @@ pub(crate) mod tests {
         // An airfoil cut for other settings is not fitted as if it were.
         let three = SplineConfig { num_sections: 3, ..config.clone() };
         assert_eq!(run_optimization(&three, &options, &airfoil, &mut Unmonitored).unwrap_err().0, "Expected 1 continuity entries, got 2.");
+    }
+
+    /// The continuity a run is labelled with is the one its chain joins its
+    /// sections with, by either method, with corners and without: VarPro
+    /// as set, G0 on a corner; Direct LSQ parametric, C0 on a corner. The
+    /// junctions are those the chain had before it read the labels, so
+    /// fits are what they were.
+    #[test]
+    fn fitted_junctions_match_the_chain() {
+        use crate::geometry::tests::{diamond, saratov, wedge};
+        use crate::geometry::Split;
+        let labels = |chain: &Chain| chain.junctions.iter().map(|j| j.label()).collect::<Vec<_>>();
+        let list = |s: &[&str]| s.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        let g3 = SplineConfig::default();
+        let c2 = SplineConfig { continuity: ContinuityMode::G2, geometric_continuity: false, ..g3.clone() };
+        let four = SplineConfig { num_sections: 4, junction_continuity: list(&["G2", "C3", "G1"]), ..g3.clone() };
+        let plain = |c: &SplineConfig| SplineConfig { split_at_corners: false, ..c.clone() };
+        let lsq = OptimizationConfig { optimizer: OptimizerType::DirectLsq, ..Default::default() };
+        let varpro = OptimizationConfig::default();
+        // (settings, outline, the junctions fitted by VarPro, by Direct LSQ)
+        let cases: Vec<(SplineConfig, AirfoilData, Vec<String>, Vec<String>)> = vec![
+            // A round nose: no corner.
+            (g3.clone(), naca2412(), list(&["G3"]), list(&["C3"])),
+            (c2.clone(), naca2412(), list(&["C2"]), list(&["C2"])),
+            // A sharp nose under two sections: a corner, unless corners are
+            // left alone.
+            (g3.clone(), AirfoilData::new(wedge(0.005, None), g3.split(), "", "", 5).unwrap(), list(&["G0"]), list(&["C0"])),
+            (c2.clone(), AirfoilData::new(wedge(0.005, None), c2.split(), "", "", 5).unwrap(), list(&["C0"]), list(&["C0"])),
+            (plain(&g3), AirfoilData::new(wedge(0.005, None), plain(&g3).split(), "", "", 5).unwrap(), list(&["G3"]), list(&["C3"])),
+            // Four sections of a diamond, a corner at every junction; and
+            // of a sharp nose, the nose alone.
+            (four.clone(), AirfoilData::new(diamond(), four.split(), "", "", 5).unwrap(), list(&["G0", "G0", "G0"]), list(&["C0", "C0", "C0"])),
+            (four.clone(), AirfoilData::new(wedge(0.005, None), four.split(), "", "", 5).unwrap(), list(&["G2", "G0", "G1"]), list(&["C3", "C0", "C3"])),
+            // Cut at every corner, as projects written before: the ridge
+            // beside the layout's junction.
+            (g3.clone(), crate::geometry::tests::cut_at_every_corner(saratov(), Split::at_corners(2, 0), "", ""), list(&["G3", "G0"]), list(&["C3", "C0"])),
+        ];
+        for (config, airfoil, by_varpro, by_lsq) in cases {
+            for (options, expected) in [(&varpro, by_varpro), (&lsq, by_lsq)] {
+                let fitted = fitted_junctions(&config, options, &airfoil.seams);
+                let chain = Chain::new(&config, options, &airfoil).unwrap();
+                assert_eq!((&fitted, &labels(&chain)), (&expected, &expected), "{} {config:?}", options.optimizer);
+                // As the chain joined them before it read them from the labels.
+                let before: Vec<Junction> = match options.optimizer {
+                    OptimizerType::VarPro => config.seam_specs(&airfoil.seams).iter().map(|s| s.parse().unwrap()).collect(),
+                    OptimizerType::DirectLsq => {
+                        airfoil.seams.iter().map(|s| Junction::new(if s.corner { 0 } else { config.continuity.order() }, false, true).unwrap()).collect()
+                    }
+                };
+                assert_eq!(chain.junctions, before, "{} {config:?}", options.optimizer);
+            }
+        }
     }
 
     /// A section of very few points between two corners is fitted to its
@@ -517,9 +595,10 @@ pub(crate) mod tests {
             elapsed_seconds: 0.0,
             converged: true,
             cancelled: false,
-            section_knots: r.section_knots.clone(),
+            section_knots: r.knots().unwrap(),
             report: None,
-            rms_error: Some(r.rms_error),
+            rms_error: r.rms_error,
+            message: r.message.clone(),
         };
         let report = crate::analysis::fit_report_for(&airfoil.sections, &fit, Some(6), Some(2e-5), ToleranceMetric::RmsDeviation);
         assert!((report.rms_deviation - by_rms.deviation).abs() <= 1e-3 * by_rms.deviation, "{} {}", report.rms_deviation, by_rms.deviation);

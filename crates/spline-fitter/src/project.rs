@@ -317,14 +317,12 @@ pub fn number_searches(searches: &mut [ToleranceSearch]) {
     }
 }
 
-/// Local time like Python's `datetime.now().isoformat()`.
+/// Local time with its UTC offset, always to the microsecond:
+/// `2026-12-07T10:13:02.114502+01:00`. The offset makes dates of different
+/// time zones (and either side of a clock change) comparable; dates read
+/// from older projects have none.
 pub fn now_iso() -> String {
-    let now = chrono::Local::now();
-    if now.timestamp_subsec_micros() == 0 {
-        now.format("%Y-%m-%dT%H:%M:%S").to_string()
-    } else {
-        now.format("%Y-%m-%dT%H:%M:%S%.6f").to_string()
-    }
+    chrono::Local::now().format("%Y-%m-%dT%H:%M:%S%.6f%:z").to_string()
 }
 
 fn platform() -> String {
@@ -636,7 +634,7 @@ fn encode_report(r: &Report) -> Json {
         ]);
     }
     let shape = r.shape.as_ref();
-    if r.shape_keys {
+    if r.shape_measured {
         fields.extend([
             ("max_thickness", opt_float(shape.map(|s| s.max_thickness))),
             ("max_thickness_x", opt_float(shape.map(|s| s.max_thickness_x))),
@@ -647,7 +645,22 @@ fn encode_report(r: &Report) -> Json {
     obj(fields)
 }
 
-fn encode_fit_result(r: &FitResult) -> Json {
+/// Whether every section's knots are, bit for bit, the open uniform ones
+/// its control points would be given.
+fn open_uniform(r: &FitResult) -> bool {
+    let same = |a: &[f64], b: &[f64]| a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.to_bits() == y.to_bits());
+    crate::models::open_uniform_sections(r.degree, &r.section_control_points)
+        .is_ok_and(|uniform| uniform.len() == r.section_knots.len() && uniform.iter().zip(&r.section_knots).all(|(u, k)| same(u, k)))
+}
+
+/// A run's result. Direct LSQ gives no knots of its own, and this format
+/// writes none for it (null: open uniform), as it always has.
+fn encode_fit_result(r: &FitResult, optimizer: OptimizerType) -> Json {
+    let knots = if optimizer == OptimizerType::DirectLsq && open_uniform(r) {
+        Json::Null
+    } else {
+        Json::Array(r.section_knots.iter().map(|v| floats(v)).collect())
+    };
     obj(vec![
         ("final_error", float(r.final_error)),
         ("num_iterations", int(r.num_iterations)),
@@ -655,9 +668,9 @@ fn encode_fit_result(r: &FitResult) -> Json {
         ("elapsed_seconds", float(r.elapsed_seconds)),
         ("converged", Json::Bool(r.converged)),
         ("cancelled", Json::Bool(r.cancelled)),
-        ("section_knots", r.section_knots.as_ref().map_or(Json::Null, |k| Json::Array(k.iter().map(|v| floats(v)).collect()))),
+        ("section_knots", knots),
         ("report", r.report.as_ref().map_or(Json::Null, encode_report)),
-        ("rms_error", opt_float(r.rms_error)),
+        ("rms_error", float(r.rms_error)),
     ])
 }
 
@@ -669,7 +682,7 @@ fn encode_run(run: &OptimizationRun) -> Json {
         ("timestamp", string(&run.timestamp)),
         ("spline_config", encode_spline_config(&run.spline_config)),
         ("optimization_config", encode_optimization_config(&run.optimization_config)),
-        ("result", encode_fit_result(&run.result)),
+        ("result", encode_fit_result(&run.result, run.optimization_config.optimizer)),
         (
             "loss_history",
             obj(vec![
@@ -1183,7 +1196,7 @@ fn decode_report(json: &Json, place: &str) -> Result<Report> {
             leading_edge_radius: part.opt_float("leading_edge_radius")?,
         }),
     };
-    let shape_keys = part.json.get("max_thickness").is_some();
+    let shape_measured = part.json.get("max_thickness").is_some();
     let shape = match part.opt_float("max_thickness")? {
         None => None,
         Some(max_thickness) => Some(ShapeReport {
@@ -1206,22 +1219,28 @@ fn decode_report(json: &Json, place: &str) -> Result<Report> {
         precision_floor: part.opt_float("precision_floor")?,
         fairness,
         shape,
-        shape_keys,
+        shape_measured,
     })
 }
 
 /// The result of a run; its degree is the run's spline degree (the `degree`
-/// of format 1 is not read).
+/// of format 1 is not read). Without knots (null: open uniform) its sections
+/// get the open uniform ones, and without an RMS error (Python's runs that
+/// did not measure it) the final error is it.
 fn decode_fit_result(json: &Json, place: &str, control_points: Vec<Vec<Vec2>>, degree: usize) -> Result<FitResult> {
     let part = Part { json, place };
     let section_knots = match part.optional("section_knots") {
-        None => None,
-        Some(v) => Some(part.list_of("section_knots", v)?.iter().map(|k| part.floats_of("section_knots", k)).collect::<Result<_>>()?),
+        // A section with no more control points than its degree has no open
+        // uniform knots; it gets none, and `FitResult::check` refuses it
+        // when the project is opened, naming the run by its number.
+        None => control_points.iter().map(|p| bspline_varpro::open_uniform_knots(degree, p.len()).unwrap_or_default()).collect(),
+        Some(v) => part.list_of("section_knots", v)?.iter().map(|k| part.floats_of("section_knots", k)).collect::<Result<_>>()?,
     };
+    let final_error = part.float("final_error")?;
     Ok(FitResult {
         section_control_points: control_points,
         degree,
-        final_error: part.float("final_error")?,
+        final_error,
         num_iterations: part.count("num_iterations")?,
         num_evaluations: part.count("num_evaluations")?,
         elapsed_seconds: part.float("elapsed_seconds")?,
@@ -1229,7 +1248,9 @@ fn decode_fit_result(json: &Json, place: &str, control_points: Vec<Vec<Vec2>>, d
         cancelled: part.bool_or("cancelled", false)?,
         section_knots,
         report: part.optional("report").map(|r| decode_report(r, place)).transpose()?,
-        rms_error: part.opt_float("rms_error")?,
+        rms_error: part.opt_float("rms_error")?.unwrap_or(final_error),
+        // Not kept by this format.
+        message: String::new(),
     })
 }
 
@@ -2157,9 +2178,10 @@ mod tests {
             elapsed_seconds: 0.25,
             converged: true,
             cancelled: false,
-            section_knots: Some(vec![vec![0.0, 0.0, 1.0, 1.0]; 2]),
+            section_knots: vec![vec![0.0, 0.0, 1.0, 1.0]; 2],
             report: None,
-            rms_error: Some(1e-7),
+            rms_error: 1e-7,
+            message: String::new(),
         };
         let (mut p, id) = ProjectFile::new(airfoil);
         p.runs.push(OptimizationRun::new(
@@ -2194,7 +2216,7 @@ mod tests {
                 precision_floor: None,
                 fairness: None,
                 shape,
-                shape_keys: keys,
+                shape_measured: keys,
             });
             let text = project_text(&p);
             // A report saved before the shape keys (Python passes it through).
@@ -2202,6 +2224,22 @@ mod tests {
             let loaded = parse_project(&text).unwrap().project;
             assert_eq!(loaded.runs[0].result.report, p.runs[0].result.report);
         }
+    }
+
+    /// A date of now is local time with its UTC offset and six fraction
+    /// digits (also on a whole second), and names the instant it was taken.
+    #[test]
+    fn now_iso_has_an_offset() {
+        let before = chrono::Utc::now();
+        let date = now_iso();
+        let after = chrono::Utc::now();
+        let form = regex::Regex::new(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}[+-]\d\d:\d\d$").unwrap();
+        assert!(form.is_match(&date), "{date}");
+        let instant = chrono::DateTime::parse_from_rfc3339(&date).unwrap();
+        // To the microsecond: the clocks read after it are not before it.
+        let micros = |t: chrono::DateTime<chrono::Utc>| t.timestamp_micros();
+        assert!((micros(before)..=micros(after)).contains(&instant.timestamp_micros()), "{date}");
+        assert_eq!(instant.offset().local_minus_utc(), chrono::Local::now().offset().local_minus_utc(), "{date}");
     }
 
     #[test]
@@ -2221,19 +2259,19 @@ mod tests {
         let loaded = parse_project(&text).unwrap();
         assert_eq!(loaded.project.runs[0].optimization_config.optimizer, OptimizerType::VarPro);
         assert_eq!(loaded.warnings, vec!["Optimizer 'bfgs' was retired; showing the run as VarPro LM."]);
-        assert_eq!(loaded.project.runs[0].result.rms_error, Some(f64::INFINITY));
+        assert_eq!(loaded.project.runs[0].result.rms_error, f64::INFINITY);
     }
 
     #[test]
     fn non_finite_numbers_are_strings() {
         let mut p = project();
         p.runs[0].result.final_error = f64::NAN;
-        p.runs[0].result.rms_error = Some(f64::NEG_INFINITY);
+        p.runs[0].result.rms_error = f64::NEG_INFINITY;
         let text = project_text(&p);
         assert!(text.contains("\"final_error\": \"NaN\"") && text.contains("\"rms_error\": \"-Infinity\""));
         assert!(serde_json::from_str::<serde_json::Value>(&text).is_ok());
         let r = &parse_project(&text).unwrap().project.runs[0].result;
-        assert!(r.final_error.is_nan() && r.rms_error == Some(f64::NEG_INFINITY));
+        assert!(r.final_error.is_nan() && r.rms_error == f64::NEG_INFINITY);
     }
 
     /// The project's text with `change` applied to its JSON.
@@ -2540,7 +2578,7 @@ mod tests {
             (run.run_id, run.number, run.airfoil) = (new_id(), 0, id);
             run.spline_config = settings.clone();
             run.result.section_control_points = section(*sections);
-            run.result.section_knots = None;
+            run.result.section_knots = vec![vec![0.0, 0.0, 1.0, 1.0]; *sections];
             run.result.degree = 1;
             p.runs.push(run);
         }

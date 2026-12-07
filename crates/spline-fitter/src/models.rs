@@ -413,20 +413,29 @@ pub struct FitResult {
     pub elapsed_seconds: f64,
     pub converged: bool,
     pub cancelled: bool,
-    /// Knot vectors; open uniform per section when `None`.
-    pub section_knots: Option<Vec<Vec<f64>>>,
+    /// The knot vector of every section, always given: a fit without knots
+    /// of its own (Direct LSQ) has them open uniform
+    /// ([`open_uniform_sections`]).
+    pub section_knots: Vec<Vec<f64>>,
     pub report: Option<Report>,
-    pub rms_error: Option<f64>,
+    /// The RMS distance of the data to the curve. Of most fits the final
+    /// error; runs of the Python application measured it apart.
+    pub rms_error: f64,
+    /// What the fitting library said as it ended ("" when nothing).
+    pub message: String,
+}
+
+/// Open uniform knot vectors for sections of `degree` with these control
+/// points: the knots of a fit that gave none of its own. Fails for a section
+/// with no more control points than its degree.
+pub fn open_uniform_sections(degree: usize, control_points: &[Vec<Vec2>]) -> Result<Vec<Vec<f64>>> {
+    control_points.iter().map(|points| bspline_varpro::open_uniform_knots(degree, points.len())).collect()
 }
 
 impl FitResult {
     /// Knot vector of section `i`.
-    pub fn knots(&self, i: usize) -> Vec<f64> {
-        match &self.section_knots {
-            Some(k) => k[i].clone(),
-            None => bspline_varpro::open_uniform_knots(self.degree, self.section_control_points[i].len())
-                .expect("a fitted section has more control points than its degree"),
-        }
+    pub fn knots(&self, i: usize) -> &[f64] {
+        &self.section_knots[i]
     }
 
     /// Whether its control points and knots are curves of its degree. A
@@ -438,37 +447,33 @@ impl FitResult {
         if sections == 0 {
             crate::bail!("it has no control points");
         }
-        if self.section_knots.as_ref().is_some_and(|k| k.len() != sections) {
+        if self.section_knots.len() != sections {
             crate::bail!("it has {sections} sections of control points but not as many knot vectors");
         }
-        for (i, points) in self.section_control_points.iter().enumerate() {
-            let knots = match &self.section_knots {
-                Some(k) => k[i].clone(),
-                None => bspline_varpro::open_uniform_knots(self.degree, points.len())?,
-            };
-            BSpline::new(self.degree, knots, points.clone())
+        for (i, (points, knots)) in self.section_control_points.iter().zip(&self.section_knots).enumerate() {
+            BSpline::new(self.degree, knots.clone(), points.clone())
                 .map_err(|e| crate::Error::new(format!("section {} is no curve of degree {} ({e})", i + 1, self.degree)))?;
         }
         Ok(())
     }
 
     pub fn all_knots(&self) -> Vec<Vec<f64>> {
-        (0..self.section_control_points.len()).map(|i| self.knots(i)).collect()
+        self.section_knots.clone()
     }
 
     /// One curve per section.
     pub fn curves(&self) -> Vec<BSpline> {
         self.section_control_points
             .iter()
-            .enumerate()
-            .map(|(i, p)| BSpline { degree: self.degree, knots: self.knots(i), control_points: p.clone() })
+            .zip(&self.section_knots)
+            .map(|(p, k)| BSpline { degree: self.degree, knots: k.clone(), control_points: p.clone() })
             .collect()
     }
 
     /// The RMS orthogonal deviation of the report (runs without one: the
-    /// RMS error, else the final error), the measure runs are compared by.
+    /// RMS error), the measure runs are compared by.
     pub fn rms_deviation(&self) -> f64 {
-        self.report.as_ref().map(|r| r.rms_deviation).or(self.rms_error).unwrap_or(self.final_error)
+        self.report.as_ref().map_or(self.rms_error, |r| r.rms_deviation)
     }
 
     /// Control points per section, as the sidebar sets them; when the

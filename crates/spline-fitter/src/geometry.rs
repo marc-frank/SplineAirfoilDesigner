@@ -4,6 +4,7 @@ use bspline_varpro::centripetal_parameters;
 use bspline_varpro::corners::{clear_corners, split_at};
 pub use bspline_varpro::corners::{corners, Corner};
 
+use crate::models::SplineConfig;
 use crate::{bail, Result, Vec2};
 
 /// Index of the point farthest from the trailing-edge midpoint (the first
@@ -138,6 +139,140 @@ pub fn cut_into_sections(coords: &[Vec2], split: Split) -> Result<(Vec<Vec<Vec2>
     Ok((sections, indices, seams))
 }
 
+/// What a file name and a first line call an airfoil: the file name (a
+/// file is named after its airfoil; its first line, the name, says anything
+/// about it), else the name, else `Airfoil`.
+fn display_name<'a>(filename: &'a str, name: &'a str) -> &'a str {
+    [filename, name].into_iter().find(|s| !s.is_empty()).unwrap_or("Airfoil")
+}
+
+/// The file name, else the name: what default file names are made from.
+fn file_base<'a>(filename: &'a str, name: &'a str) -> &'a str {
+    if filename.is_empty() {
+        name
+    } else {
+        filename
+    }
+}
+
+/// The first line of a file, where that says more than its file name does.
+fn description<'a>(filename: &str, name: &'a str) -> Option<&'a str> {
+    Some(name).filter(|n| !n.is_empty() && !filename.is_empty() && *n != filename)
+}
+
+/// An airfoil's outline: its points and what names them, uncut. A project
+/// keeps its airfoils as outlines, and every run the cut it was fitted on.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Outline {
+    pub coordinates: Vec<Vec2>,
+    /// File name without directory and suffix ("" for pasted or created data).
+    pub filename: String,
+    pub name: String,
+    /// Decimal places of the coordinates.
+    pub precision: i32,
+}
+
+impl Outline {
+    /// The outline cut as `split` says ([`cut_into_sections`]).
+    pub fn cut(&self, split: impl Into<Split>) -> Result<AirfoilData> {
+        AirfoilData::new(self.coordinates.clone(), split, &self.filename, &self.name, self.precision)
+    }
+
+    /// The outline cut where `cut` says, as it was cut for `split`. The
+    /// junctions are taken as they are: a cut that was stored is what the
+    /// fit had, and is never placed again, which could move it.
+    pub fn with_cut(&self, cut: &Cut, split: Split) -> Result<AirfoilData> {
+        cut.check_points(self.coordinates.len())?;
+        Ok(AirfoilData {
+            coordinates: self.coordinates.clone(),
+            sections: split_at(&self.coordinates, &cut.junction_indices),
+            junction_indices: cut.junction_indices.clone(),
+            seams: cut.seams.clone(),
+            split,
+            filename: self.filename.clone(),
+            name: self.name.clone(),
+            precision: self.precision,
+        })
+    }
+
+    /// What the airfoil is called ([`AirfoilData::display_name`]).
+    pub fn display_name(&self) -> &str {
+        display_name(&self.filename, &self.name)
+    }
+
+    /// The file name, else the name ([`AirfoilData::file_base`]).
+    pub fn file_base(&self) -> &str {
+        file_base(&self.filename, &self.name)
+    }
+
+    /// The first line of its file, where that says more than its file
+    /// name does.
+    pub fn description(&self) -> Option<&str> {
+        description(&self.filename, &self.name)
+    }
+}
+
+/// Where an outline was cut into sections: the junction indices and what
+/// each junction is. A run keeps the cut it was fitted on, so that it is
+/// drawn and measured on its own sections whatever is fitted after it.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Cut {
+    pub junction_indices: Vec<usize>,
+    pub seams: Vec<Seam>,
+}
+
+impl Cut {
+    /// Checks the junctions against an outline of `points` points: one
+    /// seam each, each inside the outline (not its first or last point),
+    /// increasing.
+    fn check_points(&self, points: usize) -> Result<()> {
+        if self.seams.len() != self.junction_indices.len() {
+            bail!("it has {} junctions but {} seams", self.junction_indices.len(), self.seams.len());
+        }
+        for (k, &j) in self.junction_indices.iter().enumerate() {
+            if j == 0 || j + 1 >= points {
+                bail!("junction {} is at point {j}, not inside an outline of {points} points", k + 1);
+            }
+            if k > 0 && j <= self.junction_indices[k - 1] {
+                bail!("its junctions are not increasing");
+            }
+        }
+        Ok(())
+    }
+
+    /// Checks that it is a cut of an outline of `points` points for
+    /// `config`: its junctions inside the outline and increasing; corners
+    /// only where the settings look for them; each junction the layout's
+    /// own, in order, or, of a project written while corners cut the
+    /// outline themselves, a corner beside the layout's junctions. A cut
+    /// of now has the layout's junctions exactly: one fewer than the
+    /// sections.
+    pub fn check(&self, points: usize, config: &SplineConfig) -> Result<()> {
+        self.check_points(points)?;
+        if !config.split_at_corners {
+            if let Some(k) = self.seams.iter().position(|s| s.corner) {
+                bail!("junction {} is a corner, but the settings do not look for corners", k + 1);
+            }
+        }
+        let layout = config.num_sections.saturating_sub(1);
+        let of_now = self.seams.iter().enumerate().all(|(k, s)| s.layout == Some(k));
+        if of_now && self.seams.len() == layout {
+            return Ok(());
+        }
+        let mut last = None;
+        for (k, seam) in self.seams.iter().enumerate() {
+            match seam.layout {
+                None if !seam.corner => bail!("junction {} is neither a junction of the layout nor a corner", k + 1),
+                None => {}
+                Some(i) if i >= layout => bail!("junction {} is junction {} of a layout of {} sections", k + 1, i + 1, config.num_sections),
+                Some(i) if last.is_some_and(|l| i <= l) => bail!("its junctions of the layout are not in order"),
+                Some(i) => last = Some(i),
+            }
+        }
+        Ok(())
+    }
+}
+
 /// Airfoil coordinates with their split into sections.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AirfoilData {
@@ -182,27 +317,33 @@ impl AirfoilData {
         (0..self.sections.len()).map(|i| corner(i.checked_sub(1).and_then(|k| self.seams.get(k))) || corner(self.seams.get(i))).collect()
     }
 
+    /// The outline, uncut.
+    pub fn outline(&self) -> Outline {
+        Outline { coordinates: self.coordinates.clone(), filename: self.filename.clone(), name: self.name.clone(), precision: self.precision }
+    }
+
+    /// Where it is cut.
+    pub fn cut(&self) -> Cut {
+        Cut { junction_indices: self.junction_indices.clone(), seams: self.seams.clone() }
+    }
+
     /// The file name, else the name ("" without either): what default
     /// file names are made from.
     pub fn file_base(&self) -> &str {
-        if self.filename.is_empty() {
-            &self.name
-        } else {
-            &self.filename
-        }
+        file_base(&self.filename, &self.name)
     }
 
     /// What the airfoil is called: its file name (a file is named after
     /// its airfoil; its first line, the `name`, says anything about it),
     /// else its name, else `Airfoil`.
     pub fn display_name(&self) -> &str {
-        [&self.filename, &self.name].into_iter().find(|s| !s.is_empty()).map_or("Airfoil", |s| s.as_str())
+        display_name(&self.filename, &self.name)
     }
 
     /// The first line of its file, where that says more than its file
     /// name does.
     pub fn description(&self) -> Option<&str> {
-        Some(self.name.as_str()).filter(|n| !n.is_empty() && !self.filename.is_empty() && *n != self.filename)
+        description(&self.filename, &self.name)
     }
 
     /// Point counts per section in Python list form: `[81, 81]`.
@@ -378,6 +519,58 @@ pub(crate) mod tests {
             let seams: Vec<Seam> = (0..sections - 1).map(|k| Seam { corner: false, layout: Some(k) }).collect();
             assert_eq!(cut_into_sections(&sharp, sections.into()).unwrap(), (plain.0, plain.1, seams));
         }
+    }
+
+    /// An outline cut where a cut says is the airfoil that cut was taken
+    /// from, of now or of a project written while corners cut the outline
+    /// themselves: the stored junctions are used as they are.
+    #[test]
+    fn with_cut_equals_cut_into_sections() {
+        let naca = Naca4::new("2412", true).unwrap().points(81);
+        for points in [naca, wedge(0.005, None), wedge(0.005, Some(0.75)), diamond(), saratov(), cut_nose()] {
+            let outline = Outline { coordinates: points.clone(), filename: "f".into(), name: "n".into(), precision: 5 };
+            for sections in 1..=6 {
+                for split in [Split::from(sections), Split::at_corners(sections, 0)] {
+                    let a = outline.cut(split).unwrap();
+                    assert_eq!(a.outline(), outline);
+                    assert_eq!(outline.with_cut(&a.cut(), split).unwrap(), a, "{sections} {split:?}");
+                    let config = SplineConfig { num_sections: sections, split_at_corners: split.corners, ..Default::default() };
+                    assert_eq!(a.cut().check(points.len(), &config), Ok(()), "{sections} {split:?}");
+                }
+            }
+            for sections in 1..=4 {
+                let legacy = cut_at_every_corner(points.clone(), Split::at_corners(sections, 0), "f", "n");
+                assert_eq!(outline.with_cut(&legacy.cut(), legacy.split).unwrap(), legacy, "{sections}");
+                let config = SplineConfig { num_sections: sections, ..Default::default() };
+                assert_eq!(legacy.cut().check(points.len(), &config), Ok(()), "{sections}");
+            }
+        }
+    }
+
+    /// A cut that is none of an outline for its settings is refused, and
+    /// is not used.
+    #[test]
+    fn cuts_are_checked() {
+        let outline = Outline { coordinates: wedge(0.005, None), filename: "".into(), name: "".into(), precision: 5 };
+        let n = outline.coordinates.len();
+        let (plain, corner) = (|k| Seam { corner: false, layout: Some(k) }, |k| Seam { corner: true, layout: k });
+        let cut = |junction_indices: Vec<usize>, seams: Vec<Seam>| Cut { junction_indices, seams };
+        let config = |sections: usize, corners: bool| SplineConfig { num_sections: sections, split_at_corners: corners, ..Default::default() };
+        let said = |c: &Cut, sections: usize, corners: bool| c.check(n, &config(sections, corners)).map_err(|e| e.0);
+        assert_eq!(said(&cut(vec![200], vec![corner(Some(0))]), 2, true), Ok(()));
+        assert_eq!(said(&cut(vec![], vec![]), 1, false), Ok(()));
+        let out = cut(vec![n - 1], vec![plain(0)]);
+        assert_eq!(said(&out, 2, true), Err(format!("junction 1 is at point {}, not inside an outline of {n} points", n - 1)));
+        assert_eq!(outline.with_cut(&out, Split::from(2)).unwrap_err().0, format!("junction 1 is at point {}, not inside an outline of {n} points", n - 1));
+        assert_eq!(said(&cut(vec![0], vec![plain(0)]), 2, true).unwrap_err(), format!("junction 1 is at point 0, not inside an outline of {n} points"));
+        assert_eq!(said(&cut(vec![200, 100], vec![plain(0), plain(1)]), 3, true).unwrap_err(), "its junctions are not increasing");
+        assert_eq!(said(&cut(vec![200], vec![]), 2, true).unwrap_err(), "it has 1 junctions but 0 seams");
+        assert_eq!(said(&cut(vec![200], vec![corner(Some(0))]), 2, false).unwrap_err(), "junction 1 is a corner, but the settings do not look for corners");
+        assert_eq!(said(&cut(vec![200], vec![plain(1)]), 2, true).unwrap_err(), "junction 1 is junction 2 of a layout of 2 sections");
+        assert_eq!(said(&cut(vec![200], vec![corner(Some(0))]), 3, true), Ok(()), "one corner took two junctions of the layout");
+        assert_eq!(said(&cut(vec![100, 200], vec![plain(1), corner(Some(0))]), 3, true).unwrap_err(), "its junctions of the layout are not in order");
+        assert_eq!(said(&cut(vec![100, 200], vec![plain(0), Seam { corner: false, layout: None }]), 3, true).unwrap_err(), "junction 2 is neither a junction of the layout nor a corner");
+        assert_eq!(said(&cut(vec![100, 200, 300], vec![plain(0), corner(None), plain(1)]), 3, true), Ok(()));
     }
 
     /// An airfoil remembers how it was cut and which sections end at a

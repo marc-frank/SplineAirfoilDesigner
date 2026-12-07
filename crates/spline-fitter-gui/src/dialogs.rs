@@ -1017,10 +1017,10 @@ impl App {
         }
         let curves = fit.curves();
         if let Some(report) = &mut fit.report {
-            // A report saved before the shape keys gets them now.
-            if !report.shape_keys {
+            // A report saved before the shape was measured gets it now.
+            if !report.shape_measured {
                 report.shape = spline_fitter::analysis::airfoil_shape(&curves);
-                report.shape_keys = true;
+                report.shape_measured = true;
             }
         } else {
             fit.report = Some(spline_fitter::analysis::fit_report(&airfoil.sections, fit, Some(airfoil.precision), None));

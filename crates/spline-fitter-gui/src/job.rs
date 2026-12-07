@@ -302,12 +302,15 @@ fn work(config: SplineConfig, options: OptimizationConfig, airfoil: AirfoilData,
     let start = Instant::now();
     let raw = run_optimization(&config, &options, &airfoil, &mut monitor)?;
     let cancelled = monitor.live.cancelled();
-    Ok(outcome(&options, &airfoil, raw, start.elapsed().as_secs_f64(), cancelled))
+    outcome(&options, &airfoil, raw, start.elapsed().as_secs_f64(), cancelled)
 }
 
-/// A finished fit with its report (and its earlier fits' reports).
-fn outcome(options: &OptimizationConfig, airfoil: &AirfoilData, raw: RawResult, elapsed: f64, cancelled: bool) -> Outcome {
-    let fit_of = |r: &RawResult, elapsed: f64, cancelled: bool| {
+/// A finished fit with its report (and its earlier fits' reports). A fit
+/// without knots of its own (Direct LSQ) gets the open uniform ones; a
+/// section with no more control points than its degree has none, and is no
+/// fit to keep.
+fn outcome(options: &OptimizationConfig, airfoil: &AirfoilData, raw: RawResult, elapsed: f64, cancelled: bool) -> Result<Outcome> {
+    let fit_of = |r: &RawResult, elapsed: f64, cancelled: bool| -> Result<FitResult> {
         let mut fit = FitResult {
             section_control_points: r.section_control_points.clone(),
             // Its own: a fit of a Bezier search has the degree of its count.
@@ -318,16 +321,17 @@ fn outcome(options: &OptimizationConfig, airfoil: &AirfoilData, raw: RawResult, 
             elapsed_seconds: elapsed,
             converged: r.success && !cancelled,
             cancelled,
-            section_knots: r.section_knots.clone(),
+            section_knots: r.knots()?,
             report: None,
-            rms_error: Some(r.rms_error),
+            rms_error: r.rms_error,
+            message: r.message.clone(),
         };
         fit.report = Some(fit_report_for(&airfoil.sections, &fit, Some(airfoil.precision), options.tolerance, options.tolerance_metric));
-        fit
+        Ok(fit)
     };
-    let fit = fit_of(&raw, elapsed, cancelled);
-    let earlier = raw.earlier.iter().map(|r| fit_of(r, r.seconds.unwrap_or(0.0), false)).collect();
-    Outcome { raw, fit, earlier, cancelled, elapsed }
+    let fit = fit_of(&raw, elapsed, cancelled)?;
+    let earlier = raw.earlier.iter().map(|r| fit_of(r, r.seconds.unwrap_or(0.0), false)).collect::<Result<_>>()?;
+    Ok(Outcome { raw, fit, earlier, cancelled, elapsed })
 }
 
 /// The browser's fit: a web worker and what it sent so far.
@@ -495,9 +499,7 @@ mod browser {
                     }
                     Ok(Message::Done(result)) => {
                         let elapsed = s.monitor.start.elapsed().as_secs_f64();
-                        let done = result
-                            .map(|raw| outcome(&s.options, &s.airfoil, raw, elapsed, false))
-                            .map_err(spline_fitter::Error::new);
+                        let done = result.map_err(spline_fitter::Error::new).and_then(|raw| outcome(&s.options, &s.airfoil, raw, elapsed, false));
                         s.done = Some(done);
                         answered = true;
                     }
@@ -527,12 +529,15 @@ mod browser {
                             iterations: s.monitor.iteration,
                             evaluations: u.evaluations,
                             success: false,
-                            message: "Cancelled".into(),
+                            // What the library says of a fit stopped on
+                            // the desktop, so a cancelled run holds the same
+                            // on either.
+                            message: spline_fitter::bspline_varpro::STOPPED.into(),
                             seconds: None,
                             earlier: vec![],
                             search: None,
                         };
-                        Ok(outcome(&s.options, &s.airfoil, raw, elapsed, true))
+                        outcome(&s.options, &s.airfoil, raw, elapsed, true)
                     }
                 };
                 s.done = Some(done);

@@ -688,12 +688,14 @@ fn a_run_that_is_no_curve_fails_to_load() {
         json["optimization_runs"][1]["result"]["section_knots"].as_array_mut().unwrap().pop();
     });
     assert_eq!(fewer, "Failed to load project: Run 2: it has 2 sections of control points but not as many knot vectors");
-    // No knots, and too few control points for the degree.
+    // No knots, and too few control points for the degree. Run 1 deleted:
+    // the run is named by its number, not by its place in the file.
     let few = damaged("few.asfproj", &|json| {
         json["optimization_runs"][1]["result"]["section_knots"] = serde_json::Value::Null;
         json["optimization_runs"][1]["section_control_points"][0].as_array_mut().unwrap().truncate(3);
+        json["optimization_runs"].as_array_mut().unwrap().remove(0);
     });
-    assert!(few.starts_with("Failed to load project: Run 2: "), "{few}");
+    assert!(few.starts_with("Failed to load project: Run 2: section 1 is no curve of degree 5"), "{few}");
     // The file as saved opens.
     let mut sound = harness();
     assert!(sound.state_mut().open_project(&whole));
@@ -2915,6 +2917,13 @@ fn a_project_long_to_write_is_saved_behind_a_progress_bar() {
     };
     let saved = |path: &std::path::Path| format!("Saved: {}", path.display());
     let in_file = |path: &std::path::Path| spline_fitter::project::load_project(path).unwrap().project;
+    // The project as its file keeps it: format 2 has no place for the
+    // fitting library's message.
+    let kept = |h: &Harness<'static, App>| {
+        let mut project = h.state().projects.file.clone().unwrap();
+        project.runs.iter_mut().for_each(|r| r.result.message.clear());
+        project
+    };
     let share = |h: &Harness<'static, App>| match &h.state().dialog {
         Some(Dialog::Saving(saving)) => Some(saving.progress()),
         _ => None,
@@ -2934,7 +2943,7 @@ fn a_project_long_to_write_is_saved_behind_a_progress_bar() {
     assert!(at_once.state().dialog.is_none());
     assert_eq!(at_once.state().status, saved(&path));
     assert!(!at_once.state().projects.modified);
-    assert_eq!(&in_file(&path), at_once.state().projects.file.as_ref().unwrap());
+    assert_eq!(in_file(&path), kept(&at_once));
 
     // A frame that writes one step only: the project is saved over many frames.
     let (mut writing, path) = made("long.asfproj", true);
@@ -2968,7 +2977,7 @@ fn a_project_long_to_write_is_saved_behind_a_progress_bar() {
     assert_eq!(writing.state().status, saved(&path));
     assert!(!writing.state().projects.modified);
     assert_eq!(writing.state().projects.label(), "long.asfproj\n5 airfoils, 1 optimization run");
-    assert_eq!(&in_file(&path), writing.state().projects.file.as_ref().unwrap());
+    assert_eq!(in_file(&path), kept(&writing));
 
     // Cancel gives the saving up: no file, and the runs are still unsaved.
     let (mut cancelled, path) = made("cancelled.asfproj", true);

@@ -56,11 +56,12 @@ pub struct Report {
     /// Largest error the rounding of the data alone causes.
     pub precision_floor: Option<f64>,
     pub fairness: Option<FairnessReport>,
-    /// `None` for a chain that is not an airfoil.
+    /// `None` for a chain that is not an airfoil, or when not measured
+    /// ([`Self::shape_measured`]).
     pub shape: Option<ShapeReport>,
-    /// The report carries the shape keys (reports saved before them do not;
-    /// a project keeps them that way, and the fit report adds them).
-    pub shape_keys: bool,
+    /// Whether the shape was measured: reports saved before it was are
+    /// not, and the window measures it when it shows one.
+    pub shape_measured: bool,
 }
 
 /// Measures a fit against the sections it was fitted to.
@@ -111,7 +112,7 @@ pub fn fit_report_for(
         control_points: fit.num_control_points(),
         section_control_points: fit.section_counts(),
         section_interior_knots: (0..curves.len())
-            .map(|i| bspline_varpro::basis::distinct(interior_knots(&fit.knots(i), degree)).len())
+            .map(|i| bspline_varpro::basis::distinct(interior_knots(fit.knots(i), degree)).len())
             .collect(),
         degree,
         tolerance,
@@ -119,7 +120,7 @@ pub fn fit_report_for(
         precision_floor: precision.map(|p| 0.5 * 2f64.sqrt() * 10f64.powi(-p)),
         fairness,
         shape: airfoil_shape(&curves),
-        shape_keys: true,
+        shape_measured: true,
     }
 }
 
@@ -342,6 +343,7 @@ mod tests {
     use crate::optimize::{run_optimization, RawResult, Unmonitored};
 
     fn to_fit(raw: RawResult, degree: usize) -> FitResult {
+        let section_knots = raw.knots().unwrap();
         FitResult {
             section_control_points: raw.section_control_points,
             degree,
@@ -351,9 +353,10 @@ mod tests {
             elapsed_seconds: 0.0,
             converged: raw.success,
             cancelled: false,
-            section_knots: raw.section_knots,
+            section_knots,
             report: None,
-            rms_error: Some(raw.rms_error),
+            rms_error: raw.rms_error,
+            message: raw.message,
         }
     }
 
