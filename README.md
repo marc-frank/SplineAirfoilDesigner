@@ -318,8 +318,8 @@ Python results), and differs on purpose where the behaviour was a defect:
   one normalization spread all parameters over the whole chain, so points
   crossed into the next section and a fit listed from the other end
   differed (NACA 2412, two sections of 25 control points, G1 to G3, pinned
-  or fitted junction: control points 5.6e-9 to 1.9e-6 apart, now 5e-14 to
-  3e-12; a wedge in four sections, G3: control points 1.2e-2 off its
+  or fitted junction: control points 5.6e-9 to 1.9e-6 apart, now 1e-12 to
+  3e-11; a wedge in four sections, G3: control points 1.2e-2 off its
   mirror image, now 2e-9). The reference fit took 39 evaluations for
   Python's 33 (31 with the junction point's parameter free); it takes 32
   since the smoothing weighs the curve's bending (below).
@@ -449,7 +449,7 @@ Python results), and differs on purpose where the behaviour was a defect:
   cubed, and free knots lowered the penalty by packing onto the gap floor
   without changing the curve (NACA 0012, two sections of 12, G2: both
   sections' first knots at 0.05, 0.10, 0.15, RMS 5.04e-7 against 4.55e-7
-  on uniform knots; now none on the floor, 2.79e-7 against 2.94e-7). The
+  on uniform knots; now none on the floor, 2.76e-7 against 2.94e-7). The
   weight now has no unit and means the same at any scale, knots and
   control-point count. It weighs the bending against the mean
   squared distance of the points (the penalty times the point count),
@@ -489,14 +489,14 @@ Python results), and differs on purpose where the behaviour was a defect:
   differences of fresh solves, a step in the direction the points run, whose
   rounding differed between mirror-image knots and stopped fits early. A
   symmetric outline now gets mirror-image free knots and control points
-  (NACA 0012, 21 and 31 points a side, 7 and 8 control points: 4e-13 to
-  1.7e-9 apart, were 2.3e-6 to 0.29; at 81 points a side a G3 fit can
+  (NACA 0012, 21 and 31 points a side, 7 and 8 control points: 1e-12 to
+  3e-10 apart, were 2.3e-6 to 0.29; at 81 points a side a G3 fit can
   still stop lopsided in a flat valley above the symmetric fit, spec 8.11), and a
   cambered one the same fit from either end (NACA 2412, 15 of the same 16
-  fits: 1.6e-11 to 4.2e-9 apart, were 4.8e-7 to 7.2e-5; G3 at 7 control
-  points and 31 points a side, in a flat valley, 1.7e-5). The fits follow
+  fits: 3e-12 to 7.9e-9 apart, were 4.8e-7 to 7.2e-5; G3 at 7 control
+  points and 31 points a side, in a flat valley, 3.9e-5). The fits follow
   flat valleys to the optimizer's own test instead of stopping on the
-  noise: more evaluations (25 control points a side: 1100 to 2578, were 49
+  noise: more evaluations (25 control points a side: 1111 to 2566, were 49
   to 422), each a third to a fourth of the time, and lower errors (NACA
   2412 at 25: RMS 2.46e-7 to 2.57e-7, were 3.06e-7 to 3.43e-7).
 - The library's tolerance search (`fit_to_tolerance`, also in the Python

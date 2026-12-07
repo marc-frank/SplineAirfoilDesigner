@@ -59,8 +59,10 @@ fit, and the surface listed first can end with more control points (NACA
 
 Every refit is the same single fit. With free placement the interior knot
 positions are unknowns of its Levenberg-Marquardt loop, kept at least
-`min_knot_gap` (default 0.05 of a section) apart; new knots are not inserted
-closer than that either.
+`min_knot_gap` (default 0.05 of a section) apart, or less where the floors
+of all a section's spans would take more than half of it (0.025 at 25
+control points of degree 5); new knots are not inserted closer than
+`min_knot_gap` either.
 
 ## Modules
 
