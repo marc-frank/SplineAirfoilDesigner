@@ -188,12 +188,20 @@ fn g2(smoothing: f64) -> ChainOptions {
     ChainOptions { continuity: Continuity::All(Junction::new(2, true, true).unwrap()), smoothing, ..ChainOptions::default() }
 }
 
-/// Free knots go where the points need them. The penalty is the curve's
-/// own bending, which moving the knots does not change, so packing them
-/// gains nothing: no knot of a symmetric outline sits on the smallest gap,
-/// and the fit is no worse than on uniform knots. (While the penalty was
-/// divided by a property of the knots, both sections' first knots sat on
-/// the gap floor, 0.05, 0.10, 0.15, at a worse RMS than uniform knots.)
+/// The penalty does not pack free knots. It is the curve's own bending,
+/// which moving the knots does not change, so packing them gains nothing:
+/// at 12 control points a side no knot of NACA 0012 sits on the smallest
+/// gap, and the fit is no worse than on uniform knots. (While the penalty
+/// was divided by a property of the knots, both sections' first knots sat
+/// on the gap floor, 0.05, 0.10, 0.15, at a worse RMS than uniform knots.)
+///
+/// It holds at this count only. At 25 a side, the app's default, the
+/// free-knot solver still puts knots on the floor (0.025 there) and ends
+/// worse than uniform knots: G2 12 of 40 gaps, RMS 2.585e-7 against
+/// 2.347e-7; C2 11, 2.590e-7 against 2.350e-7; G3 2, 2.765e-7 against
+/// 2.674e-7; without smoothing, G2, 26 of 40, 1.909e-7 against 1.794e-7.
+/// That is not the penalty, and not yet explained; the free-knot
+/// solver's finite-difference knot columns are to be measured first.
 #[test]
 fn free_knots_leave_the_gap_floor() {
     let points: Vec<Vec2> = Naca4::new("0012", true).unwrap().points(81).iter().map(|p| p.map(|v| (v * 1e6).round_ties_even() / 1e6)).collect();
