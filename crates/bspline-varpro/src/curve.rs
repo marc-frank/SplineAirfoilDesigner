@@ -17,7 +17,8 @@ impl BSpline {
         if knots.len() != control_points.len() + degree + 1 || control_points.len() <= degree {
             crate::bail!("Knot vector length must be control points + degree + 1.");
         }
-        if knots.windows(2).any(|w| w[1] < w[0]) {
+        // A NaN is in no order, so it is refused here too.
+        if knots.iter().any(|k| k.is_nan()) || knots.windows(2).any(|w| w[1] < w[0]) {
             crate::bail!("Knot vector must be nondecreasing.");
         }
         Ok(BSpline { degree, knots, control_points })
@@ -111,5 +112,15 @@ mod tests {
         assert!((c.derivative(0.0, 1) - Vec2::new(2.0, 2.0)).norm() < 1e-14);
         assert!((c.derivative(0.3, 2) - Vec2::new(0.0, -4.0)).norm() < 1e-13);
         assert_eq!(c.derivative(0.3, 3), Vec2::zeros());
+    }
+
+    /// Knots out of order, or a NaN among them anywhere, are no knot vector.
+    #[test]
+    fn knots_are_in_order() {
+        let p = vec![Vec2::new(0.0, 0.0), Vec2::new(1.0, 1.0), Vec2::new(2.0, 0.0)];
+        for knots in [[0.0, 0.0, 0.0, 1.0, 0.9, 1.0], [0.0, 0.0, 0.0, f64::NAN, 1.0, 1.0], [f64::NAN, 0.0, 0.0, 1.0, 1.0, 1.0]] {
+            assert_eq!(BSpline::new(2, knots.to_vec(), p.clone()).unwrap_err().0, "Knot vector must be nondecreasing.", "{knots:?}");
+        }
+        assert!(BSpline::new(2, vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0], p).is_ok());
     }
 }

@@ -1,0 +1,625 @@
+{
+  "format_version": "1.2.0",
+  "metadata": {
+    "format_version": "1.2.0",
+    "created": "2025-11-20T16:41:08.330912",
+    "modified": "2025-11-20T17:02:55.118407",
+    "app_version": "0.1.0",
+    "platform": "Windows"
+  },
+  "airfoil": {
+    "name": "Saratov",
+    "filename": "saratov",
+    "precision": 5,
+    "coordinates": [
+      [1.0, 0.0],
+      [0.9, 0.0285],
+      [0.8, 0.055],
+      [0.7, 0.0775],
+      [0.6, 0.097],
+      [0.5, 0.1135],
+      [0.4, 0.125],
+      [0.3, 0.1175],
+      [0.2, 0.097],
+      [0.15, 0.08275],
+      [0.1, 0.0675],
+      [0.05, 0.04625],
+      [0.025, 0.03063],
+      [0.0125, 0.02031],
+      [0.0, 0.0],
+      [0.0125, -0.01469],
+      [0.025, -0.01938],
+      [0.05, -0.02175],
+      [0.1, -0.0205],
+      [0.15, -0.00925],
+      [0.2, 0.005],
+      [0.3, 0.0355],
+      [0.4, 0.07],
+      [0.5, 0.0625],
+      [0.6, 0.05],
+      [0.7, 0.0375],
+      [0.8, 0.025],
+      [0.9, 0.0125],
+      [1.0, 0.0]
+    ],
+    "junction_indices": [14, 22],
+    "split_at_corners": true,
+    "layout_sections": 2,
+    "section_points": 7,
+    "corner_junctions": [false, true],
+    "layout_junctions": [0, null],
+    "num_sections": 3
+  },
+  "optimization_runs": [
+    {
+      "run_id": "a1b2c3d4-0001-4e5f-8a9b-0c1d2e3f4a51",
+      "number": 1,
+      "timestamp": "2025-11-20T16:44:30.021457",
+      "spline_config": {
+        "degree": 3,
+        "num_control_points": 4,
+        "num_sections": 2,
+        "continuity": "G3",
+        "geometric_continuity": true,
+        "junction_continuity": [],
+        "split_at_corners": true
+      },
+      "optimization_config": {
+        "optimizer": "gn-varpro",
+        "smoothing_weight": 0.001,
+        "optimize_le_position": false,
+        "parameterization": "centripetal",
+        "tolerance": null,
+        "knot_placement": "uniform",
+        "min_knot_gap": 0.001,
+        "grow_control_points": false,
+        "custom_parameters": null
+      },
+      "result": {
+        "degree": 3,
+        "final_error": 0.0012,
+        "num_iterations": 9,
+        "num_evaluations": 9,
+        "elapsed_seconds": 0.081,
+        "converged": true,
+        "cancelled": false,
+        "section_knots": [
+          [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0],
+          [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0],
+          [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]
+        ],
+        "report": {
+          "max_deviation": 0.0031,
+          "rms_deviation": 0.0011,
+          "section_max_deviation": [0.0031, 0.0024, 0.0019],
+          "control_points": 12,
+          "section_control_points": [4, 4, 4],
+          "section_interior_knots": [0, 0, 0],
+          "degree": 3,
+          "tolerance": null,
+          "precision_floor": 7.0710678118654756e-06,
+          "curvature_extrema": 4,
+          "roughness": 77.1,
+          "max_curvature_slope": 4120.9,
+          "max_curvature": 85.2,
+          "junctions": [
+            {
+              "gap": 0.0,
+              "tangent_angle_deg": 0.0,
+              "curvature_jump": 0.0,
+              "curvature_slope_jump": 512.3
+            },
+            {
+              "gap": 0.0,
+              "tangent_angle_deg": 23.6,
+              "curvature_jump": 40.2,
+              "curvature_slope_jump": 2210.7
+            }
+          ],
+          "leading_edge_radius": 0.0187,
+          "max_thickness": 0.1342,
+          "max_thickness_x": 0.3897,
+          "max_camber": 0.0518,
+          "max_camber_x": 0.4001
+        },
+        "rms_error": 0.0012
+      },
+      "loss_history": [
+        {
+          "iter": 1,
+          "error": 0.0105,
+          "time": 0.022
+        },
+        {
+          "iter": 2,
+          "error": 0.0024,
+          "time": 0.051
+        },
+        {
+          "iter": 3,
+          "error": 0.0012,
+          "time": 0.081
+        }
+      ],
+      "section_control_points": [
+        [
+          [1.0, 0.0],
+          [0.62, 0.11],
+          [0.05, 0.09],
+          [0.0, 0.0]
+        ],
+        [
+          [0.0, 0.0],
+          [0.03, 0.02],
+          [0.21, 0.07],
+          [0.4, 0.07]
+        ],
+        [
+          [0.4, 0.07],
+          [0.58, 0.05],
+          [0.85, 0.02],
+          [1.0, 0.0]
+        ]
+      ]
+    },
+    {
+      "run_id": "a1b2c3d4-0002-4e5f-8a9b-0c1d2e3f4a52",
+      "number": 2,
+      "timestamp": "2025-11-20T16:49:02.770185",
+      "spline_config": {
+        "degree": 3,
+        "num_control_points": 5,
+        "num_sections": 1,
+        "continuity": "G3",
+        "geometric_continuity": true,
+        "junction_continuity": [],
+        "split_at_corners": true
+      },
+      "optimization_config": {
+        "optimizer": "gn-varpro",
+        "smoothing_weight": 0.001,
+        "optimize_le_position": false,
+        "parameterization": "centripetal",
+        "tolerance": null,
+        "knot_placement": "uniform",
+        "min_knot_gap": 0.001,
+        "grow_control_points": false,
+        "custom_parameters": null
+      },
+      "result": {
+        "degree": 3,
+        "final_error": 0.0047,
+        "num_iterations": 6,
+        "num_evaluations": 6,
+        "elapsed_seconds": 0.042,
+        "converged": true,
+        "cancelled": false,
+        "section_knots": [
+          [0.0, 0.0, 0.0, 0.0, 0.5, 1.0, 1.0, 1.0, 1.0]
+        ],
+        "report": {
+          "max_deviation": 0.0118,
+          "rms_deviation": 0.0043,
+          "section_max_deviation": [0.0118],
+          "control_points": 5,
+          "section_control_points": [5],
+          "section_interior_knots": [1],
+          "degree": 3,
+          "tolerance": null,
+          "precision_floor": 7.0710678118654756e-06,
+          "curvature_extrema": 3,
+          "roughness": 51.0,
+          "max_curvature_slope": 2290.4,
+          "max_curvature": 66.3,
+          "junctions": [],
+          "leading_edge_radius": 0.0171,
+          "max_thickness": 0.1339,
+          "max_thickness_x": 0.3912,
+          "max_camber": 0.0522,
+          "max_camber_x": 0.3987
+        },
+        "rms_error": 0.0047
+      },
+      "loss_history": [
+        {
+          "iter": 1,
+          "error": 0.0091,
+          "time": 0.019
+        },
+        {
+          "iter": 2,
+          "error": 0.0047,
+          "time": 0.042
+        }
+      ],
+      "section_control_points": [
+        [
+          [1.0, 0.0],
+          [0.31, 0.21],
+          [-0.07, 0.0],
+          [0.31, 0.05],
+          [1.0, 0.0]
+        ]
+      ]
+    },
+    {
+      "run_id": "a1b2c3d4-0003-4e5f-8a9b-0c1d2e3f4a53",
+      "number": 3,
+      "timestamp": "2025-11-20T16:55:41.300902",
+      "spline_config": {
+        "degree": 3,
+        "num_control_points": 4,
+        "num_sections": 2,
+        "continuity": "G3",
+        "geometric_continuity": true,
+        "junction_continuity": [],
+        "split_at_corners": true
+      },
+      "optimization_config": {
+        "optimizer": "gn-varpro",
+        "smoothing_weight": 0.001,
+        "optimize_le_position": false,
+        "parameterization": "centripetal",
+        "tolerance": null,
+        "knot_placement": "free",
+        "min_knot_gap": 0.05,
+        "grow_control_points": false,
+        "custom_parameters": null
+      },
+      "result": {
+        "degree": 3,
+        "final_error": 0.0012,
+        "num_iterations": 9,
+        "num_evaluations": 9,
+        "elapsed_seconds": 0.079,
+        "converged": true,
+        "cancelled": false,
+        "section_knots": [
+          [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0],
+          [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0],
+          [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]
+        ],
+        "report": {
+          "max_deviation": 0.0031,
+          "rms_deviation": 0.0011,
+          "section_max_deviation": [0.0031, 0.0024, 0.0019],
+          "control_points": 12,
+          "section_control_points": [4, 4, 4],
+          "section_interior_knots": [0, 0, 0],
+          "degree": 3,
+          "tolerance": 0.0002,
+          "precision_floor": 7.0710678118654756e-06,
+          "curvature_extrema": 4,
+          "roughness": 77.0,
+          "max_curvature_slope": 4119.8,
+          "max_curvature": 85.1,
+          "junctions": [
+            {
+              "gap": 0.0,
+              "tangent_angle_deg": 0.0,
+              "curvature_jump": 0.0,
+              "curvature_slope_jump": 512.0
+            },
+            {
+              "gap": 0.0,
+              "tangent_angle_deg": 23.6,
+              "curvature_jump": 40.1,
+              "curvature_slope_jump": 2209.9
+            }
+          ],
+          "leading_edge_radius": 0.0187,
+          "max_thickness": 0.1342,
+          "max_thickness_x": 0.3897,
+          "max_camber": 0.0518,
+          "max_camber_x": 0.4001
+        },
+        "rms_error": 0.0012
+      },
+      "loss_history": [
+        {
+          "iter": 1,
+          "error": 0.0104,
+          "time": 0.021
+        },
+        {
+          "iter": 2,
+          "error": 0.0024,
+          "time": 0.05
+        },
+        {
+          "iter": 3,
+          "error": 0.0012,
+          "time": 0.079
+        }
+      ],
+      "section_control_points": [
+        [
+          [1.0, 0.0],
+          [0.62, 0.11],
+          [0.05, 0.09],
+          [0.0, 0.0]
+        ],
+        [
+          [0.0, 0.0],
+          [0.03, 0.02],
+          [0.21, 0.07],
+          [0.4, 0.07]
+        ],
+        [
+          [0.4, 0.07],
+          [0.58, 0.05],
+          [0.85, 0.02],
+          [1.0, 0.0]
+        ]
+      ],
+      "search": "b7c8d9e0-1f2a-4b3c-9d4e-5f6a7b8c9d01"
+    },
+    {
+      "run_id": "a1b2c3d4-0004-4e5f-8a9b-0c1d2e3f4a54",
+      "number": 4,
+      "timestamp": "2025-11-20T16:55:41.300927",
+      "spline_config": {
+        "degree": 3,
+        "num_control_points": 5,
+        "num_sections": 2,
+        "continuity": "G3",
+        "geometric_continuity": true,
+        "junction_continuity": [],
+        "split_at_corners": true
+      },
+      "optimization_config": {
+        "optimizer": "gn-varpro",
+        "smoothing_weight": 0.001,
+        "optimize_le_position": false,
+        "parameterization": "centripetal",
+        "tolerance": null,
+        "knot_placement": "free",
+        "min_knot_gap": 0.05,
+        "grow_control_points": false,
+        "custom_parameters": null
+      },
+      "result": {
+        "degree": 3,
+        "final_error": 0.00016,
+        "num_iterations": 12,
+        "num_evaluations": 12,
+        "elapsed_seconds": 0.133,
+        "converged": true,
+        "cancelled": false,
+        "section_knots": [
+          [0.0, 0.0, 0.0, 0.0, 0.4415, 1.0, 1.0, 1.0, 1.0],
+          [0.0, 0.0, 0.0, 0.0, 0.5, 1.0, 1.0, 1.0, 1.0],
+          [0.0, 0.0, 0.0, 0.0, 0.5, 1.0, 1.0, 1.0, 1.0]
+        ],
+        "report": {
+          "max_deviation": 0.00019,
+          "rms_deviation": 8e-05,
+          "section_max_deviation": [0.00019, 0.00017, 0.00012],
+          "control_points": 15,
+          "section_control_points": [5, 5, 5],
+          "section_interior_knots": [1, 1, 1],
+          "degree": 3,
+          "tolerance": 0.0002,
+          "precision_floor": 7.0710678118654756e-06,
+          "curvature_extrema": 4,
+          "roughness": 80.3,
+          "max_curvature_slope": 4402.5,
+          "max_curvature": 86.0,
+          "junctions": [
+            {
+              "gap": 0.0,
+              "tangent_angle_deg": 0.0,
+              "curvature_jump": 0.0,
+              "curvature_slope_jump": 498.6
+            },
+            {
+              "gap": 0.0,
+              "tangent_angle_deg": 23.9,
+              "curvature_jump": 41.0,
+              "curvature_slope_jump": 2251.3
+            }
+          ],
+          "leading_edge_radius": 0.0191,
+          "max_thickness": 0.1344,
+          "max_thickness_x": 0.3901,
+          "max_camber": 0.0519,
+          "max_camber_x": 0.3999
+        },
+        "rms_error": 0.00016
+      },
+      "loss_history": [
+        {
+          "iter": 1,
+          "error": 0.0099,
+          "time": 0.03
+        },
+        {
+          "iter": 2,
+          "error": 0.0011,
+          "time": 0.071
+        },
+        {
+          "iter": 3,
+          "error": 0.00024,
+          "time": 0.104
+        },
+        {
+          "iter": 4,
+          "error": 0.00016,
+          "time": 0.133
+        }
+      ],
+      "section_control_points": [
+        [
+          [1.0, 0.0],
+          [0.8, 0.06],
+          [0.41, 0.13],
+          [0.04, 0.08],
+          [0.0, 0.0]
+        ],
+        [
+          [0.0, 0.0],
+          [0.02, 0.015],
+          [0.11, 0.05],
+          [0.27, 0.075],
+          [0.4, 0.07]
+        ],
+        [
+          [0.4, 0.07],
+          [0.52, 0.06],
+          [0.7, 0.04],
+          [0.88, 0.015],
+          [1.0, 0.0]
+        ]
+      ],
+      "search": "b7c8d9e0-1f2a-4b3c-9d4e-5f6a7b8c9d01"
+    },
+    {
+      "run_id": "a1b2c3d4-0005-4e5f-8a9b-0c1d2e3f4a55",
+      "number": 5,
+      "timestamp": "2025-11-20T17:01:12.904466",
+      "spline_config": {
+        "degree": 3,
+        "num_control_points": 4,
+        "num_sections": 3,
+        "continuity": "G2",
+        "geometric_continuity": true,
+        "junction_continuity": [],
+        "split_at_corners": true
+      },
+      "optimization_config": {
+        "optimizer": "gn-varpro",
+        "smoothing_weight": 0.001,
+        "optimize_le_position": false,
+        "parameterization": "centripetal",
+        "tolerance": null,
+        "knot_placement": "uniform",
+        "min_knot_gap": 0.001,
+        "grow_control_points": false,
+        "custom_parameters": null
+      },
+      "result": {
+        "degree": 3,
+        "final_error": 0.0009,
+        "num_iterations": 8,
+        "num_evaluations": 8,
+        "elapsed_seconds": 0.077,
+        "converged": true,
+        "cancelled": false,
+        "section_knots": [
+          [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0],
+          [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0],
+          [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]
+        ],
+        "report": {
+          "max_deviation": 0.0022,
+          "rms_deviation": 0.0008,
+          "section_max_deviation": [0.0022, 0.0017, 0.0015],
+          "control_points": 12,
+          "section_control_points": [4, 4, 4],
+          "section_interior_knots": [0, 0, 0],
+          "degree": 3,
+          "tolerance": null,
+          "precision_floor": 7.0710678118654756e-06,
+          "curvature_extrema": 4,
+          "roughness": 70.4,
+          "max_curvature_slope": 3981.2,
+          "max_curvature": 83.9,
+          "junctions": [
+            {
+              "gap": 0.0,
+              "tangent_angle_deg": 0.0,
+              "curvature_jump": 0.0,
+              "curvature_slope_jump": 377.0
+            },
+            {
+              "gap": 0.0,
+              "tangent_angle_deg": 0.0,
+              "curvature_jump": 0.0,
+              "curvature_slope_jump": 1408.5
+            }
+          ],
+          "leading_edge_radius": 0.0185,
+          "max_thickness": 0.1341,
+          "max_thickness_x": 0.3902,
+          "max_camber": 0.0517,
+          "max_camber_x": 0.4003
+        },
+        "rms_error": 0.0009
+      },
+      "loss_history": [
+        {
+          "iter": 1,
+          "error": 0.0097,
+          "time": 0.024
+        },
+        {
+          "iter": 2,
+          "error": 0.0021,
+          "time": 0.049
+        },
+        {
+          "iter": 3,
+          "error": 0.0009,
+          "time": 0.077
+        }
+      ],
+      "section_control_points": [
+        [
+          [1.0, 0.0],
+          [0.7, 0.09],
+          [0.3, 0.13],
+          [0.12, 0.07]
+        ],
+        [
+          [0.12, 0.07],
+          [0.0, 0.03],
+          [0.0, -0.01],
+          [0.1, 0.04]
+        ],
+        [
+          [0.1, 0.04],
+          [0.4, 0.08],
+          [0.75, 0.03],
+          [1.0, 0.0]
+        ]
+      ]
+    }
+  ],
+  "tolerance_searches": [
+    {
+      "search_id": "b7c8d9e0-1f2a-4b3c-9d4e-5f6a7b8c9d01",
+      "number": 1,
+      "timestamp": "2025-11-20T16:55:41.288410",
+      "spline_config": {
+        "degree": 3,
+        "num_control_points": 4,
+        "num_sections": 2,
+        "continuity": "G3",
+        "geometric_continuity": true,
+        "junction_continuity": [],
+        "split_at_corners": true
+      },
+      "optimization_config": {
+        "optimizer": "gn-varpro",
+        "smoothing_weight": 0.001,
+        "optimize_le_position": false,
+        "parameterization": "centripetal",
+        "tolerance": 0.0002,
+        "knot_placement": "free",
+        "min_knot_gap": 0.05,
+        "grow_control_points": false,
+        "custom_parameters": null
+      },
+      "result_run": "a1b2c3d4-0004-4e5f-8a9b-0c1d2e3f4a54",
+      "control_points": 5,
+      "max_deviation": 0.00019,
+      "met": true,
+      "message": "Within tolerance 0.0002.",
+      "fits": 2,
+      "evaluations": 21,
+      "elapsed_seconds": 0.212,
+      "cancelled": false
+    }
+  ]
+}

@@ -67,12 +67,13 @@ pub fn validate_knots(knots: &[f64], degree: usize) -> Result<()> {
     Ok(())
 }
 
-/// Runs of equal values of a sorted slice as `(value, count)`.
+/// Runs of equal values of a sorted slice as `(value, count)`. A NaN, equal
+/// to nothing, is a run of its own.
 pub fn runs(values: &[f64]) -> impl Iterator<Item = (f64, usize)> + '_ {
     let mut i = 0;
     std::iter::from_fn(move || {
         let &value = values.get(i)?;
-        let count = values[i..].iter().take_while(|&&v| v == value).count();
+        let count = values[i..].iter().take_while(|&&v| v == value).count().max(1);
         i += count;
         Some((value, count))
     })
@@ -403,6 +404,17 @@ mod tests {
             }
         }
         assert!(basis_matrix(&u, &t, 4, 5).iter().all(|&v| v == 0.0));
+    }
+
+    /// A NaN ends the run before it and is one of its own, so that the
+    /// runs of any slice end.
+    #[test]
+    fn runs_of_equal_values() {
+        let runs = |v: &[f64]| runs(v).map(|(x, n)| (x.to_bits(), n)).collect::<Vec<_>>();
+        let bits = |v: &[(f64, usize)]| v.iter().map(|&(x, n)| (x.to_bits(), n)).collect::<Vec<_>>();
+        assert_eq!(runs(&[0.2, 0.5, 0.5, 0.8]), bits(&[(0.2, 1), (0.5, 2), (0.8, 1)]));
+        assert_eq!(runs(&[0.5, f64::NAN, f64::NAN, 0.7]), bits(&[(0.5, 1), (f64::NAN, 1), (f64::NAN, 1), (0.7, 1)]));
+        assert_eq!(distinct(&[f64::NAN]).len(), 1);
     }
 
     #[test]

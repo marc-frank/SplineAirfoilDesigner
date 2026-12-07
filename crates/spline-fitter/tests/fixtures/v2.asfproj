@@ -1,0 +1,1046 @@
+{
+  "format_version": "2.0.0",
+  "metadata": {
+    "created": "2026-11-28T09:14:03.512877",
+    "modified": "2026-12-01T17:40:22.093311",
+    "app_version": "0.2.1",
+    "platform": "Windows"
+  },
+  "airfoils": [
+    {
+      "airfoil_id": "4b1f9c2e-7d35-4a60-9e1b-2c8d5f0a7e13",
+      "name": "NACA 0012",
+      "filename": "naca0012",
+      "precision": 5,
+      "coordinates": [
+        [1.0, 0.00126],
+        [0.75, 0.03315],
+        [0.4, 0.05803],
+        [0.1, 0.04683],
+        [0.0, 0.0],
+        [0.1, -0.04683],
+        [0.4, -0.05803],
+        [0.75, -0.03315],
+        [1.0, -0.00126]
+      ],
+      "junction_indices": [4]
+    },
+    {
+      "airfoil_id": "9a2e6d41-0c7b-4f58-b3d9-61e5a8c2f704",
+      "name": "Wedge 10%",
+      "filename": "wedge10",
+      "precision": 4,
+      "coordinates": [
+        [1.0, 0.0],
+        [0.75, 0.025],
+        [0.5, 0.05],
+        [0.25, 0.025],
+        [0.0, 0.0],
+        [0.25, -0.025],
+        [0.5, -0.05],
+        [0.75, -0.025],
+        [1.0, 0.0]
+      ],
+      "junction_indices": [4],
+      "split_at_corners": true,
+      "layout_sections": 2,
+      "section_points": 0,
+      "corner_junctions": [true],
+      "layout_junctions": [0]
+    }
+  ],
+  "optimization_runs": [
+    {
+      "run_id": "0d6c1f3a-5b7e-4c21-9a43-1e8f2b6d7c01",
+      "number": 1,
+      "airfoil": "4b1f9c2e-7d35-4a60-9e1b-2c8d5f0a7e13",
+      "timestamp": "2026-11-28T09:15:11.204118",
+      "spline_config": {
+        "degree": 3,
+        "num_control_points": 5,
+        "num_sections": 2,
+        "continuity": "G2",
+        "geometric_continuity": true,
+        "junction_continuity": []
+      },
+      "optimization_config": {
+        "optimizer": "gn-varpro",
+        "smoothing_weight": 0.001,
+        "optimize_le_position": false,
+        "parameterization": "centripetal",
+        "tolerance": null,
+        "knot_placement": "uniform",
+        "min_knot_gap": 0.001,
+        "custom_parameters": null
+      },
+      "result": {
+        "final_error": 0.00031472918830214,
+        "num_iterations": 4,
+        "num_evaluations": 4,
+        "elapsed_seconds": 0.0412,
+        "converged": true,
+        "cancelled": false,
+        "section_knots": [
+          [0.0, 0.0, 0.0, 0.0, 0.5, 1.0, 1.0, 1.0, 1.0],
+          [0.0, 0.0, 0.0, 0.0, 0.5, 1.0, 1.0, 1.0, 1.0]
+        ],
+        "report": {
+          "max_deviation": 0.00071834,
+          "rms_deviation": 0.00030911,
+          "section_max_deviation": [0.00071834, 0.00069915],
+          "control_points": 10,
+          "section_control_points": [5, 5],
+          "section_interior_knots": [1, 1],
+          "degree": 3,
+          "tolerance": null,
+          "precision_floor": 7.0710678118654756e-06,
+          "curvature_extrema": 2,
+          "roughness": 41.27,
+          "max_curvature_slope": 3120.5,
+          "max_curvature": 62.81,
+          "junctions": [
+            {
+              "gap": 0.0,
+              "tangent_angle_deg": 0.0,
+              "curvature_jump": 0.0,
+              "curvature_slope_jump": 812.4
+            }
+          ],
+          "leading_edge_radius": 0.01592,
+          "max_thickness": 0.11934,
+          "max_thickness_x": 0.3012,
+          "max_camber": 0.0,
+          "max_camber_x": 0.0
+        },
+        "rms_error": 0.00031472918830214
+      },
+      "loss_history": {
+        "iter": [1, 2, 3, 4],
+        "error": [0.0042, 0.00091, 0.00034, 0.00031472918830214],
+        "time": [0.003, 0.011, 0.024, 0.0412]
+      },
+      "section_control_points": [
+        [
+          [1.0, 0.00126],
+          [0.62, 0.0702],
+          [0.18, 0.0815],
+          [0.0, 0.0298],
+          [0.0, 0.0]
+        ],
+        [
+          [0.0, 0.0],
+          [0.0, -0.0298],
+          [0.18, -0.0815],
+          [0.62, -0.0702],
+          [1.0, -0.00126]
+        ]
+      ]
+    },
+    {
+      "run_id": "1e7d2a4b-6c8f-4d32-8b54-2f9a3c7e8d12",
+      "number": 2,
+      "airfoil": "4b1f9c2e-7d35-4a60-9e1b-2c8d5f0a7e13",
+      "timestamp": "2026-11-28T09:16:40.887120",
+      "spline_config": {
+        "degree": 3,
+        "num_control_points": 6,
+        "num_sections": 1,
+        "continuity": "G3",
+        "geometric_continuity": false,
+        "junction_continuity": []
+      },
+      "optimization_config": {
+        "optimizer": "direct-lsq",
+        "smoothing_weight": 0.001,
+        "optimize_le_position": false,
+        "parameterization": "centripetal",
+        "tolerance": null,
+        "knot_placement": "uniform",
+        "min_knot_gap": 0.001,
+        "custom_parameters": null
+      },
+      "result": {
+        "final_error": 0.0021173,
+        "num_iterations": 1,
+        "num_evaluations": 1,
+        "elapsed_seconds": 0.0009,
+        "converged": true,
+        "cancelled": false,
+        "section_knots": null,
+        "report": {
+          "max_deviation": 0.0048112,
+          "rms_deviation": 0.0019874,
+          "section_max_deviation": [0.0048112],
+          "control_points": 6,
+          "section_control_points": [6],
+          "section_interior_knots": [2],
+          "degree": 3,
+          "tolerance": null,
+          "precision_floor": 7.0710678118654756e-06,
+          "curvature_extrema": 3,
+          "roughness": 88.4,
+          "max_curvature_slope": 5408.2,
+          "max_curvature": 71.3,
+          "junctions": [],
+          "leading_edge_radius": 0.01402,
+          "max_thickness": null,
+          "max_thickness_x": null,
+          "max_camber": null,
+          "max_camber_x": null
+        },
+        "rms_error": 0.0021173
+      },
+      "loss_history": {
+        "iter": [0],
+        "error": [0.0021173],
+        "time": [0.0009]
+      },
+      "section_control_points": [
+        [
+          [1.0, 0.00126],
+          [0.58, 0.0768],
+          [0.02, 0.0496],
+          [0.02, -0.0496],
+          [0.58, -0.0768],
+          [1.0, -0.00126]
+        ]
+      ]
+    },
+    {
+      "run_id": "2f8e3b5c-7d9a-4e43-9c65-3a0b4d8f9e23",
+      "number": 3,
+      "airfoil": "9a2e6d41-0c7b-4f58-b3d9-61e5a8c2f704",
+      "timestamp": "2026-11-28T09:20:02.551873",
+      "spline_config": {
+        "degree": 3,
+        "num_control_points": 5,
+        "num_sections": 2,
+        "continuity": "G2",
+        "geometric_continuity": true,
+        "junction_continuity": [],
+        "split_at_corners": true
+      },
+      "optimization_config": {
+        "optimizer": "gn-varpro",
+        "smoothing_weight": 0.001,
+        "optimize_le_position": false,
+        "parameterization": "centripetal",
+        "tolerance": null,
+        "knot_placement": "uniform",
+        "min_knot_gap": 0.001,
+        "custom_parameters": null
+      },
+      "result": {
+        "final_error": 0.00052107,
+        "num_iterations": 6,
+        "num_evaluations": 6,
+        "elapsed_seconds": 0.0301,
+        "converged": true,
+        "cancelled": false,
+        "section_knots": [
+          [0.0, 0.0, 0.0, 0.0, 0.5, 1.0, 1.0, 1.0, 1.0],
+          [0.0, 0.0, 0.0, 0.0, 0.5, 1.0, 1.0, 1.0, 1.0]
+        ],
+        "report": {
+          "max_deviation": 0.0019,
+          "rms_deviation": 0.00061,
+          "section_max_deviation": [0.0019, 0.0018],
+          "control_points": 10,
+          "section_control_points": [5, 5],
+          "section_interior_knots": [1, 1],
+          "degree": 3,
+          "tolerance": null,
+          "precision_floor": 7.071067811865475e-05,
+          "curvature_extrema": 2,
+          "roughness": 12.9,
+          "max_curvature_slope": 210.7,
+          "max_curvature": 4.31,
+          "junctions": [
+            {
+              "gap": 0.0,
+              "tangent_angle_deg": 11.73,
+              "curvature_jump": 5.12,
+              "curvature_slope_jump": 64.9
+            }
+          ],
+          "leading_edge_radius": null,
+          "max_thickness": 0.1036,
+          "max_thickness_x": 0.5,
+          "max_camber": 0.0,
+          "max_camber_x": 0.0
+        },
+        "rms_error": 0.00052107
+      },
+      "loss_history": {
+        "iter": [1, 2, 3, 4, 5, 6],
+        "error": [0.0093, 0.0027, 0.00098, 0.00061, 0.00053, 0.00052107],
+        "time": [0.004, 0.009, 0.015, 0.02, 0.025, 0.0301]
+      },
+      "section_control_points": [
+        [
+          [1.0, 0.0],
+          [0.74, 0.0262],
+          [0.5, 0.0538],
+          [0.24, 0.0251],
+          [0.0, 0.0]
+        ],
+        [
+          [0.0, 0.0],
+          [0.24, -0.0251],
+          [0.5, -0.0538],
+          [0.74, -0.0262],
+          [1.0, 0.0]
+        ]
+      ]
+    },
+    {
+      "run_id": "3a9f4c6d-8e0b-4f54-8d76-4b1c5e9a0f34",
+      "number": 3,
+      "airfoil": "4b1f9c2e-7d35-4a60-9e1b-2c8d5f0a7e13",
+      "timestamp": "2026-11-28T09:24:57.019344",
+      "spline_config": {
+        "degree": 3,
+        "num_control_points": 4,
+        "num_sections": 2,
+        "continuity": "G1",
+        "geometric_continuity": true,
+        "junction_continuity": []
+      },
+      "optimization_config": {
+        "optimizer": "gn-varpro",
+        "smoothing_weight": 0.001,
+        "optimize_le_position": false,
+        "parameterization": "centripetal",
+        "tolerance": null,
+        "knot_placement": "uniform",
+        "min_knot_gap": 0.001,
+        "custom_parameters": null
+      },
+      "result": {
+        "final_error": 0.00083,
+        "num_iterations": 5,
+        "num_evaluations": 5,
+        "elapsed_seconds": 0.0277,
+        "converged": true,
+        "cancelled": false,
+        "section_knots": [
+          [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0],
+          [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]
+        ],
+        "report": {
+          "max_deviation": 0.0021,
+          "rms_deviation": 0.00079,
+          "section_max_deviation": [0.0021, 0.0019],
+          "control_points": 8,
+          "section_control_points": [4, 4],
+          "section_interior_knots": [0, 0],
+          "degree": 3,
+          "tolerance": null,
+          "precision_floor": 7.0710678118654756e-06,
+          "curvature_extrema": 2,
+          "roughness": 30.2,
+          "max_curvature_slope": 2804.0,
+          "max_curvature": 58.7,
+          "junctions": [
+            {
+              "gap": 0.0,
+              "tangent_angle_deg": 0.0,
+              "curvature_jump": 41.3,
+              "curvature_slope_jump": 950.2
+            }
+          ],
+          "leading_edge_radius": 0.0151
+        },
+        "rms_error": 0.00083
+      },
+      "loss_history": {
+        "iter": [1, 2, 3, 4, 5],
+        "error": [0.0051, 0.0019, 0.0011, 0.00087, 0.00083],
+        "time": [0.005, 0.011, 0.017, 0.022, 0.0277]
+      },
+      "section_control_points": [
+        [
+          [1.0, 0.00126],
+          [0.45, 0.0811],
+          [0.0, 0.0302],
+          [0.0, 0.0]
+        ],
+        [
+          [0.0, 0.0],
+          [0.0, -0.0302],
+          [0.45, -0.0811],
+          [1.0, -0.00126]
+        ]
+      ]
+    },
+    {
+      "run_id": "4b0a5d7e-9f1c-4a65-9e87-5c2d6f0b1a45",
+      "number": 4,
+      "airfoil": "4b1f9c2e-7d35-4a60-9e1b-2c8d5f0a7e13",
+      "timestamp": "2026-11-28T09:31:18.340201",
+      "spline_config": {
+        "degree": 3,
+        "num_control_points": 5,
+        "num_sections": 2,
+        "continuity": "G2",
+        "geometric_continuity": true,
+        "junction_continuity": []
+      },
+      "optimization_config": {
+        "optimizer": "gn-varpro",
+        "smoothing_weight": 0.001,
+        "optimize_le_position": false,
+        "parameterization": "centripetal",
+        "tolerance": 0.0005,
+        "knot_placement": "free",
+        "min_knot_gap": 0.05,
+        "custom_parameters": null
+      },
+      "result": {
+        "final_error": 0.00029,
+        "num_iterations": 7,
+        "num_evaluations": 9,
+        "elapsed_seconds": 0.0533,
+        "converged": true,
+        "cancelled": false,
+        "section_knots": [
+          [0.0, 0.0, 0.0, 0.0, 0.5, 1.0, 1.0, 1.0, 1.0],
+          [0.0, 0.0, 0.0, 0.0, 0.5, 1.0, 1.0, 1.0, 1.0]
+        ],
+        "report": {
+          "max_deviation": 0.00048,
+          "rms_deviation": 0.00028,
+          "section_max_deviation": [0.00048, 0.00047],
+          "control_points": 10,
+          "section_control_points": [5, 5],
+          "section_interior_knots": [1, 1],
+          "degree": 3,
+          "tolerance": 0.0005,
+          "precision_floor": 7.0710678118654756e-06,
+          "curvature_extrema": 2,
+          "roughness": 40.9,
+          "max_curvature_slope": 3011.0,
+          "max_curvature": 61.9,
+          "junctions": [
+            {
+              "gap": 0.0,
+              "tangent_angle_deg": 0.0,
+              "curvature_jump": 0.0,
+              "curvature_slope_jump": 790.1
+            }
+          ],
+          "leading_edge_radius": 0.0159,
+          "max_thickness": 0.1193,
+          "max_thickness_x": 0.3009,
+          "max_camber": 0.0,
+          "max_camber_x": 0.0
+        },
+        "rms_error": 0.00029
+      },
+      "loss_history": {
+        "iter": [1, 2, 3],
+        "error": [0.0039, 0.00061, 0.00029],
+        "time": [0.012, 0.031, 0.0533]
+      },
+      "section_control_points": [
+        [
+          [1.0, 0.00126],
+          [0.62, 0.0702],
+          [0.18, 0.0815],
+          [0.0, 0.0298],
+          [0.0, 0.0]
+        ],
+        [
+          [0.0, 0.0],
+          [0.0, -0.0298],
+          [0.18, -0.0815],
+          [0.62, -0.0702],
+          [1.0, -0.00126]
+        ]
+      ]
+    },
+    {
+      "run_id": "5c1b6e8f-0a2d-4b76-8f98-6d3e7a1c2b56",
+      "number": 5,
+      "airfoil": "9a2e6d41-0c7b-4f58-b3d9-61e5a8c2f704",
+      "timestamp": "2026-11-29T14:02:37.590112",
+      "spline_config": {
+        "degree": 3,
+        "num_control_points": 4,
+        "num_sections": 1,
+        "continuity": "G3",
+        "geometric_continuity": true,
+        "junction_continuity": [],
+        "split_at_corners": true
+      },
+      "optimization_config": {
+        "optimizer": "gn-varpro",
+        "smoothing_weight": 0.001,
+        "optimize_le_position": false,
+        "parameterization": "centripetal",
+        "tolerance": null,
+        "knot_placement": "free",
+        "min_knot_gap": 0.05,
+        "custom_parameters": null
+      },
+      "result": {
+        "final_error": 0.0041,
+        "num_iterations": 3,
+        "num_evaluations": 3,
+        "elapsed_seconds": 0.0228,
+        "converged": true,
+        "cancelled": false,
+        "section_knots": [
+          [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]
+        ],
+        "report": {
+          "max_deviation": 0.0093,
+          "rms_deviation": 0.0042,
+          "section_max_deviation": [0.0093],
+          "control_points": 4,
+          "section_control_points": [4],
+          "section_interior_knots": [0],
+          "degree": 3,
+          "tolerance": 0.0005,
+          "precision_floor": 7.071067811865475e-05,
+          "curvature_extrema": 1,
+          "roughness": 7.2,
+          "max_curvature_slope": 95.1,
+          "max_curvature": 9.8,
+          "junctions": [],
+          "leading_edge_radius": 0.1021,
+          "max_thickness": 0.1356,
+          "max_thickness_x": 0.2133,
+          "max_camber": 0.0,
+          "max_camber_x": 0.0
+        },
+        "rms_error": 0.0041
+      },
+      "loss_history": {
+        "iter": [1, 2, 3],
+        "error": [0.0112, 0.0049, 0.0041],
+        "time": [0.008, 0.016, 0.0228]
+      },
+      "section_control_points": [
+        [
+          [1.0, 0.0],
+          [-0.21, 0.0904],
+          [-0.21, -0.0904],
+          [1.0, 0.0]
+        ]
+      ],
+      "search": "7e3d8a0b-2c4f-4d98-8b10-8f5a9c3e4d78"
+    },
+    {
+      "run_id": "6d2c7f9a-1b3e-4c87-9a09-7e4f8b2d3c67",
+      "number": 6,
+      "airfoil": "9a2e6d41-0c7b-4f58-b3d9-61e5a8c2f704",
+      "timestamp": "2026-11-29T14:02:37.590131",
+      "spline_config": {
+        "degree": 3,
+        "num_control_points": 5,
+        "num_sections": 1,
+        "continuity": "G3",
+        "geometric_continuity": true,
+        "junction_continuity": [],
+        "split_at_corners": true
+      },
+      "optimization_config": {
+        "optimizer": "gn-varpro",
+        "smoothing_weight": 0.002,
+        "optimize_le_position": false,
+        "parameterization": "centripetal",
+        "tolerance": null,
+        "knot_placement": "free",
+        "min_knot_gap": 0.05,
+        "custom_parameters": null
+      },
+      "result": {
+        "final_error": 0.00018,
+        "num_iterations": 4,
+        "num_evaluations": 4,
+        "elapsed_seconds": 0.0385,
+        "converged": true,
+        "cancelled": false,
+        "section_knots": [
+          [0.0, 0.0, 0.0, 0.0, 0.4731, 1.0, 1.0, 1.0, 1.0]
+        ],
+        "report": {
+          "max_deviation": 0.00047,
+          "rms_deviation": 0.00019,
+          "section_max_deviation": [0.00047],
+          "control_points": 5,
+          "section_control_points": [5],
+          "section_interior_knots": [1],
+          "degree": 3,
+          "tolerance": 0.0005,
+          "precision_floor": 7.071067811865475e-05,
+          "curvature_extrema": 1,
+          "roughness": 31.6,
+          "max_curvature_slope": 902.4,
+          "max_curvature": 38.2,
+          "junctions": [],
+          "leading_edge_radius": 0.0262,
+          "max_thickness": 0.1012,
+          "max_thickness_x": 0.4874,
+          "max_camber": 0.0,
+          "max_camber_x": 0.0
+        },
+        "rms_error": 0.00018
+      },
+      "loss_history": {
+        "iter": [1, 2, 3, 4],
+        "error": [0.0035, 0.00071, 0.00021, 0.00018],
+        "time": [0.009, 0.019, 0.029, 0.0385]
+      },
+      "section_control_points": [
+        [
+          [1.0, 0.0],
+          [0.31, 0.0705],
+          [-0.06, 0.0],
+          [0.31, -0.0705],
+          [1.0, 0.0]
+        ]
+      ],
+      "search": "7e3d8a0b-2c4f-4d98-8b10-8f5a9c3e4d78"
+    },
+    {
+      "run_id": "1c7e2a9f-4b6d-4f83-a5c1-9e0d2b4f6a87",
+      "number": 7,
+      "airfoil": "4b1f9c2e-7d35-4a60-9e1b-2c8d5f0a7e13",
+      "timestamp": "2026-11-29T14:02:37.590150",
+      "spline_config": {
+        "degree": 3,
+        "num_control_points": 4,
+        "num_sections": 1,
+        "continuity": "G3",
+        "geometric_continuity": true,
+        "junction_continuity": [],
+        "split_at_corners": true
+      },
+      "optimization_config": {
+        "optimizer": "gn-varpro",
+        "smoothing_weight": 0.001,
+        "optimize_le_position": false,
+        "parameterization": "centripetal",
+        "tolerance": null,
+        "knot_placement": "free",
+        "min_knot_gap": 0.05,
+        "custom_parameters": null
+      },
+      "result": {
+        "final_error": 0.0044,
+        "num_iterations": 3,
+        "num_evaluations": 3,
+        "elapsed_seconds": 0.0219,
+        "converged": true,
+        "cancelled": false,
+        "section_knots": [
+          [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]
+        ],
+        "report": {
+          "max_deviation": 0.0097,
+          "rms_deviation": 0.0046,
+          "section_max_deviation": [0.0097],
+          "control_points": 4,
+          "section_control_points": [4],
+          "section_interior_knots": [0],
+          "degree": 3,
+          "tolerance": 0.0005,
+          "precision_floor": 7.0710678118654756e-06,
+          "curvature_extrema": 1,
+          "roughness": 7.9,
+          "max_curvature_slope": 99.3,
+          "max_curvature": 10.1,
+          "junctions": [],
+          "leading_edge_radius": 0.0998,
+          "max_thickness": 0.1302,
+          "max_thickness_x": 0.224,
+          "max_camber": 0.0,
+          "max_camber_x": 0.0
+        },
+        "rms_error": 0.0044
+      },
+      "loss_history": {
+        "iter": [1, 2, 3],
+        "error": [0.0119, 0.0052, 0.0044],
+        "time": [0.007, 0.015, 0.0219]
+      },
+      "section_control_points": [
+        [
+          [1.0, 0.00126],
+          [-0.2, 0.09],
+          [-0.2, -0.09],
+          [1.0, -0.00126]
+        ]
+      ],
+      "search": "7e3d8a0b-2c4f-4d98-8b10-8f5a9c3e4d78"
+    },
+    {
+      "run_id": "8f4e9b1c-3d5a-4e09-9c21-9a6b0d4f5e89",
+      "number": 8,
+      "airfoil": "4b1f9c2e-7d35-4a60-9e1b-2c8d5f0a7e13",
+      "timestamp": "2026-11-30T11:47:05.003517",
+      "spline_config": {
+        "degree": 3,
+        "num_control_points": 5,
+        "num_sections": 2,
+        "continuity": "G3",
+        "geometric_continuity": true,
+        "junction_continuity": []
+      },
+      "optimization_config": {
+        "optimizer": "gn-varpro",
+        "smoothing_weight": 0.001,
+        "optimize_le_position": false,
+        "parameterization": "centripetal",
+        "tolerance": null,
+        "knot_placement": "uniform",
+        "min_knot_gap": 0.001,
+        "custom_parameters": null
+      },
+      "result": {
+        "final_error": 0.00035,
+        "num_iterations": 4,
+        "num_evaluations": 4,
+        "elapsed_seconds": 0.0398,
+        "converged": true,
+        "cancelled": false,
+        "section_knots": [
+          [0.0, 0.0, 0.0, 0.0, 0.5, 1.0, 1.0, 1.0, 1.0],
+          [0.0, 0.0, 0.0, 0.0, 0.5, 1.0, 1.0, 1.0, 1.0]
+        ],
+        "report": {
+          "max_deviation": 0.00079,
+          "rms_deviation": 0.00034,
+          "section_max_deviation": [0.00079, 0.00075],
+          "control_points": 10,
+          "section_control_points": [5, 5],
+          "section_interior_knots": [1, 1],
+          "degree": 3,
+          "tolerance": null,
+          "precision_floor": 7.0710678118654756e-06,
+          "curvature_extrema": 2,
+          "roughness": 43.0,
+          "max_curvature_slope": 3290.4,
+          "max_curvature": 63.5,
+          "junctions": [
+            {
+              "gap": 0.0,
+              "tangent_angle_deg": 0.0,
+              "curvature_jump": 0.0,
+              "curvature_slope_jump": 0.0
+            }
+          ],
+          "leading_edge_radius": 0.016,
+          "max_thickness": 0.11931,
+          "max_thickness_x": 0.3011,
+          "max_camber": 0.0,
+          "max_camber_x": 0.0
+        },
+        "rms_error": 0.00035
+      },
+      "loss_history": {
+        "iter": [1, 2, 3, 4],
+        "error": [0.0044, 0.00095, 0.00037, 0.00035],
+        "time": [0.004, 0.012, 0.026, 0.0398]
+      },
+      "section_control_points": [
+        [
+          [1.0, 0.00126],
+          [0.62, 0.0702],
+          [0.18, 0.0815],
+          [0.0, 0.0298],
+          [0.0, 0.0]
+        ],
+        [
+          [0.0, 0.0],
+          [0.0, -0.0298],
+          [0.18, -0.0815],
+          [0.62, -0.0702],
+          [1.0, -0.00126]
+        ]
+      ],
+      "search": "0b6f1d3e-5a7c-4e21-8d43-1c8e2f6a7b90"
+    },
+    {
+      "run_id": "9a5f0c2d-4e6b-4f10-8a32-0b7c1e5f6a91",
+      "number": 9,
+      "airfoil": "4b1f9c2e-7d35-4a60-9e1b-2c8d5f0a7e13",
+      "timestamp": "2026-11-30T15:12:44.871002",
+      "spline_config": {
+        "degree": 3,
+        "num_control_points": 4,
+        "num_sections": 2,
+        "continuity": "G2",
+        "geometric_continuity": true,
+        "junction_continuity": []
+      },
+      "optimization_config": {
+        "optimizer": "gn-varpro",
+        "smoothing_weight": 0.001,
+        "optimize_le_position": false,
+        "parameterization": "centripetal",
+        "tolerance": null,
+        "knot_placement": "uniform",
+        "min_knot_gap": 0.001,
+        "custom_parameters": null,
+        "tolerance_metric": "rms_deviation"
+      },
+      "result": {
+        "final_error": 0.00094,
+        "num_iterations": 5,
+        "num_evaluations": 5,
+        "elapsed_seconds": 0.0251,
+        "converged": true,
+        "cancelled": false,
+        "section_knots": [
+          [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0],
+          [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]
+        ],
+        "report": {
+          "max_deviation": 0.0024,
+          "rms_deviation": 0.00091,
+          "section_max_deviation": [0.0024, 0.0022],
+          "control_points": 8,
+          "section_control_points": [4, 4],
+          "section_interior_knots": [0, 0],
+          "degree": 3,
+          "tolerance": 0.001,
+          "precision_floor": 7.0710678118654756e-06,
+          "tolerance_metric": "rms_deviation",
+          "curvature_extrema": 2,
+          "roughness": 29.8,
+          "max_curvature_slope": 2750.6,
+          "max_curvature": 57.9,
+          "junctions": [
+            {
+              "gap": 0.0,
+              "tangent_angle_deg": 0.0,
+              "curvature_jump": 0.0,
+              "curvature_slope_jump": 901.7
+            }
+          ],
+          "leading_edge_radius": 0.0149,
+          "max_thickness": 0.1184,
+          "max_thickness_x": 0.295,
+          "max_camber": 0.0,
+          "max_camber_x": 0.0
+        },
+        "rms_error": 0.00094
+      },
+      "loss_history": {
+        "iter": [1, 2, 3, 4, 5],
+        "error": [0.0055, 0.0021, 0.0012, 0.00097, 0.00094],
+        "time": [0.004, 0.009, 0.015, 0.02, 0.0251]
+      },
+      "section_control_points": [
+        [
+          [1.0, 0.00126],
+          [0.45, 0.0811],
+          [0.0, 0.0302],
+          [0.0, 0.0]
+        ],
+        [
+          [0.0, 0.0],
+          [0.0, -0.0302],
+          [0.45, -0.0811],
+          [1.0, -0.00126]
+        ]
+      ],
+      "search": "c4d0e2f6-8a1b-4c3d-9e5f-7a6b8c0d2e4f"
+    },
+    {
+      "run_id": "0b6a1d3e-5f7c-4a21-9b43-1c8d2f6e7a02",
+      "number": 10,
+      "airfoil": "4b1f9c2e-7d35-4a60-9e1b-2c8d5f0a7e13",
+      "timestamp": "2026-11-30T15:12:44.871029",
+      "spline_config": {
+        "degree": 3,
+        "num_control_points": 5,
+        "num_sections": 2,
+        "continuity": "G2",
+        "geometric_continuity": true,
+        "junction_continuity": []
+      },
+      "optimization_config": {
+        "optimizer": "gn-varpro",
+        "smoothing_weight": 0.001,
+        "optimize_le_position": false,
+        "parameterization": "centripetal",
+        "tolerance": null,
+        "knot_placement": "uniform",
+        "min_knot_gap": 0.001,
+        "custom_parameters": null,
+        "tolerance_metric": "rms_deviation"
+      },
+      "result": {
+        "final_error": 0.00033,
+        "num_iterations": 4,
+        "num_evaluations": 4,
+        "elapsed_seconds": 0.0189,
+        "converged": true,
+        "cancelled": false,
+        "section_knots": [
+          [0.0, 0.0, 0.0, 0.0, 0.5, 1.0, 1.0, 1.0, 1.0],
+          [0.0, 0.0, 0.0, 0.0, 0.5, 1.0, 1.0, 1.0, 1.0]
+        ],
+        "report": {
+          "max_deviation": 0.00081,
+          "rms_deviation": 0.00032,
+          "section_max_deviation": [0.00081, 0.00077],
+          "control_points": 10,
+          "section_control_points": [5, 5],
+          "section_interior_knots": [1, 1],
+          "degree": 3,
+          "tolerance": 0.001,
+          "precision_floor": 7.0710678118654756e-06,
+          "tolerance_metric": "rms_deviation",
+          "curvature_extrema": 2,
+          "roughness": 41.1,
+          "max_curvature_slope": 3105.2,
+          "max_curvature": 62.6,
+          "junctions": [
+            {
+              "gap": 0.0,
+              "tangent_angle_deg": 0.0,
+              "curvature_jump": 0.0,
+              "curvature_slope_jump": 808.8
+            }
+          ],
+          "leading_edge_radius": 0.0159,
+          "max_thickness": 0.11933,
+          "max_thickness_x": 0.3013,
+          "max_camber": 0.0,
+          "max_camber_x": 0.0
+        },
+        "rms_error": 0.00033
+      },
+      "loss_history": {
+        "iter": [1, 2, 3, 4],
+        "error": [0.0043, 0.00092, 0.00035, 0.00033],
+        "time": [0.003, 0.008, 0.013, 0.0189]
+      },
+      "section_control_points": [
+        [
+          [1.0, 0.00126],
+          [0.62, 0.0702],
+          [0.18, 0.0815],
+          [0.0, 0.0298],
+          [0.0, 0.0]
+        ],
+        [
+          [0.0, 0.0],
+          [0.0, -0.0298],
+          [0.18, -0.0815],
+          [0.62, -0.0702],
+          [1.0, -0.00126]
+        ]
+      ],
+      "search": "c4d0e2f6-8a1b-4c3d-9e5f-7a6b8c0d2e4f"
+    }
+  ],
+  "tolerance_searches": [
+    {
+      "search_id": "7e3d8a0b-2c4f-4d98-8b10-8f5a9c3e4d78",
+      "number": 1,
+      "airfoil": "9a2e6d41-0c7b-4f58-b3d9-61e5a8c2f704",
+      "timestamp": "2026-11-29T14:02:37.551240",
+      "spline_config": {
+        "degree": 3,
+        "num_control_points": 4,
+        "num_sections": 1,
+        "continuity": "G3",
+        "geometric_continuity": true,
+        "junction_continuity": [],
+        "split_at_corners": true
+      },
+      "optimization_config": {
+        "optimizer": "gn-varpro",
+        "smoothing_weight": 0.001,
+        "optimize_le_position": false,
+        "parameterization": "centripetal",
+        "tolerance": 0.0005,
+        "knot_placement": "free",
+        "min_knot_gap": 0.05,
+        "custom_parameters": null
+      },
+      "result_run": "e5f1a3b7-9c2d-4e4f-8a6b-0c1d3e5f7a92",
+      "control_points": 6,
+      "max_deviation": 0.00031,
+      "met": true,
+      "message": "Within tolerance 0.0005.",
+      "fits": 3,
+      "evaluations": 11,
+      "elapsed_seconds": 0.0841,
+      "cancelled": false
+    },
+    {
+      "search_id": "d5e1f3a7-9b2c-4d4e-8f6a-0b1c3d5e7f80",
+      "number": 2,
+      "airfoil": "4b1f9c2e-7d35-4a60-9e1b-2c8d5f0a7e13",
+      "timestamp": "2026-11-29T16:40:09.118030",
+      "spline_config": {
+        "degree": 3,
+        "num_control_points": 4,
+        "num_sections": 2,
+        "continuity": "G3",
+        "geometric_continuity": true,
+        "junction_continuity": []
+      },
+      "optimization_config": {
+        "optimizer": "gn-varpro",
+        "smoothing_weight": 0.001,
+        "optimize_le_position": false,
+        "parameterization": "centripetal",
+        "tolerance": 0.0002,
+        "knot_placement": "free",
+        "min_knot_gap": 0.05,
+        "custom_parameters": null
+      },
+      "result_run": "f6a2b4c8-0d3e-4f5a-9b7c-1d2e4f6a8b03",
+      "control_points": 7,
+      "max_deviation": 0.00019,
+      "met": true,
+      "message": "Within tolerance 0.0002.",
+      "fits": 4,
+      "evaluations": 17,
+      "elapsed_seconds": 0.1203,
+      "cancelled": false
+    },
+    {
+      "search_id": "c4d0e2f6-8a1b-4c3d-9e5f-7a6b8c0d2e4f",
+      "number": 1,
+      "airfoil": "4b1f9c2e-7d35-4a60-9e1b-2c8d5f0a7e13",
+      "timestamp": "2026-11-30T15:12:44.840511",
+      "spline_config": {
+        "degree": 3,
+        "num_control_points": 4,
+        "num_sections": 2,
+        "continuity": "G2",
+        "geometric_continuity": true,
+        "junction_continuity": []
+      },
+      "optimization_config": {
+        "optimizer": "gn-varpro",
+        "smoothing_weight": 0.001,
+        "optimize_le_position": false,
+        "parameterization": "centripetal",
+        "tolerance": 0.001,
+        "knot_placement": "uniform",
+        "min_knot_gap": 0.001,
+        "custom_parameters": null,
+        "tolerance_metric": "rms_deviation"
+      },
+      "result_run": "0b6a1d3e-5f7c-4a21-9b43-1c8d2f6e7a02",
+      "control_points": 5,
+      "max_deviation": 0.00081,
+      "met": true,
+      "message": "Within tolerance 0.001.",
+      "fits": 2,
+      "evaluations": 9,
+      "elapsed_seconds": 0.044,
+      "cancelled": false
+    }
+  ]
+}
