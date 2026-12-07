@@ -303,6 +303,10 @@ Python results), and differs on purpose where the behaviour was a defect:
   that differ by 0.05 in their control points differ by 1 % in an RMS
   error below the rounding of the points), and the solver, on its way
   through thousands of steps, turns to one side.
+- Open uniform knots are mirror-exact (`open_uniform_knots`): the upper
+  half is `i / m` and each lower knot `1 -` its mirror image, so the
+  vector reversed is itself bit for bit. Python's `i * (1 / m)` left a
+  knot an ulp off its mirror image for most counts.
 - The airfoil reader drops repeated points, a repeated outline, stray points
   after the closing trailing edge and lone mistyped points
   (`io::clean_outline`); Python kept them, and the fit had to loop or stop

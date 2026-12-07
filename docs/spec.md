@@ -161,7 +161,7 @@ A knot vector for `n` control points of degree `p` has `n + p + 1` entries. All 
 **`open_uniform_knots(p, n)`** (library `basis.open_uniform_knots`). It is the only implementation `[D8]`: the application calls it and has no `create_open_uniform_knots` of its own.
 
 1. If `p < 1` raise `ValueError("Degree must be at least 1, got {p}.")`. If `n <= p` raise `ValueError("Number of control points ({n}) must be greater than degree ({p}).")`.
-2. `k = n - p - 1` interior knots `i / (n - p)` for `i = 1..k` (computed as `i * (1.0 / (n - p))`).
+2. `k = n - p - 1` interior knots `i / (n - p)` for `i = 1..k` (computed as `i * (1.0 / (n - p))`). [Rust: mirror-exact: with `m = n - p`, a knot with `2i >= m` is `i / m` correctly rounded and one with `2i < m` is `1 - (m - i) / m`, so each pair sums to 1 exactly and `1 - t` of the vector read backwards is the vector bit for bit; `i * (1 / m)` was off its mirror image by an ulp for 191 of the counts `m` from 1 to 199.]
 3. Result: `[0]*(p+1) + interior + [1]*(p+1)`.
 
 Example: `open_uniform_knots(3, 5) = [0, 0, 0, 0, 0.5, 1, 1, 1, 1]`.

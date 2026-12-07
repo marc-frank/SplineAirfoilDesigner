@@ -10,7 +10,18 @@ use crate::linalg;
 use crate::quadrature::{gauss_legendre, on_interval};
 use crate::{bail, Result, Vec2};
 
-/// Clamped knots with `n - p - 1` evenly spaced interior knots.
+/// Clamped knots with `n - p - 1` evenly spaced interior knots `i / m`,
+/// `m = n - p`, mirror-exact: `1 - t` of the vector read backwards is the
+/// vector bit for bit.
+///
+/// The upper half is `i / m` correctly rounded and each knot of the lower
+/// half is `1 - ` its mirror image. A value in `[0.5, 1]` subtracted from 1
+/// is exact (Sterbenz), so each pair sums to 1 exactly and the reflection
+/// maps the vector onto itself both ways. Computing the lower half first
+/// and the upper as `1 - t` would not: `1 - t` of a lower knot is rounded,
+/// and `1 -` that again is not the knot. A reversed curve on these knots is
+/// therefore the same knot vector, and a symmetric fit has no knot that
+/// differs from its mirror image by an ulp.
 pub fn open_uniform_knots(degree: usize, num_control_points: usize) -> Result<Vec<f64>> {
     if degree < 1 {
         bail!("Degree must be at least 1, got {degree}.");
@@ -18,8 +29,13 @@ pub fn open_uniform_knots(degree: usize, num_control_points: usize) -> Result<Ve
     if num_control_points <= degree {
         bail!("Number of control points ({num_control_points}) must be greater than degree ({degree}).");
     }
-    let step = 1.0 / (num_control_points - degree) as f64;
-    let interior: Vec<f64> = (1..num_control_points - degree).map(|i| i as f64 * step).collect();
+    let m = num_control_points - degree;
+    let interior: Vec<f64> = (1..m)
+        .map(|i| match 2 * i >= m {
+            true => i as f64 / m as f64,
+            false => 1.0 - (m - i) as f64 / m as f64,
+        })
+        .collect();
     Ok(clamped_knots(degree, &interior))
 }
 
@@ -379,6 +395,24 @@ mod tests {
     fn open_uniform() {
         assert_eq!(open_uniform_knots(3, 5).unwrap(), vec![0., 0., 0., 0., 0.5, 1., 1., 1., 1.]);
         assert_eq!(open_uniform_knots(3, 3).unwrap_err().0, "Number of control points (3) must be greater than degree (3).");
+    }
+
+    /// Reversing the parameter maps uniform knots onto themselves bit for
+    /// bit, and every knot is within half an ulp of 1 of `i / m`. (With
+    /// `i * (1 / m)`, 191 of the counts m = 1 to 199 were off by an ulp.)
+    #[test]
+    fn open_uniform_knots_are_mirror_exact() {
+        for degree in 1..=7 {
+            for n in degree + 1..degree + 200 {
+                let t = open_uniform_knots(degree, n).unwrap();
+                let mirrored: Vec<u64> = t.iter().rev().map(|k| (1.0 - k).to_bits()).collect();
+                assert_eq!(mirrored, t.iter().map(|k| k.to_bits()).collect::<Vec<_>>(), "degree {degree}, {n} control points");
+                let m = n - degree;
+                for (i, &k) in t[degree..=degree + m].iter().enumerate() {
+                    assert!((k - i as f64 / m as f64).abs() <= f64::EPSILON / 4.0, "{k} for {i} / {m}");
+                }
+            }
+        }
     }
 
     #[test]
