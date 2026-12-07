@@ -208,7 +208,9 @@ pub fn leading_edge(curves: &[BSpline]) -> LeadingEdge {
         if slope(s, hi) > 0.0 {
             return hi;
         }
-        if !(slope(s, lo) > 0.0) {
+        // Not growing at `lo` (also a NaN): no top inside.
+        let grows = slope(s, lo) > 0.0;
+        if !grows {
             return lo;
         }
         let (mut a, mut b) = (lo, hi);
@@ -317,7 +319,9 @@ pub fn leading_edge_radius(curves: &[BSpline]) -> f64 {
     let kappa = match le.junction {
         None => curvature(le.section, le.parameter),
         Some(k) => {
-            if !(junctions(&curves[k..=k + 1])[0].tangent_angle <= TANGENT_CONTINUOUS) {
+            // A NaN angle is no continuous tangent either.
+            let tangent_goes_on = junctions(&curves[k..=k + 1])[0].tangent_angle <= TANGENT_CONTINUOUS;
+            if !tangent_goes_on {
                 return 0.0;
             }
             curvature(k, curves[k].domain().1).max(curvature(k + 1, curves[k + 1].domain().0))
@@ -464,7 +468,8 @@ pub fn thickness_and_camber(curves: &[BSpline]) -> Result<Shape> {
     }
     let te = 0.5 * (chain_start(curves) + chain_end(curves));
     let chord = (te - le).norm();
-    if !(chord > 0.0) {
+    let has_chord = chord > 0.0;
+    if !has_chord {
         bail!("The leading edge is at the trailing edge; expected an airfoil (TE -> LE -> TE).");
     }
     // The chord's direction: x along it, y a quarter turn counterclockwise.

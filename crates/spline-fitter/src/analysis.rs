@@ -248,7 +248,7 @@ impl Report {
             // by this app or by Python, never hold 0: they took the
             // radius of one side, 1/κ.
             match f.leading_edge_radius {
-                Some(r) if r == 0.0 => rows.push(ReportRow::new("Leading-edge radius", "sharp".to_string())),
+                Some(0.0) => rows.push(ReportRow::new("Leading-edge radius", "sharp".to_string())),
                 Some(r) => rows.push(ReportRow::new("Leading-edge radius", number(r, ".6g"))),
                 None => {}
             }
