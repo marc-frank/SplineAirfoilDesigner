@@ -596,7 +596,11 @@ Python results), and differs on purpose where the behaviour was a defect:
   the chain (+1 counterclockwise, by its signed area). Listed clockwise,
   the right-hand normal turns round while those two quantities keep their
   sign, so Python drew them on the other side. Counterclockwise (Selig)
-  points show them as before.
+  points show them as before. A curve that encloses no area to within
+  rounding (a straight line, or an S whose two lobes cancel) has no
+  turning sense, and rounding gave its area a sign that was often the same
+  both ways round; it counts as counterclockwise when it runs from left to
+  right (bottom to top when it runs straight up or down).
 - Every plot autoscales as pyqtgraph's do: it follows its data until you
   zoom or pan; then a button in its lower left corner (the corners of a
   frame, where pyqtgraph shows "A") or a double-click shows all the data

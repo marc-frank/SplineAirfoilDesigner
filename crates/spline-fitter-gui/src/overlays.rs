@@ -178,8 +178,9 @@ fn chord_of_curves(curves: &[BSpline]) -> f64 {
 /// counterclockwise, by its signed area, -1 clockwise), which turns round
 /// with the normal: every comb is on the same side whichever end the
 /// points are listed from, and as before for points listed
-/// counterclockwise (Selig order). A chain of no area (a straight line,
-/// where every quantity is 0) counts as counterclockwise.
+/// counterclockwise (Selig order). A chain that encloses no area (a
+/// straight line, or an S whose two lobes cancel, where dκ/ds is not 0)
+/// takes its orientation from the direction it runs ([`orientation`]).
 pub fn comb(curves: &[BSpline], quantity: usize, height: f64, density: usize) -> ParityStrokes {
     let density = density.max(5);
     let chord = chord_of_curves(curves);
@@ -225,14 +226,26 @@ pub struct Deviation {
 
 /// +1 when the points run counterclockwise (the right-hand normal points
 /// out of the shape they enclose), else -1.
+///
+/// Points that enclose no area to within rounding (1e-12 of the square of
+/// their size), as a straight line or a point-symmetric S, have no turning
+/// sense: rounding gave the sum one sign or the other, often the same both
+/// ways round. They count as counterclockwise when they run from left to
+/// right (from bottom to top when they run straight up or down), so listed
+/// the other way they turn round, as the right-hand normal does.
 fn orientation(coords: &[Vec2]) -> f64 {
     let n = coords.len();
-    let area: f64 = (0..n).map(|i| coords[i].x * coords[(i + 1) % n].y - coords[(i + 1) % n].x * coords[i].y).sum();
-    if area < 0.0 {
-        -1.0
-    } else {
-        1.0
+    if n == 0 {
+        return 1.0;
     }
+    let area: f64 = (0..n).map(|i| coords[i].x * coords[(i + 1) % n].y - coords[(i + 1) % n].x * coords[i].y).sum();
+    let size = coords.iter().fold(0.0, |m: f64, p| m.max(p.norm()));
+    let sign = |v: f64| if v < 0.0 { -1.0 } else { 1.0 };
+    if area.abs() > 1e-12 * size * size {
+        return sign(area);
+    }
+    let run = coords[n - 1] - coords[0];
+    sign(if run.x.abs() > 1e-12 * size { run.x } else { run.y })
 }
 
 /// Every data point's distance from the curve, drawn outward whatever its
@@ -351,6 +364,36 @@ mod tests {
                 assert_eq!(f.len(), r.len());
                 for ([fb, ft], [rb, rt]) in f.iter().zip(r.iter().rev()) {
                     assert!((fb - rb).norm() < 1e-9 && (ft - rt).norm() < 1e-6 * longest, "{quantity}: {fb} {ft} against {rb} {rt}");
+                }
+            }
+        }
+    }
+
+    /// A curve that encloses no area, as a point-symmetric S, has every
+    /// comb on the same side either way round too: its signed area was
+    /// rounding of the same sign both ways (-2.7e-16 and -3.3e-16 for the
+    /// first S), so its dκ/ds and d³κ/ds³ combs switched sides.
+    #[test]
+    fn combs_of_an_s_stay_on_their_side_when_it_is_reversed() {
+        let shapes = [
+            [(0.0, 0.0), (1.0, 1.0), (2.0, -1.0), (3.0, 0.0)],
+            [(-1.5, 0.0), (-0.5, 1.0), (0.5, -1.0), (1.5, 0.0)],
+            [(0.0, 0.0), (0.3, 0.2), (0.7, -0.2), (1.0, 0.0)],
+            [(0.0, 0.0), (1.0, 0.3), (-1.0, 0.7), (0.0, 1.0)],
+        ];
+        for points in shapes {
+            let s = BSpline::uniform(3, points.iter().map(|&(x, y)| Vec2::new(x, y)).collect()).unwrap();
+            let back = BSpline { knots: s.knots.iter().rev().map(|t| 1.0 - t).collect(), control_points: s.control_points.iter().rev().copied().collect(), ..s.clone() };
+            assert_eq!(orientation(&chain_samples(std::slice::from_ref(&s))), -orientation(&chain_samples(std::slice::from_ref(&back))), "{points:?}");
+            for quantity in 0..4 {
+                let forward = comb(std::slice::from_ref(&s), quantity, 0.05, 40);
+                let reversed = comb(std::slice::from_ref(&back), quantity, 0.05, 40);
+                let longest = forward[0].teeth.iter().map(|[a, b]| (b - a).norm()).fold(0.0, f64::max);
+                assert!(longest > 1e-3, "{quantity}: {longest}");
+                let (f, r) = (&forward[0].teeth, &reversed[0].teeth);
+                assert_eq!(f.len(), r.len());
+                for ([fb, ft], [rb, rt]) in f.iter().zip(r.iter().rev()) {
+                    assert!((fb - rb).norm() < 1e-9 && (ft - rt).norm() < 1e-6 * longest, "{points:?} {quantity}: {fb} {ft} against {rb} {rt}");
                 }
             }
         }
