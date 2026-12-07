@@ -466,7 +466,7 @@ impl App {
                 }
                 widgets::check_row(ui, &p, "Junctions", view.has_junctions, |ui| {
                     ui.add_enabled_ui(view.has_junctions, |ui| {
-                        widgets::checkbox(ui, &p, &mut s.optimize_junctions, "Optimize positions").on_hover_text("Optimize the position of every junction, instead of keeping the\nsection split points fixed. The split points are where the junctions\nstart; the data is fitted by the whole curve, so points move between\nsections with them.");
+                        widgets::checkbox(ui, &p, &mut s.optimize_junctions, "Optimize positions").on_hover_text("Fit every junction to the point its two sections share, instead of\npassing through it. Each point stays on its section, the shared point\non both.");
                     });
                 });
             });

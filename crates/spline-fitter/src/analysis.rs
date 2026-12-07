@@ -2,7 +2,7 @@
 //! leading-edge radius, thickness and camber.
 
 use bspline_varpro::airfoil::{default_tolerance as library_default_tolerance, leading_edge_radius, thickness_and_camber, Shape};
-use bspline_varpro::chain::{chain_data, largest_extent};
+use bspline_varpro::chain::{chain_data, largest_extent, shared_junctions};
 use bspline_varpro::diagnostics::{fairness, junctions, project};
 use bspline_varpro::{interior_knots, BSpline};
 
@@ -83,11 +83,11 @@ pub fn fit_report_for(
     let curves = fit.curves();
     let data = chain_data(sections);
     let distances: Vec<Vec<f64>> = curves.iter().map(|c| project(&data, c).into_iter().map(|(_, d)| d).collect()).collect();
-    let nearest: Vec<usize> =
-        (0..data.len()).map(|i| (0..curves.len()).fold(0, |b, s| if distances[s][i] < distances[b][i] { s } else { b })).collect();
-    let deviation: Vec<f64> = (0..data.len()).map(|i| distances[nearest[i]][i]).collect();
-    let section_max_deviation =
-        (0..curves.len()).map(|s| (0..data.len()).filter(|&i| nearest[i] == s).map(|i| deviation[i]).fold(0.0, f64::max)).collect();
+    let deviation: Vec<f64> = (0..data.len()).map(|i| (0..curves.len()).map(|s| distances[s][i]).fold(f64::INFINITY, f64::min)).collect();
+    let section_max_deviation = section_points(sections, curves.len(), &distances, &deviation)
+        .iter()
+        .map(|points| points.iter().map(|&i| deviation[i]).fold(0.0, f64::max))
+        .collect();
     let degree = fit.degree;
     let fairness = fairness_report(&curves, degree);
     let mut report = Report {
@@ -107,6 +107,28 @@ pub fn fit_report_for(
     };
     report.echo(fit, precision, tolerance, tolerance_metric);
     report
+}
+
+/// The chain indices of the points of each of `count` curves. A fit keeps
+/// every point on its section, so these are the sections' points, a point
+/// the sections share (their junction) in both: neither holds it more than
+/// the other. Sections that are not the curve's (a run shown on another
+/// cut) leave each point to every curve nearest it.
+fn section_points(sections: &[Vec<Vec2>], count: usize, distances: &[Vec<f64>], deviation: &[f64]) -> Vec<Vec<usize>> {
+    if sections.len() == count {
+        let shared = shared_junctions(sections);
+        let mut first = 0;
+        return sections
+            .iter()
+            .enumerate()
+            .map(|(s, points)| {
+                let held = (first..first + points.len()).collect();
+                first += points.len() - usize::from(s + 1 < sections.len() && shared[s]);
+                held
+            })
+            .collect();
+    }
+    (0..count).map(|s| (0..deviation.len()).filter(|&i| distances[s][i] == deviation[i]).collect()).collect()
 }
 
 /// The curvature measures of a fitted chain of `degree`, `None` below
@@ -476,6 +498,40 @@ mod tests {
             // Rounding of zero is zero, at the middle of the chord.
             assert_eq!((s.max_camber, s.max_camber_x), (0.0, 0.5), "{s:?}");
             assert!((s.max_thickness - shapes[0].max_thickness).abs() < 1e-10, "{s:?}");
+        }
+    }
+
+    /// The point two sections share is in both: its deviation counts in
+    /// each, whichever curve is nearer it. Listed the other way round, each
+    /// section's deviation is the same (to rounding of the projection).
+    #[test]
+    fn a_junction_point_counts_in_both_sections() {
+        let a = vec![Vec2::new(1.0, 0.0), Vec2::new(0.5, 0.0), Vec2::new(0.0, 0.0)];
+        let b = vec![Vec2::new(0.0, 0.0), Vec2::new(0.5, 0.0), Vec2::new(1.0, -0.02)];
+        // Both curves end 0.01 above the shared point, the second nearer it
+        // (where the point counted in the second section alone).
+        let curves = vec![vec![Vec2::new(1.0, 0.0), Vec2::new(0.0, 0.01)], vec![Vec2::new(0.0, 0.01), Vec2::new(1.0, -0.03)]];
+        let fit = |curves: Vec<Vec<Vec2>>| FitResult {
+            section_knots: crate::models::open_uniform_sections(1, &curves).unwrap(),
+            section_control_points: curves,
+            degree: 1,
+            final_error: 0.0,
+            num_iterations: 0,
+            num_evaluations: 0,
+            elapsed_seconds: 0.0,
+            converged: true,
+            cancelled: false,
+            report: None,
+            rms_error: 0.0,
+            message: String::new(),
+        };
+        let r = fit_report(&[a.clone(), b.clone()], &fit(curves.clone()), None, None);
+        let junction = (0..2).map(|s| project(&[Vec2::zeros()], &fit(curves.clone()).curves()[s])[0].1).fold(f64::INFINITY, f64::min);
+        assert!(junction > 0.0099 && r.section_max_deviation.iter().all(|&d| d == junction), "{:?} {junction}", r.section_max_deviation);
+        let backwards = |p: &[Vec2]| p.iter().rev().copied().collect::<Vec<_>>();
+        let reversed = fit_report(&[backwards(&b), backwards(&a)], &fit(curves.iter().rev().map(|c| backwards(c)).collect()), None, None);
+        for (x, y) in reversed.section_max_deviation.iter().rev().zip(&r.section_max_deviation) {
+            assert!((x - y).abs() < 1e-15, "{:?} {:?}", reversed.section_max_deviation, r.section_max_deviation);
         }
     }
 

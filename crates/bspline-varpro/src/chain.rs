@@ -1,15 +1,15 @@
 //! The data of a chain as one ordered point sequence.
 //!
-//! The sections given to a fit are only the starting split: the chain is
-//! fitted to all points as a whole. Every point has a chain parameter `u` in
-//! `[0, S]`; it lies on section `floor(u)` at local parameter `u - floor(u)`
-//! (`u = S` on the last section at 1), so a point moves across a junction
-//! when its parameter does. A point shared by consecutive sections (their
-//! junction) is one data point.
+//! The chain is fitted to all points as a whole. Every point has a chain
+//! parameter `u` in `[0, S]`; a point of section `s` lies in `[s, s + 1]`
+//! at local parameter `u - s`. A point shared by consecutive sections
+//! (their junction) is one data point at the integer between them: the end
+//! of the one and the start of the other.
 
 use crate::basis::centripetal_parameters;
 use crate::curve::BSpline;
 use crate::diagnostics::distance_to_curves;
+use crate::reparam::Blocks;
 use crate::{bail, Result, Vec2};
 
 /// Whether each section after the first starts at the last point of the one
@@ -98,7 +98,9 @@ pub fn initial_chain_parameters(sections: &[Vec<Vec2>]) -> Vec<f64> {
 }
 
 /// Chain parameters a caller gives: one nondecreasing value per data point
-/// from 0 to `S`, or one array from 0 to 1 per section.
+/// from 0 to `S`, each point of section `s` between `s` and `s + 1` and a
+/// shared junction point at its integer, or one array from 0 to 1 per
+/// section.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Parameters {
     Chain(Vec<f64>),
@@ -121,12 +123,17 @@ fn increasing_from_to(t: &[f64], first: f64, last: f64) -> bool {
 pub fn validate_chain_parameters(parameters: &Parameters, sections: &[Vec<Vec2>]) -> Result<Vec<f64>> {
     let num_points = chain_data(sections).len();
     let count = sections.len() as f64;
-    match parameters {
+    let blocks = Blocks::new(sections);
+    let u = match parameters {
         Parameters::Chain(u) => {
-            if u.len() != num_points || !increasing_from_to(u, 0.0, count) {
-                bail!("Chain parameters need one value per point, increasing from 0 to the section count.");
+            // A point's parameter stays in its section, and a junction
+            // point's is its integer: the fit's unknowns hold no other.
+            if u.len() != num_points || !increasing_from_to(u, 0.0, count) || !blocks.holds(u, isclose) {
+                bail!(
+                    "Chain parameters need one value per point, increasing from 0 to the section count, the points of the k-th section from k - 1 to k."
+                );
             }
-            Ok(u.clone())
+            u.clone()
         }
         Parameters::Sections(local) => {
             let valid = local.len() == sections.len()
@@ -134,23 +141,34 @@ pub fn validate_chain_parameters(parameters: &Parameters, sections: &[Vec<Vec2>]
             if !valid {
                 bail!("Parameters must match each section and increase from 0 to 1.");
             }
-            Ok(chain_parameters(local, sections))
+            chain_parameters(local, sections)
         }
-    }
+    };
+    // As the fit holds them: ends on their integers, gaps no narrower than
+    // the unknowns allow.
+    Ok(blocks.parameters(&blocks.eta(&u)))
 }
 
-/// Section and local parameter of a chain parameter.
+/// Section and local parameter of a chain parameter. A junction point is
+/// on both sections; it is placed on the one starting there, which gives
+/// the same point (the junction joins them).
 pub fn locate(u: f64, num_sections: usize) -> (usize, f64) {
     let u = u.clamp(0.0, num_sections as f64);
     let section = (u.floor() as usize).min(num_sections - 1);
     (section, u - section as f64)
 }
 
-/// Point indices and local parameters of the points on each section.
+/// Point indices and local parameters of the points on each section. A
+/// point on a junction (an integer `u`) is on both sections: at the end of
+/// the one and the start of the other.
 pub fn groups(u: &[f64], num_sections: usize) -> Vec<(Vec<usize>, Vec<f64>)> {
     let mut groups = vec![(Vec::new(), Vec::new()); num_sections];
     for (i, &value) in u.iter().enumerate() {
         let (s, local) = locate(value, num_sections);
+        if local == 0.0 && s > 0 {
+            groups[s - 1].0.push(i);
+            groups[s - 1].1.push(1.0);
+        }
         groups[s].0.push(i);
         groups[s].1.push(local);
     }
@@ -215,6 +233,24 @@ mod tests {
                 assert!((x - (count - y)).abs() < 1e-15, "{u:?} {back:?}");
             }
         }
+    }
+
+    #[test]
+    fn a_junction_point_is_in_both_groups() {
+        let groups = groups(&[0.0, 0.5, 1.0, 1.5, 2.0], 2);
+        assert_eq!(groups[0], (vec![0, 1, 2], vec![0.0, 0.5, 1.0]));
+        assert_eq!(groups[1], (vec![2, 3, 4], vec![0.0, 0.5, 1.0]));
+    }
+
+    /// Given chain parameters keep each point in its section and a shared
+    /// junction point on its integer.
+    #[test]
+    fn given_parameters_keep_their_sections() {
+        let s = sections();
+        let u = validate_chain_parameters(&Parameters::Chain(vec![0.0, 0.4, 1.0 + 1e-9, 1.6, 2.0]), &s).unwrap();
+        assert_eq!(u[2], 1.0);
+        assert!(validate_chain_parameters(&Parameters::Chain(vec![0.0, 0.4, 0.9, 1.6, 2.0]), &s).is_err());
+        assert!(validate_chain_parameters(&Parameters::Chain(vec![0.0, 1.2, 1.3, 1.6, 2.0]), &s).is_err());
     }
 
     #[test]

@@ -106,7 +106,9 @@ impl Fit {
         self.inner.degree
     }
 
-    /// Chain parameter of every data point, in `[0, sections]`.
+    /// Chain parameter of every data point, in `[0, sections]`: a point of
+    /// section `k` between `k` and `k + 1`, a shared junction point at its
+    /// integer.
     #[getter]
     fn parameters<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         array(py, &self.inner.parameters)

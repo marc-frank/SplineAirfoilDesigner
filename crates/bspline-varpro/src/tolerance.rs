@@ -20,7 +20,7 @@ use crate::fitting::{
 };
 use crate::lm::{levenberg_marquardt, Model, Stopped};
 use crate::problem::VarProProblem;
-use crate::reparam::{eta_to_t, inverse_softplus, softplus, t_to_eta};
+use crate::reparam::{inverse_softplus, softplus, Blocks};
 use crate::{bail, Observer, Progress, Result, Vec2, STOPPED};
 
 /// Smallest knot span an insertion of uniform knots may create.
@@ -246,6 +246,7 @@ struct FreeKnots<'a> {
     sections: &'a [Vec<Vec2>],
     options: &'a ChainOptions,
     gaps: KnotGaps,
+    blocks: Blocks,
     n_eta: usize,
     n_theta: usize,
     cached: Option<(Vec<f64>, VarProProblem)>,
@@ -269,7 +270,7 @@ impl FreeKnots<'_> {
     fn knot_columns(&mut self, x: &DVector<f64>) -> DMatrix<f64> {
         let (eta, theta, xi) = self.split(x);
         let (theta, xi) = (theta.to_vec(), xi.to_vec());
-        let u = eta_to_t(eta, self.sections.len() as f64);
+        let u = self.blocks.parameters(eta);
         let base = self.problem(&xi).residual(&u, &theta).0;
         // Each column builds and solves a problem of its own (most of a
         // free-knot step), independent of the others: split over the cores.
@@ -311,9 +312,9 @@ impl Model for FreeKnots<'_> {
     fn residual(&mut self, x: &DVector<f64>) -> Result<DVector<f64>, Stopped> {
         let (eta, theta, xi) = self.split(x);
         let (eta, theta, xi) = (eta.to_vec(), theta.to_vec(), xi.to_vec());
-        let s = self.sections.len() as f64;
+        let u = self.blocks.parameters(&eta);
         let problem = self.problem(&xi);
-        let (r, p, rms) = problem.residual(&eta_to_t(&eta, s), &theta);
+        let (r, p, rms) = problem.residual(&u, &theta);
         let control_points = problem.split_control_points(&p);
         let knots = problem.knots.clone();
         self.nfev += 1;
@@ -371,19 +372,19 @@ pub fn solve_free_knots(
         let problem = options.problem(sections, knots, degree)?;
         return Ok(solve_problem(&problem, u0, theta0, max_nfev, observer));
     }
-    let n_eta = u0.len() - 1;
-    let x0 = DVector::from_iterator(
-        n_eta + theta0.len() + gaps.count(),
-        t_to_eta(u0).into_iter().chain(theta0.iter().copied()).chain(gaps.start()),
-    );
-    let mut model = FreeKnots { sections, options, gaps, n_eta, n_theta: theta0.len(), cached: None, observer, nfev: 0, best: None };
+    let blocks = Blocks::new(sections);
+    let eta0 = blocks.eta(u0);
+    let n_eta = eta0.len();
+    let x0 = DVector::from_iterator(n_eta + theta0.len() + gaps.count(), eta0.into_iter().chain(theta0.iter().copied()).chain(gaps.start()));
+    let mut model =
+        FreeKnots { sections, options, gaps, blocks, n_eta, n_theta: theta0.len(), cached: None, observer, nfev: 0, best: None };
     let (x, success, message, stopped) = match levenberg_marquardt(&mut model, x0, max_nfev, LM_TOLERANCE) {
         Ok(s) => (s.x, s.status.success(), s.status.message(), false),
         Err(Stopped) => (model.best.clone().unwrap().1, false, STOPPED, true),
     };
     let (eta, theta, xi) = model.split(&x);
     let problem = model.build(xi)?;
-    let u = eta_to_t(eta, sections.len() as f64);
+    let u = model.blocks.parameters(eta);
     let result = result_from_problem(&problem, &u, theta, model.nfev, success, message);
     Ok(if stopped { result.stop() } else { result })
 }
@@ -683,13 +684,17 @@ mod tests {
         let theta = [0.2, 0.1, -0.05];
         let mut xi = gaps.start();
         xi[1] += 0.1;
-        let x = DVector::from_iterator(u.len() - 1 + 3 + xi.len(), t_to_eta(&u).into_iter().chain(theta).chain(xi.iter().copied()));
+        let blocks = Blocks::new(&sections);
+        let eta = blocks.eta(&u);
+        let n_eta = eta.len();
+        let x = DVector::from_iterator(n_eta + 3 + xi.len(), eta.into_iter().chain(theta).chain(xi.iter().copied()));
         let mut silent = crate::Silent;
         let mut model = FreeKnots {
             sections: &sections,
             options: &options,
             gaps,
-            n_eta: u.len() - 1,
+            blocks,
+            n_eta,
             n_theta: 3,
             cached: None,
             observer: &mut silent,

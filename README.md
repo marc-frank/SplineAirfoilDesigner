@@ -12,9 +12,11 @@ where sections meet, written exactly to STEP, IGES or DXF.
   level of scanned data).
 - **Continuity per junction**: geometric G0-G3 or parametric C0-C3, one
   setting for all junctions or a list such as `G2, C1, G3`.
-- **Whole-chain fitting**: the sections are fitted to all points at once. The
-  split only sets where the junctions start; points move between sections as
-  the curve fits them, and with Optimize positions the junctions move too.
+- **Whole-chain fitting**: the sections are fitted to all points at once.
+  Each point stays on its section and slides along it as the curve fits it;
+  a point two sections share is their junction, the end of the one and the
+  start of the other. With Optimize positions the junction is fitted to
+  that point instead of passing through it.
 - **Two methods**: VarPro Levenberg-Marquardt (variable projection with the
   exact reduced Jacobian; tolerance search, free knots as unknowns of the
   same loop, geometric continuity) and Direct LSQ (a single constrained
@@ -290,19 +292,32 @@ Python results), and differs on purpose where the behaviour was a defect:
     the count's junctions (`section_points` then held the points a section
     beside a corner had to have): an airfoil of such a project keeps its
     cut and shows its runs as they were fitted, until it is fitted again.
-- A geometric junction is written so that neither section is the
-  reference (`constraints.rs`): both are reparameterized towards each
-  other by the same amounts. They are the same junctions, but listing the
-  points from the other end now only changes signs of the junction's
-  parameters, so a fit does not depend on the direction of its points and
-  a symmetric outline gets a symmetric curve without a rule for it (NACA
-  0010, G3, smoothing 1e-3: control points mirror within 1.5e-12, 1e-7
-  before). The reference fit takes 31 evaluations for Python's 33. With a
-  smoothing below about 1e-6 a G3 fit of a symmetric outline can still
+- A geometric junction is written so that neither section is the reference
+  (`constraints.rs`): both are reparameterized towards each other by the
+  same amounts. They are the same junctions, but listing the points from
+  the other end now only changes signs of the junction's parameters, so a
+  fit does not depend on the direction of its points and a symmetric
+  outline gets a symmetric curve without a rule for it (NACA 0010, G3,
+  smoothing 1e-3: control points mirror within 1.5e-12, 1e-7 before). With
+  a smoothing below about 1e-6 a G3 fit of a symmetric outline can still
   come out lopsided: there the points no longer decide the curve (fits
   that differ by 0.05 in their control points differ by 1 % in an RMS
   error below the rounding of the points), and the solver, on its way
   through thousands of steps, turns to one side.
+- Nothing at a junction is taken from one section's side. The point two
+  sections share has its integer as its parameter, no unknown, and is a
+  point of both sections (in the fit, in the knot gaps, insertions and
+  removals of a tolerance search and in the per-section deviation of the
+  report); the other points' parameters are unknowns of their own section,
+  spread between its ends. In the source that point's parameter was an
+  unknown, its column the derivative of the section starting there, and
+  one normalization spread all parameters over the whole chain, so points
+  crossed into the next section and a fit listed from the other end
+  differed (NACA 2412, two sections of 25 control points, G1 to G3, pinned
+  or fitted junction: control points 5.6e-9 to 1.9e-6 apart, now 5e-14 to
+  3e-12; a wedge in four sections, G3: control points 1.2e-2 off its
+  mirror image, now 2e-9). The reference fit takes 39 evaluations for
+  Python's 33 (31 with the junction point's parameter free).
 - A junction between sections that share no point (the library and the
   Python module take such chains; the application always cuts at a
   point) is fitted, pinned or not (`ChainConstraints`): there is no data

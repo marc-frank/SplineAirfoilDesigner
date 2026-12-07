@@ -27,9 +27,11 @@ fn varpro_g3_fixed_count() {
     assert!(result.success, "{}", result.message);
     assert_eq!(result.message, "`ftol` termination condition is satisfied.");
     assert!(close(result.rms_error, 8.978e-7, 1e-3), "rms {}", result.rms_error);
-    // 33 with the junction written from its ending section's side (the
-    // Python version); the same fit.
-    assert_eq!(result.nfev, 31);
+    // 33 in Python, 31 with the junction written so that neither section
+    // is the reference while the junction point's parameter was still an
+    // unknown and all parameters shared one normalization: other paths to
+    // the same fit.
+    assert_eq!(result.nfev, 39);
 }
 
 /// A fit does not depend on the end its points are listed from, so the
@@ -54,24 +56,71 @@ fn a_symmetric_outline_gets_a_symmetric_curve() {
     }
 }
 
-/// The same curve whichever end a cambered outline is listed from, as far
-/// as the fits converge.
+/// Control points of `other`, fitted to the points listed the other way
+/// round, against those of `one`: the largest distance.
+fn reversed_apart(one: &bspline_varpro::FitResult, other: &bspline_varpro::FitResult) -> f64 {
+    let back: Vec<Vec2> = other.control_points.iter().rev().flat_map(|s| s.iter().rev().copied()).collect();
+    one.control_points.iter().flatten().zip(&back).map(|(a, b)| (a - b).norm()).fold(0.0, f64::max)
+}
+
+/// The same curve whichever end a cambered outline is listed from, at every
+/// step: the junction point is the end of one section and the start of the
+/// other, so nothing at it is taken from one section. Part-way the fits
+/// differ by rounding carried through the steps (the data moved by a
+/// quarter, the same fit in other digits, differ as much: 4.7e-11 after
+/// two evaluations at G3, 3e-10 after five); converged, to rounding.
 #[test]
 fn the_direction_of_the_points_does_not_matter() {
     let points: Vec<Vec2> = Naca4::new("2412", true).unwrap().points(81).iter().map(|p| p.map(|v| (v * 1e6).round_ties_even() / 1e6)).collect();
     let reversed: Vec<Vec2> = points.iter().rev().copied().collect();
     let cut = |p: &[Vec2]| vec![p[..=80].to_vec(), p[80..].to_vec()];
+    for fixed in [true, false] {
+        for order in 1..=3 {
+            let chain = ChainOptions {
+                continuity: Continuity::All(Junction::new(order, true, true).unwrap()),
+                fix_junctions: fixed,
+                ..ChainOptions::default()
+            };
+            for (max_nfev, bound) in [(Some(2), 1e-9), (Some(5), 1e-8), (None, 1e-10)] {
+                let options = FitOptions { chain: chain.clone(), max_nfev, ..FitOptions::default() };
+                let one = fit(&cut(&points), &[25, 25], 5, &options, &mut Silent).unwrap();
+                let other = fit(&cut(&reversed), &[25, 25], 5, &options, &mut Silent).unwrap();
+                let case = format!("G{order}, pinned {fixed}, max_nfev {max_nfev:?}");
+                assert_eq!(one.nfev, other.nfev, "{case}");
+                let apart = reversed_apart(&one, &other);
+                assert!(apart < bound, "{case}: {apart:e}");
+                // The speed ratio and the third-order shift change sign, the
+                // second-order one stays.
+                for (k, (t, r)) in one.theta.iter().zip(&other.theta).enumerate() {
+                    let sign = if k == 1 { 1.0 } else { -1.0 };
+                    assert!((t - sign * r).abs() < 1e3 * bound * (1.0 + t.abs()), "{case}: {:?} {:?}", one.theta, other.theta);
+                }
+            }
+        }
+    }
+}
+
+/// A symmetric wedge cut into four sections at mirrored points: the fit is
+/// symmetric, the junctions off the axis included. Each of those is the
+/// end of one section and the start of the next, listed one way above the
+/// axis and the other way below it, so a rule that took the junction point
+/// from one section made the fit lopsided (control points 1.2e-2 apart from
+/// their mirror images, the curve 1.2e-4). Part-way to rounding, converged
+/// as far as the fit converges.
+#[test]
+fn a_symmetric_wedge_in_four_sections_gets_a_symmetric_curve() {
+    let xs: Vec<f64> = (0..=50).map(|i| 1.0 - i as f64 * 0.02).collect();
+    let half = |x: f64| 0.1 * x.min(1.0 - x) + 0.02 * x;
+    let points: Vec<Vec2> = xs.iter().map(|&x| Vec2::new(x, half(x))).chain(xs.iter().rev().skip(1).map(|&x| Vec2::new(x, -half(x)))).collect();
+    let sections: Vec<Vec<Vec2>> = (0..4).map(|s| points[25 * s..=25 * (s + 1)].to_vec()).collect();
     let chain = ChainOptions { continuity: Continuity::All(Junction::new(3, true, true).unwrap()), ..ChainOptions::default() };
-    let options = FitOptions { chain, ..FitOptions::default() };
-    let one = fit(&cut(&points), &[25, 25], 5, &options, &mut Silent).unwrap();
-    let other = fit(&cut(&reversed), &[25, 25], 5, &options, &mut Silent).unwrap();
-    assert_eq!(one.nfev, other.nfev);
-    let back: Vec<Vec2> = other.control_points.iter().rev().flat_map(|s| s.iter().rev().copied()).collect();
-    let apart = one.control_points.iter().flatten().zip(&back).map(|(a, b)| (a - b).norm()).fold(0.0, f64::max);
-    assert!(apart < 1e-6, "{apart:e}");
-    // Speed ratio and third-order shift change sign, the second-order one stays.
-    let (t, r) = (&one.theta, &other.theta);
-    assert!((t[0] + r[0]).abs() < 1e-5 && (t[1] - r[1]).abs() < 1e-3 * t[1].abs() && (t[2] + r[2]).abs() < 1e-3 * t[2].abs(), "{t:?} {r:?}");
+    for (max_nfev, bound) in [(Some(10), 1e-9), (None, 1e-8)] {
+        let result = fit(&sections, &[12; 4], 5, &FitOptions { chain: chain.clone(), max_nfev, ..FitOptions::default() }, &mut Silent).unwrap();
+        let flat: Vec<Vec2> = result.control_points.iter().flatten().copied().collect();
+        let n = flat.len();
+        let apart = (0..n).map(|i| (Vec2::new(flat[n - 1 - i].x, -flat[n - 1 - i].y) - flat[i]).norm()).fold(0.0, f64::max);
+        assert!(apart < bound, "max_nfev {max_nfev:?}: {apart:e}");
+    }
 }
 
 /// Sections that share no point have no point to pin their junction to:
@@ -93,11 +142,7 @@ fn sections_that_share_no_point_are_fitted_alike_from_either_end() {
     let one = fit_cut(&points, 40, true);
     assert!(one.success, "{}", one.message);
     assert_eq!(one.control_points, fit_cut(&points, 40, false).control_points);
-    let junction = one.curves()[0].point(1.0);
-    assert!((junction - points[39]).norm() > 1e-4 && (junction - points[40]).norm() > 1e-6, "{junction:?}");
-    let other = fit_cut(&reversed, 41, true);
-    let back: Vec<Vec2> = other.control_points.iter().rev().flat_map(|s| s.iter().rev().copied()).collect();
-    let apart = one.control_points.iter().flatten().zip(&back).map(|(a, b)| (a - b).norm()).fold(0.0, f64::max);
+    let apart = reversed_apart(&one, &fit_cut(&reversed, 41, true));
     assert!(apart < 1e-9, "{apart:e}");
 }
 

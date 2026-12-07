@@ -6,7 +6,6 @@
 use web_time::Instant;
 
 use bspline_varpro::airfoil::Naca4;
-use bspline_varpro::reparam::{apply_eta_jacobian, t_to_eta};
 use bspline_varpro::{open_uniform_knots, ChainOptions, Continuity, Junction, Vec2};
 
 fn time<T>(name: &str, repeats: usize, mut f: impl FnMut(usize) -> T) -> T {
@@ -42,9 +41,8 @@ fn main() {
     let _ = problem.residual(&u, &theta);
     let ju = time("∂r/∂u (cached KKT)", r, |_| problem.jacobian(&u, &theta));
     time("∂r/∂θ (cached KKT)", r, |_| problem.parameter_jacobian(&u, &theta));
-    let eta = t_to_eta(&u);
-    let s = problem.num_sections() as f64;
-    let j = time("apply ∂u/∂η", r, |_| apply_eta_jacobian(&ju, &eta, &u, s));
+    let eta = problem.blocks.eta(&u);
+    let j = time("apply ∂u/∂η", r, |_| problem.blocks.apply(&ju, &eta));
     let a = time("JᵀJ", r, |_| j.transpose() * &j);
     time("Jᵀ r", r, |_| j.transpose() * nalgebra::DVector::from_element(j.nrows(), 1.0));
     time("cholesky + solve", r, |_| a.clone().cholesky().map(|c| c.solve(&nalgebra::DVector::from_element(a.nrows(), 1.0))));

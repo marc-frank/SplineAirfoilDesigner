@@ -26,6 +26,7 @@ use crate::chain::{chain_data, chain_parameters, initial_chain_parameters, locat
 use crate::constraints::{ChainConstraints, Constraints, End, Junction};
 use crate::kkt::KktSolver;
 use crate::linalg::{block_diag, matrix_to_points, points_to_matrix};
+use crate::reparam::Blocks;
 use crate::{bail, centripetal_parameters, Result, Vec2};
 
 /// Weight of the pull of each geometric junction's speed ratio towards its
@@ -81,6 +82,8 @@ pub struct VarProProblem {
     pub knots: Vec<Vec<f64>>,
     pub degree: usize,
     pub constraints: ChainConstraints,
+    /// The unknowns of the data parameters, one block per section.
+    pub blocks: Blocks,
     /// Initial shape parameters.
     pub theta: Vec<f64>,
     data_matrix: DMatrix<f64>,
@@ -179,6 +182,7 @@ impl VarProProblem {
         let speed_pull = SPEED_PULL * spread.sqrt();
 
         let mut problem = VarProProblem {
+            blocks: Blocks::new(sections),
             sections: sections.to_vec(),
             data_matrix: points_to_matrix(&data),
             data,
@@ -367,8 +371,10 @@ impl VarProProblem {
 
     /// Exact `∂r/∂u`, shape `(residuals, N)`.
     ///
-    /// A point exactly on a junction (an integer `u`) lies on the section
-    /// that starts there, so its column is the derivative from the right.
+    /// A point exactly on a junction (an integer `u`) is evaluated on the
+    /// section that starts there, so its column is the derivative from the
+    /// right. No fit uses it: such a point's parameter is its integer, not
+    /// an unknown ([`Blocks`]).
     pub fn jacobian(&self, u: &[f64], theta: &[f64]) -> DMatrix<f64> {
         let f = self.point_jacobian(u, theta);
         let layout = self.layout();
