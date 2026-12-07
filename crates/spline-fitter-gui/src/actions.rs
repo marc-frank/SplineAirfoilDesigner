@@ -66,11 +66,23 @@ impl Opening {
     }
 }
 
-/// A project being saved: its bytes made a slice of time a frame, in the
-/// dialog that shows how far the writing is. The file is written when the
-/// bytes are whole, so giving the saving up leaves the file as it was.
+/// Where a project being saved goes, chunk by chunk: on the desktop a
+/// temporary file that replaces the project's file at the end, in the
+/// browser the file the browser writes (or the parts of a download).
+#[cfg(not(target_arch = "wasm32"))]
+type ProjectSink = spline_fitter::project::FileSink;
+#[cfg(target_arch = "wasm32")]
+type ProjectSink = crate::web::SaveSink;
+
+/// A project being saved: written a slice of time a frame, in the dialog
+/// that shows how far the writing is. The bytes go to the file as they are
+/// made, but the file takes its new content only at the end, so giving the
+/// saving up (dropping it) leaves a file saved over as it was. The one
+/// exception is a file chosen in the browser's save picker: Chrome and Edge
+/// empty it as soon as it is chosen, so it is left empty, and the app says
+/// so (`crate::web::Incoming::Emptied`).
 pub struct Saving {
-    writer: ProjectWriter<Vec<u8>>,
+    writer: ProjectWriter<ProjectSink>,
     path: PathBuf,
     /// The path becomes the project's file (Save project as).
     becomes: bool,
@@ -83,11 +95,17 @@ pub struct Saving {
 }
 
 impl Saving {
-    /// Writes on for `slice`, a step at least; false when the bytes are whole.
+    /// Writes on for `slice`; false when the bytes are whole, or the save
+    /// was given up. It stops early while the file has not yet taken what
+    /// was written (the browser writes in its own time, and holds what
+    /// waits in memory), so it may write nothing in a frame.
     pub fn write(&mut self, slice: Duration) -> bool {
         let start = Instant::now();
         loop {
-            if !self.writer.advance() {
+            if self.waits() {
+                return true;
+            }
+            if !self.writer.advance() || self.given_up() {
                 return false;
             }
             if start.elapsed() >= slice {
@@ -104,6 +122,27 @@ impl Saving {
     /// The file's name.
     pub fn name(&self) -> String {
         self.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+    }
+
+    /// The user gave the save up outside the app: in the browser, the
+    /// picker that asked where to save was cancelled. The desktop asks
+    /// before the saving begins.
+    fn given_up(&self) -> bool {
+        #[cfg(target_arch = "wasm32")]
+        return self.writer.sink().cancelled();
+        #[cfg(not(target_arch = "wasm32"))]
+        false
+    }
+
+    /// The file has not yet taken enough of what was written for more to
+    /// be written now: in the browser, while the picker is open or the
+    /// disk is slower than the writer. The desktop writes each chunk
+    /// before it goes on.
+    fn waits(&self) -> bool {
+        #[cfg(target_arch = "wasm32")]
+        return self.writer.sink().busy();
+        #[cfg(not(target_arch = "wasm32"))]
+        false
     }
 }
 
@@ -506,7 +545,7 @@ impl App {
             let _ = title;
             let path = PathBuf::from(default);
             Some(make(&path).and_then(|text| {
-                match crate::web::save_as(default, filter.0, filter.1, &text, false).map_err(spline_fitter::Error::new)? {
+                match crate::web::save_as(default, filter.0, filter.1, &text).map_err(spline_fitter::Error::new)? {
                     crate::web::Saving::Downloaded => Ok(Some(path)),
                     crate::web::Saving::Asked => Ok(None),
                 }
@@ -935,36 +974,48 @@ impl App {
         self.begin_saving(path, true);
     }
 
-    /// Saves the project to `path`: at once when its bytes are made within
-    /// a second, else in a dialog that shows how far the writing is and can
+    /// Saves the project to `path`: at once when it is written within a
+    /// second, else in a dialog that shows how far the writing is and can
     /// cancel it. The file is of the project as it is now. `becomes`: the
     /// path becomes the project's file.
     fn begin_saving(&mut self, path: PathBuf, becomes: bool) {
-        let Some(file) = self.projects.file.as_mut() else { return };
-        // Said before the bytes are made, not after.
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Err(e) = spline_fitter::project::check_writable(&path) {
-            return self.fail(format!("Save failed: {e}"));
+        if self.projects.file.is_none() {
+            return;
         }
-        let mut saving = Saving { writer: ProjectWriter::new(file, Vec::new()), path, becomes, stamp: self.projects.stamp, then: None };
-        if saving.write(self.file_slice) && saving.progress() < AT_ONCE {
+        // The file is opened first: one that cannot be written says so
+        // before anything is written, and the browser asks where to save
+        // while the click that asked still lets it.
+        let sink = match open_sink(&path) {
+            Ok(sink) => sink,
+            Err(e) => return self.fail(format!("Save failed: {e}")),
+        };
+        let Some(file) = self.projects.file.as_mut() else { return };
+        let mut saving = Saving { writer: ProjectWriter::new(file, sink), path, becomes, stamp: self.projects.stamp, then: None };
+        // What is left of a save that will take under a second is written
+        // now, but no faster than the file takes it: one the browser has
+        // to catch up with goes on in the dialog.
+        if saving.write(self.file_slice) && (saving.progress() < AT_ONCE || saving.write(Duration::MAX)) {
             self.dialog = Some(Dialog::Saving(saving));
             return;
         }
         self.finish_saving(saving);
     }
 
-    /// Writes the file of the project whose bytes are made (what is left of
-    /// them is made now), then goes on with what waited for the save.
+    /// Writes what is left of the project being saved and puts the file in
+    /// place, then goes on with what waited for the save.
     pub fn finish_saving(&mut self, saving: Saving) {
+        if saving.given_up() {
+            return self.set_status("Save cancelled.");
+        }
         let Saving { writer, path, becomes, stamp, then } = saving;
-        // A project the reader would refuse is not written: the error says
-        // where it is wrong ("Save failed: <place>: <problem>.").
-        let bytes = match writer.finish() {
-            Ok(bytes) => bytes,
+        // A project the reader would refuse is not saved: the error says
+        // where it is wrong ("Save failed: <place>: <problem>."). Nor is
+        // one the file did not take ("Save failed: <why>").
+        let sink = match writer.finish() {
+            Ok(sink) => sink,
             Err(e) => return self.fail(e.0),
         };
-        match write_project(&bytes, &path) {
+        match end_saving(sink) {
             // The browser saves it and says so later (`project_saved`).
             Ok(false) => self.saved_later = Some(SavedLater { stamp, then }),
             Ok(true) => {
@@ -1033,26 +1084,22 @@ impl App {
     }
 }
 
-/// Writes the bytes of a project to `path`; false when the browser
-/// finishes it later. The browser writes over a file it was given (Chrome,
-/// Edge), asks where to save a new one there, and elsewhere downloads it
-/// under its name.
-fn write_project(bytes: &[u8], path: &Path) -> Result<bool> {
+/// Opens the file a project is saved to. The desktop writes a temporary
+/// file beside `path`, refusing a read-only `path`. The browser writes over
+/// a file it was given (Chrome, Edge), asks where to save a new one there,
+/// and elsewhere gathers a download under the name of `path`.
+fn open_sink(path: &Path) -> Result<ProjectSink> {
     #[cfg(not(target_arch = "wasm32"))]
-    return spline_fitter::project::write_project_bytes(bytes, path).map(|()| true);
+    return spline_fitter::project::FileSink::create(path);
     #[cfg(target_arch = "wasm32")]
-    {
-        // The writer writes UTF-8 JSON.
-        let text = std::str::from_utf8(bytes).map_err(|e| spline_fitter::Error::new(e.to_string()))?;
-        let path = path.to_string_lossy();
-        if crate::web::fsa_id(&path).is_some() {
-            crate::web::save_in_place(&path, text, true);
-            return Ok(false);
-        }
-        let name = crate::web::name_of(&path);
-        match crate::web::save_as(&name, "Spline project", &["asfproj"], text, true).map_err(spline_fitter::Error::new)? {
-            crate::web::Saving::Downloaded => Ok(true),
-            crate::web::Saving::Asked => Ok(false),
-        }
-    }
+    crate::web::SaveSink::begin(&path.to_string_lossy(), "Spline project", &["asfproj"]).map_err(spline_fitter::Error::new)
+}
+
+/// Puts the written file in place; false when the browser finishes it
+/// later (and says so).
+fn end_saving(sink: ProjectSink) -> Result<bool> {
+    #[cfg(not(target_arch = "wasm32"))]
+    return sink.commit().map(|()| true);
+    #[cfg(target_arch = "wasm32")]
+    Ok(sink.end())
 }

@@ -3028,6 +3028,11 @@ fn a_project_long_to_write_is_saved_behind_a_progress_bar() {
             h.step();
         }
     };
+    // The temporary files beside the projects: the file being written.
+    let temporary = || {
+        let names = std::fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned());
+        names.filter(|n| n.starts_with('.') && n.ends_with(".tmp")).collect::<Vec<_>>()
+    };
 
     // Written within the first slice of time: saved at once, no dialog.
     let (mut at_once, path) = made("at_once.asfproj", false);
@@ -3047,7 +3052,10 @@ fn a_project_long_to_write_is_saved_behind_a_progress_bar() {
     assert!(last > 0.0 && last < 0.1, "{last}");
     let (mut frames, mut shown) = (0, 0);
     while writing.state().dialog.is_some() {
-        assert!(!path.exists(), "the file is written at the end");
+        assert!(!path.exists(), "the file is in place at the end");
+        // It is written beside, from the start.
+        let temporary = temporary();
+        assert!(temporary.len() == 1 && temporary[0].starts_with(".long.asfproj."), "{temporary:?}");
         assert!(writing.state().projects.modified);
         writing.step();
         frames += 1;
@@ -3073,16 +3081,20 @@ fn a_project_long_to_write_is_saved_behind_a_progress_bar() {
     assert!(!writing.state().projects.modified);
     assert_eq!(writing.state().projects.label(), "long.asfproj\n5 airfoils, 1 optimization run");
     assert_eq!(in_file(&path), kept(&writing));
+    assert!(temporary().is_empty());
 
-    // Cancel gives the saving up: no file, and the runs are still unsaved.
+    // Cancel gives the saving up: no file, nothing written beside it, and
+    // the runs are still unsaved.
     let (mut cancelled, path) = made("cancelled.asfproj", true);
     cancelled.state_mut().on_save_project();
     cancelled.run_steps(2);
+    assert_eq!(temporary().len(), 1);
     cancelled.get_by_label("Cancel").click();
     cancelled.run_steps(3);
     assert!(cancelled.state().dialog.is_none());
     assert_eq!(cancelled.state().status, "Save cancelled.");
     assert!(!path.exists());
+    assert!(temporary().is_empty());
     assert!(cancelled.state().projects.modified);
     // A file that is there stays as it was.
     std::fs::write(&path, "as it was").unwrap();
@@ -3131,6 +3143,8 @@ fn a_project_long_to_write_is_saved_behind_a_progress_bar() {
     assert!(refused.state().dialog.is_none());
     assert_eq!(refused.state().status, format!("Save failed: {} is read-only.", path.display()));
     assert!(refused.state().projects.modified);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "kept");
+    assert!(temporary().is_empty());
     #[allow(clippy::permissions_set_readonly_false)]
     permissions.set_readonly(false);
     std::fs::set_permissions(&path, permissions).unwrap();

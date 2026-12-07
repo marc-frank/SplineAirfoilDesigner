@@ -1916,8 +1916,10 @@ impl ProjectReader {
 // ---------------------------------------------------------------------------
 // Writing
 
-/// Where a writer's bytes go, a chunk at a time: a file being saved, or
-/// memory (a `Vec<u8>`).
+/// Where a writer's bytes go, a chunk at a time: a file being saved (on
+/// the desktop [`super::FileSink`], in the browser the app's own), or
+/// memory (a `Vec<u8>`). A sink that cannot take a chunk says why, and
+/// the save fails with "Save failed: <why>".
 pub trait Sink {
     fn write(&mut self, bytes: &[u8]) -> Result<()>;
 }
@@ -2432,6 +2434,12 @@ pub struct ProjectWriter<S: Sink> {
     failed: Option<Error>,
 }
 
+/// A sink that could not take a chunk fails the save as a unit the reader
+/// would refuse does: every error of the writer says that the save failed.
+fn sink_failed(e: Error) -> Error {
+    Error::new(format!("Save failed: {}", e.0))
+}
+
 /// The weight of a run or fit, for the progress: the floats it holds (its
 /// settings' three and its outcome's three among them), and 8.
 fn weight_of(run: &Run) -> u64 {
@@ -2544,7 +2552,7 @@ impl<S: Sink> ProjectWriter<S> {
         }
         if self.buffer.len() >= CHUNK {
             if let Err(e) = self.sink.write(&self.buffer) {
-                self.failed.get_or_insert(e);
+                self.failed.get_or_insert(sink_failed(e));
                 self.next = Next::Done;
             }
             self.buffer.clear();
@@ -2559,8 +2567,14 @@ impl<S: Sink> ProjectWriter<S> {
         if let Some(e) = self.failed {
             return Err(e);
         }
-        self.sink.write(&self.buffer)?;
+        self.sink.write(&self.buffer).map_err(sink_failed)?;
         Ok(self.sink)
+    }
+
+    /// The sink the bytes go to, as it is now: one that learns later that
+    /// its save was given up (the browser's picker cancelled) says so.
+    pub fn sink(&self) -> &S {
+        &self.sink
     }
 
     /// The place of airfoil `a` (from 0).

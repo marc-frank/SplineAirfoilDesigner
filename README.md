@@ -124,6 +124,11 @@ Source is set to GitHub Actions). In the browser:
   Access API: Save writes over the opened project, recent files reopen, and
   batch conversion works on folders. Other browsers open with the file picker
   or by dropping a file on the page and save as downloads.
+- Save project as asks where to save before it writes, while the click
+  still lets the page show the picker. Chrome and Edge empty the chosen file
+  as soon as it is chosen, so a Save as that is then cancelled or fails
+  leaves that file empty, and the status line says so. Save over the opened
+  project leaves it as it was when cancelled, as on the desktop.
 - The page asks before it is closed with unsaved runs, works offline after
   one visit, and can be installed as an app. It carries Selawik (Microsoft's
   open stand-in for Segoe UI) and Cascadia Mono, both under the SIL Open Font

@@ -84,8 +84,157 @@
     throw String((e && e.message) || e);
   };
 
+  const supported = () => typeof window.showOpenFilePicker === "function";
+
+  // The project's file being saved a chunk at a time, by token (beginSave,
+  // writeChunk, saveWaiting, endSave, abortSave). A save to a file chains
+  // its writes on the promise of the file's writable stream, so the chunks
+  // may come while the picker is still open; `waiting` counts the bytes not
+  // yet taken, and the app stops writing while there are many. The stream
+  // takes the file's place only when it is closed, and an aborted one leaves
+  // a file saved over as it was. A file chosen in the save picker is another
+  // matter: Chrome and Edge empty it (or make it) as soon as it is chosen,
+  // so a save there that does not end leaves it empty, and says so
+  // (`emptied`, its name). A save without a picker gathers the chunks as the
+  // parts of a download. `state` is "" while the save goes on, "cancelled"
+  // after the picker was cancelled or the save given up, or why it failed.
+  const saves = new Map();
+  let lastToken = 0;
+
+  function stop(save, e) {
+    if (!save.state) save.state = e && e.name === "AbortError" ? "cancelled" : String((e && e.message) || e);
+    return null;
+  }
+
+  // What is said of a file the save picker chose, once its save did not end.
+  const leftEmpty = (save) =>
+    save.emptied ? `${save.emptied} is left empty: the browser empties a file as soon as it is chosen to save to.` : "";
+
+  // Hands a download to the browser. The address of its data is let go a
+  // minute later, not at once: a large file may not have started by then.
+  function download(name, parts) {
+    const url = URL.createObjectURL(new Blob(parts, { type: "application/octet-stream" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  }
+
   window.splineFitterFiles = {
-    supported: () => typeof window.showOpenFilePicker === "function",
+    supported,
+
+    // Begins a save: over the file `id` (picked before), else to the place
+    // the picker asks for now, else, where there is no picker, as the
+    // download `name`. Answers its token at once.
+    beginSave: (id, name, description, extensions) => {
+      const save = { state: "", id: null, name, parts: null, chain: null, waiting: 0, emptied: "" };
+      if (id) {
+        save.chain = handle(id).then(async (h) => {
+          if (!h || !(await permitted(h, "readwrite"))) throw "the browser did not allow writing " + name;
+          save.id = id;
+          save.name = h.name;
+          return h.createWritable();
+        });
+      } else if (supported()) {
+        // Shown first, while the click that asked still lets a page show it.
+        // A save given up while it was open does not keep the file chosen.
+        save.chain = window
+          .showSaveFilePicker({ id: "airfoils", suggestedName: name, types: types(description, extensions) })
+          .then(async (h) => {
+            save.emptied = h.name;
+            if (save.state) return null;
+            save.id = await keep(h);
+            save.name = h.name;
+            return h.createWritable();
+          });
+      } else {
+        save.parts = [];
+      }
+      if (save.chain) save.chain = save.chain.catch((e) => stop(save, e));
+      lastToken += 1;
+      saves.set(lastToken, save);
+      return lastToken;
+    },
+
+    // Takes the next chunk: the bytes that wait for the file with it (0 for
+    // a download, whose parts take them at once), false when the save was
+    // cancelled (the chunk goes nowhere), or why it failed.
+    writeChunk: (token, bytes) => {
+      const save = saves.get(token);
+      if (!save || save.state === "cancelled") return false;
+      if (save.state) return save.state;
+      if (save.parts) {
+        save.parts.push(bytes);
+        return 0;
+      }
+      save.waiting += bytes.length;
+      save.chain = save.chain.then(async (w) => {
+        try {
+          if (!w) return null;
+          await w.write(bytes);
+          return w;
+        } catch (e) {
+          stop(save, e);
+          await w.abort().catch(() => {});
+          return null;
+        } finally {
+          save.waiting -= bytes.length;
+        }
+      });
+      return save.waiting;
+    },
+
+    // The bytes that still wait for the file (none once the save ended).
+    saveWaiting: (token) => {
+      const save = saves.get(token);
+      return save ? save.waiting : 0;
+    },
+
+    // Ends a save: { id, name } once the file is written (at once for a
+    // download, with an empty id), null when the picker was cancelled; a
+    // failure rejects with its message.
+    endSave: (token) => {
+      const save = saves.get(token);
+      saves.delete(token);
+      if (!save) return Promise.resolve(null);
+      if (save.parts) {
+        download(save.name, save.parts);
+        return Promise.resolve({ id: "", name: save.name });
+      }
+      // Why it failed, and what is left of a file the picker chose.
+      const failed = (why) => {
+        const note = leftEmpty(save);
+        return note ? `${why.replace(/\.?$/, ".")} ${note}` : why;
+      };
+      return save.chain.then(async (w) => {
+        if (!w) {
+          if (save.state === "cancelled") return null;
+          throw failed(save.state);
+        }
+        try {
+          await w.close();
+        } catch (e) {
+          throw failed(String((e && e.message) || e));
+        }
+        return { id: save.id, name: save.name };
+      });
+    },
+
+    // Gives a save up: a file saved over stays as it was. Answers, once the
+    // picker has answered, what to say of a file it chose (left empty), or
+    // null.
+    abortSave: (token) => {
+      const save = saves.get(token);
+      saves.delete(token);
+      if (!save) return Promise.resolve(null);
+      if (!save.state) save.state = "cancelled";
+      if (!save.chain) return Promise.resolve(null);
+      return save.chain
+        .then((w) => w && w.abort())
+        .catch(() => {})
+        .then(() => leftEmpty(save) || null);
+    },
 
     // { id, name, bytes } or null.
     open: (description, extensions) =>
@@ -110,14 +259,6 @@
           return { id: await keep(h), name: h.name };
         })
         .catch(quiet),
-
-    // Writes over a file picked before; true when written.
-    save: async (id, text) => {
-      const h = await handle(id);
-      if (!h || !(await permitted(h, "readwrite"))) return false;
-      await write(h, text);
-      return true;
-    },
 
     // { id, name } or null.
     pickFolder: () =>

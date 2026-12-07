@@ -1858,16 +1858,108 @@ fn a_save_writes_a_unit_a_step_from_a_snapshot() {
     assert!(progress.windows(2).all(|w| w[0] < w[1]), "{progress:?}");
     assert_eq!(writer.progress(), 1.0);
     assert_eq!(writer.finish().unwrap(), GOLDEN);
-    // A project larger than a chunk.
-    let mut large = read(GOLDEN).unwrap();
-    let outline = &mut Arc::make_mut(&mut large.airfoils[0]).outline;
-    outline.coordinates = (0..100_000).map(|i| Vec2::new(i as f64 / 7.0, -(i as f64) / 3.0)).collect();
-    large.runs.retain(|r| r.airfoil != AirfoilKey(1));
+    let large = large_project();
     let mut kept = Kept::default();
     ProjectWriter::unstamped(&large, &mut kept).finish().unwrap();
     assert!(kept.writes > 1);
     assert_eq!(kept.bytes, project_bytes(&large).unwrap());
     assert_eq!(read(&kept.bytes).unwrap(), large);
+    // Written a step at a time into memory, it is the file written at once.
+    let mut stepped = ProjectWriter::unstamped(&large, Vec::new());
+    while stepped.advance() {}
+    assert_eq!(stepped.finish().unwrap(), kept.bytes);
     let mut full = Kept { refuse: true, ..Kept::default() };
-    assert_eq!(ProjectWriter::unstamped(&large, &mut full).finish().err().map(|e| e.0).as_deref(), Some("The disk is full."));
+    assert_eq!(
+        ProjectWriter::unstamped(&large, &mut full).finish().err().map(|e| e.0).as_deref(),
+        Some("Save failed: The disk is full.")
+    );
+}
+
+/// A project larger than a chunk of the writer.
+fn large_project() -> ProjectFile {
+    let mut large = read(GOLDEN).unwrap();
+    let outline = &mut Arc::make_mut(&mut large.airfoils[0]).outline;
+    outline.coordinates = (0..100_000).map(|i| Vec2::new(i as f64 / 7.0, -(i as f64) / 3.0)).collect();
+    large.runs.retain(|r| r.airfoil != AirfoilKey(1));
+    large
+}
+
+/// A save to a file goes, chunk by chunk, to a temporary file beside it,
+/// which takes the file's place at the end: until then the file is as it
+/// was, and a save given up leaves nothing behind.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn a_file_is_saved_in_chunks_and_replaced_at_the_end() {
+    use crate::project::FileSink;
+    let large = large_project();
+    let whole = project_bytes(&large).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("large.asfproj");
+    let entries = || {
+        let mut names: Vec<String> = std::fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        names.sort();
+        names
+    };
+    // A new file is not there until the end.
+    let mut writer = ProjectWriter::unstamped(&large, FileSink::create(&path).unwrap());
+    let mut steps = 0;
+    while writer.advance() {
+        steps += 1;
+        assert!(!path.exists(), "step {steps}");
+    }
+    let temp = entries();
+    assert_eq!(temp.len(), 1);
+    assert!(temp[0].starts_with(".large.asfproj.") && temp[0].ends_with(".tmp"), "{temp:?}");
+    writer.finish().unwrap().commit().unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), whole);
+    assert_eq!(entries(), ["large.asfproj"]);
+    // A file that is there stays as it was until the end, and a save given
+    // up part way leaves it so, without the temporary file.
+    std::fs::write(&path, "as it was").unwrap();
+    let mut writer = ProjectWriter::unstamped(&large, FileSink::create(&path).unwrap());
+    for _ in 0..2 {
+        writer.advance();
+    }
+    assert_eq!(entries().len(), 2);
+    assert!(std::fs::metadata(dir.path().join(&entries()[0])).unwrap().len() > 0, "a chunk is written");
+    drop(writer);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "as it was");
+    assert_eq!(entries(), ["large.asfproj"]);
+    let mut writer = ProjectWriter::unstamped(&large, FileSink::create(&path).unwrap());
+    while writer.advance() {
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "as it was");
+    }
+    writer.finish().unwrap().commit().unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), whole);
+    assert_eq!(read(&std::fs::read(&path).unwrap()).unwrap(), large);
+    // A read-only file is refused before anything is written.
+    let mut permissions = std::fs::metadata(&path).unwrap().permissions();
+    permissions.set_readonly(true);
+    std::fs::set_permissions(&path, permissions.clone()).unwrap();
+    assert_eq!(FileSink::create(&path).err().map(|e| e.0), Some(format!("{} is read-only.", path.display())));
+    assert_eq!(entries(), ["large.asfproj"]);
+    #[allow(clippy::permissions_set_readonly_false)]
+    permissions.set_readonly(false);
+    std::fs::set_permissions(&path, permissions).unwrap();
+}
+
+/// The temporary file of a target with a long name takes the start of the
+/// name only (64 bytes, cut between characters), so a target whose name
+/// the file system takes can be saved; the target is not written to until
+/// the end, which a long path need not reach here.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn a_long_name_gets_a_short_temporary_file() {
+    use crate::project::FileSink;
+    let dir = tempfile::tempdir().unwrap();
+    // 63 ASCII bytes, then two-byte characters: the 64th byte is inside one.
+    let name = format!("{}{}.asfproj", "a".repeat(63), "é".repeat(90));
+    assert!(name.len() > 243 && name.len() <= 255, "{}", name.len());
+    let sink = FileSink::create(&dir.path().join(&name)).unwrap();
+    let temp: Vec<String> = std::fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    assert_eq!(temp.len(), 1);
+    let start = format!(".{}.", "a".repeat(63));
+    assert!(temp[0].starts_with(&start) && temp[0].ends_with(".tmp") && temp[0].len() == start.len() + 6 + 4, "{temp:?}");
+    drop(sink);
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
 }

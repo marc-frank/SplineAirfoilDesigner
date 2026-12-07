@@ -7,7 +7,7 @@
 //! are read by the reader of release 0.2 (`legacy`) and brought into the
 //! project by [`import`]; [`wire`] carries a fit to the browser version's
 //! worker and back, in the JSON of format 2. This module writes a file
-//! safely.
+//! safely ([`FileSink`]).
 
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::Path;
@@ -79,23 +79,72 @@ pub fn check_writable(path: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Writes the bytes of a project file to `path` atomically (a temporary
-/// file in the target directory replaces the target). A failure leaves an
-/// existing file untouched.
 #[cfg(not(target_arch = "wasm32"))]
-pub fn write_project_bytes(bytes: &[u8], path: &Path) -> Result<()> {
-    let io = |e: std::io::Error| Error::new(e.to_string());
-    check_writable(path)?;
-    let dir = path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
-    let mut temp = tempfile::Builder::new().prefix(".").suffix(".tmp").tempfile_in(dir).map_err(io)?;
-    use std::io::Write;
-    temp.write_all(bytes).map_err(io)?;
-    temp.as_file().sync_all().map_err(io)?;
-    if let Ok(meta) = std::fs::metadata(path) {
-        temp.as_file().set_permissions(meta.permissions()).map_err(io)?;
+fn io_error(e: std::io::Error) -> Error {
+    Error::new(e.to_string())
+}
+
+/// A file being saved, a chunk at a time, so that the whole text of a
+/// large project is never held in memory. The chunks go to a temporary
+/// file beside the target (`.<name>.XXXXXX.tmp`, of a long name its start),
+/// which replaces the target only when [`Self::commit`] is called: until
+/// then the target is as it was, or is not there. Dropping the sink without committing it (Cancel,
+/// a failure) removes the temporary file.
+#[cfg(not(target_arch = "wasm32"))]
+pub struct FileSink {
+    temp: tempfile::NamedTempFile,
+    path: std::path::PathBuf,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl FileSink {
+    /// Begins saving to `path`. A read-only target is refused here, before
+    /// anything is written, as is a folder where no file can be made.
+    pub fn create(path: &Path) -> Result<Self> {
+        check_writable(path)?;
+        let dir = path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
+        let temp = tempfile::Builder::new().prefix(&temp_prefix(path)).suffix(".tmp").tempfile_in(dir).map_err(io_error)?;
+        Ok(FileSink { temp, path: path.to_path_buf() })
     }
-    temp.persist(path).map_err(|e| io(e.error))?;
-    Ok(())
+
+    /// Puts the written file in the target's place in one step, on disk
+    /// first and with the target's permissions, so that a crash leaves
+    /// either the old file or the new one whole. A failure leaves the
+    /// target as it was and removes the temporary file.
+    pub fn commit(self) -> Result<()> {
+        let FileSink { temp, path } = self;
+        temp.as_file().sync_all().map_err(io_error)?;
+        if let Ok(meta) = std::fs::metadata(&path) {
+            temp.as_file().set_permissions(meta.permissions()).map_err(io_error)?;
+        }
+        temp.persist(&path).map_err(|e| io_error(e.error))?;
+        Ok(())
+    }
+}
+
+/// The start of the temporary file's name: a dot and the target's name,
+/// so that a file left by a crash says what it was for. Of a long name only
+/// the first 64 bytes are taken: the temporary name then stays well inside
+/// the 255 a file system allows, however long the target's name is.
+#[cfg(not(target_arch = "wasm32"))]
+fn temp_prefix(path: &Path) -> String {
+    const NAME_BYTES: usize = 64;
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let mut end = name.len().min(NAME_BYTES);
+    while !name.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!(".{}.", &name[..end])
+}
+
+/// The writer hands its bytes over in chunks of about a megabyte, so they
+/// go to the file as they come, without a buffer of their own.
+#[cfg(not(target_arch = "wasm32"))]
+impl v3::Sink for FileSink {
+    fn write(&mut self, bytes: &[u8]) -> Result<()> {
+        use std::io::Write;
+        self.temp.as_file_mut().write_all(bytes).map_err(io_error)
+    }
 }
 
 #[cfg(test)]

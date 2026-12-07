@@ -515,10 +515,27 @@ impl App {
                     self.project_saved(std::path::PathBuf::from(&path));
                 }
             }
-            Incoming::Status(text) => self.set_status(text),
+            Incoming::Cancelled { project } => {
+                // Nothing waits for a save of the project that did not happen.
+                if project {
+                    self.saved_later = None;
+                }
+                self.set_status("Save cancelled.");
+            }
             Incoming::Failed(text) => {
                 // A save that did not end: nothing waits for it any more.
                 self.saved_later = None;
+                self.fail(text);
+            }
+            Incoming::Emptied(note) => {
+                // Said after what the status line says of the save (it was
+                // cancelled, or why it failed), which stays.
+                let said = self.status.trim_end().to_string();
+                let text = match said.as_str() {
+                    "" => note,
+                    s if s.ends_with('.') => format!("{s} {note}"),
+                    s => format!("{s}. {note}"),
+                };
                 self.fail(text);
             }
             Incoming::Folder { target, path } => {

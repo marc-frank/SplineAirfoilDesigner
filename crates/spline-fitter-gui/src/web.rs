@@ -19,10 +19,15 @@ pub enum Incoming {
     Text(String),
     /// A save finished; `project` when it was the project's file.
     Saved { path: String, project: bool },
-    /// A status line (a cancelled save).
-    Status(String),
+    /// The picker that asked where to save was cancelled; `project` when
+    /// it was asked for the project's file.
+    Cancelled { project: bool },
     /// Something failed.
     Failed(String),
+    /// A save of the project that did not end had a file chosen in the
+    /// picker, which the browser empties as soon as it is chosen: what to
+    /// add to the status line about it.
+    Emptied(String),
     /// A batch folder was chosen (`target`: the target folder).
     Folder { target: bool, path: String },
     /// A batch's source files and the names already in its target folder.
@@ -191,35 +196,144 @@ pub enum Saving {
     Downloaded,
 }
 
-/// Saves `text`: asks for the place where the browser can (the answer
-/// arrives as `Saved`, `Status` or `Failed`), else downloads `name`.
-pub fn save_as(name: &str, filter: &str, exts: &[&str], text: &str, project: bool) -> Result<Saving, String> {
+/// Saves `text` (an exported file): asks for the place where the browser
+/// can (the answer arrives as `Saved`, `Cancelled` or `Failed`), else
+/// downloads `name`.
+pub fn save_as(name: &str, filter: &str, exts: &[&str], text: &str) -> Result<Saving, String> {
     if !files_supported() {
         return download(name, text).map(|()| Saving::Downloaded);
     }
     let args = vec![JsValue::from_str(name), JsValue::from_str(filter), extensions(exts), JsValue::from_str(text)];
     wasm_bindgen_futures::spawn_local(async move {
         deliver(match call("saveAs", args).await {
-            Ok(v) if v.is_object() => Incoming::Saved { path: fsa_path(&text_field(&v, "id"), &text_field(&v, "name")), project },
-            Ok(_) => Incoming::Status("Save cancelled.".into()),
+            Ok(v) if v.is_object() => Incoming::Saved { path: fsa_path(&text_field(&v, "id"), &text_field(&v, "name")), project: false },
+            Ok(_) => Incoming::Cancelled { project: false },
             Err(e) => Incoming::Failed(format!("Save failed: {e}")),
         });
     });
     Ok(Saving::Asked)
 }
 
-/// Writes `text` over the file at `path` (picked before); the answer
-/// arrives as `Saved` or `Failed`.
-pub fn save_in_place(path: &str, text: &str, project: bool) {
-    let Some(id) = fsa_id(path) else { return };
-    let (args, path) = (vec![JsValue::from_str(id), JsValue::from_str(text)], path.to_string());
-    wasm_bindgen_futures::spawn_local(async move {
-        deliver(match call("save", args).await {
-            Ok(v) if v.as_bool() == Some(true) => Incoming::Saved { path, project },
-            Ok(_) => Incoming::Failed(format!("Save failed: the browser did not allow writing {}", name_of(&path))),
-            Err(e) => Incoming::Failed(format!("Save failed: {e}")),
+/// The project's file being saved in the browser, a chunk at a time
+/// (web/fs.js beginSave, writeChunk, endSave, abortSave). In Chrome and Edge
+/// the chunks go to the file's writable stream, which takes the file's
+/// place only when it is closed at the end; elsewhere they are gathered as
+/// the parts of a download. No text of the whole project is made, in Rust
+/// or in JavaScript, and the writing waits while more than [`Self::HELD`]
+/// bytes wait for the file. Dropped before its end (Cancel, a failure), the
+/// save is aborted: a file saved over stays as it was, but a file chosen
+/// in the picker was emptied by the browser when it was chosen and stays
+/// empty, which arrives as `Emptied`.
+pub struct SaveSink {
+    token: JsValue,
+    /// Gathered for a download, which ends at once.
+    download: bool,
+    /// The picker that asked where to save was cancelled.
+    cancelled: bool,
+    /// The bytes handed over that the file has not taken yet, as last told.
+    waiting: std::cell::Cell<f64>,
+    ended: bool,
+}
+
+impl SaveSink {
+    /// Begins saving to `path`: over the file a path `fsa/<id>/<name>`
+    /// names, else, where the browser can, to a place its picker asks for
+    /// now (the picker answers later), else as the download of the name.
+    pub fn begin(path: &str, filter: &str, exts: &[&str]) -> Result<Self, String> {
+        let id = fsa_id(path).map_or(JsValue::NULL, JsValue::from_str);
+        let download = id.is_null() && !files_supported();
+        let args = [id, JsValue::from_str(&name_of(path)), JsValue::from_str(filter), extensions(exts)];
+        let token = call_sync("beginSave", &args).filter(|t| !t.is_undefined()).ok_or("the browser cannot save files")?;
+        Ok(SaveSink { token, download, cancelled: false, waiting: std::cell::Cell::new(0.0), ended: false })
+    }
+
+    /// At most this many bytes wait in JavaScript's memory for the file
+    /// (two of the writer's chunks), so that a slow disk, or the picker
+    /// left open, does not gather the whole project there.
+    const HELD: f64 = (2 << 20) as f64;
+
+    /// The picker that asked where to save was cancelled: what is written
+    /// goes nowhere.
+    pub fn cancelled(&self) -> bool {
+        self.cancelled
+    }
+
+    /// More than [`Self::HELD`] bytes wait for the file: nothing more is
+    /// written until it has taken them.
+    pub fn busy(&self) -> bool {
+        if self.waiting.get() <= Self::HELD {
+            return false;
+        }
+        // A save that was cancelled or failed waits for nothing; the next
+        // chunk finds out which.
+        let waiting = call_sync("saveWaiting", std::slice::from_ref(&self.token)).and_then(|v| v.as_f64()).unwrap_or(0.0);
+        self.waiting.set(waiting);
+        waiting > Self::HELD
+    }
+
+    /// Ends the save: true when it is done now (a download), false when
+    /// the browser writes the file in its own time and then says so, as
+    /// `Saved`, `Cancelled` or `Failed`.
+    pub fn end(mut self) -> bool {
+        self.ended = true;
+        let promise = call_sync("endSave", std::slice::from_ref(&self.token));
+        if self.download {
+            return true;
+        }
+        wasm_bindgen_futures::spawn_local(async move {
+            let answer = match promise {
+                Some(p) => wasm_bindgen_futures::JsFuture::from(js_sys::Promise::resolve(&p))
+                    .await
+                    .map_err(|e| e.as_string().unwrap_or_else(|| format!("{e:?}"))),
+                None => Err("the browser cannot save files".to_string()),
+            };
+            deliver(match answer {
+                Ok(v) if v.is_object() => Incoming::Saved { path: fsa_path(&text_field(&v, "id"), &text_field(&v, "name")), project: true },
+                Ok(_) => Incoming::Cancelled { project: true },
+                Err(e) => Incoming::Failed(format!("Save failed: {e}")),
+            });
         });
-    });
+        false
+    }
+}
+
+impl spline_fitter::project::v3::Sink for SaveSink {
+    fn write(&mut self, bytes: &[u8]) -> spline_fitter::Result<()> {
+        if self.cancelled {
+            return Ok(());
+        }
+        // A copy into JavaScript's memory: the writer reuses its buffer.
+        let chunk: JsValue = js_sys::Uint8Array::from(bytes).into();
+        match call_sync("writeChunk", &[self.token.clone(), chunk]) {
+            Some(v) if v.as_f64().is_some() => {
+                self.waiting.set(v.as_f64().unwrap_or(0.0));
+                Ok(())
+            }
+            Some(v) if v.as_bool() == Some(false) => {
+                self.cancelled = true;
+                Ok(())
+            }
+            Some(v) => Err(spline_fitter::Error::new(v.as_string().unwrap_or_else(|| "the browser did not take the file".into()))),
+            None => Err(spline_fitter::Error::new("the browser cannot save files")),
+        }
+    }
+}
+
+impl Drop for SaveSink {
+    fn drop(&mut self) {
+        if self.ended {
+            return;
+        }
+        // The answer comes once the picker has answered: what to say of a
+        // file it chose, which is left empty.
+        let Some(promise) = call_sync("abortSave", std::slice::from_ref(&self.token)) else { return };
+        wasm_bindgen_futures::spawn_local(async move {
+            let note = wasm_bindgen_futures::JsFuture::from(js_sys::Promise::resolve(&promise)).await.ok().and_then(|v| v.as_string());
+            if let Some(note) = note {
+                deliver(Incoming::Emptied(note));
+            }
+        });
+    }
 }
 
 /// Asks for a batch folder; the answer arrives as `Folder`.
