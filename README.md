@@ -323,9 +323,10 @@ Python results), and differs on purpose where the behaviour was a defect:
   differed (NACA 2412, two sections of 25 control points, G1 to G3, pinned
   or fitted junction: control points 5.6e-9 to 1.9e-6 apart, now 1e-12 to
   3e-11; a wedge in four sections, G3: control points 1.2e-2 off its
-  mirror image, now 2e-9). The reference fit took 39 evaluations for
-  Python's 33 (31 with the junction point's parameter free); it takes 32
-  since the smoothing weighs the curve's bending (below).
+  mirror image, now 3e-10 pinned and 8e-9 fitted). The reference fit
+  took 39 evaluations for Python's 33 (31 with the junction point's
+  parameter free); it takes 32 since the smoothing weighs the curve's
+  bending (below).
 - A parametric junction (C1 to C3, and every junction of Direct LSQ) is
   the join of one curve over the points' parameter, cut where the
   sections meet: `C_a^(r)(1) / T_a^r = C_b^(r)(0) / T_b^r` with
