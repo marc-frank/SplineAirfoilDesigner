@@ -18,8 +18,11 @@ use crate::{bail, Result, Vec2};
 const REGULARIZATION: f64 = 1e-12;
 /// The most fits of one search. There is no rule that stops a search whose
 /// deviation stays level: fresh fits stay level for many counts and then
-/// drop (Darkstar tip at 1e-5, smoothing 1e-7: about 3e-5 from 19 to 57
-/// control points, within the tolerance at 64), so any such rule stopped
+/// drop (Darkstar tip at 1e-5: about 3e-5 from 19 to 57 control points,
+/// within the tolerance at 64; measured at smoothing 1e-7 of the earlier
+/// weight, which divided the bending by the trace of its matrix, so a
+/// different smoothing of the present kind at every count: about 6.5e-16 of
+/// it at 25 control points of 161 points), so any such rule stopped
 /// searches that would have met it. Esc cancels one that takes too long.
 const MAX_FITS: usize = 200;
 
