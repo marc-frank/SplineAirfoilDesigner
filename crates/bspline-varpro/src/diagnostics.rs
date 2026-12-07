@@ -158,8 +158,12 @@ pub fn curvature_extrema(curves: &[BSpline]) -> Vec<(usize, f64)> {
 /// Where the signed curvature changes sign along the chain (inflections):
 /// `(curve, parameter)` of each. A sign counts once `|κ|` exceeds the
 /// threshold of [`fairness`], so rounding noise around a straight stretch
-/// is no inflection. The zero is found by bisection between the samples
-/// where the sign flips; a flip across a junction (curvature jumping
+/// is no inflection. Between two samples of opposite counted sign the
+/// curvature runs within the threshold of zero, where rounding can flip
+/// its raw sign many times; the inflection is the raw flip nearest the
+/// middle of that run by arc length, so that it is the same point whichever
+/// end the curve is traversed from. The zero is found by bisection between
+/// the samples of that flip; a flip across a junction (curvature jumping
 /// through zero there) is placed at the start of the next curve.
 pub fn curvature_inflections(curves: &[BSpline]) -> Vec<(usize, f64)> {
     let (grids, kappas, threshold, _) = curvature_samples(curves);
@@ -176,16 +180,58 @@ pub fn curvature_inflections(curves: &[BSpline]) -> Vec<(usize, f64)> {
         let sign = k.signum();
         if let Some((from, was)) = last {
             if sign != was {
-                // The first raw sign change between the two signed samples.
-                let j = (from..i).find(|&j| samples[j + 1].2.signum() != was).unwrap_or(i - 1);
-                let (sa, ua, _) = samples[j];
-                let (sb, ub, _) = samples[j + 1];
-                found.push(if sa == sb { (sa, bisect_zero(&curves[sa], ua, ub, was)) } else { (sb, ub) });
+                found.push(middle_flip(curves, &samples[from..=i]));
             }
         }
         last = Some((i, sign));
     }
     found
+}
+
+/// The inflection of a run of samples whose first and last have opposite
+/// counted signs: the raw sign flip nearest the middle of the run by arc
+/// length (along the sampled points), bisected. The first raw flip in
+/// travel order was the last one when traversed the other way.
+///
+/// How far a flip is from the middle is the difference of its distances
+/// from the two ends, each summed from its own end, so that reversing the
+/// run swaps the two sums and leaves the difference as it was. Two flips
+/// equally near, one each side of the middle, are a tie that no order may
+/// break: then the inflection is the middle of the run itself, where the
+/// curvature is as close to zero as at either.
+fn middle_flip(curves: &[BSpline], run: &[(usize, f64, f64)]) -> (usize, f64) {
+    let points: Vec<Vec2> = run.iter().map(|&(s, u, _)| curves[s].point(u)).collect();
+    let step: Vec<f64> = points.windows(2).map(|w| (w[1] - w[0]).norm()).collect();
+    // From the start to each sample, and from each sample to the end.
+    let (mut from_start, mut to_end) = (vec![0.0; run.len()], vec![0.0; run.len()]);
+    for k in 1..run.len() {
+        from_start[k] = from_start[k - 1] + step[k - 1];
+    }
+    for k in (0..run.len() - 1).rev() {
+        to_end[k] = to_end[k + 1] + step[k];
+    }
+    // Half the step is on either side of the flip: it cancels.
+    let off = |j: usize| (from_start[j] - to_end[j + 1]).abs();
+    let flips: Vec<usize> = (0..run.len() - 1).filter(|&j| run[j + 1].2.signum() != run[j].2.signum()).collect();
+    let nearest = flips.iter().map(|&j| off(j)).fold(f64::INFINITY, f64::min);
+    let tied: Vec<usize> = flips.into_iter().filter(|&j| off(j) == nearest).collect();
+    if let [j] = tied[..] {
+        let ((sa, ua, ka), (sb, ub, _)) = (run[j], run[j + 1]);
+        return match sa == sb {
+            true => (sa, bisect_zero(&curves[sa], ua, ub, ka.signum())),
+            false => (sb, ub),
+        };
+    }
+    // The middle: in the step where the distance from the start overtakes
+    // the distance to the end, at the share of the step where they meet (a
+    // step across a junction has no length: the junction).
+    let j = (0..run.len() - 1).find(|&j| from_start[j + 1] >= to_end[j + 1]).unwrap_or(0);
+    let ((sa, ua, _), (sb, ub, _)) = (run[j], run[j + 1]);
+    let (before, after) = (to_end[j] - from_start[j], from_start[j + 1] - to_end[j + 1]);
+    match sa == sb && before + after > 0.0 {
+        true => (sa, ua + (ub - ua) * before / (before + after)),
+        false => (sb, ub),
+    }
 }
 
 /// The parameter in `[a, b]` where the curvature of `curve` leaves the sign
@@ -328,6 +374,48 @@ mod tests {
         // A plain arc-like bump bends one way only.
         let bump: Vec<Vec2> = (0..9).map(|i| { let x = i as f64 / 8.0; Vec2::new(x, 0.1 * (std::f64::consts::PI * x).sin()) }).collect();
         assert!(curvature_inflections(&[BSpline::uniform(5, bump).unwrap()]).is_empty());
+    }
+
+    /// On a straight stretch the computed curvature is rounding noise whose
+    /// sign flips at random. The inflection there is the flip nearest the
+    /// middle of the stretch, in either direction of travel
+    /// (the first flip in travel order was at the stretch's near end).
+    #[test]
+    fn an_inflection_on_a_straight_stretch_is_at_its_middle() {
+        // An S, point-symmetric about the origin: bends one way, runs
+        // straight over four of its six spans, bends the other way. Tilted,
+        // so that the straight spans' curvature is noise, not exactly zero.
+        let (along, across) = (Vec2::new(0.3f64.cos(), 0.3f64.sin()), Vec2::new(-0.3f64.sin(), 0.3f64.cos()));
+        let points: Vec<Vec2> = [(-4.0, -1.0), (-3.0, 0.0), (-2.0, 0.0), (-1.0, 0.0), (0.0, 0.0), (1.0, 0.0), (2.0, 0.0), (3.0, 0.0), (4.0, 1.0)]
+            .iter()
+            .map(|&(t, h)| t * along + h * across)
+            .collect();
+        let curve = BSpline::uniform(3, points).unwrap();
+        let reversed = BSpline { control_points: curve.control_points.iter().rev().copied().collect(), ..curve.clone() };
+        let at = |c: &BSpline| -> Vec<Vec2> { curvature_inflections(&[c.clone()]).iter().map(|&(_, u)| c.point(u)).collect() };
+        let (forward, backward) = (at(&curve), at(&reversed));
+        assert_eq!((forward.len(), backward.len()), (1, 1), "{forward:?} {backward:?}");
+        // Within about a sample step (1/64 of a span, 0.016 long here) of the
+        // middle, the origin, both ways: 0.025 off. The first flip in travel
+        // order was 2.08 off, at the near end of the straight spans.
+        for p in [forward[0], backward[0]] {
+            assert!(p.norm() < 0.05, "{p:?}");
+        }
+    }
+
+    /// Of the raw flips of a run the one nearest its middle counts; two
+    /// equally near, one each side, give the middle itself.
+    #[test]
+    fn the_flip_nearest_the_middle_of_the_run_counts() {
+        let line = BSpline::uniform(1, vec![Vec2::new(0.0, 0.0), Vec2::new(5.0, 0.0)]).unwrap();
+        let run = |kappa: &[f64]| -> Vec<(usize, f64, f64)> { kappa.iter().enumerate().map(|(i, &k)| (0, i as f64 / 5.0, k)).collect() };
+        let e = 1e-20;
+        // Flips after samples 0, 1 and 2: the one after 2, between 0.4 and
+        // 0.6, is centred (the first in travel order was after 0).
+        let (s, u) = middle_flip(&[line.clone()], &run(&[1.0, -e, e, -e, -e, -1.0]));
+        assert!(s == 0 && (0.4..=0.6).contains(&u), "{u}");
+        // Flips after samples 1 and 3, equally near: the middle, u = 0.5.
+        assert_eq!(middle_flip(&[line], &run(&[1.0, e, -e, -e, e, -1.0])), (0, 0.5));
     }
 
     /// The extrema found are the ones the fairness report counts, at the
