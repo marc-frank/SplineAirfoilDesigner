@@ -149,9 +149,14 @@ pub fn comb_values(curve: &BSpline, t: &[f64], quantity: usize) -> Vec<f64> {
     t.iter().map(|&u| interp(u, &grid, &values)).collect()
 }
 
+/// Points of the curves at 200 parameters each, in chain order.
+fn chain_samples(curves: &[BSpline]) -> Vec<Vec2> {
+    curves.iter().flat_map(|c| linspace(0.0, 1.0, 200).into_iter().map(move |u| c.point(u))).collect()
+}
+
 /// The x extent of the curves (1 if zero).
 fn chord_of_curves(curves: &[BSpline]) -> f64 {
-    let xs = curves.iter().flat_map(|c| linspace(0.0, 1.0, 200).into_iter().map(move |u| c.point(u).x));
+    let xs = chain_samples(curves).into_iter().map(|p| p.x);
     let (lo, hi) = xs.fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), x| (l.min(x), h.max(x)));
     let range = hi - lo;
     if range > 0.0 {
@@ -164,14 +169,29 @@ fn chord_of_curves(curves: &[BSpline]) -> f64 {
 /// The curvature comb: per section, teeth along the right normal whose
 /// length is `height` chords where the quantity, on the airfoil scaled to a
 /// unit chord, is 1.
+///
+/// Listed the other way, a curve's right normal turns round and so do the
+/// signs of κ and d²κ/ds², so their teeth stay where they were; dκ/ds and
+/// d³κ/ds³ keep their signs (an odd number of derivatives along an arc
+/// length that runs the other way), so their teeth would change sides. They
+/// are drawn along the right normal times the orientation of the chain (+1
+/// counterclockwise, by its signed area, -1 clockwise), which turns round
+/// with the normal: every comb is on the same side whichever end the
+/// points are listed from, and as before for points listed
+/// counterclockwise (Selig order). A chain of no area (a straight line,
+/// where every quantity is 0) counts as counterclockwise.
 pub fn comb(curves: &[BSpline], quantity: usize, height: f64, density: usize) -> ParityStrokes {
     let density = density.max(5);
     let chord = chord_of_curves(curves);
+    let side = match quantity % 2 {
+        1 => orientation(&chain_samples(curves)),
+        _ => 1.0,
+    };
     let mut strokes = ParityStrokes::default();
     for (i, curve) in curves.iter().enumerate() {
         let t = comb_parameters(curve, density);
         let values = comb_values(curve, &t, quantity);
-        let scale = height * chord.powi(quantity as i32 + 2);
+        let scale = side * height * chord.powi(quantity as i32 + 2);
         let teeth: Vec<[Vec2; 2]> = t
             .iter()
             .zip(&values)
@@ -298,6 +318,42 @@ mod tests {
         let [base, tip] = strokes[0].teeth[10];
         // Positive curvature (counterclockwise) along the right normal: outward.
         assert!(tip.norm() > base.norm());
+    }
+
+    /// Every comb, κ to d³κ/ds³, is the same when the points are listed
+    /// the other way: each tooth on the same side, of the same length.
+    #[test]
+    fn combs_stay_on_their_side_when_the_curve_is_reversed() {
+        let curve = |points: &[(f64, f64)]| BSpline::uniform(5, points.iter().map(|&(x, y)| Vec2::new(x, y)).collect()).unwrap();
+        // A cambered airfoil of two sections, its curvature and every
+        // derivative of it varying along it.
+        let chain = [
+            curve(&[(1.0, 0.0), (0.7, 0.08), (0.4, 0.14), (0.1, 0.12), (0.0, 0.05), (0.0, 0.0)]),
+            curve(&[(0.0, 0.0), (0.0, -0.03), (0.15, -0.05), (0.45, -0.02), (0.75, 0.0), (1.0, 0.0)]),
+        ];
+        let back: Vec<BSpline> = chain
+            .iter()
+            .rev()
+            .map(|c| BSpline {
+                knots: c.knots.iter().rev().map(|t| 1.0 - t).collect(),
+                control_points: c.control_points.iter().rev().copied().collect(),
+                ..c.clone()
+            })
+            .collect();
+        for quantity in 0..4 {
+            let forward = comb(&chain, quantity, 0.05, 40);
+            let reversed = comb(&back, quantity, 0.05, 40);
+            let longest = forward.iter().flat_map(|s| &s.teeth).map(|[a, b]| (b - a).norm()).fold(0.0, f64::max);
+            assert!(longest > 1e-3, "{quantity}: {longest}");
+            // Section 0 forward is section 1 reversed, its teeth in reverse.
+            for (side, other) in [(0, 1), (1, 0)] {
+                let (f, r) = (&forward[side].teeth, &reversed[other].teeth);
+                assert_eq!(f.len(), r.len());
+                for ([fb, ft], [rb, rt]) in f.iter().zip(r.iter().rev()) {
+                    assert!((fb - rb).norm() < 1e-9 && (ft - rt).norm() < 1e-6 * longest, "{quantity}: {fb} {ft} against {rb} {rt}");
+                }
+            }
+        }
     }
 
     #[test]

@@ -561,6 +561,13 @@ Python results), and differs on purpose where the behaviour was a defect:
   axis, and NACA 2412 reads 1.907 % camber at 41.7 % where Python read
   2.000 % at 40.65 %. The report of a saved fit takes its shape again when
   it is shown, as it does its curvature measures.
+- The dκ/ds and d³κ/ds³ combs stay on their side when the points are
+  listed the other way, as the κ and d²κ/ds² combs always did: their
+  teeth are drawn along the right-hand normal times the orientation of
+  the chain (+1 counterclockwise, by its signed area). Listed clockwise,
+  the right-hand normal turns round while those two quantities keep their
+  sign, so Python drew them on the other side. Counterclockwise (Selig)
+  points show them as before.
 - Every plot autoscales as pyqtgraph's do: it follows its data until you
   zoom or pan; then a button in its lower left corner (the corners of a
   frame, where pyqtgraph shows "A") or a double-click shows all the data
