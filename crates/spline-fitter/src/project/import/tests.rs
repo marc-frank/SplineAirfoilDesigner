@@ -533,42 +533,60 @@ fn numbers_taken_or_too_large_are_given_anew() {
     );
 }
 
-/// The user's airfoil library, the file SPLINE_FITTER_LIBRARY names, is
-/// imported whole ([`imported_whole`]).
+/// The user's airfoil library, the file SPLINE_FITTER_LIBRARY names (or
+/// its tolerance companion), is imported whole ([`imported_whole`]),
+/// without a warning, every run on the cut its airfoil kept.
 #[test]
 #[ignore = "reads the project file that SPLINE_FITTER_LIBRARY names"]
 fn a_real_project_is_imported_whole() {
-    imported_whole("SPLINE_FITTER_LIBRARY");
+    imported_whole("SPLINE_FITTER_LIBRARY", false, |runs| [runs, 0, 0]);
 }
 
 /// The user's AG 25 project, the file SPLINE_FITTER_AG25 names, is imported
 /// whole ([`imported_whole`]); its runs of retired optimizers are said so by
-/// the reader of before, as they always were.
+/// the reader of before, as they always were, and nothing else is. Its
+/// runs of two sections are on the cut the airfoil kept, its 195 runs of
+/// one section on the cut their settings make.
 #[test]
 #[ignore = "reads the project file that SPLINE_FITTER_AG25 names"]
 fn the_ag_25_project_is_imported_whole() {
-    imported_whole("SPLINE_FITTER_AG25");
+    imported_whole("SPLINE_FITTER_AG25", true, |_| [976, 195, 0]);
 }
 
-/// The warnings of the reader of before that an import passes on as they
-/// were: a retired or unknown optimizer. The others are the import's own.
-fn of_the_reader_before(warning: &str) -> bool {
-    warning.starts_with("Optimizer '")
+/// The one warning of the reader of before that an import of the user's
+/// files may pass on: a run of an optimizer that was retired. The reader
+/// says so of every such run, as it always did; an optimizer it does not
+/// know, and every repair of the import's own, would mean the file was not
+/// read as it was written.
+fn retired_optimizer(warning: &str) -> bool {
+    warning.starts_with("Optimizer '") && warning.contains("' was retired;")
 }
 
 /// A project of the user's, the file the variable `var` names (read, never
-/// written), is imported whole: without a repair of the import's own (the
-/// reader of before may still say that an optimizer was retired), every
-/// run on the cut its airfoil kept or its settings make, each the cut its
-/// settings make today; saved as format 3 to a temporary folder and opened
-/// again, it is the same project. What it finds, its sizes and its times
-/// are printed before it fails on any of it.
-fn imported_whole(var: &str) {
+/// written), is imported whole: without a warning (but, where `retired` is
+/// allowed, that an optimizer was retired), each airfoil, run and search
+/// the file holds under its number, with its link, settings and curve bit
+/// for bit as the reader of before reads them, the runs taking the ways to
+/// their cut that `paths` gives for the count of runs (each the cut its
+/// settings make today); saved as format 3 in steps to a temporary folder,
+/// as File > Save project saves it, and opened again in steps, it is the
+/// same project. What it finds, its sizes and its times are printed before
+/// it fails on any of it.
+fn imported_whole(var: &str, retired: bool, paths_of: fn(usize) -> [usize; 3]) {
+    use crate::project::v3::ProjectWriter;
+    use crate::project::FileSink;
     let path = std::env::var_os(var).unwrap_or_else(|| panic!("{var} names a project file of format 1 or 2"));
     let started = Instant::now();
     let bytes = std::fs::read(&path).unwrap();
     let size = bytes.len();
     let loaded_at = started.elapsed();
+    // The file as the reader of before reads it for the import, the
+    // settings as they were set: what the import has to hold, read apart
+    // from it.
+    let started = Instant::now();
+    let text = String::from_utf8(bytes.clone()).unwrap();
+    let old = legacy::ProjectReader::new(text).dispatched().importing().read().unwrap().project;
+    let old_read_at = started.elapsed();
     let started = Instant::now();
     let Ok(Opened::Older(mut import)) = open(bytes) else { panic!("not a file of format 1 or 2") };
     let (mut steps, mut last, mut read_at) = (0usize, 0.0f32, None);
@@ -594,7 +612,7 @@ fn imported_whole(var: &str) {
         p.runs.len(),
         p.searches.len()
     );
-    println!("  file read from disk in {loaded_at:.2?}");
+    println!("  file read from disk in {loaded_at:.2?}, by the reader of before in {old_read_at:.2?}");
     println!(
         "  imported in {imported_at:.2?} ({steps} steps; reading {:.2?}, converting {:.2?})",
         read_at.unwrap_or_default(),
@@ -608,11 +626,25 @@ fn imported_whole(var: &str) {
             None => said.push((w, 1)),
         }
     }
-    println!("  warnings: {} ({} of the reader before)", warnings.len(), warnings.iter().filter(|w| of_the_reader_before(w)).count());
-    for (text, n) in &said {
+    println!("  warnings: {} ({} of a retired optimizer)", warnings.len(), warnings.iter().filter(|w| retired_optimizer(w)).count());
+    for (text, n) in said.iter().take(20) {
         println!("    {n} x {text}");
     }
     println!("  cuts: (a) kept {}, (b) made by the settings {}, (c) not known {}", paths[0], paths[1], paths[2]);
+    // Nothing the reader of before read is left out, renumbered or changed
+    // on the way: a run dropped or altered would otherwise pass, as every
+    // later check compares the import with itself.
+    let started = Instant::now();
+    let changed = unlike_the_file(&p, &old);
+    println!(
+        "  against the reader of before: {} airfoils, {} runs, {} searches; {} differ {:?} (checked in {:.2?})",
+        old.airfoils.len(),
+        old.runs.len(),
+        old.searches.len(),
+        changed.len(),
+        &changed[..changed.len().min(10)],
+        started.elapsed()
+    );
     let started = Instant::now();
     let mut made: HashMap<(AirfoilKey, usize, bool), Option<Cut>> = HashMap::new();
     let mut unlike = vec![];
@@ -630,24 +662,100 @@ fn imported_whole(var: &str) {
         unlike.len(),
         &unlike[..unlike.len().min(10)]
     );
-    let started = Instant::now();
-    let saved = project_bytes(&p).unwrap();
-    let written_at = started.elapsed();
+    // Saved in steps to a temporary folder, never beside the user's file,
+    // through the sink File > Save project uses.
     let dir = tempfile::tempdir().unwrap();
     let copy = dir.path().join("imported.asfproj");
-    std::fs::write(&copy, &saved).unwrap();
     let started = Instant::now();
-    let again = read(std::fs::read(&copy).unwrap());
+    let mut writer = ProjectWriter::unstamped(&p, FileSink::create(&copy).unwrap());
+    let mut units = 0usize;
+    while writer.advance() {
+        units += 1;
+    }
+    writer.finish().unwrap().commit().unwrap();
+    let written_at = started.elapsed();
+    let saved = std::fs::read(&copy).unwrap();
+    assert!(saved == project_bytes(&p).unwrap(), "the file saved in steps is the file of the project");
+    let started = Instant::now();
+    let Ok(Opened::Format3(mut reader)) = open(saved.clone()) else { panic!("not of format 3") };
+    let mut read_steps = 0usize;
+    while reader.advance() {
+        read_steps += 1;
+    }
+    let again = reader.finish().unwrap();
     let reread_at = started.elapsed();
+    assert!(again.warnings.is_empty(), "{:?}", again.warnings);
     println!(
-        "  format 3: {:.1} MB ({:+.0}%), written in {written_at:.2?}, read again in {reread_at:.2?}",
+        "  format 3: {:.1} MB ({:+.0}%), saved in {written_at:.2?} ({units} units), opened again in {reread_at:.2?} ({read_steps} units)",
         mb(saved.len()),
         100.0 * (saved.len() as f64 / size as f64 - 1.0)
     );
-    assert_same(&again, &ProjectFile { read_version: Some("3.0.0".into()), ..p.clone() });
-    println!("  read again, the same project");
-    let repaired: Vec<&String> = warnings.iter().filter(|w| !of_the_reader_before(w)).collect();
-    assert!(repaired.is_empty(), "{} repairs of the import: {:?}", repaired.len(), &repaired[..repaired.len().min(10)]);
-    assert_eq!(paths[2], 0, "runs whose cut is not known");
+    assert_same(&again.project, &ProjectFile { read_version: Some("3.0.0".into()), ..p.clone() });
+    println!("  opened again, the same project");
+    let unexpected: Vec<&String> = warnings.iter().filter(|w| !(retired && retired_optimizer(w))).collect();
+    assert!(unexpected.is_empty(), "{} warnings: {:?}", unexpected.len(), &unexpected[..unexpected.len().min(10)]);
+    assert!(changed.is_empty(), "unlike the file: {changed:?}");
+    assert_eq!(paths, paths_of(old.runs.len()), "runs on (a) the cut kept, (b) the cut of their settings, (c) none");
     assert!(unlike.is_empty(), "runs on a cut other than the one their settings make today: {unlike:?}");
+}
+
+/// What of the file, as the reader of before read it (`old`), the import
+/// `p` does not hold as it was: the counts, each airfoil's outline in file
+/// order, and each run and search under its number, a run with its
+/// airfoil, search, settings, curve, outcome, history and (of a run of its
+/// own) date, floats bit for bit.
+fn unlike_the_file(p: &ProjectFile, old: &legacy::ProjectFile) -> Vec<String> {
+    let mut changed = vec![];
+    let counts = |airfoils: usize, runs: usize, searches: usize| format!("{airfoils} airfoils, {runs} runs, {searches} searches");
+    let (now, then) = (
+        counts(p.airfoils.len(), p.runs.len(), p.searches.len()),
+        counts(old.airfoils.len(), old.runs.len(), old.searches.len()),
+    );
+    if now != then {
+        changed.push(format!("{now}, not {then}"));
+    }
+    for (i, (a, o)) in p.airfoils.iter().zip(&old.airfoils).enumerate() {
+        if a.key != AirfoilKey(i as u32 + 1) || a.outline != o.data.outline() {
+            changed.push(format!("airfoil {}", i + 1));
+        }
+    }
+    let key: HashMap<&str, AirfoilKey> = old.airfoils.iter().enumerate().map(|(i, a)| (a.id.as_str(), AirfoilKey(i as u32 + 1))).collect();
+    // A run is a fit of the first search of the id it names.
+    let mut search_number: HashMap<&str, usize> = HashMap::new();
+    for s in &old.searches {
+        search_number.entry(s.search_id.as_str()).or_insert(s.number);
+    }
+    let curve = |r: &FitResult| {
+        let points: Vec<Vec<(u64, u64)>> = r.section_control_points.iter().map(|s| s.iter().map(|p| (p.x.to_bits(), p.y.to_bits())).collect()).collect();
+        let knots: Vec<Vec<u64>> = r.section_knots.iter().map(|s| s.iter().map(|k| k.to_bits()).collect()).collect();
+        let outcome = (r.final_error.to_bits(), r.num_iterations, r.num_evaluations, r.elapsed_seconds.to_bits(), r.converged, r.cancelled);
+        (r.degree, points, knots, outcome)
+    };
+    let history = |h: &[IterationRecord]| h.iter().map(|h| (h.iteration, h.error.to_bits(), h.elapsed_seconds.to_bits())).collect::<Vec<_>>();
+    for o in &old.runs {
+        let Some(r) = u32::try_from(o.number).ok().and_then(|n| p.run(n)) else {
+            changed.push(format!("run {} is not held", o.number));
+            continue;
+        };
+        let search = o.search.as_deref().and_then(|id| search_number.get(id)).map(|&n| n as u32);
+        let same = r.airfoil == key[o.airfoil.as_str()]
+            && r.search == search
+            && (&r.spline_config, &r.optimization_config) == (&o.spline_config, &o.optimization_config)
+            && curve(&r.result) == curve(&o.result)
+            && history(&r.loss_history) == history(&o.loss_history)
+            && (r.search.is_some() || r.timestamp == o.timestamp);
+        if !same {
+            changed.push(format!("run {}", o.number));
+        }
+    }
+    for o in &old.searches {
+        let same = u32::try_from(o.number)
+            .ok()
+            .and_then(|n| p.search(n))
+            .is_some_and(|s| (&s.spline_config, &s.optimization_config, &s.timestamp) == (&o.spline_config, &o.optimization_config, &o.timestamp));
+        if !same {
+            changed.push(format!("search {}", o.number));
+        }
+    }
+    changed
 }

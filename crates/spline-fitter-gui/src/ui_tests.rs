@@ -1111,11 +1111,13 @@ fn the_mistakes_preview_is_of_the_file_and_zooms_to_each_mistake() {
 }
 
 /// The same for every file of a folder of airfoils that holds mistakes:
-/// `SPLINE_FITTER_LIBRARY=<folder> cargo test -- --ignored every_mistake_of_a_library`.
+/// `SPLINE_FITTER_AIRFOILS=<folder> cargo test -- --ignored every_mistake_of_a_library`.
+/// (SPLINE_FITTER_LIBRARY names the library's project file, which the
+/// tests of projects read.)
 #[test]
 #[ignore = "reads a folder of airfoil files"]
 fn the_zoom_shows_every_mistake_of_a_library() {
-    let Some(dir) = std::env::var_os("SPLINE_FITTER_LIBRARY") else { panic!("SPLINE_FITTER_LIBRARY names no folder") };
+    let Some(dir) = std::env::var_os("SPLINE_FITTER_AIRFOILS") else { panic!("SPLINE_FITTER_AIRFOILS names no folder") };
     let mut names: Vec<_> = std::fs::read_dir(&dir).unwrap().filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "dat")).collect();
     names.sort();
     let mut h = harness();
@@ -3222,6 +3224,82 @@ fn saving_over_an_older_file_asks_first() {
     assert_eq!(h.state().status, "New project");
     assert!(h.state().projects.file.is_none());
     assert_eq!(read_project(&path).airfoils.len(), 2, "the airfoil added is in the file");
+}
+
+/// The user's airfoil library opens in the window and is saved as File >
+/// Save project saves it: asked first, as it is of an older format, then
+/// converted, in steps behind the progress bar (a frame writes 5 ms of it,
+/// so that the bar shows on any machine; at the usual 100 ms a fast one
+/// writes the whole file in the first slice). The file saved is the
+/// project the window holds. The file SPLINE_FITTER_LIBRARY names is only
+/// read: a copy of it in a temporary folder is opened and saved over.
+/// The times are printed.
+#[test]
+#[ignore = "reads the project file that SPLINE_FITTER_LIBRARY names"]
+fn a_real_project_opens_and_is_saved_in_the_window() {
+    use crate::dialogs::Dialog;
+    use egui_kittest::kittest::Queryable;
+    use std::time::Instant;
+    let Some(source) = std::env::var_os("SPLINE_FITTER_LIBRARY") else { panic!("SPLINE_FITTER_LIBRARY names no project file") };
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(std::path::Path::new(&source).file_name().unwrap());
+    std::fs::copy(&source, &path).unwrap();
+    let mut h = harness();
+    h.run_steps(2);
+
+    let started = Instant::now();
+    assert!(h.state_mut().open_project(&path));
+    let mut frames = 0;
+    while matches!(h.state().dialog, Some(Dialog::Opening(_))) {
+        h.step();
+        frames += 1;
+        assert!(frames < 10_000, "the reading ends");
+    }
+    let opened_at = started.elapsed();
+    assert!(h.state().status.starts_with("Loaded project with "), "{}", h.state().status);
+    let opened = h.state().projects.file.clone().unwrap();
+    let version = opened.read_version.clone().unwrap();
+    assert!(version.starts_with("1.") || version.starts_with("2."), "{version}");
+    println!(
+        "{}: format {version}, {} airfoils, {} runs, {} searches, opened in {opened_at:.2?} ({frames} frames)",
+        path.display(),
+        opened.airfoils.len(),
+        opened.runs.len(),
+        opened.searches.len()
+    );
+    h.run_steps(2);
+
+    // Save asks before it converts the file.
+    h.state_mut().on_save_project();
+    h.run_steps(3);
+    let asked = matches!(&h.state().dialog, Some(Dialog::Confirm(c)) if c.message.ends_with("Saving converts it to format 3, which versions before 0.3 cannot open."));
+    assert!(asked, "the question before converting");
+    h.state_mut().file_slice = std::time::Duration::from_millis(5);
+    let started = Instant::now();
+    h.get_by_label("Convert").click();
+    let (mut frames, mut shown) = (0, false);
+    loop {
+        h.step();
+        frames += 1;
+        assert!(frames < 10_000, "the writing ends");
+        shown |= matches!(h.state().dialog, Some(Dialog::Saving(_)));
+        if h.state().dialog.is_none() {
+            break;
+        }
+    }
+    let saved_at = started.elapsed();
+    assert!(shown, "the progress bar of the saving");
+    assert_eq!(h.state().status, format!("Saved: {}", path.display()));
+    assert!(!h.state().projects.modified);
+    let kept = h.state().projects.file.clone().unwrap();
+    assert_eq!(kept.read_version.as_deref(), Some(spline_fitter::project::v3::FORMAT_VERSION));
+    let size = std::fs::metadata(&path).unwrap().len();
+    println!("  saved as format 3 in {saved_at:.2?} ({frames} frames): {:.1} MB", size as f64 / 1e6);
+    let started = Instant::now();
+    let again = read_project(&path);
+    println!("  read again in {:.2?}", started.elapsed());
+    assert_eq!(again, kept, "the file is the project the window holds");
+    assert_eq!((again.runs.len(), again.searches.len()), (opened.runs.len(), opened.searches.len()));
 }
 
 /// The Fit spline button stays where it is: at the end of the run bar,
