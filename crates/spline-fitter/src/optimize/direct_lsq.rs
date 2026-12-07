@@ -6,18 +6,43 @@
 //! given (position alone at a corner of the data): the ends are fixed, the sections joined
 //! and, unless the junctions are free, pinned to their split points. One
 //! solve, one evaluation, no iteration.
+//!
+//! Direct LSQ promises the least-squares curve of its parameters, from one
+//! solve that always gives a curve. Where the points leave curves open (more
+//! control points than they determine, or knot spans they barely reach) it
+//! takes, of the curves that fit them as well, the one that bends least: the
+//! solve carries a fairing term, the chain's bending as VarPro's smoothing
+//! weighs it ([`bending_weights`]), at [`FAIRING`]. Like the curve, the
+//! bending does not change when the points are moved, turned or listed the
+//! other way round. The solve is for the control points' offsets from the
+//! data centroid, as VarPro's is. (It used a ridge `1e-10·|P|²` on the
+//! control points as they lie, which pulled them towards the coordinate
+//! origin: NACA 2412 moved by 1e5 gave control points 1.05e-5 apart at 25
+//! control points, and with 30 control points to the 21 points of a side
+//! the curve followed the shift, a shift of 1 moving it by 0.10.) Rejecting
+//! such counts instead would make a method that always fits fail, on a test
+//! of the points' rank that a count alone does not decide.
 
 use bspline_varpro::basis::SparseRows;
 use bspline_varpro::chain::{chain_data, chain_parameters, evaluate_chain, locate};
-use bspline_varpro::{centripetal_parameters, open_uniform_knots, BSpline, ChainConstraints, End, Junction, KktSolver};
+use bspline_varpro::{bending_weights, centripetal_parameters, open_uniform_knots, BSpline, ChainConstraints, End, Junction, KktSolver};
 use nalgebra::DMatrix;
 
 use super::{Chain, Monitor, RawResult, Update, UpdateKind};
 use crate::models::{OptimizationConfig, Parameterization, SplineConfig};
 use crate::{Result, Vec2};
 
-/// Ridge of the linear solve.
-const REGULARIZATION: f64 = 1e-10;
+/// Weight of the chain's bending against the mean squared distance of the
+/// points in the solve, in the units of VarPro's smoothing weight (default
+/// 5e-12): small enough that a fit the points determine moves by less than
+/// 1e-6 of its RMS (NACA 2412, 81 points a side, 25 and 60 control points:
+/// 4e-10 and 1.1e-6), large enough to be solved well above rounding where
+/// they do not (21 points a side, 30 control points: the same control
+/// points to 7e-9 for data moved by 1e5). Where the points barely reach a span it decides
+/// the curve between them: at 75 control points to 81 points a side the
+/// curve without it strays 8.7e-3 from the airfoil between the points
+/// (1.8e-5 with it), for 9e-4 of the RMS at the points.
+const FAIRING: f64 = 1e-15;
 
 pub fn fit(config: &SplineConfig, options: &OptimizationConfig, chain: &Chain, monitor: &mut dyn Monitor) -> Result<RawResult> {
     let alpha = match options.parameterization {
@@ -48,15 +73,28 @@ fn solve(
     let u = chain_parameters(&local, sections);
     let fixed = !(free_junctions && s > 1);
     let junctions: Vec<Junction> = chain.junctions.iter().map(|j| Junction { geometric: false, fixed, ..*j }).collect();
-    let constraints = ChainConstraints::new(sections, &knots, p, junctions, End::default(), End::default(), rows)?.build(&[]);
+    let joined = ChainConstraints::new(sections, &knots, p, junctions, End::default(), End::default(), rows)?;
+    let constraints = joined.build(&[]);
 
     let mut offsets = vec![0];
     for n in &counts {
         offsets.push(offsets[offsets.len() - 1] + n);
     }
     let basis = SparseRows::new(&u, &knots, &offsets, p, 0, |v| locate(v, s));
-    let rhs = basis.tr_mul(&DMatrix::from_fn(data.len(), 2, |i, k| data[i][k]));
-    let control = KktSolver::new(&basis.gram(), &constraints.c, REGULARIZATION).solve(&rhs, Some(&constraints.d));
+    // Solved for the offsets from the centroid, so that nothing depends on
+    // where the data lie: the data, the constraints' right-hand side and the
+    // fairing (which a translation does not change) all see offsets.
+    let center = data.iter().sum::<Vec2>() / data.len() as f64;
+    let centered = DMatrix::from_fn(data.len(), 2, |i, k| data[i][k] - center[k]);
+    let center_rows = DMatrix::from_fn(*offsets.last().unwrap(), 2, |_, k| center[k]);
+    // The bending vanishes only on a straight section, which two of its
+    // points determine, so with it the system is regular at any count (from
+    // degree 2; below, the solver's null-space fallback takes the offsets of
+    // the smallest norm).
+    let bending = bending_weights(joined.measures(), &knots, p);
+    let a = basis.gram() + bending.tr_mul(&bending) * (FAIRING * data.len() as f64);
+    let d = &constraints.d - &constraints.c * &center_rows;
+    let control = KktSolver::new(&a, &constraints.c, 0.0).solve(&basis.tr_mul(&centered), Some(&d)) + center_rows;
 
     let section_control_points: Vec<Vec<Vec2>> =
         offsets.windows(2).map(|w| (w[0]..w[1]).map(|i| Vec2::new(control[(i, 0)], control[(i, 1)])).collect()).collect();
@@ -121,5 +159,69 @@ mod tests {
                 assert!(right < 0.85 * wrong, "C{order}, parameters {own}: {right:e} against {wrong:e}");
             }
         }
+    }
+
+    fn naca2412(per_side: usize) -> Vec<Vec2> {
+        Naca4::new("2412", true).unwrap().points(per_side).iter().map(|p| p.map(|v| (v * 1e6).round_ties_even() / 1e6)).collect()
+    }
+
+    /// The Direct LSQ control points of `points` moved by `shift`, moved back.
+    fn fitted(points: &[Vec2], count: usize, order: usize, free: bool, shift: Vec2) -> Vec<Vec<Vec2>> {
+        use crate::geometry::AirfoilData;
+        use crate::models::{ContinuityMode, OptimizerType};
+        let continuity = [ContinuityMode::G0, ContinuityMode::G1, ContinuityMode::G2, ContinuityMode::G3][order];
+        let config = SplineConfig { num_control_points: count, continuity, geometric_continuity: false, ..SplineConfig::default() };
+        let options = OptimizationConfig { optimizer: OptimizerType::DirectLsq, optimize_le_position: free, ..OptimizationConfig::default() };
+        let moved: Vec<Vec2> = points.iter().map(|p| p + shift).collect();
+        let airfoil = AirfoilData::new(moved, config.split(), "", "", 6).unwrap();
+        let r = crate::optimize::run_optimization(&config, &options, &airfoil, &mut Unmonitored).unwrap();
+        r.section_control_points.iter().map(|s| s.iter().map(|p| p - shift).collect()).collect()
+    }
+
+    fn apart(a: &[Vec<Vec2>], b: &[Vec<Vec2>]) -> f64 {
+        assert_eq!(a.iter().map(Vec::len).collect::<Vec<_>>(), b.iter().map(Vec::len).collect::<Vec<_>>());
+        a.iter().flatten().zip(b.iter().flatten()).map(|(x, y)| (x - y).norm()).fold(0.0, f64::max)
+    }
+
+    /// The fit of an outline moved by 1e5 is the fit moved, to the rounding
+    /// of coordinates of that size (1.3e-11 to 3.1e-11 measured; a ridge on the
+    /// control points as they lay put them 1.05e-5 apart), at C2 and C3,
+    /// junctions fixed or free.
+    #[test]
+    fn a_moved_outline_gives_the_moved_fit() {
+        let points = naca2412(81);
+        for order in [2, 3] {
+            for free in [false, true] {
+                let here = fitted(&points, 25, order, free, Vec2::zeros());
+                for shift in [Vec2::new(1e5, 0.0), Vec2::new(1e5, -1e5)] {
+                    let there = fitted(&points, 25, order, free, shift);
+                    assert!(apart(&here, &there) < 1e-9, "C{order}, free {free}, {shift:?}: {:e}", apart(&here, &there));
+                }
+            }
+        }
+    }
+
+    /// With more control points than the points determine (30 to the 21
+    /// points of a side) the fit is the curve through the points that bends
+    /// least: within 2e-4 of the airfoil they were taken from (7.2e-5
+    /// measured; the smallest control points left it by 1.3e-3, and those
+    /// nearest the coordinate origin by 2.2e-3, a shift of 1 moving them by
+    /// 0.10). It does not depend on where the points lie or the direction
+    /// they run, beyond the rounding of a solve the points leave
+    /// ill-conditioned (7e-9 and 1e-8 measured).
+    #[test]
+    fn counts_the_points_leave_open_take_the_fairest_curve() {
+        let points = naca2412(21);
+        let here = fitted(&points, 30, 2, false, Vec2::zeros());
+        let there = fitted(&points, 30, 2, false, Vec2::new(1e5, -1e5));
+        assert!(apart(&here, &there) < 1e-6, "moved: {:e}", apart(&here, &there));
+        let reversed: Vec<Vec2> = points.iter().rev().copied().collect();
+        let back: Vec<Vec<Vec2>> = fitted(&reversed, 30, 2, false, Vec2::zeros()).iter().rev().map(|s| s.iter().rev().copied().collect()).collect();
+        assert!(apart(&here, &back) < 1e-6, "reversed: {:e}", apart(&here, &back));
+        let curves: Vec<BSpline> =
+            here.iter().map(|c| BSpline { degree: 5, knots: open_uniform_knots(5, c.len()).unwrap(), control_points: c.clone() }).collect();
+        let truth = Naca4::new("2412", true).unwrap().points(1001);
+        let worst = bspline_varpro::chain::chain_deviations(&truth, &curves).into_iter().fold(0.0, f64::max);
+        assert!(worst < 2e-4, "{worst:e}");
     }
 }

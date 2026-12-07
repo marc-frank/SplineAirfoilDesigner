@@ -60,8 +60,10 @@ pub const SPEED_SLACK: f64 = 1.0;
 /// [`bending_rows`] times `(T/T_s)^{3/2}` at its control points, so that
 /// `R_bᵀR_b = Σ_s (T/T_s)³ S_s` (block diagonal), with `S_s` the
 /// [`bending_energy_matrix`](crate::basis::bending_energy_matrix) of
-/// section `s`, `T_s` the interval its points take in the centripetal
-/// parameterization the fit starts from ([`ChainConstraints::measures`])
+/// section `s`, `T_s` the interval its points take in their
+/// parameterization ([`ChainConstraints::measures`]: the centripetal one a
+/// VarPro fit starts from, Direct LSQ's own in the application, where it is
+/// the fairing that picks among curves that fit the points equally well)
 /// and `T` their sum.
 ///
 /// `PᵀSP = ∫₀¹ |C''(τ)|² dτ` is the bending of the chain as one curve over
@@ -84,7 +86,7 @@ pub const SPEED_SLACK: f64 = 1.0;
 /// without smoothing, the geometric bending the same to five digits; the
 /// same G3 curve cut also at point 70, fitted at `u = 0.836` of its section
 /// where the measure puts 0.918, has 2.3 times the penalty.)
-pub(crate) fn bending_weights(measures: &[f64], knots: &[Vec<f64>], degree: usize) -> DMatrix<f64> {
+pub fn bending_weights(measures: &[f64], knots: &[Vec<f64>], degree: usize) -> DMatrix<f64> {
     let scales = section_scales(measures);
     let sections: Vec<SparseRows> = knots.iter().map(|k| bending_rows(k, degree)).collect();
     let total: usize = knots.iter().map(|k| num_control_points(k, degree)).sum();

@@ -372,6 +372,20 @@ Python results), and differs on purpose where the behaviour was a defect:
   comparison.
 - Direct LSQ builds its junction constraints with the library's chain
   constraints instead of a second hand-written copy.
+- Direct LSQ solves for the control points' offsets from the data
+  centroid, and a fairing term, the chain's bending at a weight of 1e-15
+  (in the Smoothing weight's units), takes the place of Python's ridge
+  `1e-10·|P|²`. The ridge pulled the control points towards the
+  coordinate origin: NACA 2412 moved by 1e5 gave control points 1.05e-5
+  apart, now 3.1e-11; with more control points than the points determine
+  (30 to 21 points a side) a shift of 1 moved the curve by 0.10, and the
+  curve left the airfoil by 2.2e-3 between the points. Of the curves that
+  fit the points equally well the fit now takes the one that bends least
+  (7.2e-5 from the airfoil), whatever the points' position and direction.
+  A fit the points determine changes by less than 1e-6 of its RMS (the
+  reference C2 fit by 4e-10). Counts the points do not determine are
+  fitted rather than refused: Direct LSQ is the method that always gives
+  a curve from one solve.
 - The KKT solver (`KktSolver`) scales every constraint row to unit norm
   before its regularity test, its LU and its fallback, and scales the
   multipliers back. A G3 row's entries grow as the cube of the control
