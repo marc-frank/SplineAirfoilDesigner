@@ -1352,7 +1352,9 @@ impl ProjectReader {
             bail!("The file is not a project file: it holds no project.");
         }
         let version = match json.get("format_version") {
-            None => FORMAT_VERSION.to_string(),
+            // Only the first files, written by the Python app, had no version: a file without
+            // one is of format 1.0.0, and gets that format's migrations.
+            None => "1.0.0".to_string(),
             Some(Json::Str(s)) => s.clone(),
             Some(other) => other.to_text(),
         };
@@ -1776,6 +1778,26 @@ mod tests {
         assert_eq!(again.runs[0].optimization_config.smoothing_weight, OLD_TOLERANCE_SMOOTHING);
     }
 
+
+    #[test]
+    fn version_less_files_are_format_1() {
+        // The Python app's first files had no format_version anywhere.
+        let versionless = format_1(&project(), "1.0.0", |j| {
+            let map = j.as_object_mut().unwrap();
+            map.remove("format_version");
+            map["metadata"].as_object_mut().unwrap().remove("format_version");
+            j["optimization_runs"][0]["optimization_config"]["tolerance"] = 1e-5.into();
+            j["optimization_runs"][0]["optimization_config"]["smoothing_weight"] = 1e-3.into();
+        });
+        assert!(!versionless.contains("format_version"));
+        let loaded = parse_project(&versionless).unwrap().project;
+        assert_eq!(loaded.metadata.format_version, "1.0.0");
+        // So it gets format 1.0's migrations: its tolerance fit used the old smoothing, and
+        // grew from the fewest control points.
+        let run = &loaded.runs[0];
+        assert_eq!(run.optimization_config.smoothing_weight, OLD_TOLERANCE_SMOOTHING);
+        assert_eq!(run.spline_config.num_control_points, run.spline_config.minimum_control_points());
+    }
 
     #[test]
     fn searches_and_their_runs_round_trip() {
