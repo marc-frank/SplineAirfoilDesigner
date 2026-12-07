@@ -11,14 +11,15 @@
 //! points that are not needed, in rounds from one common fit, so that no
 //! section goes first.
 //!
-//! A tie is a tie: deviations that agree to rounding are equal, and nothing
-//! picks one of them by its index. A symmetric outline then gets a
-//! symmetric search, whichever end its points are listed from.
+//! A tie is a tie: deviations that agree to the fits' resolution (1e-4 of
+//! their size, the square root of the fits' stopping tolerance) are equal,
+//! and nothing picks one of them by its index. A symmetric outline then
+//! gets a symmetric search, whichever end its points are listed from.
 
 use nalgebra::{DMatrix, DVector};
 
 use crate::basis::{clamped_knots, distinct, interior_knots, num_control_points, open_uniform_knots};
-use crate::chain::{chain_data, chain_deviations, groups, largest_extent, Parameters};
+use crate::chain::{chain_data, chain_deviations, groups, Parameters};
 use crate::constraints::minimum_control_points;
 use crate::fitting::{
     reduced_jacobian, reduced_normal_equations, result_from_problem, solve_problem, start_parameters, validate_min_knot_gap,
@@ -67,10 +68,25 @@ impl Setup<'_> {
     }
 }
 
-/// Deviations that differ by at most this share of the data's largest
-/// per-axis range are tied: they differ by rounding only, as do those of
-/// mirror-image fits of a symmetric outline.
-const TIE: f64 = 1e-9;
+/// The share of the larger of two deviations by which they may differ and
+/// still be tied: the resolution of the fits that give them. A fit stops
+/// when a step would lower its cost (the sum of squared residuals) by less
+/// than [`LM_TOLERANCE`] of it, so its residuals, and the deviations with
+/// them, are settled to about the square root of that share of their size.
+/// Deviations closer than that are equal as far as the fits can tell. Of
+/// mirror-image fits of a symmetric outline, which rounding sets on paths
+/// that stop at slightly different places, the largest deviations differed
+/// by up to 2.4e-5 of themselves; those of different sections or places, by
+/// 3.4e-4 and more. A share of the data's size would not do: at a tight
+/// tolerance it is a large share of the deviations.
+fn tie() -> f64 {
+    LM_TOLERANCE.sqrt()
+}
+
+/// Whether deviation `smaller` is tied with `larger`, for a relative `tie`.
+fn tied(larger: f64, smaller: f64, tie: f64) -> bool {
+    larger - smaller <= tie * larger
+}
 
 /// Distinct knots and, per span, the points in it. A point on a knot is in
 /// both spans it bounds: it is as near the one as the other.
@@ -120,7 +136,7 @@ fn new_knots(knots: &[f64], u: &[f64], dev: &[f64], tol: f64, min_span: f64, tie
         let mut peaks: Vec<Vec<f64>> = Vec::new();
         let mut previous_tied = false;
         for &(t, d) in &points {
-            let tied = worst - d <= tie;
+            let tied = self::tied(worst, d, tie);
             match peaks.last_mut() {
                 Some(run) if tied && previous_tied => run.push(t),
                 _ if tied => peaks.push(vec![t]),
@@ -157,7 +173,7 @@ fn new_knots(knots: &[f64], u: &[f64], dev: &[f64], tol: f64, min_span: f64, tie
         }
     }
     let worst = new.iter().map(|n| n.0).fold(f64::NEG_INFINITY, f64::max);
-    new.into_iter().filter(|n| worst - n.0 <= tie).flat_map(|n| n.1).collect()
+    new.into_iter().filter(|n| tied(worst, n.0, tie)).flat_map(|n| n.1).collect()
 }
 
 /// Whether a span holding a point beyond `tol` is too narrow to split at
@@ -185,7 +201,7 @@ fn removal_groups(knots: &[f64], degree: usize, u: &[f64], dev: &[f64], tie: f64
     let mut out: Vec<(f64, Vec<f64>)> = Vec::new();
     for (near, k) in candidates {
         match out.last_mut() {
-            Some((first, group)) if near - *first <= tie => group.push(k),
+            Some((first, group)) if tied(near, *first, tie) => group.push(k),
             _ => out.push((near, vec![k])),
         }
     }
@@ -196,7 +212,7 @@ fn removal_groups(knots: &[f64], degree: usize, u: &[f64], dev: &[f64], tie: f64
 /// smallest deviation.
 fn best_tied<T>(trials: Vec<(f64, T)>, tie: f64) -> Vec<T> {
     let best = trials.iter().map(|t| t.0).fold(f64::INFINITY, f64::min);
-    trials.into_iter().filter(|t| t.0 - best <= tie).map(|t| t.1).collect()
+    trials.into_iter().filter(|t| tied(t.0, best, tie)).map(|t| t.1).collect()
 }
 
 fn median(values: &[f64]) -> f64 {
@@ -580,7 +596,7 @@ pub fn fit_to_tolerance(
     let mut u = start_parameters(options.initial_parameters.as_ref(), sections)?;
     let start_u = u.clone();
     let data = chain_data(sections);
-    let tie = TIE * largest_extent(&data);
+    let tie = tie();
     let mut theta: Option<Vec<f64>> = None;
     let min_span = if uniform { MIN_SPAN } else { MIN_SPAN.max(options.min_knot_gap) };
     let setup = Setup { sections, degree, options: chain, max_nfev: options.max_nfev, min_knot_gap: options.min_knot_gap };
@@ -832,8 +848,8 @@ mod tests {
         assert_eq!(new_knots(&knots, &u, &dev, 0.1, MIN_SPAN, 1e-12), vec![0.625]);
     }
 
-    /// Mirror-image spans tied for the worst deviation each get a knot, and
-    /// the tie is one of rounding: a difference of 1e-13 does not break it.
+    /// Mirror-image spans tied for the worst deviation each get a knot: a
+    /// difference within the tie does not break it.
     #[test]
     fn tied_spans_each_get_a_knot() {
         let knots = clamped_knots(3, &[0.5]);
@@ -842,6 +858,36 @@ mod tests {
         assert_eq!(new_knots(&knots, &u, &dev, 0.1, MIN_SPAN, 1e-12), vec![0.2, 0.8]);
         // Beyond the tie the worse span alone gets one.
         assert_eq!(new_knots(&knots, &u, &dev, 0.1, MIN_SPAN, 1e-14), vec![0.8]);
+    }
+
+    /// A tie is a share of the deviations, the fits' resolution, not a
+    /// share of the data's size: at a tight tolerance deviations of
+    /// different places a few 1e-10 apart are not tied (with a tie of 1e-9
+    /// of the size they were, 5% apart), while mirror-image trials, which
+    /// differ by where their fits stopped, are.
+    #[test]
+    fn a_tie_is_a_share_of_the_deviation() {
+        let tie = tie();
+        // Two spans' worst deviations at 1e-8, 5.3e-10 apart: one knot, in
+        // the worse span.
+        let knots = clamped_knots(3, &[0.5]);
+        let u = [0.1, 0.2, 0.3, 0.7, 0.8, 0.9];
+        let dev = [0.0, 1.0063e-8, 0.0, 0.0, 1.0596e-8, 0.0];
+        assert_eq!(new_knots(&knots, &u, &dev, 1e-9, MIN_SPAN, tie), vec![0.8]);
+        // Two neighbouring points 3e-10 apart at 1e-8 are not one peak.
+        let u = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9];
+        let dev = [0.0, 0.0, 0.0, 1.0e-8, 1.03e-8, 0.0, 0.0, 0.0, 0.0];
+        assert_eq!(new_knots(&clamped_knots(3, &[]), &u, &dev, 1e-9, MIN_SPAN, tie), vec![0.5]);
+        // Trials of different sections 7.2e-10 apart at 2.1e-6 (3.4e-4 of
+        // it) are not tied; mirror-image trials 3.3e-11 apart (2.4e-5) are.
+        assert_eq!(best_tied(vec![(2.10922e-6, 2), (2.10850e-6, 0)], tie), [0]);
+        assert_eq!(best_tied(vec![(1.391813457e-6, 2), (1.391780343e-6, 0)], tie), [2, 0]);
+        // Removal: knots whose spans' worst deviations are 2.4e-10 apart at
+        // 2.4e-7 are two groups.
+        let knots = clamped_knots(3, &[0.25, 0.75]);
+        let u = [0.1, 0.5, 0.9];
+        let dev = [2.44494e-7, 0.0, 2.44732e-7];
+        assert_eq!(removal_groups(&knots, 3, &u, &dev, tie), vec![vec![0.25], vec![0.75]]);
     }
 
     /// Neighbouring tied points are one peak, its knot at their middle; tied

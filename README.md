@@ -466,8 +466,9 @@ Python results), and differs on purpose where the behaviour was a defect:
   module) has no section order, and a tie in it is a tie. It lowers the
   counts, or removes free knots, in rounds from one common fit: every
   section tries a step down, the trial of least deviation is kept, and
-  trials tied with it (deviations within 1e-9 of the data's size) are
-  taken together, the search ending if together they miss the tolerance.
+  trials tied with it (deviations within 1e-4 of each other, what the
+  fits' stopping test resolves) are taken together, the search ending if
+  together they miss the tolerance.
   Free knots go into every span tied for the worst deviation, one knot per
   peak of the deviation (neighbouring tied points are one peak, at their
   middle), tied knots are removed together, and a point on a knot is in

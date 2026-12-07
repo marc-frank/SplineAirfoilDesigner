@@ -45,9 +45,10 @@ write("naca2412.step".as_ref(), &result.curves(), 250.0, Units::Millimetre)?;
    the trial of least deviation within the tolerance is kept, and trials
    tied with it are taken together.
 
-A tie is a tie: deviations that agree to rounding are equal and nothing picks
-one by its index, so no section goes first and a symmetric outline gets a
-symmetric result, whichever end its points are listed from.
+A tie is a tie: deviations that agree to 1e-4 of their size, what the fits'
+stopping test resolves, are equal and nothing picks one by its index, so no
+section goes first and a symmetric outline gets a symmetric result, whichever
+end its points are listed from.
 
 Every refit is the same single fit. With free placement the interior knot
 positions are unknowns of its Levenberg-Marquardt loop, kept at least
