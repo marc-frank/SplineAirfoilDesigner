@@ -1,8 +1,9 @@
 //! Direct LSQ: one constrained linear least-squares solve on uniform knots
 //! with the data parameters taken from the point spacing.
 //!
-//! The chain is fitted as a whole with parametric continuity (position
-//! alone at a corner of the data): the ends are fixed, the sections joined
+//! The chain is fitted as a whole with parametric continuity, the
+//! derivatives of each section per unit of its length (position alone at
+//! a corner of the data): the ends are fixed, the sections joined
 //! and, unless the junctions are free, pinned to their split points. One
 //! solve, one evaluation, no iteration.
 

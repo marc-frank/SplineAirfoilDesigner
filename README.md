@@ -323,6 +323,20 @@ Python results), and differs on purpose where the behaviour was a defect:
   mirror image, now 2e-9). The reference fit took 39 evaluations for
   Python's 33 (31 with the junction point's parameter free); it takes 34
   since the smoothing weighs the curve's bending (below).
+- A parametric junction (C1 to C3, and every junction of Direct LSQ) is
+  the join of one curve whose parameter intervals are in proportion to
+  the sections' lengths: `C_a^(r)(1) / L_a^r = C_b^(r)(0) / L_b^r`, the
+  geometric junction with its speed ratio fixed at `L_a / L_b`
+  (`constraints.rs`). Python equated the derivatives per unit of each
+  section's own parameter, which asked the shorter section to cross the
+  junction as fast as the longer one, so where the cut fell shaped the
+  curve. Sections of equal length are joined as before, and reversing
+  the points asks for the same curve. NACA 2412 cut at points 70 and 80
+  (15, 8 and 15 control points, the nose section 1/19 as long as the
+  upper one), VarPro: RMS 7.48e-6, 8.08e-6, 6.63e-6 at C1, C2, C3, now
+  4.85e-6, 5.26e-6, 5.70e-6. The reference Direct LSQ C2 fit is 1.896e-5,
+  max deviation 4.544e-5, RMS deviation 8.776e-6 (Python 1.897e-5,
+  4.722e-5, 8.807e-6), its sections 1.014 times as long as each other.
 - A junction between sections that share no point (the library and the
   Python module take such chains; the application always cuts at a
   point) is fitted, pinned or not (`ChainConstraints`): there is no data

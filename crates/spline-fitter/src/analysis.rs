@@ -483,8 +483,8 @@ mod tests {
         let options = OptimizationConfig { optimizer: crate::models::OptimizerType::DirectLsq, ..options };
         let fit = to_fit(run_optimization(&config, &options, &airfoil, &mut Unmonitored).unwrap(), 5);
         let r = fit_report(&airfoil.sections, &fit, Some(6), None);
-        assert!(close(r.max_deviation, 4.722e-5, 1e-3), "{}", r.max_deviation);
-        assert!(close(r.rms_deviation, 8.807e-6, 1e-3), "{}", r.rms_deviation);
+        assert!(close(r.max_deviation, 4.544e-5, 1e-3), "{}", r.max_deviation);
+        assert!(close(r.rms_deviation, 8.776e-6, 1e-3), "{}", r.rms_deviation);
         // 8 in Python, which counted each section on its own and so missed
         // the leading edge's peak (κ = 70.86) on the junction; the curve as
         // one piece has 9.

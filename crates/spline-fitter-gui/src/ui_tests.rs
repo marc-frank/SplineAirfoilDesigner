@@ -92,7 +92,7 @@ fn reference_session() {
     {
         let app = h.state();
         assert!(app.status.starts_with("Completed (Direct LSQ): 1 evaluation in "), "{}", app.status);
-        assert!(app.status.ends_with(" | RMS error 1.897e-05 | max deviation 4.72e-05, RMS 8.81e-06, 49 control points"), "{}", app.status);
+        assert!(app.status.ends_with(" | RMS error 1.896e-05 | max deviation 4.54e-05, RMS 8.78e-06, 49 control points"), "{}", app.status);
         assert_eq!(app.projects.runs().len(), 2);
     }
     shot(&mut h, "4_direct_lsq");

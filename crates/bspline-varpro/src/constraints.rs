@@ -2,9 +2,10 @@
 //!
 //! A chain of clamped sections is joined at junctions. Where section `a`
 //! ends and section `b` starts, the end points coincide and derivatives up
-//! to the junction order are linked. Parametric continuity `C^k` equates the
-//! derivatives; geometric continuity `G^k` lets the curves agree after a
-//! local reparameterization. Neither section is the reference: both are
+//! to the junction order are linked. Geometric continuity `G^k` lets the
+//! curves agree after a local reparameterization; parametric continuity
+//! `C^k` is the special case below with `α` the sections' length ratio and
+//! `b = c = 0`. Neither section is the reference: both are
 //! reparameterized towards each other by the same amounts, the ending one
 //! with `φ' = α^-½`, `φ'' = -b/2`, `φ''' = -c/2` and the starting one with
 //! `φ' = α^½`, `φ'' = b/2`, `φ''' = c/2`:
@@ -23,9 +24,21 @@
 //! and a symmetric outline gets a symmetric curve (`α = 1`, `c = 0`)
 //! without being asked to.
 //!
+//! Each section runs over `u ∈ [0, 1]`, but the sections are of different
+//! lengths. A parametric join is the one of a single curve whose parameter
+//! intervals are in proportion to the lengths `L_a`, `L_b` of the
+//! sections' points: `C_a^(r)(1) / L_a^r = C_b^(r)(0) / L_b^r`, the rows
+//! above with `α = ρ = L_a / L_b` fixed, `ρ^-r/2 C_a^(r) = ρ^r/2 C_b^(r)`.
+//! Equating the derivatives themselves would ask the shorter section to
+//! cross the join as fast per unit of `u` as the longer one, though it
+//! covers less length over the same range: where the cut falls, not the
+//! curve, would shape the join. Reversing the points turns `ρ` into `1/ρ` and the rows into
+//! themselves, and sections of equal length still get equal derivatives.
+//!
 //! `C` is linear in the control points for any shape parameters, so the fit stays separable per
 //! coordinate. `α` is kept within a factor [`ALPHA_RANGE`] of the interval
-//! between 1 (the parametric join) and the section length ratio:
+//! between 1 (equal derivatives) and the section length ratio (the
+//! parametric join):
 //! `ln α = m + h·tanh(a/h)`. Unbounded, `α` could collapse to 0 and make the
 //! join degenerate (any curvature satisfies "G2" at zero speed).
 
@@ -294,9 +307,15 @@ impl ChainConstraints {
         self.slots.iter().filter(|(_, s)| *s == Shape::Alpha).count()
     }
 
-    /// `(α, b, c)` per junction; `(1, 0, 0)` for parametric or order-0 joins.
+    /// `(α, b, c)` per junction: `(ρ, 0, 0)` for parametric joins, with
+    /// `ρ` the length ratio of their sections, and `(1, 0, 0)` for order 0.
     pub fn shape_values(&self, theta: &[f64]) -> Vec<[f64; 3]> {
-        let mut values = vec![[1.0, 0.0, 0.0]; self.junctions.len()];
+        let mut values: Vec<[f64; 3]> = self
+            .junctions
+            .iter()
+            .enumerate()
+            .map(|(j, jn)| [if jn.order > 0 && !jn.geometric { self.ratio(j) } else { 1.0 }, 0.0, 0.0])
+            .collect();
         for (i, &(j, shape)) in self.slots.iter().enumerate() {
             match shape {
                 Shape::Alpha => values[j][0] = alpha(theta[i], self.ratio(j)).0,
@@ -368,7 +387,9 @@ impl ChainConstraints {
                 continue;
             }
             let (ia, ib, ig) = (self.slot(j, Shape::Alpha), self.slot(j, Shape::Beta), self.slot(j, Shape::Gamma));
-            let (al, dal) = ia.map_or((1.0, 0.0), |i| alpha(theta[i], self.ratio(j)));
+            // A parametric join has no slot: its α is the length ratio, the
+            // join of one curve whose parameter intervals follow the lengths.
+            let (al, dal) = ia.map_or((self.ratio(j), 0.0), |i| alpha(theta[i], self.ratio(j)));
             let be = ib.map_or(0.0, |i| theta[i]);
             let ga = ig.map_or(0.0, |i| theta[i]);
             let start_row = |order: usize| {
@@ -520,6 +541,87 @@ mod tests {
         assert_eq!(one.nrows(), 4);
         for (row, sign) in [(0, -1.0), (1, 1.0), (2, -1.0), (3, 1.0)] {
             assert!((one[(row, 0)] - sign * other[(row, 0)]).abs() < 1e-9 * (1.0 + one[(row, 0)].abs()), "row {row}: {} {}", one[(row, 0)], other[(row, 0)]);
+        }
+    }
+
+    /// Points along the x axis from `x0`, `count` of them `step` apart: a
+    /// section whose polyline length is `(count - 1) * step`.
+    fn line(x0: f64, count: usize, step: f64) -> Vec<Vec2> {
+        (0..count).map(|i| Vec2::new(x0 + i as f64 * step, 0.0)).collect()
+    }
+
+    /// Control points of one degree-5 Bézier curve cut at `t` (de
+    /// Casteljau): the pieces over `[0, t]` and `[t, 1]`, each on `[0, 1]`.
+    fn cut_bezier(control: &[Vec2], t: f64) -> (Vec<Vec2>, Vec<Vec2>) {
+        let mut rows = vec![control.to_vec()];
+        while rows.last().unwrap().len() > 1 {
+            let last = rows.last().unwrap();
+            rows.push(last.windows(2).map(|w| w[0] * (1.0 - t) + w[1] * t).collect());
+        }
+        let first = rows.iter().map(|r| r[0]).collect();
+        let second = rows.iter().rev().map(|r| r[r.len() - 1]).collect();
+        (first, second)
+    }
+
+    /// A parametric join is that of one curve whose parameter intervals
+    /// follow the sections' lengths: a Bézier curve cut at `t` meets every
+    /// row of C3 exactly when the sections' lengths are as `t` to `1 - t`.
+    #[test]
+    fn a_parametric_junction_is_one_curve_cut_by_length() {
+        let curve: Vec<Vec2> = (0..6).map(|i| Vec2::new(i as f64, ((i * i * 3) % 5) as f64 - 1.7)).collect();
+        let knots = vec![open_uniform_knots(5, 6).unwrap(); 2];
+        let junction = vec![Junction::new(3, false, false).unwrap()];
+        let free = End { fixed: false };
+        let residual = |t: f64, lengths: (f64, f64)| {
+            let (a, b) = cut_bezier(&curve, t);
+            let sections = [line(0.0, 11, lengths.0 / 10.0), line(lengths.0, 11, lengths.1 / 10.0)];
+            let chain = ChainConstraints::new(&sections, &knots, 5, junction.clone(), free, free).unwrap();
+            let rows = chain.build(&[]);
+            let p = DMatrix::from_fn(12, 2, |i, k| if i < 6 { a[i][k] } else { b[i - 6][k] });
+            (rows.c * p).abs().max()
+        };
+        assert!(residual(0.3, (0.3, 0.7)) < 1e-12, "{:e}", residual(0.3, (0.3, 0.7)));
+        assert!(residual(0.8, (2.4, 0.6)) < 1e-12, "{:e}", residual(0.8, (2.4, 0.6)));
+        assert!(residual(0.5, (1.0, 1.0)) < 1e-12);
+        // Cut at another place than the lengths say, the rows see the kink.
+        assert!(residual(0.3, (0.5, 0.5)) > 1e-2);
+    }
+
+    /// Listed from the other end, a parametric junction between sections
+    /// of different lengths asks the same of the same control points, and
+    /// one between sections of equal length equates the derivatives.
+    #[test]
+    fn a_parametric_junction_has_no_direction() {
+        let first: Vec<Vec2> = (0..10).map(|i| Vec2::new(1.0 - i as f64 / 9.0, 0.1 * (i as f64).sin())).collect();
+        let mut second: Vec<Vec2> = (0..14).map(|i| Vec2::new(1.7 * i as f64 / 13.0, -0.05 * (i as f64).cos())).collect();
+        second[0] = first[9];
+        let backwards = |s: &[Vec2]| s.iter().rev().copied().collect::<Vec<_>>();
+        let knots = vec![open_uniform_knots(5, 9).unwrap(); 2];
+        let control: Vec<f64> = (0..18).map(|i| ((i * i * 7 + 3) % 11) as f64 - 0.37 * i as f64).collect();
+        let listed_back: Vec<f64> = control.iter().rev().copied().collect();
+        let free = End { fixed: false };
+        for order in 1..=3 {
+            let junction = vec![Junction::new(order, false, false).unwrap()];
+            let forward = ChainConstraints::new(&[first.clone(), second.clone()], &knots, 5, junction.clone(), free, free).unwrap();
+            assert!((forward.ratio(0) - 1.0).abs() > 0.3, "{}", forward.ratio(0));
+            let reverse = ChainConstraints::new(&[backwards(&second), backwards(&first)], &knots, 5, junction.clone(), free, free).unwrap();
+            let one = forward.build(&[]).c * DMatrix::from_column_slice(18, 1, &control);
+            let other = reverse.build(&[]).c * DMatrix::from_column_slice(18, 1, &listed_back);
+            assert_eq!(one.nrows(), order + 1);
+            for row in 0..=order {
+                let sign = if row % 2 == 0 { -1.0 } else { 1.0 };
+                assert!((one[(row, 0)] - sign * other[(row, 0)]).abs() < 1e-10 * (1.0 + one[(row, 0)].abs()), "C{order} row {row}");
+            }
+            // Of equal lengths, the rows are the derivatives' differences.
+            let even = [line(0.0, 10, 0.1), line(0.9, 10, 0.1)];
+            let rows = ChainConstraints::new(&even, &knots, 5, junction, free, free).unwrap().build(&[]).c;
+            for r in 1..=order {
+                let (end, start) = end_derivative_coefficients(&knots[0], 5, r).unwrap();
+                let mut plain = vec![0.0; 18];
+                end.iter().enumerate().for_each(|(k, c)| plain[9 - r - 1 + k] += c);
+                start.iter().enumerate().for_each(|(k, c)| plain[9 + k] -= c);
+                assert!(rows.row(r).iter().zip(&plain).all(|(a, b)| (a - b).abs() < 1e-12), "C{order} order {r}");
+            }
         }
     }
 
