@@ -258,8 +258,12 @@ fn varpro_g2_free_knots() {
     // gap, where the penalty divided by a property of the knots put it
     // (4.47e-7 here before the penalty measured the curve). The
     // finite-difference knot columns leave the last digits to rounding.
-    // At this weak a smoothing the penalty no longer decides where the
-    // knots go: the upper section's sit 0.05 apart from 0.25 to 0.50.
+    // The knots crowd, 0.05 apart on the gap floor, at the curvature jump
+    // of the NACA 4-digit mean line at x = p (0.4): the upper section's
+    // from 0.25 to 0.50, at x = 0.60 to 0.33. That is the data, at any
+    // smoothing (at the default 5e-12 from 0.24 to 0.49, at x = 0.65 to
+    // 0.32, 10 of 14 gaps on the floor; NACA 2312 and 2612 crowd at x =
+    // 0.23 to 0.53 and 0.44 to 0.71, NACA 0012, without camber, not at all).
     assert!(close(result.rms_error, 2.849e-7, 1e-2), "rms {}", result.rms_error);
 }
 
