@@ -159,9 +159,22 @@ fn curvature_samples(curves: &[BSpline]) -> (Vec<Vec<f64>>, Vec<Vec<f64>>, f64, 
 /// samples at one point: equal curvature at G2 and up, the jump at G1. A
 /// corner (G0, C0), where the curvature does not go on, starts a new
 /// sequence, as the ends of the chain do.
+///
+/// Each extremum is at the arc-length middle of the samples that hold it
+/// ([`turn_stretches`]), not at the first of them in travel order: where
+/// the curvature is level, as on a straight stretch between two bends of
+/// one sign, or level to within rounding noise, the first sample was at
+/// one end of the level going one way and at the other end going the
+/// other.
 pub fn curvature_extrema(curves: &[BSpline]) -> Vec<(usize, f64)> {
     let (grids, kappas, threshold, _) = curvature_samples(curves);
-    curvature_runs(curves, &grids, &kappas).into_iter().flat_map(|(at, kappa)| turns(&kappa, threshold).into_iter().map(move |i| at[i])).collect()
+    curvature_runs(curves, &grids, &kappas)
+        .into_iter()
+        .flat_map(|(at, kappa)| {
+            let arc = Arc::new(curves, &at);
+            turn_stretches(&kappa, threshold).into_iter().map(|(first, last)| arc.middle(first, last)).collect::<Vec<_>>()
+        })
+        .collect()
 }
 
 /// The largest angle, in radians, between the tangents of two curves at a
@@ -345,8 +358,36 @@ pub fn count_turns(values: &[f64], threshold: f64) -> usize {
 }
 
 /// The indices of the interior extrema [`count_turns`] counts: each
-/// reversal larger than `threshold`, at the value it turns from.
+/// reversal larger than `threshold`, at the value it turns from (the first
+/// of equal ones).
 pub fn turns(values: &[f64], threshold: f64) -> Vec<usize> {
+    turns_and_kinds(values, threshold).into_iter().map(|(i, _)| i).collect()
+}
+
+/// The extrema of [`turns`] as the stretches of samples that hold them:
+/// `(first, last)` of the samples next to each turn whose values are within
+/// `threshold` of the value it turns from. A reversal smaller than the
+/// threshold does not count, so those samples are as much the extremum as
+/// the one with the extreme value; and equal extreme values are a tie that
+/// the order of the samples may not break. Each stretch is therefore the
+/// same whichever end the values are read from.
+pub fn turn_stretches(values: &[f64], threshold: f64) -> Vec<(usize, usize)> {
+    turns_and_kinds(values, threshold)
+        .into_iter()
+        .map(|(t, maximum)| {
+            let held = |i: &usize| match maximum {
+                true => values[t] - values[*i] <= threshold,
+                false => values[*i] - values[t] <= threshold,
+            };
+            let first = (0..t).rev().take_while(held).last().unwrap_or(t);
+            let last = (t + 1..values.len()).take_while(held).last().unwrap_or(t);
+            (first, last)
+        })
+        .collect()
+}
+
+/// The turns and whether each is a maximum.
+fn turns_and_kinds(values: &[f64], threshold: f64) -> Vec<(usize, bool)> {
     let mut turns = Vec::new();
     let mut direction = 0;
     let (mut lo, mut hi) = (values[0], values[0]);
@@ -373,7 +414,7 @@ pub fn turns(values: &[f64], threshold: f64) -> Vec<usize> {
                 if v > hi {
                     (hi, hi_at) = (v, i);
                 } else if hi - v > threshold {
-                    turns.push(hi_at);
+                    turns.push((hi_at, true));
                     direction = -1;
                     (lo, lo_at) = (v, i);
                 }
@@ -382,7 +423,7 @@ pub fn turns(values: &[f64], threshold: f64) -> Vec<usize> {
                 if v < lo {
                     (lo, lo_at) = (v, i);
                 } else if v - lo > threshold {
-                    turns.push(lo_at);
+                    turns.push((lo_at, false));
                     direction = 1;
                     (hi, hi_at) = (v, i);
                 }
@@ -542,6 +583,53 @@ mod tests {
             let (before, at, after) = (k(u - 0.02), k(u), k(u + 0.02));
             assert!((at - before) * (after - at) <= step, "{u}: {before} {at} {after}");
         }
+    }
+
+    /// Where the curvature is level at its extremum, exactly or to within
+    /// rounding, the extremum is the middle of the level, whichever end the
+    /// curve is traversed from (the first sample of the level in travel
+    /// order was at its near end).
+    #[test]
+    fn a_level_curvature_extremum_is_at_its_middle() {
+        // A U, symmetric about the middle: bends, runs straight over four of
+        // its six spans, bends the same way. Along an axis the straight
+        // spans' curvature is exactly zero; tilted, it is noise.
+        for tilt in [0.0f64, 0.3, 1.0] {
+            let (along, across) = (Vec2::new(tilt.cos(), tilt.sin()), Vec2::new(-tilt.sin(), tilt.cos()));
+            let points: Vec<Vec2> =
+                [(-4.0, 1.0), (-3.0, 0.0), (-2.0, 0.0), (-1.0, 0.0), (0.0, 0.0), (1.0, 0.0), (2.0, 0.0), (3.0, 0.0), (4.0, 1.0)]
+                    .iter()
+                    .map(|&(t, h)| t * along + h * across)
+                    .collect();
+            let curve = BSpline::uniform(3, points).unwrap();
+            let reversed = BSpline { control_points: curve.control_points.iter().rev().copied().collect(), ..curve.clone() };
+            let at = |c: &BSpline| -> Vec<Vec2> { curvature_extrema(&[c.clone()]).iter().map(|&(_, u)| c.point(u)).collect() };
+            let (forward, mut backward) = (at(&curve), at(&reversed));
+            backward.reverse();
+            // The peak of each bend and the minimum on the straight part.
+            assert_eq!((forward.len(), backward.len()), (3, 3), "tilt {tilt}: {forward:?} {backward:?}");
+            // The minimum was 2.08 from the middle, at the near end of the
+            // straight part: 4.17 apart untilted, 0.056 tilted by 0.3.
+            assert!(forward[1].norm() < 1e-12, "tilt {tilt}: {:?}", forward[1]);
+            for (p, q) in forward.iter().zip(&backward) {
+                assert!((p - q).norm() < 1e-10, "tilt {tilt}: {p:?} {q:?}");
+            }
+        }
+    }
+
+    /// A turn is held by the samples within the threshold of its value,
+    /// read the same from either end.
+    #[test]
+    fn a_turn_is_the_stretch_that_holds_it() {
+        // The maximum 1.0 at samples 2 and 4, 0.9 between them: within the
+        // threshold, one stretch, samples 1 to 5 (0.95 at 1 and 5).
+        let values = [0.0, 0.95, 1.0, 0.9, 1.0, 0.95, 0.0];
+        assert_eq!(turns(&values, 0.5), vec![2]);
+        assert_eq!(turn_stretches(&values, 0.2), vec![(1, 5)]);
+        let back: Vec<f64> = values.iter().rev().copied().collect();
+        assert_eq!(turn_stretches(&back, 0.2), vec![(1, 5)]);
+        // A minimum, held by one sample.
+        assert_eq!(turn_stretches(&[1.0, 0.0, 1.0], 0.5), vec![(1, 1)]);
     }
 
     /// A peak of the curvature on a junction is counted, and found, as on

@@ -509,7 +509,8 @@ Python results), and differs on purpose where the behaviour was a defect:
   RMS error wherever it shows (status bar, convergence plot, run details).
 - A Curvature points toggle beside Curvature comb marks on the curve the
   curvature extrema the fit report counts, each a dot in its section's comb
-  colour, and the inflections (where the curvature changes sign, as on a
+  colour (where the curvature is level at an extremum, at the middle of the
+  level, so either direction of travel finds it), and the inflections (where the curvature changes sign, as on a
   reflexed or concave surface; on a straight stretch, where rounding flips
   the sign at random or leaves an exact zero, which has no sign, the flip
   nearest its middle, so either direction of travel finds it), each a ring in that colour (kept between sessions);
