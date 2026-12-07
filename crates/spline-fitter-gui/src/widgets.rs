@@ -9,7 +9,7 @@ use crate::theme::{size, typeface, Glyph, Palette, INK, INK_HOVER, ON_INK};
 /// An uppercase caption naming a region.
 pub fn caption(ui: &mut Ui, p: &Palette, text: &str) -> Response {
     let rich =
-        RichText::new(text.to_uppercase()).font(crate::fonts::semibold_id(typeface::CAPTION)).color(p.text_3).extra_letter_spacing(1.0);
+        RichText::new(text.to_uppercase()).font(crate::fonts::bold_id(typeface::MICRO)).color(p.text_3).extra_letter_spacing(1.0);
     let galley = egui::WidgetText::from(rich).into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, egui::TextStyle::Body);
     // A line of a caption's height, the text at its top (as a Qt label).
     let (rect, response) = ui.allocate_exact_size(Vec2::new(galley.size().x, size::CAPTION_LINE), Sense::hover());
@@ -29,7 +29,7 @@ fn caption_tab_row(ui: &mut Ui, p: &Palette, current: &mut usize, names: &[&str]
     let mut changed = false;
     ui.spacing_mut().item_spacing.x = size::PAD_LARGE;
     for (i, name) in names.iter().enumerate() {
-        let font = crate::fonts::semibold_id(typeface::CAPTION);
+        let font = crate::fonts::bold_id(typeface::MICRO);
         let rich = RichText::new(name.to_uppercase()).font(font).extra_letter_spacing(1.0);
         let galley = egui::WidgetText::from(rich).into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, egui::TextStyle::Body);
         let (rect, response) = ui.allocate_exact_size(Vec2::new(galley.size().x, size::CAPTION_LINE), Sense::click());
@@ -56,7 +56,7 @@ fn caption_tab_row(ui: &mut Ui, p: &Palette, current: &mut usize, names: &[&str]
 /// rows computed from Qt's widths fit exactly).
 pub fn toolbar_label(ui: &mut Ui, p: &Palette, text: &str) -> Response {
     let font = FontId::proportional(typeface::BASE);
-    let width = crate::fonts::layout_width(ui, text, &font, false);
+    let width = crate::fonts::layout_width(ui, text, &font);
     let galley = ui.painter().layout_no_wrap(text.to_string(), font, p.text_2);
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, galley.size().y), Sense::hover());
     ui.painter().galley(rect.min, galley, p.text_2);
@@ -82,7 +82,7 @@ pub fn progress_bar(ui: &mut Ui, p: &Palette, share: f32) -> Response {
 
 /// Muted text: hints and notes, a size below the base.
 pub fn muted(ui: &mut Ui, p: &Palette, text: impl Into<String>) -> Response {
-    ui.label(RichText::new(text.into()).size(typeface::MUTED).color(p.text_3))
+    ui.label(RichText::new(text.into()).size(typeface::MICRO).color(p.text_3))
 }
 
 /// A form row: a label column of fixed width, then the field.
@@ -127,7 +127,7 @@ pub fn primary_button(ui: &mut Ui, text: &str, width: f32) -> Response {
         INK
     };
     ui.painter().rect_filled(rect, CornerRadius::same(size::RADIUS), fill);
-    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, text, crate::fonts::semibold_id(typeface::BASE), ON_INK);
+    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, text, crate::fonts::bold_id(typeface::BASE), ON_INK);
     // Painted, not a widget of egui's: named for a screen reader here.
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, text));
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -173,12 +173,12 @@ fn paint_disabled(ui: &Ui, p: &Palette, response: &Response, text: &str, radius:
 
 /// A push button's width: Qt's text width and the padding beside it.
 pub fn push_button_width(ui: &Ui, text: &str) -> f32 {
-    crate::fonts::layout_width(ui, text, &FontId::proportional(typeface::BASE), false) + 2.0 * size::BUTTON_PADDING
+    crate::fonts::layout_width(ui, text, &FontId::proportional(typeface::BASE)) + 2.0 * size::BUTTON_PADDING
 }
 
 /// A tool button's width: Qt's text width and the padding beside it.
 pub fn tool_button_width(ui: &Ui, text: &str) -> f32 {
-    crate::fonts::layout_width(ui, text, &FontId::proportional(typeface::BASE), false) + 2.0 * size::TOOL_BUTTON_PADDING
+    crate::fonts::layout_width(ui, text, &FontId::proportional(typeface::BASE)) + 2.0 * size::TOOL_BUTTON_PADDING
 }
 
 /// A checkable tool button, outlined when checked.
@@ -210,7 +210,7 @@ pub fn checkbox(ui: &mut Ui, p: &Palette, checked: &mut bool, text: impl Into<Ri
 /// The width of a check box with `text`: its box, a gap and the text as Qt
 /// measures it.
 pub fn checkbox_width(ui: &Ui, text: &str) -> f32 {
-    size::CHECK_BOX + size::GAP + crate::fonts::layout_width(ui, text, &FontId::proportional(typeface::BASE), false)
+    size::CHECK_BOX + size::GAP + crate::fonts::layout_width(ui, text, &FontId::proportional(typeface::BASE))
 }
 
 /// A check box that can show a dash: some of what it stands for checked.
@@ -289,7 +289,7 @@ pub fn scroll_bar(ui: &mut Ui, p: &Palette, id: egui::Id, track: egui::Rect, off
 /// and the room for the cursor, frame and arrows.
 pub fn spin_width(ui: &Ui, texts: &[&str]) -> f32 {
     let font = FontId::monospace(typeface::BASE);
-    texts.iter().map(|t| crate::fonts::layout_width(ui, &format!("{t} "), &font, false)).fold(0.0, f32::max) + size::SPIN_EXTRA
+    texts.iter().map(|t| crate::fonts::layout_width(ui, &format!("{t} "), &font)).fold(0.0, f32::max) + size::SPIN_EXTRA
 }
 
 /// Qt selects a field's text when the focus comes by keyboard (or with a
@@ -915,7 +915,7 @@ pub fn sweep_toggle(ui: &mut Ui, p: &Palette, active: &mut bool, allowed: bool) 
 /// The header of a collapsible section: chevron, uppercase title, badge.
 /// The chevron and title toggle the section and brighten on hover.
 pub fn collapsible_header(ui: &mut Ui, p: &Palette, title: &str, open: &mut bool, badge: &str, badge_tip: &str) {
-    let font = crate::fonts::semibold_id(typeface::CAPTION);
+    let font = crate::fonts::bold_id(typeface::MICRO);
     let text = title.to_uppercase();
     let galley = ui.painter().layout_no_wrap(text.clone(), font.clone(), p.text_3);
     let height = galley.size().y.max(size::CAPTION_LINE);
@@ -942,7 +942,7 @@ pub fn collapsible_header(ui: &mut Ui, p: &Palette, title: &str, open: &mut bool
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if !badge.is_empty() {
-                let r = ui.label(RichText::new(badge).color(p.text_2).size(typeface::CAPTION));
+                let r = ui.label(RichText::new(badge).color(p.text_2).size(typeface::MICRO));
                 r.on_hover_text(badge_tip);
             }
         });
@@ -978,7 +978,7 @@ pub fn readout_list(ui: &mut Ui, p: &Palette, pairs: &[(String, String)]) {
     if pairs.is_empty() {
         return;
     }
-    let label_font = FontId::proportional(typeface::MUTED);
+    let label_font = FontId::proportional(typeface::MICRO);
     let value_font = FontId::monospace(typeface::BASE);
     let painter = ui.painter().clone();
     let labels: Vec<_> = pairs.iter().map(|(l, _)| painter.layout_no_wrap(l.clone(), label_font.clone(), p.text_3)).collect();
@@ -1099,7 +1099,7 @@ pub fn named_combo(
 /// longest item's ink and the room around it.
 pub fn combo_width(ui: &Ui, items: &[&str]) -> f32 {
     let font = FontId::proportional(typeface::BASE);
-    items.iter().map(|t| crate::fonts::ink_width(ui, t, &font)).fold(0.0, f32::max) + size::COMBO_EXTRA
+    items.iter().map(|t| crate::fonts::layout_width(ui, t, &font)).fold(0.0, f32::max) + size::COMBO_EXTRA
 }
 
 #[cfg(test)]

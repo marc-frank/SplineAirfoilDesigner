@@ -213,7 +213,7 @@ impl App {
                     ui.set_width(ui.available_width() - 80.0);
                     ui.spacing_mut().item_spacing.y = 0.0;
                     let r = ui.add(
-                        egui::Label::new(RichText::new(name).font(crate::fonts::semibold_id(typeface::BASE)).color(p.text)).truncate(),
+                        egui::Label::new(RichText::new(name).font(crate::fonts::bold_id(typeface::BASE)).color(p.text)).truncate(),
                     );
                     let m = muted(ui, &p, detail);
                     if !tip.is_empty() {
@@ -543,7 +543,7 @@ impl App {
                     ui.set_width(column);
                     ui.spacing_mut().item_spacing.y = 0.0;
                     muted(ui, &p, caption);
-                    let r = ui.label(RichText::new(value).monospace().size(typeface::READOUT).color(color));
+                    let r = ui.label(RichText::new(value).monospace().size(typeface::READING).color(color));
                     ui.add_space((size::READOUT_LINE - r.rect.height()).max(0.0));
                     if !tip.is_empty() {
                         r.on_hover_text(tip);

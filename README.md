@@ -141,9 +141,8 @@ Source is set to GitHub Actions). In the browser:
   leaves that file empty, and the status line says so. Save over the opened
   project leaves it as it was when cancelled, as on the desktop.
 - The page asks before it is closed with unsaved runs, works offline after
-  one visit, and can be installed as an app. It carries Selawik (Microsoft's
-  open stand-in for Segoe UI) and Cascadia Mono, both under the SIL Open Font
-  License, so it looks as on Windows.
+  one visit, and can be installed as an app. It carries the same typeface as
+  the desktop app, B612 (SIL Open Font License), so it looks the same.
 
 ## Python
 

@@ -617,7 +617,7 @@ fn laid_out(line: &str, color: egui::Color32) -> egui::text::LayoutJob {
     for (text, run) in runs(line) {
         let font = match run {
             Run::Plain => egui::FontId::proportional(typeface::BASE),
-            Run::Strong => crate::fonts::semibold_id(typeface::BASE),
+            Run::Strong => crate::fonts::bold_id(typeface::BASE),
             Run::Code => egui::FontId::monospace(typeface::BASE),
         };
         job.append(&text, 0.0, egui::TextFormat { font_id: font, color, ..Default::default() });

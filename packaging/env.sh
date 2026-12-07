@@ -48,10 +48,11 @@ warn() {
   if [ -n "${GITHUB_ACTIONS:-}" ]; then echo "::warning::$*"; else echo "warning: $*" >&2; fi
 }
 
-# The licence and readme into a package directory.
+# The licence and readme into a package directory, with the licence of the
+# fonts the app carries (the SIL Open Font License travels with the fonts).
 copy_docs() {
   local dest="$1" f
-  for f in README.md LICENSE; do
+  for f in README.md LICENSE crates/spline-fitter-gui/assets/fonts/OFL-B612.txt; do
     if [ -f "$ROOT/$f" ]; then cp "$ROOT/$f" "$dest/"; fi
   done
 }

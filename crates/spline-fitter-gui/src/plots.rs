@@ -158,7 +158,7 @@ const LABEL_EXTENT: f32 = 19.2;
 /// Gap between the axis line and its tick labels: left, bottom.
 const TICK_OFFSET: [f32; 2] = [5.0, 2.0];
 /// Tick labels a point below the base size; axis labels at the base size.
-const TICK_FONT: f32 = typeface::TICK;
+const TICK_FONT: f32 = typeface::MICRO;
 
 /// Ticks of one axis, per level: screen positions and labels (`None`: not drawn).
 struct AxisTicks {
@@ -425,7 +425,7 @@ pub fn show_plot(
     let tick_font = egui::FontId::proportional(TICK_FONT);
     // Label boxes as Qt measures them: every glyph hinted to whole pixels.
     let line = ui.painter().layout_no_wrap("0".to_string(), tick_font.clone(), p.text_2).size().y.ceil();
-    let measure = |text: &str| EVec2::new(crate::fonts::layout_width(ui, text, &tick_font, false), line);
+    let measure = |text: &str| EVec2::new(crate::fonts::layout_width(ui, text, &tick_font), line);
     let x_ticks = axis_ticks(
         (bounds.min()[0], bounds.max()[0]),
         frame.width(),

@@ -890,7 +890,7 @@ const LOSS_LOG: [&str; 4] = ["None", "X only", "Y only", "Both"];
 fn choices_width(ui: &Ui, choices: &[(&str, &[&str])]) -> f32 {
     let font = egui::FontId::proportional(crate::theme::typeface::BASE);
     let gap = ui.spacing().item_spacing.x;
-    choices.iter().map(|(label, items)| crate::fonts::layout_width(ui, label, &font, false) + gap + widgets::combo_width(ui, items) + gap).sum::<f32>() + gap
+    choices.iter().map(|(label, items)| crate::fonts::layout_width(ui, label, &font) + gap + widgets::combo_width(ui, items) + gap).sum::<f32>() + gap
 }
 
 /// The report of the shown fit, for the Report and Shape views of the
@@ -1048,7 +1048,7 @@ fn report_document(ui: &mut Ui, p: &Palette, rect: egui::Rect, title: &str, repo
     egui::ScrollArea::vertical().id_salt("report_document").auto_shrink([false, false]).show(&mut child, |ui| {
         egui::Frame::new().inner_margin(egui::Margin::same(size::PAD_LARGE as i8)).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
-            ui.label(RichText::new(title).font(crate::fonts::semibold_id(crate::theme::typeface::HEADING)).color(p.text));
+            ui.label(RichText::new(title).font(crate::fonts::bold_id(crate::theme::typeface::TITLE)).color(p.text));
             ui.add_space(size::PAD);
             for row in &rows {
                 ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), ROW), Layout::left_to_right(Align::Center), |ui| {
@@ -1064,7 +1064,7 @@ fn report_document(ui: &mut Ui, p: &Palette, rect: egui::Rect, title: &str, repo
                         Some(Note::Warn(t)) => {
                             ui.label(
                                 RichText::new(format!(" ({t})"))
-                                    .font(crate::fonts::semibold_id(crate::theme::typeface::BASE))
+                                    .font(crate::fonts::bold_id(crate::theme::typeface::BASE))
                                     .color(p.warn),
                             );
                         }
@@ -1075,7 +1075,7 @@ fn report_document(ui: &mut Ui, p: &Palette, rect: egui::Rect, title: &str, repo
             let junctions = report.junction_rows();
             if !junctions.is_empty() {
                 ui.add_space(size::PAD);
-                ui.label(RichText::new("Junctions").font(crate::fonts::semibold_id(crate::theme::typeface::BASE)).color(p.text));
+                ui.label(RichText::new("Junctions").font(crate::fonts::bold_id(crate::theme::typeface::BASE)).color(p.text));
                 ui.add_space(size::GAP);
                 let widths: Vec<f32> = (0..5)
                     .map(|c| {
@@ -1088,7 +1088,7 @@ fn report_document(ui: &mut Ui, p: &Palette, rect: egui::Rect, title: &str, repo
                     let mut x = r.left() + 3.0;
                     for (c, text) in cells.iter().enumerate() {
                         let (font, color) = if header {
-                            (crate::fonts::semibold_id(crate::theme::typeface::BASE), p.text_3)
+                            (crate::fonts::bold_id(crate::theme::typeface::BASE), p.text_3)
                         } else {
                             (mono.clone(), p.text)
                         };
@@ -1141,7 +1141,7 @@ fn read_report_content(ui: &mut Ui, p: &Palette, report: &mut ReadReport, motion
 
     let body = egui::FontId::proportional(crate::theme::typeface::BASE);
     let mono = egui::FontId::monospace(crate::theme::typeface::BASE);
-    let header = crate::fonts::semibold_id(crate::theme::typeface::BASE);
+    let header = crate::fonts::bold_id(crate::theme::typeface::BASE);
     let g = |v: f64| number(v, "g");
     let rows: Vec<[String; 4]> = report
         .findings()

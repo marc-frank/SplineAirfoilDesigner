@@ -521,14 +521,14 @@ fn point_grid(ui: &mut Ui, p: &Palette, table: &PointTable, selection: &mut Opti
     let text = egui::FontId::proportional(crate::theme::typeface::BASE);
     let mono = egui::FontId::monospace(crate::theme::typeface::BASE);
     // A column: its head, or its longest cell (digits are all as wide).
-    let digit = crate::fonts::layout_width(ui, "0", &mono, false);
+    let digit = crate::fonts::layout_width(ui, "0", &mono);
     let widths: Vec<f32> = table
         .heads
         .iter()
         .enumerate()
         .map(|(c, head)| {
             let longest = table.tables.iter().flat_map(|(_, rows)| rows).map(|row| row[c].chars().count()).max().unwrap_or(0);
-            (crate::fonts::layout_width(ui, head, &text, false).max(longest as f32 * digit) + CELL_EXTRA).ceil()
+            (crate::fonts::layout_width(ui, head, &text).max(longest as f32 * digit) + CELL_EXTRA).ceil()
         })
         .collect();
     let rights: Vec<f32> = widths.iter().scan(0.0, |at, w| {
@@ -542,7 +542,7 @@ fn point_grid(ui: &mut Ui, p: &Palette, table: &PointTable, selection: &mut Opti
         ui.painter().text(egui::pos2(band.left() + right, band.center().y), egui::Align2::RIGHT_CENTER, *head, text.clone(), p.text_3);
     }
     ui.painter().hline(band.x_range(), band.bottom() - 0.5, egui::Stroke::new(1.0, p.rule));
-    let caption_font = crate::fonts::semibold_id(crate::theme::typeface::CAPTION);
+    let caption_font = crate::fonts::bold_id(crate::theme::typeface::MICRO);
     egui::ScrollArea::vertical().id_salt(("points", table.noun)).auto_shrink([false, false]).show_rows(ui, ROW_HEIGHT, lines.len(), |ui, range| {
         for (index, line) in lines[range.clone()].iter().enumerate().map(|(k, line)| (range.start + k, line)) {
             let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), ROW_HEIGHT), Sense::click());
@@ -1634,8 +1634,8 @@ impl App {
         }
         let text = egui::FontId::proportional(crate::theme::typeface::BASE);
         let mono = egui::FontId::monospace(crate::theme::typeface::BASE);
-        let measure = |s: &str, font: &egui::FontId| crate::fonts::layout_width(ui, s, font, false);
-        let header_width = |c: usize| crate::fonts::layout_width(ui, COLUMNS[c].name, &text, false) + HEADER_EXTRA;
+        let measure = |s: &str, font: &egui::FontId| crate::fonts::layout_width(ui, s, font);
+        let header_width = |c: usize| crate::fonts::layout_width(ui, COLUMNS[c].name, &text) + HEADER_EXTRA;
         let scale = ui.ctx().pixels_per_point().to_bits();
         // Along the settings and along the runs: the band's size, and where
         // each setting and each run begins. Sizes fit their contents, and
@@ -1980,7 +1980,7 @@ impl App {
     fn details(&mut self, ui: &mut Ui) -> f32 {
         let p = self.palette.clone();
         let Info { airfoil, note, pairs } = self.info();
-        let small = |text: &str, color| RichText::new(text).size(crate::theme::typeface::MUTED).color(color);
+        let small = |text: &str, color| RichText::new(text).size(crate::theme::typeface::MICRO).color(color);
         ui.scope(|ui| {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = size::TIGHT;

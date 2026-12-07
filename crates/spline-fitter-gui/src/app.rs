@@ -873,7 +873,7 @@ impl App {
         // The live preview setting at the right of the display toggles, or
         // under them when the plot is too narrow for both.
         let font = egui::FontId::proportional(crate::theme::typeface::BASE);
-        let live_width = crate::fonts::layout_width(ui, "Live preview", &font, false) + size::GAP + widgets::combo_width(ui, &LiveMode::LABELS);
+        let live_width = crate::fonts::layout_width(ui, "Live preview", &font) + size::GAP + widgets::combo_width(ui, &LiveMode::LABELS);
         let mut wraps = false;
         // The toggles in the order of what they show: the curve and what
         // makes it, then what is measured on it. As many to a row as fit.
@@ -1042,7 +1042,7 @@ impl MenuLayout {
     /// has a shortcut) and the widest shortcut.
     fn of(ui: &Ui, entries: &[(&str, &str)], checkable: bool) -> Self {
         let font = egui::FontId::proportional(typeface::BASE);
-        let width = |t: &str| crate::fonts::layout_width(ui, &access_key(t).0, &font, false);
+        let width = |t: &str| crate::fonts::layout_width(ui, &access_key(t).0, &font);
         let check = if checkable { Self::CHECK_WIDTH } else { 0.0 };
         let entry = entries
             .iter()
@@ -1154,7 +1154,7 @@ fn access_key_pressed(ui: &Ui, text: &str) -> bool {
 fn bar_menu<'t>(ui: &mut Ui, title: &'t str, content: impl FnOnce(&mut Ui)) -> (&'t str, egui::Response) {
     let font = egui::FontId::proportional(typeface::BASE);
     let plain = access_key(title).0;
-    let width = crate::fonts::layout_width(ui, &plain, &font, false) + 2.0 * ui.spacing().button_padding.x;
+    let width = crate::fonts::layout_width(ui, &plain, &font) + 2.0 * ui.spacing().button_padding.x;
     let button = egui::Button::new(plain).min_size(egui::vec2(width, 0.0));
     let (response, _) = egui::containers::menu::MenuButton::from_button(button).ui(ui, content);
     underline_button(ui, &response, title, true);

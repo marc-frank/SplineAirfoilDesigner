@@ -263,18 +263,21 @@ pub mod size {
     pub const MARKER_SIZE: f32 = 13.0;
 }
 
-/// Type sizes in pixels.
+/// The type scale: B612 in five sizes (points), from the classic scale.
 pub mod typeface {
-    /// 9 pt.
-    pub const BASE: f32 = 12.0;
-    pub const SMALL: f32 = 10.5;
-    pub const CAPTION: f32 = 10.0;
-    /// Muted notes: a caption plus one.
-    pub const MUTED: f32 = 11.0;
-    pub const READOUT: f32 = 15.0;
-    /// Plot tick labels: 8 pt.
-    pub const TICK: f32 = BASE * 8.0 / 9.0;
-    pub const HEADING: f32 = 15.0;
+    /// Tick and station labels, the plot key, notes under fields, captions.
+    pub const MICRO: f32 = 10.0;
+    /// Labels, values, cells, column heads, menus, buttons, tabs, tooltips.
+    pub const BASE: f32 = 11.0;
+    /// Sentences meant to be read: verdicts, notices, dialog sentences.
+    pub const READING: f32 = 12.0;
+    /// Names (bold): the airfoil's name, the report's title, dialog titles.
+    pub const TITLE: f32 = 14.0;
+    /// The empty window's one line.
+    pub const DISPLAY: f32 = 18.0;
+    /// Every size (the digit test checks each).
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub const SCALE: [f32; 5] = [MICRO, BASE, READING, TITLE, DISPLAY];
 }
 
 /// Alpha of comb teeth and deviation whiskers.
@@ -350,15 +353,24 @@ pub fn apply(ctx: &egui::Context, p: &Palette) {
             fade: egui::style::ScrollFadeStyle { strength: 0.0, ..Default::default() },
             ..egui::style::ScrollStyle::solid()
         };
-        style.text_styles = [
-            (TextStyle::Body, FontId::new(typeface::BASE, FontFamily::Proportional)),
-            (TextStyle::Button, FontId::new(typeface::BASE, FontFamily::Proportional)),
-            (TextStyle::Small, FontId::new(typeface::SMALL, FontFamily::Proportional)),
-            (TextStyle::Monospace, FontId::new(typeface::BASE, FontFamily::Monospace)),
-            (TextStyle::Heading, FontId::new(typeface::HEADING, FontFamily::Proportional)),
-        ]
-        .into();
+        style.text_styles = text_styles();
     });
+}
+
+/// egui's text styles in B612: Monospace points at B612 too, so no widget
+/// can reach a code face.
+fn text_styles() -> std::collections::BTreeMap<TextStyle, FontId> {
+    let regular = |size: f32| FontId::new(size, FontFamily::Proportional);
+    [
+        (TextStyle::Small, regular(typeface::MICRO)),
+        (TextStyle::Body, regular(typeface::BASE)),
+        (TextStyle::Button, regular(typeface::BASE)),
+        (TextStyle::Monospace, regular(typeface::BASE)),
+        (TextStyle::Heading, crate::fonts::bold_id(typeface::TITLE)),
+        (TextStyle::Name("reading".into()), regular(typeface::READING)),
+        (TextStyle::Name("display".into()), regular(typeface::DISPLAY)),
+    ]
+    .into()
 }
 
 /// Glyphs: stroked paths on a 12 × 12 grid.

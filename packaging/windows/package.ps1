@@ -77,7 +77,7 @@ Write-Output "ok spline-fitter.exe: $Arch, GUI subsystem"
 $Stage = Join-Path $TargetDir "windows-package\$Arch"
 Remove-Item -Recurse -Force $Stage -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $Stage | Out-Null
-Copy-Item $Exe, (Join-Path $Root 'LICENSE') $Stage
+Copy-Item $Exe, (Join-Path $Root 'LICENSE'), (Join-Path $Root 'crates\spline-fitter-gui\assets\fonts\OFL-B612.txt') $Stage
 
 $Icon = Join-Path $Root 'crates\spline-fitter-gui\assets\app_icon.ico'
 $Outputs = @()
