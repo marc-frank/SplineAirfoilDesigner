@@ -28,9 +28,15 @@ const RCOND: f64 = 1e-12;
 /// `xᵀ(A + reg·I)x - 2bᵀx` the one of the smallest norm. The callers solve
 /// for the control points' offsets from the data centroid, so this is the
 /// offset nearest the centroid and does not depend on where the data lie.
-/// (The pseudo-inverse of the whole matrix, used before, minimized the
-/// norm of the control points and the multipliers together, which weighed
-/// the points against quantities of another unit.)
+/// The pseudo-inverse of the whole unscaled matrix, used before, gives the
+/// same control points where the constraints are consistent: with
+/// `A + reg·I` positive semidefinite, the null space of the matrix is the
+/// control points that `A + reg·I` and `C` both leave free times the
+/// multipliers that `Cᵀ` leaves free, so the norm of the multipliers does
+/// not pull on the control points. It differs only where the constraints
+/// conflict, trading their residual against the data's. Its fault was the
+/// scale: its cutoff, `1e-12` of the largest singular value, was set by the
+/// largest constraint row, as was the regularity test.
 pub struct KktSolver {
     num_controls: usize,
     /// The norm each constraint row was divided by (1 for a zero row).

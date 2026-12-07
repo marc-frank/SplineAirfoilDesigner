@@ -394,13 +394,15 @@ Python results), and differs on purpose where the behaviour was a defect:
   1.8e2 with the rows scaled, and its pivots could fail the test on a
   regular problem. A singular system is solved on the null space of the
   constraints, at the smallest norm of the control points' offsets from
-  the data centroid; Python's pseudo-inverse of the whole matrix took the
-  smallest norm of the offsets and the multipliers together. Its
-  factorizations are rank-revealing QR (complete orthogonal
-  decompositions), not an SVD: nalgebra's SVD came back wrong without an
-  error on such a matrix (a degree-1 fit with more control points than
-  points), and the fit was no minimizer and moved by 1.6e-3 with the
-  listing.
+  the data centroid. Python's pseudo-inverse of the whole matrix gives the
+  same offsets where the constraints are consistent (the norm of the
+  multipliers does not pull on them) and differs only where they
+  conflict; its fault was that its cutoff, like the regularity test, was
+  relative to the unscaled rows. The fallback's factorizations are
+  rank-revealing QR (complete orthogonal decompositions), not an SVD:
+  nalgebra's SVD came back wrong without an error on such a matrix (a
+  degree-1 fit with more control points than points), and the fit was no
+  minimizer and moved by 1.6e-3 with the listing.
 - Changes the window makes as one action (applying a run, the best values
   of a sweep) are one undo step because the settings settle once per frame,
   not through an explicit history group.
