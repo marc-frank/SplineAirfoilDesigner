@@ -16,6 +16,7 @@ pub mod constraints;
 pub mod corners;
 pub mod curve;
 pub mod diagnostics;
+mod dual;
 pub mod export;
 mod fitting;
 mod kkt;

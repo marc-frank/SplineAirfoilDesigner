@@ -1,26 +1,8 @@
 //! Dense linear algebra helpers on top of nalgebra.
 
-use nalgebra::{DMatrix, SymmetricEigen};
+use nalgebra::DMatrix;
 
 use crate::Vec2;
-
-/// Upper Cholesky factor `R` (`RᵀR = A`), or `None` when `A` is not
-/// positive definite.
-pub fn cholesky_upper(a: &DMatrix<f64>) -> Option<DMatrix<f64>> {
-    let cholesky = a.clone().cholesky()?;
-    let r = cholesky.l().transpose();
-    r.iter().all(|v| v.is_finite()).then_some(r)
-}
-
-/// `diag(sqrt(max(λ, 0))) Vᵀ` from `A = V diag(λ) Vᵀ`.
-pub fn eigen_root(a: &DMatrix<f64>) -> DMatrix<f64> {
-    let eigen = SymmetricEigen::new(a.clone());
-    let mut root = eigen.eigenvectors.transpose();
-    for (mut row, &lambda) in root.row_iter_mut().zip(eigen.eigenvalues.iter()) {
-        row *= lambda.max(0.0).sqrt();
-    }
-    root
-}
 
 /// Moore-Penrose pseudo-inverse with singular values below
 /// `rcond · σ_max` treated as zero.
@@ -56,16 +38,4 @@ pub fn points_to_matrix(points: &[Vec2]) -> DMatrix<f64> {
 /// Rows of an `(n, 2)` matrix as points.
 pub fn matrix_to_points(m: &DMatrix<f64>) -> Vec<Vec2> {
     m.row_iter().map(|r| Vec2::new(r[0], r[1])).collect()
-}
-
-/// Block-diagonal matrix of the given square blocks.
-pub fn block_diag(blocks: &[DMatrix<f64>]) -> DMatrix<f64> {
-    let size: usize = blocks.iter().map(|b| b.nrows()).sum();
-    let mut result = DMatrix::zeros(size, size);
-    let mut offset = 0;
-    for block in blocks {
-        result.view_mut((offset, offset), block.shape()).copy_from(block);
-        offset += block.nrows();
-    }
-    result
 }

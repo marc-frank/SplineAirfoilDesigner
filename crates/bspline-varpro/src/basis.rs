@@ -6,8 +6,8 @@
 
 use nalgebra::DMatrix;
 
-use crate::linalg;
-use crate::quadrature::{gauss_legendre, on_interval};
+use crate::dual::Real;
+use crate::quadrature::gauss_legendre;
 use crate::{bail, Result, Vec2};
 
 /// Clamped knots with `n - p - 1` evenly spaced interior knots `i / m`,
@@ -142,17 +142,25 @@ impl std::ops::Index<usize> for BasisDerivatives {
 /// Values and derivatives up to `order` of the basis functions nonzero on
 /// span `span` (Piegl & Tiller A2.3). Orders above `p` are zero.
 pub fn basis_derivatives(knots: &[f64], degree: usize, span: usize, u: f64, order: usize) -> BasisDerivatives {
+    BasisDerivatives { width: degree + 1, values: derivatives_of(knots, degree, span, u, order) }
+}
+
+/// [`basis_derivatives`] in any [`Real`], flat (`order + 1` rows of
+/// `p + 1`): with [`Dual`](crate::dual::Dual) knots, the exact derivatives
+/// of the basis with respect to a knot. Reads `knots[span - p + 1..=span + p]`.
+pub(crate) fn derivatives_of<T: Real>(knots: &[T], degree: usize, span: usize, u: T, order: usize) -> Vec<T> {
     let p = degree;
     let w = p + 1;
+    let zero = T::from(0.0);
     // ndu[j][r] at j * w + r: basis values (upper triangle) and knot differences.
-    let mut ndu = vec![0.0; w * w];
-    let mut left = vec![0.0; w];
-    let mut right = vec![0.0; w];
-    ndu[0] = 1.0;
+    let mut ndu = vec![zero; w * w];
+    let mut left = vec![zero; w];
+    let mut right = vec![zero; w];
+    ndu[0] = T::from(1.0);
     for j in 1..=p {
         left[j] = u - knots[span + 1 - j];
         right[j] = knots[span + j] - u;
-        let mut saved = 0.0;
+        let mut saved = zero;
         for r in 0..j {
             ndu[j * w + r] = right[r + 1] + left[j - r];
             let temp = ndu[r * w + j - 1] / ndu[j * w + r];
@@ -161,17 +169,17 @@ pub fn basis_derivatives(knots: &[f64], degree: usize, span: usize, u: f64, orde
         }
         ndu[j * w + j] = saved;
     }
-    let mut ders = vec![0.0; (order + 1) * w];
+    let mut ders = vec![zero; (order + 1) * w];
     for j in 0..=p {
         ders[j] = ndu[j * w + p];
     }
     let top = order.min(p);
-    let mut a = vec![0.0; 2 * w];
+    let mut a = vec![zero; 2 * w];
     for r in 0..=p {
         let (mut s1, mut s2) = (0usize, w);
-        a[0] = 1.0;
+        a[0] = T::from(1.0);
         for k in 1..=top {
-            let mut d = 0.0;
+            let mut d = zero;
             let rk = r as isize - k as isize;
             let pk = p - k;
             if r >= k {
@@ -183,11 +191,11 @@ pub fn basis_derivatives(knots: &[f64], degree: usize, span: usize, u: f64, orde
             for j in j1..=j2 {
                 let idx = (rk + j as isize) as usize;
                 a[s2 + j] = (a[s1 + j] - a[s1 + j - 1]) / ndu[(pk + 1) * w + idx];
-                d += a[s2 + j] * ndu[idx * w + pk];
+                d = d + a[s2 + j] * ndu[idx * w + pk];
             }
             if r <= pk {
                 a[s2 + k] = -a[s1 + k - 1] / ndu[(pk + 1) * w + r];
-                d += a[s2 + k] * ndu[r * w + pk];
+                d = d + a[s2 + k] * ndu[r * w + pk];
             }
             ders[k * w + r] = d;
             std::mem::swap(&mut s1, &mut s2);
@@ -195,10 +203,10 @@ pub fn basis_derivatives(knots: &[f64], degree: usize, span: usize, u: f64, orde
     }
     let mut factor = p as f64;
     for k in 1..=top {
-        ders[k * w..(k + 1) * w].iter_mut().for_each(|v| *v *= factor);
+        ders[k * w..(k + 1) * w].iter_mut().for_each(|v| *v = *v * T::from(factor));
         factor *= (p - k) as f64;
     }
-    BasisDerivatives { width: w, values: ders }
+    ders
 }
 
 /// Dense matrix of the `order`-th derivatives: `N[i, j] = B_j^(order)(clip(u_i, 0, 1))`.
@@ -312,44 +320,71 @@ impl SparseRows {
 /// the same for the same curve written on other knots. (It was scaled to
 /// trace `n`; the trace grows like `Σ 1/h³` as a knot span `h` shrinks, so
 /// free knots could lower the penalty of an unchanged curve by packing.)
+/// It is `RᵀR` of the [`bending_rows`].
 pub fn bending_energy_matrix(knots: &[f64], degree: usize) -> DMatrix<f64> {
-    // The integrand is a polynomial of degree 2 (p - 2) on every span,
-    // which a Gauss rule of p - 1 points integrates exactly; 8 points do
-    // up to degree 9, and are kept there. With 8 points at any degree, the
-    // matrix of a Bezier section of a high degree had rank 8 and weighed
-    // most of its control points' ways to bend as nothing.
-    let order = 8.max(degree.saturating_sub(1));
-    let n = num_control_points(knots, degree);
-    let mut s = DMatrix::zeros(n, n);
-    if degree < 2 {
-        return s;
-    }
-    let (nodes, weights) = gauss_legendre(order);
-    let breaks = distinct(knots);
-    for w in breaks.windows(2) {
-        let (a, b) = (w[0], w[1]);
-        if b - a < 1e-14 {
-            continue;
-        }
-        for (u, weight) in on_interval(&nodes, &weights, a, b) {
-            let span = find_span(knots, degree, u);
-            let d2 = &basis_derivatives(knots, degree, span, u, 2)[2];
-            let first = span - degree;
-            for (i, &bi) in d2.iter().enumerate() {
-                for (j, &bj) in d2.iter().enumerate() {
-                    s[(first + i, first + j)] += weight * bi * bj;
-                }
-            }
-        }
-    }
-    s
+    bending_rows(knots, degree).gram()
 }
 
-/// `R` with `RᵀR = A` for a symmetric positive semidefinite `A`: the
-/// Cholesky factor, which changes smoothly with `A`, or an eigen-root when
-/// `A` is singular.
-pub fn matrix_root(a: &DMatrix<f64>) -> DMatrix<f64> {
-    linalg::cholesky_upper(a).unwrap_or_else(|| linalg::eigen_root(a))
+/// The rows `√w_q B''(u_q)` of the bending energy's quadrature, one per
+/// node `u_q` (weight `w_q`) of a Gauss rule on every nonempty knot span,
+/// so that `RᵀR` is the [`bending_energy_matrix`] and `|R P|²` the bending
+/// `∫|C''(u)|² du` of the curve.
+///
+/// As the square root of the penalty these rows have no preferred end: the
+/// rows of a reversed knot vector are the rows reversed (to rounding). A
+/// Cholesky factor is triangular in the order of the control points, and
+/// the factor of the reversed matrix is not the reversed factor; only `RᵀR`
+/// enters a fit on fixed knots, but with free knots the root's derivative
+/// in the knots does, so reversed points ran another model. The rows are
+/// also smooth in the knots (basis, nodes and weights alike), where an
+/// eigen-root's derivative is singular wherever the energy is.
+pub fn bending_rows(knots: &[f64], degree: usize) -> SparseRows {
+    let n = num_control_points(knots, degree);
+    let width = degree + 1;
+    let (mut starts, mut values) = (Vec::new(), Vec::new());
+    if degree >= 2 {
+        let (nodes, weights) = bending_rule(degree);
+        for span in nonempty_spans(knots, degree) {
+            let rows = span_bending_rows(knots, degree, span, &nodes, &weights);
+            starts.extend(std::iter::repeat_n(span - degree, nodes.len()));
+            values.extend(rows);
+        }
+    }
+    SparseRows { columns: n, width, starts, values }
+}
+
+/// The Gauss rule of the bending energy. The integrand is a polynomial of
+/// degree 2 (p - 2) on every span, which a rule of p - 1 points integrates
+/// exactly; 8 points do up to degree 9, and are kept there. With 8 points
+/// at any degree, the matrix of a Bezier section of a high degree had rank
+/// 8 and weighed most of its control points' ways to bend as nothing.
+pub(crate) fn bending_rule(degree: usize) -> (Vec<f64>, Vec<f64>) {
+    gauss_legendre(8.max(degree.saturating_sub(1)))
+}
+
+/// The spans `[t_i, t_{i+1})` of a knot vector that are not empty.
+pub(crate) fn nonempty_spans(knots: &[f64], degree: usize) -> impl Iterator<Item = usize> + '_ {
+    (degree..num_control_points(knots, degree)).filter(|&i| knots[i + 1] - knots[i] >= 1e-14)
+}
+
+/// The bending rows of span `span`, `p + 1` values a node: in [`Real`], so
+/// that with [`Dual`](crate::dual::Dual) knots they carry their exact
+/// derivative with respect to a knot, through the basis, the nodes and the
+/// weights alike.
+pub(crate) fn span_bending_rows<T: Real>(knots: &[T], degree: usize, span: usize, nodes: &[f64], weights: &[f64]) -> Vec<T> {
+    let width = degree + 1;
+    let (a, b) = (knots[span], knots[span + 1]);
+    // The rule is mapped to the span as `on_interval` maps it.
+    let mid = T::from(0.5) * (a + b);
+    let half = T::from(0.5) * (b - a);
+    let mut rows = Vec::with_capacity(nodes.len() * width);
+    for (&x, &w) in nodes.iter().zip(weights) {
+        let u = mid + half * T::from(x);
+        let root = (half * T::from(w)).sqrt();
+        let ders = derivatives_of(knots, degree, span, u, 2);
+        rows.extend(ders[2 * width..3 * width].iter().map(|&v| root * v));
+    }
+    rows
 }
 
 /// Exponent of the centripetal parameterization, the one VarPro fits start
@@ -401,6 +436,7 @@ pub fn linspace(a: f64, b: f64, n: usize) -> Vec<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::quadrature::on_interval;
 
     #[test]
     fn open_uniform() {

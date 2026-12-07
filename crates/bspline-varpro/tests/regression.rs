@@ -195,13 +195,15 @@ fn g2(smoothing: f64) -> ChainOptions {
 /// was divided by a property of the knots, both sections' first knots sat
 /// on the gap floor, 0.05, 0.10, 0.15, at a worse RMS than uniform knots.)
 ///
-/// It holds at this count only. At 25 a side, the app's default, the
-/// free-knot solver still puts knots on the floor (0.025 there) and ends
-/// worse than uniform knots: G2 12 of 40 gaps, RMS 2.585e-7 against
-/// 2.347e-7; C2 11, 2.590e-7 against 2.350e-7; G3 2, 2.765e-7 against
-/// 2.674e-7; without smoothing, G2, 26 of 40, 1.909e-7 against 1.794e-7.
-/// That is not the penalty, and not yet explained; the free-knot
-/// solver's finite-difference knot columns are to be measured first.
+/// At 25 a side, the app's default, it holds for C2 and G3 (RMS 2.270e-7
+/// against 2.350e-7 on uniform knots, 2.367e-7 against 2.674e-7) and for G2
+/// without smoothing (1.743e-7 against 1.794e-7, 24 of 40 gaps on the
+/// floor of 0.025), but not for G2 at the default smoothing: 2.495e-7
+/// against 2.347e-7, 8 gaps on the floor, a worse local minimum. With the
+/// forward-difference knot columns all four ended worse than uniform knots,
+/// after 63 to 80 evaluations: their rounding noise stopped the fits (1271
+/// to 1899 evaluations now; 5919 without smoothing). Too slow for this
+/// suite.
 #[test]
 fn free_knots_leave_the_gap_floor() {
     let points: Vec<Vec2> = Naca4::new("0012", true).unwrap().points(81).iter().map(|p| p.map(|v| (v * 1e6).round_ties_even() / 1e6)).collect();
@@ -217,6 +219,59 @@ fn free_knots_leave_the_gap_floor() {
         let inner = bspline_varpro::interior_knots(knots, 5);
         let gaps: Vec<f64> = [0.0].iter().chain(inner).zip(inner.iter().chain(&[1.0])).map(|(a, b)| b - a).collect();
         assert!(gaps.iter().all(|&g| g > 1.1 * bspline_varpro::MIN_KNOT_GAP), "{inner:?}");
+    }
+}
+
+fn naca_cut(code: &str, per_side: usize) -> (Vec<Vec<Vec2>>, Vec<Vec<Vec2>>) {
+    let points: Vec<Vec2> =
+        Naca4::new(code, true).unwrap().points(per_side).iter().map(|p| p.map(|v| (v * 1e6).round_ties_even() / 1e6)).collect();
+    let reversed: Vec<Vec2> = points.iter().rev().copied().collect();
+    let cut = |p: &[Vec2]| vec![p[..per_side].to_vec(), p[per_side - 1..].to_vec()];
+    (cut(&points), cut(&reversed))
+}
+
+fn free_knot_fit(sections: &[Vec<Vec2>], count: usize, order: usize, geometric: bool) -> bspline_varpro::FitResult {
+    let chain = ChainOptions { continuity: Continuity::All(Junction::new(order, geometric, true).unwrap()), ..ChainOptions::default() };
+    let options = FitOptions { chain, knot_placement: KnotPlacement::Free, ..FitOptions::default() };
+    fit(sections, &[count, count], 5, &options, &mut Silent).unwrap()
+}
+
+/// Free knots on a symmetric outline are mirror images, and so are the
+/// control points: the penalty's rows are its quadrature, with no
+/// preferred end, and the knot columns are exact. (With the Cholesky root
+/// of the penalty and forward-difference knot columns these four fits were
+/// 1.8e-5, 3.4e-5, 3.6e-4 and 7.7e-6 off their mirror images; now 2.5e-11,
+/// 7.8e-12, 1.9e-10 and 3.9e-11.) Where the symmetric fit is unstable,
+/// rounding still turns it to one side (NACA 0012, 81 points a side, G3, 10
+/// control points: 1e-4 apart).
+#[test]
+fn a_symmetric_outline_gets_symmetric_free_knots() {
+    let (sections, _) = naca_cut("0012", 21);
+    for (order, geometric, count) in [(1, true, 8), (2, true, 8), (2, false, 8), (3, true, 7)] {
+        let result = free_knot_fit(&sections, count, order, geometric);
+        assert!(result.success, "{}", result.message);
+        let (upper, lower) = (&result.control_points[0], &result.control_points[1]);
+        let n = upper.len();
+        let apart = (0..n).map(|i| (Vec2::new(upper[n - 1 - i].x, -upper[n - 1 - i].y) - lower[i]).norm()).fold(0.0, f64::max);
+        assert!(apart < 1e-9, "order {order}, geometric {geometric}: {apart:e}");
+        let (upper, lower) = (bspline_varpro::interior_knots(&result.knots[0], 5), bspline_varpro::interior_knots(&result.knots[1], 5));
+        let apart = upper.iter().zip(lower.iter().rev()).map(|(a, b)| (a - (1.0 - b)).abs()).fold(0.0, f64::max);
+        assert!(apart < 1e-8, "order {order}, geometric {geometric}: knots {apart:e}");
+    }
+}
+
+/// A cambered outline listed from the other end gets the same free-knot
+/// fit, in as many evaluations. (These fits were 1.3e-6, 1.0e-6, 4.8e-7 and
+/// 7.2e-5 apart, in different numbers of evaluations; now 6.9e-11, 4.4e-11,
+/// 3.8e-11 and 3.1e-10.)
+#[test]
+fn the_direction_of_the_points_does_not_matter_with_free_knots() {
+    let (forward, backward) = naca_cut("2412", 21);
+    for (order, geometric, count) in [(1, true, 8), (2, true, 8), (2, false, 8), (3, true, 7)] {
+        let (one, other) = (free_knot_fit(&forward, count, order, geometric), free_knot_fit(&backward, count, order, geometric));
+        assert_eq!(one.nfev, other.nfev, "order {order}, geometric {geometric}");
+        let apart = reversed_apart(&one, &other);
+        assert!(apart < 1e-9, "order {order}, geometric {geometric}: {apart:e}");
     }
 }
 
@@ -256,8 +311,10 @@ fn varpro_g2_free_knots() {
     assert!(result.success, "{}", result.message);
     // Python's 2.9394e-7 came with the first interior knot on the minimum
     // gap, where the penalty divided by a property of the knots put it
-    // (4.47e-7 here before the penalty measured the curve). The
-    // finite-difference knot columns leave the last digits to rounding.
+    // (4.47e-7 here before the penalty measured the curve). The fit ends
+    // in a flat valley, where rounding moves the last digits (2.8486e-7 in
+    // 679 evaluations with exact knot columns, 2.8487e-7 in 746 with
+    // forward differences).
     // The knots crowd, 0.05 apart on the gap floor, at the curvature jump
     // of the NACA 4-digit mean line at x = p (0.4): the upper section's
     // from 0.25 to 0.50, at x = 0.60 to 0.33. That is the data, at any
@@ -311,8 +368,9 @@ fn varpro_g2_tolerance_search_free() {
     let counts: Vec<Vec<usize>> = refits.iter().map(|r| r.0.clone()).collect();
     assert_eq!(counts, [[6, 6], [7, 7], [8, 8], [9, 9], [9, 10], [10, 11], [9, 11], [9, 10]]);
     assert_eq!(result.num_control_points(), vec![9, 10]);
-    // The finite-difference knot columns amplify rounding differences of the
-    // linear algebra over a few thousand evaluations: the deviation is held
-    // to 1 %.
+    // Flat valleys of the free-knot fits amplify rounding differences of
+    // the linear algebra over a few thousand evaluations: the deviation is
+    // held to 1 % (9.3179e-7 in 9083 evaluations with exact knot columns,
+    // 9.3180e-7 in 7755 with forward differences).
     assert!(close(result.max_deviation.unwrap(), 9.3180e-7, 1e-2), "{:?}", result.max_deviation);
 }

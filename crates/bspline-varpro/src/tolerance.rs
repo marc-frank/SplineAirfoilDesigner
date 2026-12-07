@@ -20,7 +20,7 @@ use crate::fitting::{
 };
 use crate::lm::{levenberg_marquardt, Model, Stopped};
 use crate::problem::VarProProblem;
-use crate::reparam::{inverse_softplus, softplus, Blocks};
+use crate::reparam::{inverse_softplus, sigmoid, softplus, Blocks};
 use crate::{bail, Observer, Progress, Result, Vec2, STOPPED};
 
 /// Smallest knot span an insertion of uniform knots may create.
@@ -239,6 +239,32 @@ impl KnotGaps {
             })
             .collect()
     }
+
+    /// `∂t/∂ξ`: the interior knots of the free sections (rows, section after
+    /// section) by the unknowns. With `s_j = softplus(ξ_j)`, `S = Σ s`,
+    /// `F = Σ floor` and knot `i` the sum of the gaps up to it,
+    /// `∂t_i/∂ξ_l = (1 - F) σ(ξ_l) ([l ≤ i] / S - Σ_{j≤i} s_j / S²)`.
+    fn derivatives(&self, xi: &[f64]) -> DMatrix<f64> {
+        let rows: usize = self.floors.iter().flatten().map(|f| f.len() - 1).sum();
+        let mut out = DMatrix::zeros(rows, xi.len());
+        let (mut row, mut offset) = (0, 0);
+        for floor in self.floors.iter().flatten() {
+            let x = &xi[offset..offset + floor.len()];
+            let free: Vec<f64> = x.iter().map(|&v| softplus(v)).collect();
+            let (free_sum, room) = (free.iter().sum::<f64>(), 1.0 - floor.iter().sum::<f64>());
+            let mut before = 0.0;
+            for i in 0..floor.len() - 1 {
+                before += free[i];
+                for (l, &v) in x.iter().enumerate() {
+                    let share = if l <= i { 1.0 / free_sum } else { 0.0 };
+                    out[(row + i, offset + l)] = room * sigmoid(v) * (share - before / (free_sum * free_sum));
+                }
+            }
+            row += floor.len() - 1;
+            offset += floor.len();
+        }
+        out
+    }
 }
 
 /// The reduced residual over `[η, θ, ξ]` with knot gaps `ξ`.
@@ -266,37 +292,16 @@ impl FreeKnots<'_> {
         self.options.problem(self.sections, self.gaps.knots(xi), self.gaps.degree)
     }
 
-    /// `∂r/∂ξ` by forward differences.
+    /// `∂r/∂ξ`, exact: the problem's [`knot_jacobian`] times `∂t/∂ξ`.
+    ///
+    /// [`knot_jacobian`]: VarProProblem::knot_jacobian
     fn knot_columns(&mut self, x: &DVector<f64>) -> DMatrix<f64> {
         let (eta, theta, xi) = self.split(x);
         let (theta, xi) = (theta.to_vec(), xi.to_vec());
         let u = self.blocks.parameters(eta);
-        let base = self.problem(&xi).residual(&u, &theta).0;
-        // Each column builds and solves a problem of its own (most of a
-        // free-knot step), independent of the others: split over the cores.
-        let (sections, options, gaps) = (self.sections, self.options, &self.gaps);
-        let column = |i: usize| {
-            let h = 1e-7 * (1.0 + xi[i].abs());
-            let mut shifted = xi.clone();
-            shifted[i] += h;
-            let other = options.problem(sections, gaps.knots(&shifted), gaps.degree).expect("knots of the gap parameterization are valid");
-            (other.residual(&u, &theta).0 - &base) / h
-        };
-        // The browser has no threads: one column after the other.
-        if cfg!(target_arch = "wasm32") {
-            let computed: Vec<DVector<f64>> = (0..xi.len()).map(column).collect();
-            return DMatrix::from_columns(&computed);
-        }
-        // At least four columns a thread, so few knots do not pay for threads.
-        let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).clamp(1, xi.len().div_ceil(4).max(1));
-        let per_thread = xi.len().div_ceil(threads).max(1);
-        let indices: Vec<usize> = (0..xi.len()).collect();
-        let computed: Vec<DVector<f64>> = std::thread::scope(|scope| {
-            let handles: Vec<_> =
-                indices.chunks(per_thread).map(|chunk| scope.spawn(|| chunk.iter().map(|&i| column(i)).collect::<Vec<_>>())).collect();
-            handles.into_iter().flat_map(|h| h.join().expect("a knot column panicked")).collect()
-        });
-        DMatrix::from_columns(&computed)
+        let free: Vec<bool> = self.gaps.floors.iter().map(Option::is_some).collect();
+        let chain = self.gaps.derivatives(&xi);
+        self.problem(&xi).knot_jacobian(&u, &theta, &free) * chain
     }
 
     fn problem(&mut self, xi: &[f64]) -> &VarProProblem {
@@ -352,9 +357,9 @@ impl Model for FreeKnots<'_> {
 /// The same solve as the fixed-knot fit, from the same start, with the knot
 /// positions (at fixed counts) optimized together with the data parameters
 /// and the junction shape parameters: one loop from the first step to
-/// convergence. Knot columns of the Jacobian are forward differences; the
-/// others are exact. A chain without a movable knot is solved with its
-/// knots kept.
+/// convergence. Every column of the Jacobian is exact, the knots' too
+/// ([`VarProProblem::knot_jacobian`]). A chain without a movable knot is
+/// solved with its knots kept.
 #[allow(clippy::too_many_arguments)]
 pub fn solve_free_knots(
     sections: &[Vec<Vec2>],
@@ -710,6 +715,57 @@ mod tests {
         assert!((&a - &expected).amax() <= 1e-10 * expected.amax(), "JᵀJ {}", (&a - &expected).amax());
         let expected = j.transpose() * &r;
         assert!((&g - &expected).amax() <= 1e-10 * expected.amax(), "Jᵀr {}", (&g - &expected).amax());
+    }
+
+    /// The knot columns of a free-knot step are the derivatives of its
+    /// residual in the gap unknowns, through the knots (`∂t/∂ξ`) and the
+    /// solve; a section with a repeated knot keeps its knots and has none.
+    #[test]
+    fn free_knot_columns_match_finite_differences() {
+        let points = crate::airfoil::Naca4::new("2412", true).unwrap().points(21);
+        let sections = vec![points[..21].to_vec(), points[20..].to_vec()];
+        let options = ChainOptions {
+            continuity: crate::Continuity::All(crate::Junction { order: 3, geometric: true, fixed: true }),
+            ..Default::default()
+        };
+        let knots = vec![open_uniform_knots(5, 9).unwrap(), clamped_knots(5, &[0.3, 0.3, 0.7])];
+        let mut u = crate::chain::initial_chain_parameters(&sections);
+        u[5] += 0.02;
+        let gaps = KnotGaps::new(&sections, &knots, 5, &u, 0.05);
+        assert!(gaps.floors[1].is_none());
+        let mut xi = gaps.start();
+        xi[1] += 0.1;
+        xi[3] -= 0.2;
+        let blocks = Blocks::new(&sections);
+        let eta = blocks.eta(&u);
+        let n_eta = eta.len();
+        let x = DVector::from_iterator(n_eta + 3 + xi.len(), eta.into_iter().chain([0.2, 0.1, -0.05]).chain(xi.iter().copied()));
+        let mut silent = crate::Silent;
+        let mut model = FreeKnots {
+            sections: &sections,
+            options: &options,
+            gaps,
+            blocks,
+            n_eta,
+            n_theta: 3,
+            cached: None,
+            observer: &mut silent,
+            nfev: 0,
+            best: None,
+        };
+        let j = model.jacobian(&x).unwrap();
+        for i in 0..xi.len() {
+            let column = n_eta + 3 + i;
+            let h = 1e-5;
+            let mut shifted = |by: f64| {
+                let mut y = x.clone();
+                y[column] += by;
+                model.residual(&y).unwrap()
+            };
+            let fd = (shifted(h) - shifted(-h)) / (2.0 * h);
+            let err = (&fd - j.column(column)).amax();
+            assert!(err < 1e-6 * j.column(column).amax(), "gap {i}: {err:e} of {:e}", j.column(column).amax());
+        }
     }
 
     #[test]

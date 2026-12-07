@@ -14,22 +14,31 @@
 //! Variable projection (Golub & Pereyra 1973) eliminates `P` by solving
 //! the KKT system for every `(u, θ)`, leaving a reduced problem in the
 //! outer variables whose residual `[N(u) P* - D ; R(P* - c)]`
-//! (`RᵀR = mλS + reg·I`) equals the inner objective.
+//! (`RᵀR = mλS + reg·I`) equals the inner objective. `R` is the energy's
+//! own quadrature, its second-derivative samples ([`bending_rows`]), and
+//! `S` is built from the same rows.
 //!
 //! The exact Jacobian with respect to `u` has a direct term (moving `u_j`
 //! moves point `j` along the curve) and a coupling term through `∂P*/∂u_j`,
 //! found by differentiating the KKT system; `u_j` only affects row `j` of
-//! `N`, so all sensitivities come from one batched solve.
+//! `N`, so all sensitivities come from one batched solve. The Jacobian with
+//! respect to the knots ([`VarProProblem::knot_jacobian`]) is exact too:
+//! the derivatives of the basis, the penalty rows and the constraints in a
+//! knot, passed through the same differentiated KKT system.
 
 use std::cell::RefCell;
 
 use nalgebra::{DMatrix, DVector};
 
-use crate::basis::{bending_energy_matrix, matrix_root, num_control_points, validate_knots, SparseRows, CENTRIPETAL};
+use crate::basis::{
+    bending_rows, bending_rule, derivatives_of, find_span, nonempty_spans, num_control_points, span_bending_rows, validate_knots,
+    SparseRows, CENTRIPETAL,
+};
 use crate::chain::{chain_data, chain_parameters, initial_chain_parameters, locate};
 use crate::constraints::{ChainConstraints, Constraints, End, Junction};
+use crate::dual::{seeded, Dual};
 use crate::kkt::KktSolver;
-use crate::linalg::{block_diag, matrix_to_points, points_to_matrix};
+use crate::linalg::{matrix_to_points, points_to_matrix};
 use crate::reparam::Blocks;
 use crate::{bail, centripetal_parameters, Result, Vec2};
 
@@ -47,10 +56,13 @@ pub const SPEED_PULL: f64 = 1e-3;
 /// change in the centripetal parameters, that costs nothing.
 pub const SPEED_SLACK: f64 = 1.0;
 
-/// The bending penalty matrix of a chain, `Σ_s (T/T_s)³ S_s` (block
-/// diagonal), with `S_s` the [`bending_energy_matrix`] of section `s`, `T_s`
-/// the interval its points take in the centripetal parameterization the fit
-/// starts from ([`ChainConstraints::measures`]) and `T` their sum.
+/// The bending penalty of a chain as rows `R_b`, section `s`'s
+/// [`bending_rows`] times `(T/T_s)^{3/2}` at its control points, so that
+/// `R_bᵀR_b = Σ_s (T/T_s)³ S_s` (block diagonal), with `S_s` the
+/// [`bending_energy_matrix`](crate::basis::bending_energy_matrix) of
+/// section `s`, `T_s` the interval its points take in the centripetal
+/// parameterization the fit starts from ([`ChainConstraints::measures`])
+/// and `T` their sum.
 ///
 /// `PᵀSP = ∫₀¹ |C''(τ)|² dτ` is the bending of the chain as one curve over
 /// a parameter `τ` that gives each section the share `T_s / T` of
@@ -73,10 +85,28 @@ pub const SPEED_SLACK: f64 = 1.0;
 /// same G3 curve cut also at point 70, fitted at `u = 0.836` of its section
 /// where the measure puts 0.918, has 2.3 times the penalty.)
 pub(crate) fn bending_weights(measures: &[f64], knots: &[Vec<f64>], degree: usize) -> DMatrix<f64> {
+    let scales = section_scales(measures);
+    let sections: Vec<SparseRows> = knots.iter().map(|k| bending_rows(k, degree)).collect();
+    let total: usize = knots.iter().map(|k| num_control_points(k, degree)).sum();
+    let mut out = DMatrix::zeros(sections.iter().map(SparseRows::nrows).sum(), total);
+    let (mut row, mut column) = (0, 0);
+    for ((rows, scale), k) in sections.iter().zip(scales).zip(knots) {
+        for i in 0..rows.nrows() {
+            let (start, values) = rows.row(i);
+            for (c, v) in values.iter().enumerate() {
+                out[(row + i, column + start + c)] = scale * v;
+            }
+        }
+        row += rows.nrows();
+        column += num_control_points(k, degree);
+    }
+    out
+}
+
+/// `(T/T_s)^{3/2}` per section: the root of its weight in the chain.
+fn section_scales(measures: &[f64]) -> Vec<f64> {
     let chain: f64 = measures.iter().sum();
-    let blocks: Vec<DMatrix<f64>> =
-        knots.iter().zip(measures).map(|(k, &measure)| bending_energy_matrix(k, degree) * (chain / measure).powi(3)).collect();
-    block_diag(&blocks)
+    measures.iter().map(|&measure| (chain / measure).powi(3).sqrt()).collect()
 }
 
 /// Everything solved at one `(u, θ)`.
@@ -91,12 +121,13 @@ struct Solution {
 }
 
 /// `∂r/∂u` in factored form: column `j`'s data rows of coordinate `k` are
-/// `N H w` plus `tangent[(j, k)]` in row `2j + k`, its penalty rows `R H w`,
+/// `N H w` plus `tangent[(j, k)]` in row `2j + k`, its penalty rows `R H w`
+/// (`H` kept, `R H` formed only for the dense Jacobian),
 /// with `w = weights(k, j)` placed from control `first[j]` on; the active
 /// speed rows are `(row, i, a, b)`: `a`, `-(a + b)`, `b` in columns `i..i+3`.
 struct PointJacobian {
     nh: DMatrix<f64>,
-    rh: DMatrix<f64>,
+    h: DMatrix<f64>,
     tangent: DMatrix<f64>,
     first: Vec<usize>,
     /// Weights per coordinate, `width` per point (zero-padded).
@@ -125,12 +156,17 @@ pub struct VarProProblem {
     pub theta: Vec<f64>,
     data_matrix: DMatrix<f64>,
     offsets: Vec<usize>,
-    /// The smoothing times the point count: against the sum of squared
-    /// distances, the weight the smoothing has against their mean.
-    weight: f64,
     regularization: f64,
+    /// `mλS`, from the penalty rows.
     bending_energy: Option<DMatrix<f64>>,
+    /// `R`: the weighted bending rows, then `√reg·I`.
     penalty_root: DMatrix<f64>,
+    /// `RᵀR = mλS + reg·I`.
+    penalty_gram: DMatrix<f64>,
+    /// Per section, the factor of its bending rows in `R`,
+    /// `√(mλ) (T/T_s)^{3/2}`, and the row they start at.
+    bending_scales: Vec<f64>,
+    bending_starts: Vec<usize>,
     center: Vec2,
     alpha_pull: f64,
     num_pull_rows: usize,
@@ -182,12 +218,32 @@ impl VarProProblem {
         // against the mean squared distance, and more points of the same
         // outline do not turn it down.
         let weight = smoothing * data.len() as f64;
-        let mut penalty = DMatrix::identity(total, total) * regularization;
-        let bending_energy = (smoothing > 0.0).then(|| bending_weights(constraints.measures(), &knots, degree));
-        if let Some(s) = &bending_energy {
-            penalty += s * weight;
+        // The penalty's root is its quadrature, `√(mλ (T/T_s)³ w_q) B''(u_q)`
+        // at every node of every span, then `√reg·I`, and `mλS` is built
+        // from the same rows.
+        let bending = (smoothing > 0.0).then(|| bending_weights(constraints.measures(), &knots, degree) * weight.sqrt());
+        let bending_energy = bending.as_ref().map(|rows| rows.transpose() * rows);
+        let bending_rows = bending.as_ref().map_or(0, DMatrix::nrows);
+        let ridge = if regularization > 0.0 { total } else { 0 };
+        let mut penalty_root = DMatrix::zeros(bending_rows + ridge, total);
+        if let Some(rows) = &bending {
+            penalty_root.rows_mut(0, bending_rows).copy_from(rows);
         }
-        let penalty_root = matrix_root(&penalty);
+        for i in 0..ridge {
+            penalty_root[(bending_rows + i, i)] = regularization.sqrt();
+        }
+        let bending_scales: Vec<f64> = if smoothing > 0.0 {
+            section_scales(constraints.measures()).iter().map(|f| f * weight.sqrt()).collect()
+        } else {
+            vec![0.0; num_sections]
+        };
+        let mut bending_starts = vec![0];
+        if smoothing > 0.0 {
+            for k in &knots {
+                let rows = if degree >= 2 { nonempty_spans(k, degree).count() * bending_rule(degree).0.len() } else { 0 };
+                bending_starts.push(bending_starts.last().unwrap() + rows);
+            }
+        }
         let center = data.iter().sum::<Vec2>() / data.len() as f64;
 
         // With smoothing a geometric junction can lower the bending energy by
@@ -233,10 +289,12 @@ impl VarProProblem {
             constraints,
             theta,
             offsets,
-            weight,
             regularization,
             bending_energy,
+            penalty_gram: penalty_root.transpose() * &penalty_root,
             penalty_root,
+            bending_scales,
+            bending_starts,
             center,
             alpha_pull,
             num_pull_rows,
@@ -312,7 +370,7 @@ impl VarProProblem {
             let n = self.block_matrix(u, 0);
             let mut a = n.gram();
             if let Some(s) = &self.bending_energy {
-                a += s * self.weight;
+                a += s;
             }
             let constraints = self.constraints.build(theta);
             let kkt = KktSolver::new(&a, &constraints.c, self.regularization);
@@ -422,8 +480,9 @@ impl VarProProblem {
         let layout = self.layout();
         let rows = self.num_residuals();
         let mut jac = DMatrix::zeros(rows, self.num_points());
-        let (points, penalties) = (f.nh.nrows(), f.rh.nrows());
-        let (nh, rh) = (f.nh.as_slice(), f.rh.as_slice());
+        let rh = &self.penalty_root * &f.h;
+        let (points, penalties) = (f.nh.nrows(), rh.nrows());
+        let (nh, rh) = (f.nh.as_slice(), rh.as_slice());
         for (j, column) in jac.as_mut_slice().chunks_exact_mut(rows).enumerate() {
             let (data, rest) = column.split_at_mut(layout.data);
             let penalty = &mut rest[..layout.penalty];
@@ -465,7 +524,6 @@ impl VarProProblem {
         let total = self.total_controls();
         let h = solution.kkt.solve(&DMatrix::identity(total, total), None);
         let nh = n.mul(&h);
-        let rh = &self.penalty_root * &h;
         let points = self.num_points();
         let span = |j: usize| {
             let ((d_start, d_values), (n_start, n_values)) = (dn.row(j), n.row(j));
@@ -499,18 +557,20 @@ impl VarProProblem {
                 }
             }
         }
-        PointJacobian { nh, rh, tangent, first, weights, width, speed }
+        PointJacobian { nh, h, tangent, first, weights, width, speed }
     }
 
     /// `(J_uᵀ J_u, J_uᵀ X)` for `J_u = ∂r/∂u` without forming `J_u`: its
     /// data and penalty rows are `[N H; R H] W_k` plus the tangents on the
-    /// diagonal, so `J_uᵀ J_u` needs only `G = (N H)ᵀ N H + (R H)ᵀ R H` and
-    /// the few weights of each column. `X` has one row per residual.
+    /// diagonal, so `J_uᵀ J_u` needs only `G = (N H)ᵀ N H + Hᵀ (RᵀR) H` and
+    /// the few weights of each column. `R` has a row for every quadrature
+    /// node, several times as many as control points: it enters through
+    /// `RᵀR` and `Rᵀ X`, never as `R H`. `X` has one row per residual.
     pub fn normal_equations(&self, u: &[f64], theta: &[f64], x: &DMatrix<f64>) -> (DMatrix<f64>, DMatrix<f64>) {
         let f = self.point_jacobian(u, theta);
         let layout = self.layout();
         let points = self.num_points();
-        let g = f.nh.transpose() * &f.nh + f.rh.transpose() * &f.rh;
+        let g = f.nh.transpose() * &f.nh + f.h.transpose() * (&self.penalty_gram * &f.h);
         let total = g.nrows();
         // Ŵ = [W_0; W_1], the weights as dense (2T, N) columns: T is small,
         // so dense products beat sparse loops over the N² pairs.
@@ -540,8 +600,9 @@ impl VarProProblem {
         let mut cross = DMatrix::zeros(points, x.ncols());
         for k in 0..2 {
             let data = DMatrix::from_fn(points, x.ncols(), |i, c| x[(2 * i + k, c)]);
-            let penalty = DMatrix::from_fn(f.rh.nrows(), x.ncols(), |i, c| x[(layout.data + 2 * i + k, c)]);
-            picked.rows_mut(k * total, total).copy_from(&(f.nh.transpose() * &data + f.rh.transpose() * &penalty));
+            let penalty = DMatrix::from_fn(self.penalty_root.nrows(), x.ncols(), |i, c| x[(layout.data + 2 * i + k, c)]);
+            let penalty = self.penalty_root.transpose() * penalty;
+            picked.rows_mut(k * total, total).copy_from(&(f.nh.transpose() * &data + f.h.transpose() * penalty));
             for j in 0..points {
                 cross.row_mut(j).zip_apply(&data.row(j), |c, d| *c += f.tangent[(j, k)] * d);
             }
@@ -589,6 +650,145 @@ impl VarProProblem {
         }
         jac
     }
+
+    /// Exact `∂r/∂t` for the interior knots of the sections marked `free`,
+    /// section after section in knot order, shape `(residuals, knots)`.
+    ///
+    /// A knot moves the basis rows of the points near it (`dN`), the
+    /// penalty rows of the spans near it (`dR`, through the basis, the
+    /// quadrature nodes and their weights) and, near a section's ends, its
+    /// end-derivative coefficients (`dC`). With `X = P - c` and misfit
+    /// `M = D - N P` the control points move by the solution of the
+    /// differentiated KKT system, the one of the `u` and `θ` columns:
+    ///
+    /// ```text
+    /// K [dP; dμ] = [dNᵀM - Nᵀ dN P - dRᵀ R X - Rᵀ dR X - dCᵀμ ; -dC P]
+    /// ```
+    ///
+    /// and the data and penalty rows by `dN P + N dP` and `dR X + R dP`;
+    /// the junction pull and speed rows do not depend on the knots. (They
+    /// were forward differences of fresh solves, each step taken in the
+    /// direction the points run, with a rounding noise that was not the
+    /// same for mirror-image knots.)
+    pub fn knot_jacobian(&self, u: &[f64], theta: &[f64], free: &[bool]) -> DMatrix<f64> {
+        let p = self.degree;
+        let width = p + 1;
+        let sections = self.num_sections();
+        // Column of each free section's first interior knot (index p + 1).
+        let mut first_column = vec![None; sections];
+        let mut columns = 0;
+        for s in 0..sections {
+            if free.get(s).copied().unwrap_or(false) {
+                first_column[s] = Some(columns);
+                columns += num_control_points(&self.knots[s], p) - p - 1;
+            }
+        }
+        let rows = self.num_residuals();
+        if columns == 0 {
+            return DMatrix::zeros(rows, 0);
+        }
+        let column_of = |s: usize, knot: usize| first_column[s].map(|c| c + knot - p - 1);
+        // Interior knots `knot` of section `s` that the span `span` depends on.
+        let near = |s: usize, span: usize| {
+            let n = num_control_points(&self.knots[s], p);
+            (span + 1).saturating_sub(p).max(p + 1)..=(span + p).min(n - 1)
+        };
+
+        let solution = self.solve(u, theta);
+        let total = self.total_controls();
+        let x = DMatrix::from_fn(total, 2, |i, k| solution.p[(i, k)] - self.center[k]);
+        let misfit = &self.data_matrix - solution.n.mul(&solution.p);
+        let rx = &self.penalty_root * &x;
+        // (row, first control, derivatives) per column.
+        type Entries = Vec<Vec<(usize, usize, Vec<f64>)>>;
+        let mut dn: Entries = vec![Vec::new(); columns];
+        for (j, &value) in u.iter().enumerate() {
+            let (s, local) = locate(value, sections);
+            if first_column[s].is_none() {
+                continue;
+            }
+            let local = local.clamp(0.0, 1.0);
+            let span = find_span(&self.knots[s], p, local);
+            for knot in near(s, span) {
+                let ders = derivatives_of(&seeded(&self.knots[s], knot), p, span, Dual::from(local), 0);
+                let values: Vec<f64> = ders[..width].iter().map(|v| v.d).collect();
+                dn[column_of(s, knot).unwrap()].push((j, self.offsets[s] + span - p, values));
+            }
+        }
+        let mut dr: Entries = vec![Vec::new(); columns];
+        if self.bending_energy.is_some() && p >= 2 {
+            let (nodes, weights) = bending_rule(p);
+            for s in (0..sections).filter(|&s| first_column[s].is_some()) {
+                let scale = self.bending_scales[s];
+                let mut row = self.bending_starts[s];
+                for span in nonempty_spans(&self.knots[s], p) {
+                    for knot in near(s, span) {
+                        let rows = span_bending_rows(&seeded(&self.knots[s], knot), p, span, &nodes, &weights);
+                        let column = column_of(s, knot).unwrap();
+                        for (q, chunk) in rows.chunks_exact(width).enumerate() {
+                            dr[column].push((row + q, self.offsets[s] + span - p, chunk.iter().map(|v| scale * v.d).collect()));
+                        }
+                    }
+                    row += nodes.len();
+                }
+            }
+        }
+        let mut dc: Vec<Option<DMatrix<f64>>> = vec![None; columns];
+        for s in (0..sections).filter(|&s| first_column[s].is_some()) {
+            for knot in p + 1..num_control_points(&self.knots[s], p) {
+                dc[column_of(s, knot).unwrap()] = self.constraints.knot_derivative(theta, &self.knots[s], s, knot);
+            }
+        }
+
+        // The right-hand sides, and dN P and dR X for the rows.
+        let constraint_rows = solution.constraints.c.nrows();
+        let mut rhs = [DMatrix::zeros(total, columns), DMatrix::zeros(total, columns)];
+        let mut d_rhs = [DMatrix::zeros(constraint_rows, columns), DMatrix::zeros(constraint_rows, columns)];
+        let mut jac = DMatrix::zeros(rows, columns);
+        let layout = self.layout();
+        for column in 0..columns {
+            for (k, (rhs, d_rhs)) in rhs.iter_mut().zip(d_rhs.iter_mut()).enumerate() {
+                let mut target = rhs.column_mut(column);
+                for (j, start, values) in &dn[column] {
+                    let moved: f64 = values.iter().enumerate().map(|(c, v)| v * solution.p[(start + c, k)]).sum();
+                    jac[(2 * j + k, column)] += moved;
+                    for (c, v) in values.iter().enumerate() {
+                        target[start + c] += v * misfit[(*j, k)];
+                    }
+                    let (n_start, n_values) = solution.n.row(*j);
+                    for (c, v) in n_values.iter().enumerate() {
+                        target[n_start + c] -= v * moved;
+                    }
+                }
+                for (row, start, values) in &dr[column] {
+                    let moved: f64 = values.iter().enumerate().map(|(c, v)| v * x[(start + c, k)]).sum();
+                    jac[(layout.data + 2 * row + k, column)] += moved;
+                    for (c, v) in values.iter().enumerate() {
+                        target[start + c] -= v * rx[(*row, k)];
+                    }
+                    target.axpy(-moved, &self.penalty_root.row(*row).transpose(), 1.0);
+                }
+                if let Some(dc) = &dc[column] {
+                    target.axpy(-1.0, &(dc.transpose() * solution.mu.column(k)), 1.0);
+                    d_rhs.set_column(column, &(-(dc * solution.p.column(k))));
+                }
+            }
+        }
+        for k in 0..2 {
+            let dp = solution.kkt.solve(&rhs[k], Some(&d_rhs[k]));
+            let moved = solution.n.mul(&dp);
+            let penalty = &self.penalty_root * &dp;
+            for column in 0..columns {
+                for i in 0..self.num_points() {
+                    jac[(2 * i + k, column)] += moved[(i, column)];
+                }
+                for i in 0..penalty.nrows() {
+                    jac[(layout.data + 2 * i + k, column)] += penalty[(i, column)];
+                }
+            }
+        }
+        jac
+    }
 }
 
 #[cfg(test)]
@@ -630,6 +830,85 @@ mod tests {
             let fd = (problem.residual(&u, &t).0 - &r0) / h;
             let err = (fd - jt.column(j)).abs().max();
             assert!(err < 1e-5 * (1.0 + jt.column(j).abs().max()), "theta column {j}: {err}");
+        }
+    }
+
+    /// The knot columns are the derivatives of the residual: of the basis
+    /// rows, the penalty rows (basis, nodes and weights) and the junction
+    /// rows of a G3 chain, through the solve.
+    #[test]
+    fn knot_jacobian_matches_finite_differences() {
+        let sections = sections();
+        let knots = vec![crate::clamped_knots(5, &[0.15, 0.3, 0.55, 0.8]), crate::clamped_knots(5, &[0.1, 0.35, 0.5, 0.75])];
+        let (g3, ends) = (vec![Junction::new(3, true, true).unwrap()], (End::default(), End::default()));
+        let problem = |knots: Vec<Vec<f64>>| VarProProblem::new(&sections, knots, 5, g3.clone(), ends, 1e-9, 1e-12).unwrap();
+        let base = problem(knots.clone());
+        let mut u = base.initial_parameters();
+        u[5] += 0.02;
+        let theta = vec![0.2, 0.1, -0.05];
+        let jac = base.knot_jacobian(&u, &theta, &[true, true]);
+        assert_eq!(jac.ncols(), 8);
+        // Only the second section's knots.
+        assert!((base.knot_jacobian(&u, &theta, &[false, true]) - jac.columns(4, 4)).amax() < 1e-14 * jac.amax());
+        for column in 0..8 {
+            let (s, k) = (column / 4, 6 + column % 4);
+            // Central differences of fresh solves: at 1e-7 their rounding
+            // is 4e-6 of a column, at 1e-5 under 1e-7.
+            let h = 1e-5;
+            let shifted = |by: f64| {
+                let mut moved = knots.clone();
+                moved[s][k] += by;
+                problem(moved).residual(&u, &theta).0
+            };
+            let fd = (shifted(h) - shifted(-h)) / (2.0 * h);
+            let err = (&fd - jac.column(column)).amax();
+            assert!(err < 1e-6 * jac.column(column).amax(), "knot {k} of section {s}: {err:e} of {:e}", jac.column(column).amax());
+        }
+    }
+
+    /// The penalty rows and the knot columns have no preferred end: the
+    /// problem of the points listed backwards, on the mirrored knots, has
+    /// the same residual with its rows reversed and the same knot columns
+    /// with their signs turned, to rounding. (With the Cholesky root of the
+    /// penalty the knot columns of the two listings were different models.)
+    #[test]
+    fn reversed_points_give_the_reversed_knot_jacobian() {
+        let forward = sections();
+        let backward: Vec<Vec<Vec2>> = forward.iter().rev().map(|s| s.iter().rev().copied().collect()).collect();
+        let knots = vec![crate::clamped_knots(5, &[0.15, 0.3, 0.55, 0.8]), crate::clamped_knots(5, &[0.1, 0.35, 0.5, 0.75])];
+        let mirrored: Vec<Vec<f64>> = knots.iter().rev().map(|k| k.iter().rev().map(|t| 1.0 - t).collect()).collect();
+        let (g3, ends) = (vec![Junction::new(3, true, true).unwrap()], (End::default(), End::default()));
+        let problem =
+            |sections: &[Vec<Vec2>], knots: Vec<Vec<f64>>| VarProProblem::new(sections, knots, 5, g3.clone(), ends, 1e-9, 1e-12).unwrap();
+        let (one, other) = (problem(&forward, knots), problem(&backward, mirrored));
+        let mut u = one.initial_parameters();
+        u[5] += 0.02;
+        u[30] -= 0.01;
+        let v: Vec<f64> = u.iter().rev().map(|t| 2.0 - t).collect();
+        let (theta, phi) = (vec![0.2, 0.1, -0.05], vec![-0.2, 0.1, 0.05]);
+        let layout = one.layout();
+        let bending = one.bending_starts[2];
+        // Row of the reversed problem that holds a row of the forward one.
+        let mirror = |row: usize| {
+            if row < layout.data {
+                layout.data - 2 + 2 * (row % 2) - row
+            } else if row < layout.data + layout.penalty {
+                let (i, k) = ((row - layout.data) / 2, (row - layout.data) % 2);
+                let j = if i < bending { bending - 1 - i } else { bending + layout.penalty / 2 - 1 - i };
+                layout.data + 2 * j + k
+            } else {
+                row
+            }
+        };
+        let (r, s) = (one.residual(&u, &theta).0, other.residual(&v, &phi).0);
+        let rows = layout.data + layout.penalty;
+        let off = (0..rows).map(|i| (r[i] - s[mirror(i)]).abs()).fold(0.0, f64::max);
+        assert!(off < 1e-11 * r.amax(), "residual {off:e}");
+        let (a, b) = (one.knot_jacobian(&u, &theta, &[true, true]), other.knot_jacobian(&v, &phi, &[true, true]));
+        for column in 0..8 {
+            let partner = 7 - column;
+            let off = (0..a.nrows()).map(|i| (a[(i, column)] + b[(mirror(i), partner)]).abs()).fold(0.0, f64::max);
+            assert!(off < 1e-10 * a.column(column).amax(), "knot column {column}: {off:e} of {:e}", a.column(column).amax());
         }
     }
 

@@ -51,8 +51,9 @@ use std::str::FromStr;
 
 use nalgebra::DMatrix;
 
-use crate::basis::{basis_derivatives, find_span, num_control_points, parameter_measure};
+use crate::basis::{derivatives_of, find_span, num_control_points, parameter_measure};
 use crate::chain::shared_junctions;
+use crate::dual::{seeded, Real};
 use crate::{bail, Error, Result, Vec2};
 
 /// Factor by which a geometric junction's speed ratio may leave `[1, ratio]`.
@@ -137,17 +138,30 @@ pub fn end_derivative_coefficients(knots: &[f64], degree: usize, order: usize) -
     if order > degree {
         bail!("Derivative order {order} exceeds the spline degree {degree}.");
     }
+    Ok(end_coefficients_of(knots, knots, degree, order))
+}
+
+/// The derivatives of [`end_derivative_coefficients`] (order 1 or more)
+/// with respect to `knots[knot]`, exact.
+pub(crate) fn end_coefficient_derivatives(knots: &[f64], degree: usize, order: usize, knot: usize) -> (Vec<f64>, Vec<f64>) {
+    let (end, start) = end_coefficients_of(&seeded(knots, knot), knots, degree, order);
+    (end.iter().map(|c| c.d).collect(), start.iter().map(|c| c.d).collect())
+}
+
+/// [`end_derivative_coefficients`] in any [`Real`] (`values` the knots as
+/// numbers, for the spans).
+fn end_coefficients_of<T: Real>(knots: &[T], values: &[f64], degree: usize, order: usize) -> (Vec<T>, Vec<T>) {
     let p = degree;
-    let n = num_control_points(knots, p);
-    let last = knots[knots.len() - 1];
-    let end_span = find_span(knots, p, last);
-    let end = basis_derivatives(knots, p, end_span, last, order);
-    let start_span = find_span(knots, p, knots[0]);
-    let start = basis_derivatives(knots, p, start_span, knots[0], order);
+    let w = p + 1;
+    let n = num_control_points(values, p);
+    let end_span = find_span(values, p, values[values.len() - 1]);
+    let end = derivatives_of(knots, p, end_span, knots[knots.len() - 1], order);
+    let start_span = find_span(values, p, values[0]);
+    let start = derivatives_of(knots, p, start_span, knots[0], order);
     // Basis j of a span is control point span - p + j.
-    let end_coef = (n - order - 1..n).map(|i| end[order][i + p - end_span]).collect();
-    let start_coef = (0..=order).map(|i| start[order][i + p - start_span]).collect();
-    Ok((end_coef, start_coef))
+    let end_coef = (n - order - 1..n).map(|i| end[order * w + i + p - end_span]).collect();
+    let start_coef = (0..=order).map(|i| start[order * w + i + p - start_span]).collect();
+    (end_coef, start_coef)
 }
 
 /// `(centre, half width)` of the allowed `ln α` for an interval ratio.
@@ -345,9 +359,10 @@ impl ChainConstraints {
         self.slots.iter().position(|&s| s == (junction, shape))
     }
 
-    /// Row with the order-`r` end (`at_end`) or start coefficients of a section.
-    fn place(&self, row: &mut [f64], section: usize, order: usize, at_end: bool, scale: f64) {
-        let (end, start) = &self.coefficients[section][order];
+    /// Row with the order-`r` end (`at_end`) or start coefficients of a
+    /// section, from a table like [`Self::coefficients`].
+    fn place(&self, table: &[Vec<(Vec<f64>, Vec<f64>)>], row: &mut [f64], section: usize, order: usize, at_end: bool, scale: f64) {
+        let (end, start) = &table[section][order];
         if at_end {
             let stop = self.offsets[section + 1];
             for (k, c) in end.iter().enumerate() {
@@ -363,6 +378,27 @@ impl ChainConstraints {
 
     /// `C(θ)`, `d` and `∂C/∂θ`.
     pub fn build(&self, theta: &[f64]) -> Constraints {
+        self.assemble(theta, &self.coefficients)
+    }
+
+    /// `∂C/∂t` for the knot `knots[knot]` of section `section` (the knot
+    /// vector the constraints were built on), exact. `C` is linear in the
+    /// sections' end-derivative coefficients, so it is `C` assembled from
+    /// their derivatives; `d` does not depend on the knots.
+    pub(crate) fn knot_derivative(&self, theta: &[f64], knots: &[f64], section: usize, knot: usize) -> Option<DMatrix<f64>> {
+        let zeros = |orders: &Vec<(Vec<f64>, Vec<f64>)>| orders.iter().map(|(e, s)| (vec![0.0; e.len()], vec![0.0; s.len()])).collect();
+        let mut table: Vec<Vec<(Vec<f64>, Vec<f64>)>> = self.coefficients.iter().map(zeros).collect();
+        let mut any = false;
+        for order in 1..self.coefficients[section].len() {
+            let derivative = end_coefficient_derivatives(knots, self.degree, order, knot);
+            any |= derivative.0.iter().chain(&derivative.1).any(|&v| v != 0.0);
+            table[section][order] = derivative;
+        }
+        any.then(|| self.assemble(theta, &table).c)
+    }
+
+    /// `C(θ)`, `d` and `∂C/∂θ` from a table of end-derivative coefficients.
+    fn assemble(&self, theta: &[f64], table: &[Vec<(Vec<f64>, Vec<f64>)>]) -> Constraints {
         let total = *self.offsets.last().unwrap();
         let mut rows: Vec<Vec<f64>> = Vec::new();
         let mut values: Vec<Vec2> = Vec::new();
@@ -376,26 +412,26 @@ impl ChainConstraints {
         let last = self.ends.len() - 1;
         if self.start.fixed {
             let mut row = new_row();
-            self.place(&mut row, 0, 0, false, 1.0);
+            self.place(table, &mut row, 0, 0, false, 1.0);
             add(row, self.ends[0].0, vec![]);
         }
         if self.end.fixed {
             let mut row = new_row();
-            self.place(&mut row, last, 0, true, 1.0);
+            self.place(table, &mut row, last, 0, true, 1.0);
             add(row, self.ends[last].1, vec![]);
         }
         for (j, jn) in self.junctions.iter().enumerate() {
             let (a, b) = (j, j + 1);
             let mut row = new_row();
-            self.place(&mut row, a, 0, true, 1.0);
-            self.place(&mut row, b, 0, false, -1.0);
+            self.place(table, &mut row, a, 0, true, 1.0);
+            self.place(table, &mut row, b, 0, false, -1.0);
             add(row, Vec2::zeros(), vec![]);
             // Pinned to the point both sections hold. Between sections that
             // share no point, the last point of one or the first of the other
             // would make that section the reference: there is none to pin to.
             if jn.fixed && self.shared[j] {
                 let mut row = new_row();
-                self.place(&mut row, a, 0, true, 1.0);
+                self.place(table, &mut row, a, 0, true, 1.0);
                 add(row, self.ends[a].1, vec![]);
             }
             if jn.order == 0 {
@@ -409,12 +445,12 @@ impl ChainConstraints {
             let ga = ig.map_or(0.0, |i| theta[i]);
             let start_row = |order: usize| {
                 let mut row = new_row();
-                self.place(&mut row, b, order, false, 1.0);
+                self.place(table, &mut row, b, order, false, 1.0);
                 row
             };
             let end_row = |order: usize| {
                 let mut row = new_row();
-                self.place(&mut row, a, order, true, 1.0);
+                self.place(table, &mut row, a, order, true, 1.0);
                 row
             };
             let combine = |base: Vec<f64>, terms: &[(f64, &Vec<f64>)]| -> Vec<f64> {

@@ -441,6 +441,26 @@ Python results), and differs on purpose where the behaviour was a defect:
     between two corners, is flattened by 5.2e-5 at its middle point by the
     default smoothing (1.1e-6 before), and fits of few control points are
     smoothed far less than before (Saratov at 8: RMS 1.6e-4, was 2.9e-4).
+- A free-knot fit has no preferred end. The penalty's square root is its
+  own quadrature, a row of weighted second derivatives at every Gauss node
+  of every knot span, from which the penalty matrix is built too; Python
+  took its Cholesky factor, which is triangular in the order of the control
+  points, so the points listed the other way ran another model once the
+  knots moved. The knot columns of the Jacobian are exact, the derivatives
+  of the basis, the penalty rows and the junction rows passed through the
+  same KKT sensitivity as the other columns; Python took forward
+  differences of fresh solves, a step in the direction the points run, whose
+  rounding differed between mirror-image knots and stopped fits early. A
+  symmetric outline now gets mirror-image free knots and control points
+  where its symmetric fit is stable (NACA 0012, 21 and 31 points a side, 7
+  and 8 control points: 4e-13 to 1.7e-9 apart, were 2.3e-6 to 0.29), and a
+  cambered one the same fit from either end (NACA 2412, 15 of the same 16
+  fits: 1.6e-11 to 4.2e-9 apart, were 4.8e-7 to 7.2e-5; G3 at 7 control
+  points and 31 points a side, in a flat valley, 1.7e-5). The fits follow
+  flat valleys to the optimizer's own test instead of stopping on the
+  noise: more evaluations (25 control points a side: 1100 to 2578, were 49
+  to 422), each a third to a fourth of the time, and lower errors (NACA
+  2412 at 25: RMS 2.46e-7 to 2.57e-7, were 3.06e-7 to 3.43e-7).
 - Tolerance fits use the sidebar's Smoothing weight (Python used a fixed
   1e-7 and greyed the field out), and it can be swept in tolerance mode.
   Project files are format 1.1.0; tolerance runs of older files are loaded
