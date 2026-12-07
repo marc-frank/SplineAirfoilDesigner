@@ -5,14 +5,20 @@
 //! of [`solve_free_knots`], whose unknowns include the interior knot
 //! positions. Nothing runs between or after those fits. The tolerance search
 //! starts from the fewest control points the end conditions allow and adds
-//! one control point per round to every section beyond the tolerance (a
-//! knot in its worst span), refitting warm-started; once the tolerance is
-//! met it removes the knots that are not needed.
+//! one control point per round to every section beyond the tolerance (with
+//! free knots a knot in its worst span, one in each of tied spans),
+//! refitting warm-started; once the tolerance is met it removes the control
+//! points that are not needed, in rounds from one common fit, so that no
+//! section goes first.
+//!
+//! A tie is a tie: deviations that agree to rounding are equal, and nothing
+//! picks one of them by its index. A symmetric outline then gets a
+//! symmetric search, whichever end its points are listed from.
 
 use nalgebra::{DMatrix, DVector};
 
 use crate::basis::{clamped_knots, distinct, interior_knots, num_control_points, open_uniform_knots};
-use crate::chain::{chain_data, chain_deviations, groups, Parameters};
+use crate::chain::{chain_data, chain_deviations, groups, largest_extent, Parameters};
 use crate::constraints::minimum_control_points;
 use crate::fitting::{
     reduced_jacobian, reduced_normal_equations, result_from_problem, solve_problem, start_parameters, validate_min_knot_gap,
@@ -61,67 +67,136 @@ impl Setup<'_> {
     }
 }
 
-/// Distinct knots and the span index of every parameter.
-fn spans(knots: &[f64], u: &[f64]) -> (Vec<f64>, Vec<usize>) {
+/// Deviations that differ by at most this share of the data's largest
+/// per-axis range are tied: they differ by rounding only, as do those of
+/// mirror-image fits of a symmetric outline.
+const TIE: f64 = 1e-9;
+
+/// Distinct knots and, per span, the points in it. A point on a knot is in
+/// both spans it bounds: it is as near the one as the other.
+fn spans(knots: &[f64], u: &[f64]) -> (Vec<f64>, Vec<Vec<usize>>) {
     let breaks = distinct(knots);
-    let last = breaks.len() - 2;
-    let index = u.iter().map(|&v| breaks.partition_point(|&b| b <= v).saturating_sub(1).min(last)).collect();
-    (breaks, index)
+    let members = breaks
+        .windows(2)
+        .enumerate()
+        .map(|(i, w)| {
+            let (first, last) = (i == 0, i + 2 == breaks.len());
+            (0..u.len()).filter(|&k| (first || u[k] >= w[0]) && (last || u[k] <= w[1])).collect()
+        })
+        .collect();
+    (breaks, members)
 }
 
-/// One new knot per span holding a point beyond `tol`, worst span first; no
-/// span closer than `min_span`.
-fn new_knots(knots: &[f64], u: &[f64], dev: &[f64], tol: f64, min_span: f64) -> Vec<f64> {
-    let (breaks, index) = spans(knots, u);
-    let mut new: Vec<(f64, f64)> = Vec::new();
-    for i in 0..breaks.len() - 1 {
-        let inside: Vec<usize> = (0..u.len()).filter(|&k| index[k] == i).collect();
-        if !inside.iter().any(|&k| dev[k] > tol) {
+/// The new knots of one round in one section: knots in each span tied for
+/// the worst deviation among those holding a point beyond `tol` that can be
+/// split (two points or more, no new span closer than `min_span`).
+///
+/// A tie is a tie: mirror-image spans of a symmetric outline both get
+/// knots, where taking one would favour the end the points were listed
+/// from. Within a span a knot goes to each worst point, and where several
+/// tie, to each of them that is a peak of its own: neighbouring tied points
+/// are one peak, whose knot is at their middle (on a symmetric span its
+/// axis), while tied points with lower ones between them are apart, and a
+/// knot at their middle would be at neither (the two ends of a symmetric
+/// outline in one section). Each knot is kept a quarter of the span from its
+/// ends and between two of its points, and knots closer than `min_span`
+/// are one, at their middle.
+fn new_knots(knots: &[f64], u: &[f64], dev: &[f64], tol: f64, min_span: f64, tie: f64) -> Vec<f64> {
+    let (breaks, members) = spans(knots, u);
+    let mut new: Vec<(f64, Vec<f64>)> = Vec::new();
+    for (i, inside) in members.iter().enumerate() {
+        let worst = inside.iter().map(|&k| dev[k]).fold(f64::NEG_INFINITY, f64::max);
+        if worst <= tol {
             continue;
         }
         let (a, b) = (breaks[i], breaks[i + 1]);
         if inside.len() < 2 || b - a < 2.0 * min_span {
             continue;
         }
-        let ts: Vec<f64> = inside.iter().map(|&k| u[k]).collect();
-        let ds: Vec<f64> = inside.iter().map(|&k| dev[k]).collect();
-        let worst = argmax(&ds);
-        let mut v = ts[worst].clamp(a + 0.25 * (b - a), b - 0.25 * (b - a));
-        if !(ts.iter().any(|&t| t < v) && ts.iter().any(|&t| t > v)) {
-            v = median(&ts);
+        let mut points: Vec<(f64, f64)> = inside.iter().map(|&k| (u[k], dev[k])).collect();
+        points.sort_by(|x, y| x.0.total_cmp(&y.0));
+        let ts: Vec<f64> = points.iter().map(|p| p.0).collect();
+        // The peaks: runs of neighbouring tied points, each at its middle.
+        let mut peaks: Vec<Vec<f64>> = Vec::new();
+        let mut previous_tied = false;
+        for &(t, d) in &points {
+            let tied = worst - d <= tie;
+            match peaks.last_mut() {
+                Some(run) if tied && previous_tied => run.push(t),
+                _ if tied => peaks.push(vec![t]),
+                _ => {}
+            }
+            previous_tied = tied;
         }
-        if v - a >= min_span && b - v >= min_span {
-            new.push((ds[worst], v));
+        let mut at: Vec<f64> = peaks
+            .iter()
+            .map(|run| {
+                let v = (run.iter().sum::<f64>() / run.len() as f64).clamp(a + 0.25 * (b - a), b - 0.25 * (b - a));
+                if ts.iter().any(|&t| t < v) && ts.iter().any(|&t| t > v) {
+                    v
+                } else {
+                    median(&ts)
+                }
+            })
+            .collect();
+        at.sort_by(f64::total_cmp);
+        let mut merged: Vec<Vec<f64>> = Vec::new();
+        for v in at {
+            match merged.last_mut() {
+                Some(close) if v - close[close.len() - 1] < min_span => close.push(v),
+                _ => merged.push(vec![v]),
+            }
+        }
+        let span: Vec<f64> = merged
+            .iter()
+            .map(|close| close.iter().sum::<f64>() / close.len() as f64)
+            .filter(|&v| v - a >= min_span && b - v >= min_span)
+            .collect();
+        if !span.is_empty() {
+            new.push((worst, span));
         }
     }
-    new.sort_by(|x, y| y.partial_cmp(x).unwrap());
-    new.into_iter().map(|(_, v)| v).collect()
+    let worst = new.iter().map(|n| n.0).fold(f64::NEG_INFINITY, f64::max);
+    new.into_iter().filter(|n| worst - n.0 <= tie).flat_map(|n| n.1).collect()
 }
 
 /// Whether a span holding a point beyond `tol` is too narrow to split at
 /// `min_span`.
 fn too_narrow(knots: &[f64], u: &[f64], dev: &[f64], tol: f64, min_span: f64) -> bool {
-    let (breaks, index) = spans(knots, u);
-    (0..breaks.len() - 1).any(|i| breaks[i + 1] - breaks[i] < 2.0 * min_span && (0..u.len()).any(|k| index[k] == i && dev[k] > tol))
+    let (breaks, members) = spans(knots, u);
+    members.iter().enumerate().any(|(i, inside)| breaks[i + 1] - breaks[i] < 2.0 * min_span && inside.iter().any(|&k| dev[k] > tol))
 }
 
-/// Interior knots ordered by the largest deviation in their two adjacent spans.
-fn removal_order(knots: &[f64], degree: usize, u: &[f64], dev: &[f64], tol: f64) -> Vec<f64> {
-    let (breaks, index) = spans(knots, u);
+/// The interior knots in groups, least useful first: a knot's use is the
+/// largest deviation in its two adjacent spans, and knots whose use is tied
+/// with the group's first are one group, removed together, so that of
+/// mirror-image knots neither is kept by its index.
+fn removal_groups(knots: &[f64], degree: usize, u: &[f64], dev: &[f64], tie: f64) -> Vec<Vec<f64>> {
+    let (breaks, members) = spans(knots, u);
     let mut candidates: Vec<(f64, f64)> = distinct(interior_knots(knots, degree))
         .into_iter()
         .map(|k| {
             let i = breaks.partition_point(|&b| b < k);
-            let near = (0..u.len()).filter(|&p| index[p] + 1 == i || index[p] == i).map(|p| dev[p]).fold(0.0, f64::max);
-            (near / tol, k)
+            let near = members[i - 1].iter().chain(&members[i]).map(|&p| dev[p]).fold(0.0, f64::max);
+            (near, k)
         })
         .collect();
     candidates.sort_by(|x, y| x.partial_cmp(y).unwrap());
-    candidates.into_iter().map(|(_, k)| k).collect()
+    let mut out: Vec<(f64, Vec<f64>)> = Vec::new();
+    for (near, k) in candidates {
+        match out.last_mut() {
+            Some((first, group)) if near - *first <= tie => group.push(k),
+            _ => out.push((near, vec![k])),
+        }
+    }
+    out.into_iter().map(|(_, group)| group).collect()
 }
 
-fn argmax(values: &[f64]) -> usize {
-    (0..values.len()).fold(0, |best, i| if values[i] > values[best] { i } else { best })
+/// The trials, of those given as `(deviation, trial)`, tied for the
+/// smallest deviation.
+fn best_tied<T>(trials: Vec<(f64, T)>, tie: f64) -> Vec<T> {
+    let best = trials.iter().map(|t| t.0).fold(f64::INFINITY, f64::min);
+    trials.into_iter().filter(|t| t.0 - best <= tie).map(|t| t.1).collect()
 }
 
 fn median(values: &[f64]) -> f64 {
@@ -144,6 +219,16 @@ fn with_knots(knots: &[f64], degree: usize, new: &[f64]) -> Vec<f64> {
     let mut interior = interior_knots(knots, degree).to_vec();
     interior.extend_from_slice(new);
     clamped_knots(degree, &interior)
+}
+
+/// `knots` without the interior entry nearest each of `old`.
+fn without_knots(knots: &[f64], degree: usize, old: &[f64]) -> Vec<f64> {
+    let mut inner = interior_knots(knots, degree).to_vec();
+    for &k in old {
+        let nearest = (0..inner.len()).fold(0, |b, i| if (inner[i] - k).abs() < (inner[b] - k).abs() { i } else { b });
+        inner.remove(nearest);
+    }
+    clamped_knots(degree, &inner)
 }
 
 /// Gaps of `[0, interior, 1]`.
@@ -495,6 +580,7 @@ pub fn fit_to_tolerance(
     let mut u = start_parameters(options.initial_parameters.as_ref(), sections)?;
     let start_u = u.clone();
     let data = chain_data(sections);
+    let tie = TIE * largest_extent(&data);
     let mut theta: Option<Vec<f64>> = None;
     let min_span = if uniform { MIN_SPAN } else { MIN_SPAN.max(options.min_knot_gap) };
     let setup = Setup { sections, degree, options: chain, max_nfev: options.max_nfev, min_knot_gap: options.min_knot_gap };
@@ -513,11 +599,11 @@ pub fn fit_to_tolerance(
     };
 
     let mut met = None;
-    // The closest fit so far: its largest deviation, worst point and fit.
-    // There is no rule that stops a search whose deviation stays level: it
-    // stays level for many control points and then drops, so such a rule
-    // stopped searches that would have met the tolerance.
-    let mut closest: Option<(f64, usize, FitResult)> = None;
+    // The closest fit so far: its largest deviation and the fit. There is
+    // no rule that stops a search whose deviation stays level: it stays
+    // level for many control points and then drops, so such a rule stopped
+    // searches that would have met the tolerance.
+    let mut closest: Option<(f64, FitResult)> = None;
     for _ in 0..options.max_iterations {
         let mut fitted = setup.refit(knots.clone(), &u, theta.as_deref(), !uniform, &mut steps)?;
         let mut devs = chain_deviations(&data, &fitted.curves());
@@ -544,7 +630,7 @@ pub fn fit_to_tolerance(
             break;
         }
         if closest.as_ref().is_none_or(|c| deviation < c.0) {
-            closest = Some((deviation, argmax(&devs), fitted.clone()));
+            closest = Some((deviation, fitted.clone()));
         }
         let mut inserted = false;
         let mut narrow = false;
@@ -555,16 +641,18 @@ pub fn fit_to_tolerance(
             }
             let count = num_control_points(&knots[s], degree);
             let room = limits[s] as i64 - count as i64;
-            // One control point a round: the fits then do not depend on the
-            // tolerance, which only says where the search stops, so a looser
-            // tolerance never ends with more control points than a tighter one.
-            let mut new = new_knots(&knots[s], &local, &dev, tolerance, min_span);
+            // One control point a round, or with free knots one knot in each
+            // span tied for the worst deviation: the fits then do not depend on
+            // the tolerance, which only says where the search stops, so a
+            // looser tolerance never ends with more control points than a
+            // tighter one. Tied knots that do not all fit under the limit are
+            // not inserted, as taking some would pick them by their place.
+            let new = new_knots(&knots[s], &local, &dev, tolerance, min_span, tie);
             narrow |= room > 0 && new.is_empty() && too_narrow(&knots[s], &local, &dev, tolerance, min_span);
-            new.truncate(room.clamp(0, 1) as usize);
             if uniform && room > 0 {
                 knots[s] = open_uniform_knots(degree, count + 1)?;
                 inserted = true;
-            } else if !uniform && !new.is_empty() {
+            } else if !uniform && !new.is_empty() && new.len() as i64 <= room {
                 knots[s] = with_knots(&knots[s], degree, &new);
                 inserted = true;
             }
@@ -573,7 +661,7 @@ pub fn fit_to_tolerance(
         // carry over: take those of the closest fit so far, as a poor fit's
         // parameters hold every later fit near its poor shape.
         if uniform {
-            u.clone_from(&closest.as_ref().expect("set above").2.parameters);
+            u.clone_from(&closest.as_ref().expect("set above").1.parameters);
         }
         if !inserted {
             // Free knots crowd where the curve is hard to fit, down to the
@@ -591,21 +679,32 @@ pub fn fit_to_tolerance(
     }
     let Some((mut result, mut deviation)) = met else {
         // The rounds ran out: the closest fit.
-        let (deviation, _, result) = closest.expect("at least one round");
+        let (deviation, result) = closest.expect("at least one round");
         return finish(result, deviation, false, "Tolerance not reached within max_iterations.".into());
     };
 
     if uniform {
-        // Fewer control points per section: 1, 2, 4, ... fewer while the
-        // tolerance holds, then halving the gap to the count that failed. A
-        // search that grew one at a time needs a step or two; one that met
-        // the tolerance at a high start count gets down in a few refits
-        // instead of one per control point.
-        for s in 0..num_sections {
-            let (mut low, mut step, mut halving) = (need[s], 1, false);
-            while num_control_points(&result.knots[s], degree) > low {
-                let count = num_control_points(&result.knots[s], degree);
-                let target = if halving { (low + count) / 2 } else { count.saturating_sub(step).max(low) };
+        // Fewer control points, in rounds from one common fit: every section
+        // tries a step down from it and the trial of least deviation within
+        // the tolerance is kept, so no section goes first and spends the
+        // others' share of the tolerance. Trials tied with it (mirror-image
+        // sections) are taken together, in one refit; if that misses the
+        // tolerance the search ends there, as keeping one of them would
+        // favour a section by its place in the list. A section steps 1, 2,
+        // 4, ... fewer while its trials hold, then halves the gap to the
+        // count that failed: a search that grew one at a time needs a step or
+        // two; one that met the tolerance at a high start count gets down in
+        // a few rounds instead of one per control point.
+        let (mut low, mut step, mut halving) = (need.clone(), vec![1; num_sections], vec![false; num_sections]);
+        loop {
+            let counts = result.num_control_points();
+            let active: Vec<usize> = (0..num_sections).filter(|&s| counts[s] > low[s]).collect();
+            if active.is_empty() {
+                break;
+            }
+            let mut passed = Vec::new();
+            for s in active {
+                let target = if halving[s] { (low[s] + counts[s]) / 2 } else { counts[s].saturating_sub(step[s]).max(low[s]) };
                 let mut trial_knots = result.knots.clone();
                 trial_knots[s] = open_uniform_knots(degree, target)?;
                 let trial = setup.refit(trial_knots, &result.parameters, Some(&result.theta), false, &mut steps)?;
@@ -614,50 +713,107 @@ pub fn fit_to_tolerance(
                 }
                 let trial_deviation = max_deviation(&data, &trial);
                 if trial_deviation > tolerance {
-                    (low, halving) = (target + 1, true);
-                    continue;
+                    (low[s], halving[s]) = (target + 1, true);
+                } else {
+                    passed.push((trial_deviation, (s, target, trial, trial_deviation)));
                 }
-                if !halving {
-                    step *= 2;
+            }
+            let mut kept = best_tied(passed, tie);
+            let moved: Vec<usize> = kept.iter().map(|k| k.0).collect();
+            let (trial, trial_deviation) = match kept.len() {
+                0 => continue,
+                1 => kept.pop().map(|(_, _, trial, d)| (trial, d)).expect("one trial"),
+                _ => {
+                    let mut joint_knots = result.knots.clone();
+                    for &(s, target, ..) in &kept {
+                        joint_knots[s] = open_uniform_knots(degree, target)?;
+                    }
+                    let joint = setup.refit(joint_knots, &result.parameters, Some(&result.theta), false, &mut steps)?;
+                    if joint.stopped {
+                        return stopped(result, deviation);
+                    }
+                    let joint_deviation = max_deviation(&data, &joint);
+                    if joint_deviation > tolerance {
+                        break;
+                    }
+                    (joint, joint_deviation)
                 }
-                result = trial;
-                deviation = trial_deviation;
-                if steps.inner.refit(&result, deviation) {
-                    return stopped(result, deviation);
+            };
+            for s in moved {
+                if !halving[s] {
+                    step[s] *= 2;
                 }
+            }
+            result = trial;
+            deviation = trial_deviation;
+            if steps.inner.refit(&result, deviation) {
+                return stopped(result, deviation);
             }
         }
         return done(result, deviation);
     }
     if options.remove_knots {
-        for s in 0..num_sections {
-            let mut removed = true;
-            while removed && num_control_points(&result.knots[s], degree) > need[s] {
-                removed = false;
-                let devs = chain_deviations(&data, &result.curves());
-                let (rows, local) = groups(&result.parameters, num_sections).swap_remove(s);
-                let dev: Vec<f64> = rows.iter().map(|&i| devs[i]).collect();
-                for k in removal_order(&result.knots[s], degree, &local, &dev, tolerance) {
-                    let mut inner = interior_knots(&result.knots[s], degree).to_vec();
-                    let nearest = (0..inner.len()).fold(0, |b, i| if (inner[i] - k).abs() < (inner[b] - k).abs() { i } else { b });
-                    inner.remove(nearest);
+        // Fewer knots, in rounds from one common fit as with uniform knots:
+        // every section offers its least useful knots (a tied group
+        // together), the trial of least deviation within the tolerance is
+        // kept, trials tied with it are taken together, and if that misses
+        // the tolerance the search ends there. Where no section's least
+        // useful knots can go, every section offers its next ones, until a
+        // trial holds or no knot is left to try.
+        'rounds: loop {
+            let devs = chain_deviations(&data, &result.curves());
+            let counts = result.num_control_points();
+            let offers: Vec<Vec<Vec<f64>>> = groups(&result.parameters, num_sections)
+                .into_iter()
+                .enumerate()
+                .map(|(s, (rows, local))| {
+                    let dev: Vec<f64> = rows.iter().map(|&i| devs[i]).collect();
+                    let spare = counts[s].saturating_sub(need[s]);
+                    removal_groups(&result.knots[s], degree, &local, &dev, tie).into_iter().filter(|g| g.len() <= spare).collect()
+                })
+                .collect();
+            let mut passed = Vec::new();
+            for rank in 0.. {
+                let offered: Vec<(usize, &Vec<f64>)> = offers.iter().enumerate().filter_map(|(s, o)| o.get(rank).map(|g| (s, g))).collect();
+                if offered.is_empty() {
+                    break 'rounds;
+                }
+                for (s, group) in offered {
                     let mut trial_knots = result.knots.clone();
-                    trial_knots[s] = clamped_knots(degree, &inner);
+                    trial_knots[s] = without_knots(&result.knots[s], degree, group);
                     let trial = setup.refit(trial_knots, &result.parameters, Some(&result.theta), true, &mut steps)?;
                     if trial.stopped {
                         return stopped(result, deviation);
                     }
                     let trial_deviation = max_deviation(&data, &trial);
                     if trial_deviation <= tolerance {
-                        result = trial;
-                        deviation = trial_deviation;
-                        removed = true;
-                        if steps.inner.refit(&result, deviation) {
-                            return stopped(result, deviation);
-                        }
-                        break;
+                        passed.push((trial_deviation, (s, group, trial, trial_deviation)));
                     }
                 }
+                if !passed.is_empty() {
+                    break;
+                }
+            }
+            let mut kept = best_tied(passed, tie);
+            (result, deviation) = if kept.len() == 1 {
+                kept.pop().map(|(_, _, trial, d)| (trial, d)).expect("one trial")
+            } else {
+                let mut joint_knots = result.knots.clone();
+                for &(s, group, ..) in &kept {
+                    joint_knots[s] = without_knots(&result.knots[s], degree, group);
+                }
+                let joint = setup.refit(joint_knots, &result.parameters, Some(&result.theta), true, &mut steps)?;
+                if joint.stopped {
+                    return stopped(result, deviation);
+                }
+                let joint_deviation = max_deviation(&data, &joint);
+                if joint_deviation > tolerance {
+                    break;
+                }
+                (joint, joint_deviation)
+            };
+            if steps.inner.refit(&result, deviation) {
+                return stopped(result, deviation);
             }
         }
     }
@@ -673,7 +829,57 @@ mod tests {
         let knots = open_uniform_knots(3, 5).unwrap();
         let u = [0.1, 0.2, 0.3, 0.6, 0.7, 0.9];
         let dev = [0.0, 0.0, 0.0, 0.5, 0.2, 0.0];
-        assert_eq!(new_knots(&knots, &u, &dev, 0.1, MIN_SPAN), vec![0.625]);
+        assert_eq!(new_knots(&knots, &u, &dev, 0.1, MIN_SPAN, 1e-12), vec![0.625]);
+    }
+
+    /// Mirror-image spans tied for the worst deviation each get a knot, and
+    /// the tie is one of rounding: a difference of 1e-13 does not break it.
+    #[test]
+    fn tied_spans_each_get_a_knot() {
+        let knots = clamped_knots(3, &[0.5]);
+        let u = [0.1, 0.2, 0.3, 0.7, 0.8, 0.9];
+        let dev = [0.0, 0.5, 0.0, 0.0, 0.5 + 1e-13, 0.0];
+        assert_eq!(new_knots(&knots, &u, &dev, 0.1, MIN_SPAN, 1e-12), vec![0.2, 0.8]);
+        // Beyond the tie the worse span alone gets one.
+        assert_eq!(new_knots(&knots, &u, &dev, 0.1, MIN_SPAN, 1e-14), vec![0.8]);
+    }
+
+    /// Neighbouring tied points are one peak, its knot at their middle; tied
+    /// points with a lower one between them are two peaks, a knot each.
+    #[test]
+    fn tied_points_get_a_knot_per_peak() {
+        let knots = clamped_knots(3, &[]);
+        let u = [0.0, 0.2, 0.4, 0.45, 0.55, 0.6, 0.8, 1.0];
+        let middle = [0.0, 0.1, 0.2, 0.5, 0.5, 0.2, 0.1, 0.0];
+        assert_eq!(new_knots(&knots, &u, &middle, 0.1, MIN_SPAN, 1e-12), vec![0.5]);
+        let ends = [0.0, 0.5, 0.2, 0.1, 0.1, 0.2, 0.5, 0.0];
+        assert_eq!(new_knots(&knots, &u, &ends, 0.1, MIN_SPAN, 1e-12), vec![0.25, 0.75]);
+        // Peaks closer than the smallest span are one knot, at their middle.
+        let close = [0.0, 0.1, 0.5, 0.2, 0.2, 0.5, 0.1, 0.0];
+        assert_eq!(new_knots(&knots, &u, &close, 0.1, MIN_SPAN, 1e-12), vec![0.4, 0.6]);
+        assert_eq!(new_knots(&knots, &u, &close, 0.1, 0.25, 1e-12), vec![0.5]);
+    }
+
+    /// A point on a knot is in both spans the knot bounds.
+    #[test]
+    fn a_point_on_a_knot_is_in_both_spans() {
+        let knots = clamped_knots(3, &[0.5]);
+        let (_, members) = spans(&knots, &[0.0, 0.25, 0.5, 0.75, 1.0]);
+        assert_eq!(members, vec![vec![0, 1, 2], vec![2, 3, 4]]);
+        // Its deviation is that of both: both spans get a knot.
+        let dev = [0.0, 0.1, 0.5, 0.1, 0.0];
+        assert_eq!(new_knots(&knots, &[0.0, 0.25, 0.5, 0.75, 1.0], &dev, 0.2, MIN_SPAN, 1e-12), vec![0.375, 0.625]);
+    }
+
+    /// Knots whose spans' worst deviations tie are removed together, the
+    /// least useful first.
+    #[test]
+    fn tied_knots_are_removed_together() {
+        let knots = clamped_knots(3, &[0.25, 0.5, 0.75]);
+        let u = [0.1, 0.3, 0.45, 0.55, 0.7, 0.9];
+        let dev = [0.4, 0.1, 0.1, 0.1, 0.1, 0.4 + 1e-13];
+        assert_eq!(removal_groups(&knots, 3, &u, &dev, 1e-12), vec![vec![0.5], vec![0.25, 0.75]]);
+        assert_eq!(removal_groups(&knots, 3, &u, &dev, 1e-14), vec![vec![0.5], vec![0.25], vec![0.75]]);
     }
 
     #[test]

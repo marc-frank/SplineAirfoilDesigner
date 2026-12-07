@@ -389,7 +389,10 @@ fn fit(
 /// The fewest control points whose curve keeps every point within
 /// `tolerance` (maximum orthogonal deviation). Arguments as in `fit`;
 /// `initial_control_points` starts the search from that count per section,
-/// `max_control_points` limits it.
+/// `max_control_points` limits it. No section goes first: counts and knots
+/// are lowered in rounds from one common fit, and sections or knot spans
+/// whose deviations tie are refined or lowered together, so a symmetric
+/// outline gets a symmetric result.
 #[pyfunction]
 #[pyo3(signature = (
     sections, tolerance, degree = 5, continuity = ContinuityArg::All("G2".into()),

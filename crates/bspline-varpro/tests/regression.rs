@@ -276,6 +276,68 @@ fn the_direction_of_the_points_does_not_matter_with_free_knots() {
     }
 }
 
+fn search_to(sections: &[Vec<Vec2>], tolerance: f64, continuity: Continuity, knot_placement: KnotPlacement) -> bspline_varpro::FitResult {
+    use bspline_varpro::{fit_to_tolerance, ToleranceOptions};
+    let chain = ChainOptions { continuity, ..ToleranceOptions::default().chain };
+    let options = ToleranceOptions { chain, knot_placement, ..ToleranceOptions::default() };
+    fit_to_tolerance(sections, tolerance, 5, &options, &mut Silent).unwrap()
+}
+
+/// How far the knots `one` are from the mirror image of `other`.
+fn knots_apart(one: &[f64], other: &[f64]) -> f64 {
+    let (one, other) = (bspline_varpro::interior_knots(one, 5), bspline_varpro::interior_knots(other, 5));
+    assert_eq!(one.len(), other.len());
+    one.iter().zip(other.iter().rev()).map(|(a, b)| (a - (1.0 - b)).abs()).fold(0.0, f64::max)
+}
+
+/// The tolerance search has no section order: it lowers the counts in
+/// rounds from one common fit, keeps the best step, and takes tied steps
+/// together. A symmetric outline in two sections, listed either way, ends
+/// with mirror-image counts and knots. (The search lowered section 0 first,
+/// as far as the tolerance allowed, and section 1 got what was left: 6 and 8
+/// control points on uniform knots, 6 and 7 with free knots, the knot in
+/// section 1, whichever surface was listed first.)
+#[test]
+fn a_symmetric_outline_gets_a_symmetric_tolerance_search() {
+    let (forward, backward) = naca_cut("0012", 61);
+    let g3 = Continuity::All(Junction::new(3, true, true).unwrap());
+    for (placement, count) in [(KnotPlacement::Uniform, 8), (KnotPlacement::Free, 7)] {
+        let one = search_to(&forward, 1e-5, g3.clone(), placement);
+        let other = search_to(&backward, 1e-5, g3.clone(), placement);
+        for result in [&one, &other] {
+            assert!(result.success, "{placement:?}: {}", result.message);
+            assert_eq!(result.num_control_points(), [count, count], "{placement:?}");
+            let apart = knots_apart(&result.knots[0], &result.knots[1]);
+            assert!(apart < 1e-9, "{placement:?}: knots {apart:e} off their mirror image");
+        }
+        // Listed the other way, each surface gets the same knots.
+        for s in 0..2 {
+            let apart = one.knots[s].iter().zip(&other.knots[s]).map(|(a, b)| (a - b).abs()).fold(0.0, f64::max);
+            assert!(apart < 1e-9, "{placement:?}, section {s}: {apart:e}");
+        }
+    }
+}
+
+/// One section holding both surfaces of a symmetric outline gets
+/// mirror-image free knots: where its worst points tie (the two ends, then
+/// mirror-image spans) each gets a knot, and tied knots are removed
+/// together. (Every interior knot landed on one surface, 0.26 to 0.41, at
+/// 10 control points.) A looser tolerance ends with no more control points.
+#[test]
+fn one_section_holding_both_surfaces_gets_symmetric_knots() {
+    let (sections, _) = naca_cut("0012", 61);
+    let outline = [[&sections[0][..], &sections[1][1..]].concat()];
+    let mut counts = Vec::new();
+    for tolerance in [3e-5, 1e-4] {
+        let result = search_to(&outline, tolerance, Continuity::Each(vec![]), KnotPlacement::Free);
+        assert!(result.success, "{tolerance}: {}", result.message);
+        let apart = knots_apart(&result.knots[0], &result.knots[0]);
+        assert!(apart < 1e-7, "{tolerance}: knots {apart:e} off their mirror image");
+        counts.push(result.num_control_points()[0]);
+    }
+    assert_eq!(counts, [8, 8]);
+}
+
 /// The smoothing weighs the bending against the mean squared distance of
 /// the points, so the same outline with twice the points, the midpoints of
 /// its parameter interleaved, gets nearly the same curve: here 4.1e-8
@@ -361,13 +423,15 @@ fn varpro_g2_tolerance_search_uniform() {
 /// `cargo test --release -- --ignored`. Python's search ended at 11 and 11
 /// control points (7.9338e-7) after 9 refits, with the bending weighed by
 /// a property of the knots; with the bending of the curve itself it ends
-/// at 9 and 10 after 8.
+/// at 9 and 10 after 8. The removals go in rounds from one common fit, the
+/// best first: from 10 and 11 to 10 and 10, then 9 and 10 (section 0 went
+/// first, to 9 and 11).
 #[test]
 #[ignore]
 fn varpro_g2_tolerance_search_free() {
     let (result, refits) = search(KnotPlacement::Free);
     let counts: Vec<Vec<usize>> = refits.iter().map(|r| r.0.clone()).collect();
-    assert_eq!(counts, [[6, 6], [7, 7], [8, 8], [9, 9], [9, 10], [10, 11], [9, 11], [9, 10]]);
+    assert_eq!(counts, [[6, 6], [7, 7], [8, 8], [9, 9], [9, 10], [10, 11], [10, 10], [9, 10]]);
     assert_eq!(result.num_control_points(), vec![9, 10]);
     // Flat valleys of the free-knot fits amplify rounding differences of
     // the linear algebra over a few thousand evaluations: the deviation is

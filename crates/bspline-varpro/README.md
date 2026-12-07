@@ -36,11 +36,18 @@ write("naca2412.step".as_ref(), &result.curves(), 250.0, Units::Millimetre)?;
 ## Tolerance search
 
 1. Start with the fewest control points the junction conditions allow.
-2. Fit, measure the orthogonal deviation of every point, and insert a knot in
-   every span that holds a point beyond the tolerance. Repeat until every
-   point is within it.
-3. Try removing every knot, least useful first, refitting after each attempt;
-   keep removals that stay within the tolerance.
+2. Fit, measure the orthogonal deviation of every point, and add one control
+   point to every section that holds a point beyond the tolerance: with free
+   knots a knot in its worst span, or in each of the spans tied for the
+   worst. Repeat until every point is within it.
+3. Lower the counts (uniform knots) or remove knots (free knots, least useful
+   first) in rounds from one common fit: every section tries a step down,
+   the trial of least deviation within the tolerance is kept, and trials
+   tied with it are taken together.
+
+A tie is a tie: deviations that agree to rounding are equal and nothing picks
+one by its index, so no section goes first and a symmetric outline gets a
+symmetric result, whichever end its points are listed from.
 
 Every refit is the same single fit. With free placement the interior knot
 positions are unknowns of its Levenberg-Marquardt loop, kept at least

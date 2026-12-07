@@ -462,6 +462,26 @@ Python results), and differs on purpose where the behaviour was a defect:
   noise: more evaluations (25 control points a side: 1100 to 2578, were 49
   to 422), each a third to a fourth of the time, and lower errors (NACA
   2412 at 25: RMS 2.46e-7 to 2.57e-7, were 3.06e-7 to 3.43e-7).
+- The library's tolerance search (`fit_to_tolerance`, also in the Python
+  module) has no section order, and a tie in it is a tie. It lowers the
+  counts, or removes free knots, in rounds from one common fit: every
+  section tries a step down, the trial of least deviation is kept, and
+  trials tied with it (deviations within 1e-9 of the data's size) are
+  taken together, the search ending if together they miss the tolerance.
+  Free knots go into every span tied for the worst deviation, one knot per
+  peak of the deviation (neighbouring tied points are one peak, at their
+  middle), tied knots are removed together, and a point on a knot is in
+  both its spans. Python lowered section 0 as far as the tolerance allowed
+  before it tried section 1, and broke ties by index, so a symmetric
+  outline got a lopsided result that changed sides with the listing (NACA
+  0012, 61 points a side, G3, 1e-5: 6 and 8 control points on uniform
+  knots, now 8 and 8; free knots 6 and 7, now 7 and 7 with mirror-image
+  knots; one section holding both surfaces, 1e-4: 10 control points, every
+  interior knot on one surface, now 8 with mirror-image knots and a lower
+  deviation, 2.35e-5 against 2.49e-5). More control points in all can be
+  the price: a symmetric search stops where the symmetric step misses the
+  tolerance. A tied group is inserted or removed in one round, so a round
+  can add or remove more than one knot.
 - Tolerance fits use the sidebar's Smoothing weight (Python used a fixed
   1e-7 and greyed the field out), and it can be swept in tolerance mode.
   Project files are format 1.1.0; tolerance runs of older files are loaded
