@@ -303,6 +303,9 @@ pub struct ExplorerState {
     point_table: Option<(u64, std::rc::Rc<PointTable>)>,
     /// The cells selected in it.
     pub(crate) point_selection: Option<PointSelection>,
+    /// A line of the Points tab to scroll into view when it is next drawn
+    /// (a point picked on the profile).
+    pub(crate) points_scroll_to: Option<usize>,
     /// It has the keys (Ctrl+C, Ctrl+A): the last click was in it.
     pub(crate) points_have_keys: bool,
     pub pivot: bool,
@@ -408,6 +411,7 @@ impl Default for ExplorerState {
             chart: false,
             point_table: None,
             point_selection: None,
+            points_scroll_to: None,
             points_have_keys: false,
             pivot: false,
             sort: (0, true),
@@ -506,7 +510,7 @@ pub(crate) struct Info {
 /// run table. A click selects a cell and a Shift-click all the cells from
 /// the selection's first to that one (in the selection grey); a click
 /// beside the columns takes the whole row. True when it was clicked.
-fn point_grid(ui: &mut Ui, p: &Palette, table: &PointTable, selection: &mut Option<PointSelection>) -> bool {
+fn point_grid(ui: &mut Ui, p: &Palette, table: &PointTable, selection: &mut Option<PointSelection>, scroll_to: Option<usize>) -> bool {
     let mut clicked = false;
     // The lines under the heads: a title, or a point.
     enum Line<'a> {
@@ -543,7 +547,12 @@ fn point_grid(ui: &mut Ui, p: &Palette, table: &PointTable, selection: &mut Opti
     }
     ui.painter().hline(band.x_range(), band.bottom() - 0.5, egui::Stroke::new(1.0, p.rule));
     let caption_font = crate::fonts::bold_id(crate::theme::typeface::BASE);
-    egui::ScrollArea::vertical().id_salt(("points", table.noun)).auto_shrink([false, false]).show_rows(ui, ROW_HEIGHT, lines.len(), |ui, range| {
+    let mut area = egui::ScrollArea::vertical().id_salt(("points", table.noun)).auto_shrink([false, false]);
+    if let Some(line) = scroll_to {
+        // The line in the middle of the view.
+        area = area.vertical_scroll_offset((line as f32 * ROW_HEIGHT - (ui.available_height() - ROW_HEIGHT) / 2.0).max(0.0));
+    }
+    area.show_rows(ui, ROW_HEIGHT, lines.len(), |ui, range| {
         for (index, line) in lines[range.clone()].iter().enumerate().map(|(k, line)| (range.start + k, line)) {
             let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), ROW_HEIGHT), Sense::click());
             let row = match line {
@@ -1456,7 +1465,8 @@ impl App {
         } else {
             let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(rect.shrink(1.0)));
             inside.set_clip_rect(rect.shrink(1.0));
-            let clicked = point_grid(&mut inside, &p, &table, &mut self.explorer.point_selection);
+            let scroll_to = self.explorer.points_scroll_to.take();
+            let clicked = point_grid(&mut inside, &p, &table, &mut self.explorer.point_selection, scroll_to);
             // The table has the keys from a click in it to a click elsewhere.
             let pressed = ui.input(|i| i.pointer.any_pressed().then(|| i.pointer.interact_pos()).flatten());
             if clicked {

@@ -522,7 +522,8 @@ impl App {
     /// Draws the current fit (or nothing) on the airfoil.
     pub fn show_current_fit(&mut self) {
         match &self.fit {
-            Some(fit) => self.main_plot.show_curves(fit.curves()),
+            // A cancelled run's curve is the step it ended on: long-dashed.
+            Some(fit) => self.main_plot.show_curves(fit.curves(), fit.cancelled),
             None => self.main_plot.clear_items(),
         }
     }
@@ -988,7 +989,7 @@ impl App {
             if !outcome.raw.success {
                 return Err(spline_fitter::Error::new(format!("Optimizer did not converge: {}", outcome.raw.message)));
             }
-            self.main_plot.show_curves(outcome.fit.curves());
+            self.main_plot.show_curves(outcome.fit.curves(), outcome.fit.cancelled);
             match &mut batch.read {
                 // The browser writes into the target folder it was given.
                 Some(read) => {

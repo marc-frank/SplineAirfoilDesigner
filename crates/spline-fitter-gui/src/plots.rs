@@ -17,7 +17,9 @@ use spline_fitter::bspline_varpro::basis::{distinct, linspace};
 use spline_fitter::{BSpline, Vec2};
 
 use crate::axes;
-use crate::overlays::{comb, deviation, tolerance_line, Deviation, ParityStrokes, Strokes, INSIDE, OUTSIDE};
+use crate::overlays::{comb_teeth, deviation, orientation, tolerance_line, CombTeeth, Deviation, Strokes, INSIDE, OUTSIDE};
+pub use crate::overlays::CombLaw;
+use spline_fitter::formatting::number;
 use crate::theme::{size, typeface, Glyph, Line, Palette};
 
 /// A running zoom glide.
@@ -144,6 +146,11 @@ pub struct Axes<'a> {
     /// Pixels an automatic range keeps around the data for its largest
     /// marker (0.7072 of its outer width, as pyqtgraph pads a scatter).
     pub marker_pad: f32,
+    /// The profile's frame (section 7.2 of the design): the sheet itself
+    /// with no box, fixed gutters, one level of ticks pointing out with a
+    /// label each, the axis titles written level in the left gutter, and
+    /// 16 points round the data when it autoscales.
+    pub profile: bool,
 }
 
 /// The pixel padding of a marker `side` pixels wide with a `pen` outline.
@@ -299,11 +306,16 @@ pub fn show_plot(
     let outer = ui.available_rect_before_wrap();
     let radius = egui::CornerRadius::ZERO;
     ui.painter().rect_filled(outer, radius, p.sheet);
-    ui.painter().rect_stroke(outer, radius, Stroke::new(1.0, p.rule), egui::StrokeKind::Inside);
     let item = outer.shrink(FRAME_INSET);
-    let left = item.left() + AXIS_MARGIN + view.left_text + TICK_OFFSET[0] + LABEL_EXTENT;
-    let bottom = item.bottom() - AXIS_MARGIN - (view.bottom_text + TICK_OFFSET[1] + LABEL_EXTENT);
-    let frame = Rect::from_min_max(egui::pos2(left, item.top() + PLOT_MARGIN), egui::pos2(item.right() - PLOT_MARGIN, bottom));
+    let frame = if axes.profile {
+        let [left, right, bottom, top] = size::PROFILE_GUTTER;
+        Rect::from_min_max(outer.min + EVec2::new(left, top), outer.max - EVec2::new(right, bottom))
+    } else {
+        ui.painter().rect_stroke(outer, radius, Stroke::new(1.0, p.rule), egui::StrokeKind::Inside);
+        let left = item.left() + AXIS_MARGIN + view.left_text + TICK_OFFSET[0] + LABEL_EXTENT;
+        let bottom = item.bottom() - AXIS_MARGIN - (view.bottom_text + TICK_OFFSET[1] + LABEL_EXTENT);
+        Rect::from_min_max(egui::pos2(left, item.top() + PLOT_MARGIN), egui::pos2(item.right() - PLOT_MARGIN, bottom))
+    };
     let frame = if frame.width() > 1.0 && frame.height() > 1.0 { frame } else { Rect::from_min_size(item.min, EVec2::splat(2.0)) };
 
     let log_x = axes.log_x;
@@ -328,7 +340,18 @@ pub fn show_plot(
     // An automatic range is padded by 1/sqrt(pixels) of its width, 2 to 10 %.
     // The markers' pixels widen the range first, as in pyqtgraph.
     let pad = axes.marker_pad as f64;
+    let profile = axes.profile;
     let range = |lo: f64, hi: f64, pixels: f32| {
+        if profile {
+            // The data with a fixed margin of points round it.
+            let margin = f64::from(size::AUTOSCALE_MARGIN);
+            let inner = (f64::from(pixels) - 2.0 * margin).max(1.0);
+            if hi <= lo {
+                return axes::padded(lo, hi, 0.0);
+            }
+            let d = (hi - lo) / inner * margin;
+            return (lo - d, hi + d);
+        }
         let px = if hi > lo { (hi - lo) / pixels.max(1.0) as f64 } else { 0.0 };
         axes::padded(lo - pad * px, hi + pad * px, axes::auto_padding(pixels as f64))
     };
@@ -355,6 +378,7 @@ pub fn show_plot(
     let in_page = view.in_page;
     let glide = &mut view.glide;
     let mut user_moved = false;
+    let mut autoscale_key = false;
     let response = ui
         .scope_builder(egui::UiBuilder::new().max_rect(frame), |ui| {
             plot.show(ui, |plot_ui| {
@@ -368,6 +392,51 @@ pub fn show_plot(
                 }
                 if response.double_clicked() {
                     user_moved = false;
+                }
+                // The profile's keys while it has the focus (a click in it,
+                // or F6): arrows pan, + and - zoom about the centre, 0
+                // autoscales.
+                if profile && response.clicked() {
+                    response.request_focus();
+                }
+                if profile && response.has_focus() {
+                    let ctx = plot_ui.ctx().clone();
+                    // The arrows are the profile's, not a move of the focus.
+                    let arrows = egui::EventFilter { horizontal_arrows: true, vertical_arrows: true, ..Default::default() };
+                    ctx.memory_mut(|m| m.set_focus_lock_filter(response.id, arrows));
+                    let key = |k: egui::Key| ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, k));
+                    // A step of 48 points, in plot units (the bounds move).
+                    let pan = (f64::from(size::PROFILE_TICK_MIN) / plot_ui.transform().dpos_dvalue_x().abs().max(f64::MIN_POSITIVE)) as f32;
+                    let mut delta = EVec2::ZERO;
+                    for (k, d) in [
+                        (egui::Key::ArrowLeft, EVec2::new(-pan, 0.0)),
+                        (egui::Key::ArrowRight, EVec2::new(pan, 0.0)),
+                        (egui::Key::ArrowUp, EVec2::new(0.0, pan)),
+                        (egui::Key::ArrowDown, EVec2::new(0.0, -pan)),
+                    ] {
+                        if key(k) {
+                            delta += d;
+                        }
+                    }
+                    if delta != EVec2::ZERO {
+                        plot_ui.translate_bounds(delta);
+                        *glide = None;
+                        user_moved = true;
+                    }
+                    let notches = if key(egui::Key::Plus) || key(egui::Key::Equals) {
+                        3.0
+                    } else if key(egui::Key::Minus) {
+                        -3.0
+                    } else {
+                        0.0
+                    };
+                    if notches != 0.0 {
+                        let b = plot_ui.plot_bounds();
+                        let center = PlotPoint::new((b.min()[0] + b.max()[0]) / 2.0, (b.min()[1] + b.max()[1]) / 2.0);
+                        *glide = Some(Glide { total: 1.02f64.ln() * 15.0 * notches, done: 0.0, start: Instant::now(), center });
+                        user_moved = true;
+                    }
+                    autoscale_key = key(egui::Key::Num0);
                 }
                 // Wheel: glide the zoom about the cursor (in a page that
                 // scrolls, only with Ctrl: the plain wheel is the page's).
@@ -408,9 +477,14 @@ pub fn show_plot(
     if user_moved {
         view.follow = false;
     }
-    if response.response.double_clicked() {
+    if response.response.double_clicked() || autoscale_key {
         view.autoscale();
         ui.ctx().request_repaint();
+    }
+    // The profile with the keys: a 2-point ink line along its top edge.
+    if profile && response.response.has_focus() {
+        let top = Rect::from_min_size(outer.min, EVec2::new(outer.width(), Line::Thick.width()));
+        ui.painter().rect_filled(top, 0.0, p.ink);
     }
     // Zoomed or panned: the autoscale button in the plot's lower left
     // corner, as pyqtgraph's "A".
@@ -433,7 +507,10 @@ pub fn show_plot(
     // Label boxes as Qt measures them: every glyph hinted to whole pixels.
     let line = ui.painter().layout_no_wrap("0".to_string(), tick_font.clone(), p.pencil).size().y.ceil();
     let measure = |text: &str| EVec2::new(crate::fonts::layout_width(ui, text, &tick_font), line);
-    let x_ticks = axis_ticks(
+    let x_ticks = if profile {
+        profile_ticks((bounds.min()[0], bounds.max()[0]), frame.width(), |v| transform.position_from_point_x(v), |s| measure(s).x)
+    } else {
+        axis_ticks(
         (bounds.min()[0], bounds.max()[0]),
         frame.width(),
         log_x,
@@ -442,8 +519,12 @@ pub fn show_plot(
         |s| measure(s).x,
         // With a grid, a label shows only within the plot's extent.
         |x, w| x - w / 2.0 >= frame.left() - 0.5 && x + w / 2.0 <= frame.right() + 0.5,
-    );
-    let y_ticks = axis_ticks(
+    )
+    };
+    let y_ticks = if profile {
+        profile_ticks((bounds.min()[1], bounds.max()[1]), frame.height(), |v| transform.position_from_point_y(v), |s| measure(s).y)
+    } else {
+        axis_ticks(
         (bounds.min()[1], bounds.max()[1]),
         frame.height(),
         log_y,
@@ -451,7 +532,8 @@ pub fn show_plot(
         |v| transform.position_from_point_y(v),
         |s| measure(s).y * 0.8,
         |y, h| y - h / 2.0 >= frame.top() - 0.5 && y + h / 2.0 <= frame.bottom() + 0.5,
-    );
+    )
+    };
 
     // The grid: one level, at the major ticks, in the grid grey. The finer
     // tick levels have labels only.
@@ -472,6 +554,10 @@ pub fn show_plot(
     let line = Stroke::new(Line::Thin.width(), p.rule);
     painter.vline(frame.left() - 0.5, frame.top() - 1.0..=frame.bottom() + 1.0, line);
     painter.hline(frame.left() - 1.0..=frame.right() + 1.0, frame.bottom() + 0.5, line);
+    if profile {
+        paint_profile_axes(&painter, p, frame, &x_ticks, &y_ticks, axes, &tick_font, &measure);
+        return response.response;
+    }
     let mut widest: f32 = 0.0;
     for (y, text) in y_ticks.levels.iter().flatten() {
         let Some(text) = text else { continue };
@@ -517,6 +603,86 @@ pub fn show_plot(
         ui.ctx().request_repaint();
     }
     response.response
+}
+
+/// The profile's ticks along an axis showing `range` on `length` points:
+/// one level, at the finest step of 1, 2 or 5 times a power of ten that
+/// keeps them 48 points apart and each label clear of the next.
+fn profile_ticks(range: (f64, f64), length: f32, to_screen: impl Fn(f64) -> f32, measure: impl Fn(&str) -> f32) -> AxisTicks {
+    let (lo, hi) = (range.0.min(range.1), range.0.max(range.1));
+    let span = hi - lo;
+    if !(span > 0.0 && span.is_finite() && length > 0.0) {
+        return AxisTicks { levels: vec![vec![]] };
+    }
+    let per = f64::from(length) / span;
+    let mut decade = 10f64.powf((f64::from(size::PROFILE_TICK_MIN) / per).log10().floor() - 1.0);
+    for _ in 0..12 {
+        for factor in [1.0, 2.0, 5.0] {
+            let step = factor * decade;
+            let room = (step * per) as f32;
+            if room < size::PROFILE_TICK_MIN {
+                continue;
+            }
+            // Whole multiples of the step: zero is exactly zero.
+            let (first, last) = ((lo / step).ceil() as i64, (hi / step).floor() as i64);
+            let values: Vec<f64> = (first..=last).map(|k| k as f64 * step).collect();
+            let labels = axes::tick_strings(&values, Some(step), false, false);
+            if labels.iter().all(|l| measure(l) + size::LABEL_GAP <= room) {
+                return AxisTicks { levels: vec![values.iter().zip(labels).map(|(&v, l)| (to_screen(v), Some(l))).collect()] };
+            }
+        }
+        decade *= 10.0;
+    }
+    AxisTicks { levels: vec![vec![]] }
+}
+
+/// The profile's axes: ticks pointing out from the axis lines, a label at
+/// each, and the axis titles written level in the left gutter, "y/c" at
+/// its top and "x/c" at its foot, so they are never turned or cut.
+#[allow(clippy::too_many_arguments)]
+fn paint_profile_axes(
+    painter: &egui::Painter,
+    p: &Palette,
+    frame: Rect,
+    x_ticks: &AxisTicks,
+    y_ticks: &AxisTicks,
+    axes: &Axes,
+    font: &egui::FontId,
+    measure: &dyn Fn(&str) -> EVec2,
+) {
+    let line = Stroke::new(Line::Thin.width(), p.rule);
+    let gap = 2.0;
+    let title_line = typeface::MICRO_LINE;
+    for (y, text) in y_ticks.levels.iter().flatten() {
+        if *y < frame.top() - 0.5 || *y > frame.bottom() + 0.5 {
+            continue;
+        }
+        let y = y.round() + 0.5;
+        painter.hline(frame.left() - size::AXIS_TICK..=frame.left(), y, line);
+        let Some(text) = text else { continue };
+        let half = measure(text).y / 2.0;
+        // Clear of the title at the top of the gutter.
+        if y - half < frame.top() + title_line - size::PROFILE_GUTTER[3] || y + half > frame.bottom() + 0.5 {
+            continue;
+        }
+        painter.text(egui::pos2(frame.left() - size::AXIS_TICK - gap, y), egui::Align2::RIGHT_CENTER, text, font.clone(), p.pencil);
+    }
+    for (x, text) in x_ticks.levels.iter().flatten() {
+        if *x < frame.left() - 0.5 || *x > frame.right() + 0.5 {
+            continue;
+        }
+        let x = x.round() + 0.5;
+        painter.vline(x, frame.bottom()..=frame.bottom() + size::AXIS_TICK, line);
+        let Some(text) = text else { continue };
+        let half = measure(text).x / 2.0;
+        if x - half < frame.left() - gap || x + half > frame.right() + size::PROFILE_GUTTER[1] {
+            continue;
+        }
+        painter.text(egui::pos2(x, frame.bottom() + size::AXIS_TICK + 1.0), egui::Align2::CENTER_TOP, text, font.clone(), p.pencil);
+    }
+    let right = frame.left() - size::AXIS_TICK - gap;
+    painter.text(egui::pos2(right, frame.top() - size::PROFILE_GUTTER[3]), egui::Align2::RIGHT_TOP, axes.y_label, font.clone(), p.pencil);
+    painter.text(egui::pos2(right, frame.bottom() + size::AXIS_TICK + 1.0), egui::Align2::RIGHT_TOP, axes.x_label, font.clone(), p.pencil);
 }
 
 /// Paints items through a plot's transform.
@@ -669,17 +835,23 @@ fn xy(p: &Vec2) -> [f64; 2] {
     [p.x, p.y]
 }
 
-/// Comb settings.
+/// Comb settings: the quantity, the law its teeth follow, the scale
+/// (automatic, or fixed at `height` chords where the quantity is 1) and
+/// how many teeth a section has.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CombSettings {
     pub quantity: usize,
+    pub law: CombLaw,
+    /// The automatic scale: the median tooth is 8 points on screen at any
+    /// zoom. Off, `height` sets it.
+    pub auto: bool,
     pub height: f64,
     pub density: usize,
 }
 
 impl Default for CombSettings {
     fn default() -> Self {
-        CombSettings { quantity: 0, height: 0.05, density: 250 }
+        CombSettings { quantity: 0, law: CombLaw::Compressed, auto: true, height: 0.05, density: 250 }
     }
 }
 
@@ -688,7 +860,69 @@ pub const CURVE_DENSITY: usize = 1000;
 /// The densities the curve's Density field takes: a chord at the least.
 pub const CURVE_DENSITIES: (usize, usize) = (2, 100_000);
 
-/// The main plot: data, curve, control polygon, knots and the overlays.
+/// What the profile shows of the shown run beside its curve, as the app
+/// knows it on this frame.
+#[derive(Debug, Clone, Default)]
+pub struct ProfileFacts {
+    /// Each junction's chip ("G3", "G0, corner") and its tooltip, in
+    /// order; none while fitting or where the run does not say.
+    pub junctions: Vec<(String, String)>,
+    /// The worst point, where it is shown: always on a miss, else with
+    /// the deviation.
+    pub worst: Option<WorstPoint>,
+    /// The data points selected in the Points tab.
+    pub selected_points: Vec<usize>,
+    /// The control points selected there.
+    pub selected_controls: Vec<Vec2>,
+    /// Decimals of the file's coordinates, for the readout of a point.
+    pub decimals: usize,
+}
+
+/// The data point farthest from the curve.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WorstPoint {
+    pub index: usize,
+    /// Beyond the tolerance: a miss, drawn in alert with its callout.
+    pub beyond: bool,
+    /// "Max deviation 8.24e-06, 4.1 times the tolerance".
+    pub callout: String,
+}
+
+/// What the profile drew on the last frame: where the hover and the
+/// tooltips find it, and what the tests read.
+#[derive(Debug, Clone, Default)]
+#[cfg_attr(not(test), allow(dead_code))]
+pub struct Drawn {
+    transform: Option<PlotTransform>,
+    /// The data points on screen.
+    data: Vec<Pos2>,
+    /// The curve on screen, a polyline a section.
+    curve: Vec<Vec<Pos2>>,
+    /// The junction chips: where, their text and tooltip.
+    pub chips: Vec<(Rect, String, String)>,
+    /// The key's lines and where it stands.
+    pub key: Vec<String>,
+    pub key_rect: Option<Rect>,
+    /// The worst point's target, and its callout where shown.
+    pub worst: Option<Pos2>,
+    pub callout: Option<(Rect, String)>,
+    /// The data drawn as dots (too dense for rings).
+    pub dots: bool,
+    /// Comb teeth cut at the clip, deviation whiskers cut with a break.
+    pub clipped_teeth: usize,
+    pub broken: usize,
+    /// The readout of the point under the pointer.
+    pub hover: Option<String>,
+    /// The tolerance line as drawn, in data units.
+    pub tolerance_line: Vec<Vec2>,
+    /// Points on screen a data unit.
+    pub scale: f64,
+    /// The plot's own id: F6 gives it the keys.
+    pub id: Option<egui::Id>,
+}
+
+/// The main plot, the profile: the data, the fit and its overlays, drawn
+/// in the order of section 7.2 of the design.
 pub struct MainPlot {
     pub view: View,
     /// Draw the fitted curve.
@@ -705,14 +939,23 @@ pub struct MainPlot {
     /// inflections.
     pub show_extrema: bool,
     pub deviation_on: bool,
+    /// The automatic deviation scale: a deviation as large as the
+    /// reference (the tolerance, else the largest) is 14 points long at
+    /// any zoom. Off, `deviation_scale` sets it.
+    pub deviation_auto: bool,
     /// Deviation whiskers and the tolerance line are this many times the
-    /// real distance.
+    /// real distance, at the fixed scale.
     pub deviation_scale: f64,
     data: Vec<Vec2>,
+    /// The chord: from the leading edge (the point farthest from the
+    /// trailing edge's midpoint) to that midpoint.
+    chord: Option<(Vec2, Vec2)>,
+    /// The median distance between neighbouring data points.
+    data_spacing: f64,
     curves: Vec<BSpline>,
     sampled: Vec<Vec<Vec2>>,
-    /// The curve on screen is a step of a running fit, not a result: drawn
-    /// long-dashed.
+    /// The curve on screen is not a finished result (a step of a running
+    /// fit, a cancelled run): drawn long-dashed.
     provisional: bool,
     /// The knots on the curve, with the curve's direction there.
     knots: Vec<(Vec2, Vec2)>,
@@ -720,15 +963,17 @@ pub struct MainPlot {
     pub(crate) extrema: Vec<(usize, Vec2)>,
     /// The inflections (curvature changes sign) with their section.
     pub(crate) inflections: Vec<(usize, Vec2)>,
-    comb_strokes: Option<ParityStrokes>,
-    deviation: Option<Deviation>,
+    comb_teeth: Option<CombTeeth>,
     /// The sidebar's tolerance while it is the fit's goal.
     tolerance: Option<f64>,
-    /// The data moved out by the tolerance times the scale.
+    /// The tolerance line as last drawn: the data moved out by the
+    /// reference length.
     pub(crate) tolerance_line: Vec<Vec2>,
     /// Foot points of the data on the shown curves, measured when the
-    /// deviation is first drawn.
+    /// deviation or a point's readout first needs them.
     feet: Option<FootPoints>,
+    /// What the last frame drew.
+    pub drawn: Drawn,
 }
 
 impl Default for MainPlot {
@@ -743,21 +988,40 @@ impl Default for MainPlot {
             comb: CombSettings::default(),
             show_extrema: false,
             deviation_on: false,
+            deviation_auto: true,
             deviation_scale: 100.0,
             data: vec![],
+            chord: None,
+            data_spacing: 0.0,
             curves: vec![],
             sampled: vec![],
             provisional: false,
             knots: vec![],
             extrema: vec![],
             inflections: vec![],
-            comb_strokes: None,
-            deviation: None,
+            comb_teeth: None,
             tolerance: None,
             tolerance_line: vec![],
             feet: None,
+            drawn: Drawn::default(),
         }
     }
+}
+
+/// The chord of an outline: from its leading edge, the point farthest
+/// from the trailing edge's midpoint, to that midpoint.
+fn chord_of(coords: &[Vec2]) -> Option<(Vec2, Vec2)> {
+    let (first, last) = (coords.first()?, coords.last()?);
+    let trailing = (first + last) / 2.0;
+    let leading = coords.iter().copied().max_by(|a, b| (a - trailing).norm().total_cmp(&(b - trailing).norm()))?;
+    ((leading - trailing).norm() > 0.0).then_some((leading, trailing))
+}
+
+/// The median distance between neighbouring points.
+fn median_spacing(coords: &[Vec2]) -> f64 {
+    let mut gaps: Vec<f64> = coords.windows(2).map(|w| (w[1] - w[0]).norm()).collect();
+    gaps.sort_by(f64::total_cmp);
+    gaps.get(gaps.len() / 2).copied().unwrap_or(0.0)
 }
 
 impl MainPlot {
@@ -770,7 +1034,8 @@ impl MainPlot {
         let shown = !self.data.is_empty();
         self.clear_items();
         self.data = coords.to_vec();
-        self.refresh_tolerance_line();
+        self.chord = chord_of(coords);
+        self.data_spacing = median_spacing(coords);
         let bounds = bounds_of(coords.iter().map(xy));
         if shown && bounds.is_some() {
             self.view.hold(bounds);
@@ -780,21 +1045,26 @@ impl MainPlot {
         }
     }
 
+    /// Whether data points are shown.
+    pub fn has_data(&self) -> bool {
+        !self.data.is_empty()
+    }
+
     /// Removes the curve, polygon, knots and overlays (not the data).
     pub fn clear_items(&mut self) {
         self.curves.clear();
         self.sampled.clear();
         self.knots.clear();
-        self.comb_strokes = None;
+        self.comb_teeth = None;
         self.extrema.clear();
         self.inflections.clear();
-        self.deviation = None;
         self.feet = None;
     }
 
-    /// Shows a finished fit.
-    pub fn show_curves(&mut self, curves: Vec<BSpline>) {
-        self.show_curves_of(curves, false);
+    /// Shows a finished fit; `cancelled` draws it long-dashed, as the step
+    /// it ended on rather than a result.
+    pub fn show_curves(&mut self, curves: Vec<BSpline>, cancelled: bool) {
+        self.show_curves_of(curves, cancelled);
     }
 
     /// Shows a step of a running fit: provisional, long-dashed.
@@ -813,6 +1083,19 @@ impl MainPlot {
         self.refresh_deviation();
     }
 
+    /// Whether the curve on screen is drawn long-dashed: a step of a
+    /// running fit, or a cancelled run.
+    #[cfg(test)]
+    pub fn provisional(&self) -> bool {
+        self.provisional && !self.curves.is_empty()
+    }
+
+    /// Where the data points were on screen on the last frame.
+    #[cfg(test)]
+    pub fn data_on_screen(&self) -> &[Pos2] {
+        &self.drawn.data
+    }
+
     /// The points the curve is drawn through, when it is shown.
     pub fn refresh_curve(&mut self) {
         let density = self.curve_density.clamp(CURVE_DENSITIES.0, CURVE_DENSITIES.1);
@@ -828,7 +1111,10 @@ impl MainPlot {
     /// How many points the deviation on screen draws beyond the tolerance.
     #[cfg(test)]
     pub fn misses(&self) -> usize {
-        self.deviation.as_ref().map_or(0, |d| d.beyond.iter().map(Vec::len).sum())
+        match (&self.feet, self.tolerance) {
+            (Some(feet), Some(t)) if self.deviation_on => feet.distance.iter().filter(|d| d.abs() > t).count(),
+            _ => 0,
+        }
     }
 
     /// The curvature points: extrema and inflections, when shown.
@@ -848,41 +1134,69 @@ impl MainPlot {
         };
     }
 
+    /// The comb's teeth, measured again when the curve, the quantity or
+    /// the density changes (the law and the scale apply as it is drawn).
     pub fn refresh_comb(&mut self) {
-        self.comb_strokes =
-            (self.comb_on && !self.curves.is_empty()).then(|| comb(&self.curves, self.comb.quantity, self.comb.height, self.comb.density));
+        self.comb_teeth = (self.comb_on && !self.curves.is_empty()).then(|| comb_teeth(&self.curves, self.comb.quantity, self.comb.density));
     }
 
     /// The tolerance to draw from the data, `None` without a tolerance
-    /// goal; the line is redrawn only when it changes.
+    /// goal.
     pub fn set_tolerance(&mut self, tolerance: Option<f64>) {
-        if tolerance != self.tolerance {
-            self.tolerance = tolerance;
-            self.refresh_tolerance_line();
-            // Which points are beyond it.
-            self.refresh_deviation();
+        self.tolerance = tolerance;
+    }
+
+    /// The foot points of the data on the curve, measured once a fit.
+    fn ensure_feet(&mut self) -> Option<&FootPoints> {
+        if self.curves.is_empty() || self.data.len() < 2 {
+            return None;
         }
+        Some(self.feet.get_or_insert_with(|| foot_points(&self.data, &self.curves)))
     }
 
-    /// The tolerance line of the data at the deviation scale.
-    pub fn refresh_tolerance_line(&mut self) {
-        self.tolerance_line = self.tolerance.map(|t| tolerance_line(&self.data, t * self.deviation_scale)).unwrap_or_default();
-    }
-
+    /// Measures what the deviation needs, when it is shown.
     pub fn refresh_deviation(&mut self) {
-        self.deviation = None;
-        if !self.deviation_on || self.curves.is_empty() || self.data.len() < 2 {
-            return;
+        if self.deviation_on {
+            self.ensure_feet();
         }
-        let feet = self.feet.get_or_insert_with(|| foot_points(&self.data, &self.curves));
-        self.deviation = deviation(&self.data, feet, self.deviation_scale, self.tolerance);
     }
 
-    pub fn show(&mut self, ui: &mut Ui, p: &Palette, motion_ms: u64) {
-        let pad = marker_pad(size::CONTROL_SQUARE, 1.0);
+    /// The largest distance of the data from the curve, once measured.
+    fn largest_deviation(&self) -> Option<f64> {
+        let feet = self.feet.as_ref()?;
+        let largest = feet.distance.iter().fold(0.0f64, |m, d| m.max(d.abs()));
+        (largest > 0.0).then_some(largest)
+    }
+
+    /// The deviation's reference at the automatic scale: the tolerance of
+    /// a largest-deviation goal, else the fit's largest deviation.
+    fn deviation_reference(&self) -> Option<f64> {
+        self.tolerance.or_else(|| self.largest_deviation()).filter(|r| r.is_finite() && *r > 0.0)
+    }
+
+    /// The key's line of the deviation scale, where it is in use: the
+    /// deviation is shown, or the tolerance line.
+    fn deviation_key(&self, tolerance_drawn: bool) -> Option<String> {
+        let shown = self.deviation_on && self.feet.is_some();
+        if !(shown || tolerance_drawn) {
+            return None;
+        }
+        if !self.deviation_auto {
+            return Some(format!("Deviation {} times its size", number(self.deviation_scale, "g")));
+        }
+        match self.tolerance {
+            Some(t) => Some(format!("Deviation against the tolerance: the phantom line is {}", number(t, "g"))),
+            None => self.largest_deviation().map(|l| format!("Deviation against the largest, {}", number(l, ".2e"))),
+        }
+    }
+
+    /// Draws the profile; the data point clicked, to select in the Points
+    /// tab.
+    pub fn show(&mut self, ui: &mut Ui, p: &Palette, motion_ms: u64, facts: &ProfileFacts) -> Option<usize> {
+        let unit = self.chord.is_none_or(|(a, b)| ((a - b).norm() - 1.0).abs() <= 1e-3);
         let axes = Axes {
-            x_label: "x",
-            y_label: "y",
+            x_label: if unit { "x/c" } else { "x" },
+            y_label: if unit { "y/c" } else { "y" },
             log_x: false,
             log_y: false,
             x_ticks: None,
@@ -890,92 +1204,552 @@ impl MainPlot {
             y_ticks: None,
             whole_y: false,
             equal_aspect: true,
-            marker_pad: pad,
+            marker_pad: 0.0,
+            profile: true,
         };
-        show_plot(ui, p, "main_plot", &mut self.view, &axes, motion_ms, |c| {
-            // The comb's sections alternate sky and earth: teeth in the
-            // section's tooth colour, the envelope in the section's colour.
-            if let Some(strokes) = &self.comb_strokes {
-                for (parity, Strokes { teeth, envelopes }) in strokes.iter().enumerate() {
-                    c.segments(teeth, Stroke::new(Line::Thin.width(), p.tooth(parity)));
-                    for env in envelopes {
-                        c.polyline(env.iter().map(xy), Stroke::new(Line::Medium.width(), p.section(parity)), Line::Medium);
-                    }
+        let mut view = std::mem::take(&mut self.view);
+        let zoomed = !view.follow;
+        let mut drawn = Drawn::default();
+        let response = show_plot(ui, p, "main_plot", &mut view, &axes, motion_ms, |c| drawn = self.paint(c, p, facts, zoomed));
+        self.view = view;
+        self.tolerance_line = std::mem::take(&mut drawn.tolerance_line);
+        // The chips are labels with a tooltip.
+        for (i, (rect, text, tooltip)) in drawn.chips.iter().enumerate() {
+            let chip = ui.interact(*rect, ui.make_persistent_id(("junction_chip", i)), egui::Sense::hover());
+            chip.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, text));
+            chip.on_hover_text(tooltip);
+        }
+        drawn.id = Some(response.id);
+        let clicked = self.hover(ui, p, &response, facts, &mut drawn);
+        self.drawn = drawn;
+        clicked
+    }
+
+    /// The layers, back to front (section 7.2 of the design).
+    fn paint(&self, c: &Canvas, p: &Palette, facts: &ProfileFacts, zoomed: bool) -> Drawn {
+        let scale = f64::from(c.transform.dpos_dvalue_x().abs() as f32).max(f64::MIN_POSITIVE);
+        let mut drawn = Drawn { transform: Some(c.transform), scale, ..Drawn::default() };
+        drawn.data = self.data.iter().map(|q| c.screen(xy(q)).unwrap_or(Pos2::new(f32::NAN, f32::NAN))).collect();
+        drawn.curve = self.sampled.iter().map(|s| s.iter().filter_map(|q| c.screen(xy(q))).collect()).collect();
+        let thin = Line::Thin.width();
+        // 1. The chord: a reference, never a toggle.
+        if let Some((leading, trailing)) = self.chord {
+            c.polyline([xy(&leading), xy(&trailing)], Stroke::new(Line::Chain.width(), p.rule), Line::Chain);
+        }
+        // 2. The comb: teeth in the section's tooth colour, the envelope in
+        // the section's colour.
+        if let Some(teeth) = self.comb_teeth.as_ref().filter(|_| self.comb_on) {
+            drawn.clipped_teeth = paint_comb(c, p, teeth, &self.comb, scale);
+        }
+        // 3. Deviation: whiskers in pencil, and in alert, thicker with a
+        // larger tip, beyond the tolerance. The side is the tip: a dot
+        // for a point outside the curve, a ring for one inside.
+        let deviation_scale = if self.deviation_auto {
+            self.deviation_reference().map(|r| f64::from(size::DEVIATION_REFERENCE) / scale / r)
+        } else {
+            Some(self.deviation_scale)
+        };
+        if let (true, Some(feet), Some(factor)) = (self.deviation_on, &self.feet, deviation_scale) {
+            let cap = f64::from(size::WHISKER_CLIP) / scale;
+            if let Some(d) = deviation(&self.data, feet, factor, self.tolerance, cap) {
+                drawn.broken = d.broken.len();
+                paint_deviation(c, p, &d);
+            }
+        }
+        // 4. The tolerance limit: a phantom line the reference length out
+        // from the data.
+        if let Some(t) = self.tolerance {
+            let reach = if self.deviation_auto { f64::from(size::DEVIATION_REFERENCE) / scale } else { t * self.deviation_scale };
+            drawn.tolerance_line = tolerance_line(&self.data, reach);
+            c.polyline(drawn.tolerance_line.iter().map(xy), Stroke::new(Line::Phantom.width(), p.pencil), Line::Phantom);
+        }
+        // 5. Construction: the control polygon.
+        for curve in self.curves.iter().filter(|_| self.show_polygon) {
+            c.polyline(curve.control_points.iter().map(xy), Stroke::new(Line::Dashed.width(), p.edge), Line::Dashed);
+            c.markers(curve.control_points.iter().map(xy), Marker::Square, size::CONTROL_SQUARE, p.sheet, Stroke::new(thin, p.pencil));
+        }
+        // 6. Measured data: rings, so the curve shows through them; dots
+        // where they stand too close for rings.
+        drawn.dots = self.data_spacing * scale < f64::from(size::DOT_SPACING);
+        if drawn.dots {
+            c.markers(self.data.iter().map(xy), Marker::Circle, size::DATA_DOT, p.edge, Stroke::NONE);
+        } else {
+            c.markers(self.data.iter().map(xy), Marker::Circle, size::DATA_RING, p.sheet, Stroke::new(thin, p.edge));
+        }
+        // 8. The curve; long-dashed while it is a step of a running fit,
+        // or the last step of a cancelled one.
+        let curve = if self.provisional { Line::LongDashed } else { Line::Thick };
+        for section in &self.sampled {
+            c.polyline(section.iter().map(xy), Stroke::new(p.curve_width(), p.ink), curve);
+        }
+        // 9. Knots: ticks across the curve.
+        c.ticks(self.knots.iter().map(|(q, d)| (xy(q), xy(d))), size::KNOT_MARK, Stroke::new(Line::Medium.width(), p.pencil));
+        // 10. Junctions: an ink tick across the curve; the chip goes on
+        // top of the marks below.
+        drawn.chips = self.paint_junctions(c, p, facts, &drawn.data);
+        // 11. Derived, in their section's colour: the curvature extrema as
+        // dots, the inflections (where the comb crosses the curve) as rings.
+        for parity in 0..2 {
+            let of = |found: &[(usize, Vec2)]| found.iter().filter(|(s, _)| s % 2 == parity).map(|(_, q)| xy(q)).collect::<Vec<_>>();
+            let halo = Stroke::new(thin, p.sheet);
+            c.markers(of(&self.extrema), Marker::Circle, size::EXTREMUM_DOT + 2.0 * thin, p.section(parity), halo);
+            c.markers(of(&self.inflections), Marker::Circle, size::INFLECTION_RING, p.sheet, Stroke::new(Line::Thick.width(), p.section(parity)));
+        }
+        // 12. The worst point: a target, its callout on a miss.
+        if let Some(worst) = &facts.worst {
+            if let Some(at) = self.data.get(worst.index).and_then(|q| c.screen(xy(q))) {
+                paint_target(&c.painter, p, at, worst.beyond);
+                drawn.worst = Some(at);
+                if worst.beyond {
+                    let rect = callout(&c.painter, p, c.frame(), at, &worst.callout);
+                    drawn.callout = Some((rect, worst.callout.clone()));
                 }
             }
-            // Deviation: whiskers in pencil, and in alert, thicker with a
-            // larger tip, beyond the tolerance. The side is the tip: a dot
-            // for a point outside the curve, a ring for one inside.
-            if let Some(d) = &self.deviation {
-                let thin = Stroke::new(Line::Thin.width(), p.pencil);
-                for Strokes { teeth, envelopes } in &d.strokes {
-                    c.segments(teeth, thin);
-                    for env in envelopes {
-                        c.polyline(env.iter().map(xy), thin, Line::Thin);
-                    }
-                }
-                let tips = |side: usize, points: &[Vec2], grow: f32, color: Color32, pen: f32| {
-                    if side == OUTSIDE {
-                        c.markers(points.iter().map(xy), Marker::Circle, size::TIP_DOT + grow, color, Stroke::NONE);
-                    } else {
-                        c.markers(points.iter().map(xy), Marker::Circle, size::TIP_RING + grow, p.sheet, Stroke::new(pen, color));
-                    }
-                };
-                for side in [INSIDE, OUTSIDE] {
-                    tips(side, &d.dots[side], 0.0, p.pencil, Line::Thin.width());
-                }
-                for side in [INSIDE, OUTSIDE] {
-                    c.segments(&d.beyond[side], Stroke::new(Line::Thick.width(), p.alert));
-                    let ends: Vec<Vec2> = d.beyond[side].iter().map(|w| w[1]).collect();
-                    tips(side, &ends, 2.0, p.alert, Line::Medium.width());
-                }
+        }
+        // 13. The points selected in the Points tab.
+        let ring = Stroke::new(Line::Medium.width(), p.ink);
+        c.markers(facts.selected_points.iter().filter_map(|&i| self.data.get(i)).map(xy), Marker::Circle, size::MARKED_RING, Color32::TRANSPARENT, ring);
+        c.markers(facts.selected_controls.iter().map(xy), Marker::Square, size::MARKED_RING, Color32::TRANSPARENT, ring);
+        Self::paint_chips(c, p, &drawn.chips);
+        // The key: a line for each scale in use.
+        if let Some(teeth) = self.comb_teeth.as_ref().filter(|_| self.comb_on && !self.curves.is_empty()) {
+            let law = if self.comb.law == CombLaw::Compressed { "compressed" } else { "linear" };
+            let scale = if self.comb.auto { "automatic scale".to_string() } else { format!("fixed scale {}", number(self.comb.height, "g")) };
+            if teeth.reference > 0.0 || !self.comb.auto {
+                drawn.key.push(format!("Comb {law}, {scale}"));
             }
-            // Limits: the tolerance, a phantom line.
-            c.polyline(self.tolerance_line.iter().map(xy), Stroke::new(Line::Phantom.width(), p.pencil), Line::Phantom);
-            // Construction: the control polygon.
-            for curve in self.curves.iter().filter(|_| self.show_polygon) {
-                c.polyline(curve.control_points.iter().map(xy), Stroke::new(Line::Dashed.width(), p.edge), Line::Dashed);
-                c.markers(
-                    curve.control_points.iter().map(xy),
-                    Marker::Square,
-                    size::CONTROL_SQUARE,
-                    p.sheet,
-                    Stroke::new(Line::Thin.width(), p.pencil),
+        }
+        if let Some(line) = self.deviation_key(!drawn.tolerance_line.is_empty()) {
+            drawn.key.push(line);
+        }
+        if !drawn.key.is_empty() {
+            let avoid = drawn.callout.as_ref().map(|(r, _)| *r);
+            drawn.key_rect = Some(paint_key(&c.painter, p, c.frame(), &drawn.key, &drawn.data, &drawn.curve, avoid, zoomed));
+        }
+        drawn
+    }
+
+    /// The junctions of a chain of more than one section: an ink tick
+    /// across the curve at each, and its chip out along the normal, slid
+    /// along the curve (by up to 24) until it covers no data point.
+    fn paint_junctions(&self, c: &Canvas, p: &Palette, facts: &ProfileFacts, data: &[Pos2]) -> Vec<(Rect, String, String)> {
+        let mut chips = Vec::new();
+        if self.curves.len() < 2 {
+            return chips;
+        }
+        let out_sign = orientation(&self.data);
+        for k in 0..self.curves.len() - 1 {
+            let (before, after) = (&self.curves[k], &self.curves[k + 1]);
+            let at = before.point(1.0);
+            let Some(a) = c.screen(xy(&at)) else { continue };
+            let d = before.derivative(1.0, 1);
+            let norm = d.norm();
+            if !(norm > 0.0) {
+                continue;
+            }
+            let reach = c.transform.bounds().width().abs() * 1e-3;
+            let outward = Vec2::new(d.y, -d.x) / norm * out_sign;
+            let Some(b) = c.screen(xy(&(at + outward * reach))) else { continue };
+            let normal = (b - a).normalized();
+            let half = normal * (size::JUNCTION_TICK / 2.0);
+            c.painter.line_segment([a - half, a + half], Stroke::new(Line::Thick.width(), p.ink));
+            let Some((text, tooltip)) = facts.junctions.get(k).filter(|(t, _)| !t.is_empty()) else { continue };
+            let font = egui::FontId::proportional(typeface::MICRO);
+            let galley = c.painter.layout_no_wrap(text.clone(), font, p.ink);
+            let chip_size = EVec2::new(galley.size().x + 2.0 * size::CONTROL_GAP, size::CHIP_HEIGHT);
+            // The curve on screen on both sides of the junction, from it.
+            let path = |curve: &BSpline, from_end: bool| -> Vec<Pos2> {
+                let mut u = linspace(0.0, 1.0, 200);
+                if from_end {
+                    u.reverse();
+                }
+                u.iter().filter_map(|&t| c.screen(xy(&curve.point(t)))).collect()
+            };
+            let (back, ahead) = (path(before, true), path(after, false));
+            // Out along the normal, slid along the curve until it covers no
+            // data point; where the outside has no room in the frame (the
+            // nose at its left edge), inside the outline; else pushed into
+            // the frame.
+            let inside = c.frame().shrink(size::CONTROL_GAP);
+            // The normal where the chip has slid to, on the junction's side
+            // of the curve.
+            let tangent = |along: &[Pos2], distance: f32, forward: bool| -> Option<EVec2> {
+                let (q, r) = (walk(along, distance)?, walk(along, distance + 1.0)?);
+                let t = (r - q).normalized();
+                (t.length() > 0.5).then_some(if forward { t } else { -t })
+            };
+            let turn = tangent(&ahead, 0.0, true).map_or(1.0, |t| EVec2::new(-t.y, t.x).dot(normal).signum());
+            let place = |offset: f32, side: f32| -> Rect {
+                let (along, distance) = if offset < 0.0 { (&back, -offset) } else { (&ahead, offset) };
+                let q = walk(along, distance).unwrap_or(a);
+                let n = tangent(along, distance, offset >= 0.0).map_or(normal, |t| EVec2::new(-t.y, t.x) * turn);
+                let extent = 0.5 * (n.x.abs() * chip_size.x + n.y.abs() * chip_size.y);
+                Rect::from_center_size(q + n * (side * size::CHIP_OUT.max(extent + size::JUNCTION_TICK / 2.0 + 2.0)), chip_size)
+            };
+            let into_frame = |rect: Rect| {
+                let shift = EVec2::new(
+                    (inside.left() - rect.left()).max(0.0) + (inside.right() - rect.right()).min(0.0),
+                    (inside.top() - rect.top()).max(0.0) + (inside.bottom() - rect.bottom()).min(0.0),
                 );
+                rect.translate(shift)
+            };
+            let clear = |r: &Rect| !data.iter().any(|q| r.expand(size::DATA_RING / 2.0).contains(*q));
+            let step = size::CHIP_SLIDE / 4.0;
+            let slide = |reach: i32| -> Vec<f32> { (0..=reach).flat_map(|i| [i as f32 * step, -(i as f32) * step]).collect() };
+            let offsets = slide(4);
+            let fits = |r: &Rect| inside.contains_rect(*r) && clear(r);
+            // Pushed into the frame, the chip may need to slide farther
+            // than 24 to clear the points crowding an edge.
+            let rect = offsets
+                .iter()
+                .map(|&o| place(o, 1.0))
+                .find(fits)
+                .or_else(|| offsets.iter().map(|&o| place(o, -1.0)).find(fits))
+                .or_else(|| slide(12).iter().map(|&o| into_frame(place(o, 1.0))).find(clear))
+                .unwrap_or_else(|| into_frame(place(0.0, 1.0)));
+            chips.push((rect, text.clone(), tooltip.clone()));
+        }
+        chips
+    }
+
+    /// The junction chips, on top of the marks: Micro ink on the sheet
+    /// with a rule border.
+    fn paint_chips(c: &Canvas, p: &Palette, chips: &[(Rect, String, String)]) {
+        let radius = egui::CornerRadius::same(size::CONTROL_RADIUS);
+        for (rect, text, _) in chips {
+            let galley = c.painter.layout_no_wrap(text.clone(), egui::FontId::proportional(typeface::MICRO), p.ink);
+            c.painter.rect_filled(*rect, radius, p.sheet);
+            c.painter.rect_stroke(*rect, radius, Stroke::new(thin_width(), p.rule), egui::StrokeKind::Inside);
+            c.painter.galley(rect.center() - galley.size() / 2.0, galley, p.ink);
+        }
+    }
+
+    /// The hover: an ink ring on the curve near the pointer, the readout
+    /// of a data point under it (a click selects it), the worst point's
+    /// callout over its target. The data point clicked.
+    fn hover(&mut self, ui: &mut Ui, p: &Palette, response: &Response, facts: &ProfileFacts, drawn: &mut Drawn) -> Option<usize> {
+        let at = response.hover_pos()?;
+        let transform = drawn.transform?;
+        let frame = *transform.frame();
+        let painter = ui.painter_at(frame);
+        let near = drawn
+            .data
+            .iter()
+            .enumerate()
+            .filter(|(_, q)| q.distance(at) <= size::HOVER_POINT)
+            .min_by(|a, b| a.1.distance(at).total_cmp(&b.1.distance(at)))
+            .map(|(i, _)| i);
+        // The worst point's callout, where it is not always shown.
+        if let (Some(worst), Some(target)) = (&facts.worst, drawn.worst) {
+            if !worst.beyond && target.distance(at) <= size::WORST_RING / 2.0 + size::WORST_TICK {
+                let rect = callout(&painter, p, frame, target, &worst.callout);
+                drawn.callout = Some((rect, worst.callout.clone()));
             }
-            // Measured data: rings, so the curve shows through them.
-            c.markers(self.data.iter().map(xy), Marker::Circle, size::DATA_RING, p.sheet, Stroke::new(Line::Thin.width(), p.edge));
-            // The curve; long-dashed while it is a step of a running fit.
-            let curve = if self.provisional { Line::LongDashed } else { Line::Thick };
-            for section in &self.sampled {
-                c.polyline(section.iter().map(xy), Stroke::new(p.curve_width(), p.ink), curve);
+        }
+        if let Some(i) = near {
+            let q = self.data[i];
+            let decimals = facts.decimals;
+            let fixed = |v: f64| {
+                let text = number(v, &format!(".{decimals}f"));
+                let nothing = text.starts_with('-') && text[1..].chars().all(|c| !c.is_ascii_digit() || c == '0');
+                if nothing { text[1..].to_string() } else { text }
+            };
+            let mut text = format!("Point {}: x {}, y {}", i + 1, fixed(q.x), fixed(q.y));
+            let out_sign = orientation(&self.data);
+            if let Some(feet) = self.ensure_feet() {
+                let d = feet.distance[i] * out_sign;
+                let side = if d > 0.0 { "outside" } else if d < 0.0 { "inside" } else { "on" };
+                text += &format!(". Deviation {}, {side} the curve", number(d.abs(), ".2e"));
             }
-            // Knots: ticks across the curve.
-            c.ticks(self.knots.iter().map(|(q, d)| (xy(q), xy(d))), size::KNOT_MARK, Stroke::new(Line::Medium.width(), p.pencil));
-            // Derived, in their section's comb colour: the curvature extrema
-            // as dots, the inflections (where the comb crosses the curve) as rings.
-            for parity in 0..2 {
-                let of = |found: &[(usize, Vec2)]| found.iter().filter(|(s, _)| s % 2 == parity).map(|(_, q)| xy(q)).collect::<Vec<_>>();
-                let halo = Stroke::new(Line::Thick.width(), p.sheet);
-                c.markers(of(&self.extrema), Marker::Circle, size::EXTREMUM_DOT, p.section(parity), halo);
-                c.markers(of(&self.inflections), Marker::Circle, size::INFLECTION_RING, p.sheet, Stroke::new(Line::Thick.width(), p.section(parity)));
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            let clicked = response.clicked();
+            response.clone().on_hover_text_at_pointer(&text);
+            drawn.hover = Some(text);
+            return clicked.then_some(i);
+        }
+        // The nearest point of the curve, within reach.
+        let mut best: Option<(f32, Pos2)> = None;
+        for section in &drawn.curve {
+            for w in section.windows(2) {
+                let (a, b) = (w[0], w[1]);
+                let d = b - a;
+                let t = if d.length_sq() > 0.0 { ((at - a).dot(d) / d.length_sq()).clamp(0.0, 1.0) } else { 0.0 };
+                let q = a + d * t;
+                let distance = q.distance(at);
+                if distance <= size::HOVER_CURVE && best.is_none_or(|(b, _)| distance < b) {
+                    best = Some((distance, q));
+                }
             }
-            // Nothing loaded yet: the ways to start.
-            if self.data.is_empty() {
-                empty_hint(c, p, EMPTY_PLOT_HINT);
-            }
-        });
+        }
+        if let Some((_, q)) = best {
+            painter.circle_stroke(q, size::TIP_RING, Stroke::new(Line::Medium.width(), p.ink));
+        }
+        None
     }
 }
 
-/// What the empty main plot says.
-pub const EMPTY_PLOT_HINT: &str =
-    "Open an airfoil file (Ctrl+O) or drop one here, paste coordinates (Ctrl+V) or create a NACA airfoil (Ctrl+N)";
+/// A thin line's width.
+fn thin_width() -> f32 {
+    Line::Thin.width()
+}
 
-/// A hint in the caption grey, wrapped in the plot's frame, every line
-/// centred.
-fn empty_hint(c: &Canvas, p: &Palette, text: &str) {
-    centred_hint(&c.painter, c.frame(), text, p.pencil, size::WIDE_GAP);
+/// The point `distance` along a polyline from its start (its end where
+/// it is shorter).
+fn walk(path: &[Pos2], distance: f32) -> Option<Pos2> {
+    let mut left = distance;
+    for w in path.windows(2) {
+        let length = w[0].distance(w[1]);
+        if length >= left && length > 0.0 {
+            return Some(w[0] + (w[1] - w[0]) * (left / length));
+        }
+        left -= length;
+    }
+    path.last().copied()
+}
+
+/// The comb: teeth along the normal at the law and scale chosen; in the
+/// linear law at the automatic scale a tooth longer than the clip ends
+/// open, a gap before a short cap, and the envelope breaks there. The
+/// number of teeth cut.
+fn paint_comb(c: &Canvas, p: &Palette, teeth: &CombTeeth, settings: &CombSettings, scale: f64) -> usize {
+    let law = settings.law;
+    let reference = teeth.reference;
+    let unit = law.length(reference, reference);
+    // Data units a unit of the law's length.
+    let factor = if settings.auto {
+        if unit > 0.0 { f64::from(size::COMB_MEDIAN) / scale / unit } else { 0.0 }
+    } else {
+        teeth.chord * settings.height
+    };
+    let clip = (settings.auto && law == CombLaw::Linear).then(|| f64::from(size::COMB_CLIP) / scale);
+    let gap = f64::from(size::COMB_CLIP_GAP) / scale;
+    let cap = f64::from(size::COMB_CAP) / scale / 2.0;
+    let mut cut = 0;
+    for (s, section) in teeth.sections.iter().enumerate() {
+        let mut lines: Vec<[Vec2; 2]> = Vec::with_capacity(section.len());
+        let mut caps: Vec<[Vec2; 2]> = Vec::new();
+        let mut envelopes: Vec<Vec<[f64; 2]>> = vec![vec![]];
+        for t in section {
+            let length = factor * law.length(t.value, reference);
+            match clip {
+                Some(most) if length.abs() > most => {
+                    let sign = length.signum();
+                    lines.push([t.base, t.base + t.normal * (sign * (most - gap))]);
+                    let end = t.base + t.normal * (sign * most);
+                    let across = Vec2::new(-t.normal.y, t.normal.x) * cap;
+                    caps.push([end - across, end + across]);
+                    if envelopes.last().is_some_and(|e| !e.is_empty()) {
+                        envelopes.push(vec![]);
+                    }
+                    cut += 1;
+                }
+                _ => {
+                    let tip = t.base + t.normal * length;
+                    lines.push([t.base, tip]);
+                    if let Some(e) = envelopes.last_mut() {
+                        e.push(xy(&tip));
+                    }
+                }
+            }
+        }
+        c.segments(&lines, Stroke::new(Line::Thin.width(), p.tooth(s)));
+        c.segments(&caps, Stroke::new(Line::Medium.width(), p.section(s)));
+        for envelope in envelopes.iter().filter(|e| e.len() > 1) {
+            c.polyline(envelope.iter().copied(), Stroke::new(Line::Medium.width(), p.section(s)), Line::Medium);
+        }
+    }
+    cut
+}
+
+/// The deviation's whiskers, envelopes and tips; the misses in alert, a
+/// break mark on those cut short.
+fn paint_deviation(c: &Canvas, p: &Palette, d: &Deviation) {
+    let thin = Stroke::new(Line::Thin.width(), p.pencil);
+    for Strokes { teeth, envelopes } in &d.strokes {
+        c.segments(teeth, thin);
+        for env in envelopes {
+            c.polyline(env.iter().map(xy), thin, Line::Thin);
+        }
+    }
+    let tips = |side: usize, points: &[Vec2], grow: f32, color: Color32, pen: f32| {
+        if side == OUTSIDE {
+            c.markers(points.iter().map(xy), Marker::Circle, size::TIP_DOT + grow, color, Stroke::NONE);
+        } else {
+            c.markers(points.iter().map(xy), Marker::Circle, size::TIP_RING + grow, p.sheet, Stroke::new(pen, color));
+        }
+    };
+    for side in [INSIDE, OUTSIDE] {
+        tips(side, &d.dots[side], 0.0, p.pencil, Line::Thin.width());
+    }
+    for side in [INSIDE, OUTSIDE] {
+        c.segments(&d.beyond[side], Stroke::new(Line::Thick.width(), p.alert));
+    }
+    // A break: a gap in the whisker near its end, two slashes across it.
+    for [foot, tip] in &d.broken {
+        let (Some(a), Some(b)) = (c.screen(xy(foot)), c.screen(xy(tip))) else { continue };
+        let along = (b - a).normalized();
+        let across = EVec2::new(-along.y, along.x);
+        let gap = [b - along * 9.0, b - along * 3.0];
+        c.painter.line_segment(gap, Stroke::new(Line::Thick.width() + 2.0, p.sheet));
+        let slant = (across + along * 0.6).normalized() * (size::BREAK_SLASH / 2.0);
+        for at in [b - along * 7.5, b - along * 4.5] {
+            c.painter.line_segment([at - slant, at + slant], Stroke::new(Line::Medium.width(), p.alert));
+        }
+    }
+    for side in [INSIDE, OUTSIDE] {
+        let ends: Vec<Vec2> = d.beyond[side].iter().map(|w| w[1]).collect();
+        tips(side, &ends, 2.0, p.alert, Line::Medium.width());
+    }
+}
+
+/// The worst point's target: an 11-point ring with four 4-point ticks
+/// out from it, in pencil, or in alert beyond the tolerance.
+fn paint_target(painter: &egui::Painter, p: &Palette, at: Pos2, beyond: bool) {
+    let color = if beyond { p.alert } else { p.pencil };
+    let stroke = Stroke::new(Line::Medium.width(), color);
+    let r = size::WORST_RING / 2.0;
+    painter.circle_stroke(at, r - stroke.width / 2.0, stroke);
+    for d in [EVec2::X, -EVec2::X, EVec2::Y, -EVec2::Y] {
+        painter.line_segment([at + d * r, at + d * (r + size::WORST_TICK)], stroke);
+    }
+}
+
+/// A callout: Micro ink on a sheet halo beside `target`, on the side that
+/// keeps it inside `frame`, with a 1-point leader to the target's ring.
+/// Where it stands.
+fn callout(painter: &egui::Painter, p: &Palette, frame: Rect, target: Pos2, text: &str) -> Rect {
+    let galley = painter.layout_no_wrap(text.to_string(), egui::FontId::proportional(typeface::MICRO), p.ink);
+    let pad = EVec2::new(size::CONTROL_GAP, 2.0);
+    let box_size = galley.size() + 2.0 * pad;
+    let off = size::WORST_RING / 2.0 + size::WORST_TICK + size::LABEL_GAP;
+    let candidates = [EVec2::new(1.0, -1.0), EVec2::new(-1.0, -1.0), EVec2::new(1.0, 1.0), EVec2::new(-1.0, 1.0)];
+    let place = |d: EVec2| {
+        let corner = target + d * off;
+        let min = Pos2::new(if d.x > 0.0 { corner.x } else { corner.x - box_size.x }, if d.y > 0.0 { corner.y } else { corner.y - box_size.y });
+        (d, Rect::from_min_size(min, box_size))
+    };
+    let (d, rect) = candidates.into_iter().map(place).find(|(_, r)| frame.contains_rect(*r)).unwrap_or_else(|| place(candidates[0]));
+    let ring = target + d.normalized() * (size::WORST_RING / 2.0);
+    let near = Pos2::new(if d.x > 0.0 { rect.left() } else { rect.right() }, if d.y > 0.0 { rect.top() } else { rect.bottom() });
+    painter.line_segment([ring, near], Stroke::new(Line::Thin.width(), p.pencil));
+    painter.rect_filled(rect, 0.0, p.sheet);
+    painter.galley(rect.min + pad, galley, p.ink);
+    rect
+}
+
+/// The key: its lines in Micro pencil on a sheet halo, in the corner of
+/// the frame with the fewest marks under it (the top right first), never
+/// over the callout, nor over the autoscale icon while zoomed.
+#[allow(clippy::too_many_arguments)]
+fn paint_key(painter: &egui::Painter, p: &Palette, frame: Rect, lines: &[String], data: &[Pos2], curve: &[Vec<Pos2>], avoid: Option<Rect>, zoomed: bool) -> Rect {
+    let font = egui::FontId::proportional(typeface::MICRO);
+    let galleys: Vec<_> = lines.iter().map(|l| painter.layout_no_wrap(l.clone(), font.clone(), p.pencil)).collect();
+    let width = galleys.iter().map(|g| g.size().x).fold(0.0, f32::max);
+    let pad = EVec2::new(size::CONTROL_GAP, 2.0);
+    let size = EVec2::new(width, typeface::MICRO_LINE * lines.len() as f32) + 2.0 * pad;
+    let inset = frame.shrink(size::CONTROL_GAP);
+    let corners = [
+        Rect::from_min_size(Pos2::new(inset.right() - size.x, inset.top()), size),
+        Rect::from_min_size(inset.left_top(), size),
+        Rect::from_min_size(inset.right_bottom() - size, size),
+        Rect::from_min_size(Pos2::new(inset.left(), inset.bottom() - size.y), size),
+    ];
+    let marks = |r: &Rect| data.iter().chain(curve.iter().flatten().step_by(4)).filter(|q| r.contains(**q)).count();
+    let rect = corners
+        .iter()
+        .enumerate()
+        .filter(|(i, r)| avoid.is_none_or(|a| !a.intersects(**r)) && !(zoomed && *i == 3))
+        .min_by_key(|(i, r)| (marks(r), *i))
+        .map_or(corners[0], |(_, r)| *r);
+    painter.rect_filled(rect, 0.0, p.sheet);
+    for (k, galley) in galleys.into_iter().enumerate() {
+        // Right-aligned in a right corner, left-aligned in a left one.
+        let x = if rect.center().x > frame.center().x { rect.right() - pad.x - galley.size().x } else { rect.left() + pad.x };
+        painter.galley(Pos2::new(x, rect.top() + pad.y + k as f32 * typeface::MICRO_LINE), galley, p.pencil);
+    }
+    rect
+}
+
+/// A legend swatch: what a toggle of the legend strip draws, 16 x 12. On,
+/// in its colours; off, a grey outline.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Swatch {
+    Curve,
+    Polygon,
+    Knots,
+    Comb,
+    Points,
+    Deviation,
+}
+
+impl Swatch {
+    /// Paints the swatch centred at `center`.
+    pub fn paint(self, painter: &egui::Painter, p: &Palette, center: Pos2, on: bool) {
+        let [w, h] = size::SWATCH;
+        let r = Rect::from_center_size(center, EVec2::new(w, h));
+        let grey = p.edge;
+        let pick = |c: Color32| if on { c } else { grey };
+        let at = |x: f32, y: f32| Pos2::new(r.left() + x, r.top() + y);
+        let arc = |lift: f32| (0..=12).map(|i| {
+            let t = i as f32 / 12.0;
+            at(1.0 + 14.0 * t, h - 2.0 - lift * (std::f32::consts::PI * t).sin())
+        }).collect::<Vec<_>>();
+        let thin = Line::Thin.width();
+        match self {
+            Swatch::Curve => {
+                painter.add(egui::Shape::line(arc(7.0), Stroke::new(Line::Thick.width(), pick(p.ink))));
+            }
+            Swatch::Polygon => {
+                let (a, b) = (at(3.0, 9.0), at(13.0, 3.0));
+                Line::Dashed.draw(painter, &[a, b], Stroke::new(thin, pick(p.edge)), 0.0);
+                for q in [a, b] {
+                    painter.rect(Rect::from_center_size(q, EVec2::splat(4.0)), 0.0, p.frame, Stroke::new(thin, pick(p.pencil)), egui::StrokeKind::Middle);
+                }
+            }
+            Swatch::Knots => {
+                painter.line_segment([at(0.0, 6.0), at(16.0, 6.0)], Stroke::new(thin, pick(p.ink)));
+                for x in [5.0, 11.0] {
+                    painter.line_segment([at(x, 2.5), at(x, 9.5)], Stroke::new(Line::Medium.width(), pick(p.pencil)));
+                }
+            }
+            Swatch::Comb => {
+                painter.line_segment([at(0.0, h - 1.0), at(16.0, h - 1.0)], Stroke::new(thin, pick(p.ink)));
+                let tips: Vec<Pos2> = (0..5).map(|i| at(1.5 + 3.25 * i as f32, h - 1.0 - (10.0 - 2.0 * i as f32))).collect();
+                for (i, tip) in tips.iter().enumerate() {
+                    let side = usize::from(i >= 3);
+                    painter.line_segment([Pos2::new(tip.x, r.bottom() - 1.0), *tip], Stroke::new(thin, pick(p.tooth(side))));
+                }
+                painter.add(egui::Shape::line(tips[..3].to_vec(), Stroke::new(Line::Medium.width(), pick(p.section(0)))));
+                painter.add(egui::Shape::line(tips[2..].to_vec(), Stroke::new(Line::Medium.width(), pick(p.section(1)))));
+            }
+            Swatch::Points => {
+                if on {
+                    painter.circle_filled(at(4.5, 6.0), size::EXTREMUM_DOT / 2.0, p.section(0));
+                } else {
+                    painter.circle_stroke(at(4.5, 6.0), size::EXTREMUM_DOT / 2.0 - thin / 2.0, Stroke::new(thin, grey));
+                }
+                painter.circle_stroke(at(11.5, 6.0), size::INFLECTION_RING / 2.0 - 0.75, Stroke::new(Line::Medium.width(), pick(p.section(1))));
+            }
+            Swatch::Deviation => {
+                let base = arc(2.0);
+                painter.add(egui::Shape::line(base.clone(), Stroke::new(Line::Medium.width(), pick(p.ink))));
+                for (k, (x, length)) in [(3.0f32, 4.0f32), (8.0, 6.0), (13.0, 9.0)].into_iter().enumerate() {
+                    let foot = base[((x - 1.0) / 14.0 * 12.0).round() as usize];
+                    let tip = Pos2::new(foot.x, foot.y - length);
+                    let last = k == 2;
+                    let color = pick(if last { p.alert } else { p.pencil });
+                    painter.line_segment([foot, tip], Stroke::new(if last { Line::Thick.width() } else { thin }, color));
+                    if k == 1 && on {
+                        painter.circle(tip, size::TIP_RING / 2.0 - thin / 2.0, p.frame, Stroke::new(thin, color));
+                    } else if on {
+                        painter.circle_filled(tip, size::TIP_DOT / 2.0 + if last { 0.5 } else { 0.0 }, color);
+                    } else {
+                        painter.circle_stroke(tip, size::TIP_DOT / 2.0, Stroke::new(thin, color));
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// `text` in the middle of `rect`, wrapped `margin` inside it, every line
@@ -1064,7 +1838,7 @@ impl LossPlot {
         let x_label = if self.x_axis == 0 { "Iterations" } else { "Time (s)" };
         let pad = marker_pad(size::RUN_DOT, 0.0);
         let axes =
-            Axes { x_label, y_label: "RMS error", log_x, log_y, x_ticks: None, whole_x: false, y_ticks: None, whole_y: false, equal_aspect: false, marker_pad: pad };
+            Axes { x_label, y_label: "RMS error", log_x, log_y, x_ticks: None, whole_x: false, y_ticks: None, whole_y: false, equal_aspect: false, marker_pad: pad, profile: false };
         show_plot(ui, p, "loss_plot", &mut self.view, &axes, motion_ms, |c| {
             c.markers(points.iter().copied(), Marker::Circle, size::RUN_DOT, p.pencil, Stroke::NONE);
         });
@@ -1128,6 +1902,7 @@ impl ComparisonPlot {
             // Room for the run marker around every point, so moving the
             // marker never rescales the plot.
             marker_pad: marker_pad(size::MARKED_RING, 2.0),
+            profile: false,
         };
         let (points, marked, connected, tolerance) = (&self.points, &self.marked, self.connected, self.tolerance);
         let mut screen: Vec<(usize, Pos2)> = Vec::new();
@@ -1190,6 +1965,7 @@ pub fn shape_plot(ui: &mut Ui, p: &Palette, shape: &spline_fitter::bspline_varpr
         whole_y: false,
         equal_aspect: false,
         marker_pad: marker_pad(7.0, 2.0),
+        profile: false,
     };
     show_plot(ui, p, "shape_plot", view, &axes, 0, |c| {
         c.polyline(thickness.iter().copied(), Stroke::new(Line::Medium.width(), p.pencil), Line::Medium);

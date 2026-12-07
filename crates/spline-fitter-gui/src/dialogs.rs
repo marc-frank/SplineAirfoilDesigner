@@ -11,7 +11,7 @@ use crate::app::{App, DEFAULT_SCROLL_MS, DEFAULT_ZOOM_MS};
 use crate::overlays::QUANTITIES;
 use crate::plots::View;
 use crate::store::Store;
-use crate::theme::{size, typeface, Glyph, Palette, ThemeMode};
+use crate::theme::{size, typeface, Palette, ThemeMode};
 use crate::widgets::{self, form_row, muted, Field, IntOptions};
 
 /// Motion durations: steps of 25, 0 shown as Off.
@@ -965,6 +965,7 @@ fn read_report_content(ui: &mut Ui, p: &Palette, report: &mut ReadReport, motion
         whole_y: false,
         equal_aspect: true,
         marker_pad: crate::plots::marker_pad(size::MARKED_RING, 1.5),
+        profile: false,
     };
     let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), PREVIEW_HEIGHT), egui::Sense::hover());
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
@@ -985,12 +986,15 @@ fn read_report_content(ui: &mut Ui, p: &Palette, report: &mut ReadReport, motion
     );
 }
 
-/// The texts of a toggle with settings.
+/// The texts of a toggle with settings, and how it shows in the legend
+/// strip: its swatch, and its name where every name fits.
 struct SplitToggle<'a> {
     text: &'a str,
     tooltip: &'a str,
     arrow_tooltip: &'a str,
     id: &'a str,
+    swatch: crate::plots::Swatch,
+    show_name: bool,
 }
 
 /// Whether the settings drop-down of a toggle (`id`) is open.
@@ -998,8 +1002,8 @@ pub fn settings_open(ctx: &egui::Context, id: &str) -> bool {
     ctx.data(|d| d.get_temp::<bool>(egui::Id::unique(id))).unwrap_or(false)
 }
 
-/// A toggle with a drop-down of settings beside it; returns whether it was
-/// toggled and whether a setting changed.
+/// A toggle of the legend strip with a popover of settings beside it;
+/// returns whether it was toggled and whether a setting changed.
 fn split_toggle(
     ui: &mut Ui,
     p: &crate::theme::Palette,
@@ -1007,46 +1011,26 @@ fn split_toggle(
     on: &mut bool,
     content: impl FnOnce(&mut Ui) -> bool,
 ) -> (bool, bool) {
-    let SplitToggle { text, tooltip: tip, arrow_tooltip: arrow_tip, id } = toggle;
+    let SplitToggle { text, tooltip: tip, arrow_tooltip: arrow_tip, id, swatch, show_name } = toggle;
     let mut toggled = false;
     let mut changed = false;
     ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 0.0;
+        // The toggle and its arrow, a point apart.
+        ui.spacing_mut().item_spacing.x = 1.0;
         let left = egui::CornerRadius { nw: size::CONTROL_RADIUS, sw: size::CONTROL_RADIUS, ne: 0, se: 0 };
-        ui.spacing_mut().button_padding.x = 0.0;
-        let width = widgets::push_button_width(ui, text);
-        let r = ui
-            .add(egui::Button::new(text).selected(*on).corner_radius(left).min_size(egui::vec2(width, size::CONTROL_HEIGHT)))
-            .on_hover_text(tip);
-        if *on {
-            widgets::outline_checked(ui, p, &r, left);
-        }
+        let r = widgets::legend_toggle(ui, p, text, show_name, *on, tip, left, |painter, centre, lit| swatch.paint(painter, p, centre, lit));
         if r.clicked() {
             *on = !*on;
             toggled = true;
         }
         let right = egui::CornerRadius { nw: 0, sw: 0, ne: size::CONTROL_RADIUS, se: size::CONTROL_RADIUS };
-        ui.spacing_mut().button_padding.x = 0.0;
-        // The drop-down stays open while the rest of the window is used; its
-        // arrow (checked while it is open) or Escape closes it. Whether it
-        // is open is kept here, not as egui's one open popup: a combo box
-        // inside it opens a list, which would take that place and close it.
+        // The popover stays open while the rest of the window is used; its
+        // arrow or Escape closes it. Whether it is open is kept here, not
+        // as egui's one open popup: a combo box inside it opens a list,
+        // which would take that place and close it.
         let popup_id = egui::Id::unique(id);
         let mut open = settings_open(ui.ctx(), id);
-        let arrow = ui
-            .add(
-                egui::Button::new("")
-                    .selected(open)
-                    .corner_radius(right)
-                    .min_size(egui::vec2(size::SPLIT_ARROW, size::CONTROL_HEIGHT)),
-            )
-            .on_hover_text(arrow_tip);
-        // Without a text: named for assistive tools by what it opens.
-        arrow.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, arrow_tip));
-        if open {
-            widgets::outline_checked(ui, p, &arrow, right);
-        }
-        Glyph::ChevronDown.paint(ui.painter(), arrow.rect.center(), size::GLYPH, if open { p.ink } else { p.pencil });
+        let arrow = widgets::legend_arrow(ui, p, *on, open, arrow_tip, right);
         if arrow.clicked() {
             open = !open;
         }
@@ -1072,7 +1056,7 @@ pub const COMB_TOGGLE: &str = "Curvature comb";
 pub const DEVIATION_TOGGLE: &str = "Deviation";
 
 /// The Curve toggle and its sampling density.
-pub fn curve_toggle(app: &mut App, ui: &mut Ui) {
+pub fn curve_toggle(app: &mut App, ui: &mut Ui, show_name: bool) {
     use crate::plots::CURVE_DENSITIES;
     let p = app.palette.clone();
     let plot = &mut app.main_plot;
@@ -1082,6 +1066,8 @@ pub fn curve_toggle(app: &mut App, ui: &mut Ui) {
         tooltip: "Display the fitted curve.\nUse the arrow for its sampling density.",
         arrow_tooltip: "Curve settings",
         id: "curve_settings",
+        swatch: crate::plots::Swatch::Curve,
+        show_name,
     };
     let (toggled, changed) = split_toggle(ui, &p, toggle, &mut plot.show_curve, |ui| {
         let mut changed = false;
@@ -1112,6 +1098,11 @@ pub fn curve_toggle(app: &mut App, ui: &mut Ui) {
     }
 }
 
+/// A popover's controls are all this wide: the widest of its fields.
+fn popover_width(ui: &Ui) -> f32 {
+    widgets::spin_width(ui, &["1000.0000", "1e+09"]).max(widgets::combo_width(ui, &QUANTITIES))
+}
+
 /// The most points a side a NACA airfoil is made with: as many as the
 /// points a fitted airfoil is saved with at most. Without an end, a slip of
 /// the hand asked for more points than the memory holds, which ends the app.
@@ -1122,46 +1113,62 @@ pub const NACA_POINTS: usize = 100_000;
 pub const COMB_HEIGHTS: (f64, f64) = (0.0, 1000.0);
 pub const COMB_DENSITIES: (usize, usize) = (5, 2000);
 
-/// The Curvature comb toggle and its settings.
-pub fn comb_toggle(app: &mut App, ui: &mut Ui) {
+/// The Curvature comb toggle and its settings: the quantity, the law
+/// (compressed or linear), the scale (automatic, or fixed in chords where
+/// the quantity is 1) and the density.
+pub fn comb_toggle(app: &mut App, ui: &mut Ui, show_name: bool) {
+    use crate::plots::CombLaw;
     let p = app.palette.clone();
     let plot = &mut app.main_plot;
     let mut settings = plot.comb;
     let toggle = SplitToggle {
         text: COMB_TOGGLE,
-        tooltip: "Display curvature as perpendicular lines from the curve,\nblue and pink on alternate spline sections.\nUse the arrow for quantity, scale and density.",
+        tooltip: "Display the curvature as teeth along the curve's normal,\nin the side colours on alternate sections.\nUse the arrow for its quantity, law, scale and density.",
         arrow_tooltip: "Curvature comb settings",
         id: "comb_settings",
+        swatch: crate::plots::Swatch::Comb,
+        show_name,
     };
     let (toggled, changed) = split_toggle(ui, &p, toggle, &mut plot.comb_on, |ui| {
         let mut changed = false;
+        let width = popover_width(ui);
         form_row(ui, &p, "Quantity", true, "", |ui| {
-            changed |= widgets::named_combo(ui, &p, "comb_quantity", "Quantity", &mut settings.quantity, &QUANTITIES, 0.0, "")
+            changed |= widgets::named_combo(ui, &p, "comb_quantity", "Quantity", &mut settings.quantity, &QUANTITIES, width, "")
+        });
+        form_row(ui, &p, "Law", true, "", |ui| {
+            let laws = [
+                (CombLaw::Compressed, "Compressed", "Large values grow as their logarithm, as in the trace:\nthe nose stays in view"),
+                (CombLaw::Linear, "Linear", "Every tooth in proportion to the quantity"),
+            ];
+            changed |= widgets::segmented(ui, &p, &mut settings.law, &laws, width);
         });
         form_row(ui, &p, "Scale", true, "", |ui| {
+            let scales = [
+                (true, "Auto", "The median tooth is 8 points long at any zoom"),
+                (false, "Fixed", "A tooth is the fixed size below, in chords,\nwhere the quantity is 1"),
+            ];
+            changed |= widgets::segmented(ui, &p, &mut settings.auto, &scales, width);
+        });
+        form_row(ui, &p, "Fixed scale", !settings.auto, "", |ui| {
             let mut h = settings.height;
             let fmt = |v: f64| spline_fitter::formatting::number(v, ".4f");
             let parse = |t: &str| widgets::parse_scientific(t);
             let step = |v: f64, k: i32| v + 0.01 * k as f64;
             let f = widgets::NumberFormat { format: &fmt, parse: &parse, step: &step };
-            changed |= widgets::number_field(ui, &p, "comb_height", &mut h, COMB_HEIGHTS, Field::new(widgets::spin_width(ui, &[&fmt(0.0), &fmt(1000.0)]), "Length of a tooth, in chords, where the quantity is 1 on the airfoil\nscaled to a unit chord. The comb looks the same at any size of the data."), &f);
+            let tip = "Length of a tooth, in chords, where the quantity is 1 on the airfoil\nscaled to a unit chord. The comb looks the same at any size of the data.";
+            ui.add_enabled_ui(!settings.auto, |ui| {
+                changed |= widgets::number_field(ui, &p, "comb_height", &mut h, COMB_HEIGHTS, Field::new(width, tip), &f);
+            });
             settings.height = h;
         });
         form_row(ui, &p, "Density", true, "", |ui| {
-            changed |= widgets::int_field(
-                ui,
-                &p,
-                "comb_density",
-                &mut settings.density,
-                COMB_DENSITIES,
-                Field::new(widgets::spin_width(ui, &["5", "2000"]), ""),
-                IntOptions::default(),
-            )
+            changed |= widgets::int_field(ui, &p, "comb_density", &mut settings.density, COMB_DENSITIES, Field::new(width, "Teeth in each section"), IntOptions::default())
         });
         changed
     });
+    let measured = (plot.comb.quantity, plot.comb.density) != (settings.quantity, settings.density);
     plot.comb = settings;
-    if toggled || (changed && plot.comb_on) {
+    if toggled || (changed && plot.comb_on && measured) {
         plot.refresh_comb();
     }
 }
@@ -1187,47 +1194,53 @@ pub fn step_1_2_5(v: f64, k: i32) -> f64 {
     ladder(if k < 0 && !on_rung { i + k + 1 } else { i + k })
 }
 
-/// The Deviation toggle and its scale.
-pub fn deviation_toggle(app: &mut App, ui: &mut Ui) {
+/// The Deviation toggle and its scale: automatic (a deviation as large as
+/// the reference is 14 points long) or fixed (so many times its size).
+pub fn deviation_toggle(app: &mut App, ui: &mut Ui, show_name: bool) {
     let p = app.palette.clone();
     let plot = &mut app.main_plot;
     let mut scale = plot.deviation_scale;
+    let mut auto = plot.deviation_auto;
     let toggle = SplitToggle {
         text: DEVIATION_TOGGLE,
-        tooltip: "Display the distance of every data point from the curve, drawn
-outward: rose for a point outside the curve, sky blue for one inside.
-The dashed line is the tolerance. Use the arrow for the scale.",
+        tooltip: "Display each data point's distance from the curve, drawn outward:\na dot for a point outside the curve, a ring for one inside,\nin alert beyond the tolerance. The phantom line is the tolerance.\nUse the arrow for the scale.",
         arrow_tooltip: "Deviation settings",
         id: "deviation_settings",
+        swatch: crate::plots::Swatch::Deviation,
+        show_name,
     };
-    let (toggled, changed) = split_toggle(ui, &p, toggle, &mut plot.deviation_on, |ui| {
+    let (toggled, _) = split_toggle(ui, &p, toggle, &mut plot.deviation_on, |ui| {
         let mut changed = false;
+        let width = popover_width(ui);
         form_row(ui, &p, "Scale", true, "", |ui| {
+            let scales = [
+                (true, "Auto", "A deviation as large as the tolerance (else the largest)\nis 14 points long at any zoom"),
+                (false, "Fixed", "So many times its size as the field below says"),
+            ];
+            changed |= widgets::segmented(ui, &p, &mut auto, &scales, width);
+        });
+        form_row(ui, &p, "Fixed scale", !auto, "", |ui| {
             let fmt = |v: f64| spline_fitter::formatting::number(v, "g");
             let parse = |t: &str| widgets::parse_scientific(t);
             let step = |v: f64, k: i32| step_1_2_5(v, k);
             let f = widgets::NumberFormat { format: &fmt, parse: &parse, step: &step };
-            changed |= widgets::number_field(
-                ui,
-                &p,
-                "deviation_scale",
-                &mut scale,
-                DEVIATION_SCALES,
-                Field::new(
-                    widgets::spin_width(ui, &[&fmt(0.001), &fmt(1e9)]),
-                    "How many times the real distance the deviations and the
-tolerance line are drawn: 1 is true to size.",
-                ),
-                &f,
-            );
+            ui.add_enabled_ui(!auto, |ui| {
+                changed |= widgets::number_field(
+                    ui,
+                    &p,
+                    "deviation_scale",
+                    &mut scale,
+                    DEVIATION_SCALES,
+                    Field::new(width, "How many times the real distance the deviations and the\ntolerance line are drawn: 1 is true to size."),
+                    &f,
+                );
+            });
         });
         changed
     });
     plot.deviation_scale = scale;
-    if changed {
-        plot.refresh_tolerance_line();
-    }
-    if toggled || changed {
+    plot.deviation_auto = auto;
+    if toggled {
         plot.refresh_deviation();
     }
 }

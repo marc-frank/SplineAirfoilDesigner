@@ -328,7 +328,7 @@ impl App {
 
     /// The run the report is of: the shown run, or a search's as a run of
     /// its own when its row is the one selected.
-    fn reported_run(&self) -> Option<(Option<u32>, Run)> {
+    pub(crate) fn reported_run(&self) -> Option<(Option<u32>, Run)> {
         let mut selected = self.projects.selected.iter();
         if let (Some(Row::Search(s)), None) = (selected.next(), selected.next()) {
             let search = self.projects.search(*s)?;
@@ -340,7 +340,7 @@ impl App {
 
     /// The tolerance the shown fit is measured against, with what it
     /// limits: its own, or its search's.
-    fn tolerance_of(&self, report: &Report, run: Option<&Run>) -> Option<(f64, ToleranceMetric)> {
+    pub(crate) fn tolerance_of(&self, report: &Report, run: Option<&Run>) -> Option<(f64, ToleranceMetric)> {
         if let Some(t) = report.tolerance.filter(|t| *t > 0.0) {
             return Some((t, report.tolerance_metric));
         }
@@ -358,7 +358,7 @@ impl App {
 
     /// Where junction `k` of the shown fit is ("at the nose", "at x 0.300,
     /// upper side"), when the airfoil on screen is cut as the fit is.
-    fn junction_place(&self, sections: usize, k: usize) -> Option<String> {
+    pub(crate) fn junction_place(&self, sections: usize, k: usize) -> Option<String> {
         let airfoil = self.airfoil.as_ref()?;
         if airfoil.num_sections() != sections {
             return None;

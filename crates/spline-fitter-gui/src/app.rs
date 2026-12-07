@@ -254,9 +254,12 @@ impl App {
             extrema: m.show_extrema,
             comb: m.comb_on,
             comb_quantity: m.comb.quantity,
+            comb_linear: m.comb.law == crate::plots::CombLaw::Linear,
+            comb_auto: m.comb.auto,
             comb_height: m.comb.height,
             comb_density: m.comb.density,
             deviation: m.deviation_on,
+            deviation_auto: m.deviation_auto,
             deviation_scale: m.deviation_scale,
             live: self.live_mode as usize,
             loss_x: self.loss.x_axis,
@@ -281,10 +284,13 @@ impl App {
         m.comb.quantity = (s.int("display/comb_quantity", d.comb_quantity as i64).max(0) as usize).min(crate::overlays::QUANTITIES.len() - 1);
         // As their fields take them (dialogs::comb_toggle).
         let (heights, densities) = (crate::dialogs::COMB_HEIGHTS, crate::dialogs::COMB_DENSITIES);
+        m.comb.law = if s.bool("display/comb_linear", d.comb_linear) { crate::plots::CombLaw::Linear } else { crate::plots::CombLaw::Compressed };
+        m.comb.auto = s.bool("display/comb_auto", d.comb_auto);
         let height = s.float("display/comb_height", d.comb_height);
         m.comb.height = if height.is_finite() { height.clamp(heights.0, heights.1) } else { d.comb_height };
         m.comb.density = s.int("display/comb_density", d.comb_density as i64).clamp(densities.0 as i64, densities.1 as i64) as usize;
         m.deviation_on = s.bool("display/deviation", d.deviation);
+        m.deviation_auto = s.bool("display/deviation_auto", d.deviation_auto);
         m.deviation_scale = s.float("display/deviation_scale", d.deviation_scale);
         if !(m.deviation_scale.is_finite() && m.deviation_scale > 0.0) {
             m.deviation_scale = d.deviation_scale;
@@ -321,9 +327,12 @@ impl App {
         s.set_bool("display/extrema", d.extrema);
         s.set_bool("display/comb", d.comb);
         s.set_int("display/comb_quantity", d.comb_quantity as i64);
+        s.set_bool("display/comb_linear", d.comb_linear);
+        s.set_bool("display/comb_auto", d.comb_auto);
         s.set_float("display/comb_height", d.comb_height);
         s.set_int("display/comb_density", d.comb_density as i64);
         s.set_bool("display/deviation", d.deviation);
+        s.set_bool("display/deviation_auto", d.deviation_auto);
         s.set_float("display/deviation_scale", d.deviation_scale);
         s.set_int("display/live", d.live as i64);
         s.set_int("display/loss_x", d.loss_x as i64);
@@ -503,6 +512,13 @@ impl App {
         }
         if pressed(ctrl(Key::R)) {
             self.on_report();
+        }
+        // F6 gives the profile the keys: arrows pan, + and - zoom, 0
+        // autoscales.
+        if let Some(id) = self.main_plot.drawn.id.filter(|_| self.main_plot.has_data()) {
+            if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F6)) {
+                ctx.memory_mut(|m| m.request_focus(id));
+            }
         }
         // Ctrl+Enter fits, also from a settings field: the field gives up
         // the focus, so its text is committed when the sidebar is drawn,
@@ -916,9 +932,12 @@ struct Display {
     extrema: bool,
     comb: bool,
     comb_quantity: usize,
+    comb_linear: bool,
+    comb_auto: bool,
     comb_height: f64,
     comb_density: usize,
     deviation: bool,
+    deviation_auto: bool,
     deviation_scale: f64,
     live: usize,
     loss_x: usize,

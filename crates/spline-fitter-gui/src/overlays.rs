@@ -19,10 +19,6 @@ pub struct Strokes {
     pub envelopes: Vec<Vec<Vec2>>,
 }
 
-/// An overlay drawn in the comb colours: index 0 for the first, third, ...
-/// section, 1 for the others.
-pub type ParityStrokes = [Strokes; 2];
-
 /// Comb quantities.
 pub const QUANTITIES: [&str; 4] = ["Curvature (κ)", "Gradient (dκ/ds)", "Acceleration (d²κ/ds²)", "Jerk (d³κ/ds³)"];
 
@@ -161,32 +157,107 @@ fn chord_of_curves(curves: &[BSpline]) -> f64 {
     }
 }
 
-/// The curvature comb: per section, teeth along the right normal whose
-/// length is `height` chords where the quantity, on the airfoil scaled to a
-/// unit chord, is 1.
-pub fn comb(curves: &[BSpline], quantity: usize, height: f64, density: usize) -> ParityStrokes {
+/// How the comb's teeth grow with the quantity.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CombLaw {
+    /// As the trace draws it: `r asinh(v / r)` of the reference `r`, true
+    /// to the quantity where it is small and growing as its logarithm where
+    /// it is large, so the nose stays in view.
+    Compressed,
+    /// In proportion to the quantity: today's comb.
+    Linear,
+}
+
+impl CombLaw {
+    /// A tooth's length for `value` of a comb whose reference is
+    /// `reference`, in the units of the value; it keeps the value's sign.
+    pub fn length(self, value: f64, reference: f64) -> f64 {
+        match self {
+            CombLaw::Compressed if reference > 0.0 => reference * (value / reference).asinh(),
+            _ => value,
+        }
+    }
+}
+
+/// One tooth of the comb: where it stands on the curve, the curve's right
+/// normal there, and the quantity there on the airfoil scaled to a unit
+/// chord.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Tooth {
+    pub base: Vec2,
+    pub normal: Vec2,
+    pub value: f64,
+}
+
+/// The comb of a chain of curves before it is scaled: the teeth of each
+/// section, the chord, and the reference: the median size of the quantity
+/// over points spread evenly along the whole outline.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct CombTeeth {
+    pub sections: Vec<Vec<Tooth>>,
+    pub chord: f64,
+    pub reference: f64,
+}
+
+/// Points along the outline the comb's reference is measured at.
+const REFERENCE_SAMPLES: usize = 800;
+
+/// The length of a curve, measured along 400 chords.
+fn arc_length(curve: &BSpline) -> f64 {
+    let points = curve.points(&linspace(0.0, 1.0, 400));
+    points.windows(2).map(|w| (w[1] - w[0]).norm()).sum()
+}
+
+/// The curvature comb's teeth: per section, `density` teeth along the
+/// right normal, spaced as [`comb_parameters`] spaces them, with the
+/// quantity of the airfoil scaled to a unit chord (the comb looks the same
+/// at any size of the data).
+pub fn comb_teeth(curves: &[BSpline], quantity: usize, density: usize) -> CombTeeth {
     let density = density.max(5);
     let chord = chord_of_curves(curves);
-    let mut strokes = ParityStrokes::default();
-    for (i, curve) in curves.iter().enumerate() {
-        let t = comb_parameters(curve, density);
-        let values = comb_values(curve, &t, quantity);
-        let scale = height * chord.powi(quantity as i32 + 2);
-        let teeth: Vec<[Vec2; 2]> = t
-            .iter()
-            .zip(&values)
-            .map(|(&u, &v)| {
-                let d = curve.derivatives(u, 1);
-                let speed = d[1].norm();
-                let normal = if speed > 1e-12 { Vec2::new(d[1].y, -d[1].x) / speed } else { Vec2::zeros() };
-                [d[0], d[0] + normal * (v * scale)]
-            })
-            .collect();
-        let target = &mut strokes[i % 2];
-        target.envelopes.push(teeth.iter().map(|t| t[1]).collect());
-        target.teeth.extend(teeth);
+    let unit = chord.powi(quantity as i32 + 1);
+    let sections = curves
+        .iter()
+        .map(|curve| {
+            let t = comb_parameters(curve, density);
+            let values = comb_values(curve, &t, quantity);
+            t.iter()
+                .zip(&values)
+                .map(|(&u, &v)| {
+                    let d = curve.derivatives(u, 1);
+                    let speed = d[1].norm();
+                    let normal = if speed > 1e-12 { Vec2::new(d[1].y, -d[1].x) / speed } else { Vec2::zeros() };
+                    Tooth { base: d[0], normal, value: if v.is_finite() { v * unit } else { 0.0 } }
+                })
+                .collect()
+        })
+        .collect();
+    // The reference: the median over points even in arc length along the
+    // whole outline, so a short section counts for as little as it is long.
+    let lengths: Vec<f64> = curves.iter().map(arc_length).collect();
+    let total: f64 = lengths.iter().sum();
+    let mut sizes: Vec<f64> = Vec::new();
+    for (curve, length) in curves.iter().zip(&lengths) {
+        let n = if total > 0.0 { ((REFERENCE_SAMPLES as f64 * length / total).round() as usize).max(5) } else { 5 };
+        let t = arc_parameters(curve, n);
+        sizes.extend(comb_values(curve, &t, quantity).into_iter().map(|v| (v * unit).abs()).filter(|v| v.is_finite()));
     }
-    strokes
+    sizes.sort_by(f64::total_cmp);
+    let reference = sizes.get(sizes.len() / 2).copied().unwrap_or(0.0);
+    CombTeeth { sections, chord, reference }
+}
+
+/// Parameters of `n` points evenly spaced along the arc of a curve.
+fn arc_parameters(curve: &BSpline, n: usize) -> Vec<f64> {
+    let t = fine_grid(n);
+    let speed: Vec<f64> = t.iter().map(|&u| curve.derivative(u, 1).norm()).collect();
+    let s = cumulative_trapezoid(&speed, &t);
+    let last = s[s.len() - 1];
+    if last <= 0.0 {
+        return linspace(0.0, 1.0, n);
+    }
+    let measure: Vec<f64> = s.iter().map(|v| v / last).collect();
+    linspace(0.0, 1.0, n).into_iter().map(|v| interp(v, &measure, &t)).collect()
 }
 
 /// Index of the points inside the curve in [`Deviation`]'s strokes and dots.
@@ -204,11 +275,13 @@ pub struct Deviation {
     /// The whiskers of the points beyond the tolerance (among the strokes
     /// too), by side: misses, drawn in alert.
     pub beyond: [Vec<[Vec2; 2]>; 2],
+    /// Those of them cut at the cap: the break mark goes on them.
+    pub broken: Vec<[Vec2; 2]>,
 }
 
 /// +1 when the points run counterclockwise (the right-hand normal points
 /// out of the shape they enclose), else -1.
-fn orientation(coords: &[Vec2]) -> f64 {
+pub fn orientation(coords: &[Vec2]) -> f64 {
     let n = coords.len();
     let area: f64 = (0..n).map(|i| coords[i].x * coords[(i + 1) % n].y - coords[(i + 1) % n].x * coords[i].y).sum();
     if area < 0.0 {
@@ -222,8 +295,9 @@ fn orientation(coords: &[Vec2]) -> f64 {
 /// sign: a whisker of length `scale · |distance|` along the outward normal,
 /// by its side (inside or outside the curve); at scale 1 every length is
 /// the real distance. With a `limit` (the tolerance, a real distance) the
-/// points farther from the curve are also listed as beyond it.
-pub fn deviation(coords: &[Vec2], feet: &FootPoints, scale: f64, limit: Option<f64>) -> Option<Deviation> {
+/// points farther from the curve are also listed as beyond it, and their
+/// whiskers longer than `cap` (drawn length) are cut there.
+pub fn deviation(coords: &[Vec2], feet: &FootPoints, scale: f64, limit: Option<f64>, cap: f64) -> Option<Deviation> {
     let positive = |v: f64| v.is_finite() && v > 0.0;
     if coords.len() < 2 || !positive(scale) {
         return None;
@@ -233,15 +307,23 @@ pub fn deviation(coords: &[Vec2], feet: &FootPoints, scale: f64, limit: Option<f
     let outward: Vec<f64> = feet.distance.iter().map(|d| d * out_sign).collect();
     let side = |v: f64| if v > 0.0 { OUTSIDE } else { INSIDE };
     let normal = |i: usize| feet.normal[i] * out_sign;
-    let tips: Vec<Vec2> = (0..coords.len()).map(|i| feet.foot[i] + normal(i) * (scale * outward[i].abs())).collect();
+    let beyond = |i: usize| limit.is_some_and(|l| outward[i].abs() > l);
+    let reach = |i: usize| {
+        let length = scale * outward[i].abs();
+        if beyond(i) { length.min(cap) } else { length }
+    };
+    let tips: Vec<Vec2> = (0..coords.len()).map(|i| feet.foot[i] + normal(i) * reach(i)).collect();
     let mut out = Deviation::default();
     let mut run = vec![tips[0]];
     for i in 0..coords.len() {
         let s = side(outward[i]);
         out.strokes[s].teeth.push([feet.foot[i], tips[i]]);
         out.dots[s].push(tips[i]);
-        if limit.is_some_and(|l| outward[i].abs() > l) {
+        if beyond(i) {
             out.beyond[s].push([feet.foot[i], tips[i]]);
+            if scale * outward[i].abs() > cap {
+                out.broken.push([feet.foot[i], tips[i]]);
+            }
         }
         let next = i + 1;
         if next == coords.len() {
@@ -299,12 +381,39 @@ mod tests {
     #[test]
     fn comb_teeth_point_inward_on_a_counterclockwise_arc() {
         let c = arc();
-        let strokes = comb(&[c], 0, 0.05, 20);
-        assert_eq!(strokes[0].teeth.len(), 20);
-        assert!(strokes[1].teeth.is_empty());
-        let [base, tip] = strokes[0].teeth[10];
+        let comb = comb_teeth(&[c], 0, 20);
+        assert_eq!((comb.sections.len(), comb.sections[0].len()), (1, 20));
+        let tooth = comb.sections[0][10];
+        let tip = tooth.base + tooth.normal * (0.05 * tooth.value);
         // Positive curvature (counterclockwise) along the right normal: outward.
-        assert!(tip.norm() > base.norm());
+        assert!(tip.norm() > tooth.base.norm());
+        // The arc is near a unit circle: its curvature, and the reference, near 1.
+        assert!((comb.reference - 1.0).abs() < 0.1, "{}", comb.reference);
+    }
+
+    /// The compressed law keeps a small value and its sign, and grows as
+    /// the logarithm of a large one.
+    #[test]
+    fn the_compressed_law_keeps_small_values() {
+        let law = CombLaw::Compressed;
+        assert!((law.length(0.01, 1.0) - 0.01).abs() < 1e-6);
+        assert!((law.length(-0.01, 1.0) + 0.01).abs() < 1e-6);
+        assert!(law.length(100.0, 1.0) < 6.0);
+        assert_eq!(CombLaw::Linear.length(100.0, 1.0), 100.0);
+    }
+
+    /// A whisker beyond the tolerance longer than the cap is cut there and
+    /// marked broken; one within it never is.
+    #[test]
+    fn long_misses_are_cut_at_the_cap() {
+        let c = arc();
+        let (coords, mut feet) = off_arc(&c, 1e-3);
+        feet.distance[0] = 1e-2;
+        let d = deviation(&coords, &feet, 1.0, Some(5e-3), 4e-3).unwrap();
+        assert_eq!(d.broken.len(), 1);
+        assert!((longest_whisker(&d) - 4e-3).abs() < 1e-12);
+        let d = deviation(&coords, &feet, 10.0, Some(5e-2), 4e-3).unwrap();
+        assert!(d.broken.is_empty() && (longest_whisker(&d) - 0.1).abs() < 1e-12);
     }
 
     #[test]
@@ -348,10 +457,10 @@ mod tests {
             };
         }
         let coords: Vec<Vec2> = (0..feet.foot.len()).map(|i| feet.foot[i] + feet.normal[i] * feet.distance[i]).collect();
-        let d = deviation(&coords, &feet, 50.0, Some(5e-4)).unwrap();
+        let d = deviation(&coords, &feet, 50.0, Some(5e-4), f64::INFINITY).unwrap();
         let far = |k: usize| (0..coords.len()).filter(|i| i % 3 == k).count();
         assert_eq!((d.beyond[OUTSIDE].len(), d.beyond[INSIDE].len()), (far(0), far(1)));
-        assert!(deviation(&coords, &feet, 50.0, None).unwrap().beyond.iter().all(Vec::is_empty));
+        assert!(deviation(&coords, &feet, 50.0, None, f64::INFINITY).unwrap().beyond.iter().all(Vec::is_empty));
     }
 
     #[test]
@@ -359,7 +468,7 @@ mod tests {
         let c = arc();
         let (coords, feet) = off_arc(&c, 1e-3);
         for scale in [1.0, 2.0, 10.0] {
-            let d = deviation(&coords, &feet, scale, None).unwrap();
+            let d = deviation(&coords, &feet, scale, None, f64::INFINITY).unwrap();
             assert!((longest_whisker(&d) - scale * 1e-3).abs() < 1e-12);
         }
     }
@@ -391,7 +500,7 @@ mod tests {
         let c = arc();
         for (offset, side) in [(1e-3, OUTSIDE), (-1e-3, INSIDE)] {
             let (coords, feet) = off_arc(&c, offset);
-            let d = deviation(&coords, &feet, 50.0, None).unwrap();
+            let d = deviation(&coords, &feet, 50.0, None, f64::INFINITY).unwrap();
             assert_eq!(d.strokes[side].teeth.len(), coords.len());
             assert!(d.strokes[1 - side].teeth.is_empty() && d.dots[1 - side].is_empty());
             for [foot, tip] in &d.strokes[side].teeth {
@@ -404,7 +513,7 @@ mod tests {
         feet.foot.reverse();
         feet.normal = feet.normal.iter().rev().map(|n| -n).collect();
         feet.distance = feet.distance.iter().map(|d| -d).collect();
-        let d = deviation(&coords, &feet, 50.0, None).unwrap();
+        let d = deviation(&coords, &feet, 50.0, None, f64::INFINITY).unwrap();
         assert_eq!(d.dots[INSIDE].len(), coords.len());
         for [foot, tip] in &d.strokes[INSIDE].teeth {
             assert!(tip.norm() > foot.norm() + 1e-3);
@@ -420,7 +529,7 @@ mod tests {
             *d = if i < 4 { 1e-3 } else { -3e-3 };
         }
         let coords: Vec<Vec2> = (0..feet.foot.len()).map(|i| feet.foot[i] + feet.normal[i] * feet.distance[i]).collect();
-        let d = deviation(&coords, &feet, 50.0, None).unwrap();
+        let d = deviation(&coords, &feet, 50.0, None, f64::INFINITY).unwrap();
         let (outside, inside) = (&d.strokes[OUTSIDE].envelopes, &d.strokes[INSIDE].envelopes);
         assert_eq!((outside.len(), inside.len()), (1, 1));
         let zero = *outside[0].last().unwrap();

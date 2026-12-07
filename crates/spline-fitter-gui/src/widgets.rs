@@ -279,6 +279,125 @@ pub fn toggle_button(ui: &mut Ui, p: &Palette, text: &str, checked: bool, toolti
     }
 }
 
+/// A secondary button `width` wide with its text at the left and its key
+/// at the right in pencil: the empty window's ways to start.
+pub fn key_button(ui: &mut Ui, p: &Palette, text: &str, key: &str, width: f32) -> Response {
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, size::CONTROL_HEIGHT), Sense::click());
+    let painter = ui.painter();
+    let (fill, border) = if response.is_pointer_button_down_on() {
+        (Some(p.selected), p.edge)
+    } else if response.hovered() {
+        (Some(p.raised), p.edge)
+    } else {
+        (None, p.rule)
+    };
+    if let Some(fill) = fill {
+        painter.rect_filled(rect, control_radius(), fill);
+    }
+    painter.rect_stroke(rect, control_radius(), egui::Stroke::new(1.0, border), egui::StrokeKind::Inside);
+    let middle = rect.center().y;
+    let font = FontId::proportional(typeface::BASE);
+    painter.text(egui::pos2(rect.left() + size::BUTTON_PADDING, middle), egui::Align2::LEFT_CENTER, text, font.clone(), p.ink);
+    painter.text(egui::pos2(rect.right() - size::BUTTON_PADDING, middle), egui::Align2::RIGHT_CENTER, key, font, p.pencil);
+    if response.has_focus() {
+        painter.add(focus_ring(p, rect));
+    }
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, text));
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// The width of a toggle of the legend strip: its swatch with a gap each
+/// side, and its name when shown.
+pub fn legend_toggle_width(ui: &Ui, name: &str, show_name: bool) -> f32 {
+    let swatch = size::LABEL_GAP + size::SWATCH[0] + size::LABEL_GAP;
+    if show_name {
+        swatch + size::CELL_PADDING - size::LABEL_GAP + crate::fonts::layout_width(ui, name, &FontId::proportional(typeface::BASE)) + size::LABEL_GAP
+    } else {
+        swatch
+    }
+}
+
+/// A toggle of the legend strip: its swatch, then its name unless the strip
+/// has room for swatches only. On, it is raised with an ink label and the
+/// swatch in colour; off, it has no fill, a pencil label and the swatch as
+/// a grey outline. `corners` round its ends (a split arrow takes the right
+/// ones). Named by `name` for a screen reader, and its tooltip names it
+/// where the name is not shown. `swatch` paints the swatch at a centre, on
+/// or off.
+#[allow(clippy::too_many_arguments)]
+pub fn legend_toggle(
+    ui: &mut Ui,
+    p: &Palette,
+    name: &str,
+    show_name: bool,
+    on: bool,
+    tooltip: &str,
+    corners: CornerRadius,
+    swatch: impl FnOnce(&egui::Painter, egui::Pos2, bool),
+) -> Response {
+    let width = legend_toggle_width(ui, name, show_name);
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, size::CONTROL_HEIGHT), Sense::click());
+    let enabled = ui.is_enabled();
+    let fill = if !enabled {
+        None
+    } else if response.is_pointer_button_down_on() {
+        Some(p.selected)
+    } else if on {
+        Some(p.raised)
+    } else if response.hovered() {
+        Some(p.hover)
+    } else {
+        None
+    };
+    let painter = ui.painter();
+    if let Some(fill) = fill {
+        painter.rect_filled(rect, corners, fill);
+    }
+    if on && response.hovered() {
+        painter.rect_stroke(rect, corners, egui::Stroke::new(1.0, p.edge), egui::StrokeKind::Inside);
+    }
+    let centre = egui::pos2(rect.left() + size::LABEL_GAP + size::SWATCH[0] / 2.0, rect.center().y);
+    swatch(painter, centre, on);
+    if show_name {
+        let color = if !enabled { p.disabled } else if on { p.ink } else { p.pencil };
+        let at = egui::pos2(rect.left() + size::LABEL_GAP + size::SWATCH[0] + size::CELL_PADDING, rect.center().y);
+        painter.text(at, egui::Align2::LEFT_CENTER, name, FontId::proportional(typeface::BASE), color);
+    }
+    if response.has_focus() {
+        painter.add(focus_ring(p, rect));
+    }
+    // Painted, not a widget of egui's: named for a screen reader here.
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, on, name));
+    let tip = if show_name { tooltip.to_string() } else { format!("{name}\n{tooltip}") };
+    response.on_hover_text(tip)
+}
+
+/// The arrow of a split toggle in the legend strip: a chevron that opens
+/// the toggle's popover; raised with the toggle while it is on, outlined
+/// in ink while its popover is open.
+pub fn legend_arrow(ui: &mut Ui, p: &Palette, on: bool, open: bool, tooltip: &str, corners: CornerRadius) -> Response {
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(size::SPLIT_ARROW, size::CONTROL_HEIGHT), Sense::click());
+    let fill = if response.is_pointer_button_down_on() {
+        Some(p.selected)
+    } else if on || open {
+        Some(p.raised)
+    } else if response.hovered() {
+        Some(p.hover)
+    } else {
+        None
+    };
+    if let Some(fill) = fill {
+        ui.painter().rect_filled(rect, corners, fill);
+    }
+    if open {
+        ui.painter().rect_stroke(rect, corners, egui::Stroke::new(1.0, p.ink), egui::StrokeKind::Inside);
+    }
+    Glyph::ChevronDown.paint(ui.painter(), rect.center(), size::GLYPH, if open || on { p.ink } else { p.pencil });
+    // Without a text: named for assistive tools by what it opens.
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tooltip));
+    response.on_hover_text(tooltip)
+}
+
 /// A checkbox: a 14-point box (field fill, edge border; checked, ink with
 /// a check in the sheet colour), 8 points, then its text.
 pub fn checkbox(ui: &mut Ui, p: &Palette, checked: &mut bool, text: impl Into<RichText>) -> Response {

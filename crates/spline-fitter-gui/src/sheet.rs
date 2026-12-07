@@ -6,9 +6,19 @@
 
 use eframe::egui::{self, Align, Layout, Rect, RichText, Sense, Ui};
 
+use spline_fitter::formatting::number;
+use spline_fitter::models::ToleranceMetric;
+
 use crate::app::App;
+use crate::plots::{ProfileFacts, Swatch, WorstPoint};
 use crate::theme::{size, typeface, Glyph};
 use crate::widgets;
+
+/// The empty window's one line.
+pub const INVITATION: &str = "Start with an airfoil";
+
+/// The recent files the empty window offers.
+const RECENT_SHOWN: usize = 5;
 
 /// Where the regions of the body were drawn on the last frame (the tests
 /// read them).
@@ -83,6 +93,11 @@ enum PlotToggle {
 impl PlotToggle {
     const ALL: [PlotToggle; 6] =
         [PlotToggle::Curve, PlotToggle::Polygon, PlotToggle::Knots, PlotToggle::Comb, PlotToggle::Extrema, PlotToggle::Deviation];
+
+    /// Whether it has an arrow that opens its settings.
+    fn has_settings(self) -> bool {
+        matches!(self, PlotToggle::Curve | PlotToggle::Comb | PlotToggle::Deviation)
+    }
 
     fn text(self) -> &'static str {
         match self {
@@ -218,6 +233,13 @@ impl App {
             self.report_tab_content(ui, below);
             return;
         }
+        // Nothing loaded: the invitation in place of the profile and its
+        // legend strip.
+        if self.airfoil.is_none() && !self.main_plot.has_data() {
+            regions.profile = below;
+            self.invitation(ui, below);
+            return;
+        }
         let strip = size::BAR_HEIGHT.min(below.height());
         let profile = Rect::from_min_max(below.min, egui::pos2(below.right(), below.bottom() - strip));
         let legend = Rect::from_min_max(egui::pos2(below.left(), profile.bottom()), below.max);
@@ -229,10 +251,13 @@ impl App {
             let s = &self.settings;
             let goal = s.tolerance_mode() && s.tolerance_metric == spline_fitter::models::ToleranceMetric::MaxDeviation;
             self.main_plot.set_tolerance(Some(s.tolerance).filter(|t| goal && t.is_finite() && *t > 0.0));
+            let facts = self.profile_facts();
             ui.painter().rect_filled(profile, 0.0, p.sheet);
             let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(profile).layout(Layout::top_down(Align::Min)));
             inside.set_clip_rect(profile.intersect(ui.clip_rect()));
-            self.main_plot.show(&mut inside, &p, self.zoom_ms);
+            if let Some(i) = self.main_plot.show(&mut inside, &p, self.zoom_ms, &facts) {
+                self.pick_point(i, column.is_some());
+            }
         }
         ui.painter().hline(legend.x_range(), legend.top() + 0.5, egui::Stroke::new(1.0, p.rule));
         self.legend_strip(ui, legend);
@@ -388,87 +413,218 @@ impl App {
         });
     }
 
-    /// The legend strip: the plot's toggles in one row; where they do not
-    /// fit, the row scrolls sideways, with the wheel too, and a thin bar
-    /// along its bottom edge says there is more.
+    /// The legend strip: the plot's toggles in one row, each its swatch and
+    /// name; where the names do not all fit, every toggle shows its swatch
+    /// alone, its name in its tooltip (never a mix, never a second row).
     fn legend_strip(&mut self, ui: &mut Ui, rect: Rect) {
         let p = self.palette.clone();
         ui.painter().rect_filled(rect.with_min_y(rect.top() + 1.0), 0.0, p.frame);
         let inner = rect.shrink2(egui::vec2(size::CONTROL_GAP, 0.0)).with_min_y(rect.top() + 1.0);
+        let gap = size::CONTROL_GAP;
+        let width = |names: bool| {
+            let toggles: f32 = PlotToggle::ALL
+                .iter()
+                .map(|t| widgets::legend_toggle_width(ui, t.text(), names) + if t.has_settings() { 1.0 + size::SPLIT_ARROW } else { 0.0 })
+                .sum();
+            toggles + gap * (PlotToggle::ALL.len() - 1) as f32
+        };
+        let names = width(true) <= inner.width();
         let mut strip = ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(Layout::left_to_right(Align::Center)));
         strip.set_clip_rect(inner.intersect(ui.clip_rect()));
-        // The strip only scrolls sideways: the wheel's turn does that.
-        if strip.rect_contains_pointer(inner) {
-            strip.input_mut(|i| {
-                if i.smooth_scroll_delta.x == 0.0 {
-                    i.smooth_scroll_delta = egui::vec2(i.smooth_scroll_delta.y, 0.0);
-                }
-            });
+        strip.spacing_mut().item_spacing.x = gap;
+        for toggle in PlotToggle::ALL {
+            self.plot_toggle(&mut strip, toggle, names);
         }
-        // The bar floats in the 2 points under the toggles, always drawn
-        // while the strip overflows, and widens under the pointer to be
-        // dragged. Its colours are the scroll thumb's; the toggles keep
-        // their own.
-        let visuals = strip.visuals().clone();
-        crate::theme::scroll_handles(&mut strip, &p);
-        strip.visuals_mut().extreme_bg_color = p.frame;
-        strip.spacing_mut().scroll = egui::style::ScrollStyle {
-            floating: true,
-            floating_width: 2.0,
-            floating_allocated_width: 0.0,
-            bar_outer_margin: 0.0,
-            dormant_background_opacity: 0.0,
-            active_background_opacity: 0.0,
-            interact_background_opacity: 1.0,
-            dormant_handle_opacity: 1.0,
-            active_handle_opacity: 1.0,
-            interact_handle_opacity: 1.0,
-            ..strip.spacing().scroll
-        };
-        egui::ScrollArea::horizontal()
-            .id_salt("legend_strip")
-            .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
-            .show(&mut strip, |ui| {
-                *ui.visuals_mut() = visuals;
-                ui.set_min_height(inner.height());
-                ui.horizontal_centered(|ui| {
-                    ui.spacing_mut().item_spacing.x = size::CONTROL_GAP;
-                    for toggle in PlotToggle::ALL {
-                        self.plot_toggle(ui, toggle);
-                    }
-                });
-            });
     }
 
     /// One of the plot's display toggles.
-    fn plot_toggle(&mut self, ui: &mut Ui, toggle: PlotToggle) {
+    fn plot_toggle(&mut self, ui: &mut Ui, toggle: PlotToggle, names: bool) {
         let p = self.palette.clone();
         let plot = &mut self.main_plot;
+        let radius = egui::CornerRadius::same(size::CONTROL_RADIUS);
+        let plain = |ui: &mut Ui, swatch: Swatch, on: bool, tip: &str| {
+            widgets::legend_toggle(ui, &p, toggle.text(), names, on, tip, radius, |painter, centre, lit| swatch.paint(painter, &p, centre, lit)).clicked()
+        };
         match toggle {
-            PlotToggle::Curve => crate::dialogs::curve_toggle(self, ui),
+            PlotToggle::Curve => crate::dialogs::curve_toggle(self, ui, names),
             PlotToggle::Polygon => {
                 let tip = "Display the control points of every section\nand the lines joining them.";
-                if widgets::toggle_button(ui, &p, toggle.text(), plot.show_polygon, tip).clicked() {
+                if plain(ui, Swatch::Polygon, plot.show_polygon, tip) {
                     plot.show_polygon = !plot.show_polygon;
                 }
             }
             PlotToggle::Knots => {
-                if widgets::toggle_button(ui, &p, toggle.text(), plot.show_knots, "Mark the curve points at the knots of every section.")
-                    .clicked()
-                {
+                if plain(ui, Swatch::Knots, plot.show_knots, "Mark the curve points at the knots of every section.") {
                     plot.show_knots = !plot.show_knots;
                     plot.refresh_knots();
                 }
             }
-            PlotToggle::Comb => crate::dialogs::comb_toggle(self, ui),
+            PlotToggle::Comb => crate::dialogs::comb_toggle(self, ui, names),
             PlotToggle::Extrema => {
                 let tip = "Mark the curvature extrema the fit report counts (dots)\nand the inflections, where the curvature changes sign (rings).";
-                if widgets::toggle_button(ui, &p, toggle.text(), plot.show_extrema, tip).clicked() {
+                if plain(ui, Swatch::Points, plot.show_extrema, tip) {
                     plot.show_extrema = !plot.show_extrema;
                     plot.refresh_extrema();
                 }
             }
-            PlotToggle::Deviation => crate::dialogs::deviation_toggle(self, ui),
+            PlotToggle::Deviation => crate::dialogs::deviation_toggle(self, ui, names),
+        }
+    }
+
+    /// What the profile shows of the shown run beside its curve: the
+    /// junctions' chips, the worst point and the points selected in the
+    /// Points tab.
+    fn profile_facts(&mut self) -> ProfileFacts {
+        let mut facts = ProfileFacts { decimals: self.airfoil.as_ref().map_or(4, |a| a.precision.clamp(0, 16) as usize), ..Default::default() };
+        let points = self.airfoil.as_ref().map_or(0, |a| a.coordinates.len());
+        // The rows selected in the Points tab: a line a point, under a
+        // title line a section of control points.
+        if let Some(((a, _), (c, _))) = self.explorer.point_selection {
+            let lines = a.min(c)..=a.max(c);
+            if self.point_kind == 0 {
+                facts.selected_points = lines.filter(|&i| i < points).collect();
+            } else if let Some(fit) = &self.fit {
+                let mut line = 0;
+                for section in &fit.section_control_points {
+                    line += 1;
+                    for q in section {
+                        if lines.contains(&line) {
+                            facts.selected_controls.push(*q);
+                        }
+                        line += 1;
+                    }
+                }
+            }
+        }
+        if self.fitting() || !self.ensure_report_panel() {
+            return facts;
+        }
+        let run = self.reported_run().map(|(_, r)| r);
+        let (Some(fit), Some(airfoil)) = (&self.fit, &self.airfoil) else { return facts };
+        let Some(report) = fit.report.as_ref() else { return facts };
+        // The junctions: their fitted continuity, a corner said so.
+        let sections = fit.section_control_points.len();
+        let fitted = run.as_ref().and_then(|r| r.curve_continuity()).unwrap_or_default();
+        let rows = report.junction_rows();
+        let same_cut = airfoil.num_sections() == sections;
+        for k in 0..sections.saturating_sub(1) {
+            let Some(label) = fitted.get(k) else { break };
+            let corner = same_cut && airfoil.seams.get(k).is_some_and(|s| s.corner);
+            let text = if corner { format!("{label}, corner") } else { label.clone() };
+            let at = self.junction_place(sections, k).unwrap_or_else(|| (k + 1).to_string());
+            let measured = rows
+                .get(k)
+                .map(|r| format!(": gap {}, angle {}, Δκ {}, Δ dκ/ds {}", r[1], r[2], r[3], r[4]))
+                .unwrap_or_default();
+            facts.junctions.push((text, format!("Junction {at}, fitted {label}{measured}")));
+        }
+        // The worst point: always on a miss, else with the deviation.
+        if let Some(i) = report.worst_point.filter(|&i| i < points) {
+            let tolerance = self.tolerance_of(report, run.as_ref()).filter(|(_, m)| *m == ToleranceMetric::MaxDeviation).map(|(t, _)| t);
+            let beyond = tolerance.is_some_and(|t| report.max_deviation > t);
+            let md = number(report.max_deviation, ".2e");
+            let callout = match tolerance {
+                Some(t) => {
+                    // Two figures, and whole numbers from 10 on.
+                    let ratio = report.max_deviation / t;
+                    let times = if ratio < 10.0 { number(ratio, ".2g") } else { format!("{ratio:.0}") };
+                    format!("Max deviation {md}, {times} times the tolerance")
+                }
+                None => format!("Max deviation {md}"),
+            };
+            if beyond || self.main_plot.deviation_on {
+                facts.worst = Some(WorstPoint { index: i, beyond, callout });
+            }
+        }
+        facts
+    }
+
+    /// Selects data point `i` in the Points tab, as a click on the profile
+    /// does: the whole row, scrolled into view; the report column shows the
+    /// tab where it stands beside the profile.
+    pub(crate) fn pick_point(&mut self, i: usize, column: bool) {
+        self.set_point_kind(0);
+        // The data's table, so the selection is of it.
+        let _ = self.point_table(1);
+        self.explorer.point_selection = Some(((i, 0), (i, 2)));
+        self.explorer.points_scroll_to = Some(i);
+        if column {
+            self.set_report_tab(1);
+        }
+    }
+
+    /// The empty window's invitation, centred on the sheet: "Start with an
+    /// airfoil", the three ways to start with their keys, the drop line and
+    /// up to five recent files, which the keys 1 to 5 open while no field
+    /// has the keys.
+    fn invitation(&mut self, ui: &mut Ui, rect: Rect) {
+        let p = self.palette.clone();
+        ui.painter().rect_filled(rect, 0.0, p.sheet);
+        let mut recent: Vec<String> = self.store.recent_files().into_iter().take(RECENT_SHOWN).collect();
+        let width = size::INVITATION_WIDTH.min(rect.width() - 2.0 * size::INSET).max(0.0);
+        let lines = 24.0 + size::INSET + 3.0 * (size::CONTROL_HEIGHT + size::CONTROL_GAP) + size::INSET + typeface::BASE_LINE;
+        // As many recent files as have room, whole (and their keys).
+        let head = size::WIDE_GAP + typeface::BASE_LINE + size::CONTROL_GAP;
+        let room = rect.height() - 2.0 * size::INSET - lines - head;
+        recent.truncate((room / size::ROW_HEIGHT).floor().max(0.0) as usize);
+        let list = if recent.is_empty() { 0.0 } else { head + recent.len() as f32 * size::ROW_HEIGHT };
+        let height = lines + list;
+        let top = (rect.center().y - height / 2.0).max(rect.top() + size::INSET);
+        let block = Rect::from_min_size(egui::pos2(rect.center().x - width / 2.0, top), egui::vec2(width, height));
+        let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(block).layout(Layout::top_down(Align::Min)));
+        ui.set_clip_rect(rect.intersect(ui.clip_rect()));
+        ui.spacing_mut().item_spacing.y = size::CONTROL_GAP;
+        ui.label(RichText::new(INVITATION).size(typeface::DISPLAY).color(p.ink));
+        ui.add_space(size::INSET - size::CONTROL_GAP);
+        if widgets::key_button(&mut ui, &p, "Open an airfoil or a project", "Ctrl+O", width).clicked() {
+            self.on_open_airfoil();
+        }
+        if widgets::key_button(&mut ui, &p, "Paste coordinates", "Ctrl+V", width).clicked() {
+            self.on_paste();
+        }
+        if widgets::key_button(&mut ui, &p, "New NACA airfoil", "Ctrl+N", width).clicked() {
+            self.on_new_naca();
+        }
+        ui.add_space(size::INSET - size::CONTROL_GAP);
+        ui.label(RichText::new("Or drop a .dat or .asfproj file anywhere in this window.").color(p.pencil));
+        if recent.is_empty() {
+            return;
+        }
+        ui.add_space(size::WIDE_GAP - size::CONTROL_GAP);
+        widgets::caption(&mut ui, &p, "Recent files");
+        let keys = [egui::Key::Num1, egui::Key::Num2, egui::Key::Num3, egui::Key::Num4, egui::Key::Num5];
+        let typing = ui.ctx().egui_wants_keyboard_input();
+        for (k, file) in recent.iter().enumerate() {
+            let shown = crate::store::shown_path(file);
+            let path = std::path::Path::new(shown);
+            let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| shown.to_string());
+            let folder = path.parent().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
+            let (row, response) = ui.allocate_exact_size(egui::vec2(width, size::ROW_HEIGHT), Sense::click());
+            if response.hovered() {
+                ui.painter().rect_filled(row, egui::CornerRadius::same(size::CONTROL_RADIUS), p.hover);
+            }
+            let font = egui::FontId::proportional(typeface::BASE);
+            let middle = row.center().y;
+            let key = format!("{}", k + 1);
+            ui.painter().text(egui::pos2(row.left() + size::CONTROL_GAP, middle), egui::Align2::LEFT_CENTER, &key, font.clone(), p.pencil);
+            let at = row.left() + size::WIDE_GAP + size::CONTROL_GAP;
+            let galley = ui.painter().layout_no_wrap(name.clone(), font.clone(), p.ink);
+            let name_width = galley.size().x;
+            ui.painter().galley(egui::pos2(at, middle - galley.size().y / 2.0), galley, p.ink);
+            let room = row.right() - (at + name_width + size::LABEL_GAP);
+            if room > 0.0 && !folder.is_empty() {
+                let mut job = egui::text::LayoutJob::simple_singleline(folder, font, p.pencil);
+                job.wrap = egui::text::TextWrapping::truncate_at_width(room);
+                let galley = ui.painter().layout_job(job);
+                ui.painter().galley(egui::pos2(at + name_width + size::LABEL_GAP, middle - galley.size().y / 2.0), galley, p.pencil);
+            }
+            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
+            let response = response.on_hover_text(shown).on_hover_cursor(egui::CursorIcon::PointingHand);
+            let pressed = !typing && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, keys[k]));
+            if response.clicked() || pressed {
+                self.open_path(std::path::Path::new(file));
+                return;
+            }
         }
     }
 }

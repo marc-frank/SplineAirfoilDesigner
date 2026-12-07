@@ -154,15 +154,32 @@ fn reference_session() {
     shot(&mut h, "10_pivot");
 }
 
-/// The empty window says how to start: the main plot names the ways to
-/// load an airfoil, the run table what it will hold.
+/// The empty window says how to start: the invitation (section 11 of the
+/// design) takes the place of the profile and its legend strip, "Start
+/// with an airfoil" over the three ways with their keys, the drop line and
+/// the recent files, which the keys 1 to 5 open; the run table says what
+/// it will hold. The title row and the report column stay, the column's
+/// tabs saying what they will hold.
 #[test]
 fn the_empty_window_says_how_to_start() {
+    use egui_kittest::kittest::Queryable;
     let mut h = harness();
     h.run_steps(3);
     shot(&mut h, "1e_empty_hints");
-    assert!(crate::plots::EMPTY_PLOT_HINT.contains("Ctrl+O") && crate::plots::EMPTY_PLOT_HINT.contains("Ctrl+N"));
+    let sheet = h.state().regions.profile;
+    for text in [crate::sheet::INVITATION, "Open an airfoil or a project", "Paste coordinates", "New NACA airfoil", "Or drop a .dat or .asfproj file anywhere in this window."] {
+        let r = rects_of(&h, text);
+        assert!(r.iter().any(|r| sheet.contains_rect(*r)), "{text} in the sheet");
+    }
+    let r = h.state().regions;
+    assert!(r.legend == egui::Rect::NOTHING && r.report.is_some(), "{r:?}");
     assert!(h.state().projects.runs().is_empty());
+    // The NACA button opens its dialog, as Ctrl+N does.
+    h.get_by_label("New NACA airfoil").click();
+    h.run_steps(2);
+    assert!(h.state().dialog.is_some());
+    h.state_mut().dialog = None;
+    h.run_steps(1);
     h.state_mut().new_naca_airfoil("2412", 41, true);
     h.run_steps(2);
     h.state_mut().on_fit();
@@ -2335,10 +2352,21 @@ fn the_tolerance_line_is_drawn_from_the_data() {
     let before = h.state().main_plot.tolerance_line.clone();
     let data = h.state().airfoil.as_ref().unwrap().coordinates.clone();
     assert_eq!(before.len(), data.len());
-    let scale = h.state().main_plot.deviation_scale;
+    // At the automatic scale the tolerance is 14 points on screen.
+    let on_screen = h.state().main_plot.drawn.scale;
     for (q, on_line) in data.iter().zip(&before) {
+        assert!(((on_line - q).norm() * on_screen - 14.0).abs() < 1e-6);
+    }
+    assert!(h.state().main_plot.drawn.key.iter().any(|k| k == "Deviation against the tolerance: the phantom line is 0.0001"), "{:?}", h.state().main_plot.drawn.key);
+    // At the fixed scale it is the tolerance times the scale.
+    h.state_mut().main_plot.deviation_auto = false;
+    h.run_steps(2);
+    let scale = h.state().main_plot.deviation_scale;
+    for (q, on_line) in data.iter().zip(&h.state().main_plot.tolerance_line) {
         assert!(((on_line - q).norm() - scale * 1e-4).abs() < 1e-12);
     }
+    assert!(h.state().main_plot.drawn.key.contains(&"Deviation 100 times its size".to_string()));
+    let before = h.state().main_plot.tolerance_line.clone();
     h.state_mut().on_fit();
     finish(&mut h);
     assert_eq!(h.state().main_plot.tolerance_line, before, "the fit does not move it");
@@ -4819,38 +4847,39 @@ fn the_folded_title_row_drops_by_priority() {
     }
 }
 
-/// Where the legend strip's toggles do not fit, the wheel scrolls it
-/// sideways, so every toggle and its settings can be reached: the
-/// Deviation popover too.
+/// Where the toggles' names do not all fit, every toggle of the legend
+/// strip shows its swatch alone (never a mix, never a second row), so the
+/// strip never scrolls: down to the minimum window every toggle and every
+/// arrow stands in it, named for a screen reader and in its tooltip, and
+/// the Deviation popover opens. Where they fit (1366), every name shows.
 #[test]
 fn every_toggle_of_a_narrow_legend_strip_is_reachable() {
-    for (w, ht) in [(911.0, 512.0), (880.0, 420.0)] {
+    let names = ["Curve", "Control polygon", "Knots", "Curvature comb", "Curvature points", "Deviation"];
+    let arrows = ["Curve settings", "Curvature comb settings", "Deviation settings"];
+    for (w, ht, swatches_only) in [(1366.0, 768.0, false), (911.0, 512.0, true), (880.0, 420.0, true)] {
         let mut h = harness_of(w, ht);
         h.state_mut().new_naca_airfoil("2412", 41, true);
         h.run_steps(3);
         let strip = h.state().regions.legend;
-        let mut seen = None;
-        for _ in 0..30 {
-            seen = rects_of(&h, "Deviation settings").into_iter().find(|r| strip.contains_rect(*r));
-            if seen.is_some() {
-                break;
-            }
-            h.input_mut().events.push(egui::Event::PointerMoved(strip.center()));
-            h.run_steps(1);
-            h.input_mut().events.push(egui::Event::MouseWheel {
-                unit: egui::MouseWheelUnit::Line,
-                delta: egui::vec2(0.0, -1.0),
-                modifiers: Default::default(),
-                phase: egui::TouchPhase::Move,
-                source: egui::MouseWheelSource::Wheel,
-            });
-            h.run_steps(12);
+        let mut rects = Vec::new();
+        for name in names.iter().chain(&arrows) {
+            let r = rects_of(&h, name).into_iter().find(|r| strip.contains(r.center()));
+            let r = r.unwrap_or_else(|| panic!("{name} in the strip at {w}"));
+            assert!(strip.contains_rect(r), "{name}: {r:?} in {strip:?} at {w}");
+            rects.push(r);
         }
-        let at = seen.unwrap_or_else(|| panic!("the Deviation chevron scrolls into the strip at {w}"));
+        // All names or none: a swatch alone is 32 wide.
+        let toggles = &rects[..names.len()];
+        let alone = toggles.iter().filter(|r| r.width() <= 33.0).count();
+        assert_eq!(alone, if swatches_only { names.len() } else { 0 }, "at {w}: {toggles:?}");
+        for pair in toggles.windows(2) {
+            assert!(pair[1].left() > pair[0].right() && pair[1].top() == pair[0].top(), "one row at {w}");
+        }
+        let at = rects[names.len() + 2];
         click_at(&mut h, at.center().x, at.center().y);
         h.run_steps(3);
         assert!(crate::dialogs::settings_open(&h.ctx, "deviation_settings"), "the Deviation popover opens at {w}");
-        shot(&mut h, &format!("f_legend_scrolled_{w}"));
+        shot(&mut h, &format!("f_legend_{w}"));
     }
 }
 
@@ -5065,4 +5094,238 @@ fn the_frame_with_a_library() {
     }
     h.run_steps(6);
     shot(&mut h, "frame_library_1500");
+}
+
+/// A fitted NACA 2412 in a window of `w` x `ht` (dark or not), with a
+/// largest-deviation tolerance it meets and every layer of the profile on.
+fn every_layer(w: f32, ht: f32, dark: bool) -> Harness<'static, App> {
+    let mut h = harness_of(w, ht);
+    let mode = if dark { crate::theme::ThemeMode::Dark } else { crate::theme::ThemeMode::Light };
+    h.state_mut().set_theme(Some(mode), Some(0));
+    h.state_mut().new_naca_airfoil("2412", 61, true);
+    h.run_steps(2);
+    {
+        let app = h.state_mut();
+        app.settings.tolerance_goal = true;
+        app.settings.auto_tolerance = false;
+        app.settings.tolerance = 2e-5;
+    }
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    {
+        let plot = &mut h.state_mut().main_plot;
+        plot.show_knots = true;
+        plot.comb_on = true;
+        plot.show_extrema = true;
+        plot.deviation_on = true;
+        plot.refresh_knots();
+        plot.refresh_comb();
+        plot.refresh_extrema();
+        plot.refresh_deviation();
+    }
+    h.run_steps(3);
+    h
+}
+
+/// The profile draws every layer of section 7.2: the chord line, the comb
+/// (compressed, at the automatic scale), the deviation against the
+/// tolerance with its phantom line, the junction at the nose with its chip,
+/// the worst point's target and the key naming both scales; the legend
+/// strip shows the swatches with their names where they fit, the swatches
+/// alone where not. In light and dark, at the design's sizes.
+#[test]
+fn the_profile_draws_every_layer() {
+    for (w, ht, dark, names) in [(1500.0, 950.0, false, true), (1500.0, 950.0, true, true), (1366.0, 768.0, false, true), (911.0, 512.0, false, false)] {
+        let mut h = every_layer(w, ht, dark);
+        let theme = if dark { "dark" } else { "light" };
+        shot(&mut h, &format!("p4_layers_{w}_{theme}"));
+        let plot = &h.state().main_plot;
+        let drawn = &plot.drawn;
+        assert_eq!(drawn.chips.iter().map(|c| c.1.as_str()).collect::<Vec<_>>(), ["G3"], "the junction at the nose");
+        assert!(drawn.chips[0].2.starts_with("Junction at the nose, fitted G3: gap "), "{}", drawn.chips[0].2);
+        let profile = h.state().regions.profile;
+        assert!(profile.contains_rect(drawn.chips[0].0));
+        assert_eq!(drawn.key[0], "Comb compressed, automatic scale");
+        assert!(drawn.key[1].starts_with("Deviation against the tolerance: the phantom line is 2e-05"), "{:?}", drawn.key);
+        assert!(drawn.worst.is_some() && drawn.callout.is_none(), "within the tolerance the callout waits for the pointer");
+        assert!(!drawn.dots, "61 points a side stand apart as rings");
+        // The key keeps off the callout and inside the profile.
+        assert!(profile.contains_rect(drawn.key_rect.unwrap()));
+        let strip = h.state().regions.legend;
+        let comb = rects_of(&h, "Curvature comb").into_iter().find(|r| strip.contains(r.center())).unwrap();
+        assert_eq!(comb.width() <= 33.0, !names, "names at {w}");
+    }
+}
+
+/// On a miss the worst point shows with every layer off, in alert, with its
+/// callout: "Max deviation 8.24e-06, 4.1 times the tolerance".
+#[test]
+fn a_miss_shows_its_worst_point() {
+    let mut h = every_layer(1500.0, 950.0, false);
+    {
+        let app = h.state_mut();
+        let plot = &mut app.main_plot;
+        (plot.comb_on, plot.deviation_on, plot.show_knots, plot.show_extrema) = (false, false, false, false);
+        app.settings.tolerance = 1e-6;
+        let report = app.fit.as_mut().unwrap().report.as_mut().unwrap();
+        report.tolerance = Some(1e-6);
+    }
+    h.run_steps(3);
+    let drawn = &h.state().main_plot.drawn;
+    let (rect, text) = drawn.callout.clone().expect("the callout of a miss");
+    assert!(text.starts_with("Max deviation ") && text.ends_with(" times the tolerance"), "{text}");
+    assert!(h.state().regions.profile.contains_rect(rect));
+    assert!(drawn.key_rect.is_none_or(|k| !k.intersects(rect)), "the key never covers the callout");
+    shot(&mut h, "p4_miss");
+}
+
+/// Within 6 points of a data point the pointer reads it out ("Point 37: x
+/// 0.5702, y -0.0294. Deviation 8.24e-06, outside the curve", with the
+/// file's decimals); a click selects its row in the Points tab, which the
+/// report column then shows, and the profile rings it. Selected control
+/// points get squares.
+#[test]
+fn a_point_is_read_and_picked_on_the_profile() {
+    let mut h = every_layer(1500.0, 950.0, false);
+    {
+        let plot = &mut h.state_mut().main_plot;
+        (plot.comb_on, plot.deviation_on) = (false, false);
+    }
+    h.run_steps(2);
+    let at = h.state().main_plot.data_on_screen()[30];
+    h.input_mut().events.push(egui::Event::PointerMoved(at + egui::vec2(2.0, 1.0)));
+    h.run_steps(40);
+    let hover = h.state().main_plot.drawn.hover.clone().expect("the readout");
+    assert!(hover.starts_with("Point 31: x ") && hover.contains(". Deviation ") && hover.ends_with(" the curve"), "{hover}");
+    shot(&mut h, "p4_hover");
+    click_at(&mut h, at.x + 2.0, at.y + 1.0);
+    h.run_steps(3);
+    let app = h.state();
+    assert_eq!((app.point_kind, app.report_tab), (0, 1), "the data, in the Points tab");
+    assert_eq!(app.explorer.point_selection, Some(((30, 0), (30, 2))));
+    shot(&mut h, "p4_picked");
+    // A point near nothing reads nothing; near the curve, a ring marks it.
+    let profile = h.state().regions.profile;
+    h.input_mut().events.push(egui::Event::PointerMoved(profile.left_top() + egui::vec2(60.0, 12.0)));
+    h.run_steps(2);
+    assert!(h.state().main_plot.drawn.hover.is_none());
+}
+
+/// A cancelled run's curve is drawn long-dashed, as a running fit's step
+/// is: not a finished result.
+#[test]
+fn a_cancelled_run_is_drawn_dashed() {
+    let mut h = every_layer(1500.0, 950.0, false);
+    assert!(!h.state().main_plot.provisional());
+    {
+        let app = h.state_mut();
+        let plot = &mut app.main_plot;
+        (plot.comb_on, plot.deviation_on, plot.show_knots, plot.show_extrema) = (false, false, false, false);
+        app.fit.as_mut().unwrap().cancelled = true;
+        app.show_current_fit();
+    }
+    h.run_steps(3);
+    assert!(h.state().main_plot.provisional());
+    shot(&mut h, "p4_cancelled");
+}
+
+/// A running fit draws its live curve long-dashed; the zoomed profile shows
+/// the autoscale icon at its lower left and keeps its ticks 1, 2, 5 apart.
+#[test]
+fn the_profile_while_fitting_and_zoomed() {
+    let mut h = harness();
+    h.state_mut().set_theme(Some(crate::theme::ThemeMode::Light), Some(0));
+    h.state_mut().new_naca_airfoil("4415", 400, true);
+    h.run_steps(2);
+    {
+        let app = h.state_mut();
+        app.settings.tolerance_goal = true;
+        app.settings.auto_tolerance = false;
+        app.settings.tolerance = 1e-7;
+        app.live_mode = crate::job::LiveMode::Detailed;
+    }
+    h.state_mut().on_fit();
+    let mut seen = false;
+    for _ in 0..400 {
+        h.step();
+        std::thread::sleep(Duration::from_millis(10));
+        if h.state().fitting() && h.state().main_plot.provisional() {
+            seen = true;
+            break;
+        }
+    }
+    shot(&mut h, "p4_running");
+    assert!(seen, "the live curve shows while fitting");
+    h.state_mut().on_cancel();
+    finish(&mut h);
+    shot(&mut h, "p4_cancelled_run");
+    // Zoomed with the wheel about the nose.
+    let profile = h.state().regions.profile;
+    let nose = h.state().main_plot.data_on_screen().iter().copied().min_by(|a, b| a.x.total_cmp(&b.x)).unwrap();
+    h.input_mut().events.push(egui::Event::PointerMoved(nose));
+    h.run_steps(1);
+    for _ in 0..6 {
+        h.input_mut().events.push(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Line,
+            delta: egui::vec2(0.0, 1.0),
+            modifiers: Default::default(),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Wheel,
+        });
+        h.run_steps(2);
+    }
+    h.run_steps(60);
+    assert!(!h.state().main_plot.view.follow);
+    assert!(profile.contains(h.state().main_plot.view.autoscale_at.unwrap()));
+    shot(&mut h, "p4_zoomed");
+}
+
+/// The empty window at the design's sizes, light and dark, with recent
+/// files to offer.
+#[test]
+fn the_empty_window_at_the_design_sizes() {
+    for (w, ht, dark) in [(1500.0, 950.0, false), (1500.0, 950.0, true), (1366.0, 768.0, false), (911.0, 512.0, false)] {
+        let mut h = harness_of(w, ht);
+        let mode = if dark { crate::theme::ThemeMode::Dark } else { crate::theme::ThemeMode::Light };
+        h.state_mut().set_theme(Some(mode), Some(0));
+        h.state_mut().store.set_recent_files(&["C:/airfoils/naca2412.dat".to_string(), "C:/airfoils/library/wings.asfproj".to_string()]);
+        h.run_steps(3);
+        let theme = if dark { "dark" } else { "light" };
+        shot(&mut h, &format!("p4_empty_{w}_{theme}"));
+        // As many as have room, whole: none at 911 x 512, where the sheet
+        // is 220 tall.
+        let sheet = h.state().regions.profile;
+        for text in ["naca2412.dat", "wings.asfproj"] {
+            let shown = rects_of(&h, text);
+            assert!(shown.iter().all(|r| sheet.contains_rect(*r)), "{text} whole at {w}");
+            assert_eq!(shown.is_empty(), w < 1000.0, "{text} at {w}");
+        }
+    }
+}
+
+/// The profile takes the keys with F6 or a click (a 2-point ink line
+/// along its top says so): arrows pan, + and - zoom about the centre, 0
+/// autoscales.
+#[test]
+fn the_profile_has_keys() {
+    let mut h = every_layer(1500.0, 950.0, false);
+    key(&mut h, egui::Key::F6, egui::Modifiers::NONE);
+    let id = h.state().main_plot.drawn.id.unwrap();
+    assert!(h.ctx.memory(|m| m.has_focus(id)), "F6 gives the profile the keys");
+    let before = h.state().main_plot.view.shown.unwrap();
+    key(&mut h, egui::Key::ArrowLeft, egui::Modifiers::NONE);
+    h.run_steps(2);
+    let panned = h.state().main_plot.view.shown.unwrap();
+    assert!(panned.min()[0] < before.min()[0] && !h.state().main_plot.view.follow, "{before:?} -> {panned:?}");
+    shot(&mut h, "p4_profile_keys");
+    key(&mut h, egui::Key::Plus, egui::Modifiers::NONE);
+    h.run_steps(60);
+    let zoomed = h.state().main_plot.view.shown.unwrap();
+    assert!(zoomed.width() < panned.width() * 0.8, "{panned:?} -> {zoomed:?}");
+    key(&mut h, egui::Key::Num0, egui::Modifiers::NONE);
+    h.run_steps(3);
+    assert!(h.state().main_plot.view.follow);
+    let back = h.state().main_plot.view.shown.unwrap();
+    assert!((back.width() - before.width()).abs() < 1e-9 * before.width().abs().max(1.0), "{before:?} -> {back:?}");
 }

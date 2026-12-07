@@ -444,6 +444,51 @@ pub mod size {
     pub const INFLECTION_RING: f32 = 6.0;
     pub const RUN_DOT: f32 = 4.0;
     pub const MARKED_RING: f32 = 9.0;
+
+    /// The profile's gutters round its plot area: left (the y labels, shared
+    /// with the trace), right, bottom (the x labels) and top.
+    pub const PROFILE_GUTTER: [f32; 4] = [44.0, 8.0, 20.0, 8.0];
+    /// The profile's axis ticks point out this far.
+    pub const AXIS_TICK: f32 = 4.0;
+    /// Autoscale leaves this much round the data.
+    pub const AUTOSCALE_MARGIN: f32 = 16.0;
+    /// Major ticks of the profile stand at least this far apart.
+    pub const PROFILE_TICK_MIN: f32 = 48.0;
+    /// Data points draw as dots this wide where their median spacing on
+    /// screen is under `DOT_SPACING`.
+    pub const DATA_DOT: f32 = 2.0;
+    pub const DOT_SPACING: f32 = 6.0;
+    /// The comb at its automatic scale: the median tooth is this long; in
+    /// the linear law a tooth longer than `COMB_CLIP` is cut, with a gap of
+    /// `COMB_CLIP_GAP` before a cap `COMB_CAP` wide.
+    pub const COMB_MEDIAN: f32 = 8.0;
+    pub const COMB_CLIP: f32 = 64.0;
+    pub const COMB_CLIP_GAP: f32 = 3.0;
+    pub const COMB_CAP: f32 = 4.0;
+    /// Deviation at its automatic scale: the reference is this long, and a
+    /// whisker beyond the tolerance longer than `WHISKER_CLIP` is cut with
+    /// a break mark of two slashes `BREAK_SLASH` long.
+    pub const DEVIATION_REFERENCE: f32 = 14.0;
+    pub const WHISKER_CLIP: f32 = 42.0;
+    pub const BREAK_SLASH: f32 = 3.0;
+    /// A junction: an ink tick across the curve, and its chip out along the
+    /// normal, moved along the curve by up to `CHIP_SLIDE` to keep off the
+    /// data.
+    pub const JUNCTION_TICK: f32 = 12.0;
+    pub const CHIP_OUT: f32 = 16.0;
+    pub const CHIP_HEIGHT: f32 = 16.0;
+    pub const CHIP_SLIDE: f32 = 24.0;
+    /// The worst point's target: a ring and four ticks out from it.
+    pub const WORST_RING: f32 = 11.0;
+    pub const WORST_TICK: f32 = 4.0;
+    /// Hover on the profile: the curve within `HOVER_CURVE`, a data point
+    /// within `HOVER_POINT`.
+    pub const HOVER_CURVE: f32 = 12.0;
+    pub const HOVER_POINT: f32 = 6.0;
+    /// A legend swatch.
+    pub const SWATCH: [f32; 2] = [16.0, 12.0];
+    /// The empty window's buttons.
+    pub const INVITATION_WIDTH: f32 = 400.0;
 }
 
 /// The type scale: B612 in five sizes (points), from the classic scale.
