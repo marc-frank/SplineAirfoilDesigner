@@ -6,11 +6,13 @@
 //! min ‖N(u)P - D‖² + (P - c)ᵀ(λS + reg·I)(P - c)   s.t.  C(θ)P = d
 //! ```
 //!
-//! is linear in `P`. The ridge pulls towards the data centroid `c`, so a
-//! fit does not change when the data move. Variable projection (Golub &
-//! Pereyra 1973) eliminates `P` by solving the KKT system for every
-//! `(u, θ)`, leaving a reduced problem in the outer variables whose residual
-//! `[N P* - D ; R(P* - c)]` (`RᵀR = λS + reg·I`) equals the inner objective.
+//! is linear in `P`. `S` is the chain's bending ([`bending_weights`]), the
+//! same for the same curve whatever its knots. The ridge pulls towards the
+//! data centroid `c`, so a fit does not change when the data move.
+//! Variable projection (Golub & Pereyra 1973) eliminates `P` by solving
+//! the KKT system for every `(u, θ)`, leaving a reduced problem in the
+//! outer variables whose residual `[N P* - D ; R(P* - c)]`
+//! (`RᵀR = λS + reg·I`) equals the inner objective.
 //!
 //! The exact Jacobian with respect to `u` has a direct term (moving `u_j`
 //! moves point `j` along the curve) and a coupling term through `∂P*/∂u_j`,
@@ -31,8 +33,10 @@ use crate::{bail, centripetal_parameters, Result, Vec2};
 
 /// Weight of the pull of each geometric junction's speed ratio towards its
 /// natural value, relative to the smoothing weight: the weakest that keeps
-/// `α` clear of its range limits.
-pub const ALPHA_PULL: f64 = 3e-5;
+/// `α` clear of its range limits. (It was 3e-5 of the weight scaled by the
+/// knots, whose default was a million times the present one: at the
+/// default the pull is the same.)
+pub const ALPHA_PULL: f64 = 30.0;
 
 /// Weight, relative to the data extent, of the rows that keep the curve's
 /// speed between consecutive points from jumping between neighbouring pairs.
@@ -41,6 +45,23 @@ pub const SPEED_PULL: f64 = 1e-3;
 /// Change of log speed from one pair of points to the next, beyond its
 /// change in the centripetal parameters, that costs nothing.
 pub const SPEED_SLACK: f64 = 1.0;
+
+/// The bending penalty matrix of a chain, `Σ_s (L/L_s)³ S_s` (block
+/// diagonal), with `S_s` the [`bending_energy_matrix`] of section `s`, `L_s`
+/// the polyline length of its data and `L` that of the whole chain's data.
+///
+/// A section run at a steady speed has `∫|C_s''|² du = L_s³ ∫κ² ds`, so the
+/// penalty is about `L³ ∫κ² ds` along the chain: the curve's bending, the
+/// same on any knots, at any control-point count and wherever the chain is
+/// cut, and scaled with the data like the squared distances it is weighed
+/// against, so the smoothing weight has no unit. The lengths are the
+/// data's, so nothing the fit moves changes the weights.
+pub(crate) fn bending_weights(data: &[Vec2], lengths: &[f64], knots: &[Vec<f64>], degree: usize) -> DMatrix<f64> {
+    let chain: f64 = data.windows(2).map(|w| (w[1] - w[0]).norm()).sum();
+    let blocks: Vec<DMatrix<f64>> =
+        knots.iter().zip(lengths).map(|(k, &length)| bending_energy_matrix(k, degree) * (chain / length).powi(3)).collect();
+    block_diag(&blocks)
+}
 
 /// Everything solved at one `(u, θ)`.
 struct Solution {
@@ -135,18 +156,16 @@ impl VarProProblem {
             offsets.push(offsets.last().unwrap() + num_control_points(k, degree));
         }
         let total = *offsets.last().unwrap();
+        let constraints = ChainConstraints::new(sections, &knots, degree, junctions, ends.0, ends.1)?;
+        let theta = constraints.initial_params();
 
         let mut penalty = DMatrix::identity(total, total) * regularization;
-        let bending_energy =
-            (smoothing > 0.0).then(|| block_diag(&knots.iter().map(|k| bending_energy_matrix(k, degree)).collect::<Vec<_>>()));
+        let bending_energy = (smoothing > 0.0).then(|| bending_weights(&data, constraints.lengths(), &knots, degree));
         if let Some(s) = &bending_energy {
             penalty += s * smoothing;
         }
         let penalty_root = matrix_root(&penalty);
         let center = data.iter().sum::<Vec2>() / data.len() as f64;
-
-        let constraints = ChainConstraints::new(sections, &knots, degree, junctions, ends.0, ends.1)?;
-        let theta = constraints.initial_params();
 
         // With smoothing a geometric junction can lower the bending energy by
         // changing α alone, running it to the end of its range; a weak pull of
@@ -589,6 +608,67 @@ mod tests {
             let err = (fd - jt.column(j)).abs().max();
             assert!(err < 1e-5 * (1.0 + jt.column(j).abs().max()), "theta column {j}: {err}");
         }
+    }
+
+    /// `(P - c)ᵀ λS (P - c)` of a problem without ridge.
+    fn penalty(problem: &VarProProblem, p: &DMatrix<f64>) -> f64 {
+        let center = DMatrix::from_fn(p.nrows(), 2, |_, k| problem.center[k]);
+        (&problem.penalty_root * (p - center)).norm_squared()
+    }
+
+    /// The penalty is the curve's: the same curve written on refined knots
+    /// (here packed towards the nose, where the trace scaling once weighed
+    /// an unchanged curve less) has the same penalty, and data moved and
+    /// scaled with the curve scale it like the squared distances.
+    #[test]
+    fn the_penalty_measures_the_curve() {
+        let sections = sections();
+        let problem = |sections: &[Vec<Vec2>], knots: Vec<Vec<f64>>| {
+            VarProProblem::new(sections, knots, 5, vec![Junction::new(2, true, true).unwrap()], (End::default(), End::default()), 1e-9, 0.0)
+                .unwrap()
+        };
+        let uniform = vec![open_uniform_knots(5, 9).unwrap(); 2];
+        let one = problem(&sections, uniform.clone());
+        let u = one.initial_parameters();
+        let p = one.control_points(&u, &one.theta);
+        let base = penalty(&one, &p);
+        assert!(base > 0.0);
+        // Knots inserted where the upper section ends and the lower starts,
+        // each by Boehm's rule (the curve unchanged to rounding).
+        let refine = |knots: &[f64], points: &[Vec2], at: &[f64]| {
+            let (mut t, mut q) = (knots.to_vec(), points.to_vec());
+            for &x in at {
+                let k = crate::basis::find_span(&t, 5, x);
+                q = (0..=q.len())
+                    .map(|i| {
+                        if i + 5 <= k {
+                            q[i]
+                        } else if i > k {
+                            q[i - 1]
+                        } else {
+                            let a = (x - t[i]) / (t[i + 5] - t[i]);
+                            q[i - 1] * (1.0 - a) + q[i] * a
+                        }
+                    })
+                    .collect();
+                t.insert(k + 1, x);
+            }
+            (t, q)
+        };
+        let split = one.split_control_points(&p);
+        let (t0, q0) = refine(&uniform[0], &split[0], &[0.9, 0.95, 0.97]);
+        let (t1, q1) = refine(&uniform[1], &split[1], &[0.01, 0.03, 0.05, 0.07]);
+        let refined = problem(&sections, vec![t0, t1]);
+        let stacked = points_to_matrix(&[q0, q1].concat());
+        let again = penalty(&refined, &stacked);
+        assert!((again - base).abs() < 1e-9 * base, "{base} {again}");
+        // Moved and scaled: the penalty scales like a squared distance.
+        let (scale, shift) = (37.5, Vec2::new(-1e3, 250.0));
+        let moved: Vec<Vec<Vec2>> = sections.iter().map(|s| s.iter().map(|q| q * scale + shift).collect()).collect();
+        let other = problem(&moved, uniform);
+        let p_moved = p.map_with_location(|_, k, v| v * scale + shift[k]);
+        let again = penalty(&other, &p_moved);
+        assert!((again - scale * scale * base).abs() < 1e-9 * scale * scale * base, "{base} {again}");
     }
 
     #[test]

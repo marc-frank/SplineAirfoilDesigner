@@ -53,7 +53,12 @@ pub struct ChainOptions {
     pub fix_junctions: bool,
     /// Interpolate the first and last point of the chain.
     pub fix_ends: bool,
-    /// Weight of the bending-energy penalty (0 disables it).
+    /// Weight of the bending penalty against the squared distances of the
+    /// points (0 disables it). The penalty is the curve's bending,
+    /// `Σ_s (L/L_s)³ ∫|C_s''|² du` with `L_s` the length of section `s`'s
+    /// points and `L` the chain's: about `L³ ∫κ² ds`. So the weight has no
+    /// unit and means the same at any scale, knots, control-point count and
+    /// cut of the chain.
     pub smoothing: f64,
     /// Ridge towards the data centroid that keeps the solve well posed.
     pub regularization: f64,
@@ -65,7 +70,7 @@ impl Default for ChainOptions {
             continuity: Continuity::All(Junction { order: 1, geometric: true, fixed: true }),
             fix_junctions: true,
             fix_ends: true,
-            smoothing: 1e-3,
+            smoothing: 1e-9,
             regularization: 1e-12,
         }
     }

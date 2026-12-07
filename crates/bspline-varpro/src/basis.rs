@@ -307,8 +307,11 @@ impl SparseRows {
     }
 }
 
-/// Gram matrix `S_ij = ∫ B_i'' B_j'' du`, scaled to trace `n` (so the
-/// smoothing weight hardly depends on the control-point count).
+/// Gram matrix `S_ij = ∫₀¹ B_i''(u) B_j''(u) du`, so that `PᵀSP` is the
+/// curve's parametric bending `∫|C''(u)|² du`: a property of the curve,
+/// the same for the same curve written on other knots. (It was scaled to
+/// trace `n`; the trace grows like `Σ 1/h³` as a knot span `h` shrinks, so
+/// free knots could lower the penalty of an unchanged curve by packing.)
 pub fn bending_energy_matrix(knots: &[f64], degree: usize) -> DMatrix<f64> {
     // The integrand is a polynomial of degree 2 (p - 2) on every span,
     // which a Gauss rule of p - 1 points integrates exactly; 8 points do
@@ -338,10 +341,6 @@ pub fn bending_energy_matrix(knots: &[f64], degree: usize) -> DMatrix<f64> {
                 }
             }
         }
-    }
-    let trace = s.trace();
-    if trace > 1e-15 {
-        s *= n as f64 / trace;
     }
     s
 }
@@ -482,17 +481,54 @@ mod tests {
                     }
                 }
             }
-            finer *= n as f64 / finer.trace();
             let off = (&s - &finer).abs().max() / finer.abs().max();
             assert!(off < 1e-9, "degree {degree}: off by {off:.2e}");
         }
     }
 
+    /// `P` written on the knots with `u` inserted (Boehm): the same curve.
+    fn insert_knot(knots: &[f64], degree: usize, points: &[Vec2], u: f64) -> (Vec<f64>, Vec<Vec2>) {
+        let k = find_span(knots, degree, u);
+        let mut refined = Vec::with_capacity(points.len() + 1);
+        for i in 0..=points.len() {
+            refined.push(if i + degree <= k {
+                points[i]
+            } else if i > k {
+                points[i - 1]
+            } else {
+                let a = (u - knots[i]) / (knots[i + degree] - knots[i]);
+                points[i - 1] * (1.0 - a) + points[i] * a
+            });
+        }
+        let mut t = knots.to_vec();
+        t.insert(k + 1, u);
+        (t, refined)
+    }
+
+    fn bending(knots: &[f64], degree: usize, points: &[Vec2]) -> f64 {
+        let s = bending_energy_matrix(knots, degree);
+        let p = DMatrix::from_fn(points.len(), 2, |i, k| points[i][k]);
+        (p.transpose() * s * p).trace()
+    }
+
+    /// The bending is the curve's: written on refined knots (here packed
+    /// towards one end, where the old trace scaling weighed it 0.3 to 1.7
+    /// times as much) the same curve has the same bending.
     #[test]
-    fn bending_energy_trace() {
+    fn the_same_curve_on_other_knots_bends_the_same() {
         let t = open_uniform_knots(5, 12).unwrap();
+        let points: Vec<Vec2> = (0..12).map(|i| Vec2::new(i as f64 / 11.0, 0.1 * (2.5 * i as f64).sin() + 0.02 * (i * i) as f64)).collect();
         let s = bending_energy_matrix(&t, 5);
-        assert!((s.trace() - 12.0).abs() < 1e-10);
-        assert!((&s - s.transpose()).abs().max() < 1e-12);
+        assert!((&s - s.transpose()).abs().max() < 1e-12 * s.abs().max());
+        let before = bending(&t, 5, &points);
+        let original = crate::BSpline::new(5, t.clone(), points.clone()).unwrap();
+        let (mut knots, mut refined) = (t, points);
+        for u in [0.01, 0.02, 0.03, 0.05, 0.08, 0.5, 0.51] {
+            (knots, refined) = insert_knot(&knots, 5, &refined, u);
+        }
+        let curve = crate::BSpline::new(5, knots.clone(), refined.clone()).unwrap();
+        assert!((0..=100).all(|i| (curve.point(i as f64 / 100.0) - original.point(i as f64 / 100.0)).norm() < 1e-13));
+        let after = bending(&knots, 5, &refined);
+        assert!((after - before).abs() < 1e-10 * before, "{before} {after}");
     }
 }

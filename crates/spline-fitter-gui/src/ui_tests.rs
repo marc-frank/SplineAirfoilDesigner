@@ -71,8 +71,8 @@ fn reference_session() {
     finish(&mut h);
     {
         let app = h.state();
-        assert!(app.status.starts_with("Completed (VarPro LM): 39 evaluations in "), "{}", app.status);
-        assert!(app.status.ends_with(" | RMS error 8.978e-07 | max deviation 4.59e-06, RMS 8.98e-07, 49 control points"), "{}", app.status);
+        assert!(app.status.starts_with("Completed (VarPro LM): 29 evaluations in "), "{}", app.status);
+        assert!(app.status.ends_with(" | RMS error 8.961e-07 | max deviation 4.57e-06, RMS 8.96e-07, 49 control points"), "{}", app.status);
         assert_eq!(app.projects.label(), "Unsaved project*\n1 airfoil, 1 optimization run");
         assert_eq!(app.fit.as_ref().unwrap().section_counts(), vec![25, 25]);
     }
@@ -117,7 +117,7 @@ fn reference_session() {
     {
         let app = h.state();
         assert!(app.status.starts_with("Sweep complete: 2 fits in "), "{}", app.status);
-        assert!(app.status.ends_with(" | Best: Control points 25, RMS deviation 8.978e-07"), "{}", app.status);
+        assert!(app.status.ends_with(" | Best: Control points 25, RMS deviation 8.961e-07"), "{}", app.status);
         assert!(!app.settings.control_points.active);
         assert_eq!(app.settings.control_points.value.value, 25);
     }
@@ -877,10 +877,10 @@ fn a_sweep_ends_on_its_best_run() {
     {
         // More smoothing fits worse: the first step is the best.
         let smoothing = &mut h.state_mut().settings.smoothing;
-        smoothing.value = 0.001;
+        smoothing.value = 1e-9;
         smoothing.toggle(true);
-        smoothing.end = 0.5;
-        smoothing.step = 0.249;
+        smoothing.end = 5e-7;
+        smoothing.step = 2.49e-7;
     }
     h.run_steps(2);
     h.state_mut().on_fit();
@@ -893,7 +893,7 @@ fn a_sweep_ends_on_its_best_run() {
     let shown = app.projects.shown().expect("a run is shown");
     assert_eq!(shown.run_id, runs[0].run_id, "the best run, not the last step");
     assert_eq!(app.fit.as_ref(), Some(&shown.result));
-    assert_eq!(shown.optimization_config.smoothing_weight, 0.001);
+    assert_eq!(shown.optimization_config.smoothing_weight, 1e-9);
 }
 
 /// Kept comb settings outside what their fields take (a settings file of
@@ -2196,7 +2196,7 @@ fn sidebar_settings_are_kept() {
     }
     h.run_steps(2);
     let kept = h.state().store.value("sidebar").cloned().expect("written");
-    assert_eq!(kept["smoothing"], 1e-7);
+    assert_eq!(kept["bending_weight"], 1e-7);
     assert_eq!((kept["tolerance_goal"].as_bool(), kept["control_points"].as_u64()), (Some(true), Some(6)));
     let defaults = crate::settings::Settings::default();
     let mut next = defaults.clone();

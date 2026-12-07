@@ -457,8 +457,8 @@ mod tests {
         let options = OptimizationConfig::default();
         let fit = to_fit(run_optimization(&config, &options, &airfoil, &mut Unmonitored).unwrap(), 5);
         let r = fit_report(&airfoil.sections, &fit, Some(6), None);
-        assert!(close(r.max_deviation, 4.587e-6, 1e-3), "{}", r.max_deviation);
-        assert!(close(r.rms_deviation, 8.978e-7, 1e-3));
+        assert!(close(r.max_deviation, 4.569e-6, 1e-3), "{}", r.max_deviation);
+        assert!(close(r.rms_deviation, 8.961e-7, 1e-3), "{}", r.rms_deviation);
         let f = r.fairness.as_ref().unwrap();
         assert_eq!(f.curvature_extrema, 5);
         assert!(close(f.leading_edge_radius.unwrap(), 0.015698, 1e-3));
@@ -469,12 +469,12 @@ mod tests {
         // horizontal through the trailing edge, 2.000 % at 40.65 %.
         assert!(close(s.max_thickness, 0.120047, 1e-4) && close(s.max_thickness_x, 0.29873, 1e-3), "{s:?}");
         assert!(close(s.max_camber, 0.019069, 1e-3) && close(s.max_camber_x, 0.41672, 1e-3), "{s:?}");
-        assert_eq!(r.summary_line(), "max deviation 4.59e-06, RMS 8.98e-07, 49 control points");
+        assert_eq!(r.summary_line(), "max deviation 4.57e-06, RMS 8.96e-07, 49 control points");
         // As text: the title, a tab between label and value, the junction table.
         let text = r.text("NACA 2412");
         let lines: Vec<&str> = text.lines().collect();
         assert_eq!(lines[0], "NACA 2412");
-        assert_eq!(lines[1], "Max orthogonal deviation\t4.587e-06");
+        assert_eq!(lines[1], "Max orthogonal deviation\t4.569e-06");
         assert!(lines.contains(&"Control points (chain)\t49"), "{text}");
         assert!(lines.contains(&"Junction\tGap\tTangent angle\tΔκ\tΔ dκ/ds"), "{text}");
         assert!(text.ends_with('\n'));

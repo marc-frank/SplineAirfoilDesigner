@@ -392,6 +392,8 @@ pub fn solve_free_knots(
 /// Settings of [`fit_to_tolerance`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct ToleranceOptions {
+    /// By default with a smoothing of 1e-13, ten thousand times weaker than
+    /// a fixed-count fit's: the search is after the fewest control points.
     pub chain: ChainOptions,
     /// Start from this many control points per section (raised to the
     /// fewest the end conditions allow) instead of the fewest.
@@ -417,7 +419,7 @@ pub struct ToleranceOptions {
 impl Default for ToleranceOptions {
     fn default() -> Self {
         ToleranceOptions {
-            chain: ChainOptions { smoothing: 1e-7, ..ChainOptions::default() },
+            chain: ChainOptions { smoothing: 1e-13, ..ChainOptions::default() },
             initial_control_points: None,
             initial_parameters: None,
             max_control_points: None,

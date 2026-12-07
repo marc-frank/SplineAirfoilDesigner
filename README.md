@@ -320,8 +320,9 @@ Python results), and differs on purpose where the behaviour was a defect:
   differed (NACA 2412, two sections of 25 control points, G1 to G3, pinned
   or fitted junction: control points 5.6e-9 to 1.9e-6 apart, now 5e-14 to
   3e-12; a wedge in four sections, G3: control points 1.2e-2 off its
-  mirror image, now 2e-9). The reference fit takes 39 evaluations for
-  Python's 33 (31 with the junction point's parameter free).
+  mirror image, now 2e-9). The reference fit took 39 evaluations for
+  Python's 33 (31 with the junction point's parameter free); it takes 29
+  since the smoothing weighs the curve's bending (below).
 - A junction between sections that share no point (the library and the
   Python module take such chains; the application always cuts at a
   point) is fitted, pinned or not (`ChainConstraints`): there is no data
@@ -369,6 +370,33 @@ Python results), and differs on purpose where the behaviour was a defect:
   of refining the previous step's: the solver's steps move a point's
   parameter anywhere on the curve, and the refined feet then joined points to
   the wrong part of it (whiskers across the airfoil).
+- The Smoothing weight weighs the curve's own bending,
+  `Σ_s (L/L_s)³ ∫|C_s''|² du` with `L_s` the length of section `s`'s
+  points and `L` the chain's: about `L³ ∫κ² ds`
+  (`problem::bending_weights`). Python divided each section's
+  `∫|C''|² du` by the trace of its matrix, a property of the knots, so the
+  weight acted per knot span (per unit of smoothing 8.3e-4 at 8 control
+  points, 8.3e-6 at 25, 8.8e-7 at 60 on NACA 2412) and per section length
+  cubed, and free knots lowered the penalty by packing onto the gap floor
+  without changing the curve (NACA 0012, two sections of 12, G2: both
+  sections' first knots at 0.05, 0.10, 0.15, RMS 5.04e-7 against 4.55e-7
+  on uniform knots; now none on the floor, 2.84e-7 against 3.00e-7). The
+  weight now has no unit and means the same at any scale, knots,
+  control-point count and cut. Its default 1e-9 is the 1-2-5 value nearest
+  the one that gives the default fit (25 control points, G3) of NACA 0012
+  and 2412 the bending weight Python's 1e-3 gave it (1.04e-9); the
+  library's tolerance search takes 1e-13 for Python's 1e-7. Smoothing
+  values quoted in this list from earlier measurements are of Python's
+  weight. The window keeps the sidebar's weight under a new name, so a
+  smoothing kept by an earlier version is not read; project files keep the
+  weights their runs were fitted with, of Python's kind.
+  - The reference fit is 8.961e-7 in 29 evaluations (Python 8.978e-7 in
+    33).
+  - A short section's bending counts like any part of the curve's, where
+    the trace all but exempted it: the three-point face of a cut nose,
+    between two corners, is flattened by 4.3e-5 at its middle point by the
+    default smoothing (1.1e-6 before), and fits of few control points are
+    smoothed far less than before (Saratov at 8: RMS 1.6e-4, was 2.9e-4).
 - Tolerance fits use the sidebar's Smoothing weight (Python used a fixed
   1e-7 and greyed the field out), and it can be swept in tolerance mode.
   Project files are format 1.1.0; tolerance runs of older files are loaded

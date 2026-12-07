@@ -26,12 +26,11 @@ fn varpro_g3_fixed_count() {
     assert_eq!(result.num_control_points(), vec![25, 25]);
     assert!(result.success, "{}", result.message);
     assert_eq!(result.message, "`ftol` termination condition is satisfied.");
-    assert!(close(result.rms_error, 8.978e-7, 1e-3), "rms {}", result.rms_error);
-    // 33 in Python, 31 with the junction written so that neither section
-    // is the reference while the junction point's parameter was still an
-    // unknown and all parameters shared one normalization: other paths to
-    // the same fit.
-    assert_eq!(result.nfev, 39);
+    // Python's 8.978e-7 (in 33 evaluations) was fitted with the bending
+    // weighed by a property of the knots; the default smoothing of the
+    // curve's own bending weighs it 0.96 times as much here.
+    assert!(close(result.rms_error, 8.961e-7, 1e-3), "rms {}", result.rms_error);
+    assert_eq!(result.nfev, 29);
 }
 
 /// A fit does not depend on the end its points are listed from, so the
@@ -161,18 +160,46 @@ fn g2(smoothing: f64) -> ChainOptions {
     ChainOptions { continuity: Continuity::All(Junction::new(2, true, true).unwrap()), smoothing, ..ChainOptions::default() }
 }
 
-/// Free knots are unknowns of the one Levenberg-Marquardt loop. About 40
+/// Free knots go where the points need them. The penalty is the curve's
+/// own bending, which moving the knots does not change, so packing them
+/// gains nothing: no knot of a symmetric outline sits on the smallest gap,
+/// and the fit is no worse than on uniform knots. (While the penalty was
+/// divided by a property of the knots, both sections' first knots sat on
+/// the gap floor, 0.05, 0.10, 0.15, at a worse RMS than uniform knots.)
+#[test]
+fn free_knots_leave_the_gap_floor() {
+    let points: Vec<Vec2> = Naca4::new("0012", true).unwrap().points(81).iter().map(|p| p.map(|v| (v * 1e6).round_ties_even() / 1e6)).collect();
+    let sections = vec![points[..=80].to_vec(), points[80..].to_vec()];
+    let fit_with = |knot_placement| {
+        let options = FitOptions { chain: g2(ChainOptions::default().smoothing), knot_placement, ..FitOptions::default() };
+        fit(&sections, &[12, 12], 5, &options, &mut Silent).unwrap()
+    };
+    let (uniform, free) = (fit_with(KnotPlacement::Uniform), fit_with(KnotPlacement::Free));
+    assert!(free.success, "{}", free.message);
+    assert!(free.rms_error <= uniform.rms_error, "free {:e}, uniform {:e}", free.rms_error, uniform.rms_error);
+    for knots in &free.knots {
+        let inner = bspline_varpro::interior_knots(knots, 5);
+        let gaps: Vec<f64> = [0.0].iter().chain(inner).zip(inner.iter().chain(&[1.0])).map(|(a, b)| b - a).collect();
+        assert!(gaps.iter().all(|&g| g > 1.1 * bspline_varpro::MIN_KNOT_GAP), "{inner:?}");
+    }
+}
+
+/// Free knots are unknowns of the one Levenberg-Marquardt loop. About 20
 /// seconds; run with `cargo test --release -- --ignored`.
 #[test]
 #[ignore]
 fn varpro_g2_free_knots() {
     let sections = naca2412();
-    let options = FitOptions { chain: g2(1e-7), knot_placement: KnotPlacement::Free, ..FitOptions::default() };
+    let options = FitOptions { chain: g2(1e-13), knot_placement: KnotPlacement::Free, ..FitOptions::default() };
     let result = fit(&sections, &[12, 12], 5, &options, &mut Silent).unwrap();
     assert!(result.success, "{}", result.message);
-    assert!(close(result.rms_error, 2.9394e-7, 1e-3), "rms {}", result.rms_error);
-    // The first interior knot sits on the minimum gap.
-    assert!(close(result.knots[0][6], 0.05, 1e-4), "{:?}", result.knots[0]);
+    // Python's 2.9394e-7 came with the first interior knot on the minimum
+    // gap, where the penalty divided by a property of the knots put it
+    // (4.47e-7 here before the penalty measured the curve). The
+    // finite-difference knot columns leave the last digits to rounding.
+    // At this weak a smoothing the penalty no longer decides where the
+    // knots go: the upper section's sit 0.05 apart from 0.26 to 0.51.
+    assert!(close(result.rms_error, 2.914e-7, 1e-2), "rms {}", result.rms_error);
 }
 
 struct Refits(Vec<(Vec<usize>, f64)>);
@@ -186,7 +213,7 @@ impl bspline_varpro::Observer for Refits {
 
 fn search(placement: KnotPlacement) -> (bspline_varpro::FitResult, Vec<(Vec<usize>, f64)>) {
     use bspline_varpro::{fit_to_tolerance, ToleranceOptions};
-    let options = ToleranceOptions { chain: g2(1e-7), knot_placement: placement, ..ToleranceOptions::default() };
+    let options = ToleranceOptions { chain: g2(1e-13), knot_placement: placement, ..ToleranceOptions::default() };
     let mut refits = Refits(vec![]);
     let result = fit_to_tolerance(&naca2412(), 1e-6, 5, &options, &mut refits).unwrap();
     assert!(result.success, "{}", result.message);

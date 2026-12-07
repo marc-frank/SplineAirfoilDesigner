@@ -4,7 +4,7 @@ use eframe::egui::{self, Align, Layout, RichText, Ui};
 use spline_fitter::bspline_varpro::KnotPlacement;
 use spline_fitter::formatting::{format_duration, format_error, number};
 use spline_fitter::geometry::{corners, find_leading_edge_index, split_into_sections, Corner};
-use spline_fitter::models::{OptimizerType, Parameterization, ToleranceMetric};
+use spline_fitter::models::{OptimizationConfig, OptimizerType, Parameterization, ToleranceMetric};
 use spline_fitter::Vec2;
 
 use crate::app::App;
@@ -441,15 +441,18 @@ impl App {
                                 ui.horizontal(|ui| {
                                     ui.spacing_mut().item_spacing.x = size::TIGHT;
                                     let sm = &mut s.smoothing;
+                                    // One step up from 0 is the default weight.
+                                    let default = OptimizationConfig::default().smoothing_weight;
+                                    let tip = format!("Weight of the curve's bending for VarPro LM (0 turns it off; default {}).", number(default, ".6g"));
                                     let boxes = if sm.active { 2.0 } else { 1.0 };
                                     let each = ((width - size::CONTROL_HEIGHT - size::TIGHT * boxes) / boxes).max(56.0);
-                                    widgets::scientific_field(ui, &p, "smoothing", &mut sm.value, (0.0, f64::INFINITY), 1e-3, Field::new(each, "Bending energy weight for VarPro LM (0 turns it off; default 0.001)."));
+                                    widgets::scientific_field(ui, &p, "smoothing", &mut sm.value, (0.0, f64::INFINITY), default, Field::new(each, &tip));
                                     let mut active = sm.active;
                                     if widgets::sweep_toggle(ui, &p, &mut active, true) {
                                         sm.toggle(active);
                                     }
                                     if sm.active {
-                                        widgets::scientific_field(ui, &p, "smoothing_end", &mut sm.end, (0.0, f64::INFINITY), 1e-3, Field::new(each, ""));
+                                        widgets::scientific_field(ui, &p, "smoothing_end", &mut sm.end, (0.0, f64::INFINITY), default, Field::new(each, ""));
                                     }
                                 });
                                 if s.smoothing.active {
@@ -457,7 +460,7 @@ impl App {
                                         ui.label(RichText::new("Step").color(p.text_2));
                                         let sm = &mut s.smoothing;
                                         let min = sm.single_step / 1000.0;
-                                        widgets::scientific_field(ui, &p, "smoothing_step", &mut sm.step, (min, f64::INFINITY), 1e-3, Field::new((width - 40.0).max(60.0), "Distance between the swept values"));
+                                        widgets::scientific_field(ui, &p, "smoothing_step", &mut sm.step, (min, f64::INFINITY), sm.single_step, Field::new((width - 40.0).max(60.0), "Distance between the swept values"));
                                     });
                                 }
                             });

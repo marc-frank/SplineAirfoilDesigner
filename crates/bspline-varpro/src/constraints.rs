@@ -257,6 +257,12 @@ impl ChainConstraints {
         self.slots.len()
     }
 
+    /// The polyline length of every section's data (1 if zero): fixed by
+    /// the data, whatever the fit does.
+    pub fn lengths(&self) -> &[f64] {
+        &self.lengths
+    }
+
     fn ratio(&self, junction: usize) -> f64 {
         self.lengths[junction] / self.lengths[junction + 1]
     }

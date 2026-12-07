@@ -216,7 +216,7 @@ impl Default for Settings {
             control_points: IntSweep::new(c.num_control_points, 2, UNLIMITED),
             per_junction: c.junction_continuity.join(", "),
             knot_gap: o.min_knot_gap,
-            smoothing: FloatSweep::new(o.smoothing_weight, 1e-3),
+            smoothing: FloatSweep::new(o.smoothing_weight, o.smoothing_weight),
             optimize_junctions: o.optimize_le_position,
         };
         s.optimizer_changed();
@@ -272,7 +272,9 @@ impl Values {
             "control_points": self.control_points,
             "per_junction": self.per_junction,
             "knot_gap": self.knot_gap,
-            "smoothing": self.smoothing,
+            // Not "smoothing", the key of the weight scaled by the knots
+            // (1e-3 of that is about 1e-9 of this): an old value is not read.
+            "bending_weight": self.smoothing,
             "optimize_junctions": self.optimize_junctions,
         })
     }
@@ -303,7 +305,7 @@ impl Values {
             control_points: count("control_points", d.control_points),
             per_junction: text("per_junction").map_or_else(|| d.per_junction.clone(), str::to_string),
             knot_gap: float("knot_gap", d.knot_gap, |v| v.is_finite() && v >= 0.0),
-            smoothing: float("smoothing", d.smoothing, |v| v.is_finite() && v >= 0.0),
+            smoothing: float("bending_weight", d.smoothing, |v| v.is_finite() && v >= 0.0),
             optimize_junctions: flag("optimize_junctions", d.optimize_junctions),
             degree_sweep: (false, d.degree_sweep.1),
             count_sweep: (false, d.count_sweep.1),
@@ -941,8 +943,10 @@ mod tests {
         assert_eq!((t.control_points.value.value, t.per_junction.as_str()), (6, "G2"));
         assert!(!t.sweeping());
         // Unreadable entries keep their defaults.
-        let odd = serde_json::json!({"degree": "five", "smoothing": -1.0, "optimizer": "gn-varpro", "knot_placement": "odd"});
+        let odd = serde_json::json!({"degree": "five", "bending_weight": -1.0, "optimizer": "gn-varpro", "knot_placement": "odd"});
         assert_eq!(Values::from_json(&odd, &defaults), defaults);
+        // A smoothing kept before the weight measured the curve is not read.
+        assert_eq!(Values::from_json(&serde_json::json!({"smoothing": 1e-3}), &defaults), defaults);
     }
 
     #[test]
