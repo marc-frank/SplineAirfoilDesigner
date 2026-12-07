@@ -497,7 +497,8 @@ fn varpro_g2_tolerance_search_uniform() {
     assert!(close(result.max_deviation.unwrap(), 8.3929e-7, 1e-3), "{:?}", result.max_deviation);
 }
 
-/// Specification 21, item 11: about 20 seconds; run with
+/// Specification 21, item 11: about 20 seconds on its own, up to a minute
+/// beside the other two and other work on the machine; run with
 /// `cargo test --release -- --ignored`. Python's search ended at 11 and 11
 /// control points (7.9338e-7) after 9 refits, with the bending weighed by
 /// a property of the knots; with the bending of the curve itself it ends
