@@ -101,7 +101,8 @@ pub fn distance_to_curves(points: &[Vec2], curves: &[BSpline]) -> Vec<f64> {
 /// Curvature-comb quality of a chain of planar curves.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Fairness {
-    /// Interior curvature extrema of all sections (wiggles in the comb).
+    /// Interior curvature extrema of the chain (wiggles in the comb),
+    /// counted along it as [`curvature_extrema`] finds them.
     pub curvature_extrema: usize,
     /// `∫(dκ/ds)² ds` over the chain.
     pub roughness: f64,
@@ -113,7 +114,7 @@ pub struct Fairness {
 /// largest curvature, or at the level of rounding noise, are not counted.
 pub fn fairness(curves: &[BSpline]) -> Fairness {
     let (grids, kappas, threshold, max_curvature) = curvature_samples(curves);
-    let curvature_extrema = kappas.iter().map(|k| count_turns(k, threshold)).sum();
+    let curvature_extrema = curvature_runs(curves, &grids, &kappas).iter().map(|run| count_turns(&run.1, threshold)).sum();
     let (nodes, weights) = gauss_legendre(8);
     let mut roughness = 0.0;
     let mut max_curvature_slope: f64 = 0.0;
@@ -150,9 +151,43 @@ fn curvature_samples(curves: &[BSpline]) -> (Vec<Vec<f64>>, Vec<Vec<f64>>, f64, 
 
 /// Where the curvature has the extrema [`fairness`] counts: `(curve,
 /// parameter)` of each.
+///
+/// A junction belongs to both curves, so the curvature is one sequence
+/// along the chain across every junction where the tangent is continuous
+/// (G1 and up, C1 and up), and a peak on the junction is an extremum like
+/// any other. Each curve's samples run to its end, so a junction is two
+/// samples at one point: equal curvature at G2 and up, the jump at G1. A
+/// corner (G0, C0), where the curvature does not go on, starts a new
+/// sequence, as the ends of the chain do.
 pub fn curvature_extrema(curves: &[BSpline]) -> Vec<(usize, f64)> {
     let (grids, kappas, threshold, _) = curvature_samples(curves);
-    kappas.iter().zip(&grids).enumerate().flat_map(|(s, (k, g))| turns(k, threshold).into_iter().map(move |i| (s, g[i]))).collect()
+    curvature_runs(curves, &grids, &kappas).into_iter().flat_map(|(at, kappa)| turns(&kappa, threshold).into_iter().map(move |i| at[i])).collect()
+}
+
+/// The largest angle, in radians, between the tangents of two curves at a
+/// junction where the tangent is continuous: the square root of the
+/// machine epsilon, half the digits of a unit vector. The constraints of a
+/// junction fitted with G1 or C1 and up hold to rounding, far below this; a
+/// corner turns by degrees. The curves alone are measured, so a chain
+/// drawn while it is fitted is counted as its report will be.
+const TANGENT_CONTINUOUS: f64 = 1.4901161193847656e-8;
+
+/// The curvature samples of a chain as the sequences extrema are counted
+/// on: `(curve, parameter)` and `κ` of each sample, curve after curve, a
+/// new sequence after each junction whose tangents turn (a corner).
+#[allow(clippy::type_complexity)]
+fn curvature_runs(curves: &[BSpline], grids: &[Vec<f64>], kappas: &[Vec<f64>]) -> Vec<(Vec<(usize, f64)>, Vec<f64>)> {
+    let corner: Vec<bool> = junctions(curves).iter().map(|j| !(j.tangent_angle <= TANGENT_CONTINUOUS)).collect();
+    let mut runs: Vec<(Vec<(usize, f64)>, Vec<f64>)> = Vec::new();
+    for (s, (grid, kappa)) in grids.iter().zip(kappas).enumerate() {
+        if s == 0 || corner[s - 1] {
+            runs.push((Vec::new(), Vec::new()));
+        }
+        let (at, values) = runs.last_mut().unwrap();
+        at.extend(grid.iter().map(|&u| (s, u)));
+        values.extend_from_slice(kappa);
+    }
+    runs
 }
 
 /// Where the signed curvature changes sign along the chain (inflections):
@@ -437,6 +472,45 @@ mod tests {
             let (before, at, after) = (k(u - 0.02), k(u), k(u + 0.02));
             assert!((at - before) * (after - at) <= step, "{u}: {before} {at} {after}");
         }
+    }
+
+    /// A peak of the curvature on a junction is counted, and found, as on
+    /// one curve: a junction belongs to both sections. A corner there
+    /// starts the count anew, as an end of the chain does.
+    #[test]
+    fn a_curvature_peak_on_a_junction_counts() {
+        // A Bézier arch, its curvature peaking at the middle, and its two
+        // halves (de Casteljau at 0.5): the same curve, joined with G∞.
+        let arch: Vec<Vec2> = [(0.0, 0.0), (0.2, 1.0), (0.8, 1.0), (1.0, 0.0)].iter().map(|&(x, y)| Vec2::new(x, y)).collect();
+        let mid = |a: Vec2, b: Vec2| 0.5 * (a + b);
+        let (q0, q1, q2) = (mid(arch[0], arch[1]), mid(arch[1], arch[2]), mid(arch[2], arch[3]));
+        let (r0, r1) = (mid(q0, q1), mid(q1, q2));
+        let top = mid(r0, r1);
+        let halves = [BSpline::uniform(3, vec![arch[0], q0, r0, top]).unwrap(), BSpline::uniform(3, vec![top, r1, q2, arch[3]]).unwrap()];
+        let whole = [BSpline::uniform(3, arch.clone()).unwrap()];
+        assert_eq!(fairness(&whole).curvature_extrema, 1);
+        assert_eq!(fairness(&halves).curvature_extrema, 1);
+        let found = curvature_extrema(&halves);
+        assert_eq!(found.len(), 1);
+        let (s, u) = found[0];
+        assert!((halves[s].point(u) - top).norm() < 1e-15, "{found:?}");
+        // Listed the other way round: the same.
+        let back: Vec<BSpline> = halves
+            .iter()
+            .rev()
+            .map(|c| BSpline { knots: c.knots.iter().rev().map(|t| 1.0 - t).collect(), control_points: c.control_points.iter().rev().copied().collect(), ..c.clone() })
+            .collect();
+        assert_eq!(fairness(&back).curvature_extrema, 1);
+        let (s, u) = curvature_extrema(&back)[0];
+        assert!((back[s].point(u) - top).norm() < 1e-15);
+        // The second half turned about the junction by a degree: a corner,
+        // where neither side's curvature runs on to a peak.
+        let (sin, cos) = 1f64.to_radians().sin_cos();
+        let turn = |p: Vec2| top + Vec2::new(cos * (p - top).x - sin * (p - top).y, sin * (p - top).x + cos * (p - top).y);
+        let kinked = [halves[0].clone(), BSpline { control_points: halves[1].control_points.iter().map(|&p| turn(p)).collect(), ..halves[1].clone() }];
+        assert!(junctions(&kinked)[0].tangent_angle > 1e-3);
+        assert_eq!(fairness(&kinked).curvature_extrema, 0);
+        assert!(curvature_extrema(&kinked).is_empty());
     }
 
     #[test]

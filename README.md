@@ -514,6 +514,14 @@ Python results), and differs on purpose where the behaviour was a defect:
   the sign at random, the flip nearest its middle, so either direction of
   travel finds it), each a ring in that colour (kept between sessions);
   Python only gave the number of extrema.
+- Curvature extrema are counted along the chain, across every junction
+  where the tangent is continuous (G1, C1 and up), and anew after a
+  corner (`diagnostics::fairness`, `curvature_extrema`). Python counted
+  each section on its own, so a peak on a junction was never counted: the
+  NACA 0012 default fit reported 2 extrema for its 3, the leading edge's
+  on the junction missing, and the curvature points left out its dot.
+  The reference Direct LSQ C2 fit of NACA 2412 reports 9 for Python's 8
+  for the same reason.
 - Every plot autoscales as pyqtgraph's do: it follows its data until you
   zoom or pan; then a button in its lower left corner (the corners of a
   frame, where pyqtgraph shows "A") or a double-click shows all the data

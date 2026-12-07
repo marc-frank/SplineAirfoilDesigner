@@ -169,7 +169,9 @@ impl Fit {
     /// Quality measures of the fit: curvature fairness, the junctions, the
     /// leading-edge radius, maximum thickness and camber (for an airfoil,
     /// in chords, at chord positions), and with `points` the maximum and RMS
-    /// deviation of those points.
+    /// deviation of those points. `curvature_extrema` counts along the
+    /// chain, across junctions where the tangent is continuous and anew
+    /// after a corner, so a peak on a junction counts.
     #[pyo3(signature = (points = None))]
     fn measure<'py>(&self, py: Python<'py>, points: Option<Vec<[f64; 2]>>) -> PyResult<Bound<'py, PyDict>> {
         let curves = self.curves();
