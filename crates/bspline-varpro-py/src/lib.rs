@@ -171,7 +171,9 @@ impl Fit {
     /// in chords, at chord positions), and with `points` the maximum and RMS
     /// deviation of those points. `curvature_extrema` counts along the
     /// chain, across junctions where the tangent is continuous and anew
-    /// after a corner, so a peak on a junction counts.
+    /// after a corner, so a peak on a junction counts; at a knot where the
+    /// curvature may jump (every knot of a quadratic) both its limits are
+    /// sampled.
     #[pyo3(signature = (points = None))]
     fn measure<'py>(&self, py: Python<'py>, points: Option<Vec<[f64; 2]>>) -> PyResult<Bound<'py, PyDict>> {
         let curves = self.curves();

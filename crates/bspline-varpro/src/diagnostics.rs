@@ -1,7 +1,8 @@
 //! Geometric quality measures: orthogonal deviation, curvature fairness and
 //! junction continuity.
 
-use crate::basis::{distinct, linspace};
+use crate::basis::{distinct, linspace, runs};
+use crate::curve::{cross, curvature_and_slope};
 use crate::chain::largest_extent;
 use crate::curve::BSpline;
 use crate::quadrature::{gauss_legendre, on_interval};
@@ -18,6 +19,48 @@ fn span_grid(curve: &BSpline, per_span: usize) -> Vec<f64> {
     }
     grid.push(breaks[breaks.len() - 1]);
     grid
+}
+
+/// A curvature sample: the parameter, and whether the curve is taken from
+/// the left there.
+type Sample = (f64, bool);
+
+/// The grid the curvature is sampled on: [`span_grid`], with every interior
+/// breakpoint where the curvature may jump sampled twice, its left limit
+/// and then its right limit. A curve is C2 across a knot of multiplicity m
+/// only when m <= degree - 2, so the curvature may jump at a knot of
+/// multiplicity degree - 1 or more (every knot of a quadratic). A jump is
+/// then seen from both sides, as at a junction, whichever way the curve is
+/// traversed; sampled once, from the right, an extremum at the knot was at
+/// the knot going one way and a sample before it going the other.
+fn curvature_grid(curve: &BSpline, per_span: usize) -> Vec<Sample> {
+    let p = curve.degree;
+    let breaks: Vec<(f64, usize)> = runs(&curve.knots[p..curve.knots.len() - p]).collect();
+    let mut grid = Vec::with_capacity((per_span + 1) * breaks.len());
+    for (k, w) in breaks.windows(2).enumerate() {
+        let ((start, multiplicity), (end, _)) = (w[0], w[1]);
+        if k > 0 && multiplicity + 1 >= p {
+            grid.push((start, true));
+        }
+        let piece = linspace(start, end, per_span + 1);
+        grid.extend(piece[..per_span].iter().map(|&u| (u, false)));
+    }
+    grid.push((breaks[breaks.len() - 1].0, false));
+    grid
+}
+
+/// The derivatives up to `order` at a sample, from its side.
+fn derivatives_at(curve: &BSpline, (u, left): Sample, order: usize) -> Vec<Vec2> {
+    match left {
+        true => curve.left_derivatives(u, order),
+        false => curve.derivatives(u, order),
+    }
+}
+
+/// `κ` at a sample, from its side.
+fn curvature_at(curve: &BSpline, sample: Sample) -> f64 {
+    let d = derivatives_at(curve, sample, 2);
+    cross(d[1], d[2]) / d[1].norm().powi(3)
 }
 
 /// Closest curve parameter and orthogonal distance of every point.
@@ -127,21 +170,23 @@ pub fn fairness(curves: &[BSpline]) -> Fairness {
                 roughness += weight * slope * slope * curve.derivative(u, 1).norm();
             }
         }
-        for &u in grid {
-            max_curvature_slope = max_curvature_slope.max(slope_at(curve, u).1.abs());
+        for &sample in grid {
+            let d = derivatives_at(curve, sample, 3);
+            max_curvature_slope = max_curvature_slope.max(curvature_and_slope(d[1], d[2], d[3]).1.abs());
         }
     }
     Fairness { curvature_extrema, roughness, max_curvature_slope, max_curvature }
 }
 
-/// The curvature of every curve on a grid of 64 steps per knot span, the
+/// The curvature of every curve on a grid of 64 steps per knot span (with
+/// both limits at a knot where it may jump, [`curvature_grid`]), the
 /// smallest reversal that counts as an extremum (a 1e-5 part of the
 /// largest curvature, above rounding) and that largest curvature.
 #[allow(clippy::type_complexity)]
-fn curvature_samples(curves: &[BSpline]) -> (Vec<Vec<f64>>, Vec<Vec<f64>>, f64, f64) {
+fn curvature_samples(curves: &[BSpline]) -> (Vec<Vec<Sample>>, Vec<Vec<f64>>, f64, f64) {
     const MIN_AMPLITUDE: f64 = 1e-5;
-    let grids: Vec<Vec<f64>> = curves.iter().map(|c| span_grid(c, 64)).collect();
-    let kappas: Vec<Vec<f64>> = curves.iter().zip(&grids).map(|(c, g)| g.iter().map(|&u| c.curvature(u)).collect()).collect();
+    let grids: Vec<Vec<Sample>> = curves.iter().map(|c| curvature_grid(c, 64)).collect();
+    let kappas: Vec<Vec<f64>> = curves.iter().zip(&grids).map(|(c, g)| g.iter().map(|&x| curvature_at(c, x)).collect()).collect();
     let max_curvature = kappas.iter().flatten().map(|k| k.abs()).fold(f64::NEG_INFINITY, f64::max);
     let size = largest_extent(curves.iter().flat_map(|c| &c.control_points));
     let noise = 1e3 * f64::EPSILON / if size == 0.0 { 1.0 } else { size };
@@ -189,7 +234,7 @@ const TANGENT_CONTINUOUS: f64 = 1.4901161193847656e-8;
 /// on: `(curve, parameter)` and `κ` of each sample, curve after curve, a
 /// new sequence after each junction whose tangents turn (a corner).
 #[allow(clippy::type_complexity)]
-fn curvature_runs(curves: &[BSpline], grids: &[Vec<f64>], kappas: &[Vec<f64>]) -> Vec<(Vec<(usize, f64)>, Vec<f64>)> {
+fn curvature_runs(curves: &[BSpline], grids: &[Vec<Sample>], kappas: &[Vec<f64>]) -> Vec<(Vec<(usize, f64)>, Vec<f64>)> {
     let corner: Vec<bool> = junctions(curves).iter().map(|j| !(j.tangent_angle <= TANGENT_CONTINUOUS)).collect();
     let mut runs: Vec<(Vec<(usize, f64)>, Vec<f64>)> = Vec::new();
     for (s, (grid, kappa)) in grids.iter().zip(kappas).enumerate() {
@@ -197,7 +242,7 @@ fn curvature_runs(curves: &[BSpline], grids: &[Vec<f64>], kappas: &[Vec<f64>]) -
             runs.push((Vec::new(), Vec::new()));
         }
         let (at, values) = runs.last_mut().unwrap();
-        at.extend(grid.iter().map(|&u| (s, u)));
+        at.extend(grid.iter().map(|&(u, _)| (s, u)));
         values.extend_from_slice(kappa);
     }
     runs
@@ -219,7 +264,7 @@ pub fn curvature_inflections(curves: &[BSpline]) -> Vec<(usize, f64)> {
     let (grids, kappas, threshold, _) = curvature_samples(curves);
     // The chain's samples in order: (curve, parameter, κ).
     let samples: Vec<(usize, f64, f64)> =
-        grids.iter().zip(&kappas).enumerate().flat_map(|(s, (g, k))| g.iter().zip(k).map(move |(&u, &k)| (s, u, k))).collect();
+        grids.iter().zip(&kappas).enumerate().flat_map(|(s, (g, k))| g.iter().zip(k).map(move |(&(u, _), &k)| (s, u, k))).collect();
     let mut found = Vec::new();
     // The last sample whose sign counted, and that sign.
     let mut last: Option<(usize, f64)> = None;
@@ -613,6 +658,48 @@ mod tests {
             assert!(forward[1].norm() < 1e-12, "tilt {tilt}: {:?}", forward[1]);
             for (p, q) in forward.iter().zip(&backward) {
                 assert!((p - q).norm() < 1e-10, "tilt {tilt}: {p:?} {q:?}");
+            }
+        }
+    }
+
+    /// Where the curvature may jump at a knot (every knot of a quadratic)
+    /// both its limits are sampled, so the extrema at the knot are the same
+    /// points whichever way the curve runs.
+    #[test]
+    fn a_curvature_jump_at_a_knot_is_seen_from_both_sides() {
+        let reversed =
+            |c: &BSpline| BSpline { knots: c.knots.iter().rev().map(|t| 1.0 - t).collect(), control_points: c.control_points.iter().rev().copied().collect(), ..c.clone() };
+        // A quadratic spiral: legs shrinking by 0.7 and turning by 0.4. The
+        // curvature rises to each knot and drops there.
+        let mut spiral = vec![Vec2::zeros()];
+        for i in 0..4 {
+            let (length, angle) = (0.7f64.powi(i), 0.4 * i as f64);
+            spiral.push(spiral[i as usize] + length * Vec2::new(angle.cos(), angle.sin()));
+        }
+        let curve = BSpline::uniform(2, spiral).unwrap();
+        let knot = curve.knots[3];
+        let found = curvature_extrema(&[curve.clone()]);
+        // The peak at the knot's left limit, the dip at its right limit (a
+        // sample before the knot when it was sampled once, from the right).
+        assert_eq!(found[..2], [(0, knot), (0, knot)], "{found:?}");
+        // An arch bumped unevenly, degree 2 to 5: the same extrema reversed.
+        let arch: Vec<Vec2> = (0..15)
+            .map(|i| {
+                let a = std::f64::consts::PI * i as f64 / 14.0;
+                Vec2::new(a.cos(), 0.3 * a.sin() * (1.0 + 0.1 * ((i * 7 % 5) as f64)))
+            })
+            .collect();
+        for degree in 2..=5 {
+            let curve = BSpline::uniform(degree, arch.clone()).unwrap();
+            let back = reversed(&curve);
+            let forward: Vec<Vec2> = curvature_extrema(&[curve.clone()]).iter().map(|&(_, u)| curve.point(u)).collect();
+            let mut backward: Vec<Vec2> = curvature_extrema(&[back.clone()]).iter().map(|&(_, u)| back.point(u)).collect();
+            backward.reverse();
+            assert_eq!(forward.len(), backward.len(), "degree {degree}");
+            assert_eq!(fairness(&[curve.clone()]).curvature_extrema, fairness(&[back]).curvature_extrema);
+            // Degree 2 was 3.6e-3 apart.
+            for (p, q) in forward.iter().zip(&backward) {
+                assert!((p - q).norm() < 1e-10, "degree {degree}: {p:?} {q:?}");
             }
         }
     }

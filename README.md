@@ -508,13 +508,14 @@ Python results), and differs on purpose where the behaviour was a defect:
   in the filter (">1e-5") compares it, and the solver's error is called
   RMS error wherever it shows (status bar, convergence plot, run details).
 - A Curvature points toggle beside Curvature comb marks on the curve the
-  curvature extrema the fit report counts, each a dot in its section's comb
-  colour (where the curvature is level at an extremum, at the middle of the
-  level, so either direction of travel finds it), and the inflections (where the curvature changes sign, as on a
-  reflexed or concave surface; on a straight stretch, where rounding flips
-  the sign at random or leaves an exact zero, which has no sign, the flip
-  nearest its middle, so either direction of travel finds it), each a ring in that colour (kept between sessions);
-  Python only gave the number of extrema.
+  curvature extrema the fit report counts, each a dot in its section's
+  comb colour (where the curvature is level at an extremum, at the middle
+  of the level, so either direction of travel finds it), and the
+  inflections (where the curvature changes sign, as on a reflexed or
+  concave surface; on a straight stretch, where rounding flips the sign at
+  random or leaves an exact zero, which has no sign, the flip nearest its
+  middle, so either direction of travel finds it), each a ring in that
+  colour (kept between sessions); Python only gave the number of extrema.
 - Curvature extrema are counted along the chain, across every junction
   where the tangent is continuous (G1, C1 and up), and anew after a
   corner (`diagnostics::fairness`, `curvature_extrema`). Python counted
@@ -522,7 +523,13 @@ Python results), and differs on purpose where the behaviour was a defect:
   NACA 0012 default fit reported 2 extrema for its 3, the leading edge's
   on the junction missing, and the curvature points left out its dot.
   The reference Direct LSQ C2 fit of NACA 2412 reports 9 for Python's 8
-  for the same reason.
+  for the same reason. Where the curvature may jump at a knot (every knot
+  of a quadratic, a knot of multiplicity degree - 1 or more) both its
+  limits are sampled, as at a junction; Python sampled it once, from the
+  right, so a quadratic whose curvature rises to a knot, drops there and
+  rises again lost those two extrema (a degree-2 G1 fit of NACA 0012 with
+  15 control points a section counts 29, 21 sampled once), and an extremum
+  at a knot was a sample before it one way and at it the other.
 - Every plot autoscales as pyqtgraph's do: it follows its data until you
   zoom or pan; then a button in its lower left corner (the corners of a
   frame, where pyqtgraph shows "A") or a double-click shows all the data
