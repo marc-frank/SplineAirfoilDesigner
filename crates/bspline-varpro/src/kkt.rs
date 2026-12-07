@@ -2,11 +2,11 @@
 
 use nalgebra::{DMatrix, Dyn, LU};
 
-use crate::linalg::pinv;
+use crate::linalg::CompleteOrthogonal;
 
-/// Singular values below this fraction of the largest count as zero in the
-/// null-space solve: of the equilibrated constraints, and of the problem
-/// on their null space.
+/// Pivots below this fraction of the largest count as zero in the
+/// null-space solve's rank-revealing factorizations: of the equilibrated
+/// constraints, and of the problem on their null space.
 const RCOND: f64 = 1e-12;
 
 /// The factored KKT matrix `[[A + reg·I, Cᵀ], [C, 0]]` for repeated solves.
@@ -40,8 +40,9 @@ pub struct KktSolver {
 
 enum Method {
     Lu(LU<f64, Dyn, Dyn>),
-    /// `x = xb·b + xd·d` and `μ = mb·b + md·d`, for the scaled `d` and `μ`.
-    NullSpace { xb: DMatrix<f64>, xd: DMatrix<f64>, mb: DMatrix<f64>, md: DMatrix<f64> },
+    /// `x = C⁺d + Z M⁺ Zᵀ(b - H C⁺d)` and `μ = (C⁺)ᵀ(b - H x)`, for the
+    /// scaled `C` and `d`, `H = A + reg·I` and `M = ZᵀHZ`.
+    NullSpace { h: DMatrix<f64>, c_pinv: DMatrix<f64>, z: DMatrix<f64>, reduced: CompleteOrthogonal },
 }
 
 impl KktSolver {
@@ -78,7 +79,12 @@ impl KktSolver {
                 let solution = lu.solve(&full).unwrap_or_else(|| DMatrix::from_element(n + rows, columns, f64::NAN));
                 (solution.rows(0, n).into_owned(), solution.rows(n, rows).into_owned())
             }
-            Method::NullSpace { xb, xd, mb, md } => (xb * rhs + xd * &scaled, mb * rhs + md * &scaled),
+            Method::NullSpace { h, c_pinv, z, reduced } => {
+                let start = c_pinv * &scaled;
+                let x = &start + z * reduced.solve(&(z.transpose() * (rhs - h * &start)));
+                let mu = c_pinv.transpose() * (rhs - h * &x);
+                (x, mu)
+            }
         };
         // The scaled row `C_i / s_i` carries the multiplier `s_i μ_i`.
         for (mut row, scale) in mu.row_iter_mut().zip(&self.scales) {
@@ -126,46 +132,30 @@ fn equilibrated(c: &DMatrix<f64>) -> (DMatrix<f64>, Vec<f64>) {
 /// `Z`. `C⁺d` lies in the row space of `C`, orthogonal to `Z`, so `x` has
 /// the smallest norm of all the solutions. The multipliers are the
 /// least-squares solution of `Cᵀμ = b - (A + reg·I)x`.
+///
+/// Both factorizations are complete orthogonal decompositions (Householder
+/// QR with column pivoting), and `y` is solved through the factors, not
+/// through an explicit pseudo-inverse. nalgebra's SVD, used here before,
+/// returned a wrong factorization without an error on the matrices this
+/// path exists for, with many exactly zero singular values: the degree-1
+/// fit of NACA 2412 (21 points a side, two sections of 30 control points)
+/// gave `|USVᵀ - M| = 1.7e-2` for `M = ZᵀAZ`, a solution whose projected
+/// gradient was 8e-4, and control points 1.6e-3 apart for the points moved
+/// or listed the other way; now 3e-16, and 1e-10 and 2e-15 apart.
 fn null_space(a: &DMatrix<f64>, c: &DMatrix<f64>, scales: &[f64], regularization: f64) -> Method {
     let n = a.nrows();
-    let rows = c.nrows();
     let mut scaled = c.clone();
     for (mut row, scale) in scaled.row_iter_mut().zip(scales) {
         row /= *scale;
     }
-    // Padded to at least n rows, so that the SVD gives all n right singular
-    // vectors, the null space's among them.
-    let mut padded = DMatrix::zeros(rows.max(n), n);
-    padded.view_mut((0, 0), (rows, n)).copy_from(&scaled);
-    let (c_pinv, z) = if n == 0 {
-        (DMatrix::zeros(0, rows), DMatrix::zeros(0, 0))
-    } else {
-        let svd = padded.svd(true, true);
-        let (u, v_t) = (svd.u.unwrap(), svd.v_t.unwrap());
-        let cutoff = RCOND * svd.singular_values.max();
-        let mut c_pinv = DMatrix::zeros(n, rows);
-        let mut null = Vec::new();
-        for (k, &sigma) in svd.singular_values.iter().enumerate() {
-            if sigma > cutoff {
-                c_pinv += (v_t.row(k).transpose() / sigma) * u.view((0, k), (rows, 1)).transpose();
-            } else {
-                null.push(v_t.row(k).transpose());
-            }
-        }
-        let z = if null.is_empty() { DMatrix::zeros(n, 0) } else { DMatrix::from_columns(&null) };
-        (c_pinv, z)
-    };
-    let mut a = a.clone();
+    let constraints = CompleteOrthogonal::new(&scaled, RCOND);
+    let (c_pinv, z) = (constraints.pinv(), constraints.null());
+    let mut h = a.clone();
     for i in 0..n {
-        a[(i, i)] += regularization;
+        h[(i, i)] += regularization;
     }
-    let reduced = pinv(&(z.transpose() * &a * &z), RCOND);
-    let xb = &z * reduced * z.transpose();
-    let xd = &c_pinv - &xb * &a * &c_pinv;
-    let ct_pinv = c_pinv.transpose();
-    let mb = &ct_pinv * (DMatrix::identity(n, n) - &a * &xb);
-    let md = -(&ct_pinv * &a * &xd);
-    Method::NullSpace { xb, xd, mb, md }
+    let reduced = CompleteOrthogonal::new(&(z.transpose() * &h * &z), RCOND);
+    Method::NullSpace { h, c_pinv, z, reduced }
 }
 
 #[cfg(test)]
@@ -227,6 +217,88 @@ mod tests {
             let feasible = (&c * &x - &d).component_div(&DMatrix::from_fn(d.nrows(), 2, |i, _| c.row(i).norm())).amax();
             assert!(stationary < 1e-10 * rhs.amax(), "stationarity {stationary:e}");
             assert!(feasible < 1e-12, "feasibility {feasible:e}");
+        }
+    }
+
+    /// The degree-1 least-squares system of NACA 2412 (`per_side` points a
+    /// side, cut at `cuts`, `n` control points a section, C0, junctions
+    /// fixed or free), moved by `shift`, listed forwards or reversed, for
+    /// the offsets from the data centroid as Direct LSQ solves it, without
+    /// a fairing: the control points that no point reaches have zero rows
+    /// and columns in `A`, so the system is singular.
+    fn degree_one(per_side: usize, cuts: &[usize], n: usize, fixed: bool, shift: Vec2, reversed: bool) -> [DMatrix<f64>; 4] {
+        let mut points: Vec<Vec2> =
+            Naca4::new("2412", true).unwrap().points(per_side).iter().map(|p| p.map(|v| (v * 1e6).round_ties_even() / 1e6) + shift).collect();
+        if reversed {
+            points.reverse();
+        }
+        let mut ends = vec![0];
+        ends.extend(cuts);
+        ends.push(points.len() - 1);
+        let sections: Vec<Vec<Vec2>> = ends.windows(2).map(|w| points[w[0]..=w[1]].to_vec()).collect();
+        let s = sections.len();
+        let knots: Vec<Vec<f64>> = sections.iter().map(|_| open_uniform_knots(1, n).unwrap()).collect();
+        let junctions = vec![Junction::new(0, false, fixed).unwrap(); s - 1];
+        let chain = ChainConstraints::new(&sections, &knots, 1, junctions, End::default(), End::default(), CENTRIPETAL).unwrap();
+        let constraints = chain.build(&chain.initial_params());
+        let u = initial_chain_parameters(&sections);
+        let offsets: Vec<usize> = (0..=s).map(|i| i * n).collect();
+        let basis = SparseRows::new(&u, &knots, &offsets, 1, 0, |v| locate(v, s));
+        let data = crate::chain::chain_data(&sections);
+        let center = data.iter().sum::<Vec2>() / data.len() as f64;
+        let centered = DMatrix::from_fn(data.len(), 2, |i, k| data[i][k] - center[k]);
+        let d = &constraints.d - &constraints.c * DMatrix::from_fn(s * n, 2, |_, k| center[k]);
+        [basis.gram(), constraints.c, d, basis.tr_mul(&centered)]
+    }
+
+    /// A realistic singular system is solved accurately: the degree-1 fit of
+    /// NACA 2412 with more control points than points (21 a side, two
+    /// sections of 30, the junction free; 81 a side, four sections of 60,
+    /// the junctions fixed), where 18 and 80 directions of `ZᵀAZ` are zero.
+    /// The solution is a minimizer (`Ax + Cᵀμ = b` and `Cx = d` to
+    /// rounding), it leaves the control points that nothing reaches at the
+    /// centroid, and the points listed the other way or moved give the same
+    /// control points to what the problem's conditioning leaves of the
+    /// input's rounding. nalgebra's SVD, used before, came back wrong without
+    /// an error on these matrices (`|USVᵀ - M|` 1.7e-2 and 2.2e-3): the
+    /// fits were no minimizers (projected gradients 8.0e-4 and 3.4e-6) and
+    /// moved by 1.6e-3 with the listing.
+    ///
+    /// The second system is ill-conditioned of itself: a control point that
+    /// its points barely reach has a pivot 8e-9 of the largest, so the
+    /// rounding of the parameters (`A` 3.7e-9 apart for the points moved by
+    /// 1e5, 1e-16 reversed) moves it by 3.6e-8 moved and 7.8e-10 reversed;
+    /// the first agrees to 9.5e-11 moved and 2.4e-15 reversed.
+    #[test]
+    fn a_singular_degree_one_fit_is_a_minimizer_in_any_listing() {
+        for (per_side, cuts, n, fixed, moved_within, reversed_within) in
+            [(21, vec![20], 30, false, 1e-9, 1e-13), (81, vec![40, 80, 120], 60, true, 1e-6, 1e-8)]
+        {
+            let solved = |shift: Vec2, reversed: bool| {
+                let [a, c, d, b] = degree_one(per_side, &cuts, n, fixed, shift, reversed);
+                let solver = KktSolver::new(&a, &c, 0.0);
+                assert!(matches!(solver.method, Method::NullSpace { .. }));
+                let (x, mu) = solver.solve_full(&b, Some(&d));
+                let stationary = (&a * &x + c.transpose() * &mu - &b).amax();
+                let feasible = (&c * &x - &d).amax();
+                assert!(stationary < 1e-14, "{per_side} a side: stationarity {stationary:e}");
+                assert!(feasible < 1e-14, "{per_side} a side: feasibility {feasible:e}");
+                for i in 0..a.nrows() {
+                    if a.row(i).amax() == 0.0 && c.column(i).amax() == 0.0 {
+                        assert!(x.row(i).amax() < 1e-14, "{per_side} a side: free control point {i} at {}", x.row(i));
+                    }
+                }
+                if reversed {
+                    DMatrix::from_fn(x.nrows(), 2, |i, k| x[(x.nrows() - 1 - i, k)])
+                } else {
+                    x
+                }
+            };
+            let here = solved(Vec2::zeros(), false);
+            let moved = (&here - solved(Vec2::new(1e5, -1e5), false)).amax();
+            let reversed = (&here - solved(Vec2::zeros(), true)).amax();
+            assert!(moved < moved_within, "{per_side} a side: moved {moved:e}");
+            assert!(reversed < reversed_within, "{per_side} a side: reversed {reversed:e}");
         }
     }
 
