@@ -642,8 +642,11 @@ Python results), and differs on purpose where the behaviour was a defect:
   spline.`). The copy glyph in its tab row puts the
   report on the clipboard as tab separated text, which pastes into a
   spreadsheet as cells.
-- The empty window says how to start: the main plot names the ways to load
-  an airfoil (with their keys), the empty run table what it will hold.
+- The empty window says how to start: in place of the profile, "Start
+  with an airfoil" over buttons for the three ways (Open, Paste, New NACA,
+  each with its key), the drop line and up to five recent files with their
+  folders, which the keys 1 to 5 open; the empty run table says what it
+  will hold.
 - A fit that missed its tolerance says so in the report's verdict, after
   a lamp, and its Tolerance row reads "not met" in the warning colour; in
   a narrow window the short verdict stands in the sheet's title row.
@@ -651,10 +654,31 @@ Python results), and differs on purpose where the behaviour was a defect:
   control polygon (Python always drew both), so the data, the comb or the
   deviation can be looked at alone. The Curve toggle's settings set how
   many points each section is drawn through (1000 unless set), for a
-  smooth curve when zoomed in far. The toggles stay one row under the
-  profile, which scrolls sideways where it is too narrow for them.
+  smooth curve when zoomed in far. The toggles are the profile's legend,
+  one row under it, each with a swatch of what it draws; where their names
+  do not all fit, every one shows its swatch alone (its name in its
+  tooltip).
+- The profile (the main plot) is drawn as the Logbook design has it: no
+  box, the axis titles x/c and y/c level in the left gutter, one level of
+  ticks pointing out, a chain line along the chord, and a tick and a chip
+  ("G3", "G0, corner") at every junction, its measured jumps in its
+  tooltip. The comb is compressed (`r asinh(v / r)`, as the trace will be)
+  and at an automatic scale by default, its median tooth 8 points at any
+  zoom; Linear and Fixed (0.05 chord where the quantity is 1) give
+  Python's comb. The deviation is at an automatic scale by default (the
+  tolerance, else the largest deviation, is 14 points at any zoom, and the
+  tolerance line stands that far out); Fixed is Python's ×100. A key in a
+  corner of the plot says which scales are in use. The worst point has a
+  target; a missed tolerance shows it with its callout ("Max deviation
+  1.69e-05, 17 times the tolerance") whatever else is on. The pointer
+  reads out the data point under it, with its deviation, and a click
+  selects it in the Points tab; rows selected there are ringed on the
+  profile. A cancelled run's curve is long-dashed, as a running fit's is.
+  F6 or a click gives the profile the keys: arrows pan, + and - zoom, 0
+  autoscales.
 - The plot toggles (Curve, Control polygon, Knots, Curvature comb,
-  Curvature points, Deviation, with their settings),
+  Curvature points, Deviation, with their settings: the comb's law and
+  scale and the deviation's scale too),
   Live preview, the convergence axes and the runs plot's columns are kept
   between sessions, and so are the sidebar's fit settings (sweeps start
   off).

@@ -122,26 +122,42 @@ the choice stays readable.
 | Item | Drawing |
 |---|---|
 | The fitted curve | ink, thick (2; 1.75 in dark) |
-| The curve while a fit runs (provisional) | ink, long dashed (8 on, 5 off) |
-| Data points | 5-point rings in edge, 1 stroke, sheet fill, under the curve |
+| The curve while a fit runs, or of a cancelled run (provisional) | ink, long dashed (8 on, 5 off) |
+| Chord line | thin chain in rule, from the leading edge (the point farthest from the trailing edge's midpoint) to that midpoint; a reference, never a toggle |
+| Data points | 5-point rings in edge, 1 stroke, sheet fill, under the curve; 2-point edge dots where their median spacing on screen is under 6 |
 | Control polygon | thin dashed (4 on, 3 off) in edge |
 | Control points | 5-point hollow squares in pencil |
 | Knots | ticks across the curve, 7 long, medium (1.5), in pencil |
-| Comb | teeth thin in the section's tooth colour, envelope medium (1.5) in sky or earth |
-| Deviation | whiskers and envelope thin in pencil; beyond the tolerance, thick whiskers in alert with a larger tip. The side is the tip: a 4-point dot outside the curve, a 5-point ring inside |
-| Tolerance | thin phantom line in pencil |
-| Curvature extrema, inflections | dots, and rings on the sheet, in the section colour |
+| Comb | teeth thin in the section's tooth colour, envelope medium (1.5) in sky or earth. Compressed by default (`r asinh(v / r)`, r the median of the quantity along the outline) or linear; at the automatic scale the median tooth is 8 points at any zoom, fixed it is the old 0.05 chord where the quantity is 1. Linear and automatic, a tooth past 64 points ends open: a 3-point gap, then a 4-point cap, and the envelope breaks there |
+| Deviation | whiskers and envelope thin in pencil; beyond the tolerance, thick whiskers in alert with a larger tip. The side is the tip: a 4-point dot outside the curve, a 5-point ring inside. At the automatic scale a deviation as large as the reference (the tolerance, else the largest) is 14 points; fixed, so many times its size. A miss longer than 42 points is cut with a break: a gap and two 3-point alert slashes |
+| Tolerance | thin phantom line in pencil, the reference length out from the data |
+| Junctions (more than one section) | an ink tick across the curve, 12 long, 2; a chip (Micro ink on sheet, rule border, 2-point corners, 16 tall, a label with a tooltip) 16 out along the normal, slid along the curve by up to 24 to keep off the data, inside the outline where the outside has no room in the frame |
+| Curvature extrema, inflections | dots with a sheet halo, and rings on the sheet, in the section colour |
+| Worst point | an 11-point ring with four 4-point ticks, pencil, alert beyond the tolerance. A miss shows it whatever is on, with its callout ("Max deviation 1.69e-05, 17 times the tolerance", Micro ink on a sheet halo, a 1-point leader); else it shows with the deviation, the callout on hover |
+| Selected points | rows selected in the Points tab: 9-point ink rings (data) or squares (control points) |
+| Hover | within 12 points of the curve an ink ring on it; within 6 of a data point its readout ("Point 31: x 0.500587, y 0.072303. Deviation 7.31e-06, outside the curve", the file's decimals); a click selects its row in the Points tab |
+| The key | a Micro pencil line a scale in use, on a sheet halo, in the frame's corner with the fewest marks (top right first), never over the callout |
 | The marked run | a 9-point ink dot ringed in the sheet colour |
 | Grid and axes | one grid level, at the major ticks, in `grid`; axes in `rule`; tick labels in pencil; never dashed |
 
 Sky and earth on a plot mean only the sections (the comb, the curvature
 marks); the deviation's side is told by the shape of its tip, and alert
-marks the points the fit missed. A cancelled run's curve, long dashed in
-the design, comes with the profile's rework (phase 4).
+marks the points the fit missed.
 
-**Drawing order**: comb and deviation < tolerance < construction < data <
-curve < knots < derived points. The curve covers the data it fits, so a
-point beside the curve is a deviation worth seeing.
+**The profile's frame** (`Axes::profile`): the sheet itself, no box;
+gutters of 44 (left, shared with the trace to come), 8, 20 and 8; ticks
+of one level, 1, 2 or 5 times a power of ten at least 48 points apart,
+pointing 4 out of the axis lines with a Micro pencil label each; the axis
+titles "y/c" and "x/c" ("y" and "x" when the chord is not 1) written level
+at the top and the foot of the left gutter. Autoscale leaves 16 points
+round the data. F6 or a click gives it the keys (a 2-point ink line along
+its top): arrows pan 48 points, + and - zoom about the centre, 0
+autoscales.
+
+**Drawing order** (back to front): chord, comb, deviation, tolerance,
+control polygon, data, curve, knots, junctions, curvature points, worst
+point, selected points, the key; the hover over all. The curve covers the
+data it fits, so a point beside the curve is a deviation worth seeing.
 
 ---
 
@@ -361,10 +377,18 @@ one line that ends in an ellipsis and shows whole on hover. In the body:
 - **The sheet** across the top of the rest: a title row (30, frame) with
   the airfoil and the run, and the Export icon (a tray with an arrow out)
   whose menu holds the three exports; the profile; the legend strip (30,
-  frame) of the plot's toggles. Where the toggles do not fit, the strip
-  scrolls sideways, with the wheel too, and a thin bar along its bottom
-  edge says there is more. (The design's fallback, every toggle as its
-  swatch alone, comes with the swatches.)
+  frame): the toggles are the legend. Each is its 16 x 12 swatch and its
+  name; on, raised with an ink label and the swatch in colour; off, no
+  fill, a pencil label and the swatch in the edge grey. Curve, Curvature
+  comb and Deviation have an arrow a point away that opens their popover
+  (Curve: Density; comb: Quantity, Law, Scale, Fixed scale, Density;
+  Deviation: Scale, Fixed scale; every control as wide). Where the names
+  do not all fit, every toggle shows its swatch alone with its name in its
+  tooltip: never a mix, never a second row, so the strip never scrolls.
+  With nothing loaded the whole sheet is the invitation instead: "Start
+  with an airfoil" (Display), the three ways to start with their keys,
+  the drop line and up to five recent files with their folders, which the
+  keys 1 to 5 open.
 - **The report column** at the sheet's right where it leaves the profile
   at least 640 (`PROFILE_MIN_WIDTH`): 280 wide, 320 in windows of 1440 and
   more, dragged from 240 to 480 and remembered; the 1-point rule at its
