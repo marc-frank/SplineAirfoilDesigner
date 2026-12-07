@@ -2,13 +2,14 @@
 
 use eframe::egui::{self, Align, Layout, RichText, Ui};
 use spline_fitter::bspline_varpro::KnotPlacement;
-use spline_fitter::formatting::{format_duration, format_error, number};
+use spline_fitter::formatting::number;
 use spline_fitter::geometry::{corners, find_leading_edge_index, split_into_sections, Corner};
 use spline_fitter::models::{OptimizerType, Parameterization, ToleranceMetric};
 use spline_fitter::Vec2;
 
 use crate::app::App;
 use crate::settings::{Change, IntSweep};
+use crate::job::LiveMode;
 use crate::theme::{size, typeface, Glyph, Palette, SettingsGrid, SETTINGS_CHOICES, SETTINGS_LABELS};
 use crate::widgets::{self, caption, muted, Field, IntOptions};
 
@@ -32,10 +33,15 @@ fn section(ui: &mut Ui, p: &Palette, title: &str, content: impl FnOnce(&mut Ui))
     widgets::rule(ui, p);
 }
 
-/// The field width beside a form label.
+/// The control column's width: the room right of the label column and its
+/// gap, less the trailing slot (a gap and one icon button) that sweep
+/// icons stand in, so that every control ends on one right edge.
 fn field_width(ui: &Ui) -> f32 {
-    (ui.available_width() - SettingsGrid::of(ui.ctx()).label - size::LABEL_GAP).max(size::FIELD_MIN_WIDTH)
+    (ui.available_width() - SettingsGrid::of(ui.ctx()).label - size::LABEL_GAP - SLOT).max(size::FIELD_MIN_WIDTH)
 }
+
+/// The trailing slot of the settings grid: a gap and one icon button.
+const SLOT: f32 = size::CONTROL_GAP + size::CONTROL_HEIGHT;
 
 /// A settings row. Its label is one of those the settings grid is
 /// measured from, so a new or longer label widens the grid.
@@ -129,45 +135,56 @@ Off: every junction has the Continuity set.";
     }
 }
 
-/// An integer spin box with its sweep toggle and end box.
+/// An integer spin box with its sweep toggle in the trailing slot, and
+/// its end box beside it while swept: the boxes share the control column.
 fn sweep_field(ui: &mut Ui, p: &Palette, id: &str, sweep: &mut IntSweep, width: f32, tooltip: &str) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = size::CONTROL_GAP;
-        let toggle_w = size::CONTROL_HEIGHT + size::CONTROL_GAP;
         let boxes = if sweep.active { 2.0 } else { 1.0 };
-        let each = ((width - toggle_w - (boxes - 1.0) * size::CONTROL_GAP) / boxes).max(48.0);
+        let each = ((width - (boxes - 1.0) * size::CONTROL_GAP) / boxes).max(48.0);
         let v = &mut sweep.value;
         widgets::int_field(ui, p, (id, "value"), &mut v.value, (v.min, v.max), Field::new(each, tooltip), IntOptions::default());
-        let mut active = sweep.active;
-        if widgets::sweep_toggle(ui, p, &mut active, sweep.allowed) {
-            sweep.toggle(active);
-        }
         if sweep.active {
             let e = &mut sweep.end;
             widgets::int_field(ui, p, (id, "end"), &mut e.value, (e.min, e.max), Field::new(each, ""), IntOptions::default());
+        }
+        let mut active = sweep.active;
+        if widgets::sweep_toggle(ui, p, &mut active, sweep.allowed) {
+            sweep.toggle(active);
         }
     });
 }
 
 impl App {
+    /// The settings column: its top row, the settings of the next fit (they
+    /// scroll), and the Fit area pinned under them, whose last control is
+    /// Fit spline.
     pub fn sidebar(&mut self, ui: &mut Ui) {
         let p = self.palette.clone();
         let frame = egui::Frame::new().fill(p.frame);
+        // Room for the settings grid as B612 lays it out: its least width,
+        // which is also its default.
+        let least = SettingsGrid::of(ui.ctx()).sidebar_min();
         let mut panel = egui::Panel::left("sidebar")
             .resizable(true)
-            .default_size(self.store.float("panels/sidebar_width", f64::from(size::SIDEBAR_WIDTH + size::SPLITTER)) as f32)
-            // Room for the settings grid as B612 lays it out.
-            .min_size(crate::theme::SettingsGrid::measure(ui.ctx()).sidebar_min())
+            .default_size((self.store.float("panels/sidebar_width", f64::from(least)) as f32).clamp(least, size::SIDEBAR_MAX_WIDTH))
+            .min_size(least)
             .max_size(size::SIDEBAR_MAX_WIDTH)
             .frame(frame);
         if std::mem::take(&mut self.reset_sidebar) {
-            panel = panel.exact_size(size::SIDEBAR_WIDTH + size::SPLITTER);
+            panel = panel.exact_size(least);
         }
         let shown = panel.show(ui, |ui| {
-            let bar = egui::Panel::bottom("run_bar")
-                .frame(egui::Frame::new().fill(p.frame).inner_margin(egui::Margin::same(size::INSET as i8)))
-                .show(ui, |ui| self.run_bar(ui));
-            let top = bar.response.rect;
+            let head = egui::Panel::top("settings_head")
+                .exact_size(size::BAR_HEIGHT)
+                .frame(egui::Frame::new().fill(p.frame).inner_margin(egui::Margin::symmetric(size::INSET as i8, 0)))
+                .show(ui, |ui| self.settings_head(ui));
+            let r = head.response.rect;
+            ui.painter().hline(r.x_range(), r.bottom() - 0.5, egui::Stroke::new(1.0, p.rule));
+            let area = egui::Panel::bottom("fit_area")
+                .frame(egui::Frame::new().fill(p.frame).inner_margin(egui::Margin { left: 12, right: 12, top: 8, bottom: 8 }))
+                .show(ui, |ui| self.fit_area(ui));
+            let top = area.response.rect;
             ui.painter().hline(top.x_range(), top.top(), egui::Stroke::new(1.0, p.rule));
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                 // Sections and their rules follow without gaps.
@@ -191,14 +208,40 @@ impl App {
         }
     }
 
-    /// The hidden sidebar: a rail with the button that shows it, as the
-    /// explorer's.
+    /// The column's top row: its name, Load settings ending on the control
+    /// column's edge, and in the trailing slot the button that hides it.
+    fn settings_head(&mut self, ui: &mut Ui) {
+        let p = self.palette.clone();
+        ui.horizontal_centered(|ui| {
+            ui.spacing_mut().item_spacing.x = size::CONTROL_GAP;
+            widgets::caption(ui, &p, "Fit settings");
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if widgets::flat_icon_button(ui, &p, Glyph::ChevronLeft, "Hide the sidebar (Ctrl+B)").clicked() {
+                    self.set_sidebar_visible(false);
+                }
+                let k = self.projects.selected.len();
+                let row = self.projects.selected.iter().next().copied().filter(|_| k == 1);
+                let tip = match row {
+                    Some(crate::explorer::Row::Run(n)) => format!("Load the settings of run {n} into these fields (or double-click the run)"),
+                    Some(crate::explorer::Row::Search(n)) => format!("Load the settings of search {n} into these fields (or double-click it)"),
+                    None => "Load the settings of the selected run into these fields: select one run".to_string(),
+                };
+                if widgets::named_icon_button(ui, &p, Glyph::LoadSettings, row.is_some() && !self.fitting(), "Load settings", &tip).clicked() {
+                    if let Some(row) = row {
+                        self.load_settings(row);
+                    }
+                }
+            });
+        });
+    }
+
+    /// The hidden sidebar: a rail with the button that shows it.
     pub fn sidebar_rail(&mut self, ui: &mut Ui) {
         let p = self.palette.clone();
         egui::Panel::left("sidebar_rail")
             .resizable(false)
-            .exact_size(size::CONTROL_HEIGHT + 8.0)
-            .frame(egui::Frame::new().fill(p.frame).inner_margin(egui::Margin { left: 4, right: 4, top: 10, bottom: 12 }))
+            .exact_size(size::RAIL)
+            .frame(egui::Frame::new().fill(p.frame).inner_margin(egui::Margin { left: 1, right: 1, top: 2, bottom: 2 }))
             .show(ui, |ui| {
                 if widgets::flat_icon_button(ui, &p, Glyph::ChevronRight, "Show the sidebar (Ctrl+B)").clicked() {
                     self.set_sidebar_visible(true);
@@ -209,18 +252,6 @@ impl App {
     fn data_card(&mut self, ui: &mut Ui) {
         let p = self.palette.clone();
         let fitting = self.fitting();
-        // The hide button sits on the caption line, at the right, as the
-        // explorer's does, without moving the section's content.
-        let top = ui.max_rect();
-        let line = egui::Rect::from_min_size(
-            egui::pos2(top.right() - SECTION_MARGIN.right as f32 - size::CONTROL_HEIGHT, top.top() + SECTION_MARGIN.top as f32),
-            egui::vec2(size::CONTROL_HEIGHT, typeface::BASE_LINE),
-        );
-        let button = egui::Rect::from_center_size(line.center(), egui::vec2(size::CONTROL_HEIGHT, size::CONTROL_HEIGHT));
-        let mut place = ui.new_child(egui::UiBuilder::new().max_rect(button));
-        if widgets::flat_icon_button(&mut place, &p, Glyph::ChevronLeft, "Hide the sidebar (Ctrl+B)").clicked() {
-            self.set_sidebar_visible(false);
-        }
         section(ui, &p, "Data", |ui| {
             ui.horizontal(|ui| {
                 let (name, detail) = match &self.airfoil {
@@ -231,10 +262,9 @@ impl App {
                 // line, and where the file is.
                 let source = self.airfoil_source();
                 let said = self.airfoil.as_ref().and_then(|a| a.description());
-                let tip = [said.unwrap_or(""), crate::store::shown_path(&source)].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join("
-");
+                let tip = [said.unwrap_or(""), crate::store::shown_path(&source)].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join("\n");
                 ui.vertical(|ui| {
-                    ui.set_width(ui.available_width() - 80.0);
+                    ui.set_width(ui.available_width() - 80.0 - SLOT);
                     ui.spacing_mut().item_spacing.y = 0.0;
                     let r = ui.add(
                         egui::Label::new(RichText::new(name).font(crate::fonts::bold_id(typeface::BASE)).color(p.ink)).truncate(),
@@ -245,13 +275,14 @@ impl App {
                         m.on_hover_text(&tip);
                     }
                 });
-                // Centered on the two lines of text as Qt centers it: their
-                // 16 and 15 px, the rest halved and rounded down.
+                // Ending on the control column's edge, centred on the two
+                // lines of text: their 16 and 15 points, the rest halved
+                // and rounded down.
                 let row = ui.max_rect();
                 let width = widgets::push_button_width(ui, "Open...");
                 let drop = ((16.0 + 15.0 - size::CONTROL_HEIGHT) / 2.0_f32).floor();
                 let rect = egui::Rect::from_min_size(
-                    egui::pos2(row.right() - width, row.top() + drop),
+                    egui::pos2(row.right() - SLOT - width, row.top() + drop),
                     egui::vec2(width, size::CONTROL_HEIGHT),
                 );
                 let mut place = ui.new_child(egui::UiBuilder::new().max_rect(rect));
@@ -466,22 +497,24 @@ impl App {
                                     ui.spacing_mut().item_spacing.x = size::CONTROL_GAP;
                                     let sm = &mut s.smoothing;
                                     let boxes = if sm.active { 2.0 } else { 1.0 };
-                                    let each = ((width - size::CONTROL_HEIGHT - size::CONTROL_GAP * boxes) / boxes).max(56.0);
+                                    let each = ((width - size::CONTROL_GAP * (boxes - 1.0)) / boxes).max(56.0);
                                     widgets::scientific_field(ui, &p, "smoothing", &mut sm.value, (0.0, f64::INFINITY), 1e-3, Field::new(each, "Bending energy weight for VarPro LM (0 turns it off; default 0.001)."));
+                                    if sm.active {
+                                        widgets::scientific_field(ui, &p, "smoothing_end", &mut sm.end, (0.0, f64::INFINITY), 1e-3, Field::new(each, ""));
+                                    }
                                     let mut active = sm.active;
                                     if widgets::sweep_toggle(ui, &p, &mut active, true) {
                                         sm.toggle(active);
                                     }
-                                    if sm.active {
-                                        widgets::scientific_field(ui, &p, "smoothing_end", &mut sm.end, (0.0, f64::INFINITY), 1e-3, Field::new(each, ""));
-                                    }
                                 });
                                 if s.smoothing.active {
                                     ui.horizontal(|ui| {
-                                        ui.label(RichText::new("Step").color(p.pencil));
+                                        let label = ui.label(RichText::new("Step").color(p.pencil)).rect.width();
                                         let sm = &mut s.smoothing;
                                         let min = sm.single_step / 1000.0;
-                                        widgets::scientific_field(ui, &p, "smoothing_step", &mut sm.step, (min, f64::INFINITY), 1e-3, Field::new((width - 40.0).max(60.0), "Distance between the swept values"));
+                                        // Ending on the control column's edge, as every field.
+                                        let field = (width - label - ui.spacing().item_spacing.x).max(60.0);
+                                        widgets::scientific_field(ui, &p, "smoothing_step", &mut sm.step, (min, f64::INFINITY), 1e-3, Field::new(field, "Distance between the swept values"));
                                     });
                                 }
                             });
@@ -509,24 +542,40 @@ impl App {
         }
     }
 
-    /// The run bar: the result of the fit on screen (its readouts and the
-    /// exports), and under it the Fit spline button, which so stays at the
-    /// bar's end, where it is without a fit too.
-    fn run_bar(&mut self, ui: &mut Ui) {
-        // As wide as the bar, whatever the result above it rounds to.
-        let width = ui.available_width();
+    /// The Fit area, pinned under the settings: the plan line, Live
+    /// preview, then Fit spline, the column's last control (Cancel takes
+    /// its place while a fit runs). Both end on the control column's edge.
+    fn fit_area(&mut self, ui: &mut Ui) {
         let p = self.palette.clone();
-        if let Some(fit) = self.fit.clone().filter(|_| !self.fitting()) {
-            self.result_box(ui, &fit);
-            ui.add_space(size::INSET - ui.spacing().item_spacing.y);
-        }
+        let width = ui.available_width() - SLOT;
+        ui.spacing_mut().item_spacing.y = size::CONTROL_GAP;
+        let plan = self.plan_line();
+        ui.scope(|ui| {
+            ui.set_max_width(width);
+            ui.add(egui::Label::new(RichText::new(plan).size(typeface::MICRO).color(p.pencil)).wrap());
+        });
+        ui.add_space(size::CELL_PADDING - size::CONTROL_GAP);
+        // About the fit in progress: live while it runs.
+        let field = field_width(ui);
+        row(ui, &p, "Live preview", true, |ui| {
+            let mut mode = self.live_mode as usize;
+            let tip = "How often the plots update while fitting.
+Minimal: only at the end. Moderate: once a second.
+Detailed: every iteration (slower).";
+            if widgets::named_combo(ui, &p, "live_mode", "Live preview", &mut mode, &LiveMode::LABELS, field, tip) {
+                self.live_mode = LiveMode::ALL[mode];
+                if let Some(live) = self.running.as_ref().map(|r| r.live()) {
+                    live.set_mode(self.live_mode);
+                }
+            }
+        });
         if self.fitting() {
-            // Cancel takes the Fit button's place.
             if ui.add_sized([width, size::CONTROL_HEIGHT], egui::Button::new("Cancel")).on_hover_text("Stop the fit (Esc)").clicked() {
                 self.on_cancel();
             }
         } else {
-            // Without an airfoil there is nothing to fit: it says how to start.
+            // Without an airfoil there is nothing to fit: the plan line
+            // says how to start.
             let ready = self.airfoil.is_some();
             let tip = if ready { "Fit the spline (Ctrl+Enter)" } else { "Open an airfoil to fit it (Ctrl+O)" };
             if widgets::primary_button(ui, &p, "Fit spline", "Ctrl+Enter", width, ready).on_hover_text(tip).clicked() {
@@ -535,72 +584,44 @@ impl App {
         }
     }
 
-    /// The readouts of a fit and the buttons that save it.
-    fn result_box(&mut self, ui: &mut Ui, fit: &spline_fitter::models::FitResult) {
-        let p = self.palette.clone();
-        let width = ui.available_width();
-        // The value a tolerance limited (else the largest deviation).
-        let (error_caption, error_value) = match &fit.report {
-            Some(r) if r.tolerance.is_some() => (r.tolerance_metric.name(), number(r.target(), ".2e")),
-            Some(r) => ("Max deviation", number(r.max_deviation, ".2e")),
-            None => ("RMS error", format_error(fit.final_error)),
-        };
-        // A tolerance the fit missed shows in the status colour: the search
-        // stopped short, and the readout says so at a glance.
-        let (error_color, error_tip) = match fit.report.as_ref().and_then(|r| r.tolerance.filter(|t| *t > 0.0).map(|t| (r, t))) {
-            Some((r, t)) if r.within_tolerance() == Some(false) => (p.alert, format!("Above the tolerance {}", number(t, ".2e"))),
-            Some((_, t)) => (p.ink, format!("Within the tolerance {}", number(t, ".2e"))),
-            None => (p.ink, String::new()),
-        };
-        let counts = fit.section_counts();
-        let count_text = count_text(&counts);
-        let count_tip = if counts.len() > 1 {
-            format!("{} per section", counts.iter().map(usize::to_string).collect::<Vec<_>>().join(", "))
-        } else {
-            String::new()
-        };
-        // Three readouts in equal columns, a caption above each value.
-        let column = (width - 2.0 * size::LABEL_GAP) / 3.0;
-        ui.horizontal_top(|ui| {
-            ui.spacing_mut().item_spacing.x = size::LABEL_GAP;
-            let readouts = [
-                (error_caption, error_value, error_tip, error_color),
-                ("Control points", count_text, count_tip, p.ink),
-                ("Time", format_duration(fit.elapsed_seconds), String::new(), p.ink),
-            ];
-            for (caption, value, tip, color) in readouts {
-                ui.allocate_ui_with_layout(egui::vec2(column, 0.0), Layout::top_down(Align::Min), |ui| {
-                    ui.set_width(column);
-                    ui.spacing_mut().item_spacing.y = 0.0;
-                    muted(ui, &p, caption);
-                    let r = ui.label(RichText::new(value).size(typeface::READING).color(color));
-                    ui.add_space((typeface::READING_LINE - r.rect.height()).max(0.0));
-                    if !tip.is_empty() {
-                        r.on_hover_text(tip);
-                    }
-                });
-            }
-        });
-        ui.add_space(size::INSET - ui.spacing().item_spacing.y);
-        // The exports share the row in equal widths.
-        let each = (width - 2.0 * size::CONTROL_GAP) / 3.0;
-        ui.horizontal(|ui| {
-            let exports: [Export; 3] = [
-                ("Save .dat", "Save fitted airfoil coordinates (.dat)", App::on_save_airfoil),
-                ("Save spline", "Save spline control points and knots (.spline.dat)", App::on_save_spline),
-                ("Export CAD", "Export the exact B-spline curves as STEP, IGES or DXF", App::on_export_cad),
-            ];
-            for (text, tip, action) in exports {
-                if ui.add_sized([each, size::CONTROL_HEIGHT], egui::Button::new(text)).on_hover_text(tip).clicked() {
-                    action(self);
-                }
-            }
-        });
+    /// What Fit spline will do, in a sentence (or that a fit runs).
+    pub(crate) fn plan_line(&self) -> String {
+        if self.fitting() {
+            return "Fitting with these settings. Esc cancels.".into();
+        }
+        if self.airfoil.is_none() {
+            return "Open an airfoil to fit it (Ctrl+O)".into();
+        }
+        let s = &self.settings;
+        let sections = s.sections.value.value.max(1);
+        let joined = if sections > 1 { format!(", {}{}", s.continuity_letter(), s.continuity) } else { String::new() };
+        let degree = s.degree.value.value;
+        if s.sweeping() {
+            let axes = crate::settings::sweep_axes(s);
+            let fits = crate::settings::combinations(&axes).len();
+            let ranges: Vec<String> = axes
+                .iter()
+                .map(|(axis, values)| {
+                    let (first, last) = (values.first().map(|v| v.label()).unwrap_or_default(), values.last().map(|v| v.label()).unwrap_or_default());
+                    format!("{} {first} to {last}", axis.name().to_lowercase())
+                })
+                .collect();
+            let fixed_degree = if s.degree.active { String::new() } else { format!(", degree {degree}") };
+            return format!("{} fit{}: {}{fixed_degree}{joined}.", fits, if fits == 1 { "" } else { "s" }, ranges.join(", "));
+        }
+        if s.tolerance_mode() {
+            let within = match s.tolerance_metric {
+                ToleranceMetric::MaxDeviation => "keep every point within",
+                ToleranceMetric::RmsDeviation => "keep the RMS deviation within",
+            };
+            let start = s.control_points.value.value;
+            return format!("Tolerance search: the fewest control points, from {start}, that {within} {}.", number(s.tolerance, ".3g"));
+        }
+        let count = s.control_points.value.value;
+        let count = if sections > 1 { format!("{sections} × {count}") } else { count.to_string() };
+        format!("Fit {count} control points, degree {degree}{joined}.")
     }
 }
-
-/// A run bar export: its text, tooltip and action.
-type Export = (&'static str, &'static str, fn(&mut App));
 
 /// The Knot spacing field: three decimals, 0 to 0.5 in steps of 0.01.
 fn knot_gap_field(ui: &mut Ui, p: &Palette, value: &mut f64, width: f32) {

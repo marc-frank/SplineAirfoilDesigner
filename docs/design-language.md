@@ -248,10 +248,41 @@ the design):
    thing in the report column's Solver group, open by default, for every
    run (from its stored loss history), and live while fitting.
 
-The sidebar today still lays its rows out by hand (fields of different
-widths, Auto beside its field), has Live preview in the plot toolbar, and
-the convergence chart is a tab beside Report and Shape; moving them into
-this order is the next layout change (phases 2 and 3 of the design).
+The frame (phase 2 of the design) has the Fit area in this order and the
+convergence chart in the report column. The sidebar still lays its rows
+out by hand in places (fields of different widths, Auto beside its
+field); phase 3 gives every row the grid.
+
+### The frame (`sheet.rs`, `report.rs`)
+
+From top to bottom: the menu bar (28); the body; the status line (26),
+one line that ends in an ellipsis and shows whole on hover. In the body:
+
+- **The settings column** at the left, 342 by default and at least, up
+  to 420 (`SIDEBAR_MAX_WIDTH`), remembered; Ctrl+B folds it to a 28 rail.
+  Its head row (30) says "Fit settings" with Load settings and the hide
+  chevron at its right; the Fit area (plan line, Live preview, Fit
+  spline) is pinned under the scrolling form.
+- **The sheet** across the top of the rest: a title row (30, frame) with
+  the airfoil and the run, and the Export icon (a tray with an arrow out)
+  whose menu holds the three exports; the profile; the legend strip (30,
+  frame) of the plot's toggles.
+- **The report column** at the sheet's right where it leaves the profile
+  at least 640 (`PROFILE_MIN_WIDTH`): 280 wide, 320 in windows of 1440 and
+  more, dragged from 240 to 480 and remembered. View > Report column hides
+  it. Its tab row has Report and Points, the copy icon and the hide
+  chevron. Where it does not fit, Report and Points are tabs of the
+  title row (Profile | Report | Points), and the short verdict stands
+  beside the run.
+- **The log** across the full width under the sheet, past a draggable
+  1-point rule (`widgets::drag_rule`, a 6-point grab): about 48 % of the
+  body in whole rows (`LOG_SHARE`), dragged and remembered, a double-click
+  resets it; dragged above the sheet's minimum (140) the sheet folds to its
+  title row. Its top row: the project, the filter with Invert, the count,
+  [Rows | Pivot | Chart], Load settings, Delete and the hide chevron.
+
+Every size is worked out on every frame from the window and the drags,
+never from content. The least window is 880 x 420 (`MIN_WINDOW`).
 
 ### The line grammar (`theme::Line`)
 
@@ -324,15 +355,16 @@ that takes the `Palette`; none sets colours of its own.
 | Toggle | `widgets::toggle_button`: raised fill while on |
 | Segmented choice (2 to 4 options) | `widgets::segmented`: equal cells in an edge outline, the chosen one ink with a sheet label. Locked or not available: a rule outline, labels in `disabled`, the chosen cell in `edge` with a sheet label, at full strength |
 | Field | `widgets::number_field`, `int_field`, `scientific_field`, `text_field`: field fill, rule sides, an edge bottom, step chevrons only under the pointer or with focus |
-| Dropdown | `widgets::combo`, `named_combo`: drawn as a field with a chevron |
+| Dropdown | `widgets::named_combo`: drawn as a field with a chevron, named by its label |
 | Checkbox | `widgets::checkbox`: a 14 box with an edge border; checked it is ink with a check in the sheet colour. Named, with its state, for a screen reader |
 | Focus | a 2-point ink ring 1 point outside the control |
 | Not available | the control keeps its place: no fill, a rule outline, its value, labels and glyphs in `disabled`; a checked box in `disabled` |
 | Locked (a fit runs) | `widgets::lock_form` around the settings: the labels in `disabled`, fields and dropdowns with no fill and no border and their values in pencil, so they stay readable and nothing looks editable; a checked box in pencil; choices as not available |
-| Icon button | `widgets::icon_button` (can be on) and `flat_icon_button`: 26 square, the glyph in ink, raised under the pointer. Always with a tooltip, and named for a screen reader by it |
+| Icon button | `widgets::icon_button` (can be on) and `flat_icon_button`: 26 square, the glyph in ink, raised under the pointer. Always with a tooltip, and named for a screen reader by it. `named_icon_button` keeps an action's old name ("Load settings", "Delete", "Export") and dims with the reason in its tooltip |
 | Tool of a block | `widgets::copy_button`: a flat glyph at the block's top right, never a worded button under it; a check shows for 1.5 s after a copy |
 | Tabs of a block | `widgets::caption_tabs`: Base text, pencil or ink, a 2-point ink underline under the current tab |
-| Readouts | `widgets::readout_list`: Micro pencil labels with Base ink values |
+| Report facts | `report.rs`: a group head (chevron, Base Bold name, its values in pencil while closed), then label (Base pencil, 112 wide) and value (Base ink, selectable) rows; a value that needs attention in alert with a 3-point bar |
+| Draggable rule | `widgets::drag_rule`: a 1-point rule with a 6-point grab and the resize cursor; the edge grey under the pointer |
 | Progress | `widgets::progress_bar`: a raised track filled in ink |
 | Plot | `plots::show_plot` with its `Axes`; items painted through the `Canvas` in palette colours and the line grammar, in drawing order |
 | Table | no grid lines; the row under the pointer in `hover`, selected rows or cells in `selected`; numbers right-aligned; captions in sentence case |

@@ -340,12 +340,10 @@ pub mod size {
     /// checkbox rows, icon buttons (square), menu items.
     pub const CONTROL_HEIGHT: f32 = 26.0;
     /// A bar row: a control and 2 above and below.
-    #[allow(dead_code)] // the bars of the later layout
     pub const BAR_HEIGHT: f32 = 30.0;
     pub const MENU_BAR_HEIGHT: f32 = 28.0;
     pub const STATUS_HEIGHT: f32 = 26.0;
     /// A row of a table.
-    #[allow(dead_code)] // the tables of the later layout
     pub const ROW_HEIGHT: f32 = 22.0;
 
     /// Space on each side of a button's text.
@@ -381,15 +379,38 @@ pub mod size {
     /// The least width of a field (the label column of a form is measured:
     /// [`super::SettingsGrid`]).
     pub const FIELD_MIN_WIDTH: f32 = 70.0;
-    /// The sidebar's default width: today's widest row (the smoothing
-    /// sweep, two fields and the toggle). Its minimum is the settings
-    /// grid's ([`super::SettingsGrid`]).
-    pub const SIDEBAR_WIDTH: f32 = 410.0;
-    pub const SIDEBAR_MAX_WIDTH: f32 = 520.0;
-    /// The 1-point rule between panels, which an egui panel's size takes in.
-    pub const SPLITTER: f32 = 1.0;
-    pub const EXPLORER_WIDTH: f32 = 570.0;
-    pub const EXPLORER_MIN_WIDTH: f32 = 180.0;
+    /// The least window (section 5 of the design): every region still
+    /// works in it. (The browser's page has no window of its own.)
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    pub const MIN_WINDOW: [f32; 2] = [880.0, 420.0];
+    /// The settings column's widest; its least, and its default, is the
+    /// settings grid's sum ([`super::SettingsGrid::sidebar_min`]).
+    pub const SIDEBAR_MAX_WIDTH: f32 = 420.0;
+    /// A hidden column's rail: one icon button and a point each side.
+    pub const RAIL: f32 = 28.0;
+    /// The report column: 280 wide in windows narrower than
+    /// `REPORT_WIDE_WINDOW`, 320 from it on; the user's width between
+    /// `REPORT_MIN` and `REPORT_MAX` is kept.
+    pub const REPORT_NARROW: f32 = 280.0;
+    pub const REPORT_WIDE: f32 = 320.0;
+    pub const REPORT_WIDE_WINDOW: f32 = 1440.0;
+    pub const REPORT_MIN: f32 = 240.0;
+    pub const REPORT_MAX: f32 = 480.0;
+    /// The report column shows only while it leaves the profile this wide.
+    pub const PROFILE_MIN_WIDTH: f32 = 640.0;
+    /// The sheet's least height while it is not folded to its title row:
+    /// the title row, the legend strip and a profile.
+    pub const SHEET_MIN_HEIGHT: f32 = 140.0;
+    /// The log's top row, column heads and sideways scroll bar: its height
+    /// without rows.
+    pub const LOG_FIXED: f32 = BAR_HEIGHT + HEAD_HEIGHT + SCROLL_BAR;
+    /// Column heads of a table (up to two lines of Base).
+    pub const HEAD_HEIGHT: f32 = 34.0;
+    /// The share of the body the log starts with, before it is cut to
+    /// whole rows.
+    pub const LOG_SHARE: f32 = 0.48;
+    /// The grab area of a draggable rule, centred on the 1-point rule.
+    pub const GRAB: f32 = 6.0;
     pub const SLIDER_WIDTH: f32 = 220.0;
     pub const DIALOG_MIN_WIDTH: f32 = 480.0;
     pub const POPUP_MIN_WIDTH: f32 = 260.0;
@@ -682,12 +703,22 @@ pub enum Glyph {
     Dash,
     /// Close, clear.
     Cross,
-    /// Swapping rows and columns: a corner with an arrow at each end.
-    Pivot,
     /// Autoscale: four corner brackets.
     Autoscale,
     /// Copy: a sheet in front of another.
     Copy,
+    /// Export: a tray with an arrow out of it.
+    Export,
+    /// Load settings: a bar with an arrow into it.
+    LoadSettings,
+    /// Delete: a bin.
+    Delete,
+    /// Lamps of a run that needs attention, on a 10 grid: missed (a filled
+    /// triangle), not converged (the triangle hollow), cancelled (a hollow
+    /// square). Failed is the cross.
+    LampMissed,
+    LampNotConverged,
+    LampCancelled,
 }
 
 impl Glyph {
@@ -695,6 +726,8 @@ impl Glyph {
     fn grid(self) -> f32 {
         if matches!(self, Glyph::Check | Glyph::Dash) {
             14.0
+        } else if matches!(self, Glyph::LampMissed | Glyph::LampNotConverged | Glyph::LampCancelled) {
+            10.0
         } else {
             16.0
         }
@@ -721,11 +754,6 @@ impl Glyph {
             Glyph::Copied => &[&[(3.0, 8.5), (6.5, 12.0), (13.0, 4.0)]],
             Glyph::Dash => &[&[(3.5, 7.0), (10.5, 7.0)]],
             Glyph::Cross => &[&[(4.0, 4.0), (12.0, 12.0)], &[(12.0, 4.0), (4.0, 12.0)]],
-            Glyph::Pivot => &[
-                &[(14.0, 4.0), (4.0, 4.0), (4.0, 14.0)],
-                &[(11.5, 1.5), (14.0, 4.0), (11.5, 6.5)],
-                &[(1.5, 11.5), (4.0, 14.0), (6.5, 11.5)],
-            ],
             Glyph::Autoscale => &[
                 &[(2.0, 6.0), (2.0, 2.0), (6.0, 2.0)],
                 &[(10.0, 2.0), (14.0, 2.0), (14.0, 6.0)],
@@ -733,6 +761,15 @@ impl Glyph {
                 &[(6.0, 14.0), (2.0, 14.0), (2.0, 10.0)],
             ],
             Glyph::Copy => &[&[(2.0, 5.0), (11.0, 5.0), (11.0, 14.0), (2.0, 14.0), (2.0, 5.0)], &[(5.0, 5.0), (5.0, 2.0), (14.0, 2.0), (14.0, 11.0), (11.0, 11.0)]],
+            Glyph::Export => &[&[(2.0, 10.0), (2.0, 14.0), (14.0, 14.0), (14.0, 10.0)], &[(8.0, 11.0), (8.0, 2.0)], &[(5.0, 5.0), (8.0, 2.0), (11.0, 5.0)]],
+            Glyph::LoadSettings => &[&[(3.0, 3.0), (3.0, 13.0)], &[(14.0, 8.0), (6.0, 8.0)], &[(9.0, 5.0), (6.0, 8.0), (9.0, 11.0)]],
+            Glyph::Delete => &[
+                &[(3.0, 4.0), (13.0, 4.0)],
+                &[(6.0, 4.0), (6.0, 2.5), (10.0, 2.5), (10.0, 4.0)],
+                &[(4.0, 4.0), (5.0, 14.0), (11.0, 14.0), (12.0, 4.0)],
+            ],
+            Glyph::LampMissed | Glyph::LampNotConverged => &[&[(5.0, 1.0), (9.5, 9.0), (0.5, 9.0), (5.0, 1.0)]],
+            Glyph::LampCancelled => &[&[(1.5, 1.5), (8.5, 1.5), (8.5, 8.5), (1.5, 8.5), (1.5, 1.5)]],
         }
     }
 
@@ -743,7 +780,7 @@ impl Glyph {
         let stroke = Stroke::new(Line::Medium.width() * scale.max(0.7), color);
         for line in self.strokes() {
             let points: Vec<Pos2> = line.iter().map(|&(x, y)| origin + Vec2::new(x, y) * scale).collect();
-            if matches!(self, Glyph::SortUp | Glyph::SortDown) {
+            if matches!(self, Glyph::SortUp | Glyph::SortDown | Glyph::LampMissed) {
                 painter.add(Shape::convex_polygon(points, color, Stroke::NONE));
             } else {
                 painter.add(Shape::line(points, stroke));

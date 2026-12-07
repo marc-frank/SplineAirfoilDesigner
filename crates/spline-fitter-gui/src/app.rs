@@ -6,7 +6,8 @@ use eframe::egui::{self, Align, Key, KeyboardShortcut, Layout, Modifiers, RichTe
 use spline_fitter::geometry::AirfoilData;
 use spline_fitter::models::FitResult;
 
-use crate::dialogs::{Dialog, ReportPanel};
+use crate::dialogs::Dialog;
+use crate::report::ReportPanel;
 use crate::explorer::{ExplorerState, Projects};
 use crate::fitting::Running;
 use crate::history::History;
@@ -76,9 +77,29 @@ pub struct App {
     pub sidebar_visible: bool,
     /// Where the sidebar was on the last frame (its fields are settings).
     pub sidebar_rect: egui::Rect,
-    /// Put the side panels back to their default widths on the next frame.
+    /// Put the sidebar back to its default width on the next frame.
     pub reset_sidebar: bool,
-    pub reset_explorer: bool,
+    /// Where the regions of the body were on the last frame.
+    pub regions: crate::sheet::Regions,
+    /// What of the report's convergence chart was in view on the last
+    /// frame.
+    pub convergence_seen: Option<egui::Rect>,
+    /// The report column is wanted (View > Report column); it shows where
+    /// it leaves the profile room enough.
+    pub report_column: bool,
+    /// The report's tab: Report or Points.
+    pub report_tab: usize,
+    /// The Points tab's table: the data or the control points.
+    pub point_kind: usize,
+    /// The folded sheet's tab: the profile, the report or the points.
+    pub sheet_tab: usize,
+    /// The report column's width as the user dragged it.
+    pub report_width: Option<f32>,
+    /// The log's height as the user dragged it.
+    pub log_height: Option<f32>,
+    /// The sheet is folded to its title row (the rule dragged up past its
+    /// minimum).
+    pub sheet_folded: bool,
     /// A submenu button its access key chose: it opens on the next frame.
     open_submenu: Option<egui::Id>,
     /// Ctrl+Enter was pressed: fit once the sidebar has taken its fields.
@@ -101,10 +122,8 @@ pub struct App {
     /// A fit `on_fit` prepared: it starts on the next frame.
     pub preparing: Option<Box<(spline_fitter::models::SplineConfig, spline_fitter::models::OptimizationConfig, AirfoilData)>>,
     pub dialog: Option<Dialog>,
-    /// The report of the shown fit, for the Report and Shape views.
+    /// The report of the shown fit, for the report column.
     pub report_panel: Option<ReportPanel>,
-    /// The bottom-left block's view: convergence, report or shape.
-    pub bottom_view: usize,
     pub batch_source: String,
     pub batch_target: String,
     /// The main window, which owns the native file pickers (none under test).
@@ -135,9 +154,14 @@ impl App {
         let zoom_ms = (store.int("motion/zoom_ms", DEFAULT_ZOOM_MS as i64).clamp(0, MAX_MOTION_MS as i64)) as u64;
         let mut explorer = ExplorerState::with_column_names(&store.string("explorer/columns", ""));
         explorer.pivot = store.bool("explorer/pivot", false);
-        explorer.tab = store.int("explorer/tab", 0).clamp(0, crate::explorer::EXPLORER_TABS.len() as i64 - 1) as usize;
+        explorer.chart = store.bool("explorer/chart", false);
         let (explorer_visible, sidebar_visible) = (store.bool("panels/explorer", true), store.bool("panels/sidebar", true));
-        let bottom_view = store.int("view/bottom", 0).clamp(0, 2) as usize;
+        let stored_size = |key: &str| Some(store.float(key, -1.0) as f32).filter(|w| *w > 0.0);
+        let (report_width, log_height) = (stored_size("panels/report_width"), stored_size("panels/log_height"));
+        let report_column = store.bool("panels/report", true);
+        let report_tab = store.int("report/tab", 0).clamp(0, 1) as usize;
+        let point_kind = store.int("report/points", 0).clamp(0, 1) as usize;
+        let sheet_folded = store.bool("panels/sheet_folded", false);
         let mut settings = Settings::default();
         if let Some(kept) = store.value("sidebar") {
             settings.restore(&Values::from_json(kept, &settings.values()));
@@ -171,7 +195,15 @@ impl App {
             sidebar_visible,
             sidebar_rect: egui::Rect::NOTHING,
             reset_sidebar: false,
-            reset_explorer: false,
+            regions: Default::default(),
+            convergence_seen: None,
+            report_column,
+            report_tab,
+            point_kind,
+            sheet_tab: 0,
+            report_width,
+            log_height,
+            sheet_folded,
             open_submenu: None,
             fit_requested: false,
             discard_confirmed: false,
@@ -184,7 +216,6 @@ impl App {
             preparing: None,
             dialog: None,
             report_panel: None,
-            bottom_view,
             batch_source: String::new(),
             batch_target: String::new(),
             parent: crate::parent::ParentWindow::of(cc),
@@ -586,16 +617,7 @@ impl App {
             style.spacing.button_padding = egui::vec2(10.0, 4.0);
             style.spacing.item_spacing.x = size::CONTROL_GAP;
         });
-        // Menus on the field grey, 4 px above and below their items.
-        let field = self.palette.field;
-        let items = egui::style::StyleModifier::new(move |style| {
-            egui::containers::menu::menu_style(style);
-            style.spacing.button_padding = egui::vec2(22.0, 5.0);
-            style.spacing.item_spacing.y = 0.0;
-            style.spacing.menu_margin = egui::Margin::symmetric(0, 4);
-            style.visuals.window_fill = field;
-            style.visuals.menu_corner_radius = egui::CornerRadius::ZERO;
-        });
+        let items = menu_items_style(&self.palette);
         let p = self.palette.clone();
         let mut titles = Vec::new();
         egui::MenuBar::new().style(bar).config(egui::containers::menu::MenuConfig::new().style(items)).ui(ui, |ui| {
@@ -713,6 +735,7 @@ impl App {
                     ("&Fit report", "Ctrl+R"),
                     ("Project &explorer", "Ctrl+Shift+E"),
                     ("&Sidebar", "Ctrl+B"),
+                    ("&Report column", ""),
                     ("&Theme...", ""),
                     ("&Scrolling and zooming...", ""),
                 ];
@@ -727,11 +750,14 @@ impl App {
                 if m.item(ui, &p, entries[2], true, Some(self.sidebar_visible)) {
                     self.set_sidebar_visible(!self.sidebar_visible);
                 }
+                if m.item(ui, &p, entries[3], true, Some(self.report_column)) {
+                    self.set_report_column(!self.report_column);
+                }
                 menu_separator(ui);
-                if m.item(ui, &p, entries[3], true, None) {
+                if m.item(ui, &p, entries[4], true, None) {
                     self.dialog = Some(Dialog::theme(self));
                 }
-                if m.item(ui, &p, entries[4], true, None) {
+                if m.item(ui, &p, entries[5], true, None) {
                     self.dialog = Some(Dialog::motion(self));
                 }
             }));
@@ -822,17 +848,38 @@ impl App {
     }
 
     fn status_bar(&mut self, ui: &mut Ui) {
-        let p = &self.palette;
+        let p = &self.palette.clone();
+        let mut show_log = false;
         let margin = egui::Margin { left: 8, right: 8, top: 2, bottom: 3 };
         egui::Panel::bottom("status").exact_size(size::STATUS_HEIGHT).frame(egui::Frame::new().fill(p.frame).inner_margin(margin)).show(ui, |ui| {
             let color = if self.status_failed { p.alert } else { p.pencil };
-            ui.label(RichText::new(&self.status).color(color));
+            ui.horizontal_centered(|ui| {
+                // The log hidden, the way back is here, at the right.
+                if !self.explorer_visible {
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.add_space(size::GRIP);
+                        if widgets::flat_icon_button(ui, p, crate::theme::Glyph::ChevronUp, "Show the project explorer (Ctrl+Shift+E)").clicked() {
+                            show_log = true;
+                        }
+                        ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                            ui.add(egui::Label::new(RichText::new(&self.status).color(color)).truncate()).on_hover_text(&self.status);
+                        });
+                    });
+                } else {
+                    // One line, never wrapping: a long message ends in an
+                    // ellipsis and shows whole on hover.
+                    ui.add(egui::Label::new(RichText::new(&self.status).color(color)).truncate()).on_hover_text(&self.status);
+                }
+            });
             // The size grip in the window's corner (none when maximized).
             if !ui.input(|i| i.viewport().maximized.unwrap_or(false)) {
                 let corner = ui.max_rect().right_bottom() + egui::vec2(margin.right as f32, margin.bottom as f32);
                 widgets::size_grip(ui, p, corner);
             }
         });
+        if show_log {
+            self.set_explorer_visible(true);
+        }
     }
 
     fn title(&self) -> String {
@@ -842,168 +889,6 @@ impl App {
         }
     }
 
-    fn central(&mut self, ui: &mut Ui) {
-        let p = self.palette.clone();
-        let frame = egui::Frame::new().fill(p.frame).inner_margin(egui::Margin::same(8));
-        egui::CentralPanel::default().frame(frame).show(ui, |ui| {
-            // Toolbar, main plot and the bottom plots a gap apart; the plots
-            // share the height 3 : 2.
-            ui.spacing_mut().item_spacing = egui::vec2(size::CONTROL_GAP, size::CONTROL_GAP);
-            self.plot_toolbar(ui);
-            let total = ui.available_height();
-            let main_height = (total - size::CONTROL_GAP) * 0.6;
-            // The tolerance line follows the sidebar: shown as soon as the
-            // goal is a largest deviation, drawn from the data, not the fit.
-            let s = &self.settings;
-            let goal = s.tolerance_mode() && s.tolerance_metric == spline_fitter::models::ToleranceMetric::MaxDeviation;
-            self.main_plot.set_tolerance(Some(s.tolerance).filter(|t| goal && t.is_finite() && *t > 0.0));
-            ui.allocate_ui(egui::vec2(ui.available_width(), main_height), |ui| self.main_plot.show(ui, &p, self.zoom_ms));
-            let rest = ui.available_height();
-            let wide = ui.available_width() >= 2.0 * 440.0 + size::LABEL_GAP;
-            // The bottom plots are a group's space apart.
-            let between = size::LABEL_GAP - size::CONTROL_GAP;
-            if wide {
-                let half = (ui.available_width() - size::LABEL_GAP) / 2.0;
-                ui.horizontal(|ui| {
-                    ui.allocate_ui(egui::vec2(half, rest), |ui| self.loss_block(ui));
-                    ui.add_space(between);
-                    ui.allocate_ui(egui::vec2(half, rest), |ui| self.comparison_block(ui));
-                });
-            } else {
-                let half = (rest - size::LABEL_GAP) / 2.0;
-                ui.allocate_ui(egui::vec2(ui.available_width(), half), |ui| self.loss_block(ui));
-                ui.add_space(between);
-                ui.allocate_ui(egui::vec2(ui.available_width(), half), |ui| self.comparison_block(ui));
-            }
-        });
-    }
-
-    fn plot_toolbar(&mut self, ui: &mut Ui) {
-        let p = self.palette.clone();
-        // The live preview setting at the right of the display toggles, or
-        // under them when the plot is too narrow for both.
-        let font = egui::FontId::proportional(crate::theme::typeface::BASE);
-        let live_width = crate::fonts::layout_width(ui, "Live preview", &font) + size::CONTROL_GAP + widgets::combo_width(ui, &LiveMode::LABELS);
-        let mut wraps = false;
-        // The toggles in the order of what they show: the curve and what
-        // makes it, then what is measured on it. As many to a row as fit.
-        let mut rows: Vec<Vec<PlotToggle>> = vec![vec![]];
-        let mut used = 0.0;
-        for toggle in PlotToggle::ALL {
-            let width = toggle.width(ui);
-            if used > 0.0 && used + size::CONTROL_GAP + width > ui.available_width() {
-                rows.push(vec![]);
-                used = 0.0;
-            }
-            used += if used > 0.0 { size::CONTROL_GAP } else { 0.0 } + width;
-            rows.last_mut().unwrap().push(toggle);
-        }
-        let last = rows.len() - 1;
-        for (i, row) in rows.into_iter().enumerate() {
-            if i > 0 {
-                ui.add_space(size::CONTROL_GAP - ui.spacing().item_spacing.y);
-            }
-            ui.horizontal(|ui| {
-                for toggle in row {
-                    self.plot_toggle(ui, &p, toggle);
-                }
-                if i == last {
-                    wraps = ui.available_width() < live_width + size::CONTROL_GAP;
-                    if !wraps {
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| self.live_preview(ui, &p, true));
-                    }
-                }
-            });
-        }
-        if wraps {
-            ui.add_space(size::CONTROL_GAP - ui.spacing().item_spacing.y);
-            ui.horizontal(|ui| self.live_preview(ui, &p, false));
-        }
-    }
-
-    /// One of the plot's display toggles.
-    fn plot_toggle(&mut self, ui: &mut Ui, p: &crate::theme::Palette, toggle: PlotToggle) {
-        let plot = &mut self.main_plot;
-        match toggle {
-            PlotToggle::Curve => crate::dialogs::curve_toggle(self, ui),
-            PlotToggle::Polygon => {
-                let tip = "Display the control points of every section\nand the lines joining them.";
-                if widgets::toggle_button(ui, p, toggle.text(), plot.show_polygon, tip).clicked() {
-                    plot.show_polygon = !plot.show_polygon;
-                }
-            }
-            PlotToggle::Knots => {
-                if widgets::toggle_button(ui, p, toggle.text(), plot.show_knots, "Mark the curve points at the knots of every section.").clicked() {
-                    plot.show_knots = !plot.show_knots;
-                    plot.refresh_knots();
-                }
-            }
-            PlotToggle::Comb => crate::dialogs::comb_toggle(self, ui),
-            PlotToggle::Extrema => {
-                let tip = "Mark the curvature extrema the fit report counts (dots)\nand the inflections, where the curvature changes sign (rings).";
-                if widgets::toggle_button(ui, p, toggle.text(), plot.show_extrema, tip).clicked() {
-                    plot.show_extrema = !plot.show_extrema;
-                    plot.refresh_extrema();
-                }
-            }
-            PlotToggle::Deviation => crate::dialogs::deviation_toggle(self, ui),
-        }
-    }
-
-    /// The Live preview label and combo (`reversed` in a right-to-left row).
-    fn live_preview(&mut self, ui: &mut Ui, p: &crate::theme::Palette, reversed: bool) {
-        let label = |ui: &mut Ui| widgets::toolbar_label(ui, p, "Live preview");
-        if !reversed {
-            label(ui);
-        }
-        let mut mode = self.live_mode as usize;
-        let tip = "How often the plots update while fitting.\nMinimal: only at the end. Moderate: once a second.\nDetailed: every iteration (slower).";
-        if widgets::combo(ui, p, "live_mode", &mut mode, &LiveMode::LABELS, 0.0, tip) {
-            self.live_mode = LiveMode::ALL[mode];
-            if let Some(live) = self.running.as_ref().map(|r| r.live()) {
-                live.set_mode(self.live_mode);
-            }
-        }
-        if reversed {
-            label(ui);
-        }
-    }
-}
-
-/// The display toggles above the main plot.
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum PlotToggle {
-    Curve,
-    Polygon,
-    Knots,
-    Comb,
-    Extrema,
-    Deviation,
-}
-
-impl PlotToggle {
-    const ALL: [PlotToggle; 6] =
-        [PlotToggle::Curve, PlotToggle::Polygon, PlotToggle::Knots, PlotToggle::Comb, PlotToggle::Extrema, PlotToggle::Deviation];
-
-    fn text(self) -> &'static str {
-        match self {
-            PlotToggle::Curve => crate::dialogs::CURVE_TOGGLE,
-            PlotToggle::Polygon => "Control polygon",
-            PlotToggle::Knots => "Knots",
-            PlotToggle::Comb => crate::dialogs::COMB_TOGGLE,
-            PlotToggle::Extrema => "Curvature points",
-            PlotToggle::Deviation => crate::dialogs::DEVIATION_TOGGLE,
-        }
-    }
-
-    /// With a drop-down of settings beside it.
-    fn has_settings(self) -> bool {
-        matches!(self, PlotToggle::Curve | PlotToggle::Comb | PlotToggle::Deviation)
-    }
-
-    fn width(self, ui: &Ui) -> f32 {
-        widgets::push_button_width(ui, self.text()) + if self.has_settings() { size::SPLIT_ARROW } else { 0.0 }
-    }
 }
 
 /// The plot and view choices kept between sessions: the plot toggles and
@@ -1029,10 +914,24 @@ struct Display {
     runs_y: &'static str,
 }
 
+/// The style of a menu's items: on the field grey, 4 px above and below
+/// them.
+pub(crate) fn menu_items_style(p: &Palette) -> egui::style::StyleModifier {
+    let field = p.field;
+    egui::style::StyleModifier::new(move |style| {
+        egui::containers::menu::menu_style(style);
+        style.spacing.button_padding = egui::vec2(22.0, 5.0);
+        style.spacing.item_spacing.y = 0.0;
+        style.spacing.menu_margin = egui::Margin::symmetric(0, 4);
+        style.visuals.window_fill = field;
+        style.visuals.menu_corner_radius = egui::CornerRadius::ZERO;
+    })
+}
+
 /// The columns of a menu as Qt lays them out: the text 20 px in (and a
 /// check column more when an item can be checked), the shortcuts in a
 /// column of their own at the right, 24 px from the edge.
-struct MenuLayout {
+pub(crate) struct MenuLayout {
     text_x: f32,
     shortcut_x: f32,
     width: f32,
@@ -1050,7 +949,7 @@ impl MenuLayout {
 
     /// Qt's rule: the widest entry (its text, padding, and the tab when it
     /// has a shortcut) and the widest shortcut.
-    fn of(ui: &Ui, entries: &[(&str, &str)], checkable: bool) -> Self {
+    pub(crate) fn of(ui: &Ui, entries: &[(&str, &str)], checkable: bool) -> Self {
         let font = egui::FontId::proportional(typeface::BASE);
         let width = |t: &str| crate::fonts::layout_width(ui, &access_key(t).0, &font);
         let check = if checkable { Self::CHECK_WIDTH } else { 0.0 };
@@ -1066,7 +965,7 @@ impl MenuLayout {
 
     /// An item (checked or not when `check` is given); true when clicked,
     /// which closes the menu.
-    fn item(&self, ui: &mut Ui, p: &crate::theme::Palette, (text, shortcut): (&str, &str), enabled: bool, check: Option<bool>) -> bool {
+    pub(crate) fn item(&self, ui: &mut Ui, p: &crate::theme::Palette, (text, shortcut): (&str, &str), enabled: bool, check: Option<bool>) -> bool {
         let (rect, response) =
             ui.allocate_exact_size(egui::vec2(self.width, Self::ROW), if enabled { egui::Sense::click() } else { egui::Sense::hover() });
         if enabled && response.hovered() {
@@ -1246,12 +1145,8 @@ impl eframe::App for App {
         } else {
             self.sidebar_rail(ui);
         }
-        if self.explorer_visible {
-            self.explorer_panel(ui);
-        } else {
-            self.explorer_rail(ui);
-        }
-        self.central(ui);
+        self.body(ui);
+        self.column_popup(&ctx);
         self.show_dialogs(&ctx);
 
         self.settle_settings();

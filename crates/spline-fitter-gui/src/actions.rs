@@ -649,12 +649,16 @@ impl App {
         }
     }
 
-    /// View > Fit report: the report of the shown fit in the bottom block.
+    /// View > Fit report: the report of the shown fit, in the report
+    /// column (shown again if it was hidden), or the sheet's Report tab
+    /// where the column is folded.
     pub fn on_report(&mut self) {
         if !self.ensure_report_panel() {
             return self.set_status("No fitted spline.");
         }
-        self.set_bottom_view(1);
+        self.set_report_column(true);
+        self.set_report_tab(0);
+        self.sheet_tab = 1;
     }
 
     // -----------------------------------------------------------------

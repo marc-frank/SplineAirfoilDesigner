@@ -14,7 +14,7 @@ use spline_fitter::project::{AirfoilKey, ProjectAirfoil, ProjectFile, Run, Searc
 use crate::app::App;
 use crate::runs::{compare, parse_filter, row, term_matches, Cell, Filters, Term, XAxis, COLUMNS, CONTROL_POINTS_COLUMN, RMS_DEVIATION_COLUMN};
 use crate::theme::{size, Glyph, Palette};
-use crate::widgets::{self, caption, muted};
+use crate::widgets::{self, caption};
 
 /// The project of the window.
 #[derive(Default)]
@@ -212,11 +212,6 @@ fn insert_by<T, K: Ord>(list: &mut Vec<T>, item: T, key: impl Fn(&T) -> K) {
     list.insert(at, item);
 }
 
-/// The explorer's tables, chosen by the tabs under the project's line: the
-/// runs, the coordinates of the airfoil on screen, and the control points
-/// of the fit on screen.
-pub const EXPLORER_TABS: [&str; 3] = ["Runs", "Coordinates", "Control points"];
-
 /// Decimals of a control point's coordinates in its table: as many as a
 /// spline file is saved with.
 const CONTROL_POINT_DECIMALS: usize = 12;
@@ -302,8 +297,8 @@ impl PointTable {
 /// View state of the explorer.
 pub struct ExplorerState {
     pub filters: Filters,
-    /// Which of `EXPLORER_TABS` shows.
-    pub tab: usize,
+    /// The log shows the runs plot (its Chart view).
+    pub chart: bool,
     /// The table of points last made, with what it was made of.
     point_table: Option<(u64, std::rc::Rc<PointTable>)>,
     /// The cells selected in it.
@@ -326,11 +321,10 @@ pub struct ExplorerState {
     /// The table's current row: the arrow keys move from it.
     current: Option<Row>,
     popup: Option<ColumnPopup>,
-    /// The height the info box's content needed on the last frame (the
-    /// table leaves it at least that).
-    details_height: f32,
-    /// Where the table's box was on the last frame.
+    /// Where the log's table was on the last frame.
     pub table_rect: egui::Rect,
+    /// Where the table of the report's Points tab was on the last frame.
+    pub points_rect: egui::Rect,
     /// How far the runs were scrolled on the last frame, in points: rows
     /// down, or (pivoted) columns sideways.
     pub scrolled: f32,
@@ -407,7 +401,7 @@ impl Default for ExplorerState {
     fn default() -> Self {
         ExplorerState {
             filters: Filters::default(),
-            tab: 0,
+            chart: false,
             point_table: None,
             point_selection: None,
             points_have_keys: false,
@@ -419,8 +413,8 @@ impl Default for ExplorerState {
             anchor: None,
             current: None,
             popup: None,
-            details_height: 15.0,
             table_rect: egui::Rect::NOTHING,
+            points_rect: egui::Rect::NOTHING,
             scrolled: 0.0,
             scrolled_across: 0.0,
             names: egui::Vec2::ZERO,
@@ -494,6 +488,8 @@ const ROW_HEIGHT: f32 = 28.0;
 /// then a note or the facts of the selected run or search.
 pub(crate) struct Info {
     pub airfoil: Option<(String, Option<String>)>,
+    /// What to select, where nothing or several are (the tests read it).
+    #[cfg_attr(not(test), allow(dead_code))]
     pub note: Option<String>,
     pub pairs: Vec<(String, String)>,
 }
@@ -592,12 +588,6 @@ fn point_grid(ui: &mut Ui, p: &Palette, table: &PointTable, selection: &mut Opti
     clicked
 }
 
-/// The height of the run table's box: what the pivoted table needs, a row
-/// per column, the strip of its scroll bar and the box's border. The table
-/// of runs has the same, so the box stays as it is when Pivot is switched.
-pub(crate) fn table_box_height() -> f32 {
-    COLUMNS.len() as f32 * ROW_HEIGHT + size::SCROLL_BAR + 2.0
-}
 const CELL_EXTRA: f32 = 2.0 * size::CELL_PADDING;
 /// Centers of the filter chevron and the sort arrow, from the right edge.
 const CHEVRON_INSET: f32 = 9.0;
@@ -1193,118 +1183,132 @@ impl App {
         }
     }
 
-    pub fn explorer_rail(&mut self, ui: &mut Ui) {
+    /// The log: a top row (the project, the filter, the view and the
+    /// actions on the selected runs) over the table of runs, the pivot or
+    /// the chart, in `rect` across the body under the sheet.
+    pub fn log_band(&mut self, ui: &mut Ui, rect: egui::Rect) {
         let p = self.palette.clone();
-        egui::Panel::right("explorer_rail")
-            .resizable(false)
-            .exact_size(size::CONTROL_HEIGHT + 8.0)
-            .frame(egui::Frame::new().fill(p.frame).inner_margin(egui::Margin { left: 4, right: 4, top: 10, bottom: 12 }))
-            .show(ui, |ui| {
-                if widgets::flat_icon_button(ui, &p, Glyph::ChevronLeft, "Show the project explorer (Ctrl+Shift+E)").clicked() {
-                    self.set_explorer_visible(true);
-                }
-            });
+        let top = egui::Rect::from_min_size(rect.min, egui::vec2(rect.width(), size::BAR_HEIGHT.min(rect.height())));
+        ui.painter().rect_filled(top, 0.0, p.frame);
+        let mut row = ui.new_child(egui::UiBuilder::new().max_rect(top.shrink2(egui::vec2(size::INSET, 2.0))).layout(Layout::left_to_right(Align::Center)));
+        row.set_clip_rect(top.intersect(ui.clip_rect()));
+        self.log_top_row(&mut row);
+        let below = egui::Rect::from_min_max(egui::pos2(rect.left(), top.bottom()), rect.max);
+        if below.height() < 1.0 {
+            return;
+        }
+        ui.painter().hline(below.x_range(), below.top() + 0.5, egui::Stroke::new(1.0, p.rule));
+        let below = below.with_min_y(below.top() + 1.0);
+        if self.explorer.chart {
+            self.log_chart(ui, below);
+            return;
+        }
+        self.explorer.table_rect = below;
+        ui.painter().rect_filled(below, 0.0, p.sheet);
+        let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(below));
+        inside.set_clip_rect(below.intersect(ui.clip_rect()));
+        let pivoted = self.explorer.pivot;
+        self.run_grid(&mut inside, pivoted);
+        // No runs yet: what will be here, where the cells will be (beside
+        // the row names, below the header).
+        if self.projects.runs().is_empty() {
+            let cells = egui::Rect::from_min_max(below.min + self.explorer.names, below.max);
+            crate::plots::centred_hint(ui.painter(), cells, EMPTY_TABLE_HINT, p.pencil, size::INSET);
+        }
     }
 
-    pub fn explorer_panel(&mut self, ui: &mut Ui) {
+    /// The log's top row: the project's name, the filter with Invert, the
+    /// count, the view, then Load settings, Delete and the icon that hides
+    /// the log.
+    fn log_top_row(&mut self, ui: &mut Ui) {
         let p = self.palette.clone();
-        let mut panel = egui::Panel::right("explorer")
-            .resizable(true)
-            .default_size(self.store.float("panels/explorer_width", f64::from(size::EXPLORER_WIDTH + size::SPLITTER)) as f32)
-            .size_range(size::EXPLORER_MIN_WIDTH..=ui.available_width() * 0.6)
-            .frame(egui::Frame::new().fill(p.frame).inner_margin(egui::Margin { left: 12, right: 12, top: 10, bottom: 12 }));
-        if std::mem::take(&mut self.reset_explorer) {
-            panel = panel.exact_size(size::EXPLORER_WIDTH + size::SPLITTER);
-        }
-        let shown = panel.show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = size::LABEL_GAP;
-            ui.horizontal(|ui| {
-                caption(ui, &p, "Project");
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if widgets::flat_icon_button(ui, &p, Glyph::ChevronRight, "Hide the project explorer (Ctrl+Shift+E)").clicked() {
-                        self.set_explorer_visible(false);
-                    }
-                });
-            });
-            muted(ui, &p, self.projects.label());
-            let mut tab = self.explorer.tab;
-            if ui.horizontal(|ui| widgets::caption_tabs(ui, &p, &mut tab, &EXPLORER_TABS)).inner {
-                self.set_explorer_tab(tab);
+        let mut changed = false;
+        ui.spacing_mut().item_spacing.x = size::LABEL_GAP;
+        let name = match &self.projects.file {
+            None => "No project".to_string(),
+            Some(_) => format!("{}{}", self.projects.name(), if self.projects.modified { "*" } else { "" }),
+        };
+        ui.add(egui::Label::new(RichText::new(name).font(crate::fonts::bold_id(crate::theme::typeface::BASE)).color(p.ink)).truncate())
+            .on_hover_text(self.projects.label());
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.spacing_mut().item_spacing.x = size::CONTROL_GAP;
+            if widgets::flat_icon_button(ui, &p, Glyph::ChevronDown, "Hide the project explorer (Ctrl+Shift+E)").clicked() {
+                self.set_explorer_visible(false);
             }
-            if self.explorer.tab != 0 {
-                return self.points_tab(ui);
+            let fitting = self.fitting();
+            let k = self.projects.selected.len();
+            let tip = "Delete the selected runs from the project (Delete key).\nEdit > Restore deleted runs brings them back.";
+            if widgets::named_icon_button(ui, &p, Glyph::Delete, !fitting && k > 0, "Delete", tip).clicked() {
+                self.confirm_delete_runs();
             }
-            self.filter_bar(ui);
-            ui.add_space(size::CONTROL_GAP - size::LABEL_GAP);
-            // The table is as tall as its pivoted view needs, less where the
-            // info box and the buttons below it (a group's space before
-            // each) leave less.
-            let below = self.explorer.details_height + size::CONTROL_HEIGHT + 2.0 * size::LABEL_GAP;
-            let table_height = (ui.available_height() - below).max(80.0).min(table_box_height());
-            let width = ui.available_width();
-            let (rect, _) = ui.allocate_exact_size(egui::vec2(width, table_height), Sense::hover());
-            self.explorer.table_rect = rect;
-            let radius = egui::CornerRadius::ZERO;
-            ui.painter().rect_filled(rect, radius, p.sheet);
-            let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(rect.shrink(1.0)));
-            inside.set_clip_rect(rect.shrink(1.0));
-            let pivoted = self.explorer.pivot;
-            self.run_grid(&mut inside, pivoted);
-            // No runs yet: what will be here, where the cells will be (beside
-            // the row names, below the header).
-            if self.projects.runs().is_empty() {
-                let cells = egui::Rect::from_min_max(rect.min + self.explorer.names, rect.max);
-                crate::plots::centred_hint(ui.painter(), cells, EMPTY_TABLE_HINT, p.pencil, size::INSET);
+            let tip = "Set the fit settings to the selected run's settings (or double-click the run)";
+            if widgets::named_icon_button(ui, &p, Glyph::LoadSettings, !fitting && k == 1, "Load settings", tip).clicked() {
+                let row = *self.projects.selected.iter().next().unwrap();
+                self.load_settings(row);
             }
-            ui.painter().rect_stroke(rect, radius, egui::Stroke::new(1.0, p.rule), egui::StrokeKind::Inside);
-            // The buttons at the panel's end; the info box between the table
-            // and them.
-            ui.with_layout(Layout::bottom_up(Align::LEFT), |ui| {
-                let fitting = self.fitting();
-                let k = self.projects.selected.len();
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = size::LABEL_GAP;
-                    if widgets::push_button(ui, &p, !fitting && k == 1, "Load settings")
-                        .on_hover_text("Set the sidebar to the selected run's settings (or double-click the run)")
-                        .clicked()
-                    {
-                        let row = *self.projects.selected.iter().next().unwrap();
-                        self.load_settings(row);
-                    }
-                    if widgets::push_button(ui, &p, !fitting && k > 0, "Delete")
-                        .on_hover_text("Delete the selected runs from the project (Delete key).\nEdit > Restore deleted runs brings them back.")
-                        .clicked()
-                    {
-                        self.confirm_delete_runs();
-                    }
-                });
-                // The info box takes all the room between the table and
-                // the buttons; the table leaves it what its content needs.
-                let room = ui.available_size();
-                let details = ui.allocate_ui_with_layout(room, Layout::top_down(Align::LEFT), |ui| {
-                    ui.set_min_size(room);
-                    self.details(ui)
-                });
-                if details.inner != self.explorer.details_height {
-                    self.explorer.details_height = details.inner;
-                    ui.ctx().request_repaint();
-                }
-            });
+            ui.add_space(size::LABEL_GAP - size::CONTROL_GAP);
+            let mut view = if self.explorer.chart { 2 } else if self.explorer.pivot { 1 } else { 0 };
+            let items = [
+                (0, "Rows", "A row per run, a column per setting and result"),
+                (1, "Pivot", "Pivot: swap rows and columns, one column per run and one row per setting"),
+                (2, "Chart", "The runs as points: a column up y, another along x"),
+            ];
+            let width = widgets::combo_width(ui, &["Pivot"]) * 3.0;
+            if widgets::segmented(ui, &p, &mut view, &items, width) {
+                self.set_log_view(view);
+            }
+            ui.add_space(size::LABEL_GAP - size::CONTROL_GAP);
+            let runs = self.projects.runs().len();
+            let count = format!("{runs} run{}", if runs == 1 { "" } else { "s" });
+            ui.label(RichText::new(count).color(p.pencil));
+            ui.add_space(size::LABEL_GAP - size::CONTROL_GAP);
+            let invert = self.explorer.filters.invert;
+            if widgets::toggle_button(ui, &p, "Invert", invert, "Show the runs the filters do not match").clicked() {
+                self.explorer.filters.invert = !invert;
+                changed = true;
+            }
+            let tip = "Show the runs that match in any column, and pass the filter of every\ncolumn (the drop-down at the right of a column header).\nEvery word must match.\nText matches a part of a cell, for example varpro or tolerance.\nA number with a comparison compares the RMS deviation:\n>1e-5 or <=3e-4. =free matches a whole cell.";
+            let width = ui.available_width().max(size::FIELD_MIN_WIDTH);
+            let hint = "Filter runs: words, or a comparison such as >1e-5 (RMS deviation)";
+            let (edit, cleared) = widgets::clearable_field(ui, &p, "run_filter", &mut self.explorer.filters.text, width, hint);
+            changed |= edit.on_hover_text(tip).changed();
+            if cleared {
+                self.explorer.filters.text.clear();
+                changed = true;
+            }
         });
-        // Double-clicking the edge puts the default width back.
-        let rect = shown.response.rect;
-        self.remember_width(ui.ctx(), "panels/explorer_width", rect.width());
-        if widgets::edge_double_clicked(ui.ctx(), rect, rect.left()) {
-            self.reset_explorer = true;
-            ui.ctx().request_repaint();
+        if changed {
+            self.explorer.forget_points();
+            self.refresh_comparison();
         }
-        self.column_popup(ui.ctx());
     }
 
-    /// Chooses the explorer's table, kept between sessions.
-    pub fn set_explorer_tab(&mut self, tab: usize) {
-        self.explorer.tab = tab.min(EXPLORER_TABS.len() - 1);
-        self.store.set_int("explorer/tab", self.explorer.tab as i64);
+    /// Chooses the log's view: rows, pivot or chart; kept between sessions.
+    pub fn set_log_view(&mut self, view: usize) {
+        self.explorer.pivot = view == 1;
+        self.explorer.chart = view == 2;
+        self.store.set_bool("explorer/pivot", self.explorer.pivot);
+        self.store.set_bool("explorer/chart", self.explorer.chart);
+    }
+
+    /// The log's Chart view: the axis choices over the runs plot.
+    fn log_chart(&mut self, ui: &mut Ui, rect: egui::Rect) {
+        let p = self.palette.clone();
+        let choices = egui::Rect::from_min_size(rect.min, egui::vec2(rect.width(), size::BAR_HEIGHT.min(rect.height())));
+        ui.painter().rect_filled(rect, 0.0, p.sheet);
+        let mut row = ui.new_child(egui::UiBuilder::new().max_rect(choices.shrink2(egui::vec2(size::INSET, 2.0))).layout(Layout::left_to_right(Align::Center)));
+        row.set_clip_rect(choices.intersect(ui.clip_rect()));
+        row.spacing_mut().item_spacing.x = size::CONTROL_GAP;
+        self.runs_choices(&mut row);
+        let plot = egui::Rect::from_min_max(egui::pos2(rect.left() + size::CONTROL_GAP, choices.bottom()), rect.max - egui::vec2(size::CONTROL_GAP, size::CONTROL_GAP));
+        if plot.height() < 1.0 {
+            return;
+        }
+        let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(plot).layout(Layout::top_down(Align::Min)));
+        inside.set_clip_rect(plot.intersect(ui.clip_rect()));
+        if let Some(i) = self.comparison.show(&mut inside, &p, self.zoom_ms) {
+            self.click_plotted_run(i);
+        }
     }
 
     /// The table of points of tab `tab`: the coordinates of the airfoil on
@@ -1384,7 +1388,7 @@ impl App {
     }
 
     /// Copies the table of points as text. True when it is copied.
-    fn copy_points(&mut self, ctx: &egui::Context, table: &PointTable) -> bool {
+    pub(crate) fn copy_points(&mut self, ctx: &egui::Context, table: &PointTable) -> bool {
         match crate::parent::copy_text(ctx, table.text()) {
             Ok(()) => self.set_status(format!("Copied {} {}", table.len(), table.noun)),
             Err(e) => {
@@ -1395,32 +1399,24 @@ impl App {
         true
     }
 
-    /// The Coordinates and Control points tabs: a header row saying what
-    /// the points are of, with Copy at its right end, and their table down
-    /// to the panel's end.
-    fn points_tab(&mut self, ui: &mut Ui) {
+    /// The report's Points tab: the choice of the data or the control
+    /// points, a line saying what they are of, and their table down to the
+    /// tab's end. Its copy icon is in the tab row (crate::report).
+    pub(crate) fn points_view(&mut self, ui: &mut Ui) {
         let p = self.palette.clone();
-        let table = self.point_table(self.explorer.tab);
-        if !table.about.is_empty() {
-            // The tool of the block at the right end of its header row, as
-            // the choices of a plot and the report's Copy: not under it.
-            let row = egui::vec2(ui.available_width(), size::CONTROL_HEIGHT);
-            let tip = "Copy the table as text: a line per point, tab separated, so it\npastes into a spreadsheet as cells";
-            let copy = ui
-                .allocate_ui_with_layout(row, egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let copy = widgets::copy_button(ui, &p, table.len() > 0, tip);
-                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| muted(ui, &p, table.about.clone()));
-                    copy
-                })
-                .inner;
-            if copy.clicked() && self.copy_points(ui.ctx(), &table) {
-                widgets::mark_copied(ui.ctx(), &copy);
-            }
+        ui.spacing_mut().item_spacing.y = size::CONTROL_GAP;
+        let mut kind = self.point_kind;
+        let items = [(0, crate::report::POINT_KINDS[0], "The airfoil's points as read"), (1, crate::report::POINT_KINDS[1], "The control points of the shown fit")];
+        if widgets::segmented(ui, &p, &mut kind, &items, ui.available_width()) {
+            self.set_point_kind(kind);
         }
-        ui.add_space(size::CONTROL_GAP - size::LABEL_GAP);
+        let table = self.point_table(self.point_kind + 1);
+        if !table.about.is_empty() {
+            ui.add(egui::Label::new(RichText::new(table.about.clone()).color(p.pencil)).truncate());
+        }
         let height = ui.available_height().max(80.0);
         let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), height), Sense::hover());
-        self.explorer.table_rect = rect;
+        self.explorer.points_rect = rect;
         let radius = egui::CornerRadius::ZERO;
         ui.painter().rect_filled(rect, radius, p.sheet);
         if table.len() == 0 {
@@ -1450,38 +1446,6 @@ impl App {
             }
         }
         ui.painter().rect_stroke(rect, radius, egui::Stroke::new(1.0, p.rule), egui::StrokeKind::Inside);
-    }
-
-    fn filter_bar(&mut self, ui: &mut Ui) {
-        let mut changed = false;
-        let p = self.palette.clone();
-        // Right to left: the toggles, then the filter in the width they leave.
-        let row = egui::vec2(ui.available_width(), size::CONTROL_HEIGHT);
-        ui.allocate_ui_with_layout(row, Layout::right_to_left(Align::Center), |ui| {
-            let pivot = self.explorer.pivot;
-            if widgets::icon_button(ui, &p, Glyph::Pivot, pivot, "Pivot: swap rows and columns, one column per run and one row per setting").clicked() {
-                self.explorer.pivot = !pivot;
-                // Kept between sessions, as the theme is.
-                self.store.set_bool("explorer/pivot", !pivot);
-            }
-            let invert = self.explorer.filters.invert;
-            if widgets::toggle_button(ui, &p, "Invert", invert, "Show the runs the filters do not match").clicked() {
-                self.explorer.filters.invert = !invert;
-                changed = true;
-            }
-            let tip = "Show the runs that match in any column, and pass the filter of every\ncolumn (the drop-down at the right of a column header).\nEvery word must match.\nText matches a part of a cell, for example varpro or tolerance.\nA number with a comparison compares the RMS deviation:\n>1e-5 or <=3e-4. =free matches a whole cell.";
-            let width = ui.available_width();
-            let (edit, cleared) = widgets::clearable_field(ui, &p, "run_filter", &mut self.explorer.filters.text, width, "Filter all columns");
-            changed |= edit.on_hover_text(tip).changed();
-            if cleared {
-                self.explorer.filters.text.clear();
-                changed = true;
-            }
-        });
-        if changed {
-            self.explorer.forget_points();
-            self.refresh_comparison();
-        }
     }
 
     /// Selects one run (or a search's row), as a plain click on it does:
@@ -1973,34 +1937,6 @@ impl App {
         Some(target)
     }
 
-    /// The info box (no border, no fill of its own: the room between the
-    /// table and the buttons): the airfoil's name as its title, what the
-    /// airfoil's file says of it, then the facts of the selected run or
-    /// search (or what to select). The height they need.
-    fn details(&mut self, ui: &mut Ui) -> f32 {
-        let p = self.palette.clone();
-        let Info { airfoil, note, pairs } = self.info();
-        let small = |text: &str, color| RichText::new(text).size(crate::theme::typeface::MICRO).color(color);
-        ui.scope(|ui| {
-            ui.set_width(ui.available_width());
-            ui.spacing_mut().item_spacing.y = size::CONTROL_GAP;
-            if let Some((name, description)) = &airfoil {
-                ui.add(egui::Label::new(RichText::new(name).color(p.ink)).truncate());
-                if let Some(description) = description {
-                    ui.add(egui::Label::new(small(description, p.pencil)).wrap());
-                }
-                ui.add_space(size::LABEL_GAP - size::CONTROL_GAP);
-            }
-            if let Some(note) = &note {
-                ui.add(egui::Label::new(small(note, p.pencil)).wrap());
-            }
-            widgets::readout_list(ui, &p, &pairs);
-        })
-        .response
-        .rect
-        .height()
-    }
-
     /// What the info box says.
     pub(crate) fn info(&self) -> Info {
         let named = |a: &AirfoilData| (a.display_name().to_string(), a.description().map(String::from));
@@ -2137,7 +2073,7 @@ impl App {
         self.refresh_comparison();
     }
 
-    fn column_popup(&mut self, ctx: &egui::Context) {
+    pub(crate) fn column_popup(&mut self, ctx: &egui::Context) {
         let Some(popup) = &self.explorer.popup else { return };
         let p = self.palette.clone();
         let column = popup.column;

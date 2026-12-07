@@ -390,8 +390,8 @@ Python results), and differs on purpose where the behaviour was a defect:
   file is named after its airfoil, while the first line says anything
   about it (`as5045.dat` begins "AS5045 (15%) | Ref: http://..."). The file
   name stands in the Data section, the Airfoil column, the statuses and the
-  report's title; the first line is in the Data section's tooltip and in
-  the explorer's info box, and stays the first line of the files written. An
+  report's title; the first line is in the Data section's tooltip and
+  under the report's title, and stays the first line of the files written. An
   airfoil made by New NACA airfoil is `naca2412`; a pasted one, without a
   file, is called by its first line.
 - Batch conversion keeps every finished fit in the project, on its
@@ -402,11 +402,18 @@ Python results), and differs on purpose where the behaviour was a defect:
   the closest), in a folder that says how many fits the search took, so
   the project does not grow by every fit of every file. A search run from
   the sidebar or in a sweep keeps all its fits.
-- The explorer has three tables behind tabs under the project's line:
-  Runs, Coordinates (the points of the airfoil on screen as it is
+- The window is laid out as the Logbook design has it: the settings
+  column at the left, the sheet (the airfoil's title row with the Export
+  icon, the profile and the strip of plot toggles) with the report column
+  at its right, and the project explorer as a log across the full width
+  under them, past a rule that can be dragged. In windows too narrow for
+  the report column (below about 1262 wide) its Report and Points are tabs
+  of the sheet's title row. The least window is 880 x 420.
+- The report column's Points tab has the tables of points:
+  Data (the points of the airfoil on screen as it is
   loaded, with the decimals of its file) and Control points (those of
   the fit on screen, a table a section, with the 12 decimals a spline
-  file has). The copy glyph at the right end of the line over a table
+  file has). The copy glyph in the column's tab row
   (not a button under it) puts the table on the clipboard, tab separated,
   so it pastes into a spreadsheet as cells, and shows a check for a
   moment. A click selects a
@@ -578,32 +585,36 @@ Python results), and differs on purpose where the behaviour was a defect:
   shape plots rescaled.
 - Ctrl+Enter fits (also from a field you are typing in: the typed value
   counts), Esc cancels a running fit; Python had no keys for either.
-- The sidebar hides to a rail as the explorer does (the chevron on its Data
-  caption, View > Sidebar or Ctrl+B), and both panels keep their width and
-  whether they are shown between sessions.
-- Pivot is a small icon toggle beside Invert and stays on or off between
-  sessions.
+- The sidebar hides to a rail (the chevron in its head, View > Sidebar or
+  Ctrl+B), the explorer's log to the status line (Ctrl+Shift+E); the
+  sidebar's width, the log's height, the report column's width and what is
+  shown are kept between sessions.
+- The log shows its runs as Rows, Pivot or Chart (the runs plot), chosen
+  in its top row and kept between sessions.
 - Unsaved changes (runs, and airfoils added or removed), replacing a
   project file and deleting runs ask in a dialog of the app, in its theme,
   instead of the system's message box; the question about unsaved changes
   is titled `Unsaved changes` and says `Changes that are not saved are
   lost.`
-- The fit report is not a window: the bottom-left block has tabs for the
-  convergence plot, the report and the thickness and camber chart of the
-  shown fit (View > Fit report or Ctrl+R picks Report), and the chosen tab
-  is kept between sessions. The copy glyph at the right of the tabs puts
-  the report on the clipboard as tab separated text, which pastes into a
+- The fit report is not a window: the report column shows the report of
+  the shown run, the selected search or the fit running, in groups
+  (Deviation, Fairness, Junctions, Curve, Shape with the thickness and
+  camber chart, Solver with the convergence chart first); Deviation and
+  Solver start open and each group's state is kept between sessions. View
+  > Fit report or Ctrl+R shows it. The copy glyph in its tab row puts the
+  report on the clipboard as tab separated text, which pastes into a
   spreadsheet as cells.
 - The empty window says how to start: the main plot names the ways to load
   an airfoil (with their keys), the empty run table what it will hold.
-- A fit that missed its tolerance shows its Max deviation readout in the
-  warning colour, with the tolerance in the tooltip.
+- A fit that missed its tolerance says so in the report's verdict, after
+  a lamp, and its Tolerance row reads "not met" in the warning colour; in
+  a narrow window the short verdict stands in the sheet's title row.
 - Curve and Control polygon toggles show and hide the fitted curve and its
   control polygon (Python always drew both), so the data, the comb or the
   deviation can be looked at alone. The Curve toggle's settings set how
   many points each section is drawn through (1000 unless set), for a
-  smooth curve when zoomed in far. The toggles take a second row where
-  the plot is too narrow for one.
+  smooth curve when zoomed in far. The toggles stay one row under the
+  profile, which scrolls sideways where it is too narrow for them.
 - The plot toggles (Curve, Control polygon, Knots, Curvature comb,
   Curvature points, Deviation, with their settings),
   Live preview, the convergence axes and the runs plot's columns are kept

@@ -1012,6 +1012,22 @@ impl LossPlot {
         self.data = data.into_iter().map(|(i, t, e)| (i, t, e.max(1e-12))).collect();
     }
 
+    /// How many records it holds.
+    pub fn len(&self) -> usize {
+        self.data.len()
+    }
+
+    /// Whether it holds no record.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn is_empty(&self) -> bool {
+        self.data.is_empty()
+    }
+
+    /// The last record: `(iteration, seconds, error)`.
+    pub fn last(&self) -> Option<(usize, f64, f64)> {
+        self.data.last().copied()
+    }
+
     fn points(&self) -> Vec<[f64; 2]> {
         let n = self.data.len();
         let shown = n.min(MAX_PLOT_POINTS);

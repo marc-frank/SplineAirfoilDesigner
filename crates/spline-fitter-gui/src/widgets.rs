@@ -588,6 +588,41 @@ pub fn flat_icon_button(ui: &mut Ui, p: &Palette, glyph: Glyph, tooltip: &str) -
     }
 }
 
+/// A flat icon button with a name of its own for a screen reader (and the
+/// tests), today's label of what it does: "Load settings", "Delete". Not
+/// available, its glyph dims and its tooltip says why.
+pub fn named_icon_button(ui: &mut Ui, p: &Palette, glyph: Glyph, enabled: bool, name: &str, tooltip: &str) -> Response {
+    let enabled = enabled && ui.is_enabled();
+    let sense = if enabled { Sense::click() } else { Sense::hover() };
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(size::CONTROL_HEIGHT), sense);
+    if enabled && response.is_pointer_button_down_on() {
+        ui.painter().rect_filled(rect, control_radius(), p.selected);
+    } else if enabled && response.hovered() {
+        ui.painter().rect_filled(rect, control_radius(), p.raised);
+    }
+    glyph.paint(ui.painter(), rect.center(), size::GLYPH, if enabled { p.ink } else { p.disabled });
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, name));
+    response.on_hover_text(tooltip)
+}
+
+/// A draggable rule between two regions: the 1-point rule along `line`
+/// (horizontal or vertical) and a grab area of 6 centred on it, which
+/// shows the resize cursor. The caller moves the rule with the drag; a
+/// double-click puts it back.
+pub fn drag_rule(ui: &mut Ui, p: &Palette, id: egui::Id, line: egui::Rect) -> Response {
+    let across = line.width() < line.height();
+    let grab = if across { line.expand2(Vec2::new((size::GRAB - line.width()) / 2.0, 0.0)) } else { line.expand2(Vec2::new(0.0, (size::GRAB - line.height()) / 2.0)) };
+    let response = ui.interact(grab, id, Sense::click_and_drag());
+    let cursor = if across { egui::CursorIcon::ResizeHorizontal } else { egui::CursorIcon::ResizeVertical };
+    let response = response.on_hover_cursor(cursor);
+    if response.dragged() {
+        ui.ctx().set_cursor_icon(cursor);
+    }
+    let color = if response.hovered() || response.dragged() { p.edge } else { p.rule };
+    ui.painter().rect_filled(line, 0.0, color);
+    response
+}
+
 /// What an icon button is called for a screen reader: its tooltip without
 /// the shortcut in brackets at its end.
 fn spoken(tooltip: &str) -> &str {
@@ -1115,64 +1150,6 @@ pub fn size_grip(ui: &mut Ui, p: &Palette, corner: egui::Pos2) {
 pub fn rule(ui: &mut Ui, p: &Palette) {
     let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 1.0), Sense::hover());
     ui.painter().rect_filled(rect, 0.0, p.rule);
-}
-
-/// Label and value pairs in as many columns as fit: labels in Micro
-/// pencil, values in Base ink.
-pub fn readout_list(ui: &mut Ui, p: &Palette, pairs: &[(String, String)]) {
-    if pairs.is_empty() {
-        return;
-    }
-    let label_font = FontId::proportional(typeface::MICRO);
-    let value_font = FontId::proportional(typeface::BASE);
-    let painter = ui.painter().clone();
-    let labels: Vec<_> = pairs.iter().map(|(l, _)| painter.layout_no_wrap(l.clone(), label_font.clone(), p.pencil)).collect();
-    let values: Vec<_> = pairs.iter().map(|(_, v)| painter.layout_no_wrap(v.clone(), value_font.clone(), p.ink)).collect();
-    let label_w: Vec<f32> = labels.iter().map(|g| g.size().x).collect();
-    let value_w: Vec<f32> = values.iter().map(|g| g.size().x + size::LABEL_GAP).collect();
-    // Per column of pairs: the widest label and value.
-    let columns_of = |n: usize| -> Vec<(f32, f32)> {
-        (0..n)
-            .map(|c| {
-                let idx = (c..pairs.len()).step_by(n);
-                (idx.clone().map(|i| label_w[i]).fold(0.0, f32::max), idx.map(|i| value_w[i]).fold(0.0, f32::max))
-            })
-            .collect()
-    };
-    let needed = |n: usize| columns_of(n).iter().map(|(l, v)| l + v).sum::<f32>() + (n as f32 - 1.0) * size::WIDE_GAP;
-    let available = ui.available_width();
-    // As many pairs to a line as fit, the spare width shared between them.
-    let n = (2..=pairs.len()).rev().find(|&n| needed(n) <= available).unwrap_or(1);
-    let columns = columns_of(n);
-    let spare = ((available - needed(n)) / n as f32).max(0.0);
-    let line = labels.iter().chain(&values).map(|g| g.size().y).fold(0.0, f32::max);
-    let rows = pairs.len().div_ceil(n);
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(available, rows as f32 * (line + 1.0) - 1.0), Sense::hover());
-    for (i, (label, value)) in labels.into_iter().zip(values).enumerate() {
-        let (row, c) = (i / n, i % n);
-        let x = rect.left() + columns[..c].iter().map(|(l, v)| l + v + size::WIDE_GAP + spare).sum::<f32>();
-        let y = rect.top() + row as f32 * (line + 1.0);
-        let (lh, vh) = (label.size().y, value.size().y);
-        painter.galley(egui::pos2(x, y + (line - lh) / 2.0), label, p.pencil);
-        // The value as a label of the toolkit's, so that it can be selected
-        // and copied (a painted text cannot).
-        let at = egui::pos2(x + columns[c].0 + size::LABEL_GAP, y + (line - vh) / 2.0);
-        let mut place = ui.new_child(egui::UiBuilder::new().max_rect(egui::Rect::from_min_size(at, value.size())));
-        place.add(egui::Label::new(value).selectable(true));
-    }
-}
-
-/// A dropdown of texts; returns true when the choice changed.
-pub fn combo(
-    ui: &mut Ui,
-    p: &Palette,
-    id_salt: impl std::hash::Hash + std::fmt::Debug,
-    selected: &mut usize,
-    items: &[&str],
-    width: f32,
-    tooltip: &str,
-) -> bool {
-    named_combo(ui, p, id_salt, "", selected, items, width, tooltip)
 }
 
 /// A dropdown with a name for assistive tools: that of the label drawn
