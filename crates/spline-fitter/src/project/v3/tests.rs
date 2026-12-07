@@ -85,18 +85,23 @@ fn fitted(sections: Vec<Vec<Vec2>>, knots: Option<Vec<Vec<f64>>>, (error, iterat
     }
 }
 
-/// The fairness measured: curvature extrema, roughness, largest curvature
-/// slope and curvature, the leading edge radius, and per junction its gap,
-/// tangent angle, curvature jump and curvature slope jump.
-type Fairness = (usize, f64, f64, f64, Option<f64>, Vec<[f64; 4]>);
+/// The deviation measured: the largest, its point, the RMS and the
+/// largest per section.
+type Deviations<'a> = (f64, Option<usize>, f64, &'a [f64]);
+
+/// The fairness measured: curvature extrema, inflections, roughness,
+/// largest curvature slope and curvature, the leading edge radius, and per
+/// junction its gap, tangent angle, curvature jump and curvature slope jump.
+type Fairness = (usize, Option<usize>, f64, f64, f64, Option<f64>, Vec<[f64; 4]>);
 
 /// A report of `result` with these measurements, echoing it as reading
 /// does.
-fn measured(result: &FitResult, deviations: (f64, f64, &[f64]), f: Fairness, shape: [f64; 4], precision: i32, options: &OptimizationConfig) -> Report {
+fn measured(result: &FitResult, deviations: Deviations, f: Fairness, shape: [f64; 4], precision: i32, options: &OptimizationConfig) -> Report {
     let mut report = Report {
         max_deviation: deviations.0,
-        rms_deviation: deviations.1,
-        section_max_deviation: deviations.2.to_vec(),
+        worst_point: deviations.1,
+        rms_deviation: deviations.2,
+        section_max_deviation: deviations.3.to_vec(),
         control_points: 0,
         section_control_points: vec![],
         section_interior_knots: vec![],
@@ -106,15 +111,16 @@ fn measured(result: &FitResult, deviations: (f64, f64, &[f64]), f: Fairness, sha
         precision_floor: None,
         fairness: Some(FairnessReport {
             curvature_extrema: f.0,
-            roughness: f.1,
-            max_curvature_slope: f.2,
-            max_curvature: f.3,
+            inflections: f.1,
+            roughness: f.2,
+            max_curvature_slope: f.3,
+            max_curvature: f.4,
             junctions: f
-                .5
+                .6
                 .iter()
                 .map(|j| JunctionReport { gap: j[0], tangent_angle_deg: j[1], curvature_jump: j[2], curvature_slope_jump: j[3] })
                 .collect(),
-            leading_edge_radius: f.4,
+            leading_edge_radius: f.5,
         }),
         shape: Some(ShapeReport { max_thickness: shape[0], max_thickness_x: shape[1], max_camber: shape[2], max_camber_x: shape[3] }),
         shape_measured: true,
@@ -199,8 +205,8 @@ fn golden() -> ProjectFile {
     run1.loss_history = history(&[0.0042, 0.00091, 0.00034, 0.00031472918830214], &[0.003, 0.011, 0.024, 0.0412]);
     run1.result.report = Some(measured(
         &run1.result,
-        (0.00071834, 0.00030911, &[0.00071834, 0.00069915]),
-        (2, 41.27, 3120.5, 62.81, Some(0.01592), vec![[0.0, 0.0, 0.0, 812.4]]),
+        (0.00071834, Some(3), 0.00030911, &[0.00071834, 0.00069915]),
+        (2, Some(0), 41.27, 3120.5, 62.81, Some(0.01592), vec![[0.0, 0.0, 0.0, 812.4]]),
         [0.11934, 0.3012, 0.0, 0.0],
         5,
         &run1.optimization_config,
@@ -213,8 +219,8 @@ fn golden() -> ProjectFile {
     run2.loss_history = history(&[0.0021173], &[0.0009]);
     run2.result.report = Some(measured(
         &run2.result,
-        (0.0048112, 0.0019874, &[0.0048112]),
-        (3, 88.4, 5408.2, 71.3, Some(0.01402), vec![]),
+        (0.0048112, None, 0.0019874, &[0.0048112]),
+        (3, None, 88.4, 5408.2, 71.3, Some(0.01402), vec![]),
         [0.1187, 0.2911, 0.0, 0.0],
         5,
         &run2.optimization_config,
@@ -230,8 +236,8 @@ fn golden() -> ProjectFile {
     run3.loss_history = history(&[0.0093, 0.0027, 0.00098, 0.00061, 0.00053, 0.00052107], &[0.004, 0.009, 0.015, 0.02, 0.025, 0.0301]);
     run3.result.report = Some(measured(
         &run3.result,
-        (0.0019, 0.00061, &[0.0019, 0.0018]),
-        (2, 12.9, 210.7, 4.31, None, vec![[0.0, 11.73, 5.12, 64.9]]),
+        (0.0019, Some(5), 0.00061, &[0.0019, 0.0018]),
+        (2, Some(0), 12.9, 210.7, 4.31, None, vec![[0.0, 11.73, 5.12, 64.9]]),
         [0.1036, 0.5, 0.0, 0.0],
         4,
         &run3.optimization_config,
@@ -278,8 +284,8 @@ fn golden() -> ProjectFile {
     let mut result = fitted(vec![points(&[1.0, 0.0, -0.21, 0.0904, -0.21, -0.0904, 1.0, 0.0])], None, (0.0041, 3, 0.0228), "");
     result.report = Some(measured(
         &result,
-        (0.0093, 0.0042, &[0.0093]),
-        (1, 7.2, 95.1, 9.8, Some(0.1021), vec![]),
+        (0.0093, Some(2), 0.0042, &[0.0093]),
+        (1, Some(2), 7.2, 95.1, 9.8, Some(0.1021), vec![]),
         [0.1356, 0.2133, 0.0, 0.0],
         4,
         &search.optimization_config,
@@ -293,8 +299,8 @@ fn golden() -> ProjectFile {
     );
     result.report = Some(measured(
         &result,
-        (0.00047, 0.00019, &[0.00047]),
-        (1, 31.6, 902.4, 38.2, Some(0.0262), vec![]),
+        (0.00047, Some(6), 0.00019, &[0.00047]),
+        (1, Some(0), 31.6, 902.4, 38.2, Some(0.0262), vec![]),
         [0.1012, 0.4874, 0.0, 0.0],
         4,
         &search.optimization_config,
@@ -324,6 +330,16 @@ fn the_golden_file_reads_into_its_project_and_back() {
     assert_eq!(p, golden());
     assert_eq!(String::from_utf8(project_bytes(&p).unwrap()).unwrap(), golden_text());
     assert_eq!(project_bytes(&golden()).unwrap(), GOLDEN);
+    // A report says where its worst point is and counts the inflections;
+    // run 2's, written before it did, has neither, and is saved without.
+    let report = |n: u32| p.run(n).unwrap().result.report.as_ref().unwrap();
+    let measures = |n: u32| (report(n).worst_point, report(n).fairness.as_ref().unwrap().inflections);
+    assert_eq!(
+        [1, 2, 3, 4, 5].map(measures),
+        [(Some(3), Some(0)), (None, None), (Some(5), Some(0)), (Some(2), Some(2)), (Some(6), Some(0))]
+    );
+    let run2 = golden_text().lines().find(|l| l.starts_with("{\"number\":2,")).unwrap();
+    assert!(!run2.contains("worst_point") && !run2.contains("inflections"));
     // Its fits are runs of their search, in the order of their numbers.
     assert_eq!(p.fits_of(1).map(|r| r.number).collect::<Vec<_>>(), [4, 5]);
     assert_eq!(p.runs_of(AirfoilKey(2)).map(|r| r.number).collect::<Vec<_>>(), [3, 4, 5]);
@@ -659,14 +675,22 @@ impl Dice {
         (0..self.int(0, 5)).map(|i| IterationRecord { iteration: from + i, error: self.float(), elapsed_seconds: self.float() }).collect()
     }
 
-    /// A report of `result`, echoing it as reading does, or none.
-    fn report(&mut self, result: &FitResult, precision: i32, options: &OptimizationConfig) -> Option<Report> {
+    /// A report of `result`, a curve of an outline of `points` points,
+    /// echoing it as reading does, or none.
+    fn report(&mut self, result: &FitResult, points: usize, precision: i32, options: &OptimizationConfig) -> Option<Report> {
         if self.one_in(4) {
             return None;
         }
         let sections = result.section_control_points.len();
         let fairness = (!self.one_in(4)).then(|| FairnessReport {
             curvature_extrema: self.count(),
+            inflections: match self.one_in(4) {
+                true => {
+                    self.note("inflections absent");
+                    None
+                }
+                false => Some(self.count()),
+            },
             roughness: self.float(),
             max_curvature_slope: self.float(),
             max_curvature: self.float(),
@@ -694,6 +718,13 @@ impl Dice {
         };
         let mut report = Report {
             max_deviation: self.float(),
+            worst_point: match self.one_in(4) {
+                true => {
+                    self.note("worst point absent");
+                    None
+                }
+                false => Some(self.int(0, points - 1)),
+            },
             rms_deviation: self.float(),
             section_max_deviation: (0..sections).map(|_| self.float()).collect(),
             control_points: 0,
@@ -722,7 +753,7 @@ impl Dice {
         let cut = self.cut(airfoil.outline.coordinates.len(), &spline_config);
         let sections = self.sections(cut.as_ref(), &spline_config);
         let mut result = self.curve(spline_config.degree, sections);
-        result.report = self.report(&result, airfoil.outline.precision, &optimization_config);
+        result.report = self.report(&result, airfoil.outline.coordinates.len(), airfoil.outline.precision, &optimization_config);
         Run {
             number,
             airfoil: airfoil.key,
@@ -767,7 +798,7 @@ impl Dice {
             let own = self.one_in(3);
             let degree = if own { search.spline_config.degree } else { self.int(1, 5) };
             let mut result = self.curve(degree, sections);
-            result.report = self.report(&result, airfoil.outline.precision, &search.optimization_config);
+            result.report = self.report(&result, airfoil.outline.coordinates.len(), airfoil.outline.precision, &search.optimization_config);
             let derived = search.derived_fit_settings(&result);
             let other = (derived.0.clone(), OptimizationConfig { smoothing_weight: self.float(), ..derived.1.clone() });
             let settings = match own && check_settings(&other.0, &other.1).is_ok() && !same_settings((&other.0, &other.1), (&derived.0, &derived.1)) {
@@ -956,6 +987,7 @@ fn random_projects_read_back_bit_for_bit() {
             "fit settings of its own",
             "fit settings of its search",
             "free knots",
+            "inflections absent",
             "iteration from 0",
             "layout",
             "leading edge radius null",
@@ -966,6 +998,7 @@ fn random_projects_read_back_bit_for_bit() {
             "shape absent",
             "shape null",
             "tolerance run",
+            "worst point absent",
         ]
     );
 }
@@ -981,7 +1014,7 @@ fn a_nan_is_any_nan() {
     let run = Arc::make_mut(&mut p.runs[0]);
     run.result.final_error = negative;
     run.result.rms_error = f64::NAN;
-    let report = measured(&run.result, (negative, f64::from_bits(0x7ff0_0000_0000_0001), &[0.0, 0.0]), (0, 0.0, 0.0, 0.0, None, vec![[0.0; 4]]), [0.0; 4], 6, &run.optimization_config);
+    let report = measured(&run.result, (negative, None, f64::from_bits(0x7ff0_0000_0000_0001), &[0.0, 0.0]), (0, None, 0.0, 0.0, 0.0, None, vec![[0.0; 4]]), [0.0; 4], 6, &run.optimization_config);
     run.result.report = Some(report);
     Arc::make_mut(&mut p.runs[1]).optimization_config.smoothing_weight = negative;
     Arc::make_mut(&mut p.searches[0]).optimization_config.smoothing_weight = f64::NAN;
@@ -1418,6 +1451,48 @@ fn every_refusal_names_its_place() {
             golden_edit(first_run, "\"gap\":[0.0]", "\"gap\":[]"),
             "Airfoil 1 (naca0012), run 1 report: 'fairness.junctions.gap' has 0 value(s), but the curve has 1 junction(s).",
         ),
+        // The worst point is one of the outline's, after the lists are
+        // checked; counts are whole numbers.
+        (
+            golden_edit(first_run, "\"worst_point\":3", "\"worst_point\":9"),
+            "Airfoil 1 (naca0012), run 1 report: 'worst_point' is point 9, not one of an outline of 9 points.",
+        ),
+        (
+            golden_edit("{\"number\":4,", "\"worst_point\":2", "\"worst_point\":4294967295"),
+            "Airfoil 2 (wedge10), search 1, fit 4 report: 'worst_point' is point 4294967295, not one of an outline of 9 points.",
+        ),
+        (
+            golden_edit(first_run, "\"worst_point\":3", "\"worst_point\":9").replacen("[0.00071834,0.00069915]", "[0.00071834]", 1),
+            "Airfoil 1 (naca0012), run 1 report: 'section_max_deviation' has 1 value(s), but the curve has 2 section(s).",
+        ),
+        (
+            golden_edit(first_run, "\"worst_point\":3", "\"worst_point\":3.0"),
+            "Airfoil 1 (naca0012), run 1 report.worst_point: invalid type: floating point `3.0`, expected a whole number.",
+        ),
+        (
+            golden_edit("{\"number\":5,", "\"worst_point\":6", "\"worst_point\":-6"),
+            "Airfoil 2 (wedge10), search 1, fit 5 report.worst_point: invalid value: integer `-6`, expected a whole number from 0 to 4294967295.",
+        ),
+        (
+            golden_edit(first_run, "\"worst_point\":3", "\"worst_point\":null"),
+            "Airfoil 1 (naca0012), run 1 report.worst_point: invalid type: null, expected a whole number.",
+        ),
+        (
+            golden_edit(first_run, "\"worst_point\":3", "\"worst_point\":3,\"worst_point\":3"),
+            "Airfoil 1 (naca0012), run 1 report: duplicate field `worst_point`.",
+        ),
+        (
+            golden_edit(first_run, "\"inflections\":0", "\"inflections\":-1"),
+            "Airfoil 1 (naca0012), run 1 report.fairness.inflections: invalid value: integer `-1`, expected a whole number from 0 to 4294967295.",
+        ),
+        (
+            golden_edit("{\"number\":3,", "\"inflections\":0", "\"inflections\":null"),
+            "Airfoil 2 (wedge10), run 3 report.fairness.inflections: invalid type: null, expected a whole number.",
+        ),
+        (
+            golden_edit("{\"number\":4,", "\"inflections\":2", "\"inflections\":\"2\""),
+            "Airfoil 2 (wedge10), search 1, fit 4 report.fairness.inflections: invalid type: string \"2\", expected a whole number.",
+        ),
         // Records with what they must have.
         (golden_edit(first_run, "\"converged\":true,", ""), "Airfoil 1 (naca0012), run 1 outcome: missing field `converged`."),
         (golden_edit(first_run, "\"leading_edge_radius\":0.01592,", ""), "Airfoil 1 (naca0012), run 1 report.fairness: missing field `leading_edge_radius`."),
@@ -1808,10 +1883,18 @@ fn the_writer_refuses_what_the_reader_would() {
         (
             Box::new(|p: &mut ProjectFile| {
                 let run = Arc::make_mut(&mut p.runs[0]);
-                let report = measured(&run.result, (0.0, 0.0, &[0.0]), (0, 0.0, 0.0, 0.0, None, vec![]), [0.0; 4], 6, &run.optimization_config);
+                let report = measured(&run.result, (0.0, None, 0.0, &[0.0]), (0, None, 0.0, 0.0, 0.0, None, vec![]), [0.0; 4], 6, &run.optimization_config);
                 run.result.report = Some(report);
             }),
             "Save failed: Airfoil 1 (naca0012), run 1 report: 'section_max_deviation' has 1 value(s), but the curve has 2 section(s).",
+        ),
+        (
+            Box::new(|p: &mut ProjectFile| set_report(p, 1, &|r| r.worst_point = Some(21))),
+            "Save failed: Airfoil 1 (naca0012), search 1, fit 2 report: 'worst_point' is point 21, not one of an outline of 21 points.",
+        ),
+        (
+            Box::new(|p: &mut ProjectFile| set_report(p, 0, &|r| r.fairness.as_mut().unwrap().inflections = Some(usize::MAX))),
+            "Save failed: Airfoil 1 (naca0012), run 1 report: 'inflections' is 18446744073709551615, more than a file holds.",
         ),
     ];
     for (change, expected) in &cases {
@@ -1826,6 +1909,17 @@ fn the_writer_refuses_what_the_reader_would() {
     let settings = serde_json::to_string(&settings_view(&config, &fit.optimization_config).unwrap()).unwrap();
     let text = text.replacen("{\"number\":2,", &format!("{{\"number\":2,\"settings\":{settings},"), 1);
     assert_eq!(refusal(&text), "Airfoil 1 (naca0012), search 1, fit 2 cut: junction 1 is a corner, but the settings do not look for corners.");
+}
+
+/// Changes the report of run `i` of `p`, made a report of the curve
+/// first (of [`project`], its runs have none).
+fn set_report(p: &mut ProjectFile, i: usize, change: &dyn Fn(&mut Report)) {
+    let run = Arc::make_mut(&mut p.runs[i]);
+    let sections = vec![0.0; run.result.section_control_points.len()];
+    let fairness = (0, Some(0), 0.0, 0.0, 0.0, None, vec![[0.0; 4]; sections.len() - 1]);
+    let mut report = measured(&run.result, (0.0, Some(0), 0.0, &sections), fairness, [0.0; 4], 6, &run.optimization_config);
+    change(&mut report);
+    run.result.report = Some(report);
 }
 
 /// The search of [`project`] and its fit on a cut whose junction is a

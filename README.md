@@ -448,6 +448,11 @@ Python results), and differs on purpose where the behaviour was a defect:
     its last fit, and Restore brings both back; the file no longer points
     at a run that is gone. The fits of a search take its date. The fitting
     library's message of each fit and a search's deviation are kept.
+  - A run's report also keeps where its largest deviation is, as the
+    index of that point among the airfoil's points (its x and its side, by
+    the leading edge, follow from them), and how many inflections the
+    curvature has. Reports of older files have neither: nothing is measured
+    again on import.
   - Left out where they are their default: open-uniform knots, the RMS
     error equal to the error, iteration numbers 1, 2, ..., a fit's settings
     equal to its search's, and what a report repeats of the fit (counts,

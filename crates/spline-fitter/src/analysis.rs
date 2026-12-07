@@ -3,7 +3,7 @@
 
 use bspline_varpro::airfoil::{default_tolerance as library_default_tolerance, leading_edge_radius, thickness_and_camber};
 use bspline_varpro::chain::{chain_data, largest_extent};
-use bspline_varpro::diagnostics::{fairness, junctions, project};
+use bspline_varpro::diagnostics::{curvature_inflections, fairness, junctions, project};
 use bspline_varpro::{interior_knots, BSpline};
 
 use crate::formatting::number;
@@ -14,6 +14,10 @@ use crate::Vec2;
 #[derive(Debug, Clone, PartialEq)]
 pub struct FairnessReport {
     pub curvature_extrema: usize,
+    /// Where the signed curvature changes sign along the chain
+    /// ([`curvature_inflections`]); `None` where not counted (reports of
+    /// older files).
+    pub inflections: Option<usize>,
     pub roughness: f64,
     pub max_curvature_slope: f64,
     pub max_curvature: f64,
@@ -44,6 +48,13 @@ pub struct ShapeReport {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Report {
     pub max_deviation: f64,
+    /// The point of [`Self::max_deviation`], the first of equal ones: its
+    /// index among the points measured, the chain of the sections with a
+    /// shared junction point once. Of sections cut from an outline that is
+    /// its index among the outline's points, which give its x and its side
+    /// ([`crate::geometry::side_of`]). `None` where not measured (reports
+    /// of older files) or where no deviation is a number.
+    pub worst_point: Option<usize>,
     pub rms_deviation: f64,
     pub section_max_deviation: Vec<f64>,
     pub control_points: usize,
@@ -90,6 +101,7 @@ pub fn fit_report_for(
         let f = fairness(&curves);
         FairnessReport {
             curvature_extrema: f.curvature_extrema,
+            inflections: Some(curvature_inflections(&curves).len()),
             roughness: f.roughness,
             max_curvature_slope: f.max_curvature_slope,
             max_curvature: f.max_curvature,
@@ -105,8 +117,10 @@ pub fn fit_report_for(
             leading_edge_radius: Some(leading_edge_radius(&curves)).filter(|r| !r.is_nan()),
         }
     });
+    let max_deviation = deviation.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     let mut report = Report {
-        max_deviation: deviation.iter().copied().fold(f64::NEG_INFINITY, f64::max),
+        max_deviation,
+        worst_point: deviation.iter().position(|&d| d == max_deviation),
         rms_deviation: (deviation.iter().map(|d| d * d).sum::<f64>() / deviation.len() as f64).sqrt(),
         section_max_deviation,
         control_points: 0,
@@ -396,6 +410,17 @@ mod tests {
         assert!(close(r.rms_deviation, 8.978e-7, 1e-3));
         let f = r.fairness.as_ref().unwrap();
         assert_eq!(f.curvature_extrema, 5);
+        // The worst point is the outline's point of the largest deviation,
+        // which gives its x and side; the inflections are those the
+        // profile marks.
+        let worst = r.worst_point.unwrap();
+        let curves = fit.curves();
+        let distances = bspline_varpro::diagnostics::distance_to_curves(&airfoil.coordinates, &curves);
+        assert_eq!(distances[worst].to_bits(), r.max_deviation.to_bits());
+        assert!(distances[..worst].iter().all(|&d| d < r.max_deviation));
+        assert_eq!((worst, crate::geometry::side_of(&airfoil.coordinates, worst)), (46, crate::geometry::Side::Upper));
+        assert_eq!(f.inflections, Some(0));
+        assert_eq!(bspline_varpro::diagnostics::curvature_inflections(&curves).len(), 0);
         assert!(close(f.leading_edge_radius.unwrap(), 0.015698, 1e-3));
         let s = r.shape.unwrap();
         assert!(close(s.max_thickness, 0.12004, 1e-4) && close(s.max_thickness_x, 0.2988, 1e-3));
@@ -416,6 +441,21 @@ mod tests {
         let r = fit_report(&airfoil.sections, &fit, Some(6), None);
         assert!(close(r.max_deviation, 4.722e-5, 1e-3), "{}", r.max_deviation);
         assert!(close(r.rms_deviation, 8.807e-6, 1e-3), "{}", r.rms_deviation);
-        assert_eq!(r.fairness.unwrap().curvature_extrema, 8);
+        assert_eq!(r.fairness.as_ref().unwrap().curvature_extrema, 8);
+
+        // A cambered airfoil whose lower side turns from convex at the nose
+        // to concave: one inflection, on the lower side.
+        let points: Vec<Vec2> = bspline_varpro::airfoil::Naca4::new("6409", true)
+            .unwrap()
+            .points(81)
+            .iter()
+            .map(|p| p.map(|v| (v * 1e6).round_ties_even() / 1e6))
+            .collect();
+        let airfoil = crate::geometry::AirfoilData::new(points, 2, "naca6409", "NACA 6409", 6).unwrap();
+        let fit =
+            to_fit(run_optimization(&SplineConfig::default(), &OptimizationConfig::default(), &airfoil, &mut Unmonitored).unwrap(), 5);
+        let r = fit_report(&airfoil.sections, &fit, Some(6), None);
+        assert_eq!(r.fairness.unwrap().inflections, Some(1));
+        assert_eq!(bspline_varpro::diagnostics::curvature_inflections(&fit.curves())[0].0, 1, "on the lower section");
     }
 }

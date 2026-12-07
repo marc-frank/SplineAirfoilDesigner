@@ -551,6 +551,7 @@ record! {
 record! {
     struct FairnessDto {
         curvature_extrema: required Whole<u32>,
+        inflections: optional Whole<u32>,
         roughness: required F64,
         max_curvature_slope: required F64,
         max_curvature: required F64,
@@ -573,6 +574,7 @@ record! {
     /// stored.
     struct ReportDto {
         max_deviation: required F64,
+        worst_point: optional Whole<u32>,
         rms_deviation: required F64,
         section_max_deviation: required List<F64>,
         fairness: optional FairnessDto,
@@ -793,9 +795,10 @@ fn check_curve(result: &FitResult, settings_degree: Option<usize>, sections: Opt
     result.check().map_err(|e| e.0)
 }
 
-/// A report of a curve of `sections` sections: a deviation per section and
-/// the continuity measured at each junction.
-fn check_report(report: &Report, sections: usize) -> Said {
+/// A report of a curve of `sections` sections on an outline of `points`
+/// points: a deviation per section, the continuity measured at each
+/// junction, and its worst point one of the outline's.
+fn check_report(report: &Report, sections: usize, points: usize) -> Said {
     let has = report.section_max_deviation.len();
     if has != sections {
         return Err(format!("'section_max_deviation' has {has} value(s), but the curve has {sections} section(s)"));
@@ -806,7 +809,16 @@ fn check_report(report: &Report, sections: usize) -> Said {
             return Err(format!("'fairness.junctions' has {has} value(s), but the curve has {junctions} junction(s)"));
         }
     }
-    Ok(())
+    check_worst_point(report.worst_point, points)
+}
+
+/// The point of a report's largest deviation, an index among the outline's
+/// `points` points.
+fn check_worst_point(worst: Option<usize>, points: usize) -> Said {
+    match worst {
+        Some(i) if i >= points => Err(format!("'worst_point' is point {i}, not one of an outline of {points} points")),
+        _ => Ok(()),
+    }
 }
 
 /// A number below the counter that gives the next one.
@@ -1139,9 +1151,9 @@ fn history_of(h: HistoryDto) -> Said<Vec<IterationRecord>> {
         .collect())
 }
 
-/// A report of the file on `result`, with what it echoes of the fit filled
-/// in as fitting fills it.
-fn report_of(r: ReportDto, result: &FitResult, precision: i32, options: &OptimizationConfig) -> Said<Report> {
+/// A report of the file on `result`, a curve of an outline of `points`
+/// points, with what it echoes of the fit filled in as fitting fills it.
+fn report_of(r: ReportDto, result: &FitResult, points: usize, precision: i32, options: &OptimizationConfig) -> Said<Report> {
     let sections = result.section_control_points.len();
     let has = r.section_max_deviation.0.len();
     if has != sections {
@@ -1159,6 +1171,7 @@ fn report_of(r: ReportDto, result: &FitResult, precision: i32, options: &Optimiz
             }
             Some(FairnessReport {
                 curvature_extrema: f.curvature_extrema.0 as usize,
+                inflections: f.inflections.map(|n| n.0 as usize),
                 roughness: f.roughness.0,
                 max_curvature_slope: f.max_curvature_slope.0,
                 max_curvature: f.max_curvature.0,
@@ -1174,11 +1187,14 @@ fn report_of(r: ReportDto, result: &FitResult, precision: i32, options: &Optimiz
             })
         }
     };
+    let worst_point = r.worst_point.map(|i| i.0 as usize);
+    check_worst_point(worst_point, points)?;
     // Absent: never measured (the window measures it when shown); null:
     // measured, and not an airfoil.
     let shape_measured = r.shape.is_some();
     let mut report = Report {
         max_deviation: r.max_deviation.0,
+        worst_point,
         rms_deviation: r.rms_deviation.0,
         section_max_deviation: r.section_max_deviation.0.into_iter().map(|d| d.0).collect(),
         control_points: 0,
@@ -1211,8 +1227,11 @@ fn run_of(dto: RunDto, airfoil: &ProjectAirfoil, numbers: &mut Numbers) -> Check
     let mut result = result_of(dto.curve, dto.outcome);
     check_curve(&result, Some(spline_config.degree), sections_of(cut.as_ref())).map_err(Wrong::of("curve"))?;
     let loss_history = dto.history.map(history_of).transpose().map_err(Wrong::of("history"))?.unwrap_or_default();
-    result.report =
-        dto.report.map(|r| report_of(r, &result, airfoil.outline.precision, &optimization_config)).transpose().map_err(Wrong::of("report"))?;
+    result.report = dto
+        .report
+        .map(|r| report_of(r, &result, points, airfoil.outline.precision, &optimization_config))
+        .transpose()
+        .map_err(Wrong::of("report"))?;
     Ok(Run {
         number,
         airfoil: airfoil.key,
@@ -1234,8 +1253,8 @@ fn fit_of(dto: FitDto, search: &Search, airfoil: &ProjectAirfoil, numbers: &mut 
     let number = dto.number.0;
     numbers.run(number)?;
     let own = dto.settings.map(settings_of).transpose().map_err(Wrong::of("settings"))?;
+    let points = airfoil.outline.coordinates.len();
     if let (Some((config, _)), Some(cut)) = (&own, &search.cut) {
-        let points = airfoil.outline.coordinates.len();
         check_fit_cut(cut, points, config, search.spline_config.num_sections).map_err(Wrong::of("cut"))?;
     }
     let mut result = result_of(dto.curve, dto.outcome);
@@ -1245,7 +1264,7 @@ fn fit_of(dto: FitDto, search: &Search, airfoil: &ProjectAirfoil, numbers: &mut 
     // Measured with its search's tolerance, as a search measures its fits.
     result.report = dto
         .report
-        .map(|r| report_of(r, &result, airfoil.outline.precision, &search.optimization_config))
+        .map(|r| report_of(r, &result, points, airfoil.outline.precision, &search.optimization_config))
         .transpose()
         .map_err(Wrong::of("report"))?;
     Ok(Run {
@@ -2135,6 +2154,8 @@ struct JunctionsView<'a> {
 #[derive(Serialize)]
 struct FairnessView<'a> {
     curvature_extrema: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    inflections: Option<u32>,
     roughness: F64,
     max_curvature_slope: F64,
     max_curvature: F64,
@@ -2153,6 +2174,8 @@ struct ShapeView {
 #[derive(Serialize)]
 struct ReportView<'a> {
     max_deviation: F64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    worst_point: Option<u32>,
     rms_deviation: F64,
     section_max_deviation: Floats<'a>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -2323,6 +2346,7 @@ fn report_view(report: &Report) -> Said<ReportView<'_>> {
         None => None,
         Some(f) => Some(FairnessView {
             curvature_extrema: whole("curvature_extrema", f.curvature_extrema)?,
+            inflections: f.inflections.map(|n| whole("inflections", n)).transpose()?,
             roughness: F64(f.roughness),
             max_curvature_slope: F64(f.max_curvature_slope),
             max_curvature: F64(f.max_curvature),
@@ -2343,6 +2367,7 @@ fn report_view(report: &Report) -> Said<ReportView<'_>> {
     };
     Ok(ReportView {
         max_deviation: F64(report.max_deviation),
+        worst_point: report.worst_point.map(|i| whole("worst_point", i)).transpose()?,
         rms_deviation: F64(report.rms_deviation),
         section_max_deviation: Floats(&report.section_max_deviation),
         fairness,
@@ -2352,8 +2377,8 @@ fn report_view(report: &Report) -> Said<ReportView<'_>> {
 }
 
 /// A run's or fit's curve, outcome, history and report, checked and
-/// viewed.
-fn fit_parts(run: &Run, settings_degree: Option<usize>, sections: Option<usize>) -> Checked<(CurveView<'_>, OutcomeView<'_>, Option<HistoryView<'_>>, Option<ReportView<'_>>)> {
+/// viewed; of an outline of `points` points.
+fn fit_parts(run: &Run, settings_degree: Option<usize>, sections: Option<usize>, points: usize) -> Checked<(CurveView<'_>, OutcomeView<'_>, Option<HistoryView<'_>>, Option<ReportView<'_>>)> {
     check_curve(&run.result, settings_degree, sections).map_err(Wrong::of("curve"))?;
     let curve = curve_view(&run.result).map_err(Wrong::of("curve"))?;
     let outcome = outcome_view(&run.result).map_err(Wrong::of("outcome"))?;
@@ -2361,7 +2386,7 @@ fn fit_parts(run: &Run, settings_degree: Option<usize>, sections: Option<usize>)
     let report = match &run.result.report {
         None => None,
         Some(report) => {
-            check_report(report, run.result.section_control_points.len()).map_err(Wrong::of("report"))?;
+            check_report(report, run.result.section_control_points.len(), points).map_err(Wrong::of("report"))?;
             Some(report_view(report).map_err(Wrong::of("report"))?)
         }
     };
@@ -2693,7 +2718,7 @@ impl<S: Sink> ProjectWriter<S> {
         if let Some(cut) = &run.cut {
             check_cut(cut, points, config).map_err(Wrong::of("cut"))?;
         }
-        let (curve, outcome, history, report) = fit_parts(run, Some(config.degree), sections_of(run.cut.as_ref()))?;
+        let (curve, outcome, history, report) = fit_parts(run, Some(config.degree), sections_of(run.cut.as_ref()), points)?;
         Ok(RunView {
             number: run.number,
             date: &run.timestamp,
@@ -2788,7 +2813,7 @@ impl<S: Sink> ProjectWriter<S> {
                 Some(settings_view(config, options).map_err(Wrong::of("settings"))?)
             }
         };
-        let (curve, outcome, history, report) = fit_parts(fit, own.then_some(config.degree), sections_of(search.cut.as_ref()))?;
+        let (curve, outcome, history, report) = fit_parts(fit, own.then_some(config.degree), sections_of(search.cut.as_ref()), points)?;
         Ok(FitView { number: fit.number, settings, curve, outcome, history, report })
     }
 }

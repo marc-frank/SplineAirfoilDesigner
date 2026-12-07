@@ -670,6 +670,8 @@ fn decode_report(json: &Json, place: &str) -> Result<Report> {
         None => None,
         Some(_) => Some(FairnessReport {
             curvature_extrema: part.count("curvature_extrema")?,
+            // Formats 1 and 2 do not count them.
+            inflections: None,
             roughness: part.float("roughness")?,
             max_curvature_slope: part.float("max_curvature_slope")?,
             max_curvature: part.float("max_curvature")?,
@@ -704,6 +706,8 @@ fn decode_report(json: &Json, place: &str) -> Result<Report> {
     };
     Ok(Report {
         max_deviation: part.float("max_deviation")?,
+        // Formats 1 and 2 do not say where it is.
+        worst_point: None,
         rms_deviation: part.float("rms_deviation")?,
         section_max_deviation: part.floats_of("section_max_deviation", part.field("section_max_deviation")?)?,
         control_points: part.count("control_points")?,
@@ -1498,6 +1502,7 @@ mod tests {
             let mut p = project();
             p.runs[0].result.report = Some(Report {
                 max_deviation: 1e-5,
+                worst_point: None,
                 rms_deviation: 1e-6,
                 section_max_deviation: vec![1e-5, 9e-6],
                 control_points: 3,

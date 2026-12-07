@@ -262,6 +262,13 @@ fn a_file_of_format_2_is_imported_with_what_it_repairs() {
     assert_eq!(run(p, 2).loss_history.iter().map(|h| h.iteration).collect::<Vec<_>>(), [0]);
     let shape = |n: u32| run(p, n).result.report.as_ref().map(|r| (r.shape.is_some(), r.shape_measured));
     assert_eq!((shape(2), shape(11), shape(1)), (Some((false, true)), Some((false, false)), Some((true, true))));
+    // Formats 1 and 2 do not say where the worst point is nor count the
+    // inflections: like a shape never measured, they are left out, and
+    // saved without.
+    let reports: Vec<_> = p.runs.iter().filter_map(|r| r.result.report.as_ref()).collect();
+    assert!(reports.len() > 5);
+    assert!(reports.iter().all(|r| r.worst_point.is_none() && r.fairness.as_ref().is_none_or(|f| f.inflections.is_none())));
+    assert!(reports.iter().any(|r| r.fairness.is_some()));
     // Dates as the file has them.
     assert_eq!((run(p, 1).timestamp.as_str(), run(p, 11).timestamp.as_str()), ("2026-11-28T09:15:11.204118", "2026-11-28T09:24:57.019344"));
     assert_eq!(
@@ -276,6 +283,7 @@ fn a_file_of_format_2_is_imported_with_what_it_repairs() {
     assert!(line("{\"number\":6,").contains("\"settings\":") && !line("{\"number\":5,").contains("\"settings\":"));
     assert!(line("{\"number\":2,").contains("\"iteration\":[0]") && line("{\"number\":2,").contains("\"shape\":null"));
     assert!(!line("{\"number\":11,").contains("\"shape\"") && !line("{\"number\":1,\"date\"").contains("\"iteration\""));
+    assert!(!text.contains("\"worst_point\"") && !text.contains("\"inflections\""));
     saved_and_read(p);
     // The reader of before makes the same file into its project silently,
     // and with the continuity fitted.
