@@ -538,7 +538,10 @@ Python results), and differs on purpose where the behaviour was a defect:
   junction whose tangents turn, a sharp nose, the leading-edge radius is 0
   and the report says "sharp" (projects store the number 0); where only the
   tangent goes on (G1, C1) it is the smaller of the two sides' radii, and
-  from G2 up the one radius both sides have. Python took the first-listed
+  from G2 up the one radius both sides have. A knot inside a curve is read
+  the same way, between its two spans, so a leading edge on a vertex of a
+  degree-1 curve is sharp (it was infinite, the zero curvature of one
+  span). Python took the first-listed
   section's end, so a sharp nose reported a finite radius that depended on
   the direction of the points (a cambered nose of 157.5°: 0.6488 one way,
   1.1005 the other; a symmetric wedge 1050). The leading edge is the zero

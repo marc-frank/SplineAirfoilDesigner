@@ -11,7 +11,7 @@ use nalgebra::DMatrix;
 use crate::basis::linspace;
 use crate::chain::largest_extent;
 use crate::curve::{cross, BSpline};
-use crate::diagnostics::{junctions, TANGENT_CONTINUOUS};
+use crate::diagnostics::{tangent_angle, TANGENT_CONTINUOUS};
 use crate::linalg::pinv;
 use crate::{bail, Result, Vec2};
 
@@ -293,7 +293,8 @@ const ROUNDING: f64 = 1e-12;
 
 /// The leading edge at parameter `v` of curve `s`, put on the junction
 /// when `v` is, to within rounding, an end that another curve continues
-/// from.
+/// from, and on a knot inside the curve when it is, to within rounding,
+/// that knot.
 fn on_chain(curves: &[BSpline], s: usize, v: f64) -> LeadingEdge {
     let (lo, hi) = curves[s].domain();
     let near = ROUNDING * (hi - lo);
@@ -310,33 +311,44 @@ fn on_chain(curves: &[BSpline], s: usize, v: f64) -> LeadingEdge {
             let point = 0.5 * (curves[k].point(end) + curves[k + 1].start());
             LeadingEdge { section: k, parameter: end, point, junction }
         }
-        None => LeadingEdge { section: s, parameter: v, point: curves[s].point(v), junction: None },
+        None => {
+            // A corner at a knot is a top the bisection brackets by the two
+            // floats beside the knot, so it may stop on either.
+            let knot = curves[s].knots.iter().copied().find(|&t| lo < t && t < hi && (v - t).abs() <= near);
+            let v = knot.unwrap_or(v);
+            LeadingEdge { section: s, parameter: v, point: curves[s].point(v), junction: None }
+        }
     }
 }
 
 /// Radius of curvature at the leading edge (infinite for zero curvature).
 ///
-/// On a junction, the junction belongs to both curves: where their tangents
-/// turn (a corner, such as a sharp nose) the leading edge is sharp and its
+/// Where pieces meet, on a junction or on a knot inside a curve, the point
+/// belongs to both pieces: where their tangents turn (a corner, such as a
+/// sharp nose, or a vertex of a polyline) the leading edge is sharp and its
 /// radius 0; where the tangent goes on, the radius is the smaller of the
 /// two sides' (they differ where only the tangent is continuous, G1 or C1,
 /// and agree from G2 and C2 up). So neither the order the curves are listed
-/// in nor the side the junction is read from decides it.
+/// in nor the side the point is read from decides it.
 pub fn leading_edge_radius(curves: &[BSpline]) -> f64 {
     let le = leading_edge(curves);
-    let curvature = |s: usize, u: f64| {
-        let d = curves[s].derivatives(u, 2);
-        cross(d[1], d[2]).abs() / d[1].norm().powi(3)
+    let (s, u) = (le.section, le.parameter);
+    let curvature = |d: &[Vec2]| cross(d[1], d[2]).abs() / d[1].norm().powi(3);
+    let (lo, hi) = curves[s].domain();
+    let sides = match le.junction {
+        Some(k) => Some((curves[k].derivatives(curves[k].domain().1, 2), curves[k + 1].derivatives(curves[k + 1].domain().0, 2))),
+        None if lo < u && u < hi && curves[s].knots.contains(&u) => Some((curves[s].left_derivatives(u, 2), curves[s].derivatives(u, 2))),
+        None => None,
     };
-    let kappa = match le.junction {
-        None => curvature(le.section, le.parameter),
-        Some(k) => {
+    let kappa = match sides {
+        None => curvature(&curves[s].derivatives(u, 2)),
+        Some((before, after)) => {
             // A NaN angle is no continuous tangent either.
-            let tangent_goes_on = junctions(&curves[k..=k + 1])[0].tangent_angle <= TANGENT_CONTINUOUS;
+            let tangent_goes_on = tangent_angle(before[1], after[1]) <= TANGENT_CONTINUOUS;
             if !tangent_goes_on {
                 return 0.0;
             }
-            curvature(k, curves[k].domain().1).max(curvature(k + 1, curves[k + 1].domain().0))
+            curvature(&before).max(curvature(&after))
         }
     };
     if kappa > 0.0 {
@@ -627,6 +639,35 @@ mod tests {
                 assert!((le.point - shift).norm() < 1e-14, "{degrees}: {le:?}");
                 let radius = leading_edge_radius(&chain) / scale;
                 assert!((radius - 0.0045).abs() < 1e-12, "{degrees}: {radius}");
+            }
+        }
+    }
+
+    /// A leading edge on a knot inside a curve belongs to both of its
+    /// spans, as one on a junction does: sharp on a vertex of a polyline or
+    /// a corner of a cubic (a knot of full multiplicity), the smaller
+    /// radius where only the tangent goes on. The polyline's vertex gave
+    /// an infinite radius, the zero curvature of one span.
+    #[test]
+    fn a_leading_edge_on_a_knot_belongs_to_both_spans() {
+        let points = |p: &[(f64, f64)]| p.iter().map(|&(x, y)| Vec2::new(x, y)).collect::<Vec<_>>();
+        let polyline = BSpline::uniform(1, points(&[(1.0, 0.1), (0.3, 0.08), (0.0, 0.0), (0.3, -0.07), (1.0, -0.1)])).unwrap();
+        // The two Beziers of the junction test above as one cubic with a
+        // triple knot: G1 (curvatures 80 and 222.2), or a corner.
+        let joined = |upper_x: f64| {
+            let knots = vec![0.0, 0.0, 0.0, 0.0, 0.5, 0.5, 0.5, 1.0, 1.0, 1.0, 1.0];
+            BSpline::new(3, knots, points(&[(1.0, 0.1), (0.3, 0.12), (upper_x, 0.05), (0.0, 0.0), (0.0, -0.03), (0.3, -0.1), (1.0, -0.1)])).unwrap()
+        };
+        let (scale, shift) = (3.7, Vec2::new(0.3, -2.0));
+        for (curve, radius) in [(polyline, 0.0), (joined(0.0), 0.0045), (joined(0.02), 0.0)] {
+            for degrees in [0.0, 57.5, 68.0, 123.4, 250.0] {
+                let chain = placed(&[curve.clone()], degrees, scale, shift);
+                for chain in [chain.clone(), reversed(&chain)] {
+                    let le = leading_edge(&chain);
+                    assert!((le.point - shift).norm() < 1e-14, "{degrees}: {le:?}");
+                    let measured = leading_edge_radius(&chain) / scale;
+                    assert!((measured - radius).abs() < 1e-12, "{degrees}: {measured} {le:?}");
+                }
             }
         }
     }

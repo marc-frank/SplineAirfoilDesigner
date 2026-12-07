@@ -228,8 +228,8 @@ pub fn curvature_extrema(curves: &[BSpline]) -> Vec<(usize, f64)> {
 /// junction fitted with G1 or C1 and up hold to rounding, far below this; a
 /// corner turns by degrees. The curves alone are measured, so a chain
 /// drawn while it is fitted is counted as its report will be. A leading
-/// edge on a junction that turns more than this is sharp
-/// ([`crate::airfoil::leading_edge_radius`]).
+/// edge on a junction, or on a knot inside a curve, that turns more than
+/// this is sharp ([`crate::airfoil::leading_edge_radius`]).
 pub(crate) const TANGENT_CONTINUOUS: f64 = 1.4901161193847656e-8;
 
 /// The curvature samples of a chain as the sequences extrema are counted
@@ -490,6 +490,13 @@ pub struct JunctionMeasure {
     pub curvature_slope_jump: f64,
 }
 
+/// The angle in radians between the directions of two tangents, from the
+/// chord and the sum of the unit tangents (accurate also near 0 and π).
+pub(crate) fn tangent_angle(a: Vec2, b: Vec2) -> f64 {
+    let (ta, tb) = (a.normalize(), b.normalize());
+    2.0 * (ta - tb).norm().atan2((ta + tb).norm())
+}
+
 /// One measure per junction of consecutive curves.
 pub fn junctions(curves: &[BSpline]) -> Vec<JunctionMeasure> {
     curves
@@ -497,13 +504,11 @@ pub fn junctions(curves: &[BSpline]) -> Vec<JunctionMeasure> {
         .map(|w| {
             let (a, b) = (&w[0], &w[1]);
             let (ua, ub) = (a.knots[a.knots.len() - 1], b.knots[0]);
-            let ta = a.derivative(ua, 1).normalize();
-            let tb = b.derivative(ub, 1).normalize();
             let (ka, sa) = a.curvature_and_slope(ua);
             let (kb, sb) = b.curvature_and_slope(ub);
             JunctionMeasure {
                 gap: (a.point(ua) - b.point(ub)).norm(),
-                tangent_angle: 2.0 * (ta - tb).norm().atan2((ta + tb).norm()),
+                tangent_angle: tangent_angle(a.derivative(ua, 1), b.derivative(ub, 1)),
                 curvature_jump: (ka - kb).abs(),
                 curvature_slope_jump: (sa - sb).abs(),
             }
