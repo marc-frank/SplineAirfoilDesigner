@@ -1017,23 +1017,24 @@ impl App {
         }
         let curves = fit.curves();
         let degree = fit.degree;
+        let shape = spline_fitter::bspline_varpro::airfoil::thickness_and_camber(&curves).ok();
         if let Some(report) = &mut fit.report {
             // The curvature measures are of the curves alone, and how they
             // are taken has changed (the extrema are counted along the
             // chain): a saved report's are measured again, so that its
             // count is that of the curvature points drawn beside it.
             report.fairness = spline_fitter::analysis::fairness_report(&curves, degree);
-            // A report saved before the shape was measured gets it now.
-            if !report.shape_measured {
-                report.shape = spline_fitter::analysis::airfoil_shape(&curves);
-                report.shape_measured = true;
-            }
+            // So is the shape, which is measured along the chord now (it was
+            // from the horizontal through the trailing edge), so that the
+            // report's maxima are those of the chart beside it; a report
+            // saved before the shape was measured gets it.
+            report.shape = shape.as_ref().map(spline_fitter::analysis::ShapeReport::of);
+            report.shape_measured = true;
         } else {
             fit.report = Some(spline_fitter::analysis::fit_report(&airfoil.sections, fit, Some(airfoil.precision), None));
         }
         let title = [&airfoil.filename, &airfoil.name].into_iter().find(|s| !s.is_empty()).cloned().unwrap_or_else(|| "Fit report".into());
         let report = fit.report.clone().expect("made above");
-        let shape = spline_fitter::bspline_varpro::airfoil::thickness_and_camber(&curves).ok();
         self.report_panel = Some(ReportPanel { key, title, report, shape, view: View::default() });
         true
     }

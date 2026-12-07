@@ -545,6 +545,22 @@ Python results), and differs on purpose where the behaviour was a defect:
   of the distance's derivative, bisected, so the two directions find the
   same point to rounding (2e-9 apart before, Brent's method on the flat
   top of the distance).
+- Thickness and camber are measured along the chord line, as XFOIL
+  measures them (`airfoil::thickness_and_camber`): the leading edge is the
+  point farthest from the trailing-edge midpoint, the airfoil is moved,
+  turned and scaled so the chord from there to that midpoint runs from
+  (0, 0) to (1, 0), and the surfaces are split at that leading edge and
+  compared at equal x. Python moved and scaled it but did not turn it,
+  and took the smallest x as the leading edge, so the measures changed
+  with the airfoil's angle: a NACA 2412 fit turned by 1° had a camber of
+  -1.563 % at the leading edge, by -3° +5.694 % at 18.7 %. They are now
+  the same at any angle, position and scale and in either direction of
+  the points (within 2e-13). On a cambered nose the point farthest from
+  the trailing edge is a little above the mean line's start (0.0016 on
+  NACA 2412), so the chord is turned by a little (0.09°) against the x
+  axis, and NACA 2412 reads 1.907 % camber at 41.7 % where Python read
+  2.000 % at 40.65 %. The report of a saved fit takes its shape again when
+  it is shown, as it does its curvature measures.
 - Every plot autoscales as pyqtgraph's do: it follows its data until you
   zoom or pan; then a button in its lower left corner (the corners of a
   frame, where pyqtgraph shows "A") or a double-click shows all the data

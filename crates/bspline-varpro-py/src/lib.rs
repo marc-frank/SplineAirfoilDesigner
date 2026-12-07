@@ -168,7 +168,9 @@ impl Fit {
 
     /// Quality measures of the fit: curvature fairness, the junctions, the
     /// leading-edge radius, maximum thickness and camber (for an airfoil,
-    /// in chords, at chord positions), and with `points` the maximum and RMS
+    /// in chords, at chord positions, along the chord from the leading edge,
+    /// the point farthest from the trailing-edge midpoint, to that
+    /// midpoint, as XFOIL measures them), and with `points` the maximum and RMS
     /// deviation of those points. `curvature_extrema` counts along the
     /// chain, across junctions where the tangent is continuous and anew
     /// after a corner, so a peak on a junction counts; at a knot where the

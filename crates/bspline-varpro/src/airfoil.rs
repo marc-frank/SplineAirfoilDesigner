@@ -423,47 +423,62 @@ pub struct Shape {
 }
 
 /// `(x, y)` of the largest `|y|`, refined by a parabola through its neighbours.
+///
+/// The parabola is written from the middle point, `y1 + B t + A t²` with
+/// `t = x - x1`: in the coefficients of `x` itself its value at the top is
+/// the difference of terms some 1e7 times larger (`x²` times a step of 1e-4
+/// over the cube of the step), which left rounding of 1e-10 in the peak.
 fn peak(x: &[f64], y: &[f64]) -> (f64, f64) {
     let j = (0..y.len()).fold(0, |b, k| if y[k].abs() > y[b].abs() { k } else { b });
     if j > 0 && j + 1 < y.len() {
-        let (x0, x1, x2) = (x[j - 1], x[j], x[j + 1]);
-        let (y0, y1, y2) = (y[j - 1], y[j], y[j + 1]);
-        // Parabola a x² + b x + c through the three points.
-        let denom = (x0 - x1) * (x0 - x2) * (x1 - x2);
-        let a = (x2 * (y1 - y0) + x1 * (y0 - y2) + x0 * (y2 - y1)) / denom;
-        let b = (x2 * x2 * (y0 - y1) + x1 * x1 * (y2 - y0) + x0 * x0 * (y1 - y2)) / denom;
-        let c = (x1 * x2 * (x1 - x2) * y0 + x2 * x0 * (x2 - x0) * y1 + x0 * x1 * (x0 - x1) * y2) / denom;
+        let (d0, d2) = (x[j - 1] - x[j], x[j + 1] - x[j]);
+        let (s0, s2) = ((y[j - 1] - y[j]) / d0, (y[j + 1] - y[j]) / d2);
+        let a = (s0 - s2) / (d0 - d2);
+        let b = s0 - a * d0;
         if a != 0.0 {
-            let xv = -b / (2.0 * a);
-            if x0 <= xv && xv <= x2 {
-                return (xv, a * xv * xv + b * xv + c);
+            let t = -b / (2.0 * a);
+            if d0 <= t && t <= d2 {
+                return (x[j] + t, y[j] + 0.5 * b * t);
             }
         }
     }
     (x[j], y[j])
 }
 
-/// Thickness and camber along the chord line, as in airfoil databases: the
-/// airfoil is moved and scaled so the leading edge (smallest x) is at 0 and
-/// the trailing-edge midpoint at (1, 0), and the surfaces are compared at
-/// the same x.
+/// Thickness and camber along the chord line, as XFOIL measures them: the
+/// leading edge is [`leading_edge`], the point farthest from the
+/// trailing-edge midpoint, and the chord the line from it to that midpoint.
+/// The airfoil is moved, turned and scaled so the chord runs from (0, 0) to
+/// (1, 0), split into its two surfaces at the leading edge, and the surfaces
+/// are compared at the same x. So the measures are those of the shape: the
+/// same however the airfoil is placed, turned or scaled, and whichever end
+/// its points are listed from.
 pub fn thickness_and_camber(curves: &[BSpline]) -> Result<Shape> {
     const SAMPLES: usize = 4000;
     const STATIONS: usize = 201;
-    let LeadingEdge { section, parameter: u_le, .. } = leading_edge(curves);
+    let LeadingEdge { section, parameter: u_le, point: le, .. } = leading_edge(curves);
     let start = curves[0].domain().0;
     let end = curves[curves.len() - 1].domain().1;
     if (section == 0 && u_le <= start) || (section == curves.len() - 1 && u_le >= end) {
         bail!("Leading edge found at an end; expected an airfoil (TE -> LE -> TE).");
     }
     let te = 0.5 * (chain_start(curves) + chain_end(curves));
-    let pts = resample(curves, SAMPLES)?;
-    let front = (0..pts.len()).fold(0, |b, k| if pts[k].x < pts[b].x { k } else { b });
-    let chord = te.x - pts[front].x;
-    if chord <= 0.0 {
-        bail!("Trailing edge not behind the leading edge along x.");
+    let chord = (te - le).norm();
+    if !(chord > 0.0) {
+        bail!("The leading edge is at the trailing edge; expected an airfoil (TE -> LE -> TE).");
     }
-    let local: Vec<Vec2> = pts.iter().map(|p| (p - Vec2::new(pts[front].x, te.y)) / chord).collect();
+    // The chord's direction: x along it, y a quarter turn counterclockwise.
+    let along = (te - le) / chord;
+    // The leading edge is the resampled points' middle one, exactly.
+    let pts = resample(curves, SAMPLES)?;
+    let front = SAMPLES - 1;
+    let local: Vec<Vec2> = pts
+        .iter()
+        .map(|p| {
+            let d = p - le;
+            Vec2::new(d.dot(&along), cross(along, d)) / chord
+        })
+        .collect();
     let (mut upper, mut lower) = (&local[..=front], &local[front..]);
     let n = local.len();
     let area: f64 = (0..n).map(|i| local[i].x * local[(i + 1) % n].y - local[i].y * local[(i + 1) % n].x).sum();
@@ -591,6 +606,45 @@ mod tests {
             assert_eq!(le.junction, None);
             assert!((le.point - top).norm() < 1e-12, "{:?}", le.point);
             assert!((leading_edge_radius(&chain) - radius).abs() < 1e-12 * radius);
+        }
+    }
+
+    /// Thickness and camber are of the shape, along its chord: the same
+    /// when the airfoil is turned, moved, scaled or listed the other way.
+    #[test]
+    fn thickness_and_camber_are_along_the_chord() {
+        let turned = |curves: &[BSpline], degrees: f64| -> Vec<BSpline> {
+            let (sin, cos) = degrees.to_radians().sin_cos();
+            let at = |p: Vec2| Vec2::new(cos * p.x - sin * p.y, sin * p.x + cos * p.y) * 2.5 + Vec2::new(3.0, -1.0);
+            curves.iter().map(|c| BSpline { control_points: c.control_points.iter().map(|&p| at(p)).collect(), ..c.clone() }).collect()
+        };
+        let summary = |curves: &[BSpline]| {
+            let s = thickness_and_camber(curves).unwrap();
+            [s.max_thickness, s.max_thickness_x, s.max_camber, s.max_camber_x]
+        };
+        // Symmetric: no camber, however it is turned.
+        let symmetric = [
+            bezier([(1.0, 0.0), (0.6, 0.1), (0.0, 0.08), (0.0, 0.0)]),
+            bezier([(0.0, 0.0), (0.0, -0.08), (0.6, -0.1), (1.0, 0.0)]),
+        ];
+        let flat = summary(&symmetric);
+        assert!(flat[0] > 0.1 && flat[2].abs() < 1e-15, "{flat:?}");
+        // Cambered.
+        let cambered = [
+            bezier([(1.0, 0.0), (0.6, 0.16), (0.0, 0.1), (0.0, 0.0)]),
+            bezier([(0.0, 0.0), (0.0, -0.04), (0.6, -0.02), (1.0, 0.0)]),
+        ];
+        let reference = summary(&cambered);
+        assert!(reference[2] > 0.03, "{reference:?}");
+        for degrees in [0.0, 1.0, -1.0, 3.0, -3.0] {
+            for chain in [turned(&symmetric, degrees), reversed(&turned(&symmetric, degrees))] {
+                let m = summary(&chain);
+                assert!((m[0] - flat[0]).abs() < 1e-10 && (m[1] - flat[1]).abs() < 1e-10 && m[2].abs() < 1e-10, "{degrees}: {m:?} {flat:?}");
+            }
+            for chain in [turned(&cambered, degrees), reversed(&turned(&cambered, degrees))] {
+                let m = summary(&chain);
+                assert!(m.iter().zip(&reference).all(|(a, b)| (a - b).abs() < 1e-10), "{degrees}: {m:?} {reference:?}");
+            }
         }
     }
 }

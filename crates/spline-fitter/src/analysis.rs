@@ -1,7 +1,7 @@
 //! Measuring a fit: orthogonal deviation, fairness, junction continuity,
 //! leading-edge radius, thickness and camber.
 
-use bspline_varpro::airfoil::{default_tolerance as library_default_tolerance, leading_edge_radius, thickness_and_camber};
+use bspline_varpro::airfoil::{default_tolerance as library_default_tolerance, leading_edge_radius, thickness_and_camber, Shape};
 use bspline_varpro::chain::{chain_data, largest_extent};
 use bspline_varpro::diagnostics::{fairness, junctions, project};
 use bspline_varpro::{interior_knots, BSpline};
@@ -32,7 +32,8 @@ pub struct JunctionReport {
     pub curvature_slope_jump: f64,
 }
 
-/// Thickness and camber in fractions of the chord.
+/// Thickness and camber in fractions of the chord, measured along it
+/// ([`thickness_and_camber`]).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ShapeReport {
     pub max_thickness: f64,
@@ -61,7 +62,8 @@ pub struct Report {
     /// ([`Self::shape_measured`]).
     pub shape: Option<ShapeReport>,
     /// Whether the shape was measured: reports saved before it was are
-    /// not, and the window measures it when it shows one.
+    /// not. The window measures the shape of every report again when it
+    /// shows one, as the way it is measured has changed (along the chord).
     pub shape_measured: bool,
 }
 
@@ -135,13 +137,19 @@ pub fn fairness_report(curves: &[BSpline], degree: usize) -> Option<FairnessRepo
 
 /// Thickness and camber of a fitted chain, or `None` if it is no airfoil.
 pub fn airfoil_shape(curves: &[BSpline]) -> Option<ShapeReport> {
-    let shape = thickness_and_camber(curves).ok()?;
-    Some(ShapeReport {
-        max_thickness: shape.max_thickness,
-        max_thickness_x: shape.max_thickness_x,
-        max_camber: shape.max_camber,
-        max_camber_x: shape.max_camber_x,
-    })
+    thickness_and_camber(curves).ok().as_ref().map(ShapeReport::of)
+}
+
+impl ShapeReport {
+    /// The maxima of a measured shape.
+    pub fn of(shape: &Shape) -> Self {
+        ShapeReport {
+            max_thickness: shape.max_thickness,
+            max_thickness_x: shape.max_thickness_x,
+            max_camber: shape.max_camber,
+            max_camber_x: shape.max_camber_x,
+        }
+    }
 }
 
 impl Report {
@@ -412,8 +420,12 @@ mod tests {
         assert_eq!(f.curvature_extrema, 5);
         assert!(close(f.leading_edge_radius.unwrap(), 0.015698, 1e-3));
         let s = r.shape.unwrap();
-        assert!(close(s.max_thickness, 0.12004, 1e-4) && close(s.max_thickness_x, 0.2988, 1e-3));
-        assert!(close(s.max_camber, 0.020000, 1e-3) && close(s.max_camber_x, 0.4065, 1e-3));
+        // Along the chord from the point farthest from the trailing edge,
+        // which is 0.0016 above the mean line's start on this cambered nose
+        // and turns the chord by 0.09 degrees: Python measured from the
+        // horizontal through the trailing edge, 2.000 % at 40.65 %.
+        assert!(close(s.max_thickness, 0.120047, 1e-4) && close(s.max_thickness_x, 0.29873, 1e-3), "{s:?}");
+        assert!(close(s.max_camber, 0.019069, 1e-3) && close(s.max_camber_x, 0.41672, 1e-3), "{s:?}");
         assert_eq!(r.summary_line(), "max deviation 4.59e-06, RMS 8.98e-07, 49 control points");
         // As text: the title, a tab between label and value, the junction table.
         let text = r.text("NACA 2412");
