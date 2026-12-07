@@ -747,7 +747,17 @@ fn cancel_at_the_end_of_a_fit_ends_the_sweep() {
     // The first fit starts with the next frame and ends on its own thread,
     // while no frame looks at it; then Cancel, before the window sees its end.
     h.run_steps(2);
-    std::thread::sleep(Duration::from_secs(4));
+    // Wait for the fit's thread to end, however busy the machine is.
+    let deadline = std::time::Instant::now() + Duration::from_secs(120);
+    loop {
+        match h.state().running.as_ref().expect("the sweep runs") {
+            crate::fitting::Running::Sweep(job, _) if job.finished() => break,
+            crate::fitting::Running::Sweep(..) => {}
+            _ => panic!("a sweep runs"),
+        }
+        assert!(std::time::Instant::now() < deadline, "the first fit of the sweep never ended");
+        std::thread::sleep(Duration::from_millis(20));
+    }
     h.state().running.as_ref().expect("the sweep runs").cancel();
     finish(&mut h);
     let app = h.state();
