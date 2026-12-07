@@ -145,14 +145,14 @@ fn the_direction_of_the_points_does_not_matter() {
 /// axis and the other way below it, so a rule that took the junction point
 /// from one section made the fit lopsided (G3: control points 1.2e-2 apart
 /// from their mirror images, the curve 1.2e-4; G1 1e-1). Part-way to
-/// rounding at every order. Converged, G2 and G3 to rounding as far as the
-/// fit converges (2e-8); at G1 the symmetric fit is unstable for this
-/// shape: rounding of about 1e-14 makes it lopsided by a factor of about
-/// three each evaluation (5e-10 after 10, 2e-6 after 18) until the solver
-/// stops, 6e-6 apart pinned and 3e-7 fitted (the data moved or scaled
-/// alike, 2e-6 to 1e-5 of its size). Which side it turns to is set by
-/// rounding, not by a one-sided rule: a step commutes with reversing the
-/// points to about 1e-14.
+/// rounding at every order (1e-12 after five evaluations). Converged, G2
+/// and G3 to rounding as far as the fit converges (3e-10 to 8e-9); at G1
+/// the symmetric fit is unstable for this shape: rounding of about 1e-12
+/// after ten evaluations grows about twofold each evaluation (7e-10 after
+/// 18, 1e-8 after 22) until the solver stops, 7.7e-8 apart pinned and
+/// 5.3e-7 fitted (the data moved, scaled or both, 2e-7 to 6e-7 of its
+/// size). Which side it turns to is set by rounding, not by a one-sided
+/// rule: a step commutes with reversing the points to about 1e-14.
 #[test]
 fn a_symmetric_wedge_in_four_sections_gets_a_symmetric_curve() {
     let xs: Vec<f64> = (0..=50).map(|i| 1.0 - i as f64 * 0.02).collect();
@@ -162,7 +162,7 @@ fn a_symmetric_wedge_in_four_sections_gets_a_symmetric_curve() {
     for fixed in [true, false] {
         for order in 1..=3 {
             let chain = ChainOptions { continuity: Continuity::All(Junction::new(order, true, true).unwrap()), fix_junctions: fixed, ..ChainOptions::default() };
-            for (max_nfev, bound) in [(Some(5), 1e-9), (None, if order == 1 { 1e-4 } else { 1e-7 })] {
+            for (max_nfev, bound) in [(Some(5), 1e-9), (None, if order == 1 { 1e-5 } else { 1e-7 })] {
                 let result = fit(&sections, &[12; 4], 5, &FitOptions { chain: chain.clone(), max_nfev, ..FitOptions::default() }, &mut Silent).unwrap();
                 let flat: Vec<Vec2> = result.control_points.iter().flatten().copied().collect();
                 let n = flat.len();
