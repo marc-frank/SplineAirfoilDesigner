@@ -48,7 +48,7 @@ enum Method {
     Lu(LU<f64, Dyn, Dyn>),
     /// `x = C⁺d + Z M⁺ Zᵀ(b - H C⁺d)` and `μ = (C⁺)ᵀ(b - H x)`, for the
     /// scaled `C` and `d`, `H = A + reg·I` and `M = ZᵀHZ`.
-    NullSpace { h: DMatrix<f64>, c_pinv: DMatrix<f64>, z: DMatrix<f64>, reduced: CompleteOrthogonal },
+    NullSpace { h: DMatrix<f64>, c_pinv: DMatrix<f64>, z: DMatrix<f64>, reduced: Box<CompleteOrthogonal> },
 }
 
 impl KktSolver {
@@ -160,7 +160,7 @@ fn null_space(a: &DMatrix<f64>, c: &DMatrix<f64>, scales: &[f64], regularization
     for i in 0..n {
         h[(i, i)] += regularization;
     }
-    let reduced = CompleteOrthogonal::new(&(z.transpose() * &h * &z), RCOND);
+    let reduced = Box::new(CompleteOrthogonal::new(&(z.transpose() * &h * &z), RCOND));
     Method::NullSpace { h, c_pinv, z, reduced }
 }
 
