@@ -395,6 +395,10 @@ enum RowKind {
 }
 
 /// What the empty run table says.
+/// The least width the log's filter keeps: room for a comparison and a
+/// word. The project name, then the view's segments, give way to it.
+const LOG_FILTER_MIN: f32 = 240.0;
+
 pub const EMPTY_TABLE_HINT: &str = "Every fit is kept here as a run, to compare, reload and save as a project";
 
 impl Default for ExplorerState {
@@ -1228,8 +1232,27 @@ impl App {
             None => "No project".to_string(),
             Some(_) => format!("{}{}", self.projects.name(), if self.projects.modified { "*" } else { "" }),
         };
-        ui.add(egui::Label::new(RichText::new(name).font(crate::fonts::bold_id(crate::theme::typeface::BASE)).color(p.ink)).truncate())
-            .on_hover_text(self.projects.label());
+        let runs = self.projects.runs().len();
+        let count = format!("{runs} run{}", if runs == 1 { "" } else { "s" });
+        // Its parts drop by priority as the row narrows, so the filter
+        // keeps room for a comparison: first the project name (it is in the
+        // window title too), then the view choice becomes a dropdown.
+        let name_font = crate::fonts::bold_id(crate::theme::typeface::BASE);
+        let base = egui::FontId::proportional(crate::theme::typeface::BASE);
+        let segments = widgets::combo_width(ui, &["Pivot"]) * 3.0;
+        let views = ["Rows", "Pivot", "Chart"];
+        let fixed = 3.0 * size::CONTROL_HEIGHT
+            + 4.0 * size::CONTROL_GAP
+            + 3.0 * size::LABEL_GAP
+            + widgets::push_button_width(ui, "Invert")
+            + crate::fonts::layout_width(ui, &count, &base);
+        let row = ui.available_width();
+        let name_width = crate::fonts::layout_width(ui, &name, &name_font) + size::LABEL_GAP;
+        let show_name = row - fixed - segments - name_width >= LOG_FILTER_MIN;
+        let as_dropdown = !show_name && row - fixed - segments < LOG_FILTER_MIN;
+        if show_name {
+            ui.add(egui::Label::new(RichText::new(name).font(name_font).color(p.ink)).truncate()).on_hover_text(self.projects.label());
+        }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = size::CONTROL_GAP;
             if widgets::flat_icon_button(ui, &p, Glyph::ChevronDown, "Hide the project explorer (Ctrl+Shift+E)").clicked() {
@@ -1253,13 +1276,16 @@ impl App {
                 (1, "Pivot", "Pivot: swap rows and columns, one column per run and one row per setting"),
                 (2, "Chart", "The runs as points: a column up y, another along x"),
             ];
-            let width = widgets::combo_width(ui, &["Pivot"]) * 3.0;
-            if widgets::segmented(ui, &p, &mut view, &items, width) {
+            let changed_view = if as_dropdown {
+                let tip = "Rows: a row per run. Pivot: a column per run. Chart: the runs as points.";
+                widgets::named_combo(ui, &p, "log_view", "Log view", &mut view, &views, 0.0, tip)
+            } else {
+                widgets::segmented(ui, &p, &mut view, &items, segments)
+            };
+            if changed_view {
                 self.set_log_view(view);
             }
             ui.add_space(size::LABEL_GAP - size::CONTROL_GAP);
-            let runs = self.projects.runs().len();
-            let count = format!("{runs} run{}", if runs == 1 { "" } else { "s" });
             ui.label(RichText::new(count).color(p.pencil));
             ui.add_space(size::LABEL_GAP - size::CONTROL_GAP);
             let invert = self.explorer.filters.invert;

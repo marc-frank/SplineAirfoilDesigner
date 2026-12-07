@@ -279,7 +279,9 @@ one line that ends in an ellipsis and shows whole on hover. In the body:
   body in whole rows (`LOG_SHARE`), dragged and remembered, a double-click
   resets it; dragged above the sheet's minimum (140) the sheet folds to its
   title row. Its top row: the project, the filter with Invert, the count,
-  [Rows | Pivot | Chart], Load settings, Delete and the hide chevron.
+  [Rows | Pivot | Chart], Load settings, Delete and the hide chevron. The
+  filter keeps 240 (`LOG_FILTER_MIN`): as the row narrows the project
+  drops first, then the view becomes a dropdown.
 
 Every size is worked out on every frame from the window and the drags,
 never from content. The least window is 880 x 420 (`MIN_WINDOW`).

@@ -890,23 +890,36 @@ fn nothing_happens_behind_a_dialog() {
 }
 
 /// The log's top row keeps its parts apart at every window width: the
-/// filter takes what the others leave. (Today's plot headers are gone with
-/// the bottom blocks; this checks the row that took their place.)
+/// filter takes what the others leave, and keeps 240 for a comparison as
+/// the project's name, then the view's segments, give way (Logbook
+/// section 5: the name drops first, then the view becomes a dropdown),
+/// down to 911 wide (1366 x 768 at 150 %).
+/// (Today's plot headers are gone with the bottom blocks; this checks the
+/// row that took their place.)
 #[test]
 fn plot_headers_do_not_overlap_when_narrow() {
     use egui::accesskit::Role;
     use egui_kittest::kittest::Queryable;
-    for width in [1500.0, 1366.0, 1280.0, 911.0] {
+    for (width, named, segmented) in [(1500.0, true, true), (1366.0, true, true), (1280.0, true, true), (911.0, false, false), (880.0, false, false)] {
         let mut h = harness();
         h.set_size(egui::vec2(width, 800.0));
         h.run_steps(4);
         let log = h.state().regions.log.unwrap();
         let top = egui::Rect::from_min_size(log.min, egui::vec2(log.width(), 30.0));
-        let mut parts: Vec<egui::Rect> = ["Invert", "Rows", "Pivot", "Chart", "Delete", "Load settings", "Hide the project explorer"]
+        let in_top = |h: &Harness<'static, App>, name: &str| rects_of(h, name).into_iter().find(|r| top.contains(r.center()));
+        assert_eq!(h.query_all_by_label("No project").any(|n| top.contains(n.rect().center())), named, "{width}: the name");
+        let views: &[&str] = if segmented { &["Rows", "Pivot", "Chart"] } else { &["Log view"] };
+        let mut parts: Vec<egui::Rect> = ["Invert", "Delete", "Load settings", "Hide the project explorer"]
             .iter()
-            .map(|name| rects_of(&h, name).into_iter().find(|r| top.contains(r.center())).unwrap_or_else(|| panic!("{width}: {name}")))
+            .chain(views)
+            .map(|name| in_top(&h, name).unwrap_or_else(|| panic!("{width}: {name}")))
             .collect();
-        parts.push(h.get_all_by_role(Role::TextInput).map(|n| n.rect()).find(|r| top.contains(r.center())).expect("the filter"));
+        assert_eq!(in_top(&h, "Pivot").is_some(), segmented, "{width}: the view's segments");
+        let filter = h.get_all_by_role(Role::TextInput).map(|n| n.rect()).find(|r| top.contains(r.center())).expect("the filter");
+        // At the minimum window nothing more gives way: a few points less.
+        let least = if width >= 911.0 { 240.0 } else { 220.0 };
+        assert!(filter.width() >= least, "{width}: the filter is {} wide", filter.width());
+        parts.push(filter);
         for (i, a) in parts.iter().enumerate() {
             assert!(top.contains_rect(*a), "{width}: {a:?} in {top:?}");
             for b in &parts[i + 1..] {
