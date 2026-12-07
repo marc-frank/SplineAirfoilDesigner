@@ -498,11 +498,14 @@ Python results), and differs on purpose where the behaviour was a defect:
   still stop lopsided in a flat valley above the symmetric fit, spec 8.11), and a
   cambered one the same fit from either end (NACA 2412, 15 of the same 16
   fits: 3e-12 to 7.9e-9 apart, were 4.8e-7 to 7.2e-5; G3 at 7 control
-  points and 31 points a side, in a flat valley, 3.9e-5). The fits follow
-  flat valleys to the optimizer's own test instead of stopping on the
-  noise: more evaluations (25 control points a side: 1111 to 2566, were 49
-  to 422), each a third to a fourth of the time, and lower errors (NACA
-  2412 at 25: RMS 2.46e-7 to 2.57e-7, were 3.06e-7 to 3.43e-7).
+  points and 31 points a side, in a flat valley, 3.9e-5, and with the
+  junction fitted at 21 a side 1.2e-5, as far as the same points moved
+  by a quarter end from the first, 5.8e-6: rounding grown along a flat
+  valley, spec 8.11). The fits follow flat valleys to the optimizer's own
+  test instead of stopping on the noise: more evaluations (25 control
+  points a side: 1111 to 2566, were 49 to 422), each a third to a fourth
+  of the time, and lower errors (NACA 2412 at 25: RMS 2.46e-7 to 2.57e-7,
+  were 3.06e-7 to 3.43e-7).
 - The library's tolerance search (`fit_to_tolerance`, also in the Python
   module) has no section order, and a tie in it is a tie. It lowers the
   counts, or removes free knots, in rounds from one common fit: every

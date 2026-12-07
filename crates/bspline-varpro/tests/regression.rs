@@ -338,60 +338,82 @@ fn naca_cut(code: &str, per_side: usize) -> (Vec<Vec<Vec2>>, Vec<Vec<Vec2>>) {
     (cut(&points), cut(&reversed))
 }
 
-fn free_knot_fit(sections: &[Vec<Vec2>], count: usize, order: usize, geometric: bool) -> bspline_varpro::FitResult {
-    free_knot_fit_n(sections, count, order, geometric, None)
-}
-
-fn free_knot_fit_n(sections: &[Vec<Vec2>], count: usize, order: usize, geometric: bool, max_nfev: Option<usize>) -> bspline_varpro::FitResult {
-    let chain = ChainOptions { continuity: Continuity::All(Junction::new(order, geometric, true).unwrap()), ..ChainOptions::default() };
+/// A free-knot fit of two sections, its junction pinned to the point they
+/// share or fitted.
+fn free_knot_fit(sections: &[Vec<Vec2>], count: usize, order: usize, geometric: bool, fixed: bool, max_nfev: Option<usize>) -> bspline_varpro::FitResult {
+    let chain = ChainOptions { continuity: Continuity::All(Junction::new(order, geometric, true).unwrap()), fix_junctions: fixed, ..ChainOptions::default() };
     let options = FitOptions { chain, knot_placement: KnotPlacement::Free, max_nfev, ..FitOptions::default() };
     fit(sections, &[count, count], 5, &options, &mut Silent).unwrap()
 }
 
 /// Free knots on a symmetric outline are mirror images, and so are the
-/// control points: the penalty's rows are its quadrature, with no
-/// preferred end, and the knot columns are exact. (With the Cholesky root
-/// of the penalty and forward-difference knot columns these four fits were
-/// 1.8e-5, 3.4e-5, 3.6e-4 and 7.7e-6 off their mirror images; now 1.4e-11,
-/// 5.9e-12, 5.1e-12 and 2.6e-11.) A fit can still stop lopsided where its
-/// valley is flat: NACA 0012, 81 points a side, G3, 10 control points ends
-/// 4.6e-5 off on the optimizer's stopping test, above the symmetric fit, which
-/// a start from its mirror-symmetrized state reaches (spec 8.11).
+/// control points, at every step and with the junction pinned or fitted:
+/// the penalty's rows are its quadrature, with no preferred end, and the
+/// knot columns are exact. (With the Cholesky root of the penalty and
+/// forward-difference knot columns these four fits, pinned, were 1.8e-5,
+/// 3.4e-5, 3.6e-4 and 7.7e-6 off their mirror images; now 1.4e-11,
+/// 5.9e-12, 5.1e-12 and 2.6e-11, fitted 2.5e-11, 3.7e-12, 3.8e-11 and
+/// 2.2e-11, and after two and five evaluations within 1e-10, the knots
+/// within 2.4e-10.) A fit can still stop lopsided where its valley is
+/// flat: NACA 0012, 81 points a side, G3, 10 control points ends 4.6e-5
+/// off on the optimizer's stopping test, above the symmetric fit, which a
+/// start from its mirror-symmetrized state reaches (spec 8.11).
 #[test]
 fn a_symmetric_outline_gets_symmetric_free_knots() {
     let (sections, _) = naca_cut("0012", 21);
-    for (order, geometric, count) in [(1, true, 8), (2, true, 8), (2, false, 8), (3, true, 7)] {
-        let result = free_knot_fit(&sections, count, order, geometric);
-        assert!(result.success, "{}", result.message);
-        let (upper, lower) = (&result.control_points[0], &result.control_points[1]);
-        let n = upper.len();
-        let apart = (0..n).map(|i| (Vec2::new(upper[n - 1 - i].x, -upper[n - 1 - i].y) - lower[i]).norm()).fold(0.0, f64::max);
-        assert!(apart < 1e-9, "order {order}, geometric {geometric}: {apart:e}");
-        let (upper, lower) = (bspline_varpro::interior_knots(&result.knots[0], 5), bspline_varpro::interior_knots(&result.knots[1], 5));
-        let apart = upper.iter().zip(lower.iter().rev()).map(|(a, b)| (a - (1.0 - b)).abs()).fold(0.0, f64::max);
-        assert!(apart < 1e-8, "order {order}, geometric {geometric}: knots {apart:e}");
+    for fixed in [true, false] {
+        for (order, geometric, count) in [(1, true, 8), (2, true, 8), (2, false, 8), (3, true, 7)] {
+            for max_nfev in [Some(2), Some(5), None] {
+                let result = free_knot_fit(&sections, count, order, geometric, fixed, max_nfev);
+                let case = format!("order {order}, geometric {geometric}, pinned {fixed}, max_nfev {max_nfev:?}");
+                if max_nfev.is_none() {
+                    assert!(result.success, "{case}: {}", result.message);
+                }
+                let (upper, lower) = (&result.control_points[0], &result.control_points[1]);
+                let n = upper.len();
+                let apart = (0..n).map(|i| (Vec2::new(upper[n - 1 - i].x, -upper[n - 1 - i].y) - lower[i]).norm()).fold(0.0, f64::max);
+                assert!(apart < 1e-9, "{case}: {apart:e}");
+                let apart = knots_apart(&result.knots[0], &result.knots[1]);
+                assert!(apart < 1e-8, "{case}: knots {apart:e}");
+            }
+        }
     }
 }
 
 /// A cambered outline listed from the other end gets the same free-knot
-/// fit, in as many evaluations, at every step: its knots are the mirror
-/// images of the other's. (These fits were 1.3e-6, 1.0e-6, 4.8e-7 and
-/// 7.2e-5 apart, in different numbers of evaluations; now 1.9e-11, 3.5e-11,
-/// 4.2e-11 and 2.2e-11, and after two and five evaluations within 1e-10,
-/// the knots within 2.4e-10.)
+/// fit, in as many evaluations, at every step, with the junction pinned or
+/// fitted: its knots are the mirror images of the other's. (These fits,
+/// pinned, were 1.3e-6, 1.0e-6, 4.8e-7 and 7.2e-5 apart, in different
+/// numbers of evaluations; now 1.9e-11, 3.5e-11, 4.2e-11 and 2.2e-11,
+/// fitted 2.3e-11, 1.1e-11 and 7.7e-11 at G1, G2 and C2, and after two
+/// and five evaluations within 1e-10, the knots within 2.4e-10.)
+///
+/// G3 at 7 with its junction fitted ends in a flat valley, where the
+/// optimizer crawls for hundreds of evaluations (RMS 4.065e-5 after 50,
+/// 4.031e-5 after 100, 4.005e-5 after 400) and rounding grows about
+/// 1.2-fold each evaluation: 1.6e-11 apart after 20, 9.7e-9 after 50,
+/// 8.6e-6 after 100, 1.2e-5 at the end (400 and 416 evaluations). That is
+/// not the direction: the same points moved by a quarter or scaled by 3
+/// end 5.8e-6 and 1.4e-5 from the first fit, after 369 and 404. So that
+/// case is held to the rule part-way only (pinned it ends 2.2e-11 apart
+/// after 121 evaluations).
 #[test]
 fn the_direction_of_the_points_does_not_matter_with_free_knots() {
     let (forward, backward) = naca_cut("2412", 21);
-    for (order, geometric, count) in [(1, true, 8), (2, true, 8), (2, false, 8), (3, true, 7)] {
-        for max_nfev in [Some(2), Some(5), None] {
-            let (one, other) = (free_knot_fit_n(&forward, count, order, geometric, max_nfev), free_knot_fit_n(&backward, count, order, geometric, max_nfev));
-            let case = format!("order {order}, geometric {geometric}, max_nfev {max_nfev:?}");
-            assert_eq!(one.nfev, other.nfev, "{case}");
-            let apart = reversed_apart(&one, &other);
-            assert!(apart < 1e-9, "{case}: {apart:e}");
-            for (a, b) in one.knots.iter().zip(other.knots.iter().rev()) {
-                let apart = knots_apart(a, b);
-                assert!(apart < 1e-9, "{case}: knots {apart:e}");
+    for fixed in [true, false] {
+        for (order, geometric, count) in [(1, true, 8), (2, true, 8), (2, false, 8), (3, true, 7)] {
+            let flat_valley = !fixed && order == 3;
+            for max_nfev in [Some(2), Some(5), None].into_iter().filter(|m| !(flat_valley && m.is_none())) {
+                let fit_of = |sections| free_knot_fit(sections, count, order, geometric, fixed, max_nfev);
+                let (one, other) = (fit_of(&forward), fit_of(&backward));
+                let case = format!("order {order}, geometric {geometric}, pinned {fixed}, max_nfev {max_nfev:?}");
+                assert_eq!(one.nfev, other.nfev, "{case}");
+                let apart = reversed_apart(&one, &other);
+                assert!(apart < 1e-9, "{case}: {apart:e}");
+                for (a, b) in one.knots.iter().zip(other.knots.iter().rev()) {
+                    let apart = knots_apart(a, b);
+                    assert!(apart < 1e-9, "{case}: knots {apart:e}");
+                }
             }
         }
     }
