@@ -98,8 +98,9 @@ fn form_row_of<R>(ui: &mut Ui, p: &Palette, label: &str, enabled: bool, tooltip:
     let inner = ui
         .horizontal(|ui| {
             ui.set_min_height(height);
-            // A label of a control that is not available dims.
-            let color = if enabled { p.ink } else { p.disabled };
+            // A label of a control that is not available dims, also while
+            // the whole form is locked (a fit runs).
+            let color = if enabled && ui.is_enabled() { p.ink } else { p.disabled };
             let (rect, response) = ui.allocate_exact_size(Vec2::new(size::LABEL_WIDTH, height), Sense::hover());
             ui.add_space(size::LABEL_GAP - ui.spacing().item_spacing.x);
             ui.painter().text(rect.left_center(), egui::Align2::LEFT_CENTER, label, FontId::proportional(typeface::BASE), color);
