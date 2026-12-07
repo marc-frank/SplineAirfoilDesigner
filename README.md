@@ -551,13 +551,24 @@ Python results), and differs on purpose where the behaviour was a defect:
   of its curve's domain) is on the junction: where a smooth top lies
   exactly on a G1 junction, rounding alone decides the side the bisection
   lands on, and the radius was that side's in 45 of 3600 placements of a
-  G1 nose.
+  G1 nose. Every top of the distance is refined, and the tops equally far
+  to within rounding (1e-12 of the coordinates' size) are all the leading
+  edge: Python's first-listed of two mirror-image tops, as on a symmetric
+  nose that bulges on both sides of its middle or is flat, tilted the
+  chord toward it (NACA 0012, Direct LSQ, G0: camber -0.0258 % one way
+  round, +0.0258 % the other; a flat nose ∓4.97 %). The leading edge is
+  then where the curve between them crosses the line from the
+  trailing-edge midpoint through their middle, on a symmetric outline its
+  axis, and the radius the smallest of theirs.
 - Thickness and camber are measured along the chord line, as XFOIL
   measures them (`airfoil::thickness_and_camber`): the leading edge is the
   point farthest from the trailing-edge midpoint, the airfoil is moved,
   turned and scaled so the chord from there to that midpoint runs from
   (0, 0) to (1, 0), and the surfaces are split at that leading edge and
-  compared at equal x. Python moved and scaled it but did not turn it,
+  compared at equal x, each surface as seen from the trailing edge (a
+  stretch across the chord, as a flat nose, or back toward the leading
+  edge is hidden behind the rest; sorted by x it was mixed in by its
+  rounding). Python moved and scaled it but did not turn it,
   and took the smallest x as the leading edge, so the measures changed
   with the airfoil's angle: a NACA 2412 fit turned by 1° had a camber of
   -1.563 % at the leading edge, by -3° +5.694 % at 18.7 %. They are now

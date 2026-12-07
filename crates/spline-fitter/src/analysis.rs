@@ -448,6 +448,36 @@ mod tests {
         assert_eq!(r.fairness.unwrap().curvature_extrema, 9);
     }
 
+    /// A symmetric fit whose nose bulges out on both sides of its middle
+    /// has two leading-edge tops at the same distance; the chord runs
+    /// through their middle, so it reports no camber, whichever end the
+    /// points are listed from. The first-listed top was the leading edge:
+    /// -0.0258 % one way round, +0.0258 % the other.
+    #[test]
+    fn a_symmetric_fit_has_no_camber_either_way() {
+        let points: Vec<Vec2> = bspline_varpro::airfoil::Naca4::new("0012", true)
+            .unwrap()
+            .points(81)
+            .iter()
+            .map(|p| p.map(|v| (v * 1e6).round_ties_even() / 1e6))
+            .collect();
+        let config = SplineConfig { continuity: ContinuityMode::G0, ..Default::default() };
+        let options = OptimizationConfig { optimizer: crate::models::OptimizerType::DirectLsq, ..Default::default() };
+        let reversed: Vec<Vec2> = points.iter().rev().copied().collect();
+        let shapes: Vec<_> = [points, reversed]
+            .into_iter()
+            .map(|points| {
+                let airfoil = crate::geometry::AirfoilData::new(points, 2, "naca0012", "NACA 0012", 6).unwrap();
+                let fit = to_fit(run_optimization(&config, &options, &airfoil, &mut Unmonitored).unwrap(), 5);
+                fit_report(&airfoil.sections, &fit, Some(6), None).shape.unwrap()
+            })
+            .collect();
+        for s in &shapes {
+            assert!(s.max_camber.abs() < 1e-10, "{s:?}");
+            assert!((s.max_thickness - shapes[0].max_thickness).abs() < 1e-10, "{s:?}");
+        }
+    }
+
     /// A radius of 0 is a sharp leading edge, and the report says so; no
     /// radius, no row.
     #[test]

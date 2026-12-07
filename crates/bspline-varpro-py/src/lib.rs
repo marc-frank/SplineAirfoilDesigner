@@ -179,7 +179,10 @@ impl Fit {
     /// curve: on a junction or a knot where the tangent turns (a sharp
     /// nose, a vertex of a degree-1 curve) `leading_edge_radius` is 0, on
     /// one where the tangent goes on it is the smaller of the two sides'
-    /// radii.
+    /// radii. Where two tops are equally far from the trailing edge (a
+    /// symmetric nose that is flat or bulges on both sides of its middle),
+    /// both are the leading edge: the chord runs through their middle and
+    /// the radius is the smaller of theirs.
     #[pyo3(signature = (points = None))]
     fn measure<'py>(&self, py: Python<'py>, points: Option<Vec<[f64; 2]>>) -> PyResult<Bound<'py, PyDict>> {
         let curves = self.curves();
