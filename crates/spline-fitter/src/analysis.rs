@@ -1,6 +1,7 @@
 //! Measuring a fit: orthogonal deviation, fairness, junction continuity,
 //! leading-edge radius, thickness and camber.
 
+pub use bspline_varpro::airfoil::ToleranceSource;
 use bspline_varpro::airfoil::{default_tolerance as library_default_tolerance, leading_edge_radius, thickness_and_camber};
 use bspline_varpro::chain::{chain_data, largest_extent, shared_junctions};
 use bspline_varpro::diagnostics::{curvature_inflections, fairness, junctions, project};
@@ -426,6 +427,12 @@ pub fn foot_points(points: &[Vec2], curves: &[BSpline]) -> FootPoints {
 /// unknown) and the noise of the points.
 pub fn default_tolerance(coordinates: &[Vec2], precision: i32) -> f64 {
     library_default_tolerance(coordinates, (precision != 0).then_some(precision))
+}
+
+/// [`default_tolerance`] and which of its rules set it: the last decimal
+/// of the file, the noise of the points or the airfoil's size.
+pub fn default_tolerance_and_source(coordinates: &[Vec2], precision: i32) -> (f64, ToleranceSource) {
+    bspline_varpro::airfoil::default_tolerance_and_source(coordinates, (precision != 0).then_some(precision))
 }
 
 #[cfg(test)]
