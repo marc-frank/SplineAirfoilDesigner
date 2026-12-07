@@ -191,7 +191,11 @@ pub struct LeadingEdge {
 /// of a sharp nose, or a smooth top exactly there), the leading edge is the
 /// junction, whose point is the middle of the two curves' ends (one point
 /// where they meet); otherwise the top is on the side where the distance
-/// grows away from the junction.
+/// grows away from the junction. A top refined to within rounding of a
+/// junction (1e-12 of its curve's domain) is on the junction: where a
+/// smooth top lies exactly there, the derivative is zero at the junction,
+/// its sign is rounding, and the refinement lands a few units in the last
+/// place to one side or the other.
 pub fn leading_edge(curves: &[BSpline]) -> LeadingEdge {
     const SAMPLES: usize = 2001;
     let last = SAMPLES - 1;
@@ -281,13 +285,21 @@ pub fn leading_edge(curves: &[BSpline]) -> LeadingEdge {
     on_chain(curves, s, v)
 }
 
+/// Parameters closer than this fraction of a curve's domain are the same
+/// parameter: where the distance is level on a junction, rounding decides
+/// the sign of its derivative there and the top's refinement stops a few
+/// units in the last place beside the junction, on either side.
+const ROUNDING: f64 = 1e-12;
+
 /// The leading edge at parameter `v` of curve `s`, put on the junction
-/// when `v` is an end that another curve continues from.
+/// when `v` is, to within rounding, an end that another curve continues
+/// from.
 fn on_chain(curves: &[BSpline], s: usize, v: f64) -> LeadingEdge {
     let (lo, hi) = curves[s].domain();
-    let junction = if v >= hi && s + 1 < curves.len() {
+    let near = ROUNDING * (hi - lo);
+    let junction = if v >= hi - near && s + 1 < curves.len() {
         Some(s)
-    } else if v <= lo && s > 0 {
+    } else if v <= lo + near && s > 0 {
         Some(s - 1)
     } else {
         None
@@ -582,6 +594,39 @@ mod tests {
                 let le = leading_edge(&chain);
                 assert_eq!((le.junction, le.point), (Some(0), Vec2::zeros()));
                 assert_eq!(leading_edge_radius(&chain), 0.0);
+            }
+        }
+    }
+
+    /// The chain turned by `degrees`, scaled by `scale` and moved by `shift`.
+    fn placed(curves: &[BSpline], degrees: f64, scale: f64, shift: Vec2) -> Vec<BSpline> {
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        let at = |p: Vec2| Vec2::new(cos * p.x - sin * p.y, sin * p.x + cos * p.y) * scale + shift;
+        curves.iter().map(|c| BSpline { control_points: c.control_points.iter().map(|&p| at(p)).collect(), ..c.clone() }).collect()
+    }
+
+    /// A smooth top exactly on a G1 junction is on the junction however
+    /// the chain is placed: the derivative of the distance is zero there,
+    /// and rounding put the refined top an ulp or two to one side, where
+    /// the radius was that side's, the larger one (1/80), in 45 of 3600
+    /// placements one way round and 109 the other.
+    #[test]
+    fn a_top_within_rounding_of_a_junction_is_on_it() {
+        let g1 = [
+            bezier([(1.0, 0.1), (0.3, 0.12), (0.0, 0.05), (0.0, 0.0)]),
+            bezier([(0.0, 0.0), (0.0, -0.03), (0.3, -0.1), (1.0, -0.1)]),
+        ];
+        let (scale, shift) = (3.7, Vec2::new(0.3, -2.0));
+        // Every degree, and tenths where the old refinement missed.
+        let tenths = [575, 577, 579, 584, 602, 615, 644, 645];
+        for degrees in (0..360).map(f64::from).chain(tenths.map(|t| f64::from(t) / 10.0)) {
+            let chain = placed(&g1, degrees, scale, shift);
+            for chain in [chain.clone(), reversed(&chain)] {
+                let le = leading_edge(&chain);
+                assert_eq!(le.junction, Some(0), "{degrees}: {le:?}");
+                assert!((le.point - shift).norm() < 1e-14, "{degrees}: {le:?}");
+                let radius = leading_edge_radius(&chain) / scale;
+                assert!((radius - 0.0045).abs() < 1e-12, "{degrees}: {radius}");
             }
         }
     }

@@ -544,7 +544,11 @@ Python results), and differs on purpose where the behaviour was a defect:
   1.1005 the other; a symmetric wedge 1050). The leading edge is the zero
   of the distance's derivative, bisected, so the two directions find the
   same point to rounding (2e-9 apart before, Brent's method on the flat
-  top of the distance).
+  top of the distance). A top found within rounding of a junction (1e-12
+  of its curve's domain) is on the junction: where a smooth top lies
+  exactly on a G1 junction, rounding alone decides the side the bisection
+  lands on, and the radius was that side's in 45 of 3600 placements of a
+  G1 nose.
 - Thickness and camber are measured along the chord line, as XFOIL
   measures them (`airfoil::thickness_and_camber`): the leading edge is the
   point farthest from the trailing-edge midpoint, the airfoil is moved,
