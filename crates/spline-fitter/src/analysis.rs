@@ -2,7 +2,7 @@
 //! leading-edge radius, thickness and camber.
 
 use bspline_varpro::airfoil::{default_tolerance as library_default_tolerance, leading_edge_radius, thickness_and_camber};
-use bspline_varpro::chain::{chain_data, largest_extent};
+use bspline_varpro::chain::{chain_data, largest_extent, shared_junctions};
 use bspline_varpro::diagnostics::{curvature_inflections, fairness, junctions, project};
 use bspline_varpro::{interior_knots, BSpline};
 
@@ -16,7 +16,7 @@ pub struct FairnessReport {
     pub curvature_extrema: usize,
     /// Where the signed curvature changes sign along the chain
     /// ([`curvature_inflections`]); `None` where not counted (reports of
-    /// older files).
+    /// older files, until the window shows them).
     pub inflections: Option<usize>,
     pub roughness: f64,
     pub max_curvature_slope: f64,
@@ -49,11 +49,11 @@ pub struct ShapeReport {
 pub struct Report {
     pub max_deviation: f64,
     /// The point of [`Self::max_deviation`], the first of equal ones: its
-    /// index among the points measured, the chain of the sections with a
-    /// shared junction point once. Of sections cut from an outline that is
-    /// its index among the outline's points, which give its x and its side
-    /// ([`crate::geometry::side_of`]). `None` where not measured (reports
-    /// of older files) or where no deviation is a number.
+    /// index among the points of the outline the sections were cut from,
+    /// which give its x and its side ([`crate::geometry::side_of`]).
+    /// `None` where not measured (reports of older files, until the window
+    /// shows them: [`Self::measure_missing`]) or where no deviation is a
+    /// number.
     pub worst_point: Option<usize>,
     pub rms_deviation: f64,
     pub section_max_deviation: Vec<f64>,
@@ -90,10 +90,7 @@ pub fn fit_report_for(
 ) -> Report {
     let curves = fit.curves();
     let data = chain_data(sections);
-    let distances: Vec<Vec<f64>> = curves.iter().map(|c| project(&data, c).into_iter().map(|(_, d)| d).collect()).collect();
-    let nearest: Vec<usize> =
-        (0..data.len()).map(|i| (0..curves.len()).fold(0, |b, s| if distances[s][i] < distances[b][i] { s } else { b })).collect();
-    let deviation: Vec<f64> = (0..data.len()).map(|i| distances[nearest[i]][i]).collect();
+    let (nearest, deviation) = deviations(&data, &curves);
     let section_max_deviation =
         (0..curves.len()).map(|s| (0..data.len()).filter(|&i| nearest[i] == s).map(|i| deviation[i]).fold(0.0, f64::max)).collect();
     let degree = fit.degree;
@@ -120,7 +117,7 @@ pub fn fit_report_for(
     let max_deviation = deviation.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     let mut report = Report {
         max_deviation,
-        worst_point: deviation.iter().position(|&d| d == max_deviation),
+        worst_point: first_largest(&deviation).map(|i| outline_indices(sections)[i]),
         rms_deviation: (deviation.iter().map(|d| d * d).sum::<f64>() / deviation.len() as f64).sqrt(),
         section_max_deviation,
         control_points: 0,
@@ -136,6 +133,47 @@ pub fn fit_report_for(
     };
     report.echo(fit, precision, tolerance, tolerance_metric);
     report
+}
+
+/// The section nearest to every point and the point's orthogonal distance
+/// to it (the first section of equal distances).
+fn deviations(points: &[Vec2], curves: &[BSpline]) -> (Vec<usize>, Vec<f64>) {
+    let distances: Vec<Vec<f64>> = curves.iter().map(|c| project(points, c).into_iter().map(|(_, d)| d).collect()).collect();
+    let nearest: Vec<usize> =
+        (0..points.len()).map(|i| (0..curves.len()).fold(0, |b, s| if distances[s][i] < distances[b][i] { s } else { b })).collect();
+    let deviation = (0..points.len()).map(|i| distances[nearest[i]][i]).collect();
+    (nearest, deviation)
+}
+
+/// The index of the largest value, the first of equal ones; `None` when no
+/// value is a number.
+fn first_largest(values: &[f64]) -> Option<usize> {
+    let largest = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    values.iter().position(|&v| v == largest)
+}
+
+/// The index among the outline's points of every point of the chain of
+/// `sections` ([`chain_data`]), for sections cut from an outline: each
+/// section begins on the point the one before ends on. A junction point the
+/// chain has twice, as it does where the point is no number and so not
+/// found shared, is that one point both times.
+fn outline_indices(sections: &[Vec<Vec2>]) -> Vec<usize> {
+    let shared = shared_junctions(sections);
+    let mut indices = Vec::new();
+    let mut start = 0;
+    for (s, section) in sections.iter().enumerate() {
+        let skip = s > 0 && shared[s - 1];
+        indices.extend((usize::from(skip)..section.len()).map(|j| start + j));
+        start += section.len().saturating_sub(1);
+    }
+    indices
+}
+
+/// The point of `points` farthest from the curves fitted to them, the first
+/// of equal ones: the worst point of a report ([`Report::worst_point`]),
+/// measured on the outline itself. `None` when no distance is a number.
+pub fn worst_point(points: &[Vec2], curves: &[BSpline]) -> Option<usize> {
+    first_largest(&deviations(points, curves).1)
 }
 
 /// Thickness and camber of a fitted chain, or `None` if it is no airfoil.
@@ -168,6 +206,26 @@ impl Report {
         // A project file may give any decimals; of the least, the floor is
         // as infinite as 10 to the power of its negation, which overflows.
         self.precision_floor = precision.map(|p| 0.5 * 2f64.sqrt() * p.checked_neg().map_or(f64::INFINITY, |e| 10f64.powi(e)));
+    }
+
+    /// Measures what a report of an older file lacks, as the window does
+    /// when it shows the run: the shape, the worst point among `outline`
+    /// (the airfoil's points, which the run's sections cut) and the
+    /// inflections of a curve of degree 2 or more. A report whose fit has
+    /// no worst point because no deviation is a number (a diverged fit) is
+    /// measured again each time: for one run that is quick, and a flag for
+    /// it would be one more thing the model keeps and the file does not.
+    pub fn measure_missing(&mut self, outline: &[Vec2], curves: &[BSpline]) {
+        if !self.shape_measured {
+            self.shape = airfoil_shape(curves);
+            self.shape_measured = true;
+        }
+        if self.worst_point.is_none() {
+            self.worst_point = worst_point(outline, curves);
+        }
+        if let Some(f) = self.fairness.as_mut().filter(|f| f.inflections.is_none()) {
+            f.inflections = Some(curvature_inflections(curves).len());
+        }
     }
 
     /// The value its tolerance limits.
@@ -457,5 +515,72 @@ mod tests {
         let r = fit_report(&airfoil.sections, &fit, Some(6), None);
         assert_eq!(r.fairness.unwrap().inflections, Some(1));
         assert_eq!(bspline_varpro::diagnostics::curvature_inflections(&fit.curves())[0].0, 1, "on the lower section");
+    }
+
+    /// A NACA 0012 of 81 points and a fit of it.
+    fn naca0012_fit() -> (crate::geometry::AirfoilData, FitResult) {
+        let points: Vec<Vec2> = bspline_varpro::airfoil::Naca4::new("0012", true)
+            .unwrap()
+            .points(41)
+            .iter()
+            .map(|p| p.map(|v| (v * 1e6).round_ties_even() / 1e6))
+            .collect();
+        let airfoil = crate::geometry::AirfoilData::new(points, 2, "naca0012", "NACA 0012", 6).unwrap();
+        let config = SplineConfig { num_control_points: 8, ..Default::default() };
+        let fit = to_fit(run_optimization(&config, &OptimizationConfig::default(), &airfoil, &mut Unmonitored).unwrap(), config.degree);
+        (airfoil, fit)
+    }
+
+    /// A report of an older file, without the shape, the worst point and
+    /// the inflections, gets them as the fit's own report has them, measured
+    /// on the outline.
+    #[test]
+    fn a_report_of_an_older_file_gets_what_it_lacks() {
+        let (airfoil, fit) = naca0012_fit();
+        let full = fit_report(&airfoil.sections, &fit, Some(6), None);
+        assert!(full.worst_point.is_some() && full.fairness.as_ref().unwrap().inflections.is_some());
+        let mut old = full.clone();
+        old.worst_point = None;
+        old.fairness.as_mut().unwrap().inflections = None;
+        old.shape = None;
+        old.shape_measured = false;
+        old.measure_missing(&airfoil.coordinates, &fit.curves());
+        assert_eq!(old, full);
+        // What it has is kept.
+        let mut kept = full.clone();
+        kept.worst_point = Some(3);
+        kept.fairness.as_mut().unwrap().inflections = Some(7);
+        kept.measure_missing(&airfoil.coordinates, &fit.curves());
+        assert_eq!((kept.worst_point, kept.fairness.unwrap().inflections), (Some(3), Some(7)));
+    }
+
+    /// A diverged fit, its control points no numbers, has no worst point and
+    /// no inflections.
+    #[test]
+    fn a_diverged_fit_has_no_worst_point_and_no_inflections() {
+        let (airfoil, mut fit) = naca0012_fit();
+        for c in fit.section_control_points.iter_mut().flatten() {
+            *c = Vec2::repeat(f64::NAN);
+        }
+        let r = fit_report(&airfoil.sections, &fit, Some(6), None);
+        assert_eq!((r.worst_point, r.fairness.unwrap().inflections), (None, Some(0)));
+    }
+
+    /// The worst point is the outline's point also where a junction point is
+    /// no number, which the chain then has twice: after it every index
+    /// would be one too high, the last one past the outline.
+    #[test]
+    fn the_worst_point_is_the_outlines_point_past_a_junction_that_is_no_number() {
+        let (airfoil, fit) = naca0012_fit();
+        let mut points = airfoil.coordinates.clone();
+        let (n, nose) = (points.len(), airfoil.junction_indices[0]);
+        points[nose] = Vec2::repeat(f64::NAN);
+        points[n - 1].y -= 0.01;
+        let sections = vec![points[..=nose].to_vec(), points[nose..].to_vec()];
+        assert_eq!(chain_data(&sections).len(), n + 1, "the chain has the junction point twice");
+        let r = fit_report(&sections, &fit, Some(6), None);
+        assert_eq!(r.worst_point, Some(n - 1));
+        assert_eq!(crate::geometry::side_of(&airfoil.coordinates, n - 1), crate::geometry::Side::Lower);
+        assert_eq!(worst_point(&points, &fit.curves()), Some(n - 1));
     }
 }

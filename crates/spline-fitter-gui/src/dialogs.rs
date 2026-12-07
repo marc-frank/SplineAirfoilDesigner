@@ -1010,11 +1010,10 @@ impl App {
         }
         let curves = fit.curves();
         if let Some(report) = &mut fit.report {
-            // A report saved before the shape was measured gets it now.
-            if !report.shape_measured {
-                report.shape = spline_fitter::analysis::airfoil_shape(&curves);
-                report.shape_measured = true;
-            }
+            // A report saved before the shape, the worst point or the
+            // inflections were measured gets them now, on the airfoil's own
+            // points, whatever cut is on screen.
+            report.measure_missing(&airfoil.coordinates, &curves);
         } else {
             fit.report = Some(spline_fitter::analysis::fit_report(&airfoil.sections, fit, Some(airfoil.precision), None));
         }

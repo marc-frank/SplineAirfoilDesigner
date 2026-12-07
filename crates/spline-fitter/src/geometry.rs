@@ -28,11 +28,13 @@ pub enum Side {
 }
 
 /// The side point `index` of Selig-ordered `points` is on, by the rule that
-/// cuts an outline into its sides at the nose ([`split_into_sections`]):
-/// before the leading edge ([`find_leading_edge_index`]) the upper side,
-/// after it the lower.
+/// cuts an outline into its sides at the nose ([`split_into_sections`] of
+/// two sections): before the leading edge ([`find_leading_edge_index`]) the
+/// upper side, after it the lower. A leading edge at an end is moved in by
+/// one point, as that cut moves it, so that each side has two points.
 pub fn side_of(points: &[Vec2], index: usize) -> Side {
     let nose = find_leading_edge_index(points).unwrap_or(0);
+    let nose = if points.len() >= 3 { nose.clamp(1, points.len() - 2) } else { nose };
     match index.cmp(&nose) {
         std::cmp::Ordering::Less => Side::Upper,
         std::cmp::Ordering::Equal => Side::Nose,
@@ -628,5 +630,13 @@ pub(crate) mod tests {
         let blunt = cut_nose();
         let le = find_leading_edge_index(&blunt).unwrap();
         assert_eq!((side_of(&blunt, le - 1), side_of(&blunt, le), side_of(&blunt, le + 1)), (Side::Upper, Side::Nose, Side::Lower));
+        // An outline whose first point is the farthest from the trailing
+        // edge (the ends tie, and the first wins): the cut moves the nose
+        // in to the second point, and so does the side.
+        let d: Vec<Vec2> = [[0.0, 0.0], [0.5, 0.3], [0.8, 0.2], [0.6, -0.2], [1.0, 0.0]].iter().map(|p| Vec2::new(p[0], p[1])).collect();
+        assert_eq!(find_leading_edge_index(&d).unwrap(), 0);
+        let (sections, junctions) = split_into_sections(&d, 2).unwrap();
+        assert_eq!((junctions[0], sections[0].len()), (1, 2));
+        assert_eq!((side_of(&d, 0), side_of(&d, 1), side_of(&d, 2)), (Side::Upper, Side::Nose, Side::Lower));
     }
 }

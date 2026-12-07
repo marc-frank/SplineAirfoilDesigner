@@ -3756,6 +3756,36 @@ fn a_run_of_another_section_count_draws_on_its_own_sections() {
     assert_eq!(info.pairs.iter().find(|(label, _)| label == "Continuity").map(|(_, v)| v.as_str()), Some("G3"));
 }
 
+/// A run whose report has no worst point and no inflection count, as every
+/// run of a format 1 or 2 file, gets both when it is shown, as its fit
+/// measured them, also while the sidebar cuts the airfoil otherwise.
+#[test]
+fn a_shown_run_of_an_older_file_gets_its_worst_point_and_inflections() {
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 41, true);
+    h.run_steps(2);
+    h.state_mut().settings.control_points.value.set(10);
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    let run = h.state().projects.runs()[0].number;
+    let full = h.state().projects.runs()[0].result.report.clone().unwrap();
+    assert!(full.worst_point.is_some() && full.fairness.as_ref().unwrap().inflections.is_some());
+    {
+        let file = h.state_mut().projects.file.as_mut().unwrap();
+        let report = std::sync::Arc::make_mut(&mut file.runs[0]).result.report.as_mut().unwrap();
+        report.worst_point = None;
+        report.fairness.as_mut().unwrap().inflections = None;
+    }
+    h.state_mut().settings.sections.value.set(3);
+    h.run_steps(2);
+    h.state_mut().select_run(Row::Run(run));
+    h.run_steps(3);
+    assert!(h.state_mut().ensure_report_panel());
+    let shown = &h.state().report_panel.as_ref().unwrap().report;
+    assert_eq!((shown.worst_point, shown.fairness.as_ref().unwrap().inflections), (full.worst_point, full.fairness.unwrap().inflections));
+}
+
 /// Deleting the fit a search ended on keeps the search, which then shows
 /// its last fit; Restore gives it back the fit it ended on. Deleting every
 /// fit of a search takes the search along.

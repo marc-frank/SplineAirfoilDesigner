@@ -166,10 +166,12 @@ impl Fit {
         array(py, &diagnostics::distance_to_curves(&to_points(points), &self.curves()))
     }
 
-    /// Quality measures of the fit: curvature fairness, the junctions, the
+    /// Quality measures of the fit: curvature fairness and the inflections
+    /// (where the signed curvature changes sign), the junctions, the
     /// leading-edge radius, maximum thickness and camber (for an airfoil,
     /// in chords, at chord positions), and with `points` the maximum and RMS
-    /// deviation of those points.
+    /// deviation of those points and the index of the point of the maximum
+    /// (`worst_point`, the first of equal ones).
     #[pyo3(signature = (points = None))]
     fn measure<'py>(&self, py: Python<'py>, points: Option<Vec<[f64; 2]>>) -> PyResult<Bound<'py, PyDict>> {
         let curves = self.curves();
@@ -177,6 +179,7 @@ impl Fit {
         let fairness = diagnostics::fairness(&curves);
         out.set_item("max_curvature", fairness.max_curvature)?;
         out.set_item("curvature_extrema", fairness.curvature_extrema)?;
+        out.set_item("inflections", diagnostics::curvature_inflections(&curves).len())?;
         out.set_item("roughness", fairness.roughness)?;
         out.set_item("max_curvature_slope", fairness.max_curvature_slope)?;
         let junctions = PyList::empty(py);
@@ -202,7 +205,11 @@ impl Fit {
         if let Some(points) = points {
             let d = diagnostics::distance_to_curves(&to_points(points), &curves);
             if !d.is_empty() {
-                out.set_item("max_deviation", d.iter().cloned().fold(0.0, f64::max))?;
+                let max = d.iter().cloned().fold(0.0, f64::max);
+                out.set_item("max_deviation", max)?;
+                if let Some(worst) = d.iter().position(|&v| v == max) {
+                    out.set_item("worst_point", worst)?;
+                }
                 out.set_item("rms_deviation", (d.iter().map(|v| v * v).sum::<f64>() / d.len() as f64).sqrt())?;
             }
         }

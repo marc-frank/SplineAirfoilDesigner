@@ -170,14 +170,15 @@ pub fn curvature_inflections(curves: &[BSpline]) -> Vec<(usize, f64)> {
     // The last sample whose sign counted, and that sign.
     let mut last: Option<(usize, f64)> = None;
     for (i, &(_, _, k)) in samples.iter().enumerate() {
-        if k.abs() <= threshold {
+        // Also a curvature that is no number (a diverged curve) has no sign.
+        if k.is_nan() || k.abs() <= threshold {
             continue;
         }
         let sign = k.signum();
         if let Some((from, was)) = last {
             if sign != was {
                 // The first raw sign change between the two signed samples.
-                let j = (from..i).find(|&j| samples[j + 1].2.signum() != was).unwrap_or(i - 1);
+                let j = (from..i).find(|&j| samples[j + 1].2.signum() == -was).unwrap_or(i - 1);
                 let (sa, ua, _) = samples[j];
                 let (sb, ub, _) = samples[j + 1];
                 found.push(if sa == sb { (sa, bisect_zero(&curves[sa], ua, ub, was)) } else { (sb, ub) });
@@ -328,6 +329,11 @@ mod tests {
         // A plain arc-like bump bends one way only.
         let bump: Vec<Vec2> = (0..9).map(|i| { let x = i as f64 / 8.0; Vec2::new(x, 0.1 * (std::f64::consts::PI * x).sin()) }).collect();
         assert!(curvature_inflections(&[BSpline::uniform(5, bump).unwrap()]).is_empty());
+        // A curve whose control points are no numbers (a diverged fit) has
+        // no curvature with a sign: no inflections, beside a curve or alone.
+        let diverged = BSpline::uniform(5, vec![Vec2::repeat(f64::NAN); 9]).unwrap();
+        assert!(curvature_inflections(std::slice::from_ref(&diverged)).is_empty());
+        assert_eq!(curvature_inflections(&[s(1.0), diverged]).len(), 1);
     }
 
     /// The extrema found are the ones the fairness report counts, at the

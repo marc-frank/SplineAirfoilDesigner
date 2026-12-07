@@ -166,7 +166,8 @@ import bspline_varpro as bv
 name, points, decimals = bv.read_airfoil("naca2412.dat")
 fit = bv.fit_airfoil(points, decimals=decimals)   # as the app fits it
 print(fit)                       # control points, RMS error, max deviation
-report = fit.measure(points)     # deviation, curvature, junctions, LE radius,
+report = fit.measure(points)     # deviation and worst point, curvature and
+                                 # inflections, junctions, LE radius,
                                  # max thickness and camber
 fit.export("naca2412.step", scale=100.0, units="mm", merge=True)
 ```
@@ -452,7 +453,7 @@ Python results), and differs on purpose where the behaviour was a defect:
     index of that point among the airfoil's points (its x and its side, by
     the leading edge, follow from them), and how many inflections the
     curvature has. Reports of older files have neither: nothing is measured
-    again on import.
+    again on import, and the window measures them when the run is shown.
   - Left out where they are their default: open-uniform knots, the RMS
     error equal to the error, iteration numbers 1, 2, ..., a fit's settings
     equal to its search's, and what a report repeats of the fit (counts,
