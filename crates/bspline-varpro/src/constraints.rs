@@ -611,9 +611,11 @@ mod tests {
         }
     }
 
-    /// Listed from the other end, a parametric junction between sections
-    /// of different intervals asks the same of the same control points, and
-    /// one between sections of equal intervals equates the derivatives.
+    /// A parametric junction between sections of intervals `T_a`, `T_b`
+    /// asks `ρ^-r/2 C_a^(r)(1) = ρ^r/2 C_b^(r)(0)`, `ρ = T_a / T_b`, not
+    /// equal derivatives; listed from the other end it asks the same of the
+    /// same control points; between sections of equal intervals it equates
+    /// the derivatives.
     #[test]
     fn a_parametric_junction_has_no_direction() {
         let first: Vec<Vec2> = (0..10).map(|i| Vec2::new(1.0 - i as f64 / 9.0, 0.1 * (i as f64).sin())).collect();
@@ -624,10 +626,26 @@ mod tests {
         let control: Vec<f64> = (0..18).map(|i| ((i * i * 7 + 3) % 11) as f64 - 0.37 * i as f64).collect();
         let listed_back: Vec<f64> = control.iter().rev().copied().collect();
         let free = End { fixed: false };
+        // The row of order `r` with the end and start coefficients scaled.
+        let scaled = |r: usize, end_scale: f64, start_scale: f64| {
+            let (end, start) = end_derivative_coefficients(&knots[0], 5, r).unwrap();
+            let mut row = vec![0.0; 18];
+            end.iter().enumerate().for_each(|(k, c)| row[9 - r - 1 + k] += end_scale * c);
+            start.iter().enumerate().for_each(|(k, c)| row[9 + k] -= start_scale * c);
+            row
+        };
+        let rho = parameter_measure(&first, CENTRIPETAL) / parameter_measure(&second, CENTRIPETAL);
+        assert!((rho - 1.0).abs() > 0.3, "{rho}");
         for order in 1..=3 {
             let junction = vec![Junction::new(order, false, false).unwrap()];
             let forward = ChainConstraints::new(&[first.clone(), second.clone()], &knots, 5, junction.clone(), free, free, CENTRIPETAL).unwrap();
-            assert!((forward.ratio(0) - 1.0).abs() > 0.3, "{}", forward.ratio(0));
+            let rows = forward.build(&[]).c;
+            for r in 1..=order {
+                let (want, plain) = (scaled(r, rho.powf(-0.5 * r as f64), rho.powf(0.5 * r as f64)), scaled(r, 1.0, 1.0));
+                let biggest = plain.iter().fold(0.0f64, |m, v| m.max(v.abs()));
+                assert!(rows.row(r).iter().zip(&want).all(|(a, b)| (a - b).abs() < 1e-12 * biggest), "C{order} order {r}");
+                assert!(rows.row(r).iter().zip(&plain).any(|(a, b)| (a - b).abs() > 0.1 * biggest), "C{order} order {r}: equal derivatives");
+            }
             let reverse = ChainConstraints::new(&[backwards(&second), backwards(&first)], &knots, 5, junction.clone(), free, free, CENTRIPETAL).unwrap();
             let one = forward.build(&[]).c * DMatrix::from_column_slice(18, 1, &control);
             let other = reverse.build(&[]).c * DMatrix::from_column_slice(18, 1, &listed_back);
@@ -640,10 +658,7 @@ mod tests {
             let even = [line(0.0, 10, 0.1), line(0.9, 10, 0.1)];
             let rows = ChainConstraints::new(&even, &knots, 5, junction, free, free, CENTRIPETAL).unwrap().build(&[]).c;
             for r in 1..=order {
-                let (end, start) = end_derivative_coefficients(&knots[0], 5, r).unwrap();
-                let mut plain = vec![0.0; 18];
-                end.iter().enumerate().for_each(|(k, c)| plain[9 - r - 1 + k] += c);
-                start.iter().enumerate().for_each(|(k, c)| plain[9 + k] -= c);
+                let plain = scaled(r, 1.0, 1.0);
                 assert!(rows.row(r).iter().zip(&plain).all(|(a, b)| (a - b).abs() < 1e-12 * (1.0 + b.abs())), "C{order} order {r}");
             }
         }
