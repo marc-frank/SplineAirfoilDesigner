@@ -185,18 +185,21 @@ impl ProjectFile {
     }
 
     /// The number of a new run or fit. It is not given again, even when the
-    /// run is deleted, as the file keeps the counter.
-    pub fn take_run_number(&mut self) -> u32 {
+    /// run is deleted, as the file keeps the counter. A file may hold the
+    /// largest counter there is, which gives no number after it: then there
+    /// is none to give.
+    pub fn take_run_number(&mut self) -> Result<u32> {
         let number = self.next_run;
-        self.next_run += 1;
-        number
+        self.next_run = number.checked_add(1).ok_or_else(|| Error::new("The project has no number left to give a new run."))?;
+        Ok(number)
     }
 
-    /// The number of a new search, not given again.
-    pub fn take_search_number(&mut self) -> u32 {
+    /// The number of a new search, not given again; as for a run, there may
+    /// be none left.
+    pub fn take_search_number(&mut self) -> Result<u32> {
         let number = self.next_search;
-        self.next_search += 1;
-        number
+        self.next_search = number.checked_add(1).ok_or_else(|| Error::new("The project has no number left to give a new search."))?;
+        Ok(number)
     }
 
     /// The runs of an airfoil, the fits of its searches among them, by
@@ -421,10 +424,10 @@ pub(crate) mod tests {
     pub(crate) fn project() -> ProjectFile {
         let mut p = ProjectFile::default();
         let key = p.add_airfoil(naca0012());
-        let number = p.take_run_number();
+        let number = p.take_run_number().unwrap();
         p.runs.push(Arc::new(run(number, key)));
-        let mut s = search(p.take_search_number(), key);
-        let fit = fit_of(&s, p.take_run_number(), curve());
+        let mut s = search(p.take_search_number().unwrap(), key);
+        let fit = fit_of(&s, p.take_run_number().unwrap(), curve());
         s.ended_on = Some(fit.number);
         p.runs.push(Arc::new(fit));
         p.searches.push(Arc::new(s));
@@ -447,7 +450,16 @@ pub(crate) mod tests {
         assert!(p.airfoil(AirfoilKey(3)).is_none());
         // A deleted run's number is not given again.
         p.runs.pop();
-        assert_eq!(p.take_run_number(), 3);
+        assert_eq!(p.take_run_number().unwrap(), 3);
+        // The largest counter gives no number: the next would not be below
+        // it. The counter stays as it was.
+        let mut full = ProjectFile { next_run: u32::MAX, next_search: u32::MAX, ..project() };
+        assert_eq!(full.take_run_number().unwrap_err().0, "The project has no number left to give a new run.");
+        assert_eq!(full.take_search_number().unwrap_err().0, "The project has no number left to give a new search.");
+        assert_eq!((full.next_run, full.next_search), (u32::MAX, u32::MAX));
+        full.next_run = u32::MAX - 1;
+        assert_eq!(full.take_run_number().unwrap(), u32::MAX - 1);
+        assert!(full.take_run_number().is_err());
         assert_eq!(p.run(1).unwrap().number, 1);
         assert!(p.run(2).is_none());
         assert_eq!(p.search(1).unwrap().ended_on, Some(2));

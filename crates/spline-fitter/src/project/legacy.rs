@@ -769,8 +769,16 @@ pub(super) fn decode_airfoil(json: &Json, place: &str) -> Result<AirfoilData> {
 }
 
 pub(super) fn decode_spline_config(json: &Json, place: &str) -> Result<SplineConfig> {
+    decode_spline_config_said(json, place).map(|(config, _)| config)
+}
+
+/// Spline settings, and the continuity the file names where it is none of
+/// G0 to G3, which is read as G1: for the import to say so.
+fn decode_spline_config_said(json: &Json, place: &str) -> Result<(SplineConfig, Option<String>)> {
     let part = Part { json, place };
-    let continuity = ContinuityMode::parse_or_default(part.text("continuity")?);
+    let named = part.text("continuity")?;
+    let continuity = ContinuityMode::parse_or_default(named);
+    let unknown = (!ContinuityMode::ALL.iter().any(|m| m.name().eq_ignore_ascii_case(named))).then(|| named.to_string());
     let geometric = match part.optional("geometric_continuity") {
         Some(Json::Bool(b)) => *b,
         Some(_) => return Err(part.error("'geometric_continuity' is not true or false")),
@@ -785,7 +793,7 @@ pub(super) fn decode_spline_config(json: &Json, place: &str) -> Result<SplineCon
             .map(|s| part.text_of("junction_continuity", s).map(String::from))
             .collect::<Result<_>>()?,
     };
-    SplineConfig {
+    let config = SplineConfig {
         degree: part.count("degree")?,
         num_control_points: part.count("num_control_points")?,
         num_sections: part.count_or("num_sections", 2)?,
@@ -796,7 +804,8 @@ pub(super) fn decode_spline_config(json: &Json, place: &str) -> Result<SplineCon
         split_at_corners: part.bool_or("split_at_corners", false)?,
     }
     .validated()
-    .map_err(|e| part.error(e.0.trim_end_matches('.')))
+    .map_err(|e| part.error(e.0.trim_end_matches('.')))?;
+    Ok((config, unknown))
 }
 
 /// Settings of a run; also returns a warning for a retired or unknown optimizer.
@@ -960,10 +969,17 @@ fn start_where_it_grew_from(config: &mut SplineConfig, options: &OptimizationCon
     }
 }
 
-fn decode_run(json: &Json, place: &str, warnings: &mut Vec<String>) -> Result<(OptimizationRun, Option<bool>)> {
+/// A run, with what the fit settings say of it (`grow_control_points`) and
+/// the continuity it names that is none.
+type RunRead = (OptimizationRun, Option<bool>, Option<String>);
+
+/// A search, with what its settings say as a run's do.
+type SearchRead = (ToleranceSearch, Option<bool>, Option<String>);
+
+fn decode_run(json: &Json, place: &str, warnings: &mut Vec<String>) -> Result<RunRead> {
     let run = Part { json, place };
     let control_points = Part { json, place: &format!("{place} control points") }.sections("section_control_points")?;
-    let spline_config = decode_spline_config(run.field("spline_config")?, &format!("{place} spline settings"))?;
+    let (spline_config, unknown) = decode_spline_config_said(run.field("spline_config")?, &format!("{place} spline settings"))?;
     let (optimization_config, warning) = decode_optimization_config(run.field("optimization_config")?, &format!("{place} fit settings"))?;
     warnings.extend(warning);
     let grew = decode_grew(run.field("optimization_config")?, &format!("{place} fit settings"))?;
@@ -980,12 +996,12 @@ fn decode_run(json: &Json, place: &str, warnings: &mut Vec<String>) -> Result<(O
         loss_history,
         search: run.optional("search").map(|v| run.text_of("search", v).map(str::to_string)).transpose()?,
     };
-    Ok((run, grew))
+    Ok((run, grew, unknown))
 }
 
-fn decode_search(json: &Json, place: &str, warnings: &mut Vec<String>) -> Result<(ToleranceSearch, Option<bool>)> {
+fn decode_search(json: &Json, place: &str, warnings: &mut Vec<String>) -> Result<SearchRead> {
     let s = Part { json, place };
-    let spline_config = decode_spline_config(s.field("spline_config")?, &format!("{place} spline settings"))?;
+    let (spline_config, unknown) = decode_spline_config_said(s.field("spline_config")?, &format!("{place} spline settings"))?;
     let (optimization_config, warning) = decode_optimization_config(s.field("optimization_config")?, &format!("{place} fit settings"))?;
     warnings.extend(warning);
     if optimization_config.tolerance.is_none() {
@@ -1009,7 +1025,7 @@ fn decode_search(json: &Json, place: &str, warnings: &mut Vec<String>) -> Result
         elapsed_seconds: s.float_or("elapsed_seconds", 0.0)?,
         cancelled: s.bool_or("cancelled", false)?,
     };
-    Ok((search, grew))
+    Ok((search, grew, unknown))
 }
 
 /// A project read from a file, with warnings about retired settings.
@@ -1076,11 +1092,11 @@ impl<T> Items<T> {
     }
 }
 
-fn runs_of_list() -> Items<(OptimizationRun, Option<bool>)> {
+fn runs_of_list() -> Items<RunRead> {
     Items::new("Run", decode_run)
 }
 
-fn searches_of_list() -> Items<(ToleranceSearch, Option<bool>)> {
+fn searches_of_list() -> Items<SearchRead> {
     Items::new("Search", decode_search)
 }
 
@@ -1117,14 +1133,14 @@ enum At {
 }
 
 /// The index after the white space from `i` on.
-fn skip_space(bytes: &[u8], i: usize) -> usize {
+pub(super) fn skip_space(bytes: &[u8], i: usize) -> usize {
     i + bytes[i.min(bytes.len())..].iter().take_while(|b| matches!(b, b' ' | b'\t' | b'\n' | b'\r')).count()
 }
 
 /// The end of the JSON value that begins at `start`: of a string, of an
 /// object or list (its matching bracket) or of a number or word. None when
 /// the text ends before it. What the value holds is not looked at.
-fn value_end(bytes: &[u8], start: usize) -> Option<usize> {
+pub(super) fn value_end(bytes: &[u8], start: usize) -> Option<usize> {
     // From the opening quote to after the closing one.
     let string_end = |mut i: usize| -> Option<usize> {
         i += 1;
@@ -1180,14 +1196,22 @@ pub struct ProjectReader {
     /// The members read whole: all but the lists of runs, searches and
     /// airfoils.
     members: Vec<(String, Json)>,
-    runs: Option<Items<(OptimizationRun, Option<bool>)>>,
-    searches: Option<Items<(ToleranceSearch, Option<bool>)>>,
+    runs: Option<Items<RunRead>>,
+    searches: Option<Items<SearchRead>>,
     airfoils: Option<Items<ProjectAirfoil>>,
     /// The text is not what the steps take it for.
     whole: bool,
     check: Option<fn(&AirfoilData) -> Result<()>>,
     /// The first airfoil's error from `check`.
     unfit: Option<Error>,
+    /// Sent here by the dispatch of format 3 ([`super::v3::open`]), which
+    /// reads a file that begins with a format_version of major 3 itself:
+    /// one of major 3 found here did not come first.
+    dispatched: bool,
+    /// Read for the import into the project of format 3
+    /// ([`super::import`]), which keeps the settings as they were set and
+    /// repairs the links between runs and searches itself, saying so.
+    importing: bool,
 }
 
 impl ProjectReader {
@@ -1203,7 +1227,28 @@ impl ProjectReader {
             whole: false,
             check: None,
             unfit: None,
+            dispatched: false,
+            importing: false,
         }
+    }
+
+    /// The reader of a file the dispatch of format 3 sent here, as not of
+    /// that format.
+    pub(super) fn dispatched(mut self) -> Self {
+        self.dispatched = true;
+        self
+    }
+
+    /// The reader of a file to be imported into the project of format 3:
+    /// its runs keep the continuity that was set, not the one fitted (which
+    /// format 3 derives from each run's cut), and the searches no run names
+    /// and the runs naming a search the file does not hold are left as the
+    /// file has them, for the import to leave out and to unlink with a
+    /// warning. A continuity of no known name, read as G1 as always, is
+    /// said in a warning.
+    pub(super) fn importing(mut self) -> Self {
+        self.importing = true;
+        self
     }
 
     /// Also checks every airfoil of the project, as it is read: the first
@@ -1339,7 +1384,7 @@ impl ProjectReader {
     /// The project of the text read. Errors name the part that is wrong.
     pub fn finish(mut self) -> Result<LoadedProject> {
         while self.advance() {}
-        let ProjectReader { text, members, runs, searches, airfoils, whole, check, unfit, .. } = self;
+        let ProjectReader { text, members, runs, searches, airfoils, whole, check, unfit, dispatched, importing, .. } = self;
         // The lists were read in steps, or are in the text read whole.
         let (json, runs, searches, airfoils, unfit) = if whole {
             let json = Json::parse(&text).map_err(|e| Error::new(format!("The file is not a project file: {e}.")))?;
@@ -1364,6 +1409,9 @@ impl ProjectReader {
             .and_then(|m| m.trim().parse().ok())
             .ok_or_else(|| Error::new(format!("Project file version {} is not valid.", bspline_varpro::numfmt::quoted(&version))))?;
         if major > 2 {
+            if major == 3 && dispatched {
+                bail!("A project of format 3 must begin with its format_version.");
+            }
             bail!("Project file version {version} is not supported. Please update the application.");
         }
         let minor: u32 = version.split('.').nth(1).and_then(|m| m.trim().parse().ok()).unwrap_or(0);
@@ -1374,15 +1422,25 @@ impl ProjectReader {
             (None, Some(v)) => Some(runs_of_list().all(root.list_of("optimization_runs", v)?)),
             (None, None) => None,
         };
+        let mut unknown: Vec<(usize, String)> = vec![];
         let mut runs: Vec<OptimizationRun> = runs
             .map_or(Ok(vec![]), |r| r.done(&mut warnings))?
             .into_iter()
-            .map(|(mut run, grew)| {
+            .enumerate()
+            .map(|(i, (mut run, grew, named))| {
                 start_where_it_grew_from(&mut run.spline_config, &run.optimization_config, grew, major);
+                unknown.extend(named.map(|n| (i, n)));
                 run
             })
             .collect();
         number_runs(&mut runs, 0);
+        // A continuity that is none was always read as G1; the import says
+        // so, by the number the file gives the run.
+        if importing {
+            for (i, named) in unknown.drain(..) {
+                warnings.push(format!("Run {}: continuity '{named}' is unknown; it is now G1.", runs[i].number));
+            }
+        }
         if major == 1 && minor < 1 {
             for run in runs.iter_mut().filter(|r| r.optimization_config.tolerance.is_some()) {
                 run.optimization_config.smoothing_weight = OLD_TOLERANCE_SMOOTHING;
@@ -1405,18 +1463,20 @@ impl ProjectReader {
         let mut searches: Vec<ToleranceSearch> = searches
             .map_or(Ok(vec![]), |s| s.done(&mut warnings))?
             .into_iter()
-            .map(|(mut search, grew)| {
+            .enumerate()
+            .map(|(k, (mut search, grew, named))| {
                 start_where_it_grew_from(&mut search.spline_config, &search.optimization_config, grew, major);
+                unknown.extend(named.map(|n| (k, n)));
                 search
             })
             .collect();
         // A search keeps only runs it names; a run naming no search is a run
-        // of its own.
-        {
+        // of its own. (The import does both itself, and says so.)
+        if !importing {
             let named: HashSet<&str> = runs.iter().filter_map(|r| r.search.as_deref()).collect();
             searches.retain(|s| named.contains(s.search_id.as_str()));
         }
-        {
+        if !importing {
             let kept: HashSet<&str> = searches.iter().map(|s| s.search_id.as_str()).collect();
             for run in &mut runs {
                 if run.search.as_deref().is_some_and(|id| !kept.contains(id)) {
@@ -1425,6 +1485,11 @@ impl ProjectReader {
             }
         }
         number_searches(&mut searches);
+        if importing {
+            for (k, named) in unknown {
+                warnings.push(format!("Search {}: continuity '{named}' is unknown; it is now G1.", searches[k].number));
+            }
+        }
         let airfoils = if major < 2 {
             // Format 1: one airfoil, which every run and search fitted.
             let id = new_id();
@@ -1452,8 +1517,12 @@ impl ProjectReader {
                     fitted.entry(search).or_insert(run.airfoil.as_str());
                 }
             }
+            // (One without runs, which only the import keeps, keeps the
+            // airfoil it names.)
             for s in &mut searches {
-                s.airfoil = fitted.get(s.search_id.as_str()).expect("a search kept has a run").to_string();
+                if let Some(airfoil) = fitted.get(s.search_id.as_str()) {
+                    s.airfoil = airfoil.to_string();
+                }
             }
             airfoils
         };
@@ -1467,7 +1536,9 @@ impl ProjectReader {
             }
         }
         let mut project = ProjectFile { metadata, airfoils, runs, searches };
-        project.save_continuity_as_fitted();
+        if !importing {
+            project.save_continuity_as_fitted();
+        }
         Ok(LoadedProject { project, warnings })
     }
 }

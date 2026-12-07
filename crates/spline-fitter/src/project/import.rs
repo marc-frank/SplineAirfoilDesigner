@@ -9,7 +9,8 @@
 //! the way: a number that appeared twice, a run naming a search the file
 //! does not hold, a search no run names, a fit of another airfoil or cut
 //! than its search's, a search that ended on a fit it does not hold, and a
-//! cut the file does not tell.
+//! cut the file does not tell. (A continuity of no known name, read as G1,
+//! is said by the reader of before, which knows the name.)
 //!
 //! A run gets the cut it was fitted on by format 2's own rule, applied
 //! once: the cut its airfoil kept, where that was cut for the run's
@@ -288,12 +289,14 @@ impl Conversion {
         }
 
         // The file holds a fit with its search, and so on its search's
-        // airfoil: a fit of another airfoil is a run of its own.
+        // airfoil: a fit of another airfoil is a run of its own. Its report
+        // then tells the tolerance of its own settings, which have none, as
+        // a run's report does; the warning says that it lost its search's.
         for (i, k) in search_of.iter_mut().enumerate() {
             if let Some(s) = *k {
                 if search_airfoil[s] != Some(run_airfoil[i]) {
                     let (run, search) = (run_numbers[i], search_numbers[s]);
-                    warnings.push(format!("Run {run} was a fit of search {search} on another airfoil; it is now a run of its own."));
+                    warnings.push(format!("Run {run} was a fit of search {search} on another airfoil; it is now a run of its own, without its search's tolerance."));
                     *k = None;
                 }
             }
@@ -414,9 +417,10 @@ impl Conversion {
             for ((n, fit), (cut, path)) in fits.into_iter().zip(found) {
                 self.found(n, &cut, path);
                 // The file holds a fit with its search, and so on its
-                // search's cut: a fit of another cut is a run of its own.
+                // search's cut: a fit of another cut is a run of its own,
+                // as one of another airfoil is.
                 if cut != search.cut {
-                    self.warnings.push(format!("Run {n} was a fit of search {number} on another cut; it is now a run of its own."));
+                    self.warnings.push(format!("Run {n} was a fit of search {number} on another cut; it is now a run of its own, without its search's tolerance."));
                     self.project.runs.push(Arc::new(own_run(fit, n, key, cut, data.precision)));
                     continue;
                 }

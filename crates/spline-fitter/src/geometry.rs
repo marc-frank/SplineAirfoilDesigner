@@ -230,7 +230,9 @@ impl Cut {
             bail!("it has {} junctions but {} seams", self.junction_indices.len(), self.seams.len());
         }
         for (k, &j) in self.junction_indices.iter().enumerate() {
-            if j == 0 || j + 1 >= points {
+            // Not j + 1 >= points: a file may give the largest index, which
+            // has no successor where usize is 32 bits (the browser).
+            if j == 0 || j >= points.saturating_sub(1) {
                 bail!("junction {} is at point {j}, not inside an outline of {points} points", k + 1);
             }
             if k > 0 && j <= self.junction_indices[k - 1] {

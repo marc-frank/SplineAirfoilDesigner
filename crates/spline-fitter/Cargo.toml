@@ -10,6 +10,8 @@ rust-version.workspace = true
 bspline-varpro = { path = "../bspline-varpro" }
 nalgebra.workspace = true
 serde_json.workspace = true
+# Project files of format 3 are decoded and written through typed records.
+serde = { version = "1", features = ["derive"] }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 uuid = { version = "1", features = ["v4"] }
 regex = "1"

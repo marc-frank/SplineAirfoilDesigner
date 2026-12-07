@@ -6,10 +6,10 @@
 //! [`open`] sends a file to the reader of its format by its first member.
 //! [`ProjectReader`] reads format 3 a unit at a time: a member of the head,
 //! a member of an airfoil's head, a run, or a search with its fits. A unit
-//! is found with the scanner of `legacy` (which looks at brackets and
-//! strings only, so where the lines break does not matter) and decoded once
-//! from its own slice into typed records. The reader checks each unit as
-//! it comes and stops at the first error; it never repairs anything.
+//! is found with a scanner that looks at brackets and strings only, so
+//! where the lines break does not matter, and decoded once from its own
+//! slice into typed records. The reader checks each unit as it comes and
+//! stops at the first error; it never repairs anything.
 //! [`ProjectWriter`] writes a project a unit at a time to a [`Sink`],
 //! checking each unit with the reader's own checks first, so that it never
 //! writes a file the reader would refuse.
@@ -22,12 +22,13 @@ use std::marker::PhantomData;
 use std::sync::Arc;
 
 use bspline_varpro::KnotPlacement;
-use serde::de::{self, DeserializeOwned, Deserializer, IgnoredAny, MapAccess, SeqAccess, Unexpected, Visitor};
+use serde::de::{self, DeserializeOwned, Deserializer, MapAccess, SeqAccess, Unexpected, Visitor};
 use serde::ser::{SerializeSeq, Serializer};
 use serde::{Deserialize, Serialize};
 use serde_json::error::Category;
 
-use super::legacy::{self, skip_space, value_end};
+use super::import::Import;
+use super::legacy::{skip_space, value_end};
 use super::model::{AirfoilKey, LoadedProject, ProjectAirfoil, ProjectFile, Run, Search, SearchOutcomeStored};
 use super::{now_iso, platform};
 use crate::analysis::{FairnessReport, JunctionReport, Report, ShapeReport};
@@ -49,13 +50,43 @@ const CHUNK: usize = 1 << 20;
 // ---------------------------------------------------------------------------
 // Opening
 
-/// A project file opened to be read in steps, by the reader of its format.
+/// A project file opened to be read in steps into the project of
+/// [`super::model`], by the reader of its format. Reading it is
+/// [`Self::advance`] until that says it is done, then [`Self::finish`];
+/// dropping it gives the reading up.
 pub enum Opened {
-    /// Format 3, read into the project of [`super::model`].
+    /// Format 3.
     Format3(ProjectReader),
-    /// Formats 1 and 2, read by the reader of release 0.2 into the project
-    /// it keeps.
-    Older(legacy::ProjectReader),
+    /// Formats 1 and 2, read by the reader of release 0.2 and imported.
+    Older(Import),
+}
+
+impl Opened {
+    /// The share of the reading that is done, 0 to 1.
+    pub fn progress(&self) -> f32 {
+        match self {
+            Opened::Format3(reader) => reader.progress(),
+            Opened::Older(import) => import.progress(),
+        }
+    }
+
+    /// Reads on by one step; false when the file is read, or an error was
+    /// found.
+    pub fn advance(&mut self) -> bool {
+        match self {
+            Opened::Format3(reader) => reader.advance(),
+            Opened::Older(import) => import.advance(),
+        }
+    }
+
+    /// The project of the file, with what an import changed on the way.
+    /// Errors name the place that is wrong.
+    pub fn finish(self) -> Result<LoadedProject> {
+        match self {
+            Opened::Format3(reader) => reader.finish(),
+            Opened::Older(import) => import.finish(),
+        }
+    }
 }
 
 /// Opens the bytes of a project file. A byte order mark is skipped and
@@ -63,18 +94,19 @@ pub enum Opened {
 /// file whose first member is a format_version of major 3 goes to
 /// [`ProjectReader`]; any other to the reader of formats 1 and 2, which
 /// takes its members in any order and a file without a version for one of
-/// 1.0.0. A version above 3, or one that does not parse, is refused here.
+/// 1.0.0, and then to the [`Import`]. A version above 3, or one that does
+/// not parse, is refused here.
 pub fn open(mut bytes: Vec<u8>) -> Result<Opened> {
     if bytes.starts_with(BOM) {
         bytes.drain(..BOM.len());
     }
     let text = String::from_utf8(bytes).map_err(|e| Error::new(format!("The file is not a project file: {}.", e.utf8_error())))?;
     let Some((start, end)) = first_version(text.as_bytes()) else {
-        return Ok(Opened::Older(legacy::ProjectReader::new(text).dispatched()));
+        return Ok(Opened::Older(Import::new(text)));
     };
     // A value that is not JSON is the older reader's to say.
     let Ok(value) = serde_json::from_slice::<serde_json::Value>(&text.as_bytes()[start..end]) else {
-        return Ok(Opened::Older(legacy::ProjectReader::new(text).dispatched()));
+        return Ok(Opened::Older(Import::new(text)));
     };
     // As the older reader takes a version that is not a text.
     let version = match &value {
@@ -86,7 +118,7 @@ pub fn open(mut bytes: Vec<u8>) -> Result<Opened> {
         None => bail!("Project file version {} is not valid.", bspline_varpro::numfmt::quoted(&version)),
         Some(major) if major > 3 => bail!("Project file version {version} is not supported. Please update the application."),
         Some(3) => Ok(Opened::Format3(ProjectReader::new(text.into_bytes(), start, end))),
-        Some(_) => Ok(Opened::Older(legacy::ProjectReader::new(text).dispatched())),
+        Some(_) => Ok(Opened::Older(Import::new(text))),
     }
 }
 
@@ -111,7 +143,9 @@ fn first_version(bytes: &[u8]) -> Option<(usize, usize)> {
 
 /// A float of the file: any JSON number, or one of the strings "NaN",
 /// "Infinity" and "-Infinity", which is how a non-finite float is written
-/// (JSON has no other way, and null would lose which one it was).
+/// (JSON has no other way, and null would lose which one it was). Every
+/// NaN is written "NaN" and read as `f64::NAN`: its sign and payload are
+/// not kept, so that the file says only what JSON's numbers could.
 #[derive(Debug, Clone, Copy)]
 struct F64(f64);
 
@@ -373,7 +407,8 @@ fn leave() {
 }
 
 /// A record of the file: an object with these keys, in any order. A key
-/// not among them is skipped, as a later minor version may add it; a key
+/// not among them is skipped, as a later minor version may add it, though
+/// its value is read as closely as a known one's ([`Scanned`]); a key
 /// named twice is an error, whether known or not. `required` must be
 /// there; `optional` may be left out (absent is None); `nullable` must be
 /// there and may be null (None); `optional_nullable` may be left out
@@ -413,7 +448,7 @@ macro_rules! record {
                                     if others.contains(&key) {
                                         return Err(de::Error::custom(format_args!("duplicate field `{}`", key.0)));
                                     }
-                                    map.next_value::<IgnoredAny>()?;
+                                    map.next_value::<Scanned>()?;
                                     others.push(key);
                                 }
                             }
@@ -716,15 +751,35 @@ fn check_cut(cut: &Cut, points: usize, config: &SplineConfig) -> Said {
     cut.check(points, config).map_err(|e| e.0)
 }
 
-/// The sections a curve has: one more than its cut's junctions, else as
-/// many as its settings say.
-fn sections_of(cut: Option<&Cut>, config: &SplineConfig) -> usize {
-    cut.map_or(config.num_sections, |c| c.junction_indices.len() + 1)
+/// The error of a cut without a layout whose junctions are not those of
+/// the layout of `sections` sections.
+fn not_of_the_layout(junctions: usize, sections: usize) -> String {
+    format!("it has {junctions} junction(s) and no layout, but {sections} sections have {}", sections - 1)
 }
 
-/// A curve of `sections` sections, of the degree of its settings where they
-/// are its own, each section a curve of its knots.
-fn check_curve(result: &FitResult, settings_degree: Option<usize>, sections: usize, cut: bool) -> Said {
+/// The cut of a fit with settings of its own, which is its search's: held
+/// to the fit's settings as a run's cut is to the run's. Where the search
+/// writes its cut without a layout (it has the junctions of the layout of
+/// `search_sections` sections), the fit's settings have as many sections.
+fn check_fit_cut(cut: &Cut, points: usize, config: &SplineConfig, search_sections: usize) -> Said {
+    if of_now(cut, search_sections) && cut.seams.len() + 1 != config.num_sections {
+        return Err(not_of_the_layout(cut.seams.len(), config.num_sections));
+    }
+    check_cut(cut, points, config)
+}
+
+/// The sections a curve on a cut has: one more than its junctions. A curve
+/// whose cut is not known (only an import makes one) has as many as it
+/// has: the import keeps it as the older file held it, whatever its
+/// settings would cut now.
+fn sections_of(cut: Option<&Cut>) -> Option<usize> {
+    cut.map(|c| c.junction_indices.len() + 1)
+}
+
+/// A curve of the degree of its settings where they are its own, of the
+/// `sections` its cut makes where it has one, and each section a curve of
+/// its knots.
+fn check_curve(result: &FitResult, settings_degree: Option<usize>, sections: Option<usize>) -> Said {
     if result.degree < 1 {
         return Err(format!("'degree' must be at least 1, got {}", result.degree));
     }
@@ -732,9 +787,8 @@ fn check_curve(result: &FitResult, settings_degree: Option<usize>, sections: usi
         return Err(format!("it is of degree {}, but its settings are of degree {degree}", result.degree));
     }
     let has = result.section_control_points.len();
-    if has != sections {
-        let by = if cut { "its cut makes" } else { "its settings have" };
-        return Err(format!("it has {has} section(s), but {by} {sections}"));
+    if let Some(sections) = sections.filter(|&n| n != has) {
+        return Err(format!("it has {has} section(s), but its cut makes {sections}"));
     }
     result.check().map_err(|e| e.0)
 }
@@ -917,8 +971,10 @@ fn fit_number(search: &[u8], nth: usize) -> Option<u32> {
 }
 
 /// Any value, read and dropped. Its numbers and strings are parsed as a
-/// record's are, where [`IgnoredAny`] only steps over them, so that a
-/// number too large for a float is refused here as it is in a record.
+/// record's are, where serde's `IgnoredAny` only steps over them, so that a
+/// number too large for a float, or a lone half of a surrogate pair, is
+/// refused in a value the reader skips as it is in one it keeps, and in
+/// the whole text.
 struct Scanned;
 
 impl<'de> Deserialize<'de> for Scanned {
@@ -1017,9 +1073,8 @@ fn cut_of(c: CutDto, config: &SplineConfig, points: usize) -> Said<Cut> {
         }
         // Without a layout, the junctions are those of the layout, in order.
         None => {
-            let sections = config.num_sections;
-            if junctions.len() + 1 != sections {
-                return Err(format!("it has {} junction(s) and no layout, but {sections} sections have {}", junctions.len(), sections - 1));
+            if junctions.len() + 1 != config.num_sections {
+                return Err(not_of_the_layout(junctions.len(), config.num_sections));
             }
             (0..junctions.len()).map(Some).collect()
         }
@@ -1143,7 +1198,6 @@ fn report_of(r: ReportDto, result: &FitResult, precision: i32, options: &Optimiz
         shape_measured,
     };
     report.echo(result, Some(precision), options.tolerance, options.tolerance_metric);
-    check_report(&report, sections)?;
     Ok(report)
 }
 
@@ -1154,9 +1208,8 @@ fn run_of(dto: RunDto, airfoil: &ProjectAirfoil, numbers: &mut Numbers) -> Check
     let (spline_config, optimization_config) = settings_of(dto.settings).map_err(Wrong::of("settings"))?;
     let points = airfoil.outline.coordinates.len();
     let cut = dto.cut.map(|c| cut_of(c, &spline_config, points)).transpose().map_err(Wrong::of("cut"))?;
-    let sections = sections_of(cut.as_ref(), &spline_config);
     let mut result = result_of(dto.curve, dto.outcome);
-    check_curve(&result, Some(spline_config.degree), sections, cut.is_some()).map_err(Wrong::of("curve"))?;
+    check_curve(&result, Some(spline_config.degree), sections_of(cut.as_ref())).map_err(Wrong::of("curve"))?;
     let loss_history = dto.history.map(history_of).transpose().map_err(Wrong::of("history"))?.unwrap_or_default();
     result.report =
         dto.report.map(|r| report_of(r, &result, airfoil.outline.precision, &optimization_config)).transpose().map_err(Wrong::of("report"))?;
@@ -1173,16 +1226,20 @@ fn run_of(dto: RunDto, airfoil: &ProjectAirfoil, numbers: &mut Numbers) -> Check
     })
 }
 
-/// A fit of the file of `search`, checked: with the search's cut, of its
-/// section count, and with the settings the search gives it where it has
-/// none of its own.
+/// A fit of the file of `search`, checked: with the search's cut, which
+/// settings of its own must suit as a run's settings suit its cut, of the
+/// cut's section count, and with the settings the search gives it where it
+/// has none of its own.
 fn fit_of(dto: FitDto, search: &Search, airfoil: &ProjectAirfoil, numbers: &mut Numbers) -> Checked<Run> {
     let number = dto.number.0;
     numbers.run(number)?;
     let own = dto.settings.map(settings_of).transpose().map_err(Wrong::of("settings"))?;
+    if let (Some((config, _)), Some(cut)) = (&own, &search.cut) {
+        let points = airfoil.outline.coordinates.len();
+        check_fit_cut(cut, points, config, search.spline_config.num_sections).map_err(Wrong::of("cut"))?;
+    }
     let mut result = result_of(dto.curve, dto.outcome);
-    let sections = sections_of(search.cut.as_ref(), &search.spline_config);
-    check_curve(&result, own.as_ref().map(|s| s.0.degree), sections, search.cut.is_some()).map_err(Wrong::of("curve"))?;
+    check_curve(&result, own.as_ref().map(|s| s.0.degree), sections_of(search.cut.as_ref())).map_err(Wrong::of("curve"))?;
     let (spline_config, optimization_config) = own.unwrap_or_else(|| search.derived_fit_settings(&result));
     let loss_history = dto.history.map(history_of).transpose().map_err(Wrong::of("history"))?.unwrap_or_default();
     // Measured with its search's tolerance, as a search measures its fits.
@@ -1255,6 +1312,42 @@ fn check_ended_on<'a>(search: &Search, mut fits: impl Iterator<Item = &'a Run>) 
     }
 }
 
+/// How many lists and objects may be open at once in a file, counting the
+/// file's own: serde_json refuses the 128th. The reader decodes each unit
+/// from its own slice, where serde counts from 0 again, so it holds a unit
+/// to what the lists and objects around it leave.
+const DEEPEST: usize = 127;
+
+/// The end of the JSON value that begins at `start`, as [`value_end`] finds
+/// it, and how many lists and objects are open at once in it at most (0 for
+/// a string, a number or a word).
+fn scan(bytes: &[u8], start: usize) -> Option<(usize, usize)> {
+    if !matches!(bytes.get(start), Some(b'{' | b'[')) {
+        return value_end(bytes, start).map(|end| (end, 0));
+    }
+    let (mut i, mut depth, mut deepest) = (start, 0usize, 0usize);
+    loop {
+        match *bytes.get(i)? {
+            b'"' => {
+                i = value_end(bytes, i)?;
+                continue;
+            }
+            b'{' | b'[' => {
+                depth += 1;
+                deepest = deepest.max(depth);
+            }
+            b'}' | b']' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some((i + 1, deepest));
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+}
+
 /// Where a [`ProjectReader`] is in its text.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum At {
@@ -1311,8 +1404,11 @@ impl AirfoilRead {
 /// how far the reading is and can give it up. A step ([`Self::advance`])
 /// reads one unit: a member of the head, a member of an airfoil's head, a
 /// run, or a search with its fits. Each unit is checked as it is read, and
-/// the first error, in the order of the file, is the reading's. A syntax
-/// error is serde's for the whole text, with its line and column there.
+/// the first error, in the order of the file, is the reading's. Within a
+/// unit, which is decoded whole before it is checked, a value of the wrong
+/// type comes first wherever it is; then the checks of its number,
+/// settings, cut, curve, history and report, in that order. A syntax error
+/// is serde's for the whole text, with its line and column there.
 pub struct ProjectReader {
     text: Vec<u8>,
     pos: usize,
@@ -1428,31 +1524,66 @@ impl ProjectReader {
             // unless it runs out of the slice: an escape \uXXXX reads four
             // bytes, past a quote the scan took for the end. A number or
             // word ends at the first delimiter, which need not be where
-            // serde would stop. In both, the whole text says.
-            Category::Syntax if matches!(slice.first(), Some(b'{' | b'[' | b'"')) => Failure::Syntax(self.not_json_at(start, &e)),
+            // serde would stop. In both, serde says it as of the whole text
+            // ([`Self::not_json`]).
+            Category::Syntax if matches!(slice.first(), Some(b'{' | b'[' | b'"')) => Failure::Syntax(self.not_json_at(start, 0, &e)),
             _ => Failure::Syntax(self.not_json()),
         })
     }
 
-    /// The error serde found in the value that begins at `start`, with its
-    /// line and column in the whole text.
-    fn not_json_at(&self, start: usize, e: &serde_json::Error) -> Error {
+    /// The error serde found in a text that holds the text from `start` on
+    /// after `skip` bytes of its own (on its first line), with its line and
+    /// column in the whole text.
+    fn not_json_at(&self, start: usize, skip: usize, e: &serde_json::Error) -> Error {
         let before = &self.text[..start];
         let lines = before.iter().filter(|&&b| b == b'\n').count();
         let line_start = before.iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
         let (line, column) = match e.line() {
-            0 | 1 => (lines + 1, start - line_start + e.column()),
+            0 | 1 => (lines + 1, (start - line_start + e.column()).saturating_sub(skip)),
             line => (lines + line, e.column()),
         };
         Error::new(format!("The file is not a project file: {} at line {line} column {column}.", problem(e)))
     }
 
-    /// The error of a text that is not what the steps take it for there:
-    /// serde's of the whole text, the first place it is not JSON.
+    /// The error of a text that is not what the steps take it for where the
+    /// reader is: serde's, as it says it of the whole text. All before the
+    /// reader is JSON that serde reads as the reader did, so serde is given
+    /// only the rest, after a few bytes that open the lists and objects
+    /// around the reader and give the item or member before it where there
+    /// is one: it then reads on as it would in the whole text, and stops at
+    /// the same place with the same words. (Reading the whole text again
+    /// would take long in a large file cut off near its end.)
     fn not_json(&self) -> Error {
-        match serde_json::from_slice::<Scanned>(&self.text) {
-            Err(e) => Error::new(format!("The file is not a project file: {e}.")),
+        // The value given before the reader is null, which nothing after it
+        // can run on from as digits can.
+        let opened: &[u8] = match self.at {
+            At::Head => b"{\"\":null",
+            At::Airfoils { count: 0 } => b"{\"\":[",
+            At::Airfoils { .. } => b"{\"\":[null",
+            At::Airfoil { first: true } => b"{\"\":[{",
+            At::Airfoil { first: false } => b"{\"\":[{\"\":null",
+            At::Items { count: 0, .. } => b"{\"\":[{\"\":[",
+            At::Items { .. } => b"{\"\":[{\"\":[null",
+            At::End | At::Done => b"null",
+        };
+        let rest = &self.text[self.pos.min(self.text.len())..];
+        let text = [opened, rest].concat();
+        match serde_json::from_slice::<Scanned>(&text) {
+            Err(e) => self.not_json_at(self.pos.min(self.text.len()), opened.len(), &e),
             Ok(_) => Error::new("The file is not a project file: it holds no project."),
+        }
+    }
+
+    /// How many lists and objects of the file are open where the reader
+    /// is: the file's object around a member of its head; also the list of
+    /// airfoils and an airfoil around a member of an airfoil; also its list
+    /// around a run or a search.
+    fn depth(&self) -> usize {
+        match self.at {
+            At::Head | At::End | At::Done => 1,
+            At::Airfoils { .. } => 2,
+            At::Airfoil { .. } => 3,
+            At::Items { .. } => 4,
         }
     }
 
@@ -1472,9 +1603,13 @@ impl ProjectReader {
         }
     }
 
-    /// The end of the value that begins at `start`.
+    /// The end of the value that begins at `start`, which may not open more
+    /// lists and objects at once than the whole text may.
     fn end_of(&self, start: usize) -> Result<usize> {
-        value_end(&self.text, start).ok_or_else(|| self.not_json())
+        match scan(&self.text, start) {
+            Some((end, deepest)) if self.depth() + deepest <= DEEPEST => Ok(end),
+            _ => Err(self.not_json()),
+        }
     }
 
     /// The member that begins at `i` (after a comma, unless it is the
@@ -1573,8 +1708,13 @@ impl ProjectReader {
                     return Ok(false);
                 }
                 let (key, start) = self.member(i, first)?;
-                self.at = At::Airfoil { first: false };
-                self.airfoil_member(key, start)
+                let read = self.airfoil_member(key, start)?;
+                // Where the reader is stays as it was until the member is
+                // read, so that an error in it is said from there.
+                if self.at == (At::Airfoil { first }) {
+                    self.at = At::Airfoil { first: false };
+                }
+                Ok(read)
             }
             At::Items { searches, count } => {
                 let mut i = skip_space(&self.text, self.pos);
@@ -1617,7 +1757,7 @@ impl ProjectReader {
         self.head.seen.push(key.clone());
         if key == "airfoils" {
             if self.byte(start) != Some(b'[') {
-                return Err(self.not_a::<List<IgnoredAny>>(start, "Head", &["airfoils"]));
+                return Err(self.not_a::<List<Scanned>>(start, "Head", &["airfoils"]));
             }
             self.pos = start + 1;
             self.at = At::Airfoils { count: 0 };
@@ -1639,7 +1779,7 @@ impl ProjectReader {
             "next_run" => self.head.next_run = Some(counter(self)?),
             "next_search" => self.head.next_search = Some(counter(self)?),
             _ => {
-                self.decode::<IgnoredAny>(start, end).map_err(at)?;
+                self.decode::<Scanned>(start, end).map_err(at)?;
             }
         }
         self.pos = end;
@@ -1677,7 +1817,7 @@ impl ProjectReader {
             }
             self.airfoil = Some(a);
             if self.byte(start) != Some(b'[') {
-                return Err(self.not_a::<List<IgnoredAny>>(start, &place, &[key.as_str()]));
+                return Err(self.not_a::<List<Scanned>>(start, &place, &[key.as_str()]));
             }
             self.pos = start + 1;
             self.at = At::Items { searches: key == "searches", count: 0 };
@@ -1695,7 +1835,7 @@ impl ProjectReader {
                 a.points = Some(points);
             }
             _ => {
-                self.decode::<IgnoredAny>(start, end).map_err(at)?;
+                self.decode::<Scanned>(start, end).map_err(at)?;
             }
         }
         if !a.added && a.missing().is_none() {
@@ -2116,9 +2256,17 @@ fn cut_view(cut: &Cut, sections: usize) -> CutView<'_> {
     CutView { junctions: &cut.junction_indices, corners: Corners(cut), layout: (!of_now(cut, sections)).then_some(Layout(&cut.seams)) }
 }
 
-/// Whether two lists of floats are the same bit for bit.
+/// Whether two floats are the same as the file holds them: bit for bit,
+/// and any NaN the same as any other, as the file keeps no NaN's sign or
+/// payload ([`F64`]). A value that goes without saying where it equals
+/// another is then left out alike before and after it is read again.
+fn same_float(a: f64, b: f64) -> bool {
+    a.to_bits() == b.to_bits() || (a.is_nan() && b.is_nan())
+}
+
+/// Whether two lists of floats are the same as the file holds them.
 fn same_bits(a: &[f64], b: &[f64]) -> bool {
-    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.to_bits() == y.to_bits())
+    a.len() == b.len() && a.iter().zip(b).all(|(&x, &y)| same_float(x, y))
 }
 
 /// Whether every section has open uniform knots, bit for bit: then they go
@@ -2148,7 +2296,7 @@ fn outcome_view(result: &FitResult) -> Said<OutcomeView<'_>> {
         seconds: F64(result.elapsed_seconds),
         converged: result.converged,
         cancelled: result.cancelled,
-        rms_error: (result.rms_error.to_bits() != result.final_error.to_bits()).then_some(F64(result.rms_error)),
+        rms_error: (!same_float(result.rms_error, result.final_error)).then_some(F64(result.rms_error)),
         message: Some(result.message.as_str()).filter(|m| !m.is_empty()),
     })
 }
@@ -2203,33 +2351,37 @@ fn report_view(report: &Report) -> Said<ReportView<'_>> {
 
 /// A run's or fit's curve, outcome, history and report, checked and
 /// viewed.
-fn fit_parts(run: &Run, settings_degree: Option<usize>, sections: usize, cut: bool) -> Checked<(CurveView<'_>, OutcomeView<'_>, Option<HistoryView<'_>>, Option<ReportView<'_>>)> {
-    check_curve(&run.result, settings_degree, sections, cut).map_err(Wrong::of("curve"))?;
+fn fit_parts(run: &Run, settings_degree: Option<usize>, sections: Option<usize>) -> Checked<(CurveView<'_>, OutcomeView<'_>, Option<HistoryView<'_>>, Option<ReportView<'_>>)> {
+    check_curve(&run.result, settings_degree, sections).map_err(Wrong::of("curve"))?;
     let curve = curve_view(&run.result).map_err(Wrong::of("curve"))?;
     let outcome = outcome_view(&run.result).map_err(Wrong::of("outcome"))?;
     let history = history_view(&run.loss_history).map_err(Wrong::of("history"))?;
     let report = match &run.result.report {
         None => None,
         Some(report) => {
-            check_report(report, sections).map_err(Wrong::of("report"))?;
+            check_report(report, run.result.section_control_points.len()).map_err(Wrong::of("report"))?;
             Some(report_view(report).map_err(Wrong::of("report"))?)
         }
     };
     Ok((curve, outcome, history, report))
 }
 
-/// Whether two settings are the same, their floats bit for bit.
+/// Whether two settings are the same as the file holds them, their floats
+/// bit for bit ([`same_float`]).
 fn same_settings(a: (&SplineConfig, &OptimizationConfig), b: (&SplineConfig, &OptimizationConfig)) -> bool {
     let (o, p) = (a.1, b.1);
     a.0 == b.0
         && o.optimizer == p.optimizer
         && o.optimize_le_position == p.optimize_le_position
-        && o.smoothing_weight.to_bits() == p.smoothing_weight.to_bits()
+        && same_float(o.smoothing_weight, p.smoothing_weight)
         && o.parameterization == p.parameterization
-        && o.tolerance.map(f64::to_bits) == p.tolerance.map(f64::to_bits)
+        && match (o.tolerance, p.tolerance) {
+            (Some(x), Some(y)) => same_float(x, y),
+            (x, y) => x.is_none() && y.is_none(),
+        }
         && o.tolerance_metric == p.tolerance_metric
         && o.knot_placement == p.knot_placement
-        && o.min_knot_gap.to_bits() == p.min_knot_gap.to_bits()
+        && same_float(o.min_knot_gap, p.min_knot_gap)
 }
 
 /// The unit a writer writes next.
@@ -2527,8 +2679,7 @@ impl<S: Sink> ProjectWriter<S> {
         if let Some(cut) = &run.cut {
             check_cut(cut, points, config).map_err(Wrong::of("cut"))?;
         }
-        let sections = sections_of(run.cut.as_ref(), config);
-        let (curve, outcome, history, report) = fit_parts(run, Some(config.degree), sections, run.cut.is_some())?;
+        let (curve, outcome, history, report) = fit_parts(run, Some(config.degree), sections_of(run.cut.as_ref()))?;
         Ok(RunView {
             number: run.number,
             date: &run.timestamp,
@@ -2576,11 +2727,10 @@ impl<S: Sink> ProjectWriter<S> {
             },
             ended_on: search.ended_on,
         };
-        let sections = sections_of(search.cut.as_ref(), config);
         let mut views = Vec::with_capacity(fits.len());
         for fit in fits {
             let fit_place = format!("{place}, fit {}", fit.number);
-            views.push(self.fit_view(search, fit, sections).map_err(|w| saving(w, &fit_place))?);
+            views.push(self.fit_view(search, fit, points).map_err(|w| saving(w, &fit_place))?);
         }
         check_ended_on(search, fits.iter().map(|f| &**f)).map_err(|w| saving(w, place))?;
         self.buffer.extend_from_slice(if first { b"\n" } else { b",\n" });
@@ -2595,12 +2745,16 @@ impl<S: Sink> ProjectWriter<S> {
         Ok(())
     }
 
-    /// A fit of `search`, checked as the reader checks it: written with its
-    /// settings only where they are not those the search gives it.
-    fn fit_view<'a>(&mut self, search: &Search, fit: &'a Run, sections: usize) -> Checked<FitView<'a>> {
-        // The file keeps a fit's airfoil and cut as its search's.
+    /// A fit of `search` on an outline of `points` points, checked as the
+    /// reader checks it: written with its settings only where they are not
+    /// those the search gives it.
+    fn fit_view<'a>(&mut self, search: &Search, fit: &'a Run, points: usize) -> Checked<FitView<'a>> {
+        // The file keeps a fit's airfoil, date and cut as its search's.
         if fit.airfoil != search.airfoil {
             return Err(Wrong::new("", "its airfoil is not its search's"));
+        }
+        if fit.timestamp != search.timestamp {
+            return Err(Wrong::new("", "its date is not its search's"));
         }
         if fit.cut != search.cut {
             return Err(Wrong::new("", "its cut is not its search's"));
@@ -2614,10 +2768,13 @@ impl<S: Sink> ProjectWriter<S> {
             false => None,
             true => {
                 check_settings(config, options).map_err(Wrong::of("settings"))?;
+                if let Some(cut) = &search.cut {
+                    check_fit_cut(cut, points, config, search.spline_config.num_sections).map_err(Wrong::of("cut"))?;
+                }
                 Some(settings_view(config, options).map_err(Wrong::of("settings"))?)
             }
         };
-        let (curve, outcome, history, report) = fit_parts(fit, own.then_some(config.degree), sections, search.cut.is_some())?;
+        let (curve, outcome, history, report) = fit_parts(fit, own.then_some(config.degree), sections_of(search.cut.as_ref()))?;
         Ok(FitView { number: fit.number, settings, curve, outcome, history, report })
     }
 }

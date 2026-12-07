@@ -105,23 +105,23 @@ pub fn fit_report_for(
             leading_edge_radius: Some(leading_edge_radius(&curves)).filter(|r| !r.is_nan()),
         }
     });
-    Report {
+    let mut report = Report {
         max_deviation: deviation.iter().copied().fold(f64::NEG_INFINITY, f64::max),
         rms_deviation: (deviation.iter().map(|d| d * d).sum::<f64>() / deviation.len() as f64).sqrt(),
         section_max_deviation,
-        control_points: fit.num_control_points(),
-        section_control_points: fit.section_counts(),
-        section_interior_knots: (0..curves.len())
-            .map(|i| bspline_varpro::basis::distinct(interior_knots(fit.knots(i), degree)).len())
-            .collect(),
+        control_points: 0,
+        section_control_points: vec![],
+        section_interior_knots: vec![],
         degree,
         tolerance,
         tolerance_metric,
-        precision_floor: precision.map(|p| 0.5 * 2f64.sqrt() * 10f64.powi(-p)),
+        precision_floor: None,
         fairness,
         shape: airfoil_shape(&curves),
         shape_measured: true,
-    }
+    };
+    report.echo(fit, precision, tolerance, tolerance_metric);
+    report
 }
 
 /// Thickness and camber of a fitted chain, or `None` if it is no airfoil.
@@ -136,6 +136,26 @@ pub fn airfoil_shape(curves: &[BSpline]) -> Option<ShapeReport> {
 }
 
 impl Report {
+    /// Fills what the report tells of the fit and its settings rather than
+    /// measures: the control points and distinct interior knots of `fit`
+    /// per section, its degree, the tolerance with what it limits, and the
+    /// precision floor of data of `precision` decimals. A project file
+    /// keeps only the measurements, so reading one fills these again
+    /// exactly as fitting did.
+    pub fn echo(&mut self, fit: &FitResult, precision: Option<i32>, tolerance: Option<f64>, tolerance_metric: ToleranceMetric) {
+        let sections = fit.section_control_points.len().min(fit.section_knots.len());
+        self.control_points = fit.num_control_points();
+        self.section_control_points = fit.section_counts();
+        self.section_interior_knots =
+            (0..sections).map(|i| bspline_varpro::basis::distinct(interior_knots(fit.knots(i), fit.degree)).len()).collect();
+        self.degree = fit.degree;
+        self.tolerance = tolerance;
+        self.tolerance_metric = tolerance_metric;
+        // A project file may give any decimals; of the least, the floor is
+        // as infinite as 10 to the power of its negation, which overflows.
+        self.precision_floor = precision.map(|p| 0.5 * 2f64.sqrt() * p.checked_neg().map_or(f64::INFINITY, |e| 10f64.powi(e)));
+    }
+
     /// The value its tolerance limits.
     pub fn target(&self) -> f64 {
         match self.tolerance_metric {

@@ -3443,6 +3443,7 @@ dependencies = [
  "encoding_rs",
  "nalgebra",
  "regex",
+ "serde",
  "serde_json",
  "tempfile",
  "uuid",

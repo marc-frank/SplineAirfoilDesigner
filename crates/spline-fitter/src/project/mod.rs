@@ -8,7 +8,9 @@
 //! This module holds the project as the application keeps it and writes
 //! its files safely; `legacy` reads the text of formats 1 and 2 and writes
 //! that of format 2, and [`wire`] carries a fit to the browser version's
-//! worker and back.
+//! worker and back. [`model`] and [`v3`] are the project of format 3 and
+//! its file, which the application moves to next; [`import`] brings a file
+//! of format 1 or 2 into that project.
 
 use std::path::Path;
 
@@ -16,7 +18,10 @@ use crate::geometry::{AirfoilData, Seam};
 use crate::models::{FitResult, IterationRecord, OptimizationConfig, SplineConfig};
 use crate::{Error, Result};
 
+pub mod import;
 mod legacy;
+pub mod model;
+pub mod v3;
 pub mod wire;
 
 #[cfg(not(target_arch = "wasm32"))]

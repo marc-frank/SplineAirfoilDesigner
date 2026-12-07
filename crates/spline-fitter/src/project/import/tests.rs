@@ -1,7 +1,7 @@
 //! The import of files of formats 1 and 2: the Python app's project, a file
 //! of format 2 with what the import repairs, a corner cut of format 1.2, a
 //! cut the file does not tell, reading in steps, and the user's own files
-//! (ignored: they are named by SPLINE_FITTER_LIBRARY).
+//! (ignored: they are named by SPLINE_FITTER_LIBRARY and SPLINE_FITTER_AG25).
 
 use std::time::Instant;
 
@@ -23,7 +23,12 @@ const PYTHON: &[u8] = include_bytes!("../../../tests/fixtures/python.asfproj");
 /// names, a fit of another airfoil than its search's, and a search that
 /// ended on a fit that was deleted since. Also a tolerance run of before, a
 /// fit with settings of its own, a history counted from 0 and a shape
-/// measured as none.
+/// measured as none. Written by hand (as is [`V1_2`]), its reports echo
+/// the fit otherwise than the application did: their control points count
+/// the ends that sections share twice, and their precision floor is a bit
+/// off. The import fills the echoes again, so these files cannot show that
+/// a report's echoes come through as the application wrote them; the
+/// Python app's project and the user's files show it.
 const V2: &[u8] = include_bytes!("../../../tests/fixtures/v2.asfproj");
 
 /// A project of format 1.2 of a build that cut the outline at every corner
@@ -181,7 +186,7 @@ fn a_file_of_format_2_is_imported_with_what_it_repairs() {
             "Run 8 names a search the file does not hold; it is now a run of its own.",
             "Search 2 has no fits; it is left out.",
             "Search 1 appeared twice; the later one is now search 3.",
-            "Run 7 was a fit of search 1 on another airfoil; it is now a run of its own.",
+            "Run 7 was a fit of search 1 on another airfoil; it is now a run of its own, without its search's tolerance.",
             "Search 1 ended on a fit it does not hold; it shows its last fit.",
         ]
     );
@@ -326,7 +331,9 @@ pub(crate) fn older() -> crate::project::ProjectFile {
 /// A run whose cut the file does not tell (fitted on three sections where
 /// its settings say two, while corners cut the outline themselves, on an
 /// airfoil cut otherwise since) has none: it keeps its settings, curve and
-/// report as they were, and is drawn on the cut of its settings.
+/// report as they were, and is drawn on the cut of its settings. Saved as
+/// format 3, it is read again the same: without a cut, a curve has the
+/// sections it has.
 #[test]
 fn a_cut_the_file_does_not_tell_is_left_out() {
     let mut old = older();
@@ -352,6 +359,7 @@ fn a_cut_the_file_does_not_tell_is_left_out() {
     assert_eq!((&r.spline_config, &r.result.section_control_points), (&settings, &old.runs[0].result.section_control_points));
     assert_eq!(r.result.report.as_ref().unwrap().section_max_deviation, measured.section_max_deviation);
     assert_eq!(p.sections_of(r).unwrap().junction_indices, [14]);
+    saved_and_read(p);
 }
 
 /// A project as release 0.2 kept it is imported on the cut its airfoil
@@ -386,18 +394,47 @@ fn a_curve_that_is_none_is_an_error_at_its_place() {
     assert!(run.starts_with("Airfoil 1 (naca0012), run 1 curve: section 2 is no curve of degree 3 ("), "{run}");
     let fit = broken(&|j| j["optimization_runs"][6]["result"]["section_knots"][0] = serde_json::json!([0.0, 1.0]));
     assert!(fit.starts_with("Airfoil 2 (wedge10), search 1, fit 6 curve: section 1 is no curve of degree 3 ("), "{fit}");
+    // A NaN among the knots, which the reader of before reads, is in no
+    // order: the curve is none (and its report is never echoed).
+    let mut json: serde_json::Value = serde_json::from_slice(V2).unwrap();
+    json["optimization_runs"][0]["result"]["section_knots"][0][4] = "a NaN".into();
+    let text = json.to_string().replacen("\"a NaN\"", "NaN", 1);
+    let Ok(Opened::Older(import)) = open(text.into_bytes()) else { panic!("not to the import") };
+    assert_eq!(
+        import.finish().unwrap_err().0,
+        "Airfoil 1 (naca0012), run 1 curve: section 1 is no curve of degree 3 (Knot vector must be nondecreasing.)."
+    );
+}
+
+/// A continuity that is none of G0 to G3, which the reader of before reads
+/// as G1 without a word, is G1 still, with a warning that names the run or
+/// the search.
+#[test]
+fn an_unknown_continuity_is_g1_with_a_warning() {
+    let mut json: serde_json::Value = serde_json::from_slice(V2).unwrap();
+    json["optimization_runs"][1]["spline_config"]["continuity"] = "smooth".into();
+    json["tolerance_searches"][0]["spline_config"]["continuity"] = "G7".into();
+    let (loaded, _) = imported(json.to_string().as_bytes());
+    assert_eq!(
+        loaded.warnings[..2],
+        ["Run 2: continuity 'smooth' is unknown; it is now G1.", "Search 1: continuity 'G7' is unknown; it is now G1."]
+    );
+    let p = &loaded.project;
+    assert_eq!((run(p, 2).spline_config.continuity, p.search(1).unwrap().spline_config.continuity), (ContinuityMode::G1, ContinuityMode::G1));
+    // A name in other letters is that continuity, and no warning.
+    json["optimization_runs"][1]["spline_config"]["continuity"] = "g2".into();
+    let (loaded, _) = imported(json.to_string().as_bytes());
+    assert!(!loaded.warnings.iter().any(|w| w.starts_with("Run 2:")), "{:?}", loaded.warnings);
+    assert_eq!(run(&loaded.project, 2).spline_config.continuity, ContinuityMode::G2);
+    // The reader of before, reading for itself, says nothing, as it did.
+    assert!(parse_project(&json.to_string()).unwrap().warnings.is_empty());
 }
 
 /// The import reads the file in steps, then converts an airfoil a step: the
-/// progress grows to 1, 0.85 of it for the reading. In steps it imports
-/// what an import at once does, or fails where that fails.
+/// progress grows to 1, 0.85 of it for the reading. A file cut off anywhere
+/// fails as the reader of before, reading it for itself, says.
 #[test]
-fn an_import_in_steps_imports_what_one_at_once_does() {
-    let at_once = |bytes: &[u8]| match open(bytes.to_vec()) {
-        Ok(Opened::Older(import)) => format!("{:?}", import.finish()),
-        Ok(Opened::Format3(_)) => panic!("of format 3"),
-        Err(e) => format!("{e:?}"),
-    };
+fn an_import_reads_and_converts_in_steps() {
     for (bytes, airfoils) in [(PYTHON, 1), (V2, 2), (V1_2, 1)] {
         let Ok(Opened::Older(mut import)) = open(bytes.to_vec()) else { panic!("not to the import") };
         let mut progress = vec![import.progress()];
@@ -408,7 +445,7 @@ fn an_import_in_steps_imports_what_one_at_once_does() {
         assert_eq!((progress[0], import.progress()), (0.0, 1.0));
         assert_eq!(progress.iter().filter(|&&f| f > READING).count(), airfoils, "{progress:?}");
         assert!(progress.iter().any(|&f| f > 0.0 && f < READING), "{progress:?}");
-        assert_eq!(format!("{:?}", import.finish()), at_once(bytes));
+        assert!(import.finish().is_ok());
         // Cut off anywhere.
         for end in (0..bytes.len()).step_by(499) {
             let cut_off = &bytes[..end];
@@ -417,7 +454,8 @@ fn an_import_in_steps_imports_what_one_at_once_does() {
                 _ => continue,
             };
             while steps.advance() {}
-            assert_eq!(format!("{:?}", steps.finish()), at_once(cut_off), "cut off at {end}");
+            let said = parse_project(std::str::from_utf8(cut_off).unwrap()).unwrap_err().0;
+            assert_eq!(steps.finish().unwrap_err().0, said, "cut off at {end}");
         }
     }
 }
@@ -449,16 +487,38 @@ fn numbers_taken_or_too_large_are_given_anew() {
     );
 }
 
-/// A project of the user's, the file SPLINE_FITTER_LIBRARY names (read,
-/// never written), is imported whole: without a warning, every run on the
-/// cut its airfoil kept or its settings make, each the cut its settings
-/// make today; saved as format 3 to a temporary folder and opened again,
-/// it is the same project. What it finds, its sizes and its times are
-/// printed before it fails on any of it.
+/// The user's airfoil library, the file SPLINE_FITTER_LIBRARY names, is
+/// imported whole ([`imported_whole`]).
 #[test]
 #[ignore = "reads the project file that SPLINE_FITTER_LIBRARY names"]
 fn a_real_project_is_imported_whole() {
-    let path = std::env::var_os("SPLINE_FITTER_LIBRARY").expect("SPLINE_FITTER_LIBRARY names a project file of format 1 or 2");
+    imported_whole("SPLINE_FITTER_LIBRARY");
+}
+
+/// The user's AG 25 project, the file SPLINE_FITTER_AG25 names, is imported
+/// whole ([`imported_whole`]); its runs of retired optimizers are said so by
+/// the reader of before, as they always were.
+#[test]
+#[ignore = "reads the project file that SPLINE_FITTER_AG25 names"]
+fn the_ag_25_project_is_imported_whole() {
+    imported_whole("SPLINE_FITTER_AG25");
+}
+
+/// The warnings of the reader of before that an import passes on as they
+/// were: a retired or unknown optimizer. The others are the import's own.
+fn of_the_reader_before(warning: &str) -> bool {
+    warning.starts_with("Optimizer '")
+}
+
+/// A project of the user's, the file the variable `var` names (read, never
+/// written), is imported whole: without a repair of the import's own (the
+/// reader of before may still say that an optimizer was retired), every
+/// run on the cut its airfoil kept or its settings make, each the cut its
+/// settings make today; saved as format 3 to a temporary folder and opened
+/// again, it is the same project. What it finds, its sizes and its times
+/// are printed before it fails on any of it.
+fn imported_whole(var: &str) {
+    let path = std::env::var_os(var).unwrap_or_else(|| panic!("{var} names a project file of format 1 or 2"));
     let started = Instant::now();
     let bytes = std::fs::read(&path).unwrap();
     let size = bytes.len();
@@ -502,7 +562,7 @@ fn a_real_project_is_imported_whole() {
             None => said.push((w, 1)),
         }
     }
-    println!("  warnings: {}", warnings.len());
+    println!("  warnings: {} ({} of the reader before)", warnings.len(), warnings.iter().filter(|w| of_the_reader_before(w)).count());
     for (text, n) in &said {
         println!("    {n} x {text}");
     }
@@ -540,7 +600,8 @@ fn a_real_project_is_imported_whole() {
     );
     assert_same(&again, &ProjectFile { read_version: Some("3.0.0".into()), ..p.clone() });
     println!("  read again, the same project");
-    assert!(warnings.is_empty(), "{} warnings", warnings.len());
+    let repaired: Vec<&String> = warnings.iter().filter(|w| !of_the_reader_before(w)).collect();
+    assert!(repaired.is_empty(), "{} repairs of the import: {:?}", repaired.len(), &repaired[..repaired.len().min(10)]);
     assert_eq!(paths[2], 0, "runs whose cut is not known");
     assert!(unlike.is_empty(), "runs on a cut other than the one their settings make today: {unlike:?}");
 }

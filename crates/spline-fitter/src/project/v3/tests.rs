@@ -585,6 +585,20 @@ impl Dice {
         }
     }
 
+    /// The sections of a curve on `cut`: as many as the cut makes; without
+    /// one, mostly as many as its settings say, now and then another count,
+    /// as an import keeps a curve whose cut the file does not tell.
+    fn sections(&mut self, cut: Option<&Cut>, config: &SplineConfig) -> usize {
+        match sections_of(cut) {
+            Some(sections) => sections,
+            None if self.one_in(3) => {
+                self.note("sections other than the settings'");
+                self.int(1, 4)
+            }
+            None => config.num_sections,
+        }
+    }
+
     /// A curve of `sections` sections, on open uniform knots or knots of
     /// its own, and its outcome.
     fn curve(&mut self, degree: usize, sections: usize) -> FitResult {
@@ -706,7 +720,8 @@ impl Dice {
         }
         let (spline_config, optimization_config) = self.settings(tolerance);
         let cut = self.cut(airfoil.outline.coordinates.len(), &spline_config);
-        let mut result = self.curve(spline_config.degree, sections_of(cut.as_ref(), &spline_config));
+        let sections = self.sections(cut.as_ref(), &spline_config);
+        let mut result = self.curve(spline_config.degree, sections);
         result.report = self.report(&result, airfoil.outline.precision, &optimization_config);
         Run {
             number,
@@ -726,7 +741,7 @@ impl Dice {
     fn search(&mut self, number: u32, airfoil: &ProjectAirfoil, run_numbers: &mut Vec<u32>) -> (Search, Vec<Run>) {
         let (spline_config, optimization_config) = self.settings(true);
         let cut = self.cut(airfoil.outline.coordinates.len(), &spline_config);
-        let sections = sections_of(cut.as_ref(), &spline_config);
+        let sections = self.sections(cut.as_ref(), &spline_config);
         let mut search = Search {
             number,
             airfoil: airfoil.key,
@@ -947,11 +962,88 @@ fn random_projects_read_back_bit_for_bit() {
             "no cut",
             "per junction",
             "rms_error",
+            "sections other than the settings'",
             "shape absent",
             "shape null",
             "tolerance run",
         ]
     );
+}
+
+/// Every NaN is written "NaN" and read as `f64::NAN`: its sign and payload
+/// are not kept. A value that goes without saying where it equals another
+/// is left out alike whichever NaN either is, so that a project read again
+/// saves to the same bytes.
+#[test]
+fn a_nan_is_any_nan() {
+    let negative = f64::from_bits(0xfff8_0000_0000_0000);
+    let mut p = project();
+    let run = Arc::make_mut(&mut p.runs[0]);
+    run.result.final_error = negative;
+    run.result.rms_error = f64::NAN;
+    let report = measured(&run.result, (negative, f64::from_bits(0x7ff0_0000_0000_0001), &[0.0, 0.0]), (0, 0.0, 0.0, 0.0, None, vec![[0.0; 4]]), [0.0; 4], 6, &run.optimization_config);
+    run.result.report = Some(report);
+    Arc::make_mut(&mut p.runs[1]).optimization_config.smoothing_weight = negative;
+    Arc::make_mut(&mut p.searches[0]).optimization_config.smoothing_weight = f64::NAN;
+    let bytes = project_bytes(&p).unwrap();
+    let text = String::from_utf8(bytes.clone()).unwrap();
+    assert!(text.contains("\"outcome\":{\"error\":\"NaN\",") && !text.contains("rms_error"), "{text}");
+    assert!(!text.contains("{\"number\":2,\"settings\""), "the fit's settings are its search's: {text}");
+    let back = read(&bytes).unwrap();
+    let run = &back.runs[0];
+    let bits = [run.result.final_error, run.result.rms_error, run.result.report.as_ref().unwrap().max_deviation, run.result.report.as_ref().unwrap().rms_deviation];
+    assert_eq!(bits.map(f64::to_bits), [f64::NAN.to_bits(); 4]);
+    assert_eq!(project_bytes(&back).unwrap(), bytes);
+}
+
+/// The largest counter a file may hold reads, and gives no number: the
+/// next would not be below it.
+#[test]
+fn the_largest_counter_gives_no_number() {
+    let text = golden_edit("\"next_run\"", "6", "4294967295").replacen("\"next_search\":2", "\"next_search\":4294967295", 1);
+    let mut p = read(text.as_bytes()).unwrap();
+    assert_eq!(p.take_run_number().unwrap_err().0, "The project has no number left to give a new run.");
+    assert_eq!(p.take_search_number().unwrap_err().0, "The project has no number left to give a new search.");
+    assert_eq!(project_bytes(&p).unwrap(), text.as_bytes());
+}
+
+/// The layout of what the golden file does not have: a project without
+/// airfoils, an airfoil with a search and no runs, and one with neither.
+/// Empty lists stay on their line.
+#[test]
+fn empty_lists_stay_on_their_line() {
+    let head = "{\"format_version\":\"3.0.0\",
+\"created\":\"c\",
+\"saved\":\"s\",
+\"app\":\"0.3.0\",
+\"platform\":\"Windows\",
+\"next_run\":2,
+\"next_search\":2,
+";
+    let empty = format!("{head}\"airfoils\":[]}}
+");
+    let settings = r#"{"optimizer":"gn-varpro","degree":1,"control_points":2,"sections":1,"continuity":"G1","corners":false,"bezier":false,"smoothing":0.001,"optimize_junctions":false,"parameterization":"centripetal","tolerance":0.001,"tolerance_metric":"max_deviation","knots":"uniform","min_knot_gap":0.2}"#;
+    let outcome = r#"{"met":true,"cancelled":false,"control_points":2,"max_deviation":0.0,"fits":1,"evaluations":1,"seconds":0.0}"#;
+    let fit = r#"{"number":1,"curve":{"degree":1,"points":[[1.0,0.0,0.0,0.0]]},"outcome":{"error":0.0,"iterations":1,"evaluations":1,"seconds":0.0,"converged":true,"cancelled":false}}"#;
+    let airfoil = |name: &str| format!("{{\"name\":\"{name}\",\"file\":\"\",\"decimals\":4,\"points\":[1.0,0.0,0.0,0.0],\"runs\":[],\"searches\":[");
+    let full = format!(
+        "{head}\"airfoils\":[
+{}
+{{\"number\":1,\"date\":\"d\",\"settings\":{settings},\"outcome\":{outcome},\"ended_on\":1,\"fits\":[
+{fit}
+]}}
+]}},
+{}]}}
+]}}
+",
+        airfoil("a"),
+        airfoil("b"),
+    );
+    for text in [empty, full] {
+        let p = read(text.as_bytes()).unwrap_or_else(|e| panic!("{}
+{text}", e.0));
+        assert_eq!(String::from_utf8(project_bytes(&p).unwrap()).unwrap(), text);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1041,30 +1133,48 @@ impl Serialize for Node {
     }
 }
 
-/// What reading a file gives, in steps of one unit or at once: the project
-/// (as text: a NaN read is not equal to itself), or why it is refused.
-fn outcome(bytes: &[u8], in_steps: bool) -> std::result::Result<String, String> {
+/// What reading a file in steps gives: the project (as text: a NaN read is
+/// not equal to itself), or why it is refused; and how many steps read a
+/// unit. Each of those moves the reader on, and the progress grows to 1.
+fn outcome(bytes: &[u8]) -> (std::result::Result<String, String>, usize) {
     let said = |e: Error| e.0;
-    match open(bytes.to_vec()).map_err(said)? {
-        Opened::Format3(mut reader) => {
-            if in_steps {
-                let mut last = reader.progress();
-                while reader.advance() {
-                    let now = reader.progress();
-                    assert!(last <= now && now <= 1.0, "progress {last}, then {now}");
-                    last = now;
-                }
-                assert_eq!(reader.progress(), 1.0);
+    match open(bytes.to_vec()) {
+        Err(e) => (Err(e.0), 0),
+        Ok(Opened::Format3(mut reader)) => {
+            let (mut last, mut pos, mut units) = (reader.progress(), reader.pos, 0);
+            while reader.advance() {
+                let now = reader.progress();
+                assert!(last <= now && now <= 1.0, "progress {last}, then {now}");
+                assert!(reader.pos > pos, "a unit read at {pos}, and the reader still there");
+                (last, pos, units) = (now, reader.pos, units + 1);
             }
-            reader.finish().map(|p| format!("{p:?}")).map_err(said)
+            assert_eq!(reader.progress(), 1.0);
+            (reader.finish().map(|p| format!("{p:?}")).map_err(said), units)
         }
-        Opened::Older(mut reader) => {
-            if in_steps {
-                while reader.advance() {}
-            }
-            reader.finish().map(|p| format!("{p:?}")).map_err(said)
-        }
+        Ok(Opened::Older(reader)) => (reader.finish().map(|p| format!("{p:?}")).map_err(said), 0),
     }
+}
+
+/// The units of a file of format 3 that is JSON, as its value tells them:
+/// the members of its head but its version and its airfoils, and of each
+/// airfoil each member of its head, each run and each search.
+fn units_of(file: &Node) -> usize {
+    let Node::Object(head) = file else { return 0 };
+    let airfoils = head.iter().filter_map(|(key, value)| match (key.as_str(), value) {
+        ("airfoils", Node::List(airfoils)) => Some(airfoils),
+        _ => None,
+    });
+    let members = |airfoil: &Node| match airfoil {
+        Node::Object(members) => members
+            .iter()
+            .map(|(key, value)| match (key.as_str(), value) {
+                ("runs" | "searches", Node::List(items)) => items.len(),
+                _ => 1,
+            })
+            .sum(),
+        _ => 0,
+    };
+    head.len() - 2 + airfoils.flatten().map(members).sum::<usize>()
 }
 
 /// The start of an outcome, for a message.
@@ -1072,45 +1182,47 @@ fn short(outcome: &std::result::Result<String, String>) -> String {
     format!("{outcome:?}").chars().take(400).collect()
 }
 
-/// Reading `text` in steps gives what reading it at once does. Of a file
-/// of format 3: what is not JSON is never a project, and a syntax error is
-/// serde's for the whole text; what is JSON reads the same however it is
-/// spaced and broken into lines.
+/// Reading `text` in steps holds to what serde and the text's other
+/// layouts say. Of a file of format 3: what is not JSON is never a
+/// project, and a syntax error is serde's for the whole text; a file that
+/// is JSON is read a unit a step, as many units as its value has, and
+/// reads the same however it is spaced and broken into lines.
 fn same(text: &[u8]) {
-    let at_once = outcome(text, false);
-    let in_steps = outcome(text, true);
+    let (read, units) = outcome(text);
     let shown = || String::from_utf8_lossy(text).into_owned();
-    assert!(in_steps == at_once, "in steps: {}\nat once: {}\nof: {}", short(&in_steps), short(&at_once), shown());
     if !matches!(open(text.to_vec()), Ok(Opened::Format3(_))) {
         return;
     }
     let syntax = "The file is not a project file: ";
     match serde_json::from_slice::<Node>(text) {
-        Err(e) => match &at_once {
+        Err(e) => match &read {
             Ok(_) => panic!("read what is not JSON: {}", shown()),
             Err(said) if said.starts_with(syntax) => assert_eq!(said, &format!("{syntax}{e}."), "of: {}", shown()),
             Err(_) => {}
         },
         Ok(node) => {
-            if let Err(said) = &at_once {
-                assert!(!said.starts_with(syntax), "{said}\nof: {}", shown());
+            match &read {
+                Err(said) => assert!(!said.starts_with(syntax), "{said}\nof: {}", shown()),
+                Ok(_) => assert_eq!(units, units_of(&node), "of: {}", shown()),
             }
             for other in [serde_json::to_vec(&node).unwrap(), serde_json::to_vec_pretty(&node).unwrap()] {
-                assert!(outcome(&other, false) == at_once, "laid out otherwise: {}\n{}", short(&outcome(&other, false)), String::from_utf8_lossy(&other));
+                let (again, steps) = outcome(&other);
+                assert!(again == read && steps == units, "laid out otherwise: {}\n{}", short(&again), String::from_utf8_lossy(&other));
             }
         }
     }
 }
 
-/// Reading in steps of one unit gives what reading at once does, the
-/// project or the first error, whatever is wrong with the text: cut off
-/// anywhere, a byte left out or another in its place.
+/// Whatever is wrong with a text, cut off anywhere, a byte left out or
+/// another in its place, reading it in steps says what serde says of the
+/// whole text where that is not JSON, and the same in any layout where it
+/// is; the steps read a unit each.
 #[test]
-fn reading_in_steps_reads_what_reading_at_once_does() {
+fn reading_in_steps_holds_to_serde_and_every_layout() {
     let random = project_bytes(&Dice::new(7).project()).unwrap();
     for (text, every) in [(GOLDEN.to_vec(), 1), (random, 11)] {
         same(&text);
-        assert!(outcome(&text, false).is_ok());
+        assert!(outcome(&text).0.is_ok());
         for i in (0..text.len()).step_by(every) {
             same(&text[..i]);
             same(&[&text[..i], &text[i + 1..]].concat());
@@ -1260,9 +1372,10 @@ fn every_refusal_names_its_place() {
             golden_edit(first_run, ",[0.0,0.0,0.0,-0.0298,0.18,-0.0815,0.62,-0.0702,1.0,-0.00126]]", "]"),
             "Airfoil 1 (naca0012), run 1 curve: it has 1 section(s), but its cut makes 2.",
         ),
+        // A fit's settings of its own suit its search's cut as a run's do.
         (
-            golden_edit("{\"number\":2,", "\"cut\":{\"junctions\":[],\"corners\":[]},", "").replacen("\"sections\":1,", "\"sections\":2,", 1),
-            "Airfoil 1 (naca0012), run 2 curve: it has 1 section(s), but its settings have 2.",
+            golden_edit("{\"number\":4,", "{\"number\":4,", &format!("{{\"number\":4,\"settings\":{},", FIT_SETTINGS.replace("\"sections\":1", "\"sections\":3"))),
+            "Airfoil 2 (wedge10), search 1, fit 4 cut: it has 0 junction(s) and no layout, but 3 sections have 2.",
         ),
         (
             golden_edit("{\"number\":4,", "1.0,0.0]]", "1.0,0.0],[1.0,0.0,-0.21,0.0904,-0.21,-0.0904,1.0,0.0]]"),
@@ -1272,6 +1385,11 @@ fn every_refusal_names_its_place() {
         (golden_edit("{\"number\":2,", "\"curve\":{\"degree\":3", "\"curve\":{\"degree\":2"), "Airfoil 1 (naca0012), run 2 curve: it is of degree 2, but its settings are of degree 3."),
         (
             golden_edit("{\"number\":5,", "1.0,1.0,1.0,1.0]]", "1.0,1.0,1.0,0.9]]"),
+            "Airfoil 2 (wedge10), search 1, fit 5 curve: section 1 is no curve of degree 3 (Knot vector must be nondecreasing.).",
+        ),
+        // A NaN among the knots is in no order.
+        (
+            golden_edit("{\"number\":5,", "0.4731", "\"NaN\""),
             "Airfoil 2 (wedge10), search 1, fit 5 curve: section 1 is no curve of degree 3 (Knot vector must be nondecreasing.).",
         ),
         (
@@ -1330,6 +1448,13 @@ fn every_refusal_names_its_place() {
     for (text, expected) in &cases {
         assert_eq!(refusal(text), *expected);
     }
+    // Without a cut, which only an import makes, a curve has the sections
+    // it has, whatever its settings would cut now; its report follows it.
+    let without = golden_edit("{\"number\":2,", "\"cut\":{\"junctions\":[],\"corners\":[]},", "").replacen("\"sections\":1,", "\"sections\":2,", 1);
+    let p = read(without.as_bytes()).unwrap();
+    let run = p.run(2).unwrap();
+    assert_eq!((run.cut.as_ref(), run.spline_config.num_sections, run.result.section_control_points.len()), (None, 2, 1));
+    assert_eq!(project_bytes(&p).unwrap(), without.as_bytes());
 }
 
 /// The settings fits 4 and 5 of the golden file have from their search.
@@ -1392,6 +1517,56 @@ fn what_is_not_json_is_refused_where_serde_finds_it() {
     assert!(refusal(&cases[12]).starts_with("The file is not a project file: invalid escape at line 13 column "));
 }
 
+/// The golden file with a member `"future"` of `value` in its head, or in
+/// its first run.
+fn with_future(value: &str, in_run: bool) -> String {
+    match in_run {
+        false => golden_edit("\"platform\"", "
+", &format!("
+\"future\":{value},
+")),
+        true => golden_edit("{\"number\":1,", "{\"number\":1,", &format!("{{\"number\":1,\"future\":{value},")),
+    }
+}
+
+/// A list that opens `n` lists at once.
+fn nested(n: usize) -> String {
+    format!("{}{}", "[".repeat(n), "]".repeat(n))
+}
+
+/// A value of a key the reader does not know is read as closely as the
+/// whole text is: what serde refuses in it is refused, where it is, and
+/// it opens no more lists at once than the whole text may. So an error
+/// after it is the same error with it as without it.
+#[test]
+fn what_the_reader_skips_is_json_as_the_whole_text_is() {
+    // The comma between the first two runs left out.
+    let comma = |text: &str| text.replacen("},
+{\"number\":2,", "}
+{\"number\":2,", 1);
+    let missing = refusal(&comma(golden_text()));
+    assert_eq!(missing, "The file is not a project file: expected `,` or `]` at line 11 column 1.");
+    // A run sits in four lists and objects of the file and is one itself:
+    // a value in it may open 122 more.
+    let deepest = 127 - 5;
+    for deep in [with_future(&nested(deepest), true), with_future(&nested(127 - 1), false)] {
+        assert!(serde_json::from_str::<Node>(&deep).is_ok());
+        assert_eq!(read(deep.as_bytes()).unwrap(), golden());
+    }
+    for (value, in_run) in [("1e400", false), (r#""\ud800""#, false), ("1e400", true), (r#"["\udc00"]"#, true), (&nested(deepest + 1), true), (&nested(127), false)] {
+        let alone = with_future(value, in_run);
+        assert_eq!(refusal(&alone), not_json(&alone), "{value} alone");
+        assert!(refusal(&alone).contains(if in_run { "at line 10 column " } else { "at line 6 column " }), "{}", refusal(&alone));
+        let both = comma(&alone);
+        assert_eq!(refusal(&both), not_json(&both), "{value} and the comma");
+    }
+    for value in [r#"{"a":[1,2.5e-3,"\u00e9"]}"#, "null", &nested(deepest)] {
+        let both = comma(&with_future(value, true));
+        assert_eq!(refusal(&both), not_json(&both), "{value} and the comma");
+        assert!(refusal(&both).starts_with("The file is not a project file: expected `,` or `]` at line 11 column 1."), "{value}");
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Dispatch
 
@@ -1413,12 +1588,16 @@ fn files_go_to_the_reader_of_their_format() {
     // A later minor version is read, the keys it adds skipped.
     let later = golden_edit("{\"format_version\"", "\"3.0.0\"", "\"3.7.2\"");
     assert_eq!(read(later.as_bytes()).unwrap(), ProjectFile { read_version: Some("3.7.2".into()), ..golden() });
-    // A file of release 0.2, and one of the first, which had no version.
-    let older = crate::project::tests::project();
-    let Ok(Opened::Older(reader)) = open(legacy::project_text(&older).into_bytes()) else { panic!("not to the older reader") };
-    assert_eq!(reader.finish().unwrap().project, older);
-    let Ok(Opened::Older(reader)) = open(first_format().into_bytes()) else { panic!("not to the older reader") };
-    assert_eq!(reader.finish().unwrap().project.metadata.format_version, "1.0.0");
+    // A file of release 0.2, and one of the first, which had no version:
+    // both imported.
+    let older = crate::project::import::tests::older();
+    let Ok(Opened::Older(import)) = open(crate::project::project_text(&older).into_bytes()) else { panic!("not to the import") };
+    let imported = import.finish().unwrap();
+    assert!(imported.warnings.is_empty());
+    assert_eq!((imported.project.read_version.as_deref(), imported.project.runs.len()), (Some("2.0.0"), 1));
+    assert_eq!(imported.project.runs[0].result, older.runs[0].result);
+    let Ok(Opened::Older(import)) = open(first_format().into_bytes()) else { panic!("not to the import") };
+    assert_eq!(import.finish().unwrap().project.read_version.as_deref(), Some("1.0.0"));
     // A byte order mark; bytes that are not UTF-8.
     assert_eq!(read(&[BOM, GOLDEN].concat()).unwrap(), golden());
     let mut broken = GOLDEN.to_vec();
@@ -1427,11 +1606,11 @@ fn files_go_to_the_reader_of_their_format() {
 }
 
 /// A file of the Python app's first format, which had no version: the
-/// project of `crate::project::tests` as format 1 held it (one airfoil,
-/// which the runs do not name), as the tests of `legacy` make it.
+/// project of release 0.2 of the import's tests as format 1 held it (one
+/// airfoil, which the runs do not name), as the tests of `legacy` make it.
 fn first_format() -> String {
-    let p = crate::project::tests::project();
-    let mut json: serde_json::Value = serde_json::from_str(&legacy::project_text(&p)).unwrap();
+    let p = crate::project::import::tests::older();
+    let mut json: serde_json::Value = serde_json::from_str(&crate::project::project_text(&p)).unwrap();
     let mut airfoil = json["airfoils"][0].take();
     let map = json.as_object_mut().unwrap();
     map.remove("format_version");
@@ -1466,7 +1645,7 @@ fn first_format() -> String {
 /// file of format 3 as one of a later version.
 #[test]
 fn release_0_2_refuses_format_3() {
-    assert_eq!(super::legacy::parse_project(golden_text()).unwrap_err().0, "Project file version 3.0.0 is not supported. Please update the application.");
+    assert_eq!(crate::project::parse_project(golden_text()).unwrap_err().0, "Project file version 3.0.0 is not supported. Please update the application.");
 }
 
 // ---------------------------------------------------------------------------
@@ -1600,6 +1779,23 @@ fn the_writer_refuses_what_the_reader_would() {
             Box::new(|p: &mut ProjectFile| Arc::make_mut(&mut p.runs[1]).cut = None),
             "Save failed: Airfoil 1 (naca0012), search 1, fit 2: its cut is not its search's.",
         ),
+        // The file gives a fit its search's date, as it does its airfoil.
+        (
+            Box::new(|p: &mut ProjectFile| Arc::make_mut(&mut p.runs[1]).timestamp = "2030-01-01T00:00:00.000000+00:00".into()),
+            "Save failed: Airfoil 1 (naca0012), search 1, fit 2: its date is not its search's.",
+        ),
+        // A fit's settings of its own suit its search's cut.
+        (
+            Box::new(|p: &mut ProjectFile| Arc::make_mut(&mut p.runs[1]).spline_config.num_sections = 1),
+            "Save failed: Airfoil 1 (naca0012), search 1, fit 2 cut: it has 1 junction(s) and no layout, but 1 sections have 0.",
+        ),
+        (
+            Box::new(|p: &mut ProjectFile| {
+                on_a_corner(p);
+                Arc::make_mut(&mut p.runs[1]).spline_config.split_at_corners = false;
+            }),
+            "Save failed: Airfoil 1 (naca0012), search 1, fit 2 cut: junction 1 is a corner, but the settings do not look for corners.",
+        ),
         (
             Box::new(|p: &mut ProjectFile| {
                 Arc::make_mut(&mut p.runs[1]).loss_history = vec![IterationRecord { iteration: usize::MAX, error: 0.0, elapsed_seconds: 0.0 }]
@@ -1618,6 +1814,23 @@ fn the_writer_refuses_what_the_reader_would() {
     for (change, expected) in &cases {
         assert_eq!(refused(change.as_ref()).as_deref(), Some(*expected));
     }
+    // The reader refuses the last as the writer does.
+    let mut p = project();
+    on_a_corner(&mut p);
+    let text = String::from_utf8(project_bytes(&p).unwrap()).unwrap();
+    let fit = &p.runs[1];
+    let config = SplineConfig { split_at_corners: false, ..fit.spline_config.clone() };
+    let settings = serde_json::to_string(&settings_view(&config, &fit.optimization_config).unwrap()).unwrap();
+    let text = text.replacen("{\"number\":2,", &format!("{{\"number\":2,\"settings\":{settings},"), 1);
+    assert_eq!(refusal(&text), "Airfoil 1 (naca0012), search 1, fit 2 cut: junction 1 is a corner, but the settings do not look for corners.");
+}
+
+/// The search of [`project`] and its fit on a cut whose junction is a
+/// corner.
+fn on_a_corner(p: &mut ProjectFile) {
+    let corner = |cut: &mut Option<Cut>| cut.as_mut().unwrap().seams[0].corner = true;
+    corner(&mut Arc::make_mut(&mut p.searches[0]).cut);
+    corner(&mut Arc::make_mut(&mut p.runs[1]).cut);
 }
 
 /// A save writes a unit a step, from the project as it was when it began:
