@@ -201,6 +201,9 @@ pub struct Deviation {
     pub strokes: [Strokes; 2],
     /// Tips of the whiskers, one dot per data point, by side.
     pub dots: [Vec<Vec2>; 2],
+    /// The whiskers of the points beyond the tolerance (among the strokes
+    /// too), by side: misses, drawn in alert.
+    pub beyond: [Vec<[Vec2; 2]>; 2],
 }
 
 /// +1 when the points run counterclockwise (the right-hand normal points
@@ -217,9 +220,10 @@ fn orientation(coords: &[Vec2]) -> f64 {
 
 /// Every data point's distance from the curve, drawn outward whatever its
 /// sign: a whisker of length `scale · |distance|` along the outward normal,
-/// in the color of its side (inside or outside the curve); at scale 1 every
-/// length is the real distance.
-pub fn deviation(coords: &[Vec2], feet: &FootPoints, scale: f64) -> Option<Deviation> {
+/// by its side (inside or outside the curve); at scale 1 every length is
+/// the real distance. With a `limit` (the tolerance, a real distance) the
+/// points farther from the curve are also listed as beyond it.
+pub fn deviation(coords: &[Vec2], feet: &FootPoints, scale: f64, limit: Option<f64>) -> Option<Deviation> {
     let positive = |v: f64| v.is_finite() && v > 0.0;
     if coords.len() < 2 || !positive(scale) {
         return None;
@@ -236,6 +240,9 @@ pub fn deviation(coords: &[Vec2], feet: &FootPoints, scale: f64) -> Option<Devia
         let s = side(outward[i]);
         out.strokes[s].teeth.push([feet.foot[i], tips[i]]);
         out.dots[s].push(tips[i]);
+        if limit.is_some_and(|l| outward[i].abs() > l) {
+            out.beyond[s].push([feet.foot[i], tips[i]]);
+        }
         let next = i + 1;
         if next == coords.len() {
             out.strokes[s].envelopes.push(std::mem::take(&mut run));
@@ -327,12 +334,32 @@ mod tests {
         d.strokes.iter().flat_map(|s| &s.teeth).map(|[a, b]| (b - a).norm()).fold(0.0, f64::max)
     }
 
+    /// Points farther from the curve than the tolerance are beyond it,
+    /// whichever their side; without a tolerance none is.
+    #[test]
+    fn points_beyond_the_tolerance_are_listed() {
+        let c = arc();
+        let (_, mut feet) = off_arc(&c, 1e-3);
+        for (i, d) in feet.distance.iter_mut().enumerate() {
+            *d = match i % 3 {
+                0 => 1e-3,
+                1 => -3e-3,
+                _ => 2e-4,
+            };
+        }
+        let coords: Vec<Vec2> = (0..feet.foot.len()).map(|i| feet.foot[i] + feet.normal[i] * feet.distance[i]).collect();
+        let d = deviation(&coords, &feet, 50.0, Some(5e-4)).unwrap();
+        let far = |k: usize| (0..coords.len()).filter(|i| i % 3 == k).count();
+        assert_eq!((d.beyond[OUTSIDE].len(), d.beyond[INSIDE].len()), (far(0), far(1)));
+        assert!(deviation(&coords, &feet, 50.0, None).unwrap().beyond.iter().all(Vec::is_empty));
+    }
+
     #[test]
     fn whiskers_are_the_real_distances_times_the_scale() {
         let c = arc();
         let (coords, feet) = off_arc(&c, 1e-3);
         for scale in [1.0, 2.0, 10.0] {
-            let d = deviation(&coords, &feet, scale).unwrap();
+            let d = deviation(&coords, &feet, scale, None).unwrap();
             assert!((longest_whisker(&d) - scale * 1e-3).abs() < 1e-12);
         }
     }
@@ -364,7 +391,7 @@ mod tests {
         let c = arc();
         for (offset, side) in [(1e-3, OUTSIDE), (-1e-3, INSIDE)] {
             let (coords, feet) = off_arc(&c, offset);
-            let d = deviation(&coords, &feet, 50.0).unwrap();
+            let d = deviation(&coords, &feet, 50.0, None).unwrap();
             assert_eq!(d.strokes[side].teeth.len(), coords.len());
             assert!(d.strokes[1 - side].teeth.is_empty() && d.dots[1 - side].is_empty());
             for [foot, tip] in &d.strokes[side].teeth {
@@ -377,7 +404,7 @@ mod tests {
         feet.foot.reverse();
         feet.normal = feet.normal.iter().rev().map(|n| -n).collect();
         feet.distance = feet.distance.iter().map(|d| -d).collect();
-        let d = deviation(&coords, &feet, 50.0).unwrap();
+        let d = deviation(&coords, &feet, 50.0, None).unwrap();
         assert_eq!(d.dots[INSIDE].len(), coords.len());
         for [foot, tip] in &d.strokes[INSIDE].teeth {
             assert!(tip.norm() > foot.norm() + 1e-3);
@@ -393,7 +420,7 @@ mod tests {
             *d = if i < 4 { 1e-3 } else { -3e-3 };
         }
         let coords: Vec<Vec2> = (0..feet.foot.len()).map(|i| feet.foot[i] + feet.normal[i] * feet.distance[i]).collect();
-        let d = deviation(&coords, &feet, 50.0).unwrap();
+        let d = deviation(&coords, &feet, 50.0, None).unwrap();
         let (outside, inside) = (&d.strokes[OUTSIDE].envelopes, &d.strokes[INSIDE].envelopes);
         assert_eq!((outside.len(), inside.len()), (1, 1));
         let zero = *outside[0].last().unwrap();

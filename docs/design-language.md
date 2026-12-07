@@ -84,7 +84,7 @@ heavier), comb teeth are 40 % rather than 35 %, alert is lighter than earth.
 | `band` | `#F5F5F5` | `#222222` | Banded rows |
 | `hover` | `#EEEEEE` | `#2A2A2A` | A row or item under the pointer, on the sheet |
 | `frame` | `#ECECEC` | `#272727` | Chrome |
-| `grid` | `#E6E6E6` | `#2E2E2E` | Plot grid (lower tick levels fade into the sheet) |
+| `grid` | `#E6E6E6` | `#2E2E2E` | Plot grid: one level, at the major ticks |
 | `raised` | `#E1E1E1` | `#313131` | A control under the pointer on the frame; a toggle that is on; scroll tracks |
 | `selected` | `#D7D7D7` | `#3C3C3C` | Selected rows and items; the pressed state |
 | `rule` | `#D1D1D1` | `#464646` | 1-point separators, axes, field side borders |
@@ -94,8 +94,9 @@ heavier), comb teeth are 40 % rather than 35 %, alert is lighter than earth.
 | `ink` | `#1E1E1E` | `#EBEBEB` | See above |
 | `ink_hover`, `ink_pressed` | `#353535`, `#0D0D0D` | `#D1D1D1`, `#FCFCFC` | The primary button and chosen segment under the pointer and pressed |
 | `key_hint` | `#B8B8B8` | `#5C5C5C` | A shortcut written on the ink button |
+| `key_hint_hover` | sheet at 70 % over `ink_hover` | the same | The shortcut while the button is under the pointer |
 | `sky`, `earth`, `alert` | | | The fixed colours above |
-| `alert_tint`, `alert_pressed` | alert at 10 %, 18 % | at 16 %, 26 % | Destructive button under the pointer and pressed |
+| `alert_tint`, `alert_pressed` | alert at 10 %, 18 % | at 16 %, 22 % | Destructive button under the pointer and pressed |
 | `sky_tooth`, `earth_tooth` | at 35 % | at 40 % | Comb teeth |
 | `scrim` | black at 28 % | at 50 % | Over the main window behind a modal dialog |
 | `scroll_thumb` | ink at 16 % | at 24 % | Scroll bar thumbs |
@@ -103,25 +104,40 @@ heavier), comb teeth are 40 % rather than 35 %, alert is lighter than earth.
 
 Mixed tokens are mixed in sRGB over the sheet. `Palette::section(i)` and
 `Palette::tooth(i)` give a section's colour and its teeth's colour.
-Contrast: every text pair is at least 4.5:1 (the lowest, pencil on
-selected, is 4.9), every edge at least 3:1, at both ends of the
-temperature; `contrast_holds_at_every_setting` checks it.
+Contrast: every text pair is at least 4.5:1, every edge at least 3:1, in
+both modes and at both ends of the temperature;
+`contrast_holds_at_every_setting` checks it, the shortcut on the button
+under the pointer and alert on a destructive button included. The lowest
+text pairs are alert on `selected` in dark (4.65) and pencil on `selected`
+in light (4.9). Two departures from the design's table keep this:
+`alert_pressed` in dark is alert at 22 % rather than 26 % (which gave
+4.3), and the shortcut under the pointer has its own `key_hint_hover`
+(`key_hint` on `ink_hover` gave 4.4 in dark). The chosen cell of a
+choice that is locked or not available is sheet on edge, 3.5:1 in light
+and 4.2 in dark: a disabled control, exempt from 4.5:1, kept above 3:1 so
+the choice stays readable.
 
 ### Plot items
 
 | Item | Drawing |
 |---|---|
 | The fitted curve | ink, thick (2; 1.75 in dark) |
+| The curve while a fit runs (provisional) | ink, long dashed (8 on, 5 off) |
 | Data points | 5-point rings in edge, 1 stroke, sheet fill, under the curve |
 | Control polygon | thin dashed (4 on, 3 off) in edge |
 | Control points | 5-point hollow squares in pencil |
-| Knots | 7-point diamonds in pencil |
+| Knots | ticks across the curve, 7 long, medium (1.5), in pencil |
 | Comb | teeth thin in the section's tooth colour, envelope medium (1.5) in sky or earth |
-| Deviation | whiskers and envelope in sky (inside) and earth (outside) |
+| Deviation | whiskers and envelope thin in pencil; beyond the tolerance, thick whiskers in alert with a larger tip. The side is the tip: a 4-point dot outside the curve, a 5-point ring inside |
 | Tolerance | thin phantom line in pencil |
 | Curvature extrema, inflections | dots, and rings on the sheet, in the section colour |
 | The marked run | a 9-point ink dot ringed in the sheet colour |
-| Grid and axes | grid in `grid`, axes in `rule`, tick labels in pencil; never dashed |
+| Grid and axes | one grid level, at the major ticks, in `grid`; axes in `rule`; tick labels in pencil; never dashed |
+
+Sky and earth on a plot mean only the sections (the comb, the curvature
+marks); the deviation's side is told by the shape of its tip, and alert
+marks the points the fit missed. A cancelled run's curve, long dashed in
+the design, comes with the profile's rework (phase 4).
 
 **Drawing order**: comb and deviation < tolerance < construction < data <
 curve < knots < derived points. The curve covers the data it fits, so a
@@ -179,31 +195,63 @@ numbers.
 **Heights.** `CONTROL_HEIGHT` 26: every button, field, dropdown, segmented
 choice, checkbox row, menu item and icon button (26 x 26). `BAR_HEIGHT`
 30: a bar row, one control and 2 above and below. Menu bar 28, status line
-26, table rows 22. Checkboxes are a 14 box in a 26 row; glyphs sit on a 16
-grid.
+26, table rows 22. A checkbox is a 14 box and its text, standing in a row
+26 tall (`check_row`); the box and text are its hit area, so it also fits
+a 22 table row. Glyphs sit on a 16 grid.
 
 **The settings grid.** The sidebar's rows share two columns measured in
-B612 (`SettingsGrid::measure`, checked by `the_settings_grid_follows_b612`):
+B612 (`SettingsGrid`, checked by `the_settings_grid_follows_b612`):
 
 | Inset | Label column | Gap | Control column | Gap | Trailing slot | Inset |
 |---|---|---|---|---|---|---|
 | 12 | 92 (the widest label, rounded up to 4) | 8 | 188 at the least width, and every point above it | 4 | 26 | 12 |
 
-The least sidebar width is their sum, **342**. Two rules of the owner's
-hold for the settings column:
+The least sidebar width is their sum, **342**. The grid is computed, not
+typed: `SettingsGrid::of` measures it once, when the fonts are in place,
+from `SETTINGS_LABELS` and `SETTINGS_CHOICES`, and every form row
+(`widgets::form_row`, the dialogs' too) lays its label column out from
+it. The sidebar draws its rows only through its `row`, `check` and
+`choice` helpers, which check that their label or choices are in those
+lists (`the_settings_grid_measures_the_sidebar` checks that it uses
+nothing else). A new or longer label so widens the grid, and the
+columns stay aligned.
 
-1. **Every settings control has the same width.** Each field, dropdown,
-   segmented choice and checkbox row fills the control column and ends on
-   its right edge, so the column's right side is one straight line. The
-   trailing slot after it holds only a sweep toggle (|←→|); a row without
-   one leaves the slot empty rather than widening its control.
+Three rules of the owner's hold for the settings column (section 7.1 of
+the design):
+
+1. **Every settings control has the same width.** One control column,
+   with one left and one right edge, for every row.
+   - **What fills the control column**, from edge to edge: number and
+     text fields with their steppers (with or without a sweep icon
+     beside them), the Step row of a sweep, sweep pairs ("[start] to
+     [end]": "to" in pencil, centred in a 20-wide gap, the two ends
+     sharing the rest), segmented choices (their cells share the width
+     equally), the continuity matrix, the junction chain and the Live
+     preview dropdown.
+   - **Checkbox rows** start on the control column's left edge and have
+     no right edge to keep. A checkbox never follows a field in its row:
+     Auto has a row of its own under the tolerance field, its label
+     column empty, with the source of the value under it in a Micro
+     pencil note (`widgets::note_row`).
+   - **Notes** start on the control column's left edge and wrap at its
+     right edge, never cut short.
+   - **The trailing slot** (26) holds only icon buttons: a row's sweep
+     toggle (|←→|), the head's hide icon and the Airfoil block's open
+     icon. A row without one leaves the slot empty rather than widening
+     its control.
 2. **Fit spline is the last control.** The Fit area closes the column:
-   Live preview above it, then the primary button Fit spline, at the very
-   bottom.
+   the plan line, Live preview (a settings row: label, and its dropdown
+   across the control column), then the primary button Fit spline at the
+   very bottom. Fit spline spans the label and control columns (12 to
+   300 at the least width), so it ends on the same right edge.
+3. **The convergence chart stays viewable after a fit.** It is the first
+   thing in the report column's Solver group, open by default, for every
+   run (from its stored loss history), and live while fitting.
 
-The sidebar today still lays its rows out by hand and has Live preview in
-the plot toolbar; moving it onto the grid and into this order is the next
-layout change.
+The sidebar today still lays its rows out by hand (fields of different
+widths, Auto beside its field), has Live preview in the plot toolbar, and
+the convergence chart is a tab beside Report and Shape; moving them into
+this order is the next layout change (phases 2 and 3 of the design).
 
 ### The line grammar (`theme::Line`)
 
@@ -218,7 +266,7 @@ phase along a line so it does not crawl as the view pans.
 | `Thin` | solid | 1 | Rules, axes, grid, borders, comb teeth, data rings |
 | `Dotted` | 1 on, 3 off | 1 | Levels rather than lines |
 | `Dashed` | 4 on, 3 off | 1 | Construction: the control polygon, the camber line |
-| `LongDashed` | 8 on, 5 off | 2 | Provisional: a curve still being fitted |
+| `LongDashed` | 8 on, 5 off | 2 | Provisional: the curve while a fit runs |
 | `Chain` | 12, 3, 2, 3 | 1 | Reference: the chord line |
 | `Phantom` | 12, 3, 2, 3, 2, 3 | 1 | Limits and alternatives: the tolerance |
 
@@ -235,7 +283,8 @@ Grids and axes are never dashed; patterns appear only on plots.
 
 Level 0 is the window, without shadows. Level 1 (menus, popups, tooltips)
 has a 1-point rule border and one tight shadow (`popup_shadow`, offset 2,
-blur 8). Level 2 (dialogs in the browser) has `dialog_shadow` (offset 8,
+blur 8); a popup of the app's own takes it from the style
+(`visuals.popup_shadow`), never writes its own. Level 2 (dialogs in the browser) has `dialog_shadow` (offset 8,
 blur 24) over the scrim.
 
 ### Motion (View > Scrolling and zooming...)
@@ -269,16 +318,17 @@ that takes the `Palette`; none sets colours of its own.
 | Component | How |
 |---|---|
 | Section head | `widgets::caption`: Base Bold, ink, sentence case. `widgets::collapsible_header` adds a chevron |
-| Form row | `widgets::form_row` (label in ink, in disabled grey when the row is off) and `widgets::check_row` |
-| Primary button | `widgets::primary_button`: ink fill, bold label in the sheet colour. **One per view**: Fit spline |
+| Form row | `widgets::form_row` (label in ink, in disabled grey when the row is off or locked) and `widgets::check_row`; `widgets::note_row` for a note under a control |
+| Primary button | `widgets::primary_button`: ink fill (ink hover, ink pressed), its label Base Bold in the sheet colour 12 in from the left, its shortcut ("Ctrl+Enter") at the right in `key_hint`; the focus ring; not available, raised with the label in `disabled` and the reason in its tooltip (Fit spline without an airfoil). **One per view**: Fit spline. Its busy state (Cancel on a raised track with the count) comes with the Fit area |
 | Secondary button | `widgets::push_button`: no fill, a rule border, raised under the pointer |
 | Toggle | `widgets::toggle_button`: raised fill while on |
-| Segmented choice (2 to 4 options) | `widgets::segmented`: equal cells in an edge outline, the chosen one ink with a sheet label |
+| Segmented choice (2 to 4 options) | `widgets::segmented`: equal cells in an edge outline, the chosen one ink with a sheet label. Locked or not available: a rule outline, labels in `disabled`, the chosen cell in `edge` with a sheet label, at full strength |
 | Field | `widgets::number_field`, `int_field`, `scientific_field`, `text_field`: field fill, rule sides, an edge bottom, step chevrons only under the pointer or with focus |
 | Dropdown | `widgets::combo`, `named_combo`: drawn as a field with a chevron |
-| Checkbox | `widgets::checkbox`: a 14 box with an edge border; checked it is ink with a check in the sheet colour |
+| Checkbox | `widgets::checkbox`: a 14 box with an edge border; checked it is ink with a check in the sheet colour. Named, with its state, for a screen reader |
 | Focus | a 2-point ink ring 1 point outside the control |
-| Disabled | the control keeps its place: a rule outline, labels and glyphs in `disabled`, no fill |
+| Not available | the control keeps its place: no fill, a rule outline, its value, labels and glyphs in `disabled`; a checked box in `disabled` |
+| Locked (a fit runs) | `widgets::lock_form` around the settings: the labels in `disabled`, fields and dropdowns with no fill and no border and their values in pencil, so they stay readable and nothing looks editable; a checked box in pencil; choices as not available |
 | Icon button | `widgets::icon_button` (can be on) and `flat_icon_button`: 26 square, the glyph in ink, raised under the pointer. Always with a tooltip, and named for a screen reader by it |
 | Tool of a block | `widgets::copy_button`: a flat glyph at the block's top right, never a worded button under it; a check shows for 1.5 s after a copy |
 | Tabs of a block | `widgets::caption_tabs`: Base text, pencil or ink, a 2-point ink underline under the current tab |
@@ -299,6 +349,11 @@ selected and copied; the words beside them are not.
   the product name, Airfoil Spline Fitter, keeps its capitals. Captions are
   sentence case too, never set in capitals.
 - **Spelled out**: "Control points", not "Ctrl pts"; "points", not "pts".
+  The only abbreviations are RMS, LSQ, NACA, CAD, STEP, IGES, DXF, mm and
+  units, and the field's own "Max deviation".
+- **Never cut to fit.** Labels, choices and notes in the settings column
+  are written out in full, never truncated or abbreviated to fit a width:
+  the grid is derived from them, and a note wraps.
 - **No trailing colons** on labels. Menu items that open a dialog end with
   an ellipsis ("Export CAD...").
 - **No emoji, no bullets or middle dots** as separators: use a comma.
@@ -320,10 +375,17 @@ selected and copied; the words beside them are not.
    data, reference, limit) and give it its line from the grammar and its
    token.
 5. Run `cargo test -p spline-fitter-gui`. `tests/design_language.rs`
-   checks the sources: colours only from `theme.rs`, sky and earth only on
-   plots, no monospace face, the copy rules, control heights and radii
-   from tokens, dashes only through `theme::Line` and only on plots, icon
-   buttons with tooltips and names. The window tests check what only the
-   running window shows: every control 26 tall and every button named
-   (`every_control_is_control_height`), the tabular digits and the settings
+   checks the sources, all of each file but its module of tests
+   (`the_checks_read_all_the_code`): colours only from `theme.rs`, sky and
+   earth only on plots, no monospace face, the copy rules, control heights
+   and radii from tokens, dashes only through `theme::Line` and only on
+   plots, icon buttons with tooltips and names, and the sidebar's rows
+   measured by the grid. The window tests check what only the running
+   window shows: every control 26 tall and every button and checkbox
+   named (`every_control_is_control_height`), a choice that is not
+   available drawn at full strength, the tabular digits and the settings
    grid. They can save screenshots of each step (`SPLINE_FITTER_SHOTS`).
+
+The licence of B612 travels with every copy: beside the app in the
+packages, and in the app itself (Help > Licences...), so a lone
+executable carries it too.

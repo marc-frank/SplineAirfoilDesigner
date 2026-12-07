@@ -97,6 +97,7 @@ if (-not $NoInstaller) {
 }
 
 # ---- the app alone: a plain download that runs without installing -------------------------------
+# A lone file cannot carry OFL-B612.txt beside it: the app shows the licence itself (Help > Licences...).
 $Plain = Join-Path $Dist "airfoil-spline-fitter-$Version-windows-$Arch.exe"
 Copy-Item $Exe $Plain
 $Outputs += $Plain

@@ -1865,6 +1865,12 @@ fn a_missed_tolerance_is_not_a_solver_failure() {
     let report = h.state().fit.as_ref().unwrap().report.clone().unwrap();
     assert!(report.tolerance == Some(1e-9) && report.max_deviation > 1e-9);
     shot(&mut h, "m_missed_tolerance");
+    // With the deviation shown, the points beyond the tolerance are drawn as misses.
+    h.state_mut().main_plot.deviation_on = true;
+    h.state_mut().main_plot.refresh_deviation();
+    h.run_steps(3);
+    assert!(h.state().main_plot.misses() > 0);
+    shot(&mut h, "m_missed_deviation");
 }
 
 /// The Curvature points toggle marks on the curve the extrema the fit
@@ -4026,10 +4032,12 @@ fn a_batch_into_an_existing_airfoil_keeps_each_runs_cut() {
     assert_eq!(read.runs.iter().map(|r| r.cut.clone()).collect::<Vec<_>>(), kept);
 }
 
-/// Logbook's one control height: every button, field, dropdown, checkbox
-/// row and icon button in the window is 26 tall, in both modes and with
-/// the advanced settings open; the menu bar's titles fill its bar. Every
-/// button has a name a screen reader can say, icon buttons too.
+/// Logbook's one control height: every button, field, dropdown and icon
+/// button in the window is 26 tall, in both modes and with the advanced
+/// settings open; the menu bar's titles fill its bar. A checkbox (its box
+/// and text) stands in a 26-tall row. Every button and checkbox has a name
+/// a screen reader can say, icon buttons too, and every kind of control
+/// checked is found.
 #[test]
 fn every_control_is_control_height() {
     use crate::theme::{size, ThemeMode};
@@ -4042,20 +4050,64 @@ fn every_control_is_control_height() {
     finish(&mut h);
     h.state_mut().advanced_open = true;
     h.run_steps(3);
-    let controls = [Role::Button, Role::TextInput, Role::ComboBox, Role::CheckBox, Role::SpinButton, Role::Slider, Role::RadioButton];
+    let controls = [Role::Button, Role::TextInput, Role::CheckBox];
     for mode in [ThemeMode::Dark, ThemeMode::Light] {
         h.state_mut().set_theme(Some(mode), None);
         h.run_steps(3);
         let mut seen = 0;
         for role in controls {
-            for node in h.query_all_by_role(role) {
+            let nodes: Vec<_> = h.query_all_by_role(role).collect();
+            assert!(!nodes.is_empty(), "no {role:?} in the window");
+            for node in nodes {
                 let (rect, name) = (node.rect(), node.accesskit_node().label().unwrap_or_default());
-                assert!(!name.trim().is_empty() || role != Role::Button, "a button at {rect:?} has no name");
+                assert!(!name.trim().is_empty() || role == Role::TextInput, "a {role:?} at {rect:?} has no name");
                 let height = if rect.top() < size::MENU_BAR_HEIGHT { size::MENU_BAR_HEIGHT - 1.0 } else { size::CONTROL_HEIGHT };
-                assert_eq!(rect.height(), height, "{role:?} {name:?} at {rect:?}");
+                if role == Role::CheckBox {
+                    assert!(rect.height() >= size::CHECK_BOX && rect.height() <= size::CONTROL_HEIGHT, "{name:?} at {rect:?}");
+                } else {
+                    assert_eq!(rect.height(), height, "{role:?} {name:?} at {rect:?}");
+                }
                 seen += 1;
             }
         }
         assert!(seen > 40, "only {seen} controls");
     }
+}
+
+/// A choice that cannot be used keeps its own look at full strength: the
+/// chosen cell in the edge grey (its label in the sheet colour, readable),
+/// not egui's half-faded one. Target is not available with a fixed count.
+#[test]
+fn a_choice_not_available_stays_readable() {
+    use egui::accesskit::Role;
+    use egui_kittest::kittest::Queryable;
+    let mut h = harness();
+    h.run_steps(3);
+    assert!(!h.state().settings.tolerance_mode());
+    for mode in [crate::theme::ThemeMode::Light, crate::theme::ThemeMode::Dark] {
+        h.state_mut().set_theme(Some(mode), None);
+        h.run_steps(3);
+        let rect = h.get_by_role_and_label(Role::Button, "Max deviation").rect();
+        let image = h.render().expect("the window renders");
+        let ppp = h.ctx.pixels_per_point();
+        let at = |x: f32, y: f32| *image.get_pixel((x * ppp) as u32, (y * ppp) as u32);
+        let edge = h.state().palette.edge;
+        let pixel = at(rect.left() + 4.0, rect.center().y);
+        assert_eq!([pixel[0], pixel[1], pixel[2]], [edge.r(), edge.g(), edge.b()], "{mode:?}");
+    }
+}
+
+/// Help > Licences... shows the licence of the typeface the app carries,
+/// so a copy of the app alone carries it too.
+#[test]
+fn the_font_licence_is_shown() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = harness();
+    h.run_steps(2);
+    h.state_mut().dialog = Some(crate::dialogs::Dialog::Licences);
+    // A window inside the main one takes a few frames to grow to its text.
+    h.run_steps(10);
+    assert!(h.query_by_label_contains("Copyright 2012 The B612 Project Authors").is_some());
+    assert!(h.query_by_label_contains("SIL Open Font License, version 1.1").is_some());
+    shot(&mut h, "h_licences");
 }

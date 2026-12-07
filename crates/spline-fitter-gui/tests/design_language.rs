@@ -8,6 +8,33 @@
 use std::fs;
 use std::path::PathBuf;
 
+/// Where a file's module of tests begins: a `#[cfg(test)]` at the start
+/// of a line before `mod`. Other `#[cfg(test)]` items (a field, a helper,
+/// `mod ui_tests;`) are part of the code and are checked with it.
+const TEST_MODULE: &str = "\n#[cfg(test)]\nmod ";
+
+/// Where the module of tests (a `mod` with its body) begins in `text`.
+fn test_module(text: &str) -> Option<usize> {
+    text.match_indices(TEST_MODULE).map(|(k, _)| k).find(|&k| {
+        let line = &text[k + TEST_MODULE.len()..];
+        line[..line.find('\n').unwrap_or(line.len())].trim_end().ends_with('{')
+    })
+}
+
+/// The code of a source: all of it but its modules of tests, which must be
+/// the last things in the file, so nothing after them escapes the checks.
+fn code_of(name: &str, text: &str) -> String {
+    let Some(k) = test_module(text) else { return text.to_string() };
+    let mut rest = &text[k..];
+    while let Some(m) = test_module(rest).filter(|&m| rest[..m].trim().is_empty()) {
+        // A module ends at the first closing brace at the start of a line.
+        let module = &rest[m + 1..];
+        rest = &module[module.find("\n}").map_or(module.len(), |e| e + 2)..];
+    }
+    assert!(rest.trim().is_empty(), "{name}: code after its modules of tests is not checked");
+    text[..k + 1].to_string()
+}
+
 /// Every GUI source file with its name, tests left out.
 fn sources() -> Vec<(String, String)> {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src");
@@ -17,14 +44,28 @@ fn sources() -> Vec<(String, String)> {
         .map(|e| e.path())
         .filter(|p| p.extension().is_some_and(|x| x == "rs"))
         .map(|p| {
-            let text = fs::read_to_string(&p).unwrap();
-            let code = text.split("#[cfg(test)]").next().unwrap().to_string();
-            (p.file_name().unwrap().to_string_lossy().into_owned(), code)
+            let name = p.file_name().unwrap().to_string_lossy().into_owned();
+            let code = code_of(&name, &fs::read_to_string(&p).unwrap().replace("\r\n", "\n"));
+            (name, code)
         })
         .filter(|(name, _)| name != "ui_tests.rs")
         .collect();
     files.sort();
     files
+}
+
+/// The checks read the whole of each file but its tests: a `#[cfg(test)]`
+/// inside the code (a field, a helper) does not end what they read.
+#[test]
+fn the_checks_read_all_the_code() {
+    for (name, code) in sources() {
+        let text = whole(&name).replace("\r\n", "\n");
+        let tests = test_module(&text).map_or(0, |k| text.len() - k - 1);
+        assert_eq!(code.len() + tests, text.len(), "{name}");
+    }
+    // plots.rs has a #[cfg(test)] field near its top, and is read past it.
+    let plots = sources().into_iter().find(|(n, _)| n == "plots.rs").unwrap().1;
+    assert!(plots.contains("pub fn show_plot(") && plots.contains("impl MainPlot"));
 }
 
 /// The whole text of one source file, its tests included.
@@ -113,7 +154,8 @@ fn sky_and_earth_only_on_plots() {
         if ["theme.rs", "plots.rs"].contains(&name.as_str()) {
             continue;
         }
-        for token in ["p.sky", "p.earth", ".section(", ".tooth(", "sky_tooth", "earth_tooth"] {
+        // A palette's sky or earth, whatever the palette is called.
+        for token in [".sky", ".earth", ".section(", ".tooth("] {
             assert!(!code.contains(token), "{name} draws in {token}");
         }
     }
@@ -212,6 +254,22 @@ fn radii_come_from_the_tokens() {
             assert!(!arg.starts_with(|c: char| c.is_ascii_digit()), "{name} writes a radius by number");
         }
     }
+}
+
+/// The settings grid is computed from the sidebar's labels and choices:
+/// the sidebar draws its rows only through `row`, `check` and `choice`,
+/// which check that theirs are among those the grid is measured from.
+#[test]
+fn the_settings_grid_measures_the_sidebar() {
+    let sidebar = sources().into_iter().find(|(n, _)| n == "sidebar.rs").unwrap().1;
+    for f in ["form_row(", "check_row(", "segmented("] {
+        assert_eq!(sidebar.matches(f).count(), 1, "sidebar.rs calls {f} outside its row helpers");
+    }
+    for helper in ["fn row<", "fn check<", "fn choice<"] {
+        assert!(sidebar.contains(helper), "sidebar.rs has no {helper}");
+    }
+    assert_eq!(sidebar.matches("SETTINGS_LABELS.contains(&label)").count(), 2);
+    assert!(sidebar.contains("SETTINGS_CHOICES.iter().any("));
 }
 
 /// Every icon button has a tooltip and a name a screen reader can say.

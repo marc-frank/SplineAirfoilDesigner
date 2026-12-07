@@ -310,14 +310,20 @@ impl App {
     /// up front, so a switch of the mode (by the user or by the system)
     /// only picks the other one and never draws a frame of the wrong
     /// widgets; the palette for painting is read from the mode egui shows.
-    fn apply_theme(&mut self, ctx: &egui::Context) {
+    /// A change made in the app (View > Theme...) is applied here, at the
+    /// start of the next pass: egui gave this pass's root `ui` the style
+    /// before it, so the root takes the new one too, and nothing drawn in
+    /// this pass mixes the two.
+    fn apply_theme(&mut self, ui: &mut Ui) {
+        let ctx = ui.ctx().clone();
         let key = (self.theme_mode, self.temperature, self.scroll_ms);
         if self.applied != Some(key) {
             self.applied = Some(key);
-            theme::install(ctx, self.temperature);
+            theme::install(&ctx, self.temperature);
             let seconds = self.scroll_ms as f32 / 1000.0;
             ctx.all_styles_mut(|s| s.scroll_animation.duration = egui::Rangef::new(seconds * 0.3, seconds));
             ctx.set_theme(self.theme_mode.preference());
+            ui.set_style(ctx.global_style());
         }
         let dark = ctx.theme() == egui::Theme::Dark;
         if self.palette.dark != dark || self.palette != Palette::new(dark, self.temperature) {
@@ -731,19 +737,22 @@ impl App {
             }));
             titles.push(bar_menu(ui, "&Help", |ui| {
                 // The browser's page is the latest release: nothing to check.
-                let all = [("&About", ""), ("Check for &updates", ""), ("Check when the app &starts", "")];
-                let entries = &all[..if WEB { 1 } else { all.len() }];
+                let all = [("&About", ""), ("&Licences...", ""), ("Check for &updates", ""), ("Check when the app &starts", "")];
+                let entries = &all[..if WEB { 2 } else { all.len() }];
                 let m = MenuLayout::of(ui, entries, !WEB);
                 if m.item(ui, &p, entries[0], true, None) {
                     self.set_status(format!("{} {}", spline_fitter::APP_NAME, spline_fitter::VERSION));
                 }
+                if m.item(ui, &p, entries[1], true, None) {
+                    self.dialog = Some(crate::dialogs::Dialog::Licences);
+                }
                 #[cfg(not(target_arch = "wasm32"))]
                 {
                     menu_separator(ui);
-                    if m.item(ui, &p, entries[1], true, None) {
+                    if m.item(ui, &p, entries[2], true, None) {
                         self.check_for_updates(ui.ctx());
                     }
-                    if m.item(ui, &p, entries[2], true, Some(self.updates.on_start)) {
+                    if m.item(ui, &p, entries[3], true, Some(self.updates.on_start)) {
                         self.set_update_check(!self.updates.on_start);
                     }
                 }
@@ -1164,7 +1173,7 @@ fn bar_menu<'t>(ui: &mut Ui, title: &'t str, content: impl FnOnce(&mut Ui)) -> (
 
 /// The arrow of a submenu entry: a small triangle near the menu's edge.
 fn submenu_arrow(ui: &Ui, p: &crate::theme::Palette, rect: egui::Rect) {
-    let color = if ui.is_enabled() { p.pencil } else { p.pencil };
+    let color = if ui.is_enabled() { p.pencil } else { p.disabled };
     let tip = egui::pos2(rect.right() - 5.5, rect.center().y);
     let points = vec![tip + egui::vec2(-4.5, -4.5), tip + egui::vec2(-4.5, 4.5), tip];
     ui.painter().add(egui::Shape::convex_polygon(points, color, egui::Stroke::NONE));
@@ -1200,7 +1209,7 @@ impl eframe::App for App {
                 i.smooth_scroll_delta = egui::Vec2::ZERO;
             });
         }
-        self.apply_theme(&ctx);
+        self.apply_theme(ui);
         self.tick_job(&ctx);
         #[cfg(not(target_arch = "wasm32"))]
         self.tick_updates();

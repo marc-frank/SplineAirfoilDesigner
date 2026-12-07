@@ -9,8 +9,8 @@ use spline_fitter::Vec2;
 
 use crate::app::App;
 use crate::settings::{Change, IntSweep};
-use crate::theme::{size, typeface, Glyph, Palette};
-use crate::widgets::{self, caption, form_row, muted, Field, IntOptions};
+use crate::theme::{size, typeface, Glyph, Palette, SettingsGrid, SETTINGS_CHOICES, SETTINGS_LABELS};
+use crate::widgets::{self, caption, muted, Field, IntOptions};
 
 /// The tooltip of the Data section's Open button: it opens either kind of
 /// file the app opens.
@@ -34,7 +34,31 @@ fn section(ui: &mut Ui, p: &Palette, title: &str, content: impl FnOnce(&mut Ui))
 
 /// The field width beside a form label.
 fn field_width(ui: &Ui) -> f32 {
-    (ui.available_width() - size::LABEL_WIDTH - size::LABEL_GAP).max(size::FIELD_MIN_WIDTH)
+    (ui.available_width() - SettingsGrid::of(ui.ctx()).label - size::LABEL_GAP).max(size::FIELD_MIN_WIDTH)
+}
+
+/// A settings row. Its label is one of those the settings grid is
+/// measured from, so a new or longer label widens the grid.
+fn row<R>(ui: &mut Ui, p: &Palette, label: &str, enabled: bool, field: impl FnOnce(&mut Ui) -> R) -> R {
+    debug_assert!(SETTINGS_LABELS.contains(&label), "{label:?} is not in theme::SETTINGS_LABELS");
+    widgets::form_row(ui, p, label, enabled, "", field)
+}
+
+/// A settings row holding a checkbox, its label measured as [`row`]'s.
+fn check<R>(ui: &mut Ui, p: &Palette, label: &str, enabled: bool, field: impl FnOnce(&mut Ui) -> R) -> R {
+    debug_assert!(SETTINGS_LABELS.contains(&label), "{label:?} is not in theme::SETTINGS_LABELS");
+    widgets::check_row(ui, p, label, enabled, field)
+}
+
+/// A segmented choice of the settings column. Its choices are among
+/// those the grid is measured from, so a wider one widens the column.
+fn choice<T: PartialEq + Copy>(ui: &mut Ui, p: &Palette, value: &mut T, items: &[(T, &str, &str)], width: f32) -> bool {
+    debug_assert!(
+        SETTINGS_CHOICES.iter().any(|c| c.len() == items.len() && c.iter().zip(items).all(|(a, (_, b, _))| a == b)),
+        "{:?} is not in theme::SETTINGS_CHOICES",
+        items.iter().map(|i| i.1).collect::<Vec<_>>()
+    );
+    widgets::segmented(ui, p, value, items, width)
 }
 
 /// Where the junctions of `sections` sections sit on a corner of the
@@ -95,16 +119,14 @@ sections that is a sharp nose. The Sections setting alone places the
 junctions; a corner without a junction on it is fitted like the rest
 of its side. Per junction in the run table says what each run had.
 Off: every junction has the Continuity set.";
-    widgets::check_row(ui, p, "Corners", true, |ui| {
-        ui.spacing_mut().item_spacing.x = size::LABEL_GAP;
+    check(ui, p, "Corners", true, |ui| {
         widgets::checkbox(ui, p, &mut s.corners, "Join with G0").on_hover_text(tip);
-        if !found.is_empty() {
-            // A long list is cut short; the hover text has all of it.
-            let hover = format!("{found}
-{found_tip}");
-            ui.add(egui::Label::new(RichText::new(found).color(p.pencil)).truncate()).on_hover_text(hover);
-        }
     });
+    // Where the corners are: a note under the checkbox, wrapped, never cut
+    // short; its hover text says what it means.
+    if !found.is_empty() {
+        widgets::note_row(ui, p, &found).on_hover_text(found_tip);
+    }
 }
 
 /// An integer spin box with its sweep toggle and end box.
@@ -152,7 +174,7 @@ impl App {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 self.data_card(ui);
                 let fitting = self.fitting();
-                ui.add_enabled_ui(!fitting, |ui| {
+                widgets::lock_form(ui, fitting, |ui| {
                     self.method_section(ui);
                     self.curve_section(ui);
                 });
@@ -245,8 +267,8 @@ impl App {
         section(ui, &p, "Method", |ui| {
             let s = &mut self.settings;
             let width = field_width(ui);
-            form_row(ui, &p, "Optimizer", true, "", |ui| {
-                widgets::segmented(
+            row(ui, &p, "Optimizer", true, |ui| {
+                choice(
                     ui,
                     &p,
                     &mut s.optimizer,
@@ -259,8 +281,8 @@ impl App {
             });
             let view = s.view(false);
             if view.varpro {
-                form_row(ui, &p, "Goal", true, "", |ui| {
-                    widgets::segmented(
+                row(ui, &p, "Goal", true, |ui| {
+                    choice(
                         ui,
                         &p,
                         &mut s.tolerance_goal,
@@ -271,9 +293,9 @@ impl App {
                         width,
                     );
                 });
-                form_row(ui, &p, "Target", view.tolerance_mode, "", |ui| {
+                row(ui, &p, "Target", view.tolerance_mode, |ui| {
                     ui.add_enabled_ui(view.tolerance_mode, |ui| {
-                        widgets::segmented(
+                        choice(
                             ui,
                             &p,
                             &mut s.tolerance_metric,
@@ -299,7 +321,7 @@ impl App {
                     ToleranceMetric::RmsDeviation => "Root mean square of the orthogonal distances of the data points to the curve.",
                 };
                 let tolerance_label = s.tolerance_metric.name();
-                form_row(ui, &p, tolerance_label, view.tolerance_mode, "", |ui| {
+                row(ui, &p, tolerance_label, view.tolerance_mode, |ui| {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = size::CONTROL_GAP;
                         let auto_w = widgets::checkbox_width(ui, "Auto");
@@ -321,8 +343,8 @@ impl App {
                         });
                     });
                 });
-                form_row(ui, &p, "Knots", true, "", |ui| {
-                    widgets::segmented(
+                row(ui, &p, "Knots", true, |ui| {
+                    choice(
                         ui,
                         &p,
                         &mut s.knot_placement,
@@ -334,12 +356,12 @@ impl App {
                     );
                 });
                 let view = s.view(false);
-                form_row(ui, &p, "Knot spacing", view.free_knots, "", |ui| {
+                row(ui, &p, "Knot spacing", view.free_knots, |ui| {
                     ui.add_enabled_ui(view.knot_gap_enabled, |ui| knot_gap_field(ui, &p, &mut s.knot_gap, width));
                 });
             } else {
-                form_row(ui, &p, "Parameterization", true, "", |ui| {
-                    widgets::segmented(ui, &p, &mut s.parameterization, &[
+                row(ui, &p, "Parameterization", true, |ui| {
+                    choice(ui, &p, &mut s.parameterization, &[
                         (Parameterization::Centripetal, "Centripetal", "Space the data parameters by the square root of the point distances.\nFollows tight curvature, such as the leading edge, more closely."),
                         (Parameterization::ArcLength, "Arc length", "Space the data parameters by the distance along the data."),
                     ], width);
@@ -354,7 +376,7 @@ impl App {
             let s = &mut self.settings;
             let view = s.view(false);
             let width = field_width(ui);
-            form_row(ui, &p, "Degree", true, "", |ui| {
+            row(ui, &p, "Degree", true, |ui| {
                 sweep_field(
                     ui,
                     &p,
@@ -365,7 +387,7 @@ impl App {
                 );
             });
             let count_label = if view.tolerance_mode { "Start count" } else { "Control points" };
-            form_row(ui, &p, count_label, true, "", |ui| {
+            row(ui, &p, count_label, true, |ui| {
                 ui.add_enabled_ui(true, |ui| {
                     sweep_field(
                         ui,
@@ -377,12 +399,12 @@ impl App {
                     );
                 });
             });
-            widgets::check_row(ui, &p, "Bézier", true, |ui| {
+            check(ui, &p, "Bézier", true, |ui| {
                 widgets::checkbox(ui, &p, &mut s.bezier, "Single span").on_hover_text(
                     "On: every section is one Bézier curve, a single span whose control\npoints are one more than its degree. Setting the degree sets the\ncontrol points and the other way round, a sweep of one sweeps both,\nand a tolerance search raises and lowers the degree with the count.\nOff: degree and control points are set apart, and a section can have\nseveral spans.",
                 );
             });
-            form_row(ui, &p, "Sections", true, "", |ui| {
+            row(ui, &p, "Sections", true, |ui| {
                 sweep_field(ui, &p, "sections", &mut s.sections, width, "Number of sections, each its own spline, joined at junctions.\n2 (default) splits upper and lower surface at the leading edge.");
             });
             let letter = s.continuity_letter();
@@ -393,18 +415,18 @@ impl App {
                 "Curvature matches across junctions",
                 "Curvature rate matches across junctions",
             ];
-            form_row(ui, &p, "Continuity", view.has_junctions, "", |ui| {
+            row(ui, &p, "Continuity", view.has_junctions, |ui| {
                 ui.add_enabled_ui(view.has_junctions, |ui| {
                     let items: Vec<(usize, &str, &str)> = (0..4).map(|i| (i, labels[i].as_str(), tips[i])).collect();
-                    widgets::segmented(ui, &p, &mut s.continuity, &items, width);
+                    choice(ui, &p, &mut s.continuity, &items, width);
                 });
             });
             corners_row(ui, &p, s, self.airfoil.as_ref());
             if view.varpro {
-                form_row(ui, &p, "Type", view.has_junctions, "", |ui| {
+                row(ui, &p, "Type", view.has_junctions, |ui| {
                     ui.add_enabled_ui(view.has_junctions, |ui| {
                         let tip = "Geometric: tangent direction, curvature and curvature rate match\nacross the junction (what CAD calls G1/G2/G3).\nParametric: the derivative vectors themselves match (C1/C2/C3),\nwhich is stricter and needs more control points.\nOnly VarPro LM supports geometric continuity; other optimizers\nalways use parametric.";
-                        widgets::segmented(ui, &p, &mut s.geometric, &[(true, "Geometric", tip), (false, "Parametric", tip)], width);
+                        choice(ui, &p, &mut s.geometric, &[(true, "Geometric", tip), (false, "Parametric", tip)], width);
                     });
                 });
             }
@@ -422,12 +444,12 @@ impl App {
                 return;
             }
             ui.add_space(size::LABEL_GAP - size::CONTROL_GAP);
-            ui.add_enabled_ui(!fitting, |ui| {
+            widgets::lock_form(ui, fitting, |ui| {
                 let s = &mut self.settings;
                 let view = s.view(false);
                 let width = field_width(ui);
                 if view.varpro {
-                    let response = form_row(ui, &p, "Per junction", view.has_junctions, "", |ui| {
+                    let response = row(ui, &p, "Per junction", view.has_junctions, |ui| {
                         ui.add_enabled_ui(view.has_junctions, |ui| {
                             widgets::text_field(ui, &p, "per_junction", &mut s.per_junction, width, "G2, C1  (blank = same everywhere)", 0)
                                 .on_hover_text("Continuity of each junction in order, overriding the Continuity\nsetting. One entry per junction (sections - 1), each G0-G3 or C0-C3.\nVarPro LM only.")
@@ -437,7 +459,7 @@ impl App {
                     if response.lost_focus() {
                         s.keep_curve_valid(Change::Other);
                     }
-                    form_row(ui, &p, "Smoothing", view.smoothing_enabled, "", |ui| {
+                    row(ui, &p, "Smoothing", view.smoothing_enabled, |ui| {
                         ui.add_enabled_ui(view.smoothing_enabled, |ui| {
                             ui.vertical(|ui| {
                                 ui.horizontal(|ui| {
@@ -466,7 +488,7 @@ impl App {
                         });
                     });
                 }
-                widgets::check_row(ui, &p, "Junctions", view.has_junctions, |ui| {
+                check(ui, &p, "Junctions", view.has_junctions, |ui| {
                     ui.add_enabled_ui(view.has_junctions, |ui| {
                         widgets::checkbox(ui, &p, &mut s.optimize_junctions, "Optimize positions").on_hover_text("Optimize the position of every junction, instead of keeping the\nsection split points fixed. The split points are where the junctions\nstart; the data is fitted by the whole curve, so points move between\nsections with them.");
                     });
@@ -503,8 +525,13 @@ impl App {
             if ui.add_sized([width, size::CONTROL_HEIGHT], egui::Button::new("Cancel")).on_hover_text("Stop the fit (Esc)").clicked() {
                 self.on_cancel();
             }
-        } else if widgets::primary_button(ui, &p, "Fit spline", width).on_hover_text("Fit the spline (Ctrl+Enter)").clicked() {
-            self.on_fit();
+        } else {
+            // Without an airfoil there is nothing to fit: it says how to start.
+            let ready = self.airfoil.is_some();
+            let tip = if ready { "Fit the spline (Ctrl+Enter)" } else { "Open an airfoil to fit it (Ctrl+O)" };
+            if widgets::primary_button(ui, &p, "Fit spline", "Ctrl+Enter", width, ready).on_hover_text(tip).clicked() {
+                self.on_fit();
+            }
         }
     }
 

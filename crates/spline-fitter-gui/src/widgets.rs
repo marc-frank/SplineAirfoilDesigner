@@ -5,7 +5,7 @@
 use eframe::egui::{self, Align, Button, CornerRadius, FontId, Key, Layout, Response, RichText, Sense, TextEdit, Ui, Vec2};
 use spline_fitter::formatting::{decimal_point, number};
 
-use crate::theme::{size, typeface, Glyph, Line, Palette};
+use crate::theme::{size, typeface, Glyph, Line, Palette, SettingsGrid};
 
 /// The corners of a control: things you press or type into.
 fn control_radius() -> CornerRadius {
@@ -81,7 +81,43 @@ pub fn muted(ui: &mut Ui, p: &Palette, text: impl Into<String>) -> Response {
     ui.label(RichText::new(text.into()).size(typeface::MICRO).color(p.pencil))
 }
 
-/// A form row: a label column of fixed width, then the field.
+/// Where a locked form keeps that it is locked while it is drawn.
+fn locked_id() -> egui::Id {
+    egui::Id::unique("form_locked")
+}
+
+/// Runs `add` with its controls locked while `locked` (a fit runs): they
+/// are disabled, and draw so that their values stay readable (section 8.2
+/// of the design) rather than as not available.
+pub fn lock_form<R>(ui: &mut Ui, locked: bool, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let id = locked_id();
+    let before = ui.ctx().data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
+    ui.ctx().data_mut(|d| d.insert_temp(id, before || locked));
+    let inner = ui.add_enabled_ui(!locked, add).inner;
+    ui.ctx().data_mut(|d| d.insert_temp(id, before));
+    inner
+}
+
+/// How a control is drawn: live, locked while a fit runs (its value stays
+/// readable), or not available.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum State {
+    Live,
+    Locked,
+    Off,
+}
+
+fn state(ui: &Ui) -> State {
+    if ui.is_enabled() {
+        State::Live
+    } else if ui.ctx().data(|d| d.get_temp::<bool>(locked_id())).unwrap_or(false) {
+        State::Locked
+    } else {
+        State::Off
+    }
+}
+
+/// A form row: the label column of the settings grid, then the field.
 pub fn form_row<R>(ui: &mut Ui, p: &Palette, label: &str, enabled: bool, tooltip: &str, field: impl FnOnce(&mut Ui) -> R) -> R {
     form_row_of(ui, p, label, enabled, tooltip, size::CONTROL_HEIGHT, field)
 }
@@ -101,7 +137,8 @@ fn form_row_of<R>(ui: &mut Ui, p: &Palette, label: &str, enabled: bool, tooltip:
             // A label of a control that is not available dims, also while
             // the whole form is locked (a fit runs).
             let color = if enabled && ui.is_enabled() { p.ink } else { p.disabled };
-            let (rect, response) = ui.allocate_exact_size(Vec2::new(size::LABEL_WIDTH, height), Sense::hover());
+            let label_width = SettingsGrid::of(ui.ctx()).label;
+            let (rect, response) = ui.allocate_exact_size(Vec2::new(label_width, height), Sense::hover());
             ui.add_space(size::LABEL_GAP - ui.spacing().item_spacing.x);
             ui.painter().text(rect.left_center(), egui::Align2::LEFT_CENTER, label, FontId::proportional(typeface::BASE), color);
             if !tooltip.is_empty() {
@@ -114,22 +151,53 @@ fn form_row_of<R>(ui: &mut Ui, p: &Palette, label: &str, enabled: bool, tooltip:
     inner
 }
 
-/// The primary action, the one per window: an ink button with its label in
-/// the sheet colour, Base Bold.
-pub fn primary_button(ui: &mut Ui, p: &Palette, text: &str, width: f32) -> Response {
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, size::CONTROL_HEIGHT), Sense::click());
-    let fill = if response.is_pointer_button_down_on() {
-        p.ink_pressed
-    } else if response.hovered() {
-        p.ink_hover
-    } else {
-        p.ink
-    };
-    ui.painter().rect_filled(rect, control_radius(), fill);
-    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, text, crate::fonts::bold_id(typeface::BASE), p.sheet);
+/// A note under a form row's control: Micro pencil, from the control
+/// column's left edge, wrapped at the right, never cut short.
+pub fn note_row(ui: &mut Ui, p: &Palette, text: &str) -> Response {
+    let indent = SettingsGrid::of(ui.ctx()).label + size::LABEL_GAP;
+    ui.horizontal(|ui| {
+        ui.add_space(indent);
+        ui.add(egui::Label::new(RichText::new(text).size(typeface::MICRO).color(p.pencil)).wrap())
+    })
+    .inner
+}
+
+/// The primary action, the one per window: an ink button with its label
+/// in the sheet colour (Base Bold) 12 points in from the left, and its
+/// shortcut at the right in the key hint grey. Not available, it is raised
+/// with its label in the disabled grey.
+pub fn primary_button(ui: &mut Ui, p: &Palette, text: &str, key: &str, width: f32, enabled: bool) -> Response {
+    let enabled = enabled && ui.is_enabled();
+    let sense = if enabled { Sense::click() } else { Sense::hover() };
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, size::CONTROL_HEIGHT), sense);
+    unfaded(ui, |ui| {
+        let (fill, label, hint) = if !enabled {
+            (p.raised, p.disabled, p.disabled)
+        } else if response.is_pointer_button_down_on() {
+            (p.ink_pressed, p.sheet, p.key_hint)
+        } else if response.hovered() {
+            (p.ink_hover, p.sheet, p.key_hint_hover)
+        } else {
+            (p.ink, p.sheet, p.key_hint)
+        };
+        let painter = ui.painter();
+        painter.rect_filled(rect, control_radius(), fill);
+        let middle = rect.center().y;
+        painter.text(egui::pos2(rect.left() + size::BUTTON_PADDING, middle), egui::Align2::LEFT_CENTER, text, crate::fonts::bold_id(typeface::BASE), label);
+        if !key.is_empty() {
+            painter.text(egui::pos2(rect.right() - size::BUTTON_PADDING, middle), egui::Align2::RIGHT_CENTER, key, FontId::proportional(typeface::BASE), hint);
+        }
+        if response.has_focus() {
+            painter.add(focus_ring(p, rect));
+        }
+    });
     // Painted, not a widget of egui's: named for a screen reader here.
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, text));
-    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, text));
+    if enabled {
+        response.on_hover_cursor(egui::CursorIcon::PointingHand)
+    } else {
+        response
+    }
 }
 
 /// A 1-point ink outline: the default button of a dialog, the focused
@@ -161,7 +229,7 @@ pub fn push_button(ui: &mut Ui, p: &Palette, enabled: bool, text: &str) -> Respo
         ui.add(button)
     } else {
         let response = unpainted(ui, |ui| ui.add_enabled(false, button));
-        paint_disabled_button(ui, p, &response, text, control_radius());
+        unfaded(ui, |ui| paint_disabled_button(ui, p, &response, text, control_radius()));
         response
     };
     ui.spacing_mut().button_padding.x = padding;
@@ -204,7 +272,7 @@ pub fn toggle_button(ui: &mut Ui, p: &Palette, text: &str, checked: bool, toolti
         .inner
     } else {
         let response = unpainted(ui, |ui| ui.add(button));
-        paint_disabled_button(ui, p, &response, text, control_radius());
+        unfaded(ui, |ui| paint_disabled_button(ui, p, &response, text, control_radius()));
         response
     };
     ui.spacing_mut().button_padding.x = padding;
@@ -232,11 +300,15 @@ pub fn tristate_checkbox(ui: &mut Ui, p: &Palette, checked: &mut bool, partly: b
     unfaded(ui, |ui| checkbox_body(ui, p, checked, partly, text))
 }
 
+/// A checkbox is its 14 box and its text; the row it stands in (a
+/// [`check_row`]) is the control height.
 fn checkbox_body(ui: &mut Ui, p: &Palette, checked: &mut bool, partly: bool, text: RichText) -> Response {
     const BOX: f32 = size::CHECK_BOX;
-    let enabled = ui.is_enabled();
+    let state = state(ui);
+    let enabled = state == State::Live;
     let width = checkbox_width(ui, text.text());
     let color = if enabled { p.ink } else { p.disabled };
+    let name = text.text().to_string();
     let galley = egui::WidgetText::from(text).into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, egui::TextStyle::Body);
     let height = galley.size().y.max(BOX);
     let (rect, mut response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
@@ -244,18 +316,22 @@ fn checkbox_body(ui: &mut Ui, p: &Palette, checked: &mut bool, partly: bool, tex
         *checked = !*checked;
         response.mark_changed();
     }
+    // Painted, not a widget of egui's: named, with its state, here.
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, enabled, *checked, &name));
     let indicator = egui::Rect::from_center_size(egui::pos2(rect.left() + BOX / 2.0, rect.center().y), Vec2::splat(BOX));
     let on = *checked || partly;
-    let (fill, border) = match (enabled, on) {
-        // Locked or not available: the box dims; a checked one stays
-        // readable in pencil.
-        (false, true) => (p.pencil, p.pencil),
-        (false, false) => (p.field, p.disabled),
-        (true, true) if response.is_pointer_button_down_on() => (p.ink_pressed, p.ink_pressed),
-        (true, true) => (p.ink, p.ink),
-        (true, false) if response.is_pointer_button_down_on() => (p.selected, p.ink),
-        (true, false) if response.hovered() => (p.field, p.ink),
-        (true, false) => (p.field, p.edge),
+    let pressed = response.is_pointer_button_down_on();
+    let (fill, border) = match (state, on) {
+        // Locked while a fit runs: a checked box stays readable in pencil.
+        (State::Locked, true) => (p.pencil, p.pencil),
+        // Not available: the box in the disabled grey.
+        (State::Off, true) => (p.disabled, p.disabled),
+        (State::Locked | State::Off, false) => (p.field, p.disabled),
+        (State::Live, true) if pressed => (p.ink_pressed, p.ink_pressed),
+        (State::Live, true) => (p.ink, p.ink),
+        (State::Live, false) if pressed => (p.selected, p.ink),
+        (State::Live, false) if response.hovered() => (p.field, p.ink),
+        (State::Live, false) => (p.field, p.edge),
     };
     ui.painter().rect(indicator, control_radius(), fill, egui::Stroke::new(1.0, border), egui::StrokeKind::Inside);
     if partly {
@@ -365,14 +441,18 @@ fn unfaded<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
 
 /// The frame of a field or a dropdown: the field fill, a rule on three
 /// sides and an edge at the bottom (3:1 on the frame), the edge all round
-/// under the pointer, and the focus ring outside. Not available or locked,
-/// it has no fill and a rule border.
-fn field_frame(p: &Palette, rect: egui::Rect, enabled: bool, hovered: bool, focused: bool) -> egui::Shape {
+/// under the pointer, and the focus ring outside. Not available, it has no
+/// fill and a rule border; locked while a fit runs, neither, so nothing
+/// looks editable.
+fn field_frame(p: &Palette, rect: egui::Rect, state: State, hovered: bool, focused: bool) -> egui::Shape {
     let radius = control_radius();
     let mut shapes = Vec::new();
-    if !enabled {
-        shapes.push(egui::Shape::Rect(egui::epaint::RectShape::stroke(rect, radius, egui::Stroke::new(1.0, p.rule), egui::StrokeKind::Inside)));
-        return egui::Shape::Vec(shapes);
+    match state {
+        State::Locked => return egui::Shape::Noop,
+        State::Off => {
+            return egui::Shape::Rect(egui::epaint::RectShape::stroke(rect, radius, egui::Stroke::new(1.0, p.rule), egui::StrokeKind::Inside));
+        }
+        State::Live => {}
     }
     let border = if hovered || focused { p.edge } else { p.rule };
     shapes.push(egui::Shape::Rect(egui::epaint::RectShape::new(rect, radius, p.field, egui::Stroke::new(1.0, border), egui::StrokeKind::Inside)));
@@ -384,6 +464,16 @@ fn field_frame(p: &Palette, rect: egui::Rect, enabled: bool, hovered: bool, focu
         shapes.push(focus_ring(p, rect));
     }
     egui::Shape::Vec(shapes)
+}
+
+/// A field's value: ink; locked while a fit runs, pencil, readable (it is
+/// what is being fitted); not available, the disabled grey.
+fn value_color(p: &Palette, state: State) -> egui::Color32 {
+    match state {
+        State::Live => p.ink,
+        State::Locked => p.pencil,
+        State::Off => p.disabled,
+    }
 }
 
 /// The focus ring: 2 points of ink, a point outside the control.
@@ -405,7 +495,8 @@ fn field_body(
     clearable: bool,
 ) -> (Response, bool) {
     const CLEAR: f32 = 20.0;
-    let enabled = ui.is_enabled();
+    let state = state(ui);
+    let enabled = state == State::Live;
     let (outer, frame_response) = ui.allocate_exact_size(Vec2::new(width, size::CONTROL_HEIGHT), Sense::hover());
     let show_clear = clearable && enabled && !text.is_empty();
     let edit_rect = if clearable { egui::Rect::from_min_max(outer.min, egui::pos2(outer.right() - CLEAR, outer.bottom())) } else { outer };
@@ -415,8 +506,7 @@ fn field_body(
         .id(ui.make_persistent_id(id_salt))
         .frame(egui::Frame::NONE.inner_margin(egui::Margin { left: padding as i8, right: padding as i8, top: 0, bottom: 0 }))
         .hint_text(RichText::new(hint).color(p.pencil))
-        // Locked while a fit runs, a value stays readable in pencil.
-        .text_color(if enabled { p.ink } else { p.pencil })
+        .text_color(value_color(p, state))
         .align(egui::Align2::LEFT_CENTER)
         .desired_width(edit_rect.width() - 2.0 * padding)
         .min_size(edit_rect.size());
@@ -435,7 +525,7 @@ fn field_body(
         cleared = clear.clicked();
     }
     let hovered = response.hovered() || frame_response.hovered();
-    ui.painter().set(background, field_frame(p, outer, enabled, hovered, response.has_focus()));
+    ui.painter().set(background, field_frame(p, outer, state, hovered, response.has_focus()));
     (response, cleared)
 }
 
@@ -474,6 +564,8 @@ pub fn temperature_slider(ui: &mut Ui, p: &Palette, value: &mut i32, width: f32)
     let x = span.start() + (*value as f32 + 100.0) / 200.0 * (span.end() - span.start());
     let fill = if response.hovered() || response.dragged() { p.ink_hover } else { p.ink };
     ui.painter().circle(egui::pos2(x, rect.center().y), handle / 2.0, fill, egui::Stroke::new(1.0, p.sheet));
+    // Painted, not a widget of egui's: a slider for a screen reader.
+    response.widget_info(|| egui::WidgetInfo::slider(ui.is_enabled(), f64::from(*value), "Temperature"));
     response
 }
 
@@ -579,6 +671,11 @@ pub fn icon_button(ui: &mut Ui, p: &Palette, glyph: Glyph, checked: bool, toolti
 /// chosen cell stays readable in the edge grey. True when the choice
 /// changed.
 pub fn segmented<T: PartialEq + Copy>(ui: &mut Ui, p: &Palette, value: &mut T, items: &[(T, &str, &str)], width: f32) -> bool {
+    // Disabled, it draws its own look rather than egui's faded one.
+    unfaded(ui, |ui| segmented_body(ui, p, value, items, width))
+}
+
+fn segmented_body<T: PartialEq + Copy>(ui: &mut Ui, p: &Palette, value: &mut T, items: &[(T, &str, &str)], width: f32) -> bool {
     let mut changed = false;
     let n = items.len() as f32;
     let each = (width / n).floor();
@@ -762,7 +859,8 @@ fn number_body(
     let buffer_id = id.with("buffer");
     let mut changed = false;
     let arrows = size::STEP_STRIP;
-    let enabled = ui.is_enabled();
+    let state = state(ui);
+    let enabled = state == State::Live;
     let (outer, frame_response) = ui.allocate_exact_size(Vec2::new(width.max(40.0), size::CONTROL_HEIGHT), Sense::hover());
     let background = ui.painter().add(egui::Shape::Noop);
     let editing: Option<String> = ui.data(|d| d.get_temp::<EditBuffer>(buffer_id)).map(|b| b.0);
@@ -772,8 +870,7 @@ fn number_body(
         .id(id)
         .frame(egui::Frame::NONE.inner_margin(egui::Margin { left: size::CELL_PADDING as i8, right: 0, top: 0, bottom: 0 }))
         .font(FontId::proportional(typeface::BASE))
-        // Locked while a fit runs, a value stays readable in pencil.
-        .text_color(if enabled { p.ink } else { p.pencil })
+        .text_color(value_color(p, state))
         .align(egui::Align2::LEFT_CENTER)
         .desired_width(text_rect.width() - size::CELL_PADDING)
         .min_size(text_rect.size());
@@ -860,7 +957,7 @@ fn number_body(
             });
         }
     }
-    ui.painter().set(background, field_frame(p, outer, enabled, hovered, response.has_focus()));
+    ui.painter().set(background, field_frame(p, outer, state, hovered, response.has_focus()));
     if hovered || response.has_focus() {
         for (r, glyph, pressed) in steps {
             if pressed {
@@ -1096,7 +1193,8 @@ pub fn named_combo(
     let before = *selected;
     // As wide as the longest item, its padding and the chevron.
     let width = if width > 0.0 { width } else { combo_width(ui, items) };
-    let enabled = ui.is_enabled();
+    let state = state(ui);
+    let enabled = state == State::Live;
     let chevron = if enabled { p.ink } else { p.disabled };
     let text = items.get(*selected).copied().unwrap_or("");
     let font = FontId::proportional(typeface::BASE);
@@ -1149,9 +1247,17 @@ pub fn named_combo(
             ui.painter().add(focus_ring(p, rect));
         }
     } else {
-        paint_disabled(ui, p, rect, text, control_radius(), egui::Align2::LEFT_CENTER);
-        let at = egui::pos2(rect.right() - pad - icon / 2.0, rect.center().y);
-        Glyph::ChevronDown.paint(ui.painter(), at, size::GLYPH, p.disabled);
+        unfaded(ui, |ui| {
+            // Not available: a rule border and the value dim; locked: the
+            // value readable in pencil, no border.
+            if state == State::Off {
+                ui.painter().rect_stroke(rect, control_radius(), egui::Stroke::new(1.0, p.rule), egui::StrokeKind::Inside);
+            }
+            let at = egui::pos2(rect.left() + size::CELL_PADDING, rect.center().y);
+            ui.painter().text(at, egui::Align2::LEFT_CENTER, text, FontId::proportional(typeface::BASE), value_color(p, state));
+            let at = egui::pos2(rect.right() - pad - icon / 2.0, rect.center().y);
+            Glyph::ChevronDown.paint(ui.painter(), at, size::GLYPH, p.disabled);
+        });
     }
     if !tooltip.is_empty() {
         response.on_hover_text(tooltip);

@@ -31,7 +31,8 @@ anything in `crates/spline-fitter-gui/src/`.
 - Every input and button is 26 tall (`size::CONTROL_HEIGHT`), every bar row
   30. In the settings column all controls have the same width, a sweep
   toggle takes the trailing slot, and Fit spline is the last control with
-  Live preview above it.
+  Live preview above it. The convergence chart stays viewable after a fit
+  (the report column's Solver group).
 - One typeface, B612 (`fonts.rs`), with tabular digits: no monospace face.
 - The user chooses light/dark/system and a cool-to-warm temperature (View >
   Theme...), applied live. Greys are OKLCH lightness values in

@@ -217,7 +217,7 @@ impl App {
         let (preview, status) = job.tick(mode);
         let history = job.live.history();
         if let Some(p) = preview {
-            self.main_plot.show_curves(preview_curves(&p));
+            self.main_plot.show_live_curves(preview_curves(&p));
             self.loss.set_data(history);
         }
         if let Some(s) = status {

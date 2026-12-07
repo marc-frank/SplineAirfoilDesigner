@@ -2155,7 +2155,8 @@ impl App {
                 .fill(p.sheet)
                 .stroke(egui::Stroke::new(1.0, p.rule))
                 .corner_radius(egui::CornerRadius::same(size::MENU_RADIUS))
-                .shadow(egui::Shadow { offset: [0, 2], blur: 8, spread: 0, color: p.popup_shadow })
+                // The theme's level-1 elevation.
+                .shadow(ctx.global_style().visuals.popup_shadow)
                 .inner_margin(egui::Margin::same(size::INSET as i8));
             frame.show(ui, |ui| {
                 ui.set_width(POPUP_CONTENT_WIDTH.max(size::POPUP_MIN_WIDTH - 2.0 * size::INSET));

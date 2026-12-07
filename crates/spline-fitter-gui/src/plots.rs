@@ -10,15 +10,15 @@
 
 use web_time::Instant;
 
-use eframe::egui::{self, Color32, Pos2, Rect, Response, Shape, Stroke, Ui, Vec2 as EVec2};
+use eframe::egui::{self, Color32, Pos2, Rect, Response, Stroke, Ui, Vec2 as EVec2};
 use egui_plot::{Plot, PlotBounds, PlotPoint, PlotTransform};
 use spline_fitter::analysis::{foot_points, FootPoints};
 use spline_fitter::bspline_varpro::basis::{distinct, linspace};
 use spline_fitter::{BSpline, Vec2};
 
 use crate::axes;
-use crate::overlays::{comb, deviation, tolerance_line, Deviation, ParityStrokes, Strokes};
-use crate::theme::{self, size, typeface, Glyph, Line, Palette};
+use crate::overlays::{comb, deviation, tolerance_line, Deviation, ParityStrokes, Strokes, INSIDE, OUTSIDE};
+use crate::theme::{size, typeface, Glyph, Line, Palette};
 
 /// A running zoom glide.
 struct Glide {
@@ -446,24 +446,15 @@ pub fn show_plot(
         |y, h| y - h / 2.0 >= frame.top() - 0.5 && y + h / 2.0 <= frame.bottom() + 0.5,
     );
 
-    // The grid: every tick level, fainter for lower levels.
+    // The grid: one level, at the major ticks, in the grid grey. The finer
+    // tick levels have labels only.
     let painter = ui.painter_at(frame);
-    let grid = |index: usize, count: usize, length: f32| {
-        // The top level in the grid colour, lower levels fading into the sheet.
-        let share = axes::grid_alpha(index, count, length as f64, 255.0) / 255.0;
-        theme::mix(p.grid, p.sheet, share.clamp(0.0, 1.0) as f32)
-    };
-    for (i, level) in x_ticks.levels.iter().enumerate() {
-        let color = grid(i, level.len(), frame.width());
-        for (x, _) in level {
-            painter.vline(x.round() + 0.5, frame.y_range(), Stroke::new(1.0, color));
-        }
+    let grid = Stroke::new(Line::Thin.width(), p.grid);
+    for (x, _) in x_ticks.levels.iter().take(1).flatten() {
+        painter.vline(x.round() + 0.5, frame.y_range(), grid);
     }
-    for (i, level) in y_ticks.levels.iter().enumerate() {
-        let color = grid(i, level.len(), frame.height());
-        for (y, _) in level {
-            painter.hline(frame.x_range(), y.round() + 0.5, Stroke::new(1.0, color));
-        }
+    for (y, _) in y_ticks.levels.iter().take(1).flatten() {
+        painter.hline(frame.x_range(), y.round() + 0.5, grid);
     }
 
     let canvas = Canvas { painter: ui.painter_at(frame), transform, log_x, log_y };
@@ -471,7 +462,7 @@ pub fn show_plot(
 
     // Axis lines, tick labels and axis labels.
     let painter = ui.painter_at(outer);
-    let line = Stroke::new(1.0, p.rule);
+    let line = Stroke::new(Line::Thin.width(), p.rule);
     painter.vline(frame.left() - 0.5, frame.top() - 1.0..=frame.bottom() + 1.0, line);
     painter.hline(frame.left() - 1.0..=frame.right() + 1.0, frame.bottom() + 0.5, line);
     let mut widest: f32 = 0.0;
@@ -534,7 +525,6 @@ pub struct Canvas {
 pub enum Marker {
     Circle,
     Square,
-    Diamond,
 }
 
 impl Canvas {
@@ -620,11 +610,24 @@ impl Canvas {
                 Marker::Square => {
                     self.painter.rect(Rect::from_center_size(c, EVec2::splat(side)), 0.0, fill, stroke, egui::StrokeKind::Middle);
                 }
-                Marker::Diamond => {
-                    let pts = vec![c + EVec2::new(0.0, -r), c + EVec2::new(r, 0.0), c + EVec2::new(0.0, r), c + EVec2::new(-r, 0.0)];
-                    self.painter.add(Shape::convex_polygon(pts, fill, stroke));
-                }
             }
+        }
+    }
+
+    /// Ticks across a curve, `length` long: at each point, square to the
+    /// curve's direction there (both in plot values) as the screen shows it.
+    pub fn ticks(&self, at: impl IntoIterator<Item = ([f64; 2], [f64; 2])>, length: f32, stroke: Stroke) {
+        let reach = self.transform.bounds().width().abs().max(f64::MIN_POSITIVE) * 1e-3;
+        for (point, direction) in at {
+            let norm = direction[0].hypot(direction[1]);
+            if norm.is_nan() || norm <= 0.0 {
+                continue;
+            }
+            let ahead = [point[0] + direction[0] / norm * reach, point[1] + direction[1] / norm * reach];
+            let (Some(a), Some(b)) = (self.screen(point), self.screen(ahead)) else { continue };
+            let along = (b - a).normalized();
+            let across = EVec2::new(-along.y, along.x) * (length / 2.0);
+            self.painter.line_segment([a - across, a + across], stroke);
         }
     }
 
@@ -701,7 +704,11 @@ pub struct MainPlot {
     data: Vec<Vec2>,
     curves: Vec<BSpline>,
     sampled: Vec<Vec<Vec2>>,
-    knots: Vec<Vec2>,
+    /// The curve on screen is a step of a running fit, not a result: drawn
+    /// long-dashed.
+    provisional: bool,
+    /// The knots on the curve, with the curve's direction there.
+    knots: Vec<(Vec2, Vec2)>,
     /// The curvature extrema with their section.
     pub(crate) extrema: Vec<(usize, Vec2)>,
     /// The inflections (curvature changes sign) with their section.
@@ -733,6 +740,7 @@ impl Default for MainPlot {
             data: vec![],
             curves: vec![],
             sampled: vec![],
+            provisional: false,
             knots: vec![],
             extrema: vec![],
             inflections: vec![],
@@ -777,8 +785,18 @@ impl MainPlot {
         self.feet = None;
     }
 
-    /// Shows a finished fit or a step of a running one.
+    /// Shows a finished fit.
     pub fn show_curves(&mut self, curves: Vec<BSpline>) {
+        self.show_curves_of(curves, false);
+    }
+
+    /// Shows a step of a running fit: provisional, long-dashed.
+    pub fn show_live_curves(&mut self, curves: Vec<BSpline>) {
+        self.show_curves_of(curves, true);
+    }
+
+    fn show_curves_of(&mut self, curves: Vec<BSpline>, provisional: bool) {
+        self.provisional = provisional;
         self.feet = None;
         self.curves = curves;
         self.refresh_curve();
@@ -800,6 +818,12 @@ impl MainPlot {
         self.sampled.iter().map(Vec::len).sum()
     }
 
+    /// How many points the deviation on screen draws beyond the tolerance.
+    #[cfg(test)]
+    pub fn misses(&self) -> usize {
+        self.deviation.as_ref().map_or(0, |d| d.beyond.iter().map(Vec::len).sum())
+    }
+
     /// The curvature points: extrema and inflections, when shown.
     pub fn refresh_extrema(&mut self) {
         use spline_fitter::bspline_varpro::diagnostics::{curvature_extrema, curvature_inflections};
@@ -811,7 +835,7 @@ impl MainPlot {
 
     pub fn refresh_knots(&mut self) {
         self.knots = if self.show_knots {
-            self.curves.iter().flat_map(|c| distinct(&c.knots).into_iter().map(|u| c.point(u)).collect::<Vec<_>>()).collect()
+            self.curves.iter().flat_map(|c| distinct(&c.knots).into_iter().map(|u| (c.point(u), c.derivative(u, 1))).collect::<Vec<_>>()).collect()
         } else {
             vec![]
         };
@@ -828,6 +852,8 @@ impl MainPlot {
         if tolerance != self.tolerance {
             self.tolerance = tolerance;
             self.refresh_tolerance_line();
+            // Which points are beyond it.
+            self.refresh_deviation();
         }
     }
 
@@ -842,7 +868,7 @@ impl MainPlot {
             return;
         }
         let feet = self.feet.get_or_insert_with(|| foot_points(&self.data, &self.curves));
-        self.deviation = deviation(&self.data, feet, self.deviation_scale);
+        self.deviation = deviation(&self.data, feet, self.deviation_scale, self.tolerance);
     }
 
     pub fn show(&mut self, ui: &mut Ui, p: &Palette, motion_ms: u64) {
@@ -860,27 +886,42 @@ impl MainPlot {
             marker_pad: pad,
         };
         show_plot(ui, p, "main_plot", &mut self.view, &axes, motion_ms, |c| {
-            // Sections alternate sky and earth: the comb's sections, and the
-            // deviation's inside (sky) and outside (earth).
-            let tooth = |parity: usize| p.tooth(parity);
-            let draw_strokes = |strokes: &[Strokes; 2], dots: Option<&[Vec<Vec2>; 2]>, color: &dyn Fn(usize) -> Color32| {
-                for (parity, s) in strokes.iter().enumerate() {
-                    let color = color(parity);
-                    let Strokes { teeth, envelopes } = s;
-                    c.segments(teeth, Stroke::new(Line::Thin.width(), tooth(parity)));
+            // The comb's sections alternate sky and earth: teeth in the
+            // section's tooth colour, the envelope in the section's colour.
+            if let Some(strokes) = &self.comb_strokes {
+                for (parity, Strokes { teeth, envelopes }) in strokes.iter().enumerate() {
+                    c.segments(teeth, Stroke::new(Line::Thin.width(), p.tooth(parity)));
                     for env in envelopes {
-                        c.polyline(env.iter().map(xy), Stroke::new(Line::Medium.width(), color), Line::Medium);
-                    }
-                    if let Some(dots) = dots {
-                        c.markers(dots[parity].iter().map(xy), Marker::Circle, size::DATA_RING, color, Stroke::NONE);
+                        c.polyline(env.iter().map(xy), Stroke::new(Line::Medium.width(), p.section(parity)), Line::Medium);
                     }
                 }
-            };
-            if let Some(strokes) = &self.comb_strokes {
-                draw_strokes(strokes, None, &|parity| p.section(parity));
             }
+            // Deviation: whiskers in pencil, and in alert, thicker with a
+            // larger tip, beyond the tolerance. The side is the tip: a dot
+            // for a point outside the curve, a ring for one inside.
             if let Some(d) = &self.deviation {
-                draw_strokes(&d.strokes, Some(&d.dots), &|side| p.section(side));
+                let thin = Stroke::new(Line::Thin.width(), p.pencil);
+                for Strokes { teeth, envelopes } in &d.strokes {
+                    c.segments(teeth, thin);
+                    for env in envelopes {
+                        c.polyline(env.iter().map(xy), thin, Line::Thin);
+                    }
+                }
+                let tips = |side: usize, points: &[Vec2], grow: f32, color: Color32, pen: f32| {
+                    if side == OUTSIDE {
+                        c.markers(points.iter().map(xy), Marker::Circle, size::TIP_DOT + grow, color, Stroke::NONE);
+                    } else {
+                        c.markers(points.iter().map(xy), Marker::Circle, size::TIP_RING + grow, p.sheet, Stroke::new(pen, color));
+                    }
+                };
+                for side in [INSIDE, OUTSIDE] {
+                    tips(side, &d.dots[side], 0.0, p.pencil, Line::Thin.width());
+                }
+                for side in [INSIDE, OUTSIDE] {
+                    c.segments(&d.beyond[side], Stroke::new(Line::Thick.width(), p.alert));
+                    let ends: Vec<Vec2> = d.beyond[side].iter().map(|w| w[1]).collect();
+                    tips(side, &ends, 2.0, p.alert, Line::Medium.width());
+                }
             }
             // Limits: the tolerance, a phantom line.
             c.polyline(self.tolerance_line.iter().map(xy), Stroke::new(Line::Phantom.width(), p.pencil), Line::Phantom);
@@ -897,17 +938,20 @@ impl MainPlot {
             }
             // Measured data: rings, so the curve shows through them.
             c.markers(self.data.iter().map(xy), Marker::Circle, size::DATA_RING, p.sheet, Stroke::new(Line::Thin.width(), p.edge));
-            // The curve.
+            // The curve; long-dashed while it is a step of a running fit.
+            let curve = if self.provisional { Line::LongDashed } else { Line::Thick };
             for section in &self.sampled {
-                c.polyline(section.iter().map(xy), Stroke::new(p.curve_width(), p.ink), Line::Thick);
+                c.polyline(section.iter().map(xy), Stroke::new(p.curve_width(), p.ink), curve);
             }
-            c.markers(self.knots.iter().map(xy), Marker::Diamond, size::KNOT_MARK, p.pencil, Stroke::new(1.0, p.sheet));
+            // Knots: ticks across the curve.
+            c.ticks(self.knots.iter().map(|(q, d)| (xy(q), xy(d))), size::KNOT_MARK, Stroke::new(Line::Medium.width(), p.pencil));
             // Derived, in their section's comb colour: the curvature extrema
             // as dots, the inflections (where the comb crosses the curve) as rings.
             for parity in 0..2 {
                 let of = |found: &[(usize, Vec2)]| found.iter().filter(|(s, _)| s % 2 == parity).map(|(_, q)| xy(q)).collect::<Vec<_>>();
-                c.markers(of(&self.extrema), Marker::Circle, size::EXTREMUM_DOT, p.section(parity), Stroke::new(2.0, p.sheet));
-                c.markers(of(&self.inflections), Marker::Circle, size::INFLECTION_RING, p.sheet, Stroke::new(2.0, p.section(parity)));
+                let halo = Stroke::new(Line::Thick.width(), p.sheet);
+                c.markers(of(&self.extrema), Marker::Circle, size::EXTREMUM_DOT, p.section(parity), halo);
+                c.markers(of(&self.inflections), Marker::Circle, size::INFLECTION_RING, p.sheet, Stroke::new(Line::Thick.width(), p.section(parity)));
             }
             // Nothing loaded yet: the ways to start.
             if self.data.is_empty() {
@@ -1078,7 +1122,7 @@ impl ComparisonPlot {
                 c.polyline(points.iter().copied(), Stroke::new(Line::Medium.width(), p.pencil), Line::Medium);
             }
             c.markers(points.iter().copied(), Marker::Circle, 6.0, p.pencil, Stroke::NONE);
-            c.markers(marked.iter().copied(), Marker::Circle, size::MARKED_RING, p.ink, Stroke::new(2.0, p.sheet));
+            c.markers(marked.iter().copied(), Marker::Circle, size::MARKED_RING, p.ink, Stroke::new(Line::Thick.width(), p.sheet));
         });
         // The run under the pointer: its tooltip, and a click selects it.
         let near = response.hover_pos().and_then(|at| {
@@ -1132,14 +1176,14 @@ pub fn shape_plot(ui: &mut Ui, p: &Palette, shape: &spline_fitter::bspline_varpr
             Marker::Circle,
             7.0,
             p.pencil,
-            Stroke::new(2.0, p.sheet),
+            Stroke::new(Line::Thick.width(), p.sheet),
         );
         c.markers(
             [[100.0 * shape.max_camber_x, 100.0 * shape.max_camber]],
             Marker::Circle,
             7.0,
             p.edge,
-            Stroke::new(2.0, p.sheet),
+            Stroke::new(Line::Thick.width(), p.sheet),
         );
         // The legend: a line sample beside each name, inset at the top right.
         let font = egui::FontId::proportional(typeface::BASE);

@@ -171,8 +171,11 @@ pub struct Palette {
     pub ink: Color32,
     pub ink_hover: Color32,
     pub ink_pressed: Color32,
-    /// The key ("Ctrl+Enter") on the ink button.
+    /// The key ("Ctrl+Enter") on the ink button, and on it under the
+    /// pointer: the sheet at 70 % over the button's fill, so it keeps 4.5:1
+    /// on both.
     pub key_hint: Color32,
+    pub key_hint_hover: Color32,
     /// Odd sections (the first, the third, ...; with two, the upper side).
     pub sky: Color32,
     /// Even sections (with two, the lower side).
@@ -227,11 +230,14 @@ impl Palette {
             ink_hover: g("ink_hover"),
             ink_pressed: g("ink_pressed"),
             key_hint: g("key_hint"),
+            key_hint_hover: mix(sheet, g("ink_hover"), 0.70),
             sky,
             earth,
             alert,
             alert_tint: mix(alert, sheet, by_mode(0.10, 0.16)),
-            alert_pressed: mix(alert, sheet, by_mode(0.18, 0.26)),
+            // The design's 26 % in dark leaves alert text on it at 4.3:1;
+            // 22 % keeps 4.5.
+            alert_pressed: mix(alert, sheet, by_mode(0.18, 0.22)),
             sky_tooth: mix(sky, sheet, by_mode(0.35, 0.40)),
             earth_tooth: mix(earth, sheet, by_mode(0.35, 0.40)),
             scrim: black(by_mode(0.28, 0.50)),
@@ -372,8 +378,8 @@ pub mod size {
     pub const MENU_RADIUS: u8 = 4;
     pub const DIALOG_RADIUS: u8 = 6;
 
-    /// The label column of a form.
-    pub const LABEL_WIDTH: f32 = 92.0;
+    /// The least width of a field (the label column of a form is measured:
+    /// [`super::SettingsGrid`]).
     pub const FIELD_MIN_WIDTH: f32 = 70.0;
     /// The sidebar's default width: today's widest row (the smoothing
     /// sweep, two fields and the toggle). Its minimum is the settings
@@ -393,7 +399,12 @@ pub mod size {
     /// and the marked run.
     pub const DATA_RING: f32 = 5.0;
     pub const CONTROL_SQUARE: f32 = 5.0;
+    /// Knots: ticks across the curve, this long.
     pub const KNOT_MARK: f32 = 7.0;
+    /// The tip of a deviation whisker: a dot for a point outside the
+    /// curve, a ring for one inside.
+    pub const TIP_DOT: f32 = 4.0;
+    pub const TIP_RING: f32 = 5.0;
     pub const EXTREMUM_DOT: f32 = 5.0;
     pub const INFLECTION_RING: f32 = 6.0;
     pub const RUN_DOT: f32 = 4.0;
@@ -491,18 +502,22 @@ pub struct SettingsGrid {
     pub control: f32,
 }
 
-/// The labels of the settings column.
-pub const SETTINGS_LABELS: [&str; 19] = [
+/// The labels of the settings column: the sidebar writes no other (its
+/// rows check that they are here), so the grid is measured from what it
+/// shows.
+pub const SETTINGS_LABELS: [&str; 21] = [
     "Goal",
     "Target",
     "Max deviation",
     "RMS deviation",
     "Degree",
     "Control points",
+    "Start count",
     "Step",
     "Bézier",
     "Sections",
     "Continuity",
+    "Type",
     "Per junction",
     "Corners",
     "Optimizer",
@@ -514,8 +529,9 @@ pub const SETTINGS_LABELS: [&str; 19] = [
     "Live preview",
 ];
 
-/// The choices of the settings column, whose cells share its width.
-pub const SETTINGS_CHOICES: [&[&str]; 7] = [
+/// The choices of the settings column, whose cells share its width (the
+/// sidebar's choices check that they are here).
+pub const SETTINGS_CHOICES: [&[&str]; 8] = [
     &["Fixed count", "Tolerance"],
     &["Max deviation", "RMS deviation"],
     &["VarPro LM", "Direct LSQ"],
@@ -523,12 +539,25 @@ pub const SETTINGS_CHOICES: [&[&str]; 7] = [
     &["Centripetal", "Arc length"],
     &["G0", "G1", "G2", "G3"],
     &["C0", "C1", "C2", "C3"],
+    &["Geometric", "Parametric"],
 ];
 
 impl SettingsGrid {
     /// A segmented cell is its label and 8 each side; the cells are parted
     /// by 1-point rules inside a 1-point outline.
     const CELL_PADDING: f32 = 16.0;
+
+    /// The grid, measured once when it is first asked for (the fonts are
+    /// then in place) and kept in `ctx`: every form row lays out from it.
+    pub fn of(ctx: &egui::Context) -> Self {
+        let id = egui::Id::unique("settings_grid");
+        if let Some(grid) = ctx.data(|d| d.get_temp::<SettingsGrid>(id)) {
+            return grid;
+        }
+        let grid = Self::measure(ctx);
+        ctx.data_mut(|d| d.insert_temp(id, grid));
+        grid
+    }
 
     /// The grid of B612 as `ctx` lays it out.
     pub fn measure(ctx: &egui::Context) -> Self {
@@ -600,19 +629,31 @@ impl Line {
         }
     }
 
-    /// Draws `path` in `stroke` with this line's pattern, which starts
-    /// `start` points along it (so a pattern keeps its phase when a line is
-    /// drawn in pieces, and does not crawl as the view pans).
+    /// Draws `path` in `stroke` with this line's pattern, whose first
+    /// point lies `start` points along the whole line: the pattern is
+    /// anchored at the line's beginning, so it keeps its phase when a line
+    /// is drawn in pieces and does not crawl as the view pans.
     pub fn draw(self, painter: &egui::Painter, path: &[Pos2], stroke: Stroke, start: f32) {
-        match self.pattern() {
-            None => {
-                painter.add(Shape::line(path.to_vec(), stroke));
-            }
-            Some((dashes, gaps)) => {
-                let period: f32 = dashes.iter().chain(gaps).sum();
-                painter.extend(Shape::dashed_line_with_offset(path, stroke, dashes, gaps, start.rem_euclid(period)));
-            }
+        painter.extend(self.shapes(path, stroke, start));
+    }
+
+    /// The shapes `draw` paints. egui starts a pattern with a whole dash
+    /// `offset` along the path; to begin `start` into the pattern instead
+    /// (inside a dash or a gap), the path is drawn from where its period
+    /// began, extended back along its first segment. The extension lies
+    /// outside the clip of a clipped line.
+    fn shapes(self, path: &[Pos2], stroke: Stroke, start: f32) -> Vec<Shape> {
+        let Some((dashes, gaps)) = self.pattern() else {
+            return vec![Shape::line(path.to_vec(), stroke)];
+        };
+        let period: f32 = dashes.iter().chain(gaps).sum();
+        let phase = start.rem_euclid(period);
+        let first = path.windows(2).map(|w| w[1] - w[0]).find(|d| d.length() > 0.0);
+        let mut from = path.to_vec();
+        if let (true, Some(direction)) = (phase > 0.0, first) {
+            from.insert(0, path[0] - direction.normalized() * phase);
         }
+        Shape::dashed_line_with_offset(&from, stroke, dashes, gaps, 0.0)
     }
 }
 
@@ -754,7 +795,8 @@ mod tests {
         near(light.sky_tooth, "#AFCAE5");
         near(dark.earth_tooth, "#5E481D");
         near(light.alert_tint, "#F0E3E2");
-        near(dark.alert_pressed, "#583934");
+        // 22 % rather than the design's 26 %, so alert text keeps 4.5:1.
+        near(dark.alert_pressed, "#4F3531");
     }
 
     /// The temperature tints the greys only, in gamut at both ends.
@@ -795,11 +837,47 @@ mod tests {
                 for bg in [p.sheet, p.frame, p.selected] {
                     assert!(contrast(p.alert, bg) >= 4.5, "alert {dark} {t}");
                 }
-                assert!(contrast(p.sheet, p.ink) >= 4.5 && contrast(p.key_hint, p.ink) >= 4.5);
+                for bg in [p.alert_tint, p.alert_pressed] {
+                    assert!(contrast(p.alert, bg) >= 4.5, "alert on a destructive button {dark} {t}");
+                }
+                assert!(contrast(p.sheet, p.ink) >= 4.5 && contrast(p.sheet, p.ink_hover) >= 4.5);
+                assert!(contrast(p.key_hint, p.ink) >= 4.5 && contrast(p.key_hint_hover, p.ink_hover) >= 4.5, "key {dark} {t}");
+                // The chosen cell of a choice that is locked or not available:
+                // a disabled control (exempt from 4.5:1), kept readable at 3:1.
+                assert!(contrast(p.sheet, p.edge) >= 3.0, "locked choice {dark} {t}");
                 assert!(contrast(p.edge, p.frame) >= 3.0, "edge {dark} {t}");
                 for hue in [p.sky, p.earth] {
                     assert!(contrast(hue, p.frame) >= 3.0 && contrast(hue, p.sheet) >= 3.0);
                 }
+            }
+        }
+    }
+
+    /// A dash pattern is anchored at the line's beginning: drawn from
+    /// anywhere along the line, its dashes fall in the same places.
+    #[test]
+    fn dashes_keep_their_place_along_the_line() {
+        let stroke = Stroke::new(1.0, Color32::PLACEHOLDER);
+        // Where the dashes of a horizontal line drawn from `x0` (that far
+        // along it) begin and end, the part left of x0 cut off.
+        let dashes = |line: Line, x0: f32| -> Vec<(f32, f32)> {
+            let path = [Pos2::new(x0, 0.0), Pos2::new(200.0, 0.0)];
+            line.shapes(&path, stroke, x0)
+                .into_iter()
+                .filter_map(|s| match s {
+                    Shape::LineSegment { points: [a, b], .. } => Some((a.x.max(x0), b.x)),
+                    _ => None,
+                })
+                .filter(|(a, b)| b > a)
+                .map(|(a, b)| ((a * 100.0).round() / 100.0, (b * 100.0).round() / 100.0))
+                .collect()
+        };
+        for line in [Line::Dashed, Line::Chain, Line::Phantom, Line::LongDashed] {
+            let whole = dashes(line, 0.0);
+            for x0 in [1.0, 3.0, 5.5, 13.0, 37.25] {
+                let kept: Vec<(f32, f32)> =
+                    whole.iter().filter(|(_, b)| *b > x0).map(|&(a, b)| (a.max(x0), b)).collect();
+                assert_eq!(dashes(line, x0), kept, "{line:?} from {x0}");
             }
         }
     }

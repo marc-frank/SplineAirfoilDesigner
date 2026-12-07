@@ -147,13 +147,6 @@ pub fn decade_in_view(min: f64, max: f64) -> bool {
     high.floor() >= low.ceil()
 }
 
-/// Opacity (0..255) of the grid lines of level `index` with `count` ticks
-/// on an axis of `length` pixels, at the theme's grid alpha.
-pub fn grid_alpha(index: usize, count: usize, length: f64, grid_alpha: f64) -> f64 {
-    let fade = (0.05 * length / (count as f64 + 1.0)).clamp(0.0, 1.0);
-    255.0 / (index as f64 + 1.0) * grid_alpha * fade
-}
-
 /// Which levels get labels: each level after the first only while the
 /// labels so far (and its own) fill little of the axis. `labels` are, per
 /// level, each label's extent along the axis and whether it fits on the
@@ -226,14 +219,6 @@ mod tests {
         assert_eq!(tick_strings(&[5.0, 10.0], Some(5.0), false, false), ["5", "10"]);
         assert_eq!(tick_strings(&[-5.0, -6.0, 2f64.log10() - 6.0], None, true, true), ["10⁻⁵", "10⁻⁶", ""]);
         assert_eq!(tick_strings(&[2f64.log10() - 6.0], None, true, false), ["2·10⁻⁶"]);
-    }
-
-    #[test]
-    fn grid_alpha_fades_by_level() {
-        // 0.1 of the grid color, a half and a third of it, thinned when dense.
-        assert!((grid_alpha(0, 5, 430.0, 0.1) - 25.5).abs() < 1e-9);
-        assert!((grid_alpha(1, 6, 430.0, 0.1) - 12.75).abs() < 1e-9);
-        assert!(grid_alpha(2, 45, 430.0, 0.1) < 5.0);
     }
 
     #[test]

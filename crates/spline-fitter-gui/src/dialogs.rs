@@ -14,7 +14,7 @@ use crate::overlays::QUANTITIES;
 use crate::plots::{shape_plot, View};
 use crate::runs::{XAxis, COLUMNS};
 use crate::store::Store;
-use crate::theme::{size, Glyph, Palette, ThemeMode};
+use crate::theme::{size, typeface, Glyph, Palette, ThemeMode};
 use crate::widgets::{self, form_row, muted, Field, IntOptions};
 
 /// Motion durations: steps of 25, 0 shown as Off.
@@ -161,6 +161,8 @@ pub enum Dialog {
     Theme { pending: Option<(i32, Instant)>, slider: i32 },
     Motion,
     PointsPerSide { value: usize },
+    /// The licence of the typeface the app carries (Help > Licences...).
+    Licences,
     /// A project being read: how far it is, and Cancel.
     Opening(crate::actions::Opening),
     /// A project being saved: how far it is, and Cancel.
@@ -213,6 +215,12 @@ enum Answer {
     Accept,
     Reject,
 }
+
+/// The licence of the B612 typeface, which travels with it: shown by Help >
+/// Licences..., so every copy of the app carries it, a lone executable too.
+pub const FONT_LICENCE: &str = include_str!("../assets/fonts/OFL-B612.txt");
+/// The height of the licence's scrolling text.
+const LICENCE_HEIGHT: f32 = 320.0;
 
 /// Padding of a settings dialog, and of a Qt input dialog.
 const DIALOG_MARGIN: f32 = size::WIDE_GAP;
@@ -392,7 +400,8 @@ impl App {
         let Some(mut dialog) = self.dialog.take() else { return };
         let p = self.palette.clone();
         let parent = self.parent.as_ref();
-        let form = |width: f32| width - 2.0 * DIALOG_MARGIN - size::LABEL_WIDTH - size::LABEL_GAP;
+        let label_column = crate::theme::SettingsGrid::of(ctx).label;
+        let form = |width: f32| width - 2.0 * DIALOG_MARGIN - label_column - size::LABEL_GAP;
         let keep = match &mut dialog {
             Dialog::Naca { code, per_side, closed } => {
                 let valid = code.len() == 4 && code.chars().all(|c| c.is_ascii_digit());
@@ -657,6 +666,23 @@ impl App {
                         return;
                     }
                 }
+            }
+            Dialog::Licences => {
+                const WIDTH: f32 = 560.0;
+                let answer = open_dialog(ctx, "Licences", WIDTH, DIALOG_MARGIN, |ui| {
+                    let about = "Airfoil Spline Fitter sets its text in the B612 typeface, which it carries. B612 is licensed under the SIL Open Font License, version 1.1, whose text follows.";
+                    ui.add(egui::Label::new(RichText::new(about).size(typeface::READING).color(p.ink)).wrap());
+                    ui.add_space(size::LABEL_GAP - size::CONTROL_GAP);
+                    egui::Frame::new().fill(p.sheet).stroke(egui::Stroke::new(1.0, p.rule)).inner_margin(egui::Margin::same(size::INSET as i8)).show(ui, |ui| {
+                        egui::ScrollArea::vertical().max_height(LICENCE_HEIGHT).auto_shrink([false, true]).show(ui, |ui| {
+                            ui.add(egui::Label::new(RichText::new(FONT_LICENCE).color(p.ink)).wrap().selectable(true));
+                        });
+                    });
+                    ui.add_space(size::LABEL_GAP - size::CONTROL_GAP);
+                    let (_, r, _) = buttons(ui, &p, None, "Close", None);
+                    answer_of(false, r)
+                });
+                !matches!(answer, Answer::Reject)
             }
             Dialog::PointsPerSide { value } => {
                 const WIDTH: f32 = 370.0;
