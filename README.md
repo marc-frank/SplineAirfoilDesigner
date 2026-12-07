@@ -372,6 +372,16 @@ Python results), and differs on purpose where the behaviour was a defect:
   comparison.
 - Direct LSQ builds its junction constraints with the library's chain
   constraints instead of a second hand-written copy.
+- The KKT solver (`KktSolver`) scales every constraint row to unit norm
+  before its regularity test, its LU and its fallback, and scales the
+  multipliers back. A G3 row's entries grow as the cube of the control
+  points, so Python's unscaled matrix had a condition number of 5.5e7 at
+  25 control points a section and 3.0e9 at 60 (NACA 2412), 1.3e2 and
+  1.8e2 with the rows scaled, and its pivots could fail the test on a
+  regular problem. A singular system is solved on the null space of the
+  constraints, at the smallest norm of the control points' offsets from
+  the data centroid; Python's pseudo-inverse of the whole matrix took the
+  smallest norm of the offsets and the multipliers together.
 - Changes the window makes as one action (applying a run, the best values
   of a sweep) are one undo step because the settings settle once per frame,
   not through an explicit history group.
