@@ -241,9 +241,10 @@ fn free_knot_fit(sections: &[Vec<Vec2>], count: usize, order: usize, geometric: 
 /// preferred end, and the knot columns are exact. (With the Cholesky root
 /// of the penalty and forward-difference knot columns these four fits were
 /// 1.8e-5, 3.4e-5, 3.6e-4 and 7.7e-6 off their mirror images; now 2.5e-11,
-/// 7.8e-12, 1.9e-10 and 3.9e-11.) Where the symmetric fit is unstable,
-/// rounding still turns it to one side (NACA 0012, 81 points a side, G3, 10
-/// control points: 1e-4 apart).
+/// 7.8e-12, 1.9e-10 and 3.9e-11.) A fit can still stop lopsided where its
+/// valley is flat: NACA 0012, 81 points a side, G3, 10 control points ends
+/// 1e-4 off on the optimizer's stopping test, above the symmetric fit, which
+/// a start from its mirror-symmetrized state reaches (spec 8.11).
 #[test]
 fn a_symmetric_outline_gets_symmetric_free_knots() {
     let (sections, _) = naca_cut("0012", 21);

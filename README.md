@@ -452,8 +452,9 @@ Python results), and differs on purpose where the behaviour was a defect:
   differences of fresh solves, a step in the direction the points run, whose
   rounding differed between mirror-image knots and stopped fits early. A
   symmetric outline now gets mirror-image free knots and control points
-  where its symmetric fit is stable (NACA 0012, 21 and 31 points a side, 7
-  and 8 control points: 4e-13 to 1.7e-9 apart, were 2.3e-6 to 0.29), and a
+  (NACA 0012, 21 and 31 points a side, 7 and 8 control points: 4e-13 to
+  1.7e-9 apart, were 2.3e-6 to 0.29; at 81 points a side a G3 fit can
+  still stop lopsided in a flat valley above the symmetric fit, spec 8.11), and a
   cambered one the same fit from either end (NACA 2412, 15 of the same 16
   fits: 1.6e-11 to 4.2e-9 apart, were 4.8e-7 to 7.2e-5; G3 at 7 control
   points and 31 points a side, in a flat valley, 1.7e-5). The fits follow
