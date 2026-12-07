@@ -335,6 +335,9 @@ Python results), and differs on purpose where the behaviour was a defect:
   interval to cross the junction as fast as the other, so where the cut
   fell shaped the curve, and took the speed ratio of a geometric junction
   from the sections' lengths, which centripetal points do not imply.
+  A section whose points all coincide is refused: it takes no interval.
+  Python gave it the length 1, in the data's unit, for a geometric
+  junction's speed ratio, so such a fit changed with the scale.
   Sections of equal intervals are joined as before, and reversing the
   points asks for the same curve. NACA 2412 cut at points 70 and 80 (15,
   8 and 15 control points, the nose section 1/19 as long as the upper

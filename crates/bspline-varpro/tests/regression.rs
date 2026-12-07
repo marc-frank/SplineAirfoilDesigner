@@ -56,6 +56,33 @@ fn a_symmetric_outline_gets_a_symmetric_curve() {
     }
 }
 
+/// The weights have no unit: a chain with a short section at the nose,
+/// moved and scaled by 1000, is fitted to the same curve, its control
+/// points moved and scaled alike. (A section of coincident points, which
+/// was given an interval of 1 in the data's unit, is refused instead.)
+#[test]
+fn a_short_section_is_fitted_alike_at_any_scale() {
+    let points: Vec<Vec2> = naca2412().concat();
+    let points: Vec<Vec2> = points[..81].iter().chain(&points[82..]).copied().collect();
+    let cut = |p: &[Vec2]| vec![p[..=78].to_vec(), p[78..=80].to_vec(), p[80..].to_vec()];
+    let shift = Vec2::new(-300.0, 50.0);
+    let moved: Vec<Vec2> = points.iter().map(|p| p * 1000.0 + shift).collect();
+    for (order, geometric) in [(0, false), (2, false), (2, true)] {
+        let chain = ChainOptions { continuity: Continuity::All(Junction::new(order, geometric, true).unwrap()), ..ChainOptions::default() };
+        let options = FitOptions { chain, ..FitOptions::default() };
+        let one = fit(&cut(&points), &[15, 6, 15], 5, &options, &mut Silent).unwrap();
+        let other = fit(&cut(&moved), &[15, 6, 15], 5, &options, &mut Silent).unwrap();
+        let apart = one
+            .control_points
+            .iter()
+            .flatten()
+            .zip(other.control_points.iter().flatten())
+            .map(|(p, q)| (p - (q - shift) / 1000.0).norm())
+            .fold(0.0, f64::max);
+        assert!(apart < 1e-9, "order {order}, geometric {geometric}: {apart:e}");
+    }
+}
+
 /// Control points of `other`, fitted to the points listed the other way
 /// round, against those of `one`: the largest distance.
 fn reversed_apart(one: &bspline_varpro::FitResult, other: &bspline_varpro::FitResult) -> f64 {

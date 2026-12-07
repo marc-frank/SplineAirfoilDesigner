@@ -345,7 +345,8 @@ fn chain_options(
 /// `"G2, C1"`). `knots` is `"uniform"` or `"free"` (knot positions become
 /// unknowns). `fix_junctions` pins each junction to the point its two
 /// sections share; sections that share no point have none to pin it to,
-/// and their junction is fitted either way. `smoothing` weighs the
+/// and their junction is fitted either way. A section whose points all
+/// coincide is an error. `smoothing` weighs the
 /// chain's parametric bending (as one curve over the points' centripetal
 /// parameter) against the mean squared distance of the points: it has no
 /// unit and means the same at any scale, knots, control-point count and

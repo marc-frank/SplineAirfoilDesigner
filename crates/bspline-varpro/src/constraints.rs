@@ -203,7 +203,7 @@ pub struct ChainConstraints {
     ends: Vec<(Vec2, Vec2)>,
     /// Whether each junction's sections share its point.
     shared: Vec<bool>,
-    /// Parameter interval of every section's points (1 if zero).
+    /// Parameter interval of every section's points (positive).
     measures: Vec<f64>,
     /// `(end, start)` derivative coefficients per section and order 0..=3.
     coefficients: Vec<Vec<(Vec<f64>, Vec<f64>)>>,
@@ -214,6 +214,7 @@ impl ChainConstraints {
     /// The constraints of sections whose points are parameterized with
     /// exponent `parameterization` ([`centripetal_parameters`]: 0.5
     /// centripetal, 1 chord length), which sets each section's interval.
+    /// A section whose points all coincide is an error.
     ///
     /// [`centripetal_parameters`]: crate::centripetal_parameters
     pub fn new(
@@ -248,17 +249,14 @@ impl ChainConstraints {
             .iter()
             .map(|k| (0..=degree.min(3)).map(|r| end_derivative_coefficients(k, degree, r)).collect::<Result<_>>())
             .collect::<Result<_>>()?;
-        let measures = sections
-            .iter()
-            .map(|s| {
-                let measure = parameter_measure(s, parameterization);
-                if measure == 0.0 {
-                    1.0
-                } else {
-                    measure
-                }
-            })
-            .collect();
+        // A section whose points all coincide takes no interval of the
+        // parameter: as part of one curve it would be a point, which no
+        // junction of order 1 or more can join, and its weights would divide
+        // by zero. There is nothing of it to fit.
+        let measures: Vec<f64> = sections.iter().map(|s| parameter_measure(s, parameterization)).collect();
+        if let Some(s) = measures.iter().position(|&m| m == 0.0) {
+            bail!("Section {s} has no length: its points all coincide.");
+        }
         let slots = junctions
             .iter()
             .enumerate()
@@ -287,8 +285,8 @@ impl ChainConstraints {
         self.slots.len()
     }
 
-    /// The parameter interval `Σ |ΔD|^e` of every section's points (1 if
-    /// zero): fixed by the data, whatever the fit does.
+    /// The parameter interval `Σ |ΔD|^e` of every section's points: fixed
+    /// by the data, whatever the fit does.
     pub fn measures(&self) -> &[f64] {
         &self.measures
     }
@@ -648,6 +646,25 @@ mod tests {
                 start.iter().enumerate().for_each(|(k, c)| plain[9 + k] -= c);
                 assert!(rows.row(r).iter().zip(&plain).all(|(a, b)| (a - b).abs() < 1e-12 * (1.0 + b.abs())), "C{order} order {r}");
             }
+        }
+    }
+
+    /// A section whose points all coincide is refused at any scale: it
+    /// takes no interval of the parameter. (It was given the interval 1,
+    /// a length of the data's unit, so its weights changed with the scale.)
+    #[test]
+    fn a_section_without_length_is_an_error() {
+        let first = line(0.0, 10, 0.1);
+        let second = line(0.9, 10, 0.1);
+        let knots = vec![open_uniform_knots(5, 9).unwrap(); 3];
+        let junctions = vec![Junction::new(2, false, true).unwrap(); 2];
+        for scale in [1.0, 1000.0] {
+            let sections: Vec<Vec<Vec2>> = [first.clone(), vec![first[9]; 2], second.clone()]
+                .iter()
+                .map(|s| s.iter().map(|p| p * scale).collect())
+                .collect();
+            let error = ChainConstraints::new(&sections, &knots, 5, junctions.clone(), End::default(), End::default(), CENTRIPETAL);
+            assert_eq!(error.unwrap_err().to_string(), "Section 1 has no length: its points all coincide.");
         }
     }
 
