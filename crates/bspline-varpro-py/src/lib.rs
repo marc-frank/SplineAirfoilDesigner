@@ -346,12 +346,13 @@ fn chain_options(
 /// unknowns). `fix_junctions` pins each junction to the point its two
 /// sections share; sections that share no point have none to pin it to,
 /// and their junction is fitted either way. `smoothing` weighs the curve's
-/// bending against the squared distances of the points: it has no unit and
-/// means the same at any scale, knots, control-point count and cut.
+/// bending against the mean squared distance of the points: it has no unit
+/// and means the same at any scale, knots, control-point count, cut and
+/// number of points.
 #[pyfunction]
 #[pyo3(signature = (
     sections, control_points, degree = 5, continuity = ContinuityArg::All("G2".into()),
-    smoothing = 1e-9, knots = "uniform", fix_junctions = true, fix_ends = true,
+    smoothing = 5e-12, knots = "uniform", fix_junctions = true, fix_ends = true,
     max_nfev = None,
 ))]
 #[allow(clippy::too_many_arguments)]
@@ -389,7 +390,7 @@ fn fit(
 #[pyfunction]
 #[pyo3(signature = (
     sections, tolerance, degree = 5, continuity = ContinuityArg::All("G2".into()),
-    smoothing = 1e-13, knots = "free", initial_control_points = None, max_control_points = None,
+    smoothing = 5e-16, knots = "free", initial_control_points = None, max_control_points = None,
     fix_junctions = true, fix_ends = true,
 ))]
 #[allow(clippy::too_many_arguments)]
@@ -453,7 +454,7 @@ impl ContinuityArg {
 #[pyfunction]
 #[pyo3(signature = (
     points, tolerance = None, degree = 5, sections = 2, continuity = ContinuityArg::All("G3".into()),
-    smoothing = 1e-9, knots = "uniform", start_control_points = 25, decimals = None, corners = true,
+    smoothing = 5e-12, knots = "uniform", start_control_points = 25, decimals = None, corners = true,
     bezier = false,
 ))]
 #[allow(clippy::too_many_arguments)]

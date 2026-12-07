@@ -28,9 +28,10 @@ fn varpro_g3_fixed_count() {
     assert_eq!(result.message, "`ftol` termination condition is satisfied.");
     // Python's 8.978e-7 (in 33 evaluations) was fitted with the bending
     // weighed by a property of the knots; the default smoothing of the
-    // curve's own bending weighs it 0.96 times as much here.
-    assert!(close(result.rms_error, 8.961e-7, 1e-3), "rms {}", result.rms_error);
-    assert_eq!(result.nfev, 29);
+    // curve's own bending, against the mean squared distance, weighs it
+    // 0.77 times as much here.
+    assert!(close(result.rms_error, 8.887e-7, 1e-3), "rms {}", result.rms_error);
+    assert_eq!(result.nfev, 34);
 }
 
 /// A fit does not depend on the end its points are listed from, so the
@@ -184,13 +185,38 @@ fn free_knots_leave_the_gap_floor() {
     }
 }
 
+/// The smoothing weighs the bending against the mean squared distance of
+/// the points, so the same outline with twice the points, the midpoints of
+/// its parameter interleaved, gets nearly the same curve: here 4.1e-8
+/// apart, with the points 3.9e-6 from it. (While it was against their sum,
+/// doubling the points halved the smoothing, and the curves were 1.8e-6
+/// apart.)
+#[test]
+fn twice_the_points_of_an_outline_give_the_same_curve() {
+    let fit_with = |per_side: usize| {
+        let points = Naca4::new("2412", true).unwrap().points(per_side);
+        let sections = vec![points[..per_side].to_vec(), points[per_side - 1..].to_vec()];
+        let chain = ChainOptions { continuity: Continuity::All(Junction::new(3, true, true).unwrap()), ..ChainOptions::default() };
+        fit(&sections, &[15, 15], 5, &FitOptions { chain, ..FitOptions::default() }, &mut Silent).unwrap().curves()
+    };
+    let (one, other) = (fit_with(81), fit_with(161));
+    let samples = |curves: &[bspline_varpro::BSpline]| -> Vec<Vec2> {
+        curves.iter().flat_map(|c| (0..=1000).map(move |i| c.point(i as f64 / 1000.0))).collect()
+    };
+    let apart = bspline_varpro::chain::chain_deviations(&samples(&one), &other)
+        .into_iter()
+        .chain(bspline_varpro::chain::chain_deviations(&samples(&other), &one))
+        .fold(0.0, f64::max);
+    assert!(apart < 2e-7, "{apart:e}");
+}
+
 /// Free knots are unknowns of the one Levenberg-Marquardt loop. About 20
 /// seconds; run with `cargo test --release -- --ignored`.
 #[test]
 #[ignore]
 fn varpro_g2_free_knots() {
     let sections = naca2412();
-    let options = FitOptions { chain: g2(1e-13), knot_placement: KnotPlacement::Free, ..FitOptions::default() };
+    let options = FitOptions { chain: g2(5e-16), knot_placement: KnotPlacement::Free, ..FitOptions::default() };
     let result = fit(&sections, &[12, 12], 5, &options, &mut Silent).unwrap();
     assert!(result.success, "{}", result.message);
     // Python's 2.9394e-7 came with the first interior knot on the minimum
@@ -198,8 +224,8 @@ fn varpro_g2_free_knots() {
     // (4.47e-7 here before the penalty measured the curve). The
     // finite-difference knot columns leave the last digits to rounding.
     // At this weak a smoothing the penalty no longer decides where the
-    // knots go: the upper section's sit 0.05 apart from 0.26 to 0.51.
-    assert!(close(result.rms_error, 2.914e-7, 1e-2), "rms {}", result.rms_error);
+    // knots go: the upper section's sit 0.05 apart from 0.25 to 0.50.
+    assert!(close(result.rms_error, 2.849e-7, 1e-2), "rms {}", result.rms_error);
 }
 
 struct Refits(Vec<(Vec<usize>, f64)>);
@@ -213,7 +239,7 @@ impl bspline_varpro::Observer for Refits {
 
 fn search(placement: KnotPlacement) -> (bspline_varpro::FitResult, Vec<(Vec<usize>, f64)>) {
     use bspline_varpro::{fit_to_tolerance, ToleranceOptions};
-    let options = ToleranceOptions { chain: g2(1e-13), knot_placement: placement, ..ToleranceOptions::default() };
+    let options = ToleranceOptions { chain: g2(5e-16), knot_placement: placement, ..ToleranceOptions::default() };
     let mut refits = Refits(vec![]);
     let result = fit_to_tolerance(&naca2412(), 1e-6, 5, &options, &mut refits).unwrap();
     assert!(result.success, "{}", result.message);
@@ -231,7 +257,7 @@ fn varpro_g2_tolerance_search_uniform() {
     let counts: Vec<Vec<usize>> = refits.iter().map(|r| r.0.clone()).collect();
     assert_eq!(counts, [[6, 6], [7, 7], [8, 8], [9, 9], [10, 10], [11, 11], [11, 12]]);
     assert_eq!(result.num_control_points(), vec![11, 12]);
-    assert!(close(result.max_deviation.unwrap(), 8.7243e-7, 1e-3), "{:?}", result.max_deviation);
+    assert!(close(result.max_deviation.unwrap(), 8.3773e-7, 1e-3), "{:?}", result.max_deviation);
 }
 
 /// Specification 21, item 11: about a minute; run with
@@ -249,5 +275,5 @@ fn varpro_g2_tolerance_search_free() {
     // The finite-difference knot columns amplify rounding differences of the
     // linear algebra over a few thousand evaluations: the deviation is held
     // to 1 %.
-    assert!(close(result.max_deviation.unwrap(), 9.3527e-7, 1e-2), "{:?}", result.max_deviation);
+    assert!(close(result.max_deviation.unwrap(), 9.3224e-7, 1e-2), "{:?}", result.max_deviation);
 }

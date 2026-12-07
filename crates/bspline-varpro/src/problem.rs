@@ -3,16 +3,18 @@
 //! For data `D`, parameters `u` and control points `P`, the problem
 //!
 //! ```text
-//! min ‖N(u)P - D‖² + (P - c)ᵀ(λS + reg·I)(P - c)   s.t.  C(θ)P = d
+//! min ‖N(u)P - D‖² + (P - c)ᵀ(mλS + reg·I)(P - c)   s.t.  C(θ)P = d
 //! ```
 //!
 //! is linear in `P`. `S` is the chain's bending ([`bending_weights`]), the
-//! same for the same curve whatever its knots. The ridge pulls towards the
-//! data centroid `c`, so a fit does not change when the data move.
+//! same for the same curve whatever its knots, and the smoothing `λ` weighs
+//! it against the mean squared distance of the `m` points. The ridge pulls
+//! towards the data centroid `c`, so a fit does not change when the data
+//! move.
 //! Variable projection (Golub & Pereyra 1973) eliminates `P` by solving
 //! the KKT system for every `(u, θ)`, leaving a reduced problem in the
-//! outer variables whose residual `[N P* - D ; R(P* - c)]`
-//! (`RᵀR = λS + reg·I`) equals the inner objective.
+//! outer variables whose residual `[N(u) P* - D ; R(P* - c)]`
+//! (`RᵀR = mλS + reg·I`) equals the inner objective.
 //!
 //! The exact Jacobian with respect to `u` has a direct term (moving `u_j`
 //! moves point `j` along the curve) and a coupling term through `∂P*/∂u_j`,
@@ -33,9 +35,8 @@ use crate::{bail, centripetal_parameters, Result, Vec2};
 
 /// Weight of the pull of each geometric junction's speed ratio towards its
 /// natural value, relative to the smoothing weight: the weakest that keeps
-/// `α` clear of its range limits. (It was 3e-5 of the weight scaled by the
-/// knots, whose default was a million times the present one: at the
-/// default the pull is the same.)
+/// `α` clear of its range limits. Like the penalty it is weighed by the
+/// point count, so that it is against the mean squared distance too.
 pub const ALPHA_PULL: f64 = 30.0;
 
 /// Weight, relative to the data extent, of the rows that keep the curve's
@@ -109,7 +110,9 @@ pub struct VarProProblem {
     pub theta: Vec<f64>,
     data_matrix: DMatrix<f64>,
     offsets: Vec<usize>,
-    smoothing: f64,
+    /// The smoothing times the point count: against the sum of squared
+    /// distances, the weight the smoothing has against their mean.
+    weight: f64,
     regularization: f64,
     bending_energy: Option<DMatrix<f64>>,
     penalty_root: DMatrix<f64>,
@@ -159,19 +162,24 @@ impl VarProProblem {
         let constraints = ChainConstraints::new(sections, &knots, degree, junctions, ends.0, ends.1)?;
         let theta = constraints.initial_params();
 
+        // The data term is a sum over the points and the penalty one term,
+        // so the penalty is weighed by the point count: the smoothing is
+        // against the mean squared distance, and more points of the same
+        // outline do not turn it down.
+        let weight = smoothing * data.len() as f64;
         let mut penalty = DMatrix::identity(total, total) * regularization;
         let bending_energy = (smoothing > 0.0).then(|| bending_weights(&data, constraints.lengths(), &knots, degree));
         if let Some(s) = &bending_energy {
-            penalty += s * smoothing;
+            penalty += s * weight;
         }
         let penalty_root = matrix_root(&penalty);
         let center = data.iter().sum::<Vec2>() / data.len() as f64;
 
         // With smoothing a geometric junction can lower the bending energy by
         // changing α alone, running it to the end of its range; a weak pull of
-        // ln(α/ratio) towards 0, scaled like the bending energy, keeps it inside.
+        // ln(α/ratio) towards 0, weighed like the bending energy, keeps it inside.
         let spread = data.iter().map(|p| (p - center).norm_squared()).sum::<f64>() / data.len() as f64;
-        let alpha_pull = if smoothing > 0.0 { (smoothing * ALPHA_PULL * spread).sqrt() } else { 0.0 };
+        let alpha_pull = if smoothing > 0.0 { (weight * ALPHA_PULL * spread).sqrt() } else { 0.0 };
         let num_pull_rows = if alpha_pull > 0.0 { constraints.num_alpha() } else { 0 };
 
         // The data residual only sees the curve at the points, so a converged fit
@@ -210,7 +218,7 @@ impl VarProProblem {
             constraints,
             theta,
             offsets,
-            smoothing,
+            weight,
             regularization,
             bending_energy,
             penalty_root,
@@ -289,7 +297,7 @@ impl VarProProblem {
             let n = self.block_matrix(u, 0);
             let mut a = n.gram();
             if let Some(s) = &self.bending_energy {
-                a += s * self.smoothing;
+                a += s * self.weight;
             }
             let constraints = self.constraints.build(theta);
             let kkt = KktSolver::new(&a, &constraints.c, self.regularization);

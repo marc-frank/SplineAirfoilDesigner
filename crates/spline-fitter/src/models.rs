@@ -360,8 +360,9 @@ pub struct OptimizationConfig {
     pub optimizer: OptimizerType,
     /// Fit the junction positions (else they stay at the section split points).
     pub optimize_le_position: bool,
-    /// Weight of the curve's bending in VarPro fits (`ChainOptions::smoothing`):
-    /// without unit, the same at any scale, knots, count and cut.
+    /// Weight of the curve's bending against the mean squared distance of
+    /// the points in VarPro fits (`ChainOptions::smoothing`): without unit,
+    /// the same at any scale, knots, count, cut and number of points.
     pub smoothing_weight: f64,
     /// Direct LSQ start parameters.
     pub parameterization: Parameterization,
@@ -381,7 +382,7 @@ impl Default for OptimizationConfig {
         OptimizationConfig {
             optimizer: OptimizerType::VarPro,
             optimize_le_position: false,
-            smoothing_weight: 1e-9,
+            smoothing_weight: 5e-12,
             parameterization: Parameterization::Centripetal,
             tolerance: None,
             tolerance_metric: ToleranceMetric::MaxDeviation,

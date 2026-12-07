@@ -23,7 +23,7 @@ use bspline_varpro::{fit_to_tolerance, ChainOptions, Continuity, Junction, Silen
 let points = Naca4::new("2412", true)?.points(81);
 let sections = vec![points[..81].to_vec(), points[80..].to_vec()];
 let options = ToleranceOptions {
-    chain: ChainOptions { continuity: Continuity::All(Junction::new(2, true, true)?), smoothing: 1e-13, ..Default::default() },
+    chain: ChainOptions { continuity: Continuity::All(Junction::new(2, true, true)?), smoothing: 5e-16, ..Default::default() },
     ..Default::default()
 };
 let tolerance = default_tolerance(&points, None);

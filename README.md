@@ -321,7 +321,7 @@ Python results), and differs on purpose where the behaviour was a defect:
   or fitted junction: control points 5.6e-9 to 1.9e-6 apart, now 5e-14 to
   3e-12; a wedge in four sections, G3: control points 1.2e-2 off its
   mirror image, now 2e-9). The reference fit took 39 evaluations for
-  Python's 33 (31 with the junction point's parameter free); it takes 29
+  Python's 33 (31 with the junction point's parameter free); it takes 34
   since the smoothing weighs the curve's bending (below).
 - A junction between sections that share no point (the library and the
   Python module take such chains; the application always cuts at a
@@ -380,26 +380,33 @@ Python results), and differs on purpose where the behaviour was a defect:
   cubed, and free knots lowered the penalty by packing onto the gap floor
   without changing the curve (NACA 0012, two sections of 12, G2: both
   sections' first knots at 0.05, 0.10, 0.15, RMS 5.04e-7 against 4.55e-7
-  on uniform knots; now none on the floor, 2.84e-7 against 3.00e-7). The
+  on uniform knots; now none on the floor, 2.79e-7 against 2.94e-7). The
   weight now has no unit and means the same at any scale, knots,
-  control-point count and cut. Its default 1e-9 is the 1-2-5 value nearest
-  the one that gives the default fit (25 control points, G3) of NACA 0012
-  and 2412 the bending weight Python's 1e-3 gave it (1.04e-9); the
-  library's tolerance search takes 1e-13 for Python's 1e-7. Smoothing
+  control-point count and cut. It weighs the bending against the mean
+  squared distance of the points (the penalty times the point count),
+  where Python weighed it against their sum, so more points of the same
+  outline turned the smoothing down: NACA 2412, G3, 15 control points, 81
+  and 161 points a side (the parameter's midpoints interleaved), curves
+  2.6e-6 apart in Python's way, 4.1e-8 now. The reported errors and the
+  loss history stay per point (RMS and maximum distance), without the
+  penalty. Its default 5e-12 is the 1-2-5 value nearest the one that
+  gives the default fit (25 control points, G3, 161 points) of NACA 0012
+  and 2412 the bending weight Python's 1e-3 gave it (6.46e-12); the
+  library's tolerance search takes 5e-16 for Python's 1e-7. Smoothing
   values quoted in this list from earlier measurements are of Python's
   weight. The window keeps the sidebar's weight under a new name, so a
   smoothing kept by an earlier version is not read; project files keep the
   weights their runs were fitted with, of Python's kind.
-  - The reference fit is 8.961e-7 in 29 evaluations (Python 8.978e-7 in
-    33).
+  - The reference fit is 8.887e-7 in 34 evaluations (Python 8.978e-7 in
+    33), max deviation 4.503e-6 (Python 4.587e-6).
   - The reference tolerance search (1e-6, G2, free knots) ends at 9 and
-    10 control points after 8 refits, max deviation 9.35e-7 (Python 11
+    10 control points after 8 refits, max deviation 9.32e-7 (Python 11
     and 11 after 9, 7.93e-7); on uniform knots at 11 and 12 (19 and 18
     with the old penalty, which weighed the bending far more at few
     control points).
   - A short section's bending counts like any part of the curve's, where
     the trace all but exempted it: the three-point face of a cut nose,
-    between two corners, is flattened by 4.3e-5 at its middle point by the
+    between two corners, is flattened by 5.2e-5 at its middle point by the
     default smoothing (1.1e-6 before), and fits of few control points are
     smoothed far less than before (Saratov at 8: RMS 1.6e-4, was 2.9e-4).
 - Tolerance fits use the sidebar's Smoothing weight (Python used a fixed

@@ -273,7 +273,7 @@ impl Values {
             "per_junction": self.per_junction,
             "knot_gap": self.knot_gap,
             // Not "smoothing", the key of the weight scaled by the knots
-            // (1e-3 of that is about 1e-9 of this): an old value is not read.
+            // (1e-3 of that is about 5e-12 of this): an old value is not read.
             "bending_weight": self.smoothing,
             "optimize_junctions": self.optimize_junctions,
         })
