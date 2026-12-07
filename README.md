@@ -511,8 +511,8 @@ Python results), and differs on purpose where the behaviour was a defect:
   curvature extrema the fit report counts, each a dot in its section's comb
   colour, and the inflections (where the curvature changes sign, as on a
   reflexed or concave surface; on a straight stretch, where rounding flips
-  the sign at random, the flip nearest its middle, so either direction of
-  travel finds it), each a ring in that colour (kept between sessions);
+  the sign at random or leaves an exact zero, which has no sign, the flip
+  nearest its middle, so either direction of travel finds it), each a ring in that colour (kept between sessions);
   Python only gave the number of extrema.
 - Curvature extrema are counted along the chain, across every junction
   where the tangent is continuous (G1, C1 and up), and anew after a
