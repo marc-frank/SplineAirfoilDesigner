@@ -445,6 +445,10 @@ Python results), and differs on purpose where the behaviour was a defect:
   corner the whisker pointed along one section's normal, another one when
   the points were listed the other way, and reached the point in neither.
   Beyond an open end of the chain it now reaches the point too.
+  Where two curves are as near (the first and the last at a closed
+  trailing edge), a point's foot is on the one the chain has reached, so
+  the last point stands on the last curve in the trace; Python put it on
+  the first.
 - The live deviation searches the foot points on each step's curve instead
   of refining the previous step's: the solver's steps move a point's
   parameter anywhere on the curve, and the refined feet then joined points to
