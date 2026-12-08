@@ -1096,7 +1096,13 @@ The design's section 7.7. Every dialog is built from one kit:
   the system's title bar; its first frame measures it hidden, then it
   shows centred on the main window and takes the keys. While a modal one
   is open the main window lies under the scrim and takes no input
-  (`App::paint_scrim`). In the browser, and under test, it is an
+  (`App::paint_scrim`); told to close then (its X, the taskbar, Alt+F4),
+  it stays and the dialog comes to the front (`App::answer_close`). A
+  dialog window has no taskbar button of its own, hides while the main
+  window is minimized, is placed in its own monitor's points, and on
+  closing hands the keys back to the main window. A native file picker
+  that a dialog's answer opens (Save fitted airfoil, Export CAD) waits
+  until the dialog's window is gone (`App::after_dialog`). In the browser, and under test, it is an
   `egui::Modal` over the scrim: the sheet, a rule border, radius 6, the
   level-2 shadow, its title as the first line (Title Bold, left), 8 above
   the body. A click on the scrim does nothing.

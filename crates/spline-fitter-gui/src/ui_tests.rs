@@ -9356,3 +9356,82 @@ fn a_drop_says_what_it_does() {
     h.state_mut().on_cancel();
     finish(&mut h);
 }
+
+/// A sweep goes on while the main window is minimized or covered: eframe
+/// then calls `App::logic` alone, which follows the job, so the next fit
+/// starts and each run is added without a frame being drawn.
+#[test]
+fn a_sweep_goes_on_while_the_window_is_hidden() {
+    use eframe::App as _;
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 41, true);
+    h.run_steps(2);
+    {
+        let app = h.state_mut();
+        app.settings.control_points.value.set(8);
+        app.settings.control_points.toggle(true);
+        app.settings.control_points.end.set(10);
+    }
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    let ctx = h.ctx.clone();
+    let mut frame = eframe::Frame::_new_kittest();
+    for _ in 0..3000 {
+        h.state_mut().logic(&ctx, &mut frame);
+        if !h.state().fitting() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(!h.state().fitting(), "the sweep ended with logic alone");
+    assert_eq!(h.state().projects.runs().len(), 3, "a run for each of 8, 9 and 10 control points");
+    h.run_steps(2);
+}
+
+/// The main window told to close behind a modal dialog (its title bar's
+/// X) stays, and the dialog stays as it was: what it was doing is not
+/// dropped, nor replaced by the question about unsaved changes. Without a
+/// dialog, unsaved changes are asked about as before.
+#[test]
+fn closing_the_window_behind_a_dialog_leaves_the_dialog() {
+    use crate::dialogs::Dialog;
+    let close = |h: &mut Harness<'static, App>| {
+        h.input_mut().viewports.entry(egui::ViewportId::ROOT).or_default().events.push(egui::ViewportEvent::Close);
+        h.step();
+        let cancelled = h.output().viewport_output.get(&egui::ViewportId::ROOT).is_some_and(|v| v.commands.contains(&egui::ViewportCommand::CancelClose));
+        h.input_mut().viewports.entry(egui::ViewportId::ROOT).or_default().events.clear();
+        h.run_steps(1);
+        cancelled
+    };
+    let mut h = fitted(10);
+    assert!(h.state().projects.modified, "a run not saved");
+    h.state_mut().dialog = Some(Dialog::PointsPerSide { value: 41 });
+    h.run_steps(2);
+    assert!(close(&mut h), "the window stays");
+    assert!(matches!(h.state().dialog, Some(Dialog::PointsPerSide { .. })), "the dialog stays: {:?}", h.state().dialog.as_ref().map(|_| ()));
+    h.state_mut().dialog = None;
+    h.run_steps(2);
+    assert!(close(&mut h), "unsaved changes keep the window");
+    assert!(matches!(&h.state().dialog, Some(Dialog::Confirm(c)) if c.title == "Unsaved changes"));
+}
+
+/// A dialog's answer that opens a native file picker (Save fitted airfoil,
+/// Export CAD) waits until the dialog's window is gone: the passes in
+/// which the window is drawn last and then destroyed.
+#[test]
+fn a_picker_opens_after_its_dialog_is_gone() {
+    use crate::dialogs::Dialog;
+    let mut h = fitted(10);
+    h.state_mut().dialog = Some(Dialog::PointsPerSide { value: 41 });
+    h.run_steps(3);
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    assert!(h.state().dialog.is_none(), "answered");
+    assert!(h.state().after_dialog.is_some(), "the save waits for the window to go");
+    // (Here the picker would open; the test leaves it out.)
+    h.state_mut().after_dialog = None;
+    h.state_mut().after_dialog(|app| app.set_status("after"));
+    h.step();
+    assert_ne!(h.state().status, "after");
+    h.run_steps(2);
+    assert_eq!(h.state().status, "after", "two passes later");
+}

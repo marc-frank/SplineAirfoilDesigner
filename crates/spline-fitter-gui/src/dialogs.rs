@@ -609,18 +609,26 @@ fn in_window(ctx: &egui::Context, p: &Palette, spec: Spec, content: impl FnOnce(
     let width = spec.width;
     let placed_id = placed_id(spec.title);
     let placed: Option<Placed> = ctx.data(|d| d.get_temp(placed_id));
-    let (main_inner, main_outer, main_focused) =
-        ctx.input(|i| (i.viewport().inner_rect, i.viewport().outer_rect, i.viewport().focused == Some(true)));
+    let (main_inner, main_outer, main_focused, main_minimized, main_scale) = ctx.input(|i| {
+        let v = i.viewport();
+        (v.inner_rect, v.outer_rect, v.focused == Some(true), v.minimized == Some(true), v.native_pixels_per_point)
+    });
+    // No taskbar button of its own: the dialog belongs to the main window.
     let mut builder = egui::ViewportBuilder::default()
         .with_title(spec.title)
         .with_resizable(false)
         .with_minimize_button(false)
-        .with_maximize_button(false);
+        .with_maximize_button(false)
+        .with_taskbar(false);
     builder = match placed {
+        // Hidden while the main window is minimized, shown with it again.
         Some(placed) => {
-            let builder = builder.with_inner_size([width, placed.height]).with_visible(true);
+            let builder = builder.with_inner_size([width, placed.height]).with_visible(!main_minimized);
             match placed.at {
-                Some(at) => builder.with_position(at),
+                // The place is in the main window's points; the dialog's
+                // window takes it in its own, which differ on a monitor of
+                // another scale.
+                Some(at) => builder.with_position(at * scale_ratio(main_scale, placed.scale)),
                 None => builder,
             }
         }
@@ -641,10 +649,11 @@ fn in_window(ctx: &egui::Context, p: &Palette, spec: Spec, content: impl FnOnce(
             })
             .inner;
         let height = (used + 2.0 * size::INSET).ceil();
+        let scale = ui.input(|i| i.viewport().native_pixels_per_point);
         let next = match placed {
             // Measured: centred on the main window, shown from the next frame.
-            None => Placed { at: centred_on(main_inner, main_outer, egui::vec2(width, height)), height, shown: false },
-            Some(placed) => Placed { at: placed.at.map(|at| kept_over(at, height, main_inner, main_outer)), height, shown: true },
+            None => Placed { at: centred_on(main_inner, main_outer, egui::vec2(width, height)), height, shown: false, scale },
+            Some(placed) => Placed { at: placed.at.map(|at| kept_over(at, height, main_inner, main_outer)), height, shown: !main_minimized, scale },
         };
         if placed != Some(next) {
             ui.ctx().data_mut(|d| d.insert_temp(placed_id, next));
@@ -652,8 +661,9 @@ fn in_window(ctx: &egui::Context, p: &Palette, spec: Spec, content: impl FnOnce(
         }
         // Shown for the first time, or asked for again: it takes the keys
         // (not while hidden, being measured).
-        let first_shown = placed.is_some_and(|placed| !placed.shown);
-        if placed.is_some() && ((modal && main_focused) || raise || first_shown) {
+        let first_shown = placed.is_some_and(|placed| !placed.shown) && !main_minimized;
+        let raised = modal && ui.ctx().data_mut(|d| d.remove_temp::<bool>(raise_modal_id())).is_some();
+        if placed.is_some() && ((modal && main_focused) || raise || raised || first_shown) {
             ui.ctx().send_viewport_cmd(egui::ViewportCommand::Focus);
         }
         if ui.input(|i| i.viewport().close_requested()) {
@@ -666,6 +676,21 @@ fn in_window(ctx: &egui::Context, p: &Palette, spec: Spec, content: impl FnOnce(
     })
 }
 
+/// Set while a folder picker of Batch convert has just closed.
+fn picked_id() -> egui::Id {
+    egui::Id::unique("batch_folder_picked")
+}
+
+fn raise_modal_id() -> egui::Id {
+    egui::Id::unique("raise_modal_dialog")
+}
+
+/// Brings the modal dialog's window to the front on its next frame (the
+/// main window was told to close behind it).
+pub fn raise_modal(ctx: &egui::Context) {
+    ctx.data_mut(|d| d.insert_temp(raise_modal_id(), true));
+}
+
 /// Where a dialog in a window of its own was placed as it opened: its
 /// outer top left (where the main window's place is known), the height
 /// measured, and whether it has been shown.
@@ -674,6 +699,18 @@ struct Placed {
     at: Option<egui::Pos2>,
     height: f32,
     shown: bool,
+    /// The dialog window's own scale (its monitor's), as last drawn.
+    scale: Option<f32>,
+}
+
+/// What a place in the main window's points is multiplied by to be the
+/// same place in the points of a window of scale `dialog` (1 where either
+/// scale is not known).
+fn scale_ratio(main: Option<f32>, dialog: Option<f32>) -> f32 {
+    match (main, dialog) {
+        (Some(m), Some(d)) if m > 0.0 && d > 0.0 => m / d,
+        _ => 1.0,
+    }
 }
 
 /// A dialog's outer top left `at` kept as it is, or moved up as far as a
@@ -1279,7 +1316,7 @@ impl App {
                 match answer {
                     Answer::Accept => {
                         let n = *value;
-                        self.save_airfoil(n);
+                        self.after_dialog(move |app| app.save_airfoil(n));
                         false
                     }
                     Answer::Reject => {
@@ -1468,7 +1505,7 @@ impl App {
         match answer {
             Answer::Accept => {
                 let c = choice.clone();
-                self.export_cad(c);
+                self.after_dialog(move |app| app.export_cad(c));
                 false
             }
             Answer::Reject => {
@@ -1540,6 +1577,12 @@ impl App {
             _ => "Convert".to_string(),
         };
         let answer = open_dialog(ctx, p, Spec::modal("Batch convert", size::DIALOG_BATCH), |ui| {
+            if ui.data_mut(|d| d.remove_temp::<bool>(picked_id())).is_some() {
+                ui.input_mut(|i| {
+                    i.pointer = Default::default();
+                    i.events.retain(|e| !matches!(e, egui::Event::PointerButton { .. }));
+                });
+            }
             sentence(ui, p, "Fit every .dat file in a folder with the current settings, save each fit as .spline.dat in another folder, and keep the fits in the project.");
             group_gap(ui);
             for (label, title, folder, problem) in [("Source folder", "Source", &mut source, &source_problem), ("Target folder", "Target", &mut target, &target_problem)] {
@@ -1549,6 +1592,9 @@ impl App {
                             if let Some(dir) = crate::parent::pick_folder(parent, title) {
                                 *folder = dir.to_string_lossy().into_owned();
                             }
+                            // Clicks on this window while the picker was open
+                            // arrive after it: they press nothing.
+                            ui.data_mut(|d| d.insert_temp(picked_id(), true));
                         }
                         ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                             // A folder the browser picked shows by its name.
@@ -2467,7 +2513,8 @@ as a cloud or a spike around the fitted line.")
 
 #[cfg(test)]
 mod tests {
-    use super::{decode, step_1_2_5};
+    use super::{decode, scale_ratio, step_1_2_5};
+    use eframe::egui;
 
     /// The NACA dialog's sentence says what `Naca4` makes of the digits,
     /// for every code: symmetric (or without camber) exactly where the
@@ -2524,6 +2571,18 @@ mod tests {
         });
         // No painter takes the fonts' texture here.
         output.textures_delta.clear();
+    }
+
+    /// A dialog's place in the main window's points, in the points of a
+    /// dialog window on a monitor of another scale: the same pixels. The
+    /// main window at 100 % beside a 150 % primary monitor where the dialog
+    /// is made: 1500 points there are 1000 of the dialog's.
+    #[test]
+    fn a_dialog_is_placed_in_its_own_monitor_s_points() {
+        let at = egui::pos2(1500.0, 300.0);
+        assert_eq!(at * scale_ratio(Some(1.0), Some(1.5)), egui::pos2(1000.0, 200.0));
+        assert_eq!(at * scale_ratio(Some(1.5), Some(1.5)), at);
+        assert_eq!(at * scale_ratio(None, Some(1.5)), at, "unknown: as it is");
     }
 
     /// The wheel walks the deviation scale along 1, 2, 5, 10, ...; from

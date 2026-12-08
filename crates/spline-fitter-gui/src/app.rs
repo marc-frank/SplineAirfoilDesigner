@@ -146,6 +146,10 @@ pub struct App {
     pub file_slice: std::time::Duration,
     /// The user answered the unsaved-runs question of closing: close.
     pub close_now: bool,
+    /// What a dialog's answer does once its window is gone: a native file
+    /// picker opened while the dialog's window still stood would leave it
+    /// on screen, frozen, beside the picker. The passes left to wait.
+    pub after_dialog: Option<(u8, Box<dyn FnOnce(&mut App)>)>,
     /// The window title as last set: setting it draws a frame, so it is
     /// set only when it changes.
     title_set: Option<String>,
@@ -270,6 +274,7 @@ impl App {
             discard_confirmed: false,
             file_slice: crate::actions::FILE_SLICE,
             close_now: false,
+            after_dialog: None,
             title_set: None,
             saved_display: None,
             saved_settings,
@@ -1660,9 +1665,7 @@ impl eframe::App for App {
             });
         }
         self.apply_theme(ui);
-        self.tick_job(&ctx);
-        #[cfg(not(target_arch = "wasm32"))]
-        self.tick_updates();
+        self.run_after_dialog(&ctx);
         // A dialog is modal: the window behind it takes no shortcut and no
         // dropped file. (Where the dialog is a window of its own the main
         // window has no input at all, above; inside the main window, as in
@@ -1700,7 +1703,13 @@ impl eframe::App for App {
         self.drop_overlay(&ctx);
         self.column_popup(&ctx);
         self.paint_scrim(&ctx);
+        let had_modal = self.modal_open();
         self.show_dialogs(&ctx);
+        // A dialog window that closes hands the keys back to the main
+        // window (Windows would activate whatever window is next).
+        if had_modal && !self.modal_open() && !ctx.embed_viewports() {
+            ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Focus);
+        }
 
         self.settle_settings();
         self.save_settings();
@@ -1730,8 +1739,84 @@ impl eframe::App for App {
             }
             self.projects.modified = false;
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-        } else if ctx.input(|i| i.viewport().close_requested()) && !self.confirm_close() {
+        } else if !main_hidden(&ctx) {
+            self.answer_close(&ctx, false);
+        }
+    }
+
+    /// Every frame before `ui`, and also while the main window is
+    /// minimized or covered, when eframe draws nothing and calls this
+    /// alone: the running job is followed (a sweep or a batch goes on to
+    /// its next fit), the update check is taken in, and a close of the
+    /// hidden window is answered.
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.tick_job(ctx);
+        #[cfg(not(target_arch = "wasm32"))]
+        self.tick_updates();
+        if self.fitting() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(50));
+        }
+        if main_hidden(ctx) {
+            self.answer_close(ctx, true);
+        }
+    }
+}
+
+impl App {
+    /// Does `then` once the modal dialog that answered is gone: on the
+    /// desktop, after the pass in which its window is no longer drawn (and
+    /// so destroyed); in the browser, where the dialog is drawn inside the
+    /// window and a picker must follow the click, at once.
+    pub fn after_dialog(&mut self, then: impl FnOnce(&mut App) + 'static) {
+        if cfg!(target_arch = "wasm32") {
+            then(self);
+        } else {
+            self.after_dialog = Some((2, Box::new(then)));
+        }
+    }
+
+    fn run_after_dialog(&mut self, ctx: &egui::Context) {
+        let Some((passes, then)) = self.after_dialog.take() else { return };
+        if passes > 0 {
+            self.after_dialog = Some((passes - 1, then));
+            ctx.request_repaint();
+        } else {
+            then(self);
+        }
+    }
+}
+
+/// Whether the main window is minimized or covered (eframe then draws it
+/// not at all; with a dialog window shown it still runs `ui`).
+fn main_hidden(ctx: &egui::Context) -> bool {
+    ctx.input(|i| i.viewport().visible() == Some(false))
+}
+
+impl App {
+    /// The main window was told to close (its title bar's X, the taskbar's
+    /// Close window, Alt+F4). Behind a modal dialog the dialog answers
+    /// first: the window stays and the dialog comes to the front, so what
+    /// it is doing (a project being read or saved, a question) is neither
+    /// dropped nor replaced. Otherwise unsaved changes are asked about. A
+    /// window minimized or covered is shown again (`shown_again`) for the
+    /// dialog or the question.
+    fn answer_close(&mut self, ctx: &egui::Context, shown_again: bool) {
+        if !ctx.input(|i| i.viewport().close_requested()) {
+            return;
+        }
+        let stays = if self.modal_open() {
+            crate::dialogs::raise_modal(ctx);
+            true
+        } else {
+            !self.confirm_close()
+        };
+        if stays {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            if shown_again {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+                ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+            }
+            ctx.request_repaint();
         }
     }
 }
