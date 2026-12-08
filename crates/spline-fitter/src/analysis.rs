@@ -419,18 +419,23 @@ pub fn foot_points(points: &[Vec2], curves: &[BSpline]) -> FootPoints {
             })
             .collect();
         let best = (0..curves.len()).fold(0, |b, s| if candidates[s].1 < candidates[b].1 { s } else { b });
-        let (foot, distance) = candidates[best];
-        let tangent = curves[best].derivative(parameters[i][best], 1);
+        let near = |s: usize| candidates[s].1 <= candidates[best].1 + tie;
+        let section = (0..curves.len()).find(|&s| near(s)).unwrap_or(best);
+        running = running.max(section);
+        // Of the curves as near as the nearest (a closed trailing edge lies
+        // on the first and the last alike), the one the chain has reached:
+        // the first point is on the first curve, the last on the last.
+        let on = (running..curves.len()).find(|&s| near(s)).unwrap_or(best);
+        let (foot, distance) = candidates[on];
+        let tangent = curves[on].derivative(parameters[i][on], 1);
         let normal = Vec2::new(tangent.y, -tangent.x) / tangent.norm().max(1e-300);
         let signed = distance.copysign((point - foot).dot(&normal));
-        let section = (0..curves.len()).find(|&s| candidates[s].1 <= distance + tie).unwrap_or(best);
-        running = running.max(section);
         result.distance.push(signed);
         result.foot.push(foot);
         result.normal.push(normal);
         result.section.push(running);
-        result.curve.push(best);
-        result.parameter.push(parameters[i][best]);
+        result.curve.push(on);
+        result.parameter.push(parameters[i][on]);
     }
     result
 }
@@ -487,11 +492,12 @@ mod tests {
         for i in 0..airfoil.coordinates.len() {
             assert!((curves[feet.curve[i]].point(feet.parameter[i]) - feet.foot[i]).norm() < 1e-12, "point {i}");
         }
-        // A closed trailing edge lies on the first and the last curve alike,
-        // so the ends may go to either; between them the curves follow on.
-        let inner = &feet.curve[1..feet.curve.len() - 1];
-        assert!(inner.windows(2).all(|w| w[0] <= w[1]), "{inner:?}");
-        assert_eq!((inner.first(), inner.last()), (Some(&0), Some(&(curves.len() - 1))));
+        // A closed trailing edge lies on the first and the last curve alike:
+        // the first point goes to the first, the last to the last, and the
+        // curves follow on between them.
+        assert!(airfoil.coordinates[0] == airfoil.coordinates[airfoil.coordinates.len() - 1], "a closed trailing edge");
+        assert!(feet.curve.windows(2).all(|w| w[0] <= w[1]), "{:?}", feet.curve);
+        assert_eq!((feet.curve.first(), feet.curve.last()), (Some(&0), Some(&(curves.len() - 1))));
         assert!((rounding_of_decimals(6) - 0.5 * 2f64.sqrt() * 1e-6).abs() < 1e-20);
         assert_eq!(rounding_of_decimals(i32::MIN), f64::INFINITY);
     }
