@@ -62,13 +62,41 @@ pub enum Side {
     Lower,
 }
 
-/// The side point `index` of Selig-ordered `points` is on, by the rule that
-/// cuts an outline into its sides at the nose ([`split_into_sections`] of
-/// two sections): before the leading edge ([`leading_edge`]) the upper
-/// side, after it the lower. A leading edge at an end is moved in by one
-/// point, as that cut moves it, so that each side has two points. A point
-/// is the nose only where the leading edge is on it: an inserted leading
-/// edge is none of the points, which are all on a side.
+/// +1 when the points run counterclockwise (the right-hand normal points
+/// out of the shape they enclose; an airfoil listed in Selig order, from
+/// the trailing edge over the upper side), else -1.
+///
+/// Points that enclose no area to within rounding (1e-12 of the square of
+/// their size), as a straight line or a point-symmetric S, have no turning
+/// sense: rounding gave the sum one sign or the other, often the same both
+/// ways round. They count as counterclockwise when they run from left to
+/// right (from bottom to top when they run straight up or down), so listed
+/// the other way they turn round, as the right-hand normal does.
+pub fn orientation(points: &[Vec2]) -> f64 {
+    let n = points.len();
+    if n == 0 {
+        return 1.0;
+    }
+    let area: f64 = (0..n).map(|i| points[i].x * points[(i + 1) % n].y - points[(i + 1) % n].x * points[i].y).sum();
+    let size = points.iter().fold(0.0, |m: f64, p| m.max(p.norm()));
+    let sign = |v: f64| if v < 0.0 { -1.0 } else { 1.0 };
+    if area.abs() > 1e-12 * size * size {
+        return sign(area);
+    }
+    let run = points[n - 1] - points[0];
+    sign(if run.x.abs() > 1e-12 * size { run.x } else { run.y })
+}
+
+/// The side point `index` of `points` is on, by the rule that cuts an
+/// outline into its sides at the nose ([`split_into_sections`] of two
+/// sections): of points that run counterclockwise ([`orientation`], Selig
+/// order), before the leading edge ([`leading_edge`]) the upper side and
+/// after it the lower; of points that run clockwise, from the trailing
+/// edge along the lower side, the other way round. A leading edge at an
+/// end is moved in by one point, as that cut moves it, so that each side
+/// has two points. A point is the nose only where the leading edge is on
+/// it: an inserted leading edge is none of the points, which are all on a
+/// side.
 pub fn side_of(points: &[Vec2], index: usize) -> Side {
     side_of_place(points, &Place::Point(index))
 }
@@ -76,15 +104,44 @@ pub fn side_of(points: &[Vec2], index: usize) -> Side {
 /// The side a place on `points` is on ([`side_of`]): an inserted junction
 /// by where it is inserted, the nose where it is the leading edge.
 pub fn side_of_place(points: &[Vec2], place: &Place) -> Side {
-    side_beside(&nose(points, Ties::Between).unwrap_or(Place::Point(0)), place)
+    side_beside(points, &nose(points, Ties::Between).unwrap_or(Place::Point(0)), place)
 }
 
-/// The side a place is on of an outline whose nose is at `nose`.
-fn side_beside(nose: &Place, place: &Place) -> Side {
+/// The side a place on `points` is on, beside the nose as `cut`, the cut
+/// of a layout of `layout` sections, places it ([`nose_of_cut`]); without a
+/// cut, as [`side_of_place`]. What a run's place is described by, on the
+/// cut it was fitted on.
+pub fn side_on_cut(points: &[Vec2], cut: Option<&Cut>, layout: usize, place: &Place) -> Side {
+    match cut {
+        Some(cut) => side_beside(points, &nose_of_cut(points, &cut.junctions, &cut.seams, layout), place),
+        None => side_of_place(points, place),
+    }
+}
+
+/// The nose of `points` cut at `junctions` (with their `seams`) for a
+/// layout of `layout` sections: of an even layout its junction at the
+/// leading edge (the middle one of the layout), which is where that cut
+/// put the leading edge (the first listed of two points that tie, of a run
+/// imported from formats 1 and 2); else the leading edge as an outline is
+/// cut at it now ([`side_of_place`]).
+pub fn nose_of_cut(points: &[Vec2], junctions: &[Place], seams: &[Seam], layout: usize) -> Place {
+    let middle = (layout % 2 == 0).then(|| (layout / 2).checked_sub(1)).flatten();
+    let at_nose = middle.and_then(|k| seams.iter().position(|s| s.layout == Some(k)));
+    match at_nose.and_then(|j| junctions.get(j)) {
+        Some(place) => *place,
+        None => nose(points, Ties::Between).unwrap_or(Place::Point(0)),
+    }
+}
+
+/// The side a place is on of an outline of `points` whose nose is at
+/// `nose`: before it in the listing the upper side where the points run
+/// counterclockwise, the lower where they run clockwise.
+fn side_beside(points: &[Vec2], nose: &Place, place: &Place) -> Side {
+    let (before, after) = if orientation(points) < 0.0 { (Side::Lower, Side::Upper) } else { (Side::Upper, Side::Lower) };
     match place.order().cmp(&nose.order()) {
-        std::cmp::Ordering::Less => Side::Upper,
+        std::cmp::Ordering::Less => before,
         std::cmp::Ordering::Equal => Side::Nose,
-        std::cmp::Ordering::Greater => Side::Lower,
+        std::cmp::Ordering::Greater => after,
     }
 }
 
@@ -573,19 +630,16 @@ impl AirfoilData {
     /// points that tie, of a run imported from formats 1 and 2); else the
     /// leading edge as an outline is cut at it now ([`side_of_place`]).
     pub fn nose(&self) -> Place {
-        let layout = self.split.sections;
-        let at_nose = (layout % 2 == 0).then(|| layout / 2 - 1).and_then(|k| self.seams.iter().position(|s| s.layout == Some(k)));
-        match at_nose.and_then(|j| self.junctions.get(j)) {
-            Some(place) => *place,
-            None => nose(&self.coordinates, Ties::Between).unwrap_or(Place::Point(0)),
-        }
+        nose_of_cut(&self.coordinates, &self.junctions, &self.seams, self.split.sections)
     }
 
     /// The side a place of the outline is on, beside the nose as the
     /// airfoil is cut ([`Self::nose`]): a junction at the nose is the
-    /// nose, whichever rule placed it.
+    /// nose, whichever rule placed it. The upper side is before the nose
+    /// of points listed counterclockwise, after it of points listed
+    /// clockwise ([`side_of`]).
     pub fn side_of(&self, place: &Place) -> Side {
-        side_beside(&self.nose(), place)
+        side_beside(&self.coordinates, &self.nose(), place)
     }
 
     /// The point junction `k` is on.
@@ -1101,9 +1155,52 @@ pub(crate) mod tests {
         assert_eq!(leading_edge(&d).unwrap(), Place::Point(2));
         let (sections, junctions) = split_into_sections(&d, 2).unwrap();
         assert_eq!((junctions[0], sections[0].len()), (Place::Point(2), 3));
-        assert_eq!((side_of(&d, 1), side_of(&d, 2), side_of(&d, 3)), (Side::Upper, Side::Nose, Side::Lower));
+        // It runs clockwise: its first points are on the lower side (to the
+        // left of the chord from the trailing edge to the nose, as an
+        // airfoil's lower side is).
+        assert_eq!(orientation(&d), -1.0);
+        assert_eq!((side_of(&d, 1), side_of(&d, 2), side_of(&d, 3)), (Side::Lower, Side::Nose, Side::Upper));
         let back: Vec<Vec2> = d.iter().rev().copied().collect();
         assert_eq!(split_into_sections(&back, 2).unwrap().1, [Place::Point(2)]);
+        assert_eq!((side_of(&back, 1), side_of(&back, 2), side_of(&back, 3)), (Side::Upper, Side::Nose, Side::Lower));
         assert_eq!(super::nose(&d, Ties::First).unwrap(), Place::Point(1));
+    }
+
+    /// A point is on the same side whichever end the points are listed
+    /// from: of an airfoil listed clockwise (from the trailing edge along
+    /// the lower side) the points before the nose are on the lower side.
+    /// So too beside the nose of a cut, a run's ([`side_on_cut`]), and of
+    /// an airfoil cut so ([`AirfoilData::side_of`]).
+    #[test]
+    fn a_point_is_on_its_side_listed_either_way() {
+        for pts in [Naca4::new("6412", true).unwrap().points(81), naca0012_without_nose(), cut_nose()] {
+            let n = pts.len();
+            let back: Vec<Vec2> = pts.iter().rev().copied().collect();
+            assert_eq!((orientation(&pts), orientation(&back)), (1.0, -1.0));
+            let sides: Vec<Side> = (0..n).map(|i| side_of(&pts, i)).collect();
+            assert_eq!(sides[0], Side::Upper);
+            assert!((0..n).all(|i| side_of(&back, n - 1 - i) == sides[i]), "{sides:?}");
+            for count in [2, 3, 4] {
+                let a = AirfoilData::new(pts.clone(), count, "", "", 6).unwrap();
+                let b = AirfoilData::new(back.clone(), count, "", "", 6).unwrap();
+                let (ca, cb) = (a.cut(), b.cut());
+                for i in 0..n {
+                    let (here, there) = (Place::Point(i), Place::Point(n - 1 - i));
+                    assert_eq!(b.side_of(&there), a.side_of(&here), "{count} {i}");
+                    assert_eq!(side_on_cut(&back, Some(&cb), count, &there), a.side_of(&here), "{count} {i}");
+                    assert_eq!(side_on_cut(&pts, Some(&ca), count, &here), a.side_of(&here), "{count} {i}");
+                    assert_eq!(side_on_cut(&back, None, count, &there), side_of(&pts, i), "{count} {i}");
+                }
+            }
+        }
+        // A cut of formats 1 and 2, its nose on the first listed of two
+        // points that tie: the nose of the run, listed either way.
+        let pts = naca0012_without_nose();
+        let (_, first, seams) = cut_into_sections_by(&pts, 2.into(), Ties::First).unwrap();
+        let cut = Cut { junctions: first, seams };
+        assert_eq!((side_on_cut(&pts, Some(&cut), 2, &Place::Point(79)), side_on_cut(&pts, None, 2, &Place::Point(79))), (Side::Nose, Side::Upper));
+        let back: Vec<Vec2> = pts.iter().rev().copied().collect();
+        let reversed = Cut { junctions: vec![Place::Point(pts.len() - 1 - 79)], seams: cut.seams.clone() };
+        assert_eq!(side_on_cut(&back, Some(&reversed), 2, &Place::Point(pts.len() - 1 - 80)), Side::Lower);
     }
 }

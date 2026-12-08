@@ -218,12 +218,33 @@ struct Axis {
     /// Station, label and rank (the lower, the longer its label stays).
     ticks: Vec<(f64, String, usize)>,
     leading: Option<f64>,
+    /// The upper side's, the nose's and the lower side's ([`SIDE_NAMES`]).
     stretches: Option<[(f64, f64); 3]>,
+    /// The outline runs clockwise: the stations run from the trailing
+    /// edge along the lower side, so the lower side comes first.
+    clockwise: bool,
+}
+
+impl Axis {
+    /// The side a station is on, as the readout says it: ", upper side",
+    /// ", nose", or nothing on an outline without sides.
+    fn side_at(&self, station: f64) -> &'static str {
+        let (Some(le), Some(_)) = (self.leading, self.stretches) else { return "" };
+        let (before, after) = if self.clockwise { (", lower side", ", upper side") } else { (", upper side", ", lower side") };
+        match station.total_cmp(&le) {
+            std::cmp::Ordering::Less => before,
+            std::cmp::Ordering::Greater => after,
+            std::cmp::Ordering::Equal => ", nose",
+        }
+    }
 }
 
 /// The station axis of an outline sampled in order: (station, point),
 /// with its leading edge (station, point) as [`leading_on_curves`] or
-/// [`leading_on_data`] finds it.
+/// [`leading_on_data`] finds it. The sides are named by the outline's
+/// orientation ([`orientation`]): listed counterclockwise (Selig order)
+/// the upper side comes first, listed clockwise the lower, so each side's
+/// name stands over that side whichever end its points are listed from.
 fn axis_of(samples: &[(f64, Vec2)], (le, leading): (f64, Vec2)) -> Axis {
     let n = samples.len();
     if n < 3 {
@@ -265,10 +286,13 @@ fn axis_of(samples: &[(f64, Vec2)], (le, leading): (f64, Vec2)) -> Axis {
         let before = crossings[nose].iter().copied().filter(|s| *s < le).fold(None, |m: Option<f64>, s| Some(m.map_or(s, |m| m.max(s))));
         let after = crossings[nose].iter().copied().filter(|s| *s > le).fold(None, |m: Option<f64>, s| Some(m.map_or(s, |m| m.min(s))));
         let (start, end) = (samples[0].0, samples[n - 1].0);
-        axis.stretches = Some(match (before, after) {
+        let [first, nose, last] = match (before, after) {
             (Some(a), Some(b)) => [(start, a), (a, b), (b, end)],
             _ => [(start, le), (le, le), (le, end)],
-        });
+        };
+        let points: Vec<Vec2> = samples.iter().map(|s| s.1).collect();
+        axis.clockwise = orientation(&points) < 0.0;
+        axis.stretches = Some(if axis.clockwise { [last, nose, first] } else { [first, nose, last] });
     }
     axis
 }
@@ -1093,12 +1117,7 @@ impl Trace {
                 painter.add(egui::Shape::convex_polygon(triangle, p.ink, Stroke::NONE));
                 drawn.pin = Some(Rect::from_min_max(Pos2::new(x - w / 2.0, tip.y - h), Pos2::new(x + w / 2.0, tip.y)));
             }
-            let side = match (measured.axis.leading, measured.axis.stretches) {
-                (Some(le), Some(_)) if measured.station[i] < le => ", upper side",
-                (Some(le), Some(_)) if measured.station[i] > le => ", lower side",
-                (Some(_), Some(_)) => ", nose",
-                _ => "",
-            };
+            let side = measured.axis.side_at(measured.station[i]);
             // After a failed fit only the place: there is nothing to
             // measure.
             let mut parts = vec![];
@@ -1732,6 +1751,17 @@ mod tests {
         assert_eq!(fours.len(), 2);
         assert!(fours[0] < le && fours[1] > le);
         assert_eq!(axis.ticks.iter().filter(|t| t.1 == "1").count(), 2, "the ends");
+        assert_eq!((axis.side_at(0.2), axis.side_at(le), axis.side_at(0.8)), (", upper side", ", nose", ", lower side"));
+        // Listed clockwise, from the trailing edge along the lower side:
+        // the stations run along the lower side first, and each name
+        // stands over its own side.
+        let back: Vec<(f64, Vec2)> = samples.iter().map(|s| s.0).zip(samples.iter().rev().map(|s| s.1)).collect();
+        let axis = axis_of(&back, (0.5, Vec2::new(0.0, 0.0)));
+        let [upper_back, nose_back, lower_back] = axis.stretches.unwrap();
+        assert_eq!((lower_back.0, upper_back.1), (0.0, 1.0));
+        assert!((lower_back.1, upper_back.0) == nose_back && nose_back.0 < 0.5 && 0.5 < nose_back.1, "{nose_back:?}");
+        assert!((nose_back.1 - nose.1).abs() < 1e-9 && (nose_back.0 - nose.0).abs() < 1e-9, "{nose_back:?} {nose:?}");
+        assert_eq!((axis.side_at(0.2), axis.side_at(0.8)), (", lower side", ", upper side"));
     }
 
     /// A curve that is not a two-sided outline keeps its ticks and drops

@@ -1028,9 +1028,9 @@ Python results), and differs on purpose where the behaviour was a defect:
   turning sense, and rounding gave its area a sign that was often the same
   both ways round; it counts as counterclockwise when it runs from left to
   right (bottom to top when it runs straight up or down).
-- Every curvature shown is signed by the outline's orientation, so a file
-  listed clockwise looks exactly as the same airfoil listed
-  counterclockwise: κ is positive where the outline is convex (κ as
+- Every curvature shown is signed by the outline's orientation, so every
+  curvature value shown, and the comb, are the same whichever end the
+  points are listed from: κ is positive where the outline is convex (κ as
   computed, positive turning counterclockwise, times the orientation),
   and its derivatives are taken along the arc run counterclockwise, so
   dκ/ds and d³κ/ds³ are as computed and κ and d²κ/ds² times the
@@ -1042,6 +1042,19 @@ Python results), and differs on purpose where the behaviour was a defect:
   too. Counterclockwise (Selig) points show what they did. The report's
   curvature figures (largest |κ|, |dκ/ds|, the jumps at the junctions,
   the counts) are sizes and counts, the same either way round.
+- The sides are named by the outline's orientation as well: of points
+  listed clockwise (from the trailing edge along the lower side) those
+  before the nose are on the lower side, so the report's "at x 0.384,
+  lower side", the log's Worst point, the trace's side names and zoom
+  presets, its readout and the Sections setting's junction places name
+  the same side whichever end the points are listed from
+  (`geometry::side_of`). Before, every side was named as of Selig order,
+  and a clockwise file's lower side was called its upper. Two things
+  still follow the order the points are listed in: the sections' colours
+  (the first section sky, so a clockwise file's lower side is sky) and the
+  trace's direction (it runs from the first point listed: for a clockwise
+  file from the lower trailing edge, so there the κ line falls where the
+  dκ/ds shown is positive).
 - Every plot autoscales as pyqtgraph's do: it follows its data until you
   zoom or pan; then a button in its lower left corner (the corners of a
   frame, where pyqtgraph shows "A") or a double-click shows all the data

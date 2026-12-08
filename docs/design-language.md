@@ -225,7 +225,10 @@ stay drawn behind the live curve.
 A recorder strip under the legend strip, exactly as wide as the profile,
 its plot areas on the profile's gutters (44 and 8), so the two line up.
 Two channels over one station axis that runs in the file's order: from
-the upper trailing edge round the nose to the lower one. A trace
+the first point's trailing edge round the nose to the other, so in Selig
+order (counterclockwise) from the upper trailing edge to the lower one.
+Its side names stand over their sides by the outline's orientation: of
+a file listed clockwise the lower side comes first. A trace
 narrower than its gutters (a narrow page in the browser) is not drawn.
 
 - **Stations** are the comb's own measure (`overlays::Stations`): half

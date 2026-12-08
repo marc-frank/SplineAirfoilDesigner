@@ -2075,7 +2075,8 @@ fn the_curvature_points_are_marked() {
 /// in the trace before a fit, then the comb of each quantity (each tooth on
 /// the same side, its value the same, sign included), the curvature points
 /// at the same places and the trace's readout at the same point; κ positive
-/// where the outline is convex.
+/// where the outline is convex. Each side is named the same: the readout,
+/// the trace's side names and the log's Worst point.
 #[test]
 fn curvature_looks_the_same_whichever_way_the_points_run() {
     use spline_fitter::bspline_varpro::airfoil::Naca4;
@@ -2159,6 +2160,27 @@ fn curvature_looks_the_same_whichever_way_the_points_run() {
             assert_eq!(x, y, "{quantity} at point {i}");
         }
     }
+    // The same side named at the same point: the readout's whole line, the
+    // trace's side names over the same stretch of the outline (the upper
+    // side's first in one, last in the other), and the log's Worst point.
+    let line = |h: &mut Harness<'static, App>, i: usize| {
+        h.state_mut().probe.pin = Some((i, None));
+        h.run_steps(3);
+        h.state().trace.drawn.readout.clone().expect("a readout")
+    };
+    for i in [10, 30, 50, 70] {
+        let (a, b) = (line(&mut windows[0], i), line(&mut windows[1], n - 1 - i));
+        assert_eq!(a, b, "point {i}");
+        assert!(a.contains(if i < n / 2 { "upper side" } else { "lower side" }), "{a}");
+    }
+    let names = |h: &Harness<'static, App>| h.state().trace.drawn.names.iter().map(|(r, name, _)| (r.center().x, name.clone())).collect::<Vec<_>>();
+    let (a, b) = (names(&windows[0]), names(&windows[1]));
+    let at = |names: &[(f32, String)], name: &str| names.iter().find(|n| n.1 == name).map(|n| n.0).unwrap();
+    assert!(at(&a, "Upper side") < at(&a, "Lower side") && at(&b, "Upper side") > at(&b, "Lower side"), "{a:?} {b:?}");
+    let worst = crate::runs::column_named("Worst point").unwrap();
+    let cells: Vec<crate::runs::Cell> = windows.iter_mut().map(|h| h.state_mut().table().rows[0].1[worst].0.clone()).collect();
+    assert!(matches!(&cells[0], crate::runs::Cell::Keyed(_, text) if text.ends_with(", lower") || text.ends_with(", upper")), "{cells:?}");
+    assert_eq!(cells[0], cells[1]);
 }
 
 /// Zoomed with the wheel, a plot stops following its data; the autoscale

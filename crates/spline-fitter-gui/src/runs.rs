@@ -131,13 +131,16 @@ fn joined(r: &Run) -> bool {
 }
 
 /// Where the worst point is: its x and side ("0.570, lower"), "nose" at
-/// the leading edge; sorted by x.
+/// the leading edge; sorted by x. The side as the report says it: beside
+/// the nose of the run's own cut, by the outline's orientation
+/// ([`spline_fitter::geometry::side_on_cut`]).
 fn worst_place(r: &Run, of: Of) -> Cell {
     let Some(report) = r.result.report.as_ref() else { return Cell::Empty };
     match report.worst_point {
         Some(i) if i < of.points.len() => {
             let x = of.points[i].x;
-            let text = match spline_fitter::geometry::side_of(of.points, i) {
+            let place = spline_fitter::geometry::Place::Point(i);
+            let text = match spline_fitter::geometry::side_on_cut(of.points, r.cut.as_ref(), r.spline_config.num_sections, &place) {
                 Side::Upper => format!("{}, upper", number(x, ".3f")),
                 Side::Lower => format!("{}, lower", number(x, ".3f")),
                 Side::Nose => "nose".to_string(),

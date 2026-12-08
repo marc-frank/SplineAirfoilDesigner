@@ -481,29 +481,9 @@ pub struct Deviation {
     pub broken: Vec<[Vec2; 2]>,
 }
 
-/// +1 when the points run counterclockwise (the right-hand normal points
-/// out of the shape they enclose), else -1.
-///
-/// Points that enclose no area to within rounding (1e-12 of the square of
-/// their size), as a straight line or a point-symmetric S, have no turning
-/// sense: rounding gave the sum one sign or the other, often the same both
-/// ways round. They count as counterclockwise when they run from left to
-/// right (from bottom to top when they run straight up or down), so listed
-/// the other way they turn round, as the right-hand normal does.
-pub fn orientation(coords: &[Vec2]) -> f64 {
-    let n = coords.len();
-    if n == 0 {
-        return 1.0;
-    }
-    let area: f64 = (0..n).map(|i| coords[i].x * coords[(i + 1) % n].y - coords[(i + 1) % n].x * coords[i].y).sum();
-    let size = coords.iter().fold(0.0, |m: f64, p| m.max(p.norm()));
-    let sign = |v: f64| if v < 0.0 { -1.0 } else { 1.0 };
-    if area.abs() > 1e-12 * size * size {
-        return sign(area);
-    }
-    let run = coords[n - 1] - coords[0];
-    sign(if run.x.abs() > 1e-12 * size { run.x } else { run.y })
-}
+/// +1 when the points run counterclockwise, else -1: the rule the sides
+/// are named by too ([`spline_fitter::geometry::side_of`]).
+pub use spline_fitter::geometry::orientation;
 
 /// Every data point's distance from the curve, drawn outward whatever its
 /// sign: a whisker of length `scale · |distance|` along the outward normal,

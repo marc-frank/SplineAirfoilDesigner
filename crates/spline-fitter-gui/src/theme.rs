@@ -176,9 +176,10 @@ pub struct Palette {
     /// on both.
     pub key_hint: Color32,
     pub key_hint_hover: Color32,
-    /// Odd sections (the first, the third, ...; with two, the upper side).
+    /// Odd sections (the first, the third, ...; with two, the upper side
+    /// of points listed counterclockwise, Selig order).
     pub sky: Color32,
-    /// Even sections (with two, the lower side).
+    /// Even sections (with two, the lower side in Selig order).
     pub earth: Color32,
     /// A missed tolerance, a failed fit, an error, a destructive action.
     /// Nothing else.
