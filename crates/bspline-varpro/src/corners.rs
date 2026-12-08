@@ -122,13 +122,15 @@ pub fn split_at_corners(points: &[Vec2]) -> (Vec<Vec<Vec2>>, Vec<usize>) {
     (split_at(points, &at), at)
 }
 
-/// `count` points on the smoothest curve through `points`, the given points
-/// among them: a natural cubic spline over their chord lengths (through two
-/// points, the straight line). A section with fewer points than it has
-/// control points is fitted to these, so that its own points, and not a
-/// penalty, decide every control point. The added points go where the
-/// spacing is widest. Points that are `count` or more already, or fewer
-/// than two, are returned as they are.
+/// At least `count` points on the smoothest curve through `points`, the
+/// given points among them: a natural cubic spline over their chord lengths
+/// (through two points, the straight line). A section with fewer points
+/// than it has control points is fitted to these, so that its own points,
+/// and not a penalty, decide every control point. The added points go where
+/// the spacing is widest, one to each gap of the widest spacing at once:
+/// gaps that tie get a point each, so `count` is a lower bound and points
+/// listed the other way round get the same points. Points that are `count`
+/// or more already, or fewer than two, are returned as they are.
 pub fn smoothest_through(points: &[Vec2], count: usize) -> Vec<Vec2> {
     let m = points.len();
     if m < 2 || count <= m {
@@ -154,11 +156,23 @@ pub fn smoothest_through(points: &[Vec2], count: usize) -> Vec<Vec2> {
             second[j + 1] = (right[j] - h[j + 1] * after) / diagonal[j];
         }
     }
-    // Each added point halves the widest spacing left.
+    // Each round adds a point to every gap of the widest spacing left. A
+    // tie is a tie: given to the first gap, it would depend on which end
+    // the points are listed from. The spacings of the reversed or mirrored
+    // points are the same numbers, so exact ties are the ones to keep.
     let mut added = vec![0usize; m - 1];
-    for _ in m..count {
-        let widest = (0..m - 1).fold(0, |b, g| if h[g] / (added[g] + 1) as f64 > h[b] / (added[b] + 1) as f64 { g } else { b });
-        added[widest] += 1;
+    let spacing = |added: &[usize], g: usize| h[g] / (added[g] + 1) as f64;
+    while m + added.iter().sum::<usize>() < count {
+        let widest = (0..m - 1).map(|g| spacing(&added, g)).fold(0.0, f64::max);
+        let mut tied: Vec<usize> = (0..m - 1).filter(|&g| spacing(&added, g) == widest).collect();
+        // Spacings that are all NaN compare with nothing: all of them tie,
+        // so that the rounds end.
+        if tied.is_empty() {
+            tied = (0..m - 1).collect();
+        }
+        for g in tied {
+            added[g] += 1;
+        }
     }
     let mut out = Vec::with_capacity(count);
     for g in 0..m - 1 {
@@ -332,5 +346,39 @@ mod tests {
         // Enough already, or nothing to go by: unchanged.
         assert_eq!(smoothest_through(&three, 3), three);
         assert_eq!(smoothest_through(&three[..1], 4), three[..1]);
+    }
+
+    /// Gaps of the same spacing get a point each, in either listing order:
+    /// `count` is a lower bound. (Five evenly spaced points brought to
+    /// seven gave their two points to the first two gaps, and to the last
+    /// two when listed the other way round.)
+    #[test]
+    fn tied_gaps_get_a_point_each() {
+        let added = |given: &[Vec2], out: &[Vec2]| -> Vec<usize> {
+            let at: Vec<usize> = given.iter().map(|p| out.iter().position(|q| q == p).unwrap()).collect();
+            at.windows(2).map(|w| w[1] - w[0] - 1).collect()
+        };
+        let curved: Vec<Vec2> = (0..5).map(|i| i as f64 * 0.25).map(|x| Vec2::new(x, x * x)).collect();
+        let even: Vec<Vec2> = (0..5).map(|i| Vec2::new(i as f64, 0.0)).collect();
+        let three = points(&[[0.0, 0.0], [1.0, 0.0], [2.0, 0.0]]);
+        for (given, count, expected) in [(&even, 7, vec![1, 1, 1, 1]), (&three, 6, vec![2, 2])] {
+            let out = smoothest_through(given, count);
+            assert_eq!(added(given, &out), expected);
+            assert_eq!(out.len(), given.len() + expected.iter().sum::<usize>());
+        }
+        // Listed the other way round: the same points, the other way round.
+        for (given, count) in [(&curved, 9), (&curved, 12), (&even, 7)] {
+            let out = smoothest_through(given, count);
+            let back: Vec<Vec2> = given.iter().rev().copied().collect();
+            let mut out_back = smoothest_through(&back, count);
+            out_back.reverse();
+            assert!(out.len() >= count);
+            assert_eq!(out.len(), out_back.len());
+            assert_eq!(added(given, &out), added(given, &out_back));
+            let apart = out.iter().zip(&out_back).map(|(a, b)| (a - b).norm()).fold(0.0, f64::max);
+            assert!(apart < 1e-14, "{apart:e}");
+        }
+        // Spacings that compare with nothing still end.
+        assert_eq!(smoothest_through(&points(&[[0.0, 0.0], [f64::NAN, 0.0]]), 4).len(), 4);
     }
 }

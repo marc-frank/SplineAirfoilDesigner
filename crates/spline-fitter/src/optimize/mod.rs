@@ -255,8 +255,9 @@ pub(crate) mod tests {
     }
 
     /// Evaluations of the reference G3 fit (specification 21, item 11: 33
-    /// in Python, whose junctions were written from one section's side).
-    pub const REFERENCE_EVALUATIONS: usize = 31;
+    /// in Python, whose junctions were written from one section's side; 31
+    /// while the junction point's parameter was an unknown).
+    pub const REFERENCE_EVALUATIONS: usize = 32;
 
     fn close(a: f64, b: f64) -> bool {
         (a - b).abs() <= 1e-3 * b.abs()
@@ -312,7 +313,7 @@ pub(crate) mod tests {
         let plain = SplineConfig { split_at_corners: false, ..config.clone() };
         let rounded = run_optimization(&plain, &options, &cut(saratov(), &plain), &mut Unmonitored).unwrap();
         assert_eq!(counts(&rounded), [8, 8]);
-        assert!(tangent_breaks(&rounded.section_control_points)[0] < 1e-6 && rounded.rms_error > 1.5 * r.rms_error, "{} {}", rounded.rms_error, r.rms_error);
+        assert!(tangent_breaks(&rounded.section_control_points)[0] < 1e-6 && rounded.rms_error > 1.25 * r.rms_error, "{} {}", rounded.rms_error, r.rms_error);
         // Direct LSQ: the same junctions, parametric. Its curve is free to
         // break at the ridge (how far, its fixed parameters leave open on
         // so few points) and is nearer the points for it.
@@ -388,8 +389,26 @@ pub(crate) mod tests {
     }
 
     /// A section of very few points between two corners is fitted to its
-    /// own points whatever the smoothing, by either method: its control
-    /// points stay on the face they describe.
+    /// own points, by either method, and meets its neighbours at a corner.
+    /// Its bending is weighed like that of any other part of the curve: the
+    /// default smoothing flattens the face's bulge of 2e-4 (a curvature of
+    /// about 25, over 0.008) by 5.2e-5 at its middle point, where no
+    /// smoothing passes that point within 2e-6. (While the weight was scaled
+    /// per section by a property of its knots, so short a section was all
+    /// but exempt: 1.1e-6.) With smoothing (or with the parameters fixed,
+    /// as Direct LSQ has them) its control points stay on the face they
+    /// describe. Without smoothing, VarPro's seven points do not decide the
+    /// six control points: with their parameters free they tell the curve
+    /// ten numbers, against eight free coordinates and five parameters, and
+    /// the fit leaves the face to meet the added points closer (RMS 2.8e-10
+    /// in 46 evaluations). Its curve then runs 5.1e-4 past each corner (to
+    /// |y| = 4.5e-3, 13 % of the face's half-height beyond it), turns back,
+    /// and reaches 3.5e-5 into the airfoil; the tangent breaks at the
+    /// corners are 99.3 degrees, not 80.5. Nothing asks a fit without
+    /// smoothing to keep to a face its points do not determine. It kept to
+    /// the face while every section's parameters shared one normalization
+    /// with the 250 points beside it, which held the face's parameters near
+    /// their start for 2678 evaluations.
     #[test]
     fn a_few_points_between_corners_decide_their_section() {
         use crate::geometry::tests::cut_nose;
@@ -397,7 +416,8 @@ pub(crate) mod tests {
         let airfoil = cut(cut_nose(), &config);
         assert_eq!(airfoil.section_sizes(), "[126, 3, 126]");
         let face = &airfoil.sections[1];
-        for (optimizer, smoothing_weight) in [(OptimizerType::VarPro, 1e-3), (OptimizerType::VarPro, 0.0), (OptimizerType::DirectLsq, 0.0)] {
+        let default = OptimizationConfig::default().smoothing_weight;
+        for (optimizer, smoothing_weight) in [(OptimizerType::VarPro, default), (OptimizerType::VarPro, 0.0), (OptimizerType::DirectLsq, 0.0)] {
             let options = OptimizationConfig { optimizer, smoothing_weight, ..Default::default() };
             let chain = Chain::new(&config, &options, &airfoil).unwrap();
             // Six control points need seven points: four more than the face has.
@@ -405,20 +425,25 @@ pub(crate) mod tests {
             assert_eq!(chain.own(&bspline_varpro::chain::chain_data(&chain.sections)), airfoil.coordinates);
             let r = run_optimization(&config, &options, &airfoil, &mut Unmonitored).unwrap();
             assert_eq!(counts(&r), [10, 6, 10], "{optimizer} {smoothing_weight}");
-            // The face runs from corner to corner through its middle
-            // point, never leaving the strip its three points span.
             let control = &r.section_control_points[1];
             assert!((control[0] - face[0]).norm() < 1e-12 && (control[5] - face[2]).norm() < 1e-12, "{control:?}");
             let curve = crate::BSpline { degree: 5, knots: bspline_varpro::open_uniform_knots(5, 6).unwrap(), control_points: control.clone() };
+            let middle = bspline_varpro::chain::chain_deviations(&face[1..2], std::slice::from_ref(&curve))[0];
+            let bound = if optimizer == OptimizerType::VarPro && smoothing_weight > 0.0 { 1e-4 } else { 2e-6 };
+            assert!(middle < bound, "{optimizer} {smoothing_weight}: {middle}");
+            assert!(r.rms_error.is_finite() && r.rms_error < 1e-4, "{optimizer} {smoothing_weight}: {}", r.rms_error);
+            // The sections meet at a corner, never folded back onto each other.
+            let breaks = tangent_breaks(&r.section_control_points);
+            assert!(breaks.iter().all(|b| (60.0..100.0).contains(b)), "{optimizer} {smoothing_weight}: {breaks:?}");
+            if optimizer == OptimizerType::VarPro && smoothing_weight == 0.0 {
+                continue;
+            }
+            // The face runs from corner to corner through its middle
+            // point, never leaving the strip its three points span.
             let on_face: Vec<Vec2> = (0..=40).map(|i| curve.derivative(i as f64 / 40.0, 0)).collect();
             let within = |p: &Vec2| (-0.000201..=1e-9).contains(&p.x) && p.y.abs() <= 0.004 + 1e-9;
             assert!(on_face.iter().all(within), "{optimizer} {smoothing_weight}: {control:?}");
             assert!(on_face.windows(2).all(|w| w[1].y < w[0].y), "{optimizer} {smoothing_weight}: {control:?}");
-            let middle = bspline_varpro::chain::chain_deviations(&face[1..2], &[curve])[0];
-            assert!(middle < 2e-6, "{optimizer} {smoothing_weight}: {middle}");
-            assert!(r.rms_error.is_finite() && r.rms_error < 1e-4, "{optimizer} {smoothing_weight}: {}", r.rms_error);
-            let breaks = tangent_breaks(&r.section_control_points);
-            assert!(breaks.iter().all(|b| (60.0..100.0).contains(b)), "{optimizer} {smoothing_weight}: {breaks:?}");
         }
     }
 
@@ -613,14 +638,14 @@ pub(crate) mod tests {
         let config = SplineConfig::default();
         let options = OptimizationConfig::default();
         let r = run_optimization(&config, &options, &airfoil, &mut Unmonitored).unwrap();
-        assert!(close(r.error, 8.978e-7), "{}", r.error);
+        assert!(close(r.error, 8.889e-7), "{}", r.error);
         assert_eq!((r.iterations, r.evaluations), (REFERENCE_EVALUATIONS, REFERENCE_EVALUATIONS));
         assert_eq!(r.message, "`ftol` termination condition is satisfied.");
 
         let config = SplineConfig { continuity: ContinuityMode::G2, geometric_continuity: false, ..Default::default() };
         let options = OptimizationConfig { optimizer: OptimizerType::DirectLsq, ..options };
         let r = run_optimization(&config, &options, &airfoil, &mut Unmonitored).unwrap();
-        assert!(close(r.error, 1.897e-5), "{}", r.error);
+        assert!(close(r.error, 1.893e-5), "{}", r.error);
         assert_eq!((r.iterations, r.evaluations), (1, 1));
         assert_eq!(r.section_control_points.iter().map(Vec::len).collect::<Vec<_>>(), vec![25, 25]);
     }

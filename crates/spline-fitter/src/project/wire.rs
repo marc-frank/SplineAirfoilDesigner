@@ -362,7 +362,7 @@ mod tests {
         let coords = bspline_varpro::airfoil::Naca4::new("2412", true).unwrap().points(40);
         let airfoil = AirfoilData::new(coords, 1, "naca2412", "NACA 2412", 6).unwrap();
         let config = SplineConfig { degree: 3, num_control_points: 4, num_sections: 1, bezier: true, ..SplineConfig::default() };
-        let options = OptimizationConfig { tolerance: Some(2e-3), ..Default::default() };
+        let options = OptimizationConfig { tolerance: Some(5e-4), ..Default::default() };
         let mut sent = Thinned(vec![]);
         run_optimization(&config, &options, &airfoil, &mut sent).unwrap();
         // The step kept for a fit that is ended mid-way is one that was

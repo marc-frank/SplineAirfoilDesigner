@@ -43,8 +43,13 @@ def test_measure_reports_thickness_camber_and_junctions(naca2412):
     fit = bv.fit_airfoil(naca2412, 1e-5, decimals=6)
     m = fit.measure()
     assert m["max_thickness"] == pytest.approx(0.12, abs=1e-4)
-    assert m["max_camber"] == pytest.approx(0.02, abs=1e-4)
-    assert 0.39 < m["max_camber_x"] < 0.42
+    # Along the chord from the point farthest from the trailing edge, which
+    # on this cambered nose is 0.0016 above the mean line's start: the
+    # chord is turned by 0.09 degrees from the x axis, and the camber of
+    # NACA 2412 measured from it is 1.907 % at 41.7 % (2 % at 40 % from
+    # the x axis).
+    assert m["max_camber"] == pytest.approx(0.0191, abs=1e-4)
+    assert 0.40 < m["max_camber_x"] < 0.43
     assert len(m["junctions"]) == 1 and m["junctions"][0]["gap"] < 1e-12
     assert m["leading_edge_radius"] > 0
     # The inflections the application's report counts; without points no
@@ -133,6 +138,8 @@ def test_few_points_get_company_on_their_smoothest_curve():
     for i, (x, y) in enumerate(line):
         assert (x, y) == pytest.approx((0.25 * i, 0.5 * i))
     assert len(bv.smoothest_through([(0, 0), (1, 1), (3, 0)], 7)) == 7
+    # Gaps of the same spacing get a point each: count is a lower bound.
+    assert len(bv.smoothest_through([(0, 0), (1, 0), (2, 0)], 6)) == 7
 
 
 @pytest.mark.parametrize("call, message", [

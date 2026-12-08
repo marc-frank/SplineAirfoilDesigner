@@ -86,8 +86,8 @@ fn reference_session() {
     finish(&mut h);
     {
         let app = h.state();
-        assert!(app.status.starts_with("Completed (VarPro LM): 31 evaluations in "), "{}", app.status);
-        assert!(app.status.ends_with(" | RMS error 8.978e-07 | max deviation 4.59e-06, RMS 8.98e-07, 49 control points"), "{}", app.status);
+        assert!(app.status.starts_with("Completed (VarPro LM): 32 evaluations in "), "{}", app.status);
+        assert!(app.status.ends_with(" | RMS error 8.889e-07 | max deviation 4.51e-06, RMS 8.89e-07, 49 control points"), "{}", app.status);
         assert_eq!(app.projects.label(), "Unsaved project*\n1 airfoil, 1 optimization run");
         assert_eq!(app.fit.as_ref().unwrap().section_counts(), vec![25, 25]);
     }
@@ -109,7 +109,7 @@ fn reference_session() {
     {
         let app = h.state();
         assert!(app.status.starts_with("Completed (Direct LSQ): 1 evaluation in "), "{}", app.status);
-        assert!(app.status.ends_with(" | RMS error 1.897e-05 | max deviation 4.72e-05, RMS 8.81e-06, 49 control points"), "{}", app.status);
+        assert!(app.status.ends_with(" | RMS error 1.893e-05 | max deviation 4.31e-05, RMS 8.75e-06, 49 control points"), "{}", app.status);
         assert_eq!(app.projects.runs().len(), 2);
         // The table says so of its run, as of the VarPro run's G3.
         let per_junction = crate::runs::COLUMNS.iter().find(|c| c.name == "Per junction").unwrap();
@@ -138,7 +138,7 @@ fn reference_session() {
     {
         let app = h.state();
         assert!(app.status.starts_with("Sweep complete: 2 fits in "), "{}", app.status);
-        assert!(app.status.ends_with(" | Best: Control points 25, RMS deviation 8.978e-07"), "{}", app.status);
+        assert!(app.status.ends_with(" | Best: Control points 25, RMS deviation 8.889e-07"), "{}", app.status);
         assert!(!app.settings.control_points.active);
         assert_eq!(app.settings.control_points.value.value, 25);
     }
@@ -793,6 +793,30 @@ fn a_run_that_is_no_curve_fails_to_load() {
     assert_eq!(sound.state().projects.runs().len(), 2);
 }
 
+/// A saved report's curvature measures are taken again when it is shown:
+/// they are of the curve alone, and a report saved before the extrema
+/// were counted along the chain had each section's count, beside
+/// curvature points that count along it.
+#[test]
+fn a_saved_report_is_measured_again_when_shown() {
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("0012", 41, true);
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    let report = |h: &Harness<'static, App>| h.state().fit.as_ref().unwrap().report.clone().unwrap();
+    let measured = report(&h).fairness.unwrap();
+    // As an earlier version saved it: the leading edge's peak, on the
+    // junction, not counted.
+    let app = h.state_mut();
+    app.fit.as_mut().unwrap().report.as_mut().unwrap().fairness.as_mut().unwrap().curvature_extrema -= 1;
+    app.report_panel = None;
+    app.on_report();
+    h.run_steps(3);
+    assert_eq!(h.state().report_panel.as_ref().unwrap().report.fairness.as_ref(), Some(&measured));
+    assert_eq!(report(&h).fairness.as_ref(), Some(&measured));
+}
+
 /// Cancel ends a sweep also when it comes as a fit has just ended: the
 /// fit is kept, and the next combination does not start.
 #[test]
@@ -985,10 +1009,10 @@ fn a_sweep_ends_on_its_best_run() {
     {
         // More smoothing fits worse: the first step is the best.
         let smoothing = &mut h.state_mut().settings.smoothing;
-        smoothing.value = 0.001;
+        smoothing.value = 5e-12;
         smoothing.toggle(true);
-        smoothing.end = 0.5;
-        smoothing.step = 0.249;
+        smoothing.end = 2.5e-9;
+        smoothing.step = 1.245e-9;
     }
     h.run_steps(2);
     h.state_mut().on_fit();
@@ -1001,7 +1025,7 @@ fn a_sweep_ends_on_its_best_run() {
     let shown = app.projects.shown().expect("a run is shown");
     assert_eq!(shown.number, runs[0].number, "the best run, not the last step");
     assert_eq!(app.fit.as_ref(), Some(&shown.result));
-    assert_eq!(shown.optimization_config.smoothing_weight, 0.001);
+    assert_eq!(shown.optimization_config.smoothing_weight, 5e-12);
 }
 
 /// Kept comb settings outside what their fields take (a settings file of
@@ -2331,7 +2355,7 @@ fn sidebar_settings_are_kept() {
     }
     h.run_steps(2);
     let kept = h.state().store.value("sidebar").cloned().expect("written");
-    assert_eq!(kept["smoothing"], 1e-7);
+    assert_eq!(kept["bending_weight"], 1e-7);
     assert_eq!((kept["tolerance_goal"].as_bool(), kept["control_points"].as_u64()), (Some(true), Some(6)));
     let defaults = crate::settings::Settings::default();
     let mut next = defaults.clone();
@@ -4519,7 +4543,7 @@ fn the_settings_column_in_its_states() {
         assert!(h.query_by_label("Differs from run 1 in degree and smoothing").is_some(), "the state line");
         shot(&mut h, &format!("column_{size}_differs"));
         h.state_mut().settings.degree.value.set(5);
-        h.state_mut().settings.smoothing.value = 0.001;
+        h.state_mut().settings.smoothing.value = 5e-12;
         h.state_mut().settings.tolerance_goal = true;
         h.run_steps(3);
         shot(&mut h, &format!("column_{size}_tolerance"));

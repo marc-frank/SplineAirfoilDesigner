@@ -2,7 +2,7 @@
 //! leading-edge radius, thickness and camber.
 
 pub use bspline_varpro::airfoil::ToleranceSource;
-use bspline_varpro::airfoil::{default_tolerance as library_default_tolerance, leading_edge_radius, thickness_and_camber};
+use bspline_varpro::airfoil::{default_tolerance as library_default_tolerance, leading_edge_radius, thickness_and_camber, Shape};
 use bspline_varpro::chain::{chain_data, largest_extent, shared_junctions};
 use bspline_varpro::diagnostics::{curvature_inflections, fairness, junctions, project};
 use bspline_varpro::{interior_knots, BSpline};
@@ -23,7 +23,8 @@ pub struct FairnessReport {
     pub max_curvature_slope: f64,
     pub max_curvature: f64,
     pub junctions: Vec<JunctionReport>,
-    /// `None` when it could not be measured.
+    /// `None` when it could not be measured; 0 for a sharp leading edge
+    /// (a corner on a junction, [`leading_edge_radius`]), shown as "sharp".
     pub leading_edge_radius: Option<f64>,
 }
 
@@ -36,7 +37,8 @@ pub struct JunctionReport {
     pub curvature_slope_jump: f64,
 }
 
-/// Thickness and camber in fractions of the chord.
+/// Thickness and camber in fractions of the chord, measured along it
+/// ([`thickness_and_camber`]).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ShapeReport {
     pub max_thickness: f64,
@@ -53,7 +55,7 @@ pub struct Report {
     /// index among the points of the outline the sections were cut from,
     /// which give its x and its side ([`crate::geometry::side_of`]).
     /// `None` where not measured (reports of older files, until the window
-    /// shows them: [`Self::measure_missing`]) or where no deviation is a
+    /// shows them: [`Self::measure_when_shown`]) or where no deviation is a
     /// number.
     pub worst_point: Option<usize>,
     pub rms_deviation: f64,
@@ -72,7 +74,8 @@ pub struct Report {
     /// ([`Self::shape_measured`]).
     pub shape: Option<ShapeReport>,
     /// Whether the shape was measured: reports saved before it was are
-    /// not, and the window measures it when it shows one.
+    /// not. The window measures the shape of every report again when it
+    /// shows one, as the way it is measured has changed (along the chord).
     pub shape_measured: bool,
 }
 
@@ -91,35 +94,24 @@ pub fn fit_report_for(
 ) -> Report {
     let curves = fit.curves();
     let data = chain_data(sections);
-    let (nearest, deviation) = deviations(&data, &curves);
-    let section_max_deviation =
-        (0..curves.len()).map(|s| (0..data.len()).filter(|&i| nearest[i] == s).map(|i| deviation[i]).fold(0.0, f64::max)).collect();
+    let (distances, deviation) = deviations(&data, &curves);
+    // A point no curve comes near (a diverged fit) is infinitely far, as
+    // the library measures it for the tolerance search
+    // ([`bspline_varpro::chain::chain_deviations`]): the fit misses every
+    // tolerance. It has no worst point all the same, as no distance is a
+    // number to place one at.
+    let distance: Vec<f64> = deviation.iter().map(|&d| if d.is_nan() { f64::INFINITY } else { d }).collect();
+    let section_max_deviation = section_points(sections, curves.len(), &distances, &deviation)
+        .iter()
+        .map(|points| points.iter().map(|&i| distance[i]).fold(0.0, f64::max))
+        .collect();
     let degree = fit.degree;
-    let fairness = (degree >= 2).then(|| {
-        let f = fairness(&curves);
-        FairnessReport {
-            curvature_extrema: f.curvature_extrema,
-            inflections: Some(curvature_inflections(&curves).len()),
-            roughness: f.roughness,
-            max_curvature_slope: f.max_curvature_slope,
-            max_curvature: f.max_curvature,
-            junctions: junctions(&curves)
-                .into_iter()
-                .map(|j| JunctionReport {
-                    gap: j.gap,
-                    tangent_angle_deg: j.tangent_angle.to_degrees(),
-                    curvature_jump: j.curvature_jump,
-                    curvature_slope_jump: j.curvature_slope_jump,
-                })
-                .collect(),
-            leading_edge_radius: Some(leading_edge_radius(&curves)).filter(|r| !r.is_nan()),
-        }
-    });
-    let max_deviation = deviation.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let fairness = fairness_report(&curves, degree);
+    let max_deviation = distance.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     let mut report = Report {
         max_deviation,
         worst_point: first_largest(&deviation).map(|i| outline_indices(sections)[i]),
-        rms_deviation: (deviation.iter().map(|d| d * d).sum::<f64>() / deviation.len() as f64).sqrt(),
+        rms_deviation: (distance.iter().map(|d| d * d).sum::<f64>() / distance.len() as f64).sqrt(),
         section_max_deviation,
         control_points: 0,
         section_control_points: vec![],
@@ -136,14 +128,63 @@ pub fn fit_report_for(
     report
 }
 
-/// The section nearest to every point and the point's orthogonal distance
-/// to it (the first section of equal distances).
-fn deviations(points: &[Vec2], curves: &[BSpline]) -> (Vec<usize>, Vec<f64>) {
+/// The chain indices of the points of each of `count` curves. A fit keeps
+/// every point on its section, so these are the sections' points, a point
+/// the sections share (their junction) in both: neither holds it more than
+/// the other. Sections that are not the curve's (a run shown on another
+/// cut) leave each point to every curve nearest it, and a point no curve
+/// comes near (its deviation no number) to every curve.
+fn section_points(sections: &[Vec<Vec2>], count: usize, distances: &[Vec<f64>], deviation: &[f64]) -> Vec<Vec<usize>> {
+    if sections.len() == count {
+        let shared = shared_junctions(sections);
+        let mut first = 0;
+        return sections
+            .iter()
+            .enumerate()
+            .map(|(s, points)| {
+                let held = (first..first + points.len()).collect();
+                first += points.len() - usize::from(s + 1 < sections.len() && shared[s]);
+                held
+            })
+            .collect();
+    }
+    (0..count).map(|s| (0..deviation.len()).filter(|&i| deviation[i].is_nan() || distances[s][i] == deviation[i]).collect()).collect()
+}
+
+/// The curvature measures of a fitted chain of `degree`, `None` below
+/// degree 2. They are of the curves alone, so the window measures a stored
+/// report's again when it shows it: one saved by an earlier version, or by
+/// Python, counted the curvature extrema of each section on its own.
+pub fn fairness_report(curves: &[BSpline], degree: usize) -> Option<FairnessReport> {
+    (degree >= 2).then(|| {
+        let f = fairness(curves);
+        FairnessReport {
+            curvature_extrema: f.curvature_extrema,
+            inflections: Some(curvature_inflections(curves).len()),
+            roughness: f.roughness,
+            max_curvature_slope: f.max_curvature_slope,
+            max_curvature: f.max_curvature,
+            junctions: junctions(curves)
+                .into_iter()
+                .map(|j| JunctionReport {
+                    gap: j.gap,
+                    tangent_angle_deg: j.tangent_angle.to_degrees(),
+                    curvature_jump: j.curvature_jump,
+                    curvature_slope_jump: j.curvature_slope_jump,
+                })
+                .collect(),
+            leading_edge_radius: Some(leading_edge_radius(curves)).filter(|r| !r.is_nan()),
+        }
+    })
+}
+
+/// The distance of every point to every curve, and the point's orthogonal
+/// distance to the nearest of them: a number wherever one curve's is (a
+/// curve that diverged, its distances no numbers, is nearest to nothing).
+fn deviations(points: &[Vec2], curves: &[BSpline]) -> (Vec<Vec<f64>>, Vec<f64>) {
     let distances: Vec<Vec<f64>> = curves.iter().map(|c| project(points, c).into_iter().map(|(_, d)| d).collect()).collect();
-    let nearest: Vec<usize> =
-        (0..points.len()).map(|i| (0..curves.len()).fold(0, |b, s| if distances[s][i] < distances[b][i] { s } else { b })).collect();
-    let deviation = (0..points.len()).map(|i| distances[nearest[i]][i]).collect();
-    (nearest, deviation)
+    let deviation = (0..points.len()).map(|i| distances.iter().map(|d| d[i]).fold(f64::NAN, f64::min)).collect();
+    (distances, deviation)
 }
 
 /// The index of the largest value, the first of equal ones; `None` when no
@@ -179,13 +220,19 @@ pub fn worst_point(points: &[Vec2], curves: &[BSpline]) -> Option<usize> {
 
 /// Thickness and camber of a fitted chain, or `None` if it is no airfoil.
 pub fn airfoil_shape(curves: &[BSpline]) -> Option<ShapeReport> {
-    let shape = thickness_and_camber(curves).ok()?;
-    Some(ShapeReport {
-        max_thickness: shape.max_thickness,
-        max_thickness_x: shape.max_thickness_x,
-        max_camber: shape.max_camber,
-        max_camber_x: shape.max_camber_x,
-    })
+    thickness_and_camber(curves).ok().as_ref().map(ShapeReport::of)
+}
+
+impl ShapeReport {
+    /// The maxima of a measured shape.
+    pub fn of(shape: &Shape) -> Self {
+        ShapeReport {
+            max_thickness: shape.max_thickness,
+            max_thickness_x: shape.max_thickness_x,
+            max_camber: shape.max_camber,
+            max_camber_x: shape.max_camber_x,
+        }
+    }
 }
 
 impl Report {
@@ -207,24 +254,36 @@ impl Report {
         self.precision_floor = precision.map(rounding_of_decimals);
     }
 
-    /// Measures what a report of an older file lacks, as the window does
-    /// when it shows the run: the shape, the worst point among `outline`
-    /// (the airfoil's points, which the run's sections cut) and the
-    /// inflections of a curve of degree 2 or more. A report whose fit has
-    /// no worst point because no deviation is a number (a diverged fit) is
-    /// measured again each time: for one run that is quick, and a flag for
-    /// it would be one more thing the model keeps and the file does not.
-    pub fn measure_missing(&mut self, outline: &[Vec2], curves: &[BSpline]) {
-        if !self.shape_measured {
-            self.shape = airfoil_shape(curves);
-            self.shape_measured = true;
-        }
+    /// Measures a stored report again as the window does when it shows the
+    /// run, of `curves` of `degree`. The curvature measures (with the
+    /// inflections) and the shape are of the curves alone, and how they are
+    /// taken has changed (the extrema are counted along the chain, the shape
+    /// is measured along the chord): they are taken again, so that the
+    /// report's counts and maxima are those of the charts beside it, and a
+    /// report saved before the shape or the inflections were measured gets
+    /// them. The worst point, among `outline` (the airfoil's points, which
+    /// the run's sections cut), is measured where the report lacks it (one
+    /// of an older file). A report whose fit has no worst point because no
+    /// deviation is a number (a diverged fit) is measured again each time:
+    /// for one run that is quick, and a flag for it would be one more thing
+    /// the model keeps and the file does not.
+    pub fn measure_when_shown(&mut self, outline: &[Vec2], curves: &[BSpline], degree: usize) {
+        self.fairness = fairness_report(curves, degree);
+        self.shape = airfoil_shape(curves);
+        self.shape_measured = true;
         if self.worst_point.is_none() {
             self.worst_point = worst_point(outline, curves);
         }
-        if let Some(f) = self.fairness.as_mut().filter(|f| f.inflections.is_none()) {
-            f.inflections = Some(curvature_inflections(curves).len());
-        }
+    }
+
+    /// Whether the two hold the same measures, a measure that is no number
+    /// the same as another that is none: a diverged fit's report, its
+    /// curvature measures no numbers, is the same as itself, where `==`
+    /// says it is not.
+    pub fn same(&self, other: &Report) -> bool {
+        // Debug prints every float so that it reads back exactly, and every
+        // NaN alike; it is taken only where `==` fails.
+        self == other || format!("{self:?}") == format!("{other:?}")
     }
 
     /// The value its tolerance limits.
@@ -298,8 +357,13 @@ impl Report {
                 ReportRow::new("Curvature extrema (wiggles)", f.curvature_extrema.to_string()),
                 ReportRow::new("Roughness ∫(dκ/ds)² ds", number(f.roughness, ".4g")),
             ]);
-            if let Some(r) = f.leading_edge_radius.filter(|r| *r != 0.0) {
-                rows.push(ReportRow::new("Leading-edge radius", number(r, ".6g")));
+            // A radius of 0 is a sharp leading edge. Reports saved before,
+            // by this app or by Python, never hold 0: they took the
+            // radius of one side, 1/κ.
+            match f.leading_edge_radius {
+                Some(0.0) => rows.push(ReportRow::new("Leading-edge radius", "sharp".to_string())),
+                Some(r) => rows.push(ReportRow::new("Leading-edge radius", number(r, ".6g"))),
+                None => {}
             }
         }
         if let Some(s) = &self.shape {
@@ -383,13 +447,16 @@ pub fn rounding_of_decimals(precision: i32) -> f64 {
     0.5 * 2f64.sqrt() * precision.checked_neg().map_or(f64::INFINITY, |e| 10f64.powi(e))
 }
 
-/// Signed orthogonal distances of points to the nearest section of a fit.
+/// Signed distances of points to the nearest section of a fit.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FootPoints {
     /// Positive to the right of the direction of travel (outside for
     /// Selig-ordered data): `foot + distance * normal` is the point.
     pub distance: Vec<f64>,
     pub foot: Vec<Vec2>,
+    /// The unit direction from the foot to the point, turned to the right
+    /// of the direction of travel: the curve's normal where the foot is
+    /// inside a curve.
     pub normal: Vec<Vec2>,
     /// The nearest section of every point (nondecreasing along the chain).
     pub section: Vec<usize>,
@@ -402,6 +469,13 @@ pub struct FootPoints {
 /// every curve. Not refined from a previous fit: the solver's steps can move
 /// a point's parameter anywhere on the curve, so a search started from the
 /// previous step's parameters lands on the wrong part of it.
+///
+/// A foot on a junction is on both curves that meet there, so neither
+/// curve's normal is the point's: the point's direction is the line from the
+/// foot to the point, and its side is that of the sum of both curves'
+/// normals (at a corner the point is on the same side of both). The same
+/// line serves at an open end of the chain, where the point lies beyond
+/// the curve rather than across it.
 pub fn foot_points(points: &[Vec2], curves: &[BSpline]) -> FootPoints {
     let n = points.len();
     let per_curve: Vec<Vec<(f64, f64)>> = curves.iter().map(|c| project(points, c)).collect();
@@ -427,9 +501,20 @@ pub fn foot_points(points: &[Vec2], curves: &[BSpline]) -> FootPoints {
         // the first point is on the first curve, the last on the last.
         let on = (running..curves.len()).find(|&s| near(s)).unwrap_or(best);
         let (foot, distance) = candidates[on];
-        let tangent = curves[on].derivative(parameters[i][on], 1);
-        let normal = Vec2::new(tangent.y, -tangent.x) / tangent.norm().max(1e-300);
-        let signed = distance.copysign((point - foot).dot(&normal));
+        // The right-hand normals of every curve whose foot is this one.
+        let right = |s: usize| {
+            let tangent = curves[s].derivative(parameters[i][s], 1);
+            Vec2::new(tangent.y, -tangent.x) / tangent.norm().max(1e-300)
+        };
+        let side: Vec2 = (0..curves.len())
+            .filter(|&s| near(s) && (candidates[s].0 - foot).norm() <= tie)
+            .map(right)
+            .sum();
+        // Normals opposite each other (a cusp) say no side: the foot's curve's.
+        let side = if side.norm() > 1e-9 { side } else { right(on) };
+        let away = point - foot;
+        let signed = distance.copysign(away.dot(&side));
+        let normal = if distance > 0.0 { away / signed } else { side / side.norm() };
         result.distance.push(signed);
         result.foot.push(foot);
         result.normal.push(normal);
@@ -510,8 +595,8 @@ mod tests {
         let options = OptimizationConfig::default();
         let fit = to_fit(run_optimization(&config, &options, &airfoil, &mut Unmonitored).unwrap(), 5);
         let r = fit_report(&airfoil.sections, &fit, Some(6), None);
-        assert!(close(r.max_deviation, 4.587e-6, 1e-3), "{}", r.max_deviation);
-        assert!(close(r.rms_deviation, 8.978e-7, 1e-3));
+        assert!(close(r.max_deviation, 4.509e-6, 1e-3), "{}", r.max_deviation);
+        assert!(close(r.rms_deviation, 8.889e-7, 1e-3), "{}", r.rms_deviation);
         let f = r.fairness.as_ref().unwrap();
         assert_eq!(f.curvature_extrema, 5);
         // The worst point is the outline's point of the largest deviation,
@@ -527,14 +612,18 @@ mod tests {
         assert_eq!(bspline_varpro::diagnostics::curvature_inflections(&curves).len(), 0);
         assert!(close(f.leading_edge_radius.unwrap(), 0.015698, 1e-3));
         let s = r.shape.unwrap();
-        assert!(close(s.max_thickness, 0.12004, 1e-4) && close(s.max_thickness_x, 0.2988, 1e-3));
-        assert!(close(s.max_camber, 0.020000, 1e-3) && close(s.max_camber_x, 0.4065, 1e-3));
-        assert_eq!(r.summary_line(), "max deviation 4.59e-06, RMS 8.98e-07, 49 control points");
+        // Along the chord from the point farthest from the trailing edge,
+        // which is 0.0016 above the mean line's start on this cambered nose
+        // and turns the chord by 0.09 degrees: Python measured from the
+        // horizontal through the trailing edge, 2.000 % at 40.65 %.
+        assert!(close(s.max_thickness, 0.120047, 1e-4) && close(s.max_thickness_x, 0.29873, 1e-3), "{s:?}");
+        assert!(close(s.max_camber, 0.019069, 1e-3) && close(s.max_camber_x, 0.41672, 1e-3), "{s:?}");
+        assert_eq!(r.summary_line(), "max deviation 4.51e-06, RMS 8.89e-07, 49 control points");
         // As text: the title, a tab between label and value, the junction table.
         let text = r.text("NACA 2412");
         let lines: Vec<&str> = text.lines().collect();
         assert_eq!(lines[0], "NACA 2412");
-        assert_eq!(lines[1], "Max orthogonal deviation\t4.587e-06");
+        assert_eq!(lines[1], "Max orthogonal deviation\t4.509e-06");
         assert!(lines.contains(&"Control points (chain)\t49"), "{text}");
         assert!(lines.contains(&"Junction\tGap\tTangent angle\tΔκ\tΔ dκ/ds"), "{text}");
         assert!(text.ends_with('\n'));
@@ -543,9 +632,12 @@ mod tests {
         let options = OptimizationConfig { optimizer: crate::models::OptimizerType::DirectLsq, ..options };
         let fit = to_fit(run_optimization(&config, &options, &airfoil, &mut Unmonitored).unwrap(), 5);
         let r = fit_report(&airfoil.sections, &fit, Some(6), None);
-        assert!(close(r.max_deviation, 4.722e-5, 1e-3), "{}", r.max_deviation);
-        assert!(close(r.rms_deviation, 8.807e-6, 1e-3), "{}", r.rms_deviation);
-        assert_eq!(r.fairness.as_ref().unwrap().curvature_extrema, 8);
+        assert!(close(r.max_deviation, 4.313e-5, 1e-3), "{}", r.max_deviation);
+        assert!(close(r.rms_deviation, 8.747e-6, 1e-3), "{}", r.rms_deviation);
+        // 8 in Python, which counted each section on its own and so missed
+        // the leading edge's peak (κ = 70.86) on the junction; the curve as
+        // one piece has 9.
+        assert_eq!(r.fairness.as_ref().unwrap().curvature_extrema, 9);
 
         // A cambered airfoil whose lower side turns from convex at the nose
         // to concave: one inflection, on the lower side.
@@ -590,26 +682,49 @@ mod tests {
         old.fairness.as_mut().unwrap().inflections = None;
         old.shape = None;
         old.shape_measured = false;
-        old.measure_missing(&airfoil.coordinates, &fit.curves());
+        old.measure_when_shown(&airfoil.coordinates, &fit.curves(), fit.degree);
         assert_eq!(old, full);
-        // What it has is kept.
+        // The worst point it has is kept; the curvature measures and the
+        // shape, of the curves alone, are taken again, as an older version
+        // counted the extrema of each section on its own and measured the
+        // shape from the horizontal through the trailing edge.
         let mut kept = full.clone();
         kept.worst_point = Some(3);
-        kept.fairness.as_mut().unwrap().inflections = Some(7);
-        kept.measure_missing(&airfoil.coordinates, &fit.curves());
-        assert_eq!((kept.worst_point, kept.fairness.unwrap().inflections), (Some(3), Some(7)));
+        let stale = kept.fairness.as_mut().unwrap();
+        (stale.inflections, stale.curvature_extrema) = (Some(7), 99);
+        kept.shape.as_mut().unwrap().max_camber = 0.5;
+        kept.measure_when_shown(&airfoil.coordinates, &fit.curves(), fit.degree);
+        assert_eq!(kept.worst_point, Some(3));
+        assert_eq!((&kept.fairness, &kept.shape), (&full.fairness, &full.shape));
     }
 
     /// A diverged fit, its control points no numbers, has no worst point and
-    /// no inflections.
+    /// no inflections. Its deviation is infinite, as the tolerance search
+    /// measures it, so it misses every tolerance, on its own cut and on
+    /// another; and its report is the same as itself, though its curvature
+    /// measures are no numbers.
     #[test]
     fn a_diverged_fit_has_no_worst_point_and_no_inflections() {
         let (airfoil, mut fit) = naca0012_fit();
         for c in fit.section_control_points.iter_mut().flatten() {
             *c = Vec2::repeat(f64::NAN);
         }
-        let r = fit_report(&airfoil.sections, &fit, Some(6), None);
-        assert_eq!((r.worst_point, r.fairness.unwrap().inflections), (None, Some(0)));
+        let r = fit_report(&airfoil.sections, &fit, Some(6), Some(1e-3));
+        assert_eq!((r.worst_point, r.fairness.as_ref().unwrap().inflections), (None, Some(0)));
+        let searched = bspline_varpro::chain::chain_deviations(&chain_data(&airfoil.sections), &fit.curves());
+        assert!(searched.iter().all(|&d| d == f64::INFINITY));
+        assert_eq!((r.max_deviation, r.rms_deviation), (f64::INFINITY, f64::INFINITY));
+        assert_eq!(r.section_max_deviation, [f64::INFINITY; 2]);
+        assert_eq!(r.within_tolerance(), Some(false));
+        let rms = fit_report_for(&airfoil.sections, &fit, Some(6), Some(1e-3), ToleranceMetric::RmsDeviation);
+        assert_eq!(rms.within_tolerance(), Some(false));
+        let points = airfoil.coordinates.clone();
+        let other_cut = vec![points[..=10].to_vec(), points[10..30].to_vec(), points[29..].to_vec()];
+        let other = fit_report(&other_cut, &fit, Some(6), Some(1e-3));
+        assert_eq!((other.max_deviation, other.worst_point), (f64::INFINITY, None));
+        assert_eq!(other.section_max_deviation, [f64::INFINITY; 2]);
+        assert!(r != r.clone() && r.same(&r.clone()), "the report holds a NaN, and is the same as itself all the same");
+        assert!(!r.same(&fit_report(&airfoil.sections, &naca0012_fit().1, Some(6), Some(1e-3))));
     }
 
     /// The worst point is the outline's point also where a junction point is
@@ -628,5 +743,135 @@ mod tests {
         assert_eq!(r.worst_point, Some(n - 1));
         assert_eq!(crate::geometry::side_of(&airfoil.coordinates, n - 1), crate::geometry::Side::Lower);
         assert_eq!(worst_point(&points, &fit.curves()), Some(n - 1));
+    }
+
+    /// A symmetric fit whose nose bulges out on both sides of its middle
+    /// has two leading-edge tops at the same distance; the chord runs
+    /// through their middle, so it reports no camber, whichever end the
+    /// points are listed from. The first-listed top was the leading edge:
+    /// -0.0258 % one way round, +0.0258 % the other.
+    #[test]
+    fn a_symmetric_fit_has_no_camber_either_way() {
+        let points: Vec<Vec2> = bspline_varpro::airfoil::Naca4::new("0012", true)
+            .unwrap()
+            .points(81)
+            .iter()
+            .map(|p| p.map(|v| (v * 1e6).round_ties_even() / 1e6))
+            .collect();
+        let config = SplineConfig { continuity: ContinuityMode::G0, ..Default::default() };
+        let options = OptimizationConfig { optimizer: crate::models::OptimizerType::DirectLsq, ..Default::default() };
+        let reversed: Vec<Vec2> = points.iter().rev().copied().collect();
+        let shapes: Vec<_> = [points, reversed]
+            .into_iter()
+            .map(|points| {
+                let airfoil = crate::geometry::AirfoilData::new(points, 2, "naca0012", "NACA 0012", 6).unwrap();
+                let fit = to_fit(run_optimization(&config, &options, &airfoil, &mut Unmonitored).unwrap(), 5);
+                fit_report(&airfoil.sections, &fit, Some(6), None).shape.unwrap()
+            })
+            .collect();
+        for s in &shapes {
+            // Rounding of zero is zero, at the middle of the chord.
+            assert_eq!((s.max_camber, s.max_camber_x), (0.0, 0.5), "{s:?}");
+            assert!((s.max_thickness - shapes[0].max_thickness).abs() < 1e-10, "{s:?}");
+        }
+    }
+
+    /// A point whose nearest curve point is a junction is as near both
+    /// sections there: its whisker runs on the line from the junction to
+    /// the point, on the side of both sections, whichever is listed first
+    /// (listed the other way round, the direction of travel and so the
+    /// signs turn round). So does a point beyond an open end of the chain;
+    /// inside a curve the direction is the curve's normal.
+    #[test]
+    fn a_foot_on_a_junction_is_on_both_sections() {
+        let line = |a: Vec2, b: Vec2| BSpline { degree: 1, knots: bspline_varpro::open_uniform_knots(1, 2).unwrap(), control_points: vec![a, b] };
+        let (end, corner, top) = (Vec2::new(1.0, 0.0), Vec2::zeros(), Vec2::new(0.0, 1.0));
+        // Beyond the corner, beyond the chain's first point, above the first section.
+        let points = [Vec2::new(-0.1, -0.1), Vec2::new(1.1, 0.05), Vec2::new(0.5, 0.2)];
+        let forward = foot_points(&points, &[line(end, corner), line(corner, top)]);
+        let reversed = foot_points(&points, &[line(top, corner), line(corner, end)]);
+        for (i, point) in points.iter().enumerate() {
+            for feet in [&forward, &reversed] {
+                assert!((feet.foot[i] + feet.normal[i] * feet.distance[i] - point).norm() < 1e-15, "{i}: {feet:?}");
+                assert!((feet.normal[i].norm() - 1.0).abs() < 1e-15, "{i}: {feet:?}");
+            }
+            assert!((forward.foot[i] - reversed.foot[i]).norm() < 1e-15, "{i}");
+            assert!((forward.distance[i] + reversed.distance[i]).abs() < 1e-15, "{i}");
+            assert!((forward.normal[i] + reversed.normal[i]).norm() < 1e-15, "{i}");
+        }
+        // Outside the turn, so left of both sections as they run.
+        assert!(forward.distance[0] < 0.0 && forward.foot[0].norm() < 1e-15, "{forward:?}");
+        assert!((forward.normal[0] - Vec2::new(1.0, 1.0) / 2f64.sqrt()).norm() < 1e-15, "{forward:?}");
+        assert!((forward.normal[2] - Vec2::new(0.0, 1.0)).norm() < 1e-15 && (forward.distance[2] - 0.2).abs() < 1e-15, "{forward:?}");
+    }
+
+    /// The point two sections share is in both: its deviation counts in
+    /// each, whichever curve is nearer it. Listed the other way round, each
+    /// section's deviation is the same (to rounding of the projection).
+    #[test]
+    fn a_junction_point_counts_in_both_sections() {
+        let a = vec![Vec2::new(1.0, 0.0), Vec2::new(0.5, 0.0), Vec2::new(0.0, 0.0)];
+        let b = vec![Vec2::new(0.0, 0.0), Vec2::new(0.5, 0.0), Vec2::new(1.0, -0.02)];
+        // Both curves end 0.01 above the shared point, the second nearer it
+        // (where the point counted in the second section alone).
+        let curves = vec![vec![Vec2::new(1.0, 0.0), Vec2::new(0.0, 0.01)], vec![Vec2::new(0.0, 0.01), Vec2::new(1.0, -0.03)]];
+        let fit = |curves: Vec<Vec<Vec2>>| FitResult {
+            section_knots: crate::models::open_uniform_sections(1, &curves).unwrap(),
+            section_control_points: curves,
+            degree: 1,
+            final_error: 0.0,
+            num_iterations: 0,
+            num_evaluations: 0,
+            elapsed_seconds: 0.0,
+            converged: true,
+            cancelled: false,
+            report: None,
+            rms_error: 0.0,
+            message: String::new(),
+        };
+        let r = fit_report(&[a.clone(), b.clone()], &fit(curves.clone()), None, None);
+        let junction = (0..2).map(|s| project(&[Vec2::zeros()], &fit(curves.clone()).curves()[s])[0].1).fold(f64::INFINITY, f64::min);
+        assert!(junction > 0.0099 && r.section_max_deviation.iter().all(|&d| d == junction), "{:?} {junction}", r.section_max_deviation);
+        let backwards = |p: &[Vec2]| p.iter().rev().copied().collect::<Vec<_>>();
+        let reversed = fit_report(&[backwards(&b), backwards(&a)], &fit(curves.iter().rev().map(|c| backwards(c)).collect()), None, None);
+        for (x, y) in reversed.section_max_deviation.iter().rev().zip(&r.section_max_deviation) {
+            assert!((x - y).abs() < 1e-15, "{:?} {:?}", reversed.section_max_deviation, r.section_max_deviation);
+        }
+    }
+
+    /// A radius of 0 is a sharp leading edge, and the report says so; no
+    /// radius, no row.
+    #[test]
+    fn a_sharp_leading_edge_is_reported_as_sharp() {
+        let fairness = |radius: Option<f64>| FairnessReport {
+            curvature_extrema: 1,
+            inflections: None,
+            roughness: 1.0,
+            max_curvature_slope: 1.0,
+            max_curvature: 1.0,
+            junctions: vec![],
+            leading_edge_radius: radius,
+        };
+        let report = |radius: Option<f64>| Report {
+            max_deviation: 1e-6,
+            worst_point: None,
+            rms_deviation: 1e-7,
+            section_max_deviation: vec![1e-6],
+            control_points: 10,
+            section_control_points: vec![10],
+            section_interior_knots: vec![4],
+            degree: 5,
+            tolerance: None,
+            tolerance_metric: ToleranceMetric::MaxDeviation,
+            precision_floor: None,
+            fairness: Some(fairness(radius)),
+            shape: None,
+            shape_measured: true,
+        };
+        let row = |radius: Option<f64>| report(radius).rows().into_iter().find(|r| r.label == "Leading-edge radius").map(|r| r.value);
+        assert_eq!(row(Some(0.0)).as_deref(), Some("sharp"));
+        assert_eq!(row(Some(0.0157)).as_deref(), Some("0.0157"));
+        assert_eq!(row(Some(f64::INFINITY)).as_deref(), Some("inf"));
+        assert_eq!(row(None), None);
     }
 }

@@ -406,8 +406,8 @@ the window, at 342 and at 420 with every kind of row showing, and
 - **Sections Goal, Curve and Solver**: a head (30) with the chevron and
   the title in Base Bold; closed, the section's values in pencil from the
   control column's left edge ("Solver  VarPro LM, uniform knots,
-  smoothing 0.001"). Where they do not fit, the head says them in short
-  ("VarPro LM, uniform, smoothing 0.001", "Degree 5, 2 × 25, G3"), every
+  smoothing 5e-12"). Where they do not fit, the head says them in short
+  ("VarPro LM, uniform, smoothing 5e-12", "Degree 5, 2 × 25, G3"), every
   value kept; only then is anything cut with an ellipsis, and they are
   whole on hover. The whole head opens and closes it, in 120 ms (cubic
   ease-out; at once where the browser asks for reduced motion), also

@@ -16,6 +16,7 @@ pub mod constraints;
 pub mod corners;
 pub mod curve;
 pub mod diagnostics;
+mod dual;
 pub mod export;
 mod fitting;
 mod kkt;
@@ -27,12 +28,13 @@ pub mod quadrature;
 pub mod reparam;
 mod tolerance;
 
-pub use basis::{centripetal_parameters, clamped_knots, interior_knots, open_uniform_knots, validate_knots};
+pub use basis::{centripetal_parameters, clamped_knots, interior_knots, open_uniform_knots, parameter_measure, validate_knots, CENTRIPETAL};
 pub use chain::Parameters;
 pub use constraints::{minimum_control_points, ChainConstraints, End, Junction};
 pub use curve::BSpline;
 pub use fitting::{fit, ChainOptions, Continuity, FitOptions, FitResult, KnotPlacement, LM_TOLERANCE, MIN_KNOT_GAP};
 pub use kkt::KktSolver;
+pub use problem::{bending_weights, stretching_weights};
 pub use tolerance::{fit_to_tolerance, solve_free_knots, ToleranceOptions};
 
 /// Planar point or vector.

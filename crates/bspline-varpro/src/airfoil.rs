@@ -11,6 +11,7 @@ use nalgebra::DMatrix;
 use crate::basis::linspace;
 use crate::chain::largest_extent;
 use crate::curve::{cross, BSpline};
+use crate::diagnostics::{tangent_angle, TANGENT_CONTINUOUS};
 use crate::linalg::pinv;
 use crate::{bail, Result, Vec2};
 
@@ -183,33 +184,314 @@ fn chain_end(curves: &[BSpline]) -> Vec2 {
     curves[curves.len() - 1].end()
 }
 
-/// `(section, parameter, point)` of the chain point farthest from the
-/// trailing-edge midpoint.
-pub fn leading_edge(curves: &[BSpline]) -> (usize, f64, Vec2) {
+/// Where the leading edge of a chain is: the point farthest from the
+/// trailing-edge midpoint, or where several tie for it, the point between
+/// them on the line through their middle ([`leading_edge`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LeadingEdge {
+    /// The curve it is on; on a junction, the curve that ends there.
+    pub section: usize,
+    /// Its parameter on that curve; on a junction, the curve's end.
+    pub parameter: f64,
+    pub point: Vec2,
+    /// The junction it is on, if it is on one: `k` is the junction where
+    /// curve `k` ends and curve `k + 1` starts.
+    pub junction: Option<usize>,
+}
+
+/// The chain point farthest from the trailing-edge midpoint.
+///
+/// The chain is one curve here: a junction belongs to both curves, so a
+/// leading edge on or beside one is found from both sides of it, whichever
+/// curve is listed first. Every curve is sampled at 2001 parameters from end
+/// to end, and every sample farther than its neighbours (a junction's two
+/// samples are one) is refined to where the distance stops growing: the
+/// zero of its derivative `(C - te)·C'`, bisected between the sample and the
+/// neighbour toward which the distance grows. The zero is found to
+/// rounding, where the flat top of the distance itself would place it only
+/// to about the square root of the machine epsilon, and so to the same
+/// point whichever end the chain is listed from. When the sample is a
+/// junction, the derivative on each side says where the top is: if the
+/// distance grows up to the junction from both sides (a corner, as of a
+/// sharp nose, or a smooth top exactly there), the top is the junction,
+/// whose point is the middle of the two curves' ends (one point where they
+/// meet); otherwise it is on each side where the distance grows away from
+/// the junction. A top refined to within rounding of a junction (1e-12 of
+/// its curve's domain) is on the junction: where a smooth top lies exactly
+/// there, the derivative is zero at the junction, its sign is rounding, and
+/// the refinement lands a few units in the last place to one side or the
+/// other. The same holds for a knot inside a curve.
+///
+/// The leading edge is the farthest of the refined tops, and every top as
+/// far to within rounding (1e-12 of the size of the coordinates) is as much
+/// the leading edge: a tie is never broken by the order the points are
+/// listed in. Where the tied tops are one point (found on a junction and
+/// beside it), it is that point, the junction if one of them is. Where they
+/// are apart, as the two mirror-image tops of a symmetric outline whose
+/// nose is flat or bulges out on both sides of its middle, the leading edge
+/// is where the curve between the first and the last of them crosses the
+/// line from the trailing-edge midpoint through their middle (the farthest
+/// such point): on a symmetric outline its axis, so the chord is the axis
+/// and the outline has no camber, listed either way.
+pub fn leading_edge(curves: &[BSpline]) -> LeadingEdge {
+    let Farthest { tops, te, tie } = farthest(curves);
+    let (first, last) = (tops[0], tops[tops.len() - 1]);
+    if (last.point - first.point).norm() <= tie {
+        return tops.iter().copied().find(|t| t.junction.is_some()).unwrap_or(first);
+    }
+    crossing(curves, te, first, last).unwrap_or(first)
+}
+
+/// Samples of each curve the leading edge is looked for on.
+const SAMPLES: usize = 2001;
+
+/// The tops of the distance from the trailing-edge midpoint that tie for
+/// the farthest ([`leading_edge`]).
+struct Farthest {
+    /// In chain order, at least one.
+    tops: Vec<LeadingEdge>,
+    /// The trailing-edge midpoint.
+    te: Vec2,
+    /// Lengths closer than this are equal.
+    tie: f64,
+}
+
+fn farthest(curves: &[BSpline]) -> Farthest {
+    let last = SAMPLES - 1;
+    let n = curves.len();
     let te = 0.5 * (chain_start(curves) + chain_end(curves));
-    let mut best: Option<(f64, usize, Vec<f64>, usize)> = None;
-    for (i, curve) in curves.iter().enumerate() {
-        let (lo, hi) = curve.domain();
-        let u = linspace(lo, hi, 2001);
-        let d: Vec<f64> = u.iter().map(|&v| (curve.point(v) - te).norm()).collect();
-        let j = (0..d.len()).fold(0, |b, k| if d[k] > d[b] { k } else { b });
-        if best.as_ref().is_none_or(|b| d[j] > b.0) {
-            best = Some((d[j], i, u, j));
+    let distance = |s: usize, u: f64| (curves[s].point(u) - te).norm();
+    // Half the derivative of the squared distance along curve `s`.
+    let slope = |s: usize, u: f64| {
+        let d = curves[s].derivatives(u, 1);
+        (d[0] - te).dot(&d[1])
+    };
+    // The top of the distance between parameters `lo`, where it grows, and
+    // `hi`, where it does not; the end it grows to when it does not turn.
+    let climb = |s: usize, lo: f64, hi: f64| -> f64 {
+        if slope(s, hi) > 0.0 {
+            return hi;
+        }
+        // Not growing at `lo` (also a NaN): no top inside.
+        let grows = slope(s, lo) > 0.0;
+        if !grows {
+            return lo;
+        }
+        let (mut a, mut b) = (lo, hi);
+        loop {
+            let m = 0.5 * (a + b);
+            if !(a < m && m < b) {
+                break;
+            }
+            if slope(s, m) > 0.0 {
+                a = m;
+            } else {
+                b = m;
+            }
+        }
+        if distance(s, a) >= distance(s, b) {
+            a
+        } else {
+            b
+        }
+    };
+    let grids: Vec<Vec<f64>> = curves
+        .iter()
+        .map(|c| {
+            let (lo, hi) = c.domain();
+            linspace(lo, hi, SAMPLES)
+        })
+        .collect();
+    let d: Vec<Vec<f64>> = grids.iter().enumerate().map(|(s, grid)| grid.iter().map(|&u| distance(s, u)).collect()).collect();
+    let mut tops = Vec::new();
+    for s in 0..n {
+        // A junction is one node, read at the end of the curve ending there.
+        for j in usize::from(s > 0)..SAMPLES {
+            let on_junction = j == last && s + 1 < n;
+            let here = if on_junction { d[s][j].max(d[s + 1][0]) } else { d[s][j] };
+            let before = if j > 0 { d[s][j - 1] } else { f64::NEG_INFINITY };
+            let after = match j {
+                _ if j < last => d[s][j + 1],
+                _ if on_junction => d[s + 1][1],
+                _ => f64::NEG_INFINITY,
+            };
+            if !(here >= before && here >= after) {
+                continue;
+            }
+            if on_junction {
+                let (end, start) = (curves[s].domain().1, curves[s + 1].domain().0);
+                // The distance grows toward the junction along the curve
+                // ending there, and away from it along the one starting
+                // there.
+                let grows_to_end = slope(s, end) >= 0.0;
+                let falls_from_start = slope(s + 1, start) <= 0.0;
+                if grows_to_end && falls_from_start {
+                    tops.push(on_chain(curves, s, end));
+                }
+                if !grows_to_end {
+                    tops.push(on_chain(curves, s, climb(s, grids[s][last - 1], end)));
+                }
+                if !falls_from_start {
+                    tops.push(on_chain(curves, s + 1, climb(s + 1, start, grids[s + 1][1])));
+                }
+            } else {
+                let (grid, g) = (&grids[s], slope(s, grids[s][j]));
+                let v = match j {
+                    _ if g > 0.0 && j < last => climb(s, grid[j], grid[j + 1]),
+                    _ if g < 0.0 && j > 0 => climb(s, grid[j - 1], grid[j]),
+                    _ => grid[j],
+                };
+                tops.push(on_chain(curves, s, v));
+            }
         }
     }
-    let (_, i, u, j) = best.unwrap();
-    let curve = &curves[i];
-    let (lo, hi) = (u[j.saturating_sub(1)], u[(j + 1).min(u.len() - 1)]);
-    let (v, f) = fminbound(|v| -(curve.point(v) - te).norm(), lo, hi, 1e-14);
-    let v = if -f >= (curve.point(u[j]) - te).norm() { v } else { u[j] };
-    (i, v, curve.point(v))
+    // Distances that are NaN have no top.
+    if tops.is_empty() {
+        tops.push(on_chain(curves, 0, grids[0][0]));
+    }
+    let tie = ROUNDING * size(curves, te);
+    let far = |t: &LeadingEdge| (t.point - te).norm();
+    let best = tops.iter().map(far).fold(f64::NEG_INFINITY, f64::max);
+    tops.retain(|t| far(t) >= best - tie);
+    if tops.is_empty() {
+        tops.push(on_chain(curves, 0, grids[0][0]));
+    }
+    tops.sort_by(|a, b| a.section.cmp(&b.section).then(a.parameter.total_cmp(&b.parameter)));
+    tops.dedup_by(|a, b| a.section == b.section && a.parameter == b.parameter);
+    Farthest { tops, te, tie }
+}
+
+/// The size of the coordinates, which their rounding is a fraction of:
+/// the largest distance of a control point or `te` from the origin.
+fn size(curves: &[BSpline], te: Vec2) -> f64 {
+    curves.iter().flat_map(|c| &c.control_points).fold(te.norm(), |m, p| m.max(p.norm()))
+}
+
+/// Where the chain between the tops `a` and `b` (in chain order) crosses
+/// the line from `te` through their middle, the farthest such point from
+/// `te`; `None` when it does not (the middle is `te`).
+fn crossing(curves: &[BSpline], te: Vec2, a: LeadingEdge, b: LeadingEdge) -> Option<LeadingEdge> {
+    let toward = 0.5 * (a.point + b.point) - te;
+    // The side of the line a point is on, by sign.
+    let side = |s: usize, u: f64| cross(toward, curves[s].point(u) - te);
+    let mut found = Vec::new();
+    for s in a.section..=b.section {
+        let (lo, hi) = curves[s].domain();
+        let from = if s == a.section { a.parameter } else { lo };
+        let to = if s == b.section { b.parameter } else { hi };
+        let mut us = vec![from];
+        us.extend(linspace(lo, hi, SAMPLES).into_iter().filter(|&u| from < u && u < to));
+        us.push(to);
+        let f: Vec<f64> = us.iter().map(|&u| side(s, u)).collect();
+        for i in 0..us.len() {
+            if f[i] == 0.0 {
+                found.push(on_chain(curves, s, us[i]));
+            }
+            if i + 1 < us.len() && f[i] * f[i + 1] < 0.0 {
+                let (mut lo, mut hi) = (us[i], us[i + 1]);
+                let sign = f[i] > 0.0;
+                loop {
+                    let m = 0.5 * (lo + hi);
+                    if !(lo < m && m < hi) {
+                        break;
+                    }
+                    if (side(s, m) > 0.0) == sign {
+                        lo = m;
+                    } else {
+                        hi = m;
+                    }
+                }
+                let v = if side(s, lo).abs() <= side(s, hi).abs() { lo } else { hi };
+                found.push(on_chain(curves, s, v));
+            }
+        }
+        // Across a junction whose two ends are on either side.
+        if s < b.section && f[f.len() - 1] * side(s + 1, curves[s + 1].domain().0) < 0.0 {
+            found.push(on_chain(curves, s, hi));
+        }
+    }
+    let far = |t: &LeadingEdge| (t.point - te).norm();
+    found.into_iter().reduce(|p, q| if far(&q) > far(&p) { q } else { p })
+}
+
+/// Lengths and parameters closer than this fraction of their size (the
+/// coordinates', the curve's domain) are the same: rounding of the
+/// evaluation is some 1e-16 of it, the fit of a mirror-symmetric set of
+/// points is mirror-exact to some 1e-14, and a real difference between
+/// two tops is many orders larger. Where the distance is level on a
+/// junction, rounding decides the sign of its derivative there and the
+/// top's refinement stops a few units in the last place beside the
+/// junction, on either side.
+const ROUNDING: f64 = 1e-12;
+
+/// The leading edge at parameter `v` of curve `s`, put on the junction
+/// when `v` is, to within rounding, an end that another curve continues
+/// from, and on a knot inside the curve when it is, to within rounding,
+/// that knot.
+fn on_chain(curves: &[BSpline], s: usize, v: f64) -> LeadingEdge {
+    let (lo, hi) = curves[s].domain();
+    let near = ROUNDING * (hi - lo);
+    let junction = if v >= hi - near && s + 1 < curves.len() {
+        Some(s)
+    } else if v <= lo + near && s > 0 {
+        Some(s - 1)
+    } else {
+        None
+    };
+    match junction {
+        Some(k) => {
+            let end = curves[k].domain().1;
+            let point = 0.5 * (curves[k].point(end) + curves[k + 1].start());
+            LeadingEdge { section: k, parameter: end, point, junction }
+        }
+        None => {
+            // A corner at a knot is a top the bisection brackets by the two
+            // floats beside the knot, so it may stop on either.
+            let knot = curves[s].knots.iter().copied().find(|&t| lo < t && t < hi && (v - t).abs() <= near);
+            let v = knot.unwrap_or(v);
+            LeadingEdge { section: s, parameter: v, point: curves[s].point(v), junction: None }
+        }
+    }
 }
 
 /// Radius of curvature at the leading edge (infinite for zero curvature).
+///
+/// Where pieces meet, on a junction or on a knot inside a curve, the point
+/// belongs to both pieces: where their tangents turn (a corner, such as a
+/// sharp nose, or a vertex of a polyline) the leading edge is sharp and its
+/// radius 0; where the tangent goes on, the radius is the smaller of the
+/// two sides' (they differ where only the tangent is continuous, G1 or C1,
+/// and agree from G2 and C2 up). So neither the order the curves are listed
+/// in nor the side the point is read from decides it. Where several tops
+/// tie for the farthest ([`leading_edge`]), each is as much the leading
+/// edge, and the radius is the smallest of theirs: a flat nose between two
+/// corners is sharp.
 pub fn leading_edge_radius(curves: &[BSpline]) -> f64 {
-    let (i, u, _) = leading_edge(curves);
-    let d = curves[i].derivatives(u, 2);
-    let kappa = cross(d[1], d[2]).abs() / d[1].norm().powi(3);
+    // The smallest, and NaN if one is.
+    farthest(curves).tops.iter().map(|top| radius_at(curves, top)).fold(f64::INFINITY, |m, r| if r.is_nan() || r < m { r } else { m })
+}
+
+/// The radius of curvature of the chain at `top` ([`leading_edge_radius`]).
+fn radius_at(curves: &[BSpline], top: &LeadingEdge) -> f64 {
+    let (s, u) = (top.section, top.parameter);
+    let curvature = |d: &[Vec2]| cross(d[1], d[2]).abs() / d[1].norm().powi(3);
+    let (lo, hi) = curves[s].domain();
+    let sides = match top.junction {
+        Some(k) => Some((curves[k].derivatives(curves[k].domain().1, 2), curves[k + 1].derivatives(curves[k + 1].domain().0, 2))),
+        None if lo < u && u < hi && curves[s].knots.contains(&u) => Some((curves[s].left_derivatives(u, 2), curves[s].derivatives(u, 2))),
+        None => None,
+    };
+    let kappa = match sides {
+        None => curvature(&curves[s].derivatives(u, 2)),
+        Some((before, after)) => {
+            // A NaN angle is no continuous tangent either.
+            let tangent_goes_on = tangent_angle(before[1], after[1]) <= TANGENT_CONTINUOUS;
+            if !tangent_goes_on {
+                return 0.0;
+            }
+            curvature(&before).max(curvature(&after))
+        }
+    };
     if kappa > 0.0 {
         1.0 / kappa
     } else {
@@ -217,104 +499,27 @@ pub fn leading_edge_radius(curves: &[BSpline]) -> f64 {
     }
 }
 
-/// Brent's bounded minimization of `f` on `[a, b]` (as SciPy's `fminbound`):
-/// returns `(x, f(x))`.
-pub fn fminbound(f: impl Fn(f64) -> f64, a: f64, b: f64, xatol: f64) -> (f64, f64) {
-    const MAX_EVALUATIONS: usize = 500;
-    let sqrt_eps = 2.2e-16f64.sqrt();
-    let golden_mean = 0.5 * (3.0 - 5f64.sqrt());
-    let (mut a, mut b) = (a, b);
-    let mut fulc = a + golden_mean * (b - a);
-    let (mut nfc, mut xf) = (fulc, fulc);
-    let (mut rat, mut e) = (0.0f64, 0.0f64);
-    let mut fx = f(xf);
-    let mut evaluations = 1;
-    let (mut ffulc, mut fnfc) = (fx, fx);
-    let mut xm = 0.5 * (a + b);
-    let mut tol1 = sqrt_eps * xf.abs() + xatol / 3.0;
-    let mut tol2 = 2.0 * tol1;
-    let sign = |v: f64| {
-        if v > 0.0 {
-            1.0
-        } else if v < 0.0 {
-            -1.0
-        } else {
-            0.0
-        }
-    };
-    while (xf - xm).abs() > tol2 - 0.5 * (b - a) {
-        let mut golden = true;
-        if e.abs() > tol1 {
-            golden = false;
-            let mut r = (xf - nfc) * (fx - ffulc);
-            let mut q = (xf - fulc) * (fx - fnfc);
-            let mut p = (xf - fulc) * q - (xf - nfc) * r;
-            q = 2.0 * (q - r);
-            if q > 0.0 {
-                p = -p;
-            }
-            q = q.abs();
-            r = e;
-            e = rat;
-            if p.abs() < (0.5 * q * r).abs() && p > q * (a - xf) && p < q * (b - xf) {
-                rat = p / q;
-                let x = xf + rat;
-                if (x - a) < tol2 || (b - x) < tol2 {
-                    let si = sign(xm - xf) + if xm - xf == 0.0 { 1.0 } else { 0.0 };
-                    rat = tol1 * si;
-                }
-            } else {
-                golden = true;
-            }
-        }
-        if golden {
-            e = if xf >= xm { a - xf } else { b - xf };
-            rat = golden_mean * e;
-        }
-        let si = sign(rat) + if rat == 0.0 { 1.0 } else { 0.0 };
-        let x = xf + si * rat.abs().max(tol1);
-        let fu = f(x);
-        evaluations += 1;
-        if fu <= fx {
-            if x >= xf {
-                a = xf
-            } else {
-                b = xf
-            }
-            (fulc, ffulc) = (nfc, fnfc);
-            (nfc, fnfc) = (xf, fx);
-            (xf, fx) = (x, fu);
-        } else {
-            if x < xf {
-                a = x
-            } else {
-                b = x
-            }
-            if fu <= fnfc || nfc == xf {
-                (fulc, ffulc) = (nfc, fnfc);
-                (nfc, fnfc) = (x, fu);
-            } else if fu <= ffulc || fulc == xf || fulc == nfc {
-                (fulc, ffulc) = (x, fu);
-            }
-        }
-        xm = 0.5 * (a + b);
-        tol1 = sqrt_eps * xf.abs() + xatol / 3.0;
-        tol2 = 2.0 * tol1;
-        if evaluations >= MAX_EVALUATIONS {
-            break;
-        }
-    }
-    (xf, fx)
-}
-
-/// Arc-length table `(u, s)` of a curve on 4096 samples (trapezoid rule).
-pub(crate) fn arc_table(curve: &BSpline) -> (Vec<f64>, Vec<f64>) {
+/// Arc-length table `(u, s)` of a curve on 4096 samples and its knots
+/// (trapezoid rule).
+///
+/// The knots are samples too, and each step takes its speeds from inside
+/// the step: at a knot where the speed jumps (a vertex of a degree-1
+/// curve), the step before it the limit from the left, the step after it
+/// the one from the right. A step across such a knot averaged the speeds
+/// of two spans, and where rounding put a sample just before one knot and
+/// just after its mirror image, a mirror-symmetric curve had arc lengths,
+/// and so resampled points, that were not.
+fn arc_table(curve: &BSpline) -> (Vec<f64>, Vec<f64>) {
     let (lo, hi) = curve.domain();
-    let u = linspace(lo, hi, 4096);
+    let mut u = linspace(lo, hi, 4096);
+    u.extend(curve.knots.iter().copied().filter(|&t| lo < t && t < hi));
+    u.sort_by(f64::total_cmp);
+    u.dedup();
     let speed: Vec<f64> = u.iter().map(|&v| curve.derivative(v, 1).norm()).collect();
     let mut s = vec![0.0];
     for i in 1..u.len() {
-        s.push(s[i - 1] + 0.5 * (speed[i] + speed[i - 1]) * (u[i] - u[i - 1]));
+        let end = if curve.knots.contains(&u[i]) { curve.left_derivatives(u[i], 1)[1].norm() } else { speed[i] };
+        s.push(s[i - 1] + 0.5 * (end + speed[i - 1]) * (u[i] - u[i - 1]));
     }
     (u, s)
 }
@@ -360,7 +565,7 @@ pub fn resample(curves: &[BSpline], n_per_side: usize) -> Result<Vec<Vec2>> {
         ss.extend(s.iter().map(|v| v + offset));
         offset += total;
     }
-    let (i, u_le, p_le) = leading_edge(curves);
+    let LeadingEdge { section: i, parameter: u_le, point: p_le, .. } = leading_edge(curves);
     let rows: Vec<usize> = (0..sections.len()).filter(|&k| sections[k] == i).collect();
     let row_u: Vec<f64> = rows.iter().map(|&k| us[k]).collect();
     let row_s: Vec<f64> = rows.iter().map(|&k| ss[k]).collect();
@@ -400,60 +605,111 @@ pub struct Shape {
 }
 
 /// `(x, y)` of the largest `|y|`, refined by a parabola through its neighbours.
+///
+/// The parabola is written from the middle point, `y1 + B t + A t²` with
+/// `t = x - x1`: in the coefficients of `x` itself its value at the top is
+/// the difference of terms some 1e7 times larger (`x²` times a step of 1e-4
+/// over the cube of the step), which left rounding of 1e-10 in the peak.
+///
+/// The values are fractions of the chord. Every sample next to the largest
+/// whose `|y|` is within rounding of it (1e-12) is as much the peak, and
+/// where there are several, the peak is at the middle of that level rather
+/// than at the first of them in order of x. A peak within rounding of zero,
+/// as the camber of a symmetric airfoil, is zero and has no sign, and its
+/// level is the whole chord, so it is at the middle: the largest rounding
+/// noise placed it, and its sign, where it happened to be largest.
 fn peak(x: &[f64], y: &[f64]) -> (f64, f64) {
     let j = (0..y.len()).fold(0, |b, k| if y[k].abs() > y[b].abs() { k } else { b });
+    let level = |k: usize| y[k].abs() >= y[j].abs() - ROUNDING;
+    let (mut first, mut last) = (j, j);
+    while first > 0 && level(first - 1) {
+        first -= 1;
+    }
+    while last + 1 < y.len() && level(last + 1) {
+        last += 1;
+    }
+    if first < last {
+        let value = if y[j].abs() <= ROUNDING { 0.0 } else { y[j] };
+        return (0.5 * (x[first] + x[last]), value);
+    }
     if j > 0 && j + 1 < y.len() {
-        let (x0, x1, x2) = (x[j - 1], x[j], x[j + 1]);
-        let (y0, y1, y2) = (y[j - 1], y[j], y[j + 1]);
-        // Parabola a x² + b x + c through the three points.
-        let denom = (x0 - x1) * (x0 - x2) * (x1 - x2);
-        let a = (x2 * (y1 - y0) + x1 * (y0 - y2) + x0 * (y2 - y1)) / denom;
-        let b = (x2 * x2 * (y0 - y1) + x1 * x1 * (y2 - y0) + x0 * x0 * (y1 - y2)) / denom;
-        let c = (x1 * x2 * (x1 - x2) * y0 + x2 * x0 * (x2 - x0) * y1 + x0 * x1 * (x0 - x1) * y2) / denom;
+        let (d0, d2) = (x[j - 1] - x[j], x[j + 1] - x[j]);
+        let (s0, s2) = ((y[j - 1] - y[j]) / d0, (y[j + 1] - y[j]) / d2);
+        let a = (s0 - s2) / (d0 - d2);
+        let b = s0 - a * d0;
         if a != 0.0 {
-            let xv = -b / (2.0 * a);
-            if x0 <= xv && xv <= x2 {
-                return (xv, a * xv * xv + b * xv + c);
+            let t = -b / (2.0 * a);
+            if d0 <= t && t <= d2 {
+                return (x[j] + t, y[j] + 0.5 * b * t);
             }
         }
     }
     (x[j], y[j])
 }
 
-/// Thickness and camber along the chord line, as in airfoil databases: the
-/// airfoil is moved and scaled so the leading edge (smallest x) is at 0 and
-/// the trailing-edge midpoint at (1, 0), and the surfaces are compared at
-/// the same x.
+/// Thickness and camber along the chord line, as XFOIL measures them: the
+/// leading edge is [`leading_edge`], the point farthest from the
+/// trailing-edge midpoint, and the chord the line from it to that midpoint.
+/// The airfoil is moved, turned and scaled so the chord runs from (0, 0) to
+/// (1, 0), split into its two surfaces at the leading edge, and the surfaces,
+/// each as seen from the trailing edge, are compared at the same x. So the measures are those of the shape: the
+/// same however the airfoil is placed, turned or scaled, and whichever end
+/// its points are listed from.
 pub fn thickness_and_camber(curves: &[BSpline]) -> Result<Shape> {
     const SAMPLES: usize = 4000;
     const STATIONS: usize = 201;
-    let (section, u_le, _) = leading_edge(curves);
+    let LeadingEdge { section, parameter: u_le, point: le, .. } = leading_edge(curves);
     let start = curves[0].domain().0;
     let end = curves[curves.len() - 1].domain().1;
     if (section == 0 && u_le <= start) || (section == curves.len() - 1 && u_le >= end) {
         bail!("Leading edge found at an end; expected an airfoil (TE -> LE -> TE).");
     }
     let te = 0.5 * (chain_start(curves) + chain_end(curves));
-    let pts = resample(curves, SAMPLES)?;
-    let front = (0..pts.len()).fold(0, |b, k| if pts[k].x < pts[b].x { k } else { b });
-    let chord = te.x - pts[front].x;
-    if chord <= 0.0 {
-        bail!("Trailing edge not behind the leading edge along x.");
+    let chord = (te - le).norm();
+    let has_chord = chord > 0.0;
+    if !has_chord {
+        bail!("The leading edge is at the trailing edge; expected an airfoil (TE -> LE -> TE).");
     }
-    let local: Vec<Vec2> = pts.iter().map(|p| (p - Vec2::new(pts[front].x, te.y)) / chord).collect();
-    let (mut upper, mut lower) = (&local[..=front], &local[front..]);
+    // The chord's direction: x along it, y a quarter turn counterclockwise.
+    let along = (te - le) / chord;
+    // The leading edge is the resampled points' middle one, exactly.
+    let pts = resample(curves, SAMPLES)?;
+    let front = SAMPLES - 1;
+    let local: Vec<Vec2> = pts
+        .iter()
+        .map(|p| {
+            let d = p - le;
+            Vec2::new(d.dot(&along), cross(along, d)) / chord
+        })
+        .collect();
+    // The two surfaces, each from the leading edge to the trailing edge.
+    let (mut upper, mut lower): (Vec<Vec2>, Vec<Vec2>) = (local[..=front].iter().rev().copied().collect(), local[front..].to_vec());
     let n = local.len();
     let area: f64 = (0..n).map(|i| local[i].x * local[(i + 1) % n].y - local[i].y * local[(i + 1) % n].x).sum();
     if area < 0.0 {
         std::mem::swap(&mut upper, &mut lower);
     }
-    let sorted = |side: &[Vec2]| {
-        let mut s = side.to_vec();
-        s.sort_by(|a, b| a.x.total_cmp(&b.x));
-        (s.iter().map(|p| p.x).collect::<Vec<_>>(), s.iter().map(|p| p.y).collect::<Vec<_>>())
+    // A surface as a function of x is what is seen of it from the trailing
+    // edge: a point counts only if every point after it is farther along
+    // the chord, by more than the rounding of x (a few units in the last
+    // place of the coordinates). Where a surface runs across the chord (a
+    // flat nose, whose points have x = 0 but for rounding) or back toward
+    // the leading edge (a nose that bulges on both sides of its middle),
+    // sorting the points by x mixed that stretch with the rest in the order
+    // of its rounding.
+    let level = 16.0 * f64::EPSILON * size(curves, te) / chord;
+    let seen = |side: Vec<Vec2>| {
+        let mut kept: Vec<Vec2> = Vec::with_capacity(side.len());
+        for p in side {
+            while kept.last().is_some_and(|q| q.x >= p.x - level) {
+                kept.pop();
+            }
+            kept.push(p);
+        }
+        (kept.iter().map(|p| p.x).collect::<Vec<_>>(), kept.iter().map(|p| p.y).collect::<Vec<_>>())
     };
-    let (ux, uy) = sorted(upper);
-    let (lx, ly) = sorted(lower);
+    let (ux, uy) = seen(upper);
+    let (lx, ly) = seen(lower);
     let distributions = |xs: &[f64]| -> (Vec<f64>, Vec<f64>) {
         xs.iter()
             .map(|&x| {
@@ -523,9 +779,277 @@ mod tests {
         assert!(tolerance > 1e-4);
     }
 
+    fn bezier(points: [(f64, f64); 4]) -> BSpline {
+        BSpline::uniform(3, points.iter().map(|&(x, y)| Vec2::new(x, y)).collect()).unwrap()
+    }
+
+    /// The arc-length table is exact on a polyline, whose speed is constant
+    /// on each span and jumps at every knot, so on a mirror-symmetric one it
+    /// is mirror-symmetric. A step across a knot averaged two spans' speeds:
+    /// the table was up to 3.8e-4 off here.
     #[test]
-    fn fminbound_finds_minimum() {
-        let (x, _) = fminbound(|x| (x - 0.3) * (x - 0.3), 0.0, 1.0, 1e-14);
-        assert!((x - 0.3).abs() < 1e-7);
+    fn the_arc_length_table_is_exact_on_a_polyline() {
+        let corners: Vec<Vec2> = [(1.0, 0.0), (0.3, 0.08), (0.02, 0.04), (0.02, -0.04), (0.3, -0.08), (1.0, 0.0)].iter().map(|&(x, y)| Vec2::new(x, y)).collect();
+        let polyline = BSpline::uniform(1, corners.clone()).unwrap();
+        // The length up to `u`, leg by leg.
+        let knots = &polyline.knots[1..polyline.knots.len() - 1];
+        let exact = |u: f64| -> f64 {
+            (0..corners.len() - 1)
+                .map(|i| {
+                    let part = ((u - knots[i]) / (knots[i + 1] - knots[i])).clamp(0.0, 1.0);
+                    part * (corners[i + 1] - corners[i]).norm()
+                })
+                .sum()
+        };
+        let (u, s) = arc_table(&polyline);
+        let total = s[s.len() - 1];
+        assert!((total - exact(1.0)).abs() < 1e-11, "{total} {}", total - exact(1.0));
+        for (&u, &s) in u.iter().zip(&s) {
+            assert!((s - exact(u)).abs() < 1e-11, "{u}: {s} {}", exact(u));
+        }
+    }
+
+    /// The chain listed from its other end.
+    fn reversed(curves: &[BSpline]) -> Vec<BSpline> {
+        curves
+            .iter()
+            .rev()
+            .map(|c| BSpline { knots: c.knots.iter().rev().map(|t| 1.0 - t).collect(), control_points: c.control_points.iter().rev().copied().collect(), ..c.clone() })
+            .collect()
+    }
+
+    /// A leading edge on a junction is the junction's whichever curve is
+    /// listed first: sharp (radius 0) where the tangents turn, the smaller
+    /// radius of the two sides where only the tangent goes on (G1).
+    #[test]
+    fn a_leading_edge_on_a_junction_belongs_to_both_sides() {
+        // Upper and lower surfaces meeting at the origin, the trailing-edge
+        // midpoint at (1, 0): the nose is the farthest point.
+        let upper = bezier([(1.0, 0.1), (0.3, 0.12), (0.0, 0.05), (0.0, 0.0)]);
+        let smooth = bezier([(0.0, 0.0), (0.0, -0.03), (0.3, -0.1), (1.0, -0.1)]);
+        let sharp = bezier([(0.0, 0.0), (0.02, -0.05), (0.3, -0.1), (1.0, -0.1)]);
+        let upper_sharp = bezier([(1.0, 0.1), (0.3, 0.12), (0.02, 0.05), (0.0, 0.0)]);
+        // G1: the tangent goes on, the curvature jumps from 80 to 222.2.
+        let g1 = [upper.clone(), smooth];
+        assert!((g1[0].curvature(1.0).abs() - 80.0).abs() < 1e-9 && (g1[1].curvature(0.0).abs() - 2000.0 / 9.0).abs() < 1e-9);
+        for chain in [g1.to_vec(), reversed(&g1)] {
+            let le = leading_edge(&chain);
+            assert_eq!((le.junction, le.point), (Some(0), Vec2::zeros()));
+            assert!((leading_edge_radius(&chain) - 0.0045).abs() < 1e-15, "{}", leading_edge_radius(&chain));
+        }
+        // A corner, of one side or both: sharp.
+        for pair in [[upper.clone(), sharp.clone()], [upper_sharp.clone(), sharp], [upper_sharp, bezier([(0.0, 0.0), (0.0, -0.03), (0.3, -0.1), (1.0, -0.1)])]] {
+            for chain in [pair.to_vec(), reversed(&pair)] {
+                let le = leading_edge(&chain);
+                assert_eq!((le.junction, le.point), (Some(0), Vec2::zeros()));
+                assert_eq!(leading_edge_radius(&chain), 0.0);
+            }
+        }
+    }
+
+    /// The chain turned by `degrees`, scaled by `scale` and moved by `shift`.
+    fn placed(curves: &[BSpline], degrees: f64, scale: f64, shift: Vec2) -> Vec<BSpline> {
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        let at = |p: Vec2| Vec2::new(cos * p.x - sin * p.y, sin * p.x + cos * p.y) * scale + shift;
+        curves.iter().map(|c| BSpline { control_points: c.control_points.iter().map(|&p| at(p)).collect(), ..c.clone() }).collect()
+    }
+
+    /// A smooth top exactly on a G1 junction is on the junction however
+    /// the chain is placed: the derivative of the distance is zero there,
+    /// and rounding put the refined top an ulp or two to one side, where
+    /// the radius was that side's, the larger one (1/80), in 45 of 3600
+    /// placements one way round and 109 the other.
+    #[test]
+    fn a_top_within_rounding_of_a_junction_is_on_it() {
+        let g1 = [
+            bezier([(1.0, 0.1), (0.3, 0.12), (0.0, 0.05), (0.0, 0.0)]),
+            bezier([(0.0, 0.0), (0.0, -0.03), (0.3, -0.1), (1.0, -0.1)]),
+        ];
+        let (scale, shift) = (3.7, Vec2::new(0.3, -2.0));
+        // Every degree, and tenths where the old refinement missed.
+        let tenths = [575, 577, 579, 584, 602, 615, 644, 645];
+        for degrees in (0..360).map(f64::from).chain(tenths.map(|t| f64::from(t) / 10.0)) {
+            let chain = placed(&g1, degrees, scale, shift);
+            for chain in [chain.clone(), reversed(&chain)] {
+                let le = leading_edge(&chain);
+                assert_eq!(le.junction, Some(0), "{degrees}: {le:?}");
+                assert!((le.point - shift).norm() < 1e-14, "{degrees}: {le:?}");
+                let radius = leading_edge_radius(&chain) / scale;
+                assert!((radius - 0.0045).abs() < 1e-12, "{degrees}: {radius}");
+            }
+        }
+    }
+
+    /// A leading edge on a knot inside a curve belongs to both of its
+    /// spans, as one on a junction does: sharp on a vertex of a polyline or
+    /// a corner of a cubic (a knot of full multiplicity), the smaller
+    /// radius where only the tangent goes on. The polyline's vertex gave
+    /// an infinite radius, the zero curvature of one span.
+    #[test]
+    fn a_leading_edge_on_a_knot_belongs_to_both_spans() {
+        let points = |p: &[(f64, f64)]| p.iter().map(|&(x, y)| Vec2::new(x, y)).collect::<Vec<_>>();
+        let polyline = BSpline::uniform(1, points(&[(1.0, 0.1), (0.3, 0.08), (0.0, 0.0), (0.3, -0.07), (1.0, -0.1)])).unwrap();
+        // The two Beziers of the junction test above as one cubic with a
+        // triple knot: G1 (curvatures 80 and 222.2), or a corner.
+        let joined = |upper_x: f64| {
+            let knots = vec![0.0, 0.0, 0.0, 0.0, 0.5, 0.5, 0.5, 1.0, 1.0, 1.0, 1.0];
+            BSpline::new(3, knots, points(&[(1.0, 0.1), (0.3, 0.12), (upper_x, 0.05), (0.0, 0.0), (0.0, -0.03), (0.3, -0.1), (1.0, -0.1)])).unwrap()
+        };
+        let (scale, shift) = (3.7, Vec2::new(0.3, -2.0));
+        for (curve, radius) in [(polyline, 0.0), (joined(0.0), 0.0045), (joined(0.02), 0.0)] {
+            for degrees in [0.0, 57.5, 68.0, 123.4, 250.0] {
+                let chain = placed(std::slice::from_ref(&curve), degrees, scale, shift);
+                for chain in [chain.clone(), reversed(&chain)] {
+                    let le = leading_edge(&chain);
+                    assert!((le.point - shift).norm() < 1e-14, "{degrees}: {le:?}");
+                    let measured = leading_edge_radius(&chain) / scale;
+                    assert!((measured - radius).abs() < 1e-12, "{degrees}: {measured} {le:?}");
+                }
+            }
+        }
+    }
+
+    /// A leading edge beside a junction is found across it, at the same
+    /// point and radius as on the curve in one piece, from either end.
+    #[test]
+    fn a_leading_edge_beside_a_junction_is_found_across_it() {
+        let whole = bezier([(1.0, 0.1), (-0.3, 0.1), (-0.3, -0.1), (1.0, -0.1)]);
+        let top = whole.point(0.5);
+        assert!((top - Vec2::new(0.025, 0.0)).norm() < 1e-15);
+        let radius = 1.0 / whole.curvature(0.5).abs();
+        assert!((leading_edge(std::slice::from_ref(&whole)).point - top).norm() < 1e-12);
+        // Cut (de Casteljau) 1e-7 before and after the top (at 0.5 of the
+        // whole), well inside one sample spacing (2.5e-4 of the whole): the
+        // farthest sample is then the junction,
+        // and the top is just past it on one side or the other. A search
+        // kept to the curve whose end is the farthest sample stops at the
+        // junction, 3e-8 from the top.
+        for at in [0.5 - 1e-7, 0.5 + 1e-7] {
+            let p = whole.control_points.clone();
+            let lerp = |a: Vec2, b: Vec2| a + (b - a) * at;
+            let (q0, q1, q2) = (lerp(p[0], p[1]), lerp(p[1], p[2]), lerp(p[2], p[3]));
+            let (r0, r1) = (lerp(q0, q1), lerp(q1, q2));
+            let cut = lerp(r0, r1);
+            let pieces = [
+                BSpline::uniform(3, vec![p[0], q0, r0, cut]).unwrap(),
+                BSpline::uniform(3, vec![cut, r1, q2, p[3]]).unwrap(),
+            ];
+            for chain in [pieces.to_vec(), reversed(&pieces)] {
+                let le = leading_edge(&chain);
+                assert_eq!(le.junction, None);
+                assert!((le.point - top).norm() < 1e-12, "{at}: {:?}", le.point);
+                assert!((leading_edge_radius(&chain) - radius).abs() < 1e-12 * radius, "{at}");
+            }
+        }
+    }
+
+    /// Two tops equally far from the trailing edge, as on a symmetric
+    /// outline whose nose bulges on both sides of its middle or is flat,
+    /// are both the leading edge: it is where the outline crosses the line
+    /// through their middle, its axis, so the outline has no camber and the
+    /// radius is the smaller of theirs, however it is placed and listed.
+    /// The first-listed top was the leading edge, and the chord leaned
+    /// toward it: camber -4.97 % one way round and +4.97 % the other on
+    /// the flat nose.
+    #[test]
+    fn tied_tops_are_both_the_leading_edge() {
+        let points = |p: &[(f64, f64)]| p.iter().map(|&(x, y)| Vec2::new(x, y)).collect::<Vec<_>>();
+        // A G0 nose that bulges out on both sides of the junction.
+        let bulging = vec![
+            bezier([(1.0, 0.0), (0.5, 0.1), (-0.05, 0.04), (0.0, 0.0)]),
+            bezier([(0.0, 0.0), (-0.05, -0.04), (0.5, -0.1), (1.0, 0.0)]),
+        ];
+        // A flat nose between two corners: three Beziers.
+        let third = 1.0 / 3.0;
+        let flat = vec![
+            bezier([(1.0, 0.0), (0.6, 0.06), (0.2, 0.05), (0.0, 0.05)]),
+            bezier([(0.0, 0.05), (0.0, 0.05 * third), (0.0, -0.05 * third), (0.0, -0.05)]),
+            bezier([(0.0, -0.05), (0.2, -0.05), (0.6, -0.06), (1.0, 0.0)]),
+        ];
+        // A polyline whose nose is a flat segment between two vertices.
+        let polyline = vec![BSpline::uniform(1, points(&[(1.0, 0.0), (0.3, 0.08), (0.02, 0.04), (0.02, -0.04), (0.3, -0.08), (1.0, 0.0)])).unwrap()];
+        let le_point = [Vec2::zeros(), Vec2::zeros(), Vec2::new(0.02, 0.0)];
+        for (i, outline) in [bulging, flat, polyline].into_iter().enumerate() {
+            let tops = farthest(&outline).tops;
+            assert_eq!(tops.len(), 2, "{i}: {tops:?}");
+            let radius = radius_at(&outline, &tops[0]).min(radius_at(&outline, &tops[1]));
+            let thickness = thickness_and_camber(&outline).unwrap().max_thickness;
+            for degrees in [0.0, 1.0, -3.0, 57.5, 200.0] {
+                let (scale, shift) = (2.5, Vec2::new(3.0, -1.0));
+                let chain = placed(&outline, degrees, scale, shift);
+                let on_axis = placed(&[BSpline::uniform(1, vec![le_point[i], le_point[i]]).unwrap()], degrees, scale, shift)[0].start();
+                for chain in [chain.clone(), reversed(&chain)] {
+                    let le = leading_edge(&chain);
+                    assert!((le.point - on_axis).norm() < 1e-14, "{i} {degrees}: {le:?}");
+                    assert!((leading_edge_radius(&chain) / scale - radius).abs() < 1e-12, "{i} {degrees}");
+                    let shape = thickness_and_camber(&chain).unwrap();
+                    assert!(shape.max_camber.abs() < 1e-10, "{i} {degrees}: {shape:?}");
+                    assert!((shape.max_thickness - thickness).abs() < 1e-10, "{i} {degrees}: {shape:?}");
+                }
+            }
+        }
+    }
+
+    /// A level peak is at the middle of the level, and a camber within
+    /// rounding of zero is zero, at mid-chord, however a symmetric airfoil
+    /// is placed: the largest rounding noise placed it, and gave it a sign,
+    /// where it happened to be largest (1.8e-15 at 4.4e-8 of a NACA 0012
+    /// fit, -1.8e-15 at 0.0135 when turned by 10°).
+    #[test]
+    fn a_level_peak_is_at_the_middle_of_the_level() {
+        let x: Vec<f64> = (0..9).map(f64::from).collect();
+        assert_eq!(peak(&x, &[0.0, 1.0, 2.0, 3.0, 3.0, 3.0, 3.0, 2.0, 1.0]), (4.5, 3.0));
+        assert_eq!(peak(&x, &[0.0, -1.0, -2.0, -3.0, -3.0, -3.0, -3.0, -2.0, -1.0]), (4.5, -3.0));
+        assert_eq!(peak(&x, &[0.0, 1e-15, -2e-15, 3e-16, 0.0, -1e-15, 2e-15, 0.0, 0.0]), (4.0, 0.0));
+        let symmetric = [
+            bezier([(1.0, 0.0), (0.6, 0.1), (0.0, 0.08), (0.0, 0.0)]),
+            bezier([(0.0, 0.0), (0.0, -0.08), (0.6, -0.1), (1.0, 0.0)]),
+        ];
+        for degrees in (0..36).map(|k| f64::from(k) * 10.0 + 3.7) {
+            let chain = placed(&symmetric, degrees, 2.5, Vec2::new(3.0, -1.0));
+            for chain in [chain.clone(), reversed(&chain)] {
+                let shape = thickness_and_camber(&chain).unwrap();
+                assert_eq!((shape.max_camber, shape.max_camber_x), (0.0, 0.5), "{degrees}");
+            }
+        }
+    }
+
+    /// Thickness and camber are of the shape, along its chord: the same
+    /// when the airfoil is turned, moved, scaled or listed the other way.
+    #[test]
+    fn thickness_and_camber_are_along_the_chord() {
+        let turned = |curves: &[BSpline], degrees: f64| -> Vec<BSpline> {
+            let (sin, cos) = degrees.to_radians().sin_cos();
+            let at = |p: Vec2| Vec2::new(cos * p.x - sin * p.y, sin * p.x + cos * p.y) * 2.5 + Vec2::new(3.0, -1.0);
+            curves.iter().map(|c| BSpline { control_points: c.control_points.iter().map(|&p| at(p)).collect(), ..c.clone() }).collect()
+        };
+        let summary = |curves: &[BSpline]| {
+            let s = thickness_and_camber(curves).unwrap();
+            [s.max_thickness, s.max_thickness_x, s.max_camber, s.max_camber_x]
+        };
+        // Symmetric: no camber, however it is turned.
+        let symmetric = [
+            bezier([(1.0, 0.0), (0.6, 0.1), (0.0, 0.08), (0.0, 0.0)]),
+            bezier([(0.0, 0.0), (0.0, -0.08), (0.6, -0.1), (1.0, 0.0)]),
+        ];
+        let flat = summary(&symmetric);
+        assert!(flat[0] > 0.1 && flat[2].abs() < 1e-15, "{flat:?}");
+        // Cambered.
+        let cambered = [
+            bezier([(1.0, 0.0), (0.6, 0.16), (0.0, 0.1), (0.0, 0.0)]),
+            bezier([(0.0, 0.0), (0.0, -0.04), (0.6, -0.02), (1.0, 0.0)]),
+        ];
+        let reference = summary(&cambered);
+        assert!(reference[2] > 0.03, "{reference:?}");
+        for degrees in [0.0, 1.0, -1.0, 3.0, -3.0] {
+            for chain in [turned(&symmetric, degrees), reversed(&turned(&symmetric, degrees))] {
+                let m = summary(&chain);
+                assert!((m[0] - flat[0]).abs() < 1e-10 && (m[1] - flat[1]).abs() < 1e-10 && m[2].abs() < 1e-10, "{degrees}: {m:?} {flat:?}");
+            }
+            for chain in [turned(&cambered, degrees), reversed(&turned(&cambered, degrees))] {
+                let m = summary(&chain);
+                assert!(m.iter().zip(&reference).all(|(a, b)| (a - b).abs() < 1e-10), "{degrees}: {m:?} {reference:?}");
+            }
+        }
     }
 }

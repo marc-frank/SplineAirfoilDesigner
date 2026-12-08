@@ -56,8 +56,24 @@ impl BSpline {
 
     /// `[C(u), C'(u), ..., C^(order)(u)]`.
     pub fn derivatives(&self, u: f64, order: usize) -> Vec<Vec2> {
+        self.derivatives_on(find_span(&self.knots, self.degree, u), u, order)
+    }
+
+    /// [`derivatives`](Self::derivatives) from the left: at an interior
+    /// breakpoint, the limits of the span that ends there rather than of
+    /// the one that starts there (they differ where the knot's multiplicity
+    /// lets the derivative jump). Elsewhere the same.
+    pub fn left_derivatives(&self, u: f64, order: usize) -> Vec<Vec2> {
         let p = self.degree;
-        let span = find_span(&self.knots, p, u);
+        let mut span = find_span(&self.knots, p, u);
+        if self.knots[span] == u && u > self.knots[p] {
+            span = (p..span).rev().find(|&i| self.knots[i] < self.knots[i + 1]).unwrap_or(span);
+        }
+        self.derivatives_on(span, u, order)
+    }
+
+    fn derivatives_on(&self, span: usize, u: f64, order: usize) -> Vec<Vec2> {
+        let p = self.degree;
         let ders = basis_derivatives(&self.knots, p, span, u, order);
         (0..=order).map(|k| ders[k].iter().enumerate().map(|(j, &b)| self.control_points[span - p + j] * b).sum()).collect()
     }
@@ -112,6 +128,26 @@ mod tests {
         assert!((c.derivative(0.0, 1) - Vec2::new(2.0, 2.0)).norm() < 1e-14);
         assert!((c.derivative(0.3, 2) - Vec2::new(0.0, -4.0)).norm() < 1e-13);
         assert_eq!(c.derivative(0.3, 3), Vec2::zeros());
+    }
+
+    /// From the left, a breakpoint is the end of the span before it: the
+    /// second derivative of a quadratic jumps there. Elsewhere, and at the
+    /// domain's ends, it is the same as from the right.
+    #[test]
+    fn derivatives_from_the_left() {
+        let p = vec![Vec2::new(0.0, 0.0), Vec2::new(1.0, 1.0), Vec2::new(2.0, 0.0), Vec2::new(3.0, 1.0)];
+        let c = BSpline::uniform(2, p).unwrap();
+        // Knots 0 0 0 0.5 1 1 1: the second derivative is constant on each
+        // span, (-4, -12) on the first and (4, 12) on the second.
+        assert!((c.left_derivatives(0.5, 2)[2] - c.derivative(0.25, 2)).norm() < 1e-12);
+        assert!((c.derivatives(0.5, 2)[2] - c.derivative(0.75, 2)).norm() < 1e-12);
+        assert!((c.derivative(0.25, 2) - Vec2::new(-4.0, -12.0)).norm() < 1e-12);
+        for (a, b) in c.left_derivatives(0.5, 1).iter().zip(c.derivatives(0.5, 1)) {
+            assert!((a - b).norm() < 1e-12);
+        }
+        for u in [0.0, 0.3, 1.0] {
+            assert_eq!(c.left_derivatives(u, 2), c.derivatives(u, 2));
+        }
     }
 
     /// Knots out of order, or a NaN among them anywhere, are no knot vector.

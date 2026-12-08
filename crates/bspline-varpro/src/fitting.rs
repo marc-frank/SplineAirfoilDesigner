@@ -7,13 +7,21 @@ use crate::chain::{initial_chain_parameters, validate_chain_parameters, Paramete
 use crate::constraints::{End, Junction};
 use crate::lm::{levenberg_marquardt, Model, Stopped};
 use crate::problem::VarProProblem;
-use crate::reparam::{apply_eta_jacobian, apply_eta_jacobian_transpose, eta_congruence, eta_to_t, t_to_eta};
 use crate::tolerance::Setup;
 use crate::{bail, BSpline, Observer, Progress, Result, Vec2, STOPPED};
 
-/// Convergence tolerance (ftol, xtol and gtol) of every fit. At 1e-10 a fit
-/// in a valley without a minimum (a junction's β growing without limit for
-/// ever smaller gains) never ended.
+/// Convergence tolerance (ftol, xtol and gtol) of every fit, for the work
+/// of the free-knot tolerance search: a tighter one changes neither its
+/// counts nor its deviations (to 1e-4 of them) but takes more residual
+/// evaluations (NACA 2412, G2, the search's smoothing 5e-16, exact knot
+/// columns, to 1e-5: 3429 at 1e-8, 4505 at 1e-10, 6634 at 1e-12; to 3e-6:
+/// 4633, 11509 and 29732). A fixed-count fit takes an evaluation or two
+/// more at 1e-10 or 1e-12 for the same curve. (It was loosened from 1e-10
+/// for a junction whose β grew without limit in a valley without a
+/// minimum; the symmetric junction parameters have no such valley, and that
+/// fit ends in 28, 29 or 31 evaluations at the three, at the default
+/// smoothing. Should one reappear, bound the junction parameters rather
+/// than loosen this for every fit.)
 pub const LM_TOLERANCE: f64 = 1e-8;
 
 /// Default smallest spacing of free knots, as a fraction of a section.
@@ -38,11 +46,25 @@ pub enum Continuity {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ChainOptions {
     pub continuity: Continuity,
-    /// Pin each junction to the last point of its section (else it is fitted).
+    /// Pin each junction to the data point its sections share (else it is
+    /// fitted). Sections that share no point have none to pin the junction
+    /// to: it is fitted either way. (Pinning it to the last point of the one
+    /// or the first of the other would make that section the reference; an
+    /// error would make this default fail for every such chain.)
     pub fix_junctions: bool,
     /// Interpolate the first and last point of the chain.
     pub fix_ends: bool,
-    /// Weight of the bending-energy penalty (0 disables it).
+    /// Weight of the bending penalty against the mean squared distance of
+    /// the points (0 disables it), so more points of the same outline do
+    /// not turn it down. The penalty is the parametric bending of the chain
+    /// as one curve, `Σ_s (T/T_s)³ ∫|C_s''|² du` with `T_s` the interval of
+    /// section `s`'s points in their centripetal parameterization and `T`
+    /// the chain's. The weight has no unit and means the same at any scale,
+    /// knots and control-point count, and for any cut that is in step with
+    /// the points' parameters. It is `L³ ∫κ² ds` only for a curve run at a
+    /// steady speed: the fit moves the parameters, and the penalty measures
+    /// the change of the curve's speed as well as its bending
+    /// ([`bending_weights`](crate::problem::bending_weights)).
     pub smoothing: f64,
     /// Ridge towards the data centroid that keeps the solve well posed.
     pub regularization: f64,
@@ -54,7 +76,7 @@ impl Default for ChainOptions {
             continuity: Continuity::All(Junction { order: 1, geometric: true, fixed: true }),
             fix_junctions: true,
             fix_ends: true,
-            smoothing: 1e-3,
+            smoothing: 5e-12,
             regularization: 1e-12,
         }
     }
@@ -102,7 +124,8 @@ pub enum KnotPlacement {
 pub struct FitResult {
     /// Control points of every section.
     pub control_points: Vec<Vec<Vec2>>,
-    /// Chain parameter of every data point, in `[0, S]`.
+    /// Chain parameter of every data point, in `[0, S]`: a point of section
+    /// `s` in `[s, s + 1]`, a shared junction point at its integer.
     pub parameters: Vec<f64>,
     /// Knot vector of every section.
     pub knots: Vec<Vec<f64>>,
@@ -191,9 +214,9 @@ pub(crate) fn start_parameters(given: Option<&Parameters>, sections: &[Vec<Vec2>
 /// jointly: the control points are eliminated by variable projection and the
 /// parameters, the shape parameters of geometric junctions and, with free
 /// knots, the interior knot positions are solved by one Levenberg-Marquardt
-/// loop with the exact reduced Jacobian. The sections only give the
-/// starting split; a point's parameter slides along the chain, across
-/// junctions, staying strictly increasing.
+/// loop with the exact reduced Jacobian. A point's parameter slides along
+/// its section, staying strictly increasing; a point the sections share is
+/// their junction, at the integer between them.
 ///
 /// `counts` holds the control points of every section. The observer sees
 /// every residual evaluation and can stop the fit; the result then holds the
@@ -240,9 +263,8 @@ struct Reduced<'a> {
 
 impl Reduced<'_> {
     fn unpack(&self, x: &DVector<f64>) -> (Vec<f64>, Vec<f64>) {
-        let n_eta = self.problem.num_points() - 1;
-        let s = self.problem.num_sections() as f64;
-        (eta_to_t(&x.as_slice()[..n_eta], s), x.as_slice()[n_eta..].to_vec())
+        let n_eta = self.problem.blocks.num_eta();
+        (self.problem.blocks.parameters(&x.as_slice()[..n_eta]), x.as_slice()[n_eta..].to_vec())
     }
 }
 
@@ -264,12 +286,12 @@ impl Model for Reduced<'_> {
     }
 
     fn jacobian(&mut self, x: &DVector<f64>) -> Result<DMatrix<f64>, Stopped> {
-        let n_eta = self.problem.num_points() - 1;
+        let n_eta = self.problem.blocks.num_eta();
         Ok(reduced_jacobian(self.problem, &x.as_slice()[..n_eta], &x.as_slice()[n_eta..]))
     }
 
     fn normal_equations(&mut self, x: &DVector<f64>, r: &DVector<f64>) -> Result<(DMatrix<f64>, DVector<f64>), Stopped> {
-        let n_eta = self.problem.num_points() - 1;
+        let n_eta = self.problem.blocks.num_eta();
         Ok(reduced_normal_equations(self.problem, &x.as_slice()[..n_eta], &x.as_slice()[n_eta..], r, None))
     }
 }
@@ -285,8 +307,8 @@ pub(crate) fn reduced_normal_equations(
     r: &DVector<f64>,
     extra: Option<&DMatrix<f64>>,
 ) -> (DMatrix<f64>, DVector<f64>) {
-    let s = problem.num_sections() as f64;
-    let u = eta_to_t(eta, s);
+    let blocks = &problem.blocks;
+    let u = blocks.parameters(eta);
     // The dense columns: ∂r/∂θ, then any the caller adds.
     let parameters = problem.parameter_jacobian(&u, theta);
     let jt = match extra {
@@ -303,9 +325,9 @@ pub(crate) fn reduced_normal_equations(
     x.set_column(0, r);
     x.view_mut((0, 1), jt.shape()).copy_from(&jt);
     let (normal, cross) = problem.normal_equations(&u, theta, &x);
-    let cross = apply_eta_jacobian_transpose(&cross, eta, &u, s);
+    let cross = blocks.apply_transpose(&cross, eta);
     let mut a = DMatrix::zeros(n + m, n + m);
-    a.view_mut((0, 0), (n, n)).copy_from(&eta_congruence(&normal, eta, &u, s));
+    a.view_mut((0, 0), (n, n)).copy_from(&blocks.congruence(&normal, eta));
     let eta_theta = cross.columns(1, m);
     a.view_mut((0, n), (n, m)).copy_from(&eta_theta);
     a.view_mut((n, 0), (m, n)).copy_from(&eta_theta.transpose());
@@ -318,9 +340,8 @@ pub(crate) fn reduced_normal_equations(
 
 /// Jacobian of the reduced residual with respect to `[η, θ]`.
 pub(crate) fn reduced_jacobian(problem: &VarProProblem, eta: &[f64], theta: &[f64]) -> DMatrix<f64> {
-    let s = problem.num_sections() as f64;
-    let u = eta_to_t(eta, s);
-    let ju = apply_eta_jacobian(&problem.jacobian(&u, theta), eta, &u, s);
+    let u = problem.blocks.parameters(eta);
+    let ju = problem.blocks.apply(&problem.jacobian(&u, theta), eta);
     let jt = problem.parameter_jacobian(&u, theta);
     let mut j = DMatrix::zeros(ju.nrows(), eta.len() + theta.len());
     j.view_mut((0, 0), ju.shape()).copy_from(&ju);
@@ -336,7 +357,8 @@ pub(crate) fn solve_problem(
     max_nfev: Option<usize>,
     observer: &mut dyn Observer,
 ) -> FitResult {
-    let x0 = DVector::from_iterator(u0.len() - 1 + theta0.len(), t_to_eta(u0).into_iter().chain(theta0.iter().copied()));
+    let eta0 = problem.blocks.eta(u0);
+    let x0 = DVector::from_iterator(eta0.len() + theta0.len(), eta0.into_iter().chain(theta0.iter().copied()));
     let mut model = Reduced { problem, observer, nfev: 0, best: None };
     let outcome = levenberg_marquardt(&mut model, x0, max_nfev, LM_TOLERANCE);
     let (x, success, message, stopped) = match outcome {
@@ -393,9 +415,9 @@ mod tests {
             ChainOptions { continuity: Continuity::All(Junction { order: 3, geometric: true, fixed: true }), ..Default::default() };
         let problem = options.problem(&sections, vec![open_uniform_knots(5, 25).unwrap(); 2], 5).unwrap();
         let u = problem.initial_parameters();
-        let eta = t_to_eta(&u);
+        let eta = problem.blocks.eta(&u);
         let theta = problem.theta.clone();
-        let r = problem.residual(&eta_to_t(&eta, 2.0), &theta).0;
+        let r = problem.residual(&problem.blocks.parameters(&eta), &theta).0;
         let knots = DMatrix::from_fn(r.len(), 40, |i, j| ((i * 7 + j * 3) % 11) as f64 * 1e-3);
         for (name, extra) in [("without knot columns", None), ("with 40 knot columns", Some(&knots))] {
             let start = web_time::Instant::now();
@@ -404,7 +426,7 @@ mod tests {
             }
             println!("{name}: {:.3} ms", start.elapsed().as_secs_f64() * 10.0);
         }
-        let u = eta_to_t(&eta, 2.0);
+        let u = problem.blocks.parameters(&eta);
         let x = DMatrix::from_column_slice(r.len(), 1, r.as_slice());
         let time = |name: &str, f: &dyn Fn()| {
             let start = web_time::Instant::now();
@@ -416,7 +438,7 @@ mod tests {
         time("parameter_jacobian", &|| drop(std::hint::black_box(problem.parameter_jacobian(&u, &theta))));
         time("problem.normal_equations", &|| drop(std::hint::black_box(problem.normal_equations(&u, &theta, &x))));
         let (normal, _) = problem.normal_equations(&u, &theta, &x);
-        time("eta_congruence", &|| drop(std::hint::black_box(eta_congruence(&normal, &eta, &u, 2.0))));
+        time("blocks.congruence", &|| drop(std::hint::black_box(problem.blocks.congruence(&normal, &eta))));
     }
 
     #[test]
@@ -428,9 +450,9 @@ mod tests {
         let problem = options.problem(&sections, vec![open_uniform_knots(5, 9).unwrap(); 2], 5).unwrap();
         let mut u = problem.initial_parameters();
         u[5] += 0.02;
-        let eta = t_to_eta(&u);
+        let eta = problem.blocks.eta(&u);
         let theta = vec![0.2, 0.1, -0.05];
-        let u = eta_to_t(&eta, problem.num_sections() as f64);
+        let u = problem.blocks.parameters(&eta);
         let r = problem.residual(&u, &theta).0;
         let j = reduced_jacobian(&problem, &eta, &theta);
         let (a, g) = reduced_normal_equations(&problem, &eta, &theta, &r, None);

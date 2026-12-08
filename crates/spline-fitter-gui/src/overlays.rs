@@ -145,9 +145,14 @@ pub fn comb_values(curve: &BSpline, t: &[f64], quantity: usize) -> Vec<f64> {
     t.iter().map(|&u| interp(u, &grid, &values)).collect()
 }
 
+/// Points of the curves at 200 parameters each, in chain order.
+fn chain_samples(curves: &[BSpline]) -> Vec<Vec2> {
+    curves.iter().flat_map(|c| linspace(0.0, 1.0, 200).into_iter().map(move |u| c.point(u))).collect()
+}
+
 /// The x extent of the curves (1 if zero).
 pub fn chord_of_curves(curves: &[BSpline]) -> f64 {
-    let xs = curves.iter().flat_map(|c| linspace(0.0, 1.0, 200).into_iter().map(move |u| c.point(u).x));
+    let xs = chain_samples(curves).into_iter().map(|p| p.x);
     let (lo, hi) = xs.fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), x| (l.min(x), h.max(x)));
     let range = hi - lo;
     if range > 0.0 {
@@ -238,10 +243,26 @@ pub fn comb_reference(curves: &[BSpline], quantity: usize) -> (f64, f64) {
 /// right normal, spaced as [`comb_parameters`] spaces them, with the
 /// quantity of the airfoil scaled to a unit chord (the comb looks the same
 /// at any size of the data).
+///
+/// Listed the other way, a curve's right normal turns round and so do the
+/// signs of κ and d²κ/ds², so their teeth stay where they were; dκ/ds and
+/// d³κ/ds³ keep their signs (an odd number of derivatives along an arc
+/// length that runs the other way), so their teeth would change sides.
+/// Their values are taken times the orientation of the chain (+1
+/// counterclockwise, by its signed area, -1 clockwise), which turns round
+/// with the normal: every comb is on the same side whichever end the
+/// points are listed from, and as before for points listed
+/// counterclockwise (Selig order). A chain that encloses no area (a
+/// straight line, or an S whose two lobes cancel, where dκ/ds is not 0)
+/// takes its orientation from the direction it runs ([`orientation`]).
 pub fn comb_teeth(curves: &[BSpline], quantity: usize, density: usize) -> CombTeeth {
     let density = density.max(5);
     let (chord, reference) = comb_reference(curves, quantity);
-    let unit = unit_chord_factor(chord, quantity);
+    let side = match quantity % 2 {
+        1 => orientation(&chain_samples(curves)),
+        _ => 1.0,
+    };
+    let unit = side * unit_chord_factor(chord, quantity);
     let sections = curves
         .iter()
         .map(|curve| {
@@ -431,14 +452,26 @@ pub struct Deviation {
 
 /// +1 when the points run counterclockwise (the right-hand normal points
 /// out of the shape they enclose), else -1.
+///
+/// Points that enclose no area to within rounding (1e-12 of the square of
+/// their size), as a straight line or a point-symmetric S, have no turning
+/// sense: rounding gave the sum one sign or the other, often the same both
+/// ways round. They count as counterclockwise when they run from left to
+/// right (from bottom to top when they run straight up or down), so listed
+/// the other way they turn round, as the right-hand normal does.
 pub fn orientation(coords: &[Vec2]) -> f64 {
     let n = coords.len();
-    let area: f64 = (0..n).map(|i| coords[i].x * coords[(i + 1) % n].y - coords[(i + 1) % n].x * coords[i].y).sum();
-    if area < 0.0 {
-        -1.0
-    } else {
-        1.0
+    if n == 0 {
+        return 1.0;
     }
+    let area: f64 = (0..n).map(|i| coords[i].x * coords[(i + 1) % n].y - coords[(i + 1) % n].x * coords[i].y).sum();
+    let size = coords.iter().fold(0.0, |m: f64, p| m.max(p.norm()));
+    let sign = |v: f64| if v < 0.0 { -1.0 } else { 1.0 };
+    if area.abs() > 1e-12 * size * size {
+        return sign(area);
+    }
+    let run = coords[n - 1] - coords[0];
+    sign(if run.x.abs() > 1e-12 * size { run.x } else { run.y })
 }
 
 /// Every data point's distance from the curve, drawn outward whatever its
@@ -564,6 +597,78 @@ mod tests {
         assert!((longest_whisker(&d) - 4e-3).abs() < 1e-12);
         let d = deviation(&coords, &feet, 10.0, Some(5e-2), 4e-3).unwrap();
         assert!(d.broken.is_empty() && (longest_whisker(&d) - 0.1).abs() < 1e-12);
+    }
+
+    /// The teeth of a comb as lines from the curve, each `0.05` long where
+    /// its value is 1 (the linear law).
+    fn teeth_drawn(comb: &CombTeeth) -> Vec<Vec<[Vec2; 2]>> {
+        comb.sections.iter().map(|teeth| teeth.iter().map(|t| [t.base, t.base + t.normal * (0.05 * t.value)]).collect()).collect()
+    }
+
+    /// Every comb, κ to d³κ/ds³, is the same when the points are listed
+    /// the other way: each tooth on the same side, of the same length.
+    #[test]
+    fn combs_stay_on_their_side_when_the_curve_is_reversed() {
+        let curve = |points: &[(f64, f64)]| BSpline::uniform(5, points.iter().map(|&(x, y)| Vec2::new(x, y)).collect()).unwrap();
+        // A cambered airfoil of two sections, its curvature and every
+        // derivative of it varying along it.
+        let chain = [
+            curve(&[(1.0, 0.0), (0.7, 0.08), (0.4, 0.14), (0.1, 0.12), (0.0, 0.05), (0.0, 0.0)]),
+            curve(&[(0.0, 0.0), (0.0, -0.03), (0.15, -0.05), (0.45, -0.02), (0.75, 0.0), (1.0, 0.0)]),
+        ];
+        let back: Vec<BSpline> = chain
+            .iter()
+            .rev()
+            .map(|c| BSpline {
+                knots: c.knots.iter().rev().map(|t| 1.0 - t).collect(),
+                control_points: c.control_points.iter().rev().copied().collect(),
+                ..c.clone()
+            })
+            .collect();
+        for quantity in 0..4 {
+            let forward = teeth_drawn(&comb_teeth(&chain, quantity, 40));
+            let reversed = teeth_drawn(&comb_teeth(&back, quantity, 40));
+            let longest = forward.iter().flatten().map(|[a, b]| (b - a).norm()).fold(0.0, f64::max);
+            assert!(longest > 1e-3, "{quantity}: {longest}");
+            // Section 0 forward is section 1 reversed, its teeth in reverse.
+            for (side, other) in [(0, 1), (1, 0)] {
+                let (f, r) = (&forward[side], &reversed[other]);
+                assert_eq!(f.len(), r.len());
+                for ([fb, ft], [rb, rt]) in f.iter().zip(r.iter().rev()) {
+                    assert!((fb - rb).norm() < 1e-9 && (ft - rt).norm() < 1e-6 * longest, "{quantity}: {fb} {ft} against {rb} {rt}");
+                }
+            }
+        }
+    }
+
+    /// A curve that encloses no area, as a point-symmetric S, has every
+    /// comb on the same side either way round too: its signed area was
+    /// rounding of the same sign both ways (-2.7e-16 and -3.3e-16 for the
+    /// first S), so its dκ/ds and d³κ/ds³ combs switched sides.
+    #[test]
+    fn combs_of_an_s_stay_on_their_side_when_it_is_reversed() {
+        let shapes = [
+            [(0.0, 0.0), (1.0, 1.0), (2.0, -1.0), (3.0, 0.0)],
+            [(-1.5, 0.0), (-0.5, 1.0), (0.5, -1.0), (1.5, 0.0)],
+            [(0.0, 0.0), (0.3, 0.2), (0.7, -0.2), (1.0, 0.0)],
+            [(0.0, 0.0), (1.0, 0.3), (-1.0, 0.7), (0.0, 1.0)],
+        ];
+        for points in shapes {
+            let s = BSpline::uniform(3, points.iter().map(|&(x, y)| Vec2::new(x, y)).collect()).unwrap();
+            let back = BSpline { knots: s.knots.iter().rev().map(|t| 1.0 - t).collect(), control_points: s.control_points.iter().rev().copied().collect(), ..s.clone() };
+            assert_eq!(orientation(&chain_samples(std::slice::from_ref(&s))), -orientation(&chain_samples(std::slice::from_ref(&back))), "{points:?}");
+            for quantity in 0..4 {
+                let forward = teeth_drawn(&comb_teeth(std::slice::from_ref(&s), quantity, 40));
+                let reversed = teeth_drawn(&comb_teeth(std::slice::from_ref(&back), quantity, 40));
+                let longest = forward[0].iter().map(|[a, b]| (b - a).norm()).fold(0.0, f64::max);
+                assert!(longest > 1e-3, "{quantity}: {longest}");
+                let (f, r) = (&forward[0], &reversed[0]);
+                assert_eq!(f.len(), r.len());
+                for ([fb, ft], [rb, rt]) in f.iter().zip(r.iter().rev()) {
+                    assert!((fb - rb).norm() < 1e-9 && (ft - rt).norm() < 1e-6 * longest, "{points:?} {quantity}: {fb} {ft} against {rb} {rt}");
+                }
+            }
+        }
     }
 
     #[test]

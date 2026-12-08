@@ -1,7 +1,8 @@
 //! Geometric quality measures: orthogonal deviation, curvature fairness and
 //! junction continuity.
 
-use crate::basis::{distinct, linspace};
+use crate::basis::{distinct, linspace, runs};
+use crate::curve::{cross, curvature_and_slope};
 use crate::chain::largest_extent;
 use crate::curve::BSpline;
 use crate::quadrature::{gauss_legendre, on_interval};
@@ -18,6 +19,48 @@ fn span_grid(curve: &BSpline, per_span: usize) -> Vec<f64> {
     }
     grid.push(breaks[breaks.len() - 1]);
     grid
+}
+
+/// A curvature sample: the parameter, and whether the curve is taken from
+/// the left there.
+type Sample = (f64, bool);
+
+/// The grid the curvature is sampled on: [`span_grid`], with every interior
+/// breakpoint where the curvature may jump sampled twice, its left limit
+/// and then its right limit. A curve is C2 across a knot of multiplicity m
+/// only when m <= degree - 2, so the curvature may jump at a knot of
+/// multiplicity degree - 1 or more (every knot of a quadratic). A jump is
+/// then seen from both sides, as at a junction, whichever way the curve is
+/// traversed; sampled once, from the right, an extremum at the knot was at
+/// the knot going one way and a sample before it going the other.
+fn curvature_grid(curve: &BSpline, per_span: usize) -> Vec<Sample> {
+    let p = curve.degree;
+    let breaks: Vec<(f64, usize)> = runs(&curve.knots[p..curve.knots.len() - p]).collect();
+    let mut grid = Vec::with_capacity((per_span + 1) * breaks.len());
+    for (k, w) in breaks.windows(2).enumerate() {
+        let ((start, multiplicity), (end, _)) = (w[0], w[1]);
+        if k > 0 && multiplicity + 1 >= p {
+            grid.push((start, true));
+        }
+        let piece = linspace(start, end, per_span + 1);
+        grid.extend(piece[..per_span].iter().map(|&u| (u, false)));
+    }
+    grid.push((breaks[breaks.len() - 1].0, false));
+    grid
+}
+
+/// The derivatives up to `order` at a sample, from its side.
+fn derivatives_at(curve: &BSpline, (u, left): Sample, order: usize) -> Vec<Vec2> {
+    match left {
+        true => curve.left_derivatives(u, order),
+        false => curve.derivatives(u, order),
+    }
+}
+
+/// `κ` at a sample, from its side.
+fn curvature_at(curve: &BSpline, sample: Sample) -> f64 {
+    let d = derivatives_at(curve, sample, 2);
+    cross(d[1], d[2]) / d[1].norm().powi(3)
 }
 
 /// Closest curve parameter and orthogonal distance of every point.
@@ -101,7 +144,8 @@ pub fn distance_to_curves(points: &[Vec2], curves: &[BSpline]) -> Vec<f64> {
 /// Curvature-comb quality of a chain of planar curves.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Fairness {
-    /// Interior curvature extrema of all sections (wiggles in the comb).
+    /// Interior curvature extrema of the chain (wiggles in the comb),
+    /// counted along it as [`curvature_extrema`] finds them.
     pub curvature_extrema: usize,
     /// `∫(dκ/ds)² ds` over the chain.
     pub roughness: f64,
@@ -113,7 +157,7 @@ pub struct Fairness {
 /// largest curvature, or at the level of rounding noise, are not counted.
 pub fn fairness(curves: &[BSpline]) -> Fairness {
     let (grids, kappas, threshold, max_curvature) = curvature_samples(curves);
-    let curvature_extrema = kappas.iter().map(|k| count_turns(k, threshold)).sum();
+    let curvature_extrema = curvature_runs(curves, &grids, &kappas).iter().map(|run| count_turns(&run.1, threshold)).sum();
     let (nodes, weights) = gauss_legendre(8);
     let mut roughness = 0.0;
     let mut max_curvature_slope: f64 = 0.0;
@@ -126,21 +170,23 @@ pub fn fairness(curves: &[BSpline]) -> Fairness {
                 roughness += weight * slope * slope * curve.derivative(u, 1).norm();
             }
         }
-        for &u in grid {
-            max_curvature_slope = max_curvature_slope.max(slope_at(curve, u).1.abs());
+        for &sample in grid {
+            let d = derivatives_at(curve, sample, 3);
+            max_curvature_slope = max_curvature_slope.max(curvature_and_slope(d[1], d[2], d[3]).1.abs());
         }
     }
     Fairness { curvature_extrema, roughness, max_curvature_slope, max_curvature }
 }
 
-/// The curvature of every curve on a grid of 64 steps per knot span, the
+/// The curvature of every curve on a grid of 64 steps per knot span (with
+/// both limits at a knot where it may jump, [`curvature_grid`]), the
 /// smallest reversal that counts as an extremum (a 1e-5 part of the
 /// largest curvature, above rounding) and that largest curvature.
 #[allow(clippy::type_complexity)]
-fn curvature_samples(curves: &[BSpline]) -> (Vec<Vec<f64>>, Vec<Vec<f64>>, f64, f64) {
+fn curvature_samples(curves: &[BSpline]) -> (Vec<Vec<Sample>>, Vec<Vec<f64>>, f64, f64) {
     const MIN_AMPLITUDE: f64 = 1e-5;
-    let grids: Vec<Vec<f64>> = curves.iter().map(|c| span_grid(c, 64)).collect();
-    let kappas: Vec<Vec<f64>> = curves.iter().zip(&grids).map(|(c, g)| g.iter().map(|&u| c.curvature(u)).collect()).collect();
+    let grids: Vec<Vec<Sample>> = curves.iter().map(|c| curvature_grid(c, 64)).collect();
+    let kappas: Vec<Vec<f64>> = curves.iter().zip(&grids).map(|(c, g)| g.iter().map(|&x| curvature_at(c, x)).collect()).collect();
     let max_curvature = kappas.iter().flatten().map(|k| k.abs()).fold(f64::NEG_INFINITY, f64::max);
     let size = largest_extent(curves.iter().flat_map(|c| &c.control_points));
     let noise = 1e3 * f64::EPSILON / if size == 0.0 { 1.0 } else { size };
@@ -150,22 +196,77 @@ fn curvature_samples(curves: &[BSpline]) -> (Vec<Vec<f64>>, Vec<Vec<f64>>, f64, 
 
 /// Where the curvature has the extrema [`fairness`] counts: `(curve,
 /// parameter)` of each.
+///
+/// A junction belongs to both curves, so the curvature is one sequence
+/// along the chain across every junction where the tangent is continuous
+/// (G1 and up, C1 and up), and a peak on the junction is an extremum like
+/// any other. Each curve's samples run to its end, so a junction is two
+/// samples at one point: equal curvature at G2 and up, the jump at G1. A
+/// corner (G0, C0), where the curvature does not go on, starts a new
+/// sequence, as the ends of the chain do.
+///
+/// Each extremum is at the arc-length middle of the samples that hold it
+/// ([`turn_stretches`]), not at the first of them in travel order: where
+/// the curvature is level, as on a straight stretch between two bends of
+/// one sign, or level to within rounding noise, the first sample was at
+/// one end of the level going one way and at the other end going the
+/// other.
 pub fn curvature_extrema(curves: &[BSpline]) -> Vec<(usize, f64)> {
     let (grids, kappas, threshold, _) = curvature_samples(curves);
-    kappas.iter().zip(&grids).enumerate().flat_map(|(s, (k, g))| turns(k, threshold).into_iter().map(move |i| (s, g[i]))).collect()
+    curvature_runs(curves, &grids, &kappas)
+        .into_iter()
+        .flat_map(|(at, kappa)| {
+            let arc = Arc::new(curves, &at);
+            turn_stretches(&kappa, threshold).into_iter().map(|(first, last)| arc.middle(first, last)).collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+/// The largest angle, in radians, between the tangents of two curves at a
+/// junction where the tangent is continuous: the square root of the
+/// machine epsilon, half the digits of a unit vector. The constraints of a
+/// junction fitted with G1 or C1 and up hold to rounding, far below this; a
+/// corner turns by degrees. The curves alone are measured, so a chain
+/// drawn while it is fitted is counted as its report will be. A leading
+/// edge on a junction, or on a knot inside a curve, that turns more than
+/// this is sharp ([`crate::airfoil::leading_edge_radius`]).
+pub(crate) const TANGENT_CONTINUOUS: f64 = 1.4901161193847656e-8;
+
+/// The curvature samples of a chain as the sequences extrema are counted
+/// on: `(curve, parameter)` and `κ` of each sample, curve after curve, a
+/// new sequence after each junction whose tangents turn (a corner).
+#[allow(clippy::type_complexity)]
+fn curvature_runs(curves: &[BSpline], grids: &[Vec<Sample>], kappas: &[Vec<f64>]) -> Vec<(Vec<(usize, f64)>, Vec<f64>)> {
+    let corner: Vec<bool> = junctions(curves).iter().map(|j| !(j.tangent_angle <= TANGENT_CONTINUOUS)).collect();
+    let mut runs: Vec<(Vec<(usize, f64)>, Vec<f64>)> = Vec::new();
+    for (s, (grid, kappa)) in grids.iter().zip(kappas).enumerate() {
+        if s == 0 || corner[s - 1] {
+            runs.push((Vec::new(), Vec::new()));
+        }
+        let (at, values) = runs.last_mut().unwrap();
+        at.extend(grid.iter().map(|&(u, _)| (s, u)));
+        values.extend_from_slice(kappa);
+    }
+    runs
 }
 
 /// Where the signed curvature changes sign along the chain (inflections):
 /// `(curve, parameter)` of each. A sign counts once `|κ|` exceeds the
 /// threshold of [`fairness`], so rounding noise around a straight stretch
-/// is no inflection. The zero is found by bisection between the samples
-/// where the sign flips; a flip across a junction (curvature jumping
-/// through zero there) is placed at the start of the next curve.
+/// is no inflection. Between two samples of opposite counted sign the
+/// curvature runs within the threshold of zero, where rounding can flip
+/// its raw sign many times, or is exactly zero, which has no sign; the
+/// inflection is the raw flip nearest the middle of that run by arc length,
+/// so that it is the same point whichever end the curve is traversed from.
+/// The zero is found by bisection between the samples of that flip, or is
+/// the middle of the exact zeros it crosses; a flip across a junction
+/// (curvature jumping through zero there) is placed at the start of the
+/// next curve.
 pub fn curvature_inflections(curves: &[BSpline]) -> Vec<(usize, f64)> {
     let (grids, kappas, threshold, _) = curvature_samples(curves);
     // The chain's samples in order: (curve, parameter, κ).
     let samples: Vec<(usize, f64, f64)> =
-        grids.iter().zip(&kappas).enumerate().flat_map(|(s, (g, k))| g.iter().zip(k).map(move |(&u, &k)| (s, u, k))).collect();
+        grids.iter().zip(&kappas).enumerate().flat_map(|(s, (g, k))| g.iter().zip(k).map(move |(&(u, _), &k)| (s, u, k))).collect();
     let mut found = Vec::new();
     // The last sample whose sign counted, and that sign.
     let mut last: Option<(usize, f64)> = None;
@@ -177,16 +278,108 @@ pub fn curvature_inflections(curves: &[BSpline]) -> Vec<(usize, f64)> {
         let sign = k.signum();
         if let Some((from, was)) = last {
             if sign != was {
-                // The first raw sign change between the two signed samples.
-                let j = (from..i).find(|&j| samples[j + 1].2.signum() == -was).unwrap_or(i - 1);
-                let (sa, ua, _) = samples[j];
-                let (sb, ub, _) = samples[j + 1];
-                found.push(if sa == sb { (sa, bisect_zero(&curves[sa], ua, ub, was)) } else { (sb, ub) });
+                found.push(middle_flip(curves, &samples[from..=i]));
             }
         }
         last = Some((i, sign));
     }
     found
+}
+
+/// The inflection of a run of samples whose first and last have opposite
+/// counted signs: the raw sign flip nearest the middle of the run by arc
+/// length (along the sampled points), bisected. The first raw flip in
+/// travel order was the last one when traversed the other way.
+///
+/// An exact zero has no sign: rounding gives a straight stretch +0.0 one
+/// way and a mix of +0.0 and -0.0 the other, so taking the sign of a zero
+/// would put the flip at one end of the stretch in one direction only. A
+/// flip is therefore a step between samples of opposite strict sign, or a
+/// stretch of exact zeros between them, placed at its own middle.
+///
+/// How far a flip is from the middle is the difference of its distances
+/// from the two ends, each summed from its own end, so that reversing the
+/// run swaps the two sums and leaves the difference as it was. Two flips
+/// equally near, one each side of the middle, are a tie that no order may
+/// break: then the inflection is the middle of the run itself, where the
+/// curvature is as close to zero as at either.
+fn middle_flip(curves: &[BSpline], run: &[(usize, f64, f64)]) -> (usize, f64) {
+    let at: Vec<(usize, f64)> = run.iter().map(|&(s, u, _)| (s, u)).collect();
+    let arc = Arc::new(curves, &at);
+    // Each flip as the first and last sample of what it crosses: the step
+    // between two samples of opposite sign, or the zeros between them. A
+    // curvature that is no number (a diverged curve) has no sign either.
+    let signed: Vec<usize> = (0..run.len()).filter(|&i| run[i].2 != 0.0 && !run[i].2.is_nan()).collect();
+    let flips: Vec<(usize, usize)> = signed
+        .windows(2)
+        .filter(|w| (run[w[0]].2 > 0.0) != (run[w[1]].2 > 0.0))
+        .map(|w| if w[1] == w[0] + 1 { (w[0], w[1]) } else { (w[0] + 1, w[1] - 1) })
+        .collect();
+    let off = |&(lo, hi): &(usize, usize)| arc.off_middle(lo, hi);
+    let nearest = flips.iter().map(off).fold(f64::INFINITY, f64::min);
+    let tied: Vec<(usize, usize)> = flips.iter().copied().filter(|f| off(f) == nearest).collect();
+    match tied[..] {
+        [(lo, hi)] if hi == lo + 1 && run[lo].2 != 0.0 && run[hi].2 != 0.0 => {
+            let ((sa, ua, ka), (sb, ub, _)) = (run[lo], run[hi]);
+            match sa == sb {
+                true => (sa, bisect_zero(&curves[sa], ua, ub, ka.signum())),
+                false => (sb, ub),
+            }
+        }
+        [(lo, hi)] => arc.middle(lo, hi),
+        _ => arc.middle(0, run.len() - 1),
+    }
+}
+
+/// Arc length along a sequence of curve samples `(curve, parameter)`, by
+/// the chords between them, summed from both ends.
+struct Arc<'a> {
+    at: &'a [(usize, f64)],
+    /// From the first sample to each sample.
+    from_start: Vec<f64>,
+    /// From each sample to the last.
+    to_end: Vec<f64>,
+}
+
+impl<'a> Arc<'a> {
+    fn new(curves: &[BSpline], at: &'a [(usize, f64)]) -> Self {
+        let points: Vec<Vec2> = at.iter().map(|&(s, u)| curves[s].point(u)).collect();
+        let step: Vec<f64> = points.windows(2).map(|w| (w[1] - w[0]).norm()).collect();
+        let (mut from_start, mut to_end) = (vec![0.0; at.len()], vec![0.0; at.len()]);
+        for k in 1..at.len() {
+            from_start[k] = from_start[k - 1] + step[k - 1];
+        }
+        for k in (0..at.len().saturating_sub(1)).rev() {
+            to_end[k] = to_end[k + 1] + step[k];
+        }
+        Arc { at, from_start, to_end }
+    }
+
+    /// How far the middle of the samples `lo..=hi` is from the middle of
+    /// the whole sequence: the difference of its distances from the two
+    /// ends (half the stretch is on either side: it cancels). Reversing the
+    /// sequence swaps the two sums and leaves the difference as it was.
+    fn off_middle(&self, lo: usize, hi: usize) -> f64 {
+        (self.from_start[lo] - self.to_end[hi]).abs()
+    }
+
+    /// The point of the samples `lo..=hi` as far along them from `lo` as
+    /// from `hi`: in the step where the distance from `lo` overtakes the
+    /// distance to `hi`, at the share of the step where they meet (a step
+    /// across a junction has no length: the junction).
+    fn middle(&self, lo: usize, hi: usize) -> (usize, f64) {
+        let from = |k: usize| self.from_start[k] - self.from_start[lo];
+        let to = |k: usize| self.to_end[k] - self.to_end[hi];
+        let Some(j) = (lo..hi).find(|&j| from(j + 1) >= to(j + 1)) else {
+            return self.at[lo];
+        };
+        let ((sa, ua), (sb, ub)) = (self.at[j], self.at[j + 1]);
+        let (before, after) = (to(j) - from(j), from(j + 1) - to(j + 1));
+        match sa == sb && before + after > 0.0 {
+            true => (sa, ua + (ub - ua) * before / (before + after)),
+            false => (sb, ub),
+        }
+    }
 }
 
 /// The parameter in `[a, b]` where the curvature of `curve` leaves the sign
@@ -214,8 +407,36 @@ pub fn count_turns(values: &[f64], threshold: f64) -> usize {
 }
 
 /// The indices of the interior extrema [`count_turns`] counts: each
-/// reversal larger than `threshold`, at the value it turns from.
+/// reversal larger than `threshold`, at the value it turns from (the first
+/// of equal ones).
 pub fn turns(values: &[f64], threshold: f64) -> Vec<usize> {
+    turns_and_kinds(values, threshold).into_iter().map(|(i, _)| i).collect()
+}
+
+/// The extrema of [`turns`] as the stretches of samples that hold them:
+/// `(first, last)` of the samples next to each turn whose values are within
+/// `threshold` of the value it turns from. A reversal smaller than the
+/// threshold does not count, so those samples are as much the extremum as
+/// the one with the extreme value; and equal extreme values are a tie that
+/// the order of the samples may not break. Each stretch is therefore the
+/// same whichever end the values are read from.
+pub fn turn_stretches(values: &[f64], threshold: f64) -> Vec<(usize, usize)> {
+    turns_and_kinds(values, threshold)
+        .into_iter()
+        .map(|(t, maximum)| {
+            let held = |i: &usize| match maximum {
+                true => values[t] - values[*i] <= threshold,
+                false => values[*i] - values[t] <= threshold,
+            };
+            let first = (0..t).rev().take_while(held).last().unwrap_or(t);
+            let last = (t + 1..values.len()).take_while(held).last().unwrap_or(t);
+            (first, last)
+        })
+        .collect()
+}
+
+/// The turns and whether each is a maximum.
+fn turns_and_kinds(values: &[f64], threshold: f64) -> Vec<(usize, bool)> {
     let mut turns = Vec::new();
     let mut direction = 0;
     let (mut lo, mut hi) = (values[0], values[0]);
@@ -242,7 +463,7 @@ pub fn turns(values: &[f64], threshold: f64) -> Vec<usize> {
                 if v > hi {
                     (hi, hi_at) = (v, i);
                 } else if hi - v > threshold {
-                    turns.push(hi_at);
+                    turns.push((hi_at, true));
                     direction = -1;
                     (lo, lo_at) = (v, i);
                 }
@@ -251,7 +472,7 @@ pub fn turns(values: &[f64], threshold: f64) -> Vec<usize> {
                 if v < lo {
                     (lo, lo_at) = (v, i);
                 } else if v - lo > threshold {
-                    turns.push(lo_at);
+                    turns.push((lo_at, false));
                     direction = 1;
                     (hi, hi_at) = (v, i);
                 }
@@ -271,6 +492,13 @@ pub struct JunctionMeasure {
     pub curvature_slope_jump: f64,
 }
 
+/// The angle in radians between the directions of two tangents, from the
+/// chord and the sum of the unit tangents (accurate also near 0 and π).
+pub(crate) fn tangent_angle(a: Vec2, b: Vec2) -> f64 {
+    let (ta, tb) = (a.normalize(), b.normalize());
+    2.0 * (ta - tb).norm().atan2((ta + tb).norm())
+}
+
 /// One measure per junction of consecutive curves.
 pub fn junctions(curves: &[BSpline]) -> Vec<JunctionMeasure> {
     curves
@@ -278,13 +506,11 @@ pub fn junctions(curves: &[BSpline]) -> Vec<JunctionMeasure> {
         .map(|w| {
             let (a, b) = (&w[0], &w[1]);
             let (ua, ub) = (a.knots[a.knots.len() - 1], b.knots[0]);
-            let ta = a.derivative(ua, 1).normalize();
-            let tb = b.derivative(ub, 1).normalize();
             let (ka, sa) = a.curvature_and_slope(ua);
             let (kb, sb) = b.curvature_and_slope(ub);
             JunctionMeasure {
                 gap: (a.point(ua) - b.point(ub)).norm(),
-                tangent_angle: 2.0 * (ta - tb).norm().atan2((ta + tb).norm()),
+                tangent_angle: tangent_angle(a.derivative(ua, 1), b.derivative(ub, 1)),
                 curvature_jump: (ka - kb).abs(),
                 curvature_slope_jump: (sa - sb).abs(),
             }
@@ -336,6 +562,67 @@ mod tests {
         assert_eq!(curvature_inflections(&[s(1.0), diverged]).len(), 1);
     }
 
+    /// On a straight stretch the computed curvature is rounding noise whose
+    /// sign flips at random, or exactly zero, +0.0 or -0.0. The inflection
+    /// there is the flip nearest the middle of the stretch, in either
+    /// direction of travel (the first flip in travel order was at the
+    /// stretch's near end), and a zero has no sign.
+    #[test]
+    fn an_inflection_on_a_straight_stretch_is_at_its_middle() {
+        // An S, point-symmetric about the origin: bends one way, runs
+        // straight over four of its six spans, bends the other way. Tilted,
+        // the straight spans' curvature is noise; along the axis it is
+        // exactly zero (+0.0 forward, a mix of +0.0 and -0.0 reversed).
+        for tilt in [0.3f64, 0.0, 1.0] {
+            let (along, across) = (Vec2::new(tilt.cos(), tilt.sin()), Vec2::new(-tilt.sin(), tilt.cos()));
+            let points: Vec<Vec2> =
+                [(-4.0, -1.0), (-3.0, 0.0), (-2.0, 0.0), (-1.0, 0.0), (0.0, 0.0), (1.0, 0.0), (2.0, 0.0), (3.0, 0.0), (4.0, 1.0)]
+                    .iter()
+                    .map(|&(t, h)| t * along + h * across)
+                    .collect();
+            let curve = BSpline::uniform(3, points).unwrap();
+            let reversed = BSpline { control_points: curve.control_points.iter().rev().copied().collect(), ..curve.clone() };
+            let at = |c: &BSpline| -> Vec<Vec2> { curvature_inflections(&[c.clone()]).iter().map(|&(_, u)| c.point(u)).collect() };
+            let (forward, backward) = (at(&curve), at(&reversed));
+            assert_eq!((forward.len(), backward.len()), (1, 1), "tilt {tilt}: {forward:?} {backward:?}");
+            // Within about a sample step (1/64 of a span, 0.016 long here) of
+            // the middle, the origin, both ways. The first flip in travel
+            // order was 2.08 off, at the near end of the straight spans; an
+            // exact zero taken as a sign put it there too, forward.
+            for p in [forward[0], backward[0]] {
+                assert!(p.norm() < 0.05, "tilt {tilt}: {p:?}");
+            }
+        }
+    }
+
+    /// Of the raw flips of a run the one nearest its middle counts; two
+    /// equally near, one each side, give the middle itself.
+    #[test]
+    fn the_flip_nearest_the_middle_of_the_run_counts() {
+        let line = BSpline::uniform(1, vec![Vec2::new(0.0, 0.0), Vec2::new(5.0, 0.0)]).unwrap();
+        let run = |kappa: &[f64]| -> Vec<(usize, f64, f64)> { kappa.iter().enumerate().map(|(i, &k)| (0, i as f64 / 5.0, k)).collect() };
+        let e = 1e-20;
+        // Flips after samples 0, 1 and 2: the one after 2, between 0.4 and
+        // 0.6, is centred (the first in travel order was after 0).
+        let (s, u) = middle_flip(&[line.clone()], &run(&[1.0, -e, e, -e, -e, -1.0]));
+        assert!(s == 0 && (0.4..=0.6).contains(&u), "{u}");
+        // Flips after samples 1 and 3, equally near: the middle, u = 0.5.
+        assert_eq!(middle_flip(&[line.clone()], &run(&[1.0, e, -e, -e, e, -1.0])), (0, 0.5));
+        // A zero has no sign, whether +0.0 or -0.0: the flip is the stretch
+        // of zeros, samples 1 to 3, at its middle, u = 0.4 (taking the sign
+        // of +0.0 put it after sample 3, of -0.0 after sample 1).
+        for z in [0.0, -0.0] {
+            let (s, u) = middle_flip(&[line.clone()], &run(&[1.0, z, z, z, -e, -1.0]));
+            assert!(s == 0 && (u - 0.4).abs() < 1e-15, "{u}");
+        }
+        let (_, u) = middle_flip(&[line.clone()], &run(&[1.0, 0.0, -0.0, 0.0, -e, -1.0]));
+        assert!((u - 0.4).abs() < 1e-15, "{u}");
+        // Zeros between samples of one sign are no flip: the flip after
+        // sample 3 counts.
+        let (_, u) = middle_flip(&[line], &run(&[1.0, e, 0.0, e, -e, -1.0]));
+        assert!((0.6..=0.8).contains(&u), "{u}");
+    }
+
     /// The extrema found are the ones the fairness report counts, at the
     /// curvature's turns.
     #[test]
@@ -355,6 +642,134 @@ mod tests {
             let (before, at, after) = (k(u - 0.02), k(u), k(u + 0.02));
             assert!((at - before) * (after - at) <= step, "{u}: {before} {at} {after}");
         }
+    }
+
+    /// Where the curvature is level at its extremum, exactly or to within
+    /// rounding, the extremum is the middle of the level, whichever end the
+    /// curve is traversed from (the first sample of the level in travel
+    /// order was at its near end).
+    #[test]
+    fn a_level_curvature_extremum_is_at_its_middle() {
+        // A U, symmetric about the middle: bends, runs straight over four of
+        // its six spans, bends the same way. Along an axis the straight
+        // spans' curvature is exactly zero; tilted, it is noise.
+        for tilt in [0.0f64, 0.3, 1.0] {
+            let (along, across) = (Vec2::new(tilt.cos(), tilt.sin()), Vec2::new(-tilt.sin(), tilt.cos()));
+            let points: Vec<Vec2> =
+                [(-4.0, 1.0), (-3.0, 0.0), (-2.0, 0.0), (-1.0, 0.0), (0.0, 0.0), (1.0, 0.0), (2.0, 0.0), (3.0, 0.0), (4.0, 1.0)]
+                    .iter()
+                    .map(|&(t, h)| t * along + h * across)
+                    .collect();
+            let curve = BSpline::uniform(3, points).unwrap();
+            let reversed = BSpline { control_points: curve.control_points.iter().rev().copied().collect(), ..curve.clone() };
+            let at = |c: &BSpline| -> Vec<Vec2> { curvature_extrema(&[c.clone()]).iter().map(|&(_, u)| c.point(u)).collect() };
+            let (forward, mut backward) = (at(&curve), at(&reversed));
+            backward.reverse();
+            // The peak of each bend and the minimum on the straight part.
+            assert_eq!((forward.len(), backward.len()), (3, 3), "tilt {tilt}: {forward:?} {backward:?}");
+            // The minimum was 2.08 from the middle, at the near end of the
+            // straight part: 4.17 apart untilted, 0.056 tilted by 0.3.
+            assert!(forward[1].norm() < 1e-12, "tilt {tilt}: {:?}", forward[1]);
+            for (p, q) in forward.iter().zip(&backward) {
+                assert!((p - q).norm() < 1e-10, "tilt {tilt}: {p:?} {q:?}");
+            }
+        }
+    }
+
+    /// Where the curvature may jump at a knot (every knot of a quadratic)
+    /// both its limits are sampled, so the extrema at the knot are the same
+    /// points whichever way the curve runs.
+    #[test]
+    fn a_curvature_jump_at_a_knot_is_seen_from_both_sides() {
+        let reversed =
+            |c: &BSpline| BSpline { knots: c.knots.iter().rev().map(|t| 1.0 - t).collect(), control_points: c.control_points.iter().rev().copied().collect(), ..c.clone() };
+        // A quadratic spiral: legs shrinking by 0.7 and turning by 0.4. The
+        // curvature rises to each knot and drops there.
+        let mut spiral = vec![Vec2::zeros()];
+        for i in 0..4 {
+            let (length, angle) = (0.7f64.powi(i), 0.4 * i as f64);
+            spiral.push(spiral[i as usize] + length * Vec2::new(angle.cos(), angle.sin()));
+        }
+        let curve = BSpline::uniform(2, spiral).unwrap();
+        let knot = curve.knots[3];
+        let found = curvature_extrema(&[curve.clone()]);
+        // The peak at the knot's left limit, the dip at its right limit (a
+        // sample before the knot when it was sampled once, from the right).
+        assert_eq!(found[..2], [(0, knot), (0, knot)], "{found:?}");
+        // An arch bumped unevenly, degree 2 to 5: the same extrema reversed.
+        let arch: Vec<Vec2> = (0..15)
+            .map(|i| {
+                let a = std::f64::consts::PI * i as f64 / 14.0;
+                Vec2::new(a.cos(), 0.3 * a.sin() * (1.0 + 0.1 * ((i * 7 % 5) as f64)))
+            })
+            .collect();
+        for degree in 2..=5 {
+            let curve = BSpline::uniform(degree, arch.clone()).unwrap();
+            let back = reversed(&curve);
+            let forward: Vec<Vec2> = curvature_extrema(&[curve.clone()]).iter().map(|&(_, u)| curve.point(u)).collect();
+            let mut backward: Vec<Vec2> = curvature_extrema(&[back.clone()]).iter().map(|&(_, u)| back.point(u)).collect();
+            backward.reverse();
+            assert_eq!(forward.len(), backward.len(), "degree {degree}");
+            assert_eq!(fairness(&[curve.clone()]).curvature_extrema, fairness(&[back]).curvature_extrema);
+            // Degree 2 was 3.6e-3 apart.
+            for (p, q) in forward.iter().zip(&backward) {
+                assert!((p - q).norm() < 1e-10, "degree {degree}: {p:?} {q:?}");
+            }
+        }
+    }
+
+    /// A turn is held by the samples within the threshold of its value,
+    /// read the same from either end.
+    #[test]
+    fn a_turn_is_the_stretch_that_holds_it() {
+        // The maximum 1.0 at samples 2 and 4, 0.9 between them: within the
+        // threshold, one stretch, samples 1 to 5 (0.95 at 1 and 5).
+        let values = [0.0, 0.95, 1.0, 0.9, 1.0, 0.95, 0.0];
+        assert_eq!(turns(&values, 0.5), vec![2]);
+        assert_eq!(turn_stretches(&values, 0.2), vec![(1, 5)]);
+        let back: Vec<f64> = values.iter().rev().copied().collect();
+        assert_eq!(turn_stretches(&back, 0.2), vec![(1, 5)]);
+        // A minimum, held by one sample.
+        assert_eq!(turn_stretches(&[1.0, 0.0, 1.0], 0.5), vec![(1, 1)]);
+    }
+
+    /// A peak of the curvature on a junction is counted, and found, as on
+    /// one curve: a junction belongs to both sections. A corner there
+    /// starts the count anew, as an end of the chain does.
+    #[test]
+    fn a_curvature_peak_on_a_junction_counts() {
+        // A Bézier arch, its curvature peaking at the middle, and its two
+        // halves (de Casteljau at 0.5): the same curve, joined with G∞.
+        let arch: Vec<Vec2> = [(0.0, 0.0), (0.2, 1.0), (0.8, 1.0), (1.0, 0.0)].iter().map(|&(x, y)| Vec2::new(x, y)).collect();
+        let mid = |a: Vec2, b: Vec2| 0.5 * (a + b);
+        let (q0, q1, q2) = (mid(arch[0], arch[1]), mid(arch[1], arch[2]), mid(arch[2], arch[3]));
+        let (r0, r1) = (mid(q0, q1), mid(q1, q2));
+        let top = mid(r0, r1);
+        let halves = [BSpline::uniform(3, vec![arch[0], q0, r0, top]).unwrap(), BSpline::uniform(3, vec![top, r1, q2, arch[3]]).unwrap()];
+        let whole = [BSpline::uniform(3, arch.clone()).unwrap()];
+        assert_eq!(fairness(&whole).curvature_extrema, 1);
+        assert_eq!(fairness(&halves).curvature_extrema, 1);
+        let found = curvature_extrema(&halves);
+        assert_eq!(found.len(), 1);
+        let (s, u) = found[0];
+        assert!((halves[s].point(u) - top).norm() < 1e-15, "{found:?}");
+        // Listed the other way round: the same.
+        let back: Vec<BSpline> = halves
+            .iter()
+            .rev()
+            .map(|c| BSpline { knots: c.knots.iter().rev().map(|t| 1.0 - t).collect(), control_points: c.control_points.iter().rev().copied().collect(), ..c.clone() })
+            .collect();
+        assert_eq!(fairness(&back).curvature_extrema, 1);
+        let (s, u) = curvature_extrema(&back)[0];
+        assert!((back[s].point(u) - top).norm() < 1e-15);
+        // The second half turned about the junction by a degree: a corner,
+        // where neither side's curvature runs on to a peak.
+        let (sin, cos) = 1f64.to_radians().sin_cos();
+        let turn = |p: Vec2| top + Vec2::new(cos * (p - top).x - sin * (p - top).y, sin * (p - top).x + cos * (p - top).y);
+        let kinked = [halves[0].clone(), BSpline { control_points: halves[1].control_points.iter().map(|&p| turn(p)).collect(), ..halves[1].clone() }];
+        assert!(junctions(&kinked)[0].tangent_angle > 1e-3);
+        assert_eq!(fairness(&kinked).curvature_extrema, 0);
+        assert!(curvature_extrema(&kinked).is_empty());
     }
 
     #[test]

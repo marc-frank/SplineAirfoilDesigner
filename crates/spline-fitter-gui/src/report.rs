@@ -304,18 +304,23 @@ impl App {
             h.finish()
         };
         // Current while it is of this fit and its report is the fit's. A run
-        // shown again brings a fresh copy of its stored report, which an
-        // older project's lacks the measured worst point in: measured again
-        // below, so the verdict and the groups read the same report.
-        if fit.report.as_ref().is_some_and(|r| self.report_panel.as_ref().is_some_and(|panel| panel.key == key && panel.report == *r)) {
+        // shown again brings a fresh copy of its stored report, whose
+        // curvature measures and shape may be of an older way of measuring
+        // and which an older project's lacks the worst point in: measured
+        // again below, so the verdict and the groups read the same report.
+        if fit.report.as_ref().is_some_and(|r| self.report_panel.as_ref().is_some_and(|panel| panel.key == key && panel.report.same(r))) {
             return true;
         }
         let curves = fit.curves();
         if let Some(report) = &mut fit.report {
-            // A report saved before the shape, the worst point or the
-            // inflections were measured gets them now, on the airfoil's own
-            // points, whatever cut is on screen.
-            report.measure_missing(&airfoil.coordinates, &curves);
+            // The curvature measures and the shape are of the curves alone,
+            // and how they are taken has changed (the extrema are counted
+            // along the chain, the shape along the chord): a saved report's
+            // are measured again, so that its counts and maxima are those of
+            // the charts beside it. A report saved before the worst point was
+            // measured gets it now, on the airfoil's own points, whatever cut
+            // is on screen.
+            report.measure_when_shown(&airfoil.coordinates, &curves, fit.degree);
         } else {
             fit.report = Some(spline_fitter::analysis::fit_report(&airfoil.sections, fit, Some(airfoil.precision), None));
         }

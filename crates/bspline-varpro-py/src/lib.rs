@@ -106,7 +106,9 @@ impl Fit {
         self.inner.degree
     }
 
-    /// Chain parameter of every data point, in `[0, sections]`.
+    /// Chain parameter of every data point, in `[0, sections]`: a point of
+    /// section `k` between `k` and `k + 1`, a shared junction point at its
+    /// integer.
     #[getter]
     fn parameters<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         array(py, &self.inner.parameters)
@@ -169,9 +171,26 @@ impl Fit {
     /// Quality measures of the fit: curvature fairness and the inflections
     /// (where the signed curvature changes sign), the junctions, the
     /// leading-edge radius, maximum thickness and camber (for an airfoil,
-    /// in chords, at chord positions), and with `points` the maximum and RMS
+    /// in chords, at chord positions, along the chord from the leading edge,
+    /// the point farthest from the trailing-edge midpoint, to that
+    /// midpoint, as XFOIL measures them), and with `points` the maximum and RMS
     /// deviation of those points and the index of the point of the maximum
-    /// (`worst_point`, the first of equal ones).
+    /// (`worst_point`, the first of equal ones). `curvature_extrema` counts
+    /// along the chain, across junctions where the tangent is continuous and
+    /// anew after a corner, so a peak on a junction counts; at a knot where
+    /// the curvature may jump (every knot of a quadratic) both its limits are
+    /// sampled. `inflections` counts the sign changes along the chain, each
+    /// placed at the raw sign flip nearest the middle of the stretch where
+    /// the curvature is within rounding of zero, so a fit gives the same
+    /// inflections from either end. The leading edge is looked for along the
+    /// chain as one curve: on a junction or a knot where the tangent turns (a
+    /// sharp nose, a vertex of a degree-1 curve) `leading_edge_radius` is 0,
+    /// on one where the tangent goes on it is the smaller of the two sides'
+    /// radii. Where two tops are equally far from the trailing edge (a
+    /// symmetric nose that is flat or bulges on both sides of its middle),
+    /// both are the leading edge: the chord runs through their middle and
+    /// the radius is the smaller of theirs. A camber within rounding of zero
+    /// (1e-12 of the chord) is 0, at `max_camber_x` 0.5.
     #[pyo3(signature = (points = None))]
     fn measure<'py>(&self, py: Python<'py>, points: Option<Vec<[f64; 2]>>) -> PyResult<Bound<'py, PyDict>> {
         let curves = self.curves();
@@ -300,9 +319,11 @@ fn split_at_corners<'py>(py: Python<'py>, points: Vec<[f64; 2]>) -> PyResult<Vec
     sections.iter().map(|s| point_array(py, s)).collect()
 }
 
-/// `count` points on the smoothest curve through `points` (a natural cubic
-/// spline over their chord lengths; the straight line through two), the
-/// given points among them. A section with fewer points than control
+/// At least `count` points on the smoothest curve through `points` (a
+/// natural cubic spline over their chord lengths; the straight line through
+/// two), the given points among them. The added points go where the
+/// spacing is widest, and gaps of the same spacing get one each, so more
+/// than `count` can come back. A section with fewer points than control
 /// points is fitted to these, so that its points decide every control
 /// point (`fit_airfoil` does so for sections that end at a corner).
 #[pyfunction]
@@ -332,11 +353,19 @@ fn chain_options(
 /// one count for every section or one per section. `continuity` is one
 /// spec for all junctions (`"G2"`, `"C1"`) or one per junction (a list or
 /// `"G2, C1"`). `knots` is `"uniform"` or `"free"` (knot positions become
-/// unknowns).
+/// unknowns). `fix_junctions` pins each junction to the point its two
+/// sections share; sections that share no point have none to pin it to,
+/// and their junction is fitted either way. A section whose points all
+/// coincide is an error. `smoothing` weighs the
+/// chain's parametric bending (as one curve over the points' centripetal
+/// parameter) against the mean squared distance of the points: it has no
+/// unit and means the same at any scale, knots, control-point count and
+/// number of points. It measures how the curve is run as well as its
+/// shape, so it is not the geometric bending of the curve.
 #[pyfunction]
 #[pyo3(signature = (
     sections, control_points, degree = 5, continuity = ContinuityArg::All("G2".into()),
-    smoothing = 1e-3, knots = "uniform", fix_junctions = true, fix_ends = true,
+    smoothing = 5e-12, knots = "uniform", fix_junctions = true, fix_ends = true,
     max_nfev = None,
 ))]
 #[allow(clippy::too_many_arguments)]
@@ -370,11 +399,16 @@ fn fit(
 /// The fewest control points whose curve keeps every point within
 /// `tolerance` (maximum orthogonal deviation). Arguments as in `fit`;
 /// `initial_control_points` starts the search from that count per section,
-/// `max_control_points` limits it.
+/// `max_control_points` limits it. No section goes first: counts and knots
+/// are lowered in rounds from one common fit, and sections or knot spans
+/// whose deviations tie are refined or lowered together, so a symmetric
+/// outline gets a symmetric result as far as its fits are symmetric (a fit
+/// that rounding turns to one side, as G1 to G3 junctions at the weak
+/// default smoothing can, leaves the search lopsided).
 #[pyfunction]
 #[pyo3(signature = (
     sections, tolerance, degree = 5, continuity = ContinuityArg::All("G2".into()),
-    smoothing = 1e-7, knots = "free", initial_control_points = None, max_control_points = None,
+    smoothing = 5e-16, knots = "free", initial_control_points = None, max_control_points = None,
     fix_junctions = true, fix_ends = true,
 ))]
 #[allow(clippy::too_many_arguments)]
@@ -438,7 +472,7 @@ impl ContinuityArg {
 #[pyfunction]
 #[pyo3(signature = (
     points, tolerance = None, degree = 5, sections = 2, continuity = ContinuityArg::All("G3".into()),
-    smoothing = 1e-3, knots = "uniform", start_control_points = 25, decimals = None, corners = true,
+    smoothing = 5e-12, knots = "uniform", start_control_points = 25, decimals = None, corners = true,
     bezier = false,
 ))]
 #[allow(clippy::too_many_arguments)]

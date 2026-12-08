@@ -173,16 +173,18 @@ fn int_sweep(ui: &mut Ui, p: &Palette, id: &str, sweep: &mut IntSweep, width: f3
 }
 
 /// The smoothing weight across the control column: one field, or while
-/// swept "[start] to [end]".
+/// swept "[start] to [end]". One step up from 0 is the sweep's single
+/// step, the default weight.
 fn float_sweep(ui: &mut Ui, p: &Palette, sweep: &mut FloatSweep, width: f32, tooltip: &str) {
+    let step = sweep.single_step;
     if !sweep.active {
-        widgets::scientific_field(ui, p, "smoothing", &mut sweep.value, (0.0, f64::INFINITY), 1e-3, Field::new(width, tooltip));
+        widgets::scientific_field(ui, p, "smoothing", &mut sweep.value, (0.0, f64::INFINITY), step, Field::new(width, tooltip));
         return;
     }
     let (first, last) = pair_widths(width);
-    widgets::scientific_field(ui, p, "smoothing", &mut sweep.value, (0.0, f64::INFINITY), 1e-3, Field::new(first, tooltip));
+    widgets::scientific_field(ui, p, "smoothing", &mut sweep.value, (0.0, f64::INFINITY), step, Field::new(first, tooltip));
     sweep_to(ui, p);
-    widgets::scientific_field(ui, p, "smoothing_end", &mut sweep.end, (0.0, f64::INFINITY), 1e-3, Field::new(last, "The last value of the sweep"));
+    widgets::scientific_field(ui, p, "smoothing_end", &mut sweep.end, (0.0, f64::INFINITY), step, Field::new(last, "The last value of the sweep"));
 }
 
 /// What a junction's continuity asks of the curve there.
@@ -196,7 +198,7 @@ pub(crate) fn continuity_tip(order: usize, geometric: bool) -> String {
         format!("G{order}: {what} matches across the junction (what CAD calls G{order})")
     } else {
         let derivatives = ["", "first derivative", "first two derivatives", "first three derivatives"][order];
-        format!("C{order}: the {derivatives} match across the junction, stricter than G{order}, and needing more control points")
+        format!("C{order}: the {derivatives} match across the junction as those of one curve over the data parameter, stricter than G{order}, and needing more control points")
     }
 }
 
@@ -930,8 +932,9 @@ Off: every junction has the Continuity set.";
                 ui.add_enabled_ui(view.knot_gap_enabled, |ui| knot_gap_field(ui, &p, &mut s.knot_gap, row.control.width()));
             });
             let row = form.row(ui, "Smoothing", "smoothing", true, "", size::CONTROL_HEIGHT);
-            let tip = "Bending energy weight for VarPro LM (0 turns it off; default 0.001).";
-            place(ui, row.control, "smoothing", |ui| float_sweep(ui, &p, &mut s.smoothing, row.control.width(), tip));
+            let default = OptimizationConfig::default().smoothing_weight;
+            let tip = format!("Weight of the curve's bending for VarPro LM (0 turns it off; default {}).", number(default, ".6g"));
+            place(ui, row.control, "smoothing", |ui| float_sweep(ui, &p, &mut s.smoothing, row.control.width(), &tip));
             place(ui, row.slot, ("smoothing", "sweep"), |ui| {
                 let mut active = s.smoothing.active;
                 if widgets::sweep_toggle(ui, &p, &mut active, true, "") {
@@ -944,7 +947,7 @@ Off: every junction has the Continuity set.";
                 let sm = &mut s.smoothing;
                 let min = sm.single_step / 1000.0;
                 place(ui, row.control, "smoothing_step", |ui| {
-                    widgets::scientific_field(ui, &p, "smoothing_step", &mut sm.step, (min, f64::INFINITY), 1e-3, Field::new(row.control.width(), "Distance between the swept values"));
+                    widgets::scientific_field(ui, &p, "smoothing_step", &mut sm.step, (min, f64::INFINITY), sm.single_step, Field::new(row.control.width(), "Distance between the swept values"));
                 });
             }
         } else {
@@ -960,7 +963,7 @@ Off: every junction has the Continuity set.";
         let row = form.row(ui, "Junctions", "junctions", view.has_junctions, tip, size::CONTROL_HEIGHT);
         place(ui, row.control, "junctions", |ui| {
             ui.add_enabled_ui(view.has_junctions, |ui| {
-                widgets::checkbox(ui, &p, &mut s.optimize_junctions, "Optimize positions").on_hover_text("Optimize the position of every junction, instead of keeping the\nsection split points fixed. The split points are where the junctions\nstart; the data is fitted by the whole curve, so points move between\nsections with them.");
+                widgets::checkbox(ui, &p, &mut s.optimize_junctions, "Optimize positions").on_hover_text("Fit every junction to the point its two sections share, instead of\npassing through it. Each point stays on its section, the shared point\non both.");
             });
         });
     }
@@ -1238,7 +1241,7 @@ mod tests {
         then.degree.value.set(swept.degree.value.value);
         let found = differences(&swept, &then);
         let said: Vec<(&str, &str)> = found.iter().map(|d| (d.key, d.used.as_str())).collect();
-        assert_eq!(said, [("degree", "5"), ("smoothing", "0.001")]);
+        assert_eq!(said, [("degree", "5"), ("smoothing", "5e-12")]);
         let mut swept = now.clone();
         swept.control_points.toggle(true);
         assert_eq!(differences(&swept, &swept.clone()).iter().map(|d| d.key).collect::<Vec<_>>(), ["count"]);
@@ -1279,7 +1282,7 @@ mod tests {
         let mut smoothing = Settings::default();
         smoothing.smoothing.toggle(true);
         let plan = sweep_plan(&smoothing, 10, 0);
-        assert!(plan.starts_with("10 fits: 2 × 25 control points, degree 5, G3, smoothing 0.001 to 0.01"), "{plan}");
+        assert!(plan.starts_with("10 fits: 2 × 25 control points, degree 5, G3, smoothing 5e-12 to 5e-11"), "{plan}");
     }
 
     /// A closed head's values in full and in short: the short ones keep
@@ -1288,7 +1291,7 @@ mod tests {
     fn closed_heads_say_every_value_in_short() {
         let s = Settings::default();
         assert_eq!(curve_values(&s), HeadValues { full: "Degree 5, 25 control points, 2 sections, G3".into(), short: "Degree 5, 2 × 25, G3".into() });
-        assert_eq!(solver_values(&s).short, "VarPro LM, uniform, smoothing 0.001");
+        assert_eq!(solver_values(&s).short, "VarPro LM, uniform, smoothing 5e-12");
         let mut t = s.clone();
         t.tolerance_goal = true;
         t.tolerance = 2e-6;

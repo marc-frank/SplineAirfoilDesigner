@@ -23,7 +23,7 @@ use bspline_varpro::{fit_to_tolerance, ChainOptions, Continuity, Junction, Silen
 let points = Naca4::new("2412", true)?.points(81);
 let sections = vec![points[..81].to_vec(), points[80..].to_vec()];
 let options = ToleranceOptions {
-    chain: ChainOptions { continuity: Continuity::All(Junction::new(2, true, true)?), smoothing: 1e-7, ..Default::default() },
+    chain: ChainOptions { continuity: Continuity::All(Junction::new(2, true, true)?), smoothing: 5e-16, ..Default::default() },
     ..Default::default()
 };
 let tolerance = default_tolerance(&points, None);
@@ -36,16 +36,33 @@ write("naca2412.step".as_ref(), &result.curves(), 250.0, Units::Millimetre)?;
 ## Tolerance search
 
 1. Start with the fewest control points the junction conditions allow.
-2. Fit, measure the orthogonal deviation of every point, and insert a knot in
-   every span that holds a point beyond the tolerance. Repeat until every
+2. Fit, measure the orthogonal deviation of every point, and refine every
+   section that holds a point beyond the tolerance: uniform knots take one
+   control point more, free knots a knot at each peak of the tied worst
+   deviations, in the worst span or the spans tied for it (neighbouring tied
+   points are one peak, so a span can take more than one, as the two
+   trailing-edge ends of an outline in one section do). Repeat until every
    point is within it.
-3. Try removing every knot, least useful first, refitting after each attempt;
-   keep removals that stay within the tolerance.
+3. Lower the counts (uniform knots) or remove knots (free knots, least useful
+   first) in rounds from one common fit: every section tries a step down,
+   the trial of least deviation within the tolerance is kept, and trials
+   tied with it are taken together.
+
+A tie is a tie: deviations that agree to 1e-4 of their size, what the fits'
+stopping test resolves, are equal and nothing picks one by its index, so no
+section goes first and a symmetric outline gets a symmetric result, whichever
+end its points are listed from, as far as its fits are symmetric. Where
+rounding turns a fit of a symmetric outline to one side, as fits with G1 to G3
+junctions at the search's weak smoothing can, the search goes on from that
+fit, and the surface listed first can end with more control points (NACA
+0012, 61 points a side, two sections, G3, uniform knots, 2e-6: 9 and 7).
 
 Every refit is the same single fit. With free placement the interior knot
 positions are unknowns of its Levenberg-Marquardt loop, kept at least
-`min_knot_gap` (default 0.05 of a section) apart; new knots are not inserted
-closer than that either.
+`min_knot_gap` (default 0.05 of a section) apart, or less where the floors
+of all a section's spans would take more than half of it (0.025 at 25
+control points of degree 5); new knots are not inserted closer than
+`min_knot_gap` either.
 
 ## Modules
 

@@ -12,9 +12,11 @@ where sections meet, written exactly to STEP, IGES or DXF.
   level of scanned data).
 - **Continuity per junction**: geometric G0-G3 or parametric C0-C3, one
   setting for all junctions or a list such as `G2, C1, G3`.
-- **Whole-chain fitting**: the sections are fitted to all points at once. The
-  split only sets where the junctions start; points move between sections as
-  the curve fits them, and with Optimize positions the junctions move too.
+- **Whole-chain fitting**: the sections are fitted to all points at once.
+  Each point stays on its section and slides along it as the curve fits it;
+  a point two sections share is their junction, the end of the one and the
+  start of the other. With Optimize positions the junction is fitted to
+  that point instead of passing through it.
 - **Two methods**: VarPro Levenberg-Marquardt (variable projection with the
   exact reduced Jacobian; tolerance search, free knots as unknowns of the
   same loop, geometric continuity) and Direct LSQ (a single constrained
@@ -178,7 +180,7 @@ fit.export("naca2412.step", scale=100.0, units="mm", merge=True)
 | `split_sections(points, count=2)` | Sections sharing their junction points, as the app cuts an airfoil |
 | `corners(points)` | `(index, turn, clear)` of every corner of any ordered points |
 | `split_at_corners(points)` | Any ordered points cut at their clear corners, for a `"G0"` fit |
-| `smoothest_through(points, count)` | `count` points on the smoothest curve through a few |
+| `smoothest_through(points, count)` | At least `count` points on the smoothest curve through a few |
 | `default_tolerance(points, decimals=None)` | The tolerance the data support |
 | `fit_airfoil(points, tolerance=None, ...)` | The app's tolerance search with its defaults (`corners=True`: G0 at a junction on a corner of the data; `bezier=True`: one Bézier curve a section, the search from `degree` to the lowest degree within the tolerance) |
 | `fit(sections, control_points, ...)` | A fit with fixed control-point counts |
@@ -304,19 +306,79 @@ Python results), and differs on purpose where the behaviour was a defect:
     section more for each beside the count's junctions: a run of such a
     project keeps that cut (with its `layout`) and shows as it was fitted;
     a new fit cuts the outline by its settings.
-- A geometric junction is written so that neither section is the
-  reference (`constraints.rs`): both are reparameterized towards each
-  other by the same amounts. They are the same junctions, but listing the
-  points from the other end now only changes signs of the junction's
-  parameters, so a fit does not depend on the direction of its points and
-  a symmetric outline gets a symmetric curve without a rule for it (NACA
-  0010, G3, smoothing 1e-3: control points mirror within 1.5e-12, 1e-7
-  before). The reference fit takes 31 evaluations for Python's 33. With a
-  smoothing below about 1e-6 a G3 fit of a symmetric outline can still
-  come out lopsided: there the points no longer decide the curve (fits
-  that differ by 0.05 in their control points differ by 1 % in an RMS
-  error below the rounding of the points), and the solver, on its way
-  through thousands of steps, turns to one side.
+- A geometric junction is written so that neither section is the reference
+  (`constraints.rs`): both are reparameterized towards each other by the
+  same amounts. They are the same junctions, but listing the points from
+  the other end now only changes signs of the junction's parameters, so a
+  fit does not depend on the direction of its points and a symmetric
+  outline gets a symmetric curve without a rule for it (NACA 0010, G3, 25
+  control points a side, the default smoothing: control points mirror
+  within 3.4e-12; with one section the reference, 1e-7 at the smoothing of
+  that time). With a smoothing below about 1e-15 a G3 fit of a symmetric
+  outline can still come out lopsided (5.4e-7 at 1e-15, 2.2e-2 at 1e-16,
+  2.9e-2 without smoothing; 8e-10 at 1e-14): there the points no longer
+  decide the curve (its RMS error, 1.6e-7 to 2.2e-7, is below the
+  rounding of the points to 1e-6), and the solver, on its way through
+  hundreds to thousands of steps, turns to one side. So does a fit whose
+  symmetric form is unstable: a symmetric wedge in four sections, G1,
+  ends 7.7e-8 off its mirror image in its control points with the
+  junctions pinned and 5.3e-7 with them fitted (G2 and G3 within 1e-8),
+  rounding of about 1e-12 after ten evaluations growing about twofold
+  each evaluation.
+- Nothing at a junction is taken from one section's side. The point two
+  sections share has its integer as its parameter, no unknown, and is a
+  point of both sections (in the fit, in the knot gaps, insertions and
+  removals of a tolerance search and in the per-section deviation of the
+  report); the other points' parameters are unknowns of their own section,
+  spread between its ends. In the source that point's parameter was an
+  unknown, its column the derivative of the section starting there, and
+  one normalization spread all parameters over the whole chain, so points
+  crossed into the next section and a fit listed from the other end
+  differed (NACA 2412, two sections of 25 control points, G1 to G3, pinned
+  or fitted junction: control points 5.6e-9 to 1.9e-6 apart, now 1e-12 to
+  3e-11; a wedge in four sections, G3: control points 1.2e-2 off its
+  mirror image, now 3e-10 pinned and 8e-9 fitted). The reference fit
+  took 39 evaluations for Python's 33 (31 with the junction point's
+  parameter free); it takes 32 since the smoothing weighs the curve's
+  bending (below).
+- A parametric junction (C1 to C3, and every junction of Direct LSQ) is
+  the join of one curve over the points' parameter, cut where the
+  sections meet: `C_a^(r)(1) / T_a^r = C_b^(r)(0) / T_b^r` with
+  `T_s = Σ |ΔD|^e` the interval of section `s`'s points in their
+  parameterization (centripetal, `e` = 0.5, for VarPro; Direct LSQ's own),
+  the geometric junction with its speed ratio fixed at `T_a / T_b`
+  (`constraints.rs`); a geometric junction's speed ratio is pulled
+  towards the same `T_a / T_b`. Python equated the derivatives per unit
+  of each section's own parameter, which asked the section of the shorter
+  interval to cross the junction as fast as the other, so where the cut
+  fell shaped the curve, and took the speed ratio of a geometric junction
+  from the sections' lengths, which centripetal points do not imply.
+  A section whose points all coincide is refused: it takes no interval.
+  Python gave it the length 1, in the data's unit, for a geometric
+  junction's speed ratio, so such a fit changed with the scale.
+  Sections of equal intervals are joined as before, and reversing the
+  points asks for the same curve. NACA 2412 cut at points 70 and 80 (15,
+  8 and 15 control points, the nose section 1/19 as long as the upper
+  one), VarPro: RMS 7.48e-6, 8.08e-6, 6.63e-6 at C1, C2, C3, now 3.39e-6,
+  3.48e-6, 3.64e-6 (4.85e-6, 5.26e-6, 5.70e-6 with the lengths' ratio);
+  Direct LSQ, centripetal: 4.90e-5, 5.43e-5, 7.70e-5 (6.42e-5, 2.17e-4,
+  3.35e-4 with the lengths' ratio). The reference Direct LSQ C2 fit is
+  1.893e-5, max deviation 4.313e-5, RMS deviation 8.747e-6 (Python
+  1.897e-5, 4.722e-5, 8.807e-6).
+- A junction between sections that share no point (the library and the
+  Python module take such chains; the application always cuts at a
+  point) is fitted, pinned or not (`ChainConstraints`): there is no data
+  point on it to pin it to. Python pinned it to the last point of the
+  ending section and evaluated that point on the next one, so listed the
+  other way round the other section's first point was the reference
+  (NACA 2412 cut as points `[..80]` and `[80..]`, G2: pinned at
+  (4.1e-5, 3.49e-3) one way and (0, 0) the other, control points 1.0e-2
+  apart). Both end points now start half a step off the junction, each
+  on its own section (`chain_parameters`).
+- Open uniform knots are mirror-exact (`open_uniform_knots`): the upper
+  half is `i / m` and each lower knot `1 -` its mirror image, so the
+  vector reversed is itself bit for bit. Python's `i * (1 / m)` left a
+  knot an ulp off its mirror image for most counts.
 - The airfoil reader drops repeated points, a repeated outline, stray points
   after the closing trailing edge and lone mistyped points
   (`io::clean_outline`); Python kept them, and the fit had to loop or stop
@@ -328,6 +390,43 @@ Python results), and differs on purpose where the behaviour was a defect:
   comparison.
 - Direct LSQ builds its junction constraints with the library's chain
   constraints instead of a second hand-written copy.
+- Direct LSQ solves for the control points' offsets from the data
+  centroid, and a fairing term, the chain's bending at a weight of 1e-15
+  (in the Smoothing weight's units), takes the place of Python's ridge
+  `1e-10·|P|²`. The ridge pulled the control points towards the
+  coordinate origin: NACA 2412 moved by 1e5 gave control points 1.05e-5
+  apart, now 3.1e-11; with more control points than the points determine
+  (30 to 21 points a side) a shift of 1 moved the curve by 0.10, and the
+  curve left the airfoil by 2.2e-3 between the points. Of the curves that
+  fit the points equally well the fit now takes the one that bends least
+  (7.2e-5 from the airfoil), whatever the points' position and direction
+  (to the rounding of a solve the points leave ill-conditioned: 4e-8 at
+  worst for the points moved by 1e5 or reversed).
+  A fit the points determine changes by less than 1e-6 of its RMS (the
+  reference C2 fit by 4e-10). A chain of degree 1, which does not bend,
+  takes the one that stretches least (weight 1e-11): control points the
+  points leave open lie on the line between their neighbours, 1.46e-3
+  from the airfoil at 30 control points to 21 points a side, where the
+  smallest offsets dipped towards the centroid, 2e-2. Counts the points do
+  not determine are fitted rather than refused: Direct LSQ is the method
+  that always gives a curve from one solve.
+- The KKT solver (`KktSolver`) scales every constraint row to unit norm
+  before its regularity test, its LU and its fallback, and scales the
+  multipliers back. A G3 row's entries grow as the cube of the control
+  points, so Python's unscaled matrix had a condition number of 5.5e7 at
+  25 control points a section and 3.0e9 at 60 (NACA 2412), 1.3e2 and
+  1.8e2 with the rows scaled, and its pivots could fail the test on a
+  regular problem. A singular system is solved on the null space of the
+  constraints, at the smallest norm of the control points' offsets from
+  the data centroid. Python's pseudo-inverse of the whole matrix gives the
+  same offsets where the constraints are consistent (the norm of the
+  multipliers does not pull on them) and differs only where they
+  conflict; its fault was that its cutoff, like the regularity test, was
+  relative to the unscaled rows. The fallback's factorizations are
+  rank-revealing QR (complete orthogonal decompositions), not an SVD:
+  nalgebra's SVD came back wrong without an error on such a matrix (a
+  degree-1 fit with more control points than points), and the fit was no
+  minimizer and moved by 1.6e-3 with the listing.
 - Changes the window makes as one action (applying a run, the best values
   of a sweep) are one undo step because the settings settle once per frame,
   not through an explicit history group.
@@ -340,10 +439,121 @@ Python results), and differs on purpose where the behaviour was a defect:
   Python's Height (a share of the chord the tolerance was stretched to) is
   a Scale: whiskers and the tolerance line are that many times the real
   distance, 100 by default, so the line shows how far the tolerance really is.
+- A deviation whisker runs on the line from the point's foot to the point.
+  Where the foot is a junction, it is on both sections, and its side is
+  that of both; Python took the first-listed section's normal, so at a
+  corner the whisker pointed along one section's normal, another one when
+  the points were listed the other way, and reached the point in neither.
+  Beyond an open end of the chain it now reaches the point too.
 - The live deviation searches the foot points on each step's curve instead
   of refining the previous step's: the solver's steps move a point's
   parameter anywhere on the curve, and the refined feet then joined points to
   the wrong part of it (whiskers across the airfoil).
+- The Smoothing weight weighs the chain's parametric bending as one
+  curve, `Σ_s (T/T_s)³ ∫|C_s''|² du` with `T_s` the interval of section
+  `s`'s points in their centripetal parameterization and `T` the chain's
+  (`problem::bending_weights`): the same for the same curve on any knots
+  and at any count, and cut anywhere the points' parameters are in step
+  with their measure. It is parametric, as Python's was: it measures how
+  the curve is run as well as its shape, equals `L³ ∫κ² ds` only at a
+  steady speed, and the fit, which moves the points' parameters, lowers it
+  mostly by running the curve more evenly (NACA 2412, two sections of 25,
+  G2: the default smoothing lowers it 45 times from the fit without
+  smoothing, RMS 1.64e-7 to 8.79e-7, the geometric bending the same to
+  five digits). Python divided each section's
+  `∫|C''|² du` by the trace of its matrix, a property of the knots, so the
+  weight acted per knot span (per unit of smoothing 8.3e-4 at 8 control
+  points, 8.3e-6 at 25, 8.8e-7 at 60 on NACA 2412) and per section length
+  cubed, and free knots lowered the penalty by packing onto the gap floor
+  without changing the curve (NACA 0012, two sections of 12, G2: both
+  sections' first knots at 0.05, 0.10, 0.15, RMS 5.04e-7 against 4.55e-7
+  on uniform knots; now none on the floor, 2.76e-7 against 2.94e-7). The
+  weight now has no unit and means the same at any scale, knots and
+  control-point count. It weighs the bending against the mean
+  squared distance of the points (the penalty times the point count),
+  where Python weighed it against their sum, so more points of the same
+  outline turned the smoothing down: NACA 2412, G3, 15 control points, 81
+  and 161 points a side (the parameter's midpoints interleaved), curves
+  2.6e-6 apart in Python's way, 4.1e-8 now. The reported errors and the
+  loss history stay per point (RMS and maximum distance), without the
+  penalty. Its default 5e-12 is the 1-2-5 value nearest the one that
+  gives the default fit (25 control points, G3, 161 points) of NACA 0012
+  and 2412 the bending weight Python's 1e-3 gave it (6.46e-12); the
+  library's tolerance search takes 5e-16 for Python's 1e-7. Smoothing
+  values quoted in this list from earlier measurements are of Python's
+  weight. The window keeps the sidebar's weight under a new name, so a
+  smoothing kept by an earlier version is not read. Smoothing values
+  stored before 0.3 meant something else: project files keep the weights
+  their runs were fitted with, of Python's kind, as they were written (no
+  rescaling on load), so an old run refitted with its stored value gives
+  a differently smoothed curve (on the default fit above, a 1e-3 now
+  weighs the bending about 150 million times as much as it did then; as
+  the old weight acted per knot span and per point, the factor depends on
+  the run's control-point count, knots and points, about a hundred times
+  smaller at 8 control points).
+  - The reference fit is 8.889e-7 in 32 evaluations (Python 8.978e-7 in
+    33), max deviation 4.509e-6 (Python 4.587e-6).
+  - The reference tolerance search (1e-6, G2, free knots) ends at 9 and
+    10 control points after 8 refits, max deviation 9.32e-7 (Python 11
+    and 11 after 9, 7.93e-7); on uniform knots at 11 and 12 (19 and 18
+    with the old penalty, which weighed the bending far more at few
+    control points).
+  - A short section's bending counts like any part of the curve's, where
+    the trace all but exempted it: the three-point face of a cut nose,
+    between two corners, is flattened by 5.2e-5 at its middle point by the
+    default smoothing (1.1e-6 before), and fits of few control points are
+    smoothed far less than before (Saratov at 8: RMS 1.6e-4, was 2.9e-4).
+- A free-knot fit has no preferred end. The penalty's square root is its
+  own quadrature, a row of weighted second derivatives at every Gauss node
+  of every knot span, from which the penalty matrix is built too; Python
+  took its Cholesky factor, which is triangular in the order of the control
+  points, so the points listed the other way ran another model once the
+  knots moved. The knot columns of the Jacobian are exact, the derivatives
+  of the basis, the penalty rows and the junction rows passed through the
+  same KKT sensitivity as the other columns; Python took forward
+  differences of fresh solves, a step in the direction the points run, whose
+  rounding differed between mirror-image knots and stopped fits early. A
+  symmetric outline now gets mirror-image free knots and control points
+  (NACA 0012, 21 and 31 points a side, 7 and 8 control points: 1e-12 to
+  3e-10 apart, were 2.3e-6 to 0.29; at 81 points a side a G3 fit can
+  still stop lopsided in a flat valley above the symmetric fit, spec 8.11), and a
+  cambered one the same fit from either end (NACA 2412, 15 of the same 16
+  fits: 3e-12 to 7.9e-9 apart, were 4.8e-7 to 7.2e-5; G3 at 7 control
+  points and 31 points a side, in a flat valley, 3.9e-5, and with the
+  junction fitted at 21 a side 1.2e-5, as far as the same points moved
+  by a quarter end from the first, 5.8e-6: rounding grown along a flat
+  valley, spec 8.11). The fits follow flat valleys to the optimizer's own
+  test instead of stopping on the noise: more evaluations (25 control
+  points a side: 1111 to 2566, were 49 to 422), each a third to a fourth
+  of the time, and lower errors (NACA 2412 at 25: RMS 2.46e-7 to 2.57e-7,
+  were 3.06e-7 to 3.43e-7).
+- The library's tolerance search (`fit_to_tolerance`, also in the Python
+  module) has no section order, and a tie in it is a tie. It lowers the
+  counts, or removes free knots, in rounds from one common fit: every
+  section tries a step down, the trial of least deviation is kept, and
+  trials tied with it (deviations within 1e-4 of each other, what the
+  fits' stopping test resolves) are taken together, the search ending if
+  together they miss the tolerance.
+  Free knots go into every span tied for the worst deviation, one knot per
+  peak of the deviation (neighbouring tied points are one peak, at their
+  middle), tied knots are removed together, and a point on a knot is in
+  both its spans. Python lowered section 0 as far as the tolerance allowed
+  before it tried section 1, and broke ties by index, so a symmetric
+  outline got a lopsided result that changed sides with the listing (NACA
+  0012, 61 points a side, G3, 1e-5: 6 and 8 control points on uniform
+  knots, now 8 and 8; free knots 6 and 7, now 7 and 7 with mirror-image
+  knots; one section holding both surfaces, 1e-4: 10 control points, every
+  interior knot on one surface, now 8 with mirror-image knots and a lower
+  deviation, 2.35e-5 against 2.49e-5). More control points in all can be
+  the price: a symmetric search stops where the symmetric step misses the
+  tolerance. A tied group is inserted or removed in one round, so a round
+  can add or remove more than one knot. The search is as symmetric as its
+  fits and no more: where rounding turns a fit of a symmetric outline to
+  one side (G1 to G3 junctions at the search's weak smoothing, spec 8.11),
+  the search goes on from it (NACA 0012, two sections, G3, uniform knots,
+  2e-6: 9 and 7 control points, the 9 on the surface listed first, as the
+  warm-started fit at 9 and 9 is 1.22e-6 off one surface and 6.79e-7 the
+  other).
 - Tolerance fits use the sidebar's Smoothing weight (Python used a fixed
   1e-7 and greyed the field out), and it can be swept in tolerance mode.
   Tolerance runs of project files before format 1.1 are loaded with the
@@ -486,7 +696,10 @@ Python results), and differs on purpose where the behaviour was a defect:
     0.3 cannot open." Convert, Save as... (the old file stays) or Cancel.
   - Adding an airfoil, and removing one without runs, are changes that New
     project and Open ask to save. Smoothing values of older projects' runs
-    are kept as they were written. The view (the airfoil and run on
+    are kept as they were written. Smoothing values stored before 0.3
+    meant something else (the penalty was rescaled, see the Smoothing
+    weight above), so an old run refitted with its stored value gives a
+    differently smoothed curve. The view (the airfoil and run on
     screen) and the airfoils' source paths are not saved.
 - The run table lays its rows out when the runs, the filters or the sorting
   change instead of on every frame, and writing a project no longer expands
@@ -609,10 +822,99 @@ Python results), and differs on purpose where the behaviour was a defect:
   in the filter (">1e-5") compares it, and the solver's error is called
   RMS error wherever it shows (status bar, convergence plot, run details).
 - A Curvature points toggle beside Curvature comb marks on the curve the
-  curvature extrema the fit report counts, each a dot in its section's comb
-  colour, and the inflections (where the curvature changes sign, as on a
-  reflexed or concave surface), each a ring in that colour (kept between
-  sessions); Python only gave the number of extrema.
+  curvature extrema the fit report counts, each a dot in its section's
+  comb colour (where the curvature is level at an extremum, at the middle
+  of the level, so either direction of travel finds it), and the
+  inflections (where the curvature changes sign, as on a reflexed or
+  concave surface; on a straight stretch, where rounding flips the sign at
+  random or leaves an exact zero, which has no sign, the flip nearest its
+  middle, so either direction of travel finds it), each a ring in that
+  colour (kept between sessions); Python only gave the number of extrema.
+- Curvature extrema are counted along the chain, across every junction
+  where the tangent is continuous (G1, C1 and up), and anew after a
+  corner (`diagnostics::fairness`, `curvature_extrema`). Python counted
+  each section on its own, so a peak on a junction was never counted: the
+  NACA 0012 default fit reported 2 extrema for its 3, the leading edge's
+  on the junction missing, and the curvature points left out its dot.
+  The reference Direct LSQ C2 fit of NACA 2412 reports 9 for Python's 8
+  for the same reason. Where the curvature may jump at a knot (every knot
+  of a quadratic, a knot of multiplicity degree - 1 or more) both its
+  limits are sampled, as at a junction; Python sampled it once, from the
+  right, so a quadratic whose curvature rises to a knot, drops there and
+  rises again lost those two extrema (a degree-2 G1 fit of NACA 0012 with
+  15 control points a section counts 29, 21 sampled once), and an extremum
+  at a knot was a sample before it one way and at it the other. A report
+  saved earlier, or by Python, has its curvature measures taken again
+  when it is shown, so that its count is that of the curvature points.
+- The leading edge is looked for along the chain as one curve
+  (`airfoil::leading_edge`): a junction belongs to both sections, so a
+  leading edge on or beside one is found from both sides of it. On a
+  junction whose tangents turn, a sharp nose, the leading-edge radius is 0
+  and the report says "sharp" (projects store the number 0); where only the
+  tangent goes on (G1, C1) it is the smaller of the two sides' radii, and
+  from G2 up the one radius both sides have. A knot inside a curve is read
+  the same way, between its two spans, so a leading edge on a vertex of a
+  degree-1 curve is sharp (it was infinite, the zero curvature of one
+  span). Python took the first-listed
+  section's end, so a sharp nose reported a finite radius that depended on
+  the direction of the points (a cambered nose of 157.5°: 0.6488 one way,
+  1.1005 the other; a symmetric wedge 1050). The leading edge is the zero
+  of the distance's derivative, bisected, so the two directions find the
+  same point to rounding (2e-9 apart before, Brent's method on the flat
+  top of the distance). A top found within rounding of a junction (1e-12
+  of its curve's domain) is on the junction: where a smooth top lies
+  exactly on a G1 junction, rounding alone decides the side the bisection
+  lands on, and the radius was that side's in 45 of 3600 placements of a
+  G1 nose. Every top of the distance is refined, and the tops equally far
+  to within rounding (1e-12 of the coordinates' size) are all the leading
+  edge: Python's first-listed of two mirror-image tops, as on a symmetric
+  nose that bulges on both sides of its middle or is flat, tilted the
+  chord toward it (NACA 0012, Direct LSQ, G0: camber -0.0258 % one way
+  round, +0.0258 % the other; a flat nose ∓4.97 %). The leading edge is
+  then where the curve between them crosses the line from the
+  trailing-edge midpoint through their middle, on a symmetric outline its
+  axis, and the radius the smallest of theirs.
+- Thickness and camber are measured along the chord line, as XFOIL
+  measures them (`airfoil::thickness_and_camber`): the leading edge is the
+  point farthest from the trailing-edge midpoint, the airfoil is moved,
+  turned and scaled so the chord from there to that midpoint runs from
+  (0, 0) to (1, 0), and the surfaces are split at that leading edge and
+  compared at equal x, each surface as seen from the trailing edge (a
+  stretch across the chord, as a flat nose, or back toward the leading
+  edge is hidden behind the rest; sorted by x it was mixed in by its
+  rounding). Python moved and scaled it but did not turn it,
+  and took the smallest x as the leading edge, so the measures changed
+  with the airfoil's angle: a NACA 2412 fit turned by 1° had a camber of
+  -1.563 % at the leading edge, by -3° +5.694 % at 18.7 %. They are now
+  the same at any angle, position and scale and in either direction of
+  the points (within 2e-13). A camber within rounding of zero (1e-12 of
+  the chord), as of a symmetric airfoil, is 0 at 50 % of the chord, the
+  middle of a level that is the whole chord: its sign and place were
+  those of the largest rounding noise, and moved when the airfoil was
+  turned. On a cambered nose the point farthest from
+  the trailing edge is a little above the mean line's start (0.0016 on
+  NACA 2412), so the chord is turned by a little (0.09°) against the x
+  axis, and NACA 2412 reads 1.907 % camber at 41.7 % where Python read
+  2.000 % at 40.65 %. The report of a saved fit takes its shape again when
+  it is shown, as it does its curvature measures.
+- The arc-length table that resampling (`airfoil::resample`, the
+  resampled export) and the thickness and camber measures place points by
+  has every knot among its samples, and each trapezoid step takes the
+  speeds of the span it lies in. Python's steps across a knot where the
+  speed jumps (a vertex of a degree-1 curve) averaged two spans' speeds,
+  up to 3.8e-4 off on a five-leg polyline, and differently on the two
+  sides of a mirror-symmetric one.
+- The dκ/ds and d³κ/ds³ combs stay on their side when the points are
+  listed the other way, as the κ and d²κ/ds² combs always did: their
+  teeth are drawn along the right-hand normal times the orientation of
+  the chain (+1 counterclockwise, by its signed area). Listed clockwise,
+  the right-hand normal turns round while those two quantities keep their
+  sign, so Python drew them on the other side. Counterclockwise (Selig)
+  points show them as before. A curve that encloses no area to within
+  rounding (a straight line, or an S whose two lobes cancel) has no
+  turning sense, and rounding gave its area a sign that was often the same
+  both ways round; it counts as counterclockwise when it runs from left to
+  right (bottom to top when it runs straight up or down).
 - Every plot autoscales as pyqtgraph's do: it follows its data until you
   zoom or pan; then a button in its lower left corner (the corners of a
   frame, where pyqtgraph shows "A") or a double-click shows all the data
@@ -729,6 +1031,13 @@ Python results), and differs on purpose where the behaviour was a defect:
 - A tolerance fit of a section with too few points names the section and
   the counts ("Section 1 has 4 points, too few for its end conditions: they
   need 6 control points, so at least 7 points.").
+- A library tolerance search (`fit_to_tolerance`, also in the Python
+  module) that the limit of control points stops says so, with the
+  sections it holds back ("Tolerance not reached: the next refinement
+  takes more control points than the limit allows (section 1: 8 of at most
+  7)."); Python said no knot span could be refined further. With free
+  knots a section's tied knots are inserted together or not at all, so the
+  limit can stop a search with room for one control point left.
 - Enter in a dialog presses its accept button (or the push button that has
   the focus). In the Python window the segmented choices were push buttons
   that took the default: Enter chose "Closed" in New NACA airfoil and "mm"
