@@ -1214,7 +1214,7 @@ impl App {
         match crate::parent::copy_text(ctx, table.text()) {
             Ok(()) => self.set_status(format!("Copied {} {}", table.len(), table.noun)),
             Err(e) => {
-                self.fail(format!("Copy failed: {e}"));
+                self.fail(format!("Could not copy the {}: {}", table.noun, crate::messages::lower_first(&e)));
                 return false;
             }
         }

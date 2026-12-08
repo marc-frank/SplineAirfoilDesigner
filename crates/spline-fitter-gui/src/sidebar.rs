@@ -333,24 +333,49 @@ pub fn differences(now: &Settings, then: &Settings) -> Vec<Difference> {
 /// for two or three, "4 settings" for more; empty when nothing a fit uses
 /// changed.
 pub fn step_words(from: &Settings, to: &Settings) -> String {
-    let before = differences(to, from);
-    let after = differences(from, to);
+    // The fields as values, without their sweeps: `differences` names a
+    // field that sweeps whatever changed (it compares a next fit with a
+    // run), where a step names only what it changed. A sweep turned on or
+    // off, or its range changed, is a change of its field.
+    let values = |s: &Settings| {
+        let mut s = s.clone();
+        s.stop_sweeps();
+        s
+    };
+    let (plain_from, plain_to) = (values(from), values(to));
+    let before = differences(&plain_to, &plain_from);
+    let after = differences(&plain_from, &plain_to);
     let mut keys: Vec<&'static str> = after.iter().map(|d| d.key).collect();
     for d in &before {
         if !keys.contains(&d.key) {
             keys.push(d.key);
         }
     }
+    let int_sweep = |a: &crate::settings::IntSweep, b: &crate::settings::IntSweep| a.active != b.active || (a.active && a.end.value != b.end.value);
+    let float_sweep = |a: &crate::settings::FloatSweep, b: &crate::settings::FloatSweep| a.active != b.active || (a.active && (a.end != b.end || a.step != b.step));
+    let swept = [
+        ("degree", int_sweep(&from.degree, &to.degree)),
+        ("count", int_sweep(&from.control_points, &to.control_points)),
+        ("sections", int_sweep(&from.sections, &to.sections)),
+        ("smoothing", float_sweep(&from.smoothing, &to.smoothing)),
+    ];
+    for (key, changed) in swept {
+        if changed && !keys.contains(&key) {
+            keys.push(key);
+        }
+    }
+    // The names as the settings with their sweeps say them.
+    let named = [differences(from, to), differences(to, from)].concat();
     let of = |list: &[Difference], key| list.iter().find(|d| d.key == key).cloned();
+    let name = |key| of(&after, key).or_else(|| of(&before, key)).or_else(|| of(&named, key)).map(|d| d.name);
     match keys[..] {
         [] => String::new(),
         [key] => match (of(&before, key), of(&after, key)) {
             (Some(a), Some(b)) if a.used != b.used => format!("{} {} to {}", b.name, a.used, b.used),
-            (Some(d), _) | (_, Some(d)) => d.name,
-            _ => String::new(),
+            _ => name(key).unwrap_or_default(),
         },
         _ if keys.len() <= 3 => {
-            let names: Vec<String> = keys.iter().filter_map(|&k| of(&after, k).or_else(|| of(&before, k)).map(|d| d.name)).collect();
+            let names: Vec<String> = keys.iter().filter_map(|&k| name(k)).collect();
             match &names[..] {
                 [a, b] => format!("{a} and {b}"),
                 [a, b, c] => format!("{a}, {b} and {c}"),
@@ -1237,6 +1262,34 @@ pub(crate) fn count_text(counts: &[usize]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A step names what it changed: a field that sweeps on both sides of
+    /// the step is not named unless its values or its range changed.
+    #[test]
+    fn a_step_names_only_what_it_changed() {
+        let mut from = Settings::default();
+        from.degree.toggle(true);
+        let mut to = from.clone();
+        to.control_points.value.set(30);
+        assert_eq!(step_words(&from, &to), "control points 25 to 30");
+        let mut swept = to.clone();
+        swept.degree.end.set(swept.degree.end.value - 1);
+        assert_eq!(step_words(&to, &swept), "degree");
+        let mut off = to.clone();
+        off.degree.toggle(false);
+        assert_eq!(step_words(&to, &off), "degree");
+        assert_eq!(step_words(&to, &to.clone()), "");
+    }
+
+    /// Control points as one readout: one section's count, "2 × 10" for
+    /// equal sections, else the curve's count with each junction's point
+    /// once.
+    #[test]
+    fn a_count_reads_as_its_sections() {
+        assert_eq!(count_text(&[25]), "25");
+        assert_eq!(count_text(&[10, 10]), "2 × 10");
+        assert_eq!(count_text(&[10, 12]), "21");
+    }
 
     #[test]
     fn the_state_line_names_up_to_three_fields() {

@@ -561,13 +561,26 @@ never from content. The least window is 880 x 420 (`MIN_WINDOW`).
   1,600 files in 4m 12s, 3 failed. The message log lists them.",
   "Cancelled e387 after 31 evaluations".
 - **The message log**: a level-1 popover over the line's right end, 520
-  x 320: "Errors only" and the copy icon in its top row, then the
-  session's last 200 messages, newest first, each with its time (pencil)
-  and glyph, wrapped under itself. A sweep's or batch's failures land here
-  one line each ("e912.dat: no coordinates in the file"; `App::log_error`)
-  and the job's end counts them once. Opening it marks the errors seen;
-  Esc or a click elsewhere closes it. Copy gives a line per message, its
-  time, kind and text tab separated.
+  x 320 (smaller where the window leaves less above the status line):
+  "Errors only" and the copy icon in its top row, then the session's last
+  200 messages, newest first, each with its time (pencil) and glyph,
+  wrapped under itself. A sweep's or batch's failures land here one line
+  each ("e912.dat: no coordinates in the file"; `App::log_error`) and the
+  job's end counts them once; where the log no longer keeps them all, the
+  end says how many it lists ("The message log lists the last 199.").
+  The icon counts the errors the log holds that are not seen yet: the
+  same error said again is one line and counts once. Opening it marks the
+  errors seen; Esc or a click elsewhere closes it, and while a job runs
+  Esc closes an open menu or popover first, the next Esc cancels. Copy
+  gives a line per message, its time, kind and text tab separated.
+- **What it says**: an action and its result use the same words, the
+  verb then its object, no colon after the verb: "Created naca2412: 161
+  points in 2 sections of 81", "Opened library.asfproj with 3 airfoils
+  and 120 runs", "Saved C:\data\e387.asfproj", "Could not copy the fit
+  report: ...". What the import of an older project changed lands in the
+  message log one line each. The library's words for a setting the
+  column keeps ("num_sections must be >= 1") are said as the column says
+  them ("Sections must be 1 or more"). Nothing is said at the start.
 - **Wording**: one-line statuses have no final period; messages of more
   than one sentence end each with one. A name comes first and the error
   after it in lower case where its first word is a plain word
@@ -591,17 +604,30 @@ never from content. The least window is 880 x 420 (`MIN_WINDOW`).
   - a cancelled fit: [Fit again], which loads its settings (the
     search's, for a fit of a search) and fits them.
 
-  A fit that failed has no notice: its verdict says it. With the report
-  column folded the first notice floats over the profile, inside its
-  axes at the top left (level 1, at most 520 wide with its frame,
-  `NOTICE_MAX_WIDTH`, its text cut at three lines and whole on hover); it
-  never pushes the plot.
+  A fit that failed has no notice: its verdict says it. A cancelled fit's
+  notice adds what its verdict does not say: "Fit again runs these
+  settings from the start."; the "what this run is" line of a cancelled
+  search says it was cancelled on this fit. [Use ... as the tolerance]
+  and [Use Auto tolerance] set the shown run's settings (its search's,
+  for a fit of a search) with that tolerance, as one undo step, so that
+  the next fit is that run again. With the report column folded the
+  first notice floats over the profile, inside its axes at the top left
+  (level 1, at most 520 wide with its frame, `NOTICE_MAX_WIDTH`, its text
+  cut at three lines and whole on hover; not shown where it would leave
+  its text less than `NOTICE_MIN_WIDTH`). It never pushes the plot: the
+  frame and axes stay, and the profile's automatic range keeps the
+  notice's band clear above the airfoil (`View::clear_below`), so it
+  covers none of the curve. A view the user zoomed or panned (or Show the
+  point) is theirs; its autoscale keeps the band clear. The plot's key
+  takes a corner clear of the notice.
 - **An adjustment note**: where the rules that keep the curve fittable
   change a field beyond the user's edit, a Micro pencil note under that
   field says so in the words of the edit, until the next edit: "Raised
   to 5 for G3", "Lowered to G2 for degree 2", "Raised the sweep's end to
-  8 for G3" (`Settings::settle_noting`). The message log gets it too, as
-  an ordinary message ("Continuity: lowered to G2 for degree 2"). Undo
+  8 for G3" (`Settings::settle_noting`). The status line announces it
+  too (the field may be scrolled out of view), as an ordinary message
+  ("Continuity: lowered to G2 for degree 2"), which the message log
+  keeps. Undo
   takes back the edit and its adjustment as one step, and the note with
   them. Bézier's pairing of the degree and the count is what Bézier
   means, not an adjustment, and has no note.
@@ -623,7 +649,21 @@ never from content. The least window is 880 x 420 (`MIN_WINDOW`).
   the reason in the tooltip ("Cancel the fit first (Esc)", "Select runs
   in the log first"; in a browser without folder access "Needs Chrome or
   Edge, which can open folders and files directly"). Items that change
-  data are not available while a fit runs.
+  data are not available while a fit runs, Fit spline among them, with
+  the same reason. View > Report column is not available where the
+  window is too narrow for the column (its check keeps the choice for a
+  wider window; the Report tab holds the report). The sizes are
+  `theme::size::MENU_*`.
+- **An item does what its shortcut does**: Fit > Load settings loads the
+  run Enter in the log loads (the shown run's, else the one selected;
+  `App::settings_row`). Ctrl+S and Ctrl+Shift+S save also from a field
+  being typed in, which gives up the focus and commits its text first,
+  as for Ctrl+Enter. The browser's menus name the shortcuts the page
+  receives (Ctrl+Shift+S; Ctrl+F and Ctrl+R, which `web/fs.js` keeps from
+  the browser), not those the browser keeps (Ctrl+N, Ctrl+Shift+N).
+- **Access keys**: each item keeps its place and key, except where two
+  items of a menu shared one: View's Sidebar keeps S, and Scrolling and
+  zooming... takes Z.
 - **Contents**: File as before, Save project as with Ctrl+Shift+S; Edit:
   Undo and Redo naming their step ("Undo control points 25 to 30"),
   Restore deleted runs with what it brings back ("Restore 3 deleted

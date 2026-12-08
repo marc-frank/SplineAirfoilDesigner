@@ -376,6 +376,28 @@ impl App {
     /// The log's rows ([`Self::build_rows`]) and what is worked out from
     /// them, made anew only when the project, the filters, the sorting or
     /// the open searches changed.
+    /// The run whose settings Enter in the log and Fit > Load settings
+    /// load: the shown run's row where the log lists it (a closed search's,
+    /// for its fit), else the one run selected.
+    pub(crate) fn settings_row(&mut self) -> Option<Row> {
+        let table = self.table();
+        self.settings_row_in(|row| table.places.contains_key(&row))
+    }
+
+    /// The same, with `listed` saying which rows the log lists.
+    fn settings_row_in(&self, listed: impl Fn(Row) -> bool) -> Option<Row> {
+        let shown = self.projects.shown_run.and_then(|n| {
+            let row = Row::Run(n);
+            if listed(row) {
+                return Some(row);
+            }
+            let search = Row::Search(self.projects.run(n)?.search?);
+            listed(search).then_some(search)
+        });
+        let one = (self.projects.selected.len() == 1).then(|| *self.projects.selected.iter().next().unwrap());
+        shown.or(one)
+    }
+
     pub(crate) fn table(&mut self) -> Rc<Table> {
         let key = TableKey {
             stamp: self.projects.stamp,
@@ -1103,18 +1125,8 @@ impl App {
         let filter = egui::EventFilter { horizontal_arrows: true, vertical_arrows: true, ..Default::default() };
         ui.memory_mut(|m| m.set_focus_lock_filter(table_focus(), filter));
         if ui.input(|i| i.key_pressed(Key::Enter) && i.modifiers.is_none()) {
-            // The shown run's row (a closed search's for its fit), else the
-            // one selected; with neither, the status says why.
-            let shown = self.projects.shown_run.and_then(|n| {
-                let row = Row::Run(n);
-                if order.contains(&row) {
-                    return Some(row);
-                }
-                let search = Row::Search(self.projects.run(n)?.search?);
-                order.contains(&search).then_some(search)
-            });
-            let one = (self.projects.selected.len() == 1).then(|| *self.projects.selected.iter().next().unwrap());
-            match shown.or(one) {
+            // With neither a shown run nor one selected, the status says why.
+            match self.settings_row_in(|row| order.contains(&row)) {
                 Some(row) => self.load_settings(row),
                 None => self.set_status("Select a run to load its settings"),
             }

@@ -34,6 +34,9 @@ pub struct Sweep {
     failed: usize,
     cancelled: bool,
     started: Instant,
+    /// The number of the first message said after it started: its
+    /// failures are the errors from it on.
+    first_message: u64,
 }
 
 /// A batch conversion in progress.
@@ -54,6 +57,8 @@ pub struct Batch {
     /// The airfoil of the latest fit kept in the project.
     kept: Option<AirfoilKey>,
     started: Instant,
+    /// The number of the first message said after it started.
+    first_message: u64,
     /// The browser's batch: the source files read first and the names in
     /// the target folder, which it writes into as each fit finishes.
     read: Option<ReadFolders>,
@@ -196,6 +201,47 @@ fn grouped(k: usize) -> String {
     format_count_with(k, "", "").trim_end().to_string()
 }
 
+/// Why the settings cannot be fitted, in the settings column's words
+/// (the library's own words of a rule the column already keeps are not
+/// for the user): "G3 needs degree 3 or more. Raise the degree, or choose
+/// G2 or lower."
+fn settings_words(error: &str) -> String {
+    let number_after = |text: &str, from: &str| text.split(from).nth(1).and_then(|t| t.split(|c: char| !c.is_ascii_digit()).next()).and_then(|n| n.parse::<usize>().ok());
+    if error.starts_with("num_sections must be") {
+        return "Sections must be 1 or more".into();
+    }
+    if error.starts_with("tolerance must be positive") {
+        return "The tolerance must be above 0. Type a value such as 1e-5, or check Auto.".into();
+    }
+    if error.starts_with("min_knot_gap must be") {
+        return "Knot spacing must be between 0 and 0.5 of a section".into();
+    }
+    if let (Some(spec), Some(least)) = (error.split(' ').next(), number_after(error, "requires degree >= ")) {
+        // A continuity, or a junction's, above what the degree joins.
+        let order = spec.get(1..).and_then(|d| d.parse::<usize>().ok()).unwrap_or(least);
+        let lower = spec.chars().next().map(|c| format!("{c}{}", order.saturating_sub(1))).unwrap_or_default();
+        return format!("{spec} needs degree {least} or more. Raise the degree, or choose {lower} or lower.");
+    }
+    if error.starts_with("A Bezier curve of degree") {
+        if let (Some(degree), Some(count)) = (number_after(error, "degree "), number_after(error, "got ")) {
+            return format!("A Bézier section of degree {degree} has {} control points, not {count}", degree + 1);
+        }
+    }
+    format!("These settings cannot be fitted: {}", lower_first(error))
+}
+
+/// Why an airfoil cannot be cut as the settings cut it: "naca2412 has 9
+/// points, too few for 10 sections. Lower Sections to 8 or fewer."
+fn cut_words(name: &str, error: &str) -> String {
+    let numbers: Vec<usize> = error.split(|c: char| !c.is_ascii_digit()).filter_map(|n| n.parse().ok()).collect();
+    match (error.starts_with("Need at least"), &numbers[..]) {
+        (true, [_, sections, points]) => {
+            format!("{name} has {points} points, too few for {sections} sections. Lower Sections to {} or fewer.", points.saturating_sub(1).max(1))
+        }
+        _ => format!("Cannot cut {name} into its sections: {}", lower_first(error)),
+    }
+}
+
 /// A sweep's combination in words, as the fit settings name it: "degree
 /// 5, 30 control points".
 fn sweep_words(combo: &[(Axis, AxisValue)]) -> String {
@@ -209,6 +255,20 @@ fn sweep_words(combo: &[(Axis, AxisValue)]) -> String {
 }
 
 impl App {
+    /// What a job's end says of its `failed` failures, which it logged from
+    /// message `first` on: where they are, or how many of them the message
+    /// log still keeps (it keeps the session's last 200 messages).
+    fn failures_words(&self, failed: usize, first: u64) -> String {
+        let kept = self.messages.errors_kept_since(first);
+        if kept >= failed {
+            "The message log lists them.".into()
+        } else if kept == 0 {
+            "The message log no longer keeps them.".into()
+        } else {
+            format!("The message log lists the last {}.", grouped(kept))
+        }
+    }
+
     /// One continuity label per junction of a curve fitted with `config`
     /// and `options`, as the fit joins them ([`fitted_junctions`]: Direct
     /// LSQ with C continuity): at the open airfoil's junctions (a corner of
@@ -244,13 +304,14 @@ impl App {
             return self.set_status("Open an airfoil to fit it (Ctrl+O)");
         };
         let outline = shown.outline();
+        let name = shown.display_name().to_string();
         let (config, opt) = match self.configs() {
             Ok(c) => c,
-            Err(e) => return self.fail(e.0),
+            Err(e) => return self.fail(settings_words(&e.0)),
         };
         let airfoil = match outline.cut(config.split()) {
             Ok(a) => a,
-            Err(e) => return self.fail(e.0),
+            Err(e) => return self.fail(cut_words(&name, &e.0)),
         };
         self.airfoil = Some(airfoil.clone());
         if self.settings.sweeping() {
@@ -605,8 +666,20 @@ impl App {
         let names_text: Vec<String> = names.iter().map(|a| a.name().to_lowercase()).collect();
         let name = self.airfoil.as_ref().map(|a| a.display_name()).unwrap_or_default();
         self.set_status(format!("Fitting {} of {name} over {}", format_count(combos.len(), "run"), names_text.join(" and ")));
-        let sweep =
-            Sweep { combos, index: 0, x_axis, base, opt, results: vec![], left_out, failed: 0, cancelled: false, started: Instant::now() };
+        let first_message = self.messages.next_number();
+        let sweep = Sweep {
+            combos,
+            index: 0,
+            x_axis,
+            base,
+            opt,
+            results: vec![],
+            left_out,
+            failed: 0,
+            cancelled: false,
+            started: Instant::now(),
+            first_message,
+        };
         self.next_sweep_step(Box::new(sweep));
     }
 
@@ -822,7 +895,7 @@ impl App {
             );
         }
         if sweep.failed > 0 {
-            status += &format!(" {} failed. The message log lists them.", grouped(sweep.failed));
+            status += &format!(" {} failed. {}", grouped(sweep.failed), self.failures_words(sweep.failed, sweep.first_message));
             self.fail_after_logged(status);
         } else {
             self.set_status(status);
@@ -905,7 +978,7 @@ impl App {
     fn begin_batch(&mut self, files: Vec<String>, source: PathBuf, target: PathBuf, read: Option<ReadFolders>) {
         let (config, opt) = match (self.settings.spline_config(), self.settings.optimization_config()) {
             (Ok(c), Ok(o)) => (c, o),
-            (Err(e), _) | (_, Err(e)) => return self.set_status(e.0),
+            (Err(e), _) | (_, Err(e)) => return self.fail(format!("Cannot start the batch: {}", lower_first(&settings_words(&e.0)))),
         };
         let auto = self.settings.auto_tolerance;
         let batch = Batch {
@@ -923,6 +996,7 @@ impl App {
             corrected: 0,
             kept: None,
             started: Instant::now(),
+            first_message: self.messages.next_number(),
             read,
         };
         self.next_batch_file(Box::new(batch));
@@ -1055,7 +1129,8 @@ impl App {
             status += &format!(", mistakes corrected in {}", format_count(batch.corrected, "source file"));
         }
         if batch.failed > 0 {
-            self.fail_after_logged(status + ". The message log lists them.");
+            let words = self.failures_words(batch.failed, batch.first_message);
+            self.fail_after_logged(format!("{status}. {words}"));
         } else {
             self.set_status(status);
         }
@@ -1093,4 +1168,26 @@ fn write_in_folder(folder: &std::path::Path, name: &str, text: &str) {
 #[cfg(not(target_arch = "wasm32"))]
 fn write_in_folder(folder: &std::path::Path, name: &str, text: &str) {
     let _ = std::fs::write(folder.join(name), text);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The library's words of a rule the settings column keeps reach the
+    /// user as the column says them.
+    #[test]
+    fn settings_errors_are_said_in_the_columns_words() {
+        assert_eq!(settings_words("G3 continuity requires degree >= 3, got 2"), "G3 needs degree 3 or more. Raise the degree, or choose G2 or lower.");
+        assert_eq!(settings_words("C2 continuity requires degree >= 2"), "C2 needs degree 2 or more. Raise the degree, or choose C1 or lower.");
+        assert_eq!(settings_words("num_sections must be >= 1, got 0"), "Sections must be 1 or more");
+        assert_eq!(settings_words("tolerance must be positive, got 0"), "The tolerance must be above 0. Type a value such as 1e-5, or check Auto.");
+        assert_eq!(settings_words("min_knot_gap must be between 0 and 0.5, got 0.7"), "Knot spacing must be between 0 and 0.5 of a section");
+        assert_eq!(settings_words("A Bezier curve of degree 5 has 6 control points, got 8"), "A Bézier section of degree 5 has 6 control points, not 8");
+        assert_eq!(settings_words("Something else"), "These settings cannot be fitted: something else");
+        assert_eq!(
+            cut_words("naca2412", "Need at least 11 points for 10 sections, got 9"),
+            "naca2412 has 9 points, too few for 10 sections. Lower Sections to 8 or fewer."
+        );
+    }
 }

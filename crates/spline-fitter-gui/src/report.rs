@@ -331,7 +331,7 @@ impl App {
         match crate::parent::copy_text(ctx, text) {
             Ok(()) => self.set_status("Copied the fit report"),
             Err(e) => {
-                self.fail(format!("Copy failed: {e}"));
+                self.fail(format!("Could not copy the fit report: {}", crate::messages::lower_first(&e)));
                 return false;
             }
         }
@@ -443,7 +443,7 @@ impl App {
             let row = |r: &Run| r.search.map(Row::Search).unwrap_or(Row::Run(r.number));
             let actions = run.map(|r| vec![("Fit again".to_string(), NoticeAction::FitAgain(row(r)))]).unwrap_or_default();
             notices.push(Notice {
-                text: "The fit was cancelled before it ended: fit again to finish it.".into(),
+                text: "Fit again runs these settings from the start.".into(),
                 actions,
             });
             return notices;
@@ -494,6 +494,16 @@ impl App {
         notices
     }
 
+    /// The settings of the run the notices are of, as Load settings loads
+    /// them: a fit of a search's, its search's.
+    fn notice_settings(&self) -> Option<Run> {
+        let (search, run) = self.reported_run()?;
+        match search.or(run.search).and_then(|s| self.projects.search(s)) {
+            Some(search) => self.projects.search_as_run(search, false),
+            None => Some(run),
+        }
+    }
+
     /// Does what a notice's action says.
     pub fn notice_action(&mut self, action: NoticeAction) {
         match action {
@@ -502,8 +512,15 @@ impl App {
                 self.main_plot.show_place(i, 0.1);
                 self.set_sheet_tab(crate::sheet::TAB_PROFILE);
             }
+            // A tolerance for the shown run: its settings (its search's, for
+            // a fit of a search) with that tolerance, as one undo step, so
+            // that the next fit is that run again within it.
             NoticeAction::UseTolerance(t) => {
+                let settings = self.notice_settings();
                 self.as_one_step(|app| {
+                    if let Some(run) = &settings {
+                        app.settings.apply_run(run);
+                    }
                     app.settings.tolerance_goal = true;
                     app.settings.auto_tolerance = false;
                     app.settings.tolerance = t;
@@ -511,7 +528,11 @@ impl App {
                 self.set_status(format!("The tolerance is {}: fit again (Ctrl+Enter) for the run within it", short(t)));
             }
             NoticeAction::UseAutoTolerance => {
+                let settings = self.notice_settings();
                 self.as_one_step(|app| {
+                    if let Some(run) = &settings {
+                        app.settings.apply_run(run);
+                    }
                     app.settings.tolerance_goal = true;
                     app.settings.auto_tolerance = true;
                     app.update_auto_tolerance();
@@ -577,6 +598,12 @@ impl App {
             .map(|f| format!("; the points are rounded to {}", number(f, ".2e")))
             .unwrap_or_default();
         Some(Verdict { lamp: None, short: format!("Max deviation {md}"), full: format!("Max deviation {md}{at}{rounded}.") })
+    }
+
+    /// The Report tab's "what this run is" line.
+    #[cfg(test)]
+    pub fn report_what(&mut self) -> Option<String> {
+        self.report_content().what
     }
 
     /// What the Report tab says, gathered from the shown fit and its run.
@@ -657,6 +684,7 @@ impl App {
                         search.number,
                         within(search.optimization_config.tolerance_metric)
                     ),
+                    (true, _) if fit.cancelled => format!("Tolerance search {} was cancelled on this fit.", search.number),
                     (true, false) => format!("Tolerance search {} ended on this fit without reaching {t}.", search.number),
                     (false, _) => format!("One of the fits of tolerance search {}: {counts} control points.", search.number),
                 })

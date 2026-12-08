@@ -320,18 +320,21 @@ impl App {
         regions.legend = legend;
         let tolerance = self.profile_tolerance();
         let facts = self.profile_facts(tolerance);
+        self.main_plot.notice = None;
         if profile.height() > 1.0 {
             self.main_plot.set_tolerance(tolerance);
             ui.painter().rect_filled(profile, 0.0, p.sheet);
+            // The report column folded, its notice floats over the
+            // profile's top-left margin, never pushing the plot: the plot
+            // keeps its band clear above the airfoil.
+            if column.is_none() {
+                regions.notice = self.floating_notice(ui, profile);
+                self.main_plot.notice = regions.notice;
+            }
             let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(profile).layout(Layout::top_down(Align::Min)));
             inside.set_clip_rect(profile.intersect(ui.clip_rect()));
             if let Some(i) = self.main_plot.show(&mut inside, &p, self.zoom_ms, &facts) {
                 self.pick_point(i, column.is_some());
-            }
-            // The report column folded, its notice floats over the
-            // profile's top-left margin, never pushing the plot.
-            if column.is_none() {
-                regions.notice = self.floating_notice(ui, profile);
             }
         }
         ui.painter().hline(legend.x_range(), legend.top() + 0.5, egui::Stroke::new(1.0, p.rule));
@@ -347,7 +350,8 @@ impl App {
 
     /// The shown run's first notice over the top-left margin of `profile`:
     /// level 1 (sheet, a rule outline, 4 corners, the level-1 shadow), at
-    /// most 520 wide and three lines, whole on hover. Where it stands.
+    /// most 520 wide and three lines, whole on hover. Where it stands: the
+    /// profile keeps the data below it.
     fn floating_notice(&mut self, ui: &mut Ui, profile: Rect) -> Option<Rect> {
         let notice = self.notices().into_iter().next()?;
         let p = self.palette.clone();
@@ -356,9 +360,9 @@ impl App {
         // come off the text's width.
         let pad = 2.0 * size::CONTROL_GAP;
         // Inside the plot's axes, at its top left: the axes stay readable.
-        let area = self.main_plot.drawn.frame().map_or(profile, |f| f.intersect(profile));
+        let area = crate::plots::profile_frame(profile).intersect(profile);
         let width = (area.width() - 2.0 * margin).min(size::NOTICE_MAX_WIDTH) - 2.0 * (pad + 1.0);
-        if width < 120.0 {
+        if width < size::NOTICE_MIN_WIDTH {
             return None;
         }
         let at = area.min + egui::vec2(margin, margin);

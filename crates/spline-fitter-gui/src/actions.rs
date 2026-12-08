@@ -10,7 +10,7 @@ use web_time::Instant;
 use spline_fitter::analysis::default_tolerance_and_source;
 use spline_fitter::bspline_varpro::airfoil::{resample, trailing_edge_segment, Naca4};
 use spline_fitter::bspline_varpro::export::{self, merge_curves, Units};
-use spline_fitter::formatting::file_stem;
+use spline_fitter::formatting::{file_stem, format_count, format_count_with};
 use spline_fitter::geometry::{AirfoilData, Outline, Split};
 use spline_fitter::io::{airfoil_data_text, decode, parse_airfoil_text, spline_data_text, ParsedAirfoil, SplineFile};
 use spline_fitter::project::v3::{self, Opened, ProjectWriter};
@@ -171,10 +171,21 @@ enum ProjectSource {
     },
 }
 
-/// What a finished save says: the browser downloads the file.
 /// A file name as messages say it: "library.asfproj".
 pub(crate) fn file_name(path: &Path) -> String {
     path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned())
+}
+
+/// An airfoil's points as messages say them: "161 points in 2 sections of
+/// 81", "160 points in 2 sections of 81 and 80", "61 points".
+pub(crate) fn points_words(a: &AirfoilData) -> String {
+    let points = format_count(a.coordinates.len(), "point");
+    let sizes: Vec<String> = a.sections.iter().map(|s| format_count_with(s.len(), "", "").trim_end().to_string()).collect();
+    match &sizes[..] {
+        [] | [_] => points,
+        [first, rest @ ..] if rest.iter().all(|s| s == first) => format!("{points} in {} sections of {first}", sizes.len()),
+        [most @ .., last] => format!("{points} in {} sections of {} and {last}", sizes.len(), most.join(", ")),
+    }
 }
 
 /// What a file of another type says: "Cannot open .x files. Open an
@@ -192,6 +203,7 @@ pub(crate) fn could_not_save(path: &Path, error: &str) -> String {
     format!("Could not save {}: {}. The file on disk is unchanged.", file_name(path), lower_first(why))
 }
 
+/// What a finished save says: the browser downloads the file.
 const SAVED: &str = if cfg!(target_arch = "wasm32") { "Downloaded" } else { "Saved" };
 
 fn extension(path: &Path) -> String {
@@ -370,8 +382,10 @@ impl App {
             self.show_run(&run);
         }
         if let Some(a) = &self.airfoil {
-            let status =
-                format!("{verb}: {} ({} points, {} sections: {})", a.display_name(), a.coordinates.len(), a.num_sections(), a.section_sizes());
+            // "Loaded e387: ...", "Pasted t with 1 of 2 corrections: ...".
+            let (action, how) = verb.split_once(' ').unwrap_or((verb, ""));
+            let how = if how.is_empty() { String::new() } else { format!(" {how}") };
+            let status = format!("{action} {}{how}: {}", a.display_name(), points_words(a));
             self.set_status(status);
         }
         true
@@ -411,7 +425,7 @@ impl App {
     /// (the one that takes the place of a removed airfoil, a restored one).
     pub fn switch_airfoil(&mut self, key: AirfoilKey) {
         if self.fitting() {
-            return self.set_status("Cancel the running fit to show another airfoil");
+            return self.set_status("Cancel the fit first (Esc) to show another airfoil");
         }
         if !self.show_airfoil(key) {
             return;
@@ -598,7 +612,7 @@ impl App {
         };
         match self.save_text_as("Save fitted airfoil", &default, ("Airfoil data", &["dat"]), make) {
             None => self.set_status("Save cancelled"),
-            Some(Ok(Some(path))) => self.set_status(format!("{SAVED}: {}", path.display())),
+            Some(Ok(Some(path))) => self.set_status(format!("{SAVED} {}", path.display())),
             Some(Ok(None)) => {}
             Some(Err(e)) => self.fail(format!("Could not save the file: {}", lower_first(&e.0))),
         }
@@ -632,7 +646,7 @@ impl App {
         let make = |_: &Path| spline_data_text(&spline, Some(12));
         match self.save_text_as("Save spline control points", &default, ("Spline data", &["spline.dat", "dat"]), make) {
             None => self.set_status("Save cancelled"),
-            Some(Ok(Some(path))) => self.set_status(format!("{SAVED}: {}", path.display())),
+            Some(Ok(Some(path))) => self.set_status(format!("{SAVED} {}", path.display())),
             Some(Ok(None)) => {}
             Some(Err(e)) => self.fail(format!("Could not save the file: {}", lower_first(&e.0))),
         }
@@ -670,7 +684,7 @@ impl App {
         };
         match self.save_text_as("Export CAD", &default, (label, &[suffix.trim_start_matches('.')]), make) {
             None => self.set_status("Export cancelled"),
-            Some(Ok(Some(path))) => self.set_status(format!("Exported: {}", path.display())),
+            Some(Ok(Some(path))) => self.set_status(format!("Exported {}", path.display())),
             Some(Ok(None)) => {}
             Some(Err(e)) => self.fail(format!("Could not export the curve: {}", lower_first(&e.0))),
         }
@@ -855,18 +869,22 @@ impl App {
         if let Some(last) = &last {
             self.apply_run_settings(last);
         }
-        let mut status = if run_count > 0 {
-            let airfoils = if airfoil_count == 1 { String::new() } else { format!("{airfoil_count} airfoils and ") };
-            let showing = first.as_ref().map_or(String::new(), |(_, run)| format!(", showing {}", run.optimization_config.optimizer.display_name()));
-            format!("Loaded project with {airfoils}{run_count} run{}{showing}", plural(run_count))
-        } else {
-            format!("Loaded project: {}", path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())
-        };
-        // What the import of an older file changed on the way, also on the
-        // console, where a status line too long for the window is whole.
+        // What the import of an older file changed on the way: each a line
+        // of the message log (and of the console); the status line says
+        // that they are there, after what was opened.
         for warning in &warnings {
             eprintln!("{warning}");
-            status += &format!(" | {warning}");
+            self.messages.add(warning, crate::messages::Kind::Ordinary);
+        }
+        let mut status = format!(
+            "Opened {} with {} and {}",
+            file_name(path),
+            format_count(airfoil_count, "airfoil"),
+            format_count(run_count, "run")
+        );
+        if !warnings.is_empty() {
+            let notes = if warnings.len() == 1 { "the change" } else { "the changes" };
+            status += &format!(". The message log lists {notes} its import made.");
         }
         self.set_status(status);
         self.explorer.forget_points();
@@ -1062,7 +1080,7 @@ impl App {
                 if self.projects.stamp == stamp {
                     self.projects.modified = false;
                 }
-                self.set_status(format!("{SAVED}: {}", path.display()));
+                self.set_status(format!("{SAVED} {}", path.display()));
                 if let Some(then) = then.filter(|_| !self.projects.modified) {
                     then(self);
                 }

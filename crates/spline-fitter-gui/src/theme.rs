@@ -464,8 +464,24 @@ pub mod size {
     pub const MESSAGE_LOG: [f32; 2] = [520.0, 320.0];
     /// A notice's alert bar, at its left.
     pub const NOTICE_BAR: f32 = 3.0;
-    /// A notice floating over the profile is at most this wide.
+    /// A notice floating over the profile is at most this wide, and does
+    /// not float where it would leave its text less than the least width.
     pub const NOTICE_MAX_WIDTH: f32 = 520.0;
+    pub const NOTICE_MIN_WIDTH: f32 = 120.0;
+    /// A menu bar title: its text this far in from each side and from the
+    /// top.
+    pub const MENU_TITLE_PAD: [f32; 2] = [10.0, 4.0];
+    /// A menu (Logbook 8.8): 4 above and below its items; an item's text
+    /// after a check column of 16 that stands 6 in, the shortcuts at one
+    /// right edge 12 in from the menu's and at least 32 from the longest
+    /// text; a separator is a 1-point rule with 4 above and below.
+    pub const MENU_MARGIN: i8 = 4;
+    pub const MENU_PAD_LEFT: f32 = 6.0;
+    pub const MENU_CHECK_COLUMN: f32 = 16.0;
+    pub const MENU_TEXT_X: f32 = MENU_PAD_LEFT + MENU_CHECK_COLUMN + 2.0;
+    pub const MENU_PAD_RIGHT: f32 = 12.0;
+    pub const MENU_SHORTCUT_GAP: f32 = 32.0;
+    pub const MENU_SEPARATOR: f32 = 2.0 * MENU_MARGIN as f32 + 1.0;
     /// Values a column popup lists before it scrolls.
     pub const POPUP_VALUES: usize = 10;
     /// The runs chart's dots: up to `DENSE_RUNS` runs large with a halo,

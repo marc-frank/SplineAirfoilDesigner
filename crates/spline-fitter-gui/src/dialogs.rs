@@ -142,7 +142,8 @@ impl ReadReport {
         let (made, all) = (self.accept.iter().filter(|a| **a).count(), self.accept.len());
         match made {
             0 => format!("{} as read", self.verb),
-            m if m == all => format!("{} corrected", self.verb),
+            1 if all == 1 => format!("{} with its correction", self.verb),
+            m if m == all => format!("{} with all {all} corrections", self.verb),
             m => format!("{} with {m} of {all} corrections", self.verb),
         }
     }

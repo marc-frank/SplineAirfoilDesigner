@@ -119,6 +119,9 @@ pub struct App {
     open_submenu: Option<egui::Id>,
     /// Ctrl+Enter was pressed: fit once the sidebar has taken its fields.
     pub(crate) fit_requested: bool,
+    /// Ctrl+S (false) or Ctrl+Shift+S (true) was pressed: save once a field
+    /// being typed in has taken its text.
+    save_requested: Option<bool>,
     /// The rules' adjustments of the latest edit of the settings: the row's
     /// key and its note ("Raised to 5 for G3"), until the next edit.
     pub adjusted: Vec<(&'static str, String)>,
@@ -209,7 +212,7 @@ impl App {
             settings_rows: Vec::new(),
             airfoil: None,
             fit: None,
-            status: "Ready".into(),
+            status: String::new(),
             status_kind: crate::messages::Kind::Ordinary,
             messages: Default::default(),
             running: None,
@@ -236,6 +239,7 @@ impl App {
             sheet_folded,
             open_submenu: None,
             fit_requested: false,
+            save_requested: None,
             adjusted: Vec::new(),
             discard_confirmed: false,
             file_slice: crate::actions::FILE_SLICE,
@@ -406,9 +410,11 @@ impl App {
     /// The end of a job whose failures the message log already lists, one
     /// line each: an error, the chime, but not counted again.
     pub fn fail_after_logged(&mut self, text: impl Into<String>) {
-        let unseen = self.messages.unseen_errors;
-        self.fail(text);
-        self.messages.unseen_errors = unseen;
+        let text = text.into();
+        self.messages.add_seen(&text, crate::messages::Kind::Error, true);
+        self.status = text;
+        self.status_kind = crate::messages::Kind::Error;
+        crate::chime::error();
     }
 
     fn say(&mut self, text: String, kind: crate::messages::Kind) {
@@ -476,7 +482,8 @@ impl App {
     }
 
     /// The rules' adjustments of the latest edit: each under the field it
-    /// changed until the next edit, and in the message log.
+    /// changed until the next edit, and announced on the status line (the
+    /// field can be scrolled out of view), which the message log keeps.
     fn note_adjustments(&mut self, notes: Vec<(&'static str, String)>) {
         for (key, note) in &notes {
             let field = match *key {
@@ -486,7 +493,7 @@ impl App {
                 "sections" => "Sections",
                 _ => "Continuity",
             };
-            self.messages.add(&format!("{field}: {}", crate::messages::lower_first(note)), crate::messages::Kind::Ordinary);
+            self.set_status(format!("{field}: {}", crate::messages::lower_first(note)));
         }
         self.adjusted = notes;
     }
@@ -611,6 +618,12 @@ impl App {
         ctx.memory(|m| m.focused()).is_some_and(|id| !own(id))
     }
 
+    /// Whether a menu or a popover is open (as last drawn): Esc is its, to
+    /// close it.
+    pub(crate) fn popover_open(&self, ctx: &egui::Context) -> bool {
+        self.messages.open || self.explorer.popup_open() || egui::Popup::is_any_open(ctx)
+    }
+
     fn shortcuts(&mut self, ctx: &egui::Context) {
         let ctrl = |key| KeyboardShortcut::new(Modifiers::COMMAND, key);
         let ctrl_shift = |key| KeyboardShortcut::new(Modifiers::COMMAND | Modifiers::SHIFT, key);
@@ -634,11 +647,23 @@ impl App {
         if pressed(ctrl(Key::O)) {
             self.on_open_airfoil();
         }
-        if pressed(ctrl_shift(Key::S)) && self.projects.file.is_some() {
-            self.on_save_project_as();
-        }
-        if pressed(ctrl(Key::S)) && self.projects.file.is_some() {
-            self.on_save_project();
+        // Ctrl+S and Ctrl+Shift+S save, also from a field being typed in:
+        // the field gives up the focus and its text is committed first, as
+        // for Ctrl+Enter.
+        let save = if pressed(ctrl_shift(Key::S)) {
+            Some(true)
+        } else {
+            pressed(ctrl(Key::S)).then_some(false)
+        };
+        if save.is_some() && self.projects.file.is_some() {
+            if typing {
+                ctx.memory_mut(|m| {
+                    if let Some(id) = m.focused() {
+                        m.surrender_focus(id);
+                    }
+                });
+            }
+            self.save_requested = save;
         }
         if pressed(ctrl(Key::E)) && self.fit.is_some() {
             self.on_export_cad();
@@ -672,7 +697,10 @@ impl App {
             });
             self.fit_requested = true;
         }
-        if self.fitting() && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+        // Esc closes the topmost thing first: an open menu or popover (the
+        // message log, a column's drop-down) takes it; only then does it
+        // cancel the running job.
+        if self.fitting() && !self.popover_open(ctx) && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
             self.on_cancel();
         }
         // Undo and redo reach the settings also from a focused settings
@@ -718,7 +746,7 @@ impl App {
             Incoming::File { name, bytes, path } => self.open_bytes(&name, &bytes, path.as_deref()),
             Incoming::Text(text) => self.paste_text(&text),
             Incoming::Saved { path, project } => {
-                self.set_status(format!("Saved: {}", crate::web::name_of(&path)));
+                self.set_status(format!("Saved {}", crate::web::name_of(&path)));
                 if project {
                     self.project_saved(std::path::PathBuf::from(&path));
                 }
@@ -780,7 +808,7 @@ impl App {
         // Bar items with 10 px beside and 4 px above their text, 4 px apart.
         let bar = egui::style::StyleModifier::new(|style| {
             egui::containers::menu::menu_style(style);
-            style.spacing.button_padding = egui::vec2(10.0, 4.0);
+            style.spacing.button_padding = egui::Vec2::from(size::MENU_TITLE_PAD);
             style.spacing.item_spacing.x = size::CONTROL_GAP;
         });
         let items = menu_items_style(&self.palette);
@@ -872,7 +900,7 @@ impl App {
             ("Ne&w project", browsers_own("Ctrl+Shift+N")),
             ("Open &project...", "Ctrl+Shift+O"),
             ("&Save project", "Ctrl+S"),
-            ("Save project &as...", browsers_own("Ctrl+Shift+S")),
+            ("Save project &as...", "Ctrl+Shift+S"),
             ("&Batch convert...", ""),
             ("E&xit", "Alt+F4"),
         ];
@@ -966,17 +994,18 @@ impl App {
         let fitting = self.fitting();
         let entries = [("&Fit spline", "Ctrl+Enter"), ("&Cancel", "Esc"), ("&Load settings", "Enter"), ("Live &preview", "")];
         let m = MenuLayout::of(ui, &entries).with_submenus();
-        let fit = if fitting { Some("A fit is running") } else { unless(self.airfoil.is_some(), "Open an airfoil to fit it (Ctrl+O)") };
+        let fit = if fitting { Some(BUSY) } else { unless(self.airfoil.is_some(), "Open an airfoil to fit it (Ctrl+O)") };
         if m.item_why(ui, p, entries[0], fit) {
             self.fit_requested = true;
         }
         if m.item_why(ui, p, entries[1], unless(fitting, "No fit is running")) {
             self.on_cancel();
         }
-        let one = (self.projects.selected.len() == 1).then(|| *self.projects.selected.iter().next().unwrap());
-        let load = if fitting { Some(BUSY) } else { unless(one.is_some(), "Select one run in the log first") };
+        // The run Enter in the log loads the settings of.
+        let target = self.settings_row();
+        let load = if fitting { Some(BUSY) } else { unless(target.is_some(), "Select a run in the log first") };
         if m.item_why(ui, p, entries[2], load) {
-            if let Some(row) = one {
+            if let Some(row) = target {
                 self.load_settings(row);
             }
         }
@@ -1082,7 +1111,10 @@ impl App {
             self.set_explorer_visible(!self.explorer_visible);
         }
         self.submenu(ui, p, &m, entries[3].0, None, Self::trace_menu);
-        if m.item(ui, p, entries[4], true, Some(self.report_column)) {
+        // Where the window is too narrow for it, the choice is kept for a
+        // wider window and the sheet's Report tab holds the report.
+        let narrow = unless(self.regions.column_fits, "The window is too narrow for the report column: the Report tab holds the report");
+        if m.item_check(ui, p, entries[4], narrow, Some(self.report_column)) {
             self.set_report_column(!self.report_column);
         }
         if m.item(ui, p, entries[5], true, Some(self.explorer.profiles)) {
@@ -1241,9 +1273,10 @@ pub(crate) fn menu_items_style(p: &Palette) -> egui::style::StyleModifier {
     let (sheet, rule, raised, selected) = (p.sheet, p.rule, p.raised, p.selected);
     egui::style::StyleModifier::new(move |style| {
         egui::containers::menu::menu_style(style);
-        style.spacing.button_padding = egui::vec2(MenuLayout::TEXT_X, 5.0);
+        // An item's text centred in the control height.
+        style.spacing.button_padding = egui::vec2(size::MENU_TEXT_X, (size::CONTROL_HEIGHT - typeface::BASE_LINE) / 2.0);
         style.spacing.item_spacing.y = 0.0;
-        style.spacing.menu_margin = egui::Margin::symmetric(0, 4);
+        style.spacing.menu_margin = egui::Margin::symmetric(0, size::MENU_MARGIN);
         style.visuals.window_fill = sheet;
         style.visuals.window_stroke = egui::Stroke::new(1.0, rule);
         style.visuals.menu_corner_radius = egui::CornerRadius::same(size::MENU_RADIUS);
@@ -1266,12 +1299,12 @@ pub(crate) struct MenuLayout {
 }
 
 impl MenuLayout {
-    const PAD_LEFT: f32 = 6.0;
-    const CHECK_COLUMN: f32 = 16.0;
-    const TEXT_X: f32 = Self::PAD_LEFT + Self::CHECK_COLUMN + 2.0;
-    const PAD_RIGHT: f32 = 12.0;
+    const PAD_LEFT: f32 = size::MENU_PAD_LEFT;
+    const CHECK_COLUMN: f32 = size::MENU_CHECK_COLUMN;
+    const TEXT_X: f32 = size::MENU_TEXT_X;
+    const PAD_RIGHT: f32 = size::MENU_PAD_RIGHT;
     /// The shortcut column stands this far from the longest text at least.
-    const SHORTCUT_GAP: f32 = 32.0;
+    const SHORTCUT_GAP: f32 = size::MENU_SHORTCUT_GAP;
     pub(crate) const ROW: f32 = size::CONTROL_HEIGHT;
 
     pub(crate) fn of(ui: &Ui, entries: &[(&str, &str)]) -> Self {
@@ -1451,7 +1484,7 @@ fn bar_menu<'t>(ui: &mut Ui, title: &'t str, content: impl FnOnce(&mut Ui)) -> (
 
 /// A menu separator: a 1-point rule across the menu, 4 above and below.
 fn menu_separator(ui: &mut Ui) {
-    ui.add(egui::Separator::default().spacing(9.0).grow(0.0));
+    ui.add(egui::Separator::default().spacing(size::MENU_SEPARATOR).grow(0.0));
 }
 
 impl eframe::App for App {
@@ -1525,6 +1558,11 @@ impl eframe::App for App {
         self.save_display();
         if std::mem::take(&mut self.fit_requested) {
             self.on_fit();
+        }
+        match self.save_requested.take() {
+            Some(true) => self.on_save_project_as(),
+            Some(false) => self.on_save_project(),
+            None => {}
         }
         let now = Instant::now();
         let current = self.settings.values();

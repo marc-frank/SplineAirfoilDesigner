@@ -52,6 +52,14 @@ pub struct View {
     /// The plot sits in a page that scrolls (the report's charts): the
     /// wheel scrolls the page, and zooms the plot only with Ctrl (Cmd).
     pub in_page: bool,
+    /// The profile: an automatic range keeps the data below this screen
+    /// height (a notice floating over the frame's top).
+    pub clear_below: Option<f32>,
+    /// The points at the frame's top the last automatic range kept clear.
+    clear_top: f32,
+    /// The user zoomed or panned since the range was last fitted: the view
+    /// is the user's.
+    moved: bool,
 }
 
 impl Default for View {
@@ -68,6 +76,9 @@ impl Default for View {
             left_text: 30.0,
             bottom_text: 18.0,
             in_page: false,
+            clear_below: None,
+            clear_top: 0.0,
+            moved: false,
         }
     }
 }
@@ -76,7 +87,7 @@ impl View {
     /// Back to following its data; the axes keep the room their labels
     /// took (pyqtgraph's axes outlive a cleared plot).
     pub fn reset(&mut self) {
-        *self = View { left_text: self.left_text, bottom_text: self.bottom_text, in_page: self.in_page, ..View::default() };
+        *self = View { left_text: self.left_text, bottom_text: self.bottom_text, in_page: self.in_page, clear_below: self.clear_below, ..View::default() };
     }
 
     /// Shows `bounds` (padded as an automatic range) on the next frame.
@@ -86,6 +97,7 @@ impl View {
             self.home = Some(b);
         }
         self.glide = None;
+        self.moved = false;
     }
 
     /// Whether the view is fitted to its data on the next frame.
@@ -107,6 +119,7 @@ impl View {
     /// view again, and followed as it changes.
     pub fn autoscale(&mut self) {
         self.follow = true;
+        self.moved = false;
         self.glide = None;
         if let Some(b) = self.home {
             self.pending = Some(b);
@@ -293,6 +306,12 @@ fn autoscale_button(ui: &mut Ui, p: &Palette, id: &str, frame: Rect) -> bool {
     response.on_hover_text("Autoscale: show all the data again (or double-click the plot)").clicked()
 }
 
+/// The profile's frame in `outer`: its fixed gutters off (section 7.2).
+pub fn profile_frame(outer: Rect) -> Rect {
+    let [left, right, bottom, top] = size::PROFILE_GUTTER;
+    Rect::from_min_max(outer.min + EVec2::new(left, top), outer.max - EVec2::new(right, bottom))
+}
+
 /// Shows a framed plot and returns its response; `paint` draws the items.
 pub fn show_plot(
     ui: &mut Ui,
@@ -308,8 +327,7 @@ pub fn show_plot(
     ui.painter().rect_filled(outer, radius, p.sheet);
     let item = outer.shrink(FRAME_INSET);
     let frame = if axes.profile {
-        let [left, right, bottom, top] = size::PROFILE_GUTTER;
-        Rect::from_min_max(outer.min + EVec2::new(left, top), outer.max - EVec2::new(right, bottom))
+        profile_frame(outer)
     } else {
         ui.painter().rect_stroke(outer, radius, Stroke::new(1.0, p.rule), egui::StrokeKind::Inside);
         let left = item.left() + AXIS_MARGIN + view.left_text + TICK_OFFSET[0] + LABEL_EXTENT;
@@ -341,23 +359,36 @@ pub fn show_plot(
     // The markers' pixels widen the range first, as in pyqtgraph.
     let pad = axes.marker_pad as f64;
     let profile = axes.profile;
-    let range = |lo: f64, hi: f64, pixels: f32| {
+    // A notice floating over the profile's top: the automatic range keeps
+    // its band clear, in every view the user has not zoomed or panned
+    // (those fit their data again when the band changes); a view the user
+    // moved is theirs, and its autoscale keeps the band clear.
+    let clear_top = if profile { view.clear_below.map_or(0.0, |y| (y - frame.top()).clamp(0.0, frame.height() / 2.0).round()) } else { 0.0 };
+    if (clear_top - view.clear_top).abs() >= 1.0 {
+        view.clear_top = clear_top;
+        if !view.moved && view.home.is_some() {
+            view.autoscale();
+        }
+    }
+    let range = |lo: f64, hi: f64, pixels: f32, above: f32| {
         if profile {
-            // The data with a fixed margin of points round it.
+            // The data with a fixed margin of points round it, and the
+            // band kept clear above it.
             let margin = f64::from(size::AUTOSCALE_MARGIN);
-            let inner = (f64::from(pixels) - 2.0 * margin).max(1.0);
+            let above = f64::from(above);
+            let inner = (f64::from(pixels) - 2.0 * margin - above).max(1.0);
             if hi <= lo {
                 return axes::padded(lo, hi, 0.0);
             }
             let d = (hi - lo) / inner * margin;
-            return (lo - d, hi + d);
+            return (lo - d, hi + d + (hi - lo) / inner * above);
         }
         let px = if hi > lo { (hi - lo) / pixels.max(1.0) as f64 } else { 0.0 };
         axes::padded(lo - pad * px, hi + pad * px, axes::auto_padding(pixels as f64))
     };
     let pending = view.pending.take().map(|b| {
-        let (mut x0, mut x1) = range(b.min()[0], b.max()[0], frame.width());
-        let (mut y0, mut y1) = range(b.min()[1], b.max()[1], frame.height());
+        let (mut x0, mut x1) = range(b.min()[0], b.max()[0], frame.width(), 0.0);
+        let (mut y0, mut y1) = range(b.min()[1], b.max()[1], frame.height(), clear_top);
         // With equal scales the range has the frame's shape. The axis with
         // room to spare is widened to it here; left to the plot, the height
         // is cut to the width about its middle, and what was asked for at
@@ -476,6 +507,7 @@ pub fn show_plot(
     ui.allocate_rect(outer, egui::Sense::hover());
     if user_moved {
         view.follow = false;
+        view.moved = true;
     }
     if response.response.double_clicked() || autoscale_key {
         view.autoscale();
@@ -898,9 +930,9 @@ pub struct WorstPoint {
 pub struct Drawn {
     transform: Option<PlotTransform>,
     /// The data points on screen.
-    data: Vec<Pos2>,
+    pub(crate) data: Vec<Pos2>,
     /// The curve on screen, a polyline a section.
-    curve: Vec<Vec<Pos2>>,
+    pub(crate) curve: Vec<Vec<Pos2>>,
     /// The junction chips: where, their text and tooltip.
     pub chips: Vec<(Rect, String, String)>,
     /// The key's lines and where it stands.
@@ -926,13 +958,6 @@ pub struct Drawn {
     pub id: Option<egui::Id>,
     /// The layers that drew something, back to front.
     pub layers: Vec<&'static str>,
-}
-
-impl Drawn {
-    /// The plot's area inside its axes, as last drawn.
-    pub fn frame(&self) -> Option<Rect> {
-        self.transform.as_ref().map(|t| *t.frame())
-    }
 }
 
 /// The main plot, the profile: the data, the fit and its overlays, drawn
@@ -991,6 +1016,9 @@ pub struct MainPlot {
     generation: u64,
     /// Where the trace's hairline stands: ringed in ink.
     pub probe: Option<Vec2>,
+    /// A notice floating over the frame's top left: the data stays below
+    /// it, and the key out of its way.
+    pub notice: Option<Rect>,
     /// What the last frame drew.
     pub drawn: Drawn,
 }
@@ -1022,6 +1050,7 @@ impl Default for MainPlot {
             tolerance: None,
             tolerance_line: vec![],
             feet: None,
+            notice: None,
             generation: 0,
             probe: None,
             drawn: Drawn::default(),
@@ -1220,6 +1249,8 @@ impl MainPlot {
         let tall = half * frame.map_or(0.3, |f| f64::from(f.height() / f.width()));
         self.view.pending = Some(PlotBounds::from_min_max([at.x - half, at.y - tall], [at.x + half, at.y + tall]));
         self.view.follow = false;
+        // A view asked for: kept as the user's.
+        self.view.moved = true;
         self.view.glide = None;
     }
 
@@ -1285,6 +1316,7 @@ impl MainPlot {
             profile: true,
         };
         let mut view = std::mem::take(&mut self.view);
+        view.clear_below = self.notice.map(|r| r.bottom() + size::CONTROL_GAP);
         let zoomed = !view.follow;
         let mut drawn = Drawn::default();
         let response = show_plot(ui, p, "main_plot", &mut view, &axes, motion_ms, |c| drawn = self.paint(c, p, facts, zoomed));
@@ -1434,8 +1466,8 @@ impl MainPlot {
             drawn.key.push(line);
         }
         if !drawn.key.is_empty() {
-            let avoid = drawn.callout.as_ref().map(|(r, _)| *r);
-            drawn.key_rect = Some(paint_key(&c.painter, p, c.frame(), &drawn.key, &drawn.data, &drawn.curve, avoid, zoomed));
+            let avoid: Vec<Rect> = drawn.callout.as_ref().map(|(r, _)| *r).into_iter().chain(self.notice).collect();
+            drawn.key_rect = Some(paint_key(&c.painter, p, c.frame(), &drawn.key, &drawn.data, &drawn.curve, &avoid, zoomed));
         }
         drawn
     }
@@ -1763,9 +1795,10 @@ fn callout(painter: &egui::Painter, p: &Palette, frame: Rect, target: Pos2, text
 
 /// The key: its lines in Micro pencil on a sheet halo, in the corner of
 /// the frame with the fewest marks under it (the top right first), never
-/// over the callout, nor over the autoscale icon while zoomed.
+/// over the callout or a floating notice, nor over the autoscale icon
+/// while zoomed.
 #[allow(clippy::too_many_arguments)]
-fn paint_key(painter: &egui::Painter, p: &Palette, frame: Rect, lines: &[String], data: &[Pos2], curve: &[Vec<Pos2>], avoid: Option<Rect>, zoomed: bool) -> Rect {
+fn paint_key(painter: &egui::Painter, p: &Palette, frame: Rect, lines: &[String], data: &[Pos2], curve: &[Vec<Pos2>], avoid: &[Rect], zoomed: bool) -> Rect {
     let font = egui::FontId::proportional(typeface::MICRO);
     let galleys: Vec<_> = lines.iter().map(|l| painter.layout_no_wrap(l.clone(), font.clone(), p.pencil)).collect();
     let width = galleys.iter().map(|g| g.size().x).fold(0.0, f32::max);
@@ -1782,7 +1815,7 @@ fn paint_key(painter: &egui::Painter, p: &Palette, frame: Rect, lines: &[String]
     let rect = corners
         .iter()
         .enumerate()
-        .filter(|(i, r)| avoid.is_none_or(|a| !a.intersects(**r)) && !(zoomed && *i == 3))
+        .filter(|(i, r)| avoid.iter().all(|a| !a.intersects(**r)) && !(zoomed && *i == 3))
         .min_by_key(|(i, r)| (marks(r), *i))
         .map_or(corners[0], |(_, r)| *r);
     painter.rect_filled(rect, 0.0, p.sheet);

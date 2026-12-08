@@ -443,9 +443,10 @@ impl App {
         let asked = std::mem::take(&mut self.updates.asked);
         match found {
             Ok(Some(release)) => {
+                let available = format!("{} {} is available", spline_fitter::APP_NAME, release.version);
                 self.updates.latest = Some(release);
                 if asked {
-                    self.set_status("Ready");
+                    self.set_status(available);
                     self.open_update();
                 }
             }
@@ -496,7 +497,7 @@ impl App {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }
             (Ok(()), Kind::Dmg | Kind::Deb) => self.set_status(format!("Opened {shown}")),
-            (Ok(()), Kind::Exe | Kind::AppImage) => self.set_status(format!("Downloaded: {shown}")),
+            (Ok(()), Kind::Exe | Kind::AppImage) => self.set_status(format!("Downloaded {shown}")),
         }
     }
 }

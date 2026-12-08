@@ -60,7 +60,7 @@ fn reference_session() {
     h.run_steps(3);
     {
         let app = h.state();
-        assert_eq!(app.status, "Ready");
+        assert_eq!(app.status, "", "nothing said yet");
         let s = &app.settings;
         assert_eq!(s.optimizer, OptimizerType::VarPro);
         assert!(!s.tolerance_goal && s.auto_tolerance && s.geometric);
@@ -70,7 +70,7 @@ fn reference_session() {
 
     h.state_mut().new_naca_airfoil("2412", 81, true);
     h.run_steps(3);
-    assert_eq!(h.state().status, "Created: naca2412 (161 points, 2 sections: [81, 81])");
+    assert_eq!(h.state().status, "Created naca2412: 161 points in 2 sections of 81");
     assert_eq!(h.state().settings.tolerance, 1e-6);
     shot(&mut h, "2_naca");
 
@@ -206,8 +206,9 @@ fn light_theme_and_dialogs() {
     }
     h.run_steps(3);
     shot(&mut h, "6a_light_settings");
-    // The section count runs the rules only; the next fit splits.
-    assert_eq!(h.state().status, "Created: naca0012 (121 points, 2 sections: [61, 61])");
+    // The section count runs the rules only; the next fit splits. The
+    // status line announces what the rules changed, nothing of a cut.
+    assert_eq!(h.state().status, "Continuity: lowered to G2 for 6 control points");
     assert_eq!(h.state().airfoil.as_ref().unwrap().num_sections(), 2);
     h.state_mut().settings.sections.value.set(2);
     h.run_steps(3);
@@ -2400,7 +2401,11 @@ fn messages_show_in_the_status_line_and_the_message_log() {
         "Not found: Z:/no/such/airfoil.dat. It may have been moved or renamed; open it from its new place (Ctrl+O)."
     );
     assert_eq!(h.state().status_kind, Kind::Error);
-    assert_eq!(h.state().messages.unseen_errors, 1);
+    assert_eq!(h.state().messages.unseen_errors(), 1);
+    // The same error again is one line and one error not seen.
+    h.state_mut().open_path(std::path::Path::new("Z:/no/such/airfoil.dat"));
+    h.run_steps(2);
+    assert_eq!(h.state().messages.unseen_errors(), 1);
     shot(&mut h, "f_failed_status");
     h.state_mut().new_naca_airfoil("2412", 41, true);
     h.run_steps(2);
@@ -2409,7 +2414,7 @@ fn messages_show_in_the_status_line_and_the_message_log() {
     h.get_by_label("Messages").click();
     h.run_steps(2);
     assert!(h.state().messages.open);
-    assert_eq!(h.state().messages.unseen_errors, 0);
+    assert_eq!(h.state().messages.unseen_errors(), 0);
     h.get_by_label_contains("Not found: Z:/no/such/airfoil.dat");
     h.get_by_label_contains("Open an airfoil to fit it");
     h.get_by_label("Errors only").click();
@@ -2420,6 +2425,43 @@ fn messages_show_in_the_status_line_and_the_message_log() {
     h.key_press(egui::Key::Escape);
     h.run_steps(2);
     assert!(!h.state().messages.open, "Esc closes the log");
+    // While a job runs, Esc closes the log first; the next Esc cancels.
+    {
+        let app = h.state_mut();
+        app.settings.tolerance_goal = true;
+        app.settings.auto_tolerance = false;
+        app.settings.tolerance = 1e-9;
+    }
+    h.state_mut().new_naca_airfoil("2412", 81, true);
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    h.step();
+    assert!(h.state().fitting());
+    h.get_by_label("Messages").click();
+    h.step();
+    assert!(h.state().messages.open);
+    h.key_press(egui::Key::Escape);
+    h.step();
+    let still = h.state().running.as_ref().is_some_and(|r| !r.live().cancelled());
+    if !h.state().fitting() {
+        return eprintln!("the fit ended before the Esc");
+    }
+    assert!(!h.state().messages.open && still, "Esc closed the log and left the fit running");
+    // A menu open: Esc closes it, and the fit runs on.
+    key(&mut h, egui::Key::I, egui::Modifiers::ALT);
+    h.step();
+    assert!(egui::Popup::is_any_open(&h.ctx));
+    h.key_press(egui::Key::Escape);
+    h.step();
+    let still = h.state().running.as_ref().is_some_and(|r| !r.live().cancelled());
+    if !h.state().fitting() {
+        return eprintln!("the fit ended before the Esc");
+    }
+    assert!(!egui::Popup::is_any_open(&h.ctx) && still, "Esc closed the menu and left the fit running");
+    h.key_press(egui::Key::Escape);
+    h.step();
+    assert!(h.state().running.as_ref().is_none_or(|r| r.live().cancelled()), "the next Esc cancels the fit");
+    finish(&mut h);
 }
 
 /// The tolerance line comes from the data and the sidebar: it shows as soon
@@ -2507,7 +2549,7 @@ fn file_mistakes_are_reported_before_loading() {
     h.run_steps(3);
     assert!(h.state().dialog.is_none());
     assert_eq!(loaded(&h), Some(11));
-    assert!(h.state().status.starts_with("Pasted corrected: t (11 points"), "{}", h.state().status);
+    assert!(h.state().status.starts_with("Pasted t with all 2 corrections: 11 points"), "{}", h.state().status);
     // One correction unchecked: the stray point stays.
     h.state_mut().paste_text(text);
     h.run_steps(4);
@@ -2519,7 +2561,7 @@ fn file_mistakes_are_reported_before_loading() {
     h.get_by_label("Load").click();
     h.run_steps(3);
     assert_eq!(loaded(&h), Some(12));
-    assert!(h.state().status.starts_with("Pasted with 1 of 2 corrections: t (12 points"), "{}", h.state().status);
+    assert!(h.state().status.starts_with("Pasted t with 1 of 2 corrections: 12 points"), "{}", h.state().status);
     // None checked: the points as read.
     h.state_mut().paste_text(text);
     h.run_steps(4);
@@ -2529,7 +2571,7 @@ fn file_mistakes_are_reported_before_loading() {
     h.get_by_label("Load").click();
     h.run_steps(3);
     assert_eq!(loaded(&h), Some(13));
-    assert!(h.state().status.starts_with("Pasted as read: t (13 points"), "{}", h.state().status);
+    assert!(h.state().status.starts_with("Pasted t as read: 13 points"), "{}", h.state().status);
     // Escape cancels: the airfoil stays as it was.
     h.state_mut().paste_text(text);
     h.run_steps(4);
@@ -2816,7 +2858,7 @@ fn a_project_holds_several_airfoils() {
     again.run_steps(3);
     {
         let app = again.state();
-        assert_eq!(app.status, "Loaded project with 2 airfoils and 4 runs, showing VarPro LM");
+        assert_eq!(app.status, "Opened two.asfproj with 2 airfoils and 4 runs");
         assert_eq!(app.projects.label(), "two.asfproj\n2 airfoils, 4 optimization runs");
         assert_eq!(app.projects.file.as_ref().unwrap().runs_of(ids[1]).count(), 2);
         // The table's first run is selected, as by a click on it: it shows
@@ -2876,8 +2918,6 @@ fn a_project_holds_several_airfoils() {
     assert_eq!(h.state().status, "Removed naca4415 from the project. Edit > Restore deleted runs brings them back.");
 }
 
-/// A batch keeps every fit in the project, each on its own airfoil, beside
-/// the files it writes.
 /// A batch's files that fail land in the message log one line each, in
 /// the file's name; the batch's end counts them and says where they are.
 #[test]
@@ -2908,9 +2948,11 @@ no numbers here
     let errors: Vec<&str> = app.messages.shown(true).map(|m| m.text.as_str()).collect();
     assert_eq!(errors.len(), 2, "{errors:?}");
     assert!(errors[1].starts_with("e912.dat: "), "{errors:?}");
-    assert_eq!(app.messages.unseen_errors, 1, "the failure, not the end that counts it");
+    assert_eq!(app.messages.unseen_errors(), 1, "the failure, not the end that counts it");
 }
 
+/// A batch keeps every fit in the project, each on its own airfoil, beside
+/// the files it writes.
 #[test]
 fn a_batch_adds_its_fits_to_the_project() {
     let dir = tempfile::tempdir().unwrap();
@@ -3081,7 +3123,7 @@ fn a_project_long_to_read_opens_behind_a_progress_bar() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("long.asfproj");
     save_project(h.state().projects.file.as_ref().unwrap(), &path);
-    const LOADED: &str = "Loaded project with 2 airfoils and 1 run, showing VarPro LM";
+    const LOADED: &str = "Opened long.asfproj with 2 airfoils and 1 run";
 
     // Read within the first slice of time: open at once, no dialog.
     let mut at_once = harness();
@@ -3210,7 +3252,7 @@ fn a_project_long_to_write_is_saved_behind_a_progress_bar() {
         assert!(h.state().projects.modified);
         (h, path)
     };
-    let saved = |path: &std::path::Path| format!("Saved: {}", path.display());
+    let saved = |path: &std::path::Path| format!("Saved {}", path.display());
     let in_file = |path: &std::path::Path| read_project(path);
     // The project as its file keeps it: saved, it is of the format written,
     // as read from its file.
@@ -3371,7 +3413,7 @@ fn saving_over_an_older_file_asks_first() {
         h
     };
     let asked = |h: &Harness<'static, App>| matches!(&h.state().dialog, Some(Dialog::Confirm(c)) if c.message == ASKED);
-    let saved = format!("Saved: {}", path.display());
+    let saved = format!("Saved {}", path.display());
     let mut h = opened();
     assert_eq!(h.state().projects.file.as_ref().unwrap().read_version.as_deref(), Some("1.0.0"));
     h.state_mut().on_save_project();
@@ -3453,7 +3495,7 @@ fn a_real_project_opens_and_is_saved_in_the_window() {
         assert!(frames < 10_000, "the reading ends");
     }
     let opened_at = started.elapsed();
-    assert!(h.state().status.starts_with("Loaded project with "), "{}", h.state().status);
+    assert!(h.state().status.starts_with("Opened "), "{}", h.state().status);
     let opened = h.state().projects.file.clone().unwrap();
     let version = opened.read_version.clone().unwrap();
     assert!(version.starts_with("1.") || version.starts_with("2."), "{version}");
@@ -3486,7 +3528,7 @@ fn a_real_project_opens_and_is_saved_in_the_window() {
     }
     let saved_at = started.elapsed();
     assert!(shown, "the progress bar of the saving");
-    assert_eq!(h.state().status, format!("Saved: {}", path.display()));
+    assert_eq!(h.state().status, format!("Saved {}", path.display()));
     assert!(!h.state().projects.modified);
     let kept = h.state().projects.file.clone().unwrap();
     assert_eq!(kept.read_version.as_deref(), Some(spline_fitter::project::v3::FORMAT_VERSION));
@@ -6842,6 +6884,16 @@ fn the_menus_name_their_steps_and_say_why_not() {
     key(&mut h, egui::Key::C, egui::Modifiers::NONE);
     finish(&mut h);
     assert!(!h.state().fitting());
+    // Load settings loads what Enter in the log loads: the shown run's,
+    // with no run selected.
+    h.state_mut().projects.selected.clear();
+    h.run_steps(2);
+    assert!(h.state().projects.shown_run.is_some());
+    key(&mut h, egui::Key::I, egui::Modifiers::ALT);
+    h.run_steps(2);
+    assert!(h.query_all_by_label("Load settings").any(|n| !n.accesskit_node().is_disabled()), "Fit > Load settings is available");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
 }
 
 /// A run that needs the user says so in the report, under the verdict,
@@ -6878,21 +6930,40 @@ fn a_notice_says_what_to_do_next() {
     h.run_steps(3);
     let worst = h.state().fit.as_ref().unwrap().report.as_ref().unwrap().worst_point.unwrap();
     assert_eq!(h.state().explorer.point_selection, Some(((worst, 0), (worst, 2))));
-    // Use ... as the tolerance: one undo step.
+    // Use ... as the tolerance: the shown run's settings with it, as one
+    // undo step, whatever the settings are now.
+    {
+        let s = &mut h.state_mut().settings;
+        s.optimizer = OptimizerType::DirectLsq;
+        s.control_points.value.set(30);
+    }
+    h.run_steps(2);
     h.get_by_label(&use_label).click();
     h.run_steps(3);
-    assert_eq!((h.state().settings.tolerance, h.state().settings.auto_tolerance), (next, false));
+    {
+        let s = &h.state().settings;
+        assert_eq!((s.tolerance, s.auto_tolerance), (next, false));
+        assert!(s.optimizer == OptimizerType::VarPro && s.tolerance_mode(), "the search's settings: a tolerance search again");
+        assert_eq!(s.control_points.value.value, 25, "from the search's start count");
+    }
     assert!(h.state().status.starts_with("The tolerance is "), "{}", h.state().status);
     h.state_mut().undo();
     h.run_steps(2);
     assert_eq!(h.state().settings.tolerance, 1e-9);
-    // The column folded: the notice floats over the profile, at most 520 wide.
+    assert_eq!((h.state().settings.optimizer, h.state().settings.control_points.value.value), (OptimizerType::DirectLsq, 30));
+    h.state_mut().undo();
+    h.run_steps(2);
+    // The column folded: the notice floats over the profile, at most 520
+    // wide, and the airfoil shown whole keeps clear of it (the view Show
+    // the point zoomed to is the user's until autoscale).
+    h.state_mut().main_plot.view.autoscale();
     h.state_mut().set_report_column(false);
     h.run_steps(3);
     let floating = h.state().regions.notice.expect("a floating notice");
     assert!(floating.width() <= crate::theme::size::NOTICE_MAX_WIDTH + 0.5, "{floating:?}");
     let profile = h.state().regions.profile;
     assert!(profile.contains_rect(floating), "over the profile: {floating:?} in {profile:?}");
+    clear_of_the_notice(&h, "1500 x 950");
     // The first notice floats: here the rounding, which the miss follows from.
     assert!(texts[0].starts_with("The tolerance 1e-09 is below the rounding of the file's 6 decimals"), "{texts:?}");
     assert!(h.query_by_label("Use Auto tolerance").is_some());
@@ -6902,6 +6973,18 @@ fn a_notice_says_what_to_do_next() {
     assert!(h.state().settings.auto_tolerance && h.state().settings.tolerance_goal);
     h.state_mut().set_report_column(true);
     h.run_steps(2);
+}
+
+/// The floating notice covers none of the airfoil: its points and curve
+/// are below it, and the plot's key is out of its way.
+fn clear_of_the_notice(h: &Harness<'static, App>, at: &str) {
+    let notice = h.state().regions.notice.unwrap_or_else(|| panic!("a floating notice at {at}"));
+    let drawn = &h.state().main_plot.drawn;
+    let marks: Vec<egui::Pos2> = drawn.data.iter().chain(drawn.curve.iter().flatten()).copied().filter(|q| q.is_finite()).collect();
+    assert!(!marks.is_empty(), "the airfoil is drawn at {at}");
+    let top = marks.iter().map(|q| q.y).fold(f32::INFINITY, f32::min);
+    assert!(top > notice.bottom(), "the airfoil's top {top} is below the notice's bottom {} at {at}", notice.bottom());
+    assert!(drawn.key_rect.is_none_or(|k| !k.intersects(notice)), "the key {:?} clear of the notice {notice:?} at {at}", drawn.key_rect);
 }
 
 /// A fit cancelled before it ended says so, with [Fit again], which fits
@@ -6933,7 +7016,9 @@ fn a_cancelled_fit_offers_to_fit_again() {
         return eprintln!("the fit ended before the cancel");
     }
     assert_eq!(notices.len(), 1, "{:?}", notices.iter().map(|n| &n.text).collect::<Vec<_>>());
-    assert_eq!(notices[0].text, "The fit was cancelled before it ended: fit again to finish it.");
+    assert_eq!(notices[0].text, "Fit again runs these settings from the start.");
+    let what = h.state_mut().report_what().unwrap_or_default();
+    assert!(what.ends_with("was cancelled on this fit."), "{what}");
     shot(&mut h, "n_notice_cancelled");
     h.state_mut().settings.tolerance = 1e-3;
     h.run_steps(2);
@@ -6959,6 +7044,7 @@ fn an_adjustment_is_noted_under_its_field() {
     h.run_steps(3);
     assert_eq!(h.state().settings.continuity, 2);
     assert!(h.query_by_label("Lowered to G2 for degree 2").is_some(), "the note under Continuity");
+    assert_eq!(h.state().status, "Continuity: lowered to G2 for degree 2", "announced, wherever the field is scrolled");
     assert!(h.state().messages.text(false).contains("Continuity: lowered to G2 for degree 2"), "{}", h.state().messages.text(false));
     shot(&mut h, "n_adjustment_note");
     // The next edit takes it away.
@@ -7026,6 +7112,13 @@ fn the_status_line_menus_and_notices_in_their_states() {
             key(&mut h, letter, egui::Modifiers::ALT);
             h.run_steps(2);
             shot(&mut h, &format!("p7_{size}_menu_{name}"));
+            if name == "view" {
+                // Where the window is too narrow for the report column, the
+                // item says so rather than claiming a column not shown.
+                use egui_kittest::kittest::NodeT;
+                let fits = h.state().regions.column_fits;
+                assert_eq!(h.get_by_label("Report column").accesskit_node().is_disabled(), !fits, "at {size}");
+            }
             h.key_press(egui::Key::Escape);
             h.run_steps(2);
         }
@@ -7055,6 +7148,7 @@ fn the_status_line_menus_and_notices_in_their_states() {
         // The report column folded: the notice floats over the profile.
         h.state_mut().set_report_column(false);
         h.run_steps(3);
+        clear_of_the_notice(&h, &size);
         shot(&mut h, &format!("p7_{size}_floating"));
         h.state_mut().set_report_column(true);
         h.run_steps(2);

@@ -1125,7 +1125,14 @@ Python results), and differs on purpose where the behaviour was a defect:
   2e-06, in 6 ms" (Python: "Completed (VarPro LM): 32 evaluations in ... |
   RMS error ... | ..."). The message log (the icon at its right) keeps the
   session's last 200 messages with their times; a batch's or sweep's
-  failures land there one line each instead of flashing by.
+  failures land there one line each instead of flashing by, and so do
+  the changes the import of an older project made (Python joined them to
+  the status with " | "). Nothing is said at the start (Python: "Ready").
+  Results name the action and its object without a colon: "Created
+  naca2412: 161 points in 2 sections of 81" (Python: "Created: NACA 2412
+  (161 points, 2 sections: [81, 81])"), "Opened library.asfproj with 3
+  airfoils and 120 runs" (Python: "Loaded project with ..."), "Saved
+  ..." and "Exported ..." (Python: "Saved: ...").
 - The menus are File, Edit, Fit, Runs, View and Help (the Logbook
   design's section 7.6; Python had File, Edit, View and Help). Undo and
   Redo name the step they take ("Undo control points 25 to 30"), Restore
@@ -1133,23 +1140,31 @@ Python results), and differs on purpose where the behaviour was a defect:
   Fit menu holds Fit spline, Cancel, Load settings and Live preview, the
   Runs menu the log's filter, views and columns. An item that is not
   available says why in its tooltip; the shortcuts stand at one right
-  edge in a column of their own. Save project as has Ctrl+Shift+S.
+  edge in a column of their own. Save project as has Ctrl+Shift+S. View >
+  Scrolling and zooming... has the access key Z (Python gave it S, which
+  View's Sidebar has too).
 - A run that needs the user says so in the report under its verdict,
   with what to do next as buttons (the Logbook design's section 7.3): a
   missed tolerance offers [Show the point] and [Use 1e-05 as the
   tolerance], a tolerance below the data's rounding [Use Auto
   tolerance], a cancelled fit [Fit again]. With the report column folded
-  the notice floats over the profile.
+  the notice floats over the profile, whose automatic range keeps the
+  airfoil below it.
 - Where the settings' rules change a field beyond your edit, a note under
   that field says so until the next edit ("Raised to 5 for G3"), and the
-  message log keeps it. The rules themselves are as the spec gives them.
+  status line announces it. The rules themselves are as the spec gives
+  them.
 - Errors and refusals use the Logbook copy deck: "Not found: ... It may
   have been moved or renamed; open it from its new place (Ctrl+O).",
   "Cannot open .x files. Open an airfoil (.dat) or a project
   (.asfproj).", "No coordinates in e912.dat: the file needs x y pairs,
   one point per line.", "Cannot open library.asfproj: ...", "Could not
   save library.asfproj: .... The file on disk is unchanged.", "Cancel the
-  fit first (Esc) to open a file".
+  fit first (Esc) to open a file", "Could not copy the fit report: ..."
+  (Python: "Copy failed: ..."). A setting the library refuses is said as
+  the settings column says it: "G3 needs degree 3 or more. Raise the
+  degree, or choose G2 or lower." (Python: "G3 continuity requires degree
+  >= 3, got 2").
 - The explorer keeps the column order you drag its headers into between
   sessions (Python started from the default order every time).
 - Each run of a tolerance search keeps the loss history and the time of

@@ -53,14 +53,19 @@ pub struct Message {
     pub kind: Kind,
     /// When it was said, "08:01:12".
     pub time: String,
+    /// Its place in the session's messages, counted from the first.
+    number: u64,
+    /// The log was open when it was said, or has been since.
+    seen: bool,
 }
 
-/// The session's messages, newest first, and the errors not seen yet.
+/// The session's messages, newest first; the errors among them not seen
+/// yet are what the message log icon counts.
 #[derive(Default)]
 pub struct Messages {
     list: VecDeque<Message>,
-    /// Errors said since the log was last open.
-    pub unseen_errors: usize,
+    /// Messages said in the session: the next one's number.
+    said: u64,
     /// The popover is open.
     pub open: bool,
     /// It lists only the errors.
@@ -74,22 +79,52 @@ fn now() -> String {
 
 impl Messages {
     /// Keeps a message. The same message said again moves to now rather
-    /// than filling the log (a key held on a blocked action).
+    /// than filling the log (a key held on a blocked action); not seen
+    /// again until the log is opened.
     pub fn add(&mut self, text: &str, kind: Kind) {
+        self.add_seen(text, kind, self.open);
+    }
+
+    /// Keeps a message already seen: the end of a job that counts the
+    /// failures the log lists, which the icon counts once, as those.
+    pub fn add_seen(&mut self, text: &str, kind: Kind, seen: bool) {
         if text.trim().is_empty() {
             return;
         }
         let time = now();
+        let seen = seen || self.open;
         match self.list.front_mut().filter(|m| m.text == text && m.kind == kind) {
-            Some(same) => same.time = time,
+            Some(same) => {
+                same.time = time;
+                same.seen &= seen;
+            }
             None => {
-                self.list.push_front(Message { text: text.to_string(), kind, time });
+                self.list.push_front(Message { text: text.to_string(), kind, time, number: self.said, seen });
+                self.said += 1;
                 self.list.truncate(KEPT);
             }
         }
-        if kind == Kind::Error && !self.open {
-            self.unseen_errors += 1;
-        }
+    }
+
+    /// The errors in the log not seen yet: the icon's count. An error the
+    /// log no longer keeps is not counted, nor one said again.
+    pub fn unseen_errors(&self) -> usize {
+        self.list.iter().filter(|m| m.kind == Kind::Error && !m.seen).count()
+    }
+
+    /// The number the next message gets: a job notes it at its start, to
+    /// count its failures the log still keeps at its end.
+    pub fn next_number(&self) -> u64 {
+        self.said
+    }
+
+    /// The errors said from message `first` on that the log keeps once one
+    /// more message is said (the job's end, which takes a place).
+    pub fn errors_kept_since(&self, first: u64) -> usize {
+        let since = |m: &&Message| m.number >= first && m.kind == Kind::Error;
+        let kept = self.list.iter().filter(since).count();
+        let dropped = self.list.len() >= KEPT && self.list.back().as_ref().is_some_and(since);
+        kept - usize::from(dropped)
     }
 
     /// The messages, newest first; with `errors_only`, the errors.
@@ -112,7 +147,9 @@ impl Messages {
     pub fn set_open(&mut self, open: bool) {
         self.open = open;
         if open {
-            self.unseen_errors = 0;
+            for m in &mut self.list {
+                m.seen = true;
+            }
         }
     }
 }
@@ -191,7 +228,7 @@ impl App {
     /// seen yet in alert at its right while there are some. A click opens
     /// or closes the log.
     fn message_log_icon(&mut self, ui: &mut Ui, p: &Palette) -> egui::Response {
-        let unseen = self.messages.unseen_errors;
+        let unseen = self.messages.unseen_errors();
         let count = (unseen > 0).then(|| unseen.to_string());
         let font = crate::fonts::bold_id(typeface::BASE);
         let count_width = count.as_ref().map_or(0.0, |c| crate::fonts::layout_width(ui, c, &font) + size::CONTROL_GAP);
@@ -226,16 +263,20 @@ impl App {
     }
 
     /// The message log, a level-1 popover over the status line's right
-    /// end, 520 x 320: "Errors only" and the copy icon, then the messages,
+    /// end, 520 x 320, smaller where the window leaves less above the
+    /// status line: "Errors only" and the copy icon, then the messages,
     /// newest first, each with its time and glyph. Esc or a click outside
     /// closes it.
     fn message_log(&mut self, ctx: &egui::Context, p: &Palette, icon: &egui::Response) {
         if !self.messages.open {
             return;
         }
-        let [w, h] = size::MESSAGE_LOG;
-        let right = (icon.rect.right() + size::CONTROL_GAP).min(ctx.content_rect().right());
-        let position = egui::pos2((right - w).max(ctx.content_rect().left()), icon.rect.top() - size::CONTROL_GAP - h);
+        let content = ctx.content_rect();
+        let bottom = icon.rect.top() - size::CONTROL_GAP;
+        let w = size::MESSAGE_LOG[0].min(content.width());
+        let h = size::MESSAGE_LOG[1].min(bottom - content.top()).max(size::BAR_HEIGHT + 2.0 * size::INSET + 2.0);
+        let right = (icon.rect.right() + size::CONTROL_GAP).min(content.right());
+        let position = egui::pos2((right - w).max(content.left()), (bottom - h).max(content.top()));
         let inner = egui::vec2(w - 2.0 * size::INSET - 2.0, h - 2.0 * size::INSET - 2.0);
         let mut copy = None;
         let area = egui::Area::new(egui::Id::unique("message_log")).order(egui::Order::Foreground).fixed_pos(position).show(ctx, |ui| {
@@ -354,13 +395,44 @@ mod tests {
         assert_eq!(m.len(), KEPT, "nothing said, nothing kept");
         m.add("e912.dat: no coordinates in the file", Kind::Error);
         m.add("Missed", Kind::Problem(Glyph::LampMissed));
-        assert_eq!(m.unseen_errors, 1);
+        assert_eq!(m.unseen_errors(), 1);
         assert_eq!(m.shown(true).count(), 1);
         assert!(m.text(true).ends_with("\terror\te912.dat: no coordinates in the file\n"), "{}", m.text(true));
         m.set_open(true);
-        assert_eq!(m.unseen_errors, 0);
+        assert_eq!(m.unseen_errors(), 0);
         m.add("Another", Kind::Error);
-        assert_eq!(m.unseen_errors, 0, "seen as it comes while the log is open");
+        assert_eq!(m.unseen_errors(), 0, "seen as it comes while the log is open");
+        // Said again with the log closed: one line, one error not seen.
+        m.set_open(false);
+        for _ in 0..3 {
+            m.add("Not found: Z:/gone.dat", Kind::Error);
+        }
+        assert_eq!((m.unseen_errors(), m.shown(true).filter(|e| e.text == "Not found: Z:/gone.dat").count()), (1, 1));
+        m.add("Not found: Z:/gone.dat", Kind::Ordinary);
+        m.set_open(true);
+        m.set_open(false);
+        m.add("Another", Kind::Error);
+        assert_eq!(m.unseen_errors(), 1, "seen, then said again: not seen");
+    }
+
+    /// The icon never counts more errors than the log lists, and a job's
+    /// end says how many of its failures the log still keeps.
+    #[test]
+    fn a_job_counts_the_failures_the_log_keeps() {
+        let mut m = Messages::default();
+        m.add("Fitting 1,600 files", Kind::Ordinary);
+        let first = m.next_number();
+        for k in 0..150 {
+            m.add(&format!("e{k}.dat: no coordinates in the file"), Kind::Error);
+        }
+        assert_eq!(m.errors_kept_since(first), 150, "all kept, with room for the end");
+        for k in 150..300 {
+            m.add(&format!("e{k}.dat: no coordinates in the file"), Kind::Error);
+        }
+        assert_eq!(m.errors_kept_since(first), KEPT - 1, "the end takes a place");
+        m.add_seen("Batch done: 1,300 of 1,600 files, 300 failed", Kind::Error, true);
+        assert_eq!(m.shown(true).filter(|e| e.text.starts_with('e')).count(), KEPT - 1);
+        assert_eq!(m.unseen_errors(), KEPT - 1, "only the errors the log lists");
     }
 
     #[test]
