@@ -51,14 +51,25 @@ pub struct IntSweep {
     pub end: IntField,
     /// Whether the sweep toggle can be turned on.
     pub allowed: bool,
+    /// The end the sweep had when it was last turned off (or a sweep
+    /// ended): turned on again, it sweeps to it. For the session only.
+    pub last_end: Option<usize>,
 }
 
 impl IntSweep {
     pub fn new(value: usize, min: usize, max: usize) -> Self {
-        IntSweep { value: IntField::new(value, min, max), active: false, end: IntField::new((2 * value).min(max), min, max), allowed: true }
+        IntSweep {
+            value: IntField::new(value, min, max),
+            active: false,
+            end: IntField::new((2 * value).min(max), min, max),
+            allowed: true,
+            last_end: None,
+        }
     }
 
-    /// Turns the sweep on (end at twice the value) or off.
+    /// Turns the sweep on or off. On, it sweeps to the end it had when it
+    /// was last turned off (Logbook 7.1, remembered ranges), within the
+    /// end's limits; the first time, to twice the value.
     pub fn toggle(&mut self, on: bool) {
         if on == self.active || (on && !self.allowed) {
             return;
@@ -66,7 +77,9 @@ impl IntSweep {
         self.active = on;
         if on {
             self.end.min = self.value.min;
-            self.end.set((2 * self.value.value).min(self.value.max));
+            self.end.set(self.last_end.unwrap_or((2 * self.value.value).min(self.value.max)));
+        } else {
+            self.last_end = Some(self.end.value);
         }
     }
 
@@ -115,14 +128,19 @@ pub struct FloatSweep {
     pub end: f64,
     pub step: f64,
     pub single_step: f64,
+    /// The end and the step the sweep had when it was last turned off (or
+    /// a sweep ended): turned on again, it takes them. For the session only.
+    pub last_range: Option<(f64, f64)>,
 }
 
 impl FloatSweep {
     pub fn new(value: f64, single_step: f64) -> Self {
-        FloatSweep { value, active: false, end: value, step: single_step, single_step }
+        FloatSweep { value, active: false, end: value, step: single_step, single_step, last_range: None }
     }
 
-    /// Turns the sweep on (from the value, or one step, to ten times it) or off.
+    /// Turns the sweep on or off. On, it takes the end and the step it had
+    /// when it was last turned off (Logbook 7.1, remembered ranges); the
+    /// first time, from the value (or one step) to ten times it by the value.
     pub fn toggle(&mut self, on: bool) {
         if on == self.active {
             return;
@@ -130,8 +148,9 @@ impl FloatSweep {
         self.active = on;
         if on {
             let start = if self.value != 0.0 { self.value } else { self.single_step };
-            self.end = 10.0 * start;
-            self.step = start;
+            (self.end, self.step) = self.last_range.unwrap_or((10.0 * start, start));
+        } else {
+            self.last_range = Some((self.end, self.step));
         }
     }
 
@@ -1177,6 +1196,40 @@ mod tests {
         let v = f.values();
         assert_eq!(v.len(), 10);
         assert_eq!(v[2], 0.003);
+    }
+
+    /// Turning a sweep off and on restores its last range, and a sweep
+    /// that ended keeps its ranges (Logbook 7.1, remembered ranges); the
+    /// first time, a sweep takes its default range.
+    #[test]
+    fn a_sweep_turned_on_again_has_its_last_range() {
+        let mut s = Settings::default();
+        s.control_points.toggle(true);
+        assert_eq!(s.control_points.end.value, 50, "twice the value at first");
+        s.control_points.end.set(40);
+        s.smoothing.toggle(true);
+        assert_eq!((s.smoothing.end, s.smoothing.step), (10.0 * 5e-12, 5e-12));
+        s.smoothing.end = 3e-11;
+        s.smoothing.step = 1e-11;
+        s.control_points.toggle(false);
+        s.smoothing.toggle(false);
+        s.control_points.toggle(true);
+        s.smoothing.toggle(true);
+        assert_eq!(s.control_points.end.value, 40);
+        assert_eq!((s.smoothing.end, s.smoothing.step), (3e-11, 1e-11));
+        // A sweep that ended keeps its ranges for the next.
+        s.degree.toggle(true);
+        s.degree.end.set(7);
+        s.stop_sweeps();
+        assert!(!s.sweeping());
+        s.degree.toggle(true);
+        s.control_points.toggle(true);
+        assert_eq!((s.degree.end.value, s.control_points.end.value), (7, 40));
+        // Within the end's limits as they are now.
+        s.control_points.toggle(false);
+        s.control_points.set_min(45);
+        s.control_points.toggle(true);
+        assert_eq!(s.control_points.end.value, 45);
     }
 
     /// The junction chain sets one junction and keeps an entry for each:

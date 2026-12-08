@@ -762,7 +762,10 @@ Python results), and differs on purpose where the behaviour was a defect:
   Curve, Smoothing and Optimize positions in Solver), and with it its "N
   changed" badge. Every control fills one control column, so all end on
   one right edge; the trailing slot holds only sweep icons, and a swept
-  setting reads "[start] to [end]". A state line under the column's head
+  setting reads "[start] to [end]". A sweep turned off and on again, or
+  after a sweep ended, takes the end (and smoothing's step) it had, for
+  the session; the spec's sweep starts at twice the value, or ten times
+  the start, each time it is turned on. A state line under the column's head
   says how the fields stand to the shown run, or to the tolerance search
   the shown run is a fit of ("Differs from run 9 in degree and
   smoothing", "Same as search 4"; a swept field always differs), and a

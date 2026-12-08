@@ -518,7 +518,9 @@ the window, at 342 and at 420 with every kind of row showing, and
   text the chain cannot show is neither restored nor fitted.
 - **Sweeps**: the sweep icon in the slot; swept, "[start] to [end]"
   fills the control column. In a tolerance search the count's icon dims
-  ("A tolerance search sets the count itself").
+  ("A tolerance search sets the count itself"). Turned off and on again,
+  or after a sweep ended, a sweep takes its last end (and step) back
+  (`IntSweep::last_end`, `FloatSweep::last_range`, for the session).
 - **The Fit area**: rule, 9, the plan line (Micro pencil, at most three
   lines, as wide as the controls), 6, Live preview, 4, Fit spline, 8. It
   takes its content's height on the frame the content changes (the frame
