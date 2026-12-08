@@ -128,6 +128,20 @@ struct Fact {
     head: bool,
 }
 
+/// A junction of the shown fit, as the profile's and the trace's chips
+/// and the report's blocks say it ([`App::junction_facts`]).
+pub(crate) struct JunctionFact {
+    /// Where it is ("at the nose", "at x 0.300, upper side"), or its
+    /// number where the airfoil on screen is cut otherwise.
+    pub at: String,
+    /// The continuity it was fitted with ("G3", "C2"), where the run says.
+    pub fitted: Option<String>,
+    /// Corners joined it with G0.
+    pub corner: bool,
+    /// What the report measured there: its row of the junction table.
+    pub measured: Option<[String; 5]>,
+}
+
 fn fact(label: impl Into<String>, value: impl Into<String>) -> Fact {
     Fact { label: label.into(), value: value.into(), note: None, alert: false, tip: "", head: false }
 }
@@ -411,6 +425,25 @@ impl App {
         let airfoil = self.airfoil.as_ref()?;
         let i = report.worst_point.filter(|&i| i < airfoil.coordinates.len())?;
         Some(place_of(airfoil, &Place::Point(i)))
+    }
+
+    /// Each junction of `fit`, the shown fit, of `run`, the run it is of:
+    /// where it is on the run's own cut, the continuity it was fitted
+    /// with ([`Run::curve_continuity`]), whether Corners joined it and
+    /// what the report measured there.
+    pub(crate) fn junction_facts(&self, fit: &spline_fitter::models::FitResult, run: Option<&Run>) -> Vec<JunctionFact> {
+        let sections = fit.section_control_points.len();
+        let fitted = run.and_then(|r| r.curve_continuity()).unwrap_or_default();
+        let rows = fit.report.as_ref().map(|r| r.junction_rows()).unwrap_or_default();
+        let airfoil = self.airfoil.as_ref().filter(|a| a.num_sections() == sections);
+        (0..sections.saturating_sub(1))
+            .map(|k| JunctionFact {
+                at: self.junction_place(sections, k).unwrap_or_else(|| (k + 1).to_string()),
+                fitted: fitted.get(k).cloned(),
+                corner: airfoil.is_some_and(|a| a.seams.get(k).is_some_and(|s| s.corner)),
+                measured: rows.get(k).cloned(),
+            })
+            .collect()
     }
 
     /// Where junction `k` of the shown fit is ("at the nose", "at x 0.300,
@@ -756,17 +789,15 @@ impl App {
                 fact("Roughness ∫(dκ/ds)² ds", number(f.roughness, ".4g")),
             ];
             c.groups.push(Group { name: "Fairness", summary, facts, chart: Chart::None, lead: None });
-            let junctions = report.junction_rows();
+            let junctions: Vec<JunctionFact> = self.junction_facts(&fit, run).into_iter().filter(|j| j.measured.is_some()).collect();
             if !junctions.is_empty() {
                 let fitted = run.and_then(|r| r.curve_continuity()).unwrap_or_default();
-                let sections = fit.section_counts().len();
                 let mut facts = Vec::new();
-                for (i, j) in junctions.iter().enumerate() {
+                for j in &junctions {
                     // A block a junction: "Junction at the nose, fitted G3".
-                    let at = self.junction_place(sections, i).unwrap_or_else(|| (i + 1).to_string());
-                    let as_fitted = fitted.get(i).map(|f| format!(", fitted {f}")).unwrap_or_default();
-                    facts.push(Fact { head: true, ..fact(format!("Junction {at}{as_fitted}"), "") });
-                    for (label, value) in ["Gap", "Tangent angle", "Δκ", "Δ dκ/ds"].iter().zip(&j[1..]) {
+                    let as_fitted = j.fitted.as_ref().map(|f| format!(", fitted {f}")).unwrap_or_default();
+                    facts.push(Fact { head: true, ..fact(format!("Junction {}{as_fitted}", j.at), "") });
+                    for (label, value) in ["Gap", "Tangent angle", "Δκ", "Δ dκ/ds"].iter().zip(&j.measured.as_ref().unwrap()[1..]) {
                         facts.push(fact(*label, value.clone()));
                     }
                 }

@@ -2981,6 +2981,44 @@ fn a_run_draws_its_junctions_on_its_own_cut() {
     assert!(chips.iter().all(|c| c.2.starts_with("Junction at ")), "{chips:?}");
 }
 
+/// NACA 2412 in two sections fitted G2, its report's Junctions group open.
+fn naca2412_fitted_g2(h: &mut Harness<'static, App>) {
+    h.state_mut().new_naca_airfoil("2412", 61, true);
+    h.run_steps(2);
+    {
+        let s = &mut h.state_mut().settings;
+        s.sections.value.set(2);
+        s.continuity = 2;
+        s.control_points.value.set(10);
+    }
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(h);
+    h.state_mut().store.set_bool("report/open/Junctions", true);
+    h.state_mut().store.set_bool("report/open/Curve", true);
+    h.run_steps(3);
+}
+
+/// A junction's chips on the profile and the trace, and the report's
+/// junction block and Continuity row, say the continuity the run was
+/// fitted with, whatever the settings say since.
+#[test]
+fn the_junctions_say_the_continuity_fitted() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = harness();
+    naca2412_fitted_g2(&mut h);
+    h.state_mut().settings.continuity = 3;
+    h.run_steps(3);
+    let chips: Vec<String> = h.state().main_plot.drawn.chips.iter().map(|c| c.1.clone()).collect();
+    assert_eq!(chips, ["G2"]);
+    assert_eq!(h.state().trace.drawn.junctions.iter().map(|j| j.1.clone()).collect::<Vec<_>>(), chips);
+    let column = h.state().regions.report.unwrap();
+    assert!(h.query_all_by_label("Junction at the nose, fitted G2").any(|n| column.contains(n.rect().center())));
+    // The Curve group's Continuity row, down the column (it scrolls).
+    let rows: Vec<egui::Rect> = h.query_all_by_label("G2").map(|n| n.rect()).filter(|r| column.x_range().contains(r.center().x)).collect();
+    assert!(!rows.is_empty(), "the Curve group's Continuity");
+}
+
 /// A project of three airfoils, two fitted (2412 twice, 0012 once) and
 /// 4415 not, grouped by airfoil.
 fn three_airfoils_grouped() -> (Harness<'static, App>, Vec<spline_fitter::project::AirfoilKey>) {

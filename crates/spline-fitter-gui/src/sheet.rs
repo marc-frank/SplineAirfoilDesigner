@@ -774,7 +774,7 @@ impl App {
             for (k, (label, corner)) in junctions.iter().enumerate() {
                 let text = if *corner { format!("{label}, corner") } else { label.clone() };
                 let at = self.junction_place(junctions.len() + 1, k).unwrap_or_else(|| (k + 1).to_string());
-                facts.junctions.push((text, format!("Junction {at}, fitted {label}")));
+                facts.junctions.push(crate::plots::JunctionChip { text, tip: format!("Junction {at}, fitted {label}") });
             }
             return facts;
         }
@@ -782,23 +782,15 @@ impl App {
             return facts;
         }
         let run = self.reported_run().map(|(_, r)| r);
-        let (Some(fit), Some(airfoil)) = (&self.fit, &self.airfoil) else { return facts };
+        let Some(fit) = &self.fit else { return facts };
         let Some(report) = fit.report.as_ref() else { return facts };
         // The junctions: their fitted continuity, a corner said so.
-        let sections = fit.section_control_points.len();
-        let fitted = run.as_ref().and_then(|r| r.curve_continuity()).unwrap_or_default();
-        let rows = report.junction_rows();
-        let same_cut = airfoil.num_sections() == sections;
-        for k in 0..sections.saturating_sub(1) {
-            let Some(label) = fitted.get(k) else { break };
-            let corner = same_cut && airfoil.seams.get(k).is_some_and(|s| s.corner);
-            let text = if corner { format!("{label}, corner") } else { label.clone() };
-            let at = self.junction_place(sections, k).unwrap_or_else(|| (k + 1).to_string());
-            let measured = rows
-                .get(k)
-                .map(|r| format!(": gap {}, angle {}, Δκ {}, Δ dκ/ds {}", r[1], r[2], r[3], r[4]))
-                .unwrap_or_default();
-            facts.junctions.push((text, format!("Junction {at}, fitted {label}{measured}")));
+        for j in self.junction_facts(fit, run.as_ref()) {
+            let Some(label) = &j.fitted else { break };
+            let text = if j.corner { format!("{label}, corner") } else { label.clone() };
+            let measured = j.measured.map(|r| format!(": gap {}, angle {}, Δκ {}, Δ dκ/ds {}", r[1], r[2], r[3], r[4])).unwrap_or_default();
+            let tip = format!("Junction {}, fitted {label}{measured}", j.at);
+            facts.junctions.push(crate::plots::JunctionChip { text, tip });
         }
         // The worst point: always on a miss, else with the deviation.
         if let Some(i) = report.worst_point.filter(|&i| i < points) {

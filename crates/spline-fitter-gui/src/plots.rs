@@ -975,13 +975,21 @@ pub const CURVE_DENSITY: usize = 1000;
 /// The densities the curve's Density field takes: a chord at the least.
 pub const CURVE_DENSITIES: (usize, usize) = (2, 100_000);
 
+/// A junction's chip, on the profile and the trace alike: its text ("G3",
+/// "G0, corner") and its tooltip.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct JunctionChip {
+    pub text: String,
+    pub tip: String,
+}
+
 /// What the profile shows of the shown run beside its curve, as the app
 /// knows it on this frame.
 #[derive(Debug, Clone, Default)]
 pub struct ProfileFacts {
-    /// Each junction's chip ("G3", "G0, corner") and its tooltip, in
-    /// order; none while fitting or where the run does not say.
-    pub junctions: Vec<(String, String)>,
+    /// Each junction's chip ("G3", "G0, corner"), in order; none where
+    /// the run does not say.
+    pub junctions: Vec<JunctionChip>,
     /// The worst point, where it is shown: always on a miss, else with
     /// the deviation.
     pub worst: Option<WorstPoint>,
@@ -1791,7 +1799,7 @@ impl MainPlot {
             if !c.frame().contains(a) {
                 continue;
             }
-            let Some((text, tooltip)) = facts.junctions.get(k).filter(|(t, _)| !t.is_empty()) else { continue };
+            let Some(JunctionChip { text, tip: tooltip }) = facts.junctions.get(k).filter(|j| !j.text.is_empty()) else { continue };
             let font = egui::FontId::proportional(typeface::MICRO);
             let galley = c.painter.layout_no_wrap(text.clone(), font, p.ink);
             let chip_size = EVec2::new(galley.size().x + 2.0 * size::CONTROL_GAP, size::CHIP_HEIGHT);

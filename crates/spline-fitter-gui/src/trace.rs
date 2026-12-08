@@ -144,8 +144,8 @@ pub struct TraceFacts {
     pub corridor: Corridor,
     /// The data's rounding (the report's "Rounding error of the data").
     pub rounding: Option<f64>,
-    /// Each junction's chip: its text and tooltip, in chain order.
-    pub junctions: Vec<(String, String)>,
+    /// Each junction's chip, in chain order: the profile's.
+    pub junctions: Vec<crate::plots::JunctionChip>,
     /// A popup or a dialog is open: Esc is its, not the pinned hairline's.
     pub popup_open: bool,
 }
@@ -1039,7 +1039,7 @@ impl Trace {
                 }
                 let x = to_x(*s).round() + 0.5;
                 painter.vline(x, top..=bottom, Stroke::new(Line::Thin.width(), p.pencil));
-                let (Some(line), Some((text, tip))) = (chip_line, facts.junctions.get(k)) else { continue };
+                let (Some(line), Some(crate::plots::JunctionChip { text, tip })) = (chip_line, facts.junctions.get(k)) else { continue };
                 let galley = painter.layout_no_wrap(text.clone(), font.clone(), p.ink);
                 let w = galley.size().x + 2.0 * size::CONTROL_GAP;
                 let chip = Rect::from_center_size(Pos2::new(x, line.center().y), EVec2::new(w, size::CHIP_HEIGHT - 1.0));
