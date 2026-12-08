@@ -1475,7 +1475,7 @@ impl App {
                 self.explorer.points_have_keys = false;
             }
         }
-        if self.explorer.points_have_keys && !ui.ctx().egui_wants_keyboard_input() {
+        if self.explorer.points_have_keys && !self.typing(ui.ctx()) {
             // Ctrl+A selects every cell, Ctrl+C copies the selected ones.
             if ui.input_mut(|i| i.consume_shortcut(&egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, Key::A))) {
                 self.explorer.point_selection = table.everything();
@@ -1879,8 +1879,8 @@ impl App {
     /// separated, so they paste into a spreadsheet as cells.
     fn run_keys(&mut self, ui: &Ui) {
         // Delete is the log's while nothing else has the keys (a field
-        // would take it to delete a character).
-        let free = ui.memory(|m| m.focused().is_none_or(|id| id == table_focus()));
+        // would take it to delete a character); the profile's keys leave it.
+        let free = !self.typing(ui.ctx()) || ui.memory(|m| m.has_focus(table_focus()));
         let delete = ui.input(|i| i.key_pressed(egui::Key::Delete));
         if delete && free && !self.projects.selected.is_empty() {
             self.confirm_delete_runs();

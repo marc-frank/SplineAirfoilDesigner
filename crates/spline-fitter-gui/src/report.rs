@@ -446,8 +446,12 @@ impl App {
             };
         }
         if !self.ensure_report_panel() {
+            // With nothing loaded the sheet's invitation is the one action
+            // offered (section 11): the column only says what it is for.
+            let what = "The report of the shown fit appears here: how close it keeps to the points, how fair it is, and its shape.";
+            let next = if self.airfoil.is_some() { " Fit the airfoil (Ctrl+Enter) or pick a run." } else { "" };
             return Content {
-                what: Some("The report of the shown fit appears here: how close it keeps to the points, how fair it is, and its shape. Fit the airfoil (Ctrl+Enter) or pick a run.".into()),
+                what: Some(format!("{what}{next}")),
                 ..Default::default()
             };
         }

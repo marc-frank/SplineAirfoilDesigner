@@ -481,10 +481,19 @@ impl App {
         self.store.set_bool("panels/sidebar", visible);
     }
 
+    /// Whether a widget has the keys for its own use, so the window's keys
+    /// (Delete, undo and redo, paste, the Points table's Ctrl+A and Ctrl+C,
+    /// the recent files' 1 to 5) leave them to it. The profile is not
+    /// typing: it keeps only its own keys (the arrows, + and -, 0), and a
+    /// click that picks a point leaves the window's keys working.
+    pub(crate) fn typing(&self, ctx: &egui::Context) -> bool {
+        ctx.memory(|m| m.focused()).is_some_and(|id| Some(id) != self.main_plot.drawn.id)
+    }
+
     fn shortcuts(&mut self, ctx: &egui::Context) {
         let ctrl = |key| KeyboardShortcut::new(Modifiers::COMMAND, key);
         let ctrl_shift = |key| KeyboardShortcut::new(Modifiers::COMMAND | Modifiers::SHIFT, key);
-        let typing = ctx.egui_wants_keyboard_input();
+        let typing = self.typing(ctx);
         let pressed = |s: KeyboardShortcut| ctx.input_mut(|i| i.consume_shortcut(&s));
         if pressed(ctrl_shift(Key::O)) {
             self.on_open_project();

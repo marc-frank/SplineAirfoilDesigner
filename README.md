@@ -963,10 +963,16 @@ Python results), and differs on purpose where the behaviour was a defect:
   ("G3", "G0, corner") at every junction, its measured jumps in its
   tooltip. The comb is compressed (`r asinh(v / r)`, as the trace will be)
   and at an automatic scale by default, its median tooth 8 points at any
-  zoom; Linear and Fixed (0.05 chord where the quantity is 1) give
-  Python's comb. The deviation is at an automatic scale by default (the
-  tolerance, else the largest deviation, is 14 points at any zoom, and the
-  tolerance line stands that far out); Fixed is Python's ×100. A key in a
+  zoom; Linear and Fixed (0.05 chord for each unit of the quantity) give
+  Python's comb, and Fixed with the compressed law fixes its reference at
+  1, so one value draws one tooth in every run. The deviation is at an
+  automatic scale by default (the tolerance, else the largest deviation,
+  is 14 points at any zoom, and the tolerance line stands that far out);
+  Fixed is Python's ×100. Once a fit is shown, the deviation, the
+  tolerance line, the key and the worst point all judge it against its own
+  tolerance, not the one typed for the next fit; the sidebar's tolerance
+  draws the line only before the first fit and while fitting (Python's
+  line always followed the sidebar). A key in a
   corner of the plot says which scales are in use. The worst point has a
   target; a missed tolerance shows it with its callout ("Max deviation
   1.69e-05, 17 times the tolerance") whatever else is on. The pointer
@@ -974,7 +980,9 @@ Python results), and differs on purpose where the behaviour was a defect:
   selects it in the Points tab; rows selected there are ringed on the
   profile. A cancelled run's curve is long-dashed, as a running fit's is.
   F6 or a click gives the profile the keys: arrows pan, + and - zoom, 0
-  autoscales.
+  autoscales; the window's keys (Delete, undo, paste) keep working. The
+  plot's toggles are disabled while there is no curve to draw on; their
+  arrows still open the settings.
 - The plot toggles (Curve, Control polygon, Knots, Curvature comb,
   Curvature points, Deviation, with their settings: the comb's law and
   scale and the deviation's scale too),

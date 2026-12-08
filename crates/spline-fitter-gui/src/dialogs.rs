@@ -995,6 +995,9 @@ struct SplitToggle<'a> {
     id: &'a str,
     swatch: crate::plots::Swatch,
     show_name: bool,
+    /// Whether there is a curve for it to draw on: without, the toggle is
+    /// disabled, its arrow and settings stay live.
+    live: bool,
 }
 
 /// Whether the settings drop-down of a toggle (`id`) is open.
@@ -1011,14 +1014,14 @@ fn split_toggle(
     on: &mut bool,
     content: impl FnOnce(&mut Ui) -> bool,
 ) -> (bool, bool) {
-    let SplitToggle { text, tooltip: tip, arrow_tooltip: arrow_tip, id, swatch, show_name } = toggle;
+    let SplitToggle { text, tooltip: tip, arrow_tooltip: arrow_tip, id, swatch, show_name, live } = toggle;
     let mut toggled = false;
     let mut changed = false;
     ui.horizontal(|ui| {
         // The toggle and its arrow, a point apart.
         ui.spacing_mut().item_spacing.x = 1.0;
         let left = egui::CornerRadius { nw: size::CONTROL_RADIUS, sw: size::CONTROL_RADIUS, ne: 0, se: 0 };
-        let r = widgets::legend_toggle(ui, p, text, show_name, *on, tip, left, |painter, centre, lit| swatch.paint(painter, p, centre, lit));
+        let r = ui.add_enabled_ui(live, |ui| widgets::legend_toggle(ui, p, text, show_name, *on, tip, left, |painter, centre, look| swatch.paint(painter, p, centre, look))).inner;
         if r.clicked() {
             *on = !*on;
             toggled = true;
@@ -1030,7 +1033,7 @@ fn split_toggle(
         // which would take that place and close it.
         let popup_id = egui::Id::unique(id);
         let mut open = settings_open(ui.ctx(), id);
-        let arrow = widgets::legend_arrow(ui, p, *on, open, arrow_tip, right);
+        let arrow = widgets::legend_arrow(ui, p, *on && live, open, arrow_tip, right);
         if arrow.clicked() {
             open = !open;
         }
@@ -1059,6 +1062,7 @@ pub const DEVIATION_TOGGLE: &str = "Deviation";
 pub fn curve_toggle(app: &mut App, ui: &mut Ui, show_name: bool) {
     use crate::plots::CURVE_DENSITIES;
     let p = app.palette.clone();
+    let live = app.overlays_live();
     let plot = &mut app.main_plot;
     let mut density = plot.curve_density as f64;
     let toggle = SplitToggle {
@@ -1068,6 +1072,7 @@ pub fn curve_toggle(app: &mut App, ui: &mut Ui, show_name: bool) {
         id: "curve_settings",
         swatch: crate::plots::Swatch::Curve,
         show_name,
+        live,
     };
     let (toggled, changed) = split_toggle(ui, &p, toggle, &mut plot.show_curve, |ui| {
         let mut changed = false;
@@ -1119,6 +1124,7 @@ pub const COMB_DENSITIES: (usize, usize) = (5, 2000);
 pub fn comb_toggle(app: &mut App, ui: &mut Ui, show_name: bool) {
     use crate::plots::CombLaw;
     let p = app.palette.clone();
+    let live = app.overlays_live();
     let plot = &mut app.main_plot;
     let mut settings = plot.comb;
     let toggle = SplitToggle {
@@ -1128,6 +1134,7 @@ pub fn comb_toggle(app: &mut App, ui: &mut Ui, show_name: bool) {
         id: "comb_settings",
         swatch: crate::plots::Swatch::Comb,
         show_name,
+        live,
     };
     let (toggled, changed) = split_toggle(ui, &p, toggle, &mut plot.comb_on, |ui| {
         let mut changed = false;
@@ -1145,7 +1152,7 @@ pub fn comb_toggle(app: &mut App, ui: &mut Ui, show_name: bool) {
         form_row(ui, &p, "Scale", true, "", |ui| {
             let scales = [
                 (true, "Auto", "The median tooth is 8 points long at any zoom"),
-                (false, "Fixed", "A tooth is the fixed size below, in chords,\nwhere the quantity is 1"),
+                (false, "Fixed", "A tooth is the size below, in chords, for each unit of the quantity:\none value draws one length in every run.\nCompressed, it grows as its logarithm beyond 1"),
             ];
             changed |= widgets::segmented(ui, &p, &mut settings.auto, &scales, width);
         });
@@ -1155,7 +1162,7 @@ pub fn comb_toggle(app: &mut App, ui: &mut Ui, show_name: bool) {
             let parse = |t: &str| widgets::parse_scientific(t);
             let step = |v: f64, k: i32| v + 0.01 * k as f64;
             let f = widgets::NumberFormat { format: &fmt, parse: &parse, step: &step };
-            let tip = "Length of a tooth, in chords, where the quantity is 1 on the airfoil\nscaled to a unit chord. The comb looks the same at any size of the data.";
+            let tip = "Length of a tooth, in chords, for each unit of the quantity on the\nairfoil scaled to a unit chord (compressed: up to 1, then as its\nlogarithm). The comb looks the same at any size of the data.";
             ui.add_enabled_ui(!settings.auto, |ui| {
                 changed |= widgets::number_field(ui, &p, "comb_height", &mut h, COMB_HEIGHTS, Field::new(width, tip), &f);
             });
@@ -1198,6 +1205,7 @@ pub fn step_1_2_5(v: f64, k: i32) -> f64 {
 /// the reference is 14 points long) or fixed (so many times its size).
 pub fn deviation_toggle(app: &mut App, ui: &mut Ui, show_name: bool) {
     let p = app.palette.clone();
+    let live = app.overlays_live();
     let plot = &mut app.main_plot;
     let mut scale = plot.deviation_scale;
     let mut auto = plot.deviation_auto;
@@ -1208,6 +1216,7 @@ pub fn deviation_toggle(app: &mut App, ui: &mut Ui, show_name: bool) {
         id: "deviation_settings",
         swatch: crate::plots::Swatch::Deviation,
         show_name,
+        live,
     };
     let (toggled, _) = split_toggle(ui, &p, toggle, &mut plot.deviation_on, |ui| {
         let mut changed = false;

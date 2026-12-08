@@ -930,6 +930,32 @@ fn nothing_happens_behind_a_dialog() {
     assert_eq!(app.projects.airfoils().iter().map(|a| a.outline.name.clone()).collect::<Vec<_>>(), ["NACA 4415"]);
     assert_eq!(app.projects.runs().len(), 1);
     assert_eq!(app.projects.airfoil_name(app.projects.runs()[0].airfoil), "naca4415");
+
+    // The empty window's recent files: the key 1 opens none behind a
+    // dialog, though nothing in the dialog has the keys (as after a
+    // click on its background).
+    let mut empty = harness();
+    empty.state_mut().store.set_recent_files(&["Z:/no/such/one.dat".to_string()]);
+    empty.run_steps(3);
+    let theme = Dialog::theme(empty.state());
+    empty.state_mut().dialog = Some(theme);
+    empty.run_steps(3);
+    empty.ctx.memory_mut(|m| {
+        if let Some(id) = m.focused() {
+            m.surrender_focus(id);
+        }
+    });
+    empty.run_steps(1);
+    let status = empty.state().status.clone();
+    key(&mut empty, egui::Key::Num1, egui::Modifiers::NONE);
+    empty.run_steps(2);
+    assert_eq!(empty.state().status, status, "no recent file opens behind the dialog");
+    // Closed, the key opens it.
+    empty.state_mut().dialog = None;
+    empty.run_steps(2);
+    key(&mut empty, egui::Key::Num1, egui::Modifiers::NONE);
+    empty.run_steps(2);
+    assert!(empty.state().status.contains("Z:/no/such/one.dat"), "{}", empty.state().status);
 }
 
 /// The log's top row keeps its parts apart at every window width: the
@@ -2360,6 +2386,8 @@ fn failures_show_in_the_status_bar_in_the_error_colour() {
 /// The tolerance line comes from the data and the sidebar: it shows as soon
 /// as the goal is a tolerance, before any fit, stays put while fitting, and
 /// is the tolerance times the deviation scale out from every data point.
+/// Once a fit is shown it is the shown run's: another goal chosen for the
+/// next fit leaves it, a fit without a tolerance takes it away.
 #[test]
 fn the_tolerance_line_is_drawn_from_the_data() {
     let mut h = harness();
@@ -2396,7 +2424,10 @@ fn the_tolerance_line_is_drawn_from_the_data() {
     assert_eq!(h.state().main_plot.tolerance_line, before, "the fit does not move it");
     h.state_mut().settings.tolerance_goal = false;
     h.run_steps(2);
-    assert!(h.state().main_plot.tolerance_line.is_empty());
+    assert_eq!(h.state().main_plot.tolerance_line, before, "the next fit's goal leaves the shown run's line");
+    h.state_mut().on_fit();
+    finish(&mut h);
+    assert!(h.state().main_plot.tolerance_line.is_empty(), "a fit without a tolerance has none");
 }
 
 /// Mistakes the reader finds in a file are shown before the airfoil loads,
@@ -5183,15 +5214,20 @@ fn the_profile_draws_every_layer() {
 }
 
 /// On a miss the worst point shows with every layer off, in alert, with its
-/// callout: "Max deviation 8.24e-06, 4.1 times the tolerance".
+/// callout: "Max deviation 8.24e-06, 4.1 times the tolerance". Off, the
+/// knots and the curvature points are not drawn, though still measured:
+/// beside the target only what is never a toggle's (the chord, the data,
+/// the junctions, the tolerance line) and what is on (the curve and the
+/// control polygon).
 #[test]
 fn a_miss_shows_its_worst_point() {
     let mut h = every_layer(1500.0, 950.0, false);
     {
         let app = h.state_mut();
         let plot = &mut app.main_plot;
+        // Switched off as a click on their toggles does, the knots and the
+        // extrema left as measured.
         (plot.comb_on, plot.deviation_on, plot.show_knots, plot.show_extrema) = (false, false, false, false);
-        app.settings.tolerance = 1e-6;
         let report = app.fit.as_mut().unwrap().report.as_mut().unwrap();
         report.tolerance = Some(1e-6);
     }
@@ -5201,7 +5237,94 @@ fn a_miss_shows_its_worst_point() {
     assert!(text.starts_with("Max deviation ") && text.ends_with(" times the tolerance"), "{text}");
     assert!(h.state().regions.profile.contains_rect(rect));
     assert!(drawn.key_rect.is_none_or(|k| !k.intersects(rect)), "the key never covers the callout");
+    assert_eq!(drawn.layers, ["chord", "tolerance line", "polygon", "data", "curve", "junctions", "worst point"]);
     shot(&mut h, "p4_miss");
+}
+
+/// The deviation, the tolerance line, the key and the worst point judge
+/// the shown run against one tolerance, its own: the next fit's tolerance
+/// typed in the settings column, or another goal chosen, changes none of
+/// them. A run whose own tolerance its deviation exceeds is a miss in all
+/// of them at once.
+#[test]
+fn the_profile_judges_the_shown_run_by_its_own_tolerance() {
+    let mut h = every_layer(1500.0, 950.0, false);
+    let largest = h.state().fit.as_ref().unwrap().report.as_ref().unwrap().max_deviation;
+    assert!(largest > 1e-5 && largest < 2e-5, "{largest}");
+    let check = |h: &Harness<'static, App>, tolerance: &str, missed: bool, what: &str| {
+        let plot = &h.state().main_plot;
+        let drawn = &plot.drawn;
+        assert_eq!(plot.misses() > 0, missed, "{what}: the whiskers");
+        assert!(drawn.key[1].ends_with(&format!("the phantom line is {tolerance}")), "{what}: {:?}", drawn.key);
+        assert!(drawn.layers.contains(&"tolerance line"), "{what}");
+        assert_eq!(drawn.callout.is_some(), missed, "{what}: the worst point");
+    };
+    // The next fit's tolerance, typed without fitting, below this run's
+    // deviation.
+    h.state_mut().settings.tolerance = 1e-5;
+    h.run_steps(3);
+    check(&h, "2e-05", false, "the next fit's tolerance");
+    // A fixed count for the next fit.
+    h.state_mut().settings.tolerance_goal = false;
+    h.run_steps(3);
+    check(&h, "2e-05", false, "the next fit's goal");
+    // The run's own tolerance below its deviation: a miss everywhere.
+    h.state_mut().fit.as_mut().unwrap().report.as_mut().unwrap().tolerance = Some(1e-5);
+    h.run_steps(3);
+    check(&h, "1e-05", true, "the run's own tolerance");
+}
+
+/// Without a curve the legend's toggles are disabled (nothing to draw on);
+/// their arrows still open the settings. With a fit they work.
+#[test]
+fn the_legend_toggles_wait_for_a_curve() {
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 41, true);
+    h.run_steps(3);
+    let strip = h.state().regions.legend;
+    let knots = rects_of(&h, "Knots").into_iter().find(|r| strip.contains(r.center())).unwrap();
+    click_at(&mut h, knots.center().x, knots.center().y);
+    assert!(!h.state().main_plot.show_knots, "no fit: Knots is disabled");
+    let arrow = rects_of(&h, "Curvature comb settings").into_iter().find(|r| strip.contains(r.center())).unwrap();
+    click_at(&mut h, arrow.center().x, arrow.center().y);
+    assert!(crate::dialogs::settings_open(&h.ctx, "comb_settings"), "the arrow is live");
+    click_at(&mut h, arrow.center().x, arrow.center().y);
+    shot(&mut h, "p4_legend_no_fit");
+    h.state_mut().on_fit();
+    finish(&mut h);
+    click_at(&mut h, knots.center().x, knots.center().y);
+    assert!(h.state().main_plot.show_knots, "with a fit Knots works");
+}
+
+/// A click on the profile (which picks a point there) gives it its keys
+/// without taking the window's: Delete still asks to delete the selected
+/// run, and Ctrl+Z still undoes.
+#[test]
+fn a_click_on_the_profile_leaves_the_window_keys() {
+    use crate::dialogs::Dialog;
+    let mut h = every_layer(1500.0, 950.0, false);
+    let first = h.state().projects.runs()[0].number;
+    h.state_mut().select_run(Row::Run(first));
+    h.run_steps(3);
+    assert_eq!(h.state().projects.selected.len(), 1);
+    let profile = h.state().regions.profile;
+    let id = h.state().main_plot.drawn.id.unwrap();
+    click_at(&mut h, profile.center().x, profile.top() + 30.0);
+    assert!(h.ctx.memory(|m| m.has_focus(id)), "a click gives the profile its keys");
+    key(&mut h, egui::Key::Delete, egui::Modifiers::NONE);
+    h.run_steps(2);
+    assert!(matches!(h.state().dialog, Some(Dialog::Confirm(_))), "Delete after a click on the profile");
+    h.state_mut().dialog = None;
+    h.run_steps(2);
+    h.state_mut().settings.control_points.value.set(30);
+    h.run_steps(2);
+    let current = h.state().settings.values();
+    h.state_mut().history.commit(&current);
+    click_at(&mut h, profile.center().x, profile.top() + 30.0);
+    assert!(h.ctx.memory(|m| m.has_focus(id)));
+    key(&mut h, egui::Key::Z, egui::Modifiers::COMMAND);
+    h.run_steps(2);
+    assert_eq!(h.state().settings.control_points.value.value, 25, "Ctrl+Z after a click on the profile");
 }
 
 /// Within 6 points of a data point the pointer reads it out ("Point 37: x
@@ -5222,6 +5345,9 @@ fn a_point_is_read_and_picked_on_the_profile() {
     h.run_steps(40);
     let hover = h.state().main_plot.drawn.hover.clone().expect("the readout");
     assert!(hover.starts_with("Point 31: x ") && hover.contains(". Deviation ") && hover.ends_with(" the curve"), "{hover}");
+    // On one line, however long.
+    let readout = rects_of(&h, &hover);
+    assert!(!readout.is_empty() && readout.iter().all(|r| r.height() < 2.0 * crate::theme::typeface::BASE_LINE - 1.0), "{readout:?}");
     shot(&mut h, "p4_hover");
     click_at(&mut h, at.x + 2.0, at.y + 1.0);
     h.run_steps(3);
@@ -5317,6 +5443,13 @@ fn the_empty_window_at_the_design_sizes() {
         h.run_steps(3);
         let theme = if dark { "dark" } else { "light" };
         shot(&mut h, &format!("p4_empty_{w}_{theme}"));
+        // One invitation: the report column, where it shows, names no
+        // second action.
+        {
+            use egui_kittest::kittest::Queryable;
+            assert!(h.query_by_label_contains("Ctrl+Enter) or pick a run").is_none(), "at {w}");
+            assert_eq!(h.query_by_label_contains("The report of the shown fit appears here").is_some(), h.state().regions.report.is_some(), "at {w}");
+        }
         // As many as have room, whole: none at 911 x 512, where the sheet
         // is 220 tall.
         let sheet = h.state().regions.profile;
