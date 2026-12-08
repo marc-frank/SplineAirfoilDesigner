@@ -9513,3 +9513,44 @@ fn a_display_choice_is_written_once() {
     h.state_mut().set_log_view(1);
     assert_eq!(h.state().store.writes - before, 1, "the log's view, once");
 }
+
+/// The audits' fixes on the library project, opened from a copy in a
+/// temporary folder, light and dark: the main window showing a run, the
+/// Rows grouped by airfoil, the Chart, the report column with every group
+/// open, Preferences, and the 911 x 512 window.
+/// `SPLINE_FITTER_LIBRARY=<project> SPLINE_FITTER_SHOTS=<folder> cargo test
+/// --release -- --ignored final_shots_with_a_library --nocapture`.
+#[test]
+#[ignore = "reads the project file that SPLINE_FITTER_LIBRARY names"]
+fn final_shots_with_a_library() {
+    let (mut h, _dir) = library_harness();
+    h.state_mut().set_motion(0, 0);
+    for (mode, name) in [(crate::theme::ThemeMode::Light, "light"), (crate::theme::ThemeMode::Dark, "dark")] {
+        h.set_size(egui::vec2(1500.0, 950.0));
+        h.state_mut().set_theme(Some(mode), Some(0));
+        h.state_mut().set_log_view(0);
+        h.state_mut().set_group_by_airfoil(false);
+        h.run_steps(6);
+        shot(&mut h, &format!("final_main_{name}"));
+        h.state_mut().set_group_by_airfoil(true);
+        h.run_steps(6);
+        shot(&mut h, &format!("final_rows_grouped_{name}"));
+        h.state_mut().set_group_by_airfoil(false);
+        h.state_mut().set_log_view(2);
+        h.run_steps(6);
+        shot(&mut h, &format!("final_chart_{name}"));
+        h.state_mut().set_log_view(0);
+        for group in crate::report::GROUPS.iter().map(|(n, _)| *n) {
+            h.state_mut().store.set_bool(&format!("report/open/{group}"), true);
+        }
+        h.run_steps(6);
+        shot(&mut h, &format!("final_report_{name}"));
+        h.state_mut().open_preferences(crate::dialogs::Section::Appearance);
+        h.run_steps(6);
+        shot(&mut h, &format!("final_preferences_{name}"));
+        h.state_mut().preferences = None;
+        h.set_size(egui::vec2(911.0, 512.0));
+        h.run_steps(8);
+        shot(&mut h, &format!("final_911_{name}"));
+    }
+}
