@@ -544,16 +544,18 @@ impl App {
         }
         // F6 gives the profile the keys: arrows pan, + and - zoom, 0
         // autoscales; again, the trace, where it is drawn: Left and Right
-        // step its hairline, 0 to 3 its presets.
-        if let Some(id) = self.main_plot.drawn.id.filter(|_| self.main_plot.has_data()) {
-            if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F6)) {
-                let trace = self.trace.drawn.id.filter(|_| self.trace.drawn.rect.is_some_and(|r| r.height() > 0.0));
-                let next = match trace {
-                    Some(t) if ctx.memory(|m| m.focused()) == Some(id) => t,
-                    _ => id,
-                };
-                ctx.memory_mut(|m| m.request_focus(next));
-            }
+        // step its hairline, 0 to 3 its presets. Each where it is drawn: in
+        // the Trace tab the trace alone.
+        let profile = self.main_plot.drawn.id.filter(|_| self.main_plot.has_data() && self.sheet_tab == crate::sheet::TAB_PROFILE);
+        let trace = self.trace.drawn.id.filter(|_| self.trace.drawn.rect.is_some_and(|r| r.height() > 0.0));
+        let stops: Vec<egui::Id> = profile.into_iter().chain(trace).collect();
+        if !stops.is_empty() && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F6)) {
+            let focused = ctx.memory(|m| m.focused());
+            let next = match stops.iter().position(|id| Some(*id) == focused) {
+                Some(k) if k + 1 < stops.len() => stops[k + 1],
+                _ => stops[0],
+            };
+            ctx.memory_mut(|m| m.request_focus(next));
         }
         // Ctrl+Enter fits, also from a settings field: the field gives up
         // the focus, so its text is committed when the sidebar is drawn,
@@ -568,14 +570,6 @@ impl App {
         }
         if self.fitting() && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
             self.on_cancel();
-        }
-        // Then Esc lets go of the trace's pinned hairline.
-        if self.trace.pinned.is_some()
-            && !egui::Popup::is_any_open(ctx)
-            && !self.modal_open()
-            && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))
-        {
-            self.trace.pinned = None;
         }
         // Undo and redo reach the settings also from a focused settings
         // field (the field keeps its own text undo otherwise).

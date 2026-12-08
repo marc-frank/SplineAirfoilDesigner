@@ -436,8 +436,9 @@ impl App {
                 ..Default::default()
             };
         }
+        // A failed fit made no run to title: its verdict alone.
         if self.fit_failed().is_some() {
-            return Content { title: "Fit".into(), verdict: self.verdict(), ..Default::default() };
+            return Content { verdict: self.verdict(), ..Default::default() };
         }
         if k > 1 {
             return Content {

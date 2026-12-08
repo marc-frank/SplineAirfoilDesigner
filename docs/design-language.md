@@ -167,13 +167,17 @@ so a point beside the curve is a deviation worth seeing.
 A recorder strip under the legend strip, exactly as wide as the profile,
 its plot areas on the profile's gutters (44 and 8), so the two line up.
 Two channels over one station axis that runs in the file's order: from
-the upper trailing edge round the nose to the lower one.
+the upper trailing edge round the nose to the lower one. A trace
+narrower than its gutters (a narrow page in the browser) is not drawn.
 
 - **Stations** are the comb's own measure (`overlays::Stations`): half
   arc length, half turning angle, 0 to 1 over the whole outline, so the
   nose gets about a third of the width. A data point stands at its foot
-  on the curve (`FootPoints::curve` and `parameter`); before a fit, at
-  the same blend along the data (`polyline_stations`).
+  on the curve (`FootPoints::curve` and `parameter`; where two curves
+  are as near, as at a closed trailing edge, the one the chain has
+  reached, so the first point stands at the start and the last at the
+  end); before a fit, at the same blend along the data
+  (`polyline_stations`).
 - **Heights**: each channel (a 16 title line in Micro pencil over its
   plot area) is 64 in a sheet of at least 450, 52 from 370, 48 from 330;
   below, the one last chosen in View > Trace at 48 while the sheet is at
@@ -185,7 +189,10 @@ the upper trailing edge round the nose to the lower one.
 - **Deviation**: zero line in rule; a stem a data point, up outside the
   curve and down inside ("outside" and "inside" in the gutter), pencil 1
   with a 2.5 dot, beyond a largest-deviation tolerance alert 2 with a 4
-  dot and an alert-tint wash over its stations; where stems come closer
+  dot and an alert-tint wash over its stations once the run has ended
+  (while a fit runs a step needs nothing of the user: its stems stay
+  pencil, clipped at the channel's edge, with no wash, as the design's
+  running mockup draws them); where stems come closer
   than 3, a band per pixel column from the lowest to the highest
   (`STEM_CROWD`). The corridor: phantom lines at plus and minus a
   largest-deviation tolerance; dotted at an RMS target with a thin line
@@ -197,10 +204,19 @@ the upper trailing edge round the nose to the lower one.
   the corridor stays where it is and the stems come and go inside it.
   After the fit the worst stem gets its tag ("8.24e-06 at x 0.570", Micro
   ink, alert beyond the tolerance, on a sheet halo with a rule border and
-  a 1-point leader) in the title line.
+  a 1-point leader) in the title line, between the title drawn and the
+  legend: over its stem, or slid as near it as that room allows with the
+  leader slanting down to the tip, so it covers no stem. Only where the
+  title line has no room for it at all does it stand beside the stem at
+  the top of the channel.
 - **Curvature**: the comb's quantity, titled as the comb names it
-  ("Curvature (κ)"), "Compressed scale" at the right: `asinh(v / r)` with
-  the comb's reference r on a unit chord; ticks at 0, ±1, ±10, ±100 and
+  ("Curvature (κ)"), "Compressed scale" at the right. With a curve the
+  title is a dropdown (a chevron after it) of the four quantities:
+  choosing one there changes the comb's too, and the comb's popover
+  changes the trace's. Before a fit the channel shows the data's own
+  curvature, the one quantity there is, and says "Curvature (κ)" whatever
+  the comb's choice. The scale is `asinh(v / r)` with the comb's
+  reference r on a unit chord (the comb's own where the comb is on); ticks at 0, ±1, ±10, ±100 and
   ±1000 kept 14 apart; the range fits the stretch in view. A 1.5 line in
   the section's colour, long-dashed while a fit runs or for a cancelled
   run; the curvature points as on the profile (dots, rings on zero) with
@@ -210,10 +226,11 @@ the upper trailing edge round the nose to the lower one.
   curvature in the trace").
 - **Junctions**: a 1-point pencil line through both channels with the
   junction's chip (as on the profile) in the curvature channel's title
-  line.
+  line; while a fit runs, the continuity it is fitted with.
 - **The axis row**: a rule, 4-point ticks where the outline passes x/c 1,
-  0.8, 0.6, 0.4, 0.2, 0.1, 0.05 and 0.02 on each side and the leading
-  edge (labelled 0, the side name "Nose" under it), labels in Micro
+  0.8, 0.6, 0.4, 0.2, 0.1, 0.05, 0.02, 0.01 and 0.002 on each side and
+  the leading edge (the design's list to 0.02, with the mockup's 0.01 and
+  0.002, so the stretched nose keeps labels when it is zoomed to) (labelled 0, the side name "Nose" under it), labels in Micro
   pencil kept 14 apart, the nose, 1 and 0.4 kept longest and the finest
   dropped first; the end labels stand inside the axis. Under them "Upper
   side", "Nose" (where x/c is below 0.05) and "Lower side", Base pencil,
@@ -221,22 +238,32 @@ the upper trailing edge round the nose to the lower one.
   ink; "Whole outline" at the right end while zoomed. An outline that is
   not two-sided keeps its ticks and drops the names.
 - **The pointer**: an ink hairline through both channels at the nearest
-  data point with its readout ("x 0.300, upper side: deviation +3.1e-07;
-  κ 0.68") on a sheet halo; the profile rings the same point. A click
-  pins it, the next click or Esc lets go. The wheel zooms the stations
+  data point with its readout ("x 0.300, upper side: deviation +3.10e-07;
+  κ 0.68", ".2e" as every readout) on a sheet halo; the profile rings the
+  same point. A click pins it: the hairline, its readout and the ring
+  stay on the pinned point however the pointer moves, until the next
+  click, or Esc while the trace has the keys and no popup is open (a
+  popup's Esc is its own). A trace no longer drawn (hidden, in another
+  tab) lets go. The wheel zooms the stations
   about the pointer with the zooming glide, a drag pans, a double-click
   returns to the whole outline; the profile stays. The context menu's
   "Show this place on the profile" zooms the profile to a tenth of the
-  chord there. F6 a second time gives the trace the keys (a 1-point ink
-  frame): Left and Right step the pinned point, Home and End the first
+  chord there (from the Trace tab, the sheet turns to the profile). F6 a
+  second time gives the trace the keys (in the Trace tab the first time),
+  marked as the profile's are, a 2-point ink line along its top: Left and Right step the pinned point, Home and End the first
   and last, 0 to 3 the whole outline and the three stretches.
 - **States**: no airfoil, not drawn; before a fit "Fit the airfoil to
   measure each point's deviation along the outline." and the data's
-  curvature; while fitting, each step as it comes (the curvature at most
-  ten times a second); cancelled, "Deviation of the last step"; failed,
-  "The fit failed, so there is nothing to measure." in each channel (the
-  profile without a curve, the verdict "Failed" with its cross, until
-  another run shows or a fit starts).
+  curvature; while fitting, each step's deviation as it comes, from its
+  own foot points placed on the stations last measured, while the shape
+  (stations, reference, axis, curvature line) is measured at most ten
+  times a second, so the trace does not slow a Detailed fit; cancelled,
+  "Deviation of the last step"; failed, "The fit failed, so there is
+  nothing to measure." in each channel and a readout of the place alone
+  (the profile without a curve, the verdict "Failed" with its cross, and
+  no run shown: Export and the Save items are dimmed, the state line
+  says "No run shown", the log marks no run; until another run shows or
+  a fit starts).
 
 ---
 

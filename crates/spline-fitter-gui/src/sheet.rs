@@ -278,7 +278,7 @@ impl App {
         }
         // Folded, the title row's tabs choose what the sheet shows.
         if column.is_none() && matches!(self.sheet_tab, TAB_REPORT | TAB_POINTS) {
-            self.main_plot.probe = None;
+            self.trace.hide(&mut self.main_plot);
             self.report_tab_content(ui, below);
             return;
         }
@@ -293,13 +293,18 @@ impl App {
             regions.trace = Some(trace);
             let tolerance = self.profile_tolerance();
             let facts = self.profile_facts(tolerance);
-            self.show_trace(ui, trace, &channels, facts);
+            // The place chosen shows on the profile, so the sheet turns to it.
+            if self.show_trace(ui, trace, &channels, facts) {
+                self.set_sheet_tab(TAB_PROFILE);
+                ui.ctx().request_repaint();
+            }
             return;
         }
         // Nothing loaded: the invitation in place of the profile and its
         // legend strip.
         if self.airfoil.is_none() && !self.main_plot.has_data() {
             regions.profile = below;
+            self.trace.hide(&mut self.main_plot);
             self.invitation(ui, below);
             return;
         }
@@ -327,19 +332,21 @@ impl App {
             regions.trace = Some(trace);
             self.show_trace(ui, trace, &channels, facts);
         } else {
-            self.main_plot.probe = None;
-            self.trace.drawn = Default::default();
+            self.trace.hide(&mut self.main_plot);
         }
     }
 
-    /// The trace in `rect` with `channels`, of the shown run.
-    fn show_trace(&mut self, ui: &mut Ui, rect: Rect, channels: &[(Channel, f32)], profile: ProfileFacts) {
+    /// The trace in `rect` with `channels`, of the shown run; whether
+    /// "Show this place on the profile" was chosen.
+    fn show_trace(&mut self, ui: &mut Ui, rect: Rect, channels: &[(Channel, f32)], profile: ProfileFacts) -> bool {
         let p = self.palette.clone();
-        let facts = self.trace_facts(profile);
+        let mut facts = self.trace_facts(profile);
+        facts.popup_open = egui::Popup::is_any_open(ui.ctx()) || self.modal_open() || self.explorer.popup_open();
         let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(Layout::top_down(Align::Min)));
         inside.set_clip_rect(rect.intersect(ui.clip_rect()));
-        self.trace.show(&mut inside, &p, rect, channels, &mut self.main_plot, &facts, self.zoom_ms);
+        let shown = self.trace.show(&mut inside, &p, rect, channels, &mut self.main_plot, &facts, self.zoom_ms);
         ui.painter().hline(rect.x_range(), rect.top() + 0.5, egui::Stroke::new(1.0, p.rule));
+        shown
     }
 
     /// What the trace shows of the shown run beside its curve: its state,
@@ -650,6 +657,16 @@ impl App {
                     }
                 }
             }
+        }
+        // While a fit runs its junctions are those it is fitted with.
+        if let Some(running) = self.running.as_ref().filter(|_| self.fitting()) {
+            let junctions = running.junctions();
+            for (k, (label, corner)) in junctions.iter().enumerate() {
+                let text = if *corner { format!("{label}, corner") } else { label.clone() };
+                let at = self.junction_place(junctions.len() + 1, k).unwrap_or_else(|| (k + 1).to_string());
+                facts.junctions.push((text, format!("Junction {at}, fitted {label}")));
+            }
+            return facts;
         }
         if self.fitting() || self.fit_failed().is_some() || !self.ensure_report_panel() {
             return facts;

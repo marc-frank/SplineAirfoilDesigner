@@ -146,7 +146,7 @@ pub fn comb_values(curve: &BSpline, t: &[f64], quantity: usize) -> Vec<f64> {
 }
 
 /// The x extent of the curves (1 if zero).
-fn chord_of_curves(curves: &[BSpline]) -> f64 {
+pub fn chord_of_curves(curves: &[BSpline]) -> f64 {
     let xs = curves.iter().flat_map(|c| linspace(0.0, 1.0, 200).into_iter().map(move |u| c.point(u).x));
     let (lo, hi) = xs.fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), x| (l.min(x), h.max(x)));
     let range = hi - lo;

@@ -1162,6 +1162,13 @@ impl MainPlot {
         self.comb_teeth = (self.comb_on && !self.curves.is_empty()).then(|| comb_teeth(&self.curves, self.comb.quantity, self.comb.density));
     }
 
+    /// The chord and the reference of the comb's quantity along the
+    /// curves, where the comb on screen has measured them (the trace
+    /// shares them rather than measuring them again).
+    pub fn comb_reference(&self) -> Option<(f64, f64)> {
+        self.comb_teeth.as_ref().filter(|_| self.comb_on && !self.curves.is_empty()).map(|t| (t.chord, t.reference))
+    }
+
     /// The tolerance to draw from the data, `None` without a tolerance
     /// goal.
     pub fn set_tolerance(&mut self, tolerance: Option<f64>) {

@@ -15,9 +15,11 @@ use web_time::Instant;
 use spline_fitter::formatting::number;
 use spline_fitter::{BSpline, Vec2};
 
-use crate::overlays::{comb_reference, comb_values, data_curvature, orientation, polyline_stations, unit_chord_factor, Stations};
+use crate::overlays::{
+    chord_of_curves, comb_reference, comb_values, data_curvature, orientation, polyline_stations, unit_chord_factor, Stations,
+};
 use crate::plots::MainPlot;
-use crate::theme::{size, typeface, Line, Palette};
+use crate::theme::{size, typeface, Glyph, Line, Palette};
 
 /// The deviation channel's one line before the first fit.
 pub const NOT_FITTED: &str = "Fit the airfoil to measure each point's deviation along the outline.";
@@ -30,6 +32,9 @@ pub const AXIS_TIP: &str =
 pub const DATA_CURVATURE: &str = "Also show each point's own curvature in the trace";
 /// The context menu's entry.
 pub const SHOW_ON_PROFILE: &str = "Show this place on the profile";
+/// The tooltip of the curvature channel's title, which chooses the
+/// quantity.
+pub const QUANTITY_TIP: &str = "The quantity this channel and the curvature comb show";
 /// The way back from a zoomed trace, at the axis row's right end.
 pub const WHOLE_OUTLINE: &str = "Whole outline";
 /// The side names, which are the zoom presets 1 to 3 (0 is the whole
@@ -47,9 +52,9 @@ const NOSE_XC: f64 = 0.05;
 const TICKS: [(f64, usize); 9] = [(0.4, 2), (0.2, 3), (0.6, 4), (0.8, 5), (0.1, 6), (0.05, 7), (0.02, 8), (0.01, 9), (0.002, 10)];
 /// The least stretch of the outline the trace zooms to.
 const LEAST_SPAN: f64 = 1e-4;
-/// The curvature line is measured anew at most this often while a fit
-/// runs (ten times a second).
-const LIVE_CURVATURE_MS: u128 = 100;
+/// The outline's shape, and with it the curvature line, is measured anew
+/// at most this often while a fit runs (ten times a second).
+const LIVE_SHAPE_MS: u128 = 100;
 /// The scale of the curvature channel: ticks at these values of the
 /// quantity, and their negatives.
 const CURVATURE_TICKS: [f64; 4] = [1.0, 10.0, 100.0, 1000.0];
@@ -139,6 +144,8 @@ pub struct TraceFacts {
     pub rounding: Option<f64>,
     /// Each junction's chip: its text and tooltip, in chain order.
     pub junctions: Vec<(String, String)>,
+    /// A popup or a dialog is open: Esc is its, not the pinned hairline's.
+    pub popup_open: bool,
 }
 
 /// What the last frame drew (the tests read it).
@@ -161,6 +168,7 @@ pub struct Drawn {
     pub legend: Vec<String>,
     pub rounding_band: bool,
     pub worst: Option<String>,
+    pub worst_tag: Option<Rect>,
     /// The curvature line's points, whether it is long-dashed, the data's
     /// own curvature dots, the curvature points (extrema, inflections).
     pub curvature_points: usize,
@@ -181,6 +189,10 @@ pub struct Drawn {
     pub readout: Option<String>,
     /// The stretch of the outline in view, 0 to 1.
     pub view: (f64, f64),
+    /// The profile's generation the stems are of, and the curvature
+    /// channel's quantity.
+    pub generation: u64,
+    pub quantity: usize,
 }
 
 /// The station axis of an outline: its ticks, where the leading edge is
@@ -251,12 +263,23 @@ fn axis_of(samples: &[(f64, Vec2)]) -> Axis {
     axis
 }
 
-/// What the trace measures of the profile's data and curves, anew when
-/// they change.
+/// What a measurement is of: the profile's generation, the comb's
+/// quantity, whether the curvature points are shown and whether the
+/// curvature channel is.
+type Key = (u64, usize, bool, bool);
+
+/// What the trace measures of the profile's data and curves. The points
+/// (their stations and deviations) anew with every curve; the shape (the
+/// stations, the curvature's reference, the axis, the curvature points)
+/// too, but while a fit runs at most ten times a second: between, a step's
+/// feet are placed on the stations last measured, so the deviation keeps
+/// the live rate and a step costs no more than its foot points.
 struct Measured {
-    /// The profile's generation, the comb's quantity and whether the
-    /// curvature points are shown.
-    key: (u64, usize, bool),
+    /// What the points are of, and what the shape is of and when it was
+    /// measured.
+    key: Key,
+    shape: Key,
+    shaped: Instant,
     /// Each data point's station (its foot on the curve, or along the
     /// data before a fit), deviation (outward positive; none before a fit)
     /// and x.
@@ -284,23 +307,12 @@ struct Measured {
 }
 
 impl Measured {
-    fn of(plot: &mut MainPlot, key: (u64, usize, bool)) -> Self {
-        let (_, quantity, points_on) = key;
-        let data = plot.data().to_vec();
-        let curves = plot.curves().to_vec();
-        let n = data.len();
-        let x: Vec<f64> = data.iter().map(|q| q.x).collect();
-        let xs = || data.iter().map(|q| q.x).fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), x| (l.min(x), h.max(x)));
-        let data_chord = {
-            let (l, h) = xs();
-            if h > l {
-                h - l
-            } else {
-                1.0
-            }
-        };
-        let mut m = Measured {
+    /// Nothing measured yet, for `key`.
+    fn empty(key: Key, x: Vec<f64>) -> Self {
+        Measured {
             key,
+            shape: key,
+            shaped: Instant::now(),
             station: vec![],
             deviation: vec![],
             x,
@@ -315,51 +327,92 @@ impl Measured {
             junctions: vec![],
             axis: Axis::default(),
             data_only: true,
-        };
-        let feet = plot.feet().cloned();
-        match (curves.is_empty(), feet) {
-            (false, Some(feet)) if feet.curve.len() == n => {
-                let stations = Stations::of_curves(&curves);
-                let sign = orientation(&data);
-                m.station = (0..n).map(|i| stations.station(feet.curve[i], feet.parameter[i])).collect();
-                m.deviation = feet.distance.iter().map(|d| d * sign).collect();
-                let (chord, reference) = comb_reference(&curves, quantity);
-                m.unit = unit_chord_factor(chord, quantity);
-                m.reference = reference;
-                // The axis from the curve, sampled on the stations' grid.
-                let samples: Vec<(f64, Vec2)> = stations
-                    .sections
-                    .iter()
-                    .zip(&curves)
-                    .flat_map(|((t, s), c)| t.iter().zip(s).step_by(4).map(|(u, s)| (*s, c.point(*u))).collect::<Vec<_>>())
-                    .collect();
-                m.axis = axis_of(&samples);
-                m.junctions = stations.junctions();
-                if points_on && quantity == 0 {
-                    use spline_fitter::bspline_varpro::diagnostics::{curvature_extrema, curvature_inflections};
-                    let value = |k: usize, u: f64| comb_values(&curves[k], &[u], 0)[0] * m.unit;
-                    m.extrema = curvature_extrema(&curves).into_iter().map(|(k, u)| (k, stations.station(k, u), value(k, u))).collect();
-                    m.inflections = curvature_inflections(&curves).into_iter().map(|(k, u)| (k, stations.station(k, u))).collect();
-                }
-                m.stations = Some(stations);
-                m.curves = curves;
-                m.data_only = false;
-                m.data_kappa = data_curvature(&data).into_iter().map(|(i, k)| (i, k * chord)).collect();
-            }
-            _ => {
-                m.station = polyline_stations(&data);
-                let samples: Vec<(f64, Vec2)> = m.station.iter().copied().zip(data.iter().copied()).collect();
-                m.axis = axis_of(&samples);
-                m.data_kappa = data_curvature(&data).into_iter().map(|(i, k)| (i, k * data_chord)).collect();
-                let mut sizes: Vec<f64> = m.data_kappa.iter().map(|(_, k)| k.abs()).collect();
-                sizes.sort_by(f64::total_cmp);
-                m.reference = sizes.get(sizes.len() / 2).copied().unwrap_or(1.0);
-            }
         }
-        if !(m.reference.is_finite() && m.reference > 0.0) {
-            m.reference = 1.0;
-        }
+    }
+
+    /// The profile's data and curves measured for `key`. While `live` (a
+    /// fit runs) the shape of `previous` is kept for up to a tenth of a
+    /// second where it is of as many curves and the same choices; the
+    /// points are always placed anew. Whether the shape was measured anew.
+    fn of(plot: &mut MainPlot, key: Key, previous: Option<Measured>, live: bool) -> (Self, bool) {
+        let data = plot.data().to_vec();
+        let n = data.len();
+        let x: Vec<f64> = data.iter().map(|q| q.x).collect();
+        let curves = plot.curves().len();
+        let feet = if curves == 0 { None } else { plot.feet().cloned().filter(|f| f.curve.len() == n) };
+        let Some(feet) = feet else { return (Self::of_data(&data, key, x), true) };
+        let same = |p: &Measured| (p.shape.1, p.shape.2, p.shape.3) == (key.1, key.2, key.3);
+        let kept = previous.filter(|p| {
+            live && !p.data_only && same(p) && p.curves.len() == curves && p.shaped.elapsed().as_millis() < LIVE_SHAPE_MS
+        });
+        let fresh = kept.is_none();
+        let mut m = kept.unwrap_or_else(|| Self::shape_of(plot, key, x.clone()));
+        m.key = key;
+        m.x = x;
+        let stations = m.stations.as_ref().expect("a curve's shape has stations");
+        m.station = (0..n).map(|i| stations.station(feet.curve[i], feet.parameter[i])).collect();
+        let sign = orientation(&data);
+        m.deviation = feet.distance.iter().map(|d| d * sign).collect();
         m.order = (0..n).collect();
+        m.order.sort_by(|a, b| m.station[*a].total_cmp(&m.station[*b]));
+        (m, fresh)
+    }
+
+    /// The shape of the profile's curves: the stations, the axis and the
+    /// junctions; for the curvature channel (where it is shown) the
+    /// reference (the comb's, where the comb has measured it), the data's
+    /// own curvature and the curvature points.
+    fn shape_of(plot: &MainPlot, key: Key, x: Vec<f64>) -> Self {
+        let (_, quantity, points_on, curvature) = key;
+        let data = plot.data();
+        let curves = plot.curves().to_vec();
+        let mut m = Self::empty(key, x);
+        let stations = Stations::of_curves(&curves);
+        let (chord, reference) = match plot.comb_reference() {
+            _ if !curvature => (chord_of_curves(&curves), 1.0),
+            Some(measured) => measured,
+            None => comb_reference(&curves, quantity),
+        };
+        m.unit = unit_chord_factor(chord, quantity);
+        m.reference = if reference.is_finite() && reference > 0.0 { reference } else { 1.0 };
+        // The axis from the curve, sampled on the stations' grid.
+        let samples: Vec<(f64, Vec2)> = stations
+            .sections
+            .iter()
+            .zip(&curves)
+            .flat_map(|((t, s), c)| t.iter().zip(s).step_by(4).map(|(u, s)| (*s, c.point(*u))).collect::<Vec<_>>())
+            .collect();
+        m.axis = axis_of(&samples);
+        m.junctions = stations.junctions();
+        if curvature && points_on && quantity == 0 {
+            use spline_fitter::bspline_varpro::diagnostics::{curvature_extrema, curvature_inflections};
+            let value = |k: usize, u: f64| comb_values(&curves[k], &[u], 0)[0] * m.unit;
+            m.extrema = curvature_extrema(&curves).into_iter().map(|(k, u)| (k, stations.station(k, u), value(k, u))).collect();
+            m.inflections = curvature_inflections(&curves).into_iter().map(|(k, u)| (k, stations.station(k, u))).collect();
+        }
+        if curvature {
+            m.data_kappa = data_curvature(data).into_iter().map(|(i, k)| (i, k * chord)).collect();
+        }
+        m.stations = Some(stations);
+        m.curves = curves;
+        m.data_only = false;
+        m
+    }
+
+    /// The data on its own (before a fit): the stations along it and its
+    /// own curvature on a unit chord, its median the reference.
+    fn of_data(data: &[Vec2], key: Key, x: Vec<f64>) -> Self {
+        let (l, h) = x.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), x| (l.min(*x), h.max(*x)));
+        let chord = if h > l { h - l } else { 1.0 };
+        let mut m = Self::empty(key, x);
+        m.station = polyline_stations(data);
+        let samples: Vec<(f64, Vec2)> = m.station.iter().copied().zip(data.iter().copied()).collect();
+        m.axis = axis_of(&samples);
+        m.data_kappa = data_curvature(data).into_iter().map(|(i, k)| (i, k * chord)).collect();
+        let mut sizes: Vec<f64> = m.data_kappa.iter().map(|(_, k)| k.abs()).collect();
+        sizes.sort_by(f64::total_cmp);
+        m.reference = sizes.get(sizes.len() / 2).copied().filter(|r| r.is_finite() && *r > 0.0).unwrap_or(1.0);
+        m.order = (0..data.len()).collect();
         m.order.sort_by(|a, b| m.station[*a].total_cmp(&m.station[*b]));
         m
     }
@@ -391,10 +444,10 @@ impl Measured {
     }
 }
 
-/// The curvature line as last measured, and for what.
+/// The curvature line as last measured, and for what: the shape's
+/// generation, the quantity, the stretch in view and the width.
 struct Sampled {
     key: (u64, usize, u64, u64, u32),
-    at: Instant,
     line: Vec<(usize, Vec<(f64, f64)>)>,
 }
 
@@ -423,6 +476,8 @@ pub struct Trace {
     menu_at: Option<f64>,
     measured: Option<Measured>,
     sampled: Option<Sampled>,
+    /// How often the outline's shape was measured (the tests read it).
+    pub shapes: usize,
     pub drawn: Drawn,
 }
 
@@ -439,6 +494,7 @@ impl Default for Trace {
             menu_at: None,
             measured: None,
             sampled: None,
+            shapes: 0,
             drawn: Drawn::default(),
         }
     }
@@ -542,36 +598,56 @@ impl Trace {
         order.get(k).copied()
     }
 
+    /// The trace is not drawn (hidden, in another tab, or no room): the
+    /// hairline lets go, the profile's ring goes.
+    pub fn hide(&mut self, plot: &mut MainPlot) {
+        self.drawn = Drawn::default();
+        self.pinned = None;
+        plot.probe = None;
+    }
+
     /// Draws the trace in `rect` with `channels`, reading the profile's
     /// data and curves, and handles the pointer and the keys. The profile
-    /// rings the point the hairline stands at.
+    /// rings the point the hairline stands at. Whether "Show this place on
+    /// the profile" was chosen (the profile then shows it).
     #[allow(clippy::too_many_arguments)]
-    pub fn show(&mut self, ui: &mut Ui, p: &Palette, rect: Rect, channels: &[(Channel, f32)], plot: &mut MainPlot, facts: &TraceFacts, motion_ms: u64) {
+    pub fn show(&mut self, ui: &mut Ui, p: &Palette, rect: Rect, channels: &[(Channel, f32)], plot: &mut MainPlot, facts: &TraceFacts, motion_ms: u64) -> bool {
+        // The plot areas share the profile's gutters; a trace narrower
+        // than them (a narrow page in the browser) is not drawn.
+        let [left, right, _, _] = size::PROFILE_GUTTER;
+        let (x0, x1) = (rect.left() + left, rect.right() - right);
+        if !plot.has_data() || channels.is_empty() || x1 - x0 < 1.0 {
+            ui.painter_at(rect).rect_filled(rect, 0.0, p.sheet);
+            self.hide(plot);
+            return false;
+        }
         let id = egui::Id::unique("trace");
         let mut drawn = Drawn { id: Some(id), rect: Some(rect), ..Drawn::default() };
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 0.0, p.sheet);
-        if !plot.has_data() || channels.is_empty() {
-            self.drawn = drawn;
-            plot.probe = None;
-            return;
-        }
+        let fitting = facts.state == State::Fitting;
         let quantity = plot.comb.quantity.min(SYMBOLS.len() - 1);
-        let key = (plot.generation(), quantity, plot.show_extrema);
-        if self.measured.as_ref().is_none_or(|m| m.key != key) {
-            let fresh = Measured::of(plot, key);
+        let curvature = channels.iter().any(|c| c.0 == Channel::Curvature);
+        let key = (plot.generation(), quantity, plot.show_extrema, curvature);
+        // Measured anew with every curve; a shape kept while a fit runs is
+        // measured anew once its tenth of a second is up.
+        let shape_due = self.measured.as_ref().is_some_and(|m| m.shape != key && m.shaped.elapsed().as_millis() >= LIVE_SHAPE_MS);
+        if self.measured.as_ref().is_none_or(|m| m.key != key) || shape_due {
+            let (fresh, shaped) = Measured::of(plot, key, self.measured.take(), fitting);
+            self.shapes += usize::from(shaped);
             if self.pinned.is_some_and(|i| i >= fresh.station.len()) {
                 self.pinned = None;
             }
             self.measured = Some(fresh);
         }
+        if self.measured.as_ref().is_some_and(|m| m.shape != m.key) {
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(LIVE_SHAPE_MS as u64));
+        }
         if self.step(motion_ms) {
             ui.ctx().request_repaint();
         }
         // The rectangles: each channel's title line and plot area, then the
-        // axis row; the plot areas share the profile's gutters.
-        let [left, right, _, _] = size::PROFILE_GUTTER;
-        let (x0, x1) = (rect.left() + left, rect.right() - right);
+        // axis row.
         let mut y = rect.top();
         for (channel, h) in channels {
             let title = Rect::from_min_max(Pos2::new(rect.left(), y), Pos2::new(rect.right(), y + size::TRACE_TITLE));
@@ -586,13 +662,13 @@ impl Trace {
         // Over the plot areas only: the gutters stay clear of the settings
         // column's resize edge.
         let response = ui.interact(body, id, Sense::click_and_drag());
-        let width = (x1 - x0).max(1.0);
+        let width = x1 - x0;
         let (lo, hi) = self.view;
-        let station_at = |x: f32| lo + f64::from((x - x0) / width) * (hi - lo);
+        let station_at = |x: f32| lo + f64::from((x.clamp(x0, x1) - x0) / width) * (hi - lo);
         if response.hovered() || ui.rect_contains_pointer(axis) {
             let notches = crate::widgets::wheel_notches(ui.ctx());
             if notches != 0.0 {
-                let at = ui.ctx().input(|i| i.pointer.hover_pos()).map_or((lo + hi) / 2.0, |q| station_at(q.x.clamp(x0, x1)));
+                let at = ui.ctx().input(|i| i.pointer.hover_pos()).map_or((lo + hi) / 2.0, |q| station_at(q.x));
                 let factor = (1.02f64.ln() * 15.0 * notches).exp();
                 let (a, b) = self.target();
                 self.go((at - (at - a) / factor, at + (b - at) / factor), motion_ms);
@@ -621,7 +697,7 @@ impl Trace {
             self.pinned = if self.pinned.is_some() { None } else { hovered };
         }
         if response.secondary_clicked() {
-            self.menu_at = response.interact_pointer_pos().map(|q| station_at(q.x.clamp(x0, x1)));
+            self.menu_at = response.interact_pointer_pos().map(|q| station_at(q.x));
         }
         let mut show_on_profile = None;
         response.context_menu(|ui| {
@@ -632,10 +708,13 @@ impl Trace {
                 ui.close();
             }
         });
-        // The keys, while the trace has them (F6).
+        // The keys, while the trace has them (F6). Esc lets go of a pinned
+        // hairline (egui keeps the focus for it then); with nothing
+        // pinned it leaves the trace, as from any widget.
         let mut preset = None;
         if response.has_focus() {
-            let arrows = egui::EventFilter { horizontal_arrows: true, vertical_arrows: false, ..Default::default() };
+            let escape = self.pinned.is_some() && !facts.popup_open;
+            let arrows = egui::EventFilter { horizontal_arrows: true, vertical_arrows: false, escape, ..Default::default() };
             ui.ctx().memory_mut(|m| m.set_focus_lock_filter(id, arrows));
             let key = |k: egui::Key| ui.ctx().input_mut(|i| i.consume_key(egui::Modifiers::NONE, k));
             let from = self.pinned.or(hovered);
@@ -656,42 +735,41 @@ impl Trace {
                     preset = Some(k);
                 }
             }
-            if self.pinned.is_some() && key(egui::Key::Escape) {
+            if self.pinned.is_some() && !facts.popup_open && key(egui::Key::Escape) {
                 self.pinned = None;
             }
-            painter.rect_stroke(rect.shrink(1.0), 0.0, Stroke::new(Line::Thin.width(), p.ink), egui::StrokeKind::Inside);
+            // The trace with the keys: as the profile, a 2-point ink line
+            // along its top edge.
+            painter.rect_filled(Rect::from_min_size(rect.min, EVec2::new(rect.width(), Line::Thick.width())), 0.0, p.ink);
         }
         let measured = self.measured.as_ref().expect("measured above");
-        // The curvature line, measured anew for the stretch in view (at
-        // most ten times a second while a fit runs).
-        let fitting = facts.state == State::Fitting;
-        let line_key = (key.0, quantity, lo.to_bits(), hi.to_bits(), width as u32);
-        let stale = self.sampled.as_ref().is_none_or(|s| s.key != line_key);
-        let throttled = fitting
-            && self.sampled.as_ref().is_some_and(|s| {
-                !s.line.is_empty()
-                    && s.key.1 == quantity
-                    && s.key.2 == line_key.2
-                    && s.key.3 == line_key.3
-                    && s.at.elapsed().as_millis() < LIVE_CURVATURE_MS
-            });
-        if stale && !throttled {
-            self.sampled = Some(Sampled { key: line_key, at: Instant::now(), line: measured.line(quantity, (lo, hi), width) });
-        } else if stale {
-            ui.ctx().request_repaint_after(std::time::Duration::from_millis(LIVE_CURVATURE_MS as u64));
+        // The curvature line, measured anew for the stretch in view and
+        // with the shape (at most ten times a second while a fit runs).
+        let line_key = (measured.shape.0, quantity, lo.to_bits(), hi.to_bits(), width as u32);
+        if !curvature {
+            self.sampled = None;
+        } else if self.sampled.as_ref().is_none_or(|s| s.key != line_key) {
+            self.sampled = Some(Sampled { key: line_key, line: measured.line(quantity, (lo, hi), width) });
         }
         let line = self.sampled.as_ref().map(|s| s.line.as_slice()).unwrap_or_default();
-        let shown = hovered.or(self.pinned);
+        // A pinned hairline stays where it is pinned; else it follows the
+        // pointer.
+        let shown = self.pinned.or(hovered);
         let cancelled = facts.state == State::Cancelled;
         let failed = facts.state == State::Failed;
         let provisional = fitting || cancelled;
+        // Before a fit the data's own curvature is the one quantity there
+        // is to show.
+        let quantity = if measured.data_only { 0 } else { quantity };
+        drawn.quantity = quantity;
+        drawn.generation = key.0;
         let font = FontId::proportional(typeface::MICRO);
         // The title lines and the channels.
         for (channel, title, area) in drawn.channels.clone() {
             let clipped = painter.with_clip_rect(area.expand2(EVec2::new(0.0, 1.0)));
             match channel {
                 Channel::Deviation => {
-                    let text = if cancelled { "Deviation of the last step" } else { "Deviation" };
+                    let text = deviation_title(facts.state);
                     painter.text(Pos2::new(x0, title.center().y), Align2::LEFT_CENTER, text, font.clone(), p.pencil);
                     drawn.titles.push(text.into());
                     if failed {
@@ -706,9 +784,20 @@ impl Trace {
                 }
                 Channel::Curvature => {
                     let text = crate::overlays::QUANTITIES[quantity];
-                    painter.text(Pos2::new(x0, title.center().y), Align2::LEFT_CENTER, text, font.clone(), p.pencil);
+                    let at = painter.text(Pos2::new(x0, title.center().y), Align2::LEFT_CENTER, text, font.clone(), p.pencil);
                     painter.text(Pos2::new(x1, title.center().y), Align2::RIGHT_CENTER, "Compressed scale", font.clone(), p.pencil);
                     drawn.titles.push(text.into());
+                    // With a curve the title chooses the quantity, the
+                    // comb's: changing it here changes both.
+                    if !measured.data_only && !failed {
+                        if let Some(k) = quantity_menu(ui, p, id, title, at, quantity) {
+                            plot.comb.quantity = k;
+                            if plot.comb_on {
+                                plot.refresh_comb();
+                            }
+                            ui.ctx().request_repaint();
+                        }
+                    }
                     if failed {
                         message(&painter, p, area, FAILED, &mut drawn);
                         continue;
@@ -760,15 +849,17 @@ impl Trace {
                 (Some(_), Some(_)) => ", nose",
                 _ => "",
             };
+            // After a failed fit only the place: there is nothing to
+            // measure.
             let mut parts = vec![];
             if let Some(d) = measured.deviation.get(i).filter(|_| !failed) {
                 let sign = if *d > 0.0 { "+" } else { "" };
-                parts.push(format!("deviation {sign}{}", number(*d, ".1e")));
+                parts.push(format!("deviation {sign}{}", number(*d, ".2e")));
             }
-            let value = if measured.data_only {
-                measured.data_kappa.iter().find(|(j, _)| *j == i).map(|(_, k)| *k).filter(|_| quantity == 0)
-            } else if failed {
+            let value = if failed {
                 None
+            } else if measured.data_only {
+                measured.data_kappa.iter().find(|(j, _)| *j == i).map(|(_, k)| *k)
             } else {
                 measured.value_at(measured.station[i], quantity)
             };
@@ -792,15 +883,18 @@ impl Trace {
             self.preset(k, motion_ms);
             ui.ctx().request_repaint();
         }
+        let mut shown_on_profile = false;
         if let Some(s) = show_on_profile {
             let measured = self.measured.as_ref().expect("measured above");
             if let Some(i) = measured.order.iter().copied().min_by(|a, b| (measured.station[*a] - s).abs().total_cmp(&(measured.station[*b] - s).abs())) {
                 plot.show_place(i, 0.1);
+                shown_on_profile = true;
             }
         }
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, "Trace"));
         drawn.view = self.view;
         self.drawn = drawn;
+        shown_on_profile
     }
 
     /// The deviation channel: the rounding band, the wash beyond the
@@ -849,8 +943,11 @@ impl Trace {
                 drawn.rounding_band = true;
             }
         }
-        // The stems in view, in station order, with their x.
-        let beyond = |d: f64| matches!(facts.corridor, Corridor::Max(t) if d.abs() > t);
+        // The stems in view, in station order, with their x. Alert marks a
+        // miss once the run has ended: a step of a running fit needs
+        // nothing of the user, so its stems beyond the corridor stay
+        // pencil, clipped at the edge, with no wash.
+        let beyond = |d: f64| !fitting && matches!(facts.corridor, Corridor::Max(t) if d.abs() > t);
         let (lo, hi) = (area.left() - 1.0, area.right() + 1.0);
         let measured = if m.deviation.len() == m.station.len() { m.order.as_slice() } else { &[] };
         let stems: Vec<(usize, f32, f64)> = measured
@@ -982,14 +1079,16 @@ impl Trace {
         let galley = painter.layout_no_wrap(text.clone(), font.clone(), color);
         let pad = EVec2::new(size::CONTROL_GAP, 1.0);
         let box_size = galley.size() + 2.0 * pad;
-        let title_end = area.left() + painter.layout_no_wrap("Deviation of the last step".into(), font.clone(), p.pencil).size().x + size::LABEL_GAP;
-        // Over its stem in the title line, between the title and the
-        // legend; where that line has no room over the stem, beside the stem
-        // at the top of the channel.
+        let title_text = deviation_title(facts.state);
+        let title_end = area.left() + painter.layout_no_wrap(title_text.into(), font.clone(), p.pencil).size().x + size::LABEL_GAP;
+        // In the title line, between the title drawn and the legend: over
+        // its stem, or as near it as that room allows, the leader slanting
+        // down to the tip, so it covers no stem. Only where the line has no
+        // room for it at all, beside the stem at the top of the channel.
         let room = (title_end, right - size::LABEL_GAP);
-        let left = (x - box_size.x / 2.0).clamp(room.0, (room.1 - box_size.x).max(room.0));
-        let over = left + 2.0 <= x && x <= left + box_size.x - 2.0 && left + box_size.x <= room.1;
-        let tag = if over {
+        let in_row = room.1 - room.0 >= box_size.x;
+        let tag = if in_row {
+            let left = (x - box_size.x / 2.0).clamp(room.0, room.1 - box_size.x);
             Rect::from_min_size(Pos2::new(left, title.center().y - box_size.y / 2.0), box_size)
         } else {
             let gap = size::CONTROL_GAP;
@@ -997,8 +1096,9 @@ impl Trace {
             Rect::from_min_size(Pos2::new(left, area.top() + 1.0), box_size)
         };
         let tip = Pos2::new(x, to_y(d));
-        let from = if over {
-            Pos2::new(x, tag.bottom())
+        let inset = size::CONTROL_RADIUS as f32;
+        let from = if in_row {
+            Pos2::new(x.clamp(tag.left() + inset, tag.right() - inset), tag.bottom())
         } else {
             Pos2::new(if tag.left() > x { tag.left() } else { tag.right() }, tag.center().y)
         };
@@ -1008,6 +1108,7 @@ impl Trace {
         painter.rect(tag, egui::CornerRadius::same(size::CONTROL_RADIUS), p.sheet, Stroke::new(thin, p.rule), egui::StrokeKind::Inside);
         painter.galley(tag.min + pad, galley, color);
         drawn.worst = Some(text);
+        drawn.worst_tag = Some(tag);
     }
 
     /// The axis row: the rule, the ticks and their labels (thinned by the
@@ -1117,10 +1218,42 @@ impl Trace {
     }
 }
 
+/// The deviation channel's title: of a cancelled run, its last step's.
+fn deviation_title(state: State) -> &'static str {
+    if state == State::Cancelled {
+        "Deviation of the last step"
+    } else {
+        "Deviation"
+    }
+}
+
 /// A channel's one line, in its middle.
 fn message(painter: &egui::Painter, p: &Palette, area: Rect, text: &str, drawn: &mut Drawn) {
     crate::plots::centred_hint(painter, area, text, p.pencil, size::CONTROL_GAP);
     drawn.messages.push(text.into());
+}
+
+/// The curvature channel's title as a dropdown: the title (drawn at
+/// `text` in the title line `title`) with a chevron after it opens a menu
+/// of the quantities, the one shown checked. The one chosen.
+fn quantity_menu(ui: &mut Ui, p: &Palette, id: egui::Id, title: Rect, text: Rect, quantity: usize) -> Option<usize> {
+    let chevron = Rect::from_center_size(Pos2::new(text.right() + size::GLYPH / 2.0, title.center().y), EVec2::splat(size::GLYPH));
+    let hit = Rect::from_min_max(Pos2::new(text.left(), title.top()), Pos2::new(chevron.right(), title.bottom()));
+    let response = ui.interact(hit, id.with("quantity"), Sense::click());
+    Glyph::ChevronDown.paint(ui.painter(), chevron.center(), size::GLYPH, if response.hovered() { p.ink } else { p.pencil });
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, crate::overlays::QUANTITIES[quantity]));
+    let response = response.on_hover_text(QUANTITY_TIP).on_hover_cursor(egui::CursorIcon::PointingHand);
+    let mut chosen = None;
+    egui::Popup::menu(&response).style(crate::app::menu_items_style(p)).show(|ui| {
+        let entries: Vec<(&str, &str)> = crate::overlays::QUANTITIES.iter().map(|q| (*q, "")).collect();
+        let m = crate::app::MenuLayout::of(ui, &entries, true);
+        for (k, entry) in entries.iter().enumerate() {
+            if m.item(ui, p, *entry, true, Some(k == quantity)) {
+                chosen = Some(k);
+            }
+        }
+    });
+    chosen
 }
 
 /// The curvature channel: the zero line, the scale, the line in the

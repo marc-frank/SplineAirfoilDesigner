@@ -83,6 +83,14 @@ impl Running {
         }
     }
 
+    /// The junctions of the fit running now, in chain order: the
+    /// continuity each is fitted with, and whether it is a corner.
+    pub fn junctions(&self) -> Vec<(String, bool)> {
+        let (Running::Fit(j) | Running::Sweep(j, _) | Running::Batch(j, _)) = self;
+        let labels = fitted_junctions(&j.config, &j.options, &j.cut.seams);
+        labels.into_iter().enumerate().map(|(k, l)| (l, j.cut.seams.get(k).is_some_and(|s| s.corner))).collect()
+    }
+
     pub fn live(&self) -> Arc<Live> {
         match self {
             Running::Fit(j) | Running::Sweep(j, _) | Running::Batch(j, _) => j.live.clone(),
@@ -443,8 +451,8 @@ impl App {
                 self.refresh_comparison();
             }
             Err(e) => {
-                eprintln!("Fitting error: {e}");
-                self.fail(format!("Fitting error: {e}"));
+                eprintln!("The fit failed: {e}");
+                self.fail(format!("The fit failed: {e}"));
                 self.show_failure(e.to_string());
                 // The runs plot may show the search's refits.
                 self.explorer.forget_points();
@@ -519,11 +527,13 @@ impl App {
         }
     }
 
-    /// Draws the current fit (or nothing) on the airfoil.
     /// The fit failed: the sheet shows the failure (the data without a
     /// curve, the verdict, the trace's one line) until another run is shown
-    /// or a fit starts.
+    /// or a fit starts. No run is shown meanwhile, so nothing acts on the
+    /// one shown before (Export, Save, the state line, the log's mark).
     pub fn show_failure(&mut self, error: String) {
+        self.fit = None;
+        self.projects.shown_run = None;
         self.main_plot.clear_items();
         self.failed = Some((error, self.main_plot.generation()));
     }
@@ -534,6 +544,7 @@ impl App {
         (!self.fitting() && *generation == self.main_plot.generation()).then_some(e.as_str())
     }
 
+    /// Draws the current fit (or nothing) on the airfoil.
     pub fn show_current_fit(&mut self) {
         match &self.fit {
             // A cancelled run's curve is the step it ended on: long-dashed.

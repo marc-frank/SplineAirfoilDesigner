@@ -695,13 +695,17 @@ Python results), and differs on purpose where the behaviour was a defect:
   the curvature points and, before a fit or on request, each data
   point's own curvature. The side names under it zoom to the upper side,
   the nose or the lower side; the pointer reads out the point under it
-  and rings it on the profile. While a fit runs it shows each step. View
+  and rings it on the profile. While a fit runs it shows each step (in
+  pencil: alert marks a miss only once the run has ended). The
+  curvature channel's title chooses the quantity, the comb's. View
   > Trace turns its channels on and off; where the window has no room it
   is a tab of the sheet's title row.
 - A fit that fails clears the curve from the profile and says "Failed"
   in the verdict, with the error, until another run is shown or a fit
   starts, so the profile and the report never show an older run as the
-  result of the failed fit.
+  result of the failed fit; meanwhile no run is shown, so Export and
+  Save act on none (Python redrew the previous fit). The status line
+  says "The fit failed: ..." (Python: "Fitting error: ...").
 - The plot toggles (Curve, Control polygon, Knots, Curvature comb,
   Curvature points, Deviation, with their settings: the comb's law and
   scale and the deviation's scale too), the trace's channels and its

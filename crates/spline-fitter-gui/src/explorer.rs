@@ -439,6 +439,11 @@ impl Default for ExplorerState {
 }
 
 impl ExplorerState {
+    /// Whether a column's drop-down is open (Esc closes it).
+    pub fn popup_open(&self) -> bool {
+        self.popup.is_some()
+    }
+
     /// Closes a column's drop-down.
     #[cfg(test)]
     pub fn close_popup(&mut self) {

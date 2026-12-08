@@ -5565,6 +5565,10 @@ fn the_trace_draws_a_fit() {
     assert!(d.corridor.iter().all(|y| area.y_range().contains(*y)));
     assert_eq!(d.legend.iter().find(|l| l.starts_with("Tolerance")).map(String::as_str), Some("Tolerance 2e-05"), "{:?}", d.legend);
     assert!(d.worst.as_ref().is_some_and(|w| w.contains(" at x ")), "{:?}", d.worst);
+    // The tag stands in the title line, clear of the title and the legend.
+    let (_, title, _) = d.channels[0];
+    let tag = d.worst_tag.unwrap();
+    assert!(title.contains(tag.center()) && tag.left() > title.left() + 44.0 + 40.0, "{tag:?} in {title:?}");
     assert!(d.curvature_points > 200 && !d.dashed);
     assert!(d.extrema > 0, "the curvature points, with their layer on");
     assert_eq!(d.data_dots, 0, "the data's own curvature is an option after a fit");
@@ -5587,6 +5591,19 @@ fn the_trace_draws_a_fit() {
     h.run_steps(2);
     assert!(h.state().trace.drawn.data_dots > points / 2);
     shot(&mut h, "t_fitted_data_curvature");
+    // The curvature channel's title chooses the quantity, the comb's.
+    let (_, title, _) = h.state().trace.drawn.channels[1];
+    click_at(&mut h, title.left() + 44.0 + 30.0, title.center().y);
+    h.run_steps(2);
+    let item = rects_of(&h, crate::overlays::QUANTITIES[1]).into_iter().next().expect("the quantities' menu");
+    assert!(h.state().trace.pinned.is_none(), "the click opens the menu, it pins nothing");
+    shot(&mut h, "t_quantity_menu");
+    click_at(&mut h, item.center().x, item.center().y);
+    h.run_steps(3);
+    assert_eq!(h.state().main_plot.comb.quantity, 1);
+    let d = h.state().trace.drawn.clone();
+    assert_eq!((d.titles[1].as_str(), d.quantity), (crate::overlays::QUANTITIES[1], 1));
+    assert!(d.curvature_points > 200);
 }
 
 /// Hover: an ink hairline through both channels at the nearest data
@@ -5610,11 +5627,33 @@ fn the_trace_follows_the_pointer() {
     let readout = d.readout.clone().expect("a readout");
     assert!(d.hairline.is_some_and(|x| (x - at.x).abs() < 20.0), "{:?}", d.hairline);
     assert!(readout.starts_with("x ") && readout.contains(", upper side: deviation ") && readout.contains("; κ "), "{readout}");
+    // The deviation as every readout gives it: ".2e".
+    let deviation = readout.split("deviation ").nth(1).and_then(|r| r.split(';').next()).unwrap().trim_start_matches('+');
+    let mantissa = deviation.split('e').next().unwrap();
+    assert!(mantissa.split('.').nth(1).is_some_and(|d| d.len() == 2), "{readout}");
     assert!(h.state().main_plot.drawn.probe.is_some(), "the profile rings the point");
     shot(&mut h, "t_hover");
-    // A click pins the hairline; it stays when the pointer leaves.
+    // A click pins the hairline. The keys step the pinned point with the
+    // pointer still over the trace, and the hairline, its readout and the
+    // profile's ring go with it, not with the pointer.
     click_at(&mut h, at.x, at.y);
-    assert!(h.state().trace.pinned.is_some());
+    let pinned = h.state().trace.pinned.expect("pinned");
+    let x = h.state().trace.drawn.hairline.unwrap();
+    for _ in 0..3 {
+        key(&mut h, egui::Key::ArrowRight, egui::Modifiers::NONE);
+    }
+    h.run_steps(1);
+    let d = h.state().trace.drawn.clone();
+    let stepped = h.state().trace.pinned.unwrap();
+    assert_ne!(stepped, pinned);
+    assert!(d.hairline.is_some_and(|q| q > x), "{x} -> {:?}", d.hairline);
+    assert_ne!(d.readout.as_deref(), Some(readout.as_str()), "the readout is the pinned point's");
+    let ring = h.state().main_plot.drawn.probe;
+    h.input_mut().events.push(egui::Event::PointerMoved(at + egui::vec2(-30.0, 3.0)));
+    h.run_steps(2);
+    assert_eq!(h.state().trace.drawn.hairline, d.hairline, "pinned, the hairline stays as the pointer moves");
+    assert_eq!(h.state().main_plot.drawn.probe, ring);
+    // It stays when the pointer leaves.
     h.input_mut().events.push(egui::Event::PointerMoved(egui::pos2(area.center().x, 900.0)));
     h.run_steps(2);
     assert!(h.state().trace.drawn.hairline.is_some(), "pinned");
@@ -5686,6 +5725,59 @@ fn the_trace_follows_the_pointer() {
     assert!(!h.state().main_plot.view.follow && shown.width() < 0.15 * before.width(), "{before:?} -> {shown:?}");
 }
 
+/// Esc lets go of a pinned hairline only while the trace has the keys and
+/// nothing else is open: a column's drop-down in the log closes first, and
+/// the pin stays. A pin goes with the trace when it is no longer drawn.
+#[test]
+fn the_trace_leaves_esc_to_a_popup() {
+    let mut h = traced(1500.0, 950.0, false, 61);
+    let (_, _, area) = h.state().trace.drawn.channels[0];
+    click_at(&mut h, area.left() + 0.3 * area.width(), area.center().y);
+    assert!(h.state().trace.pinned.is_some());
+    let log = h.state().regions.log.unwrap();
+    h.state_mut().open_column_popup(5, egui::Rect::from_min_size(log.min + egui::vec2(200.0, 40.0), egui::vec2(116.0, 25.0)));
+    h.run_steps(3);
+    assert!(h.state().explorer.popup_open());
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    h.run_steps(1);
+    assert!(!h.state().explorer.popup_open(), "Esc closes the drop-down");
+    assert!(h.state().trace.pinned.is_some(), "and leaves the pin");
+    // Hidden in View > Trace, the trace lets go.
+    h.state_mut().trace.set(crate::trace::Channel::Deviation, false);
+    h.state_mut().trace.set(crate::trace::Channel::Curvature, false);
+    h.run_steps(2);
+    assert!(h.state().trace.pinned.is_none() && h.state().main_plot.drawn.probe.is_none());
+}
+
+/// The browser has no least window: on a page narrower than the settings
+/// column and the trace's gutters the trace is not drawn, and the wheel
+/// over its place does nothing (f32::clamp of an empty range panicked).
+#[test]
+fn a_very_narrow_page_draws_no_trace() {
+    let mut h = harness_of(380.0, 900.0);
+    h.state_mut().new_naca_airfoil("2412", 61, true);
+    h.run_steps(3);
+    let place = h.state().regions.trace.expect("the trace's place");
+    assert!(place.width() < 52.0, "{place:?}");
+    assert!(h.state().trace.drawn.id.is_none(), "not drawn");
+    for at in [place.center(), egui::pos2(place.center().x, place.bottom() - 10.0)] {
+        h.input_mut().events.push(egui::Event::PointerMoved(at));
+        h.input_mut().events.push(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Line,
+            delta: egui::vec2(0.0, 3.0),
+            modifiers: Default::default(),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Wheel,
+        });
+        h.run_steps(2);
+        for pressed in [true, false] {
+            h.input_mut().events.push(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Secondary, pressed, modifiers: Default::default() });
+            h.run_steps(1);
+        }
+    }
+    assert_eq!(h.state().trace.drawn.view, (0.0, 0.0), "nothing drawn, nothing zoomed");
+}
+
 /// The trace's states: before a fit the deviation channel holds its one
 /// line and the curvature channel the data's own curvature; a cancelled
 /// run's curvature is long-dashed under "Deviation of the last step"; a
@@ -5701,6 +5793,14 @@ fn the_trace_states() {
     assert!(d.data_dots > 100 && d.curvature_points == 0 && d.junctions.is_empty());
     assert_eq!(d.names.len(), 3, "the data's own side names");
     shot(&mut h, "t_not_fitted");
+    // Whatever the comb's quantity, before a fit the channel shows (and
+    // says) the data's own curvature, the one quantity there is.
+    h.state_mut().main_plot.comb.quantity = 1;
+    h.run_steps(2);
+    let d = h.state().trace.drawn.clone();
+    assert_eq!((d.titles[1].as_str(), d.quantity), ("Curvature (κ)", 0));
+    assert!(d.data_dots > 100);
+    h.state_mut().main_plot.comb.quantity = 0;
     // Cancelled after a step.
     h.state_mut().on_fit();
     assert!(until_a_live_step(&mut h), "a step shows before the fit ends");
@@ -5714,14 +5814,24 @@ fn the_trace_states() {
         shot(&mut h, "t_cancelled");
     }
     // Failed.
-    h.state_mut().fail("Fitting error: section 1 has 4 points, too few for its end conditions");
+    h.state_mut().fail("The fit failed: section 1 has 4 points, too few for its end conditions");
     h.state_mut().show_failure("section 1 has 4 points, too few for its end conditions".into());
     h.run_steps(3);
     let d = h.state().trace.drawn.clone();
     assert_eq!(d.messages, [crate::trace::FAILED, crate::trace::FAILED]);
     assert!(d.stems == 0 && d.curvature_points == 0);
     assert_eq!(h.state().verdict().map(|v| v.short), Some("Failed".to_string()));
-    assert!(h.query_by_label_contains("The fit failed: section 1 has 4 points").is_some());
+    assert!(h.query_all_by_label_contains("The fit failed: section 1 has 4 points").next().is_some());
+    // No run is shown: nothing exports or saves the one shown before, the
+    // state line compares with nothing, the log marks none.
+    assert!(h.state().fit.is_none() && h.state().projects.shown_run.is_none());
+    assert!(h.query_by_label("No run shown").is_some());
+    // The hairline says only where it is.
+    let (_, _, area) = d.channels[0];
+    h.input_mut().events.push(egui::Event::PointerMoved(egui::pos2(area.left() + 0.2 * area.width(), area.center().y)));
+    h.run_steps(2);
+    let readout = h.state().trace.drawn.readout.clone().expect("a readout");
+    assert!(readout.ends_with("upper side"), "{readout}");
     shot(&mut h, "t_failed");
     // Another fit ends the failure.
     h.state_mut().on_fit();
@@ -5744,6 +5854,9 @@ fn the_trace_is_live_while_fitting() {
     assert!(until_a_live_step(&mut h), "a step of the fixed count");
     let d = h.state().trace.drawn.clone();
     assert!(d.dashed && d.corridor.is_empty() && d.worst.is_none(), "{d:?}");
+    // The junction keeps its chip while the fit runs: the continuity it
+    // is fitted with.
+    assert_eq!(d.junctions.iter().map(|j| j.1.as_str()).collect::<Vec<_>>(), ["G3"]);
     shot(&mut h, "t_live_fixed");
     finish(&mut h);
     h.run_steps(2);
@@ -5761,6 +5874,9 @@ fn the_trace_is_live_while_fitting() {
     let first = h.state().trace.drawn.clone();
     assert_eq!(first.corridor.len(), 2);
     assert!(first.legend.iter().any(|l| l == "Tolerance 1e-06"), "{:?}", first.legend);
+    // A step needs nothing of the user: no alert while the search runs,
+    // however far its early refits stand beyond the corridor.
+    assert_eq!(first.beyond, 0);
     let generation = h.state().main_plot.generation();
     for _ in 0..400 {
         h.step();
@@ -5790,6 +5906,38 @@ fn the_trace_is_live_while_fitting() {
     finish(&mut h);
 }
 
+/// The trace keeps up with a fit without slowing it: in the Detailed live
+/// mode (where the solver waits for each step to be drawn) its stems follow
+/// every step, from the step's own foot points, while the outline's shape
+/// (the stations, the curvature's reference, the axis) is measured at most
+/// ten times a second.
+#[test]
+fn the_trace_keeps_up_with_a_detailed_fit() {
+    let mut h = harness();
+    h.state_mut().live_mode = crate::job::LiveMode::Detailed;
+    h.state_mut().new_naca_airfoil("2412", 81, true);
+    h.run_steps(3);
+    let shapes = h.state().trace.shapes;
+    let start = std::time::Instant::now();
+    h.state_mut().on_fit();
+    let mut steps = 0;
+    let mut generation = h.state().main_plot.generation();
+    while h.state().fitting() && start.elapsed() < Duration::from_secs(60) {
+        h.step();
+        let app = h.state();
+        if app.fitting() && app.main_plot.has_curve() && app.main_plot.generation() != generation {
+            generation = app.main_plot.generation();
+            steps += 1;
+            assert_eq!(app.trace.drawn.generation, generation, "the stems are of the step on the profile");
+        }
+    }
+    let elapsed = start.elapsed().as_millis() as usize;
+    let measured = h.state().trace.shapes - shapes;
+    finish(&mut h);
+    assert!(steps > 5, "{steps} steps");
+    assert!(measured <= elapsed / 100 + 3, "{measured} shapes in {elapsed} ms of {steps} steps");
+}
+
 /// Where the trace does not fit under the profile it is the title row's
 /// Trace tab, after Profile, so it is one click away; there it takes the
 /// sheet. Hiding the log gives the sheet room for it under the profile
@@ -5815,6 +5963,28 @@ fn a_trace_that_does_not_fit_is_a_tab() {
     assert_eq!(d.channels.len(), 2);
     assert!(d.stems + d.bands > 0 && d.worst.is_some());
     shot(&mut h, "t_tab_911");
+    // F6 gives the trace the keys here, where it is the only plot drawn.
+    key(&mut h, egui::Key::F6, egui::Modifiers::NONE);
+    let id = h.state().trace.drawn.id.unwrap();
+    assert!(h.ctx.memory(|m| m.has_focus(id)), "F6 in the Trace tab");
+    key(&mut h, egui::Key::End, egui::Modifiers::NONE);
+    assert!(h.state().trace.pinned.is_some(), "its keys work");
+    // "Show this place on the profile" turns the sheet to the profile.
+    let (_, _, area) = d.channels[0];
+    let at = area.center();
+    for pressed in [true, false] {
+        h.input_mut().events.push(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Secondary, pressed, modifiers: Default::default() });
+        h.run_steps(1);
+    }
+    h.run_steps(1);
+    let item = rects_of(&h, crate::trace::SHOW_ON_PROFILE).into_iter().next().expect("the context menu");
+    click_at(&mut h, item.center().x, item.center().y);
+    h.run_steps(3);
+    assert_eq!(h.state().sheet_tab, crate::sheet::TAB_PROFILE, "the profile shows the place");
+    assert!(!h.state().main_plot.view.follow);
+    assert!(h.state().trace.pinned.is_none(), "the trace, not drawn, lets go");
+    h.state_mut().set_sheet_tab(crate::sheet::TAB_TRACE);
+    h.run_steps(2);
     // The log hidden: a sheet of 458, the trace under the profile.
     h.state_mut().set_explorer_visible(false);
     h.run_steps(3);
@@ -5928,7 +6098,7 @@ fn the_trace_at_the_design_sizes() {
         h.run_steps(3);
         tab(&mut h);
         shot(&mut h, &format!("d_{name}_6_cancelled"));
-        h.state_mut().fail("Fitting error: section 1 has 4 points, too few for its end conditions");
+        h.state_mut().fail("The fit failed: section 1 has 4 points, too few for its end conditions");
         h.state_mut().show_failure("section 1 has 4 points, too few for its end conditions".into());
         h.run_steps(3);
         tab(&mut h);
