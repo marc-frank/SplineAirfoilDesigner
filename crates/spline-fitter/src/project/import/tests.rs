@@ -156,8 +156,12 @@ fn the_python_project_is_imported_on_its_cut() {
         let (report, measured) = (r.report.as_ref().unwrap(), o.report.as_ref().unwrap());
         let mut echoed: Report = measured.clone();
         echoed.echo(r, Some(6), run.optimization_config.tolerance, run.optimization_config.tolerance_metric);
+        // The curvature measures and the shape the old version took are
+        // left out, to be measured as this version measures them.
+        assert!(echoed.shape.is_some() && echoed.fairness.is_some());
+        (echoed.fairness, echoed.shape, echoed.shape_measured) = (None, None, false);
         assert_eq!(report, &echoed);
-        assert!(report.shape.is_some() && report.fairness.is_some());
+        assert!(report.lacks_curvature() && report.lacks_shape());
     }
     // Direct LSQ wrote no knots: open uniform.
     assert_eq!(run(p, 2).result.section_knots[0], bspline_varpro::open_uniform_knots(5, 12).unwrap());
@@ -257,18 +261,16 @@ fn a_file_of_format_2_is_imported_with_what_it_repairs() {
     assert_eq!(numbers(p.fits_of(3)), [9, 10]);
     let report = run(p, 10).result.report.as_ref().unwrap();
     assert_eq!((report.tolerance, report.tolerance_metric), (Some(0.001), ToleranceMetric::RmsDeviation));
-    // A history counted from 0; a shape measured as none, and one never
-    // measured.
+    // A history counted from 0.
     assert_eq!(run(p, 2).loss_history.iter().map(|h| h.iteration).collect::<Vec<_>>(), [0]);
-    let shape = |n: u32| run(p, n).result.report.as_ref().map(|r| (r.shape.is_some(), r.shape_measured));
-    assert_eq!((shape(2), shape(11), shape(1)), (Some((false, true)), Some((false, false)), Some((true, true))));
-    // Formats 1 and 2 do not say where the worst point is nor count the
-    // inflections: like a shape never measured, they are left out, and
-    // saved without.
+    // Formats 1 and 2 do not say where the worst point is, and took the
+    // curvature measures and the shape otherwise: a shape measured as none
+    // (run 2), one never measured (run 11) and one measured (run 1) all
+    // read as not measured, and are saved without, to be measured.
     let reports: Vec<_> = p.runs.iter().filter_map(|r| r.result.report.as_ref()).collect();
     assert!(reports.len() > 5);
-    assert!(reports.iter().all(|r| r.worst_point.is_none() && r.fairness.as_ref().is_none_or(|f| f.inflections.is_none())));
-    assert!(reports.iter().any(|r| r.fairness.is_some()));
+    assert!(reports.iter().all(|r| r.worst_point.is_none() && r.fairness.is_none() && r.shape.is_none() && !r.shape_measured));
+    assert!(reports.iter().all(|r| r.max_deviation.is_finite() && !r.section_max_deviation.is_empty()));
     // Dates as the file has them.
     assert_eq!((run(p, 1).timestamp.as_str(), run(p, 11).timestamp.as_str()), ("2026-11-28T09:15:11.204118", "2026-11-28T09:24:57.019344"));
     assert_eq!(
@@ -276,14 +278,12 @@ fn a_file_of_format_2_is_imported_with_what_it_repairs() {
         ("2026-11-28T09:14:03.512877", "2026-12-01T17:40:22.093311", Some("2.0.0"))
     );
     // Saved as format 3: a fit's settings only where they are its own, a
-    // history's iterations where they are not 1, 2, ..., and the shape
-    // measured as none as null.
+    // history's iterations where they are not 1, 2, ..., and no shape.
     let text = String::from_utf8(project_bytes(p).unwrap()).unwrap();
     let line = |start: &str| text.lines().find(|l| l.starts_with(start)).unwrap_or_else(|| panic!("no {start} in {text}"));
     assert!(line("{\"number\":6,").contains("\"settings\":") && !line("{\"number\":5,").contains("\"settings\":"));
-    assert!(line("{\"number\":2,").contains("\"iteration\":[0]") && line("{\"number\":2,").contains("\"shape\":null"));
-    assert!(!line("{\"number\":11,").contains("\"shape\"") && !line("{\"number\":1,\"date\"").contains("\"iteration\""));
-    assert!(!text.contains("\"worst_point\"") && !text.contains("\"inflections\""));
+    assert!(line("{\"number\":2,").contains("\"iteration\":[0]") && !line("{\"number\":1,\"date\"").contains("\"iteration\""));
+    assert!(!text.contains("\"worst_point\"") && !text.contains("\"fairness\"") && !text.contains("\"shape\""));
     saved_and_read(p);
     // The reader of before makes the same file into its project silently,
     // and with the continuity fitted.
@@ -727,6 +727,49 @@ fn imported_whole(var: &str, retired: bool, paths_of: fn(usize) -> [usize; 3]) {
     );
     assert_same(&again.project, &ProjectFile { read_version: Some("3.0.0".into()), ..p.clone() });
     println!("  opened again, the same project");
+    // Every measure the import leaves out taken, on every core, as the
+    // window measures them in the background: the project saved with them
+    // all, and opened again.
+    let started = Instant::now();
+    let mut full = p.clone();
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let chunk = full.runs.len().div_ceil(threads).max(1);
+    let airfoils = &full.airfoils;
+    let cpu = std::sync::Mutex::new(std::time::Duration::ZERO);
+    std::thread::scope(|scope| {
+        for runs in full.runs.chunks_mut(chunk) {
+            let cpu = &cpu;
+            scope.spawn(move || {
+                let started = Instant::now();
+                for run in runs {
+                    let run = Arc::make_mut(run);
+                    let outline = &airfoils[airfoils.binary_search_by_key(&run.airfoil, |a| a.key).unwrap()].outline;
+                    let (curves, degree) = (run.result.curves(), run.result.degree);
+                    if let Some(report) = &mut run.result.report {
+                        report.complete(&outline.coordinates, &curves, degree, true);
+                    }
+                }
+                *cpu.lock().unwrap() += started.elapsed();
+            });
+        }
+    });
+    let measured_at = started.elapsed();
+    let lacking = full.runs.iter().filter_map(|r| r.result.report.as_ref()).filter(|r| r.lacks_curvature() || r.lacks_shape()).count();
+    let started = Instant::now();
+    let measured = project_bytes(&full).unwrap();
+    let measured_written_at = started.elapsed();
+    let started = Instant::now();
+    let Ok(Opened::Format3(reader)) = open(measured.clone()) else { panic!("not of format 3") };
+    let back = reader.finish().unwrap();
+    let measured_read_at = started.elapsed();
+    println!(
+        "  measured on {threads} threads in {measured_at:.2?} ({:.2?} of work), {lacking} runs lacking after; saved with every measure: {:.1} MB ({:+.0}% of the file), written in {measured_written_at:.2?}, opened again in {measured_read_at:.2?}",
+        *cpu.lock().unwrap(),
+        mb(measured.len()),
+        100.0 * (measured.len() as f64 / size as f64 - 1.0)
+    );
+    assert_same(&back.project, &ProjectFile { read_version: Some("3.0.0".into()), ..full.clone() });
+    assert_eq!(lacking, 0);
     let unexpected: Vec<&String> = warnings.iter().filter(|w| !(retired && retired_optimizer(w))).collect();
     assert!(unexpected.is_empty(), "{} warnings: {:?}", unexpected.len(), &unexpected[..unexpected.len().min(10)]);
     assert!(changed.is_empty(), "unlike the file: {changed:?}");

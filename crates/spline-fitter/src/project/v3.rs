@@ -31,7 +31,7 @@ use super::import::Import;
 use super::legacy::{skip_space, value_end};
 use super::model::{AirfoilKey, LoadedProject, ProjectAirfoil, ProjectFile, Run, Search, SearchOutcomeStored};
 use super::{now_iso, platform};
-use crate::analysis::{FairnessReport, JunctionReport, Report, ShapeReport};
+use crate::analysis::{FairnessReport, JunctionReport, JunctionSize, Report, ShapeReport};
 use crate::geometry::{Cut, Outline, Place, Seam};
 use crate::models::{
     ContinuityMode, FitResult, IterationRecord, OptimizationConfig, OptimizerType, Parameterization, SplineConfig, ToleranceMetric,
@@ -597,12 +597,16 @@ record! {
 }
 
 record! {
-    /// The continuity measured at the junctions, as columns.
+    /// The continuity measured at the junctions, as columns; with how
+    /// large κ and dκ/ds are there (`curvature`, `curvature_slope`: both,
+    /// or neither where not measured).
     struct JunctionsDto {
         gap: required List<F64>,
         tangent_angle_deg: required List<F64>,
         curvature_jump: required List<F64>,
         curvature_slope_jump: required List<F64>,
+        curvature: optional List<F64>,
+        curvature_slope: optional List<F64>,
     }
 }
 
@@ -1231,7 +1235,15 @@ fn report_of(r: ReportDto, result: &FitResult, points: usize, precision: i32, op
         Some(f) => {
             let j = f.junctions;
             let junctions = sections - 1;
-            for (name, list) in [("gap", &j.gap), ("tangent_angle_deg", &j.tangent_angle_deg), ("curvature_jump", &j.curvature_jump), ("curvature_slope_jump", &j.curvature_slope_jump)] {
+            let sizes = match (&j.curvature, &j.curvature_slope) {
+                (Some(k), Some(s)) => Some((k, s)),
+                (None, None) => None,
+                (Some(_), None) => return Err("'fairness.junctions.curvature' comes without 'curvature_slope'".into()),
+                (None, Some(_)) => return Err("'fairness.junctions.curvature_slope' comes without 'curvature'".into()),
+            };
+            let columns = [("gap", &j.gap), ("tangent_angle_deg", &j.tangent_angle_deg), ("curvature_jump", &j.curvature_jump), ("curvature_slope_jump", &j.curvature_slope_jump)];
+            let size_columns = sizes.map(|(k, s)| [("curvature", k), ("curvature_slope", s)]);
+            for (name, list) in columns.into_iter().chain(size_columns.into_iter().flatten()) {
                 if list.0.len() != junctions {
                     return Err(format!("'fairness.junctions.{name}' has {} value(s), but the curve has {junctions} junction(s)", list.0.len()));
                 }
@@ -1248,6 +1260,7 @@ fn report_of(r: ReportDto, result: &FitResult, points: usize, precision: i32, op
                         tangent_angle_deg: j.tangent_angle_deg.0[i].0,
                         curvature_jump: j.curvature_jump.0[i].0,
                         curvature_slope_jump: j.curvature_slope_jump.0[i].0,
+                        size: sizes.map(|(k, s)| JunctionSize { curvature: k.0[i].0, curvature_slope: s.0[i].0 }),
                     })
                     .collect(),
                 leading_edge_radius: f.leading_edge_radius.map(|r| r.0),
@@ -2239,6 +2252,10 @@ struct JunctionsView<'a> {
     tangent_angle_deg: Column<'a, JunctionReport>,
     curvature_jump: Column<'a, JunctionReport>,
     curvature_slope_jump: Column<'a, JunctionReport>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    curvature: Option<Column<'a, JunctionReport>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    curvature_slope: Option<Column<'a, JunctionReport>>,
 }
 
 #[derive(Serialize)]
@@ -2434,20 +2451,30 @@ fn history_view(history: &[IterationRecord]) -> Said<Option<HistoryView<'_>>> {
 fn report_view(report: &Report) -> Said<ReportView<'_>> {
     let fairness = match &report.fairness {
         None => None,
-        Some(f) => Some(FairnessView {
-            curvature_extrema: whole("curvature_extrema", f.curvature_extrema)?,
-            inflections: f.inflections.map(|n| whole("inflections", n)).transpose()?,
-            roughness: F64(f.roughness),
-            max_curvature_slope: F64(f.max_curvature_slope),
-            max_curvature: F64(f.max_curvature),
-            leading_edge_radius: f.leading_edge_radius.map(F64),
-            junctions: JunctionsView {
-                gap: Column(&f.junctions, |j| j.gap),
-                tangent_angle_deg: Column(&f.junctions, |j| j.tangent_angle_deg),
-                curvature_jump: Column(&f.junctions, |j| j.curvature_jump),
-                curvature_slope_jump: Column(&f.junctions, |j| j.curvature_slope_jump),
-            },
-        }),
+        Some(f) => {
+            // The sizes where every junction has one (a list of some is
+            // written without them, and measured again where it is read).
+            // Sizes are written when every junction has them; a curve of
+            // one section has none to write.
+            let sized = !f.junctions.is_empty() && f.junctions.iter().all(|j| j.size.is_some());
+            let column = |of: fn(&JunctionReport) -> f64| sized.then(|| Column(&f.junctions, of));
+            Some(FairnessView {
+                curvature_extrema: whole("curvature_extrema", f.curvature_extrema)?,
+                inflections: f.inflections.map(|n| whole("inflections", n)).transpose()?,
+                roughness: F64(f.roughness),
+                max_curvature_slope: F64(f.max_curvature_slope),
+                max_curvature: F64(f.max_curvature),
+                leading_edge_radius: f.leading_edge_radius.map(F64),
+                junctions: JunctionsView {
+                    gap: Column(&f.junctions, |j| j.gap),
+                    tangent_angle_deg: Column(&f.junctions, |j| j.tangent_angle_deg),
+                    curvature_jump: Column(&f.junctions, |j| j.curvature_jump),
+                    curvature_slope_jump: Column(&f.junctions, |j| j.curvature_slope_jump),
+                    curvature: column(|j| j.size.map_or(f64::NAN, |s| s.curvature)),
+                    curvature_slope: column(|j| j.size.map_or(f64::NAN, |s| s.curvature_slope)),
+                },
+            })
+        }
     };
     let shape = |s: &ShapeReport| ShapeView {
         max_thickness: F64(s.max_thickness),
@@ -2562,7 +2589,7 @@ fn weight_of(run: &Run) -> u64 {
     let points: usize = r.section_control_points.iter().map(Vec::len).sum();
     let knots: usize = r.section_knots.iter().map(Vec::len).sum();
     let report = r.report.as_ref().map_or(0, |report| {
-        let fairness = report.fairness.as_ref().map_or(0, |f| 5 + 4 * f.junctions.len());
+        let fairness = report.fairness.as_ref().map_or(0, |f| 5 + 6 * f.junctions.len());
         2 + report.section_max_deviation.len() + fairness + 4 * usize::from(report.shape.is_some())
     });
     (2 * points + knots + 2 * run.loss_history.len() + report + 6 + 8) as u64

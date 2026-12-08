@@ -698,6 +698,8 @@ fn decode_report(json: &Json, place: &str) -> Result<Report> {
                             tangent_angle_deg: p.float("tangent_angle_deg")?,
                             curvature_jump: p.float("curvature_jump")?,
                             curvature_slope_jump: p.float("curvature_slope_jump")?,
+                            // Formats 1 and 2 do not measure them.
+                            size: None,
                         })
                     })
                     .collect::<Result<_>>()?,

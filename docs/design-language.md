@@ -862,7 +862,7 @@ out when the rows, the selection or the track's height change.
   `selected`. With the keys a head has the focus ring inside it, Enter or
   Space sorts and Alt+Down opens its popup. A drag reorders (Run and Airfoil
   stay pinned); the menu adds Hide this column (never Run), Columns (all
-  25, checkable) and Reset column order. Order and hidden columns are kept
+  35, checkable) and Reset column order. Order and hidden columns are kept
   by name ("explorer/columns", "explorer/hidden").
 - **Columns**: results first by default (`runs::DEFAULT_ORDER`: Run,
   Airfoil, Max deviation, RMS deviation, Tolerance, Control points, ...,
@@ -873,7 +873,15 @@ out when the rows, the selection or the track's height change.
   and Airfoil are pinned. A column is as wide as its widest cell or its head with the triangle and
   funnel's room; numbers stand right, 22 in, under the end of their head.
   A cell that does not apply is a pencil en dash, "Not used by this run"
-  on hover.
+  on hover. The report's measures follow Time: Worst point ("0.570,
+  upper", sorted by x), Curvature extrema, Inflections, Max curvature,
+  Roughness, the largest Junction gap, Junction angle, Junction Δκ and
+  Junction Δ dκ/ds, and Junction caution ("yes" where the report's
+  junction block cautions), all read from what the run stores. A measure
+  of an older project not measured yet is a blank cell (no dash: it will
+  have a value), sorted last; the background measuring fills it in
+  without a word, as the cells are remade. Widths are measured once per
+  shape of text (digits as 0, B612's being tabular and not kerned).
 - **The row menu** (a right-click on a row, in Rows and in Pivot): Load
   settings (Enter), "Compare with run 9410" (a row outside the selection
   whose run is of the shown airfoil and not shown: Ctrl-click's adding),
@@ -948,8 +956,8 @@ out when the rows, the selection or the track's height change.
   corner, hides the first (kept). The shown run's column has the ink bar
   along its top and its number in bold; lamps sit in the run's head.
 - **Chart**: "Plot [y] against [x]" in pencil around two searchable,
-  grouped dropdowns (`widgets::searchable_combo`: Results, Curve, Method,
-  Identity, and Sorted for x). Up to 500 runs, 6-point ink dots with a
+  grouped dropdowns (`widgets::searchable_combo`: Results, Fairness,
+  Junctions, Curve, Method, Identity, and Sorted for x). Up to 500 runs, 6-point ink dots with a
   1.5 sheet halo; past that, 3-point `dense_dot` dots. Exceptions (the
   alert lamps) in alert on top; selected runs a 9-point pencil ring, the
   shown run an 11-point ink ring (the run shown now, however it came to

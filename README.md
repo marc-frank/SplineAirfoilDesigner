@@ -129,7 +129,11 @@ Source is set to GitHub Actions). In the browser:
   as long as a fit); Cancel ends it, keeps its last step and starts the
   next. Fits use one thread there, so free-knot fits are slower than on the
   desktop, and the Detailed live mode draws as often as it can instead of
-  after every step.
+  after every step. The worker also measures each fit's report (and the
+  reports of a search's earlier fits) and sends them with the fit, so the
+  page does not measure them. What an opened project's runs lack is
+  measured by the page itself, a few milliseconds of each frame, as it has
+  no threads of its own.
 - The mouse wheel is read as on the desktop: a browser reports a notch as
   100 pixels (Chrome, Edge, Safari) or 3 lines (Firefox), and the page
   counts either as one notch, so a notch zooms a plot, steps a number and
@@ -169,8 +173,9 @@ name, points, decimals = bv.read_airfoil("naca2412.dat")
 fit = bv.fit_airfoil(points, decimals=decimals)   # as the app fits it
 print(fit)                       # control points, RMS error, max deviation
 report = fit.measure(points)     # deviation and worst point, curvature and
-                                 # inflections, junctions, LE radius,
-                                 # max thickness and camber
+                                 # inflections, junctions (with the size of
+                                 # the curvature and its slope there), LE
+                                 # radius, max thickness and camber
 fit.export("naca2412.step", scale=100.0, units="mm", merge=True)
 ```
 
@@ -671,9 +676,10 @@ Python results), and differs on purpose where the behaviour was a defect:
     flat list), its runs and its searches, a search its fits. There are no
     ids; run and search numbers are the ids and are never given again,
     also after reopening (the counters `next_run` and `next_search` are in
-    the file). One compact record per line: the 96 MB library is 56.6 MB
-    and opens in 1.6 s, as format 2 did, and saves in 0.6 s, where it took
-    4.2 s; AG 25 is 36 MB, from 104.
+    the file). One compact record per line: the 96 MB library is 57.8 MB
+    with every measure of its reports (50.3 MB as imported, before they
+    are measured) and opens in 1.6 s, as format 2 did, and saves in 0.6 s,
+    where it took 4.2 s; AG 25 is 36 MB, from 104.
   - Each run stores the settings as set and the cut it was fitted on
     (above); it is drawn, and its report measured, on its own sections,
     not on the airfoil's last split, so runs of different section counts
@@ -688,11 +694,26 @@ Python results), and differs on purpose where the behaviour was a defect:
     its last fit, and Restore brings both back; the file no longer points
     at a run that is gone. The fits of a search take its date. The fitting
     library's message of each fit and a search's deviation are kept.
-  - A run's report also keeps where its largest deviation is, as the
-    index of that point among the airfoil's points (its x and its side, by
-    the leading edge, follow from them), and how many inflections the
-    curvature has. Reports of older files have neither: nothing is measured
-    again on import, and the window measures them when the run is shown.
+  - A run's report keeps every measure the report shows, taken once
+    when the run is fitted: the deviations, where the largest is (as the
+    index of that point among the airfoil's points; its x and its side, by
+    the leading edge, follow from them), the curvature measures with the
+    inflections, at each junction its gap, angle and jumps and the size of
+    the curvature and its slope there (what a jump is judged against), and
+    the thickness and camber. A shown run's report appears at once from
+    them, and the log sorts and filters by them. There is no version: a
+    measure a file lacks (one written before it was kept) is measured,
+    one it holds is never taken again. Formats 1 and 2 took the curvature
+    measures and the shape otherwise (each section's extrema on its own,
+    one side's leading-edge radius, the shape from the horizontal through
+    the trailing edge), so the import keeps only their deviations. What
+    a project's runs lack is measured in the background once it is open,
+    the curvature measures first (the library's in about 12 s, then its
+    shapes, 47 s in all on 11 threads), without making the project
+    unsaved; the window holds still once, for about a second, as the log
+    takes the curvature measures. A save keeps them: the library saved
+    with every measure opens to its first frame in 1.1 s (1.2 s before). Python's projects
+    (format 1) are imported the same way.
   - Left out where they are their default: open-uniform knots, the RMS
     error equal to the error, iteration numbers 1, 2, ..., a fit's settings
     equal to its search's, and what a report repeats of the fit (counts,
@@ -835,7 +856,7 @@ Python results), and differs on purpose where the behaviour was a defect:
 - The runs plot plots any column against any other (only the result
   columns were offered for y): its axes read as one sentence, "Plot [RMS
   deviation] against [Control points]", each a searchable list grouped as
-  Results, Curve, Method and Identity, and a column of text is drawn by
+  Results, Fairness, Junctions, Curve, Method and Identity, and a column of text is drawn by
   its values as labels. Along x
   there is also Sorted: the runs one after the other in the order of their
   y values, which shows how a result is spread over a project's runs.
@@ -883,8 +904,9 @@ Python results), and differs on purpose where the behaviour was a defect:
   rises again lost those two extrema (a degree-2 G1 fit of NACA 0012 with
   15 control points a section counts 29, 21 sampled once), and an extremum
   at a knot was a sample before it one way and at it the other. A report
-  saved earlier, or by Python, has its curvature measures taken again
-  when it is shown, so that its count is that of the curvature points.
+  of Python or of format 2 has its curvature measures taken anew (they are
+  left out on import and measured), so that its count is that of the
+  curvature points.
 - The leading edge is looked for along the chain as one curve
   (`airfoil::leading_edge`): a junction belongs to both sections, so a
   leading edge on or beside one is found from both sides of it. On a
@@ -1037,6 +1059,16 @@ Python results), and differs on purpose where the behaviour was a defect:
     saved; Run, Airfoil and a gutter stay in view while it scrolls
     sideways. A head's menu hides columns, shows them again and puts them
     back in the first order; hidden columns are kept.
+  - The report's measures are columns of their own (new), from what the
+    runs store: Worst point (its x and side, "0.570, upper"); the
+    fairness, Curvature extrema, Inflections, Max curvature and
+    Roughness; and of the junctions the largest Junction gap, Junction
+    angle, Junction Δκ and Junction Δ dκ/ds, and Junction caution (yes
+    where a jump goes against the continuity fitted, as the report's
+    junction block cautions it). They sort, filter and plot as any column;
+    a measure not measured yet (an older project's, while it is measured)
+    is blank, one the run has none of (a single section has no junction)
+    an en dash.
   - Each run's airfoil is drawn small beside its name, all at one scale
     (Preferences > Runs > Profiles turns them off), so a broken file shows at
     a glance.

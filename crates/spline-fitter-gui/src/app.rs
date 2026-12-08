@@ -172,6 +172,8 @@ pub struct App {
     pub parent: Option<crate::parent::ParentWindow>,
     /// A save of the project the browser has yet to finish.
     pub saved_later: Option<crate::actions::SavedLater>,
+    /// The measuring of what the open project's runs lack.
+    pub measuring: Option<crate::measuring::Measuring>,
     /// The check for a newer release, and the one it found.
     #[cfg(not(target_arch = "wasm32"))]
     pub updates: crate::update::Updates,
@@ -287,6 +289,7 @@ impl App {
             batch_target: String::new(),
             parent: crate::parent::ParentWindow::of(cc),
             saved_later: None,
+            measuring: None,
             #[cfg(not(target_arch = "wasm32"))]
             updates: Default::default(),
         };
@@ -1753,6 +1756,7 @@ impl eframe::App for App {
     /// hidden window is answered.
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.tick_job(ctx);
+        self.tick_measuring(ctx);
         #[cfg(not(target_arch = "wasm32"))]
         self.tick_updates();
         if self.fitting() {
@@ -1761,6 +1765,40 @@ impl eframe::App for App {
         if main_hidden(ctx) {
             self.answer_close(ctx, true);
         }
+    }
+}
+
+impl App {
+    /// Follows the measuring of what the project's runs lack
+    /// ([`crate::measuring`]): what it measured goes into the project's
+    /// runs, which the log then shows. It does not make the project
+    /// unsaved.
+    pub(crate) fn tick_measuring(&mut self, ctx: &egui::Context) {
+        let Some(measuring) = self.measuring.as_mut() else { return };
+        let measured = measuring.poll();
+        let finished = measuring.finished();
+        if finished {
+            self.measuring = None;
+        } else if cfg!(target_arch = "wasm32") || !measuring.begun() {
+            // It measures a share of each frame, or waits for frames to
+            // begin.
+            ctx.request_repaint();
+        } else {
+            ctx.request_repaint_after(std::time::Duration::from_millis(250));
+        }
+        if let Some(file) = self.projects.file.as_mut().filter(|_| !measured.is_empty()) {
+            // The log is made again only for what it shows: a shape is
+            // not among its columns.
+            if crate::measuring::adopt(file, measured).curvature {
+                self.projects.touch();
+            }
+        }
+    }
+
+    /// Starts measuring what the open project's runs lack, in place of
+    /// any measuring of a project before.
+    pub(crate) fn start_measuring(&mut self) {
+        self.measuring = self.projects.file.as_ref().and_then(crate::measuring::Measuring::start);
     }
 }
 

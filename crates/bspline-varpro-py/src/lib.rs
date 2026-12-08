@@ -169,7 +169,10 @@ impl Fit {
     }
 
     /// Quality measures of the fit: curvature fairness and the inflections
-    /// (where the signed curvature changes sign), the junctions, the
+    /// (where the signed curvature changes sign), the junctions (each its
+    /// gap, tangent angle and the jumps of the curvature and its slope, and
+    /// `curvature` and `curvature_slope`, the larger of the two sides',
+    /// what the application judges the jumps against), the
     /// leading-edge radius, maximum thickness and camber (for an airfoil,
     /// in chords, at chord positions, along the chord from the leading edge,
     /// the point farthest from the trailing-edge midpoint, to that
@@ -202,12 +205,14 @@ impl Fit {
         out.set_item("roughness", fairness.roughness)?;
         out.set_item("max_curvature_slope", fairness.max_curvature_slope)?;
         let junctions = PyList::empty(py);
-        for j in diagnostics::junctions(&curves) {
+        for (j, size) in diagnostics::junctions(&curves).into_iter().zip(app::analysis::junction_sizes(&curves)) {
             let item = PyDict::new(py);
             item.set_item("gap", j.gap)?;
             item.set_item("tangent_angle", j.tangent_angle)?;
             item.set_item("curvature_jump", j.curvature_jump)?;
             item.set_item("curvature_slope_jump", j.curvature_slope_jump)?;
+            item.set_item("curvature", size.curvature)?;
+            item.set_item("curvature_slope", size.curvature_slope)?;
             junctions.append(item)?;
         }
         out.set_item("junctions", junctions)?;

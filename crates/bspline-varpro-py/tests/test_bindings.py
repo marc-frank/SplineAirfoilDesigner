@@ -61,6 +61,11 @@ def test_measure_reports_thickness_camber_and_junctions(naca2412):
     assert m["max_camber"] == pytest.approx(0.0191, abs=1e-4)
     assert 0.40 < m["max_camber_x"] < 0.43
     assert len(m["junctions"]) == 1 and m["junctions"][0]["gap"] < 1e-12
+    # The size of the curvature and its slope at the junction, at the nose:
+    # the curvature there is about 1 / the leading-edge radius.
+    nose = m["junctions"][0]
+    assert nose["curvature"] == pytest.approx(1 / m["leading_edge_radius"], rel=0.05)
+    assert nose["curvature_slope"] >= 0
     assert m["leading_edge_radius"] > 0
     # The inflections the application's report counts; without points no
     # deviation and no worst point.

@@ -17,8 +17,14 @@
 //! settings into the junctions of its curve; else the cut its settings
 //! make, where that has those junctions; else none, as the file does not
 //! tell, and the run is drawn on the cut of its settings. Nothing else is
-//! derived anew: settings, curves, outcomes, histories and the measurements
-//! of the reports are kept as they were read.
+//! derived anew: settings, curves, outcomes and histories are kept as they
+//! were read, and of the reports the deviations. Formats 1 and 2 took the
+//! curvature measures and the shape otherwise than this version does (the
+//! curvature extrema of each section on its own, the leading-edge radius of
+//! one side, the shape from the horizontal through the trailing edge), so
+//! the import leaves them out: they are measured anew, as any measure a
+//! report lacks ([`crate::analysis::Report::complete`]), and never taken
+//! for this version's.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -464,12 +470,17 @@ fn check_curve(result: &FitResult, place: &str) -> Result<()> {
     result.check().map_err(|e| Error::new(format!("{place} curve: {}.", e.0)))
 }
 
-/// A report keeps its measurements, and what it tells of the fit and its
+/// A report keeps its deviations, and what it tells of the fit and its
 /// settings is filled again, as reading a file of format 3 fills it: the
-/// tolerance and its metric those of `options`.
+/// tolerance and its metric those of `options`. Its curvature measures and
+/// its shape, which formats 1 and 2 took otherwise, are left out, to be
+/// measured.
 fn echo(result: &mut FitResult, precision: i32, options: &OptimizationConfig) {
     if let Some(mut report) = result.report.take() {
         report.echo(result, Some(precision), options.tolerance, options.tolerance_metric);
+        report.fairness = None;
+        report.shape = None;
+        report.shape_measured = false;
         result.report = Some(report);
     }
 }

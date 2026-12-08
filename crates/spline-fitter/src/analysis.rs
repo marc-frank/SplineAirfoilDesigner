@@ -35,6 +35,11 @@ pub struct JunctionReport {
     pub tangent_angle_deg: f64,
     pub curvature_jump: f64,
     pub curvature_slope_jump: f64,
+    /// How large κ and dκ/ds are there ([`junction_sizes`]): what its
+    /// jumps are judged against ([`Self::contradicts`]). `None` where not
+    /// measured (a report of a file written before it was), until
+    /// [`Report::complete`] measures it.
+    pub size: Option<JunctionSize>,
 }
 
 /// A jump measured at a junction that its fitted continuity rules out
@@ -54,6 +59,14 @@ pub enum Jump {
 pub struct JunctionSize {
     pub curvature: f64,
     pub curvature_slope: f64,
+}
+
+/// What [`Report::adopt`] took: a curvature measure or the worst point
+/// (what a log of runs shows), the shape.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Adopted {
+    pub curvature: bool,
+    pub shape: bool,
 }
 
 /// The [`JunctionSize`] at each junction of consecutive curves, where one
@@ -78,13 +91,15 @@ impl JunctionReport {
     /// a step would gain less than [`bspline_varpro::LM_TOLERANCE`] of its
     /// cost, which settles its values to the square root of that share of
     /// their size. So a jump is measured against the size of what jumps
-    /// there (`size`, [`junction_sizes`]), on the outline scaled to a unit
-    /// chord (`chord`, of the outline as it is), and against 1 where that
-    /// is smaller: a jump past that root of it is one the fit did not mean.
-    /// Fits of NACA outlines join with jumps of 1e-10 and less; at a sharp
-    /// nose, where κ is 1e3 and dκ/ds 3e5, rounding alone leaves jumps of
-    /// 1e-3 in dκ/ds, a billionth of it.
-    pub fn contradicts(&self, order: usize, chord: f64, size: JunctionSize) -> Option<Jump> {
+    /// there (its [`Self::size`], [`junction_sizes`]; one not measured is
+    /// taken as none), on the outline scaled to a unit chord (`chord`, of
+    /// the outline as it is), and against 1 where that is smaller: a jump
+    /// past that root of it is one the fit did not mean. Fits of NACA
+    /// outlines join with jumps of 1e-10 and less; at a sharp nose, where
+    /// κ is 1e3 and dκ/ds 3e5, rounding alone leaves jumps of 1e-3 in
+    /// dκ/ds, a billionth of it.
+    pub fn contradicts(&self, order: usize, chord: f64) -> Option<Jump> {
+        let size = self.size.unwrap_or_default();
         let resolution = bspline_varpro::LM_TOLERANCE.sqrt();
         let chord = if chord.is_finite() && chord > 0.0 { chord } else { 1.0 };
         // Of its size on a unit chord, or 1; a size not a number is 1.
@@ -112,15 +127,23 @@ pub struct ShapeReport {
 }
 
 /// Quality measurements of a fit.
+///
+/// Every measure is taken once, of the fit's curves and its outline's
+/// points: when the run is fitted ([`fit_report_for`]), or, for a report
+/// that lacks some (one of a file written before they were measured, or of
+/// the import of formats 1 and 2, which measured some otherwise), by
+/// [`Self::complete`]. A project file keeps them all, and reading it gives
+/// them back as they were written: a measure it holds is never taken
+/// again, one it lacks is measured. Nothing says which version measured
+/// them; what is there is the measure.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Report {
     pub max_deviation: f64,
     /// The point of [`Self::max_deviation`], the first of equal ones: its
     /// index among the points of the outline the sections were cut from,
     /// which give its x and its side ([`crate::geometry::side_of`]).
-    /// `None` where not measured (reports of older files, until the window
-    /// shows them: [`Self::measure_when_shown`]) or where no deviation is a
-    /// number.
+    /// `None` where not measured ([`Self::complete`] measures it) or where
+    /// no deviation is a number.
     pub worst_point: Option<usize>,
     pub rms_deviation: f64,
     pub section_max_deviation: Vec<f64>,
@@ -133,13 +156,15 @@ pub struct Report {
     pub tolerance_metric: ToleranceMetric,
     /// Largest error the rounding of the data alone causes.
     pub precision_floor: Option<f64>,
+    /// The curvature measures and the junctions: `None` below degree 2,
+    /// and where not measured ([`Self::lacks_curvature`]).
     pub fairness: Option<FairnessReport>,
     /// `None` for a chain that is not an airfoil, or when not measured
     /// ([`Self::shape_measured`]).
     pub shape: Option<ShapeReport>,
-    /// Whether the shape was measured: reports saved before it was are
-    /// not. The window measures the shape of every report again when it
-    /// shows one, as the way it is measured has changed (along the chord).
+    /// Whether the shape was measured: a report of a file written before
+    /// it was, or imported from formats 1 and 2 (which measured it from
+    /// the horizontal), is not until [`Self::complete`] measures it.
     pub shape_measured: bool,
 }
 
@@ -216,12 +241,11 @@ fn section_points(sections: &[Vec<Vec2>], count: usize, distances: &[Vec<f64>], 
 }
 
 /// The curvature measures of a fitted chain of `degree`, `None` below
-/// degree 2. They are of the curves alone, so the window measures a stored
-/// report's again when it shows it: one saved by an earlier version, or by
-/// Python, counted the curvature extrema of each section on its own.
+/// degree 2: with the inflections, and each junction with its size.
 pub fn fairness_report(curves: &[BSpline], degree: usize) -> Option<FairnessReport> {
     (degree >= 2).then(|| {
         let f = fairness(curves);
+        let sizes = junction_sizes(curves);
         FairnessReport {
             curvature_extrema: f.curvature_extrema,
             inflections: Some(curvature_inflections(curves).len()),
@@ -230,16 +254,24 @@ pub fn fairness_report(curves: &[BSpline], degree: usize) -> Option<FairnessRepo
             max_curvature: f.max_curvature,
             junctions: junctions(curves)
                 .into_iter()
-                .map(|j| JunctionReport {
+                .zip(sizes)
+                .map(|(j, size)| JunctionReport {
                     gap: j.gap,
                     tangent_angle_deg: j.tangent_angle.to_degrees(),
                     curvature_jump: j.curvature_jump,
                     curvature_slope_jump: j.curvature_slope_jump,
+                    size: Some(size),
                 })
                 .collect(),
             leading_edge_radius: Some(leading_edge_radius(curves)).filter(|r| !r.is_nan()),
         }
     })
+}
+
+/// The largest of `values` that is a number, `None` without one: the
+/// largest measure of the junctions of a report, as the log gives it.
+pub fn largest(values: impl Iterator<Item = f64>) -> Option<f64> {
+    values.filter(|v| !v.is_nan()).fold(None, |m, v| Some(m.map_or(v, |m: f64| m.max(v))))
 }
 
 /// The distance of every point to every curve, and the point's orthogonal
@@ -325,30 +357,102 @@ impl Report {
         self.precision_floor = precision.map(rounding_of_decimals);
     }
 
-    /// Measures a stored report again as the window does when it shows the
-    /// run, of `curves` of `degree`. The curvature measures (with the
-    /// inflections) and the shape are of the curves alone, and how they are
-    /// taken has changed (the extrema are counted along the chain, the shape
-    /// is measured along the chord): they are taken again, so that the
-    /// report's counts and maxima are those of the charts beside it, and a
-    /// report saved before the shape or the inflections were measured gets
-    /// them. The worst point, among `outline` (the airfoil's points, which
-    /// the run's sections cut), is measured where the report lacks it (one
-    /// of an older file). A report whose fit has no worst point because no
-    /// deviation is a number (a diverged fit) is measured again each time:
-    /// for one run that is quick, and a flag for it would be one more thing
-    /// the model keeps and the file does not. The shape it measured, whose
-    /// maxima the report keeps, for a chart of it: measuring it is the
-    /// larger part of the work, and is done once.
-    pub fn measure_when_shown(&mut self, outline: &[Vec2], curves: &[BSpline], degree: usize) -> Option<Shape> {
-        self.fairness = fairness_report(curves, degree);
-        let shape = thickness_and_camber(curves).ok();
-        self.shape = shape.as_ref().map(ShapeReport::of);
-        self.shape_measured = true;
+    /// Whether a curvature measure is missing: the curvature measures of a
+    /// curve of degree 2 or more, the inflections, or a junction's size.
+    /// Also whether the worst point is, where the deviation is finite (a
+    /// fit whose points are not all near it has no worst point to find).
+    /// What [`Self::complete`] measures without its shape, quickly (a few
+    /// milliseconds a run).
+    pub fn lacks_curvature(&self) -> bool {
+        let worst = self.worst_point.is_none() && self.max_deviation.is_finite();
+        let fairness = match &self.fairness {
+            None => self.degree >= 2,
+            Some(f) => f.inflections.is_none() || f.junctions.iter().any(|j| j.size.is_none()),
+        };
+        worst || fairness
+    }
+
+    /// Whether the shape is missing: the slow part of [`Self::complete`]
+    /// (some 15 milliseconds a run).
+    pub fn lacks_shape(&self) -> bool {
+        !self.shape_measured
+    }
+
+    /// Measures what the report lacks, of `curves` of `degree`, the fit's,
+    /// and `outline`, the points of the airfoil the run's sections cut, and
+    /// nothing it holds: the worst point where it is not known (a fit with
+    /// no deviation that is a number has none, and so is measured each
+    /// time it is asked, which for one run is quick), the curvature
+    /// measures where the report has none, else only the inflections and
+    /// the junctions' sizes it lacks; with `shape`, the shape where it was
+    /// not measured. The shape it measured, of which the report keeps the
+    /// maxima, for a chart of it.
+    pub fn complete(&mut self, outline: &[Vec2], curves: &[BSpline], degree: usize, shape: bool) -> Option<Shape> {
         if self.worst_point.is_none() {
             self.worst_point = worst_point(outline, curves);
         }
-        shape
+        match &mut self.fairness {
+            None => self.fairness = fairness_report(curves, degree),
+            Some(f) => {
+                if f.inflections.is_none() {
+                    f.inflections = Some(curvature_inflections(curves).len());
+                }
+                if f.junctions.iter().any(|j| j.size.is_none()) {
+                    for (j, size) in f.junctions.iter_mut().zip(junction_sizes(curves)) {
+                        j.size.get_or_insert(size);
+                    }
+                }
+            }
+        }
+        (shape && self.lacks_shape()).then(|| self.measure_shape(curves)).flatten()
+    }
+
+    /// Measures the shape of `curves`, the fit's, whether or not the
+    /// report has it ([`Self::complete`] measures it where it lacks it):
+    /// the shape, for a chart of it.
+    pub fn measure_shape(&mut self, curves: &[BSpline]) -> Option<Shape> {
+        let measured = thickness_and_camber(curves).ok();
+        self.shape = measured.as_ref().map(ShapeReport::of);
+        self.shape_measured = true;
+        measured
+    }
+
+    /// Takes over the measures `measured` (this report completed
+    /// elsewhere, [`Self::complete`]) holds and this one lacks: the worst
+    /// point, the curvature measures, the inflections, the junctions'
+    /// sizes and the shape, each where this report has none. Says what it
+    /// took.
+    pub fn adopt(&mut self, measured: &Report) -> Adopted {
+        let mut took = Adopted::default();
+        if self.worst_point.is_none() && measured.worst_point.is_some() {
+            self.worst_point = measured.worst_point;
+            took.curvature = true;
+        }
+        match (&mut self.fairness, &measured.fairness) {
+            (None, Some(f)) => {
+                self.fairness = Some(f.clone());
+                took.curvature = true;
+            }
+            (Some(mine), Some(f)) => {
+                if mine.inflections.is_none() && f.inflections.is_some() {
+                    mine.inflections = f.inflections;
+                    took.curvature = true;
+                }
+                for (j, theirs) in mine.junctions.iter_mut().zip(&f.junctions) {
+                    if j.size.is_none() && theirs.size.is_some() {
+                        j.size = theirs.size;
+                        took.curvature = true;
+                    }
+                }
+            }
+            _ => {}
+        }
+        if !self.shape_measured && measured.shape_measured {
+            self.shape = measured.shape;
+            self.shape_measured = true;
+            took.shape = true;
+        }
+        took
     }
 
     /// Whether the two hold the same measures, a measure that is no number
@@ -621,35 +725,39 @@ mod tests {
     #[test]
     fn a_jump_contradicts_the_continuity_fitted() {
         use super::{JunctionReport, JunctionSize, Jump};
-        let j = |dk: f64, dks: f64| JunctionReport { gap: 0.0, tangent_angle_deg: 0.0, curvature_jump: dk, curvature_slope_jump: dks };
-        let small = JunctionSize::default();
+        let at = |size: JunctionSize| {
+            move |dk: f64, dks: f64| JunctionReport { gap: 0.0, tangent_angle_deg: 0.0, curvature_jump: dk, curvature_slope_jump: dks, size: Some(size) }
+        };
+        let j = at(JunctionSize::default());
         // As fitted: G2 jumps of 1e-10 in κ, and dκ/ds free to jump.
-        assert_eq!(j(1e-10, 2e3).contradicts(2, 1.0, small), None);
-        assert_eq!(j(1e-10, 3e-8).contradicts(3, 1.0, small), None);
-        assert_eq!(j(0.42, 0.0).contradicts(2, 1.0, small), Some(Jump::Curvature(0.42)));
-        assert_eq!(j(0.42, 5.0).contradicts(3, 1.0, small), Some(Jump::Curvature(0.42)), "κ first");
-        assert_eq!(j(0.0, 5.0).contradicts(3, 1.0, small), Some(Jump::CurvatureSlope(5.0)));
-        assert_eq!(j(0.42, 5.0).contradicts(1, 1.0, small), None, "G1 lets κ jump");
+        assert_eq!(j(1e-10, 2e3).contradicts(2, 1.0), None);
+        assert_eq!(j(1e-10, 3e-8).contradicts(3, 1.0), None);
+        assert_eq!(j(0.42, 0.0).contradicts(2, 1.0), Some(Jump::Curvature(0.42)));
+        assert_eq!(j(0.42, 5.0).contradicts(3, 1.0), Some(Jump::Curvature(0.42)), "κ first");
+        assert_eq!(j(0.0, 5.0).contradicts(3, 1.0), Some(Jump::CurvatureSlope(5.0)));
+        assert_eq!(j(0.42, 5.0).contradicts(1, 1.0), None, "G1 lets κ jump");
         // On a chord of 1000 a jump of 1e-6 in κ is 1e-3 on a unit chord.
-        assert_eq!(j(1e-6, 0.0).contradicts(2, 1000.0, small), Some(Jump::Curvature(1e-6)));
-        assert_eq!(j(1e-6, 0.0).contradicts(2, 1.0, small), None);
-        assert_eq!(j(f64::NAN, f64::NAN).contradicts(3, 1.0, small), None);
+        assert_eq!(j(1e-6, 0.0).contradicts(2, 1000.0), Some(Jump::Curvature(1e-6)));
+        assert_eq!(j(1e-6, 0.0).contradicts(2, 1.0), None);
+        assert_eq!(j(f64::NAN, f64::NAN).contradicts(3, 1.0), None);
+        // A size not measured is taken as none.
+        assert_eq!(JunctionReport { size: None, ..j(0.42, 0.0) }.contradicts(2, 1.0), Some(Jump::Curvature(0.42)));
         // At a sharp nose, fitted G3 (E904 of the airfoil library): κ 1e3
         // and dκ/ds 3.2e5 on both sides, which rounding leaves 7.4e-4 apart,
         // a jump of 2.3e-9 of it.
-        let nose = JunctionSize { curvature: 1.034082e3, curvature_slope: 3.222160e5 };
-        assert_eq!(j(2e-9, 7.4e-4).contradicts(3, 1.0, nose), None);
+        let nose = at(JunctionSize { curvature: 1.034082e3, curvature_slope: 3.222160e5 });
+        assert_eq!(nose(2e-9, 7.4e-4).contradicts(3, 1.0), None);
         // A jump of a thousandth of it is one.
-        assert_eq!(j(0.0, 322.0).contradicts(3, 1.0, nose), Some(Jump::CurvatureSlope(322.0)));
-        assert_eq!(j(1.03, 0.0).contradicts(3, 1.0, nose), Some(Jump::Curvature(1.03)));
+        assert_eq!(nose(0.0, 322.0).contradicts(3, 1.0), Some(Jump::CurvatureSlope(322.0)));
+        assert_eq!(nose(1.03, 0.0).contradicts(3, 1.0), Some(Jump::Curvature(1.03)));
         // Its size is on the unit chord too: on a chord of 1000 that nose
         // measures κ 1.03 and dκ/ds 0.322, so their jumps are judged so.
-        let nose_mm = JunctionSize { curvature: 1.034082, curvature_slope: 0.322216 };
-        assert_eq!(j(2e-12, 7.4e-10).contradicts(3, 1000.0, nose_mm), None);
-        assert_eq!(j(0.0, 3.22e-4).contradicts(3, 1000.0, nose_mm), Some(Jump::CurvatureSlope(3.22e-4)));
+        let nose_mm = at(JunctionSize { curvature: 1.034082, curvature_slope: 0.322216 });
+        assert_eq!(nose_mm(2e-12, 7.4e-10).contradicts(3, 1000.0), None);
+        assert_eq!(nose_mm(0.0, 3.22e-4).contradicts(3, 1000.0), Some(Jump::CurvatureSlope(3.22e-4)));
         // A size not a number judges as 1.
-        let none = JunctionSize { curvature: f64::NAN, curvature_slope: f64::INFINITY };
-        assert_eq!(j(0.42, 0.0).contradicts(2, 1.0, none), Some(Jump::Curvature(0.42)));
+        let none = at(JunctionSize { curvature: f64::NAN, curvature_slope: f64::INFINITY });
+        assert_eq!(none(0.42, 0.0).contradicts(2, 1.0), Some(Jump::Curvature(0.42)));
     }
 
     /// The sizes at a junction are the larger of its two sides', measured
@@ -848,33 +956,61 @@ mod tests {
         (airfoil, fit)
     }
 
-    /// A report of an older file, without the shape, the worst point and
-    /// the inflections, gets them as the fit's own report has them, measured
-    /// on the outline.
+    /// A report of an older file, without the shape, the worst point, the
+    /// inflections and the junctions' sizes, or without its curvature
+    /// measures, gets them as the fit's own report has them, measured on the
+    /// outline; the shape only when asked, as it is the slow part. What a
+    /// report holds is kept, whatever it is: nothing says it was measured
+    /// otherwise.
     #[test]
     fn a_report_of_an_older_file_gets_what_it_lacks() {
         let (airfoil, fit) = naca0012_fit();
         let full = fit_report(&airfoil.sections, &fit, Some(6), None);
         assert!(full.worst_point.is_some() && full.fairness.as_ref().unwrap().inflections.is_some());
+        assert!(full.fairness.as_ref().unwrap().junctions.iter().all(|j| j.size.is_some()));
+        assert!(!full.lacks_curvature() && !full.lacks_shape());
         let mut old = full.clone();
         old.worst_point = None;
         old.fairness.as_mut().unwrap().inflections = None;
+        old.fairness.as_mut().unwrap().junctions[0].size = None;
         old.shape = None;
         old.shape_measured = false;
-        old.measure_when_shown(&airfoil.coordinates, &fit.curves(), fit.degree);
+        assert!(old.lacks_curvature() && old.lacks_shape());
+        let curves = fit.curves();
+        let mut quick = old.clone();
+        assert!(quick.complete(&airfoil.coordinates, &curves, fit.degree, false).is_none());
+        assert!(!quick.lacks_curvature() && quick.lacks_shape());
+        assert_eq!(quick, Report { shape: None, shape_measured: false, ..full.clone() });
+        let shape = old.complete(&airfoil.coordinates, &curves, fit.degree, true);
         assert_eq!(old, full);
-        // The worst point it has is kept; the curvature measures and the
-        // shape, of the curves alone, are taken again, as an older version
-        // counted the extrema of each section on its own and measured the
-        // shape from the horizontal through the trailing edge.
+        assert_eq!(shape.as_ref().map(ShapeReport::of), full.shape);
+        // Without curvature measures (as the import of formats 1 and 2
+        // leaves them out): all of them.
+        let mut none = Report { fairness: None, ..full.clone() };
+        assert!(none.lacks_curvature());
+        none.complete(&airfoil.coordinates, &curves, fit.degree, true);
+        assert_eq!(none, full);
+        // What it holds is kept.
         let mut kept = full.clone();
         kept.worst_point = Some(3);
         let stale = kept.fairness.as_mut().unwrap();
         (stale.inflections, stale.curvature_extrema) = (Some(7), 99);
         kept.shape.as_mut().unwrap().max_camber = 0.5;
-        kept.measure_when_shown(&airfoil.coordinates, &fit.curves(), fit.degree);
-        assert_eq!(kept.worst_point, Some(3));
-        assert_eq!((&kept.fairness, &kept.shape), (&full.fairness, &full.shape));
+        let before = kept.clone();
+        assert!(kept.complete(&airfoil.coordinates, &curves, fit.degree, true).is_none());
+        assert_eq!(kept, before);
+        // A report completed elsewhere gives this one what it lacks, and
+        // nothing else.
+        let mut adopting = Report { worst_point: None, shape: None, shape_measured: false, ..before.clone() };
+        adopting.fairness.as_mut().unwrap().junctions[0].size = None;
+        assert_eq!(adopting.adopt(&full), Adopted { curvature: true, shape: true });
+        assert_eq!(adopting, Report { worst_point: full.worst_point, shape: full.shape, ..before.clone() });
+        assert_eq!(adopting.clone().adopt(&full), Adopted::default(), "nothing left to take");
+        let mut bare = Report { fairness: None, ..full.clone() };
+        assert_eq!(bare.adopt(&quick), Adopted { curvature: true, shape: false });
+        assert_eq!(bare, full);
+        let mut shapeless = Report { shape: None, shape_measured: false, ..full.clone() };
+        assert_eq!(shapeless.adopt(&full), Adopted { curvature: false, shape: true });
     }
 
     /// A diverged fit, its control points no numbers, has no worst point and
@@ -890,6 +1026,8 @@ mod tests {
         }
         let r = fit_report(&airfoil.sections, &fit, Some(6), Some(1e-3));
         assert_eq!((r.worst_point, r.fairness.as_ref().unwrap().inflections), (None, Some(0)));
+        // It lacks nothing to measure: no worst point is there to find.
+        assert!(!r.lacks_curvature());
         let searched = bspline_varpro::chain::chain_deviations(&chain_data(&airfoil.sections), &fit.curves());
         assert!(searched.iter().all(|&d| d == f64::INFINITY));
         assert_eq!((r.max_deviation, r.rms_deviation), (f64::INFINITY, f64::INFINITY));

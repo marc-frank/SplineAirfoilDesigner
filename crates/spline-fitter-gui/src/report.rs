@@ -23,7 +23,10 @@ pub struct ReportPanel {
     pub key: u64,
     pub title: String,
     pub report: Report,
-    pub shape: Option<Shape>,
+    /// The shape for its chart, measured when the chart is first drawn
+    /// (`None` until then): the report keeps its maxima alone, and
+    /// measuring it is the slow part of a report.
+    pub shape: Option<Option<Shape>>,
     pub view: View,
 }
 
@@ -150,7 +153,7 @@ pub(crate) struct JunctionFact {
 
 /// The derivative order a fitted continuity label links: 3 of "G3" or
 /// "C3", 0 of what it cannot read.
-fn order_of(label: &str) -> usize {
+pub(crate) fn order_of(label: &str) -> usize {
     label.get(1..2).and_then(|d| d.parse().ok()).unwrap_or(0)
 }
 
@@ -387,27 +390,25 @@ impl App {
             h.finish()
         };
         // Current while it is of this fit and its report is the fit's. A run
-        // shown again brings a fresh copy of its stored report, whose
-        // curvature measures and shape may be of an older way of measuring
-        // and which an older project's lacks the worst point in: measured
-        // again below, so the verdict and the groups read the same report.
+        // shown again brings a fresh copy of its stored report, which an
+        // older project's may lack measures in: completed below, so the
+        // verdict and the groups read the same report.
         if fit.report.as_ref().is_some_and(|r| self.report_panel.as_ref().is_some_and(|panel| panel.key == key && panel.report.same(r))) {
             return true;
         }
-        let curves = fit.curves();
+        let (curves, degree) = (fit.curves(), fit.degree);
         let shape = if let Some(report) = &mut fit.report {
-            // The curvature measures and the shape are of the curves alone,
-            // and how they are taken has changed (the extrema are counted
-            // along the chain, the shape along the chord): a saved report's
-            // are measured again, so that its counts and maxima are those of
-            // the charts beside it. A report saved before the worst point was
-            // measured gets it now, on the airfoil's own points, whatever cut
-            // is on screen.
-            // The shape for its chart is the one measured here, once.
-            report.measure_when_shown(&airfoil.coordinates, &curves, fit.degree)
+            // A stored report is shown as it was measured, at once; only
+            // what it lacks (a report of a file written before that was
+            // measured, or of the import of formats 1 and 2) is measured
+            // now, the worst point on the airfoil's own points whatever cut
+            // is on screen. The project gets those measures from the
+            // background measuring ([`crate::measuring`]).
+            let lacks = report.lacks_curvature() || report.lacks_shape() || report.worst_point.is_none();
+            lacks.then(|| report.complete(&airfoil.coordinates, &curves, degree, true)).flatten().map(Some)
         } else {
             fit.report = Some(spline_fitter::analysis::fit_report(&airfoil.sections, fit, Some(airfoil.precision), None));
-            spline_fitter::bspline_varpro::airfoil::thickness_and_camber(&curves).ok()
+            None
         };
         let title = [&airfoil.filename, &airfoil.name].into_iter().find(|s| !s.is_empty()).cloned().unwrap_or_else(|| "Fit report".into());
         let report = fit.report.clone().expect("made above");
@@ -461,15 +462,16 @@ impl App {
         // from it), whatever cut is on screen: it is of the outline.
         let chord = self.airfoil.as_ref().and_then(|a| crate::profiles::chord_length(&a.coordinates)).unwrap_or(1.0);
         let airfoil = self.airfoil.as_ref().filter(|a| a.num_sections() == sections);
-        // What the jumps are measured against: κ and dκ/ds where they are.
-        let sizes = if measures.is_empty() { Vec::new() } else { spline_fitter::analysis::junction_sizes(&fit.curves()) };
+        // What the jumps are measured against, κ and dκ/ds where they are,
+        // as the report keeps them; measured here only where it lacks them.
+        let sizes = if measures.iter().any(|m| m.size.is_none()) { spline_fitter::analysis::junction_sizes(&fit.curves()) } else { Vec::new() };
         (0..sections.saturating_sub(1))
             .map(|k| {
                 let label = fitted.get(k).cloned();
                 let caution = label.as_ref().zip(measures.get(k)).and_then(|(label, m)| {
-                    let size = sizes.get(k).copied().unwrap_or_default();
+                    let m = spline_fitter::analysis::JunctionReport { size: m.size.or(sizes.get(k).copied()), ..*m };
                     // In the readout's own form, as the measures under it.
-                    let (what, by) = match m.contradicts(order_of(label), chord, size)? {
+                    let (what, by) = match m.contradicts(order_of(label), chord)? {
                         Jump::Curvature(v) => ("the curvature", v),
                         Jump::CurvatureSlope(v) => ("the slope of the curvature, dκ/ds,", v),
                     };
@@ -729,7 +731,8 @@ impl App {
         }
         let fit = self.fit.clone().expect("a report has a fit");
         let report = self.report_panel.as_ref().expect("made above").report.clone();
-        let shape_drawn = self.report_panel.as_ref().is_some_and(|r| r.shape.is_some());
+        // An airfoil's shape has its chart.
+        let shape_drawn = report.shape.is_some();
         let reported = self.reported_run();
         let (search_row, run) = match &reported {
             Some((s, r)) => (*s, Some(r)),
@@ -977,9 +980,16 @@ impl App {
             if group.chart == Chart::Shape {
                 ui.add_space(size::CONTROL_GAP);
                 let (rect, _) = ui.allocate_exact_size(egui::vec2(width, SHAPE_HEIGHT), Sense::hover());
+                // Measured the first time it is drawn.
+                if self.report_panel.as_ref().is_some_and(|panel| panel.shape.is_none()) {
+                    let shape = self.fit.as_ref().and_then(|f| spline_fitter::bspline_varpro::airfoil::thickness_and_camber(&f.curves()).ok());
+                    if let Some(panel) = self.report_panel.as_mut() {
+                        panel.shape = Some(shape);
+                    }
+                }
                 if let Some(panel) = self.report_panel.as_mut() {
                     panel.view.in_page = true;
-                    if let Some(shape) = panel.shape.as_ref() {
+                    if let Some(shape) = panel.shape.as_ref().and_then(Option::as_ref) {
                         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
                         shape_plot(&mut child, &p, shape, &mut panel.view);
                     }

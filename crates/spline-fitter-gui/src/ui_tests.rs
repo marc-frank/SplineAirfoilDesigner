@@ -13,7 +13,7 @@ use crate::explorer::Row;
 
 /// The window, whose numbers have the decimal point `.` under test
 /// ([`crate::locale::decimal_point`]).
-fn harness() -> Harness<'static, App> {
+pub(crate) fn harness() -> Harness<'static, App> {
     Harness::builder().with_size([1500.0, 950.0]).wgpu_setup(wgpu_setup()).build_eframe(|cc| App::new(cc))
 }
 
@@ -38,7 +38,7 @@ fn settings_control(h: &Harness<'static, App>, label: &str) -> egui::Rect {
 }
 
 /// Runs frames until the running fit (or sweep) ends.
-fn finish(h: &mut Harness<'static, App>) {
+pub(crate) fn finish(h: &mut Harness<'static, App>) {
     for _ in 0..3000 {
         h.step();
         if !h.state().fitting() {
@@ -129,7 +129,7 @@ fn reference_session() {
         assert_eq!(app.projects.runs().len(), 2);
         // The table says so of its run, as of the VarPro run's G3.
         let per_junction = crate::runs::COLUMNS.iter().find(|c| c.name == "Per junction").unwrap();
-        let said: Vec<String> = app.projects.runs().iter().map(|r| per_junction.text(&per_junction.cell(r, ""))).collect();
+        let said: Vec<String> = app.projects.runs().iter().map(|r| per_junction.text(&per_junction.cell(r, Default::default()))).collect();
         assert_eq!(said, ["G3", "C2"]);
     }
     shot(&mut h, "4_direct_lsq");
@@ -809,28 +809,37 @@ fn a_run_that_is_no_curve_fails_to_load() {
     assert_eq!(sound.state().projects.runs().len(), 2);
 }
 
-/// A saved report's curvature measures are taken again when it is shown:
-/// they are of the curve alone, and a report saved before the extrema
-/// were counted along the chain had each section's count, beside
-/// curvature points that count along it.
+/// A saved report is shown as it was measured, at once: a measure it
+/// holds is never taken again (a held count, here one less than the curve
+/// has, stays). What it lacks (the inflections, a junction's size, the
+/// shape, the worst point, as of a file written before they were kept)
+/// is measured when it is shown, and the panel's report is the stored one
+/// with those.
 #[test]
-fn a_saved_report_is_measured_again_when_shown() {
+fn a_saved_report_is_shown_as_saved_and_gets_what_it_lacks() {
     let mut h = harness();
     h.state_mut().new_naca_airfoil("0012", 41, true);
     h.run_steps(2);
     h.state_mut().on_fit();
     finish(&mut h);
     let report = |h: &Harness<'static, App>| h.state().fit.as_ref().unwrap().report.clone().unwrap();
-    let measured = report(&h).fairness.unwrap();
-    // As an earlier version saved it: the leading edge's peak, on the
-    // junction, not counted.
+    let measured = report(&h);
+    assert!(!measured.lacks_curvature() && !measured.lacks_shape() && measured.worst_point.is_some());
     let app = h.state_mut();
-    app.fit.as_mut().unwrap().report.as_mut().unwrap().fairness.as_mut().unwrap().curvature_extrema -= 1;
+    let stored = app.fit.as_mut().unwrap().report.as_mut().unwrap();
+    let f = stored.fairness.as_mut().unwrap();
+    f.curvature_extrema -= 1;
+    f.inflections = None;
+    f.junctions[0].size = None;
+    (stored.shape, stored.shape_measured, stored.worst_point) = (None, false, None);
     app.report_panel = None;
     app.on_report();
     h.run_steps(3);
-    assert_eq!(h.state().report_panel.as_ref().unwrap().report.fairness.as_ref(), Some(&measured));
-    assert_eq!(report(&h).fairness.as_ref(), Some(&measured));
+    let shown = &h.state().report_panel.as_ref().unwrap().report;
+    let mut expected = measured.clone();
+    expected.fairness.as_mut().unwrap().curvature_extrema -= 1;
+    assert!(shown.same(&expected), "{shown:?}");
+    assert_eq!(report(&h).fairness, expected.fairness);
 }
 
 /// Cancel ends a sweep also when it comes as a fit has just ended: the
@@ -1580,7 +1589,7 @@ fn values_are_copied_from_the_tables() {
     // The run's results under their heads, as the table writes them.
     {
         let run = h.state().projects.run(1).unwrap().clone();
-        let cells = crate::runs::row(&run, "naca2412");
+        let cells = crate::runs::row(&run, h.state().projects.of_row(run.airfoil));
         let fields: Vec<&str> = lines[1].split('\t').collect();
         let column = |name: &str| crate::runs::column_named(name).unwrap();
         assert_eq!(fields[2], cells[column("Max deviation")].1, "{lines:?}");
@@ -3243,6 +3252,8 @@ fn a_jump_against_the_continuity_fitted_is_cautioned() {
         let section = &mut fit.section_control_points[0];
         let n = section.len();
         section[n - 3].y += 2e-3;
+        // The report was of the curve before: measured again.
+        fit.report = None;
     }
     h.run_steps(3);
     let jump = h.state().fit.as_ref().unwrap().report.as_ref().unwrap().fairness.as_ref().unwrap().junctions[0].curvature_jump;
@@ -3294,6 +3305,13 @@ fn a_jump_at_a_sharp_nose_is_judged_by_its_size() {
         let facts = h.state().junction_facts(&fit, run.as_ref());
         let m = fit.report.as_ref().unwrap().fairness.as_ref().unwrap().junctions[0];
         let size = spline_fitter::analysis::junction_sizes(&fit.curves())[0];
+        // The log's Junction caution column says the same, from the
+        // measures the run stores.
+        let mut stored = run.unwrap();
+        stored.result = fit.clone();
+        let of = h.state().projects.of_row(stored.airfoil);
+        let column = &crate::runs::COLUMNS[crate::runs::column_named("Junction caution").unwrap()];
+        assert_eq!(column.cell(&stored, of), crate::runs::Cell::Bool(facts[0].caution.is_some()));
         (facts[0].fitted.clone(), facts[0].caution.clone(), m.curvature_slope_jump, size)
     };
     let (fitted, caution, _, size) = measures(&h);
@@ -3303,7 +3321,10 @@ fn a_jump_at_a_sharp_nose_is_judged_by_its_size() {
     // The fourth control point from the nose moved: dκ/ds jumps there, by
     // as much as the move (κ keeps).
     let nudge = |h: &mut Harness<'static, App>, by: f64| {
-        let section = &mut h.state_mut().fit.as_mut().unwrap().section_control_points[0];
+        let fit = h.state_mut().fit.as_mut().unwrap();
+        // The report was of the curve before: measured again.
+        fit.report = None;
+        let section = &mut fit.section_control_points[0];
         let n = section.len();
         section[n - 4].y += by;
         h.run_steps(3);
@@ -3446,6 +3467,8 @@ fn phase_10_shots() {
             let section = &mut fit.section_control_points[0];
             let n = section.len();
             section[n - 3].y += 2e-3;
+            // The report was of the curve before: measured again.
+            fit.report = None;
         }
         for (group, open) in [("Deviation", false), ("Junctions", true), ("Solver", false)] {
             h.state_mut().store.set_bool(&format!("report/open/{group}"), open);
@@ -3489,7 +3512,7 @@ fn group_by_airfoil_lists_each_airfoil_with_its_runs() {
     assert_eq!(best.spline_config.num_control_points, 12);
     let runs = h.state().projects.runs().to_vec();
     assert!(runs.iter().filter(|r| r.airfoil == ids[0]).all(|r| r.result.report.as_ref().unwrap().max_deviation >= best.result.report.as_ref().unwrap().max_deviation));
-    let best_cells = crate::runs::row(&best, "naca2412");
+    let best_cells = crate::runs::row(&best, h.state().projects.of_row(best.airfoil));
     assert_eq!(cell(0, MAX_DEVIATION_COLUMN), best_cells[MAX_DEVIATION_COLUMN].1);
     assert_eq!(cell(0, CONTROL_POINTS_COLUMN), best_cells[CONTROL_POINTS_COLUMN].1);
     // Every other cell is blank, and so is every cell of 4415 but its name.
@@ -4248,6 +4271,86 @@ fn a_project_long_to_write_is_saved_behind_a_progress_bar() {
     std::fs::set_permissions(&path, permissions).unwrap();
 }
 
+/// A project of an older version opens at once, its runs' curvature
+/// measures, junction sizes and shapes not measured: their columns are
+/// blank. They are measured in the background and fill the columns, which
+/// then sort and filter as any other; the project is not unsaved by them,
+/// and a save keeps them, so the next opening measures nothing.
+#[test]
+fn an_older_project_s_measures_are_taken_in_the_background() {
+    use crate::runs::Cell;
+    const PYTHON: &[u8] = include_bytes!("../../spline-fitter/tests/fixtures/python.asfproj");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("python.asfproj");
+    std::fs::write(&path, PYTHON).unwrap();
+    let mut h = harness();
+    assert!(h.state_mut().open_project(&path));
+    let named = ["Curvature extrema", "Inflections", "Max curvature", "Roughness", "Junction gap", "Junction Δκ", "Junction caution", "Worst point"]
+        .map(|name| crate::runs::column_named(name).unwrap_or_else(|| panic!("{name}")));
+    let cells = |h: &mut Harness<'static, App>| -> Vec<Vec<Cell>> {
+        let table = h.state_mut().table();
+        table.rows.iter().map(|(_, cells)| named.iter().map(|&c| cells[c].0.clone()).collect()).collect()
+    };
+    // The runs lack measures; the measuring begins after the first frames.
+    assert!(h.state().measuring.as_ref().is_some_and(|m| !m.begun()), "the runs lack measures");
+    let before = cells(&mut h);
+    assert_eq!(before.len(), 2);
+    assert!(before.iter().all(|row| row.iter().all(|c| *c == Cell::Blank)), "{before:?}");
+    // Measured, they show.
+    let deadline = std::time::Instant::now() + Duration::from_secs(120);
+    while h.state().measuring.is_some() {
+        assert!(std::time::Instant::now() < deadline, "measured in time");
+        std::thread::sleep(Duration::from_millis(20));
+        h.run_steps(1);
+    }
+    h.run_steps(2);
+    let after = cells(&mut h);
+    assert!(after.iter().all(|row| row.iter().all(|c| *c != Cell::Blank)), "{after:?}");
+    assert!(after.iter().all(|row| matches!(row[6], Cell::Bool(_)) && matches!(row[7], Cell::Keyed(..))), "{after:?}");
+    assert!(!h.state().projects.modified, "measures do not make the project unsaved");
+    // Each run's report has every measure, as a fit of this version has.
+    for run in h.state().projects.runs() {
+        let report = run.result.report.as_ref().unwrap();
+        assert!(!report.lacks_curvature() && !report.lacks_shape(), "run {}", run.number);
+    }
+    // Sorted by roughness, down, and filtered by it.
+    let roughness = named[3];
+    let value = |row: &[Cell]| match row[3] {
+        Cell::Float(v) => v,
+        ref c => panic!("{c:?}"),
+    };
+    let (low, high) = (value(&after[0]).min(value(&after[1])), value(&after[0]).max(value(&after[1])));
+    assert!(low < high, "two roughnesses");
+    h.state_mut().explorer.sort = (roughness, false);
+    h.run_steps(2);
+    let sorted: Vec<f64> = cells(&mut h).iter().map(|row| value(row)).collect();
+    assert_eq!(sorted, [high, low]);
+    // A condition is the filter, as the column's popup sets it.
+    let filters = &mut h.state_mut().explorer.filters;
+    filters.said.insert(roughness, format!("<{}", (low + high) / 2.0));
+    filters.excluded.insert(roughness, Default::default());
+    h.run_steps(2);
+    assert_eq!(h.state_mut().table().passed, 1);
+    let filters = &mut h.state_mut().explorer.filters;
+    (filters.said, filters.excluded) = Default::default();
+    h.run_steps(2);
+    // Saved, the file keeps them: opened again, nothing is measured.
+    h.state_mut().on_save_project();
+    h.run_steps(3);
+    if let Some(crate::dialogs::Dialog::Confirm(_)) = &h.state().dialog {
+        use egui_kittest::kittest::Queryable;
+        h.get_by_label("Convert python.asfproj").click();
+        h.run_steps(3);
+    }
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains("\"curvature_slope\":[") && text.contains("\"worst_point\":") && text.contains("\"shape\":{"));
+    let mut again = harness();
+    assert!(again.state_mut().open_project(&path));
+    again.run_steps(2);
+    assert!(again.state().measuring.is_none(), "nothing to measure");
+    assert_eq!(cells(&mut again), after);
+}
+
 /// Saving over a file of format 1 or 2 asks first: format 3 is what
 /// versions before 0.3 cannot open. Cancel leaves the file as it was;
 /// Convert saves the project to it, and a later Save does not ask again.
@@ -4445,7 +4548,7 @@ fn the_fit_button_stays_at_the_end_of_the_run_bar() {
 fn the_pivoted_table_scrolls_through_its_runs() {
     // A window tall enough to show every row (setting) of the pivot, and
     // narrow enough that the runs do not all fit across.
-    let mut h = Harness::builder().with_size([1000.0, 1100.0]).wgpu_setup(wgpu_setup()).build_eframe(|cc| App::new(cc));
+    let mut h = Harness::builder().with_size([1000.0, 1500.0]).wgpu_setup(wgpu_setup()).build_eframe(|cc| App::new(cc));
     h.state_mut().new_naca_airfoil("2412", 41, true);
     h.run_steps(2);
     {
@@ -4461,7 +4564,7 @@ fn the_pivoted_table_scrolls_through_its_runs() {
     h.state_mut().refresh_comparison();
     h.state_mut().explorer.pivot = true;
     // The log dragged tall enough for every row of the pivot.
-    h.state_mut().log_height = Some(800.0);
+    h.state_mut().log_height = Some(1150.0);
     h.run_steps(4);
     let ids: Vec<Row> = h.state().projects.runs().iter().map(|r| Row::Run(r.number)).collect();
     assert_eq!((ids.len(), h.state().explorer.scrolled), (20, 0.0));
@@ -6150,6 +6253,98 @@ fn library_harness() -> (Harness<'static, App>, tempfile::TempDir) {
     }
     h.run_steps(6);
     (h, dir)
+}
+
+/// The library opened (an import of format 2, whose runs lack the curvature
+/// measures and shapes) and measured in the background: what the opening,
+/// the measuring and the frames that take its measures cost, and how fast
+/// a run's report shows, before and after. The fairness and junction
+/// columns moved next to the airfoil, shot before and after, sorted by
+/// roughness. `SPLINE_FITTER_LIBRARY=<project> SPLINE_FITTER_SHOTS=<folder>
+/// cargo test --release -- --ignored the_library_is_measured_in_the_background --nocapture`.
+#[test]
+#[ignore = "reads the project file that SPLINE_FITTER_LIBRARY names"]
+fn the_library_is_measured_in_the_background() {
+    use crate::dialogs::Dialog;
+    let Some(source) = std::env::var_os("SPLINE_FITTER_LIBRARY") else { panic!("SPLINE_FITTER_LIBRARY names no project file") };
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(std::path::Path::new(&source).file_name().unwrap());
+    std::fs::copy(&source, &path).unwrap();
+    let mut h = harness_of(1500.0, 950.0);
+    h.state_mut().set_theme(Some(crate::theme::ThemeMode::Light), Some(0));
+    h.run_steps(2);
+    let opened = std::time::Instant::now();
+    assert!(h.state_mut().open_project(&path));
+    while matches!(h.state().dialog, Some(Dialog::Opening(_))) {
+        h.step();
+    }
+    let read_at = opened.elapsed();
+    h.step();
+    let first_frame = opened.elapsed();
+    println!("Opened in {read_at:.2?}, its first frame drawn at {first_frame:.2?}");
+    // The new columns after the airfoil's.
+    let names = ["Run", "Airfoil", "Roughness", "Max curvature", "Curvature extrema", "Inflections", "Junction caution", "Junction Δκ", "Worst point", "Max deviation"];
+    let front: Vec<usize> = names.iter().map(|n| crate::runs::column_named(n).unwrap()).collect();
+    let mut order = front.clone();
+    order.extend(crate::runs::default_order().into_iter().filter(|c| !front.contains(c)));
+    h.state_mut().explorer.order = order;
+    h.state_mut().explorer.sort = (crate::runs::column_named("Roughness").unwrap(), false);
+    h.run_steps(3);
+    shot(&mut h, "measures_library_before");
+    // A report shown before its run is measured measures what it lacks.
+    let report_time = |h: &mut Harness<'static, App>, row: Row| {
+        h.state_mut().select_run(row);
+        let t = std::time::Instant::now();
+        h.step();
+        t.elapsed()
+    };
+    let first = h.state_mut().first_row().unwrap().0;
+    println!("A run's report shown before measuring: {:.1?}", report_time(&mut h, first));
+    let mut slow = Vec::new();
+    while h.state().measuring.is_some() {
+        let t = std::time::Instant::now();
+        h.step();
+        let frame = t.elapsed();
+        if frame > std::time::Duration::from_millis(30) {
+            slow.push((opened.elapsed().as_secs_f32(), frame.as_secs_f32() * 1000.0));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(16));
+    }
+    println!("Measured at {:.1?} from the opening; frames over 30 ms (at s, ms): {slow:.1?}", opened.elapsed());
+    assert!(h.state().projects.runs().iter().all(|r| r.result.report.as_ref().is_none_or(|r| !r.lacks_curvature() && !r.lacks_shape())));
+    assert!(!h.state().projects.modified);
+    h.run_steps(3);
+    // What the log costs to make again, every measure in it.
+    for _ in 0..3 {
+        h.state_mut().projects.touch();
+        let t = std::time::Instant::now();
+        h.step();
+        println!("The log made again in {:.2?}", t.elapsed());
+    }
+    let first = h.state_mut().first_row().unwrap().0;
+    let second = h.state().projects.runs()[1].number;
+    println!("A run's report shown after: {:.1?}", report_time(&mut h, Row::Run(second)));
+    h.state_mut().select_run(first);
+    h.run_steps(4);
+    shot(&mut h, "measures_library_after");
+    // Saved with every measure, and opened again: what the opening and the
+    // first frame cost now.
+    let saved = dir.path().join("measured.asfproj");
+    std::fs::write(&saved, spline_fitter::project::v3::project_bytes(h.state().projects.file.as_ref().unwrap()).unwrap()).unwrap();
+    drop(h);
+    for _ in 0..2 {
+        let mut again = harness_of(1500.0, 950.0);
+        again.run_steps(2);
+        let opened = std::time::Instant::now();
+        assert!(again.state_mut().open_project(&saved));
+        while matches!(again.state().dialog, Some(Dialog::Opening(_))) {
+            again.step();
+        }
+        let read_at = opened.elapsed();
+        again.step();
+        println!("Saved measured ({:.1} MB), opened again in {read_at:.2?}, its first frame at {:.2?}", std::fs::metadata(&saved).unwrap().len() as f64 / 1e6, opened.elapsed());
+        assert!(again.state().measuring.is_none());
+    }
 }
 
 /// What a step through the library costs: holding Down in the log, and a

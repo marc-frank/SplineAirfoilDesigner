@@ -6,8 +6,12 @@
 //! messages; they are read with the decoders of format 2. An airfoil's
 //! junctions are the wire's own `junctions`, as format 2 has no inserted
 //! junction ([`crate::geometry::Place`]): a point index, or `[after, x, y]`.
+//! The result comes with the report of every fit it holds, measured by the
+//! worker ([`RawResult::reports`]), so that the window measures nothing:
+//! every measure, exactly, in the wire's own encoding ([`encode_report`]).
 
 use super::legacy::{decode_airfoil_with, decode_optimization_config, decode_spline_config, Json, Part};
+use crate::analysis::{FairnessReport, JunctionReport, JunctionSize, Report, ShapeReport};
 use crate::geometry::{AirfoilData, Place};
 use crate::models::{placement_value, OptimizationConfig, SplineConfig, ToleranceMetric};
 use crate::optimize::{RawResult, SearchOutcome, Update, UpdateKind};
@@ -243,7 +247,18 @@ pub fn numbers(u: &Update) -> String {
 pub enum Message {
     Update(OwnedUpdate),
     /// The finished fit, or why it failed.
-    Done(std::result::Result<RawResult, String>),
+    Done(std::result::Result<Finished, String>),
+}
+
+/// A finished fit as the worker sends it: the result, and the report of
+/// it and of each of its earlier fits ([`RawResult::reports`]), whose
+/// measures the window keeps as they are. What a report echoes of the fit
+/// and its settings ([`Report::echo`]) the wire leaves out: the window
+/// fills it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Finished {
+    pub raw: RawResult,
+    pub reports: Vec<Report>,
 }
 
 pub fn update(u: &Update) -> String {
@@ -259,12 +274,122 @@ pub fn update(u: &Update) -> String {
     .to_text()
 }
 
-pub fn done(result: &Result<RawResult>) -> String {
+/// The finished fit with its reports, or why it failed.
+pub fn done(result: &Result<Finished>) -> String {
     match result {
-        Ok(r) => obj(vec![("type", string("result")), ("result", encode_raw(r))]),
+        Ok(f) => obj(vec![
+            ("type", string("result")),
+            ("result", encode_raw(&f.raw)),
+            ("reports", Json::Array(f.reports.iter().map(encode_report).collect())),
+        ]),
         Err(e) => obj(vec![("type", string("error")), ("message", string(&e.0))]),
     }
     .to_text()
+}
+
+/// The worker's answer to a fit request: the fit of the settings on the
+/// airfoil, with its reports measured there.
+pub fn answer(request: &str, monitor: &mut dyn crate::optimize::Monitor) -> Result<Finished> {
+    let (config, options, airfoil) = parse_request(request)?;
+    let raw = crate::optimize::run_optimization(&config, &options, &airfoil, monitor)?;
+    let reports = raw.reports(&options, &airfoil)?;
+    Ok(Finished { raw, reports })
+}
+
+fn opt_int(v: Option<usize>) -> Json {
+    v.map_or(Json::Null, int)
+}
+
+/// A report's measures: what it echoes of the fit is left out. A junction
+/// is `[gap, tangent angle, Δκ, Δ dκ/ds]`, with `κ, dκ/ds` after them
+/// where its size is measured; the shape `[thickness, at, camber, at]`.
+fn encode_report(r: &Report) -> Json {
+    let fairness = r.fairness.as_ref().map_or(Json::Null, |f| {
+        let junction = |j: &JunctionReport| {
+            let size = j.size.map_or(vec![], |s| vec![s.curvature, s.curvature_slope]);
+            floats(&[[j.gap, j.tangent_angle_deg, j.curvature_jump, j.curvature_slope_jump].as_slice(), &size].concat())
+        };
+        obj(vec![
+            ("curvature_extrema", int(f.curvature_extrema)),
+            ("inflections", opt_int(f.inflections)),
+            ("roughness", float(f.roughness)),
+            ("max_curvature_slope", float(f.max_curvature_slope)),
+            ("max_curvature", float(f.max_curvature)),
+            ("leading_edge_radius", opt_float(f.leading_edge_radius)),
+            ("junctions", Json::Array(f.junctions.iter().map(junction).collect())),
+        ])
+    });
+    let shape = r.shape.map_or(Json::Null, |s| floats(&[s.max_thickness, s.max_thickness_x, s.max_camber, s.max_camber_x]));
+    obj(vec![
+        ("max_deviation", float(r.max_deviation)),
+        ("worst_point", opt_int(r.worst_point)),
+        ("rms_deviation", float(r.rms_deviation)),
+        ("section_max_deviation", floats(&r.section_max_deviation)),
+        ("fairness", fairness),
+        ("shape_measured", Json::Bool(r.shape_measured)),
+        ("shape", shape),
+    ])
+}
+
+/// The report [`encode_report`] wrote, with nothing echoed yet.
+fn decode_report(json: &Json) -> Result<Report> {
+    let part = Part { json, place: "Fit report" };
+    let fairness = match part.optional("fairness") {
+        None => None,
+        Some(f) => {
+            let f = Part { json: f, place: "Fit report" };
+            let junctions = f
+                .list("junctions")?
+                .iter()
+                .map(|j| match f.floats_of("junctions", j)?.as_slice() {
+                    &[gap, tangent_angle_deg, curvature_jump, curvature_slope_jump, ref size @ ..] => Ok(JunctionReport {
+                        gap,
+                        tangent_angle_deg,
+                        curvature_jump,
+                        curvature_slope_jump,
+                        size: match *size {
+                            [] => None,
+                            [curvature, curvature_slope] => Some(JunctionSize { curvature, curvature_slope }),
+                            _ => return Err(f.error("a junction is not [gap, angle, jump, jump] with its size or without")),
+                        },
+                    }),
+                    _ => Err(f.error("a junction is not [gap, angle, jump, jump] with its size or without")),
+                })
+                .collect::<Result<_>>()?;
+            Some(FairnessReport {
+                curvature_extrema: f.count("curvature_extrema")?,
+                inflections: f.optional("inflections").map(|v| f.count_of("inflections", v)).transpose()?,
+                roughness: f.float("roughness")?,
+                max_curvature_slope: f.float("max_curvature_slope")?,
+                max_curvature: f.float("max_curvature")?,
+                leading_edge_radius: f.opt_float("leading_edge_radius")?,
+                junctions,
+            })
+        }
+    };
+    let shape = match part.optional("shape") {
+        None => None,
+        Some(v) => match part.floats_of("shape", v)?.as_slice() {
+            &[max_thickness, max_thickness_x, max_camber, max_camber_x] => Some(ShapeReport { max_thickness, max_thickness_x, max_camber, max_camber_x }),
+            _ => bail!("Fit report: the shape is not [thickness, at, camber, at]."),
+        },
+    };
+    Ok(Report {
+        max_deviation: part.float("max_deviation")?,
+        worst_point: part.optional("worst_point").map(|v| part.count_of("worst_point", v)).transpose()?,
+        rms_deviation: part.float("rms_deviation")?,
+        section_max_deviation: part.floats_of("section_max_deviation", part.field("section_max_deviation")?)?,
+        control_points: 0,
+        section_control_points: vec![],
+        section_interior_knots: vec![],
+        degree: 0,
+        tolerance: None,
+        tolerance_metric: ToleranceMetric::default(),
+        precision_floor: None,
+        fairness,
+        shape,
+        shape_measured: part.bool_or("shape_measured", false)?,
+    })
 }
 
 pub fn parse(text: &str) -> Result<Message> {
@@ -279,7 +404,10 @@ pub fn parse(text: &str) -> Result<Message> {
             error: part.float("error")?,
             evaluations: part.count("evaluations")?,
         }),
-        "result" => Message::Done(Ok(decode_raw(part.field("result")?)?)),
+        "result" => Message::Done(Ok(Finished {
+            raw: decode_raw(part.field("result")?)?,
+            reports: part.list("reports")?.iter().map(decode_report).collect::<Result<_>>()?,
+        })),
         "error" => Message::Done(Err(part.text("message")?.to_string())),
         other => bail!("Worker message: unknown type '{other}'."),
     })
@@ -471,15 +599,72 @@ mod tests {
         let (c, o, a) = parse_request(&request(&config, &options, &airfoil)).unwrap();
 
         let mut sent = Sent(vec![]);
-        let result = run_optimization(&c, &o, &a, &mut sent);
+        let result = answer(&request(&config, &options, &airfoil), &mut sent);
         assert!(!sent.0.is_empty());
         for text in &sent.0 {
             assert!(matches!(parse(text).unwrap(), Message::Update(_)));
         }
-        let raw = result.clone().unwrap();
+        let finished = result.clone().unwrap();
+        let raw = &finished.raw;
+        // The fit of the request, but for the time it took.
+        let timeless = |r: &RawResult| {
+            let mut r = r.clone();
+            r.seconds = None;
+            for e in &mut r.earlier {
+                e.seconds = None;
+            }
+            if let Some(s) = &mut r.search {
+                s.seconds = 0.0;
+            }
+            r
+        };
+        let alone = run_optimization(&c, &o, &a, &mut Sent(vec![])).unwrap();
+        assert_eq!(timeless(raw), timeless(&alone), "the fit of the request");
         assert!(!raw.earlier.is_empty() && raw.search.is_some(), "a tolerance search, with earlier fits");
-        assert_eq!(parse(&done(&result)).unwrap(), Message::Done(Ok(raw)));
-        let failed: Result<RawResult> = Err(Error::new("no"));
+        // Its reports, of the fit and each earlier one, as fitting measures
+        // them; every measure crosses exactly.
+        assert_eq!(finished.reports.len(), 1 + raw.earlier.len());
+        assert_eq!(finished.reports, raw.reports(&o, &a).unwrap());
+        let Message::Done(Ok(back)) = parse(&done(&result)).unwrap() else { panic!("a result") };
+        assert_eq!(back.raw, finished.raw);
+        for (b, r) in back.reports.iter().zip(&finished.reports) {
+            let mut echoed = b.clone();
+            echoed.echo(&r_fit(r, &finished), Some(a.precision), o.tolerance, o.tolerance_metric);
+            assert!(echoed.same(r), "{echoed:?}
+{r:?}");
+            assert!(r.fairness.as_ref().unwrap().junctions.iter().all(|j| j.size.is_some()) && r.shape_measured && r.worst_point.is_some());
+        }
+        // A report of no numbers (a diverged fit's), one without its
+        // curvature measures, sizes or shape, and one without a worst point
+        // cross as they are.
+        let mut odd = finished.reports[0].clone();
+        odd.max_deviation = f64::INFINITY;
+        odd.worst_point = None;
+        odd.section_max_deviation = vec![f64::NAN, f64::INFINITY];
+        let f = odd.fairness.as_mut().unwrap();
+        (f.roughness, f.leading_edge_radius, f.inflections) = (f64::NAN, None, None);
+        f.junctions[0].size = None;
+        odd.shape = None;
+        let bare = Report { fairness: None, shape_measured: false, ..odd.clone() };
+        for report in [odd, bare] {
+            let sent = Finished { raw: raw.clone(), reports: vec![report.clone()] };
+            let Message::Done(Ok(back)) = parse(&done(&Ok(sent))).unwrap() else { panic!("a result") };
+            let mut echoed = back.reports[0].clone();
+            echoed.echo(&r_fit(&report, &finished), Some(a.precision), o.tolerance, o.tolerance_metric);
+            assert!(echoed.same(&report), "{echoed:?}
+{report:?}");
+        }
+        let failed: Result<Finished> = Err(Error::new("no"));
         assert_eq!(parse(&done(&failed)).unwrap(), Message::Done(Err("no".into())));
+    }
+
+    /// The fit a report of `finished` is of: the one of as many control
+    /// points.
+    fn r_fit(report: &Report, finished: &Finished) -> crate::models::FitResult {
+        std::iter::once(&finished.raw)
+            .chain(&finished.raw.earlier)
+            .map(|r| r.fit_result(0.0, false).unwrap())
+            .find(|f| f.num_control_points() == report.control_points)
+            .unwrap()
     }
 }

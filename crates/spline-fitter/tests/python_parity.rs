@@ -118,8 +118,10 @@ fn projects_round_trip_with_python() {
     assert_eq!(project.read_version.as_deref(), Some("1.0.0"));
     assert_eq!(project.runs.iter().map(|r| r.number).collect::<Vec<_>>(), vec![1, 2]);
     let report = project.runs[0].result.report.as_ref().unwrap();
-    assert!(report.fairness.as_ref().unwrap().leading_edge_radius.is_some());
-    assert!(report.shape.is_some());
+    // It keeps its deviations; the curvature measures and the shape Python
+    // took otherwise are left out, to be measured as this version measures.
+    assert!(report.max_deviation.is_finite() && report.rms_deviation.is_finite());
+    assert!(report.lacks_curvature() && report.lacks_shape());
     // Python's project has one airfoil, which its runs fitted.
     assert_eq!(project.airfoils.len(), 1);
     assert!(project.runs.iter().all(|r| r.airfoil == project.airfoils[0].key));

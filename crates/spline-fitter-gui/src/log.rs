@@ -418,7 +418,7 @@ impl App {
     pub(crate) fn build_rows(&self) -> Built {
         let filters = &self.explorer.filters;
         let matcher = filters.matcher(None);
-        let names = self.projects.airfoil_names();
+        let of_airfoil = self.projects.airfoils_of_rows();
         let mut own: Vec<Entry> = Vec::new();
         let mut fits: BTreeMap<u32, Vec<(Entry, bool)>> = BTreeMap::new();
         let mut passed = 0;
@@ -434,7 +434,7 @@ impl App {
         let mut made = self.explorer.row_cells.borrow_mut();
         made.keep_for(&self.projects);
         for r in self.projects.runs() {
-            let cells = made.of(Row::Run(r.number), || crate::runs::row(r, names.get(&r.airfoil).copied().unwrap_or("")));
+            let cells = made.of(Row::Run(r.number), || crate::runs::row(r, of_airfoil.get(&r.airfoil).copied().unwrap_or_default()));
             note(&cells);
             let shows = matcher.shows(&cells);
             passed += usize::from(shows);
@@ -519,9 +519,10 @@ impl App {
                 let of = runs_of.remove(&a.key).unwrap_or_default();
                 let runs = of.len();
                 let inside = by_airfoil.remove(&a.key).unwrap_or_default();
-                let name = names.get(&a.key).copied().unwrap_or("");
+                let facts = of_airfoil.get(&a.key).copied().unwrap_or_default();
+                let name = facts.name;
                 let best = crate::explorer::best_run(of.into_iter());
-                let cells = made.of(Row::Airfoil(a.key), || airfoil_cells(runs, name, best.map(|r| crate::runs::row(r, name)).as_deref()));
+                let cells = made.of(Row::Airfoil(a.key), || airfoil_cells(runs, name, best.map(|r| crate::runs::row(r, facts)).as_deref()));
                 // With runs, it shows for its rows that show; without, for
                 // its name: the words of the text and the Airfoil column's
                 // filter, whose token counts its name among the values.
@@ -825,8 +826,8 @@ impl App {
 
     /// The width of each of the table's rows' cells as drawn (an en dash
     /// where unused, the Run column's in bold), a row after the other: from
-    /// [`CellMeasures`], measuring only the rows it lacks, and each text
-    /// once.
+    /// [`CellMeasures`], measuring only the rows it lacks, and each shape
+    /// of text once (its digits as 0, [`crate::fonts::digit_shape`]).
     fn cell_widths(&mut self, ui: &Ui, table: &Table) -> Rc<Vec<f32>> {
         let ppp = ui.ctx().pixels_per_point().to_bits();
         if let Some((_, w)) = table.cell_widths.borrow().as_ref().filter(|(k, _)| *k == ppp) {
@@ -839,7 +840,8 @@ impl App {
         }
         let font = FontId::proportional(typeface::BASE);
         let bold = crate::fonts::bold_id(typeface::BASE);
-        let mut texts: HashMap<&str, f32> = HashMap::new();
+        // By the shape of the text: its digits written as 0, as wide.
+        let mut texts: HashMap<std::borrow::Cow<str>, f32> = HashMap::new();
         let mut widths = Vec::with_capacity(table.rows.len() * COLUMNS.len());
         for (id, cells) in &table.rows {
             let row = measured.rows.entry(*id).or_insert_with(|| {
@@ -850,8 +852,8 @@ impl App {
                         if c == RUN_COLUMN {
                             return crate::fonts::layout_width(ui, &cell.1, &bold);
                         }
-                        let text = if cell.0 == Cell::Empty { NOT_USED } else { cell.1.as_str() };
-                        *texts.entry(text).or_insert_with(|| crate::fonts::layout_width(ui, text, &font))
+                        let text = crate::fonts::digit_shape(if cell.0 == Cell::Empty { NOT_USED } else { cell.1.as_str() });
+                        *texts.entry(text).or_insert_with_key(|text| crate::fonts::layout_width(ui, text, &font))
                     })
                     .collect()
             });
@@ -2619,11 +2621,11 @@ impl App {
     /// hold it; blanks last, numbers first.
     pub(crate) fn column_values(&self, column: usize) -> Vec<Value> {
         let mut seen: BTreeMap<String, Value> = BTreeMap::new();
-        let names = self.projects.airfoil_names();
+        let airfoils = self.projects.airfoils_of_rows();
         let filters = &self.explorer.filters;
         let others = filters.matcher(Some(column));
         let excluded = filters.excluded.get(&column);
-        let runs = self.projects.runs().iter().map(|r: &std::sync::Arc<Run>| (crate::runs::row(r, names.get(&r.airfoil).copied().unwrap_or("")), r.airfoil));
+        let runs = self.projects.runs().iter().map(|r: &std::sync::Arc<Run>| (crate::runs::row(r, airfoils.get(&r.airfoil).copied().unwrap_or_default()), r.airfoil));
         let searches = self.projects.searches().iter().filter_map(|s| self.search_cells(s).map(|c| (c, s.airfoil)));
         let mut offer = |cells: &[(Cell, String)], airfoil: AirfoilKey, passes: bool| {
             let (cell, text) = &cells[column];
@@ -2640,7 +2642,7 @@ impl App {
         if column == AIRFOIL_COLUMN && self.explorer.grouped() {
             let fitted: HashSet<AirfoilKey> = self.projects.runs().iter().map(|r| r.airfoil).collect();
             for a in self.projects.airfoils().iter().filter(|a| !fitted.contains(&a.key)) {
-                let cells = airfoil_cells(0, names.get(&a.key).copied().unwrap_or(""), None);
+                let cells = airfoil_cells(0, airfoils.get(&a.key).map_or("", |a| a.name), None);
                 offer(&cells, a.key, others.words_match(&cells));
             }
         }

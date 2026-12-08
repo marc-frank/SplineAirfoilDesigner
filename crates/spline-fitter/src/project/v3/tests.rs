@@ -118,7 +118,7 @@ fn measured(result: &FitResult, deviations: Deviations, f: Fairness, shape: [f64
             junctions: f
                 .6
                 .iter()
-                .map(|j| JunctionReport { gap: j[0], tangent_angle_deg: j[1], curvature_jump: j[2], curvature_slope_jump: j[3] })
+                .map(|j| JunctionReport { gap: j[0], tangent_angle_deg: j[1], curvature_jump: j[2], curvature_slope_jump: j[3], size: None })
                 .collect(),
             leading_edge_radius: f.5,
         }),
@@ -127,6 +127,14 @@ fn measured(result: &FitResult, deviations: Deviations, f: Fairness, shape: [f64
     };
     report.echo(result, Some(precision), options.tolerance, options.tolerance_metric);
     report
+}
+
+/// Gives the junctions of a run's report their sizes, κ and dκ/ds.
+fn sized(run: &mut Run, sizes: &[[f64; 2]]) {
+    let fairness = run.result.report.as_mut().unwrap().fairness.as_mut().unwrap();
+    for (j, s) in fairness.junctions.iter_mut().zip(sizes) {
+        j.size = Some(JunctionSize { curvature: s[0], curvature_slope: s[1] });
+    }
 }
 
 /// Settings of degree 3 as the example sets them.
@@ -211,6 +219,7 @@ fn golden() -> ProjectFile {
         5,
         &run1.optimization_config,
     ));
+    sized(&mut run1, &[[62.81, 3120.5]]);
 
     let (config, mut options) = settings(6, 1, ContinuityMode::G3, OptimizerType::DirectLsq);
     options.parameterization = Parameterization::ArcLength;
@@ -242,6 +251,7 @@ fn golden() -> ProjectFile {
         4,
         &run3.optimization_config,
     ));
+    sized(&mut run3, &[[4.31, 210.7]]);
 
     let (spline_config, mut optimization_config) = settings(4, 1, ContinuityMode::G3, OptimizerType::VarPro);
     optimization_config.tolerance = Some(0.0005);
@@ -709,9 +719,24 @@ impl Dice {
             roughness: self.float(),
             max_curvature_slope: self.float(),
             max_curvature: self.float(),
-            junctions: (1..sections)
-                .map(|_| JunctionReport { gap: self.float(), tangent_angle_deg: self.float(), curvature_jump: self.float(), curvature_slope_jump: self.float() })
-                .collect(),
+            junctions: {
+                let sized = match self.one_in(3) {
+                    true => {
+                        self.note("junction sizes absent");
+                        false
+                    }
+                    false => true,
+                };
+                (1..sections)
+                    .map(|_| JunctionReport {
+                        gap: self.float(),
+                        tangent_angle_deg: self.float(),
+                        curvature_jump: self.float(),
+                        curvature_slope_jump: self.float(),
+                        size: sized.then(|| JunctionSize { curvature: self.float(), curvature_slope: self.float() }),
+                    })
+                    .collect()
+            },
             leading_edge_radius: match self.one_in(3) {
                 true => {
                     self.note("leading edge radius null");
@@ -964,6 +989,8 @@ impl Bits {
                 self.f(j.tangent_angle_deg);
                 self.f(j.curvature_jump);
                 self.f(j.curvature_slope_jump);
+                self.maybe(j.size.map(|s| s.curvature));
+                self.maybe(j.size.map(|s| s.curvature_slope));
             }
         }
         if let Some(s) = &report.shape {
@@ -1019,6 +1046,7 @@ fn random_projects_read_back_bit_for_bit() {
             "inflections absent",
             "inserted junction",
             "iteration from 0",
+            "junction sizes absent",
             "layout",
             "leading edge radius null",
             "no cut",
@@ -1515,6 +1543,20 @@ fn every_refusal_names_its_place() {
         (
             golden_edit(first_run, "\"gap\":[0.0]", "\"gap\":[]"),
             "Airfoil 1 (naca0012), run 1 report: 'fairness.junctions.gap' has 0 value(s), but the curve has 1 junction(s).",
+        ),
+        // A junction's size is its curvature and the slope of it, both or
+        // neither.
+        (
+            golden_edit(first_run, ",\"curvature_slope\":[3120.5]", ""),
+            "Airfoil 1 (naca0012), run 1 report: 'fairness.junctions.curvature' comes without 'curvature_slope'.",
+        ),
+        (
+            golden_edit(first_run, "\"curvature\":[62.81],", ""),
+            "Airfoil 1 (naca0012), run 1 report: 'fairness.junctions.curvature_slope' comes without 'curvature'.",
+        ),
+        (
+            golden_edit(first_run, "\"curvature\":[62.81]", "\"curvature\":[62.81,1.0]"),
+            "Airfoil 1 (naca0012), run 1 report: 'fairness.junctions.curvature' has 2 value(s), but the curve has 1 junction(s).",
         ),
         // The worst point is one of the outline's, after the lists are
         // checked; counts are whole numbers.

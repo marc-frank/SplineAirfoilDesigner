@@ -84,6 +84,43 @@ impl RawResult {
             None => crate::models::open_uniform_sections(self.degree, &self.section_control_points),
         }
     }
+
+    /// The fit it is as a run keeps it, ended after `elapsed` seconds
+    /// (`cancelled`: cut short, and so not converged), without its report.
+    /// A fit without knots of its own (Direct LSQ) gets the open uniform
+    /// ones; a section with no more control points than its degree has
+    /// none, and is no fit to keep.
+    pub fn fit_result(&self, elapsed: f64, cancelled: bool) -> Result<crate::models::FitResult> {
+        Ok(crate::models::FitResult {
+            section_control_points: self.section_control_points.clone(),
+            // Its own: a fit of a Bezier search has the degree of its count.
+            degree: self.degree,
+            final_error: self.error,
+            num_iterations: self.iterations,
+            num_evaluations: self.evaluations,
+            elapsed_seconds: elapsed,
+            converged: self.success && !cancelled,
+            cancelled,
+            section_knots: self.knots()?,
+            report: None,
+            rms_error: self.rms_error,
+            message: self.message.clone(),
+        })
+    }
+
+    /// The report of this fit and of each of its earlier fits, in that
+    /// order, measured on the sections of `airfoil` it was fitted to, with
+    /// the tolerance of `options` (a search's fits against the search's),
+    /// as every fit is measured when it is made.
+    pub fn reports(&self, options: &crate::models::OptimizationConfig, airfoil: &AirfoilData) -> Result<Vec<crate::analysis::Report>> {
+        std::iter::once(self)
+            .chain(&self.earlier)
+            .map(|r| {
+                let fit = r.fit_result(0.0, false)?;
+                Ok(crate::analysis::fit_report_for(&airfoil.sections, &fit, Some(airfoil.precision), options.tolerance, options.tolerance_metric))
+            })
+            .collect()
+    }
 }
 
 /// How a tolerance search ended.

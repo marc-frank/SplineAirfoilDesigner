@@ -20,7 +20,7 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 use web_time::Instant;
 
-use spline_fitter::analysis::fit_report_for;
+use spline_fitter::analysis::{fit_report_for, Report};
 use spline_fitter::geometry::{AirfoilData, Cut};
 use spline_fitter::models::{FitResult, OptimizationConfig, SplineConfig};
 #[cfg(not(target_arch = "wasm32"))]
@@ -302,31 +302,26 @@ fn work(config: SplineConfig, options: OptimizationConfig, airfoil: AirfoilData,
     let start = Instant::now();
     let raw = run_optimization(&config, &options, &airfoil, &mut monitor)?;
     let cancelled = monitor.live.cancelled();
-    outcome(&options, &airfoil, raw, start.elapsed().as_secs_f64(), cancelled)
+    outcome(&options, &airfoil, raw, None, start.elapsed().as_secs_f64(), cancelled)
 }
 
-/// A finished fit with its report (and its earlier fits' reports). A fit
-/// without knots of its own (Direct LSQ) gets the open uniform ones; a
-/// section with no more control points than its degree has none, and is no
-/// fit to keep.
-fn outcome(options: &OptimizationConfig, airfoil: &AirfoilData, raw: RawResult, elapsed: f64, cancelled: bool) -> Result<Outcome> {
-    let fit_of = |r: &RawResult, elapsed: f64, cancelled: bool| -> Result<FitResult> {
-        let mut fit = FitResult {
-            section_control_points: r.section_control_points.clone(),
-            // Its own: a fit of a Bezier search has the degree of its count.
-            degree: r.degree,
-            final_error: r.error,
-            num_iterations: r.iterations,
-            num_evaluations: r.evaluations,
-            elapsed_seconds: elapsed,
-            converged: r.success && !cancelled,
-            cancelled,
-            section_knots: r.knots()?,
-            report: None,
-            rms_error: r.rms_error,
-            message: r.message.clone(),
+/// A finished fit with its report (and its earlier fits' reports): those
+/// measured where it ran (`measured`, the browser's worker's, one for the
+/// fit and each earlier fit), else measured here, on its thread. What a
+/// report echoes of the fit and its settings is filled here
+/// ([`spline_fitter::analysis::Report::echo`]).
+fn outcome(options: &OptimizationConfig, airfoil: &AirfoilData, raw: RawResult, measured: Option<Vec<Report>>, elapsed: f64, cancelled: bool) -> Result<Outcome> {
+    let mut measured = measured.filter(|m| m.len() == 1 + raw.earlier.len()).map(Vec::into_iter);
+    let mut fit_of = |r: &RawResult, elapsed: f64, cancelled: bool| -> Result<FitResult> {
+        let mut fit = r.fit_result(elapsed, cancelled)?;
+        let report = match measured.as_mut().and_then(Iterator::next) {
+            Some(mut report) => {
+                report.echo(&fit, Some(airfoil.precision), options.tolerance, options.tolerance_metric);
+                report
+            }
+            None => fit_report_for(&airfoil.sections, &fit, Some(airfoil.precision), options.tolerance, options.tolerance_metric),
         };
-        fit.report = Some(fit_report_for(&airfoil.sections, &fit, Some(airfoil.precision), options.tolerance, options.tolerance_metric));
+        fit.report = Some(report);
         Ok(fit)
     };
     let fit = fit_of(&raw, elapsed, cancelled)?;
@@ -400,7 +395,7 @@ mod browser {
             });
             let c = channel.clone();
             let onerror = Closure::<dyn FnMut(web_sys::MessageEvent)>::new(move |_| {
-                let error: Result<RawResult> = Err(spline_fitter::Error::new("the fit stopped unexpectedly"));
+                let error: Result<wire::Finished> = Err(spline_fitter::Error::new("the fit stopped unexpectedly"));
                 let mut c = c.borrow_mut();
                 c.failed = true;
                 c.inbox.push(wire::done(&error));
@@ -499,7 +494,9 @@ mod browser {
                     }
                     Ok(Message::Done(result)) => {
                         let elapsed = s.monitor.start.elapsed().as_secs_f64();
-                        let done = result.map_err(spline_fitter::Error::new).and_then(|raw| outcome(&s.options, &s.airfoil, raw, elapsed, false));
+                        let done = result
+                            .map_err(spline_fitter::Error::new)
+                            .and_then(|f| outcome(&s.options, &s.airfoil, f.raw, Some(f.reports), elapsed, false));
                         s.done = Some(done);
                         answered = true;
                     }
@@ -537,7 +534,7 @@ mod browser {
                             earlier: vec![],
                             search: None,
                         };
-                        outcome(&s.options, &s.airfoil, raw, elapsed, true)
+                        outcome(&s.options, &s.airfoil, raw, None, elapsed, true)
                     }
                 };
                 s.done = Some(done);

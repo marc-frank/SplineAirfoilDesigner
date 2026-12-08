@@ -3,10 +3,13 @@
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 
+use spline_fitter::analysis::{largest, FairnessReport, JunctionReport, Report};
 use spline_fitter::bspline_varpro::KnotPlacement;
 use spline_fitter::formatting::{decimal_point, format_duration, number};
+use spline_fitter::geometry::Side;
 use spline_fitter::models::{OptimizerType, ToleranceMetric};
 use spline_fitter::project::{Run, Search};
+use spline_fitter::Vec2;
 
 use crate::theme::Glyph;
 
@@ -16,7 +19,9 @@ pub enum Cell {
     /// A setting the run did not use: an en dash, "Not used".
     Empty,
     /// Nothing to say: an airfoil's row (Group by airfoil) sums its runs
-    /// up in a few columns and leaves the others blank.
+    /// up in a few columns and leaves the others blank, and a run's measure
+    /// not measured yet (an older project's, while it is measured,
+    /// crate::measuring) is blank.
     Blank,
     Bool(bool),
     Int(i64),
@@ -62,6 +67,15 @@ enum Format {
     Duration,
 }
 
+/// What a run's cells take of its airfoil.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Of<'a> {
+    /// Its name as the window shows it.
+    pub name: &'a str,
+    /// Its points (none where the project does not hold it).
+    pub points: &'a [Vec2],
+}
+
 /// A column of the run table.
 pub struct Column {
     pub name: &'static str,
@@ -69,8 +83,8 @@ pub struct Column {
     /// Plotted on a log axis.
     pub log: bool,
     format: Format,
-    /// Of a run and the name of its airfoil.
-    value: fn(&Run, &str) -> Cell,
+    /// Of a run and its airfoil.
+    value: fn(&Run, Of) -> Cell,
     /// The value only applies when this holds.
     applies: fn(&Run) -> bool,
 }
@@ -91,12 +105,72 @@ fn opt_float(v: Option<f64>) -> Cell {
     v.map_or(Cell::Empty, Cell::Float)
 }
 
+/// A measure of the report, blank where the run has none measured yet.
+fn measured<T>(r: &Run, of: impl Fn(&Report) -> Option<T>, cell: impl Fn(T) -> Cell) -> Cell {
+    r.result.report.as_ref().and_then(of).map_or(Cell::Blank, cell)
+}
+
+/// The curvature measures, blank where not measured yet.
+fn fairness<T>(r: &Run, of: impl Fn(&FairnessReport) -> Option<T>, cell: impl Fn(T) -> Cell) -> Cell {
+    measured(r, |report| report.fairness.as_ref().and_then(&of), cell)
+}
+
+/// The largest measure of a run's junctions (any that is a number).
+fn largest_at_junctions(r: &Run, of: fn(&JunctionReport) -> f64) -> Cell {
+    fairness(r, |f| Some(largest(f.junctions.iter().map(of))), |v| v.map_or(Cell::Empty, Cell::Float))
+}
+
+/// Of a fit of degree 2 or more: it has curvature measures.
+fn curved(r: &Run) -> bool {
+    r.result.degree >= 2
+}
+
+/// Of a curve of more than one section: it has junctions.
+fn joined(r: &Run) -> bool {
+    curved(r) && r.result.section_control_points.len() > 1
+}
+
+/// Where the worst point is: its x and side ("0.570, lower"), "nose" at
+/// the leading edge; sorted by x.
+fn worst_place(r: &Run, of: Of) -> Cell {
+    let Some(report) = r.result.report.as_ref() else { return Cell::Empty };
+    match report.worst_point {
+        Some(i) if i < of.points.len() => {
+            let x = of.points[i].x;
+            let text = match spline_fitter::geometry::side_of(of.points, i) {
+                Side::Upper => format!("{}, upper", number(x, ".3f")),
+                Side::Lower => format!("{}, lower", number(x, ".3f")),
+                Side::Nose => "nose".to_string(),
+            };
+            Cell::Keyed(x, text)
+        }
+        // No deviation is a number: no point is worst.
+        None if !report.max_deviation.is_finite() => Cell::Empty,
+        _ => Cell::Blank,
+    }
+}
+
+/// Whether a junction of the run jumps against the continuity it was
+/// fitted with, as the report's junction caution judges it
+/// ([`JunctionReport::contradicts`]), from the measures stored: on the
+/// airfoil's chord, against each junction's size. Blank where a measure is
+/// not there yet; not used where the run's fitted continuity is not known.
+fn junction_caution(r: &Run, of: Of) -> Cell {
+    let Some(fitted) = r.curve_continuity() else { return Cell::Empty };
+    let chord = crate::profiles::chord_length(of.points).unwrap_or(1.0);
+    let jumps = |f: &FairnessReport| {
+        let sized = f.junctions.iter().all(|j| j.size.is_some());
+        sized.then(|| f.junctions.iter().zip(&fitted).any(|(j, label)| j.contradicts(crate::report::order_of(label), chord).is_some()))
+    };
+    fairness(r, jumps, Cell::Bool)
+}
+
 fn capitalized(text: &str) -> String {
     let mut chars = text.chars();
     chars.next().map(|c| c.to_uppercase().chain(chars.flat_map(|c| c.to_lowercase())).collect()).unwrap_or_default()
 }
 
-pub const COLUMNS: [Column; 25] = [
+pub const COLUMNS: [Column; 35] = [
     Column {
         name: "Run",
         tooltip: "Order in which the runs were done; a number stays when other runs are deleted",
@@ -110,7 +184,7 @@ pub const COLUMNS: [Column; 25] = [
         tooltip: "The airfoil the run fitted",
         log: false,
         format: Format::Plain,
-        value: |_, airfoil| Cell::Text(airfoil.into()),
+        value: |_, of| Cell::Text(of.name.into()),
         applies: always,
     },
     Column {
@@ -311,6 +385,87 @@ Per junction of a run that had one says so",
         },
         applies: always,
     },
+    // The measures of the report, as the run keeps them.
+    Column {
+        name: "Worst point",
+        tooltip: "Where the max deviation is: the x of the point farthest from the curve and its side",
+        log: false,
+        format: Format::Plain,
+        value: worst_place,
+        applies: always,
+    },
+    Column {
+        name: "Curvature extrema",
+        tooltip: "The peaks and dips of the curvature along the curve (wiggles)",
+        log: false,
+        format: Format::Plain,
+        value: |r, _| fairness(r, |f| Some(f.curvature_extrema), |n| Cell::Int(n as i64)),
+        applies: curved,
+    },
+    Column {
+        name: "Inflections",
+        tooltip: "Where the curvature changes sign along the curve",
+        log: false,
+        format: Format::Plain,
+        value: |r, _| fairness(r, |f| f.inflections, |n| Cell::Int(n as i64)),
+        applies: curved,
+    },
+    Column {
+        name: "Max curvature",
+        tooltip: "The largest curvature of the curve, in 1 over the chord's units",
+        log: true,
+        format: Format::Spec(".4g"),
+        value: |r, _| fairness(r, |f| Some(f.max_curvature), Cell::Float),
+        applies: curved,
+    },
+    Column {
+        name: "Roughness",
+        tooltip: "The integral of the square of the curvature's slope along the curve, ∫(dκ/ds)² ds",
+        log: true,
+        format: Format::Spec(".4g"),
+        value: |r, _| fairness(r, |f| Some(f.roughness), Cell::Float),
+        applies: curved,
+    },
+    Column {
+        name: "Junction gap",
+        tooltip: "The largest gap between the ends of two sections at a junction",
+        log: true,
+        format: Format::Spec(".2e"),
+        value: |r, _| largest_at_junctions(r, |j| j.gap),
+        applies: joined,
+    },
+    Column {
+        name: "Junction angle",
+        tooltip: "The largest angle between the tangents of two sections at a junction, in degrees",
+        log: true,
+        format: Format::Spec(".2e"),
+        value: |r, _| largest_at_junctions(r, |j| j.tangent_angle_deg),
+        applies: joined,
+    },
+    Column {
+        name: "Junction Δκ",
+        tooltip: "The largest jump of the curvature at a junction",
+        log: true,
+        format: Format::Spec(".2e"),
+        value: |r, _| largest_at_junctions(r, |j| j.curvature_jump),
+        applies: joined,
+    },
+    Column {
+        name: "Junction Δ dκ/ds",
+        tooltip: "The largest jump of the curvature's slope at a junction",
+        log: true,
+        format: Format::Spec(".2e"),
+        value: |r, _| largest_at_junctions(r, |j| j.curvature_slope_jump),
+        applies: joined,
+    },
+    Column {
+        name: "Junction caution",
+        tooltip: "Whether a junction's curvature, or its slope, jumps where the continuity it was fitted with rules that out:\nthe report's caution on that junction",
+        log: false,
+        format: Format::Plain,
+        value: junction_caution,
+        applies: joined,
+    },
 ];
 
 pub const RUN_COLUMN: usize = 0;
@@ -326,7 +481,7 @@ pub const CONTROL_POINTS_COLUMN: usize = 10;
 
 /// The order of the columns of a log with no order of its own saved:
 /// results first (Logbook section 7.4), then how the run was made.
-pub const DEFAULT_ORDER: [&str; 25] = [
+pub const DEFAULT_ORDER: [&str; 35] = [
     "Run",
     "Airfoil",
     "Max deviation",
@@ -338,6 +493,16 @@ pub const DEFAULT_ORDER: [&str; 25] = [
     "Continuity",
     "Converged",
     "Time",
+    "Worst point",
+    "Curvature extrema",
+    "Inflections",
+    "Max curvature",
+    "Roughness",
+    "Junction gap",
+    "Junction angle",
+    "Junction Δκ",
+    "Junction Δ dκ/ds",
+    "Junction caution",
     "Optimizer",
     "Goal",
     "Target",
@@ -365,8 +530,10 @@ pub fn column_named(name: &str) -> Option<usize> {
 }
 
 /// The groups of the runs chart's axis lists, each column in one.
-pub const GROUPS: [(&str, &[&str]); 4] = [
-    ("Results", &["Max deviation", "RMS deviation", "Converged", "Iterations", "Evaluations", "Time"]),
+pub const GROUPS: [(&str, &[&str]); 6] = [
+    ("Results", &["Max deviation", "RMS deviation", "Worst point", "Converged", "Iterations", "Evaluations", "Time"]),
+    ("Fairness", &["Curvature extrema", "Inflections", "Max curvature", "Roughness"]),
+    ("Junctions", &["Junction gap", "Junction angle", "Junction Δκ", "Junction Δ dκ/ds", "Junction caution"]),
     ("Curve", &["Degree", "Control points", "Sections", "Continuity", "Type", "Per junction", "G0 at corners"]),
     ("Method", &["Optimizer", "Goal", "Tolerance", "Target", "Knots", "Knot spacing", "Parameterization", "Smoothing", "Optimize junctions"]),
     ("Identity", &["Run", "Airfoil", "Date"]),
@@ -375,7 +542,8 @@ pub const GROUPS: [(&str, &[&str]); 4] = [
 /// The columns that say how a run was made (its airfoil and settings): runs
 /// that differ only in the one plotted along x are a series, as a sweep's.
 pub fn setting_columns() -> Vec<usize> {
-    let names = GROUPS[1].1.iter().chain(GROUPS[2].1).chain(&["Airfoil"]);
+    let group = |name: &str| GROUPS.iter().find(|(n, _)| *n == name).map_or(&[][..], |(_, columns)| columns);
+    let names = group("Curve").iter().chain(group("Method")).chain(&["Airfoil"]);
     names.filter_map(|n| column_named(n)).collect()
 }
 
@@ -480,9 +648,9 @@ impl XAxis {
 }
 
 impl Column {
-    pub fn cell(&self, run: &Run, airfoil: &str) -> Cell {
+    pub fn cell(&self, run: &Run, of: Of) -> Cell {
         if (self.applies)(run) {
-            (self.value)(run, airfoil)
+            (self.value)(run, of)
         } else {
             Cell::Empty
         }
@@ -502,12 +670,12 @@ impl Column {
     }
 }
 
-/// Every cell of a run with its text; `airfoil` is the name of its airfoil.
-pub fn row(run: &Run, airfoil: &str) -> Vec<(Cell, String)> {
+/// Every cell of a run with its text; `of` is its airfoil.
+pub fn row(run: &Run, of: Of) -> Vec<(Cell, String)> {
     COLUMNS
         .iter()
         .map(|c| {
-            let cell = c.cell(run, airfoil);
+            let cell = c.cell(run, of);
             let text = c.text(&cell);
             (cell, text)
         })
@@ -832,7 +1000,7 @@ mod tests {
         };
         let mut at = |timestamp: &str| {
             run.timestamp = timestamp.into();
-            let cell = date.cell(&run, "");
+            let cell = date.cell(&run, Of::default());
             let text = date.text(&cell);
             (cell, text)
         };
@@ -946,7 +1114,7 @@ mod tests {
                 loss_history: vec![],
                 search: None,
             };
-            let cell = column.cell(&run, "");
+            let cell = column.cell(&run, Of::default());
             let text = column.text(&cell);
             (cell, text)
         };

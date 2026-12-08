@@ -2,7 +2,8 @@
 //! its own, so the page stays responsive while it runs.
 //!
 //! It says `ready` once it listens, then takes fit requests and answers each
-//! with its updates and its result, in the messages of
+//! with its updates and its result with the reports of its fits, in the
+//! messages of
 //! `spline_fitter::project::wire`. The page stops a fit by ending the worker.
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -18,8 +19,8 @@ fn main() {
     let onmessage = Closure::<dyn FnMut(MessageEvent)>::new(move |event: MessageEvent| {
         let text = event.data().as_string().unwrap_or_default();
         let mut monitor = Poster { scope: &poster, last_points: None };
-        let result = spline_fitter::project::wire::parse_request(&text)
-            .and_then(|(config, options, airfoil)| spline_fitter::optimize::run_optimization(&config, &options, &airfoil, &mut monitor));
+        // The fit, with its reports measured here, off the page's thread.
+        let result = spline_fitter::project::wire::answer(&text, &mut monitor);
         let _ = poster.post_message(&JsValue::from_str(&spline_fitter::project::wire::done(&result)));
     });
     scope.set_onmessage(Some(onmessage.as_ref().unchecked_ref()));

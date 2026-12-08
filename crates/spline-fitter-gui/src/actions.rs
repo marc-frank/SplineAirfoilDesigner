@@ -779,6 +779,7 @@ impl App {
     pub fn reset_project(&mut self) {
         self.projects = crate::explorer::Projects::default();
         self.projects.touch();
+        self.measuring = None;
         self.explorer.forget_points();
         self.explorer.forget_open_rows();
         self.refresh_comparison();
@@ -884,6 +885,8 @@ impl App {
         self.projects.file = Some(project);
         self.projects.path = Some(path.to_path_buf());
         self.projects.touch();
+        // What its runs lack is measured in the background.
+        self.start_measuring();
         // The table's first run is selected, as by a click on it: it shows
         // in the plots, on its airfoil, and in the info box. A project
         // without runs shows its first airfoil.

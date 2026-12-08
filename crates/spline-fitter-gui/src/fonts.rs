@@ -48,6 +48,18 @@ pub fn layout_width(ui: &egui::Ui, text: &str, font: &FontId) -> f32 {
     ui.painter().layout_no_wrap(text.to_string(), font.clone(), ui.visuals().text_color()).size().x
 }
 
+/// `text` with every digit written as 0: as wide laid out as `text`, the
+/// digits being tabular ([`tests::digits_are_tabular`]) and not kerned
+/// ([`tests::digits_are_not_kerned`]). Columns of numbers are measured once
+/// per shape of number, not once per number.
+pub fn digit_shape(text: &str) -> std::borrow::Cow<'_, str> {
+    if text.bytes().any(|b| b.is_ascii_digit() && b != b'0') {
+        text.chars().map(|c| if c.is_ascii_digit() { '0' } else { c }).collect::<String>().into()
+    } else {
+        text.into()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -81,6 +93,30 @@ mod tests {
                     assert!((a - b).abs() < 1e-3, "{family:?} at {size}: {a} against {b}");
                 }
             }
+        });
+    }
+
+    /// No pair of a digit and a sign a number is written with (nor of two
+    /// digits) is kerned: a number laid out is as wide as its
+    /// [`digit_shape`].
+    #[test]
+    fn digits_are_not_kerned() {
+        with_fonts(definitions(true), |ui| {
+            let signs = ['0', '.', ',', '-', '−', '+', 'e', '×', ' ', '%', '°', '(', ')', ':', 'x', 'k', 'κ'];
+            for family in [FontFamily::Proportional, bold()] {
+                let font = FontId::new(typeface::BASE, family.clone());
+                for sign in signs {
+                    let shape = layout_width(ui, &format!("0{sign}0"), &font);
+                    for (a, b) in ('0'..='9').flat_map(|a| ('0'..='9').map(move |b| (a, b))) {
+                        let text = format!("{a}{sign}{b}");
+                        assert_eq!(digit_shape(&text), format!("0{sign}0"));
+                        let w = layout_width(ui, &text, &font);
+                        assert!((w - shape).abs() < 1e-3, "{family:?}: {text:?} {w} against {shape}");
+                    }
+                }
+            }
+            assert_eq!(digit_shape("0.570, upper"), "0.000, upper");
+            assert!(matches!(digit_shape("0.000"), std::borrow::Cow::Borrowed(_)));
         });
     }
 

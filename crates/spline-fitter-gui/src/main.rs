@@ -20,6 +20,7 @@ mod job;
 mod keys;
 mod locale;
 mod log;
+mod measuring;
 mod messages;
 mod overlays;
 mod parent;

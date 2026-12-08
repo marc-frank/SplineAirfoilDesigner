@@ -120,9 +120,18 @@ impl Projects {
         self.file.as_ref().and_then(|f| f.airfoil(key)).map_or("", |a| a.outline.display_name())
     }
 
-    /// The airfoils' names by their keys, to name the airfoil of many runs.
-    pub fn airfoil_names(&self) -> BTreeMap<AirfoilKey, &str> {
-        self.airfoils().iter().map(|a| (a.key, a.outline.display_name())).collect()
+    /// What the cells of many runs take of their airfoils (their names and
+    /// points), by key.
+    pub fn airfoils_of_rows(&self) -> BTreeMap<AirfoilKey, crate::runs::Of<'_>> {
+        self.airfoils().iter().map(|a| (a.key, self.of_row(a.key))).collect()
+    }
+
+    /// What a run's cells take of its airfoil `key`.
+    pub fn of_row(&self, key: AirfoilKey) -> crate::runs::Of<'_> {
+        self.file.as_ref().and_then(|f| f.airfoil(key)).map_or_else(Default::default, |a| crate::runs::Of {
+            name: a.outline.display_name(),
+            points: &a.outline.coordinates,
+        })
     }
 
     /// The latest run of an airfoil.
@@ -762,7 +771,7 @@ impl App {
     /// ended on, its effort; the Run column names it.
     pub(crate) fn search_cells(&self, search: &Search) -> Option<Vec<(Cell, String)>> {
         let run = self.projects.search_as_run(search, true)?;
-        let mut cells = row(&run, self.projects.airfoil_name(run.airfoil));
+        let mut cells = row(&run, self.projects.of_row(run.airfoil));
         // Sorted by its number: Search 2 before Search 10.
         let name = format!("Search {}", search.number);
         cells[0] = (Cell::Keyed(search.number.into(), name.clone()), name);
@@ -781,8 +790,8 @@ impl App {
     /// Every run that passes the filters, the runs of searches open or not
     /// (what the runs plot shows), by number.
     fn filtered_runs(&self) -> Vec<(u32, crate::log::Cells)> {
-        let names = self.projects.airfoil_names();
-        let row = |r: &Run| row(r, names.get(&r.airfoil).copied().unwrap_or(""));
+        let airfoils = self.projects.airfoils_of_rows();
+        let row = |r: &Run| row(r, airfoils.get(&r.airfoil).copied().unwrap_or_default());
         let filters = self.explorer.filters.matcher(None);
         let mut made = self.explorer.row_cells.borrow_mut();
         made.keep_for(&self.projects);
