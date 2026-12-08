@@ -100,6 +100,8 @@ heavier), comb teeth are 40 % rather than 35 %, alert is lighter than earth.
 | `sky_tooth`, `earth_tooth` | at 35 % | at 40 % | Comb teeth |
 | `scrim` | black at 28 % | at 50 % | Over the main window behind a modal dialog |
 | `scroll_thumb` | ink at 16 % | at 24 % | Scroll bar thumbs |
+| `ruler_thumb` | ink at 16 %, see-through | at 24 % | The log's overview ruler's thumb, drawn over its ticks |
+| `dense_dot` | ink at 60 % | the same | The runs chart's small dots past 500 runs |
 | `popup_shadow`, `dialog_shadow` | | | The two elevations (section 4) |
 
 Mixed tokens are mixed in sRGB over the sheet. `Palette::section(i)` and
@@ -530,16 +532,124 @@ one line that ends in an ellipsis and shows whole on hover. In the body:
   1-point rule (`widgets::drag_rule`, a 6-point grab): about 48 % of the
   body in whole rows (`LOG_SHARE`), dragged and remembered, a double-click
   resets it; dragged above the sheet's minimum (140) the sheet folds to its
-  title row. Its top row: the project, the filter with Invert, the count,
-  [Rows | Pivot | Chart], Load settings, Delete and the hide chevron. The
-  filter keeps 240 (`LOG_FILTER_MIN`): as the row narrows the project
-  drops first, then the view becomes a dropdown. Delete and Ctrl+C act
-  on the selected runs in every view, the Chart's too. The log is sized
-  in the design's rows of 22; its rows are drawn 28 tall until the log
-  rows are built (phase 6), so the last one can be cut until then.
+  title row. It is sized in whole rows of 22 under its top row (30), its
+  heads (34) and the sideways bar (8): `LOG_FIXED`. What it holds is
+  below, under "The log".
 
 Every size is worked out on every frame from the window and the drags,
 never from content. The least window is 880 x 420 (`MIN_WINDOW`).
+
+### The log (`log.rs`, `profiles.rs`)
+
+The design's section 7.4. What the rows are made from (the filter, the
+sort, the counts, the lamps, the columns' widths and the ruler's ticks)
+is worked out when they change (`App::table`, kept as `log::Table`), not
+on every frame: a library has 12,407 runs.
+
+- **Top row** (30, frame): the project's name in Base Bold ("*" while
+  unsaved; "No project"); the tokens, then the filter field, then the
+  "not" icon (`Glyph::InvertFilter`, `widgets::named_icon_toggle`, named
+  "Invert": raised while on, and a "Not" token leads the row); the count
+  in pencil, "37 of 12,407 runs" (the "of" part while a filter is set),
+  ", 12 missed" in alert (top-level rows with the missed lamp), ", 3
+  selected" from two; [Rows | Pivot | Chart], kept; and the flat icons
+  Load settings, Delete and Copy at the top right, Copy last. The filter
+  keeps `LOG_FILTER_MIN` (240): as the row narrows the name goes first,
+  then the view becomes a dropdown, then the count drops its parts and
+  goes, and only then do the first tokens fold into one "3 more" token
+  (listing them on hover). There is no hide chevron in the log: View >
+  Project explorer, Ctrl+Shift+E and the status line's chevron.
+- **Tokens** (`widgets::token`): 26 tall on `raised`, their text and an ×
+  (named "Remove ..."). Not first, then each column filter in the
+  columns' order, then each bare comparison: a comparison in the field
+  compares the RMS deviation, and Enter makes it a token that says so
+  ("RMS deviation > 1e-05"). A column token says the condition that set
+  it ("Max deviation > 2e-06") while the filter is what it set, else the
+  values it keeps (two at most, "Optimizer: VarPro LM") or leaves out
+  ("Knots: not Free"), else "Degree: 3 of 5 values". A click opens the
+  column's popup (a comparison token goes back into the field).
+- **Keys.** The log holds the keys by default (`log::table_focus`, not
+  typing): after a click in it, at the start, and after the filter's Enter
+  or Esc; a click elsewhere leaves them there (a word selected in the
+  report is what Ctrl+C copies). R, P and C choose the view; Ctrl+F or /
+  reach the filter, where Enter keeps it and returns, Esc empties the
+  field and then returns, and Backspace at its start takes the last token
+  back. Arrows, Page Up and Down, Ctrl+Home and Ctrl+End, Shift and Ctrl,
+  Ctrl+Space, Right and Left on searches, Delete and Ctrl+C as before;
+  Enter loads the one selected run's settings; Ctrl+A selects every row.
+- **Heads** (34, frame): Base ink on up to two lines broken where the head
+  is narrowest, left over text and right over numbers; two lines stand in
+  the middle, one where the second would. A 1-point rule 16 tall
+  (`HEAD_DIVIDER`) between heads; the sorted column's 7-point triangle
+  after its name; the funnel (`Glyph::Filter`) in an 18 box at the right
+  under the pointer (the box `selected` under it), filled
+  (`Glyph::FilterFilled`) and always shown while the column is filtered.
+  Hover fills `hover`, pressed `selected`. A drag reorders (Run and Airfoil
+  stay pinned); the menu adds Hide this column (never Run), Columns (all
+  25, checkable) and Reset column order. Order and hidden columns are kept
+  by name ("explorer/columns", "explorer/hidden").
+- **Columns**: results first by default (`runs::DEFAULT_ORDER`: Run,
+  Airfoil, Max deviation, RMS deviation, Tolerance, Control points, ...,
+  Date); a saved order wins, a column it lacks following the one before
+  it in the first order. The gutter (12), Run and Airfoil are pinned. A
+  column is as wide as its widest cell or its head with the triangle and
+  funnel's room. A cell that does not apply is a pencil en dash, "Not
+  used by this run" on hover.
+- **Rows** (22): banded in threes (`band` under rows 4 to 6, 10 to 12,
+  ...), no rules; selected wins over hover, which wins over the band. The
+  gutter has the shown run's 2-point ink bar at its left edge
+  (`SHOWN_BAR`) and a 10-point lamp (`runs::Attention`): a filled
+  triangle for a tolerance missed (a run's own, or a search's), a hollow
+  one for not converged, a cross for failed, all in alert; a hollow
+  pencil square for cancelled. A fit of a search is not judged by the
+  search's tolerance. The shown run's number is bold; a closed search
+  whose fit is shown stands for it. While the log has the keys the focus
+  row has a 1-point ink outline inside it. Search rows read "Search 3"
+  after a 12 chevron (`ROW_CHEVRON`); their runs stand 12 in
+  (`SEARCH_INDENT`).
+- **Profiles** (`profiles.rs`): each airfoil's outline in a 64 x 18 box
+  before its name, at one scale (64 points to the chord, 1.5 times as tall
+  as true), cut at the box, 1-point pencil (ink in the shown row);
+  simplified once and kept by airfoil. "Outlines at one scale, 1.5 times
+  as tall as true" on hover. Also over the name in the pivot (a 40 row),
+  in the Airfoil column's popup and in the chart's tooltip. View >
+  Profiles in the log turns them off ("explorer/profiles").
+- **The overview ruler** (`widgets::overview_ruler`, 12 wide) is the
+  rows' vertical scroll bar: a 2-tall alert tick a row that needs
+  attention, pencil ticks across the right half for the selected rows, a
+  3-tall ink tick for the shown run, the thumb in `ruler_thumb` over them.
+  A click on a tick brings its row to the middle; elsewhere it pages.
+- **Pivot**: a run a column (its widest cell, 12 apart), a row a column
+  of the log, the rows' names as heads. Rows that agree in every run
+  shown are pencil, rows that differ ink; Only differences, in the
+  corner, hides the first (kept). The shown run's column has the ink bar
+  along its top and its number in bold; lamps sit in the run's head.
+- **Chart**: "Plot [y] against [x]" in pencil around two searchable,
+  grouped dropdowns (`widgets::searchable_combo`: Results, Curve, Method,
+  Identity, and Sorted for x). Up to 500 runs, 6-point ink dots with a
+  1.5 sheet halo; past that, 3-point `dense_dot` dots. Exceptions (the
+  alert lamps) in alert on top; selected runs a 9-point pencil ring, the
+  shown run an 11-point ink ring. Lines (1.5 pencil) join only the runs
+  that differ in the setting along x alone (a sweep's series) or the fits
+  of one search; along a result nothing is joined, and Sorted is one line
+  (a distribution). Empty: "Each run is a point here. Fit the airfoil to
+  plot the first."
+- **The column popup**: 300 wide, level 1, under its head. The column's
+  name in Base Bold with Sort ascending, Sort descending and, at the top
+  right, Clear filter (`Glyph::ClearFilter`, dimmed while unfiltered);
+  Condition, focused, with "for example >1e-5, <=12, =5 or !=3" in Micro
+  pencil under it; Keep matching (Enter) and Add matching (Shift+Enter);
+  "All values" (tristate) with its count; then the values in rows of 22,
+  ten before it scrolls, each with how many rows hold it, "Not used"
+  among them, profiles in the Airfoil column's. Esc or a click outside
+  closes it.
+- **Empty**: without a project "Every fit is kept here as a run, to
+  compare, reload and save as a project."; with an airfoil and no runs the
+  heads, then "Fit naca2412 (Ctrl+Enter) and its run appears here.";
+  where the filters hide every run "No run matches these filters." and
+  Clear all filters.
+- **While fitting** the log stays usable, but picking a run says "Cancel
+  the fit (Esc) to show another run" rather than showing it.
 
 ### The line grammar (`theme::Line`)
 
@@ -592,6 +702,12 @@ are filled.
 
 - **Chevrons mean disclosure**: right is closed, down is open. Sideways
   chevrons fold a side panel toward the edge it folds into.
+- **The funnel filters**: hollow (`Filter`) where a filter can be set,
+  filled (`FilterFilled`) where one is; with a slash (`InvertFilter`) it
+  inverts, with a cross (`ClearFilter`) it clears.
+- **Lamps** say what needs the user: a filled triangle (missed), a hollow
+  one (not converged), a cross (failed), in alert; a hollow square
+  (cancelled) in pencil.
 - **The sweep toggle is a dimension line** (`Glyph::Sweep`, |←→|).
 - Text symbols are limited to → (from one value to the next), Greek
   letters for maths (κ, dκ/ds) and × between numbers ("2 × 10").
@@ -612,7 +728,10 @@ that takes the `Palette`; none sets colours of its own.
 | Derived value | `widgets::derived_value`: a value set by a rule, in pencil with no fill |
 | Primary button | `widgets::primary_button`: ink fill (ink hover, ink pressed), its label Base Bold in the sheet colour 12 in from the left, its shortcut ("Ctrl+Enter") at the right in `key_hint`; the focus ring; not available, raised with the label in `disabled` and the reason in its tooltip (Fit spline without an airfoil). **One per view**: Fit spline. Busy, `widgets::busy_button` takes its place: Cancel in Base Bold on a raised track, the progress at its right in pencil, an ink fill for the share of a sweep or batch done (the label drawn twice, sheet over the ink), "Cancelling..." dimmed once cancelled |
 | Secondary button | `widgets::push_button`: no fill, a rule border, raised under the pointer |
-| Toggle | `widgets::toggle_button`: raised fill while on |
+| Icon toggle | `widgets::named_icon_toggle`: a flat icon button, raised while on, named by its action ("Invert") |
+| Token | `widgets::token`: 26 tall on `raised`, its text and an × part (named "Remove ..."); the log's filters |
+| Searchable dropdown | `widgets::searchable_combo`: a dropdown whose list has a search field at its top and its items under Base Bold group captions, a check at the current one |
+| Overview ruler | `widgets::overview_ruler`: a 12-wide scroll bar that maps its rows with ticks (the log, section "The log") |
 | Segmented choice (2 to 4 options) | `widgets::segmented`: equal cells in an edge outline, the chosen one ink with a sheet label. Locked or not available: a rule outline, labels in `disabled`, the chosen cell in `edge` with a sheet label, at full strength |
 | Field | `widgets::number_field`, `int_field`, `scientific_field`, `text_field`: field fill, rule sides, an edge bottom, step chevrons only under the pointer or with focus |
 | Dropdown | `widgets::named_combo`: drawn as a field with a chevron, named by its label |
@@ -627,7 +746,7 @@ that takes the `Palette`; none sets colours of its own.
 | Draggable rule | `widgets::drag_rule`: a 1-point rule with a 6-point grab and the resize cursor; the edge grey under the pointer |
 | Progress | `widgets::progress_bar`: a raised track filled in ink |
 | Plot | `plots::show_plot` with its `Axes`; items painted through the `Canvas` in palette colours and the line grammar, in drawing order |
-| Table | no grid lines; the row under the pointer in `hover`, selected rows or cells in `selected`; numbers right-aligned; captions in sentence case |
+| Table | no grid lines; rows 22 (the log's) banded in threes; the row under the pointer in `hover`, selected rows or cells in `selected`; numbers right-aligned; captions in sentence case |
 | Dialog | `dialogs.rs`: form rows and the buttons at the right (reset left, then accept, then reject) |
 
 **Values are labels of the toolkit's**, never painted text, so they can be

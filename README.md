@@ -709,10 +709,9 @@ Python results), and differs on purpose where the behaviour was a defect:
   change instead of on every frame, and writing a project no longer expands
   every number to 800 digits to look for a rounding tie: a project of
   12 000 runs draws in under 10 ms a frame.
-- The run table is one grid for both views, rows and pivoted, that lays
-  out only the cells in view along both axes: with a project of 12,407
-  runs either view adds 0.3 ms to a frame, where the rows added 4.5 ms and
-  the pivoted table 240 ms. Pivoted, the wheel scrolls it sideways where
+- The log's rows and its pivot lay out only the cells in view along both
+  axes, and measure their columns once when the rows change, so a project
+  of 12,407 runs scrolls as one of ten. Pivoted, the wheel scrolls it sideways where
   all its rows show (it did nothing there without Shift). A selected run
   is in the selection grey and the run under the pointer in the hover
   grey in both views (as rows the selection was the grey of selected text
@@ -800,8 +799,10 @@ Python results), and differs on purpose where the behaviour was a defect:
   plot do; Python added the sections' counts, so it read 13 where the status
   said 12.
 - The runs plot plots any column against any other (only the result
-  columns were offered for y): its Y axis choice stands first and lists
-  every column, and a column of text is drawn by its values as labels. Along x
+  columns were offered for y): its axes read as one sentence, "Plot [RMS
+  deviation] against [Control points]", each a searchable list grouped as
+  Results, Curve, Method and Identity, and a column of text is drawn by
+  its values as labels. Along x
   there is also Sorted: the runs one after the other in the order of their
   y values, which shows how a result is spread over a project's runs.
 - The main plot keeps its view when another airfoil takes the place of
@@ -981,7 +982,37 @@ Python results), and differs on purpose where the behaviour was a defect:
   sidebar's width, the log's height, the report column's width and what is
   shown are kept between sessions.
 - The log shows its runs as Rows, Pivot or Chart (the runs plot), chosen
-  in its top row and kept between sessions.
+  in its top row (or R, P and C) and kept between sessions.
+- The log is laid out as the Logbook design's section 7.4 has it:
+  - Its columns stand results first (Run, Airfoil, Max deviation, RMS
+    deviation, Tolerance, Control points, ..., Date) where no order was
+    saved; Run, Airfoil and a gutter stay in view while it scrolls
+    sideways. A head's menu hides columns, shows them again and puts them
+    back in the first order; hidden columns are kept.
+  - Each run's airfoil is drawn small beside its name, all at one scale
+    (View > Profiles in the log turns them off), so a broken file shows at
+    a glance.
+  - A lamp in the gutter marks a run that missed its tolerance, did not
+    converge, failed or was cancelled, and the vertical scroll bar marks
+    where they, the selected runs and the shown run are among all the
+    rows; the count says how many missed.
+  - Filters show as tokens before the field: Not, each column filter, and
+    a bare comparison ("RMS deviation > 1e-05", the rule it always
+    followed, now said). Ctrl+F or / reach the field, Enter returns to the
+    runs, Backspace at its start takes the last token back.
+  - Enter loads the selected run's settings (as a double-click does),
+    Ctrl+A selects every row, and a Copy icon copies the selected runs
+    with the column names (Ctrl+C did that alone before).
+  - The pivot greys the settings every run shares and can hide them (Only
+    differences).
+  - The chart joins only the runs of one sweep series (the same settings
+    but the one along x) or of one search, where one line joined every
+    point; the runs that need attention are drawn in alert, the shown run
+    ringed in ink and the selected ones in pencil.
+  - A column's filter lists how many runs hold each value, and its
+    condition shows its syntax under it.
+  - While a fit runs, picking a run says "Cancel the fit (Esc) to show
+    another run" instead of showing it.
 - Unsaved changes (runs, and airfoils added or removed), replacing a
   project file and deleting runs ask in a dialog of the app, in its theme,
   instead of the system's message box; the question about unsaved changes
