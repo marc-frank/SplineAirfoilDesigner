@@ -459,7 +459,9 @@ impl ContinuityArg {
 /// edge), then fixed-count fits with the same count in every section, from
 /// `start_control_points` one fewer while the tolerance holds (or one more
 /// until it does). Without a `tolerance`, the one the data support
-/// (`default_tolerance`, with the data's `decimals` when given).
+/// (`default_tolerance`, with the data's `decimals` when given). A search
+/// that misses the tolerance returns its closest fit with `success` false,
+/// and `message` says how the search ended, as `fit_to_tolerance` does.
 ///
 /// With `corners` (the default) a junction that sits on a point that is
 /// a clear corner of the data is joined with G0, whatever `continuity`
@@ -530,6 +532,12 @@ fn fit_airfoil(
             .collect::<varpro::Result<_>>()
             .map_err(value_error)?,
     };
+    // As the library's search reports it: a fit that misses the tolerance
+    // is not a success, and the message says how the search ended.
+    let (success, message) = match raw.search {
+        Some(search) => (raw.success && search.met, search.message),
+        None => (raw.success, raw.message),
+    };
     let mut inner = varpro::FitResult {
         control_points: raw.section_control_points,
         parameters: vec![],
@@ -537,8 +545,8 @@ fn fit_airfoil(
         degree,
         rms_error: raw.rms_error,
         nfev: raw.evaluations,
-        success: raw.success,
-        message: raw.message,
+        success,
+        message,
         stopped: false,
         theta: vec![],
         max_deviation: None,
