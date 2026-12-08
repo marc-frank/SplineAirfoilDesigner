@@ -245,16 +245,11 @@ impl Run {
         (labels.len() + 1 == self.result.section_control_points.len()).then_some(labels)
     }
 
-    /// Control points per section, as the sidebar sets them. Where the
-    /// sections differ: of a run cut at corners, the most of any section
-    /// (one at a corner takes what its points determine of the count); of
-    /// tolerance runs of older projects, of the chain.
+    /// Control points per section as one number, as the sidebar sets them:
+    /// where the sections differ, the most of any
+    /// ([`FitResult::control_points_per_section`]).
     pub fn control_points_per_section(&self) -> usize {
-        let most = self.result.section_control_points.iter().map(Vec::len).max();
-        match most {
-            Some(most) if self.spline_config.split_at_corners => most,
-            _ => self.result.control_points_per_section(),
-        }
+        self.result.control_points_per_section()
     }
 
     /// Whether `fit`, a new run of its own, is this run fitted again, and

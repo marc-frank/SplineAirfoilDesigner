@@ -56,6 +56,22 @@ pub struct Preview {
     pub degree: usize,
 }
 
+/// A finished fit of a tolerance search: its control points per section
+/// and its value of the tolerance's metric.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Refit {
+    pub counts: Vec<usize>,
+    pub error: f64,
+}
+
+impl Refit {
+    /// Its point in the runs plot, `[control points, error]`: the control
+    /// points as the table's column plots them, the most of any section.
+    pub fn point(&self) -> [f64; 2] {
+        [self.counts.iter().copied().max().unwrap_or(0) as f64, self.error]
+    }
+}
+
 /// What the worker shares with the window.
 #[derive(Default)]
 struct Published {
@@ -71,9 +87,8 @@ pub struct Live {
     log: Mutex<ErrorLog>,
     published: Mutex<Published>,
     drawn: Condvar,
-    /// The finished fits of a tolerance search: control points per
-    /// section and largest deviation.
-    refits: Mutex<Vec<[f64; 2]>>,
+    /// The finished fits of a tolerance search.
+    refits: Mutex<Vec<Refit>>,
     /// Evaluations of the fit running (of a search's, the one it is on).
     evaluations: AtomicUsize,
 }
@@ -103,8 +118,8 @@ impl Live {
         self.cancel.load(Ordering::Relaxed)
     }
 
-    /// The finished refits so far: `[control points, largest deviation]`.
-    pub fn refits(&self) -> Vec<[f64; 2]> {
+    /// The finished refits so far.
+    pub fn refits(&self) -> Vec<Refit> {
         self.refits.lock().unwrap().clone()
     }
 
@@ -152,9 +167,8 @@ impl Monitor for Progress {
             return true;
         }
         if u.kind == UpdateKind::Refit {
-            // Per section, as the runs plot shows the runs.
-            let count = u.control_points.first().map_or(0, Vec::len);
-            self.live.refits.lock().unwrap().push([count as f64, u.error]);
+            let counts = u.control_points.iter().map(Vec::len).collect();
+            self.live.refits.lock().unwrap().push(Refit { counts, error: u.error });
             return false;
         }
         self.iteration += 1;
@@ -202,6 +216,9 @@ pub struct FitJob {
     pub cut: Cut,
     /// The airfoil's name, as its messages say it.
     pub name: String,
+    /// The control points each section gets, of a fixed-count fit (a
+    /// section at a corner takes of the count what its points determine).
+    pub counts: Option<Vec<usize>>,
     #[cfg(not(target_arch = "wasm32"))]
     handle: Option<JoinHandle<Result<Outcome>>>,
     #[cfg(target_arch = "wasm32")]
@@ -218,6 +235,7 @@ impl FitJob {
         let monitor = Progress { live: live.clone(), start: Instant::now(), iteration: 0 };
         let cut = airfoil.cut();
         let name = airfoil.display_name().to_string();
+        let counts = options.tolerance.is_none().then(|| spline_fitter::optimize::fitted_counts(&config, &options, &airfoil).ok()).flatten();
         let (c, o, a) = (config.clone(), options.clone(), airfoil);
         #[cfg(not(target_arch = "wasm32"))]
         let handle = std::thread::Builder::new()
@@ -226,7 +244,7 @@ impl FitJob {
             .expect("the worker thread starts");
         #[cfg(target_arch = "wasm32")]
         let handle = browser::WorkerFit::start(c, o, a, monitor);
-        FitJob { live, config, options, cut, name, handle: Some(handle), last_draw: None, shown_refits: 0 }
+        FitJob { live, config, options, cut, name, counts, handle: Some(handle), last_draw: None, shown_refits: 0 }
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -560,7 +578,11 @@ mod tests {
         assert_eq!(update(vec![points(23)], UpdateKind::Evaluation), Some(vec![23]));
         assert_eq!(update(vec![points(10), points(12)], UpdateKind::Evaluation), Some(vec![10, 12]));
         assert_eq!(update(vec![points(11), points(11)], UpdateKind::Refit), None, "a refit is no step to draw");
-        assert_eq!(live.refits(), vec![[11.0, 1e-4]]);
+        // Each section's control points: in the runs plot the most of any.
+        assert_eq!(update(vec![points(13), points(12)], UpdateKind::Refit), None);
+        let refits = live.refits();
+        assert_eq!(refits.iter().map(|r| r.counts.clone()).collect::<Vec<_>>(), [vec![11, 11], vec![13, 12]]);
+        assert_eq!(refits.iter().map(Refit::point).collect::<Vec<_>>(), [[11.0, 1e-4], [13.0, 1e-4]]);
         assert_eq!(live.evaluations(), 3);
     }
 }

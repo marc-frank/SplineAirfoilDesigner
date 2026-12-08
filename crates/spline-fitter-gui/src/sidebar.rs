@@ -435,10 +435,12 @@ fn range_of(w: &IntSweep) -> String {
     }
 }
 
-/// What a fit of `c` and `o` fits: "2 × 25 control points, degree 5, G3".
-pub(crate) fn fit_words(c: &SplineConfig, o: &OptimizationConfig) -> String {
+/// What a fit of `c` and `o` fits: "2 × 25 control points, degree 5, G3";
+/// with the `counts` each section gets where they are known, as the
+/// readout writes them ("25, 12" where a section at a corner takes fewer).
+pub(crate) fn fit_words(c: &SplineConfig, o: &OptimizationConfig, counts: Option<&[usize]>) -> String {
     let sections = c.num_sections.max(1);
-    let count = if sections > 1 { format!("{sections} × {}", c.num_control_points) } else { c.num_control_points.to_string() };
+    let count = count_text(counts.unwrap_or(&vec![c.num_control_points; sections]));
     let letter = if o.optimizer == OptimizerType::VarPro && c.geometric_continuity { 'G' } else { 'C' };
     let joined = if sections > 1 { format!(", {letter}{}", c.continuity.order()) } else { String::new() };
     format!("{count} control points, degree {}{joined}", c.degree)
@@ -1164,25 +1166,26 @@ impl crate::fitting::Running {
             (Running::Fit(_), Progress::Search { fit }) => {
                 let refits = self.live().refits();
                 let sections = config.num_sections.max(1);
-                let count = |k: f64| if sections > 1 { format!("{sections} × {}", k as usize) } else { (k as usize).to_string() };
                 match refits.last() {
-                    Some([k, error]) => format!(
+                    // As the readout writes them: "2 × 13", or "13, 12" where
+                    // a section at a corner takes fewer.
+                    Some(last) => format!(
                         "Tolerance search: fit {fit}; the last fitted {} control points with a {} of {}.",
-                        count(*k),
+                        count_text(&last.counts),
                         options.tolerance_metric.name().to_lowercase(),
-                        number(*error, ".2e")
+                        number(last.error, ".2e")
                     ),
-                    None => format!("Tolerance search: fit {fit}, from {} control points.", count(config.num_control_points as f64)),
+                    None => format!("Tolerance search: fit {fit}, from {} control points.", count_text(&vec![config.num_control_points; sections])),
                 }
             }
-            (Running::Fit(_), _) => format!("Fitting {}.", fit_words(config, options)),
+            (Running::Fit(job), _) => format!("Fitting {}.", fit_words(config, options, job.counts.as_deref())),
             (Running::Sweep(..), Progress::Steps { done, of }) => {
                 let step = self.step_label().map(|l| format!(": {l}")).unwrap_or_default();
                 let lowest = self.lowest_so_far().map(|rms| format!(" Lowest RMS deviation so far {}.", number(rms, ".2e"))).unwrap_or_default();
                 format!("Fitting the {} of {of}{step}.{lowest}", ordinal(done + 1))
             }
             (_, Progress::Steps { done, of }) => format!("Converting the {} of {of} files.", ordinal((done + 1).min(of))),
-            _ => format!("Fitting {}.", fit_words(config, options)),
+            _ => format!("Fitting {}.", fit_words(config, options, None)),
         }
     }
 }
@@ -1267,13 +1270,13 @@ fn knot_gap_field(ui: &mut Ui, p: &Palette, value: &mut f64, width: f32) {
 }
 
 /// Control points per section as one readout: "25", "2 × 10" for equal
-/// sections, else the curve's count, each junction point once (as the
-/// status text and the runs plot count them).
+/// sections, else each section's from the start of the outline on, "13,
+/// 12" (a section at a corner takes of the count what its points
+/// determine).
 pub(crate) fn count_text(counts: &[usize]) -> String {
     match counts {
-        [one] => one.to_string(),
-        [first, ..] if counts.iter().all(|c| c == first) => format!("{} × {first}", counts.len()),
-        _ => (counts.iter().sum::<usize>() + 1 - counts.len()).to_string(),
+        [_, _, ..] if counts.iter().all(|c| *c == counts[0]) => format!("{} × {}", counts.len(), counts[0]),
+        _ => spline_fitter::formatting::section_counts(counts),
     }
 }
 
@@ -1300,13 +1303,13 @@ mod tests {
     }
 
     /// Control points as one readout: one section's count, "2 × 10" for
-    /// equal sections, else the curve's count with each junction's point
-    /// once.
+    /// equal sections, else each section's, in order.
     #[test]
     fn a_count_reads_as_its_sections() {
         assert_eq!(count_text(&[25]), "25");
         assert_eq!(count_text(&[10, 10]), "2 × 10");
-        assert_eq!(count_text(&[10, 12]), "21");
+        assert_eq!(count_text(&[13, 12]), "13, 12");
+        assert_eq!(count_text(&[12, 13, 12]), "12, 13, 12");
     }
 
     #[test]

@@ -98,6 +98,17 @@ pub fn format_count_with(v: usize, singular: &str, plural: &str) -> String {
     format!("{grouped} {noun}")
 }
 
+/// Control points per section as one text: the count where every section
+/// has it ("25"), else each section's, from the start of the outline on
+/// ("13, 12": a section at a corner of the data takes of the count what its
+/// points determine).
+pub fn section_counts(counts: &[usize]) -> String {
+    match counts {
+        [first, ..] if counts.iter().all(|c| c == first) => first.to_string(),
+        _ => counts.iter().map(usize::to_string).collect::<Vec<_>>().join(", "),
+    }
+}
+
 /// `12.3%`.
 pub fn format_percentage(v: f64, precision: usize) -> String {
     number(100.0 * v, &format!(".{precision}f")) + "%"
@@ -140,5 +151,16 @@ mod tests {
         assert_eq!(format_count(1, "point"), "1 point");
         assert_eq!(format_count(12345, "point"), "12,345 points");
         assert_eq!(format_percentage(0.12004, 1), "12.0%");
+    }
+
+    /// Sections alike give their count once; sections that differ, each
+    /// their own, in order.
+    #[test]
+    fn section_counts_read_per_section_where_they_differ() {
+        assert_eq!(section_counts(&[25]), "25");
+        assert_eq!(section_counts(&[25, 25]), "25");
+        assert_eq!(section_counts(&[13, 12]), "13, 12");
+        assert_eq!(section_counts(&[12, 13, 12]), "12, 13, 12");
+        assert_eq!(section_counts(&[]), "");
     }
 }

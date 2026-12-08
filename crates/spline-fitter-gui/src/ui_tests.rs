@@ -2836,6 +2836,107 @@ fn a_junction_on_a_corner_is_joined_with_g0() {
     assert_eq!((h.state().settings.continuity, h.state().settings.corners), (3, true));
 }
 
+/// Where a run's sections have different control-point counts (both
+/// sections of a sharp nose end at its corner, and each takes of the count
+/// what its points determine), whatever shows its control points says each
+/// section's, "13, 12": the status line, the plan line, the info box, the
+/// report, the control points' table, the run table and the runs plot's
+/// labels. Sections alike keep "2 × 8" (the run table: "8", beside its
+/// Sections). The run table sorts the column by the total of the sections;
+/// the runs plot and a condition take the most of any section.
+#[test]
+fn control_points_that_differ_read_per_section() {
+    use crate::runs::CONTROL_POINTS_COLUMN;
+    use egui_kittest::kittest::Queryable;
+    let mut h = harness();
+    // A sharp nose, 14 points over it and 13 under it (the nose one of
+    // both): the upper section takes 13 control points at most, the lower 12.
+    let half = |x: f64| 0.2 * x * (1.0 - x);
+    let upper = (0..14).map(|i| 1.0 - i as f64 / 13.0).map(|x| format!("{x} {}\n", half(x)));
+    let lower = (1..13).map(|j| j as f64 / 12.0).map(|x| format!("{x} {}\n", -half(x)));
+    h.state_mut().paste_text(&format!("diamond\n{}", upper.chain(lower).collect::<String>()));
+    h.run_steps(3);
+    {
+        let a = h.state().airfoil.as_ref().unwrap();
+        assert_eq!((a.name.as_str(), a.num_sections(), a.seams[0].corner), ("diamond", 2, true));
+    }
+    let fit = |h: &mut Harness<'static, App>, count: usize| {
+        h.state_mut().settings.control_points.value.set(count);
+        h.run_steps(2);
+        h.state_mut().on_fit();
+        let announced = h.state().status.clone();
+        finish(h);
+        announced
+    };
+    // The announcement says what each section gets, as the fit does.
+    assert_eq!(fit(&mut h, 25), "Fitting diamond: 13, 12 control points, degree 5, G0 continuity");
+    {
+        let app = h.state();
+        assert_eq!(app.fit.as_ref().unwrap().section_counts(), [13, 12]);
+        assert!(app.status.starts_with("Fitted diamond: 13, 12 control points, max deviation "), "{}", app.status);
+    }
+    shot(&mut h, "counts_per_section");
+    let differ = h.state().projects.runs()[0].number;
+    let info = |h: &Harness<'static, App>| h.state().info().pairs.iter().find(|(l, _)| l == "Control points").map(|(_, v)| v.clone());
+    h.state_mut().projects.selected = [Row::Run(differ)].into();
+    h.run_steps(3);
+    assert_eq!(info(&h).as_deref(), Some("13, 12"));
+    assert_eq!(h.state_mut().report_what().as_deref(), Some("A fixed-count fit of 13, 12 control points."));
+    assert_eq!(h.state_mut().point_table(2).about, "diamond: degree 5, 13, 12 control points");
+    // The report's Control points, with the chain's count under it.
+    h.state_mut().store.set_bool("report/open/Curve", true);
+    h.run_steps(3);
+    let column = h.state().regions.report.unwrap();
+    assert_eq!(h.get_all_by_label("13, 12").filter(|n| column.contains(n.rect().center())).count(), 1, "the report's Control points");
+    assert!(h.query_by_label("24 in the chain").is_some());
+    shot(&mut h, "counts_per_section_report");
+    // Two runs of sections alike.
+    fit(&mut h, 12);
+    fit(&mut h, 8);
+    let alike = h.state().projects.runs().last().unwrap().number;
+    h.state_mut().projects.selected = [Row::Run(alike)].into();
+    h.run_steps(3);
+    assert_eq!(info(&h).as_deref(), Some("2 × 8"));
+    // The run table: each section's where they differ, sorted by the total
+    // of the sections (16, 24, 25).
+    {
+        let app = h.state_mut();
+        app.explorer.sort = (CONTROL_POINTS_COLUMN, true);
+        app.explorer.x_axis = crate::runs::XAxis::Column(CONTROL_POINTS_COLUMN);
+        app.explorer.forget_points();
+        app.refresh_comparison();
+    }
+    h.run_steps(3);
+    let cells: Vec<String> = h.state().visible_rows().iter().map(|(_, cells)| cells[CONTROL_POINTS_COLUMN].1.clone()).collect();
+    assert_eq!(cells, ["8", "12", "13, 12"]);
+    shot(&mut h, "counts_per_section_table");
+    // The runs plot: at the most of any section, labelled with each's.
+    {
+        let c = &h.state().comparison;
+        let mut xs: Vec<f64> = c.points.iter().map(|p| p[0]).collect();
+        xs.sort_by(f64::total_cmp);
+        assert_eq!(xs, [8.0, 12.0, 13.0]);
+        assert!(c.labels.iter().any(|l| l.starts_with(&format!("Run {differ}: 13, 12 control points, "))), "{:?}", c.labels);
+        assert!(c.labels.iter().any(|l| l.starts_with(&format!("Run {alike}: 2 × 8 control points, "))), "{:?}", c.labels);
+    }
+    h.get_by_label("Chart").click();
+    h.run_steps(3);
+    shot(&mut h, "counts_per_section_chart");
+    h.get_by_label("Rows").click();
+    h.run_steps(3);
+    // A condition on the column compares the most of any section.
+    {
+        let app = h.state_mut();
+        app.explorer.filters.excluded.insert(CONTROL_POINTS_COLUMN, Default::default());
+        app.explorer.filters.said.insert(CONTROL_POINTS_COLUMN, "<=12".into());
+        app.explorer.forget_points();
+        app.refresh_comparison();
+    }
+    h.run_steps(3);
+    let cells: Vec<String> = h.state().visible_rows().iter().map(|(_, cells)| cells[CONTROL_POINTS_COLUMN].1.clone()).collect();
+    assert_eq!(cells, ["8", "12"]);
+}
+
 /// A sweep shows the runs of its settings beside its own, their continuity
 /// compared as fitted, as a refit that replaces a run compares it: at a
 /// sharp nose of two sections, a run whose settings say G2 is G0 there, as

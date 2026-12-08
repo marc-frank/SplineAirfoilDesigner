@@ -281,8 +281,13 @@ fn search_counts(
             break 'search (best, true, within);
         }
         let mut closest = 0;
-        // Where the closest fit is farthest from the data.
-        let near = |f: &Fitted| format!("the closest fit, {} control points, is farthest near ({:.4}, {:.4})", f.count, f.worst.x, f.worst.y);
+        // Where the closest fit is farthest from the data; its control
+        // points per section ("13, 12" where a section at a corner takes
+        // fewer).
+        let near = |f: &Fitted| {
+            let counts: Vec<usize> = f.raw.section_control_points.iter().map(Vec::len).collect();
+            format!("the closest fit, {} control points, is farthest near ({:.4}, {:.4})", crate::formatting::section_counts(&counts), f.worst.x, f.worst.y)
+        };
         for count in start + 1..=limit {
             if fits.len() >= MAX_FITS {
                 break 'search (closest, false, format!("Tolerance not reached in {MAX_FITS} fits; {}.", near(&fits[closest])));

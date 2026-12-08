@@ -367,11 +367,14 @@ impl App {
         }
         // The status line announces the fit in its own words for a frame,
         // then the fit starts; its progress is the Fit area's.
-        let sections = config.num_sections.max(1);
+        // The control points each section gets: a section at a corner takes
+        // of the count what its points determine ("25, 12").
         let size = match opt.tolerance {
             Some(t) => format!(" to tolerance {}", number(t, ".3g")),
-            None if sections > 1 => format!(": {sections} × {} control points", config.num_control_points),
-            None => format!(": {} control points", config.num_control_points),
+            None => {
+                let counts = spline_fitter::optimize::fitted_counts(&config, &opt, &airfoil).unwrap_or_else(|_| vec![config.num_control_points; config.num_sections.max(1)]);
+                format!(": {} control points", crate::sidebar::count_text(&counts))
+            }
         };
         // Every junction as it will be joined: a corner of the data with G0
         // (C0), every junction of a Direct LSQ fit with C continuity.
@@ -392,8 +395,8 @@ impl App {
 
     /// The refits of the running tolerance search in the runs plot, against
     /// the tolerance's metric (`y`).
-    fn show_live_refits(&mut self, refits: &[[f64; 2]], tolerance: f64, y: &str) {
-        let mut points = refits.to_vec();
+    fn show_live_refits(&mut self, refits: &[crate::job::Refit], tolerance: f64, y: &str) {
+        let mut points: Vec<[f64; 2]> = refits.iter().map(crate::job::Refit::point).collect();
         let latest = *points.last().expect("at least one refit");
         points.sort_by(|a, b| a[0].total_cmp(&b[0]).then(a[1].total_cmp(&b[1])));
         let c = &mut self.comparison;
@@ -900,7 +903,9 @@ impl App {
             Axis::Smoothing => o.smoothing_weight,
         };
         let value_of = |run: &Run, a: Axis| match a {
-            Axis::ControlPoints if run.optimization_config.tolerance.is_some() => run.result.num_control_points() as f64,
+            // A search's: per section, of the fit it ended on, as the runs
+            // plot has it.
+            Axis::ControlPoints if run.optimization_config.tolerance.is_some() => run.control_points_per_section() as f64,
             _ => fixed(&run.spline_config, &run.optimization_config, a),
         };
         let mut by_values: Vec<(Vec<f64>, [f64; 2])> = Vec::new();

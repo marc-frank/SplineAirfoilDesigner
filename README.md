@@ -795,14 +795,18 @@ Python results), and differs on purpose where the behaviour was a defect:
   where a junction sat on a corner (the setting, G3, was shown there,
   beside "Corners G0" whether a corner was found or not), and is left out
   for a curve of one section; G0 at corners says whether corners were
-  looked for; Control points reads as in the sidebar ("2 × 7"); a
+  looked for; Control points reads as in the sidebar ("2 × 7", or each
+  section's, "13, 12", where they differ); a
   tolerance has its target beside it; and the solver's RMS error shows
   only for a run without a report, not as a second number beside the RMS
   deviation.
 - The run table has one Control points column: per section, of the fit
-  (a search: of the fit it ended on). Python showed the count as set (for
-  a tolerance run, its start count) and the fitted count of the whole
-  curve in a second column, Fitted control points, which is gone.
+  (a search: of the fit it ended on); where the sections differ, each
+  section's ("13, 12"), sorted by the total of the sections, while a
+  condition and the runs plot take the most of any section. Python
+  showed the count as set (for a tolerance run, its start count) and the
+  fitted count of the whole curve in a second column, Fitted control
+  points, which is gone.
 - A tolerance can limit the largest deviation (as in Python) or the RMS
   deviation: Target in the sidebar, under Goal. The field below is named
   for it, and the search, the report ("RMS tolerance"), the plan line over
@@ -820,10 +824,14 @@ Python results), and differs on purpose where the behaviour was a defect:
   to 57 control points, within the tolerance at 64), so such a rule ended
   searches that would have met it. Esc cancels a search that takes too
   long and keeps the closest fit so far.
-- With sections of different counts the control-point readout gives the
-  curve's count, each junction point once, as the status text and the runs
-  plot do; Python added the sections' counts, so it read 13 where the status
-  said 12.
+- With sections of different counts (a section at a corner takes of the
+  count what its points determine) whatever shows a run's control points
+  gives each section's, "13, 12": the report, the info box, the status
+  line, the plan line of a running fit, the control points' table, the
+  run table, the runs plot's labels and a search's message. Python added
+  the sections' counts in the readout, so it read 13 where the status
+  said 12; the curve's count, each junction point once, is the report's
+  note "24 in the chain".
 - The runs plot plots any column against any other (only the result
   columns were offered for y): its axes read as one sentence, "Plot [RMS
   deviation] against [Control points]", each a searchable list grouped as

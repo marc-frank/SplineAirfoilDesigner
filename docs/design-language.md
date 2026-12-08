@@ -638,9 +638,10 @@ never from content. The least window is 880 x 420 (`MIN_WINDOW`).
 - **Progress has one home, the Fit area.** The status line announces a
   job and says how it ended, in the action's own words: "Fitting e387: 2 ×
   11 control points, degree 5, G3 continuity", "Fitted e387: 2 × 11
-  control points, max deviation 8.24e-06, missed 2e-06, in 6 ms",
-  "Fitted 23 runs in 3.80 s. Lowest RMS deviation 5.49e-07 at degree 5,
-  30 control points, now in the fit settings.", "Batch done: 1,597 of
+  control points, max deviation 8.24e-06, missed 2e-06, in 6 ms" (where
+  a section at a corner takes fewer, each section's: "13, 12 control
+  points"), "Fitted 23 runs in 3.80 s. Lowest RMS deviation 5.49e-07
+  at degree 5, 30 control points, now in the fit settings.", "Batch done: 1,597 of
   1,600 files in 4m 12s, 3 failed. The message log lists them.",
   "Cancelled e387 after 31 evaluations".
 - **The message log**: a level-1 popover over the line's right end, 520
@@ -854,9 +855,11 @@ out when the rows, the selection or the track's height change.
   by name ("explorer/columns", "explorer/hidden").
 - **Columns**: results first by default (`runs::DEFAULT_ORDER`: Run,
   Airfoil, Max deviation, RMS deviation, Tolerance, Control points, ...,
-  Date); a saved order wins, a column it lacks following the one before
-  it in the first order. The gutter (12), Run and Airfoil are pinned. A
-  column is as wide as its widest cell or its head with the triangle and
+  Date; Control points reads as the count where the sections have it
+  alike, "12" beside Sections, else each section's, "13, 12", and sorts
+  by the total of the sections); a saved order wins, a column it lacks
+  following the one before it in the first order. The gutter (12), Run
+  and Airfoil are pinned. A column is as wide as its widest cell or its head with the triangle and
   funnel's room; numbers stand right, 22 in, under the end of their head.
   A cell that does not apply is a pencil en dash, "Not used by this run"
   on hover.

@@ -479,13 +479,13 @@ impl FitResult {
         self.report.as_ref().map_or(self.rms_error, |r| r.rms_deviation)
     }
 
-    /// Control points per section, as the sidebar sets them; when the
-    /// sections differ (tolerance runs of older projects), of the chain.
+    /// Control points per section as one number, as the sidebar sets them:
+    /// where the sections differ, the most of any (a section at a corner
+    /// takes of the count what its points determine; a tolerance run of an
+    /// older project grew each section apart). [`Self::section_counts`]
+    /// says each section's.
     pub fn control_points_per_section(&self) -> usize {
-        match self.section_control_points.split_first() {
-            Some((first, rest)) if rest.iter().all(|s| s.len() == first.len()) => first.len(),
-            _ => self.num_control_points(),
-        }
+        self.section_control_points.iter().map(Vec::len).max().unwrap_or(0)
     }
 
     /// Control points of the chain, each junction point once.

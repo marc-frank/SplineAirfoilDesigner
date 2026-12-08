@@ -26,6 +26,11 @@ pub enum Cell {
     /// order: a date by its instant, a search by its number. Text all the
     /// same to filters and plots.
     Keyed(f64, String),
+    /// Control points per section: written as the count where every
+    /// section has it ("25"), else each section's ("13, 12"); sorted by
+    /// their total; as a number (a condition, the runs plot) the most of
+    /// any section, the count they were set to.
+    Counts(Vec<usize>),
 }
 
 impl Cell {
@@ -34,6 +39,7 @@ impl Cell {
         match self {
             Cell::Int(i) => Some(*i as f64),
             Cell::Float(f) => Some(*f),
+            Cell::Counts(c) => c.iter().max().map(|&most| most as f64),
             _ => None,
         }
     }
@@ -181,10 +187,10 @@ pub const COLUMNS: [Column; 25] = [
     },
     Column {
         name: "Control points",
-        tooltip: "Control points per section of the fit (a tolerance search: of the fit it ended on).\nA section at a corner of the data may have fewer: what its points determine.\nSections that differ, in tolerance runs of older projects: of the whole curve, junction points once.",
+        tooltip: "Control points per section of the fit (a tolerance search: of the fit it ended on).\nWhere the sections differ, each section's from the start of the outline on, as 13, 12:\na section at a corner of the data takes of the count what its points determine.\nSorted by the total of all sections; a condition and the runs plot take the most of any section.",
         log: false,
         format: Format::Plain,
-        value: |r, _| Cell::Int(r.control_points_per_section() as i64),
+        value: |r, _| Cell::Counts(r.result.section_counts()),
         applies: always,
     },
     Column {
@@ -491,6 +497,7 @@ impl Column {
             (Cell::Int(i), _) => i.to_string(),
             (Cell::Float(v), Format::Plain) => spline_fitter::bspline_varpro::numfmt::shortest(*v),
             (Cell::Text(t), _) | (Cell::Keyed(_, t), _) => t.clone(),
+            (Cell::Counts(c), _) => spline_fitter::formatting::section_counts(c),
         }
     }
 }
@@ -509,11 +516,16 @@ pub fn row(run: &Run, airfoil: &str) -> Vec<(Cell, String)> {
 
 /// Sort order of cells: empty cells last (in both directions, so the caller
 /// sorts empty cells apart), numbers by value, keyed texts by their key
-/// (one without, last), others by case-folded text.
+/// (one without, last), control points by their total over the sections
+/// (then by the most of any), others by case-folded text.
 pub fn compare(a: &(Cell, String), b: &(Cell, String)) -> Ordering {
     let text = || a.1.to_lowercase().cmp(&b.1.to_lowercase());
     match (&a.0, &b.0) {
         (Cell::Keyed(x, _), Cell::Keyed(y, _)) => x.total_cmp(y).then_with(text),
+        (Cell::Counts(x), Cell::Counts(y)) => {
+            let total = |c: &[usize]| c.iter().sum::<usize>();
+            total(x).cmp(&total(y)).then_with(|| a.0.number().unwrap_or(0.0).total_cmp(&b.0.number().unwrap_or(0.0))).then_with(text)
+        }
         _ => match (a.0.number(), b.0.number()) {
             (Some(x), Some(y)) => x.total_cmp(&y),
             _ => text(),
@@ -899,6 +911,58 @@ mod tests {
         // Values left out by hand: only those.
         f.said.clear();
         assert!(f.shows(&row(7e-5)) && !f.shows(&row(3e-5)));
+    }
+
+    /// The Control points column: sections alike read as their count,
+    /// sections that differ (a section at a corner takes what its points
+    /// determine) as each section's. It sorts by the total of the sections,
+    /// and a condition and the runs plot take the most of any section.
+    #[test]
+    fn control_points_read_per_section_and_sort_by_their_total() {
+        let column = &COLUMNS[CONTROL_POINTS_COLUMN];
+        let cell = |counts: &[usize]| {
+            let result = spline_fitter::models::FitResult {
+                section_control_points: counts.iter().map(|&n| vec![spline_fitter::Vec2::zeros(); n]).collect(),
+                degree: 3,
+                final_error: 0.0,
+                num_iterations: 0,
+                num_evaluations: 0,
+                elapsed_seconds: 0.0,
+                converged: true,
+                cancelled: false,
+                section_knots: vec![],
+                report: None,
+                rms_error: 0.0,
+                message: String::new(),
+            };
+            let run = spline_fitter::project::Run {
+                number: 1,
+                airfoil: spline_fitter::project::AirfoilKey(1),
+                timestamp: String::new(),
+                spline_config: Default::default(),
+                optimization_config: Default::default(),
+                cut: None,
+                result,
+                loss_history: vec![],
+                search: None,
+            };
+            let cell = column.cell(&run, "");
+            let text = column.text(&cell);
+            (cell, text)
+        };
+        let [one, alike, corner, more, three] = [cell(&[30]), cell(&[12, 12]), cell(&[13, 12]), cell(&[13, 13]), cell(&[9, 8, 6])];
+        let texts: Vec<&str> = [&one, &alike, &corner, &more, &three].iter().map(|c| c.1.as_str()).collect();
+        assert_eq!(texts, ["30", "12", "13, 12", "13", "9, 8, 6"]);
+        // By the total: 23, 24, 25, 26, 30.
+        let mut sorted = [one.clone(), more.clone(), three.clone(), corner.clone(), alike.clone()];
+        sorted.sort_by(compare);
+        assert_eq!(sorted.iter().map(|c| c.1.as_str()).collect::<Vec<_>>(), ["9, 8, 6", "12", "13, 12", "13", "30"]);
+        // As a number, the most of any section.
+        assert_eq!([&alike, &corner, &three].map(|c| c.0.number()), [Some(12.0), Some(13.0), Some(9.0)]);
+        let holds = |condition: &str, c: &(Cell, String)| parse_filter(condition).iter().all(|t| term_matches(t, &c.0, &c.1));
+        assert!(holds("<=12", &alike) && !holds("<=12", &corner) && holds(">12", &corner) && holds("=13", &corner));
+        // A word finds the text, a section's count too.
+        assert!(holds("13, 12", &corner) && holds("12", &corner));
     }
 
     #[test]

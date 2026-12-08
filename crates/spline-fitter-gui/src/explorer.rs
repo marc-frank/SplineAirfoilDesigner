@@ -1254,11 +1254,13 @@ impl App {
             [bits] if bits != u64::MAX => Some(f64::from_bits(bits)),
             _ => None,
         };
-        // "Run 12: 30 control points, max deviation 8.71e-06"
+        // "Run 12: 2 × 30 control points, max deviation 8.71e-06", the
+        // control points as the readout writes them ("13, 12" where the
+        // sections differ).
         let label = |number: u32, said: &str| {
-            projects
-                .run(number)
-                .map_or_else(String::new, |r| format!("Run {}: {} control points, {} {said}", r.number, r.control_points_per_section(), lower(y_name)))
+            projects.run(number).map_or_else(String::new, |r| {
+                format!("Run {}: {} control points, {} {said}", r.number, crate::sidebar::count_text(&r.result.section_counts()), lower(y_name))
+            })
         };
         c.labels = xy.iter().map(|(number, _, said)| label(*number, said)).collect();
         let xy: Vec<(u32, [f64; 2])> = xy.into_iter().map(|(number, q, _)| (number, q)).collect();

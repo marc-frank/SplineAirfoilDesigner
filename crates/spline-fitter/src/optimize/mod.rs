@@ -258,6 +258,13 @@ pub fn run_optimization(
     }
 }
 
+/// The control points every section of `airfoil` gets in a fixed-count fit
+/// of `config`, before it runs: the configured count, a section at a corner
+/// what its points determine of it ([`Chain`]).
+pub fn fitted_counts(config: &SplineConfig, options: &OptimizationConfig, airfoil: &AirfoilData) -> Result<Vec<usize>> {
+    Ok(Chain::new(config, options, airfoil)?.counts(config.num_control_points))
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -481,6 +488,9 @@ pub(crate) mod tests {
         let search = r.search.clone().unwrap();
         assert!(!search.met && search.fits == 9, "{} fits: {}", search.fits, search.message);
         assert!(search.message.starts_with("Tolerance not reached: 14 control points are as many as the points of a section allow"), "{}", search.message);
+        // The closest fit's control points, each section's.
+        let closest = crate::formatting::section_counts(&counts(&r));
+        assert!(closest.contains(", ") && search.message.contains(&format!("; the closest fit, {closest} control points, is farthest near (")), "{}", search.message);
         for fit in r.earlier.iter().chain([&r]) {
             let n = counts(fit).into_iter().max().unwrap();
             assert_eq!(counts(fit), chain.counts(n));
@@ -502,6 +512,10 @@ pub(crate) mod tests {
         assert_eq!(airfoil.section_sizes(), "[21, 17]");
         let chain = Chain::new(&config, &tolerance, &airfoil).unwrap();
         assert_eq!((chain.fewest(), chain.most(), chain.counts(18)), (6, 20, vec![18, 16]));
+        // What a fixed-count fit of a count gives each section, before it runs.
+        let fixed = OptimizationConfig::default();
+        assert_eq!(fitted_counts(&SplineConfig { num_control_points: 25, ..config.clone() }, &fixed, &airfoil).unwrap(), [20, 16]);
+        assert_eq!(fitted_counts(&SplineConfig { num_control_points: 12, ..config.clone() }, &fixed, &airfoil).unwrap(), [12, 12]);
     }
 
     /// A tolerance search for Bezier sections raises and lowers the degree
