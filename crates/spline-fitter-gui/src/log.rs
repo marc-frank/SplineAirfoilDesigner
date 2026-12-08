@@ -31,6 +31,8 @@ pub const NO_PROJECT_HINT: &str = "Every fit is kept here as a run, to compare, 
 pub const NO_MATCH_HINT: &str = "No run matches these filters.";
 /// What the empty chart says.
 pub const CHART_EMPTY_HINT: &str = "Each run is a point here. Fit the airfoil to plot the first.";
+/// The chart's choices while it follows a sweep.
+pub const SWEEP_CHART_TIP: &str = "The chart follows the sweep and returns to your columns when it ends";
 /// The filter field's placeholder.
 const FILTER_HINT: &str = "Filter runs: words, or a comparison such as >1e-5 (RMS deviation)";
 /// What a cell of a setting the run did not use says on hover.
@@ -1050,7 +1052,11 @@ impl App {
         if plot.height() < 1.0 {
             return;
         }
-        let nothing = self.comparison.points.is_empty() && !self.fitting();
+        // A sweep switched on, or its settings changed: the chart follows.
+        if self.sweep_chart_key() != self.sweep_key {
+            self.refresh_comparison();
+        }
+        let nothing = self.comparison.points.is_empty() && !self.fitting() && self.comparison.plan.is_none();
         if nothing {
             let text = match empty {
                 // Nothing to fit: the sentence of the other views.
@@ -1118,20 +1124,41 @@ impl App {
             std::iter::once(("Sorted", vec![0])).chain(groups.iter().map(|(c, m)| (*c, m.iter().map(|i| i + 1).collect()))).collect();
         let label = |ui: &mut Ui, text: &str| ui.label(RichText::new(text).color(p.pencil));
         label(ui, "Plot");
-        let mut y = self.explorer.y_column;
-        if widgets::searchable_combo(ui, &p, "cmp_y", "Y axis", &mut y, &columns, &groups, "The column plotted up the y axis for each run") {
-            self.explorer.y_column = y;
-            self.filters_changed();
-        }
-        label(ui, "against");
-        let mut x = match self.explorer.x_axis {
-            XAxis::Sorted => 0,
-            XAxis::Column(c) => c + 1,
+        // While the chart follows a sweep its axes are the sweep's, and the
+        // choices wait for it to end.
+        let sweep = self.comparison.plan.as_ref().map(|plan| plan.x_column);
+        let mut y = match sweep {
+            Some(_) => crate::runs::column_named("RMS deviation").unwrap_or(self.explorer.y_column),
+            None => self.explorer.y_column,
         };
-        let tip = "The column the runs are plotted along, or Sorted: the runs one after\nthe other, in the order of their y values.\nOnly the runs that pass the log's filter are shown.";
-        if widgets::searchable_combo(ui, &p, "cmp_x", "X axis", &mut x, &along, &shifted, tip) {
-            self.explorer.x_axis = x.checked_sub(1).map_or(XAxis::Sorted, XAxis::Column);
-            self.filters_changed();
+        let mut x = match (sweep.and_then(crate::runs::column_named), self.explorer.x_axis) {
+            (Some(c), _) => c + 1,
+            (None, XAxis::Sorted) => 0,
+            (None, XAxis::Column(c)) => c + 1,
+        };
+        let (y_tip, x_tip) = match sweep {
+            Some(_) => (SWEEP_CHART_TIP, SWEEP_CHART_TIP),
+            None => (
+                "The column plotted up the y axis for each run",
+                "The column the runs are plotted along, or Sorted: the runs one after\nthe other, in the order of their y values.\nOnly the runs that pass the log's filter are shown.",
+            ),
+        };
+        ui.add_enabled_ui(sweep.is_none(), |ui| {
+            if widgets::searchable_combo(ui, &p, "cmp_y", "Y axis", &mut y, &columns, &groups, y_tip) {
+                self.explorer.y_column = y;
+                self.filters_changed();
+            }
+        });
+        label(ui, "against");
+        ui.add_enabled_ui(sweep.is_none(), |ui| {
+            if widgets::searchable_combo(ui, &p, "cmp_x", "X axis", &mut x, &along, &shifted, x_tip) {
+                self.explorer.x_axis = x.checked_sub(1).map_or(XAxis::Sorted, XAxis::Column);
+                self.filters_changed();
+            }
+        });
+        if sweep.is_some() {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            label(ui, ": the sweep");
         }
     }
 

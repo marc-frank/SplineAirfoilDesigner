@@ -19,7 +19,7 @@ use spline_fitter::BSpline;
 use crate::app::App;
 use crate::job::{FitJob, Live, Outcome};
 use crate::messages::{lower_first, Kind};
-use crate::settings::{combination_configs, sweep_axes, Axis, AxisValue};
+use crate::settings::{combination_configs, sweep_axes, sweep_x_axis, Axis, AxisValue, Combination};
 use crate::theme::Glyph;
 
 /// A sweep in progress.
@@ -30,7 +30,7 @@ pub struct Sweep {
     base: SplineConfig,
     opt: OptimizationConfig,
     results: Vec<(Vec<(Axis, AxisValue)>, FitResult)>,
-    left_out: usize,
+    left_out: Vec<Combination>,
     failed: usize,
     cancelled: bool,
     started: Instant,
@@ -125,9 +125,53 @@ impl Running {
         }
     }
 
+    /// The lowest RMS deviation of a sweep's fits so far.
+    pub fn lowest_so_far(&self) -> Option<f64> {
+        match self {
+            Running::Sweep(_, sweep) => sweep.best().map(|(_, fit)| fit.rms_deviation()),
+            _ => None,
+        }
+    }
+
     pub fn cancel(&self) {
         self.live().cancel.store(true, std::sync::atomic::Ordering::Relaxed);
     }
+}
+
+impl Sweep {
+    /// The fit with the lowest RMS deviation so far (the first of equals).
+    fn best(&self) -> Option<&(Combination, FitResult)> {
+        self.results.iter().fold(None::<&(Combination, FitResult)>, |b, r| match b {
+            Some(b) if b.1.rms_deviation() <= r.1.rms_deviation() => Some(b),
+            _ => Some(r),
+        })
+    }
+
+    /// What the chart shows of it.
+    fn chart(&self) -> SweepChart {
+        SweepChart {
+            base: self.base.clone(),
+            opt: self.opt.clone(),
+            x_axis: self.x_axis,
+            planned: self.combos.clone(),
+            left_out: self.left_out.clone(),
+            done: self.results.iter().map(|(c, _)| c.clone()).collect(),
+            best: self.best().map(|(c, fit)| (c.clone(), fit.rms_deviation())),
+        }
+    }
+}
+
+/// A sweep as the runs chart draws it: its settings, the axis along x,
+/// the fits it makes and the combinations it leaves out, the fits done and
+/// the best so far.
+pub struct SweepChart {
+    base: SplineConfig,
+    opt: OptimizationConfig,
+    x_axis: Axis,
+    planned: Vec<Combination>,
+    left_out: Vec<Combination>,
+    done: Vec<Combination>,
+    best: Option<(Combination, f64)>,
 }
 
 /// How far a running job is.
@@ -642,26 +686,8 @@ impl App {
     fn start_sweep(&mut self, base: SplineConfig, opt: OptimizationConfig) {
         let axes = sweep_axes(&self.settings);
         let names: Vec<Axis> = axes.iter().map(|(a, _)| *a).collect();
-        let x_axis = axes
-            .iter()
-            .fold(None::<&(Axis, Vec<AxisValue>)>, |best, a| match best {
-                Some(b) if b.1.len() >= a.1.len() => Some(b),
-                _ => Some(a),
-            })
-            .map(|a| a.0)
-            .unwrap();
+        let x_axis = sweep_x_axis(&axes).unwrap();
         let (combos, left_out) = crate::settings::sweep_fits(&base, &opt, &axes);
-        self.comparison.x_label = x_axis.name().into();
-        self.comparison.y_label = "RMS deviation".into();
-        self.comparison.log_x = false;
-        self.comparison.log_y = true;
-        self.comparison.ticks = None;
-        self.comparison.y_ticks = None;
-        self.comparison.tolerance = None;
-        self.comparison.labels.clear();
-        self.comparison.set(vec![], false);
-        self.comparison.marked.clear();
-        self.explorer.forget_points();
         self.main_plot.clear_items();
         let names_text: Vec<String> = names.iter().map(|a| a.name().to_lowercase()).collect();
         let name = self.airfoil.as_ref().map(|a| a.display_name()).unwrap_or_default();
@@ -680,6 +706,7 @@ impl App {
             started: Instant::now(),
             first_message,
         };
+        self.draw_sweep_chart(sweep.chart());
         self.next_sweep_step(Box::new(sweep));
     }
 
@@ -746,7 +773,7 @@ impl App {
                     sweep.results.push((combo, outcome.fit.clone()));
                     self.fit = Some(outcome.fit);
                     self.show_current_fit();
-                    self.draw_sweep_comparison(&sweep);
+                    self.draw_sweep_chart(sweep.chart());
                 }
             }
         }
@@ -754,22 +781,73 @@ impl App {
         self.next_sweep_step(sweep);
     }
 
-    /// The sweep's series on the comparison plot, the best marked.
-    /// The sweep's series on the comparison plot: every project run of the
-    /// sweep's settings (all but the swept ones), so earlier sweeps over
-    /// other ranges show beside it; the best of this sweep marked.
-    fn draw_sweep_comparison(&mut self, sweep: &Sweep) {
-        let swept: Vec<Axis> = sweep.combos.first().map(|c| c.iter().map(|(a, _)| *a).collect()).unwrap_or_default();
-        let points = self.sweep_series(&sweep.base, &sweep.opt, &swept, sweep.x_axis);
+    /// The sweep the runs chart follows: the one running, else the one
+    /// switched on in the settings (its plan, before Fit). None while
+    /// another fit runs, or with no sweep or nothing to fit.
+    pub(crate) fn sweep_chart(&self) -> Option<SweepChart> {
+        if let Some(Running::Sweep(_, sweep)) = &self.running {
+            return Some(sweep.chart());
+        }
+        if !self.settings.sweeping() || self.airfoil.is_none() || self.fitting() {
+            return None;
+        }
+        let (base, opt) = (self.settings.spline_config().ok()?, self.settings.optimization_config().ok()?);
+        let axes = sweep_axes(&self.settings);
+        let x_axis = sweep_x_axis(&axes)?;
+        let (planned, left_out) = crate::settings::sweep_fits(&base, &opt, &axes);
+        Some(SweepChart { base, opt, x_axis, planned, left_out, done: vec![], best: None })
+    }
+
+    /// What the sweep chart is drawn from, to redraw it when it changes:
+    /// None when the chart shows the runs' columns.
+    pub(crate) fn sweep_chart_key(&self) -> Option<String> {
+        if let Some(Running::Sweep(..)) = &self.running {
+            return Some("running".into());
+        }
+        if !self.settings.sweeping() || self.airfoil.is_none() || self.fitting() {
+            return None;
+        }
+        let (c, o) = (self.settings.spline_config().ok(), self.settings.optimization_config().ok());
+        Some(format!("{:?} {c:?} {o:?} {} {:?}", sweep_axes(&self.settings), self.projects.stamp, self.projects.current))
+    }
+
+    /// The sweep in the runs chart, on its own axes: RMS deviation (on a
+    /// log axis) against the swept setting with the most values. Every
+    /// project run of the sweep's settings is a point, so earlier sweeps
+    /// over other ranges show beside it; along the bottom its plan, the
+    /// best of its fits so far ringed in ink.
+    pub(crate) fn draw_sweep_chart(&mut self, chart: SweepChart) {
+        let swept: Vec<Axis> = chart.planned.iter().chain(&chart.left_out).next().map(|c| c.iter().map(|(a, _)| *a).collect()).unwrap_or_default();
+        let points = self.sweep_series(&chart.base, &chart.opt, &swept, chart.x_axis);
         let unique = points.windows(2).all(|w| w[0][0] != w[1][0]);
-        let best = sweep.results.iter().fold(None::<&(Vec<(Axis, AxisValue)>, FitResult)>, |b, r| match b {
-            Some(b) if b.1.rms_deviation() <= r.1.rms_deviation() => Some(b),
-            _ => Some(r),
-        });
-        let x_of = |combo: &[(Axis, AxisValue)]| combo.iter().find(|(a, _)| *a == sweep.x_axis).map_or(0.0, |(_, v)| v.as_f64());
-        self.comparison.log_y = points.iter().all(|p| p[1] > 0.0);
-        self.comparison.set(points, unique);
-        self.comparison.marked = best.map(|(c, f)| vec![[x_of(c), f.rms_deviation()]]).unwrap_or_default();
+        let x_of = |combo: &[(Axis, AxisValue)]| combo.iter().find(|(a, _)| *a == chart.x_axis).map_or(0.0, |(_, v)| v.as_f64());
+        // A value along x is done when every fit there is.
+        let mut planned: Vec<(f64, bool)> = Vec::new();
+        for combo in &chart.planned {
+            let (x, done) = (x_of(combo), chart.done.contains(combo));
+            match planned.iter_mut().find(|q| q.0 == x) {
+                Some(q) => q.1 &= done,
+                None => planned.push((x, done)),
+            }
+        }
+        let mut left_out: Vec<f64> = chart.left_out.iter().map(|c| x_of(c)).filter(|x| !planned.iter().any(|q| q.0 == *x)).collect();
+        left_out.sort_by(f64::total_cmp);
+        left_out.dedup();
+        let plan = crate::plots::SweepPlan { planned, left_out, best: chart.best.as_ref().map(|(c, rms)| [x_of(c), *rms]),
+            x_column: chart.x_axis.column(),
+        };
+        let c = &mut self.comparison;
+        c.x_label = chart.x_axis.name().into();
+        c.y_label = "RMS deviation".into();
+        c.log_x = false;
+        c.log_y = points.iter().all(|p| p[1] > 0.0);
+        c.ticks = None;
+        c.y_ticks = None;
+        c.tolerance = None;
+        c.labels.clear();
+        c.set_planned(points, unique, Some(plan));
+        c.marked.clear();
+        self.explorer.forget_points();
     }
 
     /// `(axis value, comparison error)` of the runs of the airfoil on screen
@@ -888,10 +966,10 @@ impl App {
                 }
             }
         };
-        if sweep.left_out > 0 {
+        if !sweep.left_out.is_empty() {
             status += &format!(
                 " Left out {} with too few control points for their degree and junctions.",
-                format_count(sweep.left_out, "combination")
+                format_count(sweep.left_out.len(), "combination")
             );
         }
         if sweep.failed > 0 {

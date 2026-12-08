@@ -940,6 +940,11 @@ impl App {
 
     /// Redraws the comparison plot from the visible runs.
     pub fn refresh_comparison(&mut self) {
+        // While a sweep is on, or runs, the chart follows it.
+        self.sweep_key = self.sweep_chart_key();
+        if let Some(chart) = self.sweep_chart() {
+            return self.draw_sweep_chart(chart);
+        }
         let (x_axis, yc) = (self.explorer.x_axis, self.explorer.y_column);
         // Every run, also those of searches not open in the table.
         let rows = self.filtered_runs();

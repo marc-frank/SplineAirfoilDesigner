@@ -871,6 +871,14 @@ impl Axis {
             Axis::Smoothing => "Smoothing weight",
         }
     }
+
+    /// The log's column of the setting.
+    pub fn column(self) -> &'static str {
+        match self {
+            Axis::Smoothing => "Smoothing",
+            _ => self.name(),
+        }
+    }
 }
 
 /// A value of a swept setting.
@@ -944,15 +952,27 @@ pub fn combination_configs(
     (c, o)
 }
 
-/// The fits a sweep of `base` and `opt` makes, in order, and how many
+/// A sweep's combination: a value of each swept setting.
+pub type Combination = Vec<(Axis, AxisValue)>;
+
+/// The fits a sweep of `base` and `opt` makes, in order, and the
 /// combinations it leaves out: those with too few control points for
 /// their degree and junctions.
-pub fn sweep_fits(base: &SplineConfig, opt: &OptimizationConfig, axes: &[(Axis, Vec<AxisValue>)]) -> (Vec<Vec<(Axis, AxisValue)>>, usize) {
-    let (fits, left): (Vec<_>, Vec<_>) = combinations(axes).into_iter().partition(|combo| {
+pub fn sweep_fits(base: &SplineConfig, opt: &OptimizationConfig, axes: &[(Axis, Vec<AxisValue>)]) -> (Vec<Combination>, Vec<Combination>) {
+    combinations(axes).into_iter().partition(|combo| {
         let (c, _) = combination_configs(base, opt, combo);
         c.num_control_points >= c.minimum_control_points()
-    });
-    (fits, left.len())
+    })
+}
+
+/// The axis a sweep is drawn along: the one with the most values (the
+/// first of those).
+pub fn sweep_x_axis(axes: &[(Axis, Vec<AxisValue>)]) -> Option<Axis> {
+    axes.iter().fold(None::<&(Axis, Vec<AxisValue>)>, |best, a| match best {
+        Some(b) if b.1.len() >= a.1.len() => Some(b),
+        _ => Some(a),
+    })
+    .map(|a| a.0)
 }
 
 /// Every combination of the axes in order.

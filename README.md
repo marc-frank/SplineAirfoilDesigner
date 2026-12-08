@@ -735,7 +735,8 @@ Python results), and differs on purpose where the behaviour was a defect:
   degree 5, 2 sections, G3." with every setting the sweep's fits use and
   how many the sweep leaves out, "6 tolerance searches: ..." where each
   step is a search, "Tolerance search: the fewest control points, from 6,
-  ...") or what the running fit does;
+  ...") or what the running fit does ("Fitting the 5th of 23: degree 5,
+  12 control points. Lowest RMS deviation so far 6.65e-05.");
   Python's button moved up with every fit and said nothing before a sweep.
   While a fit runs, Cancel takes its place with how far it is ("12
   evaluations", "searching, fit 4", "5 of 23", a sweep's share filled in
@@ -1027,6 +1028,12 @@ Python results), and differs on purpose where the behaviour was a defect:
     shown run ringed in ink, the selected ones in pencil, and the one
     under the pointer in ink. Shift-drag (new) selects the runs inside a
     box, Ctrl+Shift adding them to the selection.
+  - The chart follows a sweep from the moment it is switched on, not only
+    while it runs, and draws its plan before Fit (new): a ring at each
+    value along x it fits, a cross where it only leaves combinations out,
+    the rings filling as the fits finish and the best so far ringed in ink
+    as "lowest RMS deviation". The chart's choices wait while it follows
+    the sweep.
   - A column's filter lists how many runs hold each value, and its
     condition shows its syntax under it.
   - While a fit runs, picking a run says "Cancel the fit (Esc) to show

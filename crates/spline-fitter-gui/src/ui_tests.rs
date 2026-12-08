@@ -7938,3 +7938,105 @@ fn shift_drag_in_the_chart_selects_the_runs_in_a_box() {
     let all: std::collections::BTreeSet<Row> = h.state_mut().table().order.iter().copied().collect();
     assert_eq!(h.state().projects.selected, all, "all of them now");
 }
+
+/// Phase 9: while a sweep is on, the Chart view follows it on its own axes
+/// and shows its plan before Fit: a ring on a dashed baseline at each value
+/// along x that it fits, a cross at each it only leaves out. As the fits
+/// finish the rings fill, the best so far is ringed in ink, and the plan
+/// line says the lowest RMS deviation so far. When the sweep ends the
+/// chart returns to the user's columns.
+#[test]
+fn the_chart_shows_the_sweep_plan() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = harness();
+    h.state_mut().set_theme(Some(crate::theme::ThemeMode::Light), Some(0));
+    h.state_mut().new_naca_airfoil("2412", 41, true);
+    h.run_steps(2);
+    {
+        let s = &mut h.state_mut().settings;
+        s.degree.value.set(3);
+        s.degree.toggle(true);
+        s.degree.end.set(9);
+        s.control_points.value.set(6);
+        s.control_points.toggle(true);
+        s.control_points.end.set(8);
+    }
+    h.state_mut().set_log_view(2);
+    h.run_steps(4);
+    let expected = |app: &App| {
+        let axes = crate::settings::sweep_axes(&app.settings);
+        let (c, o) = (app.settings.spline_config().unwrap(), app.settings.optimization_config().unwrap());
+        let (fits, left) = crate::settings::sweep_fits(&c, &o, &axes);
+        let degree = |combo: &crate::settings::Combination| combo.iter().find(|(a, _)| *a == crate::settings::Axis::Degree).unwrap().1.as_f64();
+        let mut planned: Vec<f64> = fits.iter().map(degree).collect();
+        planned.dedup();
+        let mut left: Vec<f64> = left.iter().map(degree).filter(|x| !planned.contains(x)).collect();
+        left.dedup();
+        (planned, left, fits.len())
+    };
+    {
+        let app = h.state();
+        let plan = app.comparison.plan.clone().expect("the chart shows the sweep's plan");
+        let (planned, left, _) = expected(app);
+        assert_eq!(plan.planned, planned.iter().map(|&x| (x, false)).collect::<Vec<_>>(), "a ring at each degree fitted, none done");
+        assert_eq!(plan.left_out, left, "a cross at each degree only left out");
+        assert!(!plan.left_out.is_empty(), "this sweep leaves the highest degrees out");
+        assert_eq!(plan.best, None);
+        assert_eq!((app.comparison.x_label.as_str(), app.comparison.y_label.as_str()), ("Degree", "RMS deviation"));
+        assert!(app.comparison.points.is_empty(), "no run of these settings yet");
+    }
+    assert!(h.query_by_label(": the sweep").is_some(), "the sentence says the chart follows the sweep");
+    for (name, w, ht, dark) in [("1500", 1500.0, 950.0, false), ("1500_dark", 1500.0, 950.0, true), ("1366", 1366.0, 768.0, false)] {
+        h.set_size(egui::vec2(w, ht));
+        let mode = if dark { crate::theme::ThemeMode::Dark } else { crate::theme::ThemeMode::Light };
+        h.state_mut().set_theme(Some(mode), Some(0));
+        h.run_steps(3);
+        shot(&mut h, &format!("p9_plan_before_{name}"));
+    }
+    h.set_size(egui::vec2(1500.0, 950.0));
+    h.state_mut().set_theme(Some(crate::theme::ThemeMode::Light), Some(0));
+    h.run_steps(2);
+    // Part-way: the first degrees done.
+    h.state_mut().on_fit();
+    let deadline = std::time::Instant::now() + Duration::from_secs(300);
+    loop {
+        h.step();
+        let app = h.state();
+        let done = app.comparison.plan.as_ref().map_or(0, |plan| plan.planned.iter().filter(|q| q.1).count());
+        if done >= 2 && app.running.is_some() {
+            break;
+        }
+        assert!(app.fitting(), "the sweep ended before two degrees were done");
+        assert!(std::time::Instant::now() < deadline, "the sweep never got two degrees done");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    {
+        let app = h.state();
+        let plan = app.comparison.plan.clone().unwrap();
+        let lowest = app.running.as_ref().unwrap().lowest_so_far().expect("fits have finished");
+        let best = plan.best.expect("the best so far is ringed");
+        assert_eq!(best[1], lowest);
+        assert!(app.comparison.points.iter().any(|q| *q == best), "the best is one of the sweep's points");
+        let line = app.plan_line();
+        let fits = expected(app).2;
+        assert!(line.starts_with("Fitting the ") && line.contains(&format!(" of {fits}: degree ")), "{line}");
+        assert!(line.ends_with(&format!(" control points. Lowest RMS deviation so far {}.", spline_fitter::formatting::number(lowest, ".2e"))), "{line}");
+    }
+    h.run_steps(1);
+    shot(&mut h, "p9_plan_partway_1500");
+    h.state_mut().set_theme(Some(crate::theme::ThemeMode::Dark), Some(0));
+    h.run_steps(1);
+    shot(&mut h, "p9_plan_partway_1500_dark");
+    h.state_mut().set_theme(Some(crate::theme::ThemeMode::Light), Some(0));
+    finish(&mut h);
+    h.run_steps(2);
+    // The sweep put its best in the settings and stopped: the chart is the
+    // user's columns again.
+    let app = h.state();
+    assert!(!app.settings.sweeping());
+    assert!(app.comparison.plan.is_none(), "the plan went with the sweep");
+    assert_eq!(app.comparison.x_label, crate::runs::COLUMNS[match app.explorer.x_axis {
+        crate::runs::XAxis::Column(c) => c,
+        crate::runs::XAxis::Sorted => unreachable!("the default chart is along a column"),
+    }].name);
+}

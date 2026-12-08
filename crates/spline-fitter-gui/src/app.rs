@@ -86,6 +86,8 @@ pub struct App {
     pub worst_zoom: Option<(Option<egui_plot::PlotBounds>, (f64, f64))>,
     /// The runs compared with the shown one (crate::compare).
     pub comparing: crate::compare::Comparing,
+    /// What the runs chart's sweep was drawn from ([`App::sweep_chart_key`]).
+    pub sweep_key: Option<String>,
     /// The last fit failed: its error, and the profile's generation it
     /// left (another run shown, or a new fit, ends the failure).
     pub failed: Option<(String, u64)>,
@@ -230,6 +232,7 @@ impl App {
             trace: Default::default(),
             worst_zoom: None,
             comparing: Default::default(),
+            sweep_key: None,
             failed: None,
             loss: LossPlot::new(),
             comparison: ComparisonPlot::default(),

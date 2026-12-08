@@ -64,6 +64,9 @@ pub struct View {
     moved: bool,
     /// Shift-drag draws a box rather than panning (the runs chart).
     pub box_select: bool,
+    /// Points at the frame's bottom an automatic range keeps clear of the
+    /// data (the sweep plan's baseline).
+    pub clear_bottom: f32,
 }
 
 impl Default for View {
@@ -85,6 +88,7 @@ impl Default for View {
             clear_top: 0.0,
             moved: false,
             box_select: false,
+            clear_bottom: 0.0,
         }
     }
 }
@@ -99,6 +103,7 @@ impl View {
             in_page: self.in_page,
             clear_below: self.clear_below,
             box_select: self.box_select,
+            clear_bottom: self.clear_bottom,
             ..View::default()
         };
     }
@@ -387,7 +392,7 @@ pub fn show_plot(
             view.autoscale();
         }
     }
-    let range = |lo: f64, hi: f64, pixels: f32, above: f32| {
+    let range = |lo: f64, hi: f64, pixels: f32, above: f32, below: f32| {
         if profile {
             // The data with a fixed margin of points round it, and the
             // band kept clear above it.
@@ -401,12 +406,12 @@ pub fn show_plot(
             return (lo - d, hi + d + (hi - lo) / inner * above);
         }
         let px = if hi > lo { (hi - lo) / pixels.max(1.0) as f64 } else { 0.0 };
-        axes::padded(lo - pad * px, hi + pad * px, axes::auto_padding(pixels as f64))
+        axes::padded(lo - (pad + f64::from(below)) * px, hi + pad * px, axes::auto_padding(pixels as f64))
     };
     let exact = view.exact.take();
     let pending = view.pending.take().map(|b| {
-        let (mut x0, mut x1) = range(b.min()[0], b.max()[0], frame.width(), 0.0);
-        let (mut y0, mut y1) = range(b.min()[1], b.max()[1], frame.height(), clear_top);
+        let (mut x0, mut x1) = range(b.min()[0], b.max()[0], frame.width(), 0.0, 0.0);
+        let (mut y0, mut y1) = range(b.min()[1], b.max()[1], frame.height(), clear_top, view.clear_bottom);
         // With equal scales the range has the frame's shape. The axis with
         // room to spare is widened to it here; left to the plot, the height
         // is cut to the width about its middle, and what was asked for at
@@ -860,6 +865,13 @@ impl Canvas {
 
     pub fn frame(&self) -> Rect {
         *self.transform.frame()
+    }
+
+    /// Where `x` is across the screen (whatever the y axis holds).
+    fn screen_x(&self, x: f64) -> Option<f32> {
+        let x = if self.log_x { Some(x).filter(|x| *x > 0.0)?.log10() } else { x };
+        let y = self.transform.bounds().center().y;
+        x.is_finite().then(|| self.transform.position_from_point(&PlotPoint::new(x, y)).x)
     }
 }
 
@@ -2314,12 +2326,37 @@ pub struct ComparisonPlot {
     pub tolerance: Option<f64>,
     /// A tooltip for each point (the run it stands for); none in a sweep.
     pub labels: Vec<String>,
+    /// The sweep the chart follows: where its fits fall along x.
+    pub plan: Option<SweepPlan>,
     /// Where a Shift-drag started, and the box it draws (as last drawn).
     box_from: Option<Pos2>,
     pub drawn_box: Option<Rect>,
     /// The labelled points in the plot area on screen, as last drawn.
     pub drawn_points: Vec<(usize, Pos2)>,
+    /// Where the best fit's label stands, as last drawn.
+    pub drawn_best: Option<Rect>,
 }
+
+/// A sweep's plan in the chart, before Fit and while it runs: along the
+/// bottom, a ring at each x value it fits (filled once every fit there has
+/// finished) and a cross at each it leaves out; the best fit so far ringed
+/// in ink.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SweepPlan {
+    /// The x values fitted, in order, each with whether it is done.
+    pub planned: Vec<(f64, bool)>,
+    /// The x values of combinations left out (too few control points for
+    /// their degree and junctions) and fitted at no other setting.
+    pub left_out: Vec<f64>,
+    /// The best fit of the sweep so far.
+    pub best: Option<[f64; 2]>,
+    /// The log's column of the setting along x, which the chart's
+    /// sentence names.
+    pub x_column: &'static str,
+}
+
+/// The best fit's label in the sweep plan.
+pub const BEST_LABEL: &str = "lowest RMS deviation";
 
 /// What a pointer did in the runs chart.
 #[derive(Debug, Clone, PartialEq)]
@@ -2336,8 +2373,14 @@ const PICK_RADIUS: f32 = 8.0;
 
 impl ComparisonPlot {
     pub fn set(&mut self, points: Vec<[f64; 2]>, connected: bool) {
+        self.set_planned(points, connected, None);
+    }
+
+    /// The points with a sweep's plan (or none): the view takes in both.
+    pub fn set_planned(&mut self, points: Vec<[f64; 2]>, connected: bool, plan: Option<SweepPlan>) {
         self.points = points;
         self.connected = connected;
+        self.plan = plan;
         self.series.clear();
         self.exceptions.clear();
         self.shown = None;
@@ -2346,9 +2389,13 @@ impl ComparisonPlot {
         let ly = self.log_y;
         // The tolerance line is in view with the points.
         let line = self.tolerance.zip(self.points.first()).map(|(t, q)| [q[0], t]);
-        let logged =
-            self.points.iter().chain(line.as_ref()).map(|q| [if lx { q[0].log10() } else { q[0] }, if ly { q[1].log10() } else { q[1] }]);
-        self.view.fit(bounds_of(logged));
+        let logged: Vec<[f64; 2]> =
+            self.points.iter().chain(line.as_ref()).map(|q| [if lx { q[0].log10() } else { q[0] }, if ly { q[1].log10() } else { q[1] }]).collect();
+        // The plan's x values too, at a height already in view.
+        let low = logged.iter().map(|q| q[1]).filter(|y| y.is_finite()).fold(None, |m: Option<f64>, y| Some(m.map_or(y, |m| m.min(y))));
+        let plan_xs = self.plan.iter().flat_map(|plan| plan.planned.iter().map(|q| q.0).chain(plan.left_out.iter().copied()));
+        let planned: Vec<[f64; 2]> = plan_xs.map(|x| [if lx { x.log10() } else { x }, low.unwrap_or(0.0)]).collect();
+        self.view.fit(bounds_of(logged.into_iter().chain(planned)));
         self.view.follow = true;
     }
 
@@ -2356,15 +2403,21 @@ impl ComparisonPlot {
     /// a Shift-drag boxed.
     pub fn show(&mut self, ui: &mut Ui, p: &Palette, motion_ms: u64) -> Option<ChartPick> {
         self.view.box_select = true;
-        let (ticks, y_ticks) = (self.ticks.clone(), self.y_ticks.clone());
+        // A plan keeps the data clear of its baseline and rings.
+        self.view.clear_bottom = if self.plan.is_some() { size::PLAN_BASELINE + size::PLAN_RING } else { 0.0 };
+        // A plan with no fit yet has no values up the y axis to show.
+        let unmeasured = self.plan.is_some() && self.points.is_empty();
+        let (ticks, y_ticks) = (self.ticks.clone(), if unmeasured { Some(vec![]) } else { self.y_ticks.clone() });
         let whole = |axis: usize| !self.points.is_empty() && self.points.iter().all(|q| q[axis].fract() == 0.0);
+        let plan_xs: Vec<f64> = self.plan.iter().flat_map(|plan| plan.planned.iter().map(|q| q.0).chain(plan.left_out.iter().copied())).collect();
+        let whole_x = (whole(0) || self.points.is_empty() && !plan_xs.is_empty()) && plan_xs.iter().all(|x| x.fract() == 0.0);
         let axes = Axes {
             x_label: &self.x_label,
             y_label: &self.y_label,
             log_x: self.log_x,
             log_y: self.log_y,
             x_ticks: ticks.as_deref(),
-            whole_x: self.ticks.is_none() && whole(0),
+            whole_x: self.ticks.is_none() && whole_x,
             y_ticks: y_ticks.as_deref(),
             whole_y: self.y_ticks.is_none() && whole(1),
             equal_aspect: false,
@@ -2374,10 +2427,14 @@ impl ComparisonPlot {
             profile: false,
         };
         let (points, marked, connected, tolerance) = (&self.points, &self.marked, self.connected, self.tolerance);
-        let (series, exceptions, shown) = (&self.series, &self.exceptions, self.shown);
+        let (series, exceptions, shown, plan) = (&self.series, &self.exceptions, self.shown, self.plan.as_ref());
         let mut screen: Vec<(usize, Pos2)> = Vec::new();
+        let mut best_label = None;
         let response = show_plot(ui, p, "comparison_plot", &mut self.view, &axes, motion_ms, |c| {
             screen = points.iter().enumerate().filter_map(|(i, q)| c.screen(*q).filter(|s| c.frame().contains(*s)).map(|s| (i, s))).collect();
+            if let Some(plan) = plan {
+                paint_plan(c, p, plan);
+            }
             // As in the main plot: the tolerance as a phantom line.
             if let Some(y) = tolerance.zip(points.first()).and_then(|(t, q)| c.screen([q[0], t])).map(|s| s.y) {
                 let frame = c.frame();
@@ -2408,7 +2465,11 @@ impl ComparisonPlot {
             let ring = |color| Stroke::new(Line::Medium.width(), color);
             c.markers(marked.iter().copied(), Marker::Circle, size::MARKED_RING, Color32::TRANSPARENT, ring(p.pencil));
             c.markers(shown, Marker::Circle, size::SHOWN_RING, Color32::TRANSPARENT, ring(p.ink));
+            if let Some(best) = plan.and_then(|plan| plan.best) {
+                best_label = paint_best(c, p, best);
+            }
         });
+        self.drawn_best = best_label;
         self.drawn_points = screen.iter().copied().filter(|(i, _)| *i < self.labels.len()).collect();
         // Shift-drag: a box, pencil dashed with a faint ink fill; on release
         // the runs inside it.
@@ -2463,6 +2524,49 @@ impl ComparisonPlot {
 
 /// A box select's fill: ink at this share.
 const BOX_FILL: f32 = 0.06;
+
+/// The sweep plan along the chart's bottom: a dashed pencil baseline, a
+/// ring at each x value fitted (a dot once done), a cross at each left out.
+fn paint_plan(c: &Canvas, p: &Palette, plan: &SweepPlan) {
+    let frame = c.frame();
+    let y = frame.bottom() - size::PLAN_BASELINE;
+    let thin = Stroke::new(Line::Thin.width(), p.pencil);
+    Line::Dashed.draw(&c.painter, &[Pos2::new(frame.left(), y), Pos2::new(frame.right(), y)], thin, 0.0);
+    let inside = |x: f64| c.screen_x(x).filter(|x| frame.x_range().contains(*x)).map(|x| Pos2::new(x, y));
+    for at in plan.left_out.iter().filter_map(|&x| inside(x)) {
+        let h = size::PLAN_CROSS / 2.0;
+        c.painter.line_segment([at - EVec2::splat(h), at + EVec2::splat(h)], thin);
+        c.painter.line_segment([at + EVec2::new(-h, h), at + EVec2::new(h, -h)], thin);
+    }
+    let r = size::PLAN_RING / 2.0;
+    for &(x, done) in &plan.planned {
+        let Some(at) = inside(x) else { continue };
+        // On the sheet, so the dashes do not run through a ring.
+        c.painter.circle_filled(at, r, p.sheet);
+        if done {
+            c.painter.circle_filled(at, r, p.pencil);
+        } else {
+            c.painter.circle_stroke(at, r - thin.width / 2.0, thin);
+        }
+    }
+}
+
+/// The best fit of a sweep: an ink ring, and "lowest RMS deviation" in
+/// Micro ink on a sheet halo to its right (to its left where it would
+/// leave the frame). Where the label stands.
+fn paint_best(c: &Canvas, p: &Palette, best: [f64; 2]) -> Option<Rect> {
+    let at = c.screen(best).filter(|s| c.frame().contains(*s))?;
+    let stroke = Stroke::new(Line::Medium.width(), p.ink);
+    c.painter.circle_stroke(at, size::BEST_RING / 2.0 - stroke.width / 2.0, stroke);
+    let galley = c.painter.layout_no_wrap(BEST_LABEL.to_string(), egui::FontId::proportional(typeface::MICRO), p.ink);
+    let off = size::BEST_RING / 2.0 + size::BEST_LABEL_GAP;
+    let halo = EVec2::new(2.0, 1.0);
+    let right = Rect::from_min_size(Pos2::new(at.x + off, at.y - galley.size().y / 2.0), galley.size()).expand2(halo);
+    let rect = if right.right() <= c.frame().right() { right } else { right.translate(EVec2::new(-(right.width() + 2.0 * off), 0.0)) };
+    c.painter.rect_filled(rect, 0.0, p.sheet);
+    c.painter.galley(rect.min + halo, galley, p.ink);
+    Some(rect)
+}
 
 /// The chart legend (pyqtgraph's, 12 px in from the top right): its
 /// names end this far from the plot's right edge, the first row's centre

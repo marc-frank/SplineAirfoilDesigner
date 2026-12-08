@@ -503,7 +503,8 @@ the window, at 342 and at 420 with every kind of row showing, and
   running what the
   job does ("Tolerance search: fit 4; the last fitted 2 × 23 control
   points with a max deviation of 1.20e-05.", "Fitting the 5th of 23:
-  control points 12."). While a fit runs, Fit spline's place holds the
+  degree 5, 12 control points. Lowest RMS deviation so far 6.65e-05.").
+  While a fit runs, Fit spline's place holds the
   busy button (`widgets::busy_button`): Cancel on a raised track with how
   far the job is at its right ("12 evaluations", "searching, fit 4",
   "5 of 23"; a sweep or batch fills the track with ink as its fits end),
@@ -856,6 +857,24 @@ out when the rows, the selection or the track's height change.
   in place of panning; on release it selects the runs inside it (a
   closed search's fits by its row), Ctrl+Shift adding to the selection,
   and the status line says "Selected 14 runs".
+- **The sweep in the chart**: while a sweep is switched on (an airfoil
+  open, no other fit running) and while it runs, the chart follows it on
+  its own axes: RMS deviation, on a log axis, against the swept setting
+  with the most values, every run of the project with the sweep's other
+  settings a point. The sentence names those axes with both dropdowns
+  disabled and adds ": the sweep"; their tooltip says "The chart follows
+  the sweep and returns to your columns when it ends", and it does when
+  the sweep is switched off (a finished sweep switches itself off). Its
+  plan runs along the bottom: a thin dashed pencil baseline 12 above the
+  plot area's bottom, a 6-point hollow pencil ring on it at each value
+  along x the sweep fits, and a 5-point pencil cross (1 point) at each
+  value it only leaves out (too few control points for the degree and
+  junctions; a value with a fit keeps its ring). An automatic range keeps
+  the points clear of the baseline, and before the first run the y axis
+  has no values. A ring fills (a pencil dot) when every fit at its value
+  has finished; the best fit so far is ringed in ink (11, 1.5) and
+  labelled "lowest RMS deviation" in Micro ink on a sheet halo, 8 to its
+  right (to its left at the frame's edge).
 - **The column popup**: 300 wide, level 1, under its head. The column's
   name in Base Bold with Sort ascending, Sort descending and, at the top
   right, Clear filter (`Glyph::ClearFilter`, dimmed while unfiltered);

@@ -1118,7 +1118,7 @@ Off: every junction has the Continuity set.";
             let (fits, left_out) = match (s.spline_config(), s.optimization_config()) {
                 (Ok(c), Ok(o)) => {
                     let (fits, left_out) = crate::settings::sweep_fits(&c, &o, &axes);
-                    (fits.len(), left_out)
+                    (fits.len(), left_out.len())
                 }
                 _ => (crate::settings::combinations(&axes).len(), 0),
             };
@@ -1161,7 +1161,8 @@ impl crate::fitting::Running {
             (Running::Fit(_), _) => format!("Fitting {}.", fit_words(config, options)),
             (Running::Sweep(..), Progress::Steps { done, of }) => {
                 let step = self.step_label().map(|l| format!(": {l}")).unwrap_or_default();
-                format!("Fitting the {} of {of}{step}.", ordinal(done + 1))
+                let lowest = self.lowest_so_far().map(|rms| format!(" Lowest RMS deviation so far {}.", number(rms, ".2e"))).unwrap_or_default();
+                format!("Fitting the {} of {of}{step}.{lowest}", ordinal(done + 1))
             }
             (_, Progress::Steps { done, of }) => format!("Converting the {} of {of} files.", ordinal((done + 1).min(of))),
             _ => format!("Fitting {}.", fit_words(config, options)),

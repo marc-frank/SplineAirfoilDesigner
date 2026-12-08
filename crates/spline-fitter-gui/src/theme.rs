@@ -585,6 +585,14 @@ pub mod size {
     pub const COMPARED_LINE: f32 = 1.25;
     pub const COMPARED_LABEL_OUT: f32 = 6.0;
     pub const COMPARED_LABEL_STACK: f32 = 13.0;
+    /// The sweep plan: a planned fit's ring, a left-out combination's
+    /// cross, the baseline this far above the plot's bottom, the best
+    /// fit's ink ring and its label this far to its right.
+    pub const PLAN_RING: f32 = 6.0;
+    pub const PLAN_CROSS: f32 = 5.0;
+    pub const PLAN_BASELINE: f32 = 12.0;
+    pub const BEST_RING: f32 = 11.0;
+    pub const BEST_LABEL_GAP: f32 = 8.0;
     /// Hover on the profile: the curve within `HOVER_CURVE`, a data point
     /// within `HOVER_POINT`.
     pub const HOVER_CURVE: f32 = 12.0;

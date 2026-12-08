@@ -1655,7 +1655,7 @@ pub fn named_combo(
         });
     }
     if !tooltip.is_empty() {
-        response.on_hover_text(tooltip);
+        response.on_hover_text(tooltip).on_disabled_hover_text(tooltip);
     }
     *selected != before
 }
