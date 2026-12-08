@@ -157,6 +157,14 @@ keys (a 2-point ink line along its top): arrows pan 48 points, + and -
 zoom about the centre, 0 autoscales. Its keys are not typing: the
 window's keys (Delete, undo and redo, paste, Ctrl+A and Ctrl+C in the
 Points tab) still work, so picking a point leaves them in reach.
+Z (from the log, the profile or the trace) zooms the profile to the
+shown run's worst point, a twentieth of the autoscaled width wide, and
+the trace to the stations inside that view; the worst point's target
+shows while so zoomed. A second Z puts both views back as they were.
+Zoomed with the worst point out of view, a 7-point triangle just inside
+the plot area's edge points to it, alert on a miss, else pencil ("The
+worst point is out of view. Press Z to go there."). A junction out of
+view has no chip.
 
 **Drawing order** (back to front): chord, comb, deviation, tolerance,
 control polygon, data, curve, knots, junctions, curvature points, worst
@@ -671,7 +679,9 @@ never from content. The least window is 880 x 420 (`MIN_WINDOW`).
   Paste airfoil, Remove airfoil from project; Fit: Fit spline
   (Ctrl+Enter), Cancel (Esc), Load settings (Enter), Live preview
   (Minimal, Moderate, Detailed); Runs: Filter runs (Ctrl+F), Clear all
-  filters, Invert filter, Rows, Pivot and Chart (R, P, C), Only
+  filters, Invert filter, Next and Previous run that needs attention
+  (F8, Shift+F8; disabled with "No run needs attention"), Rows, Pivot
+  and Chart (R, P, C), Only
   differences (the Pivot view's), Columns; View: Fit report, Sidebar,
   Project explorer, Trace, Report column, Theme... and Scrolling and
   zooming... (both open Preferences at their section); Help: Keyboard
@@ -732,7 +742,13 @@ out when the rows, the selection or the track's height change.
   Shift and Ctrl, Ctrl+Space, Right and Left on searches, Delete and
   Ctrl+C as before; Enter loads the shown run's settings (a closed
   search's row for its fit; without a shown run, the one selected);
-  Ctrl+A selects every row.
+  Ctrl+A selects every row. F8 and Shift+F8, from anywhere but a field,
+  select and show the next or previous row with an alert lamp, wrapping;
+  the status line says what it needs and where it stands ("Run 23 missed
+  its tolerance: 1 of 2 that need attention"), or "No other runs need
+  attention" ("No run needs attention" with none at all). A row revealed
+  within a page of the view scrolls just into it with a row's margin;
+  farther (F8, a chart click) it comes a third of the way down.
 - **Heads** (34, frame): Base ink on up to two lines broken where the head
   is narrowest, left over text and right over numbers, ending where the
   numbers end (`NUMBER_RIGHT`, 22 in from the column's edge: left of the

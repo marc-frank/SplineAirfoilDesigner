@@ -1010,6 +1010,8 @@ Python results), and differs on purpose where the behaviour was a defect:
     (it was the values it ruled out when it was set).
   - Enter loads the shown run's settings (as a double-click does), Esc
     gives the keys back to the log from a field, Ctrl+A selects every row,
+    F8 and Shift+F8 (new) go to the next or previous run that needs
+    attention,
     and a Copy icon copies the selected runs with the column names (Ctrl+C
     did that alone before). A column head takes the keys too: Enter sorts,
     Alt+Down opens its filter.
@@ -1103,7 +1105,8 @@ Python results), and differs on purpose where the behaviour was a defect:
   selects it in the Points tab; rows selected there are ringed on the
   profile. A cancelled run's curve is long-dashed, as a running fit's is.
   F6 or a click gives the profile the keys: arrows pan, + and - zoom, 0
-  autoscales; the window's keys (Delete, undo, paste) keep working. The
+  autoscales; the window's keys (Delete, undo, paste) keep working. Z
+  (new) zooms the profile and the trace to the worst point and back. The
   plot's toggles are disabled while there is no curve to draw on; their
   arrows still open the settings.
 - Under the profile, the trace (Python had none): the outline unrolled

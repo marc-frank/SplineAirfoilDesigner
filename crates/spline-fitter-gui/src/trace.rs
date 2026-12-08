@@ -591,6 +591,30 @@ impl Trace {
         }
     }
 
+    /// The stretch in view (or that a glide heads for), to put back.
+    pub fn view_back(&self) -> (f64, f64) {
+        self.target()
+    }
+
+    /// Puts back a stretch [`Self::view_back`] took.
+    pub fn put_back(&mut self, stretch: (f64, f64), motion_ms: u64) {
+        self.go(stretch, motion_ms);
+    }
+
+    /// Glides to the stations of the data points `points` (as last
+    /// measured), with a point's spacing round them; nothing where none
+    /// is measured.
+    pub fn zoom_to_points(&mut self, points: &[usize], motion_ms: u64) {
+        let Some(m) = &self.measured else { return };
+        let stations: Vec<f64> = points.iter().filter_map(|&i| m.station.get(i).copied()).collect();
+        let (lo, hi) = stations.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), s| (l.min(*s), h.max(*s)));
+        if lo > hi {
+            return;
+        }
+        let pad = (1.0 / m.station.len().max(1) as f64).max((hi - lo) * 0.05);
+        self.go((lo - pad, hi + pad), motion_ms);
+    }
+
     /// Zoom preset `k`: 0 the whole outline, 1 to 3 the upper side, the
     /// nose and the lower side (where the outline has sides).
     pub fn preset(&mut self, k: usize, motion_ms: u64) {

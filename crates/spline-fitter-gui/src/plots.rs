@@ -36,6 +36,8 @@ pub struct View {
     glide: Option<Glide>,
     /// Data bounds to show on the next frame, padded for the plot's size.
     pending: Option<PlotBounds>,
+    /// Bounds to show on the next frame as they are (a view put back).
+    exact: Option<PlotBounds>,
     /// Fit the range to the data when it changes, until the user zooms or pans.
     pub follow: bool,
     /// The data bounds last fitted: what autoscale shows again.
@@ -67,6 +69,7 @@ impl Default for View {
         View {
             glide: None,
             pending: None,
+            exact: None,
             follow: true,
             home: None,
             #[cfg(test)]
@@ -386,6 +389,7 @@ pub fn show_plot(
         let px = if hi > lo { (hi - lo) / pixels.max(1.0) as f64 } else { 0.0 };
         axes::padded(lo - pad * px, hi + pad * px, axes::auto_padding(pixels as f64))
     };
+    let exact = view.exact.take();
     let pending = view.pending.take().map(|b| {
         let (mut x0, mut x1) = range(b.min()[0], b.max()[0], frame.width(), 0.0);
         let (mut y0, mut y1) = range(b.min()[1], b.max()[1], frame.height(), clear_top);
@@ -406,6 +410,7 @@ pub fn show_plot(
         }
         PlotBounds::from_min_max([x0, y0], [x1, y1])
     });
+    let pending = exact.or(pending);
     let in_page = view.in_page;
     let glide = &mut view.glide;
     let mut user_moved = false;
@@ -890,6 +895,9 @@ impl Default for CombSettings {
     }
 }
 
+/// The tooltip of the triangle that points to the worst point out of view.
+pub const WORST_AWAY: &str = "The worst point is out of view. Press Z to go there.";
+
 /// Points the curve is drawn through in each section, unless set otherwise.
 pub const CURVE_DENSITY: usize = 1000;
 /// The densities the curve's Density field takes: a chord at the least.
@@ -943,6 +951,9 @@ pub struct Drawn {
     pub callout: Option<(Rect, String)>,
     /// The trace's probe ring.
     pub probe: Option<Pos2>,
+    /// Zoomed with the worst point out of view: the triangle at the plot
+    /// area's edge that points to it.
+    pub worst_away: Option<Rect>,
     /// The data drawn as dots (too dense for rings).
     pub dots: bool,
     /// Comb teeth cut at the clip, deviation whiskers cut with a break.
@@ -1254,6 +1265,49 @@ impl MainPlot {
         self.view.glide = None;
     }
 
+    /// Z: the view `share` of the autoscaled width, centred on data point
+    /// `i` (as tall as the plot's shape makes it); the bounds it shows.
+    pub fn zoom_on(&mut self, i: usize, share: f64) -> Option<PlotBounds> {
+        let at = *self.data.get(i)?;
+        let home = self.view.home.map(|b| b.width().abs()).filter(|w| *w > 0.0).unwrap_or(1.0);
+        let half = home * share / 2.0;
+        let frame = self.drawn.transform.map(|t| *t.frame()).filter(|f| f.width() > 0.0);
+        let tall = half * frame.map_or(0.3, |f| f64::from(f.height() / f.width()));
+        let bounds = PlotBounds::from_min_max([at.x - half, at.y - tall], [at.x + half, at.y + tall]);
+        self.view.pending = Some(bounds);
+        self.view.follow = false;
+        self.view.moved = true;
+        self.view.glide = None;
+        Some(bounds)
+    }
+
+    /// The view as it is, to put back: none while it follows the data.
+    pub fn view_back(&self) -> Option<PlotBounds> {
+        if self.view.follow {
+            return None;
+        }
+        self.drawn.transform.map(|t| *t.bounds())
+    }
+
+    /// Puts back a view [`Self::view_back`] took.
+    pub fn put_back(&mut self, back: Option<PlotBounds>) {
+        match back {
+            None => self.view.autoscale(),
+            Some(b) => {
+                self.view.exact = Some(b);
+                self.view.follow = false;
+                self.view.moved = true;
+                self.view.glide = None;
+            }
+        }
+    }
+
+    /// The data points inside `bounds`.
+    pub fn data_in(&self, bounds: &PlotBounds) -> Vec<usize> {
+        let (min, max) = (bounds.min(), bounds.max());
+        self.data.iter().enumerate().filter(|(_, q)| (min[0]..=max[0]).contains(&q.x) && (min[1]..=max[1]).contains(&q.y)).map(|(i, _)| i).collect()
+    }
+
     /// The foot points of the data on the curve, measured once a fit.
     fn ensure_feet(&mut self) -> Option<&FootPoints> {
         if self.curves.is_empty() || self.data.len() < 2 {
@@ -1438,6 +1492,13 @@ impl MainPlot {
                     let rect = callout(&c.painter, p, c.frame(), at, &worst.callout);
                     drawn.callout = Some((rect, worst.callout.clone()));
                 }
+                // Zoomed with it out of view: a triangle at the plot
+                // area's edge points to it.
+                let frame = c.frame();
+                if zoomed && !frame.contains(at) {
+                    let color = if worst.beyond { p.alert } else { p.pencil };
+                    drawn.worst_away = Some(paint_away(&c.painter, frame, at, color));
+                }
             }
         }
         // 13. The points selected in the Points tab.
@@ -1496,6 +1557,10 @@ impl MainPlot {
             let normal = (b - a).normalized();
             let half = normal * (size::JUNCTION_TICK / 2.0);
             c.painter.line_segment([a - half, a + half], Stroke::new(Line::Thick.width(), p.ink));
+            // A junction out of view has no chip.
+            if !c.frame().contains(a) {
+                continue;
+            }
             let Some((text, tooltip)) = facts.junctions.get(k).filter(|(t, _)| !t.is_empty()) else { continue };
             let font = egui::FontId::proportional(typeface::MICRO);
             let galley = c.painter.layout_no_wrap(text.clone(), font, p.ink);
@@ -1589,6 +1654,9 @@ impl MainPlot {
                 drawn.callout = Some((rect, worst.callout.clone()));
             }
         }
+        if drawn.worst_away.is_some_and(|r| r.contains(at)) {
+            response.clone().on_hover_text_at_pointer(WORST_AWAY);
+        }
         if let Some(i) = near {
             let q = self.data[i];
             let decimals = facts.decimals;
@@ -1633,6 +1701,20 @@ impl MainPlot {
         }
         None
     }
+}
+
+/// A 7-point triangle just inside `frame`'s edge, pointing to `target`
+/// outside it; the rectangle it covers.
+fn paint_away(painter: &egui::Painter, frame: Rect, target: Pos2, color: Color32) -> Rect {
+    let side = size::AWAY_TRIANGLE;
+    let inner = frame.shrink(side);
+    let tip = Pos2::new(target.x.clamp(inner.left(), inner.right()), target.y.clamp(inner.top(), inner.bottom()));
+    let d = (target - tip).normalized();
+    let d = if d.length() > 0.5 { d } else { EVec2::X };
+    let across = EVec2::new(-d.y, d.x) * (side / 2.0);
+    let base = tip - d * side;
+    painter.add(egui::Shape::convex_polygon(vec![tip, base + across, base - across], color, Stroke::NONE));
+    Rect::from_center_size(tip - d * (side / 2.0), EVec2::splat(side + 4.0))
 }
 
 /// A thin line's width.

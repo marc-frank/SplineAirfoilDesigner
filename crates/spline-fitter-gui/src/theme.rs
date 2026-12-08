@@ -575,6 +575,11 @@ pub mod size {
     /// The worst point's target: a ring and four ticks out from it.
     pub const WORST_RING: f32 = 11.0;
     pub const WORST_TICK: f32 = 4.0;
+    /// Z: the view's width becomes this fraction of the autoscaled width.
+    /// Zoomed with the worst point out of view, a triangle this big at the
+    /// plot area's edge points to it.
+    pub const WORST_ZOOM: f64 = 1.0 / 20.0;
+    pub const AWAY_TRIANGLE: f32 = 7.0;
     /// Hover on the profile: the curve within `HOVER_CURVE`, a data point
     /// within `HOVER_POINT`.
     pub const HOVER_CURVE: f32 = 12.0;

@@ -753,11 +753,41 @@ impl App {
                 }
                 None => format!("Max deviation {md}"),
             };
-            if beyond || self.main_plot.deviation_on {
+            if beyond || self.main_plot.deviation_on || self.worst_zoom.is_some() {
                 facts.worst = Some(WorstPoint { index: i, beyond, callout });
             }
         }
         facts
+    }
+
+    /// The shown run's worst point, where it has one.
+    pub(crate) fn worst_point(&mut self) -> Option<usize> {
+        if self.fitting() || self.fit_failed().is_some() || !self.ensure_report_panel() {
+            return None;
+        }
+        let points = self.airfoil.as_ref().map_or(0, |a| a.coordinates.len());
+        self.fit.as_ref()?.report.as_ref()?.worst_point.filter(|&i| i < points)
+    }
+
+    /// Z: the profile zooms to the shown run's worst point (its width a
+    /// twentieth of the autoscaled one) and the trace to the stations
+    /// inside the profile's new view; a second Z puts both back.
+    pub(crate) fn zoom_to_worst(&mut self) {
+        // Autoscaled since, the views are the user's again: Z zooms anew.
+        if let Some((profile, trace)) = self.worst_zoom.take().filter(|_| !self.main_plot.view.follow) {
+            self.main_plot.put_back(profile);
+            self.trace.put_back(trace, self.zoom_ms);
+            return;
+        }
+        let Some(i) = self.worst_point() else {
+            self.set_status("There is no worst point to zoom to: fit the airfoil first");
+            return;
+        };
+        let back = (self.main_plot.view_back(), self.trace.view_back());
+        let Some(bounds) = self.main_plot.zoom_on(i, size::WORST_ZOOM) else { return };
+        let inside = self.main_plot.data_in(&bounds);
+        self.trace.zoom_to_points(&inside, self.zoom_ms);
+        self.worst_zoom = Some(back);
     }
 
     /// Selects data point `i` in the Points tab, as a click on the profile

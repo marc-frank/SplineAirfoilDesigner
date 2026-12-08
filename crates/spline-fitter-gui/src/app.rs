@@ -81,6 +81,9 @@ pub struct App {
     pub main_plot: MainPlot,
     /// The trace under the profile (section 6).
     pub trace: crate::trace::Trace,
+    /// Z zoomed the profile and the trace to the worst point: their views
+    /// before, which a second Z puts back.
+    pub worst_zoom: Option<(Option<egui_plot::PlotBounds>, (f64, f64))>,
     /// The last fit failed: its error, and the profile's generation it
     /// left (another run shown, or a new fit, ends the failure).
     pub failed: Option<(String, u64)>,
@@ -223,6 +226,7 @@ impl App {
             live_mode: LiveMode::Moderate,
             main_plot: MainPlot::default(),
             trace: Default::default(),
+            worst_zoom: None,
             failed: None,
             loss: LossPlot::new(),
             comparison: ComparisonPlot::default(),
@@ -704,6 +708,22 @@ impl App {
             };
             ctx.memory_mut(|m| m.request_focus(next));
         }
+        // F8 and Shift+F8: the next or previous run that needs attention;
+        // Z: the profile and the trace to the shown run's worst point and
+        // back. From anywhere but a field being typed in (the log, the
+        // profile and the trace hold the keys for their own use only).
+        if !typing {
+            let shift = |key| KeyboardShortcut::new(Modifiers::SHIFT, key);
+            let plain = |key| KeyboardShortcut::new(Modifiers::NONE, key);
+            if pressed(shift(Key::F8)) {
+                self.next_attention(false);
+            } else if pressed(plain(Key::F8)) {
+                self.next_attention(true);
+            }
+            if pressed(plain(Key::Z)) {
+                self.zoom_to_worst();
+            }
+        }
         // Ctrl+Enter fits, also from a settings field: the field gives up
         // the focus, so its text is committed when the sidebar is drawn,
         // and the fit starts after that.
@@ -1058,6 +1078,8 @@ impl App {
             ("&Filter runs", "Ctrl+F"),
             ("&Clear all filters", ""),
             ("&Invert filter", ""),
+            ("&Next run that needs attention", "F8"),
+            ("Pre&vious run that needs attention", "Shift+F8"),
             ("&Rows", "R"),
             ("&Pivot", "P"),
             ("C&hart", "C"),
@@ -1077,18 +1099,26 @@ impl App {
             self.filters_changed();
         }
         menu_separator(ui);
+        let attention = unless(self.has_attention(), crate::log::NO_ATTENTION);
+        for (k, forward) in [(3, true), (4, false)] {
+            if m.item_why(ui, p, entries[k], attention) {
+                self.set_explorer_visible(true);
+                self.next_attention(forward);
+            }
+        }
+        menu_separator(ui);
         for k in 0..3 {
-            if m.item(ui, p, entries[3 + k], true, Some(view == k)) {
+            if m.item(ui, p, entries[5 + k], true, Some(view == k)) {
                 self.set_explorer_visible(true);
                 self.set_log_view(k);
             }
         }
         menu_separator(ui);
         let pivot = unless(view == 1, "Only the Pivot view hides the rows that are the same (P)");
-        if m.item_check(ui, p, entries[6], pivot, Some(self.explorer.only_differences)) {
+        if m.item_check(ui, p, entries[8], pivot, Some(self.explorer.only_differences)) {
             self.set_only_differences(!self.explorer.only_differences);
         }
-        self.submenu(ui, p, &m, entries[7].0, None, Self::columns_menu);
+        self.submenu(ui, p, &m, entries[9].0, None, Self::columns_menu);
     }
 
     /// Runs > Columns: each column shown or hidden, and their first order.

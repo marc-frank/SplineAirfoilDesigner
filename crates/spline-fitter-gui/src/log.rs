@@ -59,6 +59,10 @@ const RIBBON: f32 = size::CONTROL_HEIGHT;
 
 /// The log's keyboard focus: the rows, the pivot or the chart hold it,
 /// and by default (Logbook section 7.4, Keys).
+/// F8 with no row that needs attention, and with none but the current.
+pub const NO_ATTENTION: &str = "No run needs attention";
+pub const NO_OTHER_ATTENTION: &str = "No other runs need attention";
+
 pub(crate) fn table_focus() -> egui::Id {
     egui::Id::unique("run_table_focus")
 }
@@ -457,6 +461,50 @@ impl App {
         }
         self.explorer.table = Some(table.clone());
         table
+    }
+
+    /// F8 and Shift+F8: the next (or previous) row with an alert lamp
+    /// after the current row, wrapping, selected, shown and brought into
+    /// view. With none, the status line says so.
+    pub(crate) fn next_attention(&mut self, forward: bool) {
+        let table = self.table();
+        if table.attention.is_empty() {
+            self.set_status(NO_ATTENTION);
+            return;
+        }
+        let from = self.explorer.current.and_then(|c| table.places.get(&c).copied()).or_else(|| self.shown_place(&table));
+        let others: Vec<usize> = table.attention.iter().copied().filter(|&i| Some(i) != from).collect();
+        let next = match (forward, from) {
+            (true, Some(f)) => others.iter().find(|&&i| i > f).or(others.first()),
+            (false, Some(f)) => others.iter().rev().find(|&&i| i < f).or(others.last()),
+            (true, None) => others.first(),
+            (false, None) => others.last(),
+        };
+        let Some(&i) = next else {
+            self.set_status(NO_OTHER_ATTENTION);
+            return;
+        };
+        let row = table.order[i];
+        self.select_run(row);
+        self.explorer.reveal = true;
+        // What it needs, and where it stands among them.
+        let what = match (row, table.lamps[i]) {
+            (Row::Search(s), Some(Attention::Missed)) => format!("Search {s} did not reach its tolerance"),
+            (Row::Search(s), _) => format!("Search {s} needs attention"),
+            (Row::Run(n), Some(Attention::Missed)) => format!("Run {n} missed its tolerance"),
+            (Row::Run(n), Some(Attention::NotConverged)) => format!("Run {n} did not converge"),
+            (Row::Run(n), Some(Attention::Failed)) => format!("Run {n} failed"),
+            (Row::Run(n), _) => format!("Run {n} needs attention"),
+        };
+        let place = table.attention.iter().position(|&k| k == i).map_or(0, |k| k + 1);
+        if !self.fitting() {
+            self.set_status(format!("{what}: {place} of {} that need attention", table.attention.len()));
+        }
+    }
+
+    /// Whether any row of the log has an alert lamp.
+    pub(crate) fn has_attention(&mut self) -> bool {
+        !self.table().attention.is_empty()
     }
 
     /// The row of the shown run: its own, or that of the closed search it
@@ -1416,10 +1464,20 @@ impl App {
                     name_cell(ui, grid.with((id, c)), rect, viewport, &cells[c]);
                 }
             }
-            // The run to bring into view: along the runs only.
+            // The run to bring into view, along the runs only: within a
+            // page of the view just into it with a row's margin; farther a
+            // third of the way down the rows.
             if let Some(i) = reveal.filter(|&i| i < rows) {
-                let line = Rect::from_min_size(egui::pos2(all.left() + visible.center().x, all.top() + i as f32 * ROW), egui::vec2(0.0, ROW));
-                ui.scroll_to_rect(line, None);
+                let top = i as f32 * ROW;
+                let page = visible.height();
+                let near = top + ROW >= visible.top() - page && top <= visible.bottom() + page;
+                let x = all.left() + visible.center().x;
+                let line = if near {
+                    Rect::from_min_size(egui::pos2(x, all.top() + top - ROW), egui::vec2(0.0, 3.0 * ROW))
+                } else {
+                    Rect::from_min_size(egui::pos2(x, all.top() + top - (page / 3.0).floor()), egui::vec2(0.0, 0.0))
+                };
+                ui.scroll_to_rect(line, if near { None } else { Some(Align::Min) });
             }
             if response.clicked() {
                 clicked = response.interact_pointer_pos().and_then(|q| row_of(q.y, drawn.y)).map(|i| (i, ui.input(|i| i.modifiers)));

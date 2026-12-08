@@ -7634,3 +7634,117 @@ fn a_dialog_over_a_library() {
     h.run_steps(6);
     shot(&mut h, "p8_library_batch");
 }
+
+/// The lamp of the log's current row: whether it asks for the user.
+fn current_needs_attention(h: &Harness<'static, App>) -> bool {
+    let app = h.state();
+    let lamp = match app.explorer.current {
+        Some(Row::Run(n)) => app.projects.run(n).and_then(crate::runs::run_attention),
+        Some(Row::Search(s)) => app.projects.search(s).and_then(crate::runs::search_attention),
+        None => None,
+    };
+    lamp.is_some_and(|a| a.alert())
+}
+
+/// Phase 9: F8 and Shift+F8 walk the rows that need attention, wrapping,
+/// from anywhere; Z zooms the profile and the trace to the shown run's
+/// worst point, and a second Z puts both back.
+#[test]
+fn f8_walks_the_runs_that_need_attention_and_z_zooms_to_the_worst_point() {
+    let mut h = small_project(1500.0, 950.0);
+    h.state_mut().select_run(Row::Run(1));
+    h.run_steps(3);
+    assert!(!current_needs_attention(&h));
+    let mut seen = vec![];
+    for _ in 0..3 {
+        key(&mut h, egui::Key::F8, egui::Modifiers::NONE);
+        h.run_steps(2);
+        assert!(current_needs_attention(&h), "F8 lands on a row with an alert lamp");
+        seen.push(h.state().explorer.current.unwrap());
+    }
+    assert_eq!(h.state().projects.selected.len(), 1, "the row is selected");
+    let distinct: std::collections::BTreeSet<Row> = seen.iter().copied().collect();
+    assert_eq!(distinct.len(), 2, "the missed run and the one that did not converge: {seen:?}");
+    assert_eq!(seen[2], seen[0], "the walk wraps");
+    key(&mut h, egui::Key::F8, egui::Modifiers::SHIFT);
+    h.run_steps(2);
+    assert_eq!(h.state().explorer.current, Some(seen[1]), "Shift+F8 goes back");
+    key(&mut h, egui::Key::F8, egui::Modifiers::SHIFT);
+    h.run_steps(2);
+    assert_eq!(h.state().explorer.current, Some(seen[0]));
+    // The missed run, with the status line.
+    let missed = seen.iter().copied().find(|r| matches!(r, Row::Run(n) if h.state().projects.run(*n).is_some_and(|r| crate::runs::run_attention(r) == Some(crate::runs::Attention::Missed)))).unwrap();
+    while h.state().explorer.current != Some(missed) {
+        key(&mut h, egui::Key::F8, egui::Modifiers::NONE);
+    }
+    h.run_steps(4);
+    let Row::Run(n) = missed else { unreachable!() };
+    assert!(h.state().status.starts_with(&format!("Run {n} missed its tolerance: ")) && h.state().status.ends_with(" of 2 that need attention"), "{}", h.state().status);
+    for (name, w, ht, dark) in [("1500", 1500.0, 950.0, false), ("1500_dark", 1500.0, 950.0, true), ("1366", 1366.0, 768.0, false)] {
+        h.set_size(egui::vec2(w, ht));
+        let mode = if dark { crate::theme::ThemeMode::Dark } else { crate::theme::ThemeMode::Light };
+        h.state_mut().set_theme(Some(mode), Some(0));
+        h.run_steps(4);
+        shot(&mut h, &format!("p9_f8_{name}"));
+    }
+    h.set_size(egui::vec2(1500.0, 950.0));
+    h.state_mut().set_theme(Some(crate::theme::ThemeMode::Light), Some(0));
+    // No glides: each frame shows where the view ends.
+    h.state_mut().zoom_ms = 0;
+    h.run_steps(4);
+    // Z: the profile a twentieth as wide, on the worst point; the trace on
+    // the stations inside it.
+    let before = h.state().main_plot.view.shown.unwrap();
+    let followed = h.state().main_plot.view.follow;
+    assert!(!h.state().trace.zoomed());
+    key(&mut h, egui::Key::Z, egui::Modifiers::NONE);
+    h.run_steps(6);
+    let after = h.state().main_plot.view.shown.unwrap();
+    let ratio = before.width() / after.width();
+    assert!((15.0..=25.0).contains(&ratio), "about 20 times: {ratio}");
+    let worst = h.state_mut().worst_point().unwrap();
+    let q = h.state().main_plot.data()[worst];
+    let centre = [(after.min()[0] + after.max()[0]) / 2.0, (after.min()[1] + after.max()[1]) / 2.0];
+    assert!((centre[0] - q.x).abs() < after.width() * 0.05 && (centre[1] - q.y).abs() < after.height() * 0.05, "centred on the worst point");
+    assert!(h.state().trace.zoomed(), "the trace follows");
+    let (lo, hi) = h.state().trace.drawn.view;
+    assert!(hi - lo < 0.1, "the stations in the profile's view: {lo}..{hi}");
+    assert!(h.state().main_plot.drawn.worst.is_some(), "the worst point is marked while zoomed to it");
+    for (name, w, ht, dark) in [("1500", 1500.0, 950.0, false), ("1500_dark", 1500.0, 950.0, true), ("1366", 1366.0, 768.0, false)] {
+        h.set_size(egui::vec2(w, ht));
+        let mode = if dark { crate::theme::ThemeMode::Dark } else { crate::theme::ThemeMode::Light };
+        h.state_mut().set_theme(Some(mode), Some(0));
+        h.run_steps(6);
+        shot(&mut h, &format!("p9_z_{name}"));
+    }
+    h.set_size(egui::vec2(1500.0, 950.0));
+    h.state_mut().set_theme(Some(crate::theme::ThemeMode::Light), Some(0));
+    h.run_steps(4);
+    // Panned away, a triangle at the edge points to it.
+    h.state_mut().main_plot.view.follow = false;
+    let away = egui_plot::PlotBounds::from_min_max([after.min()[0] + 3.0 * after.width(), after.min()[1]], [after.max()[0] + 3.0 * after.width(), after.max()[1]]);
+    h.state_mut().main_plot.put_back(Some(away));
+    h.run_steps(4);
+    assert!(h.state().main_plot.drawn.worst_away.is_some(), "the triangle points to the worst point");
+    shot(&mut h, "p9_z_away_1500");
+    // Again: both back.
+    key(&mut h, egui::Key::Z, egui::Modifiers::NONE);
+    h.run_steps(6);
+    assert_eq!(h.state().main_plot.view.follow, followed, "the profile as before");
+    assert!(!h.state().trace.zoomed(), "the trace whole again");
+    let back = h.state().main_plot.view.shown.unwrap();
+    assert!((back.width() - before.width()).abs() < before.width() * 1e-3, "{back:?} {before:?}");
+    assert!((back.min()[0] - before.min()[0]).abs() < before.width() * 1e-3);
+}
+
+/// F8 with no row that needs attention says so.
+#[test]
+fn f8_with_no_run_that_needs_attention_says_so() {
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("0012", 41, true);
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    key(&mut h, egui::Key::F8, egui::Modifiers::NONE);
+    assert_eq!(h.state().status, crate::log::NO_ATTENTION);
+}
