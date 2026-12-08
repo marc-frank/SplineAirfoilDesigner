@@ -354,9 +354,12 @@ fn gap_between(samples: &[(usize, f64)], j: usize) -> (usize, f64, f64) {
 /// the first and the last of them crosses the ray from `from` through their
 /// middle (on a symmetric outline its axis), the farthest such point.
 /// Points that tie because they coincide (one point listed twice) are one
-/// point: the place is the first. So is the place of points whose farthest
-/// are as far on opposite sides of `from` (an outline whose farthest points
-/// are its own ends): no ray leads between them.
+/// point: the place is the first. Where the curve tells no place between the
+/// tied points (as far on opposite sides of `from`, as an outline whose
+/// farthest points are its own ends, so that no ray leads between them; a
+/// ray the curve crosses only behind `from`; crossings as far at different
+/// points), the place is the middle of the first and the last tied point in
+/// their order ([`middle_place`]), which no listing order picks.
 ///
 /// The place is the same, with the same point bit for bit, whichever end the
 /// points are listed from, and is mirrored with them.
@@ -427,17 +430,36 @@ pub fn farthest_place(points: &[Vec2], from: Vec2) -> Option<Place> {
             Place::Inserted { after: g, point: p }
         }
     };
+    let middle = || middle_place(points, &curve, first, last);
     match tops.as_slice() {
-        [] => Some(Place::Point(first)),
+        [] => Some(middle()),
         [one] => Some(place_of(one.0, one.2)),
-        [a, .., z] => Some(crossing(&curve, from, *a, *z).map_or(Place::Point(first), |(g, p)| place_of(g, p))),
+        [a, .., z] => Some(crossing(&curve, from, *a, *z).map_or_else(middle, |(g, p)| place_of(g, p))),
+    }
+}
+
+/// The place in the middle of points `first` and `last` in their order: the
+/// point halfway between them, or, where that is between two points, the
+/// smoothest curve's point halfway along their gap (the first of the two
+/// where they coincide, one point listed twice). Listed the other way round
+/// it is the same place, with the same point bit for bit: the place of tied
+/// points where the curve tells none, so that no listing order picks one of
+/// them.
+fn middle_place(points: &[Vec2], curve: &Smoothest, first: usize, last: usize) -> Place {
+    let (half, odd) = ((first + last) / 2, (first + last) % 2 == 1);
+    if !odd || points[half] == points[half + 1] {
+        Place::Point(half)
+    } else {
+        Place::Inserted { after: half, point: curve.at(half, 0.5) }
     }
 }
 
 /// Where the smoothest curve between the tops `a` and `z` (in order along
 /// it: gap, parameter, point) crosses the ray from `from` through their
 /// middle, the farthest such point; `None` where there is no ray (the
-/// middle is `from`) or no crossing.
+/// middle is `from`), no crossing in front of `from`, or several as far at
+/// different points (which only rounding can make: a ray has one point at
+/// each distance), as no order may pick one.
 fn crossing(curve: &Smoothest, from: Vec2, a: (usize, f64, Vec2), z: (usize, f64, Vec2)) -> Option<(usize, Vec2)> {
     let toward = (a.2 + z.2) * 0.5 - from;
     if toward == Vec2::zeros() {
@@ -494,7 +516,11 @@ fn crossing(curve: &Smoothest, from: Vec2, a: (usize, f64, Vec2), z: (usize, f64
     found.retain(|(_, p)| (p - from).dot(&toward) > 0.0);
     let far = |p: &Vec2| (p - from).norm_squared();
     let best = found.iter().map(|f| far(&f.1)).fold(f64::NEG_INFINITY, f64::max);
-    found.into_iter().find(|f| far(&f.1) == best)
+    found.retain(|f| far(&f.1) == best);
+    match found.as_slice() {
+        [one, rest @ ..] if rest.iter().all(|f| f.1 == one.1) => Some(*one),
+        _ => None,
+    }
 }
 
 /// The point halfway in parameter between points `after` and `after + 1` on
@@ -745,9 +771,23 @@ mod tests {
         twice.insert(80, with_nose[80]);
         assert_eq!(farthest_place(&twice, trailing_edge(&twice)), Some(Place::Point(80)));
         // Farthest points as far on either side of where the distance is
-        // taken from have nothing between them: the first.
+        // taken from have no ray between them: the middle of the two, the
+        // same place listed either way (it was the first point, which
+        // listed the other way round is the last).
         let ends = points(&[[0.0, 0.0], [0.5, 0.3], [0.8, 0.2], [0.6, -0.2], [1.0, 0.0]]);
-        assert_eq!(farthest_place(&ends, trailing_edge(&ends)), Some(Place::Point(0)));
+        assert_eq!(farthest_place(&ends, trailing_edge(&ends)), Some(Place::Point(2)));
+        assert_eq!(farthest_place(&reversed(&ends), trailing_edge(&ends)), Some(Place::Point(2)));
+        let even: Vec<Vec2> = [&ends[..2], &[Vec2::new(0.7, 0.25)], &ends[2..]].concat();
+        let Some(Place::Inserted { after: 2, point }) = farthest_place(&even, trailing_edge(&even)) else { panic!("{:?}", farthest_place(&even, trailing_edge(&even))) };
+        assert_eq!(farthest_place(&reversed(&even), trailing_edge(&even)), Some(Place::Inserted { after: 2, point }));
+        // Two points as far whose curve crosses the ray between them only
+        // behind where the distance is taken from: the middle of the two,
+        // not the first listed (point 1 one way, 4 the other).
+        let behind = points(&[[10.0, 1.0], [4.0, -8.0], [12.28, -4.10], [12.35, 3.67], [4.0, 8.0], [10.0, -1.0]]);
+        let te = trailing_edge(&behind);
+        assert_eq!((behind[1] - te).norm_squared(), (behind[4] - te).norm_squared());
+        let Some(Place::Inserted { after: 2, point }) = farthest_place(&behind, te) else { panic!("{:?}", farthest_place(&behind, te)) };
+        assert_eq!(farthest_place(&reversed(&behind), te), Some(Place::Inserted { after: 2, point }));
         assert_eq!(farthest_place(&[], Vec2::zeros()), None);
     }
 

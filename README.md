@@ -916,7 +916,10 @@ Python results), and differs on purpose where the behaviour was a defect:
   listed either way (summed from the first point and divided by their sum,
   2707 of 20000 constructed ties were seen one way only). Several tops of that
   curve as far as each other (a notched nose) meet where it crosses the
-  ray from the trailing-edge midpoint through their middle. The sides of
+  ray from the trailing-edge midpoint through their middle; where the
+  curve tells no place (tied ends, a ray crossed only behind the trailing
+  edge), the place is the middle of the first and the last tied point in
+  their order, which no listing order picks. The sides of
   the points, the places of the junctions and the trace's nose follow the
   same rule. A project file keeps such a junction as the point it follows
   and where it is (spec 15.4); runs imported from formats 1 and 2 and cut

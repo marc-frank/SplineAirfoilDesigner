@@ -1022,13 +1022,20 @@ pub(crate) mod tests {
         let blunt = cut_nose();
         let le = indices(&[leading_edge(&blunt).unwrap()])[0];
         assert_eq!((side_of(&blunt, le - 1), side_of(&blunt, le), side_of(&blunt, le + 1)), (Side::Upper, Side::Nose, Side::Lower));
-        // An outline whose first point is the farthest from the trailing
-        // edge (the ends tie, and the first wins): the cut moves the nose
-        // in to the second point, and so does the side.
+        // An outline whose ends are the farthest from the trailing edge
+        // (always both, as far from their middle): no place between them is
+        // farther, and the nose is the middle of the points, where the cut
+        // and the side put it whichever end is listed first. (The first of
+        // the two was the nose, which the cut moved in to the second point,
+        // and listed the other way round to the last but one.) Formats 1
+        // and 2 still cut there.
         let d: Vec<Vec2> = [[0.0, 0.0], [0.5, 0.3], [0.8, 0.2], [0.6, -0.2], [1.0, 0.0]].iter().map(|p| Vec2::new(p[0], p[1])).collect();
-        assert_eq!(leading_edge(&d).unwrap(), Place::Point(0));
+        assert_eq!(leading_edge(&d).unwrap(), Place::Point(2));
         let (sections, junctions) = split_into_sections(&d, 2).unwrap();
-        assert_eq!((junctions[0], sections[0].len()), (Place::Point(1), 2));
-        assert_eq!((side_of(&d, 0), side_of(&d, 1), side_of(&d, 2)), (Side::Upper, Side::Nose, Side::Lower));
+        assert_eq!((junctions[0], sections[0].len()), (Place::Point(2), 3));
+        assert_eq!((side_of(&d, 1), side_of(&d, 2), side_of(&d, 3)), (Side::Upper, Side::Nose, Side::Lower));
+        let back: Vec<Vec2> = d.iter().rev().copied().collect();
+        assert_eq!(split_into_sections(&back, 2).unwrap().1, [Place::Point(2)]);
+        assert_eq!(super::nose(&d, Ties::First).unwrap(), Place::Point(1));
     }
 }
