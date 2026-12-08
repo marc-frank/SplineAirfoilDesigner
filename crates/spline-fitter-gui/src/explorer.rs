@@ -294,6 +294,13 @@ impl PointTable {
     }
 }
 
+/// Where the runs plot's points are: each run's, and each search's fits'.
+#[derive(Default)]
+pub(crate) struct PointPlaces {
+    runs: std::collections::HashMap<u32, usize>,
+    searches: std::collections::HashMap<u32, Vec<usize>>,
+}
+
 /// View state of the explorer.
 pub struct ExplorerState {
     pub filters: Filters,
@@ -319,6 +326,8 @@ pub struct ExplorerState {
     /// The runs of the plotted points (their numbers), in plot order, with
     /// their coordinates.
     pub(crate) points: Option<Vec<(u32, [f64; 2])>>,
+    /// Where each run's point is among them.
+    pub(crate) point_places: PointPlaces,
     /// Where a Shift-click or Shift-arrow selects from.
     pub(crate) anchor: Option<Row>,
     /// The table's current row: the arrow keys move from it.
@@ -366,6 +375,8 @@ pub struct ExplorerState {
     pub(crate) reveal: bool,
     /// The tolerance searches shown open, their runs below them.
     pub expanded: BTreeSet<u32>,
+    /// Each row's cells, made once (`log::RowCells`).
+    pub(crate) row_cells: std::cell::RefCell<crate::log::RowCells>,
     /// The log's rows, as last made.
     pub(crate) table: Option<std::rc::Rc<crate::log::Table>>,
     /// New runs appended below the rows in view, not seen yet: the ribbon
@@ -390,6 +401,7 @@ impl Default for ExplorerState {
             x_axis: XAxis::Column(CONTROL_POINTS_COLUMN),
             y_column: RMS_DEVIATION_COLUMN,
             points: None,
+            point_places: PointPlaces::default(),
             anchor: None,
             current: None,
             popup: None,
@@ -412,6 +424,7 @@ impl Default for ExplorerState {
             reveal: false,
             expanded: BTreeSet::new(),
             table: None,
+            row_cells: Default::default(),
             unseen: BTreeSet::new(),
             measured: Default::default(),
         }
@@ -618,16 +631,20 @@ impl App {
     /// it or one of its runs passes the filters.
     #[cfg(test)]
     pub(crate) fn visible_rows(&self) -> Vec<(Row, Vec<(Cell, String)>)> {
-        self.build_rows().rows
+        self.build_rows().rows.into_iter().map(|(row, cells)| (row, cells.to_vec())).collect()
     }
 
     /// Every run that passes the filters, the runs of searches open or not
     /// (what the runs plot shows), by number.
-    fn filtered_runs(&self) -> Vec<(u32, Vec<(Cell, String)>)> {
+    fn filtered_runs(&self) -> Vec<(u32, crate::log::Cells)> {
         let names = self.projects.airfoil_names();
         let row = |r: &Run| row(r, names.get(&r.airfoil).copied().unwrap_or(""));
         let filters = self.explorer.filters.matcher(None);
-        let mut rows: Vec<_> = self.projects.runs().iter().map(|r| (r.number, row(r))).filter(|(_, c)| filters.shows(c)).collect();
+        let mut made = self.explorer.row_cells.borrow_mut();
+        made.keep_for(&self.projects);
+        let mut rows: Vec<_> =
+            self.projects.runs().iter().map(|r| (r.number, made.of(Row::Run(r.number), || row(r)))).filter(|(_, c)| filters.shows(c)).collect();
+        drop(made);
         self.sort_rows(&mut rows);
         rows
     }
@@ -641,7 +658,7 @@ impl App {
         }
     }
 
-    fn sort_rows<K>(&self, rows: &mut [(K, Vec<(Cell, String)>)]) {
+    fn sort_rows<K>(&self, rows: &mut [(K, crate::log::Cells)]) {
         let (column, ascending) = self.explorer.sort;
         rows.sort_by(|a, b| {
             let (x, y) = (&a.1[column], &b.1[column]);
@@ -1043,23 +1060,40 @@ impl App {
                 Some(outlines.of(airfoil))
             })
             .collect();
+        // Where each run's point is, and each search's fits': a change of
+        // the selection or the shown run marks them without going through
+        // every run.
+        let mut places = PointPlaces::default();
+        for (i, (number, _)) in xy.iter().enumerate() {
+            places.runs.insert(*number, i);
+            if let Some(search) = projects.run(*number).and_then(|r| r.search) {
+                places.searches.entry(search).or_default().push(i);
+            }
+        }
         self.explorer.points = Some(xy);
+        self.explorer.point_places = places;
         self.mark_selection();
     }
 
+    /// Marks the selected runs' points (a selected search's, its fits') and
+    /// the shown run's: as many lookups as runs selected.
     fn mark_selection(&mut self) {
         if self.explorer.points.is_none() {
             return self.refresh_comparison();
         }
         let points = self.explorer.points.as_ref().unwrap();
-        // A selected search marks its runs.
-        let searches: BTreeSet<u32> = self.projects.selected.iter().filter_map(|row| row.search()).collect();
-        let selected = |number: u32| {
-            self.projects.selected.contains(&Row::Run(number))
-                || self.projects.run(number).and_then(|r| r.search).is_some_and(|s| searches.contains(&s))
-        };
-        self.comparison.marked = points.iter().filter(|(number, _)| selected(*number)).map(|(_, p)| *p).collect();
-        self.comparison.shown = points.iter().find(|(number, _)| Some(*number) == self.projects.shown_run).map(|(_, p)| *p);
+        let places = &self.explorer.point_places;
+        let mut marked: Vec<usize> = Vec::new();
+        for row in &self.projects.selected {
+            match row {
+                Row::Run(number) => marked.extend(places.runs.get(number)),
+                Row::Search(search) => marked.extend(places.searches.get(search).into_iter().flatten()),
+            }
+        }
+        marked.sort_unstable();
+        marked.dedup();
+        self.comparison.marked = marked.into_iter().map(|i| points[i].1).collect();
+        self.comparison.shown = self.projects.shown_run.and_then(|number| places.runs.get(&number)).map(|&i| points[i].1);
     }
 
     /// A click on the `index`th point of the runs plot: selects its run as

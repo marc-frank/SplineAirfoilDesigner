@@ -273,14 +273,18 @@ impl Report {
     /// of an older file). A report whose fit has no worst point because no
     /// deviation is a number (a diverged fit) is measured again each time:
     /// for one run that is quick, and a flag for it would be one more thing
-    /// the model keeps and the file does not.
-    pub fn measure_when_shown(&mut self, outline: &[Vec2], curves: &[BSpline], degree: usize) {
+    /// the model keeps and the file does not. The shape it measured, whose
+    /// maxima the report keeps, for a chart of it: measuring it is the
+    /// larger part of the work, and is done once.
+    pub fn measure_when_shown(&mut self, outline: &[Vec2], curves: &[BSpline], degree: usize) -> Option<Shape> {
         self.fairness = fairness_report(curves, degree);
-        self.shape = airfoil_shape(curves);
+        let shape = thickness_and_camber(curves).ok();
+        self.shape = shape.as_ref().map(ShapeReport::of);
         self.shape_measured = true;
         if self.worst_point.is_none() {
             self.worst_point = worst_point(outline, curves);
         }
+        shape
     }
 
     /// Whether the two hold the same measures, a measure that is no number

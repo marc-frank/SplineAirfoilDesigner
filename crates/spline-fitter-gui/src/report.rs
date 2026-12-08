@@ -306,7 +306,7 @@ impl App {
             return true;
         }
         let curves = fit.curves();
-        if let Some(report) = &mut fit.report {
+        let shape = if let Some(report) = &mut fit.report {
             // The curvature measures and the shape are of the curves alone,
             // and how they are taken has changed (the extrema are counted
             // along the chain, the shape along the chord): a saved report's
@@ -314,13 +314,14 @@ impl App {
             // the charts beside it. A report saved before the worst point was
             // measured gets it now, on the airfoil's own points, whatever cut
             // is on screen.
-            report.measure_when_shown(&airfoil.coordinates, &curves, fit.degree);
+            // The shape for its chart is the one measured here, once.
+            report.measure_when_shown(&airfoil.coordinates, &curves, fit.degree)
         } else {
             fit.report = Some(spline_fitter::analysis::fit_report(&airfoil.sections, fit, Some(airfoil.precision), None));
-        }
+            spline_fitter::bspline_varpro::airfoil::thickness_and_camber(&curves).ok()
+        };
         let title = [&airfoil.filename, &airfoil.name].into_iter().find(|s| !s.is_empty()).cloned().unwrap_or_else(|| "Fit report".into());
         let report = fit.report.clone().expect("made above");
-        let shape = spline_fitter::bspline_varpro::airfoil::thickness_and_camber(&curves).ok();
         self.report_panel = Some(ReportPanel { key, title, report, shape, view: View::default() });
         true
     }

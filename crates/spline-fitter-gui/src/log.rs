@@ -92,7 +92,7 @@ pub(crate) enum RowKind {
 /// they are made from changes.
 pub(crate) struct Table {
     key: TableKey,
-    pub rows: Vec<(Row, Vec<(Cell, String)>)>,
+    pub rows: Vec<(Row, Cells)>,
     /// The rows, in table order.
     pub order: Vec<Row>,
     kinds: Vec<RowKind>,
@@ -123,6 +123,10 @@ pub(crate) struct Table {
     /// The ruler's ticks as drawn, for the selection, the shown row and
     /// the track's height they were worked out for.
     ruler: RefCell<Option<((BTreeSet<Row>, Option<usize>, u32), Rc<Vec<RulerMark>>)>>,
+    /// The ticks of the rows that need attention, for the track's height:
+    /// worked out once, as many as the library has, not again when the
+    /// selection moves.
+    attention_marks: RefCell<Option<(u32, Rc<Vec<RulerMark>>)>>,
     /// The width of each row's cells (the Run column's in bold), a row
     /// after the other, for a font scale: the columns' widths and the
     /// pivot's are worked out from them.
@@ -182,13 +186,51 @@ impl Table {
 
 /// The rows as built: [`App::build_rows`].
 pub(crate) struct Built {
-    pub rows: Vec<(Row, Vec<(Cell, String)>)>,
+    pub rows: Vec<(Row, Cells)>,
     kinds: Vec<RowKind>,
     airfoils: Vec<AirfoilKey>,
     lamps: Vec<Option<Attention>>,
     passed: usize,
     total: usize,
     tokens: BTreeMap<usize, String>,
+}
+
+/// A row's cells with their texts, shared by the tables made of them.
+pub(crate) type Cells = Rc<Vec<(Cell, String)>>;
+
+/// Each row's cells, made once for the project as it is: the log's rows,
+/// remade when a filter is typed, a sort chosen or a search opened, take
+/// them from here rather than writing every number of every run again.
+/// Forgotten when the project, its runs or the decimal point change.
+#[derive(Default)]
+pub(crate) struct RowCells {
+    key: Option<(u64, [usize; 3], char)>,
+    rows: HashMap<Row, Option<Cells>>,
+}
+
+impl RowCells {
+    /// Forgets the cells made of another project, or of other runs.
+    pub(crate) fn keep_for(&mut self, projects: &crate::explorer::Projects) {
+        let key = (
+            projects.stamp,
+            [projects.airfoils().len(), projects.runs().len(), projects.searches().len()],
+            spline_fitter::formatting::decimal_point(),
+        );
+        if self.key != Some(key) {
+            self.key = Some(key);
+            self.rows.clear();
+        }
+    }
+
+    /// The cells of `row`, made by `make` the first time.
+    pub(crate) fn of(&mut self, row: Row, make: impl FnOnce() -> Vec<(Cell, String)>) -> Cells {
+        self.of_some(row, || Some(make())).expect("made")
+    }
+
+    /// The cells of `row` where it has some, made by `make` the first time.
+    fn of_some(&mut self, row: Row, make: impl FnOnce() -> Option<Vec<(Cell, String)>>) -> Option<Cells> {
+        self.rows.entry(row).or_insert_with(|| make().map(Rc::new)).clone()
+    }
 }
 
 /// Groups a count's digits: "12,407".
@@ -247,19 +289,23 @@ impl App {
         let filters = &self.explorer.filters;
         let matcher = filters.matcher(None);
         let names = self.projects.airfoil_names();
-        type Entry = (Row, Vec<(Cell, String)>, AirfoilKey, Option<Attention>);
+        type Entry = (Row, Cells, AirfoilKey, Option<Attention>);
         let mut own: Vec<(Entry, ())> = Vec::new();
         let mut fits: BTreeMap<u32, Vec<(Entry, bool)>> = BTreeMap::new();
         let mut passed = 0;
         // Every text of each filtered column, for its token.
         let mut values: BTreeMap<usize, BTreeSet<String>> = filters.excluded.keys().map(|c| (*c, BTreeSet::new())).collect();
-        let mut note = |cells: &Vec<(Cell, String)>| {
+        let mut note = |cells: &[(Cell, String)]| {
             for (c, all) in values.iter_mut() {
                 all.insert(cells[*c].1.clone());
             }
         };
+        // Each row's cells are made once (`RowCells`): a filter typed or a
+        // sort only matches and orders them.
+        let mut made = self.explorer.row_cells.borrow_mut();
+        made.keep_for(&self.projects);
         for r in self.projects.runs() {
-            let cells = crate::runs::row(r, names.get(&r.airfoil).copied().unwrap_or(""));
+            let cells = made.of(Row::Run(r.number), || crate::runs::row(r, names.get(&r.airfoil).copied().unwrap_or("")));
             note(&cells);
             let shows = matcher.shows(&cells);
             passed += usize::from(shows);
@@ -271,7 +317,7 @@ impl App {
             }
         }
         for s in self.projects.searches() {
-            let Some(cells) = self.search_cells(s) else { continue };
+            let Some(cells) = made.of_some(Row::Search(s.number), || self.search_cells(s)) else { continue };
             note(&cells);
             let any = fits.get(&s.number).is_some_and(|f| f.iter().any(|(_, shows)| *shows));
             if matcher.shows(&cells) || any {
@@ -307,7 +353,7 @@ impl App {
     }
 
     /// Sorts entries by their cells, as the log is sorted.
-    fn sort_rows_by<T>(&self, rows: &mut [T], cells: impl Fn(&T) -> &Vec<(Cell, String)>) {
+    fn sort_rows_by<T>(&self, rows: &mut [T], cells: impl Fn(&T) -> &Cells) {
         let (column, ascending) = self.explorer.sort;
         rows.sort_by(|a, b| {
             let (x, y) = (&cells(a)[column], &cells(b)[column]);
@@ -372,6 +418,7 @@ impl App {
             project,
             max_run,
             ruler: Default::default(),
+            attention_marks: Default::default(),
             cell_widths: Default::default(),
             widths: Default::default(),
             lefts: Default::default(),
@@ -1241,13 +1288,23 @@ impl App {
         if let Some((_, marks)) = table.ruler.borrow().as_ref().filter(|((s, w, h), _)| s == selected && *w == shown && *h == height.to_bits()) {
             return marks.clone();
         }
-        let ticks = table
-            .attention
+        let attention = table.attention_marks.borrow().as_ref().filter(|(h, _)| *h == height.to_bits()).map(|(_, m)| m.clone());
+        let attention = attention.unwrap_or_else(|| {
+            let ticks = table.attention.iter().map(|&i| (i, RulerTick::Attention));
+            let marks = Rc::new(widgets::ruler_marks(table.rows.len(), height, ticks));
+            *table.attention_marks.borrow_mut() = Some((height.to_bits(), marks.clone()));
+            marks
+        });
+        // Each kind's ticks are merged on their own: the selection's and
+        // the shown run's follow the attention's.
+        let ticks = selected
             .iter()
-            .map(|&i| (i, RulerTick::Attention))
-            .chain(selected.iter().filter_map(|id| table.places.get(id)).map(|&i| (i, RulerTick::Selected)))
+            .filter_map(|id| table.places.get(id))
+            .map(|&i| (i, RulerTick::Selected))
             .chain(shown.map(|i| (i, RulerTick::Shown)));
-        let marks = Rc::new(widgets::ruler_marks(table.rows.len(), height, ticks));
+        let mut marks = attention.as_ref().clone();
+        marks.extend(widgets::ruler_marks(table.rows.len(), height, ticks));
+        let marks = Rc::new(marks);
         *table.ruler.borrow_mut() = Some(((selected.clone(), shown, height.to_bits()), marks.clone()));
         marks
     }

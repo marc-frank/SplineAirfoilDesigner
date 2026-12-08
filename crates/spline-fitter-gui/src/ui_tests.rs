@@ -5166,6 +5166,74 @@ fn the_frame_with_a_library() {
     shot(&mut h, "frame_library_1500");
 }
 
+/// The library opened from a temporary copy, its first row shown.
+fn library_harness() -> (Harness<'static, App>, tempfile::TempDir) {
+    use crate::dialogs::Dialog;
+    let Some(source) = std::env::var_os("SPLINE_FITTER_LIBRARY") else { panic!("SPLINE_FITTER_LIBRARY names no project file") };
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(std::path::Path::new(&source).file_name().unwrap());
+    std::fs::copy(&source, &path).unwrap();
+    let mut h = harness();
+    h.state_mut().set_theme(Some(crate::theme::ThemeMode::Light), Some(0));
+    h.run_steps(2);
+    assert!(h.state_mut().open_project(&path));
+    let mut frames = 0;
+    while matches!(h.state().dialog, Some(Dialog::Opening(_))) {
+        h.step();
+        frames += 1;
+        assert!(frames < 10_000, "the reading ends");
+    }
+    h.run_steps(4);
+    if let Some((row, _)) = h.state_mut().first_row() {
+        h.state_mut().select_run(row);
+    }
+    h.run_steps(6);
+    (h, dir)
+}
+
+/// What a step through the library costs: holding Down in the log, and a
+/// filter typed in the pivot. `SPLINE_FITTER_LIBRARY=<project> cargo test
+/// --release -- --ignored stepping_through_the_library --nocapture`.
+#[test]
+#[ignore = "reads the project file that SPLINE_FITTER_LIBRARY names"]
+fn stepping_through_the_library() {
+    let (mut h, _dir) = library_harness();
+    h.ctx.memory_mut(|m| m.request_focus(crate::log::table_focus()));
+    h.run_steps(2);
+    let mut idle = Vec::new();
+    for _ in 0..10 {
+        let t = std::time::Instant::now();
+        h.step();
+        idle.push(t.elapsed().as_secs_f64() * 1000.0);
+    }
+    println!("Idle frames: {idle:.1?} ms");
+    let mut steps = Vec::new();
+    for _ in 0..30 {
+        h.key_press(egui::Key::ArrowDown);
+        let t = std::time::Instant::now();
+        h.step();
+        steps.push(t.elapsed().as_secs_f64() * 1000.0);
+    }
+    steps.sort_by(f64::total_cmp);
+    println!("Down: median {:.1} ms, max {:.1} ms", steps[steps.len() / 2], steps[steps.len() - 1]);
+    let app = h.state_mut();
+    let row = app.table().order[40];
+    let order = app.table().order.clone();
+    let t = std::time::Instant::now();
+    app.click_run(row, &order, egui::Modifiers::NONE);
+    println!("click_run: {:.1} ms", t.elapsed().as_secs_f64() * 1000.0);
+    h.state_mut().set_log_view(1);
+    h.run_steps(3);
+    let mut typed = Vec::new();
+    for c in ["n", "a", "c"] {
+        h.state_mut().explorer.filters.text.push_str(c);
+        let t = std::time::Instant::now();
+        h.step();
+        typed.push(t.elapsed().as_secs_f64() * 1000.0);
+    }
+    println!("A filter keystroke in the pivot: {typed:.1?} ms");
+}
+
 /// A fitted NACA 2412 in a window of `w` x `ht` (dark or not), with a
 /// largest-deviation tolerance it meets and every layer of the profile on.
 fn every_layer(w: f32, ht: f32, dark: bool) -> Harness<'static, App> {
