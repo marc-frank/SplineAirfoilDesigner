@@ -1126,6 +1126,14 @@ Python results), and differs on purpose where the behaviour was a defect:
   RMS error ... | ..."). The message log (the icon at its right) keeps the
   session's last 200 messages with their times; a batch's or sweep's
   failures land there one line each instead of flashing by.
+- The menus are File, Edit, Fit, Runs, View and Help (the Logbook
+  design's section 7.6; Python had File, Edit, View and Help). Undo and
+  Redo name the step they take ("Undo control points 25 to 30"), Restore
+  deleted runs says what it brings back ("Restore 3 deleted runs"), the
+  Fit menu holds Fit spline, Cancel, Load settings and Live preview, the
+  Runs menu the log's filter, views and columns. An item that is not
+  available says why in its tooltip; the shortcuts stand at one right
+  edge in a column of their own. Save project as has Ctrl+Shift+S.
 - Errors and refusals use the Logbook copy deck: "Not found: ... It may
   have been moved or renamed; open it from its new place (Ctrl+O).",
   "Cannot open .x files. Open an airfoil (.dat) or a project

@@ -574,6 +574,37 @@ never from content. The least window is 880 x 420 (`MIN_WINDOW`).
   (`messages::lower_first`): "Cannot open library.asfproj: the file is
   not a project file".
 
+### Menus (`app.rs`: `MenuLayout`, `menu_items_style`)
+
+- **The menu bar** (28, frame): File, Edit, Fit, Runs, View, Help, each
+  with its access key underlined (Alt and the key opens it; the key alone
+  chooses an item of the open menu). The version and a newer release
+  stand at its right end.
+- **A menu** is the level-1 surface (sheet, a rule outline, 4 corners,
+  the level-1 shadow), 4 above and below its items. Items are 26 tall:
+  a check column of 16 at the left, the text in Base ink, the shortcut
+  right-aligned at one shared edge at least 32 from the longest text, in
+  Base pencil; a submenu's chevron in the shortcut column. Under the
+  pointer or with the keys an item is raised; pressed, selected.
+  Separators are 1-point rules with 4 above and below.
+- **Not available**: the text, shortcut and underline in `disabled`, and
+  the reason in the tooltip ("Cancel the fit first (Esc)", "Select runs
+  in the log first"; in a browser without folder access "Needs Chrome or
+  Edge, which can open folders and files directly"). Items that change
+  data are not available while a fit runs.
+- **Contents**: File as before, Save project as with Ctrl+Shift+S; Edit:
+  Undo and Redo naming their step ("Undo control points 25 to 30"),
+  Restore deleted runs with what it brings back ("Restore 3 deleted
+  runs"), Copy selected runs (Ctrl+C), Delete selected runs (Delete),
+  Paste airfoil, Remove airfoil from project; Fit: Fit spline
+  (Ctrl+Enter), Cancel (Esc), Load settings (Enter), Live preview
+  (Minimal, Moderate, Detailed); Runs: Filter runs (Ctrl+F), Clear all
+  filters, Invert filter, Rows, Pivot and Chart (R, P, C), Only
+  differences (the Pivot view's), Columns; View: Fit report, Sidebar,
+  Project explorer, Trace, Report column, Profiles in the log, Theme...,
+  Scrolling and zooming...; Help: About, Licences..., Check for updates,
+  Check when the app starts.
+
 ### The log (`log.rs`, `profiles.rs`)
 
 The design's section 7.4. What the rows are made from (the filter, the

@@ -733,7 +733,7 @@ impl Trace {
         let mut show_on_profile = None;
         response.context_menu(|ui| {
             let entries = [(SHOW_ON_PROFILE, "")];
-            let m = crate::app::MenuLayout::of(ui, &entries, false);
+            let m = crate::app::MenuLayout::of(ui, &entries);
             if m.item(ui, p, entries[0], self.menu_at.is_some(), None) {
                 show_on_profile = self.menu_at;
                 ui.close();
@@ -1277,7 +1277,7 @@ fn quantity_menu(ui: &mut Ui, p: &Palette, id: egui::Id, title: Rect, text: Rect
     let mut chosen = None;
     egui::Popup::menu(&response).style(crate::app::menu_items_style(p)).show(|ui| {
         let entries: Vec<(&str, &str)> = crate::overlays::QUANTITIES.iter().map(|q| (*q, "")).collect();
-        let m = crate::app::MenuLayout::of(ui, &entries, true);
+        let m = crate::app::MenuLayout::of(ui, &entries);
         for (k, entry) in entries.iter().enumerate() {
             if m.item(ui, p, *entry, true, Some(k == quantity)) {
                 chosen = Some(k);

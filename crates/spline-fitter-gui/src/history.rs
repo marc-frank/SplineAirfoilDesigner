@@ -78,6 +78,23 @@ impl<T: Clone + PartialEq> History<T> {
         self.index + 1 < self.states.len() && self.pending.is_none()
     }
 
+    /// The step an undo takes back, without taking it: the state now (as
+    /// `current` settles) and the state it returns to.
+    pub fn undo_step<'a>(&'a self, current: &'a T) -> Option<(&'a T, &'a T)> {
+        let pending = self.pending.as_ref().is_some_and(|p| !p.quiet);
+        // A change not settled yet is a step of its own, unless it came
+        // back to where it began.
+        if pending && *current != self.states[self.index] {
+            return Some((current, &self.states[self.index]));
+        }
+        (self.index > 0).then(|| (current, &self.states[self.index - 1]))
+    }
+
+    /// The step a redo takes again: the state now and the one it goes to.
+    pub fn redo_step(&self) -> Option<(&T, &T)> {
+        (self.can_redo()).then(|| (&self.states[self.index], &self.states[self.index + 1]))
+    }
+
     /// The state to restore for an undo, if any.
     pub fn undo(&mut self, current: &T) -> Option<T> {
         self.commit(current);
@@ -115,7 +132,9 @@ mod tests {
         assert!(h.can_undo() && !h.can_redo());
         assert!(!h.tick(t0 + Duration::from_millis(300), &2));
         assert!(h.tick(t0 + Duration::from_millis(700), &2));
+        assert_eq!(h.undo_step(&2), Some((&2, &0)));
         assert_eq!(h.undo(&2), Some(0));
+        assert_eq!(h.redo_step(), Some((&0, &2)));
         assert!(h.can_redo());
         assert_eq!(h.redo(&0), Some(2));
         assert_eq!(h.redo(&2), None);

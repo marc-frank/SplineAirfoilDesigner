@@ -6781,3 +6781,65 @@ fn the_log_with_a_library() {
     h.run_steps(60);
     eprintln!("rows, every run selected: 60 frames in {:?}", started.elapsed());
 }
+
+/// The menus (Logbook 7.6): File, Edit, Fit, Runs, View and Help, each
+/// opened by its access key; Undo and Redo name their step, Restore its
+/// count; an item not available says why in its tooltip; the shortcuts
+/// stand at one right edge, at least 32 from the longest text.
+#[test]
+fn the_menus_name_their_steps_and_say_why_not() {
+    use egui_kittest::kittest::{NodeT, Queryable};
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 41, true);
+    h.run_steps(3);
+    // A step of the settings, settled.
+    h.state_mut().settings.control_points.value.set(30);
+    h.run_steps(2);
+    let values = h.state().settings.values();
+    h.state_mut().history.commit(&values);
+    h.run_steps(2);
+    let menus = [("file", egui::Key::F), ("edit", egui::Key::E), ("fit", egui::Key::I), ("runs", egui::Key::R), ("view", egui::Key::V), ("help", egui::Key::H)];
+    for (name, letter) in menus {
+        key(&mut h, letter, egui::Modifiers::ALT);
+        h.run_steps(2);
+        shot(&mut h, &format!("m_{name}_menu"));
+        h.key_press(egui::Key::Escape);
+        h.run_steps(2);
+    }
+    key(&mut h, egui::Key::E, egui::Modifiers::ALT);
+    h.run_steps(2);
+    assert!(h.query_by_label("Undo control points 25 to 30").is_some(), "Undo names its step");
+    assert!(h.query_by_label("Restore deleted runs").is_some());
+    // Not available: the reason is the tooltip.
+    let copy = h.get_by_label("Copy selected runs");
+    assert!(copy.accesskit_node().is_disabled());
+    copy.hover();
+    // Past the tooltip's delay.
+    h.run_steps(40);
+    assert!(h.query_by_label_contains("Select runs in the log first").is_some(), "the tooltip says why");
+    shot(&mut h, "m_edit_menu_why");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    // Undone, Redo names it.
+    h.state_mut().undo();
+    h.run_steps(2);
+    key(&mut h, egui::Key::E, egui::Modifiers::ALT);
+    h.run_steps(2);
+    assert!(h.query_by_label("Redo control points 25 to 30").is_some(), "Redo names its step");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    // Fit > Fit spline fits; the Fit menu while it runs.
+    key(&mut h, egui::Key::I, egui::Modifiers::ALT);
+    h.run_steps(2);
+    key(&mut h, egui::Key::F, egui::Modifiers::NONE);
+    h.run_steps(2);
+    assert!(h.state().fitting(), "Fit > Fit spline started the fit");
+    key(&mut h, egui::Key::I, egui::Modifiers::ALT);
+    h.run_steps(2);
+    shot(&mut h, "m_fit_menu_fitting");
+    assert!(h.get_by_label("Fit spline").accesskit_node().is_disabled());
+    assert!(h.query_all_by_label("Cancel").all(|n| !n.accesskit_node().is_disabled()));
+    key(&mut h, egui::Key::C, egui::Modifiers::NONE);
+    finish(&mut h);
+    assert!(!h.state().fitting());
+}

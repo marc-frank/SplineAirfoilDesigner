@@ -625,7 +625,7 @@ impl App {
     }
 
     /// The filters changed: the chart is plotted anew.
-    fn filters_changed(&mut self) {
+    pub(crate) fn filters_changed(&mut self) {
         self.explorer.forget_points();
         self.refresh_comparison();
     }
@@ -946,6 +946,13 @@ impl App {
         self.store.set_string("explorer/hidden", &names.join(","));
     }
 
+    /// The pivot hides its rows that say the same for every run shown, or
+    /// not; kept between sessions.
+    pub fn set_only_differences(&mut self, on: bool) {
+        self.explorer.only_differences = on;
+        self.store.set_bool("explorer/only_differences", on);
+    }
+
     /// Draws the airfoils' profiles in the log, or not; kept between
     /// sessions.
     pub fn set_log_profiles(&mut self, on: bool) {
@@ -1032,7 +1039,7 @@ impl App {
     /// Copies the selected rows as text: the heads of the columns shown, in
     /// their order, then a line a run, tab separated, so they paste into a
     /// spreadsheet as cells. True when something was copied.
-    fn copy_selected_runs(&mut self, ctx: &egui::Context, table: &Table) -> bool {
+    pub(crate) fn copy_selected_runs(&mut self, ctx: &egui::Context, table: &Table) -> bool {
         let (pinned, rest) = self.explorer.shown_columns();
         let columns: Vec<usize> = pinned.into_iter().chain(rest).collect();
         let picked: Vec<String> = table
@@ -1751,8 +1758,7 @@ impl App {
         let mut only = self.explorer.only_differences;
         let tip = "Hide the rows that say the same for every run shown";
         if widgets::checkbox(&mut corner_ui, &p, &mut only, "Only differences").on_hover_text(tip).clicked() {
-            self.explorer.only_differences = only;
-            self.store.set_bool("explorer/only_differences", only);
+            self.set_only_differences(only);
         }
         // The rows' names, as heads: a click sorts, the funnel filters.
         let names_rect = Rect::from_min_max(body.min, egui::pos2(viewport.left(), bottom));

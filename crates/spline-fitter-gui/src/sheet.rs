@@ -536,7 +536,7 @@ impl App {
             [("Export CAD (STEP, IGES, DXF)...", "Ctrl+E"), ("Save spline (.spline.dat)...", ""), ("Save fitted airfoil (.dat)...", "")];
         let style = crate::app::menu_items_style(&p);
         egui::Popup::menu(&button).style(style).align(egui::RectAlign::BOTTOM_END).show(|ui| {
-            let m = crate::app::MenuLayout::of(ui, &entries, false);
+            let m = crate::app::MenuLayout::of(ui, &entries);
             if m.item(ui, &p, entries[0], has_fit, None) {
                 self.on_export_cad();
             }

@@ -317,6 +317,39 @@ pub fn differences(now: &Settings, then: &Settings) -> Vec<Difference> {
     found
 }
 
+/// A step of the settings in words, as Edit > Undo and Redo name it:
+/// "control points 25 to 30" for one field, "degree and control points"
+/// for two or three, "4 settings" for more; empty when nothing a fit uses
+/// changed.
+pub fn step_words(from: &Settings, to: &Settings) -> String {
+    let before = differences(to, from);
+    let after = differences(from, to);
+    let mut keys: Vec<&'static str> = after.iter().map(|d| d.key).collect();
+    for d in &before {
+        if !keys.contains(&d.key) {
+            keys.push(d.key);
+        }
+    }
+    let of = |list: &[Difference], key| list.iter().find(|d| d.key == key).cloned();
+    match keys[..] {
+        [] => String::new(),
+        [key] => match (of(&before, key), of(&after, key)) {
+            (Some(a), Some(b)) if a.used != b.used => format!("{} {} to {}", b.name, a.used, b.used),
+            (Some(d), _) | (_, Some(d)) => d.name,
+            _ => String::new(),
+        },
+        _ if keys.len() <= 3 => {
+            let names: Vec<String> = keys.iter().filter_map(|&k| of(&after, k).or_else(|| of(&before, k)).map(|d| d.name)).collect();
+            match &names[..] {
+                [a, b] => format!("{a} and {b}"),
+                [a, b, c] => format!("{a}, {b} and {c}"),
+                _ => names.join(", "),
+            }
+        }
+        _ => format!("{} settings", keys.len()),
+    }
+}
+
 /// "Same as run 9", "Differs from run 9 in degree and smoothing": up to
 /// three fields, then how many more.
 fn state_sentence(reference: &str, names: &[String]) -> String {
@@ -969,9 +1002,10 @@ Off: every junction has the Continuity set.";
 
     /// Stops the running fit (or the one about to start).
     pub fn on_cancel(&mut self) {
+        // The Fit area says "Cancelling..." until the job has stopped; its
+        // end is said in the status line.
         if let Some(r) = &self.running {
             r.cancel();
-            self.set_status("Cancelling... please wait");
         } else if self.preparing.take().is_some() {
             // Not started yet: nothing to wait for.
             self.set_status("Cancelled");
@@ -996,10 +1030,7 @@ Off: every junction has the Continuity set.";
             let mut mode = self.live_mode as usize;
             let tip = "How often the plots update while fitting.\nMinimal: only at the end. Moderate: once a second.\nDetailed: every iteration (slower).";
             if widgets::named_combo(ui, &p, "live_mode", "Live preview", &mut mode, &LiveMode::LABELS, row.control.width(), tip) {
-                self.live_mode = LiveMode::ALL[mode];
-                if let Some(live) = self.running.as_ref().map(|r| r.live()) {
-                    live.set_mode(self.live_mode);
-                }
+                self.set_live_mode(LiveMode::ALL[mode]);
             }
         });
         ui.add_space(size::CONTROL_GAP);

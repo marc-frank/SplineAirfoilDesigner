@@ -56,6 +56,15 @@ pub struct Deleted {
 }
 
 impl Deleted {
+    /// What restoring it brings back, as Edit > Restore names it: "3
+    /// deleted runs", or "deleted naca4415" for an airfoil without runs.
+    pub(crate) fn restored_words(&self) -> String {
+        match (self.runs.len(), self.airfoils.first()) {
+            (0, Some(a)) => format!("deleted {}", a.outline.display_name()),
+            (k, _) => format!("{k} deleted run{}", if k == 1 { "" } else { "s" }),
+        }
+    }
+
     pub(crate) fn is_empty(&self) -> bool {
         self.airfoils.is_empty() && self.runs.is_empty() && self.searches.is_empty()
     }
