@@ -88,6 +88,8 @@ pub struct App {
     pub comparing: crate::compare::Comparing,
     /// What the runs chart's sweep was drawn from ([`App::sweep_chart_key`]).
     pub sweep_key: Option<String>,
+    /// The probe the profile, the trace and the Points table share.
+    pub probe: crate::trace::Probe,
     /// The last fit failed: its error, and the profile's generation it
     /// left (another run shown, or a new fit, ends the failure).
     pub failed: Option<(String, u64)>,
@@ -233,6 +235,7 @@ impl App {
             worst_zoom: None,
             comparing: Default::default(),
             sweep_key: None,
+            probe: Default::default(),
             failed: None,
             loss: LossPlot::new(),
             comparison: ComparisonPlot::default(),
@@ -749,11 +752,15 @@ impl App {
         if self.fitting() && !self.popover_open(ctx) && !window_keys && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
             self.on_cancel();
         }
-        // Else it stops comparing (a pinned hairline is let go first, by
-        // the trace that has it), and the log gets the keys back.
-        let pinned = self.trace.pinned.is_some();
-        if !self.fitting() && self.comparing.any() && !typing && !pinned && !self.popover_open(ctx) && !window_keys && self.dialog.is_none() {
-            if ctx.input(|i| i.key_pressed(Key::Escape)) {
+        // Else it lets go of a pinned probe, and only then stops
+        // comparing (the log gets the keys back).
+        let pinned = self.probe.pin.is_some();
+        let popup = egui::Popup::is_any_open(ctx) || self.modal_open() || self.explorer.popup_open() || self.popover_open(ctx);
+        let free = !self.fitting() && !typing && !popup && !window_keys && self.dialog.is_none();
+        if free && ctx.input(|i| i.key_pressed(Key::Escape)) {
+            if pinned {
+                self.probe.pin = None;
+            } else if self.comparing.any() {
                 self.stop_comparing();
             }
         }

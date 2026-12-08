@@ -1009,8 +1009,12 @@ pub struct Drawn {
     /// The worst point's target, and its callout where shown.
     pub worst: Option<Pos2>,
     pub callout: Option<(Rect, String)>,
-    /// The trace's probe ring.
+    /// The probe's ring, and the data point under the pointer (on it or
+    /// the curve at its foot); whether the curve was clicked there, which
+    /// pins the probe.
     pub probe: Option<Pos2>,
+    pub probe_hover: Option<usize>,
+    pub probe_clicked: bool,
     /// Zoomed with the worst point out of view: the triangle at the plot
     /// area's edge that points to it.
     pub worst_away: Option<Rect>,
@@ -1091,8 +1095,9 @@ pub struct MainPlot {
     /// Counts every change of the data or the curves, so what is measured
     /// of them elsewhere (the trace) knows when to measure again.
     generation: u64,
-    /// Where the trace's hairline stands: ringed in ink.
+    /// Where the probe stands: ringed in ink, and once more when pinned.
     pub probe: Option<Vec2>,
+    pub probe_pinned: bool,
     /// The compared runs, drawn under the curve (layer 7); the key's
     /// line where not all are drawn ("3 of 5 selected runs drawn"); the
     /// one drawn in ink (its row under the pointer in the log).
@@ -1141,6 +1146,7 @@ impl Default for MainPlot {
             compared: Default::default(),
             compared_note: None,
             compared_ink: None,
+            probe_pinned: false,
             data_stamp: 0,
             drawn: Drawn::default(),
         }
@@ -1193,6 +1199,11 @@ impl MainPlot {
     /// Whether data points are shown.
     pub fn has_data(&self) -> bool {
         !self.data.is_empty()
+    }
+
+    /// How many data points there are.
+    pub fn data_len(&self) -> usize {
+        self.data.len()
     }
 
     /// Removes the curve, polygon, knots and overlays (not the data).
@@ -1599,9 +1610,14 @@ impl MainPlot {
         if !(facts.selected_points.is_empty() && facts.selected_controls.is_empty()) {
             drawn.layers.push("selection");
         }
-        // 14. The trace's probe: an ink ring where its hairline stands.
+        // 14. The probe: an ink ring where it stands; pinned, a wider thin
+        // one round it.
         if let Some(at) = self.probe.and_then(|q| c.screen(xy(&q))) {
             c.painter.circle_stroke(at, size::TIP_RING, ring);
+            if self.probe_pinned {
+                let thin = Line::Thin.width();
+                c.painter.circle_stroke(at, size::PROBE_PIN_RING / 2.0 - thin / 2.0, Stroke::new(thin, p.ink));
+            }
             drawn.probe = Some(at);
             drawn.layers.push("probe");
         }
@@ -1823,6 +1839,7 @@ impl MainPlot {
             response.clone().on_hover_text_at_pointer(WORST_AWAY);
         }
         if let Some(i) = near {
+            drawn.probe_hover = Some(i);
             let q = self.data[i];
             let decimals = facts.decimals;
             let fixed = |v: f64| {
@@ -1888,8 +1905,21 @@ impl MainPlot {
                 }
             }
         }
+        // The probe stands at the data point whose foot is nearest there,
+        // and a click pins it.
         if let Some((_, q)) = best {
-            painter.circle_stroke(q, size::TIP_RING, Stroke::new(Line::Medium.width(), p.ink));
+            let feet = self.ensure_feet().map(|f| f.foot.clone()).unwrap_or_default();
+            let on_screen = |v: &Vec2| transform.position_from_point(&PlotPoint::new(v.x, v.y));
+            let nearest = feet.iter().enumerate().min_by(|a, b| on_screen(a.1).distance(q).total_cmp(&on_screen(b.1).distance(q))).map(|(i, _)| i);
+            match nearest {
+                Some(i) => {
+                    drawn.probe_hover = Some(i);
+                    drawn.probe_clicked = response.clicked();
+                }
+                None => {
+                    painter.circle_stroke(q, size::TIP_RING, Stroke::new(Line::Medium.width(), p.ink));
+                }
+            }
         }
         None
     }

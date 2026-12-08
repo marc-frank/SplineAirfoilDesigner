@@ -168,8 +168,9 @@ view has no chip.
 
 **Drawing order** (back to front): chord, comb, deviation, tolerance,
 control polygon, data, compared runs, curve, knots, junctions, curvature
-points, worst point, selected points, the trace's probe (an ink ring where
-its hairline stands), the key; the hover over all. The curve covers the
+points, worst point, selected points, the probe (an ink ring at the
+curve point of its data point, pinned with a 13-point thin ink ring round
+it), the key; the hover over all. The curve covers the
 data it fits, so a point beside the curve is a deviation worth seeing.
 
 **Compared runs** (`compare.rs`): the selected rows other than the shown
@@ -194,7 +195,7 @@ compared with run 9410 and run 9411" (past three "compared with 3 of 7
 selected runs", narrow ", 2 compared"; its tooltip names those drawn and
 the selected runs of other airfoils), with a Stop comparing x icon before
 Export ("Stop comparing (Esc)"), which selects the shown run alone. Esc:
-a popup closes, else the fit is cancelled, else a pinned hairline is let
+a popup closes, else the fit is cancelled, else a pinned probe is let
 go, else comparing stops. With several runs selected the report column
 keeps the shown run's report under a Reading pencil line: "3 runs
 selected. This is the report of run 9412, the one on the sheet; run 9410
@@ -279,14 +280,23 @@ narrower than its gutters (a narrow page in the browser) is not drawn.
   centred under their stretch: a click zooms to it, the one in view in
   ink; "Whole outline" at the right end while zoomed. An outline that is
   not two-sided keeps its ticks and drops the names.
-- **The pointer**: an ink hairline through both channels at the nearest
-  data point with its readout ("x 0.300, upper side: deviation +3.10e-07;
-  κ 0.68", ".2e" as every readout) on a sheet halo; the profile rings the
-  same point. A click pins it: the hairline, its readout and the ring
-  stay on the pinned point however the pointer moves, until the next
-  click, or Esc while the trace has the keys and no popup is open (a
-  popup's Esc is its own). A trace no longer drawn (hidden, in another
-  tab) lets go. The wheel zooms the stations
+- **The probe** (`trace::Probe`, app state): one place along the outline
+  that the profile, the trace and the Points table show together. It
+  stands at a data point: the one under the pointer in the trace (the
+  nearest station), on the profile (a data point within 6, or the curve
+  within 12 at the data point whose foot is nearest) or in the Points
+  table's data (its row). The trace draws an ink hairline through both
+  channels there with its readout ("x 0.300, upper side: deviation
+  +3.10e-07; κ 0.68", ".2e" as every readout) on a sheet halo; the
+  profile rings the point's foot on the curve; its row in the Points
+  table has the hover fill. A click on the curve or in the trace pins it
+  until the next click or Esc (no popup open; a popup's Esc is its own):
+  the profile adds a 13-point thin ink ring, the trace a 6 x 4 ink
+  triangle on the station axis pointing down to the hairline and a
+  pencil hairline where the pointer is, and the Points table brings the
+  row into view. A pin keeps its station and stands at the data point
+  nearest it in whichever run is shown, so a place is compared from run
+  to run; it stays when the trace is not drawn. The wheel zooms the stations
   about the pointer with the zooming glide, a drag pans, a double-click
   returns to the whole outline; the profile stays. The context menu's
   "Show this place on the profile" zooms the profile to a tenth of the

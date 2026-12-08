@@ -1128,8 +1128,12 @@ Python results), and differs on purpose where the behaviour was a defect:
   the curvature points and, before a fit or on request, each data
   point's own curvature. Its curvature values are the comb's teeth,
   sign included. The side names under it zoom to the upper side,
-  the nose or the lower side; the pointer reads out the point under it
-  and rings it on the profile. While a fit runs it shows each step (in
+  the nose or the lower side; the pointer reads out the point under it.
+  The probe (new) is one place shared by the profile, the trace and the
+  Points table: the pointer on the profile's curve or on a Points row
+  moves the trace's hairline as the trace moves the profile's ring and
+  the row's fill, a click pins it until the next click or Esc, and a pin
+  stays at its station from run to run. While a fit runs it shows each step (in
   pencil: alert marks a miss only once the run has ended). The
   curvature channel's title chooses the quantity, the comb's. View
   > Trace turns its channels on and off; where the window has no room it

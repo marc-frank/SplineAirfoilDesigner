@@ -585,6 +585,10 @@ pub mod size {
     pub const COMPARED_LINE: f32 = 1.25;
     pub const COMPARED_LABEL_OUT: f32 = 6.0;
     pub const COMPARED_LABEL_STACK: f32 = 13.0;
+    /// A pinned probe: a ring this big round the profile's probe ring,
+    /// and a triangle this wide and tall on the trace's station axis.
+    pub const PROBE_PIN_RING: f32 = 13.0;
+    pub const PROBE_TRIANGLE: [f32; 2] = [6.0, 4.0];
     /// The sweep plan: a planned fit's ring, a left-out combination's
     /// cross, the baseline this far above the plot's bottom, the best
     /// fit's ink ring and its label this far to its right.

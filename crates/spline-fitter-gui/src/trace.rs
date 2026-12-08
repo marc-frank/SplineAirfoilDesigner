@@ -188,9 +188,13 @@ pub struct Drawn {
     pub whole: Option<Rect>,
     /// The one-line messages in the channels.
     pub messages: Vec<String>,
-    /// The hairline's x and its readout.
+    /// The hairline's x and its readout; a pinned probe's triangle on
+    /// the station axis; the pencil hairline under the pointer while the
+    /// probe is pinned elsewhere.
     pub hairline: Option<f32>,
     pub readout: Option<String>,
+    pub pin: Option<Rect>,
+    pub pointer_line: Option<f32>,
     /// The stretch of the outline in view, 0 to 1.
     pub view: (f64, f64),
     /// The profile's generation the stems are of, and the curvature
@@ -534,6 +538,52 @@ struct Glide {
     start: Instant,
 }
 
+/// The probe: the one place along the outline that the profile, the
+/// trace and the Points table show together. It stands at a data point:
+/// the one under the pointer in any of the three, or the one pinned there
+/// by a click (until the next click or Esc). A pin keeps its station, the
+/// place along the outline (0 to 1) as the trace measures it, and stands
+/// at the data point nearest to it in whichever run is shown, so a place
+/// can be compared from run to run.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Probe {
+    /// The pinned data point and its station (none until the trace has
+    /// measured it).
+    pub pin: Option<(usize, Option<f64>)>,
+    /// The data point under the pointer on the last frame.
+    pub hover: Option<usize>,
+    /// The same on this frame so far.
+    hovering: Option<usize>,
+}
+
+impl Probe {
+    /// The data point it shows: the pinned one, else the one under the
+    /// pointer (this frame's where it is known yet).
+    pub fn shown(&self) -> Option<usize> {
+        self.pin.map(|p| p.0).or(self.hovering).or(self.hover)
+    }
+
+    pub fn pinned(&self) -> Option<usize> {
+        self.pin.map(|p| p.0)
+    }
+
+    /// The pointer is over data point `i` (in the profile, the trace or
+    /// the Points table).
+    pub fn hovered(&mut self, i: usize) {
+        self.hovering = Some(i);
+    }
+
+    /// The frame is drawn: what was under the pointer is the hover.
+    pub fn settle(&mut self) {
+        self.hover = self.hovering.take();
+    }
+
+    /// A click: lets go of a pin, else pins the probe at `at`.
+    pub fn click(&mut self, at: Option<(usize, Option<f64>)>) {
+        self.pin = if self.pin.is_some() { None } else { at };
+    }
+}
+
 /// The trace's state.
 pub struct Trace {
     /// The channels chosen in View > Trace, and the one chosen last (the
@@ -546,8 +596,6 @@ pub struct Trace {
     /// The stretch of the outline in view, 0 to 1.
     view: (f64, f64),
     glide: Option<Glide>,
-    /// The data point the hairline is pinned to.
-    pub pinned: Option<usize>,
     /// Where the context menu was opened: its station.
     menu_at: Option<f64>,
     measured: Option<Measured>,
@@ -569,7 +617,6 @@ impl Default for Trace {
             data_curvature: false,
             view: (0.0, 1.0),
             glide: None,
-            pinned: None,
             menu_at: None,
             measured: None,
             sampled: None,
@@ -702,12 +749,22 @@ impl Trace {
         order.get(k).copied()
     }
 
-    /// The trace is not drawn (hidden, in another tab, or no room): the
-    /// hairline lets go, the profile's ring goes.
-    pub fn hide(&mut self, plot: &mut MainPlot) {
+    /// The trace is not drawn (hidden, in another tab, or no room). A
+    /// pinned probe stays: the profile and the Points table still show it.
+    pub fn hide(&mut self) {
         self.drawn = Drawn::default();
-        self.pinned = None;
-        plot.probe = None;
+    }
+
+    /// Data point `i`'s station, where the trace has measured the curve
+    /// on the profile now.
+    pub fn station_of(&self, i: usize, plot: &MainPlot) -> Option<f64> {
+        self.measured.as_ref().filter(|m| m.key.0 == plot.generation()).and_then(|m| m.station.get(i).copied())
+    }
+
+    /// The data point nearest to `station`, of the measured curve.
+    fn nearest(&self, station: f64) -> Option<usize> {
+        let m = self.measured.as_ref()?;
+        m.order.iter().copied().min_by(|a, b| (m.station[*a] - station).abs().total_cmp(&(m.station[*b] - station).abs()))
     }
 
     /// Draws the trace in `rect` with `channels`, reading the profile's
@@ -715,14 +772,25 @@ impl Trace {
     /// rings the point the hairline stands at. Whether "Show this place on
     /// the profile" was chosen (the profile then shows it).
     #[allow(clippy::too_many_arguments)]
-    pub fn show(&mut self, ui: &mut Ui, p: &Palette, rect: Rect, channels: &[(Channel, f32)], plot: &mut MainPlot, facts: &TraceFacts, motion_ms: u64) -> bool {
+    #[allow(clippy::too_many_arguments)]
+    pub fn show(
+        &mut self,
+        ui: &mut Ui,
+        p: &Palette,
+        rect: Rect,
+        channels: &[(Channel, f32)],
+        plot: &mut MainPlot,
+        probe: &mut Probe,
+        facts: &TraceFacts,
+        motion_ms: u64,
+    ) -> bool {
         // The plot areas share the profile's gutters; a trace narrower
         // than them (a narrow page in the browser) is not drawn.
         let [left, right, _, _] = size::PROFILE_GUTTER;
         let (x0, x1) = (rect.left() + left, rect.right() - right);
         if !plot.has_data() || channels.is_empty() || x1 - x0 < 1.0 {
             ui.painter_at(rect).rect_filled(rect, 0.0, p.sheet);
-            self.hide(plot);
+            self.hide();
             return false;
         }
         let id = egui::Id::unique("trace");
@@ -739,11 +807,16 @@ impl Trace {
         if self.measured.as_ref().is_none_or(|m| m.key != key) || shape_due {
             let (fresh, shaped) = Measured::of(plot, key, self.measured.take(), fitting);
             self.shapes += usize::from(shaped);
-            if self.pinned.is_some_and(|i| i >= fresh.station.len()) {
-                self.pinned = None;
-            }
             self.measured = Some(fresh);
         }
+        // A pin stands at the data point nearest its station in the curve
+        // shown; one pinned before its station was measured takes its
+        // point's.
+        probe.pin = match probe.pin {
+            Some((_, Some(station))) => self.nearest(station).map(|i| (i, Some(station))),
+            Some((i, None)) => self.measured.as_ref().and_then(|m| m.station.get(i)).map(|s| (i, Some(*s))),
+            None => None,
+        };
         if self.measured.as_ref().is_some_and(|m| m.shape != m.key) {
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(LIVE_SHAPE_MS as u64));
         }
@@ -796,9 +869,13 @@ impl Trace {
             measured.order.iter().copied().min_by(|a, b| (measured.station[*a] - s).abs().total_cmp(&(measured.station[*b] - s).abs()))
         };
         let hovered = response.hover_pos().filter(|q| body.contains(*q)).and_then(|q| nearest(q.x));
+        if let Some(i) = hovered {
+            probe.hovered(i);
+        }
+        let at_station = |i: usize| (i, measured.station.get(i).copied());
         if response.clicked() {
             response.request_focus();
-            self.pinned = if self.pinned.is_some() { None } else { hovered };
+            probe.click(hovered.map(at_station));
         }
         if response.secondary_clicked() {
             self.menu_at = response.interact_pointer_pos().map(|q| station_at(q.x));
@@ -817,30 +894,35 @@ impl Trace {
         // pinned it leaves the trace, as from any widget.
         let mut preset = None;
         if response.has_focus() {
-            let escape = self.pinned.is_some() && !facts.popup_open;
+            let escape = probe.pin.is_some() && !facts.popup_open;
             let arrows = egui::EventFilter { horizontal_arrows: true, vertical_arrows: false, escape, ..Default::default() };
             ui.ctx().memory_mut(|m| m.set_focus_lock_filter(id, arrows));
             let key = |k: egui::Key| ui.ctx().input_mut(|i| i.consume_key(egui::Modifiers::NONE, k));
-            let from = self.pinned.or(hovered);
+            let from = probe.pinned().or(hovered);
+            let mut step = None;
             if key(egui::Key::ArrowLeft) {
-                self.pinned = self.neighbour(from, -1);
+                step = Some(self.neighbour(from, -1));
             }
             if key(egui::Key::ArrowRight) {
-                self.pinned = self.neighbour(from, 1);
+                step = Some(self.neighbour(from, 1));
             }
             if key(egui::Key::Home) {
-                self.pinned = self.neighbour(None, 1);
+                step = Some(self.neighbour(None, 1));
             }
             if key(egui::Key::End) {
-                self.pinned = self.neighbour(None, -1);
+                step = Some(self.neighbour(None, -1));
+            }
+            if let Some(to) = step {
+                let measured = self.measured.as_ref().expect("measured above");
+                probe.pin = to.map(|i| (i, measured.station.get(i).copied()));
             }
             for (k, digit) in [egui::Key::Num0, egui::Key::Num1, egui::Key::Num2, egui::Key::Num3].into_iter().enumerate() {
                 if key(digit) {
                     preset = Some(k);
                 }
             }
-            if self.pinned.is_some() && !facts.popup_open && key(egui::Key::Escape) {
-                self.pinned = None;
+            if probe.pin.is_some() && !facts.popup_open && key(egui::Key::Escape) {
+                probe.pin = None;
             }
             // The trace with the keys: as the profile, a 2-point ink line
             // along its top edge.
@@ -865,8 +947,8 @@ impl Trace {
         }
         let line = self.sampled.as_ref().map(|s| s.line.as_slice()).unwrap_or_default();
         // A pinned hairline stays where it is pinned; else it follows the
-        // pointer.
-        let shown = self.pinned.or(hovered);
+        // pointer (here, or on the profile or the Points table).
+        let shown = probe.shown();
         let cancelled = facts.state == State::Cancelled;
         let failed = facts.state == State::Failed;
         let provisional = fitting || cancelled;
@@ -954,13 +1036,27 @@ impl Trace {
         if let Some(k) = self.paint_axis(ui, &painter, p, axis, (x0, x1), to_x, &mut drawn) {
             preset = Some(k);
         }
-        // The hairline and its readout.
-        plot.probe = None;
-        if let Some(i) = shown.filter(|i| (lo..=hi).contains(&measured.station[*i])) {
+        // The hairline and its readout; pinned, a triangle on the station
+        // axis points down to it, and the pointer's place elsewhere is a
+        // pencil hairline.
+        let (top, bottom) = (drawn.channels[0].2.top(), drawn.channels[drawn.channels.len() - 1].2.bottom());
+        let in_view = |i: &usize| measured.station.get(*i).is_some_and(|s| (lo..=hi).contains(s));
+        if let Some(i) = hovered.filter(|i| probe.pinned().is_some_and(|pin| pin != *i)).filter(in_view) {
             let x = to_x(measured.station[i]).round() + 0.5;
-            let (top, bottom) = (drawn.channels[0].2.top(), drawn.channels[drawn.channels.len() - 1].2.bottom());
+            painter.vline(x, top..=bottom, Stroke::new(Line::Thin.width(), p.pencil));
+            drawn.pointer_line = Some(x);
+        }
+        if let Some(i) = shown.filter(in_view) {
+            let x = to_x(measured.station[i]).round() + 0.5;
             painter.vline(x, top..=bottom, Stroke::new(Line::Thin.width(), p.ink));
             drawn.hairline = Some(x);
+            if probe.pinned() == Some(i) {
+                let [w, h] = size::PROBE_TRIANGLE;
+                let tip = Pos2::new(x, axis.top());
+                let triangle = vec![tip, Pos2::new(x - w / 2.0, tip.y - h), Pos2::new(x + w / 2.0, tip.y - h)];
+                painter.add(egui::Shape::convex_polygon(triangle, p.ink, Stroke::NONE));
+                drawn.pin = Some(Rect::from_min_max(Pos2::new(x - w / 2.0, tip.y - h), Pos2::new(x + w / 2.0, tip.y)));
+            }
             let side = match (measured.axis.leading, measured.axis.stretches) {
                 (Some(le), Some(_)) if measured.station[i] < le => ", upper side",
                 (Some(le), Some(_)) if measured.station[i] > le => ", lower side",
@@ -995,7 +1091,6 @@ impl Trace {
             painter.rect_filled(tag, 0.0, p.sheet);
             painter.galley(tag.min + pad, galley, p.ink);
             drawn.readout = Some(text);
-            plot.probe = Some(plot.point_of(i));
         }
         if let Some(k) = preset {
             self.preset(k, motion_ms);

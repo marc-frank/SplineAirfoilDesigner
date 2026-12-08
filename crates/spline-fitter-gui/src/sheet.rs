@@ -176,8 +176,23 @@ impl App {
             } else {
                 body
             };
+            // The probe: a pin on a data point the shown airfoil does not
+            // have goes; what was under the pointer this frame is the hover
+            // of the next (drawn again at once when it changed), and a new
+            // pin brings its row into view in the Points table.
+            if self.probe.pinned().is_some_and(|i| i >= self.main_plot.data_len()) {
+                self.probe.pin = None;
+            }
+            let (pinned, hover) = (self.probe.pinned(), self.probe.hover);
             self.sheet(ui, sheet, window, &mut regions);
             self.regions = regions;
+            self.probe.settle();
+            if self.probe.hover != hover || self.probe.pinned() != pinned {
+                ui.ctx().request_repaint();
+            }
+            if let Some(i) = self.probe.pinned().filter(|i| Some(*i) != pinned && self.point_kind == 0) {
+                self.explorer.points_scroll_to = Some(i);
+            }
         });
     }
 
@@ -289,7 +304,7 @@ impl App {
         }
         // Folded, the title row's tabs choose what the sheet shows.
         if column.is_none() && matches!(self.sheet_tab, TAB_REPORT | TAB_POINTS) {
-            self.trace.hide(&mut self.main_plot);
+            self.trace.hide();
             self.report_tab_content(ui, below);
             return;
         }
@@ -315,7 +330,7 @@ impl App {
         // legend strip.
         if self.airfoil.is_none() && !self.main_plot.has_data() {
             regions.profile = below;
-            self.trace.hide(&mut self.main_plot);
+            self.trace.hide();
             self.invitation(ui, below);
             return;
         }
@@ -340,8 +355,21 @@ impl App {
             }
             let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(profile).layout(Layout::top_down(Align::Min)));
             inside.set_clip_rect(profile.intersect(ui.clip_rect()));
+            // The probe's ring, where the probe stands.
+            let at = self.probe.shown().filter(|i| *i < self.main_plot.data_len());
+            self.main_plot.probe = at.map(|i| self.main_plot.point_of(i));
+            self.main_plot.probe_pinned = at.is_some() && at == self.probe.pinned();
             if let Some(i) = self.main_plot.show(&mut inside, &p, self.zoom_ms, &facts) {
                 self.pick_point(i, column.is_some());
+            }
+            // The pointer on a data point or the curve moves the probe; a
+            // click on the curve pins it there, or lets go of a pin.
+            if let Some(i) = self.main_plot.drawn.probe_hover {
+                self.probe.hovered(i);
+            }
+            if self.main_plot.drawn.probe_clicked {
+                let at = self.main_plot.drawn.probe_hover.map(|i| (i, self.trace.station_of(i, &self.main_plot)));
+                self.probe.click(at);
             }
             // A compared run's line under the pointer: its row in the log
             // has the hover fill; a click shows it.
@@ -358,7 +386,7 @@ impl App {
             regions.trace = Some(trace);
             self.show_trace(ui, trace, &channels, facts);
         } else {
-            self.trace.hide(&mut self.main_plot);
+            self.trace.hide();
         }
     }
 
@@ -407,7 +435,7 @@ impl App {
         facts.popup_open = egui::Popup::is_any_open(ui.ctx()) || self.modal_open() || self.explorer.popup_open();
         let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(Layout::top_down(Align::Min)));
         inside.set_clip_rect(rect.intersect(ui.clip_rect()));
-        let shown = self.trace.show(&mut inside, &p, rect, channels, &mut self.main_plot, &facts, self.zoom_ms);
+        let shown = self.trace.show(&mut inside, &p, rect, channels, &mut self.main_plot, &mut self.probe, &facts, self.zoom_ms);
         ui.painter().hline(rect.x_range(), rect.top() + 0.5, egui::Stroke::new(1.0, p.rule));
         shown
     }

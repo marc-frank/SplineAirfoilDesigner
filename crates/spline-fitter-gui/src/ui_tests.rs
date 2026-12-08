@@ -5803,7 +5803,7 @@ fn the_trace_draws_a_fit() {
     click_at(&mut h, title.left() + 44.0 + 30.0, title.center().y);
     h.run_steps(2);
     let item = rects_of(&h, crate::overlays::QUANTITIES[1]).into_iter().next().expect("the quantities' menu");
-    assert!(h.state().trace.pinned.is_none(), "the click opens the menu, it pins nothing");
+    assert!(h.state().probe.pinned().is_none(), "the click opens the menu, it pins nothing");
     shot(&mut h, "t_quantity_menu");
     click_at(&mut h, item.center().x, item.center().y);
     h.run_steps(3);
@@ -5844,14 +5844,14 @@ fn the_trace_follows_the_pointer() {
     // pointer still over the trace, and the hairline, its readout and the
     // profile's ring go with it, not with the pointer.
     click_at(&mut h, at.x, at.y);
-    let pinned = h.state().trace.pinned.expect("pinned");
+    let pinned = h.state().probe.pinned().expect("pinned");
     let x = h.state().trace.drawn.hairline.unwrap();
     for _ in 0..3 {
         key(&mut h, egui::Key::ArrowRight, egui::Modifiers::NONE);
     }
     h.run_steps(1);
     let d = h.state().trace.drawn.clone();
-    let stepped = h.state().trace.pinned.unwrap();
+    let stepped = h.state().probe.pinned().unwrap();
     assert_ne!(stepped, pinned);
     assert!(d.hairline.is_some_and(|q| q > x), "{x} -> {:?}", d.hairline);
     assert_ne!(d.readout.as_deref(), Some(readout.as_str()), "the readout is the pinned point's");
@@ -5865,7 +5865,7 @@ fn the_trace_follows_the_pointer() {
     h.run_steps(2);
     assert!(h.state().trace.drawn.hairline.is_some(), "pinned");
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
-    assert!(h.state().trace.pinned.is_none() && h.state().trace.drawn.hairline.is_none(), "Esc lets go");
+    assert!(h.state().probe.pinned().is_none() && h.state().trace.drawn.hairline.is_none(), "Esc lets go");
     // The side names are the presets.
     let nose = d.names[1].0;
     click_at(&mut h, nose.center().x, nose.center().y);
@@ -5895,7 +5895,7 @@ fn the_trace_follows_the_pointer() {
     // Home and Right pin the first data point and the next.
     key(&mut h, egui::Key::Home, egui::Modifiers::NONE);
     key(&mut h, egui::Key::ArrowRight, egui::Modifiers::NONE);
-    assert!(h.state().trace.pinned.is_some());
+    assert!(h.state().probe.pinned().is_some());
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
     // The wheel zooms about the pointer; a drag pans; a double-click
     // returns to the whole outline.
@@ -5932,15 +5932,15 @@ fn the_trace_follows_the_pointer() {
     assert!(!h.state().main_plot.view.follow && shown.width() < 0.15 * before.width(), "{before:?} -> {shown:?}");
 }
 
-/// Esc lets go of a pinned hairline only while the trace has the keys and
-/// nothing else is open: a column's drop-down in the log closes first, and
-/// the pin stays. A pin goes with the trace when it is no longer drawn.
+/// Esc lets go of a pinned probe only while nothing else is open: a
+/// column's drop-down in the log closes first, and the pin stays. A pin
+/// stays when the trace is no longer drawn: the profile still rings it.
 #[test]
 fn the_trace_leaves_esc_to_a_popup() {
     let mut h = traced(1500.0, 950.0, false, 61);
     let (_, _, area) = h.state().trace.drawn.channels[0];
     click_at(&mut h, area.left() + 0.3 * area.width(), area.center().y);
-    assert!(h.state().trace.pinned.is_some());
+    assert!(h.state().probe.pinned().is_some());
     let log = h.state().regions.log.unwrap();
     h.state_mut().open_column_popup(5, egui::Rect::from_min_size(log.min + egui::vec2(200.0, 40.0), egui::vec2(116.0, 25.0)));
     h.run_steps(3);
@@ -5948,12 +5948,15 @@ fn the_trace_leaves_esc_to_a_popup() {
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
     h.run_steps(1);
     assert!(!h.state().explorer.popup_open(), "Esc closes the drop-down");
-    assert!(h.state().trace.pinned.is_some(), "and leaves the pin");
-    // Hidden in View > Trace, the trace lets go.
+    assert!(h.state().probe.pinned().is_some(), "and leaves the pin");
+    // Hidden in View > Trace, the trace is gone and the pin stays.
     h.state_mut().trace.set(crate::trace::Channel::Deviation, false);
     h.state_mut().trace.set(crate::trace::Channel::Curvature, false);
     h.run_steps(2);
-    assert!(h.state().trace.pinned.is_none() && h.state().main_plot.drawn.probe.is_none());
+    assert!(h.state().trace.drawn.id.is_none(), "the trace is not drawn");
+    assert!(h.state().probe.pinned().is_some() && h.state().main_plot.drawn.probe.is_some(), "the profile rings the pinned probe");
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    assert!(h.state().probe.pinned().is_none() && h.state().main_plot.drawn.probe.is_none(), "Esc lets go");
 }
 
 /// The browser has no least window: on a page narrower than the settings
@@ -6175,7 +6178,7 @@ fn a_trace_that_does_not_fit_is_a_tab() {
     let id = h.state().trace.drawn.id.unwrap();
     assert!(h.ctx.memory(|m| m.has_focus(id)), "F6 in the Trace tab");
     key(&mut h, egui::Key::End, egui::Modifiers::NONE);
-    assert!(h.state().trace.pinned.is_some(), "its keys work");
+    assert!(h.state().probe.pinned().is_some(), "its keys work");
     // "Show this place on the profile" turns the sheet to the profile.
     let (_, _, area) = d.channels[0];
     let at = area.center();
@@ -6189,7 +6192,8 @@ fn a_trace_that_does_not_fit_is_a_tab() {
     h.run_steps(3);
     assert_eq!(h.state().sheet_tab, crate::sheet::TAB_PROFILE, "the profile shows the place");
     assert!(!h.state().main_plot.view.follow);
-    assert!(h.state().trace.pinned.is_none(), "the trace, not drawn, lets go");
+    assert!(h.state().probe.pinned().is_some(), "the pin stays where the trace is not drawn");
+    assert!(h.state().main_plot.drawn.probe.is_some(), "and the profile rings it");
     h.state_mut().set_sheet_tab(crate::sheet::TAB_TRACE);
     h.run_steps(2);
     // The log hidden: a sheet of 458, the trace under the profile.
@@ -8039,4 +8043,86 @@ fn the_chart_shows_the_sweep_plan() {
         crate::runs::XAxis::Column(c) => c,
         crate::runs::XAxis::Sorted => unreachable!("the default chart is along a column"),
     }].name);
+}
+
+/// Phase 9: the probe is one place shared by the profile, the trace and
+/// the Points table. The pointer on the profile's curve moves the trace's
+/// hairline and gives the point's row in the Points table the hover fill;
+/// the pointer on a row moves both. A click on the curve pins it (an ink
+/// ring round the ring, a triangle on the trace's station axis, the row
+/// brought into view) until the next click or Esc, and a pinned probe
+/// stays at its station while another run is shown.
+#[test]
+fn the_probe_is_linked_across_the_profile_the_trace_and_the_points() {
+    let mut h = traced(1500.0, 950.0, false, 61);
+    h.state_mut().set_motion(0, 0);
+    h.state_mut().set_report_tab(1);
+    h.state_mut().set_point_kind(0);
+    h.run_steps(3);
+    // The pointer on the curve, a third along its first section.
+    let curve = h.state().main_plot.drawn.curve[0].clone();
+    let at = curve[curve.len() / 3];
+    h.input_mut().events.push(egui::Event::PointerMoved(at + egui::vec2(0.0, 2.0)));
+    h.run_steps(3);
+    let i = h.state().probe.hover.expect("the curve under the pointer moves the probe");
+    assert_eq!(h.state().main_plot.drawn.probe_hover, Some(i));
+    assert!(h.state().main_plot.drawn.probe.is_some(), "the profile rings it");
+    assert!(h.state().trace.drawn.hairline.is_some(), "the trace's hairline stands there");
+    assert!(h.state().trace.drawn.readout.is_some());
+    assert_eq!(h.state().explorer.points_probe, Some(i), "its row has the hover fill");
+    shot(&mut h, "p9_probe_hover_1500");
+    // The pointer on a row of the Points table moves both.
+    let table = h.state_mut().point_table(1);
+    let rows = &table.tables[0].1;
+    let row = (0..rows.len()).find(|&k| k != i && !rects_of(&h, &rows[k].join(" ")).is_empty()).expect("a row in view");
+    let cell = rects_of(&h, &rows[row].join(" "))[0];
+    h.input_mut().events.push(egui::Event::PointerMoved(cell.center()));
+    h.run_steps(3);
+    assert_eq!(h.state().probe.hover, Some(row), "the row under the pointer");
+    let ring = h.state().main_plot.drawn.probe.expect("the profile rings the row's point");
+    let off = h.state().main_plot.drawn.data[row].distance(ring);
+    assert!(off < 6.0, "the ring is at the row's point, {off} away");
+    let hairline = h.state().trace.drawn.hairline.expect("the trace's hairline at the row's point");
+    // A click on the curve pins it; the pointer leaving, it stays.
+    h.input_mut().events.push(egui::Event::PointerMoved(at + egui::vec2(0.0, 2.0)));
+    h.run_steps(2);
+    click_at(&mut h, at.x, at.y + 2.0);
+    h.run_steps(2);
+    let pinned = h.state().probe.pinned().expect("a click on the curve pins the probe");
+    assert_eq!(pinned, i);
+    h.input_mut().events.push(egui::Event::PointerMoved(egui::pos2(5.0, 500.0)));
+    h.run_steps(3);
+    assert_eq!(h.state().probe.pinned(), Some(i), "it stays as the pointer leaves");
+    assert!(h.state().main_plot.probe_pinned && h.state().main_plot.drawn.probe.is_some(), "the profile rings it twice");
+    assert!(h.state().trace.drawn.pin.is_some(), "a triangle on the station axis");
+    assert_ne!(h.state().trace.drawn.hairline, Some(hairline));
+    assert_eq!(h.state().explorer.points_probe, Some(i));
+    for (name, w, ht, dark) in [("1500", 1500.0, 950.0, false), ("1500_dark", 1500.0, 950.0, true), ("1366", 1366.0, 768.0, false)] {
+        h.set_size(egui::vec2(w, ht));
+        let mode = if dark { crate::theme::ThemeMode::Dark } else { crate::theme::ThemeMode::Light };
+        h.state_mut().set_theme(Some(mode), Some(0));
+        h.run_steps(3);
+        shot(&mut h, &format!("p9_probe_pinned_{name}"));
+    }
+    h.set_size(egui::vec2(1500.0, 950.0));
+    h.state_mut().set_theme(Some(crate::theme::ThemeMode::Light), Some(0));
+    h.run_steps(2);
+    // Another run shown: the pin stays at its station, on the same point
+    // of the same airfoil.
+    let station = h.state().probe.pin.and_then(|p| p.1).expect("its station, once the trace measured it");
+    let search = h.state().projects.searches()[0].number;
+    h.state_mut().toggle_search(search, true);
+    let shown = h.state().projects.shown_run;
+    let other = h.state().projects.runs().iter().map(|r| r.number).find(|n| Some(*n) != shown).expect("another run");
+    h.state_mut().select_run(Row::Run(other));
+    h.run_steps(4);
+    assert_eq!(h.state().projects.shown_run, Some(other));
+    assert_eq!(h.state().probe.pin, Some((i, Some(station))), "the pin stays at its station");
+    assert!(h.state().trace.drawn.hairline.is_some() && h.state().main_plot.drawn.probe.is_some());
+    shot(&mut h, "p9_probe_other_run_1500");
+    // Esc lets go.
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    h.run_steps(2);
+    assert!(h.state().probe.pinned().is_none());
+    assert!(h.state().main_plot.drawn.probe.is_none() && h.state().trace.drawn.hairline.is_none());
 }

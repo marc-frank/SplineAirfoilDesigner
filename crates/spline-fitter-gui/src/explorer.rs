@@ -346,6 +346,8 @@ pub struct ExplorerState {
     pub table_rect: egui::Rect,
     /// Where the table of the report's Points tab was on the last frame.
     pub points_rect: egui::Rect,
+    /// The Points table's line drawn with the probe's hover fill.
+    pub points_probe: Option<usize>,
     /// How far the runs were scrolled on the last frame, in points: rows
     /// down, or (pivoted) columns sideways.
     pub scrolled: f32,
@@ -420,6 +422,7 @@ impl Default for ExplorerState {
             popup: None,
             table_rect: egui::Rect::NOTHING,
             points_rect: egui::Rect::NOTHING,
+            points_probe: None,
             scrolled: 0.0,
             scrolled_across: 0.0,
             names: egui::Vec2::ZERO,
@@ -537,8 +540,12 @@ pub(crate) struct Info {
 /// run table. A click selects a cell and a Shift-click all the cells from
 /// the selection's first to that one (in the selection grey); a click
 /// beside the columns takes the whole row. True when it was clicked.
-fn point_grid(ui: &mut Ui, p: &Palette, table: &PointTable, selection: &mut Option<PointSelection>, scroll_to: Option<usize>) -> bool {
+/// The Points table's grid: a cell or row clicked selects; `probe` is
+/// the line the probe stands at (the hover fill). Whether it was clicked,
+/// and the line under the pointer.
+fn point_grid(ui: &mut Ui, p: &Palette, table: &PointTable, selection: &mut Option<PointSelection>, scroll_to: Option<usize>, probe: Option<usize>) -> (bool, Option<usize>) {
     let mut clicked = false;
+    let mut hovered = None;
     // The lines under the heads: a title, or a point.
     enum Line<'a> {
         Title(&'a str),
@@ -595,6 +602,9 @@ fn point_grid(ui: &mut Ui, p: &Palette, table: &PointTable, selection: &mut Opti
                 }
             };
             if response.hovered() {
+                hovered = Some(index);
+            }
+            if response.hovered() || probe == Some(index) {
                 ui.painter().rect_filled(rect, 0.0, p.hover);
             }
             // The column under the pointer; beside them all, the whole row.
@@ -625,7 +635,7 @@ fn point_grid(ui: &mut Ui, p: &Palette, table: &PointTable, selection: &mut Opti
             response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, row.join(" ")));
         }
     });
-    clicked
+    (clicked, hovered)
 }
 
 impl App {
@@ -1258,7 +1268,14 @@ impl App {
             let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(rect.shrink(1.0)));
             inside.set_clip_rect(rect.shrink(1.0));
             let scroll_to = self.explorer.points_scroll_to.take();
-            let clicked = point_grid(&mut inside, &p, &table, &mut self.explorer.point_selection, scroll_to);
+            // The data's rows are the probe's points, a line each.
+            let data = self.point_kind == 0;
+            let probe = self.probe.shown().filter(|_| data);
+            self.explorer.points_probe = probe;
+            let (clicked, hovered) = point_grid(&mut inside, &p, &table, &mut self.explorer.point_selection, scroll_to, probe);
+            if let Some(i) = hovered.filter(|_| data) {
+                self.probe.hovered(i);
+            }
             // The table has the keys from a click in it to a click elsewhere.
             let pressed = ui.input(|i| i.pointer.any_pressed().then(|| i.pointer.interact_pos()).flatten());
             if clicked {
