@@ -8126,3 +8126,45 @@ fn the_probe_is_linked_across_the_profile_the_trace_and_the_points() {
     assert!(h.state().probe.pinned().is_none());
     assert!(h.state().main_plot.drawn.probe.is_none() && h.state().trace.drawn.hairline.is_none());
 }
+
+/// Phase 9 on the library project, opened from a copy in a temporary
+/// folder, at 1500 x 950: F8, Z, compared runs, the Chart view and a
+/// pinned probe. `SPLINE_FITTER_LIBRARY=<project> SPLINE_FITTER_SHOTS=<folder>
+/// cargo test -- --ignored phase_9_with_a_library`.
+#[test]
+#[ignore = "reads the project file that SPLINE_FITTER_LIBRARY names"]
+fn phase_9_with_a_library() {
+    let (mut h, _dir) = library_harness();
+    h.state_mut().set_motion(0, 0);
+    h.run_steps(2);
+    key(&mut h, egui::Key::F8, egui::Modifiers::NONE);
+    h.run_steps(4);
+    shot(&mut h, "p9_library_f8_1500");
+    key(&mut h, egui::Key::Z, egui::Modifiers::NONE);
+    h.run_steps(4);
+    shot(&mut h, "p9_library_z_1500");
+    key(&mut h, egui::Key::Z, egui::Modifiers::NONE);
+    h.run_steps(2);
+    // The shown run and the next rows of its airfoil selected: compared.
+    let shown = h.state().projects.shown_run.expect("a run shown");
+    let airfoil = h.state().projects.run(shown).unwrap().airfoil;
+    let table = h.state_mut().table();
+    let rows: Vec<Row> = table.order.iter().copied().filter(|r| h.state().projects.run_of_row(*r).is_some_and(|run| run.airfoil == airfoil)).take(4).collect();
+    h.state_mut().projects.selected = rows.iter().copied().collect();
+    h.state_mut().on_selection_changed();
+    h.run_steps(6);
+    shot(&mut h, "p9_library_compare_1500");
+    // A probe pinned on the curve.
+    let curve = h.state().main_plot.drawn.curve.first().cloned().unwrap_or_default();
+    if let Some(at) = curve.get(curve.len() / 3).copied() {
+        h.input_mut().events.push(egui::Event::PointerMoved(at));
+        h.run_steps(2);
+        click_at(&mut h, at.x, at.y);
+        h.input_mut().events.push(egui::Event::PointerMoved(egui::pos2(5.0, 500.0)));
+        h.run_steps(4);
+        shot(&mut h, "p9_library_probe_1500");
+    }
+    h.state_mut().set_log_view(2);
+    h.run_steps(6);
+    shot(&mut h, "p9_library_chart_1500");
+}
