@@ -668,7 +668,7 @@ Python results), and differs on purpose where the behaviour was a defect:
   behind a progress bar with Cancel, the window drawn ten times a second
   meanwhile. A cancelled save writes no file and changes none; the file
   is of the project as it was when the saving began.
-- Project files are format 3.0.0 (spec section 15), written on every
+- Project files are format 3.1.0 (spec section 15), written on every
   save. Release 0.2 and the Python version do not open them and say to
   update; files of formats 1 and 2 (Python's, releases 0.1 and 0.2) are
   imported once on opening. What differs from format 2 and release 0.2:
@@ -701,12 +701,16 @@ Python results), and differs on purpose where the behaviour was a defect:
     inflections, at each junction its gap, angle and jumps and the size of
     the curvature and its slope there (what a jump is judged against), and
     the thickness and camber. A shown run's report appears at once from
-    them, and the log sorts and filters by them. There is no version: a
-    measure a file lacks (one written before it was kept) is measured,
-    one it holds is never taken again. Formats 1 and 2 took the curvature
-    measures and the shape otherwise (each section's extrema on its own,
-    one side's leading-edge radius, the shape from the horizontal through
-    the trailing edge), so the import keeps only their deviations. What
+    them, and the log sorts and filters by them. A measure a file lacks
+    (one written before it was kept) is measured, one it holds is never
+    taken again. Formats 1 and 2 took the curvature measures and the
+    shape otherwise (each section's extrema on its own, one side's
+    leading-edge radius, the shape from the horizontal through the
+    trailing edge), so the import keeps only their deviations; a file of
+    format 3.0, written while that was still being changed, is read
+    without its curvature measures and shapes in the same way (3.1 added
+    the junctions' sizes and marks a file whose measures are taken as
+    now). What
     a project's runs lack is measured in the background once it is open,
     the curvature measures first (the library's in about 12 s, then its
     shapes, 47 s in all on 11 threads), without making the project

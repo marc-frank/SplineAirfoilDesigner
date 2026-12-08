@@ -4395,7 +4395,7 @@ fn saving_over_an_older_file_asks_first() {
     assert!(h.state().dialog.is_none());
     assert_eq!(h.state().status, saved);
     let text = std::fs::read_to_string(&path).unwrap();
-    assert!(text.starts_with("{\"format_version\":\"3.0.0\","), "{}", &text[..80]);
+    assert!(text.starts_with(&format!("{{\"format_version\":\"{}\",", spline_fitter::project::v3::FORMAT_VERSION)), "{}", &text[..80]);
     assert_eq!(read_project(&path).runs.len(), h.state().projects.runs().len());
     // Asked once: the next Save saves at once.
     h.state_mut().set_status("");

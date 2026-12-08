@@ -39,8 +39,12 @@ use crate::models::{
 use crate::{bail, Error, Result, Vec2};
 
 /// The version this module writes. A reader of 3.0 reads every 3.y file,
-/// ignoring the keys a later minor version adds.
-pub const FORMAT_VERSION: &str = "3.0.0";
+/// ignoring the keys a later minor version adds. 3.1 added the junctions'
+/// sizes (`curvature`, `curvature_slope`), and its reports' curvature
+/// measures and shapes are those this version takes: a 3.0 file's were
+/// taken by the measuring as it was then, and are read as not measured
+/// ([`ProjectReader::finish`]).
+pub const FORMAT_VERSION: &str = "3.1.0";
 
 const BOM: &[u8] = b"\xef\xbb\xbf";
 
@@ -120,6 +124,11 @@ pub fn open(mut bytes: Vec<u8>) -> Result<Opened> {
         Some(3) => Ok(Opened::Format3(ProjectReader::new(text.into_bytes(), start, end))),
         Some(_) => Ok(Opened::Older(Import::new(text))),
     }
+}
+
+/// The minor version of a version "3.1.0" (1); none where it is no number.
+fn minor_version(version: &str) -> Option<u32> {
+    version.split('.').nth(1).and_then(|m| m.trim().parse().ok())
 }
 
 /// Where the value of the text's first member is, when that member is
@@ -1579,7 +1588,15 @@ impl ProjectReader {
         self.finish()
     }
 
-    /// The project of the text. Errors name the place that is wrong.
+    /// The project of the text. Errors name the place that is wrong. Of a
+    /// file of format 3.0 the reports' curvature measures and shapes are
+    /// left out, as the import of formats 1 and 2 leaves them out: format
+    /// 3.0 was written while the way they are measured still changed (the
+    /// curvature extrema counted per section, the shape from the trailing
+    /// edge's horizontal), and nothing in such a file tells which way its
+    /// were taken. They are measured anew, as any measure a report lacks
+    /// ([`crate::analysis::Report::complete`]); the deviations and the
+    /// worst point stay.
     pub fn finish(mut self) -> Result<LoadedProject> {
         while self.advance() {}
         if let Some(e) = self.failed.take() {
@@ -1595,6 +1612,15 @@ impl ProjectReader {
             check_below(search.number, self.project.next_search, "next_search").map_err(|w| w.at(&place))?;
         }
         let mut project = self.project;
+        if project.read_version.as_deref().is_some_and(|v| minor_version(v) == Some(0)) {
+            for run in &mut project.runs {
+                if let Some(report) = Arc::make_mut(run).result.report.as_mut() {
+                    report.fairness = None;
+                    report.shape = None;
+                    report.shape_measured = false;
+                }
+            }
+        }
         project.runs.sort_by_key(|r| r.number);
         project.searches.sort_by_key(|s| s.number);
         project.next_key = project.airfoils.len() as u32 + 1;
