@@ -1185,6 +1185,15 @@ fn zoom_to_every_mistake(h: &mut Harness<'static, App>, parsed: spline_fitter::i
         let zoomed = shown(h);
         let missing = f.removes.iter().filter(|&&k| !inside(&zoomed, &points[k])).count();
         assert_eq!(missing, 0, "{name} mistake {i} ({:?}): {missing} of its {} points are not in view", f.mistake, f.removes.len());
+        // Clear of the frame, also a point that sticks out of the outline:
+        // the zoom adds a tenth of what it frames on each side, a twelfth
+        // of the view at least.
+        let (wide, tall) = (zoomed.width(), zoomed.height());
+        let clear = |q: &spline_fitter::Vec2| {
+            let (x, y) = (q.x - zoomed.min()[0], q.y - zoomed.min()[1]);
+            x >= 0.08 * wide && wide - x >= 0.08 * wide && y >= 0.08 * tall && tall - y >= 0.08 * tall
+        };
+        assert!(f.removes.iter().all(|&k| clear(&points[k])), "{name} mistake {i} ({:?}): at the edge of {zoomed:?}", f.mistake);
         let around = (0..points.len()).filter(|k| !f.removes.contains(k) && inside(&zoomed, &points[*k])).count();
         assert!(around > 0, "{name} mistake {i} ({:?}): no other point in view", f.mistake);
         // Zoomed in, where the mistake and the points beside it are close.
@@ -1234,6 +1243,16 @@ fn the_mistakes_preview_is_of_the_file_and_zooms_to_each_mistake() {
         // and back from it: it stands at the corner of what the zoom takes in.
         ("the nose twice, the file starting there", Box::new(move |v| { v.rotate_left(le); v.insert(0, v[0]); }), |m| matches!(m, Mistake::Repeated { .. })),
         ("a mistyped point", Box::new(move |v| { let (a, b) = (v[le - 6], v[le + 6]); v[12] = (a.0 + (b.0 - a.0) * 0.5, b.1 + (b.1 - a.1) * 0.6); }), |m| *m == Mistake::Spike),
+        // One that sticks out of the lower side: the farthest of what the
+        // zoom takes in.
+        // Pushed a twentieth of the chord along the outward normal (to the
+        // right of the way the points run).
+        ("a point that sticks out", Box::new(move |v| {
+            let (k, chord) = (le + 20, (v[0].0 - v[le].0).hypot(v[0].1 - v[le].1));
+            let (dx, dy) = (v[k + 1].0 - v[k - 1].0, v[k + 1].1 - v[k - 1].1);
+            let d = dx.hypot(dy);
+            v[k] = (v[k].0 + 0.05 * chord * dy / d, v[k].1 - 0.05 * chord * dx / d);
+        }), |m| *m == Mistake::Spike),
         ("a stray point after the trailing edge", Box::new(move |v| { let q = v[le]; v.push(q); }), |m| *m == Mistake::AfterTrailingEdge),
         ("the outline twice", Box::new(|v| { let again = v.clone(); v.extend(again); }), |m| matches!(m, Mistake::RepeatedOutline { .. })),
         ("several at once", Box::new(move |v| { v.insert(le, v[le]); let q = v[4]; v.insert(4, q); let stray = v[le + 1]; v.push(stray); }), |m| matches!(m, Mistake::Repeated { .. })),

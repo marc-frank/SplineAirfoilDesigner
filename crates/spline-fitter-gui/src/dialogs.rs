@@ -134,7 +134,10 @@ impl ReadReport {
     /// Zooms the preview to finding `i`: its points and the neighbours
     /// within a tenth of the airfoil, at least 2 % of the airfoil across;
     /// where no other point is that near, with the points beside it in the
-    /// file. For the selected one, back to the whole airfoil.
+    /// file; a tenth of that more on each side, so that a mistake at the
+    /// edge of what is framed (a point that sticks out of the outline) stays
+    /// clear of the frame and what stands on it. For the selected one, back
+    /// to the whole airfoil.
     pub fn toggle_selected(&mut self, i: usize) {
         self.selected = if self.selected == Some(i) { None } else { Some(i) };
         let points = &self.parsed.read_points;
@@ -167,7 +170,9 @@ impl ReadReport {
             let beside: Vec<usize> = first.checked_sub(1).into_iter().chain((last + 1 < points.len()).then_some(last + 1)).collect();
             b = boxed(&beside);
         }
-        self.view.fit(Some(b));
+        let pad = |lo: f64, hi: f64| (lo - 0.1 * (hi - lo), hi + 0.1 * (hi - lo));
+        let ((x0, x1), (y0, y1)) = (pad(b.min()[0], b.max()[0]), pad(b.min()[1], b.max()[1]));
+        self.view.fit(Some(egui_plot::PlotBounds::from_min_max([x0, y0], [x1, y1])));
         self.view.follow = false;
     }
 
