@@ -136,26 +136,8 @@ pub fn smoothest_through(points: &[Vec2], count: usize) -> Vec<Vec2> {
     if m < 2 || count <= m {
         return points.to_vec();
     }
-    let h: Vec<f64> = points.windows(2).map(|w| (w[1] - w[0]).norm()).collect();
-    // Second derivatives of the spline at the points: zero at both ends,
-    // the others from the tridiagonal system of a natural spline.
-    let mut second = vec![Vec2::zeros(); m];
-    if m > 2 && h.iter().all(|&v| v > 0.0) {
-        let k = m - 2;
-        let mut diagonal: Vec<f64> = (0..k).map(|j| 2.0 * (h[j] + h[j + 1])).collect();
-        let mut right: Vec<Vec2> =
-            (0..k).map(|j| 6.0 * ((points[j + 2] - points[j + 1]) / h[j + 1] - (points[j + 1] - points[j]) / h[j])).collect();
-        for j in 1..k {
-            let w = h[j] / diagonal[j - 1];
-            diagonal[j] -= w * h[j];
-            let before = right[j - 1];
-            right[j] -= w * before;
-        }
-        for j in (0..k).rev() {
-            let after = second[j + 2];
-            second[j + 1] = (right[j] - h[j + 1] * after) / diagonal[j];
-        }
-    }
+    let h = gaps(points);
+    let second = natural_second(points, &h);
     // Each round adds a point to every gap of the widest spacing left. A
     // tie is a tie: given to the first gap, it would depend on which end
     // the points are listed from. The spacings of the reversed or mirrored
@@ -186,6 +168,341 @@ pub fn smoothest_through(points: &[Vec2], count: usize) -> Vec<Vec2> {
     }
     out.push(points[m - 1]);
     out
+}
+
+/// The chord lengths between consecutive points.
+fn gaps(points: &[Vec2]) -> Vec<f64> {
+    points.windows(2).map(|w| (w[1] - w[0]).norm()).collect()
+}
+
+/// Second derivatives at the points of the natural cubic spline through
+/// them over their chord lengths `h`: zero at both ends, the others from
+/// the spline's tridiagonal system, solved from the first point on. All
+/// zero (the polyline) where two consecutive points coincide.
+fn natural_second(points: &[Vec2], h: &[f64]) -> Vec<Vec2> {
+    let m = points.len();
+    let mut second = vec![Vec2::zeros(); m];
+    if m > 2 && h.iter().all(|&v| v > 0.0) {
+        let k = m - 2;
+        let mut diagonal: Vec<f64> = (0..k).map(|j| 2.0 * (h[j] + h[j + 1])).collect();
+        let mut right: Vec<Vec2> =
+            (0..k).map(|j| 6.0 * ((points[j + 2] - points[j + 1]) / h[j + 1] - (points[j + 1] - points[j]) / h[j])).collect();
+        for j in 1..k {
+            let w = h[j] / diagonal[j - 1];
+            diagonal[j] -= w * h[j];
+            let before = right[j - 1];
+            right[j] -= w * before;
+        }
+        for j in (0..k).rev() {
+            let after = second[j + 2];
+            second[j + 1] = (right[j] - h[j + 1] * after) / diagonal[j];
+        }
+    }
+    second
+}
+
+/// Where a place on ordered points is: on one of them, or on a point
+/// inserted between two of them on the smoothest curve through them.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Place {
+    /// On the point of this index.
+    Point(usize),
+    /// On `point`, none of the given points, between the points of index
+    /// `after` and `after + 1`.
+    Inserted { after: usize, point: Vec2 },
+}
+
+impl Place {
+    /// Its order along the points: twice a point's index, one more than
+    /// that of the point an inserted point follows. Places in order along
+    /// the points have increasing orders.
+    pub fn order(&self) -> usize {
+        match *self {
+            Place::Point(i) => 2 * i,
+            Place::Inserted { after, .. } => 2 * after + 1,
+        }
+    }
+
+    /// The point it is on, of `points`.
+    pub fn point(&self, points: &[Vec2]) -> Vec2 {
+        match *self {
+            Place::Point(i) => points[i],
+            Place::Inserted { point, .. } => point,
+        }
+    }
+
+    /// The place of these points listed the other way round, of `n` points.
+    pub fn reversed(&self, n: usize) -> Place {
+        match *self {
+            Place::Point(i) => Place::Point(n - 1 - i),
+            Place::Inserted { after, point } => Place::Inserted { after: n - 2 - after, point },
+        }
+    }
+}
+
+/// The smoothest curve through ordered points: the natural cubic spline over
+/// their chord lengths, as [`smoothest_through`] has it, but the same bit
+/// for bit whichever end the points are listed from, and the mirror image of
+/// itself for mirrored points. Its second derivatives are the mean of the
+/// spline's solved from either end; a piece is evaluated at a parameter `b`
+/// of its gap (0 at its first point, 1 at its next) by a formula whose
+/// terms are those of the reversed piece at `1 - b`, in another order of
+/// the same sums, and the parameters taken are binary fractions of the gap
+/// (`k / 2^m`, `m` at most 52), for which `1 - b` is exact.
+struct Smoothest<'a> {
+    points: &'a [Vec2],
+    /// `h² / 6` of every gap.
+    scale: Vec<f64>,
+    second: Vec<Vec2>,
+}
+
+/// Samples of a gap of [`Smoothest`] where its tops are looked for.
+const GAP_SAMPLES: usize = 32;
+/// The bisections of a gap stop at this width: binary fractions of 52 bits.
+const GAP_RESOLUTION: f64 = 1.0 / (1u64 << 52) as f64;
+
+impl<'a> Smoothest<'a> {
+    fn new(points: &'a [Vec2]) -> Self {
+        let h = gaps(points);
+        let forward = natural_second(points, &h);
+        let back: Vec<Vec2> = points.iter().rev().copied().collect();
+        let mut backward = natural_second(&back, &gaps(&back));
+        backward.reverse();
+        let second = forward.iter().zip(&backward).map(|(a, b)| (a + b) * 0.5).collect();
+        Smoothest { points, scale: h.iter().map(|v| v * v / 6.0).collect(), second }
+    }
+
+    /// The point at parameter `b` of gap `g`.
+    fn at(&self, g: usize, b: f64) -> Vec2 {
+        let a = 1.0 - b;
+        let (p, q, m, n) = (self.points[g], self.points[g + 1], self.second[g], self.second[g + 1]);
+        (p * a + q * b) + (m * (a * a * a - a) + n * (b * b * b - b)) * self.scale[g]
+    }
+
+    /// The derivative by `b` at parameter `b` of gap `g`.
+    fn tangent(&self, g: usize, b: f64) -> Vec2 {
+        let a = 1.0 - b;
+        let (p, q, m, n) = (self.points[g], self.points[g + 1], self.second[g], self.second[g + 1]);
+        (q - p) + (n * (3.0 * b * b - 1.0) - m * (3.0 * a * a - 1.0)) * self.scale[g]
+    }
+
+    /// Half the derivative of the squared distance from `from`, which grows
+    /// where it is positive.
+    fn slope(&self, g: usize, b: f64, from: Vec2) -> f64 {
+        (self.at(g, b) - from).dot(&self.tangent(g, b))
+    }
+
+    /// The top of the distance from `from` in gap `g` between `lo`, where
+    /// it grows, and `hi`, where it falls: bisected to a zero of its
+    /// derivative, or to two neighbouring parameters, of which the farther
+    /// (both as far: their mean).
+    fn climb(&self, g: usize, lo: f64, hi: f64, from: Vec2) -> (f64, Vec2) {
+        let (mut lo, mut hi) = (lo, hi);
+        while hi - lo > GAP_RESOLUTION {
+            let mid = 0.5 * (lo + hi);
+            let s = self.slope(g, mid, from);
+            if s == 0.0 {
+                return (mid, self.at(g, mid));
+            }
+            if s > 0.0 {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        let (p, q) = (self.at(g, lo), self.at(g, hi));
+        let (dp, dq) = ((p - from).norm_squared(), (q - from).norm_squared());
+        if dp > dq {
+            (lo, p)
+        } else if dq > dp {
+            (hi, q)
+        } else {
+            (lo, (p + q) * 0.5)
+        }
+    }
+}
+
+/// The samples of gaps `first..=last` (each gap's parameters `k / 32`, a
+/// point the gaps share once): `(gap, parameter)`.
+fn gap_samples(first: usize, last: usize) -> Vec<(usize, f64)> {
+    let mut samples = vec![(first, 0.0)];
+    for g in first..=last {
+        samples.extend((1..=GAP_SAMPLES).map(|k| (g, k as f64 / GAP_SAMPLES as f64)));
+    }
+    samples
+}
+
+/// The stretch of the curve between samples `j` and `j + 1` of
+/// [`gap_samples`]: the gap of the later and the parameters in it (a sample
+/// in the gap before is its end, the start of this one).
+fn gap_between(samples: &[(usize, f64)], j: usize) -> (usize, f64, f64) {
+    let ((g, b), (h, c)) = (samples[j], samples[j + 1]);
+    (h, if g == h { b } else { 0.0 }, c)
+}
+
+/// The place of ordered points farthest from `from`; `None` without points.
+///
+/// Where one point is farthest, it is that point. Where several are exactly
+/// as far (bit for bit; a symmetric outline without a nose point has two
+/// mirror-image nose points as far from its trailing edge), the points
+/// cannot say which is farther, and a tie is never broken by the order they
+/// are listed in: the place is on the smoothest curve through them
+/// ([`Smoothest`]) between the first and the last of them, its point
+/// farthest from `from`. That is a point inserted between two of the given
+/// points, or one of them where the curve is farthest there. Where the
+/// curve too has several tops as far, the place is where the curve between
+/// the first and the last of them crosses the ray from `from` through their
+/// middle (on a symmetric outline its axis), the farthest such point.
+/// Points that tie because they coincide (one point listed twice) are one
+/// point: the place is the first. So is the place of points whose farthest
+/// are as far on opposite sides of `from` (an outline whose farthest points
+/// are its own ends): no ray leads between them.
+///
+/// The place is the same, with the same point bit for bit, whichever end the
+/// points are listed from, and is mirrored with them.
+pub fn farthest_place(points: &[Vec2], from: Vec2) -> Option<Place> {
+    let distance: Vec<f64> = points.iter().map(|p| (p - from).norm_squared()).collect();
+    let best = distance.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let tied: Vec<usize> = (0..points.len()).filter(|&i| distance[i] == best).collect();
+    if points.is_empty() {
+        return None;
+    }
+    // No distance is a number: the first point.
+    let (Some(&first), Some(&last)) = (tied.first(), tied.last()) else {
+        return Some(Place::Point(0));
+    };
+    if tied.iter().all(|&i| points[i] == points[first]) {
+        return Some(Place::Point(first));
+    }
+    let curve = Smoothest::new(points);
+    let samples = gap_samples(first, last - 1);
+    let far = |s: &(usize, f64)| (curve.at(s.0, s.1) - from).norm_squared();
+    let d: Vec<f64> = samples.iter().map(far).collect();
+    // The slope at a sample; on a point between two gaps, of the mean of
+    // their tangents there, so that neither gap reads it.
+    let slope = |j: usize| {
+        let (g, b) = samples[j];
+        if b == 1.0 && j + 1 < samples.len() {
+            let tangent = (curve.tangent(g, 1.0) + curve.tangent(g + 1, 0.0)) * 0.5;
+            (curve.at(g, 1.0) - from).dot(&tangent)
+        } else {
+            curve.slope(g, b, from)
+        }
+    };
+    // Every sample at least as far as its neighbours, refined to the top
+    // of the curve beside it.
+    let mut tops: Vec<(usize, f64, Vec2)> = Vec::new();
+    for j in 0..samples.len() {
+        let before = if j > 0 { d[j - 1] } else { f64::NEG_INFINITY };
+        let after = if j + 1 < samples.len() { d[j + 1] } else { f64::NEG_INFINITY };
+        if !(d[j] >= before && d[j] >= after) {
+            continue;
+        }
+        let s = slope(j);
+        let toward = if s > 0.0 && j + 1 < samples.len() {
+            Some(gap_between(&samples, j))
+        } else if s < 0.0 && j > 0 {
+            Some(gap_between(&samples, j - 1))
+        } else {
+            None
+        };
+        tops.push(match toward {
+            Some((g, lo, hi)) => {
+                let (b, p) = curve.climb(g, lo, hi, from);
+                (g, b, p)
+            }
+            None => (samples[j].0, samples[j].1, curve.at(samples[j].0, samples[j].1)),
+        });
+    }
+    let far_point = |p: &Vec2| (p - from).norm_squared();
+    let top_distance = tops.iter().map(|t| far_point(&t.2)).fold(f64::NEG_INFINITY, f64::max);
+    tops.retain(|t| far_point(&t.2) == top_distance);
+    tops.dedup_by(|a, b| a.2 == b.2);
+    let place_of = |g: usize, p: Vec2| -> Place {
+        if p == points[g] {
+            Place::Point(g)
+        } else if p == points[g + 1] {
+            Place::Point(g + 1)
+        } else {
+            Place::Inserted { after: g, point: p }
+        }
+    };
+    match tops.as_slice() {
+        [] => Some(Place::Point(first)),
+        [one] => Some(place_of(one.0, one.2)),
+        [a, .., z] => Some(crossing(&curve, from, *a, *z).map_or(Place::Point(first), |(g, p)| place_of(g, p))),
+    }
+}
+
+/// Where the smoothest curve between the tops `a` and `z` (in order along
+/// it: gap, parameter, point) crosses the ray from `from` through their
+/// middle, the farthest such point; `None` where there is no ray (the
+/// middle is `from`) or no crossing.
+fn crossing(curve: &Smoothest, from: Vec2, a: (usize, f64, Vec2), z: (usize, f64, Vec2)) -> Option<(usize, Vec2)> {
+    let toward = (a.2 + z.2) * 0.5 - from;
+    if toward == Vec2::zeros() {
+        return None;
+    }
+    let side = |g: usize, b: f64| cross(toward, curve.at(g, b) - from);
+    let mut samples: Vec<(usize, f64)> = vec![(a.0, a.1)];
+    samples.extend(gap_samples(a.0, z.0).into_iter().filter(|&(g, b)| (g, b) > (a.0, a.1) && (g, b) < (z.0, z.1)));
+    samples.push((z.0, z.1));
+    let mut found: Vec<(usize, Vec2)> = Vec::new();
+    for j in 0..samples.len() {
+        let (g, b) = samples[j];
+        let f = side(g, b);
+        if f == 0.0 {
+            found.push((g, curve.at(g, b)));
+        }
+        if j + 1 == samples.len() {
+            continue;
+        }
+        let (g, lo, hi) = gap_between(&samples, j);
+        let (fl, fh) = (side(g, lo), side(g, hi));
+        if !(fl * fh < 0.0) {
+            continue;
+        }
+        let (mut lo, mut hi) = (lo, hi);
+        let mut zero = None;
+        while hi - lo > GAP_RESOLUTION {
+            let mid = 0.5 * (lo + hi);
+            let fm = side(g, mid);
+            if fm == 0.0 {
+                zero = Some(curve.at(g, mid));
+                break;
+            }
+            if (fm > 0.0) == (fl > 0.0) {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        let point = zero.unwrap_or_else(|| {
+            let (p, q) = (curve.at(g, lo), curve.at(g, hi));
+            let (sp, sq) = (side(g, lo).abs(), side(g, hi).abs());
+            if sp < sq {
+                p
+            } else if sq < sp {
+                q
+            } else {
+                (p + q) * 0.5
+            }
+        });
+        found.push((g, point));
+    }
+    // On the ray, not behind `from`.
+    found.retain(|(_, p)| (p - from).dot(&toward) > 0.0);
+    let far = |p: &Vec2| (p - from).norm_squared();
+    let best = found.iter().map(|f| far(&f.1)).fold(f64::NEG_INFINITY, f64::max);
+    found.into_iter().find(|f| far(&f.1) == best)
+}
+
+/// The point halfway in parameter between points `after` and `after + 1` on
+/// the smoothest curve through ordered points ([`Smoothest`]): a junction
+/// placed by arc length whose two nearest points are exactly as near. The
+/// same bit for bit whichever end the points are listed from.
+pub fn smoothest_between(points: &[Vec2], after: usize) -> Vec2 {
+    Smoothest::new(points).at(after, 0.5)
 }
 
 #[cfg(test)]
@@ -380,5 +697,85 @@ mod tests {
         }
         // Spacings that compare with nothing still end.
         assert_eq!(smoothest_through(&points(&[[0.0, 0.0], [f64::NAN, 0.0]]), 4).len(), 4);
+    }
+
+    fn reversed(points: &[Vec2]) -> Vec<Vec2> {
+        points.iter().rev().copied().collect()
+    }
+
+    fn mirrored(points: &[Vec2]) -> Vec<Vec2> {
+        points.iter().map(|p| Vec2::new(p.x, -p.y)).collect()
+    }
+
+    fn trailing_edge(points: &[Vec2]) -> Vec2 {
+        0.5 * (points[0] + points[points.len() - 1])
+    }
+
+    /// One farthest point is the place. Two exactly as far are a tie that
+    /// no index breaks: the place is a point inserted between them on the
+    /// smoothest curve through the points, its farthest. On a symmetric
+    /// outline without a nose point that is on the axis, bit for bit, and
+    /// listed the other way round it is the same point.
+    #[test]
+    fn a_tie_for_the_farthest_point_is_a_point_between() {
+        let with_nose = Naca4::new("0012", true).unwrap().points(81);
+        assert_eq!(farthest_place(&with_nose, trailing_edge(&with_nose)), Some(Place::Point(80)));
+        let mut without = with_nose.clone();
+        without.remove(80);
+        let te = trailing_edge(&without);
+        assert_eq!((without[79] - te).norm_squared(), (without[80] - te).norm_squared());
+        let Some(Place::Inserted { after: 79, point }) = farthest_place(&without, te) else { panic!("{:?}", farthest_place(&without, te)) };
+        // On the axis, ahead of the two points, and short of the true nose
+        // (x 0) by less than the two points are.
+        assert_eq!(point.y, 0.0);
+        assert!(point.x < without[79].x && point.x > -without[79].x, "{point:?} {:?}", without[79]);
+        // The other way round, and mirrored: the same point.
+        assert_eq!(farthest_place(&reversed(&without), te), Some(Place::Inserted { after: 79, point }));
+        assert_eq!(farthest_place(&mirrored(&without), Vec2::new(te.x, -te.y)), Some(Place::Inserted { after: 79, point: Vec2::new(point.x, -point.y) }));
+        // A tie of two points that are no mirror images: between them, the
+        // same bit for bit either way round, mirrored with the points.
+        let lopsided = points(&[[10.0, 1.0], [5.0, 4.0], [0.0, 5.0], [-1.0, -2.0], [5.0, -4.0], [10.0, -1.0]]);
+        let te = trailing_edge(&lopsided);
+        let Some(Place::Inserted { after: 2, point }) = farthest_place(&lopsided, te) else { panic!("{:?}", farthest_place(&lopsided, te)) };
+        assert!((point - te).norm_squared() > 125.0, "{point:?}");
+        assert_eq!(farthest_place(&reversed(&lopsided), te), Some(Place::Inserted { after: 2, point }));
+        assert_eq!(farthest_place(&mirrored(&lopsided), Vec2::new(te.x, -te.y)), Some(Place::Inserted { after: 2, point: Vec2::new(point.x, -point.y) }));
+        // A point listed twice is one point: the first.
+        let mut twice = with_nose.clone();
+        twice.insert(80, with_nose[80]);
+        assert_eq!(farthest_place(&twice, trailing_edge(&twice)), Some(Place::Point(80)));
+        // Farthest points as far on either side of where the distance is
+        // taken from have nothing between them: the first.
+        let ends = points(&[[0.0, 0.0], [0.5, 0.3], [0.8, 0.2], [0.6, -0.2], [1.0, 0.0]]);
+        assert_eq!(farthest_place(&ends, trailing_edge(&ends)), Some(Place::Point(0)));
+        assert_eq!(farthest_place(&[], Vec2::zeros()), None);
+    }
+
+    /// Where the curve too has two tops as far, the place is where it
+    /// crosses the ray through their middle: a nose with a notch, whose
+    /// two points either side of the notch tie, is placed in the notch.
+    #[test]
+    fn tied_tops_meet_on_the_ray_between_them() {
+        let notched = points(&[[1.0, 0.1], [0.5, 0.3], [0.0, 0.2], [0.05, 0.0], [0.0, -0.2], [0.5, -0.3], [1.0, -0.1]]);
+        let te = trailing_edge(&notched);
+        assert_eq!(farthest_place(&notched, te), Some(Place::Point(3)));
+        assert_eq!(farthest_place(&reversed(&notched), te), Some(Place::Point(3)));
+        // Without a point in the notch: a point inserted there, on the axis.
+        let open: Vec<Vec2> = notched.iter().copied().filter(|p| p.y != 0.0).collect();
+        let Some(Place::Inserted { after: 2, point }) = farthest_place(&open, te) else { panic!("{:?}", farthest_place(&open, te)) };
+        assert_eq!(point.y, 0.0);
+    }
+
+    /// The point between two points that tie for an arc-length junction:
+    /// halfway in parameter on the smoothest curve, the same either way.
+    #[test]
+    fn the_point_between_is_the_same_either_way() {
+        let naca = Naca4::new("2412", true).unwrap().points(41);
+        let n = naca.len();
+        for after in [0, 10, 39, 40, n - 2] {
+            let p = smoothest_between(&naca, after);
+            assert_eq!(smoothest_between(&reversed(&naca), n - 2 - after), p, "{after}");
+            assert!((p - 0.5 * (naca[after] + naca[after + 1])).norm() < (naca[after + 1] - naca[after]).norm(), "{after}");
+        }
     }
 }

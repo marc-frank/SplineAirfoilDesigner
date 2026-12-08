@@ -77,5 +77,6 @@ control points of degree 5); new knots are not inserted closer than
 | `tolerance` | `fit_to_tolerance`, knot growth, free knots in the loop (`solve_free_knots`) |
 | `diagnostics` | Orthogonal projection, fairness, junction measures |
 | `airfoil` | NACA 4-digit, default tolerance, leading edge, thickness and camber, resampling |
+| `corners` | Corners of ordered points, the smoothest curve through them, the place farthest from a point (`farthest_place`: a point, or one inserted between two that tie) |
 | `export` | STEP, IGES, DXF, merging a chain into one curve |
 | `numfmt` | Number formatting of the file formats |
