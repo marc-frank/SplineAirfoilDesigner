@@ -183,8 +183,8 @@ pub enum Mistake {
     RepeatedOutline { points: usize },
     /// A stray point after the outline came back to the trailing edge.
     AfterTrailingEdge,
-    /// A single point far off the line through its neighbours, bent
-    /// against the outline: mistyped.
+    /// A single point far off the line through its neighbours, which the
+    /// outline turns out to and back from: mistyped.
     Spike,
 }
 
@@ -255,7 +255,7 @@ const SPIKE_OFFSET: f64 = 1e-3;
 /// a fitted curve loop: a point written twice in a row (the fit has to stop
 /// and turn back to pass it twice), the outline written twice, stray points
 /// after the closing trailing-edge point (`0 0` lines, padding rows), and a
-/// single mistyped point that sticks out against the outline's turn.
+/// single mistyped point that sticks out of the outline, to either side.
 pub fn clean_outline(coords: Vec<Vec2>) -> (Vec<Vec2>, Cleanup) {
     let mut report = Cleanup::default();
     if coords.len() < 4 {
@@ -322,16 +322,23 @@ pub fn clean_outline(coords: Vec<Vec2>) -> (Vec<Vec2>, Cleanup) {
         keep.truncate(te + 1);
     }
 
-    // Spikes: an outline turns one way all round (the sign of its area);
-    // a point that turns sharply the other way, or leaves and comes back to
-    // the same place, is a mistyped one.
+    // Spikes: a mistyped point is one the outline leaves the line for and
+    // comes back from, to whichever side. The outline turns out to it at
+    // the point before, sharply round it, and back into line at the point
+    // after: the turn at it goes against the turns at both points beside
+    // it. Or it leaves and comes back to the same place. A corner of the
+    // shape (a sharp nose, the corner of a blunt trailing edge) turns the
+    // outline one way only; the side the outline turns to all round (the
+    // sign of its area) does not tell them apart, since a mistyped point
+    // can stick out as well as in.
     let pts: Vec<Vec2> = keep.iter().map(|&i| coords[i]).collect();
-    let area: f64 = pts.windows(2).map(|w| w[0].x * w[1].y - w[1].x * w[0].y).sum::<f64>() + {
-        let (a, b) = (pts[pts.len() - 1], pts[0]);
-        a.x * b.y - b.x * a.y
-    };
-    let orientation = area.signum();
-    let is_spike = |a: Vec2, p: Vec2, b: Vec2| {
+    // The turn between two steps of the outline, signed; none where one of
+    // them has no length (the points beside a point written between two
+    // copies of another).
+    let turn = |u: Vec2, v: Vec2| if u.norm() > 0.0 && v.norm() > 0.0 { (u.x * v.y - u.y * v.x).atan2(u.dot(&v)) } else { 0.0 };
+    let sharp = std::f64::consts::FRAC_PI_3;
+    let is_spike = |i: usize| {
+        let (before, a, p, b, after) = (pts[i - 2], pts[i - 1], pts[i], pts[i + 1], pts[i + 2]);
         let (ab, ap, pb) = (b - a, p - a, b - p);
         let base = ab.norm();
         let offset = if base > 0.0 { (ab.x * ap.y - ab.y * ap.x).abs() / base } else { ap.norm() };
@@ -339,25 +346,23 @@ pub fn clean_outline(coords: Vec<Vec2>) -> (Vec<Vec2>, Cleanup) {
             return false;
         }
         let out_and_back = ap.norm().min(pb.norm()) > 10.0 * base;
-        let turn = (ap.x * pb.y - ap.y * pb.x).atan2(ap.dot(&pb));
-        out_and_back || turn * orientation < -std::f64::consts::FRAC_PI_3
+        let at = turn(ap, pb);
+        let turns_back = at.abs() > sharp && turn(a - before, ap) * at < 0.0 && turn(pb, after - b) * at < 0.0;
+        out_and_back || turns_back
     };
     // A mistyped point is one the outline does without: taken out, the
     // outline runs on smoothly through the points beside it. A point of
     // the shape is one it does not do without: taken out, the points
     // beside it are left as corners (the sharp nose of a thin wedge, whose
-    // sides would be joined by a blunt front). A sharp turn is what the
-    // test above takes for one.
-    // Between two steps of the outline; none where one of them has no length
-    // (the points beside a point written between two copies of another).
-    let angle = |u: Vec2, v: Vec2| if u.norm() > 0.0 && v.norm() > 0.0 { (u.x * v.y - u.y * v.x).atan2(u.dot(&v)).abs() } else { 0.0 };
+    // sides would be joined by a blunt front, or a sharp nose whose sides
+    // bend in a little just behind it, so the points beside it turn
+    // slightly the other way).
     let smooth_without = |i: usize| {
         let (before, a, b, after) = (pts[i - 2], pts[i - 1], pts[i + 1], pts[i + 2]);
-        angle(a - before, b - a) < std::f64::consts::FRAC_PI_3 && angle(b - a, after - b) < std::f64::consts::FRAC_PI_3
+        turn(a - before, b - a).abs() < sharp && turn(b - a, after - b).abs() < sharp
     };
     // The points next to the ends shape a blunt trailing edge and are kept.
-    let spikes: Vec<usize> =
-        (2..pts.len().saturating_sub(2)).filter(|&i| is_spike(pts[i - 1], pts[i], pts[i + 1]) && smooth_without(i)).collect();
+    let spikes: Vec<usize> = (2..pts.len().saturating_sub(2)).filter(|&i| is_spike(i) && smooth_without(i)).collect();
     // Only lone ones: two spikes side by side are a feature of the shape.
     let lone: Vec<usize> = spikes.iter().copied().filter(|i| !spikes.contains(&(i + 1)) && !spikes.contains(&(i.wrapping_sub(1)))).collect();
     if !lone.is_empty() {
@@ -834,9 +839,19 @@ mod tests {
 
     /// A NACA 0012 outline in Selig order, the leading edge once.
     fn naca0012() -> Vec<Vec2> {
+        naca0012_of(15)
+    }
+
+    /// A NACA 0012 outline of `n` steps a side, spaced finer at the ends.
+    fn naca0012_of(n: usize) -> Vec<Vec2> {
         let half = |x: f64| 0.6 * (0.2969 * x.sqrt() - 0.126 * x - 0.3516 * x * x + 0.2843 * x.powi(3) - 0.1036 * x.powi(4));
-        let xs: Vec<f64> = (0..=15).map(|i| 0.5 * (1.0 - (std::f64::consts::PI * i as f64 / 15.0).cos())).collect();
-        xs.iter().rev().map(|&x| p(x, half(x))).chain(xs[1..].iter().map(|&x| p(x, -half(x)))).collect()
+        let xs: Vec<f64> = (0..=n).map(|i| 0.5 * (1.0 - (std::f64::consts::PI * i as f64 / n as f64).cos())).collect();
+        sides(&xs, half, |x| -half(x))
+    }
+
+    /// An outline in Selig order with its sides at `xs` (from 0 to 1).
+    fn sides(xs: &[f64], upper: impl Fn(f64) -> f64, lower: impl Fn(f64) -> f64) -> Vec<Vec2> {
+        xs.iter().rev().map(|&x| p(x, upper(x))).chain(xs[1..].iter().map(|&x| p(x, lower(x)))).collect()
     }
 
     #[test]
@@ -910,6 +925,53 @@ mod tests {
         // Lednicer files tell the lines too (upper surface read backwards).
         let l = parse("t\n3 3\n0 0\n0.5 0.06\n1 0\n0 0\n0.5 -0.05\n0.5 -0.05\n1 0\n");
         assert_eq!(l.cleanup.findings.iter().map(|f| f.line).collect::<Vec<_>>(), [Some(8)]);
+    }
+
+    #[test]
+    fn clean_outline_finds_spikes_to_either_side() {
+        // 40 steps a side, as airfoil files often have.
+        let good = naca0012_of(40);
+        let le = 40;
+        let spikes = |pts: Vec<Vec2>| {
+            let (kept, c) = clean_outline(pts);
+            (kept, c.findings.iter().map(|f| (f.mistake, f.index)).collect::<Vec<_>>())
+        };
+        let without = |k: usize| good.iter().enumerate().filter(|&(i, _)| i != k).map(|(_, q)| *q).collect::<Vec<_>>();
+        // The point and the y written for it.
+        let cases = [
+            // Out of the outline: a lower point near the nose written
+            // -0.249854 for -0.049854, and an upper one at mid-chord.
+            ("out of the lower side", le + 9, good[le + 9].y - 0.2),
+            ("out of the upper side", le - 20, good[le - 20].y + 0.2),
+            // Into it: a digit dropped (-0.0053 for -0.0529), and a
+            // nose point's y written as 0 (goe451).
+            ("into the lower side", le + 20, good[le + 20].y / 10.0),
+            ("into the upper side", le - 3, 0.0),
+        ];
+        for (what, k, y) in cases {
+            let mut pts = good.clone();
+            pts[k].y = y;
+            assert_eq!(spikes(pts), (without(k), vec![(Mistake::Spike, k)]), "{what}");
+        }
+
+        // Corners of the shape turn the outline one way only, however
+        // sharply, and are kept on either side of the outline.
+        let xs: Vec<f64> = (0..=50).map(|i| i as f64 / 50.0).collect();
+        // A sharp nose turning the outline a quarter turn.
+        let lens = sides(&xs, |x| x * (1.0 - x), |x| -x * (1.0 - x));
+        assert_eq!(spikes(lens.clone()), (lens, vec![]));
+        // The corners of a blunt trailing edge closed through its middle.
+        let blunt: Vec<Vec2> = [p(1.0, 0.0), p(1.0, 0.01)]
+            .into_iter()
+            .chain(sides(&xs, |x| 0.2 * x * (1.0 - x) + 0.02 * x, |x| -0.2 * x * (1.0 - x) - 0.02 * x))
+            .chain([p(1.0, -0.01), p(1.0, 0.0)])
+            .collect();
+        assert_eq!(spikes(blunt.clone()), (blunt, vec![]));
+        // A sharp nose whose sides bend in a little behind it: the points
+        // beside it turn slightly the other way, but without it they would
+        // be corners, so it is a point of the shape.
+        let hollow = sides(&xs, |x| x * (1.0 - x) * (0.2 + 0.5 * x), |x| -x * (1.0 - x) * (0.1 + 0.4 * x));
+        assert_eq!(spikes(hollow.clone()), (hollow, vec![]));
     }
 
     #[test]

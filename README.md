@@ -40,7 +40,8 @@ where sections meet, written exactly to STEP, IGES or DXF.
   Fortran exponents, fixed-width columns, 0-100 scaling), keeping the file's
   chord line, and drops common file mistakes that make a fit loop: a point
   written twice, the outline written twice, stray points after the closing
-  trailing edge, and a single mistyped point sticking out of the outline.
+  trailing edge, and a single mistyped point sticking out of the outline
+  to either side.
   Opening or pasting such a file lists each mistake with its line and a
   check box (all checked), with a preview of the points the checked
   corrections remove, and loads it corrected or as read; batch conversion
