@@ -1142,7 +1142,7 @@ pub struct MainPlot {
     pub(crate) extrema: Vec<(usize, Vec2)>,
     /// The inflections (curvature changes sign) with their section.
     pub(crate) inflections: Vec<(usize, Vec2)>,
-    comb_teeth: Option<CombTeeth>,
+    pub(crate) comb_teeth: Option<CombTeeth>,
     /// The sidebar's tolerance while it is the fit's goal.
     tolerance: Option<f64>,
     /// The tolerance line as last drawn: the data moved out by the

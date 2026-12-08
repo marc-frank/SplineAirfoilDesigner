@@ -2061,6 +2061,97 @@ fn the_curvature_points_are_marked() {
     shot(&mut h, "x_curvature_points");
 }
 
+/// A file listed clockwise looks as the same airfoil listed
+/// counterclockwise in every curvature quantity: the data's own curvature
+/// in the trace before a fit, then the comb of each quantity (each tooth on
+/// the same side, its value the same, sign included), the curvature points
+/// at the same places and the trace's readout at the same point; κ positive
+/// where the outline is convex.
+#[test]
+fn curvature_looks_the_same_whichever_way_the_points_run() {
+    use spline_fitter::bspline_varpro::airfoil::Naca4;
+    use spline_fitter::Vec2;
+    let points: Vec<Vec2> = Naca4::new("6412", true).unwrap().points(41).into_iter().map(|p| p.map(|v| (v * 1e6).round_ties_even() / 1e6)).collect();
+    let n = points.len();
+    // The readout's value of the quantity at data point `i`, pinned.
+    let readout = |h: &mut Harness<'static, App>, i: usize| {
+        h.state_mut().probe.pin = Some((i, None));
+        h.run_steps(3);
+        let text = h.state().trace.drawn.readout.clone().expect("a readout");
+        let value = text.rsplit(' ').next().unwrap().replace('\u{2212}', "-");
+        value.parse::<f64>().unwrap_or_else(|_| panic!("{text}"))
+    };
+    let mut windows = vec![];
+    for (coords, name) in [(points.clone(), "ccw"), (points.iter().rev().copied().collect(), "cw")] {
+        let mut h = harness();
+        assert!(h.state_mut().set_airfoil(coords, &format!("naca6412_{name}"), "NACA 6412", 6, "", "Created"));
+        h.state_mut().settings.control_points.value.set(12);
+        h.state_mut().trace.data_curvature = true;
+        h.run_steps(3);
+        shot(&mut h, &format!("o_data_{name}"));
+        windows.push(h);
+    }
+    // Before a fit: the data's own curvature, the same at each point.
+    for i in [5, 20, 38, 40, 42, 60] {
+        let (a, b) = (readout(&mut windows[0], i), readout(&mut windows[1], n - 1 - i));
+        assert_eq!(a, b, "point {i}");
+    }
+    assert!(readout(&mut windows[0], n / 2) > 0.0, "the nose is convex");
+    for h in &mut windows {
+        h.state_mut().probe.pin = None;
+        h.state_mut().on_fit();
+        finish(h);
+        let plot = &mut h.state_mut().main_plot;
+        (plot.comb_on, plot.show_extrema) = (true, true);
+        plot.refresh_comb();
+        plot.refresh_extrema();
+        h.run_steps(3);
+    }
+    for (h, name) in windows.iter_mut().zip(["ccw", "cw"]) {
+        shot(h, &format!("o_fitted_{name}"));
+    }
+    // The curvature points, at the same places.
+    let places = |h: &Harness<'static, App>| {
+        let plot = &h.state().main_plot;
+        let mut extrema: Vec<Vec2> = plot.extrema.iter().map(|e| e.1).collect();
+        extrema.sort_by(|a, b| a.x.total_cmp(&b.x));
+        (extrema, plot.inflections.iter().map(|e| e.1).collect::<Vec<_>>())
+    };
+    let ((ea, ia), (eb, ib)) = (places(&windows[0]), places(&windows[1]));
+    assert!(!ea.is_empty() && ea.len() == eb.len() && ia.len() == 1 && ib.len() == 1, "{ea:?} {eb:?} {ia:?} {ib:?}");
+    for (a, b) in ea.iter().zip(&eb).chain(ia.iter().zip(&ib)) {
+        assert!((a - b).norm() < 1e-6, "{a} against {b}");
+    }
+    for quantity in 0..4 {
+        for h in &mut windows {
+            h.state_mut().main_plot.comb.quantity = quantity;
+            h.state_mut().main_plot.refresh_comb();
+            h.run_steps(3);
+        }
+        // Each tooth where its counterpart is, of the same signed value:
+        // section 0 of one is section 1 of the other, in reverse.
+        let (a, b) = (windows[0].state().main_plot.comb_teeth.clone().unwrap(), windows[1].state().main_plot.comb_teeth.clone().unwrap());
+        let largest = a.sections.iter().flatten().map(|t| t.value.abs()).fold(0.0, f64::max);
+        for (k, l) in [(0, 1), (1, 0)] {
+            assert_eq!(a.sections[k].len(), b.sections[l].len());
+            for (s, t) in a.sections[k].iter().zip(b.sections[l].iter().rev()) {
+                // The two fits agree to 1e-8 of the largest value.
+                assert!((s.base - t.base).norm() < 1e-9 && (s.normal - t.normal).norm() < 1e-6, "{quantity}: {s:?} against {t:?}");
+                assert!((s.value - t.value).abs() <= 1e-6 * largest, "{quantity}: {s:?} against {t:?}");
+            }
+        }
+        if quantity == 0 {
+            let nose = a.sections.iter().flatten().min_by(|s, t| s.base.norm().total_cmp(&t.base.norm())).unwrap();
+            assert!(nose.value > 0.0 && nose.normal.x < -0.9, "convex, its comb outside: {nose:?}");
+        }
+        // The trace's readout at the same point.
+        for i in [10, 30, 50, 70] {
+            let (x, y) = (readout(&mut windows[0], i), readout(&mut windows[1], n - 1 - i));
+            assert_eq!(x, y, "{quantity} at point {i}");
+        }
+    }
+}
+
 /// Zoomed with the wheel, a plot stops following its data; the autoscale
 /// button in its lower left corner, or a double-click, shows the data again.
 #[test]

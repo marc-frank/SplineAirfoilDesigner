@@ -270,8 +270,11 @@ narrower than its gutters (a narrow page in the browser) is not drawn.
   at the top of the channel.
 - **Curvature**: the comb's quantity, titled as the comb names it
   ("Curvature (κ)"), "Compressed scale" at the right. Its values are the
-  comb's teeth, sign included: dκ/ds and d³κ/ds³ times the chain's
-  orientation (`overlays::comb_side`), as the comb draws them. With a curve the
+  comb's teeth, sign included, signed by the outline's orientation
+  (`overlays::shown_sign`): κ positive where the outline is convex, its
+  derivatives along the arc run counterclockwise, the same whichever end
+  the points are listed from; the data's own curvature and the readout
+  likewise. With a curve the
   title is a dropdown (a chevron after it) of the four quantities:
   choosing one there changes the comb's too, and the comb's popover
   changes the trace's. Before a fit the channel shows the data's own

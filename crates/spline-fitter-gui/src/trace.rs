@@ -18,7 +18,8 @@ use spline_fitter::geometry::Place;
 use spline_fitter::{BSpline, Vec2};
 
 use crate::overlays::{
-    chord_of_curves, comb_reference, comb_side, comb_values, data_curvature, orientation, polyline_stations, unit_chord_factor, Stations,
+    chain_orientation, chord_of_curves, comb_reference, comb_values, data_curvature, orientation, polyline_stations, shown_sign, unit_chord_factor,
+    Stations,
 };
 use crate::plots::MainPlot;
 use crate::theme::{size, typeface, Glyph, Line, Palette};
@@ -327,11 +328,12 @@ struct Measured {
     curves: Vec<BSpline>,
     stations: Option<Stations>,
     /// What a value of the quantity is multiplied by on a unit chord (with
-    /// the comb's sign, [`comb_side`]), and the compressed law's reference
-    /// there.
+    /// the sign it is shown with, [`shown_sign`]), and the compressed law's
+    /// reference there.
     unit: f64,
     reference: f64,
-    /// The data's own curvature on a unit chord, by point.
+    /// The data's own curvature on a unit chord, by point, signed as the
+    /// curve's ([`data_curvature`]).
     data_kappa: Vec<(usize, f64)>,
     /// The curvature points: (section, station, κ on a unit chord) of each
     /// extremum, (section, station) of each inflection.
@@ -405,8 +407,9 @@ impl Measured {
 
     /// [`Self::shape_of`] of `curves` and `data`, with the comb's chord and
     /// reference where the comb has measured them. The quantity is the
-    /// comb's, sign included ([`comb_side`]): the trace and the comb show
-    /// the same value at the same place.
+    /// comb's, sign included ([`shown_sign`], by the curves' orientation,
+    /// the data's own curvature too): the trace and the comb show the same
+    /// value at the same place, whichever end the points are listed from.
     fn shape_of_curves(curves: Vec<BSpline>, data: &[Vec2], comb: Option<(f64, f64)>, key: Key, x: Vec<f64>) -> Self {
         let (_, quantity, points_on, curvature) = key;
         let mut m = Self::empty(key, x);
@@ -416,7 +419,8 @@ impl Measured {
             Some(measured) => measured,
             None => comb_reference(&curves, quantity),
         };
-        m.unit = if curvature { comb_side(&curves, quantity) } else { 1.0 } * unit_chord_factor(chord, quantity);
+        let turning = chain_orientation(&curves);
+        m.unit = if curvature { shown_sign(turning, quantity) } else { 1.0 } * unit_chord_factor(chord, quantity);
         m.reference = if reference.is_finite() && reference > 0.0 { reference } else { 1.0 };
         // The axis from the curve, sampled on the stations' grid.
         let samples: Vec<(f64, Vec2)> = stations
@@ -434,7 +438,7 @@ impl Measured {
             m.inflections = curvature_inflections(&curves).into_iter().map(|(k, u)| (k, stations.station(k, u))).collect();
         }
         if curvature {
-            m.data_kappa = data_curvature(data).into_iter().map(|(i, k)| (i, k * chord)).collect();
+            m.data_kappa = data_curvature(data, turning).into_iter().map(|(i, k)| (i, k * chord)).collect();
         }
         m.stations = Some(stations);
         m.curves = curves;
@@ -451,7 +455,7 @@ impl Measured {
         m.station = polyline_stations(data);
         let samples: Vec<(f64, Vec2)> = m.station.iter().copied().zip(data.iter().copied()).collect();
         m.axis = axis_of(&samples, leading_on_data(data, &m.station));
-        m.data_kappa = data_curvature(data).into_iter().map(|(i, k)| (i, k * chord)).collect();
+        m.data_kappa = data_curvature(data, orientation(data)).into_iter().map(|(i, k)| (i, k * chord)).collect();
         let mut sizes: Vec<f64> = m.data_kappa.iter().map(|(_, k)| k.abs()).collect();
         sizes.sort_by(f64::total_cmp);
         m.reference = sizes.get(sizes.len() / 2).copied().filter(|r| r.is_finite() && *r > 0.0).unwrap_or(1.0);
@@ -1785,6 +1789,74 @@ mod tests {
                 }
                 assert!(compared > 40, "{quantity}: {compared}");
             }
+        }
+    }
+
+    /// The same airfoil listed from either end shows the same curvature in
+    /// the trace, sign included, at the same place of the outline: the
+    /// line of each quantity, the curvature points and the data's own
+    /// curvature, κ positive where the outline is convex. Listed the other
+    /// way the trace runs the other way: the place at station s is at 1 - s.
+    #[test]
+    fn the_trace_shows_the_same_curvature_either_way_round() {
+        use spline_fitter::bspline_varpro::basis::linspace;
+        let curve = |points: &[(f64, f64)]| BSpline::uniform(5, points.iter().map(|&(x, y)| Vec2::new(x, y)).collect()).unwrap();
+        // The cambered two-section airfoil of the comb's reversal test.
+        let chain = vec![
+            curve(&[(1.0, 0.0), (0.7, 0.08), (0.4, 0.14), (0.1, 0.12), (0.0, 0.05), (0.0, 0.0)]),
+            curve(&[(0.0, 0.0), (0.0, -0.03), (0.15, -0.05), (0.45, -0.02), (0.75, 0.0), (1.0, 0.0)]),
+        ];
+        let back: Vec<BSpline> = chain
+            .iter()
+            .rev()
+            .map(|c| BSpline {
+                knots: c.knots.iter().rev().map(|t| 1.0 - t).collect(),
+                control_points: c.control_points.iter().rev().copied().collect(),
+                ..c.clone()
+            })
+            .collect();
+        // Data on the curves, the junction once.
+        let data: Vec<Vec2> =
+            chain.iter().enumerate().flat_map(|(k, c)| linspace(0.0, 1.0, 30).into_iter().skip(usize::from(k > 0)).map(|u| c.point(u))).collect();
+        let data_back: Vec<Vec2> = data.iter().rev().copied().collect();
+        let n = data.len();
+        for quantity in 0..4 {
+            let key = (0, quantity, true, true);
+            let f = Measured::shape_of_curves(chain.clone(), &data, None, key, vec![]);
+            let b = Measured::shape_of_curves(back.clone(), &data_back, None, key, vec![]);
+            let junction = f.junctions[0];
+            assert!((junction - (1.0 - b.junctions[0])).abs() < 1e-9);
+            let mut compared = 0;
+            for s in linspace(0.01, 0.99, 99).into_iter().filter(|s| (s - junction).abs() > 0.01) {
+                let (vf, vb) = (f.value_at(s, quantity).unwrap(), b.value_at(1.0 - s, quantity).unwrap());
+                assert!((vf - vb).abs() <= 1e-3 * vf.abs().max(f.reference), "quantity {quantity} at {s}: {vf} against {vb}");
+                compared += usize::from(vf.abs() > 1e-3 * f.reference);
+            }
+            assert!(compared > 80, "{quantity}: {compared}");
+            if quantity > 0 {
+                assert!(f.extrema.is_empty(), "the curvature points are of κ");
+                continue;
+            }
+            // The curvature points: the same places, the same values.
+            assert!(!f.extrema.is_empty() && f.extrema.len() == b.extrema.len(), "{:?} against {:?}", f.extrema, b.extrema);
+            let largest = f.extrema.iter().map(|e| e.2.abs()).fold(0.0, f64::max);
+            for ((kf, sf, vf), (kb, sb, vb)) in f.extrema.iter().zip(b.extrema.iter().rev()) {
+                assert!(*kf == 1 - kb && (sf - (1.0 - sb)).abs() < 1e-6 && (vf - vb).abs() <= 1e-6 * largest, "{sf} {vf} against {sb} {vb}");
+            }
+            assert_eq!(f.inflections.len(), b.inflections.len());
+            for ((kf, sf), (kb, sb)) in f.inflections.iter().zip(b.inflections.iter().rev()) {
+                assert!(*kf == 1 - kb && (sf - (1.0 - sb)).abs() < 1e-6, "{sf} against {sb}");
+            }
+            // The data's own curvature, point by point.
+            assert_eq!(f.data_kappa.len(), n - 2);
+            for ((i, kf), (j, kb)) in f.data_kappa.iter().zip(b.data_kappa.iter().rev()) {
+                assert!(*i == n - 1 - j && (kf - kb).abs() <= 1e-12 * kf.abs(), "{i}: {kf} against {kb}");
+            }
+            // Convex at the nose: positive, both ways round.
+            let nose = f.value_at(junction - 0.02, 0).unwrap();
+            assert!(nose > 0.0 && b.value_at(1.0 - junction + 0.02, 0).unwrap() > 0.0, "{nose}");
+            let data_nose = f.data_kappa.iter().find(|(i, _)| *i == 29).map(|(_, k)| *k).unwrap();
+            assert!(data_nose > 0.0, "{data_nose}");
         }
     }
 

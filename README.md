@@ -993,8 +993,21 @@ Python results), and differs on purpose where the behaviour was a defect:
   rounding (a straight line, or an S whose two lobes cancel) has no
   turning sense, and rounding gave its area a sign that was often the same
   both ways round; it counts as counterclockwise when it runs from left to
-  right (bottom to top when it runs straight up or down). The trace's
-  curvature channel shows the same values, sign included.
+  right (bottom to top when it runs straight up or down).
+- Every curvature shown is signed by the outline's orientation, so a file
+  listed clockwise looks exactly as the same airfoil listed
+  counterclockwise: κ is positive where the outline is convex (κ as
+  computed, positive turning counterclockwise, times the orientation),
+  and its derivatives are taken along the arc run counterclockwise, so
+  dκ/ds and d³κ/ds³ are as computed and κ and d²κ/ds² times the
+  orientation (`overlays::shown_sign`). The comb draws its teeth along the
+  outward normal by these values (the same teeth as above), and the
+  trace's curvature channel, its readout, the curvature points' values and
+  the data's own curvature show them; before, a clockwise file showed κ
+  and d²κ/ds² negative where it was convex, and the data's own curvature
+  too. Counterclockwise (Selig) points show what they did. The report's
+  curvature figures (largest |κ|, |dκ/ds|, the jumps at the junctions,
+  the counts) are sizes and counts, the same either way round.
 - Every plot autoscales as pyqtgraph's do: it follows its data until you
   zoom or pan; then a button in its lower left corner (the corners of a
   frame, where pyqtgraph shows "A") or a double-click shows all the data

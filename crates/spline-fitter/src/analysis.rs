@@ -784,6 +784,56 @@ mod tests {
         assert_eq!(bspline_varpro::diagnostics::curvature_inflections(&fit.curves())[0].0, 1, "on the lower section");
     }
 
+    /// The curvature measures do not depend on the end the points are
+    /// listed from: the same curves listed the other way measure the same
+    /// (their junctions in the other order), and a file listed clockwise
+    /// fits to a curve that measures as the one listed counterclockwise.
+    /// Every figure is a size (|κ|, |Δκ|, |Δ dκ/ds|) or a count of places.
+    #[test]
+    fn curvature_measures_are_the_same_either_way_round() {
+        let points: Vec<Vec2> = bspline_varpro::airfoil::Naca4::new("6409", true)
+            .unwrap()
+            .points(41)
+            .iter()
+            .map(|p| p.map(|v| (v * 1e6).round_ties_even() / 1e6))
+            .collect();
+        let back: Vec<Vec2> = points.iter().rev().copied().collect();
+        let config = SplineConfig { num_control_points: 12, ..Default::default() };
+        let fitted = |points: Vec<Vec2>| {
+            let airfoil = crate::geometry::AirfoilData::new(points, 2, "naca6409", "NACA 6409", 6).unwrap();
+            let fit = to_fit(run_optimization(&config, &OptimizationConfig::default(), &airfoil, &mut Unmonitored).unwrap(), config.degree);
+            (fit_report(&airfoil.sections, &fit, Some(6), None).fairness.unwrap(), fit.curves())
+        };
+        let ((f, curves), (b, _)) = (fitted(points), fitted(back));
+        let reversed: Vec<BSpline> = curves
+            .iter()
+            .rev()
+            .map(|c| BSpline {
+                knots: c.knots.iter().rev().map(|t| 1.0 - t).collect(),
+                control_points: c.control_points.iter().rev().copied().collect(),
+                ..c.clone()
+            })
+            .collect();
+        let (same, other) = (fairness_report(&curves, 5).unwrap(), fairness_report(&reversed, 5).unwrap());
+        for (a, b, exact) in [(&same, &other, true), (&f, &b, false)] {
+            // The curves listed the other way measure to within rounding;
+            // a fit of the file listed the other way to within the fit.
+            let rel = if exact { 1e-9 } else { 1e-3 };
+            assert_eq!((a.curvature_extrema, a.inflections), (b.curvature_extrema, b.inflections));
+            assert_eq!(a.inflections, Some(1), "the lower side turns concave");
+            assert!(close(a.max_curvature, b.max_curvature, rel) && close(a.max_curvature_slope, b.max_curvature_slope, rel), "{a:?} {b:?}");
+            assert!(close(a.roughness, b.roughness, rel) && close(a.leading_edge_radius.unwrap(), b.leading_edge_radius.unwrap(), rel), "{a:?} {b:?}");
+            assert_eq!(a.junctions.len(), b.junctions.len());
+            for (ja, jb) in a.junctions.iter().zip(b.junctions.iter().rev()) {
+                // Jumps of rounding at a G3 junction: alike in size only.
+                let near = |x: f64, y: f64, size: f64| (x - y).abs() <= rel * size.max(x.abs()).max(y.abs()) || x.max(y) < 1e-9 * size;
+                assert!(near(ja.curvature_jump, jb.curvature_jump, a.max_curvature), "{ja:?} {jb:?}");
+                assert!(near(ja.curvature_slope_jump, jb.curvature_slope_jump, a.max_curvature_slope), "{ja:?} {jb:?}");
+                assert!(near(ja.tangent_angle_deg, jb.tangent_angle_deg, 1.0) && near(ja.gap, jb.gap, 1.0), "{ja:?} {jb:?}");
+            }
+        }
+    }
+
     /// A NACA 0012 of 81 points and a fit of it.
     fn naca0012_fit() -> (crate::geometry::AirfoilData, FitResult) {
         let points: Vec<Vec2> = bspline_varpro::airfoil::Naca4::new("0012", true)

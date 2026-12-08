@@ -185,9 +185,10 @@ impl CombLaw {
     }
 }
 
-/// One tooth of the comb: where it stands on the curve, the curve's right
-/// normal there, and the quantity there on the airfoil scaled to a unit
-/// chord.
+/// One tooth of the comb: where it stands on the curve, the outline's
+/// outward normal there (the curve's right normal times the chain's
+/// [`orientation`]), and the quantity there on the airfoil scaled to a
+/// unit chord, signed as it is shown ([`shown_sign`]).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Tooth {
     pub base: Vec2,
@@ -240,39 +241,55 @@ pub fn comb_reference(curves: &[BSpline], quantity: usize) -> (f64, f64) {
     (chord, sizes.get(sizes.len() / 2).copied().unwrap_or(0.0))
 }
 
-/// The sign a value of the comb's `quantity` on `curves` is shown with,
-/// by the comb and by the trace alike: for dκ/ds and d³κ/ds³ the
-/// orientation of the chain (+1 counterclockwise, -1 clockwise), so they
-/// do not change sign when the points are listed from the other end; +1
-/// for κ and d²κ/ds² (see [`comb_teeth`]).
-pub fn comb_side(curves: &[BSpline], quantity: usize) -> f64 {
-    match quantity % 2 {
-        1 => orientation(&chain_samples(curves)),
-        _ => 1.0,
+/// The orientation of a chain of curves: [`orientation`] of its points
+/// at 200 parameters each, in chain order.
+pub fn chain_orientation(curves: &[BSpline]) -> f64 {
+    orientation(&chain_samples(curves))
+}
+
+/// The sign a value of the comb's `quantity` (κ, or its `quantity`-th
+/// derivative along the arc) on an outline of `orientation` (+1
+/// counterclockwise, -1 clockwise: [`orientation`], [`chain_orientation`])
+/// is shown with, wherever the app shows one: the comb, the trace's
+/// curvature channel and its readout, the curvature points' values and
+/// the data's own curvature ([`data_curvature`]).
+///
+/// The one rule: κ is positive where the outline is convex (bends toward
+/// its inside), and its derivatives are taken along the arc running
+/// counterclockwise round it. κ as computed is positive where the curve
+/// turns counterclockwise as it runs, so convex is positive for points
+/// listed counterclockwise (Selig order) and negative for points listed
+/// clockwise; times the orientation it is convex-positive either way. The
+/// arc run counterclockwise is the arc as listed times the orientation, so
+/// the `n`-th derivative takes the orientation `n` times more: the sign is
+/// the orientation to the power `n + 1`, the orientation for κ and
+/// d²κ/ds², +1 for dκ/ds and d³κ/ds³ (which a reversal leaves as they are:
+/// κ and the direction of the arc turn round together). Every value is the
+/// same at the same place of the outline whichever end its points are
+/// listed from, and as before for points listed counterclockwise.
+pub fn shown_sign(orientation: f64, quantity: usize) -> f64 {
+    if quantity % 2 == 0 {
+        orientation
+    } else {
+        1.0
     }
 }
 
 /// The curvature comb's teeth: per section, `density` teeth along the
-/// right normal, spaced as [`comb_parameters`] spaces them, with the
+/// outward normal, spaced as [`comb_parameters`] spaces them, with the
 /// quantity of the airfoil scaled to a unit chord (the comb looks the same
-/// at any size of the data).
+/// at any size of the data), signed as shown ([`shown_sign`]): a convex
+/// outline has its κ comb outside, whichever end its points are listed
+/// from, as does every other quantity where it is positive.
 ///
-/// Listed the other way, a curve's right normal turns round and so do the
-/// signs of κ and d²κ/ds², so their teeth stay where they were; dκ/ds and
-/// d³κ/ds³ keep their signs (an odd number of derivatives along an arc
-/// length that runs the other way), so their teeth would change sides.
-/// Their values are taken times the orientation of the chain (+1
-/// counterclockwise, by its signed area, -1 clockwise), which turns round
-/// with the normal: every comb is on the same side whichever end the
-/// points are listed from, and as before for points listed
-/// counterclockwise (Selig order). A chain that encloses no area (a
-/// straight line, or an S whose two lobes cancel, where dκ/ds is not 0)
-/// takes its orientation from the direction it runs ([`orientation`]).
-/// The trace shows the same values ([`comb_side`]).
+/// A chain that encloses no area (a straight line, or an S whose two lobes
+/// cancel, where dκ/ds is not 0) takes its orientation from the direction
+/// it runs ([`orientation`]). The trace shows the same values.
 pub fn comb_teeth(curves: &[BSpline], quantity: usize, density: usize) -> CombTeeth {
     let density = density.max(5);
     let (chord, reference) = comb_reference(curves, quantity);
-    let unit = comb_side(curves, quantity) * unit_chord_factor(chord, quantity);
+    let turning = chain_orientation(curves);
+    let unit = shown_sign(turning, quantity) * unit_chord_factor(chord, quantity);
     let sections = curves
         .iter()
         .map(|curve| {
@@ -283,7 +300,7 @@ pub fn comb_teeth(curves: &[BSpline], quantity: usize, density: usize) -> CombTe
                 .map(|(&u, &v)| {
                     let d = curve.derivatives(u, 1);
                     let speed = d[1].norm();
-                    let normal = if speed > 1e-12 { Vec2::new(d[1].y, -d[1].x) / speed } else { Vec2::zeros() };
+                    let normal = if speed > 1e-12 { Vec2::new(d[1].y, -d[1].x) / speed * turning } else { Vec2::zeros() };
                     Tooth { base: d[0], normal, value: if v.is_finite() { v * unit } else { 0.0 } }
                 })
                 .collect()
@@ -415,14 +432,16 @@ pub fn polyline_stations(points: &[Vec2]) -> Vec<f64> {
 
 /// The data's own curvature: for each point with a neighbour on either
 /// side, the Menger curvature of the three (the circle through them),
-/// signed as the curve's (positive turning counterclockwise). The first
-/// and last point have none.
-pub fn data_curvature(points: &[Vec2]) -> Vec<(usize, f64)> {
+/// signed as the curve's κ is shown on an outline of `orientation`
+/// ([`shown_sign`]: positive where it is convex). The first and last point
+/// have none.
+pub fn data_curvature(points: &[Vec2], orientation: f64) -> Vec<(usize, f64)> {
+    let sign = shown_sign(orientation, 0);
     (1..points.len().saturating_sub(1))
         .filter_map(|i| {
             let (a, b, c) = (points[i - 1], points[i], points[i + 1]);
             let lengths = (b - a).norm() * (c - b).norm() * (c - a).norm();
-            let k = 2.0 * spline_fitter::bspline_varpro::curve::cross(b - a, c - b) / lengths;
+            let k = sign * 2.0 * spline_fitter::bspline_varpro::curve::cross(b - a, c - b) / lengths;
             (lengths > 0.0 && k.is_finite()).then_some((i, k))
         })
         .collect()
@@ -617,18 +636,19 @@ mod tests {
         comb.sections.iter().map(|teeth| teeth.iter().map(|t| [t.base, t.base + t.normal * (0.05 * t.value)]).collect()).collect()
     }
 
-    /// Every comb, κ to d³κ/ds³, is the same when the points are listed
-    /// the other way: each tooth on the same side, of the same length.
-    #[test]
-    fn combs_stay_on_their_side_when_the_curve_is_reversed() {
+    /// A cambered airfoil of two sections, its curvature and every
+    /// derivative of it varying along it, listed counterclockwise.
+    fn cambered() -> Vec<BSpline> {
         let curve = |points: &[(f64, f64)]| BSpline::uniform(5, points.iter().map(|&(x, y)| Vec2::new(x, y)).collect()).unwrap();
-        // A cambered airfoil of two sections, its curvature and every
-        // derivative of it varying along it.
-        let chain = [
+        vec![
             curve(&[(1.0, 0.0), (0.7, 0.08), (0.4, 0.14), (0.1, 0.12), (0.0, 0.05), (0.0, 0.0)]),
             curve(&[(0.0, 0.0), (0.0, -0.03), (0.15, -0.05), (0.45, -0.02), (0.75, 0.0), (1.0, 0.0)]),
-        ];
-        let back: Vec<BSpline> = chain
+        ]
+    }
+
+    /// The same chain listed from the other end.
+    fn reversed(chain: &[BSpline]) -> Vec<BSpline> {
+        chain
             .iter()
             .rev()
             .map(|c| BSpline {
@@ -636,10 +656,19 @@ mod tests {
                 control_points: c.control_points.iter().rev().copied().collect(),
                 ..c.clone()
             })
-            .collect();
+            .collect()
+    }
+
+    /// Every comb, κ to d³κ/ds³, is the same when the points are listed
+    /// the other way: each tooth on the same side, of the same length, its
+    /// value the same, sign included.
+    #[test]
+    fn combs_stay_on_their_side_when_the_curve_is_reversed() {
+        let chain = cambered();
+        let back = reversed(&chain);
         for quantity in 0..4 {
-            let forward = teeth_drawn(&comb_teeth(&chain, quantity, 40));
-            let reversed = teeth_drawn(&comb_teeth(&back, quantity, 40));
+            let (forward_comb, reversed_comb) = (comb_teeth(&chain, quantity, 40), comb_teeth(&back, quantity, 40));
+            let (forward, reversed) = (teeth_drawn(&forward_comb), teeth_drawn(&reversed_comb));
             let longest = forward.iter().flatten().map(|[a, b]| (b - a).norm()).fold(0.0, f64::max);
             assert!(longest > 1e-3, "{quantity}: {longest}");
             // Section 0 forward is section 1 reversed, its teeth in reverse.
@@ -649,8 +678,58 @@ mod tests {
                 for ([fb, ft], [rb, rt]) in f.iter().zip(r.iter().rev()) {
                     assert!((fb - rb).norm() < 1e-9 && (ft - rt).norm() < 1e-6 * longest, "{quantity}: {fb} {ft} against {rb} {rt}");
                 }
+                let largest = forward_comb.sections.iter().flatten().map(|t| t.value.abs()).fold(0.0, f64::max);
+                for (f, r) in forward_comb.sections[side].iter().zip(reversed_comb.sections[other].iter().rev()) {
+                    assert!((f.value - r.value).abs() <= 1e-6 * largest, "{quantity}: {} against {}", f.value, r.value);
+                    assert!((f.normal - r.normal).norm() < 1e-9, "{quantity}: the outward normal");
+                }
             }
         }
+    }
+
+    /// κ is positive where the outline is convex, whichever way its points
+    /// run: at the nose of the cambered airfoil, and all round a circle
+    /// listed either way; its comb stands outside.
+    #[test]
+    fn convex_is_positive_either_way_round() {
+        let chain = cambered();
+        for curves in [chain.clone(), reversed(&chain)] {
+            let comb = comb_teeth(&curves, 0, 40);
+            // The tooth nearest the nose, (0, 0).
+            let nose = comb.sections.iter().flatten().min_by(|a, b| a.base.norm().total_cmp(&b.base.norm())).unwrap();
+            assert!(nose.value > 0.0 && nose.normal.x < -0.9, "{nose:?}");
+        }
+        let circle: Vec<Vec2> = (0..36)
+            .map(|i| {
+                let a = i as f64 * std::f64::consts::TAU / 36.0;
+                Vec2::new(a.cos(), a.sin())
+            })
+            .collect();
+        for points in [circle.clone(), circle.iter().rev().copied().collect()] {
+            let kappa = data_curvature(&points, orientation(&points));
+            assert_eq!(kappa.len(), 34);
+            assert!(kappa.iter().all(|(_, k)| (k - 1.0).abs() < 1e-2), "{kappa:?}");
+        }
+    }
+
+    /// The data's own curvature is the same at each point whichever end
+    /// the points are listed from, exactly: the circle through a point and
+    /// its neighbours does not depend on their order.
+    #[test]
+    fn the_datas_curvature_is_the_same_either_way_round() {
+        use spline_fitter::bspline_varpro::airfoil::Naca4;
+        let points = Naca4::new("6412", true).unwrap().points(41);
+        let back: Vec<Vec2> = points.iter().rev().copied().collect();
+        let (forward, reversed) = (data_curvature(&points, orientation(&points)), data_curvature(&back, orientation(&back)));
+        assert_eq!(orientation(&points), -orientation(&back));
+        assert_eq!(forward.len(), reversed.len());
+        let n = points.len();
+        for ((i, f), (j, r)) in forward.iter().zip(reversed.iter().rev()) {
+            assert_eq!((*i, *f), (n - 1 - j, *r));
+        }
+        // The nose bends the outline toward its inside: positive.
+        let nose = forward.iter().find(|(i, _)| *i == n / 2).unwrap().1;
+        assert!(nose > 10.0, "{nose}");
     }
 
     /// A curve that encloses no area, as a point-symmetric S, has every
