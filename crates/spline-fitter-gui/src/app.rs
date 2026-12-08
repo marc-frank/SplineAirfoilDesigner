@@ -1777,6 +1777,18 @@ impl App {
         let Some(measuring) = self.measuring.as_mut() else { return };
         let measured = measuring.poll();
         let finished = measuring.finished();
+        if !measured.is_empty() {
+            let projects = &mut self.projects;
+            if let Some(file) = projects.file.as_mut() {
+                // The deleted runs too, so that restored they have it.
+                let aside = projects.deleted.iter_mut().flat_map(crate::explorer::Deleted::runs_mut);
+                // The log is made again only for what it shows: a shape is
+                // not among its columns.
+                if measuring.adopt(measured, &mut file.runs, aside).curvature {
+                    projects.touch();
+                }
+            }
+        }
         if finished {
             self.measuring = None;
         } else if cfg!(target_arch = "wasm32") || !measuring.begun() {
@@ -1785,13 +1797,6 @@ impl App {
             ctx.request_repaint();
         } else {
             ctx.request_repaint_after(std::time::Duration::from_millis(250));
-        }
-        if let Some(file) = self.projects.file.as_mut().filter(|_| !measured.is_empty()) {
-            // The log is made again only for what it shows: a shape is
-            // not among its columns.
-            if crate::measuring::adopt(file, measured).curvature {
-                self.projects.touch();
-            }
         }
     }
 

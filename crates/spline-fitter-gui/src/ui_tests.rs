@@ -4351,6 +4351,38 @@ fn an_older_project_s_measures_are_taken_in_the_background() {
     assert_eq!(cells(&mut again), after);
 }
 
+/// A run of an older project deleted before the background measuring came
+/// to it, and restored once the measuring has ended, has its measures:
+/// the measuring gave them to it where it waited to be restored.
+#[test]
+fn a_run_deleted_while_measured_is_restored_with_its_measures() {
+    const PYTHON: &[u8] = include_bytes!("../../spline-fitter/tests/fixtures/python.asfproj");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("python.asfproj");
+    std::fs::write(&path, PYTHON).unwrap();
+    let mut h = harness();
+    assert!(h.state_mut().open_project(&path));
+    assert!(h.state().measuring.as_ref().is_some_and(|m| !m.begun()), "the runs lack measures");
+    let number = h.state().projects.runs()[0].number;
+    h.state_mut().projects.selected = [Row::Run(number)].into();
+    h.state_mut().delete_selected_runs();
+    assert!(h.state().projects.run(number).is_none(), "deleted");
+    let deadline = std::time::Instant::now() + Duration::from_secs(120);
+    while h.state().measuring.is_some() {
+        assert!(std::time::Instant::now() < deadline, "measured in time");
+        std::thread::sleep(Duration::from_millis(20));
+        h.run_steps(1);
+    }
+    h.state_mut().restore_deleted_runs();
+    h.run_steps(2);
+    let report = h.state().projects.run(number).expect("restored").result.report.clone().unwrap();
+    assert!(!report.lacks_curvature() && !report.lacks_shape(), "{report:?}");
+    let roughness = crate::runs::column_named("Roughness").unwrap();
+    let table = h.state_mut().table();
+    let cell = &table.rows.iter().find(|(row, _)| *row == Row::Run(number)).expect("its row").1[roughness].0;
+    assert!(matches!(cell, crate::runs::Cell::Float(_)), "{cell:?}");
+}
+
 /// Saving over a file of format 1 or 2 asks first: format 3 is what
 /// versions before 0.3 cannot open. Cancel leaves the file as it was;
 /// Convert saves the project to it, and a later Save does not ask again.

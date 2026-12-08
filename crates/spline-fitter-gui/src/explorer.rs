@@ -69,6 +69,12 @@ impl Deleted {
         self.airfoils.is_empty() && self.runs.is_empty() && self.searches.is_empty()
     }
 
+    /// The runs it took away, to give them what was measured of them
+    /// meanwhile ([`crate::measuring`]): restored, they have it.
+    pub(crate) fn runs_mut(&mut self) -> impl Iterator<Item = &mut Arc<Run>> {
+        self.runs.iter_mut()
+    }
+
     /// Forgets the deleted fits of a search that is run again: they are of
     /// the search it replaces, as the fits that were not deleted are.
     pub(crate) fn forget_fits_of(&mut self, search: u32) {
