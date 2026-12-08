@@ -9492,11 +9492,18 @@ fn a_held_key_steps_without_measuring_every_run_s_shape() {
     // (One shape a tenth of a second: fewer than the steps, however slow
     // the machine's frames are below that.)
     assert!(h.state().trace.shapes - shapes < 4, "fewer shapes than steps while the key repeats ({})", h.state().trace.shapes - shapes);
-    // Let go: the run shown gets its own shape.
+    // Let go: the run shown gets its own shape, measured at most once more
+    // (none where the last held step already found its tenth of a second
+    // up, as on a slow machine).
     let held = h.state().trace.shapes;
     std::thread::sleep(Duration::from_millis(120));
     h.run_steps(2);
-    assert_eq!(h.state().trace.shapes, held + 1, "measured once the key is let go");
+    assert!(h.state().trace.shapes - held <= 1, "measured at most once after the key is let go ({})", h.state().trace.shapes - held);
+    assert!(h.state().trace.shape_is_current(), "the run shown has its own shape once the key is let go");
+    h.run_steps(2);
+    let settled = h.state().trace.shapes;
+    h.run_steps(2);
+    assert_eq!(h.state().trace.shapes, settled, "and is not measured again");
 }
 
 /// A change of a display choice (a layer of the profile toggled in the

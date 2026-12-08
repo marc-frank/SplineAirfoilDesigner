@@ -647,6 +647,13 @@ fn clamp_view((lo, hi): (f64, f64)) -> (f64, f64) {
 }
 
 impl Trace {
+    /// Whether the shape drawn is the one measured for the curves shown,
+    /// not one kept from an earlier run (the tests read it).
+    #[cfg(test)]
+    pub fn shape_is_current(&self) -> bool {
+        self.measured.as_ref().is_some_and(|m| m.shape == m.key)
+    }
+
     /// The channels wanted, top to bottom.
     pub fn wanted(&self) -> Vec<Channel> {
         Channel::ALL.into_iter().filter(|c| self.is_on(*c)).collect()
