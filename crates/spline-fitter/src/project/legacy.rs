@@ -25,7 +25,7 @@ use bspline_varpro::numfmt::shortest;
 use bspline_varpro::KnotPlacement;
 
 use crate::analysis::{FairnessReport, JunctionReport, Report, ShapeReport};
-use crate::geometry::{split_at, AirfoilData, Place, Seam, Split};
+use crate::geometry::{cut_into_sections_by, split_at, AirfoilData, Place, Seam, Split, Ties};
 use crate::models::{
     placement_from_value, ContinuityMode, FitResult, IterationRecord, OptimizationConfig, OptimizerType, Parameterization, SplineConfig,
     ToleranceMetric,
@@ -156,14 +156,16 @@ impl ProjectFile {
     /// that gives `junctions` of them: as the airfoil is kept, when it is
     /// cut for that section count and with or without corners as `config`
     /// says (in a project written while corners cut the outline themselves,
-    /// also at corners beside the layout's junctions), else cut anew.
+    /// also at corners beside the layout's junctions), else cut anew as
+    /// formats 1 and 2 cut, a tie at the first listed point
+    /// ([`Ties::First`]).
     fn seams_of(&self, airfoil: &str, config: &SplineConfig, junctions: usize) -> Option<Vec<Seam>> {
         let kept = self.airfoil(airfoil)?;
         let as_kept = kept.split.sections == config.num_sections && kept.split.corners == config.split_at_corners && kept.seams.len() == junctions;
         if as_kept {
             return Some(kept.seams.clone());
         }
-        let seams = kept.resplit(config.split()).ok()?.seams;
+        let (_, _, seams) = cut_into_sections_by(&kept.coordinates, config.split(), Ties::First).ok()?;
         (seams.len() == junctions).then_some(seams)
     }
 
@@ -1728,6 +1730,26 @@ mod tests {
             assert_eq!(json(change).unwrap_err().0, "Airfoil 1: the corner and layout junctions do not describe the junction indices.");
         }
         assert_eq!(json(&|a| a["corner_junctions"] = serde_json::json!([0, 0, 1])).unwrap_err().0, "Airfoil 1: 'corner_junctions' holds something other than true or false.");
+    }
+
+    /// A run on an airfoil kept for other settings is read as cut the way
+    /// formats 1 and 2 cut, a tie at the first listed point: a flat front
+    /// whose two corners tie for the nose was cut at the first, a corner,
+    /// and its run was fitted with G0 there. (Cut as now, between the two,
+    /// at the middle of the face, the junction is no corner, and the
+    /// continuity would be left as set.)
+    #[test]
+    fn a_tie_is_read_as_formats_1_and_2_cut_it() {
+        let side: Vec<Vec2> = (0..=200).map(|i| 1.0 - i as f64 * 0.005).map(|x| Vec2::new(x, 0.004 + 0.03 * x * (1.0 - x))).collect();
+        let points: Vec<Vec2> = side.iter().copied().chain([Vec2::zeros()]).chain(side.iter().rev().map(|p| Vec2::new(p.x, -p.y))).collect();
+        let config = SplineConfig::default();
+        assert!(config.split_at_corners && config.num_sections == 2);
+        let (_, first, seams) = crate::geometry::cut_into_sections_by(&points, config.split(), Ties::First).unwrap();
+        assert_eq!((first, seams[0].corner), (vec![Place::Point(200)], true));
+        let (_, between, seams) = crate::geometry::cut_into_sections_by(&points, config.split(), Ties::Between).unwrap();
+        assert_eq!((between, seams[0].corner), (vec![Place::Point(201)], false));
+        let (p, id) = ProjectFile::new(AirfoilData::new(points, 1, "flat", "Flat", 6).unwrap());
+        assert_eq!(p.config_as_fitted(&id, &config, 1).continuity, ContinuityMode::G0);
     }
 
     #[test]

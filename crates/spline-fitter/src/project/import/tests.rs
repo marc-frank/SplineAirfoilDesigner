@@ -598,7 +598,8 @@ fn retired_optimizer(warning: &str) -> bool {
 /// the file holds under its number, with its link, settings and curve bit
 /// for bit as the reader of before reads them, the runs taking the ways to
 /// their cut that `paths` gives for the count of runs (each the cut its
-/// settings make today); saved as format 3 in steps to a temporary folder,
+/// settings make by format 2's rule, a tie at the first listed point);
+/// saved as format 3 in steps to a temporary folder,
 /// as File > Save project saves it, and opened again in steps, it is the
 /// same project. What it finds, its sizes and its times are printed before
 /// it fails on any of it.
@@ -681,14 +682,18 @@ fn imported_whole(var: &str, retired: bool, paths_of: fn(usize) -> [usize; 3]) {
     for r in &p.runs {
         let split = r.spline_config.split();
         let outline = &p.airfoil(r.airfoil).unwrap().outline;
-        let recut = made.entry((r.airfoil, split.sections, split.corners)).or_insert_with(|| outline.cut(split).ok().map(|a| a.cut()));
+        // As formats 1 and 2 cut, a tie at the first listed point, which
+        // the import keeps (spec 15.9).
+        let recut = made.entry((r.airfoil, split.sections, split.corners)).or_insert_with(|| {
+            crate::geometry::cut_into_sections_by(&outline.coordinates, split, crate::geometry::Ties::First).ok().map(|(_, junctions, seams)| Cut { junctions, seams })
+        });
         if r.cut.is_none() || r.cut != *recut {
             unlike.push(r.number);
         }
     }
     let recut_at = started.elapsed();
     println!(
-        "  runs on a cut other than the one their settings make today: {} {:?} (checked in {recut_at:.2?})",
+        "  runs on a cut other than the one their settings make by format 2's rule: {} {:?} (checked in {recut_at:.2?})",
         unlike.len(),
         &unlike[..unlike.len().min(10)]
     );
@@ -726,7 +731,7 @@ fn imported_whole(var: &str, retired: bool, paths_of: fn(usize) -> [usize; 3]) {
     assert!(unexpected.is_empty(), "{} warnings: {:?}", unexpected.len(), &unexpected[..unexpected.len().min(10)]);
     assert!(changed.is_empty(), "unlike the file: {changed:?}");
     assert_eq!(paths, paths_of(old.runs.len()), "runs on (a) the cut kept, (b) the cut of their settings, (c) none");
-    assert!(unlike.is_empty(), "runs on a cut other than the one their settings make today: {unlike:?}");
+    assert!(unlike.is_empty(), "runs on a cut other than the one their settings make by format 2's rule: {unlike:?}");
 }
 
 /// What of the file, as the reader of before read it (`old`), the import
