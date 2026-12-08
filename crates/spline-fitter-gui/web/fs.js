@@ -13,13 +13,17 @@
   // Ctrl+F reaches the log's filter (where the browser would open its Find
   // bar and take the keys). (Ctrl+O and Ctrl+S are kept from it by the
   // toolkit. Ctrl+N and Ctrl+Shift+N are the browser's alone: no page is
-  // told of them.)
+  // told of them.) F1 opens the app's Keyboard shortcuts, where the browser
+  // would open its own help in a new tab.
   const OWN = { r: [false], e: [false, true], b: [false], o: [true], f: [false] };
   window.addEventListener(
     "keydown",
     (event) => {
       const shifts = OWN[event.key.toLowerCase()];
       if ((event.ctrlKey || event.metaKey) && !event.altKey && shifts && shifts.includes(event.shiftKey)) {
+        event.preventDefault();
+      }
+      if (event.key === "F1" && !(event.ctrlKey || event.metaKey || event.altKey || event.shiftKey)) {
         event.preventDefault();
       }
     },

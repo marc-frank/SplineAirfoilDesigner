@@ -7224,6 +7224,212 @@ fn f1_lists_the_keys() {
     assert!(h.state().shortcuts.is_none());
 }
 
+/// The widget that has the keys, and where it is.
+fn focused(h: &Harness<'static, App>) -> Option<(egui::Id, egui::Rect)> {
+    let id = h.ctx.memory(|m| m.focused())?;
+    Some((id, h.ctx.read_response(id)?.rect))
+}
+
+/// Preferences and Keyboard shortcuts leave the main window live, and take
+/// only the keys meant for them: Enter in the main window, or in a dialog
+/// over them, does not close them; Esc in them while a fit runs closes
+/// them and leaves the fit running; F1 does nothing while a field is typed
+/// in, brings Keyboard shortcuts the keys from the main window, and closes
+/// it from inside it.
+#[test]
+fn windows_beside_the_main_window_take_only_their_own_keys() {
+    use crate::dialogs::{Dialog, Section};
+    use egui_kittest::kittest::Queryable;
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 81, true);
+    h.run_steps(2);
+    let commit_a_field = |h: &mut Harness<'static, App>| {
+        let field = settings_control(h, "Control points");
+        click_at(h, field.left() + 30.0, field.center().y);
+        assert!(h.state().typing(&h.ctx), "the field has the keys");
+        key(h, egui::Key::Enter, egui::Modifiers::NONE);
+        // Enter again, with nothing focused: the log's Load settings.
+        key(h, egui::Key::Enter, egui::Modifiers::NONE);
+    };
+    h.state_mut().open_preferences(Section::Appearance);
+    h.run_steps(4);
+    commit_a_field(&mut h);
+    assert!(h.state().preferences.is_some(), "Enter in the main window left Preferences open");
+    h.state_mut().preferences = None;
+    h.state_mut().toggle_shortcuts();
+    h.run_steps(4);
+    commit_a_field(&mut h);
+    assert!(h.state().shortcuts.is_some(), "Enter in the main window left Keyboard shortcuts open");
+    h.state_mut().shortcuts = None;
+    h.run_steps(2);
+
+    // F1 while a field is typed in is the field's: nothing opens.
+    let field = settings_control(&h, "Control points");
+    click_at(&mut h, field.left() + 30.0, field.center().y);
+    key(&mut h, egui::Key::F1, egui::Modifiers::NONE);
+    h.run_steps(2);
+    assert!(h.state().shortcuts.is_none(), "F1 fired while typing");
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    // From the main window F1 opens it, and again, open, gives it the keys
+    // back; in it, F1 closes it.
+    key(&mut h, egui::Key::F1, egui::Modifiers::NONE);
+    h.run_steps(4);
+    let filter = focused(&h).expect("the filter has the keys");
+    click_at(&mut h, field.left() + 30.0, field.center().y);
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    assert!(focused(&h).is_none_or(|(id, _)| id != filter.0));
+    key(&mut h, egui::Key::F1, egui::Modifiers::NONE);
+    h.run_steps(4);
+    assert!(h.state().shortcuts.is_some(), "F1 from the main window does not close it");
+    assert_eq!(focused(&h).map(|(id, _)| id), Some(filter.0), "the filter has the keys again");
+    key(&mut h, egui::Key::F1, egui::Modifiers::NONE);
+    h.run_steps(2);
+    assert!(h.state().shortcuts.is_none(), "F1 in it closes it");
+
+    // Enter in a dialog over Preferences is the dialog's.
+    h.state_mut().open_preferences(Section::Appearance);
+    h.run_steps(4);
+    h.state_mut().dialog = Some(Dialog::naca(&h.state().store));
+    h.run_steps(4);
+    h.input_mut().events.push(egui::Event::Text("0012".into()));
+    h.run_steps(2);
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    h.run_steps(3);
+    assert!(h.state().dialog.is_none(), "Enter pressed Create");
+    assert!(h.state().preferences.is_some(), "and left Preferences open");
+
+    // Opened again at its other section, the section's first control takes
+    // the keys.
+    h.state_mut().open_preferences(Section::Appearance);
+    h.run_steps(4);
+    let mode = focused(&h).expect("Mode has the keys");
+    h.state_mut().open_preferences(Section::Motion);
+    h.run_steps(4);
+    let scrolling = focused(&h).expect("a control has the keys");
+    // The first row under the Motion head, whose reset icon is "Default".
+    let head = h.get_by_label("Default").rect();
+    let under = scrolling.1.top() - head.bottom();
+    assert!(scrolling.0 != mode.0 && (0.0..10.0).contains(&under), "Scrolling has the keys: {scrolling:?} under {head:?}");
+    // In it, Enter presses Close (its default).
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    h.run_steps(2);
+    assert!(h.state().preferences.is_none(), "Enter in it pressed Close");
+
+    // Esc in Preferences while a sweep runs closes Preferences; the sweep
+    // runs on, and Esc in the main window then cancels it.
+    h.state_mut().new_naca_airfoil("2412", 201, true);
+    {
+        let app = h.state_mut();
+        app.settings.control_points.value.set(10);
+        app.settings.control_points.toggle(true);
+        app.settings.control_points.end.set(60);
+    }
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    h.state_mut().open_preferences(Section::Appearance);
+    h.run_steps(4);
+    assert!(h.state().fitting(), "the sweep runs");
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    h.run_steps(1);
+    assert!(h.state().preferences.is_none(), "Esc closed Preferences");
+    assert!(h.state().fitting(), "and left the sweep running");
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    finish(&mut h);
+    assert!(h.state().status.contains("ancel"), "{}", h.state().status);
+}
+
+/// A dialog is placed once, as it opens: while its content changes its top
+/// stays, so the field typed in and the buttons stay under the caret and
+/// the pointer (New NACA airfoil as digits are typed, Batch convert as its
+/// folders are chosen).
+#[test]
+fn a_dialog_stays_where_it_opened() {
+    use crate::dialogs::Dialog;
+    use egui_kittest::kittest::Queryable;
+    let mut h = harness();
+    h.run_steps(2);
+    h.state_mut().store.set_string("naca_code", "2412");
+    h.state_mut().dialog = Some(Dialog::naca(&h.state().store));
+    h.run_steps(6);
+    let place = |h: &Harness<'static, App>| (h.get_by_label("Closed").rect(), h.get_by_label("Open").rect(), h.get_by_label("Cancel").rect());
+    let opened = place(&h);
+    for code in ["", "2", "2012", "0412", "0000", "2412"] {
+        if let Some(Dialog::Naca(naca)) = h.state_mut().dialog.as_mut() {
+            naca.code = code.into();
+        }
+        h.run_steps(3);
+        assert_eq!(place(&h), opened, "with {code:?}");
+    }
+    h.state_mut().dialog = None;
+    h.run_steps(2);
+    let (source, target) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    std::fs::write(source.path().join("a.dat"), "x\n1 0\n0 0\n1 0\n").unwrap();
+    (h.state_mut().batch_source, h.state_mut().batch_target) = (String::new(), String::new());
+    h.state_mut().dialog = Some(Dialog::batch());
+    h.run_steps(6);
+    // The Choose... buttons clicked stay; the summary that comes is added
+    // under them.
+    let place = |h: &Harness<'static, App>| h.query_all_by_label("Choose...").map(|n| n.rect()).collect::<Vec<_>>();
+    let opened = place(&h);
+    h.state_mut().batch_source = source.path().to_string_lossy().into_owned();
+    h.run_steps(3);
+    h.state_mut().batch_target = target.path().to_string_lossy().into_owned();
+    h.run_steps(3);
+    assert!(h.query_by_label("Convert 1 file").is_some());
+    assert_eq!(place(&h), opened);
+}
+
+/// New NACA airfoil's sentence takes two lines at most, for every code, so
+/// the room it keeps holds it.
+#[test]
+fn the_naca_sentence_fits_two_lines() {
+    use crate::theme::{size, typeface};
+    let h = harness();
+    let width = size::DIALOG_NARROW - 2.0 * size::INSET;
+    let font = egui::FontId::proportional(typeface::READING);
+    let lines = |text: String| h.ctx.fonts_mut(|f| f.layout(text, font.clone(), egui::Color32::WHITE, width).rows.len());
+    for k in 0..10_000 {
+        let said = crate::dialogs::decode(&format!("{k:04}"));
+        assert!(lines(said.clone()) <= 2, "{said}");
+    }
+    assert!(lines(crate::dialogs::decode("24")) <= 2);
+}
+
+/// The temperature slider has the keys' ring and its keys: Left and Right
+/// step 5, Page Up and Page Down 25, Home and End go to the ends, 0 back to
+/// neutral.
+#[test]
+fn the_temperature_slider_takes_its_keys() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = harness();
+    h.run_steps(2);
+    h.state_mut().set_theme(None, Some(0));
+    h.state_mut().open_preferences(crate::dialogs::Section::Appearance);
+    h.run_steps(4);
+    // Mode has the keys; Tab gives them to the slider.
+    key(&mut h, egui::Key::Tab, egui::Modifiers::NONE);
+    for (k, readout) in [
+        (egui::Key::ArrowRight, "Warm 5"),
+        (egui::Key::PageUp, "Warm 30"),
+        (egui::Key::ArrowLeft, "Warm 25"),
+        (egui::Key::End, "Warm 100"),
+        (egui::Key::PageDown, "Warm 75"),
+        (egui::Key::Home, "Cool 100"),
+        (egui::Key::Num0, "Neutral"),
+    ] {
+        key(&mut h, k, egui::Modifiers::NONE);
+        // Neutral is also the reset icon's name.
+        let at_least = if readout == "Neutral" { 2 } else { 1 };
+        assert!(h.query_all_by_label(readout).count() >= at_least, "{k:?} gives {readout}");
+    }
+    key(&mut h, egui::Key::ArrowLeft, egui::Modifiers::NONE);
+    shot(&mut h, "p8_slider_focused");
+    std::thread::sleep(Duration::from_millis(80));
+    h.run_steps(2);
+    assert_eq!(h.state().temperature, -5, "applied");
+    assert!(h.state().preferences.is_some(), "the arrows did not move the keys out");
+}
+
 /// Every dialog in its states (Logbook section 7.7), as screenshots into
 /// SPLINE_FITTER_SHOTS named `p8_{prefix}_{state}`; `only` picks states.
 fn dialog_states(width: f32, height: f32, mode: crate::theme::ThemeMode, prefix: &str, only: Option<&[&str]>) {
@@ -7271,6 +7477,13 @@ fn dialog_states(width: f32, height: f32, mode: crate::theme::ThemeMode, prefix:
             "naca_empty",
             Box::new(|h| {
                 h.state_mut().store.set_string("naca_code", "");
+                h.state_mut().dialog = Some(Dialog::naca(&h.state().store));
+            }),
+        ),
+        (
+            "naca_2012",
+            Box::new(|h| {
+                h.state_mut().store.set_string("naca_code", "2012");
                 h.state_mut().dialog = Some(Dialog::naca(&h.state().store));
             }),
         ),

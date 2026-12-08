@@ -413,6 +413,10 @@ fn checkbox_body(ui: &mut Ui, p: &Palette, checked: &mut bool, partly: bool, tex
     } else if *checked {
         Glyph::Check.paint(ui.painter(), indicator.center(), BOX, p.sheet);
     }
+    // With the keys: the ring around the box (Space toggles it).
+    if response.has_focus() {
+        ui.painter().add(focus_ring(p, indicator));
+    }
     ui.painter().galley(egui::pos2(indicator.right() + size::LABEL_GAP, rect.center().y - galley.size().y / 2.0), galley, color);
     response.on_hover_cursor(egui::CursorIcon::Default)
 }
@@ -604,19 +608,36 @@ fn field_body(
 }
 
 /// The temperature slider: a 4-point groove from cool to warm and a
-/// 12-point round handle; values -100 to 100.
+/// 12-point round handle; values -100 to 100. With the keys, the ring
+/// around the handle; Left and Right step 5, Page Down and Page Up 25,
+/// Home and End go to the ends, 0 back to neutral.
 pub fn temperature_slider(ui: &mut Ui, p: &Palette, value: &mut i32, width: f32) -> Response {
     let height = size::CONTROL_HEIGHT;
     let (rect, mut response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click_and_drag());
     let handle = 12.0;
     let span = (rect.left() + handle / 2.0)..=(rect.right() - handle / 2.0);
+    let mut wanted = None;
     if let Some(pos) = response.interact_pointer_pos().filter(|_| response.dragged() || response.clicked()) {
         let t = ((pos.x - span.start()) / (span.end() - span.start())).clamp(0.0, 1.0);
-        let v = (-100.0 + 200.0 * t).round() as i32;
-        if v != *value {
-            *value = v;
-            response.mark_changed();
+        wanted = Some((-100.0 + 200.0 * t).round() as i32);
+    }
+    if response.has_focus() {
+        // The arrows are the slider's, not a move of the focus.
+        let arrows = egui::EventFilter { horizontal_arrows: true, ..Default::default() };
+        ui.memory_mut(|m| m.set_focus_lock_filter(response.id, arrows));
+        let keys = [(Key::ArrowLeft, -5), (Key::ArrowRight, 5), (Key::PageDown, -25), (Key::PageUp, 25), (Key::Home, -200), (Key::End, 200)];
+        for (key, step) in keys {
+            if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, key)) {
+                wanted = Some((wanted.unwrap_or(*value) + step).clamp(-100, 100));
+            }
         }
+        if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Num0)) {
+            wanted = Some(0);
+        }
+    }
+    if let Some(v) = wanted.filter(|v| v != value) {
+        *value = v;
+        response.mark_changed();
     }
     // The groove, exaggerated from cool to warm so it can be read.
     let groove = egui::Rect::from_center_size(rect.center(), Vec2::new(width, 4.0));
@@ -637,7 +658,13 @@ pub fn temperature_slider(ui: &mut Ui, p: &Palette, value: &mut i32, width: f32)
     ui.painter().add(egui::Shape::mesh(mesh));
     let x = span.start() + (*value as f32 + 100.0) / 200.0 * (span.end() - span.start());
     let fill = if response.hovered() || response.dragged() { p.ink_hover } else { p.ink };
-    ui.painter().circle(egui::pos2(x, rect.center().y), handle / 2.0, fill, egui::Stroke::new(1.0, p.sheet));
+    let centre = egui::pos2(x, rect.center().y);
+    ui.painter().circle(centre, handle / 2.0, fill, egui::Stroke::new(1.0, p.sheet));
+    if response.has_focus() {
+        // The focus ring: 2 of ink, a point outside the handle.
+        let ring = Line::Thick.width();
+        ui.painter().circle_stroke(centre, handle / 2.0 + 1.0 + ring / 2.0, egui::Stroke::new(ring, p.ink));
+    }
     // Painted, not a widget of egui's: a slider for a screen reader.
     response.widget_info(|| egui::WidgetInfo::slider(ui.is_enabled(), f64::from(*value), "Temperature"));
     response

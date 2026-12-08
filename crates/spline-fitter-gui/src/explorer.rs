@@ -360,7 +360,7 @@ pub struct ExplorerState {
     pub(crate) hidden: BTreeSet<usize>,
     /// The pivot shows only the rows that differ between the runs.
     pub(crate) only_differences: bool,
-    /// The airfoils' profiles show in the log (View > Profiles in the log).
+    /// The airfoils' profiles show in the log (Preferences > Runs > Profiles).
     pub(crate) profiles: bool,
     /// The profiles as drawn, by airfoil.
     pub(crate) outlines: crate::profiles::Profiles,

@@ -676,7 +676,7 @@ never from content. The least window is 880 x 420 (`MIN_WINDOW`).
   Project explorer, Trace, Report column, Theme... and Scrolling and
   zooming... (both open Preferences at their section); Help: Keyboard
   shortcuts (F1), Check for updates, Check when the app starts (the
-  desktop), About...
+  desktop), About
 
 ### The log (`log.rs`, `profiles.rs`)
 
@@ -911,7 +911,7 @@ that takes the `Palette`; none sets colours of its own.
 | Segmented choice (2 to 4 options) | `widgets::segmented`: equal cells in an edge outline, the chosen one ink with a sheet label. Locked or not available: a rule outline, labels in `disabled`, the chosen cell in `edge` with a sheet label, at full strength |
 | Field | `widgets::number_field`, `int_field`, `scientific_field`, `text_field`: field fill, rule sides, an edge bottom, step chevrons only under the pointer or with focus |
 | Dropdown | `widgets::named_combo`: drawn as a field with a chevron, named by its label |
-| Checkbox | `widgets::checkbox`: a 14 box with an edge border; checked it is ink with a check in the sheet colour. Named, with its state, for a screen reader |
+| Checkbox | `widgets::checkbox`: a 14 box with an edge border; checked it is ink with a check in the sheet colour; with the keys, the focus ring around the box. Named, with its state, for a screen reader |
 | Focus | a 2-point ink ring 1 point outside the control |
 | Not available | the control keeps its place: no fill, a rule outline, its value, labels and glyphs in `disabled`; a checked box in `disabled` |
 | Locked (a fit runs) | `widgets::lock_form` around the settings: the labels in `disabled`, fields and dropdowns with no fill and no border and their values in pencil, so they stay readable and nothing looks editable; a checked box in pencil; choices as not available |
@@ -932,13 +932,21 @@ selected and copied; the words beside them are not.
 
 The design's section 7.7. Every dialog is built from one kit:
 
-- **Where.** On the desktop a dialog is a window of its own, centred on
-  the main window, its title in the system's title bar; while a modal one
+- **Where.** On the desktop a dialog is a window of its own, its title in
+  the system's title bar; its first frame measures it hidden, then it
+  shows centred on the main window and takes the keys. While a modal one
   is open the main window lies under the scrim and takes no input
   (`App::paint_scrim`). In the browser, and under test, it is an
   `egui::Modal` over the scrim: the sheet, a rule border, radius 6, the
   level-2 shadow, its title as the first line (Title Bold, left), 8 above
   the body. A click on the scrim does nothing.
+- **Placed once.** A dialog is centred as it opens; from then on its top
+  stays where it is and it grows or shrinks downward as its content
+  changes (moving up only as far as it must to stay over the window), so
+  nothing moves under the caret or the pointer. What changes above a
+  field keeps its room: New NACA airfoil's sentence keeps two lines, and
+  the line of a disabled default's reason is kept while the default is
+  available.
 - **Body.** A sentence that says what happens or is asked (Reading, ink,
   at most 440 wide, about 64 characters a line), then a form (labels 112
   wide in Base ink, then the control column; a note under a control in
@@ -946,34 +954,54 @@ The design's section 7.7. Every dialog is built from one kit:
   12 between the groups.
 - **Buttons** 26 tall, at least 72 wide, 8 apart, right-aligned in
   Windows order: the action asked for (the default) first, then the
-  alternatives, then Cancel or Close. No fill and a rule border, raised
-  under the pointer; the default has a 1.5 ink border. Destructive ones
+  alternatives, then Cancel or Close. No fill and a rule border, the
+  hover fill under the pointer (raised on the frame); the default has a
+  1.5 border, ink, or alert on a destructive one. Destructive ones
   (delete, remove, replace, convert, Don't save) are alert, the alert
   tint under the pointer. A label names the action and its object
   ("Delete 3 runs", "Remove e387 and its 4 runs", "Replace
   library.asfproj", "Create NACA 2412"), its noun where the name is
-  longer than 16 characters ("Save project"). A label that changes keeps
-  the width of its longest form. Not available, a button says why in
-  Micro pencil over the buttons and in its tooltip.
+  longer than 16 characters ("Save project"). One exception, as the
+  design's section 7.7 names it: "Don't save" stands beside "Save
+  library.asfproj", which names the project for both. A label that
+  changes keeps the width of its longest form. Not available, a button
+  says why in Micro pencil over the buttons and in its tooltip, in a few
+  words; what is wrong is said once, under the form ("Fix the settings
+  first" over Batch convert's buttons, the settings' fault in alert
+  above).
+- **Long text.** Sentences wrap. On one line a path is cut from the left
+  at a separator ("…\Temp\airfoils\uiuc"), a file name in the middle,
+  keeping its extension and the last 8 characters of its stem
+  ("Reading airfoil_libr…26_final.asfproj"); the whole is in the
+  tooltip.
 - **Keys.** The first control takes the focus (a question without a form
-  gives it to its default button); Enter presses the default, or the
-  focused button; Esc and closing the window cancel.
+  gives it to its default button) and shows the focus ring (the check
+  box around its box, the temperature slider around its handle); Enter
+  presses the default, or the focused button; Esc and closing the window
+  cancel.
 - **Not modal.** Preferences and Keyboard shortcuts leave the main window
-  live, so the theme is judged on the window itself: no scrim, Esc closes
-  them while they have the keys, F1 toggles Keyboard shortcuts.
+  live, so the theme is judged on the window itself: no scrim. Their keys
+  are theirs only while they have them: Enter presses Close and Esc
+  closes them then (Esc before it cancels a running fit), while Enter in
+  the main window, or in a dialog over them, is not theirs. Asked for
+  again while open (View > Theme..., View > Scrolling and zooming...,
+  F1), a window comes to the front and its section's first control
+  takes the keys. F1 gives Keyboard shortcuts the keys, opening it if it
+  is closed; F1 in it closes it; F1 does nothing while a field is typed
+  in. The browser keeps F1 from opening its own help (`web/fs.js`).
 
 | Dialog | Width | What it holds |
 |---|---|---|
-| New NACA airfoil | 320 | the digits decoded as typed ("NACA 2412: 2% camber at 40% chord, 12% thick."), the 280 x 60 profile drawn as the log's profiles with the chord, Digits, Points per side with its total, Trailing edge; Create waits for four digits |
+| New NACA airfoil | 320 | the digits decoded as typed ("NACA 2412: 2% camber at 40% chord, 12% thick."), in two lines at most, whose room is kept; the 280 x 60 profile drawn as the log's profiles with the chord (the chord alone without four digits); Digits, Points per side with its total, Trailing edge; Create waits for four digits |
 | Export CAD | 420 | Format and Units as segmented choices, the format in full under it, Scale with what it makes of the chord ("The chord becomes 250 mm"), the two checkboxes |
 | Save fitted airfoil | 380 | Points per side with its total, then the file dialog (Choose file...) |
 | Batch convert | 520 | the two folders, "Not chosen" in pencil beside Choose..., what stands in the way under its row in alert, then the summary by the batch's own naming and skip rules ("1,600 .dat files. 12 are already in the target with these settings and are skipped."); the progress in the Fit area, failures in the message log |
-| Preferences | 440 | Appearance (Mode, Temperature, the reset icon Neutral), Motion (Scrolling, Zooming, the reset icon Default), Runs (Profiles); applied as they change; Close only |
+| Preferences | 440 | Appearance (Mode, Temperature, the reset icon Neutral), Motion (Scrolling, Zooming, the reset icon Default), Runs (Profiles); applied as they change; Close only. The temperature slider steps 5 with Left and Right, 25 with Page Up and Page Down, goes to its ends with Home and End and to neutral with 0 |
 | Questions | 380 | the sentence and destructive buttons that name their object |
-| Mistakes in the airfoil file | 640 | the file as subject, the table (x and y right-aligned with the file's decimals, the head on the frame), the preview as tall as the window leaves (104 to 280); Load corrected, Load as read, Cancel |
+| Mistakes in the airfoil file | 640 | the file as subject, the table (x and y right-aligned with the file's decimals, the head on the frame in Base Bold ink, as the log's), the preview as tall as the window leaves (104 to 280); Load corrected, Load as read, Cancel |
 | Open and save | 380 | "Reading library.asfproj", a bar with its percentage (99% at most until done), what Cancel leaves |
 | Update (the desktop) | 560 | what changed, the download with its bar; a failure inside it with Try again and Open the release page |
-| About | 440 | the version (copied by the icon at the top right), the one line, the licence, the source, the fonts and their licence |
+| About | 440 | the version (copied by the icon at the right, centred on the version line; its tooltip says what it copies), the one line, the licence, the source, the fonts and their licence |
 | Keyboard shortcuts | 560 | every key, grouped by where it works (`keys.rs`), with a field that finds a key or an action; a test keeps it in step with the menus |
 
 ---
@@ -989,8 +1017,10 @@ The design's section 7.7. Every dialog is built from one kit:
 - **Never cut to fit.** Labels, choices and notes in the settings column
   are written out in full, never truncated or abbreviated to fit a width:
   the grid is derived from them, and a note wraps.
-- **No trailing colons** on labels. Menu items that open a dialog end with
-  an ellipsis ("Export CAD...").
+- **No trailing colons** on labels. Menu items that open a dialog that
+  asks for more before it acts end with an ellipsis ("Export CAD...",
+  "Theme..."); one that only shows a window (Keyboard shortcuts, About)
+  does not.
 - **No emoji, no bullets or middle dots** as separators: use a comma.
 - Every icon button has a tooltip saying what it does, with its shortcut in
   brackets.
@@ -1023,5 +1053,5 @@ The design's section 7.7. Every dialog is built from one kit:
    strength, the tabular digits and the settings grid. They can save screenshots of each step (`SPLINE_FITTER_SHOTS`).
 
 The licence of B612 travels with every copy: beside the app in the
-packages, and in the app itself (Help > About..., Show the licence), so a
+packages, and in the app itself (Help > About, Show the licence), so a
 lone executable carries it too.

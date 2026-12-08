@@ -5,10 +5,13 @@
 //! of its own, centred on the main window, which lays the scrim over itself
 //! while a modal one is open; its title is in the system's title bar. In
 //! the browser (and under test, where there is one window) it is an
-//! `egui::Modal` over the scrim, with its title as its first line. The
-//! body is a sentence, a form with labels 112 wide, and the buttons at the
-//! right, the default first in Windows order. Enter presses the default,
-//! Esc closes, and the first control takes the focus.
+//! `egui::Modal` over the scrim, with its title as its first line. Placed
+//! as it opens, it keeps its top and grows downward. The body is a
+//! sentence, a form with labels 112 wide, and the buttons at the right,
+//! the default first in Windows order. Enter presses the default, Esc
+//! closes, and the first control takes the focus; Preferences and Keyboard
+//! shortcuts, which leave the main window live, take Enter and Esc only
+//! while they have the keys.
 
 use std::collections::HashSet;
 use std::time::Duration;
@@ -252,6 +255,9 @@ pub struct Preferences {
     slider: i32,
     /// The section whose first control takes the focus on opening.
     pub section: Section,
+    /// Asked for again while open: it comes to the front, its section's
+    /// first control taking the keys.
+    raise: bool,
 }
 
 /// A section of Preferences, opened by its menu item.
@@ -261,10 +267,12 @@ pub enum Section {
     Motion,
 }
 
-/// The Keyboard shortcuts window: its filter.
+/// The Keyboard shortcuts window: its filter, and whether it was asked
+/// for again while open (it comes to the front with the keys).
 #[derive(Default)]
 pub struct Shortcuts {
     pub filter: String,
+    raise: bool,
 }
 
 /// An open dialog.
@@ -322,7 +330,7 @@ impl Dialog {
 
 impl Preferences {
     pub fn new(app: &App, section: Section) -> Self {
-        Preferences { pending: None, slider: app.temperature, section }
+        Preferences { pending: None, slider: app.temperature, section, raise: false }
     }
 }
 
@@ -349,29 +357,91 @@ enum Host {
     Modeless,
 }
 
-/// How a dialog opens: its title, width and host, and whether its first
+/// How a dialog opens: its title, width and host, whether its first
 /// control takes the focus (a dialog without a form gives it to a button
-/// itself, by `focus_here` before it).
+/// itself, by `focus_here` before it), and whether it is to come to the
+/// front and take the keys again (a window open already, asked for again).
 struct Spec<'a> {
     title: &'a str,
     width: f32,
     host: Host,
     focus_first: bool,
+    raise: bool,
 }
 
 impl<'a> Spec<'a> {
     fn modal(title: &'a str, width: f32) -> Self {
-        Spec { title, width, host: Host::Modal, focus_first: true }
+        Spec { title, width, host: Host::Modal, focus_first: true, raise: false }
     }
 
     fn modeless(title: &'a str, width: f32) -> Self {
-        Spec { title, width, host: Host::Modeless, focus_first: true }
+        Spec { title, width, host: Host::Modeless, focus_first: true, raise: false }
     }
 
     fn focus_later(mut self) -> Self {
         self.focus_first = false;
         self
     }
+
+    fn raised(mut self, raise: bool) -> Self {
+        self.raise = raise;
+        self
+    }
+}
+
+/// The titles of the windows that leave the main window live.
+pub const PREFERENCES: &str = "Preferences";
+pub const SHORTCUTS: &str = "Keyboard shortcuts";
+
+/// Where a dialog keeps the pass it was last shown in.
+fn shown_id(title: &str) -> egui::Id {
+    egui::Id::unique(("dialog_shown", title))
+}
+
+/// Where a dialog keeps the place it was given when it opened.
+fn placed_id(title: &str) -> egui::Id {
+    egui::Id::unique(("dialog_placed", title))
+}
+
+/// Where a modeless window inside the main window keeps whether its own
+/// widget had the keys at the end of its last frame.
+fn had_keys_id(title: &str) -> egui::Id {
+    egui::Id::unique(("dialog", title)).with("had_keys")
+}
+
+/// Where the dialog being drawn says whether Enter is its own: always for
+/// a modal dialog or a window of its own; for a modeless window inside the
+/// main window, which shares the main window's keys, only while one of its
+/// widgets has them.
+fn enter_ours_id() -> egui::Id {
+    egui::Id::unique("dialog_enter_ours")
+}
+
+/// Whether the dialog was shown in the pass before this one (or in this
+/// one): it is open, not opening.
+fn shown_lately(ctx: &egui::Context, title: &str) -> bool {
+    let pass = ctx.cumulative_pass_nr();
+    ctx.data(|d| d.get_temp::<u64>(shown_id(title))).is_some_and(|seen| seen + 1 >= pass)
+}
+
+/// Forgets what a dialog decided when it opened (where it is, which control
+/// had the focus first): opened again, it decides them anew.
+fn forget_opening(ctx: &egui::Context, title: &str) {
+    ctx.data_mut(|d| {
+        d.remove::<u8>(opened_id(title));
+        d.remove::<(f32, bool)>(placed_id(title));
+        d.remove::<Placed>(placed_id(title));
+        d.remove::<u64>(shown_id(title));
+        d.remove::<bool>(had_keys_id(title));
+    });
+}
+
+/// Whether Preferences or Keyboard shortcuts, inside the main window (the
+/// browser; under test), has the keys: the main window then leaves Esc and
+/// F1 to it. (On the desktop each is a window of its own, with its own
+/// keys.)
+pub fn modeless_has_keys(ctx: &egui::Context, title: &str) -> bool {
+    ctx.embed_viewports() && shown_lately(ctx, title) && ctx.data(|d| d.get_temp::<bool>(had_keys_id(title))).unwrap_or(false)
 }
 
 /// Where the height a dialog's body may take is kept for its content.
@@ -391,7 +461,18 @@ fn room(ui: &Ui) -> f32 {
 fn open_dialog(ctx: &egui::Context, p: &Palette, spec: Spec, content: impl FnOnce(&mut Ui) -> Answer) -> Answer {
     let main_height = ctx.input(|i| i.viewport().inner_rect.map(|r| r.height())).unwrap_or_else(|| ctx.content_rect().height());
     let inset = size::INSET;
-    if ctx.embed_viewports() {
+    let title = spec.title.to_string();
+    // Not shown in the pass before: it opens now, and finds its place and
+    // its first control anew. Asked for again while open, it gives its
+    // first control the keys again.
+    if !shown_lately(ctx, &title) {
+        forget_opening(ctx, &title);
+    } else if spec.raise {
+        ctx.data_mut(|d| d.remove::<u8>(opened_id(&title)));
+    }
+    let pass = ctx.cumulative_pass_nr();
+    ctx.data_mut(|d| d.insert_temp(shown_id(&title), pass));
+    let answer = if ctx.embed_viewports() {
         // The title as the first line, and the gap under it.
         let title = typeface::TITLE_LINE + size::LABEL_GAP;
         let room = ctx.content_rect().height() - size::DIALOG_CLEARANCE - 2.0 * inset - title;
@@ -400,7 +481,13 @@ fn open_dialog(ctx: &egui::Context, p: &Palette, spec: Spec, content: impl FnOnc
     } else {
         ctx.data_mut(|d| d.insert_temp(room_id(), main_height - size::DIALOG_CLEARANCE - 2.0 * inset));
         in_window(ctx, p, spec, content)
+    };
+    ctx.data_mut(|d| d.insert_temp(enter_ours_id(), true));
+    if !matches!(answer, Answer::Open) {
+        // Opened again, it is placed and focused again.
+        forget_opening(ctx, &title);
     }
+    answer
 }
 
 /// The frame of a dialog drawn inside the window: the sheet, a rule border,
@@ -437,65 +524,109 @@ fn embedded(ctx: &egui::Context, p: &Palette, spec: Spec, content: impl FnOnce(&
         ui.add_space(size::LABEL_GAP - ui.spacing().item_spacing.y);
         body(ui, &spec, content)
     };
-    let mut answer = match spec.host {
-        Host::Modal => egui::Modal::new(id).backdrop_color(p.scrim).frame(frame).show(ctx, |ui| titled(ui, Box::new(content))).inner,
+    // Placed once: centred as it opens (the first frame only measures it),
+    // then its top stays where it is and it grows or shrinks downward, so
+    // nothing moves under the caret or the pointer as its content changes
+    // (egui keeps it inside the window).
+    let screen = ctx.content_rect();
+    let placed_id = placed_id(spec.title);
+    let placed: Option<(f32, bool)> = ctx.data(|d| d.get_temp(placed_id));
+    let mut sizing = false;
+    let (mut answer, rect) = match spec.host {
+        Host::Modal => {
+            let area = match placed {
+                Some((top, _)) => egui::Modal::default_area(id).anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, top - screen.top())),
+                None => egui::Modal::default_area(id),
+            };
+            let shown = egui::Modal::new(id).area(area).backdrop_color(p.scrim).frame(frame).show(ctx, |ui| {
+                sizing = ui.is_sizing_pass();
+                titled(ui, Box::new(content))
+            });
+            (shown.inner, Some(shown.response.rect))
+        }
         Host::Modeless => {
-            let shown = egui::Window::new(spec.title)
-                .id(id)
-                .title_bar(false)
-                .auto_sized()
-                .collapsible(false)
-                .frame(frame)
-                .pivot(egui::Align2::CENTER_CENTER)
-                .default_pos(ctx.content_rect().center())
-                .show(ctx, |ui| {
-                    // Esc closes it while it has the keys: egui takes the
-                    // focus away on Esc before the window is drawn, so
-                    // whether it had them is kept from the frame before.
-                    let had_keys = id.with("had_keys");
-                    let had = ui.ctx().data(|d| d.get_temp::<bool>(had_keys)).unwrap_or(false);
-                    let escape = had && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
-                    let answer = titled(ui, Box::new(content));
-                    let layer = ui.layer_id();
-                    let focused = ui.memory(|m| m.focused());
-                    let ours = focused.and_then(|f| ui.ctx().read_response(f)).is_some_and(|r| r.layer_id == layer);
-                    ui.ctx().data_mut(|d| d.insert_temp(had_keys, ours));
-                    if escape { Answer::Reject } else { answer }
-                });
-            shown.and_then(|s| s.inner).unwrap_or(Answer::Open)
+            let window = egui::Window::new(spec.title).id(id).title_bar(false).auto_sized().collapsible(false).frame(frame);
+            let window = match placed {
+                None => window.pivot(egui::Align2::CENTER_CENTER).current_pos(screen.center()),
+                Some((top, false)) => window.pivot(egui::Align2::CENTER_TOP).current_pos(egui::pos2(screen.center().x, top)),
+                // Where it is, or where it was dragged to.
+                Some((_, true)) => window.pivot(egui::Align2::CENTER_TOP),
+            };
+            if let (true, Some(_)) = (spec.raise, placed) {
+                ctx.move_to_top(egui::LayerId::new(egui::Order::Middle, id));
+            }
+            let had_keys = had_keys_id(spec.title);
+            let shown = window.show(ctx, |ui| {
+                sizing = ui.is_sizing_pass();
+                // Esc closes it while it has the keys: egui takes the
+                // focus away on Esc before the window is drawn, so
+                // whether it had them is kept from the frame before.
+                let had = ui.ctx().data(|d| d.get_temp::<bool>(had_keys)).unwrap_or(false);
+                let escape = had && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+                // Enter, likewise, is its own only while it has the keys
+                // (a field that takes Enter gives them up as it does).
+                let enter = had || widget_has_keys(ui);
+                ui.ctx().data_mut(|d| d.insert_temp(enter_ours_id(), enter));
+                let answer = titled(ui, Box::new(content));
+                let ours = widget_has_keys(ui);
+                ui.ctx().data_mut(|d| d.insert_temp(had_keys, ours));
+                if escape { Answer::Reject } else { answer }
+            });
+            let rect = shown.as_ref().map(|s| s.response.rect);
+            (shown.and_then(|s| s.inner).unwrap_or(Answer::Open), rect)
         }
     };
+    match (placed, rect) {
+        (None, Some(rect)) if !sizing => {
+            ctx.data_mut(|d| d.insert_temp(placed_id, (rect.top(), false)));
+        }
+        (Some((top, false)), _) => {
+            ctx.data_mut(|d| d.insert_temp(placed_id, (top, true)));
+        }
+        _ => {}
+    }
     if spec.host == Host::Modal && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
         answer = Answer::Reject;
-    }
-    if !matches!(answer, Answer::Open) {
-        // Opened again, it focuses its first control again.
-        ctx.data_mut(|d| d.remove::<u8>(opened_id(spec.title)));
     }
     answer
 }
 
+/// Whether the widget with the keys is one of this `ui`'s layer (a window
+/// inside the main window has the keys).
+fn widget_has_keys(ui: &Ui) -> bool {
+    let layer = ui.layer_id();
+    ui.memory(|m| m.focused()).and_then(|f| ui.ctx().read_response(f)).is_some_and(|r| r.layer_id == layer)
+}
+
 /// A dialog in a window of its own, `width` wide; its height follows the
-/// content. It opens centred on the main window; a modal one stays in
-/// front of it (the main window takes no input behind it, so a click there
-/// brings the dialog back to the front).
+/// content. Its first frame measures it, hidden; then it shows, centred on
+/// the main window, and takes the keys. From then on its top stays where
+/// it is and it grows downward, moving up only as far as it must to stay
+/// over the main window. A modal one stays in front of the main window
+/// (which takes no input behind it, so a click there brings the dialog
+/// back to the front); one asked for again comes to the front.
 fn in_window(ctx: &egui::Context, p: &Palette, spec: Spec, content: impl FnOnce(&mut Ui) -> Answer) -> Answer {
     let width = spec.width;
-    let height_id = egui::Id::unique(("dialog_height", spec.title));
-    let height: f32 = ctx.data(|d| d.get_temp(height_id)).unwrap_or(120.0);
+    let placed_id = placed_id(spec.title);
+    let placed: Option<Placed> = ctx.data(|d| d.get_temp(placed_id));
     let (main_inner, main_outer, main_focused) =
         ctx.input(|i| (i.viewport().inner_rect, i.viewport().outer_rect, i.viewport().focused == Some(true)));
-    let centred = |height: f32| centred_on(main_inner, main_outer, egui::vec2(width, height));
     let mut builder = egui::ViewportBuilder::default()
         .with_title(spec.title)
-        .with_inner_size([width, height])
         .with_resizable(false)
         .with_minimize_button(false)
         .with_maximize_button(false);
-    if let Some(position) = centred(height) {
-        builder = builder.with_position(position);
-    }
-    let (title, modal) = (spec.title, spec.host == Host::Modal);
+    builder = match placed {
+        Some(placed) => {
+            let builder = builder.with_inner_size([width, placed.height]).with_visible(true);
+            match placed.at {
+                Some(at) => builder.with_position(at),
+                None => builder,
+            }
+        }
+        None => builder.with_inner_size([width, size::DIALOG_TEXT_MIN]).with_visible(false),
+    };
+    let (title, modal, raise) = (spec.title, spec.host == Host::Modal, spec.raise);
     let mut content = Some(content);
     let sheet = p.sheet;
     ctx.show_viewport_immediate(egui::ViewportId::from_hash_of(("dialog", title)), builder, |ui, _class| {
@@ -509,15 +640,20 @@ fn in_window(ctx: &egui::Context, p: &Palette, spec: Spec, content: impl FnOnce(
                 ui.min_rect().height()
             })
             .inner;
-        let wanted = (used + 2.0 * size::INSET).ceil();
-        if (wanted - height).abs() > 0.5 {
-            ui.ctx().data_mut(|d| d.insert_temp(height_id, wanted));
-            ui.ctx().send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(width, wanted)));
-            if let Some(position) = centred(wanted) {
-                ui.ctx().send_viewport_cmd(egui::ViewportCommand::OuterPosition(position));
-            }
+        let height = (used + 2.0 * size::INSET).ceil();
+        let next = match placed {
+            // Measured: centred on the main window, shown from the next frame.
+            None => Placed { at: centred_on(main_inner, main_outer, egui::vec2(width, height)), height, shown: false },
+            Some(placed) => Placed { at: placed.at.map(|at| kept_over(at, height, main_inner, main_outer)), height, shown: true },
+        };
+        if placed != Some(next) {
+            ui.ctx().data_mut(|d| d.insert_temp(placed_id, next));
+            ui.ctx().request_repaint();
         }
-        if modal && main_focused {
+        // Shown for the first time, or asked for again: it takes the keys
+        // (not while hidden, being measured).
+        let first_shown = placed.is_some_and(|placed| !placed.shown);
+        if placed.is_some() && ((modal && main_focused) || raise || first_shown) {
             ui.ctx().send_viewport_cmd(egui::ViewportCommand::Focus);
         }
         if ui.input(|i| i.viewport().close_requested()) {
@@ -526,12 +662,29 @@ fn in_window(ctx: &egui::Context, p: &Palette, spec: Spec, content: impl FnOnce(
         if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
             answer = Answer::Reject;
         }
-        if !matches!(answer, Answer::Open) {
-            // Opened again, it focuses its first control again.
-            ui.ctx().data_mut(|d| d.remove::<u8>(opened_id(title)));
-        }
         answer
     })
+}
+
+/// Where a dialog in a window of its own was placed as it opened: its
+/// outer top left (where the main window's place is known), the height
+/// measured, and whether it has been shown.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Placed {
+    at: Option<egui::Pos2>,
+    height: f32,
+    shown: bool,
+}
+
+/// A dialog's outer top left `at` kept as it is, or moved up as far as a
+/// dialog `height` tall must move to end over the main window (whose inner
+/// and outer rectangles are given), but not above its top.
+fn kept_over(at: egui::Pos2, height: f32, main_inner: Option<egui::Rect>, main_outer: Option<egui::Rect>) -> egui::Pos2 {
+    let (Some(inner), Some(outer)) = (main_inner, main_outer) else { return at };
+    // The dialog's frame is taken to be as tall as the main window's.
+    let frame = inner.top() - outer.top();
+    let lowest = outer.bottom() - height - frame;
+    egui::pos2(at.x, at.y.min(lowest).max(outer.top()))
 }
 
 /// The outer position that centres a window of `inner` size on the main
@@ -555,8 +708,11 @@ fn opened_id(title: &str) -> egui::Id {
 fn focus_here(ui: &mut Ui, title: &str) {
     let id = opened_id(title);
     let frames = ui.ctx().data(|d| d.get_temp::<u8>(id)).unwrap_or(0);
+    if frames >= 3 {
+        return;
+    }
     // A window's first frame only measures it: nothing takes the focus.
-    if frames >= 3 || ui.is_sizing_pass() {
+    if ui.is_sizing_pass() {
         ui.ctx().request_repaint();
         return;
     }
@@ -640,7 +796,9 @@ fn answers_enter(ui: &Ui, response: &egui::Response) {
 /// focus; without a button in focus, the dialog's default) has a border of
 /// 1.5, ink or alert. True when pressed: clicked, or Enter while it is the
 /// default and no button has the focus (a focused button answers Enter
-/// itself, as a click).
+/// itself, as a click). A window that leaves the main window live takes
+/// Enter only while one of its own widgets has the keys: elsewhere Enter
+/// is the main window's (or a dialog's over it).
 fn dialog_button(ui: &mut Ui, p: &Palette, button: &Button, default: bool) -> bool {
     let enabled = button.enabled && ui.is_enabled();
     let width = button.width(ui);
@@ -677,7 +835,8 @@ fn dialog_button(ui: &mut Ui, p: &Palette, button: &Button, default: bool) -> bo
     }
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, button.label));
     let response = if enabled || button.tooltip.is_empty() { response } else { response.on_disabled_hover_text(button.tooltip) };
-    enabled && (response.clicked() || (is_default && !focused && ui.input(|i| i.key_pressed(egui::Key::Enter))))
+    let enter_ours = ui.ctx().data(|d| d.get_temp::<bool>(enter_ours_id())).unwrap_or(true);
+    enabled && (response.clicked() || (is_default && !focused && enter_ours && ui.input(|i| i.key_pressed(egui::Key::Enter))))
 }
 
 /// The buttons of a dialog, right-aligned in Windows order (the action
@@ -707,9 +866,21 @@ fn buttons(ui: &mut Ui, p: &Palette, row: &[Button], default: Option<usize>, foc
 /// The sentence that says what is happening or being asked: Reading, ink,
 /// at most 440 wide (about 64 characters a line).
 fn sentence(ui: &mut Ui, p: &Palette, text: &str) -> egui::Response {
+    sentence_in(ui, p, text, 0)
+}
+
+/// A sentence that keeps the room of `lines` lines however many it takes,
+/// so the form under it stays where it is as it changes (New NACA
+/// airfoil's, said as the digits are typed).
+fn sentence_in(ui: &mut Ui, p: &Palette, text: &str, lines: usize) -> egui::Response {
     let width = ui.available_width().min(size::DIALOG_MEASURE);
     let text = RichText::new(text).size(typeface::READING).line_height(Some(typeface::READING_LINE)).color(p.ink);
-    ui.allocate_ui_with_layout(egui::vec2(width, 0.0), Layout::top_down(Align::Min), |ui| ui.add(egui::Label::new(text).wrap())).inner
+    let room = egui::vec2(width, lines as f32 * typeface::READING_LINE);
+    ui.allocate_ui_with_layout(egui::vec2(width, 0.0), Layout::top_down(Align::Min), |ui| {
+        ui.set_min_size(room);
+        ui.add(egui::Label::new(text).wrap())
+    })
+    .inner
 }
 
 /// The gap between a dialog's groups: the sentence, the form, the buttons.
@@ -740,11 +911,14 @@ fn note(ui: &mut Ui, p: &Palette, text: &str, alert: bool) {
 }
 
 /// Why the default button is not available: Micro pencil at the right,
-/// over the buttons.
-fn reason(ui: &mut Ui, p: &Palette, text: &str) {
-    ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-        ui.label(RichText::new(text).size(typeface::MICRO).color(p.pencil));
-    });
+/// over the buttons. Its line is kept while the button is available too,
+/// so the buttons stay where they are under the pointer.
+fn reason(ui: &mut Ui, p: &Palette, text: Option<&str>) {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), typeface::MICRO_LINE), egui::Sense::hover());
+    if let Some(text) = text {
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(Layout::right_to_left(Align::Center)));
+        child.label(RichText::new(text).size(typeface::MICRO).line_height(Some(typeface::MICRO_LINE)).color(p.pencil));
+    }
 }
 
 /// A group head inside a dialog: Base Bold, 26 tall; the rect of its row,
@@ -755,26 +929,59 @@ fn group_head(ui: &mut Ui, p: &Palette, title: &str) -> egui::Rect {
     rect
 }
 
-/// `text` cut from the left to fit `width`, an ellipsis first (a path keeps
-/// its end, where its name is).
+/// A path cut from the left to fit `width` in Base, an ellipsis first, at
+/// a separator ("…\wings\2026\library.asfproj"): it keeps its end, where
+/// its name is, and whole folder names. A last name too long for the width
+/// alone is cut where it must be.
 fn cut_from_left(ui: &Ui, text: &str, width: f32) -> String {
     let font = egui::FontId::proportional(typeface::BASE);
     if crate::fonts::layout_width(ui, text, &font) <= width {
         return text.to_string();
     }
     let chars: Vec<char> = text.chars().collect();
+    let fits = |from: usize| {
+        let tail: String = std::iter::once('…').chain(chars[from..].iter().copied()).collect();
+        crate::fonts::layout_width(ui, &tail, &font) <= width
+    };
+    // The fewest characters cut that fit, then on to the next separator.
     let (mut lo, mut hi) = (0, chars.len());
-    // The fewest characters cut that fit.
     while lo < hi {
         let mid = (lo + hi) / 2;
-        let tail: String = std::iter::once('…').chain(chars[mid..].iter().copied()).collect();
-        if crate::fonts::layout_width(ui, &tail, &font) <= width {
+        if fits(mid) {
             hi = mid;
         } else {
             lo = mid + 1;
         }
     }
-    std::iter::once('…').chain(chars[lo..].iter().copied()).collect()
+    let at = (lo..chars.len()).find(|&k| matches!(chars[k], '/' | '\\')).unwrap_or(lo);
+    std::iter::once('…').chain(chars[at..].iter().copied()).collect()
+}
+
+/// `before`, then a file name, then `after`, in `font`, the name cut in
+/// the middle where the whole does not fit `width`: the extension and the
+/// last 8 characters of the stem stay ("Reading airfoil_libr…26_final
+/// .asfproj"), so names that differ at their end stay apart.
+fn cut_name(ui: &Ui, before: &str, name: &str, after: &str, font: &egui::FontId, width: f32) -> String {
+    let whole = |name: &str| format!("{before}{name}{after}");
+    if crate::fonts::layout_width(ui, &whole(name), font) <= width {
+        return whole(name);
+    }
+    let chars: Vec<char> = name.chars().collect();
+    let dot = name.rfind('.').filter(|&k| k > 0).map_or(chars.len(), |k| name[..k].chars().count());
+    let kept = dot.saturating_sub(8);
+    let tail: String = chars[kept..].iter().collect();
+    let with = |n: usize| whole(&format!("{}…{tail}", chars[..n].iter().collect::<String>()));
+    // The most characters of the stem's start that fit.
+    let (mut lo, mut hi) = (0, kept);
+    while lo < hi {
+        let mid = (lo + hi).div_ceil(2);
+        if crate::fonts::layout_width(ui, &with(mid), font) <= width {
+            lo = mid;
+        } else {
+            hi = mid - 1;
+        }
+    }
+    with(lo)
 }
 
 /// A determinate bar with its percentage at the right (Logbook section
@@ -810,7 +1017,9 @@ pub fn decode(code: &str) -> String {
         (_, _, 0) => format!("{head} no thickness and no camber, a flat line along the chord."),
         (0, 0, _) => format!("{head} symmetric, {t}% thick."),
         (0, _, _) => format!("{head} symmetric, {t}% thick. The position digit has no effect without camber."),
-        (_, 0, _) => format!("{head} symmetric, {t}% thick. A camber of {m}% needs its position, the second digit, from 1 to 9."),
+        // Two lines at most (the dialog keeps their room): the position is
+        // named as the digit it is.
+        (_, 0, _) => format!("{head} symmetric, {t}% thick. A {m}% camber needs a second digit of 1 to 9."),
         _ => format!("{head} {m}% camber at {}% chord, {t}% thick.", 10 * position),
     }
 }
@@ -905,20 +1114,33 @@ impl App {
     }
 
     /// Opens Preferences at a section (View > Theme..., View > Scrolling
-    /// and zooming...); open already, it goes to that section.
+    /// and zooming...); open already, it comes to the front with the
+    /// section's first control taking the keys.
     pub fn open_preferences(&mut self, section: Section) {
         match &mut self.preferences {
-            Some(open) => open.section = section,
+            Some(open) => {
+                open.section = section;
+                open.raise = true;
+            }
             None => self.preferences = Some(Preferences::new(self, section)),
         }
     }
 
-    /// Help > Keyboard shortcuts, F1: opens or closes the window.
+    /// Help > Keyboard shortcuts: opens or closes the window.
     pub fn toggle_shortcuts(&mut self) {
         self.shortcuts = match self.shortcuts {
             Some(_) => None,
             None => Some(Shortcuts::default()),
         };
+    }
+
+    /// F1 from the main window: Keyboard shortcuts takes the keys, opened
+    /// or brought to the front (F1 in it closes it).
+    pub fn shortcuts_to_front(&mut self) {
+        match &mut self.shortcuts {
+            Some(open) => open.raise = true,
+            None => self.shortcuts = Some(Shortcuts::default()),
+        }
     }
 
     /// The scrim over the main window while a modal dialog is open in a
@@ -1071,8 +1293,9 @@ impl App {
                 // Reads on, then shows how far it is.
                 let more = opening.read(self.file_slice);
                 let answer = open_dialog(ctx, &p, Spec::modal("Open project", size::DIALOG_CONFIRM).focus_later(), |ui| {
-                    let text = RichText::new(format!("Reading {}", opening.name())).size(typeface::READING).color(p.ink);
-                    ui.add(egui::Label::new(text).truncate());
+                    let reading = egui::FontId::proportional(typeface::READING);
+                    let line = cut_name(ui, "Reading ", &opening.name(), "", &reading, ui.available_width());
+                    ui.add(egui::Label::new(RichText::new(line).size(typeface::READING).color(p.ink)).truncate()).on_hover_text(opening.name());
                     ui.add_space(size::LABEL_GAP - ui.spacing().item_spacing.y);
                     progress_row(ui, &p, opening.progress());
                     ui.label(RichText::new("Cancel leaves the open project as it was.").color(p.pencil));
@@ -1103,11 +1326,14 @@ impl App {
                 let more = saving.write(self.file_slice);
                 let answer = open_dialog(ctx, &p, Spec::modal("Save project", size::DIALOG_CONFIRM).focus_later(), |ui| {
                     let name = saving.name();
-                    let text = RichText::new(format!("Writing {name}")).size(typeface::READING).color(p.ink);
-                    ui.add(egui::Label::new(text).truncate());
+                    let reading = egui::FontId::proportional(typeface::READING);
+                    let line = cut_name(ui, "Writing ", &name, "", &reading, ui.available_width());
+                    ui.add(egui::Label::new(RichText::new(line).size(typeface::READING).color(p.ink)).truncate()).on_hover_text(&name);
                     ui.add_space(size::LABEL_GAP - ui.spacing().item_spacing.y);
                     progress_row(ui, &p, saving.progress());
-                    ui.add(egui::Label::new(RichText::new(format!("Cancel leaves {name} as it was.")).color(p.pencil)).truncate());
+                    let base = egui::FontId::proportional(typeface::BASE);
+                    let line = cut_name(ui, "Cancel leaves ", &name, " as it was.", &base, ui.available_width());
+                    ui.add(egui::Label::new(RichText::new(line).color(p.pencil)).truncate());
                     group_gap(ui);
                     match buttons(ui, &p, &[Button::new("Cancel")], Some(0), Some("Save project")) {
                         Some(_) => Answer::Reject,
@@ -1144,7 +1370,8 @@ impl App {
         let valid = naca.code.len() == 4 && naca.code.chars().all(|c| c.is_ascii_digit());
         let create = if valid { format!("Create NACA {}", naca.code) } else { "Create NACA airfoil".to_string() };
         let answer = open_dialog(ctx, p, Spec::modal("New NACA airfoil", size::DIALOG_NARROW), |ui| {
-            sentence(ui, p, &decode(&naca.code));
+            // Two lines kept, the longest it says: the form stays put.
+            sentence_in(ui, p, &decode(&naca.code), 2);
             ui.add_space(size::LABEL_GAP - ui.spacing().item_spacing.y);
             naca_profile(ui, p, naca, valid);
             group_gap(ui);
@@ -1171,9 +1398,7 @@ impl App {
             });
             group_gap(ui);
             const WHY: &str = "Type four digits, such as 2412 or 0012";
-            if !valid {
-                reason(ui, p, WHY);
-            }
+            reason(ui, p, (!valid).then_some(WHY));
             let widest = button_width(ui, "Create NACA 0000").max(button_width(ui, "Create NACA airfoil"));
             match buttons(ui, p, &[Button::new(&create).enabled(valid, WHY).at_least(widest), Button::new("Cancel")], Some(0), None) {
                 Some(0) => Answer::Accept,
@@ -1298,8 +1523,9 @@ impl App {
             Some("Choose a source folder".to_string())
         } else if target.is_empty() {
             Some("Choose a target folder".to_string())
-        } else if let Err(e) = &settings {
-            Some(format!("The settings cannot be fitted: {}", crate::messages::lower_first(e)))
+        } else if settings.is_err() {
+            // What is wrong is said in full in alert under the form.
+            Some("Fix the settings first".to_string())
         } else if source_problem.is_some() || target_problem.is_some() {
             Some("Choose other folders".to_string())
         } else if summary.is_none() {
@@ -1355,9 +1581,7 @@ impl App {
                 ui.add(egui::Label::new(RichText::new(e).size(typeface::READING).color(p.alert)).wrap());
             }
             group_gap(ui);
-            if let Some(why) = &why_not {
-                reason(ui, p, why);
-            }
+            reason(ui, p, why_not.as_deref());
             let row = [Button::new(&convert).enabled(why_not.is_none(), why_not.as_deref().unwrap_or("")), Button::new("Close")];
             match buttons(ui, p, &row, Some(0), None) {
                 Some(0) => Answer::Accept,
@@ -1434,8 +1658,9 @@ impl App {
             match &update.download {
                 Some(download) if downloading => {
                     group_gap(ui);
-                    let text = RichText::new(format!("Downloading {}", download.name())).color(p.ink);
-                    ui.add(egui::Label::new(text).truncate());
+                    let base = egui::FontId::proportional(typeface::BASE);
+                    let line = cut_name(ui, "Downloading ", download.name(), "", &base, ui.available_width());
+                    ui.add(egui::Label::new(RichText::new(line).color(p.ink)).truncate());
                     progress_row(ui, p, download.progress());
                     group_gap(ui);
                     stop = buttons(ui, p, &[Button::new("Cancel")], Some(0), None).is_some();
@@ -1501,7 +1726,8 @@ impl App {
         let (mut scroll, mut zoom) = (self.scroll_ms as usize, self.zoom_ms as usize);
         let mut profiles = self.explorer.profiles;
         let section = prefs.section;
-        let answer = open_dialog(ctx, &p, Spec::modeless("Preferences", size::DIALOG_WIDE).focus_later(), |ui| {
+        let raise = std::mem::take(&mut prefs.raise);
+        let answer = open_dialog(ctx, &p, Spec::modeless(PREFERENCES, size::DIALOG_WIDE).focus_later().raised(raise), |ui| {
             let reset = |ui: &mut Ui, head: egui::Rect, name: &str, tip: &str, enabled: bool| {
                 let at = egui::Rect::from_min_size(egui::pos2(head.right() - size::CONTROL_HEIGHT, head.top()), egui::Vec2::splat(size::CONTROL_HEIGHT));
                 let r = on_top(ui, at, name, |ui| widgets::named_icon_button(ui, &p, Glyph::Reset, enabled, name, tip));
@@ -1510,7 +1736,7 @@ impl App {
             };
             let appearance = group_head(ui, &p, "Appearance");
             if section == Section::Appearance {
-                focus_here(ui, "Preferences");
+                focus_here(ui, PREFERENCES);
             }
             row(ui, &p, "Mode", "", |ui| {
                 let items: Vec<(ThemeMode, &str, &str)> = ThemeMode::ALL
@@ -1544,7 +1770,7 @@ impl App {
             group_gap(ui);
             let motion = group_head(ui, &p, "Motion");
             if section == Section::Motion {
-                focus_here(ui, "Preferences");
+                focus_here(ui, PREFERENCES);
             }
             row(ui, &p, "Scrolling", "", |ui| {
                 let f = Field::new(control_width(ui), "How long a wheel step glides in lists, tables, panels and documents; off jumps at once");
@@ -1600,7 +1826,8 @@ impl App {
         let Some(mut window) = self.shortcuts.take() else { return };
         let p = self.palette.clone();
         let mut toggled = false;
-        let answer = open_dialog(ctx, &p, Spec::modeless("Keyboard shortcuts", size::DIALOG_DOCUMENT), |ui| {
+        let raise = std::mem::take(&mut window.raise);
+        let answer = open_dialog(ctx, &p, Spec::modeless(SHORTCUTS, size::DIALOG_DOCUMENT).raised(raise), |ui| {
             // F1 in its own window closes it too.
             toggled = !ctx.embed_viewports() && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::F1));
             widgets::text_field(ui, &p, "shortcuts_filter", &mut window.filter, ui.available_width(), "Find a key or an action", 0);
@@ -1677,11 +1904,13 @@ fn list_folders(batch: &mut BatchDialog, folders: &(String, String)) {
 /// The decoded airfoil's profile, 280 by 60, drawn as the log draws its
 /// profiles (the outline in a thin ink line, 1.5 times as tall as true),
 /// the chord as a thin chain line in the rule grey. Without four digits
-/// the room stays, empty, so nothing below it moves.
+/// the room stays with only the chord across it, so nothing below it moves.
 fn naca_profile(ui: &mut Ui, p: &Palette, naca: &mut Naca, valid: bool) {
     let [w, h] = size::NACA_PROFILE;
     let (rect, _) = ui.allocate_exact_size(egui::vec2(w, h), egui::Sense::hover());
+    let chain = crate::theme::Line::Chain;
     if !valid {
+        chain.draw(ui.painter(), &[rect.left_center(), rect.right_center()], egui::Stroke::new(chain.width(), p.rule), 0.0);
         return;
     }
     let key = (naca.code.clone(), naca.closed);
@@ -1699,16 +1928,14 @@ fn naca_profile(ui: &mut Ui, p: &Palette, naca: &mut Naca, valid: bool) {
     // The chord: from the leading edge (the leftmost point) to the trailing edge.
     let leading = points.iter().copied().min_by(|a, b| a.x.total_cmp(&b.x)).unwrap_or(rect.left_center());
     let trailing = egui::pos2((points[0].x + points[points.len() - 1].x) / 2.0, (points[0].y + points[points.len() - 1].y) / 2.0);
-    let chain = crate::theme::Line::Chain;
     chain.draw(ui.painter(), &[leading, trailing], egui::Stroke::new(chain.width(), p.rule), 0.0);
     ui.painter().add(egui::Shape::line(points, egui::Stroke::new(crate::theme::Line::Thin.width(), p.ink)));
 }
 
 /// About Airfoil Spline Fitter: the name, the version, the one line, the
 /// licence, the source, and the embedded fonts with their licence; a copy
-/// icon at the top right copies the version.
+/// icon at the right of the version line copies it.
 fn about_content(ui: &mut Ui, p: &Palette, licence: &mut bool) {
-    let top = ui.cursor().min;
     // Inside the main window the title, "About Airfoil Spline Fitter", is
     // the first line and names it; in a window of its own the name is.
     if !ui.ctx().embed_viewports() {
@@ -1716,15 +1943,16 @@ fn about_content(ui: &mut Ui, p: &Palette, licence: &mut bool) {
         ui.add(egui::Label::new(name));
     }
     let version = version_line();
-    ui.label(RichText::new(&version).color(p.pencil));
-    let copy = egui::Rect::from_min_size(egui::pos2(top.x + ui.available_width() - size::CONTROL_HEIGHT, top.y), egui::Vec2::splat(size::CONTROL_HEIGHT));
-    let copied = on_top(ui, copy, "copy_version", |ui| widgets::copy_button(ui, p, true, &format!("Copy the version: {} {}", spline_fitter::APP_NAME, version.to_lowercase())));
+    let line = ui.label(RichText::new(&version).color(p.pencil)).rect;
+    // The copy icon at the block's right, centred on the line it copies.
+    let right = ui.max_rect().right();
+    let copy = egui::Rect::from_center_size(egui::pos2(right - size::CONTROL_HEIGHT / 2.0, line.center().y), egui::Vec2::splat(size::CONTROL_HEIGHT));
+    // What it copies, as the tooltip says it: the name and the version.
+    let text = format!("{} {}", spline_fitter::APP_NAME, version.trim_start_matches("Version "));
+    let copied = on_top(ui, copy, "copy_version", |ui| widgets::copy_button(ui, p, true, &format!("Copy the version: {text}")));
     answers_enter(ui, &copied);
-    if copied.clicked() {
-        let text = format!("{} {}", spline_fitter::APP_NAME, version.trim_start_matches("Version "));
-        if crate::parent::copy_text(ui.ctx(), text).is_ok() {
-            widgets::mark_copied(ui.ctx(), &copied);
-        }
+    if copied.clicked() && crate::parent::copy_text(ui.ctx(), text).is_ok() {
+        widgets::mark_copied(ui.ctx(), &copied);
     }
     group_gap(ui);
     sentence(ui, p, ABOUT_LINE);
@@ -1814,7 +2042,8 @@ fn read_report_content(ui: &mut Ui, p: &Palette, report: &mut ReadReport, motion
     let cells = |ui: &Ui, r: egui::Rect, texts: [&str; 4], head: bool| {
         let mut x = r.left() + check;
         for (c, text) in texts.iter().enumerate() {
-            let (font, color) = if head { (header.clone(), p.pencil) } else { (font.clone(), p.ink) };
+            let font = if head { header.clone() } else { font.clone() };
+            let color = p.ink;
             // Numbers right-aligned in their column, the words left.
             if c < 3 {
                 let right = x + widths[c] - size::CELL_PADDING;
@@ -2259,6 +2488,42 @@ mod tests {
         }
         assert_eq!(decode("2412"), "NACA 2412: 2% camber at 40% chord, 12% thick.");
         assert_eq!(decode("241"), "Type four digits: the camber, its position and the thickness.");
+    }
+
+    /// A path too long for its place is cut from the left at a separator,
+    /// a file name in the middle, keeping its extension and the last 8
+    /// characters of its stem (the detail of Logbook section 7.7, 1.6).
+    #[test]
+    fn long_paths_and_names_are_cut_where_they_stay_readable() {
+        use super::{cut_from_left, cut_name};
+        use crate::fonts::layout_width;
+        use eframe::egui;
+        let ctx = egui::Context::default();
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let base = egui::FontId::proportional(crate::theme::typeface::BASE);
+            let path = r"C:\Users\someone\AppData\Local\Temp\airfoils\uiuc";
+            assert_eq!(cut_from_left(ui, path, 1000.0), path, "it fits");
+            // Room for part of "Local": the cut goes on to the separator.
+            let width = layout_width(ui, r"…cal\Temp\airfoils\uiuc", &base);
+            assert_eq!(cut_from_left(ui, path, width), r"…\Temp\airfoils\uiuc");
+            // A last name longer than the room alone is cut where it must be.
+            let width = layout_width(ui, "…oils", &base);
+            assert_eq!(cut_from_left(ui, "D:/airfoils", width), "…oils");
+
+            let name = "airfoil_library_2026_final.asfproj";
+            let whole = format!("Reading {name}");
+            assert_eq!(cut_name(ui, "Reading ", name, "", &base, 1000.0), whole);
+            let width = layout_width(ui, &whole, &base) - 20.0;
+            let cut = cut_name(ui, "Reading ", name, "", &base, width);
+            assert!(cut.starts_with("Reading airfoil_") && cut.ends_with("…26_final.asfproj"), "{cut}");
+            assert!(layout_width(ui, &cut, &base) <= width, "{cut}");
+            let whole = format!("Cancel leaves {name} as it was.");
+            let width = layout_width(ui, &whole, &base) - 20.0;
+            let cut = cut_name(ui, "Cancel leaves ", name, " as it was.", &base, width);
+            assert!(cut.starts_with("Cancel leaves airfoil_") && cut.ends_with("…26_final.asfproj as it was."), "{cut}");
+        });
+        // No painter takes the fonts' texture here.
+        output.textures_delta.clear();
     }
 
     /// The wheel walks the deviation scale along 1, 2, 5, 10, ...; from

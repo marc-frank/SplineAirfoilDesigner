@@ -14,7 +14,7 @@ pub struct Group {
 const BROWSERS_OWN: [&str; 3] = ["Ctrl+N", "Ctrl+Shift+N", "Alt+F4"];
 
 /// The groups, in the order the window lists them.
-pub const GROUPS: [Group; 9] = [
+pub const GROUPS: [Group; 11] = [
     Group {
         name: "Anywhere",
         keys: &[
@@ -62,6 +62,18 @@ pub const GROUPS: [Group; 9] = [
             ("Filter runs", "Ctrl+F or /"),
             ("Remove the last filter token", "Backspace in the empty filter"),
         ],
+    },
+    Group {
+        name: "Column drop-downs",
+        keys: &[
+            ("Open the drop-down of the focused column head", "Alt+Down"),
+            ("Keep matching: uncheck the values the condition does not match", "Enter in the condition"),
+            ("Add matching: check the values the condition matches", "Shift+Enter in the condition"),
+        ],
+    },
+    Group {
+        name: "The Points table",
+        keys: &[("Select every cell", "Ctrl+A"), ("Copy the selected cells", "Ctrl+C")],
     },
     Group {
         name: "The profile",
@@ -158,6 +170,39 @@ mod tests {
             assert!(is_listed(key), "{key}");
         }
         assert!(seen >= 15, "the menus' keys were found ({seen})");
+    }
+
+    /// Every key a tooltip names in brackets ("Add matching (Shift+Enter)")
+    /// is listed in the window too.
+    #[test]
+    fn every_key_a_tooltip_names_is_listed() {
+        let listed: Vec<&str> = GROUPS.iter().flat_map(|g| g.keys.iter().map(|(_, k)| *k)).collect();
+        // A listed key, alone or as one of several ("Ctrl+Y or Ctrl+Shift+Z"),
+        // or where it works ("Shift+Enter in the condition").
+        let is_listed = |key: &str| {
+            listed.iter().any(|k| k.split(" or ").chain(k.split(", ")).any(|part| part == key || part.strip_prefix(key).is_some_and(|rest| rest.starts_with(" in "))))
+        };
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut seen = 0;
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_none_or(|e| e != "rs") {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap();
+            for (k, _) in text.match_indices('(') {
+                let Some(end) = text[k + 1..].find(')') else { continue };
+                let key = &text[k + 1..k + 1 + end];
+                let function = key.len() > 1 && key.starts_with('F') && key[1..].chars().all(|c| c.is_ascii_digit());
+                let modified = ["Ctrl+", "Shift+", "Alt+"].iter().any(|m| key.starts_with(m)) && key.chars().all(|c| c.is_ascii_alphanumeric() || c == '+');
+                if !(function || modified || ["Delete", "Esc", "Enter"].contains(&key)) {
+                    continue;
+                }
+                seen += 1;
+                assert!(is_listed(key), "{} names {key:?}, which the Keyboard shortcuts window does not list", path.display());
+            }
+        }
+        assert!(seen >= 30, "the tooltips' keys were found ({seen})");
     }
 
     /// The filter matches actions and keys, case ignored.

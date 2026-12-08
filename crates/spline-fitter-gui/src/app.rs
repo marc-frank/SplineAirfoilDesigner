@@ -677,9 +677,17 @@ impl App {
         if pressed(ctrl(Key::R)) {
             self.on_report();
         }
-        // F1: Keyboard shortcuts, open or closed.
-        if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F1)) {
-            self.toggle_shortcuts();
+        // F1: Keyboard shortcuts takes the keys, opened or brought to the
+        // front; F1 in it closes it. Not while a field is being typed in
+        // (the shortcuts' own filter aside).
+        use crate::dialogs::{modeless_has_keys, PREFERENCES, SHORTCUTS};
+        let in_shortcuts = modeless_has_keys(ctx, SHORTCUTS);
+        if (!typing || in_shortcuts) && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F1)) {
+            if in_shortcuts {
+                self.shortcuts = None;
+            } else {
+                self.shortcuts_to_front();
+            }
         }
         // F6 gives the profile the keys: arrows pan, + and - zoom, 0
         // autoscales; again, the trace, where it is drawn: Left and Right
@@ -708,9 +716,11 @@ impl App {
             self.fit_requested = true;
         }
         // Esc closes the topmost thing first: an open menu or popover (the
-        // message log, a column's drop-down) takes it; only then does it
+        // message log, a column's drop-down), or Preferences or Keyboard
+        // shortcuts while it has the keys, takes it; only then does it
         // cancel the running job.
-        if self.fitting() && !self.popover_open(ctx) && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+        let window_keys = modeless_has_keys(ctx, PREFERENCES) || in_shortcuts;
+        if self.fitting() && !self.popover_open(ctx) && !window_keys && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
             self.on_cancel();
         }
         // Undo and redo reach the settings also from a focused settings
@@ -838,7 +848,7 @@ impl App {
             titles.push(bar_menu(ui, "&View", |ui| self.view_menu(ui, &p)));
             titles.push(bar_menu(ui, "&Help", |ui| {
                 // The browser's page is the latest release: nothing to check.
-                let all = [("&Keyboard shortcuts", "F1"), ("&About...", ""), ("Check for &updates", ""), ("Check when the app &starts", "")];
+                let all = [("&Keyboard shortcuts", "F1"), ("&About", ""), ("Check for &updates", ""), ("Check when the app &starts", "")];
                 let entries = &all[..if WEB { 2 } else { all.len() }];
                 let m = MenuLayout::of(ui, entries);
                 if m.item(ui, &p, entries[0], true, Some(self.shortcuts.is_some())) {

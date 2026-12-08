@@ -1047,10 +1047,11 @@ Python results), and differs on purpose where the behaviour was a defect:
   Preferences (new) holds the theme, the scrolling and zooming and the
   profiles in the log, applied as they change, and leaves the window
   live; View > Theme... and Scrolling and zooming... open it at their
-  section. Help > About... is a window with the version, the licence, the
+  section. Help > About is a window with the version, the licence, the
   source and the fonts' licence (Python's About was a message box, its
   Licences... a window of its own), and Help > Keyboard shortcuts (F1,
-  new) lists every key by where it works. The update window keeps a
+  new) lists every key by where it works; Preferences and Keyboard
+  shortcuts take Enter, Esc and F1 only while they have the keys. The update window keeps a
   failed download inside it with Try again and Open the release page, and
   says "This is 0.2.1." where the design says "You have 0.2.1.".
 - The fit report is not a window: the report column shows the report of
