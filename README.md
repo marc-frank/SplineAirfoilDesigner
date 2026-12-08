@@ -287,7 +287,7 @@ Python results), and differs on purpose where the behaviour was a defect:
     function the fit sets its junctions up with
     (`optimize::fitted_junctions`): G0 for two sections at a sharp nose,
     per junction with more (`G3, G0, G3` for four). The table's Per
-    junction column, the info box and spline files show that; Load
+    junction column, the report and spline files show that; Load
     settings (also by opening a project, whose last run's settings show)
     gives back what was set, G3 at the nose included. Runs of 2.0 files
     that saved the continuity as fitted keep it as their setting.
@@ -432,13 +432,15 @@ Python results), and differs on purpose where the behaviour was a defect:
   not through an explicit history group.
 - The fit report is a native table, not HTML.
 - The deviation overlay draws every whisker outward, its length the size of
-  the deviation, in sky blue for a point inside the curve and rose for one
-  outside; Python drew signed whiskers on both sides in the section colors.
-  The tolerance is one dashed line outside the data points, not one on each
-  side, shown from the sidebar's tolerance as soon as the goal is one.
-  Python's Height (a share of the chord the tolerance was stretched to) is
-  a Scale: whiskers and the tolerance line are that many times the real
-  distance, 100 by default, so the line shows how far the tolerance really is.
+  the deviation, in pencil, its tip a dot for a point outside the curve and
+  a ring for one inside, and in alert beyond the tolerance (the Logbook
+  entry on the profile below); Python drew signed whiskers on both sides in
+  the section colors. The tolerance is one dashed line outside the data
+  points, not one on each side, shown from the sidebar's tolerance as soon
+  as the goal is one. Python's Height (a share of the chord the tolerance
+  was stretched to) is a Scale: whiskers and the tolerance line are that
+  many times the real distance (Auto by default, below), so the line shows
+  how far the tolerance really is.
 - A deviation whisker runs on the line from the point's foot to the point.
   Where the foot is a junction, it is on both sections, and its side is
   that of both; Python took the first-listed section's normal, so at a
@@ -592,10 +594,10 @@ Python results), and differs on purpose where the behaviour was a defect:
   New project starts an empty one, and Edit > Remove airfoil from project
   removes the one on screen with its runs (Restore deleted runs brings them
   back). Every run and search is of one airfoil: the run table has an
-  Airfoil column, and selecting a run shows its airfoil (the Data section
+  Airfoil column, and selecting a run shows its airfoil (the Airfoil block
   names the airfoil on screen; there is no list of them beside the
   table). Opening a project selects the first run of the table, so the
-  table, the plots and the info box are of one run, with the sidebar set
+  table, the plots and the report are of one run, with the sidebar set
   to the last run's settings. A fit replaces the run of the
   same settings of its own airfoil only, and a sweep compares the runs of
   the airfoil on screen. The table and the runs plot show the runs of every
@@ -618,9 +620,10 @@ Python results), and differs on purpose where the behaviour was a defect:
 - An airfoil is called by its file, not by the first line of the file: a
   file is named after its airfoil, while the first line says anything
   about it (`as5045.dat` begins "AS5045 (15%) | Ref: http://..."). The file
-  name stands in the Data section, the Airfoil column, the statuses and the
-  report's title; the first line is in the Data section's tooltip and
-  under the report's title, and stays the first line of the files written. An
+  name stands in the Airfoil block, the Airfoil column, the statuses and the
+  report's title; the first line is shown under the name in the Airfoil
+  block (and in its tooltip) and under the report's title, and stays the
+  first line of the files written. An
   airfoil made by New NACA airfoil is `naca2412`; a pasted one, without a
   file, is called by its first line.
 - Batch conversion keeps every finished fit in the project, on its
@@ -650,7 +653,7 @@ Python results), and differs on purpose where the behaviour was a defect:
   cell to that one, a click beside the columns the row, Ctrl+A all, and
   Ctrl+C copies what is selected. In the run table Ctrl+C copies the
   selected runs under the heads of their columns. The values elsewhere
-  (the info box, the result, the report with its junctions, the status
+  (the report's header and facts with its junctions, the status
   line) are text that is selected with the pointer and copied with
   Ctrl+C; in the window of a file's mistakes Ctrl+C copies the row shown
   in the preview. The tab is kept
@@ -736,14 +739,13 @@ Python results), and differs on purpose where the behaviour was a defect:
   grey in both views (as rows the selection was the grey of selected text
   and the hover brighter than it), both scroll bars page on a click
   beside the handle, and Delete deletes the selected runs pivoted too.
-- The run table's box is as tall as its pivoted view needs (a row per
-  column), pivoted or not, instead of filling the panel and standing half
-  empty when pivoted. The buttons stay at the panel's end, and one info
-  box between the table and them takes the place of the run details: the
-  airfoil's name as its title, what the airfoil's file says of it, then
-  the facts of the selected run, each with its label (the optimizer too,
-  which was the details' title). The empty table's hint stands beside the
-  row names when pivoted, not over them.
+- The log fills its band under the sheet, pivoted or not. Load settings,
+  Delete and Copy are flat icons at the right of its top row, and the
+  facts of the selected run (the airfoil's name, what its file says of
+  it, then each fact with its label, the optimizer too, which was the run
+  details' title) are in the report column's header, where the run
+  details were. The empty log's hint stands beside the row names when
+  pivoted, not over them.
 - Fit spline is the last control of the settings column and stays there,
   under Live preview and a plan line that says what it will do ("Fit 2 ×
   25 control points, degree 5, G3.", "23 fits: control points 8 to 30,

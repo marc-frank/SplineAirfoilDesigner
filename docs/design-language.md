@@ -758,7 +758,8 @@ never from content. The least window is 880 x 420 (`MIN_WINDOW`).
   filters, Invert filter, Next and Previous run that needs attention
   (F8, Shift+F8; disabled with "No run needs attention"), Rows, Pivot
   and Chart (R, P, C), Only
-  differences (the Pivot view's), Columns; View: Fit report, Sidebar,
+  differences (the Pivot view's), Group by airfoil (the Rows view's),
+  Columns; View: Fit report, Sidebar,
   Project explorer, Trace, Report column, Theme... and Scrolling and
   zooming... (both open Preferences at their section); Help: Keyboard
   shortcuts (F1), Check for updates, Check when the app starts (the
@@ -1027,7 +1028,9 @@ blur 24) over the scrim.
 
 The wheel glides rather than jumps: 350 ms per notch for scrolling, 650 ms
 for zooming a plot about the cursor, each from 0 (off) to 1000, saved.
-Over a number field the wheel steps its value. Nothing else animates.
+Over a number field the wheel steps its value. The one other animation
+is the settings sections opening and closing (120 ms, cubic ease-out; at
+once where the browser asks for reduced motion). Nothing else animates.
 
 ---
 

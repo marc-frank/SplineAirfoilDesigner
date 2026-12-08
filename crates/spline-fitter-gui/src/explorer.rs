@@ -639,7 +639,8 @@ impl ExplorerState {
 const CELL_EXTRA: f32 = 2.0 * size::CELL_PADDING;
 const ROW_HEIGHT: f32 = 28.0;
 
-/// What the info box under the table says: of an airfoil its name and what
+/// What the report column's header says (the run details, once the info
+/// box under the table): of an airfoil its name and what
 /// its file says of it (the first line, where that is more than the name),
 /// then a note or the facts of the selected run or search.
 pub(crate) struct Info {
