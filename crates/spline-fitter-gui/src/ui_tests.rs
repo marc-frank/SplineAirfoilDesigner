@@ -6843,3 +6843,220 @@ fn the_menus_name_their_steps_and_say_why_not() {
     finish(&mut h);
     assert!(!h.state().fitting());
 }
+
+/// A run that needs the user says so in the report, under the verdict,
+/// with what to do next as buttons: a missed tolerance shows its worst
+/// point and offers the next round tolerance the fit meets. With the
+/// report column folded the notice floats over the profile.
+#[test]
+fn a_notice_says_what_to_do_next() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 12, true);
+    {
+        let app = h.state_mut();
+        app.settings.tolerance_goal = true;
+        app.settings.auto_tolerance = false;
+        app.settings.tolerance = 1e-9;
+    }
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    let notices = h.state().notices();
+    let texts: Vec<&str> = notices.iter().map(|n| n.text.as_str()).collect();
+    let missed = notices.iter().find(|n| n.text.starts_with("Search 1 did not reach 1e-09. The fit it ended on, ")).unwrap_or_else(|| panic!("{texts:?}"));
+    let labels: Vec<&str> = missed.actions.iter().map(|(l, _)| l.as_str()).collect();
+    assert_eq!(labels[0], "Show the point", "{labels:?}");
+    let use_label = labels.iter().find(|l| l.starts_with("Use ") && l.ends_with(" as the tolerance")).unwrap_or_else(|| panic!("{labels:?}")).to_string();
+    let Some((_, crate::report::NoticeAction::UseTolerance(next))) = missed.actions.iter().find(|(l, _)| *l == use_label).cloned() else { panic!() };
+    let reached = h.state().fit.as_ref().unwrap().report.as_ref().unwrap().max_deviation;
+    assert!(next >= reached && next < 2.5 * reached, "the next round tolerance the fit meets: {next} for {reached}");
+    assert!(h.state().regions.notice.is_none(), "the column shows it, nothing floats");
+    shot(&mut h, "n_notice_report");
+    // Show the point: the worst point picked in the data's table.
+    h.get_by_label("Show the point").click();
+    h.run_steps(3);
+    let worst = h.state().fit.as_ref().unwrap().report.as_ref().unwrap().worst_point.unwrap();
+    assert_eq!(h.state().explorer.point_selection, Some(((worst, 0), (worst, 2))));
+    // Use ... as the tolerance: one undo step.
+    h.get_by_label(&use_label).click();
+    h.run_steps(3);
+    assert_eq!((h.state().settings.tolerance, h.state().settings.auto_tolerance), (next, false));
+    assert!(h.state().status.starts_with("The tolerance is "), "{}", h.state().status);
+    h.state_mut().undo();
+    h.run_steps(2);
+    assert_eq!(h.state().settings.tolerance, 1e-9);
+    // The column folded: the notice floats over the profile, at most 520 wide.
+    h.state_mut().set_report_column(false);
+    h.run_steps(3);
+    let floating = h.state().regions.notice.expect("a floating notice");
+    assert!(floating.width() <= crate::theme::size::NOTICE_MAX_WIDTH + 0.5, "{floating:?}");
+    let profile = h.state().regions.profile;
+    assert!(profile.contains_rect(floating), "over the profile: {floating:?} in {profile:?}");
+    // The first notice floats: here the rounding, which the miss follows from.
+    assert!(texts[0].starts_with("The tolerance 1e-09 is below the rounding of the file's 6 decimals"), "{texts:?}");
+    assert!(h.query_by_label("Use Auto tolerance").is_some());
+    shot(&mut h, "n_notice_floating");
+    h.get_by_label("Use Auto tolerance").click();
+    h.run_steps(3);
+    assert!(h.state().settings.auto_tolerance && h.state().settings.tolerance_goal);
+    h.state_mut().set_report_column(true);
+    h.run_steps(2);
+}
+
+/// A fit cancelled before it ended says so, with [Fit again], which fits
+/// its settings again.
+#[test]
+fn a_cancelled_fit_offers_to_fit_again() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 81, true);
+    {
+        let app = h.state_mut();
+        app.settings.tolerance_goal = true;
+        app.settings.auto_tolerance = false;
+        app.settings.tolerance = 1e-9;
+    }
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    for _ in 0..3000 {
+        h.step();
+        if h.state().running.is_some() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    h.state_mut().on_cancel();
+    finish(&mut h);
+    let notices = h.state().notices();
+    if !h.state().fit.as_ref().is_some_and(|f| f.cancelled) {
+        return eprintln!("the fit ended before the cancel");
+    }
+    assert_eq!(notices.len(), 1, "{:?}", notices.iter().map(|n| &n.text).collect::<Vec<_>>());
+    assert_eq!(notices[0].text, "The fit was cancelled before it ended: fit again to finish it.");
+    shot(&mut h, "n_notice_cancelled");
+    h.state_mut().settings.tolerance = 1e-3;
+    h.run_steps(2);
+    h.get_by_label("Fit again").click();
+    h.run_steps(2);
+    assert_eq!(h.state().settings.tolerance, 1e-9, "the cancelled run's settings");
+    assert!(h.state().fitting(), "and fitting them");
+    h.state_mut().on_cancel();
+    finish(&mut h);
+}
+
+/// What the rules change beyond the user's edit is said under the field
+/// it changed, until the next edit, and in the message log; undo takes
+/// back the edit and the adjustment as one step.
+#[test]
+fn an_adjustment_is_noted_under_its_field() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 41, true);
+    h.run_steps(2);
+    assert_eq!(h.state().settings.continuity, 3);
+    h.state_mut().settings.degree.value.set(2);
+    h.run_steps(3);
+    assert_eq!(h.state().settings.continuity, 2);
+    assert!(h.query_by_label("Lowered to G2 for degree 2").is_some(), "the note under Continuity");
+    assert!(h.state().messages.text(false).contains("Continuity: lowered to G2 for degree 2"), "{}", h.state().messages.text(false));
+    shot(&mut h, "n_adjustment_note");
+    // The next edit takes it away.
+    h.state_mut().settings.smoothing.value = 0.01;
+    h.run_steps(3);
+    assert!(h.query_by_label("Lowered to G2 for degree 2").is_none());
+    // Undo: the degree and the continuity back together.
+    h.state_mut().settings.smoothing.value = 5e-12;
+    h.run_steps(2);
+    h.state_mut().settings.degree.value.set(3);
+    h.state_mut().settings.continuity = 3;
+    h.run_steps(2);
+    let current = h.state().settings.values();
+    h.state_mut().history.commit(&current);
+    h.state_mut().settings.continuity = 4;
+    h.run_steps(2);
+    assert_eq!(h.state().settings.degree.value.value, 4);
+    assert!(h.query_by_label("Raised to 4 for G4").is_some(), "the degree raised");
+    let current = h.state().settings.values();
+    h.state_mut().history.commit(&current);
+    h.state_mut().undo();
+    h.run_steps(2);
+    assert_eq!((h.state().settings.degree.value.value, h.state().settings.continuity), (3, 3));
+    assert!(h.query_by_label("Raised to 4 for G4").is_none(), "undone, no note");
+}
+
+/// Phase 7 of the Logbook in its states, for screenshots to put beside the
+/// design's mockups: the status line with an ordinary message, a problem
+/// (a missed tolerance), an error and a message cut short; the message
+/// log with Errors only; every menu; a notice in the report column and
+/// floating over the profile; an adjustment note; at 1500 x 950 light
+/// and dark, 1366 x 768 and 911 x 512.
+#[test]
+fn the_status_line_menus_and_notices_in_their_states() {
+    use egui_kittest::kittest::Queryable;
+    for (w, ht, dark) in [(1500.0, 950.0, false), (1500.0, 950.0, true), (1366.0, 768.0, false), (911.0, 512.0, false)] {
+        let size = format!("{}_{}_{}", if dark { "dark" } else { "light" }, w, ht);
+        let mut h = harness_of(w, ht);
+        let mode = if dark { crate::theme::ThemeMode::Dark } else { crate::theme::ThemeMode::Light };
+        h.state_mut().set_theme(Some(mode), Some(0));
+        h.state_mut().new_naca_airfoil("2412", 81, true);
+        h.run_steps(3);
+        h.state_mut().on_fit();
+        finish(&mut h);
+        assert_eq!(h.state().status_kind, crate::messages::Kind::Ordinary);
+        shot(&mut h, &format!("p7_{size}_ordinary"));
+        // An adjustment note under Continuity.
+        h.state_mut().settings.degree.value.set(2);
+        h.run_steps(3);
+        assert!(h.query_by_label("Lowered to G2 for degree 2").is_some());
+        shot(&mut h, &format!("p7_{size}_adjustment"));
+        h.state_mut().undo();
+        h.run_steps(2);
+        let long = "Fitted naca2412: 2 × 25 control points, max deviation 4.51e-06, within 1e-05, in 32 ms. ".repeat(4);
+        h.state_mut().set_status(long.trim_end());
+        h.run_steps(3);
+        shot(&mut h, &format!("p7_{size}_long"));
+        h.state_mut().open_path(std::path::Path::new("Z:/no/such/airfoil.dat"));
+        h.run_steps(3);
+        assert_eq!(h.state().status_kind, crate::messages::Kind::Error);
+        shot(&mut h, &format!("p7_{size}_error"));
+        // Every menu, each with items not available.
+        let menus = [("file", egui::Key::F), ("edit", egui::Key::E), ("fit", egui::Key::I), ("runs", egui::Key::R), ("view", egui::Key::V), ("help", egui::Key::H)];
+        for (name, letter) in menus {
+            key(&mut h, letter, egui::Modifiers::ALT);
+            h.run_steps(2);
+            shot(&mut h, &format!("p7_{size}_menu_{name}"));
+            h.key_press(egui::Key::Escape);
+            h.run_steps(2);
+        }
+        // A missed tolerance: a problem in the status line, its notice in
+        // the report column.
+        h.state_mut().new_naca_airfoil("2412", 12, true);
+        {
+            let s = &mut h.state_mut().settings;
+            s.tolerance_goal = true;
+            s.auto_tolerance = false;
+            s.tolerance = 1e-9;
+        }
+        h.run_steps(2);
+        h.state_mut().on_fit();
+        finish(&mut h);
+        assert!(matches!(h.state().status_kind, crate::messages::Kind::Problem(_)));
+        shot(&mut h, &format!("p7_{size}_missed"));
+        // The message log, all and errors only.
+        h.get_by_label("Messages").click();
+        h.run_steps(3);
+        shot(&mut h, &format!("p7_{size}_log"));
+        h.get_by_label("Errors only").click();
+        h.run_steps(3);
+        shot(&mut h, &format!("p7_{size}_log_errors"));
+        h.key_press(egui::Key::Escape);
+        h.run_steps(2);
+        // The report column folded: the notice floats over the profile.
+        h.state_mut().set_report_column(false);
+        h.run_steps(3);
+        shot(&mut h, &format!("p7_{size}_floating"));
+        h.state_mut().set_report_column(true);
+        h.run_steps(2);
+    }
+}

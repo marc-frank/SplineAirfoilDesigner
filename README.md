@@ -1134,6 +1134,15 @@ Python results), and differs on purpose where the behaviour was a defect:
   Runs menu the log's filter, views and columns. An item that is not
   available says why in its tooltip; the shortcuts stand at one right
   edge in a column of their own. Save project as has Ctrl+Shift+S.
+- A run that needs the user says so in the report under its verdict,
+  with what to do next as buttons (the Logbook design's section 7.3): a
+  missed tolerance offers [Show the point] and [Use 1e-05 as the
+  tolerance], a tolerance below the data's rounding [Use Auto
+  tolerance], a cancelled fit [Fit again]. With the report column folded
+  the notice floats over the profile.
+- Where the settings' rules change a field beyond your edit, a note under
+  that field says so until the next edit ("Raised to 5 for G3"), and the
+  message log keeps it. The rules themselves are as the spec gives them.
 - Errors and refusals use the Logbook copy deck: "Not found: ... It may
   have been moved or renamed; open it from its new place (Ctrl+O).",
   "Cannot open .x files. Open an airfoil (.dat) or a project

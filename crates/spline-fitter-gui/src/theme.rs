@@ -462,6 +462,10 @@ pub mod size {
     pub const COLUMN_POPUP_WIDTH: f32 = 300.0;
     /// The message log's popover over the status line's right end.
     pub const MESSAGE_LOG: [f32; 2] = [520.0, 320.0];
+    /// A notice's alert bar, at its left.
+    pub const NOTICE_BAR: f32 = 3.0;
+    /// A notice floating over the profile is at most this wide.
+    pub const NOTICE_MAX_WIDTH: f32 = 520.0;
     /// Values a column popup lists before it scrolls.
     pub const POPUP_VALUES: usize = 10;
     /// The runs chart's dots: up to `DENSE_RUNS` runs large with a halo,

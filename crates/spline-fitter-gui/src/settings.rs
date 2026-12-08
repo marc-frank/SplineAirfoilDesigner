@@ -2,7 +2,7 @@
 //! fittable.
 
 use spline_fitter::bspline_varpro::KnotPlacement;
-use spline_fitter::formatting::number;
+use spline_fitter::formatting::{format_count, number};
 use spline_fitter::models::{
     minimum_control_points, placement_from_value, placement_value, ContinuityMode, OptimizationConfig, OptimizerType, Parameterization,
     SplineConfig, ToleranceMetric,
@@ -629,6 +629,15 @@ impl Settings {
         self.sections.end.set_max(sections_cap);
     }
 
+    /// `settle`, and what its rules changed beyond the user's change, a
+    /// note for each field (Logbook 7.1): its row's key and "Raised to 5
+    /// for G3", in the words of the change that caused it.
+    pub fn settle_noting(&mut self, before: &Settings) -> Vec<(&'static str, String)> {
+        let asked = self.clone();
+        self.settle(before);
+        adjustments(before, &asked, self)
+    }
+
     /// Settings after a user change from `before`: the rules for what changed.
     pub fn settle(&mut self, before: &Settings) {
         let sweep_changed =
@@ -961,6 +970,58 @@ pub fn combinations(axes: &[(Axis, Vec<AxisValue>)]) -> Vec<Vec<(Axis, AxisValue
     })
 }
 
+/// What the rules changed from `asked` (the user's change of `before`)
+/// to `after`: a note per field, with the change that caused it. Bézier's
+/// pairing of the degree and the count is what Bézier means, not an
+/// adjustment, and gets no note.
+fn adjustments(before: &Settings, asked: &Settings, after: &Settings) -> Vec<(&'static str, String)> {
+    let changed = |a: &IntSweep, b: &IntSweep| a.value.value != b.value.value || a.active != b.active || (a.active && a.end.value != b.end.value);
+    let asked_value = |a: &IntSweep, b: &IntSweep| if a.value.value != b.value.value || !a.active { a.value.value } else { a.end.value };
+    let (degree_changed, count_changed) = (changed(&asked.degree, &before.degree), changed(&asked.control_points, &before.control_points));
+    let cause = if asked.continuity != before.continuity || asked.geometric != before.geometric {
+        asked.continuity_spec()
+    } else if degree_changed {
+        format!("degree {}", asked_value(&asked.degree, &before.degree))
+    } else if count_changed {
+        format_count(asked_value(&asked.control_points, &before.control_points), "control point")
+    } else if changed(&asked.sections, &before.sections) {
+        format_count(asked_value(&asked.sections, &before.sections), "section")
+    } else if asked.per_junction != before.per_junction {
+        "the junction chain".to_string()
+    } else if asked.bezier != before.bezier {
+        "Bézier".to_string()
+    } else if asked.optimizer != before.optimizer {
+        match asked.optimizer {
+            OptimizerType::VarPro => "VarPro LM",
+            OptimizerType::DirectLsq => "Direct LSQ",
+        }
+        .to_string()
+    } else {
+        "these settings".to_string()
+    };
+    let moved = |from: usize, to: usize, what: &str, value: String| {
+        let way = if to > from { "Raised" } else { "Lowered" };
+        format!("{way}{what} to {value} for {cause}")
+    };
+    let paired = |key: &str| after.bezier && ((key == "count" && degree_changed) || (key == "degree" && count_changed));
+    let mut notes = Vec::new();
+    let ints = [("degree", &asked.degree, &after.degree), ("count", &asked.control_points, &after.control_points), ("sections", &asked.sections, &after.sections)];
+    for (key, a, b) in ints {
+        if paired(key) {
+            continue;
+        }
+        if a.value.value != b.value.value {
+            notes.push((key, moved(a.value.value, b.value.value, "", b.value.value.to_string())));
+        } else if a.active && b.active && a.end.value != b.end.value {
+            notes.push((key, moved(a.end.value, b.end.value, " the sweep's end", b.end.value.to_string())));
+        }
+    }
+    if asked.continuity != after.continuity {
+        notes.push(("continuity", moved(asked.continuity, after.continuity, "", after.continuity_spec())));
+    }
+    notes
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -996,6 +1057,38 @@ mod tests {
         s.settle(&before);
         assert_eq!(s.degree.value.value, 3);
         assert!(s.control_points.value.value >= 5);
+    }
+
+    /// Each adjustment of the rules is noted under its field, in the words
+    /// of the change that caused it; the user's own change is not.
+    #[test]
+    fn adjustments_are_noted_with_their_cause() {
+        let mut s = Settings::default();
+        let before = s.clone();
+        s.degree.value.set(2);
+        assert_eq!(s.settle_noting(&before), [("continuity", "Lowered to G2 for degree 2".to_string())]);
+        let before = s.clone();
+        s.control_points.value.set(2);
+        let notes = s.settle_noting(&before);
+        assert_eq!(notes, [("degree", "Lowered to 1 for 2 control points".to_string()), ("continuity", "Lowered to G0 for 2 control points".to_string())]);
+        let before = s.clone();
+        s.continuity = 3;
+        let notes = s.settle_noting(&before);
+        assert_eq!(notes[0], ("degree", "Raised to 3 for G3".to_string()));
+        assert_eq!(notes[1].0, "count");
+        assert!(notes[1].1.starts_with("Raised to ") && notes[1].1.ends_with(" for G3"), "{notes:?}");
+        // Nothing adjusted, nothing noted.
+        let before = s.clone();
+        s.control_points.value.set(30);
+        assert!(s.settle_noting(&before).is_empty());
+        // Bézier pairs the count with the degree: that is no adjustment.
+        let mut s = Settings::default();
+        let before = s.clone();
+        s.bezier = true;
+        s.settle(&before);
+        let before = s.clone();
+        s.degree.value.set(7);
+        assert!(s.settle_noting(&before).iter().all(|(k, _)| *k != "count"));
     }
 
     #[test]

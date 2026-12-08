@@ -6,7 +6,7 @@
 use eframe::egui::{self, Align, Layout, Rect, RichText, Sense, Ui};
 use spline_fitter::analysis::Report;
 use spline_fitter::bspline_varpro::airfoil::Shape;
-use spline_fitter::formatting::{format_duration, format_error, number};
+use spline_fitter::formatting::{format_count, format_duration, format_error, number};
 use spline_fitter::geometry::{AirfoilData, Place, Side};
 use spline_fitter::models::ToleranceMetric;
 use spline_fitter::project::Run;
@@ -63,6 +63,59 @@ pub struct Verdict {
     pub full: String,
 }
 
+/// What a notice's action does: each is a fix known to work.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum NoticeAction {
+    /// Shows data point `i` (the worst) on the profile, selected.
+    ShowPoint(usize),
+    /// Sets the tolerance to a value the fit already meets.
+    UseTolerance(f64),
+    /// Sets Auto tolerance, which is never below the data's rounding.
+    UseAutoTolerance,
+    /// Fits the cancelled run's settings again: a search's, where the run
+    /// was one fit of a search.
+    FitAgain(Row),
+}
+
+/// A notice of the shown run (Logbook 7.3 item 5): a problem in Reading
+/// text after an alert bar, and its actions as secondary buttons. It
+/// belongs to the run and cannot be closed.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Notice {
+    pub text: String,
+    pub actions: Vec<(String, NoticeAction)>,
+}
+
+/// The next value of the 1-2-5 series at or above `v`: 8.24e-06 gives
+/// 1e-05, 1.2e-06 gives 2e-06.
+pub fn next_125(v: f64) -> f64 {
+    if !(v.is_finite() && v > 0.0) {
+        return v;
+    }
+    let decade = 10f64.powf(v.log10().floor());
+    [1.0, 2.0, 5.0, 10.0].into_iter().map(|m| m * decade).find(|c| *c >= v * (1.0 - 1e-12)).unwrap_or(10.0 * decade)
+}
+
+/// A search's message in plain words, as a sentence: what stopped it.
+/// "Tolerance not reached: 11 control points are as many as the points of
+/// a section allow; the closest fit, ..." gives "11 control points are as
+/// many as the points of a section allow."
+fn search_reason(message: &str) -> Option<String> {
+    let rest = message.strip_prefix("Tolerance not reached")?.trim_start_matches(':').trim();
+    let rest = rest.split("; the closest fit").next().unwrap_or(rest).trim_end_matches('.').trim();
+    if rest.is_empty() {
+        return None;
+    }
+    let sentence = match rest.strip_prefix("in ") {
+        Some(fits) => format!("The search stopped after {fits}"),
+        None => {
+            let mut chars = rest.chars();
+            chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default()
+        }
+    };
+    Some(format!("{sentence}."))
+}
+
 /// A fact of a group: its label, value, a note under the value, and whether
 /// the value needs attention. A head (a junction's) is a line of its own
 /// over the facts that follow it, its label across the whole width.
@@ -116,7 +169,7 @@ struct Content {
     sub: Vec<String>,
     what: Option<String>,
     verdict: Option<Verdict>,
-    note: Option<String>,
+    notices: Vec<Notice>,
     groups: Vec<Group>,
 }
 
@@ -177,14 +230,15 @@ impl App {
                 let mut probe = inside.new_child(
                     egui::UiBuilder::new().max_rect(rect.shrink(size::INSET)).layout(Layout::top_down(Align::Min)).invisible(),
                 );
-                report_header(&mut probe, &p, &c);
+                let _ = report_header(&mut probe, &p, &c);
                 probe.min_rect().height()
             };
             let pinned = rect.height() - size::INSET - header >= GROUPS_LEAST;
             let mut groups = inside;
+            let mut action = None;
             if pinned {
                 let mut head = groups.new_child(egui::UiBuilder::new().max_rect(rect.shrink(size::INSET)).layout(Layout::top_down(Align::Min)));
-                report_header(&mut head, &p, &c);
+                action = report_header(&mut head, &p, &c);
                 let drawn = head.min_rect();
                 debug_assert!((drawn.height() - header).abs() < 0.5, "the header measured {header}, drawn {}", drawn.height());
                 // The groups scroll under it, under a rule once scrolled.
@@ -200,13 +254,16 @@ impl App {
                     ui.set_width(ui.available_width());
                     ui.spacing_mut().item_spacing.y = 0.0;
                     if !pinned {
-                        report_header(ui, &p, &c);
+                        action = report_header(ui, &p, &c);
                     }
                     self.report_groups(ui, &c);
                 });
             });
             if pinned && scrolled.state.clamped_offset().y > 0.0 {
                 ui.painter().hline(rect.x_range(), top + 0.5, egui::Stroke::new(1.0, p.rule));
+            }
+            if let Some(action) = action {
+                self.notice_action(action);
             }
         } else {
             egui::Frame::new().inner_margin(egui::Margin::same(size::INSET as i8)).show(&mut inside, |ui| {
@@ -368,6 +425,108 @@ impl App {
         Some(place_of(airfoil, at))
     }
 
+    /// The notices of the shown fit (Logbook 7.3 item 5), each with the
+    /// fixes known to work: a tolerance below the data's rounding (Use
+    /// Auto tolerance), a tolerance missed (Show the point, Use the next
+    /// 1-2-5 step the fit meets as the tolerance), a cancelled fit (Fit
+    /// again).
+    pub fn notices(&self) -> Vec<Notice> {
+        let mut notices = Vec::new();
+        if self.fitting() || self.fit_failed().is_some() {
+            return notices;
+        }
+        let (Some(fit), Some(airfoil)) = (self.fit.as_ref(), self.airfoil.as_ref()) else { return notices };
+        let Some(report) = fit.report.as_ref() else { return notices };
+        let reported = self.reported_run();
+        let run = reported.as_ref().map(|(_, r)| r);
+        if fit.cancelled {
+            let row = |r: &Run| r.search.map(Row::Search).unwrap_or(Row::Run(r.number));
+            let actions = run.map(|r| vec![("Fit again".to_string(), NoticeAction::FitAgain(row(r)))]).unwrap_or_default();
+            notices.push(Notice {
+                text: "The fit was cancelled before it ended: fit again to finish it.".into(),
+                actions,
+            });
+            return notices;
+        }
+        let tolerance = self.tolerance_of(report, run);
+        let floor = report.precision_floor.filter(|f| *f > 0.0);
+        if let (Some((t, _)), Some(floor)) = (tolerance, floor) {
+            if t < floor {
+                notices.push(Notice {
+                    text: format!(
+                        "The tolerance {} is below the rounding of the file's {} decimals ({}): a curve that close follows the rounding, not the airfoil.",
+                        short(t),
+                        airfoil.precision,
+                        number(floor, ".2e")
+                    ),
+                    actions: vec![("Use Auto tolerance".into(), NoticeAction::UseAutoTolerance)],
+                });
+            }
+        }
+        if let Some((t, metric)) = tolerance.filter(|(t, m)| !tolerance_met(report, *t, *m)) {
+            let counts = crate::sidebar::count_text(&fit.section_counts());
+            let worst = report.worst_point.filter(|&i| i < airfoil.coordinates.len());
+            let place = worst.and_then(|_| self.worst_place(report)).map(|w| format!(" near {}", w.trim_start_matches("at "))).unwrap_or_default();
+            let off = match metric {
+                ToleranceMetric::MaxDeviation => format!("is {} off{place}", number(report.max_deviation, ".2e")),
+                ToleranceMetric::RmsDeviation => format!("has an RMS deviation of {}", number(report.rms_deviation, ".2e")),
+            };
+            let search = run.and_then(|r| r.search).and_then(|s| self.projects.search(s));
+            let mut text = match search {
+                Some(s) => format!("Search {} did not reach {}. The fit it ended on, {counts} control points, {off}.", s.number, short(t)),
+                None => format!("This fit did not reach {}: with {counts} control points it {off}.", short(t)),
+            };
+            if let Some(reason) = search.and_then(|s| search_reason(&s.outcome.message)) {
+                text = format!("{text} {reason}");
+            }
+            let mut actions = Vec::new();
+            if let Some(i) = worst {
+                actions.push(("Show the point".to_string(), NoticeAction::ShowPoint(i)));
+            }
+            let reached = if metric == ToleranceMetric::RmsDeviation { report.rms_deviation } else { report.max_deviation };
+            let next = next_125(reached);
+            // Only where the fit meets it and it is above the rounding.
+            if next > t && next >= reached && floor.is_none_or(|f| next >= f) {
+                actions.push((format!("Use {} as the tolerance", short(next)), NoticeAction::UseTolerance(next)));
+            }
+            notices.push(Notice { text, actions });
+        }
+        notices
+    }
+
+    /// Does what a notice's action says.
+    pub fn notice_action(&mut self, action: NoticeAction) {
+        match action {
+            NoticeAction::ShowPoint(i) => {
+                self.pick_point(i, false);
+                self.main_plot.show_place(i, 0.1);
+                self.set_sheet_tab(crate::sheet::TAB_PROFILE);
+            }
+            NoticeAction::UseTolerance(t) => {
+                self.as_one_step(|app| {
+                    app.settings.tolerance_goal = true;
+                    app.settings.auto_tolerance = false;
+                    app.settings.tolerance = t;
+                });
+                self.set_status(format!("The tolerance is {}: fit again (Ctrl+Enter) for the run within it", short(t)));
+            }
+            NoticeAction::UseAutoTolerance => {
+                self.as_one_step(|app| {
+                    app.settings.tolerance_goal = true;
+                    app.settings.auto_tolerance = true;
+                    app.update_auto_tolerance();
+                });
+                self.set_status(format!("The tolerance is Auto, {}: fit again (Ctrl+Enter) for the run within it", short(self.settings.tolerance)));
+            }
+            NoticeAction::FitAgain(row) => {
+                self.load_settings(row);
+                if !self.fitting() {
+                    self.fit_requested = true;
+                }
+            }
+        }
+    }
+
     /// The verdict of the shown fit; none without one or while fitting.
     pub fn verdict(&self) -> Option<Verdict> {
         if self.fitting() {
@@ -385,7 +544,7 @@ impl App {
             return Some(Verdict {
                 lamp: Some(Glyph::LampCancelled),
                 short: "Cancelled".into(),
-                full: format!("Cancelled after {} evaluations: the last step, not a finished fit.", fit.num_evaluations),
+                full: format!("Cancelled after {}: the last step, not a finished fit.", format_count(fit.num_evaluations, "evaluation")),
             });
         }
         if let Some((t, metric)) = self.tolerance_of(report, run.as_ref()) {
@@ -508,6 +667,7 @@ impl App {
             },
         };
         c.verdict = self.verdict();
+        c.notices = self.notices();
         // A search's own facts, as the explorer's info box gave them.
         if search_row.is_some() && !info.pairs.is_empty() {
             let facts = info.pairs.iter().map(|(l, v)| fact(l.clone(), v.clone())).collect();
@@ -749,7 +909,7 @@ impl App {
 
 /// The Report tab's header: the run's title and sub-lines, what it is, and
 /// its verdict.
-fn report_header(ui: &mut Ui, p: &Palette, c: &Content) {
+fn report_header(ui: &mut Ui, p: &Palette, c: &Content) -> Option<NoticeAction> {
     ui.spacing_mut().item_spacing.y = 0.0;
     if !c.title.is_empty() {
         ui.add(egui::Label::new(RichText::new(&c.title).font(crate::fonts::bold_id(typeface::TITLE)).color(p.ink)).truncate());
@@ -776,10 +936,70 @@ fn report_header(ui: &mut Ui, p: &Palette, c: &Content) {
             ui.add(egui::Label::new(reading(&v.full, p.ink)).wrap());
         });
     }
-    if let Some(note) = &c.note {
+    let mut chosen = None;
+    for notice in &c.notices {
         ui.add_space(size::LABEL_GAP);
-        ui.add(egui::Label::new(RichText::new(note).color(p.pencil)).wrap());
+        chosen = chosen.or(notice_block(ui, p, notice, None));
     }
+    chosen
+}
+
+/// A notice: a 3-point alert bar at its left, its text in Reading ink
+/// (at most `rows` lines, whole on hover), then its actions as secondary
+/// buttons; the action chosen.
+pub fn notice_block(ui: &mut Ui, p: &Palette, notice: &Notice, rows: Option<usize>) -> Option<NoticeAction> {
+    let mut chosen = None;
+    let bar = size::NOTICE_BAR;
+    let inner = ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        ui.add_space(bar + size::LABEL_GAP);
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            let width = ui.available_width();
+            let mut job = egui::text::LayoutJob::single_section(
+                notice.text.clone(),
+                egui::TextFormat::simple(egui::FontId::proportional(typeface::READING), p.ink),
+            );
+            job.wrap = egui::text::TextWrapping { max_width: width, max_rows: rows.unwrap_or(usize::MAX), ..Default::default() };
+            let galley = ui.painter().layout_job(job);
+            let cut = galley.elided;
+            let response = ui.add(egui::Label::new(galley).selectable(rows.is_none()));
+            if cut {
+                response.on_hover_text(&notice.text);
+            }
+            if !notice.actions.is_empty() {
+                // Rows of whole buttons, as many to a row as fit: laid out
+                // here, so a measuring pass gets the same rows.
+                let mut rows: Vec<Vec<&(String, NoticeAction)>> = Vec::new();
+                let mut used = f32::INFINITY;
+                for item in &notice.actions {
+                    let w = widgets::push_button_width(ui, &item.0);
+                    if used + size::CONTROL_GAP + w > width {
+                        rows.push(Vec::new());
+                        used = w;
+                    } else {
+                        used += size::CONTROL_GAP + w;
+                    }
+                    rows.last_mut().unwrap().push(item);
+                }
+                for row in rows {
+                    ui.add_space(size::CONTROL_GAP);
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = size::CONTROL_GAP;
+                        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+                        for (label, action) in row {
+                            if widgets::push_button(ui, p, true, label).clicked() {
+                                chosen = Some(*action);
+                            }
+                        }
+                    });
+                }
+            }
+        });
+    });
+    let r = inner.response.rect;
+    ui.painter().rect_filled(Rect::from_min_size(r.min, egui::vec2(bar, r.height())), 0.0, p.alert);
+    chosen
 }
 
 /// A group's head: a disclosure chevron and its name in Base Bold; closed,

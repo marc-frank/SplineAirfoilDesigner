@@ -118,7 +118,10 @@ pub struct App {
     /// A submenu button its access key chose: it opens on the next frame.
     open_submenu: Option<egui::Id>,
     /// Ctrl+Enter was pressed: fit once the sidebar has taken its fields.
-    fit_requested: bool,
+    pub(crate) fit_requested: bool,
+    /// The rules' adjustments of the latest edit of the settings: the row's
+    /// key and its note ("Raised to 5 for G3"), until the next edit.
+    pub adjusted: Vec<(&'static str, String)>,
     /// The user chose to lose the unsaved runs for the action now repeated.
     pub discard_confirmed: bool,
     /// How long a frame reads on in a project being opened.
@@ -233,6 +236,7 @@ impl App {
             sheet_folded,
             open_submenu: None,
             fit_requested: false,
+            adjusted: Vec::new(),
             discard_confirmed: false,
             file_slice: crate::actions::FILE_SLICE,
             close_now: false,
@@ -464,10 +468,27 @@ impl App {
             return;
         }
         let before = self.before.clone();
-        self.settings.settle(&before);
+        let notes = self.settings.settle_noting(&before);
+        self.note_adjustments(notes);
         let quiet = self.quiet || self.fitting();
         self.history.on_change(self.settings.values(), quiet, Instant::now());
         self.before = self.settings.clone();
+    }
+
+    /// The rules' adjustments of the latest edit: each under the field it
+    /// changed until the next edit, and in the message log.
+    fn note_adjustments(&mut self, notes: Vec<(&'static str, String)>) {
+        for (key, note) in &notes {
+            let field = match *key {
+                "degree" => "Degree",
+                "count" if self.settings.tolerance_mode() => "Start count",
+                "count" => "Control points",
+                "sections" => "Sections",
+                _ => "Continuity",
+            };
+            self.messages.add(&format!("{field}: {}", crate::messages::lower_first(note)), crate::messages::Kind::Ordinary);
+        }
+        self.adjusted = notes;
     }
 
     /// Makes `change` one undo step of its own, however long it takes: a
@@ -478,7 +499,8 @@ impl App {
         change(self);
         // The sidebar's rules run for what changed, as for any change.
         let before = self.before.clone();
-        self.settings.settle(&before);
+        let notes = self.settings.settle_noting(&before);
+        self.note_adjustments(notes);
         let values = self.settings.values();
         let quiet = self.quiet || self.fitting();
         self.history.on_change(values.clone(), quiet, Instant::now());
@@ -545,6 +567,8 @@ impl App {
     }
 
     fn restore(&mut self, values: &Values) {
+        // An undo takes back the cause and the adjustment as one step.
+        self.adjusted.clear();
         self.settings.restore(values);
         self.history.restored(self.settings.values());
         self.before = self.settings.clone();

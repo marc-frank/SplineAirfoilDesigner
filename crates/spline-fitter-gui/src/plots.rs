@@ -928,6 +928,13 @@ pub struct Drawn {
     pub layers: Vec<&'static str>,
 }
 
+impl Drawn {
+    /// The plot's area inside its axes, as last drawn.
+    pub fn frame(&self) -> Option<Rect> {
+        self.transform.as_ref().map(|t| *t.frame())
+    }
+}
+
 /// The main plot, the profile: the data, the fit and its overlays, drawn
 /// in the order of section 7.2 of the design.
 pub struct MainPlot {

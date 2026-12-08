@@ -76,6 +76,9 @@ struct Form {
     /// margin holds it).
     inset: f32,
     ticks: Vec<(&'static str, String)>,
+    /// The rules' adjustments of the latest edit, by row key: a note under
+    /// the row.
+    adjusted: Vec<(&'static str, String)>,
     rows: Vec<(String, GridRow)>,
 }
 
@@ -107,6 +110,14 @@ impl Form {
         }
         self.rows.push((label.to_string(), row));
         row
+    }
+
+    /// The rules' note under the row of `key`, where its latest edit
+    /// adjusted it.
+    fn adjustment(&mut self, ui: &mut Ui, key: &str) {
+        if let Some((_, note)) = self.adjusted.iter().find(|(k, _)| *k == key).cloned() {
+            self.note(ui, &note, true);
+        }
     }
 
     /// A note under a row: Micro, from the control column's left edge,
@@ -516,7 +527,7 @@ impl App {
                 // Blocks, sections and their rules follow without gaps.
                 ui.spacing_mut().item_spacing.y = 0.0;
                 let ticks = if self.fitting() { Vec::new() } else { state.ticks.clone() };
-                let mut form = Form { p: p.clone(), grid, inset: size::INSET, ticks, rows: Vec::new() };
+                let mut form = Form { p: p.clone(), grid, inset: size::INSET, ticks, adjusted: self.adjusted.clone(), rows: Vec::new() };
                 self.airfoil_block(ui, &form);
                 widgets::rule(ui, &p);
                 self.settings_section(ui, &mut form, "Goal", goal_values(&self.settings), Self::goal_rows);
@@ -840,6 +851,7 @@ impl App {
                     sweep.toggle(active);
                 }
             });
+            form.adjustment(ui, key);
         };
         let degree_why = "With Bézier a tolerance search sets the degree with the count";
         sweep_row(form, ui, "Degree", "degree", &mut s.degree, degree_why, "Polynomial degree of B-spline basis functions.\nTypical: 3 (cubic), 4, or 5 (quintic).");
@@ -880,6 +892,7 @@ impl App {
                 s.geometric = geometric;
             }
         }
+        form.adjustment(ui, "continuity");
         // The junction chain: one chip a junction (VarPro LM only, as the
         // Per junction text was).
         if varpro {
@@ -1017,7 +1030,7 @@ Off: every junction has the Continuity set.";
     /// its place while a fit runs). Both end on the control column's edge.
     fn fit_area(&mut self, ui: &mut Ui, rows: &mut Vec<(String, GridRow)>) {
         let p = self.palette.clone();
-        let mut form = Form { p: p.clone(), grid: SettingsGrid::of(ui.ctx()), inset: 0.0, ticks: Vec::new(), rows: Vec::new() };
+        let mut form = Form { p: p.clone(), grid: SettingsGrid::of(ui.ctx()), inset: 0.0, ticks: Vec::new(), adjusted: Vec::new(), rows: Vec::new() };
         ui.spacing_mut().item_spacing.y = 0.0;
         let reach = ui.available_width() - SLOT;
         let plan = self.plan_line();

@@ -574,6 +574,38 @@ never from content. The least window is 880 x 420 (`MIN_WINDOW`).
   (`messages::lower_first`): "Cannot open library.asfproj: the file is
   not a project file".
 
+### Notices and adjustment notes (`report.rs`, `sheet.rs`, `settings.rs`)
+
+- **A notice** says what a run needs from the user and offers what to do
+  next, each a fix known to work, as secondary buttons (`report::Notice`,
+  `NoticeAction`). It stands in the Report tab under the verdict: a
+  3-point alert bar at its left (`NOTICE_BAR`), its text in Reading ink,
+  the buttons under it in whole rows. The notices:
+  - a missed tolerance: "Search 3 did not reach 2e-06. The fit it ended
+    on, 2 × 11 control points, is 8.24e-06 off near x 0.570, lower
+    side.", and what stopped the search; [Show the point] picks the
+    worst point and shows it on the profile, [Use 1e-05 as the
+    tolerance] sets the next 1-2-5 step the fit already meets (never
+    below the data's rounding);
+  - a tolerance below the data's rounding: [Use Auto tolerance];
+  - a cancelled fit: [Fit again], which loads its settings (the
+    search's, for a fit of a search) and fits them.
+
+  A fit that failed has no notice: its verdict says it. With the report
+  column folded the first notice floats over the profile, inside its
+  axes at the top left (level 1, at most 520 wide with its frame,
+  `NOTICE_MAX_WIDTH`, its text cut at three lines and whole on hover); it
+  never pushes the plot.
+- **An adjustment note**: where the rules that keep the curve fittable
+  change a field beyond the user's edit, a Micro pencil note under that
+  field says so in the words of the edit, until the next edit: "Raised
+  to 5 for G3", "Lowered to G2 for degree 2", "Raised the sweep's end to
+  8 for G3" (`Settings::settle_noting`). The message log gets it too, as
+  an ordinary message ("Continuity: lowered to G2 for degree 2"). Undo
+  takes back the edit and its adjustment as one step, and the note with
+  them. Bézier's pairing of the degree and the count is what Bézier
+  means, not an adjustment, and has no note.
+
 ### Menus (`app.rs`: `MenuLayout`, `menu_items_style`)
 
 - **The menu bar** (28, frame): File, Edit, Fit, Runs, View, Help, each

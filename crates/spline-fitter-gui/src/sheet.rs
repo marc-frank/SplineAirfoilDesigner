@@ -47,6 +47,9 @@ pub struct Regions {
     pub log: Option<Rect>,
     /// The rule between the sheet and the log.
     pub rule: Option<Rect>,
+    /// The notice floating over the profile while the report column is
+    /// folded.
+    pub notice: Option<Rect>,
 }
 
 impl Default for Regions {
@@ -64,6 +67,7 @@ impl Default for Regions {
             column_fits: false,
             log: None,
             rule: None,
+            notice: None,
         }
     }
 }
@@ -324,6 +328,11 @@ impl App {
             if let Some(i) = self.main_plot.show(&mut inside, &p, self.zoom_ms, &facts) {
                 self.pick_point(i, column.is_some());
             }
+            // The report column folded, its notice floats over the
+            // profile's top-left margin, never pushing the plot.
+            if column.is_none() {
+                regions.notice = self.floating_notice(ui, profile);
+            }
         }
         ui.painter().hline(legend.x_range(), legend.top() + 0.5, egui::Stroke::new(1.0, p.rule));
         self.legend_strip(ui, legend);
@@ -334,6 +343,42 @@ impl App {
         } else {
             self.trace.hide(&mut self.main_plot);
         }
+    }
+
+    /// The shown run's first notice over the top-left margin of `profile`:
+    /// level 1 (sheet, a rule outline, 4 corners, the level-1 shadow), at
+    /// most 520 wide and three lines, whole on hover. Where it stands.
+    fn floating_notice(&mut self, ui: &mut Ui, profile: Rect) -> Option<Rect> {
+        let notice = self.notices().into_iter().next()?;
+        let p = self.palette.clone();
+        let margin = size::INSET;
+        // At most 520 wide with its frame: the frame's margins and rule
+        // come off the text's width.
+        let pad = 2.0 * size::CONTROL_GAP;
+        // Inside the plot's axes, at its top left: the axes stay readable.
+        let area = self.main_plot.drawn.frame().map_or(profile, |f| f.intersect(profile));
+        let width = (area.width() - 2.0 * margin).min(size::NOTICE_MAX_WIDTH) - 2.0 * (pad + 1.0);
+        if width < 120.0 {
+            return None;
+        }
+        let at = area.min + egui::vec2(margin, margin);
+        let mut action = None;
+        let area = egui::Area::new(egui::Id::unique("floating_notice")).order(egui::Order::Middle).fixed_pos(at).show(ui.ctx(), |ui| {
+            let frame = egui::Frame::new()
+                .fill(p.sheet)
+                .stroke(egui::Stroke::new(1.0, p.rule))
+                .corner_radius(egui::CornerRadius::same(size::MENU_RADIUS))
+                .shadow(ui.ctx().global_style().visuals.popup_shadow)
+                .inner_margin(egui::Margin::same(pad as i8));
+            frame.show(ui, |ui| {
+                ui.set_max_width(width);
+                action = crate::report::notice_block(ui, &p, &notice, Some(3));
+            });
+        });
+        if let Some(action) = action {
+            self.notice_action(action);
+        }
+        Some(area.response.rect)
     }
 
     /// The trace in `rect` with `channels`, of the shown run; whether
