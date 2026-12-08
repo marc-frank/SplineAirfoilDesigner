@@ -145,7 +145,7 @@ marks); the deviation's side is told by the shape of its tip, and alert
 marks the points the fit missed.
 
 **The profile's frame** (`Axes::profile`): the sheet itself, no box;
-gutters of 44 (left, shared with the trace to come), 8, 20 and 8; ticks
+gutters of 44 (left, shared with the trace), 8, 20 and 8; ticks
 of one level, 1, 2 or 5 times a power of ten at least 48 points apart,
 pointing 4 out of the axis lines with a Micro pencil label each; the axis
 titles "y/c" and "x/c" ("y" and "x" when the chord is not 1) written level
@@ -158,8 +158,85 @@ Points tab) still work, so picking a point leaves them in reach.
 
 **Drawing order** (back to front): chord, comb, deviation, tolerance,
 control polygon, data, curve, knots, junctions, curvature points, worst
-point, selected points, the key; the hover over all. The curve covers the
-data it fits, so a point beside the curve is a deviation worth seeing.
+point, selected points, the trace's probe (an ink ring where its hairline
+stands), the key; the hover over all. The curve covers the data it fits,
+so a point beside the curve is a deviation worth seeing.
+
+### The trace (`trace.rs`)
+
+A recorder strip under the legend strip, exactly as wide as the profile,
+its plot areas on the profile's gutters (44 and 8), so the two line up.
+Two channels over one station axis that runs in the file's order: from
+the upper trailing edge round the nose to the lower one.
+
+- **Stations** are the comb's own measure (`overlays::Stations`): half
+  arc length, half turning angle, 0 to 1 over the whole outline, so the
+  nose gets about a third of the width. A data point stands at its foot
+  on the curve (`FootPoints::curve` and `parameter`); before a fit, at
+  the same blend along the data (`polyline_stations`).
+- **Heights**: each channel (a 16 title line in Micro pencil over its
+  plot area) is 64 in a sheet of at least 450, 52 from 370, 48 from 330;
+  below, the one last chosen in View > Trace at 48 while the sheet is at
+  least 280; the axis row is 30 (`TRACE_CHANNELS`, `TRACE_ONE_CHANNEL`).
+  Where it does not fit it is a Trace tab of the title row, after
+  Profile (Profile | Trace | Report | Points), and takes the sheet there.
+  View > Trace turns Deviation and Curvature on and off; with neither the
+  log takes the rows the trace would have had (23 at 1500 x 950).
+- **Deviation**: zero line in rule; a stem a data point, up outside the
+  curve and down inside ("outside" and "inside" in the gutter), pencil 1
+  with a 2.5 dot, beyond a largest-deviation tolerance alert 2 with a 4
+  dot and an alert-tint wash over its stations; where stems come closer
+  than 3, a band per pixel column from the lowest to the highest
+  (`STEM_CROWD`). The corridor: phantom lines at plus and minus a
+  largest-deviation tolerance; dotted at an RMS target with a thin line
+  at the fit's RMS; none for a fixed count. The data's rounding is a 45°
+  hatch every 4 in grid. Its legend stands at the right of the title line
+  ("Tolerance 2e-05", "Data rounding 3.5e-07", each after its swatch).
+  The scale is linear: the larger of 1.15 times the largest deviation and
+  1.6 times the tolerance; while a fit runs, 1.6 times its tolerance, so
+  the corridor stays where it is and the stems come and go inside it.
+  After the fit the worst stem gets its tag ("8.24e-06 at x 0.570", Micro
+  ink, alert beyond the tolerance, on a sheet halo with a rule border and
+  a 1-point leader) in the title line.
+- **Curvature**: the comb's quantity, titled as the comb names it
+  ("Curvature (κ)"), "Compressed scale" at the right: `asinh(v / r)` with
+  the comb's reference r on a unit chord; ticks at 0, ±1, ±10, ±100 and
+  ±1000 kept 14 apart; the range fits the stretch in view. A 1.5 line in
+  the section's colour, long-dashed while a fit runs or for a cancelled
+  run; the curvature points as on the profile (dots, rings on zero) with
+  that layer on, for κ. The data's own curvature (the circle through each
+  point and its neighbours) as 2.5 edge dots: always before a fit, after
+  one from the Curvature points popover ("Also show each point's own
+  curvature in the trace").
+- **Junctions**: a 1-point pencil line through both channels with the
+  junction's chip (as on the profile) in the curvature channel's title
+  line.
+- **The axis row**: a rule, 4-point ticks where the outline passes x/c 1,
+  0.8, 0.6, 0.4, 0.2, 0.1, 0.05 and 0.02 on each side and the leading
+  edge (labelled 0, the side name "Nose" under it), labels in Micro
+  pencil kept 14 apart, the nose, 1 and 0.4 kept longest and the finest
+  dropped first; the end labels stand inside the axis. Under them "Upper
+  side", "Nose" (where x/c is below 0.05) and "Lower side", Base pencil,
+  centred under their stretch: a click zooms to it, the one in view in
+  ink; "Whole outline" at the right end while zoomed. An outline that is
+  not two-sided keeps its ticks and drops the names.
+- **The pointer**: an ink hairline through both channels at the nearest
+  data point with its readout ("x 0.300, upper side: deviation +3.1e-07;
+  κ 0.68") on a sheet halo; the profile rings the same point. A click
+  pins it, the next click or Esc lets go. The wheel zooms the stations
+  about the pointer with the zooming glide, a drag pans, a double-click
+  returns to the whole outline; the profile stays. The context menu's
+  "Show this place on the profile" zooms the profile to a tenth of the
+  chord there. F6 a second time gives the trace the keys (a 1-point ink
+  frame): Left and Right step the pinned point, Home and End the first
+  and last, 0 to 3 the whole outline and the three stretches.
+- **States**: no airfoil, not drawn; before a fit "Fit the airfoil to
+  measure each point's deviation along the outline." and the data's
+  curvature; while fitting, each step as it comes (the curvature at most
+  ten times a second); cancelled, "Deviation of the last step"; failed,
+  "The fit failed, so there is nothing to measure." in each channel (the
+  profile without a curve, the verdict "Failed" with its cross, until
+  another run shows or a fit starts).
 
 ---
 
@@ -386,9 +463,11 @@ one line that ends in an ellipsis and shows whole on hover. In the body:
   (nothing to draw on), the label and the swatch's outline in `disabled`,
   the arrows still live. Hollow marks of a swatch are filled with the
   toggle's own fill. Curve, Curvature
-  comb and Deviation have an arrow a point away that opens their popover
-  (Curve: Density; comb: Quantity, Law, Scale, Fixed scale, Density;
-  Deviation: Scale, Fixed scale; every control as wide). Where the names
+  comb, Curvature points and Deviation have an arrow a point away that
+  opens their popover (Curve: Density; comb: Quantity, Law, Scale, Fixed
+  scale, Density; Curvature points: the data's own curvature in the
+  trace; Deviation: Scale, Fixed scale; every control as wide). Under the
+  legend strip, the trace (below). Where the names
   do not all fit, every toggle shows its swatch alone with its name in its
   tooltip: never a mix, never a second row, so the strip never scrolls.
   With nothing loaded the whole sheet is the invitation instead: "Start
@@ -405,7 +484,8 @@ one line that ends in an ellipsis and shows whole on hover. In the body:
   (`App::report_column_width`). View > Report column hides it. Its tab
   row has Report and Points, the copy icon and the hide chevron. Where it
   does not fit, Report and Points are tabs of the title row (Profile |
-  Report | Points), and the short verdict stands beside the run. The tabs
+  Trace | Report | Points, Trace where the trace does not fit under the
+  profile), and the short verdict stands beside the run. The tabs
   and the icons keep their room; where the row is still too narrow the
   run drops first, then the verdict keeps its lamp and first word, and
   only then is the name cut short. View > Fit report (Ctrl+R) shows the

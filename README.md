@@ -662,7 +662,7 @@ Python results), and differs on purpose where the behaviour was a defect:
   box, the axis titles x/c and y/c level in the left gutter, one level of
   ticks pointing out, a chain line along the chord, and a tick and a chip
   ("G3", "G0, corner") at every junction, its measured jumps in its
-  tooltip. The comb is compressed (`r asinh(v / r)`, as the trace will be)
+  tooltip. The comb is compressed (`r asinh(v / r)`, as the trace is)
   and at an automatic scale by default, its median tooth 8 points at any
   zoom; Linear and Fixed (0.05 chord for each unit of the quantity) give
   Python's comb, and Fixed with the compressed law fixes its reference at
@@ -684,9 +684,28 @@ Python results), and differs on purpose where the behaviour was a defect:
   autoscales; the window's keys (Delete, undo, paste) keep working. The
   plot's toggles are disabled while there is no curve to draw on; their
   arrows still open the settings.
+- Under the profile, the trace (Python had none): the outline unrolled
+  from the upper trailing edge round the nose to the lower one, spaced as
+  the comb's teeth are (half arc length, half turning, so the nose has
+  room), in two channels. The deviation channel draws each data point's
+  signed distance from the curve as a stem inside the corridor of the
+  run's tolerance, over the data's rounding, alert beyond it, with the
+  worst one's tag; the curvature channel the comb's quantity on the
+  comb's compressed law, in the sections' colours, with the junctions,
+  the curvature points and, before a fit or on request, each data
+  point's own curvature. The side names under it zoom to the upper side,
+  the nose or the lower side; the pointer reads out the point under it
+  and rings it on the profile. While a fit runs it shows each step. View
+  > Trace turns its channels on and off; where the window has no room it
+  is a tab of the sheet's title row.
+- A fit that fails clears the curve from the profile and says "Failed"
+  in the verdict, with the error, until another run is shown or a fit
+  starts, so the profile and the report never show an older run as the
+  result of the failed fit.
 - The plot toggles (Curve, Control polygon, Knots, Curvature comb,
   Curvature points, Deviation, with their settings: the comb's law and
-  scale and the deviation's scale too),
+  scale and the deviation's scale too), the trace's channels and its
+  data curvature option,
   Live preview, the convergence axes and the runs plot's columns are kept
   between sessions, and so are the sidebar's fit settings (sweeps start
   off).
