@@ -527,9 +527,20 @@ impl App {
                 .show(ui, |ui| self.settings_head(ui, &state));
             let r = head.response.rect;
             ui.painter().hline(r.x_range(), r.bottom() - 0.5, egui::Stroke::new(1.0, p.rule));
-            let area = egui::Panel::bottom("fit_area")
-                .frame(egui::Frame::new().fill(p.frame).inner_margin(egui::Margin { left: 12, right: 12, top: 9, bottom: 8 }))
-                .show(ui, |ui| self.fit_area(ui, &mut rows));
+            let margin = egui::Margin { left: 12, right: 12, top: 9, bottom: 8 };
+            let area = egui::Panel::bottom("fit_area").frame(egui::Frame::new().fill(p.frame).inner_margin(margin)).show(ui, |ui| {
+                self.fit_area(ui, &mut rows);
+                ui.min_rect().height()
+            });
+            // The area takes the height of its content (a plan line grown
+            // to two lines, a job's three) on the frame it changes, not on
+            // the next: that frame is laid out again.
+            let content = egui::Id::unique("fit_area_content");
+            let last = ui.ctx().data(|d| d.get_temp::<f32>(content));
+            if last.is_some_and(|h| (h - area.inner).abs() > 0.5) {
+                ui.ctx().request_discard("the Fit area's height changed");
+            }
+            ui.ctx().data_mut(|d| d.insert_temp(content, area.inner));
             let top = area.response.rect;
             ui.painter().hline(top.x_range(), top.top(), egui::Stroke::new(1.0, p.rule));
             // The form's scroll bar floats in the column's right inset, at

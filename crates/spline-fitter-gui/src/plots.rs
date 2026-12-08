@@ -64,6 +64,13 @@ pub struct View {
     moved: bool,
     /// Shift-drag draws a box rather than panning (the runs chart).
     pub box_select: bool,
+    /// A box is being drawn (it goes on if Shift is let go): no pan.
+    pub boxing: bool,
+    /// The span the view showed when last autoscaled: how far it is zoomed.
+    auto_span: Option<f64>,
+    /// The zoom readout beside the autoscale icon, as last drawn.
+    #[cfg(test)]
+    pub zoom_readout: Option<String>,
     /// Points at the frame's bottom an automatic range keeps clear of the
     /// data (the sweep plan's baseline).
     pub clear_bottom: f32,
@@ -88,6 +95,10 @@ impl Default for View {
             clear_top: 0.0,
             moved: false,
             box_select: false,
+            boxing: false,
+            auto_span: None,
+            #[cfg(test)]
+            zoom_readout: None,
             clear_bottom: 0.0,
         }
     }
@@ -104,6 +115,7 @@ impl View {
             clear_below: self.clear_below,
             box_select: self.box_select,
             clear_bottom: self.clear_bottom,
+            auto_span: self.auto_span,
             ..View::default()
         };
     }
@@ -324,6 +336,18 @@ fn autoscale_button(ui: &mut Ui, p: &Palette, id: &str, frame: Rect) -> bool {
     response.on_hover_text("Autoscale: show all the data again (or double-click the plot)").clicked()
 }
 
+/// The zoom readout for a view `factor` times narrower than its
+/// autoscaled span: "Zoomed 20 times", "Zoomed 1.4 times", "Zoomed out 3
+/// times"; none at the autoscaled size (a pan only).
+pub fn zoom_words(factor: f64) -> Option<String> {
+    if !factor.is_finite() || factor <= 0.0 {
+        return None;
+    }
+    let (out, r) = if factor >= 1.0 { ("", factor) } else { (" out", 1.0 / factor) };
+    let times = if r < 10.0 { number(r, ".2g") } else { format!("{r:.0}") };
+    (times != "1").then(|| format!("Zoomed{out} {times} times"))
+}
+
 /// The profile's frame in `outer`: its fixed gutters off (section 7.2).
 pub fn profile_frame(outer: Rect) -> Rect {
     let [left, right, bottom, top] = size::PROFILE_GUTTER;
@@ -373,8 +397,10 @@ pub fn show_plot(
     if axes.equal_aspect {
         plot = plot.data_aspect(1.0);
     }
-    // Shift-drag is a box select where the plot has one: no panning then.
-    if view.box_select && ui.input(|i| i.modifiers.shift) {
+    // Shift-drag is a box select where the plot has one: no panning then,
+    // and the drag is not the user's move of the view.
+    let boxing = view.box_select && (view.boxing || ui.input(|i| i.modifiers.shift));
+    if boxing {
         plot = plot.allow_drag(false);
     }
     // An automatic range is padded by 1/sqrt(pixels) of its width, 2 to 10 %.
@@ -441,7 +467,7 @@ pub fn show_plot(
                     plot_ui.set_plot_bounds(b);
                 }
                 let response = plot_ui.response().clone();
-                if response.dragged() {
+                if response.dragged() && !boxing {
                     *glide = None;
                     user_moved = true;
                 }
@@ -548,13 +574,31 @@ pub fn show_plot(
     {
         view.autoscale_at = (!view.follow).then(|| autoscale_rect(frame).center());
     }
+    let transform = response.transform;
+    let bounds = *transform.bounds();
+    // Beside it, how far the view is zoomed against its autoscaled span.
+    if view.follow {
+        view.auto_span = Some(bounds.width()).filter(|w| w.is_finite() && *w > 0.0);
+    }
+    let readout = view.auto_span.filter(|_| !view.follow).and_then(|span| zoom_words(span / bounds.width()));
+    #[cfg(test)]
+    {
+        view.zoom_readout = readout.clone();
+    }
     if !view.follow && autoscale_button(ui, p, id, frame) {
         view.autoscale();
         ui.ctx().request_repaint();
     }
-    let transform = response.transform;
+    if let Some(text) = readout.filter(|_| !view.follow) {
+        let galley = ui.painter().layout_no_wrap(text, egui::FontId::proportional(typeface::MICRO), p.pencil);
+        let icon = autoscale_rect(frame);
+        let halo = EVec2::new(2.0, 1.0);
+        let rect = Rect::from_min_size(egui::pos2(icon.right() + size::ZOOM_READOUT_GAP, icon.center().y - galley.size().y / 2.0), galley.size()).expand2(halo);
+        let painter = ui.painter().with_clip_rect(frame);
+        painter.rect_filled(rect, 0.0, p.sheet);
+        painter.galley(rect.min + halo, galley, p.pencil);
+    }
     let frame = *transform.frame();
-    let bounds = *transform.bounds();
     #[cfg(test)]
     {
         view.shown = Some(bounds);
@@ -922,7 +966,9 @@ impl Default for CombSettings {
 }
 
 /// The tooltip of the triangle that points to the worst point out of view.
-pub const WORST_AWAY: &str = "The worst point is out of view. Press Z to go there.";
+pub const WORST_AWAY: &str = "The worst point is out of view. Click here, or press Z, to go there.";
+/// The worst point's target under the pointer.
+pub const WORST_TIP: &str = "Click, or press Z, to zoom to the worst point; Z again goes back";
 
 /// Points the curve is drawn through in each section, unless set otherwise.
 pub const CURVE_DENSITY: usize = 1000;
@@ -1018,6 +1064,9 @@ pub struct Drawn {
     /// Zoomed with the worst point out of view: the triangle at the plot
     /// area's edge that points to it.
     pub worst_away: Option<Rect>,
+    /// The worst point's target (or the triangle pointing to it) was
+    /// clicked: the profile goes there, as Z does.
+    pub worst_clicked: bool,
     /// The compared runs' curves on screen and their labels; the one
     /// under the pointer, and the one clicked.
     pub(crate) compared: Vec<Vec<Vec<Pos2>>>,
@@ -1813,86 +1862,49 @@ impl MainPlot {
         }
     }
 
-    /// The hover: an ink ring on the curve near the pointer, the readout
-    /// of a data point under it (a click selects it), the worst point's
-    /// callout over its target. The data point clicked.
+    /// The hover: of the marks within their reach the nearest wins (a ring
+    /// or a point measured from its edge), and
+    /// marks within `HOVER_TIE` of each other are one place, taken in this
+    /// order: the worst point's target (its callout; a click zooms there,
+    /// as Z), a data point (its readout; a click selects it), the curve
+    /// (the probe; a click pins it), a compared run's line or label (its
+    /// tooltip; a click shows it). The data point clicked.
     fn hover(&mut self, ui: &mut Ui, p: &Palette, response: &Response, facts: &ProfileFacts, drawn: &mut Drawn) -> Option<usize> {
         let at = response.hover_pos()?;
         let transform = drawn.transform?;
         let frame = *transform.frame();
         let painter = ui.painter_at(frame);
-        let near = drawn
-            .data
-            .iter()
-            .enumerate()
-            .filter(|(_, q)| q.distance(at) <= size::HOVER_POINT)
-            .min_by(|a, b| a.1.distance(at).total_cmp(&b.1.distance(at)))
-            .map(|(i, _)| i);
-        // The worst point's callout, where it is not always shown.
-        if let (Some(worst), Some(target)) = (&facts.worst, drawn.worst) {
-            if !worst.beyond && target.distance(at) <= size::WORST_RING / 2.0 + size::WORST_TICK {
-                let rect = callout(&painter, p, frame, target, &worst.callout);
-                drawn.callout = Some((rect, worst.callout.clone()));
-            }
-        }
+        // The triangle that points to the worst point out of view: a click
+        // goes there.
         if drawn.worst_away.is_some_and(|r| r.contains(at)) {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            drawn.worst_clicked = response.clicked();
             response.clone().on_hover_text_at_pointer(WORST_AWAY);
-        }
-        if let Some(i) = near {
-            drawn.probe_hover = Some(i);
-            let q = self.data[i];
-            let decimals = facts.decimals;
-            let fixed = |v: f64| {
-                let text = number(v, &format!(".{decimals}f"));
-                let nothing = text.starts_with('-') && text[1..].chars().all(|c| !c.is_ascii_digit() || c == '0');
-                if nothing { text[1..].to_string() } else { text }
-            };
-            let mut text = format!("Point {}: x {}, y {}", i + 1, fixed(q.x), fixed(q.y));
-            let out_sign = orientation(&self.data);
-            if let Some(feet) = self.ensure_feet() {
-                let d = feet.distance[i] * out_sign;
-                let side = if d > 0.0 { "outside" } else if d < 0.0 { "inside" } else { "on" };
-                text += &format!(". Deviation {}, {side} the curve", number(d.abs(), ".2e"));
-            }
-            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-            let clicked = response.clicked();
-            // One line, however long: the tooltip's width would break it.
-            let line = text.clone();
-            response.clone().on_hover_ui_at_pointer(|ui| {
-                ui.add(egui::Label::new(line).extend());
-            });
-            drawn.hover = Some(text);
-            return clicked.then_some(i);
-        }
-        // A compared run's line within reach (or its label): its tooltip,
-        // and a click shows it.
-        let reach = |line: &Vec<Vec<Pos2>>| -> f32 {
-            line.iter().flat_map(|s| s.windows(2)).map(|w| distance_to_segment(at, w[0], w[1])).fold(f32::INFINITY, f32::min)
-        };
-        let hit = drawn
-            .compared_labels
-            .iter()
-            .position(|(r, _)| r.contains(at))
-            .or_else(|| {
-                let near = drawn.compared.iter().enumerate().map(|(k, l)| (k, reach(l))).filter(|(_, d)| *d <= size::HOVER_POINT);
-                near.min_by(|a, b| a.1.total_cmp(&b.1)).map(|(k, _)| k)
-            });
-        if let Some(k) = hit.filter(|&k| k < self.compared.len()) {
-            drawn.compared_hover = Some(k);
-            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-            let tip = self.compared[k].tooltip.clone();
-            if response.clicked() {
-                drawn.compared_clicked = Some(k);
-            }
-            response.clone().on_hover_text_at_pointer(tip);
-            // Its line in ink over the rest while hovered.
-            for section in &drawn.compared[k] {
-                Line::Phantom.draw(&painter, section, Stroke::new(size::COMPARED_LINE, p.ink), 0.0);
-            }
             return None;
         }
-        // The nearest point of the curve, within reach.
-        let mut best: Option<(f32, Pos2)> = None;
+        #[derive(Clone, Copy, PartialEq)]
+        enum Mark {
+            Worst,
+            Data(usize),
+            Curve(Pos2),
+            Compared(usize),
+        }
+        let mut marks: Vec<(Mark, f32)> = Vec::new();
+        // The target is a ring: inside it the pointer is on it.
+        if let (Some(_), Some(target)) = (&facts.worst, drawn.worst) {
+            let d = target.distance(at);
+            if d <= size::WORST_REACH {
+                marks.push((Mark::Worst, (d - size::WORST_RING / 2.0).max(0.0)));
+            }
+        }
+        // A data point is a mark with a body too (its ring): it lies on the
+        // curve, so measured from its centre the curve would always be
+        // nearer and the point out of reach unless hit dead centre.
+        let data = drawn.data.iter().enumerate().map(|(i, q)| (i, q.distance(at))).filter(|(_, d)| *d <= size::HOVER_POINT);
+        if let Some((i, d)) = data.min_by(|a, b| a.1.total_cmp(&b.1)) {
+            marks.push((Mark::Data(i), (d - size::DATA_RING / 2.0).max(0.0)));
+        }
+        let mut curve: Option<(f32, Pos2)> = None;
         for section in &drawn.curve {
             for w in section.windows(2) {
                 let (a, b) = (w[0], w[1]);
@@ -1900,28 +1912,100 @@ impl MainPlot {
                 let t = if d.length_sq() > 0.0 { ((at - a).dot(d) / d.length_sq()).clamp(0.0, 1.0) } else { 0.0 };
                 let q = a + d * t;
                 let distance = q.distance(at);
-                if distance <= size::HOVER_CURVE && best.is_none_or(|(b, _)| distance < b) {
-                    best = Some((distance, q));
+                if distance <= size::HOVER_CURVE && curve.is_none_or(|(b, _)| distance < b) {
+                    curve = Some((distance, q));
                 }
             }
         }
-        // The probe stands at the data point whose foot is nearest there,
-        // and a click pins it.
-        if let Some((_, q)) = best {
-            let feet = self.ensure_feet().map(|f| f.foot.clone()).unwrap_or_default();
-            let on_screen = |v: &Vec2| transform.position_from_point(&PlotPoint::new(v.x, v.y));
-            let nearest = feet.iter().enumerate().min_by(|a, b| on_screen(a.1).distance(q).total_cmp(&on_screen(b.1).distance(q))).map(|(i, _)| i);
-            match nearest {
-                Some(i) => {
-                    drawn.probe_hover = Some(i);
-                    drawn.probe_clicked = response.clicked();
+        if let Some((d, q)) = curve {
+            marks.push((Mark::Curve(q), d));
+        }
+        // A compared run's label holds the pointer; else its line within
+        // reach.
+        let reach = |line: &Vec<Vec<Pos2>>| -> f32 {
+            line.iter().flat_map(|s| s.windows(2)).map(|w| distance_to_segment(at, w[0], w[1])).fold(f32::INFINITY, f32::min)
+        };
+        let label = drawn.compared_labels.iter().position(|(r, _)| r.contains(at)).filter(|k| *k < self.compared.len());
+        let near = drawn.compared.iter().enumerate().map(|(k, l)| (k, reach(l))).filter(|(k, d)| *d <= size::HOVER_POINT && *k < self.compared.len());
+        if let Some((k, d)) = near.min_by(|a, b| a.1.total_cmp(&b.1)) {
+            marks.push((Mark::Compared(k), d));
+        }
+        // The nearest, and of those as near (within the tie) the first;
+        // the text of a compared run's label is that run's.
+        let nearest = marks.iter().map(|m| m.1).fold(f32::INFINITY, f32::min);
+        let first = marks.iter().find(|m| m.1 <= nearest + size::HOVER_TIE).map(|m| m.0);
+        let mark = label.map(Mark::Compared).or(first)?;
+        match mark {
+            Mark::Worst => {
+                let (Some(worst), Some(target)) = (&facts.worst, drawn.worst) else { return None };
+                // Its callout, where it is not always shown.
+                if !worst.beyond {
+                    let rect = callout(&painter, p, frame, target, &worst.callout);
+                    drawn.callout = Some((rect, worst.callout.clone()));
                 }
-                None => {
-                    painter.circle_stroke(q, size::TIP_RING, Stroke::new(Line::Medium.width(), p.ink));
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                drawn.worst_clicked = response.clicked();
+                response.clone().on_hover_text_at_pointer(WORST_TIP);
+                None
+            }
+            Mark::Data(i) => {
+                drawn.probe_hover = Some(i);
+                let q = self.data[i];
+                let decimals = facts.decimals;
+                let fixed = |v: f64| {
+                    let text = number(v, &format!(".{decimals}f"));
+                    let nothing = text.starts_with('-') && text[1..].chars().all(|c| !c.is_ascii_digit() || c == '0');
+                    if nothing { text[1..].to_string() } else { text }
+                };
+                let mut text = format!("Point {}: x {}, y {}", i + 1, fixed(q.x), fixed(q.y));
+                let out_sign = orientation(&self.data);
+                if let Some(feet) = self.ensure_feet() {
+                    let d = feet.distance[i] * out_sign;
+                    let side = if d > 0.0 { "outside" } else if d < 0.0 { "inside" } else { "on" };
+                    text += &format!(". Deviation {}, {side} the curve", number(d.abs(), ".2e"));
                 }
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                let clicked = response.clicked();
+                // One line, however long: the tooltip's width would break it.
+                let line = text.clone();
+                response.clone().on_hover_ui_at_pointer(|ui| {
+                    ui.add(egui::Label::new(line).extend());
+                });
+                drawn.hover = Some(text);
+                clicked.then_some(i)
+            }
+            Mark::Compared(k) => {
+                drawn.compared_hover = Some(k);
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                let tip = self.compared[k].tooltip.clone();
+                if response.clicked() {
+                    drawn.compared_clicked = Some(k);
+                }
+                response.clone().on_hover_text_at_pointer(tip);
+                // Its line in ink over the rest while hovered.
+                for section in &drawn.compared[k] {
+                    Line::Phantom.draw(&painter, section, Stroke::new(size::COMPARED_LINE, p.ink), 0.0);
+                }
+                None
+            }
+            // The probe stands at the data point whose foot is nearest
+            // there, and a click pins it.
+            Mark::Curve(q) => {
+                let feet = self.ensure_feet().map(|f| f.foot.clone()).unwrap_or_default();
+                let on_screen = |v: &Vec2| transform.position_from_point(&PlotPoint::new(v.x, v.y));
+                let nearest = feet.iter().enumerate().min_by(|a, b| on_screen(a.1).distance(q).total_cmp(&on_screen(b.1).distance(q))).map(|(i, _)| i);
+                match nearest {
+                    Some(i) => {
+                        drawn.probe_hover = Some(i);
+                        drawn.probe_clicked = response.clicked();
+                    }
+                    None => {
+                        painter.circle_stroke(q, size::TIP_RING, Stroke::new(Line::Medium.width(), p.ink));
+                    }
+                }
+                None
             }
         }
-        None
     }
 }
 
@@ -2368,9 +2452,9 @@ pub struct ComparisonPlot {
 }
 
 /// A sweep's plan in the chart, before Fit and while it runs: along the
-/// bottom, a ring at each x value it fits (filled once every fit there has
-/// finished) and a cross at each it leaves out; the best fit so far ringed
-/// in ink.
+/// bottom, a ring at each x value it fits (filled once every fit there is
+/// made, one that failed too) and a cross at each it leaves out; the best
+/// fit so far ringed in ink.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct SweepPlan {
     /// The x values fitted, in order, each with whether it is done.
@@ -2432,7 +2516,10 @@ impl ComparisonPlot {
     /// Draws the plot; a labelled point clicked, or the labelled points
     /// a Shift-drag boxed.
     pub fn show(&mut self, ui: &mut Ui, p: &Palette, motion_ms: u64) -> Option<ChartPick> {
-        self.view.box_select = true;
+        // A box selects runs: only where the points are runs to pick (a
+        // sweep's are not; there Shift-drag pans, as a drag does).
+        self.view.box_select = !self.labels.is_empty();
+        self.view.boxing = self.box_from.is_some();
         // A plan keeps the data clear of its baseline and rings.
         self.view.clear_bottom = if self.plan.is_some() { size::PLAN_BASELINE + size::PLAN_RING } else { 0.0 };
         // A plan with no fit yet has no values up the y axis to show.
@@ -2503,10 +2590,16 @@ impl ComparisonPlot {
         self.drawn_points = screen.iter().copied().filter(|(i, _)| *i < self.labels.len()).collect();
         // Shift-drag: a box, pencil dashed with a faint ink fill; on release
         // the runs inside it.
-        if response.drag_started() && ui.input(|i| i.modifiers.shift) {
+        if self.view.box_select && response.drag_started() && ui.input(|i| i.modifiers.shift) {
             self.box_from = ui.input(|i| i.pointer.press_origin()).or(response.interact_pointer_pos());
         }
         self.drawn_box = None;
+        // A box lasts only while this chart's own drag does: one the chart
+        // stopped seeing (the log showed another view, or hid) is dropped,
+        // never completed later under a box the user no longer sees.
+        if self.box_from.is_some() && !(response.drag_started() || response.dragged() || response.drag_stopped()) {
+            self.box_from = None;
+        }
         if let Some(from) = self.box_from {
             let frame = response.rect;
             let to = ui.input(|i| i.pointer.interact_pos()).unwrap_or(from);
@@ -2516,7 +2609,7 @@ impl ComparisonPlot {
             let corners = [rect.left_top(), rect.right_top(), rect.right_bottom(), rect.left_bottom(), rect.left_top()];
             Line::Dashed.draw(&painter, &corners, Stroke::new(Line::Thin.width(), p.pencil), 0.0);
             self.drawn_box = Some(rect);
-            if !ui.input(|i| i.pointer.primary_down()) {
+            if response.drag_stopped() || !ui.input(|i| i.pointer.primary_down()) {
                 self.box_from = None;
                 let inside = self.drawn_points.iter().filter(|(_, q)| rect.contains(*q)).map(|(i, _)| *i).collect();
                 return Some(ChartPick::Boxed(inside, ui.input(|i| i.modifiers.command)));
@@ -2564,6 +2657,8 @@ fn paint_plan(c: &Canvas, p: &Palette, plan: &SweepPlan) {
     Line::Dashed.draw(&c.painter, &[Pos2::new(frame.left(), y), Pos2::new(frame.right(), y)], thin, 0.0);
     let inside = |x: f64| c.screen_x(x).filter(|x| frame.x_range().contains(*x)).map(|x| Pos2::new(x, y));
     for at in plan.left_out.iter().filter_map(|&x| inside(x)) {
+        // On the sheet, as the rings are: the dashes stop short of it.
+        c.painter.rect_filled(Rect::from_center_size(at, EVec2::splat(size::PLAN_CROSS_KNOCKOUT)), 0.0, p.sheet);
         let h = size::PLAN_CROSS / 2.0;
         c.painter.line_segment([at - EVec2::splat(h), at + EVec2::splat(h)], thin);
         c.painter.line_segment([at + EVec2::new(-h, h), at + EVec2::new(h, -h)], thin);

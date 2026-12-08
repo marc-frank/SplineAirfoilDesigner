@@ -580,6 +580,15 @@ pub mod size {
     /// plot area's edge points to it.
     pub const WORST_ZOOM: f64 = 1.0 / 20.0;
     pub const AWAY_TRIANGLE: f32 = 7.0;
+    /// A click within this of the worst point's centre zooms to it (its
+    /// ring and ticks reach `WORST_RING / 2 + WORST_TICK`).
+    pub const WORST_REACH: f32 = 8.0;
+    /// Zoomed, the readout ("Zoomed 20 times") this far right of the
+    /// autoscale icon.
+    pub const ZOOM_READOUT_GAP: f32 = 6.0;
+    /// On the profile two marks nearer the pointer than this apart are one
+    /// place: the shown run's mark wins over a compared run's.
+    pub const HOVER_TIE: f32 = 1.0;
     /// Compared runs: a thin phantom line this wide, labelled this far
     /// past the trailing edge, labels stacked this far apart.
     pub const COMPARED_LINE: f32 = 1.25;
@@ -594,6 +603,8 @@ pub mod size {
     /// fit's ink ring and its label this far to its right.
     pub const PLAN_RING: f32 = 6.0;
     pub const PLAN_CROSS: f32 = 5.0;
+    /// The sheet square under a cross, so the baseline's dashes stop short.
+    pub const PLAN_CROSS_KNOCKOUT: f32 = 7.0;
     pub const PLAN_BASELINE: f32 = 12.0;
     pub const BEST_RING: f32 = 11.0;
     pub const BEST_LABEL_GAP: f32 = 8.0;

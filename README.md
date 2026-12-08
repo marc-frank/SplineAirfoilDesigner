@@ -1001,7 +1001,8 @@ Python results), and differs on purpose where the behaviour was a defect:
   - A lamp in the gutter marks a run that missed its tolerance, did not
     converge, failed or was cancelled, and the vertical scroll bar marks
     where they, the selected runs and the shown run are among all the
-    rows; the count says how many missed.
+    rows; the count says how many missed, and a click on that clause goes
+    to the next one.
   - Filters show as tokens before the field: Not, each column filter, and
     a bare comparison ("RMS deviation > 1e-05", the rule it always
     followed, now said). Ctrl+F or / reach the field, Enter returns to the
@@ -1012,7 +1013,7 @@ Python results), and differs on purpose where the behaviour was a defect:
   - Enter loads the shown run's settings (as a double-click does), Esc
     gives the keys back to the log from a field, Ctrl+A selects every row,
     F8 and Shift+F8 (new) go to the next or previous run that needs
-    attention,
+    attention (into closed searches too, opening them),
     and a Copy icon copies the selected runs with the column names (Ctrl+C
     did that alone before). A column head takes the keys too: Enter sorts,
     Alt+Down opens its filter.
@@ -1027,13 +1028,17 @@ Python results), and differs on purpose where the behaviour was a defect:
     distribution. The runs that need attention are drawn in alert, the
     shown run ringed in ink, the selected ones in pencil, and the one
     under the pointer in ink. Shift-drag (new) selects the runs inside a
-    box, Ctrl+Shift adding them to the selection.
+    box, Ctrl+Shift adding them to the selection; an empty box leaves the
+    selection as it was.
+  - A right-click on a row (new) opens its menu: Load settings, Compare
+    with this run, Copy and Delete..., leaving the selection as it is.
   - The chart follows a sweep from the moment it is switched on, not only
     while it runs, and draws its plan before Fit (new): a ring at each
     value along x it fits, a cross where it only leaves combinations out,
-    the rings filling as the fits finish and the best so far ringed in ink
-    as "lowest RMS deviation". The chart's choices wait while it follows
-    the sweep.
+    the rings filling as the fits are made (failed ones too) and the best
+    so far ringed in ink as "lowest RMS deviation". The chart's choices
+    wait while it follows the sweep; a sweep stopped early keeps its chart
+    until a setting changes.
   - A column's filter lists how many runs hold each value, and its
     condition shows its syntax under it.
   - While a fit runs, picking a run says "Cancel the fit (Esc) to show
@@ -1114,7 +1119,9 @@ Python results), and differs on purpose where the behaviour was a defect:
   profile. A cancelled run's curve is long-dashed, as a running fit's is.
   F6 or a click gives the profile the keys: arrows pan, + and - zoom, 0
   autoscales; the window's keys (Delete, undo, paste) keep working. Z
-  (new) zooms the profile and the trace to the worst point and back. The
+  (new), or a click on the worst point's target, zooms the profile and
+  the trace to the worst point (Z again goes back), and a zoomed profile
+  says how far ("Zoomed 20 times"). The
   plot's toggles are disabled while there is no curve to draw on; their
   arrows still open the settings.
 - Under the profile, the trace (Python had none): the outline unrolled
@@ -1141,9 +1148,11 @@ Python results), and differs on purpose where the behaviour was a defect:
 - Comparing runs (Python had none): the other selected runs of the shown
   run's airfoil, at most the three nearest in the log, are drawn beside it
   as thin phantom curves on the profile and lines in the trace, named in
-  the sheet's title row and over the report (which with several runs
-  selected keeps the shown run's report instead of asking for one run);
-  Stop comparing (Esc) selects the shown run alone.
+  the sheet's title row; with several runs selected the report column
+  asks for one run, as the design says. On the profile the nearest mark
+  under the pointer wins, and where a compared run lies on the shown one
+  the shown run's marks come first. Stop comparing (Esc) selects the
+  shown run alone.
 - A fit that fails clears the curve from the profile and says "Failed"
   in the verdict, with the error, until another run is shown or a fit
   starts, so the profile and the report never show an older run as the

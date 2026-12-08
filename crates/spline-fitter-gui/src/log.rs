@@ -59,12 +59,12 @@ const NUMBER_RIGHT: f32 = size::FUNNEL_BOX + size::CONTROL_GAP;
 /// below (Logbook section 8.6, Busy).
 const RIBBON: f32 = size::CONTROL_HEIGHT;
 
-/// The log's keyboard focus: the rows, the pivot or the chart hold it,
-/// and by default (Logbook section 7.4, Keys).
 /// F8 with no row that needs attention, and with none but the current.
 pub const NO_ATTENTION: &str = "No run needs attention";
 pub const NO_OTHER_ATTENTION: &str = "No other runs need attention";
 
+/// The log's keyboard focus: the rows, the pivot or the chart hold it,
+/// and by default (Logbook section 7.4, Keys).
 pub(crate) fn table_focus() -> egui::Id {
     egui::Id::unique("run_table_focus")
 }
@@ -122,6 +122,13 @@ pub(crate) struct Table {
     has_open: bool,
     /// Rows that need attention, for the ruler's ticks.
     attention: Vec<usize>,
+    /// What F8 walks, in table order: each row with an alert lamp, and
+    /// after a closed search's row each of its fits with one, as
+    /// (place, 0 for the row or k for its k-th fit, row, lamp).
+    walk: Vec<(usize, usize, Row, Attention)>,
+    /// Where each fit of a closed search would stand: its search's place
+    /// and its own place below it, from 1.
+    closed_fits: HashMap<Row, (usize, usize)>,
     /// The project the rows are of (when it was made) and its largest run
     /// number: runs past it in the next table are new.
     project: Option<String>,
@@ -190,12 +197,18 @@ impl Table {
     }
 }
 
+/// A closed search's fits, each with its lamp.
+type ClosedFits = Vec<(Row, Option<Attention>)>;
+
 /// The rows as built: [`App::build_rows`].
 pub(crate) struct Built {
     pub rows: Vec<(Row, Cells)>,
     kinds: Vec<RowKind>,
     airfoils: Vec<AirfoilKey>,
     lamps: Vec<Option<Attention>>,
+    /// The fits of closed searches that pass the filters, in the order an
+    /// open search lists them: by their search's row, each with its lamp.
+    closed: Vec<(usize, ClosedFits)>,
     passed: usize,
     total: usize,
     tokens: BTreeMap<usize, String>,
@@ -236,6 +249,29 @@ impl RowCells {
     /// The cells of `row` where it has some, made by `make` the first time.
     fn of_some(&mut self, row: Row, make: impl FnOnce() -> Option<Vec<(Cell, String)>>) -> Option<Cells> {
         self.rows.entry(row).or_insert_with(|| make().map(Rc::new)).clone()
+    }
+}
+
+/// What the row menu's item chosen does.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum RowAction {
+    Load,
+    Compare,
+    Copy,
+    Delete,
+}
+
+/// What a box in the chart round no run says.
+pub const NO_RUN_IN_BOX: &str = "No run is inside the box: the selection stays";
+
+/// Rows as the statuses count them: "3 runs", "2 runs and 1 search".
+pub(crate) fn rows_words(rows: &BTreeSet<Row>) -> String {
+    let searches = rows.iter().filter(|r| matches!(r, Row::Search(_))).count();
+    let runs = rows.len() - searches;
+    match (runs, searches) {
+        (_, 0) => format_count_with(runs, "run", "runs"),
+        (0, _) => format_count_with(searches, "search", "searches"),
+        _ => format!("{} and {}", format_count_with(runs, "run", "runs"), format_count_with(searches, "search", "searches")),
     }
 }
 
@@ -331,7 +367,16 @@ impl App {
             }
         }
         self.sort_rows_by(&mut own, |e| &e.0 .1);
-        let mut built = Built { rows: Vec::new(), kinds: Vec::new(), airfoils: Vec::new(), lamps: Vec::new(), passed, total: self.projects.runs().len(), tokens: BTreeMap::new() };
+        let mut built = Built {
+            rows: Vec::new(),
+            kinds: Vec::new(),
+            airfoils: Vec::new(),
+            lamps: Vec::new(),
+            closed: Vec::new(),
+            passed,
+            total: self.projects.runs().len(),
+            tokens: BTreeMap::new(),
+        };
         for ((id, cells, airfoil, lamp), ()) in own {
             let open = id.search().filter(|s| self.explorer.expanded.contains(s));
             built.kinds.push(match id {
@@ -341,15 +386,19 @@ impl App {
             built.rows.push((id, cells));
             built.airfoils.push(airfoil);
             built.lamps.push(lamp);
-            if let Some(search) = open {
-                let mut inside: Vec<(Entry, bool)> = fits.remove(&search).unwrap_or_default().into_iter().filter(|(_, shows)| *shows).collect();
-                self.sort_rows_by(&mut inside, |e| &e.0 .1);
+            let Some(search) = id.search() else { continue };
+            let mut inside: Vec<(Entry, bool)> = fits.remove(&search).unwrap_or_default().into_iter().filter(|(_, shows)| *shows).collect();
+            self.sort_rows_by(&mut inside, |e| &e.0 .1);
+            if open.is_some() {
                 for ((id, cells, airfoil, lamp), _) in inside {
                     built.kinds.push(RowKind::InSearch);
                     built.rows.push((id, cells));
                     built.airfoils.push(airfoil);
                     built.lamps.push(lamp);
                 }
+            } else if !inside.is_empty() {
+                // Closed: where its fits would stand, for F8.
+                built.closed.push((built.rows.len() - 1, inside.into_iter().map(|((id, _, _, lamp), _)| (id, lamp)).collect()));
             }
         }
         for (c, excluded) in &filters.excluded {
@@ -425,7 +474,28 @@ impl App {
             .collect();
         let differs = (0..COLUMNS.len()).map(|c| built.rows.windows(2).any(|w| w[0].1[c].1 != w[1].1[c].1)).collect();
         let missed = built.lamps.iter().zip(&built.kinds).filter(|(l, k)| **l == Some(Attention::Missed) && **k != RowKind::InSearch).count();
-        let attention = built.lamps.iter().enumerate().filter(|(_, l)| l.is_some_and(Attention::alert)).map(|(i, _)| i).collect();
+        let attention: Vec<usize> = built.lamps.iter().enumerate().filter(|(_, l)| l.is_some_and(Attention::alert)).map(|(i, _)| i).collect();
+        // F8's walk: the rows with an alert lamp, and below a closed
+        // search's row its fits with one, where opening it shows them.
+        let mut closed_fits = HashMap::new();
+        let mut inside: HashMap<usize, Vec<(usize, Row, Attention)>> = HashMap::new();
+        for (place, fits) in &built.closed {
+            for (k, (row, lamp)) in fits.iter().enumerate() {
+                closed_fits.insert(*row, (*place, k + 1));
+                if let Some(lamp) = lamp.filter(|l| l.alert()) {
+                    inside.entry(*place).or_default().push((k + 1, *row, lamp));
+                }
+            }
+        }
+        let mut walk = Vec::new();
+        for (i, lamp) in built.lamps.iter().enumerate() {
+            if let Some(lamp) = lamp.filter(|l| l.alert()) {
+                walk.push((i, 0, order[i], lamp));
+            }
+            for &(k, row, lamp) in inside.get(&i).into_iter().flatten() {
+                walk.push((i, k, row, lamp));
+            }
+        }
         let table = Rc::new(Table {
             key,
             has_searches: built.kinds.iter().any(|k| *k != RowKind::Run),
@@ -443,6 +513,8 @@ impl App {
             missed,
             tokens: built.tokens,
             attention,
+            walk,
+            closed_fits,
             project,
             max_run,
             ruler: Default::default(),
@@ -465,48 +537,58 @@ impl App {
         table
     }
 
-    /// F8 and Shift+F8: the next (or previous) row with an alert lamp
+    /// F8 and Shift+F8: the next (or previous) run with an alert lamp
     /// after the current row, wrapping, selected, shown and brought into
-    /// view. With none, the status line says so.
+    /// view; a fit inside a closed search counts where it would stand, and
+    /// its search opens to show it. With none, the status line says so;
+    /// else it says what the run needs, with its lamp.
     pub(crate) fn next_attention(&mut self, forward: bool) {
         let table = self.table();
-        if table.attention.is_empty() {
+        if table.walk.is_empty() {
             self.set_status(NO_ATTENTION);
             return;
         }
-        let from = self.explorer.current.and_then(|c| table.places.get(&c).copied()).or_else(|| self.shown_place(&table));
-        let others: Vec<usize> = table.attention.iter().copied().filter(|&i| Some(i) != from).collect();
+        let at = |row: Row| table.places.get(&row).map(|&i| (i, 0)).or_else(|| table.closed_fits.get(&row).copied());
+        let shown = self.projects.shown_run.map(Row::Run);
+        let from = self.explorer.current.and_then(at).or_else(|| shown.and_then(at));
+        let others: Vec<&(usize, usize, Row, Attention)> = table.walk.iter().filter(|w| Some((w.0, w.1)) != from).collect();
         let next = match (forward, from) {
-            (true, Some(f)) => others.iter().find(|&&i| i > f).or(others.first()),
-            (false, Some(f)) => others.iter().rev().find(|&&i| i < f).or(others.last()),
+            (true, Some(f)) => others.iter().find(|w| (w.0, w.1) > f).or(others.first()),
+            (false, Some(f)) => others.iter().rev().find(|w| (w.0, w.1) < f).or(others.last()),
             (true, None) => others.first(),
             (false, None) => others.last(),
         };
-        let Some(&i) = next else {
+        let Some(&&(place, sub, row, lamp)) = next else {
             self.set_status(NO_OTHER_ATTENTION);
             return;
         };
-        let row = table.order[i];
+        if sub > 0 {
+            if let Some(search) = table.order[place].search() {
+                self.explorer.expanded.insert(search);
+            }
+        }
         self.select_run(row);
         self.explorer.reveal = true;
         // What it needs, and where it stands among them.
-        let what = match (row, table.lamps[i]) {
-            (Row::Search(s), Some(Attention::Missed)) => format!("Search {s} did not reach its tolerance"),
+        let what = match (row, lamp) {
+            (Row::Search(s), Attention::Missed) => format!("Search {s} did not reach its tolerance"),
             (Row::Search(s), _) => format!("Search {s} needs attention"),
-            (Row::Run(n), Some(Attention::Missed)) => format!("Run {n} missed its tolerance"),
-            (Row::Run(n), Some(Attention::NotConverged)) => format!("Run {n} did not converge"),
-            (Row::Run(n), Some(Attention::Failed)) => format!("Run {n} failed"),
+            (Row::Run(n), Attention::Missed) => format!("Run {n} missed its tolerance"),
+            (Row::Run(n), Attention::NotConverged) => format!("Run {n} did not converge"),
+            (Row::Run(n), Attention::Failed) => format!("Run {n} failed"),
             (Row::Run(n), _) => format!("Run {n} needs attention"),
         };
-        let place = table.attention.iter().position(|&k| k == i).map_or(0, |k| k + 1);
+        let number = table.walk.iter().position(|w| (w.0, w.1) == (place, sub)).map_or(0, |k| k + 1);
         if !self.fitting() {
-            self.set_status(format!("{what}: {place} of {} that need attention", table.attention.len()));
+            let text = format!("{what}: {number} of {} that need attention", table.walk.len());
+            self.say_kind(text, crate::messages::Kind::Problem(lamp.glyph()));
         }
     }
 
-    /// Whether any row of the log has an alert lamp.
+    /// Whether any run of the log has an alert lamp, a fit inside a closed
+    /// search too.
     pub(crate) fn has_attention(&mut self) -> bool {
-        !self.table().attention.is_empty()
+        !self.table().walk.is_empty()
     }
 
     /// The row of the shown run: its own, or that of the closed search it
@@ -752,6 +834,18 @@ impl App {
         let missed = (table.missed > 0).then(|| format!(", {} missed", grouped(table.missed)));
         let k = self.projects.selected.len();
         let selected = (k >= 2).then(|| format!(", {} selected", grouped(k)));
+        // The count in full, as sentences.
+        let mut count_tip = if filters.is_set() {
+            format!("{} pass the filters, of {} in the project.", format_count_with(table.passed, "run", "runs"), grouped(table.total))
+        } else {
+            format!("{} in the project.", format_count_with(table.total, "run", "runs"))
+        };
+        if table.missed > 0 {
+            count_tip += &format!(" {} missed their tolerance; F8 goes to the next.", grouped(table.missed));
+        }
+        if k >= 2 {
+            count_tip += &format!(" {} rows are selected.", grouped(k));
+        }
         // The tokens: Not first, then the column filters in the order of
         // the columns, then the bare comparisons.
         let mut tokens: Vec<Token> = Vec::new();
@@ -853,13 +947,19 @@ impl App {
                     ui.spacing_mut().item_spacing.x = 0.0;
                     if count == 2 {
                         if let Some(text) = &selected {
-                            ui.label(RichText::new(text).color(p.pencil));
+                            ui.label(RichText::new(text).color(p.pencil)).on_hover_text(&count_tip);
                         }
+                        // The misses: a text button that goes to the next
+                        // run that needs attention, as F8 does.
                         if let Some(text) = &missed {
-                            ui.label(RichText::new(text).color(p.alert)).on_hover_text("Rows whose tolerance was missed, marked in the gutter and on the scroll bar");
+                            let clause = ui.add(egui::Label::new(RichText::new(text).color(p.alert)).sense(Sense::click()));
+                            clause.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, text.trim_start_matches(", ")));
+                            if clause.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(&count_tip).clicked() {
+                                self.next_attention(true);
+                            }
                         }
                     }
-                    ui.label(RichText::new(&runs).color(p.pencil));
+                    ui.label(RichText::new(&runs).color(p.pencil)).on_hover_text(&count_tip);
                 });
             }
             ui.add_space(gap - size::CONTROL_GAP);
@@ -1100,6 +1200,11 @@ impl App {
                 table.places.contains_key(&search).then_some(search)
             })
             .collect();
+        // A box round no run leaves the selection as it is.
+        if rows.is_empty() {
+            self.set_status(NO_RUN_IN_BOX);
+            return;
+        }
         if !add {
             self.projects.selected.clear();
         }
@@ -1108,7 +1213,7 @@ impl App {
             self.explorer.anchor = Some(*first);
         }
         self.on_selection_changed();
-        self.set_status(format!("Selected {}", format_count_with(rows.len(), "run", "runs")));
+        self.set_status(format!("Selected {}", rows_words(&rows)));
     }
 
     /// The chart's axes as one sentence: "Plot [RMS deviation] against
@@ -1157,7 +1262,8 @@ impl App {
             }
         });
         if sweep.is_some() {
-            ui.spacing_mut().item_spacing.x = 0.0;
+            // The colon against the dropdown, as in the sentence written.
+            ui.add_space(-ui.spacing().item_spacing.x);
             label(ui, ": the sweep");
         }
     }
@@ -1166,12 +1272,18 @@ impl App {
     /// their order, then a line a run, tab separated, so they paste into a
     /// spreadsheet as cells. True when something was copied.
     pub(crate) fn copy_selected_runs(&mut self, ctx: &egui::Context, table: &Table) -> bool {
+        let rows = self.projects.selected.clone();
+        self.copy_rows(ctx, table, &rows)
+    }
+
+    /// Copies `rows` as [`Self::copy_selected_runs`] copies the selected.
+    fn copy_rows(&mut self, ctx: &egui::Context, table: &Table, rows: &BTreeSet<Row>) -> bool {
         let (pinned, rest) = self.explorer.shown_columns();
         let columns: Vec<usize> = pinned.into_iter().chain(rest).collect();
         let picked: Vec<String> = table
             .rows
             .iter()
-            .filter(|(id, _)| self.projects.selected.contains(id))
+            .filter(|(id, _)| rows.contains(id))
             .map(|(_, cells)| columns.iter().map(|&c| cells[c].1.as_str()).collect::<Vec<_>>().join("\t"))
             .collect();
         if picked.is_empty() {
@@ -1181,6 +1293,83 @@ impl App {
         ctx.copy_text(format!("{heads}\n{}\n", picked.join("\n")));
         self.set_status(format!("Copied {}", format_count_with(picked.len(), "run", "runs")));
         true
+    }
+
+    /// The row menu, opened by a right-click on a row (`at` finds the row
+    /// under a point). On a selected row it acts on the selection; on
+    /// another it acts on that row and leaves the selection as it is, so
+    /// that "Compare with run 9412" (a run of the shown run's airfoil that
+    /// is not shown) can add it: "Load settings  Enter", "Compare with run
+    /// 9412", "Copy  Ctrl+C", then "Delete...  Delete".
+    fn row_context_menu(&mut self, response: &egui::Response, at: &dyn Fn(egui::Pos2) -> Option<Row>, table: &Table) {
+        if response.secondary_clicked() {
+            self.explorer.menu_row = response.interact_pointer_pos().and_then(at);
+        }
+        let menu_row = self.explorer.menu_row;
+        let p = self.palette.clone();
+        let mut chosen = None;
+        egui::Popup::context_menu(response).style(crate::app::menu_items_style(&p)).show(|ui| match menu_row {
+            Some(row) => chosen = self.row_menu(ui, &p, row),
+            // Off the rows: no menu.
+            None => ui.close(),
+        });
+        let Some(row) = menu_row else { return };
+        match chosen {
+            Some(RowAction::Load) => self.load_settings(row),
+            Some(RowAction::Compare) => self.click_run(row, &table.order, egui::Modifiers::COMMAND),
+            Some(RowAction::Copy) => {
+                let rows = if self.projects.selected.contains(&row) { self.projects.selected.clone() } else { BTreeSet::from([row]) };
+                self.copy_rows(&response.ctx, table, &rows);
+            }
+            Some(RowAction::Delete) => {
+                if !self.projects.selected.contains(&row) {
+                    self.select_run(row);
+                }
+                self.confirm_delete_runs();
+            }
+            None => {}
+        }
+    }
+
+    /// The row menu's items for `row`; the one chosen.
+    fn row_menu(&mut self, ui: &mut Ui, p: &crate::theme::Palette, row: Row) -> Option<RowAction> {
+        let busy = self.fitting().then_some("Cancel the fit first (Esc)");
+        let in_selection = self.projects.selected.contains(&row);
+        // Compared: a run (or a search, through its fit) of the shown run's
+        // airfoil, not shown and not yet selected.
+        let shown = self.projects.shown_run.and_then(|n| self.projects.run(n)).map(|r| (r.number, r.airfoil));
+        let compare = match (row, shown, self.projects.run_of_row(row)) {
+            (_, _, _) if in_selection => None,
+            (Row::Run(n) | Row::Search(n), Some((number, airfoil)), Some(run)) if run.airfoil == airfoil && run.number != number => {
+                Some(if matches!(row, Row::Search(_)) { format!("Compare with search {n}") } else { format!("Compare with run {n}") })
+            }
+            _ => None,
+        };
+        let mut entries = vec![("Load settings", "Enter")];
+        if let Some(text) = &compare {
+            entries.push((text.as_str(), ""));
+        }
+        entries.extend([("Copy", "Ctrl+C"), ("Delete...", "Delete")]);
+        let m = crate::app::MenuLayout::of(ui, &entries);
+        let mut chosen = None;
+        if m.item_why(ui, p, entries[0], busy) {
+            chosen = Some(RowAction::Load);
+        }
+        let mut k = 1;
+        if compare.is_some() {
+            if m.item_why(ui, p, entries[1], None) {
+                chosen = Some(RowAction::Compare);
+            }
+            k += 1;
+        }
+        if m.item_why(ui, p, entries[k], None) {
+            chosen = Some(RowAction::Copy);
+        }
+        crate::app::menu_separator(ui);
+        if m.item_why(ui, p, entries[k + 1], busy) {
+            chosen = Some(RowAction::Delete);
+        }
+        chosen
     }
 
     /// The keys on the selected runs, in every view of the log: Delete asks
@@ -1499,10 +1688,12 @@ impl App {
         let mut cells_ui = ui.new_child(egui::UiBuilder::new().max_rect(viewport));
         cells_ui.set_clip_rect(viewport.intersect(ui.clip_rect()));
         let selected = &self.projects.selected;
+        let mut cells_response = None;
         let scrolled = area_.show_viewport(&mut cells_ui, |ui, visible| {
             drawn = visible.min.to_vec2();
             let (all, _) = ui.allocate_exact_size(content, Sense::hover());
             let response = ui.interact(viewport, grid.with("cells"), Sense::click());
+            cells_response = Some(response.clone());
             let over = |r: Rect| ui.ctx().rect_contains_pointer(ui.layer_id(), r);
             hovered = ui.ctx().pointer_hover_pos().filter(|_| over(rows_rect)).and_then(|q| row_of(q.y, drawn.y));
             let first = (visible.top() / ROW).floor().max(0.0) as usize;
@@ -1675,6 +1866,11 @@ impl App {
                 self.explorer.unseen.clear();
                 ui.ctx().request_repaint();
             }
+        }
+        // A right-click on a row: the row menu.
+        let at_row = |q: egui::Pos2| row_of(q.y, drawn.y).map(|i| order[i]);
+        for response in cells_response.iter().chain([&pin]) {
+            self.row_context_menu(response, &at_row, table);
         }
         table_focus_target(ui, clicked.is_some() || toggle.is_some());
         if let Some((search, open)) = toggle {
@@ -1853,6 +2049,8 @@ impl App {
         if response.double_clicked() {
             double = response.interact_pointer_pos().and_then(|q| run_at(q.x, drawn.x));
         }
+        // A right-click on a run's column: the row menu.
+        self.row_context_menu(&response, &|q: egui::Pos2| run_at(q.x, drawn.x).map(|i| table.order[i]), table);
         // The head row: the runs' numbers, the shown run's in bold under an
         // ink bar, each with its lamp.
         let painter = ui.painter().with_clip_rect(heads.intersect(ui.clip_rect()));

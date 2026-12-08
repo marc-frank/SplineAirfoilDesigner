@@ -378,6 +378,11 @@ impl App {
             if let Some(k) = self.main_plot.drawn.compared_clicked {
                 self.show_compared(k);
             }
+            // A click on the worst point's target, or on the triangle that
+            // points to it, goes there as Z does.
+            if self.main_plot.drawn.worst_clicked {
+                self.go_to_worst();
+            }
         }
         ui.painter().hline(legend.x_range(), legend.top() + 0.5, egui::Stroke::new(1.0, p.rule));
         self.legend_strip(ui, legend);
@@ -809,7 +814,10 @@ impl App {
                 }
                 None => format!("Max deviation {md}"),
             };
-            if beyond || self.main_plot.deviation_on || self.worst_zoom.is_some() {
+            // Z marks it while the profile is still zoomed by it (an
+            // autoscale since gives the view back to the user).
+            let zoomed_to = self.worst_zoom.is_some() && !self.main_plot.view.follow;
+            if beyond || self.main_plot.deviation_on || zoomed_to {
                 facts.worst = Some(WorstPoint { index: i, beyond, callout });
             }
         }
@@ -835,11 +843,31 @@ impl App {
             self.trace.put_back(trace, self.zoom_ms);
             return;
         }
+        self.go_to_worst();
+    }
+
+    /// The profile zoomed to the worst point, and the trace to the stations
+    /// inside its view; the views before the first such zoom are kept for
+    /// Z to put back. With no worst point the status line says why.
+    pub(crate) fn go_to_worst(&mut self) {
         let Some(i) = self.worst_point() else {
-            self.set_status("There is no worst point to zoom to: fit the airfoil first");
+            let why = if self.airfoil.is_none() {
+                "There is no worst point: open an airfoil (Ctrl+O) and fit it"
+            } else if self.fitting() {
+                "The worst point shows when the fit is done"
+            } else if self.fit_failed().is_some() {
+                "The fit failed, so there is no worst point"
+            } else {
+                "There is no worst point to zoom to: fit the airfoil first"
+            };
+            self.set_status(why);
             return;
         };
-        let back = (self.main_plot.view_back(), self.trace.view_back());
+        // Zoomed there already by Z: the views to go back to stay.
+        let back = match self.worst_zoom.filter(|_| !self.main_plot.view.follow) {
+            Some(back) => back,
+            None => (self.main_plot.view_back(), self.trace.view_back()),
+        };
         let Some(bounds) = self.main_plot.zoom_on(i, size::WORST_ZOOM) else { return };
         let inside = self.main_plot.data_in(&bounds);
         self.trace.zoom_to_points(&inside, self.zoom_ms);

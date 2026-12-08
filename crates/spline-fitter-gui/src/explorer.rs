@@ -388,6 +388,8 @@ pub struct ExplorerState {
     /// the compared run whose line is under it on the profile.
     pub(crate) hovered_row: Option<Row>,
     pub(crate) hovered_on_plot: Option<Row>,
+    /// The row a right-click opened the row menu on.
+    pub(crate) menu_row: Option<Row>,
     /// The tolerance searches shown open, their runs below them.
     pub expanded: BTreeSet<u32>,
     /// Each row's cells, made once (`log::RowCells`).
@@ -440,6 +442,7 @@ impl Default for ExplorerState {
             reveal: false,
             hovered_row: None,
             hovered_on_plot: None,
+            menu_row: None,
             expanded: BTreeSet::new(),
             table: None,
             row_cells: Default::default(),

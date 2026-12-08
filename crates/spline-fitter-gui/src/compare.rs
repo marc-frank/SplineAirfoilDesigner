@@ -83,18 +83,6 @@ impl Comparing {
         }
         text
     }
-
-    /// The report column's reading line: "3 runs selected. This is the
-    /// report of run 9412, the one on the sheet; run 9410 and run 9411 are
-    /// drawn beside it. Pivot (P) lists how they differ."
-    pub fn report_line(&self, selected: usize) -> Option<String> {
-        let shown = self.shown.as_ref().filter(|_| self.any())?;
-        let verb = if self.rows.len() == 1 { "is" } else { "are" };
-        Some(format!(
-            "{selected} runs selected. This is the report of {shown}, the one on the sheet; {} {verb} drawn beside it. Pivot (P) lists how they differ.",
-            self.drawn_names()
-        ))
-    }
 }
 
 /// A row's name: "run 9410", "search 3".

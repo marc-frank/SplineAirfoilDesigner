@@ -88,6 +88,9 @@ pub struct App {
     pub comparing: crate::compare::Comparing,
     /// What the runs chart's sweep was drawn from ([`App::sweep_chart_key`]).
     pub sweep_key: Option<String>,
+    /// The last sweep, as the chart drew it when it ended, for the
+    /// settings it ran with ([`App::sweep_chart`]).
+    pub kept_sweep: Option<(String, crate::fitting::SweepChart)>,
     /// The probe the profile, the trace and the Points table share.
     pub probe: crate::trace::Probe,
     /// The last fit failed: its error, and the profile's generation it
@@ -235,6 +238,7 @@ impl App {
             worst_zoom: None,
             comparing: Default::default(),
             sweep_key: None,
+            kept_sweep: None,
             probe: Default::default(),
             failed: None,
             loss: LossPlot::new(),
@@ -1557,7 +1561,7 @@ fn bar_menu<'t>(ui: &mut Ui, title: &'t str, content: impl FnOnce(&mut Ui)) -> (
 }
 
 /// A menu separator: a 1-point rule across the menu, 4 above and below.
-fn menu_separator(ui: &mut Ui) {
+pub(crate) fn menu_separator(ui: &mut Ui) {
     ui.add(egui::Separator::default().spacing(size::MENU_SEPARATOR).grow(0.0));
 }
 

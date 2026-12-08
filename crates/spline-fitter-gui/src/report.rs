@@ -165,9 +165,6 @@ struct Group {
 /// The Report tab's content, gathered before it is drawn.
 #[derive(Default)]
 struct Content {
-    /// Several runs selected: the reading line over the report that names
-    /// them and the compared runs.
-    selection: Option<String>,
     title: String,
     sub: Vec<String>,
     what: Option<String>,
@@ -630,8 +627,11 @@ impl App {
         if self.fit_failed().is_some() {
             return Content { verdict: self.verdict(), ..Default::default() };
         }
-        // Several runs selected and none on the sheet: no report to show.
-        if k > 1 && self.projects.shown_run.is_none() {
+        // Several runs selected: the report waits for one (design system
+        // 7.3; keeping the shown run's report under a line that names the
+        // selection, as the explorer design's section 1, item 8 proposes,
+        // waits for the owner's yes).
+        if k > 1 {
             return Content {
                 title: format!("{k} runs selected"),
                 what: Some("Select one run to see its report.".into()),
@@ -662,12 +662,6 @@ impl App {
             _ => "Fit".into(),
         };
         let mut c = Content { title, ..Default::default() };
-        // Several selected: the run on the sheet keeps its report, under a
-        // line that names the selection and the runs drawn beside it.
-        if k > 1 {
-            let shown = format!("run {}", self.projects.shown_run.unwrap_or_default());
-            c.selection = Some(self.comparing.report_line(k).unwrap_or_else(|| format!("{k} runs selected. This is the report of {shown}, the one on the sheet.")));
-        }
         // The airfoil and the date, then what its file says of it.
         let info = self.info();
         let (name, description) = info.airfoil.clone().unwrap_or_default();
@@ -949,10 +943,6 @@ impl App {
 /// its verdict.
 fn report_header(ui: &mut Ui, p: &Palette, c: &Content) -> Option<NoticeAction> {
     ui.spacing_mut().item_spacing.y = 0.0;
-    if let Some(line) = &c.selection {
-        ui.add(egui::Label::new(RichText::new(line).size(typeface::READING).color(p.pencil)).wrap());
-        ui.add_space(size::LABEL_GAP);
-    }
     if !c.title.is_empty() {
         ui.add(egui::Label::new(RichText::new(&c.title).font(crate::fonts::bold_id(typeface::TITLE)).color(p.ink)).truncate());
     }

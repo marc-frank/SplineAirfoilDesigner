@@ -168,14 +168,20 @@ pub struct Drawn {
     /// The corridor's lines (screen y) and the legend's entries.
     pub corridor: Vec<f32>,
     pub legend: Vec<String>,
+    /// The legend's entries the worst tag took the room of: the title's
+    /// tooltip says them.
+    pub legend_dropped: Vec<String>,
     pub rounding_band: bool,
     pub worst: Option<String>,
     pub worst_tag: Option<Rect>,
+    /// The worst stem's x, which its tag stands over.
+    pub worst_stem: Option<f32>,
     /// The curvature line's points, whether it is long-dashed, the data's
     /// own curvature dots, the curvature points (extrema, inflections).
     pub curvature_points: usize,
-    /// The compared runs' lines drawn, both channels.
+    /// The compared runs' lines drawn, both channels, and their labels.
     pub compared_lines: usize,
+    pub compared_labels: Vec<Rect>,
     pub dashed: bool,
     pub data_dots: usize,
     pub extrema: usize,
@@ -959,13 +965,15 @@ impl Trace {
         drawn.generation = key.0;
         let font = FontId::proportional(typeface::MICRO);
         // The title lines and the channels.
+        let mut title_tip = None;
         for (channel, title, area) in drawn.channels.clone() {
             let clipped = painter.with_clip_rect(area.expand2(EVec2::new(0.0, 1.0)));
             match channel {
                 Channel::Deviation => {
                     let text = deviation_title(facts.state);
-                    painter.text(Pos2::new(x0, title.center().y), Align2::LEFT_CENTER, text, font.clone(), p.pencil);
+                    let at = painter.text(Pos2::new(x0, title.center().y), Align2::LEFT_CENTER, text, font.clone(), p.pencil);
                     drawn.titles.push(text.into());
+                    title_tip = Some(at);
                     if failed {
                         message(&painter, p, area, FAILED, &mut drawn);
                         continue;
@@ -1006,6 +1014,18 @@ impl Trace {
                     paint_curvature(&painter, &clipped, p, area, measured, (line, &compared), dots, provisional, (lo, hi), to_x, &mut drawn);
                 }
             }
+        }
+        // The deviation's title says what the channel shows, and the
+        // legend entries the worst tag took the room of.
+        if let Some(at) = title_tip {
+            let mut tip = DEVIATION_TIP.to_string();
+            if !drawn.legend_dropped.is_empty() {
+                let dropped: Vec<String> =
+                    drawn.legend_dropped.iter().enumerate().map(|(k, t)| if k == 0 { t.clone() } else { crate::messages::lower_first(t) }).collect();
+                tip += &format!(" {}.", dropped.join("; "));
+            }
+            let r = ui.interact(at, id.with("deviation_title"), Sense::hover());
+            r.on_hover_text(tip);
         }
         // The junctions: a line through both channels, the chip in the
         // curvature channel's title line (else the deviation's).
@@ -1214,7 +1234,7 @@ impl Trace {
             .flat_map(|(_, l)| l.iter().enumerate())
             .map(|(k, l)| (l.label.as_str(), l.deviation.iter().map(|(s, d)| Pos2::new(to_x(*s), to_y(*d))).collect(), ink == Some(k)))
             .collect();
-        paint_compared_lines(painter, clipped, p, area, &compared, drawn);
+        let labels = paint_compared_lines(clipped, p, area, &compared, drawn);
         // The stems, or a band per pixel column where they crowd.
         let crowded = |k: usize| {
             let x = stems[k].1;
@@ -1245,70 +1265,103 @@ impl Trace {
             drawn.beyond += usize::from(*miss);
         }
         drawn.bands = columns.len();
-        // The legend at the right of the title line: what the lines are.
-        let mut right = area.right();
-        let mut legend = |text: String, swatch: &dyn Fn(Rect)| {
-            let galley = painter.layout_no_wrap(text.clone(), font.clone(), p.pencil);
-            let at = Pos2::new(right - galley.size().x, title.center().y - galley.size().y / 2.0);
-            painter.galley(at, galley, p.pencil);
-            let [sw, sh] = size::SWATCH;
-            let r = Rect::from_min_size(Pos2::new(at.x - size::CONTROL_GAP - sw, title.center().y - sh / 2.0), EVec2::new(sw, sh));
-            swatch(r);
-            right = r.left() - size::LABEL_GAP;
-            drawn.legend.push(text);
-        };
+        // The compared runs' labels over the stems and the lines.
+        paint_compared_labels(painter, p, area, &labels, drawn);
+        // The legend at the right of the title line: what the lines are,
+        // the rounding rightmost.
+        #[derive(Clone, Copy, PartialEq)]
+        enum Swatch {
+            Rounding,
+            Phantom,
+            Solid,
+            Dotted,
+        }
+        let mut items: Vec<(String, Swatch)> = vec![];
         if let Some(r) = facts.rounding.filter(|r| r.is_finite() && *r > 0.0) {
-            legend(format!("Data rounding {}", number(r, ".1e")), &|s: Rect| {
-                let b = Rect::from_center_size(s.center(), EVec2::splat(8.0));
-                painter.rect_stroke(b, 0.0, Stroke::new(thin, p.rule), egui::StrokeKind::Inside);
-                let h = painter.with_clip_rect(b);
-                let mut x = b.left() - b.height();
-                while x < b.right() {
-                    h.line_segment([Pos2::new(x, b.bottom()), Pos2::new(x + b.height(), b.top())], Stroke::new(thin, p.rule));
-                    x += size::HATCH;
-                }
-            });
+            items.push((format!("Data rounding {}", number(r, ".1e")), Swatch::Rounding));
         }
         match facts.corridor {
-            Corridor::Max(t) => legend(format!("Tolerance {}", number(t, ".3g")), &|s: Rect| {
-                Line::Phantom.draw(painter, &[Pos2::new(s.left(), s.center().y), Pos2::new(s.right(), s.center().y)], Stroke::new(thin, p.pencil), 0.0);
-            }),
+            Corridor::Max(t) => items.push((format!("Tolerance {}", number(t, ".3g")), Swatch::Phantom)),
             Corridor::Rms { tolerance: t, rms } => {
                 if let Some(r) = rms.filter(|r| r.is_finite() && *r > 0.0) {
-                    legend(format!("RMS deviation {}", number(r, ".2e")), &|s: Rect| {
-                        painter.hline(s.x_range(), s.center().y, Stroke::new(thin, p.pencil));
-                    });
+                    items.push((format!("RMS deviation {}", number(r, ".2e")), Swatch::Solid));
                 }
-                legend(format!("RMS tolerance {}", number(t, ".3g")), &|s: Rect| {
-                    Line::Dotted.draw(painter, &[Pos2::new(s.left(), s.center().y), Pos2::new(s.right(), s.center().y)], Stroke::new(thin, p.pencil), 0.0);
-                });
+                items.push((format!("RMS tolerance {}", number(t, ".3g")), Swatch::Dotted));
             }
             Corridor::None => {}
         }
+        let [sw, sh] = size::SWATCH;
+        let width = |text: &str| painter.layout_no_wrap(text.to_string(), font.clone(), p.pencil).size().x + size::CONTROL_GAP + sw;
+        // Where the legend of `items` begins.
+        let left_of = |items: &[(String, Swatch)]| area.right() - items.iter().map(|(t, _)| width(t) + size::LABEL_GAP).sum::<f32>() + if items.is_empty() { 0.0 } else { size::LABEL_GAP };
         // The worst stem's tag: its size and its x, on a halo in the title
         // line with a leader to the tip; at the end of a fit, not during.
-        if fitting || m.deviation.is_empty() {
-            return;
-        }
-        let Some(w) = (0..m.deviation.len()).max_by(|a, b| m.deviation[*a].abs().total_cmp(&m.deviation[*b].abs())) else { return };
-        let d = m.deviation[w];
-        let x = to_x(m.station[w]).round() + 0.5;
-        if !(area.left() - 0.5..=area.right() + 0.5).contains(&x) {
-            return;
-        }
-        let miss = beyond(d);
-        let color = if miss { p.alert } else { p.ink };
-        let text = format!("{} at x {}", number(d.abs(), ".2e"), number(m.x[w], ".3f"));
-        let galley = painter.layout_no_wrap(text.clone(), font.clone(), color);
-        let pad = EVec2::new(size::CONTROL_GAP, 1.0);
-        let box_size = galley.size() + 2.0 * pad;
+        let worst = (!fitting && !m.deviation.is_empty())
+            .then(|| (0..m.deviation.len()).max_by(|a, b| m.deviation[*a].abs().total_cmp(&m.deviation[*b].abs())))
+            .flatten()
+            .map(|w| (w, to_x(m.station[w]).round() + 0.5))
+            .filter(|(_, x)| (area.left() - 0.5..=area.right() + 0.5).contains(x));
         let title_text = deviation_title(facts.state);
         let title_end = area.left() + painter.layout_no_wrap(title_text.into(), font.clone(), p.pencil).size().x + size::LABEL_GAP;
+        let pad = EVec2::new(size::CONTROL_GAP, 1.0);
+        let tag_text = worst.map(|(w, _)| format!("{} at x {}", number(m.deviation[w].abs(), ".2e"), number(m.x[w], ".3f")));
+        let box_size = tag_text.as_ref().map(|t| painter.layout_no_wrap(t.clone(), font.clone(), p.ink).size() + 2.0 * pad);
+        // The tag wins the lane (the collision order of the plot kit): it
+        // stands centred over its stem, clamped inside the lane, and the
+        // legend gives way, the data's rounding first, then all of it.
+        if let (Some((_, x)), Some(b)) = (worst, box_size) {
+            let wanted = (x + b.x / 2.0).clamp(title_end + b.x, area.right());
+            let collides = |items: &[(String, Swatch)]| !items.is_empty() && left_of(items) - size::LABEL_GAP < wanted;
+            if collides(&items) {
+                if let Some(k) = items.iter().position(|(_, s)| *s == Swatch::Rounding) {
+                    drawn.legend_dropped.push(items.remove(k).0);
+                }
+            }
+            if collides(&items) {
+                drawn.legend_dropped.extend(items.drain(..).map(|(t, _)| t));
+            }
+        }
+        let mut right = area.right();
+        for (text, swatch) in &items {
+            let galley = painter.layout_no_wrap(text.clone(), font.clone(), p.pencil);
+            let at = Pos2::new(right - galley.size().x, title.center().y - galley.size().y / 2.0);
+            painter.galley(at, galley, p.pencil);
+            let s = Rect::from_min_size(Pos2::new(at.x - size::CONTROL_GAP - sw, title.center().y - sh / 2.0), EVec2::new(sw, sh));
+            let line = [Pos2::new(s.left(), s.center().y), Pos2::new(s.right(), s.center().y)];
+            match swatch {
+                Swatch::Rounding => {
+                    let b = Rect::from_center_size(s.center(), EVec2::splat(8.0));
+                    painter.rect_stroke(b, 0.0, Stroke::new(thin, p.rule), egui::StrokeKind::Inside);
+                    let h = painter.with_clip_rect(b);
+                    let mut x = b.left() - b.height();
+                    while x < b.right() {
+                        h.line_segment([Pos2::new(x, b.bottom()), Pos2::new(x + b.height(), b.top())], Stroke::new(thin, p.rule));
+                        x += size::HATCH;
+                    }
+                }
+                Swatch::Phantom => {
+                    Line::Phantom.draw(painter, &line, Stroke::new(thin, p.pencil), 0.0);
+                }
+                Swatch::Solid => {
+                    painter.hline(s.x_range(), s.center().y, Stroke::new(thin, p.pencil));
+                }
+                Swatch::Dotted => {
+                    Line::Dotted.draw(painter, &line, Stroke::new(thin, p.pencil), 0.0);
+                }
+            }
+            right = s.left() - size::LABEL_GAP;
+            drawn.legend.push(text.clone());
+        }
+        let (Some((w, x)), Some(text), Some(box_size)) = (worst, tag_text, box_size) else { return };
+        let d = m.deviation[w];
+        let miss = beyond(d);
+        let color = if miss { p.alert } else { p.ink };
+        let galley = painter.layout_no_wrap(text.clone(), font.clone(), color);
         // In the title line, between the title drawn and the legend: over
         // its stem, or as near it as that room allows, the leader slanting
         // down to the tip, so it covers no stem. Only where the line has no
         // room for it at all, beside the stem at the top of the channel.
-        let room = (title_end, right - size::LABEL_GAP);
+        let room = (title_end, if items.is_empty() { area.right() } else { right });
         let in_row = room.1 - room.0 >= box_size.x;
         let tag = if in_row {
             let left = (x - box_size.x / 2.0).clamp(room.0, room.1 - box_size.x);
@@ -1332,6 +1385,7 @@ impl Trace {
         painter.galley(tag.min + pad, galley, color);
         drawn.worst = Some(text);
         drawn.worst_tag = Some(tag);
+        drawn.worst_stem = Some(x);
     }
 
     /// The axis row: the rule, the ticks and their labels (thinned by the
@@ -1441,6 +1495,9 @@ impl Trace {
     }
 }
 
+/// The deviation channel's title's tooltip.
+pub const DEVIATION_TIP: &str = "Deviation of each data point from the curve, along the outline: up for a point outside the curve, down for one inside.";
+
 /// The deviation channel's title: of a cancelled run, its last step's.
 fn deviation_title(state: State) -> &'static str {
     if state == State::Cancelled {
@@ -1480,39 +1537,52 @@ fn quantity_menu(ui: &mut Ui, p: &Palette, id: egui::Id, title: Rect, text: Rect
 }
 
 /// Compared runs' lines in a channel: thin phantom pencil lines (ink for
-/// the one whose row is under the pointer), each labelled at its right end
-/// in view in Micro on a sheet halo, the labels 13 apart where they would
-/// overlap.
-fn paint_compared_lines(painter: &egui::Painter, clipped: &egui::Painter, p: &Palette, area: Rect, lines: &[(&str, Vec<Pos2>, bool)], drawn: &mut Drawn) {
-    let font = FontId::proportional(typeface::MICRO);
-    let mut labels: Vec<(f32, &str, egui::Color32)> = vec![];
+/// the one whose row is under the pointer), under the channel's own marks.
+/// Their labels, each at its line's right end in view, to draw over the
+/// marks ([`paint_compared_labels`]).
+fn paint_compared_lines<'a>(clipped: &egui::Painter, p: &Palette, area: Rect, lines: &[(&'a str, Vec<Pos2>, bool)], drawn: &mut Drawn) -> Vec<(f32, &'a str, egui::Color32)> {
+    let mut labels = vec![];
     for (label, points, ink) in lines {
         let color = if *ink { p.ink } else { p.pencil };
         Line::Phantom.draw(clipped, points, Stroke::new(size::COMPARED_LINE, color), 0.0);
         if let Some(end) = points.iter().filter(|q| q.x <= area.right() + 0.5 && q.x >= area.left() - 0.5).last() {
-            labels.push((end.y.clamp(area.top() + 5.0, area.bottom() - 5.0), label, color));
+            labels.push((end.y, *label, color));
         }
         drawn.compared_lines += 1;
     }
-    // Apart by 13 in the order of their ends, kept inside the channel;
-    // a channel too short for them all has none (the profile names them).
-    if labels.len() as f32 * size::COMPARED_LABEL_STACK > area.height() - 4.0 {
+    labels
+}
+
+/// The compared runs' labels over a channel's marks, in Micro on a sheet
+/// halo at the right end of their lines, 13 apart in the order of their
+/// ends and kept inside the channel with a gap above and below, so no
+/// label meets the next channel's title line. A channel too short for them
+/// all has none (the profile names them).
+fn paint_compared_labels(painter: &egui::Painter, p: &Palette, area: Rect, labels: &[(f32, &str, egui::Color32)], drawn: &mut Drawn) {
+    if labels.is_empty() {
+        return;
+    }
+    let font = FontId::proportional(typeface::MICRO);
+    let galleys: Vec<_> = labels.iter().map(|(_, text, color)| painter.layout_no_wrap(text.to_string(), font.clone(), *color)).collect();
+    let half = galleys.iter().map(|g| g.size().y).fold(0.0, f32::max) / 2.0;
+    let (top, bottom) = (area.top() + size::CONTROL_GAP + half, area.bottom() - size::CONTROL_GAP - half);
+    if bottom < top || (labels.len() - 1) as f32 * size::COMPARED_LABEL_STACK > bottom - top {
         return;
     }
     let mut order: Vec<usize> = (0..labels.len()).collect();
     order.sort_by(|a, b| labels[*a].0.total_cmp(&labels[*b].0));
-    let mut ys: Vec<f32> = order.iter().map(|&k| labels[k].0).collect();
+    let mut ys: Vec<f32> = order.iter().map(|&k| labels[k].0.clamp(top, bottom)).collect();
     for k in 1..ys.len() {
         ys[k] = ys[k].max(ys[k - 1] + size::COMPARED_LABEL_STACK);
     }
-    let over = ys.last().map_or(0.0, |y| (y - (area.bottom() - 5.0)).max(0.0));
+    let over = ys.last().map_or(0.0, |y| (y - bottom).max(0.0));
     for (k, y) in order.into_iter().zip(ys) {
-        let (_, text, color) = labels[k];
-        let y = (y - over).max(area.top() + 5.0);
-        let galley = painter.layout_no_wrap(text.to_string(), font.clone(), color);
+        let galley = galleys[k].clone();
+        let y = (y - over).max(top);
         let rect = Rect::from_min_size(Pos2::new(area.right() - galley.size().x - 4.0, y - galley.size().y / 2.0), galley.size() + EVec2::new(4.0, 0.0));
-        clipped.rect_filled(rect, 0.0, p.sheet);
-        clipped.galley(rect.min + EVec2::new(2.0, 0.0), galley, color);
+        painter.rect_filled(rect, 0.0, p.sheet);
+        painter.galley(rect.min + EVec2::new(2.0, 0.0), galley, labels[k].2);
+        drawn.compared_labels.push(rect);
     }
 }
 
@@ -1570,7 +1640,7 @@ fn paint_curvature(
     // The compared runs' lines under the shown one.
     let lines: Vec<(&str, Vec<Pos2>, bool)> =
         compared.iter().map(|(label, l, ink)| (*label, l.iter().map(|(s, v)| Pos2::new(to_x(*s), to_y(law(*v)))).collect(), *ink)).collect();
-    paint_compared_lines(painter, clipped, p, area, &lines, drawn);
+    let labels = paint_compared_lines(clipped, p, area, &lines, drawn);
     // The line.
     for (k, l) in line {
         let points: Vec<Pos2> = l.iter().map(|(s, v)| Pos2::new(to_x(*s), to_y(law(*v)))).collect();
@@ -1598,6 +1668,8 @@ fn paint_curvature(
         clipped.circle(Pos2::new(to_x(*s), zero), r, p.sheet, Stroke::new(Line::Medium.width(), p.section(*k)));
         drawn.inflections += 1;
     }
+    // The compared runs' labels over it all.
+    paint_compared_labels(painter, p, area, &labels, drawn);
 }
 
 #[cfg(test)]

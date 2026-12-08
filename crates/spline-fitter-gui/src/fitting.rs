@@ -30,6 +30,8 @@ pub struct Sweep {
     base: SplineConfig,
     opt: OptimizationConfig,
     results: Vec<(Vec<(Axis, AxisValue)>, FitResult)>,
+    /// The combinations fitted so far, those that failed too.
+    made: Vec<Combination>,
     left_out: Vec<Combination>,
     failed: usize,
     cancelled: bool,
@@ -155,15 +157,17 @@ impl Sweep {
             x_axis: self.x_axis,
             planned: self.combos.clone(),
             left_out: self.left_out.clone(),
-            done: self.results.iter().map(|(c, _)| c.clone()).collect(),
+            done: self.made.clone(),
             best: self.best().map(|(c, fit)| (c.clone(), fit.rms_deviation())),
         }
     }
 }
 
 /// A sweep as the runs chart draws it: its settings, the axis along x,
-/// the fits it makes and the combinations it leaves out, the fits done and
-/// the best so far.
+/// the fits it makes and the combinations it leaves out, the fits made
+/// (a fit that failed is made too: the message log says why) and the best
+/// so far.
+#[derive(Clone)]
 pub struct SweepChart {
     base: SplineConfig,
     opt: OptimizationConfig,
@@ -700,6 +704,7 @@ impl App {
             base,
             opt,
             results: vec![],
+            made: vec![],
             left_out,
             failed: 0,
             cancelled: false,
@@ -724,7 +729,10 @@ impl App {
                     let mut sweep = sweep;
                     sweep.failed += 1;
                     sweep.index += 1;
-                    self.log_error(format!("{}: {}", sweep_words(&sweep.combos[sweep.index - 1]), lower_first(&e.0)));
+                    let combo = sweep.combos[sweep.index - 1].clone();
+                    self.log_error(format!("{}: {}", sweep_words(&combo), lower_first(&e.0)));
+                    sweep.made.push(combo);
+                    self.draw_sweep_chart(sweep.chart());
                     return self.next_sweep_step(sweep);
                 }
             },
@@ -752,6 +760,8 @@ impl App {
                 eprintln!("Sweep fit failed: {e}");
                 sweep.failed += 1;
                 self.log_error(format!("{}: {}", sweep_words(&combo), lower_first(&e.to_string())));
+                sweep.made.push(combo);
+                self.draw_sweep_chart(sweep.chart());
             }
             Ok(outcome) => {
                 let history: Vec<IterationRecord> =
@@ -767,9 +777,12 @@ impl App {
                     // Fitted, but not kept.
                     sweep.failed += 1;
                     self.log_error(format!("{}: {}", sweep_words(&combo), lower_first(&e.0)));
+                    sweep.made.push(combo);
+                    self.draw_sweep_chart(sweep.chart());
                 } else if outcome.cancelled {
                     sweep.cancelled = true;
                 } else {
+                    sweep.made.push(combo.clone());
                     sweep.results.push((combo, outcome.fit.clone()));
                     self.fit = Some(outcome.fit);
                     self.show_current_fit();
@@ -788,8 +801,14 @@ impl App {
         if let Some(Running::Sweep(_, sweep)) = &self.running {
             return Some(sweep.chart());
         }
-        if !self.settings.sweeping() || self.airfoil.is_none() || self.fitting() {
+        if self.fitting() {
             return None;
+        }
+        // A sweep that ended still on (cancelled, or none of its fits
+        // succeeded) keeps what it made until its settings change.
+        let settings = self.sweep_settings()?;
+        if let Some((_, chart)) = self.kept_sweep.as_ref().filter(|(k, _)| *k == settings) {
+            return Some(chart.clone());
         }
         let (base, opt) = (self.settings.spline_config().ok()?, self.settings.optimization_config().ok()?);
         let axes = sweep_axes(&self.settings);
@@ -804,11 +823,20 @@ impl App {
         if let Some(Running::Sweep(..)) = &self.running {
             return Some("running".into());
         }
-        if !self.settings.sweeping() || self.airfoil.is_none() || self.fitting() {
+        if self.fitting() {
+            return None;
+        }
+        Some(format!("{} {}", self.sweep_settings()?, self.projects.stamp))
+    }
+
+    /// The sweep switched on in the settings, for the airfoil on screen:
+    /// None with no sweep or nothing to fit.
+    fn sweep_settings(&self) -> Option<String> {
+        if !self.settings.sweeping() || self.airfoil.is_none() {
             return None;
         }
         let (c, o) = (self.settings.spline_config().ok(), self.settings.optimization_config().ok());
-        Some(format!("{:?} {c:?} {o:?} {} {:?}", sweep_axes(&self.settings), self.projects.stamp, self.projects.current))
+        Some(format!("{:?} {c:?} {o:?} {:?}", sweep_axes(&self.settings), self.projects.current))
     }
 
     /// The sweep in the runs chart, on its own axes: RMS deviation (on a
@@ -981,6 +1009,9 @@ impl App {
                 crate::chime::completion();
             }
         }
+        // Still on (cancelled, or no fit succeeded): the chart keeps what
+        // the sweep made while its settings stay.
+        self.kept_sweep = self.sweep_settings().map(|k| (k, sweep.chart()));
     }
 
     /// Sets the swept settings to the best values; sweeps stop. One undo

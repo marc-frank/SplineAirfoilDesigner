@@ -5770,12 +5770,16 @@ fn the_trace_draws_a_fit() {
     assert_eq!(d.corridor.len(), 2);
     let (_, _, area) = d.channels[0];
     assert!(d.corridor.iter().all(|y| area.y_range().contains(*y)));
-    assert_eq!(d.legend.iter().find(|l| l.starts_with("Tolerance")).map(String::as_str), Some("Tolerance 2e-05"), "{:?}", d.legend);
+    // The key names the tolerance, or gave way to the worst tag (detail
+    // plots 1.5) and the title's tooltip names it.
+    let key: Vec<&String> = d.legend.iter().chain(&d.legend_dropped).collect();
+    assert_eq!(key.iter().find(|l| l.starts_with("Tolerance")).map(|l| l.as_str()), Some("Tolerance 2e-05"), "{key:?}");
     assert!(d.worst.as_ref().is_some_and(|w| w.contains(" at x ")), "{:?}", d.worst);
     // The tag stands in the title line, clear of the title and the legend.
     let (_, title, _) = d.channels[0];
     let tag = d.worst_tag.unwrap();
     assert!(title.contains(tag.center()) && tag.left() > title.left() + 44.0 + 40.0, "{tag:?} in {title:?}");
+    assert!(tag.x_range().contains(d.worst_stem.unwrap()), "the tag over its stem: {tag:?}, {:?}", d.worst_stem);
     assert!(d.curvature_points > 200 && !d.dashed);
     assert!(d.extrema > 0, "the curvature points, with their layer on");
     assert_eq!(d.data_dots, 0, "the data's own curvature is an option after a fit");
@@ -7684,6 +7688,16 @@ fn f8_walks_the_runs_that_need_attention_and_z_zooms_to_the_worst_point() {
     h.run_steps(4);
     let Row::Run(n) = missed else { unreachable!() };
     assert!(h.state().status.starts_with(&format!("Run {n} missed its tolerance: ")) && h.state().status.ends_with(" of 2 that need attention"), "{}", h.state().status);
+    // A problem's message: the lamp of the row F8 went to.
+    assert_eq!(h.state().status_kind, crate::messages::Kind::Problem(crate::theme::Glyph::LampMissed));
+    // The count's ", 1 missed" is a text button that does what F8 does.
+    let other = seen.iter().copied().find(|r| *r != missed).unwrap();
+    let clause = rects_of(&h, "1 missed").into_iter().next().expect("the count's missed clause");
+    click_at(&mut h, clause.center().x, clause.center().y);
+    assert_eq!(h.state().explorer.current, Some(other), "the click went to the next run that needs attention");
+    key(&mut h, egui::Key::F8, egui::Modifiers::SHIFT);
+    h.run_steps(2);
+    assert_eq!(h.state().explorer.current, Some(missed));
     for (name, w, ht, dark) in [("1500", 1500.0, 950.0, false), ("1500_dark", 1500.0, 950.0, true), ("1366", 1366.0, 768.0, false)] {
         h.set_size(egui::vec2(w, ht));
         let mode = if dark { crate::theme::ThemeMode::Dark } else { crate::theme::ThemeMode::Light };
@@ -7714,6 +7728,8 @@ fn f8_walks_the_runs_that_need_attention_and_z_zooms_to_the_worst_point() {
     let (lo, hi) = h.state().trace.drawn.view;
     assert!(hi - lo < 0.1, "the stations in the profile's view: {lo}..{hi}");
     assert!(h.state().main_plot.drawn.worst.is_some(), "the worst point is marked while zoomed to it");
+    let readout = h.state().main_plot.view.zoom_readout.clone().expect("the zoom readout beside the autoscale icon");
+    assert!(readout.starts_with("Zoomed ") && readout.ends_with(" times") && !readout.contains("out"), "{readout}");
     for (name, w, ht, dark) in [("1500", 1500.0, 950.0, false), ("1500_dark", 1500.0, 950.0, true), ("1366", 1366.0, 768.0, false)] {
         h.set_size(egui::vec2(w, ht));
         let mode = if dark { crate::theme::ThemeMode::Dark } else { crate::theme::ThemeMode::Light };
@@ -7792,7 +7808,18 @@ fn selected_runs_of_the_airfoil_are_compared_with_the_shown_one() {
     assert_eq!(plot.drawn.compared_labels.iter().map(|(_, t)| t.as_str()).collect::<Vec<_>>(), ["run 2", "run 3", "run 24, cancelled"], "a cancelled run says so");
     assert_eq!(h.state().trace.drawn.compared_lines, 6, "a deviation and a curvature line each");
     assert!(h.query_by_label("run 1, compared with run 2, run 3 and run 24").is_some(), "the title row");
-    assert!(h.query_by_label_contains("5 runs selected. This is the report of run 1, the one on the sheet; run 2, run 3 and run 24 are drawn beside it.").is_some());
+    // The report waits for one run (design system 7.3).
+    assert!(h.query_by_label("Select one run to see its report.").is_some());
+    // The trace's labels stand inside their channels, clear of the next
+    // channel's title line.
+    {
+        let trace = &h.state().trace.drawn;
+        assert_eq!(trace.compared_labels.len(), 6, "{:?}", trace.compared_labels);
+        for label in &trace.compared_labels {
+            let inside = trace.channels.iter().any(|(_, _, area)| area.shrink2(egui::vec2(0.0, crate::theme::size::CONTROL_GAP - 0.5)).contains_rect(*label));
+            assert!(inside, "{label:?} in {:?}", trace.channels);
+        }
+    }
     for (name, w, ht, dark) in [("1500", 1500.0, 950.0, false), ("1500_dark", 1500.0, 950.0, true), ("1366", 1366.0, 768.0, false), ("911", 911.0, 512.0, false)] {
         h.set_size(egui::vec2(w, ht));
         let mode = if dark { crate::theme::ThemeMode::Dark } else { crate::theme::ThemeMode::Light };
@@ -7822,21 +7849,11 @@ fn selected_runs_of_the_airfoil_are_compared_with_the_shown_one() {
     h.run_steps(2);
     assert_eq!(h.state().main_plot.compared_ink, Some(2), "run 24's lines in ink");
     shot(&mut h, "p9_compare_log_hover_1500");
-    // A compared line under the pointer on the profile: its tooltip, its
-    // row's hover fill; a click shows it, the selection unchanged.
-    let (data, lines) = (h.state().main_plot.drawn.data.clone(), h.state().main_plot.drawn.compared.clone());
-    let profile = h.state().regions.profile;
-    let spot = lines
-        .iter()
-        .flatten()
-        .flatten()
-        .copied()
-        .filter(|q| profile.shrink(30.0).contains(*q))
-        .max_by(|a, b| {
-            let clear = |q: &egui::Pos2| data.iter().map(|d| d.distance(*q)).fold(f32::INFINITY, f32::min);
-            clear(a).total_cmp(&clear(b))
-        })
-        .unwrap();
+    // A compared run under the pointer on the profile: its tooltip, its
+    // row's hover fill; a click shows it, the selection unchanged. Here
+    // the compared lines run within a point of the shown curve, which has
+    // the pointer there; a label is its run's.
+    let spot = h.state().main_plot.drawn.compared_labels[1].0.center();
     hover_at(&mut h, spot);
     let k = h.state().main_plot.drawn.compared_hover.expect("a compared line under the pointer");
     let row = h.state().comparing.rows[k].0;
@@ -7913,6 +7930,7 @@ fn shift_drag_in_the_chart_selects_the_runs_in_a_box() {
     h.state_mut().set_theme(Some(crate::theme::ThemeMode::Light), Some(0));
     release_at(&mut h, to, egui::Modifiers::SHIFT);
     assert_eq!(h.state().comparison.view.shown, shown, "the chart did not pan");
+    assert!(h.state().comparison.view.follow, "a box is no move of the view: the chart still follows its runs");
     let numbers: std::collections::BTreeSet<u32> = inside.iter().map(|&i| h.state().explorer.points.as_ref().unwrap()[i].0).collect();
     // A closed search's fits by its row.
     let table = h.state_mut().table();
@@ -7921,7 +7939,7 @@ fn shift_drag_in_the_chart_selects_the_runs_in_a_box() {
         .map(|&n| if table.places.contains_key(&Row::Run(n)) { Row::Run(n) } else { Row::Search(h.state().projects.run(n).unwrap().search.unwrap()) })
         .collect();
     assert_eq!(h.state().projects.selected, rows, "the runs inside the box");
-    assert_eq!(h.state().status, format!("Selected {} runs", rows.len()));
+    assert_eq!(h.state().status, format!("Selected {}", crate::log::rows_words(&rows)));
     h.run_steps(3);
     shot(&mut h, "p9_box_after_1500");
     for size in [(1366.0, 768.0)] {
@@ -8070,6 +8088,9 @@ fn the_probe_is_linked_across_the_profile_the_trace_and_the_points() {
     assert!(h.state().trace.drawn.hairline.is_some(), "the trace's hairline stands there");
     assert!(h.state().trace.drawn.readout.is_some());
     assert_eq!(h.state().explorer.points_probe, Some(i), "its row has the hover fill");
+    // The worst tag stands over its stem: the legend gives way to it.
+    let (tag, stem) = (h.state().trace.drawn.worst_tag.expect("the worst tag"), h.state().trace.drawn.worst_stem.unwrap());
+    assert!(tag.x_range().contains(stem), "the tag {tag:?} over its stem at {stem}");
     shot(&mut h, "p9_probe_hover_1500");
     // The pointer on a row of the Points table moves both.
     let table = h.state_mut().point_table(1);
@@ -8125,6 +8146,291 @@ fn the_probe_is_linked_across_the_profile_the_trace_and_the_points() {
     h.run_steps(2);
     assert!(h.state().probe.pinned().is_none());
     assert!(h.state().main_plot.drawn.probe.is_none() && h.state().trace.drawn.hairline.is_none());
+}
+
+/// Phase 9 review: where a compared run's line and the shown curve meet,
+/// the shown curve wins the pointer: the probe follows it and a click pins
+/// it rather than showing the compared run.
+#[test]
+fn the_shown_curve_wins_the_pointer_over_a_compared_run_on_it() {
+    let mut h = small_project(1500.0, 950.0);
+    h.state_mut().zoom_ms = 0;
+    h.state_mut().select_run(Row::Run(1));
+    h.run_steps(3);
+    let order = h.state_mut().table().order.clone();
+    for n in [2, 3] {
+        h.state_mut().click_run(Row::Run(n), &order, egui::Modifiers::COMMAND);
+    }
+    h.run_steps(4);
+    assert!(h.state().comparing.any());
+    let (data, lines, curve) = (h.state().main_plot.drawn.data.clone(), h.state().main_plot.drawn.compared.clone(), h.state().main_plot.drawn.curve.clone());
+    let profile = h.state().regions.profile;
+    let compared = |q: &egui::Pos2| lines.iter().flatten().flatten().map(|c| c.distance(*q)).fold(f32::INFINITY, f32::min);
+    let clear = |q: &egui::Pos2| data.iter().map(|d| d.distance(*q)).fold(f32::INFINITY, f32::min);
+    // A place of the shown curve a compared line runs within half a
+    // point of, clear of the data points.
+    let at = curve
+        .iter()
+        .flatten()
+        .copied()
+        .filter(|q| profile.shrink(40.0).contains(*q) && compared(q) < 0.5 && clear(q) > 8.0)
+        .max_by(|a, b| clear(a).total_cmp(&clear(b)))
+        .expect("a compared line on the shown curve");
+    hover_at(&mut h, at);
+    assert_eq!(h.state().main_plot.drawn.compared_hover, None, "the shown curve has the pointer");
+    let i = h.state().probe.hover.expect("the probe follows the shown curve");
+    click_at(&mut h, at.x, at.y);
+    assert_eq!(h.state().projects.shown_run, Some(1), "the click showed no other run");
+    assert_eq!(h.state().probe.pinned(), Some(i), "it pinned the probe");
+    assert!(h.state().comparing.any(), "still comparing");
+}
+
+/// Phase 9 review: F8 also reaches a fit that needs attention inside a
+/// closed search, where it would stand, and opens the search to show it.
+#[test]
+fn f8_reaches_a_fit_inside_a_closed_search() {
+    let mut h = small_project(1500.0, 950.0);
+    let (search, fit) = {
+        let app = h.state();
+        let search = app.projects.searches()[0].clone();
+        let result = app.projects.search_result(&search).map(|r| r.number);
+        let fits: Vec<u32> = app.projects.runs().iter().filter(|r| r.search == Some(search.number)).map(|r| r.number).collect();
+        (search.number, fits.iter().copied().find(|n| Some(*n) != result).unwrap_or(fits[0]))
+    };
+    {
+        let app = h.state_mut();
+        let file = app.projects.file.as_mut().unwrap();
+        let k = file.runs.iter().position(|r| r.number == fit).unwrap();
+        let mut run = (*file.runs[k]).clone();
+        run.result.converged = false;
+        file.runs[k] = std::sync::Arc::new(run);
+        app.projects.touch();
+        app.toggle_search(search, false);
+    }
+    h.state_mut().select_run(Row::Run(1));
+    h.run_steps(3);
+    assert!(!h.state_mut().table().places.contains_key(&Row::Run(fit)), "the search is closed");
+    let mut landed = false;
+    for _ in 0..4 {
+        key(&mut h, egui::Key::F8, egui::Modifiers::NONE);
+        h.run_steps(3);
+        if h.state().explorer.current == Some(Row::Run(fit)) {
+            landed = true;
+            break;
+        }
+    }
+    assert!(landed, "F8 reached run {fit}");
+    assert!(h.state().explorer.expanded.contains(&search), "its search opened");
+    assert!(h.state_mut().table().places.contains_key(&Row::Run(fit)), "the fit is listed");
+    assert_eq!(h.state().projects.shown_run, Some(fit));
+    let status = h.state().status.clone();
+    assert!(status.starts_with(&format!("Run {fit} did not converge: ")) && status.ends_with(" of 3 that need attention"), "{status}");
+    assert_eq!(h.state().status_kind, crate::messages::Kind::Problem(crate::theme::Glyph::LampNotConverged));
+}
+
+/// Phase 9 review: a box the chart stopped seeing (the log showed another
+/// view mid-drag) is dropped, not completed later; a box round no run
+/// leaves the selection; a sweep's chart, whose points are no runs to
+/// pick, has no box.
+#[test]
+fn a_box_select_only_completes_the_drag_it_saw() {
+    let mut h = small_project(1500.0, 950.0);
+    h.state_mut().select_run(Row::Run(1));
+    h.state_mut().set_log_view(2);
+    h.run_steps(4);
+    let points = h.state().comparison.drawn_points.clone();
+    let (lo, hi) = points.iter().fold((f32::INFINITY, f32::NEG_INFINITY), |(l, r), (_, q)| (l.min(q.x), r.max(q.x)));
+    let top = points.iter().map(|(_, q)| q.y).fold(f32::INFINITY, f32::min) - 6.0;
+    let bottom = points.iter().map(|(_, q)| q.y).fold(f32::NEG_INFINITY, f32::max) + 6.0;
+    let selected = h.state().projects.selected.clone();
+    // Across every point, then the Rows view before the release.
+    drag_to(&mut h, egui::pos2(lo - 6.0, top), egui::pos2(hi + 6.0, bottom), egui::Modifiers::SHIFT, 4);
+    assert!(h.state().comparison.drawn_box.is_some());
+    h.state_mut().set_log_view(0);
+    h.run_steps(2);
+    release_at(&mut h, egui::pos2(hi + 6.0, bottom), egui::Modifiers::SHIFT);
+    h.state_mut().set_log_view(2);
+    h.run_steps(4);
+    assert_eq!(h.state().projects.selected, selected, "the box the chart stopped seeing selects nothing");
+    assert!(h.state().comparison.drawn_box.is_none());
+    // A box round no run.
+    let free = |r: &egui::Rect| points.iter().all(|(_, q)| !r.expand(8.0).contains(*q));
+    let empty = (0..40)
+        .flat_map(|i| (0..20).map(move |j| egui::Rect::from_min_size(egui::pos2(lo + i as f32 * (hi - lo) / 40.0, top + j as f32 * (bottom - top) / 20.0), egui::vec2(12.0, 12.0))))
+        .find(|r| free(r))
+        .expect("room without runs");
+    drag_to(&mut h, empty.min, empty.max, egui::Modifiers::SHIFT, 3);
+    release_at(&mut h, empty.max, egui::Modifiers::SHIFT);
+    assert_eq!(h.state().status, crate::log::NO_RUN_IN_BOX);
+    assert_eq!(h.state().projects.selected, selected, "the selection stays");
+    // A sweep's chart: Shift-drag pans, as a drag does.
+    {
+        let s = &mut h.state_mut().settings;
+        s.degree.value.set(3);
+        s.degree.toggle(true);
+        s.degree.end.set(5);
+    }
+    h.run_steps(4);
+    assert!(h.state().comparison.plan.is_some());
+    assert!(!h.state().comparison.view.box_select, "no box over a sweep's points");
+}
+
+/// Phase 9 review: the log's row menu (a right-click on a row) offers
+/// "Compare with run N" for a run of the shown run's airfoil, which adds
+/// it to the selection; the shown run stays.
+#[test]
+fn the_row_menu_compares_a_run_of_the_shown_airfoil() {
+    let mut h = small_project(1500.0, 950.0);
+    h.state_mut().select_run(Row::Run(1));
+    h.run_steps(4);
+    let cell = run_cell(&h, "2").expect("run 2's row");
+    let pos = cell.center();
+    h.input_mut().events.push(egui::Event::PointerMoved(pos));
+    h.run_steps(1);
+    for pressed in [true, false] {
+        h.input_mut().events.push(egui::Event::PointerButton { pos, button: egui::PointerButton::Secondary, pressed, modifiers: Default::default() });
+        h.run_steps(1);
+    }
+    h.run_steps(2);
+    assert_eq!(h.state().projects.shown_run, Some(1), "a right-click shows no other run");
+    for item in ["Load settings", "Copy", "Delete..."] {
+        assert!(!rects_of(&h, item).is_empty(), "the menu has {item}");
+    }
+    shot(&mut h, "p9_row_menu_1500");
+    let compare = rects_of(&h, "Compare with run 2").into_iter().next().expect("the menu offers to compare");
+    click_at(&mut h, compare.center().x, compare.center().y);
+    h.run_steps(3);
+    assert_eq!(h.state().projects.shown_run, Some(1), "the shown run stays");
+    assert!(h.state().projects.selected.contains(&Row::Run(2)) && h.state().projects.selected.contains(&Row::Run(1)));
+    assert_eq!(h.state().comparing.rows.iter().map(|(r, _)| *r).collect::<Vec<_>>(), [Row::Run(2)]);
+    // A run of another airfoil is not offered.
+    let cell = run_cell(&h, "4").expect("run 4's row");
+    let pos = cell.center();
+    h.input_mut().events.push(egui::Event::PointerMoved(pos));
+    h.run_steps(1);
+    for pressed in [true, false] {
+        h.input_mut().events.push(egui::Event::PointerButton { pos, button: egui::PointerButton::Secondary, pressed, modifiers: Default::default() });
+        h.run_steps(1);
+    }
+    h.run_steps(2);
+    assert!(rects_of(&h, "Compare with run 4").is_empty());
+}
+
+/// Phase 9 review: a click on the worst point's target zooms there, as Z
+/// does, and the readout beside the autoscale icon says how far; once the
+/// profile is autoscaled the target goes with the zoom. Z without a worst
+/// point says why there is none.
+#[test]
+fn a_click_on_the_worst_point_zooms_to_it() {
+    let mut h = harness();
+    h.run_steps(2);
+    key(&mut h, egui::Key::Z, egui::Modifiers::NONE);
+    assert_eq!(h.state().status, "There is no worst point: open an airfoil (Ctrl+O) and fit it");
+    h.state_mut().set_motion(0, 0);
+    h.state_mut().new_naca_airfoil("2412", 41, true);
+    h.run_steps(2);
+    key(&mut h, egui::Key::Z, egui::Modifiers::NONE);
+    assert_eq!(h.state().status, "There is no worst point to zoom to: fit the airfoil first");
+    h.state_mut().on_fit();
+    h.step();
+    if h.state().fitting() {
+        key(&mut h, egui::Key::Z, egui::Modifiers::NONE);
+        if h.state().fitting() {
+            assert_eq!(h.state().status, "The worst point shows when the fit is done");
+        }
+    }
+    finish(&mut h);
+    h.state_mut().main_plot.deviation_on = true;
+    h.run_steps(3);
+    let target = h.state().main_plot.drawn.worst.expect("the target with the deviation on");
+    let before = h.state().main_plot.view.shown.unwrap();
+    click_at(&mut h, target.x, target.y);
+    h.run_steps(4);
+    let after = h.state().main_plot.view.shown.unwrap();
+    let ratio = before.width() / after.width();
+    assert!((15.0..=25.0).contains(&ratio), "zoomed about 20 times: {ratio}");
+    assert!(h.state().main_plot.view.zoom_readout.as_deref().is_some_and(|r| r.starts_with("Zoomed ")), "{:?}", h.state().main_plot.view.zoom_readout);
+    shot(&mut h, "p9_worst_click_1500");
+    // Deviation off, the target stays while zoomed to it; autoscaled, the
+    // view is the user's again and the target goes.
+    h.state_mut().main_plot.deviation_on = false;
+    h.run_steps(3);
+    assert!(h.state().main_plot.drawn.worst.is_some(), "marked while zoomed to it");
+    h.state_mut().main_plot.view.autoscale();
+    h.run_steps(4);
+    assert!(h.state().main_plot.view.zoom_readout.is_none());
+    assert!(h.state().main_plot.drawn.worst.is_none(), "no target once autoscaled");
+}
+
+/// Phase 9 review: a sweep cancelled part-way stays on, and its plan keeps
+/// the rings it filled and its best fit.
+#[test]
+fn a_cancelled_sweep_keeps_its_plan() {
+    let mut h = harness();
+    h.state_mut().set_theme(Some(crate::theme::ThemeMode::Light), Some(0));
+    h.state_mut().new_naca_airfoil("2412", 41, true);
+    h.run_steps(2);
+    {
+        let s = &mut h.state_mut().settings;
+        s.degree.value.set(3);
+        s.degree.toggle(true);
+        s.degree.end.set(9);
+    }
+    h.state_mut().set_log_view(2);
+    h.run_steps(4);
+    h.state_mut().on_fit();
+    let deadline = std::time::Instant::now() + Duration::from_secs(300);
+    loop {
+        h.step();
+        let done = h.state().comparison.plan.as_ref().map_or(0, |plan| plan.planned.iter().filter(|q| q.1).count());
+        if done >= 2 && h.state().fitting() {
+            break;
+        }
+        assert!(h.state().fitting() && std::time::Instant::now() < deadline, "the sweep ended before two degrees were done");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    h.state_mut().on_cancel();
+    finish(&mut h);
+    h.run_steps(3);
+    assert!(h.state().settings.sweeping(), "a cancelled sweep stays on");
+    let plan = h.state().comparison.plan.clone().expect("the plan stays");
+    assert!(plan.planned.iter().filter(|q| q.1).count() >= 2, "its filled rings stay: {plan:?}");
+    assert!(plan.best.is_some(), "and its best fit");
+    shot(&mut h, "p9_plan_cancelled_1500");
+    // Other settings: a fresh plan.
+    h.state_mut().settings.degree.end.set(8);
+    h.run_steps(4);
+    let plan = h.state().comparison.plan.clone().unwrap();
+    assert!(plan.planned.iter().all(|q| !q.1) && plan.best.is_none());
+}
+
+/// Phase 9 review: the Fit area takes the height of its plan line on the
+/// frame the line grows, so its button is never under the status line.
+#[test]
+fn the_fit_area_grows_with_its_plan_line_at_once() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 41, true);
+    h.run_steps(3);
+    let fit = |h: &Harness<'static, App>| rects_of(h, "Fit spline").into_iter().max_by(|a, b| a.bottom().total_cmp(&b.bottom())).unwrap();
+    let floor = 950.0 - crate::theme::size::STATUS_HEIGHT;
+    assert!(fit(&h).bottom() <= floor + 0.5);
+    let lines = |h: &Harness<'static, App>| h.query_by_label(&h.state().plan_line()).map(|n| n.rect().height());
+    let before = lines(&h);
+    {
+        let s = &mut h.state_mut().settings;
+        s.degree.toggle(true);
+        s.degree.end.set(9);
+        s.control_points.toggle(true);
+        s.control_points.end.set(30);
+    }
+    h.step();
+    assert!(lines(&h) > before, "the plan line grew: {before:?} {:?} ({})", lines(&h), h.state().plan_line());
+    assert!(fit(&h).bottom() <= floor + 0.5, "Fit spline above the status line on the frame the line grew: {:?}", fit(&h));
+    // Settled, a frame is laid out once.
+    let (frames, passes) = (h.ctx.cumulative_frame_nr(), h.ctx.cumulative_pass_nr());
+    h.run_steps(5);
+    assert_eq!(h.ctx.cumulative_pass_nr() - passes, h.ctx.cumulative_frame_nr() - frames, "one pass a frame");
 }
 
 /// Phase 9 on the library project, opened from a copy in a temporary

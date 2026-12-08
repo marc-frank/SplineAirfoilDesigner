@@ -137,7 +137,7 @@ the choice stays readable.
 | Curvature extrema, inflections | dots with a sheet halo, and rings on the sheet, medium (1.5), in the section colour |
 | Worst point | an 11-point ring with four 4-point ticks, pencil, alert beyond the tolerance. A miss shows it whatever is on, with its callout ("Max deviation 1.69e-05, 17 times the tolerance", Micro ink on a sheet halo, a 1-point leader); else it shows with the deviation, the callout on hover |
 | Selected points | rows selected in the Points tab: 9-point ink rings (data) or squares (control points) |
-| Hover | within 12 points of the curve an ink ring on it; within 6 of a data point its readout ("Point 31: x 0.500587, y 0.072303. Deviation 7.31e-06, outside the curve", the file's decimals) on one line, never wrapped; a click selects its row in the Points tab |
+| Hover | within 12 points of the curve an ink ring on it; within 6 of a data point its readout ("Point 31: x 0.500587, y 0.072303. Deviation 7.31e-06, outside the curve", the file's decimals) on one line, never wrapped; a click selects its row in the Points tab. Of the marks in reach the nearest wins (a ring or a point measured from its edge, the curve from its line); marks within a point of each other are one place, taken in the order worst point, data point, curve, compared run, so the shown run's marks come before a compared run lying on them; a compared run's label under the pointer is that run's |
 | The key | a Micro pencil line a scale in use, on a sheet halo, in the frame's corner with the fewest marks (top right first), never over the callout |
 | The marked run | a 9-point ink dot ringed in the sheet colour |
 | Grid and axes | one grid level, at the major ticks, in `grid`; axes in `rule`; tick labels in pencil; never dashed |
@@ -161,10 +161,17 @@ Z (from the log, the profile or the trace) zooms the profile to the
 shown run's worst point, a twentieth of the autoscaled width wide, and
 the trace to the stations inside that view; the worst point's target
 shows while so zoomed. A second Z puts both views back as they were.
-Zoomed with the worst point out of view, a 7-point triangle just inside
-the plot area's edge points to it, alert on a miss, else pencil ("The
-worst point is out of view. Press Z to go there."). A junction out of
-view has no chip.
+The mouse has the same way: on the worst point's target the pointer is a
+hand ("Click, or press Z, to zoom to the worst point; Z again goes back")
+and a click zooms there. Zoomed with the worst point out of view, a
+7-point triangle just inside the plot area's edge points to it, alert on
+a miss, else pencil ("The worst point is out of view. Click here, or
+press Z, to go there."), and a click on it goes there. Where Z has no
+worst point the status line says why (no airfoil, a fit running, a fit
+that failed, no fit yet). While the profile is zoomed away from its
+autoscale, "Zoomed 20 times" ("Zoomed out 3 times") stands in Micro
+pencil on a sheet halo 6 points right of the autoscale icon. A junction
+out of view has no chip.
 
 **Drawing order** (back to front): chord, comb, deviation, tolerance,
 control polygon, data, compared runs, curve, knots, junctions, curvature
@@ -186,7 +193,9 @@ clear of every curve and point, in the log's order from the top. In the
 trace each is a phantom pencil line through its deviations (no stems)
 and its curvature, mapped onto the shown run's stations through each data
 point's foot, labelled at the right end where the channel has room for
-them all. The log's row under the pointer draws its run in ink; a compared
+them all (labels the room cannot hold are dropped, all of them), drawn
+over the channel's own marks, so no stem or line crosses them. The log's
+row under the pointer draws its run in ink; a compared
 line under the pointer (within 6 points) gives its row the hover fill
 and the tooltip "Run 9410: 2 × 11 control points, max deviation
 8.244e-06. Click to show it.", and a click shows it (the selection stays,
@@ -197,11 +206,10 @@ the selected runs of other airfoils), with a Stop comparing x icon before
 Export ("Stop comparing (Esc)"), which selects the shown run alone. Esc:
 a popup closes, else the fit is cancelled, else a pinned probe is let
 go, else comparing stops. With several runs selected the report column
-keeps the shown run's report under a Reading pencil line: "3 runs
-selected. This is the report of run 9412, the one on the sheet; run 9410
-and run 9411 are drawn beside it. Pivot (P) lists how they differ." While
-a fit runs the selected runs of its airfoil stay drawn behind the live
-curve.
+is titled "3 runs selected" and says "Select one run to see its report."
+(design system 7.3; keeping the shown run's report there waits for the
+owner's yes). While a fit runs the selected runs of its airfoil stay
+drawn behind the live curve.
 
 ### The trace (`trace.rs`)
 
@@ -240,16 +248,22 @@ narrower than its gutters (a narrow page in the browser) is not drawn.
   at the fit's RMS; none for a fixed count. The data's rounding is a 45°
   hatch every 4 in grid. Its legend stands at the right of the title line
   ("Tolerance 2e-05", "Data rounding 3.5e-07", each after its swatch).
+  The title's tooltip says what the channel shows ("Deviation of each
+  data point from the curve, along the outline: up for a point outside
+  the curve, down for one inside."), and names any legend entry that gave
+  way to the worst tag.
   The scale is linear: the larger of 1.15 times the largest deviation and
   1.6 times the tolerance; while a fit runs, 1.6 times its tolerance, so
   the corridor stays where it is and the stems come and go inside it.
   After the fit the worst stem gets its tag ("8.24e-06 at x 0.570", Micro
   ink, alert beyond the tolerance, on a sheet halo with a rule border and
-  a 1-point leader) in the title line, between the title drawn and the
-  legend: over its stem, or slid as near it as that room allows with the
-  leader slanting down to the tip, so it covers no stem. Only where the
-  title line has no room for it at all does it stand beside the stem at
-  the top of the channel.
+  a 1-point leader) in the title line, after the title drawn: over its
+  stem, or slid as near it as the line allows with the leader slanting
+  down to the tip, so it covers no stem. The tag wins the line (the
+  collision order of the plot kit): where it would meet the legend, the
+  legend gives way, the data's rounding first, then all of it. Only where
+  the title line has no room for it at all does it stand beside the stem
+  at the top of the channel.
 - **Curvature**: the comb's quantity, titled as the comb names it
   ("Curvature (κ)"), "Compressed scale" at the right. Its values are the
   comb's teeth, sign included: dκ/ds and d³κ/ds³ times the chain's
@@ -505,7 +519,10 @@ the window, at 342 and at 420 with every kind of row showing, and
   fills the control column. In a tolerance search the count's icon dims
   ("A tolerance search sets the count itself").
 - **The Fit area**: rule, 9, the plan line (Micro pencil, at most three
-  lines, as wide as the controls), 6, Live preview, 4, Fit spline, 8.
+  lines, as wide as the controls), 6, Live preview, 4, Fit spline, 8. It
+  takes its content's height on the frame the content changes (the frame
+  is laid out again), so a plan line grown to two lines never covers Live
+  preview for a frame.
   The plan line says what Fit spline will do (a sweep: how many fits or
   tolerance searches, every setting they use, the swept ones as ranges
   and the others as values, "23 fits: control points 8 to 30, degree 5,
@@ -744,8 +761,10 @@ out when the rows, the selection or the track's height change.
   "not" icon (`Glyph::InvertFilter`, `widgets::named_icon_toggle`, named
   "Invert": raised while on, and a "Not" token leads the row); the count
   in pencil, "37 of 12,407 runs" (the "of" part while a filter is set),
-  ", 12 missed" in alert (top-level rows with the missed lamp), ", 3
-  selected" from two; [Rows | Pivot | Chart], kept, each segment its
+  ", 12 missed" in alert (top-level rows with the missed lamp; the clause
+  is a button, a hand under the pointer, that goes to the next as F8
+  does), ", 3 selected" from two, the whole count saying in its tooltip
+  what each part counts; [Rows | Pivot | Chart], kept, each segment its
   label with 8 each side (`widgets::segmented_by_labels`); the flat icons
   Load settings, Delete and Copy; and, 8 apart at the right end, the
   chevron that hides the log ("Hide the project explorer
@@ -784,9 +803,11 @@ out when the rows, the selection or the track's height change.
   Ctrl+C as before; Enter loads the shown run's settings (a closed
   search's row for its fit; without a shown run, the one selected);
   Ctrl+A selects every row. F8 and Shift+F8, from anywhere but a field,
-  select and show the next or previous row with an alert lamp, wrapping;
-  the status line says what it needs and where it stands ("Run 23 missed
-  its tolerance: 1 of 2 that need attention"), or "No other runs need
+  select and show the next or previous row with an alert lamp, wrapping,
+  in the order of the rows with the fits of closed searches in their
+  place (such a fit's search opens to show it); the status line says, as
+  a problem with its lamp, what it needs and where it stands ("Run 23
+  missed its tolerance: 1 of 2 that need attention"), or "No other runs need
   attention" ("No run needs attention" with none at all). A row revealed
   within a page of the view scrolls just into it with a row's margin;
   farther (F8, a chart click) it comes a third of the way down.
@@ -814,6 +835,13 @@ out when the rows, the selection or the track's height change.
   funnel's room; numbers stand right, 22 in, under the end of their head.
   A cell that does not apply is a pencil en dash, "Not used by this run"
   on hover.
+- **The row menu** (a right-click on a row, in Rows and in Pivot): Load
+  settings (Enter), "Compare with run 9410" (a row outside the selection
+  whose run is of the shown airfoil and not shown: Ctrl-click's adding),
+  Copy (Ctrl+C: the selection when the row is in it, else that row), a
+  rule, Delete... (Delete: the row selected first when it is not). A
+  right-click leaves the selection as it is, so "Compare with" can add to
+  it.
 - **Rows** (22): banded in threes (`band` under rows 4 to 6, 10 to 12,
   ...), no rules; selected wins over hover, which wins over the band. The
   gutter has the shown run's 2-point ink bar at its left edge
@@ -866,7 +894,11 @@ out when the rows, the selection or the track's height change.
   draws a box (a 1-point pencil dashed border, 4 on 3, over ink at 6 %)
   in place of panning; on release it selects the runs inside it (a
   closed search's fits by its row), Ctrl+Shift adding to the selection,
-  and the status line says "Selected 14 runs".
+  and the status line says "Selected 14 runs" ("Selected 2 runs and 1
+  search"); a box with no run inside leaves the selection as it was ("No
+  run is inside the box: the selection stays"). The box belongs to the
+  drag that drew it: a release the chart did not see drops it, and the
+  view does not pan under it. The sweep's own chart has no box.
 - **The sweep in the chart**: while a sweep is switched on (an airfoil
   open, no other fit running) and while it runs, the chart follows it on
   its own axes: RMS deviation, on a log axis, against the swept setting
@@ -882,9 +914,12 @@ out when the rows, the selection or the track's height change.
   junctions; a value with a fit keeps its ring). An automatic range keeps
   the points clear of the baseline, and before the first run the y axis
   has no values. A ring fills (a pencil dot) when every fit at its value
-  has finished; the best fit so far is ringed in ink (11, 1.5) and
-  labelled "lowest RMS deviation" in Micro ink on a sheet halo, 8 to its
-  right (to its left at the frame's edge).
+  has been made, one that failed too; each cross stands on a sheet square
+  so the baseline's dashes do not run through it; the best fit so far is
+  ringed in ink (11, 1.5) and labelled "lowest RMS deviation" in Micro
+  ink on a sheet halo, 8 to its right (to its left at the frame's edge).
+  A sweep stopped before its end keeps its chart, rings filled as far as
+  it got, until a setting changes.
 - **The column popup**: 300 wide, level 1, under its head. The column's
   name in Base Bold with Sort ascending, Sort descending and, at the top
   right, Clear filter (`Glyph::ClearFilter`, dimmed while unfiltered);
