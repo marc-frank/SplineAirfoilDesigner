@@ -22,7 +22,7 @@ use crate::runs::{
     XAxis, AIRFOIL_COLUMN, COLUMNS, GROUPS, RMS_DEVIATION_COLUMN, RUN_COLUMN,
 };
 use crate::theme::{size, typeface, Glyph, Palette};
-use crate::widgets::{self, RulerTick};
+use crate::widgets::{self, RulerMark, RulerTick};
 
 /// What the log says without a project, or without runs and an airfoil to
 /// fit (Logbook section 7.4, Empty log).
@@ -49,11 +49,23 @@ const HEAD: f32 = size::HEAD_HEIGHT;
 /// sort triangle and the funnel's box.
 const HEAD_EXTRA: f32 = 2.0 * size::CELL_PADDING + size::CONTROL_GAP + size::SORT_TRIANGLE + size::FUNNEL_BOX;
 const CELL_EXTRA: f32 = 2.0 * size::CELL_PADDING;
+/// How far in from a column's right edge its numbers and its head end
+/// (one right edge for both, Logbook section 7.4): left of the funnel's
+/// box, which never covers the head.
+const NUMBER_RIGHT: f32 = size::FUNNEL_BOX + size::CONTROL_GAP;
+/// The ribbon at the foot of the rows that says how many new runs are
+/// below (Logbook section 8.6, Busy).
+const RIBBON: f32 = size::CONTROL_HEIGHT;
 
 /// The log's keyboard focus: the rows, the pivot or the chart hold it,
 /// and by default (Logbook section 7.4, Keys).
 pub(crate) fn table_focus() -> egui::Id {
     egui::Id::unique("run_table_focus")
+}
+
+/// A column's head (pivoted, a row's name): one a frame, in the view shown.
+pub(crate) fn head_id(column: usize) -> egui::Id {
+    egui::Id::unique(("log_head", column))
 }
 
 /// Registers the log as the focus's holder for this frame (egui drops the
@@ -104,6 +116,17 @@ pub(crate) struct Table {
     has_open: bool,
     /// Rows that need attention, for the ruler's ticks.
     attention: Vec<usize>,
+    /// The project the rows are of (when it was made) and its largest run
+    /// number: runs past it in the next table are new.
+    project: Option<String>,
+    max_run: u32,
+    /// The ruler's ticks as drawn, for the selection, the shown row and
+    /// the track's height they were worked out for.
+    ruler: RefCell<Option<((BTreeSet<Row>, Option<usize>, u32), Rc<Vec<RulerMark>>)>>,
+    /// The width of each row's cells (the Run column's in bold), a row
+    /// after the other, for a font scale: the columns' widths and the
+    /// pivot's are worked out from them.
+    cell_widths: RefCell<Option<(u32, Rc<Vec<f32>>)>>,
     /// Per column: its width as rows and the lines of its head, for a
     /// font scale and whether profiles are drawn.
     widths: RefCell<Option<((u32, bool), Rc<Widths>)>>,
@@ -129,6 +152,32 @@ struct TableKey {
     filters: crate::runs::Filters,
     sort: (usize, bool),
     expanded: BTreeSet<u32>,
+}
+
+/// The width of each run's cells as drawn, by row: measured once a run,
+/// so a filter typed, a sort or a row hidden in the pivot measures nothing
+/// again. Forgotten when the project, its runs, the font scale or
+/// the decimal point change.
+#[derive(Default)]
+pub(crate) struct CellMeasures {
+    key: Option<(u64, [usize; 3], u32, char)>,
+    rows: HashMap<Row, Box<[f32]>>,
+}
+
+#[cfg(test)]
+impl CellMeasures {
+    /// How many rows are measured.
+    pub(crate) fn len(&self) -> usize {
+        self.rows.len()
+    }
+}
+
+#[cfg(test)]
+impl Table {
+    /// The widths of the rows' cells, if measured.
+    pub(crate) fn cells_measured(&self) -> Option<Rc<Vec<f32>>> {
+        self.cell_widths.borrow().as_ref().map(|(_, w)| w.clone())
+    }
 }
 
 /// The rows as built: [`App::build_rows`].
@@ -196,6 +245,7 @@ impl App {
     /// it or one of its runs passes the filters.
     pub(crate) fn build_rows(&self) -> Built {
         let filters = &self.explorer.filters;
+        let matcher = filters.matcher(None);
         let names = self.projects.airfoil_names();
         type Entry = (Row, Vec<(Cell, String)>, AirfoilKey, Option<Attention>);
         let mut own: Vec<(Entry, ())> = Vec::new();
@@ -211,7 +261,7 @@ impl App {
         for r in self.projects.runs() {
             let cells = crate::runs::row(r, names.get(&r.airfoil).copied().unwrap_or(""));
             note(&cells);
-            let shows = filters.shows(&cells);
+            let shows = matcher.shows(&cells);
             passed += usize::from(shows);
             let entry = (Row::Run(r.number), cells, r.airfoil, run_attention(r));
             match r.search {
@@ -224,7 +274,7 @@ impl App {
             let Some(cells) = self.search_cells(s) else { continue };
             note(&cells);
             let any = fits.get(&s.number).is_some_and(|f| f.iter().any(|(_, shows)| *shows));
-            if filters.shows(&cells) || any {
+            if matcher.shows(&cells) || any {
                 own.push(((Row::Search(s.number), cells, s.airfoil, search_attention(s)), ()));
             }
         }
@@ -292,6 +342,8 @@ impl App {
             return table.clone();
         }
         let built = self.build_rows();
+        let project = self.projects.file.as_ref().map(|f| f.created.clone());
+        let max_run = self.projects.runs().iter().map(|r| r.number).max().unwrap_or(0);
         let order: Vec<Row> = built.rows.iter().map(|(id, _)| *id).collect();
         let places = order.iter().enumerate().map(|(i, id)| (*id, i)).collect();
         let numeric = (0..COLUMNS.len())
@@ -317,9 +369,23 @@ impl App {
             missed,
             tokens: built.tokens,
             attention,
+            project,
+            max_run,
+            ruler: Default::default(),
+            cell_widths: Default::default(),
             widths: Default::default(),
             lefts: Default::default(),
         });
+        // Runs appended to the project's: the view keeps its place, and
+        // those below it are counted in its ribbon.
+        match self.explorer.table.as_ref() {
+            Some(old) if old.project == table.project && table.max_run > old.max_run => {
+                let new = table.order.iter().filter(|row| matches!(row, Row::Run(n) if *n > old.max_run));
+                self.explorer.unseen.extend(new);
+            }
+            Some(old) if old.project == table.project => {}
+            _ => self.explorer.unseen.clear(),
+        }
         self.explorer.table = Some(table.clone());
         table
     }
@@ -339,7 +405,7 @@ impl App {
     /// and the funnel, or its widest cell (the Run column with a search's
     /// chevron and the indent of its runs, the Airfoil column with the
     /// profile). Measured when the rows change.
-    fn widths(&self, ui: &Ui, table: &Table) -> Rc<Widths> {
+    fn widths(&mut self, ui: &Ui, table: &Table) -> Rc<Widths> {
         let profiles = self.explorer.profiles;
         let key = (ui.ctx().pixels_per_point().to_bits(), profiles);
         if let Some((_, w)) = table.widths.borrow().as_ref().filter(|(k, _)| *k == key) {
@@ -347,28 +413,75 @@ impl App {
         }
         let font = FontId::proportional(typeface::BASE);
         let measure = |s: &str| crate::fonts::layout_width(ui, s, &font);
-        let bold = crate::fonts::bold_id(typeface::BASE);
-        let mut width = Vec::with_capacity(COLUMNS.len());
-        let mut heads = Vec::with_capacity(COLUMNS.len());
-        let mut names = Vec::with_capacity(COLUMNS.len());
+        // Each column's widest cell, of the cells measured once a run (the
+        // Run column's in bold, as the shown run's number is).
+        let n = COLUMNS.len();
+        let mut widest = vec![measure(NOT_USED); n];
+        for row in self.cell_widths(ui, table).chunks_exact(n) {
+            for (w, cell) in widest.iter_mut().zip(row) {
+                *w = w.max(*cell);
+            }
+        }
+        let mut width = Vec::with_capacity(n);
+        let mut heads = Vec::with_capacity(n);
+        let mut names = Vec::with_capacity(n);
         for (c, column) in COLUMNS.iter().enumerate() {
             let (lines, head) = head_lines(column.name, &measure);
-            let mut cells = table.rows.iter().map(|(_, cells)| measure(&cells[c].1)).fold(measure(NOT_USED), f32::max);
+            let mut cells = widest[c];
             if c == RUN_COLUMN {
-                // The shown run's number is bold.
-                cells = cells.max(table.rows.iter().map(|(_, cells)| crate::fonts::layout_width(ui, &cells[c].1, &bold)).fold(0.0, f32::max));
                 cells += run_text_inset(table);
             }
             if c == AIRFOIL_COLUMN && profiles {
                 cells += size::PROFILE[0] + size::CELL_PADDING;
             }
-            width.push((head + HEAD_EXTRA).max(cells + CELL_EXTRA).ceil());
+            // Numbers end where their head does, left of the funnel's box.
+            let cell_extra = if c != RUN_COLUMN && table.numeric[c] { size::CELL_PADDING + NUMBER_RIGHT } else { CELL_EXTRA };
+            width.push((head + HEAD_EXTRA).max(cells + cell_extra).ceil());
             heads.push(lines);
             names.push(measure(column.name));
         }
         let w = Rc::new(Widths { width, heads, names });
         *table.widths.borrow_mut() = Some((key, w.clone()));
         w
+    }
+
+    /// The width of each of the table's rows' cells as drawn (an en dash
+    /// where unused, the Run column's in bold), a row after the other: from
+    /// [`CellMeasures`], measuring only the rows it lacks, and each text
+    /// once.
+    fn cell_widths(&mut self, ui: &Ui, table: &Table) -> Rc<Vec<f32>> {
+        let ppp = ui.ctx().pixels_per_point().to_bits();
+        if let Some((_, w)) = table.cell_widths.borrow().as_ref().filter(|(k, _)| *k == ppp) {
+            return w.clone();
+        }
+        let key = (self.projects.stamp, table.key.counts, ppp, spline_fitter::formatting::decimal_point());
+        let measured = &mut self.explorer.measured;
+        if measured.key != Some(key) {
+            *measured = CellMeasures { key: Some(key), rows: HashMap::new() };
+        }
+        let font = FontId::proportional(typeface::BASE);
+        let bold = crate::fonts::bold_id(typeface::BASE);
+        let mut texts: HashMap<&str, f32> = HashMap::new();
+        let mut widths = Vec::with_capacity(table.rows.len() * COLUMNS.len());
+        for (id, cells) in &table.rows {
+            let row = measured.rows.entry(*id).or_insert_with(|| {
+                cells
+                    .iter()
+                    .enumerate()
+                    .map(|(c, cell)| {
+                        if c == RUN_COLUMN {
+                            return crate::fonts::layout_width(ui, &cell.1, &bold);
+                        }
+                        let text = if cell.0 == Cell::Empty { NOT_USED } else { cell.1.as_str() };
+                        *texts.entry(text).or_insert_with(|| crate::fonts::layout_width(ui, text, &font))
+                    })
+                    .collect()
+            });
+            widths.extend_from_slice(row);
+        }
+        let widths = Rc::new(widths);
+        *table.cell_widths.borrow_mut() = Some((ppp, widths.clone()));
+        widths
     }
 
     /// The log: its top row over the rows, the pivot or the chart, in
@@ -383,6 +496,12 @@ impl App {
             if inside {
                 self.explorer.points_have_keys = false;
             }
+        }
+        // Esc returns the keys to the log (Logbook section 7.4, Keys), from
+        // a field that gives them up or a word selected in the report.
+        if ui.input(|i| i.key_pressed(Key::Escape)) && self.dialog.is_none() && self.explorer.popup.is_none() {
+            self.explorer.keys_elsewhere = false;
+            self.explorer.points_have_keys = false;
         }
         self.log_view_keys(ui);
         let table = self.table();
@@ -493,7 +612,7 @@ impl App {
 
     /// The log's top row: the project's name, the tokens and the filter
     /// with its "not" icon, the count, the view, then Load settings, Delete
-    /// and Copy. As it narrows, the name gives way first, then the view's
+    /// and Copy, and the chevron that hides the log. As it narrows, the name gives way first, then the view's
     /// segments become a dropdown, then the count shortens and goes, and
     /// the tokens fold into one, so the filter keeps `LOG_FILTER_MIN`.
     fn log_top_row(&mut self, ui: &mut Ui, table: &Table) {
@@ -530,8 +649,8 @@ impl App {
         }
         // What each part takes.
         let gap = size::LABEL_GAP;
-        let icons = 3.0 * size::CONTROL_HEIGHT + 2.0 * size::CONTROL_GAP;
-        let segments = widgets::combo_width(ui, &["Pivot"]) * 3.0;
+        let icons = 4.0 * size::CONTROL_HEIGHT + 2.0 * size::CONTROL_GAP + gap;
+        let segments = widgets::segmented_by_labels_width(ui, &["Rows", "Pivot", "Chart"]);
         let dropdown = widgets::combo_width(ui, &["Pivot", "Chart", "Rows"]);
         let count_full = [Some(&runs), missed.as_ref(), selected.as_ref()].iter().flatten().map(|t| measure(ui, t, &base)).sum::<f32>();
         let count_short = measure(ui, &runs, &base);
@@ -572,6 +691,11 @@ impl App {
         let mut changed = false;
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = size::CONTROL_GAP;
+            // The log's own chevron, apart from the actions on runs.
+            if widgets::flat_icon_button(ui, &p, Glyph::ChevronDown, "Hide the project explorer (Ctrl+Shift+E)").clicked() {
+                self.set_explorer_visible(false);
+            }
+            ui.add_space(gap - size::CONTROL_GAP);
             let fitting = self.fitting();
             let k = self.projects.selected.len();
             let tip = "Copy the selected runs as tab-separated text, with the column names (Ctrl+C)";
@@ -579,11 +703,11 @@ impl App {
             if copy.clicked() && self.copy_selected_runs(ui.ctx(), table) {
                 widgets::mark_copied(ui.ctx(), &copy);
             }
-            let tip = "Delete the selected runs (Delete). Edit > Restore deleted runs brings them back";
+            let tip = "Delete the selected runs (Delete)\nEdit > Restore deleted runs brings them back.";
             if widgets::named_icon_button(ui, &p, Glyph::Delete, !fitting && k > 0, "Delete", tip).clicked() {
                 self.confirm_delete_runs();
             }
-            let tip = "Load the selected run's settings into the settings column (Enter, or double-click the run)";
+            let tip = "Load the selected run's settings into the settings column (Enter)\nOr double-click the run.";
             if widgets::named_icon_button(ui, &p, Glyph::LoadSettings, !fitting && k == 1, "Load settings", tip).clicked() {
                 let row = *self.projects.selected.iter().next().unwrap();
                 self.load_settings(row);
@@ -599,7 +723,7 @@ impl App {
                 let tip = "Rows: a row per run (R). Pivot: a column per run (P). Chart: the runs as points (C).";
                 widgets::named_combo(ui, &p, "log_view", "Log view", &mut view, &["Rows", "Pivot", "Chart"], 0.0, tip)
             } else {
-                widgets::segmented(ui, &p, &mut view, &items, segments)
+                widgets::segmented_by_labels(ui, &p, &mut view, &items)
             };
             if chose {
                 self.set_log_view(view);
@@ -704,6 +828,9 @@ impl App {
                 self.explorer.filters.text = rest;
                 changed = true;
             }
+            // The Enter is the field's: the log it returns to does not take
+            // it as its own (loading a run's settings).
+            ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Enter));
             ui.memory_mut(|m| m.request_focus(table_focus()));
         } else if edit.lost_focus() && escape {
             if self.explorer.filters.text.is_empty() {
@@ -802,7 +929,8 @@ impl App {
         let nothing = self.comparison.points.is_empty() && !self.fitting();
         if nothing {
             let text = match empty {
-                Some(text) if text == NO_MATCH_HINT => text,
+                // Nothing to fit: the sentence of the other views.
+                Some(text) if text == NO_MATCH_HINT || text == NO_PROJECT_HINT => text,
                 _ if !table.rows.is_empty() => "None of these runs has a value on both axes.".to_string(),
                 _ => CHART_EMPTY_HINT.to_string(),
             };
@@ -812,6 +940,9 @@ impl App {
         }
         let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(plot).layout(Layout::top_down(Align::Min)));
         inside.set_clip_rect(plot.intersect(ui.clip_rect()));
+        // The ink ring is on the run shown now, however it came to be shown.
+        let shown = self.projects.shown_run;
+        self.comparison.shown = shown.and_then(|n| self.explorer.points.as_ref()?.iter().find(|(number, _)| *number == n).map(|(_, q)| *q));
         let clicked = self.comparison.show(&mut inside, &p, self.zoom_ms);
         // A run picked in the chart gives the log the keys, as one clicked
         // in the rows does (Ctrl+C copies the selected runs).
@@ -909,7 +1040,7 @@ impl App {
     /// Ctrl+Home and Ctrl+End (pivoted: Home and End) to the first and
     /// last. Shift selects from the anchor to there; Ctrl moves without
     /// selecting, and Ctrl+Space then selects or deselects the run. Enter
-    /// loads the selected run's settings. The run moved to, to scroll into
+    /// loads the shown run's settings. The run moved to, to scroll into
     /// view.
     fn table_keys(&mut self, ui: &Ui, order: &[Row], pivoted: bool, page: usize) -> Option<usize> {
         if !ui.memory(|m| m.has_focus(table_focus())) || order.is_empty() {
@@ -918,9 +1049,22 @@ impl App {
         // The arrows stay with the table instead of moving the focus.
         let filter = egui::EventFilter { horizontal_arrows: true, vertical_arrows: true, ..Default::default() };
         ui.memory_mut(|m| m.set_focus_lock_filter(table_focus(), filter));
-        if ui.input(|i| i.key_pressed(Key::Enter) && i.modifiers.is_none()) && self.projects.selected.len() == 1 {
-            let row = *self.projects.selected.iter().next().unwrap();
-            self.load_settings(row);
+        if ui.input(|i| i.key_pressed(Key::Enter) && i.modifiers.is_none()) {
+            // The shown run's row (a closed search's for its fit), else the
+            // one selected; with neither, the status says why.
+            let shown = self.projects.shown_run.and_then(|n| {
+                let row = Row::Run(n);
+                if order.contains(&row) {
+                    return Some(row);
+                }
+                let search = Row::Search(self.projects.run(n)?.search?);
+                order.contains(&search).then_some(search)
+            });
+            let one = (self.projects.selected.len() == 1).then(|| *self.projects.selected.iter().next().unwrap());
+            match shown.or(one) {
+                Some(row) => self.load_settings(row),
+                None => self.set_status("Select a run to load its settings"),
+            }
             return None;
         }
         let (back, forward) = if pivoted { (Key::ArrowLeft, Key::ArrowRight) } else { (Key::ArrowUp, Key::ArrowDown) };
@@ -1053,14 +1197,14 @@ struct CellLook<'a> {
 }
 
 /// Paints a cell of the rows: an en dash in pencil where the run did not
-/// use the setting, a number at the right, text at the left after the
-/// profile where there is one.
+/// use the setting, a number at the right (where its head ends), text at
+/// the left after the profile where there is one.
 fn paint_cell(painter: &egui::Painter, rect: Rect, cell: &(Cell, String), look: &CellLook) {
     let font = if look.bold { crate::fonts::bold_id(typeface::BASE) } else { FontId::proportional(typeface::BASE) };
     let pad = size::CELL_PADDING;
     let (text, color) = if cell.0 == Cell::Empty { (NOT_USED, look.p.pencil) } else { (cell.1.as_str(), look.color) };
     if look.numeric {
-        painter.text(egui::pos2(rect.right() - pad, rect.center().y), egui::Align2::RIGHT_CENTER, text, font, color);
+        painter.text(egui::pos2(rect.right() - NUMBER_RIGHT, rect.center().y), egui::Align2::RIGHT_CENTER, text, font, color);
         return;
     }
     let mut x = rect.left() + pad + look.inset;
@@ -1089,6 +1233,25 @@ fn name_cell(ui: &Ui, id: egui::Id, rect: Rect, clip: Rect, cell: &(Cell, String
 }
 
 impl App {
+    /// The overview ruler's ticks for the rows, the selection, the shown
+    /// row and a track `height` tall: worked out when one of them changes
+    /// (kept on the table), not on every frame.
+    fn ruler_marks(&self, table: &Table, shown: Option<usize>, height: f32) -> Rc<Vec<RulerMark>> {
+        let selected = &self.projects.selected;
+        if let Some((_, marks)) = table.ruler.borrow().as_ref().filter(|((s, w, h), _)| s == selected && *w == shown && *h == height.to_bits()) {
+            return marks.clone();
+        }
+        let ticks = table
+            .attention
+            .iter()
+            .map(|&i| (i, RulerTick::Attention))
+            .chain(selected.iter().filter_map(|id| table.places.get(id)).map(|&i| (i, RulerTick::Selected)))
+            .chain(shown.map(|i| (i, RulerTick::Shown)));
+        let marks = Rc::new(widgets::ruler_marks(table.rows.len(), height, ticks));
+        *table.ruler.borrow_mut() = Some(((selected.clone(), shown, height.to_bits()), marks.clone()));
+        marks
+    }
+
     /// The rows view: the gutter, the pinned Run and Airfoil columns and
     /// the other columns, under their heads, the overview ruler at the
     /// right. Only the rows in view are drawn. Where its rows are drawn.
@@ -1135,6 +1298,7 @@ impl App {
         if let Some(x) = self.explorer.scroll_to[0].take() {
             area_ = area_.horizontal_scroll_offset(x);
         }
+        let bottom_offset = (rows as f32 * ROW - viewport.height()).max(0.0);
         if let Some(y) = self.explorer.scroll_to[1].take() {
             area_ = area_.vertical_scroll_offset(y);
         }
@@ -1191,6 +1355,9 @@ impl App {
         });
         let offset = scrolled.state.clamped_offset();
         (self.explorer.scrolled, self.explorer.scrolled_across) = (offset.y, offset.x);
+        // New runs seen (in view or above it) leave the ribbon's count.
+        let seen = ((offset.y + viewport.height()) / ROW + 0.01).floor().max(0.0) as usize;
+        self.explorer.unseen.retain(|row| table.places.get(row).is_some_and(|&i| i >= seen));
         // The pinned part: the gutter, Run and Airfoil, scrolled down only.
         let pin = ui.interact(pinned_rect, grid.with("pinned"), Sense::click());
         if pin.clicked() {
@@ -1240,7 +1407,7 @@ impl App {
                         }
                     }
                 } else if c == AIRFOIL_COLUMN && self.explorer.profiles {
-                    outline = self.projects.file.as_ref().and_then(|f| f.airfoil(table.airfoils[i])).map(|a| self.explorer.outlines.of(a));
+                    outline = self.projects.file.as_ref().and_then(|f| crate::profiles::airfoil_of(f, table.airfoils[i])).map(|a| self.explorer.outlines.of(a));
                     let color = if shown == Some(i) { p.ink } else { p.pencil };
                     look.profile = outline.as_deref().map(|o| (o, color));
                     let [pw, ph] = size::PROFILE;
@@ -1284,10 +1451,8 @@ impl App {
         // The scroll bars: the ruler down the right, a bar along the bottom.
         if bars[1] {
             let track = Rect::from_min_max(egui::pos2(right, body.top()), egui::pos2(body.right(), bottom));
-            let mut ticks: Vec<(usize, RulerTick)> = table.attention.iter().map(|&i| (i, RulerTick::Attention)).collect();
-            ticks.extend(self.projects.selected.iter().filter_map(|id| table.places.get(id)).map(|&i| (i, RulerTick::Selected)));
-            ticks.extend(shown.map(|i| (i, RulerTick::Shown)));
-            if let Some(to) = widgets::overview_ruler(ui, &p, grid.with("ruler"), track, offset.y, viewport.height(), rows, ROW, &ticks) {
+            let marks = self.ruler_marks(table, shown, widgets::ruler_inner(track).height());
+            if let Some(to) = widgets::overview_ruler(ui, &p, grid.with("ruler"), track, offset.y, viewport.height(), rows, ROW, &marks) {
                 self.explorer.scroll_to[1] = Some(to);
                 ui.ctx().request_repaint();
             }
@@ -1296,6 +1461,24 @@ impl App {
             let track = Rect::from_min_max(egui::pos2(viewport.left(), bottom), egui::pos2(viewport.right(), body.bottom()));
             if let Some(to) = widgets::scroll_bar(ui, &p, grid.with("across"), track, offset.x, content.x, viewport.width(), true) {
                 self.explorer.scroll_to[0] = Some(to);
+                ui.ctx().request_repaint();
+            }
+        }
+        // New runs below the view: a ribbon at the foot says how many, and
+        // a click on it (or Ctrl+End) shows them.
+        let new = self.explorer.unseen.len();
+        if new > 0 && rows_rect.height() >= RIBBON {
+            let ribbon = Rect::from_min_max(egui::pos2(rows_rect.left(), rows_rect.bottom() - RIBBON), rows_rect.max);
+            let text = format!("{} below. Ctrl+End shows {}", format_count_with(new, "new run", "new runs"), if new == 1 { "it" } else { "them" });
+            let response = ui.interact(ribbon, grid.with("ribbon"), Sense::click());
+            let painter = ui.painter().with_clip_rect(rows_rect.intersect(ui.clip_rect()));
+            painter.rect_filled(ribbon, 0.0, if response.hovered() { p.raised } else { p.frame });
+            painter.hline(ribbon.x_range(), ribbon.top() + 0.5, egui::Stroke::new(1.0, p.rule));
+            painter.text(ribbon.center(), egui::Align2::CENTER_CENTER, &text, FontId::proportional(typeface::BASE), p.ink);
+            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &text));
+            if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                self.explorer.scroll_to[1] = Some(bottom_offset);
+                self.explorer.unseen.clear();
                 ui.ctx().request_repaint();
             }
         }
@@ -1343,20 +1526,19 @@ impl App {
         let corner = widgets::checkbox_width(ui, "Only differences") + 2.0 * size::CELL_PADDING;
         let names = settings.iter().map(|&c| widths.names[c] + HEAD_EXTRA).fold(corner, f32::max).ceil();
         // A run's column: its widest cell (the profile in the Airfoil row),
-        // its number in bold with its lamp, and 12 between columns.
+        // its number in bold with its lamp, and 12 between columns. The
+        // cells are measured once; which rows show only picks among them.
         let key = (ui.ctx().pixels_per_point().to_bits(), settings.clone(), profiles);
         let kept = table.lefts.borrow().as_ref().filter(|(k, _)| *k == key).map(|(_, l)| l.clone());
         let lefts = kept.unwrap_or_else(|| {
-            let measure = |s: &str, f: &FontId| crate::fonts::layout_width(ui, s, f);
+            let cells = self.cell_widths(ui, table);
+            let n = COLUMNS.len();
             let mut lefts = Vec::with_capacity(table.rows.len() + 1);
             let mut at = 0.0;
             lefts.push(at);
-            for (_, cells) in &table.rows {
-                let head = measure(&cells[RUN_COLUMN].1, &bold) + 2.0 * (size::LAMP + size::CONTROL_GAP);
-                let widest = settings
-                    .iter()
-                    .map(|&c| if c == AIRFOIL_COLUMN && profiles { measure(&cells[c].1, &font).max(size::PROFILE[0]) } else { measure(&cells[c].1, &font) })
-                    .fold(head, f32::max);
+            for widths in cells.chunks_exact(n) {
+                let head = widths[RUN_COLUMN] + 2.0 * (size::LAMP + size::CONTROL_GAP);
+                let widest = settings.iter().map(|&c| if c == AIRFOIL_COLUMN && profiles { widths[c].max(size::PROFILE[0]) } else { widths[c] }).fold(head, f32::max);
                 at += (widest + size::PIVOT_GAP).ceil();
                 lefts.push(at);
             }
@@ -1451,7 +1633,7 @@ impl App {
                         // The profile over the name.
                         let [pw, ph] = size::PROFILE;
                         let profile = Rect::from_min_size(egui::pos2(rect.center().x - pw / 2.0, rect.top() + size::CONTROL_GAP), egui::vec2(pw, ph));
-                        if let Some(airfoil) = file.and_then(|f| f.airfoil(table.airfoils[i])) {
+                        if let Some(airfoil) = file.and_then(|f| crate::profiles::airfoil_of(f, table.airfoils[i])) {
                             let outline = outlines.of(airfoil);
                             crate::profiles::paint(ui.painter(), profile, &outline, if shown == Some(i) { p.ink } else { p.pencil });
                         }
@@ -1559,15 +1741,19 @@ impl App {
     }
 
     /// A column's head (pivoted, a row's name): its name on up to two
-    /// lines (Base ink, over numbers at the right), the sort triangle after
-    /// it, a 1-point rule at its right, and the funnel in its box at its
-    /// right end, under the pointer and always while the column is
-    /// filtered. A click sorts by the column, on the funnel opens its
-    /// filter; a drag moves the column; the context menu has the rest.
+    /// lines (Base ink; over numbers at the right, where the numbers end),
+    /// the sort triangle after it (over numbers, before it), a 1-point rule
+    /// at its right, and the funnel in its box at its right end, under the
+    /// pointer and always while the column is filtered. Hover fills it
+    /// raised on the frame (a pivot's row name on the sheet: hover). A
+    /// click, Enter or Space sorts by the column; on the funnel, or Alt+Down,
+    /// opens its filter; a drag moves the column; the context menu has the
+    /// rest. With the keys, a ring inside it.
     fn head_cell(&mut self, ui: &mut Ui, p: &Palette, column: usize, vertical: bool, numeric: bool, lines: &[String]) {
         let col = &COLUMNS[column];
         let filtered = self.explorer.filters.excluded.contains_key(&column);
-        let (rect, response) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
+        let (rect, _) = ui.allocate_exact_size(ui.available_size(), Sense::hover());
+        let response = ui.interact(rect, head_id(column), Sense::click_and_drag());
         self.explorer.sections.push((column, rect));
         let pinned = [RUN_COLUMN, AIRFOIL_COLUMN].contains(&column);
         // A head dragged onto another takes its place (Run and Airfoil stay
@@ -1599,7 +1785,8 @@ impl App {
         if response.is_pointer_button_down_on() && !over {
             ui.painter().rect_filled(rect, 0.0, p.selected);
         } else if hovered {
-            ui.painter().rect_filled(rect, 0.0, p.hover);
+            // Heads stand on the frame; a pivot's row names on the sheet.
+            ui.painter().rect_filled(rect, 0.0, if vertical { p.hover } else { p.raised });
         }
         if over || open {
             ui.painter().rect_filled(button, egui::CornerRadius::same(size::CONTROL_RADIUS), p.selected);
@@ -1608,22 +1795,26 @@ impl App {
         let font = FontId::proportional(typeface::BASE);
         let line = typeface::BASE_LINE;
         let sorted = (self.explorer.sort.0 == column).then_some(self.explorer.sort.1);
-        let text_right = button.left() - size::CONTROL_GAP - size::SORT_TRIANGLE - size::CONTROL_GAP;
+        // Over numbers the text ends where they do.
+        let text_right = rect.right() - NUMBER_RIGHT;
         // Two lines stand in the middle of the head; one stands where the
         // second would, so the heads of a row share their last line.
         let n = lines.len() as f32;
         let top = if vertical { rect.center().y - line * n / 2.0 } else { rect.center().y + line * (1.0 - n) };
         let last = top + line * (n - 0.5);
         let mut widest: f32 = 0.0;
+        let mut last_left = rect.left();
         for (k, text) in lines.iter().enumerate() {
             let y = top + line * (k as f32 + 0.5);
             let galley = ui.painter().layout_no_wrap(text.clone(), font.clone(), p.ink);
             widest = widest.max(galley.size().x);
             let x = if numeric { text_right - galley.size().x } else { rect.left() + size::CELL_PADDING };
+            last_left = x;
             ui.painter().galley(egui::pos2(x, y - galley.size().y / 2.0), galley, p.ink);
         }
         if let Some(ascending) = sorted {
-            let x = if numeric { text_right + size::CONTROL_GAP } else { rect.left() + size::CELL_PADDING + widest + size::CONTROL_GAP };
+            // On the last line: after the name, or over numbers before it.
+            let x = if numeric { last_left - size::CONTROL_GAP - size::SORT_TRIANGLE } else { rect.left() + size::CELL_PADDING + widest + size::CONTROL_GAP };
             let glyph = if ascending { Glyph::SortUp } else { Glyph::SortDown };
             glyph.paint(ui.painter(), egui::pos2(x + size::SORT_TRIANGLE / 2.0, last), size::GLYPH, p.ink);
         }
@@ -1634,6 +1825,13 @@ impl App {
         if !vertical {
             let divider = egui::Rangef::new(rect.center().y - size::HEAD_DIVIDER / 2.0, rect.center().y + size::HEAD_DIVIDER / 2.0);
             ui.painter().vline(rect.right() - 0.5, divider, egui::Stroke::new(1.0, p.rule));
+        }
+        if response.has_focus() {
+            ui.painter().add(widgets::focus_ring(p, rect.shrink(3.0)));
+            if ui.input_mut(|i| i.consume_key(egui::Modifiers::ALT, Key::ArrowDown)) {
+                let anchor = if vertical { Rect::from_min_size(rect.right_top(), egui::Vec2::ZERO) } else { rect };
+                self.open_column_popup(column, anchor);
+            }
         }
         let response = if col.tooltip.is_empty() { response } else { response.on_hover_text(col.tooltip) };
         if response.clicked() {
@@ -1723,11 +1921,12 @@ impl App {
         let mut seen: BTreeMap<String, Value> = BTreeMap::new();
         let names = self.projects.airfoil_names();
         let filters = &self.explorer.filters;
+        let others = filters.matcher(Some(column));
         let excluded = filters.excluded.get(&column);
         let runs = self.projects.runs().iter().map(|r: &std::sync::Arc<Run>| (crate::runs::row(r, names.get(&r.airfoil).copied().unwrap_or("")), r.airfoil));
         let searches = self.projects.searches().iter().filter_map(|s| self.search_cells(s).map(|c| (c, s.airfoil)));
         for (cells, airfoil) in runs.chain(searches) {
-            let passes = filters.matches_except(&cells, Some(column));
+            let passes = others.matches(&cells);
             let (cell, text) = &cells[column];
             if passes || excluded.is_some_and(|e| e.contains(text)) {
                 let value = seen.entry(text.clone()).or_insert_with(|| Value { cell: cell.clone(), text: text.clone(), count: 0, airfoil: Some(airfoil) });
@@ -1745,19 +1944,20 @@ impl App {
         self.explorer.popup = Some(ColumnPopup { column, excluded, condition: String::new(), anchor, focused: false, values: None });
     }
 
-    /// Applies the popup's exclusions to the column filter.
+    /// Applies the popup's exclusions to the column filter. A filter a
+    /// condition set stays while the condition rules nothing out yet: it
+    /// applies to the runs to come.
     fn apply_popup(&mut self) {
         let Some(popup) = &self.explorer.popup else { return };
         let filters = &mut self.explorer.filters;
-        let before = filters.excluded.get(&popup.column).cloned().unwrap_or_default();
-        if before == popup.excluded {
+        let wanted = (!popup.excluded.is_empty() || filters.said.contains_key(&popup.column)).then(|| popup.excluded.clone());
+        if filters.excluded.get(&popup.column) == wanted.as_ref() {
             return;
         }
-        if popup.excluded.is_empty() {
-            filters.excluded.remove(&popup.column);
-        } else {
-            filters.excluded.insert(popup.column, popup.excluded.clone());
-        }
+        match wanted {
+            Some(excluded) => filters.excluded.insert(popup.column, excluded),
+            None => filters.excluded.remove(&popup.column),
+        };
         self.filters_changed();
     }
 
@@ -1779,16 +1979,24 @@ impl App {
         let filters = self.explorer.filters.clone();
         let stamp = self.projects.stamp;
         let kept = popup.values.as_ref().filter(|(s, f, _)| *s == stamp && *f == filters).map(|(_, _, v)| v.clone());
+        let fresh = kept.is_none();
         let values = kept.unwrap_or_else(|| Rc::new(self.column_values(column)));
+        let condition = self.explorer.filters.said.get(&column).map(|c| parse_filter(c));
         if let Some(popup) = self.explorer.popup.as_mut() {
             popup.values = Some((stamp, filters, values.clone()));
+            // A filter a condition set shows the values it rules out now
+            // unchecked, those of runs added since it was set too.
+            if let Some(terms) = condition.filter(|_| fresh) {
+                let out = values.iter().filter(|v| !terms.iter().all(|t| term_matches(t, &v.cell, &v.text)));
+                popup.excluded.extend(out.map(|v| v.text.clone()));
+            }
         }
         let profiles = self.explorer.profiles && column == AIRFOIL_COLUMN;
         let outlines: Vec<Option<crate::profiles::Outline>> = values
             .iter()
             .map(|v| {
                 let airfoil = v.airfoil.filter(|_| profiles)?;
-                let a = self.projects.file.as_ref()?.airfoil(airfoil)?;
+                let a = crate::profiles::airfoil_of(self.projects.file.as_ref()?, airfoil)?;
                 Some(self.explorer.outlines.of(a))
             })
             .collect();
@@ -1834,9 +2042,14 @@ impl App {
                 let tip = "Unchecks the values it does not match. Enter keeps the result,\nShift+Enter checks the values it matches instead.\nEvery word must match.\nText matches a part of a cell, for example varpro or tolerance.\nA number with a comparison compares the value:\n>1e-5, <=12, =5 or !=3. =free matches the whole cell.";
                 let (edit, cleared) = widgets::clearable_field(ui, &p, "popup_condition", &mut popup.condition, inner, "Condition");
                 let edit = edit.on_hover_text(tip);
+                // Focused on opening: asked again until it has the keys (the
+                // popup's first frame only sizes it, and drops a request).
                 if !popup.focused {
-                    edit.request_focus();
-                    popup.focused = true;
+                    if edit.has_focus() {
+                        popup.focused = true;
+                    } else {
+                        edit.request_focus();
+                    }
                 }
                 ui.add_space(-size::CONTROL_GAP + 1.0);
                 ui.label(RichText::new("for example >1e-5, <=12, =5 or !=3").size(typeface::MICRO).color(p.pencil));
@@ -1948,18 +2161,21 @@ impl App {
                 });
             });
         });
+        let mut said_changed = false;
         if let Some(said) = said {
+            let before = self.explorer.filters.said.get(&column).cloned();
             match said {
                 Some(condition) => self.explorer.filters.said.insert(column, condition),
                 None => self.explorer.filters.said.remove(&column),
             };
+            said_changed = self.explorer.filters.said.get(&column) != before.as_ref();
         }
         if let Some(ascending) = sort {
             self.explorer.sort = (column, ascending);
             close = true;
         }
         self.apply_popup();
-        if sort.is_some() {
+        if sort.is_some() || said_changed {
             self.filters_changed();
         }
         let rect = area.response.rect;

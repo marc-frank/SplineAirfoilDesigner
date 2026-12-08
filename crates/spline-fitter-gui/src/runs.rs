@@ -581,22 +581,28 @@ pub fn split_comparisons(text: &str) -> (Vec<Term>, String) {
     (numeric.iter().map(|w| term_of(w)).collect(), rest.join(" "))
 }
 
-/// A comparison as the filter's grammar writes it: ">1e-05".
+/// A comparison as the filter's grammar writes it: ">1e-05". Its number
+/// has as few digits as say it exactly (three at least), so the text,
+/// read again, compares with the same number.
 pub fn comparison_text(term: &Term) -> String {
     match term {
         Term::Numeric { op, value } => {
             let token = OPERATORS.iter().find(|(_, o)| o == op).map_or("", |(t, _)| *t);
-            format!("{token}{}", number(*value, ".3g"))
+            let exact = (3..=17).find(|digits| spline_fitter::formatting::format_spec(*value, &format!(".{digits}g")).parse::<f64>().ok() == Some(*value));
+            format!("{token}{}", number(*value, &format!(".{}g", exact.unwrap_or(17))))
         }
         Term::Whole { equal, text } => format!("{}{text}", if *equal { "=" } else { "!=" }),
         Term::Substring(text) => text.clone(),
     }
 }
 
-/// A comparison as its token reads it: "> 1e-05".
+/// A comparison as its token reads it: "> 1e-05"; a word as it is.
 pub fn comparison_words(term: &Term) -> String {
     let text = comparison_text(term);
     let at = text.find(|c: char| !"<>=!".contains(c)).unwrap_or(text.len());
+    if at == 0 {
+        return text;
+    }
     format!("{} {}", &text[..at], &text[at..])
 }
 
@@ -623,11 +629,49 @@ pub struct Filters {
     /// Bare comparisons taken out of the text into tokens of their own
     /// ("RMS deviation > 1e-05"): they compare the RMS deviation.
     pub comparisons: Vec<Term>,
+    /// Per filtered column, the values it leaves out. Where a condition set
+    /// the filter (`said`) they are those the condition ruled out when it
+    /// was set, for the column's popup to show unchecked: the condition is
+    /// the filter.
     pub excluded: BTreeMap<usize, BTreeSet<String>>,
     /// The condition that set a column's filter, while the filter is what
-    /// it set: its token says it ("Max deviation > 2e-06").
+    /// it set: the filter is the condition, applied to every row (those
+    /// added later too), and its token says it ("Max deviation > 2e-06").
     pub said: BTreeMap<usize, String>,
     pub invert: bool,
+}
+
+/// The filters made ready to match many rows: their texts parsed once.
+pub struct Matcher<'a> {
+    filters: &'a Filters,
+    terms: Vec<Term>,
+    /// The column filters that apply: by condition, or by values left out.
+    columns: Vec<(usize, Result<Vec<Term>, &'a BTreeSet<String>>)>,
+    set: bool,
+}
+
+impl Matcher<'_> {
+    /// Whether a row matches the global terms and every column filter that
+    /// applies.
+    pub fn matches(&self, cells: &[(Cell, String)]) -> bool {
+        let global = self.terms.iter().chain(&self.filters.comparisons).all(|term| match term {
+            Term::Numeric { .. } => term_matches(term, &cells[RMS_DEVIATION_COLUMN].0, &cells[RMS_DEVIATION_COLUMN].1),
+            // `!=text`: no cell equals the text, the exact opposite of `=text`.
+            Term::Whole { equal: false, .. } => cells.iter().all(|(c, t)| term_matches(term, c, t)),
+            _ => cells.iter().any(|(c, t)| term_matches(term, c, t)),
+        });
+        global
+            && self.columns.iter().all(|(c, filter)| match filter {
+                Ok(terms) => terms.iter().all(|t| term_matches(t, &cells[*c].0, &cells[*c].1)),
+                Err(excluded) => !excluded.contains(&cells[*c].1),
+            })
+    }
+
+    /// Whether a row is shown: it matches, or with the filter inverted it
+    /// does not.
+    pub fn shows(&self, cells: &[(Cell, String)]) -> bool {
+        !self.set || self.matches(cells) != self.filters.invert
+    }
 }
 
 impl Filters {
@@ -640,25 +684,29 @@ impl Filters {
         *self = Filters::default();
     }
 
+    /// The filters ready to match rows, leaving out the filter of column
+    /// `skip`.
+    pub fn matcher(&self, skip: Option<usize>) -> Matcher<'_> {
+        let columns = self
+            .excluded
+            .iter()
+            .filter(|(c, _)| Some(**c) != skip)
+            .map(|(c, excluded)| (*c, self.said.get(c).map(|condition| parse_filter(condition)).ok_or(excluded)))
+            .collect();
+        Matcher { filters: self, terms: parse_filter(&self.text), columns, set: self.is_set() }
+    }
+
     /// Whether a row matches the global terms and every column filter,
     /// leaving out the filter of column `skip`.
+    #[cfg(test)]
     pub fn matches_except(&self, cells: &[(Cell, String)], skip: Option<usize>) -> bool {
-        let terms = parse_filter(&self.text);
-        let global = terms.iter().chain(&self.comparisons).all(|term| match term {
-            Term::Numeric { .. } => term_matches(term, &cells[RMS_DEVIATION_COLUMN].0, &cells[RMS_DEVIATION_COLUMN].1),
-            // `!=text`: no cell equals the text, the exact opposite of `=text`.
-            Term::Whole { equal: false, .. } => cells.iter().all(|(c, t)| term_matches(term, c, t)),
-            _ => cells.iter().any(|(c, t)| term_matches(term, c, t)),
-        });
-        global && self.excluded.iter().filter(|(c, _)| Some(**c) != skip).all(|(c, ex)| !ex.contains(&cells[*c].1))
+        self.matcher(skip).matches(cells)
     }
 
     /// Whether a row is shown.
+    #[cfg(test)]
     pub fn shows(&self, cells: &[(Cell, String)]) -> bool {
-        if !self.is_set() {
-            return true;
-        }
-        self.matches_except(cells, None) != self.invert
+        self.matcher(None).shows(cells)
     }
 }
 
@@ -772,6 +820,43 @@ mod tests {
         assert!(f.is_set() && !f.shows(&rows));
         f.invert = true;
         assert!(f.shows(&rows));
+    }
+
+    /// A token's comparison reads back as the number it compares with, not
+    /// a rounding of it; a word reads with no space before it.
+    #[test]
+    fn a_comparison_reads_back_exactly() {
+        for value in [1e-5, 1.2345e-5, 0.1 + 0.2, 3.0, 2.5e-12] {
+            let term = Term::Numeric { op: Op::Gt, value };
+            assert_eq!(parse_filter(&comparison_text(&term)), vec![term.clone()], "{value}");
+        }
+        assert_eq!(comparison_text(&Term::Numeric { op: Op::Gt, value: 1e-5 }), ">1e-05");
+        assert_eq!(comparison_words(&Term::Numeric { op: Op::Gt, value: 1.2345e-5 }), "> 1.2345e-05");
+        assert_eq!(comparison_words(&Term::Substring("varpro".into())), "varpro");
+        assert_eq!(comparison_words(&Term::Whole { equal: false, text: "free".into() }), "!= free");
+    }
+
+    /// A column filter a condition set is that condition: a row it rules
+    /// out stays out though its value was not among those left out when it
+    /// was set (a run added later, or one another filter hid then).
+    #[test]
+    fn a_condition_filters_every_row() {
+        let column = column_named("Max deviation").unwrap();
+        let row = |deviation: f64| {
+            let mut cells = vec![(Cell::Text(String::new()), String::new()); COLUMNS.len()];
+            cells[column] = (Cell::Float(deviation), format!("{deviation:e}"));
+            cells
+        };
+        let mut f = Filters::default();
+        f.excluded.insert(column, [format!("{:e}", 3e-5)].into());
+        f.said.insert(column, "<1e-5".into());
+        assert!(f.shows(&row(4e-6)));
+        assert!(!f.shows(&row(3e-5)));
+        assert!(!f.shows(&row(7e-5)), "a value not left out when it was set");
+        assert!(f.matches_except(&row(7e-5), Some(column)), "the column's own filter left out");
+        // Values left out by hand: only those.
+        f.said.clear();
+        assert!(f.shows(&row(7e-5)) && !f.shows(&row(3e-5)));
     }
 
     #[test]

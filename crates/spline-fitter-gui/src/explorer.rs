@@ -368,6 +368,12 @@ pub struct ExplorerState {
     pub expanded: BTreeSet<u32>,
     /// The log's rows, as last made.
     pub(crate) table: Option<std::rc::Rc<crate::log::Table>>,
+    /// New runs appended below the rows in view, not seen yet: the ribbon
+    /// at the rows' foot counts them.
+    pub(crate) unseen: BTreeSet<Row>,
+    /// The width of each run's cells as drawn, by row, measured once
+    /// (`log::CellMeasures`).
+    pub(crate) measured: crate::log::CellMeasures,
 }
 
 impl Default for ExplorerState {
@@ -406,6 +412,8 @@ impl Default for ExplorerState {
             reveal: false,
             expanded: BTreeSet::new(),
             table: None,
+            unseen: BTreeSet::new(),
+            measured: Default::default(),
         }
     }
 }
@@ -618,8 +626,8 @@ impl App {
     fn filtered_runs(&self) -> Vec<(u32, Vec<(Cell, String)>)> {
         let names = self.projects.airfoil_names();
         let row = |r: &Run| row(r, names.get(&r.airfoil).copied().unwrap_or(""));
-        let mut rows: Vec<_> =
-            self.projects.runs().iter().map(|r| (r.number, row(r))).filter(|(_, c)| self.explorer.filters.shows(c)).collect();
+        let filters = self.explorer.filters.matcher(None);
+        let mut rows: Vec<_> = self.projects.runs().iter().map(|r| (r.number, row(r))).filter(|(_, c)| filters.shows(c)).collect();
         self.sort_rows(&mut rows);
         rows
     }
@@ -753,7 +761,7 @@ impl App {
 
     pub(crate) fn load_settings(&mut self, row: Row) {
         if self.fitting() {
-            return self.set_status("Cancel the running fit to load a run");
+            return self.set_status("Cancel the fit (Esc) to load a run's settings");
         }
         // A search's row: the tolerance settings it ran with.
         if let Some(search) = row.search().and_then(|s| self.projects.search(s)).cloned() {
@@ -1031,7 +1039,7 @@ impl App {
         c.outlines = xy
             .iter()
             .map(|(number, _)| {
-                let airfoil = file?.airfoil(projects.run(*number)?.airfoil).filter(|_| profiles)?;
+                let airfoil = crate::profiles::airfoil_of(file?, projects.run(*number)?.airfoil).filter(|_| profiles)?;
                 Some(outlines.of(airfoil))
             })
             .collect();

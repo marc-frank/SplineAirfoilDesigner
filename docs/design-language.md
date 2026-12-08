@@ -544,7 +544,10 @@ never from content. The least window is 880 x 420 (`MIN_WINDOW`).
 The design's section 7.4. What the rows are made from (the filter, the
 sort, the counts, the lamps, the columns' widths and the ruler's ticks)
 is worked out when they change (`App::table`, kept as `log::Table`), not
-on every frame: a library has 12,407 runs.
+on every frame: a library has 12,407 runs. Each run's cells are measured
+once (`log::CellMeasures`), so a filter typed, a sort, Only differences
+or a hidden column measures nothing again; the ruler's ticks are worked
+out when the rows, the selection or the track's height change.
 
 - **Top row** (30, frame): the project's name in Base Bold ("*" while
   unsaved; "No project"); the tokens, then the filter field, then the
@@ -552,39 +555,58 @@ on every frame: a library has 12,407 runs.
   "Invert": raised while on, and a "Not" token leads the row); the count
   in pencil, "37 of 12,407 runs" (the "of" part while a filter is set),
   ", 12 missed" in alert (top-level rows with the missed lamp), ", 3
-  selected" from two; [Rows | Pivot | Chart], kept; and the flat icons
-  Load settings, Delete and Copy at the top right, Copy last. The filter
+  selected" from two; [Rows | Pivot | Chart], kept, each segment its
+  label with 8 each side (`widgets::segmented_by_labels`); the flat icons
+  Load settings, Delete and Copy; and, 8 apart at the right end, the
+  chevron that hides the log ("Hide the project explorer
+  (Ctrl+Shift+E)", kept from before: the design's section 13 does not
+  take it away). Tooltips say what the icon does with its key, the detail
+  on a second line ("Delete the selected runs (Delete)", then "Edit >
+  Restore deleted runs brings them back."). The filter
   keeps `LOG_FILTER_MIN` (240): as the row narrows the name goes first,
   then the view becomes a dropdown, then the count drops its parts and
   goes, and only then do the first tokens fold into one "3 more" token
-  (listing them on hover). There is no hide chevron in the log: View >
-  Project explorer, Ctrl+Shift+E and the status line's chevron.
+  (listing them on hover). View > Project explorer, Ctrl+Shift+E and the
+  status line's chevron hide and show it too.
 - **Tokens** (`widgets::token`): 26 tall on `raised`, their text and an ×
   (named "Remove ..."). Not first, then each column filter in the
   columns' order, then each bare comparison: a comparison in the field
   compares the RMS deviation, and Enter makes it a token that says so
-  ("RMS deviation > 1e-05"). A column token says the condition that set
-  it ("Max deviation > 2e-06") while the filter is what it set, else the
-  values it keeps (two at most, "Optimizer: VarPro LM") or leaves out
+  ("RMS deviation > 1e-05", its number with as many digits as say it
+  exactly). A column token says the condition that set it ("Max
+  deviation > 2e-06") while the filter is what it set: then the filter
+  is the condition (`Filters::said`), applied to every run, those another
+  filter hid when it was set and those added since. Else the token says
+  the values it keeps (two at most, "Optimizer: VarPro LM") or leaves out
   ("Knots: not Free"), else "Degree: 3 of 5 values". A click opens the
-  column's popup (a comparison token goes back into the field).
+  column's popup (a comparison token goes back into the field); with the
+  keys, Backspace or Delete removes it.
 - **Keys.** The log holds the keys by default (`log::table_focus`, not
-  typing): after a click in it, at the start, and after the filter's Enter
-  or Esc; a click elsewhere leaves them there (a word selected in the
-  report is what Ctrl+C copies). R, P and C choose the view; Ctrl+F or /
-  reach the filter, where Enter keeps it and returns, Esc empties the
-  field and then returns, and Backspace at its start takes the last token
-  back. Arrows, Page Up and Down, Ctrl+Home and Ctrl+End, Shift and Ctrl,
-  Ctrl+Space, Right and Left on searches, Delete and Ctrl+C as before;
-  Enter loads the one selected run's settings; Ctrl+A selects every row.
+  typing): after a click in it, at the start, after the filter's Enter
+  or Esc, and after Esc anywhere a field gives them up; a click elsewhere
+  leaves them there (a word selected in the report is what Ctrl+C copies)
+  until Esc. R, P and C choose the view; Ctrl+F or / reach the filter
+  (in the browser too: `web/fs.js` keeps Ctrl+F from its Find bar), where
+  Enter keeps it and returns (the Enter is the field's alone), Esc
+  empties the field and then returns, and Backspace at its start takes
+  the last token back. Arrows, Page Up and Down, Ctrl+Home and Ctrl+End,
+  Shift and Ctrl, Ctrl+Space, Right and Left on searches, Delete and
+  Ctrl+C as before; Enter loads the shown run's settings (a closed
+  search's row for its fit; without a shown run, the one selected);
+  Ctrl+A selects every row.
 - **Heads** (34, frame): Base ink on up to two lines broken where the head
-  is narrowest, left over text and right over numbers; two lines stand in
-  the middle, one where the second would. A 1-point rule 16 tall
+  is narrowest, left over text and right over numbers, ending where the
+  numbers end (`NUMBER_RIGHT`, 22 in from the column's edge: left of the
+  funnel's box, which never covers a head); two lines stand in the
+  middle, one where the second would. A 1-point rule 16 tall
   (`HEAD_DIVIDER`) between heads; the sorted column's 7-point triangle
-  after its name; the funnel (`Glyph::Filter`) in an 18 box at the right
-  under the pointer (the box `selected` under it), filled
-  (`Glyph::FilterFilled`) and always shown while the column is filtered.
-  Hover fills `hover`, pressed `selected`. A drag reorders (Run and Airfoil
+  after its name (over numbers, before it, on the last line); the funnel
+  (`Glyph::Filter`) in an 18 box at the right under the pointer (the box
+  `selected` under it), filled (`Glyph::FilterFilled`) and always shown
+  while the column is filtered. Hover fills `raised` (heads stand on the
+  frame; a pivot's row names on the sheet take `hover`), pressed
+  `selected`. With the keys a head has the focus ring inside it, Enter or
+  Space sorts and Alt+Down opens its popup. A drag reorders (Run and Airfoil
   stay pinned); the menu adds Hide this column (never Run), Columns (all
   25, checkable) and Reset column order. Order and hidden columns are kept
   by name ("explorer/columns", "explorer/hidden").
@@ -593,8 +615,9 @@ on every frame: a library has 12,407 runs.
   Date); a saved order wins, a column it lacks following the one before
   it in the first order. The gutter (12), Run and Airfoil are pinned. A
   column is as wide as its widest cell or its head with the triangle and
-  funnel's room. A cell that does not apply is a pencil en dash, "Not
-  used by this run" on hover.
+  funnel's room; numbers stand right, 22 in, under the end of their head.
+  A cell that does not apply is a pencil en dash, "Not used by this run"
+  on hover.
 - **Rows** (22): banded in threes (`band` under rows 4 to 6, 10 to 12,
   ...), no rules; selected wins over hover, which wins over the band. The
   gutter has the shown run's 2-point ink bar at its left edge
@@ -606,7 +629,11 @@ on every frame: a library has 12,407 runs.
   whose fit is shown stands for it. While the log has the keys the focus
   row has a 1-point ink outline inside it. Search rows read "Search 3"
   after a 12 chevron (`ROW_CHEVRON`); their runs stand 12 in
-  (`SEARCH_INDENT`).
+  (`SEARCH_INDENT`). Runs appended below the rows in view (a batch's)
+  are counted in a 26-tall ribbon at the rows' foot, on the frame under a
+  rule, "248 new runs below. Ctrl+End shows them"; the view keeps its
+  place (as before), a run scrolled into view leaves the count, and a
+  click on the ribbon or Ctrl+End shows them.
 - **Profiles** (`profiles.rs`): each airfoil's outline in a 64 x 18 box
   before its name, at one scale (64 points to the chord, 1.5 times as tall
   as true), cut at the box, 1-point pencil (ink in the shown row);
@@ -618,7 +645,11 @@ on every frame: a library has 12,407 runs.
   rows' vertical scroll bar: a 2-tall alert tick a row that needs
   attention, pencil ticks across the right half for the selected rows, a
   3-tall ink tick for the shown run, the thumb in `ruler_thumb` over them.
-  A click on a tick brings its row to the middle; elsewhere it pages.
+  The ticks are worked out into whole points of the track, those of a
+  kind that touch merged into one (`widgets::ruler_marks`), so a cluster
+  reads as a band and a ruler draws a few hundred at most. A click on a
+  tick brings its row (of a merged tick, the row at the click) to the
+  middle; elsewhere it pages.
 - **Pivot**: a run a column (its widest cell, 12 apart), a row a column
   of the log, the rows' names as heads. Rows that agree in every run
   shown are pencil, rows that differ ink; Only differences, in the
@@ -629,15 +660,18 @@ on every frame: a library has 12,407 runs.
   Identity, and Sorted for x). Up to 500 runs, 6-point ink dots with a
   1.5 sheet halo; past that, 3-point `dense_dot` dots. Exceptions (the
   alert lamps) in alert on top; selected runs a 9-point pencil ring, the
-  shown run an 11-point ink ring. Lines (1.5 pencil) join only the runs
-  that differ in the setting along x alone (a sweep's series) or the fits
-  of one search; along a result nothing is joined, and Sorted is one line
-  (a distribution). Empty: "Each run is a point here. Fit the airfoil to
-  plot the first."
+  shown run an 11-point ink ring (the run shown now, however it came to
+  be), the point under the pointer a 9-point ink ring with its tooltip.
+  Lines (1.5 pencil) join only the runs that differ in the setting along
+  x alone (a sweep's series) or the fits of one search; along a result
+  nothing is joined, and Sorted is one line (a distribution). Empty:
+  "Each run is a point here. Fit the airfoil to plot the first."; without
+  a project, the no-project sentence of the other views.
 - **The column popup**: 300 wide, level 1, under its head. The column's
   name in Base Bold with Sort ascending, Sort descending and, at the top
   right, Clear filter (`Glyph::ClearFilter`, dimmed while unfiltered);
-  Condition, focused, with "for example >1e-5, <=12, =5 or !=3" in Micro
+  Condition, with the keys as it opens (asked again after the popup's
+  sizing frame), with "for example >1e-5, <=12, =5 or !=3" in Micro
   pencil under it; Keep matching (Enter) and Add matching (Shift+Enter);
   "All values" (tristate) with its count; then the values in rows of 22,
   ten before it scrolls, each with how many rows hold it, "Not used"
@@ -649,7 +683,8 @@ on every frame: a library has 12,407 runs.
   where the filters hide every run "No run matches these filters." and
   Clear all filters.
 - **While fitting** the log stays usable, but picking a run says "Cancel
-  the fit (Esc) to show another run" rather than showing it.
+  the fit (Esc) to show another run" rather than showing it, and loading
+  one's settings "Cancel the fit (Esc) to load a run's settings".
 
 ### The line grammar (`theme::Line`)
 
@@ -729,9 +764,9 @@ that takes the `Palette`; none sets colours of its own.
 | Primary button | `widgets::primary_button`: ink fill (ink hover, ink pressed), its label Base Bold in the sheet colour 12 in from the left, its shortcut ("Ctrl+Enter") at the right in `key_hint`; the focus ring; not available, raised with the label in `disabled` and the reason in its tooltip (Fit spline without an airfoil). **One per view**: Fit spline. Busy, `widgets::busy_button` takes its place: Cancel in Base Bold on a raised track, the progress at its right in pencil, an ink fill for the share of a sweep or batch done (the label drawn twice, sheet over the ink), "Cancelling..." dimmed once cancelled |
 | Secondary button | `widgets::push_button`: no fill, a rule border, raised under the pointer |
 | Icon toggle | `widgets::named_icon_toggle`: a flat icon button, raised while on, named by its action ("Invert") |
-| Token | `widgets::token`: 26 tall on `raised`, its text and an × part (named "Remove ..."); the log's filters |
+| Token | `widgets::token`: 26 tall on `raised`, its text and an × part (named "Remove ..."); with the keys, the focus ring, and Backspace or Delete removes it; the log's filters |
 | Searchable dropdown | `widgets::searchable_combo`: a dropdown whose list has a search field at its top and its items under Base Bold group captions, a check at the current one |
-| Overview ruler | `widgets::overview_ruler`: a 12-wide scroll bar that maps its rows with ticks (the log, section "The log") |
+| Overview ruler | `widgets::overview_ruler`: a 12-wide scroll bar that maps its rows with ticks, worked out once by `widgets::ruler_marks` (the log, section "The log") |
 | Segmented choice (2 to 4 options) | `widgets::segmented`: equal cells in an edge outline, the chosen one ink with a sheet label. Locked or not available: a rule outline, labels in `disabled`, the chosen cell in `edge` with a sheet label, at full strength |
 | Field | `widgets::number_field`, `int_field`, `scientific_field`, `text_field`: field fill, rule sides, an edge bottom, step chevrons only under the pointer or with focus |
 | Dropdown | `widgets::named_combo`: drawn as a field with a chevron, named by its label |

@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use eframe::egui::{self, Pos2, Rect, Shape, Stroke};
-use spline_fitter::project::ProjectAirfoil;
+use spline_fitter::project::{AirfoilKey, ProjectAirfoil, ProjectFile};
 use spline_fitter::Vec2;
 
 use crate::theme::{size, Line};
@@ -31,31 +31,36 @@ pub type Outline = Arc<[Pos2]>;
 /// The kept outlines, by the airfoil they were drawn from.
 #[derive(Default)]
 pub struct Profiles {
-    kept: HashMap<(u32, usize, usize), (u64, Outline)>,
+    /// By the airfoil's key and where it is, with the airfoil itself: kept,
+    /// it cannot be freed and its place taken by another's.
+    kept: HashMap<(u32, usize), (u64, Arc<ProjectAirfoil>, Outline)>,
     clock: u64,
 }
 
+/// The airfoil of a key in a project, as it holds it.
+pub fn airfoil_of(file: &ProjectFile, key: AirfoilKey) -> Option<&Arc<ProjectAirfoil>> {
+    file.airfoils.binary_search_by_key(&key, |a| a.key).ok().map(|i| &file.airfoils[i])
+}
+
 impl Profiles {
-    /// The outline of `airfoil`, drawn once and kept.
-    pub fn of(&mut self, airfoil: &ProjectAirfoil) -> Outline {
-        let coordinates = &airfoil.outline.coordinates;
-        // The airfoil's key, where it is, and its size: an airfoil of another
-        // project (or put back by undo) is drawn anew.
-        let key = (airfoil.key.0, std::ptr::from_ref(airfoil) as usize, coordinates.len());
+    /// The outline of `airfoil`, drawn once and kept. An airfoil of another
+    /// project, or put back by undo, is another airfoil: drawn anew.
+    pub fn of(&mut self, airfoil: &Arc<ProjectAirfoil>) -> Outline {
+        let key = (airfoil.key.0, Arc::as_ptr(airfoil) as usize);
         self.clock += 1;
         let now = self.clock;
-        if let Some((used, outline)) = self.kept.get_mut(&key) {
+        if let Some((used, _, outline)) = self.kept.get_mut(&key).filter(|(_, kept, _)| Arc::ptr_eq(kept, airfoil)) {
             *used = now;
             return outline.clone();
         }
         if self.kept.len() >= KEPT {
-            let mut uses: Vec<u64> = self.kept.values().map(|(used, _)| *used).collect();
+            let mut uses: Vec<u64> = self.kept.values().map(|(used, _, _)| *used).collect();
             uses.sort_unstable();
             let cut = uses[uses.len() / 2];
-            self.kept.retain(|_, (used, _)| *used > cut);
+            self.kept.retain(|_, (used, _, _)| *used > cut);
         }
-        let outline: Outline = drawn(coordinates).into();
-        self.kept.insert(key, (now, outline.clone()));
+        let outline: Outline = drawn(&airfoil.outline.coordinates).into();
+        self.kept.insert(key, (now, airfoil.clone(), outline.clone()));
         outline
     }
 }
@@ -146,6 +151,28 @@ mod tests {
         let again = super::drawn(&turned);
         assert_eq!(again.len(), drawn.len());
         assert!(again.iter().zip(&drawn).all(|(a, b)| a.distance(*b) < 1e-3));
+    }
+
+    /// An airfoil of a project opened after another is drawn as itself,
+    /// though it has the key and the size of one drawn before and the
+    /// other project is gone (its memory free to be used again).
+    #[test]
+    fn another_projects_airfoil_is_drawn_anew() {
+        let airfoil = |code: &str| {
+            let points = spline_fitter::bspline_varpro::airfoil::Naca4::new(code, true).unwrap().points(61);
+            let mut file = ProjectFile::default();
+            file.add_airfoil(spline_fitter::geometry::Outline { coordinates: points, filename: String::new(), name: code.into(), precision: 6 });
+            file
+        };
+        let mut profiles = Profiles::default();
+        for _ in 0..50 {
+            let first = airfoil("2412");
+            let a = profiles.of(airfoil_of(&first, AirfoilKey(1)).unwrap());
+            drop(first);
+            let second = airfoil("0012");
+            let b = profiles.of(airfoil_of(&second, AirfoilKey(1)).unwrap());
+            assert_ne!(a, b, "naca0012 is not drawn as naca2412");
+        }
     }
 
     /// Nothing to draw: no points, or all of them in one place.

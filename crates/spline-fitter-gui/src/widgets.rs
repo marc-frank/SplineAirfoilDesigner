@@ -556,7 +556,7 @@ fn value_color(p: &Palette, state: State) -> egui::Color32 {
 }
 
 /// The focus ring: 2 points of ink, a point outside the control.
-fn focus_ring(p: &Palette, rect: egui::Rect) -> egui::Shape {
+pub(crate) fn focus_ring(p: &Palette, rect: egui::Rect) -> egui::Shape {
     let ring = rect.expand(1.0);
     let radius = CornerRadius::same(size::CONTROL_RADIUS + 1);
     egui::Shape::Rect(egui::epaint::RectShape::stroke(ring, radius, egui::Stroke::new(Line::Thick.width(), p.ink), egui::StrokeKind::Outside))
@@ -788,6 +788,30 @@ pub fn segmented<T: PartialEq + Copy>(ui: &mut Ui, p: &Palette, value: &mut T, i
     segmented_why(ui, p, value, items, width, "")
 }
 
+/// A segmented choice outside the settings column (the log's top row):
+/// each cell as wide as its label with 8 each side (Logbook section 8.3).
+pub fn segmented_by_labels<T: PartialEq + Copy>(ui: &mut Ui, p: &Palette, value: &mut T, items: &[(T, &str, &str)]) -> bool {
+    let cells = label_cells(ui, items.iter().map(|i| i.1));
+    unfaded(ui, |ui| segmented_cells(ui, p, value, items, &cells, ""))
+}
+
+/// The width of [`segmented_by_labels`] of these labels.
+pub fn segmented_by_labels_width(ui: &Ui, labels: &[&str]) -> f32 {
+    *label_cells(ui, labels.iter().copied()).last().unwrap_or(&0.0)
+}
+
+/// The left edges of cells as wide as their labels with 8 each side, and
+/// last where the last ends.
+fn label_cells<'a>(ui: &Ui, labels: impl Iterator<Item = &'a str>) -> Vec<f32> {
+    let font = FontId::proportional(typeface::BASE);
+    let mut edges = vec![0.0];
+    for label in labels {
+        let width = (crate::fonts::layout_width(ui, label, &font) + 2.0 * size::LABEL_GAP).ceil();
+        edges.push(edges.last().unwrap() + width);
+    }
+    edges
+}
+
 /// A segmented choice that says `why_not` over every cell while it is not
 /// available (else each cell's own tooltip).
 pub fn segmented_why<T: PartialEq + Copy>(ui: &mut Ui, p: &Palette, value: &mut T, items: &[(T, &str, &str)], width: f32, why_not: &str) -> bool {
@@ -817,9 +841,17 @@ fn choice_focus(ui: &mut Ui, p: &Palette, id: egui::Id, whole: egui::Rect) -> Op
 }
 
 fn segmented_body<T: PartialEq + Copy>(ui: &mut Ui, p: &Palette, value: &mut T, items: &[(T, &str, &str)], width: f32, why_not: &str) -> bool {
-    let mut changed = false;
     let n = items.len();
     let width = width.round();
+    let cells: Vec<f32> = (0..=n).map(|i| cell_edge(width, i, n)).collect();
+    segmented_cells(ui, p, value, items, &cells, why_not)
+}
+
+/// A segmented choice of cells from `cells[i]` to `cells[i + 1]`.
+fn segmented_cells<T: PartialEq + Copy>(ui: &mut Ui, p: &Palette, value: &mut T, items: &[(T, &str, &str)], cells: &[f32], why_not: &str) -> bool {
+    let mut changed = false;
+    let n = items.len();
+    let width = cells[n];
     let enabled = ui.is_enabled();
     let (whole, _) = ui.allocate_exact_size(Vec2::new(width, size::CONTROL_HEIGHT), Sense::hover());
     // Left and Right move the choice while the group has the focus.
@@ -843,7 +875,7 @@ fn segmented_body<T: PartialEq + Copy>(ui: &mut Ui, p: &Palette, value: &mut T, 
             ne: if i + 1 == items.len() { r } else { 0 },
             se: if i + 1 == items.len() { r } else { 0 },
         };
-        let rect = egui::Rect::from_x_y_ranges(whole.left() + cell_edge(width, i, n)..=whole.left() + cell_edge(width, i + 1, n), whole.y_range());
+        let rect = egui::Rect::from_x_y_ranges(whole.left() + cells[i]..=whole.left() + cells[i + 1], whole.y_range());
         let checked = *value == *item;
         let id = ui.make_persistent_id(("segment", text, i));
         // The group, not the cell, takes the focus: one Tab stop.
@@ -1637,6 +1669,11 @@ pub fn token(ui: &mut Ui, p: &Palette, text: &str, removable: bool, tooltip: &st
         let remove = remove.on_hover_text("Remove this filter");
         removed = remove.clicked();
     }
+    // With the focus, Backspace or Delete removes it (and does nothing
+    // else: not a run deleted).
+    if removable && response.has_focus() {
+        removed |= ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Backspace) | i.consume_key(egui::Modifiers::NONE, egui::Key::Delete));
+    }
     // The token is named by its text, for a screen reader.
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, text));
     let response = if tooltip.is_empty() { response } else { response.on_hover_text(tooltip) };
@@ -1682,11 +1719,62 @@ pub enum RulerTick {
     Shown,
 }
 
+/// A tick of the overview ruler as drawn: the rows `rows` of one kind in
+/// neighbouring points of the track, from `top` to `bottom` down it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RulerMark {
+    pub kind: RulerTick,
+    pub top: f32,
+    pub bottom: f32,
+    /// The first and last row it stands for.
+    pub rows: std::ops::RangeInclusive<usize>,
+}
+
+/// The ruler's ticks for `rows` rows on a track of `height` points: each
+/// kind's ticks in whole points of the track, those that touch merged into
+/// one, so a ruler draws at most a few hundred however many rows it maps
+/// (a cluster of misses reads as a band). Worked out when the rows, the
+/// selection or the track change, not on every frame.
+pub fn ruler_marks(rows: usize, height: f32, ticks: impl IntoIterator<Item = (usize, RulerTick)>) -> Vec<RulerMark> {
+    let height = height.max(1.0);
+    let y_of = |row: usize| (row as f32 + 0.5) / rows.max(1) as f32 * height;
+    let mut by_kind: [Vec<usize>; 3] = Default::default();
+    for (row, kind) in ticks {
+        by_kind[kind as usize].push(row);
+    }
+    let mut marks = Vec::new();
+    for (kind, mut rows) in [RulerTick::Attention, RulerTick::Selected, RulerTick::Shown].into_iter().zip(by_kind) {
+        let thick = match kind {
+            RulerTick::Attention => size::RULER_TICK,
+            RulerTick::Selected => 1.0,
+            RulerTick::Shown => size::RULER_SHOWN_TICK,
+        };
+        rows.sort_unstable();
+        let mut open: Option<RulerMark> = None;
+        for row in rows {
+            let y = y_of(row).floor() + 0.5;
+            let (top, bottom) = (y - thick / 2.0, y + thick / 2.0);
+            match open.as_mut() {
+                // Touching the last: one mark.
+                Some(mark) if top <= mark.bottom => {
+                    mark.bottom = mark.bottom.max(bottom);
+                    mark.rows = *mark.rows.start()..=row;
+                }
+                _ => marks.extend(open.replace(RulerMark { kind, top, bottom, rows: row..=row })),
+            }
+        }
+        marks.extend(open);
+    }
+    marks
+}
+
 /// The overview ruler (Logbook section 7.4): the scroll bar of `rows` rows
-/// of `row_height` that is also a map of them, a tick a row that needs
-/// attention, is selected or is shown, the thumb drawn over them. Dragging
-/// the thumb scrolls; a click on a tick brings its row to the middle of
-/// the view, elsewhere on the track it pages. The new offset.
+/// of `row_height` that is also a map of them, its `marks` ([`ruler_marks`],
+/// for the track's inner height) a row that needs attention, is selected
+/// or is shown, the thumb drawn over them. Dragging the thumb scrolls; a
+/// click on a tick brings its row (of a merged one, the row at the click)
+/// to the middle of the view, elsewhere on the track it pages. The new
+/// offset.
 #[allow(clippy::too_many_arguments)]
 pub fn overview_ruler(
     ui: &mut Ui,
@@ -1697,22 +1785,22 @@ pub fn overview_ruler(
     view: f32,
     rows: usize,
     row_height: f32,
-    ticks: &[(usize, RulerTick)],
+    marks: &[RulerMark],
 ) -> Option<f32> {
     let content = rows as f32 * row_height;
     let range = (content - view).max(0.0);
-    let inner = track.shrink(size::SCROLL_HANDLE_MARGIN);
-    let y_of = |row: usize| inner.top() + (row as f32 + 0.5) / rows.max(1) as f32 * inner.height();
+    let inner = ruler_inner(track);
     let painter = ui.painter().with_clip_rect(track);
-    for &(row, tick) in ticks {
-        let y = y_of(row);
-        let (rect, color) = match tick {
-            RulerTick::Attention => (egui::Rect::from_center_size(egui::pos2(inner.center().x, y), Vec2::new(inner.width(), size::RULER_TICK)), p.alert),
-            RulerTick::Selected => {
-                (egui::Rect::from_min_max(egui::pos2(inner.center().x, y - 0.5), egui::pos2(inner.right(), y + 0.5)), p.pencil)
-            }
-            RulerTick::Shown => (egui::Rect::from_center_size(egui::pos2(inner.center().x, y), Vec2::new(inner.width(), size::RULER_SHOWN_TICK)), p.ink),
-        };
+    let place = |mark: &RulerMark| {
+        let (top, bottom) = (inner.top() + mark.top, inner.top() + mark.bottom);
+        match mark.kind {
+            RulerTick::Attention => (egui::Rect::from_x_y_ranges(inner.x_range(), top..=bottom), p.alert),
+            RulerTick::Selected => (egui::Rect::from_x_y_ranges(inner.center().x..=inner.right(), top..=bottom), p.pencil),
+            RulerTick::Shown => (egui::Rect::from_x_y_ranges(inner.x_range(), top..=bottom), p.ink),
+        }
+    };
+    for mark in marks {
+        let (rect, color) = place(mark);
         painter.rect_filled(rect, 0.0, color);
     }
     if range <= 0.0 {
@@ -1731,15 +1819,23 @@ pub fn overview_ruler(
     }
     if track_response.clicked() {
         let at = track_response.interact_pointer_pos()?.y;
-        // On a tick: its row, in the middle of the view.
-        let near = ticks.iter().map(|(row, _)| (*row, (y_of(*row) - at).abs())).filter(|(_, d)| *d <= 3.0).min_by(|a, b| a.1.total_cmp(&b.1));
-        if let Some((row, _)) = near {
+        // On a tick: its row (the one at the click, of a merged tick), in
+        // the middle of the view.
+        let distance = |m: &RulerMark| (inner.top() + m.top - at).max(at - inner.top() - m.bottom).max(0.0);
+        let near = marks.iter().map(|m| (m, distance(m))).filter(|(_, d)| *d <= 3.0).min_by(|a, b| a.1.total_cmp(&b.1));
+        if let Some((mark, _)) = near {
+            let row = (((at - inner.top()) / room * rows as f32).floor().max(0.0) as usize).clamp(*mark.rows.start(), *mark.rows.end());
             return Some((row as f32 * row_height - (view - row_height) / 2.0).clamp(0.0, range));
         }
         let page = if at < handle.top() { -view } else { view };
         return Some((offset + page).clamp(0.0, range));
     }
     None
+}
+
+/// Where a ruler's ticks and thumb are, in its track.
+pub fn ruler_inner(track: egui::Rect) -> egui::Rect {
+    track.shrink(size::SCROLL_HANDLE_MARGIN)
 }
 
 /// A dropdown whose list is searchable and grouped (the runs chart's

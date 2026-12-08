@@ -2092,6 +2092,12 @@ impl ComparisonPlot {
                 .map(|&(i, _)| i)
         })?;
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        // Which dot the tooltip is of: a 9-point ink ring on it.
+        if let Some(&(_, at)) = screen.iter().find(|(i, _)| *i == near) {
+            let width = Line::Medium.width();
+            let ring = Stroke::new(width, p.ink);
+            ui.painter().with_clip_rect(response.rect).circle_stroke(at, size::MARKED_RING / 2.0 - width / 2.0, ring);
+        }
         let clicked = response.clicked();
         let outline = self.outlines.get(near).cloned().flatten();
         let label = &self.labels[near];

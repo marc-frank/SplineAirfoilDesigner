@@ -978,7 +978,7 @@ fn plot_headers_do_not_overlap_when_narrow() {
         let in_top = |h: &Harness<'static, App>, name: &str| rects_of(h, name).into_iter().find(|r| top.contains(r.center()));
         assert_eq!(h.query_all_by_label("No project").any(|n| top.contains(n.rect().center())), named, "{width}: the name");
         let views: &[&str] = if segmented { &["Rows", "Pivot", "Chart"] } else { &["Log view"] };
-        let mut parts: Vec<egui::Rect> = ["Invert", "Delete", "Load settings", "Copy"]
+        let mut parts: Vec<egui::Rect> = ["Invert", "Delete", "Load settings", "Copy", "Hide the project explorer"]
             .iter()
             .chain(views)
             .map(|name| in_top(&h, name).unwrap_or_else(|| panic!("{width}: {name}")))
@@ -1563,6 +1563,16 @@ fn values_are_copied_from_the_tables() {
     assert_eq!(lines.len(), 2, "the heads and the run");
     assert!(lines[0].starts_with("Run\tAirfoil\tMax deviation\tRMS deviation\t") && lines[1].starts_with("1\tnaca2412\t"), "{lines:?}");
     assert_eq!(lines[0].split('\t').count(), lines[1].split('\t').count());
+    // The run's results under their heads, as the table writes them.
+    {
+        let run = h.state().projects.run(1).unwrap().clone();
+        let cells = crate::runs::row(&run, "naca2412");
+        let fields: Vec<&str> = lines[1].split('\t').collect();
+        let column = |name: &str| crate::runs::column_named(name).unwrap();
+        assert_eq!(fields[2], cells[column("Max deviation")].1, "{lines:?}");
+        assert_eq!(fields[3], cells[column("RMS deviation")].1, "{lines:?}");
+        assert!(!fields[2].is_empty() && fields[2] != fields[3]);
+    }
     assert_eq!(h.state().status, "Copied 1 run");
     key(&mut h, egui::Key::ArrowDown, egui::Modifiers::SHIFT);
     let two = copied(&mut h);
@@ -4829,9 +4839,8 @@ fn the_rule_between_sheet_and_log_is_dragged() {
     let y = h.state().regions.rule.unwrap().center().y;
     double_click_at(&mut h, x, y);
     h.run_steps(3);
-    // Hidden (Ctrl+Shift+E; the log has no chevron of its own) and shown
-    // again.
-    h.state_mut().set_explorer_visible(false);
+    // Hidden and shown again.
+    h.get_by_label("Hide the project explorer").click();
     h.run_steps(2);
     assert!(h.state().regions.log.is_none() && h.state().regions.sheet.height() == h.state().regions.body.height());
     h.get_by_label("Show the project explorer").click();
@@ -6315,7 +6324,9 @@ fn the_log_has_its_keys_tokens_and_columns() {
         assert_eq!((h.state().explorer.pivot, h.state().explorer.chart), (pivot, chart), "{k:?}");
         assert_eq!(h.state().store.bool("explorer/pivot", false), pivot);
     }
-    // Ctrl+F, a comparison and a word, Enter: the comparison is a token.
+    // Ctrl+F, a comparison and a word, Enter: the comparison is a token,
+    // and the Enter is the field's (it loads no run's settings).
+    h.state_mut().settings.control_points.value.set(30);
     key(&mut h, egui::Key::F, egui::Modifiers::COMMAND);
     h.run_steps(2);
     assert!(!log_has_keys(&h), "the filter has them");
@@ -6328,6 +6339,7 @@ fn the_log_has_its_keys_tokens_and_columns() {
         assert_eq!((filters.text.as_str(), filters.comparisons.len()), ("varpro", 1));
     }
     assert!(log_has_keys(&h), "Enter returns to the log");
+    assert_eq!(h.state().settings.control_points.value.value, 30, "the settings stay: {}", h.state().status);
     assert!(h.query_by_label("RMS deviation > 1e-06").is_some());
     let table = h.state_mut().table();
     assert!(table.passed < table.total && h.query_by_label(&format!("{} of 25 runs", table.passed)).is_some());
@@ -6346,10 +6358,13 @@ fn the_log_has_its_keys_tokens_and_columns() {
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
     h.run_steps(2);
     assert!(log_has_keys(&h), "from an empty field Esc returns to the log");
-    // Ctrl+A: every row; Enter loads only one run's settings.
+    // Ctrl+A: every row; Enter loads the shown run's settings.
     key(&mut h, egui::Key::A, egui::Modifiers::COMMAND);
     h.run_steps(2);
     assert_eq!(h.state().projects.selected.len(), h.state_mut().table().order.len());
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    h.run_steps(3);
+    assert!(h.state().status.starts_with("Applied the settings of run 5 "), "{}", h.state().status);
     h.state_mut().select_run(Row::Run(2));
     h.run_steps(2);
     h.state_mut().settings.control_points.value.set(30);
@@ -6376,6 +6391,211 @@ fn the_log_has_its_keys_tokens_and_columns() {
     h.run_steps(3);
     assert!(h.state().explorer.only_differences && h.state().store.bool("explorer/only_differences", false));
     assert!(!h.state().explorer.sections.iter().any(|(c, _)| *c == degree), "every run has degree 5");
+}
+
+/// Copies of run 1 appended to the project as new runs (as a batch that
+/// finishes appends its runs).
+fn append_runs(h: &mut Harness<'static, App>, count: usize) {
+    let app = h.state_mut();
+    let file = app.projects.file.as_mut().unwrap();
+    let first = (*file.runs[0]).clone();
+    for _ in 0..count {
+        let mut run = first.clone();
+        run.number = file.next_run;
+        file.next_run += 1;
+        file.runs.push(std::sync::Arc::new(run));
+    }
+    app.projects.touch();
+    app.explorer.forget_points();
+    app.refresh_comparison();
+}
+
+/// A column's condition is its filter (Logbook section 7.4, the column
+/// popup): typed straight after the popup opens (the field has the keys),
+/// kept with Enter, it says itself in its token and rules out every run it
+/// does not match, those another filter hid when it was set and those
+/// added since.
+#[test]
+fn a_column_condition_is_the_filter() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = small_project(1500.0, 950.0);
+    h.state_mut().explorer.filters.text = "0012".into();
+    h.run_steps(3);
+    let column = crate::runs::column_named("Max deviation").unwrap();
+    let head = h.state().explorer.sections.iter().find(|(c, _)| *c == column).unwrap().1;
+    h.state_mut().open_column_popup(column, head);
+    h.run_steps(3);
+    h.input_mut().events.push(egui::Event::Text("<1e-12".into()));
+    h.run_steps(2);
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    h.run_steps(2);
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    h.run_steps(3);
+    assert!(h.state().explorer.popup.is_none());
+    assert_eq!(h.state().explorer.filters.said.get(&column).map(String::as_str), Some("<1e-12"));
+    assert!(h.query_by_label("Max deviation < 1e-12").is_some(), "the token says the condition");
+    // The naca2412 runs the text hid when it was set are ruled out too.
+    h.state_mut().explorer.filters.text.clear();
+    h.run_steps(3);
+    assert_eq!(h.state_mut().table().passed, 0);
+    assert!(h.query_by_label(crate::log::NO_MATCH_HINT).is_some());
+    // And so is a run added later.
+    append_runs(&mut h, 1);
+    h.run_steps(3);
+    assert_eq!(h.state_mut().table().passed, 0);
+}
+
+/// The keys go where Logbook sections 7.4 and 8.2 say: Esc returns them
+/// to the log from a settings field; a token with the keys goes with
+/// Backspace or Delete (and deletes no run); a head with the keys shows a
+/// ring, sorts with Enter and opens its popup with Alt+Down.
+#[test]
+fn the_log_takes_the_keys_back_and_gives_them_to_tokens_and_heads() {
+    use egui::accesskit::Role;
+    use egui_kittest::kittest::Queryable;
+    let mut h = small_project(1500.0, 950.0);
+    h.state_mut().select_run(Row::Run(5));
+    h.run_steps(3);
+    let log_has_keys = |h: &Harness<'static, App>| h.ctx.memory(|m| m.has_focus(crate::log::table_focus()));
+    assert!(log_has_keys(&h));
+    // A settings field takes them; Esc gives them back.
+    let body = h.state().regions.body;
+    let field = h.get_all_by_role(Role::TextInput).map(|n| n.rect()).find(|r| r.right() <= body.left()).expect("a settings field");
+    click_at(&mut h, field.center().x, field.center().y);
+    h.run_steps(2);
+    assert!(!log_has_keys(&h), "the field has them");
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    h.run_steps(3);
+    assert!(log_has_keys(&h), "Esc returns them to the log");
+    // A token with the keys: Delete removes it, and no run.
+    h.state_mut().explorer.filters.comparisons = crate::runs::parse_filter(">1e-6");
+    h.run_steps(3);
+    let runs = h.state().projects.runs().len();
+    h.get_by_label("RMS deviation > 1e-06").focus();
+    h.run_steps(2);
+    key(&mut h, egui::Key::Delete, egui::Modifiers::NONE);
+    h.run_steps(3);
+    assert!(h.state().explorer.filters.comparisons.is_empty(), "the token went");
+    assert!(h.state().dialog.is_none() && h.state().projects.runs().len() == runs, "no run deleted");
+    // Backspace too.
+    h.state_mut().explorer.filters.comparisons = crate::runs::parse_filter("<1");
+    h.run_steps(3);
+    h.get_by_label("RMS deviation < 1").focus();
+    h.run_steps(2);
+    key(&mut h, egui::Key::Backspace, egui::Modifiers::NONE);
+    h.run_steps(3);
+    assert!(h.state().explorer.filters.comparisons.is_empty());
+    // A head with the keys: Enter sorts, Alt+Down opens its popup.
+    let column = crate::runs::column_named("Max deviation").unwrap();
+    h.ctx.memory_mut(|m| m.request_focus(crate::log::head_id(column)));
+    h.run_steps(2);
+    assert!(h.ctx.memory(|m| m.has_focus(crate::log::head_id(column))), "the head keeps the keys");
+    shot(&mut h, "log_head_focused");
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    h.run_steps(2);
+    assert_eq!(h.state().explorer.sort, (column, true));
+    key(&mut h, egui::Key::ArrowDown, egui::Modifiers::ALT);
+    h.run_steps(2);
+    assert_eq!(h.state().explorer.popup.as_ref().map(|p| p.column), Some(column));
+}
+
+/// Runs appended below the rows in view are counted in a ribbon at the
+/// rows' foot (Logbook section 8.6, Busy), and the view keeps its place
+/// (as it did, the_run_table_pages_and_follows_the_runs_plot); scrolled to,
+/// they leave the count; a click on the ribbon, or Ctrl+End, shows them.
+#[test]
+fn new_runs_below_are_counted_in_a_ribbon() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = small_project(1500.0, 950.0);
+    let ribbon = |h: &Harness<'static, App>| {
+        let n = h.state().explorer.unseen.len();
+        h.query_by_label(&format!("{n} new runs below. Ctrl+End shows them")).map(|node| node.rect())
+    };
+    assert!(h.state().explorer.unseen.is_empty() && ribbon(&h).is_none());
+    append_runs(&mut h, 30);
+    h.run_steps(3);
+    assert_eq!(h.state().explorer.scrolled, 0.0, "the view keeps its place");
+    let below = h.state().explorer.unseen.len();
+    assert!(below > 0 && below < 30, "{below}: those in view are seen");
+    assert!(ribbon(&h).is_some());
+    shot(&mut h, "log_new_runs_below");
+    // Scrolled down a little: fewer below.
+    h.state_mut().explorer.scroll_to[1] = Some(5.0 * 22.0);
+    h.run_steps(3);
+    assert_eq!(h.state().explorer.unseen.len(), below - 5);
+    // A click on the ribbon: the end, and nothing below.
+    let at = ribbon(&h).unwrap();
+    click_at(&mut h, at.center().x, at.center().y);
+    h.run_steps(3);
+    assert!(h.state().explorer.unseen.is_empty() && ribbon(&h).is_none());
+    let rows = h.state_mut().table().order.len() as f32;
+    let end = h.state().explorer.scrolled;
+    assert!(end > 5.0 * 22.0 && end + h.state().explorer.table_rect.height() >= rows * 22.0, "{end}");
+    // Ctrl+End too.
+    h.state_mut().explorer.scroll_to[1] = Some(0.0);
+    h.run_steps(3);
+    append_runs(&mut h, 3);
+    h.run_steps(3);
+    assert_eq!(h.state().explorer.unseen.len(), 3);
+    key(&mut h, egui::Key::End, egui::Modifiers::COMMAND);
+    h.run_steps(4);
+    assert!(h.state().explorer.unseen.is_empty(), "{:?}", h.state().explorer.unseen);
+}
+
+/// The overview ruler's ticks are worked out into the track's points: a
+/// selection of every row of a library is one tick, not 12,407; ticks
+/// that do not touch stay apart.
+#[test]
+fn ruler_ticks_merge_where_they_touch() {
+    use crate::widgets::{ruler_marks, RulerTick};
+    let marks = ruler_marks(12_407, 300.0, (0..12_407).map(|i| (i, RulerTick::Selected)));
+    assert_eq!(marks.len(), 1);
+    assert_eq!(marks[0].rows, 0..=12_406);
+    let marks = ruler_marks(12_407, 300.0, (0..12_407).step_by(7).map(|i| (i, RulerTick::Attention)).chain([(5000, RulerTick::Shown)]));
+    assert!(marks.len() <= 2, "{} marks", marks.len());
+    let marks = ruler_marks(100, 300.0, [(10, RulerTick::Attention), (90, RulerTick::Attention), (50, RulerTick::Selected)]);
+    assert_eq!(marks.len(), 3);
+}
+
+/// The runs' cells are measured once: in the pivot or the rows, a filter
+/// typed or Only differences measures nothing again.
+#[test]
+fn the_pivot_measures_each_run_once() {
+    let mut h = small_project(1500.0, 950.0);
+    h.state_mut().set_log_view(1);
+    h.run_steps(3);
+    let all = h.state_mut().table().order.len();
+    assert_eq!(h.state().explorer.measured.len(), all);
+    let cells = |h: &mut Harness<'static, App>| h.state_mut().table().cells_measured();
+    let first = cells(&mut h).expect("measured");
+    h.state_mut().explorer.only_differences = true;
+    h.run_steps(3);
+    assert!(std::rc::Rc::ptr_eq(&first, &cells(&mut h).unwrap()), "Only differences measures nothing");
+    h.state_mut().explorer.filters.text = "0012".into();
+    h.run_steps(3);
+    assert!(h.state_mut().table().order.len() < all);
+    assert_eq!(h.state().explorer.measured.len(), all, "a filter measures no run again");
+}
+
+/// The chart's ink ring is on the run shown now; without a project its
+/// empty sentence is the log's, not an invitation to fit.
+#[test]
+fn the_chart_rings_the_shown_run_and_says_what_is_there() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = harness_of(1500.0, 950.0);
+    h.state_mut().set_log_view(2);
+    h.run_steps(3);
+    assert!(h.query_by_label(crate::log::NO_PROJECT_HINT).is_some());
+    assert!(h.query_by_label(crate::log::CHART_EMPTY_HINT).is_none());
+    let mut h = small_project(1500.0, 950.0);
+    h.state_mut().select_run(Row::Run(5));
+    h.state_mut().set_log_view(2);
+    h.run_steps(3);
+    assert!(h.state().comparison.shown.is_some());
+    h.state_mut().show_failure("x".into());
+    h.run_steps(3);
+    assert_eq!(h.state().projects.shown_run, None);
+    assert_eq!(h.state().comparison.shown, None, "no ring on a run no longer shown");
 }
 
 /// The log of the library project, opened from a copy in a temporary
@@ -6410,8 +6630,28 @@ fn the_log_with_a_library() {
         eprintln!("{what}: 6 frames in {:?}", started.elapsed());
         shot(&mut h, &format!("log_library_{what}_1500"));
     }
+    // Pivoted, a filter typed and Only differences measure no run again.
+    h.state_mut().set_log_view(1);
+    h.run_steps(2);
+    for (what, change) in [("a filter typed", 0), ("only differences", 1)] {
+        match change {
+            0 => h.state_mut().explorer.filters.text = "naca".into(),
+            _ => h.state_mut().explorer.only_differences = true,
+        }
+        let started = web_time::Instant::now();
+        h.run_steps(6);
+        eprintln!("pivot, {what}: 6 frames in {:?}", started.elapsed());
+    }
+    h.state_mut().explorer.only_differences = false;
     h.state_mut().set_log_view(0);
-    h.state_mut().explorer.filters.text = "naca".into();
     h.run_steps(4);
     shot(&mut h, "log_library_filtered_1500");
+    // Every run selected: the ruler's ticks are worked out once.
+    h.state_mut().explorer.filters.text.clear();
+    h.run_steps(2);
+    key(&mut h, egui::Key::A, egui::Modifiers::COMMAND);
+    h.run_steps(2);
+    let started = web_time::Instant::now();
+    h.run_steps(60);
+    eprintln!("rows, every run selected: 60 frames in {:?}", started.elapsed());
 }

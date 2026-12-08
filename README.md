@@ -710,8 +710,12 @@ Python results), and differs on purpose where the behaviour was a defect:
   every number to 800 digits to look for a rounding tie: a project of
   12 000 runs draws in under 10 ms a frame.
 - The log's rows and its pivot lay out only the cells in view along both
-  axes, and measure their columns once when the rows change, so a project
-  of 12,407 runs scrolls as one of ten. Pivoted, the wheel scrolls it sideways where
+  axes. Each run's cells are measured once (a filter typed, a sort, Only
+  differences or a hidden column measures nothing again), and the scroll
+  bar's ticks are worked out when the rows, the selection or its height
+  change, merged where they touch: with 12,407 runs, all of them selected,
+  a frame takes about 3 ms in the test build, and a filter typed about
+  150 ms, most of it making the rows' cells. Pivoted, the wheel scrolls it sideways where
   all its rows show (it did nothing there without Shift). A selected run
   is in the selection grey and the run under the pointer in the hover
   grey in both views (as rows the selection was the grey of selected text
@@ -978,7 +982,8 @@ Python results), and differs on purpose where the behaviour was a defect:
 - Ctrl+Enter fits (also from a field you are typing in: the typed value
   counts), Esc cancels a running fit; Python had no keys for either.
 - The sidebar hides to a rail (the chevron in its head, View > Sidebar or
-  Ctrl+B), the explorer's log to the status line (Ctrl+Shift+E); the
+  Ctrl+B), the explorer's log to the status line (the chevron at the right
+  end of its top row, or Ctrl+Shift+E); the
   sidebar's width, the log's height, the report column's width and what is
   shown are kept between sessions.
 - The log shows its runs as Rows, Pivot or Chart (the runs plot), chosen
@@ -999,16 +1004,26 @@ Python results), and differs on purpose where the behaviour was a defect:
   - Filters show as tokens before the field: Not, each column filter, and
     a bare comparison ("RMS deviation > 1e-05", the rule it always
     followed, now said). Ctrl+F or / reach the field, Enter returns to the
-    runs, Backspace at its start takes the last token back.
-  - Enter loads the selected run's settings (as a double-click does),
-    Ctrl+A selects every row, and a Copy icon copies the selected runs
-    with the column names (Ctrl+C did that alone before).
+    runs, Backspace at its start takes the last token back, and a token
+    with the keys goes with Backspace or Delete. A column filter set by a
+    condition is that condition, for every run, those added later too
+    (it was the values it ruled out when it was set).
+  - Enter loads the shown run's settings (as a double-click does), Esc
+    gives the keys back to the log from a field, Ctrl+A selects every row,
+    and a Copy icon copies the selected runs with the column names (Ctrl+C
+    did that alone before). A column head takes the keys too: Enter sorts,
+    Alt+Down opens its filter.
+  - Runs a batch appends below the rows in view are counted in a ribbon at
+    the rows' foot ("248 new runs below. Ctrl+End shows them"); the view
+    keeps its place, as it did.
   - The pivot greys the settings every run shares and can hide them (Only
     differences).
-  - The chart joins only the runs of one sweep series (the same settings
-    but the one along x) or of one search, where one line joined every
-    point; the runs that need attention are drawn in alert, the shown run
-    ringed in ink and the selected ones in pencil.
+  - Along a setting, the chart joins only the runs of one sweep series
+    (the same settings but the one along x) or of one search, where one
+    line joined every point; Sorted keeps its one line through the
+    distribution. The runs that need attention are drawn in alert, the
+    shown run ringed in ink, the selected ones in pencil, and the one
+    under the pointer in ink.
   - A column's filter lists how many runs hold each value, and its
     condition shows its syntax under it.
   - While a fit runs, picking a run says "Cancel the fit (Esc) to show

@@ -9,10 +9,12 @@
   // The app's shortcuts are the app's: the browser does not act on them
   // too. Ctrl+R shows the fit report, where the browser would reload the
   // page and with it lose the session; Ctrl+E exports, Ctrl+B is the
-  // sidebar, Ctrl+Shift+E the explorer, Ctrl+Shift+O opens a project.
-  // (Ctrl+O and Ctrl+S are kept from it by the toolkit. Ctrl+N and
-  // Ctrl+Shift+N are the browser's alone: no page is told of them.)
-  const OWN = { r: [false], e: [false, true], b: [false], o: [true] };
+  // sidebar, Ctrl+Shift+E the explorer, Ctrl+Shift+O opens a project,
+  // Ctrl+F reaches the log's filter (where the browser would open its Find
+  // bar and take the keys). (Ctrl+O and Ctrl+S are kept from it by the
+  // toolkit. Ctrl+N and Ctrl+Shift+N are the browser's alone: no page is
+  // told of them.)
+  const OWN = { r: [false], e: [false, true], b: [false], o: [true], f: [false] };
   window.addEventListener(
     "keydown",
     (event) => {
