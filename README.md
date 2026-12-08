@@ -886,16 +886,26 @@ Python results), and differs on purpose where the behaviour was a defect:
   farthest point of the smoothest curve through the points (the natural
   cubic spline over their chord lengths, made the same bit for bit listed
   either way and mirrored), on a symmetric outline on its axis. Both
-  sections end on it and a fixed junction is pinned there; like the
-  points a short section beside a corner gets, it is none of the
-  airfoil's points, so the error, the deviations, the worst point and the
-  Points table leave it out, and every point is on a side. Python took the
+  sections end on it: a fixed junction is pinned there, and a fitted one
+  is fitted to it as to a point of the data, which holds it between the
+  two points (without it, a fitted junction of a symmetric outline has
+  optima either side of the axis and the order of the points picks one:
+  G3 with 7, 9 or 10 control points came out 1.8e-1, 5.5e-2 and 3.2e-2
+  off the mirror image, a Bezier curve of degree 6 to 15 3.3e-3 to
+  1.8e-1; with it 7.5e-6 and 7.1e-7 at most). Like the points a short
+  section beside a corner gets, it is none of the airfoil's points, so
+  the error, the deviations, the worst point and the Points table leave
+  it out (the fit minimises its distance all the same), and every point
+  is on a side. Python took the
   first listed, so NACA 0012 of 81 points a side without its nose point
   was cut one point above the axis listed one way and one point below it
   the other, and the fit was lopsided: its control points 2.3e-2 from the
   mirror image of the fit of the mirrored outline. They are now 2.3e-13
   from it (8.9e-13 with free junctions), and the fit of the points listed
-  the other way round is the same curve to as much. The inserted point is 8.5e-6 behind the true nose,
+  the other way round is the same curve to as much. (The cut is exact; a
+  fit is as symmetric as its solver converges: a Bezier curve of 12
+  control points a section only to 2.3e-6 with fixed junctions and 2.4e-7
+  with fitted ones.) The inserted point is 8.5e-6 behind the true nose,
   which the pinned junction costs in accuracy: at the default settings an
   RMS deviation of 6.05e-7 and a largest of 4.86e-6 (free junctions
   3.78e-7 and 3.02e-6), where the first-listed cut had 6.94e-8 and

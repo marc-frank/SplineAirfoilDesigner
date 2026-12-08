@@ -193,7 +193,9 @@ pub fn bezier_search(config: &SplineConfig, options: &OptimizationConfig, airfoi
         let fits = chain.too_short().is_none() && chain.fewest() <= count && count <= chain.most() && chain.counts(count).iter().all(|&n| n == count);
         fits.then_some(chain)
     };
-    let most = airfoil.sections.iter().map(Vec::len).max().unwrap_or(0);
+    // Of the sections as the chain fits them: with an inserted junction's
+    // point, which they end on.
+    let most = airfoil.joined_sections().iter().map(Vec::len).max().unwrap_or(0);
     let Some(low) = (2..=most).find(|&count| at(count).is_some()) else {
         bail!("The sections have too few points for Bezier curves that meet their end conditions.");
     };

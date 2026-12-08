@@ -111,10 +111,18 @@ pub struct SearchOutcome {
 ///
 /// A junction at a corner of the data is G0; the others have the
 /// continuity of the layout junction they are. An inserted junction's point
-/// ends one section and starts the next, as a shared point does, so a fit
-/// with fixed junctions passes through it; it is not the airfoil's, and its
-/// error is left out of the fit's, as that of the points added to a short
-/// section. A section that ends at a
+/// ends one section and starts the next, as a shared point does: a fit with
+/// fixed junctions passes through it, and one with fitted junctions fits it
+/// as it fits the airfoil's points, which holds the junction between the
+/// two points it is inserted between. (Left out, a fitted junction of a
+/// symmetric outline has optima either side of the axis, and the order of
+/// the points picks one: NACA 0012 without its nose point, G3 with 7, 9 or
+/// 10 control points 1.8e-1, 5.5e-2 and 3.2e-2 off its mirror image (with
+/// the point 7.9e-12, 7.5e-6 and 7.2e-10), a Bezier curve of degree 6 to 15
+/// 3.3e-3 to 1.8e-1 off (with the point 7.1e-7 at most).) It is not the
+/// airfoil's: the run's error, the report and a search's deviations leave
+/// it out, as they do the points added to a short section, but the fit
+/// minimises it with them. A section that ends at a
 /// corner is as long as the data make it, so its control points follow its
 /// points: the configured count, but no more than its points determine
 /// (one fewer than it has) and no fewer than its end conditions need. Where
@@ -727,6 +735,22 @@ pub(crate) mod tests {
             let distance = (deviations.iter().map(|d| d * d).sum::<f64>() / deviations.len() as f64).sqrt();
             assert!(forward.rms_error >= distance && forward.rms_error < 1.5 * distance, "{} {distance}", forward.rms_error);
             assert!(close(forward.rms_error, rms) && close(deviations.iter().copied().fold(0.0, f64::max), max), "{fitted}: {} {deviations:?}", forward.rms_error);
+        }
+        // The inserted point holds a fitted junction on the axis where,
+        // without a point there, the order of the points would pick an
+        // optimum on one side of it (G3 with 7 control points 1.8e-1 off
+        // its mirror image, a Bezier curve of degree 8 8.9e-2).
+        let fitted = OptimizationConfig { optimize_le_position: true, ..options.clone() };
+        let g3 = SplineConfig { num_control_points: 7, ..config.clone() };
+        let bezier = SplineConfig { degree: 8, num_control_points: 9, bezier: true, ..config.clone() };
+        for (config, bound) in [(g3, 1e-10), (bezier, 1e-8)] {
+            let r = run_optimization(&config, &fitted, &airfoil, &mut Unmonitored).unwrap();
+            let (points, _) = off_mirror(&r, r.degree);
+            assert!(points <= bound, "{} control points: {points:e}", config.num_control_points);
+            let plain = Chain { sections: airfoil.sections.clone(), ..Chain::new(&config, &fitted, &airfoil).unwrap() };
+            let plain = Chain { own: vec![true; 160], ..plain };
+            let without = varpro::fit(&config, &fitted, &plain, &mut Unmonitored).unwrap();
+            assert!(off_mirror(&without, without.degree).0 > 1e-2, "{} control points", config.num_control_points);
         }
         // Cut at the first-listed of the two, as formats 1 and 2 cut: one
         // side has the nose point.
