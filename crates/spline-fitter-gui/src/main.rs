@@ -18,6 +18,7 @@ mod history;
 mod job;
 mod locale;
 mod log;
+mod messages;
 mod overlays;
 mod parent;
 mod plots;

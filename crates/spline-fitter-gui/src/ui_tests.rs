@@ -75,19 +75,21 @@ fn reference_session() {
     shot(&mut h, "2_naca");
 
     h.state_mut().on_fit();
-    // What is about to be fitted shows first; the fit starts a frame later.
-    assert_eq!(h.state().status, "Preparing 25 control points, degree 5, G3 continuity...");
+    // The status line announces the fit; it starts a frame later, and its
+    // progress is the Fit area's.
+    assert_eq!(h.state().status, "Fitting naca2412: 2 × 25 control points, degree 5, G3 continuity");
     assert!(h.state().fitting());
     h.step();
-    assert_eq!(h.state().status, "Starting VarPro LM...");
+    assert_eq!(h.state().status, "Fitting naca2412: 2 × 25 control points, degree 5, G3 continuity");
     // While it fits, the settings are disabled (as Python draws them).
     h.step();
     shot(&mut h, "2a_fitting");
     finish(&mut h);
     {
         let app = h.state();
-        assert!(app.status.starts_with("Completed (VarPro LM): 32 evaluations in "), "{}", app.status);
-        assert!(app.status.ends_with(" | RMS error 8.889e-07 | max deviation 4.51e-06, RMS 8.89e-07, 49 control points"), "{}", app.status);
+        // How it ended, in the action's own words.
+        assert!(app.status.starts_with("Fitted naca2412: 2 × 25 control points, max deviation 4.51e-06, in "), "{}", app.status);
+        assert_eq!(app.status_kind, crate::messages::Kind::Ordinary);
         assert_eq!(app.projects.label(), "Unsaved project*\n1 airfoil, 1 optimization run");
         assert_eq!(app.fit.as_ref().unwrap().section_counts(), vec![25, 25]);
     }
@@ -104,12 +106,11 @@ fn reference_session() {
     h.run_steps(2);
     h.state_mut().on_fit();
     // Direct LSQ joins the sections with C continuity.
-    assert_eq!(h.state().status, "Preparing 25 control points, degree 5, C2 continuity...");
+    assert!(h.state().status.starts_with("Fitting ") && h.state().status.ends_with(" 25 control points, degree 5, C2 continuity"), "{}", h.state().status);
     finish(&mut h);
     {
         let app = h.state();
-        assert!(app.status.starts_with("Completed (Direct LSQ): 1 evaluation in "), "{}", app.status);
-        assert!(app.status.ends_with(" | RMS error 1.893e-05 | max deviation 4.31e-05, RMS 8.75e-06, 49 control points"), "{}", app.status);
+        assert!(app.status.starts_with("Fitted naca2412: 2 × 25 control points, max deviation 4.31e-05, in "), "{}", app.status);
         assert_eq!(app.projects.runs().len(), 2);
         // The table says so of its run, as of the VarPro run's G3.
         let per_junction = crate::runs::COLUMNS.iter().find(|c| c.name == "Per junction").unwrap();
@@ -137,8 +138,8 @@ fn reference_session() {
     finish(&mut h);
     {
         let app = h.state();
-        assert!(app.status.starts_with("Sweep complete: 2 fits in "), "{}", app.status);
-        assert!(app.status.ends_with(" | Best: Control points 25, RMS deviation 8.889e-07"), "{}", app.status);
+        assert!(app.status.starts_with("Fitted 2 runs in "), "{}", app.status);
+        assert!(app.status.ends_with(". Lowest RMS deviation 8.89e-07 at 25 control points, now in the fit settings."), "{}", app.status);
         assert!(!app.settings.control_points.active);
         assert_eq!(app.settings.control_points.value.value, 25);
     }
@@ -237,7 +238,7 @@ fn light_theme_and_dialogs() {
     assert!(live >= 2, "the refits were drawn as they finished ({live})");
     {
         let app = h.state();
-        assert!(app.status.starts_with("Completed (VarPro LM): "), "{}", app.status);
+        assert!(app.status.starts_with("Fitted ") && app.status.contains(", within "), "{}", app.status);
         // At its end the plot shows the project's runs again.
         assert_eq!(app.comparison.y_label, "RMS deviation");
         // The search is a folder; each of its fits a fixed-count run of its
@@ -360,7 +361,7 @@ fn light_theme_and_dialogs() {
     h.run_steps(3);
     h.state_mut().on_fit();
     finish(&mut h);
-    assert!(h.state().status.starts_with("Completed (Direct LSQ): 1 evaluation in "), "{}", h.state().status);
+    assert!(h.state().status.starts_with("Fitted naca0012: 3 × 6 control points, max deviation "), "{}", h.state().status);
     assert_eq!(h.state().airfoil.as_ref().unwrap().num_sections(), 3);
 }
 
@@ -654,7 +655,7 @@ fn the_version_stands_at_the_right_end_of_the_menu_bar() {
     h.get_by_label(&text).click();
     h.run_steps(3);
     assert!(h.state().updates.asked, "the answer will be said");
-    assert_eq!(h.state().status, "Checking for updates...");
+    assert_eq!(h.state().status, "Checking for updates");
     // It is there with an airfoil, a fit and a project too.
     h.state_mut().new_naca_airfoil("2412", 41, true);
     h.run_steps(2);
@@ -768,14 +769,14 @@ fn a_run_that_is_no_curve_fails_to_load() {
         let points = curve["points"][0].as_array_mut().unwrap();
         points.truncate(points.len() - 2);
     });
-    assert!(short.starts_with("Failed to load project: Airfoil 1 (naca2412), run 1 curve: section 1 is no curve of degree 5"), "{short}");
+    assert!(short.contains(": airfoil 1 (naca2412), run 1 curve: section 1 is no curve of degree 5"), "{short}");
     // A knot vector missing.
     let fewer = damaged("fewer.asfproj", &|json| {
         let curve = &mut json["airfoils"][0]["runs"][1]["curve"];
         curve["knots"] = knots(1);
         curve["knots"].as_array_mut().unwrap().pop();
     });
-    assert_eq!(fewer, "Failed to load project: Airfoil 1 (naca2412), run 2 curve: it has 2 sections of control points but not as many knot vectors.");
+    assert_eq!(fewer, "Cannot open fewer.asfproj: airfoil 1 (naca2412), run 2 curve: it has 2 sections of control points but not as many knot vectors.");
     // No knots, and too few control points for the degree. Run 1 deleted:
     // the run is named by its number, not by its place in the file.
     let few = damaged("few.asfproj", &|json| {
@@ -785,7 +786,7 @@ fn a_run_that_is_no_curve_fails_to_load() {
         curve["points"][0].as_array_mut().unwrap().truncate(6);
         runs.remove(0);
     });
-    assert!(few.starts_with("Failed to load project: Airfoil 1 (naca2412), run 2 curve: section 1 is no curve of degree 5"), "{few}");
+    assert!(few.starts_with("Cannot open few.asfproj: airfoil 1 (naca2412), run 2 curve: section 1 is no curve of degree 5"), "{few}");
     // The file as saved opens.
     let mut sound = harness();
     assert!(sound.state_mut().open_project(&whole));
@@ -850,7 +851,7 @@ fn cancel_at_the_end_of_a_fit_ends_the_sweep() {
     finish(&mut h);
     let app = h.state();
     assert_eq!(app.projects.runs().len(), 1, "the fit that had ended is kept, no other started");
-    assert!(app.status.starts_with("Sweep cancelled"), "{}", app.status);
+    assert!(app.status.starts_with("Cancelled the sweep after 1 run in "), "{}", app.status);
 }
 
 /// A dialog is modal also where it is drawn inside the main window (the
@@ -924,7 +925,7 @@ fn nothing_happens_behind_a_dialog() {
         }
         behind.step();
     }
-    assert_eq!(behind.state().status, "Cancel the running fit to open a file");
+    assert_eq!(behind.state().status, "Cancel the fit first (Esc) to open a file");
     finish(&mut behind);
     let app = behind.state();
     assert_eq!(app.projects.airfoils().iter().map(|a| a.outline.name.clone()).collect::<Vec<_>>(), ["NACA 4415"]);
@@ -1018,7 +1019,7 @@ fn a_sweep_ends_on_its_best_run() {
     h.state_mut().on_fit();
     finish(&mut h);
     let app = h.state();
-    assert!(app.status.starts_with("Sweep complete: 3 fits"), "{}", app.status);
+    assert!(app.status.starts_with("Fitted 3 runs in "), "{}", app.status);
     let runs = app.projects.runs();
     let deviations: Vec<f64> = runs.iter().map(|r| r.result.rms_deviation()).collect();
     assert!(deviations[0] < deviations[1] && deviations[1] < deviations[2], "{deviations:?}");
@@ -1679,7 +1680,7 @@ fn the_side_bars_open_takes_every_file_the_app_opens() {
     std::fs::write(&other, "1 0\n0 0\n1 0\n").unwrap();
     again.state_mut().open_path(&other);
     again.run_steps(2);
-    assert_eq!(again.state().status, "Unsupported file type: .txt");
+    assert_eq!(again.state().status, "Cannot open .txt files. Open an airfoil (.dat) or a project (.asfproj).");
 }
 
 /// Presses a key with modifiers.
@@ -1994,10 +1995,10 @@ fn a_missed_tolerance_is_not_a_solver_failure() {
     h.state_mut().on_fit();
     finish(&mut h);
     let status = &h.state().status;
-    assert!(status.starts_with("Completed (VarPro LM): "), "{status}");
-    assert!(status.contains(" | Tolerance not reached: "), "{status}");
-    assert!(status.contains(" control points are as many as the points of a section allow; the closest fit, "), "{status}");
-    assert!(!status.contains("did not converge"), "{status}");
+    // A problem, after the missed lamp; not a solver failure.
+    assert!(status.starts_with("Fitted ") && status.contains(", missed 1e-09, in "), "{status}");
+    assert_eq!(h.state().status_kind, crate::messages::Kind::Problem(crate::theme::Glyph::LampMissed));
+    assert!(!status.contains("converge"), "{status}");
     // The readout's report knows the tolerance it missed (drawn in warn).
     let report = h.state().fit.as_ref().unwrap().report.clone().unwrap();
     assert!(report.tolerance == Some(1e-9) && report.max_deviation > 1e-9);
@@ -2151,7 +2152,7 @@ fn ctrl_enter_fits_with_the_typed_value_and_esc_cancels() {
     assert_eq!(fitting_with, Some(1e-7));
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
     finish(&mut h);
-    assert!(h.state().status.starts_with("Cancelled: "), "{}", h.state().status);
+    assert!(h.state().status.starts_with("Cancelled ") && h.state().status.contains(" after "), "{}", h.state().status);
 }
 
 /// The wheel over a number field steps its value as the arrows do, without
@@ -2290,7 +2291,7 @@ fn questions_are_dialogs_of_the_app() {
         otherwise: None,
         save_first: false,
         default_accept: false,
-        cancelled: "Save cancelled.".into(),
+        cancelled: "Save cancelled".into(),
         then: Box::new(|app: &mut App| app.set_status("Replaced")),
     }));
     h.run_steps(6);
@@ -2298,7 +2299,7 @@ fn questions_are_dialogs_of_the_app() {
     key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
     h.run_steps(2);
     assert!(h.state().dialog.is_none());
-    assert_eq!(h.state().status, "Save cancelled.");
+    assert_eq!(h.state().status, "Save cancelled");
     // A question whose other button does something of its own (Save as...,
     // before a file of an older format is converted) does that, not the
     // action.
@@ -2310,7 +2311,7 @@ fn questions_are_dialogs_of_the_app() {
         otherwise: Some(Box::new(|app: &mut App| app.set_status("Saved elsewhere"))),
         save_first: false,
         default_accept: true,
-        cancelled: "Save cancelled.".into(),
+        cancelled: "Save cancelled".into(),
         then: Box::new(|app: &mut App| app.set_status("Converted")),
     }));
     h.run_steps(3);
@@ -2377,24 +2378,48 @@ fn sidebar_settings_are_kept() {
     assert!(!next.sweeping());
 }
 
-/// A failure's status is drawn in the error colour until the next message.
+/// The status line says a message of its kind until the next: an
+/// ordinary one in pencil, an error after the alert cross; the message
+/// log keeps them, newest first, counts the errors not seen yet, and
+/// lists only the errors on request.
 #[test]
-fn failures_show_in_the_status_bar_in_the_error_colour() {
+fn messages_show_in_the_status_line_and_the_message_log() {
+    use crate::messages::Kind;
+    use egui_kittest::kittest::Queryable;
     let mut h = harness();
     h.run_steps(2);
-    // Saving with nothing to save is a plain message.
+    // Fitting with nothing to fit is a plain message.
     h.state_mut().on_fit();
     h.run_steps(2);
-    assert_eq!(h.state().status, "Load an airfoil first.");
-    assert!(!h.state().status_failed);
+    assert_eq!(h.state().status, "Open an airfoil to fit it (Ctrl+O)");
+    assert_eq!(h.state().status_kind, Kind::Ordinary);
     h.state_mut().open_path(std::path::Path::new("Z:/no/such/airfoil.dat"));
     h.run_steps(2);
-    assert!(h.state().status.starts_with("File not found: "), "{}", h.state().status);
-    assert!(h.state().status_failed);
+    assert_eq!(
+        h.state().status,
+        "Not found: Z:/no/such/airfoil.dat. It may have been moved or renamed; open it from its new place (Ctrl+O)."
+    );
+    assert_eq!(h.state().status_kind, Kind::Error);
+    assert_eq!(h.state().messages.unseen_errors, 1);
     shot(&mut h, "f_failed_status");
     h.state_mut().new_naca_airfoil("2412", 41, true);
     h.run_steps(2);
-    assert!(!h.state().status_failed, "the next message is plain again");
+    assert_eq!(h.state().status_kind, Kind::Ordinary, "the next message is plain again");
+    // The log: the icon names the errors not seen; opened, they are seen.
+    h.get_by_label("Messages").click();
+    h.run_steps(2);
+    assert!(h.state().messages.open);
+    assert_eq!(h.state().messages.unseen_errors, 0);
+    h.get_by_label_contains("Not found: Z:/no/such/airfoil.dat");
+    h.get_by_label_contains("Open an airfoil to fit it");
+    h.get_by_label("Errors only").click();
+    h.run_steps(2);
+    assert!(h.query_by_label_contains("Open an airfoil to fit it").is_none(), "only the errors are listed");
+    h.get_by_label_contains("Not found: Z:/no/such/airfoil.dat");
+    shot(&mut h, "f_message_log");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert!(!h.state().messages.open, "Esc closes the log");
 }
 
 /// The tolerance line comes from the data and the sidebar: it shows as soon
@@ -2567,7 +2592,7 @@ fn a_junction_on_a_corner_is_joined_with_g0() {
     assert!(h.query_by_label(SHARP).is_some());
     h.state_mut().settings.control_points.value.set(8);
     h.state_mut().on_fit();
-    assert_eq!(h.state().status, "Preparing 8 control points, degree 5, G0 continuity...");
+    assert!(h.state().status.starts_with("Fitting ") && h.state().status.ends_with(" 8 control points, degree 5, G0 continuity"), "{}", h.state().status);
     finish(&mut h);
     {
         let app = h.state();
@@ -2592,7 +2617,7 @@ fn a_junction_on_a_corner_is_joined_with_g0() {
     h.state_mut().settings.corners = false;
     h.run_steps(2);
     h.state_mut().on_fit();
-    assert_eq!(h.state().status, "Preparing 8 control points, degree 5, G3 continuity...");
+    assert!(h.state().status.starts_with("Fitting ") && h.state().status.ends_with(" 8 control points, degree 5, G3 continuity"), "{}", h.state().status);
     h.run_steps(3);
     h.state_mut().on_cancel();
     finish(&mut h);
@@ -2615,7 +2640,7 @@ fn a_junction_on_a_corner_is_joined_with_g0() {
     shot(&mut h, "n_flap_corner");
     // (The curve has to round the kink: stopped, as the smooth nose.)
     h.state_mut().on_fit();
-    assert_eq!(h.state().status, "Preparing 8 control points, degree 5, G0 continuity...");
+    assert!(h.state().status.starts_with("Fitting ") && h.state().status.ends_with(" 8 control points, degree 5, G0 continuity"), "{}", h.state().status);
     h.run_steps(3);
     h.state_mut().on_cancel();
     finish(&mut h);
@@ -2824,7 +2849,7 @@ fn a_project_holds_several_airfoils() {
     h.run_steps(3);
     {
         let app = h.state();
-        assert_eq!(app.status, "Removed naca0012 and its 2 runs from the project; Edit > Restore deleted runs brings them back");
+        assert_eq!(app.status, "Removed naca0012 and its 2 runs from the project. Edit > Restore deleted runs brings them back.");
         assert_eq!((app.projects.airfoils().len(), app.projects.runs().len()), (1, 2));
         assert_eq!(app.airfoil.as_ref().unwrap().name, "NACA 2412");
     }
@@ -2848,11 +2873,44 @@ fn a_project_holds_several_airfoils() {
     h.run_steps(3);
     assert!(h.state().dialog.is_none());
     assert_eq!(h.state().projects.airfoils().len(), 2);
-    assert_eq!(h.state().status, "Removed naca4415 from the project; Edit > Restore deleted runs brings them back");
+    assert_eq!(h.state().status, "Removed naca4415 from the project. Edit > Restore deleted runs brings them back.");
 }
 
 /// A batch keeps every fit in the project, each on its own airfoil, beside
 /// the files it writes.
+/// A batch's files that fail land in the message log one line each, in
+/// the file's name; the batch's end counts them and says where they are.
+#[test]
+fn a_batch_lists_its_failures_in_the_message_log() {
+    let dir = tempfile::tempdir().unwrap();
+    let (source, target) = (dir.path().join("in"), dir.path().join("out"));
+    std::fs::create_dir_all(&source).unwrap();
+    std::fs::create_dir_all(&target).unwrap();
+    let points = spline_fitter::bspline_varpro::airfoil::Naca4::new("2412", true).unwrap().points(41);
+    let lines: String = points.iter().map(|p| format!("{:.6} {:.6}
+", p.x, p.y)).collect();
+    std::fs::write(source.join("naca2412.dat"), format!("NACA 2412
+{lines}")).unwrap();
+    std::fs::write(source.join("e912.dat"), "E912
+no numbers here
+").unwrap();
+    let mut h = harness();
+    h.state_mut().batch_source = source.to_string_lossy().into_owned();
+    h.state_mut().batch_target = target.to_string_lossy().into_owned();
+    h.state_mut().settings.control_points.value.set(10);
+    h.run_steps(2);
+    h.state_mut().start_batch();
+    finish(&mut h);
+    let app = h.state();
+    assert!(app.status.starts_with("Batch done: 1 of 2 files in "), "{}", app.status);
+    assert!(app.status.ends_with(", 1 failed. The message log lists them."), "{}", app.status);
+    assert_eq!(app.status_kind, crate::messages::Kind::Error);
+    let errors: Vec<&str> = app.messages.shown(true).map(|m| m.text.as_str()).collect();
+    assert_eq!(errors.len(), 2, "{errors:?}");
+    assert!(errors[1].starts_with("e912.dat: "), "{errors:?}");
+    assert_eq!(app.messages.unseen_errors, 1, "the failure, not the end that counts it");
+}
+
 #[test]
 fn a_batch_adds_its_fits_to_the_project() {
     let dir = tempfile::tempdir().unwrap();
@@ -2874,7 +2932,7 @@ fn a_batch_adds_its_fits_to_the_project() {
     let ids: Vec<spline_fitter::project::AirfoilKey> = h.state().projects.airfoils().iter().map(|a| a.key).collect();
     {
         let app = h.state();
-        assert!(app.status.starts_with("Batch complete: 3 files in "), "{}", app.status);
+        assert!(app.status.starts_with("Batch done: 3 of 3 files in "), "{}", app.status);
         assert_eq!(std::fs::read_dir(&target).unwrap().count(), 3);
         assert_eq!(app.projects.label(), "Unsaved project*\n3 airfoils, 3 optimization runs");
         let of: Vec<&str> = app.projects.runs().iter().map(|r| app.projects.airfoil_name(r.airfoil)).collect();
@@ -2891,7 +2949,7 @@ fn a_batch_adds_its_fits_to_the_project() {
     // or added.
     h.state_mut().start_batch();
     finish(&mut h);
-    assert!(h.state().status.contains("Skipped 3 already in the target folder"), "{}", h.state().status);
+    assert!(h.state().status.contains(", 3 already in the target folder with these settings"), "{}", h.state().status);
     assert_eq!(h.state().projects.runs().len(), 3);
     // Other settings fit the same airfoils again: runs of the airfoils the
     // project holds, and the airfoil on screen stays.
@@ -2906,7 +2964,7 @@ fn a_batch_adds_its_fits_to_the_project() {
     h.state_mut().start_batch();
     finish(&mut h);
     let app = h.state();
-    assert!(app.status.starts_with("Batch complete: 3 files in "), "{}", app.status);
+    assert!(app.status.starts_with("Batch done: 3 of 3 files in "), "{}", app.status);
     assert_eq!(app.projects.airfoils().iter().map(|a| a.key).collect::<Vec<_>>(), ids);
     assert_eq!(app.projects.searches().iter().map(|s| s.airfoil).collect::<Vec<_>>(), ids);
     // Of each search the project keeps the fit it ended on, not the others
@@ -3084,7 +3142,7 @@ fn a_project_long_to_read_opens_behind_a_progress_bar() {
     cancelled.get_by_label("Cancel").click();
     cancelled.run_steps(3);
     assert!(cancelled.state().dialog.is_none());
-    assert_eq!(cancelled.state().status, "Open cancelled.");
+    assert_eq!(cancelled.state().status, "Open cancelled");
     assert_eq!(cancelled.state().projects.label(), "Unsaved project*\n1 airfoil, 0 optimization runs");
 
     // Unsaved runs are asked about when the project is read, and the
@@ -3119,7 +3177,7 @@ fn a_project_long_to_read_opens_behind_a_progress_bar() {
         }
         failing.step();
     }
-    assert!(failing.state().status.starts_with("Failed to load project: The file is not a project file: EOF while parsing"), "{}", failing.state().status);
+    assert!(failing.state().status.contains(": the file is not a project file: EOF while parsing"), "{}", failing.state().status);
     assert!(failing.state().projects.file.is_none());
 }
 
@@ -3233,7 +3291,7 @@ fn a_project_long_to_write_is_saved_behind_a_progress_bar() {
     cancelled.get_by_label("Cancel").click();
     cancelled.run_steps(3);
     assert!(cancelled.state().dialog.is_none());
-    assert_eq!(cancelled.state().status, "Save cancelled.");
+    assert_eq!(cancelled.state().status, "Save cancelled");
     assert!(!path.exists());
     assert!(temporary().is_empty());
     assert!(cancelled.state().projects.modified);
@@ -3282,7 +3340,7 @@ fn a_project_long_to_write_is_saved_behind_a_progress_bar() {
     std::fs::set_permissions(&path, permissions.clone()).unwrap();
     refused.state_mut().on_save_project();
     assert!(refused.state().dialog.is_none());
-    assert_eq!(refused.state().status, format!("Save failed: {} is read-only.", path.display()));
+    assert_eq!(refused.state().status, format!("Could not save read_only.asfproj: {} is read-only. The file on disk is unchanged.", path.display()));
     assert!(refused.state().projects.modified);
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "kept");
     assert!(temporary().is_empty());
@@ -3325,7 +3383,7 @@ fn saving_over_an_older_file_asks_first() {
     h.get_by_label("Cancel").click();
     h.run_steps(3);
     assert!(h.state().dialog.is_none());
-    assert_eq!(h.state().status, "Save cancelled.");
+    assert_eq!(h.state().status, "Save cancelled");
     assert_eq!(std::fs::read(&path).unwrap(), PYTHON);
     // Convert: the file is of format 3.
     h.state_mut().on_save_project();
@@ -3825,7 +3883,7 @@ fn bezier_sections_are_fitted_and_searched() {
     h.run_steps(2);
     {
         let app = h.state();
-        assert!(app.status.starts_with("Completed (VarPro LM): "), "{}", app.status);
+        assert!(app.status.starts_with("Fitted ") && app.status.contains(", within "), "{}", app.status);
         let file = app.projects.file.as_ref().unwrap();
         let search = &file.searches[0];
         assert!(search.outcome.met && search.spline_config.bezier, "{}", search.outcome.message);
@@ -4148,7 +4206,7 @@ fn a_batch_into_an_existing_airfoil_keeps_each_runs_cut() {
     finish(&mut h);
     let cuts: Vec<usize> = {
         let app = h.state();
-        assert!(app.status.starts_with("Batch complete: 1 files in "), "{}", app.status);
+        assert!(app.status.starts_with("Batch done: 1 of 1 file in "), "{}", app.status);
         assert_eq!(app.projects.airfoils().len(), 1, "the airfoil the project holds");
         let runs = app.projects.runs();
         assert!(runs.iter().all(|r| r.airfoil == app.projects.airfoils()[0].key));

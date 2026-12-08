@@ -9,16 +9,18 @@ use web_time::Instant;
 use spline_fitter::batch::airfoil_files;
 use spline_fitter::batch::{prepare, prepare_bytes, result_text, write_result, BatchItem};
 use spline_fitter::bspline_varpro::KnotPlacement;
-use spline_fitter::formatting::{format_count, format_duration, format_error, number};
+use spline_fitter::formatting::{format_count, format_count_with, format_duration, number};
 use spline_fitter::geometry::{AirfoilData, Seam};
-use spline_fitter::models::{FitResult, IterationRecord, OptimizationConfig, SplineConfig};
+use spline_fitter::models::{FitResult, IterationRecord, OptimizationConfig, SplineConfig, ToleranceMetric};
 use spline_fitter::optimize::fitted_junctions;
 use spline_fitter::project::{AirfoilKey, ProjectFile, Run, Search, SearchOutcomeStored};
 use spline_fitter::BSpline;
 
 use crate::app::App;
 use crate::job::{FitJob, Live, Outcome};
+use crate::messages::{lower_first, Kind};
 use crate::settings::{combination_configs, sweep_axes, Axis, AxisValue};
+use crate::theme::Glyph;
 
 /// A sweep in progress.
 pub struct Sweep {
@@ -110,10 +112,10 @@ impl Running {
         }
     }
 
-    /// What a sweep fits now: "Control points 12, Degree 5".
+    /// What a sweep fits now: "degree 5, 12 control points".
     pub fn step_label(&self) -> Option<String> {
         match self {
-            Running::Sweep(_, sweep) => sweep.combos.get(sweep.index).map(|c| App::sweep_label(c)),
+            Running::Sweep(_, sweep) => sweep.combos.get(sweep.index).map(|c| sweep_words(c)),
             _ => None,
         }
     }
@@ -134,10 +136,6 @@ pub enum Progress {
     Steps { done: usize, of: usize },
 }
 
-fn plural_noun(k: usize, noun: &str) -> String {
-    format!("{k} {noun}{}", if k == 1 { "" } else { "s" })
-}
-
 /// Curves of a live preview.
 /// The curves of a step of a running fit. A step whose control points and
 /// knots are not those of curves of its degree has none: nothing is drawn
@@ -154,6 +152,60 @@ fn preview_curves(preview: &crate::job::Preview) -> Vec<BSpline> {
     } else {
         Vec::new()
     }
+}
+
+/// How a fit ended, in its own words, and what kind of message that is:
+/// "Fitted e387: 2 × 11 control points, max deviation 8.24e-06, missed
+/// 2e-06, in 6 ms" (a problem, after the missed lamp); "Cancelled e387
+/// after 31 evaluations".
+pub(crate) fn fitted_words(name: &str, outcome: &Outcome, options: &OptimizationConfig) -> (String, Kind) {
+    let search = outcome.raw.search.as_ref();
+    if outcome.cancelled {
+        let evaluations = search.map_or(outcome.raw.evaluations, |s| s.evaluations);
+        return (format!("Cancelled {name} after {}", format_count(evaluations, "evaluation")), Kind::Ordinary);
+    }
+    let fit = &outcome.fit;
+    let counts = crate::sidebar::count_text(&fit.section_counts());
+    let max = fit.report.as_ref().map(|r| r.max_deviation).or(search.map(|s| s.max_deviation));
+    let mut parts = vec![format!("{counts} control points")];
+    let rms = options.tolerance.is_some() && options.tolerance_metric == ToleranceMetric::RmsDeviation;
+    if rms {
+        parts.push(format!("RMS deviation {}", number(fit.rms_deviation(), ".2e")));
+    } else if let Some(max) = max {
+        parts.push(format!("max deviation {}", number(max, ".2e")));
+    }
+    let mut kind = Kind::Ordinary;
+    if let (Some(t), Some(search)) = (options.tolerance, search) {
+        let t = number(t, ".3g");
+        if search.met {
+            parts.push(format!("within {t}"));
+        } else {
+            parts.push(format!("missed {t}"));
+            kind = Kind::Problem(Glyph::LampMissed);
+        }
+    } else if !outcome.raw.success {
+        parts.push("not converged".into());
+        kind = Kind::Problem(Glyph::LampNotConverged);
+    }
+    (format!("Fitted {name}: {}, in {}", parts.join(", "), format_duration(outcome.elapsed)), kind)
+}
+
+/// A count with its thousands grouped as the counts of messages are:
+/// "1,597".
+fn grouped(k: usize) -> String {
+    format_count_with(k, "", "").trim_end().to_string()
+}
+
+/// A sweep's combination in words, as the fit settings name it: "degree
+/// 5, 30 control points".
+fn sweep_words(combo: &[(Axis, AxisValue)]) -> String {
+    let word = |(axis, value): &(Axis, AxisValue)| match axis {
+        Axis::Degree => format!("degree {}", value.label()),
+        Axis::ControlPoints => format!("{} control points", value.label()),
+        Axis::Sections => format!("{} sections", value.label()),
+        Axis::Smoothing => format!("smoothing weight {}", value.label()),
+    };
+    combo.iter().map(word).collect::<Vec<_>>().join(", ")
 }
 
 impl App {
@@ -189,32 +241,34 @@ impl App {
     /// keeps the cut; the project, the outline.
     pub fn on_fit(&mut self) {
         let Some(shown) = &self.airfoil else {
-            return self.set_status("Load an airfoil first.");
+            return self.set_status("Open an airfoil to fit it (Ctrl+O)");
         };
         let outline = shown.outline();
         let (config, opt) = match self.configs() {
             Ok(c) => c,
-            Err(e) => return self.set_status(e.0),
+            Err(e) => return self.fail(e.0),
         };
         let airfoil = match outline.cut(config.split()) {
             Ok(a) => a,
-            Err(e) => return self.set_status(e.0),
+            Err(e) => return self.fail(e.0),
         };
         self.airfoil = Some(airfoil.clone());
         if self.settings.sweeping() {
             return self.start_sweep(config, opt);
         }
-        // What is about to be fitted shows for a frame (as Python's status
-        // while it prepared), then the fit starts.
+        // The status line announces the fit in its own words for a frame,
+        // then the fit starts; its progress is the Fit area's.
+        let sections = config.num_sections.max(1);
         let size = match opt.tolerance {
-            Some(t) => format!("tolerance {}", number(t, ".2e")),
-            None => format!("{} control points", config.num_control_points),
+            Some(t) => format!(" to tolerance {}", number(t, ".3g")),
+            None if sections > 1 => format!(": {sections} × {} control points", config.num_control_points),
+            None => format!(": {} control points", config.num_control_points),
         };
         // Every junction as it will be joined: a corner of the data with G0
         // (C0), every junction of a Direct LSQ fit with C continuity.
         let specs = fitted_junctions(&config, &opt, &airfoil.seams);
         let mode = if specs.is_empty() { format!("G{}", config.continuity.order()) } else { specs.join(", ") };
-        self.set_status(format!("Preparing {size}, degree {}, {mode} continuity...", config.degree));
+        self.set_status(format!("Fitting {}{size}, degree {}, {mode} continuity", airfoil.display_name(), config.degree));
         self.preparing = Some(Box::new((config, opt, airfoil)));
     }
 
@@ -222,9 +276,8 @@ impl App {
     fn start_fit(&mut self, (config, opt, airfoil): (SplineConfig, OptimizationConfig, AirfoilData)) {
         self.main_plot.clear_items();
         self.loss.reset();
-        self.set_status(format!("Starting {}...", opt.optimizer.display_name()));
         let live = Live::new(airfoil.display_name(), self.live_mode);
-        let job = FitJob::start(config, opt, airfoil, live, "");
+        let job = FitJob::start(config, opt, airfoil, live);
         self.running = Some(Running::Fit(job));
     }
 
@@ -261,14 +314,11 @@ impl App {
         let job = running.job();
         let tolerance = job.options.tolerance;
         let metric = job.options.tolerance_metric;
-        let (preview, status) = job.tick(mode);
+        let preview = job.tick(mode);
         let history = job.live.history();
         if let Some(p) = preview {
             self.main_plot.show_live_curves(preview_curves(&p));
             self.loss.set_data(history);
-        }
-        if let Some(s) = status {
-            self.set_status(s);
         }
         // A tolerance search draws its refits in the runs plot as they
         // finish, the latest marked, with the tolerance line; at its end the
@@ -287,14 +337,6 @@ impl App {
             Running::Fit(mut job) => self.finish_fit(&mut job),
             Running::Sweep(mut job, sweep) => self.finish_sweep_step(&mut job, sweep),
             Running::Batch(mut job, batch) => self.finish_batch_step(&mut job, batch),
-        }
-    }
-
-    fn effort(&self, outcome: &Outcome) -> String {
-        let evaluations = plural_noun(outcome.raw.evaluations, "evaluation");
-        match &outcome.raw.search {
-            Some(search) => format!("{}, {}", plural_noun(search.fits, "fit"), plural_noun(search.evaluations, "evaluation")),
-            None => evaluations,
         }
     }
 
@@ -445,14 +487,14 @@ impl App {
         match job.join() {
             // Cancelled before its first step: nothing to keep, no failure.
             Err(_) if stopped => {
-                self.set_status("Cancelled");
+                self.set_status(format!("Cancelled {} before its first step", job.name));
                 self.show_current_fit();
                 self.explorer.forget_points();
                 self.refresh_comparison();
             }
             Err(e) => {
                 eprintln!("The fit failed: {e}");
-                self.fail(format!("The fit failed: {e}"));
+                self.fail(format!("The fit failed: {}", lower_first(&e.to_string())));
                 self.show_failure(e.to_string());
                 // The runs plot may show the search's refits.
                 self.explorer.forget_points();
@@ -489,36 +531,16 @@ impl App {
                     Ok(None) => {}
                     Err(e) => println!("Failed to save optimizer log: {e}"),
                 }
-                let effort = self.effort(&outcome);
-                let duration = format_duration(outcome.elapsed);
-                let mut status = if outcome.cancelled {
-                    format!("Cancelled: {effort} in {duration} | Best RMS error {}", format_error(outcome.raw.error))
-                } else {
-                    format!(
-                        "Completed ({}): {effort} in {duration} | RMS error {}",
-                        job.options.optimizer.display_name(),
-                        format_error(outcome.raw.error)
-                    )
-                };
-                if let Some(r) = &outcome.fit.report {
-                    status += &format!(" | {}", r.summary_line());
-                }
-                match &outcome.raw.search {
-                    // A search that misses its tolerance says what stopped it.
-                    Some(search) if !search.met && !outcome.cancelled => status += &format!(" | {}", search.message),
-                    _ if !outcome.raw.success && !outcome.cancelled => {
-                        status += &format!(" | Solver did not converge: {}", outcome.raw.message)
-                    }
-                    _ => {}
-                }
+                let name = job.name.clone();
+                let (text, kind) = fitted_words(&name, &outcome, &job.options);
                 match added {
-                    Ok(true) => self.set_status(status),
+                    Ok(true) => self.say_kind(text, kind),
                     Ok(false) => {
                         let what = if outcome.raw.search.is_some() { "search" } else { "run" };
-                        self.set_status(status + &format!(" | The project keeps its finished {what} of these settings"));
+                        self.say_kind(format!("{text}. The project keeps its finished {what} of these settings."), kind);
                     }
                     // Fitted, but not kept.
-                    Err(e) => self.fail(format!("{status} | {e}")),
+                    Err(e) => self.fail(format!("{text}, but the project could not keep it: {}", lower_first(&e.0))),
                 }
                 if !outcome.cancelled {
                     crate::chime::completion();
@@ -580,20 +602,12 @@ impl App {
         self.comparison.marked.clear();
         self.explorer.forget_points();
         self.main_plot.clear_items();
-        let names_text: Vec<&str> = names.iter().map(|a| a.name()).collect();
-        let left_text = if left_out > 0 {
-            format!(" | Left out {left_out} combinations with too few control points for their degree and junctions")
-        } else {
-            String::new()
-        };
-        self.set_status(format!("Sweep: fitting {} splines ({}){left_text}...", combos.len(), names_text.join(", ")));
+        let names_text: Vec<String> = names.iter().map(|a| a.name().to_lowercase()).collect();
+        let name = self.airfoil.as_ref().map(|a| a.display_name()).unwrap_or_default();
+        self.set_status(format!("Fitting {} of {name} over {}", format_count(combos.len(), "run"), names_text.join(" and ")));
         let sweep =
             Sweep { combos, index: 0, x_axis, base, opt, results: vec![], left_out, failed: 0, cancelled: false, started: Instant::now() };
         self.next_sweep_step(Box::new(sweep));
-    }
-
-    fn sweep_label(combo: &[(Axis, AxisValue)]) -> String {
-        combo.iter().map(|(a, v)| format!("{} {}", a.name(), v.label())).collect::<Vec<_>>().join(", ")
     }
 
     fn next_sweep_step(&mut self, sweep: Box<Sweep>) {
@@ -610,12 +624,7 @@ impl App {
                     let mut sweep = sweep;
                     sweep.failed += 1;
                     sweep.index += 1;
-                    self.set_status(format!(
-                        "Sweep: {}/{} | {} | Failed: {e}",
-                        sweep.index,
-                        sweep.combos.len(),
-                        Self::sweep_label(&sweep.combos[sweep.index - 1])
-                    ));
+                    self.log_error(format!("{}: {}", sweep_words(&sweep.combos[sweep.index - 1]), lower_first(&e.0)));
                     return self.next_sweep_step(sweep);
                 }
             },
@@ -623,10 +632,8 @@ impl App {
         };
         self.main_plot.clear_items();
         self.loss.reset();
-        let total = sweep.combos.len();
-        let prefix = format!("Sweep {}/{total} | {} | ", sweep.index + 1, Self::sweep_label(combo));
         let live = Live::new(airfoil.display_name(), self.live_mode);
-        let job = FitJob::start(config, opt, airfoil, live, &prefix);
+        let job = FitJob::start(config, opt, airfoil, live);
         self.running = Some(Running::Sweep(job, sweep));
     }
 
@@ -634,21 +641,17 @@ impl App {
         let log = job.live.log();
         self.loss.set_data(log.history().collect());
         let combo = sweep.combos[sweep.index].clone();
-        let total = sweep.combos.len();
-        let label = Self::sweep_label(&combo);
         sweep.index += 1;
-        let mut status =
-            format!("Sweep: {}/{total} ({}%) | {label}", sweep.index, number(100.0 * sweep.index as f64 / total as f64, ".0f"));
         // Cancel ends the sweep with the fit that runs, whenever in that
         // fit it came: also when the fit had just ended, or had not made
         // its first step (the fit itself then does not say it was cancelled).
         let stopped = job.live.cancelled();
         match job.join() {
-            Err(_) if stopped => status += " | Cancelled",
+            Err(_) if stopped => {}
             Err(e) => {
                 eprintln!("Sweep fit failed: {e}");
                 sweep.failed += 1;
-                status += &format!(" | Failed: {e}");
+                self.log_error(format!("{}: {}", sweep_words(&combo), lower_first(&e.to_string())));
             }
             Ok(outcome) => {
                 let history: Vec<IterationRecord> =
@@ -663,12 +666,10 @@ impl App {
                 if let Err(e) = added {
                     // Fitted, but not kept.
                     sweep.failed += 1;
-                    status += &format!(" | Failed: {e}");
+                    self.log_error(format!("{}: {}", sweep_words(&combo), lower_first(&e.0)));
                 } else if outcome.cancelled {
                     sweep.cancelled = true;
-                    status += " | Cancelled";
                 } else {
-                    status += &format!(", RMS deviation {}", format_error(outcome.fit.rms_deviation()));
                     sweep.results.push((combo, outcome.fit.clone()));
                     self.fit = Some(outcome.fit);
                     self.show_current_fit();
@@ -677,8 +678,6 @@ impl App {
             }
         }
         sweep.cancelled |= stopped;
-        status += &format!(" | {}", format_duration(sweep.started.elapsed().as_secs_f64()));
-        self.set_status(status);
         self.next_sweep_step(sweep);
     }
 
@@ -774,13 +773,11 @@ impl App {
         points
     }
 
+    /// The sweep's end, in its own words: "Fitted 23 runs in 3.80 s.
+    /// Lowest RMS deviation 5.49e-07 at degree 5, 30 control points, now in
+    /// the fit settings." The fits that failed are in the message log.
     fn finish_sweep(&mut self, sweep: Sweep) {
         let duration = format_duration(sweep.started.elapsed().as_secs_f64());
-        let left = if sweep.left_out > 0 {
-            format!(" | Left out {} combinations with too few control points for their degree and junctions", sweep.left_out)
-        } else {
-            String::new()
-        };
         let best = sweep
             .results
             .iter()
@@ -789,6 +786,7 @@ impl App {
                 _ => Some(r),
             })
             .cloned();
+        let runs = format_count(sweep.results.len(), "run");
         let mut status = match &best {
             Some((combo, fit)) => {
                 if !sweep.cancelled {
@@ -801,32 +799,36 @@ impl App {
                     self.projects.shown_run = Some(run);
                 }
                 self.show_current_fit();
-                format!(
-                    "Sweep {}: {} in {duration} | Best: {}, RMS deviation {}",
-                    if sweep.cancelled { "cancelled" } else { "complete" },
-                    format_count(sweep.results.len(), "fit"),
-                    Self::sweep_label(combo),
-                    format_error(fit.rms_deviation())
-                )
+                let lowest = format!("Lowest RMS deviation {} at {}", number(fit.rms_deviation(), ".2e"), sweep_words(combo));
+                if sweep.cancelled {
+                    format!("Cancelled the sweep after {runs} in {duration}. {lowest}.")
+                } else {
+                    format!("Fitted {runs} in {duration}. {lowest}, now in the fit settings.")
+                }
             }
             None => {
                 self.show_current_fit();
                 if sweep.cancelled {
-                    "Sweep cancelled: no fit finished".into()
+                    "Cancelled the sweep before a fit finished.".into()
                 } else {
-                    "Sweep failed: no fit succeeded".into()
+                    "No fit of the sweep succeeded.".into()
                 }
             }
         };
-        status += &left;
-        if sweep.failed > 0 {
-            status += &format!(" | {} failed", sweep.failed);
+        if sweep.left_out > 0 {
+            status += &format!(
+                " Left out {} with too few control points for their degree and junctions.",
+                format_count(sweep.left_out, "combination")
+            );
         }
-        self.set_status(status);
         if sweep.failed > 0 {
-            crate::chime::error();
-        } else if !sweep.cancelled && best.is_some() {
-            crate::chime::completion();
+            status += &format!(" {} failed. The message log lists them.", grouped(sweep.failed));
+            self.fail_after_logged(status);
+        } else {
+            self.set_status(status);
+            if !sweep.cancelled && best.is_some() {
+                crate::chime::completion();
+            }
         }
     }
 
@@ -859,12 +861,12 @@ impl App {
     #[cfg(target_arch = "wasm32")]
     pub fn start_batch(&mut self) {
         if crate::web::fsa_id(&self.batch_source).is_none() {
-            return self.set_status("Choose a source folder first.");
+            return self.set_status("Choose a source folder first");
         }
         if crate::web::fsa_id(&self.batch_target).is_none() {
-            return self.set_status("Choose a target folder first.");
+            return self.set_status("Choose a target folder first");
         }
-        self.set_status("Reading the folders...");
+        self.set_status("Reading the folders");
         crate::web::read_batch(&self.batch_source, &self.batch_target);
     }
 
@@ -878,7 +880,7 @@ impl App {
             sources.iter().map(|(name, _)| name.clone()).filter(|n| spline_fitter::batch::is_airfoil_file(n)).collect();
         files.sort();
         if files.is_empty() {
-            return self.set_status("No .dat files in the source folder.");
+            return self.set_status("No .dat files in the source folder");
         }
         let read = ReadFolders { sources: sources.into_iter().collect(), existing: existing.into_iter().collect() };
         self.begin_batch(files, PathBuf::from(&self.batch_source), PathBuf::from(&self.batch_target), Some(read));
@@ -888,14 +890,14 @@ impl App {
     pub fn start_batch(&mut self) {
         let (source, target) = (PathBuf::from(&self.batch_source), PathBuf::from(&self.batch_target));
         if self.batch_source.is_empty() || !source.is_dir() {
-            return self.set_status("Choose a source folder first.");
+            return self.set_status("Choose a source folder first");
         }
         if self.batch_target.is_empty() || !target.is_dir() {
-            return self.set_status("Choose a target folder first.");
+            return self.set_status("Choose a target folder first");
         }
         let files = match airfoil_files(&source) {
             Ok(f) if !f.is_empty() => f,
-            _ => return self.set_status("No .dat files in the source folder."),
+            _ => return self.set_status("No .dat files in the source folder"),
         };
         self.begin_batch(files, source, target, None);
     }
@@ -931,8 +933,6 @@ impl App {
             if batch.index >= batch.files.len() {
                 return self.finish_batch(*batch, false);
             }
-            let total = batch.files.len();
-            let idx = batch.index + 1;
             let file = batch.files[batch.index].clone();
             batch.index += 1;
             let mut opt = batch.opt.clone();
@@ -950,22 +950,18 @@ impl App {
             match prepared {
                 Err(e) => {
                     batch.failed += 1;
-                    self.fail(format!("[{idx}/{total}] Failed: {file} - {e}"));
+                    self.log_error(format!("{file}: {}", lower_first(&e.to_string())));
                 }
-                Ok(item) if exists(&item) => {
-                    batch.skipped += 1;
-                    self.set_status(format!("[{idx}/{total}] Skip: {}", crate::store::shown_path(&item.output.to_string_lossy())));
-                }
+                Ok(item) if exists(&item) => batch.skipped += 1,
                 Ok(item) => {
                     batch.corrected += usize::from(item.corrections > 0);
                     if opt.tolerance.is_some() && batch.auto {
                         opt.tolerance = Some(spline_fitter::analysis::default_tolerance(&item.airfoil.coordinates, item.airfoil.precision));
                     }
-                    self.set_status(format!("[{idx}/{total}] Fitting {file}..."));
                     self.main_plot.set_data(&item.airfoil.coordinates);
                     self.loss.reset();
                     let live = Live::new(item.airfoil.display_name(), self.live_mode);
-                    let job = FitJob::start(batch.config.clone(), opt, item.airfoil.clone(), live, &format!("[{idx}/{total}] {file} | "));
+                    let job = FitJob::start(batch.config.clone(), opt, item.airfoil.clone(), live);
                     batch.item = Some(item);
                     self.running = Some(Running::Batch(job, batch));
                     return;
@@ -975,9 +971,7 @@ impl App {
     }
 
     fn finish_batch_step(&mut self, job: &mut FitJob, mut batch: Box<Batch>) {
-        let total = batch.files.len();
-        let idx = batch.index;
-        let file = batch.files[idx - 1].clone();
+        let file = batch.files[batch.index - 1].clone();
         let log = job.live.log();
         self.loss.set_data(log.history().collect());
         let item = batch.item.take().expect("a batch job has its item");
@@ -1029,18 +1023,10 @@ impl App {
         });
         match result {
             Ok(None) => return self.finish_batch(*batch, true),
-            Ok(Some(outcome)) => {
-                batch.done += 1;
-                self.set_status(format!(
-                    "[{idx}/{total}] Done: {file} | {} evaluations, RMS error {} | {}",
-                    outcome.raw.evaluations,
-                    format_error(outcome.raw.error),
-                    format_duration(outcome.elapsed)
-                ));
-            }
+            Ok(Some(_)) => batch.done += 1,
             Err(e) => {
                 batch.failed += 1;
-                self.fail(format!("[{idx}/{total}] Failed: {file} - {e}"));
+                self.log_error(format!("{file}: {}", lower_first(&e.to_string())));
             }
         }
         if job.live.cancelled() {
@@ -1049,21 +1035,30 @@ impl App {
         self.next_batch_file(batch);
     }
 
+    /// The batch's end, in its own words: "Batch done: 1,597 of 1,600
+    /// files in 4m 12s, 3 failed. The message log lists them."
     fn finish_batch(&mut self, batch: Batch, cancelled: bool) {
         let total = batch.files.len();
         let duration = format_duration(batch.started.elapsed().as_secs_f64());
         let mut status = if cancelled {
-            format!("Batch cancelled after {duration}. Completed {}/{total}, failed {}.", batch.done, batch.failed)
+            format!("Batch cancelled after {duration}: {} of {} done", grouped(batch.done), format_count(total, "file"))
         } else {
-            format!("Batch complete: {} files in {duration} ({} failed)", batch.done, batch.failed)
+            format!("Batch done: {} of {} in {duration}", grouped(batch.done), format_count(total, "file"))
         };
+        if batch.failed > 0 {
+            status += &format!(", {} failed", grouped(batch.failed));
+        }
         if batch.skipped > 0 {
-            status += &format!(" | Skipped {} already in the target folder with these settings", batch.skipped);
+            status += &format!(", {} already in the target folder with these settings", grouped(batch.skipped));
         }
         if batch.corrected > 0 {
-            status += &format!(" | Corrected mistakes in {} source files", batch.corrected);
+            status += &format!(", mistakes corrected in {}", format_count(batch.corrected, "source file"));
         }
-        self.set_status(status);
+        if batch.failed > 0 {
+            self.fail_after_logged(status + ". The message log lists them.");
+        } else {
+            self.set_status(status);
+        }
         // The runs it added show in the runs plot.
         self.explorer.forget_points();
         self.refresh_comparison();

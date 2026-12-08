@@ -1046,8 +1046,7 @@ impl App {
         }
         let heads = columns.iter().map(|&c| COLUMNS[c].name).collect::<Vec<_>>().join("\t");
         ctx.copy_text(format!("{heads}\n{}\n", picked.join("\n")));
-        self.status = format!("Copied {}", format_count_with(picked.len(), "run", "runs"));
-        self.status_failed = false;
+        self.set_status(format!("Copied {}", format_count_with(picked.len(), "run", "runs")));
         true
     }
 

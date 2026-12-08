@@ -1115,8 +1115,24 @@ Python results), and differs on purpose where the behaviour was a defect:
   Live preview, the convergence axes and the runs plot's columns are kept
   between sessions, and so are the sidebar's fit settings (sweeps start
   off).
-- Failures (a file not found, a fit that failed, a save that failed) show
-  in the status bar in the error colour, as the error chime plays.
+- The status line is one line that never wraps (the Logbook design's
+  section 7.5): an ordinary message in pencil, a problem (a tolerance
+  missed, a solver that did not converge) after its lamp, an error (a
+  file not found, a fit that failed, a save that failed) after the alert
+  cross, as the error chime plays. It no longer shows a job's progress,
+  which is the Fit area's, but announces a job and says how it ended:
+  "Fitted e387: 2 × 11 control points, max deviation 8.24e-06, missed
+  2e-06, in 6 ms" (Python: "Completed (VarPro LM): 32 evaluations in ... |
+  RMS error ... | ..."). The message log (the icon at its right) keeps the
+  session's last 200 messages with their times; a batch's or sweep's
+  failures land there one line each instead of flashing by.
+- Errors and refusals use the Logbook copy deck: "Not found: ... It may
+  have been moved or renamed; open it from its new place (Ctrl+O).",
+  "Cannot open .x files. Open an airfoil (.dat) or a project
+  (.asfproj).", "No coordinates in e912.dat: the file needs x y pairs,
+  one point per line.", "Cannot open library.asfproj: ...", "Could not
+  save library.asfproj: .... The file on disk is unchanged.", "Cancel the
+  fit first (Esc) to open a file".
 - The explorer keeps the column order you drag its headers into between
   sessions (Python started from the default order every time).
 - Each run of a tolerance search keeps the loss history and the time of
@@ -1125,9 +1141,9 @@ Python results), and differs on purpose where the behaviour was a defect:
   search.
 - The runs plot ticks only whole numbers when every run's x value is one
   (control points, sections, degree); pyqtgraph also ticked 25.2, 25.4, ...
-- A search that misses its tolerance ends its status with its own message
-  ("Tolerance not reached: ..."); Python put "Solver did not converge:"
-  before it, though every fit of the search converged.
+- A search that misses its tolerance says so ("missed 1e-09", after the
+  missed lamp) and its report says what stopped it; Python put "Solver
+  did not converge:" before it, though every fit of the search converged.
 - A tolerance fit of a section with too few points names the section and
   the counts ("Section 1 has 4 points, too few for its end conditions: they
   need 6 control points, so at least 7 points.").

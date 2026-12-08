@@ -1,7 +1,7 @@
 //! Fits on a worker thread with a live preview the window polls.
 //!
 //! The worker never touches the window. It records the error history,
-//! publishes the latest curves and status text, and, in the Detailed live
+//! publishes the latest curves, and, in the Detailed live
 //! mode, waits until the window has drawn each step.
 //!
 //! In the browser the worker is a web worker (crates/spline-fitter-worker):
@@ -21,7 +21,6 @@ use std::time::Duration;
 use web_time::Instant;
 
 use spline_fitter::analysis::fit_report_for;
-use spline_fitter::formatting::{format_duration, format_error};
 use spline_fitter::geometry::{AirfoilData, Cut};
 use spline_fitter::models::{FitResult, OptimizationConfig, SplineConfig};
 #[cfg(not(target_arch = "wasm32"))]
@@ -48,7 +47,6 @@ impl LiveMode {
 }
 
 const MODERATE_INTERVAL: Duration = Duration::from_secs(1);
-const STATUS_INTERVAL: Duration = Duration::from_millis(500);
 
 /// The curves of the latest step.
 #[derive(Debug, Clone, PartialEq)]
@@ -62,7 +60,6 @@ pub struct Preview {
 #[derive(Default)]
 struct Published {
     preview: Option<Preview>,
-    status: String,
     fresh: bool,
     drawn: bool,
 }
@@ -126,13 +123,13 @@ impl Live {
     }
 
     /// The latest step if it is new, marking it taken.
-    fn take(&self) -> Option<(Option<Preview>, String)> {
+    fn take(&self) -> Option<Option<Preview>> {
         let mut p = self.published.lock().unwrap();
         if !p.fresh {
             return None;
         }
         p.fresh = false;
-        Some((p.preview.clone(), p.status.clone()))
+        Some(p.preview.clone())
     }
 
     /// Releases a worker waiting for the drawing of its step.
@@ -146,11 +143,7 @@ impl Live {
 struct Progress {
     live: Arc<Live>,
     start: Instant,
-    prefix: String,
-    tolerance_mode: bool,
     iteration: usize,
-    best: f64,
-    last_refit: Option<f64>,
 }
 
 impl Monitor for Progress {
@@ -159,7 +152,6 @@ impl Monitor for Progress {
             return true;
         }
         if u.kind == UpdateKind::Refit {
-            self.last_refit = Some(u.error);
             // Per section, as the runs plot shows the runs.
             let count = u.control_points.first().map_or(0, Vec::len);
             self.live.refits.lock().unwrap().push([count as f64, u.error]);
@@ -169,21 +161,9 @@ impl Monitor for Progress {
         self.live.evaluations.store(u.evaluations, Ordering::Relaxed);
         let elapsed = self.start.elapsed().as_secs_f64();
         self.live.log.lock().unwrap().log(self.iteration, u.evaluations, u.error, elapsed);
-        self.best = self.best.min(u.error);
-        let mut status = format!("{}Fitting... {} | Evaluations {} | ", self.prefix, format_duration(elapsed), u.evaluations);
-        if self.tolerance_mode {
-            // The search adds control points as it goes: show where it is.
-            let counts: Vec<usize> = u.control_points.iter().map(Vec::len).collect();
-            status += &format!("Control points {} | RMS error {}", crate::sidebar::count_text(&counts), format_error(u.error));
-            if let Some(d) = self.last_refit {
-                status += &format!(" | Max deviation of the last fit {}", format_error(d));
-            }
-        } else {
-            status += &format!("Best RMS error {}", format_error(self.best));
-        }
         let preview = Preview { control_points: u.control_points.to_vec(), knots: u.knots.to_vec(), degree: u.degree };
         let mut p = self.live.published.lock().unwrap();
-        *p = Published { preview: Some(preview), status, fresh: true, drawn: false };
+        *p = Published { preview: Some(preview), fresh: true, drawn: false };
         if self.live.mode() == LiveMode::Detailed && !cfg!(target_arch = "wasm32") {
             while !p.drawn {
                 let (guard, _) = self.live.drawn.wait_timeout(p, Duration::from_millis(50)).unwrap();
@@ -220,29 +200,24 @@ pub struct FitJob {
     pub options: OptimizationConfig,
     /// Where the outline was cut for the fit: the run keeps it.
     pub cut: Cut,
+    /// The airfoil's name, as its messages say it.
+    pub name: String,
     #[cfg(not(target_arch = "wasm32"))]
     handle: Option<JoinHandle<Result<Outcome>>>,
     #[cfg(target_arch = "wasm32")]
     handle: Option<browser::WorkerFit>,
     last_draw: Option<Instant>,
-    last_status: Option<Instant>,
     /// Refits of a tolerance search already in the runs plot.
     pub shown_refits: usize,
 }
 
 impl FitJob {
-    /// Starts fitting `airfoil`; status texts start with `prefix`.
-    pub fn start(config: SplineConfig, options: OptimizationConfig, airfoil: AirfoilData, live: Arc<Live>, prefix: &str) -> Self {
-        let monitor = Progress {
-            live: live.clone(),
-            start: Instant::now(),
-            prefix: prefix.to_string(),
-            tolerance_mode: options.tolerance.is_some(),
-            iteration: 0,
-            best: f64::INFINITY,
-            last_refit: None,
-        };
+    /// Starts fitting `airfoil`. How far it is shows in the Fit area
+    /// (`Running::progress`), not on the status line.
+    pub fn start(config: SplineConfig, options: OptimizationConfig, airfoil: AirfoilData, live: Arc<Live>) -> Self {
+        let monitor = Progress { live: live.clone(), start: Instant::now(), iteration: 0 };
         let cut = airfoil.cut();
+        let name = airfoil.display_name().to_string();
         let (c, o, a) = (config.clone(), options.clone(), airfoil);
         #[cfg(not(target_arch = "wasm32"))]
         let handle = std::thread::Builder::new()
@@ -251,7 +226,7 @@ impl FitJob {
             .expect("the worker thread starts");
         #[cfg(target_arch = "wasm32")]
         let handle = browser::WorkerFit::start(c, o, a, monitor);
-        FitJob { live, config, options, cut, handle: Some(handle), last_draw: None, last_status: None, shown_refits: 0 }
+        FitJob { live, config, options, cut, name, handle: Some(handle), last_draw: None, shown_refits: 0 }
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -286,9 +261,9 @@ impl FitJob {
         }
     }
 
-    /// The window's tick: a preview to draw and a status to show, if due.
-    pub fn tick(&mut self, mode: LiveMode) -> (Option<Preview>, Option<String>) {
-        let Some((preview, status)) = self.live.take() else { return (None, None) };
+    /// The window's tick: a preview to draw, if due.
+    pub fn tick(&mut self, mode: LiveMode) -> Option<Preview> {
+        let preview = self.live.take()?;
         let now = Instant::now();
         let due = match mode {
             LiveMode::Detailed => true,
@@ -298,14 +273,9 @@ impl FitJob {
         self.live.mark_drawn();
         if due {
             self.last_draw = Some(now);
-            self.last_status = Some(now);
-            return (preview, Some(status));
+            return preview;
         }
-        if self.last_status.is_none_or(|t| now - t >= STATUS_INTERVAL) {
-            self.last_status = Some(now);
-            return (None, Some(status));
-        }
-        (None, None)
+        None
     }
 }
 
@@ -574,27 +544,23 @@ mod browser {
 mod tests {
     use super::*;
 
+    /// A search's step is published with the control points of each
+    /// section, which the live curve draws; its refits are counted for the
+    /// runs plot. How far it is shows in the Fit area, not as text.
     #[test]
-    fn a_tolerance_search_shows_its_control_points() {
+    fn a_tolerance_search_publishes_its_control_points() {
         let live = Live::new("test", LiveMode::Moderate);
-        let mut progress = Progress {
-            live: live.clone(),
-            start: Instant::now(),
-            prefix: String::new(),
-            tolerance_mode: true,
-            iteration: 0,
-            best: f64::INFINITY,
-            last_refit: None,
-        };
+        let mut progress = Progress { live: live.clone(), start: Instant::now(), iteration: 0 };
         let points = |n| vec![Vec2::new(0.0, 0.0); n];
-        let mut update = |sections: Vec<Vec<Vec2>>| {
-            let u = Update { kind: UpdateKind::Evaluation, control_points: &sections, knots: &[], degree: 5, error: 1e-4, evaluations: 3 };
+        let mut update = |sections: Vec<Vec<Vec2>>, kind| {
+            let u = Update { kind, control_points: &sections, knots: &[], degree: 5, error: 1e-4, evaluations: 3 };
             assert!(!progress.update(&u));
-            live.take().unwrap().1
+            live.take().flatten().map(|p| p.control_points.iter().map(Vec::len).collect::<Vec<_>>())
         };
-        assert!(update(vec![points(23)]).contains("| Control points 23 | RMS error "));
-        assert!(update(vec![points(10), points(10)]).contains("| Control points 2 × 10 | "));
-        // Different counts: the curve's, the shared junction point once.
-        assert!(update(vec![points(10), points(12)]).contains("| Control points 21 | "));
+        assert_eq!(update(vec![points(23)], UpdateKind::Evaluation), Some(vec![23]));
+        assert_eq!(update(vec![points(10), points(12)], UpdateKind::Evaluation), Some(vec![10, 12]));
+        assert_eq!(update(vec![points(11), points(11)], UpdateKind::Refit), None, "a refit is no step to draw");
+        assert_eq!(live.refits(), vec![[11.0, 1e-4]]);
+        assert_eq!(live.evaluations(), 3);
     }
 }

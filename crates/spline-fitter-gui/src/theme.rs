@@ -460,6 +460,8 @@ pub mod size {
     pub const PIVOT_GAP: f32 = 12.0;
     /// The column popup.
     pub const COLUMN_POPUP_WIDTH: f32 = 300.0;
+    /// The message log's popover over the status line's right end.
+    pub const MESSAGE_LOG: [f32; 2] = [520.0, 320.0];
     /// Values a column popup lists before it scrolls.
     pub const POPUP_VALUES: usize = 10;
     /// The runs chart's dots: up to `DENSE_RUNS` runs large with a halo,
@@ -883,6 +885,8 @@ pub enum Glyph {
     Open,
     /// Delete: a bin.
     Delete,
+    /// The message log: three lines, the last one shorter.
+    Messages,
     /// Lamps of a run that needs attention, on a 10 grid: missed (a filled
     /// triangle), not converged (the triangle hollow), cancelled (a hollow
     /// square). Failed is the cross.
@@ -945,6 +949,7 @@ impl Glyph {
                 &[(6.0, 4.0), (6.0, 2.5), (10.0, 2.5), (10.0, 4.0)],
                 &[(4.0, 4.0), (5.0, 14.0), (11.0, 14.0), (12.0, 4.0)],
             ],
+            Glyph::Messages => &[&[(3.0, 4.0), (13.0, 4.0)], &[(3.0, 8.0), (13.0, 8.0)], &[(3.0, 12.0), (10.0, 12.0)]],
             Glyph::LampMissed | Glyph::LampNotConverged => &[&[(5.0, 1.0), (9.5, 9.0), (0.5, 9.0), (5.0, 1.0)]],
             Glyph::LampCancelled => &[&[(1.5, 1.5), (8.5, 1.5), (8.5, 8.5), (1.5, 8.5), (1.5, 1.5)]],
         }

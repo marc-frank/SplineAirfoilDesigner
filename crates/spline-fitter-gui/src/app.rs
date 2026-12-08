@@ -71,7 +71,11 @@ pub struct App {
     /// last fitted.
     pub airfoil: Option<AirfoilData>,
     pub fit: Option<FitResult>,
+    /// The status line's message and what it is (crate::messages).
     pub status: String,
+    pub status_kind: crate::messages::Kind,
+    /// The session's messages: the message log.
+    pub messages: crate::messages::Messages,
     pub running: Option<Running>,
     pub live_mode: LiveMode,
     pub main_plot: MainPlot,
@@ -128,8 +132,6 @@ pub struct App {
     saved_display: Option<Display>,
     /// The sidebar settings last written to the settings file.
     saved_settings: Values,
-    /// The status text tells of a failure (drawn in the error colour).
-    pub status_failed: bool,
     /// A fit `on_fit` prepared: it starts on the next frame.
     pub preparing: Option<Box<(spline_fitter::models::SplineConfig, spline_fitter::models::OptimizationConfig, AirfoilData)>>,
     pub dialog: Option<Dialog>,
@@ -205,6 +207,8 @@ impl App {
             airfoil: None,
             fit: None,
             status: "Ready".into(),
+            status_kind: crate::messages::Kind::Ordinary,
+            messages: Default::default(),
             running: None,
             live_mode: LiveMode::Moderate,
             main_plot: MainPlot::default(),
@@ -235,7 +239,6 @@ impl App {
             title_set: None,
             saved_display: None,
             saved_settings,
-            status_failed: false,
             preparing: None,
             dialog: None,
             report_panel: None,
@@ -369,16 +372,45 @@ impl App {
         self.running.is_some() || self.preparing.is_some()
     }
 
+    /// Says `text` on the status line, and keeps it in the message log: an
+    /// ordinary message, in pencil.
     pub fn set_status(&mut self, text: impl Into<String>) {
-        self.status = text.into();
-        self.status_failed = false;
+        self.say(text.into(), crate::messages::Kind::Ordinary);
     }
 
-    /// A failure: the status text, in the error colour, and the error chime.
+    /// An error: the status line says it after the alert cross, in ink, the
+    /// message log counts it until it is opened, and the error chime sounds.
     pub fn fail(&mut self, text: impl Into<String>) {
-        self.status = text.into();
-        self.status_failed = true;
+        self.say(text.into(), crate::messages::Kind::Error);
         crate::chime::error();
+    }
+
+    /// An error kept in the message log only, one line each, while a job
+    /// goes on (a batch's file that failed); the job's end says how many.
+    pub fn log_error(&mut self, text: impl Into<String>) {
+        self.messages.add(&text.into(), crate::messages::Kind::Error);
+    }
+
+    /// A message of the kind it is: ordinary, a problem, or an error.
+    pub fn say_kind(&mut self, text: impl Into<String>, kind: crate::messages::Kind) {
+        match kind {
+            crate::messages::Kind::Error => self.fail(text),
+            kind => self.say(text.into(), kind),
+        }
+    }
+
+    /// The end of a job whose failures the message log already lists, one
+    /// line each: an error, the chime, but not counted again.
+    pub fn fail_after_logged(&mut self, text: impl Into<String>) {
+        let unseen = self.messages.unseen_errors;
+        self.fail(text);
+        self.messages.unseen_errors = unseen;
+    }
+
+    fn say(&mut self, text: String, kind: crate::messages::Kind) {
+        self.messages.add(&text, kind);
+        self.status = text;
+        self.status_kind = kind;
     }
 
     /// The theme and motion settings in effect, before anything is drawn.
@@ -628,7 +660,7 @@ impl App {
                 if project {
                     self.saved_later = None;
                 }
-                self.set_status("Save cancelled.");
+                self.set_status("Save cancelled");
             }
             Incoming::Failed(text) => {
                 // A save that did not end: nothing waits for it any more.
@@ -932,41 +964,6 @@ impl App {
         menu_separator(ui);
         if ui.button("Clear recent files").clicked() {
             self.store.set_recent_files(&[]);
-        }
-    }
-
-    fn status_bar(&mut self, ui: &mut Ui) {
-        let p = &self.palette.clone();
-        let mut show_log = false;
-        let margin = egui::Margin { left: 8, right: 8, top: 2, bottom: 3 };
-        egui::Panel::bottom("status").exact_size(size::STATUS_HEIGHT).frame(egui::Frame::new().fill(p.frame).inner_margin(margin)).show(ui, |ui| {
-            let color = if self.status_failed { p.alert } else { p.pencil };
-            ui.horizontal_centered(|ui| {
-                // The log hidden, the way back is here, at the right.
-                if !self.explorer_visible {
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        ui.add_space(size::GRIP);
-                        if widgets::flat_icon_button(ui, p, crate::theme::Glyph::ChevronUp, "Show the project explorer (Ctrl+Shift+E)").clicked() {
-                            show_log = true;
-                        }
-                        ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                            ui.add(egui::Label::new(RichText::new(&self.status).color(color)).truncate()).on_hover_text(&self.status);
-                        });
-                    });
-                } else {
-                    // One line, never wrapping: a long message ends in an
-                    // ellipsis and shows whole on hover.
-                    ui.add(egui::Label::new(RichText::new(&self.status).color(color)).truncate()).on_hover_text(&self.status);
-                }
-            });
-            // The size grip in the window's corner (none when maximized).
-            if !ui.input(|i| i.viewport().maximized.unwrap_or(false)) {
-                let corner = ui.max_rect().right_bottom() + egui::vec2(margin.right as f32, margin.bottom as f32);
-                widgets::size_grip(ui, p, corner);
-            }
-        });
-        if show_log {
-            self.set_explorer_visible(true);
         }
     }
 

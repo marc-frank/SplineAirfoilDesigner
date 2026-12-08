@@ -1091,7 +1091,7 @@ impl crate::fitting::Running {
             }
             (Running::Fit(_), _) => format!("Fitting {}.", fit_words(config, options)),
             (Running::Sweep(..), Progress::Steps { done, of }) => {
-                let step = self.step_label().map(|l| format!(": {}", l.to_lowercase())).unwrap_or_default();
+                let step = self.step_label().map(|l| format!(": {l}")).unwrap_or_default();
                 format!("Fitting the {} of {of}{step}.", ordinal(done + 1))
             }
             (_, Progress::Steps { done, of }) => format!("Converting the {} of {of} files.", ordinal((done + 1).min(of))),

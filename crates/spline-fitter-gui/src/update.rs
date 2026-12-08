@@ -427,7 +427,7 @@ impl App {
         if self.updates.check.is_none() && !cfg!(test) {
             self.updates.check = Some(Check::start(ctx.clone()));
         }
-        self.set_status("Checking for updates...");
+        self.set_status("Checking for updates");
     }
 
     /// Help > Check when the app starts.

@@ -847,7 +847,7 @@ impl App {
             1 => " and 1 tolerance search".into(),
             n => format!(" and {n} tolerance searches"),
         };
-        self.set_status(format!("Deleted {k} run{}{searches}; Edit > Restore deleted runs brings them back", if k == 1 { "" } else { "s" }));
+        self.set_status(format!("Deleted {k} run{}{searches}. Edit > Restore deleted runs brings them back.", if k == 1 { "" } else { "s" }));
     }
 
     /// Brings back what the latest deletion took away, each item to its
@@ -920,7 +920,7 @@ impl App {
             1 => " and its run".into(),
             k => format!(" and its {k} runs"),
         };
-        self.set_status(format!("Removed {name}{runs} from the project; Edit > Restore deleted runs brings them back"));
+        self.set_status(format!("Removed {name}{runs} from the project. Edit > Restore deleted runs brings them back."));
     }
 
     /// Redraws the comparison plot from the visible runs.

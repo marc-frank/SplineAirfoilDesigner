@@ -473,8 +473,8 @@ the window, at 342 and at 420 with every kind of row showing, and
 
 ### The frame (`sheet.rs`, `report.rs`)
 
-From top to bottom: the menu bar (28); the body; the status line (26),
-one line that ends in an ellipsis and shows whole on hover. In the body:
+From top to bottom: the menu bar (28); the body; the status line (26).
+In the body:
 
 - **The settings column** at the left, 342 by default and at least, up
   to 420 (`SIDEBAR_MAX_WIDTH`), remembered; Ctrl+B folds it to a 28 rail.
@@ -538,6 +538,41 @@ one line that ends in an ellipsis and shows whole on hover. In the body:
 
 Every size is worked out on every frame from the window and the drags,
 never from content. The least window is 880 x 420 (`MIN_WINDOW`).
+
+### The status line and the message log (`messages.rs`)
+
+- **The status line** (26, frame, a rule as its top pixel) is one line
+  that never wraps: a long message ends in an ellipsis and shows whole on
+  hover. Three kinds of message (`messages::Kind`): ordinary, in pencil;
+  a problem (a tolerance missed, a solver that did not converge), its
+  lamp, then ink text; an error, the alert cross, then ink text, and the
+  error chime (`App::fail`). The glyph carries the colour; the text stays
+  ink, for reading.
+- **At its right**: the message log icon (three lines, named
+  "Messages"), with the count of errors not yet seen in alert Base Bold
+  beside it; the size grip in the corner when the window is not
+  maximized; the chevron that shows a hidden log.
+- **Progress has one home, the Fit area.** The status line announces a
+  job and says how it ended, in the action's own words: "Fitting e387: 2 ×
+  11 control points, degree 5, G3 continuity", "Fitted e387: 2 × 11
+  control points, max deviation 8.24e-06, missed 2e-06, in 6 ms",
+  "Fitted 23 runs in 3.80 s. Lowest RMS deviation 5.49e-07 at degree 5,
+  30 control points, now in the fit settings.", "Batch done: 1,597 of
+  1,600 files in 4m 12s, 3 failed. The message log lists them.",
+  "Cancelled e387 after 31 evaluations".
+- **The message log**: a level-1 popover over the line's right end, 520
+  x 320: "Errors only" and the copy icon in its top row, then the
+  session's last 200 messages, newest first, each with its time (pencil)
+  and glyph, wrapped under itself. A sweep's or batch's failures land here
+  one line each ("e912.dat: no coordinates in the file"; `App::log_error`)
+  and the job's end counts them once. Opening it marks the errors seen;
+  Esc or a click elsewhere closes it. Copy gives a line per message, its
+  time, kind and text tab separated.
+- **Wording**: one-line statuses have no final period; messages of more
+  than one sentence end each with one. A name comes first and the error
+  after it in lower case where its first word is a plain word
+  (`messages::lower_first`): "Cannot open library.asfproj: the file is
+  not a project file".
 
 ### The log (`log.rs`, `profiles.rs`)
 
@@ -744,6 +779,8 @@ are filled.
   one (not converged), a cross (failed), in alert; a hollow square
   (cancelled) in pencil.
 - **The sweep toggle is a dimension line** (`Glyph::Sweep`, |←→|).
+- **Three lines are the message log** (`Glyph::Messages`), at the status
+  line's right.
 - Text symbols are limited to → (from one value to the next), Greek
   letters for maths (κ, dκ/ds) and × between numbers ("2 × 10").
 

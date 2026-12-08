@@ -8,7 +8,7 @@ use spline_fitter::formatting::{decimal_point, number};
 use crate::theme::{size, typeface, Glyph, Line, Palette, SettingsGrid};
 
 /// The corners of a control: things you press or type into.
-fn control_radius() -> CornerRadius {
+pub(crate) fn control_radius() -> CornerRadius {
     CornerRadius::same(size::CONTROL_RADIUS)
 }
 

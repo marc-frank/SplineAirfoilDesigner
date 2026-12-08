@@ -468,7 +468,7 @@ impl App {
                         false
                     }
                     Answer::Reject => {
-                        self.set_status("Export cancelled.");
+                        self.set_status("Export cancelled");
                         false
                     }
                     Answer::Open => true,
@@ -698,7 +698,7 @@ impl App {
                         false
                     }
                     Answer::Reject => {
-                        self.set_status("Save cancelled.");
+                        self.set_status("Save cancelled");
                         false
                     }
                     Answer::Open => true,
@@ -718,7 +718,7 @@ impl App {
                 });
                 match answer {
                     Answer::Reject => {
-                        self.set_status("Open cancelled.");
+                        self.set_status("Open cancelled");
                         false
                     }
                     _ if more => {
@@ -746,7 +746,7 @@ impl App {
                 });
                 match answer {
                     Answer::Reject => {
-                        self.set_status("Save cancelled.");
+                        self.set_status("Save cancelled");
                         false
                     }
                     _ if more => {

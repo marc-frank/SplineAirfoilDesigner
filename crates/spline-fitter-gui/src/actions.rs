@@ -19,6 +19,7 @@ use spline_fitter::{Result, Vec2};
 
 use crate::app::App;
 use crate::dialogs::{CadChoice, Dialog, ReadReport};
+use crate::messages::lower_first;
 
 /// Fewest pasted coordinates that make an airfoil.
 const MIN_PASTED_POINTS: usize = 5;
@@ -171,6 +172,26 @@ enum ProjectSource {
 }
 
 /// What a finished save says: the browser downloads the file.
+/// A file name as messages say it: "library.asfproj".
+pub(crate) fn file_name(path: &Path) -> String {
+    path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned())
+}
+
+/// What a file of another type says: "Cannot open .x files. Open an
+/// airfoil (.dat) or a project (.asfproj)."
+fn cannot_open_type(ext: &str) -> String {
+    let what = if ext.is_empty() { "files without an extension".to_string() } else { format!("{ext} files") };
+    format!("Cannot open {what}. Open an airfoil (.dat) or a project (.asfproj).")
+}
+
+/// A save that failed: "Could not save library.asfproj: the disk is
+/// full. The file on disk is unchanged." (a project is written beside its
+/// file and put in its place only when whole).
+pub(crate) fn could_not_save(path: &Path, error: &str) -> String {
+    let why = error.strip_prefix("Save failed: ").unwrap_or(error).trim_end_matches('.');
+    format!("Could not save {}: {}. The file on disk is unchanged.", file_name(path), lower_first(why))
+}
+
 const SAVED: &str = if cfg!(target_arch = "wasm32") { "Downloaded" } else { "Saved" };
 
 fn extension(path: &Path) -> String {
@@ -242,7 +263,7 @@ impl App {
     #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     pub fn open_bytes(&mut self, name: &str, bytes: &[u8], path: Option<&str>) {
         if self.fitting() {
-            self.set_status("Cancel the running fit to open a file");
+            self.set_status("Cancel the fit first (Esc) to open a file");
             return;
         }
         let ext = extension(Path::new(name));
@@ -253,14 +274,14 @@ impl App {
             let parsed = parse_airfoil_text(&decode(bytes), Some(&stem));
             self.set_parsed_airfoil(Ok(parsed), &stem, path.unwrap_or(""));
         } else {
-            self.set_status(format!("Unsupported file type: {ext}"));
+            self.fail(cannot_open_type(&ext));
         }
     }
 
     /// Opens an airfoil or project file (recent files, drag and drop).
     pub fn open_path(&mut self, path: &Path) {
         if self.fitting() {
-            self.set_status("Cancel the running fit to open a file");
+            self.set_status("Cancel the fit first (Esc) to open a file");
             return;
         }
         // The browser reopens a file it was allowed to keep; it answers later.
@@ -270,7 +291,10 @@ impl App {
         {
             if !path.is_file() {
                 self.store.remove_recent(&path.to_string_lossy());
-                self.fail(format!("File not found: {}", path.display()));
+                self.fail(format!(
+                    "Not found: {}. It may have been moved or renamed; open it from its new place (Ctrl+O).",
+                    path.display()
+                ));
                 return;
             }
             if extension(path) == ".asfproj" {
@@ -285,7 +309,7 @@ impl App {
     fn load_airfoil(&mut self, path: &Path) {
         let ext = extension(path);
         if ext != ".dat" {
-            self.set_status(format!("Unsupported file type: {ext}"));
+            self.fail(cannot_open_type(&ext));
             return;
         }
         let filename = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
@@ -296,13 +320,13 @@ impl App {
     /// Makes a read airfoil file the airfoil; `path` is empty for one the
     /// browser read.
     fn set_parsed_airfoil(&mut self, parsed: Result<Option<ParsedAirfoil>>, filename: &str, path: &str) {
+        let source = Path::new(path).file_name().map_or_else(|| format!("{filename}.dat"), |f| f.to_string_lossy().into_owned());
         let parsed = match parsed {
-            Err(e) => return self.fail(format!("Failed to load: {e}")),
-            Ok(None) => return self.fail("No coordinates found in the file"),
+            Err(e) => return self.fail(format!("Cannot open {source}: {}", lower_first(&e.0))),
+            Ok(None) => return self.fail(format!("No coordinates in {source}: the file needs x y pairs, one point per line.")),
             Ok(Some(p)) => p,
         };
         let name = parsed.name.clone().unwrap_or_else(|| filename.to_string());
-        let source = Path::new(path).file_name().map_or_else(|| format!("{filename}.dat"), |f| f.to_string_lossy().into_owned());
         self.offer_corrections(parsed, &source, filename, &name, path, "Loaded", |p| p);
     }
 
@@ -326,7 +350,7 @@ impl App {
         // the window as it was.
         let outline = Outline { coordinates: coords, filename: filename.into(), name: name.into(), precision };
         if let Err(e) = self.cut_by_settings(&outline) {
-            self.fail(format!("Failed to load: {e}"));
+            self.fail(format!("Cannot open {}: {}", outline.display_name(), lower_first(&e.0)));
             return false;
         }
         let project = self.projects.file.get_or_insert_with(ProjectFile::default);
@@ -559,7 +583,7 @@ impl App {
     /// File > Save fitted airfoil: asks for the points per side first.
     pub fn on_save_airfoil(&mut self) {
         let (Some(_), Some(airfoil)) = (&self.fit, &self.airfoil) else {
-            return self.set_status("No fitted spline to save.");
+            return self.set_status("No fitted spline to save");
         };
         let default = 20.max(airfoil.coordinates.len().div_ceil(2));
         self.dialog = Some(Dialog::points_per_side(default));
@@ -573,17 +597,17 @@ impl App {
             resample(&fit.curves(), per_side).and_then(|points| airfoil_data_text(&points, Some(name), Some(airfoil.precision.max(6))))
         };
         match self.save_text_as("Save fitted airfoil", &default, ("Airfoil data", &["dat"]), make) {
-            None => self.set_status("Save cancelled."),
+            None => self.set_status("Save cancelled"),
             Some(Ok(Some(path))) => self.set_status(format!("{SAVED}: {}", path.display())),
             Some(Ok(None)) => {}
-            Some(Err(e)) => self.fail(format!("Save failed: {e}")),
+            Some(Err(e)) => self.fail(format!("Could not save the file: {}", lower_first(&e.0))),
         }
     }
 
     /// File > Save spline.
     pub fn on_save_spline(&mut self) {
         let (Some(fit), Some(airfoil)) = (self.fit.clone(), self.airfoil.clone()) else {
-            return self.set_status("No fitted spline to save.");
+            return self.set_status("No fitted spline to save");
         };
         let default = format!("{}.deg{}.spline.dat", file_stem(airfoil.file_base(), "airfoil"), fit.degree);
         // A label a junction of the curve: of the run on screen, the
@@ -607,17 +631,17 @@ impl App {
         };
         let make = |_: &Path| spline_data_text(&spline, Some(12));
         match self.save_text_as("Save spline control points", &default, ("Spline data", &["spline.dat", "dat"]), make) {
-            None => self.set_status("Save cancelled."),
+            None => self.set_status("Save cancelled"),
             Some(Ok(Some(path))) => self.set_status(format!("{SAVED}: {}", path.display())),
             Some(Ok(None)) => {}
-            Some(Err(e)) => self.fail(format!("Save failed: {e}")),
+            Some(Err(e)) => self.fail(format!("Could not save the file: {}", lower_first(&e.0))),
         }
     }
 
     /// File > Export CAD.
     pub fn on_export_cad(&mut self) {
         if self.fit.is_none() {
-            return self.set_status("No fitted spline to export.");
+            return self.set_status("No fitted spline to export");
         }
         self.dialog = Some(Dialog::cad(&self.store));
     }
@@ -645,10 +669,10 @@ impl App {
             Ok(export::text(path, &curves, choice.scale, units)?)
         };
         match self.save_text_as("Export CAD", &default, (label, &[suffix.trim_start_matches('.')]), make) {
-            None => self.set_status("Export cancelled."),
+            None => self.set_status("Export cancelled"),
             Some(Ok(Some(path))) => self.set_status(format!("Exported: {}", path.display())),
             Some(Ok(None)) => {}
-            Some(Err(e)) => self.fail(format!("Export failed: {e}")),
+            Some(Err(e)) => self.fail(format!("Could not export the curve: {}", lower_first(&e.0))),
         }
     }
 
@@ -751,7 +775,7 @@ impl App {
     /// cancel it. False when the project was not opened and will not be.
     fn open_project_from(&mut self, source: ProjectSource) -> bool {
         if self.fitting() {
-            self.set_status("Cancel the running fit to open a file");
+            self.set_status("Cancel the fit first (Esc) to open a file");
             return false;
         }
         let (bytes, path, recent) = match source {
@@ -765,7 +789,7 @@ impl App {
         let opened = match bytes.and_then(v3::open) {
             Ok(opened) => opened,
             Err(e) => {
-                self.fail(format!("Failed to load project: {e}"));
+                self.fail(format!("Cannot open {}: {}", file_name(&path), lower_first(&e.0)));
                 return false;
             }
         };
@@ -783,14 +807,14 @@ impl App {
         // the dialog, where the dialog is inside the window): its run
         // belongs to the project that is open, which stays.
         if self.fitting() {
-            self.set_status("Cancel the running fit to open a file");
+            self.set_status("Cancel the fit first (Esc) to open a file");
             return false;
         }
         let Opening { opened, path, recent } = opening;
         match opened.finish() {
             Ok(loaded) => self.open_loaded(loaded, path, recent),
             Err(e) => {
-                self.fail(format!("Failed to load project: {e}"));
+                self.fail(format!("Cannot open {}: {}", file_name(&path), lower_first(&e.0)));
                 false
             }
         }
@@ -903,7 +927,7 @@ impl App {
             })),
             save_first: false,
             default_accept: true,
-            cancelled: "Save cancelled.".into(),
+            cancelled: "Save cancelled".into(),
             then: Box::new(move |app: &mut App| {
                 app.begin_saving(path, false);
                 app.go_on_when_saved(then.borrow_mut().take());
@@ -929,7 +953,7 @@ impl App {
     /// File > Save project as.
     pub fn on_save_project_as(&mut self) {
         let Some(file) = &self.projects.file else {
-            return self.set_status("No airfoil loaded to save.");
+            return self.set_status("No airfoil loaded to save");
         };
         // Named after its airfoil while it has one.
         let base = match &file.airfoils[..] {
@@ -955,7 +979,7 @@ impl App {
             .add_filter("Spline project", &["asfproj"])
             .save_file()
         else {
-            return self.set_status("Save cancelled.");
+            return self.set_status("Save cancelled");
         };
         if extension(&path) != ".asfproj" {
             path = PathBuf::from(format!("{}.asfproj", path.display()));
@@ -969,7 +993,7 @@ impl App {
                     otherwise: None,
                     save_first: false,
                     default_accept: false,
-                    cancelled: "Save cancelled.".into(),
+                    cancelled: "Save cancelled".into(),
                     then: Box::new(move |app: &mut App| app.save_project_to(path)),
                 }));
                 return;
@@ -996,7 +1020,7 @@ impl App {
         // while the click that asked still lets it.
         let sink = match open_sink(&path) {
             Ok(sink) => sink,
-            Err(e) => return self.fail(format!("Save failed: {e}")),
+            Err(e) => return self.fail(could_not_save(&path, &e.0)),
         };
         let Some(file) = self.projects.file.as_mut() else { return };
         let mut saving = Saving { writer: ProjectWriter::new(file, sink), path, becomes, stamp: self.projects.stamp, then: None };
@@ -1014,7 +1038,7 @@ impl App {
     /// place, then goes on with what waited for the save.
     pub fn finish_saving(&mut self, saving: Saving) {
         if saving.given_up() {
-            return self.set_status("Save cancelled.");
+            return self.set_status("Save cancelled");
         }
         let Saving { writer, path, becomes, stamp, then } = saving;
         // A project the reader would refuse is not saved: the error says
@@ -1022,7 +1046,7 @@ impl App {
         // one the file did not take ("Save failed: <why>").
         let sink = match writer.finish() {
             Ok(sink) => sink,
-            Err(e) => return self.fail(e.0),
+            Err(e) => return self.fail(could_not_save(&path, &e.0)),
         };
         match end_saving(sink) {
             // The browser saves it and says so later (`project_saved`).
@@ -1043,7 +1067,7 @@ impl App {
                     then(self);
                 }
             }
-            Err(e) => self.fail(format!("Save failed: {e}")),
+            Err(e) => self.fail(could_not_save(&path, &e.0)),
         }
     }
 
