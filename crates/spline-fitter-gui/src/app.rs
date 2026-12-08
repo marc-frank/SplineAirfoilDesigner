@@ -382,30 +382,32 @@ impl App {
         if self.saved_display.as_ref() == Some(&d) {
             return;
         }
-        let s = &mut self.store;
-        s.set_bool("display/curve", d.curve);
-        s.set_int("display/curve_density", d.curve_density as i64);
-        s.set_bool("display/polygon", d.polygon);
-        s.set_bool("display/knots", d.knots);
-        s.set_bool("display/extrema", d.extrema);
-        s.set_bool("display/comb", d.comb);
-        s.set_int("display/comb_quantity", d.comb_quantity as i64);
-        s.set_bool("display/comb_linear", d.comb_linear);
-        s.set_bool("display/comb_auto", d.comb_auto);
-        s.set_float("display/comb_height", d.comb_height);
-        s.set_int("display/comb_density", d.comb_density as i64);
-        s.set_bool("display/deviation", d.deviation);
-        s.set_bool("display/deviation_auto", d.deviation_auto);
-        s.set_float("display/deviation_scale", d.deviation_scale);
-        s.set_bool("display/trace_deviation", d.trace_deviation);
-        s.set_bool("display/trace_curvature", d.trace_curvature);
-        s.set_bool("display/trace_last", d.trace_last);
-        s.set_bool("display/trace_data_curvature", d.trace_data_curvature);
-        s.set_int("display/live", d.live as i64);
-        s.set_int("display/loss_x", d.loss_x as i64);
-        s.set_int("display/loss_log", d.loss_log as i64);
-        s.set_string("display/runs_x", d.runs_x);
-        s.set_string("display/runs_y", d.runs_y);
+        // One write of the settings file for all of them.
+        self.store.set_many(|s| {
+            s.set_bool("display/curve", d.curve);
+            s.set_int("display/curve_density", d.curve_density as i64);
+            s.set_bool("display/polygon", d.polygon);
+            s.set_bool("display/knots", d.knots);
+            s.set_bool("display/extrema", d.extrema);
+            s.set_bool("display/comb", d.comb);
+            s.set_int("display/comb_quantity", d.comb_quantity as i64);
+            s.set_bool("display/comb_linear", d.comb_linear);
+            s.set_bool("display/comb_auto", d.comb_auto);
+            s.set_float("display/comb_height", d.comb_height);
+            s.set_int("display/comb_density", d.comb_density as i64);
+            s.set_bool("display/deviation", d.deviation);
+            s.set_bool("display/deviation_auto", d.deviation_auto);
+            s.set_float("display/deviation_scale", d.deviation_scale);
+            s.set_bool("display/trace_deviation", d.trace_deviation);
+            s.set_bool("display/trace_curvature", d.trace_curvature);
+            s.set_bool("display/trace_last", d.trace_last);
+            s.set_bool("display/trace_data_curvature", d.trace_data_curvature);
+            s.set_int("display/live", d.live as i64);
+            s.set_int("display/loss_x", d.loss_x as i64);
+            s.set_int("display/loss_log", d.loss_log as i64);
+            s.set_string("display/runs_x", d.runs_x);
+            s.set_string("display/runs_y", d.runs_y);
+        });
         self.saved_display = Some(d);
     }
 

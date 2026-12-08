@@ -15,6 +15,11 @@ const WEB_KEY: &str = "AirfoilSplineFitter.settings";
 pub struct Store {
     path: Option<PathBuf>,
     values: Map<String, Value>,
+    /// Inside `set_many`: the values are written once, at its end.
+    holding: bool,
+    /// How many times the values were written (under test, would have
+    /// been): each write is the whole file, in the frame.
+    pub writes: usize,
 }
 
 /// A path as the user knows it: a file the browser keeps
@@ -29,7 +34,7 @@ pub fn shown_path(path: &str) -> &str {
 impl Store {
     pub fn open() -> Self {
         if cfg!(test) {
-            return Store { path: None, values: Map::new() };
+            return Store { path: None, values: Map::new(), holding: false, writes: 0 };
         }
         #[cfg(not(target_arch = "wasm32"))]
         let (path, text) = {
@@ -40,10 +45,14 @@ impl Store {
         #[cfg(target_arch = "wasm32")]
         let (path, text) = (Some(PathBuf::from(WEB_KEY)), crate::web::load_settings(WEB_KEY));
         let values = text.and_then(|t| serde_json::from_str::<Value>(&t).ok()).and_then(|v| v.as_object().cloned()).unwrap_or_default();
-        Store { path, values }
+        Store { path, values, holding: false, writes: 0 }
     }
 
-    fn save(&self) {
+    fn save(&mut self) {
+        if self.holding {
+            return;
+        }
+        self.writes += 1;
         let Some(path) = &self.path else { return };
         let text = Value::Object(self.values.clone()).to_string();
         #[cfg(target_arch = "wasm32")]
@@ -55,6 +64,14 @@ impl Store {
             }
             let _ = std::fs::write(path, text);
         }
+    }
+
+    /// Sets several values with one write of the file, not one each.
+    pub fn set_many(&mut self, set: impl FnOnce(&mut Store)) {
+        let held = std::mem::replace(&mut self.holding, true);
+        set(self);
+        self.holding = held;
+        self.save();
     }
 
     fn set(&mut self, key: &str, value: Value) {

@@ -1291,8 +1291,11 @@ impl App {
         let was = self.explorer.grouped();
         self.explorer.pivot = view == 1;
         self.explorer.chart = view == 2;
-        self.store.set_bool("explorer/pivot", self.explorer.pivot);
-        self.store.set_bool("explorer/chart", self.explorer.chart);
+        let (pivot, chart) = (self.explorer.pivot, self.explorer.chart);
+        self.store.set_many(|s| {
+            s.set_bool("explorer/pivot", pivot);
+            s.set_bool("explorer/chart", chart);
+        });
         self.ungroup_rows(was);
     }
 

@@ -226,7 +226,11 @@ narrower than its gutters (a narrow page in the browser) is not drawn.
   are as near, as at a closed trailing edge, the one the chain has
   reached, so the first point stands at the start and the last at the
   end); before a fit, at the same blend along the data
-  (`polyline_stations`).
+  (`polyline_stations`). The shape (the stations, the curvature's
+  reference, the curvature points) is measured anew with every curve,
+  but while a fit runs or a held key steps through the runs at most ten
+  times a second: between, the points are placed on the stations last
+  measured, and the run shown gets its own once the key is let go.
 - **Heights**: each channel (a 16 title line in Micro pencil over its
   plot area) is 64 in a sheet of at least 450, 52 from 370, 48 from 330;
   below, the one last chosen in View > Trace at 48 while the sheet is at

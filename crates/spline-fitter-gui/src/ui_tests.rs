@@ -5970,6 +5970,16 @@ fn stepping_through_the_library() {
     }
     steps.sort_by(f64::total_cmp);
     println!("Down: median {:.1} ms, max {:.1} ms", steps[steps.len() / 2], steps[steps.len() - 1]);
+    // Held: the key repeating, as the keyboard sends it.
+    let mut held = Vec::new();
+    for _ in 0..50 {
+        h.input_mut().events.push(egui::Event::Key { key: egui::Key::ArrowDown, physical_key: None, pressed: true, repeat: true, modifiers: egui::Modifiers::NONE });
+        let t = std::time::Instant::now();
+        h.step();
+        held.push(t.elapsed().as_secs_f64() * 1000.0);
+    }
+    held.sort_by(f64::total_cmp);
+    println!("Held Down: median {:.1} ms, p90 {:.1} ms, max {:.1} ms", held[held.len() / 2], held[held.len() * 9 / 10], held[held.len() - 1]);
     let app = h.state_mut();
     let row = app.table().order[40];
     let order = app.table().order.clone();
@@ -9434,4 +9444,57 @@ fn a_picker_opens_after_its_dialog_is_gone() {
     assert_ne!(h.state().status, "after");
     h.run_steps(2);
     assert_eq!(h.state().status, "after", "two passes later");
+}
+
+/// Holding Down in the log steps faster than the trace measures a run's
+/// shape: while the key repeats the trace keeps the shape it measured for
+/// up to a tenth of a second, as while a fit runs, and measures the run
+/// shown once the key is let go.
+#[test]
+fn a_held_key_steps_without_measuring_every_run_s_shape() {
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 41, true);
+    h.run_steps(2);
+    for count in [8, 9, 10, 11, 12] {
+        h.state_mut().settings.control_points.value.set(count);
+        h.run_steps(1);
+        h.state_mut().on_fit();
+        finish(&mut h);
+    }
+    let first = h.state_mut().table().order[0];
+    h.state_mut().select_run(first);
+    h.ctx.memory_mut(|m| m.request_focus(crate::log::table_focus()));
+    h.run_steps(3);
+    let repeat = |h: &mut Harness<'static, App>| {
+        h.input_mut().events.push(egui::Event::Key { key: egui::Key::ArrowDown, physical_key: None, pressed: true, repeat: true, modifiers: egui::Modifiers::NONE });
+        h.step();
+    };
+    let (shapes, shown) = (h.state().trace.shapes, h.state().projects.shown_run);
+    for _ in 0..4 {
+        repeat(&mut h);
+    }
+    assert_ne!(h.state().projects.shown_run, shown, "the held key stepped");
+    // (One shape a tenth of a second: fewer than the steps, however slow
+    // the machine's frames are below that.)
+    assert!(h.state().trace.shapes - shapes < 4, "fewer shapes than steps while the key repeats ({})", h.state().trace.shapes - shapes);
+    // Let go: the run shown gets its own shape.
+    let held = h.state().trace.shapes;
+    std::thread::sleep(Duration::from_millis(120));
+    h.run_steps(2);
+    assert_eq!(h.state().trace.shapes, held + 1, "measured once the key is let go");
+}
+
+/// A change of a display choice (a layer of the profile toggled in the
+/// legend) writes the settings file once, not once a key.
+#[test]
+fn a_display_choice_is_written_once() {
+    let mut h = harness();
+    h.run_steps(2);
+    let before = h.state().store.writes;
+    h.state_mut().main_plot.show_knots = !h.state().main_plot.show_knots;
+    h.run_steps(2);
+    assert_eq!(h.state().store.writes - before, 1);
+    let before = h.state().store.writes;
+    h.state_mut().set_log_view(1);
+    assert_eq!(h.state().store.writes - before, 1, "the log's view, once");
 }

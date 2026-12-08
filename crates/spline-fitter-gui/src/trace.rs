@@ -368,7 +368,7 @@ impl Measured {
     }
 
     /// The profile's data and curves measured for `key`. While `live` (a
-    /// fit runs) the shape of `previous` is kept for up to a tenth of a
+    /// fit runs, or a held key steps) the shape of `previous` is kept for up to a tenth of a
     /// second where it is of as many curves and the same choices; the
     /// points are always placed anew. Whether the shape was measured anew.
     fn of(plot: &mut MainPlot, key: Key, previous: Option<Measured>, live: bool) -> (Self, bool) {
@@ -807,11 +807,14 @@ impl Trace {
         let quantity = plot.comb.quantity.min(SYMBOLS.len() - 1);
         let curvature = channels.iter().any(|c| c.0 == Channel::Curvature);
         let key = (plot.generation(), quantity, plot.show_extrema, curvature);
-        // Measured anew with every curve; a shape kept while a fit runs is
-        // measured anew once its tenth of a second is up.
+        // Measured anew with every curve; a shape kept while a fit runs, or
+        // while a held key steps through the runs (a key repeating comes
+        // faster than a shape is measured), is measured anew once its tenth
+        // of a second is up, and so after the key is let go.
+        let held = ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Key { pressed: true, repeat: true, .. })));
         let shape_due = self.measured.as_ref().is_some_and(|m| m.shape != key && m.shaped.elapsed().as_millis() >= LIVE_SHAPE_MS);
         if self.measured.as_ref().is_none_or(|m| m.key != key) || shape_due {
-            let (fresh, shaped) = Measured::of(plot, key, self.measured.take(), fitting);
+            let (fresh, shaped) = Measured::of(plot, key, self.measured.take(), fitting || held);
             self.shapes += usize::from(shaped);
             self.measured = Some(fresh);
         }
