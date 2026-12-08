@@ -132,6 +132,21 @@ def test_fit_airfoil_joins_a_junction_on_a_corner_with_g0():
     assert [len(s) for s in bv.split_sections(kinked, 1)] == [401]
 
 
+def test_points_that_tie_for_the_nose_meet_between_them():
+    # NACA 0012 without its nose point: the two points beside it are as far
+    # from the trailing edge as each other. The sections end on one point
+    # between them, on the axis, whichever way the points are listed.
+    points = [tuple(p) for p in bv.naca4("0012", 81)]
+    del points[80]
+    upper, lower = bv.split_sections(points, 2)
+    assert (len(upper), len(lower)) == (81, 81)
+    assert tuple(upper[-1]) == tuple(lower[0])
+    x, y = upper[-1]
+    assert y == 0.0 and 0.0 < x < points[79][0]
+    back = bv.split_sections(points[::-1], 2)
+    assert tuple(back[0][-1]) == (x, y)
+
+
 def test_few_points_get_company_on_their_smoothest_curve():
     line = bv.smoothest_through([(0.0, 0.0), (1.0, 2.0)], 5)
     assert len(line) == 5

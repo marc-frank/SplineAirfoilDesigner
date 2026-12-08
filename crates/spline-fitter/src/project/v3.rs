@@ -32,7 +32,7 @@ use super::legacy::{skip_space, value_end};
 use super::model::{AirfoilKey, LoadedProject, ProjectAirfoil, ProjectFile, Run, Search, SearchOutcomeStored};
 use super::{now_iso, platform};
 use crate::analysis::{FairnessReport, JunctionReport, Report, ShapeReport};
-use crate::geometry::{Cut, Outline, Seam};
+use crate::geometry::{Cut, Outline, Place, Seam};
 use crate::models::{
     ContinuityMode, FitResult, IterationRecord, OptimizationConfig, OptimizerType, Parameterization, SplineConfig, ToleranceMetric,
 };
@@ -495,12 +495,70 @@ record! {
     }
 }
 
+/// A point given as its two coordinates, `[x, y]`.
+#[derive(Debug)]
+struct Xy(Vec2);
+
+impl<'de> Deserialize<'de> for Xy {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
+        let List(values) = List::<F64>::deserialize(deserializer)?;
+        match values.as_slice() {
+            [x, y] => Ok(Xy(Vec2::new(x.0, y.0))),
+            _ => Err(de::Error::invalid_length(values.len(), &"two coordinates")),
+        }
+    }
+}
+
 record! {
-    /// Where the outline was cut: junctions are point indices; corners
-    /// those of them on a corner; layout the junction of the layout each
-    /// is, or null for a corner beside them.
+    /// A junction inserted between points `after` and `after + 1` of the
+    /// outline, at a point that is none of them.
+    struct InsertedDto {
+        after: required Whole<u32>,
+        point: required Xy,
+    }
+}
+
+/// A junction of a cut: on a point (its index), or inserted between two
+/// points (an object, [`InsertedDto`]).
+#[derive(Debug)]
+enum JunctionDto {
+    Point(u32),
+    Inserted(InsertedDto),
+}
+
+impl<'de> Deserialize<'de> for JunctionDto {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
+        struct Junction;
+        impl<'de> Visitor<'de> for Junction {
+            type Value = JunctionDto;
+
+            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+                f.write_str("a point index or an inserted junction")
+            }
+
+            fn visit_u64<E: de::Error>(self, v: u64) -> std::result::Result<JunctionDto, E> {
+                u32::try_from(v).map(JunctionDto::Point).map_err(|_| E::invalid_value(Unexpected::Unsigned(v), &u32::RANGE))
+            }
+
+            fn visit_i64<E: de::Error>(self, v: i64) -> std::result::Result<JunctionDto, E> {
+                u32::try_from(v).map(JunctionDto::Point).map_err(|_| E::invalid_value(Unexpected::Signed(v), &u32::RANGE))
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, map: A) -> std::result::Result<JunctionDto, A::Error> {
+                InsertedDto::deserialize(de::value::MapAccessDeserializer::new(map)).map(JunctionDto::Inserted)
+            }
+        }
+        deserializer.deserialize_any(Junction)
+    }
+}
+
+record! {
+    /// Where the outline was cut: junctions on point indices or inserted
+    /// between two points; corners those on a corner (point indices);
+    /// layout the junction of the layout each is, or null for a corner
+    /// beside them.
     struct CutDto {
-        junctions: required List<Whole<u32>>,
+        junctions: required List<JunctionDto>,
         corners: required List<Whole<u32>>,
         layout: optional List<Option<Whole<u32>>>,
     }
@@ -775,7 +833,7 @@ fn check_fit_cut(cut: &Cut, points: usize, config: &SplineConfig, search_section
 /// has: the import keeps it as the older file held it, whatever its
 /// settings would cut now.
 fn sections_of(cut: Option<&Cut>) -> Option<usize> {
-    cut.map(|c| c.junction_indices.len() + 1)
+    cut.map(|c| c.junctions.len() + 1)
 }
 
 /// A curve of the degree of its settings where they are its own, of the
@@ -1074,7 +1132,15 @@ fn settings_of(s: SettingsDto) -> Said<(SplineConfig, OptimizationConfig)> {
 /// A cut of the file, checked against its settings and an outline of
 /// `points` points.
 fn cut_of(c: CutDto, config: &SplineConfig, points: usize) -> Said<Cut> {
-    let junctions: Vec<usize> = c.junctions.0.iter().map(|j| j.0 as usize).collect();
+    let junctions: Vec<Place> = c
+        .junctions
+        .0
+        .iter()
+        .map(|j| match j {
+            JunctionDto::Point(i) => Place::Point(*i as usize),
+            JunctionDto::Inserted(at) => Place::Inserted { after: at.after.0 as usize, point: at.point.0 },
+        })
+        .collect();
     let corners: Vec<usize> = c.corners.0.iter().map(|j| j.0 as usize).collect();
     let layout: Vec<Option<usize>> = match c.layout {
         Some(List(layout)) => {
@@ -1095,12 +1161,13 @@ fn cut_of(c: CutDto, config: &SplineConfig, points: usize) -> Said<Cut> {
         if k > 0 && corner <= corners[k - 1] {
             return Err("its corners are not increasing".into());
         }
-        if !junctions.contains(&corner) {
+        if !junctions.contains(&Place::Point(corner)) {
             return Err(format!("corner {corner} is not one of its junctions"));
         }
     }
-    let seams = junctions.iter().zip(layout).map(|(j, layout)| Seam { corner: corners.contains(j), layout }).collect();
-    let cut = Cut { junction_indices: junctions, seams };
+    let corner = |j: &Place| matches!(j, Place::Point(i) if corners.contains(i));
+    let seams = junctions.iter().zip(layout).map(|(j, layout)| Seam { corner: corner(j), layout }).collect();
+    let cut = Cut { junctions, seams };
     check_cut(&cut, points, config)?;
     Ok(cut)
 }
@@ -2049,9 +2116,10 @@ struct Corners<'a>(&'a Cut);
 impl Serialize for Corners<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
         let mut seq = serializer.serialize_seq(None)?;
-        for (j, seam) in self.0.junction_indices.iter().zip(&self.0.seams) {
-            if seam.corner {
-                seq.serialize_element(j)?;
+        for (j, seam) in self.0.junctions.iter().zip(&self.0.seams) {
+            // A corner is on a point ([`Cut::check`]).
+            if let (Place::Point(i), true) = (j, seam.corner) {
+                seq.serialize_element(i)?;
             }
         }
         seq.end()
@@ -2105,9 +2173,32 @@ struct SettingsView<'a> {
     min_knot_gap: F64,
 }
 
+/// Where the junctions of a cut are: a point index each, or an inserted
+/// point `{"after": i, "point": [x, y]}`.
+struct Junctions<'a>(&'a [Place]);
+
+#[derive(Serialize)]
+struct InsertedView {
+    after: usize,
+    point: [F64; 2],
+}
+
+impl Serialize for Junctions<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        let mut seq = serializer.serialize_seq(Some(self.0.len()))?;
+        for place in self.0 {
+            match *place {
+                Place::Point(i) => seq.serialize_element(&i)?,
+                Place::Inserted { after, point } => seq.serialize_element(&InsertedView { after, point: [F64(point.x), F64(point.y)] })?,
+            }
+        }
+        seq.end()
+    }
+}
+
 #[derive(Serialize)]
 struct CutView<'a> {
-    junctions: &'a [usize],
+    junctions: Junctions<'a>,
     corners: Corners<'a>,
     #[serde(skip_serializing_if = "Option::is_none")]
     layout: Option<Layout<'a>>,
@@ -2278,7 +2369,7 @@ fn of_now(cut: &Cut, sections: usize) -> bool {
 }
 
 fn cut_view(cut: &Cut, sections: usize) -> CutView<'_> {
-    CutView { junctions: &cut.junction_indices, corners: Corners(cut), layout: (!of_now(cut, sections)).then_some(Layout(&cut.seams)) }
+    CutView { junctions: Junctions(&cut.junctions), corners: Corners(cut), layout: (!of_now(cut, sections)).then_some(Layout(&cut.seams)) }
 }
 
 /// Whether two floats are the same as the file holds them: bit for bit,

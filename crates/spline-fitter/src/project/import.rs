@@ -25,7 +25,7 @@ use std::sync::Arc;
 
 use super::legacy::{self, OptimizationRun, ToleranceSearch};
 use super::model::{AirfoilKey, LoadedProject, ProjectAirfoil, ProjectFile, Run, Search, SearchOutcomeStored};
-use crate::geometry::{cut_into_sections, AirfoilData, Cut, Outline};
+use crate::geometry::{cut_into_sections_by, AirfoilData, Cut, Outline, Ties};
 use crate::models::{FitResult, OptimizationConfig, SplineConfig};
 use crate::{bail, Error, Result};
 
@@ -149,8 +149,10 @@ impl Cuts<'_> {
             return (Some(kept.cut()), Path::Kept);
         }
         let points = &kept.coordinates;
+        // As formats 1 and 2 cut: of points that tie for a junction, the
+        // first listed.
         let made = self.made.entry((config.num_sections, config.split_at_corners)).or_insert_with(|| {
-            cut_into_sections(points, config.split()).ok().map(|(_, junction_indices, seams)| Cut { junction_indices, seams })
+            cut_into_sections_by(points, config.split(), Ties::First).ok().map(|(_, junctions, seams)| Cut { junctions, seams })
         });
         match made {
             Some(cut) if cut.seams.len() == junctions => (Some(cut.clone()), Path::Made),

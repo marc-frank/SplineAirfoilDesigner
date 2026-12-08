@@ -110,7 +110,11 @@ pub struct SearchOutcome {
 /// gets.
 ///
 /// A junction at a corner of the data is G0; the others have the
-/// continuity of the layout junction they are. A section that ends at a
+/// continuity of the layout junction they are. An inserted junction's point
+/// ends one section and starts the next, as a shared point does, so a fit
+/// with fixed junctions passes through it; it is not the airfoil's, and its
+/// error is left out of the fit's, as that of the points added to a short
+/// section. A section that ends at a
 /// corner is as long as the data make it, so its control points follow its
 /// points: the configured count, but no more than its points determine
 /// (one fewer than it has) and no fewer than its end conditions need. Where
@@ -163,14 +167,11 @@ impl Chain {
         let junctions: Vec<Junction> = fitted_junctions(config, options, &airfoil.seams).iter().map(|s| s.parse::<Junction>()).collect::<Result<_>>()?;
         let need = minimum_control_points(&junctions.iter().map(|j| j.order).collect::<Vec<_>>(), config.degree);
         let at_corner = airfoil.at_corner();
-        let most: Vec<Option<usize>> =
-            (0..need.len()).map(|i| at_corner[i].then(|| need[i].max(airfoil.sections[i].len().saturating_sub(1)))).collect();
-        let sections: Vec<Vec<Vec2>> = airfoil
-            .sections
-            .iter()
-            .enumerate()
-            .map(|(i, points)| if at_corner[i] { smoothest_through(points, need[i] + 1) } else { points.clone() })
-            .collect();
+        // Joined at an inserted junction's point as at a shared one.
+        let joined = airfoil.joined_sections();
+        let most: Vec<Option<usize>> = (0..need.len()).map(|i| at_corner[i].then(|| need[i].max(joined[i].len().saturating_sub(1)))).collect();
+        let sections: Vec<Vec<Vec2>> =
+            joined.iter().enumerate().map(|(i, points)| if at_corner[i] { smoothest_through(points, need[i] + 1) } else { points.clone() }).collect();
         // The airfoil's points among them, in the chain's order.
         let shared = shared_junctions(&sections);
         let mut own = Vec::new();
@@ -245,6 +246,7 @@ pub fn run_optimization(
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::geometry::Place;
     use crate::models::ContinuityMode;
     use bspline_varpro::airfoil::Naca4;
 
@@ -551,7 +553,7 @@ pub(crate) mod tests {
         let without = SplineConfig { split_at_corners: false, ..with.clone() };
         assert!(with.split_at_corners);
         let (a, b) = (naca2412().resplit(with.split()).unwrap(), naca2412().resplit(without.split()).unwrap());
-        assert_eq!((&a.sections, &a.junction_indices, &a.seams), (&b.sections, &b.junction_indices, &b.seams));
+        assert_eq!((&a.sections, &a.junctions, &a.seams), (&b.sections, &b.junctions, &b.seams));
         for options in [OptimizationConfig::default(), OptimizationConfig { tolerance: Some(2e-5), ..Default::default() }] {
             let (x, y) = (run_optimization(&with, &options, &a, &mut Unmonitored).unwrap(), run_optimization(&without, &options, &b, &mut Unmonitored).unwrap());
             assert_eq!((&x.section_control_points, x.error, x.evaluations), (&y.section_control_points, y.error, y.evaluations));
@@ -630,6 +632,108 @@ pub(crate) mod tests {
         assert_eq!((report.target(), report.within_tolerance()), (report.rms_deviation, Some(true)));
         assert!(report.rows().iter().any(|row| row.label == "RMS tolerance"));
         assert!(report.summary_line().ends_with("(RMS tolerance 2.00e-05)"), "{}", report.summary_line());
+    }
+
+    /// How far a fit of two sections of a symmetric outline is from its own
+    /// mirror image: the largest distance of a control point of the upper
+    /// section from the mirrored lower one's, and of the curve from the
+    /// mirrored curve, sampled at 401 parameters of each section.
+    fn off_mirror(r: &RawResult, degree: usize) -> (f64, f64) {
+        let (upper, lower) = (&r.section_control_points[0], &r.section_control_points[1]);
+        let mirror = |p: &Vec2| Vec2::new(p.x, -p.y);
+        let points = upper.iter().zip(lower.iter().rev()).map(|(a, b)| (a - mirror(b)).norm()).fold(0.0, f64::max);
+        let knots = r.knots().unwrap();
+        let curve = |s: usize| crate::BSpline { degree, knots: knots[s].clone(), control_points: r.section_control_points[s].clone() };
+        let (a, b) = (curve(0), curve(1));
+        let samples = 400;
+        let off = (0..=samples)
+            .map(|i| {
+                let u = i as f64 / samples as f64;
+                (a.point(u) - mirror(&b.point(1.0 - u))).norm()
+            })
+            .fold(0.0, f64::max);
+        (points, off)
+    }
+
+    /// The largest distance between the control points of a fit and those
+    /// of the fit of the points listed the other way round, read back.
+    fn off_reversed(r: &RawResult, back: &RawResult) -> f64 {
+        let n = r.section_control_points.len();
+        (0..n)
+            .map(|s| {
+                let (a, b) = (&r.section_control_points[s], &back.section_control_points[n - 1 - s]);
+                a.iter().zip(b.iter().rev()).map(|(p, q)| (p - q).norm()).fold(0.0, f64::max)
+            })
+            .fold(0.0, f64::max)
+    }
+
+    /// A symmetric outline without a nose point has two nose points exactly
+    /// as far from its trailing edge. The cut is at a point inserted between
+    /// them on the axis, which both sections end at and the fit passes
+    /// through (a fixed junction) or is drawn to (a fitted one); it is not
+    /// the airfoil's, so the error leaves it out. The fit is then its own
+    /// mirror image to rounding, and the fit of the points listed the other
+    /// way round is the same fit: NACA 0012 of 80 points a side, default
+    /// settings, 2.3e-13 off in the control points with the junction fixed
+    /// and 9.0e-13 with it fitted (with its nose point, 6.1e-14 and
+    /// 6.3e-14). Cut at the first-listed nose point, the fit was 2.3e-2 off
+    /// its mirror image, on one side one way round and on the other the
+    /// other way.
+    ///
+    /// The inserted point is where the smoothest curve through the points
+    /// puts the nose: x 8.5e-6 here, where the outline's is 0. A fit through
+    /// it is that much less close to the points beside it: RMS 6.05e-7 and
+    /// largest deviation 4.9e-6 with the junction fixed (fitted: 3.8e-7 and
+    /// 3.0e-6), where the lopsided cut at a nose point had 6.9e-8 and
+    /// 4.6e-7.
+    #[test]
+    fn a_symmetric_outline_without_a_nose_point_is_fitted_symmetrically() {
+        let with_nose = Naca4::new("0012", true).unwrap().points(81);
+        let mut without = with_nose.clone();
+        without.remove(80);
+        let back: Vec<Vec2> = without.iter().rev().copied().collect();
+        let config = SplineConfig::default();
+        let options = OptimizationConfig::default();
+        let fit = |airfoil: &AirfoilData, options: &OptimizationConfig| run_optimization(&config, options, airfoil, &mut Unmonitored).unwrap();
+        let cut = |points: &[Vec2]| AirfoilData::new(points.to_vec(), config.split(), "", "", 6).unwrap();
+        let airfoil = cut(&without);
+        let Place::Inserted { after: 79, point } = airfoil.junctions[0] else { panic!("{:?}", airfoil.junctions) };
+        assert_eq!((point.y, airfoil.section_sizes()), (0.0, "[80, 80]".to_string()));
+        assert!(point.x > 0.0 && point.x < 1e-5, "{point:?}");
+        let chain = Chain::new(&config, &options, &airfoil).unwrap();
+        assert_eq!((chain.sections[0].last(), chain.sections[1].first()), (Some(&point), Some(&point)));
+        assert_eq!((chain.own.len(), chain.own.iter().filter(|own| !**own).count()), (161, 1));
+        let largest = |r: &RawResult| {
+            let knots = r.knots().unwrap();
+            let curves: Vec<crate::BSpline> =
+                (0..2).map(|s| crate::BSpline { degree: config.degree, knots: knots[s].clone(), control_points: r.section_control_points[s].clone() }).collect();
+            bspline_varpro::chain::chain_deviations(&without, &curves)
+        };
+        for (fitted, rms, max) in [(false, 6.0539e-7, 4.861e-6), (true, 3.7775e-7, 3.020e-6)] {
+            let options = OptimizationConfig { optimize_le_position: fitted, ..options.clone() };
+            let (forward, reversed, nose) = (fit(&airfoil, &options), fit(&cut(&back), &options), fit(&cut(&with_nose), &options));
+            assert!(forward.success, "{}", forward.message);
+            let (points, curve) = off_mirror(&forward, config.degree);
+            assert!(points <= 2e-12 && curve <= 2e-12 && off_mirror(&nose, config.degree).0 <= 2e-13, "{fitted}: {points:e} {curve:e}");
+            assert!(off_reversed(&forward, &reversed) <= 2e-12, "{fitted}");
+            // A fixed junction is on the inserted point.
+            if !fitted {
+                let ends = [forward.section_control_points[0].last().unwrap(), forward.section_control_points[1].first().unwrap()];
+                assert!(ends.iter().all(|e| (*e - point).norm() < 1e-15), "{ends:?} {point:?}");
+            }
+            // The error is of the airfoil's points alone: about the curve's
+            // RMS distance from them.
+            let deviations = largest(&forward);
+            let distance = (deviations.iter().map(|d| d * d).sum::<f64>() / deviations.len() as f64).sqrt();
+            assert!(forward.rms_error >= distance && forward.rms_error < 1.5 * distance, "{} {distance}", forward.rms_error);
+            assert!(close(forward.rms_error, rms) && close(deviations.iter().copied().fold(0.0, f64::max), max), "{fitted}: {} {deviations:?}", forward.rms_error);
+        }
+        // Cut at the first-listed of the two, as formats 1 and 2 cut: one
+        // side has the nose point.
+        let (sections, junctions, seams) = crate::geometry::cut_into_sections_by(&without, config.split(), crate::geometry::Ties::First).unwrap();
+        assert_eq!(junctions, [Place::Point(79)]);
+        let lopsided = fit(&AirfoilData { sections, junctions, seams, ..airfoil.clone() }, &options);
+        assert!(off_mirror(&lopsided, config.degree).0 > 1e-2);
     }
 
     #[test]

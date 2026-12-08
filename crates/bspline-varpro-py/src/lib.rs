@@ -291,12 +291,17 @@ fn naca4<'py>(py: Python<'py>, code: &str, n_per_side: usize, closed_te: bool) -
 /// leading edge, an odd count evenly by arc length, an even count each
 /// side of the leading edge evenly. The count alone places the junctions;
 /// `fit_airfoil` joins with G0 those that sit on a corner of the points
-/// (`corners` says where the corners are).
+/// (`corners` says where the corners are). Where points tie for a junction
+/// (the two points either side of the axis of a symmetric outline without
+/// a nose point, as far from the trailing edge as each other), the
+/// junction is a point between them on the smoothest curve through the
+/// points, the point farthest from the trailing edge or halfway along: it
+/// is none of the given points, and both sections end on it.
 #[pyfunction]
 #[pyo3(signature = (points, count = 2))]
 fn split_sections<'py>(py: Python<'py>, points: Vec<[f64; 2]>, count: usize) -> PyResult<Vec<Bound<'py, PyAny>>> {
-    let (sections, _, _) = app::geometry::cut_into_sections(&to_points(points), count.into()).map_err(value_error)?;
-    sections.iter().map(|s| point_array(py, s)).collect()
+    let (sections, junctions, _) = app::geometry::cut_into_sections(&to_points(points), count.into()).map_err(value_error)?;
+    app::geometry::joined(&sections, &junctions).iter().map(|s| point_array(py, s)).collect()
 }
 
 /// The corners of ordered points, read from the points alone: a list of

@@ -2609,7 +2609,7 @@ fn a_junction_on_a_corner_is_joined_with_g0() {
     {
         let app = h.state();
         let a = app.airfoil.as_ref().unwrap();
-        let at: Vec<f64> = a.junction_indices.iter().map(|&j| a.coordinates[j].x).collect();
+        let at: Vec<f64> = (0..a.junctions.len()).map(|k| a.junction_point(k).unwrap().x).collect();
         assert!(at.len() == 1 && at[0].abs() < 1e-9 && a.seams[0].corner, "{at:?}");
         assert_eq!((app.settings.sections.value.value, app.settings.continuity), (2, 3));
         let run = app.projects.runs().last().unwrap();
@@ -4143,7 +4143,7 @@ fn a_batch_into_an_existing_airfoil_keeps_each_runs_cut() {
         // The batch's fit is on screen, on its three sections.
         assert_eq!(app.projects.shown_run, Some(runs[1].number));
         assert_eq!(Some(app.airfoil.as_ref().unwrap().cut()), runs[1].cut.clone());
-        runs.iter().map(|r| r.cut.as_ref().unwrap().junction_indices.len()).collect()
+        runs.iter().map(|r| r.cut.as_ref().unwrap().junctions.len()).collect()
     };
     assert_eq!(cuts, [1, 2]);
     let first = h.state().projects.runs()[0].number;

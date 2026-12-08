@@ -196,9 +196,10 @@ fn first_largest(values: &[f64]) -> Option<usize> {
 
 /// The index among the outline's points of every point of the chain of
 /// `sections` ([`chain_data`]), for sections cut from an outline: each
-/// section begins on the point the one before ends on. A junction point the
-/// chain has twice, as it does where the point is no number and so not
-/// found shared, is that one point both times.
+/// section begins on the point the one before ends on, or, at an inserted
+/// junction (the sections share no point), on the point after it. A
+/// junction point the chain has twice, as it does where the point is no
+/// number and so not found shared, is that one point both times.
 fn outline_indices(sections: &[Vec<Vec2>]) -> Vec<usize> {
     let shared = shared_junctions(sections);
     let mut indices = Vec::new();
@@ -206,7 +207,11 @@ fn outline_indices(sections: &[Vec<Vec2>]) -> Vec<usize> {
     for (s, section) in sections.iter().enumerate() {
         let skip = s > 0 && shared[s - 1];
         indices.extend((usize::from(skip)..section.len()).map(|j| start + j));
-        start += section.len().saturating_sub(1);
+        // The next section begins on this one's last point; at a junction
+        // that is not found shared, the point is no number (one point
+        // twice) or inserted (the next point).
+        let apart = s + 1 < sections.len() && !shared[s] && !(sections[s + 1][0].x.is_nan() || sections[s + 1][0].y.is_nan());
+        start += section.len().saturating_sub(1) + usize::from(apart);
     }
     indices
 }
@@ -734,7 +739,7 @@ mod tests {
     fn the_worst_point_is_the_outlines_point_past_a_junction_that_is_no_number() {
         let (airfoil, fit) = naca0012_fit();
         let mut points = airfoil.coordinates.clone();
-        let (n, nose) = (points.len(), airfoil.junction_indices[0]);
+        let (n, nose) = (points.len(), crate::geometry::tests::indices(&airfoil.junctions)[0]);
         points[nose] = Vec2::repeat(f64::NAN);
         points[n - 1].y -= 0.01;
         let sections = vec![points[..=nose].to_vec(), points[nose..].to_vec()];
@@ -743,6 +748,34 @@ mod tests {
         assert_eq!(r.worst_point, Some(n - 1));
         assert_eq!(crate::geometry::side_of(&airfoil.coordinates, n - 1), crate::geometry::Side::Lower);
         assert_eq!(worst_point(&points, &fit.curves()), Some(n - 1));
+    }
+
+    /// At a junction inserted between two points the report counts the
+    /// outline's points alone: the inserted point is none of them, so the
+    /// RMS is over the outline's points, and the worst point (also one past
+    /// the junction) is the outline's index.
+    #[test]
+    fn the_report_counts_the_outlines_points_past_an_inserted_junction() {
+        let points = crate::geometry::tests::naca0012_without_nose();
+        let n = points.len();
+        let airfoil = crate::geometry::AirfoilData::new(points.clone(), 2, "", "", 6).unwrap();
+        assert!(matches!(airfoil.junctions[0], crate::geometry::Place::Inserted { after: 79, .. }));
+        let config = SplineConfig { num_control_points: 8, ..Default::default() };
+        let fit = to_fit(run_optimization(&config, &OptimizationConfig::default(), &airfoil, &mut Unmonitored).unwrap(), config.degree);
+        assert_eq!(chain_data(&airfoil.sections), points);
+        let r = fit_report(&airfoil.sections, &fit, Some(6), None);
+        let (_, deviation) = deviations(&points, &fit.curves());
+        let rms = (deviation.iter().map(|d| d * d).sum::<f64>() / n as f64).sqrt();
+        assert_eq!((r.rms_deviation, r.worst_point), (rms, worst_point(&points, &fit.curves())));
+        // Moved off, the last point is the worst, by its own index.
+        let mut moved = points.clone();
+        moved[n - 1].y -= 0.01;
+        let sections = crate::geometry::split_at(&moved, &airfoil.junctions);
+        assert_eq!(fit_report(&sections, &fit, Some(6), None).worst_point, Some(n - 1));
+        let mut moved = points.clone();
+        moved[80].y -= 0.01;
+        let sections = crate::geometry::split_at(&moved, &airfoil.junctions);
+        assert_eq!(fit_report(&sections, &fit, Some(6), None).worst_point, Some(80), "the first point past the junction");
     }
 
     /// A symmetric fit whose nose bulges out on both sides of its middle

@@ -157,7 +157,7 @@ fn settings(control_points: usize, sections: usize, continuity: ContinuityMode, 
 /// A cut of now: these junctions, the layout's, some on a corner.
 fn cut(junctions: &[usize], corners: &[usize]) -> Cut {
     let seams = junctions.iter().enumerate().map(|(k, j)| Seam { corner: corners.contains(j), layout: Some(k) }).collect();
-    Cut { junction_indices: junctions.to_vec(), seams }
+    Cut::on_points(junctions.to_vec(), seams)
 }
 
 /// The project the golden file holds, written out by hand.
@@ -591,12 +591,21 @@ impl Dice {
                     .into_iter()
                     .map(|layout| Seam { corner: layout.is_none() || (config.split_at_corners && self.one_in(3)), layout })
                     .collect();
-                Some(Cut { junction_indices, seams })
+                Some(Cut::on_points(junction_indices, seams))
             }
             _ => {
                 let junction_indices = self.inside(layout, points);
-                let seams = (0..layout).map(|k| Seam { corner: config.split_at_corners && self.one_in(3), layout: Some(k) }).collect();
-                Some(Cut { junction_indices, seams })
+                let seams: Vec<Seam> = (0..layout).map(|k| Seam { corner: config.split_at_corners && self.one_in(3), layout: Some(k) }).collect();
+                let mut cut = Cut::on_points(junction_indices, seams);
+                // Now and then a junction between two points (where two tie
+                // for it), at a point of numbers; never a corner.
+                if let Some(k) = (0..layout).find(|&k| !cut.seams[k].corner && self.one_in(3)) {
+                    self.note("inserted junction");
+                    let Place::Point(after) = cut.junctions[k] else { unreachable!() };
+                    let point = Vec2::new(self.finite(), self.finite());
+                    cut.junctions[k] = Place::Inserted { after, point };
+                }
+                Some(cut)
             }
         }
     }
@@ -960,6 +969,20 @@ impl Bits {
     }
 }
 
+/// A junction between two points (where two tie for it) is read as an
+/// object of the point it follows and where it is, and written back so.
+#[test]
+fn a_junction_between_points_reads_and_writes_back() {
+    let entry = "\"junctions\":[{\"after\":3,\"point\":[0.0007,0.0]}]";
+    let text = golden_edit("{\"number\":1,\"date\"", "\"junctions\":[4]", entry);
+    let p = read(text.as_bytes()).unwrap();
+    let cut = p.runs[0].cut.as_ref().unwrap();
+    assert_eq!(cut.junctions, [Place::Inserted { after: 3, point: Vec2::new(0.0007, 0.0) }]);
+    assert_eq!(cut.seams, [Seam { corner: false, layout: Some(0) }]);
+    let bytes = project_bytes(&p).unwrap();
+    assert_eq!(String::from_utf8(bytes).unwrap().matches(entry).count(), 1);
+}
+
 /// Random projects of every kind the format holds are saved and read
 /// back equal, every float bit for bit, and save again to the same bytes.
 #[test]
@@ -988,6 +1011,7 @@ fn random_projects_read_back_bit_for_bit() {
             "fit settings of its search",
             "free knots",
             "inflections absent",
+            "inserted junction",
             "iteration from 0",
             "layout",
             "leading edge radius null",
@@ -1387,6 +1411,32 @@ fn every_refusal_names_its_place() {
             "Airfoil 1 (naca0012), run 1 cut: its junctions are not increasing.",
         ),
         (golden_edit("{\"number\":3,", "\"corners\":[4]", "\"corners\":[5]"), "Airfoil 2 (wedge10), run 3 cut: corner 5 is not one of its junctions."),
+        // A junction between two points: after one of them, at a point.
+        (
+            golden_edit(first_run, "\"junctions\":[4]", "\"junctions\":[{\"after\":8,\"point\":[0.0,0.0]}]"),
+            "Airfoil 1 (naca0012), run 1 cut: junction 1 is inserted after point 8, not inside an outline of 9 points.",
+        ),
+        (
+            golden_edit(first_run, "\"junctions\":[4]", "\"junctions\":[{\"after\":3,\"point\":[0.0,\"NaN\"]}]"),
+            "Airfoil 1 (naca0012), run 1 cut: junction 1 is inserted at a point that is not a number.",
+        ),
+        (
+            golden_edit(first_run, "\"junctions\":[4]", "\"junctions\":[{\"after\":3,\"point\":[0.0]}]"),
+            "Airfoil 1 (naca0012), run 1 cut.junctions.point: invalid length 1, expected two coordinates.",
+        ),
+        (
+            golden_edit(first_run, "\"junctions\":[4]", "\"junctions\":[{\"after\":3}]"),
+            "Airfoil 1 (naca0012), run 1 cut.junctions: missing field `point`.",
+        ),
+        (
+            golden_edit(first_run, "\"junctions\":[4]", "\"junctions\":[\"4\"]"),
+            "Airfoil 1 (naca0012), run 1 cut.junctions: invalid type: string \"4\", expected a point index or an inserted junction.",
+        ),
+        // A corner is one of the points, which an inserted junction is not.
+        (
+            golden_edit("{\"number\":3,", "\"junctions\":[4]", "\"junctions\":[{\"after\":4,\"point\":[0.0,0.0]}]"),
+            "Airfoil 2 (wedge10), run 3 cut: corner 4 is not one of its junctions.",
+        ),
         (
             golden_edit("{\"number\":3,", "\"corners\":true", "\"corners\":false"),
             "Airfoil 2 (wedge10), run 3 cut: junction 1 is a corner, but the settings do not look for corners.",
@@ -1850,7 +1900,7 @@ fn the_writer_refuses_what_the_reader_would() {
             "Save failed: Airfoil 1 (naca0012), run 1 settings: Invalid junction continuity 'X9'; use e.g. G2 or C1.",
         ),
         (
-            Box::new(|p: &mut ProjectFile| Arc::make_mut(&mut p.runs[0]).cut.as_mut().unwrap().junction_indices = vec![20]),
+            Box::new(|p: &mut ProjectFile| Arc::make_mut(&mut p.runs[0]).cut.as_mut().unwrap().junctions = vec![Place::Point(20)]),
             "Save failed: Airfoil 1 (naca0012), run 1 cut: junction 1 is at point 20, not inside an outline of 21 points.",
         ),
         (

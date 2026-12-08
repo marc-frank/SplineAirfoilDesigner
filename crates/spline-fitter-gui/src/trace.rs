@@ -13,6 +13,8 @@ use eframe::egui::{self, Align2, FontId, Pos2, Rect, Sense, Stroke, Ui, Vec2 as 
 use web_time::Instant;
 
 use spline_fitter::formatting::number;
+use spline_fitter::bspline_varpro::airfoil::leading_edge;
+use spline_fitter::geometry::Place;
 use spline_fitter::{BSpline, Vec2};
 
 use crate::overlays::{
@@ -206,20 +208,16 @@ struct Axis {
     stretches: Option<[(f64, f64); 3]>,
 }
 
-/// The station axis of an outline sampled in order: (station, point).
-fn axis_of(samples: &[(f64, Vec2)]) -> Axis {
+/// The station axis of an outline sampled in order: (station, point),
+/// with its leading edge (station, point) as [`leading_on_curves`] or
+/// [`leading_on_data`] finds it.
+fn axis_of(samples: &[(f64, Vec2)], (le, leading): (f64, Vec2)) -> Axis {
     let n = samples.len();
     if n < 3 {
         return Axis::default();
     }
     let (first, last) = (samples[0].1, samples[n - 1].1);
     let trailing = (first + last) / 2.0;
-    let (lead, leading) = samples
-        .iter()
-        .enumerate()
-        .max_by(|a, b| (a.1 .1 - trailing).norm().total_cmp(&(b.1 .1 - trailing).norm()))
-        .map(|(i, s)| (i, s.1))
-        .unwrap();
     let chord = trailing - leading;
     let c2 = chord.norm_squared();
     if c2 <= 0.0 {
@@ -228,7 +226,7 @@ fn axis_of(samples: &[(f64, Vec2)]) -> Axis {
     let xc = |q: Vec2| (q - leading).dot(&chord) / c2;
     let x: Vec<f64> = samples.iter().map(|s| xc(s.1)).collect();
     let half = 0.5 * chord.norm();
-    let two_sided = lead > 0 && lead < n - 1 && (first - leading).norm() > half && (last - leading).norm() > half;
+    let two_sided = samples[0].0 < le && le < samples[n - 1].0 && (first - leading).norm() > half && (last - leading).norm() > half;
     let mut axis = Axis::default();
     // The ends, labelled with their x/c ("1" on an airfoil).
     for k in [0, n - 1] {
@@ -248,7 +246,6 @@ fn axis_of(samples: &[(f64, Vec2)]) -> Axis {
         }
     }
     if two_sided {
-        let le = samples[lead].0;
         axis.ticks.push((le, "0".into(), 0));
         axis.leading = Some(le);
         let nose = TICKS.iter().position(|(v, _)| *v == NOSE_XC).unwrap();
@@ -261,6 +258,33 @@ fn axis_of(samples: &[(f64, Vec2)]) -> Axis {
         });
     }
     axis
+}
+
+/// The leading edge of fitted curves (station, point): the chain point
+/// farthest from the trailing-edge midpoint, a tie never broken by the order
+/// of the points ([`leading_edge`]).
+fn leading_on_curves(curves: &[BSpline], stations: &Stations) -> (f64, Vec2) {
+    if curves.is_empty() {
+        return (0.0, Vec2::zeros());
+    }
+    let le = leading_edge(curves);
+    (stations.station(le.section, le.parameter), le.point)
+}
+
+/// The leading edge of the data on its own (station, point), as the cut
+/// places it ([`spline_fitter::geometry::leading_edge`]): the farthest
+/// point from the trailing-edge midpoint, or, where points tie, the point
+/// between them, at its distance along the line between its neighbours.
+fn leading_on_data(data: &[Vec2], station: &[f64]) -> (f64, Vec2) {
+    match spline_fitter::geometry::leading_edge(data) {
+        Ok(Place::Point(i)) => (station[i], data[i]),
+        Ok(Place::Inserted { after, point }) => {
+            let (a, b) = ((point - data[after]).norm(), (data[after + 1] - point).norm());
+            let t = if a + b > 0.0 { a / (a + b) } else { 0.5 };
+            (station[after] + t * (station[after + 1] - station[after]), point)
+        }
+        Err(_) => (station.first().copied().unwrap_or(0.0), data.first().copied().unwrap_or_else(Vec2::zeros)),
+    }
 }
 
 /// What a measurement is of: the profile's generation, the comb's
@@ -389,7 +413,7 @@ impl Measured {
             .zip(&curves)
             .flat_map(|((t, s), c)| t.iter().zip(s).step_by(4).map(|(u, s)| (*s, c.point(*u))).collect::<Vec<_>>())
             .collect();
-        m.axis = axis_of(&samples);
+        m.axis = axis_of(&samples, leading_on_curves(&curves, &stations));
         m.junctions = stations.junctions();
         if curvature && points_on && quantity == 0 {
             use spline_fitter::bspline_varpro::diagnostics::{curvature_extrema, curvature_inflections};
@@ -414,7 +438,7 @@ impl Measured {
         let mut m = Self::empty(key, x);
         m.station = polyline_stations(data);
         let samples: Vec<(f64, Vec2)> = m.station.iter().copied().zip(data.iter().copied()).collect();
-        m.axis = axis_of(&samples);
+        m.axis = axis_of(&samples, leading_on_data(data, &m.station));
         m.data_kappa = data_curvature(data).into_iter().map(|(i, k)| (i, k * chord)).collect();
         let mut sizes: Vec<f64> = m.data_kappa.iter().map(|(_, k)| k.abs()).collect();
         sizes.sort_by(f64::total_cmp);
@@ -1372,7 +1396,7 @@ mod tests {
                 (t, Vec2::new(0.5 + 0.5 * a.cos(), 0.1 * a.sin()))
             })
             .collect();
-        let axis = axis_of(&samples);
+        let axis = axis_of(&samples, (0.5, Vec2::new(0.0, 0.0)));
         let le = axis.leading.expect("two-sided");
         assert!((le - 0.5).abs() < 1e-9, "{le}");
         let [upper, nose, lower] = axis.stretches.unwrap();
@@ -1389,7 +1413,7 @@ mod tests {
     #[test]
     fn an_open_curve_has_no_sides() {
         let samples: Vec<(f64, Vec2)> = (0..50).map(|i| (i as f64 / 49.0, Vec2::new(i as f64 / 49.0, 0.0))).collect();
-        let axis = axis_of(&samples);
+        let axis = axis_of(&samples, (0.0, samples[0].1));
         assert!(axis.leading.is_none() && axis.stretches.is_none());
         assert!(!axis.ticks.is_empty());
     }

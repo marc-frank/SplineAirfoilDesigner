@@ -4,7 +4,7 @@
 
 use super::{Json, OptimizationRun, ProjectAirfoil, ProjectFile, ToleranceSearch};
 use crate::analysis::Report;
-use crate::geometry::AirfoilData;
+use crate::geometry::{AirfoilData, Place};
 use crate::models::{placement_value, FitResult, OptimizationConfig, OptimizerType, SplineConfig, ToleranceMetric};
 use crate::Vec2;
 
@@ -43,6 +43,18 @@ fn ints(v: &[usize]) -> Json {
     Json::Array(v.iter().map(|&x| int(x)).collect())
 }
 
+/// The points an airfoil's junctions are on: format 2 has no inserted
+/// junction.
+fn point_indices(a: &AirfoilData) -> Vec<usize> {
+    a.junctions
+        .iter()
+        .map(|p| match *p {
+            Place::Point(i) => i,
+            Place::Inserted { .. } => panic!("format 2 has no inserted junction"),
+        })
+        .collect()
+}
+
 /// An airfoil: its points and where they are split (the sections follow
 /// from the two).
 fn encode_airfoil(a: &AirfoilData) -> Json {
@@ -51,7 +63,7 @@ fn encode_airfoil(a: &AirfoilData) -> Json {
         ("filename", string(&a.filename)),
         ("precision", Json::Int(a.precision as i64)),
         ("coordinates", points(&a.coordinates)),
-        ("junction_indices", ints(&a.junction_indices)),
+        ("junction_indices", ints(&point_indices(a))),
     ]);
     // An airfoil cut at its corners says what each junction is; one cut
     // by the section count alone has only the junction indices.

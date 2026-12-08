@@ -25,7 +25,7 @@ use bspline_varpro::numfmt::shortest;
 use bspline_varpro::KnotPlacement;
 
 use crate::analysis::{FairnessReport, JunctionReport, Report, ShapeReport};
-use crate::geometry::{AirfoilData, Seam, Split};
+use crate::geometry::{split_at, AirfoilData, Place, Seam, Split};
 use crate::models::{
     placement_from_value, ContinuityMode, FitResult, IterationRecord, OptimizationConfig, OptimizerType, Parameterization, SplineConfig,
     ToleranceMetric,
@@ -540,21 +540,29 @@ impl<'a> Part<'a> {
 /// One cut at its corners says what each junction is; without that every
 /// junction is one of the layout, in order.
 pub(super) fn decode_airfoil(json: &Json, place: &str) -> Result<AirfoilData> {
+    decode_airfoil_with(json, place, |part| Ok(part.counts("junction_indices")?.into_iter().map(Place::Point).collect()))
+}
+
+/// An airfoil whose junctions `junctions` reads, after its coordinates (the
+/// fit request of the browser's worker, which may have inserted junctions,
+/// [`super::wire`]); otherwise as [`decode_airfoil`].
+pub(super) fn decode_airfoil_with(json: &Json, place: &str, junctions: impl FnOnce(&Part) -> Result<Vec<Place>>) -> Result<AirfoilData> {
     let part = Part { json, place };
     let coordinates = part.points_of("coordinates", part.field("coordinates")?)?;
-    let junction_indices = part.counts("junction_indices")?;
+    let junctions = junctions(&part)?;
     let n = coordinates.len();
     // Without points there is no section to make (and no last point).
     if n < 2 {
         return Err(part.error("'coordinates' holds fewer than two points"));
     }
-    let inside = junction_indices.iter().all(|&j| 1 <= j && j + 2 <= n);
-    if !inside || junction_indices.windows(2).any(|w| w[1] <= w[0]) {
+    let inside = junctions.iter().all(|p| match *p {
+        Place::Point(j) => 1 <= j && j + 2 <= n,
+        Place::Inserted { after, point } => after < n - 1 && point.x.is_finite() && point.y.is_finite(),
+    });
+    if !inside || junctions.windows(2).any(|w| w[1].order() <= w[0].order()) {
         return Err(part.error("the junction indices do not split the coordinates"));
     }
-    let starts = std::iter::once(0).chain(junction_indices.iter().copied());
-    let ends = junction_indices.iter().copied().chain(std::iter::once(n - 1));
-    let sections = starts.zip(ends).map(|(a, b)| coordinates[a..=b].to_vec()).collect();
+    let sections = split_at(&coordinates, &junctions);
     let (seams, split) = if part.bool_or("split_at_corners", false)? {
         let corners = part
             .list("corner_junctions")?
@@ -572,8 +580,9 @@ pub(super) fn decode_airfoil(json: &Json, place: &str) -> Result<AirfoilData> {
         let layout_sections = part.count("layout_sections")?;
         let seams: Vec<Seam> = corners.iter().zip(&layout).map(|(&corner, &layout)| Seam { corner, layout }).collect();
         let of_layout: Vec<usize> = layout.iter().flatten().copied().collect();
-        let fits = corners.len() == junction_indices.len()
-            && layout.len() == junction_indices.len()
+        let fits = corners.len() == junctions.len()
+            && layout.len() == junctions.len()
+            && seams.iter().zip(&junctions).all(|(s, p)| !s.corner || matches!(p, Place::Point(_)))
             && seams.iter().all(|s| s.corner || s.layout.is_some())
             && of_layout.windows(2).all(|w| w[0] < w[1])
             && of_layout.iter().all(|&k| k + 1 < layout_sections);
@@ -582,13 +591,13 @@ pub(super) fn decode_airfoil(json: &Json, place: &str) -> Result<AirfoilData> {
         }
         (seams, Split::at_corners(layout_sections, part.count_or("section_points", 0)?))
     } else {
-        let seams = (0..junction_indices.len()).map(|k| Seam { corner: false, layout: Some(k) }).collect();
-        (seams, Split::from(junction_indices.len() + 1))
+        let seams = (0..junctions.len()).map(|k| Seam { corner: false, layout: Some(k) }).collect();
+        (seams, Split::from(junctions.len() + 1))
     };
     Ok(AirfoilData {
         sections,
         coordinates,
-        junction_indices,
+        junctions,
         seams,
         split,
         filename: part.text_or("filename", "")?.to_string(),

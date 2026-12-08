@@ -7,7 +7,7 @@ use eframe::egui::{self, Align, Layout, Rect, RichText, Sense, Ui};
 use spline_fitter::analysis::Report;
 use spline_fitter::bspline_varpro::airfoil::Shape;
 use spline_fitter::formatting::{format_duration, format_error, number};
-use spline_fitter::geometry::{side_of, Side};
+use spline_fitter::geometry::{side_of_place, Place, Side};
 use spline_fitter::models::ToleranceMetric;
 use spline_fitter::project::Run;
 
@@ -91,9 +91,16 @@ fn tolerance_met(report: &Report, t: f64, metric: ToleranceMetric) -> bool {
 /// Where point `i` of an airfoil's `points` is: "at x 0.570, lower side",
 /// or "at the nose".
 fn place(points: &[spline_fitter::Vec2], i: usize) -> String {
-    match side_of(points, i) {
-        Side::Upper => format!("at x {}, upper side", number(points[i].x, ".3f")),
-        Side::Lower => format!("at x {}, lower side", number(points[i].x, ".3f")),
+    place_of(points, &Place::Point(i))
+}
+
+/// Where a place on an airfoil's `points` is (a point, or a junction
+/// inserted between two): "at x 0.570, lower side", or "at the nose".
+fn place_of(points: &[spline_fitter::Vec2], at: &Place) -> String {
+    let x = at.point(points).x;
+    match side_of_place(points, at) {
+        Side::Upper => format!("at x {}, upper side", number(x, ".3f")),
+        Side::Lower => format!("at x {}, lower side", number(x, ".3f")),
         Side::Nose => "at the nose".into(),
     }
 }
@@ -368,8 +375,9 @@ impl App {
         if airfoil.num_sections() != sections {
             return None;
         }
-        let i = *airfoil.junction_indices.get(k).filter(|&&i| i < airfoil.coordinates.len())?;
-        Some(place(&airfoil.coordinates, i))
+        // On a point of the outline, or inserted between two.
+        let at = airfoil.junctions.get(k).filter(|_| airfoil.junction_point(k).is_some())?;
+        Some(place_of(&airfoil.coordinates, at))
     }
 
     /// The verdict of the shown fit; none without one or while fitting.

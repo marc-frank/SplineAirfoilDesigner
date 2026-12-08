@@ -3,10 +3,12 @@
 //! its updates and its result, as JSON in the encoding of project files of
 //! format 2, so every setting and number arrives exactly. The encoders are
 //! the wire's own, so that the file format can change without changing the
-//! messages; they are read with the decoders of format 2.
+//! messages; they are read with the decoders of format 2. An airfoil's
+//! junctions are the wire's own `junctions`, as format 2 has no inserted
+//! junction ([`crate::geometry::Place`]): a point index, or `[after, x, y]`.
 
-use super::legacy::{decode_airfoil, decode_optimization_config, decode_spline_config, Json, Part};
-use crate::geometry::AirfoilData;
+use super::legacy::{decode_airfoil_with, decode_optimization_config, decode_spline_config, Json, Part};
+use crate::geometry::{AirfoilData, Place};
 use crate::models::{placement_value, OptimizationConfig, SplineConfig, ToleranceMetric};
 use crate::optimize::{RawResult, SearchOutcome, Update, UpdateKind};
 use crate::{bail, Error, Result, Vec2};
@@ -39,8 +41,35 @@ fn floats(v: &[f64]) -> Json {
     Json::Array(v.iter().map(|&x| float(x)).collect())
 }
 
-fn ints(v: &[usize]) -> Json {
-    Json::Array(v.iter().map(|&x| int(x)).collect())
+/// Where the junctions are: a point index each, or `[after, x, y]` for a
+/// point inserted after point `after`.
+fn places(junctions: &[Place]) -> Json {
+    Json::Array(
+        junctions
+            .iter()
+            .map(|p| match *p {
+                Place::Point(i) => int(i),
+                Place::Inserted { after, point } => Json::Array(vec![int(after), float(point.x), float(point.y)]),
+            })
+            .collect(),
+    )
+}
+
+/// The junctions [`places`] wrote.
+fn decode_places(part: &Part) -> Result<Vec<Place>> {
+    let key = "junctions";
+    part.list(key)?
+        .iter()
+        .map(|v| match v {
+            Json::Array(items) => match items.as_slice() {
+                [after, x, y] => {
+                    Ok(Place::Inserted { after: part.count_of(key, after)?, point: Vec2::new(part.number_of(key, x)?, part.number_of(key, y)?) })
+                }
+                _ => Err(part.error("an inserted junction is not [after, x, y]")),
+            },
+            other => part.count_of(key, other).map(Place::Point),
+        })
+        .collect()
 }
 
 // The fit request is written as project files of format 2 write the
@@ -54,7 +83,7 @@ fn encode_airfoil(a: &AirfoilData) -> Json {
         ("filename", string(&a.filename)),
         ("precision", Json::Int(a.precision as i64)),
         ("coordinates", points(&a.coordinates)),
-        ("junction_indices", ints(&a.junction_indices)),
+        ("junctions", places(&a.junctions)),
     ]);
     // An airfoil cut at its corners says what each junction is; one cut
     // by the section count alone has only the junction indices.
@@ -129,7 +158,7 @@ pub fn parse_request(text: &str) -> Result<(SplineConfig, OptimizationConfig, Ai
     let part = Part { json: &json, place: "Fit request" };
     let config = decode_spline_config(part.field("spline_config")?, "Fit request")?;
     let (options, _) = decode_optimization_config(part.field("optimization_config")?, "Fit request")?;
-    let airfoil = decode_airfoil(part.field("airfoil")?, "Airfoil")?;
+    let airfoil = decode_airfoil_with(part.field("airfoil")?, "Airfoil", decode_places)?;
     Ok((config, options, airfoil))
 }
 
@@ -417,6 +446,10 @@ mod tests {
         assert_eq!(whole.clone().holding(Some(&OwnedUpdate { degree: 99, ..whole.clone() })), whole);
     }
 
+    fn config4() -> SplineConfig {
+        SplineConfig { num_sections: 4, junction_continuity: vec!["G2".into(); 3], ..SplineConfig::default() }
+    }
+
     #[test]
     fn a_fit_crosses_to_the_worker_and_back_exactly() {
         let coords = bspline_varpro::airfoil::Naca4::new("2412", true).unwrap().points(40);
@@ -429,6 +462,12 @@ mod tests {
         let ridged = crate::geometry::tests::cut_at_every_corner(crate::geometry::tests::saratov(), SplineConfig::default().split(), "saratov", "Saratov");
         let (c, _, a) = parse_request(&request(&SplineConfig::default(), &options, &ridged)).unwrap();
         assert_eq!((a.num_sections(), &a, c.split_at_corners), (3, &ridged, true));
+        // Cut between two points that tie for the nose: the inserted point
+        // crosses bit for bit.
+        let tied = AirfoilData::new(crate::geometry::tests::naca0012_without_nose(), 4, "", "", 6).unwrap();
+        assert!(tied.junctions.iter().any(|p| matches!(p, Place::Inserted { .. })));
+        let (_, _, a) = parse_request(&request(&config4(), &options, &tied)).unwrap();
+        assert_eq!(a, tied);
         let (c, o, a) = parse_request(&request(&config, &options, &airfoil)).unwrap();
 
         let mut sent = Sent(vec![]);

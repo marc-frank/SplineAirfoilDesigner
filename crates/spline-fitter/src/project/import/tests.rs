@@ -8,7 +8,7 @@ use std::time::Instant;
 use super::*;
 use crate::analysis::{fit_report, Report};
 use crate::geometry::tests::saratov;
-use crate::geometry::Seam;
+use crate::geometry::{Place, Seam};
 use crate::models::{ContinuityMode, IterationRecord, ToleranceMetric};
 use crate::project::v3::{open, project_bytes, Opened};
 use crate::project::legacy::{format2::project_text, number_runs, parse_project};
@@ -126,7 +126,7 @@ fn the_python_project_is_imported_on_its_cut() {
         ("NACA 2412", "naca2412", 6, 81)
     );
     assert_eq!(numbers(p.runs.iter().map(|r| &**r)), [1, 2]);
-    let kept = Cut { junction_indices: vec![40], seams: vec![seam(0, false)] };
+    let kept = Cut::on_points(vec![40], vec![seam(0, false)]);
     for r in &p.runs {
         assert_eq!((r.airfoil, r.search, r.cut.as_ref()), (AirfoilKey(1), None, Some(&kept)));
     }
@@ -204,7 +204,7 @@ fn a_file_of_format_2_is_imported_with_what_it_repairs() {
     );
     // The cut each airfoil kept (the wedge's at its sharp nose, a corner),
     // or the one section its settings make.
-    let at_nose = |corner: bool| Some(Cut { junction_indices: vec![4], seams: vec![seam(0, corner)] });
+    let at_nose = |corner: bool| Some(Cut::on_points(vec![4], vec![seam(0, corner)]));
     let whole = Some(Cut::default());
     let cuts: Vec<Option<Cut>> = (1..=11).map(|n| run(p, n).cut.clone()).collect();
     let expected = [
@@ -300,7 +300,7 @@ fn a_corner_cut_of_format_1_2_keeps_its_layout() {
     let (loaded, paths) = imported(V1_2);
     assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
     let p = &loaded.project;
-    let corners = Cut { junction_indices: vec![14, 22], seams: vec![seam(0, false), Seam { corner: true, layout: None }] };
+    let corners = Cut::on_points(vec![14, 22], vec![seam(0, false), Seam { corner: true, layout: None }]);
     assert_eq!(run(p, 1).cut.as_ref(), Some(&corners));
     assert_eq!(run(p, 1).fitted_continuity(), ["G3", "G0"]);
     let search = p.search(1).unwrap();
@@ -393,7 +393,7 @@ fn a_cut_the_file_does_not_tell_is_left_out() {
     let mut old = older();
     let settings = SplineConfig { split_at_corners: true, ..old.runs[0].spline_config.clone() };
     old.airfoils[0].data = AirfoilData::new(saratov(), settings.split(), "saratov", "Saratov", 5).unwrap();
-    assert_eq!(old.airfoils[0].data.junction_indices, [14]);
+    assert_eq!(old.airfoils[0].data.junctions, [Place::Point(14)]);
     // Fitted on three sections of the layout, which the file no longer has.
     let fitted_on = AirfoilData::new(saratov(), 3, "saratov", "Saratov", 5).unwrap();
     let result = &mut old.runs[0].result;
@@ -412,8 +412,30 @@ fn a_cut_the_file_does_not_tell_is_left_out() {
     assert_eq!(r.cut, None);
     assert_eq!((&r.spline_config, &r.result.section_control_points), (&settings, &old.runs[0].result.section_control_points));
     assert_eq!(r.result.report.as_ref().unwrap().section_max_deviation, measured.section_max_deviation);
-    assert_eq!(p.sections_of(r).unwrap().junction_indices, [14]);
+    assert_eq!(p.sections_of(r).unwrap().junctions, [Place::Point(14)]);
     saved_and_read(p);
+}
+
+/// A run cut anew on import is cut as formats 1 and 2 cut, as it was
+/// fitted: where two points tie for the nose (a symmetric outline without a
+/// nose point), at the first listed, not at a point between them as the
+/// application cuts now.
+#[test]
+fn a_run_cut_on_import_is_cut_as_it_was_fitted() {
+    let mut old = older();
+    let points = crate::geometry::tests::naca0012_without_nose();
+    old.airfoils[0].data = AirfoilData::new(points.clone(), 1, "naca0012", "NACA 0012", 6).unwrap();
+    let result = &mut old.runs[0].result;
+    let section = vec![Vec2::new(1.0, 0.0), Vec2::new(0.6, 0.1), Vec2::new(0.2, 0.08), Vec2::new(0.0, 0.0)];
+    result.section_control_points = vec![section; 2];
+    result.section_knots = crate::models::open_uniform_sections(3, &result.section_control_points).unwrap();
+    assert_eq!(old.runs[0].spline_config.num_sections, 2);
+    let (loaded, paths) = imported(project_text(&old).as_bytes());
+    assert_eq!(paths, [0, 1, 0]);
+    let r = run(&loaded.project, 1);
+    assert_eq!(r.cut.as_ref().unwrap().junctions, [Place::Point(79)]);
+    assert!(matches!(crate::geometry::Outline { coordinates: points, filename: "".into(), name: "".into(), precision: 6 }.cut(2).unwrap().junctions[0], Place::Inserted { after: 79, .. }));
+    saved_and_read(&loaded.project);
 }
 
 /// A project as release 0.2 kept it is imported on the cut its airfoil
@@ -425,7 +447,7 @@ fn a_project_of_release_0_2_is_imported() {
     assert!(loaded.warnings.is_empty());
     let p = &loaded.project;
     assert_eq!(paths, [1, 0, 0]);
-    assert_eq!(run(p, 1).cut, Some(Cut { junction_indices: vec![10], seams: vec![seam(0, false)] }));
+    assert_eq!(run(p, 1).cut, Some(Cut::on_points(vec![10], vec![seam(0, false)])));
     assert_eq!((&run(p, 1).result, &run(p, 1).spline_config), (&old.runs[0].result, &old.runs[0].spline_config));
     assert_eq!(p.airfoils[0].outline, old.airfoils[0].data.outline());
     assert_eq!((p.read_version.as_deref(), p.created.as_str()), (Some("2.0.0"), old.metadata.created.as_str()));

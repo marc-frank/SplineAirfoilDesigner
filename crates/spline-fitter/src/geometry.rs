@@ -1,21 +1,55 @@
 //! Airfoil data and its split into sections.
 
 use bspline_varpro::centripetal_parameters;
-use bspline_varpro::corners::{clear_corners, split_at};
-pub use bspline_varpro::corners::{corners, Corner};
+use bspline_varpro::corners::{clear_corners, farthest_place, smoothest_between};
+pub use bspline_varpro::corners::{corners, Corner, Place};
 
 use crate::models::SplineConfig;
 use crate::{bail, Result, Vec2};
 
-/// Index of the point farthest from the trailing-edge midpoint (the first
-/// on ties).
-pub fn find_leading_edge_index(points: &[Vec2]) -> Result<usize> {
+/// How a tie between two points for a junction is settled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ties {
+    /// As now: a point inserted between the two on the smoothest curve
+    /// through the points ([`Place::Inserted`]), so that no index decides.
+    Between,
+    /// As formats 1 and 2 cut, which their runs were fitted on: the first
+    /// listed of the two.
+    First,
+}
+
+/// Where the leading edge of an outline is: the place farthest from the
+/// trailing-edge midpoint ([`farthest_place`]). One point farthest is the
+/// leading edge. Two exactly as far (the two mirror-image nose points of a
+/// symmetric outline without a nose point) are a tie that no index breaks:
+/// the leading edge is then a point inserted between them, the farthest
+/// point of the smoothest curve through the points there, on the axis of a
+/// symmetric outline.
+pub fn leading_edge(points: &[Vec2]) -> Result<Place> {
+    leading_edge_by(points, Ties::Between)
+}
+
+fn leading_edge_by(points: &[Vec2], ties: Ties) -> Result<Place> {
     if points.is_empty() {
         bail!("Cannot find leading edge in empty coordinate list");
     }
     let te = 0.5 * (points[0] + points[points.len() - 1]);
-    let distances: Vec<f64> = points.iter().map(|p| (p - te).norm_squared()).collect();
-    Ok((0..points.len()).fold(0, |best, i| if distances[i] > distances[best] { i } else { best }))
+    Ok(match ties {
+        Ties::Between => farthest_place(points, te).unwrap_or(Place::Point(0)),
+        Ties::First => {
+            let distances: Vec<f64> = points.iter().map(|p| (p - te).norm_squared()).collect();
+            Place::Point((0..points.len()).fold(0, |best, i| if distances[i] > distances[best] { i } else { best }))
+        }
+    })
+}
+
+/// The leading edge where the cut at the nose places it: one at an end
+/// moved in by one point, so that each side has two points.
+fn nose(points: &[Vec2], ties: Ties) -> Result<Place> {
+    Ok(match leading_edge_by(points, ties)? {
+        Place::Point(i) if points.len() >= 3 => Place::Point(i.clamp(1, points.len() - 2)),
+        place => place,
+    })
 }
 
 /// A side of an airfoil.
@@ -29,13 +63,20 @@ pub enum Side {
 
 /// The side point `index` of Selig-ordered `points` is on, by the rule that
 /// cuts an outline into its sides at the nose ([`split_into_sections`] of
-/// two sections): before the leading edge ([`find_leading_edge_index`]) the
-/// upper side, after it the lower. A leading edge at an end is moved in by
-/// one point, as that cut moves it, so that each side has two points.
+/// two sections): before the leading edge ([`leading_edge`]) the upper
+/// side, after it the lower. A leading edge at an end is moved in by one
+/// point, as that cut moves it, so that each side has two points. A point
+/// is the nose only where the leading edge is on it: an inserted leading
+/// edge is none of the points, which are all on a side.
 pub fn side_of(points: &[Vec2], index: usize) -> Side {
-    let nose = find_leading_edge_index(points).unwrap_or(0);
-    let nose = if points.len() >= 3 { nose.clamp(1, points.len() - 2) } else { nose };
-    match index.cmp(&nose) {
+    side_of_place(points, &Place::Point(index))
+}
+
+/// The side a place on `points` is on ([`side_of`]): an inserted junction
+/// by where it is inserted, the nose where it is the leading edge.
+pub fn side_of_place(points: &[Vec2], place: &Place) -> Side {
+    let nose = nose(points, Ties::Between).unwrap_or(Place::Point(0));
+    match place.order().cmp(&nose.order()) {
         std::cmp::Ordering::Less => Side::Upper,
         std::cmp::Ordering::Equal => Side::Nose,
         std::cmp::Ordering::Greater => Side::Lower,
@@ -47,45 +88,124 @@ pub fn arc_length_parameters(points: &[Vec2]) -> Vec<f64> {
     centripetal_parameters(points, 1.0)
 }
 
-/// Indices splitting a polyline with parameters `u` into `count` pieces of
-/// about equal parameter length, each at least one step long.
-fn junctions(u: &[f64], count: usize) -> Vec<usize> {
-    let mut j: Vec<usize> = (1..count)
+/// Places splitting a polyline into `count` pieces of about equal chord
+/// length, each at least one step long: for each, the point whose chord
+/// parameter is nearest `i / count`. Two points exactly as near (one each
+/// side) are a tie: with [`Ties::Between`] the place is then the point of
+/// the smoothest curve through the polyline halfway between them in
+/// parameter ([`smoothest_between`]), which is where `i / count` is. A
+/// place's order ([`Place::order`]) is at least `least` and at most
+/// `most`; one out of order, or out of them, is moved to the nearest point
+/// that keeps the places in order, as far as the points allow.
+fn junctions(points: &[Vec2], count: usize, ties: Ties, least: usize, most: usize) -> Vec<Place> {
+    let u = arc_length_parameters(points);
+    let mut places: Vec<Place> = (1..count)
         .map(|i| {
             let target = i as f64 / count as f64;
-            (0..u.len()).fold(0, |best, k| if (u[k] - target).abs() < (u[best] - target).abs() { k } else { best })
+            let off: Vec<f64> = u.iter().map(|v| (v - target).abs()).collect();
+            let nearest = (0..u.len()).fold(0, |best, k| if off[k] < off[best] { k } else { best });
+            if ties == Ties::First {
+                return Place::Point(nearest);
+            }
+            let tied: Vec<usize> = (0..u.len()).filter(|&k| off[k] == off[nearest]).collect();
+            // The last before the target and the first after it.
+            let below = tied.iter().copied().filter(|&k| u[k] < target).last();
+            let above = tied.iter().copied().find(|&k| u[k] > target);
+            match (below, above) {
+                (Some(b), Some(a)) if a == b + 1 && points[a] != points[b] => Place::Inserted { after: b, point: smoothest_between(points, b) },
+                _ => Place::Point(nearest),
+            }
         })
         .collect();
-    for k in 0..j.len() {
-        j[k] = j[k].max(if k == 0 { 1 } else { j[k - 1] + 1 });
+    for k in 0..places.len() {
+        let low = if k == 0 { least } else { places[k - 1].order() + 1 };
+        if places[k].order() < low {
+            places[k] = Place::Point(low.div_ceil(2));
+        }
     }
-    for k in (0..j.len()).rev() {
-        j[k] = j[k].min(if k + 1 == j.len() { u.len() - 2 } else { j[k + 1] - 1 });
+    for k in (0..places.len()).rev() {
+        let high = if k + 1 == places.len() { most } else { places[k + 1].order().saturating_sub(1) };
+        if places[k].order() > high {
+            places[k] = Place::Point(high / 2);
+        }
     }
-    j
+    places
 }
 
-/// Splits Selig-ordered coordinates into `count` sections sharing their end
-/// points; returns the sections and the junction indices.
+/// The places of `places` on the part of an outline that begins at its
+/// point `base`: of points `base + i`.
+fn offset(places: Vec<Place>, base: usize) -> Vec<Place> {
+    places
+        .into_iter()
+        .map(|p| match p {
+            Place::Point(i) => Place::Point(base + i),
+            Place::Inserted { after, point } => Place::Inserted { after: base + after, point },
+        })
+        .collect()
+}
+
+/// Sections of ordered points cut at `places` (in order, inside the
+/// points): a junction on a point ends one section and starts the next on
+/// it; an inserted junction ends one section on the point before it and
+/// starts the next on the point after it, so they share no point. The
+/// sections hold the points alone; a fit joins them at an inserted point
+/// as at a shared one.
+pub fn split_at(points: &[Vec2], places: &[Place]) -> Vec<Vec<Vec2>> {
+    // No points, no sections (and no last point to end one at).
+    if points.is_empty() {
+        return Vec::new();
+    }
+    let mut sections = Vec::with_capacity(places.len() + 1);
+    let mut start = 0;
+    for place in places {
+        let (end, next) = match *place {
+            Place::Point(j) => (j, j),
+            Place::Inserted { after, .. } => (after, after + 1),
+        };
+        sections.push(points[start..=end].to_vec());
+        start = next;
+    }
+    sections.push(points[start..].to_vec());
+    sections
+}
+
+/// Splits Selig-ordered coordinates into `count` sections; returns the
+/// sections and where the junctions are.
 ///
 /// The layout of a section count, whatever the data: two sections split at
 /// the leading edge; an odd count splits evenly by arc length; an even
-/// count splits each side of the leading edge evenly. [`cut_into_sections`]
-/// says which of the junctions sit on a corner of the data.
-pub fn split_into_sections(coords: &[Vec2], count: usize) -> Result<(Vec<Vec<Vec2>>, Vec<usize>)> {
+/// count splits each side of the leading edge evenly. A junction is on a
+/// point, which both its sections share, except where two points tie for
+/// it: then it is a point inserted between them ([`leading_edge`],
+/// [`junctions`]), which neither section holds. [`cut_into_sections`] says
+/// which of the junctions sit on a corner of the data.
+pub fn split_into_sections(coords: &[Vec2], count: usize) -> Result<(Vec<Vec<Vec2>>, Vec<Place>)> {
+    split_by(coords, count, Ties::Between)
+}
+
+fn split_by(coords: &[Vec2], count: usize, ties: Ties) -> Result<(Vec<Vec<Vec2>>, Vec<Place>)> {
     if count < 1 {
         bail!("num_sections must be >= 1, got {count}");
     }
-    if coords.len() < count + 1 {
-        bail!("Need at least {} points for {count} sections, got {}", count + 1, coords.len());
+    let n = coords.len();
+    if n < count + 1 {
+        bail!("Need at least {} points for {count} sections, got {n}", count + 1);
     }
-    let indices = match count {
+    let places = match count {
         1 => vec![],
-        2 => vec![find_leading_edge_index(coords)?.clamp(1, coords.len() - 2)],
-        _ if count % 2 == 1 => junctions(&arc_length_parameters(coords), count),
+        2 => vec![nose(coords, ties)?],
+        _ if count % 2 == 1 => junctions(coords, count, ties, 1, 2 * n - 3),
         _ => {
-            let le = find_leading_edge_index(coords)?;
-            let (upper, lower) = (&coords[..=le], &coords[le..]);
+            let le = leading_edge_by(coords, ties)?;
+            // Each side ends on the leading edge, an inserted one too.
+            let (upper, lower, base) = match le {
+                Place::Point(i) => (coords[..=i].to_vec(), coords[i..].to_vec(), i),
+                Place::Inserted { after, point } => {
+                    let upper: Vec<Vec2> = coords[..=after].iter().copied().chain([point]).collect();
+                    let lower: Vec<Vec2> = [point].into_iter().chain(coords[after + 1..].iter().copied()).collect();
+                    (upper, lower, after)
+                }
+            };
             let half = count / 2;
             if upper.len() < half + 1 || lower.len() < half + 1 {
                 bail!(
@@ -95,13 +215,16 @@ pub fn split_into_sections(coords: &[Vec2], count: usize) -> Result<(Vec<Vec<Vec
                     lower.len()
                 );
             }
-            let mut indices = junctions(&arc_length_parameters(upper), half);
-            indices.push(le);
-            indices.extend(junctions(&arc_length_parameters(lower), half).iter().map(|i| i + le));
-            indices
+            // A junction next to an inserted leading edge is on a point, not
+            // inserted between it and the leading edge.
+            let inserted = matches!(le, Place::Inserted { .. });
+            let mut places = junctions(&upper, half, ties, 1, 2 * upper.len() - 3 - usize::from(inserted));
+            places.push(le);
+            places.extend(offset(junctions(&lower, half, ties, 1 + usize::from(inserted), 2 * lower.len() - 3), base));
+            places
         }
     };
-    Ok((split_at(coords, &indices), indices))
+    Ok((split_at(coords, &places), places))
 }
 
 /// How an outline is cut into sections.
@@ -156,11 +279,22 @@ pub struct Seam {
 /// sharp. A corner without a junction on it (a ridge, a flap's hinge, a
 /// sharp nose under one section or an odd count) is not cut at, and is
 /// fitted like the rest of its side.
-pub fn cut_into_sections(coords: &[Vec2], split: Split) -> Result<(Vec<Vec<Vec2>>, Vec<usize>, Vec<Seam>)> {
-    let (sections, indices) = split_into_sections(coords, split.sections)?;
+pub fn cut_into_sections(coords: &[Vec2], split: Split) -> Result<(Vec<Vec<Vec2>>, Vec<Place>, Vec<Seam>)> {
+    cut_into_sections_by(coords, split, Ties::Between)
+}
+
+/// [`cut_into_sections`] with ties settled as `ties` says: [`Ties::First`]
+/// is the cut of formats 1 and 2, which the import gives the runs it finds
+/// no cut of their own for.
+pub fn cut_into_sections_by(coords: &[Vec2], split: Split, ties: Ties) -> Result<(Vec<Vec<Vec2>>, Vec<Place>, Vec<Seam>)> {
+    let (sections, places) = split_by(coords, split.sections, ties)?;
     let found = if split.corners { clear_corners(coords) } else { vec![] };
-    let seams = indices.iter().enumerate().map(|(k, j)| Seam { corner: found.contains(j), layout: Some(k) }).collect();
-    Ok((sections, indices, seams))
+    let seams = places
+        .iter()
+        .enumerate()
+        .map(|(k, place)| Seam { corner: matches!(place, Place::Point(j) if found.contains(j)), layout: Some(k) })
+        .collect();
+    Ok((sections, places, seams))
 }
 
 /// What a file name and a first line call an airfoil: the file name (a
@@ -209,8 +343,8 @@ impl Outline {
         cut.check_points(self.coordinates.len())?;
         Ok(AirfoilData {
             coordinates: self.coordinates.clone(),
-            sections: split_at(&self.coordinates, &cut.junction_indices),
-            junction_indices: cut.junction_indices.clone(),
+            sections: split_at(&self.coordinates, &cut.junctions),
+            junctions: cut.junctions.clone(),
             seams: cut.seams.clone(),
             split,
             filename: self.filename.clone(),
@@ -236,30 +370,47 @@ impl Outline {
     }
 }
 
-/// Where an outline was cut into sections: the junction indices and what
-/// each junction is. A run keeps the cut it was fitted on, so that it is
-/// drawn and measured on its own sections whatever is fitted after it.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+/// Where an outline was cut into sections: where each junction is and what
+/// it is. A run keeps the cut it was fitted on, so that it is drawn and
+/// measured on its own sections whatever is fitted after it.
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct Cut {
-    pub junction_indices: Vec<usize>,
+    pub junctions: Vec<Place>,
     pub seams: Vec<Seam>,
 }
 
 impl Cut {
+    /// A cut whose junctions are on the points of these indices.
+    pub fn on_points(indices: Vec<usize>, seams: Vec<Seam>) -> Self {
+        Cut { junctions: indices.into_iter().map(Place::Point).collect(), seams }
+    }
+
     /// Checks the junctions against an outline of `points` points: one
-    /// seam each, each inside the outline (not its first or last point),
-    /// increasing.
+    /// seam each, each inside the outline (on a point that is not its first
+    /// or last, or inserted between two of its points at a point whose
+    /// coordinates are numbers), in order along it.
     fn check_points(&self, points: usize) -> Result<()> {
-        if self.seams.len() != self.junction_indices.len() {
-            bail!("it has {} junctions but {} seams", self.junction_indices.len(), self.seams.len());
+        if self.seams.len() != self.junctions.len() {
+            bail!("it has {} junctions but {} seams", self.junctions.len(), self.seams.len());
         }
-        for (k, &j) in self.junction_indices.iter().enumerate() {
-            // Not j + 1 >= points: a file may give the largest index, which
-            // has no successor where usize is 32 bits (the browser).
-            if j == 0 || j >= points.saturating_sub(1) {
-                bail!("junction {} is at point {j}, not inside an outline of {points} points", k + 1);
+        for (k, place) in self.junctions.iter().enumerate() {
+            match *place {
+                // Not j + 1 >= points: a file may give the largest index,
+                // which has no successor where usize is 32 bits (the browser).
+                Place::Point(j) if j == 0 || j >= points.saturating_sub(1) => {
+                    bail!("junction {} is at point {j}, not inside an outline of {points} points", k + 1)
+                }
+                Place::Inserted { after, .. } if after >= points.saturating_sub(1) => {
+                    bail!("junction {} is inserted after point {after}, not inside an outline of {points} points", k + 1)
+                }
+                Place::Inserted { point, .. } if !(point.x.is_finite() && point.y.is_finite()) => {
+                    bail!("junction {} is inserted at a point that is not a number", k + 1)
+                }
+                _ => {}
             }
-            if k > 0 && j <= self.junction_indices[k - 1] {
+            // Orders below 2^31 points cannot overflow; a larger index is
+            // outside every outline and refused above.
+            if k > 0 && place.order() <= self.junctions[k - 1].order() {
                 bail!("its junctions are not increasing");
             }
         }
@@ -279,6 +430,10 @@ impl Cut {
             if let Some(k) = self.seams.iter().position(|s| s.corner) {
                 bail!("junction {} is a corner, but the settings do not look for corners", k + 1);
             }
+        }
+        // A corner is one of the points.
+        if let Some(k) = (0..self.seams.len()).find(|&k| self.seams[k].corner && matches!(self.junctions[k], Place::Inserted { .. })) {
+            bail!("junction {} is a corner, but is inserted between points", k + 1);
         }
         let layout = config.num_sections.saturating_sub(1);
         let of_now = self.seams.iter().enumerate().all(|(k, s)| s.layout == Some(k));
@@ -303,8 +458,11 @@ impl Cut {
 #[derive(Debug, Clone, PartialEq)]
 pub struct AirfoilData {
     pub coordinates: Vec<Vec2>,
+    /// The points of each section ([`split_at`]): sections share the point
+    /// of a junction on a point, and none at an inserted junction.
     pub sections: Vec<Vec<Vec2>>,
-    pub junction_indices: Vec<usize>,
+    /// Where each junction is.
+    pub junctions: Vec<Place>,
     /// What each junction is: whether it sits on a corner.
     pub seams: Vec<Seam>,
     /// How the sections were cut.
@@ -316,13 +474,43 @@ pub struct AirfoilData {
     pub precision: i32,
 }
 
+/// `sections` cut at `junctions` ([`split_at`]) as a fit joins them: an
+/// inserted junction's point ends one section and starts the next, as a
+/// shared point does.
+pub fn joined(sections: &[Vec<Vec2>], junctions: &[Place]) -> Vec<Vec<Vec2>> {
+    let mut sections = sections.to_vec();
+    for (k, place) in junctions.iter().enumerate() {
+        if let (Place::Inserted { point, .. }, true) = (place, k + 1 < sections.len()) {
+            sections[k].push(*point);
+            sections[k + 1].insert(0, *point);
+        }
+    }
+    sections
+}
+
 impl AirfoilData {
     /// The coordinates cut as `split` says: a section count for its layout
     /// alone, or a [`Split`] (a configuration's: `SplineConfig::split`).
     pub fn new(coordinates: Vec<Vec2>, split: impl Into<Split>, filename: &str, name: &str, precision: i32) -> Result<Self> {
         let split = split.into();
-        let (sections, junction_indices, seams) = cut_into_sections(&coordinates, split)?;
-        Ok(AirfoilData { coordinates, sections, junction_indices, seams, split, filename: filename.into(), name: name.into(), precision })
+        let (sections, junctions, seams) = cut_into_sections(&coordinates, split)?;
+        Ok(AirfoilData { coordinates, sections, junctions, seams, split, filename: filename.into(), name: name.into(), precision })
+    }
+
+    /// The sections as a fit joins them: an inserted junction's point ends
+    /// one section and starts the next, as a shared point does. It is none
+    /// of the airfoil's points.
+    pub fn joined_sections(&self) -> Vec<Vec<Vec2>> {
+        joined(&self.sections, &self.junctions)
+    }
+
+    /// The point junction `k` is on.
+    pub fn junction_point(&self, k: usize) -> Option<Vec2> {
+        let place = self.junctions.get(k)?;
+        match *place {
+            Place::Point(i) => self.coordinates.get(i).copied(),
+            Place::Inserted { point, .. } => Some(point),
+        }
     }
 
     /// Sections of the airfoil: those of the layout (in an airfoil of a
@@ -350,7 +538,7 @@ impl AirfoilData {
 
     /// Where it is cut.
     pub fn cut(&self) -> Cut {
-        Cut { junction_indices: self.junction_indices.clone(), seams: self.seams.clone() }
+        Cut { junctions: self.junctions.clone(), seams: self.seams.clone() }
     }
 
     /// The file name, else the name ("" without either): what default
@@ -401,6 +589,17 @@ pub(crate) mod tests {
     }
     use bspline_varpro::airfoil::Naca4;
 
+    /// The points junctions are on; none is inserted.
+    pub fn indices(places: &[Place]) -> Vec<usize> {
+        places
+            .iter()
+            .map(|p| match *p {
+                Place::Point(i) => i,
+                Place::Inserted { .. } => panic!("an inserted junction: {places:?}"),
+            })
+            .collect()
+    }
+
     /// An airfoil cut at every clear corner of its points, wherever it is:
     /// as projects written while corners cut the outline themselves keep
     /// theirs. A layout junction gave way to the nearest corner (the first
@@ -409,10 +608,11 @@ pub(crate) mod tests {
     /// other corner was one section more.
     pub fn cut_at_every_corner(points: Vec<Vec2>, split: Split, filename: &str, name: &str) -> AirfoilData {
         let found = clear_corners(&points);
-        let (_, layout) = split_into_sections(&points, split.sections).unwrap();
+        let (_, layout) = split_by(&points, split.sections, Ties::First).unwrap();
         let gives_way = |distance: usize| distance <= 2 || distance + 1 < split.least;
         let mut seams: std::collections::BTreeMap<usize, Seam> = found.iter().map(|&c| (c, Seam { corner: true, layout: None })).collect();
-        for (k, &j) in layout.iter().enumerate() {
+        for (k, place) in layout.iter().enumerate() {
+            let Place::Point(j) = *place else { unreachable!("the first of tied points") };
             match found.iter().copied().filter(|c| gives_way(c.abs_diff(j))).min_by_key(|c| c.abs_diff(j)) {
                 Some(corner) => {
                     seams.get_mut(&corner).unwrap().layout.get_or_insert(k);
@@ -422,10 +622,10 @@ pub(crate) mod tests {
                 }
             }
         }
-        let junction_indices: Vec<usize> = seams.keys().copied().collect();
-        let sections = split_at(&points, &junction_indices);
+        let junctions: Vec<Place> = seams.keys().map(|&j| Place::Point(j)).collect();
+        let sections = split_at(&points, &junctions);
         let seams = seams.into_values().collect();
-        AirfoilData { coordinates: points, sections, junction_indices, seams, split, filename: filename.into(), name: name.into(), precision: 5 }
+        AirfoilData { coordinates: points, sections, junctions, seams, split, filename: filename.into(), name: name.into(), precision: 5 }
     }
 
     /// A diamond: four straight sides, a corner at the nose and one in the
@@ -470,14 +670,14 @@ pub(crate) mod tests {
     fn splits() {
         let pts = Naca4::new("2412", true).unwrap().points(81);
         let (s, j) = split_into_sections(&pts, 2).unwrap();
-        assert_eq!((s[0].len(), s[1].len(), j), (81, 81, vec![80]));
+        assert_eq!((s[0].len(), s[1].len(), j), (81, 81, vec![Place::Point(80)]));
         let (s, j) = split_into_sections(&pts, 3).unwrap();
         assert_eq!(s.len(), 3);
         assert_eq!(s.iter().map(Vec::len).sum::<usize>(), 161 + 2);
-        assert!(j[0] < j[1]);
+        assert!(indices(&j)[0] < indices(&j)[1]);
         let (s, j) = split_into_sections(&pts, 4).unwrap();
         assert_eq!(s.len(), 4);
-        assert_eq!(j[1], 80);
+        assert_eq!(j[1], Place::Point(80));
         assert_eq!(split_into_sections(&pts, 1).unwrap().0.len(), 1);
         assert_eq!(split_into_sections(&pts[..3], 3).unwrap_err().0, "Need at least 4 points for 3 sections, got 3");
     }
@@ -494,13 +694,13 @@ pub(crate) mod tests {
             // The junctions of the count, each the layout's own.
             assert_eq!(j, split_into_sections(pts, sections).unwrap().1);
             assert!(seams.iter().enumerate().all(|(k, s)| s.layout == Some(k)));
-            (j, seams.iter().map(|s| s.corner).collect::<Vec<bool>>())
+            (indices(&j), seams.iter().map(|s| s.corner).collect::<Vec<bool>>())
         };
         // A sharp nose: the leading-edge junction of two sections sits on
         // it. One section has no junction, three have none there.
         let sharp = wedge(0.005, None);
         let le = sharp.iter().position(|p| p.x == 0.0).unwrap();
-        assert_eq!((find_leading_edge_index(&sharp).unwrap(), clear_corners(&sharp)), (le, vec![le]));
+        assert_eq!((leading_edge(&sharp).unwrap(), clear_corners(&sharp)), (Place::Point(le), vec![le]));
         assert_eq!(cut(&sharp, 2), (vec![le], vec![true]));
         assert_eq!(cut(&sharp, 1), (vec![], vec![]));
         assert_eq!(cut(&sharp, 3).1, [false, false]);
@@ -528,7 +728,7 @@ pub(crate) mod tests {
         let four = cut(&saratov, 4);
         assert_eq!((four.0[1], four.0[2].abs_diff(ridge), four.1), (nose, 1, vec![false, false, false]));
         let blunt = cut_nose();
-        let le = find_leading_edge_index(&blunt).unwrap();
+        let le = indices(&[leading_edge(&blunt).unwrap()])[0];
         assert_eq!((blunt[le].x, clear_corners(&blunt)), (-0.0002, vec![le - 1, le + 1]));
         assert_eq!(cut(&blunt, 2), (vec![le], vec![false]));
         // Any count: a junction is a corner exactly when it sits on one.
@@ -580,7 +780,7 @@ pub(crate) mod tests {
         let outline = Outline { coordinates: wedge(0.005, None), filename: "".into(), name: "".into(), precision: 5 };
         let n = outline.coordinates.len();
         let (plain, corner) = (|k| Seam { corner: false, layout: Some(k) }, |k| Seam { corner: true, layout: k });
-        let cut = |junction_indices: Vec<usize>, seams: Vec<Seam>| Cut { junction_indices, seams };
+        let cut = |junctions: Vec<usize>, seams: Vec<Seam>| Cut { junctions: junctions.into_iter().map(Place::Point).collect(), seams };
         let config = |sections: usize, corners: bool| SplineConfig { num_sections: sections, split_at_corners: corners, ..Default::default() };
         let said = |c: &Cut, sections: usize, corners: bool| c.check(n, &config(sections, corners)).map_err(|e| e.0);
         assert_eq!(said(&cut(vec![200], vec![corner(Some(0))]), 2, true), Ok(()));
@@ -597,6 +797,110 @@ pub(crate) mod tests {
         assert_eq!(said(&cut(vec![100, 200], vec![plain(1), corner(Some(0))]), 3, true).unwrap_err(), "its junctions of the layout are not in order");
         assert_eq!(said(&cut(vec![100, 200], vec![plain(0), Seam { corner: false, layout: None }]), 3, true).unwrap_err(), "junction 2 is neither a junction of the layout nor a corner");
         assert_eq!(said(&cut(vec![100, 200, 300], vec![plain(0), corner(None), plain(1)]), 3, true), Ok(()));
+        // An inserted junction: between two points inside the outline, at
+        // a point that is numbers, in order with the rest, never a corner.
+        let inserted = |after: usize, x: f64| Place::Inserted { after, point: Vec2::new(x, 0.0) };
+        let with = |junctions: Vec<Place>, seams: Vec<Seam>| Cut { junctions, seams };
+        assert_eq!(said(&with(vec![inserted(199, 0.0)], vec![plain(0)]), 2, true), Ok(()));
+        assert_eq!(said(&with(vec![inserted(0, 0.0)], vec![plain(0)]), 2, false), Ok(()));
+        assert_eq!(said(&with(vec![inserted(n - 2, 0.0)], vec![plain(0)]), 2, false), Ok(()));
+        assert_eq!(
+            said(&with(vec![inserted(n - 1, 0.0)], vec![plain(0)]), 2, false).unwrap_err(),
+            format!("junction 1 is inserted after point {}, not inside an outline of {n} points", n - 1)
+        );
+        assert_eq!(said(&with(vec![inserted(199, f64::NAN)], vec![plain(0)]), 2, false).unwrap_err(), "junction 1 is inserted at a point that is not a number");
+        assert_eq!(said(&with(vec![inserted(199, 0.0)], vec![corner(Some(0))]), 2, true).unwrap_err(), "junction 1 is a corner, but is inserted between points");
+        let order = |a: Place, b: Place| said(&with(vec![a, b], vec![plain(0), plain(1)]), 3, false);
+        assert_eq!(order(Place::Point(199), inserted(199, 0.0)), Ok(()));
+        assert_eq!(order(inserted(199, 0.0), Place::Point(200)), Ok(()));
+        assert_eq!(order(inserted(199, 0.0), Place::Point(199)).unwrap_err(), "its junctions are not increasing");
+        assert_eq!(order(inserted(199, 0.0), inserted(199, 0.0)).unwrap_err(), "its junctions are not increasing");
+        let sections = outline.with_cut(&with(vec![inserted(199, 0.0)], vec![plain(0)]), Split::from(2)).unwrap().sections;
+        assert_eq!((sections[0].len(), sections[1].len()), (200, n - 200));
+    }
+
+    /// NACA 0012 without its nose point: the two points beside the nose are
+    /// exactly as far from the trailing edge, mirror images of each other.
+    pub fn naca0012_without_nose() -> Vec<Vec2> {
+        let mut points = Naca4::new("0012", true).unwrap().points(81);
+        points.remove(80);
+        assert_eq!((points[79].x, points[79].y), (points[80].x, -points[80].y));
+        points
+    }
+
+    /// Points that tie for a junction meet between them: the sides of a
+    /// symmetric outline without a nose point at a point inserted on its
+    /// axis, which neither side holds and every point is beside. The cut is
+    /// the same listed either way and mirrored, and a cut that keeps it
+    /// is taken as it is; formats 1 and 2 cut at the first listed.
+    #[test]
+    fn points_that_tie_for_a_junction_meet_between_them() {
+        let points = naca0012_without_nose();
+        let n = points.len();
+        let le = leading_edge(&points).unwrap();
+        let Place::Inserted { after: 79, point } = le else { panic!("{le:?}") };
+        assert!(point.y == 0.0 && 0.0 < point.x && point.x < points[79].x, "{point:?}");
+        assert_eq!(leading_edge_by(&points, Ties::First).unwrap(), Place::Point(79));
+        // Two sections: 80 points each, joined at the inserted point.
+        let (sections, junctions) = split_into_sections(&points, 2).unwrap();
+        assert_eq!((sections[0].len(), sections[1].len(), &junctions), (80, 80, &vec![le]));
+        let joined = joined(&sections, &junctions);
+        assert_eq!((joined[0].len(), joined[0][80], joined[1][0]), (81, point, point));
+        assert_eq!(&joined[1][1..], &points[80..]);
+        let a = AirfoilData::new(points.clone(), 2, "", "", 6).unwrap();
+        assert_eq!((a.joined_sections(), a.junction_point(0)), (joined, Some(point)));
+        // Every point is on a side; the inserted point is the nose.
+        assert_eq!((side_of(&points, 79), side_of(&points, 80)), (Side::Upper, Side::Lower));
+        assert!((0..n).all(|i| side_of(&points, i) != Side::Nose));
+        assert_eq!(side_of_place(&points, &le), Side::Nose);
+        // Listed the other way round and mirrored: the same cut, for any
+        // count, at the same points.
+        let back: Vec<Vec2> = points.iter().rev().copied().collect();
+        let mirror: Vec<Vec2> = points.iter().map(|p| Vec2::new(p.x, -p.y)).collect();
+        for count in 1..=6 {
+            let (_, j) = split_into_sections(&points, count).unwrap();
+            assert_eq!(j.iter().filter(|p| matches!(p, Place::Inserted { .. })).count(), usize::from(count % 2 == 0), "{count}");
+            let (_, r) = split_into_sections(&back, count).unwrap();
+            let r: Vec<Place> = r.iter().rev().map(|p| p.reversed(n)).collect();
+            assert_eq!(r, j, "{count}");
+            let (_, m) = split_into_sections(&mirror, count).unwrap();
+            let unmirror = |p: &Place| match *p {
+                Place::Inserted { after, point } => Place::Inserted { after, point: Vec2::new(point.x, -point.y) },
+                p => p,
+            };
+            assert_eq!(m.iter().map(unmirror).collect::<Vec<_>>(), j, "{count}");
+            // The sections hold every point once.
+            let (s, _) = split_into_sections(&points, count).unwrap();
+            let shared = j.iter().filter(|p| matches!(p, Place::Point(_))).count();
+            assert_eq!(s.iter().map(Vec::len).sum::<usize>(), n + shared, "{count}");
+            // A cut with an inserted junction is taken as it is.
+            let outline = a.outline();
+            for split in [Split::from(count), Split::at_corners(count, 0)] {
+                let cut = outline.cut(split).unwrap();
+                assert_eq!(outline.with_cut(&cut.cut(), split).unwrap(), cut, "{count}");
+                let config = SplineConfig { num_sections: count, split_at_corners: split.corners, ..Default::default() };
+                assert_eq!(cut.cut().check(n, &config), Ok(()), "{count}");
+            }
+        }
+        // Formats 1 and 2 cut at the first listed of the two.
+        let (_, first, _) = cut_into_sections_by(&points, 2.into(), Ties::First).unwrap();
+        assert_eq!(first, [Place::Point(79)]);
+    }
+
+    /// A tie for a junction by arc length is settled the same way: the
+    /// point of the smoothest curve halfway between the two points.
+    #[test]
+    fn points_that_tie_by_arc_length_meet_between_them() {
+        // A line bent symmetrically: halfway along it the second and third
+        // points are each as near, the junction of two pieces.
+        let points: Vec<Vec2> = [[0.0, 0.0], [1.0, 0.0], [2.0, 2.0], [2.0, 3.0]].iter().map(|p| Vec2::new(p[0], p[1])).collect();
+        let u = arc_length_parameters(&points);
+        assert_eq!((u[2] - 0.5).abs(), (0.5 - u[1]).abs(), "{u:?}");
+        let places = junctions(&points, 2, Ties::Between, 1, 2 * points.len() - 3);
+        assert_eq!(places, [Place::Inserted { after: 1, point: smoothest_between(&points, 1) }]);
+        assert_eq!(junctions(&points, 2, Ties::First, 1, 2 * points.len() - 3), [Place::Point(1)]);
+        let back: Vec<Vec2> = points.iter().rev().copied().collect();
+        assert_eq!(junctions(&back, 2, Ties::Between, 1, 2 * points.len() - 3)[0].reversed(4), places[0]);
     }
 
     /// An airfoil remembers how it was cut and which sections end at a
@@ -620,7 +924,7 @@ pub(crate) mod tests {
     fn a_point_is_on_the_side_the_nose_cuts_it_to() {
         let pts = Naca4::new("2412", true).unwrap().points(81);
         let (sections, junctions) = split_into_sections(&pts, 2).unwrap();
-        let nose = junctions[0];
+        let nose = indices(&junctions)[0];
         assert_eq!(sections[0].len(), nose + 1);
         assert_eq!(
             (side_of(&pts, 0), side_of(&pts, nose - 1), side_of(&pts, nose), side_of(&pts, nose + 1)),
@@ -628,15 +932,15 @@ pub(crate) mod tests {
         );
         assert_eq!(side_of(&pts, pts.len() - 1), Side::Lower);
         let blunt = cut_nose();
-        let le = find_leading_edge_index(&blunt).unwrap();
+        let le = indices(&[leading_edge(&blunt).unwrap()])[0];
         assert_eq!((side_of(&blunt, le - 1), side_of(&blunt, le), side_of(&blunt, le + 1)), (Side::Upper, Side::Nose, Side::Lower));
         // An outline whose first point is the farthest from the trailing
         // edge (the ends tie, and the first wins): the cut moves the nose
         // in to the second point, and so does the side.
         let d: Vec<Vec2> = [[0.0, 0.0], [0.5, 0.3], [0.8, 0.2], [0.6, -0.2], [1.0, 0.0]].iter().map(|p| Vec2::new(p[0], p[1])).collect();
-        assert_eq!(find_leading_edge_index(&d).unwrap(), 0);
+        assert_eq!(leading_edge(&d).unwrap(), Place::Point(0));
         let (sections, junctions) = split_into_sections(&d, 2).unwrap();
-        assert_eq!((junctions[0], sections[0].len()), (1, 2));
+        assert_eq!((junctions[0], sections[0].len()), (Place::Point(1), 2));
         assert_eq!((side_of(&d, 0), side_of(&d, 1), side_of(&d, 2)), (Side::Upper, Side::Nose, Side::Lower));
     }
 }

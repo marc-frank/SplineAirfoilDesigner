@@ -12,7 +12,7 @@ use eframe::egui::{self, Align, FontId, Layout, Rect, RichText, Sense, Ui, UiBui
 use spline_fitter::analysis::ToleranceSource;
 use spline_fitter::bspline_varpro::KnotPlacement;
 use spline_fitter::formatting::{format_count, number};
-use spline_fitter::geometry::{corners, cut_into_sections, find_leading_edge_index, side_of, split_into_sections, Corner, Side, Split};
+use spline_fitter::geometry::{corners, cut_into_sections, leading_edge, side_of_place, split_into_sections, Corner, Place, Side, Split};
 use spline_fitter::models::{OptimizationConfig, OptimizerType, Parameterization, SplineConfig, ToleranceMetric};
 use spline_fitter::Vec2 as Point;
 
@@ -209,11 +209,11 @@ pub(crate) fn continuity_tip(order: usize, geometric: bool) -> String {
 fn corners_found(coords: &[Point], sections: usize) -> (String, String) {
     let found = corners(coords);
     let junctions = split_into_sections(coords, sections).map(|s| s.1).unwrap_or_default();
-    let le = find_leading_edge_index(coords).unwrap_or(0);
+    let le = leading_edge(coords).unwrap_or(Place::Point(0));
     let places = |corners: &[&Corner]| {
         let mut places: Vec<String> = vec![];
         for c in corners {
-            let place = if c.index == le { "the leading edge".to_string() } else { format!("x {}", number(coords[c.index].x, ".3f")) };
+            let place = if Place::Point(c.index) == le { "the leading edge".to_string() } else { format!("x {}", number(coords[c.index].x, ".3f")) };
             if !places.contains(&place) {
                 places.push(place);
             }
@@ -224,11 +224,11 @@ fn corners_found(coords: &[Point], sections: usize) -> (String, String) {
         }
     };
     let (clear, sparse): (Vec<&Corner>, Vec<&Corner>) = found.iter().partition(|c| !c.sparse);
-    let joined: Vec<&Corner> = clear.iter().copied().filter(|c| junctions.contains(&c.index)).collect();
+    let joined: Vec<&Corner> = clear.iter().copied().filter(|c| junctions.contains(&Place::Point(c.index))).collect();
     if !joined.is_empty() {
         return (format!("At {}", places(&joined)), "A junction sits on a point where the points bend sharply, far more than beside it.".into());
     }
-    if sparse.iter().any(|c| junctions.contains(&c.index)) {
+    if sparse.iter().any(|c| junctions.contains(&Place::Point(c.index))) {
         return (
             "Unclear, sparse points".into(),
             "The points bend sharply at a junction, but they are more than 1 % of
@@ -260,11 +260,10 @@ fn junction_places(coords: &[Point], sections: usize) -> Vec<String> {
     let junctions = split_into_sections(coords, sections).map(|s| s.1).unwrap_or_default();
     junctions
         .iter()
-        .filter(|&&i| i < coords.len())
-        .map(|&i| match side_of(coords, i) {
+        .map(|at| match side_of_place(coords, at) {
             Side::Nose => "the nose".to_string(),
-            Side::Upper => format!("x {}, upper side", number(coords[i].x, ".3f")),
-            Side::Lower => format!("x {}, lower side", number(coords[i].x, ".3f")),
+            Side::Upper => format!("x {}, upper side", number(at.point(coords).x, ".3f")),
+            Side::Lower => format!("x {}, lower side", number(at.point(coords).x, ".3f")),
         })
         .collect()
 }

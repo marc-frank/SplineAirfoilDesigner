@@ -344,7 +344,7 @@ fn same_fit(a: Fitted, b: Fitted) -> bool {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::geometry::Seam;
+    use crate::geometry::{Place, Seam};
     use crate::models::{ContinuityMode, OptimizerType, ToleranceMetric};
     use crate::Vec2;
 
@@ -386,7 +386,7 @@ pub(crate) mod tests {
             timestamp: "2026-12-07T10:13:02.114502+01:00".into(),
             spline_config: SplineConfig { degree: 3, num_control_points: 4, ..SplineConfig::default() },
             optimization_config: OptimizationConfig::default(),
-            cut: Some(Cut { junction_indices: vec![5], seams: vec![Seam { corner: false, layout: Some(0) }] }),
+            cut: Some(Cut::on_points(vec![5], vec![Seam { corner: false, layout: Some(0) }])),
             result: curve(),
             loss_history: vec![IterationRecord { iteration: 1, error: 0.5, elapsed_seconds: 0.01 }],
         }
@@ -497,10 +497,10 @@ pub(crate) mod tests {
     fn a_run_is_drawn_on_its_own_sections() {
         let p = project();
         let mut r = p.runs[0].as_ref().clone();
-        assert_eq!(p.sections_of(&r).unwrap().junction_indices, [5]);
-        r.cut = Some(Cut { junction_indices: vec![3], seams: vec![Seam { corner: false, layout: Some(0) }] });
+        assert_eq!(p.sections_of(&r).unwrap().junctions, [Place::Point(5)]);
+        r.cut = Some(Cut::on_points(vec![3], vec![Seam { corner: false, layout: Some(0) }]));
         let cut = p.sections_of(&r).unwrap();
-        assert_eq!((cut.junction_indices.clone(), cut.sections[0].len()), (vec![3], 4));
+        assert_eq!((cut.junctions.clone(), cut.sections[0].len()), (vec![Place::Point(3)], 4));
         r.cut = None;
         assert_eq!(p.sections_of(&r).unwrap(), naca0012().cut(r.spline_config.split()).unwrap());
         r.airfoil = AirfoilKey(7);
@@ -562,7 +562,7 @@ pub(crate) mod tests {
         assert!(same(&|_| {}));
         assert!(!same(&|b| b.airfoil = AirfoilKey(2)));
         assert!(!same(&|b| b.cut = None));
-        assert!(!same(&|b| b.cut.as_mut().unwrap().junction_indices = vec![4]));
+        assert!(!same(&|b| b.cut.as_mut().unwrap().junctions = vec![Place::Point(4)]));
         assert!(!same(&|b| b.spline_config.num_control_points = 5));
         assert!(!same(&|b| b.optimization_config.smoothing_weight = 0.0));
         assert!(!same(&|b| b.search = Some(1)), "a fit of a search is replaced with its search");
