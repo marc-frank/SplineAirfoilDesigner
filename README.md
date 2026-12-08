@@ -486,8 +486,11 @@ Python results), and differs on purpose where the behaviour was a defect:
   stored before 0.3 meant something else: project files keep the weights
   their runs were fitted with, of Python's kind, as they were written (no
   rescaling on load), so an old run refitted with its stored value gives
-  a differently smoothed curve (its 1e-3 weighs the bending about 150
-  million times as much as it did then).
+  a differently smoothed curve (on the default fit above, a 1e-3 now
+  weighs the bending about 150 million times as much as it did then; as
+  the old weight acted per knot span and per point, the factor depends on
+  the run's control-point count, knots and points, about a hundred times
+  smaller at 8 control points).
   - The reference fit is 8.889e-7 in 32 evaluations (Python 8.978e-7 in
     33), max deviation 4.509e-6 (Python 4.587e-6).
   - The reference tolerance search (1e-6, G2, free knots) ends at 9 and
