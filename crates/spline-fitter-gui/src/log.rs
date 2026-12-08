@@ -1067,13 +1067,42 @@ impl App {
         // The ink ring is on the run shown now, however it came to be shown.
         let shown = self.projects.shown_run;
         self.comparison.shown = shown.and_then(|n| self.explorer.points.as_ref()?.iter().find(|(number, _)| *number == n).map(|(_, q)| *q));
-        let clicked = self.comparison.show(&mut inside, &p, self.zoom_ms);
+        let picked = self.comparison.show(&mut inside, &p, self.zoom_ms);
         // A run picked in the chart gives the log the keys, as one clicked
         // in the rows does (Ctrl+C copies the selected runs).
-        table_focus_target(&inside, clicked.is_some());
-        if let Some(i) = clicked {
-            self.click_plotted_run(i);
+        table_focus_target(&inside, picked.is_some());
+        match picked {
+            Some(crate::plots::ChartPick::Clicked(i)) => self.click_plotted_run(i),
+            Some(crate::plots::ChartPick::Boxed(points, add)) => self.box_select_runs(&points, add, &table),
+            None => {}
         }
+    }
+
+    /// A box drawn in the chart (Shift-drag): selects the runs of its
+    /// points (a closed search's fit by the search's row), adding to the
+    /// selection with Ctrl.
+    fn box_select_runs(&mut self, points: &[usize], add: bool, table: &Table) {
+        let numbers: Vec<u32> = points.iter().filter_map(|&i| self.explorer.points.as_ref()?.get(i).map(|(n, _)| *n)).collect();
+        let rows: BTreeSet<Row> = numbers
+            .iter()
+            .filter_map(|&n| {
+                let own = Row::Run(n);
+                if table.places.contains_key(&own) {
+                    return Some(own);
+                }
+                let search = Row::Search(self.projects.run(n)?.search?);
+                table.places.contains_key(&search).then_some(search)
+            })
+            .collect();
+        if !add {
+            self.projects.selected.clear();
+        }
+        self.projects.selected.extend(rows.iter().copied());
+        if let Some(first) = rows.iter().min_by_key(|r| table.places.get(r)) {
+            self.explorer.anchor = Some(*first);
+        }
+        self.on_selection_changed();
+        self.set_status(format!("Selected {}", format_count_with(rows.len(), "run", "runs")));
     }
 
     /// The chart's axes as one sentence: "Plot [RMS deviation] against

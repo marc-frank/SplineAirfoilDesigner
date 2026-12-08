@@ -851,7 +851,11 @@ out when the rows, the selection or the track's height change.
   x alone (a sweep's series) or the fits of one search; along a result
   nothing is joined, and Sorted is one line (a distribution). Empty:
   "Each run is a point here. Fit the airfoil to plot the first."; without
-  a project, the no-project sentence of the other views.
+  a project, the no-project sentence of the other views. Shift-drag
+  draws a box (a 1-point pencil dashed border, 4 on 3, over ink at 6 %)
+  in place of panning; on release it selects the runs inside it (a
+  closed search's fits by its row), Ctrl+Shift adding to the selection,
+  and the status line says "Selected 14 runs".
 - **The column popup**: 300 wide, level 1, under its head. The column's
   name in Base Bold with Sort ascending, Sort descending and, at the top
   right, Clear filter (`Glyph::ClearFilter`, dimmed while unfiltered);

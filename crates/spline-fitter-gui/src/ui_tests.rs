@@ -7854,3 +7854,87 @@ fn selected_runs_of_the_airfoil_are_compared_with_the_shown_one() {
     assert!(!h.state().comparing.any());
     assert!(h.state().main_plot.compared.is_empty() && h.state().trace.drawn.compared_lines == 0);
 }
+
+/// Presses the primary button at `from` with `modifiers`, drags to `to`
+/// in `steps`, and leaves the button down.
+fn drag_to(h: &mut Harness<'static, App>, from: egui::Pos2, to: egui::Pos2, modifiers: egui::Modifiers, steps: usize) {
+    h.input_mut().events.push(egui::Event::ModifiersChanged(modifiers));
+    h.input_mut().events.push(egui::Event::PointerMoved(from));
+    h.run_steps(1);
+    h.input_mut().events.push(egui::Event::PointerButton { pos: from, button: egui::PointerButton::Primary, pressed: true, modifiers });
+    h.run_steps(1);
+    for k in 1..=steps {
+        let t = k as f32 / steps as f32;
+        h.input_mut().events.push(egui::Event::PointerMoved(from + (to - from) * t));
+        h.run_steps(1);
+    }
+}
+
+/// Lets go of the primary button at `at`.
+fn release_at(h: &mut Harness<'static, App>, at: egui::Pos2, modifiers: egui::Modifiers) {
+    h.input_mut().events.push(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed: false, modifiers });
+    h.run_steps(1);
+    h.input_mut().events.push(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
+    h.run_steps(2);
+}
+
+/// Phase 9: Shift-drag in the Chart view selects the runs inside a box
+/// (Ctrl too adds them), without panning the chart.
+#[test]
+fn shift_drag_in_the_chart_selects_the_runs_in_a_box() {
+    let mut h = small_project(1500.0, 950.0);
+    h.state_mut().select_run(Row::Run(1));
+    h.state_mut().set_log_view(2);
+    h.run_steps(4);
+    let points = h.state().comparison.drawn_points.clone();
+    assert!(points.len() >= 6, "{points:?}");
+    // A box round the points left of the middle of their spread.
+    let (lo, hi) = points.iter().fold((f32::INFINITY, f32::NEG_INFINITY), |(l, r), (_, q)| (l.min(q.x), r.max(q.x)));
+    let middle = (lo + hi) / 2.0;
+    let top = points.iter().map(|(_, q)| q.y).fold(f32::INFINITY, f32::min) - 6.0;
+    let bottom = points.iter().map(|(_, q)| q.y).fold(f32::NEG_INFINITY, f32::max) + 6.0;
+    let inside: Vec<usize> = points.iter().filter(|(_, q)| q.x < middle).map(|(i, _)| *i).collect();
+    assert!(!inside.is_empty() && inside.len() < points.len());
+    let shown = h.state().comparison.view.shown;
+    let (from, to) = (egui::pos2(lo - 6.0, top), egui::pos2(middle, bottom));
+    drag_to(&mut h, from, to, egui::Modifiers::SHIFT, 6);
+    assert!(h.state().comparison.drawn_box.is_some(), "the box while dragging");
+    for (name, w, ht, dark) in [("1500", 1500.0, 950.0, false), ("1500_dark", 1500.0, 950.0, true)] {
+        h.set_size(egui::vec2(w, ht));
+        let mode = if dark { crate::theme::ThemeMode::Dark } else { crate::theme::ThemeMode::Light };
+        h.state_mut().set_theme(Some(mode), Some(0));
+        h.run_steps(1);
+        shot(&mut h, &format!("p9_box_drag_{name}"));
+    }
+    h.state_mut().set_theme(Some(crate::theme::ThemeMode::Light), Some(0));
+    release_at(&mut h, to, egui::Modifiers::SHIFT);
+    assert_eq!(h.state().comparison.view.shown, shown, "the chart did not pan");
+    let numbers: std::collections::BTreeSet<u32> = inside.iter().map(|&i| h.state().explorer.points.as_ref().unwrap()[i].0).collect();
+    // A closed search's fits by its row.
+    let table = h.state_mut().table();
+    let rows: std::collections::BTreeSet<Row> = numbers
+        .iter()
+        .map(|&n| if table.places.contains_key(&Row::Run(n)) { Row::Run(n) } else { Row::Search(h.state().projects.run(n).unwrap().search.unwrap()) })
+        .collect();
+    assert_eq!(h.state().projects.selected, rows, "the runs inside the box");
+    assert_eq!(h.state().status, format!("Selected {} runs", rows.len()));
+    h.run_steps(3);
+    shot(&mut h, "p9_box_after_1500");
+    for size in [(1366.0, 768.0)] {
+        h.set_size(egui::vec2(size.0, size.1));
+        h.run_steps(4);
+        shot(&mut h, "p9_box_after_1366");
+    }
+    h.set_size(egui::vec2(1500.0, 950.0));
+    h.run_steps(4);
+    // Ctrl+Shift adds the rest.
+    let points = h.state().comparison.drawn_points.clone();
+    let (lo, hi) = points.iter().fold((f32::INFINITY, f32::NEG_INFINITY), |(l, r), (_, q)| (l.min(q.x), r.max(q.x)));
+    let top = points.iter().map(|(_, q)| q.y).fold(f32::INFINITY, f32::min) - 6.0;
+    let bottom = points.iter().map(|(_, q)| q.y).fold(f32::NEG_INFINITY, f32::max) + 6.0;
+    let add = egui::Modifiers::SHIFT | egui::Modifiers::COMMAND;
+    drag_to(&mut h, egui::pos2((lo + hi) / 2.0, top), egui::pos2(hi + 6.0, bottom), add, 4);
+    release_at(&mut h, egui::pos2(hi + 6.0, bottom), add);
+    let all: std::collections::BTreeSet<Row> = h.state_mut().table().order.iter().copied().collect();
+    assert_eq!(h.state().projects.selected, all, "all of them now");
+}

@@ -62,6 +62,8 @@ pub struct View {
     /// The user zoomed or panned since the range was last fitted: the view
     /// is the user's.
     moved: bool,
+    /// Shift-drag draws a box rather than panning (the runs chart).
+    pub box_select: bool,
 }
 
 impl Default for View {
@@ -82,6 +84,7 @@ impl Default for View {
             clear_below: None,
             clear_top: 0.0,
             moved: false,
+            box_select: false,
         }
     }
 }
@@ -90,7 +93,14 @@ impl View {
     /// Back to following its data; the axes keep the room their labels
     /// took (pyqtgraph's axes outlive a cleared plot).
     pub fn reset(&mut self) {
-        *self = View { left_text: self.left_text, bottom_text: self.bottom_text, in_page: self.in_page, clear_below: self.clear_below, ..View::default() };
+        *self = View {
+            left_text: self.left_text,
+            bottom_text: self.bottom_text,
+            in_page: self.in_page,
+            clear_below: self.clear_below,
+            box_select: self.box_select,
+            ..View::default()
+        };
     }
 
     /// Shows `bounds` (padded as an automatic range) on the next frame.
@@ -357,6 +367,10 @@ pub fn show_plot(
         .default_y_bounds(0.0, 1.0);
     if axes.equal_aspect {
         plot = plot.data_aspect(1.0);
+    }
+    // Shift-drag is a box select where the plot has one: no panning then.
+    if view.box_select && ui.input(|i| i.modifiers.shift) {
+        plot = plot.allow_drag(false);
     }
     // An automatic range is padded by 1/sqrt(pixels) of its width, 2 to 10 %.
     // The markers' pixels widen the range first, as in pyqtgraph.
@@ -2300,6 +2314,21 @@ pub struct ComparisonPlot {
     pub tolerance: Option<f64>,
     /// A tooltip for each point (the run it stands for); none in a sweep.
     pub labels: Vec<String>,
+    /// Where a Shift-drag started, and the box it draws (as last drawn).
+    box_from: Option<Pos2>,
+    pub drawn_box: Option<Rect>,
+    /// The labelled points in the plot area on screen, as last drawn.
+    pub drawn_points: Vec<(usize, Pos2)>,
+}
+
+/// What a pointer did in the runs chart.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ChartPick {
+    /// A click on a run's point.
+    Clicked(usize),
+    /// A box drawn with Shift-drag: the points inside it, and whether they
+    /// add to the selection (Ctrl held too).
+    Boxed(Vec<usize>, bool),
 }
 
 /// How near the pointer a point must be to be hovered or clicked.
@@ -2323,8 +2352,10 @@ impl ComparisonPlot {
         self.view.follow = true;
     }
 
-    /// Draws the plot; the index of a labelled point that was clicked.
-    pub fn show(&mut self, ui: &mut Ui, p: &Palette, motion_ms: u64) -> Option<usize> {
+    /// Draws the plot; a labelled point clicked, or the labelled points
+    /// a Shift-drag boxed.
+    pub fn show(&mut self, ui: &mut Ui, p: &Palette, motion_ms: u64) -> Option<ChartPick> {
+        self.view.box_select = true;
         let (ticks, y_ticks) = (self.ticks.clone(), self.y_ticks.clone());
         let whole = |axis: usize| !self.points.is_empty() && self.points.iter().all(|q| q[axis].fract() == 0.0);
         let axes = Axes {
@@ -2378,6 +2409,29 @@ impl ComparisonPlot {
             c.markers(marked.iter().copied(), Marker::Circle, size::MARKED_RING, Color32::TRANSPARENT, ring(p.pencil));
             c.markers(shown, Marker::Circle, size::SHOWN_RING, Color32::TRANSPARENT, ring(p.ink));
         });
+        self.drawn_points = screen.iter().copied().filter(|(i, _)| *i < self.labels.len()).collect();
+        // Shift-drag: a box, pencil dashed with a faint ink fill; on release
+        // the runs inside it.
+        if response.drag_started() && ui.input(|i| i.modifiers.shift) {
+            self.box_from = ui.input(|i| i.pointer.press_origin()).or(response.interact_pointer_pos());
+        }
+        self.drawn_box = None;
+        if let Some(from) = self.box_from {
+            let frame = response.rect;
+            let to = ui.input(|i| i.pointer.interact_pos()).unwrap_or(from);
+            let rect = Rect::from_two_pos(from, to).intersect(frame);
+            let painter = ui.painter().with_clip_rect(frame);
+            painter.rect_filled(rect, 0.0, p.ink.linear_multiply(BOX_FILL));
+            let corners = [rect.left_top(), rect.right_top(), rect.right_bottom(), rect.left_bottom(), rect.left_top()];
+            Line::Dashed.draw(&painter, &corners, Stroke::new(Line::Thin.width(), p.pencil), 0.0);
+            self.drawn_box = Some(rect);
+            if !ui.input(|i| i.pointer.primary_down()) {
+                self.box_from = None;
+                let inside = self.drawn_points.iter().filter(|(_, q)| rect.contains(*q)).map(|(i, _)| *i).collect();
+                return Some(ChartPick::Boxed(inside, ui.input(|i| i.modifiers.command)));
+            }
+            return None;
+        }
         // The run under the pointer: its tooltip, and a click selects it.
         let near = response.hover_pos().and_then(|at| {
             screen
@@ -2403,9 +2457,12 @@ impl ComparisonPlot {
             }
             ui.label(label);
         });
-        clicked.then_some(near)
+        clicked.then_some(ChartPick::Clicked(near))
     }
 }
+
+/// A box select's fill: ink at this share.
+const BOX_FILL: f32 = 0.06;
 
 /// The chart legend (pyqtgraph's, 12 px in from the top right): its
 /// names end this far from the plot's right edge, the first row's centre

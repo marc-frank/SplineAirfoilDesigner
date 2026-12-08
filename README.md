@@ -1025,7 +1025,8 @@ Python results), and differs on purpose where the behaviour was a defect:
     line joined every point; Sorted keeps its one line through the
     distribution. The runs that need attention are drawn in alert, the
     shown run ringed in ink, the selected ones in pencil, and the one
-    under the pointer in ink.
+    under the pointer in ink. Shift-drag (new) selects the runs inside a
+    box, Ctrl+Shift adding them to the selection.
   - A column's filter lists how many runs hold each value, and its
     condition shows its syntax under it.
   - While a fit runs, picking a run says "Cancel the fit (Esc) to show
