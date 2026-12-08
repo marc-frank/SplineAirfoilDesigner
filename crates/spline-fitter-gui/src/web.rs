@@ -32,6 +32,10 @@ pub enum Incoming {
     Folder { target: bool, path: String },
     /// A batch's source files and the names already in its target folder.
     Batch { sources: Vec<(String, Vec<u8>)>, existing: Vec<String> },
+    /// The names in a batch's folders, for the summary of Batch convert:
+    /// the folders they are of, the source's files and the target's names
+    /// (or why they could not be listed).
+    Listed { folders: (String, String), listing: Result<(Vec<String>, Vec<String>), String> },
 }
 
 /// The path of a file or folder picked through web/fs.js.
@@ -369,6 +373,21 @@ pub fn read_batch(source: &str, target: &str) {
             }
             Err(e) => Incoming::Failed(format!("Batch failed: {e}")),
         });
+    });
+}
+
+/// Lists the names in a batch's folders; the answer arrives as `Listed`.
+pub fn list_batch(source: &str, target: &str) {
+    let (Some(s), Some(t)) = (fsa_id(source), fsa_id(target)) else { return };
+    let args = vec![JsValue::from_str(s), JsValue::from_str(t)];
+    let folders = (source.to_string(), target.to_string());
+    wasm_bindgen_futures::spawn_local(async move {
+        let names = |v: &JsValue, key: &str| js_sys::Array::from(&field(v, key)).iter().filter_map(|n| n.as_string()).collect::<Vec<String>>();
+        let listing = match call("listBatch", args).await {
+            Ok(v) => Ok((names(&v, "sources"), names(&v, "existing"))),
+            Err(e) => Err(e.to_string()),
+        };
+        deliver(Incoming::Listed { folders, listing });
     });
 }
 

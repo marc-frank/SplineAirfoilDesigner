@@ -40,7 +40,7 @@ fails if another GUI module sets its own (section 8).
 
 ## 2. Colour
 
-### Theme setting (View > Theme...)
+### Theme setting (Preferences, View > Theme...)
 
 The user picks the **mode** (system, light or dark) and the
 **temperature** (-100 cool .. 0 neutral .. +100 warm). Both are saved and
@@ -673,9 +673,10 @@ never from content. The least window is 880 x 420 (`MIN_WINDOW`).
   (Minimal, Moderate, Detailed); Runs: Filter runs (Ctrl+F), Clear all
   filters, Invert filter, Rows, Pivot and Chart (R, P, C), Only
   differences (the Pivot view's), Columns; View: Fit report, Sidebar,
-  Project explorer, Trace, Report column, Profiles in the log, Theme...,
-  Scrolling and zooming...; Help: About, Licences..., Check for updates,
-  Check when the app starts.
+  Project explorer, Trace, Report column, Theme... and Scrolling and
+  zooming... (both open Preferences at their section); Help: Keyboard
+  shortcuts (F1), Check for updates, Check when the app starts (the
+  desktop), About...
 
 ### The log (`log.rs`, `profiles.rs`)
 
@@ -777,8 +778,8 @@ out when the rows, the selection or the track's height change.
   as true), cut at the box, 1-point pencil (ink in the shown row);
   simplified once and kept by airfoil. "Outlines at one scale, 1.5 times
   as tall as true" on hover. Also over the name in the pivot (a 40 row),
-  in the Airfoil column's popup and in the chart's tooltip. View >
-  Profiles in the log turns them off ("explorer/profiles").
+  in the Airfoil column's popup and in the chart's tooltip. Preferences >
+  Runs > Profiles turns them off ("explorer/profiles").
 - **The overview ruler** (`widgets::overview_ruler`, 12 wide) is the
   rows' vertical scroll bar: a 2-tall alert tick a row that needs
   attention, pencil ticks across the right half for the selected rows, a
@@ -850,7 +851,7 @@ Grids and axes are never dashed; patterns appear only on plots.
 | 0 | Things you read: plots, tables and their rows, the report, bars, progress tracks |
 | 2 (`CONTROL_RADIUS`) | Things you press or type into: buttons, fields, dropdowns, segmented choices, checkboxes |
 | 4 (`MENU_RADIUS`) | Things that come and go: menus, dropdown lists, popups, tooltips |
-| 6 (`DIALOG_RADIUS`) | Dialogs drawn inside the browser window |
+| 6 (`DIALOG_RADIUS`) | Dialogs drawn inside the browser window (and under test) |
 
 Level 0 is the window, without shadows. Level 1 (menus, popups, tooltips)
 has a 1-point rule border and one tight shadow (`popup_shadow`, offset 2,
@@ -858,7 +859,7 @@ blur 8); a popup of the app's own takes it from the style
 (`visuals.popup_shadow`), never writes its own. Level 2 (dialogs in the browser) has `dialog_shadow` (offset 8,
 blur 24) over the scrim.
 
-### Motion (View > Scrolling and zooming...)
+### Motion (Preferences, View > Scrolling and zooming...)
 
 The wheel glides rather than jumps: 350 ms per notch for scrolling, 650 ms
 for zooming a plot about the cursor, each from 0 (off) to 1000, saved.
@@ -897,7 +898,7 @@ that takes the `Palette`; none sets colours of its own.
 | Component | How |
 |---|---|
 | Section head | `widgets::caption`: Base Bold, ink, sentence case. `widgets::section_head` is a settings section's: a bar row with the chevron, the title and, closed, its values |
-| Form row | `widgets::form_row` (label in ink, in disabled grey when the row is off or locked) and `widgets::check_row` in dialogs; the settings column's `Form::row` and `Form::note` (section 7.1 above) |
+| Form row | `widgets::form_row` (label in ink, in disabled grey when the row is off or locked) and `widgets::labelled_row` (its label column given: a dialog's is 112); the settings column's `Form::row` and `Form::note` (section 7.1 above) |
 | Continuity matrix | `widgets::continuity_matrix`: two rows of four cells as a segmented choice, one chosen |
 | Chip | `widgets::chip`: 26 tall, its text and 8 each side in a rule border, raised under the pointer; a 1.5 ink border where it is set apart |
 | Derived value | `widgets::derived_value`: a value set by a rule, in pencil with no fill |
@@ -922,10 +923,58 @@ that takes the `Palette`; none sets colours of its own.
 | Progress | `widgets::progress_bar`: a raised track filled in ink |
 | Plot | `plots::show_plot` with its `Axes`; items painted through the `Canvas` in palette colours and the line grammar, in drawing order |
 | Table | no grid lines; rows 22 (the log's) banded in threes; the row under the pointer in `hover`, selected rows or cells in `selected`; numbers right-aligned; captions in sentence case |
-| Dialog | `dialogs.rs`: form rows and the buttons at the right (reset left, then accept, then reject) |
+| Dialog | `dialogs.rs`, one kit (section "Dialogs" below): a sentence, a form with 112-wide labels, the buttons right-aligned, default first |
 
 **Values are labels of the toolkit's**, never painted text, so they can be
 selected and copied; the words beside them are not.
+
+### Dialogs (`dialogs.rs`)
+
+The design's section 7.7. Every dialog is built from one kit:
+
+- **Where.** On the desktop a dialog is a window of its own, centred on
+  the main window, its title in the system's title bar; while a modal one
+  is open the main window lies under the scrim and takes no input
+  (`App::paint_scrim`). In the browser, and under test, it is an
+  `egui::Modal` over the scrim: the sheet, a rule border, radius 6, the
+  level-2 shadow, its title as the first line (Title Bold, left), 8 above
+  the body. A click on the scrim does nothing.
+- **Body.** A sentence that says what happens or is asked (Reading, ink,
+  at most 440 wide, about 64 characters a line), then a form (labels 112
+  wide in Base ink, then the control column; a note under a control in
+  Micro pencil, alert for what stands in the way), then the buttons;
+  12 between the groups.
+- **Buttons** 26 tall, at least 72 wide, 8 apart, right-aligned in
+  Windows order: the action asked for (the default) first, then the
+  alternatives, then Cancel or Close. No fill and a rule border, raised
+  under the pointer; the default has a 1.5 ink border. Destructive ones
+  (delete, remove, replace, convert, Don't save) are alert, the alert
+  tint under the pointer. A label names the action and its object
+  ("Delete 3 runs", "Remove e387 and its 4 runs", "Replace
+  library.asfproj", "Create NACA 2412"), its noun where the name is
+  longer than 16 characters ("Save project"). A label that changes keeps
+  the width of its longest form. Not available, a button says why in
+  Micro pencil over the buttons and in its tooltip.
+- **Keys.** The first control takes the focus (a question without a form
+  gives it to its default button); Enter presses the default, or the
+  focused button; Esc and closing the window cancel.
+- **Not modal.** Preferences and Keyboard shortcuts leave the main window
+  live, so the theme is judged on the window itself: no scrim, Esc closes
+  them while they have the keys, F1 toggles Keyboard shortcuts.
+
+| Dialog | Width | What it holds |
+|---|---|---|
+| New NACA airfoil | 320 | the digits decoded as typed ("NACA 2412: 2% camber at 40% chord, 12% thick."), the 280 x 60 profile drawn as the log's profiles with the chord, Digits, Points per side with its total, Trailing edge; Create waits for four digits |
+| Export CAD | 420 | Format and Units as segmented choices, the format in full under it, Scale with what it makes of the chord ("The chord becomes 250 mm"), the two checkboxes |
+| Save fitted airfoil | 380 | Points per side with its total, then the file dialog (Choose file...) |
+| Batch convert | 520 | the two folders, "Not chosen" in pencil beside Choose..., what stands in the way under its row in alert, then the summary by the batch's own naming and skip rules ("1,600 .dat files. 12 are already in the target with these settings and are skipped."); the progress in the Fit area, failures in the message log |
+| Preferences | 440 | Appearance (Mode, Temperature, the reset icon Neutral), Motion (Scrolling, Zooming, the reset icon Default), Runs (Profiles); applied as they change; Close only |
+| Questions | 380 | the sentence and destructive buttons that name their object |
+| Mistakes in the airfoil file | 640 | the file as subject, the table (x and y right-aligned with the file's decimals, the head on the frame), the preview as tall as the window leaves (104 to 280); Load corrected, Load as read, Cancel |
+| Open and save | 380 | "Reading library.asfproj", a bar with its percentage (99% at most until done), what Cancel leaves |
+| Update (the desktop) | 560 | what changed, the download with its bar; a failure inside it with Try again and Open the release page |
+| About | 440 | the version (copied by the icon at the top right), the one line, the licence, the source, the fonts and their licence |
+| Keyboard shortcuts | 560 | every key, grouped by where it works (`keys.rs`), with a field that finds a key or an action; a test keeps it in step with the menus |
 
 ---
 
@@ -974,5 +1023,5 @@ selected and copied; the words beside them are not.
    strength, the tabular digits and the settings grid. They can save screenshots of each step (`SPLINE_FITTER_SHOTS`).
 
 The licence of B612 travels with every copy: beside the app in the
-packages, and in the app itself (Help > Licences...), so a lone
-executable carries it too.
+packages, and in the app itself (Help > About..., Show the licence), so a
+lone executable carries it too.

@@ -43,8 +43,8 @@ where sections meet, written exactly to STEP, IGES or DXF.
   trailing edge, and a single mistyped point sticking out of the outline.
   Opening or pasting such a file lists each mistake with its line and a
   check box (all checked), with a preview of the points the checked
-  corrections remove; batch conversion makes every correction and counts
-  the files.
+  corrections remove, and loads it corrected or as read; batch conversion
+  makes every correction and counts the files.
 - Joins sections with G0 at a junction that sits on a corner of the data:
   a point where the points turn far more than beside it. With two
   sections that is a sharp nose. One smooth curve squeezes a corner into
@@ -995,7 +995,7 @@ Python results), and differs on purpose where the behaviour was a defect:
     sideways. A head's menu hides columns, shows them again and puts them
     back in the first order; hidden columns are kept.
   - Each run's airfoil is drawn small beside its name, all at one scale
-    (View > Profiles in the log turns them off), so a broken file shows at
+    (Preferences > Runs > Profiles turns them off), so a broken file shows at
     a glance.
   - A lamp in the gutter marks a run that missed its tolerance, did not
     converge, failed or was cancelled, and the vertical scroll bar marks
@@ -1032,7 +1032,27 @@ Python results), and differs on purpose where the behaviour was a defect:
   project file and deleting runs ask in a dialog of the app, in its theme,
   instead of the system's message box; the question about unsaved changes
   is titled `Unsaved changes` and says `Changes that are not saved are
-  lost.`
+  lost.` Its buttons name the action and its object (`Save
+  library.asfproj`, `Don't save`, `Delete 3 runs`, `Remove e387 and its 4
+  runs`, `Replace library.asfproj`) where Python's said Yes, No, Save or
+  Delete, and the ones that lose something are drawn in the alert red.
+- The dialogs follow the Logbook design's section 7.7: a sentence, a form
+  with its labels in one column, the buttons at the right with the default
+  first. New NACA airfoil says what the digits make as they are typed and
+  draws the airfoil, and Create waits for four digits; Export CAD chooses
+  the format and units as segmented choices and says what the scale makes
+  of the chord; Batch convert says before it starts how many files it
+  will fit and how many it skips, and what is wrong with a folder under
+  it; the mistakes in an airfoil file are loaded corrected or as read.
+  Preferences (new) holds the theme, the scrolling and zooming and the
+  profiles in the log, applied as they change, and leaves the window
+  live; View > Theme... and Scrolling and zooming... open it at their
+  section. Help > About... is a window with the version, the licence, the
+  source and the fonts' licence (Python's About was a message box, its
+  Licences... a window of its own), and Help > Keyboard shortcuts (F1,
+  new) lists every key by where it works. The update window keeps a
+  failed download inside it with Try again and Open the release page, and
+  says "This is 0.2.1." where the design says "You have 0.2.1.".
 - The fit report is not a window: the report column shows the report of
   the shown run, the selected search or the fit running, in groups
   (Deviation, Fairness, Junctions, Curve, Shape with the thickness and
@@ -1186,8 +1206,8 @@ Python results), and differs on purpose where the behaviour was a defect:
   7)."); Python said no knot span could be refined further. With free
   knots a section's tied knots are inserted together or not at all, so the
   limit can stop a search with room for one control point left.
-- Enter in a dialog presses its accept button (or the push button that has
-  the focus). In the Python window the segmented choices were push buttons
+- Enter in a dialog presses its default button (or the button that has the
+  focus). In the Python window the segmented choices were push buttons
   that took the default: Enter chose "Closed" in New NACA airfoil and "mm"
   in Export CAD, and reset Scrolling and zooming.
 - Library features nothing used (tangent end conditions, averaged knots, knot

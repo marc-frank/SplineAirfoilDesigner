@@ -205,7 +205,7 @@ fn grouped(k: usize) -> String {
 /// (the library's own words of a rule the column already keeps are not
 /// for the user): "G3 needs degree 3 or more. Raise the degree, or choose
 /// G2 or lower."
-fn settings_words(error: &str) -> String {
+pub fn settings_words(error: &str) -> String {
     let number_after = |text: &str, from: &str| text.split(from).nth(1).and_then(|t| t.split(|c: char| !c.is_ascii_digit()).next()).and_then(|n| n.parse::<usize>().ok());
     if error.starts_with("num_sections must be") {
         return "Sections must be 1 or more".into();

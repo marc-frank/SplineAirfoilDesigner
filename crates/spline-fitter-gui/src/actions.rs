@@ -480,8 +480,10 @@ impl App {
         self.dialog = Some(Dialog::Confirm(crate::dialogs::Confirm {
             title: "Remove airfoil".into(),
             message: format!("Remove {name} and its {k} run{} from the project? Edit > Restore deleted runs brings them back.", plural(k)),
-            accept: "Remove".into(),
+            accept: format!("Remove {} and its {k} run{}", crate::dialogs::button_object(&name, "airfoil"), plural(k)),
+            destructive: true,
             other: None,
+            other_destructive: false,
             otherwise: None,
             save_first: false,
             default_accept: true,
@@ -667,7 +669,7 @@ impl App {
         self.store.set_float("cad_scale", choice.scale);
         self.store.set_bool("cad_merge", choice.merge);
         self.store.set_bool("cad_close_te", choice.close_te);
-        let (label, suffix) = crate::dialogs::CAD_FORMATS[choice.format];
+        let (_, label, suffix) = crate::dialogs::CAD_FORMATS[choice.format];
         let default = format!("{}{suffix}", file_stem(airfoil.file_base(), "airfoil"));
         let make = |path: &Path| {
             let mut curves = fit.curves();
@@ -726,8 +728,10 @@ impl App {
         self.dialog = Some(Dialog::Confirm(crate::dialogs::Confirm {
             title: "Unsaved changes".into(),
             message: format!("Save the changes to {name}? Changes that are not saved are lost."),
-            accept: "Save".into(),
+            accept: format!("Save {}", crate::dialogs::button_object(&name, "project")),
+            destructive: false,
             other: Some("Don't save".into()),
+            other_destructive: true,
             otherwise: None,
             save_first: true,
             default_accept: true,
@@ -937,8 +941,10 @@ impl App {
         self.dialog = Some(Dialog::Confirm(crate::dialogs::Confirm {
             title: "Save project".into(),
             message: format!("{name} was saved by an older version. Saving converts it to format 3, which versions before 0.3 cannot open."),
-            accept: "Convert".into(),
+            accept: format!("Convert {}", crate::dialogs::button_object(&name, "project")),
+            destructive: true,
             other: Some("Save as...".into()),
+            other_destructive: false,
             otherwise: Some(Box::new(move |app: &mut App| {
                 app.on_save_project_as();
                 app.go_on_when_saved(elsewhere.borrow_mut().take());
@@ -1006,8 +1012,10 @@ impl App {
                 self.dialog = Some(Dialog::Confirm(crate::dialogs::Confirm {
                     title: "Save project as".into(),
                     message: format!("{base} already exists. Replace it?"),
-                    accept: "Replace".into(),
+                    accept: format!("Replace {}", crate::dialogs::button_object(&base, "file")),
+                    destructive: true,
                     other: None,
+                    other_destructive: false,
                     otherwise: None,
                     save_first: false,
                     default_accept: false,
@@ -1124,8 +1132,10 @@ impl App {
         self.dialog = Some(Dialog::Confirm(crate::dialogs::Confirm {
             title: "Delete runs".into(),
             message: format!("Delete {k} run{} from the project? Edit > Restore deleted runs brings them back.", plural(k)),
-            accept: "Delete".into(),
+            accept: format!("Delete {k} run{}", plural(k)),
+            destructive: true,
             other: None,
+            other_destructive: false,
             otherwise: None,
             save_first: false,
             default_accept: true,

@@ -497,7 +497,31 @@ pub mod size {
     /// The grab area of a draggable rule, centred on the 1-point rule.
     pub const GRAB: f32 = 6.0;
     pub const SLIDER_WIDTH: f32 = 220.0;
-    pub const DIALOG_MIN_WIDTH: f32 = 480.0;
+
+    /// Dialogs (Logbook section 7.7): the label column of their forms, the
+    /// longest line of their sentences, and their buttons, at least 72
+    /// wide and 8 apart, the default one with a border of 1.5.
+    pub const DIALOG_LABEL: f32 = 112.0;
+    pub const DIALOG_MEASURE: f32 = 440.0;
+    pub const DIALOG_BUTTON_MIN: f32 = 72.0;
+    pub const DIALOG_BUTTON_GAP: f32 = 8.0;
+    pub const DEFAULT_BORDER: f32 = 1.5;
+    /// The widths of the dialogs.
+    pub const DIALOG_NARROW: f32 = 320.0;
+    pub const DIALOG_CONFIRM: f32 = 380.0;
+    pub const DIALOG_FORM: f32 = 420.0;
+    pub const DIALOG_WIDE: f32 = 440.0;
+    pub const DIALOG_BATCH: f32 = 520.0;
+    pub const DIALOG_DOCUMENT: f32 = 560.0;
+    pub const DIALOG_TABLE: f32 = 640.0;
+    /// The decoded NACA airfoil's profile in its dialog.
+    pub const NACA_PROFILE: [f32; 2] = [280.0, 60.0];
+    /// Scrolling text in a dialog (a licence, release notes): at most so
+    /// tall, and at least so tall where the window is short.
+    pub const DIALOG_TEXT: f32 = 320.0;
+    pub const DIALOG_TEXT_MIN: f32 = 96.0;
+    /// A dialog keeps this much of the main window's height free.
+    pub const DIALOG_CLEARANCE: f32 = 48.0;
 
     /// Marks on plots: data rings, control-point squares, knot marks,
     /// curvature extrema (dots) and inflections (rings), runs in a chart,
@@ -907,6 +931,9 @@ pub enum Glyph {
     Delete,
     /// The message log: three lines, the last one shorter.
     Messages,
+    /// Reset: three quarters of a circle, open at the top right, with an
+    /// arrowhead at its upper end (Preferences' section heads).
+    Reset,
     /// Lamps of a run that needs attention, on a 10 grid: missed (a filled
     /// triangle), not converged (the triangle hollow), cancelled (a hollow
     /// square). Failed is the cross.
@@ -970,6 +997,26 @@ impl Glyph {
                 &[(4.0, 4.0), (5.0, 14.0), (11.0, 14.0), (12.0, 4.0)],
             ],
             Glyph::Messages => &[&[(3.0, 4.0), (13.0, 4.0)], &[(3.0, 8.0), (13.0, 8.0)], &[(3.0, 12.0), (10.0, 12.0)]],
+            // A circle of radius 5 about (8, 8) every 22.5°, from its right
+            // end down and round to its top.
+            Glyph::Reset => &[
+                &[
+                    (13.0, 8.0),
+                    (12.62, 9.91),
+                    (11.54, 11.54),
+                    (9.91, 12.62),
+                    (8.0, 13.0),
+                    (6.09, 12.62),
+                    (4.46, 11.54),
+                    (3.38, 9.91),
+                    (3.0, 8.0),
+                    (3.38, 6.09),
+                    (4.46, 4.46),
+                    (6.09, 3.38),
+                    (8.0, 3.0),
+                ],
+                &[(6.2, 0.8), (8.6, 3.0), (6.2, 5.2)],
+            ],
             Glyph::LampMissed | Glyph::LampNotConverged => &[&[(5.0, 1.0), (9.5, 9.0), (0.5, 9.0), (5.0, 1.0)]],
             Glyph::LampCancelled => &[&[(1.5, 1.5), (8.5, 1.5), (8.5, 8.5), (1.5, 8.5), (1.5, 1.5)]],
         }

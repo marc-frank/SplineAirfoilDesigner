@@ -379,12 +379,17 @@ fn open(path: &Path, kind: Kind) -> Result<(), String> {
 
 /// Opens the page of the latest release in the browser.
 fn open_page() -> Result<(), String> {
+    open_address(PAGE)
+}
+
+/// Opens a web address in the system's browser.
+pub fn open_address(address: &str) -> Result<(), String> {
     let started = if cfg!(target_os = "windows") {
-        quiet("explorer").arg(PAGE).spawn()
+        quiet("explorer").arg(address).spawn()
     } else if cfg!(target_os = "macos") {
-        quiet("open").arg(PAGE).spawn()
+        quiet("open").arg(address).spawn()
     } else {
-        quiet("xdg-open").arg(PAGE).spawn()
+        quiet("xdg-open").arg(address).spawn()
     };
     started.map(|_| ()).map_err(|e| e.to_string())
 }
@@ -406,8 +411,27 @@ pub struct Updates {
 pub struct UpdateDialog {
     pub release: Release,
     pub download: Option<Download>,
-    /// Why the download did not end with the file.
-    pub failed: Option<String>,
+    /// Why the download did not end with the file, or the page did not open.
+    pub failed: Option<Failure>,
+}
+
+/// What failed in the update window, and the sentence that says so with
+/// the fix.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Failure {
+    /// The download did not start or did not end: try again, or download it
+    /// from the release page.
+    Download(String),
+    /// The release page did not open.
+    Page(String),
+}
+
+impl Failure {
+    pub fn text(&self) -> &str {
+        match self {
+            Failure::Download(t) | Failure::Page(t) => t,
+        }
+    }
 }
 
 impl App {
@@ -471,17 +495,26 @@ impl App {
         match &update.release.file {
             Some(file) => match Download::start(file) {
                 Ok(download) => update.download = Some(download),
-                Err(e) => update.failed = Some(format!("The download did not start: {e}.")),
+                Err(e) => update.failed = Some(Failure::Download(format!("The download did not start: {e}. Try again, or download it from the release page."))),
             },
-            None => match open_page() {
-                Ok(()) => {
-                    self.set_status("Opened the release's page in the browser");
-                    return false;
-                }
-                Err(e) => update.failed = Some(format!("The release's page did not open: {e}.")),
-            },
+            None => return self.open_release_page(update),
         }
         true
+    }
+
+    /// Opens the release's page, from the window: false when it opened
+    /// (the window is done), else the window says why.
+    pub fn open_release_page(&mut self, update: &mut UpdateDialog) -> bool {
+        match open_page() {
+            Ok(()) => {
+                self.set_status("Opened the release's page in the browser");
+                false
+            }
+            Err(e) => {
+                update.failed = Some(Failure::Page(format!("The release page did not open: {e}. Its address is {PAGE}.")));
+                true
+            }
+        }
     }
 
     /// The file is there: an installer runs and the app closes for it, a

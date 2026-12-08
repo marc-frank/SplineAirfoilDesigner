@@ -70,6 +70,28 @@ impl Profiles {
 /// trailing edge (between the first and the last point), up stretched by
 /// `PROFILE_STRETCH`, simplified.
 pub fn drawn(coordinates: &[Vec2]) -> Vec<Pos2> {
+    simplified(&on_chord(coordinates, size::PROFILE[0]), TOLERANCE)
+}
+
+/// An outline drawn as the log draws it (up stretched by
+/// `PROFILE_STRETCH`), as large as fits in `room`: its chord as wide as the
+/// room unless the outline would then be taller, centred up and down.
+/// Points from the room's top left; the New NACA airfoil dialog's profile.
+pub fn fitted(coordinates: &[Vec2], room: egui::Vec2) -> Vec<Pos2> {
+    let points = on_chord(coordinates, room.x);
+    let (top, bottom) = points.iter().fold((f32::MAX, f32::MIN), |(t, b), q| (t.min(q.y), b.max(q.y)));
+    if points.is_empty() {
+        return points;
+    }
+    let scale = if bottom - top > room.y { room.y / (bottom - top) } else { 1.0 };
+    let middle = (top + bottom) / 2.0 * scale;
+    let points: Vec<Pos2> = points.iter().map(|q| egui::pos2(q.x * scale, q.y * scale - middle + room.y / 2.0)).collect();
+    simplified(&points, TOLERANCE)
+}
+
+/// The points of an outline on a chord `width` long from the origin,
+/// up stretched by `PROFILE_STRETCH`, y down.
+fn on_chord(coordinates: &[Vec2], width: f32) -> Vec<Pos2> {
     let (Some(first), Some(last)) = (coordinates.first(), coordinates.last()) else { return Vec::new() };
     let trailing = Vec2::new((first.x + last.x) / 2.0, (first.y + last.y) / 2.0);
     let distance = |q: &Vec2| (q.x - trailing.x).hypot(q.y - trailing.y);
@@ -79,8 +101,7 @@ pub fn drawn(coordinates: &[Vec2]) -> Vec<Pos2> {
     if !(length2 > 0.0 && length2.is_finite()) {
         return Vec::new();
     }
-    let [width, _] = size::PROFILE;
-    let points: Vec<Pos2> = coordinates
+    coordinates
         .iter()
         .map(|q| {
             let (dx, dy) = (q.x - leading.x, q.y - leading.y);
@@ -89,8 +110,16 @@ pub fn drawn(coordinates: &[Vec2]) -> Vec<Pos2> {
             egui::pos2(along as f32 * width, -(up as f32) * width * size::PROFILE_STRETCH)
         })
         .filter(|q| q.x.is_finite() && q.y.is_finite())
-        .collect();
-    simplified(&points, TOLERANCE)
+        .collect()
+}
+
+/// The length of an outline's chord: from the trailing edge (between the
+/// first and the last point) to the point farthest from it.
+pub fn chord_length(coordinates: &[Vec2]) -> Option<f64> {
+    let (first, last) = (coordinates.first()?, coordinates.last()?);
+    let trailing = Vec2::new((first.x + last.x) / 2.0, (first.y + last.y) / 2.0);
+    let length = coordinates.iter().map(|q| (q.x - trailing.x).hypot(q.y - trailing.y)).fold(0.0, f64::max);
+    (length > 0.0 && length.is_finite()).then_some(length)
 }
 
 /// Ramer-Douglas-Peucker: the points of `line` that keep it within

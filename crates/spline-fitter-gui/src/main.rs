@@ -16,6 +16,7 @@ mod fitting;
 mod fonts;
 mod history;
 mod job;
+mod keys;
 mod locale;
 mod log;
 mod messages;

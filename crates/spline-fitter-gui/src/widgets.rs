@@ -116,15 +116,19 @@ fn state(ui: &Ui) -> State {
 
 /// A form row: the label column of the settings grid, then the field.
 pub fn form_row<R>(ui: &mut Ui, p: &Palette, label: &str, enabled: bool, tooltip: &str, field: impl FnOnce(&mut Ui) -> R) -> R {
-    form_row_of(ui, p, label, enabled, tooltip, size::CONTROL_HEIGHT, field)
+    form_row_of(ui, p, label, enabled, tooltip, field)
 }
 
-/// A form row holding a checkbox: a control tall, as every row.
-pub fn check_row<R>(ui: &mut Ui, p: &Palette, label: &str, enabled: bool, field: impl FnOnce(&mut Ui) -> R) -> R {
-    form_row_of(ui, p, label, enabled, "", size::CONTROL_HEIGHT, field)
+fn form_row_of<R>(ui: &mut Ui, p: &Palette, label: &str, enabled: bool, tooltip: &str, field: impl FnOnce(&mut Ui) -> R) -> R {
+    let label_width = SettingsGrid::of(ui.ctx()).label;
+    labelled_row(ui, p, label, label_width, enabled, tooltip, field)
 }
 
-fn form_row_of<R>(ui: &mut Ui, p: &Palette, label: &str, enabled: bool, tooltip: &str, height: f32, field: impl FnOnce(&mut Ui) -> R) -> R {
+/// A form row whose label column is `label_width` wide: a dialog's, 112
+/// (Logbook section 7.7). The label is Base ink, dimmed when the row is
+/// off; the field takes the rest of the row.
+pub fn labelled_row<R>(ui: &mut Ui, p: &Palette, label: &str, label_width: f32, enabled: bool, tooltip: &str, field: impl FnOnce(&mut Ui) -> R) -> R {
+    let height = size::CONTROL_HEIGHT;
     // A horizontal layout starts as tall as an interactive item.
     let interact = ui.spacing().interact_size.y;
     ui.spacing_mut().interact_size.y = height;
@@ -134,7 +138,6 @@ fn form_row_of<R>(ui: &mut Ui, p: &Palette, label: &str, enabled: bool, tooltip:
             // A label of a control that is not available dims, also while
             // the whole form is locked (a fit runs).
             let color = if enabled && ui.is_enabled() { p.ink } else { p.disabled };
-            let label_width = SettingsGrid::of(ui.ctx()).label;
             let (rect, response) = ui.allocate_exact_size(Vec2::new(label_width, height), Sense::hover());
             ui.add_space(size::LABEL_GAP - ui.spacing().item_spacing.x);
             ui.painter().text(rect.left_center(), egui::Align2::LEFT_CENTER, label, FontId::proportional(typeface::BASE), color);
@@ -183,14 +186,6 @@ pub fn primary_button(ui: &mut Ui, p: &Palette, text: &str, key: &str, width: f3
         response.on_hover_cursor(egui::CursorIcon::PointingHand)
     } else {
         response
-    }
-}
-
-/// A 1-point ink outline: the default button of a dialog, the focused
-/// segment.
-pub fn outline_checked(ui: &Ui, p: &Palette, response: &Response, radius: CornerRadius) {
-    if ui.is_enabled() {
-        ui.painter().rect_stroke(response.rect, radius, egui::Stroke::new(1.0, p.ink), egui::StrokeKind::Inside);
     }
 }
 

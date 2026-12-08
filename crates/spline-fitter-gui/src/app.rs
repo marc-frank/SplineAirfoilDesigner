@@ -141,6 +141,10 @@ pub struct App {
     /// A fit `on_fit` prepared: it starts on the next frame.
     pub preparing: Option<Box<(spline_fitter::models::SplineConfig, spline_fitter::models::OptimizationConfig, AirfoilData)>>,
     pub dialog: Option<Dialog>,
+    /// Preferences, while open (not modal).
+    pub preferences: Option<crate::dialogs::Preferences>,
+    /// Keyboard shortcuts, while open (not modal).
+    pub shortcuts: Option<crate::dialogs::Shortcuts>,
     /// The report of the shown fit, for the report column.
     pub report_panel: Option<ReportPanel>,
     pub batch_source: String,
@@ -249,6 +253,8 @@ impl App {
             saved_settings,
             preparing: None,
             dialog: None,
+            preferences: None,
+            shortcuts: None,
             report_panel: None,
             batch_source: String::new(),
             batch_target: String::new(),
@@ -671,6 +677,10 @@ impl App {
         if pressed(ctrl(Key::R)) {
             self.on_report();
         }
+        // F1: Keyboard shortcuts, open or closed.
+        if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F1)) {
+            self.toggle_shortcuts();
+        }
         // F6 gives the profile the keys: arrows pan, + and - zoom, 0
         // autoscales; again, the trace, where it is drawn: Left and Right
         // step its hairline, 0 to 3 its presets. Each where it is drawn: in
@@ -782,6 +792,11 @@ impl App {
                 }
             }
             Incoming::Batch { sources, existing } => self.start_batch_with(sources, existing),
+            Incoming::Listed { folders, listing } => {
+                if let Some(Dialog::Batch(batch)) = self.dialog.as_mut() {
+                    batch.listed(folders, listing);
+                }
+            }
         }
     }
 
@@ -823,14 +838,11 @@ impl App {
             titles.push(bar_menu(ui, "&View", |ui| self.view_menu(ui, &p)));
             titles.push(bar_menu(ui, "&Help", |ui| {
                 // The browser's page is the latest release: nothing to check.
-                let all = [("&About", ""), ("&Licences...", ""), ("Check for &updates", ""), ("Check when the app &starts", "")];
+                let all = [("&Keyboard shortcuts", "F1"), ("&About...", ""), ("Check for &updates", ""), ("Check when the app &starts", "")];
                 let entries = &all[..if WEB { 2 } else { all.len() }];
                 let m = MenuLayout::of(ui, entries);
-                if m.item(ui, &p, entries[0], true, None) {
-                    self.set_status(format!("{} {}", spline_fitter::APP_NAME, spline_fitter::VERSION));
-                }
-                if m.item(ui, &p, entries[1], true, None) {
-                    self.dialog = Some(crate::dialogs::Dialog::Licences);
+                if m.item(ui, &p, entries[0], true, Some(self.shortcuts.is_some())) {
+                    self.toggle_shortcuts();
                 }
                 #[cfg(not(target_arch = "wasm32"))]
                 {
@@ -841,6 +853,10 @@ impl App {
                     if m.item(ui, &p, entries[3], true, Some(self.updates.on_start)) {
                         self.set_update_check(!self.updates.on_start);
                     }
+                }
+                menu_separator(ui);
+                if m.item(ui, &p, entries[1], true, None) {
+                    self.dialog = Some(Dialog::about());
                 }
             }));
             // The right end of the bar: the version of this copy, always
@@ -1095,7 +1111,6 @@ impl App {
             ("Project &explorer", "Ctrl+Shift+E"),
             ("Tr&ace", ""),
             ("&Report column", ""),
-            ("&Profiles in the log", ""),
             ("&Theme...", ""),
             ("Scrolling and &zooming...", ""),
         ];
@@ -1117,15 +1132,13 @@ impl App {
         if m.item_check(ui, p, entries[4], narrow, Some(self.report_column)) {
             self.set_report_column(!self.report_column);
         }
-        if m.item(ui, p, entries[5], true, Some(self.explorer.profiles)) {
-            self.set_log_profiles(!self.explorer.profiles);
-        }
         menu_separator(ui);
-        if m.item(ui, p, entries[6], true, None) {
-            self.dialog = Some(Dialog::theme(self));
+        // Both open Preferences, at their section.
+        if m.item(ui, p, entries[5], true, None) {
+            self.open_preferences(crate::dialogs::Section::Appearance);
         }
-        if m.item(ui, p, entries[7], true, None) {
-            self.dialog = Some(Dialog::motion(self));
+        if m.item(ui, p, entries[6], true, None) {
+            self.open_preferences(crate::dialogs::Section::Motion);
         }
     }
 
@@ -1551,6 +1564,7 @@ impl eframe::App for App {
         }
         self.body(ui);
         self.column_popup(&ctx);
+        self.paint_scrim(&ctx);
         self.show_dialogs(&ctx);
 
         self.settle_settings();

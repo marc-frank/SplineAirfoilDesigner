@@ -290,6 +290,23 @@
       return { sources, existing };
     },
 
+    // The names a batch would read and the names already in its target,
+    // without reading the files: the Batch convert dialog's summary.
+    listBatch: async (sourceId, targetId) => {
+      const source = await handle(sourceId);
+      const target = await handle(targetId);
+      if (!source || !target || !(await permitted(source, "read")) || !(await permitted(target, "read"))) {
+        throw "The browser did not allow access to the folders";
+      }
+      const sources = [];
+      for await (const [name, h] of source.entries()) {
+        if (h.kind === "file") sources.push(name);
+      }
+      const existing = [];
+      for await (const name of target.keys()) existing.push(name);
+      return { sources, existing };
+    },
+
     // Writes a file into a folder picked before.
     writeInFolder: async (folderId, name, text) => {
       const folder = await handle(folderId);

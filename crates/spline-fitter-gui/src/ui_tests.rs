@@ -383,8 +383,7 @@ fn dialogs() {
     for (name, dialog) in [
         ("d_points", Dialog::points_per_side(81)),
         ("d_cad", Dialog::cad(&h.state().store)),
-        ("d_theme", Dialog::theme(h.state())),
-        ("d_motion", Dialog::motion(h.state())),
+        ("d_about", Dialog::about()),
         ("d_batch", Dialog::batch()),
     ] {
         h.state_mut().dialog = Some(dialog);
@@ -881,14 +880,13 @@ fn nothing_happens_behind_a_dialog() {
     let mut h = harness();
     h.state_mut().new_naca_airfoil("2412", 41, true);
     h.run_steps(2);
-    let theme = Dialog::theme(h.state());
-    h.state_mut().dialog = Some(theme);
+    h.state_mut().dialog = Some(Dialog::about());
     h.run_steps(3);
     // A shortcut: Ctrl+B would hide the sidebar, Ctrl+N open another dialog.
     key(&mut h, egui::Key::B, egui::Modifiers::COMMAND);
     key(&mut h, egui::Key::N, egui::Modifiers::COMMAND);
     assert!(h.state().sidebar_visible);
-    assert!(matches!(h.state().dialog, Some(Dialog::Theme { .. })));
+    assert!(matches!(h.state().dialog, Some(Dialog::About { .. })));
     // A file dropped on the window.
     h.input_mut().dropped_files.push(std::sync::Arc::new(Dropped(dropped.clone())));
     h.run_steps(3);
@@ -939,8 +937,7 @@ fn nothing_happens_behind_a_dialog() {
     let mut empty = harness();
     empty.state_mut().store.set_recent_files(&["Z:/no/such/one.dat".to_string()]);
     empty.run_steps(3);
-    let theme = Dialog::theme(empty.state());
-    empty.state_mut().dialog = Some(theme);
+    empty.state_mut().dialog = Some(Dialog::about());
     empty.run_steps(3);
     empty.ctx.memory_mut(|m| {
         if let Some(id) = m.focused() {
@@ -1053,7 +1050,7 @@ fn naca_points_have_an_end() {
     let mut h = harness();
     h.state_mut().store.set_int("naca_points", 999_999_999);
     let dialog = Dialog::naca(&h.state().store);
-    assert!(matches!(dialog, Dialog::Naca { per_side: 100_000, .. }));
+    assert!(matches!(dialog, Dialog::Naca(crate::dialogs::Naca { per_side: 100_000, .. })));
 }
 
 /// A click on the filter glyph opens the column's drop-down, and a click on
@@ -1689,7 +1686,7 @@ fn the_side_bars_open_takes_every_file_the_app_opens() {
 /// chooses it, a submenu's opens the submenu (Qt's access keys).
 #[test]
 fn menus_answer_their_access_keys() {
-    use crate::dialogs::Dialog;
+    use crate::dialogs::Section;
     use egui_kittest::kittest::Queryable;
     let mut h = harness();
     h.run_steps(2);
@@ -1699,9 +1696,9 @@ fn menus_answer_their_access_keys() {
     assert!(h.query_by_label("Theme...").is_some(), "Alt+V opens the View menu");
     key(&mut h, egui::Key::T, egui::Modifiers::NONE);
     h.run_steps(2);
-    assert!(matches!(h.state().dialog, Some(Dialog::Theme { .. })), "T chooses Theme...");
+    assert!(h.state().preferences.as_ref().is_some_and(|p| p.section == Section::Appearance), "T chooses Theme..., which opens Preferences");
     assert!(h.query_by_label("Theme...").is_none(), "the menu closed");
-    h.state_mut().dialog = None;
+    h.state_mut().preferences = None;
     h.state_mut().store.set_recent_files(&["C:/airfoils/naca0012.dat".into()]);
     h.run_steps(2);
     key(&mut h, egui::Key::F, egui::Modifiers::ALT);
@@ -1902,12 +1899,12 @@ fn dialogs_focus_their_first_control() {
     h.run_steps(3);
     assert!(h.state().dialog.is_none(), "Enter pressed Create");
     assert_eq!(h.state().airfoil.as_ref().map(|a| a.name.clone()), Some("NACA 0012".into()));
-    // In Theme, Tab past the segmented choice (one stop, its arrows move
-    // the choice) and the slider reaches Neutral, which Enter then presses
-    // (Close is no longer the default).
-    h.state_mut().dialog = Some(Dialog::theme(h.state()));
+    // In Preferences (View > Theme...), Tab past the segmented choice (one
+    // stop, its arrows move the choice) and the slider reaches Neutral,
+    // which Enter then presses (Close is no longer the default).
+    h.state_mut().set_theme(None, Some(40));
+    h.state_mut().open_preferences(crate::dialogs::Section::Appearance);
     h.run_steps(4);
-    h.state_mut().temperature = 40;
     for _ in 0..2 {
         key(&mut h, egui::Key::Tab, egui::Modifiers::NONE);
     }
@@ -1915,7 +1912,7 @@ fn dialogs_focus_their_first_control() {
     key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
     h.run_steps(2);
     assert_eq!(h.state().temperature, 0, "Enter pressed the focused Neutral");
-    assert!(h.state().dialog.is_some(), "and not Close");
+    assert!(h.state().preferences.is_some(), "and not Close");
 }
 
 #[test]
@@ -2279,16 +2276,18 @@ fn questions_are_dialogs_of_the_app() {
     h.run_steps(3);
     shot(&mut h, "q_delete_runs");
     assert_eq!(h.state().projects.runs().len(), 1, "asked first");
-    // The dialog's button, drawn after the explorer's Delete button.
-    h.get_all_by_label("Delete").last().unwrap().click();
+    // The dialog's button names what it deletes.
+    h.get_by_label("Delete 1 run").click();
     h.run_steps(3);
     assert!(h.state().projects.runs().is_empty());
     // Replacing a file: Enter answers Cancel, as Qt's question defaulted to No.
     h.state_mut().dialog = Some(crate::dialogs::Dialog::Confirm(crate::dialogs::Confirm {
         title: "Save project as".into(),
         message: "x.asfproj already exists. Replace it?".into(),
-        accept: "Replace".into(),
+        accept: "Replace x.asfproj".into(),
+        destructive: true,
         other: None,
+        other_destructive: false,
         otherwise: None,
         save_first: false,
         default_accept: false,
@@ -2307,8 +2306,10 @@ fn questions_are_dialogs_of_the_app() {
     h.state_mut().dialog = Some(crate::dialogs::Dialog::Confirm(crate::dialogs::Confirm {
         title: "Save project".into(),
         message: "x.asfproj was saved by an older version.".into(),
-        accept: "Convert".into(),
+        accept: "Convert x.asfproj".into(),
+        destructive: true,
         other: Some("Elsewhere".into()),
+        other_destructive: false,
         otherwise: Some(Box::new(|app: &mut App| app.set_status("Saved elsewhere"))),
         save_first: false,
         default_accept: true,
@@ -2558,17 +2559,14 @@ fn file_mistakes_are_reported_before_loading() {
     }
     h.run_steps(3);
     shot(&mut h, "r_file_mistakes_one");
-    h.get_by_label("Load").click();
+    h.get_by_label("Load corrected").click();
     h.run_steps(3);
     assert_eq!(loaded(&h), Some(12));
     assert!(h.state().status.starts_with("Pasted t with 1 of 2 corrections: 12 points"), "{}", h.state().status);
-    // None checked: the points as read.
+    // Load as read: none of the corrections.
     h.state_mut().paste_text(text);
     h.run_steps(4);
-    if let Some(Dialog::ReadReport(r)) = &mut h.state_mut().dialog {
-        r.accept = vec![false, false];
-    }
-    h.get_by_label("Load").click();
+    h.get_by_label("Load as read").click();
     h.run_steps(3);
     assert_eq!(loaded(&h), Some(13));
     assert!(h.state().status.starts_with("Pasted t as read: 13 points"), "{}", h.state().status);
@@ -2887,7 +2885,7 @@ fn a_project_holds_several_airfoils() {
     h.run_steps(3);
     assert!(matches!(h.state().dialog, Some(crate::dialogs::Dialog::Confirm(_))), "it has runs: asked first");
     shot(&mut h, "s_remove_airfoil");
-    h.get_by_label("Remove").click();
+    h.get_by_label("Remove naca0012 and its 2 runs").click();
     h.run_steps(3);
     {
         let app = h.state();
@@ -3363,7 +3361,7 @@ fn a_project_long_to_write_is_saved_behind_a_progress_bar() {
     let (mut asked, path) = made("asked.asfproj", true);
     asked.state_mut().on_new_project();
     asked.run_steps(3);
-    asked.get_by_label("Save").click();
+    asked.get_by_label("Save asked.asfproj").click();
     asked.run_steps(2);
     assert!(share(&asked).is_some(), "it is being saved");
     assert!(asked.state().projects.file.is_some(), "nothing went on yet");
@@ -3430,7 +3428,7 @@ fn saving_over_an_older_file_asks_first() {
     // Convert: the file is of format 3.
     h.state_mut().on_save_project();
     h.run_steps(3);
-    h.get_by_label("Convert").click();
+    h.get_by_label("Convert python.asfproj").click();
     h.run_steps(3);
     assert!(h.state().dialog.is_none());
     assert_eq!(h.state().status, saved);
@@ -3453,11 +3451,11 @@ fn saving_over_an_older_file_asks_first() {
     h.state_mut().on_new_project();
     h.run_steps(3);
     assert!(h.query_by_label("Save the changes to python.asfproj? Changes that are not saved are lost.").is_some());
-    h.get_by_label("Save").click();
+    h.get_by_label("Save python.asfproj").click();
     h.run_steps(3);
     assert!(asked(&h));
     assert!(h.state().projects.file.is_some(), "nothing went on yet");
-    h.get_by_label("Convert").click();
+    h.get_by_label("Convert python.asfproj").click();
     h.run_steps(3);
     assert!(h.state().dialog.is_none());
     assert_eq!(h.state().status, "New project");
@@ -3515,7 +3513,8 @@ fn a_real_project_opens_and_is_saved_in_the_window() {
     assert!(asked, "the question before converting");
     h.state_mut().file_slice = std::time::Duration::from_millis(5);
     let started = Instant::now();
-    h.get_by_label("Convert").click();
+    let name = path.file_name().unwrap().to_string_lossy().into_owned();
+    h.get_by_label(&format!("Convert {}", crate::dialogs::button_object(&name, "project"))).click();
     let (mut frames, mut shown) = (0, false);
     loop {
         h.step();
@@ -4201,7 +4200,7 @@ fn adding_an_airfoil_marks_the_project_modified() {
     h.state_mut().on_new_project();
     h.run_steps(3);
     assert!(matches!(h.state().dialog, Some(crate::dialogs::Dialog::Confirm(_))));
-    h.get_by_label("Save").click();
+    h.get_by_label("Save airfoils.asfproj").click();
     h.run_steps(3);
     assert_eq!(h.state().status, "New project");
     assert_eq!(read_project(&path).airfoils.len(), 2);
@@ -4339,18 +4338,21 @@ fn a_choice_not_available_stays_readable() {
     }
 }
 
-/// Help > Licences... shows the licence of the typeface the app carries,
-/// so a copy of the app alone carries it too.
+/// Help > About shows the licence of the typeface the app carries, so a
+/// copy of the app alone carries it too.
 #[test]
 fn the_font_licence_is_shown() {
     use egui_kittest::kittest::Queryable;
     let mut h = harness();
     h.run_steps(2);
-    h.state_mut().dialog = Some(crate::dialogs::Dialog::Licences);
+    h.state_mut().dialog = Some(crate::dialogs::Dialog::about());
+    h.run_steps(3);
+    assert!(h.query_by_label_contains("Copyright 2012 The B612 Project Authors").is_none(), "the licence is folded");
+    h.get_by_label("Show the licence").click();
     // A window inside the main one takes a few frames to grow to its text.
     h.run_steps(10);
     assert!(h.query_by_label_contains("Copyright 2012 The B612 Project Authors").is_some());
-    assert!(h.query_by_label_contains("SIL Open Font License, version 1.1").is_some());
+    assert!(h.query_by_label_contains("SIL Open Font License, Version 1.1").is_some());
     shot(&mut h, "h_licences");
 }
 
@@ -7153,4 +7155,269 @@ fn the_status_line_menus_and_notices_in_their_states() {
         h.state_mut().set_report_column(true);
         h.run_steps(2);
     }
+}
+
+/// Batch convert says what it will do before it starts, by the batch's own
+/// rules: the airfoil files of the source folder (not the fits it wrote,
+/// not other files), less those whose fit the target folder holds; and
+/// what stands in its way under the row it concerns.
+#[test]
+fn batch_convert_says_what_it_will_do() {
+    use crate::dialogs::Dialog;
+    use egui_kittest::kittest::Queryable;
+    let (source, target, empty) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    for name in ["a.dat", "b.dat", "c.dat", "a.spline.dat", "notes.txt"] {
+        std::fs::write(source.path().join(name), "x\n1 0\n0 0\n1 0\n").unwrap();
+    }
+    let mut h = harness();
+    h.run_steps(2);
+    let app = h.state();
+    let (config, opt) = (app.settings.spline_config().unwrap(), app.settings.optimization_config().unwrap());
+    let done = spline_fitter::batch::output_name("a", &config, &opt, app.settings.auto_tolerance);
+    std::fs::write(target.path().join(done), "").unwrap();
+    h.state_mut().dialog = Some(Dialog::batch());
+    h.run_steps(3);
+    assert_eq!(h.query_all_by_label("Not chosen").count(), 2);
+    assert!(h.query_by_label("Choose a source folder").is_some(), "why Convert is not available");
+    h.state_mut().batch_source = source.path().to_string_lossy().into_owned();
+    h.state_mut().batch_target = target.path().to_string_lossy().into_owned();
+    h.run_steps(3);
+    assert!(h.query_by_label("3 .dat files. 1 is already in the target with these settings and is skipped.").is_some());
+    assert!(h.query_by_label("Convert 2 files").is_some());
+    // A source folder without airfoil files, then one that is gone.
+    h.state_mut().batch_source = empty.path().to_string_lossy().into_owned();
+    h.run_steps(3);
+    assert!(h.query_by_label("This folder holds no .dat files. Choose another folder.").is_some());
+    h.state_mut().batch_source = empty.path().join("gone").to_string_lossy().into_owned();
+    h.run_steps(3);
+    assert!(h.query_by_label("This folder no longer exists. Choose it again.").is_some());
+    assert!(h.query_by_label("Choose other folders").is_some());
+}
+
+/// F1 opens Keyboard shortcuts, which finds a key by its action or the
+/// key itself, and leaves the window live; F1 again closes it.
+#[test]
+fn f1_lists_the_keys() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = harness();
+    h.run_steps(2);
+    key(&mut h, egui::Key::F1, egui::Modifiers::NONE);
+    h.run_steps(3);
+    assert!(h.state().shortcuts.is_some());
+    assert!(h.query_by_label("Fit report: Ctrl+R").is_some());
+    h.input_mut().events.push(egui::Event::Text("explorer".into()));
+    h.run_steps(3);
+    assert!(h.query_by_label("Show or hide the project explorer: Ctrl+Shift+E").is_some());
+    assert!(h.query_by_label("Fit report: Ctrl+R").is_none(), "the filter leaves it out");
+    // The window behind takes its keys.
+    key(&mut h, egui::Key::B, egui::Modifiers::COMMAND);
+    assert!(!h.state().sidebar_visible);
+    // Esc in its field closes it, as F1 does.
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    h.run_steps(2);
+    assert!(h.state().shortcuts.is_none());
+    key(&mut h, egui::Key::F1, egui::Modifiers::NONE);
+    h.run_steps(2);
+    assert!(h.state().shortcuts.is_some());
+    key(&mut h, egui::Key::F1, egui::Modifiers::NONE);
+    h.run_steps(2);
+    assert!(h.state().shortcuts.is_none());
+}
+
+/// Every dialog in its states (Logbook section 7.7), as screenshots into
+/// SPLINE_FITTER_SHOTS named `p8_{prefix}_{state}`; `only` picks states.
+fn dialog_states(width: f32, height: f32, mode: crate::theme::ThemeMode, prefix: &str, only: Option<&[&str]>) {
+    use crate::dialogs::{Confirm, Dialog, Section};
+    use crate::update::{Failure, Kind, Release, ReleaseFile, UpdateDialog};
+    let dir = tempfile::tempdir().unwrap();
+    let (source, target, empty) = (dir.path().join("airfoils"), dir.path().join("fits"), dir.path().join("empty"));
+    for folder in [&source, &target, &empty] {
+        std::fs::create_dir_all(folder).unwrap();
+    }
+    for k in 0..24 {
+        std::fs::write(source.join(format!("airfoil{k:02}.dat")), "x\n1 0\n0 0\n1 0\n").unwrap();
+    }
+    let mut h = harness_of(width, height);
+    h.state_mut().set_theme(Some(mode), Some(0));
+    h.state_mut().new_naca_airfoil("2412", 81, true);
+    h.run_steps(2);
+    for n in [20, 25, 30] {
+        h.state_mut().settings.control_points.value.set(n);
+        h.state_mut().on_fit();
+        finish(&mut h);
+    }
+    h.state_mut().new_naca_airfoil("0012", 81, true);
+    h.run_steps(2);
+    let app = h.state();
+    let (config, opt) = (app.settings.spline_config().unwrap(), app.settings.optimization_config().unwrap());
+    for k in 0..5 {
+        std::fs::write(target.join(spline_fitter::batch::output_name(&format!("airfoil{k:02}"), &config, &opt, app.settings.auto_tolerance)), "").unwrap();
+    }
+    let project = dir.path().join("library.asfproj");
+    save_project(h.state().projects.file.as_ref().unwrap(), &project);
+    let notes = "The second release.\n\n## Changes\n\n- **Corners are joined with G0.** A junction on a corner.\n- Sections can be Bézier curves.\n- The log keeps every run of a session.";
+    let release = Release {
+        version: "9.9.9".into(),
+        notes: notes.into(),
+        file: Some(ReleaseFile { name: "airfoil-spline-fitter-9.9.9-windows-x64.msi".into(), url: "https://example.invalid/9.9.9.msi".into(), size: 4_700_000, kind: Kind::Msi }),
+    };
+    let mistakes = "e387 typed by hand\n1 0\n0.75 0.03\n0.5 0.05\n0.25 0.055\n0.1 0.04\n0 0\n0 0\n0.1 -0.04\n0.25 -0.055\n0.5 -0.05\n0.75 -0.03\n1 0\n0 0\n";
+    type Setup = Box<dyn Fn(&mut Harness<'static, App>)>;
+    let path = |p: &std::path::Path| p.to_string_lossy().into_owned();
+    let (s, t, e) = (path(&source), path(&target), path(&empty));
+    let states: Vec<(&str, Setup)> = vec![
+        ("naca_typed", Box::new(|h| h.state_mut().dialog = Some(Dialog::naca(&h.state().store)))),
+        (
+            "naca_empty",
+            Box::new(|h| {
+                h.state_mut().store.set_string("naca_code", "");
+                h.state_mut().dialog = Some(Dialog::naca(&h.state().store));
+            }),
+        ),
+        ("export_cad", Box::new(|h| h.state_mut().dialog = Some(Dialog::cad(&h.state().store)))),
+        ("save_dat", Box::new(|h| h.state_mut().dialog = Some(Dialog::points_per_side(81)))),
+        (
+            "batch_not_chosen",
+            Box::new(|h| {
+                (h.state_mut().batch_source, h.state_mut().batch_target) = (String::new(), String::new());
+                h.state_mut().dialog = Some(Dialog::batch());
+            }),
+        ),
+        (
+            "batch_chosen",
+            Box::new(move |h| {
+                (h.state_mut().batch_source, h.state_mut().batch_target) = (s.clone(), t.clone());
+                h.state_mut().dialog = Some(Dialog::batch());
+            }),
+        ),
+        (
+            "batch_error",
+            Box::new(move |h| {
+                (h.state_mut().batch_source, h.state_mut().batch_target) = (e.clone(), path(&target));
+                h.state_mut().dialog = Some(Dialog::batch());
+            }),
+        ),
+        ("preferences", Box::new(|h| h.state_mut().open_preferences(Section::Appearance))),
+        (
+            "delete_runs",
+            Box::new(|h| {
+                let numbers: Vec<_> = h.state().projects.runs().iter().map(|r| r.number).collect();
+                h.state_mut().projects.selected = numbers.into_iter().map(Row::Run).collect();
+                h.state_mut().confirm_delete_runs();
+            }),
+        ),
+        (
+            "remove_airfoil",
+            Box::new(|h| {
+                let first = h.state().projects.runs()[0].number;
+                h.state_mut().select_run(Row::Run(first));
+                h.run_steps(2);
+                h.state_mut().confirm_remove_airfoil();
+            }),
+        ),
+        (
+            "replace_file",
+            Box::new(|h| {
+                h.state_mut().dialog = Some(Dialog::Confirm(Confirm {
+                    title: "Save project as".into(),
+                    message: "library.asfproj already exists. Replace it?".into(),
+                    accept: "Replace library.asfproj".into(),
+                    destructive: true,
+                    other: None,
+                    other_destructive: false,
+                    otherwise: None,
+                    save_first: false,
+                    default_accept: false,
+                    cancelled: "Save cancelled".into(),
+                    then: Box::new(|_| {}),
+                }))
+            }),
+        ),
+        (
+            "unsaved_changes",
+            Box::new(move |h| {
+                h.state_mut().projects.path = Some(project.clone());
+                h.state_mut().projects.modified = true;
+                h.state_mut().confirm_discard("New project cancelled", |_| {});
+            }),
+        ),
+        ("mistakes", Box::new(move |h| h.state_mut().open_bytes("e387_typed.dat", mistakes.as_bytes(), None))),
+        (
+            "opening",
+            Box::new(|h| {
+                let saved = h.state().projects.path.clone().unwrap();
+                h.state_mut().file_slice = Duration::ZERO;
+                h.state_mut().discard_confirmed = true;
+                assert!(h.state_mut().open_project(&saved));
+            }),
+        ),
+        (
+            "saving",
+            Box::new(|h| {
+                h.state_mut().file_slice = Duration::ZERO;
+                h.state_mut().on_save_project();
+            }),
+        ),
+        ("update", Box::new(move |h| h.state_mut().dialog = Some(Dialog::Update(UpdateDialog { release: release.clone(), download: None, failed: None })))),
+        (
+            "update_failed",
+            Box::new({
+                let release = h.state().updates.latest.clone();
+                move |h| {
+                    let release = release.clone().unwrap_or_else(|| Release { version: "9.9.9".into(), notes: "The second release.".into(), file: None });
+                    let failed = Failure::Download("The download failed: the connection was reset. Try again, or download it from the release page.".into());
+                    h.state_mut().dialog = Some(Dialog::Update(UpdateDialog { release, download: None, failed: Some(failed) }));
+                }
+            }),
+        ),
+        ("about", Box::new(|h| h.state_mut().dialog = Some(Dialog::about()))),
+        ("about_licence", Box::new(|h| h.state_mut().dialog = Some(Dialog::About { licence: true }))),
+        ("shortcuts", Box::new(|h| h.state_mut().toggle_shortcuts())),
+    ];
+    for (name, setup) in states {
+        if only.is_some_and(|only| !only.contains(&name)) {
+            continue;
+        }
+        setup(&mut h);
+        // A small project is written in a few frames: shown on its way.
+        h.run_steps(if name == "saving" { 2 } else { 6 });
+        shot(&mut h, &format!("p8_{prefix}_{name}"));
+        let app = h.state_mut();
+        app.file_slice = Duration::from_millis(10);
+        (app.dialog, app.preferences, app.shortcuts) = (None, None, None);
+        h.run_steps(2);
+    }
+}
+
+/// The dialogs open in every state, dark, in the reference window.
+#[test]
+fn every_dialog_in_its_states() {
+    dialog_states(1500.0, 950.0, crate::theme::ThemeMode::Dark, "1500_dark", None);
+}
+
+/// The dialogs light, and in the smaller windows: the largest ones at the
+/// least window.
+#[test]
+#[ignore = "screenshots only: run with SPLINE_FITTER_SHOTS"]
+fn every_dialog_light_and_small() {
+    use crate::theme::ThemeMode;
+    dialog_states(1500.0, 950.0, ThemeMode::Light, "1500_light", None);
+    dialog_states(1366.0, 768.0, ThemeMode::Dark, "1366_dark", None);
+    let largest = ["export_cad", "batch_chosen", "preferences", "mistakes", "update", "update_failed", "about_licence", "shortcuts", "naca_typed"];
+    dialog_states(911.0, 512.0, ThemeMode::Light, "911_light", Some(&largest));
+}
+
+/// A dialog over a real project (a copy of the one SPLINE_FITTER_LIBRARY
+/// names): Preferences beside the log, at the reference window.
+#[test]
+#[ignore = "reads the project file that SPLINE_FITTER_LIBRARY names"]
+fn a_dialog_over_a_library() {
+    let (mut h, _dir) = library_harness();
+    h.state_mut().open_preferences(crate::dialogs::Section::Appearance);
+    h.run_steps(6);
+    shot(&mut h, "p8_library_preferences");
+    h.state_mut().preferences = None;
+    h.state_mut().dialog = Some(crate::dialogs::Dialog::batch());
+    h.run_steps(6);
+    shot(&mut h, "p8_library_batch");
 }

@@ -1,24 +1,36 @@
-//! Dialogs, the fit report window, and the plot toolbar's drop-downs.
+//! Dialogs (Logbook section 7.7), the Preferences and Keyboard shortcuts
+//! windows, and the legend strip's toggles with their popovers.
+//!
+//! Every dialog is built from one kit. On the desktop a dialog is a window
+//! of its own, centred on the main window, which lays the scrim over itself
+//! while a modal one is open; its title is in the system's title bar. In
+//! the browser (and under test, where there is one window) it is an
+//! `egui::Modal` over the scrim, with its title as its first line. The
+//! body is a sentence, a form with labels 112 wide, and the buttons at the
+//! right, the default first in Windows order. Enter presses the default,
+//! Esc closes, and the first control takes the focus.
 
+use std::collections::HashSet;
 use std::time::Duration;
 use web_time::Instant;
 
 use eframe::egui::{self, Align, Layout, RichText, Ui};
-use spline_fitter::formatting::number;
+use spline_fitter::formatting::{format_count, number};
 use spline_fitter::io::{Finding, ParsedAirfoil};
 
 use crate::app::{App, DEFAULT_SCROLL_MS, DEFAULT_ZOOM_MS};
 use crate::overlays::QUANTITIES;
 use crate::plots::View;
 use crate::store::Store;
-use crate::theme::{size, typeface, Palette, ThemeMode};
+use crate::theme::{size, typeface, Glyph, Palette, ThemeMode};
 use crate::widgets::{self, form_row, muted, Field, IntOptions};
 
 /// Motion durations: steps of 25, 0 shown as Off.
 const MILLISECONDS: IntOptions = IntOptions { suffix: " milliseconds", zero: Some("Off"), step: 25 };
 
-/// CAD formats: filter text and suffix.
-pub const CAD_FORMATS: [(&str, &str); 3] = [("STEP AP214 (*.step)", ".step"), ("IGES 5.3 (*.igs)", ".igs"), ("DXF R2000 (*.dxf)", ".dxf")];
+/// CAD formats: the segment's name, the file dialog's filter (the format
+/// in full, then its files) and the suffix.
+pub const CAD_FORMATS: [(&str, &str, &str); 3] = [("STEP", "STEP AP214 (*.step)", ".step"), ("IGES", "IGES 5.3 (*.igs)", ".igs"), ("DXF", "DXF R2000 (*.dxf)", ".dxf")];
 const CAD_UNITS: [&str; 3] = ["mm", "m", "inch"];
 
 /// The Export CAD choices.
@@ -34,12 +46,18 @@ pub struct CadChoice {
 /// A question before an action: the accept button does it (after saving
 /// the project, for `save_first`), `other` does it without saving (or does
 /// `otherwise`), Cancel or closing leaves things as they are with the
-/// status `cancelled`.
+/// status `cancelled`. Buttons that delete or overwrite what cannot be had
+/// back otherwise are destructive, and name their object ("Delete 3
+/// runs", "Replace library.asfproj").
 pub struct Confirm {
     pub title: String,
     pub message: String,
     pub accept: String,
+    /// The accept button is destructive.
+    pub destructive: bool,
     pub other: Option<String>,
+    /// The other button is destructive (Don't save).
+    pub other_destructive: bool,
     /// What the other button does where that is not the action without
     /// saving: Save as..., before a file of an older format is converted.
     pub otherwise: Option<Box<dyn FnOnce(&mut App)>>,
@@ -51,10 +69,23 @@ pub struct Confirm {
     pub then: Box<dyn FnOnce(&mut App)>,
 }
 
+/// A name for a button: the name itself while it is short, else its noun
+/// ("Save project" for "Save airfoil_library_2026.asfproj"), which the
+/// sentence above names in full (Logbook section 7.7, the detail of 1.3).
+pub fn button_object<'a>(name: &'a str, noun: &'a str) -> &'a str {
+    const LONGEST: usize = 16;
+    if name.chars().count() <= LONGEST {
+        name
+    } else {
+        noun
+    }
+}
+
 /// The mistakes the reader found in an airfoil file, before the airfoil is
 /// loaded: a check box per mistake chooses which corrections to make (all
-/// by default), a preview shows the points they remove, Load loads the
-/// airfoil with them and Cancel leaves the window as it was.
+/// by default), a preview shows the points they remove, Load corrected
+/// loads the airfoil with them, Load as read with none, and Cancel leaves
+/// the window as it was.
 pub struct ReadReport {
     /// The file (or "The pasted airfoil") the mistakes are in.
     pub source: String,
@@ -149,18 +180,103 @@ impl ReadReport {
     }
 }
 
+/// New NACA airfoil: the digits, the points a side, the trailing edge; the
+/// decoded airfoil's outline, drawn once per digits and trailing edge.
+pub struct Naca {
+    pub code: String,
+    pub per_side: usize,
+    pub closed: bool,
+    outline: Option<((String, bool), Vec<egui::Pos2>)>,
+}
+
+/// Batch convert: what its folders hold, listed once they are both chosen
+/// (again when either changes), and the summary of the last settings.
+#[derive(Default)]
+pub struct BatchDialog {
+    listing: Option<Listing>,
+    /// The browser lists the folders in its own time: the folders it was
+    /// asked to list.
+    asked: Option<(String, String)>,
+    /// The summary, and the settings (as the name they give a file) and
+    /// listing it is of.
+    summary: Option<(String, Summary)>,
+}
+
+/// The names in a batch's folders.
+pub struct Listing {
+    pub folders: (String, String),
+    /// The airfoil files of the source folder, or the sentence that says
+    /// why it could not be read.
+    pub sources: Result<Vec<String>, String>,
+    /// The names in the target folder, or the sentence that says why it
+    /// could not be read.
+    pub existing: Result<HashSet<String>, String>,
+}
+
+/// What a batch would do, by the batch's own naming and skip rules.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Summary {
+    files: usize,
+    skipped: usize,
+}
+
+impl BatchDialog {
+    /// The names the browser listed for these folders.
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    pub fn listed(&mut self, folders: (String, String), listing: Result<(Vec<String>, Vec<String>), String>) {
+        if self.asked.as_ref() != Some(&folders) {
+            return;
+        }
+        let (sources, existing) = match listing {
+            Ok((sources, existing)) => {
+                let mut sources: Vec<String> = sources.into_iter().filter(|n| spline_fitter::batch::is_airfoil_file(n)).collect();
+                sources.sort();
+                (Ok(sources), Ok(existing.into_iter().collect()))
+            }
+            Err(e) => {
+                let e = unreadable(&e);
+                (Err(e.clone()), Err(e))
+            }
+        };
+        self.listing = Some(Listing { folders, sources, existing });
+        self.summary = None;
+    }
+}
+
+/// The Preferences window (Logbook section 7.7): Appearance, Motion and
+/// Runs. Changes apply at once; it is not modal, so the theme is judged on
+/// the window itself.
+pub struct Preferences {
+    /// A temperature dragged to, applied a moment later.
+    pending: Option<(i32, Instant)>,
+    slider: i32,
+    /// The section whose first control takes the focus on opening.
+    pub section: Section,
+}
+
+/// A section of Preferences, opened by its menu item.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Section {
+    Appearance,
+    Motion,
+}
+
+/// The Keyboard shortcuts window: its filter.
+#[derive(Default)]
+pub struct Shortcuts {
+    pub filter: String,
+}
+
 /// An open dialog.
 pub enum Dialog {
     Confirm(Confirm),
     ReadReport(ReadReport),
-    Naca { code: String, per_side: usize, closed: bool },
+    Naca(Naca),
     Cad(CadChoice),
-    Batch,
-    Theme { pending: Option<(i32, Instant)>, slider: i32 },
-    Motion,
+    Batch(BatchDialog),
     PointsPerSide { value: usize },
-    /// The licence of the typeface the app carries (Help > Licences...).
-    Licences,
+    /// About Airfoil Spline Fitter: whether its font licence is shown.
+    About { licence: bool },
     /// A project being read: how far it is, and Cancel.
     Opening(crate::actions::Opening),
     /// A project being saved: how far it is, and Cancel.
@@ -172,11 +288,12 @@ pub enum Dialog {
 
 impl Dialog {
     pub fn naca(store: &Store) -> Self {
-        Dialog::Naca {
+        Dialog::Naca(Naca {
             code: store.string("naca_code", "2412"),
             per_side: store.int("naca_points", 81).clamp(10, NACA_POINTS as i64) as usize,
             closed: store.bool("naca_closed_te", true),
-        }
+            outline: None,
+        })
     }
 
     pub fn cad(store: &Store) -> Self {
@@ -191,19 +308,21 @@ impl Dialog {
     }
 
     pub fn batch() -> Self {
-        Dialog::Batch
-    }
-
-    pub fn theme(app: &App) -> Self {
-        Dialog::Theme { pending: None, slider: app.temperature }
-    }
-
-    pub fn motion(_app: &App) -> Self {
-        Dialog::Motion
+        Dialog::Batch(BatchDialog::default())
     }
 
     pub fn points_per_side(value: usize) -> Self {
         Dialog::PointsPerSide { value }
+    }
+
+    pub fn about() -> Self {
+        Dialog::About { licence: false }
+    }
+}
+
+impl Preferences {
+    pub fn new(app: &App, section: Section) -> Self {
+        Preferences { pending: None, slider: app.temperature, section }
     }
 }
 
@@ -214,30 +333,161 @@ enum Answer {
     Reject,
 }
 
-/// The licence of the B612 typeface, which travels with it: shown by Help >
-/// Licences..., so every copy of the app carries it, a lone executable too.
+/// The licence of the B612 typeface, which travels with it: shown in the
+/// About window, so every copy of the app carries it, a lone executable too.
 pub const FONT_LICENCE: &str = include_str!("../assets/fonts/OFL-B612.txt");
-/// The height of the licence's scrolling text.
-const LICENCE_HEIGHT: f32 = 320.0;
+/// The app's one line, in the About window.
+pub const ABOUT_LINE: &str = "Fits exact B-splines to airfoil coordinates for CAD.";
+/// Where the source is.
+pub const SOURCE: &str = "https://github.com/marc-frank/airfoil-spline-fitter";
 
-/// Padding of a settings dialog, and of a Qt input dialog.
-const DIALOG_MARGIN: f32 = size::WIDE_GAP;
-const INPUT_DIALOG_MARGIN: f32 = 11.0;
+/// Whether a dialog keeps the main window waiting (a modal one, over the
+/// scrim) or lets it be used (Preferences, Keyboard shortcuts).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Host {
+    Modal,
+    Modeless,
+}
+
+/// How a dialog opens: its title, width and host, and whether its first
+/// control takes the focus (a dialog without a form gives it to a button
+/// itself, by `focus_here` before it).
+struct Spec<'a> {
+    title: &'a str,
+    width: f32,
+    host: Host,
+    focus_first: bool,
+}
+
+impl<'a> Spec<'a> {
+    fn modal(title: &'a str, width: f32) -> Self {
+        Spec { title, width, host: Host::Modal, focus_first: true }
+    }
+
+    fn modeless(title: &'a str, width: f32) -> Self {
+        Spec { title, width, host: Host::Modeless, focus_first: true }
+    }
+
+    fn focus_later(mut self) -> Self {
+        self.focus_first = false;
+        self
+    }
+}
+
+/// Where the height a dialog's body may take is kept for its content.
+fn room_id() -> egui::Id {
+    egui::Id::unique("dialog_room")
+}
+
+/// The height a dialog's body may take: the main window's, less what the
+/// dialog keeps free around it. Parts that scroll (release notes, a
+/// licence, the mistakes' preview) take what is left of it.
+fn room(ui: &Ui) -> f32 {
+    ui.ctx().data(|d| d.get_temp(room_id())).unwrap_or(f32::INFINITY)
+}
+
+/// A dialog as its spec says; the content returns the answer. Closing the
+/// window or Escape rejects.
+fn open_dialog(ctx: &egui::Context, p: &Palette, spec: Spec, content: impl FnOnce(&mut Ui) -> Answer) -> Answer {
+    let main_height = ctx.input(|i| i.viewport().inner_rect.map(|r| r.height())).unwrap_or_else(|| ctx.content_rect().height());
+    let inset = size::INSET;
+    if ctx.embed_viewports() {
+        // The title as the first line, and the gap under it.
+        let title = typeface::TITLE_LINE + size::LABEL_GAP;
+        let room = ctx.content_rect().height() - size::DIALOG_CLEARANCE - 2.0 * inset - title;
+        ctx.data_mut(|d| d.insert_temp(room_id(), room));
+        embedded(ctx, p, spec, content)
+    } else {
+        ctx.data_mut(|d| d.insert_temp(room_id(), main_height - size::DIALOG_CLEARANCE - 2.0 * inset));
+        in_window(ctx, p, spec, content)
+    }
+}
+
+/// The frame of a dialog drawn inside the window: the sheet, a rule border,
+/// the dialog radius and the level-2 shadow.
+fn dialog_frame(ctx: &egui::Context, p: &Palette) -> egui::Frame {
+    egui::Frame::new()
+        .fill(p.sheet)
+        .stroke(egui::Stroke::new(1.0, p.rule))
+        .corner_radius(egui::CornerRadius::same(size::DIALOG_RADIUS))
+        .shadow(ctx.global_style().visuals.window_shadow)
+        .inner_margin(egui::Margin::same(size::INSET as i8))
+}
+
+/// The body of a dialog, `width` wide: its spacing, and the focus for its
+/// first control.
+fn body(ui: &mut Ui, spec: &Spec, content: impl FnOnce(&mut Ui) -> Answer) -> Answer {
+    ui.set_width(spec.width - 2.0 * size::INSET);
+    ui.spacing_mut().item_spacing.y = size::CONTROL_GAP;
+    if spec.focus_first {
+        focus_here(ui, spec.title);
+    }
+    content(ui)
+}
+
+/// A dialog inside the main window (the browser; under test): a modal over
+/// the scrim, or a window that leaves the main window live.
+fn embedded(ctx: &egui::Context, p: &Palette, spec: Spec, content: impl FnOnce(&mut Ui) -> Answer) -> Answer {
+    let id = egui::Id::unique(("dialog", spec.title));
+    let frame = dialog_frame(ctx, p);
+    let titled = |ui: &mut Ui, content: Box<dyn FnOnce(&mut Ui) -> Answer + '_>| {
+        // The title, Title Bold at the left, then the body 8 below it.
+        let title = RichText::new(spec.title).font(crate::fonts::bold_id(typeface::TITLE)).color(p.ink);
+        ui.add(egui::Label::new(title).selectable(false));
+        ui.add_space(size::LABEL_GAP - ui.spacing().item_spacing.y);
+        body(ui, &spec, content)
+    };
+    let mut answer = match spec.host {
+        Host::Modal => egui::Modal::new(id).backdrop_color(p.scrim).frame(frame).show(ctx, |ui| titled(ui, Box::new(content))).inner,
+        Host::Modeless => {
+            let shown = egui::Window::new(spec.title)
+                .id(id)
+                .title_bar(false)
+                .auto_sized()
+                .collapsible(false)
+                .frame(frame)
+                .pivot(egui::Align2::CENTER_CENTER)
+                .default_pos(ctx.content_rect().center())
+                .show(ctx, |ui| {
+                    // Esc closes it while it has the keys: egui takes the
+                    // focus away on Esc before the window is drawn, so
+                    // whether it had them is kept from the frame before.
+                    let had_keys = id.with("had_keys");
+                    let had = ui.ctx().data(|d| d.get_temp::<bool>(had_keys)).unwrap_or(false);
+                    let escape = had && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+                    let answer = titled(ui, Box::new(content));
+                    let layer = ui.layer_id();
+                    let focused = ui.memory(|m| m.focused());
+                    let ours = focused.and_then(|f| ui.ctx().read_response(f)).is_some_and(|r| r.layer_id == layer);
+                    ui.ctx().data_mut(|d| d.insert_temp(had_keys, ours));
+                    if escape { Answer::Reject } else { answer }
+                });
+            shown.and_then(|s| s.inner).unwrap_or(Answer::Open)
+        }
+    };
+    if spec.host == Host::Modal && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+        answer = Answer::Reject;
+    }
+    if !matches!(answer, Answer::Open) {
+        // Opened again, it focuses its first control again.
+        ctx.data_mut(|d| d.remove::<u8>(opened_id(spec.title)));
+    }
+    answer
+}
 
 /// A dialog in a window of its own, `width` wide; its height follows the
-/// content. It opens centred on the main window and stays in front of it:
-/// the main window takes no input behind it, so a click there brings the
-/// dialog back to the front. Where the platform has a single window (as
-/// under test) it is a window inside the main one. The content returns the
-/// answer; closing the window or Escape rejects.
-fn open_dialog(ctx: &egui::Context, title: &str, width: f32, margin: f32, content: impl FnOnce(&mut Ui) -> Answer) -> Answer {
-    let height_id = egui::Id::unique(("dialog_height", title));
+/// content. It opens centred on the main window; a modal one stays in
+/// front of it (the main window takes no input behind it, so a click there
+/// brings the dialog back to the front).
+fn in_window(ctx: &egui::Context, p: &Palette, spec: Spec, content: impl FnOnce(&mut Ui) -> Answer) -> Answer {
+    let width = spec.width;
+    let height_id = egui::Id::unique(("dialog_height", spec.title));
     let height: f32 = ctx.data(|d| d.get_temp(height_id)).unwrap_or(120.0);
     let (main_inner, main_outer, main_focused) =
         ctx.input(|i| (i.viewport().inner_rect, i.viewport().outer_rect, i.viewport().focused == Some(true)));
     let centred = |height: f32| centred_on(main_inner, main_outer, egui::vec2(width, height));
     let mut builder = egui::ViewportBuilder::default()
-        .with_title(title)
+        .with_title(spec.title)
         .with_inner_size([width, height])
         .with_resizable(false)
         .with_minimize_button(false)
@@ -245,41 +495,35 @@ fn open_dialog(ctx: &egui::Context, title: &str, width: f32, margin: f32, conten
     if let Some(position) = centred(height) {
         builder = builder.with_position(position);
     }
+    let (title, modal) = (spec.title, spec.host == Host::Modal);
     let mut content = Some(content);
-    ctx.show_viewport_immediate(egui::ViewportId::from_hash_of(("dialog", title)), builder, |ui, class| {
+    let sheet = p.sheet;
+    ctx.show_viewport_immediate(egui::ViewportId::from_hash_of(("dialog", title)), builder, |ui, _class| {
         let mut answer = Answer::Open;
-        // An embedded window brings its own margin.
-        let embedded = class == egui::ViewportClass::EmbeddedWindow;
-        let inner = if embedded { 0 } else { margin as i8 };
-        let frame = egui::Frame::new().fill(ui.visuals().window_fill).inner_margin(egui::Margin::same(inner));
+        let frame = egui::Frame::new().fill(sheet).inner_margin(egui::Margin::same(size::INSET as i8));
         let used = frame
             .show(ui, |ui| {
-                ui.set_width(width - 2.0 * margin);
-                ui.spacing_mut().item_spacing.y = size::CONTROL_GAP;
-                focus_first_control(ui, title);
                 if let Some(content) = content.take() {
-                    answer = content(ui);
+                    answer = body(ui, &spec, content);
                 }
                 ui.min_rect().height()
             })
             .inner;
-        if class != egui::ViewportClass::EmbeddedWindow {
-            let wanted = (used + 2.0 * margin).ceil();
-            if (wanted - height).abs() > 0.5 {
-                ui.ctx().data_mut(|d| d.insert_temp(height_id, wanted));
-                ui.ctx().send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(width, wanted)));
-                if let Some(position) = centred(wanted) {
-                    ui.ctx().send_viewport_cmd(egui::ViewportCommand::OuterPosition(position));
-                }
-            }
-            if main_focused {
-                ui.ctx().send_viewport_cmd(egui::ViewportCommand::Focus);
-            }
-            if ui.input(|i| i.viewport().close_requested()) {
-                answer = Answer::Reject;
+        let wanted = (used + 2.0 * size::INSET).ceil();
+        if (wanted - height).abs() > 0.5 {
+            ui.ctx().data_mut(|d| d.insert_temp(height_id, wanted));
+            ui.ctx().send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(width, wanted)));
+            if let Some(position) = centred(wanted) {
+                ui.ctx().send_viewport_cmd(egui::ViewportCommand::OuterPosition(position));
             }
         }
-        if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+        if modal && main_focused {
+            ui.ctx().send_viewport_cmd(egui::ViewportCommand::Focus);
+        }
+        if ui.input(|i| i.viewport().close_requested()) {
+            answer = Answer::Reject;
+        }
+        if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
             answer = Answer::Reject;
         }
         if !matches!(answer, Answer::Open) {
@@ -304,13 +548,16 @@ fn opened_id(title: &str) -> egui::Id {
     egui::Id::unique(("dialog_opened", title))
 }
 
-/// Qt gives a dialog's first control the focus when it opens: an anchor
-/// before the content takes the focus on the first frame and passes it on
-/// to the next control on the second.
-fn focus_first_control(ui: &mut Ui, title: &str) {
+/// Gives the control after this point the focus when the dialog opens
+/// (Qt's dialogs give their first control the focus): an anchor here takes
+/// the focus on the first frame and passes it on to the next control on
+/// the second. A text field that takes it selects its text.
+fn focus_here(ui: &mut Ui, title: &str) {
     let id = opened_id(title);
     let frames = ui.ctx().data(|d| d.get_temp::<u8>(id)).unwrap_or(0);
-    if frames >= 3 {
+    // A window's first frame only measures it: nothing takes the focus.
+    if frames >= 3 || ui.is_sizing_pass() {
+        ui.ctx().request_repaint();
         return;
     }
     // The move is asked for before the anchor registers: the widget after
@@ -328,298 +575,399 @@ fn focus_first_control(ui: &mut Ui, title: &str) {
     ui.ctx().request_repaint();
 }
 
-/// A dialog's push button, 22 px wider than its text, as Qt's auto-default
-/// buttons: the one with the focus is the default; without a push button
-/// in focus, the `default` one is. The default is outlined in the selection
-/// line and Enter presses it. True when pressed.
-fn dialog_button(ui: &mut Ui, p: &Palette, text: &str, default: bool, enabled: bool) -> bool {
-    let response = widgets::push_button(ui, p, enabled, text);
-    let last_focused = egui::Id::unique("dialog_focused_button");
+/// A button of a dialog: its label (the action and its object), whether it
+/// is destructive or not available, and the width it keeps at least (a
+/// label that changes with the form keeps the width of its longest form).
+#[derive(Clone, Copy)]
+struct Button<'a> {
+    label: &'a str,
+    destructive: bool,
+    enabled: bool,
+    width: f32,
+    tooltip: &'a str,
+}
+
+impl<'a> Button<'a> {
+    fn new(label: &'a str) -> Self {
+        Button { label, destructive: false, enabled: true, width: 0.0, tooltip: "" }
+    }
+
+    fn destructive(mut self, destructive: bool) -> Self {
+        self.destructive = destructive;
+        self
+    }
+
+    fn enabled(mut self, enabled: bool, why_not: &'a str) -> Self {
+        self.enabled = enabled;
+        if !enabled {
+            self.tooltip = why_not;
+        }
+        self
+    }
+
+    fn at_least(mut self, width: f32) -> Self {
+        self.width = width;
+        self
+    }
+
+    fn width(&self, ui: &Ui) -> f32 {
+        button_width(ui, self.label).max(self.width)
+    }
+}
+
+/// A button's width: its label, 12 each side, and at least 72.
+fn button_width(ui: &Ui, label: &str) -> f32 {
+    widgets::push_button_width(ui, label).max(size::DIALOG_BUTTON_MIN)
+}
+
+/// Where a dialog remembers the button that had the focus last.
+fn last_focused_id() -> egui::Id {
+    egui::Id::unique("dialog_focused_button")
+}
+
+/// A button of a dialog's own (a reset icon, a link) that answers Enter
+/// itself, as a click, while it has the focus: the default button then
+/// does not.
+fn answers_enter(ui: &Ui, response: &egui::Response) {
+    if response.has_focus() {
+        ui.ctx().data_mut(|d| d.insert_temp(last_focused_id(), response.id));
+    }
+}
+
+/// Paints a dialog button (Logbook sections 7.7 and 8.1): no fill and a
+/// 1-point rule border, its label in ink; destructive, an alert border and
+/// label, the alert tint under the pointer. The default (the one with the
+/// focus; without a button in focus, the dialog's default) has a border of
+/// 1.5, ink or alert. True when pressed: clicked, or Enter while it is the
+/// default and no button has the focus (a focused button answers Enter
+/// itself, as a click).
+fn dialog_button(ui: &mut Ui, p: &Palette, button: &Button, default: bool) -> bool {
+    let enabled = button.enabled && ui.is_enabled();
+    let width = button.width(ui);
+    let sense = if enabled { egui::Sense::click() } else { egui::Sense::hover() };
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, size::CONTROL_HEIGHT), sense);
     let focused = response.has_focus();
-    if focused {
-        ui.ctx().data_mut(|d| d.insert_temp(last_focused, response.id));
-    }
-    let other =
-        ui.memory(|m| m.focused()).is_some_and(|f| f != response.id && ui.ctx().data(|d| d.get_temp::<egui::Id>(last_focused)) == Some(f));
+    answers_enter(ui, &response);
+    let other = ui.memory(|m| m.focused()).is_some_and(|f| f != response.id && ui.ctx().data(|d| d.get_temp::<egui::Id>(last_focused_id())) == Some(f));
     let is_default = enabled && (focused || (default && !other));
-    if is_default {
-        widgets::outline_checked(ui, p, &response, egui::CornerRadius::same(size::CONTROL_RADIUS));
+    let (pressed, hovered) = (response.is_pointer_button_down_on(), response.hovered());
+    let (fill, border, label) = match (enabled, button.destructive) {
+        (false, _) => (None, p.rule, p.disabled),
+        (true, true) if pressed => (Some(p.alert_pressed), p.alert, p.alert),
+        (true, true) if hovered => (Some(p.alert_tint), p.alert, p.alert),
+        (true, true) => (None, p.alert, p.alert),
+        (true, false) if pressed => (Some(p.selected), p.edge, p.ink),
+        (true, false) if hovered => (Some(p.hover), p.edge, p.ink),
+        (true, false) => (None, p.rule, p.ink),
+    };
+    let (border, stroke) = match (is_default, button.destructive) {
+        (true, true) => (p.alert, size::DEFAULT_BORDER),
+        (true, false) => (p.ink, size::DEFAULT_BORDER),
+        _ => (border, 1.0),
+    };
+    let radius = egui::CornerRadius::same(size::CONTROL_RADIUS);
+    let painter = ui.painter();
+    if let Some(fill) = fill {
+        painter.rect_filled(rect, radius, fill);
     }
-    // A focused button answers Enter itself (as a click).
-    response.clicked() || (is_default && !focused && ui.input(|i| i.key_pressed(egui::Key::Enter)))
+    painter.rect_stroke(rect, radius, egui::Stroke::new(stroke, border), egui::StrokeKind::Inside);
+    painter.text(rect.center(), egui::Align2::CENTER_CENTER, button.label, egui::FontId::proportional(typeface::BASE), label);
+    if focused {
+        painter.add(widgets::focus_ring(p, rect));
+    }
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, button.label));
+    let response = if enabled || button.tooltip.is_empty() { response } else { response.on_disabled_hover_text(button.tooltip) };
+    enabled && (response.clicked() || (is_default && !focused && ui.input(|i| i.key_pressed(egui::Key::Enter))))
 }
 
-/// The button row: a reset-role button at the left; at the right the
-/// accept button (the default) and the reject button, 6 px apart. Tab
-/// visits them in that order, as in Qt.
-fn buttons(ui: &mut Ui, p: &Palette, accept: Option<(&str, bool)>, reject: &str, reset: Option<(&str, &str)>) -> (bool, bool, bool) {
-    let (mut a, mut r, mut z) = (false, false, false);
-    let row = egui::vec2(ui.available_width(), size::CONTROL_HEIGHT);
-    ui.allocate_ui_with_layout(row, Layout::left_to_right(Align::Center), |ui| {
-        if let Some((text, tip)) = reset {
-            ui.scope(|ui| {
-                z = dialog_button(ui, p, text, false, true);
-            })
-            .response
-            .on_hover_text(tip);
+/// The buttons of a dialog, right-aligned in Windows order (the action
+/// asked for, the alternatives, Cancel or Close), 8 apart; `default` is
+/// the one Enter presses. `focus`: the dialog's title, when the default
+/// button takes the focus as the dialog opens (a dialog without a form).
+/// The index of the button pressed.
+fn buttons(ui: &mut Ui, p: &Palette, row: &[Button], default: Option<usize>, focus: Option<&str>) -> Option<usize> {
+    let mut pressed = None;
+    let size = egui::vec2(ui.available_width(), size::CONTROL_HEIGHT);
+    ui.allocate_ui_with_layout(size, Layout::left_to_right(Align::Center), |ui| {
+        ui.spacing_mut().item_spacing.x = size::DIALOG_BUTTON_GAP;
+        let widths: f32 = row.iter().map(|b| b.width(ui)).sum::<f32>() + size::DIALOG_BUTTON_GAP * row.len().saturating_sub(1) as f32;
+        ui.add_space((ui.available_width() - widths).max(0.0));
+        for (k, button) in row.iter().enumerate() {
+            if let (Some(title), true) = (focus, Some(k) == default) {
+                focus_here(ui, title);
+            }
+            if dialog_button(ui, p, button, Some(k) == default) {
+                pressed = Some(k);
+            }
         }
-        // The right-hand buttons laid out left to right after the space they leave.
-        let width = |t: &str| widgets::push_button_width(ui, t);
-        let gap = ui.spacing().item_spacing.x;
-        let right = accept.map_or(0.0, |(t, _)| width(t) + gap) + width(reject);
-        ui.add_space((ui.available_width() - right).max(0.0));
-        if let Some((text, enabled)) = accept {
-            a = dialog_button(ui, p, text, true, enabled);
-        }
-        r = dialog_button(ui, p, reject, false, true);
     });
-    (a, r, z)
+    pressed
 }
 
-/// The answer of a button row.
-fn answer_of(accepted: bool, rejected: bool) -> Answer {
-    if accepted {
-        Answer::Accept
-    } else if rejected {
-        Answer::Reject
-    } else {
-        Answer::Open
+/// The sentence that says what is happening or being asked: Reading, ink,
+/// at most 440 wide (about 64 characters a line).
+fn sentence(ui: &mut Ui, p: &Palette, text: &str) -> egui::Response {
+    let width = ui.available_width().min(size::DIALOG_MEASURE);
+    let text = RichText::new(text).size(typeface::READING).line_height(Some(typeface::READING_LINE)).color(p.ink);
+    ui.allocate_ui_with_layout(egui::vec2(width, 0.0), Layout::top_down(Align::Min), |ui| ui.add(egui::Label::new(text).wrap())).inner
+}
+
+/// The gap between a dialog's groups: the sentence, the form, the buttons.
+fn group_gap(ui: &mut Ui) {
+    ui.add_space(size::INSET - ui.spacing().item_spacing.y);
+}
+
+/// A row of a dialog's form: the label in a column of 112, then the
+/// control, which `control_width` fills.
+fn row<R>(ui: &mut Ui, p: &Palette, label: &str, tooltip: &str, control: impl FnOnce(&mut Ui) -> R) -> R {
+    widgets::labelled_row(ui, p, label, size::DIALOG_LABEL, true, tooltip, control)
+}
+
+/// The width of a dialog's control column, in its row.
+fn control_width(ui: &Ui) -> f32 {
+    ui.available_width()
+}
+
+/// A note under a control: Micro, in pencil (alert for an error), 2 under
+/// it, in the control column.
+fn note(ui: &mut Ui, p: &Palette, text: &str, alert: bool) {
+    ui.add_space(2.0 - ui.spacing().item_spacing.y);
+    ui.horizontal(|ui| {
+        ui.add_space(size::DIALOG_LABEL + size::LABEL_GAP);
+        let color = if alert { p.alert } else { p.pencil };
+        ui.add(egui::Label::new(RichText::new(text).size(typeface::MICRO).line_height(Some(typeface::MICRO_LINE)).color(color)).wrap());
+    });
+}
+
+/// Why the default button is not available: Micro pencil at the right,
+/// over the buttons.
+fn reason(ui: &mut Ui, p: &Palette, text: &str) {
+    ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+        ui.label(RichText::new(text).size(typeface::MICRO).color(p.pencil));
+    });
+}
+
+/// A group head inside a dialog: Base Bold, 26 tall; the rect of its row,
+/// for a tool at its right.
+fn group_head(ui: &mut Ui, p: &Palette, title: &str) -> egui::Rect {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), size::CONTROL_HEIGHT), egui::Sense::hover());
+    ui.painter().text(rect.left_center(), egui::Align2::LEFT_CENTER, title, crate::fonts::bold_id(typeface::BASE), p.ink);
+    rect
+}
+
+/// `text` cut from the left to fit `width`, an ellipsis first (a path keeps
+/// its end, where its name is).
+fn cut_from_left(ui: &Ui, text: &str, width: f32) -> String {
+    let font = egui::FontId::proportional(typeface::BASE);
+    if crate::fonts::layout_width(ui, text, &font) <= width {
+        return text.to_string();
     }
+    let chars: Vec<char> = text.chars().collect();
+    let (mut lo, mut hi) = (0, chars.len());
+    // The fewest characters cut that fit.
+    while lo < hi {
+        let mid = (lo + hi) / 2;
+        let tail: String = std::iter::once('…').chain(chars[mid..].iter().copied()).collect();
+        if crate::fonts::layout_width(ui, &tail, &font) <= width {
+            hi = mid;
+        } else {
+            lo = mid + 1;
+        }
+    }
+    std::iter::once('…').chain(chars[lo..].iter().copied()).collect()
+}
+
+/// A determinate bar with its percentage at the right (Logbook section
+/// 8.10): whole percent, 99% at most while the work is not done.
+fn progress_row(ui: &mut Ui, p: &Palette, share: f32) {
+    let percent = ((share.clamp(0.0, 1.0) * 100.0).floor() as i32).min(99);
+    let label = format!("{percent}%");
+    let font = egui::FontId::proportional(typeface::BASE);
+    let label_width = crate::fonts::layout_width(ui, "100%", &font);
+    ui.horizontal(|ui| {
+        ui.set_min_height(typeface::READING_LINE);
+        ui.spacing_mut().item_spacing.x = size::LABEL_GAP;
+        ui.allocate_ui_with_layout(egui::vec2(ui.available_width() - label_width - size::LABEL_GAP, typeface::READING_LINE), Layout::left_to_right(Align::Center), |ui| {
+            widgets::progress_bar(ui, p, share);
+        });
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| ui.label(RichText::new(label).color(p.ink)));
+    });
+}
+
+/// The NACA digits decoded, as the dialog's sentence says them: the camber
+/// in percent of the chord at its position in tenths of it, and the
+/// thickness, by `Naca4`'s own rule (no camber without its position).
+pub fn decode(code: &str) -> String {
+    if code.chars().count() != 4 || !code.chars().all(|c| c.is_ascii_digit()) {
+        return "Type four digits: the camber, its position and the thickness.".into();
+    }
+    let digit = |i: usize| code.as_bytes()[i] - b'0';
+    let (m, position, t) = (digit(0), digit(1), u32::from(digit(2)) * 10 + u32::from(digit(3)));
+    let head = format!("NACA {code}:");
+    match (m, position, t) {
+        (0, 0, 0) => format!("{head} no thickness and no camber, a flat line along the chord."),
+        (_, _, 0) if m > 0 && position > 0 => format!("{head} no thickness, only the camber line of {m}% at {}% chord.", 10 * position),
+        (_, _, 0) => format!("{head} no thickness and no camber, a flat line along the chord."),
+        (0, 0, _) => format!("{head} symmetric, {t}% thick."),
+        (0, _, _) => format!("{head} symmetric, {t}% thick. The position digit has no effect without camber."),
+        (_, 0, _) => format!("{head} symmetric, {t}% thick. A camber of {m}% needs its position, the second digit, from 1 to 9."),
+        _ => format!("{head} {m}% camber at {}% chord, {t}% thick.", 10 * position),
+    }
+}
+
+/// The points a side a fitted or NACA airfoil is made with, said under the
+/// field: the total (the trailing edge is shared) and the spacing.
+fn points_note(per_side: usize) -> String {
+    format!("{} in all, closer toward the leading and trailing edges", format_count((2 * per_side).saturating_sub(1), "point"))
+}
+
+/// The version line of the About window.
+fn version_line() -> String {
+    if cfg!(target_arch = "wasm32") {
+        return format!("Version {}, in the browser", spline_fitter::VERSION);
+    }
+    let system = match std::env::consts::OS {
+        "windows" => "Windows",
+        "macos" => "macOS",
+        "linux" => "Linux",
+        other => other,
+    };
+    let bits = if cfg!(target_pointer_width = "64") { "64-bit" } else { "32-bit" };
+    format!("Version {}, {system}, {bits}", spline_fitter::VERSION)
+}
+
+/// Opens a web address: in the system's browser, or a tab of the page's.
+fn open_address(ctx: &egui::Context, address: &str) -> Result<(), String> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        ctx.open_url(egui::OpenUrl::new_tab(address));
+        Ok(())
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = ctx;
+        if cfg!(test) {
+            return Ok(());
+        }
+        crate::update::open_address(address)
+    }
+}
+
+/// A control laid on a rect already taken (a tool in a group head's row, a
+/// check box in a table's row): unlike `Ui::put`, the cursor stays where
+/// it is.
+fn on_top<R>(ui: &mut Ui, rect: egui::Rect, salt: impl egui::AsIdSalt, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let builder = egui::UiBuilder::new().id_salt(salt).max_rect(rect).layout(Layout::centered_and_justified(egui::Direction::TopDown));
+    let mut child = ui.new_child(builder);
+    add(&mut child)
+}
+
+/// A link: Base ink, underlined; its address in the tooltip.
+fn link(ui: &mut Ui, p: &Palette, text: &str, address: &str) -> bool {
+    let galley = ui.painter().layout_no_wrap(text.to_string(), egui::FontId::proportional(typeface::BASE), p.ink);
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(galley.size().x, size::CONTROL_HEIGHT), egui::Sense::click());
+    let at = egui::pos2(rect.left(), rect.center().y - galley.size().y / 2.0);
+    let underline = at.y + galley.size().y;
+    ui.painter().galley(at, galley, p.ink);
+    ui.painter().hline(rect.x_range(), underline.round() - 0.5, egui::Stroke::new(1.0, if response.hovered() { p.ink } else { p.pencil }));
+    if response.has_focus() {
+        ui.painter().add(widgets::focus_ring(p, rect));
+    }
+    answers_enter(ui, &response);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, text));
+    response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(address).clicked()
+}
+
+/// A text button with a disclosure chevron ("Show the licence"): pencil,
+/// ink under the pointer; true when clicked.
+fn disclosure(ui: &mut Ui, p: &Palette, text: &str, open: bool) -> bool {
+    let font = egui::FontId::proportional(typeface::BASE);
+    let width = size::GLYPH + size::CONTROL_GAP + crate::fonts::layout_width(ui, text, &font);
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, size::CONTROL_HEIGHT), egui::Sense::click());
+    let color = if response.hovered() { p.ink } else { p.pencil };
+    let glyph = if open { Glyph::ChevronDown } else { Glyph::ChevronRight };
+    glyph.paint(ui.painter(), egui::pos2(rect.left() + size::GLYPH / 2.0, rect.center().y), size::GLYPH, color);
+    ui.painter().text(egui::pos2(rect.left() + size::GLYPH + size::CONTROL_GAP, rect.center().y), egui::Align2::LEFT_CENTER, text, font, color);
+    if response.has_focus() {
+        ui.painter().add(widgets::focus_ring(p, rect));
+    }
+    answers_enter(ui, &response);
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, open, text));
+    response.clicked()
 }
 
 impl App {
-    /// Whether a dialog or the report is open (the main window then takes
-    /// no input, as behind a modal dialog).
+    /// Whether a modal dialog is open (the main window then takes no input,
+    /// as behind a modal dialog). Preferences and Keyboard shortcuts leave
+    /// it live.
     pub fn modal_open(&self) -> bool {
         self.dialog.is_some()
     }
 
+    /// Opens Preferences at a section (View > Theme..., View > Scrolling
+    /// and zooming...); open already, it goes to that section.
+    pub fn open_preferences(&mut self, section: Section) {
+        match &mut self.preferences {
+            Some(open) => open.section = section,
+            None => self.preferences = Some(Preferences::new(self, section)),
+        }
+    }
+
+    /// Help > Keyboard shortcuts, F1: opens or closes the window.
+    pub fn toggle_shortcuts(&mut self) {
+        self.shortcuts = match self.shortcuts {
+            Some(_) => None,
+            None => Some(Shortcuts::default()),
+        };
+    }
+
+    /// The scrim over the main window while a modal dialog is open in a
+    /// window of its own (inside the window the modal brings its own).
+    pub fn paint_scrim(&self, ctx: &egui::Context) {
+        if self.modal_open() && !ctx.embed_viewports() {
+            let layer = egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("scrim"));
+            ctx.layer_painter(layer).rect_filled(ctx.content_rect(), 0.0, self.palette.scrim);
+        }
+    }
+
+    /// The windows that leave the main window live, then the modal dialog.
     pub fn show_dialogs(&mut self, ctx: &egui::Context) {
+        self.show_preferences(ctx);
+        self.show_shortcuts(ctx);
+        self.show_modal(ctx);
+    }
+
+    fn show_modal(&mut self, ctx: &egui::Context) {
         let Some(mut dialog) = self.dialog.take() else { return };
         let p = self.palette.clone();
-        let parent = self.parent.as_ref();
-        let label_column = crate::theme::SettingsGrid::of(ctx).label;
-        let form = |width: f32| width - 2.0 * DIALOG_MARGIN - label_column - size::LABEL_GAP;
         let keep = match &mut dialog {
-            Dialog::Naca { code, per_side, closed } => {
-                let valid = code.len() == 4 && code.chars().all(|c| c.is_ascii_digit());
-                const WIDTH: f32 = 250.0;
-                let answer = open_dialog(ctx, "New NACA airfoil", WIDTH, DIALOG_MARGIN, |ui| {
-                    form_row(ui, &p, "Digits", true, "", |ui| {
-                        let tip = "Four digits: the camber in percent of the chord, its position in tenths\nof the chord, and the thickness in percent. 2412 has 2% camber at 40%\nof the chord and is 12% thick; 0012 is symmetric.";
-                        widgets::text_field(ui, &p, "naca_code", code, form(WIDTH), "", 4).on_hover_text(tip);
-                    });
-                    form_row(ui, &p, "Points per side", true, "", |ui| {
-                        let f = Field::new(form(WIDTH), "Spaced closer toward the leading and trailing edge");
-                        widgets::int_field(ui, &p, "naca_points", per_side, (10, NACA_POINTS), f, IntOptions::default());
-                    });
-                    form_row(ui, &p, "Trailing edge", true, "", |ui| {
-                        let items = [
-                            (true, "Closed", "Modified thickness coefficient: a sharp trailing edge"),
-                            (false, "Open", "Original thickness coefficient: a thin blunt trailing edge"),
-                        ];
-                        widgets::segmented(ui, &p, closed, &items, form(WIDTH));
-                    });
-                    let (a, r, _) = buttons(ui, &p, Some(("Create", valid)), "Cancel", None);
-                    answer_of(a, r)
-                });
-                match answer {
-                    Answer::Accept if valid => {
-                        self.store.set_string("naca_code", code);
-                        self.store.set_int("naca_points", *per_side as i64);
-                        self.store.set_bool("naca_closed_te", *closed);
-                        let (code, n, c) = (code.clone(), *per_side, *closed);
-                        self.new_naca_airfoil(&code, n, c);
-                        false
-                    }
-                    Answer::Open | Answer::Accept => true,
-                    Answer::Reject => false,
-                }
-            }
-            Dialog::Cad(choice) => {
-                const WIDTH: f32 = 349.0;
-                let answer = open_dialog(ctx, "Export CAD", WIDTH, DIALOG_MARGIN, |ui| {
-                    form_row(ui, &p, "Format", true, "", |ui| {
-                        let labels: Vec<&str> = CAD_FORMATS.iter().map(|(l, _)| *l).collect();
-                        widgets::named_combo(ui, &p, "cad_format", "Format", &mut choice.format, &labels, 0.0, "");
-                    });
-                    form_row(ui, &p, "Units", true, "", |ui| {
-                        let items: Vec<(&'static str, &str, &str)> = CAD_UNITS.iter().map(|u| (*u, *u, "")).collect();
-                        widgets::segmented(ui, &p, &mut choice.units, &items, form(WIDTH));
-                    });
-                    form_row(ui, &p, "Scale", true, "", |ui| {
-                        let f = Field::new(80.0, "Coordinates are multiplied by this factor, for example the chord length.");
-                        widgets::scientific_field(ui, &p, "cad_scale", &mut choice.scale, (1e-6, f64::INFINITY), 1.0, f);
-                    });
-                    widgets::check_row(ui, &p, "Sections", true, |ui| {
-                        widgets::checkbox(ui, &p, &mut choice.merge, "Merge sections into one curve").on_hover_text(
-                            "Write the whole chain as a single B-spline (junctions become knots).\nOtherwise every section is its own curve.",
-                        );
-                    });
-                    widgets::check_row(ui, &p, "Trailing edge", true, |ui| {
-                        widgets::checkbox(ui, &p, &mut choice.close_te, "Close a blunt trailing edge with a line");
-                    });
-                    let (a, r, _) = buttons(ui, &p, Some(("Export...", true)), "Cancel", None);
-                    answer_of(a, r)
-                });
-                match answer {
-                    Answer::Accept => {
-                        let c = choice.clone();
-                        self.export_cad(c);
-                        false
-                    }
-                    Answer::Reject => {
-                        self.set_status("Export cancelled");
-                        false
-                    }
-                    Answer::Open => true,
-                }
-            }
-            Dialog::Batch => {
-                let (mut source, mut target) = (self.batch_source.clone(), self.batch_target.clone());
-                let answer = open_dialog(ctx, "Batch convert", size::DIALOG_MIN_WIDTH, DIALOG_MARGIN, |ui| {
-                    muted(ui, &p, "Fit every .dat file in the source folder with the current settings,\nsave each as .spline.dat in the target folder and keep the fits in the project.");
-                    for (label, folder) in [("Source", &mut source), ("Target", &mut target)] {
-                        form_row(ui, &p, label, true, "", |ui| {
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                if dialog_button(ui, &p, "Choose...", false, true) {
-                                    if let Some(dir) = crate::parent::pick_folder(parent, label) {
-                                        *folder = dir.to_string_lossy().into_owned();
-                                    }
-                                }
-                                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                                    // A folder the browser picked shows by its name.
-                                    let text = if folder.is_empty() { "Not chosen" } else { crate::store::shown_path(folder) };
-                                    ui.add(egui::Label::new(RichText::new(text).color(p.pencil)).truncate());
-                                });
-                            });
-                        });
-                    }
-                    let (a, r, _) = buttons(ui, &p, Some(("Convert", true)), "Close", None);
-                    answer_of(a, r)
-                });
-                self.batch_source = source;
-                self.batch_target = target;
-                match answer {
-                    Answer::Accept => {
-                        self.start_batch();
-                        false
-                    }
-                    Answer::Reject => false,
-                    Answer::Open => true,
-                }
-            }
-            Dialog::Theme { pending, slider } => {
-                let mut mode = self.theme_mode;
-                const WIDTH: f32 = 418.0;
-                let answer = open_dialog(ctx, "Theme", WIDTH, DIALOG_MARGIN, |ui| {
-                    form_row(ui, &p, "Mode", true, "", |ui| {
-                        let items: Vec<(ThemeMode, &str, &str)> = ThemeMode::ALL
-                            .iter()
-                            .map(|m| {
-                                (*m, m.label(), if *m == ThemeMode::System { "Follow the light or dark setting of the system" } else { "" })
-                            })
-                            .collect();
-                        widgets::segmented(ui, &p, &mut mode, &items, form(WIDTH));
-                    });
-                    form_row(ui, &p, "Temperature", true, "", |ui| {
-                        ui.label(RichText::new("Cool").color(p.pencil));
-                        let r = widgets::temperature_slider(ui, &p, slider, size::SLIDER_WIDTH)
-                            .on_hover_text("Tint the greys cool (blue) or warm (sand); neutral in the middle");
-                        if r.dragged() && slider.abs() <= 4 {
-                            *slider = 0;
-                        }
-                        if r.changed() {
-                            *pending = Some((*slider, Instant::now()));
-                        }
-                        ui.label(RichText::new("Warm").color(p.pencil));
-                    });
-                    let (_, r, z) = buttons(ui, &p, None, "Close", Some(("Neutral", "Untinted greys (the default)")));
-                    if z {
-                        *slider = 0;
-                        *pending = Some((0, Instant::now() - Duration::from_millis(100)));
-                    }
-                    answer_of(false, r)
-                });
-                if mode != self.theme_mode {
-                    self.set_theme(Some(mode), None);
-                }
-                let due = pending.is_some_and(|(_, t)| t.elapsed() >= Duration::from_millis(60));
-                if let (true, Some((v, _))) = (due || matches!(answer, Answer::Reject), *pending) {
-                    if v != self.temperature {
-                        self.set_theme(None, Some(v));
-                    }
-                    *pending = None;
-                } else if pending.is_some() {
-                    ctx.request_repaint_after(Duration::from_millis(60));
-                }
-                !matches!(answer, Answer::Reject)
-            }
-            Dialog::Motion => {
-                let (mut scroll, mut zoom) = (self.scroll_ms as usize, self.zoom_ms as usize);
-                const WIDTH: f32 = 299.0;
-                let answer = open_dialog(ctx, "Scrolling and zooming", WIDTH, DIALOG_MARGIN, |ui| {
-                    form_row(ui, &p, "Scrolling", true, "", |ui| {
-                        let f = Field::new(
-                            form(WIDTH),
-                            "How long a wheel step glides in lists, tables, panels and documents; off jumps at once",
-                        );
-                        widgets::int_field(ui, &p, "scroll_ms", &mut scroll, (0, 1000), f, MILLISECONDS);
-                    });
-                    form_row(ui, &p, "Zooming", true, "", |ui| {
-                        let f = Field::new(form(WIDTH), "How long a wheel step glides when zooming a plot; off jumps at once");
-                        widgets::int_field(ui, &p, "zoom_ms", &mut zoom, (0, 1000), f, MILLISECONDS);
-                    });
-                    let (_, r, z) = buttons(ui, &p, None, "Close", Some(("Default", "350 milliseconds scrolling, 650 zooming")));
-                    if z {
-                        scroll = DEFAULT_SCROLL_MS as usize;
-                        zoom = DEFAULT_ZOOM_MS as usize;
-                    }
-                    answer_of(false, r)
-                });
-                if (scroll as u64, zoom as u64) != (self.scroll_ms, self.zoom_ms) {
-                    self.set_motion(scroll as u64, zoom as u64);
-                }
-                !matches!(answer, Answer::Reject)
-            }
+            Dialog::Naca(naca) => self.naca_dialog(ctx, &p, naca),
+            Dialog::Cad(choice) => self.cad_dialog(ctx, &p, choice),
+            Dialog::Batch(batch) => self.batch_dialog(ctx, &p, batch),
             Dialog::Confirm(c) => {
-                const WIDTH: f32 = 380.0;
                 let mut other = false;
-                let answer = open_dialog(ctx, &c.title, WIDTH, DIALOG_MARGIN, |ui| {
-                    ui.add(egui::Label::new(RichText::new(&c.message).color(p.ink)).wrap());
-                    ui.add_space(size::LABEL_GAP - size::CONTROL_GAP);
-                    // At the right, as Windows orders them: the accept button
-                    // first (it takes the focus and answers Enter), the other
-                    // choice, then Cancel.
-                    let (mut a, mut r) = (false, false);
-                    let row = egui::vec2(ui.available_width(), size::CONTROL_HEIGHT);
-                    ui.allocate_ui_with_layout(row, Layout::left_to_right(Align::Center), |ui| {
-                        let width = |t: &str| widgets::push_button_width(ui, t);
-                        let gap = ui.spacing().item_spacing.x;
-                        let right = width(&c.accept) + gap + c.other.as_deref().map_or(0.0, |o| width(o) + gap) + width("Cancel");
-                        ui.add_space((ui.available_width() - right).max(0.0));
-                        a = dialog_button(ui, &p, &c.accept, c.default_accept, true);
-                        if let Some(o) = &c.other {
-                            other = dialog_button(ui, &p, o, false, true);
-                        }
-                        r = dialog_button(ui, &p, "Cancel", !c.default_accept, true);
-                    });
-                    // Cancel as the default: the first button does not keep
-                    // the focus the dialog gave it on opening.
-                    let opened = ui.ctx().data(|d| d.get_temp::<u8>(opened_id(&c.title))).unwrap_or(0);
-                    if !c.default_accept && opened == 3 {
-                        ui.memory_mut(|m| {
-                            if let Some(id) = m.focused() {
-                                m.surrender_focus(id);
-                            }
-                        });
-                        ui.ctx().data_mut(|d| d.insert_temp(opened_id(&c.title), 4u8));
+                let answer = open_dialog(ctx, &p, Spec::modal(&c.title, size::DIALOG_CONFIRM).focus_later(), |ui| {
+                    sentence(ui, &p, &c.message);
+                    group_gap(ui);
+                    let mut row = vec![Button::new(&c.accept).destructive(c.destructive)];
+                    if let Some(o) = &c.other {
+                        row.push(Button::new(o).destructive(c.other_destructive));
                     }
-                    answer_of(a, r)
+                    row.push(Button::new("Cancel"));
+                    let default = if c.default_accept { 0 } else { row.len() - 1 };
+                    match buttons(ui, &p, &row, Some(default), Some(&c.title)) {
+                        Some(0) => Answer::Accept,
+                        Some(k) if k + 1 == row.len() => Answer::Reject,
+                        Some(_) => {
+                            other = true;
+                            Answer::Accept
+                        }
+                        None => Answer::Open,
+                    }
                 });
                 match answer {
-                    Answer::Open if !other => true,
-                    Answer::Accept | Answer::Open => {
+                    Answer::Open => true,
+                    Answer::Accept => {
                         let Dialog::Confirm(c) = dialog else { unreachable!() };
                         match c.otherwise {
                             Some(otherwise) if other => otherwise(self),
@@ -641,15 +989,24 @@ impl App {
                 }
             }
             Dialog::ReadReport(report) => {
-                const WIDTH: f32 = 640.0;
                 let zoom_ms = self.zoom_ms;
-                let answer = open_dialog(ctx, "Mistakes in the airfoil file", WIDTH, DIALOG_MARGIN, |ui| {
+                let mut as_read = false;
+                let answer = open_dialog(ctx, &p, Spec::modal("Mistakes in the airfoil file", size::DIALOG_TABLE), |ui| {
                     let on_check = ui.memory(|m| m.focused()).is_some_and(|f| report.checks.contains(&f));
                     let enter = on_check && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
                     read_report_content(ui, &p, report, zoom_ms);
-                    ui.add_space(size::LABEL_GAP - size::CONTROL_GAP);
-                    let (a, r, _) = buttons(ui, &p, Some(("Load", true)), "Cancel", None);
-                    answer_of(a || enter, r)
+                    group_gap(ui);
+                    let row = [Button::new("Load corrected"), Button::new("Load as read"), Button::new("Cancel")];
+                    match buttons(ui, &p, &row, Some(0), None) {
+                        Some(0) => Answer::Accept,
+                        Some(1) => {
+                            as_read = true;
+                            Answer::Accept
+                        }
+                        Some(_) => Answer::Reject,
+                        None if enter => Answer::Accept,
+                        None => Answer::Open,
+                    }
                 });
                 match answer {
                     Answer::Open => true,
@@ -658,39 +1015,44 @@ impl App {
                         false
                     }
                     Answer::Accept => {
-                        let Dialog::ReadReport(r) = dialog else { unreachable!() };
+                        let Dialog::ReadReport(mut r) = dialog else { unreachable!() };
+                        if as_read {
+                            r.accept.iter_mut().for_each(|a| *a = false);
+                        }
                         let (coords, precision) = r.parsed.with_corrections(&r.accept);
                         self.set_airfoil(coords, &r.filename, &r.name, (r.precision)(precision), &r.path, &r.verb());
                         return;
                     }
                 }
             }
-            Dialog::Licences => {
-                const WIDTH: f32 = 560.0;
-                let answer = open_dialog(ctx, "Licences", WIDTH, DIALOG_MARGIN, |ui| {
-                    let about = "Airfoil Spline Fitter sets its text in the B612 typeface, which it carries. B612 is licensed under the SIL Open Font License, version 1.1, whose text follows.";
-                    ui.add(egui::Label::new(RichText::new(about).size(typeface::READING).color(p.ink)).wrap());
-                    ui.add_space(size::LABEL_GAP - size::CONTROL_GAP);
-                    egui::Frame::new().fill(p.sheet).stroke(egui::Stroke::new(1.0, p.rule)).inner_margin(egui::Margin::same(size::INSET as i8)).show(ui, |ui| {
-                        egui::ScrollArea::vertical().max_height(LICENCE_HEIGHT).auto_shrink([false, true]).show(ui, |ui| {
-                            ui.add(egui::Label::new(RichText::new(FONT_LICENCE).color(p.ink)).wrap().selectable(true));
-                        });
-                    });
-                    ui.add_space(size::LABEL_GAP - size::CONTROL_GAP);
-                    let (_, r, _) = buttons(ui, &p, None, "Close", None);
-                    answer_of(false, r)
+            Dialog::About { licence } => {
+                let answer = open_dialog(ctx, &p, Spec::modal(&format!("About {}", spline_fitter::APP_NAME), size::DIALOG_WIDE).focus_later(), |ui| {
+                    about_content(ui, &p, licence);
+                    group_gap(ui);
+                    let title = format!("About {}", spline_fitter::APP_NAME);
+                    match buttons(ui, &p, &[Button::new("Close")], Some(0), Some(&title)) {
+                        Some(_) => Answer::Reject,
+                        None => Answer::Open,
+                    }
                 });
                 !matches!(answer, Answer::Reject)
             }
             Dialog::PointsPerSide { value } => {
-                const WIDTH: f32 = 370.0;
-                let answer = open_dialog(ctx, "Save fitted airfoil", WIDTH, INPUT_DIALOG_MARGIN, |ui| {
-                    let text = RichText::new("Points per side, spaced closer toward the leading and trailing edge").color(p.ink);
-                    ui.add(egui::Label::new(text).extend());
-                    let f = Field::new(WIDTH - 2.0 * INPUT_DIALOG_MARGIN, "");
-                    widgets::int_field(ui, &p, "points_per_side", value, (3, 100_000), f, IntOptions::default());
-                    let (a, r, _) = buttons(ui, &p, Some(("OK", true)), "Cancel", None);
-                    answer_of(a, r)
+                let name = self.airfoil.as_ref().map(|a| a.display_name()).unwrap_or_default();
+                let answer = open_dialog(ctx, &p, Spec::modal("Save fitted airfoil", size::DIALOG_CONFIRM), |ui| {
+                    sentence(ui, &p, &format!("Save the fitted curve of {name} as coordinates in a .dat file."));
+                    group_gap(ui);
+                    row(ui, &p, "Points per side", "", |ui| {
+                        let f = Field::new(control_width(ui), "Spaced closer toward the leading and trailing edge");
+                        widgets::int_field(ui, &p, "points_per_side", value, (3, 100_000), f, IntOptions::default());
+                    });
+                    note(ui, &p, &points_note(*value), false);
+                    group_gap(ui);
+                    match buttons(ui, &p, &[Button::new("Choose file..."), Button::new("Cancel")], Some(0), None) {
+                        Some(0) => Answer::Accept,
+                        Some(_) => Answer::Reject,
+                        None => Answer::Open,
+                    }
                 });
                 match answer {
                     Answer::Accept => {
@@ -706,16 +1068,19 @@ impl App {
                 }
             }
             Dialog::Opening(opening) => {
-                const WIDTH: f32 = 380.0;
                 // Reads on, then shows how far it is.
                 let more = opening.read(self.file_slice);
-                let answer = open_dialog(ctx, "Open project", WIDTH, DIALOG_MARGIN, |ui| {
-                    let text = RichText::new(format!("Reading {}", opening.name())).color(p.ink);
+                let answer = open_dialog(ctx, &p, Spec::modal("Open project", size::DIALOG_CONFIRM).focus_later(), |ui| {
+                    let text = RichText::new(format!("Reading {}", opening.name())).size(typeface::READING).color(p.ink);
                     ui.add(egui::Label::new(text).truncate());
-                    widgets::progress_bar(ui, &p, opening.progress());
-                    ui.add_space(size::LABEL_GAP - size::CONTROL_GAP);
-                    let (_, r, _) = buttons(ui, &p, None, "Cancel", None);
-                    answer_of(false, r)
+                    ui.add_space(size::LABEL_GAP - ui.spacing().item_spacing.y);
+                    progress_row(ui, &p, opening.progress());
+                    ui.label(RichText::new("Cancel leaves the open project as it was.").color(p.pencil));
+                    group_gap(ui);
+                    match buttons(ui, &p, &[Button::new("Cancel")], Some(0), Some("Open project")) {
+                        Some(_) => Answer::Reject,
+                        None => Answer::Open,
+                    }
                 });
                 match answer {
                     Answer::Reject => {
@@ -734,16 +1099,20 @@ impl App {
                 }
             }
             Dialog::Saving(saving) => {
-                const WIDTH: f32 = 380.0;
                 // Writes on, then shows how far it is.
                 let more = saving.write(self.file_slice);
-                let answer = open_dialog(ctx, "Save project", WIDTH, DIALOG_MARGIN, |ui| {
-                    let text = RichText::new(format!("Writing {}", saving.name())).color(p.ink);
+                let answer = open_dialog(ctx, &p, Spec::modal("Save project", size::DIALOG_CONFIRM).focus_later(), |ui| {
+                    let name = saving.name();
+                    let text = RichText::new(format!("Writing {name}")).size(typeface::READING).color(p.ink);
                     ui.add(egui::Label::new(text).truncate());
-                    widgets::progress_bar(ui, &p, saving.progress());
-                    ui.add_space(size::LABEL_GAP - size::CONTROL_GAP);
-                    let (_, r, _) = buttons(ui, &p, None, "Cancel", None);
-                    answer_of(false, r)
+                    ui.add_space(size::LABEL_GAP - ui.spacing().item_spacing.y);
+                    progress_row(ui, &p, saving.progress());
+                    ui.add(egui::Label::new(RichText::new(format!("Cancel leaves {name} as it was.")).color(p.pencil)).truncate());
+                    group_gap(ui);
+                    match buttons(ui, &p, &[Button::new("Cancel")], Some(0), Some("Save project")) {
+                        Some(_) => Answer::Reject,
+                        None => Answer::Open,
+                    }
                 });
                 match answer {
                     Answer::Reject => {
@@ -762,78 +1131,624 @@ impl App {
                 }
             }
             #[cfg(not(target_arch = "wasm32"))]
-            Dialog::Update(update) => {
-                const WIDTH: f32 = 560.0;
-                const NOTES_HEIGHT: f32 = 320.0;
-                // A download that runs: whether it ended, then how far it is.
-                let ended = update.download.as_mut().and_then(|d| d.poll());
-                let downloading = update.download.is_some() && ended.is_none();
-                let mut stop = false;
-                let answer = open_dialog(ctx, "Update", WIDTH, DIALOG_MARGIN, |ui| {
-                    let line = format!(
-                        "{} {} is available. This is {}.",
-                        spline_fitter::APP_NAME,
-                        update.release.version,
-                        spline_fitter::VERSION
-                    );
-                    ui.add(egui::Label::new(RichText::new(line).color(p.ink)).wrap());
-                    // What changed: the release's notes, as a document.
-                    egui::Frame::new().fill(p.field).stroke(egui::Stroke::new(1.0, p.rule)).inner_margin(egui::Margin::same(size::LABEL_GAP as i8)).show(ui, |ui| {
-                        egui::ScrollArea::vertical().max_height(NOTES_HEIGHT).min_scrolled_height(NOTES_HEIGHT).auto_shrink([false, true]).show(ui, |ui| {
-                            ui.set_width(ui.available_width());
-                            crate::update::notes_ui(ui, &p, &update.release.notes);
-                        });
-                    });
-                    if let Some(failed) = &update.failed {
-                        ui.add(egui::Label::new(RichText::new(failed).color(p.alert)).wrap());
-                    }
-                    match &update.download {
-                        Some(download) if downloading => {
-                            let text = RichText::new(format!("Downloading {}", download.name())).color(p.ink);
-                            ui.add(egui::Label::new(text).truncate());
-                            widgets::progress_bar(ui, &p, download.progress());
-                            ui.add_space(size::LABEL_GAP - size::CONTROL_GAP);
-                            let (_, r, _) = buttons(ui, &p, None, "Cancel", None);
-                            stop = r;
-                            Answer::Open
-                        }
-                        _ => {
-                            ui.add_space(size::LABEL_GAP - size::CONTROL_GAP);
-                            let label = update.release.file.as_ref().map_or("Open the release page", |file| file.kind.button());
-                            let (a, r, _) = buttons(ui, &p, Some((label, true)), "Later", None);
-                            answer_of(a, r)
-                        }
-                    }
-                });
-                match (answer, ended) {
-                    // Closed: a download that runs is given up with it.
-                    (Answer::Reject, _) => false,
-                    (_, Some(Ok(path))) => {
-                        let Dialog::Update(update) = dialog else { unreachable!() };
-                        self.finish_update(ctx, &update.release, &path);
-                        return;
-                    }
-                    (_, Some(Err(e))) => {
-                        update.download = None;
-                        update.failed = Some(format!("The download failed: {e}."));
-                        true
-                    }
-                    (Answer::Accept, _) => self.start_update(update),
-                    _ => {
-                        if stop {
-                            // Cancel stops the download; the window stays.
-                            update.download = None;
-                        } else if downloading {
-                            ctx.request_repaint_after(Duration::from_millis(100));
-                        }
-                        true
-                    }
-                }
-            }
+            Dialog::Update(update) => self.update_dialog(ctx, &p, update),
         };
         if keep && self.dialog.is_none() {
             self.dialog = Some(dialog);
         }
+    }
+
+    /// New NACA airfoil (Logbook section 7.7): the digits decoded as they
+    /// are typed, the profile they make, Create when there are four.
+    fn naca_dialog(&mut self, ctx: &egui::Context, p: &Palette, naca: &mut Naca) -> bool {
+        let valid = naca.code.len() == 4 && naca.code.chars().all(|c| c.is_ascii_digit());
+        let create = if valid { format!("Create NACA {}", naca.code) } else { "Create NACA airfoil".to_string() };
+        let answer = open_dialog(ctx, p, Spec::modal("New NACA airfoil", size::DIALOG_NARROW), |ui| {
+            sentence(ui, p, &decode(&naca.code));
+            ui.add_space(size::LABEL_GAP - ui.spacing().item_spacing.y);
+            naca_profile(ui, p, naca, valid);
+            group_gap(ui);
+            row(ui, p, "Digits", "", |ui| {
+                let tip = "Four digits: the camber in percent of the chord, its position in tenths\nof the chord, and the thickness in percent. 2412 has 2% camber at 40%\nof the chord and is 12% thick; 0012 is symmetric.";
+                let width = widgets::spin_width(ui, &["0000"]);
+                widgets::text_field(ui, p, "naca_code", &mut naca.code, width, "", 0).on_hover_text(tip);
+                // Digits only, four at most: a pasted name with its digits keeps them.
+                if naca.code.chars().any(|c| !c.is_ascii_digit()) || naca.code.len() > 4 {
+                    naca.code = naca.code.chars().filter(char::is_ascii_digit).take(4).collect();
+                }
+            });
+            row(ui, p, "Points per side", "", |ui| {
+                let f = Field::new(control_width(ui), "Spaced closer toward the leading and trailing edge");
+                widgets::int_field(ui, p, "naca_points", &mut naca.per_side, (10, NACA_POINTS), f, IntOptions::default());
+            });
+            note(ui, p, &points_note(naca.per_side), false);
+            row(ui, p, "Trailing edge", "", |ui| {
+                let items = [
+                    (true, "Closed", "Modified thickness coefficient: a sharp trailing edge"),
+                    (false, "Open", "Original thickness coefficient: a thin blunt trailing edge"),
+                ];
+                widgets::segmented_by_labels(ui, p, &mut naca.closed, &items);
+            });
+            group_gap(ui);
+            const WHY: &str = "Type four digits, such as 2412 or 0012";
+            if !valid {
+                reason(ui, p, WHY);
+            }
+            let widest = button_width(ui, "Create NACA 0000").max(button_width(ui, "Create NACA airfoil"));
+            match buttons(ui, p, &[Button::new(&create).enabled(valid, WHY).at_least(widest), Button::new("Cancel")], Some(0), None) {
+                Some(0) => Answer::Accept,
+                Some(_) => Answer::Reject,
+                None => Answer::Open,
+            }
+        });
+        match answer {
+            Answer::Accept if valid => {
+                self.store.set_string("naca_code", &naca.code);
+                self.store.set_int("naca_points", naca.per_side as i64);
+                self.store.set_bool("naca_closed_te", naca.closed);
+                let (code, n, c) = (naca.code.clone(), naca.per_side, naca.closed);
+                self.new_naca_airfoil(&code, n, c);
+                false
+            }
+            Answer::Open | Answer::Accept => true,
+            Answer::Reject => false,
+        }
+    }
+
+    /// Export CAD (Logbook section 7.7): the format as a segmented choice,
+    /// what the scale makes of the chord.
+    fn cad_dialog(&mut self, ctx: &egui::Context, p: &Palette, choice: &mut CadChoice) -> bool {
+        let name = self.airfoil.as_ref().map(|a| a.display_name()).unwrap_or_default();
+        let chord = self.airfoil.as_ref().and_then(|a| crate::profiles::chord_length(&a.coordinates));
+        let what = match self.projects.shown_run {
+            Some(run) => format!("Export the fitted curve of {name}, run {run}, as exact B-splines."),
+            None => format!("Export the fitted curve of {name} as exact B-splines."),
+        };
+        let answer = open_dialog(ctx, p, Spec::modal("Export CAD", size::DIALOG_FORM), |ui| {
+            sentence(ui, p, &what);
+            group_gap(ui);
+            row(ui, p, "Format", "", |ui| {
+                let items: Vec<(usize, &str, &str)> = CAD_FORMATS.iter().enumerate().map(|(k, f)| (k, f.0, f.1)).collect();
+                widgets::segmented_by_labels(ui, p, &mut choice.format, &items);
+            });
+            let (_, filter, suffix) = CAD_FORMATS[choice.format];
+            let full = filter.split(" (").next().unwrap_or(filter);
+            note(ui, p, &format!("{full}, written as {suffix}"), false);
+            row(ui, p, "Units", "", |ui| {
+                let items: Vec<(&'static str, &str, &str)> = CAD_UNITS.iter().map(|u| (*u, *u, "")).collect();
+                widgets::segmented_by_labels(ui, p, &mut choice.units, &items);
+            });
+            row(ui, p, "Scale", "", |ui| {
+                let f = Field::new(control_width(ui), "Coordinates are multiplied by this factor, for example the chord length.");
+                widgets::scientific_field(ui, p, "cad_scale", &mut choice.scale, (1e-6, f64::INFINITY), 1.0, f);
+            });
+            if let Some(chord) = chord {
+                note(ui, p, &format!("The chord becomes {} {}", number(chord * choice.scale, ".4g"), choice.units), false);
+            }
+            widgets::labelled_row(ui, p, "Sections", size::DIALOG_LABEL, true, "", |ui| {
+                widgets::checkbox(ui, p, &mut choice.merge, "Merge sections into one curve").on_hover_text(
+                    "Write the whole chain as a single B-spline (junctions become knots).\nOtherwise every section is its own curve.",
+                );
+            });
+            widgets::labelled_row(ui, p, "Trailing edge", size::DIALOG_LABEL, true, "", |ui| {
+                widgets::checkbox(ui, p, &mut choice.close_te, "Close a blunt trailing edge with a line");
+            });
+            group_gap(ui);
+            match buttons(ui, p, &[Button::new("Export..."), Button::new("Cancel")], Some(0), None) {
+                Some(0) => Answer::Accept,
+                Some(_) => Answer::Reject,
+                None => Answer::Open,
+            }
+        });
+        match answer {
+            Answer::Accept => {
+                let c = choice.clone();
+                self.export_cad(c);
+                false
+            }
+            Answer::Reject => {
+                self.set_status("Export cancelled");
+                false
+            }
+            Answer::Open => true,
+        }
+    }
+
+    /// Batch convert (Logbook section 7.7): the folders, "Not chosen" until
+    /// they are, what the batch will do by its own naming and skip rules,
+    /// and what stands in its way under the row it concerns.
+    fn batch_dialog(&mut self, ctx: &egui::Context, p: &Palette, batch: &mut BatchDialog) -> bool {
+        let parent = self.parent.as_ref();
+        let (mut source, mut target) = (self.batch_source.clone(), self.batch_target.clone());
+        let folders = (source.clone(), target.clone());
+        let chosen = !source.is_empty() && !target.is_empty();
+        if chosen && batch.listing.as_ref().is_none_or(|l| l.folders != folders) {
+            list_folders(batch, &folders);
+        }
+        // The settings a fit would take, as the name they give a file.
+        let settings = match (self.settings.spline_config(), self.settings.optimization_config()) {
+            (Ok(c), Ok(o)) => Ok(spline_fitter::batch::output_name("x", &c, &o, self.settings.auto_tolerance)),
+            (Err(e), _) | (_, Err(e)) => Err(crate::fitting::settings_words(&e.0)),
+        };
+        let listing = batch.listing.as_ref().filter(|l| l.folders == folders);
+        let summary = match (&settings, listing) {
+            (Ok(key), Some(Listing { sources: Ok(files), existing: Ok(existing), .. })) => {
+                let key = format!("{key}\n{}\n{}", folders.0, folders.1);
+                if batch.summary.as_ref().is_none_or(|(k, _)| *k != key) {
+                    let s = self.batch_summary(files, existing);
+                    batch.summary = Some((key, s));
+                }
+                batch.summary.as_ref().map(|(_, s)| *s)
+            }
+            _ => None,
+        };
+        // What stands in the way, under its row.
+        let source_problem = listing.and_then(|l| match &l.sources {
+            Err(e) => Some(e.clone()),
+            Ok(files) if files.is_empty() => Some("This folder holds no .dat files. Choose another folder.".to_string()),
+            Ok(_) => None,
+        });
+        // The browser reads both folders at once: one failure is said once.
+        let target_problem = listing.and_then(|l| match &l.existing {
+            Err(e) if l.sources.as_ref().err() != Some(e) => Some(e.clone()),
+            _ => None,
+        });
+        let fitted = summary.map(|s| s.files - s.skipped);
+        let why_not = if source.is_empty() {
+            Some("Choose a source folder".to_string())
+        } else if target.is_empty() {
+            Some("Choose a target folder".to_string())
+        } else if let Err(e) = &settings {
+            Some(format!("The settings cannot be fitted: {}", crate::messages::lower_first(e)))
+        } else if source_problem.is_some() || target_problem.is_some() {
+            Some("Choose other folders".to_string())
+        } else if summary.is_none() {
+            Some("Reading the folders".to_string())
+        } else if fitted == Some(0) {
+            Some("Every file is in the target already".to_string())
+        } else {
+            None
+        };
+        let convert = match fitted {
+            Some(n) if n > 0 => format!("Convert {}", format_count(n, "file")),
+            _ => "Convert".to_string(),
+        };
+        let answer = open_dialog(ctx, p, Spec::modal("Batch convert", size::DIALOG_BATCH), |ui| {
+            sentence(ui, p, "Fit every .dat file in a folder with the current settings, save each fit as .spline.dat in another folder, and keep the fits in the project.");
+            group_gap(ui);
+            for (label, title, folder, problem) in [("Source folder", "Source", &mut source, &source_problem), ("Target folder", "Target", &mut target, &target_problem)] {
+                row(ui, p, label, "", |ui| {
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if dialog_button(ui, p, &Button::new("Choose..."), false) {
+                            if let Some(dir) = crate::parent::pick_folder(parent, title) {
+                                *folder = dir.to_string_lossy().into_owned();
+                            }
+                        }
+                        ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                            // A folder the browser picked shows by its name.
+                            if folder.is_empty() {
+                                ui.label(RichText::new("Not chosen").color(p.pencil));
+                            } else {
+                                let shown = crate::store::shown_path(folder);
+                                let cut = cut_from_left(ui, shown, ui.available_width());
+                                ui.label(RichText::new(cut).color(p.ink)).on_hover_text(shown);
+                            }
+                        });
+                    });
+                });
+                if let Some(problem) = problem {
+                    note(ui, p, problem, true);
+                }
+            }
+            if let Some(s) = summary.filter(|_| source_problem.is_none() && target_problem.is_none()) {
+                group_gap(ui);
+                let files = format_count(s.files, ".dat file");
+                let text = match s.skipped {
+                    0 => format!("{files}."),
+                    k if k == s.files => format!("All {files} are already in the target with these settings."),
+                    1 => format!("{files}. 1 is already in the target with these settings and is skipped."),
+                    k => format!("{files}. {} are already in the target with these settings and are skipped.", spline_fitter::formatting::format_count_with(k, "", "").trim_end()),
+                };
+                sentence(ui, p, &text);
+            } else if let Err(e) = &settings {
+                group_gap(ui);
+                ui.add(egui::Label::new(RichText::new(e).size(typeface::READING).color(p.alert)).wrap());
+            }
+            group_gap(ui);
+            if let Some(why) = &why_not {
+                reason(ui, p, why);
+            }
+            let row = [Button::new(&convert).enabled(why_not.is_none(), why_not.as_deref().unwrap_or("")), Button::new("Close")];
+            match buttons(ui, p, &row, Some(0), None) {
+                Some(0) => Answer::Accept,
+                Some(_) => Answer::Reject,
+                None => Answer::Open,
+            }
+        });
+        self.batch_source = source;
+        self.batch_target = target;
+        match answer {
+            Answer::Accept => {
+                self.start_batch();
+                false
+            }
+            Answer::Reject => false,
+            Answer::Open => true,
+        }
+    }
+
+    /// How many airfoil files a batch would read and how many it would
+    /// skip, by its own rules: a file is skipped when the target holds the
+    /// file its fit would be written to.
+    fn batch_summary(&self, files: &[String], existing: &HashSet<String>) -> Summary {
+        let (Ok(config), Ok(opt)) = (self.settings.spline_config(), self.settings.optimization_config()) else {
+            return Summary { files: files.len(), skipped: 0 };
+        };
+        let auto = self.settings.auto_tolerance;
+        let skipped = files
+            .iter()
+            .filter(|name| {
+                let stem = std::path::Path::new(name.as_str()).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+                existing.contains(&spline_fitter::batch::output_name(&stem, &config, &opt, auto))
+            })
+            .count();
+        Summary { files: files.len(), skipped }
+    }
+
+    /// Update (Logbook section 7.7, the desktop): what changed, the
+    /// download with its bar, and a failure inside with the fix.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn update_dialog(&mut self, ctx: &egui::Context, p: &Palette, update: &mut crate::update::UpdateDialog) -> bool {
+        use crate::update::Failure;
+        // A download that runs: whether it ended, then how far it is.
+        let ended = update.download.as_mut().and_then(|d| d.poll());
+        let downloading = update.download.is_some() && ended.is_none();
+        let (mut stop, mut page) = (false, false);
+        let answer = open_dialog(ctx, p, Spec::modal("Update", size::DIALOG_DOCUMENT).focus_later(), |ui| {
+            let line = format!("{} {} is available. This is {}.", spline_fitter::APP_NAME, update.release.version, spline_fitter::VERSION);
+            sentence(ui, p, &line);
+            group_gap(ui);
+            // What changed: the release's notes, as a document, as tall as
+            // the window leaves.
+            let below = 2.0 * size::INSET + size::CONTROL_HEIGHT + if update.failed.is_some() || downloading { 3.0 * typeface::READING_LINE } else { 0.0 };
+            let used = ui.min_rect().height();
+            let height = (room(ui) - used - below - 2.0 * size::LABEL_GAP).clamp(size::DIALOG_TEXT_MIN, size::DIALOG_TEXT);
+            egui::Frame::new().fill(p.sheet).stroke(egui::Stroke::new(1.0, p.rule)).inner_margin(egui::Margin::same(size::LABEL_GAP as i8)).show(ui, |ui| {
+                egui::ScrollArea::vertical().max_height(height).min_scrolled_height(height).auto_shrink([false, true]).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    if update.release.notes.trim().is_empty() {
+                        ui.label(RichText::new("This release has no notes.").color(p.pencil));
+                    } else {
+                        crate::update::notes_ui(ui, p, &update.release.notes);
+                    }
+                });
+            });
+            if let Some(failed) = &update.failed {
+                group_gap(ui);
+                ui.horizontal_top(|ui| {
+                    let (lamp, _) = ui.allocate_exact_size(egui::vec2(size::GLYPH, typeface::READING_LINE), egui::Sense::hover());
+                    Glyph::Cross.paint(ui.painter(), lamp.center(), size::LAMP, p.alert);
+                    ui.add(egui::Label::new(RichText::new(failed.text()).size(typeface::READING).color(p.ink)).wrap().selectable(true));
+                });
+            }
+            match &update.download {
+                Some(download) if downloading => {
+                    group_gap(ui);
+                    let text = RichText::new(format!("Downloading {}", download.name())).color(p.ink);
+                    ui.add(egui::Label::new(text).truncate());
+                    progress_row(ui, p, download.progress());
+                    group_gap(ui);
+                    stop = buttons(ui, p, &[Button::new("Cancel")], Some(0), None).is_some();
+                    Answer::Open
+                }
+                _ => {
+                    group_gap(ui);
+                    let label = update.release.file.as_ref().map_or("Open the release page", |file| file.kind.button());
+                    let row: Vec<Button> = match &update.failed {
+                        Some(Failure::Download(_)) => vec![Button::new("Try again"), Button::new("Open the release page"), Button::new("Later")],
+                        Some(Failure::Page(_)) => vec![Button::new("Try again"), Button::new("Later")],
+                        None => vec![Button::new(label), Button::new("Later")],
+                    };
+                    let last = row.len() - 1;
+                    match buttons(ui, p, &row, Some(0), Some("Update")) {
+                        Some(0) => Answer::Accept,
+                        Some(k) if k == last => Answer::Reject,
+                        Some(_) => {
+                            page = true;
+                            Answer::Open
+                        }
+                        None => Answer::Open,
+                    }
+                }
+            }
+        });
+        match (answer, ended) {
+            // Closed: a download that runs is given up with it.
+            (Answer::Reject, _) => false,
+            (_, Some(Ok(path))) => {
+                let release = update.release.clone();
+                self.finish_update(ctx, &release, &path);
+                false
+            }
+            (_, Some(Err(e))) => {
+                update.download = None;
+                update.failed = Some(Failure::Download(format!("The download failed: {e}. Try again, or download it from the release page.")));
+                true
+            }
+            (Answer::Accept, _) => match &update.failed {
+                Some(Failure::Page(_)) => self.open_release_page(update),
+                _ => self.start_update(update),
+            },
+            _ if page => self.open_release_page(update),
+            _ => {
+                if stop {
+                    // Cancel stops the download; the window stays.
+                    update.download = None;
+                } else if downloading {
+                    ctx.request_repaint_after(Duration::from_millis(100));
+                }
+                true
+            }
+        }
+    }
+
+    /// Preferences (Logbook section 7.7): Appearance, Motion and Runs,
+    /// applied as they change; Close is the only button.
+    fn show_preferences(&mut self, ctx: &egui::Context) {
+        let Some(mut prefs) = self.preferences.take() else { return };
+        let p = self.palette.clone();
+        let mut mode = self.theme_mode;
+        let (mut scroll, mut zoom) = (self.scroll_ms as usize, self.zoom_ms as usize);
+        let mut profiles = self.explorer.profiles;
+        let section = prefs.section;
+        let answer = open_dialog(ctx, &p, Spec::modeless("Preferences", size::DIALOG_WIDE).focus_later(), |ui| {
+            let reset = |ui: &mut Ui, head: egui::Rect, name: &str, tip: &str, enabled: bool| {
+                let at = egui::Rect::from_min_size(egui::pos2(head.right() - size::CONTROL_HEIGHT, head.top()), egui::Vec2::splat(size::CONTROL_HEIGHT));
+                let r = on_top(ui, at, name, |ui| widgets::named_icon_button(ui, &p, Glyph::Reset, enabled, name, tip));
+                answers_enter(ui, &r);
+                r.clicked()
+            };
+            let appearance = group_head(ui, &p, "Appearance");
+            if section == Section::Appearance {
+                focus_here(ui, "Preferences");
+            }
+            row(ui, &p, "Mode", "", |ui| {
+                let items: Vec<(ThemeMode, &str, &str)> = ThemeMode::ALL
+                    .iter()
+                    .map(|m| (*m, m.label(), if *m == ThemeMode::System { "Follow the light or dark setting of the system" } else { "" }))
+                    .collect();
+                widgets::segmented_by_labels(ui, &p, &mut mode, &items);
+            });
+            row(ui, &p, "Temperature", "", |ui| {
+                ui.label(RichText::new("Cool").color(p.pencil));
+                let width = (ui.available_width() - 2.0 * ui.spacing().item_spacing.x - crate::fonts::layout_width(ui, "Warm", &egui::FontId::proportional(typeface::BASE))).min(size::SLIDER_WIDTH);
+                let r = widgets::temperature_slider(ui, &p, &mut prefs.slider, width).on_hover_text("Tint the greys cool (blue) or warm (sand); neutral in the middle");
+                if r.dragged() && prefs.slider.abs() <= 4 {
+                    prefs.slider = 0;
+                }
+                if r.changed() {
+                    prefs.pending = Some((prefs.slider, Instant::now()));
+                }
+                ui.label(RichText::new("Warm").color(p.pencil));
+            });
+            let readout = match prefs.slider {
+                0 => "Neutral".to_string(),
+                t if t < 0 => format!("Cool {}", -t),
+                t => format!("Warm {t}"),
+            };
+            note(ui, &p, &readout, false);
+            if reset(ui, appearance, "Neutral", "Untinted greys (the default)", prefs.slider != 0) {
+                prefs.slider = 0;
+                prefs.pending = Some((0, Instant::now() - Duration::from_millis(100)));
+            }
+            group_gap(ui);
+            let motion = group_head(ui, &p, "Motion");
+            if section == Section::Motion {
+                focus_here(ui, "Preferences");
+            }
+            row(ui, &p, "Scrolling", "", |ui| {
+                let f = Field::new(control_width(ui), "How long a wheel step glides in lists, tables, panels and documents; off jumps at once");
+                widgets::int_field(ui, &p, "scroll_ms", &mut scroll, (0, 1000), f, MILLISECONDS);
+            });
+            row(ui, &p, "Zooming", "", |ui| {
+                let f = Field::new(control_width(ui), "How long a wheel step glides when zooming a plot; off jumps at once");
+                widgets::int_field(ui, &p, "zoom_ms", &mut zoom, (0, 1000), f, MILLISECONDS);
+            });
+            let defaults = (DEFAULT_SCROLL_MS as usize, DEFAULT_ZOOM_MS as usize);
+            if reset(ui, motion, "Default", "350 milliseconds scrolling, 650 zooming", (scroll, zoom) != defaults) {
+                (scroll, zoom) = defaults;
+            }
+            group_gap(ui);
+            group_head(ui, &p, "Runs");
+            widgets::labelled_row(ui, &p, "Profiles", size::DIALOG_LABEL, true, "", |ui| {
+                widgets::checkbox(ui, &p, &mut profiles, "Show each airfoil's outline in the log").on_hover_text(crate::profiles::TOOLTIP);
+            });
+            group_gap(ui);
+            match buttons(ui, &p, &[Button::new("Close")], Some(0), None) {
+                Some(_) => Answer::Reject,
+                None => Answer::Open,
+            }
+        });
+        if mode != self.theme_mode {
+            self.set_theme(Some(mode), None);
+        }
+        if (scroll as u64, zoom as u64) != (self.scroll_ms, self.zoom_ms) {
+            self.set_motion(scroll as u64, zoom as u64);
+        }
+        if profiles != self.explorer.profiles {
+            self.set_log_profiles(profiles);
+        }
+        let closing = matches!(answer, Answer::Reject);
+        let due = prefs.pending.is_some_and(|(_, t)| t.elapsed() >= Duration::from_millis(60));
+        if let (true, Some((v, _))) = (due || closing, prefs.pending) {
+            if v != self.temperature {
+                self.set_theme(None, Some(v));
+            }
+            prefs.pending = None;
+        } else if prefs.pending.is_some() {
+            ctx.request_repaint_after(Duration::from_millis(60));
+        }
+        if !closing && self.preferences.is_none() {
+            self.preferences = Some(prefs);
+        }
+    }
+
+    /// Keyboard shortcuts (Logbook section 7.7): every key, grouped by
+    /// where it works, with a field that finds a key or an action. Not
+    /// modal; F1 again closes it.
+    fn show_shortcuts(&mut self, ctx: &egui::Context) {
+        let Some(mut window) = self.shortcuts.take() else { return };
+        let p = self.palette.clone();
+        let mut toggled = false;
+        let answer = open_dialog(ctx, &p, Spec::modeless("Keyboard shortcuts", size::DIALOG_DOCUMENT), |ui| {
+            // F1 in its own window closes it too.
+            toggled = !ctx.embed_viewports() && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::F1));
+            widgets::text_field(ui, &p, "shortcuts_filter", &mut window.filter, ui.available_width(), "Find a key or an action", 0);
+            group_gap(ui);
+            let found = crate::keys::matching(&window.filter);
+            let below = size::INSET + size::CONTROL_HEIGHT;
+            let height = (room(ui) - ui.min_rect().height() - below).clamp(size::DIALOG_TEXT_MIN, size::DIALOG_DOCUMENT);
+            egui::ScrollArea::vertical().max_height(height).auto_shrink([false, true]).show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                if found.is_empty() {
+                    ui.label(RichText::new(format!("No key or action matches \"{}\".", window.filter.trim())).color(p.pencil));
+                }
+                let font = egui::FontId::proportional(typeface::BASE);
+                for (k, (group, keys)) in found.iter().enumerate() {
+                    if k > 0 {
+                        ui.add_space(size::INSET);
+                    }
+                    group_head(ui, &p, group);
+                    for (action, key) in keys {
+                        let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), size::ROW_HEIGHT), egui::Sense::hover());
+                        let middle = rect.center().y;
+                        ui.painter().text(egui::pos2(rect.left(), middle), egui::Align2::LEFT_CENTER, *action, font.clone(), p.ink);
+                        let right = rect.right() - size::SCROLL_BAR - size::CONTROL_GAP;
+                        ui.painter().text(egui::pos2(right, middle), egui::Align2::RIGHT_CENTER, *key, font.clone(), p.pencil);
+                        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("{action}: {key}")));
+                    }
+                }
+            });
+            group_gap(ui);
+            match buttons(ui, &p, &[Button::new("Close")], Some(0), None) {
+                Some(_) => Answer::Reject,
+                None => Answer::Open,
+            }
+        });
+        if !(toggled || matches!(answer, Answer::Reject)) && self.shortcuts.is_none() {
+            self.shortcuts = Some(window);
+        }
+    }
+}
+
+/// The sentence under a folder that could not be read.
+fn unreadable(error: &str) -> String {
+    format!("Cannot read this folder: {}.", crate::messages::lower_first(error).trim_end_matches('.'))
+}
+
+/// Asks for the names in a batch's folders: on the desktop it reads them
+/// at once; the browser answers later (`BatchDialog::listed`).
+fn list_folders(batch: &mut BatchDialog, folders: &(String, String)) {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let source = std::path::Path::new(&folders.0);
+        let target = std::path::Path::new(&folders.1);
+        let gone = |p: &std::path::Path| if p.is_dir() { None } else { Some("This folder no longer exists. Choose it again.".to_string()) };
+        let sources = match gone(source) {
+            Some(e) => Err(e),
+            None => spline_fitter::batch::airfoil_files(source).map_err(|e| unreadable(&e.0)),
+        };
+        let existing = match gone(target) {
+            Some(e) => Err(e),
+            None => std::fs::read_dir(target)
+                .map(|entries| entries.filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().into_owned()).collect())
+                .map_err(|e| unreadable(&e.to_string())),
+        };
+        batch.listing = Some(Listing { folders: folders.clone(), sources, existing });
+        batch.summary = None;
+    }
+    #[cfg(target_arch = "wasm32")]
+    if batch.asked.as_ref() != Some(folders) {
+        batch.asked = Some(folders.clone());
+        crate::web::list_batch(&folders.0, &folders.1);
+    }
+}
+
+/// The decoded airfoil's profile, 280 by 60, drawn as the log draws its
+/// profiles (the outline in a thin ink line, 1.5 times as tall as true),
+/// the chord as a thin chain line in the rule grey. Without four digits
+/// the room stays, empty, so nothing below it moves.
+fn naca_profile(ui: &mut Ui, p: &Palette, naca: &mut Naca, valid: bool) {
+    let [w, h] = size::NACA_PROFILE;
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(w, h), egui::Sense::hover());
+    if !valid {
+        return;
+    }
+    let key = (naca.code.clone(), naca.closed);
+    if naca.outline.as_ref().is_none_or(|(k, _)| *k != key) {
+        // At most 200 points a side, whatever the field says: the drawing
+        // is 280 wide.
+        let points = spline_fitter::bspline_varpro::airfoil::Naca4::new(&naca.code, naca.closed).map(|n| n.points(200)).unwrap_or_default();
+        naca.outline = Some((key, crate::profiles::fitted(&points, egui::vec2(w, h))));
+    }
+    let Some((_, outline)) = &naca.outline else { return };
+    if outline.len() < 2 {
+        return;
+    }
+    let points: Vec<egui::Pos2> = outline.iter().map(|q| rect.min + q.to_vec2()).collect();
+    // The chord: from the leading edge (the leftmost point) to the trailing edge.
+    let leading = points.iter().copied().min_by(|a, b| a.x.total_cmp(&b.x)).unwrap_or(rect.left_center());
+    let trailing = egui::pos2((points[0].x + points[points.len() - 1].x) / 2.0, (points[0].y + points[points.len() - 1].y) / 2.0);
+    let chain = crate::theme::Line::Chain;
+    chain.draw(ui.painter(), &[leading, trailing], egui::Stroke::new(chain.width(), p.rule), 0.0);
+    ui.painter().add(egui::Shape::line(points, egui::Stroke::new(crate::theme::Line::Thin.width(), p.ink)));
+}
+
+/// About Airfoil Spline Fitter: the name, the version, the one line, the
+/// licence, the source, and the embedded fonts with their licence; a copy
+/// icon at the top right copies the version.
+fn about_content(ui: &mut Ui, p: &Palette, licence: &mut bool) {
+    let top = ui.cursor().min;
+    // Inside the main window the title, "About Airfoil Spline Fitter", is
+    // the first line and names it; in a window of its own the name is.
+    if !ui.ctx().embed_viewports() {
+        let name = RichText::new(spline_fitter::APP_NAME).font(crate::fonts::bold_id(typeface::TITLE)).color(p.ink);
+        ui.add(egui::Label::new(name));
+    }
+    let version = version_line();
+    ui.label(RichText::new(&version).color(p.pencil));
+    let copy = egui::Rect::from_min_size(egui::pos2(top.x + ui.available_width() - size::CONTROL_HEIGHT, top.y), egui::Vec2::splat(size::CONTROL_HEIGHT));
+    let copied = on_top(ui, copy, "copy_version", |ui| widgets::copy_button(ui, p, true, &format!("Copy the version: {} {}", spline_fitter::APP_NAME, version.to_lowercase())));
+    answers_enter(ui, &copied);
+    if copied.clicked() {
+        let text = format!("{} {}", spline_fitter::APP_NAME, version.trim_start_matches("Version "));
+        if crate::parent::copy_text(ui.ctx(), text).is_ok() {
+            widgets::mark_copied(ui.ctx(), &copied);
+        }
+    }
+    group_gap(ui);
+    sentence(ui, p, ABOUT_LINE);
+    group_gap(ui);
+    row(ui, p, "Licence", "", |ui| ui.label(RichText::new(env!("CARGO_PKG_LICENSE")).color(p.ink)));
+    row(ui, p, "Source", "", |ui| {
+        if link(ui, p, SOURCE.trim_start_matches("https://"), SOURCE) {
+            let _ = open_address(ui.ctx(), SOURCE);
+        }
+    });
+    row(ui, p, "Fonts", "", |ui| ui.label(RichText::new("B612, under the SIL Open Font License 1.1").color(p.ink)));
+    ui.horizontal(|ui| {
+        ui.add_space(size::DIALOG_LABEL + size::LABEL_GAP);
+        if disclosure(ui, p, if *licence { "Hide the licence" } else { "Show the licence" }, *licence) {
+            *licence = !*licence;
+        }
+    });
+    if *licence {
+        let height = (room(ui) - ui.min_rect().height() - 2.0 * size::INSET - size::CONTROL_HEIGHT).clamp(size::DIALOG_TEXT_MIN, size::DIALOG_TEXT);
+        egui::Frame::new().fill(p.sheet).stroke(egui::Stroke::new(1.0, p.rule)).inner_margin(egui::Margin::same(size::LABEL_GAP as i8)).show(ui, |ui| {
+            egui::ScrollArea::vertical().max_height(height).auto_shrink([false, true]).show(ui, |ui| {
+                ui.add(egui::Label::new(RichText::new(FONT_LICENCE).color(p.ink)).wrap().selectable(true));
+            });
+        });
     }
 }
 
@@ -842,88 +1757,116 @@ impl App {
 /// remove. Clicking a row zooms the preview to it; clicking it again shows
 /// the whole airfoil.
 fn read_report_content(ui: &mut Ui, p: &Palette, report: &mut ReadReport, motion_ms: u64) {
-    const ROW: f32 = 24.0;
+    const ROW: f32 = size::ROW_HEIGHT;
+    const HEAD: f32 = size::CONTROL_HEIGHT;
     const MAX_ROWS: usize = 6;
-    const PREVIEW_HEIGHT: f32 = 280.0;
+    const FEWEST_ROWS: usize = 3;
+    const PREVIEW_MIN: f32 = 104.0;
+    const PREVIEW_MAX: f32 = 280.0;
     let mistakes = report.findings().len();
     let removed: usize = report.findings().iter().zip(&report.accept).filter(|(_, a)| **a).map(|(f, _)| f.removed()).sum();
-    let message = format!(
-        "{} has {} {} that would make the fitted curve loop or turn back. With the checked corrections the airfoil leaves out {} of its {} points.",
-        report.source,
-        mistakes,
-        if mistakes == 1 { "mistake" } else { "mistakes" },
-        removed,
-        report.parsed.read_points.len(),
-    );
-    ui.add(egui::Label::new(RichText::new(message).color(p.ink)).wrap());
-    ui.add_space(size::LABEL_GAP - size::CONTROL_GAP);
+    let all = report.parsed.read_points.len();
+    let message = if removed == 0 {
+        format!(
+            "{} has {} {} that would make the fitted curve loop or turn back. With no correction checked, it is loaded as read.",
+            report.source,
+            mistakes,
+            if mistakes == 1 { "mistake" } else { "mistakes" },
+        )
+    } else {
+        format!(
+            "{} has {} {} that would make the fitted curve loop or turn back. With the checked corrections the airfoil leaves out {} of its {} points.",
+            report.source,
+            mistakes,
+            if mistakes == 1 { "mistake" } else { "mistakes" },
+            removed,
+            all,
+        )
+    };
+    sentence(ui, p, &message);
+    group_gap(ui);
 
-    let body = egui::FontId::proportional(crate::theme::typeface::BASE);
-    let mono = egui::FontId::proportional(crate::theme::typeface::BASE);
-    let header = crate::fonts::bold_id(crate::theme::typeface::BASE);
-    let g = |v: f64| number(v, "g");
+    // The table, its preview and the note under it share what the window
+    // leaves: the table shows 6 rows, fewer (3 at least) where the preview
+    // would otherwise be smaller than its least.
+    let note_height = 2.0 * typeface::MICRO_LINE;
+    let after = size::INSET + note_height + size::CONTROL_GAP + size::INSET + size::CONTROL_HEIGHT;
+    let left = room(ui) - ui.min_rect().height() - HEAD - size::INSET - after;
+    let rows_fit = ((left - PREVIEW_MIN) / ROW).floor().max(0.0) as usize;
+    let rows_shown = mistakes.min(rows_fit.clamp(FEWEST_ROWS, MAX_ROWS));
+
+    let font = egui::FontId::proportional(typeface::BASE);
+    let header = crate::fonts::bold_id(typeface::BASE);
+    // x and y with the decimals the file writes them with.
+    let decimals = report.parsed.read_precision().clamp(0, 12);
+    let coordinate = |v: f64| number(v, &format!(".{decimals}f"));
     let rows: Vec<[String; 4]> = report
         .findings()
         .iter()
-        .map(|f| [f.line.map_or(String::new(), |l| l.to_string()), g(f.point.x), g(f.point.y), f.description()])
+        .map(|f| [f.line.map_or(String::new(), |l| l.to_string()), coordinate(f.point.x), coordinate(f.point.y), f.description()])
         .collect();
     let painter = ui.painter().clone();
     let width = |text: &str, font: &egui::FontId| painter.layout_no_wrap(text.to_string(), font.clone(), p.ink).size().x;
     let heads = ["Line", "x", "y", "Mistake"];
     // The check box, then line, x and y as wide as their widest text; the mistake takes the rest.
-    let check = size::CHECK_BOX + size::INSET;
-    let widths: Vec<f32> = (0..3).map(|c| rows.iter().map(|r| width(&r[c], &mono)).fold(width(heads[c], &header), f32::max) + size::INSET).collect();
+    let check = size::CONTROL_HEIGHT;
+    let widths: Vec<f32> = (0..3).map(|c| rows.iter().map(|r| width(&r[c], &font)).fold(width(heads[c], &header), f32::max) + size::INSET).collect();
     let cells = |ui: &Ui, r: egui::Rect, texts: [&str; 4], head: bool| {
         let mut x = r.left() + check;
         for (c, text) in texts.iter().enumerate() {
-            let (font, color) = match (head, c) {
-                (true, _) => (header.clone(), p.pencil),
-                (false, 3) => (body.clone(), p.ink),
-                _ => (mono.clone(), p.ink),
-            };
+            let (font, color) = if head { (header.clone(), p.pencil) } else { (font.clone(), p.ink) };
             // Numbers right-aligned in their column, the words left.
             if c < 3 {
-                let right = x + widths[c] - size::INSET;
+                let right = x + widths[c] - size::CELL_PADDING;
                 ui.painter().text(egui::pos2(right, r.center().y), egui::Align2::RIGHT_CENTER, *text, font, color);
                 x += widths[c];
             } else {
-                ui.painter().text(egui::pos2(x, r.center().y), egui::Align2::LEFT_CENTER, *text, font, color);
+                let at = egui::pos2(x + size::CELL_PADDING, r.center().y);
+                let room = (r.right() - at.x - size::CELL_PADDING).max(0.0);
+                let mut job = egui::text::LayoutJob::simple_singleline(text.to_string(), font, color);
+                job.wrap = egui::text::TextWrapping::truncate_at_width(room);
+                let galley = ui.painter().layout_job(job);
+                ui.painter().galley(egui::pos2(at.x, at.y - galley.size().y / 2.0), galley, color);
             }
         }
     };
-    let check_rect = |r: egui::Rect| egui::Rect::from_min_size(egui::pos2(r.left() + 3.0, r.center().y - size::CHECK_BOX / 2.0), egui::Vec2::splat(size::CHECK_BOX));
+    let check_rect = |r: egui::Rect| egui::Rect::from_min_size(egui::pos2(r.left() + (check - size::CHECK_BOX) / 2.0, r.center().y - size::CHECK_BOX / 2.0), egui::Vec2::splat(size::CHECK_BOX));
     ui.spacing_mut().item_spacing.y = 0.0;
 
-    // The header: a check box for all of them.
-    let (head, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), ROW), egui::Sense::hover());
-    let mut all = report.accept.iter().all(|a| *a);
-    let partly = !all && report.accept.iter().any(|a| *a);
+    // The head, on the frame: a check box for all of them.
+    let (head, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), HEAD), egui::Sense::hover());
+    ui.painter().rect_filled(head, 0.0, p.frame);
+    let mut every = report.accept.iter().all(|a| *a);
+    let partly = !every && report.accept.iter().any(|a| *a);
     report.checks.clear();
-    let all_box = ui.put(check_rect(head), |ui: &mut Ui| widgets::tristate_checkbox(ui, p, &mut all, partly, ""));
+    let all_box = on_top(ui, check_rect(head), "check_all", |ui| widgets::tristate_checkbox(ui, p, &mut every, partly, ""));
     report.checks.push(all_box.id);
     let toggled = all_box.on_hover_text("Make all corrections or none").changed();
     if toggled {
-        report.accept.iter_mut().for_each(|a| *a = all);
+        report.accept.iter_mut().for_each(|a| *a = every);
     }
     cells(ui, head, heads, true);
-    ui.painter().hline(head.left()..=head.right(), head.bottom() - 2.0, egui::Stroke::new(1.0, p.rule));
 
     let mut clicked = None;
-    egui::ScrollArea::vertical().id_salt("read_report").max_height(ROW * MAX_ROWS as f32).auto_shrink([false, true]).show(ui, |ui| {
+    egui::ScrollArea::vertical().id_salt("read_report").max_height(ROW * rows_shown as f32).auto_shrink([false, true]).show_rows(ui, ROW, rows.len(), |ui, range| {
         ui.spacing_mut().item_spacing.y = 0.0;
-        for (i, r) in rows.iter().enumerate() {
+        for i in range {
+            let r = &rows[i];
             let (rect, row) = ui.allocate_exact_size(egui::vec2(ui.available_width(), ROW), egui::Sense::click());
+            // Banded in threes; the row shown in the preview selected.
             let fill = if report.selected == Some(i) {
                 Some(p.selected)
             } else if row.hovered() {
-                Some(p.raised)
+                Some(p.hover)
+            } else if (i / 3) % 2 == 1 {
+                Some(p.band)
             } else {
                 None
             };
             if let Some(fill) = fill {
-                ui.painter().rect_filled(rect, egui::CornerRadius::same(size::CONTROL_RADIUS), fill);
+                ui.painter().rect_filled(rect, 0.0, fill);
             }
-            let check = ui.put(check_rect(rect), |ui: &mut Ui| widgets::checkbox(ui, p, &mut report.accept[i], ""));
+            let check = on_top(ui, check_rect(rect), ("check", i), |ui| widgets::checkbox(ui, p, &mut report.accept[i], ""));
             report.checks.push(check.id);
             check.on_hover_text("Make this correction");
             cells(ui, rect, [&r[0], &r[1], &r[2], &r[3]], false);
@@ -940,7 +1883,7 @@ fn read_report_content(ui: &mut Ui, p: &Palette, report: &mut ReadReport, motion
         }
     }
     ui.spacing_mut().item_spacing.y = size::CONTROL_GAP;
-    ui.add_space(size::LABEL_GAP - size::CONTROL_GAP);
+    group_gap(ui);
 
     // The preview, in the file's own coordinates.
     if let Some(i) = clicked {
@@ -968,7 +1911,8 @@ fn read_report_content(ui: &mut Ui, p: &Palette, report: &mut ReadReport, motion
         marker_pad: crate::plots::marker_pad(size::MARKED_RING, 1.5),
         profile: false,
     };
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), PREVIEW_HEIGHT), egui::Sense::hover());
+    let preview = (room(ui) - ui.min_rect().height() - after + size::INSET).clamp(PREVIEW_MIN, PREVIEW_MAX);
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), preview), egui::Sense::hover());
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
     crate::plots::show_plot(&mut child, p, "read_report_preview", &mut report.view, &axes, motion_ms, |c| {
         use crate::plots::Marker;
@@ -980,12 +1924,15 @@ fn read_report_content(ui: &mut Ui, p: &Palette, report: &mut ReadReport, motion
         c.markers(removed.iter().map(xy), Marker::Circle, size::EXTREMUM_DOT + 1.0, egui::Color32::TRANSPARENT, ring(p.alert, 1.5));
         c.markers(selected.iter().map(xy), Marker::Circle, size::MARKED_RING, egui::Color32::TRANSPARENT, ring(p.ink, 1.5));
     });
+    ui.painter().rect_stroke(rect, 0.0, egui::Stroke::new(1.0, p.rule), egui::StrokeKind::Inside);
     muted(
         ui,
         p,
-        "The line joins the points that are loaded. Rings mark the points the checked corrections remove, grey rings\nthe mistakes left in. Click a row to zoom to it; scroll to zoom, drag to pan.",
+        "The line joins the points that are loaded. Rings mark the points the checked corrections remove, grey rings
+the mistakes left in. Click a row to zoom to it; scroll to zoom, drag to pan.",
     );
 }
+
 
 /// The texts of a toggle with settings, and how it shows in the legend
 /// strip: its swatch, and its name where every name fits.
@@ -1291,7 +2238,28 @@ as a cloud or a spike around the fitted line.")
 
 #[cfg(test)]
 mod tests {
-    use super::step_1_2_5;
+    use super::{decode, step_1_2_5};
+
+    /// The NACA dialog's sentence says what `Naca4` makes of the digits,
+    /// for every code: symmetric (or without camber) exactly where the
+    /// sides mirror each other, without thickness exactly where they meet.
+    #[test]
+    fn the_naca_digits_are_decoded_as_made() {
+        use spline_fitter::bspline_varpro::airfoil::Naca4;
+        for k in 0..10_000 {
+            let code = format!("{k:04}");
+            let said = decode(&code);
+            assert!(said.starts_with(&format!("NACA {code}: ")), "{said}");
+            let points = Naca4::new(&code, true).unwrap().points(21);
+            let n = points.len();
+            let mirrored = (0..n).all(|i| (points[i].y + points[n - 1 - i].y).abs() < 1e-12);
+            let flat = (0..n).all(|i| (points[i].y - points[n - 1 - i].y).abs() < 1e-12);
+            assert_eq!(mirrored, said.contains("symmetric") || said.contains("no camber"), "{said}");
+            assert_eq!(flat, said.contains("no thickness"), "{said}");
+        }
+        assert_eq!(decode("2412"), "NACA 2412: 2% camber at 40% chord, 12% thick.");
+        assert_eq!(decode("241"), "Type four digits: the camber, its position and the thickness.");
+    }
 
     /// The wheel walks the deviation scale along 1, 2, 5, 10, ...; from
     /// between two rungs it lands on the nearer one in that direction.
