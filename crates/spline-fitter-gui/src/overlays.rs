@@ -239,6 +239,18 @@ pub fn comb_reference(curves: &[BSpline], quantity: usize) -> (f64, f64) {
     (chord, sizes.get(sizes.len() / 2).copied().unwrap_or(0.0))
 }
 
+/// The sign a value of the comb's `quantity` on `curves` is shown with,
+/// by the comb and by the trace alike: for dκ/ds and d³κ/ds³ the
+/// orientation of the chain (+1 counterclockwise, -1 clockwise), so they
+/// do not change sign when the points are listed from the other end; +1
+/// for κ and d²κ/ds² (see [`comb_teeth`]).
+pub fn comb_side(curves: &[BSpline], quantity: usize) -> f64 {
+    match quantity % 2 {
+        1 => orientation(&chain_samples(curves)),
+        _ => 1.0,
+    }
+}
+
 /// The curvature comb's teeth: per section, `density` teeth along the
 /// right normal, spaced as [`comb_parameters`] spaces them, with the
 /// quantity of the airfoil scaled to a unit chord (the comb looks the same
@@ -255,14 +267,11 @@ pub fn comb_reference(curves: &[BSpline], quantity: usize) -> (f64, f64) {
 /// counterclockwise (Selig order). A chain that encloses no area (a
 /// straight line, or an S whose two lobes cancel, where dκ/ds is not 0)
 /// takes its orientation from the direction it runs ([`orientation`]).
+/// The trace shows the same values ([`comb_side`]).
 pub fn comb_teeth(curves: &[BSpline], quantity: usize, density: usize) -> CombTeeth {
     let density = density.max(5);
     let (chord, reference) = comb_reference(curves, quantity);
-    let side = match quantity % 2 {
-        1 => orientation(&chain_samples(curves)),
-        _ => 1.0,
-    };
-    let unit = side * unit_chord_factor(chord, quantity);
+    let unit = comb_side(curves, quantity) * unit_chord_factor(chord, quantity);
     let sections = curves
         .iter()
         .map(|curve| {

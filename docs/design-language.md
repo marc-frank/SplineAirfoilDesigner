@@ -210,7 +210,9 @@ narrower than its gutters (a narrow page in the browser) is not drawn.
   title line has no room for it at all does it stand beside the stem at
   the top of the channel.
 - **Curvature**: the comb's quantity, titled as the comb names it
-  ("Curvature (κ)"), "Compressed scale" at the right. With a curve the
+  ("Curvature (κ)"), "Compressed scale" at the right. Its values are the
+  comb's teeth, sign included: dκ/ds and d³κ/ds³ times the chain's
+  orientation (`overlays::comb_side`), as the comb draws them. With a curve the
   title is a dropdown (a chevron after it) of the four quantities:
   choosing one there changes the comb's too, and the comb's popover
   changes the trace's. Before a fit the channel shows the data's own

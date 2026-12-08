@@ -16,7 +16,7 @@ use spline_fitter::formatting::number;
 use spline_fitter::{BSpline, Vec2};
 
 use crate::overlays::{
-    chord_of_curves, comb_reference, comb_values, data_curvature, orientation, polyline_stations, unit_chord_factor, Stations,
+    chord_of_curves, comb_reference, comb_side, comb_values, data_curvature, orientation, polyline_stations, unit_chord_factor, Stations,
 };
 use crate::plots::MainPlot;
 use crate::theme::{size, typeface, Glyph, Line, Palette};
@@ -290,8 +290,9 @@ struct Measured {
     order: Vec<usize>,
     curves: Vec<BSpline>,
     stations: Option<Stations>,
-    /// What a value of the quantity is multiplied by on a unit chord, and
-    /// the compressed law's reference there.
+    /// What a value of the quantity is multiplied by on a unit chord (with
+    /// the comb's sign, [`comb_side`]), and the compressed law's reference
+    /// there.
     unit: f64,
     reference: f64,
     /// The data's own curvature on a unit chord, by point.
@@ -363,17 +364,23 @@ impl Measured {
     /// reference (the comb's, where the comb has measured it), the data's
     /// own curvature and the curvature points.
     fn shape_of(plot: &MainPlot, key: Key, x: Vec<f64>) -> Self {
+        Self::shape_of_curves(plot.curves().to_vec(), plot.data(), plot.comb_reference(), key, x)
+    }
+
+    /// [`Self::shape_of`] of `curves` and `data`, with the comb's chord and
+    /// reference where the comb has measured them. The quantity is the
+    /// comb's, sign included ([`comb_side`]): the trace and the comb show
+    /// the same value at the same place.
+    fn shape_of_curves(curves: Vec<BSpline>, data: &[Vec2], comb: Option<(f64, f64)>, key: Key, x: Vec<f64>) -> Self {
         let (_, quantity, points_on, curvature) = key;
-        let data = plot.data();
-        let curves = plot.curves().to_vec();
         let mut m = Self::empty(key, x);
         let stations = Stations::of_curves(&curves);
-        let (chord, reference) = match plot.comb_reference() {
+        let (chord, reference) = match comb {
             _ if !curvature => (chord_of_curves(&curves), 1.0),
             Some(measured) => measured,
             None => comb_reference(&curves, quantity),
         };
-        m.unit = unit_chord_factor(chord, quantity);
+        m.unit = if curvature { comb_side(&curves, quantity) } else { 1.0 } * unit_chord_factor(chord, quantity);
         m.reference = if reference.is_finite() && reference > 0.0 { reference } else { 1.0 };
         // The axis from the curve, sampled on the stations' grid.
         let samples: Vec<(f64, Vec2)> = stations
@@ -1385,6 +1392,54 @@ mod tests {
         let axis = axis_of(&samples);
         assert!(axis.leading.is_none() && axis.stretches.is_none());
         assert!(!axis.ticks.is_empty());
+    }
+
+    /// The trace shows the comb's quantity: at each tooth its value is the
+    /// tooth's, sign included, whichever end the points are listed from
+    /// (dκ/ds and d³κ/ds³ take the chain's orientation in both).
+    #[test]
+    fn the_trace_shows_the_combs_value_either_way_round() {
+        use crate::overlays::{comb_parameters, comb_teeth};
+        let curve = |points: &[(f64, f64)]| BSpline::uniform(5, points.iter().map(|&(x, y)| Vec2::new(x, y)).collect()).unwrap();
+        // The cambered two-section airfoil of the comb's reversal test.
+        let chain = vec![
+            curve(&[(1.0, 0.0), (0.7, 0.08), (0.4, 0.14), (0.1, 0.12), (0.0, 0.05), (0.0, 0.0)]),
+            curve(&[(0.0, 0.0), (0.0, -0.03), (0.15, -0.05), (0.45, -0.02), (0.75, 0.0), (1.0, 0.0)]),
+        ];
+        let back: Vec<BSpline> = chain
+            .iter()
+            .rev()
+            .map(|c| BSpline {
+                knots: c.knots.iter().rev().map(|t| 1.0 - t).collect(),
+                control_points: c.control_points.iter().rev().copied().collect(),
+                ..c.clone()
+            })
+            .collect();
+        for curves in [chain, back] {
+            for quantity in 0..4 {
+                let teeth = comb_teeth(&curves, quantity, 40);
+                let m = Measured::shape_of_curves(curves.clone(), &[], None, (0, quantity, false, true), vec![]);
+                let stations = m.stations.as_ref().unwrap();
+                let mut compared = 0;
+                for (k, section) in teeth.sections.iter().enumerate() {
+                    for (u, tooth) in comb_parameters(&curves[k], 40).into_iter().zip(section) {
+                        // Away from the ends, where a station may name the
+                        // neighbouring section.
+                        if !(0.05..=0.95).contains(&u) || tooth.value.abs() < 1e-3 * teeth.reference {
+                            continue;
+                        }
+                        let v = m.value_at(stations.station(k, u), quantity).unwrap();
+                        assert!(
+                            (v - tooth.value).abs() <= 1e-3 * tooth.value.abs().max(teeth.reference),
+                            "quantity {quantity}, section {k}, u {u}: trace {v}, comb {}",
+                            tooth.value
+                        );
+                        compared += 1;
+                    }
+                }
+                assert!(compared > 40, "{quantity}: {compared}");
+            }
+        }
     }
 
     #[test]

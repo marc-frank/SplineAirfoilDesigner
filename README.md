@@ -914,7 +914,8 @@ Python results), and differs on purpose where the behaviour was a defect:
   rounding (a straight line, or an S whose two lobes cancel) has no
   turning sense, and rounding gave its area a sign that was often the same
   both ways round; it counts as counterclockwise when it runs from left to
-  right (bottom to top when it runs straight up or down).
+  right (bottom to top when it runs straight up or down). The trace's
+  curvature channel shows the same values, sign included.
 - Every plot autoscales as pyqtgraph's do: it follows its data until you
   zoom or pan; then a button in its lower left corner (the corners of a
   frame, where pyqtgraph shows "A") or a double-click shows all the data
@@ -995,7 +996,8 @@ Python results), and differs on purpose where the behaviour was a defect:
   worst one's tag; the curvature channel the comb's quantity on the
   comb's compressed law, in the sections' colours, with the junctions,
   the curvature points and, before a fit or on request, each data
-  point's own curvature. The side names under it zoom to the upper side,
+  point's own curvature. Its curvature values are the comb's teeth,
+  sign included. The side names under it zoom to the upper side,
   the nose or the lower side; the pointer reads out the point under it
   and rings it on the profile. While a fit runs it shows each step (in
   pencil: alert marks a miss only once the run has ended). The
