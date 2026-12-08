@@ -5,8 +5,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use spline_fitter::bspline_varpro::KnotPlacement;
 use spline_fitter::formatting::{decimal_point, format_duration, number};
-use spline_fitter::models::OptimizerType;
-use spline_fitter::project::Run;
+use spline_fitter::models::{OptimizerType, ToleranceMetric};
+use spline_fitter::project::{Run, Search};
+
+use crate::theme::Glyph;
 
 /// A cell value.
 #[derive(Debug, Clone, PartialEq)]
@@ -296,10 +298,141 @@ Per junction of a run that had one says so",
     },
 ];
 
+pub const RUN_COLUMN: usize = 0;
+pub const AIRFOIL_COLUMN: usize = 1;
+const _: () = assert!(matches!(COLUMNS[RUN_COLUMN].name.as_bytes(), b"Run"));
+const _: () = assert!(matches!(COLUMNS[AIRFOIL_COLUMN].name.as_bytes(), b"Airfoil"));
 pub const RMS_DEVIATION_COLUMN: usize = 19;
 const _: () = assert!(matches!(COLUMNS[RMS_DEVIATION_COLUMN].name.as_bytes(), b"RMS deviation"));
 const _: () = assert!(matches!(COLUMNS[CONTROL_POINTS_COLUMN].name.as_bytes(), b"Control points"));
 pub const CONTROL_POINTS_COLUMN: usize = 10;
+
+/// The order of the columns of a log with no order of its own saved:
+/// results first (Logbook section 7.4), then how the run was made.
+pub const DEFAULT_ORDER: [&str; 25] = [
+    "Run",
+    "Airfoil",
+    "Max deviation",
+    "RMS deviation",
+    "Tolerance",
+    "Control points",
+    "Degree",
+    "Sections",
+    "Continuity",
+    "Converged",
+    "Time",
+    "Optimizer",
+    "Goal",
+    "Target",
+    "Knots",
+    "Knot spacing",
+    "Parameterization",
+    "Type",
+    "Per junction",
+    "G0 at corners",
+    "Smoothing",
+    "Optimize junctions",
+    "Iterations",
+    "Evaluations",
+    "Date",
+];
+
+/// The columns, by index, in [`DEFAULT_ORDER`].
+pub fn default_order() -> Vec<usize> {
+    DEFAULT_ORDER.iter().map(|name| column_named(name).expect("a column of DEFAULT_ORDER")).collect()
+}
+
+/// The index of the column called `name`.
+pub fn column_named(name: &str) -> Option<usize> {
+    COLUMNS.iter().position(|c| c.name == name)
+}
+
+/// The groups of the runs chart's axis lists, each column in one.
+pub const GROUPS: [(&str, &[&str]); 4] = [
+    ("Results", &["Max deviation", "RMS deviation", "Converged", "Iterations", "Evaluations", "Time"]),
+    ("Curve", &["Degree", "Control points", "Sections", "Continuity", "Type", "Per junction", "G0 at corners"]),
+    ("Method", &["Optimizer", "Goal", "Tolerance", "Target", "Knots", "Knot spacing", "Parameterization", "Smoothing", "Optimize junctions"]),
+    ("Identity", &["Run", "Airfoil", "Date"]),
+];
+
+/// The columns that say how a run was made (its airfoil and settings): runs
+/// that differ only in the one plotted along x are a series, as a sweep's.
+pub fn setting_columns() -> Vec<usize> {
+    let names = GROUPS[1].1.iter().chain(GROUPS[2].1).chain(&["Airfoil"]);
+    names.filter_map(|n| column_named(n)).collect()
+}
+
+/// Why a row of the log needs attention: its lamp in the gutter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Attention {
+    /// Its tolerance missed, or a search that did not reach it.
+    Missed,
+    NotConverged,
+    Failed,
+    Cancelled,
+}
+
+impl Attention {
+    pub fn glyph(self) -> Glyph {
+        match self {
+            Attention::Missed => Glyph::LampMissed,
+            Attention::NotConverged => Glyph::LampNotConverged,
+            Attention::Failed => Glyph::Cross,
+            Attention::Cancelled => Glyph::LampCancelled,
+        }
+    }
+
+    /// Drawn in alert (a cancelled run is the user's own doing: pencil).
+    pub fn alert(self) -> bool {
+        self != Attention::Cancelled
+    }
+}
+
+/// Whether a fit keeps within the tolerance `t` of what it limits.
+pub fn tolerance_met(report: &spline_fitter::analysis::Report, t: f64, metric: ToleranceMetric) -> bool {
+    let value = match metric {
+        ToleranceMetric::MaxDeviation => report.max_deviation,
+        ToleranceMetric::RmsDeviation => report.rms_deviation,
+    };
+    value <= t * (1.0 + 1e-9)
+}
+
+/// What a run's lamp says, as the report's verdict judges the run: failed
+/// (no finite deviation), cancelled, its own tolerance missed, or not
+/// converged. A fit of a search is one step of it: its search's row says
+/// whether the search reached the tolerance, so the fit is not judged by it.
+pub fn run_attention(run: &Run) -> Option<Attention> {
+    let r = &run.result;
+    let failed = match &r.report {
+        Some(report) => !report.max_deviation.is_finite(),
+        None => !r.final_error.is_finite(),
+    };
+    if failed {
+        return Some(Attention::Failed);
+    }
+    if r.cancelled {
+        return Some(Attention::Cancelled);
+    }
+    let o = &run.optimization_config;
+    if let (None, Some(t), Some(report)) = (run.search, o.tolerance, &r.report) {
+        if t > 0.0 && !tolerance_met(report, t, o.tolerance_metric) {
+            return Some(Attention::Missed);
+        }
+    }
+    (!r.converged).then_some(Attention::NotConverged)
+}
+
+/// What a search's lamp says: cancelled, or the tolerance not reached.
+pub fn search_attention(search: &Search) -> Option<Attention> {
+    let outcome = &search.outcome;
+    if outcome.cancelled {
+        Some(Attention::Cancelled)
+    } else if !outcome.met {
+        Some(Attention::Missed)
+    } else {
+        None
+    }
+}
 
 /// What the runs plot has along its x axis.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -401,9 +534,9 @@ pub enum Term {
 
 const OPERATORS: [(&str, Op); 6] = [("<=", Op::Le), (">=", Op::Ge), ("!=", Op::Ne), ("<", Op::Lt), (">", Op::Gt), ("=", Op::Eq)];
 
-/// Parses a filter text into terms.
-pub fn parse_filter(text: &str) -> Vec<Term> {
-    // Whitespace after an operator belongs to its operand.
+/// The words of a filter text: whitespace after an operator belongs to
+/// its operand.
+fn words(text: &str) -> Vec<String> {
     let mut joined = String::new();
     let mut rest = text.trim();
     while !rest.is_empty() {
@@ -416,24 +549,55 @@ pub fn parse_filter(text: &str) -> Vec<Term> {
             rest = &rest[c.len_utf8()..];
         }
     }
-    joined
-        .split_whitespace()
-        .map(|word| {
-            for (token, op) in OPERATORS {
-                if let Some(operand) = word.strip_prefix(token).filter(|o| !o.is_empty()) {
-                    let parsed = operand.replace(decimal_point(), ".").parse::<f64>();
-                    if let Ok(value) = parsed {
-                        return Term::Numeric { op, value };
-                    }
-                    if matches!(op, Op::Eq | Op::Ne) {
-                        return Term::Whole { equal: op == Op::Eq, text: operand.to_lowercase() };
-                    }
-                    break;
-                }
+    joined.split_whitespace().map(String::from).collect()
+}
+
+/// The term of one word.
+fn term_of(word: &str) -> Term {
+    for (token, op) in OPERATORS {
+        if let Some(operand) = word.strip_prefix(token).filter(|o| !o.is_empty()) {
+            let parsed = operand.replace(decimal_point(), ".").parse::<f64>();
+            if let Ok(value) = parsed {
+                return Term::Numeric { op, value };
             }
-            Term::Substring(word.to_lowercase())
-        })
-        .collect()
+            if matches!(op, Op::Eq | Op::Ne) {
+                return Term::Whole { equal: op == Op::Eq, text: operand.to_lowercase() };
+            }
+            break;
+        }
+    }
+    Term::Substring(word.to_lowercase())
+}
+
+/// Parses a filter text into terms.
+pub fn parse_filter(text: &str) -> Vec<Term> {
+    words(text).iter().map(|w| term_of(w)).collect()
+}
+
+/// The comparisons of a filter text (its bare comparisons, which compare
+/// the RMS deviation), and the rest of the text.
+pub fn split_comparisons(text: &str) -> (Vec<Term>, String) {
+    let (numeric, rest): (Vec<String>, Vec<String>) = words(text).into_iter().partition(|w| matches!(term_of(w), Term::Numeric { .. }));
+    (numeric.iter().map(|w| term_of(w)).collect(), rest.join(" "))
+}
+
+/// A comparison as the filter's grammar writes it: ">1e-05".
+pub fn comparison_text(term: &Term) -> String {
+    match term {
+        Term::Numeric { op, value } => {
+            let token = OPERATORS.iter().find(|(_, o)| o == op).map_or("", |(t, _)| *t);
+            format!("{token}{}", number(*value, ".3g"))
+        }
+        Term::Whole { equal, text } => format!("{}{text}", if *equal { "=" } else { "!=" }),
+        Term::Substring(text) => text.clone(),
+    }
+}
+
+/// A comparison as its token reads it: "> 1e-05".
+pub fn comparison_words(term: &Term) -> String {
+    let text = comparison_text(term);
+    let at = text.find(|c: char| !"<>=!".contains(c)).unwrap_or(text.len());
+    format!("{} {}", &text[..at], &text[at..])
 }
 
 /// Whether a term matches a cell.
@@ -456,20 +620,31 @@ pub fn term_matches(term: &Term, cell: &Cell, text: &str) -> bool {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Filters {
     pub text: String,
+    /// Bare comparisons taken out of the text into tokens of their own
+    /// ("RMS deviation > 1e-05"): they compare the RMS deviation.
+    pub comparisons: Vec<Term>,
     pub excluded: BTreeMap<usize, BTreeSet<String>>,
+    /// The condition that set a column's filter, while the filter is what
+    /// it set: its token says it ("Max deviation > 2e-06").
+    pub said: BTreeMap<usize, String>,
     pub invert: bool,
 }
 
 impl Filters {
     pub fn is_set(&self) -> bool {
-        !parse_filter(&self.text).is_empty() || !self.excluded.is_empty()
+        !parse_filter(&self.text).is_empty() || !self.excluded.is_empty() || !self.comparisons.is_empty()
+    }
+
+    /// Clears every filter, the inverting too.
+    pub fn clear(&mut self) {
+        *self = Filters::default();
     }
 
     /// Whether a row matches the global terms and every column filter,
     /// leaving out the filter of column `skip`.
     pub fn matches_except(&self, cells: &[(Cell, String)], skip: Option<usize>) -> bool {
         let terms = parse_filter(&self.text);
-        let global = terms.iter().all(|term| match term {
+        let global = terms.iter().chain(&self.comparisons).all(|term| match term {
             Term::Numeric { .. } => term_matches(term, &cells[RMS_DEVIATION_COLUMN].0, &cells[RMS_DEVIATION_COLUMN].1),
             // `!=text`: no cell equals the text, the exact opposite of `=text`.
             Term::Whole { equal: false, .. } => cells.iter().all(|(c, t)| term_matches(term, c, t)),
@@ -569,6 +744,34 @@ mod tests {
         assert_eq!(compare(&search(2), &search(10)), Ordering::Less);
         // Beside a run's number, as text: runs first.
         assert_eq!(compare(&(Cell::Int(12), "12".into()), &search(2)), Ordering::Less);
+    }
+
+    /// The default order holds every column once, results first; the
+    /// chart's groups hold every column once.
+    #[test]
+    fn every_column_has_its_place() {
+        let mut order = default_order();
+        assert_eq!(&DEFAULT_ORDER[..4], ["Run", "Airfoil", "Max deviation", "RMS deviation"]);
+        order.sort();
+        assert_eq!(order, (0..COLUMNS.len()).collect::<Vec<_>>());
+        let mut grouped: Vec<usize> = GROUPS.iter().flat_map(|(_, names)| names.iter().map(|n| column_named(n).unwrap())).collect();
+        grouped.sort();
+        assert_eq!(grouped, (0..COLUMNS.len()).collect::<Vec<_>>());
+    }
+
+    /// A bare comparison leaves the text for a token of its own.
+    #[test]
+    fn comparisons_leave_the_text() {
+        let (terms, rest) = split_comparisons("varpro > 1e-5 =free <=3");
+        assert_eq!(terms, vec![Term::Numeric { op: Op::Gt, value: 1e-5 }, Term::Numeric { op: Op::Le, value: 3.0 }]);
+        assert_eq!(rest, "varpro =free");
+        assert_eq!(comparison_words(&terms[0]), "> 1e-05");
+        assert_eq!(parse_filter(&comparison_text(&terms[1])), vec![terms[1].clone()]);
+        let rows = vec![(Cell::Float(2e-5), "2.000e-05".to_string()); COLUMNS.len()];
+        let mut f = Filters { comparisons: vec![Term::Numeric { op: Op::Lt, value: 1e-5 }], ..Filters::default() };
+        assert!(f.is_set() && !f.shows(&rows));
+        f.invert = true;
+        assert!(f.shows(&rows));
     }
 
     #[test]

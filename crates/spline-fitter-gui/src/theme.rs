@@ -191,8 +191,13 @@ pub struct Palette {
     pub earth_tooth: Color32,
     /// Over the main window while a modal dialog is open.
     pub scrim: Color32,
-    /// The handle of a scroll bar.
+    /// The handle of a scroll bar (and of the log's overview ruler).
     pub scroll_thumb: Color32,
+    /// The runs chart's dots where there are many of them: ink at 60 %.
+    pub dense_dot: Color32,
+    /// The overview ruler's thumb: ink at 16 % (24 % in dark), over its
+    /// ticks.
+    pub ruler_thumb: Color32,
     /// The shadows of menus and popups (level 1) and of dialogs drawn
     /// inside the window (level 2).
     pub popup_shadow: Color32,
@@ -242,6 +247,8 @@ impl Palette {
             earth_tooth: mix(earth, sheet, by_mode(0.35, 0.40)),
             scrim: black(by_mode(0.28, 0.50)),
             scroll_thumb: mix(ink, sheet, by_mode(0.16, 0.24)),
+            dense_dot: mix(ink, sheet, 0.60),
+            ruler_thumb: ink.gamma_multiply(by_mode(0.16, 0.24)),
             popup_shadow: black(by_mode(0.14, 0.45)),
             dialog_shadow: black(by_mode(0.20, 0.55)),
         }
@@ -420,6 +427,48 @@ pub mod size {
     pub const LOG_FIXED: f32 = BAR_HEIGHT + HEAD_HEIGHT + SCROLL_BAR;
     /// Column heads of a table (up to two lines of Base).
     pub const HEAD_HEIGHT: f32 = 34.0;
+    /// The log's gutter before the Run column: the shown run's bar and the
+    /// lamps.
+    pub const GUTTER: f32 = 12.0;
+    /// The shown run's bar at the gutter's left edge, and along the top of
+    /// its column in the pivot.
+    pub const SHOWN_BAR: f32 = 2.0;
+    /// A lamp glyph (in the gutter, a verdict).
+    pub const LAMP: f32 = 10.0;
+    /// The log's vertical scroll bar, which is also its overview ruler.
+    pub const RULER: f32 = 12.0;
+    /// Ticks on the ruler: a row that needs attention, the shown run.
+    pub const RULER_TICK: f32 = 2.0;
+    pub const RULER_SHOWN_TICK: f32 = 3.0;
+    /// How far the runs of an open search stand in.
+    pub const SEARCH_INDENT: f32 = 12.0;
+    /// A search row's disclosure chevron.
+    pub const ROW_CHEVRON: f32 = 12.0;
+    /// The 1-point rule between two column heads is this tall.
+    pub const HEAD_DIVIDER: f32 = 16.0;
+    /// The sorted column's filled triangle.
+    pub const SORT_TRIANGLE: f32 = 7.0;
+    /// The part of a column head a click opens its filter from.
+    pub const FUNNEL_BOX: f32 = 18.0;
+    /// An airfoil's profile in the log: 64 points to the chord, in a box
+    /// 18 tall, drawn this many times as tall as true.
+    pub const PROFILE: [f32; 2] = [64.0, 18.0];
+    pub const PROFILE_STRETCH: f32 = 1.5;
+    /// The pivot's Airfoil row, the profile over the name.
+    pub const PROFILE_ROW: f32 = 40.0;
+    /// Between the runs' columns of the pivot.
+    pub const PIVOT_GAP: f32 = 12.0;
+    /// The column popup.
+    pub const COLUMN_POPUP_WIDTH: f32 = 300.0;
+    /// Values a column popup lists before it scrolls.
+    pub const POPUP_VALUES: usize = 10;
+    /// The runs chart's dots: up to `DENSE_RUNS` runs large with a halo,
+    /// more small; the shown run's ring.
+    pub const RUN_MARK: f32 = 6.0;
+    pub const RUN_MARK_DENSE: f32 = 3.0;
+    pub const RUN_MARK_HALO: f32 = 1.5;
+    pub const DENSE_RUNS: usize = 500;
+    pub const SHOWN_RING: f32 = 11.0;
     /// The share of the body the log starts with, before it is cut to
     /// whole rows.
     pub const LOG_SHARE: f32 = 0.48;
@@ -427,7 +476,6 @@ pub mod size {
     pub const GRAB: f32 = 6.0;
     pub const SLIDER_WIDTH: f32 = 220.0;
     pub const DIALOG_MIN_WIDTH: f32 = 480.0;
-    pub const POPUP_MIN_WIDTH: f32 = 260.0;
 
     /// Marks on plots: data rings, control-point squares, knot marks,
     /// curvature extrema (dots) and inflections (rings), runs in a chart,
@@ -806,8 +854,13 @@ pub enum Glyph {
     /// A sorted column: a filled triangle.
     SortUp,
     SortDown,
-    /// A funnel.
+    /// A funnel: hollow (under the pointer), filled (a filtered column).
     Filter,
+    FilterFilled,
+    /// The funnel with a slash: the filter inverted.
+    InvertFilter,
+    /// The funnel with a small cross at its lower right: clear the filter.
+    ClearFilter,
     /// The sweep toggle: a bar, a double arrow, a bar.
     Sweep,
     /// Checkboxes and menu checkmarks.
@@ -838,6 +891,10 @@ pub enum Glyph {
     LampCancelled,
 }
 
+/// The funnel of the filter glyphs, and its two convex parts.
+const FUNNEL: &[(f32, f32)] = &[(2.0, 3.0), (14.0, 3.0), (9.5, 8.5), (9.5, 13.0), (6.5, 14.5), (6.5, 8.5), (2.0, 3.0)];
+const FUNNEL_PARTS: [&[(f32, f32)]; 2] = [&[(2.0, 3.0), (14.0, 3.0), (9.5, 8.5), (6.5, 8.5)], &[(6.5, 8.5), (9.5, 8.5), (9.5, 13.0), (6.5, 14.5)]];
+
 impl Glyph {
     /// The grid the paths are drawn on.
     fn grid(self) -> f32 {
@@ -859,7 +916,9 @@ impl Glyph {
             Glyph::ChevronLeft => &[&[(10.0, 4.0), (6.0, 8.0), (10.0, 12.0)]],
             Glyph::SortUp => &[&[(4.5, 10.5), (8.0, 4.5), (11.5, 10.5), (4.5, 10.5)]],
             Glyph::SortDown => &[&[(4.5, 5.5), (8.0, 11.5), (11.5, 5.5), (4.5, 5.5)]],
-            Glyph::Filter => &[&[(2.0, 3.0), (14.0, 3.0), (9.5, 8.5), (9.5, 13.0), (6.5, 14.5), (6.5, 8.5), (2.0, 3.0)]],
+            Glyph::Filter | Glyph::FilterFilled => &[FUNNEL],
+            Glyph::InvertFilter => &[FUNNEL, &[(2.0, 14.0), (14.0, 2.0)]],
+            Glyph::ClearFilter => &[FUNNEL, &[(10.0, 10.0), (14.0, 14.0)], &[(14.0, 10.0), (10.0, 14.0)]],
             Glyph::Sweep => &[
                 &[(2.0, 4.0), (2.0, 12.0)],
                 &[(14.0, 4.0), (14.0, 12.0)],
@@ -898,6 +957,13 @@ impl Glyph {
         let stroke = Stroke::new(Line::Medium.width() * scale.max(0.7), color);
         for line in self.strokes() {
             let points: Vec<Pos2> = line.iter().map(|&(x, y)| origin + Vec2::new(x, y) * scale).collect();
+            if self == Glyph::FilterFilled {
+                // Not convex: filled as its cone and its stem.
+                for part in FUNNEL_PARTS {
+                    let points: Vec<Pos2> = part.iter().map(|&(x, y)| origin + Vec2::new(x, y) * scale).collect();
+                    painter.add(Shape::convex_polygon(points, color, Stroke::NONE));
+                }
+            }
             if matches!(self, Glyph::SortUp | Glyph::SortDown | Glyph::LampMissed) {
                 painter.add(Shape::convex_polygon(points, color, Stroke::NONE));
             } else {

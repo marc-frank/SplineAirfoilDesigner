@@ -14,7 +14,7 @@ use spline_fitter::project::Run;
 use crate::app::App;
 use crate::explorer::Row;
 use crate::plots::{shape_plot, View};
-use crate::runs::{XAxis, COLUMNS};
+use crate::runs::tolerance_met;
 use crate::theme::{size, typeface, Glyph, Palette};
 use crate::widgets;
 
@@ -77,15 +77,6 @@ struct Fact {
 
 fn fact(label: impl Into<String>, value: impl Into<String>) -> Fact {
     Fact { label: label.into(), value: value.into(), note: None, alert: false, tip: "", head: false }
-}
-
-/// Whether a fit keeps within the tolerance `t` on what it limits.
-fn tolerance_met(report: &Report, t: f64, metric: ToleranceMetric) -> bool {
-    let value = match metric {
-        ToleranceMetric::MaxDeviation => report.max_deviation,
-        ToleranceMetric::RmsDeviation => report.rms_deviation,
-    };
-    value <= t * (1.0 + 1e-9)
 }
 
 /// Where a place on an airfoil is (a point, or a junction inserted between
@@ -751,33 +742,6 @@ impl App {
         if changed {
             self.loss.log_mode = log;
             self.loss.view.follow = true;
-        }
-    }
-
-    /// The runs chart's choices: the column up y, and along x a column or
-    /// the runs in the order of their y values.
-    pub fn runs_choices(&mut self, ui: &mut Ui) {
-        let p = self.palette.clone();
-        let columns: Vec<&str> = COLUMNS.iter().map(|c| c.name).collect();
-        let along: Vec<&str> = std::iter::once(crate::runs::SORTED).chain(columns.iter().copied()).collect();
-        widgets::toolbar_label(ui, &p, "Y axis");
-        let mut y = self.explorer.y_column;
-        if widgets::named_combo(ui, &p, "cmp_y", "Y axis", &mut y, &columns, 0.0, "The column plotted for each run") {
-            self.explorer.y_column = y;
-            self.explorer.forget_points();
-            self.refresh_comparison();
-        }
-        ui.add_space(size::LABEL_GAP);
-        widgets::toolbar_label(ui, &p, "X axis");
-        let mut x = match self.explorer.x_axis {
-            XAxis::Sorted => 0,
-            XAxis::Column(c) => c + 1,
-        };
-        let tip = "The column the runs are plotted along, or Sorted: the runs one after\nthe other, in the order of their y values.\nOnly the runs that pass the log's filter are shown.";
-        if widgets::named_combo(ui, &p, "cmp_x", "X axis", &mut x, &along, 0.0, tip) {
-            self.explorer.x_axis = x.checked_sub(1).map_or(XAxis::Sorted, XAxis::Column);
-            self.explorer.forget_points();
-            self.refresh_comparison();
         }
     }
 }

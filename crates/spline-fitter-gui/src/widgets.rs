@@ -59,16 +59,6 @@ fn caption_tab_row(ui: &mut Ui, p: &Palette, current: &mut usize, names: &[&str]
     changed
 }
 
-/// A label in a toolbar, before the control it names.
-pub fn toolbar_label(ui: &mut Ui, p: &Palette, text: &str) -> Response {
-    let font = FontId::proportional(typeface::BASE);
-    let width = crate::fonts::layout_width(ui, text, &font);
-    let galley = ui.painter().layout_no_wrap(text.to_string(), font, p.ink);
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, galley.size().y), Sense::hover());
-    ui.painter().galley(rect.min, galley, p.ink);
-    response
-}
-
 /// A determinate progress bar as wide as the room: a raised track filled
 /// in ink from the left as far as `share` (0 to 1) of the work is done.
 pub fn progress_bar(ui: &mut Ui, p: &Palette, share: f32) -> Response {
@@ -250,33 +240,6 @@ fn paint_disabled(ui: &Ui, p: &Palette, rect: egui::Rect, text: &str, radius: Co
 /// A button's width: its text and the padding beside it.
 pub fn push_button_width(ui: &Ui, text: &str) -> f32 {
     crate::fonts::layout_width(ui, text, &FontId::proportional(typeface::BASE)) + 2.0 * size::BUTTON_PADDING
-}
-
-/// A toggle: a button that is on or off. On, it is raised with an ink
-/// label; off, it has no fill and a pencil label.
-pub fn toggle_button(ui: &mut Ui, p: &Palette, text: &str, checked: bool, tooltip: &str) -> Response {
-    let padding = ui.spacing().button_padding.x;
-    ui.spacing_mut().button_padding.x = 0.0;
-    let width = push_button_width(ui, text);
-    let label = RichText::new(text).color(if checked { p.ink } else { p.pencil });
-    let button = Button::new(label).selected(checked).min_size(Vec2::new(width, size::CONTROL_HEIGHT));
-    let response = if ui.is_enabled() {
-        ui.scope(|ui| {
-            ui.visuals_mut().selection.bg_fill = p.raised;
-            ui.add(button)
-        })
-        .inner
-    } else {
-        let response = unpainted(ui, |ui| ui.add(button));
-        unfaded(ui, |ui| paint_disabled_button(ui, p, &response, text, control_radius()));
-        response
-    };
-    ui.spacing_mut().button_padding.x = padding;
-    if tooltip.is_empty() {
-        response
-    } else {
-        response.on_hover_text(tooltip)
-    }
 }
 
 /// A secondary button `width` wide with its text at the left and its key
@@ -1636,6 +1599,257 @@ pub fn named_combo(
             let at = egui::pos2(rect.right() - pad - icon / 2.0, rect.center().y);
             Glyph::ChevronDown.paint(ui.painter(), at, size::GLYPH, p.disabled);
         });
+    }
+    if !tooltip.is_empty() {
+        response.on_hover_text(tooltip);
+    }
+    *selected != before
+}
+
+/// A filter's token: a 26-tall chip, raised, its text in ink and a 16 ×
+/// at its right (Logbook section 8.2). The chip and its × are two parts:
+/// the chip's response, and whether the × was clicked (the caller removes
+/// the filter). Without `removable` it has no ×.
+pub fn token(ui: &mut Ui, p: &Palette, text: &str, removable: bool, tooltip: &str) -> (Response, bool) {
+    let font = FontId::proportional(typeface::BASE);
+    let cross = if removable { size::GLYPH + size::CONTROL_GAP } else { 0.0 };
+    let width = (token_width(ui, text, removable)).ceil();
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, size::CONTROL_HEIGHT), Sense::click());
+    let x_rect = egui::Rect::from_min_max(egui::pos2(rect.right() - cross - size::CONTROL_GAP / 2.0, rect.top()), rect.max);
+    let remove = if removable { Some(ui.interact(x_rect, response.id.with("remove"), Sense::click())) } else { None };
+    let on_cross = remove.as_ref().is_some_and(|r| r.hovered());
+    let fill = if response.is_pointer_button_down_on() || remove.as_ref().is_some_and(|r| r.is_pointer_button_down_on()) {
+        p.rule
+    } else if response.hovered() || on_cross {
+        p.selected
+    } else {
+        p.raised
+    };
+    ui.painter().rect_filled(rect, control_radius(), fill);
+    if response.has_focus() {
+        ui.painter().add(focus_ring(p, rect));
+    }
+    ui.painter().text(egui::pos2(rect.left() + size::LABEL_GAP, rect.center().y), egui::Align2::LEFT_CENTER, text, font, p.ink);
+    let mut removed = false;
+    if let Some(remove) = remove {
+        Glyph::Cross.paint(ui.painter(), egui::pos2(rect.right() - size::CONTROL_GAP - size::GLYPH / 2.0, rect.center().y), size::GLYPH, p.ink);
+        remove.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Remove {text}")));
+        let remove = remove.on_hover_text("Remove this filter");
+        removed = remove.clicked();
+    }
+    // The token is named by its text, for a screen reader.
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, text));
+    let response = if tooltip.is_empty() { response } else { response.on_hover_text(tooltip) };
+    (response, removed)
+}
+
+/// A token's width: its text, 8 before it, and the × with 4 each side.
+pub fn token_width(ui: &Ui, text: &str, removable: bool) -> f32 {
+    let cross = if removable { size::GLYPH + size::CONTROL_GAP } else { 0.0 };
+    size::LABEL_GAP + crate::fonts::layout_width(ui, text, &FontId::proportional(typeface::BASE)) + size::CONTROL_GAP + cross
+}
+
+/// An icon button that is a state (the filter's Invert): raised while on,
+/// named `name` with its state for a screen reader.
+pub fn named_icon_toggle(ui: &mut Ui, p: &Palette, glyph: Glyph, checked: bool, name: &str, tooltip: &str) -> Response {
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(size::CONTROL_HEIGHT), Sense::click());
+    let fill = if response.is_pointer_button_down_on() {
+        Some(p.selected)
+    } else if checked || response.hovered() {
+        Some(p.raised)
+    } else {
+        None
+    };
+    if let Some(fill) = fill {
+        ui.painter().rect_filled(rect, control_radius(), fill);
+    }
+    if response.has_focus() {
+        ui.painter().add(focus_ring(p, rect));
+    }
+    glyph.paint(ui.painter(), rect.center(), size::GLYPH, p.ink);
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, checked, name));
+    response.on_hover_text(tooltip)
+}
+
+/// What a tick of the overview ruler marks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RulerTick {
+    /// A row that needs attention: alert, 2 tall, across the ruler.
+    Attention,
+    /// A selected row: pencil, across the right half.
+    Selected,
+    /// The shown run: ink, 3 tall, across the ruler.
+    Shown,
+}
+
+/// The overview ruler (Logbook section 7.4): the scroll bar of `rows` rows
+/// of `row_height` that is also a map of them, a tick a row that needs
+/// attention, is selected or is shown, the thumb drawn over them. Dragging
+/// the thumb scrolls; a click on a tick brings its row to the middle of
+/// the view, elsewhere on the track it pages. The new offset.
+#[allow(clippy::too_many_arguments)]
+pub fn overview_ruler(
+    ui: &mut Ui,
+    p: &Palette,
+    id: egui::Id,
+    track: egui::Rect,
+    offset: f32,
+    view: f32,
+    rows: usize,
+    row_height: f32,
+    ticks: &[(usize, RulerTick)],
+) -> Option<f32> {
+    let content = rows as f32 * row_height;
+    let range = (content - view).max(0.0);
+    let inner = track.shrink(size::SCROLL_HANDLE_MARGIN);
+    let y_of = |row: usize| inner.top() + (row as f32 + 0.5) / rows.max(1) as f32 * inner.height();
+    let painter = ui.painter().with_clip_rect(track);
+    for &(row, tick) in ticks {
+        let y = y_of(row);
+        let (rect, color) = match tick {
+            RulerTick::Attention => (egui::Rect::from_center_size(egui::pos2(inner.center().x, y), Vec2::new(inner.width(), size::RULER_TICK)), p.alert),
+            RulerTick::Selected => {
+                (egui::Rect::from_min_max(egui::pos2(inner.center().x, y - 0.5), egui::pos2(inner.right(), y + 0.5)), p.pencil)
+            }
+            RulerTick::Shown => (egui::Rect::from_center_size(egui::pos2(inner.center().x, y), Vec2::new(inner.width(), size::RULER_SHOWN_TICK)), p.ink),
+        };
+        painter.rect_filled(rect, 0.0, color);
+    }
+    if range <= 0.0 {
+        return None;
+    }
+    let room = inner.height();
+    let length = (room * view / content).max(size::SCROLL_HANDLE_MIN).min(room);
+    let travel = (room - length).max(1.0);
+    let handle = egui::Rect::from_min_size(egui::pos2(inner.left(), inner.top() + travel * (offset / range).clamp(0.0, 1.0)), Vec2::new(inner.width(), length));
+    let track_response = ui.interact(track, id.with("track"), Sense::click());
+    let response = ui.interact(handle, id.with("handle"), Sense::drag());
+    let color = if response.hovered() || response.dragged() { p.edge } else { p.ruler_thumb };
+    painter.rect_filled(handle, control_radius(), color);
+    if response.dragged() {
+        return Some((offset + response.drag_delta().y * range / travel).clamp(0.0, range));
+    }
+    if track_response.clicked() {
+        let at = track_response.interact_pointer_pos()?.y;
+        // On a tick: its row, in the middle of the view.
+        let near = ticks.iter().map(|(row, _)| (*row, (y_of(*row) - at).abs())).filter(|(_, d)| *d <= 3.0).min_by(|a, b| a.1.total_cmp(&b.1));
+        if let Some((row, _)) = near {
+            return Some((row as f32 * row_height - (view - row_height) / 2.0).clamp(0.0, range));
+        }
+        let page = if at < handle.top() { -view } else { view };
+        return Some((offset + page).clamp(0.0, range));
+    }
+    None
+}
+
+/// A dropdown whose list is searchable and grouped (the runs chart's
+/// axes, Logbook section 8.4): a filter field at the top of the list, the
+/// groups' captions in Base Bold, items 26 tall with a check at the
+/// current one; Enter takes the first item the filter leaves. Named `name`
+/// for assistive tools.
+#[allow(clippy::too_many_arguments)]
+pub fn searchable_combo(
+    ui: &mut Ui,
+    p: &Palette,
+    id_salt: &str,
+    name: &str,
+    selected: &mut usize,
+    items: &[&str],
+    groups: &[(&str, Vec<usize>)],
+    tooltip: &str,
+) -> bool {
+    let before = *selected;
+    let width = combo_width(ui, items);
+    let text = items.get(*selected).copied().unwrap_or("");
+    let spacing = ui.spacing().clone();
+    let visuals = ui.visuals().clone();
+    let pad = size::CELL_PADDING;
+    let font = FontId::proportional(typeface::BASE);
+    let text_width = crate::fonts::layout_width(ui, text, &font);
+    ui.spacing_mut().button_padding.x = pad;
+    ui.spacing_mut().icon_width = size::GLYPH;
+    ui.spacing_mut().icon_spacing = (width - 2.0 * pad - size::GLYPH - text_width).max(0.0);
+    let states = &mut ui.visuals_mut().widgets;
+    for state in [&mut states.inactive, &mut states.hovered, &mut states.open] {
+        state.weak_bg_fill = p.field;
+    }
+    states.inactive.bg_stroke.color = p.rule;
+    let ink = p.ink;
+    let search_id = ui.make_persistent_id((id_salt, "search"));
+    let combo = egui::ComboBox::from_id_salt(id_salt)
+        .width(width)
+        .height(360.0)
+        .selected_text(text)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .icon(move |ui, rect, _visuals, _open| Glyph::ChevronDown.paint(ui.painter(), rect.center(), size::GLYPH, ink));
+    let response = combo
+        .show_ui(ui, |ui| {
+            *ui.spacing_mut() = spacing.clone();
+            *ui.visuals_mut() = visuals.clone();
+            ui.spacing_mut().item_spacing.y = 0.0;
+            let mut search: String = ui.data(|d| d.get_temp(search_id)).unwrap_or_default();
+            let field = text_field(ui, p, &format!("{id_salt}_search"), &mut search, width.max(180.0), "Search columns", 0);
+            let opened = ui.data(|d| d.get_temp::<bool>(search_id.with("opened"))).is_none();
+            if opened {
+                field.request_focus();
+                ui.data_mut(|d| d.insert_temp(search_id.with("opened"), true));
+            }
+            ui.add_space(size::CONTROL_GAP);
+            let words: Vec<String> = search.split_whitespace().map(str::to_lowercase).collect();
+            let matches = |item: &str| words.iter().all(|w| item.to_lowercase().contains(w.as_str()));
+            let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            let mut chosen = None;
+            for (caption, members) in groups {
+                let members: Vec<usize> = members.iter().copied().filter(|&i| matches(items[i])).collect();
+                if members.is_empty() {
+                    continue;
+                }
+                let (row, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), size::CONTROL_HEIGHT), Sense::hover());
+                ui.painter().text(egui::pos2(row.left() + size::CELL_PADDING, row.center().y), egui::Align2::LEFT_CENTER, *caption, crate::fonts::bold_id(typeface::BASE), p.ink);
+                for i in members {
+                    let (row, item) = ui.allocate_exact_size(Vec2::new(ui.available_width(), size::CONTROL_HEIGHT), Sense::click());
+                    if item.hovered() {
+                        ui.painter().rect_filled(row, control_radius(), p.raised);
+                    }
+                    if i == *selected {
+                        Glyph::Check.paint(ui.painter(), egui::pos2(row.left() + size::CELL_PADDING + 7.0, row.center().y), size::CHECK_BOX, p.ink);
+                    }
+                    let at = egui::pos2(row.left() + size::CELL_PADDING + size::GLYPH + size::CONTROL_GAP, row.center().y);
+                    ui.painter().text(at, egui::Align2::LEFT_CENTER, items[i], FontId::proportional(typeface::BASE), p.ink);
+                    item.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, i == *selected, items[i]));
+                    if item.clicked() || (enter && chosen.is_none()) {
+                        chosen = Some(i);
+                    }
+                }
+            }
+            if let Some(i) = chosen {
+                *selected = i;
+                search.clear();
+                ui.close();
+            }
+            ui.data_mut(|d| d.insert_temp(search_id, search));
+        })
+        .response;
+    *ui.spacing_mut() = spacing;
+    *ui.visuals_mut() = visuals;
+    // A list closed is searched afresh when it opens again.
+    if !egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&response)) {
+        ui.data_mut(|d| {
+            d.remove::<bool>(search_id.with("opened"));
+            d.remove::<String>(search_id);
+        });
+    }
+    response.widget_info(|| {
+        let mut info = egui::WidgetInfo::labeled(egui::Role::ComboBox, true, name);
+        info.current_text_value = Some(text.to_string());
+        info
+    });
+    let rect = response.rect;
+    if !(response.hovered() || response.has_focus()) {
+        ui.painter().hline(rect.left() + 1.0..=rect.right() - 1.0, rect.bottom() - 0.5, egui::Stroke::new(1.0, p.edge));
+    }
+    if response.has_focus() {
+        ui.painter().add(focus_ring(p, rect));
     }
     if !tooltip.is_empty() {
         response.on_hover_text(tooltip);

@@ -172,6 +172,9 @@ impl App {
         let mut explorer = ExplorerState::with_column_names(&store.string("explorer/columns", ""));
         explorer.pivot = store.bool("explorer/pivot", false);
         explorer.chart = store.bool("explorer/chart", false);
+        explorer.only_differences = store.bool("explorer/only_differences", false);
+        explorer.profiles = store.bool("explorer/profiles", true);
+        explorer.hide_columns_named(&store.string("explorer/hidden", ""));
         let (explorer_visible, sidebar_visible) = (store.bool("panels/explorer", true), store.bool("panels/sidebar", true));
         let stored_size = |key: &str| Some(store.float(key, -1.0) as f32).filter(|w| *w > 0.0);
         let (report_width, log_height) = (stored_size("panels/report_width"), stored_size("panels/log_height"));
@@ -507,7 +510,8 @@ impl App {
     /// typing: it keeps only its own keys (the arrows, + and -, 0), and a
     /// click that picks a point leaves the window's keys working.
     pub(crate) fn typing(&self, ctx: &egui::Context) -> bool {
-        ctx.memory(|m| m.focused()).is_some_and(|id| Some(id) != self.main_plot.drawn.id && Some(id) != self.trace.drawn.id)
+        let own = |id: egui::Id| Some(id) == self.main_plot.drawn.id || Some(id) == self.trace.drawn.id || id == crate::log::table_focus();
+        ctx.memory(|m| m.focused()).is_some_and(|id| !own(id))
     }
 
     fn shortcuts(&mut self, ctx: &egui::Context) {
@@ -777,6 +781,7 @@ impl App {
                     ("&Sidebar", "Ctrl+B"),
                     ("Tr&ace", ""),
                     ("&Report column", ""),
+                    ("&Profiles in the log", ""),
                     ("&Theme...", ""),
                     ("&Scrolling and zooming...", ""),
                 ];
@@ -795,11 +800,14 @@ impl App {
                 if m.item(ui, &p, entries[4], true, Some(self.report_column)) {
                     self.set_report_column(!self.report_column);
                 }
+                if m.item(ui, &p, entries[5], true, Some(self.explorer.profiles)) {
+                    self.set_log_profiles(!self.explorer.profiles);
+                }
                 menu_separator(ui);
-                if m.item(ui, &p, entries[5], true, None) {
+                if m.item(ui, &p, entries[6], true, None) {
                     self.dialog = Some(Dialog::theme(self));
                 }
-                if m.item(ui, &p, entries[6], true, None) {
+                if m.item(ui, &p, entries[7], true, None) {
                     self.dialog = Some(Dialog::motion(self));
                 }
             }));

@@ -1983,11 +1983,23 @@ pub struct ComparisonPlot {
     pub ticks: Option<Vec<(f64, String)>>,
     /// The same of the y axis (a column of text plotted up it).
     pub y_ticks: Option<Vec<(f64, String)>>,
+    /// One line through every point (a sweep's, or the runs sorted).
     pub connected: bool,
     /// `(x, y)` of the trace.
     pub points: Vec<[f64; 2]>,
-    /// Marked points (the selected runs or the best of a sweep).
+    /// Lines through some of the points, each in x order: the runs that
+    /// differ only in the column along x (a sweep's series), or the fits
+    /// of one tolerance search.
+    pub series: Vec<Vec<usize>>,
+    /// The points of runs that need the user (a tolerance missed, a fit
+    /// that failed), drawn in alert over the others.
+    pub exceptions: Vec<usize>,
+    /// Marked points (the selected runs or the best of a sweep): a ring.
     pub marked: Vec<[f64; 2]>,
+    /// The shown run's point: an ink ring.
+    pub shown: Option<[f64; 2]>,
+    /// Each point's airfoil profile, for its tooltip.
+    pub outlines: Vec<Option<crate::profiles::Outline>>,
     /// The tolerance the plotted runs share, drawn as a dashed line when
     /// the y axis is their deviation.
     pub tolerance: Option<f64>,
@@ -2002,6 +2014,10 @@ impl ComparisonPlot {
     pub fn set(&mut self, points: Vec<[f64; 2]>, connected: bool) {
         self.points = points;
         self.connected = connected;
+        self.series.clear();
+        self.exceptions.clear();
+        self.shown = None;
+        self.outlines.clear();
         let lx = self.log_x;
         let ly = self.log_y;
         // The tolerance line is in view with the points.
@@ -2028,10 +2044,11 @@ impl ComparisonPlot {
             equal_aspect: false,
             // Room for the run marker around every point, so moving the
             // marker never rescales the plot.
-            marker_pad: marker_pad(size::MARKED_RING, 2.0),
+            marker_pad: marker_pad(size::SHOWN_RING, 2.0),
             profile: false,
         };
         let (points, marked, connected, tolerance) = (&self.points, &self.marked, self.connected, self.tolerance);
+        let (series, exceptions, shown) = (&self.series, &self.exceptions, self.shown);
         let mut screen: Vec<(usize, Pos2)> = Vec::new();
         let response = show_plot(ui, p, "comparison_plot", &mut self.view, &axes, motion_ms, |c| {
             screen = points.iter().enumerate().filter_map(|(i, q)| c.screen(*q).filter(|s| c.frame().contains(*s)).map(|s| (i, s))).collect();
@@ -2043,11 +2060,28 @@ impl ComparisonPlot {
                     Line::Phantom.draw(&c.painter, &line, Stroke::new(Line::Phantom.width(), p.pencil), 0.0);
                 }
             }
+            let line = Stroke::new(Line::Medium.width(), p.pencil);
             if connected {
-                c.polyline(points.iter().copied(), Stroke::new(Line::Medium.width(), p.pencil), Line::Medium);
+                c.polyline(points.iter().copied(), line, Line::Medium);
             }
-            c.markers(points.iter().copied(), Marker::Circle, 6.0, p.pencil, Stroke::NONE);
-            c.markers(marked.iter().copied(), Marker::Circle, size::MARKED_RING, p.ink, Stroke::new(Line::Thick.width(), p.sheet));
+            for s in series {
+                c.polyline(s.iter().map(|&i| points[i]), line, Line::Medium);
+            }
+            // Ink dots with a sheet halo; past a few hundred, small grey
+            // ones, so a cloud of runs reads as its density. Exceptions in
+            // alert over them.
+            let alert = exceptions.iter().map(|&i| points[i]);
+            if points.len() > size::DENSE_RUNS {
+                c.markers(points.iter().copied(), Marker::Circle, size::RUN_MARK_DENSE, p.dense_dot, Stroke::NONE);
+                c.markers(alert, Marker::Circle, size::RUN_MARK_DENSE, p.alert, Stroke::NONE);
+            } else {
+                let (side, halo) = (size::RUN_MARK + size::RUN_MARK_HALO, Stroke::new(size::RUN_MARK_HALO, p.sheet));
+                c.markers(points.iter().copied(), Marker::Circle, side, p.ink, halo);
+                c.markers(alert, Marker::Circle, side, p.alert, halo);
+            }
+            let ring = |color| Stroke::new(Line::Medium.width(), color);
+            c.markers(marked.iter().copied(), Marker::Circle, size::MARKED_RING, Color32::TRANSPARENT, ring(p.pencil));
+            c.markers(shown, Marker::Circle, size::SHOWN_RING, Color32::TRANSPARENT, ring(p.ink));
         });
         // The run under the pointer: its tooltip, and a click selects it.
         let near = response.hover_pos().and_then(|at| {
@@ -2059,7 +2093,15 @@ impl ComparisonPlot {
         })?;
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         let clicked = response.clicked();
-        response.on_hover_text_at_pointer(&self.labels[near]);
+        let outline = self.outlines.get(near).cloned().flatten();
+        let label = &self.labels[near];
+        response.on_hover_ui_at_pointer(|ui| {
+            if let Some(outline) = &outline {
+                let (rect, _) = ui.allocate_exact_size(egui::vec2(size::PROFILE[0], size::PROFILE[1]), egui::Sense::hover());
+                crate::profiles::paint(ui.painter(), rect, outline, p.pencil);
+            }
+            ui.label(label);
+        });
         clicked.then_some(near)
     }
 }

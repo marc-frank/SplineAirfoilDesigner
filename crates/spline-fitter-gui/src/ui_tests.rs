@@ -978,7 +978,7 @@ fn plot_headers_do_not_overlap_when_narrow() {
         let in_top = |h: &Harness<'static, App>, name: &str| rects_of(h, name).into_iter().find(|r| top.contains(r.center()));
         assert_eq!(h.query_all_by_label("No project").any(|n| top.contains(n.rect().center())), named, "{width}: the name");
         let views: &[&str] = if segmented { &["Rows", "Pivot", "Chart"] } else { &["Log view"] };
-        let mut parts: Vec<egui::Rect> = ["Invert", "Delete", "Load settings", "Hide the project explorer"]
+        let mut parts: Vec<egui::Rect> = ["Invert", "Delete", "Load settings", "Copy"]
             .iter()
             .chain(views)
             .map(|name| in_top(&h, name).unwrap_or_else(|| panic!("{width}: {name}")))
@@ -1359,14 +1359,16 @@ fn the_report_has_tables_of_the_points() {
     // Copy is a glyph at the top right of the column, in its tab row over
     // the table it copies: not a worded button under it, and the table
     // reaches down to the column's end.
-    let (copy, panel, about) = (h.get_by_label("Copy").rect(), h.state().explorer.points_rect, h.get_by_label(table.about.as_str()).rect());
+    // (The log has a Copy of its own, for its runs.)
+    let copy = h.get_all_by_label("Copy").map(|n| n.rect()).find(|r| column.contains(r.center())).unwrap();
+    let (panel, about) = (h.state().explorer.points_rect, h.get_by_label(table.about.as_str()).rect());
     assert!(copy.bottom() <= column.top() + 30.5 && column.contains(copy.center()), "{copy:?} in the tab row of {column:?}");
     assert!((copy.width() - 26.0).abs() < 0.5 && (copy.height() - 26.0).abs() < 0.5, "{copy:?}");
     assert!(about.bottom() <= panel.top() + 0.5 && (about.left() - panel.left()).abs() < 1.0, "{about:?} over {panel:?}");
     assert!(column.bottom() - panel.bottom() < 16.0 && panel.bottom() < column.bottom(), "{panel:?} down to the column's end {column:?}");
     shot(&mut h, "e_control_points");
     // A click copies the table, and the glyph says so for a moment.
-    h.get_by_label("Copy").click();
+    h.get_all_by_label("Copy").find(|n| column.contains(n.rect().center())).unwrap().click();
     h.step();
     let copied: Vec<String> = h
         .output()
@@ -1380,11 +1382,11 @@ fn the_report_has_tables_of_the_points() {
         .collect();
     assert_eq!(copied, [table.text()]);
     h.step();
-    assert!(h.query_by_label("Copied").is_some() && h.query_by_label("Copy").is_none());
+    assert!(h.query_by_label("Copied").is_some() && !h.query_all_by_label("Copy").any(|n| column.contains(n.rect().center())));
     assert_eq!(h.state().status, "Copied 20 control points");
     shot(&mut h, "e_copied");
     h.run_steps(12);
-    assert!(h.query_by_label("Copy").is_some() && h.query_by_label("Copied").is_none(), "the glyph again");
+    assert!(h.query_all_by_label("Copy").any(|n| column.contains(n.rect().center())) && h.query_by_label("Copied").is_none(), "the glyph again");
     // As text: a table after the other, each under its title.
     let text = table.text();
     assert!(text.starts_with("Section 1\nPoint\tx\ty\n1\t1.000000000000\t0.000000000000\n"), "{}", &text[..70]);
@@ -1559,7 +1561,7 @@ fn values_are_copied_from_the_tables() {
     assert_eq!(one.len(), 1);
     let lines: Vec<&str> = one[0].lines().collect();
     assert_eq!(lines.len(), 2, "the heads and the run");
-    assert!(lines[0].starts_with("Run\tAirfoil\tOptimizer\t") && lines[1].starts_with("1\tnaca2412\tVarPro LM\t"), "{lines:?}");
+    assert!(lines[0].starts_with("Run\tAirfoil\tMax deviation\tRMS deviation\t") && lines[1].starts_with("1\tnaca2412\t"), "{lines:?}");
     assert_eq!(lines[0].split('\t').count(), lines[1].split('\t').count());
     assert_eq!(h.state().status, "Copied 1 run");
     key(&mut h, egui::Key::ArrowDown, egui::Modifiers::SHIFT);
@@ -1908,7 +1910,8 @@ fn dialogs_focus_their_first_control() {
 fn the_column_order_is_kept_by_name() {
     use crate::explorer::ExplorerState;
     let default = ExplorerState::default().column_names();
-    assert!(default.starts_with("Run,Airfoil,Optimizer,Goal,"), "{default}");
+    // Results first (Logbook section 7.4).
+    assert!(default.starts_with("Run,Airfoil,Max deviation,RMS deviation,Tolerance,Control points,"), "{default}");
     assert_eq!(ExplorerState::with_column_names("").column_names(), default);
     // Named columns in their order, unknown and repeated names skipped.
     let state = ExplorerState::with_column_names("Max deviation,Control points,Gone,Max deviation,Run");
@@ -1921,7 +1924,7 @@ fn the_column_order_is_kept_by_name() {
     // the one it usually follows, wherever that was moved to.
     let before = default.replace("Run,Airfoil,", "") + ",Run";
     let names = ExplorerState::with_column_names(&before).column_names();
-    assert!(names.starts_with("Optimizer,Goal,") && names.ends_with(",Date,Run,Airfoil"), "{names}");
+    assert!(names.starts_with("Max deviation,RMS deviation,") && names.ends_with(",Date,Run,Airfoil"), "{names}");
 }
 
 /// The run table pages with its scroll bar, and a click on a point of the
@@ -2950,7 +2953,7 @@ fn the_log_fills_its_band_and_the_report_has_the_info() {
     let log = h.state().regions.log.unwrap();
     // The table from under the top row to the log's end.
     assert_eq!(table(&h).bottom(), log.bottom());
-    assert!((table(&h).top() - log.top() - 31.0).abs() < 0.5, "{:?} in {log:?}", table(&h));
+    assert!((table(&h).top() - log.top() - 30.0).abs() < 0.5, "{:?} in {log:?}", table(&h));
     let load = rects_of(&h, "Load settings").into_iter().find(|r| log.contains(r.center())).unwrap();
     assert!(load.bottom() <= table(&h).top() && load.top() >= log.top() && load.right() > log.right() - 120.0, "{load:?}");
     shot(&mut h, "x_table_rows");
@@ -4826,8 +4829,9 @@ fn the_rule_between_sheet_and_log_is_dragged() {
     let y = h.state().regions.rule.unwrap().center().y;
     double_click_at(&mut h, x, y);
     h.run_steps(3);
-    // Hidden and shown again.
-    h.get_by_label("Hide the project explorer").click();
+    // Hidden (Ctrl+Shift+E; the log has no chevron of its own) and shown
+    // again.
+    h.state_mut().set_explorer_visible(false);
     h.run_steps(2);
     assert!(h.state().regions.log.is_none() && h.state().regions.sheet.height() == h.state().regions.body.height());
     h.get_by_label("Show the project explorer").click();
@@ -6127,5 +6131,154 @@ fn the_trace_at_the_design_sizes() {
         h.run_steps(3);
         tab(&mut h);
         shot(&mut h, &format!("d_{name}_7_failed"));
+    }
+}
+
+/// A small project for the log: two airfoils, fits of a few control-point
+/// counts, a tolerance search, and runs that need the user (a tolerance
+/// missed, a fit cancelled, one that did not converge).
+fn small_project(w: f32, ht: f32) -> Harness<'static, App> {
+    let mut h = harness_of(w, ht);
+    h.state_mut().set_theme(Some(crate::theme::ThemeMode::Light), Some(0));
+    for code in ["0012", "2412"] {
+        h.state_mut().new_naca_airfoil(code, 61, true);
+        h.run_steps(2);
+        for count in [8, 10, 12] {
+            h.state_mut().settings.control_points.value.set(count);
+            h.run_steps(1);
+            h.state_mut().on_fit();
+            finish(&mut h);
+        }
+    }
+    {
+        let app = h.state_mut();
+        app.settings.tolerance_goal = true;
+        app.settings.auto_tolerance = false;
+        app.settings.tolerance = 5e-6;
+        app.settings.control_points.value.set(10);
+    }
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    {
+        let app = h.state_mut();
+        let file = app.projects.file.as_mut().unwrap();
+        let first = (*file.runs[0]).clone();
+        let mut add = |change: &dyn Fn(&mut spline_fitter::project::Run)| {
+            let mut run = first.clone();
+            run.number = file.next_run;
+            file.next_run += 1;
+            change(&mut run);
+            file.runs.push(std::sync::Arc::new(run));
+        };
+        add(&|r| r.optimization_config.tolerance = Some(1e-9));
+        add(&|r| r.result.cancelled = true);
+        add(&|r| r.result.converged = false);
+        app.projects.touch();
+        app.refresh_comparison();
+    }
+    h.run_steps(3);
+    h
+}
+
+/// The log of section 7.4 in its views and states, at the design sizes:
+/// `SPLINE_FITTER_SHOTS=<folder>` saves each.
+#[test]
+fn the_log_in_its_views_and_states() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = small_project(1500.0, 950.0);
+    h.state_mut().select_run(Row::Run(5));
+    h.run_steps(3);
+    for (name, w, ht, dark) in [("1500", 1500.0, 950.0, false), ("1500_dark", 1500.0, 950.0, true), ("1366", 1366.0, 768.0, false), ("911", 911.0, 512.0, false)] {
+        h.set_size(egui::vec2(w, ht));
+        let mode = if dark { crate::theme::ThemeMode::Dark } else { crate::theme::ThemeMode::Light };
+        h.state_mut().set_theme(Some(mode), Some(0));
+        for (view, what) in [(0, "rows"), (1, "pivot"), (2, "chart")] {
+            h.state_mut().set_log_view(view);
+            h.run_steps(4);
+            shot(&mut h, &format!("log_{what}_{name}"));
+        }
+    }
+    h.set_size(egui::vec2(1500.0, 950.0));
+    h.state_mut().set_theme(Some(crate::theme::ThemeMode::Light), Some(0));
+    h.state_mut().set_log_view(0);
+    h.run_steps(3);
+    // The rows: results first, the gutter's lamps, the search closed.
+    let table = h.state_mut().table();
+    assert_eq!(table.order.len(), 6 + 3 + 1, "the runs of their own, the search's one row");
+    let heads: Vec<usize> = h.state().explorer.sections.iter().map(|(c, _)| *c).take(4).collect();
+    let names: Vec<&str> = heads.iter().map(|&c| crate::runs::COLUMNS[c].name).collect();
+    assert_eq!(names, ["Run", "Airfoil", "Max deviation", "RMS deviation"]);
+    assert!(h.query_by_label("Search 1").is_some());
+    // Opened, its fits follow it, indented.
+    let search = h.state().projects.searches()[0].number;
+    h.state_mut().toggle_search(search, true);
+    h.run_steps(3);
+    shot(&mut h, "log_search_open");
+    let fits = h.state().projects.runs().iter().filter(|r| r.search == Some(search)).count();
+    assert_eq!(h.state_mut().table().order.len(), 10 + fits);
+    // Filtered: a column's filter and a comparison as tokens, and Not.
+    {
+        let app = h.state_mut();
+        let column = crate::runs::column_named("Control points").unwrap();
+        app.explorer.filters.excluded.insert(column, ["8".to_string()].into());
+        app.explorer.filters.comparisons = crate::runs::parse_filter(">1e-6");
+        app.explorer.filters.invert = true;
+        app.explorer.forget_points();
+        app.refresh_comparison();
+    }
+    h.run_steps(3);
+    shot(&mut h, "log_filtered_not");
+    for token in ["Not", "Control points: not 8", "RMS deviation > 1e-06"] {
+        assert!(h.query_by_label(token).is_some(), "the token {token}");
+    }
+    h.get_by_label("Remove Not").click();
+    h.run_steps(3);
+    assert!(!h.state().explorer.filters.invert);
+    shot(&mut h, "log_filtered");
+    // The column popup, under its head.
+    let column = crate::runs::column_named("Max deviation").unwrap();
+    let head = h.state().explorer.sections.iter().find(|(c, _)| *c == column).unwrap().1;
+    h.state_mut().open_column_popup(column, head);
+    h.run_steps(3);
+    shot(&mut h, "log_popup");
+    for part in ["Sort ascending", "Sort descending", "Clear filter", "Keep matching", "Add matching", "All values"] {
+        assert!(h.query_by_label(part).is_some(), "the popup's {part}");
+    }
+    h.state_mut().explorer.close_popup();
+    // Filters that hide every run: the sentence and Clear all filters.
+    h.state_mut().explorer.filters.text = "nothing-matches-this".into();
+    h.run_steps(3);
+    shot(&mut h, "log_empty_filtered");
+    assert!(h.query_by_label(crate::log::NO_MATCH_HINT).is_some());
+    h.get_by_label("Clear all filters").click();
+    h.run_steps(3);
+    assert!(!h.state().explorer.filters.is_set() && !h.state().explorer.filters.invert);
+    h.state_mut().set_log_view(2);
+    h.state_mut().explorer.filters.text = "nothing-matches-this".into();
+    h.state_mut().explorer.forget_points();
+    h.state_mut().refresh_comparison();
+    h.run_steps(3);
+    shot(&mut h, "log_chart_empty_filtered");
+    h.state_mut().set_log_view(0);
+}
+
+/// The log's empty states: no project, and an airfoil without runs.
+#[test]
+fn the_log_says_what_will_be_there() {
+    use egui_kittest::kittest::Queryable;
+    for (w, ht) in [(1500.0, 950.0), (911.0, 512.0)] {
+        let mut h = harness_of(w, ht);
+        h.state_mut().set_theme(Some(crate::theme::ThemeMode::Light), Some(0));
+        h.run_steps(3);
+        shot(&mut h, &format!("log_empty_no_project_{w}"));
+        assert!(h.query_by_label(crate::log::NO_PROJECT_HINT).is_some());
+        h.state_mut().new_naca_airfoil("2412", 61, true);
+        h.run_steps(3);
+        shot(&mut h, &format!("log_empty_no_runs_{w}"));
+        assert!(h.query_by_label("Fit naca2412 (Ctrl+Enter) and its run appears here.").is_some());
+        h.state_mut().set_log_view(2);
+        h.run_steps(3);
+        shot(&mut h, &format!("log_empty_chart_{w}"));
     }
 }
