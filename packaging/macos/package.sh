@@ -86,6 +86,8 @@ echo "==> assembling $APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$WORK/bin/$BIN_NAME" "$APP/Contents/MacOS/$BIN_NAME"
 cp "$WORK/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
+# The licence of the B612 typeface the app carries goes with the .app when it is dragged out.
+cp "$ROOT/crates/spline-fitter-gui/assets/fonts/OFL-B612.txt" "$APP/Contents/Resources/OFL-B612.txt"
 sed -e "s/@VERSION@/$VERSION/g" -e "s/@SHORT_VERSION@/$SHORT_VERSION/g" -e "s/@BUNDLE_ID@/$BUNDLE_ID/g" \
   "$ROOT/packaging/macos/Info.plist.in" >"$APP/Contents/Info.plist"
 plutil -lint "$APP/Contents/Info.plist"
@@ -107,6 +109,7 @@ test -L "$MNT/Applications"
 plutil -lint "$MNT/$APP_NAME.app/Contents/Info.plist"
 test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$MNT/$APP_NAME.app/Contents/Info.plist")" = "$BUNDLE_ID"
 test -s "$MNT/$APP_NAME.app/Contents/Resources/AppIcon.icns"
+test -s "$MNT/$APP_NAME.app/Contents/Resources/OFL-B612.txt"
 case "$ARCH" in universal) WANT=(arm64 x86_64) ;; aarch64) WANT=(arm64) ;; *) WANT=(x86_64) ;; esac
 for arch in "${WANT[@]}"; do
   lipo "$MNT/$APP_NAME.app/Contents/MacOS/$BIN_NAME" -verify_arch "$arch"

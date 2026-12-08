@@ -168,19 +168,24 @@ impl Fit {
         array(py, &diagnostics::distance_to_curves(&to_points(points), &self.curves()))
     }
 
-    /// Quality measures of the fit: curvature fairness, the junctions, the
+    /// Quality measures of the fit: curvature fairness and the inflections
+    /// (where the signed curvature changes sign), the junctions, the
     /// leading-edge radius, maximum thickness and camber (for an airfoil,
     /// in chords, at chord positions, along the chord from the leading edge,
     /// the point farthest from the trailing-edge midpoint, to that
     /// midpoint, as XFOIL measures them), and with `points` the maximum and RMS
-    /// deviation of those points. `curvature_extrema` counts along the
-    /// chain, across junctions where the tangent is continuous and anew
-    /// after a corner, so a peak on a junction counts; at a knot where the
-    /// curvature may jump (every knot of a quadratic) both its limits are
-    /// sampled. The leading edge is looked for along the chain as one
-    /// curve: on a junction or a knot where the tangent turns (a sharp
-    /// nose, a vertex of a degree-1 curve) `leading_edge_radius` is 0, on
-    /// one where the tangent goes on it is the smaller of the two sides'
+    /// deviation of those points and the index of the point of the maximum
+    /// (`worst_point`, the first of equal ones). `curvature_extrema` counts
+    /// along the chain, across junctions where the tangent is continuous and
+    /// anew after a corner, so a peak on a junction counts; at a knot where
+    /// the curvature may jump (every knot of a quadratic) both its limits are
+    /// sampled. `inflections` counts the sign changes along the chain, each
+    /// placed at the raw sign flip nearest the middle of the stretch where
+    /// the curvature is within rounding of zero, so a fit gives the same
+    /// inflections from either end. The leading edge is looked for along the
+    /// chain as one curve: on a junction or a knot where the tangent turns (a
+    /// sharp nose, a vertex of a degree-1 curve) `leading_edge_radius` is 0,
+    /// on one where the tangent goes on it is the smaller of the two sides'
     /// radii. Where two tops are equally far from the trailing edge (a
     /// symmetric nose that is flat or bulges on both sides of its middle),
     /// both are the leading edge: the chord runs through their middle and
@@ -193,6 +198,7 @@ impl Fit {
         let fairness = diagnostics::fairness(&curves);
         out.set_item("max_curvature", fairness.max_curvature)?;
         out.set_item("curvature_extrema", fairness.curvature_extrema)?;
+        out.set_item("inflections", diagnostics::curvature_inflections(&curves).len())?;
         out.set_item("roughness", fairness.roughness)?;
         out.set_item("max_curvature_slope", fairness.max_curvature_slope)?;
         let junctions = PyList::empty(py);
@@ -218,7 +224,11 @@ impl Fit {
         if let Some(points) = points {
             let d = diagnostics::distance_to_curves(&to_points(points), &curves);
             if !d.is_empty() {
-                out.set_item("max_deviation", d.iter().cloned().fold(0.0, f64::max))?;
+                let max = d.iter().cloned().fold(0.0, f64::max);
+                out.set_item("max_deviation", max)?;
+                if let Some(worst) = d.iter().position(|&v| v == max) {
+                    out.set_item("worst_point", worst)?;
+                }
                 out.set_item("rms_deviation", (d.iter().map(|v| v * v).sum::<f64>() / d.len() as f64).sqrt())?;
             }
         }

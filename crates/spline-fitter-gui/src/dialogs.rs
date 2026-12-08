@@ -4,17 +4,14 @@ use std::time::Duration;
 use web_time::Instant;
 
 use eframe::egui::{self, Align, Layout, RichText, Ui};
-use spline_fitter::analysis::{Note, Report, JUNCTION_COLUMNS};
-use spline_fitter::bspline_varpro::airfoil::Shape;
 use spline_fitter::formatting::number;
 use spline_fitter::io::{Finding, ParsedAirfoil};
 
 use crate::app::{App, DEFAULT_SCROLL_MS, DEFAULT_ZOOM_MS};
 use crate::overlays::QUANTITIES;
-use crate::plots::{shape_plot, View};
-use crate::runs::{XAxis, COLUMNS};
+use crate::plots::View;
 use crate::store::Store;
-use crate::theme::{size, Glyph, Palette, ThemeMode};
+use crate::theme::{size, typeface, Palette, ThemeMode};
 use crate::widgets::{self, form_row, muted, Field, IntOptions};
 
 /// Motion durations: steps of 25, 0 shown as Off.
@@ -35,13 +32,17 @@ pub struct CadChoice {
 }
 
 /// A question before an action: the accept button does it (after saving
-/// the project, for `save_first`), `other` does it without saving, Cancel
-/// or closing leaves things as they are with the status `cancelled`.
+/// the project, for `save_first`), `other` does it without saving (or does
+/// `otherwise`), Cancel or closing leaves things as they are with the
+/// status `cancelled`.
 pub struct Confirm {
     pub title: String,
     pub message: String,
     pub accept: String,
     pub other: Option<String>,
+    /// What the other button does where that is not the action without
+    /// saving: Save as..., before a file of an older format is converted.
+    pub otherwise: Option<Box<dyn FnOnce(&mut App)>>,
     pub save_first: bool,
     /// Enter answers with the accept button; else with Cancel (replacing
     /// a file, as Qt's question defaulted to No).
@@ -157,6 +158,8 @@ pub enum Dialog {
     Theme { pending: Option<(i32, Instant)>, slider: i32 },
     Motion,
     PointsPerSide { value: usize },
+    /// The licence of the typeface the app carries (Help > Licences...).
+    Licences,
     /// A project being read: how far it is, and Cancel.
     Opening(crate::actions::Opening),
     /// A project being saved: how far it is, and Cancel.
@@ -210,8 +213,14 @@ enum Answer {
     Reject,
 }
 
+/// The licence of the B612 typeface, which travels with it: shown by Help >
+/// Licences..., so every copy of the app carries it, a lone executable too.
+pub const FONT_LICENCE: &str = include_str!("../assets/fonts/OFL-B612.txt");
+/// The height of the licence's scrolling text.
+const LICENCE_HEIGHT: f32 = 320.0;
+
 /// Padding of a settings dialog, and of a Qt input dialog.
-const DIALOG_MARGIN: f32 = size::PAD_LARGE;
+const DIALOG_MARGIN: f32 = size::WIDE_GAP;
 const INPUT_DIALOG_MARGIN: f32 = 11.0;
 
 /// A dialog in a window of its own, `width` wide; its height follows the
@@ -245,7 +254,7 @@ fn open_dialog(ctx: &egui::Context, title: &str, width: f32, margin: f32, conten
         let used = frame
             .show(ui, |ui| {
                 ui.set_width(width - 2.0 * margin);
-                ui.spacing_mut().item_spacing.y = size::GAP;
+                ui.spacing_mut().item_spacing.y = size::CONTROL_GAP;
                 focus_first_control(ui, title);
                 if let Some(content) = content.take() {
                     answer = content(ui);
@@ -333,7 +342,7 @@ fn dialog_button(ui: &mut Ui, p: &Palette, text: &str, default: bool, enabled: b
         ui.memory(|m| m.focused()).is_some_and(|f| f != response.id && ui.ctx().data(|d| d.get_temp::<egui::Id>(last_focused)) == Some(f));
     let is_default = enabled && (focused || (default && !other));
     if is_default {
-        widgets::outline_checked(ui, p, &response, egui::CornerRadius::same(size::RADIUS));
+        widgets::outline_checked(ui, p, &response, egui::CornerRadius::same(size::CONTROL_RADIUS));
     }
     // A focused button answers Enter itself (as a click).
     response.clicked() || (is_default && !focused && ui.input(|i| i.key_pressed(egui::Key::Enter)))
@@ -388,7 +397,8 @@ impl App {
         let Some(mut dialog) = self.dialog.take() else { return };
         let p = self.palette.clone();
         let parent = self.parent.as_ref();
-        let form = |width: f32| width - 2.0 * DIALOG_MARGIN - size::LABEL_WIDTH - size::GROUP;
+        let label_column = crate::theme::SettingsGrid::of(ctx).label;
+        let form = |width: f32| width - 2.0 * DIALOG_MARGIN - label_column - size::LABEL_GAP;
         let keep = match &mut dialog {
             Dialog::Naca { code, per_side, closed } => {
                 let valid = code.len() == 4 && code.chars().all(|c| c.is_ascii_digit());
@@ -479,7 +489,7 @@ impl App {
                                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                                     // A folder the browser picked shows by its name.
                                     let text = if folder.is_empty() { "Not chosen" } else { crate::store::shown_path(folder) };
-                                    ui.add(egui::Label::new(RichText::new(text).color(p.text_3)).truncate());
+                                    ui.add(egui::Label::new(RichText::new(text).color(p.pencil)).truncate());
                                 });
                             });
                         });
@@ -512,7 +522,7 @@ impl App {
                         widgets::segmented(ui, &p, &mut mode, &items, form(WIDTH));
                     });
                     form_row(ui, &p, "Temperature", true, "", |ui| {
-                        ui.label(RichText::new("Cool").color(p.text_2));
+                        ui.label(RichText::new("Cool").color(p.pencil));
                         let r = widgets::temperature_slider(ui, &p, slider, size::SLIDER_WIDTH)
                             .on_hover_text("Tint the greys cool (blue) or warm (sand); neutral in the middle");
                         if r.dragged() && slider.abs() <= 4 {
@@ -521,7 +531,7 @@ impl App {
                         if r.changed() {
                             *pending = Some((*slider, Instant::now()));
                         }
-                        ui.label(RichText::new("Warm").color(p.text_2));
+                        ui.label(RichText::new("Warm").color(p.pencil));
                     });
                     let (_, r, z) = buttons(ui, &p, None, "Close", Some(("Neutral", "Untinted greys (the default)")));
                     if z {
@@ -575,8 +585,8 @@ impl App {
                 const WIDTH: f32 = 380.0;
                 let mut other = false;
                 let answer = open_dialog(ctx, &c.title, WIDTH, DIALOG_MARGIN, |ui| {
-                    ui.add(egui::Label::new(RichText::new(&c.message).color(p.text)).wrap());
-                    ui.add_space(size::GROUP - size::GAP);
+                    ui.add(egui::Label::new(RichText::new(&c.message).color(p.ink)).wrap());
+                    ui.add_space(size::LABEL_GAP - size::CONTROL_GAP);
                     // At the right, as Windows orders them: the accept button
                     // first (it takes the focus and answers Enter), the other
                     // choice, then Cancel.
@@ -610,26 +620,15 @@ impl App {
                     Answer::Open if !other => true,
                     Answer::Accept | Answer::Open => {
                         let Dialog::Confirm(c) = dialog else { unreachable!() };
-                        if c.save_first && !other {
-                            self.on_save_project();
-                            // Being saved behind its bar: it goes on when
-                            // the file is written.
-                            if let Some(Dialog::Saving(saving)) = &mut self.dialog {
-                                saving.then = Some(c.then);
-                                return;
-                            }
-                            // Or handed to the browser, which finishes the
-                            // save in its own time: it goes on then.
-                            if let Some(later) = &mut self.saved_later {
-                                later.then = Some(c.then);
-                                return;
-                            }
-                            if self.projects.modified {
-                                // Not saved (Save as was cancelled): nothing goes on.
-                                return;
-                            }
+                        match c.otherwise {
+                            Some(otherwise) if other => otherwise(self),
+                            // It goes on once the file is written, which may
+                            // be behind the saving's bar, after the question
+                            // before converting an older file, or when the
+                            // browser has written it; not saved, it does not.
+                            _ if c.save_first && !other => self.save_project_then(Some(c.then)),
+                            _ => (c.then)(self),
                         }
-                        (c.then)(self);
                         return;
                     }
                     Answer::Reject => {
@@ -647,7 +646,7 @@ impl App {
                     let on_check = ui.memory(|m| m.focused()).is_some_and(|f| report.checks.contains(&f));
                     let enter = on_check && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
                     read_report_content(ui, &p, report, zoom_ms);
-                    ui.add_space(size::GROUP - size::GAP);
+                    ui.add_space(size::LABEL_GAP - size::CONTROL_GAP);
                     let (a, r, _) = buttons(ui, &p, Some(("Load", true)), "Cancel", None);
                     answer_of(a || enter, r)
                 });
@@ -665,10 +664,27 @@ impl App {
                     }
                 }
             }
+            Dialog::Licences => {
+                const WIDTH: f32 = 560.0;
+                let answer = open_dialog(ctx, "Licences", WIDTH, DIALOG_MARGIN, |ui| {
+                    let about = "Airfoil Spline Fitter sets its text in the B612 typeface, which it carries. B612 is licensed under the SIL Open Font License, version 1.1, whose text follows.";
+                    ui.add(egui::Label::new(RichText::new(about).size(typeface::READING).color(p.ink)).wrap());
+                    ui.add_space(size::LABEL_GAP - size::CONTROL_GAP);
+                    egui::Frame::new().fill(p.sheet).stroke(egui::Stroke::new(1.0, p.rule)).inner_margin(egui::Margin::same(size::INSET as i8)).show(ui, |ui| {
+                        egui::ScrollArea::vertical().max_height(LICENCE_HEIGHT).auto_shrink([false, true]).show(ui, |ui| {
+                            ui.add(egui::Label::new(RichText::new(FONT_LICENCE).color(p.ink)).wrap().selectable(true));
+                        });
+                    });
+                    ui.add_space(size::LABEL_GAP - size::CONTROL_GAP);
+                    let (_, r, _) = buttons(ui, &p, None, "Close", None);
+                    answer_of(false, r)
+                });
+                !matches!(answer, Answer::Reject)
+            }
             Dialog::PointsPerSide { value } => {
                 const WIDTH: f32 = 370.0;
                 let answer = open_dialog(ctx, "Save fitted airfoil", WIDTH, INPUT_DIALOG_MARGIN, |ui| {
-                    let text = RichText::new("Points per side, spaced closer toward the leading and trailing edge").color(p.text);
+                    let text = RichText::new("Points per side, spaced closer toward the leading and trailing edge").color(p.ink);
                     ui.add(egui::Label::new(text).extend());
                     let f = Field::new(WIDTH - 2.0 * INPUT_DIALOG_MARGIN, "");
                     widgets::int_field(ui, &p, "points_per_side", value, (3, 100_000), f, IntOptions::default());
@@ -693,10 +709,10 @@ impl App {
                 // Reads on, then shows how far it is.
                 let more = opening.read(self.file_slice);
                 let answer = open_dialog(ctx, "Open project", WIDTH, DIALOG_MARGIN, |ui| {
-                    let text = RichText::new(format!("Reading {}", opening.name())).color(p.text);
+                    let text = RichText::new(format!("Reading {}", opening.name())).color(p.ink);
                     ui.add(egui::Label::new(text).truncate());
                     widgets::progress_bar(ui, &p, opening.progress());
-                    ui.add_space(size::GROUP - size::GAP);
+                    ui.add_space(size::LABEL_GAP - size::CONTROL_GAP);
                     let (_, r, _) = buttons(ui, &p, None, "Cancel", None);
                     answer_of(false, r)
                 });
@@ -721,10 +737,10 @@ impl App {
                 // Writes on, then shows how far it is.
                 let more = saving.write(self.file_slice);
                 let answer = open_dialog(ctx, "Save project", WIDTH, DIALOG_MARGIN, |ui| {
-                    let text = RichText::new(format!("Writing {}", saving.name())).color(p.text);
+                    let text = RichText::new(format!("Writing {}", saving.name())).color(p.ink);
                     ui.add(egui::Label::new(text).truncate());
                     widgets::progress_bar(ui, &p, saving.progress());
-                    ui.add_space(size::GROUP - size::GAP);
+                    ui.add_space(size::LABEL_GAP - size::CONTROL_GAP);
                     let (_, r, _) = buttons(ui, &p, None, "Cancel", None);
                     answer_of(false, r)
                 });
@@ -759,29 +775,29 @@ impl App {
                         update.release.version,
                         spline_fitter::VERSION
                     );
-                    ui.add(egui::Label::new(RichText::new(line).color(p.text)).wrap());
+                    ui.add(egui::Label::new(RichText::new(line).color(p.ink)).wrap());
                     // What changed: the release's notes, as a document.
-                    egui::Frame::new().fill(p.field).corner_radius(size::RADIUS).inner_margin(egui::Margin::same(size::GROUP as i8)).show(ui, |ui| {
+                    egui::Frame::new().fill(p.field).stroke(egui::Stroke::new(1.0, p.rule)).inner_margin(egui::Margin::same(size::LABEL_GAP as i8)).show(ui, |ui| {
                         egui::ScrollArea::vertical().max_height(NOTES_HEIGHT).min_scrolled_height(NOTES_HEIGHT).auto_shrink([false, true]).show(ui, |ui| {
                             ui.set_width(ui.available_width());
                             crate::update::notes_ui(ui, &p, &update.release.notes);
                         });
                     });
                     if let Some(failed) = &update.failed {
-                        ui.add(egui::Label::new(RichText::new(failed).color(p.error)).wrap());
+                        ui.add(egui::Label::new(RichText::new(failed).color(p.alert)).wrap());
                     }
                     match &update.download {
                         Some(download) if downloading => {
-                            let text = RichText::new(format!("Downloading {}", download.name())).color(p.text);
+                            let text = RichText::new(format!("Downloading {}", download.name())).color(p.ink);
                             ui.add(egui::Label::new(text).truncate());
                             widgets::progress_bar(ui, &p, download.progress());
-                            ui.add_space(size::GROUP - size::GAP);
+                            ui.add_space(size::LABEL_GAP - size::CONTROL_GAP);
                             let (_, r, _) = buttons(ui, &p, None, "Cancel", None);
                             stop = r;
                             Answer::Open
                         }
                         _ => {
-                            ui.add_space(size::GROUP - size::GAP);
+                            ui.add_space(size::LABEL_GAP - size::CONTROL_GAP);
                             let label = update.release.file.as_ref().map_or("Open the release page", |file| file.kind.button());
                             let (a, r, _) = buttons(ui, &p, Some((label, true)), "Later", None);
                             answer_of(a, r)
@@ -818,319 +834,6 @@ impl App {
             self.dialog = Some(dialog);
         }
     }
-
-    /// The runs plot's choices, laid out from the right: the x axis first,
-    /// then the y axis. Any column up either; along x also the runs in the
-    /// order of their y values.
-    fn runs_choices(&mut self, ui: &mut Ui, p: &crate::theme::Palette) {
-        let columns: Vec<&str> = COLUMNS.iter().map(|c| c.name).collect();
-        let along: Vec<&str> = std::iter::once(crate::runs::SORTED).chain(columns.iter().copied()).collect();
-        let mut x = match self.explorer.x_axis {
-            XAxis::Sorted => 0,
-            XAxis::Column(c) => c + 1,
-        };
-        let tip = "The column the runs are plotted along, or Sorted: the runs one after\nthe other, in the order of their y values.\nOnly the runs that pass the explorer's filter are shown.";
-        if widgets::combo(ui, p, "cmp_x", &mut x, &along, 0.0, tip) {
-            self.explorer.x_axis = x.checked_sub(1).map_or(XAxis::Sorted, XAxis::Column);
-            self.explorer.forget_points();
-            self.refresh_comparison();
-        }
-        widgets::toolbar_label(ui, p, "X axis");
-        let mut y = self.explorer.y_column;
-        if widgets::combo(ui, p, "cmp_y", &mut y, &columns, 0.0, "The column plotted for each run") {
-            self.explorer.y_column = y;
-            self.explorer.forget_points();
-            self.refresh_comparison();
-        }
-        widgets::toolbar_label(ui, p, "Y axis");
-    }
-
-    /// The convergence plot's choices, laid out from the right: the x axis
-    /// first, at the right as the runs plot's.
-    fn loss_choices(&mut self, ui: &mut Ui, p: &crate::theme::Palette) {
-        if widgets::named_combo(ui, p, "loss_x", "X axis", &mut self.loss.x_axis, &LOSS_X, 0.0, "") {
-            self.loss.view.follow = true;
-        }
-        widgets::toolbar_label(ui, p, "X axis");
-        if widgets::named_combo(ui, p, "loss_log", "Log scale", &mut self.loss.log_mode, &LOSS_LOG, 0.0, "") {
-            self.loss.view.follow = true;
-        }
-        widgets::toolbar_label(ui, p, "Log scale");
-    }
-
-    /// The fit report: a window of its own with the report as a document
-    /// above the thickness and camber chart, and a Close button.
-    pub fn comparison_block(&mut self, ui: &mut Ui) {
-        let p = self.palette.clone();
-        ui.vertical(|ui| {
-            // As the block beside it: the caption at the left, the axis
-            // choices compact at the right.
-            let row = egui::vec2(ui.available_width(), size::CONTROL_HEIGHT);
-            // The choices beside the caption, or in a row of their own
-            // where the block is too narrow for both.
-            let mut wraps = false;
-            ui.allocate_ui_with_layout(row, Layout::left_to_right(Align::Center), |ui| {
-                widgets::caption(ui, &p, "Runs");
-                let columns: Vec<&str> = COLUMNS.iter().map(|c| c.name).collect();
-                let along: Vec<&str> = std::iter::once(crate::runs::SORTED).chain(columns.iter().copied()).collect();
-                wraps = ui.available_width() < choices_width(ui, &[("Y axis", &columns), ("X axis", &along)]);
-                if !wraps {
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| self.runs_choices(ui, &p));
-                }
-            });
-            if wraps {
-                ui.allocate_ui_with_layout(row, Layout::right_to_left(Align::Center), |ui| self.runs_choices(ui, &p));
-            }
-            if let Some(i) = self.comparison.show(ui, &p, self.zoom_ms) {
-                self.click_plotted_run(i);
-            }
-        });
-    }
-}
-
-/// What the convergence plot's choices offer.
-const LOSS_X: [&str; 2] = ["Iterations", "Time"];
-const LOSS_LOG: [&str; 4] = ["None", "X only", "Y only", "Both"];
-
-/// The width a header's choices take: each a label and its combo box, a
-/// gap between all and before the first.
-fn choices_width(ui: &Ui, choices: &[(&str, &[&str])]) -> f32 {
-    let font = egui::FontId::proportional(crate::theme::typeface::BASE);
-    let gap = ui.spacing().item_spacing.x;
-    choices.iter().map(|(label, items)| crate::fonts::layout_width(ui, label, &font, false) + gap + widgets::combo_width(ui, items) + gap).sum::<f32>() + gap
-}
-
-/// The report of the shown fit, for the Report and Shape views of the
-/// bottom block; `key` tells the fit it belongs to.
-pub struct ReportPanel {
-    pub key: u64,
-    pub title: String,
-    pub report: Report,
-    pub shape: Option<Shape>,
-    pub view: View,
-}
-
-impl App {
-    /// The bottom-left block: the convergence plot, the fit report or the
-    /// thickness and camber chart, chosen by the tabs in its header.
-    pub fn loss_block(&mut self, ui: &mut Ui) {
-        let p = self.palette.clone();
-        ui.vertical(|ui| {
-            let row = egui::vec2(ui.available_width(), size::CONTROL_HEIGHT);
-            // The choices beside the tabs, or in a row of their own where
-            // the block is too narrow for both.
-            let mut wraps = false;
-            ui.allocate_ui_with_layout(row, Layout::left_to_right(Align::Center), |ui| {
-                let mut view = self.bottom_view;
-                if widgets::caption_tabs(ui, &p, &mut view, &BOTTOM_VIEWS) {
-                    self.set_bottom_view(view);
-                }
-                if self.bottom_view == 1 {
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        let enabled = self.report_panel.is_some() && !self.fitting();
-                        let tip = "Copy the report as text: a line per value, tab separated, so it\npastes into a spreadsheet as cells";
-                        let copy = widgets::copy_button(ui, &p, enabled, tip);
-                        if copy.clicked() && self.copy_report(ui.ctx()) {
-                            widgets::mark_copied(ui.ctx(), &copy);
-                        }
-                    });
-                }
-                if self.bottom_view == 0 {
-                    wraps = ui.available_width() < choices_width(ui, &[("Log scale", &LOSS_LOG), ("X axis", &LOSS_X)]);
-                    if !wraps {
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| self.loss_choices(ui, &p));
-                    }
-                }
-            });
-            if wraps {
-                ui.allocate_ui_with_layout(row, Layout::right_to_left(Align::Center), |ui| self.loss_choices(ui, &p));
-            }
-            if self.bottom_view == 0 {
-                self.loss.show(ui, &p, self.zoom_ms);
-                return;
-            }
-            let rect = ui.available_rect_before_wrap();
-            ui.allocate_rect(rect, egui::Sense::hover());
-            let ready = !self.fitting() && self.ensure_report_panel();
-            match (ready, self.report_panel.as_mut()) {
-                (true, Some(panel)) if self.bottom_view == 1 => report_document(ui, &p, rect, &panel.title, &panel.report),
-                (true, Some(panel)) if panel.shape.is_some() => {
-                    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
-                    shape_plot(&mut child, &p, panel.shape.as_ref().unwrap(), &mut panel.view);
-                }
-                _ => {
-                    let radius = egui::CornerRadius::same(size::RADIUS);
-                    ui.painter().rect_filled(rect, radius, p.canvas);
-                    ui.painter().rect_stroke(rect, radius, egui::Stroke::new(1.0, p.rule), egui::StrokeKind::Inside);
-                    let text = if self.fitting() {
-                        "Shown when the fit is done"
-                    } else if self.bottom_view == 1 {
-                        "The report of the shown fit: fit a spline or pick a run"
-                    } else {
-                        "The thickness and camber of the shown fit: fit a spline or pick a run"
-                    };
-                    crate::plots::centred_hint(ui.painter(), rect, text, p.text_3, size::PAD_LARGE);
-                }
-            }
-        });
-    }
-
-    /// Copies the shown report to the clipboard as text. True when it is
-    /// copied.
-    pub fn copy_report(&mut self, ctx: &egui::Context) -> bool {
-        let Some(panel) = &self.report_panel else { return false };
-        let text = panel.report.text(&panel.title);
-        match crate::parent::copy_text(&ctx, text) {
-            Ok(()) => self.set_status("Copied the fit report"),
-            Err(e) => {
-                self.fail(format!("Copy failed: {e}"));
-                return false;
-            }
-        }
-        true
-    }
-
-    /// Chooses the bottom block's view, kept between sessions.
-    pub fn set_bottom_view(&mut self, view: usize) {
-        self.bottom_view = view;
-        self.store.set_int("view/bottom", view as i64);
-    }
-
-    /// The report panel of the shown fit, made when the fit changed; false
-    /// without a fit.
-    pub fn ensure_report_panel(&mut self) -> bool {
-        let (Some(fit), Some(airfoil)) = (self.fit.as_mut(), &self.airfoil) else {
-            self.report_panel = None;
-            return false;
-        };
-        let key = {
-            use std::hash::{Hash, Hasher};
-            let mut h = std::collections::hash_map::DefaultHasher::new();
-            for c in fit.section_control_points.iter().flatten() {
-                (c.x.to_bits(), c.y.to_bits()).hash(&mut h);
-            }
-            fit.final_error.to_bits().hash(&mut h);
-            h.finish()
-        };
-        if self.report_panel.as_ref().is_some_and(|r| r.key == key) {
-            return true;
-        }
-        let curves = fit.curves();
-        let degree = fit.degree;
-        let shape = spline_fitter::bspline_varpro::airfoil::thickness_and_camber(&curves).ok();
-        if let Some(report) = &mut fit.report {
-            // The curvature measures are of the curves alone, and how they
-            // are taken has changed (the extrema are counted along the
-            // chain): a saved report's are measured again, so that its
-            // count is that of the curvature points drawn beside it.
-            report.fairness = spline_fitter::analysis::fairness_report(&curves, degree);
-            // So is the shape, which is measured along the chord now (it was
-            // from the horizontal through the trailing edge), so that the
-            // report's maxima are those of the chart beside it; a report
-            // saved before the shape was measured gets it.
-            report.shape = shape.as_ref().map(spline_fitter::analysis::ShapeReport::of);
-            report.shape_measured = true;
-        } else {
-            fit.report = Some(spline_fitter::analysis::fit_report(&airfoil.sections, fit, Some(airfoil.precision), None));
-        }
-        let title = [&airfoil.filename, &airfoil.name].into_iter().find(|s| !s.is_empty()).cloned().unwrap_or_else(|| "Fit report".into());
-        let report = fit.report.clone().expect("made above");
-        self.report_panel = Some(ReportPanel { key, title, report, shape, view: View::default() });
-        true
-    }
-}
-
-/// The views of the bottom-left block.
-pub const BOTTOM_VIEWS: [&str; 3] = ["Convergence", "Report", "Shape"];
-
-/// The report as the Python version's text browser showed it: a framed,
-/// scrolling document with a heading, a table of label and value rows and
-/// the junction table.
-fn report_document(ui: &mut Ui, p: &Palette, rect: egui::Rect, title: &str, report: &Report) {
-    // Rows as close as the run details beside it: the block is short.
-    const ROW: f32 = 24.0;
-    let radius = egui::CornerRadius::same(size::RADIUS);
-    // Framed as the plots beside it.
-    ui.painter().rect_filled(rect, radius, p.canvas);
-    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect.shrink(1.0)));
-    crate::theme::scroll_handles(&mut child, p);
-    let body = egui::FontId::proportional(crate::theme::typeface::BASE);
-    let mono = egui::FontId::monospace(crate::theme::typeface::BASE);
-    let painter = child.painter().clone();
-    let width = |text: &str, font: &egui::FontId| painter.layout_no_wrap(text.to_string(), font.clone(), p.text).size().x;
-    let rows = report.rows();
-    let label_w = rows.iter().map(|r| width(r.label, &body)).fold(0.0, f32::max);
-    egui::ScrollArea::vertical().id_salt("report_document").auto_shrink([false, false]).show(&mut child, |ui| {
-        egui::Frame::new().inner_margin(egui::Margin::same(size::PAD_LARGE as i8)).show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = 0.0;
-            ui.label(RichText::new(title).font(crate::fonts::semibold_id(crate::theme::typeface::HEADING)).color(p.text));
-            ui.add_space(size::PAD);
-            for row in &rows {
-                ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), ROW), Layout::left_to_right(Align::Center), |ui| {
-                    ui.spacing_mut().item_spacing.x = 0.0;
-                    ui.add_space(3.0);
-                    let (cell, _) = ui.allocate_exact_size(egui::vec2(label_w + 14.0, ROW), egui::Sense::hover());
-                    ui.painter().text(cell.left_center(), egui::Align2::LEFT_CENTER, row.label, body.clone(), p.text);
-                    ui.label(RichText::new(&row.value).font(mono.clone()).color(p.text));
-                    match row.note {
-                        Some(Note::Ok(t)) => {
-                            ui.label(RichText::new(format!(" ({t})")).font(mono.clone()).color(p.ok));
-                        }
-                        Some(Note::Warn(t)) => {
-                            ui.label(
-                                RichText::new(format!(" ({t})"))
-                                    .font(crate::fonts::semibold_id(crate::theme::typeface::BASE))
-                                    .color(p.warn),
-                            );
-                        }
-                        None => {}
-                    }
-                });
-            }
-            let junctions = report.junction_rows();
-            if !junctions.is_empty() {
-                ui.add_space(size::PAD);
-                ui.label(RichText::new("Junctions").font(crate::fonts::semibold_id(crate::theme::typeface::BASE)).color(p.text));
-                ui.add_space(size::GAP);
-                let widths: Vec<f32> = (0..5)
-                    .map(|c| {
-                        let head = width(JUNCTION_COLUMNS[c], &body);
-                        junctions.iter().map(|r| width(&r[c], &mono)).fold(head, f32::max) + 12.0
-                    })
-                    .collect();
-                let line = |ui: &mut Ui, cells: &[String], header: bool| {
-                    let (r, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), ROW), egui::Sense::hover());
-                    let mut x = r.left() + 3.0;
-                    for (c, text) in cells.iter().enumerate() {
-                        let (font, color) = if header {
-                            (crate::fonts::semibold_id(crate::theme::typeface::BASE), p.text_3)
-                        } else {
-                            (mono.clone(), p.text)
-                        };
-                        if header {
-                            ui.painter().text(egui::pos2(x, r.center().y), egui::Align2::LEFT_CENTER, text, font, color);
-                        } else {
-                            // A value: a label of the toolkit's, so that it
-                            // can be selected and copied.
-                            let cell = egui::Rect::from_min_size(egui::pos2(x, r.top()), egui::vec2(widths[c], ROW));
-                            let mut place = ui.new_child(egui::UiBuilder::new().max_rect(cell).layout(Layout::left_to_right(Align::Center)));
-                            place.add(egui::Label::new(RichText::new(text).font(font).color(color)).selectable(true));
-                        }
-                        x += widths[c];
-                    }
-                    if header {
-                        let right = r.left() + 3.0 + widths.iter().sum::<f32>();
-                        ui.painter().hline(r.left()..=right, r.bottom() - 4.0, egui::Stroke::new(1.0, p.rule));
-                    }
-                };
-                line(ui, &JUNCTION_COLUMNS.iter().map(|s| s.to_string()).collect::<Vec<_>>(), true);
-                for row in &junctions {
-                    line(ui, row, false);
-                }
-            }
-        });
-    });
-    ui.painter().rect_stroke(rect, radius, egui::Stroke::new(1.0, p.rule), egui::StrokeKind::Inside);
 }
 
 /// The explanation, the table of the mistakes in a read airfoil file with a
@@ -1151,12 +854,12 @@ fn read_report_content(ui: &mut Ui, p: &Palette, report: &mut ReadReport, motion
         removed,
         report.parsed.read_points.len(),
     );
-    ui.add(egui::Label::new(RichText::new(message).color(p.text)).wrap());
-    ui.add_space(size::GROUP - size::GAP);
+    ui.add(egui::Label::new(RichText::new(message).color(p.ink)).wrap());
+    ui.add_space(size::LABEL_GAP - size::CONTROL_GAP);
 
     let body = egui::FontId::proportional(crate::theme::typeface::BASE);
-    let mono = egui::FontId::monospace(crate::theme::typeface::BASE);
-    let header = crate::fonts::semibold_id(crate::theme::typeface::BASE);
+    let mono = egui::FontId::proportional(crate::theme::typeface::BASE);
+    let header = crate::fonts::bold_id(crate::theme::typeface::BASE);
     let g = |v: f64| number(v, "g");
     let rows: Vec<[String; 4]> = report
         .findings()
@@ -1164,22 +867,22 @@ fn read_report_content(ui: &mut Ui, p: &Palette, report: &mut ReadReport, motion
         .map(|f| [f.line.map_or(String::new(), |l| l.to_string()), g(f.point.x), g(f.point.y), f.description()])
         .collect();
     let painter = ui.painter().clone();
-    let width = |text: &str, font: &egui::FontId| painter.layout_no_wrap(text.to_string(), font.clone(), p.text).size().x;
+    let width = |text: &str, font: &egui::FontId| painter.layout_no_wrap(text.to_string(), font.clone(), p.ink).size().x;
     let heads = ["Line", "x", "y", "Mistake"];
     // The check box, then line, x and y as wide as their widest text; the mistake takes the rest.
-    let check = size::CHECK_BOX + size::PAD;
-    let widths: Vec<f32> = (0..3).map(|c| rows.iter().map(|r| width(&r[c], &mono)).fold(width(heads[c], &header), f32::max) + size::PAD).collect();
+    let check = size::CHECK_BOX + size::INSET;
+    let widths: Vec<f32> = (0..3).map(|c| rows.iter().map(|r| width(&r[c], &mono)).fold(width(heads[c], &header), f32::max) + size::INSET).collect();
     let cells = |ui: &Ui, r: egui::Rect, texts: [&str; 4], head: bool| {
         let mut x = r.left() + check;
         for (c, text) in texts.iter().enumerate() {
             let (font, color) = match (head, c) {
-                (true, _) => (header.clone(), p.text_3),
-                (false, 3) => (body.clone(), p.text),
-                _ => (mono.clone(), p.text),
+                (true, _) => (header.clone(), p.pencil),
+                (false, 3) => (body.clone(), p.ink),
+                _ => (mono.clone(), p.ink),
             };
             // Numbers right-aligned in their column, the words left.
             if c < 3 {
-                let right = x + widths[c] - size::PAD;
+                let right = x + widths[c] - size::INSET;
                 ui.painter().text(egui::pos2(right, r.center().y), egui::Align2::RIGHT_CENTER, *text, font, color);
                 x += widths[c];
             } else {
@@ -1210,14 +913,14 @@ fn read_report_content(ui: &mut Ui, p: &Palette, report: &mut ReadReport, motion
         for (i, r) in rows.iter().enumerate() {
             let (rect, row) = ui.allocate_exact_size(egui::vec2(ui.available_width(), ROW), egui::Sense::click());
             let fill = if report.selected == Some(i) {
-                Some(p.select)
+                Some(p.selected)
             } else if row.hovered() {
-                Some(p.field_hover)
+                Some(p.raised)
             } else {
                 None
             };
             if let Some(fill) = fill {
-                ui.painter().rect_filled(rect, egui::CornerRadius::same(size::RADIUS), fill);
+                ui.painter().rect_filled(rect, egui::CornerRadius::same(size::CONTROL_RADIUS), fill);
             }
             let check = ui.put(check_rect(rect), |ui: &mut Ui| widgets::checkbox(ui, p, &mut report.accept[i], ""));
             report.checks.push(check.id);
@@ -1235,8 +938,8 @@ fn read_report_content(ui: &mut Ui, p: &Palette, report: &mut ReadReport, motion
             ui.ctx().copy_text(row.join("\t"));
         }
     }
-    ui.spacing_mut().item_spacing.y = size::GAP;
-    ui.add_space(size::GROUP - size::GAP);
+    ui.spacing_mut().item_spacing.y = size::CONTROL_GAP;
+    ui.add_space(size::LABEL_GAP - size::CONTROL_GAP);
 
     // The preview, in the file's own coordinates.
     if let Some(i) = clicked {
@@ -1261,19 +964,20 @@ fn read_report_content(ui: &mut Ui, p: &Palette, report: &mut ReadReport, motion
         y_ticks: None,
         whole_y: false,
         equal_aspect: true,
-        marker_pad: crate::plots::marker_pad(size::MARKER_SIZE, 1.5),
+        marker_pad: crate::plots::marker_pad(size::MARKED_RING, 1.5),
+        profile: false,
     };
     let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), PREVIEW_HEIGHT), egui::Sense::hover());
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
     crate::plots::show_plot(&mut child, p, "read_report_preview", &mut report.view, &axes, motion_ms, |c| {
         use crate::plots::Marker;
         // Drawing order: the outline that is loaded, the data, then the rings.
-        c.polyline(line.iter().copied(), egui::Stroke::new(1.0, p.construction), false);
-        c.markers(points.iter().map(|q| [q.x, q.y]), Marker::Circle, size::DATA_SIZE, p.data(), egui::Stroke::NONE);
+        c.polyline(line.iter().copied(), egui::Stroke::new(crate::theme::Line::Thin.width(), p.edge), crate::theme::Line::Thin);
+        c.markers(points.iter().map(|q| [q.x, q.y]), Marker::Circle, size::DATA_RING, p.edge, egui::Stroke::NONE);
         let ring = |stroke: egui::Color32, width: f32| egui::Stroke::new(width, stroke);
-        c.markers(kept_back.iter().map(xy), Marker::Circle, size::EXTREMUM_SIZE + 1.0, egui::Color32::TRANSPARENT, ring(p.text_3, 1.5));
-        c.markers(removed.iter().map(xy), Marker::Circle, size::EXTREMUM_SIZE + 1.0, egui::Color32::TRANSPARENT, ring(p.warn, 1.5));
-        c.markers(selected.iter().map(xy), Marker::Circle, size::MARKER_SIZE, egui::Color32::TRANSPARENT, ring(p.text, 1.5));
+        c.markers(kept_back.iter().map(xy), Marker::Circle, size::EXTREMUM_DOT + 1.0, egui::Color32::TRANSPARENT, ring(p.pencil, 1.5));
+        c.markers(removed.iter().map(xy), Marker::Circle, size::EXTREMUM_DOT + 1.0, egui::Color32::TRANSPARENT, ring(p.alert, 1.5));
+        c.markers(selected.iter().map(xy), Marker::Circle, size::MARKED_RING, egui::Color32::TRANSPARENT, ring(p.ink, 1.5));
     });
     muted(
         ui,
@@ -1282,12 +986,15 @@ fn read_report_content(ui: &mut Ui, p: &Palette, report: &mut ReadReport, motion
     );
 }
 
-/// The texts of a toggle with settings.
+/// The texts of a toggle with settings, and how it shows in the legend
+/// strip: its swatch, and its name where every name fits.
 struct SplitToggle<'a> {
     text: &'a str,
     tooltip: &'a str,
     arrow_tooltip: &'a str,
     id: &'a str,
+    swatch: crate::plots::Swatch,
+    show_name: bool,
 }
 
 /// Whether the settings drop-down of a toggle (`id`) is open.
@@ -1295,8 +1002,8 @@ pub fn settings_open(ctx: &egui::Context, id: &str) -> bool {
     ctx.data(|d| d.get_temp::<bool>(egui::Id::unique(id))).unwrap_or(false)
 }
 
-/// A toggle with a drop-down of settings beside it; returns whether it was
-/// toggled and whether a setting changed.
+/// A toggle of the legend strip with a popover of settings beside it;
+/// returns whether it was toggled and whether a setting changed.
 fn split_toggle(
     ui: &mut Ui,
     p: &crate::theme::Palette,
@@ -1304,46 +1011,26 @@ fn split_toggle(
     on: &mut bool,
     content: impl FnOnce(&mut Ui) -> bool,
 ) -> (bool, bool) {
-    let SplitToggle { text, tooltip: tip, arrow_tooltip: arrow_tip, id } = toggle;
+    let SplitToggle { text, tooltip: tip, arrow_tooltip: arrow_tip, id, swatch, show_name } = toggle;
     let mut toggled = false;
     let mut changed = false;
     ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 0.0;
-        let left = egui::CornerRadius { nw: size::RADIUS, sw: size::RADIUS, ne: 0, se: 0 };
-        ui.spacing_mut().button_padding.x = 0.0;
-        let width = widgets::tool_button_width(ui, text);
-        let r = ui
-            .add(egui::Button::new(text).selected(*on).corner_radius(left).min_size(egui::vec2(width, size::CONTROL_HEIGHT)))
-            .on_hover_text(tip);
-        if *on {
-            widgets::outline_checked(ui, p, &r, left);
-        }
+        // The toggle and its arrow, a point apart.
+        ui.spacing_mut().item_spacing.x = 1.0;
+        let left = egui::CornerRadius { nw: size::CONTROL_RADIUS, sw: size::CONTROL_RADIUS, ne: 0, se: 0 };
+        let r = widgets::legend_toggle(ui, p, text, show_name, *on, tip, left, |painter, centre, lit| swatch.paint(painter, p, centre, lit));
         if r.clicked() {
             *on = !*on;
             toggled = true;
         }
-        let right = egui::CornerRadius { nw: 0, sw: 0, ne: size::RADIUS, se: size::RADIUS };
-        ui.spacing_mut().button_padding.x = 0.0;
-        // The drop-down stays open while the rest of the window is used; its
-        // arrow (checked while it is open) or Escape closes it. Whether it
-        // is open is kept here, not as egui's one open popup: a combo box
-        // inside it opens a list, which would take that place and close it.
+        let right = egui::CornerRadius { nw: 0, sw: 0, ne: size::CONTROL_RADIUS, se: size::CONTROL_RADIUS };
+        // The popover stays open while the rest of the window is used; its
+        // arrow or Escape closes it. Whether it is open is kept here, not
+        // as egui's one open popup: a combo box inside it opens a list,
+        // which would take that place and close it.
         let popup_id = egui::Id::unique(id);
         let mut open = settings_open(ui.ctx(), id);
-        let arrow = ui
-            .add(
-                egui::Button::new("")
-                    .selected(open)
-                    .corner_radius(right)
-                    .min_size(egui::vec2(size::ARROW_BUTTON_WIDTH, size::CONTROL_HEIGHT)),
-            )
-            .on_hover_text(arrow_tip);
-        // Without a text: named for assistive tools by what it opens.
-        arrow.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, arrow_tip));
-        if open {
-            widgets::outline_checked(ui, p, &arrow, right);
-        }
-        Glyph::ChevronDown.paint(ui.painter(), arrow.rect.center(), size::GLYPH, if open { p.text } else { p.text_2 });
+        let arrow = widgets::legend_arrow(ui, p, *on, open, arrow_tip, right);
         if arrow.clicked() {
             open = !open;
         }
@@ -1369,7 +1056,7 @@ pub const COMB_TOGGLE: &str = "Curvature comb";
 pub const DEVIATION_TOGGLE: &str = "Deviation";
 
 /// The Curve toggle and its sampling density.
-pub fn curve_toggle(app: &mut App, ui: &mut Ui) {
+pub fn curve_toggle(app: &mut App, ui: &mut Ui, show_name: bool) {
     use crate::plots::CURVE_DENSITIES;
     let p = app.palette.clone();
     let plot = &mut app.main_plot;
@@ -1379,6 +1066,8 @@ pub fn curve_toggle(app: &mut App, ui: &mut Ui) {
         tooltip: "Display the fitted curve.\nUse the arrow for its sampling density.",
         arrow_tooltip: "Curve settings",
         id: "curve_settings",
+        swatch: crate::plots::Swatch::Curve,
+        show_name,
     };
     let (toggled, changed) = split_toggle(ui, &p, toggle, &mut plot.show_curve, |ui| {
         let mut changed = false;
@@ -1409,6 +1098,11 @@ pub fn curve_toggle(app: &mut App, ui: &mut Ui) {
     }
 }
 
+/// A popover's controls are all this wide: the widest of its fields.
+fn popover_width(ui: &Ui) -> f32 {
+    widgets::spin_width(ui, &["1000.0000", "1e+09"]).max(widgets::combo_width(ui, &QUANTITIES))
+}
+
 /// The most points a side a NACA airfoil is made with: as many as the
 /// points a fitted airfoil is saved with at most. Without an end, a slip of
 /// the hand asked for more points than the memory holds, which ends the app.
@@ -1419,46 +1113,62 @@ pub const NACA_POINTS: usize = 100_000;
 pub const COMB_HEIGHTS: (f64, f64) = (0.0, 1000.0);
 pub const COMB_DENSITIES: (usize, usize) = (5, 2000);
 
-/// The Curvature comb toggle and its settings.
-pub fn comb_toggle(app: &mut App, ui: &mut Ui) {
+/// The Curvature comb toggle and its settings: the quantity, the law
+/// (compressed or linear), the scale (automatic, or fixed in chords where
+/// the quantity is 1) and the density.
+pub fn comb_toggle(app: &mut App, ui: &mut Ui, show_name: bool) {
+    use crate::plots::CombLaw;
     let p = app.palette.clone();
     let plot = &mut app.main_plot;
     let mut settings = plot.comb;
     let toggle = SplitToggle {
         text: COMB_TOGGLE,
-        tooltip: "Display curvature as perpendicular lines from the curve,\nblue and pink on alternate spline sections.\nUse the arrow for quantity, scale and density.",
+        tooltip: "Display the curvature as teeth along the curve's normal,\nin the side colours on alternate sections.\nUse the arrow for its quantity, law, scale and density.",
         arrow_tooltip: "Curvature comb settings",
         id: "comb_settings",
+        swatch: crate::plots::Swatch::Comb,
+        show_name,
     };
     let (toggled, changed) = split_toggle(ui, &p, toggle, &mut plot.comb_on, |ui| {
         let mut changed = false;
+        let width = popover_width(ui);
         form_row(ui, &p, "Quantity", true, "", |ui| {
-            changed |= widgets::named_combo(ui, &p, "comb_quantity", "Quantity", &mut settings.quantity, &QUANTITIES, 0.0, "")
+            changed |= widgets::named_combo(ui, &p, "comb_quantity", "Quantity", &mut settings.quantity, &QUANTITIES, width, "")
+        });
+        form_row(ui, &p, "Law", true, "", |ui| {
+            let laws = [
+                (CombLaw::Compressed, "Compressed", "Large values grow as their logarithm, as in the trace:\nthe nose stays in view"),
+                (CombLaw::Linear, "Linear", "Every tooth in proportion to the quantity"),
+            ];
+            changed |= widgets::segmented(ui, &p, &mut settings.law, &laws, width);
         });
         form_row(ui, &p, "Scale", true, "", |ui| {
+            let scales = [
+                (true, "Auto", "The median tooth is 8 points long at any zoom"),
+                (false, "Fixed", "A tooth is the fixed size below, in chords,\nwhere the quantity is 1"),
+            ];
+            changed |= widgets::segmented(ui, &p, &mut settings.auto, &scales, width);
+        });
+        form_row(ui, &p, "Fixed scale", !settings.auto, "", |ui| {
             let mut h = settings.height;
             let fmt = |v: f64| spline_fitter::formatting::number(v, ".4f");
             let parse = |t: &str| widgets::parse_scientific(t);
             let step = |v: f64, k: i32| v + 0.01 * k as f64;
             let f = widgets::NumberFormat { format: &fmt, parse: &parse, step: &step };
-            changed |= widgets::number_field(ui, &p, "comb_height", &mut h, COMB_HEIGHTS, Field::new(widgets::spin_width(ui, &[&fmt(0.0), &fmt(1000.0)]), "Length of a tooth, in chords, where the quantity is 1 on the airfoil\nscaled to a unit chord. The comb looks the same at any size of the data."), &f);
+            let tip = "Length of a tooth, in chords, where the quantity is 1 on the airfoil\nscaled to a unit chord. The comb looks the same at any size of the data.";
+            ui.add_enabled_ui(!settings.auto, |ui| {
+                changed |= widgets::number_field(ui, &p, "comb_height", &mut h, COMB_HEIGHTS, Field::new(width, tip), &f);
+            });
             settings.height = h;
         });
         form_row(ui, &p, "Density", true, "", |ui| {
-            changed |= widgets::int_field(
-                ui,
-                &p,
-                "comb_density",
-                &mut settings.density,
-                COMB_DENSITIES,
-                Field::new(widgets::spin_width(ui, &["5", "2000"]), ""),
-                IntOptions::default(),
-            )
+            changed |= widgets::int_field(ui, &p, "comb_density", &mut settings.density, COMB_DENSITIES, Field::new(width, "Teeth in each section"), IntOptions::default())
         });
         changed
     });
+    let measured = (plot.comb.quantity, plot.comb.density) != (settings.quantity, settings.density);
     plot.comb = settings;
-    if toggled || (changed && plot.comb_on) {
+    if toggled || (changed && plot.comb_on && measured) {
         plot.refresh_comb();
     }
 }
@@ -1484,47 +1194,53 @@ pub fn step_1_2_5(v: f64, k: i32) -> f64 {
     ladder(if k < 0 && !on_rung { i + k + 1 } else { i + k })
 }
 
-/// The Deviation toggle and its scale.
-pub fn deviation_toggle(app: &mut App, ui: &mut Ui) {
+/// The Deviation toggle and its scale: automatic (a deviation as large as
+/// the reference is 14 points long) or fixed (so many times its size).
+pub fn deviation_toggle(app: &mut App, ui: &mut Ui, show_name: bool) {
     let p = app.palette.clone();
     let plot = &mut app.main_plot;
     let mut scale = plot.deviation_scale;
+    let mut auto = plot.deviation_auto;
     let toggle = SplitToggle {
         text: DEVIATION_TOGGLE,
-        tooltip: "Display the distance of every data point from the curve, drawn
-outward: rose for a point outside the curve, sky blue for one inside.
-The dashed line is the tolerance. Use the arrow for the scale.",
+        tooltip: "Display each data point's distance from the curve, drawn outward:\na dot for a point outside the curve, a ring for one inside,\nin alert beyond the tolerance. The phantom line is the tolerance.\nUse the arrow for the scale.",
         arrow_tooltip: "Deviation settings",
         id: "deviation_settings",
+        swatch: crate::plots::Swatch::Deviation,
+        show_name,
     };
-    let (toggled, changed) = split_toggle(ui, &p, toggle, &mut plot.deviation_on, |ui| {
+    let (toggled, _) = split_toggle(ui, &p, toggle, &mut plot.deviation_on, |ui| {
         let mut changed = false;
+        let width = popover_width(ui);
         form_row(ui, &p, "Scale", true, "", |ui| {
+            let scales = [
+                (true, "Auto", "A deviation as large as the tolerance (else the largest)\nis 14 points long at any zoom"),
+                (false, "Fixed", "So many times its size as the field below says"),
+            ];
+            changed |= widgets::segmented(ui, &p, &mut auto, &scales, width);
+        });
+        form_row(ui, &p, "Fixed scale", !auto, "", |ui| {
             let fmt = |v: f64| spline_fitter::formatting::number(v, "g");
             let parse = |t: &str| widgets::parse_scientific(t);
             let step = |v: f64, k: i32| step_1_2_5(v, k);
             let f = widgets::NumberFormat { format: &fmt, parse: &parse, step: &step };
-            changed |= widgets::number_field(
-                ui,
-                &p,
-                "deviation_scale",
-                &mut scale,
-                DEVIATION_SCALES,
-                Field::new(
-                    widgets::spin_width(ui, &[&fmt(0.001), &fmt(1e9)]),
-                    "How many times the real distance the deviations and the
-tolerance line are drawn: 1 is true to size.",
-                ),
-                &f,
-            );
+            ui.add_enabled_ui(!auto, |ui| {
+                changed |= widgets::number_field(
+                    ui,
+                    &p,
+                    "deviation_scale",
+                    &mut scale,
+                    DEVIATION_SCALES,
+                    Field::new(width, "How many times the real distance the deviations and the\ntolerance line are drawn: 1 is true to size."),
+                    &f,
+                );
+            });
         });
         changed
     });
     plot.deviation_scale = scale;
-    if changed {
-        plot.refresh_tolerance_line();
-    }
-    if toggled || changed {
+    plot.deviation_auto = auto;
+    if toggled {
         plot.refresh_deviation();
     }
 }

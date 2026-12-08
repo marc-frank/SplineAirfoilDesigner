@@ -6,13 +6,14 @@ use eframe::egui::{self, Align, Key, KeyboardShortcut, Layout, Modifiers, RichTe
 use spline_fitter::geometry::AirfoilData;
 use spline_fitter::models::FitResult;
 
-use crate::dialogs::{Dialog, ReportPanel};
+use crate::dialogs::Dialog;
+use crate::report::ReportPanel;
 use crate::explorer::{ExplorerState, Projects};
 use crate::fitting::Running;
 use crate::history::History;
 use crate::job::LiveMode;
 use crate::plots::{ComparisonPlot, LossPlot, MainPlot};
-use crate::settings::{AdvancedBaseline, Settings, Values};
+use crate::settings::{Settings, Values};
 use crate::store::Store;
 use crate::theme::{self, size, typeface, Palette, ThemeMode};
 use crate::widgets;
@@ -50,7 +51,10 @@ pub struct App {
     pub temperature: i32,
     pub scroll_ms: u64,
     pub zoom_ms: u64,
-    applied: Option<(bool, i32, u64)>,
+    /// The browser asks for reduced motion (`prefers-reduced-motion`):
+    /// the glides and the opening of a section take no time.
+    pub reduced_motion: bool,
+    applied: Option<(ThemeMode, i32, u64)>,
     pub store: Store,
     pub settings: Settings,
     /// The settings as of the end of the previous frame.
@@ -58,8 +62,11 @@ pub struct App {
     pub history: History<Values>,
     /// Changes made now are the program's, not the user's (no undo step).
     pub quiet: bool,
-    pub baseline: AdvancedBaseline,
-    pub advanced_open: bool,
+    /// Where an automatic tolerance came from (Auto's note).
+    pub tolerance_source: Option<spline_fitter::analysis::ToleranceSource>,
+    /// The rows of the settings column as last drawn: each label and its
+    /// parts of the grid (the tests find the fields by them).
+    pub settings_rows: Vec<(String, crate::theme::GridRow)>,
     /// The airfoil on screen: the project's `current` one, cut as it was
     /// last fitted.
     pub airfoil: Option<AirfoilData>,
@@ -76,9 +83,29 @@ pub struct App {
     pub sidebar_visible: bool,
     /// Where the sidebar was on the last frame (its fields are settings).
     pub sidebar_rect: egui::Rect,
-    /// Put the side panels back to their default widths on the next frame.
+    /// Put the sidebar back to its default width on the next frame.
     pub reset_sidebar: bool,
-    pub reset_explorer: bool,
+    /// Where the regions of the body were on the last frame.
+    pub regions: crate::sheet::Regions,
+    /// What of the report's convergence chart was in view on the last
+    /// frame.
+    pub convergence_seen: Option<egui::Rect>,
+    /// The report column is wanted (View > Report column); it shows where
+    /// it leaves the profile room enough.
+    pub report_column: bool,
+    /// The report's tab: Report or Points.
+    pub report_tab: usize,
+    /// The Points tab's table: the data or the control points.
+    pub point_kind: usize,
+    /// The folded sheet's tab: the profile, the report or the points.
+    pub sheet_tab: usize,
+    /// The report column's width as the user dragged it.
+    pub report_width: Option<f32>,
+    /// The log's height as the user dragged it.
+    pub log_height: Option<f32>,
+    /// The sheet is folded to its title row (the rule dragged up past its
+    /// minimum).
+    pub sheet_folded: bool,
     /// A submenu button its access key chose: it opens on the next frame.
     open_submenu: Option<egui::Id>,
     /// Ctrl+Enter was pressed: fit once the sidebar has taken its fields.
@@ -101,10 +128,8 @@ pub struct App {
     /// A fit `on_fit` prepared: it starts on the next frame.
     pub preparing: Option<Box<(spline_fitter::models::SplineConfig, spline_fitter::models::OptimizationConfig, AirfoilData)>>,
     pub dialog: Option<Dialog>,
-    /// The report of the shown fit, for the Report and Shape views.
+    /// The report of the shown fit, for the report column.
     pub report_panel: Option<ReportPanel>,
-    /// The bottom-left block's view: convergence, report or shape.
-    pub bottom_view: usize,
     pub batch_source: String,
     pub batch_target: String,
     /// The main window, which owns the native file pickers (none under test).
@@ -133,11 +158,22 @@ impl App {
         let temperature = store.int("theme/temperature", 0).clamp(-100, 100) as i32;
         let scroll_ms = (store.int("motion/scroll_ms", DEFAULT_SCROLL_MS as i64).clamp(0, MAX_MOTION_MS as i64)) as u64;
         let zoom_ms = (store.int("motion/zoom_ms", DEFAULT_ZOOM_MS as i64).clamp(0, MAX_MOTION_MS as i64)) as u64;
+        #[cfg(target_arch = "wasm32")]
+        let reduced_motion = crate::web::reduces_motion();
+        #[cfg(not(target_arch = "wasm32"))]
+        let reduced_motion = false;
+        // Reduced motion sets both glides to 0 (the user's own stay stored).
+        let (scroll_ms, zoom_ms) = if reduced_motion { (0, 0) } else { (scroll_ms, zoom_ms) };
         let mut explorer = ExplorerState::with_column_names(&store.string("explorer/columns", ""));
         explorer.pivot = store.bool("explorer/pivot", false);
-        explorer.tab = store.int("explorer/tab", 0).clamp(0, crate::explorer::EXPLORER_TABS.len() as i64 - 1) as usize;
+        explorer.chart = store.bool("explorer/chart", false);
         let (explorer_visible, sidebar_visible) = (store.bool("panels/explorer", true), store.bool("panels/sidebar", true));
-        let bottom_view = store.int("view/bottom", 0).clamp(0, 2) as usize;
+        let stored_size = |key: &str| Some(store.float(key, -1.0) as f32).filter(|w| *w > 0.0);
+        let (report_width, log_height) = (stored_size("panels/report_width"), stored_size("panels/log_height"));
+        let report_column = store.bool("panels/report", true);
+        let report_tab = store.int("report/tab", 0).clamp(0, 1) as usize;
+        let point_kind = store.int("report/points", 0).clamp(0, 1) as usize;
+        let sheet_folded = store.bool("panels/sheet_folded", false);
         let mut settings = Settings::default();
         if let Some(kept) = store.value("sidebar") {
             settings.restore(&Values::from_json(kept, &settings.values()));
@@ -149,14 +185,15 @@ impl App {
             temperature,
             scroll_ms,
             zoom_ms,
+            reduced_motion,
             applied: None,
             store,
             history: History::new(settings.values()),
             before: settings.clone(),
-            baseline: AdvancedBaseline::of(&settings),
             settings,
             quiet: false,
-            advanced_open: false,
+            tolerance_source: None,
+            settings_rows: Vec::new(),
             airfoil: None,
             fit: None,
             status: "Ready".into(),
@@ -171,7 +208,15 @@ impl App {
             sidebar_visible,
             sidebar_rect: egui::Rect::NOTHING,
             reset_sidebar: false,
-            reset_explorer: false,
+            regions: Default::default(),
+            convergence_seen: None,
+            report_column,
+            report_tab,
+            point_kind,
+            sheet_tab: 0,
+            report_width,
+            log_height,
+            sheet_folded,
             open_submenu: None,
             fit_requested: false,
             discard_confirmed: false,
@@ -184,7 +229,6 @@ impl App {
             preparing: None,
             dialog: None,
             report_panel: None,
-            bottom_view,
             batch_source: String::new(),
             batch_target: String::new(),
             parent: crate::parent::ParentWindow::of(cc),
@@ -210,9 +254,12 @@ impl App {
             extrema: m.show_extrema,
             comb: m.comb_on,
             comb_quantity: m.comb.quantity,
+            comb_linear: m.comb.law == crate::plots::CombLaw::Linear,
+            comb_auto: m.comb.auto,
             comb_height: m.comb.height,
             comb_density: m.comb.density,
             deviation: m.deviation_on,
+            deviation_auto: m.deviation_auto,
             deviation_scale: m.deviation_scale,
             live: self.live_mode as usize,
             loss_x: self.loss.x_axis,
@@ -237,10 +284,13 @@ impl App {
         m.comb.quantity = (s.int("display/comb_quantity", d.comb_quantity as i64).max(0) as usize).min(crate::overlays::QUANTITIES.len() - 1);
         // As their fields take them (dialogs::comb_toggle).
         let (heights, densities) = (crate::dialogs::COMB_HEIGHTS, crate::dialogs::COMB_DENSITIES);
+        m.comb.law = if s.bool("display/comb_linear", d.comb_linear) { crate::plots::CombLaw::Linear } else { crate::plots::CombLaw::Compressed };
+        m.comb.auto = s.bool("display/comb_auto", d.comb_auto);
         let height = s.float("display/comb_height", d.comb_height);
         m.comb.height = if height.is_finite() { height.clamp(heights.0, heights.1) } else { d.comb_height };
         m.comb.density = s.int("display/comb_density", d.comb_density as i64).clamp(densities.0 as i64, densities.1 as i64) as usize;
         m.deviation_on = s.bool("display/deviation", d.deviation);
+        m.deviation_auto = s.bool("display/deviation_auto", d.deviation_auto);
         m.deviation_scale = s.float("display/deviation_scale", d.deviation_scale);
         if !(m.deviation_scale.is_finite() && m.deviation_scale > 0.0) {
             m.deviation_scale = d.deviation_scale;
@@ -277,9 +327,12 @@ impl App {
         s.set_bool("display/extrema", d.extrema);
         s.set_bool("display/comb", d.comb);
         s.set_int("display/comb_quantity", d.comb_quantity as i64);
+        s.set_bool("display/comb_linear", d.comb_linear);
+        s.set_bool("display/comb_auto", d.comb_auto);
         s.set_float("display/comb_height", d.comb_height);
         s.set_int("display/comb_density", d.comb_density as i64);
         s.set_bool("display/deviation", d.deviation);
+        s.set_bool("display/deviation_auto", d.deviation_auto);
         s.set_float("display/deviation_scale", d.deviation_scale);
         s.set_int("display/live", d.live as i64);
         s.set_int("display/loss_x", d.loss_x as i64);
@@ -305,23 +358,30 @@ impl App {
         crate::chime::error();
     }
 
-    /// The decimal point, theme and motion settings in effect.
-    fn apply_theme(&mut self, ctx: &egui::Context) {
-        let dark = match self.theme_mode {
-            ThemeMode::Light => false,
-            ThemeMode::Dark => true,
-            ThemeMode::System => ctx.system_theme().is_none_or(|t| t == egui::Theme::Dark),
-        };
-        let key = (dark, self.temperature, self.scroll_ms);
-        if self.applied == Some(key) {
-            return;
+    /// The theme and motion settings in effect, before anything is drawn.
+    /// Both of egui's styles, light and dark, are built from the palettes
+    /// up front, so a switch of the mode (by the user or by the system)
+    /// only picks the other one and never draws a frame of the wrong
+    /// widgets; the palette for painting is read from the mode egui shows.
+    /// A change made in the app (View > Theme...) is applied here, at the
+    /// start of the next pass: egui gave this pass's root `ui` the style
+    /// before it, so the root takes the new one too, and nothing drawn in
+    /// this pass mixes the two.
+    fn apply_theme(&mut self, ui: &mut Ui) {
+        let ctx = ui.ctx().clone();
+        let key = (self.theme_mode, self.temperature, self.scroll_ms);
+        if self.applied != Some(key) {
+            self.applied = Some(key);
+            theme::install(&ctx, self.temperature);
+            let seconds = self.scroll_ms as f32 / 1000.0;
+            ctx.all_styles_mut(|s| s.scroll_animation.duration = egui::Rangef::new(seconds * 0.3, seconds));
+            ctx.set_theme(self.theme_mode.preference());
+            ui.set_style(ctx.global_style());
         }
-        self.applied = Some(key);
-        self.palette = Palette::new(dark, self.temperature);
-        theme::apply(ctx, &self.palette);
-        let seconds = self.scroll_ms as f32 / 1000.0;
-        ctx.all_styles_mut(|s| s.scroll_animation.duration = egui::Rangef::new(seconds * 0.3, seconds));
-        ctx.set_theme(if dark { egui::Theme::Dark } else { egui::Theme::Light });
+        let dark = ctx.theme() == egui::Theme::Dark;
+        if self.palette.dark != dark || self.palette != Palette::new(dark, self.temperature) {
+            self.palette = Palette::new(dark, self.temperature);
+        }
     }
 
     pub fn set_theme(&mut self, mode: Option<ThemeMode>, temperature: Option<i32>) {
@@ -450,8 +510,15 @@ impl App {
         if pressed(ctrl(Key::E)) && self.fit.is_some() {
             self.on_export_cad();
         }
-        if pressed(ctrl(Key::R)) && self.fit.is_some() {
+        if pressed(ctrl(Key::R)) {
             self.on_report();
+        }
+        // F6 gives the profile the keys: arrows pan, + and - zoom, 0
+        // autoscales.
+        if let Some(id) = self.main_plot.drawn.id.filter(|_| self.main_plot.has_data()) {
+            if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F6)) {
+                ctx.memory_mut(|m| m.request_focus(id));
+            }
         }
         // Ctrl+Enter fits, also from a settings field: the field gives up
         // the focus, so its text is committed when the sidebar is drawn,
@@ -515,10 +582,27 @@ impl App {
                     self.project_saved(std::path::PathBuf::from(&path));
                 }
             }
-            Incoming::Status(text) => self.set_status(text),
+            Incoming::Cancelled { project } => {
+                // Nothing waits for a save of the project that did not happen.
+                if project {
+                    self.saved_later = None;
+                }
+                self.set_status("Save cancelled.");
+            }
             Incoming::Failed(text) => {
                 // A save that did not end: nothing waits for it any more.
                 self.saved_later = None;
+                self.fail(text);
+            }
+            Incoming::Emptied(note) => {
+                // Said after what the status line says of the save (it was
+                // cancelled, or why it failed), which stays.
+                let said = self.status.trim_end().to_string();
+                let text = match said.as_str() {
+                    "" => note,
+                    s if s.ends_with('.') => format!("{s} {note}"),
+                    s => format!("{s}. {note}"),
+                };
                 self.fail(text);
             }
             Incoming::Folder { target, path } => {
@@ -560,22 +644,13 @@ impl App {
         let bar = egui::style::StyleModifier::new(|style| {
             egui::containers::menu::menu_style(style);
             style.spacing.button_padding = egui::vec2(10.0, 4.0);
-            style.spacing.item_spacing.x = size::GAP;
+            style.spacing.item_spacing.x = size::CONTROL_GAP;
         });
-        // Menus on the field grey, 4 px above and below their items.
-        let field = self.palette.field;
-        let items = egui::style::StyleModifier::new(move |style| {
-            egui::containers::menu::menu_style(style);
-            style.spacing.button_padding = egui::vec2(22.0, 5.0);
-            style.spacing.item_spacing.y = 0.0;
-            style.spacing.menu_margin = egui::Margin::symmetric(0, 4);
-            style.visuals.window_fill = field;
-            style.visuals.menu_corner_radius = egui::CornerRadius::ZERO;
-        });
+        let items = menu_items_style(&self.palette);
         let p = self.palette.clone();
         let mut titles = Vec::new();
         egui::MenuBar::new().style(bar).config(egui::containers::menu::MenuConfig::new().style(items)).ui(ui, |ui| {
-            ui.add_space(size::GAP);
+            ui.add_space(size::CONTROL_GAP);
             titles.push(bar_menu(ui, "&File", |ui| {
                 let has_project = self.projects.file.is_some();
                 let entries = [
@@ -689,11 +764,12 @@ impl App {
                     ("&Fit report", "Ctrl+R"),
                     ("Project &explorer", "Ctrl+Shift+E"),
                     ("&Sidebar", "Ctrl+B"),
+                    ("&Report column", ""),
                     ("&Theme...", ""),
                     ("&Scrolling and zooming...", ""),
                 ];
                 let m = MenuLayout::of(ui, &entries, true);
-                if m.item(ui, &p, entries[0], has_fit, None) {
+                if m.item(ui, &p, entries[0], true, None) {
                     self.on_report();
                 }
                 menu_separator(ui);
@@ -703,29 +779,35 @@ impl App {
                 if m.item(ui, &p, entries[2], true, Some(self.sidebar_visible)) {
                     self.set_sidebar_visible(!self.sidebar_visible);
                 }
+                if m.item(ui, &p, entries[3], true, Some(self.report_column)) {
+                    self.set_report_column(!self.report_column);
+                }
                 menu_separator(ui);
-                if m.item(ui, &p, entries[3], true, None) {
+                if m.item(ui, &p, entries[4], true, None) {
                     self.dialog = Some(Dialog::theme(self));
                 }
-                if m.item(ui, &p, entries[4], true, None) {
+                if m.item(ui, &p, entries[5], true, None) {
                     self.dialog = Some(Dialog::motion(self));
                 }
             }));
             titles.push(bar_menu(ui, "&Help", |ui| {
                 // The browser's page is the latest release: nothing to check.
-                let all = [("&About", ""), ("Check for &updates", ""), ("Check when the app &starts", "")];
-                let entries = &all[..if WEB { 1 } else { all.len() }];
+                let all = [("&About", ""), ("&Licences...", ""), ("Check for &updates", ""), ("Check when the app &starts", "")];
+                let entries = &all[..if WEB { 2 } else { all.len() }];
                 let m = MenuLayout::of(ui, entries, !WEB);
                 if m.item(ui, &p, entries[0], true, None) {
                     self.set_status(format!("{} {}", spline_fitter::APP_NAME, spline_fitter::VERSION));
                 }
+                if m.item(ui, &p, entries[1], true, None) {
+                    self.dialog = Some(crate::dialogs::Dialog::Licences);
+                }
                 #[cfg(not(target_arch = "wasm32"))]
                 {
                     menu_separator(ui);
-                    if m.item(ui, &p, entries[1], true, None) {
+                    if m.item(ui, &p, entries[2], true, None) {
                         self.check_for_updates(ui.ctx());
                     }
-                    if m.item(ui, &p, entries[2], true, Some(self.updates.on_start)) {
+                    if m.item(ui, &p, entries[3], true, Some(self.updates.on_start)) {
                         self.set_update_check(!self.updates.on_start);
                     }
                 }
@@ -735,12 +817,12 @@ impl App {
             // for a newer release. A newer release that is known is
             // offered left of it.
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.add_space(size::GAP);
+                ui.add_space(size::CONTROL_GAP);
                 let this = format!("v{}", spline_fitter::VERSION);
                 let name = format!("{} {}", spline_fitter::APP_NAME, spline_fitter::VERSION);
                 // In the browser the page is the release: nothing to check.
                 #[cfg(target_arch = "wasm32")]
-                ui.label(RichText::new(this).color(p.text_3)).on_hover_text(name);
+                ui.label(RichText::new(this).color(p.pencil)).on_hover_text(name);
                 #[cfg(not(target_arch = "wasm32"))]
                 {
                     let latest = self.updates.latest.as_ref().map(|release| release.version.clone());
@@ -748,7 +830,7 @@ impl App {
                         Some(version) => format!("{name}. {version} is available. Click to check again."),
                         None => format!("{name}. Click to check for a newer release."),
                     };
-                    if ui.add(egui::Button::new(RichText::new(this).color(p.text_3))).on_hover_text(tip).clicked() {
+                    if ui.add(egui::Button::new(RichText::new(this).color(p.pencil))).on_hover_text(tip).clicked() {
                         self.check_for_updates(ui.ctx());
                     }
                     if let Some(version) = latest {
@@ -795,17 +877,38 @@ impl App {
     }
 
     fn status_bar(&mut self, ui: &mut Ui) {
-        let p = &self.palette;
+        let p = &self.palette.clone();
+        let mut show_log = false;
         let margin = egui::Margin { left: 8, right: 8, top: 2, bottom: 3 };
-        egui::Panel::bottom("status").frame(egui::Frame::new().fill(p.window).inner_margin(margin)).show(ui, |ui| {
-            let color = if self.status_failed { p.error } else { p.text_2 };
-            ui.label(RichText::new(&self.status).color(color));
+        egui::Panel::bottom("status").exact_size(size::STATUS_HEIGHT).frame(egui::Frame::new().fill(p.frame).inner_margin(margin)).show(ui, |ui| {
+            let color = if self.status_failed { p.alert } else { p.pencil };
+            ui.horizontal_centered(|ui| {
+                // The log hidden, the way back is here, at the right.
+                if !self.explorer_visible {
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.add_space(size::GRIP);
+                        if widgets::flat_icon_button(ui, p, crate::theme::Glyph::ChevronUp, "Show the project explorer (Ctrl+Shift+E)").clicked() {
+                            show_log = true;
+                        }
+                        ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                            ui.add(egui::Label::new(RichText::new(&self.status).color(color)).truncate()).on_hover_text(&self.status);
+                        });
+                    });
+                } else {
+                    // One line, never wrapping: a long message ends in an
+                    // ellipsis and shows whole on hover.
+                    ui.add(egui::Label::new(RichText::new(&self.status).color(color)).truncate()).on_hover_text(&self.status);
+                }
+            });
             // The size grip in the window's corner (none when maximized).
             if !ui.input(|i| i.viewport().maximized.unwrap_or(false)) {
                 let corner = ui.max_rect().right_bottom() + egui::vec2(margin.right as f32, margin.bottom as f32);
                 widgets::size_grip(ui, p, corner);
             }
         });
+        if show_log {
+            self.set_explorer_visible(true);
+        }
     }
 
     fn title(&self) -> String {
@@ -815,168 +918,6 @@ impl App {
         }
     }
 
-    fn central(&mut self, ui: &mut Ui) {
-        let p = self.palette.clone();
-        let frame = egui::Frame::new().fill(p.window).inner_margin(egui::Margin::same(8));
-        egui::CentralPanel::default().frame(frame).show(ui, |ui| {
-            // Toolbar, main plot and the bottom plots a gap apart; the plots
-            // share the height 3 : 2.
-            ui.spacing_mut().item_spacing = egui::vec2(size::GAP, size::GAP);
-            self.plot_toolbar(ui);
-            let total = ui.available_height();
-            let main_height = (total - size::GAP) * 0.6;
-            // The tolerance line follows the sidebar: shown as soon as the
-            // goal is a largest deviation, drawn from the data, not the fit.
-            let s = &self.settings;
-            let goal = s.tolerance_mode() && s.tolerance_metric == spline_fitter::models::ToleranceMetric::MaxDeviation;
-            self.main_plot.set_tolerance(Some(s.tolerance).filter(|t| goal && t.is_finite() && *t > 0.0));
-            ui.allocate_ui(egui::vec2(ui.available_width(), main_height), |ui| self.main_plot.show(ui, &p, self.zoom_ms));
-            let rest = ui.available_height();
-            let wide = ui.available_width() >= 2.0 * 440.0 + size::GROUP;
-            // The bottom plots are a group's space apart.
-            let between = size::GROUP - size::GAP;
-            if wide {
-                let half = (ui.available_width() - size::GROUP) / 2.0;
-                ui.horizontal(|ui| {
-                    ui.allocate_ui(egui::vec2(half, rest), |ui| self.loss_block(ui));
-                    ui.add_space(between);
-                    ui.allocate_ui(egui::vec2(half, rest), |ui| self.comparison_block(ui));
-                });
-            } else {
-                let half = (rest - size::GROUP) / 2.0;
-                ui.allocate_ui(egui::vec2(ui.available_width(), half), |ui| self.loss_block(ui));
-                ui.add_space(between);
-                ui.allocate_ui(egui::vec2(ui.available_width(), half), |ui| self.comparison_block(ui));
-            }
-        });
-    }
-
-    fn plot_toolbar(&mut self, ui: &mut Ui) {
-        let p = self.palette.clone();
-        // The live preview setting at the right of the display toggles, or
-        // under them when the plot is too narrow for both.
-        let font = egui::FontId::proportional(crate::theme::typeface::BASE);
-        let live_width = crate::fonts::layout_width(ui, "Live preview", &font, false) + size::GAP + widgets::combo_width(ui, &LiveMode::LABELS);
-        let mut wraps = false;
-        // The toggles in the order of what they show: the curve and what
-        // makes it, then what is measured on it. As many to a row as fit.
-        let mut rows: Vec<Vec<PlotToggle>> = vec![vec![]];
-        let mut used = 0.0;
-        for toggle in PlotToggle::ALL {
-            let width = toggle.width(ui);
-            if used > 0.0 && used + size::GAP + width > ui.available_width() {
-                rows.push(vec![]);
-                used = 0.0;
-            }
-            used += if used > 0.0 { size::GAP } else { 0.0 } + width;
-            rows.last_mut().unwrap().push(toggle);
-        }
-        let last = rows.len() - 1;
-        for (i, row) in rows.into_iter().enumerate() {
-            if i > 0 {
-                ui.add_space(size::GAP - ui.spacing().item_spacing.y);
-            }
-            ui.horizontal(|ui| {
-                for toggle in row {
-                    self.plot_toggle(ui, &p, toggle);
-                }
-                if i == last {
-                    wraps = ui.available_width() < live_width + size::GAP;
-                    if !wraps {
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| self.live_preview(ui, &p, true));
-                    }
-                }
-            });
-        }
-        if wraps {
-            ui.add_space(size::GAP - ui.spacing().item_spacing.y);
-            ui.horizontal(|ui| self.live_preview(ui, &p, false));
-        }
-    }
-
-    /// One of the plot's display toggles.
-    fn plot_toggle(&mut self, ui: &mut Ui, p: &crate::theme::Palette, toggle: PlotToggle) {
-        let plot = &mut self.main_plot;
-        match toggle {
-            PlotToggle::Curve => crate::dialogs::curve_toggle(self, ui),
-            PlotToggle::Polygon => {
-                let tip = "Display the control points of every section\nand the lines joining them.";
-                if widgets::toggle_button(ui, p, toggle.text(), plot.show_polygon, tip).clicked() {
-                    plot.show_polygon = !plot.show_polygon;
-                }
-            }
-            PlotToggle::Knots => {
-                if widgets::toggle_button(ui, p, toggle.text(), plot.show_knots, "Mark the curve points at the knots of every section.").clicked() {
-                    plot.show_knots = !plot.show_knots;
-                    plot.refresh_knots();
-                }
-            }
-            PlotToggle::Comb => crate::dialogs::comb_toggle(self, ui),
-            PlotToggle::Extrema => {
-                let tip = "Mark the curvature extrema the fit report counts (dots)\nand the inflections, where the curvature changes sign (rings).";
-                if widgets::toggle_button(ui, p, toggle.text(), plot.show_extrema, tip).clicked() {
-                    plot.show_extrema = !plot.show_extrema;
-                    plot.refresh_extrema();
-                }
-            }
-            PlotToggle::Deviation => crate::dialogs::deviation_toggle(self, ui),
-        }
-    }
-
-    /// The Live preview label and combo (`reversed` in a right-to-left row).
-    fn live_preview(&mut self, ui: &mut Ui, p: &crate::theme::Palette, reversed: bool) {
-        let label = |ui: &mut Ui| widgets::toolbar_label(ui, p, "Live preview");
-        if !reversed {
-            label(ui);
-        }
-        let mut mode = self.live_mode as usize;
-        let tip = "How often the plots update while fitting.\nMinimal: only at the end. Moderate: once a second.\nDetailed: every iteration (slower).";
-        if widgets::combo(ui, p, "live_mode", &mut mode, &LiveMode::LABELS, 0.0, tip) {
-            self.live_mode = LiveMode::ALL[mode];
-            if let Some(live) = self.running.as_ref().map(|r| r.live()) {
-                live.set_mode(self.live_mode);
-            }
-        }
-        if reversed {
-            label(ui);
-        }
-    }
-}
-
-/// The display toggles above the main plot.
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum PlotToggle {
-    Curve,
-    Polygon,
-    Knots,
-    Comb,
-    Extrema,
-    Deviation,
-}
-
-impl PlotToggle {
-    const ALL: [PlotToggle; 6] =
-        [PlotToggle::Curve, PlotToggle::Polygon, PlotToggle::Knots, PlotToggle::Comb, PlotToggle::Extrema, PlotToggle::Deviation];
-
-    fn text(self) -> &'static str {
-        match self {
-            PlotToggle::Curve => crate::dialogs::CURVE_TOGGLE,
-            PlotToggle::Polygon => "Control polygon",
-            PlotToggle::Knots => "Knots",
-            PlotToggle::Comb => crate::dialogs::COMB_TOGGLE,
-            PlotToggle::Extrema => "Curvature points",
-            PlotToggle::Deviation => crate::dialogs::DEVIATION_TOGGLE,
-        }
-    }
-
-    /// With a drop-down of settings beside it.
-    fn has_settings(self) -> bool {
-        matches!(self, PlotToggle::Curve | PlotToggle::Comb | PlotToggle::Deviation)
-    }
-
-    fn width(self, ui: &Ui) -> f32 {
-        widgets::tool_button_width(ui, self.text()) + if self.has_settings() { size::ARROW_BUTTON_WIDTH } else { 0.0 }
-    }
 }
 
 /// The plot and view choices kept between sessions: the plot toggles and
@@ -991,9 +932,12 @@ struct Display {
     extrema: bool,
     comb: bool,
     comb_quantity: usize,
+    comb_linear: bool,
+    comb_auto: bool,
     comb_height: f64,
     comb_density: usize,
     deviation: bool,
+    deviation_auto: bool,
     deviation_scale: f64,
     live: usize,
     loss_x: usize,
@@ -1002,10 +946,24 @@ struct Display {
     runs_y: &'static str,
 }
 
+/// The style of a menu's items: on the field grey, 4 px above and below
+/// them.
+pub(crate) fn menu_items_style(p: &Palette) -> egui::style::StyleModifier {
+    let field = p.field;
+    egui::style::StyleModifier::new(move |style| {
+        egui::containers::menu::menu_style(style);
+        style.spacing.button_padding = egui::vec2(22.0, 5.0);
+        style.spacing.item_spacing.y = 0.0;
+        style.spacing.menu_margin = egui::Margin::symmetric(0, 4);
+        style.visuals.window_fill = field;
+        style.visuals.menu_corner_radius = egui::CornerRadius::ZERO;
+    })
+}
+
 /// The columns of a menu as Qt lays them out: the text 20 px in (and a
 /// check column more when an item can be checked), the shortcuts in a
 /// column of their own at the right, 24 px from the edge.
-struct MenuLayout {
+pub(crate) struct MenuLayout {
     text_x: f32,
     shortcut_x: f32,
     width: f32,
@@ -1023,9 +981,9 @@ impl MenuLayout {
 
     /// Qt's rule: the widest entry (its text, padding, and the tab when it
     /// has a shortcut) and the widest shortcut.
-    fn of(ui: &Ui, entries: &[(&str, &str)], checkable: bool) -> Self {
+    pub(crate) fn of(ui: &Ui, entries: &[(&str, &str)], checkable: bool) -> Self {
         let font = egui::FontId::proportional(typeface::BASE);
-        let width = |t: &str| crate::fonts::layout_width(ui, &access_key(t).0, &font, false);
+        let width = |t: &str| crate::fonts::layout_width(ui, &access_key(t).0, &font);
         let check = if checkable { Self::CHECK_WIDTH } else { 0.0 };
         let entry = entries
             .iter()
@@ -1039,16 +997,16 @@ impl MenuLayout {
 
     /// An item (checked or not when `check` is given); true when clicked,
     /// which closes the menu.
-    fn item(&self, ui: &mut Ui, p: &crate::theme::Palette, (text, shortcut): (&str, &str), enabled: bool, check: Option<bool>) -> bool {
+    pub(crate) fn item(&self, ui: &mut Ui, p: &crate::theme::Palette, (text, shortcut): (&str, &str), enabled: bool, check: Option<bool>) -> bool {
         let (rect, response) =
             ui.allocate_exact_size(egui::vec2(self.width, Self::ROW), if enabled { egui::Sense::click() } else { egui::Sense::hover() });
         if enabled && response.hovered() {
-            ui.painter().rect_filled(rect, 0.0, p.select);
+            ui.painter().rect_filled(rect, 0.0, p.selected);
         }
-        let color = if enabled { p.text } else { p.text_3 };
+        let color = if enabled { p.ink } else { p.disabled };
         let font = egui::FontId::proportional(typeface::BASE);
         if check == Some(true) {
-            crate::theme::Glyph::MenuCheck.paint(ui.painter(), egui::pos2(rect.left() + 7.0, rect.center().y + 0.5), 12.0, color);
+            crate::theme::Glyph::Check.paint(ui.painter(), egui::pos2(rect.left() + 7.0, rect.center().y + 0.5), size::CHECK_BOX, color);
         }
         paint_access_text(ui, egui::pos2(rect.left() + self.text_x, rect.center().y), text, color);
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, access_key(text).0));
@@ -1137,7 +1095,7 @@ fn access_key_pressed(ui: &Ui, text: &str) -> bool {
 fn bar_menu<'t>(ui: &mut Ui, title: &'t str, content: impl FnOnce(&mut Ui)) -> (&'t str, egui::Response) {
     let font = egui::FontId::proportional(typeface::BASE);
     let plain = access_key(title).0;
-    let width = crate::fonts::layout_width(ui, &plain, &font, false) + 2.0 * ui.spacing().button_padding.x;
+    let width = crate::fonts::layout_width(ui, &plain, &font) + 2.0 * ui.spacing().button_padding.x;
     let button = egui::Button::new(plain).min_size(egui::vec2(width, 0.0));
     let (response, _) = egui::containers::menu::MenuButton::from_button(button).ui(ui, content);
     underline_button(ui, &response, title, true);
@@ -1146,7 +1104,7 @@ fn bar_menu<'t>(ui: &mut Ui, title: &'t str, content: impl FnOnce(&mut Ui)) -> (
 
 /// The arrow of a submenu entry: a small triangle near the menu's edge.
 fn submenu_arrow(ui: &Ui, p: &crate::theme::Palette, rect: egui::Rect) {
-    let color = if ui.is_enabled() { p.text_2 } else { p.text_3 };
+    let color = if ui.is_enabled() { p.pencil } else { p.disabled };
     let tip = egui::pos2(rect.right() - 5.5, rect.center().y);
     let points = vec![tip + egui::vec2(-4.5, -4.5), tip + egui::vec2(-4.5, 4.5), tip];
     ui.painter().add(egui::Shape::convex_polygon(points, color, egui::Stroke::NONE));
@@ -1182,7 +1140,7 @@ impl eframe::App for App {
                 i.smooth_scroll_delta = egui::Vec2::ZERO;
             });
         }
-        self.apply_theme(&ctx);
+        self.apply_theme(ui);
         self.tick_job(&ctx);
         #[cfg(not(target_arch = "wasm32"))]
         self.tick_updates();
@@ -1207,7 +1165,7 @@ impl eframe::App for App {
         }
 
         let p = self.palette.clone();
-        let menu = egui::Panel::top("menu").exact_size(size::MENU_BAR_HEIGHT).frame(egui::Frame::new().fill(p.window)).show(ui, |ui| {
+        let menu = egui::Panel::top("menu").exact_size(size::MENU_BAR_HEIGHT).frame(egui::Frame::new().fill(p.frame)).show(ui, |ui| {
             ui.spacing_mut().interact_size.y = size::MENU_BAR_HEIGHT - 1.0;
             self.menu_bar(ui)
         });
@@ -1219,12 +1177,8 @@ impl eframe::App for App {
         } else {
             self.sidebar_rail(ui);
         }
-        if self.explorer_visible {
-            self.explorer_panel(ui);
-        } else {
-            self.explorer_rail(ui);
-        }
-        self.central(ui);
+        self.body(ui);
+        self.column_popup(&ctx);
         self.show_dialogs(&ctx);
 
         self.settle_settings();

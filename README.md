@@ -81,6 +81,17 @@ minutes and are ignored by default:
 cargo test --release -p bspline-varpro -- --ignored
 ```
 
+Projects of your own are imported, saved and opened again by ignored tests
+named by environment variables (the files are only read):
+`SPLINE_FITTER_LIBRARY` names a project of format 1 or 2 (also opened and
+saved, as a copy, in the window) and `SPLINE_FITTER_AG25` one whose runs
+used retired optimizers; `SPLINE_FITTER_AIRFOILS` names a folder of `.dat`
+files for the zoom to every mistake in them.
+
+```bash
+SPLINE_FITTER_LIBRARY=library.asfproj cargo test --release -p spline-fitter -p spline-fitter-gui -- --ignored real_project --nocapture
+```
+
 Building the workspace needs Python 3.9 or later installed, for the Python
 module's crate.
 
@@ -126,10 +137,14 @@ Source is set to GitHub Actions). In the browser:
   Access API: Save writes over the opened project, recent files reopen, and
   batch conversion works on folders. Other browsers open with the file picker
   or by dropping a file on the page and save as downloads.
+- Save project as asks where to save before it writes, while the click
+  still lets the page show the picker. Chrome and Edge empty the chosen file
+  as soon as it is chosen, so a Save as that is then cancelled or fails
+  leaves that file empty, and the status line says so. Save over the opened
+  project leaves it as it was when cancelled, as on the desktop.
 - The page asks before it is closed with unsaved runs, works offline after
-  one visit, and can be installed as an app. It carries Selawik (Microsoft's
-  open stand-in for Segoe UI) and Cascadia Mono, both under the SIL Open Font
-  License, so it looks as on Windows.
+  one visit, and can be installed as an app. It carries the same typeface as
+  the desktop app, B612 (SIL Open Font License), so it looks the same.
 
 ## Python
 
@@ -152,7 +167,8 @@ import bspline_varpro as bv
 name, points, decimals = bv.read_airfoil("naca2412.dat")
 fit = bv.fit_airfoil(points, decimals=decimals)   # as the app fits it
 print(fit)                       # control points, RMS error, max deviation
-report = fit.measure(points)     # deviation, curvature, junctions, LE radius,
+report = fit.measure(points)     # deviation and worst point, curvature and
+                                 # inflections, junctions, LE radius,
                                  # max thickness and camber
 fit.export("naca2412.step", scale=100.0, units="mm", merge=True)
 ```
@@ -220,7 +236,8 @@ reference fits and file outputs (the tests in `crates/*/tests` hold the
 Python results), and differs on purpose where the behaviour was a defect:
 
 - The application starts its own version numbering at 0.1.0 (the Python
-  version was 2.0.0); project files record it as `app_version`.
+  version was 2.0.0); project files record the version that last saved
+  them as `app`.
 - The side bar's Open button opens any file the app opens, an airfoil
   or a project, as the line beside it says (Python's opened airfoils
   only). The menu's Open airfoil and Open project each ask for their
@@ -265,16 +282,15 @@ Python results), and differs on purpose where the behaviour was a defect:
     (four points behind a round nose), rc0864c (a nose cut off straight,
     a corner a point each side of it) and Saratov (a ridge at 40 % of the
     chord).
-  - A run saves the continuity it was fitted with
-    (`SplineConfig::as_fitted`), not the one set: G0 for two sections at a
-    sharp nose, per junction with more (`G3, G0, G3` for four), beside
-    `split_at_corners`, which says that corners were looked for. So the
-    table's Continuity column says and filters what a curve is, and the
-    sidebar keeps what was set for the next airfoil; loading such a run's
+  - A run keeps the settings as they were set and the cut it was fitted
+    on; the continuity its curve has is derived from the two by the
+    function the fit sets its junctions up with
+    (`optimize::fitted_junctions`): G0 for two sections at a sharp nose,
+    per junction with more (`G3, G0, G3` for four). The table's Per
+    junction column, the info box and spline files show that; Load
     settings (also by opening a project, whose last run's settings show)
-    sets the sidebar to what the run saved. Runs of projects written
-    before saved their settings: they are brought to this when read, from
-    the cut their airfoil is kept with.
+    gives back what was set, G3 at the nose included. Runs of 2.0 files
+    that saved the continuity as fitted keep it as their setting.
   - A section that ends at a corner takes of the control-point count what
     its points determine: one fewer than it has, and at least what its
     ends need. With fewer points than that needs, it is fitted to its
@@ -284,14 +300,12 @@ Python results), and differs on purpose where the behaviour was a defect:
   - Spline files name every junction as it is joined (`G0`), and batch
     file names say `no-corners` when corners are left alone.
   - Project files and settings written without `split_at_corners` are
-    read as they were made, without it; an airfoil with corners looked
-    for also stores which junctions are corners (`corner_junctions`) and
-    which junction of the section count each is (`layout_junctions`,
-    `layout_sections`). Earlier versions of this application cut the
-    outline at every corner themselves, one section more for each beside
-    the count's junctions (`section_points` then held the points a section
-    beside a corner had to have): an airfoil of such a project keeps its
-    cut and shows its runs as they were fitted, until it is fitted again.
+    read as they were made, without it. Each run stores its cut: the
+    junction indices and which of them are corners. Earlier versions of
+    this application cut the outline at every corner themselves, one
+    section more for each beside the count's junctions: a run of such a
+    project keeps that cut (with its `layout`) and shows as it was fitted;
+    a new fit cuts the outline by its settings.
 - A geometric junction is written so that neither section is the reference
   (`constraints.rs`): both are reparameterized towards each other by the
   same amounts. They are the same junctions, but listing the points from
@@ -468,8 +482,12 @@ Python results), and differs on purpose where the behaviour was a defect:
   library's tolerance search takes 5e-16 for Python's 1e-7. Smoothing
   values quoted in this list from earlier measurements are of Python's
   weight. The window keeps the sidebar's weight under a new name, so a
-  smoothing kept by an earlier version is not read; project files keep the
-  weights their runs were fitted with, of Python's kind.
+  smoothing kept by an earlier version is not read. Smoothing values
+  stored before 0.3 meant something else: project files keep the weights
+  their runs were fitted with, of Python's kind, as they were written (no
+  rescaling on load), so an old run refitted with its stored value gives
+  a differently smoothed curve (its 1e-3 weighs the bending about 150
+  million times as much as it did then).
   - The reference fit is 8.889e-7 in 32 evaluations (Python 8.978e-7 in
     33), max deviation 4.509e-6 (Python 4.587e-6).
   - The reference tolerance search (1e-6, G2, free knots) ends at 9 and
@@ -535,8 +553,8 @@ Python results), and differs on purpose where the behaviour was a defect:
   other).
 - Tolerance fits use the sidebar's Smoothing weight (Python used a fixed
   1e-7 and greyed the field out), and it can be swept in tolerance mode.
-  Project files are format 1.1.0; tolerance runs of older files are loaded
-  with the 1e-7 they were fitted with.
+  Tolerance runs of project files before format 1.1 are loaded with the
+  1e-7 they were fitted with.
 - A tolerance search is a series of fixed-count fits, each exactly the fit
   a single run of that count makes (fresh, from the same start, the same
   count in every section, with free knots too): from the start count one
@@ -559,16 +577,14 @@ Python results), and differs on purpose where the behaviour was a defect:
   Left, opens and closes it; inside are its runs, plain fixed-count runs.
   Double-clicking the search's row sets the sidebar back to the tolerance
   search; Delete on it deletes it with its runs. A new search of the same
-  settings replaces it. Project files are format 1.2.0: searches are under
-  `tolerance_searches`, each run names its search (`search`); readers of
-  format 1.0 see the runs as plain fixed-count runs.
+  settings replaces it. In the project file a search holds its runs.
 - A project holds several airfoils, where Python's held one. Opening,
   pasting or creating an airfoil adds it to the open project and shows it
   (one the project holds already is shown again, with its latest fit)
   instead of asking about unsaved runs and starting a new project; File >
   New project starts an empty one, and Edit > Remove airfoil from project
   removes the one on screen with its runs (Restore deleted runs brings them
-  back). Every run and search names its airfoil: the run table has an
+  back). Every run and search is of one airfoil: the run table has an
   Airfoil column, and selecting a run shows its airfoil (the Data section
   names the airfoil on screen; there is no list of them beside the
   table). Opening a project selects the first run of the table, so the
@@ -581,8 +597,8 @@ Python results), and differs on purpose where the behaviour was a defect:
   file is named after its airfoil, while the first line says anything
   about it (`as5045.dat` begins "AS5045 (15%) | Ref: http://..."). The file
   name stands in the Data section, the Airfoil column, the statuses and the
-  report's title; the first line is in the Data section's tooltip and in
-  the explorer's info box, and stays the first line of the files written. An
+  report's title; the first line is in the Data section's tooltip and
+  under the report's title, and stays the first line of the files written. An
   airfoil made by New NACA airfoil is `naca2412`; a pasted one, without a
   file, is called by its first line.
 - Batch conversion keeps every finished fit in the project, on its
@@ -593,11 +609,18 @@ Python results), and differs on purpose where the behaviour was a defect:
   the closest), in a folder that says how many fits the search took, so
   the project does not grow by every fit of every file. A search run from
   the sidebar or in a sweep keeps all its fits.
-- The explorer has three tables behind tabs under the project's line:
-  Runs, Coordinates (the points of the airfoil on screen as it is
+- The window is laid out as the Logbook design has it: the settings
+  column at the left, the sheet (the airfoil's title row with the Export
+  icon, the profile and the strip of plot toggles) with the report column
+  at its right, and the project explorer as a log across the full width
+  under them, past a rule that can be dragged. In windows too narrow for
+  the report column (below about 1262 wide) its Report and Points are tabs
+  of the sheet's title row. The least window is 880 x 420.
+- The report column's Points tab has the tables of points:
+  Data (the points of the airfoil on screen as it is
   loaded, with the decimals of its file) and Control points (those of
   the fit on screen, a table a section, with the 12 decimals a spline
-  file has). The copy glyph at the right end of the line over a table
+  file has). The copy glyph in the column's tab row
   (not a button under it) puts the table on the clipboard, tab separated,
   so it pastes into a spreadsheet as cells, and shows a check for a
   moment. A click selects a
@@ -614,18 +637,71 @@ Python results), and differs on purpose where the behaviour was a defect:
   behind a progress bar with Cancel, the window drawn ten times a second
   meanwhile. A cancelled save writes no file and changes none; the file
   is of the project as it was when the saving began.
-- Project files are format 2.0.0, written on every save: `airfoils` (each
-  with an `airfoil_id`), every run and search with its `airfoil`. The copies
-  format 1 carried are gone (the airfoil's `sections` and `num_sections`,
-  the result's `degree`, the metadata's `format_version`), a list of numbers
-  is written on one line and the loss history as three lists, which makes a
-  file less than half as large (a project of 1171 runs: 44 MB, from 104).
-  Projects of format 1, Python's too, are read; release 0.1.0 and the
-  Python version do not open format 2 and say to update.
+- Project files are format 3.0.0 (spec section 15), written on every
+  save. Release 0.2 and the Python version do not open them and say to
+  update; files of formats 1 and 2 (Python's, releases 0.1 and 0.2) are
+  imported once on opening. What differs from format 2 and release 0.2:
+  - The file nests as the project does: an airfoil holds its points (one
+    flat list), its runs and its searches, a search its fits. There are no
+    ids; run and search numbers are the ids and are never given again,
+    also after reopening (the counters `next_run` and `next_search` are in
+    the file). One compact record per line: the 96 MB library is 56.6 MB
+    and opens in 1.6 s, as format 2 did, and saves in 0.6 s, where it took
+    4.2 s; AG 25 is 36 MB, from 104.
+  - Each run stores the settings as set and the cut it was fitted on
+    (above); it is drawn, and its report measured, on its own sections,
+    not on the airfoil's last split, so runs of different section counts
+    live side by side. Direct LSQ runs show the continuity they have (C2
+    for a G2 setting, C0 at a corner), where the table showed G2.
+  - A refit replaces the run, or search, of the same airfoil, cut and
+    settings as far as they change the fit (the continuity compared as
+    fitted on the cut; the smallest knot gap only with free knots; Bézier
+    and the target only with a tolerance), and keeps its number and its
+    place.
+  - Deleting the fit a search ended on keeps the search, which then shows
+    its last fit, and Restore brings both back; the file no longer points
+    at a run that is gone. The fits of a search take its date. The fitting
+    library's message of each fit and a search's deviation are kept.
+  - A run's report also keeps where its largest deviation is, as the
+    index of that point among the airfoil's points (its x and its side, by
+    the leading edge, follow from them), and how many inflections the
+    curvature has. Reports of older files have neither: nothing is measured
+    again on import, and the window measures them when the run is shown.
+  - Left out where they are their default: open-uniform knots, the RMS
+    error equal to the error, iteration numbers 1, 2, ..., a fit's settings
+    equal to its search's, and what a report repeats of the fit (counts,
+    degree, tolerance, precision floor, which a Python-era report may get
+    back changed in its last digit). Every float reopens bit for bit.
+  - Read strictly: a fractional integer, an unknown name, a key given
+    twice, a number taken twice, a bad cut, a search without fits or one
+    that ended on a fit it does not hold is an error naming its place,
+    never a silent default. Older files are still repaired on import, now
+    with the repairs in the status line: runs naming a missing search,
+    searches without runs, numbers given twice, an unknown continuity, a
+    cut the file does not tell.
+  - Dates carry their UTC offset and microseconds, and the Date column
+    sorts by the instant; imported dates keep their text. `app` and
+    `platform` name the last application to save the file. A file without
+    a version is format 1.0.0, as the spec says (release 0.2 took 2.0.0).
+  - Saving streams the file: on the desktop to a temporary file that
+    takes the project's place at the end, in Chrome and Edge to the file's
+    writable stream, elsewhere to a download offered when it is whole; the
+    whole text is never held, and a cancelled save leaves the file as it
+    was. In the browser a project must be UTF-8, as on the desktop.
+  - Saving over a file of format 1 or 2 asks once: "<file> was saved by an
+    older version. Saving converts it to format 3, which versions before
+    0.3 cannot open." Convert, Save as... (the old file stays) or Cancel.
+  - Adding an airfoil, and removing one without runs, are changes that New
+    project and Open ask to save. Smoothing values of older projects' runs
+    are kept as they were written. Smoothing values stored before 0.3
+    meant something else (the penalty was rescaled, see the Smoothing
+    weight above), so an old run refitted with its stored value gives a
+    differently smoothed curve. The view (the airfoil and run on
+    screen) and the airfoils' source paths are not saved.
 - The run table lays its rows out when the runs, the filters or the sorting
   change instead of on every frame, and writing a project no longer expands
   every number to 800 digits to look for a rounding tie: a project of
-  12 000 runs draws in under 10 ms a frame and saves in about 9 s.
+  12 000 runs draws in under 10 ms a frame.
 - The run table is one grid for both views, rows and pivoted, that lays
   out only the cells in view along both axes: with a project of 12,407
   runs either view adds 0.3 ms to a frame, where the rows added 4.5 ms and
@@ -643,9 +719,45 @@ Python results), and differs on purpose where the behaviour was a defect:
   the facts of the selected run, each with its label (the optimizer too,
   which was the details' title). The empty table's hint stands beside the
   row names when pivoted, not over them.
-- The Fit spline button is at the end of the run bar and stays there: the
-  result of a fit (its readouts and the three export buttons) shows above
-  it, where Python showed it below and the button moved up with every fit.
+- Fit spline is the last control of the settings column and stays there,
+  under Live preview and a plan line that says what it will do ("Fit 2 ×
+  25 control points, degree 5, G3.", "23 fits: control points 8 to 30,
+  degree 5, 2 sections, G3." with every setting the sweep's fits use and
+  how many the sweep leaves out, "6 tolerance searches: ..." where each
+  step is a search, "Tolerance search: the fewest control points, from 6,
+  ...") or what the running fit does;
+  Python's button moved up with every fit and said nothing before a sweep.
+  While a fit runs, Cancel takes its place with how far it is ("12
+  evaluations", "searching, fit 4", "5 of 23", a sweep's share filled in
+  ink); Esc cancels too.
+- The settings column has the sections Goal, Curve and Solver under the
+  Airfoil block, each opening and closing (remembered), a closed one
+  saying its values; the Advanced section is gone (Per junction is in
+  Curve, Smoothing and Optimize positions in Solver), and with it its "N
+  changed" badge. Every control fills one control column, so all end on
+  one right edge; the trailing slot holds only sweep icons, and a swept
+  setting reads "[start] to [end]". A state line under the column's head
+  says how the fields stand to the shown run, or to the tolerance search
+  the shown run is a fit of ("Differs from run 9 in degree and
+  smoothing", "Same as search 4"; a swept field always differs), and a
+  tick marks each such field, saying what the run used on hover.
+- Continuity and Type are one matrix, G0 to G3 over C0 to C3: a cell sets
+  the order and the kind together (Direct LSQ dims the G row). The Per
+  junction text field is a chain of the sections with a chip a junction
+  (its continuity, its place under it); a chip sets the junction apart or
+  back to Continuity, so the setting always holds one valid entry a
+  junction (the wrong count or an unknown entry can no longer be typed).
+  An entry that is Continuity's follows Continuity, and a new section
+  count keeps the entries of the junctions that stay; a run's settings
+  loaded keep the run's entries as they were. A junction that Corners
+  joins with G0 shows G0 (in pencil, the tooltip saying why), where
+  Python's text field showed only the setting. A per-junction text kept
+  from before that the chain cannot show is dropped on start, not left
+  to block every fit.
+- Auto has a row of its own under the tolerance field, which then shows
+  the derived value in pencil, with a note saying where it comes from:
+  one unit of the file's last decimal, the noise of the points, or one
+  millionth of the airfoil's size.
 - The facts of a run say what its curve is, where they said its settings:
   Continuity is the continuity at each junction of the fitted curve, G0
   where a junction sat on a corner (the setting, G3, was shown there,
@@ -661,12 +773,12 @@ Python results), and differs on purpose where the behaviour was a defect:
   curve in a second column, Fitted control points, which is gone.
 - A tolerance can limit the largest deviation (as in Python) or the RMS
   deviation: Target in the sidebar, under Goal. The field below is named
-  for it, and the search, the report ("RMS tolerance"), the readout under
+  for it, and the search, the report ("RMS tolerance"), the plan line over
   Fit spline, the run table's Target column and the runs plot's tolerance
   line follow it. The deviation overlay draws its tolerance line only for
-  the largest deviation, a bound for every point. Projects and batch file
-  names record an RMS target (`tolerance_metric`, `.rms`); others keep the
-  layout of format 1.0.
+  the largest deviation, a bound for every point. Projects record each
+  run's target (`tolerance_metric`), and batch file names an RMS one
+  (`.rms`).
 - A tolerance search runs until a fit meets the tolerance, up to 200 fits
   (Python: 40 rounds) or as many control points as a section's points
   allow; one that ends without meeting it keeps the closest fit and names
@@ -808,31 +920,64 @@ Python results), and differs on purpose where the behaviour was a defect:
   shape plots rescaled.
 - Ctrl+Enter fits (also from a field you are typing in: the typed value
   counts), Esc cancels a running fit; Python had no keys for either.
-- The sidebar hides to a rail as the explorer does (the chevron on its Data
-  caption, View > Sidebar or Ctrl+B), and both panels keep their width and
-  whether they are shown between sessions.
-- Pivot is a small icon toggle beside Invert and stays on or off between
-  sessions.
-- Unsaved runs, replacing a project file and deleting runs ask in a dialog
-  of the app, in its theme, instead of the system's message box.
-- The fit report is not a window: the bottom-left block has tabs for the
-  convergence plot, the report and the thickness and camber chart of the
-  shown fit (View > Fit report or Ctrl+R picks Report), and the chosen tab
-  is kept between sessions. The copy glyph at the right of the tabs puts
-  the report on the clipboard as tab separated text, which pastes into a
+- The sidebar hides to a rail (the chevron in its head, View > Sidebar or
+  Ctrl+B), the explorer's log to the status line (Ctrl+Shift+E); the
+  sidebar's width, the log's height, the report column's width and what is
+  shown are kept between sessions.
+- The log shows its runs as Rows, Pivot or Chart (the runs plot), chosen
+  in its top row and kept between sessions.
+- Unsaved changes (runs, and airfoils added or removed), replacing a
+  project file and deleting runs ask in a dialog of the app, in its theme,
+  instead of the system's message box; the question about unsaved changes
+  is titled `Unsaved changes` and says `Changes that are not saved are
+  lost.`
+- The fit report is not a window: the report column shows the report of
+  the shown run, the selected search or the fit running, in groups
+  (Deviation, Fairness, Junctions, Curve, Shape with the thickness and
+  camber chart, Solver with the convergence chart first); Deviation and
+  Solver start open and each group's state is kept between sessions. View
+  > Fit report or Ctrl+R shows it, also without a fit (the report then
+  says how to make one, where the spec has the status `No fitted
+  spline.`). The copy glyph in its tab row puts the
+  report on the clipboard as tab separated text, which pastes into a
   spreadsheet as cells.
-- The empty window says how to start: the main plot names the ways to load
-  an airfoil (with their keys), the empty run table what it will hold.
-- A fit that missed its tolerance shows its Max deviation readout in the
-  warning colour, with the tolerance in the tooltip.
+- The empty window says how to start: in place of the profile, "Start
+  with an airfoil" over buttons for the three ways (Open, Paste, New NACA,
+  each with its key), the drop line and up to five recent files with their
+  folders, which the keys 1 to 5 open; the empty run table says what it
+  will hold.
+- A fit that missed its tolerance says so in the report's verdict, after
+  a lamp, and its Tolerance row reads "not met" in the warning colour; in
+  a narrow window the short verdict stands in the sheet's title row.
 - Curve and Control polygon toggles show and hide the fitted curve and its
   control polygon (Python always drew both), so the data, the comb or the
   deviation can be looked at alone. The Curve toggle's settings set how
   many points each section is drawn through (1000 unless set), for a
-  smooth curve when zoomed in far. The toggles take a second row where
-  the plot is too narrow for one.
+  smooth curve when zoomed in far. The toggles are the profile's legend,
+  one row under it, each with a swatch of what it draws; where their names
+  do not all fit, every one shows its swatch alone (its name in its
+  tooltip).
+- The profile (the main plot) is drawn as the Logbook design has it: no
+  box, the axis titles x/c and y/c level in the left gutter, one level of
+  ticks pointing out, a chain line along the chord, and a tick and a chip
+  ("G3", "G0, corner") at every junction, its measured jumps in its
+  tooltip. The comb is compressed (`r asinh(v / r)`, as the trace will be)
+  and at an automatic scale by default, its median tooth 8 points at any
+  zoom; Linear and Fixed (0.05 chord where the quantity is 1) give
+  Python's comb. The deviation is at an automatic scale by default (the
+  tolerance, else the largest deviation, is 14 points at any zoom, and the
+  tolerance line stands that far out); Fixed is Python's ×100. A key in a
+  corner of the plot says which scales are in use. The worst point has a
+  target; a missed tolerance shows it with its callout ("Max deviation
+  1.69e-05, 17 times the tolerance") whatever else is on. The pointer
+  reads out the data point under it, with its deviation, and a click
+  selects it in the Points tab; rows selected there are ringed on the
+  profile. A cancelled run's curve is long-dashed, as a running fit's is.
+  F6 or a click gives the profile the keys: arrows pan, + and - zoom, 0
+  autoscales.
 - The plot toggles (Curve, Control polygon, Knots, Curvature comb,
-  Curvature points, Deviation, with their settings),
+  Curvature points, Deviation, with their settings: the comb's law and
+  scale and the deviation's scale too),
   Live preview, the convergence axes and the runs plot's columns are kept
   between sessions, and so are the sidebar's fit settings (sweeps start
   off).
@@ -869,7 +1014,7 @@ Python results), and differs on purpose where the behaviour was a defect:
   `relative_tolerance`, `custom_parameters`) are gone; projects that hold
   them still open.
 
-The GUI follows the **Loft** design language,
+The GUI follows the **Logbook** design language,
 [docs/design-language.md](docs/design-language.md).
 
 ## License

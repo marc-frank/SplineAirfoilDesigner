@@ -6,8 +6,14 @@ const COMMA_LANGUAGES: &[&str] = &[
     "ro", "ru", "sk", "sl", "sr", "sv", "tr", "uk", "vi",
 ];
 
-/// `,` for locales that write a decimal comma, else `.`.
+/// `,` for locales that write a decimal comma, else `.`. Under test `.`,
+/// whatever the machine's locale: the tests run side by side in one
+/// process, and each window they make sets the decimal point for all of
+/// them, also while another test reads its numbers.
 pub fn decimal_point() -> char {
+    if cfg!(test) {
+        return '.';
+    }
     #[cfg(not(target_arch = "wasm32"))]
     let locale = sys_locale::get_locale().unwrap_or_default().to_lowercase();
     #[cfg(target_arch = "wasm32")]

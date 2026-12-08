@@ -52,6 +52,19 @@ def test_measure_reports_thickness_camber_and_junctions(naca2412):
     assert 0.40 < m["max_camber_x"] < 0.43
     assert len(m["junctions"]) == 1 and m["junctions"][0]["gap"] < 1e-12
     assert m["leading_edge_radius"] > 0
+    # The inflections the application's report counts; without points no
+    # deviation and no worst point.
+    assert isinstance(m["inflections"], int) and m["inflections"] >= 0
+    assert "worst_point" not in m
+
+
+def test_measure_gives_the_worst_point_of_the_points(naca2412):
+    fit = bv.fit_airfoil(naca2412, 1e-5, decimals=6)
+    moved = list(naca2412)
+    moved[120] = (moved[120][0], moved[120][1] - 0.01)
+    m = fit.measure(moved)
+    assert m["worst_point"] == 120
+    assert m["max_deviation"] == pytest.approx(fit.deviations(moved)[120])
 
 
 def test_fixed_count_fit_with_continuity_per_junction(naca2412):

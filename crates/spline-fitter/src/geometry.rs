@@ -18,6 +18,30 @@ pub fn find_leading_edge_index(points: &[Vec2]) -> Result<usize> {
     Ok((0..points.len()).fold(0, |best, i| if distances[i] > distances[best] { i } else { best }))
 }
 
+/// A side of an airfoil.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Side {
+    Upper,
+    /// The leading-edge point, which both sides share.
+    Nose,
+    Lower,
+}
+
+/// The side point `index` of Selig-ordered `points` is on, by the rule that
+/// cuts an outline into its sides at the nose ([`split_into_sections`] of
+/// two sections): before the leading edge ([`find_leading_edge_index`]) the
+/// upper side, after it the lower. A leading edge at an end is moved in by
+/// one point, as that cut moves it, so that each side has two points.
+pub fn side_of(points: &[Vec2], index: usize) -> Side {
+    let nose = find_leading_edge_index(points).unwrap_or(0);
+    let nose = if points.len() >= 3 { nose.clamp(1, points.len() - 2) } else { nose };
+    match index.cmp(&nose) {
+        std::cmp::Ordering::Less => Side::Upper,
+        std::cmp::Ordering::Equal => Side::Nose,
+        std::cmp::Ordering::Greater => Side::Lower,
+    }
+}
+
 /// Chord-length parameters in `[0, 1]` of a polyline.
 pub fn arc_length_parameters(points: &[Vec2]) -> Vec<f64> {
     centripetal_parameters(points, 1.0)
@@ -586,5 +610,33 @@ pub(crate) mod tests {
         let plain = a.resplit(4).unwrap();
         assert_eq!((plain.num_sections(), plain.split, plain.at_corner()), (4, Split::from(4), vec![false; 4]));
         assert_eq!(a.resplit(Split::at_corners(1, 0)).unwrap().num_sections(), 1);
+    }
+
+    /// A point's side is where the outline is cut into its sides: before
+    /// the leading edge the upper side, after it the lower, the leading
+    /// edge itself the nose; also where the nose is not the point of least
+    /// x (the cut-off nose).
+    #[test]
+    fn a_point_is_on_the_side_the_nose_cuts_it_to() {
+        let pts = Naca4::new("2412", true).unwrap().points(81);
+        let (sections, junctions) = split_into_sections(&pts, 2).unwrap();
+        let nose = junctions[0];
+        assert_eq!(sections[0].len(), nose + 1);
+        assert_eq!(
+            (side_of(&pts, 0), side_of(&pts, nose - 1), side_of(&pts, nose), side_of(&pts, nose + 1)),
+            (Side::Upper, Side::Upper, Side::Nose, Side::Lower)
+        );
+        assert_eq!(side_of(&pts, pts.len() - 1), Side::Lower);
+        let blunt = cut_nose();
+        let le = find_leading_edge_index(&blunt).unwrap();
+        assert_eq!((side_of(&blunt, le - 1), side_of(&blunt, le), side_of(&blunt, le + 1)), (Side::Upper, Side::Nose, Side::Lower));
+        // An outline whose first point is the farthest from the trailing
+        // edge (the ends tie, and the first wins): the cut moves the nose
+        // in to the second point, and so does the side.
+        let d: Vec<Vec2> = [[0.0, 0.0], [0.5, 0.3], [0.8, 0.2], [0.6, -0.2], [1.0, 0.0]].iter().map(|p| Vec2::new(p[0], p[1])).collect();
+        assert_eq!(find_leading_edge_index(&d).unwrap(), 0);
+        let (sections, junctions) = split_into_sections(&d, 2).unwrap();
+        assert_eq!((junctions[0], sections[0].len()), (1, 2));
+        assert_eq!((side_of(&d, 0), side_of(&d, 1), side_of(&d, 2)), (Side::Upper, Side::Nose, Side::Lower));
     }
 }

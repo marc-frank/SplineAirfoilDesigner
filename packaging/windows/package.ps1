@@ -77,7 +77,7 @@ Write-Output "ok spline-fitter.exe: $Arch, GUI subsystem"
 $Stage = Join-Path $TargetDir "windows-package\$Arch"
 Remove-Item -Recurse -Force $Stage -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $Stage | Out-Null
-Copy-Item $Exe, (Join-Path $Root 'LICENSE') $Stage
+Copy-Item $Exe, (Join-Path $Root 'LICENSE'), (Join-Path $Root 'crates\spline-fitter-gui\assets\fonts\OFL-B612.txt') $Stage
 
 $Icon = Join-Path $Root 'crates\spline-fitter-gui\assets\app_icon.ico'
 $Outputs = @()
@@ -97,6 +97,7 @@ if (-not $NoInstaller) {
 }
 
 # ---- the app alone: a plain download that runs without installing -------------------------------
+# A lone file cannot carry OFL-B612.txt beside it: the app shows the licence itself (Help > Licences...).
 $Plain = Join-Path $Dist "airfoil-spline-fitter-$Version-windows-$Arch.exe"
 Copy-Item $Exe $Plain
 $Outputs += $Plain

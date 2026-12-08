@@ -1,304 +1,568 @@
-# Loft: the Spline Fitter design language
+# Logbook: the Spline Fitter design language
 
-Before the computer, aircraft and ship lines were drawn full size on a
-**lofting floor**. A long, flexible strip of wood, the *spline*, was bent
-through the measured stations and held in place by lead weights called
-*ducks*. The shape the strip settled into was the fair curve. That is
-exactly what this application does, so the interface borrows the floor's
-look and vocabulary.
+A fitting session is a logbook: every run is an entry, and the window reads
+like a technical drawing laid on it. Ink is the product, greys are the
+drawing's construction, and colour appears only where it carries a meaning.
 
-> The window is the lofting floor: graphite at night or paper by day, in
-> greys you can tint cool or warm, construction lines in pencil, and one ink
-> (the orange of the app icon) for the curve and for the one action that
-> makes it.
+> Ink for the curve and the one action that makes it; pencil and edge
+> greys for everything that is not the product; sky and earth for the two
+> sides; alert red for what needs you. Nothing else is coloured.
 
 Everything below is implemented in
-[`crates/spline-fitter-gui/src/theme.rs`](../crates/spline-fitter-gui/src/theme.rs).
-That module is the **only** place colors, fonts and sizes are defined.
+[`crates/spline-fitter-gui/src/theme.rs`](../crates/spline-fitter-gui/src/theme.rs)
+(colours, sizes, type, the line grammar, glyphs) and
+[`fonts.rs`](../crates/spline-fitter-gui/src/fonts.rs) (the typeface).
+`theme.rs` is the **only** place colours, sizes and radii are defined.
 [`tests/design_language.rs`](../crates/spline-fitter-gui/tests/design_language.rs)
-fails if another GUI module sets its own.
+fails if another GUI module sets its own (section 8).
 
 ---
 
 ## 1. Principles
 
-1. **The curve is the hero.** Orange ink is spent on the fitted curve and
-   on almost nothing else, so the eye always lands on the result.
-2. **Measured, constructed, derived.** Every plot item belongs to one of
-   three kinds and is drawn like it:
-   - *measured* (data stations): chalk dots, the plain truth;
-   - *constructed* (control polygon, knots): drafting marks, thin, dashed
-     or small;
-   - *derived* (curvature comb, convergence): colored by meaning, kept
-     quieter than the curve.
-3. **Engineering readout, not dashboard.** Numbers are monospaced and
-   aligned, labels are plain and short, and there is no decoration that
-   carries no information.
-4. **Hairlines, not boxes.** Regions are separated by 1 px rules and steps
-   in surface lightness, never by heavy frames or drop shadows.
-5. **One theme, owned by the app.** The look does not depend on the OS
-   style: `theme::apply` sets every widget color and size. Only light or
-   dark follows the OS, and only while the user leaves it so.
+1. **Ink is the product.** The fitted curve, the text and the primary
+   button are ink. Construction, data and references are greys, and a dash
+   always means "not the product".
+2. **Colour is information.** Sky and earth mean the two sides (alternate
+   sections). Alert means "this needs you": a missed tolerance, a failed
+   fit, an error, a destructive action. A run within its tolerance draws no
+   colour anywhere.
+3. **One control height.** Every input and button is 26 tall, and every
+   bar row is 30.
+4. **Tone and rules, not boxes.** The window is one plane without shadows.
+   Regions are told apart by tone (sheet against frame) and 1-point rules.
+5. **The layout never jumps on its own.** Region sizes change only with the
+   window or by the user's hand; the status line never wraps.
+6. **One theme, owned by the app.** The look does not depend on the OS:
+   only light or dark follows it, and only while the user leaves it so.
 
 ---
 
-## 2. Color
+## 2. Colour
 
 ### Theme setting (View > Theme...)
 
-The user picks two things; both are saved with the other session settings
-(`store.rs`) and applied live:
+The user picks the **mode** (system, light or dark) and the
+**temperature** (-100 cool .. 0 neutral .. +100 warm). Both are saved and
+applied live.
 
-- **Mode**: system (the default: follows the OS, also when it switches),
-  light or dark.
-- **Temperature**: -100 (cool, blue) .. 0 (neutral, the default) .. +100
-  (warm, sand).
+- **Greys are lightness values, never hex.** Each grey is an OKLCH
+  lightness pair (light, dark) in `GREY_LIGHTNESS`. The temperature tints
+  the greys only: hue 250 (cool) or 75 (warm), chroma rising from 0 at the
+  centre to 0.012 at either end, brought into the sRGB gamut. At the cool
+  end the light sheet is `#F7FAFE`, at the warm end `#FEF9F3`.
+- **Sky, earth and alert are fixed** and never tinted.
+- **Read the palette at draw time.** Every view takes the `Palette` it is
+  given; nothing caches a colour across frames.
+- **No flash when switching.** `theme::install` builds both egui `Visuals`
+  from the palette and hands them over with `set_visuals_of`; the mode is
+  chosen with `set_theme`, and the app's palette follows the theme egui
+  actually shows (`ctx.theme()`).
 
-The greys are therefore **not fixed hex values**. Each is a lightness in
-`GREY_LIGHTNESS` (one for dark, one for light), and `grey(lightness,
-temperature)` turns it into a color in OKLab, so a temperature change keeps
-every contrast. At temperature 0 the greys have no hue at all. Colors that
-must differ between light and dark but are not greys (status, knots, comb)
-are pairs in `Palette::new`. Never write a grey as a hex value anywhere: add
-a lightness pair to `GREY_LIGHTNESS`.
+### The six named colours
 
-### UI tokens (`Palette`)
+| Name | Role | Light | Dark |
+|---|---|---|---|
+| **Sheet** | Reading surfaces: plots, tables, the report | `#FAFAFA` | `#1E1E1E` |
+| **Frame** | Chrome: the sidebar, menu bar, status line, toolbars | `#ECECEC` | `#272727` |
+| **Ink** | Text, the fitted curve, the primary button, the chosen segment, focus | `#1E1E1E` | `#EBEBEB` |
+| **Sky** | Odd sections (the upper side): comb, deviation, swatches | `#2370BD` | `#4B95E5` |
+| **Earth** | Even sections (the lower side), the same uses | `#926502` | `#BD871C` |
+| **Alert** | A missed tolerance, a failed fit, an error, a destructive action. Nothing else | `#9B1207` | `#FE8674` |
 
-Dark mode: surfaces get lighter the closer they are to the hand. Light
-mode: paper-white canvas and fields on slightly darker panels. Lightness
-values are OKLab (dark / light).
+In dark the reading surfaces are darker than the chrome, so the plots sit
+like sheets in a frame; in light it is the reverse. Dark is designed, not
+inverted: the curve is 1.75 rather than 2 (light lines on dark look
+heavier), comb teeth are 40 % rather than 35 %, alert is lighter than earth.
 
-| Token | Lightness | Use |
-|---|---|---|
-| `canvas` | 0.213 / 0.995 | Plot area: the drafting film |
-| `window` | 0.236 / 0.970 | Window, toolbars, run bar, status bar |
-| `panel` | 0.268 / 0.950 | Sidebar, project explorer |
-| `field` | 0.309 / 1.000 | Inputs, secondary buttons, menus, popups |
-| `field_hover` | 0.344 / 0.965 | Hovered field or button |
-| `rule` | 0.360 / 0.870 | Hairlines and borders |
-| `rule_strong` | 0.434 / 0.780 | Borders of hovered fields, popups |
-| `text` | 0.982 / 0.250 | Values, primary text |
-| `text_2` | 0.807 / 0.430 | Field labels, axis text, status bar, glyphs, badges |
-| `text_3` | 0.686 / 0.580 | Captions, hints, disabled text |
-| `select` | 0.405 / 0.895 | Checked toggles, selected rows, menu highlight |
-| `select_line` | 0.609 / 0.600 | Focus and checked borders |
-| `text_select` | 0.520 / 0.820 | Behind selected text in a field: clearly off the field, the text still readable on it |
+### Every token (`Palette`)
 
-Fixed colors, the same in both modes:
+| Token | Light | Dark | Use |
+|---|---|---|---|
+| `field` | `#FFFFFF` | `#171717` | Fill of fields, dropdowns and checkboxes |
+| `sheet` | `#FAFAFA` | `#1E1E1E` | Reading surfaces |
+| `band` | `#F5F5F5` | `#222222` | Banded rows |
+| `hover` | `#EEEEEE` | `#2A2A2A` | A row or item under the pointer, on the sheet |
+| `frame` | `#ECECEC` | `#272727` | Chrome |
+| `grid` | `#E6E6E6` | `#2E2E2E` | Plot grid: one level, at the major ticks |
+| `raised` | `#E1E1E1` | `#313131` | A control under the pointer on the frame; a toggle that is on; scroll tracks |
+| `selected` | `#D7D7D7` | `#3C3C3C` | Selected rows and items; the pressed state |
+| `rule` | `#D1D1D1` | `#464646` | 1-point separators, axes, field side borders |
+| `disabled` | `#9E9E9E` | `#636363` | Labels and glyphs of disabled controls: dim but visible |
+| `edge` | `#868686` | `#808080` | Edges that must reach 3:1 (field bottoms, checkboxes, segmented outlines); data rings; polygon dashes |
+| `pencil` | `#585858` | `#B1B1B1` | Secondary text, tick labels, knots, control points, the tolerance line |
+| `ink` | `#1E1E1E` | `#EBEBEB` | See above |
+| `ink_hover`, `ink_pressed` | `#353535`, `#0D0D0D` | `#D1D1D1`, `#FCFCFC` | The primary button and chosen segment under the pointer and pressed |
+| `key_hint` | `#B8B8B8` | `#5C5C5C` | A shortcut written on the ink button |
+| `key_hint_hover` | sheet at 70 % over `ink_hover` | the same | The shortcut while the button is under the pointer |
+| `sky`, `earth`, `alert` | | | The fixed colours above |
+| `alert_tint`, `alert_pressed` | alert at 10 %, 18 % | at 16 %, 22 % | Destructive button under the pointer and pressed |
+| `sky_tooth`, `earth_tooth` | at 35 % | at 40 % | Comb teeth |
+| `scrim` | black at 28 % | at 50 % | Over the main window behind a modal dialog |
+| `scroll_thumb` | ink at 16 % | at 24 % | Scroll bar thumbs |
+| `popup_shadow`, `dialog_shadow` | | | The two elevations (section 4) |
 
-| Token | Hex | Use |
-|---|---|---|
-| `INK` | `#FF6E10` | The icon's orange: fitted curve, primary button |
-| `INK_HOVER` / `INK_PRESSED` | `#FF8636` / `#E05E08` | Primary button states |
-| `ON_INK` | `#1A0C02` | Text on ink |
-| `ok` / `warn` / `error` | dark `#4FBF85` / `#F2B84B` / `#F0605D`, light `#1A7A4A` / `#8F5E00` / `#C02F2B` | Status only |
+Mixed tokens are mixed in sRGB over the sheet. `Palette::section(i)` and
+`Palette::tooth(i)` give a section's colour and its teeth's colour.
+Contrast: every text pair is at least 4.5:1, every edge at least 3:1, in
+both modes and at both ends of the temperature;
+`contrast_holds_at_every_setting` checks it, the shortcut on the button
+under the pointer and alert on a destructive button included. The lowest
+text pairs are alert on `selected` in dark (4.65) and pencil on `selected`
+in light (4.9). Two departures from the design's table keep this:
+`alert_pressed` in dark is alert at 22 % rather than 26 % (which gave
+4.3), and the shortcut under the pointer has its own `key_hint_hover`
+(`key_hint` on `ink_hover` gave 4.4 in dark). The chosen cell of a
+choice that is locked or not available is sheet on edge, 3.5:1 in light
+and 4.2 in dark: a disabled control, exempt from 4.5:1, kept above 3:1 so
+the choice stays readable.
 
-**Rules**
+### Plot items
 
-- **Ink is scarce.** Allowed uses: the fitted curve, the primary button,
-  the marker for the current run in a trace. A new feature that wants
-  orange needs a reason as strong as those.
-- **Selection is a lighter grey, not a color.** Checked toggles, segmented
-  controls, selected rows and focus rings use `select` / `select_line`. The
-  chrome carries no hue at all; color is kept for the plots, the primary
-  action and status.
-- **Status colors are for status.** Use `ok`/`warn`/`error` only to say
-  that something is fine, doubtful or failed, never to decorate.
-- **Disabled is `text_3`.** Disabled things are not hidden.
-- **Everything follows a theme change.** egui draws every frame from the
-  current `Palette`: widgets take it from the style `theme::apply` sets, and
-  plots, glyphs and readouts read it when they draw. Never keep a copy of a
-  token color beyond one frame.
-- **Readable at every setting.** `text` / `text_2` / `text_3` keep their
-  contrast on every surface in both modes and at both temperature extremes.
+| Item | Drawing |
+|---|---|
+| The fitted curve | ink, thick (2; 1.75 in dark) |
+| The curve while a fit runs, or of a cancelled run (provisional) | ink, long dashed (8 on, 5 off) |
+| Chord line | thin chain in rule, from the leading edge (the point farthest from the trailing edge's midpoint) to that midpoint; a reference, never a toggle |
+| Data points | 5-point rings in edge, 1 stroke, sheet fill, under the curve; 2-point edge dots where their median spacing on screen is under 6 |
+| Control polygon | thin dashed (4 on, 3 off) in edge |
+| Control points | 5-point hollow squares in pencil |
+| Knots | ticks across the curve, 7 long, medium (1.5), in pencil |
+| Comb | teeth thin in the section's tooth colour, envelope medium (1.5) in sky or earth. Compressed by default (`r asinh(v / r)`, r the median of the quantity along the outline) or linear; at the automatic scale the median tooth is 8 points at any zoom, fixed it is the old 0.05 chord where the quantity is 1. Linear and automatic, a tooth past 64 points ends open: a 3-point gap, then a 4-point cap, and the envelope breaks there |
+| Deviation | whiskers and envelope thin in pencil; beyond the tolerance, thick whiskers in alert with a larger tip. The side is the tip: a 4-point dot outside the curve, a 5-point ring inside. At the automatic scale a deviation as large as the reference (the tolerance, else the largest) is 14 points; fixed, so many times its size. A miss longer than 42 points is cut with a break: a gap and two 3-point alert slashes |
+| Tolerance | thin phantom line in pencil, the reference length out from the data |
+| Junctions (more than one section) | an ink tick across the curve, 12 long, 2; a chip (Micro ink on sheet, rule border, 2-point corners, 16 tall, a label with a tooltip) 16 out along the normal, slid along the curve by up to 24 to keep off the data, inside the outline where the outside has no room in the frame |
+| Curvature extrema, inflections | dots with a sheet halo, and rings on the sheet, in the section colour |
+| Worst point | an 11-point ring with four 4-point ticks, pencil, alert beyond the tolerance. A miss shows it whatever is on, with its callout ("Max deviation 1.69e-05, 17 times the tolerance", Micro ink on a sheet halo, a 1-point leader); else it shows with the deviation, the callout on hover |
+| Selected points | rows selected in the Points tab: 9-point ink rings (data) or squares (control points) |
+| Hover | within 12 points of the curve an ink ring on it; within 6 of a data point its readout ("Point 31: x 0.500587, y 0.072303. Deviation 7.31e-06, outside the curve", the file's decimals); a click selects its row in the Points tab |
+| The key | a Micro pencil line a scale in use, on a sheet halo, in the frame's corner with the fewest marks (top right first), never over the callout |
+| The marked run | a 9-point ink dot ringed in the sheet colour |
+| Grid and axes | one grid level, at the major ticks, in `grid`; axes in `rule`; tick labels in pencil; never dashed |
 
-### Plot tokens
+Sky and earth on a plot mean only the sections (the comb, the curvature
+marks); the deviation's side is told by the shape of its tip, and alert
+marks the points the fit missed.
 
-Named by what they draw, never by hue.
+**The profile's frame** (`Axes::profile`): the sheet itself, no box;
+gutters of 44 (left, shared with the trace to come), 8, 20 and 8; ticks
+of one level, 1, 2 or 5 times a power of ten at least 48 points apart,
+pointing 4 out of the axis lines with a Micro pencil label each; the axis
+titles "y/c" and "x/c" ("y" and "x" when the chord is not 1) written level
+at the top and the foot of the left gutter. Autoscale leaves 16 points
+round the data. F6 or a click gives it the keys (a 2-point ink line along
+its top): arrows pan 48 points, + and - zoom about the centre, 0
+autoscales.
 
-| Token | Drawn as | Meaning |
-|---|---|---|
-| `data()` | chalk (or graphite) dots in `text`, `size::DATA_SIZE` | Measured stations |
-| `INK` | solid line, `size::CURVE_WIDTH` | The fitted spline (the batten) |
-| `construction` | dashed pencil grey line, hollow squares | Control polygon and control points (CAD convention: squares) |
-| `knots` | sulfur diamonds with a canvas outline | Knots (the ducks that hold the batten) |
-| `comb_even` / `comb_odd` dots | dots `size::EXTREMUM_SIZE` in the section's comb color, ringed in the canvas color | Curvature extrema (derived: where the comb turns) |
-| `comb_even` / `comb_odd` rings | canvas-filled rings `size::EXTREMUM_SIZE` in the section's comb color | Inflections (derived: where the comb crosses the curve, the curvature changing sign) |
-| `comb_even` | sky blue | Comb on the first, third, ... spline section (a single section is all sky blue) |
-| `comb_odd` | rose | Comb on the second, fourth, ... spline section |
-| `deviation(outside)` | the comb's colors by side: rose outside the curve, sky blue inside; faint whiskers drawn outward from the curve, an envelope through their tips with a dot at each tip | Size of each data point's deviation from the curve, drawn along the outward normal at the Scale setting (default 100) times its real length (1: true to size); the tolerance is one faint dashed `construction` line through the data points, each moved out along the data's normal by the scale times the tolerance; it follows the sidebar's tolerance goal, not the fit |
-| `trace()` | light grey dots or line | Convergence and comparison traces |
-| `INK` marker | ink dot with a canvas ring | The current run in a trace |
-
-The comb alternates cool and warm by spline section, so each section's
-extent reads at a glance, and the deviation follows it. Its teeth are faint
-(`TEETH_ALPHA`) because the envelope through their tips is what you read. A
-tooth's length is in chords, for the quantity measured on the airfoil scaled
-to a unit chord, so the comb looks the same whatever the size of the data.
-
-### Drawing order
-
-Comb and deviation < construction < data < curve < knots. The curve covers
-the data it fits, so a data point that shows beside the curve is a deviation
-worth seeing. Every new plot item takes its place in this order in its
-plot's `show`.
+**Drawing order** (back to front): chord, comb, deviation, tolerance,
+control polygon, data, curve, knots, junctions, curvature points, worst
+point, selected points, the key; the hover over all. The curve covers the
+data it fits, so a point beside the curve is a deviation worth seeing.
 
 ---
 
 ## 3. Type
 
-- **UI text**: the system face (Segoe UI when installed) at
-  `typeface::BASE` (9 pt).
-- **Numbers**: monospace (Cascadia Mono or Consolas when installed).
-  Numeric fields and result readouts (`typeface::READOUT`) use it, so values
-  line up and digits do not jump while a fit updates; label and value lists
-  use `widgets::readout_list`. Every number shown (fields, readouts,
-  messages, reports, plot ticks) takes the decimal point of the system locale
-  and has no group separators: text is formatted with
-  `spline_fitter::formatting::number`, never a bare `format!`. Files and logs
-  keep a dot. Small or large values are written in e-notation (`1.23e-05`,
-  `formatting::format_error`). Values spanning decades (tolerances, weights)
-  use `widgets::scientific_field`, which steps along 1-2-5 ladders.
-- **Captions**: uppercase, `typeface::CAPTION`, strong, letter-spaced,
-  `text_3` (`widgets::caption`). One caption names each region: DATA,
-  METHOD, CURVE, ADVANCED, PROJECT, CONVERGENCE, RUNS.
-- **Wording**: sentence case everywhere ("Fit spline", "Optimization
-  runs"); words are spelled out ("Control points", not "Ctrl pts");
-  labels have **no trailing colons**; menu items that open a dialog end with
-  an ellipsis ("Export CAD..."). This holds for menus, dialog and
-  file-dialog titles, buttons and status messages too; only the product
-  name, "Airfoil Spline Fitter", keeps its capitals.
-- **Glyphs**: no emoji. Icons are the stroked glyphs of `theme::Glyph`
-  (chevrons, `Range`, `SortUp`, `SortDown`, `Filter`), drawn in `text_2` at
-  `size::GLYPH`. Text symbols are limited to → (from one value to the next),
-  plus Greek letters for math (κ, dκ/ds) and × between numbers ("2 × 10"
-  control points). No middle dots or bullets as separators: use a comma.
-- **The sweep toggle is a dimension line** (`Glyph::Range`, at
-  `size::GLYPH_LARGE`): |←→|, as a drawing marks a span. Glyphs on checkable
-  buttons turn `text` when checked.
-- **Chevrons mean disclosure**: pointing right = closed, down = open
-  (collapsible sections, the comb settings drop-down). Sideways chevrons
-  fold a side panel away: the explorer's hide button points right, toward
-  the edge it folds into, and the rail it leaves there has a chevron
-  pointing left to bring it back.
+**One family: B612**, Regular and Bold, embedded (`assets/fonts`, with
+its licence `OFL-B612.txt`) so the app looks the same on every system and
+in the browser. Airbus commissioned it for cockpit displays to keep easily
+confused characters apart at small sizes: s1223 against e387, 1e-06
+against 1e-08.
+
+- **No monospace anywhere.** B612's digits are tabular (one advance,
+  0.65 em), so numbers line up without a code face; `digits_are_tabular`
+  checks every size. egui's `Monospace` style points at B612 too.
+- **Coverage.** B612 has every sign the app writes (κ Δ ∫ µ × ° ² ³ − ⁻ ≤ ≥
+  → ← –); `b612_has_every_sign` checks it without fallbacks. egui's own
+  fonts stay last in each family as a safety net.
+- **The scale** (`typeface`): five sizes.
+
+| Name | Size | Line | Weight | For |
+|---|---|---|---|---|
+| `MICRO` | 10 | 13 | Regular | Tick labels, notes under fields, readout labels |
+| `BASE` | 11 | 15 | Regular; Bold for names | Labels, values, cells, column heads, menus, buttons, tabs, tooltips, the status line |
+| `READING` | 12 | 18 | Regular | Sentences meant to be read; result readouts |
+| `TITLE` | 14 | 18 | Bold | The airfoil's name, a report's title, dialog titles |
+| `DISPLAY` | 18 | 24 | Regular | The empty window's one line |
+
+- **Bold is for names only**: the airfoil, a report's run title, section
+  heads. A current tab, a sorted column or a chosen segment never turns
+  bold, so switching never changes widths. No italic, no letter spacing.
+- **Numbers** take the decimal point of the system locale and no group
+  separators: format with `spline_fitter::formatting::number`, never a bare
+  `format!`. Small or large values are written in e-notation (`1.23e-05`).
+  Values spanning decades use `widgets::scientific_field` (1-2-5 steps).
 
 ---
 
-## 4. Space and shape (`theme::size`)
+## 4. Space, lines and shape (`theme::size`, `theme::Line`)
 
-Use the named gaps, not numbers:
+**The spacing scale**: 2, 4, 6, 8, 12, 16. Use the named gaps, not
+numbers.
 
-| Token | px | Between |
+| Token | Points | Between |
 |---|---|---|
-| `TIGHT` | 4 | Parts of one composite field (field + sweep toggle) |
-| `GAP` | 6 | Form rows; fields side by side; toolbar items |
-| `GROUP` | 8 | Groups: caption and content, button rows, plot panels |
-| `PAD` | 12 | Padding inside panels and sidebar sections |
-| `PAD_LARGE` | 16 | Dialogs and documents |
+| `CONTROL_GAP` | 4 | Controls in a row; parts of one composite control |
+| `CELL_PADDING` | 6 | Inside a cell, a field or a dropdown |
+| `LABEL_GAP` | 8 | A label column and its control; a caption and its content |
+| `INSET` | 12 | Content from its region's edge; between sections |
+| `WIDE_GAP` | 16 | Between tabs and between columns of facts |
 
-- **Every input and button is `size::CONTROL_HEIGHT` (26 px) tall**: text
-  and numeric fields, combo boxes, buttons, segments, the sweep toggle and
-  the primary button (`theme::apply` sets the interaction height); a square
-  icon button is `CONTROL_HEIGHT` on both sides. The only exception is the
-  caption-style header of a collapsible section.
-- Corner radius `size::RADIUS` (3 px): crisp, drafted, not pill-shaped.
-- Fixed and least widths are tokens too: `FIELD_MIN_WIDTH` (sidebar fields),
-  `SIDEBAR_MIN_WIDTH` and `EXPLORER_MIN_WIDTH` (how narrow the side panels
-  can be dragged), `SLIDER_WIDTH` (a dialog's slider), `DIALOG_MIN_WIDTH` (a
-  dialog with folder fields), `POPUP_MIN_WIDTH` (a column filter popup).
-- **The window narrows by stacking, not clipping.** The plot toolbar wraps,
-  and the convergence and runs plots stack when the center is too narrow for
-  them side by side. Wide content (the run table) scrolls inside its panel.
-- Sidebar form labels are `size::LABEL_WIDTH` wide so fields line up across
-  sections; add rows with `widgets::form_row`.
+**Heights.** `CONTROL_HEIGHT` 26: every button, field, dropdown, segmented
+choice, checkbox row, menu item and icon button (26 x 26). `BAR_HEIGHT`
+30: a bar row, one control and 2 above and below. Menu bar 28, status line
+26, table rows 22. A checkbox is a 14 box and its text, standing in a row
+26 tall (`check_row`); the box and text are its hit area, so it also fits
+a 22 table row. Glyphs sit on a 16 grid.
+
+**The settings grid.** The sidebar's rows share two columns measured in
+B612 (`SettingsGrid`, checked by `the_settings_grid_follows_b612`):
+
+| Inset | Label column | Gap | Control column | Gap | Trailing slot | Inset |
+|---|---|---|---|---|---|---|
+| 12 | 92 (the widest label, rounded up to 4) | 8 | 188 at the least width, and every point above it | 4 | 26 | 12 |
+
+The least sidebar width is their sum, **342**. The grid is computed, not
+typed: `SettingsGrid::of` measures it once, when the fonts are in place,
+from `SETTINGS_LABELS` and `SETTINGS_CHOICES`, and the dialogs' form rows
+(`widgets::form_row`) lay their label column out from it. Every row of
+the settings column takes its three parts from `SettingsGrid::row`: the
+sidebar lays its rows out only through `Form::row` (which checks that
+the label is in `SETTINGS_LABELS`, paints it and the row's tick, and
+gives the label column, control column and slot) and its choices only
+through `choice` (`the_settings_grid_measures_the_sidebar` checks that
+it uses nothing else, and that only sweep toggles stand in a row's
+slot). A new or longer label so widens the grid, and the columns stay
+aligned.
+
+Three rules of the owner's hold for the settings column (section 7.1 of
+the design):
+
+1. **Every settings control has the same width.** One control column,
+   with one left and one right edge, for every row.
+   - **What fills the control column**, from edge to edge: number and
+     text fields with their steppers (with or without a sweep icon
+     beside them), the Step row of a sweep, sweep pairs ("[start] to
+     [end]": "to" in pencil, centred in a 20-wide gap, the two ends
+     sharing the rest), segmented choices (their cells share the width
+     equally), the continuity matrix, the junction chain and the Live
+     preview dropdown.
+   - **Checkbox rows** start on the control column's left edge and have
+     no right edge to keep. A checkbox never follows a field in its row:
+     Auto has a row of its own under the tolerance field, its label
+     column empty, with the source of the value under it in a Micro
+     pencil note (`Form::note`: "One unit of the file's last decimal",
+     "Set by the noise of the points" or "One millionth of the airfoil's
+     size", from `airfoil::default_tolerance_and_source`). Checked, the
+     field shows the derived value in pencil (`widgets::derived_value`).
+   - **Notes** start on the control column's left edge and wrap at its
+     right edge, never cut short.
+   - **The trailing slot** (26) holds only icon buttons: a row's sweep
+     toggle (|←→|), the head's hide icon and the Airfoil block's open
+     icon. A row without one leaves the slot empty rather than widening
+     its control.
+2. **Fit spline is the last control.** The Fit area closes the column:
+   the plan line, Live preview (a settings row: label, and its dropdown
+   across the control column), then the primary button Fit spline at the
+   very bottom. Fit spline spans the label and control columns (12 to
+   300 at the least width), so it ends on the same right edge.
+3. **The convergence chart stays viewable after a fit.** It is the first
+   thing in the report column's Solver group, open by default, for every
+   run (from its stored loss history), and live while fitting.
+
+`every_settings_control_ends_on_one_right_edge` checks the first rule in
+the window, at 342 and at 420 with every kind of row showing, and
+`fit_spline_is_the_last_control_under_live_preview` the second.
+
+**The column, from the top** (`sidebar.rs`):
+
+- **Top row** (30): "Fit settings" in Base Bold, Load settings (an icon,
+  named "Load settings") ending on the control edge, the hide chevron in
+  the slot. Load settings dims where the fields already hold the
+  selected run's settings.
+- **State line** (Micro pencil, at most two lines, as wide as the
+  controls): "Same as run 9", "Differs from run 9 in degree and
+  smoothing" (up to three fields, then "and 2 more"), "No run shown";
+  while fitting "Fitting with these settings. Esc cancels." The row
+  compared is the shown run, or where the shown run is a fit of a
+  tolerance search, that search ("Same as search 4": the fields hold a
+  search's settings), whichever row is selected. Only fields the
+  settings show as used count, and a field that sweeps always differs
+  (the next fit is a sweep). Each row that differs has a 2 x 12 ink tick
+  centred in the gap before its control, saying "Run 9 used 25" on
+  hover. Load settings dims where the fields hold the selected row's
+  settings, compared or not.
+- **Airfoil block**: its head (30) with Open (a folder icon, named
+  "Open...") in the slot; the name in Title Bold on an 18 line, the
+  file's first line and "1,161 points, 6 decimals" (`format_count`) in
+  Base pencil on 15 lines, each one line. Empty: "No airfoil loaded" and
+  "Open a .dat file or a project (Ctrl+O)".
+- **Sections Goal, Curve and Solver**: a head (30) with the chevron and
+  the title in Base Bold; closed, the section's values in pencil from the
+  control column's left edge ("Solver  VarPro LM, uniform knots,
+  smoothing 5e-12"). Where they do not fit, the head says them in short
+  ("VarPro LM, uniform, smoothing 5e-12", "Degree 5, 2 × 25, G3"), every
+  value kept; only then is anything cut with an ellipsis, and they are
+  whole on hover. The whole head opens and closes it, in 120 ms (cubic
+  ease-out; at once where the browser asks for reduced motion), also
+  while a fit runs; it takes the focus ring. Each is remembered
+  (`settings/open/<name>`), open by default. Rows are 26 tall, 4 apart;
+  10 under the last row; a rule between sections.
+  - Goal: Goal, Target, the tolerance field named by its metric, Auto,
+    and Auto's note. With Direct LSQ, Goal and Target dim and say "A
+    tolerance search needs VarPro LM (Solver)" over the label and the
+    control alike; with a fixed count Target, the tolerance and Auto say
+    "Only a tolerance search has a target and a tolerance: choose
+    Tolerance (Goal)".
+  - Curve: Degree, Control points (Start count in a search), Bézier,
+    Sections, Continuity (the matrix), Per junction (the chain, VarPro
+    LM), Corners and its note.
+  - Solver: Optimizer, Knots, Knot spacing, Smoothing (with its Step row
+    while swept) and Junctions, or with Direct LSQ Parameterization and
+    Junctions.
+- **The continuity matrix** (`widgets::continuity_matrix`): G0 to G3 over
+  C0 to C3 across the control column, 2 x 26; a cell sets the order and
+  the kind. With Direct LSQ the G row dims ("Direct LSQ joins sections
+  parametrically"); with one section the whole matrix ("One section has
+  no junctions"). It is one Tab stop: the ring goes around the whole
+  matrix, Left and Right move the order and Up and Down the kind. A
+  segmented choice is one stop too, with Left and Right.
+- **The junction chain** (`chain.rs`): a line for each section, in its
+  side's colour (sky, earth, as the plots), its number in a gap at its
+  middle; between them a 26-tall chip a junction with the continuity the
+  next fit gives it (a 1.5 ink border where it is set apart from
+  Continuity; G0 in pencil, set by the rule, where Corners joins a
+  junction on a corner of the data, which its tooltip says), a gap of 4
+  each side, its place under it in Micro ("nose", "x 0.400"); a chip
+  takes the focus ring. A chip opens a popover, "Junction at the nose",
+  with the matrix and "Same as Continuity (G3)"; a fit starting closes
+  it. Past the width, a last chip "+4 more" lists the rest (only the
+  chips that fit are laid out, so thousands of junctions cost no more).
+  The Per junction setting always holds one valid entry a junction, or
+  none for "as Continuity"; an entry that is Continuity's follows it, and
+  a section count resizes it, under either optimizer. A change that sets
+  the entries themselves (a run's settings loaded) keeps them as set;
+  text the chain cannot show is neither restored nor fitted.
+- **Sweeps**: the sweep icon in the slot; swept, "[start] to [end]"
+  fills the control column. In a tolerance search the count's icon dims
+  ("A tolerance search sets the count itself").
+- **The Fit area**: rule, 9, the plan line (Micro pencil, at most three
+  lines, as wide as the controls), 6, Live preview, 4, Fit spline, 8.
+  The plan line says what Fit spline will do (a sweep: how many fits or
+  tolerance searches, every setting they use, the swept ones as ranges
+  and the others as values, "23 fits: control points 8 to 30, degree 5,
+  2 sections, G3.", and how many the sweep's rule leaves out), or while
+  running what the
+  job does ("Tolerance search: fit 4; the last fitted 2 × 23 control
+  points with a max deviation of 1.20e-05.", "Fitting the 5th of 23:
+  control points 12."). While a fit runs, Fit spline's place holds the
+  busy button (`widgets::busy_button`): Cancel on a raised track with how
+  far the job is at its right ("12 evaluations", "searching, fit 4",
+  "5 of 23"; a sweep or batch fills the track with ink as its fits end),
+  "Cancelling..." once cancelled. Esc cancels too.
+
+### The frame (`sheet.rs`, `report.rs`)
+
+From top to bottom: the menu bar (28); the body; the status line (26),
+one line that ends in an ellipsis and shows whole on hover. In the body:
+
+- **The settings column** at the left, 342 by default and at least, up
+  to 420 (`SIDEBAR_MAX_WIDTH`), remembered; Ctrl+B folds it to a 28 rail.
+  Its head row (30) says "Fit settings" with Load settings and the hide
+  chevron at its right; the Fit area (plan line, Live preview, Fit
+  spline) is pinned under the scrolling form. The form's scroll bar
+  floats in the column's right inset, so the form keeps its width
+  whether it scrolls or not and its controls end on the Fit area's
+  right edge either way.
+- **The sheet** across the top of the rest: a title row (30, frame) with
+  the airfoil and the run, and the Export icon (a tray with an arrow out)
+  whose menu holds the three exports; the profile; the legend strip (30,
+  frame): the toggles are the legend. Each is its 16 x 12 swatch and its
+  name; on, raised with an ink label and the swatch in colour; off, no
+  fill, a pencil label and the swatch in the edge grey. Curve, Curvature
+  comb and Deviation have an arrow a point away that opens their popover
+  (Curve: Density; comb: Quantity, Law, Scale, Fixed scale, Density;
+  Deviation: Scale, Fixed scale; every control as wide). Where the names
+  do not all fit, every toggle shows its swatch alone with its name in its
+  tooltip: never a mix, never a second row, so the strip never scrolls.
+  With nothing loaded the whole sheet is the invitation instead: "Start
+  with an airfoil" (Display), the three ways to start with their keys,
+  the drop line and up to five recent files with their folders, which the
+  keys 1 to 5 open.
+- **The report column** at the sheet's right where it leaves the profile
+  at least 640 (`PROFILE_MIN_WIDTH`): 280 wide, 320 in windows of 1440 and
+  more, dragged from 240 to 480 and remembered; the 1-point rule at its
+  left is its own, so it shows from a window of 1262 (342 + 280 + 640).
+  It folds only where the smaller of the user's width and the default
+  does not leave the profile 640; a column dragged wide narrows first
+  (`App::report_column_width`). View > Report column hides it. Its tab
+  row has Report and Points, the copy icon and the hide chevron. Where it
+  does not fit, Report and Points are tabs of the title row (Profile |
+  Report | Points), and the short verdict stands beside the run. The tabs
+  and the icons keep their room; where the row is still too narrow the
+  run drops first, then the verdict keeps its lamp and first word, and
+  only then is the name cut short. View > Fit report (Ctrl+R) shows the
+  column, or picks the Report tab where it is folded; without a fit the
+  report says how to make one.
+- **The Report tab** heads with the run, what it is and its verdict. The
+  header stays pinned over the groups while it leaves them room for a
+  group head and the whole convergence chart (`GROUPS_LEAST`); in a lower
+  sheet it scrolls with them. The report's charts sit in a page that
+  scrolls: the wheel scrolls the page, Ctrl+wheel zooms a chart
+  (`View::in_page`).
+- **The log** across the full width under the sheet, past a draggable
+  1-point rule (`widgets::drag_rule`, a 6-point grab): about 48 % of the
+  body in whole rows (`LOG_SHARE`), dragged and remembered, a double-click
+  resets it; dragged above the sheet's minimum (140) the sheet folds to its
+  title row. Its top row: the project, the filter with Invert, the count,
+  [Rows | Pivot | Chart], Load settings, Delete and the hide chevron. The
+  filter keeps 240 (`LOG_FILTER_MIN`): as the row narrows the project
+  drops first, then the view becomes a dropdown. Delete and Ctrl+C act
+  on the selected runs in every view, the Chart's too. The log is sized
+  in the design's rows of 22; its rows are drawn 28 tall until the log
+  rows are built (phase 6), so the last one can be cut until then.
+
+Every size is worked out on every frame from the window and the drags,
+never from content. The least window is 880 x 420 (`MIN_WINDOW`).
+
+### The line grammar (`theme::Line`)
+
+The weight says what a line is, and a dash always means "not the
+product". Every pattern is drawn by `Line::draw`, which keeps a pattern's
+phase along a line so it does not crawl as the view pans.
+
+| Line | Pattern | Weight | For |
+|---|---|---|---|
+| `Thick` | solid | 2 | The fitted curve; the focus ring; the current tab's underline |
+| `Medium` | solid | 1.5 | Comb envelope, curves in charts, icon strokes |
+| `Thin` | solid | 1 | Rules, axes, grid, borders, comb teeth, data rings |
+| `Dotted` | 1 on, 3 off | 1 | Levels rather than lines |
+| `Dashed` | 4 on, 3 off | 1 | Construction: the control polygon, the camber line |
+| `LongDashed` | 8 on, 5 off | 2 | Provisional: the curve while a fit runs |
+| `Chain` | 12, 3, 2, 3 | 1 | Reference: the chord line |
+| `Phantom` | 12, 3, 2, 3, 2, 3 | 1 | Limits and alternatives: the tolerance |
+
+Grids and axes are never dashed; patterns appear only on plots.
+
+### Radii and elevation
+
+| Radius | For |
+|---|---|
+| 0 | Things you read: plots, tables and their rows, the report, bars, progress tracks |
+| 2 (`CONTROL_RADIUS`) | Things you press or type into: buttons, fields, dropdowns, segmented choices, checkboxes |
+| 4 (`MENU_RADIUS`) | Things that come and go: menus, dropdown lists, popups, tooltips |
+| 6 (`DIALOG_RADIUS`) | Dialogs drawn inside the browser window |
+
+Level 0 is the window, without shadows. Level 1 (menus, popups, tooltips)
+has a 1-point rule border and one tight shadow (`popup_shadow`, offset 2,
+blur 8); a popup of the app's own takes it from the style
+(`visuals.popup_shadow`), never writes its own. Level 2 (dialogs in the browser) has `dialog_shadow` (offset 8,
+blur 24) over the scrim.
 
 ### Motion (View > Scrolling and zooming...)
 
-The wheel glides rather than jumps, like a batten easing into place.
-
-| Setting | ms | For |
-|---|---|---|
-| Scrolling | 350 | A wheel notch in any list, table, panel or document (egui's scroll animation) |
-| Zooming | 650 | A wheel notch zooming a plot about the cursor (`plots::show_plot`) |
-
-- Both range from 0 (off: the wheel jumps) to 1000 and are saved; Default
-  restores them. They are read at each step, never once at construction.
-- Over a number field the wheel steps its value, one step per notch, as the
-  arrows do (focused or not), and the panel behind it does not scroll.
-- Nothing else animates: data, fits and theme changes appear at once.
+The wheel glides rather than jumps: 350 ms per notch for scrolling, 650 ms
+for zooming a plot about the cursor, each from 0 (off) to 1000, saved.
+Over a number field the wheel steps its value. Nothing else animates.
 
 ---
 
-## 5. Components
+## 5. Glyphs (`theme::Glyph`)
 
-Every component is a function in `widgets.rs` (or a view in its module) that
-takes the `Palette`; none sets colors of its own.
+No emoji and no icon font. Glyphs are paths on a 16 grid (the check and
+the dash of a checkbox on its 14 box), stroked 1.5 in the current colour
+by `Glyph::paint`, so a theme change recolours them all; the sort arrows
+are filled.
+
+- **Chevrons mean disclosure**: right is closed, down is open. Sideways
+  chevrons fold a side panel toward the edge it folds into.
+- **The sweep toggle is a dimension line** (`Glyph::Sweep`, |←→|).
+- Text symbols are limited to → (from one value to the next), Greek
+  letters for maths (κ, dκ/ds) and × between numbers ("2 × 10").
+
+---
+
+## 6. Components
+
+Every component is a function in `widgets.rs` (or a view in its module)
+that takes the `Palette`; none sets colours of its own.
 
 | Component | How |
 |---|---|
-| Sidebar section | `sidebar::section` (caption, content, rule); `widgets::collapsible_header` for Advanced |
-| Form row | `widgets::form_row(ui, palette, "Label", enabled, tooltip, field)` |
-| Caption | `widgets::caption` |
-| Views of one block | `widgets::caption_tabs`: the block's captions as tabs, the chosen one in `text` (the bottom-left block: Convergence, Report, Shape) |
-| Muted note | `widgets::muted` |
-| Number readout | monospace at `typeface::READOUT` (the run bar) |
-| Primary button | `widgets::primary_button`. **One per view** (it is "Fit spline" in the main window) |
-| Secondary button | `widgets::button` |
-| Icon-only button | `widgets::icon_button` with a `Glyph`; square |
-| Tool of a block | What acts on the whole content of a block (copy it) stands at the right end of the block's header row, where a plot has its choices: over the block's top right corner, never in a row of its own under the block. It is a flat glyph (`widgets::copy_button`: `Glyph::Copy` at `size::GLYPH_TOOL` in `text_2`, `field_hover` behind it under the pointer, `CONTROL_HEIGHT` square) with a tooltip and a name for assistive tools, not a worded button. What it did shows on it: a check in `text` for 1.5 s (`widgets::mark_copied`). Buttons under a table are for what acts on the selected rows |
-| Toggle | `egui::Button::selected`; checked state is `select` |
-| Toggle with settings | `dialogs::split_toggle`: a toggle and an arrow opening a popup |
-| Version in the menu bar | at the right end of the menu bar, always: `v0.2.0` in `text_3`, flat as a menu's title; a click checks for a newer release (in the browser it is a text) |
-| Offer in the menu bar | a flat button left of the version, as a menu's title, only while there is something to offer (`Update to 0.3.0`); it opens a dialog. Grey, not ink |
-| Choice of 2-4 short options | `widgets::segmented` (not a combo box) in the sidebar and dialogs; the plot toolbars keep compact combo boxes (`widgets::combo`) |
-| Numeric range sweep | `widgets::sweep_toggle` beside the field and its end field |
-| Numbers spanning decades | `widgets::scientific_field` |
-| Plot | `plots::show_plot` with its `Axes`; items painted through the `Canvas` in palette colors, in drawing order. Zoomed or panned, a `Glyph::Autoscale` button (a field-coloured square, `CONTROL_HEIGHT - 4` wide) in the plot frame's lower left corner fits it to its data again, as a double-click does |
-| Dialog | `dialogs::modal` with form rows and `dialogs::buttons` (reset role left, then accept, then reject) |
-| Question | `dialogs::Confirm`: one paragraph of text, the buttons at the right (accept, another choice, Cancel); never the system's message box |
-| Progress | `widgets::progress_bar`: a track `size::PROGRESS` (6 px) tall in `field`, filled from the left in `text_2` as far as the work is done. Grey, not ink: it is chrome, and gone when the work is done. Only for work that takes longer than a second, in a dialog under a line saying what is done (`Reading {file}`, `Writing {file}`), with Cancel (opening and saving a large project) |
-| Report | the Report view of the bottom-left block: rows with `ok`/`warn` notes in the status colors; the Max deviation readout under Fit spline in `warn` when the fit missed its tolerance; the thickness and camber chart below (`plots::shape_plot`: thickness a `trace` line, the camber dashed `construction`, each maximum a dot ringed in the canvas color) |
-| Table of records | the run table (`explorer.rs`): no grid lines, rows selected whole in `select`, the row under the pointer in `field_hover`; numbers monospaced and right-aligned, blanks for what does not apply; Pivot swaps rows and columns (a run is then a column, selected and hovered whole, its cells centred). One grid draws both and lays out only the cells in view |
-| Facts of a record | the explorer's info box, without a border or a fill of its own, flush with the table above it: a title in `text` (the airfoil), a muted note under it where there is one, then `widgets::readout_list`. Every value has a label; none stands alone as a heading. It takes all the room it is given, so nothing moves when the record changes |
-| Values | A value the user may want elsewhere (a readout, a value of the info box or the report, the status) is a label of the toolkit's, never painted text: it is selected with the pointer and copied with Ctrl+C. The words beside it (a painted label, a caption, a column head) are not. A table whose rows are clicked copies its selected rows instead |
-| Table of points | `explorer::point_grid`: a band of column heads in `text_3` over a rule, a row a point, numbers monospaced and right-aligned in columns as wide as their widest text, the row under the pointer in `field_hover`, selected cells in `select` (a click a cell, Shift-click a block, beside the columns a row; Ctrl+A all, Ctrl+C copies them tab separated). Several tables under the same heads (one a section) each have a caption as their title. Only the rows in view are laid out |
-| Tabs of a block | `widgets::caption_tabs`: captions in a row, the chosen one in `text`, the others in `text_3` (`text_2` under the pointer); the bottom-left block's views, the explorer's tables |
-| Group of records | a folder row in the table (a tolerance search): a `ChevronRight`/`ChevronDown` in `text_2` (`text` on hover) at the left of its first cell opens and closes it, its name in that cell ("Search 1"); the rows inside follow it, their first cell indented as far as the chevron; Right and Left open and close it from the keyboard |
-| Column filter | as in a spreadsheet: a `ChevronDown` in `text_3` at the right of each header (under the pointer, and while its popup is open, in `text` in a box of `field_hover`, as a flat icon button) opens a popup (sort, condition, checklist of values, previewing which values a condition unchecks in `text_3`); a filtered column shows the `Filter` funnel in `text`; the sorted column has `SortUp`/`SortDown` in `text_2` |
+| Section head | `widgets::caption`: Base Bold, ink, sentence case. `widgets::section_head` is a settings section's: a bar row with the chevron, the title and, closed, its values |
+| Form row | `widgets::form_row` (label in ink, in disabled grey when the row is off or locked) and `widgets::check_row` in dialogs; the settings column's `Form::row` and `Form::note` (section 7.1 above) |
+| Continuity matrix | `widgets::continuity_matrix`: two rows of four cells as a segmented choice, one chosen |
+| Chip | `widgets::chip`: 26 tall, its text and 8 each side in a rule border, raised under the pointer; a 1.5 ink border where it is set apart |
+| Derived value | `widgets::derived_value`: a value set by a rule, in pencil with no fill |
+| Primary button | `widgets::primary_button`: ink fill (ink hover, ink pressed), its label Base Bold in the sheet colour 12 in from the left, its shortcut ("Ctrl+Enter") at the right in `key_hint`; the focus ring; not available, raised with the label in `disabled` and the reason in its tooltip (Fit spline without an airfoil). **One per view**: Fit spline. Busy, `widgets::busy_button` takes its place: Cancel in Base Bold on a raised track, the progress at its right in pencil, an ink fill for the share of a sweep or batch done (the label drawn twice, sheet over the ink), "Cancelling..." dimmed once cancelled |
+| Secondary button | `widgets::push_button`: no fill, a rule border, raised under the pointer |
+| Toggle | `widgets::toggle_button`: raised fill while on |
+| Segmented choice (2 to 4 options) | `widgets::segmented`: equal cells in an edge outline, the chosen one ink with a sheet label. Locked or not available: a rule outline, labels in `disabled`, the chosen cell in `edge` with a sheet label, at full strength |
+| Field | `widgets::number_field`, `int_field`, `scientific_field`, `text_field`: field fill, rule sides, an edge bottom, step chevrons only under the pointer or with focus |
+| Dropdown | `widgets::named_combo`: drawn as a field with a chevron, named by its label |
+| Checkbox | `widgets::checkbox`: a 14 box with an edge border; checked it is ink with a check in the sheet colour. Named, with its state, for a screen reader |
+| Focus | a 2-point ink ring 1 point outside the control |
+| Not available | the control keeps its place: no fill, a rule outline, its value, labels and glyphs in `disabled`; a checked box in `disabled` |
+| Locked (a fit runs) | `widgets::lock_form` around the settings: the labels in `disabled`, fields and dropdowns with no fill and no border and their values in pencil, so they stay readable and nothing looks editable; a checked box in pencil; choices as not available |
+| Icon button | `widgets::icon_button` (can be on) and `flat_icon_button`: 26 square, the glyph in ink, raised under the pointer. Always with a tooltip, and named for a screen reader by it. `named_icon_button` keeps an action's old name ("Load settings", "Delete", "Export") and dims with the reason in its tooltip |
+| Tool of a block | `widgets::copy_button`: a flat glyph at the block's top right, never a worded button under it; a check shows for 1.5 s after a copy |
+| Tabs of a block | `widgets::caption_tabs`: Base text, pencil or ink, a 2-point ink underline under the current tab |
+| Report facts | `report.rs`: a group head (chevron, Base Bold name, its values in pencil while closed), then label (Base pencil, 112 wide) and value (Base ink, selectable) rows; a value that needs attention in alert with a 3-point bar, and a Micro pencil note under it. A block head (a junction's: "Junction at the nose, fitted G3") is a Base ink line across the width over its facts |
+| Draggable rule | `widgets::drag_rule`: a 1-point rule with a 6-point grab and the resize cursor; the edge grey under the pointer |
+| Progress | `widgets::progress_bar`: a raised track filled in ink |
+| Plot | `plots::show_plot` with its `Axes`; items painted through the `Canvas` in palette colours and the line grammar, in drawing order |
+| Table | no grid lines; the row under the pointer in `hover`, selected rows or cells in `selected`; numbers right-aligned; captions in sentence case |
+| Dialog | `dialogs.rs`: form rows and the buttons at the right (reset left, then accept, then reject) |
 
-**Layout of the main window**: sidebar (workflow order: data, method,
-curve, advanced, then the fixed run bar with the primary action and the
-result readouts) | plots (main canvas with its toolbar, convergence and
-comparison below) | project explorer (the table of every run: filter it,
-sort it, plot the filtered runs along any column in the comparison plot,
-double-click a run to apply its settings; a tolerance search is a folder
-of its runs).
+**Values are labels of the toolkit's**, never painted text, so they can be
+selected and copied; the words beside them are not.
 
 ---
 
-## 6. Adding to the GUI: checklist
+## 7. Copy rules
 
-1. Need a color, size or font? Take it from `theme.rs`. If none fits, add
+- **Sentence case** everywhere ("Fit spline", "Optimization runs"); only
+  the product name, Airfoil Spline Fitter, keeps its capitals. Captions are
+  sentence case too, never set in capitals.
+- **Spelled out**: "Control points", not "Ctrl pts"; "points", not "pts".
+  The only abbreviations are RMS, LSQ, NACA, CAD, STEP, IGES, DXF, mm and
+  units, and the field's own "Max deviation".
+- **Never cut to fit.** Labels, choices and notes in the settings column
+  are written out in full, never truncated or abbreviated to fit a width:
+  the grid is derived from them, and a note wraps.
+- **No trailing colons** on labels. Menu items that open a dialog end with
+  an ellipsis ("Export CAD...").
+- **No emoji, no bullets or middle dots** as separators: use a comma.
+- Every icon button has a tooltip saying what it does, with its shortcut in
+  brackets.
+
+---
+
+## 8. Adding to the GUI: checklist
+
+1. Need a colour, size or font? Take it from `theme.rs`. If none fits, add
    a **named** token there (named by role, not hue) and document it here.
-   A new grey is a lightness pair in `GREY_LIGHTNESS`; another color that
-   must change with the mode is a pair in `Palette::new`.
-2. Check it in light and dark, cool and warm (View > Theme...), and make
-   sure it follows a switch while the window is open.
-3. Need a new look for a widget kind? Add a function to `widgets.rs` that
-   draws it from the palette.
-4. Drawing something in a plot? Decide whether it is measured, constructed
-   or derived, give it a palette token and paint it in drawing order in its
-   plot's `show`.
-5. Orange? Re-read section 2.
-6. Labels: sentence case, no colons, captions uppercase.
-7. Run `cargo test -p spline-fitter-gui`: `tests/design_language.rs` checks
-   that colors come only from `theme.rs` and that labels follow the wording
-   rules, and the window tests drive the flows and can save screenshots
-   (`SPLINE_FITTER_SHOTS`) to check light and dark, cool and warm.
+   A new grey is a lightness pair in `GREY_LIGHTNESS`.
+2. Check it in light and dark, cool and warm (View > Theme...), and that it
+   follows a switch while the window is open.
+3. A new widget look is a function in `widgets.rs` drawn from the palette,
+   26 tall.
+4. Drawing in a plot? Decide what the item is (product, construction,
+   data, reference, limit) and give it its line from the grammar and its
+   token.
+5. Run `cargo test -p spline-fitter-gui`. `tests/design_language.rs`
+   checks the sources, all of each file but its module of tests
+   (`the_checks_read_all_the_code`): colours only from `theme.rs`, sky and
+   earth only on plots and the junction chain, no monospace face, the copy rules, control heights
+   and radii from tokens, dashes only through `theme::Line` and only on
+   plots, icon buttons with tooltips and names, and the sidebar's rows
+   measured by the grid. The window tests check what only the running
+   window shows: every control 26 tall and every button and checkbox
+   named (`every_control_is_control_height`), every settings control on
+   one right edge (`every_settings_control_ends_on_one_right_edge`), Fit
+   spline the last control, a choice that is not available drawn at full
+   strength, the tabular digits and the settings grid. They can save screenshots of each step (`SPLINE_FITTER_SHOTS`).
 
-## 7. Assets
-
-`crates/spline-fitter-gui/assets/` holds the app icon (`app_icon.png`,
-`.ico`), from which the ink colors are sampled. Glyphs are not stored as
-files: `Glyph::paint` draws them from their path data in the current token
-color, so a theme change recolors every chevron.
+The licence of B612 travels with every copy: beside the app in the
+packages, and in the app itself (Help > Licences...), so a lone
+executable carries it too.

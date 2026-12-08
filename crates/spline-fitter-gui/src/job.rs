@@ -22,7 +22,7 @@ use web_time::Instant;
 
 use spline_fitter::analysis::fit_report_for;
 use spline_fitter::formatting::{format_duration, format_error};
-use spline_fitter::geometry::AirfoilData;
+use spline_fitter::geometry::{AirfoilData, Cut};
 use spline_fitter::models::{FitResult, OptimizationConfig, SplineConfig};
 #[cfg(not(target_arch = "wasm32"))]
 use spline_fitter::optimize::run_optimization;
@@ -77,6 +77,8 @@ pub struct Live {
     /// The finished fits of a tolerance search: control points per
     /// section and largest deviation.
     refits: Mutex<Vec<[f64; 2]>>,
+    /// Evaluations of the fit running (of a search's, the one it is on).
+    evaluations: AtomicUsize,
 }
 
 impl Live {
@@ -88,6 +90,7 @@ impl Live {
             published: Mutex::new(Published::default()),
             drawn: Condvar::new(),
             refits: Mutex::new(Vec::new()),
+            evaluations: AtomicUsize::new(0),
         })
     }
 
@@ -106,6 +109,11 @@ impl Live {
     /// The finished refits so far: `[control points, largest deviation]`.
     pub fn refits(&self) -> Vec<[f64; 2]> {
         self.refits.lock().unwrap().clone()
+    }
+
+    /// How many evaluations the fit running has taken so far.
+    pub fn evaluations(&self) -> usize {
+        self.evaluations.load(Ordering::Relaxed)
     }
 
     /// The error history: `(iteration, seconds, error)`.
@@ -158,6 +166,7 @@ impl Monitor for Progress {
             return false;
         }
         self.iteration += 1;
+        self.live.evaluations.store(u.evaluations, Ordering::Relaxed);
         let elapsed = self.start.elapsed().as_secs_f64();
         self.live.log.lock().unwrap().log(self.iteration, u.evaluations, u.error, elapsed);
         self.best = self.best.min(u.error);
@@ -209,6 +218,8 @@ pub struct FitJob {
     pub live: Arc<Live>,
     pub config: SplineConfig,
     pub options: OptimizationConfig,
+    /// Where the outline was cut for the fit: the run keeps it.
+    pub cut: Cut,
     #[cfg(not(target_arch = "wasm32"))]
     handle: Option<JoinHandle<Result<Outcome>>>,
     #[cfg(target_arch = "wasm32")]
@@ -231,6 +242,7 @@ impl FitJob {
             best: f64::INFINITY,
             last_refit: None,
         };
+        let cut = airfoil.cut();
         let (c, o, a) = (config.clone(), options.clone(), airfoil);
         #[cfg(not(target_arch = "wasm32"))]
         let handle = std::thread::Builder::new()
@@ -239,7 +251,7 @@ impl FitJob {
             .expect("the worker thread starts");
         #[cfg(target_arch = "wasm32")]
         let handle = browser::WorkerFit::start(c, o, a, monitor);
-        FitJob { live, config, options, handle: Some(handle), last_draw: None, last_status: None, shown_refits: 0 }
+        FitJob { live, config, options, cut, handle: Some(handle), last_draw: None, last_status: None, shown_refits: 0 }
     }
 
     #[cfg(not(target_arch = "wasm32"))]

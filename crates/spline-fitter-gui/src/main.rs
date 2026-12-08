@@ -8,6 +8,7 @@
 mod actions;
 mod app;
 mod axes;
+mod chain;
 mod chime;
 mod dialogs;
 mod explorer;
@@ -19,8 +20,10 @@ mod locale;
 mod overlays;
 mod parent;
 mod plots;
+mod report;
 mod runs;
 mod settings;
+mod sheet;
 mod sidebar;
 mod store;
 mod theme;
@@ -48,7 +51,7 @@ fn main() -> eframe::Result {
         .with_title(spline_fitter::APP_NAME)
         .with_app_id("AirfoilSplineFitter")
         .with_maximized(true)
-        .with_min_inner_size([960.0, 600.0])
+        .with_min_inner_size(theme::size::MIN_WINDOW)
         .with_drag_and_drop(true);
     if let Some(icon) = icon() {
         viewport = viewport.with_icon(icon);

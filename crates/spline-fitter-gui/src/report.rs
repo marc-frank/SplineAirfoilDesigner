@@ -1,0 +1,878 @@
+//! The report column: the report of the shown run (its verdict, its groups
+//! of facts with the shape chart and the convergence chart) and the Points
+//! tab. It stands beside the profile in wide windows; in narrow ones its
+//! tabs fold into the sheet's title row (crate::sheet).
+
+use eframe::egui::{self, Align, Layout, Rect, RichText, Sense, Ui};
+use spline_fitter::analysis::Report;
+use spline_fitter::bspline_varpro::airfoil::Shape;
+use spline_fitter::formatting::{format_duration, format_error, number};
+use spline_fitter::geometry::{side_of, Side};
+use spline_fitter::models::ToleranceMetric;
+use spline_fitter::project::Run;
+
+use crate::app::App;
+use crate::explorer::Row;
+use crate::plots::{shape_plot, View};
+use crate::runs::{XAxis, COLUMNS};
+use crate::theme::{size, typeface, Glyph, Palette};
+use crate::widgets;
+
+/// The report of the shown fit; `key` tells the fit it belongs to.
+pub struct ReportPanel {
+    pub key: u64,
+    pub title: String,
+    pub report: Report,
+    pub shape: Option<Shape>,
+    pub view: View,
+}
+
+/// The report column's tabs.
+pub const REPORT_TABS: [&str; 2] = ["Report", "Points"];
+
+/// The Points tab's choice: the airfoil's points or the fit's control points.
+pub const POINT_KINDS: [&str; 2] = ["Data", "Control points"];
+
+/// What the convergence chart's choices offer.
+const LOSS_X: [&str; 2] = ["Iterations", "Time"];
+const LOSS_LOG: [&str; 4] = ["None", "X only", "Y only", "Both"];
+
+/// The groups of the Report tab, in order, and whether each starts open:
+/// Deviation and Solver do (the convergence chart is the first thing in
+/// Solver, so it shows after every fit with no click).
+pub const GROUPS: [(&str, bool); 6] =
+    [("Deviation", true), ("Fairness", false), ("Junctions", false), ("Curve", false), ("Shape", false), ("Solver", true)];
+
+/// The label column of a group's facts.
+const LABEL_WIDTH: f32 = 112.0;
+/// The room the Report tab's groups keep under a pinned header: a group's
+/// head and the convergence chart whole, with the insets around them.
+/// Where the header leaves less, it scrolls with the groups.
+const GROUPS_LEAST: f32 = size::CONTROL_HEIGHT + size::CONTROL_GAP + CONVERGENCE_HEIGHT + 2.0 * size::INSET;
+/// The inline charts: the convergence chart and the shape chart, with
+/// their tick labels.
+const CONVERGENCE_HEIGHT: f32 = 88.0;
+const SHAPE_HEIGHT: f32 = 80.0;
+
+/// The verdict of the shown run: a lamp when it needs attention, its short
+/// form for the sheet's title row, and the sentence the report heads with.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Verdict {
+    pub lamp: Option<Glyph>,
+    pub short: String,
+    pub full: String,
+}
+
+/// A fact of a group: its label, value, a note under the value, and whether
+/// the value needs attention. A head (a junction's) is a line of its own
+/// over the facts that follow it, its label across the whole width.
+struct Fact {
+    label: String,
+    value: String,
+    note: Option<String>,
+    alert: bool,
+    tip: &'static str,
+    head: bool,
+}
+
+fn fact(label: impl Into<String>, value: impl Into<String>) -> Fact {
+    Fact { label: label.into(), value: value.into(), note: None, alert: false, tip: "", head: false }
+}
+
+/// Whether a fit keeps within the tolerance `t` on what it limits.
+fn tolerance_met(report: &Report, t: f64, metric: ToleranceMetric) -> bool {
+    let value = match metric {
+        ToleranceMetric::MaxDeviation => report.max_deviation,
+        ToleranceMetric::RmsDeviation => report.rms_deviation,
+    };
+    value <= t * (1.0 + 1e-9)
+}
+
+/// Where point `i` of an airfoil's `points` is: "at x 0.570, lower side",
+/// or "at the nose".
+fn place(points: &[spline_fitter::Vec2], i: usize) -> String {
+    match side_of(points, i) {
+        Side::Upper => format!("at x {}, upper side", number(points[i].x, ".3f")),
+        Side::Lower => format!("at x {}, lower side", number(points[i].x, ".3f")),
+        Side::Nose => "at the nose".into(),
+    }
+}
+
+/// What a group shows beside its facts.
+#[derive(Clone, Copy, PartialEq)]
+enum Chart {
+    None,
+    Shape,
+    Convergence,
+}
+
+struct Group {
+    name: &'static str,
+    summary: String,
+    facts: Vec<Fact>,
+    chart: Chart,
+    /// A sentence over the facts.
+    lead: Option<String>,
+}
+
+/// The Report tab's content, gathered before it is drawn.
+#[derive(Default)]
+struct Content {
+    title: String,
+    sub: Vec<String>,
+    what: Option<String>,
+    verdict: Option<Verdict>,
+    note: Option<String>,
+    groups: Vec<Group>,
+}
+
+/// A tolerance in its short form: "2e-06".
+fn short(v: f64) -> String {
+    number(v, ".3g")
+}
+
+fn yes_no(b: bool) -> &'static str {
+    if b {
+        "yes"
+    } else {
+        "no"
+    }
+}
+
+impl App {
+    /// The report column in `rect`: its tab row (Report and Points, the
+    /// copy icon and the button that hides the column), then the tab.
+    pub fn report_side(&mut self, ui: &mut Ui, rect: Rect) {
+        let p = self.palette.clone();
+        let tabs = Rect::from_min_size(rect.min, egui::vec2(rect.width(), size::BAR_HEIGHT));
+        ui.painter().rect_filled(tabs, 0.0, p.frame);
+        ui.painter().hline(tabs.x_range(), tabs.bottom() - 0.5, egui::Stroke::new(1.0, p.rule));
+        let mut row = ui.new_child(
+            egui::UiBuilder::new().max_rect(tabs.shrink2(egui::vec2(size::INSET, 2.0))).layout(Layout::left_to_right(Align::Center)),
+        );
+        let mut tab = self.report_tab;
+        if widgets::caption_tabs(&mut row, &p, &mut tab, &REPORT_TABS) {
+            self.set_report_tab(tab);
+        }
+        row.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.spacing_mut().item_spacing.x = size::CONTROL_GAP;
+            if widgets::flat_icon_button(ui, &p, Glyph::ChevronRight, "Hide the report column").clicked() {
+                self.set_report_column(false);
+            }
+            self.copy_icon(ui);
+        });
+        let content = rect.with_min_y(tabs.bottom());
+        self.report_tab_content(ui, content);
+    }
+
+    /// The current tab of the report in `rect`: the report or the points.
+    pub fn report_tab_content(&mut self, ui: &mut Ui, rect: Rect) {
+        if rect.height() <= 1.0 {
+            return;
+        }
+        let p = self.palette.clone();
+        ui.painter().rect_filled(rect, 0.0, p.sheet);
+        let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(Layout::top_down(Align::Min)));
+        inside.set_clip_rect(rect.intersect(ui.clip_rect()));
+        if self.report_tab == 0 {
+            let c = self.report_content();
+            // The header (the run, what it is, its verdict) stays pinned
+            // over the groups while it leaves them room for the
+            // convergence chart; in a lower sheet it scrolls with them.
+            let header = {
+                let mut probe = inside.new_child(
+                    egui::UiBuilder::new().max_rect(rect.shrink(size::INSET)).layout(Layout::top_down(Align::Min)).invisible(),
+                );
+                report_header(&mut probe, &p, &c);
+                probe.min_rect().height()
+            };
+            let pinned = rect.height() - size::INSET - header >= GROUPS_LEAST;
+            let mut groups = inside;
+            if pinned {
+                let mut head = groups.new_child(egui::UiBuilder::new().max_rect(rect.shrink(size::INSET)).layout(Layout::top_down(Align::Min)));
+                report_header(&mut head, &p, &c);
+                let drawn = head.min_rect();
+                debug_assert!((drawn.height() - header).abs() < 0.5, "the header measured {header}, drawn {}", drawn.height());
+                // The groups scroll under it, under a rule once scrolled.
+                let below = rect.with_min_y((drawn.bottom() + size::CONTROL_GAP).min(rect.bottom()));
+                groups = groups.new_child(egui::UiBuilder::new().max_rect(below).layout(Layout::top_down(Align::Min)));
+                groups.set_clip_rect(below.intersect(ui.clip_rect()));
+            }
+            crate::theme::scroll_handles(&mut groups, &p);
+            let margin = egui::Margin { top: if pinned { 0 } else { size::INSET as i8 }, ..egui::Margin::same(size::INSET as i8) };
+            let top = groups.max_rect().top();
+            let scrolled = egui::ScrollArea::vertical().id_salt("report_tab").auto_shrink([false, false]).show(&mut groups, |ui| {
+                egui::Frame::new().inner_margin(margin).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    if !pinned {
+                        report_header(ui, &p, &c);
+                    }
+                    self.report_groups(ui, &c);
+                });
+            });
+            if pinned && scrolled.state.clamped_offset().y > 0.0 {
+                ui.painter().hline(rect.x_range(), top + 0.5, egui::Stroke::new(1.0, p.rule));
+            }
+        } else {
+            egui::Frame::new().inner_margin(egui::Margin::same(size::INSET as i8)).show(&mut inside, |ui| {
+                ui.set_min_size(ui.available_size());
+                self.points_view(ui);
+            });
+        }
+    }
+
+    /// The copy icon of the report: it copies the current tab, the report
+    /// as tab-separated lines or the table of points.
+    pub fn copy_icon(&mut self, ui: &mut Ui) {
+        let p = self.palette.clone();
+        if self.report_tab == 0 {
+            let enabled = !self.fitting() && self.ensure_report_panel();
+            let tip = "Copy the report as text: a line per value, tab separated, so it\npastes into a spreadsheet as cells";
+            let copy = widgets::copy_button(ui, &p, enabled, tip);
+            if copy.clicked() && self.copy_report(ui.ctx()) {
+                widgets::mark_copied(ui.ctx(), &copy);
+            }
+        } else {
+            let table = self.point_table(self.point_kind + 1);
+            let tip = "Copy the table as text: a line per point, tab separated, so it\npastes into a spreadsheet as cells";
+            let copy = widgets::copy_button(ui, &p, table.len() > 0, tip);
+            if copy.clicked() && self.copy_points(ui.ctx(), &table) {
+                widgets::mark_copied(ui.ctx(), &copy);
+            }
+        }
+    }
+
+    /// Chooses the report's tab, kept between sessions.
+    pub fn set_report_tab(&mut self, tab: usize) {
+        self.report_tab = tab.min(REPORT_TABS.len() - 1);
+        self.store.set_int("report/tab", self.report_tab as i64);
+    }
+
+    /// Chooses the Points tab's table, kept between sessions.
+    pub fn set_point_kind(&mut self, kind: usize) {
+        self.point_kind = kind.min(POINT_KINDS.len() - 1);
+        self.store.set_int("report/points", self.point_kind as i64);
+    }
+
+    /// Shows or hides the report column (View > Report column); kept
+    /// between sessions. Hidden, its tabs are in the sheet's title row.
+    pub fn set_report_column(&mut self, shown: bool) {
+        self.report_column = shown;
+        self.store.set_bool("panels/report", shown);
+    }
+
+    /// Whether a group of the report is open (kept between sessions).
+    pub fn group_open(&self, name: &str) -> bool {
+        let default = GROUPS.iter().find(|(n, _)| *n == name).is_some_and(|(_, open)| *open);
+        self.store.bool(&format!("report/open/{name}"), default)
+    }
+
+    fn set_group_open(&mut self, name: &str, open: bool) {
+        self.store.set_bool(&format!("report/open/{name}"), open);
+    }
+
+    /// Copies the shown report to the clipboard as text. True when it is
+    /// copied.
+    pub fn copy_report(&mut self, ctx: &egui::Context) -> bool {
+        let Some(panel) = &self.report_panel else { return false };
+        let text = panel.report.text(&panel.title);
+        match crate::parent::copy_text(ctx, text) {
+            Ok(()) => self.set_status("Copied the fit report"),
+            Err(e) => {
+                self.fail(format!("Copy failed: {e}"));
+                return false;
+            }
+        }
+        true
+    }
+
+    /// The report panel of the shown fit, made when the fit changed; false
+    /// without a fit.
+    pub fn ensure_report_panel(&mut self) -> bool {
+        let (Some(fit), Some(airfoil)) = (self.fit.as_mut(), &self.airfoil) else {
+            self.report_panel = None;
+            return false;
+        };
+        let key = {
+            use std::hash::{Hash, Hasher};
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            for c in fit.section_control_points.iter().flatten() {
+                (c.x.to_bits(), c.y.to_bits()).hash(&mut h);
+            }
+            fit.final_error.to_bits().hash(&mut h);
+            h.finish()
+        };
+        // Current while it is of this fit and its report is the fit's. A run
+        // shown again brings a fresh copy of its stored report, whose
+        // curvature measures and shape may be of an older way of measuring
+        // and which an older project's lacks the worst point in: measured
+        // again below, so the verdict and the groups read the same report.
+        if fit.report.as_ref().is_some_and(|r| self.report_panel.as_ref().is_some_and(|panel| panel.key == key && panel.report == *r)) {
+            return true;
+        }
+        let curves = fit.curves();
+        if let Some(report) = &mut fit.report {
+            // The curvature measures and the shape are of the curves alone,
+            // and how they are taken has changed (the extrema are counted
+            // along the chain, the shape along the chord): a saved report's
+            // are measured again, so that its counts and maxima are those of
+            // the charts beside it. A report saved before the worst point was
+            // measured gets it now, on the airfoil's own points, whatever cut
+            // is on screen.
+            report.measure_when_shown(&airfoil.coordinates, &curves, fit.degree);
+        } else {
+            fit.report = Some(spline_fitter::analysis::fit_report(&airfoil.sections, fit, Some(airfoil.precision), None));
+        }
+        let title = [&airfoil.filename, &airfoil.name].into_iter().find(|s| !s.is_empty()).cloned().unwrap_or_else(|| "Fit report".into());
+        let report = fit.report.clone().expect("made above");
+        let shape = spline_fitter::bspline_varpro::airfoil::thickness_and_camber(&curves).ok();
+        self.report_panel = Some(ReportPanel { key, title, report, shape, view: View::default() });
+        true
+    }
+
+    /// The run the report is of: the shown run, or a search's as a run of
+    /// its own when its row is the one selected.
+    pub(crate) fn reported_run(&self) -> Option<(Option<u32>, Run)> {
+        let mut selected = self.projects.selected.iter();
+        if let (Some(Row::Search(s)), None) = (selected.next(), selected.next()) {
+            let search = self.projects.search(*s)?;
+            let run = self.projects.search_result(search)?.clone();
+            return Some((Some(*s), run));
+        }
+        self.projects.shown().map(|r| (None, r.clone()))
+    }
+
+    /// The tolerance the shown fit is measured against, with what it
+    /// limits: its own, or its search's.
+    pub(crate) fn tolerance_of(&self, report: &Report, run: Option<&Run>) -> Option<(f64, ToleranceMetric)> {
+        if let Some(t) = report.tolerance.filter(|t| *t > 0.0) {
+            return Some((t, report.tolerance_metric));
+        }
+        let search = run.and_then(|r| r.search).and_then(|s| self.projects.search(s))?;
+        let t = search.tolerance();
+        (t.is_finite() && t > 0.0).then_some((t, search.optimization_config.tolerance_metric))
+    }
+
+    /// Where the worst point is: "at x 0.570, lower side".
+    fn worst_place(&self, report: &Report) -> Option<String> {
+        let points = &self.airfoil.as_ref()?.coordinates;
+        let i = report.worst_point.filter(|&i| i < points.len())?;
+        Some(place(points, i))
+    }
+
+    /// Where junction `k` of the shown fit is ("at the nose", "at x 0.300,
+    /// upper side"), when the airfoil on screen is cut as the fit is.
+    pub(crate) fn junction_place(&self, sections: usize, k: usize) -> Option<String> {
+        let airfoil = self.airfoil.as_ref()?;
+        if airfoil.num_sections() != sections {
+            return None;
+        }
+        let i = *airfoil.junction_indices.get(k).filter(|&&i| i < airfoil.coordinates.len())?;
+        Some(place(&airfoil.coordinates, i))
+    }
+
+    /// The verdict of the shown fit; none without one or while fitting.
+    pub fn verdict(&self) -> Option<Verdict> {
+        if self.fitting() {
+            return None;
+        }
+        let fit = self.fit.as_ref()?;
+        let report = fit.report.as_ref()?;
+        let run = self.reported_run().map(|(_, r)| r);
+        let md = number(report.max_deviation, ".2e");
+        let at = self.worst_place(report).map(|w| format!(" {w}")).unwrap_or_default();
+        if fit.cancelled {
+            return Some(Verdict {
+                lamp: Some(Glyph::LampCancelled),
+                short: "Cancelled".into(),
+                full: format!("Cancelled after {} evaluations: the last step, not a finished fit.", fit.num_evaluations),
+            });
+        }
+        if let Some((t, metric)) = self.tolerance_of(report, run.as_ref()) {
+            let met = tolerance_met(report, t, metric);
+            let (rms, value) = match metric {
+                ToleranceMetric::MaxDeviation => ("", format!("max deviation {md}{at}")),
+                ToleranceMetric::RmsDeviation => ("RMS ", format!("RMS deviation {}", number(report.rms_deviation, ".2e"))),
+            };
+            let target = number(if metric == ToleranceMetric::RmsDeviation { report.rms_deviation } else { report.max_deviation }, ".2e");
+            return Some(if met {
+                Verdict { lamp: None, short: format!("Within {}", short(t)), full: format!("Within {rms}tolerance {}: {value}.", short(t)) }
+            } else {
+                Verdict {
+                    lamp: Some(Glyph::LampMissed),
+                    short: format!("Missed {}: {target}", short(t)),
+                    full: format!("Missed {rms}tolerance {}: {value}.", short(t)),
+                }
+            });
+        }
+        if !fit.converged {
+            return Some(Verdict {
+                lamp: Some(Glyph::LampNotConverged),
+                short: "Not converged".into(),
+                full: format!("The solver stopped before converging: max deviation {md}."),
+            });
+        }
+        let rounded = report
+            .precision_floor
+            .filter(|f| *f > 0.0)
+            .map(|f| format!("; the points are rounded to {}", number(f, ".2e")))
+            .unwrap_or_default();
+        Some(Verdict { lamp: None, short: format!("Max deviation {md}"), full: format!("Max deviation {md}{at}{rounded}.") })
+    }
+
+    /// What the Report tab says, gathered from the shown fit and its run.
+    fn report_content(&mut self) -> Content {
+        let k = self.projects.selected.len();
+        if self.fitting() {
+            let last = self.loss.last();
+            let mut facts = vec![fact("Evaluations", self.loss.len().to_string())];
+            if let Some((_, seconds, error)) = last {
+                facts.push(fact("RMS error", number(error, ".3e")));
+                facts.push(fact("Time", format_duration(seconds)));
+            }
+            return Content {
+                title: "Fitting".into(),
+                what: Some("The report of this fit shows when it is done.".into()),
+                groups: vec![Group { name: "Solver", summary: String::new(), facts, chart: Chart::Convergence, lead: None }],
+                ..Default::default()
+            };
+        }
+        if k > 1 {
+            return Content {
+                title: format!("{k} runs selected"),
+                what: Some("Select one run to see its report.".into()),
+                ..Default::default()
+            };
+        }
+        if !self.ensure_report_panel() {
+            return Content {
+                what: Some("The report of the shown fit appears here: how close it keeps to the points, how fair it is, and its shape. Fit the airfoil (Ctrl+Enter) or pick a run.".into()),
+                ..Default::default()
+            };
+        }
+        let fit = self.fit.clone().expect("a report has a fit");
+        let report = self.report_panel.as_ref().expect("made above").report.clone();
+        let shape_drawn = self.report_panel.as_ref().is_some_and(|r| r.shape.is_some());
+        let reported = self.reported_run();
+        let (search_row, run) = match &reported {
+            Some((s, r)) => (*s, Some(r)),
+            None => (None, None),
+        };
+        let title = match (search_row, run) {
+            (Some(s), _) => format!("Search {s}"),
+            (None, Some(r)) => format!("Run {}", r.number),
+            _ => "Fit".into(),
+        };
+        let mut c = Content { title, ..Default::default() };
+        // The airfoil and the date, then what its file says of it.
+        let info = self.info();
+        let (name, description) = info.airfoil.clone().unwrap_or_default();
+        let date = run.map(|r| r.timestamp.chars().take(16).collect::<String>().replace('T', " ")).filter(|d| !d.is_empty());
+        c.sub.push([Some(name), date].into_iter().flatten().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(", "));
+        if let Some(d) = description {
+            c.sub.push(d);
+        }
+        // What this run is.
+        let counts = crate::sidebar::count_text(&fit.section_counts());
+        let tolerance = self.tolerance_of(&report, run);
+        let within = |metric: ToleranceMetric| match metric {
+            ToleranceMetric::MaxDeviation => "keep every point within",
+            ToleranceMetric::RmsDeviation => "keep the RMS deviation within",
+        };
+        let search = run.and_then(|r| r.search).and_then(|s| self.projects.search(s));
+        c.what = match (search, run) {
+            (Some(search), Some(run)) => {
+                let t = short(search.tolerance());
+                let ended_on = self.projects.search_result(search).is_some_and(|r| r.number == run.number);
+                Some(match (ended_on, search.outcome.met) {
+                    (true, true) => format!(
+                        "Tolerance search {} ended on this fit: the fewest control points that {} {t}.",
+                        search.number,
+                        within(search.optimization_config.tolerance_metric)
+                    ),
+                    (true, false) => format!("Tolerance search {} ended on this fit without reaching {t}.", search.number),
+                    (false, _) => format!("One of the fits of tolerance search {}: {counts} control points.", search.number),
+                })
+            }
+            _ => match tolerance {
+                Some((t, metric)) => Some(format!("A tolerance fit of {counts} control points that {} {}.", within(metric), short(t))),
+                None => Some(format!("A fixed-count fit of {counts} control points.")),
+            },
+        };
+        c.verdict = self.verdict();
+        // A search's own facts, as the explorer's info box gave them.
+        if search_row.is_some() && !info.pairs.is_empty() {
+            let facts = info.pairs.iter().map(|(l, v)| fact(l.clone(), v.clone())).collect();
+            c.groups.push(Group { name: "Search", summary: String::new(), facts, chart: Chart::None, lead: None });
+        }
+        // Deviation.
+        let mut deviation = vec![Fact {
+            note: self.worst_place(&report),
+            tip: "The largest orthogonal distance of a point to the curve",
+            ..fact("Max deviation", format_error(report.max_deviation))
+        }];
+        deviation.push(Fact {
+            tip: "The root mean square of the orthogonal distances of the points to the curve",
+            ..fact("RMS deviation", format_error(report.rms_deviation))
+        });
+        if report.section_max_deviation.len() > 1 {
+            deviation.push(fact(
+                "Max per section",
+                report.section_max_deviation.iter().map(|d| number(*d, ".2e")).collect::<Vec<_>>().join(", "),
+            ));
+        }
+        if let Some((t, metric)) = tolerance {
+            // Of the deviation itself: a cancelled fit's last step may meet it.
+            let met = tolerance_met(&report, t, metric);
+            let label = if metric == ToleranceMetric::RmsDeviation { "RMS tolerance" } else { "Tolerance" };
+            deviation.push(Fact { alert: !met, ..fact(label, format!("{}, {}", short(t), if met { "met" } else { "not met" })) });
+        }
+        if let Some(floor) = report.precision_floor.filter(|f| *f > 0.0) {
+            let decimals = self.airfoil.as_ref().map(|a| format!(", {} decimals", a.precision)).unwrap_or_default();
+            // A tolerance below it asks the curve to follow the rounding.
+            let below = tolerance.map(|(t, _)| t).filter(|t| *t < floor);
+            deviation.push(Fact {
+                tip: "The largest error the rounding of the points alone causes",
+                note: below.map(|t| format!("the tolerance {} is below it", short(t))),
+                alert: below.is_some(),
+                ..fact("Rounding of the data", format!("{}{decimals}", format_error(floor)))
+            });
+        }
+        c.groups.push(Group {
+            name: "Deviation",
+            summary: format!("max {}", number(report.max_deviation, ".2e")),
+            facts: deviation,
+            chart: Chart::None,
+            lead: None,
+        });
+        // Fairness and the junctions.
+        if let Some(f) = &report.fairness {
+            let inflections = f.inflections.map_or("not counted".to_string(), |i| i.to_string());
+            let summary = format!("{} extrema, {} inflections", f.curvature_extrema, inflections);
+            let facts = vec![
+                fact("Curvature extrema", f.curvature_extrema.to_string()),
+                fact("Inflections", inflections),
+                fact("Max curvature", number(f.max_curvature, ".4g")),
+                fact("Roughness ∫(dκ/ds)² ds", number(f.roughness, ".4g")),
+            ];
+            c.groups.push(Group { name: "Fairness", summary, facts, chart: Chart::None, lead: None });
+            let junctions = report.junction_rows();
+            if !junctions.is_empty() {
+                let fitted = run.and_then(|r| r.curve_continuity()).unwrap_or_default();
+                let sections = fit.section_counts().len();
+                let mut facts = Vec::new();
+                for (i, j) in junctions.iter().enumerate() {
+                    // A block a junction: "Junction at the nose, fitted G3".
+                    let at = self.junction_place(sections, i).unwrap_or_else(|| (i + 1).to_string());
+                    let as_fitted = fitted.get(i).map(|f| format!(", fitted {f}")).unwrap_or_default();
+                    facts.push(Fact { head: true, ..fact(format!("Junction {at}{as_fitted}"), "") });
+                    for (label, value) in ["Gap", "Tangent angle", "Δκ", "Δ dκ/ds"].iter().zip(&j[1..]) {
+                        facts.push(fact(*label, value.clone()));
+                    }
+                }
+                let n = junctions.len();
+                let summary = format!(
+                    "{n} junction{}{}",
+                    if n == 1 { "" } else { "s" },
+                    if fitted.is_empty() { String::new() } else { format!(", fitted {}", fitted.join(", ")) }
+                );
+                c.groups.push(Group { name: "Junctions", summary, facts, chart: Chart::None, lead: None });
+            }
+        }
+        // The curve as fitted.
+        let optimizer = run.map(|r| r.optimization_config.optimizer.display_name()).unwrap_or("");
+        let mut curve = Vec::new();
+        if !optimizer.is_empty() {
+            curve.push(fact("Optimizer", optimizer));
+        }
+        curve.push(fact("Degree", fit.degree.to_string()));
+        let chain = (fit.section_counts().len() > 1).then(|| format!("{} in the chain", report.control_points));
+        curve.push(Fact { note: chain, ..fact("Control points", counts.clone()) });
+        if !report.section_interior_knots.is_empty() {
+            let knots = report.section_interior_knots.iter().map(usize::to_string).collect::<Vec<_>>().join(", ");
+            curve.push(fact("Interior knots", knots));
+        }
+        if let Some(r) = run {
+            if let Some(junctions) = r.curve_continuity().filter(|j| !j.is_empty()) {
+                curve.push(fact("Continuity", junctions.join(", ")));
+            }
+            curve.push(fact("G0 at corners", yes_no(r.spline_config.split_at_corners)));
+            curve.push(fact("Smoothing", number(r.optimization_config.smoothing_weight, ".3g")));
+        }
+        let summary = [optimizer.to_string(), format!("degree {}", fit.degree), counts.clone()]
+            .into_iter()
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join(", ");
+        c.groups.push(Group { name: "Curve", summary, facts: curve, chart: Chart::None, lead: None });
+        // The shape.
+        if let Some(s) = &report.shape {
+            let at_chord = |v: f64, x: f64| format!("{}% at {}% chord", number(100.0 * v, ".1f"), number(100.0 * x, ".1f"));
+            let mut facts = vec![
+                fact("Max thickness", at_chord(s.max_thickness, s.max_thickness_x)),
+                fact("Max camber", at_chord(s.max_camber, s.max_camber_x)),
+            ];
+            if let Some(r) = report.fairness.as_ref().and_then(|f| f.leading_edge_radius).filter(|r| *r != 0.0) {
+                facts.push(fact("Leading-edge radius", number(r, ".6g")));
+            }
+            let summary = format!(
+                "{}% thick at {}%, {}% camber",
+                number(100.0 * s.max_thickness, ".1f"),
+                number(100.0 * s.max_thickness_x, ".1f"),
+                number(100.0 * s.max_camber, ".1f")
+            );
+            c.groups.push(Group { name: "Shape", summary, facts, chart: if shape_drawn { Chart::Shape } else { Chart::None }, lead: None });
+        }
+        // The solver: the convergence chart first.
+        let (fits, label) = match (search_row, &search) {
+            (Some(_), Some(s)) => (Some(s.outcome.fits), "Fits"),
+            _ => (None, "Iterations"),
+        };
+        let evaluations = match (search_row, &search) {
+            (Some(_), Some(s)) => s.outcome.evaluations,
+            _ => fit.num_evaluations,
+        };
+        let seconds = match (search_row, &search) {
+            (Some(_), Some(s)) => s.outcome.seconds,
+            _ => fit.elapsed_seconds,
+        };
+        let converged = if fit.converged { "converged" } else { "not converged" };
+        let lead = [optimizer.to_string(), format!("{evaluations} evaluations"), converged.to_string()]
+            .into_iter()
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join(", ");
+        let facts = vec![
+            fact(label, fits.unwrap_or(fit.num_iterations).to_string()),
+            fact("Evaluations", evaluations.to_string()),
+            fact("Time", format_duration(seconds)),
+            fact("Converged", yes_no(fit.converged)),
+        ];
+        c.groups.push(Group { name: "Solver", summary: lead.clone(), facts, chart: Chart::Convergence, lead: Some(lead) });
+        c
+    }
+
+    /// The Report tab's groups, under its header.
+    fn report_groups(&mut self, ui: &mut Ui, c: &Content) {
+        let p = self.palette.clone();
+        let width = ui.available_width().max(0.0);
+        // The charts sit in a page that scrolls: the wheel scrolls the
+        // page, Ctrl+wheel zooms a chart.
+        self.loss.view.in_page = true;
+        for group in &c.groups {
+            ui.add_space(size::INSET);
+            let mut open = if self.fitting() { true } else { self.group_open(group.name) };
+            if group_head(ui, &p, group.name, &group.summary, &mut open, width) {
+                self.set_group_open(group.name, open);
+            }
+            if !open {
+                continue;
+            }
+            ui.add_space(size::CONTROL_GAP);
+            if group.chart == Chart::Convergence {
+                self.convergence_chart(ui, width);
+            }
+            if let Some(lead) = &group.lead {
+                ui.add_space(size::CONTROL_GAP);
+                ui.add(egui::Label::new(RichText::new(lead).color(p.ink)).wrap());
+                ui.add_space(size::CONTROL_GAP);
+            }
+            for f in &group.facts {
+                fact_row(ui, &p, f, width);
+            }
+            if group.chart == Chart::Shape {
+                ui.add_space(size::CONTROL_GAP);
+                let (rect, _) = ui.allocate_exact_size(egui::vec2(width, SHAPE_HEIGHT), Sense::hover());
+                if let Some(panel) = self.report_panel.as_mut() {
+                    panel.view.in_page = true;
+                    if let Some(shape) = panel.shape.as_ref() {
+                        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+                        shape_plot(&mut child, &p, shape, &mut panel.view);
+                    }
+                }
+            }
+        }
+    }
+
+    /// The convergence chart of the shown run (live while fitting), and
+    /// under it its two choices.
+    fn convergence_chart(&mut self, ui: &mut Ui, width: f32) {
+        let p = self.palette.clone();
+        let width = width.max(0.0);
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(width, CONVERGENCE_HEIGHT), Sense::hover());
+        // What of it is in view (the tests read it).
+        let seen = rect.intersect(ui.clip_rect());
+        self.convergence_seen = (seen.is_positive()).then_some(seen);
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+        self.loss.show(&mut child, &p, self.zoom_ms);
+        ui.add_space(size::CONTROL_GAP);
+        let control = (width - LABEL_WIDTH).max(0.0);
+        let row = |ui: &mut Ui, label: &str, add: &mut dyn FnMut(&mut Ui)| {
+            ui.horizontal(|ui| {
+                ui.set_min_height(size::CONTROL_HEIGHT);
+                let (r, _) =
+                    ui.allocate_exact_size(egui::vec2(LABEL_WIDTH - ui.spacing().item_spacing.x, size::CONTROL_HEIGHT), Sense::hover());
+                ui.painter().text(r.left_center(), egui::Align2::LEFT_CENTER, label, egui::FontId::proportional(typeface::BASE), p.pencil);
+                add(ui);
+            });
+        };
+        let mut x = self.loss.x_axis;
+        let mut changed = false;
+        row(ui, "X axis", &mut |ui| {
+            let items = [(0, LOSS_X[0], "The solver's iterations along x"), (1, LOSS_X[1], "The time since the fit began along x")];
+            changed |= widgets::segmented(ui, &p, &mut x, &items, control);
+        });
+        if changed {
+            self.loss.x_axis = x;
+            self.loss.view.follow = true;
+        }
+        ui.add_space(size::CONTROL_GAP);
+        let mut log = self.loss.log_mode;
+        let mut changed = false;
+        row(ui, "Log scale", &mut |ui| {
+            changed |= widgets::named_combo(ui, &p, "loss_log", "Log scale", &mut log, &LOSS_LOG, 0.0, "Which axes are logarithmic");
+        });
+        if changed {
+            self.loss.log_mode = log;
+            self.loss.view.follow = true;
+        }
+    }
+
+    /// The runs chart's choices: the column up y, and along x a column or
+    /// the runs in the order of their y values.
+    pub fn runs_choices(&mut self, ui: &mut Ui) {
+        let p = self.palette.clone();
+        let columns: Vec<&str> = COLUMNS.iter().map(|c| c.name).collect();
+        let along: Vec<&str> = std::iter::once(crate::runs::SORTED).chain(columns.iter().copied()).collect();
+        widgets::toolbar_label(ui, &p, "Y axis");
+        let mut y = self.explorer.y_column;
+        if widgets::named_combo(ui, &p, "cmp_y", "Y axis", &mut y, &columns, 0.0, "The column plotted for each run") {
+            self.explorer.y_column = y;
+            self.explorer.forget_points();
+            self.refresh_comparison();
+        }
+        ui.add_space(size::LABEL_GAP);
+        widgets::toolbar_label(ui, &p, "X axis");
+        let mut x = match self.explorer.x_axis {
+            XAxis::Sorted => 0,
+            XAxis::Column(c) => c + 1,
+        };
+        let tip = "The column the runs are plotted along, or Sorted: the runs one after\nthe other, in the order of their y values.\nOnly the runs that pass the log's filter are shown.";
+        if widgets::named_combo(ui, &p, "cmp_x", "X axis", &mut x, &along, 0.0, tip) {
+            self.explorer.x_axis = x.checked_sub(1).map_or(XAxis::Sorted, XAxis::Column);
+            self.explorer.forget_points();
+            self.refresh_comparison();
+        }
+    }
+}
+
+/// The Report tab's header: the run's title and sub-lines, what it is, and
+/// its verdict.
+fn report_header(ui: &mut Ui, p: &Palette, c: &Content) {
+    ui.spacing_mut().item_spacing.y = 0.0;
+    if !c.title.is_empty() {
+        ui.add(egui::Label::new(RichText::new(&c.title).font(crate::fonts::bold_id(typeface::TITLE)).color(p.ink)).truncate());
+    }
+    for line in &c.sub {
+        ui.add(egui::Label::new(RichText::new(line).color(p.pencil)).truncate());
+    }
+    let reading = |text: &str, color| RichText::new(text).size(typeface::READING).color(color);
+    if let Some(what) = &c.what {
+        if !c.title.is_empty() {
+            ui.add_space(size::LABEL_GAP);
+        }
+        ui.add(egui::Label::new(reading(what, p.ink)).wrap());
+    }
+    if let Some(v) = &c.verdict {
+        ui.add_space(size::LABEL_GAP);
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = size::CELL_PADDING;
+            if let Some(lamp) = v.lamp {
+                let (rect, _) = ui.allocate_exact_size(egui::vec2(10.0, typeface::READING_LINE), Sense::hover());
+                let color = if lamp == Glyph::LampCancelled { p.pencil } else { p.alert };
+                lamp.paint(ui.painter(), egui::pos2(rect.center().x, rect.top() + typeface::READING_LINE / 2.0), 10.0, color);
+            }
+            ui.add(egui::Label::new(reading(&v.full, p.ink)).wrap());
+        });
+    }
+    if let Some(note) = &c.note {
+        ui.add_space(size::LABEL_GAP);
+        ui.add(egui::Label::new(RichText::new(note).color(p.pencil)).wrap());
+    }
+}
+
+/// A group's head: a disclosure chevron and its name in Base Bold; closed,
+/// its values follow in pencil. True when it was opened or closed.
+fn group_head(ui: &mut Ui, p: &Palette, name: &str, summary: &str, open: &mut bool, width: f32) -> bool {
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(width.max(0.0), size::CONTROL_HEIGHT), Sense::click());
+    let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
+    let glyph = if *open { Glyph::ChevronDown } else { Glyph::ChevronRight };
+    glyph.paint(ui.painter(), egui::pos2(rect.left() + size::GLYPH / 2.0, rect.center().y), size::GLYPH, p.ink);
+    let name_at = egui::pos2(rect.left() + size::GLYPH + size::CONTROL_GAP, rect.center().y);
+    let galley = ui.painter().layout_no_wrap(name.to_string(), crate::fonts::bold_id(typeface::BASE), p.ink);
+    let name_width = galley.size().x;
+    ui.painter().galley(name_at - egui::vec2(0.0, galley.size().y / 2.0), galley, p.ink);
+    if !*open && !summary.is_empty() {
+        let left = name_at.x + name_width + size::LABEL_GAP;
+        let room = (rect.right() - left).max(0.0);
+        let mut job = egui::text::LayoutJob::simple_singleline(summary.to_string(), egui::FontId::proportional(typeface::BASE), p.pencil);
+        job.wrap = egui::text::TextWrapping::truncate_at_width(room);
+        let galley = ui.painter().layout_job(job);
+        ui.painter().galley(egui::pos2(left, rect.center().y - galley.size().y / 2.0), galley, p.pencil);
+    }
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, *open, name));
+    if response.clicked() {
+        *open = !*open;
+        return true;
+    }
+    false
+}
+
+/// A fact: its label in pencil in the label column, its value in ink
+/// (selectable), and a note under the value. A label longer than its
+/// column wraps there (never into the value, never cut short), clear of
+/// the alert bar.
+fn fact_row(ui: &mut Ui, p: &Palette, f: &Fact, width: f32) {
+    let line = typeface::BASE_LINE + 7.0;
+    if f.head {
+        ui.add_space(size::CONTROL_GAP);
+        ui.scope(|ui| {
+            ui.set_max_width(width.max(0.0));
+            ui.add(egui::Label::new(RichText::new(&f.label).color(p.ink)).wrap());
+        });
+        return;
+    }
+    let pad = (line - typeface::BASE_LINE) / 2.0;
+    let label = ui.painter().layout(
+        f.label.clone(),
+        egui::FontId::proportional(typeface::BASE),
+        p.pencil,
+        LABEL_WIDTH - size::LABEL_GAP - size::CONTROL_GAP,
+    );
+    let top = ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        let (r, response) = ui.allocate_exact_size(egui::vec2(LABEL_WIDTH, line.max(label.size().y + 2.0 * pad)), Sense::hover());
+        // Its first line level with the value's.
+        ui.painter().galley(r.min + egui::vec2(0.0, pad), label, p.pencil);
+        if !f.tip.is_empty() {
+            response.on_hover_text(f.tip);
+        }
+        ui.vertical(|ui| {
+            ui.set_width((width - LABEL_WIDTH).max(0.0));
+            ui.spacing_mut().item_spacing.y = 0.0;
+            ui.add_space((line - typeface::BASE_LINE) / 2.0);
+            let color = if f.alert { p.alert } else { p.ink };
+            ui.add(egui::Label::new(RichText::new(&f.value).color(color)).selectable(true).wrap());
+            if let Some(note) = &f.note {
+                ui.add(egui::Label::new(RichText::new(note).size(typeface::MICRO).color(p.pencil)).wrap());
+            }
+        });
+    });
+    // A value that needs attention is marked at its left, a 3-point bar.
+    if f.alert {
+        let r = top.response.rect;
+        let bar = Rect::from_min_size(egui::pos2(r.left() + LABEL_WIDTH - 8.0, r.top() + 4.0), egui::vec2(3.0, r.height() - 8.0));
+        ui.painter().rect_filled(bar, 0.0, p.alert);
+    }
+}

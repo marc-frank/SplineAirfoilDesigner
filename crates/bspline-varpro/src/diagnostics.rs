@@ -271,7 +271,8 @@ pub fn curvature_inflections(curves: &[BSpline]) -> Vec<(usize, f64)> {
     // The last sample whose sign counted, and that sign.
     let mut last: Option<(usize, f64)> = None;
     for (i, &(_, _, k)) in samples.iter().enumerate() {
-        if k.abs() <= threshold {
+        // Also a curvature that is no number (a diverged curve) has no sign.
+        if k.is_nan() || k.abs() <= threshold {
             continue;
         }
         let sign = k.signum();
@@ -306,8 +307,9 @@ fn middle_flip(curves: &[BSpline], run: &[(usize, f64, f64)]) -> (usize, f64) {
     let at: Vec<(usize, f64)> = run.iter().map(|&(s, u, _)| (s, u)).collect();
     let arc = Arc::new(curves, &at);
     // Each flip as the first and last sample of what it crosses: the step
-    // between two samples of opposite sign, or the zeros between them.
-    let signed: Vec<usize> = (0..run.len()).filter(|&i| run[i].2 != 0.0).collect();
+    // between two samples of opposite sign, or the zeros between them. A
+    // curvature that is no number (a diverged curve) has no sign either.
+    let signed: Vec<usize> = (0..run.len()).filter(|&i| run[i].2 != 0.0 && !run[i].2.is_nan()).collect();
     let flips: Vec<(usize, usize)> = signed
         .windows(2)
         .filter(|w| (run[w[0]].2 > 0.0) != (run[w[1]].2 > 0.0))
@@ -553,6 +555,11 @@ mod tests {
         // A plain arc-like bump bends one way only.
         let bump: Vec<Vec2> = (0..9).map(|i| { let x = i as f64 / 8.0; Vec2::new(x, 0.1 * (std::f64::consts::PI * x).sin()) }).collect();
         assert!(curvature_inflections(&[BSpline::uniform(5, bump).unwrap()]).is_empty());
+        // A curve whose control points are no numbers (a diverged fit) has
+        // no curvature with a sign: no inflections, beside a curve or alone.
+        let diverged = BSpline::uniform(5, vec![Vec2::repeat(f64::NAN); 9]).unwrap();
+        assert!(curvature_inflections(std::slice::from_ref(&diverged)).is_empty());
+        assert_eq!(curvature_inflections(&[s(1.0), diverged]).len(), 1);
     }
 
     /// On a straight stretch the computed curvature is rounding noise whose

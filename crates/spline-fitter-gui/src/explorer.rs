@@ -1,19 +1,20 @@
 //! The project explorer: the runs of the project in a filterable table,
 //! their details, and the comparison plot of the shown runs.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use eframe::egui::{self, Align, Key, Layout, RichText, Sense, Ui};
-use spline_fitter::bspline_varpro::KnotPlacement;
 use spline_fitter::formatting::{format_duration, number};
+use spline_fitter::geometry::{AirfoilData, Cut};
 use spline_fitter::models::{FitResult, IterationRecord, OptimizationConfig, SplineConfig, ToleranceMetric};
-use spline_fitter::project::{number_runs, OptimizationRun, ProjectAirfoil, ProjectFile, ToleranceSearch};
+use spline_fitter::project::{AirfoilKey, ProjectAirfoil, ProjectFile, Run, Search};
 
 use crate::app::App;
 use crate::runs::{compare, parse_filter, row, term_matches, Cell, Filters, Term, XAxis, COLUMNS, CONTROL_POINTS_COLUMN, RMS_DEVIATION_COLUMN};
 use crate::theme::{size, Glyph, Palette};
-use crate::widgets::{self, caption, muted};
+use crate::widgets::{self, caption};
 
 /// The project of the window.
 #[derive(Default)]
@@ -21,18 +22,16 @@ pub struct Projects {
     pub file: Option<ProjectFile>,
     pub path: Option<PathBuf>,
     pub modified: bool,
-    /// Deleted runs and searches with their positions, latest last.
+    /// What each deletion took away, latest last.
     pub deleted: Vec<Deleted>,
-    /// The highest number given to a run.
-    pub last_number: usize,
-    /// Selected runs by id.
-    pub selected: BTreeSet<String>,
-    /// The run whose fit is shown.
-    pub shown_run: Option<String>,
-    /// The airfoil on screen (its id in the project).
-    pub current: Option<String>,
-    /// The file each airfoil was read from in this session, by its id.
-    pub sources: BTreeMap<String, String>,
+    /// The selected rows of the run table.
+    pub selected: BTreeSet<Row>,
+    /// The run whose fit is shown (its number).
+    pub shown_run: Option<u32>,
+    /// The airfoil on screen.
+    pub current: Option<AirfoilKey>,
+    /// The file each airfoil was read from in this session.
+    pub sources: BTreeMap<AirfoilKey, String>,
     /// Set anew ([`Self::touch`]) with every change to the airfoils, runs
     /// and searches: what was made from them is out of date when it differs.
     pub stamp: u64,
@@ -44,24 +43,47 @@ fn next_stamp() -> u64 {
     NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
-/// What one deletion took away, to restore.
+/// What one deletion took away, to restore: each item goes back to its
+/// place by its number (an airfoil by its key), which no other takes.
 #[derive(Default)]
 pub struct Deleted {
-    airfoils: Vec<(usize, ProjectAirfoil)>,
-    runs: Vec<(usize, OptimizationRun)>,
-    searches: Vec<(usize, ToleranceSearch)>,
+    airfoils: Vec<Arc<ProjectAirfoil>>,
+    runs: Vec<Arc<Run>>,
+    searches: Vec<Arc<Search>>,
+    /// The searches that stayed while the fit they ended on went, with that
+    /// fit: (search, fit).
+    ended_on: Vec<(u32, u32)>,
 }
 
-/// A tolerance search's row id in the run table (a run's is its run id).
-const SEARCH_ROW: &str = "search:";
+impl Deleted {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.airfoils.is_empty() && self.runs.is_empty() && self.searches.is_empty()
+    }
 
-pub fn search_row(search_id: &str) -> String {
-    format!("{SEARCH_ROW}{search_id}")
+    /// Forgets the deleted fits of a search that is run again: they are of
+    /// the search it replaces, as the fits that were not deleted are.
+    pub(crate) fn forget_fits_of(&mut self, search: u32) {
+        self.runs.retain(|r| r.search != Some(search));
+        self.ended_on.retain(|&(s, _)| s != search);
+    }
 }
 
-/// The search of a row id, if it is a search's row.
-pub fn row_search(row: &str) -> Option<&str> {
-    row.strip_prefix(SEARCH_ROW)
+/// A row of the run table: a run (a run of its own or a fit of a search),
+/// or a tolerance search, by its number.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Row {
+    Run(u32),
+    Search(u32),
+}
+
+impl Row {
+    /// The search of a search's row.
+    pub fn search(self) -> Option<u32> {
+        match self {
+            Row::Search(number) => Some(number),
+            Row::Run(_) => None,
+        }
+    }
 }
 
 impl Projects {
@@ -70,82 +92,89 @@ impl Projects {
         self.stamp = next_stamp();
     }
 
-    pub fn airfoils(&self) -> &[ProjectAirfoil] {
+    pub fn airfoils(&self) -> &[Arc<ProjectAirfoil>] {
         self.file.as_ref().map_or(&[], |f| &f.airfoils)
     }
 
     /// The name of an airfoil of the project, as the window shows it.
-    pub fn airfoil_name(&self, id: &str) -> &str {
-        self.file.as_ref().and_then(|f| f.airfoil(id)).map_or("", |a| a.display_name())
+    pub fn airfoil_name(&self, key: AirfoilKey) -> &str {
+        self.file.as_ref().and_then(|f| f.airfoil(key)).map_or("", |a| a.outline.display_name())
     }
 
-    /// The airfoils' names by their ids, to name the airfoil of many runs.
-    pub fn airfoil_names(&self) -> BTreeMap<&str, &str> {
-        self.airfoils().iter().map(|a| (a.id.as_str(), a.data.display_name())).collect()
-    }
-
-    /// The runs by their ids, to find many of them.
-    pub fn runs_by_id(&self) -> std::collections::HashMap<&str, &OptimizationRun> {
-        self.runs().iter().map(|r| (r.run_id.as_str(), r)).collect()
+    /// The airfoils' names by their keys, to name the airfoil of many runs.
+    pub fn airfoil_names(&self) -> BTreeMap<AirfoilKey, &str> {
+        self.airfoils().iter().map(|a| (a.key, a.outline.display_name())).collect()
     }
 
     /// The latest run of an airfoil.
-    pub fn last_run_of(&self, airfoil: &str) -> Option<&OptimizationRun> {
-        self.runs().iter().rev().find(|r| r.airfoil == airfoil)
+    pub fn last_run_of(&self, airfoil: AirfoilKey) -> Option<&Run> {
+        self.runs().iter().rev().map(|r| &**r).find(|r| r.airfoil == airfoil)
     }
 
     /// Whether a run or search fitted the airfoil on screen.
-    pub fn of_current(&self, airfoil: &str) -> bool {
-        self.current.as_deref() == Some(airfoil)
+    pub fn of_current(&self, airfoil: AirfoilKey) -> bool {
+        self.current == Some(airfoil)
     }
 
-    pub fn runs(&self) -> &[OptimizationRun] {
+    /// The runs and fits, by number.
+    pub fn runs(&self) -> &[Arc<Run>] {
         self.file.as_ref().map_or(&[], |f| &f.runs)
     }
 
-    pub fn searches(&self) -> &[ToleranceSearch] {
+    /// The searches, by number.
+    pub fn searches(&self) -> &[Arc<Search>] {
         self.file.as_ref().map_or(&[], |f| &f.searches)
     }
 
-    pub fn run(&self, id: &str) -> Option<&OptimizationRun> {
-        self.runs().iter().find(|r| r.run_id == id)
+    pub fn run(&self, number: u32) -> Option<&Run> {
+        self.file.as_ref()?.run(number)
     }
 
-    pub fn search(&self, id: &str) -> Option<&ToleranceSearch> {
-        self.searches().iter().find(|s| s.search_id == id)
+    pub fn search(&self, number: u32) -> Option<&Search> {
+        self.file.as_ref()?.search(number)
     }
 
-    /// The run a search ended on (or, deleted, its last).
-    pub fn search_result(&self, search: &ToleranceSearch) -> Option<&OptimizationRun> {
-        self.run(&search.result_run)
-            .filter(|r| r.search.as_deref() == Some(search.search_id.as_str()))
-            .or_else(|| self.runs().iter().rev().find(|r| r.search.as_deref() == Some(search.search_id.as_str())))
+    /// The run of a row: a search's, the fit it ended on.
+    pub fn run_of_row(&self, row: Row) -> Option<&Run> {
+        match row {
+            Row::Run(number) => self.run(number),
+            Row::Search(number) => self.search_result(self.search(number)?),
+        }
+    }
+
+    /// The fit a search ended on; where that was deleted, its last.
+    pub fn search_result(&self, search: &Search) -> Option<&Run> {
+        let file = self.file.as_ref()?;
+        let ended_on = search.ended_on.and_then(|n| file.run(n)).filter(|r| r.search == Some(search.number));
+        ended_on.or_else(|| file.fits_of(search.number).last())
     }
 
     /// A search as a run: its settings, the fit it ended on, and the
     /// search's own effort and outcome. `reached`: the control points it
     /// reached (its row) rather than its start count (its settings).
-    pub fn search_as_run(&self, search: &ToleranceSearch, reached: bool) -> Option<OptimizationRun> {
+    pub fn search_as_run(&self, search: &Search, reached: bool) -> Option<Run> {
         let mut run = self.search_result(search)?.clone();
+        let outcome = &search.outcome;
         run.spline_config = search.spline_config.clone();
         if reached {
-            run.spline_config.num_control_points = search.control_points;
+            run.spline_config.num_control_points = outcome.control_points;
         }
         run.optimization_config = search.optimization_config.clone();
         run.timestamp = search.timestamp.clone();
         run.number = search.number;
         run.search = None;
+        run.cut = search.cut.clone();
         let r = &mut run.result;
-        r.num_iterations = search.fits;
-        r.num_evaluations = search.evaluations;
-        r.elapsed_seconds = search.elapsed_seconds;
-        r.converged = search.met;
-        r.cancelled = search.cancelled;
+        r.num_iterations = outcome.fits;
+        r.num_evaluations = outcome.evaluations;
+        r.elapsed_seconds = outcome.seconds;
+        r.converged = outcome.met;
+        r.cancelled = outcome.cancelled;
         Some(run)
     }
 
-    pub fn shown(&self) -> Option<&OptimizationRun> {
-        self.shown_run.as_deref().and_then(|id| self.run(id))
+    pub fn shown(&self) -> Option<&Run> {
+        self.shown_run.and_then(|number| self.run(number))
     }
 
     /// The file name, or `Unsaved project`.
@@ -177,34 +206,11 @@ impl Projects {
     }
 }
 
-/// Whether a run of its own has the settings of a new fit (19.16.4), both
-/// as runs save them (the continuity as fitted): with free knots also the
-/// knot spacing. The fits of a tolerance search belong to it and are
-/// replaced with it.
-fn same_settings(run: &OptimizationRun, config: &SplineConfig, opt: &OptimizationConfig, fit: &FitResult) -> bool {
-    let (c, o) = (&run.spline_config, &run.optimization_config);
-    run.search.is_none()
-        && c.degree == config.degree
-        && c.num_control_points == config.num_control_points
-        && c.num_sections == config.num_sections
-        && c.continuity == config.continuity
-        && c.geometric_continuity == config.geometric_continuity
-        && c.junction_continuity == config.junction_continuity
-        && c.split_at_corners == config.split_at_corners
-        && o.tolerance == opt.tolerance
-        && o.knot_placement == opt.knot_placement
-        && o.parameterization == opt.parameterization
-        && o.optimize_le_position == opt.optimize_le_position
-        && o.optimizer == opt.optimizer
-        && (opt.knot_placement != KnotPlacement::Free || o.min_knot_gap == opt.min_knot_gap)
-        && o.smoothing_weight == opt.smoothing_weight
-        && (opt.tolerance.is_none() || run.result.section_counts() == fit.section_counts())
+/// Inserts an item into a list ordered by `key`, at its place.
+fn insert_by<T, K: Ord>(list: &mut Vec<T>, item: T, key: impl Fn(&T) -> K) {
+    let at = list.partition_point(|x| key(x) < key(&item));
+    list.insert(at, item);
 }
-
-/// The explorer's tables, chosen by the tabs under the project's line: the
-/// runs, the coordinates of the airfoil on screen, and the control points
-/// of the fit on screen.
-pub const EXPLORER_TABS: [&str; 3] = ["Runs", "Coordinates", "Control points"];
 
 /// Decimals of a control point's coordinates in its table: as many as a
 /// spline file is saved with.
@@ -291,12 +297,15 @@ impl PointTable {
 /// View state of the explorer.
 pub struct ExplorerState {
     pub filters: Filters,
-    /// Which of `EXPLORER_TABS` shows.
-    pub tab: usize,
+    /// The log shows the runs plot (its Chart view).
+    pub chart: bool,
     /// The table of points last made, with what it was made of.
     point_table: Option<(u64, std::rc::Rc<PointTable>)>,
     /// The cells selected in it.
     pub(crate) point_selection: Option<PointSelection>,
+    /// A line of the Points tab to scroll into view when it is next drawn
+    /// (a point picked on the profile).
+    pub(crate) points_scroll_to: Option<usize>,
     /// It has the keys (Ctrl+C, Ctrl+A): the last click was in it.
     pub(crate) points_have_keys: bool,
     pub pivot: bool,
@@ -307,18 +316,18 @@ pub struct ExplorerState {
     /// their y values, up y any column.
     pub x_axis: XAxis,
     pub y_column: usize,
-    /// Run ids of the plotted points, in plot order, with their coordinates.
-    points: Option<Vec<(String, [f64; 2])>>,
+    /// The runs of the plotted points (their numbers), in plot order, with
+    /// their coordinates.
+    points: Option<Vec<(u32, [f64; 2])>>,
     /// Where a Shift-click or Shift-arrow selects from.
-    anchor: Option<String>,
-    /// The table's current run: the arrow keys move from it.
-    current: Option<String>,
+    anchor: Option<Row>,
+    /// The table's current row: the arrow keys move from it.
+    current: Option<Row>,
     popup: Option<ColumnPopup>,
-    /// The height the info box's content needed on the last frame (the
-    /// table leaves it at least that).
-    details_height: f32,
-    /// Where the table's box was on the last frame.
+    /// Where the log's table was on the last frame.
     pub table_rect: egui::Rect,
+    /// Where the table of the report's Points tab was on the last frame.
+    pub points_rect: egui::Rect,
     /// How far the runs were scrolled on the last frame, in points: rows
     /// down, or (pivoted) columns sideways.
     pub scrolled: f32,
@@ -344,7 +353,7 @@ pub struct ExplorerState {
     /// Bring the current run's row into view on the next frame.
     pub(crate) reveal: bool,
     /// The tolerance searches shown open, their runs below them.
-    pub expanded: BTreeSet<String>,
+    pub expanded: BTreeSet<u32>,
     /// The run table's rows, as last made.
     table: Option<std::rc::Rc<Table>>,
 }
@@ -353,9 +362,9 @@ pub struct ExplorerState {
 /// (a project of thousands of runs takes a while to lay out).
 struct Table {
     key: TableKey,
-    rows: Vec<(String, Vec<(Cell, String)>)>,
-    /// The ids of the rows.
-    order: Vec<String>,
+    rows: Vec<(Row, Vec<(Cell, String)>)>,
+    /// The rows, in table order.
+    order: Vec<Row>,
     kinds: Vec<RowKind>,
     /// How far the runs of a search stand in.
     indent: f32,
@@ -374,7 +383,7 @@ struct TableKey {
     counts: [usize; 3],
     filters: Filters,
     sort: (usize, bool),
-    expanded: BTreeSet<String>,
+    expanded: BTreeSet<u32>,
 }
 
 /// A row of the run table.
@@ -388,6 +397,10 @@ enum RowKind {
     InSearch,
 }
 
+/// The least width the log's filter keeps: room for a comparison and a
+/// word. The project name, then the view's segments, give way to it.
+const LOG_FILTER_MIN: f32 = 240.0;
+
 /// What the empty run table says.
 pub const EMPTY_TABLE_HINT: &str = "Every fit is kept here as a run, to compare, reload and save as a project";
 
@@ -395,9 +408,10 @@ impl Default for ExplorerState {
     fn default() -> Self {
         ExplorerState {
             filters: Filters::default(),
-            tab: 0,
+            chart: false,
             point_table: None,
             point_selection: None,
+            points_scroll_to: None,
             points_have_keys: false,
             pivot: false,
             sort: (0, true),
@@ -407,8 +421,8 @@ impl Default for ExplorerState {
             anchor: None,
             current: None,
             popup: None,
-            details_height: 15.0,
             table_rect: egui::Rect::NOTHING,
+            points_rect: egui::Rect::NOTHING,
             scrolled: 0.0,
             scrolled_across: 0.0,
             names: egui::Vec2::ZERO,
@@ -482,19 +496,21 @@ const ROW_HEIGHT: f32 = 28.0;
 /// then a note or the facts of the selected run or search.
 pub(crate) struct Info {
     pub airfoil: Option<(String, Option<String>)>,
+    /// What to select, where nothing or several are (the tests read it).
+    #[cfg_attr(not(test), allow(dead_code))]
     pub note: Option<String>,
     pub pairs: Vec<(String, String)>,
 }
 
 /// Tables of points in their box: a band of column heads that stays in
-/// view, and under it a row a point, its numbers monospaced and
+/// view, and under it a row a point, its numbers in tabular digits and
 /// right-aligned in columns as wide as their widest text; where there are
 /// several tables, each under its title, a caption. Only the rows in view
 /// are laid out. The row under the pointer is in the hover grey, as in the
 /// run table. A click selects a cell and a Shift-click all the cells from
 /// the selection's first to that one (in the selection grey); a click
 /// beside the columns takes the whole row. True when it was clicked.
-fn point_grid(ui: &mut Ui, p: &Palette, table: &PointTable, selection: &mut Option<PointSelection>) -> bool {
+fn point_grid(ui: &mut Ui, p: &Palette, table: &PointTable, selection: &mut Option<PointSelection>, scroll_to: Option<usize>) -> bool {
     let mut clicked = false;
     // The lines under the heads: a title, or a point.
     enum Line<'a> {
@@ -507,50 +523,55 @@ fn point_grid(ui: &mut Ui, p: &Palette, table: &PointTable, selection: &mut Opti
         .flat_map(|(title, rows)| title.as_deref().map(Line::Title).into_iter().chain(rows.iter().map(|row| Line::Point(row))))
         .collect();
     let text = egui::FontId::proportional(crate::theme::typeface::BASE);
-    let mono = egui::FontId::monospace(crate::theme::typeface::BASE);
+    let mono = egui::FontId::proportional(crate::theme::typeface::BASE);
     // A column: its head, or its longest cell (digits are all as wide).
-    let digit = crate::fonts::layout_width(ui, "0", &mono, false);
+    let digit = crate::fonts::layout_width(ui, "0", &mono);
     let widths: Vec<f32> = table
         .heads
         .iter()
         .enumerate()
         .map(|(c, head)| {
             let longest = table.tables.iter().flat_map(|(_, rows)| rows).map(|row| row[c].chars().count()).max().unwrap_or(0);
-            (crate::fonts::layout_width(ui, head, &text, false).max(longest as f32 * digit) + CELL_EXTRA).ceil()
+            (crate::fonts::layout_width(ui, head, &text).max(longest as f32 * digit) + CELL_EXTRA).ceil()
         })
         .collect();
     let rights: Vec<f32> = widths.iter().scan(0.0, |at, w| {
         *at += w;
-        Some(*at - size::GAP)
+        Some(*at - size::CELL_PADDING)
     }).collect();
     let full = ui.available_rect_before_wrap();
     ui.spacing_mut().item_spacing.y = 0.0;
     let (band, _) = ui.allocate_exact_size(egui::vec2(full.width(), ROW_HEIGHT), Sense::hover());
     for (head, right) in table.heads.iter().zip(&rights) {
-        ui.painter().text(egui::pos2(band.left() + right, band.center().y), egui::Align2::RIGHT_CENTER, *head, text.clone(), p.text_3);
+        ui.painter().text(egui::pos2(band.left() + right, band.center().y), egui::Align2::RIGHT_CENTER, *head, text.clone(), p.pencil);
     }
     ui.painter().hline(band.x_range(), band.bottom() - 0.5, egui::Stroke::new(1.0, p.rule));
-    let caption_font = crate::fonts::semibold_id(crate::theme::typeface::CAPTION);
-    egui::ScrollArea::vertical().id_salt(("points", table.noun)).auto_shrink([false, false]).show_rows(ui, ROW_HEIGHT, lines.len(), |ui, range| {
+    let caption_font = crate::fonts::bold_id(crate::theme::typeface::BASE);
+    let mut area = egui::ScrollArea::vertical().id_salt(("points", table.noun)).auto_shrink([false, false]);
+    if let Some(line) = scroll_to {
+        // The line in the middle of the view.
+        area = area.vertical_scroll_offset((line as f32 * ROW_HEIGHT - (ui.available_height() - ROW_HEIGHT) / 2.0).max(0.0));
+    }
+    area.show_rows(ui, ROW_HEIGHT, lines.len(), |ui, range| {
         for (index, line) in lines[range.clone()].iter().enumerate().map(|(k, line)| (range.start + k, line)) {
             let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), ROW_HEIGHT), Sense::click());
             let row = match line {
                 Line::Point(row) => row,
                 Line::Title(title) => {
-                    // A caption, at the foot of its line: it belongs to the
-                    // rows under it.
-                    let at = egui::pos2(rect.left() + size::GAP, rect.bottom() - size::TIGHT);
-                    let galley = ui.painter().layout_no_wrap(title.to_uppercase(), caption_font.clone(), p.text_3);
-                    ui.painter().galley(at - egui::vec2(0.0, galley.size().y), galley, p.text_3);
+                    // A caption in sentence case, at the foot of its line:
+                    // it belongs to the rows under it.
+                    let at = egui::pos2(rect.left() + size::CELL_PADDING, rect.bottom() - size::CONTROL_GAP);
+                    let galley = ui.painter().layout_no_wrap(title.to_string(), caption_font.clone(), p.ink);
+                    ui.painter().galley(at - egui::vec2(0.0, galley.size().y), galley, p.ink);
                     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, *title));
                     continue;
                 }
             };
             if response.hovered() {
-                ui.painter().rect_filled(rect, 0.0, p.field_hover);
+                ui.painter().rect_filled(rect, 0.0, p.hover);
             }
             // The column under the pointer; beside them all, the whole row.
-            let cell_at = |x: f32| rights.iter().position(|right| x <= rect.left() + right + size::GAP);
+            let cell_at = |x: f32| rights.iter().position(|right| x <= rect.left() + right + size::CELL_PADDING);
             if response.clicked() {
                 clicked = true;
                 let at = response.interact_pointer_pos().and_then(|q| cell_at(q.x));
@@ -564,14 +585,14 @@ fn point_grid(ui: &mut Ui, p: &Palette, table: &PointTable, selection: &mut Opti
             if let Some(((a, b), (c, d))) = *selection {
                 if (a.min(c)..=a.max(c)).contains(&index) {
                     for k in b.min(d)..=b.max(d).min(row.len() - 1) {
-                        let left = if k == 0 { 0.0 } else { rights[k - 1] + size::GAP };
-                        let cell = egui::Rect::from_min_max(egui::pos2(rect.left() + left, rect.top()), egui::pos2(rect.left() + rights[k] + size::GAP, rect.bottom()));
-                        ui.painter().rect_filled(cell, 0.0, p.select);
+                        let left = if k == 0 { 0.0 } else { rights[k - 1] + size::CELL_PADDING };
+                        let cell = egui::Rect::from_min_max(egui::pos2(rect.left() + left, rect.top()), egui::pos2(rect.left() + rights[k] + size::CELL_PADDING, rect.bottom()));
+                        ui.painter().rect_filled(cell, 0.0, p.selected);
                     }
                 }
             }
             for (cell, right) in row.iter().zip(&rights) {
-                ui.painter().text(egui::pos2(rect.left() + right, rect.center().y), egui::Align2::RIGHT_CENTER, cell, mono.clone(), p.text);
+                ui.painter().text(egui::pos2(rect.left() + right, rect.center().y), egui::Align2::RIGHT_CENTER, cell, mono.clone(), p.ink);
             }
             // Painted: the row's text for a screen reader.
             response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, row.join(" ")));
@@ -580,17 +601,11 @@ fn point_grid(ui: &mut Ui, p: &Palette, table: &PointTable, selection: &mut Opti
     clicked
 }
 
-/// The height of the run table's box: what the pivoted table needs, a row
-/// per column, the strip of its scroll bar and the box's border. The table
-/// of runs has the same, so the box stays as it is when Pivot is switched.
-pub(crate) fn table_box_height() -> f32 {
-    COLUMNS.len() as f32 * ROW_HEIGHT + size::SCROLL_TRACK + 2.0
-}
-const CELL_EXTRA: f32 = 2.0 * size::GAP;
+const CELL_EXTRA: f32 = 2.0 * size::CELL_PADDING;
 /// Centers of the filter chevron and the sort arrow, from the right edge.
 const CHEVRON_INSET: f32 = 9.0;
 const ARROW_INSET: f32 = 21.0;
-const HEADER_EXTRA: f32 = size::GAP + size::TIGHT + ARROW_INSET + size::GLYPH / 2.0;
+const HEADER_EXTRA: f32 = size::CELL_PADDING + size::CONTROL_GAP + ARROW_INSET + size::GLYPH / 2.0;
 
 /// Where the items along one axis of the run table begin: rows of one
 /// height, or columns of their own widths.
@@ -671,11 +686,12 @@ const POPUP_ROW: f32 = 21.0;
 impl App {
     /// The cells of a tolerance search's row: its settings, the fit it
     /// ended on, its effort; the Run column names it.
-    fn search_cells(&self, search: &ToleranceSearch) -> Option<Vec<(Cell, String)>> {
+    fn search_cells(&self, search: &Search) -> Option<Vec<(Cell, String)>> {
         let run = self.projects.search_as_run(search, true)?;
-        let mut cells = row(&run, self.projects.airfoil_name(&run.airfoil));
+        let mut cells = row(&run, self.projects.airfoil_name(run.airfoil));
+        // Sorted by its number: Search 2 before Search 10.
         let name = format!("Search {}", search.number);
-        cells[0] = (Cell::Text(name.clone()), name);
+        cells[0] = (Cell::Keyed(search.number.into(), name.clone()), name);
         Some(cells)
     }
 
@@ -683,34 +699,34 @@ impl App {
     /// own and the tolerance searches, sorted; below an open search, its
     /// runs that pass the filters, sorted the same way. A search shows when
     /// it or one of its runs passes the filters.
-    pub(crate) fn visible_rows(&self) -> Vec<(String, Vec<(Cell, String)>)> {
+    pub(crate) fn visible_rows(&self) -> Vec<(Row, Vec<(Cell, String)>)> {
         let shows = |cells: &Vec<(Cell, String)>| self.explorer.filters.shows(cells);
         let names = self.projects.airfoil_names();
-        let row = |r: &OptimizationRun| row(r, names.get(r.airfoil.as_str()).copied().unwrap_or(""));
-        let runs_of = |id: &str| -> Vec<(String, Vec<(Cell, String)>)> {
-            self.projects.runs().iter().filter(|r| r.search.as_deref() == Some(id)).map(|r| (r.run_id.clone(), row(r))).collect()
+        let row = |r: &Run| row(r, names.get(&r.airfoil).copied().unwrap_or(""));
+        let runs_of = |search: u32| -> Vec<(Row, Vec<(Cell, String)>)> {
+            self.projects.runs().iter().filter(|r| r.search == Some(search)).map(|r| (Row::Run(r.number), row(r))).collect()
         };
-        let mut rows: Vec<(String, Vec<(Cell, String)>)> = self
+        let mut rows: Vec<(Row, Vec<(Cell, String)>)> = self
             .projects
             .runs()
             .iter()
             .filter(|r| r.search.is_none())
-            .map(|r| (r.run_id.clone(), row(r)))
+            .map(|r| (Row::Run(r.number), row(r)))
             .filter(|(_, cells)| shows(cells))
             .collect();
         for s in self.projects.searches() {
             let Some(cells) = self.search_cells(s) else { continue };
-            if shows(&cells) || runs_of(&s.search_id).iter().any(|(_, c)| shows(c)) {
-                rows.push((search_row(&s.search_id), cells));
+            if shows(&cells) || runs_of(s.number).iter().any(|(_, c)| shows(c)) {
+                rows.push((Row::Search(s.number), cells));
             }
         }
         self.sort_rows(&mut rows);
         let mut all = Vec::with_capacity(rows.len());
         for (id, cells) in rows {
-            let open = row_search(&id).filter(|s| self.explorer.expanded.contains(*s)).map(str::to_string);
+            let open = id.search().filter(|s| self.explorer.expanded.contains(s));
             all.push((id, cells));
             if let Some(search) = open {
-                let mut inside: Vec<_> = runs_of(&search).into_iter().filter(|(_, c)| shows(c)).collect();
+                let mut inside: Vec<_> = runs_of(search).into_iter().filter(|(_, c)| shows(c)).collect();
                 self.sort_rows(&mut inside);
                 all.extend(inside);
             }
@@ -732,46 +748,44 @@ impl App {
             return table.clone();
         }
         let rows = self.visible_rows();
-        let order: Vec<String> = rows.iter().map(|(id, _)| id.clone()).collect();
+        let order: Vec<Row> = rows.iter().map(|(id, _)| *id).collect();
         // The row of a search opens and closes at its chevron; its runs
         // below it are indented as far.
-        let in_search: std::collections::HashSet<&str> =
-            self.projects.runs().iter().filter(|r| r.search.is_some()).map(|r| r.run_id.as_str()).collect();
         let kinds: Vec<RowKind> = order
             .iter()
-            .map(|id| match row_search(id) {
-                Some(s) => RowKind::Search { open: self.explorer.expanded.contains(s) },
-                None if in_search.contains(id.as_str()) => RowKind::InSearch,
-                None => RowKind::Run,
+            .map(|id| match *id {
+                Row::Search(s) => RowKind::Search { open: self.explorer.expanded.contains(&s) },
+                Row::Run(n) if self.projects.run(n).is_some_and(|r| r.search.is_some()) => RowKind::InSearch,
+                Row::Run(_) => RowKind::Run,
             })
             .collect();
-        let indent = if kinds.iter().any(|k| *k != RowKind::Run) { size::GLYPH + size::TIGHT } else { 0.0 };
+        let indent = if kinds.iter().any(|k| *k != RowKind::Run) { size::GLYPH + size::CONTROL_GAP } else { 0.0 };
         let table = std::rc::Rc::new(Table { key, rows, order, kinds, indent, widths: Default::default(), lefts: Default::default() });
         self.explorer.table = Some(table.clone());
         table
     }
 
     /// Every run that passes the filters, the runs of searches open or not
-    /// (what the runs plot shows).
-    fn filtered_runs(&self) -> Vec<(String, Vec<(Cell, String)>)> {
+    /// (what the runs plot shows), by number.
+    fn filtered_runs(&self) -> Vec<(u32, Vec<(Cell, String)>)> {
         let names = self.projects.airfoil_names();
-        let row = |r: &OptimizationRun| row(r, names.get(r.airfoil.as_str()).copied().unwrap_or(""));
+        let row = |r: &Run| row(r, names.get(&r.airfoil).copied().unwrap_or(""));
         let mut rows: Vec<_> =
-            self.projects.runs().iter().map(|r| (r.run_id.clone(), row(r))).filter(|(_, c)| self.explorer.filters.shows(c)).collect();
+            self.projects.runs().iter().map(|r| (r.number, row(r))).filter(|(_, c)| self.explorer.filters.shows(c)).collect();
         self.sort_rows(&mut rows);
         rows
     }
 
     /// Opens or closes a search's row.
-    pub fn toggle_search(&mut self, search: &str, open: bool) {
+    pub fn toggle_search(&mut self, search: u32, open: bool) {
         if open {
-            self.explorer.expanded.insert(search.to_string());
+            self.explorer.expanded.insert(search);
         } else {
-            self.explorer.expanded.remove(search);
+            self.explorer.expanded.remove(&search);
         }
     }
 
-    fn sort_rows(&self, rows: &mut [(String, Vec<(Cell, String)>)]) {
+    fn sort_rows<K>(&self, rows: &mut [(K, Vec<(Cell, String)>)]) {
         let (column, ascending) = self.explorer.sort;
         rows.sort_by(|a, b| {
             let (x, y) = (&a.1[column], &b.1[column]);
@@ -791,41 +805,54 @@ impl App {
         });
     }
 
-    /// Adds a fit of an airfoil of the project as a run (replacing that
-    /// airfoil's run of the same settings); false when a cancelled fit
-    /// would replace a finished run. The run saves the settings with the
-    /// continuity it was fitted with: G0 at a junction on a corner.
+    /// Adds a fit of an airfoil of the project as a run, fitted on `cut`,
+    /// with the settings as they were set. A fit of that airfoil, cut and
+    /// settings again takes the earlier run's place and number
+    /// ([`Run::same_fit`]); Ok(false) when a cancelled fit would replace a
+    /// finished run. An error, the project unchanged, when the project has
+    /// no number left to give.
+    #[allow(clippy::too_many_arguments)]
     pub fn add_run(
         &mut self,
-        airfoil: &str,
+        airfoil: AirfoilKey,
         config: &SplineConfig,
         opt: &OptimizationConfig,
+        cut: Option<Cut>,
         fit: FitResult,
         history: Vec<IterationRecord>,
         replot: bool,
-    ) -> bool {
-        let Some(file) = self.projects.file.as_mut() else { return false };
-        let saved = file.config_as_fitted(airfoil, config, fit.section_control_points.len().saturating_sub(1));
-        let config = &saved;
-        let existing = file.runs.iter().position(|r| r.airfoil == airfoil && same_settings(r, config, opt, &fit));
-        if fit.cancelled && existing.is_some_and(|i| !file.runs[i].result.cancelled) {
-            return false;
+    ) -> spline_fitter::Result<bool> {
+        let Some(file) = self.projects.file.as_mut() else { return Ok(false) };
+        let mut run = Run {
+            number: 0,
+            airfoil,
+            search: None,
+            timestamp: spline_fitter::project::now_iso(),
+            spline_config: config.clone(),
+            optimization_config: opt.clone(),
+            cut,
+            result: fit,
+            loss_history: history,
+        };
+        let existing = file.runs.iter().position(|r| r.same_fit(&run));
+        if run.result.cancelled && existing.is_some_and(|i| !file.runs[i].result.cancelled) {
+            return Ok(false);
         }
-        let mut run = OptimizationRun::new(airfoil, config.clone(), opt.clone(), fit, history);
-        let id = run.run_id.clone();
         match existing {
             Some(i) => {
                 run.number = file.runs[i].number;
-                file.runs[i] = run;
+                file.runs[i] = Arc::new(run);
             }
             None => {
-                file.runs.push(run);
-                self.projects.last_number = number_runs(&mut file.runs, self.projects.last_number);
+                // The largest number yet: the runs stay in their order.
+                run.number = file.take_run_number()?;
+                file.runs.push(Arc::new(run));
             }
         }
+        let number = existing.map_or_else(|| file.runs.last().map_or(0, |r| r.number), |i| file.runs[i].number);
         // The fit of the airfoil on screen is the one shown.
         if self.projects.of_current(airfoil) {
-            self.projects.shown_run = Some(id);
+            self.projects.shown_run = Some(number);
         }
         self.projects.modified = true;
         self.projects.touch();
@@ -834,7 +861,7 @@ impl App {
             self.explorer.forget_points();
             self.refresh_comparison();
         }
-        true
+        Ok(true)
     }
 
     /// Keeps the selection to the runs and searches the project has.
@@ -842,33 +869,46 @@ impl App {
         if self.projects.selected.is_empty() {
             return;
         }
-        let ids: BTreeSet<String> = self.projects.runs().iter().map(|r| r.run_id.clone()).collect();
-        let rows: BTreeSet<String> = self.projects.searches().iter().map(|s| search_row(&s.search_id)).collect();
-        self.projects.selected.retain(|id| ids.contains(id) || rows.contains(id));
+        let file = &self.projects.file;
+        let holds = |row: &Row| {
+            file.as_ref().is_some_and(|f| match *row {
+                Row::Run(n) => f.run(n).is_some(),
+                Row::Search(n) => f.search(n).is_some(),
+            })
+        };
+        self.projects.selected.retain(holds);
     }
 
-    /// Sets the sidebar to a run's settings (one undo step).
-    pub fn apply_run_settings(&mut self, run: &OptimizationRun) {
+    /// Sets the sidebar to a run's settings, as they were set (one undo
+    /// step).
+    pub fn apply_run_settings(&mut self, run: &Run) {
         self.as_one_step(|app| app.settings.apply_run(run));
     }
 
-    /// Shows a run's fit and history, on the airfoil it fitted.
-    pub fn show_run(&mut self, run: &OptimizationRun) {
-        if !self.projects.of_current(&run.airfoil) && !self.show_airfoil(&run.airfoil) {
+    /// Shows a run's fit and history, on the airfoil it fitted, cut into
+    /// the run's own sections ([`ProjectFile::sections_of`]): the report of
+    /// the fit measures it against them.
+    pub fn show_run(&mut self, run: &Run) {
+        if !self.projects.of_current(run.airfoil) && !self.show_airfoil(run.airfoil) {
             return;
         }
+        let sections = self.projects.file.as_ref().and_then(|f| f.sections_of(run).ok());
+        // An airfoil the run's settings cannot cut stays as it is on screen.
+        if let Some(sections) = sections {
+            self.airfoil = Some(sections);
+        }
         self.fit = Some(run.result.clone());
-        self.projects.shown_run = Some(run.run_id.clone());
+        self.projects.shown_run = Some(run.number);
         self.loss.set_data(run.loss_history.iter().map(|r| (r.iteration, r.elapsed_seconds, r.error)).collect());
         self.show_current_fit();
     }
 
-    pub(crate) fn load_settings(&mut self, id: &str) {
+    pub(crate) fn load_settings(&mut self, row: Row) {
         if self.fitting() {
             return self.set_status("Cancel the running fit to load a run");
         }
         // A search's row: the tolerance settings it ran with.
-        if let Some(search) = row_search(id).and_then(|s| self.projects.search(s)).cloned() {
+        if let Some(search) = row.search().and_then(|s| self.projects.search(s)).cloned() {
             let Some(settings) = self.projects.search_as_run(&search, false) else { return };
             let result = self.projects.search_result(&search).cloned();
             self.apply_run_settings(&settings);
@@ -885,7 +925,7 @@ impl App {
                 c.num_sections
             ));
         }
-        let Some(run) = self.projects.run(id).cloned() else { return };
+        let Some(run) = self.projects.run_of_row(row).cloned() else { return };
         self.apply_run_settings(&run);
         self.show_run(&run);
         self.set_status(format!(
@@ -899,39 +939,31 @@ impl App {
     }
 
     /// Deletes the selected runs, and the selected searches with their
-    /// runs; a search left without runs goes too.
+    /// runs; a search left without runs goes too. A search that stays
+    /// without the fit it ended on shows its last; Restore gives it back.
     pub fn delete_selected_runs(&mut self) {
         let Some(file) = self.projects.file.as_mut() else { return };
         let selected = std::mem::take(&mut self.projects.selected);
-        let searches: BTreeSet<&str> = selected.iter().filter_map(|id| row_search(id)).collect();
+        let searches: BTreeSet<u32> = selected.iter().filter_map(|row| row.search()).collect();
+        let goes = |r: &Run| selected.contains(&Row::Run(r.number)) || r.search.is_some_and(|s| searches.contains(&s));
         let mut removed = Deleted::default();
-        let mut i = 0;
-        while i < file.runs.len() {
-            let r = &file.runs[i];
-            if selected.contains(&r.run_id) || r.search.as_deref().is_some_and(|s| searches.contains(s)) {
-                removed.runs.push((i + removed.runs.len(), file.runs.remove(i)));
-            } else {
-                i += 1;
+        (removed.runs, file.runs) = std::mem::take(&mut file.runs).into_iter().partition(|r| goes(r));
+        let with_fits: HashSet<u32> = file.runs.iter().filter_map(|r| r.search).collect();
+        (removed.searches, file.searches) = std::mem::take(&mut file.searches).into_iter().partition(|s| !with_fits.contains(&s.number));
+        let gone: HashSet<u32> = removed.runs.iter().map(|r| r.number).collect();
+        for search in &mut file.searches {
+            if let Some(fit) = search.ended_on.filter(|f| gone.contains(f)) {
+                Arc::make_mut(search).ended_on = None;
+                removed.ended_on.push((search.number, fit));
             }
         }
-        let mut i = 0;
-        while i < file.searches.len() {
-            let id = file.searches[i].search_id.as_str();
-            if file.runs.iter().any(|r| r.search.as_deref() == Some(id)) {
-                i += 1;
-            } else {
-                removed.searches.push((i + removed.searches.len(), file.searches.remove(i)));
-            }
-        }
-        let k = removed.runs.len();
-        let gone = |id: &String| !file.runs.iter().any(|r| &r.run_id == id);
-        if self.projects.shown_run.as_ref().is_some_and(gone) {
+        let (k, n) = (removed.runs.len(), removed.searches.len());
+        if self.projects.shown_run.is_some_and(|r| gone.contains(&r)) {
             self.fit = None;
             self.projects.shown_run = None;
             self.main_plot.clear_items();
             self.loss.reset();
         }
-        let n = removed.searches.len();
         self.projects.deleted.push(removed);
         self.projects.modified = true;
         self.projects.touch();
@@ -945,37 +977,42 @@ impl App {
         self.set_status(format!("Deleted {k} run{}{searches}; Edit > Restore deleted runs brings them back", if k == 1 { "" } else { "s" }));
     }
 
+    /// Brings back what the latest deletion took away, each item to its
+    /// place by its number, and selects it.
     pub fn restore_deleted_runs(&mut self) {
         let (Some(batch), Some(file)) = (self.projects.deleted.pop(), self.projects.file.as_mut()) else { return };
         let k = batch.runs.len();
         self.projects.selected.clear();
-        let airfoil = batch.airfoils.first().map(|(_, a)| (a.id.clone(), a.data.display_name().to_string()));
-        for (index, airfoil) in batch.airfoils {
-            let at = index.min(file.airfoils.len());
-            file.airfoils.insert(at, airfoil);
+        let airfoil = batch.airfoils.first().map(|a| (a.key, a.outline.display_name().to_string()));
+        for airfoil in batch.airfoils {
+            insert_by(&mut file.airfoils, airfoil, |a| a.key);
         }
-        let restored: BTreeSet<String> = batch.searches.iter().map(|(_, s)| s.search_id.clone()).collect();
-        for (index, search) in batch.searches {
-            self.projects.selected.insert(search_row(&search.search_id));
-            let at = index.min(file.searches.len());
-            file.searches.insert(at, search);
+        let restored: BTreeSet<u32> = batch.searches.iter().map(|s| s.number).collect();
+        for search in batch.searches {
+            self.projects.selected.insert(Row::Search(search.number));
+            insert_by(&mut file.searches, search, |s| s.number);
         }
-        for (index, run) in batch.runs {
-            if !run.search.as_ref().is_some_and(|s| restored.contains(s)) {
-                self.projects.selected.insert(run.run_id.clone());
+        for run in batch.runs {
+            if !run.search.is_some_and(|s| restored.contains(&s)) {
+                self.projects.selected.insert(Row::Run(run.number));
             }
-            let at = index.min(file.runs.len());
-            file.runs.insert(at, run);
+            insert_by(&mut file.runs, run, |r| r.number);
         }
-        self.projects.modified |= k > 0;
+        // A search ends on its fit again.
+        for (search, fit) in batch.ended_on {
+            if let Ok(i) = file.searches.binary_search_by_key(&search, |s| s.number) {
+                Arc::make_mut(&mut file.searches[i]).ended_on = Some(fit);
+            }
+        }
+        self.projects.modified = true;
         self.projects.touch();
         self.explorer.forget_points();
         self.refresh_comparison();
         let runs = format!("{k} run{}", if k == 1 { "" } else { "s" });
         match airfoil {
             // A removed airfoil is back on screen.
-            Some((id, name)) => {
-                self.switch_airfoil(&id);
+            Some((key, name)) => {
+                self.switch_airfoil(key);
                 self.set_status(format!("Restored {name} and its {runs}"));
             }
             None => self.set_status(format!("Restored {runs}")),
@@ -985,36 +1022,22 @@ impl App {
     /// Removes the airfoil on screen from the project, with its runs and
     /// searches; Edit > Restore deleted runs brings them back.
     pub fn remove_current_airfoil(&mut self) {
-        let (Some(file), Some(id)) = (self.projects.file.as_mut(), self.projects.current.clone()) else { return };
-        let Some(at) = file.airfoils.iter().position(|a| a.id == id) else { return };
+        let (Some(file), Some(key)) = (self.projects.file.as_mut(), self.projects.current) else { return };
+        let Some(at) = file.airfoils.iter().position(|a| a.key == key) else { return };
         let mut removed = Deleted::default();
-        removed.airfoils.push((at, file.airfoils.remove(at)));
-        let mut i = 0;
-        while i < file.runs.len() {
-            if file.runs[i].airfoil == id {
-                removed.runs.push((i + removed.runs.len(), file.runs.remove(i)));
-            } else {
-                i += 1;
-            }
-        }
-        let mut i = 0;
-        while i < file.searches.len() {
-            if file.searches[i].airfoil == id {
-                removed.searches.push((i + removed.searches.len(), file.searches.remove(i)));
-            } else {
-                i += 1;
-            }
-        }
+        removed.airfoils.push(file.airfoils.remove(at));
+        (removed.runs, file.runs) = std::mem::take(&mut file.runs).into_iter().partition(|r| r.airfoil == key);
+        (removed.searches, file.searches) = std::mem::take(&mut file.searches).into_iter().partition(|s| s.airfoil == key);
         // The airfoil that took its place in the list, else the one before.
-        let next = file.airfoils.get(at).or(file.airfoils.last()).map(|a| a.id.clone());
+        let next = file.airfoils.get(at).or(file.airfoils.last()).map(|a| a.key);
         let k = removed.runs.len();
-        let name = removed.airfoils[0].1.data.display_name().to_string();
-        self.projects.modified |= k > 0;
+        let name = removed.airfoils[0].outline.display_name().to_string();
+        self.projects.modified = true;
         self.projects.touch();
         self.projects.deleted.push(removed);
         self.retain_selection();
         match next {
-            Some(next) => self.switch_airfoil(&next),
+            Some(next) => self.switch_airfoil(next),
             None => self.clear_airfoil(),
         }
         self.explorer.forget_points();
@@ -1041,17 +1064,19 @@ impl App {
             let y = Some(cells[yc].clone()).filter(|y| y.0 != Cell::Empty)?;
             Some((x, y))
         };
-        let points: Vec<(String, (Cell, String), (Cell, String))> =
-            rows.into_iter().filter_map(|(id, cells)| plotted(&cells).map(|(x, y)| (id, x, y))).collect();
+        let points: Vec<(u32, (Cell, String), (Cell, String))> =
+            rows.into_iter().filter_map(|(number, cells)| plotted(&cells).map(|(x, y)| (number, x, y))).collect();
         // A column's values along an axis: its numbers, or, where it holds
-        // text (yes and no too), the place of each text in their sorted
-        // list, with the texts as the axis' labels.
+        // text (yes and no too), the place of each text in their list sorted
+        // as the table sorts them (dates by their instant), with the texts
+        // as the axis' labels.
         let along = |values: Vec<&(Cell, String)>| -> (Vec<f64>, Option<Vec<(f64, String)>>) {
             if values.iter().all(|v| v.0.is_number()) {
                 return (values.iter().map(|v| v.0.number().unwrap()).collect(), None);
             }
-            let mut labels: Vec<&str> = values.iter().map(|v| v.1.as_str()).collect::<BTreeSet<_>>().into_iter().collect();
-            labels.sort_by_key(|l| l.to_lowercase());
+            let mut texts: Vec<&(Cell, String)> = values.iter().map(|v| (v.1.as_str(), *v)).collect::<BTreeMap<_, _>>().into_values().collect();
+            texts.sort_by(|a, b| compare(a, b));
+            let labels: Vec<&str> = texts.iter().map(|v| v.1.as_str()).collect();
             let place: std::collections::HashMap<&str, usize> = labels.iter().enumerate().map(|(i, l)| (*l, i)).collect();
             let ticks = labels.iter().enumerate().map(|(i, l)| (i as f64, l.to_string())).collect();
             (values.iter().map(|v| place[v.1.as_str()] as f64).collect(), Some(ticks))
@@ -1082,7 +1107,8 @@ impl App {
                 (None, false) => spline_fitter::formatting::format_error(y),
             })
             .collect();
-        let mut xy: Vec<(String, [f64; 2], String)> = points.into_iter().zip(xs.iter().zip(&ys)).zip(said).map(|(((id, _, _), (&x, &y)), said)| (id, [x, y], said)).collect();
+        let mut xy: Vec<(u32, [f64; 2], String)> =
+            points.into_iter().zip(xs.iter().zip(&ys)).zip(said).map(|(((number, _, _), (&x, &y)), said)| (number, [x, y], said)).collect();
         xy.sort_by(|a, b| a.1[0].total_cmp(&b.1[0]).then(a.1[1].total_cmp(&b.1[1])));
         // "max deviation", but "RMS deviation".
         let lower = |name: &str| if name.starts_with("RMS") { name.to_string() } else { name.to_lowercase() };
@@ -1101,10 +1127,10 @@ impl App {
         // The runs' shared tolerance (of their search), where the y axis is
         // the metric it limits.
         let y = y_name;
-        let runs = self.projects.runs_by_id();
-        let tolerance_of = |id: &str| {
-            let run = *runs.get(id)?;
-            match run.search.as_deref().and_then(|s| self.projects.search(s)) {
+        let projects = &self.projects;
+        let tolerance_of = |number: u32| {
+            let run = projects.run(number)?;
+            match run.search.and_then(|s| projects.search(s)) {
                 Some(search) => {
                     let o = &search.optimization_config;
                     o.tolerance.filter(|_| y == o.tolerance_metric.name())
@@ -1112,17 +1138,19 @@ impl App {
                 None => run.optimization_config.tolerance.filter(|_| y == "Max deviation"),
             }
         };
-        let tolerances: BTreeSet<u64> = xy.iter().map(|(id, ..)| tolerance_of(id).map_or(u64::MAX, f64::to_bits)).collect();
+        let tolerances: BTreeSet<u64> = xy.iter().map(|(number, ..)| tolerance_of(*number).map_or(u64::MAX, f64::to_bits)).collect();
         c.tolerance = match tolerances.into_iter().collect::<Vec<_>>()[..] {
             [bits] if bits != u64::MAX => Some(f64::from_bits(bits)),
             _ => None,
         };
         // "Run 12: 30 control points, max deviation 8.71e-06"
-        let label = |id: &str, said: &str| {
-            runs.get(id).map_or_else(String::new, |r| format!("Run {}: {} control points, {} {said}", r.number, r.control_points_per_section(), lower(y_name)))
+        let label = |number: u32, said: &str| {
+            projects
+                .run(number)
+                .map_or_else(String::new, |r| format!("Run {}: {} control points, {} {said}", r.number, r.control_points_per_section(), lower(y_name)))
         };
-        c.labels = xy.iter().map(|(id, _, said)| label(id, said)).collect();
-        let xy: Vec<(String, [f64; 2])> = xy.into_iter().map(|(id, q, _)| (id, q)).collect();
+        c.labels = xy.iter().map(|(number, _, said)| label(*number, said)).collect();
+        let xy: Vec<(u32, [f64; 2])> = xy.into_iter().map(|(number, q, _)| (number, q)).collect();
         let unique = xy.windows(2).all(|w| w[0].1[0] != w[1].1[0]);
         c.set(xy.iter().map(|p| p.1).collect(), unique);
         self.explorer.points = Some(xy);
@@ -1135,157 +1163,193 @@ impl App {
         }
         let points = self.explorer.points.as_ref().unwrap();
         // A selected search marks its runs.
-        let searches: BTreeSet<&str> = self.projects.selected.iter().filter_map(|id| row_search(id)).collect();
-        let of_selected: std::collections::HashSet<&str> = self
-            .projects
-            .runs()
-            .iter()
-            .filter(|r| r.search.as_deref().is_some_and(|s| searches.contains(s)))
-            .map(|r| r.run_id.as_str())
-            .collect();
-        let selected = |id: &String| self.projects.selected.contains(id) || of_selected.contains(id.as_str());
-        self.comparison.marked = points.iter().filter(|(id, _)| selected(id)).map(|(_, p)| *p).collect();
+        let searches: BTreeSet<u32> = self.projects.selected.iter().filter_map(|row| row.search()).collect();
+        let selected = |number: u32| {
+            self.projects.selected.contains(&Row::Run(number))
+                || self.projects.run(number).and_then(|r| r.search).is_some_and(|s| searches.contains(&s))
+        };
+        self.comparison.marked = points.iter().filter(|(number, _)| selected(*number)).map(|(_, p)| *p).collect();
     }
 
     /// A click on the `index`th point of the runs plot: selects its run as
     /// a plain click on its row does, and brings the row into view.
     pub fn click_plotted_run(&mut self, index: usize) {
-        let Some(id) = self.explorer.points.as_ref().and_then(|p| p.get(index)).map(|(id, _)| id.clone()) else { return };
+        let Some(number) = self.explorer.points.as_ref().and_then(|p| p.get(index)).map(|(number, _)| *number) else { return };
         // Its search opens, to show the run.
-        if let Some(search) = self.projects.run(&id).and_then(|r| r.search.clone()) {
-            self.toggle_search(&search, true);
+        if let Some(search) = self.projects.run(number).and_then(|r| r.search) {
+            self.toggle_search(search, true);
         }
-        self.click_run(&id, std::slice::from_ref(&id), egui::Modifiers::NONE);
+        let row = Row::Run(number);
+        self.click_run(row, &[row], egui::Modifiers::NONE);
         self.explorer.reveal = true;
     }
 
     fn on_selection_changed(&mut self) {
         self.mark_selection();
         if self.projects.selected.len() == 1 && !self.fitting() {
-            let id = self.projects.selected.iter().next().unwrap().clone();
+            let row = *self.projects.selected.iter().next().unwrap();
             // A search shows the fit it ended on.
-            let run = match row_search(&id).and_then(|s| self.projects.search(s)) {
-                Some(search) => self.projects.search_result(search).cloned(),
-                None => self.projects.run(&id).cloned(),
-            };
+            let run = self.projects.run_of_row(row).cloned();
             if let Some(run) = run {
                 self.show_run(&run);
             }
         }
     }
 
-    pub fn explorer_rail(&mut self, ui: &mut Ui) {
+    /// The log: a top row (the project, the filter, the view and the
+    /// actions on the selected runs) over the table of runs, the pivot or
+    /// the chart, in `rect` across the body under the sheet.
+    pub fn log_band(&mut self, ui: &mut Ui, rect: egui::Rect) {
         let p = self.palette.clone();
-        egui::Panel::right("explorer_rail")
-            .resizable(false)
-            .exact_size(size::CONTROL_HEIGHT + 8.0)
-            .frame(egui::Frame::new().fill(p.panel).inner_margin(egui::Margin { left: 4, right: 4, top: 10, bottom: 12 }))
-            .show(ui, |ui| {
-                if widgets::flat_icon_button(ui, &p, Glyph::ChevronLeft, "Show the project explorer (Ctrl+Shift+E)").clicked() {
-                    self.set_explorer_visible(true);
-                }
-            });
+        let top = egui::Rect::from_min_size(rect.min, egui::vec2(rect.width(), size::BAR_HEIGHT.min(rect.height())));
+        ui.painter().rect_filled(top, 0.0, p.frame);
+        let mut row = ui.new_child(egui::UiBuilder::new().max_rect(top.shrink2(egui::vec2(size::INSET, 2.0))).layout(Layout::left_to_right(Align::Center)));
+        row.set_clip_rect(top.intersect(ui.clip_rect()));
+        self.log_top_row(&mut row);
+        let below = egui::Rect::from_min_max(egui::pos2(rect.left(), top.bottom()), rect.max);
+        if below.height() < 1.0 {
+            return;
+        }
+        ui.painter().hline(below.x_range(), below.top() + 0.5, egui::Stroke::new(1.0, p.rule));
+        let below = below.with_min_y(below.top() + 1.0);
+        if self.explorer.chart {
+            self.log_chart(ui, below);
+            self.run_keys(ui);
+            return;
+        }
+        self.explorer.table_rect = below;
+        ui.painter().rect_filled(below, 0.0, p.sheet);
+        let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(below));
+        inside.set_clip_rect(below.intersect(ui.clip_rect()));
+        let pivoted = self.explorer.pivot;
+        self.run_grid(&mut inside, pivoted);
+        self.run_keys(ui);
+        // No runs yet: what will be here, where the cells will be (beside
+        // the row names, below the header).
+        if self.projects.runs().is_empty() {
+            let cells = egui::Rect::from_min_max(below.min + self.explorer.names, below.max);
+            crate::plots::centred_hint(ui.painter(), cells, EMPTY_TABLE_HINT, p.pencil, size::INSET);
+        }
     }
 
-    pub fn explorer_panel(&mut self, ui: &mut Ui) {
+    /// The log's top row: the project's name, the filter with Invert, the
+    /// count, the view, then Load settings, Delete and the icon that hides
+    /// the log.
+    fn log_top_row(&mut self, ui: &mut Ui) {
         let p = self.palette.clone();
-        let mut panel = egui::Panel::right("explorer")
-            .resizable(true)
-            .default_size(self.store.float("panels/explorer_width", f64::from(size::EXPLORER_WIDTH + size::SPLITTER)) as f32)
-            .size_range(size::EXPLORER_MIN_WIDTH..=ui.available_width() * 0.6)
-            .frame(egui::Frame::new().fill(p.panel).inner_margin(egui::Margin { left: 12, right: 12, top: 10, bottom: 12 }));
-        if std::mem::take(&mut self.reset_explorer) {
-            panel = panel.exact_size(size::EXPLORER_WIDTH + size::SPLITTER);
+        let mut changed = false;
+        ui.spacing_mut().item_spacing.x = size::LABEL_GAP;
+        let name = match &self.projects.file {
+            None => "No project".to_string(),
+            Some(_) => format!("{}{}", self.projects.name(), if self.projects.modified { "*" } else { "" }),
+        };
+        let runs = self.projects.runs().len();
+        let count = format!("{runs} run{}", if runs == 1 { "" } else { "s" });
+        // Its parts drop by priority as the row narrows, so the filter
+        // keeps room for a comparison: first the project name (it is in the
+        // window title too), then the view choice becomes a dropdown.
+        let name_font = crate::fonts::bold_id(crate::theme::typeface::BASE);
+        let base = egui::FontId::proportional(crate::theme::typeface::BASE);
+        let segments = widgets::combo_width(ui, &["Pivot"]) * 3.0;
+        let views = ["Rows", "Pivot", "Chart"];
+        let fixed = 3.0 * size::CONTROL_HEIGHT
+            + 4.0 * size::CONTROL_GAP
+            + 3.0 * size::LABEL_GAP
+            + widgets::push_button_width(ui, "Invert")
+            + crate::fonts::layout_width(ui, &count, &base);
+        let row = ui.available_width();
+        let name_width = crate::fonts::layout_width(ui, &name, &name_font) + size::LABEL_GAP;
+        let show_name = row - fixed - segments - name_width >= LOG_FILTER_MIN;
+        let as_dropdown = !show_name && row - fixed - segments < LOG_FILTER_MIN;
+        if show_name {
+            ui.add(egui::Label::new(RichText::new(name).font(name_font).color(p.ink)).truncate()).on_hover_text(self.projects.label());
         }
-        let shown = panel.show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = size::GROUP;
-            ui.horizontal(|ui| {
-                caption(ui, &p, "Project");
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if widgets::flat_icon_button(ui, &p, Glyph::ChevronRight, "Hide the project explorer (Ctrl+Shift+E)").clicked() {
-                        self.set_explorer_visible(false);
-                    }
-                });
-            });
-            muted(ui, &p, self.projects.label());
-            let mut tab = self.explorer.tab;
-            if ui.horizontal(|ui| widgets::caption_tabs(ui, &p, &mut tab, &EXPLORER_TABS)).inner {
-                self.set_explorer_tab(tab);
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.spacing_mut().item_spacing.x = size::CONTROL_GAP;
+            if widgets::flat_icon_button(ui, &p, Glyph::ChevronDown, "Hide the project explorer (Ctrl+Shift+E)").clicked() {
+                self.set_explorer_visible(false);
             }
-            if self.explorer.tab != 0 {
-                return self.points_tab(ui);
+            let fitting = self.fitting();
+            let k = self.projects.selected.len();
+            let tip = "Delete the selected runs from the project (Delete key).\nEdit > Restore deleted runs brings them back.";
+            if widgets::named_icon_button(ui, &p, Glyph::Delete, !fitting && k > 0, "Delete", tip).clicked() {
+                self.confirm_delete_runs();
             }
-            self.filter_bar(ui);
-            ui.add_space(size::GAP - size::GROUP);
-            // The table is as tall as its pivoted view needs, less where the
-            // info box and the buttons below it (a group's space before
-            // each) leave less.
-            let below = self.explorer.details_height + size::CONTROL_HEIGHT + 2.0 * size::GROUP;
-            let table_height = (ui.available_height() - below).max(80.0).min(table_box_height());
-            let width = ui.available_width();
-            let (rect, _) = ui.allocate_exact_size(egui::vec2(width, table_height), Sense::hover());
-            self.explorer.table_rect = rect;
-            let radius = egui::CornerRadius::same(size::RADIUS);
-            ui.painter().rect_filled(rect, radius, p.panel);
-            let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(rect.shrink(1.0)));
-            inside.set_clip_rect(rect.shrink(1.0));
-            let pivoted = self.explorer.pivot;
-            self.run_grid(&mut inside, pivoted);
-            // No runs yet: what will be here, where the cells will be (beside
-            // the row names, below the header).
-            if self.projects.runs().is_empty() {
-                let cells = egui::Rect::from_min_max(rect.min + self.explorer.names, rect.max);
-                crate::plots::centred_hint(ui.painter(), cells, EMPTY_TABLE_HINT, p.text_3, size::PAD);
+            let tip = "Set the fit settings to the selected run's settings (or double-click the run)";
+            if widgets::named_icon_button(ui, &p, Glyph::LoadSettings, !fitting && k == 1, "Load settings", tip).clicked() {
+                let row = *self.projects.selected.iter().next().unwrap();
+                self.load_settings(row);
             }
-            ui.painter().rect_stroke(rect, radius, egui::Stroke::new(1.0, p.rule), egui::StrokeKind::Inside);
-            // The buttons at the panel's end; the info box between the table
-            // and them.
-            ui.with_layout(Layout::bottom_up(Align::LEFT), |ui| {
-                let fitting = self.fitting();
-                let k = self.projects.selected.len();
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = size::GROUP;
-                    if widgets::push_button(ui, &p, !fitting && k == 1, "Load settings")
-                        .on_hover_text("Set the sidebar to the selected run's settings (or double-click the run)")
-                        .clicked()
-                    {
-                        let id = self.projects.selected.iter().next().unwrap().clone();
-                        self.load_settings(&id);
-                    }
-                    if widgets::push_button(ui, &p, !fitting && k > 0, "Delete")
-                        .on_hover_text("Delete the selected runs from the project (Delete key).\nEdit > Restore deleted runs brings them back.")
-                        .clicked()
-                    {
-                        self.confirm_delete_runs();
-                    }
-                });
-                // The info box takes all the room between the table and
-                // the buttons; the table leaves it what its content needs.
-                let room = ui.available_size();
-                let details = ui.allocate_ui_with_layout(room, Layout::top_down(Align::LEFT), |ui| {
-                    ui.set_min_size(room);
-                    self.details(ui)
-                });
-                if details.inner != self.explorer.details_height {
-                    self.explorer.details_height = details.inner;
-                    ui.ctx().request_repaint();
-                }
-            });
+            ui.add_space(size::LABEL_GAP - size::CONTROL_GAP);
+            let mut view = if self.explorer.chart { 2 } else if self.explorer.pivot { 1 } else { 0 };
+            let items = [
+                (0, "Rows", "A row per run, a column per setting and result"),
+                (1, "Pivot", "Pivot: swap rows and columns, one column per run and one row per setting"),
+                (2, "Chart", "The runs as points: a column up y, another along x"),
+            ];
+            let changed_view = if as_dropdown {
+                let tip = "Rows: a row per run. Pivot: a column per run. Chart: the runs as points.";
+                widgets::named_combo(ui, &p, "log_view", "Log view", &mut view, &views, 0.0, tip)
+            } else {
+                widgets::segmented(ui, &p, &mut view, &items, segments)
+            };
+            if changed_view {
+                self.set_log_view(view);
+            }
+            ui.add_space(size::LABEL_GAP - size::CONTROL_GAP);
+            ui.label(RichText::new(count).color(p.pencil));
+            ui.add_space(size::LABEL_GAP - size::CONTROL_GAP);
+            let invert = self.explorer.filters.invert;
+            if widgets::toggle_button(ui, &p, "Invert", invert, "Show the runs the filters do not match").clicked() {
+                self.explorer.filters.invert = !invert;
+                changed = true;
+            }
+            let tip = "Show the runs that match in any column, and pass the filter of every\ncolumn (the drop-down at the right of a column header).\nEvery word must match.\nText matches a part of a cell, for example varpro or tolerance.\nA number with a comparison compares the RMS deviation:\n>1e-5 or <=3e-4. =free matches a whole cell.";
+            let width = ui.available_width().max(size::FIELD_MIN_WIDTH);
+            let hint = "Filter runs: words, or a comparison such as >1e-5 (RMS deviation)";
+            let (edit, cleared) = widgets::clearable_field(ui, &p, "run_filter", &mut self.explorer.filters.text, width, hint);
+            changed |= edit.on_hover_text(tip).changed();
+            if cleared {
+                self.explorer.filters.text.clear();
+                changed = true;
+            }
         });
-        // Double-clicking the edge puts the default width back.
-        let rect = shown.response.rect;
-        self.remember_width(ui.ctx(), "panels/explorer_width", rect.width());
-        if widgets::edge_double_clicked(ui.ctx(), rect, rect.left()) {
-            self.reset_explorer = true;
-            ui.ctx().request_repaint();
+        if changed {
+            self.explorer.forget_points();
+            self.refresh_comparison();
         }
-        self.column_popup(ui.ctx());
     }
 
-    /// Chooses the explorer's table, kept between sessions.
-    pub fn set_explorer_tab(&mut self, tab: usize) {
-        self.explorer.tab = tab.min(EXPLORER_TABS.len() - 1);
-        self.store.set_int("explorer/tab", self.explorer.tab as i64);
+    /// Chooses the log's view: rows, pivot or chart; kept between sessions.
+    pub fn set_log_view(&mut self, view: usize) {
+        self.explorer.pivot = view == 1;
+        self.explorer.chart = view == 2;
+        self.store.set_bool("explorer/pivot", self.explorer.pivot);
+        self.store.set_bool("explorer/chart", self.explorer.chart);
+    }
+
+    /// The log's Chart view: the axis choices over the runs plot.
+    fn log_chart(&mut self, ui: &mut Ui, rect: egui::Rect) {
+        let p = self.palette.clone();
+        let choices = egui::Rect::from_min_size(rect.min, egui::vec2(rect.width(), size::BAR_HEIGHT.min(rect.height())));
+        ui.painter().rect_filled(rect, 0.0, p.sheet);
+        let mut row = ui.new_child(egui::UiBuilder::new().max_rect(choices.shrink2(egui::vec2(size::INSET, 2.0))).layout(Layout::left_to_right(Align::Center)));
+        row.set_clip_rect(choices.intersect(ui.clip_rect()));
+        row.spacing_mut().item_spacing.x = size::CONTROL_GAP;
+        self.runs_choices(&mut row);
+        let plot = egui::Rect::from_min_max(egui::pos2(rect.left() + size::CONTROL_GAP, choices.bottom()), rect.max - egui::vec2(size::CONTROL_GAP, size::CONTROL_GAP));
+        if plot.height() < 1.0 {
+            return;
+        }
+        let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(plot).layout(Layout::top_down(Align::Min)));
+        inside.set_clip_rect(plot.intersect(ui.clip_rect()));
+        let clicked = self.comparison.show(&mut inside, &p, self.zoom_ms);
+        // A run picked in the chart gives the log the keys, as one clicked
+        // in the table does (Ctrl+C copies the selected runs).
+        table_focus_target(&inside, clicked.is_some());
+        if let Some(i) = clicked {
+            self.click_plotted_run(i);
+        }
     }
 
     /// The table of points of tab `tab`: the coordinates of the airfoil on
@@ -1365,7 +1429,7 @@ impl App {
     }
 
     /// Copies the table of points as text. True when it is copied.
-    fn copy_points(&mut self, ctx: &egui::Context, table: &PointTable) -> bool {
+    pub(crate) fn copy_points(&mut self, ctx: &egui::Context, table: &PointTable) -> bool {
         match crate::parent::copy_text(ctx, table.text()) {
             Ok(()) => self.set_status(format!("Copied {} {}", table.len(), table.noun)),
             Err(e) => {
@@ -1376,40 +1440,33 @@ impl App {
         true
     }
 
-    /// The Coordinates and Control points tabs: a header row saying what
-    /// the points are of, with Copy at its right end, and their table down
-    /// to the panel's end.
-    fn points_tab(&mut self, ui: &mut Ui) {
+    /// The report's Points tab: the choice of the data or the control
+    /// points, a line saying what they are of, and their table down to the
+    /// tab's end. Its copy icon is in the tab row (crate::report).
+    pub(crate) fn points_view(&mut self, ui: &mut Ui) {
         let p = self.palette.clone();
-        let table = self.point_table(self.explorer.tab);
-        if !table.about.is_empty() {
-            // The tool of the block at the right end of its header row, as
-            // the choices of a plot and the report's Copy: not under it.
-            let row = egui::vec2(ui.available_width(), size::CONTROL_HEIGHT);
-            let tip = "Copy the table as text: a line per point, tab separated, so it\npastes into a spreadsheet as cells";
-            let copy = ui
-                .allocate_ui_with_layout(row, egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let copy = widgets::copy_button(ui, &p, table.len() > 0, tip);
-                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| muted(ui, &p, table.about.clone()));
-                    copy
-                })
-                .inner;
-            if copy.clicked() && self.copy_points(ui.ctx(), &table) {
-                widgets::mark_copied(ui.ctx(), &copy);
-            }
+        ui.spacing_mut().item_spacing.y = size::CONTROL_GAP;
+        let mut kind = self.point_kind;
+        let items = [(0, crate::report::POINT_KINDS[0], "The airfoil's points as read"), (1, crate::report::POINT_KINDS[1], "The control points of the shown fit")];
+        if widgets::segmented(ui, &p, &mut kind, &items, ui.available_width()) {
+            self.set_point_kind(kind);
         }
-        ui.add_space(size::GAP - size::GROUP);
+        let table = self.point_table(self.point_kind + 1);
+        if !table.about.is_empty() {
+            ui.add(egui::Label::new(RichText::new(table.about.clone()).color(p.pencil)).truncate());
+        }
         let height = ui.available_height().max(80.0);
         let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), height), Sense::hover());
-        self.explorer.table_rect = rect;
-        let radius = egui::CornerRadius::same(size::RADIUS);
-        ui.painter().rect_filled(rect, radius, p.panel);
+        self.explorer.points_rect = rect;
+        let radius = egui::CornerRadius::ZERO;
+        ui.painter().rect_filled(rect, radius, p.sheet);
         if table.len() == 0 {
-            crate::plots::centred_hint(ui.painter(), rect, table.hint, p.text_3, size::PAD);
+            crate::plots::centred_hint(ui.painter(), rect, table.hint, p.pencil, size::INSET);
         } else {
             let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(rect.shrink(1.0)));
             inside.set_clip_rect(rect.shrink(1.0));
-            let clicked = point_grid(&mut inside, &p, &table, &mut self.explorer.point_selection);
+            let scroll_to = self.explorer.points_scroll_to.take();
+            let clicked = point_grid(&mut inside, &p, &table, &mut self.explorer.point_selection, scroll_to);
             // The table has the keys from a click in it to a click elsewhere.
             let pressed = ui.input(|i| i.pointer.any_pressed().then(|| i.pointer.interact_pos()).flatten());
             if clicked {
@@ -1433,80 +1490,45 @@ impl App {
         ui.painter().rect_stroke(rect, radius, egui::Stroke::new(1.0, p.rule), egui::StrokeKind::Inside);
     }
 
-    fn filter_bar(&mut self, ui: &mut Ui) {
-        let mut changed = false;
-        let p = self.palette.clone();
-        // Right to left: the toggles, then the filter in the width they leave.
-        let row = egui::vec2(ui.available_width(), size::CONTROL_HEIGHT);
-        ui.allocate_ui_with_layout(row, Layout::right_to_left(Align::Center), |ui| {
-            let pivot = self.explorer.pivot;
-            if widgets::icon_button(ui, &p, Glyph::Pivot, pivot, "Pivot: swap rows and columns, one column per run and one row per setting").clicked() {
-                self.explorer.pivot = !pivot;
-                // Kept between sessions, as the theme is.
-                self.store.set_bool("explorer/pivot", !pivot);
-            }
-            let invert = self.explorer.filters.invert;
-            if widgets::toggle_button(ui, &p, "Invert", invert, "Show the runs the filters do not match").clicked() {
-                self.explorer.filters.invert = !invert;
-                changed = true;
-            }
-            let tip = "Show the runs that match in any column, and pass the filter of every\ncolumn (the drop-down at the right of a column header).\nEvery word must match.\nText matches a part of a cell, for example varpro or tolerance.\nA number with a comparison compares the RMS deviation:\n>1e-5 or <=3e-4. =free matches a whole cell.";
-            let width = ui.available_width();
-            let (edit, cleared) = widgets::clearable_field(ui, &p, "run_filter", &mut self.explorer.filters.text, width, "Filter all columns");
-            changed |= edit.on_hover_text(tip).changed();
-            if cleared {
-                self.explorer.filters.text.clear();
-                changed = true;
-            }
-        });
-        if changed {
-            self.explorer.forget_points();
-            self.refresh_comparison();
-        }
-    }
-
     /// Selects one run (or a search's row), as a plain click on it does:
     /// it shows in the plots, on its airfoil, and in the info box.
-    pub fn select_run(&mut self, id: &str) {
-        self.click_run(id, &[id.to_string()], egui::Modifiers::NONE);
+    pub fn select_run(&mut self, row: Row) {
+        self.click_run(row, &[row], egui::Modifiers::NONE);
     }
 
     /// The first row of the run table and the run it shows (a search's
     /// row: the fit it ended on); none for a table without rows.
-    pub(crate) fn first_row(&mut self) -> Option<(String, OptimizationRun)> {
-        let row = self.table().order.first()?.clone();
-        let run = match row_search(&row).and_then(|s| self.projects.search(s)) {
-            Some(search) => self.projects.search_result(search).cloned(),
-            None => self.projects.run(&row).cloned(),
-        }?;
+    pub(crate) fn first_row(&mut self) -> Option<(Row, Run)> {
+        let row = *self.table().order.first()?;
+        let run = self.projects.run_of_row(row)?.clone();
         Some((row, run))
     }
 
-    fn click_run(&mut self, id: &str, order: &[String], modifiers: egui::Modifiers) {
-        self.explorer.current = Some(id.to_string());
+    fn click_run(&mut self, row: Row, order: &[Row], modifiers: egui::Modifiers) {
+        self.explorer.current = Some(row);
         let selected = &mut self.projects.selected;
         if modifiers.shift {
             if self.explorer.anchor.is_none() {
-                self.explorer.anchor = Some(id.to_string());
+                self.explorer.anchor = Some(row);
             }
-            if let Some(anchor) = &self.explorer.anchor {
-                let (a, b) = (order.iter().position(|x| x == anchor), order.iter().position(|x| x == id));
+            if let Some(anchor) = self.explorer.anchor {
+                let (a, b) = (order.iter().position(|x| *x == anchor), order.iter().position(|x| *x == row));
                 if let (Some(a), Some(b)) = (a, b) {
                     if !modifiers.command {
                         selected.clear();
                     }
-                    selected.extend(order[a.min(b)..=a.max(b)].iter().cloned());
+                    selected.extend(order[a.min(b)..=a.max(b)].iter().copied());
                 }
             }
         } else if modifiers.command {
-            if !selected.remove(id) {
-                selected.insert(id.to_string());
+            if !selected.remove(&row) {
+                selected.insert(row);
             }
-            self.explorer.anchor = Some(id.to_string());
+            self.explorer.anchor = Some(row);
         } else {
             selected.clear();
-            selected.insert(id.to_string());
-            self.explorer.anchor = Some(id.to_string());
+            selected.insert(row);
+            self.explorer.anchor = Some(row);
         }
         self.on_selection_changed();
     }
@@ -1543,21 +1565,21 @@ impl App {
         let over = !response.dragged() && response.hover_pos().is_some_and(|q| q.x >= button.left());
         let open = self.explorer.popup.as_ref().is_some_and(|popup| popup.column == column);
         if over || open {
-            ui.painter().rect_filled(button, egui::CornerRadius::same(size::RADIUS), p.field_hover);
+            ui.painter().rect_filled(button, egui::CornerRadius::same(size::CONTROL_RADIUS), p.raised);
             self.explorer.shaded = Some((column, button));
         }
         ui.painter().text(
-            rect.left_center() + egui::vec2(size::GAP, 0.0),
+            rect.left_center() + egui::vec2(size::CELL_PADDING, 0.0),
             egui::Align2::LEFT_CENTER,
             col.name,
             egui::FontId::proportional(crate::theme::typeface::BASE),
-            p.text_3,
+            p.pencil,
         );
         let glyph = if filtered { Glyph::Filter } else { Glyph::ChevronDown };
-        glyph.paint(ui.painter(), egui::pos2(glyph_x, rect.center().y), size::GLYPH, if filtered || over || open { p.text } else { p.text_3 });
+        glyph.paint(ui.painter(), egui::pos2(glyph_x, rect.center().y), size::GLYPH, if filtered || over || open { p.ink } else { p.pencil });
         if self.explorer.sort.0 == column {
             let arrow = if self.explorer.sort.1 { Glyph::SortUp } else { Glyph::SortDown };
-            arrow.paint(ui.painter(), egui::pos2(rect.right() - ARROW_INSET, rect.center().y), size::GLYPH, p.text_2);
+            arrow.paint(ui.painter(), egui::pos2(rect.right() - ARROW_INSET, rect.center().y), size::GLYPH, p.pencil);
         }
         let response = if col.tooltip.is_empty() { response } else { response.on_hover_text(col.tooltip) };
         if response.clicked() {
@@ -1617,9 +1639,9 @@ impl App {
             self.explorer.closed_by_press = None;
         }
         let text = egui::FontId::proportional(crate::theme::typeface::BASE);
-        let mono = egui::FontId::monospace(crate::theme::typeface::BASE);
-        let measure = |s: &str, font: &egui::FontId| crate::fonts::layout_width(ui, s, font, false);
-        let header_width = |c: usize| crate::fonts::layout_width(ui, COLUMNS[c].name, &text, false) + HEADER_EXTRA;
+        let mono = egui::FontId::proportional(crate::theme::typeface::BASE);
+        let measure = |s: &str, font: &egui::FontId| crate::fonts::layout_width(ui, s, font);
+        let header_width = |c: usize| crate::fonts::layout_width(ui, COLUMNS[c].name, &text) + HEADER_EXTRA;
         let scale = ui.ctx().pixels_per_point().to_bits();
         // Along the settings and along the runs: the band's size, and where
         // each setting and each run begins. Sizes fit their contents, and
@@ -1679,34 +1701,16 @@ impl App {
         let content = xy(runs.end(), settings.end());
         let mut bars = [false; 2];
         for _ in 0..2 {
-            bars[0] = content.x > body.width() - if bars[1] { size::SCROLL_TRACK } else { 0.0 };
-            bars[1] = content.y > body.height() - if bars[0] { size::SCROLL_TRACK } else { 0.0 };
+            bars[0] = content.x > body.width() - if bars[1] { size::SCROLL_BAR } else { 0.0 };
+            bars[1] = content.y > body.height() - if bars[0] { size::SCROLL_BAR } else { 0.0 };
         }
-        let tracks = egui::vec2(if bars[1] { size::SCROLL_TRACK } else { 0.0 }, if bars[0] { size::SCROLL_TRACK } else { 0.0 });
+        let tracks = egui::vec2(if bars[1] { size::SCROLL_BAR } else { 0.0 }, if bars[0] { size::SCROLL_BAR } else { 0.0 });
         let viewport = egui::Rect::from_min_max(body.min, (body.max - tracks).max(body.min));
         let page = (viewport.height() / ROW_HEIGHT).floor().max(1.0) as usize;
         let reveal = self.table_keys(ui, order, pivoted, if pivoted { 1 } else { page }).or_else(|| self.take_reveal(order));
-        let delete = ui.input(|i| i.key_pressed(egui::Key::Delete));
-        // Ctrl+C copies the selected runs while the table has the keys: the
-        // heads of the columns in the order shown, then a line a run, tab
-        // separated, so they paste into a spreadsheet as cells.
-        let copy = ui.memory(|m| m.has_focus(table_focus())) && ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Copy)));
-        if copy {
-            let picked: Vec<String> = rows
-                .iter()
-                .filter(|(id, _)| self.projects.selected.contains(id))
-                .map(|(_, cells)| columns.iter().map(|&c| cells[c].1.as_str()).collect::<Vec<_>>().join("\t"))
-                .collect();
-            if !picked.is_empty() {
-                let heads = columns.iter().map(|&c| COLUMNS[c].name).collect::<Vec<_>>().join("\t");
-                ui.ctx().copy_text(format!("{heads}\n{}\n", picked.join("\n")));
-                self.status = format!("Copied {} run{}", picked.len(), if picked.len() == 1 { "" } else { "s" });
-                self.status_failed = false;
-            }
-        }
-        let mut clicked: Option<(String, egui::Modifiers)> = None;
-        let mut double: Option<String> = None;
-        let mut toggle: Option<(String, bool)> = None;
+        let mut clicked: Option<(Row, egui::Modifiers)> = None;
+        let mut double: Option<Row> = None;
+        let mut toggle: Option<(u32, bool)> = None;
         // The wheel scrolls through the runs: pivoted that is sideways,
         // where the rows (the settings) all show and there is nothing to
         // scroll down to.
@@ -1733,7 +1737,7 @@ impl App {
         }
         // A selected run in the selection grey, the one under the pointer
         // in the hover grey of a field.
-        let (selection, hover) = (p.select, p.field_hover);
+        let (selection, hover) = (p.selected, p.raised);
         // How far the cells are scrolled as they are drawn.
         let mut drawn = egui::Vec2::ZERO;
         let mut cells_ui = ui.new_child(egui::UiBuilder::new().max_rect(viewport));
@@ -1779,25 +1783,25 @@ impl App {
                         let stand_in = if k == 0 { indent } else { 0.0 };
                         (rect.left_center() + egui::vec2(CELL_EXTRA / 2.0 + stand_in, 0.0), egui::Align2::LEFT_CENTER)
                     };
-                    ui.painter().text(at, align, value, font, p.text);
+                    ui.painter().text(at, align, value, font, p.ink);
                     // A search's row opens and closes at its first cell.
-                    if let (false, 0, RowKind::Search { open }, Some(search)) = (pivoted, k, kinds[i], row_search(id)) {
+                    if let (false, 0, RowKind::Search { open }, Some(search)) = (pivoted, k, kinds[i], id.search()) {
                         let centre = egui::pos2(rect.left() + CELL_EXTRA / 2.0 + size::GLYPH / 2.0, rect.center().y);
-                        let hit = egui::Rect::from_center_size(centre, egui::vec2(size::GLYPH + size::TIGHT, ROW_HEIGHT));
+                        let hit = egui::Rect::from_center_size(centre, egui::vec2(size::GLYPH + size::CONTROL_GAP, ROW_HEIGHT));
                         let chevron = ui.interact(hit, grid.with(("open_search", search)), Sense::click());
                         let glyph = if open { Glyph::ChevronDown } else { Glyph::ChevronRight };
-                        glyph.paint(ui.painter(), centre, size::GLYPH, if chevron.hovered() { p.text } else { p.text_2 });
+                        glyph.paint(ui.painter(), centre, size::GLYPH, if chevron.hovered() { p.ink } else { p.pencil });
                         let chevron = chevron.on_hover_text(if open { "Hide the runs of this search" } else { "Show the runs of this search" });
                         if chevron.clicked() {
-                            toggle = Some((search.to_string(), !open));
+                            toggle = Some((search, !open));
                         }
                     }
                 }
                 if response.clicked() {
-                    clicked = Some((id.clone(), ui.input(|i| i.modifiers)));
+                    clicked = Some((*id, ui.input(|i| i.modifiers)));
                 }
                 if response.double_clicked() {
-                    double = Some(id.clone());
+                    double = Some(*id);
                 }
             }
             // The run to bring into view, in view or not: along the runs
@@ -1841,8 +1845,8 @@ impl App {
         }
         // The scroll bars at the box's edges, beside and below the cells.
         let bar_tracks = [
-            egui::Rect::from_min_max(egui::pos2(body.left(), full.bottom() - size::SCROLL_TRACK), egui::pos2(viewport.right(), full.bottom())),
-            egui::Rect::from_min_max(egui::pos2(full.right() - size::SCROLL_TRACK, body.top()), egui::pos2(full.right(), viewport.bottom())),
+            egui::Rect::from_min_max(egui::pos2(body.left(), full.bottom() - size::SCROLL_BAR), egui::pos2(viewport.right(), full.bottom())),
+            egui::Rect::from_min_max(egui::pos2(full.right() - size::SCROLL_BAR, body.top()), egui::pos2(full.right(), viewport.bottom())),
         ];
         for (axis, sideways) in [(0, true), (1, false)] {
             if !bars[axis] {
@@ -1856,18 +1860,48 @@ impl App {
         }
         table_focus_target(ui, clicked.is_some() || toggle.is_some());
         if let Some((search, open)) = toggle {
-            self.toggle_search(&search, open);
-            self.explorer.current = Some(search_row(&search));
+            self.toggle_search(search, open);
+            self.explorer.current = Some(Row::Search(search));
         } else {
-            if let Some((id, modifiers)) = clicked {
-                self.click_run(&id, order, modifiers);
+            if let Some((row, modifiers)) = clicked {
+                self.click_run(row, order, modifiers);
             }
-            if let Some(id) = double {
-                self.load_settings(&id);
+            if let Some(row) = double {
+                self.load_settings(row);
             }
         }
-        if delete && !self.projects.selected.is_empty() && !ui.ctx().egui_wants_keyboard_input() {
+    }
+
+    /// The keys on the selected runs, in every view of the log (the table,
+    /// the pivot and the chart): Delete asks to delete them, and Ctrl+C,
+    /// while the log has the keys (a run was clicked in it), copies them:
+    /// the heads of the columns in the order shown, then a line a run, tab
+    /// separated, so they paste into a spreadsheet as cells.
+    fn run_keys(&mut self, ui: &Ui) {
+        // Delete is the log's while nothing else has the keys (a field
+        // would take it to delete a character).
+        let free = ui.memory(|m| m.focused().is_none_or(|id| id == table_focus()));
+        let delete = ui.input(|i| i.key_pressed(egui::Key::Delete));
+        if delete && free && !self.projects.selected.is_empty() {
             self.confirm_delete_runs();
+        }
+        let copy = ui.memory(|m| m.has_focus(table_focus())) && ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Copy)));
+        if !copy {
+            return;
+        }
+        let table = self.table();
+        let columns = &self.explorer.order;
+        let picked: Vec<String> = table
+            .rows
+            .iter()
+            .filter(|(id, _)| self.projects.selected.contains(id))
+            .map(|(_, cells)| columns.iter().map(|&c| cells[c].1.as_str()).collect::<Vec<_>>().join("\t"))
+            .collect();
+        if !picked.is_empty() {
+            let heads = columns.iter().map(|&c| COLUMNS[c].name).collect::<Vec<_>>().join("\t");
+            ui.ctx().copy_text(format!("{heads}\n{}\n", picked.join("\n")));
+            self.status = format!("Copied {} run{}", picked.len(), if picked.len() == 1 { "" } else { "s" });
+            self.status_failed = false;
         }
     }
 
@@ -1879,12 +1913,12 @@ impl App {
     /// selecting, and Ctrl+Space then selects or deselects the run. The
     /// run moved to, to scroll into view.
     /// The current run's place in `order` when it is to be brought into view.
-    fn take_reveal(&mut self, order: &[String]) -> Option<usize> {
-        let current = self.explorer.current.as_ref();
-        std::mem::take(&mut self.explorer.reveal).then(|| order.iter().position(|id| Some(id) == current)).flatten()
+    fn take_reveal(&mut self, order: &[Row]) -> Option<usize> {
+        let current = self.explorer.current;
+        std::mem::take(&mut self.explorer.reveal).then(|| order.iter().position(|row| Some(*row) == current)).flatten()
     }
 
-    fn table_keys(&mut self, ui: &Ui, order: &[String], pivoted: bool, page: usize) -> Option<usize> {
+    fn table_keys(&mut self, ui: &Ui, order: &[Row], pivoted: bool, page: usize) -> Option<usize> {
         if !ui.memory(|m| m.has_focus(table_focus())) || order.is_empty() {
             return None;
         }
@@ -1893,26 +1927,29 @@ impl App {
         ui.memory_mut(|m| m.set_focus_lock_filter(table_focus(), filter));
         let (back, forward) = if pivoted { (Key::ArrowLeft, Key::ArrowRight) } else { (Key::ArrowUp, Key::ArrowDown) };
         let last = order.len() - 1;
-        let current = self.explorer.current.as_ref().and_then(|c| order.iter().position(|x| x == c));
+        let current = self.explorer.current.and_then(|c| order.iter().position(|x| *x == c));
         // Right opens the current search, Left closes it (or, on one of its
         // runs, goes up to it).
         if let (false, Some(c)) = (pivoted, current) {
             let (right, left) = ui.input(|i| (i.key_pressed(Key::ArrowRight), i.key_pressed(Key::ArrowLeft)));
-            let id = order[c].clone();
-            if let Some(search) = row_search(&id) {
-                let open = self.explorer.expanded.contains(search);
-                if (right && !open) || (left && open) {
-                    self.toggle_search(search, right);
-                    ui.ctx().request_repaint();
-                    return None;
+            match order[c] {
+                Row::Search(search) => {
+                    let open = self.explorer.expanded.contains(&search);
+                    if (right && !open) || (left && open) {
+                        self.toggle_search(search, right);
+                        ui.ctx().request_repaint();
+                        return None;
+                    }
                 }
-            } else if left {
-                if let Some(search) = self.projects.run(&id).and_then(|r| r.search.clone()) {
-                    let row = search_row(&search);
-                    let at = order.iter().position(|x| *x == row);
-                    self.click_run(&row, order, egui::Modifiers::NONE);
-                    return at;
+                Row::Run(number) if left => {
+                    if let Some(search) = self.projects.run(number).and_then(|r| r.search) {
+                        let row = Row::Search(search);
+                        let at = order.iter().position(|x| *x == row);
+                        self.click_run(row, order, egui::Modifiers::NONE);
+                        return at;
+                    }
                 }
+                Row::Run(_) => {}
             }
         }
         let (target, modifiers) = ui.input(|i| {
@@ -1939,54 +1976,29 @@ impl App {
         });
         if modifiers.command && ui.input(|i| i.key_pressed(Key::Space)) {
             if let Some(c) = current {
-                self.click_run(&order[c], order, egui::Modifiers::COMMAND);
+                self.click_run(order[c], order, egui::Modifiers::COMMAND);
             }
             return None;
         }
         let target = target?;
         if modifiers.command && !modifiers.shift {
-            self.explorer.current = Some(order[target].clone());
+            self.explorer.current = Some(order[target]);
         } else {
             let modifiers = egui::Modifiers { shift: modifiers.shift, ..Default::default() };
-            self.click_run(&order[target], order, modifiers);
+            self.click_run(order[target], order, modifiers);
         }
         ui.ctx().request_repaint();
         Some(target)
     }
 
-    /// The info box (no border, no fill of its own: the room between the
-    /// table and the buttons): the airfoil's name as its title, what the
-    /// airfoil's file says of it, then the facts of the selected run or
-    /// search (or what to select). The height they need.
-    fn details(&mut self, ui: &mut Ui) -> f32 {
-        let p = self.palette.clone();
-        let Info { airfoil, note, pairs } = self.info();
-        let small = |text: &str, color| RichText::new(text).size(crate::theme::typeface::MUTED).color(color);
-        ui.scope(|ui| {
-            ui.set_width(ui.available_width());
-            ui.spacing_mut().item_spacing.y = size::TIGHT;
-            if let Some((name, description)) = &airfoil {
-                ui.add(egui::Label::new(RichText::new(name).color(p.text)).truncate());
-                if let Some(description) = description {
-                    ui.add(egui::Label::new(small(description, p.text_3)).wrap());
-                }
-                ui.add_space(size::GROUP - size::TIGHT);
-            }
-            if let Some(note) = &note {
-                ui.add(egui::Label::new(small(note, p.text_3)).wrap());
-            }
-            widgets::readout_list(ui, &p, &pairs);
-        })
-        .response
-        .rect
-        .height()
-    }
-
     /// What the info box says.
     pub(crate) fn info(&self) -> Info {
-        let named = |a: &spline_fitter::geometry::AirfoilData| (a.display_name().to_string(), a.description().map(String::from));
+        let named = |a: &AirfoilData| (a.display_name().to_string(), a.description().map(String::from));
         // The airfoil of the one run or search selected, else the one on screen.
-        let of = |id: &str| self.projects.file.as_ref().and_then(|f| f.airfoil(id)).map(named);
+        let of = |key: AirfoilKey| {
+            let airfoil = self.projects.file.as_ref().and_then(|f| f.airfoil(key))?;
+            Some((airfoil.outline.display_name().to_string(), airfoil.outline.description().map(String::from)))
+        };
         let shown = self.airfoil.as_ref().map(named);
         let k = self.projects.selected.len();
         if k == 0 {
@@ -1995,13 +2007,13 @@ impl App {
         if k > 1 {
             return Info { airfoil: shown, note: Some(format!("{k} runs selected")), pairs: vec![] };
         }
-        let id = self.projects.selected.iter().next().unwrap();
-        if let Some(search) = row_search(id).and_then(|s| self.projects.search(s)) {
-            let (c, o) = (&search.spline_config, &search.optimization_config);
+        let row = *self.projects.selected.iter().next().unwrap();
+        if let Some(search) = row.search().and_then(|s| self.projects.search(s)) {
+            let (c, o, outcome) = (&search.spline_config, &search.optimization_config, &search.outcome);
             let start = c.num_control_points.to_string();
-            let result = if search.cancelled {
+            let result = if outcome.cancelled {
                 "cancelled"
-            } else if search.met {
+            } else if outcome.met {
                 "within the tolerance"
             } else {
                 "tolerance not reached"
@@ -2013,12 +2025,12 @@ impl App {
                 ("Target".to_string(), o.tolerance_metric.name().to_string()),
                 ("Tolerance".to_string(), number(search.tolerance(), ".3e")),
                 ("Start count".to_string(), start),
-                ("Control points".to_string(), ended_on.unwrap_or_else(|| search.control_points.to_string())),
-                ("Max deviation".to_string(), number(search.max_deviation, ".3e")),
+                ("Control points".to_string(), ended_on.unwrap_or_else(|| outcome.control_points.to_string())),
+                ("Max deviation".to_string(), number(outcome.max_deviation, ".3e")),
                 ("Result".to_string(), result.to_string()),
-                ("Fits".to_string(), search.fits.to_string()),
-                ("Evaluations".to_string(), search.evaluations.to_string()),
-                ("Time".to_string(), format_duration(search.elapsed_seconds)),
+                ("Fits".to_string(), outcome.fits.to_string()),
+                ("Evaluations".to_string(), outcome.evaluations.to_string()),
+                ("Time".to_string(), format_duration(outcome.seconds)),
             ];
             // With an RMS target, its value beside the largest deviation.
             if o.tolerance_metric == ToleranceMetric::RmsDeviation {
@@ -2027,9 +2039,9 @@ impl App {
                     pairs.insert(5, ("RMS deviation".to_string(), number(rms, ".3e")));
                 }
             }
-            return Info { airfoil: of(&search.airfoil), note: None, pairs };
+            return Info { airfoil: of(search.airfoil), note: None, pairs };
         }
-        let Some(run) = self.projects.run(id) else { return Info { airfoil: shown, note: None, pairs: vec![] } };
+        let Some(run) = self.projects.run_of_row(row) else { return Info { airfoil: shown, note: None, pairs: vec![] } };
         // What the run did, under the names of the table's columns: the
         // sections and their control points as the sidebar's readout writes
         // them, the continuity its curve has at each junction (G0 where
@@ -2042,8 +2054,7 @@ impl App {
             ("Degree".to_string(), c.degree.to_string()),
             ("Control points".to_string(), crate::sidebar::count_text(&r.section_counts())),
         ];
-        let junctions = self.projects.file.as_ref().map(|f| f.junction_continuity(run)).unwrap_or_default();
-        if !junctions.is_empty() {
+        if let Some(junctions) = run.curve_continuity().filter(|j| !j.is_empty()) {
             pairs.push(("Continuity".into(), junctions.join(", ")));
         }
         pairs.push(("G0 at corners".into(), yes_no(c.split_at_corners)));
@@ -2066,7 +2077,7 @@ impl App {
             ("Time".into(), format_duration(r.elapsed_seconds)),
             ("Converged".into(), yes_no(r.converged)),
         ]);
-        Info { airfoil: of(&run.airfoil), note: None, pairs }
+        Info { airfoil: of(run.airfoil), note: None, pairs }
     }
 
     /// The values of a column among the rows other filters let through,
@@ -2075,7 +2086,7 @@ impl App {
         let mut seen: BTreeMap<String, Cell> = BTreeMap::new();
         let searches = self.projects.searches().iter().filter_map(|s| self.search_cells(s));
         let names = self.projects.airfoil_names();
-        let row = |r: &OptimizationRun| row(r, names.get(r.airfoil.as_str()).copied().unwrap_or(""));
+        let row = |r: &Arc<Run>| row(r, names.get(&r.airfoil).copied().unwrap_or(""));
         for cells in self.projects.runs().iter().map(row).chain(searches) {
             if self.explorer.filters.matches_except(&cells, Some(column))
                 || self.explorer.filters.excluded.get(&column).is_some_and(|e| e.contains(&cells[column].1))
@@ -2116,13 +2127,13 @@ impl App {
         self.refresh_comparison();
     }
 
-    fn column_popup(&mut self, ctx: &egui::Context) {
+    pub(crate) fn column_popup(&mut self, ctx: &egui::Context) {
         let Some(popup) = &self.explorer.popup else { return };
         let p = self.palette.clone();
         let column = popup.column;
         // Under the section's left edge, or right-aligned to its right edge
         // (as far as it shows) where it would pass the window's edge.
-        let width = POPUP_CONTENT_WIDTH.max(size::POPUP_MIN_WIDTH - 2.0 * size::PAD) + 2.0 * size::PAD;
+        let width = POPUP_CONTENT_WIDTH.max(size::POPUP_MIN_WIDTH - 2.0 * size::INSET) + 2.0 * size::INSET;
         let screen = ctx.content_rect();
         let anchor = popup.anchor;
         let x = if anchor.left() + width > screen.right() { anchor.right().min(screen.right()) - width } else { anchor.left() };
@@ -2131,14 +2142,16 @@ impl App {
         let mut close = false;
         let area = egui::Area::new(egui::Id::unique("column_popup")).order(egui::Order::Foreground).fixed_pos(position).show(ctx, |ui| {
             let frame = egui::Frame::new()
-                .fill(p.field)
-                .stroke(egui::Stroke::new(1.0, p.rule_strong))
-                .corner_radius(egui::CornerRadius::same(size::RADIUS))
-                .inner_margin(egui::Margin::same(size::PAD as i8));
+                .fill(p.sheet)
+                .stroke(egui::Stroke::new(1.0, p.rule))
+                .corner_radius(egui::CornerRadius::same(size::MENU_RADIUS))
+                // The theme's level-1 elevation.
+                .shadow(ctx.global_style().visuals.popup_shadow)
+                .inner_margin(egui::Margin::same(size::INSET as i8));
             frame.show(ui, |ui| {
-                ui.set_width(POPUP_CONTENT_WIDTH.max(size::POPUP_MIN_WIDTH - 2.0 * size::PAD));
-                ui.spacing_mut().item_spacing.y = size::GAP;
-                let half = (POPUP_CONTENT_WIDTH - size::GAP) / 2.0;
+                ui.set_width(POPUP_CONTENT_WIDTH.max(size::POPUP_MIN_WIDTH - 2.0 * size::INSET));
+                ui.spacing_mut().item_spacing.y = size::CONTROL_GAP;
+                let half = (POPUP_CONTENT_WIDTH - size::CONTROL_GAP) / 2.0;
                 caption(ui, &p, COLUMNS[column].name);
                 ui.horizontal(|ui| {
                     for (text, ascending) in [("Sort ascending", true), ("Sort descending", false)] {
@@ -2213,8 +2226,8 @@ impl App {
                 // The values in a framed list, at most ten rows tall.
                 let rows = values.len().clamp(1, 10) as f32;
                 let (list, _) = ui.allocate_exact_size(egui::vec2(POPUP_CONTENT_WIDTH, rows * POPUP_ROW + 4.0), egui::Sense::hover());
-                let radius = egui::CornerRadius::same(size::RADIUS);
-                ui.painter().rect(list, radius, p.panel, egui::Stroke::new(1.0, p.rule), egui::StrokeKind::Inside);
+                let radius = egui::CornerRadius::same(size::CONTROL_RADIUS);
+                ui.painter().rect(list, radius, p.field, egui::Stroke::new(1.0, p.rule), egui::StrokeKind::Inside);
                 let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(list.shrink(2.0)));
                 crate::theme::scroll_handles(&mut inside, &p);
                 egui::ScrollArea::vertical().auto_shrink([false, false]).show(&mut inside, |ui| {
@@ -2222,12 +2235,12 @@ impl App {
                     for v in &values {
                         let mut checked = !shown_excluded.contains(&v.1);
                         let text = if v.1.is_empty() { "Not used" } else { v.1.as_str() };
-                        let color = if ruled_out.contains(&v.1) { p.text_3 } else { p.text };
+                        let color = if ruled_out.contains(&v.1) { p.pencil } else { p.ink };
                         let (row, hover) = ui.allocate_exact_size(egui::vec2(ui.available_width(), POPUP_ROW), egui::Sense::hover());
                         if hover.hovered() {
-                            ui.painter().rect_filled(row, 0.0, p.field_hover);
+                            ui.painter().rect_filled(row, 0.0, p.raised);
                         }
-                        let mut cell = ui.new_child(egui::UiBuilder::new().max_rect(row.shrink2(egui::vec2(size::TIGHT, 0.0))).layout(Layout::left_to_right(Align::Center)));
+                        let mut cell = ui.new_child(egui::UiBuilder::new().max_rect(row.shrink2(egui::vec2(size::CONTROL_GAP, 0.0))).layout(Layout::left_to_right(Align::Center)));
                         if widgets::checkbox(&mut cell, &p, &mut checked, RichText::new(text).color(color)).clicked() {
                             keep(popup, false);
                             if checked {

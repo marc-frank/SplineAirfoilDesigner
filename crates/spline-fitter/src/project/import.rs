@@ -1,5 +1,5 @@
 //! The import of project files of formats 1 and 2 into the project of
-//! format 3 ([`super::model`]).
+//! format 3 ([`super::ProjectFile`]).
 //!
 //! The reader of release 0.2 (`legacy`) reads such a file as it always has,
 //! with all its migrations, except that it leaves each run's settings as
@@ -23,9 +23,8 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use super::legacy;
+use super::legacy::{self, OptimizationRun, ToleranceSearch};
 use super::model::{AirfoilKey, LoadedProject, ProjectAirfoil, ProjectFile, Run, Search, SearchOutcomeStored};
-use super::{OptimizationRun, ToleranceSearch};
 use crate::geometry::{cut_into_sections, AirfoilData, Cut, Outline};
 use crate::models::{FitResult, OptimizationConfig, SplineConfig};
 use crate::{bail, Error, Result};
@@ -234,7 +233,7 @@ impl Conversion {
     /// which airfoil holds each run and search.
     fn new(loaded: legacy::LoadedProject) -> Result<Self> {
         let legacy::LoadedProject { project, mut warnings } = loaded;
-        let super::ProjectFile { metadata, airfoils, runs, searches } = project;
+        let legacy::ProjectFile { metadata, airfoils, runs, searches } = project;
 
         // The airfoil of each run, by its id. (The reader made sure there
         // is one, and that ids are unique.)

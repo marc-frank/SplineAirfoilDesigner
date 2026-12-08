@@ -140,17 +140,40 @@ pub fn precision_floor(points: &[Vec2]) -> f64 {
 /// maximum of the estimated noise (unless rounding explains it) and 1e-6
 /// times the chord. `decimals` overrides the detected decimal places.
 pub fn default_tolerance(points: &[Vec2], decimals: Option<i32>) -> f64 {
-    let mut tol = 1e-6 * largest_extent(points);
+    default_tolerance_and_source(points, decimals).0
+}
+
+/// Which of [`default_tolerance`]'s three rules set its value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToleranceSource {
+    /// 1e-6 times the airfoil's largest extent.
+    Size,
+    /// One unit in the last decimal of the rounded data.
+    Decimals,
+    /// The expected maximum of the estimated noise of the points.
+    Noise,
+}
+
+/// [`default_tolerance`] and the rule that set it: the largest of the
+/// three. Where the last decimal and the size give the same value, it is
+/// the decimal's, the reason a reader of the file can see.
+pub fn default_tolerance_and_source(points: &[Vec2], decimals: Option<i32>) -> (f64, ToleranceSource) {
+    let mut tol = (1e-6 * largest_extent(points), ToleranceSource::Size);
     let sigma = noise_level(points);
     if let Some(d) = decimals.or_else(|| decimal_places(points)) {
         let unit = 10f64.powi(-d);
-        tol = tol.max(unit);
+        if unit >= tol.0 {
+            tol = (unit, ToleranceSource::Decimals);
+        }
         if sigma <= 3.0 * unit / 12f64.sqrt() {
             return tol;
         }
     }
     let expected_max = (2.0 * (points.len().max(2) as f64).ln()).sqrt() + 0.5;
-    tol.max(expected_max * sigma)
+    if expected_max * sigma > tol.0 {
+        tol = (expected_max * sigma, ToleranceSource::Noise);
+    }
+    tol
 }
 
 fn chain_start(curves: &[BSpline]) -> Vec2 {
@@ -732,6 +755,28 @@ mod tests {
         assert_eq!(decimal_places(&pts), Some(6));
         assert_eq!(default_tolerance(&pts, Some(6)), 1e-6);
         assert!(Naca4::new("24x2", true).is_err());
+    }
+
+    /// The rule that set an automatic tolerance: the last decimal (also
+    /// where the size gives as much), the size of unrounded points, or the
+    /// noise of points that scatter more than their rounding explains.
+    #[test]
+    fn the_tolerance_says_where_it_comes_from() {
+        let naca = Naca4::new("2412", true).unwrap().points(81);
+        let rounded: Vec<Vec2> = naca.iter().map(|p| p.map(|v| (v * 1e6).round_ties_even() / 1e6)).collect();
+        assert_eq!(default_tolerance_and_source(&rounded, Some(6)), (1e-6, ToleranceSource::Decimals));
+        let coarse: Vec<Vec2> = naca.iter().map(|p| p.map(|v| (v * 1e4).round_ties_even() / 1e4)).collect();
+        assert_eq!(default_tolerance_and_source(&coarse, Some(4)).1, ToleranceSource::Decimals);
+        let scaled: Vec<Vec2> = naca.iter().map(|p| p * 50.0).collect();
+        assert_eq!(default_tolerance_and_source(&scaled, None).1, ToleranceSource::Size);
+        // Every other point pushed out by 1e-3 of the chord.
+        let noisy: Vec<Vec2> = rounded.iter().enumerate().map(|(i, p)| if i % 2 == 1 { p + Vec2::new(0.0, 1e-3) } else { *p }).collect();
+        let (tolerance, source) = default_tolerance_and_source(&noisy, Some(6));
+        assert_eq!(source, ToleranceSource::Noise);
+        for points in [&rounded, &coarse, &scaled, &noisy] {
+            assert_eq!(default_tolerance_and_source(points, Some(6)).0, default_tolerance(points, Some(6)));
+        }
+        assert!(tolerance > 1e-4);
     }
 
     fn bezier(points: [(f64, f64); 4]) -> BSpline {

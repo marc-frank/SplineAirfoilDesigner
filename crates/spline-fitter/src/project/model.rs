@@ -13,9 +13,6 @@
 //! The lists hold their items behind an [`Arc`], so that the writer's
 //! snapshot of a project is a copy of pointers; an edit replaces an item or
 //! changes it through [`Arc::make_mut`].
-//!
-//! The application still works on the model of format 2 (`super`); this
-//! one replaces it when the window moves to format 3.
 
 use std::sync::Arc;
 
@@ -235,6 +232,28 @@ impl Run {
         match &self.cut {
             Some(cut) => fitted_junctions(&self.spline_config, &self.optimization_config, &cut.seams),
             None => self.spline_config.junction_specs(),
+        }
+    }
+
+    /// [`Self::fitted_continuity`] where it has a label for each junction
+    /// of the curve, which is what the run table, the info box and a spline
+    /// file show; None for a run whose cut is not known and whose settings
+    /// place another number of junctions than its curve has, which says
+    /// nothing rather than something wrong.
+    pub fn curve_continuity(&self) -> Option<Vec<String>> {
+        let labels = self.fitted_continuity();
+        (labels.len() + 1 == self.result.section_control_points.len()).then_some(labels)
+    }
+
+    /// Control points per section, as the sidebar sets them. Where the
+    /// sections differ: of a run cut at corners, the most of any section
+    /// (one at a corner takes what its points determine of the count); of
+    /// tolerance runs of older projects, of the chain.
+    pub fn control_points_per_section(&self) -> usize {
+        let most = self.result.section_control_points.iter().map(Vec::len).max();
+        match most {
+            Some(most) if self.spline_config.split_at_corners => most,
+            _ => self.result.control_points_per_section(),
         }
     }
 
@@ -504,6 +523,12 @@ pub(crate) mod tests {
         assert_eq!(r.fitted_continuity(), ["C2"]);
         r.cut = None;
         assert_eq!(r.fitted_continuity(), ["G2"]);
+        // What is shown of the curve: a label a junction of it. Settings of
+        // three sections, of a run whose cut is not known, do not count the
+        // one junction of its curve of two.
+        assert_eq!(r.curve_continuity(), Some(vec!["G2".to_string()]));
+        r.spline_config.num_sections = 3;
+        assert_eq!((r.fitted_continuity().len(), r.curve_continuity()), (2, None));
     }
 
     /// A fit's settings are its search's with the count and degree of its

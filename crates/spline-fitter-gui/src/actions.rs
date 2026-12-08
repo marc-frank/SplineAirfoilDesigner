@@ -7,13 +7,14 @@ use std::time::Duration;
 
 use web_time::Instant;
 
-use spline_fitter::analysis::default_tolerance;
+use spline_fitter::analysis::default_tolerance_and_source;
 use spline_fitter::bspline_varpro::airfoil::{resample, trailing_edge_segment, Naca4};
 use spline_fitter::bspline_varpro::export::{self, merge_curves, Units};
 use spline_fitter::formatting::file_stem;
-use spline_fitter::geometry::{AirfoilData, Split};
+use spline_fitter::geometry::{AirfoilData, Outline, Split};
 use spline_fitter::io::{airfoil_data_text, decode, parse_airfoil_text, spline_data_text, ParsedAirfoil, SplineFile};
-use spline_fitter::project::{read_project_text, LoadedProject, ProjectFile, ProjectReader, ProjectWriter};
+use spline_fitter::project::v3::{self, Opened, ProjectWriter};
+use spline_fitter::project::{AirfoilKey, LoadedProject, ProjectFile};
 use spline_fitter::{Result, Vec2};
 
 use crate::app::App;
@@ -34,7 +35,7 @@ const AT_ONCE: f32 = 0.1;
 /// A project being read, a slice of time a frame, in the dialog that shows
 /// how far the reading is.
 pub struct Opening {
-    reader: ProjectReader,
+    opened: Opened,
     path: PathBuf,
     /// The file is one to list among the recent files.
     recent: bool,
@@ -45,7 +46,7 @@ impl Opening {
     pub fn read(&mut self, slice: Duration) -> bool {
         let start = Instant::now();
         loop {
-            if !self.reader.advance() {
+            if !self.opened.advance() {
                 return false;
             }
             if start.elapsed() >= slice {
@@ -56,7 +57,7 @@ impl Opening {
 
     /// The share of the file that is read, 0 to 1.
     pub fn progress(&self) -> f32 {
-        self.reader.progress()
+        self.opened.progress()
     }
 
     /// The file's name.
@@ -65,11 +66,23 @@ impl Opening {
     }
 }
 
-/// A project being saved: its text made a slice of time a frame, in the
-/// dialog that shows how far the writing is. The file is written when the
-/// text is whole, so giving the saving up leaves the file as it was.
+/// Where a project being saved goes, chunk by chunk: on the desktop a
+/// temporary file that replaces the project's file at the end, in the
+/// browser the file the browser writes (or the parts of a download).
+#[cfg(not(target_arch = "wasm32"))]
+type ProjectSink = spline_fitter::project::FileSink;
+#[cfg(target_arch = "wasm32")]
+type ProjectSink = crate::web::SaveSink;
+
+/// A project being saved: written a slice of time a frame, in the dialog
+/// that shows how far the writing is. The bytes go to the file as they are
+/// made, but the file takes its new content only at the end, so giving the
+/// saving up (dropping it) leaves a file saved over as it was. The one
+/// exception is a file chosen in the browser's save picker: Chrome and Edge
+/// empty it as soon as it is chosen, so it is left empty, and the app says
+/// so (`crate::web::Incoming::Emptied`).
 pub struct Saving {
-    writer: ProjectWriter,
+    writer: ProjectWriter<ProjectSink>,
     path: PathBuf,
     /// The path becomes the project's file (Save project as).
     becomes: bool,
@@ -82,11 +95,17 @@ pub struct Saving {
 }
 
 impl Saving {
-    /// Writes on for `slice`, a step at least; false when the text is whole.
+    /// Writes on for `slice`; false when the bytes are whole, or the save
+    /// was given up. It stops early while the file has not yet taken what
+    /// was written (the browser writes in its own time, and holds what
+    /// waits in memory), so it may write nothing in a frame.
     pub fn write(&mut self, slice: Duration) -> bool {
         let start = Instant::now();
         loop {
-            if !self.writer.advance() {
+            if self.waits() {
+                return true;
+            }
+            if !self.writer.advance() || self.given_up() {
                 return false;
             }
             if start.elapsed() >= slice {
@@ -104,28 +123,49 @@ impl Saving {
     pub fn name(&self) -> String {
         self.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
     }
+
+    /// The user gave the save up outside the app: in the browser, the
+    /// picker that asked where to save was cancelled. The desktop asks
+    /// before the saving begins.
+    fn given_up(&self) -> bool {
+        #[cfg(target_arch = "wasm32")]
+        return self.writer.sink().cancelled();
+        #[cfg(not(target_arch = "wasm32"))]
+        false
+    }
+
+    /// The file has not yet taken enough of what was written for more to
+    /// be written now: in the browser, while the picker is open or the
+    /// disk is slower than the writer. The desktop writes each chunk
+    /// before it goes on.
+    fn waits(&self) -> bool {
+        #[cfg(target_arch = "wasm32")]
+        return self.writer.sink().busy();
+        #[cfg(not(target_arch = "wasm32"))]
+        false
+    }
 }
 
 /// A save the browser finishes later (it asks where to save, or writes
 /// the file in its own time, and then says so): what the save was of, and
 /// what goes on when it is done.
 pub struct SavedLater {
-    /// The project's stamp when its text was made: what changed since is
+    /// The project's stamp when its bytes were made: what changed since is
     /// not in the file.
     pub stamp: u64,
     /// The action that asked whether to save first.
     pub then: Option<Box<dyn FnOnce(&mut App)>>,
 }
 
-/// Where a project comes from: a file, or the text of one the browser read.
+/// Where a project comes from: a file, or the bytes of one the browser read.
 enum ProjectSource {
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     Path(PathBuf),
     /// Read by the browser; `path` when it can be written back.
     #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
-    Text {
+    Bytes {
         name: String,
-        text: String,
+        bytes: Vec<u8>,
         path: Option<String>,
     },
 }
@@ -143,6 +183,12 @@ fn plural(k: usize) -> &'static str {
     } else {
         "s"
     }
+}
+
+/// The major number of a format version ("2.0.0": 2); 0 for a version
+/// without one.
+fn major_version(version: &str) -> u32 {
+    version.split('.').next().and_then(|m| m.trim().parse().ok()).unwrap_or(0)
 }
 
 /// The files the app opens, by their extensions: airfoil coordinates and
@@ -201,7 +247,7 @@ impl App {
         }
         let ext = extension(Path::new(name));
         if ext == ".asfproj" {
-            self.open_project_from(ProjectSource::Text { name: name.to_string(), text: decode(bytes), path: path.map(String::from) });
+            self.open_project_from(ProjectSource::Bytes { name: name.to_string(), bytes: bytes.to_vec(), path: path.map(String::from) });
         } else if ext == ".dat" {
             let stem = Path::new(name).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
             let parsed = parse_airfoil_text(&decode(bytes), Some(&stem));
@@ -276,28 +322,27 @@ impl App {
     /// goes to the recent files); false when the coordinates cannot be
     /// split.
     pub fn set_airfoil(&mut self, coords: Vec<Vec2>, filename: &str, name: &str, precision: i32, path: &str, verb: &str) -> bool {
-        // The airfoil is built before anything changes, so a failure leaves
+        // The airfoil is cut before anything changes, so a failure leaves
         // the window as it was.
-        let most = coords.len().saturating_sub(1).max(1);
-        // Cut as the fit will cut it; settings that cannot be fitted yet
-        // leave it to the section count.
-        let sections = self.settings.sections.value.value.min(most);
-        let split = self.settings.spline_config().map_or(Split::from(sections), |c| Split { sections, ..c.split() });
-        let airfoil = match AirfoilData::new(coords, split, filename, name, precision) {
-            Ok(a) => a,
-            Err(e) => {
-                self.fail(format!("Failed to load: {e}"));
-                return false;
-            }
-        };
-        let id = self.projects.file.get_or_insert_with(ProjectFile::default).add_airfoil(airfoil);
+        let outline = Outline { coordinates: coords, filename: filename.into(), name: name.into(), precision };
+        if let Err(e) = self.cut_by_settings(&outline) {
+            self.fail(format!("Failed to load: {e}"));
+            return false;
+        }
+        let project = self.projects.file.get_or_insert_with(ProjectFile::default);
+        let airfoils = project.airfoils.len();
+        let key = project.add_airfoil(outline);
+        // An airfoil new to the project is a change to it, to be saved.
+        if project.airfoils.len() != airfoils {
+            self.projects.modified = true;
+        }
         self.projects.touch();
         if !path.is_empty() {
-            self.projects.sources.insert(id.clone(), path.to_string());
+            self.projects.sources.insert(key, path.to_string());
             self.store.add_recent(Path::new(path));
         }
-        self.show_airfoil(&id);
-        if let Some(run) = self.projects.last_run_of(&id).cloned() {
+        self.show_airfoil(key);
+        if let Some(run) = self.projects.last_run_of(key).cloned() {
             self.show_run(&run);
         }
         if let Some(a) = &self.airfoil {
@@ -308,11 +353,24 @@ impl App {
         true
     }
 
-    /// Puts an airfoil of the project on screen, without a fit; false when
-    /// the project does not hold it.
-    pub fn show_airfoil(&mut self, id: &str) -> bool {
-        let Some(airfoil) = self.projects.file.as_ref().and_then(|f| f.airfoil(id)).cloned() else { return false };
-        self.projects.current = Some(id.to_string());
+    /// An outline cut as the next fit will cut it: for the sidebar's
+    /// section count (at most one fewer than its points) and corners
+    /// setting; settings that cannot be fitted yet leave it to the section
+    /// count.
+    pub(crate) fn cut_by_settings(&self, outline: &Outline) -> Result<AirfoilData> {
+        let most = outline.coordinates.len().saturating_sub(1).max(1);
+        let sections = self.settings.sections.value.value.min(most);
+        let split = self.settings.spline_config().map_or(Split::from(sections), |c| Split { sections, ..c.split() });
+        outline.cut(split)
+    }
+
+    /// Puts an airfoil of the project on screen, without a fit, cut as the
+    /// next fit will cut it (in one section where the settings cannot cut
+    /// it); false when the project does not hold it.
+    pub fn show_airfoil(&mut self, key: AirfoilKey) -> bool {
+        let Some(outline) = self.projects.file.as_ref().and_then(|f| f.airfoil(key)).map(|a| a.outline.clone()) else { return false };
+        let Ok(airfoil) = self.cut_by_settings(&outline).or_else(|_| outline.cut(1)) else { return false };
+        self.projects.current = Some(key);
         self.projects.shown_run = None;
         self.quiet = true;
         self.settings.sections.value.set_max(airfoil.coordinates.len().saturating_sub(1).max(1));
@@ -327,14 +385,14 @@ impl App {
 
     /// Puts another airfoil of the project on screen, with its latest fit
     /// (the one that takes the place of a removed airfoil, a restored one).
-    pub fn switch_airfoil(&mut self, id: &str) {
+    pub fn switch_airfoil(&mut self, key: AirfoilKey) {
         if self.fitting() {
             return self.set_status("Cancel the running fit to show another airfoil");
         }
-        if !self.show_airfoil(id) {
+        if !self.show_airfoil(key) {
             return;
         }
-        let last = self.projects.last_run_of(id).cloned();
+        let last = self.projects.last_run_of(key).cloned();
         if let Some(run) = &last {
             self.show_run(run);
         }
@@ -342,16 +400,6 @@ impl App {
         let fit = last.map_or_else(|| "not fitted yet".to_string(), |r| format!("run {}", r.number));
         let status = format!("Showing {} ({} points), {fit}", a.display_name(), a.coordinates.len());
         self.set_status(status);
-    }
-
-    /// The airfoil on screen cut another way, in the window and the project.
-    pub fn set_current_split(&mut self, airfoil: AirfoilData) {
-        if let (Some(file), Some(id)) = (self.projects.file.as_mut(), self.projects.current.as_deref()) {
-            if let Some(kept) = file.airfoil_mut(id) {
-                *kept = airfoil.clone();
-            }
-        }
-        self.airfoil = Some(airfoil);
     }
 
     /// No airfoil on screen: the window as at its start.
@@ -366,7 +414,7 @@ impl App {
 
     /// The file the airfoil on screen was read from, else the project's.
     pub fn airfoil_source(&self) -> String {
-        let read = self.projects.current.as_ref().and_then(|id| self.projects.sources.get(id)).cloned();
+        let read = self.projects.current.and_then(|key| self.projects.sources.get(&key)).cloned();
         read.or_else(|| self.projects.path.as_ref().map(|p| p.to_string_lossy().into_owned())).unwrap_or_default()
     }
 
@@ -385,17 +433,18 @@ impl App {
 
     /// Edit > Remove airfoil from project: asks when it has runs.
     pub fn confirm_remove_airfoil(&mut self) {
-        let Some(id) = self.projects.current.clone().filter(|_| !self.fitting()) else { return };
-        let k = self.projects.runs().iter().filter(|r| r.airfoil == id).count();
+        let Some(key) = self.projects.current.filter(|_| !self.fitting()) else { return };
+        let k = self.projects.runs().iter().filter(|r| r.airfoil == key).count();
         if k == 0 {
             return self.remove_current_airfoil();
         }
-        let name = self.projects.airfoil_name(&id).to_string();
+        let name = self.projects.airfoil_name(key).to_string();
         self.dialog = Some(Dialog::Confirm(crate::dialogs::Confirm {
             title: "Remove airfoil".into(),
             message: format!("Remove {name} and its {k} run{} from the project? Edit > Restore deleted runs brings them back.", plural(k)),
             accept: "Remove".into(),
             other: None,
+            otherwise: None,
             save_first: false,
             default_accept: true,
             cancelled: String::new(),
@@ -412,9 +461,12 @@ impl App {
     }
 
     /// Sets the tolerance from the airfoil when Auto is checked.
+    /// Where it came from is Auto's note.
     pub fn update_auto_tolerance(&mut self) {
         if let (true, Some(a)) = (self.settings.auto_tolerance, &self.airfoil) {
-            self.settings.tolerance = default_tolerance(&a.coordinates, a.precision).max(1e-9);
+            let (tolerance, source) = default_tolerance_and_source(&a.coordinates, a.precision);
+            self.settings.tolerance = tolerance.max(1e-9);
+            self.tolerance_source = Some(source);
         }
     }
 
@@ -496,7 +548,7 @@ impl App {
             let _ = title;
             let path = PathBuf::from(default);
             Some(make(&path).and_then(|text| {
-                match crate::web::save_as(default, filter.0, filter.1, &text, false).map_err(spline_fitter::Error::new)? {
+                match crate::web::save_as(default, filter.0, filter.1, &text).map_err(spline_fitter::Error::new)? {
                     crate::web::Saving::Downloaded => Ok(Some(path)),
                     crate::web::Saving::Asked => Ok(None),
                 }
@@ -534,12 +586,18 @@ impl App {
             return self.set_status("No fitted spline to save.");
         };
         let default = format!("{}.deg{}.spline.dat", file_stem(airfoil.file_base(), "airfoil"), fit.degree);
-        let continuity = self
-            .projects
-            .shown()
-            .map(|run| run.spline_config.clone())
-            .or_else(|| self.settings.spline_config().ok())
-            .map(|c| self.junction_labels(&c));
+        // A label a junction of the curve: of the run on screen, the
+        // continuity it was fitted with; of a fit the project does not
+        // hold, what the settings give the airfoil on screen. None where
+        // they do not count the curve's junctions.
+        let continuity = match self.projects.shown() {
+            Some(run) => run.curve_continuity(),
+            None => match (self.settings.spline_config(), self.settings.optimization_config()) {
+                (Ok(config), Ok(options)) => Some(self.junction_labels(&config, &options)),
+                _ => None,
+            },
+        }
+        .filter(|labels| labels.len() + 1 == fit.section_control_points.len());
         let spline = SplineFile {
             name: if airfoil.name.is_empty() { airfoil.file_base().to_string() } else { airfoil.name.clone() },
             degree: Some(fit.degree),
@@ -594,12 +652,18 @@ impl App {
         }
     }
 
-    /// View > Fit report: the report of the shown fit in the bottom block.
+    /// View > Fit report: the report of the shown fit, in the report
+    /// column (shown again if it was hidden), or the sheet's Report tab
+    /// where the column is folded. Without a fit the report says how to
+    /// make one.
     pub fn on_report(&mut self) {
-        if !self.ensure_report_panel() {
-            return self.set_status("No fitted spline.");
+        self.set_report_column(true);
+        self.set_report_tab(0);
+        // Where the column stands beside the profile the folded sheet keeps
+        // its tab, so narrowing the window later shows the profile.
+        if !self.regions.column_fits {
+            self.sheet_tab = 1;
         }
-        self.set_bottom_view(1);
     }
 
     // -----------------------------------------------------------------
@@ -608,7 +672,8 @@ impl App {
     /// True when nothing unsaved is lost (or the user already said so).
     /// Otherwise asks, in the app's own dialog: Save (then goes on if it
     /// saved), Don't save (goes on) or Cancel (status `cancelled`); going
-    /// on calls `retry`, which repeats the action that asked.
+    /// on calls `retry`, which repeats the action that asked. The changes
+    /// are runs, or airfoils added or removed: the question names neither.
     pub fn confirm_discard(&mut self, cancelled: &str, retry: impl FnOnce(&mut App) + 'static) -> bool {
         if std::mem::take(&mut self.discard_confirmed) || self.projects.file.is_none() || !self.projects.modified {
             return true;
@@ -621,10 +686,11 @@ impl App {
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| "the project".into());
         self.dialog = Some(Dialog::Confirm(crate::dialogs::Confirm {
-            title: "Unsaved runs".into(),
-            message: format!("Save the changes to {name}? Runs that are not saved are lost."),
+            title: "Unsaved changes".into(),
+            message: format!("Save the changes to {name}? Changes that are not saved are lost."),
             accept: "Save".into(),
             other: Some("Don't save".into()),
+            otherwise: None,
             save_first: true,
             default_accept: true,
             cancelled: cancelled.into(),
@@ -688,23 +754,22 @@ impl App {
             self.set_status("Cancel the running fit to open a file");
             return false;
         }
-        let (text, path, recent) = match source {
-            ProjectSource::Path(path) => (read_project_text(&path), path, true),
-            ProjectSource::Text { name, text, path } => {
+        let (bytes, path, recent) = match source {
+            ProjectSource::Path(path) => (std::fs::read(&path).map_err(|e| spline_fitter::Error::new(e.to_string())), path, true),
+            ProjectSource::Bytes { name, bytes, path } => {
                 let recent = path.is_some();
-                (Ok(text), PathBuf::from(path.unwrap_or(name)), recent)
+                (Ok(bytes), PathBuf::from(path.unwrap_or(name)), recent)
             }
         };
-        let text = match text {
-            Ok(text) => text,
+        // The reader of the file's format, which checks what it reads.
+        let opened = match bytes.and_then(v3::open) {
+            Ok(opened) => opened,
             Err(e) => {
                 self.fail(format!("Failed to load project: {e}"));
                 return false;
             }
         };
-        // Pre-check, as the airfoils are read: each splits as it says.
-        let reader = ProjectReader::new(text).checking(|a| a.resplit(a.split).map(|_| ()));
-        let mut opening = Opening { reader, path, recent };
+        let mut opening = Opening { opened, path, recent };
         if opening.read(self.file_slice) && opening.progress() < AT_ONCE {
             self.dialog = Some(Dialog::Opening(opening));
             return true;
@@ -721,23 +786,8 @@ impl App {
             self.set_status("Cancel the running fit to open a file");
             return false;
         }
-        let Opening { reader, path, recent } = opening;
-        let read = reader.finish().and_then(|l| {
-            // Pre-check: every run's control points and knots are curves of
-            // its degree (any run can be shown, and one that is not ends the
-            // app when it is drawn), and the last run's airfoil splits as
-            // the run says.
-            for run in &l.project.runs {
-                run.result.check().map_err(|e| spline_fitter::Error::new(format!("Run {}: {e}", run.number)))?;
-            }
-            if let Some(last) = l.project.runs.last() {
-                if let Some(a) = l.project.airfoil(&last.airfoil) {
-                    a.resplit(last.spline_config.split())?;
-                }
-            }
-            Ok(l)
-        });
-        match read {
+        let Opening { opened, path, recent } = opening;
+        match opened.finish() {
             Ok(loaded) => self.open_loaded(loaded, path, recent),
             Err(e) => {
                 self.fail(format!("Failed to load project: {e}"));
@@ -760,13 +810,13 @@ impl App {
         }
         let Some((loaded, path, recent)) = held.take() else { return false };
         let path = path.as_path();
-        let project = loaded.project;
+        let LoadedProject { project, warnings } = loaded;
         let (airfoil_count, run_count) = (project.airfoils.len(), project.runs.len());
-        let last = project.runs.last().cloned();
-        let first_airfoil = project.airfoils.first().map(|a| a.id.clone());
+        // The run of the highest number: the work as it was left.
+        let last = project.runs.last().map(|r| (**r).clone());
+        let first_airfoil = project.airfoils.first().map(|a| a.key);
         self.clear_airfoil();
         self.projects = crate::explorer::Projects::default();
-        self.projects.last_number = project.runs.iter().map(|r| r.number).max().unwrap_or(0);
         self.projects.file = Some(project);
         self.projects.path = Some(path.to_path_buf());
         self.projects.touch();
@@ -774,30 +824,30 @@ impl App {
         // in the plots, on its airfoil, and in the info box. A project
         // without runs shows its first airfoil.
         let first = self.first_row();
-        let shown = first.as_ref().map(|(_, run)| run.airfoil.clone()).or(first_airfoil);
-        if shown.is_some_and(|id| self.show_airfoil(&id)) {
-            let sections = self.airfoil.as_ref().map_or(1, |a| a.split.sections);
-            self.quiet = true;
-            self.settings.sections.value.set(sections);
-            self.accept_settings_quietly();
+        if let Some(key) = first.as_ref().map(|(_, run)| run.airfoil).or(first_airfoil) {
+            self.show_airfoil(key);
         }
-        // The sidebar has the settings of the last run: the work as it was left.
+        // The sidebar has the settings of the last run, as they were set.
         if let Some(last) = &last {
             self.apply_run_settings(last);
         }
-        if run_count > 0 {
+        let mut status = if run_count > 0 {
             let airfoils = if airfoil_count == 1 { String::new() } else { format!("{airfoil_count} airfoils and ") };
             let showing = first.as_ref().map_or(String::new(), |(_, run)| format!(", showing {}", run.optimization_config.optimizer.display_name()));
-            self.set_status(format!("Loaded project with {airfoils}{run_count} run{}{showing}", plural(run_count)));
+            format!("Loaded project with {airfoils}{run_count} run{}{showing}", plural(run_count))
         } else {
-            self.set_status(format!("Loaded project: {}", path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()));
-        }
-        for warning in loaded.warnings {
+            format!("Loaded project: {}", path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())
+        };
+        // What the import of an older file changed on the way, also on the
+        // console, where a status line too long for the window is whole.
+        for warning in &warnings {
             eprintln!("{warning}");
+            status += &format!(" | {warning}");
         }
+        self.set_status(status);
         self.explorer.forget_points();
         self.refresh_comparison();
-        if let Some((row, _)) = &first {
+        if let Some((row, _)) = first {
             self.select_run(row);
             // In view, wherever the table of the project before was
             // scrolled to.
@@ -811,10 +861,69 @@ impl App {
 
     /// File > Save project.
     pub fn on_save_project(&mut self) {
+        self.save_project_then(None);
+    }
+
+    /// Saves the project to its file (asks where, for a project without
+    /// one), then goes on with `then` once the file is written: at once,
+    /// after the dialog that writes it, or when the browser has written it.
+    /// Not saved (cancelled, or failed), nothing goes on.
+    ///
+    /// A project read from a file of format 1 or 2 is saved over it only
+    /// when the user says so: format 3 is what versions before 0.3 cannot
+    /// open. Saved once, it is of format 3, and is not asked about again.
+    pub fn save_project_then(&mut self, then: Option<Box<dyn FnOnce(&mut App)>>) {
         let Some(path) = self.projects.path.clone().filter(|_| self.projects.file.is_some()) else {
-            return self.on_save_project_as();
+            self.on_save_project_as();
+            return self.go_on_when_saved(then);
         };
+        let older = self.projects.file.as_ref().and_then(|f| f.read_version.as_deref()).is_some_and(|v| major_version(v) < 3);
+        if older {
+            return self.ask_to_convert(path, then);
+        }
         self.begin_saving(path, false);
+        self.go_on_when_saved(then);
+    }
+
+    /// Before a file of an older format is saved over: Convert saves the
+    /// project to it, Save as... asks for another file (the old one stays
+    /// as it is), Cancel saves nothing. Either save goes on with `then`.
+    fn ask_to_convert(&mut self, path: PathBuf, then: Option<Box<dyn FnOnce(&mut App)>>) {
+        let name = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
+        let then = Rc::new(RefCell::new(then));
+        let elsewhere = then.clone();
+        self.dialog = Some(Dialog::Confirm(crate::dialogs::Confirm {
+            title: "Save project".into(),
+            message: format!("{name} was saved by an older version. Saving converts it to format 3, which versions before 0.3 cannot open."),
+            accept: "Convert".into(),
+            other: Some("Save as...".into()),
+            otherwise: Some(Box::new(move |app: &mut App| {
+                app.on_save_project_as();
+                app.go_on_when_saved(elsewhere.borrow_mut().take());
+            })),
+            save_first: false,
+            default_accept: true,
+            cancelled: "Save cancelled.".into(),
+            then: Box::new(move |app: &mut App| {
+                app.begin_saving(path, false);
+                app.go_on_when_saved(then.borrow_mut().take());
+            }),
+        }));
+    }
+
+    /// Goes on with `then` once the save just begun has written the file:
+    /// after the dialog that writes it, when the browser has written it,
+    /// or now, where it is written. Not saved (Save as or the question
+    /// before converting cancelled, or the save failed), nothing goes on.
+    fn go_on_when_saved(&mut self, then: Option<Box<dyn FnOnce(&mut App)>>) {
+        let Some(then) = then else { return };
+        if let Some(Dialog::Saving(saving)) = &mut self.dialog {
+            saving.then = Some(then);
+        } else if let Some(later) = &mut self.saved_later {
+            later.then = Some(then);
+        } else if !self.projects.modified && self.dialog.is_none() {
+            then(self);
+        }
     }
 
     /// File > Save project as.
@@ -824,7 +933,7 @@ impl App {
         };
         // Named after its airfoil while it has one.
         let base = match &file.airfoils[..] {
-            [only] => only.data.file_base(),
+            [only] => only.outline.file_base(),
             _ => "",
         };
         let default = format!("{}.asfproj", file_stem(base, "project"));
@@ -857,6 +966,7 @@ impl App {
                     message: format!("{base} already exists. Replace it?"),
                     accept: "Replace".into(),
                     other: None,
+                    otherwise: None,
                     save_first: false,
                     default_accept: false,
                     cancelled: "Save cancelled.".into(),
@@ -873,30 +983,48 @@ impl App {
         self.begin_saving(path, true);
     }
 
-    /// Saves the project to `path`: at once when its text is made within a
+    /// Saves the project to `path`: at once when it is written within a
     /// second, else in a dialog that shows how far the writing is and can
     /// cancel it. The file is of the project as it is now. `becomes`: the
     /// path becomes the project's file.
     fn begin_saving(&mut self, path: PathBuf, becomes: bool) {
-        let Some(file) = self.projects.file.as_mut() else { return };
-        // Said before the text is made, not after.
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Err(e) = spline_fitter::project::check_writable(&path) {
-            return self.fail(format!("Save failed: {e}"));
+        if self.projects.file.is_none() {
+            return;
         }
-        let mut saving = Saving { writer: ProjectWriter::new(file), path, becomes, stamp: self.projects.stamp, then: None };
-        if saving.write(self.file_slice) && saving.progress() < AT_ONCE {
+        // The file is opened first: one that cannot be written says so
+        // before anything is written, and the browser asks where to save
+        // while the click that asked still lets it.
+        let sink = match open_sink(&path) {
+            Ok(sink) => sink,
+            Err(e) => return self.fail(format!("Save failed: {e}")),
+        };
+        let Some(file) = self.projects.file.as_mut() else { return };
+        let mut saving = Saving { writer: ProjectWriter::new(file, sink), path, becomes, stamp: self.projects.stamp, then: None };
+        // What is left of a save that will take under a second is written
+        // now, but no faster than the file takes it: one the browser has
+        // to catch up with goes on in the dialog.
+        if saving.write(self.file_slice) && (saving.progress() < AT_ONCE || saving.write(Duration::MAX)) {
             self.dialog = Some(Dialog::Saving(saving));
             return;
         }
         self.finish_saving(saving);
     }
 
-    /// Writes the file of the project whose text is made (what is left of
-    /// it is made now), then goes on with what waited for the save.
+    /// Writes what is left of the project being saved and puts the file in
+    /// place, then goes on with what waited for the save.
     pub fn finish_saving(&mut self, saving: Saving) {
+        if saving.given_up() {
+            return self.set_status("Save cancelled.");
+        }
         let Saving { writer, path, becomes, stamp, then } = saving;
-        match write_project(&writer.finish(), &path) {
+        // A project the reader would refuse is not saved: the error says
+        // where it is wrong ("Save failed: <place>: <problem>."). Nor is
+        // one the file did not take ("Save failed: <why>").
+        let sink = match writer.finish() {
+            Ok(sink) => sink,
+            Err(e) => return self.fail(e.0),
+        };
+        match end_saving(sink) {
             // The browser saves it and says so later (`project_saved`).
             Ok(false) => self.saved_later = Some(SavedLater { stamp, then }),
             Ok(true) => {
@@ -904,6 +1032,7 @@ impl App {
                     self.projects.path = Some(path.clone());
                     self.store.add_recent(&path);
                 }
+                self.saved_as_format_3();
                 // A project that changed while it was written (a fit
                 // ended) holds what the file does not.
                 if self.projects.stamp == stamp {
@@ -920,18 +1049,27 @@ impl App {
 
     /// The browser has written the project, to `path`, which is its file
     /// from now on. The project is saved only if it did not change since
-    /// the text that was written was made (a fit that ended meanwhile is
+    /// the bytes that were written were made (a fit that ended meanwhile is
     /// not in the file), and what waited for the save goes on only then.
     #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     pub fn project_saved(&mut self, path: PathBuf) {
         self.projects.path = Some(path.clone());
         self.store.add_recent(&path);
+        self.saved_as_format_3();
         let later = self.saved_later.take();
         if later.as_ref().is_none_or(|l| l.stamp == self.projects.stamp) {
             self.projects.modified = false;
         }
         if let Some(then) = later.and_then(|l| l.then).filter(|_| !self.projects.modified) {
             then(self);
+        }
+    }
+
+    /// The project's file is of format 3 now, whatever it was read from:
+    /// a later Save does not ask before converting it.
+    fn saved_as_format_3(&mut self) {
+        if let Some(file) = self.projects.file.as_mut() {
+            file.read_version = Some(v3::FORMAT_VERSION.to_string());
         }
     }
 
@@ -946,6 +1084,7 @@ impl App {
             message: format!("Delete {k} run{} from the project? Edit > Restore deleted runs brings them back.", plural(k)),
             accept: "Delete".into(),
             other: None,
+            otherwise: None,
             save_first: false,
             default_accept: true,
             cancelled: String::new(),
@@ -954,24 +1093,22 @@ impl App {
     }
 }
 
-/// Writes the text of a project to `path`; false when the browser
-/// finishes it later. The browser writes over a file it was given (Chrome,
-/// Edge), asks where to save a new one there, and elsewhere downloads it
-/// under its name.
-fn write_project(text: &str, path: &Path) -> Result<bool> {
+/// Opens the file a project is saved to. The desktop writes a temporary
+/// file beside `path`, refusing a read-only `path`. The browser writes over
+/// a file it was given (Chrome, Edge), asks where to save a new one there,
+/// and elsewhere gathers a download under the name of `path`.
+fn open_sink(path: &Path) -> Result<ProjectSink> {
     #[cfg(not(target_arch = "wasm32"))]
-    return spline_fitter::project::write_project_text(text, path).map(|()| true);
+    return spline_fitter::project::FileSink::create(path);
     #[cfg(target_arch = "wasm32")]
-    {
-        let path = path.to_string_lossy();
-        if crate::web::fsa_id(&path).is_some() {
-            crate::web::save_in_place(&path, text, true);
-            return Ok(false);
-        }
-        let name = crate::web::name_of(&path);
-        match crate::web::save_as(&name, "Spline project", &["asfproj"], text, true).map_err(spline_fitter::Error::new)? {
-            crate::web::Saving::Downloaded => Ok(true),
-            crate::web::Saving::Asked => Ok(false),
-        }
-    }
+    crate::web::SaveSink::begin(&path.to_string_lossy(), "Spline project", &["asfproj"]).map_err(spline_fitter::Error::new)
+}
+
+/// Puts the written file in place; false when the browser finishes it
+/// later (and says so).
+fn end_saving(sink: ProjectSink) -> Result<bool> {
+    #[cfg(not(target_arch = "wasm32"))]
+    return sink.commit().map(|()| true);
+    #[cfg(target_arch = "wasm32")]
+    Ok(sink.end())
 }

@@ -96,6 +96,10 @@ if has appimage; then
   APPDIR="$WORK/AirfoilSplineFitter.AppDir"
   cp -R "$STAGE" "$APPDIR"
   rm -rf "$APPDIR/usr/share/doc"
+  # The licences travel inside the AppImage: the app's and that of the B612 typeface it carries.
+  mkdir -p "$APPDIR/usr/share/licenses/spline-fitter"
+  copy_docs "$APPDIR/usr/share/licenses/spline-fitter"
+  test -s "$APPDIR/usr/share/licenses/spline-fitter/OFL-B612.txt"
   # AppRun installs the .desktop entry and icon into $XDG_DATA_HOME before launching, so Wayland
   # compositors can resolve the window's app_id to the icon.
   install -Dm755 "$HERE/AppRun" "$APPDIR/AppRun"
