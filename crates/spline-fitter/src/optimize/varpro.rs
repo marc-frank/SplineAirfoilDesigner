@@ -32,23 +32,51 @@ struct Relay<'a> {
     monitor: &'a mut dyn Monitor,
     degree: usize,
     evaluations: usize,
+    /// Of the chain being fitted, where it has points that are not the
+    /// airfoil's: its data, and which of them are the airfoil's.
+    added: Option<(Vec<Vec2>, Vec<bool>)>,
 }
 
 impl Observer for Relay<'_> {
     fn step(&mut self, progress: &Progress) -> bool {
         self.evaluations += 1;
+        // The RMS error as the run reports it, of the airfoil's own points.
+        let error = match &self.added {
+            None => progress.rms,
+            Some((data, own)) => {
+                let curves: Vec<bspline_varpro::BSpline> = progress
+                    .control_points
+                    .iter()
+                    .zip(progress.knots)
+                    .map(|(c, k)| bspline_varpro::BSpline { degree: self.degree, knots: k.clone(), control_points: c.clone() })
+                    .collect();
+                let squared: Vec<f64> = data.iter().zip(progress.parameters).map(|(d, &u)| (evaluate_chain(&curves, u, 0) - d).norm_squared()).collect();
+                own_rms(own, &squared)
+            }
+        };
         self.monitor.update(&Update {
             kind: UpdateKind::Evaluation,
             control_points: progress.control_points,
             knots: progress.knots,
             degree: self.degree,
-            error: progress.rms,
+            error,
             evaluations: self.evaluations,
         })
     }
 }
 
+/// The RMS of the squared distances of the airfoil's own points.
+fn own_rms(own: &[bool], squared: &[f64]) -> f64 {
+    let mine: Vec<f64> = squared.iter().zip(own).filter(|(_, own)| **own).map(|(v, _)| *v).collect();
+    (mine.iter().sum::<f64>() / mine.len() as f64).sqrt()
+}
+
 impl Relay<'_> {
+    /// Watches fits of `chain`.
+    fn of(&mut self, chain: &Chain) {
+        self.added = chain.added();
+    }
+
     /// Reports a finished fit of a search; true asks the search to stop.
     fn refit(&mut self, result: &FitResult, max_deviation: f64) -> bool {
         self.monitor.update(&Update {
@@ -106,7 +134,8 @@ fn fit_options(chain: &Chain, options: &OptimizationConfig) -> FitOptions {
 }
 
 pub fn fit(config: &SplineConfig, options: &OptimizationConfig, chain: &Chain, monitor: &mut dyn Monitor) -> Result<RawResult> {
-    let mut relay = Relay { monitor, degree: config.degree, evaluations: 0 };
+    let mut relay = Relay { monitor, degree: config.degree, evaluations: 0, added: None };
+    relay.of(chain);
     let Some(tolerance) = options.tolerance else {
         let fit_options = fit_options(chain, options);
         let counts = chain.counts(config.num_control_points);
@@ -134,6 +163,7 @@ struct Fitted {
 /// the search's start.
 fn one_fit(chain: &Chain, degree: usize, count: usize, options: &OptimizationConfig, relay: &mut Relay, began: Instant) -> Result<Fitted> {
     relay.degree = degree;
+    relay.of(chain);
     let before = relay.evaluations;
     let data = chain.own(&chain_data(&chain.sections));
     let result = bspline_varpro::fit(&chain.sections, &chain.counts(count), degree, &fit_options(chain, options), relay)?;
@@ -200,7 +230,7 @@ pub fn bezier_search(config: &SplineConfig, options: &OptimizationConfig, airfoi
         bail!("The sections have too few points for Bezier curves that meet their end conditions.");
     };
     let limit = (low..=most).take_while(|&count| at(count).is_some()).last().unwrap_or(low);
-    let mut relay = Relay { monitor, degree: config.degree, evaluations: 0 };
+    let mut relay = Relay { monitor, degree: config.degree, evaluations: 0, added: None };
     let began = Instant::now();
     search_counts(low, limit, config.num_control_points, tolerance, &mut relay, began, |count, relay| {
         let chain = at(count).expect("a count between the fewest and the most");

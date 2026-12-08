@@ -439,7 +439,7 @@ impl Model for FreeKnots<'_> {
         if self.best.as_ref().is_none_or(|(c, _)| cost < *c) {
             self.best = Some((cost, x.clone()));
         }
-        if self.observer.step(&Progress { control_points: &control_points, rms, knots: &knots }) {
+        if self.observer.step(&Progress { control_points: &control_points, rms, knots: &knots, parameters: &u }) {
             return Err(Stopped);
         }
         Ok(r)

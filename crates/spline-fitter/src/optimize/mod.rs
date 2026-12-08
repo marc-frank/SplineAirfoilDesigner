@@ -231,6 +231,13 @@ impl Chain {
         let mine = self.own(&squared());
         (mine.iter().sum::<f64>() / mine.len() as f64).sqrt()
     }
+
+    /// Where the chain has points that are not the airfoil's (added to a
+    /// short section, or an inserted junction's): its data, a junction
+    /// point once, and which of them are the airfoil's.
+    pub fn added(&self) -> Option<(Vec<Vec2>, Vec<bool>)> {
+        (!self.own.iter().all(|own| *own)).then(|| (bspline_varpro::chain::chain_data(&self.sections), self.own.clone()))
+    }
 }
 
 /// Fits the airfoil's sections with the configured method.
@@ -758,6 +765,35 @@ pub(crate) mod tests {
         assert_eq!(junctions, [Place::Point(79)]);
         let lopsided = fit(&AirfoilData { sections, junctions, seams, ..airfoil.clone() }, &options);
         assert!(off_mirror(&lopsided, config.degree).0 > 1e-2);
+    }
+
+    /// The live updates of a fit report its error as the run does, of the
+    /// airfoil's own points, so the convergence chart ends on the run's
+    /// RMS: with a fitted junction inserted between two points (whose
+    /// point the fit is drawn to but does not reach) and with a short
+    /// section's added points, in a fit and in a search. They reported the
+    /// library's RMS over all the points of the chain.
+    #[test]
+    fn live_updates_report_the_runs_error() {
+        struct Errors(Vec<f64>);
+        impl Monitor for Errors {
+            fn update(&mut self, u: &Update) -> bool {
+                if u.kind == UpdateKind::Evaluation {
+                    self.0.push(u.error);
+                }
+                false
+            }
+        }
+        let tied = AirfoilData::new(crate::geometry::tests::naca0012_without_nose(), 2, "", "", 6).unwrap();
+        let fitted = OptimizationConfig { optimize_le_position: true, ..Default::default() };
+        let config = SplineConfig { num_control_points: 10, ..Default::default() };
+        let short = cut(crate::geometry::tests::cut_nose(), &config);
+        let search = OptimizationConfig { tolerance: Some(1e-5), ..Default::default() };
+        for (airfoil, options) in [(&tied, &fitted), (&short, &OptimizationConfig::default()), (&short, &search)] {
+            let mut errors = Errors(vec![]);
+            let r = run_optimization(&config, options, airfoil, &mut errors).unwrap();
+            assert!(errors.0.contains(&r.rms_error), "{} not among {:?}", r.rms_error, &errors.0[errors.0.len().saturating_sub(5)..]);
+        }
     }
 
     #[test]

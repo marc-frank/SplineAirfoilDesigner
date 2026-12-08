@@ -74,6 +74,8 @@ pub struct Progress<'a> {
     pub rms: f64,
     /// Knot vector of every section (they change while knots move).
     pub knots: &'a [Vec<f64>],
+    /// Chain parameter of every data point, as [`FitResult::parameters`].
+    pub parameters: &'a [f64],
 }
 
 /// Watches a fit; returning `true` from a method stops it, and the result

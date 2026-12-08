@@ -278,7 +278,7 @@ impl Model for Reduced<'_> {
             self.best = Some((cost, x.clone()));
         }
         let control_points = self.problem.split_control_points(&p);
-        let progress = Progress { control_points: &control_points, rms, knots: &self.problem.knots };
+        let progress = Progress { control_points: &control_points, rms, knots: &self.problem.knots, parameters: &u };
         if self.observer.step(&progress) {
             return Err(Stopped);
         }
