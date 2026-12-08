@@ -487,6 +487,29 @@ pub mod size {
     pub const HOVER_POINT: f32 = 6.0;
     /// A legend swatch.
     pub const SWATCH: [f32; 2] = [16.0, 12.0];
+    /// The trace (section 6): each channel's height in a sheet at least so
+    /// tall, tallest first; below the last, one channel of the last height
+    /// in a sheet at least `TRACE_ONE_CHANNEL` tall, and none below that.
+    pub const TRACE_CHANNELS: [(f32, f32); 3] = [(450.0, 64.0), (370.0, 52.0), (330.0, 48.0)];
+    pub const TRACE_ONE_CHANNEL: f32 = 280.0;
+    /// A channel's title line, over its plot area; the station axis row.
+    pub const TRACE_TITLE: f32 = 16.0;
+    pub const TRACE_AXIS: f32 = BAR_HEIGHT;
+    /// A stem's dot within the tolerance and beyond it.
+    pub const STEM_DOT: f32 = 2.5;
+    pub const MISS_DOT: f32 = 4.0;
+    /// Stems closer than this become a band per pixel column.
+    pub const STEM_CROWD: f32 = 3.0;
+    /// The rounding band's 45° hatch spacing.
+    pub const HATCH: f32 = 4.0;
+    /// The least room between two labels of the station axis or the
+    /// curvature scale.
+    pub const TRACE_LABEL_GAP: f32 = 14.0;
+    /// A data point's own curvature.
+    pub const DATA_CURVATURE_DOT: f32 = 2.5;
+    /// How far the wash beyond a limit reaches either side of a miss, at
+    /// most.
+    pub const WASH_REACH: f32 = 6.0;
     /// The empty window's buttons.
     pub const INVITATION_WIDTH: f32 = 400.0;
 }

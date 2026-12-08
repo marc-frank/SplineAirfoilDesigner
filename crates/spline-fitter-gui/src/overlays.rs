@@ -208,14 +208,40 @@ fn arc_length(curve: &BSpline) -> f64 {
     points.windows(2).map(|w| (w[1] - w[0]).norm()).sum()
 }
 
+/// What a value of the comb's `quantity` on curves of chord `chord` is
+/// multiplied by to be the value on the airfoil scaled to a unit chord.
+pub fn unit_chord_factor(chord: f64, quantity: usize) -> f64 {
+    chord.powi(quantity as i32 + 1)
+}
+
+/// The chord of a chain of curves (its x extent) and the reference of the
+/// comb's `quantity` along it: the median size of the quantity, on the
+/// airfoil scaled to a unit chord, over points spread evenly along the
+/// whole outline, so a short section counts for as little as it is long.
+/// The comb's compressed law and the trace's curvature channel share it.
+pub fn comb_reference(curves: &[BSpline], quantity: usize) -> (f64, f64) {
+    let chord = chord_of_curves(curves);
+    let unit = unit_chord_factor(chord, quantity);
+    let lengths: Vec<f64> = curves.iter().map(arc_length).collect();
+    let total: f64 = lengths.iter().sum();
+    let mut sizes: Vec<f64> = Vec::new();
+    for (curve, length) in curves.iter().zip(&lengths) {
+        let n = if total > 0.0 { ((REFERENCE_SAMPLES as f64 * length / total).round() as usize).max(5) } else { 5 };
+        let t = arc_parameters(curve, n);
+        sizes.extend(comb_values(curve, &t, quantity).into_iter().map(|v| (v * unit).abs()).filter(|v| v.is_finite()));
+    }
+    sizes.sort_by(f64::total_cmp);
+    (chord, sizes.get(sizes.len() / 2).copied().unwrap_or(0.0))
+}
+
 /// The curvature comb's teeth: per section, `density` teeth along the
 /// right normal, spaced as [`comb_parameters`] spaces them, with the
 /// quantity of the airfoil scaled to a unit chord (the comb looks the same
 /// at any size of the data).
 pub fn comb_teeth(curves: &[BSpline], quantity: usize, density: usize) -> CombTeeth {
     let density = density.max(5);
-    let chord = chord_of_curves(curves);
-    let unit = chord.powi(quantity as i32 + 1);
+    let (chord, reference) = comb_reference(curves, quantity);
+    let unit = unit_chord_factor(chord, quantity);
     let sections = curves
         .iter()
         .map(|curve| {
@@ -232,19 +258,143 @@ pub fn comb_teeth(curves: &[BSpline], quantity: usize, density: usize) -> CombTe
                 .collect()
         })
         .collect();
-    // The reference: the median over points even in arc length along the
-    // whole outline, so a short section counts for as little as it is long.
-    let lengths: Vec<f64> = curves.iter().map(arc_length).collect();
-    let total: f64 = lengths.iter().sum();
-    let mut sizes: Vec<f64> = Vec::new();
-    for (curve, length) in curves.iter().zip(&lengths) {
-        let n = if total > 0.0 { ((REFERENCE_SAMPLES as f64 * length / total).round() as usize).max(5) } else { 5 };
-        let t = arc_parameters(curve, n);
-        sizes.extend(comb_values(curve, &t, quantity).into_iter().map(|v| (v * unit).abs()).filter(|v| v.is_finite()));
-    }
-    sizes.sort_by(f64::total_cmp);
-    let reference = sizes.get(sizes.len() / 2).copied().unwrap_or(0.0);
     CombTeeth { sections, chord, reference }
+}
+
+/// Points of each section's grid of the station measure.
+const STATION_SAMPLES: usize = 2000;
+
+/// The trace's station axis along a chain of curves: the comb's own
+/// blended measure, half arc length and half turning angle
+/// (`COMB_TURNING_SHARE`), over the whole outline, 0 where the first
+/// section starts and 1 where the last ends. The nose, which turns through
+/// nearly 180° in a few per cent of the arc, gets about a third of it.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Stations {
+    /// Per section, its grid of parameters and the station at each
+    /// (nondecreasing along the chain).
+    pub sections: Vec<(Vec<f64>, Vec<f64>)>,
+}
+
+/// The blend of arc length and turning, each cumulative and as a share of
+/// its whole.
+fn blend(arc: f64, arc_total: f64, turn: f64, turn_total: f64) -> f64 {
+    let arc = if arc_total > 0.0 { arc / arc_total } else { 0.0 };
+    if turn_total > 0.0 {
+        (1.0 - COMB_TURNING_SHARE) * arc + COMB_TURNING_SHARE * turn / turn_total
+    } else {
+        arc
+    }
+}
+
+impl Stations {
+    /// The stations of a chain of curves.
+    pub fn of_curves(curves: &[BSpline]) -> Self {
+        let t = linspace(0.0, 1.0, STATION_SAMPLES);
+        let mut arcs = Vec::with_capacity(curves.len());
+        let mut turns = Vec::with_capacity(curves.len());
+        for curve in curves {
+            let mut speed = Vec::with_capacity(t.len());
+            let mut turning = Vec::with_capacity(t.len());
+            for &u in &t {
+                let d = curve.derivatives(u, 2);
+                let v = d[1].norm();
+                let cubed = v * v * v;
+                let kappa = if cubed <= 1e-12 { 0.0 } else { spline_fitter::bspline_varpro::curve::cross(d[1], d[2]) / cubed };
+                speed.push(if v.is_finite() { v } else { 0.0 });
+                turning.push(if kappa.is_finite() { kappa.abs() * v } else { 0.0 });
+            }
+            arcs.push(cumulative_trapezoid(&speed, &t));
+            turns.push(cumulative_trapezoid(&turning, &t));
+        }
+        let arc_total: f64 = arcs.iter().map(|a| a[a.len() - 1]).sum();
+        let turn_total: f64 = turns.iter().map(|a| a[a.len() - 1]).sum();
+        let (mut arc_before, mut turn_before) = (0.0, 0.0);
+        let mut sections = Vec::with_capacity(curves.len());
+        for (k, (arc, turn)) in arcs.iter().zip(&turns).enumerate() {
+            let stations = if arc_total > 0.0 {
+                arc.iter().zip(turn).map(|(a, b)| blend(arc_before + a, arc_total, turn_before + b, turn_total)).collect()
+            } else {
+                // A chain that does not move: its sections side by side.
+                t.iter().map(|u| (k as f64 + u) / curves.len() as f64).collect()
+            };
+            arc_before += arc[arc.len() - 1];
+            turn_before += turn[turn.len() - 1];
+            sections.push((t.clone(), stations));
+        }
+        Stations { sections }
+    }
+
+    /// The station of parameter `u` of section `section`.
+    pub fn station(&self, section: usize, u: f64) -> f64 {
+        let Some((t, s)) = self.sections.get(section) else { return 0.0 };
+        interp(u, t, s)
+    }
+
+    /// The section and parameter at `station`: the first section whose
+    /// stretch holds it.
+    pub fn parameter(&self, station: f64) -> Option<(usize, f64)> {
+        let last = self.sections.len().checked_sub(1)?;
+        let k = self.sections.iter().position(|(_, s)| station <= s[s.len() - 1]).unwrap_or(last);
+        Some((k, self.parameter_in(k, station)))
+    }
+
+    /// The parameter of section `section` at `station` (its end's beyond
+    /// its stretch).
+    pub fn parameter_in(&self, section: usize, station: f64) -> f64 {
+        let Some((t, s)) = self.sections.get(section) else { return 0.0 };
+        interp(station, s, t)
+    }
+
+    /// Where each junction is: the station where a section ends and the
+    /// next begins.
+    pub fn junctions(&self) -> Vec<f64> {
+        let n = self.sections.len().saturating_sub(1);
+        self.sections[..n].iter().map(|(_, s)| s[s.len() - 1]).collect()
+    }
+}
+
+/// The stations of the points of a polyline (the data before there is a
+/// curve) by the same blend: the arc along it, and the turning at each
+/// point as it is passed.
+pub fn polyline_stations(points: &[Vec2]) -> Vec<f64> {
+    let n = points.len();
+    if n < 2 {
+        return vec![0.0; n];
+    }
+    let mut arc = vec![0.0; n];
+    let mut turn = vec![0.0; n];
+    for i in 1..n {
+        arc[i] = arc[i - 1] + (points[i] - points[i - 1]).norm();
+        turn[i] = turn[i - 1];
+        if i + 1 < n {
+            let (a, b) = (points[i] - points[i - 1], points[i + 1] - points[i]);
+            let angle = spline_fitter::bspline_varpro::curve::cross(a, b).atan2(a.dot(&b)).abs();
+            if angle.is_finite() {
+                turn[i] += angle;
+            }
+        }
+    }
+    let (arc_total, turn_total) = (arc[n - 1], turn[n - 1]);
+    if arc_total <= 0.0 {
+        return linspace(0.0, 1.0, n);
+    }
+    arc.iter().zip(&turn).map(|(a, t)| blend(*a, arc_total, *t, turn_total)).collect()
+}
+
+/// The data's own curvature: for each point with a neighbour on either
+/// side, the Menger curvature of the three (the circle through them),
+/// signed as the curve's (positive turning counterclockwise). The first
+/// and last point have none.
+pub fn data_curvature(points: &[Vec2]) -> Vec<(usize, f64)> {
+    (1..points.len().saturating_sub(1))
+        .filter_map(|i| {
+            let (a, b, c) = (points[i - 1], points[i], points[i + 1]);
+            let lengths = (b - a).norm() * (c - b).norm() * (c - a).norm();
+            let k = 2.0 * spline_fitter::bspline_varpro::curve::cross(b - a, c - b) / lengths;
+            (lengths > 0.0 && k.is_finite()).then_some((i, k))
+        })
+        .collect()
 }
 
 /// Parameters of `n` points evenly spaced along the arc of a curve.
@@ -436,7 +586,7 @@ mod tests {
             .collect();
         let coords = foot.iter().zip(&normal).map(|(f, n)| f + n * offset).collect();
         let n = u.len();
-        (coords, FootPoints { distance: vec![offset; n], foot, normal, section: vec![0; n] })
+        (coords, FootPoints { distance: vec![offset; n], foot, normal, section: vec![0; n], curve: vec![0; n], parameter: u })
     }
 
     fn longest_whisker(d: &Deviation) -> f64 {

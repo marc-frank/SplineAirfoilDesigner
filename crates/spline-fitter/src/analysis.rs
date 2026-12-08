@@ -204,9 +204,7 @@ impl Report {
         self.degree = fit.degree;
         self.tolerance = tolerance;
         self.tolerance_metric = tolerance_metric;
-        // A project file may give any decimals; of the least, the floor is
-        // as infinite as 10 to the power of its negation, which overflows.
-        self.precision_floor = precision.map(|p| 0.5 * 2f64.sqrt() * p.checked_neg().map_or(f64::INFINITY, |e| 10f64.powi(e)));
+        self.precision_floor = precision.map(rounding_of_decimals);
     }
 
     /// Measures what a report of an older file lacks, as the window does
@@ -376,6 +374,15 @@ impl ReportRow {
     }
 }
 
+/// The largest error the rounding of points to `precision` decimals alone
+/// causes (a report's precision floor, "Rounding of the data"): half the
+/// last decimal in x and in y. A project file may give any decimals; of
+/// the least, the floor is as infinite as 10 to the power of its negation,
+/// which overflows.
+pub fn rounding_of_decimals(precision: i32) -> f64 {
+    0.5 * 2f64.sqrt() * precision.checked_neg().map_or(f64::INFINITY, |e| 10f64.powi(e))
+}
+
 /// Signed orthogonal distances of points to the nearest section of a fit.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FootPoints {
@@ -386,6 +393,9 @@ pub struct FootPoints {
     pub normal: Vec<Vec2>,
     /// The nearest section of every point (nondecreasing along the chain).
     pub section: Vec<usize>,
+    /// The curve each foot lies on and its parameter there.
+    pub curve: Vec<usize>,
+    pub parameter: Vec<f64>,
 }
 
 /// Foot points of `points` on the curves, each searched on the whole of
@@ -397,7 +407,7 @@ pub fn foot_points(points: &[Vec2], curves: &[BSpline]) -> FootPoints {
     let per_curve: Vec<Vec<(f64, f64)>> = curves.iter().map(|c| project(points, c)).collect();
     let parameters: Vec<Vec<f64>> = (0..n).map(|i| per_curve.iter().map(|feet| feet[i].0).collect()).collect();
     let tie = 1e-9 * largest_extent(points).max(1e-300);
-    let mut result = FootPoints { distance: vec![], foot: vec![], normal: vec![], section: vec![] };
+    let mut result = FootPoints { distance: vec![], foot: vec![], normal: vec![], section: vec![], curve: vec![], parameter: vec![] };
     let mut running = 0;
     for (i, point) in points.iter().enumerate() {
         let candidates: Vec<(Vec2, f64)> = curves
@@ -419,6 +429,8 @@ pub fn foot_points(points: &[Vec2], curves: &[BSpline]) -> FootPoints {
         result.foot.push(foot);
         result.normal.push(normal);
         result.section.push(running);
+        result.curve.push(best);
+        result.parameter.push(parameters[i][best]);
     }
     result
 }
@@ -461,6 +473,27 @@ mod tests {
 
     fn close(a: f64, b: f64, rel: f64) -> bool {
         (a - b).abs() <= rel * b.abs()
+    }
+
+    /// Each foot point says the curve it lies on and its parameter there,
+    /// and the rounding of the data is half the last decimal in x and y.
+    #[test]
+    fn a_foot_knows_its_curve_and_parameter() {
+        let airfoil = crate::optimize::tests::naca2412();
+        let fit = to_fit(run_optimization(&SplineConfig::default(), &OptimizationConfig::default(), &airfoil, &mut Unmonitored).unwrap(), 5);
+        let curves = fit.curves();
+        let feet = foot_points(&airfoil.coordinates, &curves);
+        assert_eq!((feet.curve.len(), feet.parameter.len()), (airfoil.coordinates.len(), airfoil.coordinates.len()));
+        for i in 0..airfoil.coordinates.len() {
+            assert!((curves[feet.curve[i]].point(feet.parameter[i]) - feet.foot[i]).norm() < 1e-12, "point {i}");
+        }
+        // A closed trailing edge lies on the first and the last curve alike,
+        // so the ends may go to either; between them the curves follow on.
+        let inner = &feet.curve[1..feet.curve.len() - 1];
+        assert!(inner.windows(2).all(|w| w[0] <= w[1]), "{inner:?}");
+        assert_eq!((inner.first(), inner.last()), (Some(&0), Some(&(curves.len() - 1))));
+        assert!((rounding_of_decimals(6) - 0.5 * 2f64.sqrt() * 1e-6).abs() < 1e-20);
+        assert_eq!(rounding_of_decimals(i32::MIN), f64::INFINITY);
     }
 
     #[test]
