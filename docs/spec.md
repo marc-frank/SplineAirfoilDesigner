@@ -907,8 +907,8 @@ Two process-global integers. `reset_iteration_tracking()` sets both to 0 (no `re
 
 | Key | Value |
 |---|---|
-| `max_deviation` | `max dev` |
-| `worst_point` `[Rust]` | the first `i` with `dev_i = max_deviation`, as the index of that point in the outline the sections were cut from (4.2), so that its x and its side (`side_of`, 4.1) follow: an index into `D`, counting a junction point `D` has twice (one that is no number is not found shared) as the one point it is; `None` when no `dev` is a number |
+| `max_deviation` | `max dev` [Rust: a point no curve comes near, every `dist` of it no number (a diverged fit), is infinitely far here, in `rms_deviation` and in `section_max_deviation` (in every section's where the sections are not the curve's), as `chain_deviations` (`distance_to_curves`, 12.1) measures it for the tolerance search: the fit misses every tolerance] |
+| `worst_point` `[Rust]` | the first `i` of the largest `dev_i` that is a number (`max_deviation` when all are), as the index of that point in the outline the sections were cut from (4.2), so that its x and its side (`side_of`, 4.1) follow: an index into `D`, counting a junction point `D` has twice (one that is no number is not found shared) as the one point it is; `None` when no `dev` is a number |
 | `rms_deviation` | `sqrt(mean dev²)` |
 | `section_max_deviation` | per `s`: max `dev` over points with `nearest == s` (0 if none) [Rust: `dev_i` is the distance to the nearest section; a section's maximum is over its own points, a shared junction point in both. By `nearest` the junction point counted in whichever section's end rounding put nearer, the first on a tie: listed from the other end, the other.] |
 | `control_points` | `result.num_control_points` |

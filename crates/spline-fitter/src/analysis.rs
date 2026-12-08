@@ -95,17 +95,23 @@ pub fn fit_report_for(
     let curves = fit.curves();
     let data = chain_data(sections);
     let (distances, deviation) = deviations(&data, &curves);
+    // A point no curve comes near (a diverged fit) is infinitely far, as
+    // the library measures it for the tolerance search
+    // ([`bspline_varpro::chain::chain_deviations`]): the fit misses every
+    // tolerance. It has no worst point all the same, as no distance is a
+    // number to place one at.
+    let distance: Vec<f64> = deviation.iter().map(|&d| if d.is_nan() { f64::INFINITY } else { d }).collect();
     let section_max_deviation = section_points(sections, curves.len(), &distances, &deviation)
         .iter()
-        .map(|points| points.iter().map(|&i| deviation[i]).fold(0.0, f64::max))
+        .map(|points| points.iter().map(|&i| distance[i]).fold(0.0, f64::max))
         .collect();
     let degree = fit.degree;
     let fairness = fairness_report(&curves, degree);
-    let max_deviation = deviation.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let max_deviation = distance.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     let mut report = Report {
         max_deviation,
         worst_point: first_largest(&deviation).map(|i| outline_indices(sections)[i]),
-        rms_deviation: (deviation.iter().map(|d| d * d).sum::<f64>() / deviation.len() as f64).sqrt(),
+        rms_deviation: (distance.iter().map(|d| d * d).sum::<f64>() / distance.len() as f64).sqrt(),
         section_max_deviation,
         control_points: 0,
         section_control_points: vec![],
@@ -126,7 +132,8 @@ pub fn fit_report_for(
 /// every point on its section, so these are the sections' points, a point
 /// the sections share (their junction) in both: neither holds it more than
 /// the other. Sections that are not the curve's (a run shown on another
-/// cut) leave each point to every curve nearest it.
+/// cut) leave each point to every curve nearest it, and a point no curve
+/// comes near (its deviation no number) to every curve.
 fn section_points(sections: &[Vec<Vec2>], count: usize, distances: &[Vec<f64>], deviation: &[f64]) -> Vec<Vec<usize>> {
     if sections.len() == count {
         let shared = shared_junctions(sections);
@@ -141,7 +148,7 @@ fn section_points(sections: &[Vec<Vec2>], count: usize, distances: &[Vec<f64>], 
             })
             .collect();
     }
-    (0..count).map(|s| (0..deviation.len()).filter(|&i| distances[s][i] == deviation[i]).collect()).collect()
+    (0..count).map(|s| (0..deviation.len()).filter(|&i| deviation[i].is_nan() || distances[s][i] == deviation[i]).collect()).collect()
 }
 
 /// The curvature measures of a fitted chain of `degree`, `None` below
@@ -269,6 +276,16 @@ impl Report {
         if self.worst_point.is_none() {
             self.worst_point = worst_point(outline, curves);
         }
+    }
+
+    /// Whether the two hold the same measures, a measure that is no number
+    /// the same as another that is none: a diverged fit's report, its
+    /// curvature measures no numbers, is the same as itself, where `==`
+    /// says it is not.
+    pub fn same(&self, other: &Report) -> bool {
+        // Debug prints every float so that it reads back exactly, and every
+        // NaN alike; it is taken only where `==` fails.
+        self == other || format!("{self:?}") == format!("{other:?}")
     }
 
     /// The value its tolerance limits.
@@ -643,15 +660,32 @@ mod tests {
     }
 
     /// A diverged fit, its control points no numbers, has no worst point and
-    /// no inflections.
+    /// no inflections. Its deviation is infinite, as the tolerance search
+    /// measures it, so it misses every tolerance, on its own cut and on
+    /// another; and its report is the same as itself, though its curvature
+    /// measures are no numbers.
     #[test]
     fn a_diverged_fit_has_no_worst_point_and_no_inflections() {
         let (airfoil, mut fit) = naca0012_fit();
         for c in fit.section_control_points.iter_mut().flatten() {
             *c = Vec2::repeat(f64::NAN);
         }
-        let r = fit_report(&airfoil.sections, &fit, Some(6), None);
-        assert_eq!((r.worst_point, r.fairness.unwrap().inflections), (None, Some(0)));
+        let r = fit_report(&airfoil.sections, &fit, Some(6), Some(1e-3));
+        assert_eq!((r.worst_point, r.fairness.as_ref().unwrap().inflections), (None, Some(0)));
+        let searched = bspline_varpro::chain::chain_deviations(&chain_data(&airfoil.sections), &fit.curves());
+        assert!(searched.iter().all(|&d| d == f64::INFINITY));
+        assert_eq!((r.max_deviation, r.rms_deviation), (f64::INFINITY, f64::INFINITY));
+        assert_eq!(r.section_max_deviation, [f64::INFINITY; 2]);
+        assert_eq!(r.within_tolerance(), Some(false));
+        let rms = fit_report_for(&airfoil.sections, &fit, Some(6), Some(1e-3), ToleranceMetric::RmsDeviation);
+        assert_eq!(rms.within_tolerance(), Some(false));
+        let points = airfoil.coordinates.clone();
+        let other_cut = vec![points[..=10].to_vec(), points[10..30].to_vec(), points[29..].to_vec()];
+        let other = fit_report(&other_cut, &fit, Some(6), Some(1e-3));
+        assert_eq!((other.max_deviation, other.worst_point), (f64::INFINITY, None));
+        assert_eq!(other.section_max_deviation, [f64::INFINITY; 2]);
+        assert!(r != r.clone() && r.same(&r.clone()), "the report holds a NaN, and is the same as itself all the same");
+        assert!(!r.same(&fit_report(&airfoil.sections, &naca0012_fit().1, Some(6), Some(1e-3))));
     }
 
     /// The worst point is the outline's point also where a junction point is

@@ -308,7 +308,7 @@ impl App {
         // curvature measures and shape may be of an older way of measuring
         // and which an older project's lacks the worst point in: measured
         // again below, so the verdict and the groups read the same report.
-        if fit.report.as_ref().is_some_and(|r| self.report_panel.as_ref().is_some_and(|panel| panel.key == key && panel.report == *r)) {
+        if fit.report.as_ref().is_some_and(|r| self.report_panel.as_ref().is_some_and(|panel| panel.key == key && panel.report.same(r))) {
             return true;
         }
         let curves = fit.curves();
