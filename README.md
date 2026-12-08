@@ -177,7 +177,7 @@ fit.export("naca2412.step", scale=100.0, units="mm", merge=True)
 |---|---|
 | `read_airfoil(path)` | `(name, points, decimals)` of a Selig or Lednicer file |
 | `naca4(code, n_per_side=81)` | Points of a NACA 4-digit section |
-| `split_sections(points, count=2)` | Sections sharing their junction points, as the app cuts an airfoil |
+| `split_sections(points, count=2)` | Sections sharing their junction points, as the app cuts an airfoil (where two points tie for a junction, both sections end on a point between them) |
 | `corners(points)` | `(index, turn, clear)` of every corner of any ordered points |
 | `split_at_corners(points)` | Any ordered points cut at their clear corners, for a `"G0"` fit |
 | `smoothest_through(points, count)` | At least `count` points on the smoothest curve through a few |
@@ -878,6 +878,36 @@ Python results), and differs on purpose where the behaviour was a defect:
   then where the curve between them crosses the line from the
   trailing-edge midpoint through their middle, on a symmetric outline its
   axis, and the radius the smallest of theirs.
+- The outline is cut without breaking a tie by index
+  (`geometry::leading_edge`, `corners::farthest_place`; spec 4.1, 4.2).
+  Where two points are exactly as far from the trailing-edge midpoint, as
+  the two points either side of the axis of a symmetric outline that has
+  no point on it, the leading edge is a point inserted between them: the
+  farthest point of the smoothest curve through the points (the natural
+  cubic spline over their chord lengths, made the same bit for bit listed
+  either way and mirrored), on a symmetric outline on its axis. Both
+  sections end on it and a fixed junction is pinned there; like the
+  points a short section beside a corner gets, it is none of the
+  airfoil's points, so the error, the deviations, the worst point and the
+  Points table leave it out, and every point is on a side. Python took the
+  first listed, so NACA 0012 of 81 points a side without its nose point
+  was cut one point above the axis listed one way and one point below it
+  the other, and the fit was lopsided: its control points 2.3e-2 from the
+  mirror image of the fit of the mirrored outline. They are now 2.3e-13
+  from it (8.9e-13 with free junctions), and the fit of the points listed
+  the other way round is the same curve to as much. The inserted point is 8.5e-6 behind the true nose,
+  which the pinned junction costs in accuracy: at the default settings an
+  RMS deviation of 6.05e-7 and a largest of 4.86e-6 (free junctions
+  3.78e-7 and 3.02e-6), where the first-listed cut had 6.94e-8 and
+  4.60e-7. A junction placed by arc length (an odd count, or each side of
+  an even one) whose two nearest points are exactly as near is likewise
+  the smoothest curve's point halfway between them. Several tops of that
+  curve as far as each other (a notched nose) meet where it crosses the
+  ray from the trailing-edge midpoint through their middle. The sides of
+  the points, the places of the junctions and the trace's nose follow the
+  same rule. A project file keeps such a junction as the point it follows
+  and where it is (spec 15.4); runs imported from formats 1 and 2 and cut
+  anew keep the first-listed cut they were fitted on.
 - Thickness and camber are measured along the chord line, as XFOIL
   measures them (`airfoil::thickness_and_camber`): the leading edge is the
   point farthest from the trailing-edge midpoint, the airfoil is moved,
