@@ -417,7 +417,7 @@ Per junction of a run that had one says so",
         name: "Max curvature",
         tooltip: "The largest curvature of the curve, in 1 over the chord's units",
         log: true,
-        format: Format::Spec(".4g"),
+        format: Format::Spec(".3e"),
         value: |r, _| fairness(r, |f| Some(f.max_curvature), Cell::Float),
         applies: curved,
     },
@@ -425,7 +425,7 @@ Per junction of a run that had one says so",
         name: "Roughness",
         tooltip: "The integral of the square of the curvature's slope along the curve, ∫(dκ/ds)² ds",
         log: true,
-        format: Format::Spec(".4g"),
+        format: Format::Spec(".3e"),
         value: |r, _| fairness(r, |f| Some(f.roughness), Cell::Float),
         applies: curved,
     },
@@ -953,6 +953,18 @@ mod tests {
         assert_eq!(parse_filter("<inf"), vec![Term::Numeric { op: Op::Lt, value: f64::INFINITY }]);
         assert!(term_matches(&Term::Substring("pro".into()), &Cell::Empty, "VarPro LM"));
         assert!(!term_matches(&Term::Numeric { op: Op::Gt, value: 1.0 }, &Cell::Bool(true), "yes"));
+    }
+
+    /// The measures of a curve are written with a fixed number of digits,
+    /// so a right-aligned column lines its digits up whatever the value:
+    /// every number of one column as long as the others.
+    #[test]
+    fn measures_line_their_digits_up() {
+        for name in ["Max deviation", "RMS deviation", "Max curvature", "Roughness", "Junction gap", "Junction Δκ"] {
+            let column = COLUMNS.iter().find(|c| c.name == name).unwrap_or_else(|| panic!("{name}"));
+            let lengths: Vec<usize> = [66.91, 65.1, 64.8, 263_400.0, 238_000.0, 3.93e-5, 1.0].iter().map(|v| column.text(&Cell::Float(*v)).chars().count()).collect();
+            assert!(lengths.iter().all(|l| *l == lengths[0]), "{name}: {lengths:?}");
+        }
     }
 
     /// Specification 21, item 21.

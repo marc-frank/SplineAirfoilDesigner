@@ -2001,8 +2001,8 @@ The run's result becomes the current fit; the loss data become its history (iter
 | 26 | `Worst point` [Rust] | where `max_deviation` is (12.3): the x of `points[worst_point]` (`.3f`) and its side, `0.570, upper` / `0.570, lower`, or `nose`; sorted by the x | | | | | `Where the max deviation is: the x of the point farthest from the curve and its side` |
 | 27 | `Curvature extrema` [Rust] | report value (12.2) | | | | degree >= 2 | `The peaks and dips of the curvature along the curve (wiggles)` |
 | 28 | `Inflections` [Rust] | report value | | | | degree >= 2 | `Where the curvature changes sign along the curve` |
-| 29 | `Max curvature` [Rust] | report value | `.4g` | yes | | degree >= 2 | `The largest curvature of the curve, in 1 over the chord's units` |
-| 30 | `Roughness` [Rust] | report value | `.4g` | yes | | degree >= 2 | `The integral of the square of the curvature's slope along the curve, ∫(dκ/ds)² ds` |
+| 29 | `Max curvature` [Rust] | report value | `.3e` | yes | | degree >= 2 | `The largest curvature of the curve, in 1 over the chord's units` |
+| 30 | `Roughness` [Rust] | report value | `.3e` | yes | | degree >= 2 | `The integral of the square of the curvature's slope along the curve, ∫(dκ/ds)² ds` |
 | 31 | `Junction gap` [Rust] | the largest of the junctions' that is a number | `.2e` | yes | | degree >= 2 and sections > 1 | `The largest gap between the ends of two sections at a junction` |
 | 32 | `Junction angle` [Rust] | likewise, `tangent_angle_deg` | `.2e` | yes | | degree >= 2 and sections > 1 | `The largest angle between the tangents of two sections at a junction, in degrees` |
 | 33 | `Junction Δκ` [Rust] | likewise, `curvature_jump` | `.2e` | yes | | degree >= 2 and sections > 1 | `The largest jump of the curvature at a junction` |
