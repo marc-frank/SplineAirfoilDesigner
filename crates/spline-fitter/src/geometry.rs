@@ -90,8 +90,10 @@ pub fn arc_length_parameters(points: &[Vec2]) -> Vec<f64> {
 
 /// Places splitting a polyline into `count` pieces of about equal chord
 /// length, each at least one step long: for each, the point whose chord
-/// parameter is nearest `i / count`. Two points exactly as near (one each
-/// side) are a tie: with [`Ties::Between`] the place is then the point of
+/// parameter is nearest `i / count`, measured with [`Ties::Between`] so
+/// that it is the same listed either way ([`length_offsets`]). Two points
+/// exactly as near (one each side) are a tie: with [`Ties::Between`] the
+/// place is then the point of
 /// the smoothest curve through the polyline halfway between them in
 /// parameter ([`smoothest_between`]), which is where `i / count` is. A
 /// place's order ([`Place::order`]) is at least `least` and at most
@@ -101,16 +103,18 @@ fn junctions(points: &[Vec2], count: usize, ties: Ties, least: usize, most: usiz
     let u = arc_length_parameters(points);
     let mut places: Vec<Place> = (1..count)
         .map(|i| {
-            let target = i as f64 / count as f64;
-            let off: Vec<f64> = u.iter().map(|v| (v - target).abs()).collect();
-            let nearest = (0..u.len()).fold(0, |best, k| if off[k] < off[best] { k } else { best });
             if ties == Ties::First {
-                return Place::Point(nearest);
+                let target = i as f64 / count as f64;
+                let off: Vec<f64> = u.iter().map(|v| (v - target).abs()).collect();
+                return Place::Point((0..u.len()).fold(0, |best, k| if off[k] < off[best] { k } else { best }));
             }
-            let tied: Vec<usize> = (0..u.len()).filter(|&k| off[k] == off[nearest]).collect();
+            let signed = length_offsets(points, i, count);
+            let off: Vec<f64> = signed.iter().map(|d| d.abs()).collect();
+            let nearest = (0..off.len()).fold(0, |best, k| if off[k] < off[best] { k } else { best });
+            let tied: Vec<usize> = (0..off.len()).filter(|&k| off[k] == off[nearest]).collect();
             // The last before the target and the first after it.
-            let below = tied.iter().copied().filter(|&k| u[k] < target).last();
-            let above = tied.iter().copied().find(|&k| u[k] > target);
+            let below = tied.iter().copied().filter(|&k| signed[k] < 0.0).last();
+            let above = tied.iter().copied().find(|&k| signed[k] > 0.0);
             match (below, above) {
                 (Some(b), Some(a)) if a == b + 1 && points[a] != points[b] => Place::Inserted { after: b, point: smoothest_between(points, b) },
                 _ => Place::Point(nearest),
@@ -130,6 +134,50 @@ fn junctions(points: &[Vec2], count: usize, ties: Ties, least: usize, most: usiz
         }
     }
     places
+}
+
+/// How far along a polyline each point is from the place `i / count` of its
+/// chord length (negative before it), so that the points listed the other
+/// way round have the same offsets bit for bit, negated: a place up to
+/// halfway is measured by the length summed from the first point, one past
+/// halfway by the length summed from the last point against
+/// `(count - i) / count`, halfway by half the difference of the two; the
+/// whole length is the sum of the halves summed from each end. (Lengths
+/// summed from one end and divided by a total summed the same way are not
+/// exact under reversal: two points exactly as near a place would be a tie
+/// listed one way and not the other.) Coincident points give each step the
+/// same length, as [`arc_length_parameters`] does.
+fn length_offsets(points: &[Vec2], i: usize, count: usize) -> Vec<f64> {
+    let mut steps: Vec<f64> = points.windows(2).map(|w| (w[1] - w[0]).norm()).collect();
+    let summed = |steps: &[f64]| {
+        let g = steps.len();
+        let half = g / 2;
+        let front: f64 = steps[..half].iter().sum();
+        let back: f64 = steps[g - half..].iter().rev().sum();
+        (front + back) + if g % 2 == 1 { steps[half] } else { 0.0 }
+    };
+    let mut total = summed(&steps);
+    if !(total > 0.0) {
+        steps.iter_mut().for_each(|s| *s = 1.0);
+        total = summed(&steps);
+    }
+    let n = points.len();
+    // Summed from the first point, and from the last.
+    let mut from_first = vec![0.0; n];
+    for k in 1..n {
+        from_first[k] = from_first[k - 1] + steps[k - 1];
+    }
+    let mut from_last = vec![0.0; n];
+    for k in (0..n.saturating_sub(1)).rev() {
+        from_last[k] = from_last[k + 1] + steps[k];
+    }
+    (0..n)
+        .map(|k| match (2 * i).cmp(&count) {
+            std::cmp::Ordering::Less => from_first[k] - (i as f64 / count as f64) * total,
+            std::cmp::Ordering::Greater => ((count - i) as f64 / count as f64) * total - from_last[k],
+            std::cmp::Ordering::Equal => 0.5 * (from_first[k] - from_last[k]),
+        })
+        .collect()
 }
 
 /// The places of `places` on the part of an outline that begins at its
@@ -901,6 +949,46 @@ pub(crate) mod tests {
         assert_eq!(junctions(&points, 2, Ties::First, 1, 2 * points.len() - 3), [Place::Point(1)]);
         let back: Vec<Vec2> = points.iter().rev().copied().collect();
         assert_eq!(junctions(&back, 2, Ties::Between, 1, 2 * points.len() - 3)[0].reversed(4), places[0]);
+    }
+
+    /// A tie by arc length is a tie whichever end the points are listed
+    /// from, and so is every place: straight lines of steps a, b, c, d with
+    /// a = c + d, halfway along exactly between the second and third point,
+    /// were seen tied one way only in 2707 of 20000 while the lengths were
+    /// summed from the first point and divided by their sum. Cut into 2 to
+    /// 5 pieces, each is cut at the same places listed either way.
+    #[test]
+    fn a_tie_by_arc_length_is_one_listed_either_way() {
+        let line = |x: &[f64]| x.iter().map(|&x| Vec2::new(x, 0.0)).collect::<Vec<_>>();
+        let cut = |points: &[Vec2], count: usize| junctions(points, count, Ties::Between, 1, 2 * points.len() - 3);
+        let both_ways = |points: &[Vec2], count: usize| {
+            let n = points.len();
+            let back: Vec<Vec2> = points.iter().rev().copied().collect();
+            let (forward, reversed) = (cut(points, count), cut(&back, count));
+            assert_eq!(reversed.iter().rev().map(|p| p.reversed(n)).collect::<Vec<_>>(), forward, "{points:?} {count}");
+            forward
+        };
+        // Seen tied listed forward only, it was cut between the two points
+        // one way and at the third the other.
+        let points = line(&[0.0, 0.757758025125092, 1.3447174459173774, 1.7542308754150382, 2.1024754710424696]);
+        both_ways(&points, 2);
+        // A generator of steps in (0.1, 1.1).
+        let mut state = 0x2545_f491_4f6c_dd1d_u64;
+        let mut step = || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            0.1 + (state >> 11) as f64 / (1u64 << 53) as f64
+        };
+        let mut inserted = 0;
+        for _ in 0..20000 {
+            let (b, c, d) = (step(), step(), step());
+            let points = line(&[0.0, c + d, c + d + b, c + d + b + c, c + d + b + c + d]);
+            for count in 2..=4 {
+                inserted += both_ways(&points, count).iter().filter(|p| matches!(p, Place::Inserted { .. })).count();
+            }
+        }
+        assert!(inserted > 1000, "{inserted}");
     }
 
     /// An airfoil remembers how it was cut and which sections end at a

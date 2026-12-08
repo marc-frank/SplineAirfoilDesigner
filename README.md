@@ -911,7 +911,10 @@ Python results), and differs on purpose where the behaviour was a defect:
   3.78e-7 and 3.02e-6), where the first-listed cut had 6.94e-8 and
   4.60e-7. A junction placed by arc length (an odd count, or each side of
   an even one) whose two nearest points are exactly as near is likewise
-  the smoothest curve's point halfway between them. Several tops of that
+  the smoothest curve's point halfway between them; how near is measured
+  by lengths summed from the end nearer the place, so that a tie is one
+  listed either way (summed from the first point and divided by their sum,
+  2707 of 20000 constructed ties were seen one way only). Several tops of that
   curve as far as each other (a notched nose) meet where it crosses the
   ray from the trailing-edge midpoint through their middle. The sides of
   the points, the places of the junctions and the trace's nose follow the
