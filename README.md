@@ -923,7 +923,9 @@ Python results), and differs on purpose where the behaviour was a defect:
   the points, the places of the junctions and the trace's nose follow the
   same rule. A project file keeps such a junction as the point it follows
   and where it is (spec 15.4); runs imported from formats 1 and 2 and cut
-  anew keep the first-listed cut they were fitted on.
+  anew keep the first-listed cut they were fitted on, and the report
+  describes their places beside that cut's nose (its junction "at the
+  nose", as before).
 - Thickness and camber are measured along the chord line, as XFOIL
   measures them (`airfoil::thickness_and_camber`): the leading edge is the
   point farthest from the trailing-edge midpoint, the airfoil is moved,

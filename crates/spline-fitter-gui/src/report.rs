@@ -7,7 +7,7 @@ use eframe::egui::{self, Align, Layout, Rect, RichText, Sense, Ui};
 use spline_fitter::analysis::Report;
 use spline_fitter::bspline_varpro::airfoil::Shape;
 use spline_fitter::formatting::{format_duration, format_error, number};
-use spline_fitter::geometry::{side_of_place, Place, Side};
+use spline_fitter::geometry::{AirfoilData, Place, Side};
 use spline_fitter::models::ToleranceMetric;
 use spline_fitter::project::Run;
 
@@ -88,17 +88,13 @@ fn tolerance_met(report: &Report, t: f64, metric: ToleranceMetric) -> bool {
     value <= t * (1.0 + 1e-9)
 }
 
-/// Where point `i` of an airfoil's `points` is: "at x 0.570, lower side",
-/// or "at the nose".
-fn place(points: &[spline_fitter::Vec2], i: usize) -> String {
-    place_of(points, &Place::Point(i))
-}
-
-/// Where a place on an airfoil's `points` is (a point, or a junction
-/// inserted between two): "at x 0.570, lower side", or "at the nose".
-fn place_of(points: &[spline_fitter::Vec2], at: &Place) -> String {
-    let x = at.point(points).x;
-    match side_of_place(points, at) {
+/// Where a place on an airfoil is (a point, or a junction inserted between
+/// two): "at x 0.570, lower side", or "at the nose", beside the nose as the
+/// airfoil is cut ([`AirfoilData::side_of`]), so that a run is described on
+/// the cut it was fitted on.
+fn place_of(airfoil: &AirfoilData, at: &Place) -> String {
+    let x = at.point(&airfoil.coordinates).x;
+    match airfoil.side_of(at) {
         Side::Upper => format!("at x {}, upper side", number(x, ".3f")),
         Side::Lower => format!("at x {}, lower side", number(x, ".3f")),
         Side::Nose => "at the nose".into(),
@@ -363,9 +359,9 @@ impl App {
 
     /// Where the worst point is: "at x 0.570, lower side".
     fn worst_place(&self, report: &Report) -> Option<String> {
-        let points = &self.airfoil.as_ref()?.coordinates;
-        let i = report.worst_point.filter(|&i| i < points.len())?;
-        Some(place(points, i))
+        let airfoil = self.airfoil.as_ref()?;
+        let i = report.worst_point.filter(|&i| i < airfoil.coordinates.len())?;
+        Some(place_of(airfoil, &Place::Point(i)))
     }
 
     /// Where junction `k` of the shown fit is ("at the nose", "at x 0.300,
@@ -377,7 +373,7 @@ impl App {
         }
         // On a point of the outline, or inserted between two.
         let at = airfoil.junctions.get(k).filter(|_| airfoil.junction_point(k).is_some())?;
-        Some(place_of(&airfoil.coordinates, at))
+        Some(place_of(airfoil, at))
     }
 
     /// The verdict of the shown fit; none without one or while fitting.
@@ -893,5 +889,29 @@ fn fact_row(ui: &mut Ui, p: &Palette, f: &Fact, width: f32) {
         let r = top.response.rect;
         let bar = Rect::from_min_size(egui::pos2(r.left() + LABEL_WIDTH - 8.0, r.top() + 4.0), egui::vec2(3.0, r.height() - 8.0));
         ui.painter().rect_filled(bar, 0.0, p.alert);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use spline_fitter::geometry::{cut_into_sections_by, Cut, Split, Ties};
+
+    /// A place is described beside the nose of the cut its run was fitted
+    /// on: a run imported from formats 1 and 2 on an outline whose nose
+    /// points tie has its junction at the first listed of them, which is
+    /// at the nose, as it was described before; the outline cut now has
+    /// its nose between them, and the same point is on the upper side.
+    #[test]
+    fn a_place_is_beside_the_nose_of_its_cut() {
+        let mut points = spline_fitter::bspline_varpro::airfoil::Naca4::new("0012", true).unwrap().points(81);
+        points.remove(80);
+        let today = AirfoilData::new(points.clone(), 2, "", "", 6).unwrap();
+        let (_, junctions, seams) = cut_into_sections_by(&points, Split::from(2), Ties::First).unwrap();
+        let imported = today.outline().with_cut(&Cut { junctions, seams }, Split::from(2)).unwrap();
+        assert_eq!(place_of(&imported, &Place::Point(79)), "at the nose");
+        assert_eq!(place_of(&imported, &Place::Point(80)), "at x 0.000, lower side");
+        assert_eq!(place_of(&today, &Place::Point(79)), "at x 0.000, upper side");
+        assert_eq!(place_of(&today, &today.junctions[0]), "at the nose");
     }
 }

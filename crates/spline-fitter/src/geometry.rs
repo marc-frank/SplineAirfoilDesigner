@@ -75,7 +75,11 @@ pub fn side_of(points: &[Vec2], index: usize) -> Side {
 /// The side a place on `points` is on ([`side_of`]): an inserted junction
 /// by where it is inserted, the nose where it is the leading edge.
 pub fn side_of_place(points: &[Vec2], place: &Place) -> Side {
-    let nose = nose(points, Ties::Between).unwrap_or(Place::Point(0));
+    side_beside(&nose(points, Ties::Between).unwrap_or(Place::Point(0)), place)
+}
+
+/// The side a place is on of an outline whose nose is at `nose`.
+fn side_beside(nose: &Place, place: &Place) -> Side {
     match place.order().cmp(&nose.order()) {
         std::cmp::Ordering::Less => Side::Upper,
         std::cmp::Ordering::Equal => Side::Nose,
@@ -552,6 +556,27 @@ impl AirfoilData {
         joined(&self.sections, &self.junctions)
     }
 
+    /// The nose as the airfoil is cut: of an even layout its junction at
+    /// the leading edge (the middle one of the layout), which is where the
+    /// cut it was fitted on put the leading edge (the first listed of two
+    /// points that tie, of a run imported from formats 1 and 2); else the
+    /// leading edge as an outline is cut at it now ([`side_of_place`]).
+    pub fn nose(&self) -> Place {
+        let layout = self.split.sections;
+        let at_nose = (layout % 2 == 0).then(|| layout / 2 - 1).and_then(|k| self.seams.iter().position(|s| s.layout == Some(k)));
+        match at_nose.and_then(|j| self.junctions.get(j)) {
+            Some(place) => *place,
+            None => nose(&self.coordinates, Ties::Between).unwrap_or(Place::Point(0)),
+        }
+    }
+
+    /// The side a place of the outline is on, beside the nose as the
+    /// airfoil is cut ([`Self::nose`]): a junction at the nose is the
+    /// nose, whichever rule placed it.
+    pub fn side_of(&self, place: &Place) -> Side {
+        side_beside(&self.nose(), place)
+    }
+
     /// The point junction `k` is on.
     pub fn junction_point(&self, k: usize) -> Option<Vec2> {
         let place = self.junctions.get(k)?;
@@ -931,8 +956,24 @@ pub(crate) mod tests {
             }
         }
         // Formats 1 and 2 cut at the first listed of the two.
-        let (_, first, _) = cut_into_sections_by(&points, 2.into(), Ties::First).unwrap();
+        let (_, first, seams) = cut_into_sections_by(&points, 2.into(), Ties::First).unwrap();
         assert_eq!(first, [Place::Point(79)]);
+        // An airfoil cut so (a run imported from them) has its nose there:
+        // its junction is the nose, not a point of the upper side, and the
+        // points beside it are on their sides of it. An airfoil cut now has
+        // its nose between the two; so has one of an odd layout, whose cut
+        // has no junction at the nose.
+        let imported = a.outline().with_cut(&Cut { junctions: first.clone(), seams: seams.clone() }, Split::from(2)).unwrap();
+        assert_eq!(imported.nose(), Place::Point(79));
+        assert_eq!((imported.side_of(&first[0]), imported.side_of(&Place::Point(80))), (Side::Nose, Side::Lower));
+        assert_eq!((a.nose(), a.side_of(&Place::Point(79)), side_of_place(&points, &first[0])), (le, Side::Upper, Side::Upper));
+        for count in [4, 6] {
+            let (_, first, seams) = cut_into_sections_by(&points, count.into(), Ties::First).unwrap();
+            let imported = a.outline().with_cut(&Cut { junctions: first, seams }, Split::from(count)).unwrap();
+            assert_eq!(imported.nose(), Place::Point(79), "{count}");
+            assert_eq!(a.resplit(count).unwrap().nose(), le, "{count}");
+        }
+        assert_eq!(a.resplit(3).unwrap().nose(), le);
     }
 
     /// A tie for a junction by arc length is settled the same way: the
