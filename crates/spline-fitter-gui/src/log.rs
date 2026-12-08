@@ -686,6 +686,7 @@ impl App {
         let mut changed = false;
         let tip = "Show the runs that match in any column, and pass the filter of every\ncolumn (the funnel at the right of a column head).\nEvery word must match.\nText matches a part of a cell, for example varpro or tolerance.\nA number with a comparison compares the RMS deviation:\n>1e-5 or <=3e-4. =free matches a whole cell.\nEnter keeps the filter and returns to the runs (Ctrl+F or / comes back).";
         let width = (ui.available_width() - size::CONTROL_HEIGHT - size::CONTROL_GAP).max(size::FIELD_MIN_WIDTH);
+        let before = self.explorer.filters.text.clone();
         let (edit, cleared) = widgets::clearable_field(ui, &p, "run_filter", &mut self.explorer.filters.text, width, FILTER_HINT);
         if std::mem::take(&mut self.explorer.focus_filter) {
             edit.request_focus();
@@ -712,8 +713,10 @@ impl App {
                 changed = true;
                 edit.request_focus();
             }
-        } else if edit.has_focus() && backspace && !edit.changed() {
-            let at_start = egui::TextEdit::load_state(ui.ctx(), edit.id)
+        } else if backspace && edit.has_focus() && self.explorer.filters.text == before {
+            // (A Backspace that deleted nothing was at the start.)
+            let at_start = self.explorer.filters.text.is_empty()
+                || egui::TextEdit::load_state(ui.ctx(), edit.id)
                 .and_then(|s| s.cursor.char_range())
                 .is_none_or(|r| r.primary.index.0 == 0 && r.secondary.index.0 == 0);
             if at_start {

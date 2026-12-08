@@ -6203,6 +6203,18 @@ fn the_log_in_its_views_and_states() {
     h.state_mut().set_theme(Some(crate::theme::ThemeMode::Light), Some(0));
     h.state_mut().set_log_view(0);
     h.run_steps(3);
+    // The chart joins only a series (runs that differ in the control
+    // points alone) and a search's fits; the runs that need the user are
+    // the exceptions, the shown run is ringed.
+    {
+        let c = &h.state().comparison;
+        assert_eq!(c.series.len(), 3, "naca0012's runs, naca2412's, the search's fits: {:?}", c.series);
+        assert_eq!(c.exceptions.len(), 2, "the missed run and the one that did not converge");
+        assert!(c.series.iter().all(|s| s.windows(2).all(|w| c.points[w[0]][0] <= c.points[w[1]][0])), "along x");
+        let shown = h.state().projects.run(5).unwrap().spline_config.num_control_points as f64;
+        assert_eq!(c.shown.map(|q| q[0]), Some(shown));
+        assert!(!c.connected);
+    }
     // The rows: results first, the gutter's lamps, the search closed.
     let table = h.state_mut().table();
     assert_eq!(table.order.len(), 6 + 3 + 1, "the runs of their own, the search's one row");
@@ -6281,4 +6293,125 @@ fn the_log_says_what_will_be_there() {
         h.run_steps(3);
         shot(&mut h, &format!("log_empty_chart_{w}"));
     }
+}
+
+/// The log's keys (Logbook section 7.4, Keys) and its tokens: R, P and C
+/// choose the view; Ctrl+F reaches the filter, whose bare comparison
+/// becomes a token on Enter, which returns to the log; Backspace at the
+/// field's start takes the last token back; Ctrl+A selects every row and
+/// Enter loads the one selected run's settings. The columns' menu hides
+/// them (kept) and puts them back in the first order.
+#[test]
+fn the_log_has_its_keys_tokens_and_columns() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = small_project(1500.0, 950.0);
+    h.state_mut().select_run(Row::Run(5));
+    h.run_steps(3);
+    let log_has_keys = |h: &Harness<'static, App>| h.ctx.memory(|m| m.has_focus(crate::log::table_focus()));
+    assert!(log_has_keys(&h), "the log holds the keys by default");
+    for (k, pivot, chart) in [(egui::Key::P, true, false), (egui::Key::C, false, true), (egui::Key::R, false, false)] {
+        key(&mut h, k, egui::Modifiers::NONE);
+        h.run_steps(2);
+        assert_eq!((h.state().explorer.pivot, h.state().explorer.chart), (pivot, chart), "{k:?}");
+        assert_eq!(h.state().store.bool("explorer/pivot", false), pivot);
+    }
+    // Ctrl+F, a comparison and a word, Enter: the comparison is a token.
+    key(&mut h, egui::Key::F, egui::Modifiers::COMMAND);
+    h.run_steps(2);
+    assert!(!log_has_keys(&h), "the filter has them");
+    h.input_mut().events.push(egui::Event::Text(">1e-6 varpro".into()));
+    h.run_steps(2);
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    h.run_steps(3);
+    {
+        let filters = &h.state().explorer.filters;
+        assert_eq!((filters.text.as_str(), filters.comparisons.len()), ("varpro", 1));
+    }
+    assert!(log_has_keys(&h), "Enter returns to the log");
+    assert!(h.query_by_label("RMS deviation > 1e-06").is_some());
+    let table = h.state_mut().table();
+    assert!(table.passed < table.total && h.query_by_label(&format!("{} of 25 runs", table.passed)).is_some());
+    // / comes back to the field (and types no /); Esc empties it, then
+    // returns; at its start Backspace removes the token.
+    key(&mut h, egui::Key::Slash, egui::Modifiers::NONE);
+    h.run_steps(2);
+    assert_eq!(h.state().explorer.filters.text, "varpro");
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    h.run_steps(2);
+    assert_eq!(h.state().explorer.filters.text, "");
+    assert!(!log_has_keys(&h), "the field keeps the keys");
+    key(&mut h, egui::Key::Backspace, egui::Modifiers::NONE);
+    h.run_steps(2);
+    assert!(h.state().explorer.filters.comparisons.is_empty(), "the token went");
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    h.run_steps(2);
+    assert!(log_has_keys(&h), "from an empty field Esc returns to the log");
+    // Ctrl+A: every row; Enter loads only one run's settings.
+    key(&mut h, egui::Key::A, egui::Modifiers::COMMAND);
+    h.run_steps(2);
+    assert_eq!(h.state().projects.selected.len(), h.state_mut().table().order.len());
+    h.state_mut().select_run(Row::Run(2));
+    h.run_steps(2);
+    h.state_mut().settings.control_points.value.set(30);
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    h.run_steps(3);
+    assert_eq!(h.state().settings.control_points.value.value, 10, "run 2's settings");
+    // Columns: hidden (and kept), the Run column never; the first order.
+    let tolerance = crate::runs::column_named("Tolerance").unwrap();
+    h.state_mut().set_column_hidden(tolerance, true);
+    h.state_mut().set_column_hidden(crate::runs::RUN_COLUMN, true);
+    h.run_steps(2);
+    let shown: Vec<usize> = h.state().explorer.sections.iter().map(|(c, _)| *c).collect();
+    assert!(!shown.contains(&tolerance) && shown.first() == Some(&crate::runs::RUN_COLUMN), "{shown:?}");
+    assert_eq!(h.state().store.string("explorer/hidden", ""), "Tolerance");
+    h.state_mut().explorer.order.reverse();
+    h.state_mut().reset_column_order();
+    assert_eq!(h.state().explorer.order, crate::runs::default_order());
+    // The pivot's Only differences hides the rows that agree (Degree).
+    h.state_mut().set_log_view(1);
+    h.run_steps(2);
+    let degree = crate::runs::column_named("Degree").unwrap();
+    assert!(h.state().explorer.sections.iter().any(|(c, _)| *c == degree));
+    h.get_by_label("Only differences").click();
+    h.run_steps(3);
+    assert!(h.state().explorer.only_differences && h.state().store.bool("explorer/only_differences", false));
+    assert!(!h.state().explorer.sections.iter().any(|(c, _)| *c == degree), "every run has degree 5");
+}
+
+/// The log of the library project, opened from a copy in a temporary
+/// folder, in its three views at 1500 x 950: `SPLINE_FITTER_LIBRARY=<project>
+/// cargo test -- --ignored the_log_with_a_library`.
+#[test]
+#[ignore = "reads the project file that SPLINE_FITTER_LIBRARY names"]
+fn the_log_with_a_library() {
+    use crate::dialogs::Dialog;
+    let Some(source) = std::env::var_os("SPLINE_FITTER_LIBRARY") else { panic!("SPLINE_FITTER_LIBRARY names no project file") };
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(std::path::Path::new(&source).file_name().unwrap());
+    std::fs::copy(&source, &path).unwrap();
+    let mut h = harness();
+    h.state_mut().set_theme(Some(crate::theme::ThemeMode::Light), Some(0));
+    h.run_steps(2);
+    assert!(h.state_mut().open_project(&path));
+    let mut frames = 0;
+    while matches!(h.state().dialog, Some(Dialog::Opening(_))) {
+        h.step();
+        frames += 1;
+        assert!(frames < 10_000, "the reading ends");
+    }
+    h.run_steps(4);
+    if let Some((row, _)) = h.state_mut().first_row() {
+        h.state_mut().select_run(row);
+    }
+    for (view, what) in [(0, "rows"), (1, "pivot"), (2, "chart")] {
+        h.state_mut().set_log_view(view);
+        let started = web_time::Instant::now();
+        h.run_steps(6);
+        eprintln!("{what}: 6 frames in {:?}", started.elapsed());
+        shot(&mut h, &format!("log_library_{what}_1500"));
+    }
+    h.state_mut().set_log_view(0);
+    h.state_mut().explorer.filters.text = "naca".into();
+    h.run_steps(4);
+    shot(&mut h, "log_library_filtered_1500");
 }
