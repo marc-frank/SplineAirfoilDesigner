@@ -493,12 +493,18 @@ impl App {
             for entry in own {
                 by_airfoil.entry(entry.2).or_default().push(entry);
             }
+            // Each airfoil's runs, in one pass (a library holds thousands).
+            let mut runs_of: HashMap<AirfoilKey, Vec<&spline_fitter::project::Run>> = HashMap::new();
+            for r in self.projects.runs() {
+                runs_of.entry(r.airfoil).or_default().push(r);
+            }
             let mut airfoils: Vec<(Entry, Vec<Entry>, bool)> = Vec::new();
             for a in self.projects.airfoils() {
-                let runs = self.projects.runs().iter().filter(|r| r.airfoil == a.key).count();
+                let of = runs_of.remove(&a.key).unwrap_or_default();
+                let runs = of.len();
                 let inside = by_airfoil.remove(&a.key).unwrap_or_default();
                 let name = names.get(&a.key).copied().unwrap_or("");
-                let best = self.projects.best_run_of(a.key);
+                let best = crate::explorer::best_run(of.into_iter());
                 let cells = made.of(Row::Airfoil(a.key), || airfoil_cells(runs, name, best.map(|r| crate::runs::row(r, name)).as_deref()));
                 // With runs, it shows for its rows that show; without, for
                 // its own cells: its name, "not fitted".

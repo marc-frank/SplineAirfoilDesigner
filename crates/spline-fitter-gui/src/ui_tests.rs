@@ -3055,23 +3055,100 @@ Junction at the nose, fitted G2: gap "), "{}", chip.2);
 /// 4415 not, grouped by airfoil.
 fn three_airfoils_grouped() -> (Harness<'static, App>, Vec<spline_fitter::project::AirfoilKey>) {
     let mut h = harness();
+    let ids = three_airfoils_grouped_in(&mut h);
+    (h, ids)
+}
+
+/// [`three_airfoils_grouped`] in the window of `h`.
+fn three_airfoils_grouped_in(h: &mut Harness<'static, App>) -> Vec<spline_fitter::project::AirfoilKey> {
     h.state_mut().new_naca_airfoil("2412", 41, true);
     h.run_steps(2);
     for cp in [8, 12] {
         h.state_mut().settings.control_points.value.set(cp);
         h.state_mut().on_fit();
-        finish(&mut h);
+        finish(h);
     }
     h.state_mut().new_naca_airfoil("0012", 41, true);
     h.run_steps(2);
     h.state_mut().on_fit();
-    finish(&mut h);
+    finish(h);
     h.state_mut().new_naca_airfoil("4415", 41, true);
     h.run_steps(2);
     let ids = h.state().projects.airfoils().iter().map(|a| a.key).collect();
     h.state_mut().set_group_by_airfoil(true);
     h.run_steps(3);
-    (h, ids)
+    ids
+}
+
+/// Phase 10's screenshots, at 1500 x 950 in light and dark, 1366 x 768 and
+/// 911 x 512: Group by airfoil (an airfoil not fitted, a row open to its
+/// runs, the shown run's bar), a run cut at a junction inserted at the
+/// nose (the tick, the trace's line and the report's place), and a
+/// junction whose curvature jumps against its fitted G2 (the chip's alert
+/// border and tooltip, the report block's lamp).
+#[test]
+fn phase_10_shots() {
+    use egui_kittest::kittest::Queryable;
+    for (w, ht, dark) in [(1500.0, 950.0, false), (1500.0, 950.0, true), (1366.0, 768.0, false), (911.0, 512.0, false)] {
+        let tag = format!("{}_{}", w as u32, if dark { "dark" } else { "light" });
+        let start = || {
+            let mut h = harness_of(w, ht);
+            let mode = if dark { crate::theme::ThemeMode::Dark } else { crate::theme::ThemeMode::Light };
+            h.state_mut().set_theme(Some(mode), Some(0));
+            h.state_mut().set_motion(0, 0);
+            h.run_steps(2);
+            h
+        };
+        // Group by airfoil, 2412 open to its runs, its best run shown.
+        let mut h = start();
+        let ids = three_airfoils_grouped_in(&mut h);
+        h.state_mut().toggle_airfoil(ids[0], true);
+        h.state_mut().select_run(Row::Airfoil(ids[0]));
+        h.run_steps(4);
+        assert!(h.query_by_label("not fitted").is_some());
+        shot(&mut h, &format!("p10_group_{tag}"));
+        // Closed: the bar on the airfoil's row.
+        h.state_mut().toggle_airfoil(ids[0], false);
+        h.run_steps(3);
+        shot(&mut h, &format!("p10_group_closed_{tag}"));
+        if w == 1500.0 && !dark {
+            key(&mut h, egui::Key::R, egui::Modifiers::ALT);
+            h.run_steps(2);
+            shot(&mut h, "p10_runs_menu");
+            h.key_press(egui::Key::Escape);
+            h.run_steps(2);
+        }
+        // A junction inserted at the nose.
+        let mut h = start();
+        naca0012_without_nose(&mut h);
+        h.state_mut().on_fit();
+        finish(&mut h);
+        for (group, open) in [("Deviation", false), ("Junctions", true), ("Solver", false)] {
+            h.state_mut().store.set_bool(&format!("report/open/{group}"), open);
+        }
+        h.run_steps(4);
+        shot(&mut h, &format!("p10_inserted_{tag}"));
+        // A junction cautioned, its chip's tooltip showing.
+        let mut h = start();
+        naca2412_fitted_g2(&mut h);
+        {
+            let fit = h.state_mut().fit.as_mut().unwrap();
+            let section = &mut fit.section_control_points[0];
+            let n = section.len();
+            section[n - 3].y += 2e-3;
+        }
+        for (group, open) in [("Deviation", false), ("Junctions", true), ("Solver", false)] {
+            h.state_mut().store.set_bool(&format!("report/open/{group}"), open);
+        }
+        h.run_steps(4);
+        assert!(h.state().main_plot.drawn.chips.first().is_some_and(|c| c.3), "cautioned");
+        shot(&mut h, &format!("p10_caution_{tag}"));
+        if let Some(chip) = h.state().main_plot.drawn.chips.first().map(|c| c.0) {
+            h.input_mut().events.push(egui::Event::PointerMoved(chip.center()));
+            h.run_steps(40);
+            shot(&mut h, &format!("p10_caution_tip_{tag}"));
+        }
+    }
 }
 
 /// Runs > Group by airfoil: a row an airfoil with its run count, name and
@@ -8747,4 +8824,35 @@ fn phase_9_with_a_library() {
     h.state_mut().set_log_view(2);
     h.run_steps(6);
     shot(&mut h, "p9_library_chart_1500");
+}
+
+/// Phase 10 on the library project, opened from a copy in a temporary
+/// folder, at 1500 x 950: Group by airfoil closed and with the shown run's
+/// airfoil open, and the time the grouped rows take to build.
+/// `SPLINE_FITTER_LIBRARY=<project> SPLINE_FITTER_SHOTS=<folder> cargo test
+/// --release -- --ignored phase_10_with_a_library --nocapture`.
+#[test]
+#[ignore = "reads the project file that SPLINE_FITTER_LIBRARY names"]
+fn phase_10_with_a_library() {
+    let (mut h, _dir) = library_harness();
+    h.state_mut().set_motion(0, 0);
+    let t = std::time::Instant::now();
+    h.state_mut().set_group_by_airfoil(false);
+    h.state_mut().explorer.group = true;
+    let built = h.state().build_rows();
+    println!("Grouped rows of {} airfoils built in {:.1} ms", built.rows.len(), t.elapsed().as_secs_f64() * 1000.0);
+    // Again, as a filter typed builds them: the cells are made.
+    let t = std::time::Instant::now();
+    let built = h.state().build_rows();
+    println!("Built again in {:.1} ms", t.elapsed().as_secs_f64() * 1000.0);
+    drop(built);
+    h.state_mut().set_group_by_airfoil(true);
+    h.run_steps(6);
+    shot(&mut h, "p10_library_group_open_1500");
+    let shown = h.state().projects.shown_run.and_then(|n| h.state().projects.run(n)).map(|r| r.airfoil);
+    if let Some(key) = shown {
+        h.state_mut().toggle_airfoil(key, false);
+        h.run_steps(4);
+        shot(&mut h, "p10_library_group_closed_1500");
+    }
 }
