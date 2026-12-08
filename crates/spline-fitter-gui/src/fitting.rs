@@ -715,6 +715,16 @@ impl App {
         self.next_sweep_step(Box::new(sweep));
     }
 
+    /// The airfoil on screen cut as a fit shown was: its junctions' places
+    /// and corners are those of the run's own cut ([`spline_fitter::project::Run::cut`]),
+    /// not of the settings.
+    fn cut_as(&mut self, cut: &spline_fitter::geometry::Cut, split: spline_fitter::geometry::Split) {
+        let Some(a) = self.airfoil.as_ref().filter(|a| a.cut() != *cut || a.split != split) else { return };
+        if let Ok(recut) = a.outline().with_cut(cut, split) {
+            self.airfoil = Some(recut);
+        }
+    }
+
     fn next_sweep_step(&mut self, sweep: Box<Sweep>) {
         if sweep.cancelled || sweep.index >= sweep.combos.len() {
             return self.finish_sweep(*sweep);
@@ -785,6 +795,7 @@ impl App {
                     sweep.made.push(combo.clone());
                     sweep.results.push((combo, outcome.fit.clone()));
                     self.fit = Some(outcome.fit);
+                    self.cut_as(&job.cut, job.config.split());
                     self.show_current_fit();
                     self.draw_sweep_chart(sweep.chart());
                 }
@@ -974,8 +985,12 @@ impl App {
                 self.fit = Some(fit.clone());
                 // The run on screen is the best fit's, not the last step's:
                 // what is saved or exported of it takes its settings.
-                if let Some(run) = self.projects.runs().iter().rev().find(|r| &r.result == fit).map(|r| r.number) {
-                    self.projects.shown_run = Some(run);
+                if let Some(run) = self.projects.runs().iter().rev().find(|r| &r.result == fit).cloned() {
+                    self.projects.shown_run = Some(run.number);
+                    // On the cut it was fitted on.
+                    if let Some(cut) = &run.cut {
+                        self.cut_as(cut, run.spline_config.split());
+                    }
                 }
                 self.show_current_fit();
                 let lowest = format!("Lowest RMS deviation {} at {}", number(fit.rms_deviation(), ".2e"), sweep_words(combo));

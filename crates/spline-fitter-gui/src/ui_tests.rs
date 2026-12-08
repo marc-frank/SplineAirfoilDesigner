@@ -2916,6 +2916,71 @@ fn a_project_holds_several_airfoils() {
     assert_eq!(h.state().status, "Removed naca4415 from the project. Edit > Restore deleted runs brings them back.");
 }
 
+/// NACA 0012 without its nose point: two sections meet at a point
+/// inserted on the axis between the two points beside the nose.
+fn naca0012_without_nose(h: &mut Harness<'static, App>) {
+    use spline_fitter::bspline_varpro::airfoil::Naca4;
+    let mut points: Vec<spline_fitter::Vec2> = Naca4::new("0012", true).unwrap().points(81).into_iter().map(|p| p.map(|v| (v * 1e6).round_ties_even() / 1e6)).collect();
+    points.remove(80);
+    assert!(h.state_mut().set_airfoil(points, "naca0012_no_nose", "NACA 0012 without its nose point", 6, "", "Created"));
+    h.state_mut().settings.sections.value.set(2);
+    h.state_mut().settings.control_points.value.set(10);
+    h.run_steps(2);
+}
+
+/// A run's junctions stand where its own cut put them, an inserted one
+/// too: the profile's ticks and chips, the trace's lines and the
+/// report's places, also after settings or a sweep cut the outline
+/// otherwise.
+#[test]
+fn a_run_draws_its_junctions_on_its_own_cut() {
+    use egui_kittest::kittest::Queryable;
+    use spline_fitter::geometry::Place;
+    let mut h = harness();
+    naca0012_without_nose(&mut h);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    h.state_mut().store.set_bool("report/open/Junctions", true);
+    h.run_steps(3);
+    let run = h.state().projects.runs()[0].clone();
+    let cut = run.cut.clone().expect("the run keeps its cut");
+    let Place::Inserted { point, .. } = cut.junctions[0] else { panic!("{:?}", cut.junctions) };
+    // The tick on the curve, at the inserted point.
+    let fit = h.state().fit.clone().unwrap();
+    let end = fit.curves()[0].point(1.0);
+    assert!((end - point).norm() < 1e-9, "{end:?} {point:?}");
+    let chips = h.state().main_plot.drawn.chips.clone();
+    assert_eq!(chips.len(), 1);
+    assert!(chips[0].2.starts_with("Junction at the nose, fitted G"), "{}", chips[0].2);
+    let column = h.state().regions.report.unwrap();
+    assert!(h.query_all_by_label_contains("Junction at the nose, fitted G").any(|n| column.contains(n.rect().center())));
+    // The trace's line at the junction, its chip saying it.
+    assert_eq!(h.state().trace.drawn.junctions.len(), 1);
+    // Settings that would cut the outline otherwise change nothing of the
+    // run shown.
+    h.state_mut().settings.sections.value.set(4);
+    h.run_steps(3);
+    assert_eq!(h.state().airfoil.as_ref().unwrap().cut(), cut);
+    assert!(h.state().main_plot.drawn.chips[0].2.starts_with("Junction at the nose"));
+    // A sweep of the section count shows its best on that run's own cut.
+    {
+        let s = &mut h.state_mut().settings;
+        s.sections.value.set(2);
+        s.sections.toggle(true);
+        s.sections.end.set(4);
+    }
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    h.run_steps(3);
+    let shown = h.state().projects.shown_run.and_then(|n| h.state().projects.run(n)).cloned().unwrap();
+    assert_eq!(h.state().airfoil.as_ref().unwrap().cut(), shown.cut.clone().unwrap());
+    let sections = shown.result.section_counts().len();
+    let chips = &h.state().main_plot.drawn.chips;
+    assert_eq!(chips.len(), sections - 1);
+    assert!(chips.iter().all(|c| c.2.starts_with("Junction at ")), "{chips:?}");
+}
+
 /// A project of three airfoils, two fitted (2412 twice, 0012 once) and
 /// 4415 not, grouped by airfoil.
 fn three_airfoils_grouped() -> (Harness<'static, App>, Vec<spline_fitter::project::AirfoilKey>) {
