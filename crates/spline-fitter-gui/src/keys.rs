@@ -14,7 +14,7 @@ pub struct Group {
 const BROWSERS_OWN: [&str; 3] = ["Ctrl+N", "Ctrl+Shift+N", "Alt+F4"];
 
 /// The groups, in the order the window lists them.
-pub const GROUPS: [Group; 11] = [
+pub const GROUPS: [Group; 12] = [
     Group {
         name: "Anywhere",
         keys: &[
@@ -35,7 +35,7 @@ pub const GROUPS: [Group; 11] = [
             ("The next run that needs attention", "F8"),
             ("The previous run that needs attention", "Shift+F8"),
             ("Zoom the profile and the trace to the worst point; again to go back", "Z"),
-            ("Once no menu is open and no fit runs: let go of the pinned probe, else stop comparing runs", "Esc"),
+            ("Once no menu is open and no fit runs: let go of the pinned probe, else stop comparing runs, else give the keys back to the log", "Esc"),
             ("Keyboard shortcuts", "F1"),
             ("Open a menu", "Alt and its underlined letter"),
             ("Exit", "Alt+F4"),
@@ -57,7 +57,7 @@ pub const GROUPS: [Group; 11] = [
             ("Select from the anchor to the run moved to", "Shift with a move"),
             ("Move without selecting", "Ctrl with a move"),
             ("Select or deselect the run moved to", "Ctrl+Space"),
-            ("Open or close a search", "Right, Left"),
+            ("Open or close a search or an airfoil", "Right, Left"),
             ("Load the run's settings", "Enter"),
             ("Select every run the filter leaves", "Ctrl+A"),
             ("Copy the selected runs", "Ctrl+C"),
@@ -66,11 +66,15 @@ pub const GROUPS: [Group; 11] = [
             ("In the Chart view: select the runs inside a box; with Ctrl, add them", "Shift+drag, Ctrl+Shift+drag"),
             ("Filter runs", "Ctrl+F or /"),
             ("Remove the last filter token", "Backspace in the empty filter"),
+            ("Remove the focused filter token", "Backspace or Delete"),
+            ("Keep the filter and return to the runs", "Enter in the filter"),
+            ("Empty the filter; again to return to the runs", "Esc in the filter"),
         ],
     },
     Group {
         name: "Column drop-downs",
         keys: &[
+            ("Sort by the focused column head", "Enter or Space"),
             ("Open the drop-down of the focused column head", "Alt+Down"),
             ("Keep matching: uncheck the values the condition does not match", "Enter in the condition"),
             ("Add matching: check the values the condition matches", "Shift+Enter in the condition"),
@@ -99,7 +103,7 @@ pub const GROUPS: [Group; 11] = [
     },
     Group {
         name: "Choices and the continuity matrix",
-        keys: &[("Move the choice", "Left, Right"), ("Move in the matrix", "Arrows")],
+        keys: &[("Move the choice", "Left, Right"), ("Open the focused dropdown", "Alt+Down"), ("Move in the matrix", "Arrows")],
     },
     Group {
         name: "Dialogs",
@@ -109,6 +113,15 @@ pub const GROUPS: [Group; 11] = [
             ("The next or the previous control", "Tab, Shift+Tab"),
             ("Press the focused button, or check the focused box", "Space"),
             ("Copy the mistake shown in the preview", "Ctrl+C"),
+        ],
+    },
+    Group {
+        name: "Preferences: the temperature",
+        keys: &[
+            ("Cooler or warmer", "Left, Right"),
+            ("A larger step", "Page Down, Page Up"),
+            ("The coolest or the warmest", "Home, End"),
+            ("Neutral", "0"),
         ],
     },
     Group {
@@ -208,6 +221,22 @@ mod tests {
             }
         }
         assert!(seen >= 30, "the tooltips' keys were found ({seen})");
+    }
+
+    /// The function keys the window lists that a browser acts on by itself
+    /// (F1 its help, F6 the address bar, F3 and F5 find and reload, F7
+    /// caret browsing) are claimed by the page, so they reach the app.
+    #[test]
+    fn the_page_claims_the_function_keys_browsers_take() {
+        let page = include_str!("../web/fs.js");
+        let browsers = ["F1", "F3", "F5", "F6", "F7"];
+        let listed: Vec<&str> = GROUPS.iter().flat_map(|g| g.keys.iter().map(|(_, k)| *k)).flat_map(|k| k.split(", ").chain(k.split(" or "))).collect();
+        let mut seen = 0;
+        for key in browsers.iter().filter(|k| listed.contains(k)) {
+            seen += 1;
+            assert!(page.contains(&format!("event.key === \"{key}\"")), "web/fs.js leaves {key} to the browser");
+        }
+        assert!(seen >= 2, "F1 and F6 are listed ({seen})");
     }
 
     /// The filter matches actions and keys, case ignored.

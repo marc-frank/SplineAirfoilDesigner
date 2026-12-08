@@ -1637,6 +1637,47 @@ impl App {
         }
     }
 
+    /// The log's keys while the log is hidden (Ctrl+Shift+E), as the menu
+    /// items that name them do: R, P and C, Ctrl+F and / show the log and
+    /// act there; Delete and Ctrl+C act on the selected runs. Ctrl+A,
+    /// which selects what the log lists, waits for the log to be shown.
+    pub(crate) fn hidden_log_keys(&mut self, ctx: &egui::Context) {
+        if self.typing(ctx) || self.dialog.is_some() || self.explorer.popup.is_some() || self.popover_open(ctx) {
+            return;
+        }
+        for (key, view) in [(Key::R, 0), (Key::P, 1), (Key::C, 2)] {
+            if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, key)) {
+                self.set_explorer_visible(true);
+                self.set_log_view(view);
+            }
+        }
+        let find = ctx.input_mut(|i| i.consume_shortcut(&egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, Key::F)));
+        let slash = ctx.input_mut(|i| {
+            let pressed = i.consume_key(egui::Modifiers::NONE, Key::Slash);
+            if pressed {
+                i.events.retain(|e| !matches!(e, egui::Event::Text(t) if t == "/"));
+            }
+            pressed
+        });
+        if find || slash {
+            self.set_explorer_visible(true);
+            self.explorer.focus_filter = true;
+        }
+        if self.projects.selected.is_empty() {
+            return;
+        }
+        if ctx.input(|i| i.key_pressed(Key::Delete)) {
+            self.confirm_delete_runs();
+        }
+        // Ctrl+C is the selected runs' unless the report's Points table or
+        // a word selected there has the keys.
+        let elsewhere = self.explorer.points_have_keys || self.explorer.keys_elsewhere;
+        if !elsewhere && ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Copy))) {
+            let table = self.table();
+            self.copy_selected_runs(ctx, &table);
+        }
+    }
+
     /// The current row's place in `order` when it is to be brought into view.
     fn take_reveal(&mut self, order: &[Row]) -> Option<usize> {
         let current = self.explorer.current;

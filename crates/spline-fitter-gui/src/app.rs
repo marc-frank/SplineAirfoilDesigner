@@ -689,6 +689,7 @@ impl App {
             }
             self.save_requested = save;
         }
+        // As File > Export CAD: refused, and said why, while a fit runs.
         if pressed(ctrl(Key::E)) && self.fit.is_some() {
             self.on_export_cad();
         }
@@ -754,6 +755,11 @@ impl App {
         // shortcuts while it has the keys, takes it; only then does it
         // cancel the running job.
         let window_keys = modeless_has_keys(ctx, PREFERENCES) || in_shortcuts;
+        // The log's keys work while it is hidden too, as the menu items
+        // that name them do.
+        if !self.explorer_visible && !window_keys {
+            self.hidden_log_keys(ctx);
+        }
         if self.fitting() && !self.popover_open(ctx) && !window_keys && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
             self.on_cancel();
         }

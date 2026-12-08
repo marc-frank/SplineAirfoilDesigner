@@ -1570,6 +1570,15 @@ pub fn rule(ui: &mut Ui, p: &Palette) {
     ui.painter().rect_filled(rect, 0.0, p.rule);
 }
 
+/// Alt+Down opens the focused dropdown's list (Logbook section 8.4), as
+/// Space and Enter do.
+pub(crate) fn alt_down_opens(ui: &Ui, response: &egui::Response) {
+    if response.has_focus() && ui.input_mut(|i| i.consume_key(egui::Modifiers::ALT, egui::Key::ArrowDown)) {
+        egui::Popup::open_id(ui.ctx(), egui::Popup::default_response_id(response));
+        ui.ctx().request_repaint();
+    }
+}
+
 /// A dropdown with a name for assistive tools: that of the label drawn
 /// beside it. One without a tooltip has no other name. It looks like a
 /// field: the field fill, a rule border with an edge at the bottom, its
@@ -1632,6 +1641,9 @@ pub fn named_combo(
             info.current_text_value = Some(text.to_string());
             info
         });
+    }
+    if enabled {
+        alt_down_opens(ui, &response);
     }
     let rect = response.rect;
     if enabled {
@@ -1950,6 +1962,7 @@ pub fn searchable_combo(
         .response;
     *ui.spacing_mut() = spacing;
     *ui.visuals_mut() = visuals;
+    alt_down_opens(ui, &response);
     // A list closed is searched afresh when it opens again.
     if !egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&response)) {
         ui.data_mut(|d| {

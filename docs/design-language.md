@@ -725,9 +725,13 @@ never from content. The least window is 880 x 420 (`MIN_WINDOW`).
   run Enter in the log loads (the shown run's, else the one selected;
   `App::settings_row`). Ctrl+S and Ctrl+Shift+S save also from a field
   being typed in, which gives up the focus and commits its text first,
-  as for Ctrl+Enter. The browser's menus name the shortcuts the page
+  as for Ctrl+Enter. While a fit runs, Ctrl+E is refused as File >
+  Export CAD and the Export icon are, and says why on the status line
+  (the fit kept is the one before, no longer the one on screen); so are
+  the saves of the fit. The browser's menus name the shortcuts the page
   receives (Ctrl+Shift+S; Ctrl+F and Ctrl+R, which `web/fs.js` keeps from
-  the browser), not those the browser keeps (Ctrl+N, Ctrl+Shift+N).
+  the browser, as it keeps F1 and F6), not those the browser keeps
+  (Ctrl+N, Ctrl+Shift+N).
 - **Access keys**: each item keeps its place and key, except where two
   items of a menu shared one: View's Sidebar keeps S, and Scrolling and
   zooming... takes Z.
@@ -803,7 +807,10 @@ out when the rows, the selection or the track's height change.
   Shift and Ctrl, Ctrl+Space, Right and Left on searches, Delete and
   Ctrl+C as before; Enter loads the shown run's settings (a closed
   search's row for its fit; without a shown run, the one selected);
-  Ctrl+A selects every row. F8 and Shift+F8, from anywhere but a field,
+  Ctrl+A selects every row. With the log hidden (Ctrl+Shift+E) its keys
+  still do what the menu items that name them do (`log::hidden_log_keys`):
+  R, P, C, Ctrl+F and / show it and act there, Delete and Ctrl+C act on
+  the selected runs; Ctrl+A waits for the log. F8 and Shift+F8, from anywhere but a field,
   select and show the next or previous row with an alert lamp, wrapping,
   in the order of the rows with the fits of closed searches in their
   place (such a fit's search opens to show it); the status line says, as
@@ -1054,7 +1061,7 @@ that takes the `Palette`; none sets colours of its own.
 | Overview ruler | `widgets::overview_ruler`: a 12-wide scroll bar that maps its rows with ticks, worked out once by `widgets::ruler_marks` (the log, section "The log") |
 | Segmented choice (2 to 4 options) | `widgets::segmented`: equal cells in an edge outline, the chosen one ink with a sheet label. Locked or not available: a rule outline, labels in `disabled`, the chosen cell in `edge` with a sheet label, at full strength |
 | Field | `widgets::number_field`, `int_field`, `scientific_field`, `text_field`: field fill, rule sides, an edge bottom, step chevrons only under the pointer or with focus |
-| Dropdown | `widgets::named_combo`: drawn as a field with a chevron, named by its label |
+| Dropdown | `widgets::named_combo`: drawn as a field with a chevron, named by its label; with the keys, Space, Enter or Alt+Down opens it (`widgets::alt_down_opens`, also for the searchable one and the curvature channel's title) |
 | Checkbox | `widgets::checkbox`: a 14 box with an edge border; checked it is ink with a check in the sheet colour; with the keys, the focus ring around the box. Named, with its state, for a screen reader |
 | Focus | a 2-point ink ring 1 point outside the control |
 | Not available | the control keeps its place: no fill, a rule outline, its value, labels and glyphs in `disabled`; a checked box in `disabled` |

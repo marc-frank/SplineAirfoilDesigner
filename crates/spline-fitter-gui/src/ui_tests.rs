@@ -9224,3 +9224,76 @@ fn a_run_with_a_point_that_is_not_a_number_is_shown() {
         assert!(h.state().fit.is_some(), "the run is shown, comb {comb}");
     }
 }
+
+/// Ctrl+E does what File > Export CAD does: while a fit runs it opens no
+/// dialog for the fit before, and the status line says why.
+#[test]
+fn ctrl_e_waits_for_the_running_fit_as_its_menu_item_does() {
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 81, true);
+    h.run_steps(2);
+    h.state_mut().settings.control_points.value.set(12);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    h.state_mut().settings.control_points.value.set(60);
+    h.state_mut().live_mode = crate::job::LiveMode::Detailed;
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    h.step();
+    assert!(h.state().fitting());
+    key(&mut h, egui::Key::E, egui::Modifiers::COMMAND);
+    assert!(h.state().dialog.is_none(), "no Export CAD dialog while fitting");
+    assert_eq!(h.state().status, "Cancel the fit first (Esc) to export the fit");
+    h.state_mut().on_cancel();
+    finish(&mut h);
+    key(&mut h, egui::Key::E, egui::Modifiers::COMMAND);
+    assert!(h.state().dialog.is_some(), "Export CAD once the fit is over");
+}
+
+/// The log's keys work while the log is hidden, as the menu items that
+/// name them do: R, P and C and Ctrl+F show it and act, Delete asks to
+/// delete the selected runs.
+#[test]
+fn the_log_s_keys_work_while_it_is_hidden() {
+    let mut h = fitted(10);
+    if let Some((row, _)) = h.state_mut().first_row() {
+        h.state_mut().select_run(row);
+    }
+    h.run_steps(2);
+    let hide = |h: &mut Harness<'static, App>| {
+        h.state_mut().set_explorer_visible(false);
+        h.run_steps(2);
+    };
+    hide(&mut h);
+    key(&mut h, egui::Key::P, egui::Modifiers::NONE);
+    assert!(h.state().explorer_visible && h.state().explorer.pivot, "P shows the log in the Pivot view");
+    hide(&mut h);
+    key(&mut h, egui::Key::R, egui::Modifiers::NONE);
+    assert!(h.state().explorer_visible && !h.state().explorer.pivot && !h.state().explorer.chart, "R shows the rows");
+    hide(&mut h);
+    key(&mut h, egui::Key::F, egui::Modifiers::COMMAND);
+    h.run_steps(2);
+    assert!(h.state().explorer_visible, "Ctrl+F shows the log");
+    assert!(h.state().typing(&h.ctx), "and gives its filter the keys");
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    h.ctx.memory_mut(|m| m.request_focus(crate::log::table_focus()));
+    hide(&mut h);
+    assert!(!h.state().projects.selected.is_empty());
+    key(&mut h, egui::Key::Delete, egui::Modifiers::NONE);
+    assert!(h.state().dialog.is_some(), "Delete asks to delete the selected run");
+}
+
+/// Alt+Down opens a focused dropdown's list (Logbook section 8.4).
+#[test]
+fn alt_down_opens_a_dropdown() {
+    use egui::accesskit::Role;
+    use egui_kittest::kittest::Queryable;
+    let mut h = harness();
+    h.run_steps(2);
+    h.get_by_role_and_label(Role::ComboBox, "Live preview").focus();
+    h.run_steps(2);
+    assert!(!egui::Popup::is_any_open(&h.ctx));
+    key(&mut h, egui::Key::ArrowDown, egui::Modifiers::ALT);
+    h.run_steps(1);
+    assert!(egui::Popup::is_any_open(&h.ctx), "the list is open");
+}

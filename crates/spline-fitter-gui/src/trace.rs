@@ -1527,6 +1527,7 @@ fn quantity_menu(ui: &mut Ui, p: &Palette, id: egui::Id, title: Rect, text: Rect
     Glyph::ChevronDown.paint(ui.painter(), chevron.center(), size::GLYPH, if response.hovered() { p.ink } else { p.pencil });
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, crate::overlays::QUANTITIES[quantity]));
     let response = response.on_hover_text(QUANTITY_TIP).on_hover_cursor(egui::CursorIcon::PointingHand);
+    crate::widgets::alt_down_opens(ui, &response);
     let mut chosen = None;
     egui::Popup::menu(&response).style(crate::app::menu_items_style(p)).show(|ui| {
         let entries: Vec<(&str, &str)> = crate::overlays::QUANTITIES.iter().map(|q| (*q, "")).collect();

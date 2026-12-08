@@ -206,6 +206,10 @@ pub(crate) fn could_not_save(path: &Path, error: &str) -> String {
 /// What a finished save says: the browser downloads the file.
 const SAVED: &str = if cfg!(target_arch = "wasm32") { "Downloaded" } else { "Saved" };
 
+/// Why a save of the fit waits while a fit runs: the fit kept is the one
+/// before, no longer the one on screen (the menu items are disabled).
+const FIT_RUNS_SAVE: &str = "Cancel the fit first (Esc) to save the fit";
+
 fn extension(path: &Path) -> String {
     path.extension().map(|e| format!(".{}", e.to_string_lossy().to_lowercase())).unwrap_or_default()
 }
@@ -598,6 +602,9 @@ impl App {
 
     /// File > Save fitted airfoil: asks for the points per side first.
     pub fn on_save_airfoil(&mut self) {
+        if self.fitting() {
+            return self.set_status(FIT_RUNS_SAVE);
+        }
         let (Some(_), Some(airfoil)) = (&self.fit, &self.airfoil) else {
             return self.set_status("No fitted spline to save");
         };
@@ -622,6 +629,9 @@ impl App {
 
     /// File > Save spline.
     pub fn on_save_spline(&mut self) {
+        if self.fitting() {
+            return self.set_status(FIT_RUNS_SAVE);
+        }
         let (Some(fit), Some(airfoil)) = (self.fit.clone(), self.airfoil.clone()) else {
             return self.set_status("No fitted spline to save");
         };
@@ -658,6 +668,11 @@ impl App {
     pub fn on_export_cad(&mut self) {
         if self.fit.is_none() {
             return self.set_status("No fitted spline to export");
+        }
+        // The fit kept is the one before the fit that runs, no longer the
+        // one on screen (the menu item and the Export icon are disabled).
+        if self.fitting() {
+            return self.set_status("Cancel the fit first (Esc) to export the fit");
         }
         self.dialog = Some(Dialog::cad(&self.store));
     }
