@@ -194,6 +194,9 @@ struct Group {
 /// The Report tab's content, gathered before it is drawn.
 #[derive(Default)]
 struct Content {
+    /// With several rows selected, what is selected and what the plots
+    /// draw of it ([`App::selection_line`]), over the title.
+    selection: Option<String>,
     title: String,
     sub: Vec<String>,
     what: Option<String>,
@@ -676,9 +679,26 @@ impl App {
         self.report_content().what
     }
 
+    /// The Report tab's selection line and title.
+    #[cfg(test)]
+    pub fn report_head(&mut self) -> (Option<String>, String) {
+        let c = self.report_content();
+        (c.selection, c.title)
+    }
+
     /// What the Report tab says, gathered from the shown fit and its run.
     fn report_content(&mut self) -> Content {
-        let k = self.projects.selected.len();
+        // Several rows selected: the report stays the shown run's, the
+        // run the plots show, under a line that names the selection and
+        // the runs compared with it.
+        let selection = self.selection_line();
+        let mut c = self.report_of_shown();
+        c.selection = selection;
+        c
+    }
+
+    /// The report of the shown fit and its run.
+    fn report_of_shown(&mut self) -> Content {
         if self.fitting() {
             let last = self.loss.last();
             let mut facts = vec![fact("Evaluations", self.loss.len().to_string())];
@@ -696,17 +716,6 @@ impl App {
         // A failed fit made no run to title: its verdict alone.
         if self.fit_failed().is_some() {
             return Content { verdict: self.verdict(), ..Default::default() };
-        }
-        // Several runs selected: the report waits for one (design system
-        // 7.3; keeping the shown run's report under a line that names the
-        // selection, as the explorer design's section 1, item 8 proposes,
-        // waits for the owner's yes).
-        if k > 1 {
-            return Content {
-                title: format!("{k} runs selected"),
-                what: Some("Select one run to see its report.".into()),
-                ..Default::default()
-            };
         }
         if !self.ensure_report_panel() {
             // With nothing loaded the sheet's invitation is the one action
@@ -1028,6 +1037,14 @@ impl App {
 /// its verdict.
 fn report_header(ui: &mut Ui, p: &Palette, c: &Content) -> Option<NoticeAction> {
     ui.spacing_mut().item_spacing.y = 0.0;
+    // Over the run, what is selected and compared with it: wrapped, as it
+    // names every run drawn.
+    if let Some(line) = &c.selection {
+        ui.add(egui::Label::new(RichText::new(line).color(p.pencil)).wrap());
+        if !c.title.is_empty() {
+            ui.add_space(size::LABEL_GAP);
+        }
+    }
     if !c.title.is_empty() {
         ui.add(egui::Label::new(RichText::new(&c.title).font(crate::fonts::bold_id(typeface::TITLE)).color(p.ink)).truncate());
     }
@@ -1036,7 +1053,7 @@ fn report_header(ui: &mut Ui, p: &Palette, c: &Content) -> Option<NoticeAction> 
     }
     let reading = |text: &str, color| RichText::new(text).size(typeface::READING).color(color);
     if let Some(what) = &c.what {
-        if !c.title.is_empty() {
+        if !c.title.is_empty() || c.selection.is_some() {
             ui.add_space(size::LABEL_GAP);
         }
         ui.add(egui::Label::new(reading(what, p.ink)).wrap());

@@ -1203,8 +1203,10 @@ Python results), and differs on purpose where the behaviour was a defect:
 - Comparing runs (Python had none): the other selected runs of the shown
   run's airfoil, at most the three nearest in the log, are drawn beside it
   as thin phantom curves on the profile and lines in the trace, named in
-  the sheet's title row; with several runs selected the report column
-  asks for one run, as the design says. On the profile the nearest mark
+  the sheet's title row; with several rows selected the report column
+  keeps the shown run's report under a line that names the selection
+  and the runs compared with it ("3 runs selected; the plots compare
+  run 4 with run 7 and run 9"). On the profile the nearest mark
   under the pointer wins, and where a compared run lies on the shown one
   the shown run's marks come first. Stop comparing (Esc) selects the
   shown run alone.

@@ -205,11 +205,20 @@ selected runs", narrow ", 2 compared"; its tooltip names those drawn and
 the selected runs of other airfoils), with a Stop comparing x icon before
 Export ("Stop comparing (Esc)"), which selects the shown run alone. Esc:
 a popup closes, else the fit is cancelled, else a pinned probe is let
-go, else comparing stops. With several runs selected the report column
-is titled "3 runs selected" and says "Select one run to see its report."
-(design system 7.3; keeping the shown run's report there waits for the
-owner's yes). While a fit runs the selected runs of its airfoil stay
-drawn behind the live curve.
+go, else comparing stops. With several rows selected the Report tab
+stays the shown run's report (the run the plots show; while a fit runs,
+the fit's), and over its title one line in pencil, wrapped, names the
+selection and what the plots draw of it, the compared runs as the title
+row names them: "5 runs selected; the plots compare run 1 with run 2,
+run 3 and run 24; 1 of another airfoil is not drawn". The selection is
+counted by kind ("2 runs and 1 search selected", "2 airfoils
+selected"); the shown run is marked "(not selected)" where no selected
+row holds it (its own, its search's or its airfoil's); past three it
+says ", the nearest 3 of 4 in the log"; with nothing compared "the plots
+show run 1 alone"; with no run shown (a failed fit) "the plots compare
+run 1, run 2 and run 3". With one row selected the title names it and
+there is no such line. While a fit runs the selected runs of its airfoil
+stay drawn behind the live curve.
 
 ### The trace (`trace.rs`)
 
@@ -598,7 +607,9 @@ In the body:
   only then is the name cut short. View > Fit report (Ctrl+R) shows the
   column, or picks the Report tab where it is folded; without a fit the
   report says how to make one.
-- **The Report tab** heads with the run, what it is and its verdict. The
+- **The Report tab** heads with the run, what it is and its verdict
+  (with several rows selected, under the line that names them; see
+  comparing runs above). The
   header stays pinned over the groups while it leaves them room for a
   group head and the whole convergence chart (`GROUPS_LEAST`); in a lower
   sheet it scrolls with them. The report's charts sit in a page that

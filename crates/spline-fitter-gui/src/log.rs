@@ -360,7 +360,7 @@ pub(crate) fn ribbon_text(unseen: &BTreeMap<Row, usize>) -> String {
 }
 
 /// Groups a count's digits: "12,407".
-fn grouped(n: usize) -> String {
+pub(crate) fn grouped(n: usize) -> String {
     format_count_with(n, "", "").trim_end().to_string()
 }
 

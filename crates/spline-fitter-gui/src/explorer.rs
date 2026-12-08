@@ -1562,7 +1562,7 @@ impl App {
             return Info { airfoil: shown, note: Some("Select a run to view details".into()), pairs: vec![] };
         }
         if k > 1 {
-            return Info { airfoil: shown, note: Some(format!("{k} runs selected")), pairs: vec![] };
+            return Info { airfoil: shown, note: Some(self.selection_words()), pairs: vec![] };
         }
         let row = *self.projects.selected.iter().next().unwrap();
         if let Some(search) = row.search().and_then(|s| self.projects.search(s)) {

@@ -5,12 +5,15 @@
 //! the log (on a tie the one above); selecting is comparing, so there is
 //! no command of its own, and "Stop comparing" (Esc) selects the shown run
 //! alone. While a fit runs the selected runs of its airfoil stay drawn
-//! behind the live curve.
+//! behind the live curve. With several rows selected the report names
+//! them and the runs compared over the shown run's report
+//! ([`App::selection_line`]).
 
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
-use spline_fitter::formatting::number;
+use spline_fitter::formatting::{format_count_with, number};
+use spline_fitter::project::Run;
 
 use crate::app::App;
 use crate::explorer::Row;
@@ -44,12 +47,7 @@ impl Comparing {
     /// "run 9410", "run 9410 and run 9411", "run 9410, run 9411 and run
     /// 9413".
     fn drawn_names(&self) -> String {
-        let names: Vec<&str> = self.rows.iter().map(|(_, n)| n.as_str()).collect();
-        match names.as_slice() {
-            [] => String::new(),
-            [one] => one.to_string(),
-            [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
-        }
+        listed(&self.rows.iter().map(|(_, n)| n.as_str()).collect::<Vec<_>>())
     }
 
     /// The title row's words after the run, long and short: ", compared
@@ -82,6 +80,25 @@ impl Comparing {
             n => text += &format!(" {n} selected runs are of other airfoils and are not drawn."),
         }
         text
+    }
+}
+
+/// "a", "a and b", "a, b and c".
+fn listed(names: &[&str]) -> String {
+    match names {
+        [] => String::new(),
+        [one] => one.to_string(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
+/// Whether `row` holds `run`: its own row, or the search or the airfoil
+/// whose row holds it as a folder holds its rows.
+fn holds(row: Row, run: &Run) -> bool {
+    match row {
+        Row::Run(n) => n == run.number,
+        Row::Search(s) => run.search == Some(s),
+        Row::Airfoil(key) => run.airfoil == key,
     }
 }
 
@@ -194,6 +211,68 @@ impl App {
         self.explorer.current = Some(row);
         self.explorer.reveal = true;
         self.mark_selection();
+    }
+
+    /// What is selected, by kind, in the log's words: "3 runs selected",
+    /// "2 runs and 1 search selected".
+    pub(crate) fn selection_words(&self) -> String {
+        let (mut runs, mut searches, mut airfoils) = (0, 0, 0);
+        for row in &self.projects.selected {
+            match row {
+                Row::Run(_) => runs += 1,
+                Row::Search(_) => searches += 1,
+                Row::Airfoil(_) => airfoils += 1,
+            }
+        }
+        let kinds: Vec<String> = [(runs, "run", "runs"), (searches, "search", "searches"), (airfoils, "airfoil", "airfoils")]
+            .into_iter()
+            .filter(|(n, ..)| *n > 0)
+            .map(|(n, one, many)| format_count_with(n, one, many))
+            .collect();
+        format!("{} selected", listed(&kinds.iter().map(String::as_str).collect::<Vec<_>>()))
+    }
+
+    /// With several rows selected, the report's first line: what is
+    /// selected and what of it the plots draw beside their own curve
+    /// (the shown run, or the fit running), the compared runs as the
+    /// title row names them: "3 runs selected; the plots compare run 4
+    /// with run 7 and run 9". The shown run is marked "(not selected)"
+    /// where no selected row holds it; past three the nearest in the log
+    /// are named; selected runs of other airfoils are counted. None with
+    /// one row selected or none: the report's title names the run.
+    pub(crate) fn selection_line(&mut self) -> Option<String> {
+        if self.projects.selected.len() < 2 {
+            return None;
+        }
+        self.refresh_compared();
+        // The plots' own curve: the fit running, the shown run, or a fit
+        // that is no run of the log; none after a failed fit.
+        let own = if self.fitting() {
+            Some("the fit".to_string())
+        } else if self.fit_failed().is_some() {
+            None
+        } else if let Some(run) = self.projects.shown() {
+            let held = self.projects.selected.iter().any(|&row| holds(row, run));
+            Some(format!("run {}{}", run.number, if held { "" } else { " (not selected)" }))
+        } else {
+            self.fit.as_ref().map(|_| "the fit".to_string())
+        };
+        let c = &self.comparing;
+        let drawn = c.drawn_names();
+        let nearest = if c.total > c.rows.len() { format!(", the nearest {} of {} in the log", c.rows.len(), c.total) } else { String::new() };
+        let plots = match (own, c.rows.len()) {
+            (Some(own), 0) => format!("the plots show {own} alone"),
+            (Some(own), _) => format!("the plots compare {own} with {drawn}{nearest}"),
+            (None, 0) => "the plots show none of them".to_string(),
+            (None, 1) => format!("the plots show {drawn}"),
+            (None, _) => format!("the plots compare {drawn}{nearest}"),
+        };
+        let others = match c.other_airfoils {
+            0 => String::new(),
+            1 => "; 1 of another airfoil is not drawn".to_string(),
+            n => format!("; {} of other airfoils are not drawn", crate::log::grouped(n)),
+        };
+        Some(format!("{}; {plots}{others}", self.selection_words()))
     }
 
     /// The compared run drawn in ink: the one whose row is under the

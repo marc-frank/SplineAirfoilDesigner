@@ -8697,8 +8697,12 @@ fn selected_runs_of_the_airfoil_are_compared_with_the_shown_one() {
     assert_eq!(plot.drawn.compared_labels.iter().map(|(_, t)| t.as_str()).collect::<Vec<_>>(), ["run 2", "run 3", "run 24, cancelled"], "a cancelled run says so");
     assert_eq!(h.state().trace.drawn.compared_lines, 6, "a deviation and a curvature line each");
     assert!(h.query_by_label("run 1, compared with run 2, run 3 and run 24").is_some(), "the title row");
-    // The report waits for one run (design system 7.3).
-    assert!(h.query_by_label("Select one run to see its report.").is_some());
+    // The report stays the shown run's, under a line that names the
+    // selection and the runs compared with it.
+    let line = "5 runs selected; the plots compare run 1 with run 2, run 3 and run 24; 1 of another airfoil is not drawn";
+    assert_eq!(h.state_mut().report_head(), (Some(line.to_string()), "Run 1".to_string()));
+    assert!(h.query_by_label(line).is_some(), "drawn over the run");
+    assert!(h.state().verdict().is_some(), "with its verdict");
     // The trace's labels stand inside their channels, clear of the next
     // channel's title line.
     {
@@ -8730,6 +8734,10 @@ fn selected_runs_of_the_airfoil_are_compared_with_the_shown_one() {
         assert_eq!(c.title_words().unwrap().0, ", compared with 3 of 4 selected runs");
     }
     assert!(h.state().main_plot.drawn.key.contains(&"3 of 4 selected runs drawn".to_string()), "{:?}", h.state().main_plot.drawn.key);
+    assert_eq!(
+        h.state_mut().report_head().0.unwrap(),
+        "6 runs selected; the plots compare run 1 with run 2, run 3 and run 24, the nearest 3 of 4 in the log; 1 of another airfoil is not drawn"
+    );
     shot(&mut h, "p9_compare_cap_1500");
     // The log's row under the pointer draws its run's lines in ink.
     let log = h.state().regions.log.unwrap();
@@ -8756,6 +8764,9 @@ fn selected_runs_of_the_airfoil_are_compared_with_the_shown_one() {
     assert_eq!(h.state().projects.shown_run, Some(number), "the clicked run is shown");
     assert_eq!(h.state().projects.selected, selected, "the selection stays");
     assert_eq!(h.state().comparing.total, 4, "the run shown before is compared now");
+    let (line, title) = h.state_mut().report_head();
+    assert_eq!(title, format!("Run {number}"), "the report follows the shown run");
+    assert!(line.unwrap().starts_with(&format!("6 runs selected; the plots compare run {number} with ")));
     // Stop comparing: Esc selects the shown run alone.
     hover_at(&mut h, egui::pos2(5.0, 5.0));
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
@@ -8763,6 +8774,115 @@ fn selected_runs_of_the_airfoil_are_compared_with_the_shown_one() {
     assert_eq!(h.state().projects.selected.len(), 1);
     assert!(!h.state().comparing.any());
     assert!(h.state().main_plot.compared.is_empty() && h.state().trace.drawn.compared_lines == 0);
+    assert_eq!(h.state_mut().report_head().0, None, "one run selected: its title names it");
+}
+
+/// With several rows selected the report stays the shown run's, under a
+/// line naming the selection and what the plots draw of it, for every
+/// kind of row and wherever the shown run stands.
+#[test]
+fn the_report_of_several_rows_selected_names_them_over_the_shown_run() {
+    let mut h = small_project(1500.0, 950.0);
+    h.state_mut().zoom_ms = 0;
+    let head = |h: &mut Harness<'static, App>| {
+        h.run_steps(3);
+        h.state_mut().report_head()
+    };
+    let order = |h: &mut Harness<'static, App>| h.state_mut().table().order.clone();
+    // The shown run not among the selection: it is said.
+    h.state_mut().select_run(Row::Run(1));
+    h.run_steps(3);
+    let rows = order(&mut h);
+    for n in [2, 3, 1] {
+        h.state_mut().click_run(Row::Run(n), &rows, egui::Modifiers::COMMAND);
+    }
+    assert_eq!(
+        head(&mut h),
+        (Some("2 runs selected; the plots compare run 1 (not selected) with run 2 and run 3".into()), "Run 1".into())
+    );
+    shot(&mut h, "p9_report_not_selected_1500");
+    // Only runs of another airfoil beside the shown one: it alone is drawn.
+    h.state_mut().select_run(Row::Run(1));
+    h.state_mut().click_run(Row::Run(4), &rows, egui::Modifiers::COMMAND);
+    assert_eq!(head(&mut h).0.unwrap(), "2 runs selected; the plots show run 1 alone; 1 of another airfoil is not drawn");
+    h.state_mut().click_run(Row::Run(5), &rows, egui::Modifiers::COMMAND);
+    assert_eq!(head(&mut h).0.unwrap(), "3 runs selected; the plots show run 1 alone; 2 of other airfoils are not drawn");
+    // A search and a run: the search shows the fit it ended on, and is
+    // named as the title row names it where it is compared.
+    let search = h.state().projects.searches()[0].number;
+    let ended_on = {
+        let p = &h.state().projects;
+        p.search_result(p.search(search).unwrap()).unwrap().number
+    };
+    h.state_mut().select_run(Row::Search(search));
+    h.run_steps(3);
+    assert_eq!(h.state().projects.shown_run, Some(ended_on));
+    h.state_mut().click_run(Row::Run(4), &rows, egui::Modifiers::COMMAND);
+    assert_eq!(
+        head(&mut h),
+        (Some(format!("1 run and 1 search selected; the plots compare run {ended_on} with run 4")), format!("Run {ended_on}"))
+    );
+    // A search's runs: another of its fits selected too.
+    h.state_mut().toggle_search(search, true);
+    h.run_steps(2);
+    let rows = order(&mut h);
+    let fit = h.state().projects.file.as_ref().unwrap().fits_of(search).map(|r| r.number).find(|&n| n != ended_on).unwrap();
+    h.state_mut().click_run(Row::Run(fit), &rows, egui::Modifiers::COMMAND);
+    let line = head(&mut h).0.unwrap();
+    assert!(line.starts_with(&format!("2 runs and 1 search selected; the plots compare run {ended_on} with ")), "{line}");
+    assert!(line.contains(&format!("run {fit}")) && line.contains("run 4"), "{line}");
+    shot(&mut h, "p9_report_search_1500");
+    // That fit shown: the search's row holds it, and the search is compared
+    // through the fit it ended on.
+    h.state_mut().select_run(Row::Run(fit));
+    h.run_steps(2);
+    h.state_mut().click_run(Row::Search(search), &rows, egui::Modifiers::COMMAND);
+    h.state_mut().click_run(Row::Run(4), &rows, egui::Modifiers::COMMAND);
+    assert_eq!(
+        head(&mut h),
+        (Some(format!("2 runs and 1 search selected; the plots compare run {fit} with run 4 and search {search}")), format!("Run {fit}"))
+    );
+    h.state_mut().toggle_search(search, false);
+    h.run_steps(2);
+    // Airfoils' rows stand for their airfoils: none is compared.
+    h.state_mut().set_group_by_airfoil(true);
+    h.run_steps(3);
+    let rows = order(&mut h);
+    let airfoils: Vec<Row> = rows.iter().copied().filter(|r| matches!(r, Row::Airfoil(_))).collect();
+    assert_eq!(airfoils.len(), 2);
+    h.state_mut().select_run(airfoils[0]);
+    h.run_steps(2);
+    h.state_mut().click_run(airfoils[1], &rows, egui::Modifiers::COMMAND);
+    let shown = h.state().projects.shown_run.unwrap();
+    assert_eq!(head(&mut h), (Some(format!("2 airfoils selected; the plots show run {shown} alone")), format!("Run {shown}")));
+    h.state_mut().set_group_by_airfoil(false);
+    h.run_steps(3);
+    // While a fit runs: the fit, compared with the selected runs of its
+    // airfoil.
+    let rows = order(&mut h);
+    h.state_mut().select_run(Row::Run(1));
+    for n in [2, 3] {
+        h.state_mut().click_run(Row::Run(n), &rows, egui::Modifiers::COMMAND);
+    }
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    assert!(h.state().fitting());
+    assert_eq!(
+        head(&mut h),
+        (Some("3 runs selected; the plots compare the fit with run 1, run 2 and run 3".into()), "Fitting".into())
+    );
+    h.state_mut().on_cancel();
+    finish(&mut h);
+    // None shown: a failed fit draws the selected runs alone.
+    h.state_mut().select_run(Row::Run(1));
+    for n in [2, 3] {
+        h.state_mut().click_run(Row::Run(n), &rows, egui::Modifiers::COMMAND);
+    }
+    h.state_mut().show_failure("section 1 has 4 points, too few for its end conditions".into());
+    let (line, title) = head(&mut h);
+    assert_eq!(line.unwrap(), "3 runs selected; the plots compare run 1, run 2 and run 3");
+    assert!(title.is_empty() && h.state().verdict().is_some_and(|v| v.short == "Failed"), "the failure's verdict under it");
+    shot(&mut h, "p9_report_failed_1500");
 }
 
 /// Presses the primary button at `from` with `modifiers`, drags to `to`
