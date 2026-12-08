@@ -525,6 +525,12 @@ impl ParsedAirfoil {
     pub fn as_read(&self) -> (Vec<Vec2>, i32) {
         self.with_corrections(&[])
     }
+
+    /// The decimal places the file writes its coordinates with (of
+    /// `read_points`, before they are normalized).
+    pub fn read_precision(&self) -> i32 {
+        self.read_precision
+    }
 }
 
 /// Coordinates without outliers, normalized, and the precision of the file's
