@@ -760,6 +760,7 @@ impl App {
         self.projects = crate::explorer::Projects::default();
         self.projects.touch();
         self.explorer.forget_points();
+        self.explorer.forget_open_rows();
         self.refresh_comparison();
     }
 
@@ -859,6 +860,7 @@ impl App {
         let first_airfoil = project.airfoils.first().map(|a| a.key);
         self.clear_airfoil();
         self.projects = crate::explorer::Projects::default();
+        self.explorer.forget_open_rows();
         self.projects.file = Some(project);
         self.projects.path = Some(path.to_path_buf());
         self.projects.touch();
@@ -1130,35 +1132,24 @@ impl App {
         if k == 0 || self.fitting() {
             return;
         }
-        let airfoils: Vec<AirfoilKey> = self.projects.selected.iter().filter_map(|r| r.airfoil()).collect();
-        let (title, message, accept) = if airfoils.is_empty() {
-            (
+        let removal = self.removal();
+        let (title, message, accept) = match removal.airfoils.as_slice() {
+            [] => (
                 "Delete runs".to_string(),
                 format!("Delete {k} run{} from the project? Edit > Restore deleted runs brings them back.", plural(k)),
                 format!("Delete {k} run{}", plural(k)),
-            )
-        } else {
-            // Every run of those airfoils goes, and the other runs selected.
-            let runs = self
-                .projects
-                .runs()
-                .iter()
-                .filter(|r| airfoils.contains(&r.airfoil) || self.projects.selected.contains(&crate::explorer::Row::Run(r.number)))
-                .count();
-            let a = airfoils.len();
-            let what = if a == 1 { self.projects.airfoil_name(airfoils[0]).to_string() } else { format!("{a} airfoils") };
-            let runs_words = match (runs, a) {
-                (0, _) => String::new(),
-                (1, 1) => " and its run".into(),
-                (n, 1) => format!(" and its {n} runs"),
-                (1, _) => " and their run".into(),
-                (n, _) => format!(" and their {n} runs"),
-            };
-            (
-                "Remove airfoils".to_string(),
-                format!("Remove {what}{runs_words} from the project? Edit > Restore deleted runs brings them back."),
-                format!("Remove {what}"),
-            )
+            ),
+            // Every run of those airfoils goes, and what else is selected,
+            // said apart (Logbook detail 14.3); a long name gives way to
+            // its noun on the button.
+            airfoils => {
+                let name = self.projects.airfoil_name(airfoils[0]).to_string();
+                let (title, button) = match airfoils.len() {
+                    1 => ("Remove airfoil".to_string(), format!("Remove {}", crate::dialogs::button_object(&name, "airfoil"))),
+                    a => ("Remove airfoils".to_string(), format!("Remove {a} airfoils")),
+                };
+                (title, format!("Remove {} from the project? Edit > Restore deleted runs brings them back.", removal.words(&name)), button)
+            }
         };
         self.dialog = Some(Dialog::Confirm(crate::dialogs::Confirm {
             title,

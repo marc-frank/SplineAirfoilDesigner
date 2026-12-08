@@ -603,8 +603,18 @@ Python results), and differs on purpose where the behaviour was a defect:
   airfoil lists the airfoils instead, a row each (its run count, its
   best run's Max deviation and Control points), opening to its runs; an
   airfoil not fitted is a row of its own, "not fitted", and selecting it
-  shows its points. A project file holds one outline an airfoil, so the
-  Airfoil block offers no choice of outlines.
+  shows its points. It is filtered by its name alone (the words of the
+  filter text and the Airfoil column's filter, whose list holds it): a
+  filter on a column it has no value in leaves it shown. Delete on
+  airfoil rows asks "Remove naca0012 and its 2 runs, and 3 other runs,
+  from the project?" (runs of other airfoils selected counted apart),
+  with "Remove airfoil" over one and "Remove 2 airfoils" on the button for
+  several. Turned off (or in the Pivot and the Chart), an airfoil's row
+  in the selection becomes its best run's. The airfoils and searches open
+  are of the project: another project, or a new one, starts with them
+  closed, and they are not kept between sessions. A project file holds
+  one outline an airfoil, so the Airfoil block offers no choice of
+  outlines.
 - An airfoil is called by its file, not by the first line of the file: a
   file is named after its airfoil, while the first line says anything
   about it (`as5045.dat` begins "AS5045 (15%) | Ref: http://..."). The file
@@ -1007,7 +1017,9 @@ Python results), and differs on purpose where the behaviour was a defect:
     converge, failed or was cancelled, and the vertical scroll bar marks
     where they, the selected runs and the shown run are among all the
     rows; the count says how many missed, and a click on that clause goes
-    to the next one.
+    to the next one. A closed row (a search's, or an airfoil's in Group
+    by airfoil) is marked there once for the rows inside it that need
+    attention, where F8 stops.
   - Filters show as tokens before the field: Not, each column filter, and
     a bare comparison ("RMS deviation > 1e-05", the rule it always
     followed, now said). Ctrl+F or / reach the field, Enter returns to the
@@ -1023,7 +1035,8 @@ Python results), and differs on purpose where the behaviour was a defect:
     did that alone before). A column head takes the keys too: Enter sorts,
     Alt+Down opens its filter.
   - Runs a batch appends below the rows in view are counted in a ribbon at
-    the rows' foot ("248 new runs below. Ctrl+End shows them"); the view
+    the rows' foot ("248 new runs below. Ctrl+End shows them", or "12 new
+    runs below, in 3 airfoils" where they are inside closed rows); the view
     keeps its place, as it did.
   - The pivot greys the settings every run shares and can hide them (Only
     differences).
@@ -1047,7 +1060,8 @@ Python results), and differs on purpose where the behaviour was a defect:
   - A column's filter lists how many runs hold each value, and its
     condition shows its syntax under it.
   - While a fit runs, picking a run says "Cancel the fit (Esc) to show
-    another run" instead of showing it.
+    another run" instead of showing it ("... another airfoil" on an
+    airfoil's row).
 - Unsaved changes (runs, and airfoils added or removed), replacing a
   project file and deleting runs ask in a dialog of the app, in its theme,
   instead of the system's message box; the question about unsaved changes
@@ -1104,7 +1118,10 @@ Python results), and differs on purpose where the behaviour was a defect:
   box, the axis titles x/c and y/c level in the left gutter, one level of
   ticks pointing out, a chain line along the chord, and a tick and a chip
   ("G3", "G0, corner") at every junction, its measured jumps in its
-  tooltip. The comb is compressed (`r asinh(v / r)`, as the trace is)
+  tooltip; a chip's border is alert where a jump contradicts the
+  continuity fitted (κ at G2 or C2 and up, dκ/ds at G3 or C3) by more than
+  the solver settles, measured against the size of κ or dκ/ds there on a
+  unit chord, and 1 where that is smaller. The comb is compressed (`r asinh(v / r)`, as the trace is)
   and at an automatic scale by default, its median tooth 8 points at any
   zoom; Linear and Fixed (0.05 chord for each unit of the quantity) give
   Python's comb, and Fixed with the compressed law fixes its reference at

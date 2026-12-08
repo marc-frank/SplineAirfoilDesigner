@@ -186,6 +186,9 @@ struct Group {
     chart: Chart,
     /// A sentence over the facts.
     lead: Option<String>,
+    /// A caution among its facts: closed, its head begins its values with
+    /// the hollow-triangle lamp in alert, and says this on hover.
+    caution: Option<String>,
 }
 
 /// The Report tab's content, gathered before it is drawn.
@@ -451,21 +454,23 @@ impl App {
         let report = fit.report.as_ref();
         let rows = report.map(|r| r.junction_rows()).unwrap_or_default();
         let measures = report.and_then(|r| r.fairness.as_ref()).map(|f| f.junctions.as_slice()).unwrap_or_default();
+        // The outline's chord (from its trailing edge to the point farthest
+        // from it), whatever cut is on screen: it is of the outline.
+        let chord = self.airfoil.as_ref().and_then(|a| crate::profiles::chord_length(&a.coordinates)).unwrap_or(1.0);
         let airfoil = self.airfoil.as_ref().filter(|a| a.num_sections() == sections);
-        // The outline's chord: its x extent.
-        let chord = airfoil.map_or(1.0, |a| {
-            let (lo, hi) = a.coordinates.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), q| (l.min(q.x), h.max(q.x)));
-            hi - lo
-        });
+        // What the jumps are measured against: κ and dκ/ds where they are.
+        let sizes = if measures.is_empty() { Vec::new() } else { spline_fitter::analysis::junction_sizes(&fit.curves()) };
         (0..sections.saturating_sub(1))
             .map(|k| {
                 let label = fitted.get(k).cloned();
                 let caution = label.as_ref().zip(measures.get(k)).and_then(|(label, m)| {
-                    let (what, by) = match m.contradicts(order_of(label), chord)? {
+                    let size = sizes.get(k).copied().unwrap_or_default();
+                    // In the readout's own form, as the measures under it.
+                    let (what, by) = match m.contradicts(order_of(label), chord, size)? {
                         Jump::Curvature(v) => ("the curvature", v),
                         Jump::CurvatureSlope(v) => ("the slope of the curvature, dκ/ds,", v),
                     };
-                    Some(format!("Fitted {label}, but {what} jumps by {} here.", number(by, ".2g")))
+                    Some(format!("Fitted {label}, but {what} jumps by {} here.", number(by, ".2e")))
                 });
                 JunctionFact {
                     at: self.junction_place(sections, k).unwrap_or_else(|| (k + 1).to_string()),
@@ -684,7 +689,7 @@ impl App {
             return Content {
                 title: "Fitting".into(),
                 what: Some("The report of this fit shows when it is done.".into()),
-                groups: vec![Group { name: "Solver", summary: String::new(), facts, chart: Chart::Convergence, lead: None }],
+                groups: vec![Group { name: "Solver", summary: String::new(), facts, chart: Chart::Convergence, lead: None, caution: None }],
                 ..Default::default()
             };
         }
@@ -768,7 +773,7 @@ impl App {
         // A search's own facts, as the explorer's info box gave them.
         if search_row.is_some() && !info.pairs.is_empty() {
             let facts = info.pairs.iter().map(|(l, v)| fact(l.clone(), v.clone())).collect();
-            c.groups.push(Group { name: "Search", summary: String::new(), facts, chart: Chart::None, lead: None });
+            c.groups.push(Group { name: "Search", summary: String::new(), facts, chart: Chart::None, lead: None, caution: None });
         }
         // Deviation.
         let mut deviation = vec![Fact {
@@ -809,6 +814,7 @@ impl App {
             facts: deviation,
             chart: Chart::None,
             lead: None,
+            caution: None,
         });
         // Fairness and the junctions.
         if let Some(f) = &report.fairness {
@@ -820,7 +826,7 @@ impl App {
                 fact("Max curvature", number(f.max_curvature, ".4g")),
                 fact("Roughness ∫(dκ/ds)² ds", number(f.roughness, ".4g")),
             ];
-            c.groups.push(Group { name: "Fairness", summary, facts, chart: Chart::None, lead: None });
+            c.groups.push(Group { name: "Fairness", summary, facts, chart: Chart::None, lead: None, caution: None });
             let junctions: Vec<JunctionFact> = self.junction_facts(&fit, run).into_iter().filter(|j| j.measured.is_some()).collect();
             if !junctions.is_empty() {
                 let fitted = run.and_then(|r| r.curve_continuity()).unwrap_or_default();
@@ -835,12 +841,27 @@ impl App {
                     }
                 }
                 let n = junctions.len();
+                // Closed, its head keeps a caution in view: the lamp, how
+                // many jump, and on hover what was found where.
+                let cautioned: Vec<&JunctionFact> = junctions.iter().filter(|j| j.caution.is_some()).collect();
+                let jumps = match (n, cautioned.len()) {
+                    (_, 0) => String::new(),
+                    // Short, to stay whole in the head: the tooltip says
+                    // what jumps, by how much.
+                    (1, _) => ", jumps".into(),
+                    (_, m) => format!("; {m} jump{}", if m == 1 { "s" } else { "" }),
+                };
                 let summary = format!(
-                    "{n} junction{}{}",
+                    "{n} junction{}{}{jumps}",
                     if n == 1 { "" } else { "s" },
                     if fitted.is_empty() { String::new() } else { format!(", fitted {}", fitted.join(", ")) }
                 );
-                c.groups.push(Group { name: "Junctions", summary, facts, chart: Chart::None, lead: None });
+                let caution = match cautioned.as_slice() {
+                    [] => None,
+                    [one] => one.caution.clone(),
+                    several => Some(several.iter().map(|j| format!("Junction {}: {}", j.at, j.caution.as_deref().unwrap_or(""))).collect::<Vec<_>>().join("\n")),
+                };
+                c.groups.push(Group { name: "Junctions", summary, facts, chart: Chart::None, lead: None, caution });
             }
         }
         // The curve as fitted.
@@ -868,7 +889,7 @@ impl App {
             .filter(|s| !s.is_empty())
             .collect::<Vec<_>>()
             .join(", ");
-        c.groups.push(Group { name: "Curve", summary, facts: curve, chart: Chart::None, lead: None });
+        c.groups.push(Group { name: "Curve", summary, facts: curve, chart: Chart::None, lead: None, caution: None });
         // The shape.
         if let Some(s) = &report.shape {
             let at_chord = |v: f64, x: f64| format!("{}% at {}% chord", number(100.0 * v, ".1f"), number(100.0 * x, ".1f"));
@@ -885,7 +906,7 @@ impl App {
                 number(100.0 * s.max_thickness_x, ".1f"),
                 number(100.0 * s.max_camber, ".1f")
             );
-            c.groups.push(Group { name: "Shape", summary, facts, chart: if shape_drawn { Chart::Shape } else { Chart::None }, lead: None });
+            c.groups.push(Group { name: "Shape", summary, facts, chart: if shape_drawn { Chart::Shape } else { Chart::None }, lead: None, caution: None });
         }
         // The solver: the convergence chart first.
         let (fits, label) = match (search_row, &search) {
@@ -912,7 +933,7 @@ impl App {
             fact("Time", format_duration(seconds)),
             fact("Converged", yes_no(fit.converged)),
         ];
-        c.groups.push(Group { name: "Solver", summary: lead.clone(), facts, chart: Chart::Convergence, lead: Some(lead) });
+        c.groups.push(Group { name: "Solver", summary: lead.clone(), facts, chart: Chart::Convergence, lead: Some(lead), caution: None });
         c
     }
 
@@ -926,7 +947,7 @@ impl App {
         for group in &c.groups {
             ui.add_space(size::INSET);
             let mut open = if self.fitting() { true } else { self.group_open(group.name) };
-            if group_head(ui, &p, group.name, &group.summary, &mut open, width) {
+            if group_head(ui, &p, group, &mut open, width) {
                 self.set_group_open(group.name, open);
             }
             if !open {
@@ -1099,10 +1120,13 @@ pub fn notice_block(ui: &mut Ui, p: &Palette, notice: &Notice, rows: Option<usiz
 }
 
 /// A group's head: a disclosure chevron and its name in Base Bold; closed,
-/// its values follow in pencil. True when it was opened or closed.
-fn group_head(ui: &mut Ui, p: &Palette, name: &str, summary: &str, open: &mut bool, width: f32) -> bool {
+/// its values follow in pencil, after the hollow-triangle lamp in alert
+/// where a fact inside needs caution (what it is on hover). True when it
+/// was opened or closed.
+fn group_head(ui: &mut Ui, p: &Palette, group: &Group, open: &mut bool, width: f32) -> bool {
+    let (name, summary) = (group.name, group.summary.as_str());
     let (rect, response) = ui.allocate_exact_size(egui::vec2(width.max(0.0), size::CONTROL_HEIGHT), Sense::click());
-    let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
+    let mut response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
     let glyph = if *open { Glyph::ChevronDown } else { Glyph::ChevronRight };
     glyph.paint(ui.painter(), egui::pos2(rect.left() + size::GLYPH / 2.0, rect.center().y), size::GLYPH, p.ink);
     let name_at = egui::pos2(rect.left() + size::GLYPH + size::CONTROL_GAP, rect.center().y);
@@ -1110,7 +1134,12 @@ fn group_head(ui: &mut Ui, p: &Palette, name: &str, summary: &str, open: &mut bo
     let name_width = galley.size().x;
     ui.painter().galley(name_at - egui::vec2(0.0, galley.size().y / 2.0), galley, p.ink);
     if !*open && !summary.is_empty() {
-        let left = name_at.x + name_width + size::LABEL_GAP;
+        let mut left = name_at.x + name_width + size::LABEL_GAP;
+        if let Some(caution) = &group.caution {
+            Glyph::LampNotConverged.paint(ui.painter(), egui::pos2(left + size::LAMP / 2.0, rect.center().y), size::LAMP, p.alert);
+            left += size::LAMP + size::CONTROL_GAP;
+            response = response.on_hover_text(caution.as_str());
+        }
         let room = (rect.right() - left).max(0.0);
         let mut job = egui::text::LayoutJob::simple_singleline(summary.to_string(), egui::FontId::proportional(typeface::BASE), p.pencil);
         job.wrap = egui::text::TextWrapping::truncate_at_width(room);
@@ -1189,6 +1218,17 @@ fn fact_row(ui: &mut Ui, p: &Palette, f: &Fact, width: f32) {
 mod tests {
     use super::*;
     use spline_fitter::geometry::{cut_into_sections_by, Cut, Split, Ties};
+
+    /// A continuity label links the order of its digit: C2 and C3, which
+    /// hold for a regular curve all that G2 and G3 do (equal derivatives
+    /// give equal κ and dκ/ds), are cautioned as G2 and G3 are; what
+    /// cannot be read links nothing.
+    #[test]
+    fn a_continuity_links_the_order_of_its_digit() {
+        assert_eq!([order_of("G0"), order_of("G1"), order_of("G2"), order_of("G3")], [0, 1, 2, 3]);
+        assert_eq!([order_of("C2"), order_of("C3")], [2, 3]);
+        assert_eq!([order_of(""), order_of("G"), order_of("corner")], [0, 0, 0]);
+    }
 
     /// A place is described beside the nose of the cut its run was fitted
     /// on: a run imported from formats 1 and 2 on an outline whose nose

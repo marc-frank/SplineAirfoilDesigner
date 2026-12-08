@@ -665,23 +665,54 @@ impl Matcher<'_> {
     /// Whether a row matches the global terms and every column filter that
     /// applies.
     pub fn matches(&self, cells: &[(Cell, String)]) -> bool {
-        let global = self.terms.iter().chain(&self.filters.comparisons).all(|term| match term {
-            Term::Numeric { .. } => term_matches(term, &cells[RMS_DEVIATION_COLUMN].0, &cells[RMS_DEVIATION_COLUMN].1),
-            // `!=text`: no cell equals the text, the exact opposite of `=text`.
-            Term::Whole { equal: false, .. } => cells.iter().all(|(c, t)| term_matches(term, c, t)),
-            _ => cells.iter().any(|(c, t)| term_matches(term, c, t)),
-        });
-        global
-            && self.columns.iter().all(|(c, filter)| match filter {
-                Ok(terms) => terms.iter().all(|t| term_matches(t, &cells[*c].0, &cells[*c].1)),
-                Err(excluded) => !excluded.contains(&cells[*c].1),
-            })
+        self.terms.iter().chain(&self.filters.comparisons).all(|term| global_matches(term, cells))
+            && self.columns.iter().all(|(c, filter)| column_matches(*c, filter, cells))
     }
 
     /// Whether a row is shown: it matches, or with the filter inverted it
     /// does not.
     pub fn shows(&self, cells: &[(Cell, String)]) -> bool {
         !self.set || self.matches(cells) != self.filters.invert
+    }
+
+    /// Whether a row that has nothing but a name shows (an airfoil not
+    /// fitted, in Group by airfoil): the words of the filter text and the
+    /// filter of column `name` decide, inverted as the rest; the
+    /// comparisons and the other columns' filters are of values it has
+    /// none of, and leave it shown.
+    pub fn shows_name(&self, cells: &[(Cell, String)], name: usize) -> bool {
+        let words = !self.terms.is_empty();
+        let column = self.columns.iter().find(|(c, _)| *c == name);
+        if !words && column.is_none() {
+            return true;
+        }
+        let matches = self.words_match(cells) && column.is_none_or(|(c, filter)| column_matches(*c, filter, cells));
+        matches != self.filters.invert
+    }
+
+    /// Whether a row passes the words of the filter text alone.
+    pub fn words_match(&self, cells: &[(Cell, String)]) -> bool {
+        self.terms.iter().all(|term| global_matches(term, cells))
+    }
+}
+
+/// Whether a term of the filter text holds for a row: a comparison of its
+/// RMS deviation, a word in any cell, `!=text` in none.
+fn global_matches(term: &Term, cells: &[(Cell, String)]) -> bool {
+    match term {
+        Term::Numeric { .. } => term_matches(term, &cells[RMS_DEVIATION_COLUMN].0, &cells[RMS_DEVIATION_COLUMN].1),
+        // `!=text`: no cell equals the text, the exact opposite of `=text`.
+        Term::Whole { equal: false, .. } => cells.iter().all(|(c, t)| term_matches(term, c, t)),
+        _ => cells.iter().any(|(c, t)| term_matches(term, c, t)),
+    }
+}
+
+/// Whether column `c`'s filter (a condition, or the values it leaves out)
+/// passes a row.
+fn column_matches(c: usize, filter: &Result<Vec<Term>, &BTreeSet<String>>, cells: &[(Cell, String)]) -> bool {
+    match filter {
+        Ok(terms) => terms.iter().all(|t| term_matches(t, &cells[c].0, &cells[c].1)),
+        Err(excluded) => !excluded.contains(&cells[c].1),
     }
 }
 

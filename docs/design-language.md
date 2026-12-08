@@ -133,7 +133,7 @@ the choice stays readable.
 | Comb | teeth thin in the section's tooth colour, envelope medium (1.5) in sky or earth. Compressed by default (`r asinh(v / r)`, r the median of the quantity along the outline) or linear; at the automatic scale the median tooth is 8 points at any zoom; fixed, a tooth is 0.05 chord for each unit of the quantity, the compressed law's r fixed at 1, so one value draws one length in every run. Linear and automatic, a tooth past 64 points ends open: a 3-point gap, then a 4-point cap, and the envelope breaks there |
 | Deviation | whiskers and envelope thin in pencil; beyond the tolerance, thick whiskers in alert with a larger tip. The side is the tip: a 4-point dot outside the curve, a 5-point ring inside. At the automatic scale a deviation as large as the reference (the tolerance, else the largest) is 14 points. The tolerance is the shown run's own, for the deviation, the tolerance line, the key and the worst point alike; the settings' only before the first fit and while fitting; fixed, so many times its size. A miss longer than 42 points is cut with a break: a gap and two 3-point alert slashes |
 | Tolerance | thin phantom line in pencil, the reference length out from the data |
-| Junctions (more than one section) | an ink tick across the curve, 12 long, 2; a chip (Micro ink on sheet, rule border, 2-point corners, 16 tall, a label with a tooltip) 16 out along the normal, slid along the curve by up to 24 to keep off the data, inside the outline where the outside has no room in the frame. Where the shown run's own cut put them (`Run::cut`, an inserted junction too), whatever the settings or a sweep's steps cut since. The chip says the continuity fitted there (`App::junction_facts`); where a junction fitted G2 or higher measures a jump in κ (G2) or dκ/ds (G3) past the solver's resolution (`JunctionReport::contradicts`: on a unit chord, more than the square root of `LM_TOLERANCE`), its border is alert and its tooltip begins "Fitted G2, but the curvature jumps by 0.42 here." |
+| Junctions (more than one section) | an ink tick across the curve, 12 long, 2; a chip (Micro ink on sheet, rule border, 2-point corners, 16 tall, a label with a tooltip) 16 out along the normal, slid along the curve by up to 24 to keep off the data, inside the outline where the outside has no room in the frame. Where the shown run's own cut put them (`Run::cut`, an inserted junction too), whatever the settings or a sweep's steps cut since. The chip says the continuity fitted there (`App::junction_facts`); where a junction fitted G2 or higher (C2 and C3 too, which hold all that G2 and G3 do) measures a jump in κ (G2) or dκ/ds (G3) past the solver's resolution of their size (`JunctionReport::contradicts`: on a unit chord, more than the square root of `LM_TOLERANCE` times the larger κ, or dκ/ds, of the two sides there, `junction_sizes`, and times 1 where that is smaller; the chord from the trailing edge to the point farthest from it, whatever cut is on screen), its border is alert and its tooltip begins "Fitted G2, but the curvature jumps by 4.20e-01 here.", the jump in the readout's `.2e`, as the measures under it |
 | Curvature extrema, inflections | dots with a sheet halo, and rings on the sheet, medium (1.5), in the section colour |
 | Worst point | an 11-point ring with four 4-point ticks, pencil, alert beyond the tolerance. A miss shows it whatever is on, with its callout ("Max deviation 1.69e-05, 17 times the tolerance", Micro ink on a sheet halo, a 1-point leader); else it shows with the deviation, the callout on hover |
 | Selected points | rows selected in the Points tab: 9-point ink rings (data) or squares (control points) |
@@ -864,23 +864,40 @@ out when the rows, the selection or the track's height change.
   one of its runs passes, one not fitted when its name does ("No airfoil
   matches these filters."); the count reads "37 of 12,400 airfoils,
   12,407 runs, 12 missed". Selecting an airfoil's row shows its best run,
-  or the airfoil not fitted; Delete removes the airfoils with their runs.
-  The shown run's bar stands on the nearest row listed that holds it,
-  not bold. Runs appended below the rows in view (a batch's)
+  or the airfoil not fitted; Delete removes the airfoils with their runs
+  ("Remove airfoil" over one, the name on its button by
+  `dialogs::button_object`; "Remove 2 airfoils" for several; runs of
+  other airfoils selected said apart: "Remove naca0012 and its run, and
+  1 other run, from the project?", `explorer::Removal`). An airfoil not
+  fitted is filtered by its name alone (`Matcher::shows_name`: the words
+  of the text and the Airfoil column's filter, whose list holds it; a
+  filter on a column it has no value in leaves it shown). Its row's Load
+  settings is not offered. Rows grouped no more (Group by airfoil off,
+  the Pivot, the Chart) turn an airfoil's row in the selection into its
+  best run's. The open airfoils and searches are the project's: another
+  project starts with them closed. Copying says the rows copied ("Copied
+  2 airfoils", `rows_words`); while a fit runs a click on an airfoil's
+  row says "Cancel the fit (Esc) to show another airfoil". The shown
+  run's bar stands on the nearest row listed that holds it, not bold. Runs appended below the rows in view (a batch's)
   are counted in a 26-tall ribbon at the rows' foot, on the frame under a
-  rule, "248 new runs below. Ctrl+End shows them"; the view keeps its
-  place (as before), a run scrolled into view leaves the count, and a
+  rule, "248 new runs below. Ctrl+End shows them"; a run inside a closed
+  row (a search's, an airfoil's) is counted at that row, "12 new runs
+  below, in 3 airfoils" (`log::ribbon_text`). The view keeps its
+  place (as before), a row scrolled into view leaves the count, and a
   click on the ribbon or Ctrl+End shows them.
 - **Profiles** (`profiles.rs`): each airfoil's outline in a 64 x 18 box
   before its name, at one scale (64 points to the chord, 1.5 times as tall
-  as true), cut at the box, 1-point pencil (ink in the shown row);
+  as true), cut at the box, 1-point pencil (ink in the shown row, the
+  row whose number is bold: a closed search standing for its shown fit
+  too, not an airfoil's row that only carries the bar);
   simplified once and kept by airfoil. "Outlines at one scale, 1.5 times
   as tall as true" on hover. Also over the name in the pivot (a 40 row),
   in the Airfoil column's popup and in the chart's tooltip. Preferences >
   Runs > Profiles turns them off ("explorer/profiles").
 - **The overview ruler** (`widgets::overview_ruler`, 12 wide) is the
   rows' vertical scroll bar: a 2-tall alert tick a row that needs
-  attention, pencil ticks across the right half for the selected rows, a
+  attention (each row F8 stops at, a closed row once for those inside it
+  that do: an airfoil's whose best run is fine but another missed), pencil ticks across the right half for the selected rows, a
   3-tall ink tick for the shown run, the thumb in `ruler_thumb` over them.
   The ticks are worked out into whole points of the track, those of a
   kind that touch merged into one (`widgets::ruler_marks`), so a cluster
@@ -1045,7 +1062,7 @@ that takes the `Palette`; none sets colours of its own.
 | Icon button | `widgets::icon_button` (can be on) and `flat_icon_button`: 26 square, the glyph in ink, raised under the pointer. Always with a tooltip, and named for a screen reader by it. `named_icon_button` keeps an action's old name ("Load settings", "Delete", "Export") and dims with the reason in its tooltip |
 | Tool of a block | `widgets::copy_button`: a flat glyph at the block's top right, never a worded button under it; a check shows for 1.5 s after a copy |
 | Tabs of a block | `widgets::caption_tabs`: Base text, pencil or ink, a 2-point ink underline under the current tab |
-| Report facts | `report.rs`: a group head (chevron, Base Bold name, its values in pencil while closed), then label (Base pencil, 112 wide) and value (Base ink, selectable) rows; a value that needs attention in alert with a 3-point bar, and a Micro pencil note under it. A block head (a junction's: "Junction at the nose, fitted G3") is a Base ink line across the width over its facts; a cautioned junction's begins with the hollow-triangle lamp in alert, and says what was found on hover |
+| Report facts | `report.rs`: a group head (chevron, Base Bold name, its values in pencil while closed), then label (Base pencil, 112 wide) and value (Base ink, selectable) rows; a value that needs attention in alert with a 3-point bar, and a Micro pencil note under it. A block head (a junction's: "Junction at the nose, fitted G3") is a Base ink line across the width over its facts; a cautioned junction's begins with the hollow-triangle lamp in alert, and says what was found on hover. Closed, a group with a caution inside begins its values with that lamp and says it on hover: "1 junction, fitted G2, jumps", "3 junctions, fitted G3; 1 jumps" |
 | Draggable rule | `widgets::drag_rule`: a 1-point rule with a 6-point grab and the resize cursor; the edge grey under the pointer |
 | Progress | `widgets::progress_bar`: a raised track filled in ink |
 | Plot | `plots::show_plot` with its `Axes`; items painted through the `Canvas` in palette colours and the line grammar, in drawing order |

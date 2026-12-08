@@ -3040,7 +3040,7 @@ fn a_jump_against_the_continuity_fitted_is_cautioned() {
     h.run_steps(3);
     let jump = h.state().fit.as_ref().unwrap().report.as_ref().unwrap().fairness.as_ref().unwrap().junctions[0].curvature_jump;
     assert!(jump > 0.01, "{jump}");
-    let said = format!("Fitted G2, but the curvature jumps by {} here.", spline_fitter::formatting::number(jump, ".2g"));
+    let said = format!("Fitted G2, but the curvature jumps by {} here.", spline_fitter::formatting::number(jump, ".2e"));
     let chip = h.state().main_plot.drawn.chips[0].clone();
     assert!(chip.3, "an alert border");
     assert!(chip.2.starts_with(&said) && chip.2.contains("
@@ -3048,7 +3048,69 @@ Junction at the nose, fitted G2: gap "), "{}", chip.2);
     assert_eq!(h.state().trace.drawn.junctions.iter().map(|j| j.2).collect::<Vec<_>>(), [true]);
     let column = h.state().regions.report.unwrap();
     let head = h.query_all_by_label("Junction at the nose, fitted G2").find(|n| column.contains(n.rect().center())).expect("the junction's block");
-    assert_eq!(egui_kittest::kittest::NodeT::accesskit_node(&head).description(), Some(said));
+    assert_eq!(egui_kittest::kittest::NodeT::accesskit_node(&head).description(), Some(said.clone()));
+    // The jump in the readout's own form, as the measures say it.
+    let measured = h.state().fit.as_ref().unwrap().report.as_ref().unwrap().junction_rows()[0][3].clone();
+    assert!(said.contains(&format!("jumps by {measured} here")), "{said} against {measured}");
+    // The Junctions group closed keeps the caution in its head: its
+    // values say it, and so does its tooltip.
+    h.state_mut().store.set_bool("report/open/Junctions", false);
+    h.run_steps(3);
+    let group = h.query_all_by_label("Junctions").find(|n| column.contains(n.rect().center())).expect("the Junctions head");
+    assert_eq!(egui_kittest::kittest::NodeT::accesskit_node(&group).description(), Some(said));
+}
+
+/// Phase 10 review: the caution is measured against the size of what
+/// jumps. At a sharp nose fitted G3, where κ is 2e3 and dκ/ds 2e5, a
+/// jump in dκ/ds of 1e-2 (a twenty-millionth of it, which the fixed
+/// measure of 1e-4 cautioned, as it did four G3 noses of the airfoil
+/// library) is no caution; a jump of a thousandth of it is.
+#[test]
+fn a_jump_at_a_sharp_nose_is_judged_by_its_size() {
+    let mut h = harness();
+    // NACA 4402, 2 % thick: in two sections at its nose, fitted G3.
+    h.state_mut().new_naca_airfoil("4402", 161, true);
+    h.run_steps(2);
+    {
+        let s = &mut h.state_mut().settings;
+        s.sections.value.set(2);
+        s.continuity = 3;
+        s.control_points.value.set(14);
+    }
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    h.run_steps(3);
+    let measures = |h: &Harness<'static, App>| {
+        let fit = h.state().fit.clone().unwrap();
+        let run = h.state().projects.shown().cloned();
+        let facts = h.state().junction_facts(&fit, run.as_ref());
+        let m = fit.report.as_ref().unwrap().fairness.as_ref().unwrap().junctions[0];
+        let size = spline_fitter::analysis::junction_sizes(&fit.curves())[0];
+        (facts[0].fitted.clone(), facts[0].caution.clone(), m.curvature_slope_jump, size)
+    };
+    let (fitted, caution, _, size) = measures(&h);
+    assert_eq!(fitted.as_deref(), Some("G3"));
+    assert!(size.curvature > 1e3 && size.curvature_slope > 1e5, "{size:?}");
+    assert_eq!(caution, None);
+    // The fourth control point from the nose moved: dκ/ds jumps there, by
+    // as much as the move (κ keeps).
+    let nudge = |h: &mut Harness<'static, App>, by: f64| {
+        let section = &mut h.state_mut().fit.as_mut().unwrap().section_control_points[0];
+        let n = section.len();
+        section[n - 4].y += by;
+        h.run_steps(3);
+    };
+    nudge(&mut h, 1e-9);
+    let per = measures(&h).2 / 1e-9;
+    nudge(&mut h, 1e-2 / per - 1e-9);
+    let (_, caution, jump, size) = measures(&h);
+    assert!(jump > 1e-3 && jump < 1e-1, "{jump}");
+    assert_eq!(caution, None, "a jump of {jump} in {}", size.curvature_slope);
+    nudge(&mut h, 1e-3 * size.curvature_slope / per);
+    let (_, caution, jump, _) = measures(&h);
+    let said = format!("Fitted G3, but the slope of the curvature, dκ/ds, jumps by {} here.", spline_fitter::formatting::number(jump, ".2e"));
+    assert_eq!(caution, Some(said));
 }
 
 /// A project of three airfoils, two fitted (2412 twice, 0012 once) and
@@ -3080,12 +3142,41 @@ fn three_airfoils_grouped_in(h: &mut Harness<'static, App>) -> Vec<spline_fitter
     ids
 }
 
+/// The library grouped by airfoil, every airfoil closed: the overview
+/// ruler ticks the airfoils with a run inside that needs attention.
+/// `SPLINE_FITTER_LIBRARY=<copy of airfoil_library.asfproj>
+/// SPLINE_FITTER_SHOTS=<folder> cargo test -- --ignored the_library_grouped`.
+#[test]
+#[ignore]
+fn the_library_grouped() {
+    let (mut h, _dir) = library_harness();
+    // Every library run converged: one in a thousand is marked otherwise
+    // here (in the window only), so that some need attention.
+    {
+        let app = h.state_mut();
+        assert!(app.table().attention.is_empty(), "the library needs no attention");
+        let file = app.projects.file.as_mut().unwrap();
+        for run in file.runs.iter_mut().step_by(1000) {
+            std::sync::Arc::make_mut(run).result.converged = false;
+        }
+        app.projects.touch();
+    }
+    h.state_mut().set_group_by_airfoil(true);
+    h.state_mut().explorer.open_airfoils.clear();
+    h.run_steps(6);
+    let table = h.state_mut().table();
+    assert!(!table.attention.is_empty(), "ticks with the airfoils closed");
+    assert!(table.attention.iter().all(|&i| matches!(table.order[i], Row::Airfoil(_))));
+    shot(&mut h, "p10_library_grouped_1500");
+}
+
 /// Phase 10's screenshots, at 1500 x 950 in light and dark, 1366 x 768 and
 /// 911 x 512: Group by airfoil (an airfoil not fitted, a row open to its
-/// runs, the shown run's bar), a run cut at a junction inserted at the
-/// nose (the tick, the trace's line and the report's place), and a
-/// junction whose curvature jumps against its fitted G2 (the chip's alert
-/// border and tooltip, the report block's lamp).
+/// runs, the shown run's bar, a closed row whose run inside needs
+/// attention), a run cut at a junction inserted at the nose (the tick, the
+/// trace's line and the report's place), and a junction whose curvature
+/// jumps against its fitted G2 (the chip's alert border and tooltip, the
+/// report block's lamp, the closed Junctions group's head).
 #[test]
 fn phase_10_shots() {
     use egui_kittest::kittest::Queryable;
@@ -3111,6 +3202,18 @@ fn phase_10_shots() {
         h.state_mut().toggle_airfoil(ids[0], false);
         h.run_steps(3);
         shot(&mut h, &format!("p10_group_closed_{tag}"));
+        // A run inside it not converged: the ruler ticks the closed row.
+        {
+            let best = h.state().projects.best_run_of(ids[0]).unwrap().number;
+            let app = h.state_mut();
+            let file = app.projects.file.as_mut().unwrap();
+            for run in file.runs.iter_mut().filter(|r| r.airfoil == ids[0] && r.number != best) {
+                std::sync::Arc::make_mut(run).result.converged = false;
+            }
+            app.projects.touch();
+        }
+        h.run_steps(3);
+        shot(&mut h, &format!("p10_group_attention_{tag}"));
         if w == 1500.0 && !dark {
             key(&mut h, egui::Key::R, egui::Modifiers::ALT);
             h.run_steps(2);
@@ -3148,6 +3251,11 @@ fn phase_10_shots() {
             h.run_steps(40);
             shot(&mut h, &format!("p10_caution_tip_{tag}"));
         }
+        // The Junctions group closed: the caution in its head.
+        h.input_mut().events.push(egui::Event::PointerMoved(egui::pos2(1.0, 1.0)));
+        h.state_mut().store.set_bool("report/open/Junctions", false);
+        h.run_steps(4);
+        shot(&mut h, &format!("p10_caution_closed_{tag}"));
     }
 }
 
@@ -3265,6 +3373,199 @@ fn deleting_an_airfoil_row_removes_the_airfoil() {
     h.state_mut().restore_deleted_runs();
     h.run_steps(3);
     assert_eq!(h.state().projects.airfoils().len(), 3);
+}
+
+/// Phase 10 review: Delete on airfoil rows says what goes as it goes. One
+/// airfoil is "Remove airfoil" with its name on the button; several are
+/// "Remove 2 airfoils"; runs of other airfoils selected, and the fits of a
+/// search selected, are counted apart, in the question and the status.
+#[test]
+fn removing_airfoils_says_what_else_goes() {
+    use egui_kittest::kittest::Queryable;
+    let (mut h, ids) = three_airfoils_grouped();
+    let of_2412: Vec<u32> = h.state().projects.runs().iter().filter(|r| r.airfoil == ids[0]).map(|r| r.number).collect();
+    h.state_mut().projects.selected = [Row::Airfoil(ids[1]), Row::Run(of_2412[0])].into_iter().collect();
+    h.state_mut().confirm_delete_runs();
+    h.run_steps(2);
+    let Some(crate::dialogs::Dialog::Confirm(c)) = &h.state().dialog else { panic!("asked") };
+    assert_eq!(c.title, "Remove airfoil");
+    assert_eq!(c.message, "Remove naca0012 and its run, and 1 other run, from the project? Edit > Restore deleted runs brings them back.");
+    assert_eq!(c.accept, "Remove naca0012");
+    h.get_by_label("Remove naca0012").click();
+    h.run_steps(3);
+    assert_eq!(h.state().status, "Removed naca0012 and its run, and 1 other run, from the project. Edit > Restore deleted runs brings them back.");
+    assert_eq!(h.state().projects.runs().len(), 1);
+    h.state_mut().restore_deleted_runs();
+    h.run_steps(3);
+    // Several: their runs, counted together.
+    h.state_mut().projects.selected = [Row::Airfoil(ids[0]), Row::Airfoil(ids[1])].into_iter().collect();
+    h.state_mut().confirm_delete_runs();
+    h.run_steps(2);
+    let Some(crate::dialogs::Dialog::Confirm(c)) = &h.state().dialog else { panic!("asked") };
+    assert_eq!((c.title.as_str(), c.accept.as_str()), ("Remove airfoils", "Remove 2 airfoils"));
+    assert!(c.message.starts_with("Remove 2 airfoils and their 3 runs from the project?"), "{}", c.message);
+    // The words for the rest, and a long name on the button gives way.
+    let removal = crate::explorer::Removal { airfoils: vec![ids[0]], own_runs: 2, other_runs: 3, other_searches: 1 };
+    assert_eq!(removal.words("e387"), "e387 and its 2 runs, and 3 other runs and 1 tolerance search,");
+    assert_eq!(crate::dialogs::button_object("2032c-il-aft-long-name", "airfoil"), "airfoil");
+}
+
+/// Phase 10 review: rows grouped no more (Group by airfoil off, the Pivot)
+/// leave no airfoil's row selected: it becomes its best run's, so Delete
+/// asks about runs, not about an airfoil out of sight.
+#[test]
+fn ungrouping_selects_the_run_an_airfoil_showed() {
+    let (mut h, ids) = three_airfoils_grouped();
+    let best = h.state().projects.best_run_of(ids[0]).unwrap().number;
+    for ungroup in [|app: &mut App| app.set_group_by_airfoil(false), |app: &mut App| app.set_log_view(1)] {
+        h.state_mut().set_log_view(0);
+        h.state_mut().set_group_by_airfoil(true);
+        h.state_mut().select_run(Row::Airfoil(ids[0]));
+        h.run_steps(2);
+        ungroup(h.state_mut());
+        h.run_steps(2);
+        let app = h.state();
+        assert_eq!(app.projects.selected.iter().copied().collect::<Vec<_>>(), [Row::Run(best)]);
+        assert!(!matches!(app.explorer.current, Some(Row::Airfoil(_))) && !matches!(app.explorer.anchor, Some(Row::Airfoil(_))));
+        h.state_mut().confirm_delete_runs();
+        let Some(crate::dialogs::Dialog::Confirm(c)) = &h.state().dialog else { panic!("asked") };
+        assert_eq!(c.title, "Delete runs");
+        h.state_mut().dialog = None;
+    }
+    // An airfoil not fitted has no run: its row leaves the selection.
+    h.state_mut().set_log_view(0);
+    h.state_mut().set_group_by_airfoil(true);
+    h.state_mut().select_run(Row::Airfoil(ids[2]));
+    h.state_mut().set_group_by_airfoil(false);
+    assert!(h.state().projects.selected.is_empty());
+}
+
+/// Phase 10 review: with the airfoils closed, the overview ruler ticks an
+/// airfoil whose rows inside need attention, once, where F8 stops; an
+/// open one is ticked by its rows.
+#[test]
+fn a_closed_airfoil_is_ticked_for_the_runs_inside() {
+    let (mut h, ids) = three_airfoils_grouped();
+    // 2412's run that is not its best did not converge.
+    let best = h.state().projects.best_run_of(ids[0]).unwrap().number;
+    {
+        let app = h.state_mut();
+        let file = app.projects.file.as_mut().unwrap();
+        for run in file.runs.iter_mut().filter(|r| r.airfoil == ids[0] && r.number != best) {
+            std::sync::Arc::make_mut(run).result.converged = false;
+        }
+        app.projects.touch();
+    }
+    h.run_steps(2);
+    let table = h.state_mut().table();
+    let at = table.places[&Row::Airfoil(ids[0])];
+    assert_eq!(table.lamps[at], None, "the row wears its best run's lamp");
+    assert_eq!(table.attention, vec![at], "ticked for the run inside");
+    assert_eq!(table.walk.len(), 1);
+    // Open, the run's own row is ticked.
+    h.state_mut().toggle_airfoil(ids[0], true);
+    let table = h.state_mut().table();
+    let run = h.state().projects.runs().iter().find(|r| r.airfoil == ids[0] && r.number != best).unwrap().number;
+    assert_eq!(table.attention, vec![table.places[&Row::Run(run)]]);
+}
+
+/// Phase 10 review: the rows' words follow the rows. Copying airfoil rows
+/// says "Copied 2 airfoils"; a click on an airfoil's row while a fit runs
+/// says the airfoil cannot be shown; the row menu's Load settings is not
+/// offered on an airfoil not fitted.
+#[test]
+fn airfoil_rows_are_said_as_airfoils() {
+    use egui_kittest::kittest::Queryable;
+    let (mut h, ids) = three_airfoils_grouped();
+    h.state_mut().projects.selected = [Row::Airfoil(ids[0]), Row::Airfoil(ids[1])].into_iter().collect();
+    let table = h.state_mut().table();
+    let ctx = h.ctx.clone();
+    assert!(h.state_mut().copy_selected_runs(&ctx, &table));
+    assert_eq!(h.state().status, "Copied 2 airfoils");
+    // While fitting.
+    h.state_mut().select_run(Row::Airfoil(ids[1]));
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    h.state_mut().select_run(Row::Airfoil(ids[0]));
+    assert_eq!(h.state().status, "Cancel the fit (Esc) to show another airfoil");
+    finish(&mut h);
+    // The row menu on 4415, not fitted.
+    let cell = run_cell(&h, "not fitted").expect("4415's row");
+    let pos = cell.center();
+    h.input_mut().events.push(egui::Event::PointerMoved(pos));
+    h.run_steps(1);
+    for pressed in [true, false] {
+        h.input_mut().events.push(egui::Event::PointerButton { pos, button: egui::PointerButton::Secondary, pressed, modifiers: Default::default() });
+        h.run_steps(1);
+    }
+    h.run_steps(2);
+    let load = h.query_all_by_label("Load settings").find(|n| n.rect().center().y > 0.0).expect("the menu's Load settings");
+    assert!(egui_kittest::kittest::NodeT::accesskit_node(&load).is_disabled());
+}
+
+/// Phase 10 review: an airfoil not fitted is filtered by its name alone,
+/// the words of the text and the Airfoil column's filter, whose popup
+/// lists it; a condition on another column (of values it has none of)
+/// leaves it shown, as leaving out that column's values does.
+#[test]
+fn an_airfoil_not_fitted_is_filtered_by_its_name() {
+    use crate::runs::{AIRFOIL_COLUMN, MAX_DEVIATION_COLUMN};
+    let (mut h, ids) = three_airfoils_grouped();
+    let listed = |h: &mut Harness<'static, App>| h.state_mut().table().order.contains(&Row::Airfoil(ids[2]));
+    {
+        let f = &mut h.state_mut().explorer.filters;
+        f.excluded.insert(MAX_DEVIATION_COLUMN, Default::default());
+        f.said.insert(MAX_DEVIATION_COLUMN, ">2e-06".into());
+    }
+    assert!(listed(&mut h), "a condition on Max deviation leaves it");
+    h.state_mut().clear_filters();
+    let values: Vec<String> = h.state().column_values(AIRFOIL_COLUMN).into_iter().map(|v| v.text).collect();
+    assert!(values.contains(&"naca4415".to_string()), "{values:?}");
+    h.state_mut().explorer.filters.excluded.insert(AIRFOIL_COLUMN, ["naca4415".to_string()].into_iter().collect());
+    assert!(!listed(&mut h), "left out by the Airfoil column");
+    h.state_mut().explorer.filters.invert = true;
+    assert!(listed(&mut h), "and inverted, kept");
+    h.state_mut().clear_filters();
+    h.state_mut().explorer.filters.text = "2412".into();
+    assert!(!listed(&mut h), "the words of the text");
+}
+
+/// Phase 10 review: the airfoils open are of one project: another
+/// project, or a new one, starts with them closed.
+#[test]
+fn another_project_starts_with_its_rows_closed() {
+    let (mut h, ids) = three_airfoils_grouped();
+    h.state_mut().toggle_airfoil(ids[0], true);
+    h.state_mut().toggle_search(7, true);
+    h.state_mut().reset_project();
+    assert!(h.state().explorer.open_airfoils.is_empty() && h.state().explorer.expanded.is_empty());
+}
+
+/// Phase 10 review: new runs inside a closed row (an airfoil's, grouped)
+/// are counted in the ribbon at that row, and said so.
+#[test]
+fn new_runs_inside_closed_airfoils_are_counted() {
+    use std::collections::BTreeMap;
+    let unseen: BTreeMap<Row, usize> = [(Row::Run(9), 1), (Row::Run(10), 1)].into_iter().collect();
+    assert_eq!(crate::log::ribbon_text(&unseen), "2 new runs below. Ctrl+End shows them");
+    let key = spline_fitter::project::AirfoilKey(1);
+    let unseen: BTreeMap<Row, usize> = [(Row::Airfoil(key), 12)].into_iter().collect();
+    assert_eq!(crate::log::ribbon_text(&unseen), "12 new runs below, in 1 airfoil. Ctrl+End shows them");
+    let unseen: BTreeMap<Row, usize> = [(Row::Airfoil(key), 12), (Row::Run(9), 1), (Row::Search(3), 2)].into_iter().collect();
+    assert_eq!(crate::log::ribbon_text(&unseen), "15 new runs below, 14 of them in 1 airfoil and 1 search. Ctrl+End shows them");
+    // In the window: grouped, every airfoil closed, a batch's runs.
+    let mut h = small_project(1500.0, 950.0);
+    h.state_mut().set_group_by_airfoil(true);
+    h.state_mut().explorer.open_airfoils.clear();
+    h.run_steps(3);
+    let rows = h.state_mut().table().order.clone();
+    assert!(rows.iter().all(|r| matches!(r, Row::Airfoil(_))));
+    let airfoil = h.state().projects.runs()[0].airfoil;
+    append_runs(&mut h, 3);
+    // Counted as the rows are made, before a frame finds them in view.
+    let _ = h.state_mut().table();
+    let unseen: Vec<(Row, usize)> = h.state().explorer.unseen.iter().map(|(r, n)| (*r, *n)).collect();
+    assert_eq!(unseen, [(Row::Airfoil(airfoil), 3)]);
 }
 
 /// A batch's files that fail land in the message log one line each, in

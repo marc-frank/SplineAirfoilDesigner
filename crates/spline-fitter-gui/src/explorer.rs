@@ -260,6 +260,54 @@ pub(crate) fn best_run<'a>(runs: impl Iterator<Item = &'a Run>) -> Option<&'a Ru
     best.map(|(r, _)| r).or(last)
 }
 
+/// Whether a run goes when the `selected` rows are deleted: its own row is
+/// selected, or its search's (`searches`), or its airfoil's (`airfoils`).
+fn goes(r: &Run, selected: &BTreeSet<Row>, searches: &BTreeSet<u32>, airfoils: &BTreeSet<AirfoilKey>) -> bool {
+    selected.contains(&Row::Run(r.number)) || r.search.is_some_and(|s| searches.contains(&s)) || airfoils.contains(&r.airfoil)
+}
+
+/// What deleting rows with airfoil rows among them removes
+/// ([`App::removal`]).
+#[derive(Debug, Default, PartialEq)]
+pub(crate) struct Removal {
+    pub airfoils: Vec<AirfoilKey>,
+    /// The runs of those airfoils.
+    pub own_runs: usize,
+    /// The runs of other airfoils, selected or of a search selected.
+    pub other_runs: usize,
+    /// The searches of other airfoils that go: selected, or left without
+    /// fits.
+    pub other_searches: usize,
+}
+
+impl Removal {
+    /// What goes, said: "naca0012 and its 2 runs", "2 airfoils and their
+    /// 9 runs", "naca0012 and its run, and 3 other runs and 1 tolerance
+    /// search,", with `name` the one airfoil's.
+    pub fn words(&self, name: &str) -> String {
+        let a = self.airfoils.len();
+        let what = if a == 1 { name.to_string() } else { format!("{a} airfoils") };
+        let own = match (self.own_runs, a) {
+            (0, _) => String::new(),
+            (1, 1) => " and its run".into(),
+            (n, 1) => format!(" and its {n} runs"),
+            (1, _) => " and their run".into(),
+            (n, _) => format!(" and their {n} runs"),
+        };
+        let mut others = Vec::new();
+        if self.other_runs > 0 {
+            others.push(format!("{} other run{}", self.other_runs, if self.other_runs == 1 { "" } else { "s" }));
+        }
+        match self.other_searches {
+            0 => {}
+            1 => others.push("1 tolerance search".into()),
+            n => others.push(format!("{n} tolerance searches")),
+        }
+        let others = if others.is_empty() { String::new() } else { format!(", and {},", others.join(" and ")) };
+        format!("{what}{own}{others}")
+    }
+}
+
 /// Inserts an item into a list ordered by `key`, at its place.
 fn insert_by<T, K: Ord>(list: &mut Vec<T>, item: T, key: impl Fn(&T) -> K) {
     let at = list.partition_point(|x| key(x) < key(&item));
@@ -446,9 +494,10 @@ pub struct ExplorerState {
     pub(crate) row_cells: std::cell::RefCell<crate::log::RowCells>,
     /// The log's rows, as last made.
     pub(crate) table: Option<std::rc::Rc<crate::log::Table>>,
-    /// New runs appended below the rows in view, not seen yet: the ribbon
-    /// at the rows' foot counts them.
-    pub(crate) unseen: BTreeSet<Row>,
+    /// New runs appended below the rows in view, not seen yet, by the row
+    /// that lists them (a closed row holds several): the ribbon at the
+    /// rows' foot counts them.
+    pub(crate) unseen: std::collections::BTreeMap<Row, usize>,
     /// The width of each run's cells as drawn, by row, measured once
     /// (`log::CellMeasures`).
     pub(crate) measured: crate::log::CellMeasures,
@@ -498,7 +547,7 @@ impl Default for ExplorerState {
             open_airfoils: BTreeSet::new(),
             table: None,
             row_cells: Default::default(),
-            unseen: BTreeSet::new(),
+            unseen: Default::default(),
             measured: Default::default(),
         }
     }
@@ -525,6 +574,14 @@ impl ExplorerState {
     /// Forgets the plotted points, so the next update redraws the runs.
     pub fn forget_points(&mut self) {
         self.points = None;
+    }
+
+    /// Closes every search and airfoil shown open: they are named by
+    /// numbers and keys of one project, which another project gives to
+    /// others.
+    pub fn forget_open_rows(&mut self) {
+        self.expanded.clear();
+        self.open_airfoils.clear();
     }
 
     /// Whether the rows are grouped by airfoil: Group by airfoil is on and
@@ -923,6 +980,29 @@ impl App {
         ));
     }
 
+    /// What deleting the selected rows removes
+    /// ([`Self::delete_selected_runs`]), counted before it does: the
+    /// airfoils of airfoil rows with their runs, and the other runs and
+    /// searches that go.
+    pub(crate) fn removal(&self) -> Removal {
+        let selected = &self.projects.selected;
+        let searches: BTreeSet<u32> = selected.iter().filter_map(|row| row.search()).collect();
+        let airfoils: BTreeSet<AirfoilKey> = selected.iter().filter_map(|row| row.airfoil()).collect();
+        let mut removal = Removal { airfoils: airfoils.iter().copied().collect(), ..Removal::default() };
+        let mut kept_fits = HashSet::new();
+        for r in self.projects.runs() {
+            if airfoils.contains(&r.airfoil) {
+                removal.own_runs += 1;
+            } else if goes(r, selected, &searches, &airfoils) {
+                removal.other_runs += 1;
+            } else if let Some(s) = r.search {
+                kept_fits.insert(s);
+            }
+        }
+        removal.other_searches = self.projects.searches().iter().filter(|s| !airfoils.contains(&s.airfoil) && !kept_fits.contains(&s.number)).count();
+        removal
+    }
+
     /// Deletes the selected runs, and the selected searches with their
     /// runs; a search left without runs goes too. A search that stays
     /// without the fit it ended on shows its last; Restore gives it back.
@@ -932,12 +1012,9 @@ impl App {
         let searches: BTreeSet<u32> = selected.iter().filter_map(|row| row.search()).collect();
         // An airfoil's row (Group by airfoil) takes the airfoil with it.
         let airfoils: BTreeSet<AirfoilKey> = selected.iter().filter_map(|row| row.airfoil()).collect();
-        let goes = |r: &Run| {
-            selected.contains(&Row::Run(r.number)) || r.search.is_some_and(|s| searches.contains(&s)) || airfoils.contains(&r.airfoil)
-        };
         let mut removed = Deleted::default();
         (removed.airfoils, file.airfoils) = std::mem::take(&mut file.airfoils).into_iter().partition(|a| airfoils.contains(&a.key));
-        (removed.runs, file.runs) = std::mem::take(&mut file.runs).into_iter().partition(|r| goes(r));
+        (removed.runs, file.runs) = std::mem::take(&mut file.runs).into_iter().partition(|r| goes(r, &selected, &searches, &airfoils));
         let with_fits: HashSet<u32> = file.runs.iter().filter_map(|r| r.search).collect();
         (removed.searches, file.searches) = std::mem::take(&mut file.searches)
             .into_iter()
@@ -974,18 +1051,12 @@ impl App {
         self.explorer.forget_points();
         self.refresh_comparison();
         if a > 0 {
-            let what = match (a, first_name) {
-                (1, Some(name)) => name,
-                _ => format!("{a} airfoils"),
-            };
-            let runs = match (k, a) {
-                (0, _) => String::new(),
-                (1, 1) => " and its run".into(),
-                (k, 1) => format!(" and its {k} runs"),
-                (1, _) => " and their run".into(),
-                (k, _) => format!(" and their {k} runs"),
-            };
-            return self.set_status(format!("Removed {what}{runs} from the project. Edit > Restore deleted runs brings them back."));
+            let batch = self.projects.deleted.last().expect("pushed above");
+            let own = batch.runs.iter().filter(|r| airfoils.contains(&r.airfoil)).count();
+            let other_searches = batch.searches.iter().filter(|s| !airfoils.contains(&s.airfoil)).count();
+            let removal = Removal { airfoils: airfoils.into_iter().collect(), own_runs: own, other_runs: k - own, other_searches };
+            let words = removal.words(&first_name.unwrap_or_default());
+            return self.set_status(format!("Removed {words} from the project. Edit > Restore deleted runs brings them back."));
         }
         let searches = match n {
             0 => String::new(),
@@ -1266,6 +1337,9 @@ impl App {
             // stays usable, but the fit holds the sheet.
             let run = self.projects.run_of_row(row).cloned();
             match (run, row) {
+                // An airfoil's row stands for the airfoil, as Group by
+                // airfoil says.
+                (Some(_), Row::Airfoil(_)) if self.fitting() => self.set_status("Cancel the fit (Esc) to show another airfoil"),
                 (Some(_), _) if self.fitting() => self.set_status("Cancel the fit (Esc) to show another run"),
                 (Some(run), _) => self.show_run(&run),
                 // An airfoil without runs (Group by airfoil): its points,
