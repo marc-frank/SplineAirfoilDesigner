@@ -13,7 +13,11 @@ use crate::theme::Glyph;
 /// A cell value.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Cell {
+    /// A setting the run did not use: an en dash, "Not used".
     Empty,
+    /// Nothing to say: an airfoil's row (Group by airfoil) sums its runs
+    /// up in a few columns and leaves the others blank.
+    Blank,
     Bool(bool),
     Int(i64),
     Float(f64),
@@ -36,6 +40,11 @@ impl Cell {
 
     pub fn is_number(&self) -> bool {
         self.number().is_some()
+    }
+
+    /// Whether it holds nothing: not used, or blank. Such cells sort last.
+    pub fn is_none(&self) -> bool {
+        matches!(self, Cell::Empty | Cell::Blank)
     }
 }
 
@@ -302,6 +311,8 @@ pub const RUN_COLUMN: usize = 0;
 pub const AIRFOIL_COLUMN: usize = 1;
 const _: () = assert!(matches!(COLUMNS[RUN_COLUMN].name.as_bytes(), b"Run"));
 const _: () = assert!(matches!(COLUMNS[AIRFOIL_COLUMN].name.as_bytes(), b"Airfoil"));
+pub const MAX_DEVIATION_COLUMN: usize = 18;
+const _: () = assert!(matches!(COLUMNS[MAX_DEVIATION_COLUMN].name.as_bytes(), b"Max deviation"));
 pub const RMS_DEVIATION_COLUMN: usize = 19;
 const _: () = assert!(matches!(COLUMNS[RMS_DEVIATION_COLUMN].name.as_bytes(), b"RMS deviation"));
 const _: () = assert!(matches!(COLUMNS[CONTROL_POINTS_COLUMN].name.as_bytes(), b"Control points"));
@@ -473,7 +484,7 @@ impl Column {
 
     pub fn text(&self, cell: &Cell) -> String {
         match (cell, self.format) {
-            (Cell::Empty, _) => String::new(),
+            (Cell::Empty | Cell::Blank, _) => String::new(),
             (Cell::Bool(b), _) => if *b { "yes" } else { "no" }.into(),
             (Cell::Float(v), Format::Duration) => format_duration(*v),
             (Cell::Float(v), Format::Spec(spec)) => number(*v, spec),

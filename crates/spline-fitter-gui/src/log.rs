@@ -19,7 +19,7 @@ use crate::app::App;
 use crate::explorer::Row;
 use crate::runs::{
     comparison_text, comparison_words, parse_filter, run_attention, search_attention, split_comparisons, term_matches, Attention, Cell, Term,
-    XAxis, AIRFOIL_COLUMN, COLUMNS, GROUPS, RMS_DEVIATION_COLUMN, RUN_COLUMN,
+    XAxis, AIRFOIL_COLUMN, COLUMNS, CONTROL_POINTS_COLUMN, GROUPS, MAX_DEVIATION_COLUMN, RMS_DEVIATION_COLUMN, RUN_COLUMN,
 };
 use crate::theme::{size, typeface, Glyph, Palette};
 use crate::widgets::{self, RulerMark, RulerTick};
@@ -29,6 +29,8 @@ use crate::widgets::{self, RulerMark, RulerTick};
 pub const NO_PROJECT_HINT: &str = "Every fit is kept here as a run, to compare, reload and save as a project.";
 /// What it says where the filters hide every run.
 pub const NO_MATCH_HINT: &str = "No run matches these filters.";
+/// The same, grouped by airfoil.
+pub const NO_AIRFOIL_MATCH_HINT: &str = "No airfoil matches these filters.";
 /// What the empty chart says.
 pub const CHART_EMPTY_HINT: &str = "Each run is a point here. Fit the airfoil to plot the first.";
 /// The chart's choices while it follows a sweep.
@@ -92,6 +94,16 @@ pub(crate) enum RowKind {
     Search { open: bool },
     /// A run of an open search.
     InSearch,
+    /// An airfoil (Group by airfoil), its runs and searches shown below it
+    /// when open; `runs`: it has runs to open to.
+    Airfoil { open: bool, runs: bool },
+}
+
+impl RowKind {
+    /// Whether the row opens and closes: a chevron before its Run cell.
+    fn opens(self) -> bool {
+        matches!(self, RowKind::Search { .. } | RowKind::Airfoil { runs: true, .. })
+    }
 }
 
 /// The rows of the log and what is worked out from them, kept until what
@@ -102,6 +114,15 @@ pub(crate) struct Table {
     /// The rows, in table order.
     pub order: Vec<Row>,
     kinds: Vec<RowKind>,
+    /// How far each row stands in, in steps of `SEARCH_INDENT`: 1 for a
+    /// fit of an open search or a run of an open airfoil, 2 for a fit of
+    /// an open search of an open airfoil.
+    depths: Vec<u8>,
+    /// The rows are grouped by airfoil.
+    pub grouped: bool,
+    /// Grouped: the airfoils shown, and those of the project.
+    pub airfoils_shown: usize,
+    pub airfoils_total: usize,
     /// The airfoil of each row.
     airfoils: Vec<AirfoilKey>,
     /// What each row's lamp says.
@@ -118,16 +139,19 @@ pub(crate) struct Table {
     pub missed: usize,
     /// The column filters' tokens, by column.
     tokens: BTreeMap<usize, String>,
-    has_searches: bool,
-    has_open: bool,
+    /// A row opens and closes: the Run column has room for its chevron.
+    has_chevrons: bool,
+    /// The deepest a row stands in.
+    max_depth: u8,
     /// Rows that need attention, for the ruler's ticks.
     attention: Vec<usize>,
     /// What F8 walks, in table order: each row with an alert lamp, and
-    /// after a closed search's row each of its fits with one, as
-    /// (place, 0 for the row or k for its k-th fit, row, lamp).
+    /// after a closed row (a search's, an airfoil's) each row with one it
+    /// opens to, as (place, 0 for the row or k for the k-th inside it,
+    /// row, lamp).
     walk: Vec<(usize, usize, Row, Attention)>,
-    /// Where each fit of a closed search would stand: its search's place
-    /// and its own place below it, from 1.
+    /// Where each row inside a closed row would stand: the closed row's
+    /// place and its own place below it, from 1.
     closed_fits: HashMap<Row, (usize, usize)>,
     /// The project the rows are of (when it was made) and its largest run
     /// number: runs past it in the next table are new.
@@ -169,6 +193,9 @@ struct TableKey {
     filters: crate::runs::Filters,
     sort: (usize, bool),
     expanded: BTreeSet<u32>,
+    /// Grouped by airfoil, and the airfoils open.
+    grouped: bool,
+    open_airfoils: BTreeSet<AirfoilKey>,
 }
 
 /// The width of each run's cells as drawn, by row: measured once a run,
@@ -197,21 +224,51 @@ impl Table {
     }
 }
 
-/// A closed search's fits, each with its lamp.
+/// The rows a closed row opens to, each with its lamp.
 type ClosedFits = Vec<(Row, Option<Attention>)>;
 
 /// The rows as built: [`App::build_rows`].
 pub(crate) struct Built {
     pub rows: Vec<(Row, Cells)>,
     kinds: Vec<RowKind>,
+    depths: Vec<u8>,
     airfoils: Vec<AirfoilKey>,
     lamps: Vec<Option<Attention>>,
-    /// The fits of closed searches that pass the filters, in the order an
-    /// open search lists them: by their search's row, each with its lamp.
+    /// The rows inside closed rows that pass the filters, in the order the
+    /// row lists them open: by the closed row's place, each with its lamp.
     closed: Vec<(usize, ClosedFits)>,
     passed: usize,
     total: usize,
+    /// The runs of their own and searches shown that missed.
+    missed: usize,
+    grouped: bool,
+    airfoils_total: usize,
     tokens: BTreeMap<usize, String>,
+}
+
+/// A row of the log as it is built: its row, cells, airfoil and lamp.
+type Entry = (Row, Cells, AirfoilKey, Option<Attention>);
+
+/// The Run cell of an airfoil's row: how many runs it has ("4 runs", "1
+/// run"), sorted by that count, or "not fitted", as 0.
+fn airfoil_run_cell(runs: usize) -> (Cell, String) {
+    let text = if runs == 0 { "not fitted".to_string() } else { format_count_with(runs, "run", "runs") };
+    (Cell::Keyed(runs as f64, text.clone()), text)
+}
+
+/// The cells of an airfoil's row (Group by airfoil): its run count, its
+/// name, and its best run's Max deviation and Control points (`best`, that
+/// run's cells); every other cell blank, as it sums its runs up.
+fn airfoil_cells(runs: usize, name: &str, best: Option<&[(Cell, String)]>) -> Vec<(Cell, String)> {
+    let mut cells = vec![(Cell::Blank, String::new()); COLUMNS.len()];
+    cells[RUN_COLUMN] = airfoil_run_cell(runs);
+    cells[AIRFOIL_COLUMN] = (Cell::Text(name.to_string()), name.to_string());
+    if let Some(best) = best {
+        for c in [MAX_DEVIATION_COLUMN, CONTROL_POINTS_COLUMN] {
+            cells[c] = best[c].clone();
+        }
+    }
+    cells
 }
 
 /// A row's cells with their texts, shared by the tables made of them.
@@ -264,14 +321,25 @@ enum RowAction {
 /// What a box in the chart round no run says.
 pub const NO_RUN_IN_BOX: &str = "No run is inside the box: the selection stays";
 
-/// Rows as the statuses count them: "3 runs", "2 runs and 1 search".
+/// Rows as the statuses count them: "3 runs", "2 runs and 1 search",
+/// "2 airfoils".
 pub(crate) fn rows_words(rows: &BTreeSet<Row>) -> String {
-    let searches = rows.iter().filter(|r| matches!(r, Row::Search(_))).count();
-    let runs = rows.len() - searches;
-    match (runs, searches) {
-        (_, 0) => format_count_with(runs, "run", "runs"),
-        (0, _) => format_count_with(searches, "search", "searches"),
-        _ => format!("{} and {}", format_count_with(runs, "run", "runs"), format_count_with(searches, "search", "searches")),
+    let count = |kind: fn(&Row) -> bool| rows.iter().filter(|r| kind(r)).count();
+    let runs = count(|r| matches!(r, Row::Run(_)));
+    let searches = count(|r| matches!(r, Row::Search(_)));
+    let airfoils = count(|r| matches!(r, Row::Airfoil(_)));
+    let mut parts: Vec<String> = [(airfoils, "airfoil", "airfoils"), (searches, "search", "searches")]
+        .into_iter()
+        .filter(|(n, _, _)| *n > 0)
+        .map(|(n, one, many)| format_count_with(n, one, many))
+        .collect();
+    if runs > 0 || parts.is_empty() {
+        parts.insert(0, format_count_with(runs, "run", "runs"));
+    }
+    match parts.as_slice() {
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+        [] => unreachable!(),
     }
 }
 
@@ -326,13 +394,16 @@ impl App {
     /// count and the tokens say. The runs of their own and the tolerance
     /// searches that pass the filters, sorted; below an open search, its
     /// runs that pass the filters, sorted the same way. A search shows when
-    /// it or one of its runs passes the filters.
+    /// it or one of its runs passes the filters. Grouped by airfoil
+    /// ([`crate::explorer::ExplorerState::grouped`]), a row an airfoil,
+    /// sorted by its own cells, and below an open one those rows of its
+    /// airfoil; an airfoil shows when one of its rows does, or, without
+    /// runs, when its name passes the filters.
     pub(crate) fn build_rows(&self) -> Built {
         let filters = &self.explorer.filters;
         let matcher = filters.matcher(None);
         let names = self.projects.airfoil_names();
-        type Entry = (Row, Cells, AirfoilKey, Option<Attention>);
-        let mut own: Vec<(Entry, ())> = Vec::new();
+        let mut own: Vec<Entry> = Vec::new();
         let mut fits: BTreeMap<u32, Vec<(Entry, bool)>> = BTreeMap::new();
         let mut passed = 0;
         // Every text of each filtered column, for its token.
@@ -353,7 +424,7 @@ impl App {
             passed += usize::from(shows);
             let entry = (Row::Run(r.number), cells, r.airfoil, run_attention(r));
             match r.search {
-                None if shows => own.push((entry, ())),
+                None if shows => own.push(entry),
                 None => {}
                 Some(s) => fits.entry(s).or_default().push((entry, shows)),
             }
@@ -363,42 +434,96 @@ impl App {
             note(&cells);
             let any = fits.get(&s.number).is_some_and(|f| f.iter().any(|(_, shows)| *shows));
             if matcher.shows(&cells) || any {
-                own.push(((Row::Search(s.number), cells, s.airfoil, search_attention(s)), ()));
+                own.push((Row::Search(s.number), cells, s.airfoil, search_attention(s)));
             }
         }
-        self.sort_rows_by(&mut own, |e| &e.0 .1);
+        self.sort_rows_by(&mut own, |e| &e.1);
+        let grouped = self.explorer.grouped();
         let mut built = Built {
             rows: Vec::new(),
             kinds: Vec::new(),
+            depths: Vec::new(),
             airfoils: Vec::new(),
             lamps: Vec::new(),
             closed: Vec::new(),
             passed,
             total: self.projects.runs().len(),
+            missed: own.iter().filter(|e| e.3 == Some(Attention::Missed)).count(),
+            grouped,
+            airfoils_total: self.projects.airfoils().len(),
             tokens: BTreeMap::new(),
         };
-        for ((id, cells, airfoil, lamp), ()) in own {
-            let open = id.search().filter(|s| self.explorer.expanded.contains(s));
-            built.kinds.push(match id {
-                Row::Search(_) => RowKind::Search { open: open.is_some() },
-                Row::Run(_) => RowKind::Run,
-            });
+        // A row and, open, those inside it (closed, where they would
+        // stand, for F8).
+        let push = |built: &mut Built, (id, cells, airfoil, lamp): Entry, kind: RowKind, depth: u8| {
+            built.kinds.push(kind);
+            built.depths.push(depth);
             built.rows.push((id, cells));
             built.airfoils.push(airfoil);
             built.lamps.push(lamp);
-            let Some(search) = id.search() else { continue };
-            let mut inside: Vec<(Entry, bool)> = fits.remove(&search).unwrap_or_default().into_iter().filter(|(_, shows)| *shows).collect();
+        };
+        // A run's or search's row at `depth`, its search's fits under it.
+        let mut place_entry = |built: &mut Built, entry: Entry, depth: u8, closed: Option<&mut ClosedFits>| {
+            let id = entry.0;
+            let open = id.search().is_some_and(|s| self.explorer.expanded.contains(&s));
+            let lamp = entry.3;
+            let kind = if id.search().is_some() { RowKind::Search { open } } else { RowKind::Run };
+            let mut inside: Vec<(Entry, bool)> = id.search().and_then(|s| fits.remove(&s)).unwrap_or_default().into_iter().filter(|(_, shows)| *shows).collect();
             self.sort_rows_by(&mut inside, |e| &e.0 .1);
-            if open.is_some() {
-                for ((id, cells, airfoil, lamp), _) in inside {
-                    built.kinds.push(RowKind::InSearch);
-                    built.rows.push((id, cells));
-                    built.airfoils.push(airfoil);
-                    built.lamps.push(lamp);
+            match closed {
+                // Inside a closed airfoil: the row and its fits, in order.
+                Some(list) => {
+                    list.push((id, lamp));
+                    list.extend(inside.into_iter().map(|((id, _, _, lamp), _)| (id, lamp)));
                 }
-            } else if !inside.is_empty() {
-                // Closed: where its fits would stand, for F8.
-                built.closed.push((built.rows.len() - 1, inside.into_iter().map(|((id, _, _, lamp), _)| (id, lamp)).collect()));
+                None => {
+                    push(built, entry, kind, depth);
+                    if open {
+                        for (fit, _) in inside {
+                            push(built, fit, RowKind::InSearch, depth + 1);
+                        }
+                    } else if !inside.is_empty() {
+                        built.closed.push((built.rows.len() - 1, inside.into_iter().map(|((id, _, _, lamp), _)| (id, lamp)).collect()));
+                    }
+                }
+            }
+        };
+        if grouped {
+            let mut by_airfoil: BTreeMap<AirfoilKey, Vec<Entry>> = BTreeMap::new();
+            for entry in own {
+                by_airfoil.entry(entry.2).or_default().push(entry);
+            }
+            let mut airfoils: Vec<(Entry, Vec<Entry>, bool)> = Vec::new();
+            for a in self.projects.airfoils() {
+                let runs = self.projects.runs().iter().filter(|r| r.airfoil == a.key).count();
+                let inside = by_airfoil.remove(&a.key).unwrap_or_default();
+                let name = names.get(&a.key).copied().unwrap_or("");
+                let best = self.projects.best_run_of(a.key);
+                let cells = made.of(Row::Airfoil(a.key), || airfoil_cells(runs, name, best.map(|r| crate::runs::row(r, name)).as_deref()));
+                // With runs, it shows for its rows that show; without, for
+                // its own cells: its name, "not fitted".
+                let shows = if runs > 0 { !inside.is_empty() } else { matcher.shows(&cells) };
+                if shows {
+                    airfoils.push(((Row::Airfoil(a.key), cells, a.key, best.and_then(run_attention)), inside, runs > 0));
+                }
+            }
+            self.sort_rows_by(&mut airfoils, |e| &e.0 .1);
+            for (entry, inside, has_runs) in airfoils {
+                let key = entry.2;
+                let open = has_runs && self.explorer.open_airfoils.contains(&key);
+                push(&mut built, entry, RowKind::Airfoil { open, runs: has_runs }, 0);
+                let at = built.rows.len() - 1;
+                let mut closed = ClosedFits::new();
+                for e in inside {
+                    place_entry(&mut built, e, 1, (!open).then_some(&mut closed));
+                }
+                if !closed.is_empty() {
+                    built.closed.push((at, closed));
+                }
+            }
+        } else {
+            for entry in own {
+                place_entry(&mut built, entry, 0, None);
             }
         }
         for (c, excluded) in &filters.excluded {
@@ -412,7 +537,7 @@ impl App {
         let (column, ascending) = self.explorer.sort;
         rows.sort_by(|a, b| {
             let (x, y) = (&cells(a)[column], &cells(b)[column]);
-            match (x.0 == Cell::Empty, y.0 == Cell::Empty) {
+            match (x.0.is_none(), y.0.is_none()) {
                 (true, true) => std::cmp::Ordering::Equal,
                 (true, false) => std::cmp::Ordering::Greater,
                 (false, true) => std::cmp::Ordering::Less,
@@ -460,6 +585,8 @@ impl App {
             filters: self.explorer.filters.clone(),
             sort: self.explorer.sort,
             expanded: self.explorer.expanded.clone(),
+            grouped: self.explorer.grouped(),
+            open_airfoils: if self.explorer.grouped() { self.explorer.open_airfoils.clone() } else { BTreeSet::new() },
         };
         if let Some(table) = self.explorer.table.as_ref().filter(|t| t.key == key) {
             return table.clone();
@@ -470,11 +597,13 @@ impl App {
         let order: Vec<Row> = built.rows.iter().map(|(id, _)| *id).collect();
         let places = order.iter().enumerate().map(|(i, id)| (*id, i)).collect();
         let numeric = (0..COLUMNS.len())
-            .map(|c| built.rows.iter().all(|(_, cells)| cells[c].0 == Cell::Empty || cells[c].0.is_number()) && !built.rows.is_empty())
+            .map(|c| built.rows.iter().all(|(_, cells)| cells[c].0.is_none() || cells[c].0.is_number()) && !built.rows.is_empty())
             .collect();
         let differs = (0..COLUMNS.len()).map(|c| built.rows.windows(2).any(|w| w[0].1[c].1 != w[1].1[c].1)).collect();
-        let missed = built.lamps.iter().zip(&built.kinds).filter(|(l, k)| **l == Some(Attention::Missed) && **k != RowKind::InSearch).count();
-        let attention: Vec<usize> = built.lamps.iter().enumerate().filter(|(_, l)| l.is_some_and(Attention::alert)).map(|(i, _)| i).collect();
+        // An airfoil's row wears its best run's lamp, but F8 and the
+        // ruler go to the run itself.
+        let alert = |i: usize| built.lamps[i].filter(|l| l.alert() && !matches!(order[i], Row::Airfoil(_)));
+        let attention: Vec<usize> = (0..order.len()).filter(|&i| alert(i).is_some()).collect();
         // F8's walk: the rows with an alert lamp, and below a closed
         // search's row its fits with one, where opening it shows them.
         let mut closed_fits = HashMap::new();
@@ -488,8 +617,8 @@ impl App {
             }
         }
         let mut walk = Vec::new();
-        for (i, lamp) in built.lamps.iter().enumerate() {
-            if let Some(lamp) = lamp.filter(|l| l.alert()) {
+        for i in 0..order.len() {
+            if let Some(lamp) = alert(i) {
                 walk.push((i, 0, order[i], lamp));
             }
             for &(k, row, lamp) in inside.get(&i).into_iter().flatten() {
@@ -498,8 +627,12 @@ impl App {
         }
         let table = Rc::new(Table {
             key,
-            has_searches: built.kinds.iter().any(|k| *k != RowKind::Run),
-            has_open: built.kinds.contains(&RowKind::InSearch),
+            has_chevrons: built.kinds.iter().any(|k| k.opens()),
+            max_depth: built.depths.iter().copied().max().unwrap_or(0),
+            grouped: built.grouped,
+            airfoils_shown: built.kinds.iter().filter(|k| matches!(k, RowKind::Airfoil { .. })).count(),
+            airfoils_total: built.airfoils_total,
+            depths: built.depths,
             rows: built.rows,
             order,
             kinds: built.kinds,
@@ -510,7 +643,7 @@ impl App {
             differs,
             passed: built.passed,
             total: built.total,
-            missed,
+            missed: built.missed,
             tokens: built.tokens,
             attention,
             walk,
@@ -562,10 +695,9 @@ impl App {
             self.set_status(NO_OTHER_ATTENTION);
             return;
         };
+        // Inside a closed row: the rows it stands in open.
         if sub > 0 {
-            if let Some(search) = table.order[place].search() {
-                self.explorer.expanded.insert(search);
-            }
+            self.open_to(row);
         }
         self.select_run(row);
         self.explorer.reveal = true;
@@ -577,6 +709,7 @@ impl App {
             (Row::Run(n), Attention::NotConverged) => format!("Run {n} did not converge"),
             (Row::Run(n), Attention::Failed) => format!("Run {n} failed"),
             (Row::Run(n), _) => format!("Run {n} needs attention"),
+            (Row::Airfoil(_), _) => "The airfoil's best run needs attention".to_string(),
         };
         let number = table.walk.iter().position(|w| (w.0, w.1) == (place, sub)).map_or(0, |k| k + 1);
         if !self.fitting() {
@@ -591,14 +724,18 @@ impl App {
         !self.table().walk.is_empty()
     }
 
-    /// The row of the shown run: its own, or that of the closed search it
-    /// is a fit of.
+    /// The row of the shown run: its own, or the nearest row listed that
+    /// it stands inside: the closed search it is a fit of, or grouped, its
+    /// airfoil's. Grouped, with no run shown, the shown airfoil's row.
     pub(crate) fn shown_place(&self, table: &Table) -> Option<usize> {
-        let number = self.projects.shown_run?;
-        table.places.get(&Row::Run(number)).copied().or_else(|| {
-            let search = self.projects.run(number)?.search?;
-            table.places.get(&Row::Search(search)).copied()
-        })
+        let at = |row: Row| table.places.get(&row).copied();
+        let Some(number) = self.projects.shown_run else {
+            return self.projects.current.filter(|_| table.grouped).and_then(|k| at(Row::Airfoil(k)));
+        };
+        let run = self.projects.run(number);
+        at(Row::Run(number))
+            .or_else(|| at(Row::Search(run?.search?)))
+            .or_else(|| at(Row::Airfoil(run?.airfoil)))
     }
 
     /// The columns' widths as rows and their heads' lines: a column as
@@ -742,6 +879,10 @@ impl App {
     /// What the log says in place of rows, if anything: no runs, with the
     /// airfoil to fit; or filters that hide every run.
     fn empty_log(&self, table: &Table) -> Option<String> {
+        // Grouped by airfoil, the airfoils not fitted are rows of their own.
+        if table.grouped && !self.explorer.chart && self.projects.airfoils().len() > 0 {
+            return table.rows.is_empty().then(|| NO_AIRFOIL_MATCH_HINT.to_string());
+        }
         if self.projects.runs().is_empty() {
             return Some(match &self.airfoil {
                 Some(a) => format!("Fit {} (Ctrl+Enter) and its run appears here.", a.display_name()),
@@ -758,7 +899,7 @@ impl App {
         if rect.height() < 1.0 || rect.width() < 1.0 {
             return;
         }
-        let clear = text == NO_MATCH_HINT;
+        let clear = text == NO_MATCH_HINT || text == NO_AIRFOIL_MATCH_HINT;
         let lift = if clear { (size::CONTROL_HEIGHT + size::LABEL_GAP) / 2.0 } else { 0.0 };
         hint(ui, rect.translate(egui::vec2(0.0, -lift)), rect, text, p.pencil);
         if clear {
@@ -826,10 +967,16 @@ impl App {
             Some(_) => format!("{}{}", self.projects.name(), if self.projects.modified { "*" } else { "" }),
         };
         let filters = &self.explorer.filters;
-        let runs = if filters.is_set() {
-            format!("{} of {}", grouped(table.passed), format_count_with(table.total, "run", "runs"))
-        } else {
-            format_count_with(table.total, "run", "runs")
+        let runs = match (table.grouped, filters.is_set()) {
+            // Grouped: the airfoils shown, then the runs.
+            (true, set) => format!(
+                "{}{}, {}",
+                if set { format!("{} of ", grouped(table.airfoils_shown)) } else { String::new() },
+                format_count_with(table.airfoils_total, "airfoil", "airfoils"),
+                format_count_with(table.total, "run", "runs")
+            ),
+            (false, true) => format!("{} of {}", grouped(table.passed), format_count_with(table.total, "run", "runs")),
+            (false, false) => format_count_with(table.total, "run", "runs"),
         };
         let missed = (table.missed > 0).then(|| format!(", {} missed", grouped(table.missed)));
         let k = self.projects.selected.len();
@@ -840,6 +987,10 @@ impl App {
         } else {
             format!("{} in the project.", format_count_with(table.total, "run", "runs"))
         };
+        if table.grouped {
+            let of = if filters.is_set() { format!("{} of ", grouped(table.airfoils_shown)) } else { String::new() };
+            count_tip = format!("{of}{} listed, by airfoil. {count_tip}", format_count_with(table.airfoils_total, "airfoil", "airfoils"));
+        }
         if table.missed > 0 {
             count_tip += &format!(" {} missed their tolerance; F8 goes to the next.", grouped(table.missed));
         }
@@ -1123,6 +1274,18 @@ impl App {
     pub fn set_only_differences(&mut self, on: bool) {
         self.explorer.only_differences = on;
         self.store.set_bool("explorer/only_differences", on);
+    }
+
+    /// Groups the rows by airfoil (Runs > Group by airfoil), or not; kept
+    /// between sessions.
+    pub fn set_group_by_airfoil(&mut self, on: bool) {
+        self.explorer.group = on;
+        self.store.set_bool("explorer/group", on);
+        // The shown run's airfoil opens, so its row stays in view.
+        if let Some(n) = self.projects.shown_run {
+            self.open_to(Row::Run(n));
+        }
+        self.explorer.reveal = true;
     }
 
     /// Draws the airfoils' profiles in the log, or not; kept between
@@ -1428,28 +1591,36 @@ impl App {
         let (back, forward) = if pivoted { (Key::ArrowLeft, Key::ArrowRight) } else { (Key::ArrowUp, Key::ArrowDown) };
         let last = order.len() - 1;
         let current = self.explorer.current.and_then(|c| order.iter().position(|x| *x == c));
-        // Right opens the current search, Left closes it (or, on one of its
-        // runs, goes up to it).
+        // Right opens the current search or airfoil, Left closes it (or,
+        // on a row inside one, goes up to it).
         if let (false, Some(c)) = (pivoted, current) {
             let (right, left) = ui.input(|i| (i.key_pressed(Key::ArrowRight), i.key_pressed(Key::ArrowLeft)));
-            match order[c] {
-                Row::Search(search) => {
-                    let open = self.explorer.expanded.contains(&search);
-                    if (right && !open) || (left && open) {
-                        self.toggle_search(search, right);
-                        ui.ctx().request_repaint();
-                        return None;
-                    }
+            let open = match order[c] {
+                Row::Search(search) => Some(self.explorer.expanded.contains(&search)),
+                Row::Airfoil(key) if self.projects.runs().iter().any(|r| r.airfoil == key) => Some(self.explorer.open_airfoils.contains(&key)),
+                _ => None,
+            };
+            if let Some(open) = open.filter(|open| (right && !open) || (left && *open)) {
+                match order[c] {
+                    Row::Search(search) => self.toggle_search(search, !open),
+                    Row::Airfoil(key) => self.toggle_airfoil(key, !open),
+                    Row::Run(_) => {}
                 }
-                Row::Run(number) if left => {
-                    if let Some(search) = self.projects.run(number).and_then(|r| r.search) {
-                        let row = Row::Search(search);
-                        let at = order.iter().position(|x| *x == row);
-                        self.click_run(row, order, egui::Modifiers::NONE);
-                        return at;
-                    }
+                ui.ctx().request_repaint();
+                return None;
+            }
+            if left {
+                // Up: a fit to its search; grouped, a run or search of its
+                // own to its airfoil.
+                let up = match order[c] {
+                    Row::Run(number) => self.projects.run(number).map(|r| r.search.map_or(Row::Airfoil(r.airfoil), Row::Search)),
+                    Row::Search(s) => self.projects.search(s).map(|s| Row::Airfoil(s.airfoil)),
+                    Row::Airfoil(_) => None,
+                };
+                if let Some(at) = up.and_then(|row| order.iter().position(|x| *x == row)) {
+                    self.click_run(order[at], order, egui::Modifiers::NONE);
+                    return Some(at);
                 }
-                Row::Run(_) => {}
             }
         }
         let (target, modifiers) = ui.input(|i| {
@@ -1519,11 +1690,11 @@ fn head_lines(name: &str, measure: &impl Fn(&str) -> f32) -> (Vec<String>, f32) 
     best
 }
 
-/// How far the Run column's text stands in: room for a search's chevron
-/// where there are searches, and the indent of the runs of open ones.
+/// How far the Run column's text stands in at most: room for a chevron
+/// where a row opens, and the indent of the deepest row.
 fn run_text_inset(table: &Table) -> f32 {
-    let chevron = if table.has_searches { size::ROW_CHEVRON } else { 0.0 };
-    chevron + if table.has_open { size::SEARCH_INDENT } else { 0.0 }
+    let chevron = if table.has_chevrons { size::ROW_CHEVRON } else { 0.0 };
+    chevron + table.max_depth as f32 * size::SEARCH_INDENT
 }
 
 /// The fill of a row (or a pivot's column): selected wins over hover,
@@ -1578,7 +1749,7 @@ fn paint_cell(painter: &egui::Painter, rect: Rect, cell: &(Cell, String), look: 
 /// cell of a setting the run did not use its tooltip.
 fn name_cell(ui: &Ui, id: egui::Id, rect: Rect, clip: Rect, cell: &(Cell, String)) {
     let rect = rect.intersect(clip);
-    if rect.width() <= 0.0 || rect.height() <= 0.0 {
+    if rect.width() <= 0.0 || rect.height() <= 0.0 || cell.0 == Cell::Blank {
         return;
     }
     let response = ui.interact(rect, id, Sense::hover());
@@ -1754,8 +1925,8 @@ impl App {
         let painter = ui.painter().with_clip_rect(pinned_rect.intersect(ui.clip_rect()));
         let first = (drawn.y / ROW).floor().max(0.0) as usize;
         let end = (((drawn.y + viewport.height()) / ROW).ceil().max(0.0) as usize).min(rows);
-        let mut toggle: Option<(u32, bool)> = None;
-        let inset = run_text_inset(table);
+        let mut toggle: Option<(Row, bool)> = None;
+        let chevron_room = if table.has_chevrons { size::ROW_CHEVRON } else { 0.0 };
         for i in first..end {
             let (id, cells) = &table.rows[i];
             let y = body.top() + i as f32 * ROW - drawn.y;
@@ -1778,22 +1949,35 @@ impl App {
                 let mut look = CellLook { p: &p, numeric: false, inset: 0.0, bold: false, color: p.ink, profile: None };
                 let outline;
                 if c == RUN_COLUMN {
-                    look.bold = shown == Some(i);
-                    look.inset = if table.kinds[i] == RowKind::InSearch { inset } else { inset - if table.has_open { size::SEARCH_INDENT } else { 0.0 } };
-                    if let (RowKind::Search { open }, Some(search)) = (table.kinds[i], id.search()) {
-                        let centre = egui::pos2(rect.left() + size::CELL_PADDING + size::ROW_CHEVRON / 2.0 - 2.0, rect.center().y);
+                    // The shown run's own row in bold; a row it stands
+                    // inside wears the bar only (an airfoil's run count is
+                    // in pencil).
+                    let airfoil_row = matches!(id, Row::Airfoil(_));
+                    look.bold = shown == Some(i) && !airfoil_row;
+                    if airfoil_row {
+                        look.color = p.pencil;
+                    }
+                    let depth = table.depths[i] as f32 * size::SEARCH_INDENT;
+                    look.inset = depth + chevron_room;
+                    let opens = match table.kinds[i] {
+                        RowKind::Search { open } => Some((open, "search")),
+                        RowKind::Airfoil { open, runs: true } => Some((open, "airfoil")),
+                        _ => None,
+                    };
+                    if let Some((open, what)) = opens {
+                        let centre = egui::pos2(rect.left() + depth + size::CELL_PADDING + size::ROW_CHEVRON / 2.0 - 2.0, rect.center().y);
                         let hit = Rect::from_center_size(centre, egui::vec2(size::ROW_CHEVRON + size::CONTROL_GAP, ROW)).intersect(pinned_rect);
-                        let chevron = ui.interact(hit, grid.with(("open_search", search)), Sense::click());
+                        let chevron = ui.interact(hit, grid.with(("open_row", id)), Sense::click());
                         let glyph = if open { Glyph::ChevronDown } else { Glyph::ChevronRight };
                         glyph.paint(&painter, centre, size::ROW_CHEVRON, if chevron.hovered() { p.ink } else { p.pencil });
-                        let chevron = chevron.on_hover_text(if open { "Hide the runs of this search (Left)" } else { "Show the runs of this search (Right)" });
-                        if chevron.clicked() {
-                            toggle = Some((search, !open));
+                        let tip = if open { format!("Hide the runs of this {what} (Left)") } else { format!("Show the runs of this {what} (Right)") };
+                        if chevron.on_hover_text(tip).clicked() {
+                            toggle = Some((*id, !open));
                         }
                     }
                 } else if c == AIRFOIL_COLUMN && self.explorer.profiles {
                     outline = self.projects.file.as_ref().and_then(|f| crate::profiles::airfoil_of(f, table.airfoils[i])).map(|a| self.explorer.outlines.of(a));
-                    let color = if shown == Some(i) { p.ink } else { p.pencil };
+                    let color = if shown == Some(i) && !matches!(id, Row::Airfoil(_)) { p.ink } else { p.pencil };
                     look.profile = outline.as_deref().map(|o| (o, color));
                     let [pw, ph] = size::PROFILE;
                     let box_ = Rect::from_min_size(egui::pos2(rect.left() + size::CELL_PADDING, rect.center().y - ph / 2.0), egui::vec2(pw, ph)).intersect(pinned_rect);
@@ -1873,9 +2057,13 @@ impl App {
             self.row_context_menu(response, &at_row, table);
         }
         table_focus_target(ui, clicked.is_some() || toggle.is_some());
-        if let Some((search, open)) = toggle {
-            self.toggle_search(search, open);
-            self.explorer.current = Some(Row::Search(search));
+        if let Some((row, open)) = toggle {
+            match row {
+                Row::Search(search) => self.toggle_search(search, open),
+                Row::Airfoil(key) => self.toggle_airfoil(key, open),
+                Row::Run(_) => {}
+            }
+            self.explorer.current = Some(row);
         } else {
             if let Some((i, modifiers)) = clicked {
                 self.click_run(order[i], order, modifiers);

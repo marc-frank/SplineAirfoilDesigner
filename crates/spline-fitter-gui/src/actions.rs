@@ -1123,16 +1123,47 @@ impl App {
         }
     }
 
-    /// Delete runs: confirm, then remove the selected runs.
+    /// Delete runs: confirm, then remove the selected runs. Airfoils'
+    /// rows (Group by airfoil) remove their airfoils with their runs.
     pub fn confirm_delete_runs(&mut self) {
         let k = self.projects.selected.len();
         if k == 0 || self.fitting() {
             return;
         }
+        let airfoils: Vec<AirfoilKey> = self.projects.selected.iter().filter_map(|r| r.airfoil()).collect();
+        let (title, message, accept) = if airfoils.is_empty() {
+            (
+                "Delete runs".to_string(),
+                format!("Delete {k} run{} from the project? Edit > Restore deleted runs brings them back.", plural(k)),
+                format!("Delete {k} run{}", plural(k)),
+            )
+        } else {
+            // Every run of those airfoils goes, and the other runs selected.
+            let runs = self
+                .projects
+                .runs()
+                .iter()
+                .filter(|r| airfoils.contains(&r.airfoil) || self.projects.selected.contains(&crate::explorer::Row::Run(r.number)))
+                .count();
+            let a = airfoils.len();
+            let what = if a == 1 { self.projects.airfoil_name(airfoils[0]).to_string() } else { format!("{a} airfoils") };
+            let runs_words = match (runs, a) {
+                (0, _) => String::new(),
+                (1, 1) => " and its run".into(),
+                (n, 1) => format!(" and its {n} runs"),
+                (1, _) => " and their run".into(),
+                (n, _) => format!(" and their {n} runs"),
+            };
+            (
+                "Remove airfoils".to_string(),
+                format!("Remove {what}{runs_words} from the project? Edit > Restore deleted runs brings them back."),
+                format!("Remove {what}"),
+            )
+        };
         self.dialog = Some(Dialog::Confirm(crate::dialogs::Confirm {
-            title: "Delete runs".into(),
-            message: format!("Delete {k} run{} from the project? Edit > Restore deleted runs brings them back.", plural(k)),
-            accept: format!("Delete {k} run{}", plural(k)),
+            title,
+            message,
+            accept,
             destructive: true,
             other: None,
             other_destructive: false,

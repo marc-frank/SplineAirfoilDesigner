@@ -599,7 +599,12 @@ Python results), and differs on purpose where the behaviour was a defect:
   to the last run's settings. A fit replaces the run of the
   same settings of its own airfoil only, and a sweep compares the runs of
   the airfoil on screen. The table and the runs plot show the runs of every
-  airfoil; the Airfoil column's filter narrows them to one.
+  airfoil; the Airfoil column's filter narrows them to one. Runs > Group by
+  airfoil lists the airfoils instead, a row each (its run count, its
+  best run's Max deviation and Control points), opening to its runs; an
+  airfoil not fitted is a row of its own, "not fitted", and selecting it
+  shows its points. A project file holds one outline an airfoil, so the
+  Airfoil block offers no choice of outlines.
 - An airfoil is called by its file, not by the first line of the file: a
   file is named after its airfoil, while the first line says anything
   about it (`as5045.dat` begins "AS5045 (15%) | Ref: http://..."). The file

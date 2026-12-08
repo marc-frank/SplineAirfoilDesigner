@@ -2916,6 +2916,145 @@ fn a_project_holds_several_airfoils() {
     assert_eq!(h.state().status, "Removed naca4415 from the project. Edit > Restore deleted runs brings them back.");
 }
 
+/// A project of three airfoils, two fitted (2412 twice, 0012 once) and
+/// 4415 not, grouped by airfoil.
+fn three_airfoils_grouped() -> (Harness<'static, App>, Vec<spline_fitter::project::AirfoilKey>) {
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 41, true);
+    h.run_steps(2);
+    for cp in [8, 12] {
+        h.state_mut().settings.control_points.value.set(cp);
+        h.state_mut().on_fit();
+        finish(&mut h);
+    }
+    h.state_mut().new_naca_airfoil("0012", 41, true);
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    h.state_mut().new_naca_airfoil("4415", 41, true);
+    h.run_steps(2);
+    let ids = h.state().projects.airfoils().iter().map(|a| a.key).collect();
+    h.state_mut().set_group_by_airfoil(true);
+    h.run_steps(3);
+    (h, ids)
+}
+
+/// Runs > Group by airfoil: a row an airfoil with its run count, name and
+/// best run's Max deviation and Control points; an airfoil not fitted
+/// reads so and shows its points when selected; a row opens to its runs
+/// (Right, Left, the chevron); the choice is kept and works in Rows only.
+#[test]
+fn group_by_airfoil_lists_each_airfoil_with_its_runs() {
+    use crate::runs::{AIRFOIL_COLUMN, CONTROL_POINTS_COLUMN, MAX_DEVIATION_COLUMN, RUN_COLUMN};
+    use egui_kittest::kittest::Queryable;
+    let (mut h, ids) = three_airfoils_grouped();
+    assert!(h.state().store.bool("explorer/group", false), "kept between sessions");
+    let table = h.state_mut().table();
+    assert!(table.grouped);
+    // Sorted by the Run column, as their run counts: 4415 none, 0012 one,
+    // 2412 two.
+    assert_eq!(table.order, ids.iter().rev().map(|k| Row::Airfoil(*k)).collect::<Vec<_>>(), "closed, one row an airfoil");
+    let cell = |row: usize, c: usize| table.rows[2 - row].1[c].1.clone();
+    assert_eq!((cell(0, RUN_COLUMN), cell(1, RUN_COLUMN), cell(2, RUN_COLUMN)), ("2 runs".into(), "1 run".into(), "not fitted".into()));
+    assert_eq!(cell(0, AIRFOIL_COLUMN), "naca2412");
+    // The best run's numbers: the one closest to the points.
+    let best = h.state().projects.best_run_of(ids[0]).unwrap().clone();
+    assert_eq!(best.spline_config.num_control_points, 12);
+    let runs = h.state().projects.runs().to_vec();
+    assert!(runs.iter().filter(|r| r.airfoil == ids[0]).all(|r| r.result.report.as_ref().unwrap().max_deviation >= best.result.report.as_ref().unwrap().max_deviation));
+    let best_cells = crate::runs::row(&best, "naca2412");
+    assert_eq!(cell(0, MAX_DEVIATION_COLUMN), best_cells[MAX_DEVIATION_COLUMN].1);
+    assert_eq!(cell(0, CONTROL_POINTS_COLUMN), best_cells[CONTROL_POINTS_COLUMN].1);
+    // Every other cell is blank, and so is every cell of 4415 but its name.
+    assert!((0..crate::runs::COLUMNS.len()).filter(|c| ![RUN_COLUMN, AIRFOIL_COLUMN, MAX_DEVIATION_COLUMN, CONTROL_POINTS_COLUMN].contains(c)).all(|c| cell(0, c).is_empty()));
+    assert!((0..crate::runs::COLUMNS.len()).filter(|c| ![RUN_COLUMN, AIRFOIL_COLUMN].contains(c)).all(|c| cell(2, c).is_empty()));
+    assert!(h.query_by_label("3 airfoils, 3 runs").is_some(), "the count");
+    // Selecting an airfoil's row shows its best run.
+    h.state_mut().select_run(Row::Airfoil(ids[0]));
+    h.run_steps(3);
+    assert_eq!(h.state().projects.shown_run, Some(best.number));
+    assert_eq!(h.state().projects.current, Some(ids[0]));
+    // The bar stands on the airfoil's row while its runs are hidden.
+    let table = h.state_mut().table();
+    assert_eq!(h.state().shown_place(&table), Some(2));
+    // Selecting the airfoil not fitted shows its points.
+    h.state_mut().select_run(Row::Airfoil(ids[2]));
+    h.run_steps(3);
+    assert_eq!(h.state().projects.current, Some(ids[2]));
+    assert_eq!(h.state().projects.shown_run, None);
+    assert!(h.state().status.starts_with("Showing naca4415 ") && h.state().status.ends_with("not fitted yet"), "{}", h.state().status);
+    // Right opens a row to its runs, indented; Left on a run goes up, and
+    // again closes.
+    h.state_mut().select_run(Row::Airfoil(ids[0]));
+    h.run_steps(2);
+    h.ctx.memory_mut(|m| m.request_focus(crate::log::table_focus()));
+    h.run_steps(1);
+    key(&mut h, egui::Key::ArrowRight, egui::Modifiers::NONE);
+    h.run_steps(2);
+    let table = h.state_mut().table();
+    let of_2412: Vec<Row> = runs.iter().filter(|r| r.airfoil == ids[0]).map(|r| Row::Run(r.number)).collect();
+    assert_eq!(table.order.len(), 5);
+    assert_eq!(table.order[2], Row::Airfoil(ids[0]));
+    assert!(of_2412.iter().all(|r| table.order[3..5].contains(r)), "its runs below it");
+    // The shown run's own row has the bar now.
+    assert_eq!(h.state().shown_place(&table), table.places.get(&Row::Run(best.number)).copied());
+    key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
+    h.run_steps(2);
+    assert!(matches!(h.state().explorer.current, Some(Row::Run(_))));
+    key(&mut h, egui::Key::ArrowLeft, egui::Modifiers::NONE);
+    h.run_steps(2);
+    assert_eq!(h.state().explorer.current, Some(Row::Airfoil(ids[0])), "Left goes up to the airfoil");
+    key(&mut h, egui::Key::ArrowLeft, egui::Modifiers::NONE);
+    h.run_steps(2);
+    assert_eq!(h.state_mut().table().order.len(), 3, "and closes it");
+    // The chevron opens it too.
+    let chevron = rects_of(&h, "Show the runs of this airfoil (Right)").into_iter().max_by(|a, b| a.top().total_cmp(&b.top())).expect("2412's chevron, the lowest");
+    click_at(&mut h, chevron.center().x, chevron.center().y);
+    assert_eq!(h.state_mut().table().order.len(), 5);
+    // A filter shows an airfoil with a run that passes, or without runs,
+    // by its name.
+    h.state_mut().explorer.filters.text = "4415".into();
+    h.run_steps(2);
+    assert_eq!(h.state_mut().table().order, vec![Row::Airfoil(ids[2])]);
+    assert!(h.query_by_label("1 of 3 airfoils, 3 runs").is_some());
+    h.state_mut().explorer.filters.text = "nothing-matches-this".into();
+    h.run_steps(2);
+    assert!(h.query_by_label(crate::log::NO_AIRFOIL_MATCH_HINT).is_some());
+    h.state_mut().clear_filters();
+    h.run_steps(2);
+    // Rows only: the Pivot lists the runs.
+    h.state_mut().set_log_view(1);
+    h.run_steps(2);
+    assert!(!h.state_mut().table().grouped);
+    assert_eq!(h.state_mut().table().order.len(), 3, "the three runs");
+    h.state_mut().set_log_view(0);
+    h.state_mut().set_group_by_airfoil(false);
+    h.run_steps(2);
+    assert!(h.state_mut().table().order.iter().all(|r| matches!(r, Row::Run(_))));
+}
+
+/// Delete on an airfoil's row removes the airfoil and its runs, asked
+/// first; Restore brings them back.
+#[test]
+fn deleting_an_airfoil_row_removes_the_airfoil() {
+    use egui_kittest::kittest::Queryable;
+    let (mut h, ids) = three_airfoils_grouped();
+    h.state_mut().select_run(Row::Airfoil(ids[1]));
+    h.run_steps(2);
+    h.state_mut().confirm_delete_runs();
+    h.run_steps(2);
+    h.get_by_label("Remove naca0012").click();
+    h.run_steps(3);
+    {
+        let app = h.state();
+        assert_eq!(app.status, "Removed naca0012 and its run from the project. Edit > Restore deleted runs brings them back.");
+        assert_eq!((app.projects.airfoils().len(), app.projects.runs().len()), (2, 2));
+    }
+    h.state_mut().restore_deleted_runs();
+    h.run_steps(3);
+    assert_eq!(h.state().projects.airfoils().len(), 3);
+}
+
 /// A batch's files that fail land in the message log one line each, in
 /// the file's name; the batch's end counts them and says where they are.
 #[test]
@@ -7649,7 +7788,7 @@ fn current_needs_attention(h: &Harness<'static, App>) -> bool {
     let lamp = match app.explorer.current {
         Some(Row::Run(n)) => app.projects.run(n).and_then(crate::runs::run_attention),
         Some(Row::Search(s)) => app.projects.search(s).and_then(crate::runs::search_attention),
-        None => None,
+        Some(Row::Airfoil(_)) | None => None,
     };
     lamp.is_some_and(|a| a.alert())
 }

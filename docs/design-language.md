@@ -853,7 +853,19 @@ out when the rows, the selection or the track's height change.
   whose fit is shown stands for it. While the log has the keys the focus
   row has a 1-point ink outline inside it. Search rows read "Search 3"
   after a 12 chevron (`ROW_CHEVRON`); their runs stand 12 in
-  (`SEARCH_INDENT`). Runs appended below the rows in view (a batch's)
+  (`SEARCH_INDENT`). Runs > Group by airfoil ("explorer/group", Rows
+  only) makes a row an airfoil: a chevron, then "4 runs", "1 run" or
+  "not fitted" in pencil (sorted as the count), its outline and name, and
+  its best run's Max deviation and Control points (the smallest max
+  deviation, the latest of ties); every other cell blank and the lamp its
+  best run's. Open (the chevron, Right and Left), its runs and searches
+  stand 12 in and a search's fits 12 more. A filter shows an airfoil when
+  one of its runs passes, one not fitted when its name does ("No airfoil
+  matches these filters."); the count reads "37 of 12,400 airfoils,
+  12,407 runs, 12 missed". Selecting an airfoil's row shows its best run,
+  or the airfoil not fitted; Delete removes the airfoils with their runs.
+  The shown run's bar stands on the nearest row listed that holds it,
+  not bold. Runs appended below the rows in view (a batch's)
   are counted in a 26-tall ribbon at the rows' foot, on the frame under a
   rule, "248 new runs below. Ctrl+End shows them"; the view keeps its
   place (as before), a run scrolled into view leaves the count, and a

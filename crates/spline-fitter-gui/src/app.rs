@@ -198,6 +198,7 @@ impl App {
         explorer.chart = store.bool("explorer/chart", false);
         explorer.only_differences = store.bool("explorer/only_differences", false);
         explorer.profiles = store.bool("explorer/profiles", true);
+        explorer.group = store.bool("explorer/group", false);
         explorer.hide_columns_named(&store.string("explorer/hidden", ""));
         let (explorer_visible, sidebar_visible) = (store.bool("panels/explorer", true), store.bool("panels/sidebar", true));
         let stored_size = |key: &str| Some(store.float(key, -1.0) as f32).filter(|w| *w > 0.0);
@@ -1109,6 +1110,7 @@ impl App {
             ("&Pivot", "P"),
             ("C&hart", "C"),
             ("Only &differences", ""),
+            ("&Group by airfoil", ""),
             ("C&olumns", ""),
         ];
         let m = MenuLayout::of(ui, &entries).with_submenus();
@@ -1143,7 +1145,11 @@ impl App {
         if m.item_check(ui, p, entries[8], pivot, Some(self.explorer.only_differences)) {
             self.set_only_differences(!self.explorer.only_differences);
         }
-        self.submenu(ui, p, &m, entries[9].0, None, Self::columns_menu);
+        let rows = unless(view == 0, "Group by airfoil works in the Rows view (R)");
+        if m.item_check(ui, p, entries[9], rows, Some(self.explorer.group)) {
+            self.set_group_by_airfoil(!self.explorer.group);
+        }
+        self.submenu(ui, p, &m, entries[10].0, None, Self::columns_menu);
     }
 
     /// Runs > Columns: each column shown or hidden, and their first order.

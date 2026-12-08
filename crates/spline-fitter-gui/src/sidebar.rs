@@ -591,6 +591,8 @@ impl App {
         match row {
             Row::Run(n) => self.projects.run(n).map(|r| (&r.spline_config, &r.optimization_config)),
             Row::Search(n) => self.projects.search(n).map(|s| (&s.spline_config, &s.optimization_config)),
+            // An airfoil's row: its best run's, which a click on it shows.
+            Row::Airfoil(key) => self.projects.best_run_of(key).map(|r| (&r.spline_config, &r.optimization_config)),
         }
     }
 
@@ -649,13 +651,17 @@ impl App {
         ui.painter().text(row.label.left_center(), egui::Align2::LEFT_CENTER, "Fit settings", crate::fonts::bold_id(typeface::BASE), p.ink);
         let load = Rect::from_x_y_ranges(row.control.right() - size::CONTROL_HEIGHT..=row.control.right(), rect.y_range());
         let k = self.projects.selected.len();
-        let selected = self.projects.selected.iter().next().copied().filter(|_| k == 1);
+        // An airfoil's row loads its best run's settings: that run's.
+        let selected = self.projects.selected.iter().next().copied().filter(|_| k == 1).and_then(|row| match row {
+            Row::Airfoil(key) => self.projects.best_run_of(key).map(|r| Row::Run(r.number)),
+            row => Some(row),
+        });
         let tip = match selected {
             Some(Row::Run(n)) if state.loaded => format!("These fields hold the settings of run {n}"),
             Some(Row::Search(n)) if state.loaded => format!("These fields hold the settings of search {n}"),
             Some(Row::Run(n)) => format!("Load the settings of run {n} into these fields (Enter in the log)"),
             Some(Row::Search(n)) => format!("Load the settings of search {n} into these fields (Enter in the log)"),
-            None => "Load the settings of the selected run into these fields: select one run".to_string(),
+            _ => "Load the settings of the selected run into these fields: select one run".to_string(),
         };
         let enabled = selected.is_some() && !self.fitting() && !state.loaded;
         if place(ui, load, "load_settings", |ui| widgets::named_icon_button(ui, &p, Glyph::LoadSettings, enabled, "Load settings", &tip)).clicked() {

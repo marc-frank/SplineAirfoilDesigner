@@ -90,6 +90,7 @@ fn row_name(row: Row) -> String {
     match row {
         Row::Run(n) => format!("run {n}"),
         Row::Search(s) => format!("search {s}"),
+        Row::Airfoil(_) => "airfoil".into(),
     }
 }
 
@@ -121,6 +122,10 @@ impl App {
         let mut candidates: Vec<(usize, Row)> = vec![];
         if let Some(airfoil) = self.projects.current {
             for &row in &self.projects.selected {
+                // An airfoil's row stands for its runs, not for one run.
+                if matches!(row, Row::Airfoil(_)) {
+                    continue;
+                }
                 let Some(run) = self.projects.run_of_row(row) else { continue };
                 if Some(run.number) == shown {
                     continue;
