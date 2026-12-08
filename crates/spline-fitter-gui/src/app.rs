@@ -84,6 +84,8 @@ pub struct App {
     /// Z zoomed the profile and the trace to the worst point: their views
     /// before, which a second Z puts back.
     pub worst_zoom: Option<(Option<egui_plot::PlotBounds>, (f64, f64))>,
+    /// The runs compared with the shown one (crate::compare).
+    pub comparing: crate::compare::Comparing,
     /// The last fit failed: its error, and the profile's generation it
     /// left (another run shown, or a new fit, ends the failure).
     pub failed: Option<(String, u64)>,
@@ -227,6 +229,7 @@ impl App {
             main_plot: MainPlot::default(),
             trace: Default::default(),
             worst_zoom: None,
+            comparing: Default::default(),
             failed: None,
             loss: LossPlot::new(),
             comparison: ComparisonPlot::default(),
@@ -742,6 +745,14 @@ impl App {
         let window_keys = modeless_has_keys(ctx, PREFERENCES) || in_shortcuts;
         if self.fitting() && !self.popover_open(ctx) && !window_keys && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
             self.on_cancel();
+        }
+        // Else it stops comparing (a pinned hairline is let go first, by
+        // the trace that has it), and the log gets the keys back.
+        let pinned = self.trace.pinned.is_some();
+        if !self.fitting() && self.comparing.any() && !typing && !pinned && !self.popover_open(ctx) && !window_keys && self.dialog.is_none() {
+            if ctx.input(|i| i.key_pressed(Key::Escape)) {
+                self.stop_comparing();
+            }
         }
         // Undo and redo reach the settings also from a focused settings
         // field (the field keeps its own text undo otherwise).

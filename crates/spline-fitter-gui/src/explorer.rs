@@ -382,6 +382,10 @@ pub struct ExplorerState {
     pub(crate) scroll_to: [Option<f32>; 2],
     /// Bring the current run's row into view on the next frame.
     pub(crate) reveal: bool,
+    /// The log's row under the pointer on the last frame, and the row of
+    /// the compared run whose line is under it on the profile.
+    pub(crate) hovered_row: Option<Row>,
+    pub(crate) hovered_on_plot: Option<Row>,
     /// The tolerance searches shown open, their runs below them.
     pub expanded: BTreeSet<u32>,
     /// Each row's cells, made once (`log::RowCells`).
@@ -431,6 +435,8 @@ impl Default for ExplorerState {
             closed_by_press: None,
             scroll_to: [None, None],
             reveal: false,
+            hovered_row: None,
+            hovered_on_plot: None,
             expanded: BTreeSet::new(),
             table: None,
             row_cells: Default::default(),
@@ -1086,7 +1092,7 @@ impl App {
 
     /// Marks the selected runs' points (a selected search's, its fits') and
     /// the shown run's: as many lookups as runs selected.
-    fn mark_selection(&mut self) {
+    pub(crate) fn mark_selection(&mut self) {
         if self.explorer.points.is_none() {
             return self.refresh_comparison();
         }

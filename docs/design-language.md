@@ -167,10 +167,40 @@ worst point is out of view. Press Z to go there."). A junction out of
 view has no chip.
 
 **Drawing order** (back to front): chord, comb, deviation, tolerance,
-control polygon, data, curve, knots, junctions, curvature points, worst
-point, selected points, the trace's probe (an ink ring where its hairline
-stands), the key; the hover over all. The curve covers the data it fits,
-so a point beside the curve is a deviation worth seeing.
+control polygon, data, compared runs, curve, knots, junctions, curvature
+points, worst point, selected points, the trace's probe (an ink ring where
+its hairline stands), the key; the hover over all. The curve covers the
+data it fits, so a point beside the curve is a deviation worth seeing.
+
+**Compared runs** (`compare.rs`): the selected rows other than the shown
+run that hold a fit of its airfoil (runs, and searches through the fit
+they ended on); selecting is comparing. At most three are drawn, the
+three nearest the shown row in the log (on a tie the one above), and the
+key says "3 of 5 selected runs drawn" when there are more. Each is a thin
+phantom pencil line 1.25 wide under the shown curve, labelled "run 9410"
+("run 9410, cancelled") in Micro on a sheet halo 6 points past its
+trailing edge; where the labels do not all fit there (the autoscaled view
+leaves the edge little room) they stack 13 apart above the trailing edge,
+clear of every curve and point, in the log's order from the top. In the
+trace each is a phantom pencil line through its deviations (no stems)
+and its curvature, mapped onto the shown run's stations through each data
+point's foot, labelled at the right end where the channel has room for
+them all. The log's row under the pointer draws its run in ink; a compared
+line under the pointer (within 6 points) gives its row the hover fill
+and the tooltip "Run 9410: 2 × 11 control points, max deviation
+8.244e-06. Click to show it.", and a click shows it (the selection stays,
+so the run shown before is compared now). The title row reads "run 9412,
+compared with run 9410 and run 9411" (past three "compared with 3 of 7
+selected runs", narrow ", 2 compared"; its tooltip names those drawn and
+the selected runs of other airfoils), with a Stop comparing x icon before
+Export ("Stop comparing (Esc)"), which selects the shown run alone. Esc:
+a popup closes, else the fit is cancelled, else a pinned hairline is let
+go, else comparing stops. With several runs selected the report column
+keeps the shown run's report under a Reading pencil line: "3 runs
+selected. This is the report of run 9412, the one on the sheet; run 9410
+and run 9411 are drawn beside it. Pivot (P) lists how they differ." While
+a fit runs the selected runs of its airfoil stay drawn behind the live
+curve.
 
 ### The trace (`trace.rs`)
 

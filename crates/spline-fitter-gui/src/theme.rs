@@ -580,6 +580,11 @@ pub mod size {
     /// plot area's edge points to it.
     pub const WORST_ZOOM: f64 = 1.0 / 20.0;
     pub const AWAY_TRIANGLE: f32 = 7.0;
+    /// Compared runs: a thin phantom line this wide, labelled this far
+    /// past the trailing edge, labels stacked this far apart.
+    pub const COMPARED_LINE: f32 = 1.25;
+    pub const COMPARED_LABEL_OUT: f32 = 6.0;
+    pub const COMPARED_LABEL_STACK: f32 = 13.0;
     /// Hover on the profile: the curve within `HOVER_CURVE`, a data point
     /// within `HOVER_POINT`.
     pub const HOVER_CURVE: f32 = 12.0;

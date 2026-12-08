@@ -7748,3 +7748,109 @@ fn f8_with_no_run_that_needs_attention_says_so() {
     key(&mut h, egui::Key::F8, egui::Modifiers::NONE);
     assert_eq!(h.state().status, crate::log::NO_ATTENTION);
 }
+
+/// Moves the pointer to `at` and lets a frame see it.
+fn hover_at(h: &mut Harness<'static, App>, at: egui::Pos2) {
+    h.input_mut().events.push(egui::Event::PointerMoved(at));
+    h.run_steps(2);
+}
+
+/// Phase 9: the selected runs of the shown run's airfoil are compared
+/// with it: phantom curves on the profile and lines in the trace (at most
+/// three, the nearest in the log), the title row and the report naming
+/// them, the hover linked both ways with the log, Stop comparing.
+#[test]
+fn selected_runs_of_the_airfoil_are_compared_with_the_shown_one() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = small_project(1500.0, 950.0);
+    h.state_mut().zoom_ms = 0;
+    h.state_mut().select_run(Row::Run(1));
+    h.run_steps(3);
+    let order = h.state_mut().table().order.clone();
+    for n in [2, 3, 24] {
+        h.state_mut().click_run(Row::Run(n), &order, egui::Modifiers::COMMAND);
+    }
+    // One of another airfoil: not compared.
+    h.state_mut().click_run(Row::Run(4), &order, egui::Modifiers::COMMAND);
+    h.run_steps(4);
+    assert_eq!(h.state().projects.shown_run, Some(1), "the shown run stays");
+    {
+        let c = &h.state().comparing;
+        let rows: Vec<Row> = c.rows.iter().map(|(r, _)| *r).collect();
+        assert_eq!(rows, [Row::Run(2), Row::Run(3), Row::Run(24)]);
+        assert_eq!((c.total, c.other_airfoils), (3, 1));
+        assert_eq!(c.title_words().unwrap().0, ", compared with run 2, run 3 and run 24");
+    }
+    let plot = &h.state().main_plot;
+    assert!(plot.drawn.layers.contains(&"compared runs"), "{:?}", plot.drawn.layers);
+    let layers = &plot.drawn.layers;
+    assert!(layers.iter().position(|l| *l == "compared runs") < layers.iter().position(|l| *l == "curve"), "under the shown curve");
+    assert_eq!(plot.drawn.compared_labels.iter().map(|(_, t)| t.as_str()).collect::<Vec<_>>(), ["run 2", "run 3", "run 24, cancelled"], "a cancelled run says so");
+    assert_eq!(h.state().trace.drawn.compared_lines, 6, "a deviation and a curvature line each");
+    assert!(h.query_by_label("run 1, compared with run 2, run 3 and run 24").is_some(), "the title row");
+    assert!(h.query_by_label_contains("5 runs selected. This is the report of run 1, the one on the sheet; run 2, run 3 and run 24 are drawn beside it.").is_some());
+    for (name, w, ht, dark) in [("1500", 1500.0, 950.0, false), ("1500_dark", 1500.0, 950.0, true), ("1366", 1366.0, 768.0, false), ("911", 911.0, 512.0, false)] {
+        h.set_size(egui::vec2(w, ht));
+        let mode = if dark { crate::theme::ThemeMode::Dark } else { crate::theme::ThemeMode::Light };
+        h.state_mut().set_theme(Some(mode), Some(0));
+        h.run_steps(5);
+        shot(&mut h, &format!("p9_compare_{name}"));
+    }
+    // Narrow, the title row says how many (or, narrower, drops the run).
+    assert!(h.query_by_label("run 1, compared with run 2, run 3 and run 24").is_none());
+    h.set_size(egui::vec2(1500.0, 950.0));
+    h.state_mut().set_theme(Some(crate::theme::ThemeMode::Light), Some(0));
+    h.run_steps(4);
+    // Past three: the nearest three, and the key says so.
+    h.state_mut().click_run(Row::Run(25), &order, egui::Modifiers::COMMAND);
+    h.run_steps(4);
+    {
+        let c = &h.state().comparing;
+        assert_eq!(c.rows.iter().map(|(r, _)| *r).collect::<Vec<_>>(), [Row::Run(2), Row::Run(3), Row::Run(24)], "the three nearest run 1");
+        assert_eq!(c.title_words().unwrap().0, ", compared with 3 of 4 selected runs");
+    }
+    assert!(h.state().main_plot.drawn.key.contains(&"3 of 4 selected runs drawn".to_string()), "{:?}", h.state().main_plot.drawn.key);
+    shot(&mut h, "p9_compare_cap_1500");
+    // The log's row under the pointer draws its run's lines in ink.
+    let log = h.state().regions.log.unwrap();
+    let cell = rects_of(&h, "24").into_iter().filter(|r| log.contains_rect(*r)).min_by(|a, b| a.left().total_cmp(&b.left())).unwrap();
+    hover_at(&mut h, cell.center());
+    h.run_steps(2);
+    assert_eq!(h.state().main_plot.compared_ink, Some(2), "run 24's lines in ink");
+    shot(&mut h, "p9_compare_log_hover_1500");
+    // A compared line under the pointer on the profile: its tooltip, its
+    // row's hover fill; a click shows it, the selection unchanged.
+    let (data, lines) = (h.state().main_plot.drawn.data.clone(), h.state().main_plot.drawn.compared.clone());
+    let profile = h.state().regions.profile;
+    let spot = lines
+        .iter()
+        .flatten()
+        .flatten()
+        .copied()
+        .filter(|q| profile.shrink(30.0).contains(*q))
+        .max_by(|a, b| {
+            let clear = |q: &egui::Pos2| data.iter().map(|d| d.distance(*q)).fold(f32::INFINITY, f32::min);
+            clear(a).total_cmp(&clear(b))
+        })
+        .unwrap();
+    hover_at(&mut h, spot);
+    let k = h.state().main_plot.drawn.compared_hover.expect("a compared line under the pointer");
+    let row = h.state().comparing.rows[k].0;
+    assert_eq!(h.state().explorer.hovered_on_plot, Some(row));
+    shot(&mut h, "p9_compare_profile_hover_1500");
+    let selected = h.state().projects.selected.clone();
+    h.input_mut().events.push(egui::Event::PointerButton { pos: spot, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::NONE });
+    h.input_mut().events.push(egui::Event::PointerButton { pos: spot, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::NONE });
+    h.run_steps(4);
+    let Row::Run(number) = row else { unreachable!() };
+    assert_eq!(h.state().projects.shown_run, Some(number), "the clicked run is shown");
+    assert_eq!(h.state().projects.selected, selected, "the selection stays");
+    assert_eq!(h.state().comparing.total, 4, "the run shown before is compared now");
+    // Stop comparing: Esc selects the shown run alone.
+    hover_at(&mut h, egui::pos2(5.0, 5.0));
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    h.run_steps(3);
+    assert_eq!(h.state().projects.selected.len(), 1);
+    assert!(!h.state().comparing.any());
+    assert!(h.state().main_plot.compared.is_empty() && h.state().trace.drawn.compared_lines == 0);
+}

@@ -10,6 +10,7 @@ mod app;
 mod axes;
 mod chain;
 mod chime;
+mod compare;
 mod dialogs;
 mod explorer;
 mod fitting;

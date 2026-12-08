@@ -143,6 +143,8 @@ impl App {
             let window = ui.ctx().content_rect().width();
             let mut regions = Regions { body, ..Default::default() };
             self.convergence_seen = None;
+            // The log says again which row is under the pointer.
+            self.explorer.hovered_row = None;
             let sheet = if self.explorer_visible {
                 let (sheet, rule, log) = self.split(body);
                 regions.rule = Some(rule);
@@ -239,6 +241,11 @@ impl App {
     fn sheet(&mut self, ui: &mut Ui, rect: Rect, window: f32, regions: &mut Regions) {
         let p = self.palette.clone();
         regions.sheet = rect;
+        // The runs compared with the shown one, drawn in ink while their
+        // row is under the pointer in the log.
+        self.refresh_compared();
+        self.main_plot.compared_ink = self.compared_ink();
+        self.explorer.hovered_on_plot = None;
         let fits = self.report_column_width(rect.width(), window);
         regions.column_fits = fits.is_some();
         let column = fits.filter(|_| self.report_column);
@@ -335,6 +342,13 @@ impl App {
             inside.set_clip_rect(profile.intersect(ui.clip_rect()));
             if let Some(i) = self.main_plot.show(&mut inside, &p, self.zoom_ms, &facts) {
                 self.pick_point(i, column.is_some());
+            }
+            // A compared run's line under the pointer: its row in the log
+            // has the hover fill; a click shows it.
+            let hover = self.main_plot.drawn.compared_hover;
+            self.explorer.hovered_on_plot = hover.and_then(|k| self.comparing.rows.get(k)).map(|(r, _)| *r);
+            if let Some(k) = self.main_plot.drawn.compared_clicked {
+                self.show_compared(k);
             }
         }
         ui.painter().hline(legend.x_range(), legend.top() + 0.5, egui::Stroke::new(1.0, p.rule));
@@ -467,6 +481,9 @@ impl App {
                 self.copy_icon(ui);
             }
             self.export_menu(ui);
+            if self.comparing.any() && widgets::flat_icon_button(ui, &p, Glyph::Cross, "Stop comparing (Esc)").clicked() {
+                self.stop_comparing();
+            }
             ui.min_rect().width()
         });
         let gap = size::LABEL_GAP;
@@ -505,17 +522,25 @@ impl App {
         let texts = (room - tabs).max(0.0);
         let width = |text: &str, font: &egui::FontId| if text.is_empty() { 0.0 } else { crate::fonts::layout_width(&left, text, font) + gap };
         let name_width = crate::fonts::layout_width(&left, &name, &title_font);
-        let run_width = width(&run, &base);
+        // Compared runs follow the run: "compared with run 9410 and run
+        // 9411", where too narrow ", 2 compared" (before the run drops).
+        let compared = self.comparing.title_words().filter(|_| !run.is_empty());
+        let runs: Vec<String> = match &compared {
+            Some((long, short)) => vec![format!("{run}{long}"), format!("{run}{short}")],
+            None => vec![run.clone()],
+        };
         let lamp = verdict.as_ref().and_then(|v| v.lamp).map_or(0.0, |_| LAMP + size::CONTROL_GAP);
         let short = verdict.as_ref().map(|v| v.short.clone()).unwrap_or_default();
         let first = short.split_whitespace().next().unwrap_or_default().to_string();
-        let (show_run, short) = if name_width + run_width + lamp + width(&short, &base) <= texts {
-            (true, short)
+        let fitting_run = runs.iter().find(|r| name_width + width(r, &base) + lamp + width(&short, &base) <= texts).cloned();
+        let (run, show_run, short) = if let Some(r) = fitting_run {
+            (r, true, short)
         } else if name_width + lamp + width(&short, &base) <= texts {
-            (false, short)
+            (run, false, short)
         } else {
-            (false, first)
+            (run, false, first)
         };
+        let run_width = width(&run, &base);
         let verdict_width = verdict.as_ref().map_or(0.0, |_| lamp + width(&short, &base));
         let name_room = (texts - verdict_width - if show_run { run_width } else { 0.0 }).max(0.0);
         left.scope(|ui| {
@@ -523,7 +548,10 @@ impl App {
             ui.add(egui::Label::new(RichText::new(name).font(title_font).color(p.ink)).truncate());
         });
         if show_run && !run.is_empty() {
-            left.add(egui::Label::new(RichText::new(run).color(p.pencil)).truncate());
+            let label = left.add(egui::Label::new(RichText::new(run).color(p.pencil)).truncate());
+            if compared.is_some() {
+                label.on_hover_text(self.comparing.title_tooltip());
+            }
         }
         if let Some(v) = verdict {
             let shown = left.horizontal(|ui| {

@@ -931,6 +931,40 @@ pub struct WorstPoint {
     pub callout: String,
 }
 
+/// A compared run (explorer section 21): another selected run of the
+/// shown run's airfoil, drawn beside it on the profile and in the trace.
+#[derive(Debug, Clone, Default)]
+pub struct ComparedRun {
+    /// "run 9410", "run 9410, cancelled".
+    pub label: String,
+    /// "Run 9410: 2 × 11 control points, max deviation 8.244e-06. Click
+    /// to show it."
+    pub tooltip: String,
+    pub curves: Vec<BSpline>,
+    /// The curve sampled as the shown curve is, a polyline a section.
+    pub sampled: Vec<Vec<Vec2>>,
+    /// Each data point's foot on its curves (section, parameter) and its
+    /// signed deviation from them, outward positive.
+    pub feet: Vec<(usize, f64)>,
+    pub deviation: Vec<f64>,
+}
+
+impl ComparedRun {
+    /// `curves` measured against `data`: sampled `density` points a
+    /// section, with each data point's foot and deviation.
+    pub fn of(label: String, tooltip: String, curves: Vec<BSpline>, data: &[Vec2], density: usize) -> Self {
+        let sampled = curves.iter().map(|c| c.points(&linspace(0.0, 1.0, density.clamp(CURVE_DENSITIES.0, CURVE_DENSITIES.1)))).collect();
+        let (feet, deviation) = if curves.is_empty() || data.len() < 2 {
+            (vec![], vec![])
+        } else {
+            let f = foot_points(data, &curves);
+            let sign = orientation(data);
+            (f.curve.iter().copied().zip(f.parameter.iter().copied()).collect(), f.distance.iter().map(|d| d * sign).collect())
+        };
+        ComparedRun { label, tooltip, curves, sampled, feet, deviation }
+    }
+}
+
 /// What the profile drew on the last frame: where the hover and the
 /// tooltips find it, and what the tests read.
 #[derive(Debug, Clone, Default)]
@@ -954,6 +988,12 @@ pub struct Drawn {
     /// Zoomed with the worst point out of view: the triangle at the plot
     /// area's edge that points to it.
     pub worst_away: Option<Rect>,
+    /// The compared runs' curves on screen and their labels; the one
+    /// under the pointer, and the one clicked.
+    pub(crate) compared: Vec<Vec<Vec<Pos2>>>,
+    pub compared_labels: Vec<(Rect, String)>,
+    pub compared_hover: Option<usize>,
+    pub compared_clicked: Option<usize>,
     /// The data drawn as dots (too dense for rings).
     pub dots: bool,
     /// Comb teeth cut at the clip, deviation whiskers cut with a break.
@@ -1027,6 +1067,14 @@ pub struct MainPlot {
     generation: u64,
     /// Where the trace's hairline stands: ringed in ink.
     pub probe: Option<Vec2>,
+    /// The compared runs, drawn under the curve (layer 7); the key's
+    /// line where not all are drawn ("3 of 5 selected runs drawn"); the
+    /// one drawn in ink (its row under the pointer in the log).
+    pub compared: std::rc::Rc<Vec<ComparedRun>>,
+    pub compared_note: Option<String>,
+    pub compared_ink: Option<usize>,
+    /// Counts every change of the data points.
+    data_stamp: u64,
     /// A notice floating over the frame's top left: the data stays below
     /// it, and the key out of its way.
     pub notice: Option<Rect>,
@@ -1064,6 +1112,10 @@ impl Default for MainPlot {
             notice: None,
             generation: 0,
             probe: None,
+            compared: Default::default(),
+            compared_note: None,
+            compared_ink: None,
+            data_stamp: 0,
             drawn: Drawn::default(),
         }
     }
@@ -1094,6 +1146,7 @@ impl MainPlot {
     pub fn set_data(&mut self, coords: &[Vec2]) {
         let shown = !self.data.is_empty();
         self.clear_items();
+        self.data_stamp += 1;
         self.data = coords.to_vec();
         self.chord = chord_of(coords);
         self.data_spacing = median_spacing(coords);
@@ -1225,6 +1278,11 @@ impl MainPlot {
     /// Counts every change of the data or the curves.
     pub fn generation(&self) -> u64 {
         self.generation
+    }
+
+    /// Counts every change of the data points.
+    pub fn data_stamp(&self) -> u64 {
+        self.data_stamp
     }
 
     /// The data points.
@@ -1449,6 +1507,13 @@ impl MainPlot {
         if !self.data.is_empty() {
             drawn.layers.push("data");
         }
+        // 7. Compared runs: thin phantom lines under the curve, in pencil
+        // (ink while their row is under the pointer), each labelled at
+        // its trailing edge.
+        if !self.compared.is_empty() {
+            self.paint_compared(c, p, &mut drawn);
+            drawn.layers.push("compared runs");
+        }
         // 8. The curve; long-dashed while it is a step of a running fit,
         // or the last step of a cancelled one.
         let curve = if self.provisional { Line::LongDashed } else { Line::Thick };
@@ -1526,11 +1591,85 @@ impl MainPlot {
         if let Some(line) = self.deviation_key(!drawn.tolerance_line.is_empty()) {
             drawn.key.push(line);
         }
+        if let Some(note) = self.compared_note.as_ref().filter(|_| !self.compared.is_empty()) {
+            drawn.key.push(note.clone());
+        }
         if !drawn.key.is_empty() {
             let avoid: Vec<Rect> = drawn.callout.as_ref().map(|(r, _)| *r).into_iter().chain(self.notice).collect();
             drawn.key_rect = Some(paint_key(&c.painter, p, c.frame(), &drawn.key, &drawn.data, &drawn.curve, &avoid, zoomed));
         }
         drawn
+    }
+
+    /// The compared runs (layer 7): a thin phantom line each, under the
+    /// curve, and its label ("run 9410") in Micro on a sheet halo 6 points
+    /// past its trailing edge, or where it leaves the plot area at the
+    /// right; labels that would overlap stand 13 apart, in the log's order
+    /// from the top.
+    fn paint_compared(&self, c: &Canvas, p: &Palette, drawn: &mut Drawn) {
+        let frame = c.frame();
+        let font = egui::FontId::proportional(typeface::MICRO);
+        let mut labels: Vec<(f32, f32, String, Color32)> = vec![];
+        for (k, run) in self.compared.iter().enumerate() {
+            let color = if self.compared_ink == Some(k) || drawn.compared_hover == Some(k) { p.ink } else { p.pencil };
+            let stroke = Stroke::new(size::COMPARED_LINE, color);
+            for section in &run.sampled {
+                c.polyline(section.iter().map(xy), stroke, Line::Phantom);
+            }
+            let screen: Vec<Vec<Pos2>> = run.sampled.iter().map(|s| s.iter().filter_map(|q| c.screen(xy(q))).collect()).collect();
+            // The trailing edge: the middle of the chain's two ends.
+            let ends = (screen.first().and_then(|s| s.first()), screen.last().and_then(|s| s.last()));
+            if let (Some(a), Some(b)) = ends {
+                let te = Pos2::new(a.x.max(b.x), (a.y + b.y) / 2.0);
+                let at = if frame.contains(te) {
+                    Some((te.x + size::COMPARED_LABEL_OUT, te.y))
+                } else {
+                    // Where it leaves the plot area: its rightmost point in view.
+                    screen.iter().flatten().filter(|q| frame.contains(**q)).max_by(|a, b| a.x.total_cmp(&b.x)).map(|q| (q.x, q.y))
+                };
+                if let Some((x, y)) = at {
+                    labels.push((x, y, run.label.clone(), color));
+                }
+            }
+            drawn.compared.push(screen);
+        }
+        // Right of the trailing edge where they all fit there, apart by 13
+        // about where they want to be; else (the autoscaled view leaves
+        // the edge little room, or the curve leaves the plot area) stacked
+        // 13 apart above where it ends, right-aligned to it, in the log's
+        // order from the top.
+        let galleys: Vec<_> = labels.iter().map(|(_, _, text, color)| c.painter.layout_no_wrap(text.clone(), font.clone(), *color)).collect();
+        let pad = 2.0;
+        let fits = labels.iter().zip(&galleys).all(|((x, ..), g)| x + g.size().x + 2.0 * pad <= frame.right() - 1.0);
+        let n = labels.len();
+        let mut places: Vec<(f32, f32, bool)> = vec![];
+        if fits {
+            let wanted: Vec<f32> = labels.iter().map(|l| l.1).collect();
+            let mut ys = wanted.clone();
+            for k in 1..ys.len() {
+                ys[k] = ys[k].max(ys[k - 1] + size::COMPARED_LABEL_STACK);
+            }
+            let shift = if n > 0 { (wanted.iter().sum::<f32>() - ys.iter().sum::<f32>()) / n as f32 } else { 0.0 };
+            places = labels.iter().zip(ys).map(|(l, y)| (l.0, y + shift, false)).collect();
+        } else if n > 0 {
+            let end = labels.iter().map(|l| l.0 - size::COMPARED_LABEL_OUT).fold(f32::INFINITY, f32::min).min(frame.right() - 1.0);
+            // Clear of every curve and point under them.
+            let widest = galleys.iter().map(|g| g.size().x + 2.0 * pad).fold(0.0f32, f32::max);
+            let under = (end - widest)..=end;
+            let lines = drawn.curve.iter().chain(drawn.compared.iter().flatten()).flatten().chain(drawn.data.iter());
+            let top = lines.filter(|q| under.contains(&q.x)).map(|q| q.y).fold(f32::INFINITY, f32::min);
+            let half = galleys.iter().map(|g| g.size().y / 2.0).fold(0.0f32, f32::max);
+            let base = (labels.iter().map(|l| l.1).fold(f32::INFINITY, f32::min) - size::COMPARED_LABEL_STACK).min(top - half - 2.0);
+            places = (0..n).map(|k| (end, base - size::COMPARED_LABEL_STACK * (n - 1 - k) as f32, true)).collect();
+        }
+        for (((_, _, text, color), galley), (x, y, right_aligned)) in labels.into_iter().zip(galleys).zip(places) {
+            let width = galley.size().x + 2.0 * pad;
+            let left = if right_aligned { x - width } else { x };
+            let rect = Rect::from_min_size(Pos2::new(left, y - galley.size().y / 2.0), EVec2::new(width, galley.size().y));
+            c.painter.rect_filled(rect, 0.0, p.sheet);
+            c.painter.galley(rect.min + EVec2::new(pad, 0.0), galley, color);
+            drawn.compared_labels.push((rect, text));
+        }
     }
 
     /// The junctions of a chain of more than one section: an ink tick
@@ -1682,6 +1821,33 @@ impl MainPlot {
             drawn.hover = Some(text);
             return clicked.then_some(i);
         }
+        // A compared run's line within reach (or its label): its tooltip,
+        // and a click shows it.
+        let reach = |line: &Vec<Vec<Pos2>>| -> f32 {
+            line.iter().flat_map(|s| s.windows(2)).map(|w| distance_to_segment(at, w[0], w[1])).fold(f32::INFINITY, f32::min)
+        };
+        let hit = drawn
+            .compared_labels
+            .iter()
+            .position(|(r, _)| r.contains(at))
+            .or_else(|| {
+                let near = drawn.compared.iter().enumerate().map(|(k, l)| (k, reach(l))).filter(|(_, d)| *d <= size::HOVER_POINT);
+                near.min_by(|a, b| a.1.total_cmp(&b.1)).map(|(k, _)| k)
+            });
+        if let Some(k) = hit.filter(|&k| k < self.compared.len()) {
+            drawn.compared_hover = Some(k);
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            let tip = self.compared[k].tooltip.clone();
+            if response.clicked() {
+                drawn.compared_clicked = Some(k);
+            }
+            response.clone().on_hover_text_at_pointer(tip);
+            // Its line in ink over the rest while hovered.
+            for section in &drawn.compared[k] {
+                Line::Phantom.draw(&painter, section, Stroke::new(size::COMPARED_LINE, p.ink), 0.0);
+            }
+            return None;
+        }
         // The nearest point of the curve, within reach.
         let mut best: Option<(f32, Pos2)> = None;
         for section in &drawn.curve {
@@ -1715,6 +1881,13 @@ fn paint_away(painter: &egui::Painter, frame: Rect, target: Pos2, color: Color32
     let base = tip - d * side;
     painter.add(egui::Shape::convex_polygon(vec![tip, base + across, base - across], color, Stroke::NONE));
     Rect::from_center_size(tip - d * (side / 2.0), EVec2::splat(side + 4.0))
+}
+
+/// The distance from `q` to the segment `a`–`b`.
+fn distance_to_segment(q: Pos2, a: Pos2, b: Pos2) -> f32 {
+    let d = b - a;
+    let t = if d.length_sq() > 0.0 { ((q - a).dot(d) / d.length_sq()).clamp(0.0, 1.0) } else { 0.0 };
+    (a + d * t).distance(q)
 }
 
 /// A thin line's width.

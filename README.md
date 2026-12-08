@@ -1126,6 +1126,12 @@ Python results), and differs on purpose where the behaviour was a defect:
   curvature channel's title chooses the quantity, the comb's. View
   > Trace turns its channels on and off; where the window has no room it
   is a tab of the sheet's title row.
+- Comparing runs (Python had none): the other selected runs of the shown
+  run's airfoil, at most the three nearest in the log, are drawn beside it
+  as thin phantom curves on the profile and lines in the trace, named in
+  the sheet's title row and over the report (which with several runs
+  selected keeps the shown run's report instead of asking for one run);
+  Stop comparing (Esc) selects the shown run alone.
 - A fit that fails clears the curve from the profile and says "Failed"
   in the verdict, with the error, until another run is shown or a fit
   starts, so the profile and the report never show an older run as the

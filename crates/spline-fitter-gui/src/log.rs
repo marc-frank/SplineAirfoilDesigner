@@ -105,7 +105,7 @@ pub(crate) struct Table {
     /// What each row's lamp says.
     lamps: Vec<Option<Attention>>,
     /// Where each row is in `order`.
-    places: HashMap<Row, usize>,
+    pub(crate) places: HashMap<Row, usize>,
     /// Per column: every cell that holds something holds a number.
     numeric: Vec<bool>,
     /// Per column: the rows do not all say the same.
@@ -509,7 +509,7 @@ impl App {
 
     /// The row of the shown run: its own, or that of the closed search it
     /// is a fit of.
-    fn shown_place(&self, table: &Table) -> Option<usize> {
+    pub(crate) fn shown_place(&self, table: &Table) -> Option<usize> {
         let number = self.projects.shown_run?;
         table.places.get(&Row::Run(number)).copied().or_else(|| {
             let search = self.projects.run(number)?.search?;
@@ -1431,6 +1431,9 @@ impl App {
         let mut clicked: Option<(usize, egui::Modifiers)> = None;
         let mut double: Option<usize> = None;
         let mut hovered: Option<usize> = None;
+        // A compared run's line under the pointer on the profile: its row
+        // has the hover fill, as if the pointer were on it.
+        let linked = self.explorer.hovered_on_plot.and_then(|r| table.places.get(&r).copied());
         let mut drawn = egui::Vec2::ZERO;
         let numeric = |c: usize| c != RUN_COLUMN && table.numeric[c];
         let row_of = |y: f32, offset: f32| -> Option<usize> {
@@ -1453,7 +1456,7 @@ impl App {
                 let (id, cells) = &table.rows[i];
                 let y = all.top() + i as f32 * ROW;
                 let line = Rect::from_min_max(egui::pos2(viewport.left(), y), egui::pos2(viewport.right(), y + ROW));
-                if let Some(fill) = row_fill(&p, i, selected.contains(id), hovered == Some(i)) {
+                if let Some(fill) = row_fill(&p, i, selected.contains(id) && linked != Some(i), hovered == Some(i) || linked == Some(i)) {
                     ui.painter().rect_filled(line, 0.0, fill);
                 }
                 for k in columns.clone() {
@@ -1491,6 +1494,8 @@ impl App {
         // New runs seen (in view or above it) leave the ribbon's count.
         let seen = ((offset.y + viewport.height()) / ROW + 0.01).floor().max(0.0) as usize;
         self.explorer.unseen.retain(|row| table.places.get(row).is_some_and(|&i| i >= seen));
+        // The row under the pointer, for the compared runs' lines.
+        self.explorer.hovered_row = hovered.and_then(|i| table.order.get(i).copied());
         // The pinned part: the gutter, Run and Airfoil, scrolled down only.
         let pin = ui.interact(pinned_rect, grid.with("pinned"), Sense::click());
         if pin.clicked() {
@@ -1508,7 +1513,7 @@ impl App {
             let (id, cells) = &table.rows[i];
             let y = body.top() + i as f32 * ROW - drawn.y;
             let line = Rect::from_min_max(egui::pos2(pinned_rect.left(), y), egui::pos2(pinned_rect.right(), y + ROW));
-            if let Some(fill) = row_fill(&p, i, self.projects.selected.contains(id), hovered == Some(i)) {
+            if let Some(fill) = row_fill(&p, i, self.projects.selected.contains(id) && linked != Some(i), hovered == Some(i) || linked == Some(i)) {
                 painter.rect_filled(line, 0.0, fill);
             }
             // The gutter: the shown run's bar at its left edge, the lamp.
