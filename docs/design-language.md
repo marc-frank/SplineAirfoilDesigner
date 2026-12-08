@@ -649,15 +649,15 @@ never from content. The least window is 880 x 420 (`MIN_WINDOW`).
   to open 3 files: the first, e387.dat, opens", "Cancel the fit (Esc) to
   open files", or the type refused ("Cannot open .txt files. ..."). A
   drop is never ignored silently: refused, the status line says why.
-- **Progress has one home, the Fit area.** The status line announces a
-  job and says how it ended, in the action's own words: "Fitting e387: 2 ×
-  11 control points, degree 5, G3 continuity", "Fitted e387: 2 × 11
-  control points, max deviation 8.24e-06, missed 2e-06, in 6 ms" (where
-  a section at a corner takes fewer, each section's: "13, 12 control
-  points"), "Fitted 23 runs in 3.80 s. Lowest RMS deviation 5.49e-07
-  at degree 5, 30 control points, now in the fit settings.", "Batch done: 1,597 of
-  1,600 files in 4m 12s, 3 failed. The message log lists them.",
-  "Cancelled e387 after 31 evaluations".
+- **Progress has one home, the Fit area.** The status line announces a job
+  and says how it ended, in the action's own words: "Fitting e387: 2 × 11
+  control points, degree 5, G3 continuity", "Fitted e387: 2 × 11 control
+  points, max deviation 8.24e-06, missed 2e-06, in 6 ms" (where a section
+  at a corner takes fewer, each section's: "13, 12 control points"),
+  "Fitted 23 runs in 3.80 s. Lowest RMS deviation 5.49e-07 at degree 5, 30
+  control points, now in the fit settings.", "Batch done: 1,597 of 1,600
+  files in 4m 12s, 3 failed. The message log lists them.", "Cancelled e387
+  after 31 evaluations".
 - **The message log**: a level-1 popover over the line's right end, 520
   x 320 (smaller where the window leaves less above the status line):
   "Errors only" and the copy icon in its top row, then the session's last
@@ -870,21 +870,22 @@ out when the rows, the selection or the track's height change.
 - **Columns**: results first by default (`runs::DEFAULT_ORDER`: Run,
   Airfoil, Max deviation, RMS deviation, Tolerance, Control points, ...,
   Date; Control points reads as the count where the sections have it
-  alike, "12" beside Sections, else each section's, "13, 12", and sorts
-  by the total of the sections); a saved order wins, a column it lacks
-  following the one before it in the first order. The gutter (12), Run
-  and Airfoil are pinned. A column is as wide as its widest cell or its head with the triangle and
-  funnel's room; numbers stand right, 22 in, under the end of their head.
-  A cell that does not apply is a pencil en dash, "Not used by this run"
-  on hover. The report's measures follow Time: Worst point ("0.570,
-  upper", sorted by x), Curvature extrema, Inflections, Max curvature,
-  Roughness, the largest Junction gap, Junction angle, Junction Δκ and
-  Junction Δ dκ/ds, and Junction caution ("yes" where the report's
-  junction block cautions), all read from what the run stores. A measure
-  of an older project not measured yet is a blank cell (no dash: it will
-  have a value), sorted last; the background measuring fills it in
-  without a word, as the cells are remade. Widths are measured once per
-  shape of text (digits as 0, B612's being tabular and not kerned).
+  alike, "12" beside Sections, else each section's, "13, 12", and sorts by
+  the total of the sections); a saved order wins, a column it lacks
+  following the one before it in the first order. The gutter (12), Run and
+  Airfoil are pinned. A column is as wide as its widest cell or its head
+  with the triangle and funnel's room; numbers stand right, 22 in, under
+  the end of their head. A cell that does not apply is a pencil en dash,
+  "Not used by this run" on hover. The report's measures follow Time:
+  Worst point ("0.570, upper", sorted by x), Curvature extrema,
+  Inflections, Max curvature, Roughness, the largest Junction gap,
+  Junction angle, Junction Δκ and Junction Δ dκ/ds, and Junction caution
+  ("yes" where the report's junction block cautions), all read from what
+  the run stores. A measure of an older project not measured yet is a
+  blank cell (no dash: it will have a value), sorted last; the background
+  measuring fills it in without a word, as the cells are remade. Widths
+  are measured once per shape of text (digits as 0, B612's being tabular
+  and not kerned).
 - **The row menu** (a right-click on a row, in Rows and in Pivot): Load
   settings (Enter), "Compare with run 9410" (a row outside the selection
   whose run is of the shown airfoil and not shown: Ctrl-click's adding),
@@ -960,23 +961,23 @@ out when the rows, the selection or the track's height change.
   along its top and its number in bold; lamps sit in the run's head.
 - **Chart**: "Plot [y] against [x]" in pencil around two searchable,
   grouped dropdowns (`widgets::searchable_combo`: Results, Fairness,
-  Junctions, Curve, Method, Identity, and Sorted for x). Up to 500 runs, 6-point ink dots with a
-  1.5 sheet halo; past that, 3-point `dense_dot` dots. Exceptions (the
-  alert lamps) in alert on top; selected runs a 9-point pencil ring, the
-  shown run an 11-point ink ring (the run shown now, however it came to
-  be), the point under the pointer a 9-point ink ring with its tooltip.
-  Lines (1.5 pencil) join only the runs that differ in the setting along
-  x alone (a sweep's series) or the fits of one search; along a result
-  nothing is joined, and Sorted is one line (a distribution). Empty:
-  "Each run is a point here. Fit the airfoil to plot the first."; without
-  a project, the no-project sentence of the other views. Shift-drag
-  draws a box (a 1-point pencil dashed border, 4 on 3, over ink at 6 %)
-  in place of panning; on release it selects the runs inside it (a
-  closed search's fits by its row), Ctrl+Shift adding to the selection,
-  and the status line says "Selected 14 runs" ("Selected 2 runs and 1
-  search"); a box with no run inside leaves the selection as it was ("No
-  run is inside the box: the selection stays"). The box belongs to the
-  drag that drew it: a release the chart did not see drops it, and the
+  Junctions, Curve, Method, Identity, and Sorted for x). Up to 500 runs,
+  6-point ink dots with a 1.5 sheet halo; past that, 3-point `dense_dot`
+  dots. Exceptions (the alert lamps) in alert on top; selected runs a
+  9-point pencil ring, the shown run an 11-point ink ring (the run shown
+  now, however it came to be), the point under the pointer a 9-point ink
+  ring with its tooltip. Lines (1.5 pencil) join only the runs that differ
+  in the setting along x alone (a sweep's series) or the fits of one
+  search; along a result nothing is joined, and Sorted is one line (a
+  distribution). Empty: "Each run is a point here. Fit the airfoil to plot
+  the first."; without a project, the no-project sentence of the other
+  views. Shift-drag draws a box (a 1-point pencil dashed border, 4 on 3,
+  over ink at 6 %) in place of panning; on release it selects the runs
+  inside it (a closed search's fits by its row), Ctrl+Shift adding to the
+  selection, and the status line says "Selected 14 runs" ("Selected 2 runs
+  and 1 search"); a box with no run inside leaves the selection as it was
+  ("No run is inside the box: the selection stays"). The box belongs to
+  the drag that drew it: a release the chart did not see drops it, and the
   view does not pan under it. The sweep's own chart has no box.
 - **The sweep in the chart**: while a sweep is switched on (an airfoil
   open, no other fit running) and while it runs, the chart follows it on
