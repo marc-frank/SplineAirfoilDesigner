@@ -1,6 +1,7 @@
 //! Airfoil data and its split into sections.
 
 use bspline_varpro::centripetal_parameters;
+use bspline_varpro::chain::shared_junctions;
 use bspline_varpro::corners::{clear_corners, farthest_place, smoothest_between};
 pub use bspline_varpro::corners::{corners, Corner, Place};
 
@@ -392,7 +393,7 @@ impl Outline {
     /// junctions are taken as they are: a cut that was stored is what the
     /// fit had, and is never placed again, which could move it.
     pub fn with_cut(&self, cut: &Cut, split: Split) -> Result<AirfoilData> {
-        cut.check_points(self.coordinates.len())?;
+        cut.check_points(&self.coordinates)?;
         Ok(AirfoilData {
             coordinates: self.coordinates.clone(),
             sections: split_at(&self.coordinates, &cut.junctions),
@@ -437,11 +438,12 @@ impl Cut {
         Cut { junctions: indices.into_iter().map(Place::Point).collect(), seams }
     }
 
-    /// Checks the junctions against an outline of `points` points: one
-    /// seam each, each inside the outline (on a point that is not its first
-    /// or last, or inserted between two of its points at a point whose
-    /// coordinates are numbers), in order along it.
-    fn check_points(&self, points: usize) -> Result<()> {
+    /// Checks the junctions against an outline of these points: one seam
+    /// each, each inside the outline (on a point that is not its first or
+    /// last, or inserted between two of its points that are not one, at a
+    /// finite point), in order along it.
+    fn check_points(&self, coordinates: &[Vec2]) -> Result<()> {
+        let points = coordinates.len();
         if self.seams.len() != self.junctions.len() {
             bail!("it has {} junctions but {} seams", self.junctions.len(), self.seams.len());
         }
@@ -456,7 +458,7 @@ impl Cut {
                     bail!("junction {} is inserted after point {after}, not inside an outline of {points} points", k + 1)
                 }
                 Place::Inserted { point, .. } if !(point.x.is_finite() && point.y.is_finite()) => {
-                    bail!("junction {} is inserted at a point that is not a number", k + 1)
+                    bail!("junction {} is inserted at a point that is not finite", k + 1)
                 }
                 _ => {}
             }
@@ -466,17 +468,26 @@ impl Cut {
                 bail!("its junctions are not increasing");
             }
         }
+        // Two points a fit takes for one (equal to rounding, as a shared
+        // junction point is found): sections that end and start on them
+        // share it, and are fitted and measured so, where the cut says that
+        // they share none.
+        let shared = shared_junctions(&split_at(coordinates, &self.junctions));
+        if let Some(k) = (0..self.junctions.len()).find(|&k| shared[k] && matches!(self.junctions[k], Place::Inserted { .. })) {
+            let Place::Inserted { after, .. } = self.junctions[k] else { unreachable!() };
+            bail!("junction {} is inserted between points {after} and {}, which are one point", k + 1, after + 1);
+        }
         Ok(())
     }
 
-    /// Checks that it is a cut of an outline of `points` points for
+    /// Checks that it is a cut of an outline of these points for
     /// `config`: its junctions inside the outline and increasing; corners
     /// only where the settings look for them; each junction the layout's
     /// own, in order, or, of a project written while corners cut the
     /// outline themselves, a corner beside the layout's junctions. A cut
     /// of now has the layout's junctions exactly: one fewer than the
     /// sections.
-    pub fn check(&self, points: usize, config: &SplineConfig) -> Result<()> {
+    pub fn check(&self, points: &[Vec2], config: &SplineConfig) -> Result<()> {
         self.check_points(points)?;
         if !config.split_at_corners {
             if let Some(k) = self.seams.iter().position(|s| s.corner) {
@@ -834,14 +845,14 @@ pub(crate) mod tests {
                     assert_eq!(a.outline(), outline);
                     assert_eq!(outline.with_cut(&a.cut(), split).unwrap(), a, "{sections} {split:?}");
                     let config = SplineConfig { num_sections: sections, split_at_corners: split.corners, ..Default::default() };
-                    assert_eq!(a.cut().check(points.len(), &config), Ok(()), "{sections} {split:?}");
+                    assert_eq!(a.cut().check(&points, &config), Ok(()), "{sections} {split:?}");
                 }
             }
             for sections in 1..=4 {
                 let legacy = cut_at_every_corner(points.clone(), Split::at_corners(sections, 0), "f", "n");
                 assert_eq!(outline.with_cut(&legacy.cut(), legacy.split).unwrap(), legacy, "{sections}");
                 let config = SplineConfig { num_sections: sections, ..Default::default() };
-                assert_eq!(legacy.cut().check(points.len(), &config), Ok(()), "{sections}");
+                assert_eq!(legacy.cut().check(&points, &config), Ok(()), "{sections}");
             }
         }
     }
@@ -855,7 +866,7 @@ pub(crate) mod tests {
         let (plain, corner) = (|k| Seam { corner: false, layout: Some(k) }, |k| Seam { corner: true, layout: k });
         let cut = |junctions: Vec<usize>, seams: Vec<Seam>| Cut { junctions: junctions.into_iter().map(Place::Point).collect(), seams };
         let config = |sections: usize, corners: bool| SplineConfig { num_sections: sections, split_at_corners: corners, ..Default::default() };
-        let said = |c: &Cut, sections: usize, corners: bool| c.check(n, &config(sections, corners)).map_err(|e| e.0);
+        let said = |c: &Cut, sections: usize, corners: bool| c.check(&outline.coordinates, &config(sections, corners)).map_err(|e| e.0);
         assert_eq!(said(&cut(vec![200], vec![corner(Some(0))]), 2, true), Ok(()));
         assert_eq!(said(&cut(vec![], vec![]), 1, false), Ok(()));
         let out = cut(vec![n - 1], vec![plain(0)]);
@@ -870,8 +881,9 @@ pub(crate) mod tests {
         assert_eq!(said(&cut(vec![100, 200], vec![plain(1), corner(Some(0))]), 3, true).unwrap_err(), "its junctions of the layout are not in order");
         assert_eq!(said(&cut(vec![100, 200], vec![plain(0), Seam { corner: false, layout: None }]), 3, true).unwrap_err(), "junction 2 is neither a junction of the layout nor a corner");
         assert_eq!(said(&cut(vec![100, 200, 300], vec![plain(0), corner(None), plain(1)]), 3, true), Ok(()));
-        // An inserted junction: between two points inside the outline, at
-        // a point that is numbers, in order with the rest, never a corner.
+        // An inserted junction: between two points inside the outline that
+        // are not one, at a finite point, in order with the rest, never a
+        // corner.
         let inserted = |after: usize, x: f64| Place::Inserted { after, point: Vec2::new(x, 0.0) };
         let with = |junctions: Vec<Place>, seams: Vec<Seam>| Cut { junctions, seams };
         assert_eq!(said(&with(vec![inserted(199, 0.0)], vec![plain(0)]), 2, true), Ok(()));
@@ -881,7 +893,22 @@ pub(crate) mod tests {
             said(&with(vec![inserted(n - 1, 0.0)], vec![plain(0)]), 2, false).unwrap_err(),
             format!("junction 1 is inserted after point {}, not inside an outline of {n} points", n - 1)
         );
-        assert_eq!(said(&with(vec![inserted(199, f64::NAN)], vec![plain(0)]), 2, false).unwrap_err(), "junction 1 is inserted at a point that is not a number");
+        for x in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            assert_eq!(said(&with(vec![inserted(199, x)], vec![plain(0)]), 2, false).unwrap_err(), "junction 1 is inserted at a point that is not finite");
+        }
+        // Between two points that are one (a point listed twice, or two a
+        // fit takes for one): the sections would share it, and a fit and its
+        // report would count the points past it one off.
+        let mut twice = outline.clone();
+        twice.coordinates.insert(150, twice.coordinates[150]);
+        let refused = "junction 2 is inserted between points 150 and 151, which are one point";
+        let one = with(vec![Place::Point(100), inserted(150, 0.0)], vec![plain(0), plain(1)]);
+        assert_eq!(one.check(&twice.coordinates, &config(3, false)).unwrap_err().0, refused);
+        assert_eq!(twice.with_cut(&one, Split::from(3)).unwrap_err().0, refused);
+        twice.coordinates[151].y += 1e-15;
+        assert_eq!(one.check(&twice.coordinates, &config(3, false)).unwrap_err().0, refused);
+        twice.coordinates[151].y += 1e-6;
+        assert_eq!(one.check(&twice.coordinates, &config(3, false)), Ok(()));
         assert_eq!(said(&with(vec![inserted(199, 0.0)], vec![corner(Some(0))]), 2, true).unwrap_err(), "junction 1 is a corner, but is inserted between points");
         let order = |a: Place, b: Place| said(&with(vec![a, b], vec![plain(0), plain(1)]), 3, false);
         assert_eq!(order(Place::Point(199), inserted(199, 0.0)), Ok(()));
@@ -952,7 +979,7 @@ pub(crate) mod tests {
                 let cut = outline.cut(split).unwrap();
                 assert_eq!(outline.with_cut(&cut.cut(), split).unwrap(), cut, "{count}");
                 let config = SplineConfig { num_sections: count, split_at_corners: split.corners, ..Default::default() };
-                assert_eq!(cut.cut().check(n, &config), Ok(()), "{count}");
+                assert_eq!(cut.cut().check(&points, &config), Ok(()), "{count}");
             }
         }
         // Formats 1 and 2 cut at the first listed of the two.

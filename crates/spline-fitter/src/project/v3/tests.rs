@@ -566,11 +566,12 @@ impl Dice {
         picked
     }
 
-    /// A cut of an outline of `points` points for `config`: of now (the
+    /// A cut of an outline of these points for `config`: of now (the
     /// layout's junctions, some on a corner), of a project whose corners
     /// cut the outline themselves (some of the layout's junctions and
     /// corners beside them), or none.
-    fn cut(&mut self, points: usize, config: &SplineConfig) -> Option<Cut> {
+    fn cut(&mut self, coordinates: &[Vec2], config: &SplineConfig) -> Option<Cut> {
+        let points = coordinates.len();
         let layout = config.num_sections - 1;
         match self.next() % 4 {
             0 => {
@@ -598,12 +599,17 @@ impl Dice {
                 let seams: Vec<Seam> = (0..layout).map(|k| Seam { corner: config.split_at_corners && self.one_in(3), layout: Some(k) }).collect();
                 let mut cut = Cut::on_points(junction_indices, seams);
                 // Now and then a junction between two points (where two tie
-                // for it), at a point of numbers; never a corner.
+                // for it), at a finite point; never a corner, nor between
+                // two points that are one.
                 if let Some(k) = (0..layout).find(|&k| !cut.seams[k].corner && self.one_in(3)) {
-                    self.note("inserted junction");
                     let Place::Point(after) = cut.junctions[k] else { unreachable!() };
                     let point = Vec2::new(self.finite(), self.finite());
                     cut.junctions[k] = Place::Inserted { after, point };
+                    if cut.check(coordinates, config).is_ok() {
+                        self.note("inserted junction");
+                    } else {
+                        cut.junctions[k] = Place::Point(after);
+                    }
                 }
                 Some(cut)
             }
@@ -759,7 +765,7 @@ impl Dice {
             self.note("tolerance run");
         }
         let (spline_config, optimization_config) = self.settings(tolerance);
-        let cut = self.cut(airfoil.outline.coordinates.len(), &spline_config);
+        let cut = self.cut(&airfoil.outline.coordinates, &spline_config);
         let sections = self.sections(cut.as_ref(), &spline_config);
         let mut result = self.curve(spline_config.degree, sections);
         result.report = self.report(&result, airfoil.outline.coordinates.len(), airfoil.outline.precision, &optimization_config);
@@ -780,7 +786,7 @@ impl Dice {
     /// settings it gives them, some with their own.
     fn search(&mut self, number: u32, airfoil: &ProjectAirfoil, run_numbers: &mut Vec<u32>) -> (Search, Vec<Run>) {
         let (spline_config, optimization_config) = self.settings(true);
-        let cut = self.cut(airfoil.outline.coordinates.len(), &spline_config);
+        let cut = self.cut(&airfoil.outline.coordinates, &spline_config);
         let sections = self.sections(cut.as_ref(), &spline_config);
         let mut search = Search {
             number,
@@ -1418,7 +1424,16 @@ fn every_refusal_names_its_place() {
         ),
         (
             golden_edit(first_run, "\"junctions\":[4]", "\"junctions\":[{\"after\":3,\"point\":[0.0,\"NaN\"]}]"),
-            "Airfoil 1 (naca0012), run 1 cut: junction 1 is inserted at a point that is not a number.",
+            "Airfoil 1 (naca0012), run 1 cut: junction 1 is inserted at a point that is not finite.",
+        ),
+        (
+            golden_edit(first_run, "\"junctions\":[4]", "\"junctions\":[{\"after\":3,\"point\":[\"-Infinity\",0.0]}]"),
+            "Airfoil 1 (naca0012), run 1 cut: junction 1 is inserted at a point that is not finite.",
+        ),
+        (
+            golden_edit(first_run, "\"junctions\":[4]", "\"junctions\":[{\"after\":3,\"point\":[0.0,0.0]}]")
+                .replacen("0.1,0.04683,0.0,0.0,0.1,-0.04683", "0.1,0.04683,0.1,0.04683,0.1,-0.04683", 1),
+            "Airfoil 1 (naca0012), run 1 cut: junction 1 is inserted between points 3 and 4, which are one point.",
         ),
         (
             golden_edit(first_run, "\"junctions\":[4]", "\"junctions\":[{\"after\":3,\"point\":[0.0]}]"),

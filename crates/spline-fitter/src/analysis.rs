@@ -199,7 +199,9 @@ fn first_largest(values: &[f64]) -> Option<usize> {
 /// section begins on the point the one before ends on, or, at an inserted
 /// junction (the sections share no point), on the point after it. A
 /// junction point the chain has twice, as it does where the point is no
-/// number and so not found shared, is that one point both times.
+/// number and so not found shared, is that one point both times. (A cut
+/// never inserts a junction between two points found shared:
+/// `Cut::check` refuses it.)
 fn outline_indices(sections: &[Vec<Vec2>]) -> Vec<usize> {
     let shared = shared_junctions(sections);
     let mut indices = Vec::new();

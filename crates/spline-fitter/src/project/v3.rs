@@ -806,8 +806,8 @@ fn check_search_settings(config: &SplineConfig, options: &OptimizationConfig) ->
     Ok(())
 }
 
-/// A cut of an outline of `points` points for these settings.
-fn check_cut(cut: &Cut, points: usize, config: &SplineConfig) -> Said {
+/// A cut of an outline of these points for these settings.
+fn check_cut(cut: &Cut, points: &[Vec2], config: &SplineConfig) -> Said {
     cut.check(points, config).map_err(|e| e.0)
 }
 
@@ -821,7 +821,7 @@ fn not_of_the_layout(junctions: usize, sections: usize) -> String {
 /// to the fit's settings as a run's cut is to the run's. Where the search
 /// writes its cut without a layout (it has the junctions of the layout of
 /// `search_sections` sections), the fit's settings have as many sections.
-fn check_fit_cut(cut: &Cut, points: usize, config: &SplineConfig, search_sections: usize) -> Said {
+fn check_fit_cut(cut: &Cut, points: &[Vec2], config: &SplineConfig, search_sections: usize) -> Said {
     if of_now(cut, search_sections) && cut.seams.len() + 1 != config.num_sections {
         return Err(not_of_the_layout(cut.seams.len(), config.num_sections));
     }
@@ -1130,8 +1130,8 @@ fn settings_of(s: SettingsDto) -> Said<(SplineConfig, OptimizationConfig)> {
 }
 
 /// A cut of the file, checked against its settings and an outline of
-/// `points` points.
-fn cut_of(c: CutDto, config: &SplineConfig, points: usize) -> Said<Cut> {
+/// these points.
+fn cut_of(c: CutDto, config: &SplineConfig, points: &[Vec2]) -> Said<Cut> {
     let junctions: Vec<Place> = c
         .junctions
         .0
@@ -1290,7 +1290,7 @@ fn run_of(dto: RunDto, airfoil: &ProjectAirfoil, numbers: &mut Numbers) -> Check
     numbers.run(number)?;
     let (spline_config, optimization_config) = settings_of(dto.settings).map_err(Wrong::of("settings"))?;
     let points = airfoil.outline.coordinates.len();
-    let cut = dto.cut.map(|c| cut_of(c, &spline_config, points)).transpose().map_err(Wrong::of("cut"))?;
+    let cut = dto.cut.map(|c| cut_of(c, &spline_config, &airfoil.outline.coordinates)).transpose().map_err(Wrong::of("cut"))?;
     let mut result = result_of(dto.curve, dto.outcome);
     check_curve(&result, Some(spline_config.degree), sections_of(cut.as_ref())).map_err(Wrong::of("curve"))?;
     let loss_history = dto.history.map(history_of).transpose().map_err(Wrong::of("history"))?.unwrap_or_default();
@@ -1322,7 +1322,7 @@ fn fit_of(dto: FitDto, search: &Search, airfoil: &ProjectAirfoil, numbers: &mut 
     let own = dto.settings.map(settings_of).transpose().map_err(Wrong::of("settings"))?;
     let points = airfoil.outline.coordinates.len();
     if let (Some((config, _)), Some(cut)) = (&own, &search.cut) {
-        check_fit_cut(cut, points, config, search.spline_config.num_sections).map_err(Wrong::of("cut"))?;
+        check_fit_cut(cut, &airfoil.outline.coordinates, config, search.spline_config.num_sections).map_err(Wrong::of("cut"))?;
     }
     let mut result = result_of(dto.curve, dto.outcome);
     check_curve(&result, own.as_ref().map(|s| s.0.degree), sections_of(search.cut.as_ref())).map_err(Wrong::of("curve"))?;
@@ -1355,8 +1355,7 @@ fn search_of(dto: SearchDto, airfoil: &ProjectAirfoil, numbers: &mut Numbers, pl
     let (spline_config, optimization_config) = settings_of(dto.settings)
         .and_then(|(config, options)| check_search_settings(&config, &options).map(|()| (config, options)))
         .map_err(|p| Wrong::new("settings", p).at(place))?;
-    let points = airfoil.outline.coordinates.len();
-    let cut = dto.cut.map(|c| cut_of(c, &spline_config, points)).transpose().map_err(|p| Wrong::new("cut", p).at(place))?;
+    let cut = dto.cut.map(|c| cut_of(c, &spline_config, &airfoil.outline.coordinates)).transpose().map_err(|p| Wrong::new("cut", p).at(place))?;
     if dto.fits.0.is_empty() {
         return Err(Wrong::new("", "it has no fits").at(place));
     }
@@ -2747,8 +2746,8 @@ impl<S: Sink> ProjectWriter<S> {
             Next::Run(a, k) => {
                 let run = self.runs[a][k].clone();
                 let place = format!("{}, run {}", self.airfoil_place(a), run.number);
-                let points = self.airfoils[a].outline.coordinates.len();
-                let view = self.run_view(&run, points).map_err(|w| saving(w.at(&place)))?;
+                let airfoil = self.airfoils[a].clone();
+                let view = self.run_view(&run, &airfoil.outline.coordinates).map_err(|w| saving(w.at(&place)))?;
                 self.buffer.extend_from_slice(if k == 0 { b"\n" } else { b",\n" });
                 self.json(&view)?;
                 self.written += weight_of(&run);
@@ -2760,8 +2759,8 @@ impl<S: Sink> ProjectWriter<S> {
             Next::Search(a, k) => {
                 let (search, fits) = self.searches[a][k].clone();
                 let place = format!("{}, search {}", self.airfoil_place(a), search.number);
-                let points = self.airfoils[a].outline.coordinates.len();
-                self.write_search(&search, &fits, points, &place, k == 0)?;
+                let airfoil = self.airfoils[a].clone();
+                self.write_search(&search, &fits, &airfoil.outline.coordinates, &place, k == 0)?;
                 self.written += search_weight(&fits);
                 self.next = match k + 1 < self.searches[a].len() {
                     true => Next::Search(a, k + 1),
@@ -2800,7 +2799,7 @@ impl<S: Sink> ProjectWriter<S> {
     }
 
     /// A run of its own, checked as the reader checks it.
-    fn run_view<'a>(&mut self, run: &'a Run, points: usize) -> Checked<RunView<'a>> {
+    fn run_view<'a>(&mut self, run: &'a Run, points: &[Vec2]) -> Checked<RunView<'a>> {
         self.numbers.run(run.number)?;
         check_below(run.number, self.head.next_run, "next_run")?;
         let (config, options) = (&run.spline_config, &run.optimization_config);
@@ -2809,7 +2808,7 @@ impl<S: Sink> ProjectWriter<S> {
         if let Some(cut) = &run.cut {
             check_cut(cut, points, config).map_err(Wrong::of("cut"))?;
         }
-        let (curve, outcome, history, report) = fit_parts(run, Some(config.degree), sections_of(run.cut.as_ref()), points)?;
+        let (curve, outcome, history, report) = fit_parts(run, Some(config.degree), sections_of(run.cut.as_ref()), points.len())?;
         Ok(RunView {
             number: run.number,
             date: &run.timestamp,
@@ -2823,7 +2822,7 @@ impl<S: Sink> ProjectWriter<S> {
     }
 
     /// A search with its fits, checked as the reader checks it.
-    fn write_search(&mut self, search: &Search, fits: &[Arc<Run>], points: usize, place: &str, first: bool) -> Result<()> {
+    fn write_search(&mut self, search: &Search, fits: &[Arc<Run>], points: &[Vec2], place: &str, first: bool) -> Result<()> {
         let saving = |w: Wrong, place: &str| Error::new(format!("Save failed: {}", w.at(place).0));
         self.numbers.search(search.number).map_err(|w| saving(w, place))?;
         check_below(search.number, self.head.next_search, "next_search").map_err(|w| saving(w, place))?;
@@ -2878,7 +2877,7 @@ impl<S: Sink> ProjectWriter<S> {
     /// A fit of `search` on an outline of `points` points, checked as the
     /// reader checks it: written with its settings only where they are not
     /// those the search gives it.
-    fn fit_view<'a>(&mut self, search: &Search, fit: &'a Run, points: usize) -> Checked<FitView<'a>> {
+    fn fit_view<'a>(&mut self, search: &Search, fit: &'a Run, points: &[Vec2]) -> Checked<FitView<'a>> {
         // The file keeps a fit's airfoil, date and cut as its search's.
         if fit.airfoil != search.airfoil {
             return Err(Wrong::new("", "its airfoil is not its search's"));
@@ -2904,7 +2903,7 @@ impl<S: Sink> ProjectWriter<S> {
                 Some(settings_view(config, options).map_err(Wrong::of("settings"))?)
             }
         };
-        let (curve, outcome, history, report) = fit_parts(fit, own.then_some(config.degree), sections_of(search.cut.as_ref()), points)?;
+        let (curve, outcome, history, report) = fit_parts(fit, own.then_some(config.degree), sections_of(search.cut.as_ref()), points.len())?;
         Ok(FitView { number: fit.number, settings, curve, outcome, history, report })
     }
 }
