@@ -9157,3 +9157,70 @@ fn phase_10_with_a_library() {
         shot(&mut h, "p10_library_group_closed_1500");
     }
 }
+
+/// Fits naca2412 at 41 points per side with `count` control points per
+/// section, and waits for the fit.
+fn fitted(count: usize) -> Harness<'static, App> {
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 41, true);
+    h.run_steps(2);
+    h.state_mut().settings.control_points.value.set(count);
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    h
+}
+
+/// Opens the project file at `path` and waits for its reading to end.
+fn open_and_wait(h: &mut Harness<'static, App>, path: &std::path::Path) {
+    assert!(h.state_mut().open_project(path));
+    let mut frames = 0;
+    while matches!(h.state().dialog, Some(crate::dialogs::Dialog::Opening(_))) {
+        h.step();
+        frames += 1;
+        assert!(frames < 10_000, "the reading ends");
+    }
+    h.run_steps(3);
+}
+
+/// The trace's channel narrower than its title and the worst point's tag
+/// (a narrow window, or a zoomed one) draws the tag at the channel's end
+/// instead of ending the app.
+#[test]
+fn a_narrow_trace_keeps_its_worst_point_tag() {
+    let mut h = fitted(12);
+    for (w, ht, zoom) in [(540.0, 1400.0, 1.0), (400.0, 2000.0, 1.0), (1100.0, 1800.0, 2.0), (1500.0, 950.0, 3.0)] {
+        h.ctx.set_zoom_factor(zoom);
+        h.set_size(egui::vec2(w, ht));
+        h.run_steps(4);
+        assert!(h.state().fit.is_some(), "{w} x {ht} at zoom {zoom}");
+    }
+    h.ctx.set_zoom_factor(1.0);
+    h.set_size(egui::vec2(1500.0, 950.0));
+    h.run_steps(3);
+}
+
+/// A run whose curve has a point that is not a number (a fit that
+/// diverged, or a file edited by hand) is shown, saved and opened again:
+/// the trace and the comb measure it evenly in its parameter instead of
+/// ending the app.
+#[test]
+fn a_run_with_a_point_that_is_not_a_number_is_shown() {
+    let h = fitted(10);
+    let mut project = h.state().projects.file.clone().unwrap();
+    drop(h);
+    std::sync::Arc::make_mut(&mut project.runs[0]).result.section_control_points[0][3] = spline_fitter::bspline_varpro::Vec2::new(f64::NAN, 0.0);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("diverged.asfproj");
+    save_project(&project, &path);
+    for comb in [false, true] {
+        let mut h = harness();
+        h.state_mut().main_plot.comb_on = comb;
+        open_and_wait(&mut h, &path);
+        if let Some((row, _)) = h.state_mut().first_row() {
+            h.state_mut().select_run(row);
+        }
+        h.run_steps(4);
+        assert!(h.state().fit.is_some(), "the run is shown, comb {comb}");
+    }
+}

@@ -1312,7 +1312,9 @@ impl Trace {
         // stands centred over its stem, clamped inside the lane, and the
         // legend gives way, the data's rounding first, then all of it.
         if let (Some((_, x)), Some(b)) = (worst, box_size) {
-            let wanted = (x + b.x / 2.0).clamp(title_end + b.x, area.right());
+            // A lane narrower than the title and the tag: the tag's right
+            // end at the lane's (f32::clamp needs its bounds in order).
+            let wanted = (x + b.x / 2.0).clamp((title_end + b.x).min(area.right()), area.right());
             let collides = |items: &[(String, Swatch)]| !items.is_empty() && left_of(items) - size::LABEL_GAP < wanted;
             if collides(&items) {
                 if let Some(k) = items.iter().position(|(_, s)| *s == Swatch::Rounding) {

@@ -32,13 +32,14 @@ fn cumulative_trapezoid(values: &[f64], t: &[f64]) -> Vec<f64> {
 
 fn interp(x: f64, xs: &[f64], ys: &[f64]) -> f64 {
     let n = xs.len();
-    if x <= xs[0] {
+    if !x.is_finite() || n < 2 || x <= xs[0] {
         return ys[0];
     }
     if x >= xs[n - 1] {
         return ys[n - 1];
     }
-    let i = xs.partition_point(|&v| v <= x) - 1;
+    // Within 0..n-1 also where `xs` is not ordered (not a number in it).
+    let i = xs.partition_point(|&v| v <= x).saturating_sub(1).min(n - 2);
     let (x0, x1) = (xs[i], xs[i + 1]);
     if x1 == x0 {
         ys[i]
@@ -433,7 +434,9 @@ fn arc_parameters(curve: &BSpline, n: usize) -> Vec<f64> {
     let speed: Vec<f64> = t.iter().map(|&u| curve.derivative(u, 1).norm()).collect();
     let s = cumulative_trapezoid(&speed, &t);
     let last = s[s.len() - 1];
-    if last <= 0.0 {
+    // A curve that does not move, or one with a point that is not a
+    // number (a diverged fit's): evenly in the parameter.
+    if !(last.is_finite() && last > 0.0) {
         return linspace(0.0, 1.0, n);
     }
     let measure: Vec<f64> = s.iter().map(|v| v / last).collect();
