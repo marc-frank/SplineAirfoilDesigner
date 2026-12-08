@@ -152,8 +152,9 @@ fn colours_come_from_the_theme() {
 fn sky_and_earth_only_on_plots() {
     for (name, code) in sources() {
         // The junction chain is a diagram of the curve's sections, drawn
-        // in their sides' colours as the plots draw them.
-        if ["theme.rs", "plots.rs", "chain.rs"].contains(&name.as_str()) {
+        // in their sides' colours as the plots draw them; the trace is a
+        // plot of the outline unrolled.
+        if ["theme.rs", "plots.rs", "chain.rs", "trace.rs"].contains(&name.as_str()) {
             continue;
         }
         // A palette's sky or earth, whatever the palette is called.
@@ -236,7 +237,7 @@ fn dashes_follow_the_line_grammar() {
         if name != "theme.rs" {
             assert!(!code.contains("dashed_line"), "{name} draws its own dashes");
         }
-        if !["theme.rs", "plots.rs", "dialogs.rs"].contains(&name.as_str()) {
+        if !["theme.rs", "plots.rs", "trace.rs", "dialogs.rs"].contains(&name.as_str()) {
             for pattern in ["Line::Dotted", "Line::Dashed", "Line::LongDashed", "Line::Chain", "Line::Phantom"] {
                 assert!(!code.contains(pattern), "{name} draws a {pattern} line off a plot");
             }

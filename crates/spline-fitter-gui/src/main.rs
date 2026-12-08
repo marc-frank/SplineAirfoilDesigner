@@ -27,6 +27,7 @@ mod sheet;
 mod sidebar;
 mod store;
 mod theme;
+mod trace;
 #[cfg(test)]
 mod ui_tests;
 #[cfg(not(target_arch = "wasm32"))]

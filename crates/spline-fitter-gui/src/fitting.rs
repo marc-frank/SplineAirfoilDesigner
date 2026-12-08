@@ -445,7 +445,7 @@ impl App {
             Err(e) => {
                 eprintln!("Fitting error: {e}");
                 self.fail(format!("Fitting error: {e}"));
-                self.show_current_fit();
+                self.show_failure(e.to_string());
                 // The runs plot may show the search's refits.
                 self.explorer.forget_points();
                 self.refresh_comparison();
@@ -520,6 +520,20 @@ impl App {
     }
 
     /// Draws the current fit (or nothing) on the airfoil.
+    /// The fit failed: the sheet shows the failure (the data without a
+    /// curve, the verdict, the trace's one line) until another run is shown
+    /// or a fit starts.
+    pub fn show_failure(&mut self, error: String) {
+        self.main_plot.clear_items();
+        self.failed = Some((error, self.main_plot.generation()));
+    }
+
+    /// The failure the sheet shows, where it still does.
+    pub fn fit_failed(&self) -> Option<&str> {
+        let (e, generation) = self.failed.as_ref()?;
+        (!self.fitting() && *generation == self.main_plot.generation()).then_some(e.as_str())
+    }
+
     pub fn show_current_fit(&mut self) {
         match &self.fit {
             // A cancelled run's curve is the step it ended on: long-dashed.

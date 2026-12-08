@@ -75,6 +75,11 @@ pub struct App {
     pub running: Option<Running>,
     pub live_mode: LiveMode,
     pub main_plot: MainPlot,
+    /// The trace under the profile (section 6).
+    pub trace: crate::trace::Trace,
+    /// The last fit failed: its error, and the profile's generation it
+    /// left (another run shown, or a new fit, ends the failure).
+    pub failed: Option<(String, u64)>,
     pub loss: LossPlot,
     pub comparison: ComparisonPlot,
     pub projects: Projects,
@@ -200,6 +205,8 @@ impl App {
             running: None,
             live_mode: LiveMode::Moderate,
             main_plot: MainPlot::default(),
+            trace: Default::default(),
+            failed: None,
             loss: LossPlot::new(),
             comparison: ComparisonPlot::default(),
             projects: Projects::default(),
@@ -261,6 +268,10 @@ impl App {
             deviation: m.deviation_on,
             deviation_auto: m.deviation_auto,
             deviation_scale: m.deviation_scale,
+            trace_deviation: self.trace.deviation,
+            trace_curvature: self.trace.curvature,
+            trace_last: self.trace.last == crate::trace::Channel::Curvature,
+            trace_data_curvature: self.trace.data_curvature,
             live: self.live_mode as usize,
             loss_x: self.loss.x_axis,
             loss_log: self.loss.log_mode,
@@ -295,6 +306,11 @@ impl App {
         if !(m.deviation_scale.is_finite() && m.deviation_scale > 0.0) {
             m.deviation_scale = d.deviation_scale;
         }
+        self.trace.deviation = s.bool("display/trace_deviation", d.trace_deviation);
+        self.trace.curvature = s.bool("display/trace_curvature", d.trace_curvature);
+        let last = s.bool("display/trace_last", d.trace_last);
+        self.trace.last = if last { crate::trace::Channel::Curvature } else { crate::trace::Channel::Deviation };
+        self.trace.data_curvature = s.bool("display/trace_data_curvature", d.trace_data_curvature);
         self.live_mode = LiveMode::ALL[s.int("display/live", d.live as i64).clamp(0, 2) as usize];
         self.loss.x_axis = s.int("display/loss_x", d.loss_x as i64).clamp(0, 1) as usize;
         self.loss.log_mode = s.int("display/loss_log", d.loss_log as i64).clamp(0, 3) as usize;
@@ -334,6 +350,10 @@ impl App {
         s.set_bool("display/deviation", d.deviation);
         s.set_bool("display/deviation_auto", d.deviation_auto);
         s.set_float("display/deviation_scale", d.deviation_scale);
+        s.set_bool("display/trace_deviation", d.trace_deviation);
+        s.set_bool("display/trace_curvature", d.trace_curvature);
+        s.set_bool("display/trace_last", d.trace_last);
+        s.set_bool("display/trace_data_curvature", d.trace_data_curvature);
         s.set_int("display/live", d.live as i64);
         s.set_int("display/loss_x", d.loss_x as i64);
         s.set_int("display/loss_log", d.loss_log as i64);
@@ -487,7 +507,7 @@ impl App {
     /// typing: it keeps only its own keys (the arrows, + and -, 0), and a
     /// click that picks a point leaves the window's keys working.
     pub(crate) fn typing(&self, ctx: &egui::Context) -> bool {
-        ctx.memory(|m| m.focused()).is_some_and(|id| Some(id) != self.main_plot.drawn.id)
+        ctx.memory(|m| m.focused()).is_some_and(|id| Some(id) != self.main_plot.drawn.id && Some(id) != self.trace.drawn.id)
     }
 
     fn shortcuts(&mut self, ctx: &egui::Context) {
@@ -523,10 +543,16 @@ impl App {
             self.on_report();
         }
         // F6 gives the profile the keys: arrows pan, + and - zoom, 0
-        // autoscales.
+        // autoscales; again, the trace, where it is drawn: Left and Right
+        // step its hairline, 0 to 3 its presets.
         if let Some(id) = self.main_plot.drawn.id.filter(|_| self.main_plot.has_data()) {
             if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F6)) {
-                ctx.memory_mut(|m| m.request_focus(id));
+                let trace = self.trace.drawn.id.filter(|_| self.trace.drawn.rect.is_some_and(|r| r.height() > 0.0));
+                let next = match trace {
+                    Some(t) if ctx.memory(|m| m.focused()) == Some(id) => t,
+                    _ => id,
+                };
+                ctx.memory_mut(|m| m.request_focus(next));
             }
         }
         // Ctrl+Enter fits, also from a settings field: the field gives up
@@ -542,6 +568,14 @@ impl App {
         }
         if self.fitting() && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
             self.on_cancel();
+        }
+        // Then Esc lets go of the trace's pinned hairline.
+        if self.trace.pinned.is_some()
+            && !egui::Popup::is_any_open(ctx)
+            && !self.modal_open()
+            && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))
+        {
+            self.trace.pinned = None;
         }
         // Undo and redo reach the settings also from a focused settings
         // field (the field keeps its own text undo otherwise).
@@ -683,33 +717,7 @@ impl App {
                 if m.item(ui, &p, entries[1], !fitting, None) {
                     self.on_open_airfoil();
                 }
-                ui.add_enabled_ui(!fitting && keeps_files(), |ui| {
-                    ui.spacing_mut().button_padding.x = m.text_x;
-                    let id = ui.next_auto_id();
-                    if self.open_submenu == Some(id) {
-                        // Chosen by its access key: as if Enter were pressed on it.
-                        self.open_submenu = None;
-                        ui.memory_mut(|m| m.request_focus(id));
-                        ui.input_mut(|i| {
-                            i.events.push(egui::Event::Key {
-                                key: Key::Enter,
-                                physical_key: None,
-                                pressed: true,
-                                repeat: false,
-                                modifiers: Modifiers::NONE,
-                            })
-                        });
-                    }
-                    let text = access_key(entries[2].0).0;
-                    let (button, _) =
-                        egui::containers::menu::SubMenuButton::from_button(egui::Button::new(text)).ui(ui, |ui| self.recent_menu(ui));
-                    underline_button(ui, &button, entries[2].0, false);
-                    submenu_arrow(ui, &p, button.rect);
-                    if ui.is_enabled() && access_key_pressed(ui, entries[2].0) {
-                        self.open_submenu = Some(button.id);
-                        ui.ctx().request_repaint();
-                    }
-                });
+                self.submenu(ui, &p, m.text_x, entries[2].0, !fitting && keeps_files(), Self::recent_menu);
                 menu_separator(ui);
                 if m.item(ui, &p, entries[3], has_fit, None) {
                     self.on_save_airfoil();
@@ -773,6 +781,7 @@ impl App {
                     ("&Fit report", "Ctrl+R"),
                     ("Project &explorer", "Ctrl+Shift+E"),
                     ("&Sidebar", "Ctrl+B"),
+                    ("Tr&ace", ""),
                     ("&Report column", ""),
                     ("&Theme...", ""),
                     ("&Scrolling and zooming...", ""),
@@ -788,14 +797,15 @@ impl App {
                 if m.item(ui, &p, entries[2], true, Some(self.sidebar_visible)) {
                     self.set_sidebar_visible(!self.sidebar_visible);
                 }
-                if m.item(ui, &p, entries[3], true, Some(self.report_column)) {
+                self.submenu(ui, &p, m.text_x, entries[3].0, true, Self::trace_menu);
+                if m.item(ui, &p, entries[4], true, Some(self.report_column)) {
                     self.set_report_column(!self.report_column);
                 }
                 menu_separator(ui);
-                if m.item(ui, &p, entries[4], true, None) {
+                if m.item(ui, &p, entries[5], true, None) {
                     self.dialog = Some(Dialog::theme(self));
                 }
-                if m.item(ui, &p, entries[5], true, None) {
+                if m.item(ui, &p, entries[6], true, None) {
                     self.dialog = Some(Dialog::motion(self));
                 }
             }));
@@ -857,6 +867,44 @@ impl App {
             if pressed {
                 egui::Popup::open_id(ui.ctx(), egui::Popup::default_response_id(&button));
                 ui.ctx().request_repaint();
+            }
+        }
+    }
+
+    /// A menu's entry `entry` that opens a submenu of `contents`, also by
+    /// its access key.
+    fn submenu(&mut self, ui: &mut Ui, p: &Palette, text_x: f32, entry: &str, enabled: bool, contents: fn(&mut Self, &mut Ui)) {
+        ui.add_enabled_ui(enabled, |ui| {
+            ui.spacing_mut().button_padding.x = text_x;
+            let id = ui.next_auto_id();
+            if self.open_submenu == Some(id) {
+                // Chosen by its access key: as if Enter were pressed on it.
+                self.open_submenu = None;
+                ui.memory_mut(|m| m.request_focus(id));
+                ui.input_mut(|i| {
+                    i.events.push(egui::Event::Key { key: Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE })
+                });
+            }
+            let text = access_key(entry).0;
+            let (button, _) = egui::containers::menu::SubMenuButton::from_button(egui::Button::new(text)).ui(ui, |ui| contents(self, ui));
+            underline_button(ui, &button, entry, false);
+            submenu_arrow(ui, p, button.rect);
+            if ui.is_enabled() && access_key_pressed(ui, entry) {
+                self.open_submenu = Some(button.id);
+                ui.ctx().request_repaint();
+            }
+        });
+    }
+
+    /// View > Trace: its two channels, each on or off.
+    fn trace_menu(&mut self, ui: &mut Ui) {
+        let p = self.palette.clone();
+        let entries = [("&Deviation", ""), ("&Curvature", "")];
+        let m = MenuLayout::of(ui, &entries, true);
+        for (k, channel) in crate::trace::Channel::ALL.into_iter().enumerate() {
+            let on = self.trace.is_on(channel);
+            if m.item(ui, &p, entries[k], true, Some(on)) {
+                self.trace.set(channel, !on);
             }
         }
     }
@@ -948,6 +996,10 @@ struct Display {
     deviation: bool,
     deviation_auto: bool,
     deviation_scale: f64,
+    trace_deviation: bool,
+    trace_curvature: bool,
+    trace_last: bool,
+    trace_data_curvature: bool,
     live: usize,
     loss_x: usize,
     loss_log: usize,

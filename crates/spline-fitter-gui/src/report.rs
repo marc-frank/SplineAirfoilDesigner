@@ -372,6 +372,9 @@ impl App {
         if self.fitting() {
             return None;
         }
+        if let Some(e) = self.fit_failed() {
+            return Some(Verdict { lamp: Some(Glyph::Cross), short: "Failed".into(), full: format!("The fit failed: {}.", e.trim_end_matches('.')) });
+        }
         let fit = self.fit.as_ref()?;
         let report = fit.report.as_ref()?;
         let run = self.reported_run().map(|(_, r)| r);
@@ -432,6 +435,9 @@ impl App {
                 groups: vec![Group { name: "Solver", summary: String::new(), facts, chart: Chart::Convergence, lead: None }],
                 ..Default::default()
             };
+        }
+        if self.fit_failed().is_some() {
+            return Content { title: "Fit".into(), verdict: self.verdict(), ..Default::default() };
         }
         if k > 1 {
             return Content {

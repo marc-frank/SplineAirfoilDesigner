@@ -909,6 +909,8 @@ pub struct Drawn {
     /// The worst point's target, and its callout where shown.
     pub worst: Option<Pos2>,
     pub callout: Option<(Rect, String)>,
+    /// The trace's probe ring.
+    pub probe: Option<Pos2>,
     /// The data drawn as dots (too dense for rings).
     pub dots: bool,
     /// Comb teeth cut at the clip, deviation whiskers cut with a break.
@@ -977,6 +979,11 @@ pub struct MainPlot {
     /// Foot points of the data on the shown curves, measured when the
     /// deviation or a point's readout first needs them.
     feet: Option<FootPoints>,
+    /// Counts every change of the data or the curves, so what is measured
+    /// of them elsewhere (the trace) knows when to measure again.
+    generation: u64,
+    /// Where the trace's hairline stands: ringed in ink.
+    pub probe: Option<Vec2>,
     /// What the last frame drew.
     pub drawn: Drawn,
 }
@@ -1008,6 +1015,8 @@ impl Default for MainPlot {
             tolerance: None,
             tolerance_line: vec![],
             feet: None,
+            generation: 0,
+            probe: None,
             drawn: Drawn::default(),
         }
     }
@@ -1062,6 +1071,8 @@ impl MainPlot {
 
     /// Removes the curve, polygon, knots and overlays (not the data).
     pub fn clear_items(&mut self) {
+        self.generation += 1;
+        self.probe = None;
         self.curves.clear();
         self.sampled.clear();
         self.knots.clear();
@@ -1083,6 +1094,7 @@ impl MainPlot {
     }
 
     fn show_curves_of(&mut self, curves: Vec<BSpline>, provisional: bool) {
+        self.generation += 1;
         self.provisional = provisional;
         self.feet = None;
         self.curves = curves;
@@ -1154,6 +1166,47 @@ impl MainPlot {
     /// goal.
     pub fn set_tolerance(&mut self, tolerance: Option<f64>) {
         self.tolerance = tolerance;
+    }
+
+    /// Counts every change of the data or the curves.
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    /// The data points.
+    pub fn data(&self) -> &[Vec2] {
+        &self.data
+    }
+
+    /// The curves on screen.
+    pub fn curves(&self) -> &[BSpline] {
+        &self.curves
+    }
+
+    /// The foot points of the data on the curves on screen.
+    pub fn feet(&mut self) -> Option<&FootPoints> {
+        self.ensure_feet()
+    }
+
+    /// Data point `i`'s place on the curve (its foot), or the point itself
+    /// before a fit.
+    pub fn point_of(&mut self, i: usize) -> Vec2 {
+        let data = self.data.get(i).copied().unwrap_or_else(|| Vec2::new(0.0, 0.0));
+        self.ensure_feet().and_then(|f| f.foot.get(i).copied()).unwrap_or(data)
+    }
+
+    /// Zooms the profile to a window `share` of the chord wide round data
+    /// point `i`'s place on the curve (as tall as the plot's shape makes
+    /// it).
+    pub fn show_place(&mut self, i: usize, share: f64) {
+        let chord = self.chord.map_or(1.0, |(a, b)| (a - b).norm());
+        let at = self.point_of(i);
+        let half = share * chord / 2.0;
+        let frame = self.drawn.transform.map(|t| *t.frame()).filter(|f| f.width() > 0.0);
+        let tall = half * frame.map_or(0.3, |f| f64::from(f.height() / f.width()));
+        self.view.pending = Some(PlotBounds::from_min_max([at.x - half, at.y - tall], [at.x + half, at.y + tall]));
+        self.view.follow = false;
+        self.view.glide = None;
     }
 
     /// The foot points of the data on the curve, measured once a fit.
@@ -1347,6 +1400,12 @@ impl MainPlot {
         c.markers(facts.selected_controls.iter().map(xy), Marker::Square, size::MARKED_RING, Color32::TRANSPARENT, ring);
         if !(facts.selected_points.is_empty() && facts.selected_controls.is_empty()) {
             drawn.layers.push("selection");
+        }
+        // 14. The trace's probe: an ink ring where its hairline stands.
+        if let Some(at) = self.probe.and_then(|q| c.screen(xy(&q))) {
+            c.painter.circle_stroke(at, size::TIP_RING, ring);
+            drawn.probe = Some(at);
+            drawn.layers.push("probe");
         }
         Self::paint_chips(c, p, &drawn.chips);
         // The key: a line for each scale in use.

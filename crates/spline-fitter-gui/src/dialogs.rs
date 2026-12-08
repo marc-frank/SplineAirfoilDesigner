@@ -1056,6 +1056,8 @@ fn split_toggle(
 /// The texts of the plot's toggles that have settings.
 pub const CURVE_TOGGLE: &str = "Curve";
 pub const COMB_TOGGLE: &str = "Curvature comb";
+/// The Curvature points toggle's name.
+pub const EXTREMA_TOGGLE: &str = "Curvature points";
 pub const DEVIATION_TOGGLE: &str = "Deviation";
 
 /// The Curve toggle and its sampling density.
@@ -1252,6 +1254,38 @@ pub fn deviation_toggle(app: &mut App, ui: &mut Ui, show_name: bool) {
     if toggled {
         plot.refresh_deviation();
     }
+}
+
+/// The Curvature points toggle: the curvature extrema the report counts
+/// and the inflections, on the profile and in the trace; its arrow opens
+/// the option of the data's own curvature in the trace.
+pub fn extrema_toggle(app: &mut App, ui: &mut Ui, show_name: bool) {
+    let p = app.palette.clone();
+    let live = app.overlays_live();
+    let mut data_curvature = app.trace.data_curvature;
+    let plot = &mut app.main_plot;
+    let toggle = SplitToggle {
+        text: EXTREMA_TOGGLE,
+        tooltip: "Mark the curvature extrema the fit report counts (dots)
+and the inflections, where the curvature changes sign (rings).
+Use the arrow for the data's own curvature in the trace.",
+        arrow_tooltip: "Curvature points settings",
+        id: "extrema_settings",
+        swatch: crate::plots::Swatch::Points,
+        show_name,
+        live,
+    };
+    let (toggled, _) = split_toggle(ui, &p, toggle, &mut plot.show_extrema, |ui| {
+        widgets::checkbox(ui, &p, &mut data_curvature, crate::trace::DATA_CURVATURE)
+            .on_hover_text("The circle through each point and its neighbours, as a dot
+in the curvature channel: noise or a mistyped point shows
+as a cloud or a spike around the fitted line.")
+            .changed()
+    });
+    if toggled {
+        plot.refresh_extrema();
+    }
+    app.trace.data_curvature = data_curvature;
 }
 
 #[cfg(test)]

@@ -11,6 +11,7 @@ use spline_fitter::models::ToleranceMetric;
 
 use crate::app::App;
 use crate::plots::{ProfileFacts, Swatch, WorstPoint};
+use crate::trace::{Channel, Corridor, State, TraceFacts};
 use crate::theme::{size, typeface, Glyph};
 use crate::widgets;
 
@@ -29,6 +30,12 @@ pub struct Regions {
     pub title: Rect,
     pub profile: Rect,
     pub legend: Rect,
+    /// The trace under the legend strip; none where it does not fit (or
+    /// is hidden), and in the folded sheet's Trace tab where it is shown.
+    pub trace: Option<Rect>,
+    /// The trace is wanted and does not fit under the profile: a tab of
+    /// the title row.
+    pub trace_tab: bool,
     /// The report column, the 1-point rule at its left included; none
     /// while it is folded into the title row or hidden.
     pub report: Option<Rect>,
@@ -51,6 +58,8 @@ impl Default for Regions {
             title: none,
             profile: none,
             legend: none,
+            trace: None,
+            trace_tab: false,
             report: None,
             column_fits: false,
             log: None,
@@ -59,8 +68,17 @@ impl Default for Regions {
     }
 }
 
-/// The tabs of the sheet's title row while the report column is folded.
-pub const SHEET_TABS: [&str; 3] = ["Profile", "Report", "Points"];
+/// The tabs of the sheet's title row, in their order: Profile, then
+/// Trace where the trace does not fit under the profile, then Report and
+/// Points while the report column is folded.
+pub const SHEET_TABS: [&str; 4] = ["Profile", "Trace", "Report", "Points"];
+/// What `sheet_tab` holds for each tab (the report's tabs keep 1 and 2).
+pub const TAB_PROFILE: usize = 0;
+pub const TAB_REPORT: usize = 1;
+pub const TAB_POINTS: usize = 2;
+pub const TAB_TRACE: usize = 3;
+/// The tabs of `SHEET_TABS`, by what `sheet_tab` holds for them.
+const TAB_IDS: [usize; 4] = [TAB_PROFILE, TAB_TRACE, TAB_REPORT, TAB_POINTS];
 
 /// The verdict's lamp glyph in the title row.
 const LAMP: f32 = 10.0;
@@ -96,7 +114,7 @@ impl PlotToggle {
 
     /// Whether it has an arrow that opens its settings.
     fn has_settings(self) -> bool {
-        matches!(self, PlotToggle::Curve | PlotToggle::Comb | PlotToggle::Deviation)
+        matches!(self, PlotToggle::Curve | PlotToggle::Comb | PlotToggle::Extrema | PlotToggle::Deviation)
     }
 
     fn text(self) -> &'static str {
@@ -105,7 +123,7 @@ impl PlotToggle {
             PlotToggle::Polygon => "Control polygon",
             PlotToggle::Knots => "Knots",
             PlotToggle::Comb => crate::dialogs::COMB_TOGGLE,
-            PlotToggle::Extrema => "Curvature points",
+            PlotToggle::Extrema => crate::dialogs::EXTREMA_TOGGLE,
             PlotToggle::Deviation => crate::dialogs::DEVIATION_TOGGLE,
         }
     }
@@ -165,13 +183,36 @@ impl App {
             body.height() - size::BAR_HEIGHT - 1.0
         } else {
             let (least, most) = log_range(body.height());
-            self.log_height.unwrap_or_else(|| default_log_height(body.height())).clamp(least, most)
+            self.log_height.unwrap_or_else(|| self.default_log(body.height())).clamp(least, most)
         };
         let log = log.min(body.height() - size::BAR_HEIGHT - 1.0).max(0.0);
         let sheet = Rect::from_min_size(body.min, egui::vec2(body.width(), body.height() - log - 1.0));
         let rule = Rect::from_min_size(egui::pos2(body.left(), sheet.bottom()), egui::vec2(body.width(), 1.0));
         let log = Rect::from_min_max(egui::pos2(body.left(), rule.bottom()), body.max);
         (sheet, rule, log)
+    }
+
+    /// The log's height by default: about 48 % of the body in whole rows,
+    /// and with the trace hidden (View > Trace), the rows the trace would
+    /// take as well.
+    fn default_log(&self, body: f32) -> f32 {
+        let log = default_log_height(body);
+        if !self.trace.wanted().is_empty() {
+            return log;
+        }
+        let sheet = body - log - 1.0;
+        let trace = crate::trace::height(&crate::trace::channels(sheet, &Channel::ALL, Channel::Deviation));
+        log + (trace / size::ROW_HEIGHT).floor() * size::ROW_HEIGHT
+    }
+
+    /// The trace's channels in a sheet `sheet` tall, and whether it is
+    /// wanted but does not fit (a tab of the title row then).
+    fn trace_channels(&self, sheet: f32) -> (Vec<(Channel, f32)>, bool) {
+        let wanted = self.trace.wanted();
+        let shown = self.airfoil.is_some() || self.main_plot.has_data();
+        let channels = if shown { crate::trace::channels(sheet, &wanted, self.trace.last) } else { vec![] };
+        let tab = shown && !wanted.is_empty() && channels.is_empty();
+        (channels, tab)
     }
 
     /// The report column's width in a sheet `sheet` wide, in a window
@@ -222,15 +263,37 @@ impl App {
         };
         let title = Rect::from_min_size(left.min, egui::vec2(left.width(), size::BAR_HEIGHT.min(left.height())));
         regions.title = title;
-        self.title_row(ui, title, column.is_none(), fits.is_some());
+        let (channels, trace_tab) = self.trace_channels(rect.height());
+        regions.trace_tab = trace_tab;
+        // A tab that is gone shows the profile.
+        let report_tab = matches!(self.sheet_tab, TAB_REPORT | TAB_POINTS);
+        if (report_tab && column.is_some()) || (self.sheet_tab == TAB_TRACE && !trace_tab) {
+            self.sheet_tab = TAB_PROFILE;
+        }
+        self.title_row(ui, title, column.is_none(), fits.is_some(), trace_tab);
         ui.painter().hline(title.x_range(), title.bottom() - 0.5, egui::Stroke::new(1.0, p.rule));
         let below = Rect::from_min_max(egui::pos2(left.left(), title.bottom()), left.max);
         if below.height() < 1.0 {
             return;
         }
         // Folded, the title row's tabs choose what the sheet shows.
-        if column.is_none() && self.sheet_tab != 0 {
+        if column.is_none() && matches!(self.sheet_tab, TAB_REPORT | TAB_POINTS) {
+            self.main_plot.probe = None;
             self.report_tab_content(ui, below);
+            return;
+        }
+        if self.sheet_tab == TAB_TRACE {
+            // The trace's tab: its channels at their tallest that fit.
+            let wanted = self.trace.wanted();
+            let tallest = size::TRACE_CHANNELS[0].1;
+            let h = ((below.height() - size::TRACE_AXIS) / wanted.len().max(1) as f32).min(tallest).floor();
+            let channels: Vec<(Channel, f32)> = wanted.into_iter().map(|c| (c, h)).collect();
+            let trace = Rect::from_min_size(below.min, egui::vec2(below.width(), crate::trace::height(&channels).min(below.height())));
+            ui.painter().rect_filled(below, 0.0, p.sheet);
+            regions.trace = Some(trace);
+            let tolerance = self.profile_tolerance();
+            let facts = self.profile_facts(tolerance);
+            self.show_trace(ui, trace, &channels, facts);
             return;
         }
         // Nothing loaded: the invitation in place of the profile and its
@@ -241,14 +304,15 @@ impl App {
             return;
         }
         let strip = size::BAR_HEIGHT.min(below.height());
-        let profile = Rect::from_min_max(below.min, egui::pos2(below.right(), below.bottom() - strip));
-        let legend = Rect::from_min_max(egui::pos2(below.left(), profile.bottom()), below.max);
+        let trace_height = crate::trace::height(&channels);
+        let profile = Rect::from_min_max(below.min, egui::pos2(below.right(), below.bottom() - strip - trace_height));
+        let legend = Rect::from_min_max(egui::pos2(below.left(), profile.bottom()), egui::pos2(below.right(), profile.bottom() + strip));
         regions.profile = profile;
         regions.legend = legend;
+        let tolerance = self.profile_tolerance();
+        let facts = self.profile_facts(tolerance);
         if profile.height() > 1.0 {
-            let tolerance = self.profile_tolerance();
             self.main_plot.set_tolerance(tolerance);
-            let facts = self.profile_facts(tolerance);
             ui.painter().rect_filled(profile, 0.0, p.sheet);
             let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(profile).layout(Layout::top_down(Align::Min)));
             inside.set_clip_rect(profile.intersect(ui.clip_rect()));
@@ -258,12 +322,74 @@ impl App {
         }
         ui.painter().hline(legend.x_range(), legend.top() + 0.5, egui::Stroke::new(1.0, p.rule));
         self.legend_strip(ui, legend);
+        if trace_height > 0.0 {
+            let trace = Rect::from_min_max(egui::pos2(below.left(), legend.bottom()), below.max);
+            regions.trace = Some(trace);
+            self.show_trace(ui, trace, &channels, facts);
+        } else {
+            self.main_plot.probe = None;
+            self.trace.drawn = Default::default();
+        }
+    }
+
+    /// The trace in `rect` with `channels`, of the shown run.
+    fn show_trace(&mut self, ui: &mut Ui, rect: Rect, channels: &[(Channel, f32)], profile: ProfileFacts) {
+        let p = self.palette.clone();
+        let facts = self.trace_facts(profile);
+        let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(Layout::top_down(Align::Min)));
+        inside.set_clip_rect(rect.intersect(ui.clip_rect()));
+        self.trace.show(&mut inside, &p, rect, channels, &mut self.main_plot, &facts, self.zoom_ms);
+        ui.painter().hline(rect.x_range(), rect.top() + 0.5, egui::Stroke::new(1.0, p.rule));
+    }
+
+    /// What the trace shows of the shown run beside its curve: its state,
+    /// the corridor of its goal, the data's rounding and the junctions'
+    /// chips (the profile's).
+    fn trace_facts(&mut self, profile: ProfileFacts) -> TraceFacts {
+        let state = if self.fit_failed().is_some() {
+            State::Failed
+        } else if self.fitting() {
+            State::Fitting
+        } else if !self.main_plot.has_curve() {
+            State::NotFitted
+        } else if self.fit.as_ref().is_some_and(|f| f.cancelled) {
+            State::Cancelled
+        } else {
+            State::Fitted
+        };
+        let corridor_of = |t: Option<f64>, metric: ToleranceMetric, rms: Option<f64>| match t.filter(|t| t.is_finite() && *t > 0.0) {
+            Some(t) if metric == ToleranceMetric::RmsDeviation => Corridor::Rms { tolerance: t, rms },
+            Some(t) => Corridor::Max(t),
+            None => Corridor::None,
+        };
+        let mut facts = TraceFacts { state, junctions: profile.junctions, ..Default::default() };
+        let precision = self.airfoil.as_ref().map(|a| a.precision).filter(|p| *p > 0);
+        facts.rounding = precision.map(spline_fitter::analysis::rounding_of_decimals);
+        match state {
+            State::Fitting => {
+                if let Some(running) = &self.running {
+                    let options = running.configs().1;
+                    facts.corridor = corridor_of(options.tolerance, options.tolerance_metric, None);
+                }
+            }
+            State::Fitted | State::Cancelled if self.ensure_report_panel() => {
+                let run = self.reported_run().map(|(_, r)| r);
+                if let Some(report) = self.fit.as_ref().and_then(|f| f.report.clone()) {
+                    if let Some((t, metric)) = self.tolerance_of(&report, run.as_ref()) {
+                        facts.corridor = corridor_of(Some(t), metric, Some(report.rms_deviation));
+                    }
+                    facts.rounding = report.precision_floor.or(facts.rounding);
+                }
+            }
+            _ => {}
+        }
+        facts
     }
 
     /// The title row: the airfoil and the run at the left, then (folded)
     /// the short verdict and the tabs; at the right the Export icon, and
     /// the icon that shows a hidden report column where it fits.
-    fn title_row(&mut self, ui: &mut Ui, rect: Rect, folded: bool, column_fits: bool) {
+    fn title_row(&mut self, ui: &mut Ui, rect: Rect, folded: bool, column_fits: bool, trace_tab: bool) {
         let p = self.palette.clone();
         ui.painter().rect_filled(rect, 0.0, p.frame);
         let mut row = ui.new_child(
@@ -281,7 +407,7 @@ impl App {
             {
                 self.set_report_column(true);
             }
-            if folded && self.sheet_tab != 0 {
+            if folded && matches!(self.sheet_tab, TAB_REPORT | TAB_POINTS) {
                 self.copy_icon(ui);
             }
             self.export_menu(ui);
@@ -313,7 +439,13 @@ impl App {
         } else {
             None
         };
-        let tabs = if folded { widgets::caption_tabs_width(&left, &SHEET_TABS) + gap } else { 0.0 };
+        // The tabs: Trace where the trace does not fit, Report and Points
+        // while the column is folded, after Profile.
+        let ids: Vec<usize> =
+            TAB_IDS.into_iter().filter(|t| match *t { TAB_TRACE => trace_tab, TAB_REPORT | TAB_POINTS => folded, _ => true }).collect();
+        let ids = if ids.len() > 1 { ids } else { vec![] };
+        let names: Vec<&str> = ids.iter().map(|id| SHEET_TABS[TAB_IDS.iter().position(|t| t == id).unwrap()]).collect();
+        let tabs = if ids.is_empty() { 0.0 } else { widgets::caption_tabs_width(&left, &names) + gap };
         let texts = (room - tabs).max(0.0);
         let width = |text: &str, font: &egui::FontId| if text.is_empty() { 0.0 } else { crate::fonts::layout_width(&left, text, font) + gap };
         let name_width = crate::fonts::layout_width(&left, &name, &title_font);
@@ -337,9 +469,6 @@ impl App {
         if show_run && !run.is_empty() {
             left.add(egui::Label::new(RichText::new(run).color(p.pencil)).truncate());
         }
-        if !folded {
-            return;
-        }
         if let Some(v) = verdict {
             let shown = left.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = size::CONTROL_GAP;
@@ -352,9 +481,12 @@ impl App {
             });
             shown.response.on_hover_text(&v.full);
         }
-        let mut tab = self.sheet_tab;
-        if widgets::caption_tabs(&mut left, &p, &mut tab, &SHEET_TABS) {
-            self.set_sheet_tab(tab);
+        if ids.is_empty() {
+            return;
+        }
+        let mut tab = ids.iter().position(|t| *t == self.sheet_tab).unwrap_or(0);
+        if widgets::caption_tabs(&mut left, &p, &mut tab, &names) {
+            self.set_sheet_tab(ids[tab]);
         }
     }
 
@@ -364,7 +496,7 @@ impl App {
         if self.fitting() {
             return "fitting".into();
         }
-        if self.airfoil.is_none() {
+        if self.airfoil.is_none() || self.fit_failed().is_some() {
             return String::new();
         }
         match self.projects.shown() {
@@ -377,11 +509,11 @@ impl App {
         }
     }
 
-    /// Chooses the folded sheet's tab: the profile, or the report's Report
-    /// or Points tab.
+    /// Chooses the sheet's tab: the profile, the report's Report or Points
+    /// tab (`TAB_REPORT`, `TAB_POINTS`) or the trace (`TAB_TRACE`).
     pub fn set_sheet_tab(&mut self, tab: usize) {
-        self.sheet_tab = tab.min(SHEET_TABS.len() - 1);
-        if self.sheet_tab > 0 {
+        self.sheet_tab = tab.min(TAB_TRACE);
+        if matches!(self.sheet_tab, TAB_REPORT | TAB_POINTS) {
             self.set_report_tab(self.sheet_tab - 1);
         }
     }
@@ -467,13 +599,7 @@ impl App {
                 }
             }
             PlotToggle::Comb => crate::dialogs::comb_toggle(self, ui, names),
-            PlotToggle::Extrema => {
-                let tip = "Mark the curvature extrema the fit report counts (dots)\nand the inflections, where the curvature changes sign (rings).";
-                if plain(ui, Swatch::Points, plot.show_extrema, tip) {
-                    plot.show_extrema = !plot.show_extrema;
-                    plot.refresh_extrema();
-                }
-            }
+            PlotToggle::Extrema => crate::dialogs::extrema_toggle(self, ui, names),
             PlotToggle::Deviation => crate::dialogs::deviation_toggle(self, ui, names),
         }
     }
@@ -487,6 +613,9 @@ impl App {
     /// data as soon as the goal is a largest deviation.
     pub(crate) fn profile_tolerance(&mut self) -> Option<f64> {
         let positive = |t: &f64| t.is_finite() && *t > 0.0;
+        if self.fit_failed().is_some() {
+            return None;
+        }
         if !self.fitting() && self.ensure_report_panel() {
             let run = self.reported_run().map(|(_, r)| r);
             let report = self.fit.as_ref().and_then(|f| f.report.as_ref())?;
@@ -522,7 +651,7 @@ impl App {
                 }
             }
         }
-        if self.fitting() || !self.ensure_report_panel() {
+        if self.fitting() || self.fit_failed().is_some() || !self.ensure_report_panel() {
             return facts;
         }
         let run = self.reported_run().map(|(_, r)| r);

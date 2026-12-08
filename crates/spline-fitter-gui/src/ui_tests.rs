@@ -2017,7 +2017,8 @@ fn plots_autoscale() {
     let mut h = harness();
     h.state_mut().new_naca_airfoil("2412", 41, true);
     h.run_steps(3);
-    let centre = egui::pos2(880.0, 380.0);
+    // In the profile, over the trace under it.
+    let centre = h.state().regions.profile.center();
     let zoom = |h: &mut Harness<'static, App>| {
         h.input_mut().events.push(egui::Event::PointerMoved(centre));
         h.run_steps(1);
@@ -3721,7 +3722,8 @@ fn the_plot_keeps_its_view_when_the_airfoil_changes() {
     click_at(&mut h, button.x, button.y);
     h.run_steps(2);
     assert!(h.state().main_plot.view.follow);
-    h.input_mut().events.push(egui::Event::PointerMoved(egui::pos2(880.0, 380.0)));
+    let centre = h.state().regions.profile.center();
+    h.input_mut().events.push(egui::Event::PointerMoved(centre));
     h.run_steps(1);
     h.input_mut().events.push(egui::Event::MouseWheel {
         unit: egui::MouseWheelUnit::Line,
@@ -5461,4 +5463,475 @@ fn the_profile_has_keys() {
     assert!(h.state().main_plot.view.follow);
     let back = h.state().main_plot.view.shown.unwrap();
     assert!((back.width() - before.width()).abs() < 1e-9 * before.width().abs().max(1.0), "{before:?} -> {back:?}");
+}
+
+/// A NACA 2412 of `per_side` points a side in a window of `w` x `ht` (dark
+/// or not), fitted with a largest-deviation tolerance of 2e-05, which its
+/// search meets.
+fn traced(w: f32, ht: f32, dark: bool, per_side: usize) -> Harness<'static, App> {
+    let mut h = harness_of(w, ht);
+    let mode = if dark { crate::theme::ThemeMode::Dark } else { crate::theme::ThemeMode::Light };
+    h.state_mut().set_theme(Some(mode), Some(0));
+    h.state_mut().new_naca_airfoil("2412", per_side, true);
+    h.run_steps(2);
+    {
+        let app = h.state_mut();
+        app.settings.tolerance_goal = true;
+        app.settings.auto_tolerance = false;
+        app.settings.tolerance = 2e-5;
+    }
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    h.run_steps(3);
+    h
+}
+
+/// Runs frames, a little apart, until a running fit's step is on the
+/// profile and the trace has drawn it; whether one came before the fit
+/// ended.
+fn until_a_live_step(h: &mut Harness<'static, App>) -> bool {
+    for _ in 0..2000 {
+        h.step();
+        let app = h.state();
+        if !app.fitting() {
+            return false;
+        }
+        if app.main_plot.has_curve() && app.trace.drawn.stems + app.trace.drawn.bands > 0 {
+            h.run_steps(1);
+            return h.state().fitting();
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    false
+}
+
+/// The trace (section 6) stands under the legend strip, exactly as wide as
+/// the profile, its plot areas on the profile's gutters (44 and 8): two
+/// channels of 64 at 1500 x 950 with a profile of 253, of 52 at 1366 x 768
+/// with 183, of 48 in a maximized 1366 x 768 window (a sheet of 342). At
+/// 911 x 512 one channel and its axis row do not fit under the profile,
+/// so it is a tab of the title row.
+#[test]
+fn the_trace_sits_under_the_profile() {
+    for (w, ht, channel, profile) in [(1500.0, 950.0, 64.0, 253.0), (1366.0, 768.0, 52.0, 183.0), (1366.0, 689.0, 48.0, 156.0)] {
+        let mut h = harness_of(w, ht);
+        h.state_mut().new_naca_airfoil("2412", 61, true);
+        h.run_steps(3);
+        let r = h.state().regions;
+        let trace = r.trace.unwrap_or_else(|| panic!("the trace fits at {w} x {ht}"));
+        assert!(!r.trace_tab);
+        assert_eq!(trace.top(), r.legend.bottom(), "under the legend strip at {w} x {ht}");
+        assert_eq!((trace.left(), trace.right(), trace.bottom()), (r.profile.left(), r.profile.right(), r.sheet.bottom()));
+        assert_eq!((trace.height(), r.profile.height()), (2.0 * channel + 30.0, profile), "at {w} x {ht}");
+        let d = &h.state().trace.drawn;
+        assert_eq!(d.channels.iter().map(|c| c.0).collect::<Vec<_>>(), crate::trace::Channel::ALL);
+        for (_, title, area) in &d.channels {
+            assert_eq!((area.left(), area.right()), (trace.left() + 44.0, trace.right() - 8.0));
+            assert_eq!((title.height(), title.height() + area.height()), (16.0, channel));
+        }
+        assert_eq!(d.axis.unwrap().height(), 30.0);
+    }
+    let mut h = harness_of(911.0, 512.0);
+    h.state_mut().new_naca_airfoil("2412", 61, true);
+    h.run_steps(3);
+    let r = h.state().regions;
+    assert!(r.trace.is_none() && r.trace_tab, "a tab at 911 x 512");
+}
+
+/// A fitted run: a stem a data point (a band a pixel column where they
+/// crowd), inside the corridor of its tolerance, the data's rounding band,
+/// the worst stem's tag; the curvature line in the sections' colours with
+/// the junction's chip and its curvature points; the station axis's
+/// labels kept 14 apart, the nose labelled 0, and the three side names.
+#[test]
+fn the_trace_draws_a_fit() {
+    let mut h = traced(1500.0, 950.0, false, 61);
+    {
+        let plot = &mut h.state_mut().main_plot;
+        plot.show_extrema = true;
+        plot.refresh_extrema();
+    }
+    h.run_steps(3);
+    shot(&mut h, "t_fitted");
+    let points = h.state().airfoil.as_ref().unwrap().coordinates.len();
+    let d = h.state().trace.drawn.clone();
+    assert_eq!(d.titles, ["Deviation", "Curvature (κ)"]);
+    assert!(d.messages.is_empty(), "{:?}", d.messages);
+    assert!(d.stems > 0 && d.stems <= points, "{} stems of {points}", d.stems);
+    assert_eq!(d.beyond, 0, "the search met its tolerance");
+    assert_eq!(d.corridor.len(), 2);
+    let (_, _, area) = d.channels[0];
+    assert!(d.corridor.iter().all(|y| area.y_range().contains(*y)));
+    assert_eq!(d.legend.iter().find(|l| l.starts_with("Tolerance")).map(String::as_str), Some("Tolerance 2e-05"), "{:?}", d.legend);
+    assert!(d.worst.as_ref().is_some_and(|w| w.contains(" at x ")), "{:?}", d.worst);
+    assert!(d.curvature_points > 200 && !d.dashed);
+    assert!(d.extrema > 0, "the curvature points, with their layer on");
+    assert_eq!(d.data_dots, 0, "the data's own curvature is an option after a fit");
+    assert_eq!(d.junctions.iter().map(|j| j.1.as_str()).collect::<Vec<_>>(), ["G3"]);
+    let labels: Vec<&str> = d.labels.iter().map(|l| l.1.as_str()).collect();
+    for want in ["1", "0", "0.4"] {
+        assert!(labels.contains(&want), "{want} in {labels:?}");
+    }
+    assert!(d.labels.windows(2).all(|w| w[1].0 - w[0].0 >= 14.0), "{:?}", d.labels);
+    assert_eq!(d.names.iter().map(|n| n.1.as_str()).collect::<Vec<_>>(), crate::trace::SIDE_NAMES);
+    assert!(d.names.iter().all(|n| !n.2), "whole outline: every name in pencil");
+    assert!(d.whole.is_none());
+    // The nose is stretched: about a third of the width between the 0.05
+    // ticks, against some 3 % of the arc.
+    let nose = d.names[1].0;
+    let share = nose.center().x - area.left();
+    assert!(share > 0.3 * area.width() && share < 0.7 * area.width());
+    // The data's own curvature, from the Curvature points popover.
+    h.state_mut().trace.data_curvature = true;
+    h.run_steps(2);
+    assert!(h.state().trace.drawn.data_dots > points / 2);
+    shot(&mut h, "t_fitted_data_curvature");
+}
+
+/// Hover: an ink hairline through both channels at the nearest data
+/// point, its readout, and the profile rings the same point. A click pins
+/// it, Esc lets go. The side names zoom to their stretch (the one in view
+/// in ink, "Whole outline" at the right end), so do the keys 0 to 3 once
+/// F6 gave the trace the keys, the wheel zooms, a drag pans, a
+/// double-click returns, and the context menu shows the place on the
+/// profile.
+#[test]
+fn the_trace_follows_the_pointer() {
+    let mut h = traced(1500.0, 950.0, false, 61);
+    h.state_mut().set_motion(0, 0);
+    h.run_steps(2);
+    let d = h.state().trace.drawn.clone();
+    let (_, _, area) = d.channels[0];
+    let at = egui::pos2(area.left() + 0.2 * area.width(), area.center().y);
+    h.input_mut().events.push(egui::Event::PointerMoved(at));
+    h.run_steps(2);
+    let d = h.state().trace.drawn.clone();
+    let readout = d.readout.clone().expect("a readout");
+    assert!(d.hairline.is_some_and(|x| (x - at.x).abs() < 20.0), "{:?}", d.hairline);
+    assert!(readout.starts_with("x ") && readout.contains(", upper side: deviation ") && readout.contains("; κ "), "{readout}");
+    assert!(h.state().main_plot.drawn.probe.is_some(), "the profile rings the point");
+    shot(&mut h, "t_hover");
+    // A click pins the hairline; it stays when the pointer leaves.
+    click_at(&mut h, at.x, at.y);
+    assert!(h.state().trace.pinned.is_some());
+    h.input_mut().events.push(egui::Event::PointerMoved(egui::pos2(area.center().x, 900.0)));
+    h.run_steps(2);
+    assert!(h.state().trace.drawn.hairline.is_some(), "pinned");
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    assert!(h.state().trace.pinned.is_none() && h.state().trace.drawn.hairline.is_none(), "Esc lets go");
+    // The side names are the presets.
+    let nose = d.names[1].0;
+    click_at(&mut h, nose.center().x, nose.center().y);
+    h.run_steps(2);
+    let d = h.state().trace.drawn.clone();
+    assert!(d.view.0 > 0.2 && d.view.1 < 0.8, "{:?}", d.view);
+    assert_eq!(d.names.iter().filter(|n| n.2).map(|n| n.1.as_str()).collect::<Vec<_>>(), ["Nose"], "{:?}", d.names);
+    let whole = d.whole.expect("Whole outline while zoomed");
+    assert!(d.labels.iter().any(|l| l.1 == "0.05"), "{:?}", d.labels);
+    shot(&mut h, "t_nose");
+    click_at(&mut h, whole.center().x, whole.center().y);
+    h.run_steps(2);
+    assert_eq!(h.state().trace.drawn.view, (0.0, 1.0));
+    // F6 twice: the profile, then the trace; 1 the upper side, 0 back.
+    click_at(&mut h, area.center().x, 900.0);
+    key(&mut h, egui::Key::F6, egui::Modifiers::NONE);
+    key(&mut h, egui::Key::F6, egui::Modifiers::NONE);
+    let id = h.state().trace.drawn.id.unwrap();
+    assert!(h.ctx.memory(|m| m.has_focus(id)), "F6 again gives the trace the keys");
+    key(&mut h, egui::Key::Num1, egui::Modifiers::NONE);
+    h.run_steps(1);
+    let upper = h.state().trace.drawn.view;
+    assert!(upper.0 == 0.0 && upper.1 < 0.5, "{upper:?}");
+    key(&mut h, egui::Key::Num0, egui::Modifiers::NONE);
+    h.run_steps(1);
+    assert_eq!(h.state().trace.drawn.view, (0.0, 1.0));
+    // Home and Right pin the first data point and the next.
+    key(&mut h, egui::Key::Home, egui::Modifiers::NONE);
+    key(&mut h, egui::Key::ArrowRight, egui::Modifiers::NONE);
+    assert!(h.state().trace.pinned.is_some());
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    // The wheel zooms about the pointer; a drag pans; a double-click
+    // returns to the whole outline.
+    h.input_mut().events.push(egui::Event::PointerMoved(area.center()));
+    h.run_steps(1);
+    h.input_mut().events.push(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Line,
+        delta: egui::vec2(0.0, 3.0),
+        modifiers: Default::default(),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
+    });
+    h.run_steps(2);
+    let zoomed = h.state().trace.drawn.view;
+    assert!(zoomed.1 - zoomed.0 < 0.5, "{zoomed:?}");
+    drag(&mut h, area.center(), area.center() + egui::vec2(100.0, 0.0));
+    let panned = h.state().trace.drawn.view;
+    assert!(panned.0 < zoomed.0, "{zoomed:?} -> {panned:?}");
+    double_click_at(&mut h, area.center().x, area.center().y);
+    h.run_steps(2);
+    assert_eq!(h.state().trace.drawn.view, (0.0, 1.0));
+    // The context menu: the profile zooms to a tenth of the chord there.
+    let before = h.state().main_plot.view.shown.unwrap();
+    for pressed in [true, false] {
+        h.input_mut().events.push(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Secondary, pressed, modifiers: Default::default() });
+        h.run_steps(1);
+    }
+    h.run_steps(1);
+    let item = rects_of(&h, crate::trace::SHOW_ON_PROFILE).into_iter().next().expect("the context menu");
+    shot(&mut h, "t_context_menu");
+    click_at(&mut h, item.center().x, item.center().y);
+    h.run_steps(3);
+    let shown = h.state().main_plot.view.shown.unwrap();
+    assert!(!h.state().main_plot.view.follow && shown.width() < 0.15 * before.width(), "{before:?} -> {shown:?}");
+}
+
+/// The trace's states: before a fit the deviation channel holds its one
+/// line and the curvature channel the data's own curvature; a cancelled
+/// run's curvature is long-dashed under "Deviation of the last step"; a
+/// failed fit leaves one line in each channel (and the verdict "Failed").
+#[test]
+fn the_trace_states() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 81, true);
+    h.run_steps(3);
+    let d = h.state().trace.drawn.clone();
+    assert_eq!(d.messages, [crate::trace::NOT_FITTED]);
+    assert!(d.data_dots > 100 && d.curvature_points == 0 && d.junctions.is_empty());
+    assert_eq!(d.names.len(), 3, "the data's own side names");
+    shot(&mut h, "t_not_fitted");
+    // Cancelled after a step.
+    h.state_mut().on_fit();
+    assert!(until_a_live_step(&mut h), "a step shows before the fit ends");
+    h.state_mut().on_cancel();
+    finish(&mut h);
+    h.run_steps(3);
+    if h.state().fit.as_ref().is_some_and(|f| f.cancelled) {
+        let d = h.state().trace.drawn.clone();
+        assert_eq!(d.titles[0], "Deviation of the last step");
+        assert!(d.dashed && d.stems + d.bands > 0);
+        shot(&mut h, "t_cancelled");
+    }
+    // Failed.
+    h.state_mut().fail("Fitting error: section 1 has 4 points, too few for its end conditions");
+    h.state_mut().show_failure("section 1 has 4 points, too few for its end conditions".into());
+    h.run_steps(3);
+    let d = h.state().trace.drawn.clone();
+    assert_eq!(d.messages, [crate::trace::FAILED, crate::trace::FAILED]);
+    assert!(d.stems == 0 && d.curvature_points == 0);
+    assert_eq!(h.state().verdict().map(|v| v.short), Some("Failed".to_string()));
+    assert!(h.query_by_label_contains("The fit failed: section 1 has 4 points").is_some());
+    shot(&mut h, "t_failed");
+    // Another fit ends the failure.
+    h.state_mut().on_fit();
+    finish(&mut h);
+    h.run_steps(3);
+    assert!(h.state().fit_failed().is_none() && h.state().trace.drawn.messages.is_empty());
+}
+
+/// While a fit runs the trace is live: each step's stems, the curvature
+/// line long-dashed, no worst tag until the end. A fixed count has no
+/// corridor; a tolerance search keeps its corridor where it is while the
+/// refits replace the stems; a sweep draws each fit's steps.
+#[test]
+fn the_trace_is_live_while_fitting() {
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 81, true);
+    h.run_steps(3);
+    // A fixed count.
+    h.state_mut().on_fit();
+    assert!(until_a_live_step(&mut h), "a step of the fixed count");
+    let d = h.state().trace.drawn.clone();
+    assert!(d.dashed && d.corridor.is_empty() && d.worst.is_none(), "{d:?}");
+    shot(&mut h, "t_live_fixed");
+    finish(&mut h);
+    h.run_steps(2);
+    assert!(h.state().trace.drawn.worst.is_some() && !h.state().trace.drawn.dashed);
+    // A tolerance search: the corridor stays.
+    {
+        let app = h.state_mut();
+        app.settings.tolerance_goal = true;
+        app.settings.auto_tolerance = false;
+        app.settings.tolerance = 1e-6;
+    }
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    assert!(until_a_live_step(&mut h), "a step of the search");
+    let first = h.state().trace.drawn.clone();
+    assert_eq!(first.corridor.len(), 2);
+    assert!(first.legend.iter().any(|l| l == "Tolerance 1e-06"), "{:?}", first.legend);
+    let generation = h.state().main_plot.generation();
+    for _ in 0..400 {
+        h.step();
+        if !h.state().fitting() || h.state().main_plot.generation() > generation + 2 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    if h.state().fitting() {
+        assert_eq!(h.state().trace.drawn.corridor, first.corridor, "the corridor stays where it is");
+    }
+    shot(&mut h, "t_live_search");
+    finish(&mut h);
+    // A sweep of the control points.
+    {
+        let app = h.state_mut();
+        app.settings.tolerance_goal = false;
+        app.settings.control_points.value.set(20);
+        app.settings.control_points.toggle(true);
+        app.settings.control_points.end.set(22);
+    }
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    assert!(until_a_live_step(&mut h), "a step of the sweep");
+    assert!(h.state().trace.drawn.dashed);
+    shot(&mut h, "t_live_sweep");
+    finish(&mut h);
+}
+
+/// Where the trace does not fit under the profile it is the title row's
+/// Trace tab, after Profile, so it is one click away; there it takes the
+/// sheet. Hiding the log gives the sheet room for it under the profile
+/// again, and the tab goes.
+#[test]
+fn a_trace_that_does_not_fit_is_a_tab() {
+    let mut h = traced(911.0, 512.0, false, 61);
+    let r = h.state().regions;
+    assert!(r.trace.is_none() && r.trace_tab);
+    let tabs: Vec<f32> = crate::sheet::SHEET_TABS
+        .iter()
+        .map(|t| rects_of(&h, t).into_iter().find(|q| r.title.contains_rect(*q)).unwrap_or_else(|| panic!("{t} in the title row")).left())
+        .collect();
+    assert!(tabs.windows(2).all(|w| w[0] < w[1]), "Profile, Trace, Report, Points: {tabs:?}");
+    let trace = rects_of(&h, "Trace").into_iter().find(|q| r.title.contains_rect(*q)).unwrap();
+    click_at(&mut h, trace.center().x, trace.center().y);
+    h.run_steps(2);
+    assert_eq!(h.state().sheet_tab, crate::sheet::TAB_TRACE);
+    let r = h.state().regions;
+    let shown = r.trace.expect("the Trace tab shows the trace");
+    assert_eq!(shown.top(), r.title.bottom());
+    let d = h.state().trace.drawn.clone();
+    assert_eq!(d.channels.len(), 2);
+    assert!(d.stems + d.bands > 0 && d.worst.is_some());
+    shot(&mut h, "t_tab_911");
+    // The log hidden: a sheet of 458, the trace under the profile.
+    h.state_mut().set_explorer_visible(false);
+    h.run_steps(3);
+    let r = h.state().regions;
+    assert!(!r.trace_tab && r.trace.is_some_and(|t| t.top() == r.legend.bottom()));
+    assert_eq!(h.state().sheet_tab, crate::sheet::TAB_PROFILE);
+    assert_eq!(r.profile.height(), r.sheet.height() - 60.0 - 158.0, "two channels of 64");
+    shot(&mut h, "t_911_no_log");
+}
+
+/// View > Trace chooses the channels. One alone takes the trace; with
+/// neither, the trace is gone and the log takes its rows (23 at 1500 x
+/// 950). A sheet too short for both keeps the one chosen last.
+#[test]
+fn view_trace_chooses_the_channels() {
+    use crate::trace::Channel;
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 61, true);
+    h.run_steps(3);
+    let log = h.state().regions.log.unwrap().height();
+    // Alt+V, A opens Trace, D turns Deviation off.
+    key(&mut h, egui::Key::V, egui::Modifiers::ALT);
+    key(&mut h, egui::Key::A, egui::Modifiers::NONE);
+    h.run_steps(3);
+    shot(&mut h, "t_view_trace_menu");
+    key(&mut h, egui::Key::D, egui::Modifiers::NONE);
+    h.run_steps(3);
+    assert!(!h.state().trace.deviation && h.state().trace.curvature);
+    assert_eq!(h.state().trace.drawn.channels.iter().map(|c| c.0).collect::<Vec<_>>(), [Channel::Curvature]);
+    assert_eq!(h.state().regions.trace.unwrap().height(), 64.0 + 30.0);
+    h.state_mut().trace.set(Channel::Curvature, false);
+    h.run_steps(3);
+    let r = h.state().regions;
+    assert!(r.trace.is_none() && !r.trace_tab);
+    let rows = (r.log.unwrap().height() - crate::theme::size::LOG_FIXED) / crate::theme::size::ROW_HEIGHT;
+    assert_eq!((log, rows), (424.0, 23.0));
+    // Both again, the curvature chosen last, in a sheet of 300: it alone.
+    h.state_mut().trace.set(Channel::Deviation, true);
+    h.state_mut().trace.set(Channel::Curvature, true);
+    let body = h.state().regions.body;
+    h.state_mut().log_height = Some(body.height() - 300.0 - 1.0);
+    h.run_steps(3);
+    assert_eq!(h.state().regions.sheet.height(), 300.0);
+    assert_eq!(h.state().trace.drawn.channels.iter().map(|c| c.0).collect::<Vec<_>>(), [Channel::Curvature]);
+    shot(&mut h, "t_one_channel");
+}
+
+/// The trace at the design's sizes, light and dark: before a fit, while a
+/// fixed count and a search run, fitted, cancelled and failed; at 911 x
+/// 512 in its tab.
+#[test]
+fn the_trace_at_the_design_sizes() {
+    for (w, ht, dark) in [(1500.0, 950.0, false), (1500.0, 950.0, true), (1366.0, 768.0, false), (911.0, 512.0, false)] {
+        let name = format!("{}_{w}", if dark { "dark" } else { "light" });
+        let mut h = harness_of(w, ht);
+        let mode = if dark { crate::theme::ThemeMode::Dark } else { crate::theme::ThemeMode::Light };
+        h.state_mut().set_theme(Some(mode), Some(0));
+        h.state_mut().new_naca_airfoil("2412", 81, true);
+        h.run_steps(3);
+        let tab = |h: &mut Harness<'static, App>| {
+            if h.state().regions.trace_tab {
+                h.state_mut().set_sheet_tab(crate::sheet::TAB_TRACE);
+                h.run_steps(2);
+            }
+        };
+        tab(&mut h);
+        shot(&mut h, &format!("d_{name}_1_not_fitted"));
+        h.state_mut().on_fit();
+        if until_a_live_step(&mut h) {
+            tab(&mut h);
+            shot(&mut h, &format!("d_{name}_2_fixed_running"));
+        }
+        finish(&mut h);
+        {
+            let app = h.state_mut();
+            app.settings.tolerance_goal = true;
+            app.settings.auto_tolerance = false;
+            app.settings.tolerance = 2e-6;
+        }
+        h.run_steps(2);
+        h.state_mut().on_fit();
+        if until_a_live_step(&mut h) {
+            tab(&mut h);
+            shot(&mut h, &format!("d_{name}_3_search_running"));
+        }
+        finish(&mut h);
+        h.run_steps(3);
+        tab(&mut h);
+        shot(&mut h, &format!("d_{name}_4_fitted"));
+        {
+            let app = h.state_mut();
+            app.settings.tolerance_goal = false;
+            app.settings.control_points.value.set(20);
+            app.settings.control_points.toggle(true);
+            app.settings.control_points.end.set(21);
+        }
+        h.run_steps(2);
+        h.state_mut().on_fit();
+        if until_a_live_step(&mut h) {
+            tab(&mut h);
+            shot(&mut h, &format!("d_{name}_5_sweep_running"));
+        }
+        finish(&mut h);
+        h.state_mut().settings.control_points.toggle(false);
+        h.run_steps(2);
+        h.state_mut().on_fit();
+        if until_a_live_step(&mut h) {
+            h.state_mut().on_cancel();
+        }
+        finish(&mut h);
+        h.run_steps(3);
+        tab(&mut h);
+        shot(&mut h, &format!("d_{name}_6_cancelled"));
+        h.state_mut().fail("Fitting error: section 1 has 4 points, too few for its end conditions");
+        h.state_mut().show_failure("section 1 has 4 points, too few for its end conditions".into());
+        h.run_steps(3);
+        tab(&mut h);
+        shot(&mut h, &format!("d_{name}_7_failed"));
+    }
 }
