@@ -3009,14 +3009,46 @@ fn the_junctions_say_the_continuity_fitted() {
     naca2412_fitted_g2(&mut h);
     h.state_mut().settings.continuity = 3;
     h.run_steps(3);
-    let chips: Vec<String> = h.state().main_plot.drawn.chips.iter().map(|c| c.1.clone()).collect();
-    assert_eq!(chips, ["G2"]);
-    assert_eq!(h.state().trace.drawn.junctions.iter().map(|j| j.1.clone()).collect::<Vec<_>>(), chips);
+    let chips: Vec<(String, bool)> = h.state().main_plot.drawn.chips.iter().map(|c| (c.1.clone(), c.3)).collect();
+    assert_eq!(chips, [("G2".to_string(), false)]);
+    assert_eq!(h.state().trace.drawn.junctions.iter().map(|j| (j.1.clone(), j.2)).collect::<Vec<_>>(), chips);
     let column = h.state().regions.report.unwrap();
     assert!(h.query_all_by_label("Junction at the nose, fitted G2").any(|n| column.contains(n.rect().center())));
     // The Curve group's Continuity row, down the column (it scrolls).
     let rows: Vec<egui::Rect> = h.query_all_by_label("G2").map(|n| n.rect()).filter(|r| column.x_range().contains(r.center().x)).collect();
     assert!(!rows.is_empty(), "the Curve group's Continuity");
+}
+
+/// A junction fitted G2 whose curvature jumps past what the solver
+/// settles: its chips on the profile and the trace get an alert border
+/// and say what was found, and its report block heads with the
+/// hollow-triangle lamp.
+#[test]
+fn a_jump_against_the_continuity_fitted_is_cautioned() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = harness();
+    naca2412_fitted_g2(&mut h);
+    assert!(h.state().main_plot.drawn.chips.iter().all(|c| !c.3) && h.query_by_label_contains("but the curvature jumps").is_none());
+    // The third control point from the junction moved off the curve: the
+    // ends keep their place and tangent, the curvature jumps.
+    {
+        let fit = h.state_mut().fit.as_mut().unwrap();
+        let section = &mut fit.section_control_points[0];
+        let n = section.len();
+        section[n - 3].y += 2e-3;
+    }
+    h.run_steps(3);
+    let jump = h.state().fit.as_ref().unwrap().report.as_ref().unwrap().fairness.as_ref().unwrap().junctions[0].curvature_jump;
+    assert!(jump > 0.01, "{jump}");
+    let said = format!("Fitted G2, but the curvature jumps by {} here.", spline_fitter::formatting::number(jump, ".2g"));
+    let chip = h.state().main_plot.drawn.chips[0].clone();
+    assert!(chip.3, "an alert border");
+    assert!(chip.2.starts_with(&said) && chip.2.contains("
+Junction at the nose, fitted G2: gap "), "{}", chip.2);
+    assert_eq!(h.state().trace.drawn.junctions.iter().map(|j| j.2).collect::<Vec<_>>(), [true]);
+    let column = h.state().regions.report.unwrap();
+    let head = h.query_all_by_label("Junction at the nose, fitted G2").find(|n| column.contains(n.rect().center())).expect("the junction's block");
+    assert_eq!(egui_kittest::kittest::NodeT::accesskit_node(&head).description(), Some(said));
 }
 
 /// A project of three airfoils, two fitted (2412 twice, 0012 once) and

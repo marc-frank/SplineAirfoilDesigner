@@ -37,6 +37,41 @@ pub struct JunctionReport {
     pub curvature_slope_jump: f64,
 }
 
+/// A jump measured at a junction that its fitted continuity rules out
+/// ([`JunctionReport::contradicts`]), by its size as the report gives it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Jump {
+    /// Of the curvature κ, at a junction fitted G2 or C2 or higher.
+    Curvature(f64),
+    /// Of its slope dκ/ds, at a junction fitted G3 or C3.
+    CurvatureSlope(f64),
+}
+
+impl JunctionReport {
+    /// The jump this junction measures that its fitted continuity of
+    /// `order` (2 for G2 or C2, 3 for G3 or C3) rules out: in κ from order
+    /// 2, in dκ/ds from order 3, larger than the solver settles anything
+    /// to. The fit solves its junctions' conditions exactly and stops when
+    /// a step would gain less than [`bspline_varpro::LM_TOLERANCE`] of its
+    /// cost, which settles its values to the square root of that share of
+    /// their size; on the outline scaled to a unit chord (`chord`, of the
+    /// outline as it is), curvature and its slope have sizes of 1 and more,
+    /// so a jump past that root is one the fit did not mean. Fits of NACA
+    /// outlines join with jumps of 1e-10 and less.
+    pub fn contradicts(&self, order: usize, chord: f64) -> Option<Jump> {
+        let resolution = bspline_varpro::LM_TOLERANCE.sqrt();
+        let chord = if chord.is_finite() && chord > 0.0 { chord } else { 1.0 };
+        // Not a number is no measure, and so no jump.
+        if order >= 2 && self.curvature_jump * chord > resolution {
+            return Some(Jump::Curvature(self.curvature_jump));
+        }
+        if order >= 3 && self.curvature_slope_jump * chord * chord > resolution {
+            return Some(Jump::CurvatureSlope(self.curvature_slope_jump));
+        }
+        None
+    }
+}
+
 /// Thickness and camber in fractions of the chord, measured along it
 /// ([`thickness_and_camber`]).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -550,6 +585,26 @@ pub fn default_tolerance_and_source(coordinates: &[Vec2], precision: i32) -> (f6
 
 #[cfg(test)]
 mod tests {
+    /// A junction fitted G2 or higher whose κ (G2) or dκ/ds (G3) jumps
+    /// past the solver's resolution contradicts its continuity; one fitted
+    /// lower, or with jumps of a fit's size, does not.
+    #[test]
+    fn a_jump_contradicts_the_continuity_fitted() {
+        use super::{JunctionReport, Jump};
+        let j = |dk: f64, dks: f64| JunctionReport { gap: 0.0, tangent_angle_deg: 0.0, curvature_jump: dk, curvature_slope_jump: dks };
+        // As fitted: G2 jumps of 1e-10 in κ, and dκ/ds free to jump.
+        assert_eq!(j(1e-10, 2e3).contradicts(2, 1.0), None);
+        assert_eq!(j(1e-10, 3e-8).contradicts(3, 1.0), None);
+        assert_eq!(j(0.42, 0.0).contradicts(2, 1.0), Some(Jump::Curvature(0.42)));
+        assert_eq!(j(0.42, 5.0).contradicts(3, 1.0), Some(Jump::Curvature(0.42)), "κ first");
+        assert_eq!(j(0.0, 5.0).contradicts(3, 1.0), Some(Jump::CurvatureSlope(5.0)));
+        assert_eq!(j(0.42, 5.0).contradicts(1, 1.0), None, "G1 lets κ jump");
+        // On a chord of 1000 a jump of 1e-6 in κ is 1e-3 on a unit chord.
+        assert_eq!(j(1e-6, 0.0).contradicts(2, 1000.0), Some(Jump::Curvature(1e-6)));
+        assert_eq!(j(1e-6, 0.0).contradicts(2, 1.0), None);
+        assert_eq!(j(f64::NAN, f64::NAN).contradicts(3, 1.0), None);
+    }
+
     use super::*;
     use crate::models::{ContinuityMode, OptimizationConfig, SplineConfig};
     use crate::optimize::{run_optimization, RawResult, Unmonitored};

@@ -976,11 +976,13 @@ pub const CURVE_DENSITY: usize = 1000;
 pub const CURVE_DENSITIES: (usize, usize) = (2, 100_000);
 
 /// A junction's chip, on the profile and the trace alike: its text ("G3",
-/// "G0, corner") and its tooltip.
+/// "G0, corner"), its tooltip, and whether a jump measured there
+/// contradicts the continuity it was fitted with (an alert border).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct JunctionChip {
     pub text: String,
     pub tip: String,
+    pub caution: bool,
 }
 
 /// What the profile shows of the shown run beside its curve, as the app
@@ -1056,7 +1058,7 @@ pub struct Drawn {
     /// The curve on screen, a polyline a section.
     pub(crate) curve: Vec<Vec<Pos2>>,
     /// The junction chips: where, their text and tooltip.
-    pub chips: Vec<(Rect, String, String)>,
+    pub chips: Vec<(Rect, String, String, bool)>,
     /// The key's lines and where it stands.
     pub key: Vec<String>,
     pub key_rect: Option<Rect>,
@@ -1529,7 +1531,7 @@ impl MainPlot {
         self.view = view;
         self.tolerance_line = std::mem::take(&mut drawn.tolerance_line);
         // The chips are labels with a tooltip.
-        for (i, (rect, text, tooltip)) in drawn.chips.iter().enumerate() {
+        for (i, (rect, text, tooltip, _)) in drawn.chips.iter().enumerate() {
             let chip = ui.interact(*rect, ui.make_persistent_id(("junction_chip", i)), egui::Sense::hover());
             chip.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, text));
             chip.on_hover_text(tooltip);
@@ -1774,7 +1776,7 @@ impl MainPlot {
     /// The junctions of a chain of more than one section: an ink tick
     /// across the curve at each, and its chip out along the normal, slid
     /// along the curve (by up to 24) until it covers no data point.
-    fn paint_junctions(&self, c: &Canvas, p: &Palette, facts: &ProfileFacts, data: &[Pos2]) -> Vec<(Rect, String, String)> {
+    fn paint_junctions(&self, c: &Canvas, p: &Palette, facts: &ProfileFacts, data: &[Pos2]) -> Vec<(Rect, String, String, bool)> {
         let mut chips = Vec::new();
         if self.curves.len() < 2 {
             return chips;
@@ -1799,7 +1801,7 @@ impl MainPlot {
             if !c.frame().contains(a) {
                 continue;
             }
-            let Some(JunctionChip { text, tip: tooltip }) = facts.junctions.get(k).filter(|j| !j.text.is_empty()) else { continue };
+            let Some(JunctionChip { text, tip: tooltip, caution }) = facts.junctions.get(k).filter(|j| !j.text.is_empty()) else { continue };
             let font = egui::FontId::proportional(typeface::MICRO);
             let galley = c.painter.layout_no_wrap(text.clone(), font, p.ink);
             let chip_size = EVec2::new(galley.size().x + 2.0 * size::CONTROL_GAP, size::CHIP_HEIGHT);
@@ -1853,19 +1855,20 @@ impl MainPlot {
                 .or_else(|| offsets.iter().map(|&o| place(o, -1.0)).find(fits))
                 .or_else(|| slide(12).iter().map(|&o| into_frame(place(o, 1.0))).find(clear))
                 .unwrap_or_else(|| into_frame(place(0.0, 1.0)));
-            chips.push((rect, text.clone(), tooltip.clone()));
+            chips.push((rect, text.clone(), tooltip.clone(), *caution));
         }
         chips
     }
 
     /// The junction chips, on top of the marks: Micro ink on the sheet
-    /// with a rule border.
-    fn paint_chips(c: &Canvas, p: &Palette, chips: &[(Rect, String, String)]) {
+    /// with a rule border, alert where a jump contradicts the continuity
+    /// fitted.
+    fn paint_chips(c: &Canvas, p: &Palette, chips: &[(Rect, String, String, bool)]) {
         let radius = egui::CornerRadius::same(size::CONTROL_RADIUS);
-        for (rect, text, _) in chips {
+        for (rect, text, _, caution) in chips {
             let galley = c.painter.layout_no_wrap(text.clone(), egui::FontId::proportional(typeface::MICRO), p.ink);
             c.painter.rect_filled(*rect, radius, p.sheet);
-            c.painter.rect_stroke(*rect, radius, Stroke::new(thin_width(), p.rule), egui::StrokeKind::Inside);
+            c.painter.rect_stroke(*rect, radius, Stroke::new(thin_width(), if *caution { p.alert } else { p.rule }), egui::StrokeKind::Inside);
             c.painter.galley(rect.center() - galley.size() / 2.0, galley, p.ink);
         }
     }

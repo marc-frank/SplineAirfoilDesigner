@@ -126,6 +126,9 @@ struct Fact {
     alert: bool,
     tip: &'static str,
     head: bool,
+    /// A head's caution: the hollow-triangle lamp before it, and this
+    /// sentence on hover.
+    caution: Option<String>,
 }
 
 /// A junction of the shown fit, as the profile's and the trace's chips
@@ -140,10 +143,19 @@ pub(crate) struct JunctionFact {
     pub corner: bool,
     /// What the report measured there: its row of the junction table.
     pub measured: Option<[String; 5]>,
+    /// A jump measured there that the continuity fitted rules out, said:
+    /// "Fitted G2, but the curvature jumps by 0.42 here."
+    pub caution: Option<String>,
+}
+
+/// The derivative order a fitted continuity label links: 3 of "G3" or
+/// "C3", 0 of what it cannot read.
+fn order_of(label: &str) -> usize {
+    label.get(1..2).and_then(|d| d.parse().ok()).unwrap_or(0)
 }
 
 fn fact(label: impl Into<String>, value: impl Into<String>) -> Fact {
-    Fact { label: label.into(), value: value.into(), note: None, alert: false, tip: "", head: false }
+    Fact { label: label.into(), value: value.into(), note: None, alert: false, tip: "", head: false, caution: None }
 }
 
 /// Where a place on an airfoil is (a point, or a junction inserted between
@@ -429,19 +441,39 @@ impl App {
 
     /// Each junction of `fit`, the shown fit, of `run`, the run it is of:
     /// where it is on the run's own cut, the continuity it was fitted
-    /// with ([`Run::curve_continuity`]), whether Corners joined it and
-    /// what the report measured there.
+    /// with ([`Run::curve_continuity`]), whether Corners joined it, what
+    /// the report measured there, and a jump that contradicts the
+    /// continuity fitted ([`spline_fitter::analysis::JunctionReport::contradicts`]).
     pub(crate) fn junction_facts(&self, fit: &spline_fitter::models::FitResult, run: Option<&Run>) -> Vec<JunctionFact> {
+        use spline_fitter::analysis::Jump;
         let sections = fit.section_control_points.len();
         let fitted = run.and_then(|r| r.curve_continuity()).unwrap_or_default();
-        let rows = fit.report.as_ref().map(|r| r.junction_rows()).unwrap_or_default();
+        let report = fit.report.as_ref();
+        let rows = report.map(|r| r.junction_rows()).unwrap_or_default();
+        let measures = report.and_then(|r| r.fairness.as_ref()).map(|f| f.junctions.as_slice()).unwrap_or_default();
         let airfoil = self.airfoil.as_ref().filter(|a| a.num_sections() == sections);
+        // The outline's chord: its x extent.
+        let chord = airfoil.map_or(1.0, |a| {
+            let (lo, hi) = a.coordinates.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), q| (l.min(q.x), h.max(q.x)));
+            hi - lo
+        });
         (0..sections.saturating_sub(1))
-            .map(|k| JunctionFact {
-                at: self.junction_place(sections, k).unwrap_or_else(|| (k + 1).to_string()),
-                fitted: fitted.get(k).cloned(),
-                corner: airfoil.is_some_and(|a| a.seams.get(k).is_some_and(|s| s.corner)),
-                measured: rows.get(k).cloned(),
+            .map(|k| {
+                let label = fitted.get(k).cloned();
+                let caution = label.as_ref().zip(measures.get(k)).and_then(|(label, m)| {
+                    let (what, by) = match m.contradicts(order_of(label), chord)? {
+                        Jump::Curvature(v) => ("the curvature", v),
+                        Jump::CurvatureSlope(v) => ("the slope of the curvature, dκ/ds,", v),
+                    };
+                    Some(format!("Fitted {label}, but {what} jumps by {} here.", number(by, ".2g")))
+                });
+                JunctionFact {
+                    at: self.junction_place(sections, k).unwrap_or_else(|| (k + 1).to_string()),
+                    fitted: label,
+                    corner: airfoil.is_some_and(|a| a.seams.get(k).is_some_and(|s| s.corner)),
+                    measured: rows.get(k).cloned(),
+                    caution,
+                }
             })
             .collect()
     }
@@ -794,9 +826,10 @@ impl App {
                 let fitted = run.and_then(|r| r.curve_continuity()).unwrap_or_default();
                 let mut facts = Vec::new();
                 for j in &junctions {
-                    // A block a junction: "Junction at the nose, fitted G3".
+                    // A block a junction: "Junction at the nose, fitted G3",
+                    // with the lamp where a jump contradicts it.
                     let as_fitted = j.fitted.as_ref().map(|f| format!(", fitted {f}")).unwrap_or_default();
-                    facts.push(Fact { head: true, ..fact(format!("Junction {}{as_fitted}", j.at), "") });
+                    facts.push(Fact { head: true, caution: j.caution.clone(), ..fact(format!("Junction {}{as_fitted}", j.at), "") });
                     for (label, value) in ["Gap", "Tangent angle", "Δκ", "Δ dκ/ds"].iter().zip(&j.measured.as_ref().unwrap()[1..]) {
                         facts.push(fact(*label, value.clone()));
                     }
@@ -1102,7 +1135,19 @@ fn fact_row(ui: &mut Ui, p: &Palette, f: &Fact, width: f32) {
         ui.add_space(size::CONTROL_GAP);
         ui.scope(|ui| {
             ui.set_max_width(width.max(0.0));
-            ui.add(egui::Label::new(RichText::new(&f.label).color(p.ink)).wrap());
+            let Some(caution) = &f.caution else {
+                ui.add(egui::Label::new(RichText::new(&f.label).color(p.ink)).wrap());
+                return;
+            };
+            // Cautioned: the hollow-triangle lamp in alert before it, the
+            // sentence of what was found on hover.
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = size::CONTROL_GAP;
+                let (r, lamp) = ui.allocate_exact_size(egui::vec2(size::LAMP, typeface::BASE_LINE), Sense::hover());
+                Glyph::LampNotConverged.paint(ui.painter(), r.center(), size::LAMP, p.alert);
+                lamp.on_hover_text(caution);
+                ui.add(egui::Label::new(RichText::new(&f.label).color(p.ink)).wrap()).on_hover_text(caution);
+            });
         });
         return;
     }

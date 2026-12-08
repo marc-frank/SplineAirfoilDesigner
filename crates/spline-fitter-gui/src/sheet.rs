@@ -774,7 +774,7 @@ impl App {
             for (k, (label, corner)) in junctions.iter().enumerate() {
                 let text = if *corner { format!("{label}, corner") } else { label.clone() };
                 let at = self.junction_place(junctions.len() + 1, k).unwrap_or_else(|| (k + 1).to_string());
-                facts.junctions.push(crate::plots::JunctionChip { text, tip: format!("Junction {at}, fitted {label}") });
+                facts.junctions.push(crate::plots::JunctionChip { text, tip: format!("Junction {at}, fitted {label}"), caution: false });
             }
             return facts;
         }
@@ -784,13 +784,17 @@ impl App {
         let run = self.reported_run().map(|(_, r)| r);
         let Some(fit) = &self.fit else { return facts };
         let Some(report) = fit.report.as_ref() else { return facts };
-        // The junctions: their fitted continuity, a corner said so.
+        // The junctions: their fitted continuity, a corner said so, and
+        // a jump that contradicts it.
         for j in self.junction_facts(fit, run.as_ref()) {
             let Some(label) = &j.fitted else { break };
             let text = if j.corner { format!("{label}, corner") } else { label.clone() };
             let measured = j.measured.map(|r| format!(": gap {}, angle {}, Δκ {}, Δ dκ/ds {}", r[1], r[2], r[3], r[4])).unwrap_or_default();
-            let tip = format!("Junction {}, fitted {label}{measured}", j.at);
-            facts.junctions.push(crate::plots::JunctionChip { text, tip });
+            let mut tip = format!("Junction {}, fitted {label}{measured}", j.at);
+            if let Some(caution) = &j.caution {
+                tip = format!("{caution}\n{tip}");
+            }
+            facts.junctions.push(crate::plots::JunctionChip { text, tip, caution: j.caution.is_some() });
         }
         // The worst point: always on a miss, else with the deviation.
         if let Some(i) = report.worst_point.filter(|&i| i < points) {

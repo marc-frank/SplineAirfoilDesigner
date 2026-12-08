@@ -133,7 +133,7 @@ the choice stays readable.
 | Comb | teeth thin in the section's tooth colour, envelope medium (1.5) in sky or earth. Compressed by default (`r asinh(v / r)`, r the median of the quantity along the outline) or linear; at the automatic scale the median tooth is 8 points at any zoom; fixed, a tooth is 0.05 chord for each unit of the quantity, the compressed law's r fixed at 1, so one value draws one length in every run. Linear and automatic, a tooth past 64 points ends open: a 3-point gap, then a 4-point cap, and the envelope breaks there |
 | Deviation | whiskers and envelope thin in pencil; beyond the tolerance, thick whiskers in alert with a larger tip. The side is the tip: a 4-point dot outside the curve, a 5-point ring inside. At the automatic scale a deviation as large as the reference (the tolerance, else the largest) is 14 points. The tolerance is the shown run's own, for the deviation, the tolerance line, the key and the worst point alike; the settings' only before the first fit and while fitting; fixed, so many times its size. A miss longer than 42 points is cut with a break: a gap and two 3-point alert slashes |
 | Tolerance | thin phantom line in pencil, the reference length out from the data |
-| Junctions (more than one section) | an ink tick across the curve, 12 long, 2; a chip (Micro ink on sheet, rule border, 2-point corners, 16 tall, a label with a tooltip) 16 out along the normal, slid along the curve by up to 24 to keep off the data, inside the outline where the outside has no room in the frame. Where the shown run's own cut put them (`Run::cut`, an inserted junction too), whatever the settings or a sweep's steps cut since |
+| Junctions (more than one section) | an ink tick across the curve, 12 long, 2; a chip (Micro ink on sheet, rule border, 2-point corners, 16 tall, a label with a tooltip) 16 out along the normal, slid along the curve by up to 24 to keep off the data, inside the outline where the outside has no room in the frame. Where the shown run's own cut put them (`Run::cut`, an inserted junction too), whatever the settings or a sweep's steps cut since. The chip says the continuity fitted there (`App::junction_facts`); where a junction fitted G2 or higher measures a jump in κ (G2) or dκ/ds (G3) past the solver's resolution (`JunctionReport::contradicts`: on a unit chord, more than the square root of `LM_TOLERANCE`), its border is alert and its tooltip begins "Fitted G2, but the curvature jumps by 0.42 here." |
 | Curvature extrema, inflections | dots with a sheet halo, and rings on the sheet, medium (1.5), in the section colour |
 | Worst point | an 11-point ring with four 4-point ticks, pencil, alert beyond the tolerance. A miss shows it whatever is on, with its callout ("Max deviation 1.69e-05, 17 times the tolerance", Micro ink on a sheet halo, a 1-point leader); else it shows with the deviation, the callout on hover |
 | Selected points | rows selected in the Points tab: 9-point ink rings (data) or squares (control points) |
@@ -282,8 +282,9 @@ narrower than its gutters (a narrow page in the browser) is not drawn.
   one from the Curvature points popover ("Also show each point's own
   curvature in the trace").
 - **Junctions**: a 1-point pencil line through both channels with the
-  junction's chip (as on the profile) in the curvature channel's title
-  line; while a fit runs, the continuity it is fitted with.
+  junction's chip (as on the profile, its caution's alert border too) in
+  the curvature channel's title line; while a fit runs, the continuity it
+  is fitted with.
 - **The axis row**: a rule, 4-point ticks where the outline passes x/c 1,
   0.8, 0.6, 0.4, 0.2, 0.1, 0.05, 0.02, 0.01 and 0.002 on each side and
   the leading edge (the design's list to 0.02, with the mockup's 0.01 and
@@ -1044,7 +1045,7 @@ that takes the `Palette`; none sets colours of its own.
 | Icon button | `widgets::icon_button` (can be on) and `flat_icon_button`: 26 square, the glyph in ink, raised under the pointer. Always with a tooltip, and named for a screen reader by it. `named_icon_button` keeps an action's old name ("Load settings", "Delete", "Export") and dims with the reason in its tooltip |
 | Tool of a block | `widgets::copy_button`: a flat glyph at the block's top right, never a worded button under it; a check shows for 1.5 s after a copy |
 | Tabs of a block | `widgets::caption_tabs`: Base text, pencil or ink, a 2-point ink underline under the current tab |
-| Report facts | `report.rs`: a group head (chevron, Base Bold name, its values in pencil while closed), then label (Base pencil, 112 wide) and value (Base ink, selectable) rows; a value that needs attention in alert with a 3-point bar, and a Micro pencil note under it. A block head (a junction's: "Junction at the nose, fitted G3") is a Base ink line across the width over its facts |
+| Report facts | `report.rs`: a group head (chevron, Base Bold name, its values in pencil while closed), then label (Base pencil, 112 wide) and value (Base ink, selectable) rows; a value that needs attention in alert with a 3-point bar, and a Micro pencil note under it. A block head (a junction's: "Junction at the nose, fitted G3") is a Base ink line across the width over its facts; a cautioned junction's begins with the hollow-triangle lamp in alert, and says what was found on hover |
 | Draggable rule | `widgets::drag_rule`: a 1-point rule with a 6-point grab and the resize cursor; the edge grey under the pointer |
 | Progress | `widgets::progress_bar`: a raised track filled in ink |
 | Plot | `plots::show_plot` with its `Axes`; items painted through the `Canvas` in palette colours and the line grammar, in drawing order |

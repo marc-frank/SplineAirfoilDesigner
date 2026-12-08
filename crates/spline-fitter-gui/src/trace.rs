@@ -186,7 +186,7 @@ pub struct Drawn {
     pub data_dots: usize,
     pub extrema: usize,
     pub inflections: usize,
-    pub junctions: Vec<(Rect, String)>,
+    pub junctions: Vec<(Rect, String, bool)>,
     /// The station axis's labels (x, text) and the side names (where, text,
     /// drawn in ink).
     pub labels: Vec<(f32, String)>,
@@ -1039,17 +1039,19 @@ impl Trace {
                 }
                 let x = to_x(*s).round() + 0.5;
                 painter.vline(x, top..=bottom, Stroke::new(Line::Thin.width(), p.pencil));
-                let (Some(line), Some(crate::plots::JunctionChip { text, tip })) = (chip_line, facts.junctions.get(k)) else { continue };
+                let (Some(line), Some(crate::plots::JunctionChip { text, tip, caution })) = (chip_line, facts.junctions.get(k)) else { continue };
                 let galley = painter.layout_no_wrap(text.clone(), font.clone(), p.ink);
                 let w = galley.size().x + 2.0 * size::CONTROL_GAP;
                 let chip = Rect::from_center_size(Pos2::new(x, line.center().y), EVec2::new(w, size::CHIP_HEIGHT - 1.0));
                 let chip = chip.translate(EVec2::new((x0 - chip.left()).max(0.0) + (x1 - chip.right()).min(0.0), 0.0));
-                painter.rect(chip, egui::CornerRadius::same(size::CONTROL_RADIUS), p.sheet, Stroke::new(Line::Thin.width(), p.rule), egui::StrokeKind::Inside);
+                // An alert border where a jump contradicts the continuity fitted.
+                let border = if *caution { p.alert } else { p.rule };
+                painter.rect(chip, egui::CornerRadius::same(size::CONTROL_RADIUS), p.sheet, Stroke::new(Line::Thin.width(), border), egui::StrokeKind::Inside);
                 painter.galley(Pos2::new(chip.left() + size::CONTROL_GAP, chip.center().y - galley.size().y / 2.0), galley, p.ink);
                 let r = ui.interact(chip, id.with(("chip", k)), Sense::hover());
                 r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, text));
                 r.on_hover_text(tip);
-                drawn.junctions.push((chip, text.clone()));
+                drawn.junctions.push((chip, text.clone(), *caution));
             }
         }
         // The axis row.
