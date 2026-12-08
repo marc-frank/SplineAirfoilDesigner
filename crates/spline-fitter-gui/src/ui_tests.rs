@@ -14,7 +14,22 @@ use crate::explorer::Row;
 /// The window, whose numbers have the decimal point `.` under test
 /// ([`crate::locale::decimal_point`]).
 fn harness() -> Harness<'static, App> {
-    Harness::builder().with_size([1500.0, 950.0]).wgpu().build_eframe(|cc| App::new(cc))
+    Harness::builder().with_size([1500.0, 950.0]).wgpu_setup(wgpu_setup()).build_eframe(|cc| App::new(cc))
+}
+
+/// kittest's GPU setup (a software adapter) without what made the test
+/// process end now and then: on Windows only Direct3D 12 (WARP), so no
+/// OpenGL instance is started on the graphics driver for every window,
+/// and no debug or validation layers.
+pub(crate) fn wgpu_setup() -> egui_wgpu::WgpuSetup {
+    let mut setup = egui_kittest::wgpu::default_wgpu_setup();
+    if let egui_wgpu::WgpuSetup::CreateNew(create) = &mut setup {
+        if cfg!(windows) {
+            create.instance_descriptor.backends = egui_wgpu::wgpu::Backends::DX12;
+        }
+        create.instance_descriptor.flags = egui_wgpu::wgpu::InstanceFlags::empty();
+    }
+    setup
 }
 
 /// The control column of the settings row labelled `label`, as last drawn.
@@ -4238,7 +4253,7 @@ fn the_fit_button_stays_at_the_end_of_the_run_bar() {
 fn the_pivoted_table_scrolls_through_its_runs() {
     // A window tall enough to show every row (setting) of the pivot, and
     // narrow enough that the runs do not all fit across.
-    let mut h = Harness::builder().with_size([1000.0, 1100.0]).wgpu().build_eframe(|cc| App::new(cc));
+    let mut h = Harness::builder().with_size([1000.0, 1100.0]).wgpu_setup(wgpu_setup()).build_eframe(|cc| App::new(cc));
     h.state_mut().new_naca_airfoil("2412", 41, true);
     h.run_steps(2);
     {
@@ -5010,7 +5025,7 @@ fn the_font_licence_is_shown() {
 
 /// A window of `width` x `height`.
 fn harness_of(width: f32, height: f32) -> Harness<'static, App> {
-    Harness::builder().with_size([width, height]).wgpu().build_eframe(|cc| App::new(cc))
+    Harness::builder().with_size([width, height]).wgpu_setup(wgpu_setup()).build_eframe(|cc| App::new(cc))
 }
 
 /// The frame follows the window (Logbook, section 5): the report column

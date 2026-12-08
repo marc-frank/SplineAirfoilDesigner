@@ -3457,6 +3457,7 @@ dependencies = [
  "arboard",
  "dirs",
  "eframe",
+ "egui-wgpu",
  "egui_kittest",
  "egui_plot",
  "image",
