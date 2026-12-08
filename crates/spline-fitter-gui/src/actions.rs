@@ -190,7 +190,7 @@ pub(crate) fn points_words(a: &AirfoilData) -> String {
 
 /// What a file of another type says: "Cannot open .x files. Open an
 /// airfoil (.dat) or a project (.asfproj)."
-fn cannot_open_type(ext: &str) -> String {
+pub(crate) fn cannot_open_type(ext: &str) -> String {
     let what = if ext.is_empty() { "files without an extension".to_string() } else { format!("{ext} files") };
     format!("Cannot open {what}. Open an airfoil (.dat) or a project (.asfproj).")
 }
@@ -210,7 +210,7 @@ const SAVED: &str = if cfg!(target_arch = "wasm32") { "Downloaded" } else { "Sav
 /// before, no longer the one on screen (the menu items are disabled).
 const FIT_RUNS_SAVE: &str = "Cancel the fit first (Esc) to save the fit";
 
-fn extension(path: &Path) -> String {
+pub(crate) fn extension(path: &Path) -> String {
     path.extension().map(|e| format!(".{}", e.to_string_lossy().to_lowercase())).unwrap_or_default()
 }
 
@@ -232,6 +232,11 @@ fn major_version(version: &str) -> u32 {
 /// projects. What is dropped on the window and what the side bar's Open
 /// offers are these.
 pub const OPENABLE: [&str; 2] = ["dat", "asfproj"];
+
+/// Whether the app opens the file at `path`, by its extension.
+pub fn openable(path: &Path) -> bool {
+    path.extension().map(|e| e.to_string_lossy().to_lowercase()).is_some_and(|e| OPENABLE.contains(&e.as_str()))
+}
 
 impl App {
     /// The side bar's Open: any file the app opens, an airfoil or a

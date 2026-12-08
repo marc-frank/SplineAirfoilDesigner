@@ -1103,6 +1103,12 @@ Python results), and differs on purpose where the behaviour was a defect:
   each with its key), the drop line and up to five recent files with their
   folders, which the keys 1 to 5 open; the empty run table says what it
   will hold.
+- Files dragged over the window get an inset frame and a line saying what
+  a drop does ("Drop to open e387.dat", "Drop to open 3 files: the first,
+  e387.dat, opens"); while a fit runs the frame is pencil and the line
+  says "Cancel the fit (Esc) to open files". A drop is never ignored
+  silently: one while fitting, or of no file the app opens, says why on
+  the status line (Qt ignored both).
 - A fit that missed its tolerance says so in the report's verdict, after
   a lamp, and its Tolerance row reads "not met" in the warning colour; in
   a narrow window the short verdict stands in the sheet's title row.

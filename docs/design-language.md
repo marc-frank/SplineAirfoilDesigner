@@ -619,6 +619,13 @@ never from content. The least window is 880 x 420 (`MIN_WINDOW`).
   "Messages"), with the count of errors not yet seen in alert Base Bold
   beside it; the size grip in the corner when the window is not
   maximized; the chevron that shows a hidden log.
+- **The drop overlay** (`App::drop_overlay`): while files are dragged
+  over the window, a 2-point ink inset frame round the body (pencil while
+  a fit runs or when a drop would open nothing) and one Base ink line
+  centred on the sheet on a level-1 box: "Drop to open e387.dat", "Drop
+  to open 3 files: the first, e387.dat, opens", "Cancel the fit (Esc) to
+  open files", or the type refused ("Cannot open .txt files. ..."). A
+  drop is never ignored silently: refused, the status line says why.
 - **Progress has one home, the Fit area.** The status line announces a
   job and says how it ended, in the action's own words: "Fitting e387: 2 ×
   11 control points, degree 5, G3 continuity", "Fitted e387: 2 × 11

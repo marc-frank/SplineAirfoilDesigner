@@ -9297,3 +9297,62 @@ fn alt_down_opens_a_dropdown() {
     h.run_steps(1);
     assert!(egui::Popup::is_any_open(&h.ctx), "the list is open");
 }
+
+/// Files dragged over the window get the drop overlay, which says what a
+/// drop would do, and a drop is never ignored silently: one while a fit
+/// runs, or of no file the app opens, says why on the status line
+/// (Logbook section 11).
+#[test]
+fn a_drop_says_what_it_does() {
+    #[derive(Debug)]
+    struct Dropped(std::path::PathBuf);
+    impl egui::DroppedFile for Dropped {
+        fn path(&self) -> &std::path::Path {
+            &self.0
+        }
+        fn bytes(&self) -> Result<Vec<u8>, String> {
+            std::fs::read(&self.0).map_err(|e| e.to_string())
+        }
+    }
+    let hover = |h: &mut Harness<'static, App>, names: &[&str]| {
+        h.input_mut().hovered_files = names.iter().map(|n| egui::HoveredFile { path: Some(std::path::PathBuf::from(n)), ..Default::default() }).collect();
+        h.run_steps(1);
+        h.state().drop_said.clone()
+    };
+    let mut h = harness();
+    h.run_steps(2);
+    assert_eq!(h.state().drop_said, None, "nothing dragged");
+    assert_eq!(hover(&mut h, &["C:/a/e387.dat"]).as_deref(), Some("Drop to open e387.dat"));
+    assert_eq!(hover(&mut h, &["C:/a/notes.txt", "C:/a/e387.dat", "C:/a/b.asfproj"]).as_deref(), Some("Drop to open 3 files: the first, e387.dat, opens"));
+    assert_eq!(hover(&mut h, &["C:/a/notes.txt"]).as_deref(), Some("Cannot open .txt files. Open an airfoil (.dat) or a project (.asfproj)."));
+    shot(&mut h, "drop_overlay_refused");
+    hover(&mut h, &[]);
+    assert_eq!(h.state().drop_said, None);
+
+    // A file of another type, dropped.
+    let dir = tempfile::tempdir().unwrap();
+    let notes = dir.path().join("notes.txt");
+    std::fs::write(&notes, "not an airfoil").unwrap();
+    h.input_mut().dropped_files.push(std::sync::Arc::new(Dropped(notes)));
+    h.run_steps(2);
+    assert_eq!(h.state().status, "Cannot open .txt files. Open an airfoil (.dat) or a project (.asfproj).");
+
+    // While a fit runs.
+    h.state_mut().new_naca_airfoil("2412", 81, true);
+    h.state_mut().settings.control_points.value.set(60);
+    h.state_mut().live_mode = crate::job::LiveMode::Detailed;
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    h.step();
+    assert!(h.state().fitting());
+    assert_eq!(hover(&mut h, &["C:/a/e387.dat"]).as_deref(), Some("Cancel the fit (Esc) to open files"));
+    shot(&mut h, "drop_overlay_fitting");
+    h.input_mut().hovered_files.clear();
+    let other = dir.path().join("other.dat");
+    std::fs::write(&other, "x").unwrap();
+    h.input_mut().dropped_files.push(std::sync::Arc::new(Dropped(other)));
+    h.run_steps(1);
+    assert_eq!(h.state().status, "Cancel the fit first (Esc) to open a file");
+    h.state_mut().on_cancel();
+    finish(&mut h);
+}

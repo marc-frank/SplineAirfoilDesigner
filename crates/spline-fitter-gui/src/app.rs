@@ -108,6 +108,9 @@ pub struct App {
     pub reset_sidebar: bool,
     /// Where the regions of the body were on the last frame.
     pub regions: crate::sheet::Regions,
+    /// The drop overlay's line as last drawn: what a drop of the files
+    /// dragged over the window would do (none while nothing is dragged).
+    pub drop_said: Option<String>,
     /// What of the report's convergence chart was in view on the last
     /// frame.
     pub convergence_seen: Option<egui::Rect>,
@@ -251,6 +254,7 @@ impl App {
             sidebar_rect: egui::Rect::NOTHING,
             reset_sidebar: false,
             regions: Default::default(),
+            drop_said: None,
             convergence_seen: None,
             report_column,
             report_tab,
@@ -862,15 +866,21 @@ impl App {
         }
     }
 
+    /// Files dropped on the window: the first the app opens is opened. A
+    /// drop is never ignored silently: while a fit runs, or when none of
+    /// the files is one the app opens, the status line says why.
     fn dropped_files(&mut self, ctx: &egui::Context) {
         let files: Vec<_> = ctx.input(|i| i.raw.dropped_files.clone());
+        let Some(first) = files.first() else { return };
         if self.fitting() {
+            self.set_status("Cancel the fit first (Esc) to open a file");
             return;
         }
-        let supported = |p: &std::path::Path| {
-            p.extension().map(|e| e.to_string_lossy().to_lowercase()).is_some_and(|e| crate::actions::OPENABLE.contains(&e.as_str()))
+        let Some(file) = files.iter().find(|f| crate::actions::openable(f.path())).cloned() else {
+            // As Open says of a file of another type.
+            self.fail(crate::actions::cannot_open_type(&crate::actions::extension(first.path())));
+            return;
         };
-        let Some(file) = files.into_iter().find(|f| supported(f.path())) else { return };
         // The browser reads the file later and hands it over (crate::web).
         #[cfg(target_arch = "wasm32")]
         crate::web::read_dropped(file);
@@ -879,6 +889,53 @@ impl App {
             ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
             self.open_path(&file.path().to_path_buf());
         }
+    }
+
+    /// What dropping `files`, dragged over the window, would do: the drop
+    /// overlay's line (Logbook section 11). The browser names no file
+    /// before it is dropped.
+    pub(crate) fn drop_line(&self, files: &[egui::HoveredFile]) -> Option<String> {
+        if files.is_empty() {
+            return None;
+        }
+        if self.fitting() {
+            return Some("Cancel the fit (Esc) to open files".into());
+        }
+        let name = |f: &egui::HoveredFile| f.path.as_deref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned());
+        let opens = files.iter().find(|f| f.path.as_deref().is_some_and(crate::actions::openable));
+        let named = files.iter().all(|f| f.path.is_some());
+        Some(match (files.len(), opens) {
+            (1, Some(f)) => format!("Drop to open {}", name(f).unwrap_or_default()),
+            (n, Some(f)) => format!("Drop to open {n} files: the first, {}, opens", name(f).unwrap_or_default()),
+            (_, None) if named => crate::actions::cannot_open_type(&crate::actions::extension(files[0].path.as_deref().unwrap_or(std::path::Path::new("")))),
+            (1, None) => "Drop to open the file".into(),
+            (n, None) => format!("Drop to open {n} files: the first airfoil (.dat) or project (.asfproj) opens"),
+        })
+    }
+
+    /// The drop overlay while files are dragged over the window: a 2-point
+    /// inset frame round the body (ink; pencil while a fit runs, when a
+    /// drop opens nothing) and one line centred on the sheet, on a level-1
+    /// box so the plots under it do not cross it.
+    fn drop_overlay(&mut self, ctx: &egui::Context) {
+        let files = ctx.input(|i| i.raw.hovered_files.clone());
+        self.drop_said = if self.modal_open() { None } else { self.drop_line(&files) };
+        let Some(line) = self.drop_said.clone() else { return };
+        let p = &self.palette;
+        let refused = self.fitting() || !files.iter().any(|f| f.path.as_deref().is_none_or(crate::actions::openable));
+        let color = if refused { p.pencil } else { p.ink };
+        let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("drop_overlay")));
+        let body = self.regions.body;
+        painter.rect_stroke(body, 0.0, egui::Stroke::new(2.0, color), egui::StrokeKind::Inside);
+        let sheet = if self.regions.sheet.is_positive() { self.regions.sheet } else { body };
+        let font = egui::FontId::proportional(typeface::BASE);
+        let galley = painter.layout(line, font, p.ink, (sheet.width() - 4.0 * size::INSET).max(size::NOTICE_MIN_WIDTH));
+        let pad = egui::vec2(2.0 * size::CONTROL_GAP, size::CONTROL_GAP);
+        let rect = egui::Rect::from_center_size(sheet.center(), galley.size() + 2.0 * pad);
+        let shadow = ctx.global_style().visuals.popup_shadow;
+        painter.add(shadow.as_shape(rect, egui::CornerRadius::same(size::MENU_RADIUS)));
+        painter.rect(rect, egui::CornerRadius::same(size::MENU_RADIUS), p.sheet, egui::Stroke::new(1.0, p.rule), egui::StrokeKind::Inside);
+        painter.galley(rect.min + pad, galley, p.ink);
     }
 
     fn menu_bar(&mut self, ui: &mut Ui) {
@@ -1640,6 +1697,7 @@ impl eframe::App for App {
             self.sidebar_rail(ui);
         }
         self.body(ui);
+        self.drop_overlay(&ctx);
         self.column_popup(&ctx);
         self.paint_scrim(&ctx);
         self.show_dialogs(&ctx);
