@@ -3444,7 +3444,7 @@ fn ungrouping_selects_the_run_an_airfoil_showed() {
         assert!(!matches!(app.explorer.current, Some(Row::Airfoil(_))) && !matches!(app.explorer.anchor, Some(Row::Airfoil(_))));
         h.state_mut().confirm_delete_runs();
         let Some(crate::dialogs::Dialog::Confirm(c)) = &h.state().dialog else { panic!("asked") };
-        assert_eq!(c.title, "Delete runs");
+        assert_eq!(c.title, "Delete run");
         h.state_mut().dialog = None;
     }
     // An airfoil not fitted has no run: its row leaves the selection.
@@ -7907,6 +7907,26 @@ fn f1_lists_the_keys() {
     key(&mut h, egui::Key::F1, egui::Modifiers::NONE);
     h.run_steps(2);
     assert!(h.state().shortcuts.is_none());
+}
+
+/// Keyboard shortcuts opens at the top of its list, and an action too long
+/// for its row wraps there instead of running into its key.
+#[test]
+fn the_shortcuts_list_opens_at_its_top_and_wraps_a_long_action() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = harness();
+    h.run_steps(2);
+    key(&mut h, egui::Key::F1, egui::Modifiers::NONE);
+    h.run_steps(4);
+    let row = |h: &Harness<'static, App>, label: &str| h.query_by_label(label).map(|n| n.rect()).expect(label);
+    // The first row stands just under the title and the filter.
+    // (The window carries its title as its name.)
+    let window = h.query_all_by_label("Keyboard shortcuts").map(|n| n.rect()).max_by(|a, b| a.height().total_cmp(&b.height())).expect("the window");
+    let first = row(&h, "Open an airfoil or a project: Ctrl+O");
+    assert!(first.top() > window.top() && first.top() - window.top() < 130.0, "the list opens at its top: {first:?} in {window:?}");
+    let long = row(&h, "Once no menu is open and no fit runs: let go of the pinned probe, else stop comparing runs, else give the keys back to the log: Esc");
+    let one = row(&h, "Keyboard shortcuts: F1");
+    assert!(long.height() > one.height() + 5.0, "the long action wraps onto a second line ({} against {})", long.height(), one.height());
 }
 
 /// The widget that has the keys, and where it is.

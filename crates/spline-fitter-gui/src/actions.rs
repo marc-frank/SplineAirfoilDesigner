@@ -1155,7 +1155,8 @@ impl App {
         let removal = self.removal();
         let (title, message, accept) = match removal.airfoils.as_slice() {
             [] => (
-                "Delete runs".to_string(),
+                // Singular for one, as "Remove airfoil" is.
+                format!("Delete run{}", plural(k)),
                 format!("Delete {k} run{} from the project? Edit > Restore deleted runs brings them back.", plural(k)),
                 format!("Delete {k} run{}", plural(k)),
             ),

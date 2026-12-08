@@ -613,6 +613,7 @@ fn in_window(ctx: &egui::Context, p: &Palette, spec: Spec, content: impl FnOnce(
         let v = i.viewport();
         (v.inner_rect, v.outer_rect, v.focused == Some(true), v.minimized == Some(true), v.native_pixels_per_point)
     });
+    let main_height = main_inner.map_or_else(|| ctx.content_rect().height(), |r| r.height());
     // No taskbar button of its own: the dialog belongs to the main window.
     let mut builder = egui::ViewportBuilder::default()
         .with_title(spec.title)
@@ -632,7 +633,11 @@ fn in_window(ctx: &egui::Context, p: &Palette, spec: Spec, content: impl FnOnce(
                 None => builder,
             }
         }
-        None => builder.with_inner_size([width, size::DIALOG_TEXT_MIN]).with_visible(false),
+        // Measured hidden in a window as tall as the dialog may grow: a part
+        // that scrolls takes the height it will have (egui keeps a scroll
+        // area within the room the window gives it), so the dialog is
+        // centred at its own height, not grown downward from a short one.
+        None => builder.with_inner_size([width, (main_height - size::DIALOG_CLEARANCE).max(size::DIALOG_TEXT_MIN)]).with_visible(false),
     };
     let (title, modal, raise) = (spec.title, spec.host == Host::Modal, spec.raise);
     let mut content = Some(content);
@@ -1881,7 +1886,13 @@ impl App {
             let found = crate::keys::matching(&window.filter);
             let below = size::INSET + size::CONTROL_HEIGHT;
             let height = (room(ui) - ui.min_rect().height() - below).clamp(size::DIALOG_TEXT_MIN, size::DIALOG_DOCUMENT);
-            egui::ScrollArea::vertical().max_height(height).auto_shrink([false, true]).show(ui, |ui| {
+            let mut list = egui::ScrollArea::vertical().max_height(height).auto_shrink([false, true]);
+            // It opens at the top of the list, whatever the focus moving to
+            // the filter as it opens asks.
+            if ctx.data(|d| d.get_temp::<u8>(opened_id(SHORTCUTS))).unwrap_or(0) < 3 {
+                list = list.vertical_scroll_offset(0.0);
+            }
+            list.show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 if found.is_empty() {
                     ui.label(RichText::new(format!("No key or action matches \"{}\".", window.filter.trim())).color(p.pencil));
@@ -1893,11 +1904,18 @@ impl App {
                     }
                     group_head(ui, &p, group);
                     for (action, key) in keys {
-                        let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), size::ROW_HEIGHT), egui::Sense::hover());
-                        let middle = rect.center().y;
-                        ui.painter().text(egui::pos2(rect.left(), middle), egui::Align2::LEFT_CENTER, *action, font.clone(), p.ink);
-                        let right = rect.right() - size::SCROLL_BAR - size::CONTROL_GAP;
-                        ui.painter().text(egui::pos2(right, middle), egui::Align2::RIGHT_CENTER, *key, font.clone(), p.pencil);
+                        // The key at the right; the action wraps in what is
+                        // left of the row, so a long one never runs into it.
+                        let width = ui.available_width();
+                        let right = width - size::SCROLL_BAR - size::CONTROL_GAP;
+                        let key_galley = ui.painter().layout_no_wrap(key.to_string(), font.clone(), p.pencil);
+                        let room = (right - key_galley.size().x - size::CONTROL_GAP).max(size::DIALOG_LABEL);
+                        let action_galley = ui.painter().layout(action.to_string(), font.clone(), p.ink, room);
+                        let lines = action_galley.size().y + size::ROW_HEIGHT - typeface::BASE_LINE;
+                        let (rect, response) = ui.allocate_exact_size(egui::vec2(width, lines.max(size::ROW_HEIGHT)), egui::Sense::hover());
+                        let pad = (size::ROW_HEIGHT - typeface::BASE_LINE) / 2.0;
+                        ui.painter().galley(egui::pos2(rect.left(), rect.top() + pad), action_galley, p.ink);
+                        ui.painter().galley(egui::pos2(rect.left() + right - key_galley.size().x, rect.top() + pad), key_galley, p.pencil);
                         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("{action}: {key}")));
                     }
                 }
