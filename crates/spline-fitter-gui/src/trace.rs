@@ -994,9 +994,6 @@ impl Trace {
             if probe.pin.is_some() && !facts.popup_open && key(egui::Key::Escape) {
                 probe.pin = None;
             }
-            // The trace with the keys: as the profile, a 2-point ink line
-            // along its top edge.
-            painter.rect_filled(Rect::from_min_size(rect.min, EVec2::new(rect.width(), Line::Thick.width())), 0.0, p.ink);
         }
         let measured = self.measured.as_ref().expect("measured above");
         // The curvature line, measured anew for the stretch in view and

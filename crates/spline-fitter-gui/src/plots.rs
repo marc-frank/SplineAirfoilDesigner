@@ -658,11 +658,6 @@ pub fn show_plot(
         view.autoscale();
         ui.ctx().request_repaint();
     }
-    // The profile with the keys: a 2-point ink line along its top edge.
-    if profile && response.response.has_focus() {
-        let top = Rect::from_min_size(outer.min, EVec2::new(outer.width(), Line::Thick.width()));
-        ui.painter().rect_filled(top, 0.0, p.ink);
-    }
     // Zoomed or panned: the autoscale button in the plot's lower left
     // corner, as pyqtgraph's "A".
     #[cfg(test)]
@@ -902,8 +897,7 @@ fn paint_profile_axes(
     let line = Stroke::new(Line::Thin.width(), p.rule);
     let gap = 2.0;
     let title_line = typeface::MICRO_LINE;
-    // The y title stands under the focus line (2-point ink) along the
-    // profile's top.
+    // The y title stands 2 points under the profile's top.
     let title_top = frame.top() - size::PROFILE_GUTTER[3] + Line::Thick.width();
     for (y, text) in y_ticks.levels.iter().flatten() {
         if *y < frame.top() - 0.5 || *y > frame.bottom() + 0.5 {

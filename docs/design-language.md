@@ -158,7 +158,7 @@ of about the size of the one before (neither twice the other) where the
 view shows it keeps the view; one elsewhere or of another size (in
 millimetres after a unit chord) is fitted.
 Autoscale leaves 16 points round the data. F6 or a click gives it the
-keys (a 2-point ink line along its top): arrows pan 48 points, + and -
+keys (nothing marks it, so nothing covers the plot): arrows pan 48 points, + and -
 zoom about the centre, 0 autoscales. Its keys are not typing: the
 window's keys (Delete, undo and redo, paste, Ctrl+A and Ctrl+C in the
 Points tab) still work, so picking a point leaves them in reach.
@@ -360,7 +360,7 @@ narrower than its gutters (a narrow page in the browser) is not drawn.
   "Show this place on the profile" zooms the profile to a tenth of the
   chord there (from the Trace tab, the sheet turns to the profile). F6 a
   second time gives the trace the keys (in the Trace tab the first time),
-  marked as the profile's are, a 2-point ink line along its top: Left and Right step the pinned point, Home and End the first
+  unmarked, as the profile: Left and Right step the pinned point, Home and End the first
   and last, 0 to 3 the whole outline and the three stretches.
 - **States**: no airfoil, not drawn; before a fit "Fit the airfoil to
   measure each point's deviation along the outline." and the data's
