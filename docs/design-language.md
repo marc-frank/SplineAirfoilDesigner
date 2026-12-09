@@ -653,9 +653,9 @@ In the body:
 - **The Report tab** heads with the run, what it is and its verdict
   (with several rows selected, under the line that names them; see
   comparing runs above). The
-  header stays pinned over the groups while it leaves them room for a
-  group head and the whole convergence chart (as tall as it measures); in
-  a lower sheet it scrolls with them. The report's charts sit in a page
+  header is not pinned: it is the first part of the content and scrolls
+  away with the groups, at every height, so the groups and the
+  convergence chart get the whole column. The report's charts sit in a page
   that scrolls: the wheel scrolls the page, Ctrl+wheel zooms a chart
   (`View::in_page`). Each report chart is as tall as what `show_plot`
   keeps round its plot area (the insets, the band above it, the tick

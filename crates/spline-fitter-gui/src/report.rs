@@ -251,50 +251,18 @@ impl App {
         inside.set_clip_rect(rect.intersect(ui.clip_rect()));
         if self.report_tab == 0 {
             let c = self.report_content();
-            // The header (the run, what it is, its verdict) stays pinned
-            // over the groups while it leaves them room for the
-            // convergence chart; in a lower sheet it scrolls with them.
-            let header = {
-                let mut probe = inside.new_child(
-                    egui::UiBuilder::new().max_rect(rect.shrink(size::INSET)).layout(Layout::top_down(Align::Min)).invisible(),
-                );
-                let _ = report_header(&mut probe, &p, &c);
-                probe.min_rect().height()
-            };
-            // The room the groups keep under a pinned header: a group's
-            // head and the convergence chart whole (as tall as it measures),
-            // with the insets around them. Where the header leaves less, it
-            // scrolls with the groups.
-            let least = size::CONTROL_HEIGHT + size::CONTROL_GAP + self.loss.height(&inside, rect.width() - 2.0 * size::INSET) + 2.0 * size::INSET;
-            let pinned = rect.height() - size::INSET - header >= least;
-            let mut groups = inside;
+            // The header (the run, what it is, its verdict) is the first
+            // part of the content: it scrolls away with the groups.
+            crate::theme::scroll_handles(&mut inside, &p);
             let mut action = None;
-            if pinned {
-                let mut head = groups.new_child(egui::UiBuilder::new().max_rect(rect.shrink(size::INSET)).layout(Layout::top_down(Align::Min)));
-                action = report_header(&mut head, &p, &c);
-                let drawn = head.min_rect();
-                debug_assert!((drawn.height() - header).abs() < 0.5, "the header measured {header}, drawn {}", drawn.height());
-                // The groups scroll under it, under a rule once scrolled.
-                let below = rect.with_min_y((drawn.bottom() + size::CONTROL_GAP).min(rect.bottom()));
-                groups = groups.new_child(egui::UiBuilder::new().max_rect(below).layout(Layout::top_down(Align::Min)));
-                groups.set_clip_rect(below.intersect(ui.clip_rect()));
-            }
-            crate::theme::scroll_handles(&mut groups, &p);
-            let margin = egui::Margin { top: if pinned { 0 } else { size::INSET as i8 }, ..egui::Margin::same(size::INSET as i8) };
-            let top = groups.max_rect().top();
-            let scrolled = egui::ScrollArea::vertical().id_salt("report_tab").auto_shrink([false, false]).show(&mut groups, |ui| {
-                egui::Frame::new().inner_margin(margin).show(ui, |ui| {
+            egui::ScrollArea::vertical().id_salt("report_tab").auto_shrink([false, false]).show(&mut inside, |ui| {
+                egui::Frame::new().inner_margin(egui::Margin::same(size::INSET as i8)).show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.spacing_mut().item_spacing.y = 0.0;
-                    if !pinned {
-                        action = report_header(ui, &p, &c);
-                    }
+                    action = report_header(ui, &p, &c);
                     self.report_groups(ui, &c);
                 });
             });
-            if pinned && scrolled.state.clamped_offset().y > 0.0 {
-                ui.painter().hline(rect.x_range(), top + 0.5, egui::Stroke::new(1.0, p.rule));
-            }
             if let Some(action) = action {
                 self.notice_action(action);
             }

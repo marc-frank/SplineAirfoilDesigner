@@ -563,7 +563,6 @@ fn the_x_axis_choice_is_at_the_right() {
     shot(&mut h, "c_chart_view");
     // The convergence chart's choices, in the report column.
     let column = h.state().regions.report.unwrap();
-    // (The report's header stays pinned: the choices scroll under it.)
     let log_scale = wheel_into_view(&mut h, column, "Log scale");
     let iterations = rects_of(&h, "Iterations").into_iter().find(|r| column.contains_rect(*r)).expect("Iterations over Log scale");
     assert!(column.contains_rect(log_scale) && iterations.bottom() <= log_scale.top(), "{iterations:?} {log_scale:?}");
@@ -5811,13 +5810,53 @@ fn the_convergence_chart_stays_in_the_report_after_a_fit() {
         let chart = h.state().convergence_seen.unwrap();
         wheel(&mut h, chart.center(), egui::Modifiers::COMMAND);
         assert!(!h.state().loss.view.follow, "Ctrl+wheel zooms the chart at {w}");
-        // In the column the header (the run and its verdict) stays pinned
-        // over the groups that scrolled.
-        if let Some(column) = r.report {
-            let title = rects_of(&h, "Run 1").into_iter().find(|t| column.contains(t.center()));
-            assert!(title.is_some_and(|t| t.top() < column.top() + 30.0 + 2.0 * crate::theme::size::INSET), "{title:?} in {column:?}");
-        }
         shot(&mut h, &format!("f_convergence_{w}"));
+    }
+}
+
+/// The report's header (the run's title, its sub-lines, what it is and its
+/// verdict) is the first part of the report, not a pinned header: wheeled
+/// down, it moves up with the groups by the same amount and scrolls out of
+/// the column.
+#[test]
+fn the_run_title_scrolls_away_with_the_report() {
+    for (w, ht) in [(1500.0, 950.0), (1366.0, 768.0)] {
+        let mut h = harness_of(w, ht);
+        h.state_mut().new_naca_airfoil("2412", 41, true);
+        h.run_steps(2);
+        h.state_mut().on_fit();
+        finish(&mut h);
+        h.state_mut().on_report();
+        h.run_steps(3);
+        let column = h.state().regions.report.expect("the report column");
+        let content_top = column.top() + crate::theme::size::BAR_HEIGHT;
+        let in_column = |h: &Harness<'static, App>, label: &str| {
+            rects_of(h, label).into_iter().find(|r| column.x_range().contains(r.center().x)).unwrap_or_else(|| panic!("{label} in the report at {w}"))
+        };
+        let (title, group) = (in_column(&h, "Run 1"), in_column(&h, "Deviation"));
+        assert!(title.top() >= content_top && title.bottom() <= group.top(), "{title:?} over {group:?} at {w}");
+        // A few turns of the wheel: the title moves with the groups.
+        for _ in 0..3 {
+            h.input_mut().events.push(egui::Event::PointerMoved(column.center()));
+            h.run_steps(1);
+            h.input_mut().events.push(egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Line,
+                delta: egui::vec2(0.0, -1.0),
+                modifiers: Default::default(),
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Wheel,
+            });
+            h.run_steps(12);
+        }
+        let (moved_title, moved_group) = (in_column(&h, "Run 1"), in_column(&h, "Deviation"));
+        let (by_title, by_group) = (title.top() - moved_title.top(), group.top() - moved_group.top());
+        assert!(by_group > 1.0, "the report scrolled at {w}: {group:?} to {moved_group:?}");
+        assert!((by_title - by_group).abs() < 0.5, "the title moved {by_title}, the groups {by_group} at {w}");
+        // Scrolled to the convergence chart, the title has left the column.
+        let _ = wheel_into_view(&mut h, column, "Log scale");
+        let gone = in_column(&h, "Run 1");
+        assert!(gone.bottom() <= content_top + 0.5, "{gone:?} above {content_top} at {w}");
+        shot(&mut h, &format!("f_report_scrolled_{w}"));
     }
 }
 
