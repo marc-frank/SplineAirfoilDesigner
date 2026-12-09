@@ -140,7 +140,7 @@ the choice stays readable.
 | Hover | within 12 points of the curve an ink ring on it; within 6 of a data point its readout ("Point 31: x 0.500587, y 0.072303. Deviation 7.31e-06, outside the curve", the file's decimals, the deviation in chords) on one line, never wrapped; a click selects its row in the Points tab. Of the marks in reach the nearest wins (a ring or a point measured from its edge, the curve from its line); marks within a point of each other are one place, taken in the order worst point, data point, curve, compared run, so the shown run's marks come before a compared run lying on them; a compared run's label under the pointer is that run's |
 | The key | a Micro pencil line a scale in use, on a sheet halo, in the frame's corner with the fewest marks (top right first), never over the callout |
 | The marked run | a 9-point ink dot ringed in the sheet colour |
-| Grid and axes | one grid level, at the major ticks, in `grid`; axes in `rule`; tick labels in pencil; never dashed |
+| Grid and axes | one grid level, at the major ticks, in `grid`; axes in `rule`; tick labels in pencil; never dashed. In the framed charts (the report's, the runs chart, the load window's preview) a tick label that would overlap one already drawn on its axis is left out (major labels first), and a log axis has one style of label: where any label in view takes the power form ("10⁻⁵"), all do ("10⁻⁴", not "0.0001") |
 
 Sky and earth on a plot mean only the sections (the comb, the curvature
 marks); the deviation's side is told by the shape of its tip, and alert
@@ -624,10 +624,19 @@ In the body:
   (with several rows selected, under the line that names them; see
   comparing runs above). The
   header stays pinned over the groups while it leaves them room for a
-  group head and the whole convergence chart (`GROUPS_LEAST`); in a lower
-  sheet it scrolls with them. The report's charts sit in a page that
-  scrolls: the wheel scrolls the page, Ctrl+wheel zooms a chart
-  (`View::in_page`).
+  group head and the whole convergence chart (as tall as it measures); in
+  a lower sheet it scrolls with them. The report's charts sit in a page
+  that scrolls: the wheel scrolls the page, Ctrl+wheel zooms a chart
+  (`View::in_page`). Each report chart is as tall as what `show_plot`
+  keeps round its plot area (the insets, the band above it, the tick
+  labels and the x title under it) and a plot area that holds its turned
+  y title whole and three major ticks 48 apart (`plots::chart_height`):
+  about 170 for the convergence chart, 183 for the shape chart, whose
+  "Percent of the chord" is the longer. The shape chart's key (a 20-point
+  sample of each line, 8 before its name in Base pencil, 16 between
+  entries, `size::KEY_SAMPLE`) stands in the band above the plot area,
+  ending at its right edge, so it never covers the curves; where one row
+  does not fit, the band grows a line for each row more.
 - **The log** across the full width under the sheet, past a draggable
   1-point rule (`widgets::drag_rule`, a 6-point grab): about 48 % of the
   body in whole rows (`LOG_SHARE`), dragged and remembered, a double-click

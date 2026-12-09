@@ -78,6 +78,25 @@ pub struct View {
     /// Points at the frame's bottom an automatic range keeps clear of the
     /// data (the sweep plan's baseline).
     pub clear_bottom: f32,
+    /// Where a framed chart drew its parts, as last drawn.
+    #[cfg(test)]
+    pub drawn: ChartDrawn,
+}
+
+/// Where a framed chart (not the profile) drew its parts, on screen.
+#[cfg(test)]
+#[derive(Debug, Clone, Default)]
+pub struct ChartDrawn {
+    /// The chart and its plot area.
+    pub outer: Option<Rect>,
+    pub frame: Option<Rect>,
+    /// The turned y title's box.
+    pub y_title: Option<Rect>,
+    /// The tick labels' boxes, as Qt measures them (0.8 of the line).
+    pub y_labels: Vec<Rect>,
+    pub x_labels: Vec<Rect>,
+    /// The key's entries: a sample and its name each.
+    pub key: Vec<Rect>,
 }
 
 impl Default for View {
@@ -105,6 +124,8 @@ impl Default for View {
             #[cfg(test)]
             zoom_readout: None,
             clear_bottom: 0.0,
+            #[cfg(test)]
+            drawn: ChartDrawn::default(),
         }
     }
 }
@@ -200,6 +221,67 @@ pub struct Axes<'a> {
     /// label each, the axis titles written level in the left gutter, and
     /// 16 points round the data when it autoscales.
     pub profile: bool,
+    /// The key of a framed chart: it stands in the band above the plot
+    /// area, so it never covers the data.
+    pub key: &'a [KeyEntry<'a>],
+}
+
+/// One entry of a chart's key: a sample of its line and its name.
+#[derive(Clone, Copy)]
+pub struct KeyEntry<'a> {
+    pub name: &'a str,
+    pub stroke: Stroke,
+    pub pattern: Line,
+}
+
+/// The key's rows, each its entries (index and width) laid out from the
+/// left, every row as wide as `room` at the most (an entry wider than that
+/// stands alone in its row).
+fn key_rows(key: &[KeyEntry], room: f32, measure: impl Fn(&str) -> f32) -> Vec<Vec<(usize, f32)>> {
+    let mut rows: Vec<Vec<(usize, f32)>> = Vec::new();
+    let mut used = 0.0;
+    for (i, entry) in key.iter().enumerate() {
+        let width = size::KEY_SAMPLE + size::LABEL_GAP + measure(entry.name);
+        match rows.last_mut() {
+            Some(row) if used + size::WIDE_GAP + width <= room => {
+                row.push((i, width));
+                used += size::WIDE_GAP + width;
+            }
+            _ => {
+                rows.push(vec![(i, width)]);
+                used = width;
+            }
+        }
+    }
+    rows
+}
+
+/// The room a framed chart `width` wide gives a row of its key: from its
+/// left axis margin to its plot area's right edge.
+fn key_room(width: f32) -> f32 {
+    width - 2.0 * FRAME_INSET - AXIS_MARGIN - PLOT_MARGIN
+}
+
+/// The band above a framed chart's plot area: the plot margin, and a line
+/// more for each row of its key past the first.
+fn top_band(rows: usize) -> f32 {
+    PLOT_MARGIN + rows.saturating_sub(1) as f32 * typeface::BASE_LINE
+}
+
+/// The key's names: Base pencil.
+fn key_font() -> egui::FontId {
+    egui::FontId::proportional(typeface::BASE)
+}
+
+/// The least height of a framed chart `width` wide: what `show_plot` keeps
+/// round the plot area (the insets, the band above it with the key, the
+/// tick labels and the x title under it) and a plot area that holds the
+/// turned y title whole and three major ticks at their least spacing.
+pub fn chart_height(ui: &Ui, view: &View, axes: &Axes, width: f32) -> f32 {
+    let rows = key_rows(axes.key, key_room(width), |s| crate::fonts::layout_width(ui, s, &key_font())).len();
+    let around = 2.0 * FRAME_INSET + top_band(rows) + AXIS_MARGIN + view.bottom_text + TICK_OFFSET[1] + LABEL_EXTENT;
+    let title = if axes.y_label.is_empty() { 0.0 } else { crate::fonts::layout_width(ui, axes.y_label, &egui::FontId::proportional(typeface::BASE)) };
+    (around + title.max(2.0 * size::PROFILE_TICK_MIN)).ceil()
 }
 
 /// The pixel padding of a marker `side` pixels wide with a `pen` outline.
@@ -276,10 +358,13 @@ fn axis_ticks(
             let decade = axes::decade_in_view(range.0, range.1);
             let levels = axes::tick_values(range.0, range.1, length as f64, log);
             let levels = if whole && !log { axes::whole_number_levels(levels, range.0, range.1) } else { levels };
+            // One style of label on a log axis: powers of ten for all where
+            // any needs one.
+            let powers = log && axes::log_in_powers(levels.iter().flat_map(|l| &l.values), decade);
             levels
                 .into_iter()
                 .map(|l| {
-                    let strings = axes::tick_strings(&l.values, l.spacing, log, decade);
+                    let strings = axes::tick_strings(&l.values, l.spacing, log, decade, powers);
                     (l.values, strings)
                 })
                 .collect()
@@ -375,13 +460,16 @@ pub fn show_plot(
     let radius = egui::CornerRadius::ZERO;
     ui.painter().rect_filled(outer, radius, p.sheet);
     let item = outer.shrink(FRAME_INSET);
+    // The key's rows, in the band above the plot area.
+    let key_font = key_font();
+    let key = if axes.profile { vec![] } else { key_rows(axes.key, key_room(outer.width()), |s| crate::fonts::layout_width(ui, s, &key_font)) };
     let frame = if axes.profile {
         profile_frame(outer, view.gutter_left)
     } else {
         ui.painter().rect_stroke(outer, radius, Stroke::new(1.0, p.rule), egui::StrokeKind::Inside);
         let left = item.left() + AXIS_MARGIN + view.left_text + TICK_OFFSET[0] + LABEL_EXTENT;
         let bottom = item.bottom() - AXIS_MARGIN - (view.bottom_text + TICK_OFFSET[1] + LABEL_EXTENT);
-        Rect::from_min_max(egui::pos2(left, item.top() + PLOT_MARGIN), egui::pos2(item.right() - PLOT_MARGIN, bottom))
+        Rect::from_min_max(egui::pos2(left, item.top() + top_band(key.len())), egui::pos2(item.right() - PLOT_MARGIN, bottom))
     };
     let frame = if frame.width() > 1.0 && frame.height() > 1.0 { frame } else { Rect::from_min_size(item.min, EVec2::splat(2.0)) };
 
@@ -674,30 +762,46 @@ pub fn show_plot(
         }
         return response.response;
     }
+    #[cfg(test)]
+    let mut drawn = ChartDrawn { outer: Some(outer), frame: Some(frame), ..ChartDrawn::default() };
+    // A label that would overlap one already drawn on its axis is left
+    // out: the levels come major first, so a major label never gives way.
+    let clear = |taken: &[(f32, f32)], from: f32, to: f32| taken.iter().all(|&(a, b)| to <= a || from >= b);
+    let mut taken: Vec<(f32, f32)> = Vec::new();
     let mut widest: f32 = 0.0;
     for (y, text) in y_ticks.levels.iter().flatten() {
         let Some(text) = text else { continue };
         let galley = painter.layout_no_wrap(text.clone(), tick_font.clone(), p.pencil);
         let size = galley.size();
         let half = (size.y * 0.8).ceil() / 2.0;
-        if y - half < frame.top() - 0.5 || y + half > frame.bottom() + 0.5 {
+        if y - half < frame.top() - 0.5 || y + half > frame.bottom() + 0.5 || !clear(&taken, y - half, y + half) {
             continue;
         }
+        taken.push((y - half, y + half));
         // As wide as Qt lays the label out, right-aligned at the offset.
         let width = measure(text).x;
         widest = widest.max(width);
-        painter.galley(egui::pos2(frame.left() - TICK_OFFSET[0] - width, y - size.y / 2.0), galley, p.pencil);
+        let left = frame.left() - TICK_OFFSET[0] - width;
+        #[cfg(test)]
+        drawn.y_labels.push(Rect::from_min_max(egui::pos2(left, y - half), egui::pos2(left + width, y + half)));
+        painter.galley(egui::pos2(left, y - size.y / 2.0), galley, p.pencil);
     }
+    let mut taken: Vec<(f32, f32)> = Vec::new();
     let mut tallest: f32 = 0.0;
     for (x, text) in x_ticks.levels.iter().flatten() {
         let Some(text) = text else { continue };
         let galley = painter.layout_no_wrap(text.clone(), tick_font.clone(), p.pencil);
         let size = galley.size();
-        if x - size.x / 2.0 < frame.left() - 0.5 || x + size.x / 2.0 > frame.right() + 0.5 {
+        let (from, to) = (x - size.x / 2.0, x + size.x / 2.0);
+        if from < frame.left() - 0.5 || to > frame.right() + 0.5 || !clear(&taken, from, to) {
             continue;
         }
+        taken.push((from, to));
         tallest = tallest.max(size.y * 0.8);
-        painter.galley(egui::pos2(x - size.x / 2.0, frame.bottom() + TICK_OFFSET[1] + 0.5), galley, p.pencil);
+        let top = frame.bottom() + TICK_OFFSET[1] + 0.5;
+        #[cfg(test)]
+        drawn.x_labels.push(Rect::from_min_max(egui::pos2(from, top), egui::pos2(to, top + size.y * 0.8)));
+        painter.galley(egui::pos2(from, top), galley, p.pencil);
     }
     let label_font = egui::FontId::proportional(typeface::BASE);
     if !axes.x_label.is_empty() {
@@ -709,7 +813,32 @@ pub fn show_plot(
         let galley = painter.layout_no_wrap(axes.y_label.to_string(), label_font, p.pencil);
         let center = egui::pos2(item.left() + AXIS_MARGIN + 6.0, frame.center().y);
         let at = center + EVec2::new(-galley.size().y / 2.0, galley.size().x / 2.0);
+        #[cfg(test)]
+        {
+            drawn.y_title = Some(Rect::from_min_size(at - EVec2::new(0.0, galley.size().x), EVec2::new(galley.size().y, galley.size().x)));
+        }
         painter.add(egui::epaint::TextShape::new(at, galley, p.pencil).with_angle(-std::f32::consts::FRAC_PI_2));
+    }
+    // The key, a row per line of the band above the plot area, each row
+    // ending at the plot area's right edge: a sample of each line, then its
+    // name.
+    let first = item.top() + top_band(key.len()) / 2.0 - (key.len().saturating_sub(1)) as f32 * typeface::BASE_LINE / 2.0;
+    for (r, row) in key.iter().enumerate() {
+        let y = first + r as f32 * typeface::BASE_LINE;
+        let width: f32 = row.iter().map(|(_, w)| w).sum::<f32>() + row.len().saturating_sub(1) as f32 * size::WIDE_GAP;
+        let mut x = frame.right() - width;
+        for &(i, w) in row {
+            let entry = &axes.key[i];
+            entry.pattern.draw(&painter, &[egui::pos2(x, y), egui::pos2(x + size::KEY_SAMPLE, y)], entry.stroke, 0.0);
+            painter.text(egui::pos2(x + size::KEY_SAMPLE + size::LABEL_GAP, y), egui::Align2::LEFT_CENTER, entry.name, key_font.clone(), p.pencil);
+            #[cfg(test)]
+            drawn.key.push(Rect::from_min_size(egui::pos2(x, y - typeface::BASE_LINE / 2.0), EVec2::new(w, typeface::BASE_LINE)));
+            x += w + size::WIDE_GAP;
+        }
+    }
+    #[cfg(test)]
+    {
+        view.drawn = drawn;
     }
     let left_text = axes::text_space(view.left_text, widest);
     let bottom_text = axes::text_space(view.bottom_text, tallest.max(18.0));
@@ -742,7 +871,7 @@ fn profile_ticks(range: (f64, f64), length: f32, to_screen: impl Fn(f64) -> f32,
             // Whole multiples of the step: zero is exactly zero.
             let (first, last) = ((lo / step).ceil() as i64, (hi / step).floor() as i64);
             let values: Vec<f64> = (first..=last).map(|k| k as f64 * step).collect();
-            let labels = axes::tick_strings(&values, Some(step), false, false);
+            let labels = axes::tick_strings(&values, Some(step), false, false, false);
             if labels.iter().all(|l| measure(l) + size::LABEL_GAP <= room) {
                 return AxisTicks { levels: vec![values.iter().zip(labels).map(|(&v, l)| (to_screen(v), Some(l))).collect()] };
             }
@@ -1590,6 +1719,7 @@ impl MainPlot {
             equal_aspect: true,
             marker_pad: 0.0,
             profile: true,
+            key: &[],
         };
         let mut view = std::mem::take(&mut self.view);
         view.clear_below = self.notice.map(|r| r.bottom() + size::CONTROL_GAP);
@@ -2464,8 +2594,24 @@ impl LossPlot {
             .collect()
     }
 
-    pub fn show(&mut self, ui: &mut Ui, p: &Palette, motion_ms: u64) {
+    /// Its axes: iterations or time along x, either of them or both on a
+    /// log scale.
+    fn axes(&self) -> Axes<'static> {
         let (log_x, log_y) = (self.log_mode == 1 || self.log_mode == 3, self.log_mode >= 2);
+        let x_label = if self.x_axis == 0 { "Iterations" } else { "Time (s)" };
+        let marker_pad = marker_pad(size::RUN_DOT, 0.0);
+        Axes { x_label, y_label: "RMS error", log_x, log_y, x_ticks: None, whole_x: false, y_ticks: None, whole_y: false, equal_aspect: false, marker_pad, profile: false, key: &[] }
+    }
+
+    /// Its height `width` wide: its y title whole and three major ticks
+    /// ([`chart_height`]).
+    pub fn height(&self, ui: &Ui, width: f32) -> f32 {
+        chart_height(ui, &self.view, &self.axes(), width)
+    }
+
+    pub fn show(&mut self, ui: &mut Ui, p: &Palette, motion_ms: u64) {
+        let axes = self.axes();
+        let (log_x, log_y) = (axes.log_x, axes.log_y);
         let points = self.points();
         if self.view.follow {
             let logged = points.iter().filter_map(|q| {
@@ -2477,10 +2623,6 @@ impl LossPlot {
                 self.view.fit(Some(b));
             }
         }
-        let x_label = if self.x_axis == 0 { "Iterations" } else { "Time (s)" };
-        let pad = marker_pad(size::RUN_DOT, 0.0);
-        let axes =
-            Axes { x_label, y_label: "RMS error", log_x, log_y, x_ticks: None, whole_x: false, y_ticks: None, whole_y: false, equal_aspect: false, marker_pad: pad, profile: false };
         show_plot(ui, p, "loss_plot", &mut self.view, &axes, motion_ms, |c| {
             c.markers(points.iter().copied(), Marker::Circle, size::RUN_DOT, p.pencil, Stroke::NONE);
         });
@@ -2622,6 +2764,7 @@ impl ComparisonPlot {
             // marker never rescales the plot.
             marker_pad: marker_pad(size::SHOWN_RING, 2.0),
             profile: false,
+            key: &[],
         };
         let (points, marked, connected, tolerance) = (&self.points, &self.marked, self.connected, self.tolerance);
         let (series, exceptions, shown, plan) = (&self.series, &self.exceptions, self.shown, self.plan.as_ref());
@@ -2773,24 +2916,17 @@ fn paint_best(c: &Canvas, p: &Palette, best: [f64; 2]) -> Option<Rect> {
     Some(rect)
 }
 
-/// The chart legend (pyqtgraph's, 12 px in from the top right): its
-/// names end this far from the plot's right edge, the first row's centre
-/// this far below its top, rows this far apart.
-const LEGEND_INSET: f32 = 25.0;
-const LEGEND_FIRST: f32 = 34.0;
-const LEGEND_ROW: f32 = 24.0;
+/// The shape chart's key: the thickness and the camber, as their lines.
+fn shape_key(p: &Palette) -> [KeyEntry<'static>; 2] {
+    [
+        KeyEntry { name: "Thickness", stroke: Stroke::new(Line::Medium.width(), p.pencil), pattern: Line::Medium },
+        KeyEntry { name: "Camber", stroke: Stroke::new(Line::Medium.width(), p.edge), pattern: Line::Dashed },
+    ]
+}
 
-/// Thickness and camber along the chord, in percent, each maximum marked.
-pub fn shape_plot(ui: &mut Ui, p: &Palette, shape: &spline_fitter::bspline_varpro::airfoil::Shape, view: &mut View) {
-    let pct = |xs: &[f64], ys: &[f64]| xs.iter().zip(ys).map(|(x, y)| [100.0 * x, 100.0 * y]).collect::<Vec<_>>();
-    let thickness = pct(&shape.stations, &shape.thickness);
-    let camber = pct(&shape.stations, &shape.camber);
-    // Fitted to the chart until zoomed or panned; a double-click or the
-    // autoscale button fits it again.
-    if view.follow {
-        view.fit(bounds_of(thickness.iter().chain(camber.iter()).copied()));
-    }
-    let axes = Axes {
+/// The shape chart's axes.
+fn shape_axes<'a>(key: &'a [KeyEntry<'a>]) -> Axes<'a> {
+    Axes {
         x_label: "Chord (%)",
         y_label: "Percent of the chord",
         log_x: false,
@@ -2802,7 +2938,28 @@ pub fn shape_plot(ui: &mut Ui, p: &Palette, shape: &spline_fitter::bspline_varpr
         equal_aspect: false,
         marker_pad: marker_pad(7.0, 2.0),
         profile: false,
-    };
+        key,
+    }
+}
+
+/// The shape chart's height `width` wide: its y title whole, three major
+/// ticks and its key above the plot area ([`chart_height`]).
+pub fn shape_height(ui: &Ui, p: &Palette, view: &View, width: f32) -> f32 {
+    chart_height(ui, view, &shape_axes(&shape_key(p)), width)
+}
+
+/// Thickness and camber along the chord, in percent, each maximum marked.
+pub fn shape_plot(ui: &mut Ui, p: &Palette, shape: &spline_fitter::bspline_varpro::airfoil::Shape, view: &mut View) {
+    let pct = |xs: &[f64], ys: &[f64]| xs.iter().zip(ys).map(|(x, y)| [100.0 * x, 100.0 * y]).collect::<Vec<_>>();
+    let thickness = pct(&shape.stations, &shape.thickness);
+    let camber = pct(&shape.stations, &shape.camber);
+    // Fitted to the chart until zoomed or panned; a double-click or the
+    // autoscale button fits it again.
+    if view.follow {
+        view.fit(bounds_of(thickness.iter().chain(camber.iter()).copied()));
+    }
+    let key = shape_key(p);
+    let axes = shape_axes(&key);
     show_plot(ui, p, "shape_plot", view, &axes, 0, |c| {
         c.polyline(thickness.iter().copied(), Stroke::new(Line::Medium.width(), p.pencil), Line::Medium);
         c.polyline(camber.iter().copied(), Stroke::new(Line::Medium.width(), p.edge), Line::Dashed);
@@ -2820,21 +2977,6 @@ pub fn shape_plot(ui: &mut Ui, p: &Palette, shape: &spline_fitter::bspline_varpr
             p.edge,
             Stroke::new(Line::Thick.width(), p.sheet),
         );
-        // The legend: a line sample beside each name, inset at the top right.
-        let font = egui::FontId::proportional(typeface::BASE);
-        let names = [("Thickness", p.pencil, Line::Medium), ("Camber", p.edge, Line::Dashed)];
-        let widest =
-            names.iter().map(|(n, ..)| c.painter.layout_no_wrap(n.to_string(), font.clone(), p.pencil).size().x).fold(0.0, f32::max);
-        let left = c.frame().right() - LEGEND_INSET - widest;
-        for (i, (name, color, pattern)) in names.into_iter().enumerate() {
-            // A short chart (the bottom block) keeps its legend in the top
-            // corner, clear of the thickness curve.
-            let (first, row) = if c.frame().height() < 160.0 { (8.0, 16.0) } else { (LEGEND_FIRST, LEGEND_ROW) };
-            let y = c.frame().top() + first + i as f32 * row;
-            let sample = [egui::pos2(left - 30.0, y), egui::pos2(left - 10.0, y)];
-            pattern.draw(&c.painter, &sample, Stroke::new(Line::Medium.width(), color), 0.0);
-            c.painter.text(egui::pos2(left, y), egui::Align2::LEFT_CENTER, name, font.clone(), p.pencil);
-        }
     });
 }
 

@@ -48,14 +48,6 @@ pub const GROUPS: [(&str, bool); 6] =
 
 /// The label column of a group's facts.
 const LABEL_WIDTH: f32 = 112.0;
-/// The room the Report tab's groups keep under a pinned header: a group's
-/// head and the convergence chart whole, with the insets around them.
-/// Where the header leaves less, it scrolls with the groups.
-const GROUPS_LEAST: f32 = size::CONTROL_HEIGHT + size::CONTROL_GAP + CONVERGENCE_HEIGHT + 2.0 * size::INSET;
-/// The inline charts: the convergence chart and the shape chart, with
-/// their tick labels.
-const CONVERGENCE_HEIGHT: f32 = 88.0;
-const SHAPE_HEIGHT: f32 = 80.0;
 
 /// The verdict of the shown run: a lamp when it needs attention, its short
 /// form for the sheet's title row, and the sentence the report heads with.
@@ -269,7 +261,12 @@ impl App {
                 let _ = report_header(&mut probe, &p, &c);
                 probe.min_rect().height()
             };
-            let pinned = rect.height() - size::INSET - header >= GROUPS_LEAST;
+            // The room the groups keep under a pinned header: a group's
+            // head and the convergence chart whole (as tall as it measures),
+            // with the insets around them. Where the header leaves less, it
+            // scrolls with the groups.
+            let least = size::CONTROL_HEIGHT + size::CONTROL_GAP + self.loss.height(&inside, rect.width() - 2.0 * size::INSET) + 2.0 * size::INSET;
+            let pinned = rect.height() - size::INSET - header >= least;
             let mut groups = inside;
             let mut action = None;
             if pinned {
@@ -980,7 +977,9 @@ impl App {
             }
             if group.chart == Chart::Shape {
                 ui.add_space(size::CONTROL_GAP);
-                let (rect, _) = ui.allocate_exact_size(egui::vec2(width, SHAPE_HEIGHT), Sense::hover());
+                // As tall as its y title, three major ticks and its key need.
+                let height = self.report_panel.as_ref().map_or(0.0, |panel| crate::plots::shape_height(ui, &p, &panel.view, width));
+                let (rect, _) = ui.allocate_exact_size(egui::vec2(width, height), Sense::hover());
                 // Measured the first time it is drawn.
                 if self.report_panel.as_ref().is_some_and(|panel| panel.shape.is_none()) {
                     let shape = self.fit.as_ref().and_then(|f| spline_fitter::bspline_varpro::airfoil::thickness_and_camber(&f.curves()).ok());
@@ -1004,7 +1003,8 @@ impl App {
     fn convergence_chart(&mut self, ui: &mut Ui, width: f32) {
         let p = self.palette.clone();
         let width = width.max(0.0);
-        let (rect, _) = ui.allocate_exact_size(egui::vec2(width, CONVERGENCE_HEIGHT), Sense::hover());
+        // As tall as its y title and three major ticks need.
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(width, self.loss.height(ui, width)), Sense::hover());
         // What of it is in view (the tests read it).
         let seen = rect.intersect(ui.clip_rect());
         self.convergence_seen = (seen.is_positive()).then_some(seen);

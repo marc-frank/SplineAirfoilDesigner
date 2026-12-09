@@ -1161,6 +1161,13 @@ Python results), and differs on purpose where the behaviour was a defect:
   again and follows it. Before, a double-click only set the airfoil and
   runs plots to follow without fitting them, so only the convergence and
   shape plots rescaled.
+- The report's convergence and shape charts are as tall as their y title
+  and three major ticks need (the spec has the shape plot at least 200
+  px; here it is 183, its title's length); the shape chart's key
+  stands above its plot area, where the spec puts it inside at (-12, 12)
+  over the thickness curve. A log axis writes every label as a power of
+  ten where any needs one ("10⁻⁴" beside "10⁻⁵", not "0.0001"), and a
+  tick label that would overlap another is left out.
 - Ctrl+Enter fits (also from a field you are typing in: the typed value
   counts), Esc cancels a running fit; Python had no keys for either.
 - The sidebar hides to a rail (the chevron in its head, View > Sidebar or

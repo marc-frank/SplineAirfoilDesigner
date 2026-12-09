@@ -2253,6 +2253,7 @@ fn read_report_content(ui: &mut Ui, p: &Palette, report: &mut ReadReport, motion
         equal_aspect: true,
         marker_pad: crate::plots::marker_pad(size::MARKED_RING, 1.5),
         profile: false,
+        key: &[],
     };
     let preview = (room(ui) - ui.min_rect().height() - after + size::INSET).clamp(PREVIEW_MIN, PREVIEW_MAX);
     let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), preview), egui::Sense::hover());

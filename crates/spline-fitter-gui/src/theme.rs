@@ -624,6 +624,10 @@ pub mod size {
     pub const HOVER_POINT: f32 = 6.0;
     /// A legend swatch.
     pub const SWATCH: [f32; 2] = [16.0, 12.0];
+    /// A framed chart's key (the report's shape chart): a sample of each
+    /// line this long, `LABEL_GAP` before its name, `WIDE_GAP` between
+    /// entries, in the band above the plot area.
+    pub const KEY_SAMPLE: f32 = 20.0;
     /// The trace (section 6): each channel's height in a sheet at least so
     /// tall, tallest first; below the last, one channel of the last height
     /// in a sheet at least `TRACE_ONE_CHANNEL` tall, and none below that.

@@ -5729,9 +5729,11 @@ fn the_convergence_chart_stays_in_the_report_after_a_fit() {
         let r = h.state().regions;
         let area = r.report.unwrap_or(egui::Rect::from_min_max(egui::pos2(r.sheet.left(), r.title.bottom()), r.sheet.max));
         let mut seen = egui::Rect::NOTHING;
+        // The chart is as tall as it measures.
+        let whole = h.state().loss.view.drawn.outer.expect("the chart is drawn").height();
         for _ in 0..40 {
             seen = h.state().convergence_seen.unwrap_or(egui::Rect::NOTHING);
-            if seen.height() >= 88.0 {
+            if seen.height() >= whole - 0.5 {
                 break;
             }
             h.input_mut().events.push(egui::Event::PointerMoved(area.center()));
@@ -5745,7 +5747,7 @@ fn the_convergence_chart_stays_in_the_report_after_a_fit() {
             });
             h.run_steps(12);
         }
-        assert!(seen.height() >= 88.0 && area.contains_rect(seen), "{seen:?} in {area:?} at {w}");
+        assert!(seen.height() >= whole - 0.5 && area.contains_rect(seen), "{seen:?} in {area:?} at {w}");
         // Scrolling the report past the chart did not zoom it: it still
         // follows its data. A turn of the wheel on it scrolls the report.
         assert!(h.state().loss.view.follow, "the chart was zoomed as it passed under the pointer at {w}");
@@ -5777,6 +5779,74 @@ fn the_convergence_chart_stays_in_the_report_after_a_fit() {
             assert!(title.is_some_and(|t| t.top() < column.top() + 30.0 + 2.0 * crate::theme::size::INSET), "{title:?} in {column:?}");
         }
         shot(&mut h, &format!("f_convergence_{w}"));
+    }
+}
+
+/// The report's charts are as tall as their content needs: each shows its
+/// turned y title whole inside the chart, a plot area with room for three
+/// major ticks, tick labels that do not overlap, and the shape chart's key
+/// in the band above its plot area, off the data. In the column and in a
+/// folded window's Report tab, on a linear and a log axis.
+#[test]
+fn the_report_charts_show_their_axis_titles_and_labels_whole() {
+    use crate::plots::ChartDrawn;
+    let check = |d: &ChartDrawn, name: &str, w: f32| {
+        let (outer, frame) = (d.outer.unwrap_or_else(|| panic!("{name} drawn at {w}")), d.frame.unwrap());
+        let title = d.y_title.unwrap_or_else(|| panic!("{name}'s y title at {w}"));
+        assert!(outer.contains_rect(title), "{name}'s y title {title:?} cut by its chart {outer:?} at {w}");
+        assert!(title.height() <= frame.height() + 0.5, "{name}'s y title {title:?} longer than its plot area {frame:?} at {w}");
+        assert!(frame.height() >= 2.0 * crate::theme::size::PROFILE_TICK_MIN - 0.5, "{name}'s plot area {frame:?} at {w}");
+        assert!(!d.y_labels.is_empty() && !d.x_labels.is_empty(), "{name} has tick labels at {w}");
+        let overlap = |a: &egui::Rect, b: &egui::Rect| a.intersect(*b).is_positive();
+        for labels in [&d.y_labels, &d.x_labels] {
+            for (i, a) in labels.iter().enumerate() {
+                assert!(outer.contains_rect(*a), "{name}'s tick label {a:?} cut at {w}");
+                assert!(labels[i + 1..].iter().all(|b| !overlap(a, b)), "{name}'s tick labels overlap at {w}: {labels:?}");
+            }
+        }
+        for k in &d.key {
+            assert!(outer.contains_rect(*k) && k.bottom() <= frame.top() + 0.5, "{name}'s key {k:?} off the plot area {frame:?} at {w}");
+        }
+    };
+    for (w, ht) in [(1500.0, 950.0), (911.0, 512.0)] {
+        let mut h = harness_of(w, ht);
+        h.state_mut().new_naca_airfoil("2412", 41, true);
+        h.run_steps(2);
+        h.state_mut().on_fit();
+        finish(&mut h);
+        h.state_mut().on_report();
+        h.state_mut().store.set_bool("report/open/Shape", true);
+        h.run_steps(4);
+        for log_mode in [2, 0] {
+            h.state_mut().loss.log_mode = log_mode;
+            h.state_mut().loss.view.autoscale();
+            h.run_steps(4);
+            check(&h.state().loss.view.drawn, &format!("the convergence chart ({log_mode})"), w);
+        }
+        let shape = &h.state().report_panel.as_ref().expect("the report's panel").view.drawn;
+        check(shape, "the shape chart", w);
+        assert_eq!(shape.key.len(), 2, "Thickness and Camber in the key at {w}");
+        // Wheel the report down until the shape chart is in view, for the
+        // screenshot.
+        let r = h.state().regions;
+        let area = r.report.unwrap_or(egui::Rect::from_min_max(egui::pos2(r.sheet.left(), r.title.bottom()), r.sheet.max));
+        for _ in 0..40 {
+            let outer = h.state().report_panel.as_ref().and_then(|panel| panel.view.drawn.outer);
+            if outer.is_some_and(|o| o.bottom() <= area.bottom()) {
+                break;
+            }
+            h.input_mut().events.push(egui::Event::PointerMoved(area.center()));
+            h.run_steps(1);
+            h.input_mut().events.push(egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Line,
+                delta: egui::vec2(0.0, -1.0),
+                modifiers: Default::default(),
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Wheel,
+            });
+            h.run_steps(12);
+        }
+        shot(&mut h, &format!("f_report_charts_{w}"));
     }
 }
 

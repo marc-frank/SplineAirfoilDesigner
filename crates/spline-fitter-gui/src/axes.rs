@@ -105,8 +105,23 @@ fn g(v: f64, digits: usize) -> String {
     spline_fitter::formatting::format_spec(v, &format!(".{digits}g"))
 }
 
-/// Labels of the ticks of one level; the display decimal point.
-pub fn tick_strings(values: &[f64], spacing: Option<f64>, log: bool, decade_in_view: bool) -> Vec<String> {
+/// `10ⁿ` in superscript digits.
+fn power_of_ten(n: i64) -> String {
+    let sign = if n < 0 { "⁻" } else { "" };
+    let digits: String = n.unsigned_abs().to_string().chars().map(|c| SUPERSCRIPT[c.to_digit(10).unwrap_or(0) as usize]).collect();
+    format!("10{sign}{digits}")
+}
+
+/// Whether a log axis labels `values` (in decades) as powers of ten: when
+/// any label it shows would take the exponent form ("10⁻⁵"), all do
+/// ("10⁻⁴", not "0.0001"), so the axis has one style of label.
+pub fn log_in_powers<'a>(values: impl IntoIterator<Item = &'a f64>, decade_in_view: bool) -> bool {
+    values.into_iter().any(|&v| (!decade_in_view || (v - v.round()).abs() < 1e-9) && g(10f64.powf(v), 1).contains('e'))
+}
+
+/// Labels of the ticks of one level; the display decimal point. On a log
+/// axis with `powers` ([`log_in_powers`]) every label is a power of ten.
+pub fn tick_strings(values: &[f64], spacing: Option<f64>, log: bool, decade_in_view: bool, powers: bool) -> Vec<String> {
     let point = spline_fitter::formatting::decimal_point();
     if log {
         return values
@@ -114,6 +129,16 @@ pub fn tick_strings(values: &[f64], spacing: Option<f64>, log: bool, decade_in_v
             .map(|&v| {
                 if decade_in_view && (v - v.round()).abs() >= 1e-9 {
                     return String::new();
+                }
+                if powers {
+                    // The decade below the value and the one digit on it.
+                    let mut n = (v + 1e-9).floor() as i64;
+                    let mut mantissa = g(10f64.powf(v - n as f64), 1);
+                    if mantissa == "10" {
+                        (mantissa, n) = ("1".to_string(), n + 1);
+                    }
+                    let lead = if mantissa == "1" { String::new() } else { format!("{mantissa}·") };
+                    return format!("{lead}{}", power_of_ten(n)).replace('.', &point.to_string());
                 }
                 let e = g(10f64.powf(v), 1);
                 let text = match e.split_once('e') {
@@ -214,11 +239,29 @@ mod tests {
 
     #[test]
     fn labels_read_like_python() {
-        assert_eq!(tick_strings(&[0.0, 0.2, 1.0], Some(0.2), false, false), ["0", "0.2", "1.0"]);
-        assert_eq!(tick_strings(&[-0.5], Some(0.1), false, false), ["-0.5"]);
-        assert_eq!(tick_strings(&[5.0, 10.0], Some(5.0), false, false), ["5", "10"]);
-        assert_eq!(tick_strings(&[-5.0, -6.0, 2f64.log10() - 6.0], None, true, true), ["10⁻⁵", "10⁻⁶", ""]);
-        assert_eq!(tick_strings(&[2f64.log10() - 6.0], None, true, false), ["2·10⁻⁶"]);
+        assert_eq!(tick_strings(&[0.0, 0.2, 1.0], Some(0.2), false, false, false), ["0", "0.2", "1.0"]);
+        assert_eq!(tick_strings(&[-0.5], Some(0.1), false, false, false), ["-0.5"]);
+        assert_eq!(tick_strings(&[5.0, 10.0], Some(5.0), false, false, false), ["5", "10"]);
+        assert_eq!(tick_strings(&[-5.0, -6.0, 2f64.log10() - 6.0], None, true, true, false), ["10⁻⁵", "10⁻⁶", ""]);
+        assert_eq!(tick_strings(&[2f64.log10() - 6.0], None, true, false, false), ["2·10⁻⁶"]);
+    }
+
+    /// A log axis from 1 down to 10⁻⁵ writes every decade as a power of
+    /// ten, not "0.0001" beside "10⁻⁵"; one whose labels all read plainly
+    /// keeps them so.
+    #[test]
+    fn a_log_axis_has_one_style_of_label() {
+        let decades: Vec<f64> = (-5..=1).map(f64::from).collect();
+        assert!(log_in_powers(&decades, true));
+        assert_eq!(tick_strings(&decades, Some(1.0), true, true, true), ["10⁻⁵", "10⁻⁴", "10⁻³", "10⁻²", "10⁻¹", "10⁰", "10¹"]);
+        let multiples = [2f64.log10() - 4.0, 5f64.log10() - 4.0, 9f64.log10() - 3.0];
+        assert_eq!(tick_strings(&multiples, None, true, false, true), ["2·10⁻⁴", "5·10⁻⁴", "9·10⁻³"]);
+        let plain = [-2.0, -1.0, 0.0];
+        assert!(!log_in_powers(&plain, true));
+        assert_eq!(tick_strings(&plain, Some(1.0), true, true, false), ["0.01", "0.1", "1"]);
+        // A multiple between decades is not labelled where a decade is in
+        // view, so it does not decide the style.
+        assert!(!log_in_powers(&[-1.0, 2f64.log10() - 5.0], true));
     }
 
     #[test]
@@ -246,7 +289,7 @@ mod tests {
         let levels = whole_number_levels(tick_values(24.95, 26.05, 400.0, false), 24.95, 26.05);
         assert_eq!(levels.len(), 1);
         assert_eq!(levels[0].values, vec![25.0, 26.0]);
-        assert_eq!(tick_strings(&levels[0].values, levels[0].spacing, false, false), vec!["25", "26"]);
+        assert_eq!(tick_strings(&levels[0].values, levels[0].spacing, false, false, false), vec!["25", "26"]);
         // A wide range keeps its whole-number levels as they are.
         let wide = tick_values(0.0, 60.0, 400.0, false);
         let kept = whole_number_levels(wide.clone(), 0.0, 60.0);
