@@ -51,7 +51,7 @@ pub const GROUPS: [Group; 12] = [
     Group {
         name: "The log",
         keys: &[
-            ("The next or the previous run (in the pivot, Left and Right)", "Down, Up"),
+            ("The next or the previous run (in Columns, Left and Right)", "Down, Up"),
             ("A page of runs", "Page Down, Page Up"),
             ("The first or the last run", "Ctrl+Home, Ctrl+End"),
             ("Select from the anchor to the run moved to", "Shift with a move"),
@@ -62,7 +62,7 @@ pub const GROUPS: [Group; 12] = [
             ("Select every run the filter leaves", "Ctrl+A"),
             ("Copy the selected runs", "Ctrl+C"),
             ("Delete the selected runs", "Delete"),
-            ("Rows, Pivot, Chart", "R, P, C"),
+            ("Rows, Columns, Chart", "R, P, C"),
             ("In the Chart view: select the runs inside a box; with Ctrl, add them", "Shift+drag, Ctrl+Shift+drag"),
             ("Filter runs", "Ctrl+F or /"),
             ("Remove the last filter token", "Backspace in the empty filter"),

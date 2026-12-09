@@ -1,5 +1,5 @@
 //! The log (Logbook section 7.4, with the table of section 8.6): the
-//! project's runs across the window under the sheet, as rows, as a pivot
+//! project's runs across the window under the sheet, as rows, as columns
 //! or as a chart. Its top row holds the project, the filter's tokens and
 //! field, the count, the view and the actions on the selected runs.
 //!
@@ -65,13 +65,21 @@ const RIBBON: f32 = size::CONTROL_HEIGHT;
 pub const NO_ATTENTION: &str = "No run needs attention";
 pub const NO_OTHER_ATTENTION: &str = "No other runs need attention";
 
-/// The log's keyboard focus: the rows, the pivot or the chart hold it,
+/// Whether the log showed its Columns view when it was last chosen:
+/// "explorer/columns_view", or where that was never written,
+/// "explorer/pivot", the key of the view's old name (Pivot), so a choice
+/// made before the rename is kept.
+pub(crate) fn kept_columns_view(store: &crate::store::Store) -> bool {
+    store.bool("explorer/columns_view", store.bool("explorer/pivot", false))
+}
+
+/// The log's keyboard focus: the rows, the columns or the chart hold it,
 /// and by default (Logbook section 7.4, Keys).
 pub(crate) fn table_focus() -> egui::Id {
     egui::Id::unique("run_table_focus")
 }
 
-/// A column's head (pivoted, a row's name): one a frame, in the view shown.
+/// A column's head (in the Columns view, a row's name): one a frame, in the view shown.
 pub(crate) fn head_id(column: usize) -> egui::Id {
     egui::Id::unique(("log_head", column))
 }
@@ -166,12 +174,12 @@ pub(crate) struct Table {
     attention_marks: RefCell<Option<(u32, Rc<Vec<RulerMark>>)>>,
     /// The width of each row's cells (the Run column's in bold), a row
     /// after the other, for a font scale: the columns' widths and the
-    /// pivot's are worked out from them.
+    /// Columns view's are worked out from them.
     cell_widths: RefCell<Option<(u32, Rc<Vec<f32>>)>>,
     /// Per column: its width as rows and the lines of its head, for a
     /// font scale and whether profiles are drawn.
     widths: RefCell<Option<((u32, bool), Rc<Widths>)>>,
-    /// Pivoted: where each run's column begins and, last, where the last
+    /// In the Columns view: where each run's column begins and, last, where the last
     /// ends, for a font scale and the rows shown.
     lefts: RefCell<Option<((u32, Vec<usize>, bool), Rc<Vec<f32>>)>>,
 }
@@ -180,7 +188,7 @@ pub(crate) struct Table {
 pub(crate) struct Widths {
     width: Vec<f32>,
     heads: Vec<Vec<String>>,
-    /// A head's width on one line (a pivot's row name).
+    /// A head's width on one line (a row name in the Columns view).
     names: Vec<f32>,
 }
 
@@ -199,7 +207,7 @@ struct TableKey {
 }
 
 /// The width of each run's cells as drawn, by row: measured once a run,
-/// so a filter typed, a sort or a row hidden in the pivot measures nothing
+/// so a filter typed, a sort or a row hidden in the Columns view measures nothing
 /// again. Forgotten when the project, its runs, the font scale or
 /// the decimal point change.
 #[derive(Default)]
@@ -864,7 +872,7 @@ impl App {
         widths
     }
 
-    /// The log: its top row over the rows, the pivot or the chart, in
+    /// The log: its top row over the rows, the columns or the chart, in
     /// `rect` across the body under the sheet.
     pub fn log_band(&mut self, ui: &mut Ui, rect: Rect) {
         let p = self.palette.clone();
@@ -905,7 +913,7 @@ impl App {
             hint(ui, below, below, NO_PROJECT_HINT, p.pencil);
             table_focus_target(&inside, false);
         } else {
-            let cells = if self.explorer.pivot { self.pivot_view(&mut inside, below, &table) } else { self.rows_view(&mut inside, below, &table) };
+            let cells = if self.explorer.columns_view { self.columns_view(&mut inside, below, &table) } else { self.rows_view(&mut inside, below, &table) };
             if let Some(text) = empty {
                 self.empty_state(ui, cells, &text);
             }
@@ -968,7 +976,7 @@ impl App {
     }
 
     /// The keys that choose the log's view and reach its filter, while no
-    /// field has the keys: R, P and C for Rows, Pivot and Chart; Ctrl+F or
+    /// field has the keys: R, P and C for Rows, Columns and Chart; Ctrl+F or
     /// / for the filter field.
     fn log_view_keys(&mut self, ui: &Ui) {
         if self.typing(ui.ctx()) || self.dialog.is_some() || self.explorer.popup.is_some() {
@@ -1056,8 +1064,8 @@ impl App {
         // What each part takes.
         let gap = size::LABEL_GAP;
         let icons = 4.0 * size::CONTROL_HEIGHT + 2.0 * size::CONTROL_GAP + gap;
-        let segments = widgets::segmented_by_labels_width(ui, &["Rows", "Pivot", "Chart"]);
-        let dropdown = widgets::combo_width(ui, &["Pivot", "Chart", "Rows"]);
+        let segments = widgets::segmented_by_labels_width(ui, &["Rows", "Columns", "Chart"]);
+        let dropdown = widgets::combo_width(ui, &["Columns", "Chart", "Rows"]);
         let count_full = [Some(&runs), missed.as_ref(), selected.as_ref()].iter().flatten().map(|t| measure(ui, t, &base)).sum::<f32>();
         let count_short = measure(ui, &runs, &base);
         let name_width = measure(ui, &name, &name_font) + gap;
@@ -1119,15 +1127,15 @@ impl App {
                 self.load_settings(row);
             }
             ui.add_space(gap - size::CONTROL_GAP);
-            let mut view = if self.explorer.chart { 2 } else if self.explorer.pivot { 1 } else { 0 };
+            let mut view = if self.explorer.chart { 2 } else if self.explorer.columns_view { 1 } else { 0 };
             let items = [
                 (0, "Rows", "A row per run, a column per setting and result (R)"),
-                (1, "Pivot", "Pivot: a column per run and a row per setting (P)"),
+                (1, "Columns", "A column per run and a row per setting and result (P)"),
                 (2, "Chart", "The runs as points: a column up y, another along x (C)"),
             ];
             let chose = if as_dropdown {
-                let tip = "Rows: a row per run (R). Pivot: a column per run (P). Chart: the runs as points (C).";
-                widgets::named_combo(ui, &p, "log_view", "Log view", &mut view, &["Rows", "Pivot", "Chart"], 0.0, tip)
+                let tip = "Rows: a row per run (R). Columns: a column per run (P). Chart: the runs as points (C).";
+                widgets::named_combo(ui, &p, "log_view", "Log view", &mut view, &["Rows", "Columns", "Chart"], 0.0, tip)
             } else {
                 widgets::segmented_by_labels(ui, &p, &mut view, &items)
             };
@@ -1288,21 +1296,23 @@ impl App {
         std::mem::replace(&mut filters.invert, false)
     }
 
-    /// Chooses the log's view: rows, pivot or chart; kept between sessions.
+    /// Chooses the log's view: rows, columns or chart; kept between
+    /// sessions ([`kept_columns_view`]; the old key goes).
     pub fn set_log_view(&mut self, view: usize) {
         let was = self.explorer.grouped();
-        self.explorer.pivot = view == 1;
+        self.explorer.columns_view = view == 1;
         self.explorer.chart = view == 2;
-        let (pivot, chart) = (self.explorer.pivot, self.explorer.chart);
+        let (columns_view, chart) = (self.explorer.columns_view, self.explorer.chart);
         self.store.set_many(|s| {
-            s.set_bool("explorer/pivot", pivot);
+            s.remove("explorer/pivot");
+            s.set_bool("explorer/columns_view", columns_view);
             s.set_bool("explorer/chart", chart);
         });
         self.ungroup_rows(was);
     }
 
     /// Rows that were grouped by airfoil and are not any more (Group by
-    /// airfoil off, or the Pivot or the Chart): an airfoil's row in the
+    /// airfoil off, or the Columns or the Chart view): an airfoil's row in the
     /// selection, or as the current or the anchor row, becomes the row of
     /// the run it showed, its best (its search's where the log lists the
     /// search and not the fit), or goes where the airfoil has no run. So
@@ -1345,7 +1355,7 @@ impl App {
         self.store.set_string("explorer/hidden", &names.join(","));
     }
 
-    /// The pivot hides its rows that say the same for every run shown, or
+    /// The Columns view hides its rows that say the same for every run shown, or
     /// not; kept between sessions.
     pub fn set_only_differences(&mut self, on: bool) {
         self.explorer.only_differences = on;
@@ -1690,14 +1700,14 @@ impl App {
     }
 
     /// The table's keys while the log has the focus. The runs are rows
-    /// (pivoted: columns): Up and Down (pivoted: Left and Right) move to
+    /// (in the Columns view: columns): Up and Down (there Left and Right) move to
     /// the next run and select it, Page Up and Page Down a page of rows,
-    /// Ctrl+Home and Ctrl+End (pivoted: Home and End) to the first and
+    /// Ctrl+Home and Ctrl+End (there Home and End) to the first and
     /// last. Shift selects from the anchor to there; Ctrl moves without
     /// selecting, and Ctrl+Space then selects or deselects the run. Enter
     /// loads the shown run's settings. The run moved to, to scroll into
     /// view.
-    fn table_keys(&mut self, ui: &Ui, order: &[Row], pivoted: bool, page: usize) -> Option<usize> {
+    fn table_keys(&mut self, ui: &Ui, order: &[Row], columns_view: bool, page: usize) -> Option<usize> {
         if !ui.memory(|m| m.has_focus(table_focus())) || order.is_empty() {
             return None;
         }
@@ -1712,13 +1722,13 @@ impl App {
             }
             return None;
         }
-        let (back, forward) = if pivoted { (Key::ArrowLeft, Key::ArrowRight) } else { (Key::ArrowUp, Key::ArrowDown) };
+        let (back, forward) = if columns_view { (Key::ArrowLeft, Key::ArrowRight) } else { (Key::ArrowUp, Key::ArrowDown) };
         let last = order.len() - 1;
         let current = self.explorer.current.and_then(|c| order.iter().position(|x| *x == c));
         // Right opens the current search or airfoil, Left closes it (or,
         // on a row inside one, goes up to it).
         let (right, left) = ui.input(|i| (i.key_pressed(Key::ArrowRight), i.key_pressed(Key::ArrowLeft)));
-        if let (false, Some(c), true) = (pivoted, current, right || left) {
+        if let (false, Some(c), true) = (columns_view, current, right || left) {
             let open = match order[c] {
                 Row::Search(search) => Some(self.explorer.expanded.contains(&search)),
                 Row::Airfoil(key) if self.projects.runs().iter().any(|r| r.airfoil == key) => Some(self.explorer.open_airfoils.contains(&key)),
@@ -1749,16 +1759,16 @@ impl App {
         }
         let (target, modifiers) = ui.input(|i| {
             let m = i.modifiers;
-            let jump = |key| i.key_pressed(key) && (pivoted || m.command);
+            let jump = |key| i.key_pressed(key) && (columns_view || m.command);
             // Without a current run, a move goes to the first.
             let at = |step: isize| current.map_or(0, |c| (c as isize + step).clamp(0, last as isize) as usize);
             let target = if i.key_pressed(back) {
                 Some(at(-1))
             } else if i.key_pressed(forward) {
                 Some(at(1))
-            } else if !pivoted && i.key_pressed(Key::PageUp) {
+            } else if !columns_view && i.key_pressed(Key::PageUp) {
                 Some(at(-(page as isize)))
-            } else if !pivoted && i.key_pressed(Key::PageDown) {
+            } else if !columns_view && i.key_pressed(Key::PageDown) {
                 Some(at(page as isize))
             } else if jump(Key::Home) {
                 Some(0)
@@ -1821,7 +1831,7 @@ fn run_text_inset(table: &Table) -> f32 {
     chevron + table.max_depth as f32 * size::SEARCH_INDENT
 }
 
-/// The fill of a row (or a pivot's column): selected wins over hover,
+/// The fill of a row (or a run's column in the Columns view): selected wins over hover,
 /// which wins over the band of its three (Logbook section 7.4, Rows).
 fn row_fill(p: &Palette, index: usize, selected: bool, hovered: bool) -> Option<egui::Color32> {
     if selected {
@@ -1843,7 +1853,7 @@ struct CellLook<'a> {
     /// How far its text stands in from the padding.
     inset: f32,
     bold: bool,
-    /// The colour of its text (pencil for a pivot's row that agrees).
+    /// The colour of its text (pencil for a row of the Columns view that agrees).
     color: egui::Color32,
     /// The airfoil's profile before its name, and its colour.
     profile: Option<(&'a [egui::Pos2], egui::Color32)>,
@@ -2198,12 +2208,12 @@ impl App {
         Rect::from_min_max(egui::pos2(area.left(), body.top()), area.max)
     }
 
-    /// The pivot: a column per run and a row per column of the log, the
+    /// The Columns view: a column per run and a row per column of the log, the
     /// runs' numbers in a head row and the rows' names at the left, both
     /// in view while the rest scrolls. Rows that agree in every run shown
     /// are in pencil, rows that differ in ink; "Only differences" hides
     /// the first. Where its cells are drawn.
-    fn pivot_view(&mut self, ui: &mut Ui, area: Rect, table: &Rc<Table>) -> Rect {
+    fn columns_view(&mut self, ui: &mut Ui, area: Rect, table: &Rc<Table>) -> Rect {
         let p = self.palette.clone();
         let (pinned, rest) = self.explorer.shown_columns();
         self.explorer.sections.clear();
@@ -2240,7 +2250,7 @@ impl App {
             for widths in cells.chunks_exact(n) {
                 let head = widths[RUN_COLUMN] + 2.0 * (size::LAMP + size::CONTROL_GAP);
                 let widest = settings.iter().map(|&c| if c == AIRFOIL_COLUMN && profiles { widths[c].max(size::PROFILE[0]) } else { widths[c] }).fold(head, f32::max);
-                at += (widest + size::PIVOT_GAP).ceil();
+                at += (widest + size::RUN_COLUMN_GAP).ceil();
                 lefts.push(at);
             }
             let lefts = Rc::new(lefts);
@@ -2274,9 +2284,9 @@ impl App {
                 }
             });
         }
-        let grid = ui.scope_id().with("run_pivot");
+        let grid = ui.scope_id().with("run_columns_view");
         let mut area_ = egui::ScrollArea::both()
-            .id_salt("run_pivot")
+            .id_salt("run_columns_view")
             .auto_shrink([false, false])
             .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden);
         if let Some(x) = self.explorer.scroll_to[0].take() {
@@ -2384,7 +2394,7 @@ impl App {
             painter.text(rect.center(), egui::Align2::CENTER_CENTER, &cells[RUN_COLUMN].1, f, p.ink);
             if let Some(lamp) = table.lamps[i] {
                 let color = if lamp.alert() { p.alert } else { p.pencil };
-                lamp.glyph().paint(&painter, egui::pos2(rect.left() + size::PIVOT_GAP / 2.0 + size::LAMP / 2.0, rect.center().y), size::LAMP, color);
+                lamp.glyph().paint(&painter, egui::pos2(rect.left() + size::RUN_COLUMN_GAP / 2.0 + size::LAMP / 2.0, rect.center().y), size::LAMP, color);
             }
             name_cell(ui, grid.with((id, RUN_COLUMN)), rect, heads, &cells[RUN_COLUMN]);
         }
@@ -2444,12 +2454,12 @@ impl App {
         viewport
     }
 
-    /// A column's head (pivoted, a row's name): its name on up to two
+    /// A column's head (in the Columns view, a row's name): its name on up to two
     /// lines (Base ink; over numbers at the right, where the numbers end),
     /// the sort triangle after it (over numbers, before it), a 1-point rule
     /// at its right, and the funnel in its box at its right end, under the
     /// pointer and always while the column is filtered. Hover fills it
-    /// raised on the frame (a pivot's row name on the sheet: hover). A
+    /// raised on the frame (a row name of the Columns view on the sheet: hover). A
     /// click, Enter or Space sorts by the column; on the funnel, or Alt+Down,
     /// opens its filter; a drag moves the column; the context menu has the
     /// rest. With the keys, a ring inside it.
@@ -2489,7 +2499,7 @@ impl App {
         if response.is_pointer_button_down_on() && !over {
             ui.painter().rect_filled(rect, 0.0, p.selected);
         } else if hovered {
-            // Heads stand on the frame; a pivot's row names on the sheet.
+            // Heads stand on the frame; the Columns view's row names on the sheet.
             ui.painter().rect_filled(rect, 0.0, if vertical { p.hover } else { p.raised });
         }
         if over || open {
@@ -2544,7 +2554,7 @@ impl App {
                 // A click on the funnel of the open popup closed it with its
                 // press; any other opens this column's.
                 if self.explorer.closed_by_press.take() != Some(column) {
-                    // Pivoted, the popup opens right of the row's name.
+                    // In the Columns view the popup opens right of the row's name.
                     let anchor = if vertical { Rect::from_min_size(rect.right_top(), egui::Vec2::ZERO) } else { rect };
                     self.open_column_popup(column, anchor);
                 }
@@ -2571,12 +2581,12 @@ impl App {
                 self.clear_filters();
             }
             ui.separator();
-            let tip = if column == RUN_COLUMN { "The Run column always shows" } else { "The Columns menu below shows it again" };
+            let tip = if column == RUN_COLUMN { "The Run column always shows" } else { "The Shown columns menu below shows it again" };
             if ui.add_enabled(column != RUN_COLUMN, egui::Button::new("Hide this column")).on_hover_text(tip).on_disabled_hover_text(tip).clicked() {
                 self.set_column_hidden(column, true);
                 ui.close();
             }
-            ui.menu_button("Columns", |ui| {
+            ui.menu_button("Shown columns", |ui| {
                 let palette = self.palette.clone();
                 for c in crate::runs::default_order() {
                     let mut shows = !self.explorer.hidden.contains(&c);
@@ -2600,7 +2610,7 @@ pub(crate) struct ColumnPopup {
     pub column: usize,
     excluded: BTreeSet<String>,
     condition: String,
-    /// The head it drops down from (a point: right of a pivot's row name).
+    /// The head it drops down from (a point: right of a row name in the Columns view).
     anchor: Rect,
     /// The condition field has had the focus it gets on opening.
     focused: bool,

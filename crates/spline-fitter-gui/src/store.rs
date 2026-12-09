@@ -120,6 +120,13 @@ impl Store {
         self.set(key, json!(value));
     }
 
+    /// Forgets a value (a key a newer one replaced).
+    pub fn remove(&mut self, key: &str) {
+        if self.values.remove(key).is_some() {
+            self.save();
+        }
+    }
+
     /// The recent files, newest first.
     pub fn recent_files(&self) -> Vec<String> {
         match self.values.get("recent_files") {

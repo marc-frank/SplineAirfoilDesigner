@@ -487,7 +487,7 @@ the design):
 2. **Fit spline is the last control.** The Fit area closes the column:
    the plan line, Live preview (a settings row: label, and the segmented
    choice Minimal | Moderate | Detailed across the control column, as the
-   log's Rows | Pivot | Chart, one Tab stop that Left and Right move, live
+   log's Rows | Columns | Chart, one Tab stop that Left and Right move, live
    while a fit runs, which follows it at once), then the primary button
    Fit spline at the very bottom. Fit spline spans the label and control columns (12 to
    300 at the least width), so it ends on the same right edge.
@@ -823,10 +823,10 @@ never from content. The least window is 880 x 420 (`MIN_WINDOW`).
   (Ctrl+Enter), Cancel (Esc), Load settings (Enter), Live preview
   (Minimal, Moderate, Detailed); Runs: Filter runs (Ctrl+F), Clear all
   filters, Invert filter, Next and Previous run that needs attention
-  (F8, Shift+F8; disabled with "No run needs attention"), Rows, Pivot
+  (F8, Shift+F8; disabled with "No run needs attention"), Rows, Columns
   and Chart (R, P, C), Only
-  differences (the Pivot view's), Group by airfoil (the Rows view's),
-  Columns; View: Fit report, Sidebar,
+  differences (the Columns view's), Group by airfoil (the Rows view's),
+  Shown columns (the column heads' menu has it too); View: Fit report, Sidebar,
   Project explorer, Trace, Report column, Theme... and Scrolling and
   zooming... (both open Preferences at their section); Help: Keyboard
   shortcuts (F1), Check for updates, Check when the app starts (the
@@ -850,7 +850,7 @@ out when the rows, the selection or the track's height change.
   ", 12 missed" in alert (top-level rows with the missed lamp; the clause
   is a button, a hand under the pointer, that goes to the next as F8
   does), ", 3 selected" from two, the whole count saying in its tooltip
-  what each part counts; [Rows | Pivot | Chart], kept, each segment its
+  what each part counts; [Rows | Columns | Chart], kept, each segment its
   label with 8 each side (`widgets::segmented_by_labels`); the flat icons
   Load settings, Delete and Copy; and, 8 apart at the right end, the
   chevron that hides the log ("Hide the project explorer
@@ -910,10 +910,10 @@ out when the rows, the selection or the track's height change.
   (`Glyph::Filter`) in an 18 box at the right under the pointer (the box
   `selected` under it), filled (`Glyph::FilterFilled`) and always shown
   while the column is filtered. Hover fills `raised` (heads stand on the
-  frame; a pivot's row names on the sheet take `hover`), pressed
+  frame; the Columns view's row names on the sheet take `hover`), pressed
   `selected`. With the keys a head has the focus ring, Enter or
   Space sorts and Alt+Down opens its popup. A drag reorders (Run and Airfoil
-  stay pinned); the menu adds Hide this column (never Run), Columns (all
+  stay pinned); the menu adds Hide this column (never Run), Shown columns (all
   35, checkable) and Reset column order. Order and hidden columns are kept
   by name ("explorer/columns", "explorer/hidden").
 - **Columns**: results first by default (`runs::DEFAULT_ORDER`: Run,
@@ -936,7 +936,7 @@ out when the rows, the selection or the track's height change.
   measuring fills it in without a word, as the cells are remade. Widths
   are measured once per shape of text (digits as 0, B612's being tabular
   and not kerned).
-- **The row menu** (a right-click on a row, in Rows and in Pivot): Load
+- **The row menu** (a right-click on a row, in Rows and in Columns): Load
   settings (Enter), "Compare with run 9410" (a row outside the selection
   whose run is of the shown airfoil and not shown: Ctrl-click's adding),
   Copy (Ctrl+C: the selection when the row is in it, else that row), a
@@ -973,7 +973,7 @@ out when the rows, the selection or the track's height change.
   of the text and the Airfoil column's filter, whose list holds it; a
   filter on a column it has no value in leaves it shown). Its row's Load
   settings is not offered. Rows grouped no more (Group by airfoil off,
-  the Pivot, the Chart) turn an airfoil's row in the selection into its
+  the Columns view, the Chart) turn an airfoil's row in the selection into its
   best run's. The open airfoils and searches are the project's: another
   project starts with them closed. Copying says the rows copied ("Copied
   2 airfoils", `rows_words`); while a fit runs a click on an airfoil's
@@ -995,7 +995,7 @@ out when the rows, the selection or the track's height change.
   row whose number is bold: a closed search standing for its shown fit
   too, not an airfoil's row that only carries the bar);
   simplified once and kept by airfoil. "Each outline as large as its box
-  holds, 1.5 times as tall as true" on hover. Also over the name in the pivot (a 40 row),
+  holds, 1.5 times as tall as true" on hover. Also over the name in the Columns view (a 40 row),
   where the outline itself, not its box, is centred over the name,
   in the Airfoil column's popup and in the chart's tooltip. Preferences >
   Runs > Profiles turns them off ("explorer/profiles").
@@ -1009,8 +1009,14 @@ out when the rows, the selection or the track's height change.
   reads as a band and a ruler draws a few hundred at most. A click on a
   tick brings its row (of a merged tick, the row at the click) to the
   middle; elsewhere it pages.
-- **Pivot**: a run a column (its widest cell, 12 apart), a row a column
-  of the log, the rows' names as heads. Rows that agree in every run
+- **The Columns view**: a run a column (its widest cell, 12 apart,
+  `size::RUN_COLUMN_GAP`), a row a column of the log, the rows' names
+  as heads. It was named Pivot until 2026-12-09; its key stays P, and a
+  choice kept under the old name ("explorer/pivot") is read until the
+  next choice replaces it with "explorer/columns_view". The view's
+  name is Columns as a whole; a column of the table is a column, and the
+  menu that shows and hides them is Shown columns, so the Runs menu has
+  no two entries of one name. Rows that agree in every run
   shown are pencil, rows that differ ink; Only differences, in the
   corner, hides the first (kept). The shown run's column has the ink bar
   along its top and its number in bold; lamps sit in the run's head.

@@ -788,7 +788,7 @@ pub fn mark_copied(ctx: &egui::Context, button: &Response) {
     ctx.request_repaint();
 }
 
-/// An icon button that can be on (a sweep toggle, Pivot): flat, raised
+/// An icon button that can be on (a sweep toggle): flat, raised
 /// while on, the glyph in ink.
 pub fn icon_button(ui: &mut Ui, p: &Palette, glyph: Glyph, checked: bool, tooltip: &str) -> Response {
     let side = size::CONTROL_HEIGHT;

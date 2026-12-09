@@ -165,9 +165,9 @@ fn reference_session() {
     h.state_mut().select_run(Row::Run(first));
     h.run_steps(3);
     shot(&mut h, "8_selected");
-    h.state_mut().explorer.pivot = true;
+    h.state_mut().explorer.columns_view = true;
     h.run_steps(3);
-    shot(&mut h, "10_pivot");
+    shot(&mut h, "10_columns");
 }
 
 /// The empty window says how to start: the invitation (section 11 of the
@@ -1017,13 +1017,13 @@ fn plot_headers_do_not_overlap_when_narrow() {
         let top = egui::Rect::from_min_size(log.min, egui::vec2(log.width(), 30.0));
         let in_top = |h: &Harness<'static, App>, name: &str| rects_of(h, name).into_iter().find(|r| top.contains(r.center()));
         assert_eq!(h.query_all_by_label("No project").any(|n| top.contains(n.rect().center())), named, "{width}: the name");
-        let views: &[&str] = if segmented { &["Rows", "Pivot", "Chart"] } else { &["Log view"] };
+        let views: &[&str] = if segmented { &["Rows", "Columns", "Chart"] } else { &["Log view"] };
         let mut parts: Vec<egui::Rect> = ["Invert", "Delete", "Load settings", "Copy", "Hide the project explorer"]
             .iter()
             .chain(views)
             .map(|name| in_top(&h, name).unwrap_or_else(|| panic!("{width}: {name}")))
             .collect();
-        assert_eq!(in_top(&h, "Pivot").is_some(), segmented, "{width}: the view's segments");
+        assert_eq!(in_top(&h, "Columns").is_some(), segmented, "{width}: the view's segments");
         let filter = h.get_all_by_role(Role::TextInput).map(|n| n.rect()).find(|r| top.contains(r.center())).expect("the filter");
         // At the minimum window nothing more gives way: a few points less.
         let least = if width >= 911.0 { 240.0 } else { 220.0 };
@@ -1478,8 +1478,8 @@ fn the_report_has_tables_of_the_points() {
 
 /// Stepping through the runs with the arrow keys, or by clicking them,
 /// leaves the table where it is scrolled to sideways: the run that becomes
-/// current is brought into view along the runs only. Pivoted, where the
-/// runs lie side by side, it is the settings that stay put.
+/// current is brought into view along the runs only. In the Columns view,
+/// where the runs lie side by side, it is the settings that stay put.
 #[test]
 fn stepping_through_the_runs_does_not_move_the_table_sideways() {
     let mut h = harness();
@@ -1517,15 +1517,16 @@ fn stepping_through_the_runs_does_not_move_the_table_sideways() {
         h.run_steps(3);
         assert_eq!(h.state().explorer.scrolled_across, across);
     }
-    // Pivoted: the runs lie side by side, and the settings stay where they are.
-    h.state_mut().explorer.pivot = true;
+    // In the Columns view the runs lie side by side, and the settings stay
+    // where they are.
+    h.state_mut().explorer.columns_view = true;
     h.run_steps(3);
     let settings = h.state().explorer.scrolled_across;
     let mut along = 0.0f32;
     for step in 0..30 {
         key(&mut h, egui::Key::ArrowRight, egui::Modifiers::NONE);
         h.run_steps(3);
-        assert_eq!(h.state().explorer.scrolled_across, settings, "step {step}, pivoted: the settings moved");
+        assert_eq!(h.state().explorer.scrolled_across, settings, "step {step}, in the Columns view: the settings moved");
         along = along.max(h.state().explorer.scrolled);
     }
     assert!(along > 0.0, "the runs further on came into view");
@@ -1932,8 +1933,8 @@ fn sweeps_show_the_whole_project_range() {
     assert_eq!(selected(&h).len(), 3);
     key(&mut h, egui::Key::ArrowUp, egui::Modifiers::NONE);
     assert_eq!(selected(&h), [ids[2].clone()]);
-    // Pivoted, the runs are columns: Left and Right move.
-    h.state_mut().explorer.pivot = true;
+    // In the Columns view the runs are columns: Left and Right move.
+    h.state_mut().explorer.columns_view = true;
     h.run_steps(2);
     key(&mut h, egui::Key::ArrowLeft, egui::Modifiers::NONE);
     assert_eq!(selected(&h), [ids[1].clone()]);
@@ -2403,26 +2404,40 @@ fn the_sidebar_hides_to_a_rail() {
     assert!(!h.state().sidebar_visible, "the top row's button hides it");
 }
 
-/// The log's view, [Rows | Pivot | Chart] in its top row, is kept between
-/// sessions as the theme is. (Today's Pivot icon toggle becomes this
-/// choice, Logbook section 13 items 4 and 16.)
+/// The log's view, [Rows | Columns | Chart] in its top row, is kept
+/// between sessions as the theme is. (The old Pivot icon toggle became
+/// this choice, Logbook section 13 items 4 and 16, and Pivot was renamed
+/// Columns: a choice kept under the old name's key is still read, and the
+/// next choice replaces that key.)
 #[test]
-fn pivot_is_an_icon_toggle_that_is_kept() {
+fn the_log_view_is_kept() {
     use egui_kittest::kittest::Queryable;
     let mut h = harness();
     h.state_mut().new_naca_airfoil("2412", 41, true);
     h.run_steps(3);
-    assert!(!h.state().explorer.pivot);
-    h.get_by_label("Pivot").click();
+    assert!(!h.state().explorer.columns_view);
+    assert!(h.query_by_label("Pivot").is_none(), "the view is named Columns");
+    h.get_by_label("Columns").click();
     h.run_steps(2);
-    assert!(h.state().explorer.pivot && !h.state().explorer.chart);
-    assert!(h.state().store.bool("explorer/pivot", false));
+    assert!(h.state().explorer.columns_view && !h.state().explorer.chart);
+    assert!(h.state().store.bool("explorer/columns_view", false));
     h.get_by_label("Chart").click();
     h.run_steps(2);
-    assert!(!h.state().explorer.pivot && h.state().explorer.chart && h.state().store.bool("explorer/chart", false));
+    assert!(!h.state().explorer.columns_view && h.state().explorer.chart && h.state().store.bool("explorer/chart", false));
     h.get_by_label("Rows").click();
     h.run_steps(2);
-    assert!(!h.state().explorer.pivot && !h.state().store.bool("explorer/pivot", true) && !h.state().store.bool("explorer/chart", true));
+    assert!(!h.state().explorer.columns_view && !h.state().store.bool("explorer/columns_view", true) && !h.state().store.bool("explorer/chart", true));
+    // A choice stored under the old name is read, and goes with the next.
+    let mut store = crate::store::Store::open();
+    assert!(!crate::log::kept_columns_view(&store));
+    store.set_bool("explorer/pivot", true);
+    assert!(crate::log::kept_columns_view(&store), "the old key is read");
+    store.set_bool("explorer/columns_view", false);
+    assert!(!crate::log::kept_columns_view(&store), "the new key wins");
+    h.state_mut().store.set_bool("explorer/pivot", true);
+    h.state_mut().set_log_view(1);
+    assert!(h.state().store.value("explorer/pivot").is_none(), "the old key goes");
+    assert!(h.state().store.bool("explorer/columns_view", false));
 }
 
 #[test]
@@ -3879,7 +3894,7 @@ fn group_by_airfoil_lists_each_airfoil_with_its_runs() {
     assert!(h.query_by_label(crate::log::NO_AIRFOIL_MATCH_HINT).is_some());
     h.state_mut().clear_filters();
     h.run_steps(2);
-    // Rows only: the Pivot lists the runs.
+    // Rows only: the Columns view lists the runs.
     h.state_mut().set_log_view(1);
     h.run_steps(2);
     assert!(!h.state_mut().table().grouped);
@@ -3947,7 +3962,7 @@ fn removing_airfoils_says_what_else_goes() {
     assert_eq!(crate::dialogs::button_object("2032c-il-aft-long-name", "airfoil"), "airfoil");
 }
 
-/// Phase 10 review: rows grouped no more (Group by airfoil off, the Pivot)
+/// Phase 10 review: rows grouped no more (Group by airfoil off, Columns)
 /// leave no airfoil's row selected: it becomes its best run's, so Delete
 /// asks about runs, not about an airfoil out of sight.
 #[test]
@@ -4219,7 +4234,7 @@ fn a_batch_adds_its_fits_to_the_project() {
     assert_eq!(app.fit.as_ref(), Some(&shown.result));
 }
 
-/// The run table fills the log, pivoted or not, under the log's top row
+/// The run table fills the log, in Columns or Rows, under the log's top row
 /// with Load settings at its right; what the file of the airfoil says of
 /// it heads the report, with the facts of the shown run. (Today's
 /// explorer info box, moved into the report column by the Logbook frame.)
@@ -4234,10 +4249,10 @@ fn the_log_fills_its_band_and_the_report_has_the_info() {
     std::fs::write(&path, format!("{said}\n{lines}")).unwrap();
     let mut h = harness();
     // No runs: the table says so beside its row names, not over them.
-    h.state_mut().explorer.pivot = true;
+    h.state_mut().explorer.columns_view = true;
     h.run_steps(3);
-    shot(&mut h, "x_empty_pivoted");
-    h.state_mut().explorer.pivot = false;
+    shot(&mut h, "x_empty_columns");
+    h.state_mut().explorer.columns_view = false;
     h.run_steps(3);
     shot(&mut h, "x_empty_rows");
     h.state_mut().open_path(&path);
@@ -4254,10 +4269,10 @@ fn the_log_fills_its_band_and_the_report_has_the_info() {
     let load = rects_of(&h, "Load settings").into_iter().find(|r| log.contains(r.center())).unwrap();
     assert!(load.bottom() <= table(&h).top() && load.top() >= log.top() && load.right() > log.right() - 120.0, "{load:?}");
     shot(&mut h, "x_table_rows");
-    h.state_mut().explorer.pivot = true;
+    h.state_mut().explorer.columns_view = true;
     h.run_steps(3);
-    shot(&mut h, "x_table_pivoted");
-    assert_eq!(table(&h).bottom(), log.bottom(), "the table keeps its place when Pivot is switched");
+    shot(&mut h, "x_table_columns");
+    assert_eq!(table(&h).bottom(), log.bottom(), "the table keeps its place when Columns is switched on");
     // The report heads with the run, the airfoil and the file's first line
     // (as the settings column's Airfoil block does).
     let column = h.state().regions.report.unwrap();
@@ -4877,14 +4892,14 @@ fn the_fit_button_stays_at_the_end_of_the_run_bar() {
     shot(&mut h, "r_after_fit");
 }
 
-/// The pivoted table scrolls through its runs as the table of rows does:
+/// The Columns view's table scrolls through its runs as the table of rows does:
 /// with the wheel, sideways, a notch as far in points; a run to show comes
 /// into view, and a click on a column selects its run. Only the columns in
 /// view are laid out, so a project of thousands of runs draws as fast
-/// pivoted as not.
+/// in Columns as in Rows.
 #[test]
-fn the_pivoted_table_scrolls_through_its_runs() {
-    // A window tall enough to show every row (setting) of the pivot, and
+fn the_columns_view_scrolls_through_its_runs() {
+    // A window tall enough to show every row (setting) of the Columns view, and
     // narrow enough that the runs do not all fit across.
     let mut h = Harness::builder().with_size([1000.0, 1500.0]).wgpu_setup(wgpu_setup()).build_eframe(|cc| App::new(cc));
     h.state_mut().new_naca_airfoil("2412", 41, true);
@@ -4900,8 +4915,8 @@ fn the_pivoted_table_scrolls_through_its_runs() {
     h.state_mut().on_fit();
     finish(&mut h);
     h.state_mut().refresh_comparison();
-    h.state_mut().explorer.pivot = true;
-    // The log dragged tall enough for every row of the pivot.
+    h.state_mut().explorer.columns_view = true;
+    // The log dragged tall enough for every row of the Columns view.
     h.state_mut().log_height = Some(1150.0);
     h.run_steps(4);
     let ids: Vec<Row> = h.state().projects.runs().iter().map(|r| Row::Run(r.number)).collect();
@@ -4934,7 +4949,7 @@ fn the_pivoted_table_scrolls_through_its_runs() {
     let two = wheel(&mut h, egui::vec2(-1.0, 0.0));
     assert!((two - 80.0).abs() < 1.0, "{two}");
     assert!((wheel(&mut h, egui::vec2(0.0, 2.0)) - 0.0).abs() < 1.0);
-    shot(&mut h, "p_pivot_start");
+    shot(&mut h, "p_columns_start");
     // The last run, out of view, comes into view when it is to show: the
     // table is at its end, and a click on the last column selects that run.
     // (The runs plot has them by control points: the last is the last run.)
@@ -4949,10 +4964,10 @@ fn the_pivoted_table_scrolls_through_its_runs() {
     assert!(ids[1..19].contains(&shown), "a run in between is at the left now");
     click_at(&mut h, table.right() - 20.0, table.center().y);
     assert_eq!(h.state().projects.selected.iter().collect::<Vec<_>>(), [&ids[19]]);
-    shot(&mut h, "p_pivot_end");
-    // Not pivoted, the runs are rows and the same notch scrolls them down
+    shot(&mut h, "p_columns_end");
+    // In Rows, the runs are rows and the same notch scrolls them down
     // (here they all show: nothing moves).
-    h.state_mut().explorer.pivot = false;
+    h.state_mut().explorer.columns_view = false;
     h.run_steps(4);
     assert_eq!(wheel(&mut h, egui::vec2(0.0, -1.0)), 0.0);
 }
@@ -6769,7 +6784,7 @@ fn the_library_is_measured_in_the_background() {
 }
 
 /// What a step through the library costs: holding Down in the log, and a
-/// filter typed in the pivot. `SPLINE_FITTER_LIBRARY=<project> cargo test
+/// filter typed in the Columns view. `SPLINE_FITTER_LIBRARY=<project> cargo test
 /// --release -- --ignored stepping_through_the_library --nocapture`.
 #[test]
 #[ignore = "reads the project file that SPLINE_FITTER_LIBRARY names"]
@@ -6818,7 +6833,7 @@ fn stepping_through_the_library() {
         h.step();
         typed.push(t.elapsed().as_secs_f64() * 1000.0);
     }
-    println!("A filter keystroke in the pivot: {typed:.1?} ms");
+    println!("A filter keystroke in the Columns view: {typed:.1?} ms");
 }
 
 /// A fitted NACA 2412 in a window of `w` x `ht` (dark or not), with a
@@ -8241,7 +8256,7 @@ fn the_log_in_its_views_and_states() {
         h.set_size(egui::vec2(w, ht));
         let mode = if dark { crate::theme::ThemeMode::Dark } else { crate::theme::ThemeMode::Light };
         h.state_mut().set_theme(Some(mode), Some(0));
-        for (view, what) in [(0, "rows"), (1, "pivot"), (2, "chart")] {
+        for (view, what) in [(0, "rows"), (1, "columns"), (2, "chart")] {
             h.state_mut().set_log_view(view);
             h.run_steps(4);
             shot(&mut h, &format!("log_{what}_{name}"));
@@ -8357,11 +8372,11 @@ fn the_log_has_its_keys_tokens_and_columns() {
     h.run_steps(3);
     let log_has_keys = |h: &Harness<'static, App>| h.ctx.memory(|m| m.has_focus(crate::log::table_focus()));
     assert!(log_has_keys(&h), "the log holds the keys by default");
-    for (k, pivot, chart) in [(egui::Key::P, true, false), (egui::Key::C, false, true), (egui::Key::R, false, false)] {
+    for (k, columns_view, chart) in [(egui::Key::P, true, false), (egui::Key::C, false, true), (egui::Key::R, false, false)] {
         key(&mut h, k, egui::Modifiers::NONE);
         h.run_steps(2);
-        assert_eq!((h.state().explorer.pivot, h.state().explorer.chart), (pivot, chart), "{k:?}");
-        assert_eq!(h.state().store.bool("explorer/pivot", false), pivot);
+        assert_eq!((h.state().explorer.columns_view, h.state().explorer.chart), (columns_view, chart), "{k:?}");
+        assert_eq!(h.state().store.bool("explorer/columns_view", false), columns_view);
     }
     // Ctrl+F, a comparison and a word, Enter: the comparison is a token,
     // and the Enter is the field's (it loads no run's settings).
@@ -8421,7 +8436,7 @@ fn the_log_has_its_keys_tokens_and_columns() {
     h.state_mut().explorer.order.reverse();
     h.state_mut().reset_column_order();
     assert_eq!(h.state().explorer.order, crate::runs::default_order());
-    // The pivot's Only differences hides the rows that agree (Degree).
+    // The Columns view's Only differences hides the rows that agree (Degree).
     h.state_mut().set_log_view(1);
     h.run_steps(2);
     let degree = crate::runs::column_named("Degree").unwrap();
@@ -8596,10 +8611,10 @@ fn ruler_ticks_merge_where_they_touch() {
     assert_eq!(marks.len(), 3);
 }
 
-/// The runs' cells are measured once: in the pivot or the rows, a filter
-/// typed or Only differences measures nothing again.
+/// The runs' cells are measured once: in the Columns view or the rows, a
+/// filter typed or Only differences measures nothing again.
 #[test]
-fn the_pivot_measures_each_run_once() {
+fn the_columns_view_measures_each_run_once() {
     let mut h = small_project(1500.0, 950.0);
     h.state_mut().set_log_view(1);
     h.run_steps(3);
@@ -8662,14 +8677,14 @@ fn the_log_with_a_library() {
     if let Some((row, _)) = h.state_mut().first_row() {
         h.state_mut().select_run(row);
     }
-    for (view, what) in [(0, "rows"), (1, "pivot"), (2, "chart")] {
+    for (view, what) in [(0, "rows"), (1, "columns"), (2, "chart")] {
         h.state_mut().set_log_view(view);
         let started = web_time::Instant::now();
         h.run_steps(6);
         eprintln!("{what}: 6 frames in {:?}", started.elapsed());
         shot(&mut h, &format!("log_library_{what}_1500"));
     }
-    // Pivoted, a filter typed and Only differences measure no run again.
+    // In the Columns view, a filter typed and Only differences measure no run again.
     h.state_mut().set_log_view(1);
     h.run_steps(2);
     for (what, change) in [("a filter typed", 0), ("only differences", 1)] {
@@ -8679,7 +8694,7 @@ fn the_log_with_a_library() {
         }
         let started = web_time::Instant::now();
         h.run_steps(6);
-        eprintln!("pivot, {what}: 6 frames in {:?}", started.elapsed());
+        eprintln!("columns, {what}: 6 frames in {:?}", started.elapsed());
     }
     h.state_mut().explorer.only_differences = false;
     h.state_mut().set_log_view(0);
@@ -10686,10 +10701,10 @@ fn the_log_s_keys_work_while_it_is_hidden() {
     };
     hide(&mut h);
     key(&mut h, egui::Key::P, egui::Modifiers::NONE);
-    assert!(h.state().explorer_visible && h.state().explorer.pivot, "P shows the log in the Pivot view");
+    assert!(h.state().explorer_visible && h.state().explorer.columns_view, "P shows the log in the Columns view");
     hide(&mut h);
     key(&mut h, egui::Key::R, egui::Modifiers::NONE);
-    assert!(h.state().explorer_visible && !h.state().explorer.pivot && !h.state().explorer.chart, "R shows the rows");
+    assert!(h.state().explorer_visible && !h.state().explorer.columns_view && !h.state().explorer.chart, "R shows the rows");
     hide(&mut h);
     key(&mut h, egui::Key::F, egui::Modifiers::COMMAND);
     h.run_steps(2);
@@ -10725,7 +10740,7 @@ fn alt_down_opens_a_dropdown() {
 }
 
 /// Live preview is a segmented choice of the settings column (Minimal |
-/// Moderate | Detailed, as the log's Rows | Pivot | Chart), across the
+/// Moderate | Detailed, as the log's Rows | Columns | Chart), across the
 /// control column over Fit spline: a click picks how often the plots follow
 /// a fit, also while one runs, and the running fit follows it at once.
 #[test]
@@ -11004,7 +11019,7 @@ fn final_shots_with_a_library() {
 
 
 /// The runs' profiles of thin, thick and cambered sections, each as large
-/// as its box holds, in the rows, in the pivot (centred over the name)
+/// as its box holds, in the rows, in the Columns view (centred over the name)
 /// and in the Airfoil column's popup, at 1500 x 950 and 1366 x 768, for
 /// the eye: `SPLINE_FITTER_SHOTS=<folder> cargo test -- --ignored
 /// the_profiles_of_thin_thick_and_cambered_sections`.
@@ -11021,10 +11036,10 @@ fn the_profiles_of_thin_thick_and_cambered_sections() {
         }
         h.run_steps(4);
         shot(&mut h, &format!("profiles_rows_{w}"));
-        h.state_mut().explorer.pivot = true;
+        h.state_mut().explorer.columns_view = true;
         h.run_steps(4);
-        shot(&mut h, &format!("profiles_pivot_{w}"));
-        h.state_mut().explorer.pivot = false;
+        shot(&mut h, &format!("profiles_columns_{w}"));
+        h.state_mut().explorer.columns_view = false;
         h.run_steps(3);
         let head = h.state().explorer.sections.iter().find(|(c, _)| *c == crate::runs::AIRFOIL_COLUMN).expect("the Airfoil column").1;
         h.state_mut().open_column_popup(crate::runs::AIRFOIL_COLUMN, head);

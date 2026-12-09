@@ -212,7 +212,7 @@ impl App {
         // Reduced motion sets both glides to 0 (the user's own stay stored).
         let (scroll_ms, zoom_ms) = if reduced_motion { (0, 0) } else { (scroll_ms, zoom_ms) };
         let mut explorer = ExplorerState::with_column_names(&store.string("explorer/columns", ""));
-        explorer.pivot = store.bool("explorer/pivot", false);
+        explorer.columns_view = crate::log::kept_columns_view(&store);
         explorer.chart = store.bool("explorer/chart", false);
         explorer.only_differences = store.bool("explorer/only_differences", false);
         explorer.profiles = store.bool("explorer/profiles", true);
@@ -1193,7 +1193,7 @@ impl App {
 
     /// Runs: the log's filter, its views and its columns.
     fn runs_menu(&mut self, ui: &mut Ui, p: &Palette) {
-        let view = if self.explorer.chart { 2 } else if self.explorer.pivot { 1 } else { 0 };
+        let view = if self.explorer.chart { 2 } else if self.explorer.columns_view { 1 } else { 0 };
         let entries = [
             ("&Filter runs", "Ctrl+F"),
             ("&Clear all filters", ""),
@@ -1201,11 +1201,11 @@ impl App {
             ("&Next run that needs attention", "F8"),
             ("Pre&vious run that needs attention", "Shift+F8"),
             ("&Rows", "R"),
-            ("&Pivot", "P"),
+            ("C&olumns", "P"),
             ("C&hart", "C"),
             ("Only &differences", ""),
             ("&Group by airfoil", ""),
-            ("C&olumns", ""),
+            ("&Shown columns", ""),
         ];
         let m = MenuLayout::of(ui, &entries).with_submenus();
         if m.item_why(ui, p, entries[0], None) {
@@ -1235,8 +1235,8 @@ impl App {
             }
         }
         menu_separator(ui);
-        let pivot = unless(view == 1, "Only the Pivot view hides the rows that are the same (P)");
-        if m.item_check(ui, p, entries[8], pivot, Some(self.explorer.only_differences)) {
+        let columns = unless(view == 1, "Only the Columns view hides the rows that are the same (P)");
+        if m.item_check(ui, p, entries[8], columns, Some(self.explorer.only_differences)) {
             self.set_only_differences(!self.explorer.only_differences);
         }
         let rows = unless(view == 0, "Group by airfoil works in the Rows view (R)");
@@ -1246,7 +1246,7 @@ impl App {
         self.submenu(ui, p, &m, entries[10].0, None, Self::columns_menu);
     }
 
-    /// Runs > Columns: each column shown or hidden, and their first order.
+    /// Runs > Shown columns: each column shown or hidden, and their first order.
     fn columns_menu(&mut self, ui: &mut Ui) {
         let p = self.palette.clone();
         let order = crate::runs::default_order();

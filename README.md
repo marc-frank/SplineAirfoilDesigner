@@ -31,7 +31,7 @@ where sections meet, written exactly to STEP, IGES or DXF.
   runs; convergence; and a comparison of the project's runs along any column.
 - **Projects**: every fit is kept as a run in an `.asfproj` file (standard
   JSON), each refit of a tolerance search too; the explorer filters, sorts
-  and pivots the runs and applies a run's settings. A project holds any
+  and lays out the runs as rows, as columns or as a chart, and applies a run's settings. A project holds any
   number of airfoils: each one opened joins it, and the runs of all of them
   compare in one table.
 - **Sweeps** of degree, control points, sections and smoothing, and **batch
@@ -713,7 +713,7 @@ Python results), and differs on purpose where the behaviour was a defect:
   airfoil rows asks "Remove naca0012 and its 2 runs, and 3 other runs,
   from the project?" (runs of other airfoils selected counted apart),
   with "Remove airfoil" over one and "Remove 2 airfoils" on the button for
-  several. Turned off (or in the Pivot and the Chart), an airfoil's row
+  several. Turned off (or in the Columns and the Chart views), an airfoil's row
   in the selection becomes its best run's. The airfoils and searches open
   are of the project: another project, or a new one, starts with them
   closed, and they are not kept between sessions. A project file holds
@@ -849,25 +849,25 @@ Python results), and differs on purpose where the behaviour was a defect:
   change instead of on every frame, and writing a project no longer expands
   every number to 800 digits to look for a rounding tie: a project of
   12 000 runs draws in under 10 ms a frame.
-- The log's rows and its pivot lay out only the cells in view along both
+- The log's Rows and Columns views lay out only the cells in view along both
   axes. Each run's cells are measured once (a filter typed, a sort, Only
   differences or a hidden column measures nothing again), and the scroll
   bar's ticks are worked out when the rows, the selection or its height
   change, merged where they touch: with 12,407 runs, all of them selected,
   a frame takes about 3 ms in the test build, and a filter typed about
-  150 ms, most of it making the rows' cells. Pivoted, the wheel scrolls it sideways where
+  150 ms, most of it making the rows' cells. In the Columns view the wheel scrolls it sideways where
   all its rows show (it did nothing there without Shift). A selected run
   is in the selection grey and the run under the pointer in the hover
   grey in both views (as rows the selection was the grey of selected text
   and the hover brighter than it), both scroll bars page on a click
-  beside the handle, and Delete deletes the selected runs pivoted too.
-- The log fills its band under the sheet, pivoted or not. Load settings,
+  beside the handle, and Delete deletes the selected runs in the Columns view too.
+- The log fills its band under the sheet, in Rows or in Columns. Load settings,
   Delete and Copy are flat icons at the right of its top row, and the
   facts of the selected run (the airfoil's name, what its file says of
   it, then each fact with its label, the optimizer too, which was the run
   details' title) are in the report column's header, where the run
-  details were. The empty log's hint stands beside the row names when
-  pivoted, not over them.
+  details were. The empty log's hint stands beside the row names in
+  the Columns view, not over them.
 - Fit spline is the last control of the settings column and stays there,
   under Live preview (a segmented choice, Minimal | Moderate | Detailed,
   across the control column; Python's was a combo box in the plot's
@@ -1177,8 +1177,11 @@ Python results), and differs on purpose where the behaviour was a defect:
   end of its top row, or Ctrl+Shift+E); the
   sidebar's width, the log's height, the report column's width and what is
   shown are kept between sessions.
-- The log shows its runs as Rows, Pivot or Chart (the runs plot), chosen
-  in its top row (or R, P and C) and kept between sessions.
+- The log shows its runs as Rows, Columns or Chart (the runs plot), chosen
+  in its top row (or R, P and C) and kept between sessions. Python's Pivot
+  is named Columns, a column per run (its key stays P, and a choice kept
+  under the old name is still read); the menu that shows and hides the
+  table's columns is Shown columns.
 - The log is laid out as the Logbook design's section 7.4 has it:
   - Its columns stand results first (Run, Airfoil, Max deviation, RMS
     deviation, Tolerance, Control points, ..., Date) where no order was
@@ -1223,7 +1226,7 @@ Python results), and differs on purpose where the behaviour was a defect:
     the rows' foot ("248 new runs below. Ctrl+End shows them", or "12 new
     runs below, in 3 airfoils" where they are inside closed rows); the view
     keeps its place, as it did.
-  - The pivot greys the settings every run shares and can hide them (Only
+  - The Columns view greys the settings every run shares and can hide them (Only
     differences).
   - Along a setting, the chart joins only the runs of one sweep series
     (the same settings but the one along x) or of one search, where one

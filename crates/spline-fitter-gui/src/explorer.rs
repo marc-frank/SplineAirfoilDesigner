@@ -432,7 +432,9 @@ pub struct ExplorerState {
     pub(crate) points_scroll_to: Option<usize>,
     /// It has the keys (Ctrl+C, Ctrl+A): the last click was in it.
     pub(crate) points_have_keys: bool,
-    pub pivot: bool,
+    /// The log shows its Columns view: a column per run, a row per
+    /// setting (kept, "explorer/columns_view").
+    pub columns_view: bool,
     /// Sort column and whether ascending.
     pub sort: (usize, bool),
     /// The comparison plot's axes (column indices).
@@ -457,18 +459,19 @@ pub struct ExplorerState {
     /// The Points table's line drawn with the probe's hover fill.
     pub points_probe: Option<usize>,
     /// How far the runs were scrolled on the last frame, in points: rows
-    /// down, or (pivoted) columns sideways.
+    /// down, or (in the Columns view) columns sideways.
     pub scrolled: f32,
-    /// The same of the settings: columns sideways, or (pivoted) rows down.
+    /// The same of the settings: columns sideways, or (in the Columns view)
+    /// rows down.
     pub scrolled_across: f32,
     /// What the table's box holds beside its cells: the width of the row
-    /// names (pivoted) and the height of the header (not pivoted).
+    /// names (in the Columns view) and the height of the header (in Rows).
     pub(crate) names: egui::Vec2,
     /// The columns in the order shown (header sections can be dragged).
     pub(crate) order: Vec<usize>,
     /// The columns hidden (a head's context menu), kept between sessions.
     pub(crate) hidden: BTreeSet<usize>,
-    /// The pivot shows only the rows that differ between the runs.
+    /// The Columns view shows only the rows that differ between the runs.
     pub(crate) only_differences: bool,
     /// The airfoils' profiles show in the log (Preferences > Runs > Profiles).
     pub(crate) profiles: bool,
@@ -527,7 +530,7 @@ impl Default for ExplorerState {
             point_selection: None,
             points_scroll_to: None,
             points_have_keys: false,
-            pivot: false,
+            columns_view: false,
             sort: (0, true),
             x_axis: XAxis::Column(CONTROL_POINTS_COLUMN),
             y_column: RMS_DEVIATION_COLUMN,
@@ -600,9 +603,9 @@ impl ExplorerState {
     }
 
     /// Whether the rows are grouped by airfoil: Group by airfoil is on and
-    /// the log shows its Rows view (the pivot and the chart show runs).
+    /// the log shows its Rows view (the Columns and the Chart views show runs).
     pub fn grouped(&self) -> bool {
-        self.group && !self.pivot && !self.chart
+        self.group && !self.columns_view && !self.chart
     }
 
     /// The explorer with its columns in the order `names` (the stored

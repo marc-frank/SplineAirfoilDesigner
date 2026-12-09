@@ -436,7 +436,7 @@ pub mod size {
     /// lamps.
     pub const GUTTER: f32 = 12.0;
     /// The shown run's bar at the gutter's left edge, and along the top of
-    /// its column in the pivot.
+    /// its column in the Columns view.
     pub const SHOWN_BAR: f32 = 2.0;
     /// A lamp glyph (in the gutter, a verdict).
     pub const LAMP: f32 = 10.0;
@@ -464,10 +464,10 @@ pub mod size {
     /// line, and half a pixel of the line's anti-aliasing (at 1 point to
     /// the pixel or more), so the line's ink is inside the box too.
     pub const PROFILE_INSET: f32 = super::Line::Thin.width() / 2.0 + 0.5;
-    /// The pivot's Airfoil row, the profile over the name.
+    /// The Columns view's Airfoil row, the profile over the name.
     pub const PROFILE_ROW: f32 = 40.0;
-    /// Between the runs' columns of the pivot.
-    pub const PIVOT_GAP: f32 = 12.0;
+    /// Between the runs' columns of the Columns view.
+    pub const RUN_COLUMN_GAP: f32 = 12.0;
     /// The column popup.
     pub const COLUMN_POPUP_WIDTH: f32 = 300.0;
     /// The message log's popover over the status line's right end.
