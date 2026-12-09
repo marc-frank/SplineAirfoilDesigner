@@ -1123,6 +1123,10 @@ fn group_head(ui: &mut Ui, p: &Palette, group: &Group, open: &mut bool, width: f
     let (name, summary) = (group.name, group.summary.as_str());
     let (rect, response) = ui.allocate_exact_size(egui::vec2(width.max(0.0), size::CONTROL_HEIGHT), Sense::click());
     let mut response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
+    // With the keys, a border in the edge grey, as a field's.
+    if response.has_focus() {
+        ui.painter().add(crate::widgets::focus_border(p, rect, egui::CornerRadius::ZERO));
+    }
     let glyph = if *open { Glyph::ChevronDown } else { Glyph::ChevronRight };
     glyph.paint(ui.painter(), egui::pos2(rect.left() + size::GLYPH / 2.0, rect.center().y), size::GLYPH, p.ink);
     let name_at = egui::pos2(rect.left() + size::GLYPH + size::CONTROL_GAP, rect.center().y);

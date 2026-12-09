@@ -744,6 +744,10 @@ fn point_grid(ui: &mut Ui, p: &Palette, table: &PointTable, selection: &mut Opti
             if response.hovered() || probe == Some(index) {
                 ui.painter().rect_filled(rect, 0.0, p.hover);
             }
+            // With the keys, the row's outline in the edge grey, as a field's.
+            if response.has_focus() {
+                ui.painter().add(crate::widgets::focus_border(p, rect, egui::CornerRadius::ZERO));
+            }
             // The column under the pointer; beside them all, the whole row.
             let cell_at = |x: f32| rights.iter().position(|right| x <= rect.left() + right + size::CELL_PADDING);
             if response.clicked() {

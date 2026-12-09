@@ -243,6 +243,10 @@ impl App {
         if let Some(fill) = fill {
             ui.painter().rect_filled(rect, widgets::control_radius(), fill);
         }
+        // With the keys, a border in the edge grey, as a field's.
+        if response.has_focus() {
+            ui.painter().add(widgets::focus_border(p, rect, widgets::control_radius()));
+        }
         let glyph_at = egui::pos2(rect.left() + size::CONTROL_HEIGHT / 2.0, rect.center().y);
         Glyph::Messages.paint(ui.painter(), glyph_at, size::GLYPH, p.ink);
         if let Some(count) = &count {

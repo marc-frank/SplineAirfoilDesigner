@@ -291,33 +291,29 @@ fn the_settings_grid_measures_the_sidebar() {
     }
 }
 
-/// The focus ring stands inside its control, so it covers nothing beside
-/// it: it is never drawn outside, no caller moves it by hand, and text and
-/// number fields have none (their caret and edge border show the focus).
-/// Only a check box's goes around its face, the box (the slider's, a
-/// circle, around its handle).
+/// The focus is shown as a field shows it: the control's own border, 1
+/// point, on its edge and inside it, never a ring that reaches over its
+/// content or beside it. No focus ring is left, and the one border every
+/// control without one of its own takes is the field's: the edge grey,
+/// thin, inside, neither moved in nor out.
 #[test]
-fn the_focus_ring_stands_inside_its_control() {
+fn the_focus_is_shown_as_a_fields() {
     let widgets = sources().into_iter().find(|(n, _)| n == "widgets.rs").unwrap().1;
-    for f in ["focus_ring", "focus_ring_on_ink", "ring_inside"] {
-        let b = body(&widgets, f);
-        assert!(!b.contains("expand(") && !b.contains("StrokeKind::Outside"), "{f} draws the ring outside the control");
-    }
-    assert!(!body(&widgets, "field_frame").contains("focus_ring"), "a field shows its focus without a ring");
     for (name, code) in sources() {
-        for f in ["focus_ring(", "focus_ring_on_ink("] {
-            for (k, _) in code.match_indices(f) {
-                let call = &code[k..];
-                let call = &call[..call.find(')').map_or(call.len(), |e| e + 1)];
-                assert!(!call.contains(".shrink") && !call.contains(".expand"), "{name}: {call} moves the ring by hand");
-            }
+        for gone in ["focus_ring", "choice_ring", "FOCUS_GAP"] {
+            assert!(!code.contains(gone), "{name}: {gone} draws a ring; the focus is the control's border, as a field's");
         }
-        if name != "widgets.rs" {
-            assert!(!code.contains("focus_ring_around_box("), "{name}: only a check box's ring goes around its face");
+        for (k, _) in code.match_indices("focus_border(") {
+            let call = &code[k..];
+            let call = &call[..call.find(')').map_or(call.len(), |e| e + 1)];
+            assert!(!call.contains(".shrink") && !call.contains(".expand"), "{name}: {call} moves the border off the control's edge");
         }
     }
-    assert_eq!(widgets.matches("focus_ring_around_box(").count(), 2, "defined once and used by the check box alone");
-    assert!(body(&widgets, "checkbox_body").contains("focus_ring_around_box("));
+    let border = body(&widgets, "focus_border");
+    assert!(border.contains("p.edge") && border.contains("Line::Thin") && border.contains("StrokeKind::Inside"), "{border}");
+    assert!(!border.contains("expand(") && !border.contains("shrink("), "{border}");
+    // The field's own: the edge grey all round with the keys.
+    assert!(body(&widgets, "field_frame").contains("if hovered || focused { p.edge }"));
 }
 
 /// Every icon button has a tooltip and a name a screen reader can say.

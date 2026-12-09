@@ -163,11 +163,13 @@ pub struct Palette {
     /// Labels and glyphs of disabled controls: dim, still visible.
     pub disabled: Color32,
     /// Edges that must reach 3:1 (field bottoms, checkboxes, segmented
-    /// outlines); data rings; the control polygon.
+    /// outlines); the focus (a control's border with the keys, as a
+    /// field's); data rings; the control polygon.
     pub edge: Color32,
     /// Secondary text, tick labels, notes, control points, knots.
     pub pencil: Color32,
-    /// Text, the fitted curve, the primary button, focus.
+    /// Text, the fitted curve, the primary button; the focus of a control
+    /// whose border is the edge grey already.
     pub ink: Color32,
     pub ink_hover: Color32,
     pub ink_pressed: Color32,
@@ -377,10 +379,6 @@ pub mod size {
     pub const GRIP: f32 = 16.0;
     /// An icon's grid, centred in a square button of the control height.
     pub const GLYPH: f32 = 16.0;
-    /// The focus ring (`Line::Thick`) stands this far inside its control's
-    /// edge, so it covers nothing beside the control. It reaches 3 in, so
-    /// every padding inside a control that takes it is at least 4.
-    pub const FOCUS_GAP: f32 = 1.0;
 
     /// Corners say what a surface is: things you read have none, things
     /// you press or type into 2, things that come and go 4, dialogs 6.
@@ -876,8 +874,7 @@ pub struct GridRow {
 #[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Line {
-    /// The fitted curve; misses; the focus ring (inside its control); the
-    /// current tab.
+    /// The fitted curve; misses; the current tab.
     Thick,
     /// Comb envelope, knots, rings, icon strokes.
     Medium,
@@ -1252,8 +1249,8 @@ mod tests {
         let grid = grid.unwrap();
         assert_eq!((grid.label, grid.control, grid.sidebar_min()), (92.0, 188.0, 342.0));
         // Live preview, not measured into the grid, holds its labels whole
-        // at the least width, with room for the focus ring and a point of
-        // air each side: its narrowest cell, inside the outline and rules.
+        // at the least width, with a control gap of air each side: its
+        // narrowest cell, inside the outline and rules.
         let n = FIT_AREA_CHOICE.len() as f32;
         let cell = ((grid.control - 2.0 - (n - 1.0)) / n).floor();
         assert!(cell - fit_area >= 2.0 * size::CONTROL_GAP, "a Live preview cell of {cell} for a label of {fit_area}");

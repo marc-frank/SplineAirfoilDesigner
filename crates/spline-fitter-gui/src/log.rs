@@ -2130,12 +2130,12 @@ impl App {
                 name_cell(ui, grid.with((id, c)), rect, pinned_rect, &cells[c]);
             }
         }
-        // The focus row: a 1-point ink outline inside it while the log has
-        // the keys.
+        // The focus row: a 1-point outline inside it in the edge grey, as a
+        // field's border with the keys, while the log has the keys.
         if let Some(i) = current.filter(|_| focused) {
             let y = body.top() + i as f32 * ROW - drawn.y;
             let line = Rect::from_min_max(egui::pos2(rows_rect.left(), y), egui::pos2(rows_rect.right(), y + ROW));
-            ui.painter().with_clip_rect(rows_rect.intersect(ui.clip_rect())).rect_stroke(line, 0.0, egui::Stroke::new(1.0, p.ink), egui::StrokeKind::Inside);
+            ui.painter().with_clip_rect(rows_rect.intersect(ui.clip_rect())).add(widgets::focus_border(&p, line, egui::CornerRadius::ZERO));
         }
         // The heads: the gutter's and the pinned ones, then the others as
         // far as they are scrolled sideways.
@@ -2405,10 +2405,10 @@ impl App {
             }
             name_cell(ui, grid.with((id, RUN_COLUMN)), rect, heads, &cells[RUN_COLUMN]);
         }
-        // The focus column: an ink outline inside it.
+        // The focus column: the same outline inside it.
         if let Some(i) = current.filter(|_| focused && *lefts.last().unwrap() > 0.0) {
             let rect = Rect::from_min_max(egui::pos2(viewport.left() + lefts[i] - drawn.x, head.top()), egui::pos2(viewport.left() + lefts[i + 1] - drawn.x, viewport.bottom()));
-            ui.painter().with_clip_rect(columns_area.intersect(ui.clip_rect())).rect_stroke(rect, 0.0, egui::Stroke::new(1.0, p.ink), egui::StrokeKind::Inside);
+            ui.painter().with_clip_rect(columns_area.intersect(ui.clip_rect())).add(widgets::focus_border(&p, rect, egui::CornerRadius::ZERO));
         }
         // The corner: Only differences.
         let corner_rect = Rect::from_min_max(head.min, egui::pos2(viewport.left(), head.bottom()));
@@ -2548,7 +2548,7 @@ impl App {
             ui.painter().vline(rect.right() - 0.5, divider, egui::Stroke::new(1.0, p.rule));
         }
         if response.has_focus() {
-            ui.painter().add(widgets::focus_ring(p, rect));
+            ui.painter().add(widgets::focus_border(p, rect, egui::CornerRadius::ZERO));
             if ui.input_mut(|i| i.consume_key(egui::Modifiers::ALT, Key::ArrowDown)) {
                 let anchor = if vertical { Rect::from_min_size(rect.right_top(), egui::Vec2::ZERO) } else { rect };
                 self.open_column_popup(column, anchor);
@@ -2824,11 +2824,11 @@ impl App {
                     ui.spacing_mut().item_spacing.x = size::CONTROL_GAP;
                     ui.add_enabled_ui(!terms.is_empty(), |ui| {
                         let keep_tip = "Uncheck the values the condition does not match (Enter)";
-                        if ui.add_sized([half, size::CONTROL_HEIGHT], egui::Button::new("Keep matching")).on_hover_text(keep_tip).clicked() {
+                        if widgets::push_button_sized(ui, &p, true, "Keep matching", half).on_hover_text(keep_tip).clicked() {
                             keep(popup, false, &mut said);
                         }
                         let add_tip = "Check the values the condition matches (Shift+Enter)";
-                        if ui.add_sized([half, size::CONTROL_HEIGHT], egui::Button::new("Add matching")).on_hover_text(add_tip).clicked() {
+                        if widgets::push_button_sized(ui, &p, true, "Add matching", half).on_hover_text(add_tip).clicked() {
                             keep(popup, true, &mut said);
                         }
                     });

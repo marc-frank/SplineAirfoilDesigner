@@ -6325,6 +6325,105 @@ fn choices_move_with_the_arrows() {
     assert_eq!(h.state(), &((3, false), true));
 }
 
+/// Every control shows the keys as a field does: a 1-point border of its
+/// own that it does not show without them, in the edge grey (in ink where
+/// its border is the edge grey already), on its edge and inside it; a chip
+/// whose border is ink already (it overrides Continuity) is raised as under
+/// the pointer. A part that takes the keys of its own (a number field's
+/// chevron, the × of a clearable field or a token) shows its own border.
+/// No ring is drawn, and nothing beside the control changes.
+#[test]
+fn every_control_shows_the_keys_as_a_field_does() {
+    use crate::theme::Glyph;
+    use crate::widgets as w;
+    let p = crate::theme::Palette::new(false, 0);
+    let (edge, ink, raised) = (p.edge, p.ink, p.raised);
+    let mut h = Harness::builder().with_size([400.0, 1200.0]).with_accessibility_check(false).with_theme(egui::Theme::Light).with_context_setup(|ctx| {
+        crate::fonts::install(ctx);
+        crate::theme::install(ctx, 0);
+    }).build_ui_state(
+        move |ui, state: &mut (bool, bool, usize, i32, String)| {
+            ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
+            w::primary_button(ui, &p, "Fit spline", "Ctrl+Enter", 200.0, true);
+            w::busy_button(ui, &p, 200.0, "2 of 4", Some(0.5), false);
+            w::push_button(ui, &p, true, "Reset");
+            w::key_button(ui, &p, "Open airfoil", "Ctrl+O", 200.0);
+            w::checkbox(ui, &p, &mut state.0, "Unchecked");
+            w::checkbox(ui, &p, &mut state.1, "Checked");
+            w::segmented(ui, &p, &mut state.2, &[(0, "One", ""), (1, "Two", "")], 200.0);
+            let matrix = egui::Id::unique("matrix");
+            w::continuity_matrix(ui, &p, matrix, (2, true), [true, true], 200.0, &|_, _| String::new());
+            w::icon_button(ui, &p, Glyph::Sweep, false, "Sweep");
+            w::flat_icon_button(ui, &p, Glyph::Copy, "Flat");
+            w::named_icon_button(ui, &p, Glyph::Copy, true, "Named", "Named");
+            w::copy_button(ui, &p, true, "Copy");
+            w::named_icon_toggle(ui, &p, Glyph::Filter, false, "Invert", "Invert");
+            w::token(ui, &p, "deviation", false, "");
+            w::legend_toggle(ui, &p, "Curve", true, true, "", w::control_radius(), |_, _, _| {});
+            w::legend_arrow(ui, &p, true, false, "Curve options", w::control_radius());
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(60.0, 26.0), egui::Sense::hover());
+            w::chip(ui, &p, rect, egui::Id::unique("chip"), "G2", Default::default(), "Chip", "");
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(60.0, 26.0), egui::Sense::hover());
+            w::chip(ui, &p, rect, egui::Id::unique("chip2"), "G3", w::ChipLook { overridden: true, derived: false }, "Overridden", "");
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(300.0, 30.0), egui::Sense::hover());
+            let mut open = true;
+            w::section_head(ui, &p, rect, "Knots", &mut open, 120.0, ("", ""));
+            w::named_combo(ui, &p, "combo", "Combo", &mut state.2, &["One", "Two"], 120.0, "");
+            w::text_field(ui, &p, "text", &mut state.4, 120.0, "", 0);
+            let mut count = 3;
+            w::int_field(ui, &p, "count", &mut count, (1, 9), w::Field::new(120.0, ""), w::IntOptions { suffix: "", zero: None, step: 1 });
+            let mut words = "words".to_string();
+            w::clearable_field(ui, &p, "words", &mut words, 120.0, "");
+            w::token(ui, &p, "removable", true, "");
+            w::temperature_slider(ui, &p, &mut state.3, 200.0);
+        },
+        (false, true, 0, 0, String::new()),
+    );
+    h.run();
+    let strokes = |h: &Harness<'_, (bool, bool, usize, i32, String)>| {
+        fn walk(shape: &egui::Shape, out: &mut Vec<(egui::Rect, f32, egui::Color32)>) {
+            match shape {
+                egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| walk(s, out)),
+                egui::Shape::Rect(r) if r.stroke.width > 0.0 => out.push((r.rect, r.stroke.width, r.stroke.color)),
+                // A fill, as a stroke of no width.
+                egui::Shape::Rect(r) if r.fill.a() > 0 => out.push((r.rect, 0.0, r.fill)),
+                egui::Shape::Circle(c) if c.stroke.width > 0.0 => {
+                    out.push((egui::Rect::from_center_size(c.center, egui::Vec2::splat(2.0 * c.radius)), c.stroke.width, c.stroke.color))
+                }
+                _ => {}
+            }
+        }
+        let mut out = Vec::new();
+        h.output().shapes.iter().for_each(|c| walk(&c.shape, &mut out));
+        out
+    };
+    let before = strokes(&h);
+    let mut seen = Vec::new();
+    for _ in 0..40 {
+        h.key_press(egui::Key::Tab);
+        h.run();
+        let Some(id) = h.ctx.memory(|m| m.focused()) else { break };
+        if seen.contains(&id) {
+            break;
+        }
+        seen.push(id);
+        let at = h.ctx.read_response(id).unwrap().rect;
+        let now = strokes(&h);
+        let thick: Vec<_> = now.iter().filter(|s| s.1 >= crate::theme::Line::Thick.width()).collect();
+        assert!(thick.is_empty(), "a ring at {at:?}: {thick:?}");
+        let on = |r: egui::Rect| at.expand(0.5).contains_rect(r) || (r.expand(0.5).contains_rect(at) && r.height() <= crate::theme::size::CONTROL_HEIGHT + 0.5);
+        let shown: Vec<_> = now.iter().filter(|s| !before.contains(s)).collect();
+        let border = shown.iter().any(|(r, width, color)| *width == 1.0 && (*color == edge || *color == ink) && on(*r));
+        let raised = shown.iter().any(|(r, width, color)| *width == 0.0 && *color == raised && on(*r))
+            && before.iter().any(|(r, width, color)| *width == 1.5 && *color == ink && on(*r));
+        assert!(border || raised, "the control at {at:?} shows no border of its own with the keys: {shown:?}");
+        assert!(shown.iter().all(|(r, ..)| on(*r)), "the control at {at:?} draws beside itself: {shown:?}");
+    }
+    // 22 controls, and the parts that are Tab stops of their own: a number
+    // field's two chevrons, a clearable field's × and a token's ×.
+    assert_eq!(seen.len(), 29, "every control and part is a Tab stop");
+}
+
 /// The rule between the sheet and the log is dragged: the log follows the
 /// pointer and keeps its height for the next session; a double-click puts
 /// the default back. Hidden, the log gives the sheet the whole body and the
@@ -9177,14 +9276,12 @@ fn focused(h: &Harness<'static, App>) -> Option<(egui::Id, egui::Rect)> {
     Some((id, h.ctx.read_response(id)?.rect))
 }
 
-/// The focus rings the last frame drew, as far as each reaches: the
-/// rectangles stroked with the thick line (nothing else is, but the drop
-/// overlay round the whole body while a file is dragged over it).
-fn rings(h: &Harness<'static, App>) -> Vec<egui::Rect> {
-    fn walk(shape: &egui::Shape, out: &mut Vec<egui::Rect>) {
+/// The rectangles the last frame stroked: where, how thick, in what colour.
+fn strokes(h: &Harness<'static, App>) -> Vec<(egui::Rect, f32, egui::Color32)> {
+    fn walk(shape: &egui::Shape, out: &mut Vec<(egui::Rect, f32, egui::Color32)>) {
         match shape {
             egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| walk(s, out)),
-            egui::Shape::Rect(r) if r.stroke.width >= crate::theme::Line::Thick.width() => out.push(shape.visual_bounding_rect()),
+            egui::Shape::Rect(r) if r.stroke.width > 0.0 => out.push((r.rect, r.stroke.width, r.stroke.color)),
             _ => {}
         }
     }
@@ -9195,48 +9292,48 @@ fn rings(h: &Harness<'static, App>) -> Vec<egui::Rect> {
     out
 }
 
-/// What a ring drawn for the control at `at` covers: the named nodes
-/// beside the control (neither holding it nor in it) that it meets.
-fn covered_by(h: &Harness<'static, App>, ring: egui::Rect, at: egui::Rect) -> Vec<String> {
-    use egui_kittest::kittest::{NodeT, Queryable, by};
-    let named = by().predicate(|n| n.bounding_box().is_some() && (n.label().is_some_and(|l| !l.is_empty()) || n.value().is_some_and(|v| !v.is_empty())));
-    h.query_all(named)
-        .filter(|n| {
-            let r = n.rect();
-            r.is_positive() && !r.expand(0.5).contains_rect(at) && !at.expand(0.5).contains_rect(r) && !r.intersects(at) && r.intersects(ring)
-        })
-        .map(|n| format!("{:?} {:?}", n.accesskit_node().label().or(n.accesskit_node().value()), n.rect()))
-        .collect()
-}
-
 /// The condition field has the keys as its column popup opens: it shows
 /// them by its caret and its edge border, with no ring, so nothing covers
-/// the example under it. Tabbing on through the popup, the ring of every
-/// control that takes one covers nothing beside it.
+/// the example under it. Tabbing on through the popup, every control shows
+/// the keys the same way: a 1-point border of its own, in the edge grey
+/// (in ink where its border is the edge grey already), on its edge and
+/// inside it; no ring is drawn anywhere.
 #[test]
-fn the_focus_ring_covers_no_neighbour() {
+fn the_focus_is_shown_as_a_fields() {
     use egui_kittest::kittest::Queryable;
     let mut h = small_project(1500.0, 950.0);
+    let (edge, ink) = (h.state().palette.edge, h.state().palette.ink);
     let column = crate::runs::column_named("Max deviation").unwrap();
     let head = h.state().explorer.sections.iter().find(|(c, _)| *c == column).unwrap().1;
     h.state_mut().open_column_popup(column, head);
     h.run_steps(3);
-    let (_, field) = focused(&h).expect("the condition has the keys");
+    let (condition, field) = focused(&h).expect("the condition has the keys");
+    let popup = h.ctx.read_response(condition).unwrap().layer_id;
     let hint = h.get_by_label("for example >1e-5, <=12, =5 or !=3").rect();
     shot(&mut h, "f_focus_condition");
-    let drawn = rings(&h);
-    assert!(drawn.iter().all(|r| !r.intersects(field) && !r.intersects(hint)), "rings {drawn:?} on the field {field:?} or the example {hint:?}");
+    let no_ring = |h: &Harness<'static, App>| {
+        let thick: Vec<_> = strokes(h).into_iter().filter(|s| s.1 >= crate::theme::Line::Thick.width()).collect();
+        assert!(thick.is_empty(), "rings drawn: {thick:?}");
+    };
+    no_ring(&h);
+    let own = |h: &Harness<'static, App>, at: egui::Rect| {
+        // On the control: inside it (a check box's box), or round it no
+        // taller than a control (a field's frame round its text).
+        let on = |r: egui::Rect| at.expand(0.5).contains_rect(r) || (r.expand(0.5).contains_rect(at) && r.height() <= crate::theme::size::CONTROL_HEIGHT + 0.5);
+        strokes(h).into_iter().any(|(r, width, color)| width == 1.0 && (color == edge || color == ink) && on(r))
+    };
+    assert!(own(&h, field), "the field's edge border");
+    assert!(!field.intersects(hint), "the example under the field stays clear");
     let mut stops = 0;
     for _ in 0..12 {
         key(&mut h, egui::Key::Tab, egui::Modifiers::NONE);
-        let Some((_, at)) = focused(&h) else { break };
-        for ring in rings(&h) {
-            stops += 1;
-            let covered = covered_by(&h, ring, at);
-            assert!(covered.is_empty(), "the ring {ring:?} of the control at {at:?} covers {covered:?}");
-        }
+        // As far as the keys stay in the popup.
+        let Some((id, at)) = focused(&h).filter(|(id, _)| h.ctx.read_response(*id).is_some_and(|r| r.layer_id == popup)) else { break };
+        no_ring(&h);
+        assert!(own(&h, at), "the control at {at:?} ({id:?}) shows the keys by a border of its own");
+        stops += 1;
     }
-    assert!(stops > 0, "a control on the way shows the ring");
+    assert!(stops > 2, "the popup's controls take the keys in turn");
 }
 
 /// Preferences and Keyboard shortcuts leave the main window live, and take

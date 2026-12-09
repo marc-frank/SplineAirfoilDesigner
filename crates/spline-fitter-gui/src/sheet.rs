@@ -996,6 +996,10 @@ impl App {
             if response.hovered() {
                 ui.painter().rect_filled(row, egui::CornerRadius::same(size::CONTROL_RADIUS), p.hover);
             }
+            // With the keys, a border in the edge grey, as a field's.
+            if response.has_focus() {
+                ui.painter().add(crate::widgets::focus_border(&p, row, egui::CornerRadius::same(size::CONTROL_RADIUS)));
+            }
             let font = egui::FontId::proportional(typeface::BASE);
             let middle = row.center().y;
             let key = format!("{}", k + 1);

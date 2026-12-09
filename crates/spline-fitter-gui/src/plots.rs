@@ -419,7 +419,9 @@ fn autoscale_button(ui: &mut Ui, p: &Palette, id: &str, frame: Rect) -> bool {
     let radius = egui::CornerRadius::same(size::CONTROL_RADIUS);
     let fill = if response.hovered() { p.raised } else { p.field };
     ui.painter().rect_filled(rect, radius, fill);
-    ui.painter().rect_stroke(rect, radius, Stroke::new(1.0, if response.hovered() { p.edge } else { p.rule }), egui::StrokeKind::Inside);
+    // With the keys, its border in the edge grey, as a field's.
+    let border = if response.hovered() || response.has_focus() { p.edge } else { p.rule };
+    ui.painter().rect_stroke(rect, radius, Stroke::new(1.0, border), egui::StrokeKind::Inside);
     Glyph::Autoscale.paint(ui.painter(), rect.center(), size::GLYPH, if response.hovered() { p.ink } else { p.pencil });
     if response.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);

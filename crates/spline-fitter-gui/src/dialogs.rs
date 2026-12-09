@@ -944,8 +944,9 @@ fn answers_enter(ui: &Ui, response: &egui::Response) {
 /// 1-point rule border, its label in ink; destructive, an alert border and
 /// label, the alert tint under the pointer. The default (the one with the
 /// focus; without a button in focus, the dialog's default) has a border of
-/// 1.5, ink or alert. True when pressed: clicked, or Enter while it is the
-/// default and no button has the focus (a focused button answers Enter
+/// 1.5, ink or alert: its own border shows the focus, no ring. True when
+/// pressed: clicked, or Enter while it is the default and no button has
+/// the focus (a focused button answers Enter
 /// itself, as a click). A window that leaves the main window live takes
 /// Enter only while one of its own widgets has the keys: elsewhere Enter
 /// is the main window's (or a dialog's over it).
@@ -980,9 +981,6 @@ fn dialog_button(ui: &mut Ui, p: &Palette, button: &Button, default: bool) -> bo
     }
     painter.rect_stroke(rect, radius, egui::Stroke::new(stroke, border), egui::StrokeKind::Inside);
     painter.text(rect.center(), egui::Align2::CENTER_CENTER, button.label, egui::FontId::proportional(typeface::BASE), label);
-    if focused {
-        painter.add(widgets::focus_ring(p, rect));
-    }
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, button.label));
     let response = if enabled || button.tooltip.is_empty() { response } else { response.on_disabled_hover_text(button.tooltip) };
     let enter_ours = ui.ctx().data(|d| d.get_temp::<bool>(enter_ours_id())).unwrap_or(true);
@@ -1223,7 +1221,8 @@ fn on_top<R>(ui: &mut Ui, rect: egui::Rect, salt: impl egui::AsIdSalt, add: impl
 
 /// A control of text alone (a link, a disclosure) `width` wide: it has no
 /// frame, so its rect reaches a cell's padding past the text each side,
-/// into the gap before it, for the focus ring inside it; the text stays
+/// into the gap before it, for the focus border on it (a field's, the
+/// edge grey, covering nothing of the text); the text stays
 /// where the layout puts it. The rect, its response and the text's left
 /// edge.
 fn text_control(ui: &mut Ui, width: f32) -> (egui::Rect, egui::Response, f32) {
@@ -1245,7 +1244,7 @@ fn link(ui: &mut Ui, p: &Palette, text: &str, address: &str) -> bool {
     ui.painter().galley(at, galley, p.ink);
     ui.painter().hline(under, underline.round() - 0.5, egui::Stroke::new(1.0, if response.hovered() { p.ink } else { p.pencil }));
     if response.has_focus() {
-        ui.painter().add(widgets::focus_ring(p, rect));
+        ui.painter().add(widgets::focus_border(p, rect, widgets::control_radius()));
     }
     answers_enter(ui, &response);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, text));
@@ -1263,7 +1262,7 @@ fn disclosure(ui: &mut Ui, p: &Palette, text: &str, open: bool) -> bool {
     glyph.paint(ui.painter(), egui::pos2(left + size::GLYPH / 2.0, rect.center().y), size::GLYPH, color);
     ui.painter().text(egui::pos2(left + size::GLYPH + size::CONTROL_GAP, rect.center().y), egui::Align2::LEFT_CENTER, text, font, color);
     if response.has_focus() {
-        ui.painter().add(widgets::focus_ring(p, rect));
+        ui.painter().add(widgets::focus_border(p, rect, widgets::control_radius()));
     }
     answers_enter(ui, &response);
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, open, text));
@@ -2420,6 +2419,10 @@ fn mistakes_table(ui: &mut Ui, p: &Palette, report: &mut ReadReport, after: f32,
             };
             if let Some(fill) = fill {
                 ui.painter().rect_filled(rect, 0.0, fill);
+            }
+            // With the keys, the row's outline in the edge grey, as a field's.
+            if row.has_focus() {
+                ui.painter().add(widgets::focus_border(p, rect, egui::CornerRadius::ZERO));
             }
             let check = on_top(ui, check_rect(rect), ("check", i), |ui| widgets::checkbox(ui, p, &mut report.accept[i], ""));
             report.checks.push(check.id);
