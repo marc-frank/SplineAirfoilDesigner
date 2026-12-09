@@ -38,7 +38,7 @@ pub const POINT_KINDS: [&str; 2] = ["Data", "Control points"];
 
 /// What the convergence chart's choices offer.
 const LOSS_X: [&str; 2] = ["Iterations", "Time"];
-const LOSS_LOG: [&str; 4] = ["None", "X only", "Y only", "Both"];
+const LOSS_LOG: [&str; 4] = ["None", "X", "Y", "Both"];
 
 /// The groups of the Report tab, in order, and whether each starts open:
 /// Deviation and Solver do (the convergence chart is the first thing in
@@ -1004,7 +1004,13 @@ impl App {
         let mut log = self.loss.log_mode;
         let mut changed = false;
         row(ui, "Log scale", &mut |ui| {
-            changed |= widgets::named_combo(ui, &p, "loss_log", "Log scale", &mut log, &LOSS_LOG, 0.0, "Which axes are logarithmic");
+            let items = [
+                (0, LOSS_LOG[0], "Both axes linear"),
+                (1, LOSS_LOG[1], "The x axis logarithmic, y linear"),
+                (2, LOSS_LOG[2], "The y axis logarithmic, x linear"),
+                (3, LOSS_LOG[3], "Both axes logarithmic"),
+            ];
+            changed |= widgets::segmented(ui, &p, &mut log, &items, control);
         });
         if changed {
             self.loss.log_mode = log;

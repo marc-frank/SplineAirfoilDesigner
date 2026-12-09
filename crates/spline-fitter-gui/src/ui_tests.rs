@@ -563,8 +563,8 @@ fn the_x_axis_choice_is_at_the_right() {
     shot(&mut h, "c_chart_view");
     // The convergence chart's choices, in the report column.
     let column = h.state().regions.report.unwrap();
-    let log_scale = wheel_into_view(&mut h, column, "Log scale");
-    let iterations = rects_of(&h, "Iterations").into_iter().find(|r| column.contains_rect(*r)).expect("Iterations over Log scale");
+    let log_scale = wheel_into_view(&mut h, column, "Both");
+    let iterations = rects_of(&h, "Iterations").into_iter().find(|r| column.contains_rect(*r)).expect("Iterations over the Log scale choice");
     assert!(column.contains_rect(log_scale) && iterations.bottom() <= log_scale.top(), "{iterations:?} {log_scale:?}");
 }
 
@@ -5863,7 +5863,7 @@ fn the_run_title_scrolls_away_with_the_report() {
         assert!(by_group > 1.0, "the report scrolled at {w}: {group:?} to {moved_group:?}");
         assert!((by_title - by_group).abs() < 0.5, "the title moved {by_title}, the groups {by_group} at {w}");
         // Scrolled to the convergence chart, the title has left the column.
-        let _ = wheel_into_view(&mut h, column, "Log scale");
+        let _ = wheel_into_view(&mut h, column, "Both");
         let gone = in_column(&h, "Run 1");
         assert!(gone.bottom() <= content_top + 0.5, "{gone:?} above {content_top} at {w}");
         shot(&mut h, &format!("f_report_scrolled_{w}"));
@@ -11188,7 +11188,7 @@ fn the_log_s_keys_work_while_it_is_hidden() {
 }
 
 /// Alt+Down opens a focused dropdown's list (Logbook section 8.4): the
-/// convergence chart's Log scale, in the report column.
+/// runs plot's X axis, in the log's Chart view.
 #[test]
 fn alt_down_opens_a_dropdown() {
     use egui::accesskit::Role;
@@ -11198,9 +11198,9 @@ fn alt_down_opens_a_dropdown() {
     h.run_steps(2);
     h.state_mut().on_fit();
     finish(&mut h);
-    let column = h.state().regions.report.unwrap();
-    wheel_into_view(&mut h, column, "Log scale");
-    h.get_by_role_and_label(Role::ComboBox, "Log scale").focus();
+    h.state_mut().set_log_view(2);
+    h.run_steps(3);
+    h.get_by_role_and_label(Role::ComboBox, "X axis").focus();
     h.run_steps(2);
     assert!(!egui::Popup::is_any_open(&h.ctx));
     key(&mut h, egui::Key::ArrowDown, egui::Modifiers::ALT);
@@ -11594,7 +11594,7 @@ fn the_requests_of_2026_12_09() {
         h.run_steps(3);
         let column = h.state().regions.report.unwrap();
         shot(&mut h, &format!("d_report_top_{w}"));
-        let _ = wheel_into_view(&mut h, column, "Log scale");
+        let _ = wheel_into_view(&mut h, column, "Both");
         let title = rects_of(&h, "Run 3").into_iter().find(|r| column.x_range().contains(r.center().x)).expect("the run title");
         assert!(title.bottom() <= column.top() + crate::theme::size::BAR_HEIGHT + 0.5, "{title:?} has left {column:?}");
         shot(&mut h, &format!("d_report_scrolled_{w}"));
