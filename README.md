@@ -1186,9 +1186,9 @@ Python results), and differs on purpose where the behaviour was a defect:
     a measure not measured yet (an older project's, while it is measured)
     is blank, one the run has none of (a single section has no junction)
     an en dash.
-  - Each run's airfoil is drawn small beside its name, all at one scale
-    (Preferences > Runs > Profiles turns them off), so a broken file shows at
-    a glance.
+  - Each run's airfoil is drawn small beside its name, each as large as its
+    box holds, so none is cut (Preferences > Runs > Profiles turns them
+    off), and a broken file shows at a glance.
   - A lamp in the gutter marks a run that missed its tolerance, did not
     converge, failed or was cancelled, and the vertical scroll bar marks
     where they, the selected runs and the shown run are among all the

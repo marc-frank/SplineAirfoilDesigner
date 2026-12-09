@@ -947,12 +947,16 @@ out when the rows, the selection or the track's height change.
   place (as before), a row scrolled into view leaves the count, and a
   click on the ribbon or Ctrl+End shows them.
 - **Profiles** (`profiles.rs`): each airfoil's outline in a 64 x 18 box
-  before its name, at one scale (64 points to the chord, 1.5 times as tall
-  as true), cut at the box, 1-point pencil (ink in the shown row, the
+  before its name, 1.5 times as tall as true, at its own scale: the
+  largest at which it fits the box less `PROFILE_INSET` (half its line
+  and half a pixel) all round, from the box's left, its height centred.
+  So no outline is ever cut, however thick, cambered or spiked: a broken
+  file shows as a shape squeezed small or a spike, not as a cut line.
+  1-point pencil (ink in the shown row, the
   row whose number is bold: a closed search standing for its shown fit
   too, not an airfoil's row that only carries the bar);
-  simplified once and kept by airfoil. "Outlines at one scale, 1.5 times
-  as tall as true" on hover. Also over the name in the pivot (a 40 row),
+  simplified once and kept by airfoil. "Each outline as large as its box
+  holds, 1.5 times as tall as true" on hover. Also over the name in the pivot (a 40 row),
   in the Airfoil column's popup and in the chart's tooltip. Preferences >
   Runs > Profiles turns them off ("explorer/profiles").
 - **The overview ruler** (`widgets::overview_ruler`, 12 wide) is the

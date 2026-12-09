@@ -455,10 +455,15 @@ pub mod size {
     pub const SORT_TRIANGLE: f32 = 7.0;
     /// The part of a column head a click opens its filter from.
     pub const FUNNEL_BOX: f32 = 18.0;
-    /// An airfoil's profile in the log: 64 points to the chord, in a box
-    /// 18 tall, drawn this many times as tall as true.
+    /// An airfoil's profile in the log: a box 64 wide and 18 tall, each
+    /// outline in it as large as it holds, drawn this many times as tall
+    /// as true.
     pub const PROFILE: [f32; 2] = [64.0, 18.0];
     pub const PROFILE_STRETCH: f32 = 1.5;
+    /// A profile's outline keeps this far inside its box: half its thin
+    /// line, and half a pixel of the line's anti-aliasing (at 1 point to
+    /// the pixel or more), so the line's ink is inside the box too.
+    pub const PROFILE_INSET: f32 = super::Line::Thin.width() / 2.0 + 0.5;
     /// The pivot's Airfoil row, the profile over the name.
     pub const PROFILE_ROW: f32 = 40.0;
     /// Between the runs' columns of the pivot.
@@ -878,7 +883,7 @@ pub enum Line {
 }
 
 impl Line {
-    pub fn width(self) -> f32 {
+    pub const fn width(self) -> f32 {
         match self {
             Line::Thick | Line::LongDashed => 2.0,
             Line::Medium => 1.5,
