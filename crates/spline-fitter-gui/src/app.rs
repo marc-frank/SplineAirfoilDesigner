@@ -1243,11 +1243,11 @@ impl App {
         if m.item_check(ui, p, entries[9], rows, Some(self.explorer.group)) {
             self.set_group_by_airfoil(!self.explorer.group);
         }
-        self.submenu(ui, p, &m, entries[10].0, None, Self::columns_menu);
+        self.submenu(ui, p, &m, entries[10].0, None, Self::shown_columns_menu);
     }
 
     /// Runs > Shown columns: each column shown or hidden, and their first order.
-    fn columns_menu(&mut self, ui: &mut Ui) {
+    fn shown_columns_menu(&mut self, ui: &mut Ui) {
         let p = self.palette.clone();
         let order = crate::runs::default_order();
         let names: Vec<String> = order.iter().map(|&c| crate::runs::COLUMNS[c].name.replace('&', "&&")).collect();

@@ -150,7 +150,7 @@ fn choice<T: PartialEq + Copy>(ui: &mut Ui, p: &Palette, value: &mut T, items: &
     let same = |c: &[&str]| c.len() == items.len() && c.iter().zip(items).all(|(a, (_, b, _))| a == b);
     debug_assert!(
         SETTINGS_CHOICES.iter().any(|c| same(c)) || same(&FIT_AREA_CHOICE),
-        "{:?} is not in theme::SETTINGS_CHOICES",
+        "{:?} is in neither theme::SETTINGS_CHOICES nor theme::FIT_AREA_CHOICE",
         items.iter().map(|i| i.1).collect::<Vec<_>>()
     );
     widgets::segmented_why(ui, p, value, items, width, why_not)

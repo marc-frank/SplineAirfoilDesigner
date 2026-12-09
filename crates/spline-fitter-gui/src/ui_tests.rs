@@ -10803,6 +10803,17 @@ fn live_preview_is_a_segmented_choice() {
     click_at(&mut h, c.x, c.y);
     assert_eq!(h.state().live_mode, LiveMode::Detailed);
     shot(&mut h, "s_live_preview");
+    // One Tab stop before Fit spline, whose choice Left and Right move.
+    egui_kittest::kittest::Queryable::get_by_label(&h, "Fit spline").focus();
+    h.run_steps(2);
+    key(&mut h, egui::Key::Tab, egui::Modifiers::SHIFT);
+    let focused = h.ctx.memory(|m| m.focused()).and_then(|id| h.ctx.read_response(id)).map(|r| r.rect);
+    assert_eq!(focused, Some(live_preview(&h)), "Shift+Tab from Fit spline reaches Live preview");
+    shot(&mut h, "s_live_preview_focused");
+    key(&mut h, egui::Key::ArrowLeft, egui::Modifiers::NONE);
+    assert_eq!(h.state().live_mode, LiveMode::Moderate);
+    key(&mut h, egui::Key::ArrowRight, egui::Modifiers::NONE);
+    assert_eq!(h.state().live_mode, LiveMode::Detailed);
     // While a fit runs it stays live, and the fit follows it.
     h.state_mut().on_fit();
     h.run_steps(2);
@@ -11084,5 +11095,78 @@ fn the_profiles_of_thin_thick_and_cambered_sections() {
         h.state_mut().open_column_popup(crate::runs::AIRFOIL_COLUMN, head);
         h.run_steps(4);
         shot(&mut h, &format!("profiles_popup_{w}"));
+    }
+}
+
+/// The owner's requests of 2026-12-09, for the eye: every popover of the
+/// legend strip opens upward over the profile and inside the window, its
+/// bottom on its arrow's top, at 1500 x 950, 1366 x 768 and 880 x 420,
+/// with the trace shown and folded; Live preview plain and with the keys;
+/// the log's Columns view; the report scrolled until the run title has
+/// gone. `SPLINE_FITTER_SHOTS=<folder> cargo test -- --ignored
+/// the_requests_of_2026_12_09`.
+#[test]
+#[ignore = "screenshots only: run with SPLINE_FITTER_SHOTS"]
+fn the_requests_of_2026_12_09() {
+    use egui_kittest::kittest::Queryable;
+    let arrows = [
+        ("curve", "Curve settings", "curve_settings"),
+        ("comb", "Curvature comb settings", "comb_settings"),
+        ("points", "Curvature points settings", "extrema_settings"),
+        ("deviation", "Deviation settings", "deviation_settings"),
+    ];
+    for (w, ht) in [(1500.0, 950.0), (1366.0, 768.0), (880.0, 420.0)] {
+        let mut h = harness_of(w, ht);
+        for code in ["2412", "0012", "4415"] {
+            h.state_mut().new_naca_airfoil(code, 61, true);
+            h.run_steps(2);
+            h.state_mut().on_fit();
+            finish(&mut h);
+        }
+        h.run_steps(3);
+        let window = h.ctx.content_rect();
+        for folded in [false, true] {
+            h.state_mut().set_trace_folded(folded);
+            h.run_steps(3);
+            let strip = h.state().regions.legend;
+            for (name, label, id) in arrows {
+                let arrow = rects_of(&h, label).into_iter().find(|r| strip.contains(r.center())).unwrap_or_else(|| panic!("{label} at {w}"));
+                click_at(&mut h, arrow.center().x, arrow.center().y);
+                h.run_steps(4);
+                assert!(crate::dialogs::settings_open(&h.ctx, id), "{name} opens at {w}");
+                let popover = h.ctx.memory(|m| m.area_rect(egui::Id::unique(id))).expect("the popover");
+                assert!(window.contains_rect(popover), "{name}: {popover:?} inside {window:?}");
+                assert!((popover.bottom() - arrow.top()).abs() <= 0.5, "{name}: {popover:?} on {arrow:?} at {w}, folded {folded}");
+                shot(&mut h, &format!("a_{name}_{}_{w}", if folded { "folded" } else { "trace" }));
+                click_at(&mut h, arrow.center().x, arrow.center().y);
+                h.run_steps(3);
+                assert!(!crate::dialogs::settings_open(&h.ctx, id), "{name} closes");
+            }
+        }
+        h.state_mut().set_trace_folded(false);
+        h.run_steps(3);
+        if h.state().regions.report.is_none() {
+            continue;
+        }
+        shot(&mut h, &format!("b_live_preview_{w}"));
+        h.get_by_label("Fit spline").focus();
+        h.run_steps(2);
+        key(&mut h, egui::Key::Tab, egui::Modifiers::SHIFT);
+        h.run_steps(2);
+        shot(&mut h, &format!("b_live_preview_focused_{w}"));
+        key(&mut h, egui::Key::ArrowLeft, egui::Modifiers::NONE);
+        h.run_steps(2);
+        shot(&mut h, &format!("b_live_preview_left_{w}"));
+        h.state_mut().set_log_view(1);
+        h.run_steps(4);
+        shot(&mut h, &format!("c_columns_view_{w}"));
+        h.state_mut().set_log_view(0);
+        h.run_steps(3);
+        let column = h.state().regions.report.unwrap();
+        shot(&mut h, &format!("d_report_top_{w}"));
+        let _ = wheel_into_view(&mut h, column, "Log scale");
+        let title = rects_of(&h, "Run 3").into_iter().find(|r| column.x_range().contains(r.center().x)).expect("the run title");
+        assert!(title.bottom() <= column.top() + crate::theme::size::BAR_HEIGHT + 0.5, "{title:?} has left {column:?}");
+        shot(&mut h, &format!("d_report_scrolled_{w}"));
     }
 }
