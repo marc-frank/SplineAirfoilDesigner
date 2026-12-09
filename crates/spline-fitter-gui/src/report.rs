@@ -262,6 +262,7 @@ impl App {
                     action = report_header(ui, &p, &c);
                     self.report_groups(ui, &c);
                 });
+                widgets::keys_into_view(ui);
             });
             if let Some(action) = action {
                 self.notice_action(action);

@@ -1534,6 +1534,9 @@ impl Trace {
                 let ink = zoomed && (*a..=*b).contains(&centre);
                 painter.text(text.center(), Align2::CENTER_CENTER, SIDE_NAMES[k], base.clone(), if ink { p.ink } else { p.pencil });
                 let r = ui.interact(hit, egui::Id::unique(("trace_side", k)), Sense::click());
+                if r.has_focus() {
+                    keys_line(&painter, p, text, hit);
+                }
                 // A preset, as a tab is: the one in view selected.
                 r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, ink, SIDE_NAMES[k]));
                 if r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
@@ -1545,6 +1548,10 @@ impl Trace {
         if let Some(wr) = whole {
             painter.text(Pos2::new(wr.right(), names_y), Align2::RIGHT_CENTER, WHOLE_OUTLINE, base, p.pencil);
             let r = ui.interact(wr, egui::Id::unique("trace_whole"), Sense::click());
+            if r.has_focus() {
+                let text = Rect::from_center_size(Pos2::new(wr.center().x, names_y), EVec2::new(wr.width(), typeface::BASE_LINE));
+                keys_line(&painter, p, text, wr);
+            }
             r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, WHOLE_OUTLINE));
             if r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                 clicked = Some(0);
@@ -1573,14 +1580,29 @@ fn message(painter: &egui::Painter, p: &Palette, area: Rect, text: &str, drawn: 
     drawn.messages.push(text.into());
 }
 
+/// How a side's name or Whole outline, words of the axis that take the
+/// keys over the whole of their stretch `hit`, shows them: the tick labels
+/// stand just over the word and leave no room for a border round it, so a
+/// 1-point line in the edge grey under it (the focus border's foot), under
+/// its descenders and inside the control, covering nothing.
+fn keys_line(painter: &egui::Painter, p: &Palette, text: Rect, hit: Rect) {
+    let y = text.bottom().min(hit.bottom() - Line::Thin.width()).round() + 0.5;
+    painter.hline((text.left() - size::CONTROL_GAP)..=(text.right() + size::CONTROL_GAP), y, Stroke::new(Line::Thin.width(), p.edge));
+}
+
 /// The curvature channel's title as a dropdown: the title (drawn at
 /// `text` in the title line `title`) with a chevron after it opens a menu
 /// of the quantities, the one shown checked. The one chosen.
 fn quantity_menu(ui: &mut Ui, p: &Palette, id: egui::Id, title: Rect, text: Rect, quantity: usize) -> Option<usize> {
     let chevron = Rect::from_center_size(Pos2::new(text.right() + size::GLYPH / 2.0, title.center().y), EVec2::splat(size::GLYPH));
-    let hit = Rect::from_min_max(Pos2::new(text.left(), title.top()), Pos2::new(chevron.right(), title.bottom()));
+    // A little room either side of the words, so the focus border on the
+    // control's edge stays clear of them.
+    let hit = Rect::from_min_max(Pos2::new(text.left() - size::CONTROL_GAP, title.top()), Pos2::new(chevron.right() + size::CONTROL_GAP, title.bottom()));
     let response = ui.interact(hit, id.with("quantity"), Sense::click());
     Glyph::ChevronDown.paint(ui.painter(), chevron.center(), size::GLYPH, if response.hovered() { p.ink } else { p.pencil });
+    if response.has_focus() {
+        ui.painter().add(crate::widgets::focus_border(p, hit, crate::widgets::control_radius()));
+    }
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, crate::overlays::QUANTITIES[quantity]));
     let response = response.on_hover_text(QUANTITY_TIP).on_hover_cursor(egui::CursorIcon::PointingHand);
     crate::widgets::alt_down_opens(ui, &response);

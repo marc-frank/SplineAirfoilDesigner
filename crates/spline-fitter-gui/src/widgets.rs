@@ -38,16 +38,27 @@ pub fn caption_tabs_width(ui: &Ui, names: &[&str]) -> f32 {
 fn caption_tab_row(ui: &mut Ui, p: &Palette, current: &mut usize, names: &[&str]) -> bool {
     let mut changed = false;
     ui.spacing_mut().item_spacing.x = size::WIDE_GAP;
+    // A tab is a control's height and its word with room on either side,
+    // the room laid in the gap the tabs keep, so the words stand where they
+    // would without it: with the keys the focus border on its edge stays
+    // clear of the word, its underline and the next tab.
+    let room = size::CELL_PADDING;
     for (i, name) in names.iter().enumerate() {
         let galley = ui.painter().layout_no_wrap(name.to_string(), FontId::proportional(typeface::BASE), p.ink);
-        let (rect, response) = ui.allocate_exact_size(Vec2::new(galley.size().x, typeface::BASE_LINE + 4.0), Sense::click());
+        ui.add_space(-room);
+        let (rect, response) = ui.allocate_exact_size(Vec2::new(galley.size().x + 2.0 * room, size::CONTROL_HEIGHT), Sense::click());
+        ui.add_space(-room);
+        let word = egui::Rect::from_center_size(rect.center(), Vec2::new(galley.size().x, typeface::BASE_LINE + 4.0));
         let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
         let chosen = i == *current;
         let color = if chosen || response.hovered() { p.ink } else { p.pencil };
-        ui.painter().galley(rect.min, galley, color);
+        ui.painter().galley(word.min, galley, color);
         if chosen {
-            let under = egui::Rect::from_min_max(egui::pos2(rect.left() - 4.0, rect.bottom() - 2.0), egui::pos2(rect.right() + 4.0, rect.bottom()));
+            let under = egui::Rect::from_min_max(egui::pos2(word.left() - 4.0, word.bottom() - 2.0), egui::pos2(word.right() + 4.0, word.bottom()));
             ui.painter().rect_filled(under, 0.0, p.ink);
+        }
+        if response.has_focus() {
+            ui.painter().add(focus_border(p, rect, control_radius()));
         }
         // Painted, not a widget of egui's: a tab, named for a screen reader here.
         response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, chosen, *name));
@@ -479,8 +490,9 @@ pub fn scroll_bar(ui: &mut Ui, p: &Palette, id: egui::Id, track: egui::Rect, off
     let start = travel * (offset / range).clamp(0.0, 1.0);
     let across = if sideways { inner.height() } else { inner.width() };
     let handle = egui::Rect::from_min_size(inner.min + place(start, 0.0), place(length, across));
-    let track_response = ui.interact(track, id.with("track"), Sense::click());
-    let response = ui.interact(handle, id.with("handle"), Sense::drag());
+    // Neither is a Tab stop: the keys scroll the view they belong to.
+    let track_response = ui.interact(track, id.with("track"), Sense::CLICK);
+    let response = ui.interact(handle, id.with("handle"), Sense::DRAG);
     let color = if response.hovered() || response.dragged() { p.edge } else { p.scroll_thumb };
     ui.painter().rect_filled(handle, control_radius(), color);
     if response.dragged() {
@@ -785,7 +797,8 @@ pub fn round_icon_button(ui: &mut Ui, p: &Palette, id: egui::Id, centre: egui::P
 pub fn drag_rule(ui: &mut Ui, p: &Palette, id: egui::Id, line: egui::Rect) -> Response {
     let across = line.width() < line.height();
     let grab = if across { line.expand2(Vec2::new((size::GRAB - line.width()) / 2.0, 0.0)) } else { line.expand2(Vec2::new(0.0, (size::GRAB - line.height()) / 2.0)) };
-    let response = ui.interact(grab, id, Sense::click_and_drag());
+    // Not a Tab stop: the keys do nothing with it.
+    let response = ui.interact(grab, id, Sense::CLICK | Sense::DRAG);
     let cursor = if across { egui::CursorIcon::ResizeHorizontal } else { egui::CursorIcon::ResizeVertical };
     let response = response.on_hover_cursor(cursor);
     if response.dragged() {
@@ -1637,7 +1650,8 @@ pub fn derived_value(ui: &mut Ui, p: &Palette, text: &str, width: f32, tooltip: 
 /// resizes the window when dragged.
 pub fn size_grip(ui: &mut Ui, p: &Palette, corner: egui::Pos2) {
     let rect = egui::Rect::from_min_max(corner - Vec2::splat(size::GRIP), corner);
-    let response = ui.interact(rect, ui.scope_id().with("size_grip"), Sense::drag()).on_hover_cursor(egui::CursorIcon::ResizeSouthEast);
+    // Not a Tab stop: the keys do nothing with it.
+    let response = ui.interact(rect, ui.scope_id().with("size_grip"), Sense::DRAG).on_hover_cursor(egui::CursorIcon::ResizeSouthEast);
     if response.drag_started() {
         ui.ctx().send_viewport_cmd(egui::ViewportCommand::BeginResize(egui::viewport::ResizeDirection::SouthEast));
     }
@@ -1647,6 +1661,23 @@ pub fn size_grip(ui: &mut Ui, p: &Palette, corner: egui::Pos2) {
             let at = corner - Vec2::new(3.0 + 3.0 * col as f32, 3.0 + 3.0 * (3 - row) as f32);
             ui.painter().rect_filled(egui::Rect::from_min_size(at, Vec2::splat(2.0)), 0.0, p.edge);
         }
+    }
+}
+
+/// Brings the control the keys just went to by Tab into view in the scroll
+/// area whose content `ui` lays out (egui leaves the area where it is, so
+/// the keys could go to a control scrolled out of sight), by as little a
+/// scroll as shows it. Called at the end of the area's content.
+pub fn keys_into_view(ui: &Ui) {
+    let ctx = ui.ctx();
+    let Some(id) = ctx.memory(|m| m.focused()) else { return };
+    let Some(response) = ctx.read_response(id) else { return };
+    if !response.gained_focus() || ctx.input(|i| i.pointer.any_down() || i.pointer.any_released()) {
+        return;
+    }
+    let rect = response.rect;
+    if response.layer_id == ui.layer_id() && ui.min_rect().contains(rect.center()) && !ui.clip_rect().contains_rect(rect) {
+        ui.scroll_to_rect(rect, None);
     }
 }
 
@@ -1933,8 +1964,9 @@ pub fn overview_ruler(
     let length = (room * view / content).max(size::SCROLL_HANDLE_MIN).min(room);
     let travel = (room - length).max(1.0);
     let handle = egui::Rect::from_min_size(egui::pos2(inner.left(), inner.top() + travel * (offset / range).clamp(0.0, 1.0)), Vec2::new(inner.width(), length));
-    let track_response = ui.interact(track, id.with("track"), Sense::click());
-    let response = ui.interact(handle, id.with("handle"), Sense::drag());
+    // Neither is a Tab stop: the keys scroll the view they belong to.
+    let track_response = ui.interact(track, id.with("track"), Sense::CLICK);
+    let response = ui.interact(handle, id.with("handle"), Sense::DRAG);
     let color = if response.hovered() || response.dragged() { p.edge } else { p.ruler_thumb };
     painter.rect_filled(handle, control_radius(), color);
     if response.dragged() {

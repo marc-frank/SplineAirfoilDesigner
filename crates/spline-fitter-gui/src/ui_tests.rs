@@ -6354,6 +6354,12 @@ fn every_control_shows_the_keys_as_a_field_does() {
     }).build_ui_state(
         move |ui, state: &mut (bool, bool, usize, i32, String)| {
             ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
+            // The caption tabs stand in a bar row of their own.
+            ui.allocate_ui_with_layout(egui::vec2(300.0, crate::theme::size::BAR_HEIGHT), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                ui.add_space(crate::theme::size::INSET);
+                let mut tab = 0;
+                w::caption_tabs(ui, &p, &mut tab, &["Report", "Points"]);
+            });
             w::primary_button(ui, &p, "Fit spline", "Ctrl+Enter", 200.0, true);
             w::busy_button(ui, &p, 200.0, "2 of 4", Some(0.5), false);
             w::push_button(ui, &p, true, "Reset");
@@ -6429,9 +6435,9 @@ fn every_control_shows_the_keys_as_a_field_does() {
         assert!(border || raised, "the control at {at:?} shows no border of its own with the keys: {shown:?}");
         assert!(shown.iter().all(|(r, ..)| on(*r)), "the control at {at:?} draws beside itself: {shown:?}");
     }
-    // 22 controls, and the parts that are Tab stops of their own: a number
+    // 24 controls, and the parts that are Tab stops of their own: a number
     // field's two chevrons, a clearable field's × and a token's ×.
-    assert_eq!(seen.len(), 29, "every control and part is a Tab stop");
+    assert_eq!(seen.len(), 31, "every control and part is a Tab stop");
 }
 
 /// The rule between the sheet and the log is dragged: the log follows the
@@ -11667,4 +11673,189 @@ fn the_legend_arrows_point_the_way_their_popovers_open() {
     h.state_mut().log_height = None;
     h.run_steps(3);
     check(&mut h, "");
+}
+
+/// Screenshots of every Tab stop of the window, the column popup and
+/// Preferences > Appearance, with the place of each in `focus_index.txt`,
+/// to look at how each shows the keys. `SPLINE_FITTER_SHOTS=<folder>
+/// cargo test -- --ignored every_tab_stop_on_screen`.
+#[test]
+#[ignore = "screenshots only: run with SPLINE_FITTER_SHOTS"]
+fn every_tab_stop_on_screen() {
+    use egui_kittest::kittest::Queryable;
+    let Some(dir) = std::env::var_os("SPLINE_FITTER_SHOTS") else { return };
+    let dir = std::path::PathBuf::from(dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut index = String::new();
+    let save = |h: &mut Harness<'static, App>, name: &str, index: &mut String| -> bool {
+        let Some((id, at)) = focused(h) else { return false };
+        let label = h.query_by(|n| n.is_focused()).and_then(|n| { use egui_kittest::kittest::NodeT; n.accesskit_node().label() }).unwrap_or_default().replace(['\n', '\t'], " ");
+        let image = h.render().expect("the window renders");
+        image.save(dir.join(format!("{name}.png"))).unwrap();
+        index.push_str(&format!("{name}\t{}\t{}\t{}\t{}\t{:?}\t{label}\n", at.left(), at.top(), at.right(), at.bottom(), id));
+        true
+    };
+    for dark in [false, true] {
+        let theme = if dark { "dark" } else { "light" };
+        let mut h = small_project(1500.0, 950.0);
+        h.state_mut().set_theme(Some(if dark { crate::theme::ThemeMode::Dark } else { crate::theme::ThemeMode::Light }), Some(0));
+        h.run_steps(3);
+        let mut seen = Vec::new();
+        for i in 0..160 {
+            key(&mut h, egui::Key::Tab, egui::Modifiers::NONE);
+            h.run_steps(1);
+            let Some((id, _)) = focused(&h) else { continue };
+            if seen.contains(&id) {
+                break;
+            }
+            seen.push(id);
+            save(&mut h, &format!("focus_{theme}_window_{i:03}"), &mut index);
+        }
+        // The column popup.
+        h.state_mut().explorer.follow.end();
+        let column = crate::runs::column_named("Max deviation").unwrap();
+        let head = h.state().explorer.sections.iter().find(|(c, _)| *c == column).unwrap().1;
+        h.state_mut().open_column_popup(column, head);
+        h.run_steps(3);
+        let popup = focused(&h).and_then(|(id, _)| h.ctx.read_response(id)).map(|r| r.layer_id);
+        save(&mut h, &format!("focus_{theme}_popup_000"), &mut index);
+        for i in 1..14 {
+            key(&mut h, egui::Key::Tab, egui::Modifiers::NONE);
+            let Some((id, _)) = focused(&h) else { break };
+            if h.ctx.read_response(id).map(|r| r.layer_id) != popup {
+                break;
+            }
+            save(&mut h, &format!("focus_{theme}_popup_{i:03}"), &mut index);
+        }
+        key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+        h.run_steps(3);
+        // Preferences > Appearance.
+        h.state_mut().open_preferences(crate::dialogs::Section::Appearance);
+        h.run_steps(6);
+        let mut seen = Vec::new();
+        for i in 0..30 {
+            key(&mut h, egui::Key::Tab, egui::Modifiers::NONE);
+            let Some((id, _)) = focused(&h) else { continue };
+            if seen.contains(&id) {
+                break;
+            }
+            seen.push(id);
+            save(&mut h, &format!("focus_{theme}_prefs_{i:03}"), &mut index);
+        }
+    }
+    std::fs::write(dir.join("focus_index.txt"), index).unwrap();
+}
+
+/// Screenshots of the log following a real sweep of tolerance searches:
+/// followed, scrolled away with the round button, and back.
+/// `SPLINE_FITTER_SHOTS=<folder> cargo test -- --ignored
+/// a_sweep_of_searches_on_screen`.
+#[test]
+#[ignore = "screenshots only: run with SPLINE_FITTER_SHOTS"]
+fn a_sweep_of_searches_on_screen() {
+    use crate::log::Following;
+    let mut h = small_project(1500.0, 950.0);
+    append_runs(&mut h, 30);
+    h.run_steps(3);
+    {
+        let app = h.state_mut();
+        app.settings.degree.value.set(3);
+        app.settings.degree.toggle(true);
+        app.settings.degree.end.set(5);
+    }
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    let runs = |h: &Harness<'static, App>| h.state().projects.runs().len();
+    let start = runs(&h);
+    let mut stage = 0;
+    for _ in 0..6000 {
+        h.step();
+        if !h.state().fitting() {
+            break;
+        }
+        let added = runs(&h) > start;
+        if stage == 0 && added {
+            h.run_steps(2);
+            assert_eq!(h.state().explorer.follow.state, Following::On);
+            shot(&mut h, "follow_search_1_followed");
+            scroll_runs(&mut h, 0.0);
+            stage = 1;
+        } else if stage == 1 && follow_button(&h).is_some() && h.state().explorer.unseen.values().sum::<usize>() > 0 {
+            shot(&mut h, "follow_search_2_away_with_button");
+            let button = follow_button(&h).unwrap();
+            h.input_mut().events.push(egui::Event::PointerMoved(button.center()));
+            h.run_steps(4);
+            shot(&mut h, "follow_search_3_button_hovered");
+            click_at(&mut h, button.center().x, button.center().y);
+            h.run_steps(2);
+            shot(&mut h, "follow_search_4_back");
+            stage = 2;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    h.run_steps(3);
+    shot(&mut h, "follow_search_5_ended");
+    assert!(stage == 2, "stage {stage}");
+}
+
+/// The owner's request of 2026-12-09, through the whole window: Tab goes
+/// from stop to stop, and every stop shows the keys as a field does, by a
+/// 1-point border (or line) of its own in the edge grey or ink on it or
+/// round its word, where it is in view: a head of the report Tab reaches
+/// below the fold is scrolled into view. Only what the design language
+/// leaves out shows none: the plots (the profile, the trace, the
+/// convergence chart; their keys are their own) and the menu bar (raised,
+/// as under the pointer).
+#[test]
+fn every_tab_stop_of_the_window_shows_the_keys() {
+    fn marks(h: &Harness<'static, App>) -> Vec<(egui::Rect, f32, egui::Color32)> {
+        fn walk(shape: &egui::Shape, out: &mut Vec<(egui::Rect, f32, egui::Color32)>) {
+            match shape {
+                egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| walk(s, out)),
+                egui::Shape::Rect(r) if r.stroke.width > 0.0 => out.push((r.rect, r.stroke.width, r.stroke.color)),
+                egui::Shape::LineSegment { points, stroke } => out.push((egui::Rect::from_two_pos(points[0], points[1]), stroke.width, stroke.color)),
+                _ => {}
+            }
+        }
+        let mut out = Vec::new();
+        h.output().shapes.iter().for_each(|c| walk(&c.shape, &mut out));
+        out
+    }
+    let mut h = small_project(1500.0, 950.0);
+    let (edge, ink) = (h.state().palette.edge, h.state().palette.ink);
+    let regions = h.state().regions;
+    let report = regions.report.expect("the report column");
+    let plots: Vec<egui::Rect> = [Some(regions.profile), regions.trace].into_iter().flatten().collect();
+    let mut before = marks(&h);
+    let mut seen = Vec::new();
+    for _ in 0..200 {
+        key(&mut h, egui::Key::Tab, egui::Modifiers::NONE);
+        // A scroll into view glides.
+        h.run_steps(12);
+        let Some((id, at)) = focused(&h) else { continue };
+        if seen.contains(&id) {
+            break;
+        }
+        seen.push(id);
+        let now = marks(&h);
+        let plot = plots.iter().any(|r| r.expand(1.0).contains_rect(at)) && at.height() > crate::theme::size::BAR_HEIGHT;
+        let chart = report.contains_rect(at) && at.height() > 60.0;
+        if plot || chart || at.top() < crate::theme::size::BAR_HEIGHT - 2.0 {
+            before = now;
+            continue;
+        }
+        if report.contains(at.center()) {
+            assert!(at.bottom() <= report.bottom() + 0.5 && at.top() >= report.top(), "{id:?} at {at:?} out of view in the report column {report:?}");
+        }
+        let near = at.expand2(egui::vec2(crate::theme::size::CELL_PADDING + 0.5, crate::theme::size::CONTROL_HEIGHT / 2.0));
+        let shown: Vec<_> = now.iter().filter(|m| !before.contains(m)).collect();
+        assert!(
+            shown.iter().any(|(r, width, color)| *width == 1.0 && (*color == edge || *color == ink) && near.intersects(*r)),
+            "the stop {id:?} at {at:?} shows no border of its own with the keys: {shown:?}"
+        );
+        // A ring is a rectangle; a line (a field's caret) is not one.
+        assert!(!shown.iter().any(|m| m.1 >= crate::theme::Line::Thick.width() && m.0.width() > 0.0 && m.0.height() > 0.0), "a ring with {id:?} at {at:?}: {shown:?}");
+        before = now;
+    }
+    assert!(seen.len() > 80, "{} stops", seen.len());
 }

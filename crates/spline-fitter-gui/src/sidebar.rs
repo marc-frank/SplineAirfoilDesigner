@@ -580,10 +580,19 @@ impl App {
                 widgets::rule(ui, &p);
                 self.settings_section(ui, &mut form, "Solver", solver_values(&self.settings), Self::solver_rows);
                 rows.extend(form.rows);
+                widgets::keys_into_view(ui);
             });
         });
         self.settings_rows = rows;
         let rect = shown.response.rect;
+        // egui's grab on the column's edge takes the keys too: it shows
+        // them as the app's rules do, the edge line in the edge grey.
+        let grab = ui.ctx().memory(|m| m.focused()).and_then(|id| ui.ctx().read_response(id)).filter(|r| {
+            r.sense.senses_drag() && r.rect.width() <= 2.0 * size::GRAB && r.rect.x_range().contains(rect.right()) && r.rect.y_range().contains(rect.center().y)
+        });
+        if grab.is_some() {
+            ui.painter().vline(rect.right() - 0.5, rect.y_range(), egui::Stroke::new(crate::theme::Line::Thin.width(), p.edge));
+        }
         self.sidebar_rect = rect;
         self.remember_width(ui.ctx(), "panels/sidebar_width", rect.width());
         // Double-clicking the edge puts the default width back.

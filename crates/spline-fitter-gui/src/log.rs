@@ -1492,12 +1492,29 @@ impl App {
                         }
                         // The misses: a text button that goes to the next
                         // run that needs attention, as F8 does.
+                        // With the keys it shows the focus border round
+                        // its words, the comma before it left out.
                         if let Some(text) = &missed {
-                            let clause = ui.add(egui::Label::new(RichText::new(text).color(p.alert)).sense(Sense::click()));
-                            clause.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, text.trim_start_matches(", ")));
+                            let words = text.trim_start_matches(", ");
+                            let font = base.clone();
+                            let space = crate::fonts::layout_width(ui, ", x", &font) - crate::fonts::layout_width(ui, ",x", &font);
+                            let galley = ui.painter().layout_no_wrap(words.to_string(), font, p.alert);
+                            // The room after the words reaches into the gap
+                            // before the view's choice (a point where the
+                            // selected count follows); the space before them
+                            // is the room on their left.
+                            let room = if selected.is_some() { crate::theme::Line::Thin.width() } else { size::CONTROL_GAP };
+                            ui.add_space(-room);
+                            let (rect, clause) = ui.allocate_exact_size(egui::vec2(space + galley.size().x + room, size::CONTROL_HEIGHT), Sense::click());
+                            ui.painter().galley(egui::pos2(rect.right() - room - galley.size().x, rect.center().y - galley.size().y / 2.0), galley, p.alert);
+                            if clause.has_focus() {
+                                ui.painter().add(widgets::focus_border(&p, rect, widgets::control_radius()));
+                            }
+                            clause.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, words));
                             if clause.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(&count_tip).clicked() {
                                 self.next_attention(true);
                             }
+                            ui.label(RichText::new(",").color(p.alert)).on_hover_text(&count_tip);
                         }
                     }
                     ui.label(RichText::new(&runs).color(p.pencil)).on_hover_text(&count_tip);
@@ -2350,7 +2367,7 @@ impl App {
         let scrolled = area_.show_viewport(&mut cells_ui, |ui, visible| {
             drawn = visible.min.to_vec2();
             let (all, _) = ui.allocate_exact_size(content, Sense::hover());
-            let response = ui.interact(viewport, grid.with("cells"), Sense::click());
+            let response = ui.interact(viewport, grid.with("cells"), Sense::CLICK);
             cells_response = Some(response.clone());
             let over = |r: Rect| ui.ctx().rect_contains_pointer(ui.layer_id(), r);
             hovered = ui.ctx().pointer_hover_pos().filter(|_| over(rows_rect)).and_then(|q| row_of(q.y, drawn.y));
@@ -2405,7 +2422,7 @@ impl App {
         // The row under the pointer, for the compared runs' lines.
         self.explorer.hovered_row = hovered.and_then(|i| table.order.get(i).copied());
         // The pinned part: the gutter, Run and Airfoil, scrolled down only.
-        let pin = ui.interact(pinned_rect, grid.with("pinned"), Sense::click());
+        let pin = ui.interact(pinned_rect, grid.with("pinned"), Sense::CLICK);
         if pin.clicked() {
             clicked = pin.interact_pointer_pos().and_then(|q| row_of(q.y, drawn.y)).map(|i| (i, ui.input(|i| i.modifiers)));
         }
@@ -2460,6 +2477,13 @@ impl App {
                         let chevron = ui.interact(hit, grid.with(("open_row", id)), Sense::click());
                         let glyph = if open { Glyph::ChevronDown } else { Glyph::ChevronRight };
                         glyph.paint(&painter, centre, size::ROW_CHEVRON, if chevron.hovered() { p.ink } else { p.pencil });
+                        // With the keys, the focus border round the chevron,
+                        // as wide as the glyph, so it stays clear of the
+                        // row's name after it.
+                        if chevron.has_focus() {
+                            let around = Rect::from_center_size(centre, egui::vec2(size::ROW_CHEVRON, ROW - size::CONTROL_GAP)).intersect(hit);
+                            painter.add(widgets::focus_border(&p, around, widgets::control_radius()));
+                        }
                         let tip = if open { format!("Hide the runs of this {what} (Left)") } else { format!("Show the runs of this {what} (Right)") };
                         if chevron.on_hover_text(tip).clicked() {
                             toggle = Some((*id, !open));
@@ -2534,6 +2558,9 @@ impl App {
             painter.rect_filled(ribbon, 0.0, if response.hovered() { p.raised } else { p.frame });
             painter.hline(ribbon.x_range(), ribbon.top() + 0.5, egui::Stroke::new(1.0, p.rule));
             painter.text(ribbon.center(), egui::Align2::CENTER_CENTER, &text, FontId::proportional(typeface::BASE), p.ink);
+            if response.has_focus() {
+                painter.add(widgets::focus_border(&p, ribbon, egui::CornerRadius::ZERO));
+            }
             response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &text));
             if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                 self.explorer.scroll_to[1] = Some(bottom_offset);
@@ -2741,7 +2768,7 @@ impl App {
         let newest_in_view = newest.map_or(offset.x >= content.x - viewport.width() - 0.5, in_view);
         self.explorer.follow.drawn(true, offset.x, content.x, followed && reveal.is_none(), newest_in_view);
         // A click anywhere in a run's column, its head too, picks it.
-        let response = ui.interact(columns_area, grid.with("columns"), Sense::click());
+        let response = ui.interact(columns_area, grid.with("columns"), Sense::CLICK);
         if response.clicked() {
             clicked = response.interact_pointer_pos().and_then(|q| run_at(q.x, drawn.x)).map(|i| (i, ui.input(|i| i.modifiers)));
         }

@@ -149,6 +149,7 @@ pub fn chain(ui: &mut Ui, p: &Palette, width: f32, junctions: &[Junction], edita
                         edit = Some(e);
                     }
                 }
+                crate::widgets::keys_into_view(ui);
             });
         });
     }
