@@ -169,10 +169,14 @@ impl ProjectFile {
     }
 
     /// Adds an outline and returns its key; one the project holds already
-    /// (the same points, names and decimals) keeps its key and is not added
-    /// again.
+    /// (the same points and names) keeps its key and is not added again.
+    /// The decimals are not compared: they are how the points were read, and
+    /// a file read again by a reader that counts them otherwise (trailing
+    /// zeros) is the same airfoil, which keeps the decimals it was fitted
+    /// with.
     pub fn add_airfoil(&mut self, outline: Outline) -> AirfoilKey {
-        if let Some(kept) = self.airfoils.iter().find(|a| a.outline == outline) {
+        let same = |a: &Outline| a.coordinates == outline.coordinates && a.filename == outline.filename && a.name == outline.name;
+        if let Some(kept) = self.airfoils.iter().find(|a| same(&a.outline)) {
             return kept.key;
         }
         let key = AirfoilKey(self.next_key);
@@ -457,6 +461,10 @@ pub(crate) mod tests {
         assert_eq!((p.next_run, p.next_search, p.next_key), (3, 2, 2));
         let first = p.airfoils[0].key;
         assert_eq!(p.add_airfoil(naca0012()), first, "the same outline");
+        // Read again with other decimals: the same airfoil, which keeps its own.
+        let recounted = Outline { precision: naca0012().precision - 2, ..naca0012() };
+        assert_eq!(p.add_airfoil(recounted), first, "the same points and names");
+        assert_eq!(p.airfoil(first).unwrap().outline, naca0012());
         let other = Outline { name: "NACA 0012 again".into(), ..naca0012() };
         let second = p.add_airfoil(other.clone());
         assert_eq!(second, AirfoilKey(2));

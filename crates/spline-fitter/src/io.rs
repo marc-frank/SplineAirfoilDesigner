@@ -142,14 +142,27 @@ pub fn get_precision(text: &str) -> i32 {
     exponent.trim().parse::<i32>().map_or(decimals, |e| decimals - e)
 }
 
-/// Decimal places of a file's coordinates: plain numbers may drop trailing
-/// zeros (the most decimals any has); numbers in e-notation keep their
-/// significant digits (the fewest decimals any has).
+/// Decimal places a number uses: those written, less its trailing zeros,
+/// which a writer pads with (`0.99956000` uses 5, `1.0000` none,
+/// `1.2300e-01` 3).
+fn used_decimals(text: &str) -> i32 {
+    let lower = text.to_lowercase().replace('d', "e");
+    let (mantissa, exponent) = lower.split_once('e').unwrap_or((&lower, ""));
+    let decimals = mantissa.split_once('.').map_or(0, |(_, frac)| frac.trim_end_matches('0').chars().count() as i32);
+    decimals - exponent.trim().parse::<i32>().unwrap_or(0)
+}
+
+/// Decimal places of a file's coordinates: the most any number uses,
+/// without trailing zeros. A zero at a decimal place that another number
+/// fills is a digit of the data; one at a place no number fills is padding.
+/// Numbers in e-notation are written to a number of significant digits, so
+/// their grid is the coarser the larger they are: the file has at most the
+/// fewest decimals any of them writes.
 fn file_precision(texts: &[&str]) -> i32 {
     let scientific = |t: &str| t.to_lowercase().replace('d', "e").contains('e');
-    let plain = texts.iter().filter(|t| !scientific(t)).map(|t| get_precision(t)).max();
+    let used = texts.iter().map(|t| used_decimals(t)).max();
     let sci = texts.iter().filter(|t| scientific(t)).map(|t| get_precision(t)).min();
-    plain.into_iter().chain(sci).min().map_or(0, |p| p.max(0))
+    used.into_iter().chain(sci).min().map_or(0, |p| p.max(0))
 }
 
 /// Points without the outliers far from the median point (unless that would
@@ -511,19 +524,24 @@ pub struct ParsedAirfoil {
     /// The points as the file has them (in Selig order, not normalized);
     /// the findings' indices point into it.
     pub read_points: Vec<Vec2>,
-    /// Decimal places the file writes.
+    /// The x and y texts of each of `read_points`.
+    read_texts: Vec<[String; 2]>,
+    /// Decimal places the file's values use.
     read_precision: i32,
 }
 
 impl ParsedAirfoil {
     /// Normalized coordinates and precision with only the corrections
     /// `accept` picks (one entry per finding; all true gives `coords`, all
-    /// false the points as read).
+    /// false the points as read). The decimals are those of the points kept:
+    /// a mistyped point that is removed is no digit of the data.
     pub fn with_corrections(&self, accept: &[bool]) -> (Vec<Vec2>, i32) {
         let removed: std::collections::HashSet<usize> =
             self.cleanup.findings.iter().zip(accept).filter(|(_, &a)| a).flat_map(|(f, _)| f.removes.iter().copied()).collect();
-        let kept = self.read_points.iter().enumerate().filter(|(i, _)| !removed.contains(i)).map(|(_, p)| *p).collect();
-        normalized(kept, self.read_precision)
+        let kept = |i: &usize| !removed.contains(i);
+        let points = (0..self.read_points.len()).filter(kept).map(|i| self.read_points[i]).collect();
+        let texts: Vec<&str> = (0..self.read_texts.len()).filter(kept).flat_map(|i| self.read_texts[i].iter().map(String::as_str)).collect();
+        normalized(points, file_precision(&texts))
     }
 
     /// Normalized coordinates and precision of the points as read.
@@ -531,8 +549,8 @@ impl ParsedAirfoil {
         self.with_corrections(&[])
     }
 
-    /// The decimal places the file writes its coordinates with (of
-    /// `read_points`, before they are normalized).
+    /// The decimal places the file's values use (of all `read_points`,
+    /// before they are normalized).
     pub fn read_precision(&self) -> i32 {
         self.read_precision
     }
@@ -593,14 +611,16 @@ pub fn parse_airfoil_text(text: &str, file_name: Option<&str>) -> Option<ParsedA
         return None;
     }
     let coords: Vec<Vec2> = order.iter().map(|&i| rows[i].point).collect();
-    let texts: Vec<&str> = rows.iter().flat_map(|r| r.texts.iter().map(String::as_str)).collect();
-    let precision = file_precision(&texts);
-    let (cleaned, mut cleanup) = clean_outline(coords.clone());
+    let read_texts: Vec<[String; 2]> = order.iter().map(|&i| rows[i].texts.clone()).collect();
+    let read_precision = file_precision(&read_texts.iter().flat_map(|t| t.iter().map(String::as_str)).collect::<Vec<_>>());
+    let (_, mut cleanup) = clean_outline(coords.clone());
     for f in &mut cleanup.findings {
         f.line = Some(rows[order[f.index]].line);
     }
-    let (corrected, corrected_precision) = normalized(cleaned, precision);
-    Some(ParsedAirfoil { name, coords: corrected, precision: corrected_precision, cleanup, read_points: coords, read_precision: precision })
+    let mut parsed = ParsedAirfoil { name, coords: vec![], precision: 0, cleanup, read_points: coords, read_texts, read_precision };
+    // Every correction: the points the cleanup keeps, with their decimals.
+    (parsed.coords, parsed.precision) = parsed.with_corrections(&vec![true; parsed.cleanup.findings.len()]);
+    Some(parsed)
 }
 
 /// Number of decimals written: 8 by default, at most 16.
@@ -812,6 +832,43 @@ mod tests {
         assert_eq!(scaled_precision(6, 1.0 / 0.98), 6);
     }
 
+    /// Trailing zeros are padding unless another number fills that place:
+    /// the file has the most decimals any number uses.
+    #[test]
+    fn decimals_are_those_the_values_use() {
+        assert_eq!(file_precision(&["0.99956000", "0.01230000", "1.00000000"]), 5);
+        assert_eq!(file_precision(&["0.99956000", "0.01234560", "0.50000000"]), 7);
+        assert_eq!(file_precision(&["1.0000", "0.0000"]), 0);
+        assert_eq!(file_precision(&["1.", "0.5", "0.250"]), 2);
+        assert_eq!(file_precision(&["-0.0500", "0.0010"]), 3);
+        // E-notation: the decimals used too, but no more than the coarsest
+        // number's significant digits give.
+        assert_eq!(file_precision(&["1.2300e-01", "4.5000e-01"]), 3);
+        assert_eq!(file_precision(&["1.0000E+00", "1.2346E-01", "4.1234E-03"]), 4);
+        // Mixed: a padded plain number does not hide what the others fill.
+        assert_eq!(file_precision(&["0.12000", "1.2300e-01"]), 3);
+        assert_eq!(file_precision(&["1.00000", "0.00000", "1.2346E-01", "9.8765E-01"]), 5);
+    }
+
+    /// A mistyped point the reader removes is no digit of the data: the
+    /// decimals are those of the points kept.
+    #[test]
+    fn a_removed_point_does_not_set_the_decimals() {
+        let mut text = String::from("t\n");
+        for (i, q) in naca0012_of(15).iter().enumerate() {
+            let y = if i == 6 { q.y - 0.2 } else { q.y };
+            if i == 6 {
+                text += &format!("{:.5} {:.7}\n", q.x, y + 0.0000012);
+            } else {
+                text += &format!("{:.5} {:.5}\n", q.x, y);
+            }
+        }
+        let a = parse(&text);
+        assert_eq!(a.cleanup.findings.len(), 1, "{:?}", a.cleanup.findings);
+        assert_eq!((a.read_precision(), a.precision), (7, 5));
+        assert_eq!(a.as_read().1, 7);
+    }
+
     fn parse(text: &str) -> ParsedAirfoil {
         parse_airfoil_text(text, Some("f")).unwrap()
     }
@@ -820,7 +877,8 @@ mod tests {
     fn acceptance_parsing() {
         let unit = vec![p(1.0, 0.0), p(0.5, 0.05), p(0.0, 0.0), p(0.5, -0.05), p(1.0, 0.0)];
         let a = parse("NACA test\n1.0000 0.0000\n0.5000 0.0500\n0.0000 0.0000\n0.5000 -0.0500\n1.0000 0.0000\n");
-        assert_eq!((a.name.as_deref(), &a.coords, a.precision), (Some("NACA test"), &unit, 4));
+        // Written with 4 decimals, but no value fills more than 2.
+        assert_eq!((a.name.as_deref(), &a.coords, a.precision), (Some("NACA test"), &unit, 2));
         let b = parse("NACA test\n100 0\n50 5\n0 0\n50 -5\n100 0\n");
         assert_eq!((&b.coords, b.precision), (&unit, 2));
         let c = parse("T\n3 3\n0 0\n0.5 0.06\n1 0\n0 0\n0.5 -0.05\n1 0\n");

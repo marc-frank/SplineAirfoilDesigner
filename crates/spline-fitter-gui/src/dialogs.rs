@@ -2094,7 +2094,8 @@ fn read_report_content(ui: &mut Ui, p: &Palette, report: &mut ReadReport, motion
 
     let font = egui::FontId::proportional(typeface::BASE);
     let header = crate::fonts::bold_id(typeface::BASE);
-    // x and y with the decimals the file writes them with.
+    // x and y with the decimals the file's values use (a mistyped value
+    // with more shows them, as it counts among the values read).
     let decimals = report.parsed.read_precision().clamp(0, 12);
     let coordinate = |v: f64| number(v, &format!(".{decimals}f"));
     let rows: Vec<[String; 4]> = report

@@ -390,6 +390,21 @@ Python results), and differs on purpose where the behaviour was a defect:
   (`io::clean_outline`); Python kept them, and the fit had to loop or stop
   and turn back to pass them (half of a 12,400-file library repeats its
   leading-edge point).
+- A file's decimals are those its values use: trailing zeros are the
+  writer's padding unless another value fills that place, so the file has
+  the most decimals any value fills (`io::file_precision`). Python counted
+  the decimals written, so a file that pads every value to 8 decimals but
+  fills only 5 (bigfoil writes `0.99956000`) read as 8 decimals and got a
+  rounding, and from it an automatic tolerance, a thousand times too
+  small; of the 12,407 original files of the library, 3,631 write more
+  decimals than they use. Numbers in e-notation, written to a number of
+  significant digits, cap the count at the fewest decimals any of them
+  writes; Python took the fewest of plain and e-notation numbers, so an
+  integer row among e-notation numbers (a "999 999" end mark) gave the
+  file no decimals at all. Only the points kept count: a mistyped point the
+  reader removes sets no decimals. A file read again keeps the airfoil a
+  project holds, whatever decimals it now reads as (the points and names
+  decide).
 
 - Progress goes through typed observers, not process-global counters and
   callback signature inspection; a stopped fit is a flag, not a message
