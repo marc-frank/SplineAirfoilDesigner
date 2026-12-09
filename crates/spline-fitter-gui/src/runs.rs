@@ -390,7 +390,7 @@ Per junction of a run that had one says so",
     // The measures of the report, as the run keeps them.
     Column {
         name: "Worst point",
-        tooltip: "Where the max deviation is: the x of the point farthest from the curve and its side",
+        tooltip: "Where the max deviation is: the x/c of the point farthest from the curve, along the chord, and its side",
         log: false,
         format: Format::Plain,
         value: worst_place,
@@ -414,7 +414,7 @@ Per junction of a run that had one says so",
     },
     Column {
         name: "Max curvature",
-        tooltip: "The largest curvature of the curve, in 1 over the chord's units",
+        tooltip: "The largest curvature of the curve, on the airfoil scaled to a unit chord",
         log: true,
         format: Format::Spec(".3e"),
         value: |r, _| fairness(r, |f| Some(f.max_curvature), Cell::Float),

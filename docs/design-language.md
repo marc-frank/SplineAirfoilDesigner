@@ -311,7 +311,9 @@ narrower than its gutters (a narrow page in the browser) is not drawn.
   the curvature channel's title line; while a fit runs, the continuity it
   is fitted with.
 - **The axis row**: a rule, 4-point ticks where the outline passes x/c 1,
-  0.8, 0.6, 0.4, 0.2, 0.1, 0.05, 0.02, 0.01 and 0.002 on each side and
+  0.8, 0.6, 0.4, 0.2, 0.1, 0.05, 0.02, 0.01 and 0.002 on each side (x/c
+  measured along the chord from the leading edge, as every place the app
+  names, "x 0.570" included: the same in millimetres, moved or tilted) and
   the leading edge (the design's list to 0.02, with the mockup's 0.01 and
   0.002, so the stretched nose keeps labels when it is zoomed to) (labelled 0, the side name "Nose" under it), labels in Micro
   pencil kept 14 apart, the nose, 1 and 0.4 kept longest and the finest
@@ -450,9 +452,10 @@ the design):
      Auto has a row of its own under the tolerance field, its label
      column empty, with the source of the value under it in a Micro
      pencil note (`Form::note`: "One unit of the file's last decimal",
-     "Set by the noise of the points" or "One millionth of the airfoil's
-     size", from `airfoil::default_tolerance_and_source`). Checked, the
-     field shows the derived value in pencil (`widgets::derived_value`).
+     "Set by the noise of the points" or "One millionth of the chord",
+     from `airfoil::default_tolerance_and_source`). Checked, the field
+     shows the derived value in pencil (`widgets::derived_value`), in
+     chords of the airfoil as the typed one is.
    - **Notes** start on the control column's left edge and wrap at its
      right edge, never cut short.
    - **The trailing slot** (26) holds only icon buttons: a row's sweep
@@ -883,12 +886,13 @@ out when the rows, the selection or the track's height change.
   with the triangle and funnel's room; numbers stand right, 22 in, under
   the end of their head. A cell that does not apply is a pencil en dash,
   "Not used by this run" on hover. The report's measures follow Time:
-  Worst point ("0.570, upper", sorted by x), Curvature extrema,
-  Inflections, Max curvature, Roughness, the largest Junction gap,
-  Junction angle, Junction Δκ and Junction Δ dκ/ds, and Junction caution
-  ("yes" where the report's junction block cautions), all read from what
-  the run stores. A measure of an older project not measured yet is a
-  blank cell (no dash: it will have a value), sorted last; the background
+  Worst point ("0.570, upper", x/c along the chord, sorted by it),
+  Curvature extrema, Inflections, Max curvature, Roughness, the largest
+  Junction gap, Junction angle, Junction Δκ and Junction Δ dκ/ds, and
+  Junction caution ("yes" where the report's junction block cautions), all
+  read from what the run stores, every length in chords of the airfoil.
+  A measure of an older project not measured yet is a blank cell (no
+  dash: it will have a value), sorted last; the background
   measuring fills it in without a word, as the cells are remade. Widths
   are measured once per shape of text (digits as 0, B612's being tabular
   and not kerned).
@@ -1201,9 +1205,9 @@ The design's section 7.7. Every dialog is built from one kit:
 | Dialog | Width | What it holds |
 |---|---|---|
 | New NACA airfoil | 320 | the digits decoded as typed ("NACA 2412: 2% camber at 40% chord, 12% thick."), in two lines at most, whose room is kept; the 280 x 60 profile drawn as the log's profiles with the chord (the chord alone without four digits); Digits, Points per side with its total, Trailing edge; Create waits for four digits |
-| Export CAD | 420 | Format and Units as segmented choices, the format in full under it, Scale with what it makes of the chord ("The chord becomes 250 mm"), the two checkboxes |
+| Export CAD | 420 | Format and Units as segmented choices, the format in full under it, Scale (the chord of the exported airfoil, in those units) with what it multiplies the coordinates by ("The coordinates are multiplied by 0.25" for a chord of 1000 in the file), the two checkboxes |
 | Save fitted airfoil | 380 | Points per side with its total, then the file dialog (Choose file...) |
-| Batch convert | 520 | the two folders, "Not chosen" in pencil beside Choose..., what stands in the way under its row in alert, then the summary by the batch's own naming and skip rules ("1,600 .dat files. 12 are already in the target with these settings and are skipped."); the progress in the Fit area, failures in the message log |
+| Batch convert | 520 | the two folders, "Not chosen" in pencil beside Choose..., what stands in the way under its row in alert, Points with the load window's two checkboxes (off at first; one that is on adds ".normalized" or ".aligned" to the output names), then the summary by the batch's own naming and skip rules ("1,600 .dat files. 12 are already in the target with these settings and are skipped."); the progress in the Fit area, failures in the message log |
 | Preferences | 440 | Appearance (Mode, Temperature, the reset icon Neutral), Motion (Scrolling, Zooming, the reset icon Default), Runs (Profiles); applied as they change; Close only. The temperature slider steps 5 with Left and Right, 25 with Page Up and Page Down, goes to its ends with Home and End and to neutral with 0 |
 | Questions | 380 | the sentence and destructive buttons that name their object |
 | Open airfoil, Paste airfoil (the load window) | 640 | every airfoil read (opened, dropped, pasted) waits here: what was read ("e387.dat holds 61 points, written with 5 decimals."), the preview of the points where they load (as tall as the window leaves, 104 to 280; x/c and y/c only at unit chord and level), Points with the checkboxes "Normalize to unit chord" and "Align the chord with the x axis" (the user's last choice, off at first; Batch convert has the same two) and a note on the chord that loads ("The chord is 250 long and level."); Load, Cancel. Normalize takes the keys first; Enter on a checkbox loads |

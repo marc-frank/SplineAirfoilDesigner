@@ -37,15 +37,23 @@ where sections meet, written exactly to STEP, IGES or DXF.
 - **Sweeps** of degree, control points, sections and smoothing, and **batch
   conversion** of a folder of airfoils, whose fits are kept in the project.
 - Reads Selig and Lednicer files in many number formats (decimal commas,
-  Fortran exponents, fixed-width columns, 0-100 scaling), keeping the file's
-  chord line, and drops common file mistakes that make a fit loop: a point
-  written twice, the outline written twice, stray points after the closing
-  trailing edge, and a single mistyped point sticking out of the outline
-  to either side.
-  Opening or pasting such a file lists each mistake with its line and a
-  check box (all checked), with a preview of the points the checked
-  corrections remove, and loads it corrected or as read; batch conversion
-  makes every correction and counts the files.
+  Fortran exponents, fixed-width columns), keeping the airfoil where the
+  file has it, in its units (a drawing in millimetres stays one), and
+  drops common file mistakes that make a fit loop: a point written twice,
+  the outline written twice, stray points after the closing trailing edge,
+  and a single mistyped point sticking out of the outline to either side.
+  Every airfoil opened, dropped or pasted waits in a load window with a
+  preview of where its points will load, and two check boxes that place
+  it: Normalize (to a unit chord from (0, 0), data in percent divided by
+  100) and Align (the chord turned level with the x axis). A file with
+  mistakes lists each with its line and a check box (all checked), rings
+  the points the checked corrections remove, and loads corrected or as
+  read; batch conversion makes every correction, counts the files and has
+  the same two boxes.
+- Tolerances and measures are in chords of the airfoil, whatever its units,
+  place and tilt: 1e-5 means the same on a file in millimetres as at unit
+  chord, and a worst point "at x 0.570" is 57 % of the way along the
+  chord.
 - Joins sections with G0 at a junction that sits on a corner of the data:
   a point where the points turn far more than beside it. With two
   sections that is a sharp nose. One smooth curve squeezes a corner into
@@ -188,16 +196,18 @@ fit.export("naca2412.step", scale=100.0, units="mm", merge=True)
 | `split_at_corners(points, decimals=None)` | Any ordered points cut at their clear corners, for a `"G0"` fit |
 | `smoothest_through(points, count)` | At least `count` points on the smoothest curve through a few |
 | `default_tolerance(points, decimals=None)` | The tolerance the data support |
-| `fit_airfoil(points, tolerance=None, ...)` | The app's tolerance search with its defaults (`corners=True`: G0 at a junction on a corner of the data; `bezier=True`: one Bézier curve a section, the search from `degree` to the lowest degree within the tolerance); a search that misses the tolerance returns its closest fit with `success` false and the search's message |
+| `fit_airfoil(points, tolerance=None, ...)` | The app's tolerance search with its defaults (`corners=True`: G0 at a junction on a corner of the data; `bezier=True`: one Bézier curve a section, the search from `degree` to the lowest degree within the tolerance); a search that misses the tolerance returns its closest fit with `success` false and the search's message. Points in any units, place and tilt; as in the app, its tolerance (by default the data's own), `rms_error`, `max_deviation` and the message's place are in chords of the airfoil |
 | `fit(sections, control_points, ...)` | A fit with fixed control-point counts |
 | `fit_to_tolerance(sections, tolerance, ...)` | The library's free-knot tolerance search |
 
 A `Fit` holds `control_points`, `knots`, `degree`, `rms_error`,
 `max_deviation`, `success` and `message`, and has `evaluate(u)`,
 `resample(n)`, `deviations(points)`, `measure(points)` and
-`export(path, ...)`. Points come back as NumPy arrays; `continuity` is one
-spec for all junctions (`"G2"`) or one per junction (`["G2", "C1"]` or
-`"G2, C1"`). Tests: `pytest crates/bspline-varpro-py/tests` after
+`export(path, ...)`; `deviations` and `measure` are in the units of the
+points, and `export`'s `scale` multiplies the coordinates (for a fit at
+unit chord, the chord in `units`). Points come back as NumPy arrays;
+`continuity` is one spec for all junctions (`"G2"`) or one per junction
+(`["G2", "C1"]` or `"G2, C1"`). Tests: `pytest crates/bspline-varpro-py/tests` after
 `maturin develop`.
 
 ## Workspace
@@ -405,6 +415,77 @@ Python results), and differs on purpose where the behaviour was a defect:
   reader removes sets no decimals. A file read again keeps the airfoil a
   project holds, whatever decimals it now reads as (the points and names
   decide).
+- The reader keeps an airfoil where the file has it, in its units
+  (`io::LoadFrame`, both steps off by default); Python normalized every
+  file. Normalize (the spec's 3.7) and Align, a step Python did not have,
+  are two check boxes of the load window, which every airfoil read now
+  passes through (opened, dropped or pasted, in the browser too; Python
+  had no such window, and this app's showed only for a file with
+  mistakes). They keep the user's last choice, off at first
+  (`load/normalize` and `load/align` in the settings, in the browser its
+  local storage), and the preview shows the points where they will load.
+  Align turns the outline about its leading edge until the chord is
+  level, in its units; Normalize divides data in percent by 100, moves the
+  leading edge to (0, 0) and scales the chord to 1, keeping data within
+  5e-3 of a unit chord as written; with both the chord runs from (0, 0)
+  to (1, 0). The leading edge is the point farthest from the
+  trailing-edge midpoint, as everywhere else in the app (`Chord`), where
+  Python took the smallest x, measured the chord along x and moved y by
+  the trailing edge's: its leading edge stayed off (0, 0) where it was not
+  level with the trailing edge, a tilted outline got a chord of 1/cos θ,
+  and a file listed from the nose round to the nose was scaled up by the
+  short x distance from its ends to its nose (1400 times in one). Of the
+  parity test's 599 fuzzed files 70 normalize otherwise than in Python,
+  each by that rule alone. The decimals scale only with Normalize, so a
+  drawing in millimetres keeps its whole numbers. The corner test and the
+  default tolerance take the airfoil's decimals and its chord instead of
+  reading the decimals from the points and taking the larger of the x and
+  y ranges, so neither changes when the outline is turned (a level
+  unit-chord airfoil gets the values it got).
+- Every length the app takes or gives is in chords of the airfoil
+  (`geometry::ChordFrame`), so a tolerance of 1e-5, typed or derived,
+  means the same on a file in millimetres, in percent or at unit chord;
+  the fit itself runs in the file's units. The deviations, the RMS error,
+  the rounding of the data, the leading-edge radius and the junction gaps
+  are divided by the chord, the curvature and its jumps multiplied by it,
+  the slope of the curvature and its jumps by its square and the
+  roughness by its cube; a place ("at x 0.570", the run table's Worst
+  point, the search's message, the Corners row, the trace) is x/c, along
+  the chord from the leading edge. Runs store these values, and an
+  airfoil at unit chord already (within 5e-3) is measured as it is, so
+  projects of unit-chord airfoils read exactly as before. Python measured
+  in the units of the points. An outline whose ends are its farthest
+  points from their midpoint (an arc, an S) has no chord apart from its
+  trailing edge: it is measured as it is, and Normalize and Align leave it
+  where it is. The profile's axes say x/c and y/c only for an airfoil at
+  unit chord and level, x and y otherwise.
+  - Export CAD's Scale is the chord of the exported airfoil in its units:
+    the coordinates are multiplied by Scale over the airfoil's chord, as
+    the dialog says, so a remembered 250 makes a 250 mm chord of a file in
+    millimetres too (Python multiplied the coordinates by it).
+  - Save fitted airfoil writes where the airfoil was loaded, in its units,
+    with at least the decimals that resolve a millionth of the chord (6 at
+    unit chord, 4 at a chord of 250).
+  - Batch convert's tolerance, and its `tol` part of the output names, is
+    in chords. Its Normalize and Align boxes, off at first, add
+    `.normalized` and `.aligned` to the names only when on, so the default
+    names are as they were and a batch with other boxes writes other files.
+  - The Python module's `read_airfoil` takes `normalize` and `align` (both
+    false), and `fit_airfoil` takes and gives its lengths in chords.
+- A text or file of whole numbers keeps its 0 decimals, which it has: a
+  drawing in millimetres gets an automatic tolerance of one unit of its
+  last decimal (in chords). Python loaded and pasted with `precision or
+  6`, which read where the file has the points would ask such a drawing
+  for 1e-6 mm.
+- An airfoil a project holds is the one with the same points and names.
+  Projects written by the Python version or by earlier builds hold every
+  airfoil normalized; a file the old rule moved or scaled (one in percent,
+  of another chord, or with its leading edge off (0, 0)) opened now with
+  the boxes off, or with other boxes, has other points, and the project
+  gets a second airfoil of that name, without the runs of the first, which
+  stays. Accepted: the project format does not record the choice and stays
+  3.0.0, and files within 5e-3 of a unit chord open as the airfoils the
+  projects hold.
 
 - Progress goes through typed observers, not process-global counters and
   callback signature inspection; a stopped fit is a flag, not a message
@@ -827,9 +908,9 @@ Python results), and differs on purpose where the behaviour was a defect:
   from before that the chain cannot show is dropped on start, not left
   to block every fit.
 - Auto has a row of its own under the tolerance field, which then shows
-  the derived value in pencil, with a note saying where it comes from:
-  one unit of the file's last decimal, the noise of the points, or one
-  millionth of the airfoil's size.
+  the derived value in pencil (in chords of the airfoil), with a note
+  saying where it comes from: one unit of the file's last decimal, the
+  noise of the points, or one millionth of the chord.
 - The facts of a run say what its curve is, where they said its settings:
   Continuity is the continuity at each junction of the fitted curve, G0
   where a junction sat on a corner (the setting, G3, was shown there,
@@ -882,7 +963,11 @@ Python results), and differs on purpose where the behaviour was a defect:
 - The main plot keeps its view when another airfoil takes the place of
   the one on screen, zoomed in or not, so the airfoils of a project show
   one after the other in the same frame; the autoscale button or a
-  double-click fits the one on screen. An empty plot fits its airfoil.
+  double-click fits the one on screen. An empty plot fits its airfoil, and
+  so does a plot whose new airfoil the view would not show: elsewhere, or
+  of another size (neither more than twice the other across, so a drawing
+  in millimetres after an airfoil at unit chord is fitted). The left
+  gutter widens with the y labels in view ("3000.05").
 - A point in the runs plot names its run on hover, and a click selects that
   run, shows its fit and scrolls its row into view (in Python the points
   did nothing): after a tolerance search, click any count to see that fit
@@ -1092,9 +1177,9 @@ Python results), and differs on purpose where the behaviour was a defect:
     sideways. A head's menu hides columns, shows them again and puts them
     back in the first order; hidden columns are kept.
   - The report's measures are columns of their own (new), from what the
-    runs store: Worst point (its x and side, "0.570, upper"); the
-    fairness, Curvature extrema, Inflections, Max curvature and
-    Roughness; and of the junctions the largest Junction gap, Junction
+    runs store: Worst point (its x/c along the chord and side, "0.570,
+    upper"); the fairness, Curvature extrema, Inflections, Max curvature
+    and Roughness; and of the junctions the largest Junction gap, Junction
     angle, Junction Δκ and Junction Δ dκ/ds, and Junction caution (yes
     where a jump goes against the continuity fitted, as the report's
     junction block cautions it). They sort, filter and plot as any column;
@@ -1165,10 +1250,13 @@ Python results), and differs on purpose where the behaviour was a defect:
   with its labels in one column, the buttons at the right with the default
   first. New NACA airfoil says what the digits make as they are typed and
   draws the airfoil, and Create waits for four digits; Export CAD chooses
-  the format and units as segmented choices and says what the scale makes
-  of the chord; Batch convert says before it starts how many files it
-  will fit and how many it skips, and what is wrong with a folder under
-  it; the mistakes in an airfoil file are loaded corrected or as read.
+  the format and units as segmented choices and says what its scale, the
+  exported chord, multiplies the coordinates by; Batch convert says before
+  it starts how many files it will fit and how many it skips, and what is
+  wrong with a folder under it; the load window (Open airfoil, Paste
+  airfoil) says what was read, previews it where it will load and places
+  it with Normalize and Align, and the mistakes in an airfoil file are
+  loaded corrected or as read.
   Preferences (new) holds the theme, the scrolling and zooming and the
   profiles in the log, applied as they change, and leaves the window
   live; View > Theme... and Scrolling and zooming... open it at their
@@ -1212,8 +1300,9 @@ Python results), and differs on purpose where the behaviour was a defect:
   do not all fit, every one shows its swatch alone (its name in its
   tooltip).
 - The profile (the main plot) is drawn as the Logbook design has it: no
-  box, the axis titles x/c and y/c level in the left gutter, one level of
-  ticks pointing out, a chain line along the chord, and a tick and a chip
+  box, the axis titles x/c and y/c level in the left gutter (x and y unless
+  the airfoil lies at unit chord and level), one level of ticks pointing
+  out, a chain line along the chord, and a tick and a chip
   ("G3", "G0, corner") at every junction, its measured jumps in its
   tooltip; a chip's border is alert where a jump contradicts the
   continuity fitted (κ at G2 or C2 and up, dκ/ds at G3 or C3) by more than
