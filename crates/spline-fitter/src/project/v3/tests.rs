@@ -13,7 +13,7 @@ const GOLDEN: &[u8] = include_bytes!("../../../tests/fixtures/format3.asfproj");
 
 /// The head of a small file, open for its airfoils.
 const HEAD: &str =
-    r#"{"format_version":"3.1.0","created":"","saved":"","app":"","platform":"","next_run":1,"next_search":1,"#;
+    r#"{"format_version":"3.0.0","created":"","saved":"","app":"","platform":"","next_run":1,"next_search":1,"#;
 
 /// The project of a file of format 3, read at once.
 fn read(bytes: &[u8]) -> Result<ProjectFile> {
@@ -322,7 +322,7 @@ fn golden() -> ProjectFile {
         saved: "2026-12-07T11:02:13.903215+01:00".into(),
         app: "0.3.0".into(),
         platform: "Windows".into(),
-        read_version: Some("3.1.0".into()),
+        read_version: Some("3.0.0".into()),
         next_run: 6,
         next_search: 2,
         airfoils: vec![naca, wedge],
@@ -1103,7 +1103,7 @@ fn the_largest_counter_gives_no_number() {
 /// Empty lists stay on their line.
 #[test]
 fn empty_lists_stay_on_their_line() {
-    let head = "{\"format_version\":\"3.1.0\",
+    let head = "{\"format_version\":\"3.0.0\",
 \"created\":\"c\",
 \"saved\":\"s\",
 \"app\":\"0.3.0\",
@@ -1625,7 +1625,7 @@ fn every_refusal_names_its_place() {
         (format!("{HEAD}\"airfoils\":7}}"), "Head airfoils: invalid type: integer `7`, expected a list."),
         (format!("{HEAD}\"airfoils\":[{{\"name\":\"\",\"file\":\"x\",\"decimals\":4,\"points\":[0,0,1,1],\"runs\":{{}}}}]}}"), "Airfoil 1 (x) runs: invalid type: map, expected a list."),
         (format!("{HEAD}\"next\":1}}"), "Head: missing field `airfoils`."),
-        (golden_edit("{\"format_version\"", "\"3.1.0\"", "3"), "Head format_version: invalid type: integer `3`, expected a string."),
+        (golden_edit("{\"format_version\"", "\"3.0.0\"", "3"), "Head format_version: invalid type: integer `3`, expected a string."),
     ];
     for (text, expected) in &cases {
         assert_eq!(refusal(text), *expected);
@@ -1768,7 +1768,7 @@ fn files_go_to_the_reader_of_their_format() {
     assert_eq!(message(b"{\"format_version\":4.5}"), "Project file version 4.5 is not supported. Please update the application.");
     assert_eq!(message(b"{\"created\":\"\",\"format_version\":\"3.0.0\"}"), "A project of format 3 must begin with its format_version.");
     // A later minor version is read, the keys it adds skipped.
-    let later = golden_edit("{\"format_version\"", "\"3.1.0\"", "\"3.7.2\"");
+    let later = golden_edit("{\"format_version\"", "\"3.0.0\"", "\"3.7.2\"");
     assert_eq!(read(later.as_bytes()).unwrap(), ProjectFile { read_version: Some("3.7.2".into()), ..golden() });
     // A file of release 0.2, and one of the first, which had no version:
     // both imported.
@@ -1823,40 +1823,13 @@ fn first_format() -> String {
     text
 }
 
-/// A file of format 3.0 was written while the curvature measures and the
-/// shape were still measured otherwise: its reports are read without them,
-/// to be measured anew, and keep the rest (the deviations, the worst
-/// point). A file of 3.1 or later keeps them all.
-#[test]
-fn a_file_of_3_0_is_read_without_its_curvature_measures_and_shapes() {
-    let golden = golden();
-    assert!(golden.runs.iter().any(|r| r.result.report.as_ref().is_some_and(|r| r.fairness.is_some() && r.shape_measured)));
-    for version in ["3.0.0", "3.0.7"] {
-        let old = read(golden_edit("{\"format_version\"", "\"3.1.0\"", &format!("\"{version}\"")).as_bytes()).unwrap();
-        assert_eq!(old.runs.len(), golden.runs.len());
-        for (old, new) in old.runs.iter().zip(&golden.runs) {
-            let (Some(o), Some(n)) = (&old.result.report, &new.result.report) else {
-                assert_eq!(old.result.report, new.result.report);
-                continue;
-            };
-            assert_eq!((o.fairness.as_ref(), o.shape, o.shape_measured), (None, None, false), "run {}", old.number);
-            assert!(o.lacks_shape());
-            assert!(n.fairness.is_none() || o.lacks_curvature(), "run {}: measured anew", old.number);
-            let kept = Report { fairness: n.fairness.clone(), shape: n.shape, shape_measured: n.shape_measured, ..o.clone() };
-            assert!(kept.same(n), "run {}: the rest as it was", old.number);
-        }
-    }
-    let later = read(golden_edit("{\"format_version\"", "\"3.1.0\"", "\"3.2.0\"").as_bytes()).unwrap();
-    assert_eq!(later.runs, golden.runs);
-}
-
 /// Release 0.2's reader, kept as the reader of formats 1 and 2, refuses a
 /// file of format 3 as one of a later version.
 #[test]
 fn release_0_2_refuses_format_3() {
     assert_eq!(
         crate::project::legacy::parse_project(golden_text()).unwrap_err().0,
-        "Project file version 3.1.0 is not supported. Please update the application."
+        "Project file version 3.0.0 is not supported. Please update the application."
     );
 }
 

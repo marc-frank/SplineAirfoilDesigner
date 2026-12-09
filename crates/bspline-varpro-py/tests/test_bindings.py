@@ -18,23 +18,24 @@ def test_naca_points_in_selig_order(naca2412):
 
 
 def test_fit_airfoil_meets_the_tolerance_as_the_app_does(naca2412):
-    tolerance = bv.default_tolerance(naca2412, 6)
-    fit = bv.fit_airfoil(naca2412, tolerance, decimals=6)
-    assert fit.success
-    assert fit.max_deviation <= tolerance
+    fit = bv.fit_airfoil(naca2412, 1e-5, decimals=6)
+    assert fit.success and fit.message.startswith("Within tolerance")
+    assert fit.max_deviation <= 1e-5
     assert fit.measure(naca2412)["max_deviation"] == pytest.approx(fit.max_deviation)
     assert len(fit.control_points) == 2 and fit.degree == 5
     assert fit.num_control_points[0] == fit.num_control_points[1]
 
 
 def test_fit_airfoil_reports_a_tolerance_it_misses_as_the_app_does(naca2412):
-    # A tolerance far below the rounding of the points, which no count
-    # meets: the search ends on its closest fit and says so, as the
-    # application's does.
-    tolerance = 1e-9
+    # The default smoothing (5e-12, kept for tolerance runs by the owner's
+    # decision) pulls the curve by the same weight at every count, so on
+    # these points, rounded to six decimals, no count keeps every point
+    # within the rounding's tolerance: the search ends on its closest fit
+    # and says so, as the application's does.
+    tolerance = bv.default_tolerance(naca2412, 6)
     fit = bv.fit_airfoil(naca2412, tolerance, decimals=6)
     assert not fit.success and fit.message.startswith("Tolerance not reached")
-    assert fit.max_deviation > tolerance
+    assert tolerance < fit.max_deviation < 1.1 * tolerance
     assert fit.measure(naca2412)["max_deviation"] == pytest.approx(fit.max_deviation)
 
 
