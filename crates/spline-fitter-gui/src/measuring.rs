@@ -25,12 +25,14 @@
 //! restored (Edit > Restore deleted runs).
 //!
 //! On the desktop the measuring runs on threads of its own, as many as the
-//! processor has cores less one, at a priority below the window's: a core
-//! of its own for the window (one whose second hardware thread a measuring
-//! thread shares runs the window at about half its speed), and the window's
-//! frames first where threads wait. In the browser, which has no threads
-//! here, the window measures a few runs each frame, as long as the frame's
-//! share allows.
+//! processor has cores less one (not its hardware threads), so that the
+//! window keeps a core of its own: with a measuring thread on every hardware
+//! thread but one, the window shared a core with one. A priority below the
+//! window's was tried and left out: beside another busy program it made the
+//! library's measuring three times as long (267 s against 86 s) and spared
+//! only the one long frame, 0.5 s against 0.9 s. In the browser, which has
+//! no threads here, the window measures a few runs each frame, as long as
+//! the frame's share allows.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -188,10 +190,7 @@ impl Measuring {
         {
             for _ in 0..threads().min(self.work.items.len()) {
                 let work = self.work.clone();
-                let started = std::thread::Builder::new().name("measuring".into()).spawn(move || {
-                    lower_priority();
-                    while work.step() {}
-                });
+                let started = std::thread::Builder::new().name("measuring".into()).spawn(move || while work.step() {});
                 if started.is_err() {
                     break;
                 }
@@ -365,24 +364,6 @@ fn windows_cores() -> Option<usize> {
         at += size;
     }
     (cores > 0).then_some(cores)
-}
-
-/// Gives the calling thread a priority below the window's, where the
-/// system lets it.
-#[cfg(not(target_arch = "wasm32"))]
-fn lower_priority() {
-    #[cfg(windows)]
-    {
-        #[link(name = "kernel32")]
-        extern "system" {
-            fn GetCurrentThread() -> isize;
-            fn SetThreadPriority(thread: isize, priority: i32) -> i32;
-        }
-        // THREAD_PRIORITY_BELOW_NORMAL.
-        const BELOW_NORMAL: i32 = -1;
-        // SAFETY: the pseudo handle of the calling thread, always valid.
-        unsafe { SetThreadPriority(GetCurrentThread(), BELOW_NORMAL) };
-    }
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]

@@ -710,14 +710,17 @@ Python results), and differs on purpose where the behaviour was a defect:
     format 3.0, written while that was still being changed, is read
     without its curvature measures and shapes in the same way (3.1 added
     the junctions' sizes and marks a file whose measures are taken as
-    now). What
-    a project's runs lack is measured in the background once it is open,
-    the curvature measures first (the library's in about 12 s, then its
-    shapes, 47 s in all on 11 threads), without making the project
-    unsaved; the window holds still once, for about a second, as the log
-    takes the curvature measures. A save keeps them: the library saved
-    with every measure opens to its first frame in 1.1 s (1.2 s before). Python's projects
-    (format 1) are imported the same way.
+    now). What a project's runs lack is measured in the background once
+    it is open, the curvature measures first, then the shapes, on as many
+    threads as the processor has cores less one, so that the window keeps
+    a core of its own, and without making the project unsaved. In the
+    window, on 6 cores (5 threads) beside another busy program, the
+    library's curvature measures came at 23 s and the shapes at 86 s; the
+    window holds still once, 0.5 to 0.9 s, as the log takes the curvature
+    measures and is made again (the core's import test, on all 12
+    hardware threads, measures the library in 48 s). A save keeps them:
+    the library saved with every measure opens to its first frame in 1.2
+    to 1.7 s. Python's projects (format 1) are imported the same way.
   - Left out where they are their default: open-uniform knots, the RMS
     error equal to the error, iteration numbers 1, 2, ..., a fit's settings
     equal to its search's, and what a report repeats of the fit (counts,
