@@ -191,6 +191,30 @@ impl Chord {
     pub fn across(&self, point: Vec2) -> f64 {
         cross(self.direction(), point - self.leading) / self.length()
     }
+
+    /// The chord of fitted curves, a chain in Selig order: from its leading
+    /// edge on the curve, the chain point farthest from the trailing-edge
+    /// midpoint (the midpoint of the chain's two ends), found to rounding
+    /// ([`leading_edge`]), to that midpoint. `None` without curves, and
+    /// where no chain point is farther from that midpoint than the ends are
+    /// (within 1e-12 of their distance), as [`Chord::of`].
+    pub fn of_curves(curves: &[BSpline]) -> Option<Chord> {
+        let (first, last) = (curves.first()?.start(), curves.last()?.end());
+        let trailing = (first + last) * 0.5;
+        let leading = leading_edge(curves).point;
+        let length = (trailing - leading).norm();
+        let ends = (first - trailing).norm();
+        (length > ends * (1.0 + 1e-12) && length.is_finite()).then_some(Chord { leading, trailing })
+    }
+
+    /// Where `point` goes when the chord is placed from (0, 0) to (1, 0):
+    /// `(along, across)`, the map of the plane that turns about the leading
+    /// edge, moves it to (0, 0) and scales by one over the length. A
+    /// similarity, so a B-spline is placed by placing its control points
+    /// (its knots stay), and lengths in chords do not change.
+    pub fn place(&self, point: Vec2) -> Vec2 {
+        Vec2::new(self.along(point), self.across(point))
+    }
 }
 
 /// The length of the chord of `points` ([`Chord`]); 0 where it has none.
@@ -1056,6 +1080,37 @@ mod tests {
                 assert!((leading_edge_radius(&chain) - radius).abs() < 1e-12 * radius, "{at}");
             }
         }
+    }
+
+    /// The chord of curves runs from their farthest point, on the curve, to
+    /// the midpoint of their ends; placing their control points on it puts
+    /// the curve's nose on (0, 0) and its trailing edge on (1, 0) to the
+    /// rounding of f64, wherever the curves lay, and maps every point of
+    /// the curve as it maps a point of the plane (the knots stay).
+    #[test]
+    fn curves_are_placed_on_their_own_chord() {
+        for code in ["0012", "4415", "4424"] {
+            let unit = Naca4::new(code, true).unwrap().points(21);
+            let (sin, cos) = 0.3f64.sin_cos();
+            for (scale, shift) in [(1.0, Vec2::new(0.0, 0.0)), (250.0, Vec2::new(30.0, -12.0)), (0.01, Vec2::new(-0.5, 0.2))] {
+                let moved: Vec<Vec2> = unit.iter().map(|q| shift + scale * Vec2::new(cos * q.x - sin * q.y, sin * q.x + cos * q.y)).collect();
+                let half = moved.len() / 2;
+                let curves = [BSpline::uniform(5, moved[..=half].to_vec()).unwrap(), BSpline::uniform(5, moved[half..].to_vec()).unwrap()];
+                let chord = Chord::of_curves(&curves).unwrap();
+                assert_eq!(chord.leading, leading_edge(&curves).point);
+                let placed: Vec<BSpline> =
+                    curves.iter().map(|c| BSpline { control_points: c.control_points.iter().map(|&p| chord.place(p)).collect(), ..c.clone() }).collect();
+                let on = Chord::of_curves(&placed).unwrap();
+                assert!(on.leading.norm() < 1e-12 && (on.trailing - Vec2::new(1.0, 0.0)).norm() < 1e-12, "{code} {scale}: {on:?}");
+                for (c, p) in curves.iter().zip(&placed) {
+                    for k in 0..=50 {
+                        let u = f64::from(k) / 50.0;
+                        assert!((p.point(u) - chord.place(c.point(u))).norm() < 1e-13, "{code} {scale} {u}");
+                    }
+                }
+            }
+        }
+        assert_eq!(Chord::of_curves(&[]), None);
     }
 
     /// Two tops equally far from the trailing edge, as on a symmetric

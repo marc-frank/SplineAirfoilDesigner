@@ -375,7 +375,7 @@ impl Report {
         self.degree = fit.degree;
         self.tolerance = tolerance;
         self.tolerance_metric = tolerance_metric;
-        self.precision_floor = precision.map(|p| if chord == 1.0 { rounding_of_decimals(p) } else { rounding_of_decimals(p) / chord });
+        self.precision_floor = precision.map(|p| precision_floor_in_chords(p, chord));
     }
 
     /// Whether a curvature measure is missing: the curvature measures of a
@@ -636,6 +636,17 @@ pub struct ReportRow {
 impl ReportRow {
     fn new(label: &'static str, value: String) -> Self {
         ReportRow { label, value, note: None }
+    }
+}
+
+/// The precision floor of data of `precision` decimals, in chords of
+/// `chord` (the outline's, in the units of its points): what
+/// [`Report::echo`] gives a report.
+pub fn precision_floor_in_chords(precision: i32, chord: f64) -> f64 {
+    if chord == 1.0 {
+        rounding_of_decimals(precision)
+    } else {
+        rounding_of_decimals(precision) / chord
     }
 }
 

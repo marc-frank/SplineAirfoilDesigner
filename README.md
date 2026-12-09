@@ -201,10 +201,13 @@ fit.export("naca2412.step", scale=100.0, units="mm", merge=True)
 | `fit_to_tolerance(sections, tolerance, ...)` | The library's free-knot tolerance search |
 
 A `Fit` holds `control_points`, `knots`, `degree`, `rms_error`,
-`max_deviation`, `success` and `message`, and has `evaluate(u)`,
-`resample(n)`, `deviations(points)`, `measure(points)` and
-`export(path, ...)`; `deviations` and `measure` are in the units of the
-points, and `export`'s `scale` multiplies the coordinates (for a fit at
+`max_deviation`, `success`, `message` and `chord` (the curve's leading
+edge, its point farthest from the midpoint of its ends, and that
+midpoint), and has `evaluate(u)`, `resample(n)`, `deviations(points)`,
+`measure(points)`, `on_chord(points=None)` (the fit and the points
+placed by the one map that puts the curve's chord from (0, 0) to (1, 0),
+as the app's Place on the curve's chord) and `export(path, ...)`;
+`deviations` and `measure` are in the units of the points, and `export`'s `scale` multiplies the coordinates (for a fit at
 unit chord, the chord in `units`). Points come back as NumPy arrays;
 `continuity` is one spec for all junctions (`"G2"`) or one per junction
 (`["G2", "C1"]` or `"G2, C1"`). Tests: `pytest crates/bspline-varpro-py/tests` after
@@ -1454,6 +1457,25 @@ Python results), and differs on purpose where the behaviour was a defect:
   tolerance], a cancelled fit [Fit again]. With the report column folded
   the notice floats over the profile, whose automatic range keeps the
   airfoil below it.
+- After a fit (and for every run shown), the report recommends placing
+  the airfoil on the chord of the fitted curve where that chord does not
+  run from (0, 0) to (1, 0) by more than the data's rounding (half a unit
+  of the outline's last decimal): it says what is off ("The curve's nose
+  lies 0.00432 from (0, 0), and its chord is 0.246 degree off level and
+  1.00047 long.") and offers [Place on the curve's chord]. The curve's
+  nose is its point farthest from the midpoint of its two ends, found on
+  the curve to rounding (`Chord::of_curves`), not a data point. One map,
+  a turn about that nose, a move and a scale by one over the chord,
+  places the airfoil's points and every run and search of it (control
+  points, inserted junctions; knots stay, as a B-spline maps with its
+  control points), so the shown curve runs from (0, 0) to (1, 0) to
+  1e-12, and every measure in chords holds: the stored reports are kept
+  as measured, their rounding of the data following the decimals, which
+  scale as Normalize scales them. Python had no such step. Undo, which
+  takes back settings, does not take it back, and the notice says so;
+  the status line and the message log say what was done ("Placed
+  naca4415_mm and its run on the curve's chord of run 1: turned by -5.46
+  degrees, its chord of 250.12 scaled to 1, 5 decimals").
 - Where the settings' rules change a field beyond your edit, a note under
   that field says so until the next edit ("Raised to 5 for G3"), and the
   status line announces it. The rules themselves are as the spec gives

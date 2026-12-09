@@ -3498,7 +3498,7 @@ fn a_run_draws_its_junctions_on_its_own_cut() {
     assert_eq!(chips.len(), 1);
     assert!(chips[0].2.starts_with("Junction at the nose, fitted G"), "{}", chips[0].2);
     let column = h.state().regions.report.unwrap();
-    assert!(h.query_all_by_label_contains("Junction at the nose, fitted G").any(|n| column.contains(n.rect().center())));
+    assert!(h.query_all_by_label_contains("Junction at the nose, fitted G").any(|n| column.x_range().contains(n.rect().center().x)));
     // The trace's line at the junction, its chip saying it.
     assert_eq!(h.state().trace.drawn.junctions.len(), 1);
     // Settings that would cut the outline otherwise change nothing of the
@@ -3558,7 +3558,7 @@ fn the_junctions_say_the_continuity_fitted() {
     assert_eq!(chips, [("G2".to_string(), false)]);
     assert_eq!(h.state().trace.drawn.junctions.iter().map(|j| (j.1.clone(), j.2)).collect::<Vec<_>>(), chips);
     let column = h.state().regions.report.unwrap();
-    assert!(h.query_all_by_label("Junction at the nose, fitted G2").any(|n| column.contains(n.rect().center())));
+    assert!(h.query_all_by_label("Junction at the nose, fitted G2").any(|n| column.x_range().contains(n.rect().center().x)));
     // The Curve group's Continuity row, down the column (it scrolls).
     let rows: Vec<egui::Rect> = h.query_all_by_label("G2").map(|n| n.rect()).filter(|r| column.x_range().contains(r.center().x)).collect();
     assert!(!rows.is_empty(), "the Curve group's Continuity");
@@ -3594,7 +3594,7 @@ fn a_jump_against_the_continuity_fitted_is_cautioned() {
 Junction at the nose, fitted G2: gap "), "{}", chip.2);
     assert_eq!(h.state().trace.drawn.junctions.iter().map(|j| j.2).collect::<Vec<_>>(), [true]);
     let column = h.state().regions.report.unwrap();
-    let head = h.query_all_by_label("Junction at the nose, fitted G2").find(|n| column.contains(n.rect().center())).expect("the junction's block");
+    let head = h.query_all_by_label("Junction at the nose, fitted G2").find(|n| column.x_range().contains(n.rect().center().x)).expect("the junction's block");
     assert_eq!(egui_kittest::kittest::NodeT::accesskit_node(&head).description(), Some(said.clone()));
     // The jump in the readout's own form, as the measures say it.
     let measured = h.state().fit.as_ref().unwrap().report.as_ref().unwrap().junction_rows()[0][3].clone();
@@ -3603,7 +3603,7 @@ Junction at the nose, fitted G2: gap "), "{}", chip.2);
     // values say it, and so does its tooltip.
     h.state_mut().store.set_bool("report/open/Junctions", false);
     h.run_steps(3);
-    let group = h.query_all_by_label("Junctions").find(|n| column.contains(n.rect().center())).expect("the Junctions head");
+    let group = h.query_all_by_label("Junctions").find(|n| column.x_range().contains(n.rect().center().x)).expect("the Junctions head");
     assert_eq!(egui_kittest::kittest::NodeT::accesskit_node(&group).description(), Some(said));
 }
 
@@ -6733,7 +6733,7 @@ fn the_report_says_what_the_tolerance_and_rounding_mean() {
     h.run_steps(3);
     let column = h.state().regions.report.unwrap();
     let said: Vec<egui::Rect> = h.query_all_by_label_contains("Junction at the nose").map(|n| n.rect()).collect();
-    assert!(said.iter().any(|r| column.contains(r.center())), "{said:?}");
+    assert!(said.iter().any(|r| column.x_range().contains(r.center().x)), "{said:?}");
     // The settings column's chip of the junction says where it is too.
     assert!(said.iter().any(|r| h.state().sidebar_rect.contains(r.center())), "{said:?}");
 }
@@ -9327,6 +9327,64 @@ fn a_notice_says_what_to_do_next() {
     assert!(h.state().settings.auto_tolerance && h.state().settings.tolerance_goal);
     h.state_mut().set_report_column(true);
     h.run_steps(2);
+}
+
+/// After a fit of an airfoil whose curve's chord does not run from (0, 0)
+/// to (1, 0) (a cambered section in millimetres, turned), the report
+/// recommends placing it on that chord, and saying how far off it is; the
+/// button places the points and the run with the one map, so the shown
+/// curve's nose is at (0, 0) and its trailing edge at (1, 0) to 1e-12, its
+/// deviations in chords hold to 1e-12, the decimals scale, the status line
+/// and the message log say what was done and the notice is gone. Undo,
+/// which takes back settings, leaves it placed.
+#[test]
+fn a_fit_recommends_placing_the_airfoil_on_its_curves_chord() {
+    use egui_kittest::kittest::Queryable;
+    use spline_fitter::geometry::Chord;
+    use spline_fitter::Vec2;
+    let mut h = harness();
+    let (sin, cos) = 0.1f64.sin_cos();
+    let unit = spline_fitter::bspline_varpro::airfoil::Naca4::new("4415", true).unwrap().points(41);
+    let mm: Vec<Vec2> = unit
+        .iter()
+        .map(|q| Vec2::new(30.0, 8.0) + 250.0 * Vec2::new(cos * q.x - sin * q.y, sin * q.x + cos * q.y))
+        .map(|p| p.map(|v| (v * 1e3).round_ties_even() / 1e3))
+        .collect();
+    assert!(h.state_mut().set_airfoil(mm.clone(), "naca4415_mm", "NACA 4415", 3, "", "Created"));
+    h.state_mut().settings.control_points.value.set(12);
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    let fit = h.state().fit.clone().unwrap();
+    let chord = Chord::of_curves(&fit.curves()).unwrap();
+    let notices = h.state().notices();
+    let texts: Vec<&str> = notices.iter().map(|n| n.text.as_str()).collect();
+    let notice = notices.iter().find(|n| n.actions.iter().any(|(_, a)| *a == crate::report::NoticeAction::PlaceOnChord)).unwrap_or_else(|| panic!("{texts:?}"));
+    assert!(notice.text.starts_with("The curve's nose lies ") && notice.text.contains(" from (0, 0), and its chord is 5.46 degrees off level and 250"), "{}", notice.text);
+    assert_eq!(notice.actions[0].0, "Place on the curve's chord");
+    let before = fit.report.clone().unwrap();
+    shot(&mut h, "place_on_chord_notice");
+    h.get_by_label("Place on the curve's chord").click();
+    h.run_steps(3);
+    let app = h.state();
+    let placed = app.fit.clone().unwrap();
+    let on = Chord::of_curves(&placed.curves()).unwrap();
+    assert!(on.leading.norm() < 1e-12 && (on.trailing - Vec2::new(1.0, 0.0)).norm() < 1e-12, "{on:?}");
+    let airfoil = app.airfoil.as_ref().unwrap();
+    assert!(airfoil.coordinates.iter().zip(&mm).all(|(p, q)| *p == chord.place(*q)), "the points with the curve");
+    assert_eq!(airfoil.precision, 5, "3 decimals in millimetres at a chord of 250");
+    assert_eq!(app.projects.shown_run, Some(1));
+    assert!(app.projects.modified);
+    let again = spline_fitter::analysis::fit_report(&airfoil.sections, &placed, Some(airfoil.precision), None);
+    assert!((again.max_deviation - before.max_deviation).abs() < 1e-12, "{} {}", again.max_deviation, before.max_deviation);
+    assert!((again.rms_deviation - before.rms_deviation).abs() < 1e-12);
+    assert!(app.notices().iter().all(|n| n.actions.iter().all(|(_, a)| *a != crate::report::NoticeAction::PlaceOnChord)), "the notice is gone");
+    assert_eq!(app.status.as_str(), "Placed naca4415_mm and its run on the curve's chord of run 1: turned by -5.46 degrees, its chord of 250.12 scaled to 1, 5 decimals");
+    assert!(app.messages.text(false).contains(&app.status));
+    shot(&mut h, "place_on_chord_placed");
+    h.state_mut().undo();
+    h.run_steps(2);
+    assert_eq!(h.state().airfoil.as_ref().unwrap().precision, 5, "undo takes back settings, not the placing");
 }
 
 /// The floating notice covers none of the airfoil: its points and curve

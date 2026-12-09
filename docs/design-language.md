@@ -757,7 +757,16 @@ never from content. The least window is 880 x 420 (`MIN_WINDOW`).
     below the data's rounding);
   - a tolerance below the data's rounding: [Use Auto tolerance];
   - a cancelled fit: [Fit again], which loads its settings (the
-    search's, for a fit of a search) and fits them.
+    search's, for a fit of a search) and fits them;
+  - a curve whose chord does not run from (0, 0) to (1, 0) by more than
+    the data's rounding: "The curve's nose lies 31.1 from (0, 0), and
+    its chord is 5.46 degrees off level and 250.12 long." and what the
+    button does, "undo does not take it back"; [Place on the curve's
+    chord] places the points and every run of the airfoil on the chord
+    of the shown curve (its nose, the curve's point farthest from the
+    midpoint of its ends, on (0, 0), that midpoint on (1, 0)), and the
+    status line says what was done. It comes last: a fix of the fit comes
+    first.
 
   A fit that failed has no notice: its verdict says it. A cancelled fit's
   notice adds what its verdict does not say: "Fit again runs these
@@ -769,7 +778,9 @@ never from content. The least window is 880 x 420 (`MIN_WINDOW`).
   first notice floats over the profile, inside its axes at the top left
   (level 1, at most 520 wide with its frame, `NOTICE_MAX_WIDTH`, its text
   cut at three lines and whole on hover; not shown where it would leave
-  its text less than `NOTICE_MIN_WIDTH`). It never pushes the plot: the
+  its text less than `NOTICE_MIN_WIDTH`, nor where the plot's frame is
+  too short to hold it whole, so it never covers the legend strip or the
+  trace, `report::notice_height`). It never pushes the plot: the
   frame and axes stay, and the profile's automatic range keeps the
   notice's band clear above the airfoil (`View::clear_below`), so it
   covers none of the curve. A view the user zoomed or panned (or Show the

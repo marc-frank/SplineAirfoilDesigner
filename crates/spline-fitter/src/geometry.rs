@@ -600,6 +600,16 @@ impl Cut {
         Cut { junctions: indices.into_iter().map(Place::Point).collect(), seams }
     }
 
+    /// The cut of the outline's points placed by `map`: an inserted
+    /// junction's point goes with them, one on a point keeps its index.
+    pub fn place(&mut self, map: impl Fn(Vec2) -> Vec2) {
+        for junction in &mut self.junctions {
+            if let Place::Inserted { point, .. } = junction {
+                *point = map(*point);
+            }
+        }
+    }
+
     /// Checks the junctions against an outline of these points: one seam
     /// each, each inside the outline (on a point that is not its first or
     /// last, or inserted between two of its points that are not one, at a

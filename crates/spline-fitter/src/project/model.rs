@@ -19,10 +19,10 @@ use std::sync::Arc;
 use bspline_varpro::KnotPlacement;
 
 use super::{now_iso, platform};
-use crate::geometry::{AirfoilData, Cut, Outline};
+use crate::geometry::{AirfoilData, Chord, Cut, Outline};
 use crate::models::{FitResult, IterationRecord, OptimizationConfig, SplineConfig};
 use crate::optimize::fitted_junctions;
-use crate::{Error, Result};
+use crate::{Error, Result, Vec2};
 
 /// An airfoil of the project for as long as the session lasts. Nothing in
 /// a file names an airfoil: it holds its runs and searches.
@@ -97,6 +97,20 @@ pub struct Search {
     /// The number of the fit it ended on; None once that fit is deleted
     /// (the window then shows its last fit).
     pub ended_on: Option<u32>,
+}
+
+/// What [`ProjectFile::place_on_chord`] did.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Placed {
+    /// The factor every length was multiplied by: one over the chord.
+    pub scale: f64,
+    /// The angle the airfoil was turned by, in degrees, counterclockwise.
+    pub turn: f64,
+    /// The decimals of its points now ([`crate::io::scaled_precision`]).
+    pub precision: i32,
+    /// Its runs (the fits of its searches among them) and searches.
+    pub runs: usize,
+    pub searches: usize,
 }
 
 /// Airfoils, their runs and their tolerance searches.
@@ -201,6 +215,52 @@ impl ProjectFile {
         let number = self.next_search;
         self.next_search = number.checked_add(1).ok_or_else(|| Error::new("The project has no number left to give a new search."))?;
         Ok(number)
+    }
+
+    /// Places airfoil `key` on `chord` ([`Chord::place`]), a chord of the
+    /// curve of one of its runs: its points, and the curves and the cuts of
+    /// every run and search of it, with the one map that puts the chord's
+    /// leading edge on (0, 0) and its trailing edge on (1, 0). The map is a
+    /// similarity, so the curves are placed with their control points (the
+    /// knots stay) and data and curves move together: every measure in
+    /// chords (the reports, the errors, the tolerances) holds, kept as it
+    /// was measured; the decimals scale with the points, and the reports'
+    /// rounding of the data with them. Each item placed is a new one (its
+    /// key and number kept), so what was made from the old is out of date.
+    /// `None` where the project does not hold the airfoil.
+    pub fn place_on_chord(&mut self, key: AirfoilKey, chord: &Chord) -> Option<Placed> {
+        let at = self.airfoils.binary_search_by_key(&key, |a| a.key).ok()?;
+        let map = |p: Vec2| chord.place(p);
+        let scale = 1.0 / chord.length();
+        let direction = chord.direction();
+        let mut outline = self.airfoils[at].outline.clone();
+        outline.coordinates.iter_mut().for_each(|p| *p = map(*p));
+        outline.precision = crate::io::scaled_precision(outline.precision, scale);
+        let (precision, length) = (outline.precision, outline.chord_frame().length);
+        self.airfoils[at] = Arc::new(ProjectAirfoil { key, outline });
+        let mut runs = 0;
+        for run in self.runs.iter_mut().filter(|r| r.airfoil == key) {
+            let mut placed = Run::clone(run);
+            placed.result.place(map);
+            if let Some(cut) = &mut placed.cut {
+                cut.place(map);
+            }
+            if let Some(floor) = placed.result.report.as_mut().and_then(|r| r.precision_floor.as_mut()) {
+                *floor = crate::analysis::precision_floor_in_chords(precision, length);
+            }
+            *run = Arc::new(placed);
+            runs += 1;
+        }
+        let mut searches = 0;
+        for search in self.searches.iter_mut().filter(|s| s.airfoil == key) {
+            let mut placed = Search::clone(search);
+            if let Some(cut) = &mut placed.cut {
+                cut.place(map);
+            }
+            *search = Arc::new(placed);
+            searches += 1;
+        }
+        Some(Placed { scale, turn: -direction.y.atan2(direction.x).to_degrees(), precision, runs, searches })
     }
 
     /// The runs of an airfoil, the fits of its searches among them, by
@@ -598,5 +658,82 @@ pub(crate) mod tests {
         assert!(s.same_fit(&again));
         again.optimization_config.min_knot_gap = 0.3;
         assert!(!s.same_fit(&again), "free knots");
+    }
+
+    /// An airfoil placed on the chord of its run's curve: the curve's nose
+    /// (its point farthest from the midpoint of its ends) lands on (0, 0)
+    /// and that midpoint on (1, 0) to 1e-12; the points, every run's curve
+    /// and an inserted junction move with the one map, so every point of
+    /// the curve is placed as the plane is and the deviations in chords
+    /// hold to 1e-12. The decimals scale with the points (3 in
+    /// millimetres at a chord of 250 are 5), the stored report's rounding
+    /// of the data with them; placed again, nothing moves.
+    #[test]
+    fn an_airfoil_is_placed_on_its_curves_chord() {
+        use crate::analysis::{fit_report, precision_floor_in_chords};
+        use crate::geometry::{Chord, Place};
+        use crate::optimize::{run_optimization, Unmonitored};
+        let round = |v: f64, d: i32| (v * 10f64.powi(d)).round_ties_even() / 10f64.powi(d);
+        let (sin, cos) = 0.2f64.sin_cos();
+        let unit = bspline_varpro::airfoil::Naca4::new("4415", true).unwrap().points(41);
+        let mm: Vec<Vec2> = unit
+            .iter()
+            .map(|q| Vec2::new(40.0, -12.0) + 250.0 * Vec2::new(cos * q.x - sin * q.y, sin * q.x + cos * q.y))
+            .map(|p| p.map(|v| round(v, 3)))
+            .collect();
+        let outline = Outline { coordinates: mm.clone(), filename: "naca4415_mm".into(), name: "NACA 4415".into(), precision: 3 };
+        let mut project = ProjectFile::default();
+        let key = project.add_airfoil(outline.clone());
+        let airfoil = outline.cut(2).unwrap();
+        let config = SplineConfig { num_control_points: 12, ..SplineConfig::default() };
+        let options = OptimizationConfig::default();
+        let raw = run_optimization(&config, &options, &airfoil, &mut Unmonitored).unwrap();
+        let mut fit = raw.fit_result(0.0, false).unwrap();
+        fit.report = Some(fit_report(&airfoil.sections, &fit, Some(3), None));
+        let fitted = Run { cut: Some(airfoil.cut()), spline_config: config, result: fit.clone(), ..run(1, key) };
+        project.runs.push(Arc::new(fitted));
+        let inserted = Vec2::new(0.5 * (mm[20].x + mm[21].x), 0.5 * (mm[20].y + mm[21].y));
+        let mut kept = search(1, key);
+        kept.cut = Some(Cut { junctions: vec![Place::Inserted { after: 20, point: inserted }], ..kept.cut.unwrap() });
+        project.searches.push(Arc::new(kept));
+        let chord = Chord::of_curves(&fit.curves()).unwrap();
+        let placed = project.place_on_chord(key, &chord).unwrap();
+        assert_eq!((placed.precision, placed.runs, placed.searches), (5, 1, 1));
+        assert!((placed.scale * 250.0 - 1.0).abs() < 1e-3 && (placed.turn + 0.2f64.to_degrees()).abs() < 0.5, "{placed:?}");
+        let run = project.run(1).unwrap().clone();
+        let outline = &project.airfoil(key).unwrap().outline;
+        assert_eq!(outline.precision, 5);
+        assert!(outline.coordinates.iter().zip(&mm).all(|(p, q)| *p == chord.place(*q)));
+        // The curve's chord from (0, 0) to (1, 0).
+        let curves = run.result.curves();
+        let on = Chord::of_curves(&curves).unwrap();
+        assert!(on.leading.norm() < 1e-12 && (on.trailing - Vec2::new(1.0, 0.0)).norm() < 1e-12, "{on:?}");
+        // Every point of the curve placed as the plane is.
+        for (old, new) in fit.curves().iter().zip(&curves) {
+            assert_eq!(old.knots, new.knots);
+            for k in 0..=40 {
+                let u = f64::from(k) / 40.0;
+                assert!((new.point(u) - chord.place(old.point(u))).norm() < 1e-12, "{u}");
+            }
+        }
+        // The deviations in chords hold, measured again; the stored report
+        // is kept but for the rounding of the data.
+        let sections = project.sections_of(&run).unwrap();
+        let again = fit_report(&sections.sections, &run.result, Some(5), None);
+        let before = fit.report.as_ref().unwrap();
+        assert!((again.max_deviation - before.max_deviation).abs() < 1e-12, "{} {}", again.max_deviation, before.max_deviation);
+        assert!((again.rms_deviation - before.rms_deviation).abs() < 1e-12);
+        assert_eq!(again.worst_point, before.worst_point);
+        let stored = run.result.report.as_ref().unwrap();
+        assert_eq!(stored.max_deviation, before.max_deviation);
+        assert_eq!(stored.precision_floor, Some(precision_floor_in_chords(5, outline.chord_frame().length)));
+        let Some(Cut { junctions, .. }) = &project.search(1).unwrap().cut else { panic!() };
+        assert_eq!(junctions[0], Place::Inserted { after: 20, point: chord.place(inserted) });
+        // On its chord, placing again moves nothing but rounding.
+        let points = outline.coordinates.clone();
+        project.place_on_chord(key, &on).unwrap();
+        let outline = &project.airfoil(key).unwrap().outline;
+        assert_eq!(outline.precision, 5);
+        assert!(outline.coordinates.iter().zip(&points).all(|(p, q)| (p - q).norm() < 1e-12));
     }
 }

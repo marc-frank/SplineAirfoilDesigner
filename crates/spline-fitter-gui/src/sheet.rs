@@ -444,7 +444,8 @@ impl App {
     /// The shown run's first notice over the top-left margin of `profile`:
     /// level 1 (sheet, a rule outline, 4 corners, the level-1 shadow), at
     /// most 520 wide and three lines, whole on hover. Where it stands: the
-    /// profile keeps the data below it.
+    /// profile keeps the data below it. None where the profile is too
+    /// narrow or too short to hold it whole.
     fn floating_notice(&mut self, ui: &mut Ui, profile: Rect) -> Option<Rect> {
         let notice = self.notices().into_iter().next()?;
         let p = self.palette.clone();
@@ -456,6 +457,12 @@ impl App {
         let area = crate::plots::profile_frame(profile, self.main_plot.left_gutter()).intersect(profile);
         let width = (area.width() - 2.0 * margin).min(size::NOTICE_MAX_WIDTH) - 2.0 * (pad + 1.0);
         if width < size::NOTICE_MIN_WIDTH {
+            return None;
+        }
+        // Whole inside the plot's frame, or not at all: it never covers the
+        // legend strip or the trace below the profile.
+        let tall = crate::report::notice_height(ui, &notice, width, Some(3)) + 2.0 * (pad + 1.0);
+        if tall > area.height() - 2.0 * margin {
             return None;
         }
         let at = area.min + egui::vec2(margin, margin);

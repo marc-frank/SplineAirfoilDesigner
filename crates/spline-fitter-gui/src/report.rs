@@ -7,7 +7,7 @@ use eframe::egui::{self, Align, Layout, Rect, RichText, Sense, Ui};
 use spline_fitter::analysis::Report;
 use spline_fitter::bspline_varpro::airfoil::Shape;
 use spline_fitter::formatting::{format_count, format_duration, format_error, number};
-use spline_fitter::geometry::{AirfoilData, Place, Side};
+use spline_fitter::geometry::{AirfoilData, Chord, Place, Side};
 use spline_fitter::models::ToleranceMetric;
 use spline_fitter::project::Run;
 
@@ -28,6 +28,9 @@ pub struct ReportPanel {
     /// measuring it is the slow part of a report.
     pub shape: Option<Option<Shape>>,
     pub view: View,
+    /// The chord of the fit's curve ([`Chord::of_curves`]), measured once
+    /// with the panel: what its placing notice says.
+    pub chord: Option<Chord>,
 }
 
 /// The report column's tabs.
@@ -70,6 +73,9 @@ pub enum NoticeAction {
     /// Fits the cancelled run's settings again: a search's, where the run
     /// was one fit of a search.
     FitAgain(Row),
+    /// Places the airfoil and its runs on the shown curve's chord
+    /// ([`App::place_on_curve_chord`]).
+    PlaceOnChord,
 }
 
 /// A notice of the shown run (Logbook 7.3 item 5): a problem in Reading
@@ -89,6 +95,46 @@ pub fn next_125(v: f64) -> f64 {
     }
     let decade = 10f64.powf(v.log10().floor());
     [1.0, 2.0, 5.0, 10.0].into_iter().map(|m| m * decade).find(|c| *c >= v * (1.0 - 1e-12)).unwrap_or(10.0 * decade)
+}
+
+/// Which fit a report panel is of: its control points and its error.
+fn fit_key(fit: &spline_fitter::models::FitResult) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    for c in fit.section_control_points.iter().flatten() {
+        (c.x.to_bits(), c.y.to_bits()).hash(&mut h);
+    }
+    fit.final_error.to_bits().hash(&mut h);
+    h.finish()
+}
+
+/// What a notice says of a curve whose chord does not run from (0, 0) to
+/// (1, 0) by more than `rounding`, in the units of its points: where its
+/// nose lies, how far its chord is off level and how long it is, each
+/// where it is off by more than that; `None` where nothing is.
+pub fn chord_off(chord: &Chord, rounding: f64) -> Option<String> {
+    let (le, te) = (chord.leading, chord.trailing);
+    if le.norm() <= rounding && (te - spline_fitter::Vec2::new(1.0, 0.0)).norm() <= rounding {
+        return None;
+    }
+    let mut chord_parts = Vec::new();
+    if (te.y - le.y).abs() > rounding {
+        let angle = (te.y - le.y).atan2(te.x - le.x).to_degrees().abs();
+        chord_parts.push(format!("{} degree{} off level", number(angle, ".3g"), if angle > 1.0 { "s" } else { "" }));
+    }
+    if (chord.length() - 1.0).abs() > rounding {
+        chord_parts.push(format!("{} long", number(chord.length(), ".6g")));
+    }
+    let nose = (le.norm() > rounding).then(|| format!("nose lies {} from (0, 0)", number(le.norm(), ".3g")));
+    let chord_text = (!chord_parts.is_empty()).then(|| format!("chord is {}", chord_parts.join(" and ")));
+    let text = match (nose, chord_text) {
+        (Some(n), Some(c)) => format!("The curve's {n}, and its {c}."),
+        (Some(n), None) => format!("The curve's {n}."),
+        (None, Some(c)) => format!("The curve's {c}."),
+        // Each within the rounding, the trailing edge not.
+        (None, None) => format!("The curve's trailing edge lies {} from (1, 0).", number((te - spline_fitter::Vec2::new(1.0, 0.0)).norm(), ".3g")),
+    };
+    Some(text)
 }
 
 /// A search's message in plain words, as a sentence: what stopped it.
@@ -347,15 +393,7 @@ impl App {
             self.report_panel = None;
             return false;
         };
-        let key = {
-            use std::hash::{Hash, Hasher};
-            let mut h = std::collections::hash_map::DefaultHasher::new();
-            for c in fit.section_control_points.iter().flatten() {
-                (c.x.to_bits(), c.y.to_bits()).hash(&mut h);
-            }
-            fit.final_error.to_bits().hash(&mut h);
-            h.finish()
-        };
+        let key = fit_key(fit);
         // Current while it is of this fit and its report is the fit's. A run
         // shown again brings a fresh copy of its stored report, which an
         // older project's may lack measures in: completed below, so the
@@ -379,7 +417,8 @@ impl App {
         };
         let title = [&airfoil.filename, &airfoil.name].into_iter().find(|s| !s.is_empty()).cloned().unwrap_or_else(|| "Fit report".into());
         let report = fit.report.clone().expect("made above");
-        self.report_panel = Some(ReportPanel { key, title, report, shape, view: View::default() });
+        let chord = Chord::of_curves(&curves);
+        self.report_panel = Some(ReportPanel { key, title, report, shape, view: View::default(), chord });
         true
     }
 
@@ -471,7 +510,8 @@ impl App {
     /// fixes known to work: a tolerance below the data's rounding (Use
     /// Auto tolerance), a tolerance missed (Show the point, Use the next
     /// 1-2-5 step the fit meets as the tolerance), a cancelled fit (Fit
-    /// again).
+    /// again), a curve whose chord does not run from (0, 0) to (1, 0)
+    /// (Place on the curve's chord).
     pub fn notices(&self) -> Vec<Notice> {
         let mut notices = Vec::new();
         if self.fitting() || self.fit_failed().is_some() {
@@ -533,6 +573,24 @@ impl App {
             }
             notices.push(Notice { text, actions });
         }
+        // The curve's chord off (0, 0) to (1, 0) by more than the data's
+        // rounding (half a unit of their last decimal; the data cannot tell
+        // less, and 1e-12 is the map's own rounding).
+        let key = fit_key(fit);
+        let chord = match self.report_panel.as_ref().filter(|p| p.key == key) {
+            Some(panel) => panel.chord,
+            None => Chord::of_curves(&fit.curves()),
+        };
+        let rounding = (0.5 * 10f64.powi(-airfoil.precision)).max(1e-12);
+        if let Some(off) = chord.as_ref().and_then(|c| chord_off(c, rounding)) {
+            notices.push(Notice {
+                text: format!(
+                    "{off} Place on the curve's chord turns, moves and scales the points and every run of {} with it, so the nose is at (0, 0) and the trailing edge at (1, 0); undo does not take it back.",
+                    airfoil.display_name()
+                ),
+                actions: vec![("Place on the curve's chord".into(), NoticeAction::PlaceOnChord)],
+            });
+        }
         notices
     }
 
@@ -587,6 +645,7 @@ impl App {
                     self.fit_requested = true;
                 }
             }
+            NoticeAction::PlaceOnChord => self.place_on_curve_chord(),
         }
     }
 
@@ -1067,6 +1126,28 @@ fn report_header(ui: &mut Ui, p: &Palette, c: &Content) -> Option<NoticeAction> 
 /// A notice: a 3-point alert bar at its left, its text in Reading ink
 /// (at most `rows` lines, whole on hover), then its actions as secondary
 /// buttons; the action chosen.
+/// How tall [`notice_block`] draws `notice` at most `width` wide (its
+/// text cut at `rows` lines), measured as it lays it out: what a floating
+/// notice needs to stand whole inside the profile.
+pub fn notice_height(ui: &Ui, notice: &Notice, width: f32, rows: Option<usize>) -> f32 {
+    let width = width - size::NOTICE_BAR - size::LABEL_GAP;
+    let mut job = egui::text::LayoutJob::single_section(notice.text.clone(), egui::TextFormat::simple(egui::FontId::proportional(typeface::READING), egui::Color32::PLACEHOLDER));
+    job.wrap = egui::text::TextWrapping { max_width: width, max_rows: rows.unwrap_or(usize::MAX), ..Default::default() };
+    let text = ui.painter().layout_job(job).size().y;
+    let mut button_rows = 0;
+    let mut used = f32::INFINITY;
+    for (label, _) in &notice.actions {
+        let w = widgets::push_button_width(ui, label);
+        if used + size::CONTROL_GAP + w > width {
+            button_rows += 1;
+            used = w;
+        } else {
+            used += size::CONTROL_GAP + w;
+        }
+    }
+    text + button_rows as f32 * (size::CONTROL_GAP + size::CONTROL_HEIGHT)
+}
+
 pub fn notice_block(ui: &mut Ui, p: &Palette, notice: &Notice, rows: Option<usize>) -> Option<NoticeAction> {
     let mut chosen = None;
     let bar = size::NOTICE_BAR;
@@ -1253,5 +1334,25 @@ mod tests {
         assert_eq!(place_of(&imported, &Place::Point(80)), "at x 0.000, lower side");
         assert_eq!(place_of(&today, &Place::Point(79)), "at x 0.000, upper side");
         assert_eq!(place_of(&today, &today.junctions[0]), "at the nose");
+    }
+
+    /// The placing notice says what of the curve's chord is off (0, 0) to
+    /// (1, 0) by more than the data's rounding, and nothing within it: the
+    /// data cannot tell.
+    #[test]
+    fn a_chord_is_off_only_above_the_rounding() {
+        use spline_fitter::Vec2;
+        let chord = |le: (f64, f64), te: (f64, f64)| Chord { leading: Vec2::new(le.0, le.1), trailing: Vec2::new(te.0, te.1) };
+        let rounding = 5e-7;
+        assert_eq!(chord_off(&chord((0.0, 0.0), (1.0, 0.0)), rounding), None);
+        assert_eq!(chord_off(&chord((4e-7, -2e-7), (1.0 + 3e-7, 2e-7)), rounding), None);
+        assert_eq!(chord_off(&chord((0.0, 6e-7), (1.0, 6e-7)), rounding).as_deref(), Some("The curve's nose lies 6e-07 from (0, 0)."));
+        assert_eq!(
+            chord_off(&chord((-4.6e-4, 0.0043), (1.0, 0.0)), rounding).as_deref(),
+            Some("The curve's nose lies 0.00432 from (0, 0), and its chord is 0.246 degree off level and 1.00047 long.")
+        );
+        assert_eq!(chord_off(&chord((0.0, 0.0), (250.0, 0.0)), 5e-4).as_deref(), Some("The curve's chord is 250 long."));
+        // Each part within the rounding, but not the trailing edge.
+        assert_eq!(chord_off(&chord((0.0, 0.0), (1.0 + 4e-7, 4e-7)), rounding).as_deref(), Some("The curve's trailing edge lies 5.66e-07 from (1, 0)."));
     }
 }

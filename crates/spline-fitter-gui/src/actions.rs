@@ -449,6 +449,50 @@ impl App {
         self.set_status(status);
     }
 
+    /// Places the airfoil on screen on the chord of the shown curve: its
+    /// nose, the curve's point farthest from the midpoint of its ends, to
+    /// (0, 0) and that midpoint to (1, 0), with the one map that moves the
+    /// airfoil's points and every run and search of it
+    /// ([`ProjectFile::place_on_chord`]). The shown run stays shown, placed.
+    /// Not a settings change: undo does not take it back.
+    pub fn place_on_curve_chord(&mut self) {
+        if self.fitting() {
+            return self.set_status("Cancel the fit (Esc) to place the airfoil on the curve's chord");
+        }
+        let (Some(fit), Some(key)) = (self.fit.as_ref(), self.projects.current) else { return };
+        let Some(chord) = spline_fitter::geometry::Chord::of_curves(&fit.curves()) else { return };
+        let mut unstored = fit.clone();
+        let Some(placed) = self.projects.file.as_mut().and_then(|f| f.place_on_chord(key, &chord)) else { return };
+        self.projects.modified = true;
+        self.projects.touch();
+        let shown = self.projects.shown_run.and_then(|n| self.projects.file.as_ref()?.run(n)).cloned();
+        self.show_airfoil(key);
+        match &shown {
+            Some(run) => self.show_run(run),
+            // A curve no run keeps goes with the points all the same.
+            None => {
+                unstored.place(|p| chord.place(p));
+                self.fit = Some(unstored);
+                self.show_current_fit();
+            }
+        }
+        self.explorer.forget_points();
+        self.refresh_comparison();
+        let name = self.projects.airfoil_name(key).to_string();
+        let runs = match placed.runs {
+            0 => String::new(),
+            1 => " and its run".into(),
+            k => format!(" and its {k} runs"),
+        };
+        let of = shown.map(|r| format!(" of run {}", r.number)).unwrap_or_default();
+        self.set_status(format!(
+            "Placed {name}{runs} on the curve's chord{of}: turned by {} degrees, its chord of {} scaled to 1, {} decimals",
+            spline_fitter::formatting::number(placed.turn, ".3g"),
+            spline_fitter::formatting::number(1.0 / placed.scale, ".6g"),
+            placed.precision
+        ));
+    }
+
     /// No airfoil on screen: the window as at its start.
     pub fn clear_airfoil(&mut self) {
         self.airfoil = None;

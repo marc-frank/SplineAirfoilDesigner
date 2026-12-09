@@ -460,6 +460,16 @@ impl FitResult {
         Ok(())
     }
 
+    /// Its curves placed by `map`, a similarity of the plane (as
+    /// [`crate::geometry::Chord::place`]): a B-spline is mapped by mapping
+    /// its control points, its knots stay. Every measure it holds in chords
+    /// (the errors, the report) holds still where the data go with it.
+    pub fn place(&mut self, map: impl Fn(Vec2) -> Vec2) {
+        for p in self.section_control_points.iter_mut().flatten() {
+            *p = map(*p);
+        }
+    }
+
     pub fn all_knots(&self) -> Vec<Vec<f64>> {
         self.section_knots.clone()
     }

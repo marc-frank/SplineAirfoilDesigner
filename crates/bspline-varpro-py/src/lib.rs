@@ -79,6 +79,9 @@ fn to_sections(sections: Vec<Vec<[f64; 2]>>) -> Vec<Vec<Vec2>> {
 #[pyclass(name = "Fit", module = "bspline_varpro", frozen)]
 struct Fit {
     inner: varpro::FitResult,
+    /// Its errors are in chords of the airfoil (`fit_airfoil`), not in the
+    /// units of its points.
+    per_chord: bool,
 }
 
 impl Fit {
@@ -150,6 +153,44 @@ impl Fit {
     #[getter]
     fn num_control_points(&self) -> Vec<usize> {
         self.inner.num_control_points()
+    }
+
+    /// The chord of the curve, `(leading_edge, trailing_edge)`: the
+    /// trailing edge the midpoint of the chain's two ends, the leading edge
+    /// the chain point farthest from it, found on the curve to rounding
+    /// (not a data point). `None` for a chain with no such point (an arc).
+    #[getter]
+    fn chord<'py>(&self, py: Python<'py>) -> PyResult<Option<(Bound<'py, PyAny>, Bound<'py, PyAny>)>> {
+        match airfoil::Chord::of_curves(&self.curves()) {
+            Some(c) => Ok(Some((array(py, &[c.leading.x, c.leading.y])?, array(py, &[c.trailing.x, c.trailing.y])?))),
+            None => Ok(None),
+        }
+    }
+
+    /// The fit placed on its own `chord`, as the application's Place on the
+    /// curve's chord does: one map, a turn about the leading edge, a move
+    /// and a scale by one over the chord, puts the curve's leading edge on
+    /// (0, 0) and its trailing edge on (1, 0) (to the rounding of floating
+    /// point). The curve is mapped by its control points; its knots and
+    /// parameters stay. Returns `(fit, points)`: the placed fit, its errors
+    /// scaled with it (those of `fit_airfoil`, in chords, as they are), and
+    /// `points` (the data, say) placed by the same map, or `None`.
+    #[pyo3(signature = (points = None))]
+    fn on_chord<'py>(&self, py: Python<'py>, points: Option<Vec<[f64; 2]>>) -> PyResult<(Fit, Option<Bound<'py, PyAny>>)> {
+        let chord = airfoil::Chord::of_curves(&self.curves()).ok_or_else(|| value_error("The curve has no chord: no point of it is farther from the midpoint of its ends than they are."))?;
+        let mut inner = self.inner.clone();
+        for p in inner.control_points.iter_mut().flatten() {
+            *p = chord.place(*p);
+        }
+        // Warm-start values of the fit before, not of this one.
+        inner.theta.clear();
+        if !self.per_chord {
+            let scale = 1.0 / chord.length();
+            inner.rms_error *= scale;
+            inner.max_deviation = inner.max_deviation.map(|d| d * scale);
+        }
+        let placed = points.map(|p| point_array(py, &to_points(p).into_iter().map(|q| chord.place(q)).collect::<Vec<_>>())).transpose()?;
+        Ok((Fit { inner, per_chord: self.per_chord }, placed))
     }
 
     /// Points of the chain at chain parameters `u` in `[0, sections]`.
@@ -436,7 +477,7 @@ fn fit(
         ..FitOptions::default()
     };
     let result = py.detach(|| varpro::fit(&sections, &counts, degree, &options, &mut Silent));
-    Ok(Fit { inner: result.map_err(value_error)? })
+    Ok(Fit { inner: result.map_err(value_error)?, per_chord: false })
 }
 
 /// The fewest control points whose curve keeps every point within
@@ -478,7 +519,7 @@ fn fit_to_tolerance(
         ..defaults
     };
     let result = py.detach(|| varpro::fit_to_tolerance(&sections, tolerance, degree, &options, &mut Silent));
-    Ok(Fit { inner: result.map_err(value_error)? })
+    Ok(Fit { inner: result.map_err(value_error)?, per_chord: false })
 }
 
 impl ContinuityArg {
@@ -618,7 +659,7 @@ fn fit_airfoil(
     };
     let deviations = diagnostics::distance_to_curves(&points, &inner.curves());
     inner.max_deviation = Some(frame.per_chord(deviations.iter().cloned().fold(0.0, f64::max)));
-    Ok(Fit { inner })
+    Ok(Fit { inner, per_chord: true })
 }
 
 #[pymodule]
