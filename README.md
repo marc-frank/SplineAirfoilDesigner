@@ -424,24 +424,24 @@ Python results), and differs on purpose where the behaviour was a defect:
   mistakes). They keep the user's last choice, off at first
   (`load/normalize` and `load/align` in the settings, in the browser its
   local storage), and the preview shows the points where they will load.
-  Align turns the outline about its leading edge until the chord is
-  level, in its units; Normalize divides data in percent by 100, moves the
-  leading edge to (0, 0) and scales the chord to 1; with both the chord
-  runs from (0, 0) to (1, 0). Data in their designer's frame (smallest x
-  at 0 and the trailing-edge midpoint on the x axis, within 5e-3 of that
-  chord) are not turned, and Normalize places that chord from (0, 0) to
-  (1, 0) as Python did (at unit chord already, they are kept as
-  written): a cambered NACA section is not moved or turned by the 0.8
-  degree its farthest point lies off its chord line. Otherwise the
-  leading edge is the point farthest from the trailing-edge midpoint, as
-  everywhere else in the app (`Chord`), where
+  Align turns the outline about its leading edge until the trailing-edge
+  midpoint is level with it, in its units; Normalize divides data in
+  percent by 100, moves the leading edge to (0, 0) and scales the chord
+  to 1; with both the chord runs from (0, 0) to (1, 0). A checked box is
+  applied exactly, always (to the rounding of f64): Python kept data
+  within 5e-3 of a unit chord as written, and so a cambered NACA section,
+  whose point farthest from the trailing edge lies up to 0.014 chords
+  above its designer's (0, 0) and 0.8 degree off its chord line (4424),
+  now moves and turns that little. The leading edge is the point farthest
+  from the trailing-edge midpoint, as everywhere else in the app
+  (`Chord`), where
   Python took the smallest x, measured the chord along x and moved y by
   the trailing edge's: its leading edge stayed off (0, 0) where it was not
   level with the trailing edge, a tilted outline got a chord of 1/cos θ,
   and a file listed from the nose round to the nose was scaled up by the
   short x distance from its ends to its nose (1400 times in one). Of the
-  parity test's 599 fuzzed files 70 normalize otherwise than in Python,
-  each by that rule alone. The decimals scale only with Normalize, so a
+  parity test's 599 fuzzed files 81 normalize otherwise than in Python,
+  each by that rule alone (with no shortcut for those within 5e-3). The decimals scale only with Normalize, so a
   drawing in millimetres keeps its whole numbers. The corner test and the
   default tolerance take the airfoil's decimals and its chord instead of
   reading the decimals from the points and taking the larger of the x and
@@ -456,14 +456,21 @@ Python results), and differs on purpose where the behaviour was a defect:
   the slope of the curvature and its jumps by its square and the
   roughness by its cube; a place ("at x 0.570", the run table's Worst
   point, the search's message, the Corners row, the trace) is x/c, along
-  the chord from the leading edge. Runs store these values, and an
-  airfoil at unit chord already (within 5e-3) is measured as it is, so
-  projects of unit-chord airfoils read exactly as before. Python measured
-  in the units of the points. An outline whose ends are its farthest
+  the chord from the leading edge, which is at x/c 0 and the trailing
+  edge at 1 everywhere. The chord is always the true one, at unit chord
+  too: on a cambered section whose farthest point lies off (0, 0) the
+  values per chord differ from those of x by up to about 0.15 % (a NACA
+  4424's chord is 1.0012 long). Runs store these values, and runs stored
+  before (which measured an airfoil within 5e-3 of a unit chord by x)
+  keep the values they stored; a new run measures by the true chord.
+  Python measured in the units of the points. An outline whose ends are its farthest
   points from their midpoint (an arc, an S) has no chord apart from its
   trailing edge: it is measured as it is, and Normalize and Align leave it
   where it is. The profile's axes say x/c and y/c only for an airfoil at
-  unit chord and level, x and y otherwise.
+  unit chord and level within 5e-3 (by its farthest point, or as its
+  designer drew it, with its foremost x at 0, so that a cambered NACA
+  section the app makes reads x/c), x and y otherwise: a matter of the
+  titles alone.
   - Export CAD's Scale is the chord of the exported airfoil in its units:
     the coordinates are multiplied by Scale over the airfoil's chord, as
     the dialog says, so a remembered 250 makes a 250 mm chord of a file in
@@ -489,8 +496,9 @@ Python results), and differs on purpose where the behaviour was a defect:
   the boxes off, or with other boxes, has other points, and the project
   gets a second airfoil of that name, without the runs of the first, which
   stays. Accepted: the project format does not record the choice and stays
-  3.0.0, and files within 5e-3 of a unit chord open as the airfoils the
-  projects hold.
+  3.0.0, and files at unit chord open as the airfoils the projects hold
+  with the boxes off (with Normalize, a file within 5e-3 of a unit chord
+  is now placed exactly, where Python kept it as written).
 
 - Progress goes through typed observers, not process-global counters and
   callback signature inspection; a stopped fit is a flag, not a message

@@ -328,6 +328,40 @@ mod tests {
         assert!(length >= 1e-4 && (auto - length / 250.0).abs() < 1e-15 * auto, "{auto} {length}");
     }
 
+    /// Batch convert with both boxes places every file as the load window
+    /// does: its point farthest from the trailing-edge midpoint exactly on
+    /// (0, 0) and that midpoint on (1, 0), cambered, tilted, in millimetres
+    /// or in percent.
+    #[test]
+    fn both_boxes_place_each_file_on_its_chord_exactly() {
+        use crate::geometry::Chord;
+        let dir = tempfile::tempdir().unwrap();
+        let (sin, cos) = 0.2f64.sin_cos();
+        let mut names = vec![];
+        for code in ["2412", "4424", "6418"] {
+            let unit = bspline_varpro::airfoil::Naca4::new(code, true).unwrap().points(41);
+            let files: [(&str, Vec<crate::Vec2>); 4] = [
+                ("unit", unit.clone()),
+                ("tilted", unit.iter().map(|q| crate::Vec2::new(0.3 + cos * q.x - sin * q.y, -0.1 + sin * q.x + cos * q.y)).collect()),
+                ("mm", unit.iter().map(|q| q * 250.0 + crate::Vec2::new(40.0, 10.0)).collect()),
+                ("percent", unit.iter().map(|q| q * 100.0).collect()),
+            ];
+            for (what, points) in files {
+                let name = format!("{code}{what}.dat");
+                let rows: String = points.iter().map(|p| format!("{:.6} {:.6}\n", p.x, p.y)).collect();
+                std::fs::write(dir.path().join(&name), format!("{name}\n{rows}")).unwrap();
+                names.push(name);
+            }
+        }
+        let frame = LoadFrame { normalize: true, align: true };
+        for name in names {
+            let item = prepare(&dir.path().join(&name), dir.path(), &SplineConfig::default(), &OptimizationConfig::default(), false, frame).unwrap();
+            let chord = Chord::of(&item.airfoil.coordinates).unwrap();
+            assert!(chord.leading.norm() < 1e-12 && (chord.trailing - crate::Vec2::new(1.0, 0.0)).norm() < 1e-12, "{name}: {chord:?}");
+            assert_eq!(item.airfoil.chord_frame().along(chord.leading), 0.0, "{name}");
+        }
+    }
+
     #[test]
     fn numbers() {
         let cases = [

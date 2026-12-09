@@ -53,50 +53,53 @@ fn leading_edge_by(points: &[Vec2], ties: Ties) -> Result<Place> {
 /// its square, the roughness by its cube), and a place along the outline is
 /// given as x/c, along the chord from the leading edge ([`Self::along`]).
 ///
-/// The chord is the one Normalize of the reader scales by
-/// ([`crate::io::Placement`]): from the leading edge (the point farthest
-/// from the trailing-edge midpoint, [`Chord`]) to the trailing-edge
-/// midpoint, after data in percent are divided by 100. An outline the
-/// reader takes to be at unit chord already (its leading edge and
-/// trailing-edge midpoint within 5e-3 of (0, 0) and (1, 0), or of (0, 0)
-/// and (100, 0) in percent), which Normalize keeps as written, is measured
-/// as it is: its chord is 1 (or 100) and x is its place. So the measures of
-/// an outline are those it has loaded with Normalize, and those of an
-/// airfoil at unit chord are its values as they are.
+/// The chord is the true chord of the points, the one Normalize of the
+/// reader scales by ([`crate::io::Placement`]): from the leading edge (the
+/// point farthest from the trailing-edge midpoint, [`Chord`]) to the
+/// trailing-edge midpoint, wherever the outline lies, at unit chord or not.
+/// So the leading edge is always at x/c 0 and the trailing edge at 1, and
+/// the measures of an outline are those it has loaded with Normalize.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ChordFrame {
     /// The length of one chord, in the units of the points.
     pub length: f64,
-    /// Where places are measured from: `None` where x is the place (an
-    /// outline at unit chord already, divided by `length`).
+    /// Where places are measured from: `None` where x is the place (points
+    /// with no chord, divided by `length`).
     chord: Option<Chord>,
 }
 
+/// How near a unit chord, in its units, an outline lies whose axes say x/c
+/// and y/c ([`ChordFrame::at_unit_chord`]). A matter of the titles only:
+/// every measure is in the true chord ([`ChordFrame::of`]).
+const UNIT_CHORD_TOLERANCE: f64 = 5e-3;
+
 impl ChordFrame {
-    /// The frame of an outline at unit chord: every value as it is.
+    /// The frame of points with no chord: every value as it is.
     pub const UNIT: ChordFrame = ChordFrame { length: 1.0, chord: None };
 
     /// The chord frame of `points`, an outline in Selig order (either way
     /// round). Points with no chord (too few, or all at the trailing-edge
     /// midpoint) are measured as they are.
     pub fn of(points: &[Vec2]) -> ChordFrame {
-        use crate::io::{LoadFrame, Placement};
-        let Some(chord) = Chord::of(points) else { return ChordFrame::UNIT };
-        let placement = Placement::of(points, LoadFrame { normalize: true, align: false });
-        match placement.chord {
-            Some(_) => ChordFrame { length: chord.length(), chord: Some(chord) },
-            // At unit chord already, after the division of percent.
-            None => ChordFrame { length: placement.divisor, chord: None },
+        match Chord::of(points) {
+            Some(chord) => ChordFrame { length: chord.length(), chord: Some(chord) },
+            None => ChordFrame::UNIT,
         }
     }
 
-    /// Whether `points` lie at unit chord and level, so that x is x/c and
-    /// y is y/c: they have a chord, and Normalize keeps them as they are
-    /// (the leading edge and the trailing-edge midpoint within 5e-3 of
-    /// (0, 0) and (1, 0)), as after Normalize and Align.
+    /// Whether `points` lie at unit chord and level, so that their axes
+    /// may say x/c and y/c: they have a chord, their trailing-edge midpoint
+    /// is within 5e-3 of (1, 0), and either their leading edge (the point
+    /// farthest from it) is within 5e-3 of (0, 0) or their foremost x is
+    /// within 5e-3 of 0 (the frame their designer gave them: a cambered
+    /// NACA 4424's farthest point lies 0.014 above its nose). A display
+    /// matter only: the measures are in the true chord whatever this says.
     pub fn at_unit_chord(points: &[Vec2]) -> bool {
-        use crate::io::{LoadFrame, Placement};
-        Chord::of(points).is_some() && Placement::of(points, LoadFrame { normalize: true, align: false }).is_identity()
+        let Some(chord) = Chord::of(points) else { return false };
+        let near = |v: f64| v.abs() <= UNIT_CHORD_TOLERANCE;
+        let foremost = points.iter().map(|p| p.x).fold(f64::INFINITY, f64::min);
+        let trailing = near(chord.trailing.x - 1.0) && near(chord.trailing.y);
+        trailing && ((near(chord.leading.x) && near(chord.leading.y)) || near(foremost))
     }
 
     /// Where `point` is along the chord, in chords from the leading edge
@@ -859,6 +862,34 @@ pub(crate) mod tests {
         // An arc has no chord.
         let arc: Vec<Vec2> = (0..=20).map(|k| f64::from(k) * std::f64::consts::PI / 20.0).map(|t| Vec2::new(t.cos(), t.sin())).collect();
         assert!(!ChordFrame::at_unit_chord(&arc));
+        // A cambered section as its designer drew it: its farthest point
+        // lies more than 5e-3 above (0, 0), but its foremost x is 0 and its
+        // trailing edge at (1, 0), so its axes say x/c; moved by 0.1, not.
+        let cambered = Naca4::new("4424", true).unwrap().points(61);
+        assert!(Chord::of(&cambered).unwrap().leading.y > 5e-3, "{:?}", Chord::of(&cambered));
+        assert!(ChordFrame::at_unit_chord(&cambered));
+        let moved: Vec<Vec2> = cambered.iter().map(|p| p + Vec2::new(0.1, 0.0)).collect();
+        assert!(!ChordFrame::at_unit_chord(&moved));
+    }
+
+    /// Places are along the true chord, at unit chord too: the leading edge
+    /// (the point farthest from the trailing-edge midpoint) is at x/c 0
+    /// exactly and the trailing edge at 1, on a cambered section whose
+    /// farthest point lies off its designer's (0, 0), whatever its units.
+    /// Its lengths are per that chord.
+    #[test]
+    fn places_are_along_the_true_chord() {
+        for code in ["0012", "2412", "4415", "4424", "6418"] {
+            let unit = Naca4::new(code, true).unwrap().points(61);
+            for points in [unit.clone(), unit.iter().map(|p| p * 250.0 + Vec2::new(30.0, -5.0)).collect()] {
+                let chord = Chord::of(&points).unwrap();
+                let frame = ChordFrame::of(&points);
+                assert_eq!(frame.along(chord.leading), 0.0, "{code}");
+                assert!((frame.along(chord.trailing) - 1.0).abs() < 1e-15, "{code}");
+                assert_eq!(frame.length, chord.length(), "{code}");
+                assert_eq!(frame.per_chord(chord.length()), 1.0, "{code}");
+            }
+        }
     }
 
     /// The points junctions are on; none is inserted.

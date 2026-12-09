@@ -1819,6 +1819,24 @@ mod tests {
         assert_eq!((axis.side_at(0.2), axis.side_at(0.8)), (", lower side", ", upper side"));
     }
 
+    /// On a cambered section at unit chord, whose point farthest from the
+    /// trailing edge lies off (0, 0) (0.014 above it on a NACA 4424), the
+    /// nose is at x/c 0 exactly, where the axis puts its "0": the places
+    /// are along the true chord, not x.
+    #[test]
+    fn the_nose_is_at_x_over_c_0_on_a_cambered_section() {
+        let data = spline_fitter::bspline_varpro::airfoil::Naca4::new("4424", true).unwrap().points(61);
+        let Ok(Place::Point(i)) = spline_fitter::geometry::leading_edge(&data) else { panic!("a nose point") };
+        assert!(data[i].norm() > 5e-3, "{:?}", data[i]);
+        let mut plot = MainPlot::default();
+        plot.set_data(&data);
+        let (m, _) = Measured::of(&mut plot, (1, 0, false, false), None, false);
+        assert_eq!(m.x[i], 0.0);
+        assert_eq!(m.axis.leading, Some(m.station[i]));
+        let trailing = ChordFrame::of(&data).along((data[0] + data[data.len() - 1]) / 2.0);
+        assert!((trailing - 1.0).abs() < 1e-15, "{trailing}");
+    }
+
     /// A curve that is not a two-sided outline keeps its ticks and drops
     /// the side names.
     #[test]

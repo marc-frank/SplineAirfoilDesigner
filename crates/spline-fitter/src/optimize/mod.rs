@@ -884,7 +884,7 @@ pub(crate) mod tests {
     fn a_millimetre_airfoil_measures_as_its_unit_chord_file() {
         use crate::analysis::{default_tolerance, Report};
         let unit = naca2412();
-        assert_eq!(unit.chord_frame(), crate::geometry::ChordFrame::UNIT, "a unit chord measures as it is");
+        assert_eq!(unit.chord_frame().length, 1.0, "a unit chord measures as it is");
         let turn = |p: Vec2, angle: f64| Vec2::new(p.x * angle.cos() - p.y * angle.sin(), p.x * angle.sin() + p.y * angle.cos());
         let config = SplineConfig::default();
         let search = OptimizationConfig { tolerance: Some(2e-6), ..Default::default() };

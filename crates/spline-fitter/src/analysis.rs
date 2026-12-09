@@ -1098,7 +1098,10 @@ mod tests {
         assert_eq!(chain_data(&airfoil.sections), points);
         let r = fit_report(&airfoil.sections, &fit, Some(6), None);
         let (_, deviation) = deviations(&points, &fit.curves());
-        let rms = (deviation.iter().map(|d| d * d).sum::<f64>() / n as f64).sqrt();
+        // Per chord: its leading edge is the inserted point, a little ahead
+        // of x 0, so the chord is not 1.
+        let frame = ChordFrame::of(&points);
+        let rms = (deviation.iter().map(|&d| frame.per_chord(d) * frame.per_chord(d)).sum::<f64>() / n as f64).sqrt();
         assert_eq!((r.rms_deviation, r.worst_point), (rms, worst_point(&points, &fit.curves())));
         // Moved off, the last point is the worst, by its own index.
         let mut moved = points.clone();

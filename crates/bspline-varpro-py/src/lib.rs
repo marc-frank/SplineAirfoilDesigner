@@ -283,10 +283,12 @@ impl Fit {
 /// the points in Selig order without the file's mistakes, and the decimal
 /// places of the coordinates. The points are where the file has them, in
 /// its units, unless `align` turns them about the leading edge (the point
-/// farthest from the trailing-edge midpoint) until the chord is level, and
-/// `normalize` moves the leading edge to (0, 0) and scales the chord to 1
-/// (data in percent of the chord divided by 100 first; data at unit chord
-/// already kept as written), the decimals scaled with them.
+/// farthest from the trailing-edge midpoint) until the trailing-edge
+/// midpoint is exactly level with it, and `normalize` moves the leading
+/// edge exactly to (0, 0) and scales the chord to exactly 1 (data in
+/// percent of the chord divided by 100 first), the decimals scaled with
+/// them: with both, the chord runs from (0, 0) to (1, 0) to the rounding
+/// of floating point, whatever the file.
 #[pyfunction]
 #[pyo3(signature = (path, normalize = false, align = false))]
 fn read_airfoil<'py>(py: Python<'py>, path: &str, normalize: bool, align: bool) -> PyResult<(Option<String>, Bound<'py, PyAny>, i32)> {
@@ -508,8 +510,8 @@ impl ContinuityArg {
 /// same on any file. So are the result's `rms_error` and `max_deviation`
 /// and the place the message names (x along the chord); `deviations` and
 /// `measure` measure in the units of the points. Points at unit chord
-/// already (the leading edge and the trailing-edge midpoint within 5e-3 of
-/// (0, 0) and (1, 0)) are measured as they are.
+/// are measured by that chord too: on a cambered section whose farthest
+/// point lies off (0, 0), x is along the chord from that point.
 ///
 /// With `corners` (the default) a junction that sits on a point that is
 /// a clear corner of the data is joined with G0, whatever `continuity`

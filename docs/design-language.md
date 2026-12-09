@@ -151,8 +151,11 @@ gutters of 44 (left, shared with the trace; wider where the y labels in
 view need it, such as 3000.05, and narrower again with them), 8, 20 and
 8; ticks of one level, 1, 2 or 5 times a power of ten at least 48 points
 apart, pointing 4 out of the axis lines with a Micro pencil label each;
-the axis titles "y/c" and "x/c" ("y" and "x" unless the outline lies from
-(0, 0) to (1, 0), at unit chord and level) written level at the top and
+the axis titles "y/c" and "x/c" ("y" and "x" unless the outline lies at
+unit chord and level within 5e-3, by its farthest point from the
+trailing edge or with its foremost x at 0 as its designer drew it: a
+matter of the titles, as every place and length is in its true chord)
+written level at the top and
 the foot of the left gutter, "y/c" under the focus line. Another airfoil
 of about the size of the one before (neither twice the other) where the
 view shows it keeps the view; one elsewhere or of another size (in

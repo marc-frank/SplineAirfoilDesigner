@@ -90,9 +90,9 @@ fn airfoil_reader_matches_python() {
             }
         }
     }
-    // Files in their designer's frame (foremost x at 0, trailing edge on the
-    // x axis) are placed by Python's rule, whatever their farthest point.
-    assert_eq!(placed_otherwise, 41);
+    // Normalize places every file exactly by the farthest-point rule, one
+    // within 5e-3 of a unit chord too (Python kept those as written).
+    assert_eq!(placed_otherwise, 81);
 }
 
 /// The same points to within rounding.

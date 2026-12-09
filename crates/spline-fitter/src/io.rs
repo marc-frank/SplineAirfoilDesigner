@@ -396,27 +396,19 @@ pub fn clean_outline(coords: Vec<Vec2>) -> (Vec<Vec2>, Cleanup) {
     (keep.iter().map(|&i| coords[i]).collect(), report)
 }
 
-/// Foremost x and trailing-edge midpoint this close to 0 and the x axis, in
-/// chords, mean the data are in their designer's frame: at unit chord
-/// already when the trailing edge is this close to (1, 0).
-const UNIT_CHORD_TOLERANCE: f64 = 5e-3;
-
 /// Where an airfoil that is read is put. Both false (the default): where
 /// the file has it, in its units.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct LoadFrame {
-    /// Moved and scaled to a unit chord: the leading edge to (0, 0), the
-    /// chord 1 long. Data most of whose values exceed 2 are taken to be in
-    /// percent of the chord and divided by 100 first. Data in their
-    /// designer's frame (foremost x at 0, trailing-edge midpoint on the x
-    /// axis, to within 5e-3 of that chord) have that chord moved onto
-    /// (0, 0) to (1, 0), and are kept as written when it is within 5e-3 of
-    /// 1 long.
+    /// Moved and scaled to a unit chord: the leading edge (the point
+    /// farthest from the trailing-edge midpoint) exactly to (0, 0), the
+    /// chord exactly 1 long, whatever the data (to the rounding of f64).
+    /// Data most of whose values exceed 2 are taken to be in percent of the
+    /// chord and divided by 100 first.
     pub normalize: bool,
     /// Turned about the leading edge until the trailing-edge midpoint is
-    /// level with it, in the file's units. With Normalize too, the chord
-    /// then runs from (0, 0) to (1, 0). Data in their designer's frame (as
-    /// above) are not turned: their designer's chord is level.
+    /// exactly level with it, in the file's units. With Normalize too, the
+    /// chord then runs exactly from (0, 0) to (1, 0).
     pub align: bool,
 }
 
@@ -438,8 +430,7 @@ pub struct Placement {
     /// turned.
     pub direction: Vec2,
     /// The chord lengths are divided by last, with the leading edge moved
-    /// to (0, 0) (Normalize); `None` where the outline is not moved, as one
-    /// at unit chord already.
+    /// to (0, 0) (Normalize); `None` where the outline is not moved.
     pub chord: Option<f64>,
 }
 
@@ -461,25 +452,6 @@ impl Placement {
         }
         let divided: Vec<Vec2> = points.iter().map(|&p| placement.divided(p)).collect();
         let Some(chord) = Chord::of(&divided) else { return placement };
-        // An outline in its designer's frame (its foremost x at 0 and its
-        // trailing-edge midpoint on the x axis, to within 5e-3 of that
-        // chord) is level by its designer's chord, from its foremost x to
-        // the trailing edge: it is not turned, and Normalize moves that
-        // chord onto (0, 0) to (1, 0) (keeping the values when it is there
-        // already). A cambered NACA section's farthest point lies up to
-        // 0.014 chords off (0, 0), 0.8 degree off its chord line, and that
-        // is no reason to move it.
-        let foremost = divided.iter().map(|p| p.x).fold(f64::INFINITY, f64::min);
-        let te = chord.trailing;
-        let tolerance = UNIT_CHORD_TOLERANCE * te.x;
-        if te.x > 0.0 && foremost.abs() <= tolerance && te.y.abs() <= tolerance {
-            let unit = (te.x - 1.0).abs() <= UNIT_CHORD_TOLERANCE;
-            if frame.normalize && !unit {
-                placement.leading = Vec2::new(foremost, te.y);
-                placement.chord = Some(te.x - foremost);
-            }
-            return placement;
-        }
         placement.leading = chord.leading;
         if frame.align {
             placement.direction = chord.direction();
@@ -1012,7 +984,8 @@ mod tests {
         let a = parse("NACA test\n1.0000 0.0000\n0.5000 0.0500\n0.0000 0.0000\n0.5000 -0.0500\n1.0000 0.0000\n");
         // Written with 4 decimals, but no value fills more than 2.
         assert_eq!((a.name.as_deref(), &a.coords, a.precision), (Some("NACA test"), &unit, 2));
-        // At unit chord already: kept as written, whatever the frame.
+        // At unit chord already, from (0, 0) to (1, 0): the map leaves
+        // the values as written, whatever the frame.
         for frame in [NORMALIZE, ALIGN, BOTH] {
             assert_eq!(a.corrected(frame), (unit.clone(), 2));
         }
@@ -1073,31 +1046,40 @@ mod tests {
         }
     }
 
-    /// A cambered NACA section in its designer's frame is not moved or
-    /// turned by either box: its farthest point lies up to 0.014 chords off
-    /// (0, 0) and its farthest-point chord up to 0.8 degree off level, but
-    /// its designer's chord runs from (0, 0) along x. At unit chord it is
-    /// kept as written; at a chord of 250 Normalize only divides by 250.
+    /// A checked box is applied exactly, whatever the outline: tilted and
+    /// moved, in millimetres, in percent, cambered (a NACA 4424's point
+    /// farthest from the trailing edge lies 0.014 chords above its
+    /// designer's (0, 0), 0.8 degree off its designer's chord line), or at
+    /// unit chord already. With both boxes that farthest point lands on
+    /// (0, 0) and the trailing-edge midpoint on (1, 0); Align alone levels
+    /// them about that point, and Normalize alone puts it on (0, 0) with
+    /// the chord 1 long; to the rounding of f64.
     #[test]
-    fn a_section_in_its_designers_frame_is_kept_level() {
-        for code in ["4415", "4424", "6418"] {
-            let points = bspline_varpro::airfoil::Naca4::new(code, true).unwrap().points(121);
-            assert!(Chord::of(&points).unwrap().leading.norm() > 4e-3, "{code}");
-            for frame in [NORMALIZE, ALIGN, BOTH] {
-                assert!(Placement::of(&points, frame).is_identity(), "{code} {frame:?}");
-            }
-            assert!(crate::geometry::ChordFrame::at_unit_chord(&points), "{code}");
-            let big: Vec<Vec2> = points.iter().map(|q| q * 250.0).collect();
-            assert!(Placement::of(&big, ALIGN).is_identity(), "{code}");
-            // Normalize moves the foremost x to 0 and the trailing edge to
-            // (1, 0), not turned: the section as at unit chord, moved by
-            // its foremost x (at most 0.0015).
-            let foremost = big.iter().map(|q| q.x).fold(f64::INFINITY, f64::min);
-            for frame in [NORMALIZE, BOTH] {
-                let placement = Placement::of(&big, frame);
-                assert_eq!(placement.direction, p(1.0, 0.0), "{code} {frame:?}");
-                let expected = |q: &Vec2| (q * 250.0 - p(foremost, 0.0)) / (250.0 - foremost);
-                assert!(points.iter().zip(&big).all(|(q, b)| (placement.apply(*b) - expected(q)).norm() < 1e-14), "{code} {frame:?}");
+    fn a_checked_box_places_the_chord_exactly() {
+        for code in ["0012", "2412", "4415", "4424", "6418"] {
+            let unit = bspline_varpro::airfoil::Naca4::new(code, true).unwrap().points(61);
+            let map = |f: &dyn Fn(Vec2) -> Vec2| unit.iter().map(|&q| f(q)).collect::<Vec<_>>();
+            let (sin, cos) = 0.3f64.sin_cos();
+            let cases = [
+                ("as drawn", map(&|q| q), 1.0),
+                ("tilted and moved", map(&|q| p(0.4, -0.12) + p(cos * q.x - sin * q.y, sin * q.x + cos * q.y)), 1.0),
+                ("millimetres", map(&|q| q * 250.0 + p(30.0, 5.0)), 250.0),
+                ("tilted millimetres", map(&|q| p(40.0, -12.0) + 250.0 * p(cos * q.x - sin * q.y, sin * q.x + cos * q.y)), 250.0),
+                ("percent", map(&|q| q * 100.0), 100.0),
+            ];
+            for (what, points, size) in cases {
+                let a = parse(&text_of(&points, 6));
+                let read = Chord::of(&a.coords).unwrap();
+                let (both, _) = a.corrected(BOTH);
+                let chord = Chord::of(&both).unwrap();
+                assert!(chord.leading.norm() < 1e-12 && (chord.trailing - p(1.0, 0.0)).norm() < 1e-12, "{code} {what}: {chord:?}");
+                let (aligned, _) = a.corrected(ALIGN);
+                let chord = Chord::of(&aligned).unwrap();
+                assert_eq!(chord.leading, read.leading, "{code} {what}");
+                assert!((chord.trailing.y - chord.leading.y).abs() < 1e-12 * size && chord.trailing.x > chord.leading.x, "{code} {what}: {chord:?}");
+                let (normalized, _) = a.corrected(NORMALIZE);
+                let chord = Chord::of(&normalized).unwrap();
+                assert!(chord.leading.norm() < 1e-12 && (chord.length() - 1.0).abs() < 1e-12, "{code} {what}: {chord:?}");
             }
         }
     }
@@ -1120,8 +1102,9 @@ mod tests {
         let chord = Chord::of(&points).unwrap();
         assert_eq!((chord.leading, both), (p(0.0, 0.0), precision));
         assert!((chord.trailing - p(1.0, 0.0)).norm() < 1e-14, "{chord:?}");
-        // The same outline level, in percent: divided by 100 first, at
-        // unit chord after that, kept as written.
+        // The same outline level, in percent: divided by 100 first; its
+        // farthest point is at (0, 0) and its trailing edge at (1, 0)
+        // then, so the map leaves the values as divided.
         let (b, read) = tilted(100.0, 0.0, p(0.0, 0.0));
         let (points, precision) = b.corrected(NORMALIZE);
         assert_eq!(precision, 5);

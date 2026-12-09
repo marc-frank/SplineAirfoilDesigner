@@ -1699,9 +1699,10 @@ impl MainPlot {
     /// Draws the profile; the data point clicked, to select in the Points
     /// tab.
     pub fn show(&mut self, ui: &mut Ui, p: &Palette, motion_ms: u64, facts: &ProfileFacts) -> Option<usize> {
-        // x is x/c where the data are at unit chord and level, as the
-        // reader keeps them: the leading edge and the trailing-edge
-        // midpoint within 5e-3 of (0, 0) and (1, 0).
+        // x is x/c where the data are at unit chord and level (within
+        // 5e-3, by their farthest point or as their designer placed them,
+        // `ChordFrame::at_unit_chord`): the titles only, as every measure
+        // is in the true chord.
         let unit = self.unit_chord;
         let axes = Axes {
             x_label: if unit { "x/c" } else { "x" },
