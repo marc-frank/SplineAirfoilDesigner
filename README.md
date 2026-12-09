@@ -1183,10 +1183,10 @@ Python results), and differs on purpose where the behaviour was a defect:
   sidebar's width, the log's height, the report column's width and what is
   shown are kept between sessions.
 - The log shows its runs as Rows, Columns or Chart (the runs plot), chosen
-  in its top row (or R, P and C) and kept between sessions. Python's Pivot
-  is named Columns, a column per run (its key stays P, and a choice kept
-  under the old name is still read); the menu that shows and hides the
-  table's columns is Shown columns.
+  in its top row (or R and C, and P to pivot the table between Rows and
+  Columns) and kept between sessions. Python's Pivot is named Columns, a
+  column per run (a choice kept under the old name is still read); the
+  menu that shows and hides the table's columns is Shown columns.
 - The log is laid out as the Logbook design's section 7.4 has it:
   - Its columns stand results first (Run, Airfoil, Max deviation, RMS
     deviation, Tolerance, Control points, ..., Date) where no order was

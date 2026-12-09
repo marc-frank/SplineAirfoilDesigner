@@ -975,15 +975,22 @@ impl App {
         self.refresh_comparison();
     }
 
+    /// The log's view keys and the view each chooses now: R Rows, C Chart,
+    /// and P pivots the table, Rows to Columns and Columns back to Rows
+    /// (from the Chart, Columns).
+    fn view_keys(&self) -> [(Key, usize); 3] {
+        let pivoted = if self.explorer.columns_view { 0 } else { 1 };
+        [(Key::R, 0), (Key::P, pivoted), (Key::C, 2)]
+    }
+
     /// The keys that choose the log's view and reach its filter, while no
-    /// field has the keys: R, P and C for Rows, Columns and Chart; Ctrl+F or
-    /// / for the filter field.
+    /// field has the keys: R and C for Rows and Chart, P to pivot between
+    /// Rows and Columns; Ctrl+F or / for the filter field.
     fn log_view_keys(&mut self, ui: &Ui) {
         if self.typing(ui.ctx()) || self.dialog.is_some() || self.explorer.popup.is_some() {
             return;
         }
-        let views = [(Key::R, 0), (Key::P, 1), (Key::C, 2)];
-        for (key, view) in views {
+        for (key, view) in self.view_keys() {
             if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, key)) {
                 self.set_log_view(view);
             }
@@ -1129,12 +1136,12 @@ impl App {
             ui.add_space(gap - size::CONTROL_GAP);
             let mut view = if self.explorer.chart { 2 } else if self.explorer.columns_view { 1 } else { 0 };
             let items = [
-                (0, "Rows", "A row per run, a column per setting and result (R)"),
-                (1, "Columns", "A column per run and a row per setting and result (P)"),
+                (0, "Rows", "A row per run, a column per setting and result (R; P pivots to Columns)"),
+                (1, "Columns", "A column per run and a row per setting and result (P; P again pivots back to Rows)"),
                 (2, "Chart", "The runs as points: a column up y, another along x (C)"),
             ];
             let chose = if as_dropdown {
-                let tip = "Rows: a row per run (R). Columns: a column per run (P). Chart: the runs as points (C).";
+                let tip = "Rows: a row per run (R). Columns: a column per run (P pivots between the two). Chart: the runs as points (C).";
                 widgets::named_combo(ui, &p, "log_view", "Log view", &mut view, &["Rows", "Columns", "Chart"], 0.0, tip)
             } else {
                 widgets::segmented_by_labels(ui, &p, &mut view, &items)
@@ -1660,7 +1667,7 @@ impl App {
         if self.typing(ctx) || self.dialog.is_some() || self.explorer.popup.is_some() || self.popover_open(ctx) {
             return;
         }
-        for (key, view) in [(Key::R, 0), (Key::P, 1), (Key::C, 2)] {
+        for (key, view) in self.view_keys() {
             if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, key)) {
                 self.set_explorer_visible(true);
                 self.set_log_view(view);

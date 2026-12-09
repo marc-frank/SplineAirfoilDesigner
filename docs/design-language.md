@@ -824,7 +824,7 @@ never from content. The least window is 880 x 420 (`MIN_WINDOW`).
   (Minimal, Moderate, Detailed); Runs: Filter runs (Ctrl+F), Clear all
   filters, Invert filter, Next and Previous run that needs attention
   (F8, Shift+F8; disabled with "No run needs attention"), Rows, Columns
-  and Chart (R, P, C), Only
+  and Chart (R, P, C; P pivots between Rows and Columns), Only
   differences (the Columns view's), Group by airfoil (the Rows view's),
   Shown columns (the column heads' menu has it too); View: Fit report, Sidebar,
   Project explorer, Trace, Report column, Theme... and Scrolling and
@@ -880,7 +880,9 @@ out when the rows, the selection or the track's height change.
   typing): after a click in it, at the start, after the filter's Enter
   or Esc, and after Esc anywhere a field gives them up; a click elsewhere
   leaves them there (a word selected in the report is what Ctrl+C copies)
-  until Esc. R, P and C choose the view; Ctrl+F or / reach the filter
+  until Esc. R and C choose Rows and Chart, and P pivots the table, Rows
+  to Columns and Columns back to Rows (from the Chart, Columns); Ctrl+F
+  or / reach the filter
   (in the browser too: `web/fs.js` keeps Ctrl+F from its Find bar), where
   Enter keeps it and returns (the Enter is the field's alone), Esc
   empties the field and then returns, and Backspace at its start takes
@@ -1011,8 +1013,8 @@ out when the rows, the selection or the track's height change.
   middle; elsewhere it pages.
 - **The Columns view**: a run a column (its widest cell, 12 apart,
   `size::RUN_COLUMN_GAP`), a row a column of the log, the rows' names
-  as heads. It was named Pivot until 2026-12-09; its key stays P, and a
-  choice kept under the old name ("explorer/pivot") is read until the
+  as heads. It was named Pivot until 2026-12-09; its key P pivots the
+  table, to Columns and back to Rows, and a choice kept under the old name ("explorer/pivot") is read until the
   next choice replaces it with "explorer/columns_view". The view's
   name is Columns as a whole; a column of the table is a column, and the
   menu that shows and hides them is Shown columns, so the Runs menu has

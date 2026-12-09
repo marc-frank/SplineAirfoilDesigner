@@ -8397,9 +8397,10 @@ fn the_log_says_what_will_be_there() {
     }
 }
 
-/// The log's keys (Logbook section 7.4, Keys) and its tokens: R, P and C
-/// choose the view; Ctrl+F reaches the filter, whose bare comparison
-/// becomes a token on Enter, which returns to the log; Backspace at the
+/// The log's keys (Logbook section 7.4, Keys) and its tokens: R and C
+/// choose the view, P pivots between Rows and Columns; Ctrl+F reaches the
+/// filter, whose bare comparison becomes a token on Enter, which returns
+/// to the log; Backspace at the
 /// field's start takes the last token back; Ctrl+A selects every row and
 /// Enter loads the one selected run's settings. The columns' menu hides
 /// them (kept) and puts them back in the first order.
@@ -8411,7 +8412,10 @@ fn the_log_has_its_keys_tokens_and_columns() {
     h.run_steps(3);
     let log_has_keys = |h: &Harness<'static, App>| h.ctx.memory(|m| m.has_focus(crate::log::table_focus()));
     assert!(log_has_keys(&h), "the log holds the keys by default");
-    for (k, columns_view, chart) in [(egui::Key::P, true, false), (egui::Key::C, false, true), (egui::Key::R, false, false)] {
+    // P pivots the table, Rows to Columns and back; from the Chart it
+    // gives Columns.
+    let views = [(egui::Key::P, true, false), (egui::Key::P, false, false), (egui::Key::C, false, true), (egui::Key::P, true, false), (egui::Key::R, false, false)];
+    for (k, columns_view, chart) in views {
         key(&mut h, k, egui::Modifiers::NONE);
         h.run_steps(2);
         assert_eq!((h.state().explorer.columns_view, h.state().explorer.chart), (columns_view, chart), "{k:?}");
@@ -10741,6 +10745,9 @@ fn the_log_s_keys_work_while_it_is_hidden() {
     hide(&mut h);
     key(&mut h, egui::Key::P, egui::Modifiers::NONE);
     assert!(h.state().explorer_visible && h.state().explorer.columns_view, "P shows the log in the Columns view");
+    hide(&mut h);
+    key(&mut h, egui::Key::P, egui::Modifiers::NONE);
+    assert!(h.state().explorer_visible && !h.state().explorer.columns_view, "P again shows it pivoted back to Rows");
     hide(&mut h);
     key(&mut h, egui::Key::R, egui::Modifiers::NONE);
     assert!(h.state().explorer_visible && !h.state().explorer.columns_view && !h.state().explorer.chart, "R shows the rows");
