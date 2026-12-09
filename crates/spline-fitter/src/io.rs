@@ -3,10 +3,16 @@
 //! Airfoil files come in Selig order (a name line, then the points from the
 //! upper trailing edge over the leading edge to the lower trailing edge) or
 //! Lednicer order (point counts, then both surfaces from the leading edge),
-//! with many number formats. Coordinates are normalized without turning
-//! them: data already in chords are kept as written, others are moved and
-//! scaled so the leading edge (smallest x) is at 0 and the trailing-edge
-//! midpoint at (1, 0).
+//! with many number formats. The reader removes the mistakes files often
+//! hold ([`clean_outline`]; the user picks which corrections to take) and
+//! points far off the rest ([`filter_coordinate_outliers`]), and keeps the
+//! coordinates as the file has them: in its own units, where it puts them.
+//! A [`LoadFrame`] can ask for more: turned about the leading edge so the
+//! chord is level (Align), and moved and scaled to a unit chord from (0, 0)
+//! to (1, 0) (Normalize). The leading edge is the point farthest from the
+//! trailing-edge midpoint (the midpoint of the first and last point), as
+//! everywhere else ([`Chord`]); a [`Placement`] maps every point of the file
+//! to where it loads.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -14,6 +20,7 @@ use std::path::Path;
 use bspline_varpro::numfmt::{fixed, shortest};
 use bspline_varpro::open_uniform_knots;
 
+use crate::geometry::Chord;
 use crate::{bail, Error, Result, Vec2};
 
 /// The text of a data file: UTF-8 (with or without byte order mark),
@@ -393,29 +400,115 @@ pub fn clean_outline(coords: Vec<Vec2>) -> (Vec<Vec2>, Cleanup) {
 /// in chords, mean the data are normalized already and kept as written.
 const UNIT_CHORD_TOLERANCE: f64 = 5e-3;
 
-/// Normalized coordinates and the factor lengths were scaled by.
-fn normalize(coords: Vec<Vec2>) -> (Vec<Vec2>, f64) {
-    if coords.len() < 3 {
-        return (coords, 1.0);
+/// Where an airfoil that is read is put. Both false (the default): where
+/// the file has it, in its units.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct LoadFrame {
+    /// Moved and scaled to a unit chord: the leading edge to (0, 0), the
+    /// chord 1 long. Data most of whose values exceed 2 are taken to be in
+    /// percent of the chord and divided by 100 first; data whose leading
+    /// edge and trailing-edge midpoint are within 5e-3 of (0, 0) and (1, 0)
+    /// already are kept as written.
+    pub normalize: bool,
+    /// Turned about the leading edge until the trailing-edge midpoint is
+    /// level with it, in the file's units. With Normalize too, the chord
+    /// then runs from (0, 0) to (1, 0).
+    pub align: bool,
+}
+
+/// Where the points of an outline go when it loads in a [`LoadFrame`]: a
+/// map of the plane that divides, turns about the leading edge, and moves
+/// and scales, the same for every point. Computed from the points that are
+/// kept, it maps every point of the file, so that what loads can be shown
+/// beside the points it was read from.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Placement {
+    /// Lengths are divided by this first: 100 for data in percent of the
+    /// chord (Normalize), else 1.
+    pub divisor: f64,
+    /// The leading edge, after that division: the point the outline is
+    /// turned about, and (normalized) moved to (0, 0).
+    pub leading: Vec2,
+    /// The direction of the chord before the turn, which the turn brings
+    /// onto x (Align): a unit vector, (1, 0) where the outline is not
+    /// turned.
+    pub direction: Vec2,
+    /// The chord lengths are divided by last, with the leading edge moved
+    /// to (0, 0) (Normalize); `None` where the outline is not moved, as one
+    /// at unit chord already.
+    pub chord: Option<f64>,
+}
+
+impl Placement {
+    /// Every point where it is.
+    pub const IDENTITY: Placement = Placement { divisor: 1.0, leading: Vec2::new(0.0, 0.0), direction: Vec2::new(1.0, 0.0), chord: None };
+
+    /// Where `points` (an outline in Selig order) go in `frame`. A frame
+    /// without either step, or points too few or too degenerate to have a
+    /// chord, leave every point where it is (Normalize still divides data
+    /// in percent by 100).
+    pub fn of(points: &[Vec2], frame: LoadFrame) -> Placement {
+        let mut placement = Placement::IDENTITY;
+        if points.len() < 3 || !(frame.normalize || frame.align) {
+            return placement;
+        }
+        if frame.normalize && points.iter().filter(|p| p.x.abs() > 2.0 || p.y.abs() > 2.0).count() as f64 > points.len() as f64 / 2.0 {
+            placement.divisor = 100.0;
+        }
+        let divided: Vec<Vec2> = points.iter().map(|&p| placement.divided(p)).collect();
+        let Some(chord) = Chord::of(&divided) else { return placement };
+        placement.leading = chord.leading;
+        if frame.align {
+            placement.direction = chord.direction();
+        }
+        if frame.normalize {
+            let (le, te) = (chord.leading, placement.placed(chord.trailing));
+            let unit = [le.x, le.y, te.x - 1.0, te.y].iter().all(|v| v.abs() <= UNIT_CHORD_TOLERANCE);
+            if !unit {
+                placement.chord = Some(chord.length());
+            }
+        }
+        placement
     }
-    let mut coords = coords;
-    let mut scale = 1.0;
-    let large = coords.iter().filter(|p| p.x.abs() > 2.0 || p.y.abs() > 2.0).count();
-    if large as f64 > coords.len() as f64 / 2.0 {
-        coords.iter_mut().for_each(|p| *p /= 100.0);
-        scale = 0.01;
+
+    /// Where `point` goes.
+    pub fn apply(&self, point: Vec2) -> Vec2 {
+        self.placed(self.divided(point))
     }
-    let te = 0.5 * (coords[0] + coords[coords.len() - 1]);
-    let le_x = coords.iter().map(|p| p.x).fold(f64::INFINITY, f64::min);
-    let chord = te.x - le_x;
-    if chord < 1e-6 {
-        return (coords, scale);
+
+    /// The factor every length is multiplied by.
+    pub fn scale(&self) -> f64 {
+        let divided = 1.0 / self.divisor;
+        self.chord.map_or(divided, |c| divided / c)
     }
-    if le_x.abs() <= UNIT_CHORD_TOLERANCE && (te.x - 1.0).abs() <= UNIT_CHORD_TOLERANCE && te.y.abs() <= UNIT_CHORD_TOLERANCE {
-        return (coords, scale);
+
+    /// Whether every point stays where it is.
+    pub fn is_identity(&self) -> bool {
+        self.divisor == 1.0 && self.direction == Vec2::new(1.0, 0.0) && self.chord.is_none()
     }
-    let moved = coords.iter().map(|p| Vec2::new((p.x - le_x) / chord, (p.y - te.y) / chord)).collect();
-    (moved, scale / chord)
+
+    fn divided(&self, point: Vec2) -> Vec2 {
+        if self.divisor == 1.0 {
+            point
+        } else {
+            point / self.divisor
+        }
+    }
+
+    /// A point after the division, turned and moved and scaled.
+    fn placed(&self, point: Vec2) -> Vec2 {
+        let turned = self.direction != Vec2::new(1.0, 0.0);
+        if !turned && self.chord.is_none() {
+            return point;
+        }
+        let d = point - self.leading;
+        let e = self.direction;
+        let d = if turned { Vec2::new(d.x * e.x + d.y * e.y, e.x * d.y - e.y * d.x) } else { d };
+        match self.chord {
+            Some(c) => d / c,
+            None => self.leading + d,
+        }
+    }
 }
 
 /// Decimal places of data written with `precision` decimals once its
@@ -515,13 +608,15 @@ pub fn name_of_line(line: &str) -> String {
 pub struct ParsedAirfoil {
     /// The name the text holds, or the file name.
     pub name: Option<String>,
-    /// Normalized coordinates in Selig order, without the file's mistakes.
+    /// The coordinates in Selig order without the file's mistakes (every
+    /// correction) and outliers, where the file has them (the default
+    /// [`LoadFrame`]).
     pub coords: Vec<Vec2>,
-    /// Decimal places of the coordinates at unit chord.
+    /// Decimal places of `coords`: those the values kept use.
     pub precision: i32,
     /// Mistakes in the file that were removed, with their lines.
     pub cleanup: Cleanup,
-    /// The points as the file has them (in Selig order, not normalized);
+    /// The points as the file has them (in Selig order, every point read);
     /// the findings' indices point into it.
     pub read_points: Vec<Vec2>,
     /// The x and y texts of each of `read_points`.
@@ -531,36 +626,50 @@ pub struct ParsedAirfoil {
 }
 
 impl ParsedAirfoil {
-    /// Normalized coordinates and precision with only the corrections
+    /// The coordinates and their decimal places with only the corrections
     /// `accept` picks (one entry per finding; all true gives `coords`, all
-    /// false the points as read). The decimals are those of the points kept:
-    /// a mistyped point that is removed is no digit of the data.
-    pub fn with_corrections(&self, accept: &[bool]) -> (Vec<Vec2>, i32) {
+    /// false the points as read), without outliers, placed in `frame`
+    /// ([`Self::placement`]). The decimals are those of the points kept (a
+    /// mistyped point that is removed is no digit of the data), scaled with
+    /// them where they are normalized; turning leaves them as they are.
+    pub fn with_corrections(&self, accept: &[bool], frame: LoadFrame) -> (Vec<Vec2>, i32) {
+        let (points, decimals) = self.kept(accept);
+        let placement = Placement::of(&points, frame);
+        (points.iter().map(|&p| placement.apply(p)).collect(), scaled_precision(decimals, placement.scale()))
+    }
+
+    /// Every correction taken, in `frame`.
+    pub fn corrected(&self, frame: LoadFrame) -> (Vec<Vec2>, i32) {
+        self.with_corrections(&vec![true; self.cleanup.findings.len()], frame)
+    }
+
+    /// The points as read, without outliers, in `frame`.
+    pub fn as_read(&self, frame: LoadFrame) -> (Vec<Vec2>, i32) {
+        self.with_corrections(&[], frame)
+    }
+
+    /// Where the points go with the corrections `accept` picks in `frame`:
+    /// computed from the points [`Self::with_corrections`] keeps, it maps
+    /// every one of `read_points`, those removed too, to where it loads.
+    pub fn placement(&self, accept: &[bool], frame: LoadFrame) -> Placement {
+        Placement::of(&self.kept(accept).0, frame)
+    }
+
+    /// The decimal places the file's values use (of all `read_points`).
+    pub fn read_precision(&self) -> i32 {
+        self.read_precision
+    }
+
+    /// The points the corrections `accept` picks keep, without outliers,
+    /// and the decimals of the values they keep as written.
+    fn kept(&self, accept: &[bool]) -> (Vec<Vec2>, i32) {
         let removed: std::collections::HashSet<usize> =
             self.cleanup.findings.iter().zip(accept).filter(|(_, &a)| a).flat_map(|(f, _)| f.removes.iter().copied()).collect();
         let kept = |i: &usize| !removed.contains(i);
         let points = (0..self.read_points.len()).filter(kept).map(|i| self.read_points[i]).collect();
         let texts: Vec<&str> = (0..self.read_texts.len()).filter(kept).flat_map(|i| self.read_texts[i].iter().map(String::as_str)).collect();
-        normalized(points, file_precision(&texts))
+        (filter_coordinate_outliers(points), file_precision(&texts))
     }
-
-    /// Normalized coordinates and precision of the points as read.
-    pub fn as_read(&self) -> (Vec<Vec2>, i32) {
-        self.with_corrections(&[])
-    }
-
-    /// The decimal places the file's values use (of all `read_points`,
-    /// before they are normalized).
-    pub fn read_precision(&self) -> i32 {
-        self.read_precision
-    }
-}
-
-/// Coordinates without outliers, normalized, and the precision of the file's
-/// `precision` decimals at that scale.
-fn normalized(coords: Vec<Vec2>, precision: i32) -> (Vec<Vec2>, i32) {
-    let (coords, scale) = normalize(filter_coordinate_outliers(coords));
-    (coords, scaled_precision(precision, scale))
 }
 
 /// Reads an airfoil file; `None` when it holds no coordinates.
@@ -618,8 +727,9 @@ pub fn parse_airfoil_text(text: &str, file_name: Option<&str>) -> Option<ParsedA
         f.line = Some(rows[order[f.index]].line);
     }
     let mut parsed = ParsedAirfoil { name, coords: vec![], precision: 0, cleanup, read_points: coords, read_texts, read_precision };
-    // Every correction: the points the cleanup keeps, with their decimals.
-    (parsed.coords, parsed.precision) = parsed.with_corrections(&vec![true; parsed.cleanup.findings.len()]);
+    // Every correction: the points the cleanup keeps, with their decimals,
+    // where the file has them.
+    (parsed.coords, parsed.precision) = parsed.corrected(LoadFrame::default());
     Some(parsed)
 }
 
@@ -866,12 +976,16 @@ mod tests {
         let a = parse(&text);
         assert_eq!(a.cleanup.findings.len(), 1, "{:?}", a.cleanup.findings);
         assert_eq!((a.read_precision(), a.precision), (7, 5));
-        assert_eq!(a.as_read().1, 7);
+        assert_eq!(a.as_read(LoadFrame::default()).1, 7);
     }
 
     fn parse(text: &str) -> ParsedAirfoil {
         parse_airfoil_text(text, Some("f")).unwrap()
     }
+
+    const NORMALIZE: LoadFrame = LoadFrame { normalize: true, align: false };
+    const ALIGN: LoadFrame = LoadFrame { normalize: false, align: true };
+    const BOTH: LoadFrame = LoadFrame { normalize: true, align: true };
 
     #[test]
     fn acceptance_parsing() {
@@ -879,8 +993,16 @@ mod tests {
         let a = parse("NACA test\n1.0000 0.0000\n0.5000 0.0500\n0.0000 0.0000\n0.5000 -0.0500\n1.0000 0.0000\n");
         // Written with 4 decimals, but no value fills more than 2.
         assert_eq!((a.name.as_deref(), &a.coords, a.precision), (Some("NACA test"), &unit, 2));
+        // At unit chord already: kept as written, whatever the frame.
+        for frame in [NORMALIZE, ALIGN, BOTH] {
+            assert_eq!(a.corrected(frame), (unit.clone(), 2));
+        }
+        // In percent of the chord: where the file has it, in whole numbers,
+        // unless normalized.
         let b = parse("NACA test\n100 0\n50 5\n0 0\n50 -5\n100 0\n");
-        assert_eq!((&b.coords, b.precision), (&unit, 2));
+        let percent = vec![p(100.0, 0.0), p(50.0, 5.0), p(0.0, 0.0), p(50.0, -5.0), p(100.0, 0.0)];
+        assert_eq!((&b.coords, b.precision), (&percent, 0));
+        assert_eq!(b.corrected(NORMALIZE), (unit.clone(), 2));
         let c = parse("T\n3 3\n0 0\n0.5 0.06\n1 0\n0 0\n0.5 -0.05\n1 0\n");
         assert_eq!(c.name.as_deref(), Some("T"));
         assert_eq!(c.coords, vec![p(1.0, 0.0), p(0.5, 0.06), p(0.0, 0.0), p(0.5, -0.05), p(1.0, 0.0)]);
@@ -890,9 +1012,108 @@ mod tests {
         let e = parse("#c\n\\#name\n1 0\n0.5 0.06\n0 0\n0.5 -0.06\n1 0\n");
         assert_eq!(e.name.as_deref(), Some("#name"));
         let f = parse("x\n2 0.2\n1 0.1\n0 0\n1 -0.1\n2 -0.2\n");
-        assert_eq!(f.coords, vec![p(1.0, 0.1), p(0.5, 0.05), p(0.0, 0.0), p(0.5, -0.05), p(1.0, -0.1)]);
+        assert_eq!(f.coords, vec![p(2.0, 0.2), p(1.0, 0.1), p(0.0, 0.0), p(1.0, -0.1), p(2.0, -0.2)]);
         assert_eq!(f.precision, 1);
+        assert_eq!(f.corrected(NORMALIZE), (vec![p(1.0, 0.1), p(0.5, 0.05), p(0.0, 0.0), p(0.5, -0.05), p(1.0, -0.1)], 1));
         assert!(parse_airfoil_text("# nothing\n\n", None).is_none());
+    }
+
+    /// The text of an outline written with `decimals` decimals.
+    fn text_of(points: &[Vec2], decimals: usize) -> String {
+        points.iter().fold(String::from("t\n"), |t, q| t + &format!("{:.*} {:.*}\n", decimals, q.x, decimals, q.y))
+    }
+
+    /// A NACA 0012 of `chord` in the file's units, turned by `angle` about
+    /// its leading edge, which is at `at`, written with 3 decimals.
+    fn tilted(chord: f64, angle: f64, at: Vec2) -> (ParsedAirfoil, Vec<Vec2>) {
+        let (sin, cos) = angle.sin_cos();
+        let points: Vec<Vec2> = naca0012_of(30).iter().map(|q| at + chord * p(cos * q.x - sin * q.y, sin * q.x + cos * q.y)).collect();
+        let text = text_of(&points, 3);
+        let parsed = parse(&text);
+        let rounded = parsed.read_points.clone();
+        (parsed, rounded)
+    }
+
+    /// Align turns an outline about its leading edge, the point farthest
+    /// from the trailing-edge midpoint, until the chord is level; its units
+    /// and decimals stay.
+    #[test]
+    fn align_levels_the_chord() {
+        let (a, read) = tilted(250.0, 0.2, p(40.0, -12.0));
+        assert_eq!((&a.coords, a.precision), (&read, 3));
+        let (points, precision) = a.corrected(ALIGN);
+        assert_eq!(precision, 3);
+        let chord = Chord::of(&points).unwrap();
+        let before = Chord::of(&read).unwrap();
+        assert_eq!(chord.leading, before.leading);
+        assert!((chord.trailing.y - chord.leading.y).abs() < 1e-12 * 250.0, "{chord:?}");
+        assert!(chord.trailing.x > chord.leading.x && (chord.length() - before.length()).abs() < 1e-12 * 250.0);
+        // Lengths are kept: a turn.
+        for (q, r) in points.iter().zip(&read) {
+            assert!((((q - chord.leading).norm()) - (r - before.leading).norm()).abs() < 1e-12 * 250.0);
+        }
+    }
+
+    /// Normalize moves the leading edge to (0, 0) and scales the chord to
+    /// 1; on a tilted outline it keeps the tilt, and with Align the chord
+    /// runs from (0, 0) to (1, 0). The decimals scale with the points.
+    #[test]
+    fn normalize_gives_a_unit_chord_turned_or_not() {
+        let (a, read) = tilted(250.0, 0.2, p(40.0, -12.0));
+        let (points, precision) = a.corrected(NORMALIZE);
+        // 3 decimals of a chord of 250: 5.4 at unit chord.
+        assert_eq!(precision, scaled_precision(3, 1.0 / Chord::of(&read).unwrap().length()));
+        assert_eq!(precision, 5);
+        let chord = Chord::of(&points).unwrap();
+        assert_eq!(chord.leading, p(0.0, 0.0));
+        assert!((chord.length() - 1.0).abs() < 1e-14, "{chord:?}");
+        assert!((chord.direction() - p(0.2f64.cos(), 0.2f64.sin())).norm() < 1e-4, "{chord:?}");
+        let (points, both) = a.corrected(BOTH);
+        let chord = Chord::of(&points).unwrap();
+        assert_eq!((chord.leading, both), (p(0.0, 0.0), precision));
+        assert!((chord.trailing - p(1.0, 0.0)).norm() < 1e-14, "{chord:?}");
+        // The same outline level, in percent: divided by 100 first, at
+        // unit chord after that, kept as written.
+        let (b, read) = tilted(100.0, 0.0, p(0.0, 0.0));
+        let (points, precision) = b.corrected(NORMALIZE);
+        assert_eq!(precision, 5);
+        assert!(points.iter().zip(&read).all(|(q, r)| *q == r / 100.0));
+    }
+
+    /// A file listed from the nose has its first and last point beside the
+    /// nose: the trailing-edge midpoint is there, and the farthest point
+    /// from it the trailing edge. Normalize scales it by its length, not
+    /// by the gap at the nose.
+    #[test]
+    fn a_file_that_starts_at_the_nose_keeps_its_size() {
+        let naca: Vec<Vec2> = naca0012_of(30).iter().map(|q| q * 100.0).collect();
+        let le = naca.len() / 2;
+        let nose_first: Vec<Vec2> = naca[le..].iter().chain(&naca[1..le]).copied().collect();
+        let a = parse(&text_of(&nose_first, 4));
+        let (points, _) = a.corrected(NORMALIZE);
+        let size = points.iter().fold(0.0f64, |m, q| m.max(q.norm()));
+        assert!((0.9..1.1).contains(&size), "{size}");
+        assert_eq!(Chord::of(&points).unwrap().leading, p(0.0, 0.0));
+    }
+
+    /// The placement maps every point read, a removed one too, to where it
+    /// loads: the points kept go where they load.
+    #[test]
+    fn the_placement_maps_every_point_read() {
+        let (_, read) = tilted(250.0, 0.2, p(40.0, -12.0));
+        let mut points = read.clone();
+        points.push(p(0.0, 0.0));
+        let a = parse(&text_of(&points, 3));
+        assert_eq!(a.cleanup.findings.len(), 1, "{:?}", a.cleanup.findings);
+        for frame in [LoadFrame::default(), NORMALIZE, ALIGN, BOTH] {
+            for accept in [[true], [false]] {
+                let placement = a.placement(&accept, frame);
+                let (loaded, _) = a.with_corrections(&accept, frame);
+                let kept = if accept[0] { &a.read_points[..read.len()] } else { &a.read_points[..] };
+                assert_eq!(loaded, kept.iter().map(|&q| placement.apply(q)).collect::<Vec<_>>(), "{frame:?} {accept:?}");
+            }
+            assert_eq!(a.placement(&[true], frame).is_identity(), frame == LoadFrame::default());
+        }
     }
 
     /// A NACA 0012 outline in Selig order, the leading edge once.
@@ -975,10 +1196,11 @@ mod tests {
         let found: Vec<(Mistake, Option<usize>)> = a.cleanup.findings.iter().map(|f| (f.mistake, f.line)).collect();
         assert_eq!(found, [(Mistake::Repeated { times: 1 }, Some(6)), (Mistake::AfterTrailingEdge, Some(9))]);
         assert_eq!(a.cleanup.findings[1].description(), "A stray point after the closing trailing edge");
-        assert_eq!(a.as_read().0.len(), 7);
-        assert_eq!(a.with_corrections(&[true, false]).0.len(), 6);
-        assert_eq!(a.with_corrections(&[false, true]).0.len(), 6);
-        assert_eq!(a.with_corrections(&[true, true]), (a.coords.clone(), a.precision));
+        let file = LoadFrame::default();
+        assert_eq!(a.as_read(file).0.len(), 7);
+        assert_eq!(a.with_corrections(&[true, false], file).0.len(), 6);
+        assert_eq!(a.with_corrections(&[false, true], file).0.len(), 6);
+        assert_eq!(a.with_corrections(&[true, true], file), (a.coords.clone(), a.precision));
         assert_eq!(a.cleanup.findings.iter().map(|f| f.removes.clone()).collect::<Vec<_>>(), [vec![3], vec![6]]);
         // Lednicer files tell the lines too (upper surface read backwards).
         let l = parse("t\n3 3\n0 0\n0.5 0.06\n1 0\n0 0\n0.5 -0.05\n0.5 -0.05\n1 0\n");

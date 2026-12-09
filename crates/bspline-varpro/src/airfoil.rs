@@ -9,7 +9,7 @@ use std::f64::consts::PI;
 use nalgebra::DMatrix;
 
 use crate::basis::linspace;
-use crate::chain::largest_extent;
+use crate::corners::farthest_place;
 use crate::curve::{cross, BSpline};
 use crate::diagnostics::{tangent_angle, TANGENT_CONTINUOUS};
 use crate::linalg::pinv;
@@ -130,15 +130,77 @@ pub fn noise_level(points: &[Vec2]) -> f64 {
     1.4826 * median
 }
 
-/// Largest orthogonal error rounding alone can cause (0 for unrounded data).
-pub fn precision_floor(points: &[Vec2]) -> f64 {
-    decimal_places(points).map_or(0.0, |d| 0.5 * 2f64.sqrt() * 10f64.powi(-d))
+/// Largest orthogonal error rounding alone can cause (0 for unrounded data):
+/// of coordinates rounded to `decimals` places, or, without them, to the
+/// places read from the points ([`decimal_places`]). Points that were turned
+/// or scaled after they were rounded show no decimals of their own: give
+/// those of the data as written, scaled with them.
+pub fn precision_floor(points: &[Vec2], decimals: Option<i32>) -> f64 {
+    decimals.or_else(|| decimal_places(points)).map_or(0.0, |d| 0.5 * 2f64.sqrt() * 10f64.powi(-d))
+}
+
+/// The chord of an outline in Selig order: from its leading edge, the place
+/// farthest from the trailing-edge midpoint (the midpoint of the first and
+/// last point), to that midpoint. Where two points tie for the farthest,
+/// the leading edge is between them on the smoothest curve through the
+/// points ([`farthest_place`]), as the outline is cut at its nose. It turns,
+/// moves and scales with the points, so lengths measured in chords and
+/// places along it do not depend on where the outline lies, how large it is
+/// or which way it points.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Chord {
+    pub leading: Vec2,
+    pub trailing: Vec2,
+}
+
+impl Chord {
+    /// The chord of `points`; `None` without points, or where the leading
+    /// edge is the trailing-edge midpoint or not a finite point.
+    pub fn of(points: &[Vec2]) -> Option<Chord> {
+        let (first, last) = (points.first()?, points.last()?);
+        let trailing = (first + last) * 0.5;
+        let leading = farthest_place(points, trailing)?.point(points);
+        let length = (trailing - leading).norm();
+        (length > 0.0 && length.is_finite()).then_some(Chord { leading, trailing })
+    }
+
+    /// Its length: from the leading edge to the trailing-edge midpoint.
+    pub fn length(&self) -> f64 {
+        (self.trailing - self.leading).norm()
+    }
+
+    /// The unit vector from the leading edge toward the trailing edge.
+    pub fn direction(&self) -> Vec2 {
+        (self.trailing - self.leading) / self.length()
+    }
+
+    /// Where `point` is along the chord, in chords from the leading edge: 0
+    /// at the leading edge, 1 at the trailing edge (x/c).
+    pub fn along(&self, point: Vec2) -> f64 {
+        (point - self.leading).dot(&self.direction()) / self.length()
+    }
+
+    /// How far `point` is to the left of the chord looking from the leading
+    /// edge toward the trailing edge, in chords (y/c, up on an outline whose
+    /// trailing edge is to the right).
+    pub fn across(&self, point: Vec2) -> f64 {
+        cross(self.direction(), point - self.leading) / self.length()
+    }
+}
+
+/// The length of the chord of `points` ([`Chord`]); 0 where it has none.
+/// A size of an outline that does not change when it is turned, which the
+/// largest extent along x or y does.
+pub fn chord_length(points: &[Vec2]) -> f64 {
+    Chord::of(points).map_or(0.0, |c| c.length())
 }
 
 /// A tolerance a fit can meet without chasing rounding or noise: the
 /// largest of one unit in the last decimal of rounded data, the expected
 /// maximum of the estimated noise (unless rounding explains it) and 1e-6
-/// times the chord. `decimals` overrides the detected decimal places.
+/// times the chord ([`chord_length`]). `decimals` overrides the detected
+/// decimal places, which points turned or scaled after they were rounded
+/// no longer show.
 pub fn default_tolerance(points: &[Vec2], decimals: Option<i32>) -> f64 {
     default_tolerance_and_source(points, decimals).0
 }
@@ -146,7 +208,7 @@ pub fn default_tolerance(points: &[Vec2], decimals: Option<i32>) -> f64 {
 /// Which of [`default_tolerance`]'s three rules set its value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ToleranceSource {
-    /// 1e-6 times the airfoil's largest extent.
+    /// 1e-6 times the airfoil's chord.
     Size,
     /// One unit in the last decimal of the rounded data.
     Decimals,
@@ -158,7 +220,7 @@ pub enum ToleranceSource {
 /// three. Where the last decimal and the size give the same value, it is
 /// the decimal's, the reason a reader of the file can see.
 pub fn default_tolerance_and_source(points: &[Vec2], decimals: Option<i32>) -> (f64, ToleranceSource) {
-    let mut tol = (1e-6 * largest_extent(points), ToleranceSource::Size);
+    let mut tol = (1e-6 * chord_length(points), ToleranceSource::Size);
     let sigma = noise_level(points);
     if let Some(d) = decimals.or_else(|| decimal_places(points)) {
         let unit = 10f64.powi(-d);
@@ -777,6 +839,35 @@ mod tests {
             assert_eq!(default_tolerance_and_source(points, Some(6)).0, default_tolerance(points, Some(6)));
         }
         assert!(tolerance > 1e-4);
+        // The size is the chord, the same however the outline is turned.
+        let (sin, cos) = 0.7f64.sin_cos();
+        let turned: Vec<Vec2> = scaled.iter().map(|p| Vec2::new(cos * p.x - sin * p.y + 3.0, sin * p.x + cos * p.y - 8.0)).collect();
+        for points in [&scaled, &turned] {
+            let (tolerance, source) = default_tolerance_and_source(points, None);
+            assert_eq!(source, ToleranceSource::Size);
+            assert!((tolerance - 5e-5).abs() < 1e-18, "{tolerance}");
+        }
+    }
+
+    /// The chord runs from the point farthest from the trailing-edge
+    /// midpoint to that midpoint, and places along it are in chords: the
+    /// same on an outline moved, scaled and turned.
+    #[test]
+    fn the_chord_turns_with_the_outline() {
+        let naca = Naca4::new("2412", false).unwrap().points(41);
+        let chord = Chord::of(&naca).unwrap();
+        assert_eq!(chord.leading, Vec2::new(0.0, 0.0));
+        assert!((chord.trailing - Vec2::new(1.0, 0.0)).norm() < 1e-15 && (chord.length() - 1.0).abs() < 1e-15);
+        let (sin, cos) = (-2.3f64).sin_cos();
+        let moved: Vec<Vec2> = naca.iter().map(|p| Vec2::new(cos * p.x - sin * p.y + 40.0, sin * p.x + cos * p.y + 7.0) * 120.0).collect();
+        let other = Chord::of(&moved).unwrap();
+        assert!((other.length() - 120.0).abs() < 1e-11);
+        for (p, q) in naca.iter().zip(&moved) {
+            assert!((chord.along(*p) - other.along(*q)).abs() < 1e-13 && (chord.across(*p) - other.across(*q)).abs() < 1e-13);
+        }
+        assert!((other.along(other.trailing) - 1.0).abs() < 1e-15 && other.along(other.leading) == 0.0);
+        assert!((chord_length(&moved) - 120.0).abs() < 1e-11);
+        assert_eq!((Chord::of(&[]), chord_length(&[Vec2::new(1.0, 2.0)])), (None, 0.0));
     }
 
     fn bezier(points: [(f64, f64); 4]) -> BSpline {

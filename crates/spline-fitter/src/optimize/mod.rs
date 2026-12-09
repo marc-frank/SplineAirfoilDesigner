@@ -812,7 +812,7 @@ pub(crate) mod tests {
         }
         // Cut at the first-listed of the two, as formats 1 and 2 cut: one
         // side has the nose point.
-        let (sections, junctions, seams) = crate::geometry::cut_into_sections_by(&without, config.split(), crate::geometry::Ties::First).unwrap();
+        let (sections, junctions, seams) = crate::geometry::cut_into_sections_by(&without, config.split(), crate::geometry::Ties::First, None).unwrap();
         assert_eq!(junctions, [Place::Point(79)]);
         let lopsided = fit(&AirfoilData { sections, junctions, seams, ..airfoil.clone() }, &options);
         assert!(off_mirror(&lopsided, config.degree).0 > 1e-2);

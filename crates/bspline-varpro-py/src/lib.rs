@@ -272,14 +272,21 @@ impl Fit {
 }
 
 /// Reads a Selig or Lednicer airfoil file: `(name, points, precision)`,
-/// the points in Selig order at unit chord, keeping the file's chord line,
-/// and the decimal places of the coordinates.
+/// the points in Selig order without the file's mistakes, and the decimal
+/// places of the coordinates. The points are where the file has them, in
+/// its units, unless `align` turns them about the leading edge (the point
+/// farthest from the trailing-edge midpoint) until the chord is level, and
+/// `normalize` moves the leading edge to (0, 0) and scales the chord to 1
+/// (data in percent of the chord divided by 100 first; data at unit chord
+/// already kept as written), the decimals scaled with them.
 #[pyfunction]
-fn read_airfoil<'py>(py: Python<'py>, path: &str) -> PyResult<(Option<String>, Bound<'py, PyAny>, i32)> {
+#[pyo3(signature = (path, normalize = false, align = false))]
+fn read_airfoil<'py>(py: Python<'py>, path: &str, normalize: bool, align: bool) -> PyResult<(Option<String>, Bound<'py, PyAny>, i32)> {
     let parsed = app::io::parse_airfoil_file(Path::new(path))
         .map_err(value_error)?
         .ok_or_else(|| value_error(format!("No coordinates in {path}.")))?;
-    Ok((parsed.name, point_array(py, &parsed.coords)?, parsed.precision))
+    let (points, precision) = parsed.corrected(app::io::LoadFrame { normalize, align });
+    Ok((parsed.name, point_array(py, &points)?, precision))
 }
 
 /// Selig-ordered points of a NACA 4-digit section, `n_per_side` per side
@@ -305,27 +312,32 @@ fn naca4<'py>(py: Python<'py>, code: &str, n_per_side: usize, closed_te: bool) -
 #[pyfunction]
 #[pyo3(signature = (points, count = 2))]
 fn split_sections<'py>(py: Python<'py>, points: Vec<[f64; 2]>, count: usize) -> PyResult<Vec<Bound<'py, PyAny>>> {
-    let (sections, junctions, _) = app::geometry::cut_into_sections(&to_points(points), count.into()).map_err(value_error)?;
+    let (sections, junctions, _) = app::geometry::cut_into_sections(&to_points(points), count.into(), None).map_err(value_error)?;
     app::geometry::joined(&sections, &junctions).iter().map(|s| point_array(py, s)).collect()
 }
 
 /// The corners of ordered points, read from the points alone: a list of
 /// `(index, turn, clear)`, the turn in degrees. A corner is a point where
 /// the points turn at least 20 degrees and six times as much as at either
-/// neighbour, beyond what their rounding can make of it; `clear` is false
-/// where the points are too far apart to tell it from a tight bend. Any
+/// neighbour, beyond what their rounding can make of it (to `decimals`
+/// places, or as read from the values: give them for points turned or
+/// scaled after they were rounded); `clear` is false where the points are
+/// too far apart to tell it from a tight bend (more than 1 % of the chord,
+/// from the midpoint of the ends to the point farthest from it). Any
 /// ordered points: no chord line is assumed.
 #[pyfunction]
-fn corners(points: Vec<[f64; 2]>) -> Vec<(usize, f64, bool)> {
-    varpro::corners::corners(&to_points(points)).iter().map(|c| (c.index, c.turn, !c.sparse)).collect()
+#[pyo3(signature = (points, decimals = None))]
+fn corners(points: Vec<[f64; 2]>, decimals: Option<i32>) -> Vec<(usize, f64, bool)> {
+    varpro::corners::corners(&to_points(points), decimals).iter().map(|c| (c.index, c.turn, !c.sparse)).collect()
 }
 
 /// Ordered points cut into sections at their clear corners (one section
-/// without any). The sections share the corner points: fit them with
-/// `continuity="G0"`.
+/// without any; `decimals` as `corners` takes them). The sections share the
+/// corner points: fit them with `continuity="G0"`.
 #[pyfunction]
-fn split_at_corners<'py>(py: Python<'py>, points: Vec<[f64; 2]>) -> PyResult<Vec<Bound<'py, PyAny>>> {
-    let (sections, _) = varpro::corners::split_at_corners(&to_points(points));
+#[pyo3(signature = (points, decimals = None))]
+fn split_at_corners<'py>(py: Python<'py>, points: Vec<[f64; 2]>, decimals: Option<i32>) -> PyResult<Vec<Bound<'py, PyAny>>> {
+    let (sections, _) = varpro::corners::split_at_corners(&to_points(points), decimals);
     sections.iter().map(|s| point_array(py, s)).collect()
 }
 
@@ -515,8 +527,20 @@ fn fit_airfoil(
     }
     .validated()
     .map_err(value_error)?;
-    let data = app::geometry::AirfoilData::new(points.clone(), config.split(), "", "", decimals.unwrap_or(0))
-        .map_err(value_error)?;
+    // The corners with the data's decimals, or those read from the values
+    // (none for unrounded points).
+    let decimals = decimals.or_else(|| airfoil::decimal_places(&points));
+    let (sections, junctions, seams) = app::geometry::cut_into_sections(&points, config.split(), decimals).map_err(value_error)?;
+    let data = app::geometry::AirfoilData {
+        coordinates: points.clone(),
+        sections,
+        junctions,
+        seams,
+        split: config.split(),
+        filename: String::new(),
+        name: String::new(),
+        precision: decimals.unwrap_or(0),
+    };
     let options = app::models::OptimizationConfig {
         tolerance: Some(tolerance),
         smoothing_weight: smoothing,

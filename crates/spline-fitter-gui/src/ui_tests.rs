@@ -2831,7 +2831,7 @@ fn a_junction_on_a_corner_is_joined_with_g0() {
     let names: Vec<&str> = h.state().projects.airfoils().iter().map(|a| a.outline.name.as_str()).collect();
     assert_eq!(names[names.len() - 2..], ["wedge", "flapped"]);
     assert_eq!(h.state().airfoil.as_ref().unwrap().name, "flapped");
-    assert_eq!(spline_fitter::bspline_varpro::corners::clear_corners(&h.state().airfoil.as_ref().unwrap().coordinates).len(), 2);
+    assert_eq!(spline_fitter::bspline_varpro::corners::clear_corners(&h.state().airfoil.as_ref().unwrap().coordinates, None).len(), 2);
     assert!(h.query_by_label(SHARP).is_some());
     shot(&mut h, "n_flap_corner");
     // (The curve has to round the kink: stopped, as the smooth nose.)

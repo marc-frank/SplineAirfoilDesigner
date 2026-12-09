@@ -181,11 +181,11 @@ fit.export("naca2412.step", scale=100.0, units="mm", merge=True)
 
 | Function | Does |
 |---|---|
-| `read_airfoil(path)` | `(name, points, decimals)` of a Selig or Lednicer file |
+| `read_airfoil(path, normalize=False, align=False)` | `(name, points, decimals)` of a Selig or Lednicer file, where the file has the points (`align`: turned about the leading edge until the chord is level; `normalize`: moved and scaled to a unit chord from (0, 0)) |
 | `naca4(code, n_per_side=81)` | Points of a NACA 4-digit section |
 | `split_sections(points, count=2)` | Sections sharing their junction points, as the app cuts an airfoil (where two points tie for a junction, both sections end on a point between them) |
-| `corners(points)` | `(index, turn, clear)` of every corner of any ordered points |
-| `split_at_corners(points)` | Any ordered points cut at their clear corners, for a `"G0"` fit |
+| `corners(points, decimals=None)` | `(index, turn, clear)` of every corner of any ordered points (give the decimals of points turned or scaled after they were rounded) |
+| `split_at_corners(points, decimals=None)` | Any ordered points cut at their clear corners, for a `"G0"` fit |
 | `smoothest_through(points, count)` | At least `count` points on the smoothest curve through a few |
 | `default_tolerance(points, decimals=None)` | The tolerance the data support |
 | `fit_airfoil(points, tolerance=None, ...)` | The app's tolerance search with its defaults (`corners=True`: G0 at a junction on a corner of the data; `bezier=True`: one Bézier curve a section, the search from `degree` to the lowest degree within the tolerance); a search that misses the tolerance returns its closest fit with `success` false and the search's message |

@@ -704,16 +704,18 @@ pub fn foot_points(points: &[Vec2], curves: &[BSpline]) -> FootPoints {
     result
 }
 
-/// A tolerance a fit can meet: from the decimals of the file (0 means
-/// unknown) and the noise of the points.
+/// A tolerance a fit can meet: from the decimals of the coordinates (an
+/// outline's precision: 0 is whole numbers), never read again from points
+/// that may have been turned or scaled since they were rounded, and the
+/// noise of the points.
 pub fn default_tolerance(coordinates: &[Vec2], precision: i32) -> f64 {
-    library_default_tolerance(coordinates, (precision != 0).then_some(precision))
+    library_default_tolerance(coordinates, Some(precision))
 }
 
 /// [`default_tolerance`] and which of its rules set it: the last decimal
-/// of the file, the noise of the points or the airfoil's size.
+/// of the file, the noise of the points or the airfoil's size (its chord).
 pub fn default_tolerance_and_source(coordinates: &[Vec2], precision: i32) -> (f64, ToleranceSource) {
-    bspline_varpro::airfoil::default_tolerance_and_source(coordinates, (precision != 0).then_some(precision))
+    bspline_varpro::airfoil::default_tolerance_and_source(coordinates, Some(precision))
 }
 
 #[cfg(test)]

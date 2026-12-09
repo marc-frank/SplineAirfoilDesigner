@@ -3,6 +3,7 @@
 use bspline_varpro::centripetal_parameters;
 use bspline_varpro::chain::shared_junctions;
 use bspline_varpro::corners::{clear_corners, farthest_place, smoothest_between};
+pub use bspline_varpro::airfoil::{chord_length, Chord};
 pub use bspline_varpro::corners::{corners, Corner, Place};
 
 use crate::models::SplineConfig;
@@ -388,17 +389,22 @@ pub struct Seam {
 /// corner, to be joined with G0: for two sections, the nose when it is
 /// sharp. A corner without a junction on it (a ridge, a flap's hinge, a
 /// sharp nose under one section or an odd count) is not cut at, and is
-/// fitted like the rest of its side.
-pub fn cut_into_sections(coords: &[Vec2], split: Split) -> Result<(Vec<Vec<Vec2>>, Vec<Place>, Vec<Seam>)> {
-    cut_into_sections_by(coords, split, Ties::Between)
+/// fitted like the rest of its side. `decimals` are the places the
+/// coordinates were rounded to, which tell what rounding can make of a bend
+/// ([`corners`]): an outline's [`Outline::precision`]. Without them they are
+/// read from the points, which a turned outline, or one scaled by other
+/// than a power of ten, no longer shows.
+pub fn cut_into_sections(coords: &[Vec2], split: Split, decimals: Option<i32>) -> Result<(Vec<Vec<Vec2>>, Vec<Place>, Vec<Seam>)> {
+    cut_into_sections_by(coords, split, Ties::Between, decimals)
 }
 
 /// [`cut_into_sections`] with ties settled as `ties` says: [`Ties::First`]
 /// is the cut of formats 1 and 2, which the import gives the runs it finds
-/// no cut of their own for.
-pub fn cut_into_sections_by(coords: &[Vec2], split: Split, ties: Ties) -> Result<(Vec<Vec<Vec2>>, Vec<Place>, Vec<Seam>)> {
+/// no cut of their own for (with the decimals read from the points, as
+/// those versions read them).
+pub fn cut_into_sections_by(coords: &[Vec2], split: Split, ties: Ties, decimals: Option<i32>) -> Result<(Vec<Vec<Vec2>>, Vec<Place>, Vec<Seam>)> {
     let (sections, places) = split_by(coords, split.sections, ties)?;
-    let found = if split.corners { clear_corners(coords) } else { vec![] };
+    let found = if split.corners { clear_corners(coords, decimals) } else { vec![] };
     let seams = places
         .iter()
         .enumerate()
@@ -610,10 +616,11 @@ pub fn joined(sections: &[Vec<Vec2>], junctions: &[Place]) -> Vec<Vec<Vec2>> {
 
 impl AirfoilData {
     /// The coordinates cut as `split` says: a section count for its layout
-    /// alone, or a [`Split`] (a configuration's: `SplineConfig::split`).
+    /// alone, or a [`Split`] (a configuration's: `SplineConfig::split`). The
+    /// corners are read with the coordinates' `precision`.
     pub fn new(coordinates: Vec<Vec2>, split: impl Into<Split>, filename: &str, name: &str, precision: i32) -> Result<Self> {
         let split = split.into();
-        let (sections, junctions, seams) = cut_into_sections(&coordinates, split)?;
+        let (sections, junctions, seams) = cut_into_sections(&coordinates, split, Some(precision))?;
         Ok(AirfoilData { coordinates, sections, junctions, seams, split, filename: filename.into(), name: name.into(), precision })
     }
 
@@ -745,7 +752,7 @@ pub(crate) mod tests {
     /// between them would have had fewer than `split.least` points; every
     /// other corner was one section more.
     pub fn cut_at_every_corner(points: Vec<Vec2>, split: Split, filename: &str, name: &str) -> AirfoilData {
-        let found = clear_corners(&points);
+        let found = clear_corners(&points, None);
         let (_, layout) = split_by(&points, split.sections, Ties::First).unwrap();
         let gives_way = |distance: usize| distance <= 2 || distance + 1 < split.least;
         let mut seams: std::collections::BTreeMap<usize, Seam> = found.iter().map(|&c| (c, Seam { corner: true, layout: None })).collect();
@@ -826,7 +833,7 @@ pub(crate) mod tests {
     #[test]
     fn a_junction_on_a_corner_is_a_corner() {
         let cut = |pts: &[Vec2], sections: usize| {
-            let (s, j, seams) = cut_into_sections(pts, Split::at_corners(sections, 0)).unwrap();
+            let (s, j, seams) = cut_into_sections(pts, Split::at_corners(sections, 0), None).unwrap();
             assert_eq!((s.len(), seams.len()), (sections, sections - 1));
             assert!(s.windows(2).all(|w| w[0].last() == w[1].first()));
             // The junctions of the count, each the layout's own.
@@ -838,7 +845,7 @@ pub(crate) mod tests {
         // it. One section has no junction, three have none there.
         let sharp = wedge(0.005, None);
         let le = sharp.iter().position(|p| p.x == 0.0).unwrap();
-        assert_eq!((leading_edge(&sharp).unwrap(), clear_corners(&sharp)), (Place::Point(le), vec![le]));
+        assert_eq!((leading_edge(&sharp).unwrap(), clear_corners(&sharp, None)), (Place::Point(le), vec![le]));
         assert_eq!(cut(&sharp, 2), (vec![le], vec![true]));
         assert_eq!(cut(&sharp, 1), (vec![], vec![]));
         assert_eq!(cut(&sharp, 3).1, [false, false]);
@@ -846,7 +853,7 @@ pub(crate) mod tests {
         // Any corner a junction sits on, not the nose alone: a diamond's
         // four sections meet at its three corners.
         let diamond = diamond();
-        assert_eq!(clear_corners(&diamond), [100, 200, 300]);
+        assert_eq!(clear_corners(&diamond, None), [100, 200, 300]);
         assert_eq!(cut(&diamond, 4), (vec![100, 200, 300], vec![true, true, true]));
         assert_eq!(cut(&diamond, 2), (vec![200], vec![true]));
         assert_eq!(cut(&diamond, 3).1, [false, false]);
@@ -856,22 +863,22 @@ pub(crate) mod tests {
         // nose cut off straight (a corner a point each side of the nose).
         for kink in [0.75, 0.02] {
             let kinked = wedge(0.005, Some(kink));
-            assert_eq!(clear_corners(&kinked).len(), 2, "{kink}");
+            assert_eq!(clear_corners(&kinked, None).len(), 2, "{kink}");
             assert_eq!(cut(&kinked, 2), (vec![le], vec![true]), "{kink}");
         }
         let saratov = saratov();
         let (nose, ridge) = (14, 22);
-        assert_eq!(clear_corners(&saratov), [ridge]);
+        assert_eq!(clear_corners(&saratov, None), [ridge]);
         assert_eq!(cut(&saratov, 2), (vec![nose], vec![false]));
         let four = cut(&saratov, 4);
         assert_eq!((four.0[1], four.0[2].abs_diff(ridge), four.1), (nose, 1, vec![false, false, false]));
         let blunt = cut_nose();
         let le = indices(&[leading_edge(&blunt).unwrap()])[0];
-        assert_eq!((blunt[le].x, clear_corners(&blunt)), (-0.0002, vec![le - 1, le + 1]));
+        assert_eq!((blunt[le].x, clear_corners(&blunt, None)), (-0.0002, vec![le - 1, le + 1]));
         assert_eq!(cut(&blunt, 2), (vec![le], vec![false]));
         // Any count: a junction is a corner exactly when it sits on one.
         for pts in [&sharp, &diamond, &saratov, &blunt, &wedge(0.005, Some(0.02)), &wedge(0.005, Some(0.75))] {
-            let found = clear_corners(pts);
+            let found = clear_corners(pts, None);
             for sections in 1..=8 {
                 let (j, corner) = cut(pts, sections);
                 assert!(j.iter().zip(&corner).all(|(i, c)| *c == found.contains(i)), "{sections}: {j:?} {found:?}");
@@ -881,7 +888,7 @@ pub(crate) mod tests {
         for sections in 1..=5 {
             let plain = split_into_sections(&sharp, sections).unwrap();
             let seams: Vec<Seam> = (0..sections - 1).map(|k| Seam { corner: false, layout: Some(k) }).collect();
-            assert_eq!(cut_into_sections(&sharp, sections.into()).unwrap(), (plain.0, plain.1, seams));
+            assert_eq!(cut_into_sections(&sharp, sections.into(), None).unwrap(), (plain.0, plain.1, seams));
         }
     }
 
@@ -1037,7 +1044,7 @@ pub(crate) mod tests {
             }
         }
         // Formats 1 and 2 cut at the first listed of the two.
-        let (_, first, seams) = cut_into_sections_by(&points, 2.into(), Ties::First).unwrap();
+        let (_, first, seams) = cut_into_sections_by(&points, 2.into(), Ties::First, None).unwrap();
         assert_eq!(first, [Place::Point(79)]);
         // An airfoil cut so (a run imported from them) has its nose there:
         // its junction is the nose, not a point of the upper side, and the
@@ -1049,7 +1056,7 @@ pub(crate) mod tests {
         assert_eq!((imported.side_of(&first[0]), imported.side_of(&Place::Point(80))), (Side::Nose, Side::Lower));
         assert_eq!((a.nose(), a.side_of(&Place::Point(79)), side_of_place(&points, &first[0])), (le, Side::Upper, Side::Upper));
         for count in [4, 6] {
-            let (_, first, seams) = cut_into_sections_by(&points, count.into(), Ties::First).unwrap();
+            let (_, first, seams) = cut_into_sections_by(&points, count.into(), Ties::First, None).unwrap();
             let imported = a.outline().with_cut(&Cut { junctions: first, seams }, Split::from(count)).unwrap();
             assert_eq!(imported.nose(), Place::Point(79), "{count}");
             assert_eq!(a.resplit(count).unwrap().nose(), le, "{count}");
@@ -1196,7 +1203,7 @@ pub(crate) mod tests {
         // A cut of formats 1 and 2, its nose on the first listed of two
         // points that tie: the nose of the run, listed either way.
         let pts = naca0012_without_nose();
-        let (_, first, seams) = cut_into_sections_by(&pts, 2.into(), Ties::First).unwrap();
+        let (_, first, seams) = cut_into_sections_by(&pts, 2.into(), Ties::First, None).unwrap();
         let cut = Cut { junctions: first, seams };
         assert_eq!((side_on_cut(&pts, Some(&cut), 2, &Place::Point(79)), side_on_cut(&pts, None, 2, &Place::Point(79))), (Side::Nose, Side::Upper));
         let back: Vec<Vec2> = pts.iter().rev().copied().collect();

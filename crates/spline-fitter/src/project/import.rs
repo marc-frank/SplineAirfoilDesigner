@@ -158,7 +158,7 @@ impl Cuts<'_> {
         // As formats 1 and 2 cut: of points that tie for a junction, the
         // first listed.
         let made = self.made.entry((config.num_sections, config.split_at_corners)).or_insert_with(|| {
-            cut_into_sections_by(points, config.split(), Ties::First).ok().map(|(_, junctions, seams)| Cut { junctions, seams })
+            cut_into_sections_by(points, config.split(), Ties::First, None).ok().map(|(_, junctions, seams)| Cut { junctions, seams })
         });
         match made {
             Some(cut) if cut.seams.len() == junctions => (Some(cut.clone()), Path::Made),

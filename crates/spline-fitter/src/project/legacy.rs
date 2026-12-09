@@ -165,7 +165,7 @@ impl ProjectFile {
         if as_kept {
             return Some(kept.seams.clone());
         }
-        let (_, _, seams) = cut_into_sections_by(&kept.coordinates, config.split(), Ties::First).ok()?;
+        let (_, _, seams) = cut_into_sections_by(&kept.coordinates, config.split(), Ties::First, None).ok()?;
         (seams.len() == junctions).then_some(seams)
     }
 
@@ -1746,9 +1746,9 @@ mod tests {
         let points: Vec<Vec2> = side.iter().copied().chain([Vec2::zeros()]).chain(side.iter().rev().map(|p| Vec2::new(p.x, -p.y))).collect();
         let config = SplineConfig::default();
         assert!(config.split_at_corners && config.num_sections == 2);
-        let (_, first, seams) = crate::geometry::cut_into_sections_by(&points, config.split(), Ties::First).unwrap();
+        let (_, first, seams) = crate::geometry::cut_into_sections_by(&points, config.split(), Ties::First, None).unwrap();
         assert_eq!((first, seams[0].corner), (vec![Place::Point(200)], true));
-        let (_, between, seams) = crate::geometry::cut_into_sections_by(&points, config.split(), Ties::Between).unwrap();
+        let (_, between, seams) = crate::geometry::cut_into_sections_by(&points, config.split(), Ties::Between, None).unwrap();
         assert_eq!((between, seams[0].corner), (vec![Place::Point(201)], false));
         let (p, id) = ProjectFile::new(AirfoilData::new(points, 1, "flat", "Flat", 6).unwrap());
         assert_eq!(p.config_as_fitted(&id, &config, 1).continuity, ContinuityMode::G0);

@@ -1267,7 +1267,7 @@ mod tests {
         let mut points = spline_fitter::bspline_varpro::airfoil::Naca4::new("0012", true).unwrap().points(81);
         points.remove(80);
         let today = AirfoilData::new(points.clone(), 2, "", "", 6).unwrap();
-        let (_, junctions, seams) = cut_into_sections_by(&points, Split::from(2), Ties::First).unwrap();
+        let (_, junctions, seams) = cut_into_sections_by(&points, Split::from(2), Ties::First, None).unwrap();
         let imported = today.outline().with_cut(&Cut { junctions, seams }, Split::from(2)).unwrap();
         assert_eq!(place_of(&imported, &Place::Point(79)), "at the nose");
         assert_eq!(place_of(&imported, &Place::Point(80)), "at x 0.000, lower side");

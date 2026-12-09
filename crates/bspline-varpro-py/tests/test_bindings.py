@@ -109,6 +109,26 @@ def test_read_airfoil_keeps_the_file_values(naca2412, tmp_path):
     assert [v for p in points for v in p] == pytest.approx([v for p in naca2412 for v in p])
 
 
+def test_read_airfoil_places_the_points_only_when_asked(naca2412, tmp_path):
+    # A chord of 250 mm, turned by 0.2 rad about a leading edge at (40, -12),
+    # written with three decimals.
+    c, s = math.cos(0.2), math.sin(0.2)
+    drawn = [(40 + 250 * (c * x - s * y), -12 + 250 * (s * x + c * y)) for x, y in naca2412]
+    path = tmp_path / "drawn.dat"
+    path.write_text("Drawn\n" + "".join(f"{x:.3f} {y:.3f}\n" for x, y in drawn))
+    _, points, precision = bv.read_airfoil(str(path))
+    assert precision == 3 and points[80] == pytest.approx((40.0, -12.0))
+    assert points[0] == pytest.approx(drawn[0], abs=1e-3)
+    # Turned level about the leading edge, in millimetres.
+    _, points, precision = bv.read_airfoil(str(path), align=True)
+    assert precision == 3 and points[80] == pytest.approx((40.0, -12.0))
+    assert points[0] == pytest.approx((290.0, -12.0), abs=2e-3)
+    # A unit chord from (0, 0) to (1, 0), with the decimals scaled.
+    _, points, precision = bv.read_airfoil(str(path), normalize=True, align=True)
+    assert precision == 5 and tuple(points[80]) == (0.0, 0.0)
+    assert points[0] == pytest.approx((1.0, 0.0), abs=1e-5)
+
+
 def wedge(kink=None, step=0.005):
     """Straight sides meeting at a point, with a kink on the lower side."""
     xs = [1.0 - i * step for i in range(round(1 / step) + 1)]

@@ -4,7 +4,8 @@
 
 use serde_json::Value;
 use spline_fitter::bspline_varpro::export::{merge_curves, to_dxf, to_iges, to_step, Units};
-use spline_fitter::io::{export_airfoil_data, export_spline_data, parse_airfoil_text, SplineFile};
+use spline_fitter::geometry::Chord;
+use spline_fitter::io::{export_airfoil_data, export_spline_data, parse_airfoil_text, LoadFrame, SplineFile};
 use spline_fitter::{BSpline, Vec2};
 
 fn points(v: &Value) -> Vec<Vec2> {
@@ -19,9 +20,14 @@ fn curve(v: &Value) -> BSpline {
     }
 }
 
+/// Python always normalized what it read, and never turned it; Rust keeps
+/// the file's frame unless asked.
+const NORMALIZE: LoadFrame = LoadFrame { normalize: true, align: false };
+
 #[test]
 fn airfoil_reader_matches_python() {
     let cases: Vec<Value> = serde_json::from_str(include_str!("fixtures/airfoil_texts.json")).unwrap();
+    let mut placed_otherwise = 0;
     for (i, case) in cases.iter().enumerate() {
         let text = case["text"].as_str().unwrap();
         let parsed = parse_airfoil_text(text, Some("file"));
@@ -33,9 +39,9 @@ fn airfoil_reader_matches_python() {
                 assert_eq!(p.name.as_deref(), case["name"].as_str(), "case {i}\n{text}");
                 // Rust drops repeated and stray points, which Python keeps:
                 // the points as read are Python's.
-                let (coords, precision) = p.as_read();
+                let (coords, precision) = p.as_read(NORMALIZE);
                 if !p.cleanup.any() {
-                    assert_eq!((&coords, precision), (&p.coords, p.precision), "case {i}\n{text}");
+                    assert_eq!((coords.clone(), precision), p.corrected(NORMALIZE), "case {i}\n{text}");
                 }
                 // Python took the fewest decimals of plain and e-notation
                 // numbers, so an integer row ("999 999") among numbers in
@@ -55,12 +61,32 @@ fn airfoil_reader_matches_python() {
                 assert_eq!(precision as i64, decimals, "case {i} (Python {python})\n{text}");
                 let expected = points(expected);
                 assert_eq!(coords.len(), expected.len(), "case {i}\n{text}");
-                for (a, b) in coords.iter().zip(&expected) {
-                    assert!((a - b).norm() <= 1e-12 * (1.0 + b.norm()), "case {i}: {a:?} != {b:?}\n{text}");
+                if close(&coords, &expected) {
+                    continue;
                 }
+                // Python's leading edge was the smallest x, its chord
+                // measured along x, and the trailing-edge midpoint moved to
+                // y = 0; Rust's leading edge is the point farthest from the
+                // trailing-edge midpoint, moved to (0, 0), and the chord is
+                // its distance from there (README). Where Python left that
+                // point off (0, 0) (the leading edge not level with the
+                // trailing edge, or another point farthest from it), the two
+                // differ by a move and a scale: Python's points placed by
+                // Rust's rule are Rust's.
+                let chord = Chord::of(&expected).unwrap();
+                assert!(chord.leading != Vec2::zeros() || chord.length() != 1.0, "case {i}\n{text}");
+                let placed: Vec<Vec2> = expected.iter().map(|q| (q - chord.leading) / chord.length()).collect();
+                assert!(close(&coords, &placed), "case {i}: {coords:?} != {placed:?}\n{text}");
+                placed_otherwise += 1;
             }
         }
     }
+    assert_eq!(placed_otherwise, 70);
+}
+
+/// The same points to within rounding.
+fn close(a: &[Vec2], b: &[Vec2]) -> bool {
+    a.iter().zip(b).all(|(a, b)| (a - b).norm() <= 1e-12 * (1.0 + b.norm()))
 }
 
 fn exports() -> Value {

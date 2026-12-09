@@ -7,8 +7,7 @@
 //! have very few points; [`smoothest_through`] gives the points a fit of it
 //! needs.
 
-use crate::airfoil::precision_floor;
-use crate::chain::largest_extent;
+use crate::airfoil::{chord_length, precision_floor};
 use crate::Vec2;
 
 /// A corner in the data: the points turn at one point far more than at the
@@ -27,9 +26,10 @@ pub struct Corner {
 pub const CORNER_TURN: f64 = 20.0;
 /// ...and this many times as much as at either neighbour.
 pub const CORNER_RATIO: f64 = 6.0;
-/// Neighbours farther from the point than this (as a fraction of the points'
-/// largest extent, the chord of an airfoil) are too sparse to tell a corner
-/// from a rounded bend, unless the corner is sharp...
+/// Neighbours farther from the point than this (as a fraction of the chord
+/// of the points, [`chord_length`], which does not change when they are
+/// turned) are too sparse to tell a corner from a rounded bend, unless the
+/// corner is sharp...
 pub const SPARSE_CORNER_SPACING: f64 = 0.01;
 /// ...its sides, extended, meet within this many point spacings of it.
 /// Round noses sampled sparsely enough to pass the turn test meet 1.3 or
@@ -47,13 +47,17 @@ pub const SHARP_CORNER_MEET: f64 = 0.5;
 /// higher than two sections joined there with G0. Of 12,407 airfoil files
 /// 1,010 have a clear corner: at the nose in all but one airfoil, which has
 /// a ridge on its lower side.
-pub fn corners(points: &[Vec2]) -> Vec<Corner> {
+///
+/// `decimals` are the places the coordinates were rounded to; without them
+/// they are read from the points ([`precision_floor`]), which points turned
+/// or scaled after they were rounded no longer show.
+pub fn corners(points: &[Vec2], decimals: Option<i32>) -> Vec<Corner> {
     let n = points.len();
     if n < 7 {
         return vec![];
     }
-    let extent = largest_extent(points);
-    let floor = precision_floor(points);
+    let chord = chord_length(points);
+    let floor = precision_floor(points, decimals);
     let turn = |i: usize| {
         let (u, v) = (points[i] - points[i - 1], points[i + 1] - points[i]);
         cross(u, v).atan2(u.dot(&v)).abs().to_degrees()
@@ -72,7 +76,7 @@ pub fn corners(points: &[Vec2]) -> Vec<Corner> {
             (at >= CORNER_TURN && at >= CORNER_RATIO * beside).then(|| {
                 let spacing = (points[i] - points[i - 1]).norm().max((points[i + 1] - points[i]).norm());
                 let sharp = sides_meet(points, i) <= SHARP_CORNER_MEET * spacing;
-                Corner { index: i, turn: turn(i), sparse: spacing > SPARSE_CORNER_SPACING * extent && !sharp }
+                Corner { index: i, turn: turn(i), sparse: spacing > SPARSE_CORNER_SPACING * chord && !sharp }
             })
         })
         .collect()
@@ -95,9 +99,9 @@ fn sides_meet(points: &[Vec2], i: usize) -> f64 {
 }
 
 /// Indices of the corners sections can be joined at: the ones the points
-/// show clearly.
-pub fn clear_corners(points: &[Vec2]) -> Vec<usize> {
-    corners(points).iter().filter(|c| !c.sparse).map(|c| c.index).collect()
+/// show clearly (`decimals` as [`corners`] takes them).
+pub fn clear_corners(points: &[Vec2], decimals: Option<i32>) -> Vec<usize> {
+    corners(points, decimals).iter().filter(|c| !c.sparse).map(|c| c.index).collect()
 }
 
 /// Sections of ordered points joined at the given indices (increasing, not
@@ -116,9 +120,9 @@ pub fn split_at(points: &[Vec2], junctions: &[usize]) -> Vec<Vec<Vec2>> {
 
 /// Ordered points cut into sections at their clear corners, to be joined
 /// there with G0: the sections and the corner indices. One section without
-/// corners.
-pub fn split_at_corners(points: &[Vec2]) -> (Vec<Vec<Vec2>>, Vec<usize>) {
-    let at = clear_corners(points);
+/// corners. `decimals` as [`corners`] takes them.
+pub fn split_at_corners(points: &[Vec2], decimals: Option<i32>) -> (Vec<Vec<Vec2>>, Vec<usize>) {
+    let at = clear_corners(points, decimals);
     (split_at(points, &at), at)
 }
 
@@ -541,7 +545,7 @@ mod tests {
     #[test]
     fn nothing_gives_nothing() {
         assert!(split_at(&[], &[]).is_empty());
-        assert_eq!(split_at_corners(&[]), (vec![], vec![]));
+        assert_eq!(split_at_corners(&[], None), (vec![], vec![]));
         let naca = crate::airfoil::Naca4::new("2412", true).unwrap();
         assert!(naca.points(0).is_empty());
         assert_eq!(naca.points(1).len(), 1);
@@ -567,7 +571,7 @@ mod tests {
     /// sharp nose clearly, but not a thin round one.
     #[test]
     fn corners_are_found_anywhere() {
-        let at = |pts: &[Vec2]| corners(pts).iter().map(|c| (pts[c.index].x, c.sparse)).collect::<Vec<_>>();
+        let at = |pts: &[Vec2]| corners(pts, None).iter().map(|c| (pts[c.index].x, c.sparse)).collect::<Vec<_>>();
         assert_eq!(at(&wedge(0.005, None)), [(0.0, false)]);
         assert_eq!(at(&wedge(0.05, None)), [(0.0, false)]);
         let stations = [0.0, 0.025, 0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0];
@@ -622,13 +626,21 @@ mod tests {
         ]);
         assert_eq!(at(&rounded), []);
         let unrounded: Vec<Vec2> = rounded.iter().map(|p| p * std::f64::consts::PI).collect();
-        assert_eq!(corners(&unrounded).iter().map(|c| c.index).collect::<Vec<_>>(), [9, 12]);
+        assert_eq!(corners(&unrounded, None).iter().map(|c| c.index).collect::<Vec<_>>(), [9, 12]);
+        // Turned after it was rounded, the points show no decimals of their
+        // own; given those of the data as written, the rounding counts as
+        // it does on the level points.
+        let (sin, cos) = 0.3f64.sin_cos();
+        let turned: Vec<Vec2> = rounded.iter().map(|p| Vec2::new(cos * p.x - sin * p.y, sin * p.x + cos * p.y)).collect();
+        assert_eq!(corners(&turned, None).iter().map(|c| c.index).collect::<Vec<_>>(), [9, 12]);
+        assert_eq!(corners(&turned, Some(3)), []);
+        assert_eq!(corners(&rounded, Some(3)), corners(&rounded, None));
         let kinked = wedge(0.005, Some(0.75));
         let found = at(&kinked);
         assert_eq!(found.len(), 2, "{found:?}");
         assert!((found[0].0 - 0.0).abs() < 1e-12 && (found[1].0 - 0.75).abs() < 1e-9, "{found:?}");
         for n in [21, 81, 201] {
-            assert!(corners(&Naca4::new("2412", true).unwrap().points(n)).is_empty(), "{n} points per side");
+            assert!(corners(&Naca4::new("2412", true).unwrap().points(n), None).is_empty(), "{n} points per side");
         }
     }
 
@@ -637,22 +649,22 @@ mod tests {
     #[test]
     fn corners_are_those_of_any_curve() {
         let kinked = wedge(0.005, Some(0.75));
-        let found = clear_corners(&kinked);
+        let found = clear_corners(&kinked, None);
         let n = kinked.len();
         let reversed: Vec<Vec2> = kinked.iter().rev().copied().collect();
-        assert_eq!(clear_corners(&reversed), found.iter().rev().map(|i| n - 1 - i).collect::<Vec<_>>());
+        assert_eq!(clear_corners(&reversed, None), found.iter().rev().map(|i| n - 1 - i).collect::<Vec<_>>());
         let (sin, cos) = 1.1f64.sin_cos();
         let turned: Vec<Vec2> =
             kinked.iter().map(|p| Vec2::new(250.0 * (cos * p.x - sin * p.y), 250.0 * (sin * p.x + cos * p.y) + 40.0)).collect();
-        assert_eq!(clear_corners(&turned), found);
+        assert_eq!(clear_corners(&turned, None), found);
         // Cut there, every section starts where the one before ends.
-        let (sections, at) = split_at_corners(&kinked);
+        let (sections, at) = split_at_corners(&kinked, None);
         assert_eq!((sections.len(), &at), (3, &found));
         assert_eq!(sections.iter().map(Vec::len).sum::<usize>(), n + 2);
         assert!(sections.windows(2).all(|w| w[0].last() == w[1].first()));
         // No corners: one section.
         let smooth = Naca4::new("2412", true).unwrap().points(41);
-        assert_eq!(split_at_corners(&smooth).0, [smooth.clone()]);
+        assert_eq!(split_at_corners(&smooth, None).0, [smooth.clone()]);
     }
 
     /// The points a section of very few points is fitted to: its own, with

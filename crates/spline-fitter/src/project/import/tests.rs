@@ -685,7 +685,7 @@ fn imported_whole(var: &str, retired: bool, paths_of: fn(usize) -> [usize; 3]) {
         // As formats 1 and 2 cut, a tie at the first listed point, which
         // the import keeps (spec 15.9).
         let recut = made.entry((r.airfoil, split.sections, split.corners)).or_insert_with(|| {
-            crate::geometry::cut_into_sections_by(&outline.coordinates, split, crate::geometry::Ties::First).ok().map(|(_, junctions, seams)| Cut { junctions, seams })
+            crate::geometry::cut_into_sections_by(&outline.coordinates, split, crate::geometry::Ties::First, None).ok().map(|(_, junctions, seams)| Cut { junctions, seams })
         });
         if r.cut.is_none() || r.cut != *recut {
             unlike.push(r.number);

@@ -1288,7 +1288,7 @@ impl App {
                         if as_read {
                             r.accept.iter_mut().for_each(|a| *a = false);
                         }
-                        let (coords, precision) = r.parsed.with_corrections(&r.accept);
+                        let (coords, precision) = r.parsed.with_corrections(&r.accept, spline_fitter::io::LoadFrame::default());
                         self.set_airfoil(coords, &r.filename, &r.name, (r.precision)(precision), &r.path, &r.verb());
                         return;
                     }

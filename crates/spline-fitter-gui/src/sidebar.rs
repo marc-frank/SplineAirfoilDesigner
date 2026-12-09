@@ -216,9 +216,9 @@ pub(crate) fn continuity_tip(order: usize, geometric: bool) -> String {
 /// Where the junctions of `sections` sections sit on a corner of the
 /// outline, as the points show them: the note under the Corners checkbox,
 /// and what it says on hover. Empty without any corner. Read from the
-/// points alone, no fit.
-fn corners_found(coords: &[Point], sections: usize) -> (String, String) {
-    let found = corners(coords);
+/// points alone (rounded to `precision` decimals), no fit.
+fn corners_found(coords: &[Point], precision: i32, sections: usize) -> (String, String) {
+    let found = corners(coords, Some(precision));
     let junctions = split_into_sections(coords, sections).map(|s| s.1).unwrap_or_default();
     let le = leading_edge(coords).unwrap_or(Place::Point(0));
     let places = |corners: &[&Corner]| {
@@ -260,9 +260,10 @@ no junction: it is fitted like the rest of its side.", places(&clear)),
 
 /// For each junction of `sections` sections, whether it sits on a clear
 /// corner of `coords`: the junctions a fit with Corners checked joins with
-/// G0 (the cut the fit makes, [`cut_into_sections`]).
-fn corner_junctions(coords: &[Point], sections: usize) -> Vec<bool> {
-    cut_into_sections(coords, Split::at_corners(sections, 0)).map(|(_, _, seams)| seams.iter().map(|s| s.corner).collect()).unwrap_or_default()
+/// G0 (the cut the fit makes, [`cut_into_sections`], of points rounded to
+/// `precision` decimals).
+fn corner_junctions(coords: &[Point], precision: i32, sections: usize) -> Vec<bool> {
+    cut_into_sections(coords, Split::at_corners(sections, 0), Some(precision)).map(|(_, _, seams)| seams.iter().map(|s| s.corner).collect()).unwrap_or_default()
 }
 
 /// Where each junction of `sections` sections sits on `coords`: "the
@@ -876,12 +877,12 @@ impl App {
         let p = form.p.clone();
         let fitting = self.fitting();
         let places = self.airfoil.as_ref().map(|a| junction_places(&a.coordinates, self.settings.sections.value.value.max(1)));
-        let corners = self.airfoil.as_ref().map(|a| corners_found(&a.coordinates, self.settings.sections.value.value.max(1)));
+        let corners = self.airfoil.as_ref().map(|a| corners_found(&a.coordinates, a.precision, self.settings.sections.value.value.max(1)));
         // Which junctions the next fit joins with G0: those on a clear
         // corner of the data while Corners is checked, by the cut the fit
         // makes.
         let on_corner = match &self.airfoil {
-            Some(a) if self.settings.corners => corner_junctions(&a.coordinates, self.settings.sections.value.value.max(1)),
+            Some(a) if self.settings.corners => corner_junctions(&a.coordinates, a.precision, self.settings.sections.value.value.max(1)),
             _ => Vec::new(),
         };
         let s = &mut self.settings;
