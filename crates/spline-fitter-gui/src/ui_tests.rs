@@ -6369,7 +6369,8 @@ fn the_folded_title_row_drops_by_priority() {
 /// strip shows its swatch alone (never a mix, never a second row), so the
 /// strip never scrolls: down to the minimum window every toggle and every
 /// arrow stands in it, named for a screen reader and in its tooltip, and
-/// the Deviation popover opens. Where they fit (1366), every name shows.
+/// the Deviation popover opens; the trace's chevron stands after the last
+/// arrow. Where they fit (1366), every name shows.
 #[test]
 fn every_toggle_of_a_narrow_legend_strip_is_reachable() {
     let names = ["Curve", "Control polygon", "Knots", "Curvature comb", "Curvature points", "Deviation"];
@@ -6393,6 +6394,10 @@ fn every_toggle_of_a_narrow_legend_strip_is_reachable() {
         for pair in toggles.windows(2) {
             assert!(pair[1].left() > pair[0].right() && pair[1].top() == pair[0].top(), "one row at {w}");
         }
+        // The trace's chevron at the right end, after the last arrow.
+        let chevron = rects_of(&h, crate::sheet::HIDE_TRACE).into_iter().find(|r| strip.contains(r.center()));
+        let chevron = chevron.unwrap_or_else(|| panic!("the trace's chevron in the strip at {w}"));
+        assert!(strip.contains_rect(chevron) && chevron.left() > rects[names.len() + 2].right(), "{chevron:?} at {w}");
         let at = rects[names.len() + 2];
         click_at(&mut h, at.center().x, at.center().y);
         h.run_steps(3);
@@ -7731,6 +7736,139 @@ fn view_trace_chooses_the_channels() {
     assert_eq!(h.state().regions.sheet.height(), 300.0);
     assert_eq!(h.state().trace.drawn.channels.iter().map(|c| c.0).collect::<Vec<_>>(), [Channel::Curvature]);
     shot(&mut h, "t_one_channel");
+}
+
+/// The rule above the trace sets each channel's height (Logbook, section
+/// 6): dragged, the channels share the room down to the axis row and the
+/// profile gives it, the log keeps its height, and the height is
+/// remembered; a double-click gives the steps back. It is kept within 48
+/// and what leaves the sheet its minimum, and a channel turned off leaves
+/// the other at the user's height.
+#[test]
+fn the_trace_rule_is_dragged() {
+    use crate::theme::size;
+    use crate::trace::Channel;
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 61, true);
+    h.run_steps(3);
+    let r = h.state().regions;
+    let (trace, log, profile) = (r.trace.unwrap(), r.log.unwrap().height(), r.profile.height());
+    assert_eq!(trace.height(), 2.0 * 64.0 + 30.0);
+    let rule = r.trace_rule.expect("a rule above the trace");
+    assert_eq!((rule.top(), rule.height(), rule.x_range()), (trace.top(), 1.0, trace.x_range()));
+    let channel = |h: &Harness<'static, App>| {
+        let d = &h.state().trace.drawn;
+        let hs: Vec<f32> = d.channels.iter().map(|(_, title, area)| area.bottom() - title.top()).collect();
+        assert!(hs.windows(2).all(|w| w[0] == w[1]), "{hs:?}");
+        hs[0]
+    };
+    // Up by 60: each channel takes half the room down to the axis row.
+    let x = rule.center().x;
+    let to = rule.center().y - 60.0;
+    drag(&mut h, egui::pos2(x, rule.center().y), egui::pos2(x, to));
+    h.run_steps(2);
+    let want = ((r.sheet.bottom() - to - size::TRACE_AXIS) / 2.0).floor();
+    let r = h.state().regions;
+    assert_eq!(channel(&h), want);
+    assert_eq!(r.trace.unwrap().height(), 2.0 * want + 30.0);
+    assert_eq!(r.profile.height(), profile - 2.0 * (want - 64.0), "the profile gives the room");
+    assert_eq!(r.log.unwrap().height(), log, "the log keeps its height");
+    assert_eq!(h.state().store.float("panels/trace_height", 0.0) as f32, want);
+    assert_eq!(r.trace_rule.unwrap().top(), r.trace.unwrap().top());
+    shot(&mut h, "t_rule_dragged");
+    // A double-click: the steps again.
+    let y = r.trace_rule.unwrap().center().y;
+    double_click_at(&mut h, x, y);
+    h.run_steps(3);
+    assert_eq!((channel(&h), h.state().regions.profile.height()), (64.0, profile));
+    assert_eq!(h.state().store.float("panels/trace_height", 0.0), -1.0);
+    // Down past the window's edge: kept as the least, 48.
+    let y = h.state().regions.trace_rule.unwrap().center().y;
+    drag(&mut h, egui::pos2(x, y), egui::pos2(x, 2000.0));
+    h.run_steps(2);
+    assert_eq!(channel(&h), 48.0);
+    assert_eq!(h.state().store.float("panels/trace_height", 0.0) as f32, 48.0);
+    // Up past the top: the sheet keeps its minimum (the title row, the
+    // legend strip and a profile).
+    let y = h.state().regions.trace_rule.unwrap().center().y;
+    drag(&mut h, egui::pos2(x, y), egui::pos2(x, 0.0));
+    h.run_steps(2);
+    let r = h.state().regions;
+    let most = crate::trace::channel_range(r.sheet.height(), 2).1;
+    assert_eq!(channel(&h), most);
+    assert!(r.sheet.height() - r.trace.unwrap().height() >= size::SHEET_MIN_HEIGHT, "{r:?}");
+    assert!(r.profile.height() >= size::SHEET_MIN_HEIGHT - 2.0 * size::BAR_HEIGHT);
+    assert_eq!(r.log.unwrap().height(), log);
+    // Back to 100 by hand; with the deviation off, the curvature alone at 100.
+    h.state_mut().trace_height = Some(100.0);
+    h.state_mut().trace.set(Channel::Deviation, false);
+    h.run_steps(3);
+    assert_eq!(h.state().trace.drawn.channels.iter().map(|c| c.0).collect::<Vec<_>>(), [Channel::Curvature]);
+    assert_eq!(channel(&h), 100.0);
+}
+
+/// The chevron at the right end of the legend strip folds the trace and
+/// unfolds it again ("Hide the trace", "Show the trace"): folded, it is
+/// neither drawn nor a tab and the profile takes its room, the log keeps
+/// its height, View > Trace keeps its channels and F6 skips it; it is
+/// remembered. A channel turned on in View > Trace unfolds it. With no
+/// channel on there is no chevron.
+#[test]
+fn the_trace_folds_and_unfolds() {
+    use crate::trace::Channel;
+    use egui_kittest::kittest::Queryable;
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 61, true);
+    h.run_steps(3);
+    let r = h.state().regions;
+    let (trace, log, profile) = (r.trace.unwrap().height(), r.log.unwrap().height(), r.profile.height());
+    let chevron = h.get_by_label(crate::sheet::HIDE_TRACE).rect();
+    assert!(r.legend.contains_rect(chevron), "{chevron:?} in the strip {:?}", r.legend);
+    let arrow = rects_of(&h, "Deviation settings").into_iter().find(|q| r.legend.contains(q.center())).unwrap();
+    assert!(chevron.left() > arrow.right(), "after the last arrow");
+    h.get_by_label(crate::sheet::HIDE_TRACE).click();
+    h.run_steps(3);
+    let r = h.state().regions;
+    assert!(r.trace.is_none() && !r.trace_tab && r.trace_rule.is_none());
+    assert_eq!(r.legend.bottom(), r.sheet.bottom());
+    assert_eq!(r.profile.height(), profile + trace, "the profile takes the trace's room");
+    assert_eq!(r.log.unwrap().height(), log, "the log keeps its height");
+    assert!(h.state().trace_folded && h.state().store.bool("panels/trace_folded", false));
+    assert!(h.state().trace.drawn.id.is_none(), "F6 and Z skip it");
+    assert!(h.state().trace.deviation && h.state().trace.curvature, "View > Trace keeps its channels");
+    shot(&mut h, "t_folded");
+    h.get_by_label(crate::sheet::SHOW_TRACE).click();
+    h.run_steps(3);
+    let r = h.state().regions;
+    assert_eq!((r.trace.unwrap().height(), r.profile.height(), r.log.unwrap().height()), (trace, profile, log));
+    assert!(!h.state().store.bool("panels/trace_folded", true));
+    // Folded, a channel turned on in View > Trace unfolds it.
+    h.state_mut().trace.set(Channel::Curvature, false);
+    h.get_by_label(crate::sheet::HIDE_TRACE).click();
+    h.run_steps(2);
+    key(&mut h, egui::Key::V, egui::Modifiers::ALT);
+    key(&mut h, egui::Key::A, egui::Modifiers::NONE);
+    h.run_steps(2);
+    key(&mut h, egui::Key::C, egui::Modifiers::NONE);
+    h.run_steps(3);
+    assert!(h.state().trace.curvature && !h.state().trace_folded);
+    assert_eq!(h.state().regions.trace.map(|t| t.height()), Some(trace));
+    // With no channel on there is nothing to fold.
+    h.state_mut().trace.set(Channel::Deviation, false);
+    h.state_mut().trace.set(Channel::Curvature, false);
+    h.run_steps(2);
+    assert!(h.query_by_label(crate::sheet::HIDE_TRACE).is_none() && h.query_by_label(crate::sheet::SHOW_TRACE).is_none());
+    // At 911 x 512, where the trace is a tab, folded it is not.
+    let mut h = harness_of(911.0, 512.0);
+    h.state_mut().new_naca_airfoil("2412", 61, true);
+    h.run_steps(3);
+    assert!(h.state().regions.trace_tab);
+    h.get_by_label(crate::sheet::HIDE_TRACE).click();
+    h.run_steps(3);
+    let r = h.state().regions;
+    assert!(!r.trace_tab && r.trace.is_none());
+    assert!(rects_of(&h, "Trace").into_iter().all(|q| !r.title.contains_rect(q)), "no Trace tab");
+    shot(&mut h, "t_folded_911");
 }
 
 /// The trace at the design's sizes, light and dark: before a fit, while a

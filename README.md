@@ -1359,7 +1359,9 @@ Python results), and differs on purpose where the behaviour was a defect:
   pencil: alert marks a miss only once the run has ended). The
   curvature channel's title chooses the quantity, the comb's. View
   > Trace turns its channels on and off; where the window has no room it
-  is a tab of the sheet's title row.
+  is a tab of the sheet's title row. The rule above it sets its
+  channels' height, and a chevron at the legend strip's right end folds
+  it, giving its room to the profile; both are remembered.
 - Comparing runs (Python had none): the other selected runs of the shown
   run's airfoil, at most the three nearest in the log, are drawn beside it
   as thin phantom curves on the profile and lines in the trace, named in

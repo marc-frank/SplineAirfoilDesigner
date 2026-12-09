@@ -92,6 +92,25 @@ pub fn channels(sheet: f32, wanted: &[Channel], last: Channel) -> Vec<(Channel, 
     vec![]
 }
 
+/// The least and the most height of each of `n` channels in a sheet
+/// `sheet` tall, as the rule above the trace drags it: the last step's
+/// (48), and what leaves the sheet its minimum (`SHEET_MIN_HEIGHT`, the
+/// title row, the legend strip and a profile) beside the axis row.
+pub fn channel_range(sheet: f32, n: usize) -> (f32, f32) {
+    let least = size::TRACE_CHANNELS[size::TRACE_CHANNELS.len() - 1].1;
+    let most = ((sheet - size::SHEET_MIN_HEIGHT - size::TRACE_AXIS) / n.max(1) as f32).floor();
+    (least, most.max(least))
+}
+
+/// The channels `channels` chose (which of them show) at the height the
+/// user dragged, `chosen`, within what a sheet `sheet` tall allows; at
+/// the steps' height where none was dragged.
+pub fn dragged(sheet: f32, channels: Vec<(Channel, f32)>, chosen: Option<f32>) -> Vec<(Channel, f32)> {
+    let Some(h) = chosen else { return channels };
+    let (least, most) = channel_range(sheet, channels.len());
+    channels.into_iter().map(|(c, _)| (c, h.clamp(least, most))).collect()
+}
+
 /// The trace's height with these channels: theirs and the axis row's.
 pub fn height(channels: &[(Channel, f32)]) -> f32 {
     if channels.is_empty() {
@@ -1732,6 +1751,16 @@ mod tests {
         assert_eq!(channels(300.0, &[Channel::Deviation], Channel::Curvature), vec![(Channel::Deviation, 48.0)]);
         assert!(channels(253.0, &both, Channel::Deviation).is_empty());
         assert!(channels(900.0, &[], Channel::Deviation).is_empty());
+        // A dragged height, within what the sheet allows: at least 48, at
+        // most what leaves the sheet its 140 beside the axis row.
+        assert_eq!(channel_range(471.0, 2), (48.0, 150.0));
+        assert_eq!(channel_range(300.0, 1), (48.0, 130.0));
+        assert_eq!(channel_range(200.0, 2), (48.0, 48.0));
+        assert_eq!(dragged(471.0, channels(471.0, &both, Channel::Deviation), None), channels(471.0, &both, Channel::Deviation));
+        assert_eq!(dragged(471.0, channels(471.0, &both, Channel::Deviation), Some(94.0)), vec![(Channel::Deviation, 94.0), (Channel::Curvature, 94.0)]);
+        assert_eq!(dragged(471.0, channels(471.0, &both, Channel::Deviation), Some(400.0)), vec![(Channel::Deviation, 150.0), (Channel::Curvature, 150.0)]);
+        assert_eq!(dragged(300.0, channels(300.0, &both, Channel::Curvature), Some(10.0)), vec![(Channel::Curvature, 48.0)]);
+        assert!(dragged(253.0, channels(253.0, &both, Channel::Deviation), Some(94.0)).is_empty());
     }
 
     /// An outline from the upper trailing edge round the nose to the lower

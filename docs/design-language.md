@@ -253,10 +253,26 @@ narrower than its gutters (a narrow page in the browser) is not drawn.
   plot area) is 64 in a sheet of at least 450, 52 from 370, 48 from 330;
   below, the one last chosen in View > Trace at 48 while the sheet is at
   least 280; the axis row is 30 (`TRACE_CHANNELS`, `TRACE_ONE_CHANNEL`).
+  The steps decide how many channels show; the rule above the trace
+  (`widgets::drag_rule`, the 1-point rule that was its top line) sets
+  their height: dragged, the channels share the room down to the axis row
+  equally, the profile giving or taking it and the log keeping its
+  height, from 48 to what leaves the sheet its 140
+  (`trace::channel_range`); remembered (`panels/trace_height`), a
+  double-click gives the steps back. A channel turned off leaves the
+  other at that height.
   Where it does not fit it is a Trace tab of the title row, after
-  Profile (Profile | Trace | Report | Points), and takes the sheet there.
+  Profile (Profile | Trace | Report | Points), and takes the sheet there
+  (with no rule).
+  The flat chevron at the legend strip's right end folds it, down, "Hide
+  the trace", and unfolds it, up, "Show the trace" (`sheet::HIDE_TRACE`,
+  `SHOW_TRACE`): folded, it is neither drawn nor a tab, its room is the
+  profile's, the log keeps its height, F6 and Z skip it, and View > Trace
+  keeps its channels; remembered (`panels/trace_folded`). A channel turned
+  on in View > Trace unfolds it.
   View > Trace turns Deviation and Curvature on and off; with neither the
-  log takes the rows the trace would have had (23 at 1500 x 950).
+  log takes the rows the trace would have had (23 at 1500 x 950) and the
+  strip has no chevron.
 - **Deviation**: zero line in rule; a stem a data point, up outside the
   curve and down inside ("outside" and "inside" in the gutter), pencil 1
   with a 2.5 dot, beyond a largest-deviation tolerance alert 2 with a 4
@@ -595,10 +611,13 @@ In the body:
   comb, Curvature points and Deviation have an arrow a point away that
   opens their popover (Curve: Density; comb: Quantity, Law, Scale, Fixed
   scale, Density; Curvature points: the data's own curvature in the
-  trace; Deviation: Scale, Fixed scale; every control as wide). Under the
-  legend strip, the trace (below). Where the names
-  do not all fit, every toggle shows its swatch alone with its name in its
-  tooltip: never a mix, never a second row, so the strip never scrolls.
+  trace; Deviation: Scale, Fixed scale; every control as wide). At its
+  right end, while View > Trace has a channel on, the chevron that folds
+  and unfolds the trace, 8 apart from the toggles as the log's own
+  chevron is (its room kept before the names are measured). Under the legend strip, the trace (below). Where
+  the names do not all fit, every toggle shows its swatch alone with its
+  name in its tooltip: never a mix, never a second row, so the strip
+  never scrolls (the names fit from 1366 x 768).
   With nothing loaded the whole sheet is the invitation instead: "Start
   with an airfoil" (Display), the three ways to start with their keys,
   the drop line and up to five recent files with their folders, which the
@@ -1139,7 +1158,7 @@ that takes the `Palette`; none sets colours of its own.
 | Tool of a block | `widgets::copy_button`: a flat glyph at the block's top right, never a worded button under it; a check shows for 1.5 s after a copy |
 | Tabs of a block | `widgets::caption_tabs`: Base text, pencil or ink, a 2-point ink underline under the current tab |
 | Report facts | `report.rs`: a group head (chevron, Base Bold name, its values in pencil while closed), then label (Base pencil, 112 wide) and value (Base ink, selectable) rows; a value that needs attention in alert with a 3-point bar, and a Micro pencil note under it. A block head (a junction's: "Junction at the nose, fitted G3") is a Base ink line across the width over its facts; a cautioned junction's begins with the hollow-triangle lamp in alert, and says what was found on hover. Closed, a group with a caution inside begins its values with that lamp and says it on hover: "1 junction, fitted G2, jumps", "3 junctions, fitted G3; 1 jumps" |
-| Draggable rule | `widgets::drag_rule`: a 1-point rule with a 6-point grab and the resize cursor; the edge grey under the pointer |
+| Draggable rule | `widgets::drag_rule`: a 1-point rule with a 6-point grab and the resize cursor; the edge grey under the pointer. Left of the report column, between the sheet and the log and above the trace, each drawn after what it borders so its grab wins |
 | Progress | `widgets::progress_bar`: a raised track filled in ink |
 | Plot | `plots::show_plot` with its `Axes`; items painted through the `Canvas` in palette colours and the line grammar, in drawing order |
 | Table | no grid lines; rows 22 (the log's) banded in threes; the row under the pointer in `hover`, selected rows or cells in `selected`; numbers right-aligned; captions in sentence case |

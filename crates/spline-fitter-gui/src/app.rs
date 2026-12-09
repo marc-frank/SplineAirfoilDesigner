@@ -130,6 +130,12 @@ pub struct App {
     /// The sheet is folded to its title row (the rule dragged up past its
     /// minimum).
     pub sheet_folded: bool,
+    /// Each trace channel's height as the user dragged the rule above the
+    /// trace (none: the steps the sheet's height picks).
+    pub trace_height: Option<f32>,
+    /// The trace is folded by the legend strip's chevron: not drawn and
+    /// not a tab, its room the profile's; View > Trace keeps its channels.
+    pub trace_folded: bool,
     /// A submenu button its access key chose: it opens on the next frame.
     open_submenu: Option<egui::Id>,
     /// Ctrl+Enter was pressed: fit once the sidebar has taken its fields.
@@ -219,6 +225,7 @@ impl App {
         let report_tab = store.int("report/tab", 0).clamp(0, 1) as usize;
         let point_kind = store.int("report/points", 0).clamp(0, 1) as usize;
         let sheet_folded = store.bool("panels/sheet_folded", false);
+        let (trace_height, trace_folded) = (stored_size("panels/trace_height"), store.bool("panels/trace_folded", false));
         let batch_frame = spline_fitter::io::LoadFrame { normalize: store.bool("batch/normalize", false), align: store.bool("batch/align", false) };
         let mut settings = Settings::default();
         if let Some(kept) = store.value("sidebar") {
@@ -273,6 +280,8 @@ impl App {
             report_width,
             log_height,
             sheet_folded,
+            trace_height,
+            trace_folded,
             open_submenu: None,
             fit_requested: false,
             save_requested: None,
@@ -640,6 +649,13 @@ impl App {
     pub fn set_explorer_visible(&mut self, visible: bool) {
         self.explorer_visible = visible;
         self.store.set_bool("panels/explorer", visible);
+    }
+
+    /// Folds or unfolds the trace (the legend strip's chevron); kept
+    /// between sessions.
+    pub fn set_trace_folded(&mut self, folded: bool) {
+        self.trace_folded = folded;
+        self.store.set_bool("panels/trace_folded", folded);
     }
 
     /// Shows or hides the sidebar; kept between sessions.
@@ -1335,6 +1351,10 @@ impl App {
             let on = self.trace.is_on(channel);
             if m.item(ui, &p, entries[k], true, Some(on)) {
                 self.trace.set(channel, !on);
+                // A channel turned on is to be seen: a folded trace unfolds.
+                if !on {
+                    self.set_trace_folded(false);
+                }
             }
         }
     }

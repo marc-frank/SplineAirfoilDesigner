@@ -21,6 +21,11 @@ pub const INVITATION: &str = "Start with an airfoil";
 /// The recent files the empty window offers.
 const RECENT_SHOWN: usize = 5;
 
+/// The legend strip's chevron, which folds the trace under it and shows
+/// it again.
+pub const HIDE_TRACE: &str = "Hide the trace";
+pub const SHOW_TRACE: &str = "Show the trace";
+
 /// Where the regions of the body were drawn on the last frame (the tests
 /// read them).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -36,6 +41,9 @@ pub struct Regions {
     /// The trace is wanted and does not fit under the profile: a tab of
     /// the title row.
     pub trace_tab: bool,
+    /// The rule above the trace, dragged to set each channel's height;
+    /// none where the trace is not under the profile.
+    pub trace_rule: Option<Rect>,
     /// The report column, the 1-point rule at its left included; none
     /// while it is folded into the title row or hidden.
     pub report: Option<Rect>,
@@ -63,6 +71,7 @@ impl Default for Regions {
             legend: none,
             trace: None,
             trace_tab: false,
+            trace_rule: None,
             report: None,
             column_fits: false,
             log: None,
@@ -226,12 +235,18 @@ impl App {
         log + (trace / size::ROW_HEIGHT).floor() * size::ROW_HEIGHT
     }
 
-    /// The trace's channels in a sheet `sheet` tall, and whether it is
-    /// wanted but does not fit (a tab of the title row then).
+    /// The trace's channels in a sheet `sheet` tall, at the height the
+    /// user dragged, and whether it is wanted but does not fit (a tab of
+    /// the title row then). Folded, it has neither: View > Trace's choice
+    /// is kept, and its room is the profile's.
     fn trace_channels(&self, sheet: f32) -> (Vec<(Channel, f32)>, bool) {
-        let wanted = self.trace.wanted();
+        let wanted = if self.trace_folded { vec![] } else { self.trace.wanted() };
         let shown = self.airfoil.is_some() || self.main_plot.has_data();
-        let channels = if shown { crate::trace::channels(sheet, &wanted, self.trace.last) } else { vec![] };
+        let channels = if shown {
+            crate::trace::dragged(sheet, crate::trace::channels(sheet, &wanted, self.trace.last), self.trace_height)
+        } else {
+            vec![]
+        };
         let tab = shown && !wanted.is_empty() && channels.is_empty();
         (channels, tab)
     }
@@ -324,6 +339,7 @@ impl App {
                 self.set_sheet_tab(TAB_PROFILE);
                 ui.ctx().request_repaint();
             }
+            ui.painter().hline(trace.x_range(), trace.top() + 0.5, egui::Stroke::new(1.0, p.rule));
             return;
         }
         // Nothing loaded: the invitation in place of the profile and its
@@ -390,6 +406,12 @@ impl App {
             let trace = Rect::from_min_max(egui::pos2(below.left(), legend.bottom()), below.max);
             regions.trace = Some(trace);
             self.show_trace(ui, trace, &channels, facts);
+            // The rule above it sets each channel's height: after the trace,
+            // so its grab wins over the trace's top pixels, as the log's
+            // rule does over the log.
+            let line = Rect::from_min_size(trace.min, egui::vec2(trace.width(), 1.0));
+            regions.trace_rule = Some(line);
+            self.trace_rule(ui, line, rect.height(), below.bottom(), channels.len());
         } else {
             self.trace.hide();
         }
@@ -440,9 +462,30 @@ impl App {
         facts.popup_open = egui::Popup::is_any_open(ui.ctx()) || self.modal_open() || self.explorer.popup_open();
         let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(Layout::top_down(Align::Min)));
         inside.set_clip_rect(rect.intersect(ui.clip_rect()));
-        let shown = self.trace.show(&mut inside, &p, rect, channels, &mut self.main_plot, &mut self.probe, &facts, self.zoom_ms);
-        ui.painter().hline(rect.x_range(), rect.top() + 0.5, egui::Stroke::new(1.0, p.rule));
-        shown
+        self.trace.show(&mut inside, &p, rect, channels, &mut self.main_plot, &mut self.probe, &facts, self.zoom_ms)
+    }
+
+    /// The draggable rule `line` above the trace, whose bottom is at
+    /// `bottom`, in a sheet `sheet` tall: dragged, each of its `n` channels
+    /// takes an equal share of the room down to the axis row, within
+    /// `trace::channel_range`, and that is remembered; a double-click
+    /// gives the steps the sheet's height picks back.
+    fn trace_rule(&mut self, ui: &mut Ui, line: Rect, sheet: f32, bottom: f32, n: usize) {
+        let p = self.palette.clone();
+        let response = widgets::drag_rule(ui, &p, egui::Id::unique("trace_rule"), line);
+        if response.double_clicked() {
+            self.trace_height = None;
+            self.store.set_float("panels/trace_height", -1.0);
+        } else if response.dragged() {
+            if let Some(at) = response.interact_pointer_pos() {
+                let (least, most) = crate::trace::channel_range(sheet, n);
+                self.trace_height = Some(((bottom - at.y - size::TRACE_AXIS) / n.max(1) as f32).floor().clamp(least, most));
+            }
+        } else if response.drag_stopped() {
+            if let Some(h) = self.trace_height {
+                self.store.set_float("panels/trace_height", f64::from(h));
+            }
+        }
     }
 
     /// What the trace shows of the shown run beside its curve: its state,
@@ -662,11 +705,25 @@ impl App {
     /// The legend strip: the plot's toggles in one row, each its swatch and
     /// name; where the names do not all fit, every toggle shows its swatch
     /// alone, its name in its tooltip (never a mix, never a second row).
+    /// At its right end, while View > Trace has a channel on, the chevron
+    /// that folds the trace under it and unfolds it again.
     fn legend_strip(&mut self, ui: &mut Ui, rect: Rect) {
         let p = self.palette.clone();
         ui.painter().rect_filled(rect.with_min_y(rect.top() + 1.0), 0.0, p.frame);
-        let inner = rect.shrink2(egui::vec2(size::CONTROL_GAP, 0.0)).with_min_y(rect.top() + 1.0);
+        let mut inner = rect.shrink2(egui::vec2(size::CONTROL_GAP, 0.0)).with_min_y(rect.top() + 1.0);
         let gap = size::CONTROL_GAP;
+        if !self.trace.wanted().is_empty() {
+            let chevron = Rect::from_min_max(egui::pos2(inner.right() - size::CONTROL_HEIGHT, inner.top()), inner.max);
+            // Apart from the toggles, as the log's own chevron is from the
+            // actions on runs.
+            inner.max.x = chevron.left() - size::LABEL_GAP;
+            let mut end = ui.new_child(egui::UiBuilder::new().max_rect(chevron).layout(Layout::right_to_left(Align::Center)));
+            end.set_clip_rect(chevron.intersect(ui.clip_rect()));
+            let (glyph, tip) = if self.trace_folded { (Glyph::ChevronUp, SHOW_TRACE) } else { (Glyph::ChevronDown, HIDE_TRACE) };
+            if widgets::flat_icon_button(&mut end, &p, glyph, tip).clicked() {
+                self.set_trace_folded(!self.trace_folded);
+            }
+        }
         let width = |names: bool| {
             let toggles: f32 = PlotToggle::ALL
                 .iter()
