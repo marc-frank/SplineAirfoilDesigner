@@ -13,6 +13,7 @@ use spline_fitter::bspline_varpro::export::{self, merge_curves, Units};
 use spline_fitter::formatting::{file_stem, format_count, format_count_with};
 use spline_fitter::geometry::{AirfoilData, Outline, Split};
 use spline_fitter::io::{airfoil_data_text, decode, parse_airfoil_text, spline_data_text, LoadFrame, ParsedAirfoil, SplineFile};
+use spline_fitter::models::FitResult;
 use spline_fitter::project::v3::{self, Opened, ProjectWriter};
 use spline_fitter::project::{AirfoilKey, LoadedProject, ProjectFile};
 use spline_fitter::{Result, Vec2};
@@ -618,13 +619,8 @@ impl App {
 
     pub fn save_airfoil(&mut self, per_side: usize) {
         let (Some(fit), Some(airfoil)) = (self.fit.clone(), self.airfoil.clone()) else { return };
-        let name = if airfoil.name.is_empty() { &airfoil.filename } else { &airfoil.name };
         let default = format!("{}_fitted.dat", file_stem(airfoil.file_base(), "airfoil"));
-        // Where the airfoil was loaded, in its units: with its decimals, and
-        // at least those that resolve a millionth of the chord (6 at unit
-        // chord, 4 for a chord of 250 mm).
-        let decimals = airfoil.precision.max(chord_decimals(airfoil.chord_frame().length));
-        let make = |_: &Path| resample(&fit.curves(), per_side).and_then(|points| airfoil_data_text(&points, Some(name), Some(decimals)));
+        let make = |_: &Path| fitted_airfoil_text(&fit, &airfoil, per_side);
         match self.save_text_as("Save fitted airfoil", &default, ("Airfoil data", &["dat"]), make) {
             None => self.set_status("Save cancelled"),
             Some(Ok(Some(path))) => self.set_status(format!("{SAVED} {}", path.display())),
@@ -692,20 +688,7 @@ impl App {
         self.store.set_bool("cad_close_te", choice.close_te);
         let (_, label, suffix) = crate::dialogs::CAD_FORMATS[choice.format];
         let default = format!("{}{suffix}", file_stem(airfoil.file_base(), "airfoil"));
-        let make = |path: &Path| {
-            let mut curves = fit.curves();
-            if choice.merge {
-                curves = vec![merge_curves(&curves)?];
-            }
-            if choice.close_te {
-                if let Some(segment) = trailing_edge_segment(&curves) {
-                    curves.push(segment);
-                }
-            }
-            let units: Units = choice.units.parse()?;
-            // The scale is the exported airfoil's chord.
-            Ok(export::text(path, &curves, choice.scale / airfoil.chord_frame().length, units)?)
-        };
+        let make = |path: &Path| cad_text(&fit, &airfoil, &choice, path);
         match self.save_text_as("Export CAD", &default, (label, &[suffix.trim_start_matches('.')]), make) {
             None => self.set_status("Export cancelled"),
             Some(Ok(Some(path))) => self.set_status(format!("Exported {}", path.display())),
@@ -1213,6 +1196,33 @@ fn end_saving(sink: ProjectSink) -> Result<bool> {
     Ok(sink.end())
 }
 
+/// What Save fitted airfoil writes: `per_side` points a side of the fit's
+/// curve, where the airfoil was loaded, in its units: with its decimals,
+/// and at least those that resolve a millionth of the chord (6 at unit
+/// chord, 4 for a chord of 250 mm).
+pub(crate) fn fitted_airfoil_text(fit: &FitResult, airfoil: &AirfoilData, per_side: usize) -> Result<String> {
+    let name = if airfoil.name.is_empty() { &airfoil.filename } else { &airfoil.name };
+    let decimals = airfoil.precision.max(chord_decimals(airfoil.chord_frame().length));
+    resample(&fit.curves(), per_side).and_then(|points| airfoil_data_text(&points, Some(name), Some(decimals)))
+}
+
+/// What Export CAD writes to `path` (its suffix names the format): the
+/// fit's curves, merged and closed as `choice` says, scaled so that the
+/// airfoil's chord is `choice.scale` long in its units.
+pub(crate) fn cad_text(fit: &FitResult, airfoil: &AirfoilData, choice: &CadChoice, path: &Path) -> Result<String> {
+    let mut curves = fit.curves();
+    if choice.merge {
+        curves = vec![merge_curves(&curves)?];
+    }
+    if choice.close_te {
+        if let Some(segment) = trailing_edge_segment(&curves) {
+            curves.push(segment);
+        }
+    }
+    let units: Units = choice.units.parse()?;
+    Ok(export::text(path, &curves, choice.scale / airfoil.chord_frame().length, units)?)
+}
+
 /// The decimals that resolve a millionth of a chord `chord` long: 6 at a
 /// unit chord, fewer for a longer one.
 fn chord_decimals(chord: f64) -> i32 {
@@ -1220,5 +1230,27 @@ fn chord_decimals(chord: f64) -> i32 {
         ((6.0 - chord.log10()) - 1e-9).ceil().max(0.0) as i32
     } else {
         6
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::chord_decimals;
+
+    /// The decimals that resolve a millionth of the chord: 6 at a unit
+    /// chord, 4 for 250 mm, 3 for exactly 1000, none for a chord past a
+    /// million; 6 where there is no chord to measure.
+    #[test]
+    fn chord_decimals_resolve_a_millionth_of_the_chord() {
+        assert_eq!(chord_decimals(1.0), 6);
+        assert_eq!(chord_decimals(250.0), 4);
+        assert_eq!(chord_decimals(0.2), 7);
+        assert_eq!(chord_decimals(1000.0), 3);
+        assert_eq!(chord_decimals(1001.0), 3);
+        assert_eq!(chord_decimals(999.0), 4);
+        assert_eq!(chord_decimals(1e7), 0);
+        for none in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+            assert_eq!(chord_decimals(none), 6, "{none}");
+        }
     }
 }

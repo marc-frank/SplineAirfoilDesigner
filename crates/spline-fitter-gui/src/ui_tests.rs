@@ -2769,10 +2769,18 @@ fn file_mistakes_are_reported_before_loading() {
 /// `degrees` about its leading edge and moved to `at`, with `decimals`.
 #[cfg(test)]
 fn drawn_naca(chord: f64, degrees: f64, at: (f64, f64), decimals: usize) -> String {
-    let (sin, cos) = degrees.to_radians().sin_cos();
     let naca = spline_fitter::bspline_varpro::airfoil::Naca4::new("2412", true).unwrap().points(41);
+    drawn("drawn", &naca, chord, degrees, at, decimals)
+}
+
+/// An airfoil file `name` of the outline `points` at unit chord as a
+/// drawing has it: `chord` long, turned `degrees` about its leading edge
+/// and moved to `at`, with `decimals`.
+#[cfg(test)]
+fn drawn(name: &str, points: &[spline_fitter::Vec2], chord: f64, degrees: f64, at: (f64, f64), decimals: usize) -> String {
+    let (sin, cos) = degrees.to_radians().sin_cos();
     let line = |x: f64, y: f64| format!("{:.decimals$} {:.decimals$}\n", chord * (x * cos - y * sin) + at.0, chord * (x * sin + y * cos) + at.1);
-    std::iter::once("drawn\n".to_string()).chain(naca.iter().map(|q| line(q.x, q.y))).collect()
+    std::iter::once(format!("{name}\n")).chain(points.iter().map(|q| line(q.x, q.y))).collect()
 }
 
 /// The load window's state, open.
@@ -7036,6 +7044,210 @@ fn a_point_of_a_millimetre_airfoil_reads_its_deviation_in_chords() {
     assert!(hover.starts_with("Point 31: x "), "{hover}");
     let said: f64 = hover.split(". Deviation ").nth(1).and_then(|s| s.split(',').next()).and_then(|s| s.parse().ok()).expect(&hover);
     assert!((said - expected).abs() <= 5e-3 * expected && said <= 1.01 * largest, "{hover}: {expected:e} per chord, largest {largest:e}");
+}
+
+/// The texts the last frame painted (those that are no widget's label).
+fn painted_texts(h: &Harness<'static, App>) -> Vec<String> {
+    fn walk(shape: &egui::Shape, out: &mut Vec<String>) {
+        match shape {
+            egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| walk(s, out)),
+            egui::Shape::Text(t) => out.push(t.galley.text().to_string()),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    for clipped in &h.output().shapes {
+        walk(&clipped.shape, &mut out);
+    }
+    out
+}
+
+/// An airfoil drawn in millimetres, turned and moved (NACA 2412, a chord of
+/// 250 turned 12 degrees, at (40, -15), 3 decimals) and loaded where the
+/// file has it says every length per chord and every place along the chord
+/// as x/c, as the same airfoil at unit chord and level does: Auto's
+/// tolerance (one unit of the last decimal, 0.001 over the chord) and its
+/// note; the tolerance line, drawn in millimetres and said in chords; the
+/// junctions' places in the settings column, the report and the profile's
+/// chips; the worst point's place in the verdict, the run table and the
+/// trace; the data's rounding in the report and the trace; and a corner's
+/// place under Corners. Save fitted airfoil writes millimetres, where the
+/// airfoil was loaded, with the decimals that resolve a millionth of the
+/// chord (4); Export CAD's Scale is the chord exported, and its note says
+/// what that multiplies the coordinates by.
+#[test]
+fn a_millimetre_turned_airfoil_says_its_lengths_and_places_in_chords() {
+    use egui_kittest::kittest::{NodeT, Queryable};
+    use spline_fitter::analysis::{rounding_of_decimals, ToleranceSource};
+    use spline_fitter::bspline_varpro::airfoil::Naca4;
+    use spline_fitter::bspline_varpro::export::{self, Units};
+    use spline_fitter::formatting::number;
+    use spline_fitter::geometry::{split_into_sections, Chord, ChordFrame};
+    use spline_fitter::Vec2;
+    let (length, degrees, at) = (250.0, 12.0, (40.0, -15.0));
+    let unit = Naca4::new("2412", true).unwrap().points(41);
+    // Where a point of the drawing lies along the chord of the outline
+    // `of` at unit chord, level: the drawing undone.
+    let (sin, cos) = f64::to_radians(degrees).sin_cos();
+    let x_of = |of: &[Vec2], q: Vec2| {
+        let d = (q - Vec2::new(at.0, at.1)) / length;
+        ChordFrame::of(of).along(Vec2::new(d.x * cos + d.y * sin, d.y * cos - d.x * sin))
+    };
+    // The x/c of a place said "x 0.570", after `after`.
+    let said_x = |text: &str, after: &str| -> f64 {
+        let x = text.split(after).nth(1).and_then(|s| s.split([',', ' ', ';']).next());
+        x.and_then(|s| s.parse().ok()).unwrap_or_else(|| panic!("no place after {after:?} in {text:?}"))
+    };
+    // A place said to three decimals where the airfoil at unit chord has it.
+    let near = |said: f64, of: &[Vec2], q: Vec2, what: &str| {
+        let x = x_of(of, q);
+        assert!((said - x).abs() <= 6e-4 && (0.0..=1.0).contains(&said), "{what}: x {said}, where the airfoil at unit chord has {x}");
+    };
+    let mut h = harness_of(1500.0, 950.0);
+    h.run_steps(2);
+    {
+        let s = &mut h.state_mut().settings;
+        (s.tolerance_goal, s.auto_tolerance, s.tolerance_metric) = (true, true, ToleranceMetric::MaxDeviation);
+    }
+    h.state_mut().paste_text(&drawn("drawn", &unit, length, degrees, at, 3));
+    load_offered(&mut h);
+    h.run_steps(2);
+    let points = h.state().airfoil.as_ref().unwrap().coordinates.clone();
+    let chord = Chord::of(&points).unwrap().length();
+    assert!((chord - length).abs() < 0.5 && h.state().airfoil.as_ref().unwrap().precision == 3, "{chord}");
+    assert!(!h.state().main_plot.axes_in_chords(), "where the file has it");
+    // Auto: one unit of the file's last decimal, 0.001 mm, in chords.
+    let t = h.state().settings.tolerance;
+    assert_eq!(h.state().tolerance_source, Some(ToleranceSource::Decimals));
+    assert!((t * chord - 1e-3).abs() < 1e-15, "{t}");
+    let texts = painted_texts(&h);
+    assert!(texts.contains(&number(t, ".3g")), "Auto's value {} in {texts:?}", number(t, ".3g"));
+    assert!(h.query_by_label("One unit of the file's last decimal").is_some());
+    // The tolerance line: drawn in millimetres, said in chords.
+    let lines = h.state().main_plot.drawn.key.clone();
+    assert!(lines.contains(&format!("Deviation against the tolerance: the phantom line is {}", number(t, "g"))), "{lines:?}");
+    h.state_mut().main_plot.deviation_auto = false;
+    h.run_steps(2);
+    let scale = h.state().main_plot.deviation_scale;
+    assert_eq!(h.state().main_plot.tolerance_line.len(), points.len());
+    for (q, on_line) in points.iter().zip(&h.state().main_plot.tolerance_line) {
+        assert!(((on_line - q).norm() - scale * 1e-3).abs() < 1e-9, "{} out, not {} mm", (on_line - q).norm(), scale * 1e-3);
+    }
+    h.state_mut().main_plot.deviation_auto = true;
+    // Four sections: the junctions in the settings column, by x/c.
+    h.state_mut().settings.sections.value.set(4);
+    h.run_steps(3);
+    let cut = split_into_sections(&points, 4).unwrap().1;
+    let mut chips: Vec<(f32, String)> = h.query_all_by_label_contains("Junction at ").map(|n| (n.rect().left(), n.accesskit_node().label().unwrap_or_default().to_string())).collect();
+    chips.sort_by(|a, b| a.0.total_cmp(&b.0));
+    assert_eq!(chips.len(), 3, "{chips:?}");
+    for (((_, chip), place), side) in chips.iter().zip(&cut).zip(["upper side", "nose", "lower side"]) {
+        if side == "nose" {
+            assert_eq!(chip, "Junction at the nose");
+        } else {
+            assert!(chip.ends_with(side), "{chip}");
+            near(said_x(chip, "at x "), &unit, place.point(&points), chip);
+        }
+    }
+    // A fit of the count set.
+    h.state_mut().settings.tolerance_goal = false;
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    h.run_steps(3);
+    shot(&mut h, "mm_turned_fitted");
+    let fit = h.state().fit.clone().unwrap();
+    let report = fit.report.clone().unwrap();
+    let worst = report.worst_point.unwrap();
+    // 3 decimals of millimetres round the data by this, in chords.
+    let rounding = rounding_of_decimals(3) / chord;
+    assert!((report.precision_floor.unwrap() - rounding).abs() <= 1e-9 * rounding, "{:?}", report.precision_floor);
+    // The worst point: the verdict, the run table and the trace.
+    let verdict = h.state().verdict().unwrap().full;
+    near(said_x(&verdict, "at x "), &unit, points[worst], &verdict);
+    assert!(verdict.ends_with(&format!("; the points are rounded to {}.", number(rounding, ".2e"))), "{verdict}");
+    let column = crate::runs::column_named("Worst point").unwrap();
+    let cell = h.state_mut().table().rows[0].1[column].0.clone();
+    let crate::runs::Cell::Keyed(x, text) = &cell else { panic!("{cell:?}") };
+    assert!((x - x_of(&unit, points[worst])).abs() < 1e-4 && text.starts_with(&format!("{}, ", number(*x, ".3f"))), "{cell:?}");
+    let side = if verdict.contains("upper side") { "upper" } else { "lower" };
+    assert!(text.ends_with(side), "{text} against {verdict}");
+    let trace = h.state().trace.drawn.clone();
+    let tag = trace.worst.clone().expect("the worst stem's tag");
+    near(said_x(&tag, "at x "), &unit, points[worst], &tag);
+    // The data's rounding in the trace's legend.
+    let said = format!("Data rounding {}", number(rounding, ".1e"));
+    assert!(trace.legend.iter().chain(&trace.legend_dropped).any(|l| *l == said), "{said} in {:?} {:?}", trace.legend, trace.legend_dropped);
+    // A run that keeps no rounding (of an older project) shows the same,
+    // the sheet's own from the airfoil's decimals.
+    h.state_mut().fit.as_mut().unwrap().report.as_mut().unwrap().precision_floor = None;
+    h.run_steps(3);
+    let trace = h.state().trace.drawn.clone();
+    assert!(trace.legend.iter().chain(&trace.legend_dropped).any(|l| *l == said), "{said} in {:?} {:?}", trace.legend, trace.legend_dropped);
+    // The junctions in the report and on the profile's chips.
+    let airfoil = h.state().airfoil.clone().unwrap();
+    let facts = h.state().junction_facts(&fit, None);
+    let profile_chips = h.state().main_plot.drawn.chips.clone();
+    assert_eq!((facts.len(), profile_chips.len()), (3, 3), "{profile_chips:?}");
+    for (k, (fact, (_, _, tip, _))) in facts.iter().zip(&profile_chips).enumerate() {
+        assert!(tip.starts_with(&format!("Junction {}, fitted ", fact.at)), "{tip} against {}", fact.at);
+        if k == 1 {
+            assert_eq!(fact.at, "at the nose");
+        } else {
+            near(said_x(&fact.at, "at x "), &unit, airfoil.junction_point(k).unwrap(), &fact.at);
+        }
+    }
+    // Save fitted airfoil: millimetres where the airfoil was loaded, to 4
+    // decimals, those that resolve a millionth of the chord.
+    let text = crate::actions::fitted_airfoil_text(&fit, &airfoil, 41).unwrap();
+    for row in text.lines().skip(1).filter(|l| !l.trim().is_empty()) {
+        assert!(row.split_whitespace().all(|v| v.split('.').nth(1).map(str::len) == Some(4)), "{row}");
+    }
+    let saved = Chord::of(&spline_fitter::io::parse_airfoil_text(&text, None).unwrap().read_points).unwrap();
+    let loaded = Chord::of(&points).unwrap();
+    // The trailing edge where it was; the leading edge, the point farthest
+    // from it, is another point of the nose, within half a millimetre.
+    let moved = ((saved.trailing - loaded.trailing).norm(), (saved.leading - loaded.leading).norm());
+    assert!((saved.length() - chord).abs() < 0.05 && moved.0 < 0.05 && moved.1 < 0.5, "{saved:?} against {loaded:?}");
+    // Export CAD: Scale is the chord exported, 1 mm here, whatever the
+    // file's units; the note says what that multiplies.
+    let choice = crate::dialogs::CadChoice { format: 2, units: "mm", scale: 1.0, merge: false, close_te: false };
+    let path = std::path::Path::new("drawn.dxf");
+    let shrunk: Vec<_> = fit
+        .curves()
+        .into_iter()
+        .map(|mut c| {
+            c.control_points.iter_mut().for_each(|q| *q *= 1.0 / chord);
+            c
+        })
+        .collect();
+    assert_eq!(crate::actions::cad_text(&fit, &airfoil, &choice, path).unwrap(), export::text(path, &shrunk, 1.0, Units::Millimetre).unwrap());
+    h.state_mut().on_export_cad();
+    h.run_steps(3);
+    assert_eq!(number(1.0 / chord, ".4g"), "0.004");
+    assert!(h.query_by_label("The coordinates are multiplied by 0.004").is_some());
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    h.run_steps(3);
+    assert!(h.state().dialog.is_none());
+    // Corners: a flap's kink on the lower side, 3/4 of the chord back, of
+    // a round-nosed outline (NACA 0012's thickness, 61 points a side
+    // spaced closer to the ends, one on the kink), cut at the nose only.
+    let xs: Vec<f64> = (0..=240).map(|i| (1.0 - (std::f64::consts::PI * f64::from(i) / 240.0).cos()) / 2.0).collect();
+    let kink = xs[160];
+    let half = |x: f64| 0.6 * (0.2969 * x.sqrt() - 0.126 * x - 0.3516 * x * x + 0.2843 * x.powi(3) - 0.1036 * x.powi(4));
+    let upper = xs.iter().rev().map(|&x| Vec2::new(x, half(x)));
+    let lower = xs.iter().skip(1).map(|&x| Vec2::new(x, -half(x) - 0.5 * (x - kink).max(0.0)));
+    let flapped: Vec<Vec2> = upper.chain(lower).collect();
+    h.state_mut().settings.sections.value.set(2);
+    h.state_mut().paste_text(&drawn("flapped", &flapped, length, degrees, at, 3));
+    load_offered(&mut h);
+    h.run_steps(3);
+    let points = h.state().airfoil.as_ref().unwrap().coordinates.clone();
+    h.get_by_label("No junction on a corner").hover();
+    h.run_steps(40);
+    shot(&mut h, "mm_turned_corner");
+    let tip = painted_texts(&h).into_iter().find(|t| t.starts_with("The points have a corner at ")).expect("the note's tooltip");
+    near(said_x(&tip, "corner at x "), &flapped, points[241 + 159], &tip);
 }
 
 /// A cancelled run's curve is drawn long-dashed, as a running fit's step
