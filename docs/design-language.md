@@ -526,7 +526,8 @@ the window, at 342 and at 420 with every kind of row showing, and
   the kind. With Direct LSQ the G row dims ("Direct LSQ joins sections
   parametrically"); with one section the whole matrix ("One section has
   no junctions"). It is one Tab stop: the ring goes around the whole
-  matrix, Left and Right move the order and Up and Down the kind. A
+  matrix, inside its outline (in the sheet colour across the chosen ink
+  cell), Left and Right move the order and Up and Down the kind. A
   segmented choice is one stop too, with Left and Right.
 - **The junction chain** (`chain.rs`): a line for each section, in its
   side's colour (sky, earth, as the plots), its number in a gap at its
@@ -871,7 +872,7 @@ out when the rows, the selection or the track's height change.
   `selected` under it), filled (`Glyph::FilterFilled`) and always shown
   while the column is filtered. Hover fills `raised` (heads stand on the
   frame; a pivot's row names on the sheet take `hover`), pressed
-  `selected`. With the keys a head has the focus ring inside it, Enter or
+  `selected`. With the keys a head has the focus ring, Enter or
   Space sorts and Alt+Down opens its popup. A drag reorders (Run and Airfoil
   stay pinned); the menu adds Hide this column (never Run), Columns (all
   35, checkable) and Reset column order. Order and hidden columns are kept
@@ -1037,7 +1038,7 @@ phase along a line so it does not crawl as the view pans.
 
 | Line | Pattern | Weight | For |
 |---|---|---|---|
-| `Thick` | solid | 2 | The fitted curve; the focus ring; the current tab's underline |
+| `Thick` | solid | 2 | The fitted curve; the focus ring (inside its control); the current tab's underline |
 | `Medium` | solid | 1.5 | Comb envelope, curves in charts, icon strokes |
 | `Thin` | solid | 1 | Rules, axes, grid, borders, comb teeth, data rings |
 | `Dotted` | 1 on, 3 off | 1 | Levels rather than lines |
@@ -1108,17 +1109,17 @@ that takes the `Palette`; none sets colours of its own.
 | Continuity matrix | `widgets::continuity_matrix`: two rows of four cells as a segmented choice, one chosen |
 | Chip | `widgets::chip`: 26 tall, its text and 8 each side in a rule border, raised under the pointer; a 1.5 ink border where it is set apart |
 | Derived value | `widgets::derived_value`: a value set by a rule, in pencil with no fill |
-| Primary button | `widgets::primary_button`: ink fill (ink hover, ink pressed), its label Base Bold in the sheet colour 12 in from the left, its shortcut ("Ctrl+Enter") at the right in `key_hint`; the focus ring; not available, raised with the label in `disabled` and the reason in its tooltip (Fit spline without an airfoil). **One per view**: Fit spline. Busy, `widgets::busy_button` takes its place: Cancel in Base Bold on a raised track, the progress at its right in pencil, an ink fill for the share of a sweep or batch done (the label drawn twice, sheet over the ink), "Cancelling..." dimmed once cancelled |
+| Primary button | `widgets::primary_button`: ink fill (ink hover, ink pressed), its label Base Bold in the sheet colour 12 in from the left, its shortcut ("Ctrl+Enter") at the right in `key_hint`; the focus ring in the sheet colour; not available, raised with the label in `disabled` and the reason in its tooltip (Fit spline without an airfoil). **One per view**: Fit spline. Busy, `widgets::busy_button` takes its place: Cancel in Base Bold on a raised track, the progress at its right in pencil, an ink fill for the share of a sweep or batch done (the label and the focus ring drawn twice, sheet over the ink), "Cancelling..." dimmed once cancelled |
 | Secondary button | `widgets::push_button`: no fill, a rule border, raised under the pointer |
 | Icon toggle | `widgets::named_icon_toggle`: a flat icon button, raised while on, named by its action ("Invert") |
 | Token | `widgets::token`: 26 tall on `raised`, its text and an × part (named "Remove ..."); with the keys, the focus ring, and Backspace or Delete removes it; the log's filters |
 | Searchable dropdown | `widgets::searchable_combo`: a dropdown whose list has a search field at its top and its items under Base Bold group captions, a check at the current one |
 | Overview ruler | `widgets::overview_ruler`: a 12-wide scroll bar that maps its rows with ticks, worked out once by `widgets::ruler_marks` (the log, section "The log") |
 | Segmented choice (2 to 4 options) | `widgets::segmented`: equal cells in an edge outline, the chosen one ink with a sheet label. Locked or not available: a rule outline, labels in `disabled`, the chosen cell in `edge` with a sheet label, at full strength |
-| Field | `widgets::number_field`, `int_field`, `scientific_field`, `text_field`: field fill, rule sides, an edge bottom, step chevrons only under the pointer or with focus |
+| Field | `widgets::number_field`, `int_field`, `scientific_field`, `text_field`, `clearable_field`: field fill, rule sides, an edge bottom, step chevrons only under the pointer or with focus. With the keys, the edge all round and the caret, no focus ring, so nothing beside a field is covered (a note under it, as the example under the column popup's Condition) |
 | Dropdown | `widgets::named_combo`: drawn as a field with a chevron, named by its label; with the keys, Space, Enter or Alt+Down opens it (`widgets::alt_down_opens`, also for the searchable one and the curvature channel's title) |
 | Checkbox | `widgets::checkbox`: a 14 box with an edge border; checked it is ink with a check in the sheet colour; with the keys, the focus ring around the box. Named, with its state, for a screen reader |
-| Focus | a 2-point ink ring 1 point outside the control |
+| Focus | `widgets::focus_ring`: a 2-point ink ring 1 point inside the control's edge (`size::FOCUS_GAP`), so it never covers a neighbour, whatever lies beside the control; in the sheet colour over an ink fill (`focus_ring_on_ink`: the primary button, the done part of the busy button, the chosen cell of a segmented choice or the matrix). Every padding inside a control that takes it is at least 4: the ring reaches 3 in, and a point of air. A link or a disclosure has no frame: its control reaches a cell's padding (6) past its text each side, into the gap before it, so its text stays in line. Text and number fields take no ring (above). The exceptions are faces smaller than their row: a check box's ring goes around its box, the temperature slider's around its handle, a point outside, inside the row. A push button shows it as egui does, pressed; the flat icon buttons and the split arrow show none yet |
 | Not available | the control keeps its place: no fill, a rule outline, its value, labels and glyphs in `disabled`; a checked box in `disabled` |
 | Locked (a fit runs) | `widgets::lock_form` around the settings: the labels in `disabled`, fields and dropdowns with no fill and no border and their values in pencil, so they stay readable and nothing looks editable; a checked box in pencil; choices as not available |
 | Icon button | `widgets::icon_button` (can be on) and `flat_icon_button`: 26 square, the glyph in ink, raised under the pointer. Always with a tooltip, and named for a screen reader by it. `named_icon_button` keeps an action's old name ("Load settings", "Delete", "Export") and dims with the reason in its tooltip |
@@ -1187,8 +1188,9 @@ The design's section 7.7. Every dialog is built from one kit:
   ("Reading airfoil_libr…26_final.asfproj"); the whole is in the
   tooltip.
 - **Keys.** The first control takes the focus (a question without a form
-  gives it to its default button) and shows the focus ring (the check
-  box around its box, the temperature slider around its handle); Enter
+  gives it to its default button) and shows the focus (a field by its
+  caret and edge border, a check box by the ring around its box, the
+  temperature slider by the ring around its handle); Enter
   presses the default, or the focused button; Esc and closing the window
   cancel.
 - **Not modal.** Preferences and Keyboard shortcuts leave the main window

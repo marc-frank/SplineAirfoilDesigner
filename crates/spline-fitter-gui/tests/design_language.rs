@@ -291,6 +291,35 @@ fn the_settings_grid_measures_the_sidebar() {
     }
 }
 
+/// The focus ring stands inside its control, so it covers nothing beside
+/// it: it is never drawn outside, no caller moves it by hand, and text and
+/// number fields have none (their caret and edge border show the focus).
+/// Only a check box's goes around its face, the box (the slider's, a
+/// circle, around its handle).
+#[test]
+fn the_focus_ring_stands_inside_its_control() {
+    let widgets = sources().into_iter().find(|(n, _)| n == "widgets.rs").unwrap().1;
+    for f in ["focus_ring", "focus_ring_on_ink", "ring_inside"] {
+        let b = body(&widgets, f);
+        assert!(!b.contains("expand(") && !b.contains("StrokeKind::Outside"), "{f} draws the ring outside the control");
+    }
+    assert!(!body(&widgets, "field_frame").contains("focus_ring"), "a field shows its focus without a ring");
+    for (name, code) in sources() {
+        for f in ["focus_ring(", "focus_ring_on_ink("] {
+            for (k, _) in code.match_indices(f) {
+                let call = &code[k..];
+                let call = &call[..call.find(')').map_or(call.len(), |e| e + 1)];
+                assert!(!call.contains(".shrink") && !call.contains(".expand"), "{name}: {call} moves the ring by hand");
+            }
+        }
+        if name != "widgets.rs" {
+            assert!(!code.contains("focus_ring_around_box("), "{name}: only a check box's ring goes around its face");
+        }
+    }
+    assert_eq!(widgets.matches("focus_ring_around_box(").count(), 2, "defined once and used by the check box alone");
+    assert!(body(&widgets, "checkbox_body").contains("focus_ring_around_box("));
+}
+
 /// Every icon button has a tooltip and a name a screen reader can say.
 #[test]
 fn icon_buttons_are_named() {

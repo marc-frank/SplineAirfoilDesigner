@@ -1221,14 +1221,29 @@ fn on_top<R>(ui: &mut Ui, rect: egui::Rect, salt: impl egui::AsIdSalt, add: impl
     add(&mut child)
 }
 
+/// A control of text alone (a link, a disclosure) `width` wide: it has no
+/// frame, so its rect reaches a cell's padding past the text each side,
+/// into the gap before it, for the focus ring inside it; the text stays
+/// where the layout puts it. The rect, its response and the text's left
+/// edge.
+fn text_control(ui: &mut Ui, width: f32) -> (egui::Rect, egui::Response, f32) {
+    debug_assert!(ui.layout().is_horizontal(), "a text control stands in a row");
+    let room = size::CELL_PADDING;
+    ui.add_space(-room);
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(width + 2.0 * room, size::CONTROL_HEIGHT), egui::Sense::click());
+    ui.add_space(-room);
+    (rect, response, rect.left() + room)
+}
+
 /// A link: Base ink, underlined; its address in the tooltip.
 fn link(ui: &mut Ui, p: &Palette, text: &str, address: &str) -> bool {
     let galley = ui.painter().layout_no_wrap(text.to_string(), egui::FontId::proportional(typeface::BASE), p.ink);
-    let (rect, response) = ui.allocate_exact_size(egui::vec2(galley.size().x, size::CONTROL_HEIGHT), egui::Sense::click());
-    let at = egui::pos2(rect.left(), rect.center().y - galley.size().y / 2.0);
+    let (rect, response, left) = text_control(ui, galley.size().x);
+    let at = egui::pos2(left, rect.center().y - galley.size().y / 2.0);
     let underline = at.y + galley.size().y;
+    let under = egui::Rangef::new(left, left + galley.size().x);
     ui.painter().galley(at, galley, p.ink);
-    ui.painter().hline(rect.x_range(), underline.round() - 0.5, egui::Stroke::new(1.0, if response.hovered() { p.ink } else { p.pencil }));
+    ui.painter().hline(under, underline.round() - 0.5, egui::Stroke::new(1.0, if response.hovered() { p.ink } else { p.pencil }));
     if response.has_focus() {
         ui.painter().add(widgets::focus_ring(p, rect));
     }
@@ -1242,11 +1257,11 @@ fn link(ui: &mut Ui, p: &Palette, text: &str, address: &str) -> bool {
 fn disclosure(ui: &mut Ui, p: &Palette, text: &str, open: bool) -> bool {
     let font = egui::FontId::proportional(typeface::BASE);
     let width = size::GLYPH + size::CONTROL_GAP + crate::fonts::layout_width(ui, text, &font);
-    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, size::CONTROL_HEIGHT), egui::Sense::click());
+    let (rect, response, left) = text_control(ui, width);
     let color = if response.hovered() { p.ink } else { p.pencil };
     let glyph = if open { Glyph::ChevronDown } else { Glyph::ChevronRight };
-    glyph.paint(ui.painter(), egui::pos2(rect.left() + size::GLYPH / 2.0, rect.center().y), size::GLYPH, color);
-    ui.painter().text(egui::pos2(rect.left() + size::GLYPH + size::CONTROL_GAP, rect.center().y), egui::Align2::LEFT_CENTER, text, font, color);
+    glyph.paint(ui.painter(), egui::pos2(left + size::GLYPH / 2.0, rect.center().y), size::GLYPH, color);
+    ui.painter().text(egui::pos2(left + size::GLYPH + size::CONTROL_GAP, rect.center().y), egui::Align2::LEFT_CENTER, text, font, color);
     if response.has_focus() {
         ui.painter().add(widgets::focus_ring(p, rect));
     }

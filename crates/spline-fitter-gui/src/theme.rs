@@ -377,6 +377,10 @@ pub mod size {
     pub const GRIP: f32 = 16.0;
     /// An icon's grid, centred in a square button of the control height.
     pub const GLYPH: f32 = 16.0;
+    /// The focus ring (`Line::Thick`) stands this far inside its control's
+    /// edge, so it covers nothing beside the control. It reaches 3 in, so
+    /// every padding inside a control that takes it is at least 4.
+    pub const FOCUS_GAP: f32 = 1.0;
 
     /// Corners say what a surface is: things you read have none, things
     /// you press or type into 2, things that come and go 4, dialogs 6.
@@ -854,7 +858,8 @@ pub struct GridRow {
 #[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Line {
-    /// The fitted curve; misses; the focus ring; the current tab.
+    /// The fitted curve; misses; the focus ring (inside its control); the
+    /// current tab.
     Thick,
     /// Comb envelope, knots, rings, icon strokes.
     Medium,

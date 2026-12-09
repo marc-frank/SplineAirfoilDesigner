@@ -177,7 +177,7 @@ pub fn primary_button(ui: &mut Ui, p: &Palette, text: &str, key: &str, width: f3
             painter.text(egui::pos2(rect.right() - size::BUTTON_PADDING, middle), egui::Align2::RIGHT_CENTER, key, FontId::proportional(typeface::BASE), hint);
         }
         if response.has_focus() {
-            painter.add(focus_ring(p, rect));
+            painter.add(if enabled { focus_ring_on_ink(p, rect) } else { focus_ring(p, rect) });
         }
     });
     // Painted, not a widget of egui's: named for a screen reader here.
@@ -415,7 +415,7 @@ fn checkbox_body(ui: &mut Ui, p: &Palette, checked: &mut bool, partly: bool, tex
     }
     // With the keys: the ring around the box (Space toggles it).
     if response.has_focus() {
-        ui.painter().add(focus_ring(p, indicator));
+        ui.painter().add(focus_ring_around_box(p, indicator));
     }
     ui.painter().galley(egui::pos2(indicator.right() + size::LABEL_GAP, rect.center().y - galley.size().y / 2.0), galley, color);
     response.on_hover_cursor(egui::CursorIcon::Default)
@@ -517,11 +517,12 @@ fn unfaded<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
     .inner
 }
 
-/// The frame of a field or a dropdown: the field fill, a rule on three
+/// The frame of a text or number field: the field fill, a rule on three
 /// sides and an edge at the bottom (3:1 on the frame), the edge all round
-/// under the pointer, and the focus ring outside. Not available, it has no
-/// fill and a rule border; locked while a fit runs, neither, so nothing
-/// looks editable.
+/// under the pointer or with the keys. No focus ring: the caret and the
+/// edge border show the focus, and nothing beside the field is covered.
+/// Not available, it has no fill and a rule border; locked while a fit
+/// runs, neither, so nothing looks editable.
 fn field_frame(p: &Palette, rect: egui::Rect, state: State, hovered: bool, focused: bool) -> egui::Shape {
     let radius = control_radius();
     let mut shapes = Vec::new();
@@ -538,9 +539,6 @@ fn field_frame(p: &Palette, rect: egui::Rect, state: State, hovered: bool, focus
         let y = rect.bottom() - 0.5;
         shapes.push(egui::Shape::hline(rect.left() + 1.0..=rect.right() - 1.0, y, egui::Stroke::new(1.0, p.edge)));
     }
-    if focused {
-        shapes.push(focus_ring(p, rect));
-    }
     egui::Shape::Vec(shapes)
 }
 
@@ -554,11 +552,31 @@ fn value_color(p: &Palette, state: State) -> egui::Color32 {
     }
 }
 
-/// The focus ring: 2 points of ink, a point outside the control.
+/// The focus ring: 2 points of ink a point inside the control's edge
+/// (`size::FOCUS_GAP`), so it covers nothing beside the control. Text and
+/// number fields have none: the caret and their edge border show it.
 pub(crate) fn focus_ring(p: &Palette, rect: egui::Rect) -> egui::Shape {
-    let ring = rect.expand(1.0);
-    let radius = CornerRadius::same(size::CONTROL_RADIUS + 1);
-    egui::Shape::Rect(egui::epaint::RectShape::stroke(ring, radius, egui::Stroke::new(Line::Thick.width(), p.ink), egui::StrokeKind::Outside))
+    ring_inside(rect, p.ink)
+}
+
+/// The focus ring over an ink fill (the primary button, the done part of
+/// the busy button, the chosen cell of a choice): in the sheet colour.
+pub(crate) fn focus_ring_on_ink(p: &Palette, rect: egui::Rect) -> egui::Shape {
+    ring_inside(rect, p.sheet)
+}
+
+fn ring_inside(rect: egui::Rect, color: egui::Color32) -> egui::Shape {
+    let radius = CornerRadius::same(size::CONTROL_RADIUS.saturating_sub(size::FOCUS_GAP as u8));
+    let ring = rect.shrink(size::FOCUS_GAP);
+    egui::Shape::Rect(egui::epaint::RectShape::stroke(ring, radius, egui::Stroke::new(Line::Thick.width(), color), egui::StrokeKind::Inside))
+}
+
+/// The one exception, a check box's: its face is smaller than its row, so
+/// the ring goes around the 14 box, a point outside it, inside the row.
+fn focus_ring_around_box(p: &Palette, face: egui::Rect) -> egui::Shape {
+    let reach = size::FOCUS_GAP + Line::Thick.width();
+    let radius = CornerRadius::same(size::CONTROL_RADIUS + reach as u8);
+    egui::Shape::Rect(egui::epaint::RectShape::stroke(face.expand(reach), radius, egui::Stroke::new(Line::Thick.width(), p.ink), egui::StrokeKind::Inside))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -661,9 +679,10 @@ pub fn temperature_slider(ui: &mut Ui, p: &Palette, value: &mut i32, width: f32)
     let centre = egui::pos2(x, rect.center().y);
     ui.painter().circle(centre, handle / 2.0, fill, egui::Stroke::new(1.0, p.sheet));
     if response.has_focus() {
-        // The focus ring: 2 of ink, a point outside the handle.
+        // The focus ring: 2 of ink, a point outside the handle (smaller
+        // than its row, as a check box's box), inside the row.
         let ring = Line::Thick.width();
-        ui.painter().circle_stroke(centre, handle / 2.0 + 1.0 + ring / 2.0, egui::Stroke::new(ring, p.ink));
+        ui.painter().circle_stroke(centre, handle / 2.0 + size::FOCUS_GAP + ring / 2.0, egui::Stroke::new(ring, p.ink));
     }
     // Painted, not a widget of egui's: a slider for a screen reader.
     response.widget_info(|| egui::WidgetInfo::slider(ui.is_enabled(), f64::from(*value), "Temperature"));
@@ -843,23 +862,33 @@ pub fn segmented_why<T: PartialEq + Copy>(ui: &mut Ui, p: &Palette, value: &mut 
 
 /// One Tab stop for a group of cells that holds one choice (a segmented
 /// choice, the continuity matrix) over `whole`: the cells take clicks, the
-/// group takes the focus. While it has focus the ring is around the whole
-/// group and an arrow pressed is returned, for the caller to move the
-/// choice; the arrows then move nothing else.
-fn choice_focus(ui: &mut Ui, p: &Palette, id: egui::Id, whole: egui::Rect) -> Option<egui::Key> {
+/// group takes the focus. Whether it has the focus, and an arrow pressed
+/// then, for the caller to move the choice; the arrows then move nothing
+/// else. The caller draws the ring over its cells ([`choice_ring`]).
+fn choice_focus(ui: &mut Ui, id: egui::Id, whole: egui::Rect) -> (bool, Option<egui::Key>) {
     if !ui.is_enabled() {
-        return None;
+        return (false, None);
     }
     let response = ui.interact(whole, id, Sense::FOCUSABLE);
     if !response.has_focus() {
-        return None;
+        return (false, None);
     }
     let arrows = egui::EventFilter { horizontal_arrows: true, vertical_arrows: true, ..Default::default() };
     ui.memory_mut(|m| m.set_focus_lock_filter(id, arrows));
-    ui.painter().add(focus_ring(p, whole));
-    [egui::Key::ArrowLeft, egui::Key::ArrowRight, egui::Key::ArrowUp, egui::Key::ArrowDown]
+    let key = [egui::Key::ArrowLeft, egui::Key::ArrowRight, egui::Key::ArrowUp, egui::Key::ArrowDown]
         .into_iter()
-        .find(|&key| ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, key)))
+        .find(|&key| ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, key)));
+    (true, key)
+}
+
+/// The focus ring of a choice group, around the whole group inside its
+/// outline: in ink, and in the sheet colour across `on_ink` (the chosen
+/// cell, filled with ink).
+fn choice_ring(ui: &Ui, p: &Palette, whole: egui::Rect, on_ink: Option<egui::Rect>) {
+    ui.painter().add(focus_ring(p, whole));
+    if let Some(cell) = on_ink {
+        ui.painter().with_clip_rect(cell.intersect(ui.clip_rect())).add(focus_ring_on_ink(p, whole));
+    }
 }
 
 fn segmented_body<T: PartialEq + Copy>(ui: &mut Ui, p: &Palette, value: &mut T, items: &[(T, &str, &str)], width: f32, why_not: &str) -> bool {
@@ -879,11 +908,13 @@ fn segmented_cells<T: PartialEq + Copy>(ui: &mut Ui, p: &Palette, value: &mut T,
     // Left and Right move the choice while the group has the focus.
     let at = items.iter().position(|(item, _, _)| *item == *value);
     let group = ui.make_persistent_id(("segmented", items.iter().map(|i| i.1).collect::<Vec<_>>()));
-    let moved = match (choice_focus(ui, p, group, whole), at) {
+    let (focused, key) = choice_focus(ui, group, whole);
+    let moved = match (key, at) {
         (Some(egui::Key::ArrowLeft), Some(i)) if i > 0 => Some(i - 1),
         (Some(egui::Key::ArrowRight), Some(i)) if i + 1 < n => Some(i + 1),
         _ => None,
     };
+    let mut on_ink = None;
     if let Some(i) = moved {
         *value = items[i].0;
         changed = true;
@@ -916,6 +947,9 @@ fn segmented_cells<T: PartialEq + Copy>(ui: &mut Ui, p: &Palette, value: &mut T,
         if let Some(fill) = fill {
             ui.painter().rect_filled(rect, radius, fill);
         }
+        if enabled && checked {
+            on_ink = Some(rect);
+        }
         if i > 0 {
             ui.painter().vline(rect.left(), rect.y_range(), egui::Stroke::new(1.0, p.rule));
         }
@@ -935,6 +969,9 @@ fn segmented_cells<T: PartialEq + Copy>(ui: &mut Ui, p: &Palette, value: &mut T,
     }
     let outline = if enabled { p.edge } else { p.rule };
     ui.painter().rect_stroke(whole, control_radius(), egui::Stroke::new(1.0, outline), egui::StrokeKind::Inside);
+    if focused {
+        choice_ring(ui, p, whole, on_ink);
+    }
     changed
 }
 
@@ -1304,8 +1341,7 @@ pub fn section_head(ui: &mut Ui, p: &Palette, rect: egui::Rect, title: &str, ope
         ui.painter().rect_filled(rect, 0.0, p.raised);
     }
     if response.has_focus() {
-        // Inside the column's insets, so the ring is not cut by its edges.
-        ui.painter().add(focus_ring(p, rect.shrink2(Vec2::new(size::INSET / 2.0, 2.0))));
+        ui.painter().add(focus_ring(p, rect));
     }
     let middle = rect.center().y;
     let left = rect.left() + size::INSET;
@@ -1358,7 +1394,8 @@ pub fn continuity_matrix(
         // onto a row that is available.
         let (order, geometric) = chosen;
         let row_of = |geometric: bool| usize::from(!geometric);
-        let moved = match choice_focus(ui, p, id.with("group"), whole) {
+        let (focused, key) = choice_focus(ui, id.with("group"), whole);
+        let moved = match key {
             Some(egui::Key::ArrowLeft) if order > 0 => Some((order - 1, geometric)),
             Some(egui::Key::ArrowRight) if order < 3 => Some((order + 1, geometric)),
             Some(egui::Key::ArrowUp) if !geometric && rows[row_of(true)] => Some((order, true)),
@@ -1367,6 +1404,7 @@ pub fn continuity_matrix(
         };
         let chosen = moved.unwrap_or(chosen);
         let mut clicked = moved;
+        let mut on_ink = None;
         for (row, geometric) in [(0, true), (1, false)] {
             let enabled = live && rows[row];
             for order in 0..4 {
@@ -1397,6 +1435,9 @@ pub fn continuity_matrix(
                 if let Some(fill) = fill {
                     ui.painter().rect_filled(rect, radius, fill);
                 }
+                if enabled && checked {
+                    on_ink = Some(rect);
+                }
                 if order > 0 {
                     ui.painter().vline(rect.left(), rect.y_range(), egui::Stroke::new(1.0, p.rule));
                 }
@@ -1414,6 +1455,9 @@ pub fn continuity_matrix(
         ui.painter().hline(whole.x_range(), middle, egui::Stroke::new(1.0, p.rule));
         let outline = if live && (rows[0] || rows[1]) { p.edge } else { p.rule };
         ui.painter().rect_stroke(whole, control_radius(), egui::Stroke::new(1.0, outline), egui::StrokeKind::Inside);
+        if focused {
+            choice_ring(ui, p, whole, on_ink);
+        }
         clicked
     })
 }
@@ -1431,7 +1475,7 @@ pub struct ChipLook {
 /// A chip that names a junction's continuity: 26 tall, its text in Base
 /// ink in a rule border, a 1.5 ink border where it overrides Continuity,
 /// the text in pencil where a rule set it; raised under the pointer, the
-/// focus ring around it. Named `name` for a screen reader.
+/// focus ring inside it. Named `name` for a screen reader.
 #[allow(clippy::too_many_arguments)]
 pub fn chip(ui: &mut Ui, p: &Palette, rect: egui::Rect, id: egui::Id, text: &str, look: ChipLook, name: &str, tooltip: &str) -> Response {
     let ChipLook { overridden, derived } = look;
@@ -1503,6 +1547,7 @@ pub fn busy_button(ui: &mut Ui, p: &Palette, width: f32, progress: &str, share: 
         };
         let (ink, hint) = if cancelling { (p.disabled, p.disabled) } else { (p.ink, p.pencil) };
         draw(painter, ink, hint);
+        let mut on_ink = None;
         if let Some(share) = share.filter(|_| !cancelling) {
             let done = (rect.width() * share.clamp(0.0, 1.0)).round();
             if done > 0.0 {
@@ -1510,10 +1555,16 @@ pub fn busy_button(ui: &mut Ui, p: &Palette, width: f32, progress: &str, share: 
                 let clipped = painter.with_clip_rect(filled.intersect(painter.clip_rect()));
                 clipped.rect_filled(rect, control_radius(), p.ink);
                 draw(&clipped, p.sheet, p.key_hint);
+                on_ink = Some(clipped);
             }
         }
+        // The ring in ink over the track, in the sheet colour over the
+        // done part, as the label is.
         if response.has_focus() {
             painter.add(focus_ring(p, rect));
+            if let Some(clipped) = on_ink {
+                clipped.add(focus_ring_on_ink(p, rect));
+            }
         }
     });
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, !cancelling, label));
@@ -1998,6 +2049,30 @@ pub fn combo_width(ui: &Ui, items: &[&str]) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The focus ring stands inside its control, in ink or, over an ink
+    /// fill, in the sheet colour, and leaves room inside it: the content
+    /// of a control that takes it is padded past the ring by a point of
+    /// air at least. A check box's goes around its box, inside its row.
+    #[test]
+    fn the_focus_ring_stays_inside_its_control() {
+        let p = crate::theme::Palette::new(false, 0);
+        let rect = egui::Rect::from_min_size(egui::pos2(10.0, 10.0), Vec2::new(120.0, size::CONTROL_HEIGHT));
+        for (ring, color) in [(focus_ring(&p, rect), p.ink), (focus_ring_on_ink(&p, rect), p.sheet)] {
+            let egui::Shape::Rect(shape) = &ring else { panic!("{ring:?}") };
+            assert_eq!(shape.stroke.color, color);
+            let bounds = ring.visual_bounding_rect();
+            assert!(rect.contains_rect(bounds), "{bounds:?} outside {rect:?}");
+            assert!((bounds.left() - rect.left() - size::FOCUS_GAP).abs() < 0.01, "{bounds:?}");
+        }
+        let reach = size::FOCUS_GAP + Line::Thick.width();
+        for padding in [size::CONTROL_GAP, size::CELL_PADDING, size::LABEL_GAP, size::BUTTON_PADDING, size::INSET] {
+            assert!(padding >= reach + 1.0, "{padding} leaves no air inside the ring");
+        }
+        let face = egui::Rect::from_center_size(rect.left_center() + Vec2::new(size::CHECK_BOX / 2.0, 0.0), Vec2::splat(size::CHECK_BOX));
+        let around = focus_ring_around_box(&p, face).visual_bounding_rect();
+        assert!(around.contains_rect(face) && around.height() <= size::CONTROL_HEIGHT, "{around:?} round {face:?}");
+    }
 
     #[test]
     fn ladder() {

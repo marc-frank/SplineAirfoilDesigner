@@ -8674,6 +8674,67 @@ fn focused(h: &Harness<'static, App>) -> Option<(egui::Id, egui::Rect)> {
     Some((id, h.ctx.read_response(id)?.rect))
 }
 
+/// The focus rings the last frame drew, as far as each reaches: the
+/// rectangles stroked with the thick line (nothing else is, but the drop
+/// overlay round the whole body while a file is dragged over it).
+fn rings(h: &Harness<'static, App>) -> Vec<egui::Rect> {
+    fn walk(shape: &egui::Shape, out: &mut Vec<egui::Rect>) {
+        match shape {
+            egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| walk(s, out)),
+            egui::Shape::Rect(r) if r.stroke.width >= crate::theme::Line::Thick.width() => out.push(shape.visual_bounding_rect()),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    for clipped in &h.output().shapes {
+        walk(&clipped.shape, &mut out);
+    }
+    out
+}
+
+/// What a ring drawn for the control at `at` covers: the named nodes
+/// beside the control (neither holding it nor in it) that it meets.
+fn covered_by(h: &Harness<'static, App>, ring: egui::Rect, at: egui::Rect) -> Vec<String> {
+    use egui_kittest::kittest::{NodeT, Queryable, by};
+    let named = by().predicate(|n| n.bounding_box().is_some() && (n.label().is_some_and(|l| !l.is_empty()) || n.value().is_some_and(|v| !v.is_empty())));
+    h.query_all(named)
+        .filter(|n| {
+            let r = n.rect();
+            r.is_positive() && !r.expand(0.5).contains_rect(at) && !at.expand(0.5).contains_rect(r) && !r.intersects(at) && r.intersects(ring)
+        })
+        .map(|n| format!("{:?} {:?}", n.accesskit_node().label().or(n.accesskit_node().value()), n.rect()))
+        .collect()
+}
+
+/// The condition field has the keys as its column popup opens: it shows
+/// them by its caret and its edge border, with no ring, so nothing covers
+/// the example under it. Tabbing on through the popup, the ring of every
+/// control that takes one covers nothing beside it.
+#[test]
+fn the_focus_ring_covers_no_neighbour() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = small_project(1500.0, 950.0);
+    let column = crate::runs::column_named("Max deviation").unwrap();
+    let head = h.state().explorer.sections.iter().find(|(c, _)| *c == column).unwrap().1;
+    h.state_mut().open_column_popup(column, head);
+    h.run_steps(3);
+    let (_, field) = focused(&h).expect("the condition has the keys");
+    let hint = h.get_by_label("for example >1e-5, <=12, =5 or !=3").rect();
+    let drawn = rings(&h);
+    assert!(drawn.iter().all(|r| !r.intersects(field) && !r.intersects(hint)), "rings {drawn:?} on the field {field:?} or the example {hint:?}");
+    let mut stops = 0;
+    for _ in 0..12 {
+        key(&mut h, egui::Key::Tab, egui::Modifiers::NONE);
+        let Some((_, at)) = focused(&h) else { break };
+        for ring in rings(&h) {
+            stops += 1;
+            let covered = covered_by(&h, ring, at);
+            assert!(covered.is_empty(), "the ring {ring:?} of the control at {at:?} covers {covered:?}");
+        }
+    }
+    assert!(stops > 0, "a control on the way shows the ring");
+}
+
 /// Preferences and Keyboard shortcuts leave the main window live, and take
 /// only the keys meant for them: Enter in the main window, or in a dialog
 /// over them, does not close them; Esc in them while a fit runs closes
@@ -10449,3 +10510,4 @@ fn final_shots_with_a_library() {
         shot(&mut h, &format!("final_911_{name}"));
     }
 }
+

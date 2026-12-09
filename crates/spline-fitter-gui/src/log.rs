@@ -2529,7 +2529,7 @@ impl App {
             ui.painter().vline(rect.right() - 0.5, divider, egui::Stroke::new(1.0, p.rule));
         }
         if response.has_focus() {
-            ui.painter().add(widgets::focus_ring(p, rect.shrink(3.0)));
+            ui.painter().add(widgets::focus_ring(p, rect));
             if ui.input_mut(|i| i.consume_key(egui::Modifiers::ALT, Key::ArrowDown)) {
                 let anchor = if vertical { Rect::from_min_size(rect.right_top(), egui::Vec2::ZERO) } else { rect };
                 self.open_column_popup(column, anchor);
