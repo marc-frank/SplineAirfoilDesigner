@@ -348,17 +348,18 @@ impl App {
             Ok(Some(p)) => p,
         };
         let name = parsed.name.clone().unwrap_or_else(|| filename.to_string());
-        self.offer_corrections(parsed, &source, filename, &name, path, "Loaded", |p| p);
+        self.offer_corrections(parsed, &source, filename, &name, path, "Loaded");
     }
 
     /// Loads a read airfoil; when the reader found mistakes, first shows
     /// them and lets the user choose which corrections to make (all by
-    /// default). `precision` adjusts the read precision.
-    fn offer_corrections(&mut self, parsed: ParsedAirfoil, source: &str, filename: &str, name: &str, path: &str, verb: &str, precision: fn(i32) -> i32) {
+    /// default). The decimals are those the values use: a text without
+    /// decimals (pasted, or a file) is of whole numbers, as in millimetres.
+    fn offer_corrections(&mut self, parsed: ParsedAirfoil, source: &str, filename: &str, name: &str, path: &str, verb: &str) {
         if parsed.cleanup.any() {
-            self.dialog = Some(Dialog::ReadReport(ReadReport::new(parsed, source, filename, name, path, verb, precision)));
+            self.dialog = Some(Dialog::ReadReport(ReadReport::new(parsed, source, filename, name, path, verb)));
         } else {
-            self.set_airfoil(parsed.coords, filename, name, precision(parsed.precision), path, verb);
+            self.set_airfoil(parsed.coords, filename, name, parsed.precision, path, verb);
         }
     }
 
@@ -544,7 +545,7 @@ impl App {
         match parse_airfoil_text(text, None) {
             Some(parsed) if parsed.coords.len() >= MIN_PASTED_POINTS => {
                 let name = parsed.name.clone().unwrap_or_else(|| "Pasted airfoil".into());
-                self.offer_corrections(parsed, "The pasted airfoil", "", &name, "", "Pasted", |p| if p > 0 { p } else { 6 });
+                self.offer_corrections(parsed, "The pasted airfoil", "", &name, "", "Pasted");
             }
             _ => self.fail("No airfoil coordinates on the clipboard: copy x y pairs, one point per line"),
         }
@@ -621,9 +622,11 @@ impl App {
         let (Some(fit), Some(airfoil)) = (self.fit.clone(), self.airfoil.clone()) else { return };
         let name = if airfoil.name.is_empty() { &airfoil.filename } else { &airfoil.name };
         let default = format!("{}_fitted.dat", file_stem(airfoil.file_base(), "airfoil"));
-        let make = |_: &Path| {
-            resample(&fit.curves(), per_side).and_then(|points| airfoil_data_text(&points, Some(name), Some(airfoil.precision.max(6))))
-        };
+        // Where the airfoil was loaded, in its units: with its decimals, and
+        // at least those that resolve a millionth of the chord (6 at unit
+        // chord, 4 for a chord of 250 mm).
+        let decimals = airfoil.precision.max(chord_decimals(airfoil.chord_frame().length));
+        let make = |_: &Path| resample(&fit.curves(), per_side).and_then(|points| airfoil_data_text(&points, Some(name), Some(decimals)));
         match self.save_text_as("Save fitted airfoil", &default, ("Airfoil data", &["dat"]), make) {
             None => self.set_status("Save cancelled"),
             Some(Ok(Some(path))) => self.set_status(format!("{SAVED} {}", path.display())),
@@ -702,7 +705,8 @@ impl App {
                 }
             }
             let units: Units = choice.units.parse()?;
-            Ok(export::text(path, &curves, choice.scale, units)?)
+            // The scale is the exported airfoil's chord.
+            Ok(export::text(path, &curves, choice.scale / airfoil.chord_frame().length, units)?)
         };
         match self.save_text_as("Export CAD", &default, (label, &[suffix.trim_start_matches('.')]), make) {
             None => self.set_status("Export cancelled"),
@@ -1209,4 +1213,14 @@ fn end_saving(sink: ProjectSink) -> Result<bool> {
     return sink.commit().map(|()| true);
     #[cfg(target_arch = "wasm32")]
     Ok(sink.end())
+}
+
+/// The decimals that resolve a millionth of a chord `chord` long: 6 at a
+/// unit chord, fewer for a longer one.
+fn chord_decimals(chord: f64) -> i32 {
+    if chord.is_finite() && chord > 0.0 {
+        ((6.0 - chord.log10()) - 1e-9).ceil().max(0.0) as i32
+    } else {
+        6
+    }
 }

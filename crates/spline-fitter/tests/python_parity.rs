@@ -48,6 +48,15 @@ fn airfoil_reader_matches_python() {
                 // e-notation gave the file none; Rust counts the decimals the
                 // values use, which an integer fills none of (README).
                 let python = case["precision"].as_i64().unwrap();
+                // The ends of these points are the farthest from their
+                // midpoint: no leading edge apart from the trailing edge, so
+                // no chord, and Normalize leaves the points as they are
+                // (Python measured its chord along x).
+                if i == 3 {
+                    assert_eq!((coords, precision), p.as_read(LoadFrame::default()), "case {i}
+{text}");
+                    continue;
+                }
                 let decimals = match i {
                     2 => 3,
                     36 => 4,

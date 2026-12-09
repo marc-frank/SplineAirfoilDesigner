@@ -129,7 +129,8 @@ fn solve(
         .collect();
     // Of the airfoil's own points.
     let squared: Vec<f64> = data.iter().zip(&u).map(|(d, &v)| (evaluate_chain(&curves, v, 0) - d).norm_squared()).collect();
-    let error = chain.rms((squared.iter().sum::<f64>() / squared.len() as f64).sqrt(), || squared.clone());
+    // In chords.
+    let error = chain.frame.per_chord(chain.rms((squared.iter().sum::<f64>() / squared.len() as f64).sqrt(), || squared.clone()));
     monitor.update(&Update {
         kind: UpdateKind::Evaluation,
         control_points: &section_control_points,
@@ -175,7 +176,7 @@ mod tests {
             let junctions = vec![Junction::new(order, false, true).unwrap(); 2];
             let need = minimum_control_points(&[order, order], config.degree);
             let own = vec![true; 159];
-            let chain = Chain { sections: sections.clone(), junctions, need, most: vec![None, Some(8), None], own };
+            let chain = Chain { sections: sections.clone(), junctions, need, most: vec![None, Some(8), None], own, frame: crate::geometry::ChordFrame::UNIT };
             assert_eq!(chain.counts(15), vec![15, 8, 15]);
             for (own, other) in [(0.5, 1.0), (1.0, 0.5)] {
                 let error = |rows| solve(&config, &chain, &mut Unmonitored, own, rows, false).unwrap().error;

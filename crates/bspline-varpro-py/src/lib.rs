@@ -114,13 +114,16 @@ impl Fit {
         array(py, &self.inner.parameters)
     }
 
-    /// RMS distance of the data to their curve points.
+    /// RMS distance of the data to their curve points: in the units of
+    /// the points, of a fit of `fit_airfoil` in chords of the airfoil.
     #[getter]
     fn rms_error(&self) -> f64 {
         self.inner.rms_error
     }
 
-    /// Largest orthogonal distance of a point to the chain, where measured.
+    /// Largest orthogonal distance of a point to the chain, where measured:
+    /// in the units of the points, of a fit of `fit_airfoil` in chords of
+    /// the airfoil.
     #[getter]
     fn max_deviation(&self) -> Option<f64> {
         self.inner.max_deviation
@@ -168,7 +171,9 @@ impl Fit {
         array(py, &diagnostics::distance_to_curves(&to_points(points), &self.curves()))
     }
 
-    /// Quality measures of the fit: curvature fairness and the inflections
+    /// Quality measures of the fit, in the units of its points (where
+    /// `fit_airfoil` and the application give them in chords): curvature
+    /// fairness and the inflections
     /// (where the signed curvature changes sign), the junctions (each its
     /// gap, tangent angle and the jumps of the curvature and its slope, and
     /// `curvature` and `curvature_slope`, the larger of the two sides',
@@ -205,7 +210,7 @@ impl Fit {
         out.set_item("roughness", fairness.roughness)?;
         out.set_item("max_curvature_slope", fairness.max_curvature_slope)?;
         let junctions = PyList::empty(py);
-        for (j, size) in diagnostics::junctions(&curves).into_iter().zip(app::analysis::junction_sizes(&curves)) {
+        for (j, size) in diagnostics::junctions(&curves).into_iter().zip(app::analysis::junction_sizes(&curves, 1.0)) {
             let item = PyDict::new(py);
             item.set_item("gap", j.gap)?;
             item.set_item("tangent_angle", j.tangent_angle)?;
@@ -242,9 +247,12 @@ impl Fit {
 
     /// Writes the curves to STEP (`.step`, `.stp`), IGES (`.igs`, `.iges`)
     /// or DXF (`.dxf`), by the path's suffix. `scale` multiplies the
-    /// coordinates (the chord in `units`); `merge` writes one curve instead
-    /// of one per section; `close_trailing_edge` adds a straight segment
-    /// across a blunt trailing edge. Returns the path written.
+    /// coordinates: for a fit at unit chord it is the chord in `units`; the
+    /// application's Export CAD takes the chord of the exported airfoil
+    /// and multiplies by it over the airfoil's chord. `merge` writes one
+    /// curve instead of one per section; `close_trailing_edge` adds a
+    /// straight segment across a blunt trailing edge. Returns the path
+    /// written.
     #[pyo3(signature = (path, scale = 1.0, units = "mm", merge = false, close_trailing_edge = false))]
     fn export(&self, path: &str, scale: f64, units: &str, merge: bool, close_trailing_edge: bool) -> PyResult<String> {
         let units: export::Units = units.parse().map_err(value_error)?;
@@ -480,6 +488,17 @@ impl ContinuityArg {
 /// that misses the tolerance returns its closest fit with `success` false,
 /// and `message` says how the search ended, as `fit_to_tolerance` does.
 ///
+/// The points may be in any units, placed and turned anyhow (as
+/// `read_airfoil` gives them): the fit runs in their units, and as in the
+/// application every length it takes and gives is in chords of the
+/// airfoil, from the leading edge (the point farthest from the
+/// trailing-edge midpoint) to that midpoint, so `tolerance` 1e-5 means the
+/// same on any file. So are the result's `rms_error` and `max_deviation`
+/// and the place the message names (x along the chord); `deviations` and
+/// `measure` measure in the units of the points. Points at unit chord
+/// already (the leading edge and the trailing-edge midpoint within 5e-3 of
+/// (0, 0) and (1, 0)) are measured as they are.
+///
 /// With `corners` (the default) a junction that sits on a point that is
 /// a clear corner of the data is joined with G0, whatever `continuity`
 /// says of it (one entry per junction of `sections`): with two sections,
@@ -515,7 +534,9 @@ fn fit_airfoil(
     bezier: bool,
 ) -> PyResult<Fit> {
     let points = to_points(points);
-    let tolerance = tolerance.unwrap_or_else(|| airfoil::default_tolerance(&points, decimals));
+    // Lengths in chords of the airfoil.
+    let frame = app::geometry::ChordFrame::of(&points);
+    let tolerance = tolerance.unwrap_or_else(|| frame.per_chord(airfoil::default_tolerance(&points, decimals)));
     let config = app::models::SplineConfig {
         degree,
         num_control_points: if bezier { degree + 1 } else { start_control_points },
@@ -581,7 +602,7 @@ fn fit_airfoil(
         max_deviation: None,
     };
     let deviations = diagnostics::distance_to_curves(&points, &inner.curves());
-    inner.max_deviation = Some(deviations.iter().cloned().fold(0.0, f64::max));
+    inner.max_deviation = Some(frame.per_chord(deviations.iter().cloned().fold(0.0, f64::max)));
     Ok(Fit { inner })
 }
 

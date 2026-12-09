@@ -1,4 +1,9 @@
 //! Batch conversion: fitting every airfoil file of a folder.
+//!
+//! Each file is read as the load window reads it, with every correction,
+//! and placed in the batch's [`LoadFrame`] (by default where the file has
+//! it, in its units); a tolerance is in chords of each airfoil, so one
+//! tolerance means the same for files of any size or units.
 
 use std::path::{Path, PathBuf};
 
@@ -7,7 +12,7 @@ use bspline_varpro::KnotPlacement;
 
 use crate::analysis::default_tolerance;
 use crate::geometry::AirfoilData;
-use crate::io::{decode, parse_airfoil_file, parse_airfoil_text, spline_data_text, ParsedAirfoil, SplineFile};
+use crate::io::{decode, parse_airfoil_file, parse_airfoil_text, spline_data_text, LoadFrame, ParsedAirfoil, SplineFile};
 use crate::models::{OptimizationConfig, OptimizerType, Parameterization, SplineConfig};
 use crate::optimize::{run_optimization, Monitor, RawResult};
 use crate::{bail, Error, Result};
@@ -31,11 +36,14 @@ pub fn num(v: f64) -> String {
     }
 }
 
-/// The batch output file of `stem` fitted with these settings: the degree
-/// always, every other setting when it differs from a new window's, so two
+/// The batch output file of `stem` fitted with these settings, read in
+/// `frame`: the degree always, every other setting when it differs from a
+/// new window's, and the frame when it is not the file's own, so two
 /// different settings never write the same file
-/// (`naca0012.deg5.n30.s3.G2-C1.tol1e-4.spline.dat`).
-pub fn output_name(stem: &str, config: &SplineConfig, opt: &OptimizationConfig, auto_tolerance: bool) -> String {
+/// (`naca0012.deg5.n30.s3.G2-C1.tol1e-4.spline.dat`,
+/// `naca0012.deg5.normalized.aligned.spline.dat`). The tolerance is in
+/// chords.
+pub fn output_name(stem: &str, config: &SplineConfig, opt: &OptimizationConfig, auto_tolerance: bool, frame: LoadFrame) -> String {
     let (reference, reference_opt) = reference_settings();
     let mut parts = vec![stem.to_string(), format!("deg{}", config.degree)];
     if config.num_control_points != reference.num_control_points {
@@ -84,6 +92,12 @@ pub fn output_name(stem: &str, config: &SplineConfig, opt: &OptimizationConfig, 
     if opt.optimize_le_position {
         parts.push("free-le".into());
     }
+    if frame.normalize {
+        parts.push("normalized".into());
+    }
+    if frame.align {
+        parts.push("aligned".into());
+    }
     parts.join(".") + ".spline.dat"
 }
 
@@ -126,10 +140,18 @@ pub struct BatchItem {
     pub corrections: usize,
 }
 
-/// Reads one source file and names its output in `target`.
-pub fn prepare(source: &Path, target: &Path, config: &SplineConfig, opt: &OptimizationConfig, auto_tolerance: bool) -> Result<BatchItem> {
+/// Reads one source file, placed in `frame`, and names its output in
+/// `target`.
+pub fn prepare(
+    source: &Path,
+    target: &Path,
+    config: &SplineConfig,
+    opt: &OptimizationConfig,
+    auto_tolerance: bool,
+    frame: LoadFrame,
+) -> Result<BatchItem> {
     let file_name = source.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-    prepare_parsed(parse_airfoil_file(source)?, &file_name, target, config, opt, auto_tolerance)
+    prepare_parsed(parse_airfoil_file(source)?, &file_name, target, config, opt, auto_tolerance, frame)
 }
 
 /// [`prepare`] for a file already read (the browser reads a batch's files
@@ -141,9 +163,10 @@ pub fn prepare_bytes(
     config: &SplineConfig,
     opt: &OptimizationConfig,
     auto_tolerance: bool,
+    frame: LoadFrame,
 ) -> Result<BatchItem> {
     let file_name = Path::new(name).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-    prepare_parsed(parse_airfoil_text(&decode(bytes), Some(&file_name)), &file_name, target, config, opt, auto_tolerance)
+    prepare_parsed(parse_airfoil_text(&decode(bytes), Some(&file_name)), &file_name, target, config, opt, auto_tolerance, frame)
 }
 
 fn prepare_parsed(
@@ -153,18 +176,21 @@ fn prepare_parsed(
     config: &SplineConfig,
     opt: &OptimizationConfig,
     auto_tolerance: bool,
+    frame: LoadFrame,
 ) -> Result<BatchItem> {
     let Some(parsed) = parsed else { bail!("Failed to parse") };
     let file_name = file_name.to_string();
+    let (coords, precision) = parsed.corrected(frame);
     let name = parsed.name.unwrap_or_else(|| file_name.clone());
     let corrections = parsed.cleanup.findings.len();
-    let airfoil = AirfoilData::new(parsed.coords, config.split(), &file_name, &name, parsed.precision)?;
+    let airfoil = AirfoilData::new(coords, config.split(), &file_name, &name, precision)?;
     let stem = if file_name.is_empty() { &name } else { &file_name };
-    let output = target.join(output_name(stem, config, opt, auto_tolerance));
+    let output = target.join(output_name(stem, config, opt, auto_tolerance, frame));
     Ok(BatchItem { airfoil, output, corrections })
 }
 
-/// Fits one prepared file and writes its spline.
+/// Fits one prepared file and writes its spline (in the units of its
+/// points; its tolerance is in chords).
 pub fn convert(
     item: &BatchItem,
     config: &SplineConfig,
@@ -234,7 +260,7 @@ mod tests {
         let config = SplineConfig { num_control_points: 8, ..SplineConfig::default() };
         let cut = |config: &SplineConfig| {
             ["sharp.dat", "ridge.dat", "round.dat"].map(|name| {
-                let a = prepare(&dir.path().join(name), dir.path(), config, &opt, false).unwrap().airfoil;
+                let a = prepare(&dir.path().join(name), dir.path(), config, &opt, false, LoadFrame::default()).unwrap().airfoil;
                 (a.section_sizes(), a.seams.iter().map(|s| s.corner).collect::<Vec<_>>())
             })
         };
@@ -245,7 +271,7 @@ mod tests {
         // One section has no junction to sit on the sharp nose.
         let one = SplineConfig { num_sections: 1, ..config.clone() };
         assert_eq!(cut(&one).map(|c| c.0), ["[101]", "[29]", "[81]"]);
-        let item = prepare(&dir.path().join("sharp.dat"), dir.path(), &config, &opt, false).unwrap();
+        let item = prepare(&dir.path().join("sharp.dat"), dir.path(), &config, &opt, false, LoadFrame::default()).unwrap();
         let Outcome::Done(result) = convert(&item, &config, &opt, false, &mut crate::optimize::Unmonitored, || false).unwrap() else {
             panic!("not fitted");
         };
@@ -253,6 +279,53 @@ mod tests {
         // The file names the junction as it is joined.
         assert!(result_text(&item, &config, &result).unwrap().contains("G0"));
         assert!(dir.path().join("sharp.deg5.n8.spline.dat").exists());
+    }
+
+    /// A batch reads each file where the file has it, in its units, unless
+    /// its frame asks for Normalize or Align, which the output name then
+    /// says; its tolerance is in chords, so a millimetre file is fitted as
+    /// its unit-chord file is.
+    #[test]
+    fn a_millimetre_file_is_fitted_in_its_units_to_a_tolerance_in_chords() {
+        let dir = tempfile::tempdir().unwrap();
+        let naca = bspline_varpro::airfoil::Naca4::new("2412", true).unwrap().points(41);
+        let write = |name: &str, points: &[crate::Vec2], decimals: usize| {
+            let rows: String = points.iter().map(|p| format!("{:.*} {:.*}\n", decimals, p.x, decimals, p.y)).collect();
+            std::fs::write(dir.path().join(name), format!("{name}\n{rows}")).unwrap();
+        };
+        write("unit.dat", &naca, 6);
+        let mm: Vec<crate::Vec2> = naca.iter().map(|p| p * 250.0 + crate::Vec2::new(40.0, 10.0)).collect();
+        write("mm.dat", &mm, 4);
+        let config = SplineConfig::default();
+        let opt = OptimizationConfig { tolerance: Some(1e-5), ..OptimizationConfig::default() };
+        let frames = [LoadFrame::default(), LoadFrame { normalize: true, align: false }, LoadFrame { normalize: true, align: true }];
+        let item = |name: &str, frame: LoadFrame| prepare(&dir.path().join(name), dir.path(), &config, &opt, false, frame).unwrap();
+        // Where the file has it, in millimetres, with its decimals.
+        let raw = item("mm.dat", frames[0]);
+        assert_eq!((raw.airfoil.coordinates[0], raw.airfoil.precision), (crate::Vec2::new(290.0, 10.0), 4));
+        assert!((raw.airfoil.chord_frame().length - 250.0).abs() < 1e-9);
+        let normalized = item("mm.dat", frames[1]);
+        assert!((normalized.airfoil.coordinates[0] - crate::Vec2::new(1.0, 0.0)).norm() < 1e-12, "{:?}", normalized.airfoil.coordinates[0]);
+        assert_eq!(normalized.airfoil.precision, 6);
+        let names: Vec<String> = frames.map(|f| item("mm.dat", f).output.file_name().unwrap().to_string_lossy().into_owned()).to_vec();
+        assert_eq!(names, ["mm.deg5.tol1e-5.spline.dat", "mm.deg5.tol1e-5.normalized.spline.dat", "mm.deg5.tol1e-5.normalized.aligned.spline.dat"]);
+        assert_eq!(output_name("x", &config, &OptimizationConfig::default(), false, LoadFrame { normalize: false, align: true }), "x.deg5.aligned.spline.dat");
+        // The same tolerance in chords: the same control points, and the
+        // spline written in millimetres.
+        let fit = |item: &BatchItem| match convert(item, &config, &opt, false, &mut crate::optimize::Unmonitored, || false).unwrap() {
+            Outcome::Done(result) => result,
+            other => panic!("{other:?}"),
+        };
+        let (a, b) = (fit(&raw), fit(&item("unit.dat", frames[0])));
+        let (s, t) = (a.search.as_ref().unwrap(), b.search.as_ref().unwrap());
+        assert_eq!((s.count, s.met), (t.count, t.met));
+        // The files round differently (1e-4 of 250 is 4e-7 of the chord).
+        assert!(s.met && (s.max_deviation - t.max_deviation).abs() < 0.1 * t.max_deviation, "{} {}", s.max_deviation, t.max_deviation);
+        assert!((a.section_control_points[0][0] - crate::Vec2::new(290.0, 10.0)).norm() < 1e-9);
+        // The automatic tolerance is in chords too.
+        let auto = crate::analysis::default_tolerance(&raw.airfoil.coordinates, raw.airfoil.precision);
+        let length = bspline_varpro::airfoil::default_tolerance(&raw.airfoil.coordinates, Some(4));
+        assert!(length >= 1e-4 && (auto - length / 250.0).abs() < 1e-15 * auto, "{auto} {length}");
     }
 
     #[test]
@@ -274,7 +347,7 @@ mod tests {
     #[test]
     fn output_names() {
         let (spline, opt) = reference_settings();
-        assert_eq!(output_name("naca0012", &spline, &opt, false), "naca0012.deg5.spline.dat");
+        assert_eq!(output_name("naca0012", &spline, &opt, false, LoadFrame::default()), "naca0012.deg5.spline.dat");
         let config = SplineConfig {
             num_control_points: 30,
             num_sections: 3,
@@ -286,15 +359,15 @@ mod tests {
             knot_placement: KnotPlacement::Uniform,
             ..Default::default()
         };
-        assert_eq!(output_name("naca0012", &config, &o, false), "naca0012.deg5.n30.s3.G2-C1.tol1e-4.spline.dat");
+        assert_eq!(output_name("naca0012", &config, &o, false, LoadFrame::default()), "naca0012.deg5.n30.s3.G2-C1.tol1e-4.spline.dat");
         let o = OptimizationConfig {
             tolerance: Some(1e-5),
             knot_placement: KnotPlacement::Free,
             ..Default::default()
         };
-        assert_eq!(output_name("naca0012", &spline, &o, true), "naca0012.deg5.tol-auto.knots-free.spline.dat");
+        assert_eq!(output_name("naca0012", &spline, &o, true, LoadFrame::default()), "naca0012.deg5.tol-auto.knots-free.spline.dat");
         let gap = OptimizationConfig { knot_placement: KnotPlacement::Free, min_knot_gap: 0.02, ..Default::default() };
-        assert_eq!(output_name("x", &spline, &gap, false), "x.deg5.knots-free.gap0.02.spline.dat");
+        assert_eq!(output_name("x", &spline, &gap, false, LoadFrame::default()), "x.deg5.knots-free.gap0.02.spline.dat");
         let config = SplineConfig {
             degree: 3,
             continuity: crate::models::ContinuityMode::G2,
@@ -309,11 +382,11 @@ mod tests {
             optimize_le_position: true,
             ..Default::default()
         };
-        assert_eq!(output_name("x", &config, &o, false), "x.deg3.C2.lsq.arc-length.smooth0.01.free-le.spline.dat");
+        assert_eq!(output_name("x", &config, &o, false, LoadFrame::default()), "x.deg3.C2.lsq.arc-length.smooth0.01.free-le.spline.dat");
         let one = SplineConfig { num_sections: 1, ..spline.clone() };
-        assert_eq!(output_name("x", &one, &opt, false), "x.deg5.s1.spline.dat");
+        assert_eq!(output_name("x", &one, &opt, false, LoadFrame::default()), "x.deg5.s1.spline.dat");
         // Corners left alone, where a new window joins them with G0.
         let smooth = SplineConfig { split_at_corners: false, continuity: crate::models::ContinuityMode::G2, ..spline };
-        assert_eq!(output_name("x", &smooth, &opt, false), "x.deg5.G2.no-corners.spline.dat");
+        assert_eq!(output_name("x", &smooth, &opt, false, LoadFrame::default()), "x.deg5.G2.no-corners.spline.dat");
     }
 }

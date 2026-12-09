@@ -130,15 +130,15 @@ fn joined(r: &Run) -> bool {
     curved(r) && r.result.section_control_points.len() > 1
 }
 
-/// Where the worst point is: its x and side ("0.570, lower"), "nose" at
-/// the leading edge; sorted by x. The side as the report says it: beside
-/// the nose of the run's own cut, by the outline's orientation
-/// ([`spline_fitter::geometry::side_on_cut`]).
+/// Where the worst point is: its x/c along the chord and side ("0.570,
+/// lower"), "nose" at the leading edge; sorted by x/c. The side as the
+/// report says it: beside the nose of the run's own cut, by the outline's
+/// orientation ([`spline_fitter::geometry::side_on_cut`]).
 fn worst_place(r: &Run, of: Of) -> Cell {
     let Some(report) = r.result.report.as_ref() else { return Cell::Empty };
     match report.worst_point {
         Some(i) if i < of.points.len() => {
-            let x = of.points[i].x;
+            let x = spline_fitter::geometry::ChordFrame::of(of.points).along(of.points[i]);
             let place = spline_fitter::geometry::Place::Point(i);
             let text = match spline_fitter::geometry::side_on_cut(of.points, r.cut.as_ref(), r.spline_config.num_sections, &place) {
                 Side::Upper => format!("{}, upper", number(x, ".3f")),
@@ -155,15 +155,14 @@ fn worst_place(r: &Run, of: Of) -> Cell {
 
 /// Whether a junction of the run jumps against the continuity it was
 /// fitted with, as the report's junction caution judges it
-/// ([`JunctionReport::contradicts`]), from the measures stored: on the
-/// airfoil's chord, against each junction's size. Blank where a measure is
+/// ([`JunctionReport::contradicts`]), from the measures stored (in chords
+/// of the airfoil), against each junction's size. Blank where a measure is
 /// not there yet; not used where the run's fitted continuity is not known.
-fn junction_caution(r: &Run, of: Of) -> Cell {
+fn junction_caution(r: &Run, _of: Of) -> Cell {
     let Some(fitted) = r.curve_continuity() else { return Cell::Empty };
-    let chord = crate::profiles::chord_length(of.points).unwrap_or(1.0);
     let jumps = |f: &FairnessReport| {
         let sized = f.junctions.iter().all(|j| j.size.is_some());
-        sized.then(|| f.junctions.iter().zip(&fitted).any(|(j, label)| j.contradicts(crate::report::order_of(label), chord).is_some()))
+        sized.then(|| f.junctions.iter().zip(&fitted).any(|(j, label)| j.contradicts(crate::report::order_of(label)).is_some()))
     };
     fairness(r, jumps, Cell::Bool)
 }

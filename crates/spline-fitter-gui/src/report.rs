@@ -162,11 +162,12 @@ fn fact(label: impl Into<String>, value: impl Into<String>) -> Fact {
 }
 
 /// Where a place on an airfoil is (a point, or a junction inserted between
-/// two): "at x 0.570, lower side", or "at the nose", beside the nose as the
-/// airfoil is cut ([`AirfoilData::side_of`]), so that a run is described on
-/// the cut it was fitted on.
+/// two): "at x 0.570, lower side" (x/c, along the chord from the leading
+/// edge, [`spline_fitter::geometry::ChordFrame`]), or "at the nose", beside
+/// the nose as the airfoil is cut ([`AirfoilData::side_of`]), so that a run
+/// is described on the cut it was fitted on.
 fn place_of(airfoil: &AirfoilData, at: &Place) -> String {
-    let x = at.point(&airfoil.coordinates).x;
+    let x = airfoil.chord_frame().along(at.point(&airfoil.coordinates));
     match airfoil.side_of(at) {
         Side::Upper => format!("at x {}, upper side", number(x, ".3f")),
         Side::Lower => format!("at x {}, lower side", number(x, ".3f")),
@@ -458,20 +459,20 @@ impl App {
         let report = fit.report.as_ref();
         let rows = report.map(|r| r.junction_rows()).unwrap_or_default();
         let measures = report.and_then(|r| r.fairness.as_ref()).map(|f| f.junctions.as_slice()).unwrap_or_default();
-        // The outline's chord (from its trailing edge to the point farthest
-        // from it), whatever cut is on screen: it is of the outline.
-        let chord = self.airfoil.as_ref().and_then(|a| crate::profiles::chord_length(&a.coordinates)).unwrap_or(1.0);
+        // The outline's chord, whatever cut is on screen: it is of the
+        // outline. The report gives the jumps in it.
+        let chord = self.airfoil.as_ref().map_or(1.0, |a| a.chord_frame().length);
         let airfoil = self.airfoil.as_ref().filter(|a| a.num_sections() == sections);
         // What the jumps are measured against, κ and dκ/ds where they are,
         // as the report keeps them; measured here only where it lacks them.
-        let sizes = if measures.iter().any(|m| m.size.is_none()) { spline_fitter::analysis::junction_sizes(&fit.curves()) } else { Vec::new() };
+        let sizes = if measures.iter().any(|m| m.size.is_none()) { spline_fitter::analysis::junction_sizes(&fit.curves(), chord) } else { Vec::new() };
         (0..sections.saturating_sub(1))
             .map(|k| {
                 let label = fitted.get(k).cloned();
                 let caution = label.as_ref().zip(measures.get(k)).and_then(|(label, m)| {
                     let m = spline_fitter::analysis::JunctionReport { size: m.size.or(sizes.get(k).copied()), ..*m };
                     // In the readout's own form, as the measures under it.
-                    let (what, by) = match m.contradicts(order_of(label), chord)? {
+                    let (what, by) = match m.contradicts(order_of(label))? {
                         Jump::Curvature(v) => ("the curvature", v),
                         Jump::CurvatureSlope(v) => ("the slope of the curvature, dκ/ds,", v),
                     };

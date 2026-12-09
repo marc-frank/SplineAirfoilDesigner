@@ -1,5 +1,13 @@
 //! Measuring a fit: orthogonal deviation, fairness, junction continuity,
 //! leading-edge radius, thickness and camber.
+//!
+//! The fit runs in the units of the points; a report gives every length in
+//! chords of the outline ([`ChordFrame`]): the deviations, the tolerance,
+//! the rounding of the data, the leading-edge radius and the junction gaps
+//! divided by the chord, the curvature and its jumps multiplied by it, the
+//! slope of the curvature and its jumps by its square and the roughness by
+//! its cube. So 1e-5 means the same on any file, and the reports of an
+//! airfoil at unit chord are what they always were.
 
 pub use bspline_varpro::airfoil::ToleranceSource;
 use bspline_varpro::airfoil::{default_tolerance as library_default_tolerance, leading_edge_radius, thickness_and_camber, Shape};
@@ -8,6 +16,7 @@ use bspline_varpro::diagnostics::{curvature_inflections, fairness, junctions, pr
 use bspline_varpro::{interior_knots, BSpline};
 
 use crate::formatting::number;
+use crate::geometry::ChordFrame;
 use crate::models::{FitResult, ToleranceMetric};
 use crate::Vec2;
 
@@ -70,15 +79,17 @@ pub struct Adopted {
 }
 
 /// The [`JunctionSize`] at each junction of consecutive curves, where one
-/// ends and the next starts.
-pub fn junction_sizes(curves: &[BSpline]) -> Vec<JunctionSize> {
+/// ends and the next starts, on a chord of `chord` (in the units of the
+/// curves; [`ChordFrame::length`]).
+pub fn junction_sizes(curves: &[BSpline], chord: f64) -> Vec<JunctionSize> {
+    let (k, s) = (chord, chord * chord);
     curves
         .windows(2)
         .map(|w| {
             let (a, b) = (&w[0], &w[1]);
             let (ka, sa) = a.curvature_and_slope(a.knots[a.knots.len() - 1]);
             let (kb, sb) = b.curvature_and_slope(b.knots[0]);
-            JunctionSize { curvature: ka.abs().max(kb.abs()), curvature_slope: sa.abs().max(sb.abs()) }
+            JunctionSize { curvature: ka.abs().max(kb.abs()) * k, curvature_slope: sa.abs().max(sb.abs()) * s }
         })
         .collect()
 }
@@ -92,24 +103,21 @@ impl JunctionReport {
     /// cost, which settles its values to the square root of that share of
     /// their size. So a jump is measured against the size of what jumps
     /// there (its [`Self::size`], [`junction_sizes`]; one not measured is
-    /// taken as none), on the outline scaled to a unit chord (`chord`, of
-    /// the outline as it is), and against 1 where that is smaller: a jump
-    /// past that root of it is one the fit did not mean. Fits of NACA
-    /// outlines join with jumps of 1e-10 and less; at a sharp nose, where
-    /// κ is 1e3 and dκ/ds 3e5, rounding alone leaves jumps of 1e-3 in
-    /// dκ/ds, a billionth of it.
-    pub fn contradicts(&self, order: usize, chord: f64) -> Option<Jump> {
+    /// taken as none), both on a unit chord as a report gives them, and
+    /// against 1 where that is smaller: a jump past that root of it is one
+    /// the fit did not mean. Fits of NACA outlines join with jumps of 1e-10
+    /// and less; at a sharp nose, where κ is 1e3 and dκ/ds 3e5, rounding
+    /// alone leaves jumps of 1e-3 in dκ/ds, a billionth of it.
+    pub fn contradicts(&self, order: usize) -> Option<Jump> {
         let size = self.size.unwrap_or_default();
         let resolution = bspline_varpro::LM_TOLERANCE.sqrt();
-        let chord = if chord.is_finite() && chord > 0.0 { chord } else { 1.0 };
-        // Of its size on a unit chord, or 1; a size not a number is 1.
+        // Of its size, or 1; a size not a number is 1.
         let scale = |size: f64| if size.is_finite() { size.max(1.0) } else { 1.0 };
         // Not a number is no measure, and so no jump.
-        if order >= 2 && self.curvature_jump * chord > resolution * scale(size.curvature * chord) {
+        if order >= 2 && self.curvature_jump > resolution * scale(size.curvature) {
             return Some(Jump::Curvature(self.curvature_jump));
         }
-        let unit = chord * chord;
-        if order >= 3 && self.curvature_slope_jump * unit > resolution * scale(size.curvature_slope * unit) {
+        if order >= 3 && self.curvature_slope_jump > resolution * scale(size.curvature_slope) {
             return Some(Jump::CurvatureSlope(self.curvature_slope_jump));
         }
         None
@@ -126,7 +134,8 @@ pub struct ShapeReport {
     pub max_camber_x: f64,
 }
 
-/// Quality measurements of a fit.
+/// Quality measurements of a fit, every length in chords of its outline
+/// (the module's doc).
 ///
 /// Every measure is taken once, of the fit's curves and its outline's
 /// points: when the run is fitted ([`fit_report_for`]), or, for a report
@@ -168,7 +177,9 @@ pub struct Report {
     pub shape_measured: bool,
 }
 
-/// Measures a fit against the sections it was fitted to.
+/// Measures a fit against the sections it was fitted to (cut from an
+/// outline, whose chord its lengths are given in), with a `tolerance` in
+/// chords.
 pub fn fit_report(sections: &[Vec<Vec2>], fit: &FitResult, precision: Option<i32>, tolerance: Option<f64>) -> Report {
     fit_report_for(sections, fit, precision, tolerance, ToleranceMetric::MaxDeviation)
 }
@@ -183,19 +194,22 @@ pub fn fit_report_for(
 ) -> Report {
     let curves = fit.curves();
     let data = chain_data(sections);
+    // The sections' points are the outline's: its first and last, and
+    // every other point, once.
+    let frame = ChordFrame::of(&data);
     let (distances, deviation) = deviations(&data, &curves);
     // A point no curve comes near (a diverged fit) is infinitely far, as
     // the library measures it for the tolerance search
     // ([`bspline_varpro::chain::chain_deviations`]): the fit misses every
     // tolerance. It has no worst point all the same, as no distance is a
     // number to place one at.
-    let distance: Vec<f64> = deviation.iter().map(|&d| if d.is_nan() { f64::INFINITY } else { d }).collect();
+    let distance: Vec<f64> = deviation.iter().map(|&d| if d.is_nan() { f64::INFINITY } else { frame.per_chord(d) }).collect();
     let section_max_deviation = section_points(sections, curves.len(), &distances, &deviation)
         .iter()
         .map(|points| points.iter().map(|&i| distance[i]).fold(0.0, f64::max))
         .collect();
     let degree = fit.degree;
-    let fairness = fairness_report(&curves, degree);
+    let fairness = fairness_report(&curves, degree, frame.length);
     let max_deviation = distance.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     let mut report = Report {
         max_deviation,
@@ -213,7 +227,7 @@ pub fn fit_report_for(
         shape: airfoil_shape(&curves),
         shape_measured: true,
     };
-    report.echo(fit, precision, tolerance, tolerance_metric);
+    report.echo(fit, precision, frame.length, tolerance, tolerance_metric);
     report
 }
 
@@ -241,29 +255,35 @@ fn section_points(sections: &[Vec<Vec2>], count: usize, distances: &[Vec<f64>], 
 }
 
 /// The curvature measures of a fitted chain of `degree`, `None` below
-/// degree 2: with the inflections, and each junction with its size.
-pub fn fairness_report(curves: &[BSpline], degree: usize) -> Option<FairnessReport> {
+/// degree 2: with the inflections, and each junction with its size, on a
+/// chord of `chord` (in the units of the curves; [`ChordFrame::length`]):
+/// κ and its jumps times the chord, dκ/ds and its jumps times its square,
+/// the roughness times its cube, the gaps and the leading-edge radius
+/// divided by it. A chord of 1 leaves every value as measured.
+pub fn fairness_report(curves: &[BSpline], degree: usize, chord: f64) -> Option<FairnessReport> {
     (degree >= 2).then(|| {
         let f = fairness(curves);
-        let sizes = junction_sizes(curves);
+        let sizes = junction_sizes(curves, chord);
+        let unit = chord != 1.0;
+        let times = |v: f64, power: i32| if unit { v * chord.powi(power) } else { v };
         FairnessReport {
             curvature_extrema: f.curvature_extrema,
             inflections: Some(curvature_inflections(curves).len()),
-            roughness: f.roughness,
-            max_curvature_slope: f.max_curvature_slope,
-            max_curvature: f.max_curvature,
+            roughness: times(f.roughness, 3),
+            max_curvature_slope: times(f.max_curvature_slope, 2),
+            max_curvature: times(f.max_curvature, 1),
             junctions: junctions(curves)
                 .into_iter()
                 .zip(sizes)
                 .map(|(j, size)| JunctionReport {
-                    gap: j.gap,
+                    gap: times(j.gap, -1),
                     tangent_angle_deg: j.tangent_angle.to_degrees(),
-                    curvature_jump: j.curvature_jump,
-                    curvature_slope_jump: j.curvature_slope_jump,
+                    curvature_jump: times(j.curvature_jump, 1),
+                    curvature_slope_jump: times(j.curvature_slope_jump, 2),
                     size: Some(size),
                 })
                 .collect(),
-            leading_edge_radius: Some(leading_edge_radius(curves)).filter(|r| !r.is_nan()),
+            leading_edge_radius: Some(leading_edge_radius(curves)).filter(|r| !r.is_nan()).map(|r| times(r, -1)),
         }
     })
 }
@@ -341,11 +361,12 @@ impl ShapeReport {
 impl Report {
     /// Fills what the report tells of the fit and its settings rather than
     /// measures: the control points and distinct interior knots of `fit`
-    /// per section, its degree, the tolerance with what it limits, and the
-    /// precision floor of data of `precision` decimals. A project file
-    /// keeps only the measurements, so reading one fills these again
-    /// exactly as fitting did.
-    pub fn echo(&mut self, fit: &FitResult, precision: Option<i32>, tolerance: Option<f64>, tolerance_metric: ToleranceMetric) {
+    /// per section, its degree, the tolerance (in chords) with what it
+    /// limits, and the precision floor of data of `precision` decimals, in
+    /// chords of `chord` (the outline's, in the units of its points;
+    /// [`ChordFrame::length`]). A project file keeps only the measurements,
+    /// so reading one fills these again exactly as fitting did.
+    pub fn echo(&mut self, fit: &FitResult, precision: Option<i32>, chord: f64, tolerance: Option<f64>, tolerance_metric: ToleranceMetric) {
         let sections = fit.section_control_points.len().min(fit.section_knots.len());
         self.control_points = fit.num_control_points();
         self.section_control_points = fit.section_counts();
@@ -354,7 +375,7 @@ impl Report {
         self.degree = fit.degree;
         self.tolerance = tolerance;
         self.tolerance_metric = tolerance_metric;
-        self.precision_floor = precision.map(rounding_of_decimals);
+        self.precision_floor = precision.map(|p| if chord == 1.0 { rounding_of_decimals(p) } else { rounding_of_decimals(p) / chord });
     }
 
     /// Whether a curvature measure is missing: the curvature measures of a
@@ -384,21 +405,22 @@ impl Report {
     /// no deviation that is a number has none, and so is measured each
     /// time it is asked, which for one run is quick), the curvature
     /// measures where the report has none, else only the inflections and
-    /// the junctions' sizes it lacks; with `shape`, the shape where it was
-    /// not measured. The shape it measured, of which the report keeps the
-    /// maxima, for a chart of it.
+    /// the junctions' sizes it lacks (in chords of the outline); with
+    /// `shape`, the shape where it was not measured. The shape it measured,
+    /// of which the report keeps the maxima, for a chart of it.
     pub fn complete(&mut self, outline: &[Vec2], curves: &[BSpline], degree: usize, shape: bool) -> Option<Shape> {
         if self.worst_point.is_none() {
             self.worst_point = worst_point(outline, curves);
         }
+        let chord = || ChordFrame::of(outline).length;
         match &mut self.fairness {
-            None => self.fairness = fairness_report(curves, degree),
+            None => self.fairness = fairness_report(curves, degree, chord()),
             Some(f) => {
                 if f.inflections.is_none() {
                     f.inflections = Some(curvature_inflections(curves).len());
                 }
                 if f.junctions.iter().any(|j| j.size.is_none()) {
-                    for (j, size) in f.junctions.iter_mut().zip(junction_sizes(curves)) {
+                    for (j, size) in f.junctions.iter_mut().zip(junction_sizes(curves, chord())) {
                         j.size.get_or_insert(size);
                     }
                 }
@@ -704,18 +726,19 @@ pub fn foot_points(points: &[Vec2], curves: &[BSpline]) -> FootPoints {
     result
 }
 
-/// A tolerance a fit can meet: from the decimals of the coordinates (an
-/// outline's precision: 0 is whole numbers), never read again from points
-/// that may have been turned or scaled since they were rounded, and the
-/// noise of the points.
+/// A tolerance a fit can meet, in chords of the outline ([`ChordFrame`]):
+/// from the decimals of the coordinates (an outline's precision: 0 is whole
+/// numbers), never read again from points that may have been turned or
+/// scaled since they were rounded, and the noise of the points.
 pub fn default_tolerance(coordinates: &[Vec2], precision: i32) -> f64 {
-    library_default_tolerance(coordinates, Some(precision))
+    ChordFrame::of(coordinates).per_chord(library_default_tolerance(coordinates, Some(precision)))
 }
 
 /// [`default_tolerance`] and which of its rules set it: the last decimal
 /// of the file, the noise of the points or the airfoil's size (its chord).
 pub fn default_tolerance_and_source(coordinates: &[Vec2], precision: i32) -> (f64, ToleranceSource) {
-    bspline_varpro::airfoil::default_tolerance_and_source(coordinates, Some(precision))
+    let (tolerance, source) = bspline_varpro::airfoil::default_tolerance_and_source(coordinates, Some(precision));
+    (ChordFrame::of(coordinates).per_chord(tolerance), source)
 }
 
 #[cfg(test)]
@@ -732,34 +755,30 @@ mod tests {
         };
         let j = at(JunctionSize::default());
         // As fitted: G2 jumps of 1e-10 in κ, and dκ/ds free to jump.
-        assert_eq!(j(1e-10, 2e3).contradicts(2, 1.0), None);
-        assert_eq!(j(1e-10, 3e-8).contradicts(3, 1.0), None);
-        assert_eq!(j(0.42, 0.0).contradicts(2, 1.0), Some(Jump::Curvature(0.42)));
-        assert_eq!(j(0.42, 5.0).contradicts(3, 1.0), Some(Jump::Curvature(0.42)), "κ first");
-        assert_eq!(j(0.0, 5.0).contradicts(3, 1.0), Some(Jump::CurvatureSlope(5.0)));
-        assert_eq!(j(0.42, 5.0).contradicts(1, 1.0), None, "G1 lets κ jump");
-        // On a chord of 1000 a jump of 1e-6 in κ is 1e-3 on a unit chord.
-        assert_eq!(j(1e-6, 0.0).contradicts(2, 1000.0), Some(Jump::Curvature(1e-6)));
-        assert_eq!(j(1e-6, 0.0).contradicts(2, 1.0), None);
-        assert_eq!(j(f64::NAN, f64::NAN).contradicts(3, 1.0), None);
+        assert_eq!(j(1e-10, 2e3).contradicts(2), None);
+        assert_eq!(j(1e-10, 3e-8).contradicts(3), None);
+        assert_eq!(j(0.42, 0.0).contradicts(2), Some(Jump::Curvature(0.42)));
+        assert_eq!(j(0.42, 5.0).contradicts(3), Some(Jump::Curvature(0.42)), "κ first");
+        assert_eq!(j(0.0, 5.0).contradicts(3), Some(Jump::CurvatureSlope(5.0)));
+        assert_eq!(j(0.42, 5.0).contradicts(1), None, "G1 lets κ jump");
+        // On a chord of 1000 a jump of 1e-6 in κ is 1e-3 on a unit chord,
+        // which a report gives.
+        assert_eq!(j(1e-3, 0.0).contradicts(2), Some(Jump::Curvature(1e-3)));
+        assert_eq!(j(1e-6, 0.0).contradicts(2), None);
+        assert_eq!(j(f64::NAN, f64::NAN).contradicts(3), None);
         // A size not measured is taken as none.
-        assert_eq!(JunctionReport { size: None, ..j(0.42, 0.0) }.contradicts(2, 1.0), Some(Jump::Curvature(0.42)));
+        assert_eq!(JunctionReport { size: None, ..j(0.42, 0.0) }.contradicts(2), Some(Jump::Curvature(0.42)));
         // At a sharp nose, fitted G3 (E904 of the airfoil library): κ 1e3
         // and dκ/ds 3.2e5 on both sides, which rounding leaves 7.4e-4 apart,
         // a jump of 2.3e-9 of it.
         let nose = at(JunctionSize { curvature: 1.034082e3, curvature_slope: 3.222160e5 });
-        assert_eq!(nose(2e-9, 7.4e-4).contradicts(3, 1.0), None);
+        assert_eq!(nose(2e-9, 7.4e-4).contradicts(3), None);
         // A jump of a thousandth of it is one.
-        assert_eq!(nose(0.0, 322.0).contradicts(3, 1.0), Some(Jump::CurvatureSlope(322.0)));
-        assert_eq!(nose(1.03, 0.0).contradicts(3, 1.0), Some(Jump::Curvature(1.03)));
-        // Its size is on the unit chord too: on a chord of 1000 that nose
-        // measures κ 1.03 and dκ/ds 0.322, so their jumps are judged so.
-        let nose_mm = at(JunctionSize { curvature: 1.034082, curvature_slope: 0.322216 });
-        assert_eq!(nose_mm(2e-12, 7.4e-10).contradicts(3, 1000.0), None);
-        assert_eq!(nose_mm(0.0, 3.22e-4).contradicts(3, 1000.0), Some(Jump::CurvatureSlope(3.22e-4)));
+        assert_eq!(nose(0.0, 322.0).contradicts(3), Some(Jump::CurvatureSlope(322.0)));
+        assert_eq!(nose(1.03, 0.0).contradicts(3), Some(Jump::Curvature(1.03)));
         // A size not a number judges as 1.
         let none = at(JunctionSize { curvature: f64::NAN, curvature_slope: f64::INFINITY });
-        assert_eq!(none(0.42, 0.0).contradicts(2, 1.0), Some(Jump::Curvature(0.42)));
+        assert_eq!(none(0.42, 0.0).contradicts(2), Some(Jump::Curvature(0.42)));
     }
 
     /// The sizes at a junction are the larger of its two sides', measured
@@ -770,7 +789,7 @@ mod tests {
         // A bend, then a curve almost straight on from where it ends.
         let bend = BSpline::uniform(3, vec![Vec2::new(0.0, 0.0), Vec2::new(0.3, 0.2), Vec2::new(0.6, 0.1), Vec2::new(1.0, 0.0)]).unwrap();
         let flat = BSpline::uniform(3, vec![Vec2::new(1.0, 0.0), Vec2::new(1.4, -0.1), Vec2::new(1.8, -0.2), Vec2::new(2.2, -0.3)]).unwrap();
-        let sizes = super::junction_sizes(&[bend.clone(), flat.clone()]);
+        let sizes = super::junction_sizes(&[bend.clone(), flat.clone()], 1.0);
         assert_eq!(sizes.len(), 1);
         let (ka, sa) = bend.curvature_and_slope(bend.domain().1);
         let (kb, sb) = flat.curvature_and_slope(flat.domain().0);
@@ -924,7 +943,7 @@ mod tests {
                 ..c.clone()
             })
             .collect();
-        let (same, other) = (fairness_report(&curves, 5).unwrap(), fairness_report(&reversed, 5).unwrap());
+        let (same, other) = (fairness_report(&curves, 5, 1.0).unwrap(), fairness_report(&reversed, 5, 1.0).unwrap());
         for (a, b, exact) in [(&same, &other, true), (&f, &b, false)] {
             // The curves listed the other way measure to within rounding;
             // a fit of the file listed the other way to within the fit.
@@ -1177,7 +1196,11 @@ mod tests {
             message: String::new(),
         };
         let r = fit_report(&[a.clone(), b.clone()], &fit(curves.clone()), None, None);
-        let junction = (0..2).map(|s| project(&[Vec2::zeros()], &fit(curves.clone()).curves()[s])[0].1).fold(f64::INFINITY, f64::min);
+        // In chords of the outline, whose trailing edge is 0.01 below its
+        // nose.
+        let chord = ChordFrame::of(&[a.clone(), b[1..].to_vec()].concat()).length;
+        assert!((chord - 1.0001f64.sqrt()).abs() < 1e-15, "{chord}");
+        let junction = (0..2).map(|s| project(&[Vec2::zeros()], &fit(curves.clone()).curves()[s])[0].1).fold(f64::INFINITY, f64::min) / chord;
         assert!(junction > 0.0099 && r.section_max_deviation.iter().all(|&d| d == junction), "{:?} {junction}", r.section_max_deviation);
         let backwards = |p: &[Vec2]| p.iter().rev().copied().collect::<Vec<_>>();
         let reversed = fit_report(&[backwards(&b), backwards(&a)], &fit(curves.iter().rev().map(|c| backwards(c)).collect()), None, None);

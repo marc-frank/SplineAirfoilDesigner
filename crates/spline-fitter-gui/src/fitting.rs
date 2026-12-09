@@ -50,6 +50,8 @@ pub struct Batch {
     config: SplineConfig,
     opt: OptimizationConfig,
     auto: bool,
+    /// Where each file is placed as it is read.
+    frame: spline_fitter::io::LoadFrame,
     item: Option<BatchItem>,
     done: usize,
     failed: usize,
@@ -1118,6 +1120,7 @@ impl App {
             config,
             opt,
             auto,
+            frame: self.batch_frame,
             item: None,
             done: 0,
             failed: 0,
@@ -1142,9 +1145,9 @@ impl App {
             let prepared = match &batch.read {
                 Some(read) => {
                     let bytes = read.sources.get(&file).map_or(&[][..], Vec::as_slice);
-                    prepare_bytes(&file, bytes, &batch.target, &batch.config, &batch.opt, batch.auto)
+                    prepare_bytes(&file, bytes, &batch.target, &batch.config, &batch.opt, batch.auto, batch.frame)
                 }
-                None => prepare(&batch.source.join(&file), &batch.target, &batch.config, &batch.opt, batch.auto),
+                None => prepare(&batch.source.join(&file), &batch.target, &batch.config, &batch.opt, batch.auto, batch.frame),
             };
             let exists = |item: &BatchItem| match &batch.read {
                 Some(read) => item.output.file_name().is_some_and(|n| read.existing.contains(&*n.to_string_lossy())),

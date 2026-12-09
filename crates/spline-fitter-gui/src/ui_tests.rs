@@ -1165,7 +1165,7 @@ fn zoom_to_every_mistake(h: &mut Harness<'static, App>, parsed: spline_fitter::i
     let span = all.width().max(all.height());
     let list = parsed.cleanup.findings.clone();
     assert!(!list.is_empty(), "{name}: a file with mistakes");
-    h.state_mut().dialog = Some(Dialog::ReadReport(ReadReport::new(parsed, name, name, name, "", "Opened", |p| p)));
+    h.state_mut().dialog = Some(Dialog::ReadReport(ReadReport::new(parsed, name, name, name, "", "Opened")));
     h.run_steps(2);
     let shown = |h: &Harness<'static, App>| match &h.state().dialog {
         Some(Dialog::ReadReport(r)) => r.view.shown.expect("a frame was drawn"),
@@ -1663,7 +1663,7 @@ fn values_are_copied_from_the_tables() {
     let text: String = std::iter::once("made up\n".to_string()).chain(points.iter().map(|(x, y)| format!("{x:.6} {y:.6}\n"))).collect();
     let parsed = spline_fitter::io::parse_airfoil_text(&text, Some("made_up")).unwrap();
     let finding = parsed.cleanup.findings[0].clone();
-    h.state_mut().dialog = Some(crate::dialogs::Dialog::ReadReport(crate::dialogs::ReadReport::new(parsed, "made_up", "made_up", "made_up", "", "Opened", |p| p)));
+    h.state_mut().dialog = Some(crate::dialogs::Dialog::ReadReport(crate::dialogs::ReadReport::new(parsed, "made_up", "made_up", "made_up", "", "Opened")));
     h.run_steps(2);
     assert!(copied(&mut h).is_empty(), "no row is selected yet");
     if let Some(crate::dialogs::Dialog::ReadReport(r)) = &mut h.state_mut().dialog {
@@ -3345,7 +3345,7 @@ fn a_jump_at_a_sharp_nose_is_judged_by_its_size() {
         let run = h.state().projects.shown().cloned();
         let facts = h.state().junction_facts(&fit, run.as_ref());
         let m = fit.report.as_ref().unwrap().fairness.as_ref().unwrap().junctions[0];
-        let size = spline_fitter::analysis::junction_sizes(&fit.curves())[0];
+        let size = spline_fitter::analysis::junction_sizes(&fit.curves(), 1.0)[0];
         // The log's Junction caution column says the same, from the
         // measures the run stores.
         let mut stored = run.unwrap();
@@ -8318,7 +8318,7 @@ fn batch_convert_says_what_it_will_do() {
     h.run_steps(2);
     let app = h.state();
     let (config, opt) = (app.settings.spline_config().unwrap(), app.settings.optimization_config().unwrap());
-    let done = spline_fitter::batch::output_name("a", &config, &opt, app.settings.auto_tolerance);
+    let done = spline_fitter::batch::output_name("a", &config, &opt, app.settings.auto_tolerance, app.batch_frame);
     std::fs::write(target.path().join(done), "").unwrap();
     h.state_mut().dialog = Some(Dialog::batch());
     h.run_steps(3);
@@ -8622,7 +8622,7 @@ fn dialog_states(width: f32, height: f32, mode: crate::theme::ThemeMode, prefix:
     let app = h.state();
     let (config, opt) = (app.settings.spline_config().unwrap(), app.settings.optimization_config().unwrap());
     for k in 0..5 {
-        std::fs::write(target.join(spline_fitter::batch::output_name(&format!("airfoil{k:02}"), &config, &opt, app.settings.auto_tolerance)), "").unwrap();
+        std::fs::write(target.join(spline_fitter::batch::output_name(&format!("airfoil{k:02}"), &config, &opt, app.settings.auto_tolerance, app.batch_frame)), "").unwrap();
     }
     let project = dir.path().join("library.asfproj");
     save_project(h.state().projects.file.as_ref().unwrap(), &project);

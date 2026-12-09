@@ -3,7 +3,10 @@
 //!
 //! A tolerance search is a series of fixed-count fits, each exactly the fit
 //! a single run with that count makes (fresh, from the same start), so any
-//! of them can be reproduced as a run of its own.
+//! of them can be reproduced as a run of its own. Its tolerance, and every
+//! error and deviation it reports, is in chords of the airfoil
+//! ([`crate::geometry::ChordFrame`]); the fits run in the units of its
+//! points.
 
 use web_time::Instant;
 
@@ -11,7 +14,7 @@ use bspline_varpro::chain::{chain_data, chain_deviations, evaluate_chain};
 use bspline_varpro::{ChainOptions, Continuity, FitOptions, FitResult, Observer, Progress, STOPPED};
 
 use super::{Chain, Monitor, RawResult, SearchOutcome, Update, UpdateKind};
-use crate::geometry::AirfoilData;
+use crate::geometry::{AirfoilData, ChordFrame};
 use crate::models::{OptimizationConfig, SplineConfig};
 use crate::{bail, Result, Vec2};
 
@@ -35,13 +38,16 @@ struct Relay<'a> {
     /// Of the chain being fitted, where it has points that are not the
     /// airfoil's: its data, and which of them are the airfoil's.
     added: Option<(Vec<Vec2>, Vec<bool>)>,
+    /// The airfoil's chord, which errors are given in.
+    frame: ChordFrame,
 }
 
 impl Observer for Relay<'_> {
     fn step(&mut self, progress: &Progress) -> bool {
         self.evaluations += 1;
-        // The RMS error as the run reports it, of the airfoil's own points.
-        let error = match &self.added {
+        // The RMS error as the run reports it, of the airfoil's own points,
+        // in chords.
+        let error = self.frame.per_chord(match &self.added {
             None => progress.rms,
             Some((data, own)) => {
                 let curves: Vec<bspline_varpro::BSpline> = progress
@@ -53,7 +59,7 @@ impl Observer for Relay<'_> {
                 let squared: Vec<f64> = data.iter().zip(progress.parameters).map(|(d, &u)| (evaluate_chain(&curves, u, 0) - d).norm_squared()).collect();
                 own_rms(own, &squared)
             }
-        };
+        });
         self.monitor.update(&Update {
             kind: UpdateKind::Evaluation,
             control_points: progress.control_points,
@@ -75,9 +81,11 @@ impl Relay<'_> {
     /// Watches fits of `chain`.
     fn of(&mut self, chain: &Chain) {
         self.added = chain.added();
+        self.frame = chain.frame;
     }
 
-    /// Reports a finished fit of a search; true asks the search to stop.
+    /// Reports a finished fit of a search, with its deviation in chords;
+    /// true asks the search to stop.
     fn refit(&mut self, result: &FitResult, max_deviation: f64) -> bool {
         self.monitor.update(&Update {
             kind: UpdateKind::Refit,
@@ -101,12 +109,12 @@ fn chain_options(chain: &Chain, options: &OptimizationConfig, smoothing: f64) ->
 }
 
 /// A fixed-count fit as a run: judged by its RMS error, of the airfoil's
-/// own points.
+/// own points, in chords.
 fn raw(chain: &Chain, result: FitResult, evaluations: usize) -> RawResult {
-    let rms = chain.rms(result.rms_error, || {
+    let rms = chain.frame.per_chord(chain.rms(result.rms_error, || {
         let (data, curves) = (chain_data(&chain.sections), result.curves());
         data.iter().zip(&result.parameters).map(|(d, &u)| (evaluate_chain(&curves, u, 0) - d).norm_squared()).collect()
-    });
+    }));
     RawResult {
         error: rms,
         rms_error: rms,
@@ -134,7 +142,7 @@ fn fit_options(chain: &Chain, options: &OptimizationConfig) -> FitOptions {
 }
 
 pub fn fit(config: &SplineConfig, options: &OptimizationConfig, chain: &Chain, monitor: &mut dyn Monitor) -> Result<RawResult> {
-    let mut relay = Relay { monitor, degree: config.degree, evaluations: 0, added: None };
+    let mut relay = Relay { monitor, degree: config.degree, evaluations: 0, added: None, frame: chain.frame };
     relay.of(chain);
     let Some(tolerance) = options.tolerance else {
         let fit_options = fit_options(chain, options);
@@ -150,36 +158,39 @@ pub fn fit(config: &SplineConfig, options: &OptimizationConfig, chain: &Chain, m
 struct Fitted {
     raw: RawResult,
     count: usize,
-    /// The tolerance's metric of its deviations.
+    /// The tolerance's metric of its deviations, in chords.
     deviation: f64,
     max_deviation: f64,
-    /// The data point farthest from the curve.
-    worst: Vec2,
+    /// Where the data point farthest from the curve is along the chord
+    /// (x/c).
+    worst: f64,
     stopped: bool,
 }
 
 /// The fixed-count fit of `count` control points a section, as a fit of a
-/// search: with the tolerance's metric of its deviations, and timed from
-/// the search's start.
+/// search: with the tolerance's metric of its deviations (in chords), and
+/// timed from the search's start.
 fn one_fit(chain: &Chain, degree: usize, count: usize, options: &OptimizationConfig, relay: &mut Relay, began: Instant) -> Result<Fitted> {
     relay.degree = degree;
     relay.of(chain);
     let before = relay.evaluations;
     let data = chain.own(&chain_data(&chain.sections));
     let result = bspline_varpro::fit(&chain.sections, &chain.counts(count), degree, &fit_options(chain, options), relay)?;
-    let deviations = chain_deviations(&data, &result.curves());
+    let deviations: Vec<f64> = chain_deviations(&data, &result.curves()).into_iter().map(|d| chain.frame.per_chord(d)).collect();
     let worst = (0..deviations.len()).fold(0, |b, i| if deviations[i] > deviations[b] { i } else { b });
     let max_deviation = deviations.get(worst).copied().unwrap_or(0.0);
     let deviation = options.tolerance_metric.of(&deviations);
     let stopped = result.stopped || relay.refit(&result, deviation);
     let mut fit = raw(chain, result, relay.evaluations - before);
     fit.seconds = Some(began.elapsed().as_secs_f64());
-    Ok(Fitted { raw: fit, count, deviation, max_deviation, worst: data[worst], stopped })
+    let worst = data.get(worst).map_or(f64::NAN, |&p| chain.frame.along(p));
+    Ok(Fitted { raw: fit, count, deviation, max_deviation, worst, stopped })
 }
 
 /// The fewest control points (the same count for every section; a section
 /// at a corner takes of it what its points determine) whose fixed-count fit
-/// keeps every point within `tolerance`, at the settings' degree.
+/// keeps every point within `tolerance` (in chords), at the settings'
+/// degree.
 fn search(
     config: &SplineConfig,
     options: &OptimizationConfig,
@@ -230,7 +241,7 @@ pub fn bezier_search(config: &SplineConfig, options: &OptimizationConfig, airfoi
         bail!("The sections have too few points for Bezier curves that meet their end conditions.");
     };
     let limit = (low..=most).take_while(|&count| at(count).is_some()).last().unwrap_or(low);
-    let mut relay = Relay { monitor, degree: config.degree, evaluations: 0, added: None };
+    let mut relay = Relay { monitor, degree: config.degree, evaluations: 0, added: None, frame: airfoil.chord_frame() };
     let began = Instant::now();
     search_counts(low, limit, config.num_control_points, tolerance, &mut relay, began, |count, relay| {
         let chain = at(count).expect("a count between the fewest and the most");
@@ -286,7 +297,7 @@ fn search_counts(
         // fewer).
         let near = |f: &Fitted| {
             let counts: Vec<usize> = f.raw.section_control_points.iter().map(Vec::len).collect();
-            format!("the closest fit, {} control points, is farthest near ({:.4}, {:.4})", crate::formatting::section_counts(&counts), f.worst.x, f.worst.y)
+            format!("the closest fit, {} control points, is farthest near x {:.3}", crate::formatting::section_counts(&counts), f.worst)
         };
         for count in start + 1..=limit {
             if fits.len() >= MAX_FITS {

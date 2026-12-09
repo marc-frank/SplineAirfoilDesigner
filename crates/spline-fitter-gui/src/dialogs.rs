@@ -103,15 +103,13 @@ pub struct ReadReport {
     pub name: String,
     pub path: String,
     pub verb: String,
-    /// Adjusts the precision read (a pasted text without decimals gets 6).
-    pub precision: fn(i32) -> i32,
     /// The check boxes of the last frame: Enter on one loads, as anywhere
     /// else in the window, instead of toggling it (Space toggles).
     checks: Vec<egui::Id>,
 }
 
 impl ReadReport {
-    pub fn new(parsed: ParsedAirfoil, source: &str, filename: &str, name: &str, path: &str, verb: &str, precision: fn(i32) -> i32) -> Self {
+    pub fn new(parsed: ParsedAirfoil, source: &str, filename: &str, name: &str, path: &str, verb: &str) -> Self {
         ReadReport {
             source: source.to_string(),
             accept: vec![true; parsed.cleanup.findings.len()],
@@ -122,7 +120,6 @@ impl ReadReport {
             name: name.to_string(),
             path: path.to_string(),
             verb: verb.to_string(),
-            precision,
             checks: Vec::new(),
         }
     }
@@ -1289,7 +1286,7 @@ impl App {
                             r.accept.iter_mut().for_each(|a| *a = false);
                         }
                         let (coords, precision) = r.parsed.with_corrections(&r.accept, spline_fitter::io::LoadFrame::default());
-                        self.set_airfoil(coords, &r.filename, &r.name, (r.precision)(precision), &r.path, &r.verb());
+                        self.set_airfoil(coords, &r.filename, &r.name, precision, &r.path, &r.verb());
                         return;
                     }
                 }
@@ -1471,7 +1468,8 @@ impl App {
     /// what the scale makes of the chord.
     fn cad_dialog(&mut self, ctx: &egui::Context, p: &Palette, choice: &mut CadChoice) -> bool {
         let name = self.airfoil.as_ref().map(|a| a.display_name()).unwrap_or_default();
-        let chord = self.airfoil.as_ref().and_then(|a| crate::profiles::chord_length(&a.coordinates));
+        // The chord the airfoil's lengths are given in.
+        let chord = self.airfoil.as_ref().map(|a| a.chord_frame().length);
         let what = match self.projects.shown_run {
             Some(run) => format!("Export the fitted curve of {name}, run {run}, as exact B-splines."),
             None => format!("Export the fitted curve of {name} as exact B-splines."),
@@ -1491,11 +1489,11 @@ impl App {
                 widgets::segmented_by_labels(ui, p, &mut choice.units, &items);
             });
             row(ui, p, "Scale", "", |ui| {
-                let f = Field::new(control_width(ui), "Coordinates are multiplied by this factor, for example the chord length.");
+                let f = Field::new(control_width(ui), "The chord length of the exported airfoil, in these units.");
                 widgets::scientific_field(ui, p, "cad_scale", &mut choice.scale, (1e-6, f64::INFINITY), 1.0, f);
             });
             if let Some(chord) = chord {
-                note(ui, p, &format!("The chord becomes {} {}", number(chord * choice.scale, ".4g"), choice.units), false);
+                note(ui, p, &format!("The coordinates are multiplied by {}", number(choice.scale / chord, ".4g")), false);
             }
             widgets::labelled_row(ui, p, "Sections", size::DIALOG_LABEL, true, "", |ui| {
                 widgets::checkbox(ui, p, &mut choice.merge, "Merge sections into one curve").on_hover_text(
@@ -1532,6 +1530,7 @@ impl App {
     fn batch_dialog(&mut self, ctx: &egui::Context, p: &Palette, batch: &mut BatchDialog) -> bool {
         let parent = self.parent.as_ref();
         let (mut source, mut target) = (self.batch_source.clone(), self.batch_target.clone());
+        let mut frame = self.batch_frame;
         let folders = (source.clone(), target.clone());
         let chosen = !source.is_empty() && !target.is_empty();
         if chosen && batch.listing.as_ref().is_none_or(|l| l.folders != folders) {
@@ -1539,7 +1538,7 @@ impl App {
         }
         // The settings a fit would take, as the name they give a file.
         let settings = match (self.settings.spline_config(), self.settings.optimization_config()) {
-            (Ok(c), Ok(o)) => Ok(spline_fitter::batch::output_name("x", &c, &o, self.settings.auto_tolerance)),
+            (Ok(c), Ok(o)) => Ok(spline_fitter::batch::output_name("x", &c, &o, self.settings.auto_tolerance, frame)),
             (Err(e), _) | (_, Err(e)) => Err(crate::fitting::settings_words(&e.0)),
         };
         let listing = batch.listing.as_ref().filter(|l| l.folders == folders);
@@ -1622,6 +1621,17 @@ impl App {
                     note(ui, p, problem, true);
                 }
             }
+            // Where each file is placed as it is read, as the load window
+            // places one: by default where the file has it, in its units.
+            widgets::labelled_row(ui, p, "Points", size::DIALOG_LABEL, true, "", |ui| {
+                widgets::checkbox(ui, p, &mut frame.normalize, "Normalize")
+                    .on_hover_text("Move the leading edge to (0, 0) and scale the chord to 1,
+dividing data in percent of the chord by 100 first.");
+            });
+            widgets::labelled_row(ui, p, "", size::DIALOG_LABEL, true, "", |ui| {
+                widgets::checkbox(ui, p, &mut frame.align, "Align")
+                    .on_hover_text("Turn the outline about its leading edge until the chord is level.");
+            });
             if let Some(s) = summary.filter(|_| source_problem.is_none() && target_problem.is_none()) {
                 group_gap(ui);
                 let files = format_count(s.files, ".dat file");
@@ -1647,6 +1657,11 @@ impl App {
         });
         self.batch_source = source;
         self.batch_target = target;
+        if frame != self.batch_frame {
+            self.batch_frame = frame;
+            self.store.set_bool("batch/normalize", frame.normalize);
+            self.store.set_bool("batch/align", frame.align);
+        }
         match answer {
             Answer::Accept => {
                 self.start_batch();
@@ -1664,12 +1679,12 @@ impl App {
         let (Ok(config), Ok(opt)) = (self.settings.spline_config(), self.settings.optimization_config()) else {
             return Summary { files: files.len(), skipped: 0 };
         };
-        let auto = self.settings.auto_tolerance;
+        let (auto, frame) = (self.settings.auto_tolerance, self.batch_frame);
         let skipped = files
             .iter()
             .filter(|name| {
                 let stem = std::path::Path::new(name.as_str()).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-                existing.contains(&spline_fitter::batch::output_name(&stem, &config, &opt, auto))
+                existing.contains(&spline_fitter::batch::output_name(&stem, &config, &opt, auto, frame))
             })
             .count();
         Summary { files: files.len(), skipped }

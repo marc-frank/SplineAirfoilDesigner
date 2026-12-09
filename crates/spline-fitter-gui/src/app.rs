@@ -168,6 +168,9 @@ pub struct App {
     pub report_panel: Option<ReportPanel>,
     pub batch_source: String,
     pub batch_target: String,
+    /// Where Batch convert places each file it reads (Normalize, Align;
+    /// by default where the file has it), kept in the store.
+    pub batch_frame: spline_fitter::io::LoadFrame,
     /// The main window, which owns the native file pickers (none under test).
     pub parent: Option<crate::parent::ParentWindow>,
     /// A save of the project the browser has yet to finish.
@@ -216,6 +219,7 @@ impl App {
         let report_tab = store.int("report/tab", 0).clamp(0, 1) as usize;
         let point_kind = store.int("report/points", 0).clamp(0, 1) as usize;
         let sheet_folded = store.bool("panels/sheet_folded", false);
+        let batch_frame = spline_fitter::io::LoadFrame { normalize: store.bool("batch/normalize", false), align: store.bool("batch/align", false) };
         let mut settings = Settings::default();
         if let Some(kept) = store.value("sidebar") {
             settings.restore(&Values::from_json(kept, &settings.values()));
@@ -287,6 +291,7 @@ impl App {
             report_panel: None,
             batch_source: String::new(),
             batch_target: String::new(),
+            batch_frame,
             parent: crate::parent::ParentWindow::of(cc),
             saved_later: None,
             measuring: None,

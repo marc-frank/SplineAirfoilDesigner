@@ -12,7 +12,7 @@ use eframe::egui::{self, Align, FontId, Layout, Rect, RichText, Sense, Ui, UiBui
 use spline_fitter::analysis::ToleranceSource;
 use spline_fitter::bspline_varpro::KnotPlacement;
 use spline_fitter::formatting::{format_count, number};
-use spline_fitter::geometry::{corners, cut_into_sections, leading_edge, side_of_place, split_into_sections, Corner, Place, Side, Split};
+use spline_fitter::geometry::{corners, cut_into_sections, leading_edge, side_of_place, split_into_sections, ChordFrame, Corner, Place, Side, Split};
 use spline_fitter::models::{OptimizationConfig, OptimizerType, Parameterization, SplineConfig, ToleranceMetric};
 use spline_fitter::Vec2 as Point;
 
@@ -221,10 +221,12 @@ fn corners_found(coords: &[Point], precision: i32, sections: usize) -> (String, 
     let found = corners(coords, Some(precision));
     let junctions = split_into_sections(coords, sections).map(|s| s.1).unwrap_or_default();
     let le = leading_edge(coords).unwrap_or(Place::Point(0));
+    // At x/c, along the chord.
+    let frame = ChordFrame::of(coords);
     let places = |corners: &[&Corner]| {
         let mut places: Vec<String> = vec![];
         for c in corners {
-            let place = if Place::Point(c.index) == le { "the leading edge".to_string() } else { format!("x {}", number(coords[c.index].x, ".3f")) };
+            let place = if Place::Point(c.index) == le { "the leading edge".to_string() } else { format!("x {}", number(frame.along(coords[c.index]), ".3f")) };
             if !places.contains(&place) {
                 places.push(place);
             }
@@ -267,15 +269,16 @@ fn corner_junctions(coords: &[Point], precision: i32, sections: usize) -> Vec<bo
 }
 
 /// Where each junction of `sections` sections sits on `coords`: "the
-/// nose", "x 0.400, upper side".
+/// nose", "x 0.400, upper side" (x/c, along the chord).
 fn junction_places(coords: &[Point], sections: usize) -> Vec<String> {
     let junctions = split_into_sections(coords, sections).map(|s| s.1).unwrap_or_default();
+    let frame = ChordFrame::of(coords);
     junctions
         .iter()
         .map(|at| match side_of_place(coords, at) {
             Side::Nose => "the nose".to_string(),
-            Side::Upper => format!("x {}, upper side", number(at.point(coords).x, ".3f")),
-            Side::Lower => format!("x {}, lower side", number(at.point(coords).x, ".3f")),
+            Side::Upper => format!("x {}, upper side", number(frame.along(at.point(coords)), ".3f")),
+            Side::Lower => format!("x {}, lower side", number(frame.along(at.point(coords)), ".3f")),
         })
         .collect()
 }
@@ -829,8 +832,10 @@ impl App {
         });
         // Named for what it limits.
         let tolerance_tip = match s.tolerance_metric {
-            ToleranceMetric::MaxDeviation => "Maximum orthogonal distance of any data point to the curve.",
-            ToleranceMetric::RmsDeviation => "Root mean square of the orthogonal distances of the data points to the curve.",
+            ToleranceMetric::MaxDeviation => "Maximum orthogonal distance of any data point to the curve,
+in chords of the airfoil.",
+            ToleranceMetric::RmsDeviation => "Root mean square of the orthogonal distances of the data points
+to the curve, in chords of the airfoil.",
         };
         let row = form.row(ui, s.tolerance_metric.name(), "tolerance", view.tolerance_mode && !s.auto_tolerance, target_why, size::CONTROL_HEIGHT);
         let has_airfoil = self.airfoil.is_some();
@@ -865,7 +870,7 @@ impl App {
             let note = match source {
                 ToleranceSource::Decimals => "One unit of the file's last decimal",
                 ToleranceSource::Noise => "Set by the noise of the points",
-                ToleranceSource::Size => "One millionth of the airfoil's size",
+                ToleranceSource::Size => "One millionth of the chord",
             };
             form.note(ui, note, view.tolerance_mode);
         }

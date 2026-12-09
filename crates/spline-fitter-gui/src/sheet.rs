@@ -466,8 +466,8 @@ impl App {
             None => Corridor::None,
         };
         let mut facts = TraceFacts { state, junctions: profile.junctions, ..Default::default() };
-        let precision = self.airfoil.as_ref().map(|a| a.precision).filter(|p| *p > 0);
-        facts.rounding = precision.map(spline_fitter::analysis::rounding_of_decimals);
+        // In chords, as the deviation; 0 decimals are whole numbers.
+        facts.rounding = self.airfoil.as_ref().map(|a| a.chord_frame().per_chord(spline_fitter::analysis::rounding_of_decimals(a.precision)));
         match state {
             State::Fitting => {
                 if let Some(running) = &self.running {

@@ -629,7 +629,7 @@ mod tests {
         assert_eq!(back.raw, finished.raw);
         for (b, r) in back.reports.iter().zip(&finished.reports) {
             let mut echoed = b.clone();
-            echoed.echo(&r_fit(r, &finished), Some(a.precision), o.tolerance, o.tolerance_metric);
+            echoed.echo(&r_fit(r, &finished), Some(a.precision), a.chord_frame().length, o.tolerance, o.tolerance_metric);
             assert!(echoed.same(r), "{echoed:?}
 {r:?}");
             assert!(r.fairness.as_ref().unwrap().junctions.iter().all(|j| j.size.is_some()) && r.shape_measured && r.worst_point.is_some());
@@ -650,7 +650,7 @@ mod tests {
             let sent = Finished { raw: raw.clone(), reports: vec![report.clone()] };
             let Message::Done(Ok(back)) = parse(&done(&Ok(sent))).unwrap() else { panic!("a result") };
             let mut echoed = back.reports[0].clone();
-            echoed.echo(&r_fit(&report, &finished), Some(a.precision), o.tolerance, o.tolerance_metric);
+            echoed.echo(&r_fit(&report, &finished), Some(a.precision), a.chord_frame().length, o.tolerance, o.tolerance_metric);
             assert!(echoed.same(&report), "{echoed:?}
 {report:?}");
         }

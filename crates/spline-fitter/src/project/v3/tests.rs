@@ -125,7 +125,7 @@ fn measured(result: &FitResult, deviations: Deviations, f: Fairness, shape: [f64
         shape: Some(ShapeReport { max_thickness: shape[0], max_thickness_x: shape[1], max_camber: shape[2], max_camber_x: shape[3] }),
         shape_measured: true,
     };
-    report.echo(result, Some(precision), options.tolerance, options.tolerance_metric);
+    report.echo(result, Some(precision), 1.0, options.tolerance, options.tolerance_metric);
     report
 }
 
@@ -702,7 +702,8 @@ impl Dice {
 
     /// A report of `result`, a curve of an outline of `points` points,
     /// echoing it as reading does, or none.
-    fn report(&mut self, result: &FitResult, points: usize, precision: i32, options: &OptimizationConfig) -> Option<Report> {
+    fn report(&mut self, result: &FitResult, outline: &Outline, options: &OptimizationConfig) -> Option<Report> {
+        let (points, precision) = (outline.coordinates.len(), outline.precision);
         if self.one_in(4) {
             return None;
         }
@@ -778,7 +779,7 @@ impl Dice {
             shape,
             shape_measured,
         };
-        report.echo(result, Some(precision), options.tolerance, options.tolerance_metric);
+        report.echo(result, Some(precision), outline.chord_frame().length, options.tolerance, options.tolerance_metric);
         Some(report)
     }
 
@@ -793,7 +794,7 @@ impl Dice {
         let cut = self.cut(&airfoil.outline.coordinates, &spline_config);
         let sections = self.sections(cut.as_ref(), &spline_config);
         let mut result = self.curve(spline_config.degree, sections);
-        result.report = self.report(&result, airfoil.outline.coordinates.len(), airfoil.outline.precision, &optimization_config);
+        result.report = self.report(&result, &airfoil.outline, &optimization_config);
         Run {
             number,
             airfoil: airfoil.key,
@@ -838,7 +839,7 @@ impl Dice {
             let own = self.one_in(3);
             let degree = if own { search.spline_config.degree } else { self.int(1, 5) };
             let mut result = self.curve(degree, sections);
-            result.report = self.report(&result, airfoil.outline.coordinates.len(), airfoil.outline.precision, &search.optimization_config);
+            result.report = self.report(&result, &airfoil.outline, &search.optimization_config);
             let derived = search.derived_fit_settings(&result);
             let other = (derived.0.clone(), OptimizationConfig { smoothing_weight: self.float(), ..derived.1.clone() });
             let settings = match own && check_settings(&other.0, &other.1).is_ok() && !same_settings((&other.0, &other.1), (&derived.0, &derived.1)) {

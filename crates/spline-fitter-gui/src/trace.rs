@@ -14,7 +14,7 @@ use web_time::Instant;
 
 use spline_fitter::formatting::number;
 use spline_fitter::bspline_varpro::airfoil::leading_edge;
-use spline_fitter::geometry::Place;
+use spline_fitter::geometry::{ChordFrame, Place};
 use spline_fitter::{BSpline, Vec2};
 
 use crate::overlays::{
@@ -342,11 +342,13 @@ struct Measured {
     shape: Key,
     shaped: Instant,
     /// Each data point's station (its foot on the curve, or along the
-    /// data before a fit), deviation (outward positive; none before a fit)
-    /// and x.
+    /// data before a fit), deviation (outward positive, in chords; none
+    /// before a fit) and x/c (along the chord, [`ChordFrame::along`]).
     station: Vec<f64>,
     deviation: Vec<f64>,
     x: Vec<f64>,
+    /// The data's chord, which deviations are given in.
+    frame: ChordFrame,
     /// The data points in station order.
     order: Vec<usize>,
     curves: Vec<BSpline>,
@@ -379,6 +381,7 @@ impl Measured {
             station: vec![],
             deviation: vec![],
             x,
+            frame: ChordFrame::UNIT,
             order: vec![],
             curves: vec![],
             stations: None,
@@ -400,10 +403,11 @@ impl Measured {
     fn of(plot: &mut MainPlot, key: Key, previous: Option<Measured>, live: bool) -> (Self, bool) {
         let data = plot.data().to_vec();
         let n = data.len();
-        let x: Vec<f64> = data.iter().map(|q| q.x).collect();
+        let frame = ChordFrame::of(&data);
+        let x: Vec<f64> = data.iter().map(|q| frame.along(*q)).collect();
         let curves = plot.curves().len();
         let feet = if curves == 0 { None } else { plot.feet().cloned().filter(|f| f.curve.len() == n) };
-        let Some(feet) = feet else { return (Self::of_data(&data, key, x), true) };
+        let Some(feet) = feet else { return (Self::of_data(&data, key, x, frame), true) };
         let same = |p: &Measured| (p.shape.1, p.shape.2, p.shape.3) == (key.1, key.2, key.3);
         let kept = previous.filter(|p| {
             live && !p.data_only && same(p) && p.curves.len() == curves && p.shaped.elapsed().as_millis() < LIVE_SHAPE_MS
@@ -412,10 +416,11 @@ impl Measured {
         let mut m = kept.unwrap_or_else(|| Self::shape_of(plot, key, x.clone()));
         m.key = key;
         m.x = x;
+        m.frame = frame;
         let stations = m.stations.as_ref().expect("a curve's shape has stations");
         m.station = (0..n).map(|i| stations.station(feet.curve[i], feet.parameter[i])).collect();
         let sign = orientation(&data);
-        m.deviation = feet.distance.iter().map(|d| d * sign).collect();
+        m.deviation = feet.distance.iter().map(|d| frame.per_chord(d * sign)).collect();
         m.order = (0..n).collect();
         m.order.sort_by(|a, b| m.station[*a].total_cmp(&m.station[*b]));
         (m, fresh)
@@ -471,11 +476,12 @@ impl Measured {
     }
 
     /// The data on its own (before a fit): the stations along it and its
-    /// own curvature on a unit chord, its median the reference.
-    fn of_data(data: &[Vec2], key: Key, x: Vec<f64>) -> Self {
-        let (l, h) = x.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), x| (l.min(*x), h.max(*x)));
-        let chord = if h > l { h - l } else { 1.0 };
+    /// own curvature on a unit chord (of `frame`, the data's), its median
+    /// the reference.
+    fn of_data(data: &[Vec2], key: Key, x: Vec<f64>, frame: ChordFrame) -> Self {
+        let chord = frame.length;
         let mut m = Self::empty(key, x);
+        m.frame = frame;
         m.station = polyline_stations(data);
         let samples: Vec<(f64, Vec2)> = m.station.iter().copied().zip(data.iter().copied()).collect();
         m.axis = axis_of(&samples, leading_on_data(data, &m.station));
@@ -539,7 +545,7 @@ impl ComparedLines {
     fn of(run: &crate::plots::ComparedRun, m: &Measured, quantity: usize) -> Self {
         let n = m.station.len();
         let ok = run.feet.len() == n && run.deviation.len() == n;
-        let deviation = if ok { m.order.iter().map(|&i| (m.station[i], run.deviation[i])).collect() } else { vec![] };
+        let deviation = if ok { m.order.iter().map(|&i| (m.station[i], m.frame.per_chord(run.deviation[i]))).collect() } else { vec![] };
         let mut curvature = vec![];
         if ok && !m.data_only {
             for w in m.order.windows(2) {

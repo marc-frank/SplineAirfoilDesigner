@@ -129,6 +129,47 @@ def test_read_airfoil_places_the_points_only_when_asked(naca2412, tmp_path):
     assert points[0] == pytest.approx((1.0, 0.0), abs=1e-5)
 
 
+def test_read_airfoil_keeps_a_percent_file_unless_asked(naca2412, tmp_path):
+    # In percent of the chord, with two decimals, level.
+    path = tmp_path / "percent.dat"
+    path.write_text("Percent\n" + "".join(f"{100 * x:.2f} {100 * y:.2f}\n" for x, y in naca2412))
+    _, points, precision = bv.read_airfoil(str(path))
+    assert precision == 2 and tuple(points[0]) == (100.0, 0.0) and tuple(points[80]) == (0.0, 0.0)
+    # Align turns it about the leading edge (the point farthest from the
+    # trailing edge, above the nose on this camber) until the chord is
+    # level, in percent still.
+    _, aligned, precision = bv.read_airfoil(str(path), align=True)
+    te = ((aligned[0][0] + aligned[-1][0]) / 2, (aligned[0][1] + aligned[-1][1]) / 2)
+    le = max(aligned, key=lambda p: math.dist(p, te))
+    assert precision == 2 and te[1] == pytest.approx(le[1], abs=1e-9) and te[1] != 0
+    assert math.dist(le, te) == pytest.approx(100, abs=0.1)
+    # Divided by 100, at unit chord: the decimals with it.
+    _, points, precision = bv.read_airfoil(str(path), normalize=True)
+    assert precision == 4 and tuple(points[0]) == (1.0, 0.0) and tuple(points[80]) == (0.0, 0.0)
+    assert points[40] == pytest.approx(naca2412[40], abs=5e-5)
+    _, both, precision = bv.read_airfoil(str(path), normalize=True, align=True)
+    # And turned level, as above.
+    assert precision == 4 and both[0][1] == pytest.approx(aligned[0][1] / 100)
+    assert [v for p in both for v in p] == pytest.approx([v for p in points for v in p], abs=1e-2)
+
+
+def test_fit_airfoil_measures_in_chords_in_any_units(naca2412):
+    # The airfoil in millimetres, a chord of 250 moved off the origin: the
+    # tolerance, the errors and the place the message names are in chords,
+    # so it fits as the airfoil at unit chord does.
+    mm = [(30 + 250 * x, -12.5 + 250 * y) for x, y in naca2412]
+    unit = bv.fit_airfoil(naca2412, 1e-5, decimals=6)
+    big = bv.fit_airfoil(mm, 1e-5)
+    assert big.success and big.num_control_points == unit.num_control_points
+    assert big.max_deviation == pytest.approx(unit.max_deviation, rel=1e-6)
+    assert big.rms_error == pytest.approx(unit.rms_error, rel=1e-6)
+    assert big.measure(mm)["max_deviation"] == pytest.approx(250 * big.max_deviation, rel=1e-9)
+    assert big.measure()["chord"] == pytest.approx(250 * unit.measure()["chord"], rel=1e-6)
+    # The default tolerance too: the points' own, in chords.
+    default = bv.fit_airfoil(mm)
+    assert default.max_deviation < 1e-4
+
+
 def wedge(kink=None, step=0.005):
     """Straight sides meeting at a point, with a kink on the lower side."""
     xs = [1.0 - i * step for i in range(round(1 / step) + 1)]

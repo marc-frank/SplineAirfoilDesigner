@@ -1224,7 +1224,7 @@ fn history_of(h: HistoryDto) -> Said<Vec<IterationRecord>> {
 
 /// A report of the file on `result`, a curve of an outline of `points`
 /// points, with what it echoes of the fit filled in as fitting fills it.
-fn report_of(r: ReportDto, result: &FitResult, points: usize, precision: i32, options: &OptimizationConfig) -> Said<Report> {
+fn report_of(r: ReportDto, result: &FitResult, points: usize, outline: &Outline, options: &OptimizationConfig) -> Said<Report> {
     let sections = result.section_control_points.len();
     let has = r.section_max_deviation.0.len();
     if has != sections {
@@ -1293,7 +1293,7 @@ fn report_of(r: ReportDto, result: &FitResult, points: usize, precision: i32, op
         }),
         shape_measured,
     };
-    report.echo(result, Some(precision), options.tolerance, options.tolerance_metric);
+    report.echo(result, Some(outline.precision), outline.chord_frame().length, options.tolerance, options.tolerance_metric);
     Ok(report)
 }
 
@@ -1309,7 +1309,7 @@ fn run_of(dto: RunDto, airfoil: &ProjectAirfoil, numbers: &mut Numbers) -> Check
     let loss_history = dto.history.map(history_of).transpose().map_err(Wrong::of("history"))?.unwrap_or_default();
     result.report = dto
         .report
-        .map(|r| report_of(r, &result, points, airfoil.outline.precision, &optimization_config))
+        .map(|r| report_of(r, &result, points, &airfoil.outline, &optimization_config))
         .transpose()
         .map_err(Wrong::of("report"))?;
     Ok(Run {
@@ -1344,7 +1344,7 @@ fn fit_of(dto: FitDto, search: &Search, airfoil: &ProjectAirfoil, numbers: &mut 
     // Measured with its search's tolerance, as a search measures its fits.
     result.report = dto
         .report
-        .map(|r| report_of(r, &result, points, airfoil.outline.precision, &search.optimization_config))
+        .map(|r| report_of(r, &result, points, &airfoil.outline, &search.optimization_config))
         .transpose()
         .map_err(Wrong::of("report"))?;
     Ok(Run {

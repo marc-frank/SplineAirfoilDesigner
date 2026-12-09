@@ -113,15 +113,6 @@ fn on_chord(coordinates: &[Vec2], width: f32) -> Vec<Pos2> {
         .collect()
 }
 
-/// The length of an outline's chord: from the trailing edge (between the
-/// first and the last point) to the point farthest from it.
-pub fn chord_length(coordinates: &[Vec2]) -> Option<f64> {
-    let (first, last) = (coordinates.first()?, coordinates.last()?);
-    let trailing = Vec2::new((first.x + last.x) / 2.0, (first.y + last.y) / 2.0);
-    let length = coordinates.iter().map(|q| (q.x - trailing.x).hypot(q.y - trailing.y)).fold(0.0, f64::max);
-    (length > 0.0 && length.is_finite()).then_some(length)
-}
-
 /// Ramer-Douglas-Peucker: the points of `line` that keep it within
 /// `tolerance` of itself, the ends always.
 fn simplified(line: &[Pos2], tolerance: f32) -> Vec<Pos2> {

@@ -2,6 +2,7 @@
 //! the tolerance band.
 
 use spline_fitter::analysis::FootPoints;
+use spline_fitter::geometry::ChordFrame;
 use spline_fitter::bspline_varpro::basis::linspace;
 use spline_fitter::{BSpline, Vec2};
 
@@ -151,16 +152,13 @@ fn chain_samples(curves: &[BSpline]) -> Vec<Vec2> {
     curves.iter().flat_map(|c| linspace(0.0, 1.0, 200).into_iter().map(move |u| c.point(u))).collect()
 }
 
-/// The x extent of the curves (1 if zero).
+/// The chord of the curves, which the report's measures are in
+/// ([`ChordFrame`] of their points at 200 parameters each): from the
+/// leading edge, the point farthest from the trailing-edge midpoint, to
+/// that midpoint, whatever their size, place or tilt; 1 for curves at unit
+/// chord, and for curves without a chord.
 pub fn chord_of_curves(curves: &[BSpline]) -> f64 {
-    let xs = chain_samples(curves).into_iter().map(|p| p.x);
-    let (lo, hi) = xs.fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), x| (l.min(x), h.max(x)));
-    let range = hi - lo;
-    if range > 0.0 {
-        range
-    } else {
-        1.0
-    }
+    ChordFrame::of(&chain_samples(curves)).length
 }
 
 /// How the comb's teeth grow with the quantity.
@@ -221,8 +219,8 @@ pub fn unit_chord_factor(chord: f64, quantity: usize) -> f64 {
     chord.powi(quantity as i32 + 1)
 }
 
-/// The chord of a chain of curves (its x extent) and the reference of the
-/// comb's `quantity` along it: the median size of the quantity, on the
+/// The chord of a chain of curves ([`chord_of_curves`]) and the reference
+/// of the comb's `quantity` along it: the median size of the quantity, on the
 /// airfoil scaled to a unit chord, over points spread evenly along the
 /// whole outline, so a short section counts for as little as it is long.
 /// The comb's compressed law and the trace's curvature channel share it.

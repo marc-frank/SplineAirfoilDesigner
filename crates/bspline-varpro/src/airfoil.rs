@@ -154,14 +154,18 @@ pub struct Chord {
 }
 
 impl Chord {
-    /// The chord of `points`; `None` without points, or where the leading
-    /// edge is the trailing-edge midpoint or not a finite point.
+    /// The chord of `points`; `None` without points, where the leading
+    /// edge is not a finite point, and where no point is farther from the
+    /// trailing-edge midpoint than the ends are (within rounding, 1e-12 of
+    /// their distance): an open curve whose ends are its farthest points
+    /// (an arc, an S) has no leading edge apart from its trailing edge.
     pub fn of(points: &[Vec2]) -> Option<Chord> {
         let (first, last) = (points.first()?, points.last()?);
         let trailing = (first + last) * 0.5;
         let leading = farthest_place(points, trailing)?.point(points);
         let length = (trailing - leading).norm();
-        (length > 0.0 && length.is_finite()).then_some(Chord { leading, trailing })
+        let ends = (first - trailing).norm();
+        (length > ends * (1.0 + 1e-12) && length.is_finite()).then_some(Chord { leading, trailing })
     }
 
     /// Its length: from the leading edge to the trailing-edge midpoint.

@@ -155,7 +155,7 @@ fn the_python_project_is_imported_on_its_cut() {
         assert_eq!((&run.timestamp, &run.loss_history), (&old.timestamp, &old.loss_history));
         let (report, measured) = (r.report.as_ref().unwrap(), o.report.as_ref().unwrap());
         let mut echoed: Report = measured.clone();
-        echoed.echo(r, Some(6), run.optimization_config.tolerance, run.optimization_config.tolerance_metric);
+        echoed.echo(r, Some(6), 1.0, run.optimization_config.tolerance, run.optimization_config.tolerance_metric);
         // The curvature measures and the shape the old version took are
         // left out, to be measured as this version measures them.
         assert!(echoed.shape.is_some() && echoed.fairness.is_some());

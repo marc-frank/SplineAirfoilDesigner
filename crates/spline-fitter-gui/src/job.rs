@@ -316,7 +316,7 @@ fn outcome(options: &OptimizationConfig, airfoil: &AirfoilData, raw: RawResult, 
         let mut fit = r.fit_result(elapsed, cancelled)?;
         let report = match measured.as_mut().and_then(Iterator::next) {
             Some(mut report) => {
-                report.echo(&fit, Some(airfoil.precision), options.tolerance, options.tolerance_metric);
+                report.echo(&fit, Some(airfoil.precision), airfoil.chord_frame().length, options.tolerance, options.tolerance_metric);
                 report
             }
             None => fit_report_for(&airfoil.sections, &fit, Some(airfoil.precision), options.tolerance, options.tolerance_metric),

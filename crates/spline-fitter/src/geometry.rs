@@ -45,6 +45,88 @@ fn leading_edge_by(points: &[Vec2], ties: Ties) -> Result<Place> {
     })
 }
 
+/// What the app gives an outline's lengths and places in: its chord, so a
+/// tolerance or a deviation of 1e-5 means the same on any file, in any
+/// units, wherever the outline lies and however it is turned. The fit runs
+/// in the units of the points; every length the app takes or gives is
+/// divided by [`Self::length`] (a curvature multiplied by it, its slope by
+/// its square, the roughness by its cube), and a place along the outline is
+/// given as x/c, along the chord from the leading edge ([`Self::along`]).
+///
+/// The chord is the one Normalize of the reader scales by
+/// ([`crate::io::Placement`]): from the leading edge (the point farthest
+/// from the trailing-edge midpoint, [`Chord`]) to the trailing-edge
+/// midpoint, after data in percent are divided by 100. An outline the
+/// reader takes to be at unit chord already (its leading edge and
+/// trailing-edge midpoint within 5e-3 of (0, 0) and (1, 0), or of (0, 0)
+/// and (100, 0) in percent), which Normalize keeps as written, is measured
+/// as it is: its chord is 1 (or 100) and x is its place. So the measures of
+/// an outline are those it has loaded with Normalize, and those of an
+/// airfoil at unit chord are its values as they are.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ChordFrame {
+    /// The length of one chord, in the units of the points.
+    pub length: f64,
+    /// Where places are measured from: `None` where x is the place (an
+    /// outline at unit chord already, divided by `length`).
+    chord: Option<Chord>,
+}
+
+impl ChordFrame {
+    /// The frame of an outline at unit chord: every value as it is.
+    pub const UNIT: ChordFrame = ChordFrame { length: 1.0, chord: None };
+
+    /// The chord frame of `points`, an outline in Selig order (either way
+    /// round). Points with no chord (too few, or all at the trailing-edge
+    /// midpoint) are measured as they are.
+    pub fn of(points: &[Vec2]) -> ChordFrame {
+        use crate::io::{LoadFrame, Placement};
+        let Some(chord) = Chord::of(points) else { return ChordFrame::UNIT };
+        let placement = Placement::of(points, LoadFrame { normalize: true, align: false });
+        match placement.chord {
+            Some(_) => ChordFrame { length: chord.length(), chord: Some(chord) },
+            // At unit chord already, after the division of percent.
+            None => ChordFrame { length: placement.divisor, chord: None },
+        }
+    }
+
+    /// Where `point` is along the chord, in chords from the leading edge
+    /// (x/c): 0 at the leading edge, 1 at the trailing edge.
+    pub fn along(&self, point: Vec2) -> f64 {
+        match &self.chord {
+            Some(chord) => chord.along(point),
+            None => point.x / self.length,
+        }
+    }
+
+    /// A length in the units of the points, in chords.
+    pub fn per_chord(&self, length: f64) -> f64 {
+        if self.length == 1.0 {
+            length
+        } else {
+            length / self.length
+        }
+    }
+
+    /// A length in chords, in the units of the points.
+    pub fn in_units(&self, per_chord: f64) -> f64 {
+        if self.length == 1.0 {
+            per_chord
+        } else {
+            per_chord * self.length
+        }
+    }
+
+    /// What a quantity of the curvature's `order` (0 for κ, 1 for dκ/ds,
+    /// ..., in 1 over the units of the points to the power `order + 1`) is
+    /// multiplied by to be the quantity on a unit chord: the chord to that
+    /// power. The roughness ∫(dκ/ds)² ds, in 1 over the units cubed, is of
+    /// order 2.
+    pub fn curvature_factor(&self, order: usize) -> f64 {
+        self.length.powi(order as i32 + 1)
+    }
+}
+
 /// The leading edge where the cut at the nose places it: one at an end
 /// moved in by one point, so that each side has two points.
 fn nose(points: &[Vec2], ties: Ties) -> Result<Place> {
@@ -469,6 +551,11 @@ impl Outline {
         })
     }
 
+    /// The chord its lengths and places are given in ([`ChordFrame`]).
+    pub fn chord_frame(&self) -> ChordFrame {
+        ChordFrame::of(&self.coordinates)
+    }
+
     /// What the airfoil is called ([`AirfoilData::display_name`]).
     pub fn display_name(&self) -> &str {
         display_name(&self.filename, &self.name)
@@ -679,6 +766,11 @@ impl AirfoilData {
     /// The outline, uncut.
     pub fn outline(&self) -> Outline {
         Outline { coordinates: self.coordinates.clone(), filename: self.filename.clone(), name: self.name.clone(), precision: self.precision }
+    }
+
+    /// The chord its lengths and places are given in ([`ChordFrame`]).
+    pub fn chord_frame(&self) -> ChordFrame {
+        ChordFrame::of(&self.coordinates)
     }
 
     /// Where it is cut.

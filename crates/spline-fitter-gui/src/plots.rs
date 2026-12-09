@@ -13,6 +13,7 @@ use web_time::Instant;
 use eframe::egui::{self, Color32, Pos2, Rect, Response, Stroke, Ui, Vec2 as EVec2};
 use egui_plot::{Plot, PlotBounds, PlotPoint, PlotTransform};
 use spline_fitter::analysis::{foot_points, FootPoints};
+use spline_fitter::geometry::ChordFrame;
 use spline_fitter::bspline_varpro::basis::{distinct, linspace};
 use spline_fitter::{BSpline, Vec2};
 
@@ -1129,6 +1130,9 @@ pub struct MainPlot {
     /// The chord: from the leading edge (the point farthest from the
     /// trailing edge's midpoint) to that midpoint.
     chord: Option<(Vec2, Vec2)>,
+    /// The chord lengths are given in: the tolerance (in chords) is drawn
+    /// in the units of the data, a deviation said in chords.
+    frame: ChordFrame,
     /// The median distance between neighbouring data points.
     data_spacing: f64,
     curves: Vec<BSpline>,
@@ -1143,7 +1147,7 @@ pub struct MainPlot {
     /// The inflections (curvature changes sign) with their section.
     pub(crate) inflections: Vec<(usize, Vec2)>,
     pub(crate) comb_teeth: Option<CombTeeth>,
-    /// The sidebar's tolerance while it is the fit's goal.
+    /// The sidebar's tolerance while it is the fit's goal, in chords.
     tolerance: Option<f64>,
     /// The tolerance line as last drawn: the data moved out by the
     /// reference length.
@@ -1188,6 +1192,7 @@ impl Default for MainPlot {
             deviation_scale: 100.0,
             data: vec![],
             chord: None,
+            frame: ChordFrame::UNIT,
             data_spacing: 0.0,
             curves: vec![],
             sampled: vec![],
@@ -1240,6 +1245,7 @@ impl MainPlot {
         self.data_stamp += 1;
         self.data = coords.to_vec();
         self.chord = chord_of(coords);
+        self.frame = ChordFrame::of(coords);
         self.data_spacing = median_spacing(coords);
         let bounds = bounds_of(coords.iter().map(xy));
         if shown && bounds.is_some() {
@@ -1329,7 +1335,7 @@ impl MainPlot {
     /// How many points the deviation on screen draws beyond the tolerance.
     #[cfg(test)]
     pub fn misses(&self) -> usize {
-        match (&self.feet, self.tolerance) {
+        match (&self.feet, self.tolerance_length()) {
             (Some(feet), Some(t)) if self.deviation_on => feet.distance.iter().filter(|d| d.abs() > t).count(),
             _ => 0,
         }
@@ -1365,10 +1371,15 @@ impl MainPlot {
         self.comb_teeth.as_ref().filter(|_| self.comb_on && !self.curves.is_empty()).map(|t| (t.chord, t.reference))
     }
 
-    /// The tolerance to draw from the data, `None` without a tolerance
-    /// goal.
+    /// The tolerance to draw from the data, in chords, `None` without a
+    /// tolerance goal.
     pub fn set_tolerance(&mut self, tolerance: Option<f64>) {
         self.tolerance = tolerance;
+    }
+
+    /// The tolerance in the units of the data, as it is drawn.
+    fn tolerance_length(&self) -> Option<f64> {
+        self.tolerance.map(|t| self.frame.in_units(t))
     }
 
     /// Counts every change of the data or the curves.
@@ -1484,10 +1495,11 @@ impl MainPlot {
         (largest > 0.0).then_some(largest)
     }
 
-    /// The deviation's reference at the automatic scale: the tolerance of
-    /// a largest-deviation goal, else the fit's largest deviation.
+    /// The deviation's reference at the automatic scale, in the units of
+    /// the data: the tolerance of a largest-deviation goal, else the fit's
+    /// largest deviation.
     fn deviation_reference(&self) -> Option<f64> {
-        self.tolerance.or_else(|| self.largest_deviation()).filter(|r| r.is_finite() && *r > 0.0)
+        self.tolerance_length().or_else(|| self.largest_deviation()).filter(|r| r.is_finite() && *r > 0.0)
     }
 
     /// The key's line of the deviation scale, where it is in use: the
@@ -1502,14 +1514,17 @@ impl MainPlot {
         }
         match self.tolerance {
             Some(t) => Some(format!("Deviation against the tolerance: the phantom line is {}", number(t, "g"))),
-            None => self.largest_deviation().map(|l| format!("Deviation against the largest, {}", number(l, ".2e"))),
+            None => self.largest_deviation().map(|l| format!("Deviation against the largest, {}", number(self.frame.per_chord(l), ".2e"))),
         }
     }
 
     /// Draws the profile; the data point clicked, to select in the Points
     /// tab.
     pub fn show(&mut self, ui: &mut Ui, p: &Palette, motion_ms: u64, facts: &ProfileFacts) -> Option<usize> {
-        let unit = self.chord.is_none_or(|(a, b)| ((a - b).norm() - 1.0).abs() <= 1e-3);
+        // x is x/c where the data are at unit chord, as the reader keeps
+        // them: the leading edge and the trailing-edge midpoint within
+        // 5e-3 of (0, 0) and (1, 0).
+        let unit = self.frame == ChordFrame::UNIT;
         let axes = Axes {
             x_label: if unit { "x/c" } else { "x" },
             y_label: if unit { "y/c" } else { "y" },
@@ -1570,7 +1585,7 @@ impl MainPlot {
         };
         if let (true, Some(feet), Some(factor)) = (self.deviation_on, &self.feet, deviation_scale) {
             let cap = f64::from(size::WHISKER_CLIP) / scale;
-            if let Some(d) = deviation(&self.data, feet, factor, self.tolerance, cap) {
+            if let Some(d) = deviation(&self.data, feet, factor, self.tolerance_length(), cap) {
                 drawn.broken = d.broken.len();
                 paint_deviation(c, p, &d);
                 drawn.layers.push("deviation");
@@ -1578,7 +1593,7 @@ impl MainPlot {
         }
         // 4. The tolerance limit: a phantom line the reference length out
         // from the data.
-        if let Some(t) = self.tolerance {
+        if let Some(t) = self.tolerance_length() {
             let reach = if self.deviation_auto { f64::from(size::DEVIATION_REFERENCE) / scale } else { t * self.deviation_scale };
             drawn.tolerance_line = tolerance_line(&self.data, reach);
             c.polyline(drawn.tolerance_line.iter().map(xy), Stroke::new(Line::Phantom.width(), p.pencil), Line::Phantom);

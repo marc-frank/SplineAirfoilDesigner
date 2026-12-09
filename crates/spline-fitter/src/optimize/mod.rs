@@ -1,4 +1,9 @@
 //! Running a fit with the configured method.
+//!
+//! A fit runs in the units of the airfoil's points; what it takes and gives
+//! as lengths is in chords of the outline ([`crate::geometry::ChordFrame`]):
+//! the tolerance of a search, the errors of its progress, of its fits and
+//! of their search, and the place a search names.
 
 mod direct_lsq;
 mod varpro;
@@ -28,6 +33,7 @@ pub struct Update<'a> {
     pub control_points: &'a [Vec<Vec2>],
     pub knots: &'a [Vec<f64>],
     pub degree: usize,
+    /// In chords of the airfoil.
     pub error: f64,
     /// Evaluations (residual evaluations, or linear solves) so far.
     pub evaluations: usize,
@@ -57,7 +63,7 @@ pub struct RawResult {
     /// Knots of every section; open uniform when `None`.
     pub section_knots: Option<Vec<Vec<f64>>>,
     /// The error the run is judged by: the RMS error (Direct LSQ: of its
-    /// solve).
+    /// solve), in chords of the airfoil, as is `rms_error`.
     pub error: f64,
     pub rms_error: f64,
     /// Iterations: evaluations, refits or 1 for Direct LSQ.
@@ -128,9 +134,9 @@ impl RawResult {
 pub struct SearchOutcome {
     /// Control points per section of the fit it ended on.
     pub count: usize,
-    /// That fit's value of the tolerance's metric.
+    /// That fit's value of the tolerance's metric, in chords.
     pub deviation: f64,
-    /// That fit's largest orthogonal deviation.
+    /// That fit's largest orthogonal deviation, in chords.
     pub max_deviation: f64,
     /// Whether that fit is within the tolerance.
     pub met: bool,
@@ -179,6 +185,8 @@ pub(crate) struct Chain {
     most: Vec<Option<usize>>,
     /// Which points of the chain (a junction point once) are the airfoil's.
     own: Vec<bool>,
+    /// The chord of the airfoil, which lengths are given in.
+    pub frame: crate::geometry::ChordFrame,
 }
 
 /// The continuity a fit with these settings gives each junction of an
@@ -225,7 +233,7 @@ impl Chain {
             let flags: Vec<bool> = fitted.iter().map(|p| given.next_if(|q| *q == p).is_some()).collect();
             own.extend_from_slice(if i > 0 && shared[i - 1] { &flags[1..] } else { &flags });
         }
-        Ok(Chain { sections, junctions, need, most, own })
+        Ok(Chain { sections, junctions, need, most, own, frame: airfoil.chord_frame() })
     }
 
     /// Control points of every section for a configured count.
@@ -527,7 +535,7 @@ pub(crate) mod tests {
         assert!(search.message.starts_with("Tolerance not reached: 14 control points are as many as the points of a section allow"), "{}", search.message);
         // The closest fit's control points, each section's.
         let closest = crate::formatting::section_counts(&counts(&r));
-        assert!(closest.contains(", ") && search.message.contains(&format!("; the closest fit, {closest} control points, is farthest near (")), "{}", search.message);
+        assert!(closest.contains(", ") && search.message.contains(&format!("; the closest fit, {closest} control points, is farthest near x ")), "{}", search.message);
         for fit in r.earlier.iter().chain([&r]) {
             let n = counts(fit).into_iter().max().unwrap();
             assert_eq!(counts(fit), chain.counts(n));
@@ -863,5 +871,88 @@ pub(crate) mod tests {
         assert!(close(r.error, 1.893e-5), "{}", r.error);
         assert_eq!((r.iterations, r.evaluations), (1, 1));
         assert_eq!(r.section_control_points.iter().map(Vec::len).collect::<Vec<_>>(), vec![25, 25]);
+    }
+
+    /// A millimetre airfoil (the unit-chord file scaled by 250 and moved,
+    /// and by 1000, moved and turned) is fitted in millimetres and measured
+    /// in chords: a tolerance in chords means the same, and its search, its
+    /// errors, its report and the place of its worst point are the unit
+    /// file's, to within rounding. The automatic tolerance and the rounding
+    /// of the data follow the file's decimals: the same where the scale is
+    /// a power of ten, which leaves the digits as they were.
+    #[test]
+    fn a_millimetre_airfoil_measures_as_its_unit_chord_file() {
+        use crate::analysis::{default_tolerance, Report};
+        let unit = naca2412();
+        assert_eq!(unit.chord_frame(), crate::geometry::ChordFrame::UNIT, "a unit chord measures as it is");
+        let turn = |p: Vec2, angle: f64| Vec2::new(p.x * angle.cos() - p.y * angle.sin(), p.x * angle.sin() + p.y * angle.cos());
+        let config = SplineConfig::default();
+        let search = OptimizationConfig { tolerance: Some(2e-6), ..Default::default() };
+        let fitted = |airfoil: &AirfoilData, options: &OptimizationConfig| {
+            let raw = run_optimization(&config, options, airfoil, &mut Unmonitored).unwrap();
+            let reports = raw.reports(options, airfoil).unwrap();
+            (raw, reports)
+        };
+        let near = |a: f64, b: f64, what: &str| assert!((a - b).abs() <= 1e-6 * a.abs().max(b.abs()), "{what}: {a} {b}");
+        let same = |a: &Report, b: &Report| {
+            near(a.max_deviation, b.max_deviation, "max deviation");
+            near(a.rms_deviation, b.rms_deviation, "RMS deviation");
+            for (x, y) in a.section_max_deviation.iter().zip(&b.section_max_deviation) {
+                near(*x, *y, "section deviation");
+            }
+            assert_eq!((a.tolerance, a.worst_point, a.control_points), (b.tolerance, b.worst_point, b.control_points));
+            let (f, g) = (a.fairness.as_ref().unwrap(), b.fairness.as_ref().unwrap());
+            near(f.max_curvature, g.max_curvature, "max curvature");
+            near(f.max_curvature_slope, g.max_curvature_slope, "max curvature slope");
+            near(f.roughness, g.roughness, "roughness");
+            near(f.leading_edge_radius.unwrap(), g.leading_edge_radius.unwrap(), "leading-edge radius");
+            assert_eq!((f.curvature_extrema, f.inflections), (g.curvature_extrema, g.inflections));
+            for (j, k) in f.junctions.iter().zip(&g.junctions) {
+                // Jumps of rounding at a G3 junction: alike in size only.
+                let tiny = |x: f64, y: f64, size: f64| (x - y).abs() <= 1e-6 * size;
+                assert!(tiny(j.gap, k.gap, 1.0) && tiny(j.curvature_jump, k.curvature_jump, f.max_curvature), "{j:?} {k:?}");
+                assert!(tiny(j.curvature_slope_jump, k.curvature_slope_jump, f.max_curvature_slope), "{j:?} {k:?}");
+                let (s, t) = (j.size.unwrap(), k.size.unwrap());
+                near(s.curvature, t.curvature, "junction curvature");
+                near(s.curvature_slope, t.curvature_slope, "junction curvature slope");
+            }
+            let (s, t) = (a.shape.unwrap(), b.shape.unwrap());
+            near(s.max_thickness, t.max_thickness, "thickness");
+            near(s.max_camber, t.max_camber, "camber");
+        };
+        let (plain, plain_reports) = fitted(&unit, &OptimizationConfig::default());
+        let (found, found_reports) = fitted(&unit, &search);
+        for (scale, shift, angle, decimals) in [(250.0, Vec2::new(30.0, -12.5), 0.0, 3), (1000.0, Vec2::new(-400.0, 75.0), 0.3, 3)] {
+            let points: Vec<Vec2> = unit.coordinates.iter().map(|&p| turn(p * scale, angle) + shift).collect();
+            let mm = AirfoilData::new(points, 2, "naca2412_mm", "NACA 2412", decimals).unwrap();
+            let frame = mm.chord_frame();
+            near(frame.length, scale, "chord");
+            assert_eq!(mm.section_sizes(), unit.section_sizes());
+            // A fixed count, and a search for a tolerance in chords.
+            let (raw, reports) = fitted(&mm, &OptimizationConfig::default());
+            near(raw.error, plain.error, "RMS error");
+            same(&reports[0], &plain_reports[0]);
+            let (raw, reports) = fitted(&mm, &search);
+            let (s, t) = (raw.search.as_ref().unwrap(), found.search.as_ref().unwrap());
+            assert_eq!((s.count, s.met, s.fits, &s.message), (t.count, t.met, t.fits, &t.message));
+            near(s.max_deviation, t.max_deviation, "search's deviation");
+            assert_eq!(reports.len(), found_reports.len());
+            for (a, b) in reports.iter().zip(&found_reports) {
+                same(a, b);
+            }
+            // The worst point at the same place along the chord.
+            let worst = reports[0].worst_point.unwrap();
+            assert!((frame.along(mm.coordinates[worst]) - unit.coordinates[worst].x).abs() < 1e-12);
+            // The rounding of the data and the automatic tolerance are of
+            // the file's decimals: 3 in millimetres are 6 at a unit chord
+            // of 1000.
+            let floor = reports[0].precision_floor.unwrap();
+            if scale == 1000.0 {
+                near(floor, found_reports[0].precision_floor.unwrap(), "rounding");
+                near(default_tolerance(&mm.coordinates, mm.precision), default_tolerance(&unit.coordinates, unit.precision), "automatic tolerance");
+            } else {
+                near(floor, crate::analysis::rounding_of_decimals(3) / scale, "rounding");
+            }
+        }
     }
 }

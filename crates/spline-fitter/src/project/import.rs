@@ -379,7 +379,7 @@ impl Conversion {
             check_curve(&old.result, &format!("{place}, run {number}"))?;
             let (cut, path) = cuts.of(&old.spline_config, &old.result);
             self.found(number, &cut, path);
-            self.project.runs.push(Arc::new(own_run(old, number, key, cut, data.precision)));
+            self.project.runs.push(Arc::new(own_run(old, number, key, cut, &data)));
         }
 
         for (k, fits) in plan.searches {
@@ -428,10 +428,10 @@ impl Conversion {
                 // as one of another airfoil is.
                 if cut != search.cut {
                     self.warnings.push(format!("Run {n} was a fit of search {number} on another cut; it is now a run of its own, without its search's tolerance."));
-                    self.project.runs.push(Arc::new(own_run(fit, n, key, cut, data.precision)));
+                    self.project.runs.push(Arc::new(own_run(fit, n, key, cut, &data)));
                     continue;
                 }
-                self.project.runs.push(Arc::new(fit_run(fit, n, &search, data.precision)));
+                self.project.runs.push(Arc::new(fit_run(fit, n, &search, &data)));
             }
             self.project.searches.push(Arc::new(search));
         }
@@ -472,12 +472,13 @@ fn check_curve(result: &FitResult, place: &str) -> Result<()> {
 
 /// A report keeps its deviations, and what it tells of the fit and its
 /// settings is filled again, as reading a file of format 3 fills it: the
-/// tolerance and its metric those of `options`. Its curvature measures and
+/// tolerance and its metric those of `options`, the rounding of the data
+/// that of `airfoil`'s decimals, in its chords. Its curvature measures and
 /// its shape, which formats 1 and 2 took otherwise, are left out, to be
 /// measured.
-fn echo(result: &mut FitResult, precision: i32, options: &OptimizationConfig) {
+fn echo(result: &mut FitResult, airfoil: &AirfoilData, options: &OptimizationConfig) {
     if let Some(mut report) = result.report.take() {
-        report.echo(result, Some(precision), options.tolerance, options.tolerance_metric);
+        report.echo(result, Some(airfoil.precision), airfoil.chord_frame().length, options.tolerance, options.tolerance_metric);
         report.fairness = None;
         report.shape = None;
         report.shape_measured = false;
@@ -486,9 +487,9 @@ fn echo(result: &mut FitResult, precision: i32, options: &OptimizationConfig) {
 }
 
 /// A run of its own, as it was read, with its number and cut.
-fn own_run(old: OptimizationRun, number: u32, airfoil: AirfoilKey, cut: Option<Cut>, precision: i32) -> Run {
+fn own_run(old: OptimizationRun, number: u32, airfoil: AirfoilKey, cut: Option<Cut>, data: &AirfoilData) -> Run {
     let mut result = old.result;
-    echo(&mut result, precision, &old.optimization_config);
+    echo(&mut result, data, &old.optimization_config);
     Run {
         number,
         airfoil,
@@ -505,9 +506,9 @@ fn own_run(old: OptimizationRun, number: u32, airfoil: AirfoilKey, cut: Option<C
 /// A fit of `search`, as it was read, with its number: of its search's
 /// airfoil, date and cut, and with its report measured against its search's
 /// tolerance, as a search measures its fits.
-fn fit_run(old: OptimizationRun, number: u32, search: &Search, precision: i32) -> Run {
+fn fit_run(old: OptimizationRun, number: u32, search: &Search, data: &AirfoilData) -> Run {
     let mut result = old.result;
-    echo(&mut result, precision, &search.optimization_config);
+    echo(&mut result, data, &search.optimization_config);
     Run {
         number,
         airfoil: search.airfoil,
