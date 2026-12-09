@@ -162,7 +162,10 @@ impl App {
                 let (sheet, rule, log) = self.split(body);
                 regions.rule = Some(rule);
                 regions.log = Some(log);
-                self.log_band(ui, log);
+                {
+                    let _s = crate::perf::span("log");
+                    self.log_band(ui, log);
+                }
                 let response = widgets::drag_rule(ui, &p, egui::Id::unique("sheet_log_rule"), rule);
                 if response.double_clicked() {
                     // Back to the share it starts with.
@@ -197,7 +200,10 @@ impl App {
                 self.probe.pin = None;
             }
             let (pinned, hover) = (self.probe.pinned(), self.probe.hover);
-            self.sheet(ui, sheet, window, &mut regions);
+            {
+                let _s = crate::perf::span("sheet");
+                self.sheet(ui, sheet, window, &mut regions);
+            }
             self.regions = regions;
             self.probe.settle();
             if self.probe.hover != hover || self.probe.pinned() != pinned {
@@ -277,8 +283,10 @@ impl App {
         regions.sheet = rect;
         // The runs compared with the shown one, drawn in ink while their
         // row is under the pointer in the log.
+        let compared_span = crate::perf::span("compared");
         self.refresh_compared();
         self.main_plot.compared_ink = self.compared_ink();
+        drop(compared_span);
         self.explorer.hovered_on_plot = None;
         let fits = self.report_column_width(rect.width(), window);
         regions.column_fits = fits.is_some();
@@ -287,6 +295,7 @@ impl App {
             let report = Rect::from_min_max(egui::pos2(rect.right() - width, rect.top()), rect.max);
             let line = Rect::from_min_max(report.min, egui::pos2(report.left() + 1.0, rect.bottom()));
             regions.report = Some(report);
+            let _s = crate::perf::span("report");
             self.report_side(ui, report.with_min_x(line.right()));
             let response = widgets::drag_rule(ui, &p, egui::Id::unique("report_rule"), line);
             if response.double_clicked() {
@@ -315,7 +324,9 @@ impl App {
         if (report_tab && column.is_some()) || (self.sheet_tab == TAB_TRACE && !trace_tab) {
             self.sheet_tab = TAB_PROFILE;
         }
+        let title_span = crate::perf::span("title_row");
         self.title_row(ui, title, column.is_none(), fits.is_some(), trace_tab);
+        drop(title_span);
         ui.painter().hline(title.x_range(), title.bottom() - 0.5, egui::Stroke::new(1.0, p.rule));
         let below = Rect::from_min_max(egui::pos2(left.left(), title.bottom()), left.max);
         if below.height() < 1.0 {
@@ -360,8 +371,10 @@ impl App {
         let legend = Rect::from_min_max(egui::pos2(below.left(), profile.bottom()), egui::pos2(below.right(), profile.bottom() + strip));
         regions.profile = profile;
         regions.legend = legend;
+        let facts_span = crate::perf::span("profile_facts");
         let tolerance = self.profile_tolerance();
         let facts = self.profile_facts(tolerance);
+        drop(facts_span);
         self.main_plot.notice = None;
         if profile.height() > 1.0 {
             self.main_plot.set_tolerance(tolerance);
@@ -379,7 +392,10 @@ impl App {
             let at = self.probe.shown().filter(|i| *i < self.main_plot.data_len());
             self.main_plot.probe = at.map(|i| self.main_plot.point_of(i));
             self.main_plot.probe_pinned = at.is_some() && at == self.probe.pinned();
-            if let Some(i) = self.main_plot.show(&mut inside, &p, self.zoom_ms, &facts) {
+            let profile_span = crate::perf::span("profile");
+            let shown = self.main_plot.show(&mut inside, &p, self.zoom_ms, &facts);
+            drop(profile_span);
+            if let Some(i) = shown {
                 self.pick_point(i, column.is_some());
             }
             // The pointer on a data point or the curve moves the probe; a
@@ -405,11 +421,15 @@ impl App {
             }
         }
         ui.painter().hline(legend.x_range(), legend.top() + 0.5, egui::Stroke::new(1.0, p.rule));
+        let legend_span = crate::perf::span("legend");
         self.legend_strip(ui, legend);
+        drop(legend_span);
         if trace_height > 0.0 {
             let trace = Rect::from_min_max(egui::pos2(below.left(), legend.bottom()), below.max);
             regions.trace = Some(trace);
+            let trace_span = crate::perf::span("trace");
             self.show_trace(ui, trace, &channels, facts);
+            drop(trace_span);
             // The rule above it sets each channel's height: after the trace,
             // so its grab wins over the trace's top pixels, as the log's
             // rule does over the log.

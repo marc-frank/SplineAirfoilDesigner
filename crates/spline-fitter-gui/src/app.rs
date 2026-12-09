@@ -1684,6 +1684,7 @@ impl eframe::App for App {
     }
 
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        let _frame_span = crate::perf::span("frame");
         let ctx = ui.ctx().clone();
         // Behind a dialog (a window of its own) the main window takes no input.
         if self.modal_open() && !ctx.embed_viewports() {
@@ -1724,11 +1725,13 @@ impl eframe::App for App {
         let r = menu.response.rect;
         ui.painter().hline(r.x_range(), r.bottom() - 0.5, egui::Stroke::new(1.0, p.rule));
         self.status_bar(ui);
+        let sidebar = crate::perf::span("sidebar");
         if self.sidebar_visible {
             self.sidebar(ui);
         } else {
             self.sidebar_rail(ui);
         }
+        drop(sidebar);
         self.body(ui);
         self.drop_overlay(&ctx);
         self.column_popup(&ctx);
@@ -1741,9 +1744,11 @@ impl eframe::App for App {
             ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Focus);
         }
 
+        let settle = crate::perf::span("settle+store");
         self.settle_settings();
         self.save_settings();
         self.save_display();
+        drop(settle);
         if std::mem::take(&mut self.fit_requested) {
             self.on_fit();
         }
@@ -1780,6 +1785,7 @@ impl eframe::App for App {
     /// its next fit), the update check is taken in, and a close of the
     /// hidden window is answered.
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        let _logic = crate::perf::span("logic");
         self.tick_job(ctx);
         self.tick_measuring(ctx);
         #[cfg(not(target_arch = "wasm32"))]
@@ -1808,10 +1814,13 @@ impl App {
                 // The deleted runs too, so that restored they have it.
                 let aside = projects.deleted.iter_mut().flat_map(crate::explorer::Deleted::runs_mut);
                 // The log is made again only for what it shows: a shape is
-                // not among its columns.
-                if measuring.adopt(measured, &mut file.runs, aside).curvature {
+                // not among its columns, and a run that took only its shape
+                // keeps its row's cells.
+                let mut moved = Vec::new();
+                if measuring.adopt(measured, &mut file.runs, aside, &mut moved).curvature {
                     projects.touch();
                 }
+                self.explorer.row_cells.borrow_mut().moved(&moved);
             }
         }
         if finished {

@@ -842,10 +842,17 @@ never from content. The least window is 880 x 420 (`MIN_WINDOW`).
 The design's section 7.4. What the rows are made from (the filter, the
 sort, the counts, the lamps, the columns' widths and the ruler's ticks)
 is worked out when they change (`App::table`, kept as `log::Table`), not
-on every frame: a library has 12,407 runs. Each run's cells are measured
-once (`log::CellMeasures`), so a filter typed, a sort, Only differences
-or a hidden column measures nothing again; the ruler's ticks are worked
-out when the rows, the selection or the track's height change.
+on every frame: a library has 12,407 runs. Each row's cells are written
+once for what the row is made of (`log::RowCells`: the run and its
+airfoil, a search with its fit, an airfoil with its best run, held
+weakly, so a run put anew in its place is another) and measured once
+(`log::CellMeasures`), so a filter typed, a sort, Only differences, a
+hidden column or a run added writes and measures no other row again;
+the ruler's ticks are worked out when the rows, the selection or the
+track's height change. The chart's tooltips are written when hovered
+(`plots::Labels`), its profiles drawn then. A batch's finished fit costs
+the window one frame of about 20 ms with the library open, where it
+cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
 
 - **Top row** (30, frame): the project's name in Base Bold ("*" while
   unsaved; "No project"); the tokens, then the filter field, then the
@@ -1006,7 +1013,8 @@ out when the rows, the selection or the track's height change.
   simplified once and kept by airfoil. "Each outline as large as its box
   holds, 1.5 times as tall as true" on hover. Also over the name in the Columns view (a 40 row),
   where the outline itself, not its box, is centred over the name,
-  in the Airfoil column's popup and in the chart's tooltip. Preferences >
+  in the Airfoil column's popup and in the chart's tooltip (drawn when
+  first hovered). Preferences >
   Runs > Profiles turns them off ("explorer/profiles").
 - **The overview ruler** (`widgets::overview_ruler`, 12 wide) is the
   rows' vertical scroll bar: a 2-tall alert tick a row that needs

@@ -2625,6 +2625,54 @@ impl LossPlot {
     }
 }
 
+/// The tooltips of the runs plot's points, each said when it is shown:
+/// a library's thousands are not written whenever a run is added.
+#[derive(Clone)]
+pub struct Labels {
+    len: usize,
+    said: std::rc::Rc<dyn Fn(usize) -> String>,
+}
+
+impl Default for Labels {
+    fn default() -> Self {
+        Labels { len: 0, said: std::rc::Rc::new(|_| String::new()) }
+    }
+}
+
+impl std::fmt::Debug for Labels {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_list().entries(self.iter()).finish()
+    }
+}
+
+impl Labels {
+    /// `len` tooltips, the `i`th as `said` says it.
+    pub fn new(len: usize, said: impl Fn(usize) -> String + 'static) -> Self {
+        Labels { len, said: std::rc::Rc::new(said) }
+    }
+
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    pub fn clear(&mut self) {
+        *self = Labels::default();
+    }
+
+    /// The `i`th tooltip.
+    pub fn get(&self, i: usize) -> Option<String> {
+        (i < self.len).then(|| (self.said)(i))
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = String> + '_ {
+        (0..self.len).map(|i| (self.said)(i))
+    }
+}
+
 /// The comparison of runs (or of a sweep).
 #[derive(Default)]
 pub struct ComparisonPlot {
@@ -2651,13 +2699,16 @@ pub struct ComparisonPlot {
     pub marked: Vec<[f64; 2]>,
     /// The shown run's point: an ink ring.
     pub shown: Option<[f64; 2]>,
-    /// Each point's airfoil profile, for its tooltip.
-    pub outlines: Vec<Option<crate::profiles::Outline>>,
+    /// Each point's airfoil, whose profile its tooltip draws: drawn when
+    /// first hovered, not for every point as they are set.
+    pub airfoils: Vec<Option<std::sync::Arc<spline_fitter::project::ProjectAirfoil>>>,
+    /// The profiles the tooltips drew.
+    profiles: crate::profiles::Profiles,
     /// The tolerance the plotted runs share, drawn as a dashed line when
     /// the y axis is their deviation.
     pub tolerance: Option<f64>,
     /// A tooltip for each point (the run it stands for); none in a sweep.
-    pub labels: Vec<String>,
+    pub labels: Labels,
     /// The sweep the chart follows: where its fits fall along x.
     pub plan: Option<SweepPlan>,
     /// Where a Shift-drag started, and the box it draws (as last drawn).
@@ -2722,7 +2773,7 @@ impl ComparisonPlot {
         self.series.clear();
         self.exceptions.clear();
         self.shown = None;
-        self.outlines.clear();
+        self.airfoils.clear();
         let lx = self.log_x;
         let ly = self.log_y;
         // The tolerance line is in view with the points.
@@ -2864,8 +2915,8 @@ impl ComparisonPlot {
             ui.painter().with_clip_rect(response.rect).circle_stroke(at, size::MARKED_RING / 2.0 - width / 2.0, ring);
         }
         let clicked = response.clicked();
-        let outline = self.outlines.get(near).cloned().flatten();
-        let label = &self.labels[near];
+        let outline = self.airfoils.get(near).cloned().flatten().map(|a| self.profiles.of(&a));
+        let label = self.labels.get(near).unwrap_or_default();
         response.on_hover_ui_at_pointer(|ui| {
             if let Some(outline) = &outline {
                 let (rect, _) = ui.allocate_exact_size(egui::vec2(size::PROFILE[0], size::PROFILE[1]), egui::Sense::hover());

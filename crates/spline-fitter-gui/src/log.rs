@@ -13,7 +13,7 @@ use std::rc::Rc;
 
 use eframe::egui::{self, Align, FontId, Key, Layout, Rect, RichText, Sense, Ui};
 use spline_fitter::formatting::format_count_with;
-use spline_fitter::project::{AirfoilKey, Run};
+use spline_fitter::project::{AirfoilKey, ProjectAirfoil, Run, Search};
 
 use crate::app::App;
 use crate::explorer::Row;
@@ -206,14 +206,28 @@ struct TableKey {
     open_airfoils: BTreeSet<AirfoilKey>,
 }
 
-/// The width of each run's cells as drawn, by row: measured once a run,
-/// so a filter typed, a sort or a row hidden in the Columns view measures nothing
-/// again. Forgotten when the project, its runs, the font scale or
-/// the decimal point change.
+/// The width of each row's cells as drawn, by row: measured once for the
+/// cells it has ([`RowCells`]), so a filter typed, a sort, a row hidden in
+/// the Columns view or a run added measures no other row again. A row's
+/// widths go with the cells they were measured of (held weakly: cells
+/// made anew are another allocation); all go when the font scale changes.
 #[derive(Default)]
 pub(crate) struct CellMeasures {
-    key: Option<(u64, [usize; 3], u32, char)>,
-    rows: HashMap<Row, Box<[f32]>>,
+    scale: Option<u32>,
+    rows: HashMap<Row, (std::rc::Weak<Vec<(Cell, String)>>, Box<[f32]>)>,
+}
+
+impl CellMeasures {
+    /// The widths measured of `cells`, the row's cells as they are.
+    fn of(&self, row: Row, cells: &Cells) -> Option<&[f32]> {
+        self.rows.get(&row).filter(|(made, _)| std::ptr::eq(made.as_ptr(), Rc::as_ptr(cells))).map(|(_, w)| &**w)
+    }
+
+    /// Forgets the rows whose cells are no more (their runs deleted, or
+    /// made anew).
+    fn prune(&mut self) {
+        self.rows.retain(|_, (made, _)| made.strong_count() > 0);
+    }
 }
 
 #[cfg(test)]
@@ -282,38 +296,142 @@ fn airfoil_cells(runs: usize, name: &str, best: Option<&[(Cell, String)]>) -> Ve
 /// A row's cells with their texts, shared by the tables made of them.
 pub(crate) type Cells = Rc<Vec<(Cell, String)>>;
 
-/// Each row's cells, made once for the project as it is: the log's rows,
-/// remade when a filter is typed, a sort chosen or a search opened, take
-/// them from here rather than writing every number of every run again.
-/// Forgotten when the project, its runs or the decimal point change.
+/// Each row's cells, made once for what the row is made of: the log's
+/// rows, remade when a filter is typed, a sort chosen, a search opened or
+/// a run added, take them from here rather than writing every number of
+/// every run again; a run added or changed makes its own row's cells
+/// alone. Forgotten when the decimal point changes.
 #[derive(Default)]
 pub(crate) struct RowCells {
-    key: Option<(u64, [usize; 3], char)>,
-    rows: HashMap<Row, Option<Cells>>,
+    point: Option<char>,
+    rows: HashMap<Row, (Source, Option<Cells>)>,
+}
+
+/// What a row's cells are made of, held weakly: the same allocation is the
+/// same content. The project changes a run, search or airfoil only through
+/// `Arc::make_mut`, which (as a weak reference is held here) moves the
+/// changed one to another allocation, and no other is made where a held
+/// one was: cells made of one allocation are made of what it holds.
+pub(crate) enum Source {
+    /// A run and its airfoil.
+    Run(std::sync::Weak<Run>, Option<std::sync::Weak<ProjectAirfoil>>),
+    /// A search, the fit it shows and its airfoil.
+    Search(std::sync::Weak<Search>, Option<std::sync::Weak<Run>>, Option<std::sync::Weak<ProjectAirfoil>>),
+    /// An airfoil (Group by airfoil), how many runs it has and its best.
+    Airfoil(std::sync::Weak<ProjectAirfoil>, usize, Option<std::sync::Weak<Run>>),
+}
+
+/// A weak reference to `arc`.
+fn weak<T>(arc: &std::sync::Arc<T>) -> std::sync::Weak<T> {
+    std::sync::Arc::downgrade(arc)
+}
+
+/// Whether `held` refers to `arc`'s allocation.
+fn is_of<T>(held: &std::sync::Weak<T>, arc: &std::sync::Arc<T>) -> bool {
+    std::ptr::eq(held.as_ptr(), std::sync::Arc::as_ptr(arc))
+}
+
+/// The same of what may be none (both none, too).
+fn same<T>(held: &Option<std::sync::Weak<T>>, arc: Option<&std::sync::Arc<T>>) -> bool {
+    match (held, arc) {
+        (Some(w), Some(a)) => is_of(w, a),
+        (None, None) => true,
+        _ => false,
+    }
+}
+
+/// What a row's cells are made of, as the project holds it now.
+#[derive(Clone, Copy)]
+pub(crate) enum Made<'a> {
+    Run(&'a std::sync::Arc<Run>, Option<&'a std::sync::Arc<ProjectAirfoil>>),
+    Search(&'a std::sync::Arc<Search>, Option<&'a std::sync::Arc<Run>>, Option<&'a std::sync::Arc<ProjectAirfoil>>),
+    Airfoil(&'a std::sync::Arc<ProjectAirfoil>, usize, Option<&'a std::sync::Arc<Run>>),
+}
+
+impl Made<'_> {
+    /// Whether `source` is what this is made of.
+    fn is(&self, source: &Source) -> bool {
+        match (self, source) {
+            (Made::Run(r, a), Source::Run(sr, sa)) => is_of(sr, r) && same(sa, *a),
+            (Made::Search(s, r, a), Source::Search(ss, sr, sa)) => is_of(ss, s) && same(sr, *r) && same(sa, *a),
+            (Made::Airfoil(a, n, b), Source::Airfoil(sa, sn, sb)) => is_of(sa, a) && n == sn && same(sb, *b),
+            _ => false,
+        }
+    }
+
+    fn source(&self) -> Source {
+        match *self {
+            Made::Run(r, a) => Source::Run(weak(r), a.map(weak)),
+            Made::Search(s, r, a) => Source::Search(weak(s), r.map(weak), a.map(weak)),
+            Made::Airfoil(a, n, b) => Source::Airfoil(weak(a), n, b.map(weak)),
+        }
+    }
+}
+
+impl Source {
+    /// Whether what it was made of is still held by the project (or a
+    /// deletion that can be restored).
+    fn alive(&self) -> bool {
+        match self {
+            Source::Run(r, _) => r.strong_count() > 0,
+            Source::Search(s, _, _) => s.strong_count() > 0,
+            Source::Airfoil(a, _, _) => a.strong_count() > 0,
+        }
+    }
 }
 
 impl RowCells {
-    /// Forgets the cells made of another project, or of other runs.
-    pub(crate) fn keep_for(&mut self, projects: &crate::explorer::Projects) {
-        let key = (
-            projects.stamp,
-            [projects.airfoils().len(), projects.runs().len(), projects.searches().len()],
-            spline_fitter::formatting::decimal_point(),
-        );
-        if self.key != Some(key) {
-            self.key = Some(key);
+    /// Forgets the cells written with another decimal point.
+    pub(crate) fn keep_for_point(&mut self) {
+        let point = spline_fitter::formatting::decimal_point();
+        if self.point != Some(point) {
+            self.point = Some(point);
             self.rows.clear();
         }
     }
 
-    /// The cells of `row`, made by `make` the first time.
-    pub(crate) fn of(&mut self, row: Row, make: impl FnOnce() -> Vec<(Cell, String)>) -> Cells {
-        self.of_some(row, || Some(make())).expect("made")
+    /// The cells of `row`, made of `made` by `make` where they were not yet.
+    pub(crate) fn of(&mut self, row: Row, made: Made, make: impl FnOnce() -> Vec<(Cell, String)>) -> Cells {
+        self.of_some(row, made, || Some(make())).expect("made")
     }
 
-    /// The cells of `row` where it has some, made by `make` the first time.
-    fn of_some(&mut self, row: Row, make: impl FnOnce() -> Option<Vec<(Cell, String)>>) -> Option<Cells> {
-        self.rows.entry(row).or_insert_with(|| make().map(Rc::new)).clone()
+    /// The cells of `row` where it has some, made of `made` by `make` where
+    /// they were not yet.
+    fn of_some(&mut self, row: Row, made: Made, make: impl FnOnce() -> Option<Vec<(Cell, String)>>) -> Option<Cells> {
+        if let Some((_, cells)) = self.rows.get(&row).filter(|(source, _)| made.is(source)) {
+            return cells.clone();
+        }
+        let cells = make().map(Rc::new);
+        self.rows.insert(row, (made.source(), cells.clone()));
+        cells
+    }
+
+    /// Runs that moved to another allocation unchanged in what the log
+    /// shows (`moved`: where each was, and it): the cells made of them stay.
+    pub(crate) fn moved(&mut self, moved: &[(*const Run, std::sync::Arc<Run>)]) {
+        if moved.is_empty() {
+            return;
+        }
+        let to: HashMap<*const Run, &std::sync::Arc<Run>> = moved.iter().map(|(was, run)| (*was, run)).collect();
+        let repoint = |held: &mut std::sync::Weak<Run>| {
+            if let Some(run) = to.get(&held.as_ptr()) {
+                *held = weak(run);
+            }
+        };
+        for (source, _) in self.rows.values_mut() {
+            match source {
+                Source::Run(run, _) | Source::Search(_, Some(run), _) | Source::Airfoil(_, _, Some(run)) => repoint(run),
+                Source::Search(_, None, _) | Source::Airfoil(_, _, None) => {}
+            }
+        }
+    }
+
+    /// Forgets the rows of runs, searches and airfoils that are no more,
+    /// where it holds more rows than the project has (`rows`).
+    fn prune(&mut self, rows: usize) {
+        if self.rows.len() > rows {
+            self.rows.retain(|_, (source, _)| source.alive());
+        }
     }
 }
 
@@ -576,7 +694,6 @@ impl App {
     pub(crate) fn build_rows(&self) -> Built {
         let filters = &self.explorer.filters;
         let matcher = filters.matcher(None);
-        let of_airfoil = self.projects.airfoils_of_rows();
         let mut own: Vec<Entry> = Vec::new();
         let mut fits: BTreeMap<u32, Vec<(Entry, bool)>> = BTreeMap::new();
         let mut passed = 0;
@@ -587,12 +704,13 @@ impl App {
                 all.insert(cells[*c].1.clone());
             }
         };
-        // Each row's cells are made once (`RowCells`): a filter typed or a
-        // sort only matches and orders them.
+        // Each row's cells are made once (`RowCells`): a filter typed, a
+        // sort or a run added only matches and orders them.
         let mut made = self.explorer.row_cells.borrow_mut();
-        made.keep_for(&self.projects);
+        made.keep_for_point();
+        made.prune(self.projects.runs().len() + self.projects.searches().len() + self.projects.airfoils().len());
         for r in self.projects.runs() {
-            let cells = made.of(Row::Run(r.number), || crate::runs::row(r, of_airfoil.get(&r.airfoil).copied().unwrap_or_default()));
+            let cells = self.run_row_cells(&mut made, r);
             note(&cells);
             let shows = matcher.shows(&cells);
             passed += usize::from(shows);
@@ -604,7 +722,7 @@ impl App {
             }
         }
         for s in self.projects.searches() {
-            let Some(cells) = made.of_some(Row::Search(s.number), || self.search_cells(s)) else { continue };
+            let Some(cells) = self.search_row_cells(&mut made, s) else { continue };
             note(&cells);
             let any = fits.get(&s.number).is_some_and(|f| f.iter().any(|(_, shows)| *shows));
             if matcher.shows(&cells) || any {
@@ -668,7 +786,7 @@ impl App {
                 by_airfoil.entry(entry.2).or_default().push(entry);
             }
             // Each airfoil's runs, in one pass (a library holds thousands).
-            let mut runs_of: HashMap<AirfoilKey, Vec<&spline_fitter::project::Run>> = HashMap::new();
+            let mut runs_of: HashMap<AirfoilKey, Vec<&std::sync::Arc<Run>>> = HashMap::new();
             for r in self.projects.runs() {
                 runs_of.entry(r.airfoil).or_default().push(r);
             }
@@ -677,10 +795,13 @@ impl App {
                 let of = runs_of.remove(&a.key).unwrap_or_default();
                 let runs = of.len();
                 let inside = by_airfoil.remove(&a.key).unwrap_or_default();
-                let facts = of_airfoil.get(&a.key).copied().unwrap_or_default();
+                let facts = crate::runs::Of::airfoil(Some(a));
                 let name = facts.name;
-                let best = crate::explorer::best_run(of.into_iter());
-                let cells = made.of(Row::Airfoil(a.key), || airfoil_cells(runs, name, best.map(|r| crate::runs::row(r, facts)).as_deref()));
+                let best = crate::explorer::best_run(of.iter().map(|r| &***r));
+                let best_arc = best.and_then(|b| of.iter().copied().find(|r| std::ptr::eq(&***r, b)));
+                let cells = made.of(Row::Airfoil(a.key), Made::Airfoil(a, runs, best_arc), || {
+                    airfoil_cells(runs, name, best.map(|r| crate::runs::row(r, facts)).as_deref())
+                });
                 // With runs, it shows for its rows that show; without, for
                 // its name: the words of the text and the Airfoil column's
                 // filter, whose token counts its name among the values.
@@ -719,6 +840,21 @@ impl App {
             built.tokens.insert(*c, token_text(*c, filters.said.get(c), excluded, &values[c]));
         }
         built
+    }
+
+    /// The cells of a run's row, from `made` where they were made of the run
+    /// and its airfoil as they are.
+    pub(crate) fn run_row_cells(&self, made: &mut RowCells, run: &std::sync::Arc<Run>) -> Cells {
+        let airfoil = self.projects.airfoil_arc(run.airfoil);
+        made.of(Row::Run(run.number), Made::Run(run, airfoil), || crate::runs::row(run, crate::runs::Of::airfoil(airfoil.map(|a| &**a))))
+    }
+
+    /// The cells of a search's row (none where it has no fit), from `made`
+    /// where they were made of the search, its fit and airfoil as they are.
+    pub(crate) fn search_row_cells(&self, made: &mut RowCells, search: &std::sync::Arc<Search>) -> Option<Cells> {
+        let result = self.projects.search_result_arc(search);
+        let airfoil = result.and_then(|r| self.projects.airfoil_arc(r.airfoil));
+        made.of_some(Row::Search(search.number), Made::Search(search, result, airfoil), || self.search_cells(search))
     }
 
     /// Sorts entries by their cells, as the log is sorted.
@@ -780,15 +916,28 @@ impl App {
         if let Some(table) = self.explorer.table.as_ref().filter(|t| t.key == key) {
             return table.clone();
         }
+        let _s = crate::perf::span("table.rebuild");
+        let build_span = crate::perf::span("table.build_rows");
         let built = self.build_rows();
+        drop(build_span);
+        let derive_span = crate::perf::span("table.derive");
         let project = self.projects.file.as_ref().map(|f| f.created.clone());
         let max_run = self.projects.runs().iter().map(|r| r.number).max().unwrap_or(0);
         let order: Vec<Row> = built.rows.iter().map(|(id, _)| *id).collect();
         let places = order.iter().enumerate().map(|(i, id)| (*id, i)).collect();
-        let numeric = (0..COLUMNS.len())
-            .map(|c| built.rows.iter().all(|(_, cells)| cells[c].0.is_none() || cells[c].0.is_number()) && !built.rows.is_empty())
-            .collect();
-        let differs = (0..COLUMNS.len()).map(|c| built.rows.windows(2).any(|w| w[0].1[c].1 != w[1].1[c].1)).collect();
+        // Per column, in one pass along the rows (each row's cells are
+        // together): whether every cell holding something holds a number,
+        // and whether the rows say different things.
+        let mut numeric = vec![!built.rows.is_empty(); COLUMNS.len()];
+        let mut differs = vec![false; COLUMNS.len()];
+        let mut before: Option<&Cells> = None;
+        for (_, cells) in &built.rows {
+            for (c, (cell, text)) in cells.iter().enumerate() {
+                numeric[c] &= cell.is_none() || cell.is_number();
+                differs[c] |= before.is_some_and(|b| b[c].1 != *text);
+            }
+            before = Some(cells);
+        }
         // An airfoil's row wears its best run's lamp, but F8 goes to the
         // run itself.
         let alert = |i: usize| built.lamps[i].filter(|l| l.alert() && !matches!(order[i], Row::Airfoil(_)));
@@ -849,6 +998,8 @@ impl App {
             widths: Default::default(),
             lefts: Default::default(),
         });
+        drop(derive_span);
+        let _unseen = crate::perf::span("table.unseen");
         // Runs appended to the project's: the view keeps its place, and
         // those below it are counted in its ribbon, each at the row that
         // lists it, or else at the closed row it is inside (its search's,
@@ -975,6 +1126,7 @@ impl App {
         if let Some((_, w)) = table.widths.borrow().as_ref().filter(|(k, _)| *k == key) {
             return w.clone();
         }
+        let _s = crate::perf::span("table.widths");
         let font = FontId::proportional(typeface::BASE);
         let measure = |s: &str| crate::fonts::layout_width(ui, s, &font);
         // Each column's widest cell, of the cells measured once a run (the
@@ -1018,31 +1170,34 @@ impl App {
         if let Some((_, w)) = table.cell_widths.borrow().as_ref().filter(|(k, _)| *k == ppp) {
             return w.clone();
         }
-        let key = (self.projects.stamp, table.key.counts, ppp, spline_fitter::formatting::decimal_point());
+        let _s = crate::perf::span("table.measure_cells");
         let measured = &mut self.explorer.measured;
-        if measured.key != Some(key) {
-            *measured = CellMeasures { key: Some(key), rows: HashMap::new() };
+        if measured.scale != Some(ppp) {
+            *measured = CellMeasures { scale: Some(ppp), rows: HashMap::new() };
         }
+        measured.prune();
         let font = FontId::proportional(typeface::BASE);
-        let bold = crate::fonts::bold_id(typeface::BASE);
-        // By the shape of the text: its digits written as 0, as wide.
-        let mut texts: HashMap<std::borrow::Cow<str>, f32> = HashMap::new();
+        let bold_font = crate::fonts::bold_id(typeface::BASE);
+        // By the shape of the text (its digits written as 0, as wide) and
+        // its weight.
+        let mut texts: HashMap<(std::borrow::Cow<str>, bool), f32> = HashMap::new();
         let mut widths = Vec::with_capacity(table.rows.len() * COLUMNS.len());
         for (id, cells) in &table.rows {
-            let row = measured.rows.entry(*id).or_insert_with(|| {
-                cells
-                    .iter()
-                    .enumerate()
-                    .map(|(c, cell)| {
-                        if c == RUN_COLUMN {
-                            return crate::fonts::layout_width(ui, &cell.1, &bold);
-                        }
-                        let text = crate::fonts::digit_shape(if cell.0 == Cell::Empty { NOT_USED } else { cell.1.as_str() });
-                        *texts.entry(text).or_insert_with_key(|text| crate::fonts::layout_width(ui, text, &font))
-                    })
-                    .collect()
-            });
-            widths.extend_from_slice(row);
+            if let Some(row) = measured.of(*id, cells) {
+                widths.extend_from_slice(row);
+                continue;
+            }
+            let row: Box<[f32]> = cells
+                .iter()
+                .enumerate()
+                .map(|(c, cell)| {
+                    let text = crate::fonts::digit_shape(if cell.0 == Cell::Empty && c != RUN_COLUMN { NOT_USED } else { cell.1.as_str() });
+                    let bold = c == RUN_COLUMN;
+                    *texts.entry((text, bold)).or_insert_with_key(|(text, bold)| crate::fonts::layout_width(ui, text, if *bold { &bold_font } else { &font }))
+                })
+                .collect();
+            widths.extend_from_slice(&row);
+            measured.rows.insert(*id, (Rc::downgrade(cells), row));
         }
         let widths = Rc::new(widths);
         *table.cell_widths.borrow_mut() = Some((ppp, widths.clone()));
@@ -1609,7 +1764,9 @@ impl App {
         // The ink ring is on the run shown now, however it came to be shown.
         let shown = self.projects.shown_run;
         self.comparison.shown = shown.and_then(|n| self.explorer.points.as_ref()?.iter().find(|(number, _)| *number == n).map(|(_, q)| *q));
+        let chart_span = crate::perf::span("log.chart");
         let picked = self.comparison.show(&mut inside, &p, self.zoom_ms);
+        drop(chart_span);
         // A run picked in the chart gives the log the keys, as one clicked
         // in the rows does (Ctrl+C copies the selected runs).
         table_focus_target(&inside, picked.is_some());
@@ -2857,12 +3014,16 @@ impl App {
     /// hold it; blanks last, numbers first.
     pub(crate) fn column_values(&self, column: usize) -> Vec<Value> {
         let mut seen: BTreeMap<String, Value> = BTreeMap::new();
-        let airfoils = self.projects.airfoils_of_rows();
         let filters = &self.explorer.filters;
         let others = filters.matcher(Some(column));
         let excluded = filters.excluded.get(&column);
-        let runs = self.projects.runs().iter().map(|r: &std::sync::Arc<Run>| (crate::runs::row(r, airfoils.get(&r.airfoil).copied().unwrap_or_default()), r.airfoil));
-        let searches = self.projects.searches().iter().filter_map(|s| self.search_cells(s).map(|c| (c, s.airfoil)));
+        // The rows' cells as the log has them (`RowCells`).
+        let mut made = self.explorer.row_cells.borrow_mut();
+        made.keep_for_point();
+        let runs: Vec<(Cells, AirfoilKey)> = self.projects.runs().iter().map(|r| (self.run_row_cells(&mut made, r), r.airfoil)).collect();
+        let searches: Vec<(Cells, AirfoilKey)> =
+            self.projects.searches().iter().filter_map(|s| self.search_row_cells(&mut made, s).map(|c| (c, s.airfoil))).collect();
+        drop(made);
         let mut offer = |cells: &[(Cell, String)], airfoil: AirfoilKey, passes: bool| {
             let (cell, text) = &cells[column];
             if passes || excluded.is_some_and(|e| e.contains(text)) {
@@ -2870,7 +3031,7 @@ impl App {
                 value.count += usize::from(passes);
             }
         };
-        for (cells, airfoil) in runs.chain(searches) {
+        for (cells, airfoil) in runs.into_iter().chain(searches) {
             offer(&cells, airfoil, others.matches(&cells));
         }
         // Grouped by airfoil, an airfoil not fitted is a row of its name,
@@ -2878,7 +3039,7 @@ impl App {
         if column == AIRFOIL_COLUMN && self.explorer.grouped() {
             let fitted: HashSet<AirfoilKey> = self.projects.runs().iter().map(|r| r.airfoil).collect();
             for a in self.projects.airfoils().iter().filter(|a| !fitted.contains(&a.key)) {
-                let cells = airfoil_cells(0, airfoils.get(&a.key).map_or("", |a| a.name), None);
+                let cells = airfoil_cells(0, a.outline.display_name(), None);
                 offer(&cells, a.key, others.words_match(&cells));
             }
         }

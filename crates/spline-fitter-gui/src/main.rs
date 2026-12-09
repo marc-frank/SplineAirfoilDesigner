@@ -24,6 +24,9 @@ mod measuring;
 mod messages;
 mod overlays;
 mod parent;
+mod perf;
+#[cfg(test)]
+mod perf_tests;
 mod plots;
 mod profiles;
 mod report;

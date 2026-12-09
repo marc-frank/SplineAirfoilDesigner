@@ -429,8 +429,12 @@ impl App {
         let tolerance = job.options.tolerance;
         let metric = job.options.tolerance_metric;
         let preview = job.tick(mode);
-        let history = job.live.history();
+        let history = {
+            let _s = crate::perf::span("tick_job.history");
+            job.live.history()
+        };
         if let Some(p) = preview {
+            let _s = crate::perf::span("tick_job.preview");
             self.main_plot.show_live_curves(preview_curves(&p));
             self.loss.set_data(history);
         }
@@ -447,6 +451,7 @@ impl App {
         if !self.running.as_mut().unwrap().job().finished() {
             return;
         }
+        let _s = crate::perf::span("finish_step");
         match self.running.take().unwrap() {
             Running::Fit(mut job) => self.finish_fit(&mut job),
             Running::Sweep(mut job, sweep) => self.finish_sweep_step(&mut job, sweep),
@@ -474,6 +479,7 @@ impl App {
         every_fit: bool,
         replot: bool,
     ) -> spline_fitter::Result<bool> {
+        let _s = crate::perf::span("add_search");
         let (Some(found), Some(file)) = (outcome.raw.search.clone(), self.projects.file.as_mut()) else { return Ok(false) };
         let mut search = Search {
             number: 0,
@@ -868,6 +874,7 @@ impl App {
     /// over other ranges show beside it; along the bottom its plan, the
     /// best of its fits so far ringed in ink.
     pub(crate) fn draw_sweep_chart(&mut self, chart: SweepChart) {
+        let _s = crate::perf::span("draw_sweep_chart");
         let swept: Vec<Axis> = chart.planned.iter().chain(&chart.left_out).next().map(|c| c.iter().map(|(a, _)| *a).collect()).unwrap_or_default();
         let points = self.sweep_series(&chart.base, &chart.opt, &swept, chart.x_axis);
         let unique = points.windows(2).all(|w| w[0][0] != w[1][0]);

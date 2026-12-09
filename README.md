@@ -859,9 +859,16 @@ Python results), and differs on purpose where the behaviour was a defect:
   differences or a hidden column measures nothing again), and the scroll
   bar's ticks are worked out when the rows, the selection or its height
   change, merged where they touch: with 12,407 runs, all of them selected,
-  a frame takes about 3 ms in the test build, and a filter typed about
-  150 ms, most of it making the rows' cells. In the Columns view the wheel scrolls it sideways where
-  all its rows show (it did nothing there without Shift). A selected run
+  a frame takes about 3 ms in the test build. Each row's cells are written
+  and measured once for what the row is made of (the run and its airfoil),
+  so a run added writes and measures its own row alone, and the runs
+  plot writes its tooltips when hovered: with the library open, a run
+  added costs about 50 ms in all where it cost about 0.6 s, a sweep's or
+  batch's finished fit one frame of about 20 to 30 ms where every frame
+  took 0.25 to 0.5 s, and a filter typed about 40 to 50 ms (0.15 to 0.25 s).
+  `src/perf_tests.rs` measures the window's frame times on the library
+  (`SPLINE_FITTER_LIBRARY`, ignored tests). In the Columns view the wheel
+  scrolls it sideways where all its rows show (it did nothing there without Shift). A selected run
   is in the selection grey and the run under the pointer in the hover
   grey in both views (as rows the selection was the grey of selected text
   and the hover brighter than it), both scroll bars page on a click

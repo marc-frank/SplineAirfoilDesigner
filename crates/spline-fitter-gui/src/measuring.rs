@@ -250,8 +250,16 @@ impl Measuring {
     /// takes none): of `runs`, the project's (by number), else of `aside`,
     /// the deleted runs that may be restored. Says what they took: the log
     /// of runs shows the curvature measures and the worst point, not the
-    /// shape.
-    pub fn adopt<'a>(&self, delivery: Delivery, runs: &mut [Arc<Run>], aside: impl Iterator<Item = &'a mut Arc<Run>>) -> Adopted {
+    /// shape. A run that took nothing the log shows and was moved to another
+    /// allocation (as the log's cells, made of it, hold it weakly) goes into
+    /// `moved`, with where it was: its cells stay as they are.
+    pub fn adopt<'a>(
+        &self,
+        delivery: Delivery,
+        runs: &mut [Arc<Run>],
+        aside: impl Iterator<Item = &'a mut Arc<Run>>,
+        moved: &mut Vec<(*const Run, Arc<Run>)>,
+    ) -> Adopted {
         let mut took = Adopted::default();
         let mut aside: Option<HashMap<u32, &mut Arc<Run>>> = Some(aside.map(|r| (r.number, r)).collect());
         for (i, report) in delivery.0 {
@@ -261,8 +269,13 @@ impl Measuring {
                 Err(_) => aside.as_mut().and_then(|a| a.get_mut(&item.number)).map(|r| &mut **r),
             };
             let Some(run) = run.filter(|r| item.is(r) && r.result.report.is_some()) else { continue };
-            // The project's run is its own: this changes it in place.
+            // The project's run is its own: this changes it in place (or,
+            // where the log holds it weakly, moves it, uncopied).
+            let was = Arc::as_ptr(run);
             let these = Arc::make_mut(run).result.report.as_mut().expect("has a report").adopt(&report);
+            if !these.curvature && Arc::as_ptr(run) != was {
+                moved.push((was, run.clone()));
+            }
             took.curvature |= these.curvature;
             took.shape |= these.shape;
         }
@@ -411,7 +424,9 @@ mod tests {
         // The third deleted.
         let mut deleted = vec![project.runs.pop().unwrap()];
         let before: Vec<*const Run> = project.runs.iter().chain(&deleted).map(Arc::as_ptr).collect();
-        assert_eq!(m.adopt(measured, &mut project.runs, deleted.iter_mut()), Adopted { curvature: true, shape: true });
+        let mut moved = Vec::new();
+        assert_eq!(m.adopt(measured, &mut project.runs, deleted.iter_mut(), &mut moved), Adopted { curvature: true, shape: true });
+        assert!(moved.is_empty());
         assert_eq!(project.runs[0].result.report.as_ref(), Some(&full[0]));
         assert_eq!(project.runs[1].result.report.as_ref().unwrap().fairness, None);
         assert_eq!(deleted[0].result.report.as_ref(), Some(&full[2]));

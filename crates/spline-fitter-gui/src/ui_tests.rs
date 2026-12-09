@@ -331,7 +331,7 @@ fn light_theme_and_dialogs() {
         assert_eq!(app.comparison.marked, vec![point]);
         let run = app.projects.run(number).unwrap();
         assert_eq!(run.spline_config.num_control_points as f64, point[0]);
-        assert!(app.comparison.labels[last].starts_with(&format!("Run {}: ", run.number)));
+        assert!(app.comparison.labels.get(last).unwrap().starts_with(&format!("Run {}: ", run.number)));
     }
     // Double-clicking a run of the search sets the sidebar to that fixed-count
     // run; the search's own row, to the tolerance search it was.
@@ -5017,7 +5017,7 @@ fn the_runs_plot_plots_any_column_and_sorted() {
         assert_eq!((c.x_label.as_str(), c.y_label.as_str()), ("Run", "Degree"));
         assert_eq!(c.points, (1..=7).map(|run| [run as f64, 5.0]).collect::<Vec<_>>());
         assert!(c.ticks.is_none() && c.y_ticks.is_none());
-        assert!(c.labels[0].ends_with(" control points, degree 5"), "{}", c.labels[0]);
+        assert!(c.labels.get(0).unwrap().ends_with(" control points, degree 5"), "{}", c.labels.get(0).unwrap());
     }
     // A column of text up the y axis: its values are the axis' labels.
     plot(&mut h, XAxis::Column(column("Control points")), "Optimizer");
@@ -9053,6 +9053,44 @@ fn the_columns_view_measures_each_run_once() {
     h.run_steps(3);
     assert!(h.state_mut().table().order.len() < all);
     assert_eq!(h.state().explorer.measured.len(), all, "a filter measures no run again");
+}
+
+/// A run added makes and measures its own row alone: every other row keeps
+/// the cells and widths it had. A run changed (put anew in its place, as
+/// `Arc::make_mut` does while the log holds it) has its cells made again.
+#[test]
+fn a_run_added_makes_its_own_row_alone() {
+    use crate::explorer::Row;
+    let mut h = small_project(1500.0, 950.0);
+    h.run_steps(3);
+    let cells_of = |h: &mut Harness<'static, App>| -> std::collections::HashMap<Row, crate::log::Cells> {
+        h.state_mut().table().rows.iter().map(|(row, cells)| (*row, cells.clone())).collect()
+    };
+    let before = cells_of(&mut h);
+    let measured = h.state().explorer.measured.len();
+    append_runs(&mut h, 1);
+    h.run_steps(3);
+    let after = cells_of(&mut h);
+    assert_eq!(after.len(), before.len() + 1);
+    for (row, cells) in &before {
+        assert!(std::rc::Rc::ptr_eq(cells, &after[row]), "{row:?} made again");
+    }
+    assert_eq!(h.state().explorer.measured.len(), measured + 1, "the new row alone is measured");
+    // A run changed in place of its own: its row says what it is now.
+    let (row, column) = (Row::Run(h.state().projects.runs()[0].number), crate::runs::MAX_DEVIATION_COLUMN);
+    let old = after[&row][column].1.clone();
+    {
+        let app = h.state_mut();
+        let file = app.projects.file.as_mut().unwrap();
+        let report = std::sync::Arc::make_mut(&mut file.runs[0]).result.report.as_mut().unwrap();
+        report.max_deviation *= 3.0;
+        app.projects.touch();
+    }
+    h.run_steps(3);
+    let changed = cells_of(&mut h);
+    assert_ne!(changed[&row][column].1, old, "the changed run's cells are made again");
+    let other = Row::Run(h.state().projects.runs()[1].number);
+    assert!(std::rc::Rc::ptr_eq(&after[&other], &changed[&other]), "the others keep theirs");
 }
 
 /// The chart's ink ring is on the run shown now; without a project its

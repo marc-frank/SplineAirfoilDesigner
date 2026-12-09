@@ -126,18 +126,21 @@ impl Projects {
         self.file.as_ref().and_then(|f| f.airfoil(key)).map_or("", |a| a.outline.display_name())
     }
 
-    /// What the cells of many runs take of their airfoils (their names and
-    /// points), by key.
-    pub fn airfoils_of_rows(&self) -> BTreeMap<AirfoilKey, crate::runs::Of<'_>> {
-        self.airfoils().iter().map(|a| (a.key, self.of_row(a.key))).collect()
-    }
-
     /// What a run's cells take of its airfoil `key`.
     pub fn of_row(&self, key: AirfoilKey) -> crate::runs::Of<'_> {
-        self.file.as_ref().and_then(|f| f.airfoil(key)).map_or_else(Default::default, |a| crate::runs::Of {
-            name: a.outline.display_name(),
-            points: &a.outline.coordinates,
-        })
+        crate::runs::Of::airfoil(self.file.as_ref().and_then(|f| f.airfoil(key)))
+    }
+
+    /// An airfoil of the project, as the project holds it.
+    pub fn airfoil_arc(&self, key: AirfoilKey) -> Option<&Arc<ProjectAirfoil>> {
+        let airfoils = self.airfoils();
+        airfoils.binary_search_by_key(&key, |a| a.key).ok().map(|i| &airfoils[i])
+    }
+
+    /// A run of the project, as the project holds it.
+    pub fn run_arc(&self, number: u32) -> Option<&Arc<Run>> {
+        let runs = self.runs();
+        runs.binary_search_by_key(&number, |r| r.number).ok().map(|i| &runs[i])
     }
 
     /// The latest run of an airfoil.
@@ -188,9 +191,13 @@ impl Projects {
 
     /// The fit a search ended on; where that was deleted, its last.
     pub fn search_result(&self, search: &Search) -> Option<&Run> {
-        let file = self.file.as_ref()?;
-        let ended_on = search.ended_on.and_then(|n| file.run(n)).filter(|r| r.search == Some(search.number));
-        ended_on.or_else(|| file.fits_of(search.number).last())
+        self.search_result_arc(search).map(|r| &**r)
+    }
+
+    /// The same, as the project holds it.
+    pub fn search_result_arc(&self, search: &Search) -> Option<&Arc<Run>> {
+        let ended_on = search.ended_on.and_then(|n| self.run_arc(n)).filter(|r| r.search == Some(search.number));
+        ended_on.or_else(|| self.runs().iter().rfind(|r| r.search == Some(search.number)))
     }
 
     /// A search as a run: its settings, the fit it ended on, and the
@@ -806,13 +813,10 @@ impl App {
     /// Every run that passes the filters, the runs of searches open or not
     /// (what the runs plot shows), by number.
     fn filtered_runs(&self) -> Vec<(u32, crate::log::Cells)> {
-        let airfoils = self.projects.airfoils_of_rows();
-        let row = |r: &Run| row(r, airfoils.get(&r.airfoil).copied().unwrap_or_default());
         let filters = self.explorer.filters.matcher(None);
         let mut made = self.explorer.row_cells.borrow_mut();
-        made.keep_for(&self.projects);
-        let mut rows: Vec<_> =
-            self.projects.runs().iter().map(|r| (r.number, made.of(Row::Run(r.number), || row(r)))).filter(|(_, c)| filters.shows(c)).collect();
+        made.keep_for_point();
+        let mut rows: Vec<_> = self.projects.runs().iter().map(|r| (r.number, self.run_row_cells(&mut made, r))).filter(|(_, c)| filters.shows(c)).collect();
         drop(made);
         self.sort_rows(&mut rows);
         rows
@@ -889,6 +893,7 @@ impl App {
         history: Vec<IterationRecord>,
         replot: bool,
     ) -> spline_fitter::Result<bool> {
+        let _s = crate::perf::span("add_run");
         let Some(file) = self.projects.file.as_mut() else { return Ok(false) };
         let mut run = Run {
             number: 0,
@@ -1169,6 +1174,7 @@ impl App {
 
     /// Redraws the comparison plot from the visible runs.
     pub fn refresh_comparison(&mut self) {
+        let _s = crate::perf::span("refresh_comparison");
         // While a sweep is on, or runs, the chart follows it.
         self.sweep_key = self.sweep_chart_key();
         if let Some(chart) = self.sweep_chart() {
@@ -1176,55 +1182,42 @@ impl App {
         }
         let (x_axis, yc) = (self.explorer.x_axis, self.explorer.y_column);
         // Every run, also those of searches not open in the table.
+        let rows_span = crate::perf::span("refresh.rows");
         let rows = self.filtered_runs();
-        // A run with nothing in a column plotted is left out.
-        let plotted = |cells: &[(Cell, String)]| {
-            let x = match x_axis {
-                XAxis::Column(c) => Some(cells[c].clone()).filter(|x| x.0 != Cell::Empty)?,
-                XAxis::Sorted => (Cell::Empty, String::new()),
-            };
-            let y = Some(cells[yc].clone()).filter(|y| y.0 != Cell::Empty)?;
-            Some((x, y))
-        };
-        // Runs that differ only in the setting along x are a series (a
-        // sweep's), and the fits of a search are one: each is joined by a
-        // line. Along a result, or sorted, nothing is.
-        let settings = crate::runs::setting_columns();
-        let along_setting = match x_axis {
-            XAxis::Column(c) => settings.contains(&c).then_some(c),
+        drop(rows_span);
+        let points_span = crate::perf::span("refresh.points");
+        // A run with nothing in a column plotted is left out: the rows
+        // plotted, their cells shared with the log's.
+        let x_column = match x_axis {
+            XAxis::Column(c) => Some(c),
             XAxis::Sorted => None,
         };
-        let series_of = |number: u32, cells: &[(Cell, String)]| -> Option<String> {
-            let xc = along_setting?;
-            Some(match self.projects.run(number)?.search {
-                Some(search) => format!("Search {search}"),
-                None => settings.iter().filter(|&&c| c != xc).map(|&c| cells[c].1.as_str()).collect::<Vec<_>>().join("\t"),
-            })
-        };
-        let keys: std::collections::HashMap<u32, String> = rows.iter().filter_map(|(n, cells)| series_of(*n, cells).map(|k| (*n, k))).collect();
-        let points: Vec<(u32, (Cell, String), (Cell, String))> =
-            rows.into_iter().filter_map(|(number, cells)| plotted(&cells).map(|(x, y)| (number, x, y))).collect();
+        let rows: Vec<(u32, crate::log::Cells)> = rows
+            .into_iter()
+            .filter(|(_, cells)| x_column.is_none_or(|c| cells[c].0 != Cell::Empty) && cells[yc].0 != Cell::Empty)
+            .collect();
         // A column's values along an axis: its numbers, or, where it holds
         // text (yes and no too), the place of each text in their list sorted
         // as the table sorts them (dates by their instant), with the texts
         // as the axis' labels.
-        let along = |values: Vec<&(Cell, String)>| -> (Vec<f64>, Option<Vec<(f64, String)>>) {
-            if values.iter().all(|v| v.0.is_number()) {
-                return (values.iter().map(|v| v.0.number().unwrap()).collect(), None);
+        let along = |column: usize| -> (Vec<f64>, Option<Vec<(f64, String)>>) {
+            let values = || rows.iter().map(|(_, cells)| &cells[column]);
+            if values().all(|v| v.0.is_number()) {
+                return (values().map(|v| v.0.number().unwrap()).collect(), None);
             }
-            let mut texts: Vec<&(Cell, String)> = values.iter().map(|v| (v.1.as_str(), *v)).collect::<BTreeMap<_, _>>().into_values().collect();
+            let mut texts: Vec<&(Cell, String)> = values().map(|v| (v.1.as_str(), v)).collect::<BTreeMap<_, _>>().into_values().collect();
             texts.sort_by(|a, b| compare(a, b));
             let labels: Vec<&str> = texts.iter().map(|v| v.1.as_str()).collect();
             let place: std::collections::HashMap<&str, usize> = labels.iter().enumerate().map(|(i, l)| (*l, i)).collect();
             let ticks = labels.iter().enumerate().map(|(i, l)| (i as f64, l.to_string())).collect();
-            (values.iter().map(|v| place[v.1.as_str()] as f64).collect(), Some(ticks))
+            (values().map(|v| place[v.1.as_str()] as f64).collect(), Some(ticks))
         };
-        let (ys, y_ticks) = along(points.iter().map(|p| &p.2).collect());
-        let (xs, ticks) = match x_axis {
-            XAxis::Column(_) => along(points.iter().map(|p| &p.1).collect()),
+        let (ys, y_ticks) = along(yc);
+        let (xs, ticks) = match x_column {
+            Some(xc) => along(xc),
             // Sorted: each run's place among the y values, from 1; runs of
             // one value in the table's order.
-            XAxis::Sorted => {
+            None => {
                 let mut order: Vec<usize> = (0..ys.len()).collect();
                 order.sort_by(|&a, &b| ys[a].total_cmp(&ys[b]));
                 let mut place = vec![0.0; ys.len()];
@@ -1234,20 +1227,12 @@ impl App {
                 (place, None)
             }
         };
-        // What each point says of its y value: the cell's text for text,
-        // the number as a readout shows it.
-        let said: Vec<String> = points
-            .iter()
-            .zip(&ys)
-            .map(|(p, &y)| match (&y_ticks, y.fract() == 0.0) {
-                (Some(_), _) => p.2 .1.clone(),
-                (None, true) => format!("{y}"),
-                (None, false) => spline_fitter::formatting::format_error(y),
-            })
-            .collect();
-        let mut xy: Vec<(u32, [f64; 2], String)> =
-            points.into_iter().zip(xs.iter().zip(&ys)).zip(said).map(|(((number, _, _), (&x, &y)), said)| (number, [x, y], said)).collect();
-        xy.sort_by(|a, b| a.1[0].total_cmp(&b.1[0]).then(a.1[1].total_cmp(&b.1[1])));
+        // The rows in the order of their points, along x and then up.
+        let mut order: Vec<usize> = (0..rows.len()).collect();
+        order.sort_by(|&a, &b| xs[a].total_cmp(&xs[b]).then(ys[a].total_cmp(&ys[b])));
+        let xy: Vec<(u32, [f64; 2])> = order.iter().map(|&i| (rows[i].0, [xs[i], ys[i]])).collect();
+        drop(points_span);
+        let labels_span = crate::perf::span("refresh.labels");
         // "max deviation", but "RMS deviation".
         let lower = |name: &str| if name.starts_with("RMS") { name.to_string() } else { name.to_lowercase() };
         let y_name = COLUMNS[yc].name;
@@ -1260,8 +1245,6 @@ impl App {
         let x_log = matches!(x_axis, XAxis::Column(xc) if COLUMNS[xc].log);
         c.log_x = x_log && ticks.is_none() && xy.iter().all(|p| p.1[0] > 0.0);
         c.log_y = COLUMNS[yc].log && y_ticks.is_none() && xy.iter().all(|p| p.1[1] > 0.0);
-        c.ticks = ticks;
-        c.y_ticks = y_ticks;
         // The runs' shared tolerance (of their search), where the y axis is
         // the metric it limits.
         let y = y_name;
@@ -1276,49 +1259,90 @@ impl App {
                 None => run.optimization_config.tolerance.filter(|_| y == "Max deviation"),
             }
         };
-        let tolerances: BTreeSet<u64> = xy.iter().map(|(number, ..)| tolerance_of(*number).map_or(u64::MAX, f64::to_bits)).collect();
+        let tolerances: BTreeSet<u64> = xy.iter().map(|(number, _)| tolerance_of(*number).map_or(u64::MAX, f64::to_bits)).collect();
         c.tolerance = match tolerances.into_iter().collect::<Vec<_>>()[..] {
             [bits] if bits != u64::MAX => Some(f64::from_bits(bits)),
             _ => None,
         };
-        // "Run 12: 2 × 30 control points, max deviation 8.71e-06", the
-        // control points as the readout writes them ("13, 12" where the
-        // sections differ).
-        let label = |number: u32, said: &str| {
-            projects.run(number).map_or_else(String::new, |r| {
-                format!("Run {}: {} control points, {} {said}", r.number, crate::sidebar::count_text(&r.result.section_counts()), lower(y_name))
-            })
-        };
-        c.labels = xy.iter().map(|(number, _, said)| label(*number, said)).collect();
-        let xy: Vec<(u32, [f64; 2])> = xy.into_iter().map(|(number, q, _)| (number, q)).collect();
+        // Each point's tooltip, said when it is hovered: "Run 12: 2 × 30
+        // control points, max deviation 8.71e-06", the control points as the
+        // readout writes them ("13, 12" where the sections differ), the y
+        // value as the cell's text for text, a number as a readout shows it.
+        let texts = y_ticks.is_some();
+        let named = lower(y_name);
+        let said: Vec<(u32, crate::log::Cells, f64)> = order.iter().map(|&i| (rows[i].0, rows[i].1.clone(), ys[i])).collect();
+        c.labels = crate::plots::Labels::new(said.len(), move |i| {
+            let (number, cells, y) = &said[i];
+            let value = match (texts, y.fract() == 0.0) {
+                (true, _) => cells[yc].1.clone(),
+                (false, true) => format!("{y}"),
+                (false, false) => spline_fitter::formatting::format_error(*y),
+            };
+            let counts = match &cells[crate::runs::CONTROL_POINTS_COLUMN].0 {
+                Cell::Counts(counts) => crate::sidebar::count_text(counts),
+                _ => String::new(),
+            };
+            format!("Run {number}: {counts} control points, {named} {value}")
+        });
+        c.ticks = ticks;
+        c.y_ticks = y_ticks;
+        drop(labels_span);
+        let set_span = crate::perf::span("refresh.set");
         c.hold_moved = self.explorer.follow.active();
         c.set(xy.iter().map(|p| p.1).collect(), x_axis == XAxis::Sorted);
-        let mut groups: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
-        for (i, (number, _)) in xy.iter().enumerate() {
-            if let Some(key) = keys.get(number) {
-                groups.entry(key.as_str()).or_default().push(i);
+        // Runs that differ only in the setting along x are a series (a
+        // sweep's), and the fits of a search are one: each is joined by a
+        // line. Along a result, or sorted, nothing is.
+        let settings = crate::runs::setting_columns();
+        let along_setting = x_column.filter(|c| settings.contains(c));
+        // Each point's run as the project holds it.
+        let runs: Vec<Option<&Run>> = xy.iter().map(|(number, _)| projects.run(*number)).collect();
+        if let Some(xc) = along_setting {
+            let _series = crate::perf::span("refresh.series");
+            // A search's fits by its number; the other runs by their
+            // settings' texts, first by one of them (the airfoil's name,
+            // unless along x), so that only runs alike in it are compared
+            // in all.
+            let first = if xc != crate::runs::AIRFOIL_COLUMN && settings.contains(&crate::runs::AIRFOIL_COLUMN) {
+                crate::runs::AIRFOIL_COLUMN
+            } else {
+                settings.iter().copied().find(|&c| c != xc).unwrap_or(xc)
+            };
+            let mut searches: std::collections::HashMap<u32, Vec<usize>> = std::collections::HashMap::new();
+            let mut alike: std::collections::HashMap<&str, Vec<usize>> = std::collections::HashMap::new();
+            for (i, &k) in order.iter().enumerate() {
+                match runs[i].map(|r| r.search) {
+                    Some(Some(search)) => searches.entry(search).or_default().push(i),
+                    Some(None) => alike.entry(rows[k].1[first].1.as_str()).or_default().push(i),
+                    None => {}
+                }
             }
+            let mut series: Vec<Vec<usize>> = searches.into_values().filter(|g| g.len() >= 2).collect();
+            for points in alike.into_values().filter(|g| g.len() >= 2) {
+                let mut groups: std::collections::HashMap<Vec<&str>, Vec<usize>> = std::collections::HashMap::new();
+                for i in points {
+                    let key = settings.iter().filter(|&&c| c != xc).map(|&c| rows[order[i]].1[c].1.as_str()).collect();
+                    groups.entry(key).or_default().push(i);
+                }
+                series.extend(groups.into_values().filter(|g| g.len() >= 2));
+            }
+            series.sort_unstable_by_key(|g| g[0]);
+            c.series = series;
         }
-        c.series = groups.into_values().filter(|g| g.len() >= 2).collect();
-        let needs_user = |number: &u32| projects.run(*number).and_then(crate::runs::run_attention).is_some_and(|a| a.alert());
-        c.exceptions = xy.iter().enumerate().filter(|(_, (number, _))| needs_user(number)).map(|(i, _)| i).collect();
-        let file = projects.file.as_ref();
-        let outlines = &mut self.explorer.outlines;
+        c.exceptions = runs.iter().enumerate().filter(|(_, r)| r.and_then(crate::runs::run_attention).is_some_and(|a| a.alert())).map(|(i, _)| i).collect();
+        drop(set_span);
+        let outlines_span = crate::perf::span("refresh.outlines");
         let profiles = self.explorer.profiles;
-        c.outlines = xy
-            .iter()
-            .map(|(number, _)| {
-                let airfoil = crate::profiles::airfoil_of(file?, projects.run(*number)?.airfoil).filter(|_| profiles)?;
-                Some(outlines.of(airfoil))
-            })
-            .collect();
+        c.airfoils = runs.iter().map(|r| r.and_then(|r| projects.airfoil_arc(r.airfoil)).filter(|_| profiles).cloned()).collect();
+        drop(outlines_span);
+        let _places = crate::perf::span("refresh.places");
         // Where each run's point is, and each search's fits': a change of
         // the selection or the shown run marks them without going through
         // every run.
         let mut places = PointPlaces::default();
         for (i, (number, _)) in xy.iter().enumerate() {
             places.runs.insert(*number, i);
-            if let Some(search) = projects.run(*number).and_then(|r| r.search) {
+            if let Some(search) = runs[i].and_then(|r| r.search) {
                 places.searches.entry(search).or_default().push(i);
             }
         }

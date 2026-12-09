@@ -76,6 +76,13 @@ pub struct Of<'a> {
     pub points: &'a [Vec2],
 }
 
+impl<'a> Of<'a> {
+    /// What a run's cells take of `airfoil` (nothing where there is none).
+    pub fn airfoil(airfoil: Option<&'a spline_fitter::project::ProjectAirfoil>) -> Self {
+        airfoil.map_or_else(Default::default, |a| Of { name: a.outline.display_name(), points: &a.outline.coordinates })
+    }
+}
+
 /// A column of the run table.
 pub struct Column {
     pub name: &'static str,
@@ -689,7 +696,15 @@ pub fn row(run: &Run, of: Of) -> Vec<(Cell, String)> {
 /// (one without, last), control points by their total over the sections
 /// (then by the most of any), others by case-folded text.
 pub fn compare(a: &(Cell, String), b: &(Cell, String)) -> Ordering {
-    let text = || a.1.to_lowercase().cmp(&b.1.to_lowercase());
+    // As the case-folded texts compare; texts of ASCII alone (most) are
+    // not written anew for it.
+    let text = || {
+        if a.1.is_ascii() && b.1.is_ascii() {
+            a.1.bytes().map(|c| c.to_ascii_lowercase()).cmp(b.1.bytes().map(|c| c.to_ascii_lowercase()))
+        } else {
+            a.1.to_lowercase().cmp(&b.1.to_lowercase())
+        }
+    };
     match (&a.0, &b.0) {
         (Cell::Keyed(x, _), Cell::Keyed(y, _)) => x.total_cmp(y).then_with(text),
         (Cell::Counts(x), Cell::Counts(y)) => {
@@ -802,8 +817,8 @@ pub fn comparison_words(term: &Term) -> String {
 /// Whether a term matches a cell.
 pub fn term_matches(term: &Term, cell: &Cell, text: &str) -> bool {
     match term {
-        Term::Substring(s) => text.to_lowercase().contains(s.as_str()),
-        Term::Whole { equal, text: t } => (text.to_lowercase() == *t) == *equal,
+        Term::Substring(s) => folded_contains(text, s),
+        Term::Whole { equal, text: t } => folded_equals(text, t) == *equal,
         Term::Numeric { op, value } => cell.number().is_some_and(|v| match op {
             Op::Le => v <= *value,
             Op::Ge => v >= *value,
@@ -813,6 +828,25 @@ pub fn term_matches(term: &Term, cell: &Cell, text: &str) -> bool {
             Op::Eq => v == *value,
         }),
     }
+}
+
+/// Whether `text` case-folded contains `folded` (folded already): a text
+/// of ASCII alone (most cells) compared as it is, written anew for no
+/// cell of the thousands a filter goes through.
+fn folded_contains(text: &str, folded: &str) -> bool {
+    if !text.is_ascii() {
+        return text.to_lowercase().contains(folded);
+    }
+    let (text, word) = (text.as_bytes(), folded.as_bytes());
+    word.is_empty() || text.windows(word.len()).any(|w| w.eq_ignore_ascii_case(word))
+}
+
+/// Whether `text` case-folded is `folded` (folded already).
+fn folded_equals(text: &str, folded: &str) -> bool {
+    if !text.is_ascii() {
+        return text.to_lowercase() == folded;
+    }
+    text.eq_ignore_ascii_case(folded)
 }
 
 /// The explorer's filters: global terms and excluded cell texts per column.
