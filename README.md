@@ -1350,7 +1350,8 @@ Python results), and differs on purpose where the behaviour was a defect:
   plot's toggles are disabled while there is no curve to draw on; their
   arrows still open the settings, which open upward over the profile, as
   the toggles stand in the legend strip under it (Python's opened down
-  from the plot's toolbar).
+  from the plot's toolbar); an arrow points up, and down where the
+  window leaves its settings no room above and they open downward.
 - Under the profile, the trace (Python had none): the outline unrolled
   from the upper trailing edge round the nose to the lower one, spaced as
   the comb's teeth are (half arc length, half turning, so the nose has

@@ -356,9 +356,19 @@ pub fn legend_toggle(
 }
 
 /// The arrow of a split toggle in the legend strip: a chevron that opens
-/// the toggle's popover; raised with the toggle while it is on, outlined
-/// in ink while its popover is open.
-pub fn legend_arrow(ui: &mut Ui, p: &Palette, on: bool, open: bool, tooltip: &str, corners: CornerRadius) -> Response {
+/// the toggle's popover, pointing the way the popover opens
+/// (`opens_upward`, asked with the arrow's response: up over the profile,
+/// down where the window leaves no room above); raised with the toggle
+/// while it is on, outlined in ink while its popover is open.
+pub fn legend_arrow(
+    ui: &mut Ui,
+    p: &Palette,
+    on: bool,
+    open: bool,
+    tooltip: &str,
+    corners: CornerRadius,
+    opens_upward: impl FnOnce(&Response) -> bool,
+) -> Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::new(size::SPLIT_ARROW, size::CONTROL_HEIGHT), Sense::click());
     let fill = if response.is_pointer_button_down_on() || ((on || open) && response.hovered()) {
         Some(p.selected)
@@ -377,7 +387,8 @@ pub fn legend_arrow(ui: &mut Ui, p: &Palette, on: bool, open: bool, tooltip: &st
     } else if response.has_focus() {
         ui.painter().add(focus_border(p, rect, corners));
     }
-    Glyph::ChevronDown.paint(ui.painter(), rect.center(), size::GLYPH, if open || on { p.ink } else { p.pencil });
+    let glyph = if opens_upward(&response) { Glyph::ChevronUp } else { Glyph::ChevronDown };
+    glyph.paint(ui.painter(), rect.center(), size::GLYPH, if open || on { p.ink } else { p.pencil });
     // Without a text: named for assistive tools by what it opens.
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tooltip));
     response.on_hover_text(tooltip)

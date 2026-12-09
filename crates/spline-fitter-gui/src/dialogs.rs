@@ -2467,6 +2467,32 @@ pub fn settings_open(ctx: &egui::Context, id: &str) -> bool {
     ctx.data(|d| d.get_temp::<bool>(egui::Id::unique(id))).unwrap_or(false)
 }
 
+/// Where a popover of the legend strip opens: the strip stands under the
+/// profile, so upward, over the profile, its left edge on its arrow's.
+/// Where that does not fit, egui takes the first other place that does:
+/// above with its right edge on the arrow's, then below, then beside.
+const POPOVER_ALIGN: egui::RectAlign = egui::RectAlign::TOP_START;
+
+/// Whether the popover `popup_id` of the arrow `arrow` opens upward this
+/// frame, so its chevron points the way it opens: the place egui gives it
+/// (the side it picks for the size the popover had when last shown, moved
+/// into the window as every area is) has its middle above the arrow's.
+/// Before it was first shown its size is unknown and egui places it as a
+/// point, as here.
+fn popover_opens_upward(popup_id: egui::Id, arrow: &egui::Response) -> bool {
+    let popup = egui::Popup::new(popup_id, arrow.ctx.clone(), arrow, arrow.layer_id).align(POPOVER_ALIGN);
+    let Some(anchor) = popup.get_anchor_rect() else {
+        return true;
+    };
+    let placed = popup.get_popup_rect().unwrap_or_else(|| popup.get_best_align().align_rect(&anchor, egui::Vec2::ZERO, 0.0));
+    // An area is kept inside the window, unless it is taller.
+    let window = arrow.ctx.content_rect();
+    let spare = (placed.height() - window.height()).max(0.0);
+    let top = placed.top().min(window.bottom() + spare - placed.height()).max(window.top() - spare);
+    // Beside the arrow and centred on it, it opens neither way: up, as set.
+    top + placed.height() / 2.0 <= anchor.center().y + 0.5
+}
+
 /// A toggle of the legend strip with a popover of settings above it;
 /// returns whether it was toggled and whether a setting changed.
 fn split_toggle(
@@ -2495,25 +2521,32 @@ fn split_toggle(
         // which would take that place and close it.
         let popup_id = egui::Id::unique(id);
         let mut open = settings_open(ui.ctx(), id);
-        let arrow = widgets::legend_arrow(ui, p, *on && live, open, arrow_tip, right);
+        let arrow = widgets::legend_arrow(ui, p, *on && live, open, arrow_tip, right, |arrow| popover_opens_upward(popup_id, arrow));
         if arrow.clicked() {
             open = !open;
         }
         let frame = egui::Frame::popup(ui.style()).inner_margin(0);
-        // The strip stands under the profile: the popover opens upward,
-        // over the profile, its left edge on the arrow's (downward only
-        // where the window leaves no room above).
-        egui::Popup::from_response(&arrow)
+        let popup = egui::Popup::from_response(&arrow)
             .id(popup_id)
-            .align(egui::RectAlign::TOP_START)
-            .open_bool(&mut open)
+            .align(POPOVER_ALIGN)
             .frame(frame)
-            .close_behavior(egui::PopupCloseBehavior::IgnoreClicks)
-            .show(|ui| {
-                egui::Frame::new().inner_margin(egui::Margin::same(12)).show(ui, |ui| {
-                    changed = content(ui);
-                });
+            .close_behavior(egui::PopupCloseBehavior::IgnoreClicks);
+        // Until the popover was first laid out, where it opens is not
+        // known, nor which way the arrow points: it is laid out once,
+        // unseen and untouchable, and the arrow points its way from the
+        // next frame on.
+        let measured = egui::AreaState::load(ui.ctx(), popup_id).is_some_and(|s| s.size.is_some());
+        let popup = if open || measured {
+            popup.open_bool(&mut open)
+        } else {
+            ui.ctx().request_repaint();
+            popup.open(true).sizing_pass(true)
+        };
+        popup.show(|ui| {
+            egui::Frame::new().inner_margin(egui::Margin::same(12)).show(ui, |ui| {
+                changed = content(ui);
             });
+        });
         ui.ctx().data_mut(|d| d.insert_temp(popup_id, open));
     });
     (toggled, changed)

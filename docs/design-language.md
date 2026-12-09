@@ -623,7 +623,11 @@ In the body:
   trace; Deviation: Scale, Fixed scale; every control as wide). The
   strip stands under the profile, so a popover opens upward, over the
   profile, its left edge on its arrow's (its right edge where the window
-  ends first; downward only where the window leaves no room above). At its
+  ends first; downward only where the window leaves no room above, as at
+  the smallest window with the log dragged tall). The arrow's chevron
+  points the way its popover opens, up or down, open or closed: where egui
+  places it this frame for the size it had when last shown (a popover
+  never shown yet is laid out once, unseen, so the arrow knows). At its
   right end, while View > Trace has a channel on, the chevron that folds
   and unfolds the trace, 8 apart from the toggles as the log's own
   chevron is (its room kept before the names are measured). Under the legend strip, the trace (below). Where
@@ -1136,7 +1140,9 @@ by `Glyph::paint`, so a theme change recolours them all; the sort arrows
 are filled.
 
 - **Chevrons mean disclosure**: right is closed, down is open. Sideways
-  chevrons fold a side panel toward the edge it folds into.
+  chevrons fold a side panel toward the edge it folds into. A dropdown's
+  chevron points down; a legend strip arrow's points the way its popover
+  opens (up over the profile, down where there is no room above).
 - **The funnel filters**: hollow (`Filter`) where a filter can be set,
   filled (`FilterFilled`) where one is; with a slash (`InvertFilter`) it
   inverts, with a cross (`ClearFilter`) it clears.

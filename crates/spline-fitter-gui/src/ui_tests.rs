@@ -6360,7 +6360,7 @@ fn every_control_shows_the_keys_as_a_field_does() {
             w::named_icon_toggle(ui, &p, Glyph::Filter, false, "Invert", "Invert");
             w::token(ui, &p, "deviation", false, "");
             w::legend_toggle(ui, &p, "Curve", true, true, "", w::control_radius(), |_, _, _| {});
-            w::legend_arrow(ui, &p, true, false, "Curve options", w::control_radius());
+            w::legend_arrow(ui, &p, true, false, "Curve options", w::control_radius(), |_| true);
             let (rect, _) = ui.allocate_exact_size(egui::vec2(60.0, 26.0), egui::Sense::hover());
             w::chip(ui, &p, rect, egui::Id::unique("chip"), "G2", Default::default(), "Chip", "");
             let (rect, _) = ui.allocate_exact_size(egui::vec2(60.0, 26.0), egui::Sense::hover());
@@ -11273,4 +11273,78 @@ fn the_requests_of_2026_12_09() {
         assert!(title.bottom() <= column.top() + crate::theme::size::BAR_HEIGHT + 0.5, "{title:?} has left {column:?}");
         shot(&mut h, &format!("d_report_scrolled_{w}"));
     }
+}
+
+/// The way the chevron in `arrow` points, as the last frame painted it:
+/// up or down (`None` without one).
+fn chevron_points_up(h: &Harness<'static, App>, arrow: egui::Rect) -> Option<bool> {
+    fn walk(shape: &egui::Shape, arrow: egui::Rect, out: &mut Vec<bool>) {
+        match shape {
+            egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| walk(s, arrow, out)),
+            egui::Shape::Path(path) if path.points.len() == 3 && path.points.iter().all(|q| arrow.contains(*q)) => {
+                out.push(path.points[1].y < path.points[0].y);
+            }
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    for clipped in &h.output().shapes {
+        walk(&clipped.shape, arrow, &mut out);
+    }
+    assert!(out.len() <= 1, "one chevron in {arrow:?}: {out:?}");
+    out.pop()
+}
+
+/// The owner's request of 2026-12-09: the legend strip's arrows point the
+/// way their popovers open. Up, as the popovers open over the profile; at
+/// the smallest window with the log dragged as tall as it goes the strip
+/// stands near the top, the Curvature comb's popover has no room above and
+/// opens downward, and its arrow points down, before it was ever opened,
+/// while it is open and after; the others still open upward and point up.
+/// With the log back at its share, the comb's arrow points up again.
+#[test]
+fn the_legend_arrows_point_the_way_their_popovers_open() {
+    let arrows = [
+        ("Curve settings", "curve_settings"),
+        ("Curvature comb settings", "comb_settings"),
+        ("Curvature points settings", "extrema_settings"),
+        ("Deviation settings", "deviation_settings"),
+    ];
+    let mut h = harness_of(880.0, 420.0);
+    h.state_mut().log_height = Some(10_000.0);
+    h.state_mut().new_naca_airfoil("2412", 61, true);
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    h.run_steps(3);
+    let check = |h: &mut Harness<'static, App>, downward: &str| {
+        let strip = h.state().regions.legend;
+        for (label, id) in arrows {
+            let down = label == downward;
+            let arrow = rects_of(h, label).into_iter().find(|r| strip.contains(r.center())).unwrap_or_else(|| panic!("{label}"));
+            assert_eq!(chevron_points_up(h, arrow), Some(!down), "{label} closed, down {down}");
+            click_at(h, arrow.center().x, arrow.center().y);
+            h.run_steps(4);
+            assert!(crate::dialogs::settings_open(&h.ctx, id), "{label} opens");
+            let popover = h.ctx.memory(|m| m.area_rect(egui::Id::unique(id))).expect("the popover");
+            assert!(h.ctx.content_rect().contains_rect(popover), "{label}: {popover:?} in the window");
+            if down {
+                assert!(popover.top() >= arrow.bottom() - 0.5, "{label}: {popover:?} under {arrow:?}");
+            } else {
+                assert!(popover.bottom() <= arrow.top() + 0.5, "{label}: {popover:?} over {arrow:?}");
+            }
+            assert_eq!(chevron_points_up(h, arrow), Some(!down), "{label} open, down {down}");
+            shot(h, &format!("legend_arrow_{id}_{}", if downward.is_empty() { "share" } else { "tall_log" }));
+            click_at(h, arrow.center().x, arrow.center().y);
+            h.run_steps(3);
+            assert!(!crate::dialogs::settings_open(&h.ctx, id), "{label} closes");
+            assert_eq!(chevron_points_up(h, arrow), Some(!down), "{label} closed again, down {down}");
+        }
+    };
+    let strip = h.state().regions.legend;
+    assert!(strip.top() < 200.0, "the strip near the top: {strip:?}");
+    check(&mut h, "Curvature comb settings");
+    h.state_mut().log_height = None;
+    h.run_steps(3);
+    check(&mut h, "");
 }
