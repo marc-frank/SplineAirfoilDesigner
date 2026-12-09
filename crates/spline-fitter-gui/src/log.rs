@@ -367,6 +367,156 @@ pub(crate) fn ribbon_text(unseen: &BTreeMap<Row, usize>) -> String {
     format!("{} below{at}. Ctrl+End shows {}", format_count_with(runs, "new run", "new runs"), if runs == 1 { "it" } else { "them" })
 }
 
+/// The round button's tooltip, and its name for a screen reader.
+pub const FOLLOW_TIP: &str = "Show the newest run and follow the runs as they are added";
+
+/// Whether the log follows the runs a batch of fits adds one after another
+/// (a sweep, Batch fit), as a chat follows its answer while it is written.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Following {
+    /// No batch runs: new runs leave the view where it is.
+    #[default]
+    Off,
+    /// Each new run's row is brought into view as it is added.
+    On,
+    /// The user scrolled away from the newest run: the view stays where they
+    /// put it, and the round button at the foot brings it back.
+    Away,
+}
+
+/// The log following a batch's runs (Logbook section 7.4, While fitting):
+/// on as the batch starts; away once the user scrolls the newest run's row
+/// out of view; on again when they scroll it back into view (to the end,
+/// where new runs are listed last) or press the round button; off once the
+/// batch has ended and its last run is in view.
+#[derive(Debug, Default)]
+pub(crate) struct Follow {
+    pub(crate) state: Following,
+    /// The run added last.
+    pub(crate) newest: Option<u32>,
+    /// Its row is to be brought into view the next time the runs are drawn.
+    pending: bool,
+    /// The batch ended: following ends once the runs have been drawn.
+    ending: bool,
+    /// The view the runs were drawn in last (the Columns view or not), how
+    /// far along the runs it was scrolled (a change the log did not make is
+    /// the user's) and how long the runs were.
+    last: Option<(bool, f32, f32)>,
+    /// The newest run's row was in view as last drawn.
+    #[cfg(test)]
+    pub(crate) newest_shown: bool,
+}
+
+impl Follow {
+    /// A batch starts: its runs are followed.
+    pub(crate) fn start(&mut self) {
+        *self = Follow { state: Following::On, last: self.last, ..Follow::default() };
+    }
+
+    /// A batch added `run` (or put it in an earlier run's place).
+    pub(crate) fn added(&mut self, run: u32) {
+        if self.state != Following::Off {
+            self.newest = Some(run);
+            self.pending = true;
+        }
+    }
+
+    /// The batch ended: a last run still to show is shown, then following
+    /// ends.
+    pub(crate) fn end(&mut self) {
+        if self.state == Following::On && self.pending {
+            self.ending = true;
+        } else {
+            self.state = Following::Off;
+            self.pending = false;
+        }
+    }
+
+    /// Whether a batch's runs are being followed (or were, until the user
+    /// scrolled away).
+    pub(crate) fn active(&self) -> bool {
+        self.state != Following::Off
+    }
+
+    /// The round button: the newest run in view again, and followed.
+    pub(crate) fn resume(&mut self) {
+        if self.state != Following::Off {
+            self.state = Following::On;
+            self.pending = self.newest.is_some();
+        }
+    }
+
+    /// Whether the newest run's row is to be brought into view now, the
+    /// runs `length` long in the view `columns`: it is followed and has not
+    /// been yet. Not while the runs are longer than they were drawn last:
+    /// a scroll area takes an offset past the length it last had for a pull
+    /// past its end, and springs back from it; the next frame brings it.
+    fn take_pending(&mut self, ui: &Ui, columns: bool, length: f32) -> bool {
+        if self.state != Following::On {
+            self.pending = false;
+        }
+        if !self.pending {
+            return false;
+        }
+        if !self.last.is_some_and(|(c, _, was)| c == columns && length <= was + 0.5) {
+            ui.ctx().request_repaint();
+            return false;
+        }
+        self.pending = false;
+        true
+    }
+
+    /// Where the view drawn as `columns` was scrolled to, as last drawn.
+    fn offset(&self, columns: bool) -> Option<f32> {
+        self.last.filter(|(c, _, _)| *c == columns).map(|(_, at, _)| at)
+    }
+
+    /// The runs were drawn scrolled to `at`; `ours` where the log scrolled
+    /// them itself. A scroll of the user's (the wheel, the scroll bar or
+    /// ruler, the keys, a row revealed) follows the newest run where it
+    /// leaves its row in view and stops following where it does not.
+    fn drawn(&mut self, columns: bool, at: f32, length: f32, ours: bool, newest_in_view: bool) {
+        let moved = !ours && self.offset(columns).is_some_and(|was| (was - at).abs() > 0.5);
+        if moved && self.state != Following::Off {
+            self.state = if newest_in_view { Following::On } else { Following::Away };
+        }
+        self.last = Some((columns, at, length));
+        #[cfg(test)]
+        {
+            self.newest_shown = newest_in_view;
+        }
+    }
+
+    /// The end of a frame of the log, its runs `listed` as rows or columns
+    /// (not in the chart, which follows by its range): a batch that ended
+    /// stops being followed once its last run is in view.
+    pub(crate) fn frame_done(&mut self, listed: bool) {
+        if !listed {
+            self.pending = false;
+        }
+        if self.ending && !self.pending {
+            self.ending = false;
+            self.state = Following::Off;
+            self.pending = false;
+        }
+    }
+}
+
+/// The offset that brings `start..start + len` into a view `view` long
+/// scrolled to `at`, with `margin` beside it where there is room: as little
+/// a move as does it (none where it is in view), and from an unknown place,
+/// to show it last. Within `0..content - view`.
+fn into_view(start: f32, len: f32, margin: f32, at: Option<f32>, view: f32, content: f32) -> f32 {
+    let end = start + len + margin - view;
+    let to = match at {
+        Some(at) if start < at => start - margin,
+        Some(at) if start + len > at + view => end,
+        Some(at) => at,
+        None => end,
+    };
+    to.clamp(0.0, (content - view).max(0.0))
+}
+
 /// Groups a count's digits: "12,407".
 pub(crate) fn grouped(n: usize) -> String {
     format_count_with(n, "", "").trim_end().to_string()
@@ -787,6 +937,33 @@ impl App {
             .or_else(|| at(Row::Airfoil(run?.airfoil)))
     }
 
+    /// The row of the run a batch added last: its own, or the nearest row
+    /// listed that holds it (its closed search's, its airfoil's).
+    fn newest_place(&self, table: &Table) -> Option<usize> {
+        let number = self.explorer.follow.newest.filter(|_| self.explorer.follow.active())?;
+        let run = self.projects.run(number)?;
+        [Some(Row::Run(number)), run.search.map(Row::Search), Some(Row::Airfoil(run.airfoil))]
+            .into_iter()
+            .flatten()
+            .find_map(|row| table.places.get(&row).copied())
+    }
+
+    /// The round button at the lower right of `area` (Logbook section 7.4,
+    /// While fitting): the newest run in view again, followed, and the keys
+    /// back with the log.
+    fn follow_button(&mut self, ui: &mut Ui, p: &Palette, id: egui::Id, area: Rect, glyph: Glyph) {
+        let side = size::CONTROL_HEIGHT;
+        if area.width() < side + 2.0 * size::INSET || area.height() < side + 2.0 * size::INSET {
+            return;
+        }
+        let centre = area.right_bottom() - egui::Vec2::splat(size::INSET + side / 2.0);
+        if widgets::round_icon_button(ui, p, id, centre, glyph, FOLLOW_TIP).clicked() {
+            self.explorer.follow.resume();
+            ui.memory_mut(|m| m.request_focus(table_focus()));
+            ui.ctx().request_repaint();
+        }
+    }
+
     /// The columns' widths as rows and their heads' lines: a column as
     /// wide as its head on up to two lines with room for the sort triangle
     /// and the funnel, or its widest cell (the Run column with a search's
@@ -919,6 +1096,7 @@ impl App {
             }
         }
         self.run_keys(ui, &table);
+        self.explorer.follow.frame_done(!self.explorer.chart && self.projects.file.is_some());
         // The log holds the keys by default (Logbook section 7.4, Keys).
         let free = ui.memory(|m| m.focused().is_none()) && self.dialog.is_none() && self.explorer.popup.is_none() && !self.explorer.keys_elsewhere;
         if free && !ui.input(|i| i.pointer.any_down()) {
@@ -1979,8 +2157,19 @@ impl App {
             area_ = area_.horizontal_scroll_offset(x);
         }
         let bottom_offset = (rows as f32 * ROW - viewport.height()).max(0.0);
+        // A batch's newest run: its row brought into view as it comes, while
+        // the log follows the batch (a scroll bar dragged on this frame
+        // first).
+        let newest = self.newest_place(table);
+        let mut followed = false;
         if let Some(y) = self.explorer.scroll_to[1].take() {
             area_ = area_.vertical_scroll_offset(y);
+        } else if self.explorer.follow.take_pending(ui, false, content.y) {
+            if let Some(i) = newest {
+                let at = self.explorer.follow.offset(false);
+                area_ = area_.vertical_scroll_offset(into_view(i as f32 * ROW, ROW, ROW, at, viewport.height(), content.y));
+                followed = true;
+            }
         }
         let focused = ui.memory(|m| m.has_focus(table_focus()));
         let shown = self.shown_place(table);
@@ -2050,6 +2239,9 @@ impl App {
         });
         let offset = scrolled.state.clamped_offset();
         (self.explorer.scrolled, self.explorer.scrolled_across) = (offset.y, offset.x);
+        let in_view = |i: usize| i as f32 * ROW >= offset.y - 0.5 && (i + 1) as f32 * ROW <= offset.y + viewport.height() + 0.5;
+        let newest_in_view = newest.map_or(offset.y >= bottom_offset - 0.5, in_view);
+        self.explorer.follow.drawn(false, offset.y, content.y, followed && reveal.is_none(), newest_in_view);
         // New runs seen (in view or above it) leave the ribbon's count.
         let seen = ((offset.y + viewport.height()) / ROW + 0.01).floor().max(0.0) as usize;
         self.explorer.unseen.retain(|row, _| table.places.get(row).is_some_and(|&i| i >= seen));
@@ -2176,7 +2368,8 @@ impl App {
         }
         // New runs below the view: a ribbon at the foot says how many, and
         // a click on it (or Ctrl+End) shows them.
-        if !self.explorer.unseen.is_empty() && rows_rect.height() >= RIBBON {
+        let ribbon_shown = !self.explorer.unseen.is_empty() && rows_rect.height() >= RIBBON;
+        if ribbon_shown {
             let ribbon = Rect::from_min_max(egui::pos2(rows_rect.left(), rows_rect.bottom() - RIBBON), rows_rect.max);
             let text = ribbon_text(&self.explorer.unseen);
             let response = ui.interact(ribbon, grid.with("ribbon"), Sense::click());
@@ -2190,6 +2383,13 @@ impl App {
                 self.explorer.unseen.clear();
                 ui.ctx().request_repaint();
             }
+        }
+        // Scrolled away from a batch's newest run: the round button at the
+        // foot, its arrow pointing to it, brings it back and follows again.
+        if let Some(i) = newest.filter(|&i| self.explorer.follow.state == Following::Away && !in_view(i)) {
+            let foot = Rect::from_min_max(rows_rect.min, egui::pos2(rows_rect.right(), rows_rect.bottom() - if ribbon_shown { RIBBON } else { 0.0 }));
+            let glyph = if (i as f32) * ROW < offset.y { Glyph::ArrowUp } else { Glyph::ArrowDown };
+            self.follow_button(ui, &p, grid.with("follow"), foot, glyph);
         }
         // A right-click on a row: the row menu.
         let at_row = |q: egui::Pos2| row_of(q.y, drawn.y).map(|i| order[i]);
@@ -2296,8 +2496,17 @@ impl App {
             .id_salt("run_columns_view")
             .auto_shrink([false, false])
             .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden);
+        // A batch's newest run: its column brought into view as it comes.
+        let newest = self.newest_place(table);
+        let mut followed = false;
         if let Some(x) = self.explorer.scroll_to[0].take() {
             area_ = area_.horizontal_scroll_offset(x);
+        } else if self.explorer.follow.take_pending(ui, true, content.x) {
+            if let Some(i) = newest {
+                let at = self.explorer.follow.offset(true);
+                area_ = area_.horizontal_scroll_offset(into_view(lefts[i], lefts[i + 1] - lefts[i], 0.0, at, viewport.width(), content.x));
+                followed = true;
+            }
         }
         if let Some(y) = self.explorer.scroll_to[1].take() {
             area_ = area_.vertical_scroll_offset(y);
@@ -2371,6 +2580,9 @@ impl App {
         });
         let offset = scrolled.state.clamped_offset();
         (self.explorer.scrolled, self.explorer.scrolled_across) = (offset.x, offset.y);
+        let in_view = |i: usize| lefts[i] >= offset.x - 0.5 && lefts[i + 1] <= offset.x + viewport.width() + 0.5;
+        let newest_in_view = newest.map_or(offset.x >= content.x - viewport.width() - 0.5, in_view);
+        self.explorer.follow.drawn(true, offset.x, content.x, followed && reveal.is_none(), newest_in_view);
         // A click anywhere in a run's column, its head too, picks it.
         let response = ui.interact(columns_area, grid.with("columns"), Sense::click());
         if response.clicked() {
@@ -2450,6 +2662,11 @@ impl App {
                 self.explorer.scroll_to[axis] = Some(to);
                 ui.ctx().request_repaint();
             }
+        }
+        // Scrolled away from a batch's newest run: the round button.
+        if let Some(i) = newest.filter(|&i| self.explorer.follow.state == Following::Away && !in_view(i)) {
+            let glyph = if lefts[i] < offset.x { Glyph::ArrowLeft } else { Glyph::ArrowRight };
+            self.follow_button(ui, &p, grid.with("follow"), viewport, glyph);
         }
         table_focus_target(ui, clicked.is_some());
         if let Some((i, modifiers)) = clicked {

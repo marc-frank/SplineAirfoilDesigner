@@ -154,6 +154,10 @@ impl App {
             self.convergence_seen = None;
             // The log says again which row is under the pointer.
             self.explorer.hovered_row = None;
+            // Hidden, the log follows no run into view.
+            if !self.explorer_visible {
+                self.explorer.follow.frame_done(false);
+            }
             let sheet = if self.explorer_visible {
                 let (sheet, rule, log) = self.split(body);
                 regions.rule = Some(rule);

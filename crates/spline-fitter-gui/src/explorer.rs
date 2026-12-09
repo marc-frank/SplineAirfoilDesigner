@@ -516,6 +516,8 @@ pub struct ExplorerState {
     /// that lists them (a closed row holds several): the ribbon at the
     /// rows' foot counts them.
     pub(crate) unseen: std::collections::BTreeMap<Row, usize>,
+    /// Following the runs a batch adds (`log::Follow`).
+    pub(crate) follow: crate::log::Follow,
     /// The width of each run's cells as drawn, by row, measured once
     /// (`log::CellMeasures`).
     pub(crate) measured: crate::log::CellMeasures,
@@ -566,6 +568,7 @@ impl Default for ExplorerState {
             table: None,
             row_cells: Default::default(),
             unseen: Default::default(),
+            follow: Default::default(),
             measured: Default::default(),
         }
     }
@@ -914,6 +917,8 @@ impl App {
             }
         }
         let number = existing.map_or_else(|| file.runs.last().map_or(0, |r| r.number), |i| file.runs[i].number);
+        // A batch's log follows it.
+        self.explorer.follow.added(number);
         // The fit of the airfoil on screen is the one shown.
         if self.projects.of_current(airfoil) {
             self.projects.shown_run = Some(number);
@@ -1286,6 +1291,7 @@ impl App {
         };
         c.labels = xy.iter().map(|(number, _, said)| label(*number, said)).collect();
         let xy: Vec<(u32, [f64; 2])> = xy.into_iter().map(|(number, q, _)| (number, q)).collect();
+        c.hold_moved = self.explorer.follow.active();
         c.set(xy.iter().map(|p| p.1).collect(), x_axis == XAxis::Sorted);
         let mut groups: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
         for (i, (number, _)) in xy.iter().enumerate() {

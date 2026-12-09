@@ -320,14 +320,14 @@ fn the_focus_is_shown_as_a_fields() {
 #[test]
 fn icon_buttons_are_named() {
     let widgets = sources().into_iter().find(|(n, _)| n == "widgets.rs").unwrap().1;
-    for f in ["icon_button", "flat_icon_button", "named_icon_button", "copy_button"] {
+    for f in ["icon_button", "flat_icon_button", "named_icon_button", "copy_button", "round_icon_button"] {
         let b = body(&widgets, f);
         assert!(b.contains("tooltip: &str"), "{f} takes a tooltip");
         assert!(b.contains("on_hover_text"), "{f} shows its tooltip");
         assert!(b.contains("widget_info") || b.contains("Button::"), "{f} is named for a screen reader");
     }
     for (name, code) in sources() {
-        for f in ["widgets::icon_button(", "widgets::flat_icon_button(", "widgets::named_icon_button(", "widgets::copy_button("] {
+        for f in ["widgets::icon_button(", "widgets::flat_icon_button(", "widgets::named_icon_button(", "widgets::copy_button(", "widgets::round_icon_button("] {
             for (k, _) in code.match_indices(f) {
                 let call = &code[k..];
                 let call = &call[..call.find(");").or_else(|| call.find(")\n")).unwrap_or(call.len())];

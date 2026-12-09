@@ -754,6 +754,30 @@ pub fn named_icon_button(ui: &mut Ui, p: &Palette, glyph: Glyph, enabled: bool, 
     response.on_hover_text(tooltip)
 }
 
+/// A round icon button that floats over a list at `centre` (the log's,
+/// that brings the newest run back into view): a 26 circle on the frame in
+/// a rule border, the glyph in ink; raised under the pointer, `selected`
+/// pressed; with the keys its border in the edge grey, as a field's. Always
+/// with its tooltip, and named by it.
+pub fn round_icon_button(ui: &mut Ui, p: &Palette, id: egui::Id, centre: egui::Pos2, glyph: Glyph, tooltip: &str) -> Response {
+    let side = size::CONTROL_HEIGHT;
+    let rect = egui::Rect::from_center_size(centre, Vec2::splat(side));
+    let response = ui.interact(rect, id, Sense::click());
+    let fill = if response.is_pointer_button_down_on() {
+        p.selected
+    } else if response.hovered() {
+        p.raised
+    } else {
+        p.frame
+    };
+    let border = if response.has_focus() { p.edge } else { p.rule };
+    let width = Line::Thin.width();
+    ui.painter().circle(centre, (side - width) / 2.0, fill, egui::Stroke::new(width, border));
+    glyph.paint(ui.painter(), centre, size::GLYPH, p.ink);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, spoken(tooltip)));
+    response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tooltip)
+}
+
 /// A draggable rule between two regions: the 1-point rule along `line`
 /// (horizontal or vertical) and a grab area of 6 centred on it, which
 /// shows the resize cursor. The caller moves the rule with the drag; a

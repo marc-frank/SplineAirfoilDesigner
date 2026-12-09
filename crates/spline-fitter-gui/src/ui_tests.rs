@@ -1494,6 +1494,9 @@ fn stepping_through_the_runs_does_not_move_the_table_sideways() {
     h.state_mut().on_fit();
     finish(&mut h);
     assert!(h.state().projects.runs().len() > 30, "more runs than the table shows at once");
+    // The log followed the sweep to its last run; back to the first.
+    h.state_mut().explorer.scroll_to[1] = Some(0.0);
+    h.run_steps(2);
     let cell = run_cell(&h, "1").expect("run 1 in the Run column");
     click_at(&mut h, cell.center().x, cell.center().y);
     // At several places sideways, also ones between whole pixels and
@@ -2034,12 +2037,17 @@ fn the_run_table_pages_and_follows_the_runs_plot() {
     finish(&mut h);
     h.state_mut().refresh_comparison();
     h.run_steps(2);
+    // The log followed the sweep to its last run; back to the first.
+    assert_eq!(h.state().explorer.follow.state, crate::log::Following::Off);
+    h.state_mut().explorer.scroll_to[1] = Some(0.0);
+    h.run_steps(2);
     // A run's number in the Run column (the left of the box).
     let in_run_column = |h: &Harness<'static, App>, number: &str| run_cell(h, number).is_some();
     // The rows' scroll bar is at the box's edge: clicking its track below
     // the handle pages down to the last runs.
     let runs = h.state().projects.runs().len().to_string();
     assert!(!in_run_column(&h, &runs), "the last run is out of view");
+    assert!(in_run_column(&h, "1"), "the first is in view");
     let track = h.state().explorer.table_rect;
     for _ in 0..3 {
         click_at(&mut h, track.right() - 6.0, track.bottom() - 40.0);
@@ -5084,6 +5092,8 @@ fn sorting_leaves_the_columns_in_place() {
     h.run_steps(2);
     h.state_mut().on_fit();
     finish(&mut h);
+    // The log followed the sweep to its last run; back to the first.
+    h.state_mut().explorer.scroll_to[1] = Some(0.0);
     h.run_steps(3);
     let table = h.state().explorer.table_rect;
     let wheel = |h: &mut Harness<'static, App>, delta: egui::Vec2| {
@@ -8736,6 +8746,278 @@ fn new_runs_below_are_counted_in_a_ribbon() {
     key(&mut h, egui::Key::End, egui::Modifiers::COMMAND);
     h.run_steps(4);
     assert!(h.state().explorer.unseen.is_empty(), "{:?}", h.state().explorer.unseen);
+}
+
+/// Runs a batch adds one after another, as a sweep or Batch fit adds them
+/// (`add_run` says each to the log's `Follow`), a frame or two apart.
+fn batch_adds(h: &mut Harness<'static, App>, count: usize) {
+    for _ in 0..count {
+        append_runs(h, 1);
+        let number = h.state().projects.runs().last().unwrap().number;
+        h.state_mut().explorer.follow.added(number);
+        h.run_steps(2);
+    }
+}
+
+/// The round button that brings a batch's newest run back, where it is.
+fn follow_button(h: &Harness<'static, App>) -> Option<egui::Rect> {
+    rects_of(h, crate::log::FOLLOW_TIP).into_iter().next()
+}
+
+/// Scrolls the rows (or in the Columns view, the runs sideways) to `offset`,
+/// as the scroll bar does.
+fn scroll_runs(h: &mut Harness<'static, App>, offset: f32) {
+    let axis = if h.state().explorer.columns_view { 0 } else { 1 };
+    h.state_mut().explorer.scroll_to[axis] = Some(offset);
+    h.run_steps(3);
+}
+
+/// While a batch adds runs the log follows them, as a chat follows its
+/// answer (Logbook section 7.4, While fitting): each new run's row comes
+/// into view as it is added; a scroll away from it stops that and the view
+/// stays where the user put it, the ribbon counting what comes below and a
+/// round button at the rows' foot; the button, or a scroll back to the end,
+/// follows again. The batch over, new runs leave the view where it is.
+#[test]
+fn the_log_follows_a_batchs_runs() {
+    use crate::log::Following;
+    let mut h = small_project(1500.0, 950.0);
+    let state = |h: &Harness<'static, App>| h.state().explorer.follow.state;
+    h.state_mut().explorer.follow.start();
+    h.run_steps(2);
+    assert_eq!(state(&h), Following::On);
+    assert!(follow_button(&h).is_none());
+    // Each run in view as it comes, past the rows the view holds.
+    for _ in 0..30 {
+        batch_adds(&mut h, 1);
+        assert!(h.state().explorer.follow.newest_shown, "run {:?} out of view", h.state().explorer.follow.newest);
+        assert!(h.state().explorer.unseen.is_empty(), "{:?}", h.state().explorer.unseen);
+    }
+    assert!(h.state().explorer.scrolled > 0.0, "the rows scrolled to follow");
+    let newest = h.state().explorer.follow.newest.unwrap().to_string();
+    let (cell, table) = (run_cell(&h, &newest).expect("the newest run's row"), h.state().explorer.table_rect);
+    assert!(cell.bottom() <= table.bottom(), "{cell:?} in {table:?}");
+    let followed = h.state().explorer.scrolled;
+    shot(&mut h, "log_follows_a_batch");
+    // Scrolled away (the wheel, here the scroll bar): the view stays.
+    scroll_runs(&mut h, 3.0 * 22.0);
+    assert_eq!(state(&h), Following::Away);
+    batch_adds(&mut h, 3);
+    assert_eq!(h.state().explorer.scrolled, 3.0 * 22.0, "the view stays where the user put it");
+    assert!(!h.state().explorer.follow.newest_shown);
+    assert_eq!(h.state().explorer.unseen.values().sum::<usize>(), 3, "the ribbon counts them");
+    let button = follow_button(&h).expect("the round button");
+    let rows = h.state().explorer.table_rect;
+    assert!(button.right() < rows.right() && button.bottom() < rows.bottom() && button.center().x > rows.center().x, "{button:?} at the lower right of {rows:?}");
+    assert_eq!(button.width(), crate::theme::size::CONTROL_HEIGHT);
+    shot(&mut h, "log_scrolled_away_from_a_batch");
+    // The button: the newest in view again, followed, and the keys with
+    // the log.
+    click_at(&mut h, button.center().x, button.center().y);
+    h.run_steps(2);
+    assert_eq!(state(&h), Following::On);
+    assert!(h.state().explorer.follow.newest_shown && follow_button(&h).is_none());
+    let end = h.state().explorer.scrolled;
+    assert_eq!(end, followed + 3.0 * 22.0, "the end, three rows on");
+    assert!(h.ctx.memory(|m| m.has_focus(crate::log::table_focus())));
+    // Away again, then back to the end by hand: followed again.
+    scroll_runs(&mut h, 0.0);
+    assert_eq!(state(&h), Following::Away);
+    scroll_runs(&mut h, end);
+    assert_eq!(state(&h), Following::On, "the end holds the newest run");
+    batch_adds(&mut h, 2);
+    assert!(h.state().explorer.follow.newest_shown);
+    // With the keys: Shift+Tab from the rows reaches the button (the
+    // Tab stop before them), Enter presses it.
+    scroll_runs(&mut h, 0.0);
+    batch_adds(&mut h, 1);
+    let button = follow_button(&h).expect("the round button");
+    h.ctx.memory_mut(|m| m.request_focus(crate::log::table_focus()));
+    h.run_steps(2);
+    key(&mut h, egui::Key::Tab, egui::Modifiers::SHIFT);
+    h.run_steps(1);
+    assert!(focused(&h).is_some_and(|(_, r)| r.contains(button.center()) && r.width() <= button.width() + 1.0), "{:?}", focused(&h));
+    shot(&mut h, "log_follow_button_with_the_keys");
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    h.run_steps(2);
+    assert_eq!(state(&h), Following::On);
+    assert!(h.state().explorer.follow.newest_shown);
+    // The batch ends with its last run in view; after it the view keeps its
+    // place.
+    batch_adds(&mut h, 1);
+    h.state_mut().explorer.follow.end();
+    h.run_steps(2);
+    assert_eq!(state(&h), Following::Off);
+    let at = h.state().explorer.scrolled;
+    append_runs(&mut h, 3);
+    h.run_steps(3);
+    assert_eq!(h.state().explorer.scrolled, at, "no batch: the view keeps its place");
+    assert!(follow_button(&h).is_none());
+}
+
+/// The log follows the row a batch's run lands on, wherever the sort puts
+/// it: at the top in descending order of Run, and the button's arrow points
+/// up to it; beside the run it repeats, sorted by its deviation.
+#[test]
+fn the_log_follows_a_batch_where_the_sort_puts_its_runs() {
+    use crate::log::Following;
+    let mut h = small_project(1500.0, 950.0);
+    append_runs(&mut h, 40);
+    h.run_steps(2);
+    // Newest first: following keeps the top in view.
+    h.state_mut().explorer.sort = (crate::runs::RUN_COLUMN, false);
+    h.run_steps(2);
+    scroll_runs(&mut h, 20.0 * 22.0);
+    let end = h.state().explorer.scrolled;
+    assert_eq!(end, 20.0 * 22.0);
+    h.state_mut().explorer.follow.start();
+    batch_adds(&mut h, 1);
+    assert_eq!(h.state().explorer.scrolled, 0.0, "the newest run's row is the first");
+    assert!(h.state().explorer.follow.newest_shown);
+    scroll_runs(&mut h, end);
+    assert_eq!(h.state().explorer.follow.state, Following::Away);
+    batch_adds(&mut h, 2);
+    assert_eq!(h.state().explorer.scrolled, end);
+    let button = follow_button(&h).expect("the round button");
+    click_at(&mut h, button.center().x, button.center().y);
+    h.run_steps(2);
+    assert_eq!((h.state().explorer.follow.state, h.state().explorer.scrolled), (Following::On, 0.0));
+    h.state_mut().explorer.follow.end();
+    h.run_steps(2);
+    // Sorted by max deviation: each new run lands beside the one it
+    // repeats, and its row is brought into view there.
+    let column = crate::runs::column_named("Max deviation").unwrap();
+    h.state_mut().explorer.sort = (column, true);
+    h.run_steps(2);
+    scroll_runs(&mut h, 0.0);
+    h.state_mut().explorer.follow.start();
+    batch_adds(&mut h, 1);
+    let newest = h.state().explorer.follow.newest.unwrap();
+    let place = h.state_mut().table().places[&Row::Run(newest)];
+    assert!(place > 0 && place + 1 < h.state_mut().table().order.len(), "{place}: not at an end");
+    assert!(h.state().explorer.follow.newest_shown);
+    h.state_mut().explorer.follow.end();
+}
+
+/// In the Columns view the batch's runs are new columns, followed sideways
+/// to the last; scrolled away, the round button (its arrow pointing right)
+/// brings the newest back.
+#[test]
+fn the_columns_view_follows_a_batchs_runs() {
+    use crate::log::Following;
+    let mut h = small_project(1500.0, 950.0);
+    h.state_mut().set_log_view(1);
+    h.run_steps(3);
+    h.state_mut().explorer.follow.start();
+    batch_adds(&mut h, 30);
+    assert!(h.state().explorer.follow.newest_shown);
+    let followed = h.state().explorer.scrolled;
+    assert!(followed > 0.0, "the runs scrolled sideways to follow");
+    shot(&mut h, "columns_view_follows_a_batch");
+    scroll_runs(&mut h, 0.0);
+    assert_eq!(h.state().explorer.follow.state, Following::Away);
+    batch_adds(&mut h, 2);
+    assert_eq!(h.state().explorer.scrolled, 0.0);
+    let button = follow_button(&h).expect("the round button");
+    click_at(&mut h, button.center().x, button.center().y);
+    h.run_steps(2);
+    assert_eq!(h.state().explorer.follow.state, Following::On);
+    assert!(h.state().explorer.follow.newest_shown && h.state().explorer.scrolled > followed);
+    batch_adds(&mut h, 1);
+    assert!(h.state().explorer.follow.newest_shown);
+    h.state_mut().explorer.follow.end();
+}
+
+/// The chart follows a batch's runs by its range, which takes in each new
+/// point; zoomed or panned by the user it stays so while the batch adds
+/// points, until autoscale. Without a batch a new run fits it again (as it
+/// did).
+#[test]
+fn the_chart_keeps_a_moved_view_while_a_batch_adds_runs() {
+    let mut h = small_project(1500.0, 950.0);
+    h.state_mut().set_log_view(2);
+    h.run_steps(3);
+    h.state_mut().explorer.follow.start();
+    batch_adds(&mut h, 2);
+    assert!(h.state().comparison.view.follow, "the range follows the points");
+    // The user's view (as a wheel zoom leaves it).
+    h.state_mut().comparison.view.hold(None);
+    h.run_steps(2);
+    let shown = h.state().comparison.view.shown;
+    let points = h.state().comparison.points.len();
+    // A run far above the others.
+    let mut run = (*h.state().projects.runs()[0]).clone();
+    if let Some(report) = run.result.report.as_mut() {
+        report.rms_deviation = 1e-2;
+    }
+    run.result.rms_error = 1e-2;
+    {
+        let app = h.state_mut();
+        let file = app.projects.file.as_mut().unwrap();
+        run.number = file.next_run;
+        file.next_run += 1;
+        file.runs.push(std::sync::Arc::new(run));
+        app.projects.touch();
+        app.explorer.forget_points();
+        app.refresh_comparison();
+    }
+    h.run_steps(3);
+    assert_eq!(h.state().comparison.points.len(), points + 1);
+    assert!(!h.state().comparison.view.follow, "the user's view stays");
+    assert_eq!(h.state().comparison.view.shown, shown);
+    // Autoscale: every point again, followed.
+    h.state_mut().comparison.view.autoscale();
+    h.run_steps(3);
+    assert!(h.state().comparison.view.follow);
+    assert_ne!(h.state().comparison.view.shown, shown);
+    // No batch: a moved view is fitted to the points again as before.
+    h.state_mut().explorer.follow.end();
+    h.run_steps(2);
+    h.state_mut().comparison.view.hold(None);
+    append_runs(&mut h, 1);
+    h.run_steps(2);
+    assert!(h.state().comparison.view.follow);
+}
+
+/// A real Batch fit: the log follows from its start to its end, and in the
+/// Chart view each run is plotted as it comes rather than at the end.
+#[test]
+fn a_batch_is_followed_from_start_to_end() {
+    use crate::log::Following;
+    let dir = tempfile::tempdir().unwrap();
+    let (source, target) = (dir.path().join("in"), dir.path().join("out"));
+    std::fs::create_dir_all(&source).unwrap();
+    std::fs::create_dir_all(&target).unwrap();
+    for code in ["0012", "2412", "4415"] {
+        let points = spline_fitter::bspline_varpro::airfoil::Naca4::new(code, true).unwrap().points(41);
+        let lines: String = points.iter().map(|p| format!("{:.6} {:.6}\n", p.x, p.y)).collect();
+        std::fs::write(source.join(format!("naca{code}.dat")), format!("NACA {code}\n{lines}")).unwrap();
+    }
+    let mut h = harness();
+    h.state_mut().batch_source = source.to_string_lossy().into_owned();
+    h.state_mut().batch_target = target.to_string_lossy().into_owned();
+    h.state_mut().settings.control_points.value.set(10);
+    h.state_mut().set_log_view(2);
+    h.run_steps(2);
+    h.state_mut().start_batch();
+    assert_eq!(h.state().explorer.follow.state, Following::On);
+    let mut plotted_while_running = 0;
+    for _ in 0..3000 {
+        h.step();
+        if !h.state().fitting() {
+            break;
+        }
+        assert_eq!(h.state().explorer.follow.state, Following::On);
+        if h.state().projects.runs().len() >= 1 {
+            plotted_while_running = plotted_while_running.max(h.state().comparison.points.len());
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    h.run_steps(3);
+    assert_eq!(h.state().projects.runs().len(), 3);
+    assert!(plotted_while_running >= 1, "the chart plots the runs as they come");
+    assert_eq!(h.state().explorer.follow.state, Following::Off, "followed to its end");
+    assert_eq!(h.state().explorer.follow.newest, Some(h.state().projects.runs()[2].number));
 }
 
 /// The overview ruler's ticks are worked out into the track's points: a

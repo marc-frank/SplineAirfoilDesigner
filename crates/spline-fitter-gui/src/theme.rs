@@ -963,6 +963,12 @@ pub enum Glyph {
     ClearFilter,
     /// The sweep toggle: a bar, a double arrow, a bar.
     Sweep,
+    /// An arrow to where the newest run is (the log's round button while a
+    /// batch adds runs).
+    ArrowDown,
+    ArrowUp,
+    ArrowRight,
+    ArrowLeft,
     /// Checkboxes and menu checkmarks.
     Check,
     /// Copy, for a moment after a click.
@@ -1031,6 +1037,10 @@ impl Glyph {
                 &[(6.0, 6.0), (4.0, 8.0), (6.0, 10.0)],
                 &[(10.0, 6.0), (12.0, 8.0), (10.0, 10.0)],
             ],
+            Glyph::ArrowDown => &[&[(8.0, 3.0), (8.0, 13.0)], &[(4.0, 9.0), (8.0, 13.0), (12.0, 9.0)]],
+            Glyph::ArrowUp => &[&[(8.0, 13.0), (8.0, 3.0)], &[(4.0, 7.0), (8.0, 3.0), (12.0, 7.0)]],
+            Glyph::ArrowRight => &[&[(3.0, 8.0), (13.0, 8.0)], &[(9.0, 4.0), (13.0, 8.0), (9.0, 12.0)]],
+            Glyph::ArrowLeft => &[&[(13.0, 8.0), (3.0, 8.0)], &[(7.0, 4.0), (3.0, 8.0), (7.0, 12.0)]],
             Glyph::Check => &[&[(3.0, 7.0), (6.0, 10.0), (11.0, 4.0)]],
             Glyph::Copied => &[&[(3.0, 8.5), (6.5, 12.0), (13.0, 4.0)]],
             Glyph::Dash => &[&[(3.5, 7.0), (10.5, 7.0)]],

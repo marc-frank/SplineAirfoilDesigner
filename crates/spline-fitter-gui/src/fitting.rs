@@ -575,6 +575,10 @@ impl App {
                 loss_history: own,
             }));
         }
+        // A batch's log follows its last fit.
+        if let Some(last) = file.runs.last().filter(|r| r.search == Some(number)) {
+            self.explorer.follow.added(last.number);
+        }
         let ended_on = search.ended_on;
         match existing {
             Some(i) => file.searches[i] = Arc::new(search),
@@ -716,7 +720,10 @@ impl App {
             started: Instant::now(),
             first_message,
         };
+        // The chart shows the sweep's plan whole; the log and the chart
+        // follow the runs it adds.
         self.draw_sweep_chart(sweep.chart());
+        self.explorer.follow.start();
         self.next_sweep_step(Box::new(sweep));
     }
 
@@ -889,6 +896,7 @@ impl App {
         c.y_ticks = None;
         c.tolerance = None;
         c.labels.clear();
+        c.hold_moved = self.explorer.follow.active();
         c.set_planned(points, unique, Some(plan));
         c.marked.clear();
         self.explorer.forget_points();
@@ -1034,6 +1042,7 @@ impl App {
         // Still on (cancelled, or no fit succeeded): the chart keeps what
         // the sweep made while its settings stay.
         self.kept_sweep = self.sweep_settings().map(|k| (k, sweep.chart()));
+        self.explorer.follow.end();
     }
 
     /// Sets the swept settings to the best values; sweeps stop. One undo
@@ -1131,6 +1140,9 @@ impl App {
             first_message: self.messages.next_number(),
             read,
         };
+        // The log follows the runs it adds, and so does the chart.
+        self.explorer.follow.start();
+        self.comparison.view.autoscale();
         self.next_batch_file(Box::new(batch));
     }
 
@@ -1208,6 +1220,13 @@ impl App {
                 self.add_run(key, &job.config, &job.options, Some(job.cut.clone()), outcome.fit.clone(), history, false)?;
             }
             batch.kept = Some(key);
+            // The chart, where the log shows it, takes in each run as it
+            // comes (its range following unless the user moved it); else
+            // the runs are plotted once, at the batch's end.
+            if self.explorer.chart {
+                self.explorer.forget_points();
+                self.refresh_comparison();
+            }
             if let Some(search) = outcome.raw.search.as_ref().filter(|s| !s.met) {
                 return Err(spline_fitter::Error::new(search.message.clone()));
             }
@@ -1288,6 +1307,7 @@ impl App {
             }
             (None, None) => self.main_plot.set_data(&[]),
         }
+        self.explorer.follow.end();
     }
 }
 

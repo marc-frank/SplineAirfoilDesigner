@@ -2667,6 +2667,12 @@ pub struct ComparisonPlot {
     pub drawn_points: Vec<(usize, Pos2)>,
     /// Where the best fit's label stands, as last drawn.
     pub drawn_best: Option<Rect>,
+    /// A batch of fits adds the points (the log follows it): a view the
+    /// user zoomed or panned stays where they put it while the axes stay,
+    /// and autoscale shows every point again and follows them.
+    pub hold_moved: bool,
+    /// The axes the points were last set on: their titles and scales.
+    set_on: Option<(String, String, bool, bool)>,
 }
 
 /// A sweep's plan in the chart, before Fit and while it runs: along the
@@ -2727,8 +2733,15 @@ impl ComparisonPlot {
         let low = logged.iter().map(|q| q[1]).filter(|y| y.is_finite()).fold(None, |m: Option<f64>, y| Some(m.map_or(y, |m| m.min(y))));
         let plan_xs = self.plan.iter().flat_map(|plan| plan.planned.iter().map(|q| q.0).chain(plan.left_out.iter().copied()));
         let planned: Vec<[f64; 2]> = plan_xs.map(|x| [if lx { x.log10() } else { x }, low.unwrap_or(0.0)]).collect();
-        self.view.fit(bounds_of(logged.into_iter().chain(planned)));
-        self.view.follow = true;
+        let bounds = bounds_of(logged.into_iter().chain(planned));
+        let axes = Some((self.x_label.clone(), self.y_label.clone(), lx, ly));
+        if self.hold_moved && !self.view.follow && axes == self.set_on {
+            self.view.hold(bounds);
+        } else {
+            self.view.fit(bounds);
+            self.view.follow = true;
+        }
+        self.set_on = axes;
     }
 
     /// Draws the plot; a labelled point clicked, or the labelled points

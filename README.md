@@ -1227,10 +1227,16 @@ Python results), and differs on purpose where the behaviour was a defect:
     and a Copy icon copies the selected runs with the column names (Ctrl+C
     did that alone before). A column head takes the keys too: Enter sorts,
     Alt+Down opens its filter.
-  - Runs a batch appends below the rows in view are counted in a ribbon at
-    the rows' foot ("248 new runs below. Ctrl+End shows them", or "12 new
-    runs below, in 3 airfoils" where they are inside closed rows); the view
-    keeps its place, as it did.
+  - While a sweep or Batch fit adds runs, the log follows them (new): each
+    new run's row comes into view as it is added, wherever the sort puts
+    it (in the Columns view its column, sideways; in the chart the range
+    takes in its point). Scrolled away, the view stays where the user put
+    it and a round button with an arrow at the rows' lower right brings the
+    newest run back and follows again, as does a scroll back to it. Runs
+    appended below the rows in view and not followed are counted in a
+    ribbon at the rows' foot ("248 new runs below. Ctrl+End shows them", or
+    "12 new runs below, in 3 airfoils" where they are inside closed rows);
+    outside a batch the view keeps its place, as it did.
   - The Columns view greys the settings every run shares and can hide them (Only
     differences).
   - Along a setting, the chart joins only the runs of one sweep series
