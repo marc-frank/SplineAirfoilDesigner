@@ -426,10 +426,15 @@ Python results), and differs on purpose where the behaviour was a defect:
   local storage), and the preview shows the points where they will load.
   Align turns the outline about its leading edge until the chord is
   level, in its units; Normalize divides data in percent by 100, moves the
-  leading edge to (0, 0) and scales the chord to 1, keeping data within
-  5e-3 of a unit chord as written; with both the chord runs from (0, 0)
-  to (1, 0). The leading edge is the point farthest from the
-  trailing-edge midpoint, as everywhere else in the app (`Chord`), where
+  leading edge to (0, 0) and scales the chord to 1; with both the chord
+  runs from (0, 0) to (1, 0). Data in their designer's frame (smallest x
+  at 0 and the trailing-edge midpoint on the x axis, within 5e-3 of that
+  chord) are not turned, and Normalize places that chord from (0, 0) to
+  (1, 0) as Python did (at unit chord already, they are kept as
+  written): a cambered NACA section is not moved or turned by the 0.8
+  degree its farthest point lies off its chord line. Otherwise the
+  leading edge is the point farthest from the trailing-edge midpoint, as
+  everywhere else in the app (`Chord`), where
   Python took the smallest x, measured the chord along x and moved y by
   the trailing edge's: its leading edge stayed off (0, 0) where it was not
   level with the trailing edge, a tilted outline got a chord of 1/cos θ,

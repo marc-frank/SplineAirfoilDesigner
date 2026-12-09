@@ -135,22 +135,27 @@ def test_read_airfoil_keeps_a_percent_file_unless_asked(naca2412, tmp_path):
     path.write_text("Percent\n" + "".join(f"{100 * x:.2f} {100 * y:.2f}\n" for x, y in naca2412))
     _, points, precision = bv.read_airfoil(str(path))
     assert precision == 2 and tuple(points[0]) == (100.0, 0.0) and tuple(points[80]) == (0.0, 0.0)
-    # Align turns it about the leading edge (the point farthest from the
-    # trailing edge, above the nose on this camber) until the chord is
-    # level, in percent still.
+    # In its designer's frame (nose at x 0, trailing edge on the x axis):
+    # level by its designer's chord, so Align leaves it as it is.
     _, aligned, precision = bv.read_airfoil(str(path), align=True)
-    te = ((aligned[0][0] + aligned[-1][0]) / 2, (aligned[0][1] + aligned[-1][1]) / 2)
-    le = max(aligned, key=lambda p: math.dist(p, te))
-    assert precision == 2 and te[1] == pytest.approx(le[1], abs=1e-9) and te[1] != 0
-    assert math.dist(le, te) == pytest.approx(100, abs=0.1)
+    assert precision == 2 and [tuple(p) for p in aligned] == [tuple(p) for p in points]
     # Divided by 100, at unit chord: the decimals with it.
     _, points, precision = bv.read_airfoil(str(path), normalize=True)
     assert precision == 4 and tuple(points[0]) == (1.0, 0.0) and tuple(points[80]) == (0.0, 0.0)
     assert points[40] == pytest.approx(naca2412[40], abs=5e-5)
     _, both, precision = bv.read_airfoil(str(path), normalize=True, align=True)
-    # And turned level, as above.
-    assert precision == 4 and both[0][1] == pytest.approx(aligned[0][1] / 100)
-    assert [v for p in both for v in p] == pytest.approx([v for p in points for v in p], abs=1e-2)
+    assert precision == 4 and [tuple(p) for p in both] == [tuple(p) for p in points]
+    # Moved off its frame and tilted, Align turns it about the leading edge
+    # (the point farthest from the trailing edge) until the chord is level,
+    # in percent still.
+    turn = math.radians(3)
+    tilted = [(5 + x * math.cos(turn) - y * math.sin(turn), 2 + x * math.sin(turn) + y * math.cos(turn)) for x, y in naca2412]
+    path.write_text("Tilted\n" + "".join(f"{100 * x:.2f} {100 * y:.2f}\n" for x, y in tilted))
+    _, aligned, precision = bv.read_airfoil(str(path), align=True)
+    te = ((aligned[0][0] + aligned[-1][0]) / 2, (aligned[0][1] + aligned[-1][1]) / 2)
+    le = max(aligned, key=lambda p: math.dist(p, te))
+    assert precision == 2 and te[1] == pytest.approx(le[1], abs=1e-9)
+    assert math.dist(le, te) == pytest.approx(100, abs=0.1)
 
 
 def test_fit_airfoil_measures_in_chords_in_any_units(naca2412):
