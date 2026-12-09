@@ -5816,7 +5816,7 @@ fn the_report_charts_show_their_axis_titles_and_labels_whole() {
             assert!(outer.contains_rect(*k) && k.bottom() <= frame.top() + 0.5, "{name}'s key {k:?} off the plot area {frame:?} at {w}");
         }
     };
-    for (w, ht) in [(1500.0, 950.0), (911.0, 512.0)] {
+    for (w, ht) in [(1500.0, 950.0), (1366.0, 768.0), (911.0, 512.0)] {
         let mut h = harness_of(w, ht);
         h.state_mut().new_naca_airfoil("2412", 41, true);
         h.run_steps(2);
@@ -5825,7 +5825,7 @@ fn the_report_charts_show_their_axis_titles_and_labels_whole() {
         h.state_mut().on_report();
         h.state_mut().store.set_bool("report/open/Shape", true);
         h.run_steps(4);
-        for log_mode in [2, 0] {
+        for log_mode in [0, 2] {
             h.state_mut().loss.log_mode = log_mode;
             h.state_mut().loss.view.autoscale();
             h.run_steps(4);
@@ -5834,27 +5834,30 @@ fn the_report_charts_show_their_axis_titles_and_labels_whole() {
         let shape = &h.state().report_panel.as_ref().expect("the report's panel").view.drawn;
         check(shape, "the shape chart", w);
         assert_eq!(shape.key.len(), 2, "Thickness and Camber in the key at {w}");
-        // Wheel the report down until the shape chart is in view, for the
-        // screenshot.
+        // Wheel the report down until the shape chart is in view, then the
+        // convergence chart, for the screenshots.
         let r = h.state().regions;
         let area = r.report.unwrap_or(egui::Rect::from_min_max(egui::pos2(r.sheet.left(), r.title.bottom()), r.sheet.max));
-        for _ in 0..40 {
-            let outer = h.state().report_panel.as_ref().and_then(|panel| panel.view.drawn.outer);
-            if outer.is_some_and(|o| o.bottom() <= area.bottom()) {
-                break;
+        let shape_outer = |h: &Harness<'static, App>| h.state().report_panel.as_ref().and_then(|panel| panel.view.drawn.outer);
+        let loss_outer = |h: &Harness<'static, App>| h.state().loss.view.drawn.outer;
+        for (chart, name) in [(&shape_outer as &dyn Fn(&Harness<'static, App>) -> Option<egui::Rect>, "charts"), (&loss_outer, "convergence")] {
+            for _ in 0..40 {
+                if chart(&h).is_some_and(|o| o.bottom() <= area.bottom()) {
+                    break;
+                }
+                h.input_mut().events.push(egui::Event::PointerMoved(area.center()));
+                h.run_steps(1);
+                h.input_mut().events.push(egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Line,
+                    delta: egui::vec2(0.0, -1.0),
+                    modifiers: Default::default(),
+                    phase: egui::TouchPhase::Move,
+                    source: egui::MouseWheelSource::Wheel,
+                });
+                h.run_steps(12);
             }
-            h.input_mut().events.push(egui::Event::PointerMoved(area.center()));
-            h.run_steps(1);
-            h.input_mut().events.push(egui::Event::MouseWheel {
-                unit: egui::MouseWheelUnit::Line,
-                delta: egui::vec2(0.0, -1.0),
-                modifiers: Default::default(),
-                phase: egui::TouchPhase::Move,
-                source: egui::MouseWheelSource::Wheel,
-            });
-            h.run_steps(12);
+            shot(&mut h, &format!("f_report_{name}_{w}"));
         }
-        shot(&mut h, &format!("f_report_charts_{w}"));
     }
 }
 
@@ -8053,6 +8056,7 @@ fn the_trace_folds_and_unfolds() {
     h.run_steps(3);
     let r = h.state().regions;
     assert_eq!((r.trace.unwrap().height(), r.profile.height(), r.log.unwrap().height()), (trace, profile, log));
+    shot(&mut h, "t_unfolded");
     assert!(!h.state().store.bool("panels/trace_folded", true));
     // Folded, a channel turned on in View > Trace unfolds it.
     h.state_mut().trace.set(Channel::Curvature, false);
@@ -9140,6 +9144,7 @@ fn the_focus_ring_covers_no_neighbour() {
     h.run_steps(3);
     let (_, field) = focused(&h).expect("the condition has the keys");
     let hint = h.get_by_label("for example >1e-5, <=12, =5 or !=3").rect();
+    shot(&mut h, "f_focus_condition");
     let drawn = rings(&h);
     assert!(drawn.iter().all(|r| !r.intersects(field) && !r.intersects(hint)), "rings {drawn:?} on the field {field:?} or the example {hint:?}");
     let mut stops = 0;
@@ -10931,3 +10936,33 @@ fn final_shots_with_a_library() {
     }
 }
 
+
+/// The runs' profiles of thin, thick and cambered sections, each as large
+/// as its box holds, in the rows, in the pivot (centred over the name)
+/// and in the Airfoil column's popup, at 1500 x 950 and 1366 x 768, for
+/// the eye: `SPLINE_FITTER_SHOTS=<folder> cargo test -- --ignored
+/// the_profiles_of_thin_thick_and_cambered_sections`.
+#[test]
+#[ignore = "screenshots only: run with SPLINE_FITTER_SHOTS"]
+fn the_profiles_of_thin_thick_and_cambered_sections() {
+    for (w, ht) in [(1500.0, 950.0), (1366.0, 768.0)] {
+        let mut h = harness_of(w, ht);
+        for code in ["0012", "0021", "4415", "6409", "2412"] {
+            h.state_mut().new_naca_airfoil(code, 61, true);
+            h.run_steps(2);
+            h.state_mut().on_fit();
+            finish(&mut h);
+        }
+        h.run_steps(4);
+        shot(&mut h, &format!("profiles_rows_{w}"));
+        h.state_mut().explorer.pivot = true;
+        h.run_steps(4);
+        shot(&mut h, &format!("profiles_pivot_{w}"));
+        h.state_mut().explorer.pivot = false;
+        h.run_steps(3);
+        let head = h.state().explorer.sections.iter().find(|(c, _)| *c == crate::runs::AIRFOIL_COLUMN).expect("the Airfoil column").1;
+        h.state_mut().open_column_popup(crate::runs::AIRFOIL_COLUMN, head);
+        h.run_steps(4);
+        shot(&mut h, &format!("profiles_popup_{w}"));
+    }
+}

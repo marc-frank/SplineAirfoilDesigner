@@ -144,6 +144,14 @@ fn simplified(line: &[Pos2], tolerance: f32) -> Vec<Pos2> {
     line.iter().zip(keep).filter(|(_, k)| *k).map(|(q, _)| *q).collect()
 }
 
+/// How wide an outline drawn in its box stands, its insets included: the
+/// box's width for most, less for one its height limits (a thick or a
+/// spiked section). Centred over a name, an outline is centred by this,
+/// not by its box.
+pub fn width(outline: &[Pos2]) -> f32 {
+    outline.iter().map(|q| q.x).fold(0.0, f32::max) + size::PROFILE_INSET
+}
+
 /// Draws an outline in `rect` (the profile's box). It lies inside the box,
 /// its line too, so nothing cuts it.
 pub fn paint(painter: &egui::Painter, rect: Rect, outline: &[Pos2], color: egui::Color32) {
@@ -212,9 +220,14 @@ mod tests {
             let tall = (low.y - m).abs() < 0.35 && (high.y - (h - m)).abs() < 0.35;
             assert!(across || tall, "{name} is as large as fits: {low:?} {high:?}");
         }
-        // The thick one fills the height, so it is shorter than the box.
+        // The thick one fills the height, so it is shorter than the box;
+        // its width, insets included, says how much of the box it takes,
+        // with as much room at its right as at its left.
         let thick = drawn(&naca("0021"));
         assert!(thick.iter().all(|q| q.x < w - m - 2.0), "0021 is fitted by its height");
+        let right = thick.iter().map(|q| q.x).fold(0.0, f32::max);
+        assert!((width(&thick) - right - m).abs() < 1e-4 && width(&thick) < w - 2.0, "{}", width(&thick));
+        assert!((width(&drawn(&naca("2412"))) - w).abs() < 0.05, "a 2412 takes the whole box");
     }
 
     /// An airfoil of a project opened after another is drawn as itself,

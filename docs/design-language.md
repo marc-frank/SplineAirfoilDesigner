@@ -985,6 +985,7 @@ out when the rows, the selection or the track's height change.
   too, not an airfoil's row that only carries the bar);
   simplified once and kept by airfoil. "Each outline as large as its box
   holds, 1.5 times as tall as true" on hover. Also over the name in the pivot (a 40 row),
+  where the outline itself, not its box, is centred over the name,
   in the Airfoil column's popup and in the chart's tooltip. Preferences >
   Runs > Profiles turns them off ("explorer/profiles").
 - **The overview ruler** (`widgets::overview_ruler`, 12 wide) is the

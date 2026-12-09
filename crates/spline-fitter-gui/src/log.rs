@@ -2331,11 +2331,13 @@ impl App {
                     let cell = &cells[c];
                     let (text, color) = if cell.0 == Cell::Empty { (NOT_USED, p.pencil) } else { (cell.1.as_str(), color) };
                     if c == AIRFOIL_COLUMN && profiles {
-                        // The profile over the name.
-                        let [pw, ph] = size::PROFILE;
-                        let profile = Rect::from_min_size(egui::pos2(rect.center().x - pw / 2.0, rect.top() + size::CONTROL_GAP), egui::vec2(pw, ph));
+                        // The profile centred over the name: the outline,
+                        // not its box, which a thick one does not fill.
                         if let Some(airfoil) = file.and_then(|f| crate::profiles::airfoil_of(f, table.airfoils[i])) {
                             let outline = outlines.of(airfoil);
+                            let [pw, ph] = size::PROFILE;
+                            let left = rect.center().x - crate::profiles::width(&outline) / 2.0;
+                            let profile = Rect::from_min_size(egui::pos2(left, rect.top() + size::CONTROL_GAP), egui::vec2(pw, ph));
                             crate::profiles::paint(ui.painter(), profile, &outline, if shown == Some(i) { p.ink } else { p.pencil });
                         }
                         ui.painter().text(egui::pos2(rect.center().x, rect.bottom() - ROW / 2.0), egui::Align2::CENTER_CENTER, text, font.clone(), color);
