@@ -449,7 +449,13 @@ gives the label column, control column and slot) and its choices only
 through `choice` (`the_settings_grid_measures_the_sidebar` checks that
 it uses nothing else, and that only sweep toggles stand in a row's
 slot). A new or longer label so widens the grid, and the columns stay
-aligned.
+aligned. One choice is not measured into it: Live preview
+(`FIT_AREA_CHOICE`), whose three cells at 8 each side would take 204 and
+widen the column past 342, so that the legend strip's names would no
+longer fit at 1366 x 768. Its cells share the control column equally as
+every choice's do, and at the least width each holds its label whole
+with at least 4 each side (about 5), which `the_settings_grid_follows_b612`
+checks.
 
 Three rules of the owner's hold for the settings column (section 7.1 of
 the design):
@@ -462,7 +468,7 @@ the design):
      [end]": "to" in pencil, centred in a 20-wide gap, the two ends
      sharing the rest), segmented choices (their cells share the width
      equally), the continuity matrix, the junction chain and the Live
-     preview dropdown.
+     preview choice.
    - **Checkbox rows** start on the control column's left edge and have
      no right edge to keep. A checkbox never follows a field in its row:
      Auto has a row of its own under the tolerance field, its label
@@ -479,9 +485,11 @@ the design):
      icon. A row without one leaves the slot empty rather than widening
      its control.
 2. **Fit spline is the last control.** The Fit area closes the column:
-   the plan line, Live preview (a settings row: label, and its dropdown
-   across the control column), then the primary button Fit spline at the
-   very bottom. Fit spline spans the label and control columns (12 to
+   the plan line, Live preview (a settings row: label, and the segmented
+   choice Minimal | Moderate | Detailed across the control column, as the
+   log's Rows | Pivot | Chart, one Tab stop that Left and Right move, live
+   while a fit runs, which follows it at once), then the primary button
+   Fit spline at the very bottom. Fit spline spans the label and control columns (12 to
    300 at the least width), so it ends on the same right edge.
 3. **The convergence chart stays viewable after a fit.** It is the first
    thing in the report column's Solver group, open by default, for every
@@ -611,7 +619,10 @@ In the body:
   comb, Curvature points and Deviation have an arrow a point away that
   opens their popover (Curve: Density; comb: Quantity, Law, Scale, Fixed
   scale, Density; Curvature points: the data's own curvature in the
-  trace; Deviation: Scale, Fixed scale; every control as wide). At its
+  trace; Deviation: Scale, Fixed scale; every control as wide). The
+  strip stands under the profile, so a popover opens upward, over the
+  profile, its left edge on its arrow's (its right edge where the window
+  ends first; downward only where the window leaves no room above). At its
   right end, while View > Trace has a channel on, the chevron that folds
   and unfolds the trace, 8 apart from the toggles as the log's own
   chevron is (its room kept before the names are measured). Under the legend strip, the trace (below). Where

@@ -787,6 +787,15 @@ pub const SETTINGS_CHOICES: [&[&str]; 7] = [
     &["C0", "C1", "C2", "C3"],
 ];
 
+/// The Fit area's choice, Live preview, over Fit spline. Its cells share
+/// the control column equally, as every choice's do, but it is not
+/// measured into the grid: three cells of its labels and 8 each side would
+/// take 204 and widen the column past 342, so that the legend strip's names
+/// no longer fit at 1366 x 768. At the least width each cell holds its
+/// label whole with at least `CONTROL_GAP` each side
+/// (`the_settings_grid_follows_b612` checks it).
+pub const FIT_AREA_CHOICE: [&str; 3] = crate::job::LiveMode::LABELS;
+
 impl SettingsGrid {
     /// A segmented cell is its label and 8 each side; the cells are parted
     /// by 1-point rules inside a 1-point outline.
@@ -1233,10 +1242,21 @@ mod tests {
         let mut out = ctx.run_ui(Default::default(), |_| {});
         out.textures_delta.clear();
         let mut grid = None;
-        let mut out = ctx.run_ui(Default::default(), |ui| grid = Some(SettingsGrid::measure(ui.ctx())));
+        let mut fit_area = 0.0;
+        let mut out = ctx.run_ui(Default::default(), |ui| {
+            grid = Some(SettingsGrid::measure(ui.ctx()));
+            let font = FontId::proportional(typeface::BASE);
+            fit_area = FIT_AREA_CHOICE.iter().map(|l| crate::fonts::layout_width(ui, l, &font)).fold(0.0, f32::max);
+        });
         out.textures_delta.clear();
         let grid = grid.unwrap();
         assert_eq!((grid.label, grid.control, grid.sidebar_min()), (92.0, 188.0, 342.0));
+        // Live preview, not measured into the grid, holds its labels whole
+        // at the least width, with room for the focus ring and a point of
+        // air each side: its narrowest cell, inside the outline and rules.
+        let n = FIT_AREA_CHOICE.len() as f32;
+        let cell = ((grid.control - 2.0 - (n - 1.0)) / n).floor();
+        assert!(cell - fit_area >= 2.0 * size::CONTROL_GAP, "a Live preview cell of {cell} for a label of {fit_area}");
         // A row at the least width: the columns of section 7.1, every
         // control from x 112 to 300, the slot from 304 to 330.
         let content = |w: f32| egui::Rect::from_min_size(egui::pos2(size::INSET, 0.0), egui::vec2(w - 2.0 * size::INSET, size::CONTROL_HEIGHT));

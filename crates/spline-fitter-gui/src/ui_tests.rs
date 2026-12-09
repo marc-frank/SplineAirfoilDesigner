@@ -421,6 +421,17 @@ fn rects_of(h: &Harness<'static, App>, label: &str) -> Vec<egui::Rect> {
         .collect()
 }
 
+/// The settings column's Live preview: its three cells (Minimal, Moderate,
+/// Detailed) as one rect.
+fn live_preview(h: &Harness<'static, App>) -> egui::Rect {
+    let side = h.state().sidebar_rect;
+    crate::job::LiveMode::LABELS
+        .iter()
+        .map(|label| rects_of(h, label).into_iter().find(|r| side.contains(r.center())).unwrap_or_else(|| panic!("{label} in the settings column")))
+        .reduce(|a, b| a.union(b))
+        .unwrap()
+}
+
 /// Wheels the report column down, a little at a time, until the text
 /// `label` is in view in `area`; where it is.
 fn wheel_into_view(h: &mut Harness<'static, App>, area: egui::Rect, label: &str) -> egui::Rect {
@@ -513,6 +524,12 @@ fn the_comb_settings_choose_the_quantity() {
     h.run_steps(3);
     let open = |h: &Harness<'static, App>| crate::dialogs::settings_open(&h.ctx, "comb_settings");
     assert!(open(&h));
+    // The strip is under the profile: the popover opens upward, over the
+    // profile, its left edge on its arrow's.
+    let popover = h.ctx.memory(|m| m.area_rect(egui::Id::unique("comb_settings"))).expect("the popover");
+    let arrow = rects_of(&h, "Curvature comb settings").into_iter().find(|r| h.state().regions.legend.contains(r.center())).unwrap();
+    assert!(popover.bottom() <= arrow.top() + 0.5 && h.state().regions.profile.contains(popover.center()), "{popover:?} over {arrow:?}");
+    assert!((popover.left() - arrow.left()).abs() < 0.5, "{popover:?} {arrow:?}");
     for (i, quantity) in crate::overlays::QUANTITIES.iter().enumerate().skip(1).chain([(0, &crate::overlays::QUANTITIES[0])]) {
         h.get_by_role_and_label(Role::ComboBox, "Quantity").click();
         h.run_steps(3);
@@ -4831,7 +4848,6 @@ fn a_real_project_opens_and_is_saved_in_the_window() {
 /// Logbook section 13 item 9.)
 #[test]
 fn the_fit_button_stays_at_the_end_of_the_run_bar() {
-    use egui::accesskit::Role;
     use egui_kittest::kittest::Queryable;
     let mut h = harness();
     h.state_mut().new_naca_airfoil("2412", 81, true);
@@ -4850,7 +4866,7 @@ fn the_fit_button_stays_at_the_end_of_the_run_bar() {
     h.run_steps(2);
     let now = h.get_by_label("Fit spline").rect();
     assert!(there(now), "{} {} {} {} | {} {} {} {}", now.min.x, now.min.y, now.max.x, now.max.y, at.min.x, at.min.y, at.max.x, at.max.y);
-    let live = h.get_by_role_and_label(Role::ComboBox, "Live preview").rect();
+    let live = live_preview(&h);
     assert!(live.bottom() < at.top() && at.top() - live.bottom() <= 8.0, "{live:?} over {at:?}");
     // The exports are the Export icon's menu in the sheet's title row.
     h.get_by_label("Export").click();
@@ -5876,7 +5892,7 @@ fn fit_spline_is_the_last_control_under_live_preview() {
         h.run_steps(3);
         let side = h.state().sidebar_rect;
         let fit = h.get_by_label("Fit spline").rect();
-        let live = h.get_by_role_and_label(Role::ComboBox, "Live preview").rect();
+        let live = live_preview(&h);
         assert!((fit.right() - live.right()).abs() < 0.5, "one right edge at {w}: {fit:?} {live:?}");
         let form = side.with_min_y(side.top() + crate::theme::size::BAR_HEIGHT).with_max_y(live.top() - 30.0);
         // (Sweep icons stand in the trailing slot, right of that edge.)
@@ -5893,7 +5909,7 @@ fn fit_spline_is_the_last_control_under_live_preview() {
     h.run_steps(3);
     let side = h.state().sidebar_rect;
     let fit = h.get_by_label("Fit spline").rect();
-    let live = h.get_by_role_and_label(Role::ComboBox, "Live preview").rect();
+    let live = live_preview(&h);
     assert!(side.contains_rect(fit) && side.contains_rect(live));
     assert!((fit.top() - live.bottom() - crate::theme::size::LABEL_GAP).abs() <= crate::theme::size::LABEL_GAP, "{live:?} right above {fit:?}");
     assert!((fit.right() - live.right()).abs() < 0.5, "one right edge: {fit:?} {live:?}");
@@ -6413,6 +6429,11 @@ fn every_toggle_of_a_narrow_legend_strip_is_reachable() {
         click_at(&mut h, at.center().x, at.center().y);
         h.run_steps(3);
         assert!(crate::dialogs::settings_open(&h.ctx, "deviation_settings"), "the Deviation popover opens at {w}");
+        // Upward, over the profile, where the window has room above.
+        let popover = h.ctx.memory(|m| m.area_rect(egui::Id::unique("deviation_settings"))).expect("the popover");
+        if popover.height() <= strip.top() {
+            assert!(popover.bottom() <= at.top() + 0.5, "the popover {popover:?} opens above its arrow {at:?} at {w}");
+        }
         shot(&mut h, &format!("f_legend_{w}"));
     }
 }
@@ -10682,19 +10703,64 @@ fn the_log_s_keys_work_while_it_is_hidden() {
     assert!(h.state().dialog.is_some(), "Delete asks to delete the selected run");
 }
 
-/// Alt+Down opens a focused dropdown's list (Logbook section 8.4).
+/// Alt+Down opens a focused dropdown's list (Logbook section 8.4): the
+/// convergence chart's Log scale, in the report column.
 #[test]
 fn alt_down_opens_a_dropdown() {
     use egui::accesskit::Role;
     use egui_kittest::kittest::Queryable;
     let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 41, true);
     h.run_steps(2);
-    h.get_by_role_and_label(Role::ComboBox, "Live preview").focus();
+    h.state_mut().on_fit();
+    finish(&mut h);
+    let column = h.state().regions.report.unwrap();
+    wheel_into_view(&mut h, column, "Log scale");
+    h.get_by_role_and_label(Role::ComboBox, "Log scale").focus();
     h.run_steps(2);
     assert!(!egui::Popup::is_any_open(&h.ctx));
     key(&mut h, egui::Key::ArrowDown, egui::Modifiers::ALT);
     h.run_steps(1);
     assert!(egui::Popup::is_any_open(&h.ctx), "the list is open");
+}
+
+/// Live preview is a segmented choice of the settings column (Minimal |
+/// Moderate | Detailed, as the log's Rows | Pivot | Chart), across the
+/// control column over Fit spline: a click picks how often the plots follow
+/// a fit, also while one runs, and the running fit follows it at once.
+#[test]
+fn live_preview_is_a_segmented_choice() {
+    use crate::job::LiveMode;
+    use egui::accesskit::Role;
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 81, true);
+    h.run_steps(3);
+    let side = h.state().sidebar_rect;
+    let cell = |h: &Harness<'static, App>, label: &str| rects_of(h, label).into_iter().find(|r| side.contains(r.center())).unwrap();
+    // No dropdown: three cells of one width in one row, 26 tall.
+    assert!(egui_kittest::kittest::Queryable::query_by_role_and_label(&h, Role::ComboBox, "Live preview").is_none());
+    let cells: Vec<egui::Rect> = LiveMode::LABELS.iter().map(|l| cell(&h, l)).collect();
+    for pair in cells.windows(2) {
+        assert!((pair[0].right() - pair[1].left()).abs() < 0.5 && pair[0].top() == pair[1].top(), "{cells:?}");
+        assert!((pair[0].width() - pair[1].width()).abs() <= 1.0, "{cells:?}");
+    }
+    assert!(cells.iter().all(|c| (c.height() - crate::theme::size::CONTROL_HEIGHT).abs() < 0.5), "{cells:?}");
+    let c = cell(&h, "Detailed").center();
+    click_at(&mut h, c.x, c.y);
+    assert_eq!(h.state().live_mode, LiveMode::Detailed);
+    shot(&mut h, "s_live_preview");
+    // While a fit runs it stays live, and the fit follows it.
+    h.state_mut().on_fit();
+    h.run_steps(2);
+    if h.state().fitting() {
+        let c = cell(&h, "Minimal").center();
+        click_at(&mut h, c.x, c.y);
+        assert_eq!(h.state().live_mode, LiveMode::Minimal);
+        if let Some(r) = &h.state().running {
+            assert_eq!(r.live().mode(), LiveMode::Minimal, "the running fit follows");
+        }
+    }
+    finish(&mut h);
 }
 
 /// Files dragged over the window get the drop overlay, which says what a

@@ -22,7 +22,7 @@ use crate::explorer::Row;
 use crate::fitting::Progress;
 use crate::job::LiveMode;
 use crate::settings::{FloatSweep, IntSweep, Settings};
-use crate::theme::{size, typeface, Glyph, GridRow, Palette, SettingsGrid, SETTINGS_CHOICES, SETTINGS_LABELS};
+use crate::theme::{size, typeface, Glyph, GridRow, Palette, SettingsGrid, FIT_AREA_CHOICE, SETTINGS_CHOICES, SETTINGS_LABELS};
 use crate::widgets::{self, Field, IntOptions};
 
 /// The tooltip of the Airfoil block's Open button: it opens either kind of
@@ -144,10 +144,12 @@ fn place<R>(ui: &mut Ui, rect: Rect, salt: impl std::hash::Hash + std::fmt::Debu
 
 /// A segmented choice of the settings column across `width`; not
 /// available, it says `why_not` over every cell. Its choices are among
-/// those the grid is measured from, so a wider one widens the column.
+/// those the grid is measured from, so a wider one widens the column (or
+/// the Fit area's Live preview, which the grid's test checks fits it).
 fn choice<T: PartialEq + Copy>(ui: &mut Ui, p: &Palette, value: &mut T, items: &[(T, &str, &str)], width: f32, why_not: &str) -> bool {
+    let same = |c: &[&str]| c.len() == items.len() && c.iter().zip(items).all(|(a, (_, b, _))| a == b);
     debug_assert!(
-        SETTINGS_CHOICES.iter().any(|c| c.len() == items.len() && c.iter().zip(items).all(|(a, (_, b, _))| a == b)),
+        SETTINGS_CHOICES.iter().any(|c| same(c)) || same(&FIT_AREA_CHOICE),
         "{:?} is not in theme::SETTINGS_CHOICES",
         items.iter().map(|i| i.1).collect::<Vec<_>>()
     );
@@ -1090,10 +1092,15 @@ Off: every junction has the Continuity set.";
         // About the fit in progress: live while it runs.
         let row = form.row(ui, "Live preview", "live_preview", true, "", size::CONTROL_HEIGHT);
         place(ui, row.control, "live_preview", |ui| {
-            let mut mode = self.live_mode as usize;
-            let tip = "How often the plots update while fitting.\nMinimal: only at the end. Moderate: once a second.\nDetailed: every iteration (slower).";
-            if widgets::named_combo(ui, &p, "live_mode", "Live preview", &mut mode, &LiveMode::LABELS, row.control.width(), tip) {
-                self.set_live_mode(LiveMode::ALL[mode]);
+            let mut mode = self.live_mode;
+            let [minimal, moderate, detailed] = LiveMode::LABELS;
+            let items = [
+                (LiveMode::Minimal, minimal, "Update the plots only when the fit ends"),
+                (LiveMode::Moderate, moderate, "Update the plots once a second while fitting"),
+                (LiveMode::Detailed, detailed, "Update the plots at every iteration while fitting (slower)"),
+            ];
+            if choice(ui, &p, &mut mode, &items, row.control.width(), "") {
+                self.set_live_mode(mode);
             }
         });
         ui.add_space(size::CONTROL_GAP);

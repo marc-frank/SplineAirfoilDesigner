@@ -2464,7 +2464,7 @@ pub fn settings_open(ctx: &egui::Context, id: &str) -> bool {
     ctx.data(|d| d.get_temp::<bool>(egui::Id::unique(id))).unwrap_or(false)
 }
 
-/// A toggle of the legend strip with a popover of settings beside it;
+/// A toggle of the legend strip with a popover of settings above it;
 /// returns whether it was toggled and whether a setting changed.
 fn split_toggle(
     ui: &mut Ui,
@@ -2497,8 +2497,12 @@ fn split_toggle(
             open = !open;
         }
         let frame = egui::Frame::popup(ui.style()).inner_margin(0);
+        // The strip stands under the profile: the popover opens upward,
+        // over the profile, its left edge on the arrow's (downward only
+        // where the window leaves no room above).
         egui::Popup::from_response(&arrow)
             .id(popup_id)
+            .align(egui::RectAlign::TOP_START)
             .open_bool(&mut open)
             .frame(frame)
             .close_behavior(egui::PopupCloseBehavior::IgnoreClicks)

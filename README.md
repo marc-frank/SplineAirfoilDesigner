@@ -869,7 +869,9 @@ Python results), and differs on purpose where the behaviour was a defect:
   details were. The empty log's hint stands beside the row names when
   pivoted, not over them.
 - Fit spline is the last control of the settings column and stays there,
-  under Live preview and a plan line that says what it will do ("Fit 2 ×
+  under Live preview (a segmented choice, Minimal | Moderate | Detailed,
+  across the control column; Python's was a combo box in the plot's
+  toolbar) and a plan line that says what it will do ("Fit 2 ×
   25 control points, degree 5, G3.", "23 fits: control points 8 to 30,
   degree 5, 2 sections, G3." with every setting the sweep's fits use and
   how many the sweep leaves out, "6 tolerance searches: ..." where each
@@ -1338,7 +1340,9 @@ Python results), and differs on purpose where the behaviour was a defect:
   the trace to the worst point (Z again goes back), and a zoomed profile
   says how far ("Zoomed 20 times"). The
   plot's toggles are disabled while there is no curve to draw on; their
-  arrows still open the settings.
+  arrows still open the settings, which open upward over the profile, as
+  the toggles stand in the legend strip under it (Python's opened down
+  from the plot's toolbar).
 - Under the profile, the trace (Python had none): the outline unrolled
   from the upper trailing edge round the nose to the lower one, spaced as
   the comb's teeth are (half arc length, half turning, so the nose has

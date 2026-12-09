@@ -110,7 +110,7 @@ impl Live {
         self.mode.store(mode as usize, Ordering::Relaxed);
     }
 
-    fn mode(&self) -> LiveMode {
+    pub(crate) fn mode(&self) -> LiveMode {
         LiveMode::ALL[self.mode.load(Ordering::Relaxed)]
     }
 
