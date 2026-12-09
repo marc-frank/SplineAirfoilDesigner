@@ -32,7 +32,7 @@ def test_fit_airfoil_reports_a_tolerance_it_misses_as_the_app_does(naca2412):
     # these points, rounded to six decimals, no count keeps every point
     # within the rounding's tolerance: the search ends on its closest fit
     # and says so, as the application's does.
-    tolerance = bv.default_tolerance(naca2412, 6)
+    tolerance = bv.default_tolerance(naca2412, 6, per_chord=True)
     fit = bv.fit_airfoil(naca2412, tolerance, decimals=6)
     assert not fit.success and fit.message.startswith("Tolerance not reached")
     assert tolerance < fit.max_deviation < 1.1 * tolerance
@@ -168,6 +168,13 @@ def test_fit_airfoil_measures_in_chords_in_any_units(naca2412):
     # The default tolerance too: the points' own, in chords.
     default = bv.fit_airfoil(mm)
     assert default.max_deviation < 1e-4
+    # default_tolerance gives it in the units of the points, as fit and
+    # fit_to_tolerance take it, or per chord, as fit_airfoil takes it.
+    tolerance = bv.default_tolerance(mm, per_chord=True)
+    assert bv.default_tolerance(mm) == pytest.approx(250 * tolerance, rel=1e-9)
+    again = bv.fit_airfoil(mm, tolerance)
+    assert again.num_control_points == default.num_control_points
+    assert again.max_deviation == default.max_deviation
 
 
 def wedge(kink=None, step=0.005):

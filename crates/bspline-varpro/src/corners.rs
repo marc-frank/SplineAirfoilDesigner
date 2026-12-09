@@ -7,7 +7,7 @@
 //! have very few points; [`smoothest_through`] gives the points a fit of it
 //! needs.
 
-use crate::airfoil::{chord_length, precision_floor};
+use crate::airfoil::{outline_size, precision_floor};
 use crate::Vec2;
 
 /// A corner in the data: the points turn at one point far more than at the
@@ -26,10 +26,11 @@ pub struct Corner {
 pub const CORNER_TURN: f64 = 20.0;
 /// ...and this many times as much as at either neighbour.
 pub const CORNER_RATIO: f64 = 6.0;
-/// Neighbours farther from the point than this (as a fraction of the chord
-/// of the points, [`chord_length`], which does not change when they are
-/// turned) are too sparse to tell a corner from a rounded bend, unless the
-/// corner is sharp...
+/// Neighbours farther from the point than this (as a fraction of the size
+/// of the points, [`outline_size`]: their chord, which does not change when
+/// they are turned, or the largest extent of points without one) are too
+/// sparse to tell a corner from a rounded bend, unless the corner is
+/// sharp...
 pub const SPARSE_CORNER_SPACING: f64 = 0.01;
 /// ...its sides, extended, meet within this many point spacings of it.
 /// Round noses sampled sparsely enough to pass the turn test meet 1.3 or
@@ -56,7 +57,7 @@ pub fn corners(points: &[Vec2], decimals: Option<i32>) -> Vec<Corner> {
     if n < 7 {
         return vec![];
     }
-    let chord = chord_length(points);
+    let size = outline_size(points);
     let floor = precision_floor(points, decimals);
     let turn = |i: usize| {
         let (u, v) = (points[i] - points[i - 1], points[i + 1] - points[i]);
@@ -76,7 +77,7 @@ pub fn corners(points: &[Vec2], decimals: Option<i32>) -> Vec<Corner> {
             (at >= CORNER_TURN && at >= CORNER_RATIO * beside).then(|| {
                 let spacing = (points[i] - points[i - 1]).norm().max((points[i + 1] - points[i]).norm());
                 let sharp = sides_meet(points, i) <= SHARP_CORNER_MEET * spacing;
-                Corner { index: i, turn: turn(i), sparse: spacing > SPARSE_CORNER_SPACING * chord && !sharp }
+                Corner { index: i, turn: turn(i), sparse: spacing > SPARSE_CORNER_SPACING * size && !sharp }
             })
         })
         .collect()
@@ -579,6 +580,16 @@ mod tests {
         let upper = stations.iter().rev().map(|x: &f64| naca.surface(x.sqrt(), true));
         let sparse_round: Vec<Vec2> = upper.chain(stations[1..].iter().map(|x| naca.surface(x.sqrt(), false))).collect();
         assert_eq!(at(&sparse_round), [(0.0, true)]);
+        // The same nose with two straight tails of 5, whose ends are the
+        // points farthest from their midpoint: no chord, so its spacing is
+        // measured against the largest extent, 10, and the nose is clear.
+        let (first, last) = (sparse_round[0], *sparse_round.last().unwrap());
+        let mut tailed: Vec<Vec2> = (1..=100).rev().map(|k| first + Vec2::new(0.0, 0.05 * k as f64)).collect();
+        tailed.extend(&sparse_round);
+        tailed.extend((1..=100).map(|k| last - Vec2::new(0.0, 0.05 * k as f64)));
+        assert_eq!(crate::airfoil::Chord::of(&tailed), None);
+        let nose = corners(&tailed, None).into_iter().find(|c| tailed[c.index] == Vec2::zeros()).unwrap();
+        assert!(!nose.sparse);
         // A nose cut off straight (rc0864c): a corner at each end of the cut.
         let cut = points(&[
             [0.09887, 0.03383],

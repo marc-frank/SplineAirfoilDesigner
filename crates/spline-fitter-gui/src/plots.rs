@@ -2039,9 +2039,10 @@ impl MainPlot {
                 let mut text = format!("Point {}: x {}, y {}", i + 1, fixed(q.x), fixed(q.y));
                 let out_sign = orientation(&self.data);
                 if let Some(feet) = self.ensure_feet() {
+                    // Measured in the units of the points, named in chords.
                     let d = feet.distance[i] * out_sign;
                     let side = if d > 0.0 { "outside" } else if d < 0.0 { "inside" } else { "on" };
-                    text += &format!(". Deviation {}, {side} the curve", number(d.abs(), ".2e"));
+                    text += &format!(". Deviation {}, {side} the curve", number(self.frame.per_chord(d.abs()), ".2e"));
                 }
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                 let clicked = response.clicked();

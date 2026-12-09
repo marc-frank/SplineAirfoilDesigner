@@ -6925,6 +6925,44 @@ fn a_point_is_read_and_picked_on_the_profile() {
     assert!(h.state().main_plot.drawn.hover.is_none());
 }
 
+/// The readout of a point of an airfoil in millimetres (a chord of 250,
+/// turned and moved) names its deviation in chords, as the report, the
+/// worst point's callout and the trace do: its distance from the curve over
+/// 250, never more than the fit's largest.
+#[test]
+fn a_point_of_a_millimetre_airfoil_reads_its_deviation_in_chords() {
+    let mut h = harness_of(1500.0, 950.0);
+    h.run_steps(2);
+    h.state_mut().paste_text(&drawn_naca(250.0, 12.0, (40.0, -15.0), 3));
+    load_offered(&mut h);
+    {
+        let app = h.state_mut();
+        (app.settings.tolerance_goal, app.settings.auto_tolerance, app.settings.tolerance) = (true, false, 1e-5);
+    }
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    {
+        let plot = &mut h.state_mut().main_plot;
+        (plot.comb_on, plot.deviation_on) = (false, false);
+    }
+    h.run_steps(2);
+    let points = h.state().airfoil.as_ref().unwrap().coordinates.clone();
+    let chord = spline_fitter::geometry::Chord::of(&points).unwrap().length();
+    assert!((chord - 250.0).abs() < 0.5, "{chord}");
+    let fit = h.state().fit.clone().unwrap();
+    let largest = fit.report.as_ref().unwrap().max_deviation;
+    let i = 30;
+    let expected = spline_fitter::analysis::foot_points(&points, &fit.curves()).distance[i].abs() / chord;
+    let at = h.state().main_plot.data_on_screen()[i];
+    h.input_mut().events.push(egui::Event::PointerMoved(at + egui::vec2(2.0, 1.0)));
+    h.run_steps(40);
+    let hover = h.state().main_plot.drawn.hover.clone().expect("the readout");
+    assert!(hover.starts_with("Point 31: x "), "{hover}");
+    let said: f64 = hover.split(". Deviation ").nth(1).and_then(|s| s.split(',').next()).and_then(|s| s.parse().ok()).expect(&hover);
+    assert!((said - expected).abs() <= 5e-3 * expected && said <= 1.01 * largest, "{hover}: {expected:e} per chord, largest {largest:e}");
+}
+
 /// A cancelled run's curve is drawn long-dashed, as a running fit's step
 /// is: not a finished result.
 #[test]

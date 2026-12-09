@@ -9,6 +9,7 @@ use std::f64::consts::PI;
 use nalgebra::DMatrix;
 
 use crate::basis::linspace;
+use crate::chain::largest_extent;
 use crate::corners::farthest_place;
 use crate::curve::{cross, BSpline};
 use crate::diagnostics::{tangent_angle, TANGENT_CONTINUOUS};
@@ -199,10 +200,20 @@ pub fn chord_length(points: &[Vec2]) -> f64 {
     Chord::of(points).map_or(0.0, |c| c.length())
 }
 
+/// The size of ordered points that the default tolerance's Size rule and
+/// the corner test's sparse spacing scale with: the length of their chord
+/// ([`Chord`]), which does not change when they are turned, or, for points
+/// without one (an arc, an S: open curves whose ends are their farthest
+/// points from their midpoint), their largest extent along x or y.
+pub fn outline_size(points: &[Vec2]) -> f64 {
+    Chord::of(points).map_or_else(|| largest_extent(points), |c| c.length())
+}
+
 /// A tolerance a fit can meet without chasing rounding or noise: the
 /// largest of one unit in the last decimal of rounded data, the expected
 /// maximum of the estimated noise (unless rounding explains it) and 1e-6
-/// times the chord ([`chord_length`]). `decimals` overrides the detected
+/// times the size of the points ([`outline_size`]: the chord, or the
+/// largest extent of points without one). `decimals` overrides the detected
 /// decimal places, which points turned or scaled after they were rounded
 /// no longer show.
 pub fn default_tolerance(points: &[Vec2], decimals: Option<i32>) -> f64 {
@@ -212,7 +223,7 @@ pub fn default_tolerance(points: &[Vec2], decimals: Option<i32>) -> f64 {
 /// Which of [`default_tolerance`]'s three rules set its value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ToleranceSource {
-    /// 1e-6 times the airfoil's chord.
+    /// 1e-6 times the airfoil's chord ([`outline_size`]).
     Size,
     /// One unit in the last decimal of the rounded data.
     Decimals,
@@ -224,7 +235,7 @@ pub enum ToleranceSource {
 /// three. Where the last decimal and the size give the same value, it is
 /// the decimal's, the reason a reader of the file can see.
 pub fn default_tolerance_and_source(points: &[Vec2], decimals: Option<i32>) -> (f64, ToleranceSource) {
-    let mut tol = (1e-6 * chord_length(points), ToleranceSource::Size);
+    let mut tol = (1e-6 * outline_size(points), ToleranceSource::Size);
     let sigma = noise_level(points);
     if let Some(d) = decimals.or_else(|| decimal_places(points)) {
         let unit = 10f64.powi(-d);
@@ -851,6 +862,15 @@ mod tests {
             assert_eq!(source, ToleranceSource::Size);
             assert!((tolerance - 5e-5).abs() < 1e-18, "{tolerance}");
         }
+        // Points without a chord (an arc of radius 250 over 120 degrees,
+        // whose ends are its farthest points from their midpoint) have the
+        // size of their largest extent, 250·√3.
+        let arc: Vec<Vec2> = linspace(-PI / 3.0, PI / 3.0, 121).iter().map(|t| Vec2::new(250.0 * t.sin(), 250.0 * t.cos())).collect();
+        assert_eq!(Chord::of(&arc), None);
+        assert_eq!(outline_size(&arc), largest_extent(&arc));
+        assert!((outline_size(&arc) - 250.0 * 3f64.sqrt()).abs() < 1e-12);
+        assert_eq!(default_tolerance_and_source(&arc, Some(12)), (1e-6 * largest_extent(&arc), ToleranceSource::Size));
+        assert_eq!(outline_size(&scaled), chord_length(&scaled));
     }
 
     /// The chord runs from the point farthest from the trailing-edge

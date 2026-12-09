@@ -331,8 +331,9 @@ fn split_sections<'py>(py: Python<'py>, points: Vec<[f64; 2]>, count: usize) -> 
 /// places, or as read from the values: give them for points turned or
 /// scaled after they were rounded); `clear` is false where the points are
 /// too far apart to tell it from a tight bend (more than 1 % of the chord,
-/// from the midpoint of the ends to the point farthest from it). Any
-/// ordered points: no chord line is assumed.
+/// from the midpoint of the ends to the point farthest from it, or of the
+/// largest extent of points whose ends are their farthest points, as an
+/// arc's are). Any ordered points: no chord line is assumed.
 #[pyfunction]
 #[pyo3(signature = (points, decimals = None))]
 fn corners(points: Vec<[f64; 2]>, decimals: Option<i32>) -> Vec<(usize, f64, bool)> {
@@ -362,11 +363,21 @@ fn smoothest_through<'py>(py: Python<'py>, points: Vec<[f64; 2]>, count: usize) 
 }
 
 /// The tolerance the data support: their rounding error (from `decimals`,
-/// or as read from the values), or their noise level for scanned data.
+/// or as read from the values), or their noise level for scanned data, and
+/// at least 1e-6 of their size (the chord, or the largest extent of points
+/// without one). In the units of the points, as `fit` and
+/// `fit_to_tolerance` take it; with `per_chord`, in chords of the airfoil,
+/// as `fit_airfoil` takes it and uses it by default.
 #[pyfunction]
-#[pyo3(signature = (points, decimals = None))]
-fn default_tolerance(points: Vec<[f64; 2]>, decimals: Option<i32>) -> f64 {
-    airfoil::default_tolerance(&to_points(points), decimals)
+#[pyo3(signature = (points, decimals = None, per_chord = false))]
+fn default_tolerance(points: Vec<[f64; 2]>, decimals: Option<i32>, per_chord: bool) -> f64 {
+    let points = to_points(points);
+    let tolerance = airfoil::default_tolerance(&points, decimals);
+    if per_chord {
+        app::geometry::ChordFrame::of(&points).per_chord(tolerance)
+    } else {
+        tolerance
+    }
 }
 
 fn chain_options(
@@ -484,7 +495,8 @@ impl ContinuityArg {
 /// edge), then fixed-count fits with the same count in every section, from
 /// `start_control_points` one fewer while the tolerance holds (or one more
 /// until it does). Without a `tolerance`, the one the data support
-/// (`default_tolerance`, with the data's `decimals` when given). A search
+/// (`default_tolerance` with `per_chord=True`, with the data's `decimals`
+/// when given). A search
 /// that misses the tolerance returns its closest fit with `success` false,
 /// and `message` says how the search ended, as `fit_to_tolerance` does.
 ///
@@ -536,6 +548,7 @@ fn fit_airfoil(
     let points = to_points(points);
     // Lengths in chords of the airfoil.
     let frame = app::geometry::ChordFrame::of(&points);
+    // As `default_tolerance(points, decimals, per_chord=True)`.
     let tolerance = tolerance.unwrap_or_else(|| frame.per_chord(airfoil::default_tolerance(&points, decimals)));
     let config = app::models::SplineConfig {
         degree,
