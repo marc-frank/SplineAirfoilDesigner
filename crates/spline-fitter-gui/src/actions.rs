@@ -12,7 +12,7 @@ use spline_fitter::bspline_varpro::airfoil::{resample, trailing_edge_segment, Na
 use spline_fitter::bspline_varpro::export::{self, merge_curves, Units};
 use spline_fitter::formatting::{file_stem, format_count, format_count_with};
 use spline_fitter::geometry::{AirfoilData, Outline, Split};
-use spline_fitter::io::{airfoil_data_text, decode, parse_airfoil_text, spline_data_text, ParsedAirfoil, SplineFile};
+use spline_fitter::io::{airfoil_data_text, decode, parse_airfoil_text, spline_data_text, LoadFrame, ParsedAirfoil, SplineFile};
 use spline_fitter::project::v3::{self, Opened, ProjectWriter};
 use spline_fitter::project::{AirfoilKey, LoadedProject, ProjectFile};
 use spline_fitter::{Result, Vec2};
@@ -351,16 +351,14 @@ impl App {
         self.offer_corrections(parsed, &source, filename, &name, path, "Loaded");
     }
 
-    /// Loads a read airfoil; when the reader found mistakes, first shows
-    /// them and lets the user choose which corrections to make (all by
-    /// default). The decimals are those the values use: a text without
-    /// decimals (pasted, or a file) is of whole numbers, as in millimetres.
+    /// Offers a read airfoil in the load window before it loads: where it
+    /// is placed (Normalize and Align, as last chosen) and, where the reader
+    /// found mistakes, which corrections to make (all by default). The
+    /// decimals are those the values use: a text without decimals (pasted,
+    /// or a file) is of whole numbers, as in millimetres.
     fn offer_corrections(&mut self, parsed: ParsedAirfoil, source: &str, filename: &str, name: &str, path: &str, verb: &str) {
-        if parsed.cleanup.any() {
-            self.dialog = Some(Dialog::ReadReport(ReadReport::new(parsed, source, filename, name, path, verb)));
-        } else {
-            self.set_airfoil(parsed.coords, filename, name, parsed.precision, path, verb);
-        }
+        let frame = LoadFrame { normalize: self.store.bool("load/normalize", false), align: self.store.bool("load/align", false) };
+        self.dialog = Some(Dialog::ReadReport(ReadReport::new(parsed, source, filename, name, path, verb).in_frame(frame)));
     }
 
     /// Puts `coords` on screen as an airfoil of the project: added to it,

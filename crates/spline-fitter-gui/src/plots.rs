@@ -52,6 +52,9 @@ pub struct View {
     /// Width of the left axis's labels and height of the bottom axis's.
     left_text: f32,
     bottom_text: f32,
+    /// The profile's left gutter: as wide as its y labels need, the
+    /// theme's at the least.
+    gutter_left: f32,
     /// The plot sits in a page that scrolls (the report's charts): the
     /// wheel scrolls the page, and zooms the plot only with Ctrl (Cmd).
     pub in_page: bool,
@@ -91,6 +94,7 @@ impl Default for View {
             shown: None,
             left_text: 30.0,
             bottom_text: 18.0,
+            gutter_left: size::PROFILE_GUTTER[0],
             in_page: false,
             clear_below: None,
             clear_top: 0.0,
@@ -112,6 +116,7 @@ impl View {
         *self = View {
             left_text: self.left_text,
             bottom_text: self.bottom_text,
+            gutter_left: self.gutter_left,
             in_page: self.in_page,
             clear_below: self.clear_below,
             box_select: self.box_select,
@@ -349,9 +354,10 @@ pub fn zoom_words(factor: f64) -> Option<String> {
     (times != "1").then(|| format!("Zoomed{out} {times} times"))
 }
 
-/// The profile's frame in `outer`: its fixed gutters off (section 7.2).
-pub fn profile_frame(outer: Rect) -> Rect {
-    let [left, right, bottom, top] = size::PROFILE_GUTTER;
+/// The profile's frame in `outer`: its gutters off (section 7.2), the
+/// left one `left` wide (as its y labels need, [`MainPlot::left_gutter`]).
+pub fn profile_frame(outer: Rect, left: f32) -> Rect {
+    let [_, right, bottom, top] = size::PROFILE_GUTTER;
     Rect::from_min_max(outer.min + EVec2::new(left, top), outer.max - EVec2::new(right, bottom))
 }
 
@@ -370,7 +376,7 @@ pub fn show_plot(
     ui.painter().rect_filled(outer, radius, p.sheet);
     let item = outer.shrink(FRAME_INSET);
     let frame = if axes.profile {
-        profile_frame(outer)
+        profile_frame(outer, view.gutter_left)
     } else {
         ui.painter().rect_stroke(outer, radius, Stroke::new(1.0, p.rule), egui::StrokeKind::Inside);
         let left = item.left() + AXIS_MARGIN + view.left_text + TICK_OFFSET[0] + LABEL_EXTENT;
@@ -657,6 +663,15 @@ pub fn show_plot(
     painter.hline(frame.left() - 1.0..=frame.right() + 1.0, frame.bottom() + 0.5, line);
     if profile {
         paint_profile_axes(&painter, p, frame, &x_ticks, &y_ticks, axes, &tick_font, &measure);
+        // The left gutter widens to the widest y label in view (3000.05 in
+        // millimetres), and narrows again with them.
+        let widest = y_ticks.levels.iter().flatten().filter(|(y, _)| *y >= frame.top() - 0.5 && *y <= frame.bottom() + 0.5).filter_map(|(_, t)| t.as_ref()).map(|t| measure(t).x).fold(0.0, f32::max);
+        let needed = (widest + PROFILE_LABEL_ROOM).ceil().max(size::PROFILE_GUTTER[0]);
+        let gutter = axes::text_space(view.gutter_left, needed);
+        if gutter != view.gutter_left {
+            view.gutter_left = gutter;
+            ui.ctx().request_repaint();
+        }
         return response.response;
     }
     let mut widest: f32 = 0.0;
@@ -736,6 +751,10 @@ fn profile_ticks(range: (f64, f64), length: f32, to_screen: impl Fn(f64) -> f32,
     }
     AxisTicks { levels: vec![vec![]] }
 }
+
+/// What the profile's left gutter holds besides its widest y label: the
+/// tick, the gap to the label and the inset from the window's edge.
+const PROFILE_LABEL_ROOM: f32 = size::AXIS_TICK + 2.0 + size::CONTROL_GAP;
 
 /// The profile's axes: ticks pointing out from the axis lines, a label at
 /// each, and the axis titles written level in the left gutter, "y/c" at
@@ -1133,6 +1152,8 @@ pub struct MainPlot {
     /// The chord lengths are given in: the tolerance (in chords) is drawn
     /// in the units of the data, a deviation said in chords.
     frame: ChordFrame,
+    /// The data lie at unit chord and level: the axes say x/c and y/c.
+    unit_chord: bool,
     /// The median distance between neighbouring data points.
     data_spacing: f64,
     curves: Vec<BSpline>,
@@ -1193,6 +1214,7 @@ impl Default for MainPlot {
             data: vec![],
             chord: None,
             frame: ChordFrame::UNIT,
+            unit_chord: true,
             data_spacing: 0.0,
             curves: vec![],
             sampled: vec![],
@@ -1226,6 +1248,20 @@ fn chord_of(coords: &[Vec2]) -> Option<(Vec2, Vec2)> {
     ((leading - trailing).norm() > 0.0).then_some((leading, trailing))
 }
 
+/// Whether two airfoils' bounds are of about one size: neither is more
+/// than twice the other across.
+fn alike(a: &PlotBounds, b: &PlotBounds) -> bool {
+    const AT_MOST: f64 = 2.0;
+    let across = |b: &PlotBounds| b.width().max(b.height());
+    let (a, b) = (across(a), across(b));
+    a > 0.0 && b > 0.0 && a <= AT_MOST * b && b <= AT_MOST * a
+}
+
+/// Whether two bounds share some of the plane.
+fn overlap(a: &PlotBounds, b: &PlotBounds) -> bool {
+    a.min()[0] <= b.max()[0] && b.min()[0] <= a.max()[0] && a.min()[1] <= b.max()[1] && b.min()[1] <= a.max()[1]
+}
+
 /// The median distance between neighbouring points.
 fn median_spacing(coords: &[Vec2]) -> f64 {
     let mut gaps: Vec<f64> = coords.windows(2).map(|w| (w[1] - w[0]).norm()).collect();
@@ -1236,9 +1272,11 @@ fn median_spacing(coords: &[Vec2]) -> f64 {
 impl MainPlot {
     /// New data points: clears every fit item. An empty plot fits its
     /// range to them. A plot that shows an airfoil keeps its view when
-    /// another takes its place, so that one airfoil after the other shows
-    /// in the same frame, zoomed in or not; autoscale (a double-click, the
-    /// button) fits the range to the new one.
+    /// another of about its size takes its place where the view shows it,
+    /// so that one airfoil after the other shows in the same frame, zoomed
+    /// in or not; autoscale (a double-click, the button) fits the range to
+    /// the new one. One the view would not show (elsewhere, or in other
+    /// units: millimetres after a unit chord) is fitted.
     pub fn set_data(&mut self, coords: &[Vec2]) {
         let shown = !self.data.is_empty();
         self.clear_items();
@@ -1246,14 +1284,29 @@ impl MainPlot {
         self.data = coords.to_vec();
         self.chord = chord_of(coords);
         self.frame = ChordFrame::of(coords);
+        self.unit_chord = coords.is_empty() || ChordFrame::at_unit_chord(coords);
         self.data_spacing = median_spacing(coords);
         let bounds = bounds_of(coords.iter().map(xy));
-        if shown && bounds.is_some() {
+        let view = self.drawn.transform.map(|t| *t.bounds());
+        if shown && bounds.is_some_and(|b| self.view.home.is_none_or(|home| alike(&home, &b)) && view.is_none_or(|v| overlap(&v, &b))) {
             self.view.hold(bounds);
         } else {
             self.view.fit(bounds);
             self.view.follow = true;
         }
+    }
+
+    /// The profile's left gutter, which the trace under it shares: as
+    /// wide as the y labels in view need.
+    pub fn left_gutter(&self) -> f32 {
+        self.view.gutter_left
+    }
+
+    /// Whether the axes say x/c and y/c: the data lie at unit chord and
+    /// level.
+    #[cfg(test)]
+    pub fn axes_in_chords(&self) -> bool {
+        self.unit_chord
     }
 
     /// Whether a curve is shown (a fit's, or a running fit's step).
@@ -1521,10 +1574,10 @@ impl MainPlot {
     /// Draws the profile; the data point clicked, to select in the Points
     /// tab.
     pub fn show(&mut self, ui: &mut Ui, p: &Palette, motion_ms: u64, facts: &ProfileFacts) -> Option<usize> {
-        // x is x/c where the data are at unit chord, as the reader keeps
-        // them: the leading edge and the trailing-edge midpoint within
-        // 5e-3 of (0, 0) and (1, 0).
-        let unit = self.frame == ChordFrame::UNIT;
+        // x is x/c where the data are at unit chord and level, as the
+        // reader keeps them: the leading edge and the trailing-edge
+        // midpoint within 5e-3 of (0, 0) and (1, 0).
+        let unit = self.unit_chord;
         let axes = Axes {
             x_label: if unit { "x/c" } else { "x" },
             y_label: if unit { "y/c" } else { "y" },
@@ -2797,6 +2850,25 @@ mod tests {
         view.reset();
         assert!(view.follow);
         assert_eq!((view.left_text, view.bottom_text), (20.0, 18.0));
+    }
+
+    /// One airfoil after another of about its size keeps the view; one of
+    /// another size (millimetres after a unit chord) is fitted, and its
+    /// axes say x/c only at unit chord.
+    #[test]
+    fn another_airfoil_keeps_the_view_unless_it_is_of_another_size() {
+        let unit = spline_fitter::bspline_varpro::airfoil::Naca4::new("2412", true).unwrap().points(41);
+        let mut plot = MainPlot::default();
+        plot.set_data(&unit);
+        assert!(plot.view.follow && plot.unit_chord);
+        plot.view.pending = None;
+        let thicker = spline_fitter::bspline_varpro::airfoil::Naca4::new("0018", true).unwrap().points(41);
+        plot.set_data(&thicker);
+        assert!(!plot.view.follow && !plot.view.fits_next(), "held");
+        let millimetres: Vec<Vec2> = unit.iter().map(|p| p * 250.0).collect();
+        plot.set_data(&millimetres);
+        assert!(plot.view.follow && plot.view.fits_next(), "fitted");
+        assert!(!plot.unit_chord);
     }
 
     /// Autoscale shows the data last fitted again and follows it.

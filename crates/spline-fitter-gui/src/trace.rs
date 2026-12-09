@@ -833,7 +833,8 @@ impl Trace {
     ) -> bool {
         // The plot areas share the profile's gutters; a trace narrower
         // than them (a narrow page in the browser) is not drawn.
-        let [left, right, _, _] = size::PROFILE_GUTTER;
+        let [_, right, _, _] = size::PROFILE_GUTTER;
+        let left = plot.left_gutter();
         let (x0, x1) = (rect.left() + left, rect.right() - right);
         if !plot.has_data() || channels.is_empty() || x1 - x0 < 1.0 {
             ui.painter_at(rect).rect_filled(rect, 0.0, p.sheet);

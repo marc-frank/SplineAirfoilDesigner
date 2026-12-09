@@ -407,7 +407,7 @@ impl App {
         // come off the text's width.
         let pad = 2.0 * size::CONTROL_GAP;
         // Inside the plot's axes, at its top left: the axes stay readable.
-        let area = crate::plots::profile_frame(profile).intersect(profile);
+        let area = crate::plots::profile_frame(profile, self.main_plot.left_gutter()).intersect(profile);
         let width = (area.width() - 2.0 * margin).min(size::NOTICE_MAX_WIDTH) - 2.0 * (pad + 1.0);
         if width < size::NOTICE_MIN_WIDTH {
             return None;

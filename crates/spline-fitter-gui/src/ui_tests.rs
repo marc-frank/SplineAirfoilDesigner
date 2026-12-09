@@ -921,7 +921,7 @@ fn nothing_happens_behind_a_dialog() {
     h.run_steps(2);
     assert!(h.state().dialog.is_none());
     h.input_mut().dropped_files.push(std::sync::Arc::new(Dropped(dropped)));
-    h.run_steps(3);
+    load_offered(&mut h);
     assert_eq!(h.state().projects.airfoils().len(), 2);
     key(&mut h, egui::Key::B, egui::Modifiers::COMMAND);
     assert!(!h.state().sidebar_visible);
@@ -1152,20 +1152,22 @@ fn a_save_finished_later_is_of_the_project_as_it_was() {
     assert_ne!(h.state().status, "Went on");
 }
 
-/// What the mistakes window's preview shows for `parsed`: of the whole
-/// file first, then zoomed to each mistake in turn. Checks, for every
-/// mistake, that the points it removes are in view with other points of the
-/// outline around them, zoomed in where the mistake is small; and gives the
-/// range shown of the whole file.
+/// What the mistakes window's preview shows for `parsed` placed in
+/// `frame`: of the whole file first, then zoomed to each mistake in turn.
+/// Checks, for every mistake, that the points it removes are in view with
+/// other points of the outline around them, zoomed in where the mistake is
+/// small; and gives the range shown of the whole file. The points are
+/// where they load, with every correction.
 #[cfg(test)]
-fn zoom_to_every_mistake(h: &mut Harness<'static, App>, parsed: spline_fitter::io::ParsedAirfoil, name: &str) -> egui_plot::PlotBounds {
+fn zoom_to_every_mistake(h: &mut Harness<'static, App>, parsed: spline_fitter::io::ParsedAirfoil, frame: spline_fitter::io::LoadFrame, name: &str) -> egui_plot::PlotBounds {
     use crate::dialogs::{Dialog, ReadReport};
-    let points = parsed.read_points.clone();
+    let placement = parsed.placement(&vec![true; parsed.cleanup.findings.len()], frame);
+    let points: Vec<spline_fitter::Vec2> = parsed.read_points.iter().map(|&q| placement.apply(q)).collect();
     let all = crate::plots::bounds_of(points.iter().map(|q| [q.x, q.y])).unwrap();
     let span = all.width().max(all.height());
     let list = parsed.cleanup.findings.clone();
     assert!(!list.is_empty(), "{name}: a file with mistakes");
-    h.state_mut().dialog = Some(Dialog::ReadReport(ReadReport::new(parsed, name, name, name, "", "Opened")));
+    h.state_mut().dialog = Some(Dialog::ReadReport(ReadReport::new(parsed, name, name, name, "", "Opened").in_frame(frame)));
     h.run_steps(2);
     let shown = |h: &Harness<'static, App>| match &h.state().dialog {
         Some(Dialog::ReadReport(r)) => r.view.shown.expect("a frame was drawn"),
@@ -1212,14 +1214,14 @@ fn zoom_to_every_mistake(h: &mut Harness<'static, App>, parsed: spline_fitter::i
     whole
 }
 
-/// The preview of the mistakes window draws the points as the file has
-/// them (not scaled to a unit chord, moved or turned, as the loaded airfoil
-/// is), and a click on a mistake zooms to it: the mistake is in view with
-/// the outline around it, whatever the mistake and wherever the file's
-/// airfoil lies.
+/// The preview of the mistakes window draws the points where they load:
+/// as the file has them by default (not scaled to a unit chord, moved or
+/// turned), at unit chord and level with Normalize and Align; and a click
+/// on a mistake zooms to it: the mistake is in view with the outline
+/// around it, whatever the mistake and wherever the file's airfoil lies.
 #[test]
-fn the_mistakes_preview_is_of_the_file_and_zooms_to_each_mistake() {
-    use spline_fitter::io::{parse_airfoil_text, Mistake};
+fn the_mistakes_preview_shows_what_loads_and_zooms_to_each_mistake() {
+    use spline_fitter::io::{parse_airfoil_text, LoadFrame, Mistake};
     let naca = spline_fitter::bspline_varpro::airfoil::Naca4::new("2412", true).unwrap().points(41);
     // As files have them: a unit chord; a chord of 250 moved off the origin;
     // that turned by 12 degrees; and a small one far off.
@@ -1273,11 +1275,18 @@ fn the_mistakes_preview_is_of_the_file_and_zooms_to_each_mistake() {
             for f in &parsed.cleanup.findings {
                 assert_eq!((f.point.x, f.point.y), file[f.index], "{name}: the mistake's place as the file has it");
             }
-            let whole = zoom_to_every_mistake(&mut h, parsed, &name);
-            // In the file's coordinates: the range shown is where the file's
-            // airfoil is, not a unit chord at the origin.
-            let (x, y) = to_file(0.5, 0.0);
-            assert!(whole.min()[0] < x && x < whole.max()[0] && whole.min()[1] < y && y < whole.max()[1], "{name}: {whole:?}");
+            let placed = LoadFrame { normalize: true, align: true };
+            for frame in [LoadFrame::default(), placed] {
+                let whole = zoom_to_every_mistake(&mut h, parsed.clone(), frame, &name);
+                // By default in the file's coordinates: the range shown is
+                // where the file's airfoil is, not a unit chord at the
+                // origin; placed, it is the unit chord.
+                let (x, y) = if frame == placed { (0.5, 0.0) } else { to_file(0.5, 0.0) };
+                assert!(whole.min()[0] < x && x < whole.max()[0] && whole.min()[1] < y && y < whole.max()[1], "{name}, {frame:?}: {whole:?}");
+                if frame == placed {
+                    assert!(whole.width().max(whole.height()) < 2.0, "{name}: {whole:?}");
+                }
+            }
         }
     }
     shot(&mut h, "m_mistakes_done");
@@ -1303,7 +1312,7 @@ fn the_zoom_shows_every_mistake_of_a_library() {
         }
         files += 1;
         mistakes += parsed.cleanup.findings.len();
-        zoom_to_every_mistake(&mut h, parsed, &path.file_name().unwrap().to_string_lossy());
+        zoom_to_every_mistake(&mut h, parsed, spline_fitter::io::LoadFrame::default(), &path.file_name().unwrap().to_string_lossy());
     }
     println!("{files} files with mistakes, {mistakes} mistakes: each in view when zoomed to");
     assert!(files > 0);
@@ -1697,7 +1706,7 @@ fn the_side_bars_open_takes_every_file_the_app_opens() {
     let dat = dir.path().join("made_up.dat");
     std::fs::write(&dat, text).unwrap();
     h.state_mut().open_path(&dat);
-    h.run_steps(3);
+    load_offered(&mut h);
     assert_eq!(h.state().airfoil.as_ref().unwrap().display_name(), "made_up");
     h.state_mut().on_fit();
     finish(&mut h);
@@ -1750,6 +1759,16 @@ fn menus_answer_their_access_keys() {
     h.run_steps(4);
     shot(&mut h, "p_recent_by_key");
     assert!(h.query_by_label("1 naca0012.dat").is_some(), "R opens Open recent");
+}
+
+/// Loads the airfoil the load window offers, as Enter does: every airfoil
+/// that is read (opened, dropped or pasted) waits in it.
+fn load_offered(h: &mut Harness<'static, App>) {
+    h.run_steps(2);
+    assert!(matches!(h.state().dialog, Some(crate::dialogs::Dialog::ReadReport(_))), "the load window is open");
+    key(h, egui::Key::Enter, egui::Modifiers::NONE);
+    h.run_steps(3);
+    assert!(h.state().dialog.is_none(), "the load window loaded");
 }
 
 fn key(h: &mut Harness<'static, App>, key: egui::Key, modifiers: egui::Modifiers) {
@@ -2669,8 +2688,9 @@ fn the_tolerance_line_is_drawn_from_the_data() {
 }
 
 /// Mistakes the reader finds in a file are shown before the airfoil loads,
-/// with a check box each (all checked) and a preview: Load (Enter) makes
-/// the checked corrections, Cancel (Escape) loads nothing.
+/// with a check box each (all checked) and a preview: Load corrected
+/// (Enter) makes the checked corrections, Cancel (Escape) loads nothing. A
+/// file without mistakes waits in the same window, with Load.
 #[test]
 fn file_mistakes_are_reported_before_loading() {
     use crate::dialogs::Dialog;
@@ -2734,11 +2754,232 @@ fn file_mistakes_are_reported_before_loading() {
     assert!(h.state().dialog.is_none());
     assert_eq!(loaded(&h), Some(13));
     assert_eq!(h.state().status, "Cancelled: the airfoil was not loaded");
-    // A file without mistakes loads at once.
+    // A file without mistakes waits in the window too, without a table:
+    // Load (Enter) loads it.
     h.state_mut().paste_text("t\n1 0\n0.5 0.05\n0 0\n0.5 -0.05\n1 0\n");
     h.run_steps(3);
-    assert!(h.state().dialog.is_none());
+    assert_eq!(lines(&h), Some(vec![]));
+    assert!(h.query_by_label("Load corrected").is_none() && h.query_by_label("Load").is_some());
+    load_offered(&mut h);
     assert_eq!(loaded(&h), Some(5));
+    assert!(h.state().status.starts_with("Pasted t: 5 points"), "{}", h.state().status);
+}
+
+/// An airfoil file of NACA 2412 as a drawing has it: `chord` long, turned
+/// `degrees` about its leading edge and moved to `at`, with `decimals`.
+#[cfg(test)]
+fn drawn_naca(chord: f64, degrees: f64, at: (f64, f64), decimals: usize) -> String {
+    let (sin, cos) = degrees.to_radians().sin_cos();
+    let naca = spline_fitter::bspline_varpro::airfoil::Naca4::new("2412", true).unwrap().points(41);
+    let line = |x: f64, y: f64| format!("{:.decimals$} {:.decimals$}\n", chord * (x * cos - y * sin) + at.0, chord * (x * sin + y * cos) + at.1);
+    std::iter::once("drawn\n".to_string()).chain(naca.iter().map(|q| line(q.x, q.y))).collect()
+}
+
+/// The load window's state, open.
+#[cfg(test)]
+fn load_window<'a>(h: &'a Harness<'static, App>) -> &'a crate::dialogs::ReadReport {
+    match &h.state().dialog {
+        Some(crate::dialogs::Dialog::ReadReport(r)) => r,
+        _ => panic!("the load window is not open"),
+    }
+}
+
+/// A file without mistakes waits in the load window too, with no table:
+/// what was read, the preview, the two boxes (off), Load and Cancel. Cancel
+/// (Escape) loads nothing; Load loads the airfoil where the file has it, in
+/// its units (millimetres here), with its decimals, and the profile says
+/// x and y, not x/c.
+#[test]
+fn a_clean_file_waits_in_the_load_window_and_loads_where_the_file_has_it() {
+    use egui_kittest::kittest::Queryable;
+    let dir = tempfile::tempdir().unwrap();
+    let text = drawn_naca(250.0, 0.0, (40.0, -15.0), 3);
+    let path = dir.path().join("mm.dat");
+    std::fs::write(&path, &text).unwrap();
+    let file = spline_fitter::io::parse_airfoil_text(&text, None).unwrap().read_points;
+    let mut h = harness();
+    h.run_steps(2);
+    h.state_mut().open_path(&path);
+    h.run_steps(3);
+    let r = load_window(&h);
+    assert_eq!((r.title(), r.has_mistakes(), r.frame), ("Open airfoil", false, spline_fitter::io::LoadFrame::default()));
+    assert_eq!(r.loads(), &file[..], "the preview's points are the file's");
+    assert!(h.state().airfoil.is_none(), "nothing is loaded before the answer");
+    assert!(h.query_by_label_contains(&format!("mm.dat holds {} points, written with 3 decimals.", file.len())).is_some());
+    assert!(h.query_by_label_contains("The chord is 250 long and level.").is_some());
+    assert!(h.query_by_label("Load corrected").is_none() && h.query_by_label("Load as read").is_none() && h.query_by_label("Load").is_some());
+    assert!(h.query_by_label("Normalize to unit chord").is_some() && h.query_by_label("Align the chord with the x axis").is_some());
+    shot(&mut h, "r_load_window");
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    h.run_steps(3);
+    assert!(h.state().dialog.is_none() && h.state().airfoil.is_none());
+    assert_eq!(h.state().status, "Cancelled: the airfoil was not loaded");
+    h.state_mut().open_path(&path);
+    load_offered(&mut h);
+    let a = h.state().airfoil.as_ref().unwrap();
+    assert_eq!(a.coordinates, file, "loaded where the file has it");
+    assert_eq!(a.precision, 3);
+    assert!(h.state().status.starts_with("Loaded mm: "), "{}", h.state().status);
+    assert!(!h.state().main_plot.axes_in_chords(), "the axes say x and y");
+    // The profile shows the millimetre airfoil, after none.
+    let shown = h.state().main_plot.view.shown.unwrap();
+    assert!(shown.min()[0] < 40.0 && shown.max()[0] > 290.0, "{shown:?}");
+    h.run_steps(3);
+    shot(&mut h, "r_loaded_millimetres");
+    // The profile's left gutter, which the trace shares, widens to labels
+    // such as 3000.05 (a small airfoil far from the origin), so they are
+    // not cut.
+    let least = crate::theme::size::PROFILE_GUTTER[0];
+    assert_eq!(h.state().main_plot.left_gutter(), least, "-40 fits the least gutter");
+    h.state_mut().paste_text(&drawn_naca(0.2, 0.0, (3000.0, 3000.0), 5));
+    load_offered(&mut h);
+    h.run_steps(3);
+    let shown = h.state().main_plot.view.shown.unwrap();
+    assert!(shown.min()[1] < 3000.0 && shown.max()[1] > 3000.0, "refitted to the airfoil far off: {shown:?}");
+    assert!(!h.state().store.bool("load/normalize", false), "Enter loads, the boxes as they were");
+    assert!(h.state().main_plot.left_gutter() > least, "{}", h.state().main_plot.left_gutter());
+    shot(&mut h, "r_loaded_far_off");
+}
+
+/// Normalize and Align place the airfoil in the preview as it loads: the
+/// preview follows each box, Normalize gives a unit chord (still turned
+/// here), Align with it a chord from (0, 0) to (1, 0); what loads is what
+/// the preview showed, with the decimals scaled, and the axes say x/c.
+#[test]
+fn normalize_and_align_place_the_airfoil_as_the_preview_shows() {
+    use egui_kittest::kittest::Queryable;
+    use spline_fitter::geometry::{Chord, ChordFrame};
+    let mut h = harness();
+    h.run_steps(2);
+    h.state_mut().paste_text(&drawn_naca(250.0, 12.0, (40.0, -15.0), 3));
+    h.run_steps(3);
+    let shown = |h: &Harness<'static, App>| load_window(h).view.shown.unwrap();
+    let chord = |h: &Harness<'static, App>| Chord::of(load_window(h).loads()).unwrap();
+    let c = chord(&h);
+    assert!((c.length() - 250.0).abs() < 0.5 && (c.direction().y - 12f64.to_radians().sin()).abs() < 1e-3, "{c:?}");
+    assert!(shown(&h).width() > 250.0, "{:?}", shown(&h));
+    assert_eq!(load_window(&h).title(), "Paste airfoil");
+    h.get_by_label("Normalize to unit chord").click();
+    h.run_steps(3);
+    let c = chord(&h);
+    assert!(c.leading.norm() < 1e-12, "{c:?}");
+    assert!((c.length() - 1.0).abs() < 1e-12 && (c.direction().y - 12f64.to_radians().sin()).abs() < 1e-3, "{c:?}");
+    assert!(!ChordFrame::at_unit_chord(load_window(&h).loads()), "turned: not level");
+    let b = shown(&h);
+    assert!(b.width() < 2.0 && b.min()[0] < 0.0 && b.max()[0] > 0.9, "the preview shows the unit chord: {b:?}");
+    assert!(h.query_by_label_contains("The chord is 1 long and turned 12.0 degrees.").is_some());
+    h.get_by_label("Align the chord with the x axis").click();
+    h.run_steps(3);
+    let c = chord(&h);
+    assert!(c.leading.norm() < 1e-12, "{c:?}");
+    assert!((c.trailing - spline_fitter::Vec2::new(1.0, 0.0)).norm() < 1e-12, "{c:?}");
+    assert!(ChordFrame::at_unit_chord(load_window(&h).loads()));
+    let b = shown(&h);
+    assert!(b.min()[0] < 0.0 && b.max()[0] > 1.0 && b.width() < 2.0, "{b:?}");
+    shot(&mut h, "r_load_window_placed");
+    let loads = load_window(&h).loads().to_vec();
+    load_offered(&mut h);
+    let a = h.state().airfoil.as_ref().unwrap();
+    assert_eq!(a.coordinates, loads, "what loads is what the preview showed");
+    // 3 decimals of millimetres, 250 to the chord: 5 of the chord.
+    assert_eq!(a.precision, 5);
+    assert!(h.state().main_plot.axes_in_chords());
+    assert!(h.state().status.starts_with("Pasted drawn normalized and aligned: "), "{}", h.state().status);
+}
+
+/// Align alone turns a tilted outline about its leading edge until the
+/// chord is level, in the file's units and with its decimals.
+#[test]
+fn align_levels_a_tilted_outline_in_its_units() {
+    use egui_kittest::kittest::Queryable;
+    use spline_fitter::geometry::Chord;
+    let text = drawn_naca(250.0, -7.0, (40.0, -15.0), 3);
+    let read = Chord::of(&spline_fitter::io::parse_airfoil_text(&text, None).unwrap().read_points).unwrap();
+    let mut h = harness();
+    h.run_steps(2);
+    h.state_mut().paste_text(&text);
+    h.run_steps(3);
+    h.get_by_label("Align the chord with the x axis").click();
+    h.run_steps(3);
+    assert!(h.query_by_label_contains("The chord is 250 long and level.").is_some());
+    load_offered(&mut h);
+    let a = h.state().airfoil.as_ref().unwrap();
+    let c = Chord::of(&a.coordinates).unwrap();
+    assert!((c.leading - read.leading).norm() < 1e-9, "turned about the leading edge: {c:?} {read:?}");
+    assert!((c.length() - read.length()).abs() < 1e-9 && c.direction().y.abs() < 1e-12, "{c:?}");
+    assert_eq!(a.precision, 3);
+    assert!(!h.state().main_plot.axes_in_chords(), "level, but not at unit chord");
+}
+
+/// The boxes keep the user's last choice, off at first: written when an
+/// airfoil loads (not when the window is cancelled) and read by the next
+/// load window.
+#[test]
+fn the_load_windows_boxes_are_remembered() {
+    use egui_kittest::kittest::Queryable;
+    let text = drawn_naca(1.0, 0.0, (0.0, 0.0), 6);
+    let mut h = harness();
+    h.run_steps(2);
+    let frame = |h: &Harness<'static, App>| load_window(h).frame;
+    let stored = |h: &Harness<'static, App>| (h.state().store.bool("load/normalize", false), h.state().store.bool("load/align", false));
+    h.state_mut().paste_text(&text);
+    h.run_steps(3);
+    assert_eq!(frame(&h), spline_fitter::io::LoadFrame::default(), "off at first");
+    h.get_by_label("Normalize to unit chord").click();
+    h.run_steps(2);
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    h.run_steps(3);
+    assert_eq!(stored(&h), (false, false), "cancelled: not kept");
+    h.state_mut().paste_text(&text);
+    h.run_steps(3);
+    assert!(!frame(&h).normalize);
+    h.get_by_label("Align the chord with the x axis").click();
+    h.run_steps(2);
+    load_offered(&mut h);
+    assert_eq!(stored(&h), (false, true));
+    h.state_mut().paste_text(&text);
+    h.run_steps(3);
+    assert_eq!(frame(&h), spline_fitter::io::LoadFrame { normalize: false, align: true }, "the last choice");
+    let checked = egui_kittest::kittest::NodeT::accesskit_node(&h.get_by_label("Align the chord with the x axis")).toggled();
+    assert_eq!(checked, Some(egui::accesskit::Toggled::True), "drawn checked");
+}
+
+/// A box changed while the preview shows a mistake keeps it on the mistake,
+/// where the mistake now lies; clicked again, the whole airfoil shows.
+#[test]
+fn a_box_changed_keeps_the_preview_on_the_mistake_shown() {
+    use egui_kittest::kittest::Queryable;
+    let mut text = drawn_naca(250.0, 12.0, (40.0, -15.0), 3);
+    // The tenth point twice.
+    let tenth = text.lines().nth(10).unwrap().to_string();
+    text = text.replacen(&format!("{tenth}\n"), &format!("{tenth}\n{tenth}\n"), 1);
+    let mut h = harness();
+    h.run_steps(2);
+    h.state_mut().paste_text(&text);
+    h.run_steps(3);
+    assert_eq!(load_window(&h).findings().len(), 1);
+    let mistake = |h: &Harness<'static, App>| {
+        let r = load_window(h);
+        r.placed_points()[r.findings()[0].removes[0]]
+    };
+    let inside = |b: &egui_plot::PlotBounds, q: spline_fitter::Vec2| q.x >= b.min()[0] && q.x <= b.max()[0] && q.y >= b.min()[1] && q.y <= b.max()[1];
+    if let Some(crate::dialogs::Dialog::ReadReport(r)) = &mut h.state_mut().dialog {
+        r.toggle_selected(0);
+    }
+    h.run_steps(3);
+    let b = load_window(&h).view.shown.unwrap();
+    assert!(inside(&b, mistake(&h)) && b.width() < 0.5 * 250.0, "{b:?}");
+    h.get_by_label("Normalize to unit chord").click();
+    h.run_steps(3);
+    let b = load_window(&h).view.shown.unwrap();
+    assert!(inside(&b, mistake(&h)) && b.width() < 0.5, "zoomed to the mistake where it lies now: {b:?} {:?}", mistake(&h));
+    assert_eq!(load_window(&h).selected, Some(0));
+    if let Some(crate::dialogs::Dialog::ReadReport(r)) = &mut h.state_mut().dialog {
+        r.toggle_selected(0);
+    }
+    h.run_steps(3);
+    let b = load_window(&h).view.shown.unwrap();
+    assert!(b.min()[0] < 0.0 && b.max()[0] > 0.9 && b.width() < 2.0, "the whole airfoil: {b:?}");
 }
 
 /// Corners the points show are joined with G0 by the fit, whatever the
@@ -2774,7 +3015,7 @@ fn a_junction_on_a_corner_is_joined_with_g0() {
         format!("{name}\n{}", upper.chain(under).collect::<String>())
     };
     h.state_mut().paste_text(&outline("wedge", &|x| -half(x)));
-    h.run_steps(3);
+    load_offered(&mut h);
     assert_eq!(h.state().airfoil.as_ref().unwrap().name, "wedge");
     assert!(h.query_by_label(SHARP).is_some());
     shot(&mut h, "n_sharp_nose");
@@ -2825,7 +3066,7 @@ fn a_junction_on_a_corner_is_joined_with_g0() {
     // the library finds, and not one an airfoil is cut at. Only the nose.
     h.state_mut().settings.corners = true;
     h.state_mut().paste_text(&outline("flapped", &|x| -half(x) - 0.5 * (x - 0.75).max(0.0)));
-    h.run_steps(3);
+    load_offered(&mut h);
     // It joins the wedge in the project; nothing is asked.
     assert!(h.state().dialog.is_none());
     let names: Vec<&str> = h.state().projects.airfoils().iter().map(|a| a.outline.name.as_str()).collect();
@@ -2905,7 +3146,7 @@ fn control_points_that_differ_read_per_section() {
     let upper = (0..14).map(|i| 1.0 - i as f64 / 13.0).map(|x| format!("{x} {}\n", half(x)));
     let lower = (1..13).map(|j| j as f64 / 12.0).map(|x| format!("{x} {}\n", -half(x)));
     h.state_mut().paste_text(&format!("diamond\n{}", upper.chain(lower).collect::<String>()));
-    h.run_steps(3);
+    load_offered(&mut h);
     {
         let a = h.state().airfoil.as_ref().unwrap();
         assert_eq!((a.name.as_str(), a.num_sections(), a.seams[0].corner), ("diamond", 2, true));
@@ -3000,7 +3241,7 @@ fn a_sweep_compares_the_continuity_as_fitted() {
     let upper = xs.iter().map(|&x| format!("{x} {}\n", half(x)));
     let lower = xs.iter().rev().skip(1).map(|&x| format!("{x} {}\n", -half(x)));
     h.state_mut().paste_text(&format!("wedge\n{}", upper.chain(lower).collect::<String>()));
-    h.run_steps(3);
+    load_offered(&mut h);
     {
         let s = &mut h.state_mut().settings;
         s.sections.value.set(2);
@@ -3975,7 +4216,7 @@ fn the_log_fills_its_band_and_the_report_has_the_info() {
     h.run_steps(3);
     shot(&mut h, "x_empty_rows");
     h.state_mut().open_path(&path);
-    h.run_steps(3);
+    load_offered(&mut h);
     assert_eq!(h.state().airfoil.as_ref().unwrap().display_name(), "as5045");
     h.state_mut().on_fit();
     finish(&mut h);
@@ -4018,7 +4259,7 @@ fn the_log_fills_its_band_and_the_report_has_the_info() {
     // An airfoil without a file has no description.
     let text: String = points.iter().map(|p| format!("{:.6} {:.6}\n", p.x, p.y)).collect();
     h.state_mut().paste_text(&text);
-    h.run_steps(3);
+    load_offered(&mut h);
     assert_eq!(h.state().airfoil.as_ref().unwrap().display_name(), "Pasted airfoil");
     assert_eq!(h.state().info().airfoil.unwrap().0, "as5045");
     h.state_mut().projects.selected.clear();
@@ -5265,7 +5506,7 @@ fn a_batch_into_an_existing_airfoil_keeps_each_runs_cut() {
     // The airfoil opened and fitted in two sections.
     let mut h = harness();
     h.state_mut().open_path(&file);
-    h.run_steps(2);
+    load_offered(&mut h);
     h.state_mut().settings.control_points.value.set(10);
     h.run_steps(2);
     h.state_mut().on_fit();
@@ -5867,7 +6108,7 @@ fn a_junction_on_a_corner_shows_g0() {
     let upper = xs.iter().map(|&x| format!("{x} {}\n", half(x)));
     let lower = xs.iter().rev().skip(1).map(|&x| format!("{x} {}\n", -half(x)));
     h.state_mut().paste_text(&format!("wedge\n{}", upper.chain(lower).collect::<String>()));
-    h.run_steps(3);
+    load_offered(&mut h);
     assert!(h.state().settings.corners);
     let tip = |h: &Harness<'static, App>| h.get_by_label("Junction at the nose").accesskit_node().description().unwrap_or_default().to_string();
     assert!(tip(&h).starts_with("Junction at the nose: G0, on a corner of the data (Corners)"), "{}", tip(&h));
@@ -8720,6 +8961,15 @@ fn dialog_states(width: f32, height: f32, mode: crate::theme::ThemeMode, prefix:
             }),
         ),
         ("mistakes", Box::new(move |h| h.state_mut().open_bytes("e387_typed.dat", mistakes.as_bytes(), None))),
+        ("load", Box::new(|h| h.state_mut().open_bytes("drawn.dat", drawn_naca(250.0, 3.0, (40.0, -15.0), 3).as_bytes(), None))),
+        (
+            "load_placed",
+            Box::new(|h| {
+                h.state_mut().store.set_bool("load/normalize", true);
+                h.state_mut().store.set_bool("load/align", true);
+                h.state_mut().open_bytes("drawn.dat", drawn_naca(250.0, 3.0, (40.0, -15.0), 3).as_bytes(), None);
+            }),
+        ),
         (
             "opening",
             Box::new(|h| {
@@ -8781,7 +9031,7 @@ fn every_dialog_light_and_small() {
     use crate::theme::ThemeMode;
     dialog_states(1500.0, 950.0, ThemeMode::Light, "1500_light", None);
     dialog_states(1366.0, 768.0, ThemeMode::Dark, "1366_dark", None);
-    let largest = ["export_cad", "batch_chosen", "preferences", "mistakes", "update", "update_failed", "about_licence", "shortcuts", "naca_typed"];
+    let largest = ["export_cad", "batch_chosen", "preferences", "mistakes", "load", "update", "update_failed", "about_licence", "shortcuts", "naca_typed"];
     dialog_states(911.0, 512.0, ThemeMode::Light, "911_light", Some(&largest));
 }
 

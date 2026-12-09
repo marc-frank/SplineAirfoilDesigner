@@ -90,6 +90,15 @@ impl ChordFrame {
         }
     }
 
+    /// Whether `points` lie at unit chord and level, so that x is x/c and
+    /// y is y/c: they have a chord, and Normalize keeps them as they are
+    /// (the leading edge and the trailing-edge midpoint within 5e-3 of
+    /// (0, 0) and (1, 0)), as after Normalize and Align.
+    pub fn at_unit_chord(points: &[Vec2]) -> bool {
+        use crate::io::{LoadFrame, Placement};
+        Chord::of(points).is_some() && Placement::of(points, LoadFrame { normalize: true, align: false }).is_identity()
+    }
+
     /// Where `point` is along the chord, in chords from the leading edge
     /// (x/c): 0 at the leading edge, 1 at the trailing edge.
     pub fn along(&self, point: Vec2) -> f64 {
@@ -825,6 +834,32 @@ pub(crate) mod tests {
         assert_eq!(named("", "").display_name(), "Airfoil");
     }
     use bspline_varpro::airfoil::Naca4;
+
+    /// An outline is at unit chord (x is x/c) where it lies from (0, 0) to
+    /// (1, 0) within 5e-3: as written, or after Normalize and Align; not
+    /// scaled, in percent, moved, normalized but turned, or without a chord.
+    #[test]
+    fn an_outline_is_at_unit_chord_only_from_0_0_to_1_0() {
+        use crate::io::{LoadFrame, Placement};
+        let unit = Naca4::new("2412", true).unwrap().points(41);
+        let (sin, cos) = 5f64.to_radians().sin_cos();
+        let map = |f: &dyn Fn(Vec2) -> Vec2| unit.iter().map(|&p| f(p)).collect::<Vec<_>>();
+        let turned = map(&|p| Vec2::new(250.0 * (p.x * cos - p.y * sin) + 40.0, 250.0 * (p.x * sin + p.y * cos) - 15.0));
+        assert!(ChordFrame::at_unit_chord(&unit));
+        assert!(ChordFrame::at_unit_chord(&map(&|p| p + Vec2::new(0.002, -0.001))), "within 5e-3");
+        for (what, points) in [("percent", map(&|p| p * 100.0)), ("moved", map(&|p| p + Vec2::new(0.1, 0.0))), ("turned", turned.clone())] {
+            assert!(!ChordFrame::at_unit_chord(&points), "{what}");
+        }
+        let placed = |frame: LoadFrame| {
+            let placement = Placement::of(&turned, frame);
+            turned.iter().map(|&p| placement.apply(p)).collect::<Vec<_>>()
+        };
+        assert!(!ChordFrame::at_unit_chord(&placed(LoadFrame { normalize: true, align: false })), "normalized, still turned");
+        assert!(ChordFrame::at_unit_chord(&placed(LoadFrame { normalize: true, align: true })));
+        // An arc has no chord.
+        let arc: Vec<Vec2> = (0..=20).map(|k| f64::from(k) * std::f64::consts::PI / 20.0).map(|t| Vec2::new(t.cos(), t.sin())).collect();
+        assert!(!ChordFrame::at_unit_chord(&arc));
+    }
 
     /// The points junctions are on; none is inserted.
     pub fn indices(places: &[Place]) -> Vec<usize> {

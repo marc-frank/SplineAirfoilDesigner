@@ -147,11 +147,16 @@ marks); the deviation's side is told by the shape of its tip, and alert
 marks the points the fit missed.
 
 **The profile's frame** (`Axes::profile`): the sheet itself, no box;
-gutters of 44 (left, shared with the trace), 8, 20 and 8; ticks
-of one level, 1, 2 or 5 times a power of ten at least 48 points apart,
-pointing 4 out of the axis lines with a Micro pencil label each; the axis
-titles "y/c" and "x/c" ("y" and "x" when the chord is not 1) written level
-at the top and the foot of the left gutter, "y/c" under the focus line.
+gutters of 44 (left, shared with the trace; wider where the y labels in
+view need it, such as 3000.05, and narrower again with them), 8, 20 and
+8; ticks of one level, 1, 2 or 5 times a power of ten at least 48 points
+apart, pointing 4 out of the axis lines with a Micro pencil label each;
+the axis titles "y/c" and "x/c" ("y" and "x" unless the outline lies from
+(0, 0) to (1, 0), at unit chord and level) written level at the top and
+the foot of the left gutter, "y/c" under the focus line. Another airfoil
+of about the size of the one before (neither twice the other) where the
+view shows it keeps the view; one elsewhere or of another size (in
+millimetres after a unit chord) is fitted.
 Autoscale leaves 16 points round the data. F6 or a click gives it the
 keys (a 2-point ink line along its top): arrows pan 48 points, + and -
 zoom about the centre, 0 autoscales. Its keys are not typing: the
@@ -223,7 +228,8 @@ stay drawn behind the live curve.
 ### The trace (`trace.rs`)
 
 A recorder strip under the legend strip, exactly as wide as the profile,
-its plot areas on the profile's gutters (44 and 8), so the two line up.
+its plot areas on the profile's gutters (44 or as the profile's y labels
+widen it, and 8), so the two line up.
 Two channels over one station axis that runs in the file's order: from
 the first point's trailing edge round the nose to the other, so in Selig
 order (counterclockwise) from the upper trailing edge to the lower one.
@@ -1200,7 +1206,8 @@ The design's section 7.7. Every dialog is built from one kit:
 | Batch convert | 520 | the two folders, "Not chosen" in pencil beside Choose..., what stands in the way under its row in alert, then the summary by the batch's own naming and skip rules ("1,600 .dat files. 12 are already in the target with these settings and are skipped."); the progress in the Fit area, failures in the message log |
 | Preferences | 440 | Appearance (Mode, Temperature, the reset icon Neutral), Motion (Scrolling, Zooming, the reset icon Default), Runs (Profiles); applied as they change; Close only. The temperature slider steps 5 with Left and Right, 25 with Page Up and Page Down, goes to its ends with Home and End and to neutral with 0 |
 | Questions | 380 | the sentence and destructive buttons that name their object |
-| Mistakes in the airfoil file | 640 | the file as subject, the table (x and y right-aligned with the file's decimals, the head on the frame in Base Bold ink, as the log's), the preview as tall as the window leaves (104 to 280); Load corrected, Load as read, Cancel |
+| Open airfoil, Paste airfoil (the load window) | 640 | every airfoil read (opened, dropped, pasted) waits here: what was read ("e387.dat holds 61 points, written with 5 decimals."), the preview of the points where they load (as tall as the window leaves, 104 to 280; x/c and y/c only at unit chord and level), Points with the checkboxes "Normalize to unit chord" and "Align the chord with the x axis" (the user's last choice, off at first; Batch convert has the same two) and a note on the chord that loads ("The chord is 250 long and level."); Load, Cancel. Normalize takes the keys first; Enter on a checkbox loads |
+| Mistakes in the airfoil file | 640 | the load window where the reader found mistakes: the file as subject, the table (x and y right-aligned with the file's decimals, the head on the frame in Base Bold ink, as the log's) above the preview, which rings the points the checked corrections remove; Load corrected, Load as read, Cancel |
 | Open and save | 380 | "Reading library.asfproj", a bar with its percentage (99% at most until done), what Cancel leaves |
 | Update (the desktop) | 560 | what changed, the download with its bar; a failure inside it with Try again and Open the release page |
 | About | 440 | the version (copied by the icon at the right, centred on the version line; its tooltip says what it copies), the one line, the licence, the source, the fonts and their licence |

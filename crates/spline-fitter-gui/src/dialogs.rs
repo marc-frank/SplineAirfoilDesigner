@@ -19,7 +19,8 @@ use web_time::Instant;
 
 use eframe::egui::{self, Align, Layout, RichText, Ui};
 use spline_fitter::formatting::{format_count, number};
-use spline_fitter::io::{Finding, ParsedAirfoil};
+use spline_fitter::io::{Finding, LoadFrame, ParsedAirfoil};
+use spline_fitter::Vec2;
 
 use crate::app::{App, DEFAULT_SCROLL_MS, DEFAULT_ZOOM_MS};
 use crate::overlays::QUANTITIES;
@@ -84,17 +85,22 @@ pub fn button_object<'a>(name: &'a str, noun: &'a str) -> &'a str {
     }
 }
 
-/// The mistakes the reader found in an airfoil file, before the airfoil is
-/// loaded: a check box per mistake chooses which corrections to make (all
-/// by default), a preview shows the points they remove, Load corrected
-/// loads the airfoil with them, Load as read with none, and Cancel leaves
-/// the window as it was.
+/// The load window: an airfoil that was read, before it loads (every
+/// file opened, dropped or pasted). Two check boxes say where it is placed
+/// (Normalize, Align; remembered, off at first), and a preview shows the
+/// points where they load. Where the reader found mistakes it lists them,
+/// a check box per mistake choosing which corrections to make (all by
+/// default), and the preview rings the points they remove: Load corrected
+/// loads the airfoil with them, Load as read with none. Without mistakes
+/// Load loads it. Cancel leaves the window as it was.
 pub struct ReadReport {
-    /// The file (or "The pasted airfoil") the mistakes are in.
+    /// The file (or "The pasted airfoil") that was read.
     pub source: String,
     pub parsed: ParsedAirfoil,
     /// One per finding: make its correction.
     pub accept: Vec<bool>,
+    /// Where the airfoil is placed as it loads.
+    pub frame: LoadFrame,
     /// The finding the preview is zoomed to.
     pub selected: Option<usize>,
     pub view: View,
@@ -106,14 +112,29 @@ pub struct ReadReport {
     /// The check boxes of the last frame: Enter on one loads, as anywhere
     /// else in the window, instead of toggling it (Space toggles).
     checks: Vec<egui::Id>,
+    /// Every point read, where it goes with the corrections and the frame
+    /// chosen ([`ParsedAirfoil::placement`]), and the points that load:
+    /// worked out again when either changes.
+    placed: PlacedPoints,
+}
+
+/// The points of a [`ReadReport`] where they go, and what they are of.
+#[derive(Default)]
+struct PlacedPoints {
+    of: Option<(Vec<bool>, LoadFrame)>,
+    /// Every point read, placed; the findings' indices point into it.
+    points: Vec<Vec2>,
+    /// The points that load.
+    loads: Vec<Vec2>,
 }
 
 impl ReadReport {
     pub fn new(parsed: ParsedAirfoil, source: &str, filename: &str, name: &str, path: &str, verb: &str) -> Self {
-        ReadReport {
+        let mut report = ReadReport {
             source: source.to_string(),
             accept: vec![true; parsed.cleanup.findings.len()],
             parsed,
+            frame: LoadFrame::default(),
             selected: None,
             view: View::default(),
             filename: filename.to_string(),
@@ -121,11 +142,67 @@ impl ReadReport {
             path: path.to_string(),
             verb: verb.to_string(),
             checks: Vec::new(),
-        }
+            placed: PlacedPoints::default(),
+        };
+        report.place();
+        report
+    }
+
+    /// The same, placing the airfoil in `frame`.
+    pub fn in_frame(mut self, frame: LoadFrame) -> Self {
+        self.frame = frame;
+        self.place();
+        self
     }
 
     pub fn findings(&self) -> &[Finding] {
         &self.parsed.cleanup.findings
+    }
+
+    /// Whether the reader found mistakes: the window lists them.
+    pub fn has_mistakes(&self) -> bool {
+        !self.findings().is_empty()
+    }
+
+    /// The window's title.
+    pub fn title(&self) -> &'static str {
+        if self.has_mistakes() {
+            "Mistakes in the airfoil file"
+        } else if self.verb == "Pasted" {
+            "Paste airfoil"
+        } else {
+            "Open airfoil"
+        }
+    }
+
+    /// Every point read, where it goes as the airfoil loads now.
+    pub fn placed_points(&self) -> &[Vec2] {
+        &self.placed.points
+    }
+
+    /// The points that load now.
+    pub fn loads(&self) -> &[Vec2] {
+        &self.placed.loads
+    }
+
+    /// Places the points again where the corrections or the frame chosen
+    /// changed. Where that moves them, the preview follows: zoomed to the
+    /// mistake it shows, else the whole airfoil.
+    fn place(&mut self) {
+        let of = (self.accept.clone(), self.frame);
+        if self.placed.of.as_ref() == Some(&of) {
+            return;
+        }
+        let placement = self.parsed.placement(&self.accept, self.frame);
+        let points: Vec<Vec2> = self.parsed.read_points.iter().map(|&q| placement.apply(q)).collect();
+        let moved = self.placed.of.is_some() && points != self.placed.points;
+        self.placed = PlacedPoints { loads: self.parsed.with_corrections(&self.accept, self.frame).0, points, of: Some(of) };
+        if moved {
+            match self.selected {
+                Some(i) => self.zoom_to(i),
+                None => self.view.follow = true,
+            }
+        }
     }
 
     /// Zooms the preview to finding `i`: its points and the neighbours
@@ -134,14 +211,18 @@ impl ReadReport {
     /// file; a tenth of that more on each side, so that a mistake at the
     /// edge of what is framed (a point that sticks out of the outline) stays
     /// clear of the frame and what stands on it. For the selected one, back
-    /// to the whole airfoil.
+    /// to the whole airfoil. The points are where they load.
     pub fn toggle_selected(&mut self, i: usize) {
+        self.place();
         self.selected = if self.selected == Some(i) { None } else { Some(i) };
-        let points = &self.parsed.read_points;
-        let Some(i) = self.selected else {
-            self.view.follow = true;
-            return;
-        };
+        match self.selected {
+            Some(i) => self.zoom_to(i),
+            None => self.view.follow = true,
+        }
+    }
+
+    fn zoom_to(&mut self, i: usize) {
+        let points = &self.placed.points;
         let xy = |k: usize| [points[k].x, points[k].y];
         let Some(all) = crate::plots::bounds_of(points.iter().map(|q| [q.x, q.y])) else { return };
         let span = all.width().max(all.height());
@@ -173,17 +254,36 @@ impl ReadReport {
         self.view.follow = false;
     }
 
-    /// The status verb for the corrections chosen.
+    /// The status verb for the corrections chosen and the placing:
+    /// "Loaded with all 2 corrections, normalized", "Pasted as read".
     fn verb(&self) -> String {
         let (made, all) = (self.accept.iter().filter(|a| **a).count(), self.accept.len());
-        match made {
-            0 => format!("{} as read", self.verb),
-            1 if all == 1 => format!("{} with its correction", self.verb),
-            m if m == all => format!("{} with all {all} corrections", self.verb),
-            m => format!("{} with {m} of {all} corrections", self.verb),
-        }
+        let corrections = match made {
+            _ if all == 0 => String::new(),
+            0 => " as read".to_string(),
+            1 if all == 1 => " with its correction".to_string(),
+            m if m == all => format!(" with all {all} corrections"),
+            m => format!(" with {m} of {all} corrections"),
+        };
+        let placed = match (self.frame.normalize, self.frame.align) {
+            (false, false) => "",
+            (true, false) => "normalized",
+            (false, true) => "aligned",
+            (true, true) => "normalized and aligned",
+        };
+        let comma = if corrections.is_empty() || placed.is_empty() { "" } else { "," };
+        let space = if placed.is_empty() { "" } else { " " };
+        format!("{}{corrections}{comma}{space}{placed}", self.verb)
     }
 }
+
+/// The check boxes that place an airfoil as it loads (the load window,
+/// Batch convert): their text and tooltip.
+pub const NORMALIZE: (&str, &str) = (
+    "Normalize to unit chord",
+    "Move the leading edge to (0, 0) and scale the chord to 1,\ndividing data in percent of the chord by 100 first.",
+);
+pub const ALIGN: (&str, &str) = ("Align the chord with the x axis", "Turn the outline about its leading edge until the chord is level.");
 
 /// New NACA airfoil: the digits, the points a side, the trailing edge; the
 /// decoded airfoil's outline, drawn once per digits and trailing edge.
@@ -745,6 +845,12 @@ fn opened_id(title: &str) -> egui::Id {
     egui::Id::unique(("dialog_opened", title))
 }
 
+/// The anchor [`focus_here`] places, which has the focus until the control
+/// after it takes it.
+fn anchor_id(title: &str) -> egui::Id {
+    opened_id(title).with("anchor")
+}
+
 /// Gives the control after this point the focus when the dialog opens
 /// (Qt's dialogs give their first control the focus): an anchor here takes
 /// the focus on the first frame and passes it on to the next control on
@@ -762,7 +868,7 @@ fn focus_here(ui: &mut Ui, title: &str) {
     }
     // The move is asked for before the anchor registers: the widget after
     // it then takes the focus.
-    let anchor_id = id.with("anchor");
+    let anchor_id = anchor_id(title);
     if frames == 1 && ui.memory(|m| m.has_focus(anchor_id)) {
         ui.memory_mut(|m| m.move_focus(egui::FocusDirection::Next));
     }
@@ -1257,19 +1363,30 @@ impl App {
             Dialog::ReadReport(report) => {
                 let zoom_ms = self.zoom_ms;
                 let mut as_read = false;
-                let answer = open_dialog(ctx, &p, Spec::modal("Mistakes in the airfoil file", size::DIALOG_TABLE), |ui| {
-                    let on_check = ui.memory(|m| m.focused()).is_some_and(|f| report.checks.contains(&f));
+                // The first control takes the focus: the table's head, else
+                // Normalize (after the preview, which is no control).
+                let spec = Spec::modal(report.title(), size::DIALOG_TABLE);
+                let spec = if report.has_mistakes() { spec } else { spec.focus_later() };
+                let title = report.title();
+                let answer = open_dialog(ctx, &p, spec, |ui| {
+                    // Enter on a check box loads, also while the focus is on
+                    // its way to the first one as the window opens.
+                    let on_check = ui.memory(|m| m.focused()).is_some_and(|f| report.checks.contains(&f) || f == anchor_id(title));
                     let enter = on_check && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
                     read_report_content(ui, &p, report, zoom_ms);
                     group_gap(ui);
-                    let row = [Button::new("Load corrected"), Button::new("Load as read"), Button::new("Cancel")];
-                    match buttons(ui, &p, &row, Some(0), None) {
+                    let row: &[Button] = if report.has_mistakes() {
+                        &[Button::new("Load corrected"), Button::new("Load as read"), Button::new("Cancel")]
+                    } else {
+                        &[Button::new("Load"), Button::new("Cancel")]
+                    };
+                    match buttons(ui, &p, row, Some(0), None) {
                         Some(0) => Answer::Accept,
-                        Some(1) => {
+                        Some(k) if k + 1 == row.len() => Answer::Reject,
+                        Some(_) => {
                             as_read = true;
                             Answer::Accept
                         }
-                        Some(_) => Answer::Reject,
                         None if enter => Answer::Accept,
                         None => Answer::Open,
                     }
@@ -1285,7 +1402,13 @@ impl App {
                         if as_read {
                             r.accept.iter_mut().for_each(|a| *a = false);
                         }
-                        let (coords, precision) = r.parsed.with_corrections(&r.accept, spline_fitter::io::LoadFrame::default());
+                        // The boxes keep their last choice for the next load.
+                        for (key, on) in [("load/normalize", r.frame.normalize), ("load/align", r.frame.align)] {
+                            if self.store.bool(key, false) != on {
+                                self.store.set_bool(key, on);
+                            }
+                        }
+                        let (coords, precision) = r.parsed.with_corrections(&r.accept, r.frame);
                         self.set_airfoil(coords, &r.filename, &r.name, precision, &r.path, &r.verb());
                         return;
                     }
@@ -1624,13 +1747,10 @@ impl App {
             // Where each file is placed as it is read, as the load window
             // places one: by default where the file has it, in its units.
             widgets::labelled_row(ui, p, "Points", size::DIALOG_LABEL, true, "", |ui| {
-                widgets::checkbox(ui, p, &mut frame.normalize, "Normalize")
-                    .on_hover_text("Move the leading edge to (0, 0) and scale the chord to 1,
-dividing data in percent of the chord by 100 first.");
+                widgets::checkbox(ui, p, &mut frame.normalize, NORMALIZE.0).on_hover_text(NORMALIZE.1);
             });
             widgets::labelled_row(ui, p, "", size::DIALOG_LABEL, true, "", |ui| {
-                widgets::checkbox(ui, p, &mut frame.align, "Align")
-                    .on_hover_text("Turn the outline about its leading edge until the chord is level.");
+                widgets::checkbox(ui, p, &mut frame.align, ALIGN.0).on_hover_text(ALIGN.1);
             });
             if let Some(s) = summary.filter(|_| source_problem.is_none() && target_problem.is_none()) {
                 group_gap(ui);
@@ -2064,17 +2184,125 @@ fn about_content(ui: &mut Ui, p: &Palette, licence: &mut bool) {
     }
 }
 
-/// The explanation, the table of the mistakes in a read airfoil file with a
-/// check box each, and the preview of the points the checked corrections
-/// remove. Clicking a row zooms the preview to it; clicking it again shows
-/// the whole airfoil.
+/// The load window's body: what was read; where the reader found mistakes,
+/// the table of them with a check box each; the preview of the points where
+/// they load, ringing those the checked corrections remove; and the boxes
+/// that place the airfoil. Clicking a row zooms the preview to it; clicking
+/// it again shows the whole airfoil.
 fn read_report_content(ui: &mut Ui, p: &Palette, report: &mut ReadReport, motion_ms: u64) {
+    const PREVIEW_MIN: f32 = 104.0;
+    const PREVIEW_MAX: f32 = 280.0;
+    report.checks.clear();
+    report.place();
+    // The note under the preview (two lines), the two boxes with the note
+    // under them, then the buttons.
+    let note_height = 2.0 * typeface::MICRO_LINE;
+    let boxes = size::INSET + 2.0 * (size::CONTROL_HEIGHT + size::CONTROL_GAP) + 2.0 + typeface::MICRO_LINE;
+    let after = size::INSET + note_height + size::CONTROL_GAP + boxes + size::INSET + size::CONTROL_HEIGHT;
+    if report.has_mistakes() {
+        mistakes_table(ui, p, report, after, PREVIEW_MIN);
+        // A correction checked or not moves what loads.
+        report.place();
+    } else {
+        let decimals = match report.parsed.read_precision() {
+            0 => "as whole numbers".to_string(),
+            1 => "with 1 decimal".to_string(),
+            d => format!("with {d} decimals"),
+        };
+        let points = format_count(report.parsed.read_points.len(), "point");
+        sentence(ui, p, &format!("{} holds {points}, written {decimals}.", report.source));
+        group_gap(ui);
+    }
+
+    // The preview, of the points where they load.
+    let points = report.placed_points().to_vec();
+    let xy = |i: &usize| [points[*i].x, points[*i].y];
+    if report.view.follow {
+        report.view.fit(crate::plots::bounds_of(points.iter().map(|q| [q.x, q.y])));
+    }
+    let removed: Vec<usize> = report.findings().iter().zip(&report.accept).filter(|(_, a)| **a).flat_map(|(f, _)| f.removes.iter().copied()).collect();
+    let kept_back: Vec<usize> = report.findings().iter().zip(&report.accept).filter(|(_, a)| !**a).flat_map(|(f, _)| f.removes.iter().copied()).collect();
+    let selected: Vec<usize> = report.selected.map_or(vec![], |i| report.findings()[i].removes.clone());
+    let line: Vec<[f64; 2]> = (0..points.len()).filter(|i| !removed.contains(i)).map(|i| xy(&i)).collect();
+    // x/c and y/c where what loads is at unit chord and level.
+    let unit = spline_fitter::geometry::ChordFrame::at_unit_chord(report.loads());
+    let axes = crate::plots::Axes {
+        x_label: if unit { "x/c" } else { "x" },
+        y_label: if unit { "y/c" } else { "y" },
+        log_x: false,
+        log_y: false,
+        x_ticks: None,
+        whole_x: false,
+        y_ticks: None,
+        whole_y: false,
+        equal_aspect: true,
+        marker_pad: crate::plots::marker_pad(size::MARKED_RING, 1.5),
+        profile: false,
+    };
+    let preview = (room(ui) - ui.min_rect().height() - after + size::INSET).clamp(PREVIEW_MIN, PREVIEW_MAX);
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), preview), egui::Sense::hover());
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+    crate::plots::show_plot(&mut child, p, "read_report_preview", &mut report.view, &axes, motion_ms, |c| {
+        use crate::plots::Marker;
+        // Drawing order: the outline that is loaded, the data, then the rings.
+        c.polyline(line.iter().copied(), egui::Stroke::new(crate::theme::Line::Thin.width(), p.edge), crate::theme::Line::Thin);
+        c.markers(points.iter().map(|q| [q.x, q.y]), Marker::Circle, size::DATA_RING, p.edge, egui::Stroke::NONE);
+        let ring = |stroke: egui::Color32, width: f32| egui::Stroke::new(width, stroke);
+        c.markers(kept_back.iter().map(xy), Marker::Circle, size::EXTREMUM_DOT + 1.0, egui::Color32::TRANSPARENT, ring(p.pencil, 1.5));
+        c.markers(removed.iter().map(xy), Marker::Circle, size::EXTREMUM_DOT + 1.0, egui::Color32::TRANSPARENT, ring(p.alert, 1.5));
+        c.markers(selected.iter().map(xy), Marker::Circle, size::MARKED_RING, egui::Color32::TRANSPARENT, ring(p.ink, 1.5));
+    });
+    ui.painter().rect_stroke(rect, 0.0, egui::Stroke::new(1.0, p.rule), egui::StrokeKind::Inside);
+    if report.has_mistakes() {
+        muted(
+            ui,
+            p,
+            "The line joins the points that are loaded. Rings mark the points the checked corrections remove, grey rings
+the mistakes left in. Click a row to zoom to it; scroll to zoom, drag to pan.",
+        );
+    } else {
+        muted(ui, p, "The line joins the points that are loaded, where they load. Scroll to zoom, drag to pan.");
+    }
+    group_gap(ui);
+
+    // Where the airfoil is placed: by default where the file has it.
+    if !report.has_mistakes() {
+        focus_here(ui, report.title());
+    }
+    let mut frame = report.frame;
+    let normalize = row(ui, p, "Points", "", |ui| widgets::checkbox(ui, p, &mut frame.normalize, NORMALIZE.0).on_hover_text(NORMALIZE.1));
+    let align = row(ui, p, "", "", |ui| widgets::checkbox(ui, p, &mut frame.align, ALIGN.0).on_hover_text(ALIGN.1));
+    report.checks.extend([normalize.id, align.id]);
+    if frame != report.frame {
+        report.frame = frame;
+        report.place();
+    }
+    note(ui, p, &chord_words(report.loads()), false);
+}
+
+/// What the chord of the points that load is: "The chord is 250 long and
+/// level", "The chord is 1 long and turned 3.2 degrees".
+fn chord_words(points: &[Vec2]) -> String {
+    let Some(chord) = spline_fitter::geometry::Chord::of(points) else {
+        return "The points have no chord: their ends are farthest apart.".to_string();
+    };
+    let length = number(chord.length(), ".4g");
+    let d = chord.direction();
+    let degrees = d.y.atan2(d.x).to_degrees();
+    if degrees.abs() < 0.05 {
+        format!("The chord is {length} long and level.")
+    } else {
+        format!("The chord is {length} long and turned {} degrees.", number(degrees, ".1f"))
+    }
+}
+
+/// The mistakes part of the load window: the sentence and the table, as
+/// many rows as leave the preview its least (3 at least, 6 at most).
+fn mistakes_table(ui: &mut Ui, p: &Palette, report: &mut ReadReport, after: f32, preview_min: f32) {
     const ROW: f32 = size::ROW_HEIGHT;
     const HEAD: f32 = size::CONTROL_HEIGHT;
     const MAX_ROWS: usize = 6;
     const FEWEST_ROWS: usize = 3;
-    const PREVIEW_MIN: f32 = 104.0;
-    const PREVIEW_MAX: f32 = 280.0;
     let mistakes = report.findings().len();
     let removed: usize = report.findings().iter().zip(&report.accept).filter(|(_, a)| **a).map(|(f, _)| f.removed()).sum();
     let all = report.parsed.read_points.len();
@@ -2098,13 +2326,11 @@ fn read_report_content(ui: &mut Ui, p: &Palette, report: &mut ReadReport, motion
     sentence(ui, p, &message);
     group_gap(ui);
 
-    // The table, its preview and the note under it share what the window
+    // The table, its preview and what is under it share what the window
     // leaves: the table shows 6 rows, fewer (3 at least) where the preview
     // would otherwise be smaller than its least.
-    let note_height = 2.0 * typeface::MICRO_LINE;
-    let after = size::INSET + note_height + size::CONTROL_GAP + size::INSET + size::CONTROL_HEIGHT;
     let left = room(ui) - ui.min_rect().height() - HEAD - size::INSET - after;
-    let rows_fit = ((left - PREVIEW_MIN) / ROW).floor().max(0.0) as usize;
+    let rows_fit = ((left - preview_min) / ROW).floor().max(0.0) as usize;
     let rows_shown = mistakes.min(rows_fit.clamp(FEWEST_ROWS, MAX_ROWS));
 
     let font = egui::FontId::proportional(typeface::BASE);
@@ -2152,7 +2378,6 @@ fn read_report_content(ui: &mut Ui, p: &Palette, report: &mut ReadReport, motion
     ui.painter().rect_filled(head, 0.0, p.frame);
     let mut every = report.accept.iter().all(|a| *a);
     let partly = !every && report.accept.iter().any(|a| *a);
-    report.checks.clear();
     let all_box = on_top(ui, check_rect(head), "check_all", |ui| widgets::tristate_checkbox(ui, p, &mut every, partly, ""));
     report.checks.push(all_box.id);
     let toggled = all_box.on_hover_text("Make all corrections or none").changed();
@@ -2198,53 +2423,9 @@ fn read_report_content(ui: &mut Ui, p: &Palette, report: &mut ReadReport, motion
     }
     ui.spacing_mut().item_spacing.y = size::CONTROL_GAP;
     group_gap(ui);
-
-    // The preview, in the file's own coordinates.
     if let Some(i) = clicked {
         report.toggle_selected(i);
     }
-    let points = report.parsed.read_points.clone();
-    let xy = |i: &usize| [points[*i].x, points[*i].y];
-    if report.view.follow {
-        report.view.fit(crate::plots::bounds_of(points.iter().map(|q| [q.x, q.y])));
-    }
-    let removed: Vec<usize> = report.findings().iter().zip(&report.accept).filter(|(_, a)| **a).flat_map(|(f, _)| f.removes.iter().copied()).collect();
-    let kept_back: Vec<usize> = report.findings().iter().zip(&report.accept).filter(|(_, a)| !**a).flat_map(|(f, _)| f.removes.iter().copied()).collect();
-    let selected: Vec<usize> = report.selected.map_or(vec![], |i| report.findings()[i].removes.clone());
-    let line: Vec<[f64; 2]> = (0..points.len()).filter(|i| !removed.contains(i)).map(|i| xy(&i)).collect();
-    let axes = crate::plots::Axes {
-        x_label: "x",
-        y_label: "y",
-        log_x: false,
-        log_y: false,
-        x_ticks: None,
-        whole_x: false,
-        y_ticks: None,
-        whole_y: false,
-        equal_aspect: true,
-        marker_pad: crate::plots::marker_pad(size::MARKED_RING, 1.5),
-        profile: false,
-    };
-    let preview = (room(ui) - ui.min_rect().height() - after + size::INSET).clamp(PREVIEW_MIN, PREVIEW_MAX);
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), preview), egui::Sense::hover());
-    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
-    crate::plots::show_plot(&mut child, p, "read_report_preview", &mut report.view, &axes, motion_ms, |c| {
-        use crate::plots::Marker;
-        // Drawing order: the outline that is loaded, the data, then the rings.
-        c.polyline(line.iter().copied(), egui::Stroke::new(crate::theme::Line::Thin.width(), p.edge), crate::theme::Line::Thin);
-        c.markers(points.iter().map(|q| [q.x, q.y]), Marker::Circle, size::DATA_RING, p.edge, egui::Stroke::NONE);
-        let ring = |stroke: egui::Color32, width: f32| egui::Stroke::new(width, stroke);
-        c.markers(kept_back.iter().map(xy), Marker::Circle, size::EXTREMUM_DOT + 1.0, egui::Color32::TRANSPARENT, ring(p.pencil, 1.5));
-        c.markers(removed.iter().map(xy), Marker::Circle, size::EXTREMUM_DOT + 1.0, egui::Color32::TRANSPARENT, ring(p.alert, 1.5));
-        c.markers(selected.iter().map(xy), Marker::Circle, size::MARKED_RING, egui::Color32::TRANSPARENT, ring(p.ink, 1.5));
-    });
-    ui.painter().rect_stroke(rect, 0.0, egui::Stroke::new(1.0, p.rule), egui::StrokeKind::Inside);
-    muted(
-        ui,
-        p,
-        "The line joins the points that are loaded. Rings mark the points the checked corrections remove, grey rings
-the mistakes left in. Click a row to zoom to it; scroll to zoom, drag to pan.",
-    );
 }
 
 
