@@ -14,6 +14,9 @@ pub mod models;
 pub mod optimize;
 pub mod project;
 pub mod run_log;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod runs_parquet;
+pub mod runs_table;
 
 pub use bspline_varpro;
 pub use bspline_varpro::{BSpline, Error, Result, Vec2};

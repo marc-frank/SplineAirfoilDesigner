@@ -47,3 +47,7 @@ egui_kittest = { version = "0.37", features = ["eframe", "wgpu", "snapshot"] }
 # The test windows' GPU setup (ui_tests::wgpu_setup); the version kittest uses.
 egui-wgpu = { version = "0.37", default-features = false }
 tempfile = "3"
+
+# Reads back what File > Export runs as Parquet (desktop) writes.
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+parquet = { version = "59", default-features = false, features = ["zstd"] }

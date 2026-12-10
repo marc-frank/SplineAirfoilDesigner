@@ -288,6 +288,12 @@ pub fn fairness_report(curves: &[BSpline], degree: usize, chord: f64) -> Option<
     })
 }
 
+/// The derivative order a fitted continuity label links: 3 of "G3" or
+/// "C3", 0 of what it cannot read ([`JunctionReport::contradicts`]).
+pub fn order_of(label: &str) -> usize {
+    label.get(1..2).and_then(|d| d.parse().ok()).unwrap_or(0)
+}
+
 /// The largest of `values` that is a number, `None` without one: the
 /// largest measure of the junctions of a report, as the log gives it.
 pub fn largest(values: impl Iterator<Item = f64>) -> Option<f64> {

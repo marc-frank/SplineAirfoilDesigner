@@ -834,7 +834,11 @@ never from content. The least window is 880 x 420 (`MIN_WINDOW`).
 - **Access keys**: each item keeps its place and key, except where two
   items of a menu shared one: View's Sidebar keeps S, and Scrolling and
   zooming... takes Z.
-- **Contents**: File as before, Save project as with Ctrl+Shift+S; Edit:
+- **Contents**: File as before, Save project as with Ctrl+Shift+S and,
+  after it on the desktop, Export runs as Parquet... (not available
+  without runs: "No runs yet: fit an airfoil first"; the browser's File
+  menu leaves it out, as the page has no Parquet writer, rather than
+  dimming it); Edit:
   Undo and Redo naming their step ("Undo control points 25 to 30"),
   Restore deleted runs with what it brings back ("Restore 3 deleted
   runs"), Copy selected runs (Ctrl+C), Delete selected runs (Delete),

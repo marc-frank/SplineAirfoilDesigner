@@ -340,6 +340,23 @@ fn read_airfoil<'py>(py: Python<'py>, path: &str, normalize: bool, align: bool) 
     Ok((parsed.name, point_array(py, &points)?, precision))
 }
 
+/// Writes the runs table of the project file at `project` (any format the
+/// application opens) to the Parquet file `parquet`, as the application's
+/// File > Export runs as Parquet writes it: a row a run, a column a column
+/// of the run log in its first order, named as the log names it, with
+/// real types (null where a run did not use a setting or a measure is not
+/// measured). Returns the table read back as a `pyarrow.Table` when
+/// pyarrow can be imported, else `None`: the file is there either way, for
+/// `pandas.read_parquet` or `polars.read_parquet`.
+#[pyfunction]
+fn runs_table<'py>(py: Python<'py>, project: &str, parquet: &str) -> PyResult<Option<Bound<'py, PyAny>>> {
+    py.detach(|| app::runs_parquet::project_to_parquet(Path::new(project), Path::new(parquet))).map_err(value_error)?;
+    match py.import("pyarrow.parquet") {
+        Ok(pq) => pq.call_method1("read_table", (parquet,)).map(Some),
+        Err(_) => Ok(None),
+    }
+}
+
 /// Selig-ordered points of a NACA 4-digit section, `n_per_side` per side
 /// with cosine spacing; `closed_te` gives a sharp trailing edge.
 #[pyfunction]
@@ -667,6 +684,7 @@ fn bspline_varpro(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("__version__", varpro::VERSION)?;
     m.add_class::<Fit>()?;
     m.add_function(wrap_pyfunction!(read_airfoil, m)?)?;
+    m.add_function(wrap_pyfunction!(runs_table, m)?)?;
     m.add_function(wrap_pyfunction!(naca4, m)?)?;
     m.add_function(wrap_pyfunction!(split_sections, m)?)?;
     m.add_function(wrap_pyfunction!(corners, m)?)?;

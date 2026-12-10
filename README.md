@@ -33,7 +33,8 @@ where sections meet, written exactly to STEP, IGES or DXF.
   JSON), each refit of a tolerance search too; the explorer filters, sorts
   and lays out the runs as rows, as columns or as a chart, and applies a run's settings. A project holds any
   number of airfoils: each one opened joins it, and the runs of all of them
-  compare in one table.
+  compare in one table, which File > Export runs as Parquet writes as a data
+  frame for pandas or polars (desktop and Python).
 - **Sweeps** of degree, control points, sections and smoothing, and **batch
   conversion** of a folder of airfoils, whose fits are kept in the project.
 - Reads Selig and Lednicer files in many number formats (decimal commas,
@@ -155,6 +156,9 @@ Source is set to GitHub Actions). In the browser:
   as soon as it is chosen, so a Save as that is then cancelled or fails
   leaves that file empty, and the status line says so. Save over the opened
   project leaves it as it was when cancelled, as on the desktop.
+- File > Export runs as Parquet is not in the browser version's menu: the
+  page leaves the Parquet writer out (it is desktop code, as is the Python
+  module's `runs_table`).
 - The page asks before it is closed with unsaved runs, works offline after
   one visit, and can be installed as an app. It carries the same typeface as
   the desktop app, B612 (SIL Open Font License), so it looks the same.
@@ -199,6 +203,7 @@ fit.export("naca2412.step", scale=100.0, units="mm", merge=True)
 | `fit_airfoil(points, tolerance=None, ...)` | The app's tolerance search with its defaults (`corners=True`: G0 at a junction on a corner of the data; `bezier=True`: one Bézier curve a section, the search from `degree` to the lowest degree within the tolerance); a search that misses the tolerance returns its closest fit with `success` false and the search's message. Points in any units, place and tilt; as in the app, its tolerance (by default the data's own), `rms_error`, `max_deviation` and the message's place are in chords of the airfoil |
 | `fit(sections, control_points, ...)` | A fit with fixed control-point counts |
 | `fit_to_tolerance(sections, tolerance, ...)` | The library's free-knot tolerance search |
+| `runs_table(project, parquet)` | Writes the runs table of a project file (any format the app opens) to a Parquet file as File > Export runs as Parquet does, in the log's first order; returns it as a `pyarrow.Table` when pyarrow is installed, else `None` (read the file with `pandas.read_parquet` or `polars.read_parquet`) |
 
 A `Fit` holds `control_points`, `knots`, `degree`, `rms_error`,
 `max_deviation`, `success`, `message` and `chord` (the curve's leading
@@ -218,7 +223,7 @@ unit chord, the chord in `units`). Points come back as NumPy arrays;
 | Crate | Purpose |
 |---|---|
 | [`bspline-varpro`](crates/bspline-varpro) | The fitting library: knots and basis, variable projection, Levenberg-Marquardt, tolerance search, free knots, diagnostics, airfoil helpers, STEP/IGES/DXF export. No GUI. |
-| [`spline-fitter`](crates/spline-fitter) | The application core: airfoil and spline files, section splitting, fit settings, the VarPro and Direct LSQ adapters, the fit report, project files, batch naming, optimizer logs. |
+| [`spline-fitter`](crates/spline-fitter) | The application core: airfoil and spline files, section splitting, fit settings, the VarPro and Direct LSQ adapters, the fit report, project files, batch naming, optimizer logs, the runs table (the log's columns) and its Parquet export. |
 | [`spline-fitter-gui`](crates/spline-fitter-gui) | The desktop application (egui): sidebar, plots, explorer, dialogs. |
 | [`bspline-varpro-py`](crates/bspline-varpro-py) | The Python module `bspline_varpro` (PyO3): reading, fitting, measuring and exporting from scripts and notebooks. |
 
@@ -776,6 +781,19 @@ Python results), and differs on purpose where the behaviour was a defect:
   Ctrl+C; in the window of a file's mistakes Ctrl+C copies the row shown
   in the preview. The tab is kept
   between sessions.
+- File > Export runs as Parquet (desktop) writes the run table as a data
+  frame, as the project file, a nested document, stays JSON: a row a run,
+  every column of the log (hidden ones too) in the log's order and named
+  as the log names it, with real types: counts as 64-bit integers, the
+  run's number unsigned 32-bit, settings and measures as 64-bit floats bit
+  for bit as the run keeps them, texts as UTF-8, yes or no as booleans,
+  the date as a UTC timestamp, the control points of each section as a
+  list; the worst point is two columns, its x/c and its side. A setting not
+  used and a measure not measured are null. zstd-compressed, a row group
+  per 65 536 rows. The library's 12 407 runs write in about 0.1 s to
+  0.50 MB (the log's text of the same cells is 1.87 MB). The log's columns
+  are the core's (`spline_fitter::runs_table`), so the export, the window
+  and the Python module's `runs_table` share them.
 - A project that takes longer than a second to open or to save does so
   behind a progress bar with Cancel, the window drawn ten times a second
   meanwhile. A cancelled save writes no file and changes none; the file

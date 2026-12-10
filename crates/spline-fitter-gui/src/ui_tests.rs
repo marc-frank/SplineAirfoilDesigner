@@ -11917,3 +11917,53 @@ fn every_tab_stop_of_the_window_shows_the_keys() {
     }
     assert!(seen.len() > 80, "{} stops", seen.len());
 }
+
+/// File > Export runs as Parquet writes the log's table: a row a run, every
+/// column (a hidden one too) in the log's order, named as the log names it.
+/// Without runs the entry is unavailable and the action says why.
+#[test]
+fn the_runs_export_as_parquet() {
+    use egui_kittest::kittest::Queryable;
+    use parquet::file::reader::{FileReader, SerializedFileReader};
+    const GOLDEN: &[u8] = include_bytes!("../../spline-fitter/tests/fixtures/format3.asfproj");
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("runs.parquet");
+    let mut h = harness();
+    h.run_steps(2);
+    h.state_mut().export_runs(&out);
+    assert_eq!(h.state().status, "No runs to export");
+    assert!(!out.exists());
+
+    let project = dir.path().join("golden.asfproj");
+    std::fs::write(&project, GOLDEN).unwrap();
+    assert!(h.state_mut().open_project(&project));
+    while h.state().dialog.is_some() {
+        h.step();
+    }
+    h.run_steps(3);
+    key(&mut h, egui::Key::F, egui::Modifiers::ALT);
+    h.run_steps(2);
+    assert!(h.query_by_label("Export runs as Parquet...").is_some(), "File lists Export runs as Parquet...");
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    h.run_steps(2);
+
+    // Max deviation moved to the end and Date hidden: written all the same,
+    // in the order shown.
+    let named = |n: &str| crate::runs::column_named(n).unwrap();
+    let (max, date) = (named("Max deviation"), named("Date"));
+    h.state_mut().explorer.order.retain(|&c| c != max);
+    h.state_mut().explorer.order.push(max);
+    h.state_mut().explorer.hidden.insert(date);
+    let order = h.state().explorer.table_order();
+    assert_eq!(order.len(), crate::runs::COLUMNS.len());
+    assert_eq!((order[0], order[1], order[order.len() - 1]), (crate::runs::RUN_COLUMN, crate::runs::AIRFOIL_COLUMN, max));
+    h.state_mut().export_runs(&out);
+    let runs = h.state().projects.runs().len();
+    assert_eq!(h.state().status, format!("Exported {runs} runs to {}", out.display()));
+    let reader = SerializedFileReader::new(std::fs::File::open(&out).unwrap()).unwrap();
+    let meta = reader.metadata().file_metadata();
+    assert_eq!(meta.num_rows() as usize, runs);
+    let names: Vec<String> = meta.schema_descr().root_schema().get_fields().iter().map(|f| f.name().to_string()).collect();
+    assert_eq!(names, spline_fitter::runs_parquet::file_columns(&order));
+    assert!(names.contains(&"Date".to_string()) && names.last().map(String::as_str) == Some("Max deviation"));
+}

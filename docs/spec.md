@@ -1421,6 +1421,23 @@ Log files are opt-in `[D11]`. The loss history of every run is already kept in t
 4. Content, each line ending with `\n` `[D1]`: `# Optimizer Error Log`, `# Run: {run_name}`, `# Optimizer: {key}`, `# Start Time: {start ISO}`, `# Info: {extra}` (only if non-empty), `# Total Iterations: {count}`, `# Total Evaluations: {last evaluation}`, `# Final Error: {last:.12e}`, `# Min Error: {min:.12e}`, `# Total Time: {last elapsed:.3f}s`, `#`, `iteration,evaluation,error,elapsed_s`, then rows `{it},{ev},{err:.12e},{t:.3f}`.
 5. Any exception: print `Failed to save optimizer log: {e}`, return `None`. Success returns the path (also `file_path`).
 
+### 17.1 The runs table as Parquet [Rust]
+
+The project file is a nested document and stays JSON (15); its runs table is a data frame, written as a Parquet file for pandas, polars and the like (`spline_fitter::runs_parquet`, beside the optimizer log; desktop and the Python module, not the browser build). The columns are those of the run table (19.17.1, `spline_fitter::runs_table`, the one list the log, the export and the Python module take), named as the log names them (`Max deviation`, `Junction Δκ`), each once, in the order given: the window's log order (19.15.5), else the log's first order (results first, the `DEFAULT_ORDER` of 19.17.1). One row a run, by number (a fit of a search is a run). Types, the cell of the log without its text:
+
+| Kind | Columns | Parquet type |
+|---|---|---|
+| run number | `Run` | INT32, UINT_32 (unsigned 32-bit), required |
+| count | `Degree`, `Sections`, `Iterations`, `Evaluations`, `Curvature extrema`, `Inflections` | INT64, signed 64-bit |
+| real | `Tolerance`, `Knot spacing`, `Smoothing`, `Max deviation`, `RMS deviation`, `Time` (seconds), `Max curvature`, `Roughness`, `Junction gap`, `Junction angle` (degrees), `Junction Δκ`, `Junction Δ dκ/ds` | DOUBLE, the value the run keeps bit for bit (lengths per chord as in the table, 12.3) |
+| text | `Airfoil`, `Optimizer`, `Goal`, `Target`, `Knots`, `Parameterization`, `Continuity`, `Type`, `Per junction` | BYTE_ARRAY, UTF8 (String) |
+| yes or no | `G0 at corners`, `Optimize junctions`, `Converged`, `Junction caution` | BOOLEAN |
+| control points | `Control points` | LIST of INT64: each section's count from the start of the outline on |
+| date | `Date` | INT64, TIMESTAMP(MICROS, adjusted to UTC): the instant of the run's date (15.4; a date without an offset, of an older file, as local time) |
+| place | `Worst point` | two columns: `Worst point` (DOUBLE, its x/c along the chord) and `Worst point side` (UTF8: `upper`, `lower` or `nose`) |
+
+Every column but `Run` is optional: a setting the run did not use (the log's en dash) and a measure not measured (the log's blank) are null. A row group holds up to 65 536 rows; the pages are compressed with zstd (its default level); the file's `created_by` is `Airfoil Spline Fitter {version}`. An order that does not name every column once is refused. The 12 407 runs of the library (as imported from format 2, its curvature and worst-point measures not yet measured, so null) take about 0.10 s to write and 0.50 MB, where the log's text of the same cells (tab separated, as Copy writes it) is 1.87 MB.
+
 ---
 
 ## 18. Display formatting (`formatting.py`)
@@ -1483,6 +1500,7 @@ Central widget, left to right: a horizontal splitter `[sidebar | centre | explor
 | | `Open &project...` | Ctrl+Shift+O | enabled | 19.16.2 |
 | | `&Save project` | Ctrl+S | disabled | 19.16.3 |
 | | `Save project &as...` | | disabled | 19.16.3 |
+| | `Export runs as Parquet...` [Rust, desktop: the browser version leaves it out] | | disabled | 19.15.5 |
 | | separator | | | |
 | | `&Batch convert...` | | enabled | 19.18 |
 | | separator | | | |
@@ -1904,6 +1922,10 @@ On accept: store the five values; save dialog `Export CAD` with default `<home>/
 No fit: `No fitted spline.`. If the fit has no report: status `Measuring the fit...`, compute `fit_report(sections, fit, precision)` in the background and store it on the fit; else, if the report lacks `max_thickness`, add the shape keys (12.3) [Rust: a stored report (15.4) is shown as it was measured, at once: a measure it holds is never taken again, whether the way it was taken has changed since or not, as there is no version to tell. What it lacks is measured now, on its own copy, the worst point on the airfoil's points (`Report::complete`): a run of an older file shown before the background measuring reached it (15.4, 15.9). The Shape chart's curves are measured when the chart is first drawn, not with the report. The junction caution reads each junction's jumps and its stored size (12.3); only a report without sizes has them measured. With the library's 12,407 runs a run's report shows in about 25 ms once measured, where it took about 45 ms when every showing measured the curvature measures and the shape again (about 100 ms for a run not measured yet, its worst point measured too); each run's curvature measures were taken again on every showing before, as a report of Python or of format 2 had each section's extrema, which beside the curvature points that count along the chain (12.2) showed, for the NACA 0012 default fit of two sections, 2 extrema next to 3 dots: the import now leaves those out (15.9)]. Title `name or filename or "Fit report"`. Shape = `airfoil_shape(fit)`; chart = the shape plot when available. Show a modal document (19.21 item 10) titled `Fit report`, 560 × 520 px (720 px high with the chart). Exception: `Report failed: {e}`, error chime.
 
 Shape plot: axis labels `Chord (%)` and `Percent of the chord`; minimum height 200 px; legend at offset (-12, 12); `Thickness` line (`Ink.TRACE`, width 1.5, solid) and `Camber` line (`Ink.CONSTRUCTION`, width 1.5, dashed) over `100·x`, `100·value`; a dot (size 7, brush the line colour, pen `Palette.CANVAS` width 2) at each maximum (`100·max_x`, `100·max`); restyled on theme changes.
+
+#### 19.15.5 Export runs as Parquet
+
+[Rust, desktop only: the browser version has no such entry (its build leaves the Parquet writer out). File > `Export runs as Parquet...`, in the project group after `Save project as...`, is enabled while the project has a run (disabled with the tooltip `No runs yet: fit an airfoil first`); also while a fit runs, as the file is of the runs the project holds then. Without runs: status `No runs to export`. A save dialog titled `Export runs as Parquet`, in the home folder, with the default name `{stem}_runs.parquet` (`stem` the project file's name without its extension, else the file base of its only airfoil, else `project`; `file_stem` sanitized) and the filter `Parquet (*.parquet)`; cancel: `Export cancelled`. The file (17.1) holds every run of the project, a row a run by number, and every column of the run table (19.17.1), the hidden ones too, in the order the log shows them (`Run` and `Airfoil`, then the others in the user's order). A measure the background measuring (15.4) has not reached yet is null. It takes the target's place only when it is whole. Status `Exported {n} run(s) to {path}`; an error: `Could not export the runs: {e}` with the error chime.]
 
 ### 19.16 Projects in the window (`ProjectManager`)
 

@@ -21,6 +21,9 @@ use crate::widgets;
 /// The browser version (packaging/web): no Exit.
 const WEB: bool = cfg!(target_arch = "wasm32");
 
+/// File > Export runs as Parquet, which the browser leaves out.
+const EXPORT_RUNS: &str = "Export runs as Parquet...";
+
 /// A shortcut a browser keeps to itself (a new window): no page is told of
 /// the keys, so the browser version's menu does not name it.
 fn browsers_own(shortcut: &'static str) -> &'static str {
@@ -1067,10 +1070,13 @@ impl App {
             ("Open &project...", "Ctrl+Shift+O"),
             ("&Save project", "Ctrl+S"),
             ("Save project &as...", "Ctrl+Shift+S"),
+            (EXPORT_RUNS, ""),
             ("&Batch convert...", ""),
             ("E&xit", "Alt+F4"),
         ];
-        let m = MenuLayout::of(ui, &entries).with_submenus();
+        // The browser has no Export runs as Parquet: it leaves the entry out.
+        let listed: Vec<(&str, &str)> = entries.iter().copied().filter(|e| !WEB || e.0 != EXPORT_RUNS).collect();
+        let m = MenuLayout::of(ui, &listed).with_submenus();
         if m.item_why(ui, p, entries[0], busy) {
             self.on_new_naca();
         }
@@ -1102,12 +1108,16 @@ impl App {
         if m.item_why(ui, p, entries[9], no_project) {
             self.on_save_project_as();
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        if m.item_why(ui, p, entries[10], unless(!self.projects.runs().is_empty(), "No runs yet: fit an airfoil first")) {
+            self.on_export_runs();
+        }
         menu_separator(ui);
-        if m.item_why(ui, p, entries[10], files) {
+        if m.item_why(ui, p, entries[11], files) {
             self.dialog = Some(Dialog::batch());
         }
         menu_separator(ui);
-        if m.item_why(ui, p, entries[11], WEB.then_some("The browser closes the page")) {
+        if m.item_why(ui, p, entries[12], WEB.then_some("The browser closes the page")) {
             ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
         }
     }

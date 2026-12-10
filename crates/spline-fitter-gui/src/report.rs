@@ -189,11 +189,7 @@ pub(crate) struct JunctionFact {
     pub caution: Option<String>,
 }
 
-/// The derivative order a fitted continuity label links: 3 of "G3" or
-/// "C3", 0 of what it cannot read.
-pub(crate) fn order_of(label: &str) -> usize {
-    label.get(1..2).and_then(|d| d.parse().ok()).unwrap_or(0)
-}
+pub(crate) use spline_fitter::analysis::order_of;
 
 fn fact(label: impl Into<String>, value: impl Into<String>) -> Fact {
     Fact { label: label.into(), value: value.into(), note: None, alert: false, tip: "", head: false, caution: None }

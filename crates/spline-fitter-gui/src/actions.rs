@@ -741,6 +741,46 @@ impl App {
         }
     }
 
+    /// File > Export runs as Parquet (desktop): the log's table, a row a
+    /// run and every column, hidden ones too, in the log's order, with
+    /// real types ([`spline_fitter::runs_parquet`]).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn on_export_runs(&mut self) {
+        if self.projects.runs().is_empty() {
+            return self.set_status("No runs to export");
+        }
+        // Named after the project's file, else as Save project as names it.
+        let base = match (&self.projects.path, self.projects.airfoils()) {
+            (Some(path), _) => path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(),
+            (None, [only]) => only.outline.file_base().to_string(),
+            (None, _) => String::new(),
+        };
+        let default = format!("{}_runs.parquet", file_stem(&base, "project"));
+        let Some(path) = self
+            .file_dialog()
+            .set_title("Export runs as Parquet")
+            .set_directory(crate::parent::home())
+            .set_file_name(default)
+            .add_filter("Parquet", &["parquet"])
+            .save_file()
+        else {
+            return self.set_status("Export cancelled");
+        };
+        self.export_runs(&path);
+    }
+
+    /// Writes the runs table to `path` (File > Export runs as Parquet).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn export_runs(&mut self, path: &Path) {
+        let Some(file) = &self.projects.file else {
+            return self.set_status("No runs to export");
+        };
+        match spline_fitter::runs_parquet::save(file, &self.explorer.table_order(), path) {
+            Ok(rows) => self.set_status(format!("Exported {} to {}", format_count(rows, "run"), path.display())),
+            Err(e) => self.fail(format!("Could not export the runs: {}", lower_first(&e.0))),
+        }
+    }
+
     /// View > Fit report: the report of the shown fit, in the report
     /// column (shown again if it was hidden), or the sheet's Report tab
     /// where the column is folded. Without a fit the report says how to

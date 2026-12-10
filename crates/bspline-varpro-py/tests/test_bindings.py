@@ -1,5 +1,8 @@
 """The Python module: `maturin develop` in crates/bspline-varpro-py, then pytest."""
+import json
 import math
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 
@@ -285,3 +288,43 @@ def test_few_points_get_company_on_their_smoothest_curve():
 def test_bad_input_raises_value_error(naca2412, call, message):
     with pytest.raises(ValueError, match=message):
         call(bv.split_sections(naca2412))
+
+
+FIXTURES = Path(__file__).resolve().parents[2] / "spline-fitter" / "tests" / "fixtures"
+
+
+def test_runs_table_writes_the_logs_table_as_parquet(tmp_path):
+    project = FIXTURES / "format3.asfproj"
+    out = tmp_path / "runs.parquet"
+    table = bv.runs_table(str(project), str(out))
+    assert out.exists()
+    pa = pytest.importorskip("pyarrow")
+    assert table is not None and table.num_rows >= 3
+    assert table.column_names[:4] == ["Run", "Airfoil", "Max deviation", "RMS deviation"]
+    assert "Worst point side" in table.column_names
+    assert table.schema.field("Run").type == pa.uint32()
+    assert table.schema.field("Degree").type == pa.int64()
+    assert table.schema.field("Converged").type == pa.bool_()
+    assert table.schema.field("Date").type == pa.timestamp("us", tz="UTC")
+    counts = table.schema.field("Control points").type
+    assert pa.types.is_list(counts) and counts.value_type == pa.int64()
+    stored = json.loads(project.read_text(encoding="utf-8"))
+    # The dates as microseconds (UTC): pyarrow turns a zoned timestamp into
+    # a datetime only with a time zone database, which Windows lacks.
+    micros = table.column("Date").cast(pa.int64()).to_pylist()
+    rows = {row["Run"]: (row, at) for row, at in zip(table.drop_columns(["Date"]).to_pylist(), micros)}
+    epoch = datetime(1970, 1, 1, tzinfo=timezone.utc)
+    for airfoil in stored["airfoils"]:
+        for run in airfoil["runs"]:
+            row, at = rows[run["number"]]
+            assert row["Airfoil"] in (airfoil["name"], airfoil["file"])
+            assert row["Degree"] == run["settings"]["degree"]
+            # Bit for bit as the project keeps it.
+            assert row["Max deviation"] == run["report"]["max_deviation"]
+            assert row["RMS deviation"] == run["report"]["rms_deviation"]
+            assert at == (datetime.fromisoformat(run["date"]) - epoch) // timedelta(microseconds=1)
+            # A setting the run did not use: null.
+            if row["Optimizer"] == "Direct LSQ":
+                assert row["Parameterization"] is not None and row["Knots"] is None
+            else:
+                assert row["Parameterization"] is None and row["Knots"] is not None
