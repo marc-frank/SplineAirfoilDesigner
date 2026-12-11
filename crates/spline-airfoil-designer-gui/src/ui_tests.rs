@@ -2627,6 +2627,33 @@ fn plots_autoscale() {
     assert!(h.state().main_plot.view.follow, "a double-click autoscales");
 }
 
+#[test]
+fn the_pinned_run_and_airfoil_columns_scroll_the_log() {
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 41, true);
+    h.state_mut().settings.optimizer = OptimizerType::DirectLsq;
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    append_runs(&mut h, 100);
+    h.run_steps(3);
+    let table = h.state().explorer.table_rect;
+    for x in [table.left() + 40.0, table.left() + 130.0] {
+        h.state_mut().explorer.scroll_to[1] = Some(0.0);
+        h.run_steps(2);
+        h.input_mut().events.push(egui::Event::PointerMoved(egui::pos2(x, table.center().y)));
+        h.run_steps(1);
+        h.input_mut().events.push(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Line, delta: egui::vec2(0.0, -3.0),
+            modifiers: Default::default(), phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Wheel,
+        });
+        h.run_steps(40);
+        assert!(h.state().explorer.scrolled > 100.0, "over the pinned column at {x}");
+        assert_eq!(h.state().explorer.scrolled_across, 0.0);
+    }
+}
+
 /// The tolerance can limit the RMS deviation instead of the largest: the
 /// sidebar names the field for it, and the search, its folder and the
 /// readout follow.

@@ -2392,6 +2392,16 @@ impl App {
         let selected = &self.projects.selected;
         let mut cells_response = None;
         let scrolled = area_.show_viewport(&mut cells_ui, |ui, visible| {
+            // The pinned names share this vertical scroll position but
+            // live outside this ScrollArea's viewport.
+            if ui.ctx().rect_contains_pointer(ui.layer_id(), pinned_rect) {
+                let delta = ui.input_mut(|i| {
+                    let y = i.smooth_scroll_delta.y;
+                    i.smooth_scroll_delta.y = 0.0;
+                    y
+                });
+                ui.scroll_with_delta_animation(egui::vec2(0.0, delta), egui::style::ScrollAnimation::none());
+            }
             drawn = visible.min.to_vec2();
             let (all, _) = ui.allocate_exact_size(content, Sense::hover());
             let response = ui.interact(viewport, grid.with("cells"), Sense::CLICK);
