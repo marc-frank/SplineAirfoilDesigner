@@ -475,8 +475,6 @@ pub struct Deviation {
     /// The whiskers of the points beyond the tolerance (among the strokes
     /// too), by side: misses, drawn in alert.
     pub beyond: [Vec<[Vec2; 2]>; 2],
-    /// Those of them cut at the cap: the break mark goes on them.
-    pub broken: Vec<[Vec2; 2]>,
 }
 
 /// +1 when the points run counterclockwise, else -1: the rule the sides
@@ -487,9 +485,9 @@ pub use spline_airfoil_designer::geometry::orientation;
 /// sign: a whisker of length `scale · |distance|` along the outward normal,
 /// by its side (inside or outside the curve); at scale 1 every length is
 /// the real distance. With a `limit` (the tolerance, a real distance) the
-/// points farther from the curve are also listed as beyond it, and their
-/// whiskers longer than `cap` (drawn length) are cut there.
-pub fn deviation(coords: &[Vec2], feet: &FootPoints, scale: f64, limit: Option<f64>, cap: f64) -> Option<Deviation> {
+/// points farther from the curve are also listed as beyond it. The limit
+/// affects their styling only: every whisker uses the same scale.
+pub fn deviation(coords: &[Vec2], feet: &FootPoints, scale: f64, limit: Option<f64>) -> Option<Deviation> {
     let positive = |v: f64| v.is_finite() && v > 0.0;
     if coords.len() < 2 || !positive(scale) {
         return None;
@@ -500,10 +498,7 @@ pub fn deviation(coords: &[Vec2], feet: &FootPoints, scale: f64, limit: Option<f
     let side = |v: f64| if v > 0.0 { OUTSIDE } else { INSIDE };
     let normal = |i: usize| feet.normal[i] * out_sign;
     let beyond = |i: usize| limit.is_some_and(|l| outward[i].abs() > l);
-    let reach = |i: usize| {
-        let length = scale * outward[i].abs();
-        if beyond(i) { length.min(cap) } else { length }
-    };
+    let reach = |i: usize| scale * outward[i].abs();
     let tips: Vec<Vec2> = (0..coords.len()).map(|i| feet.foot[i] + normal(i) * reach(i)).collect();
     let mut out = Deviation::default();
     let mut run = vec![tips[0]];
@@ -513,9 +508,6 @@ pub fn deviation(coords: &[Vec2], feet: &FootPoints, scale: f64, limit: Option<f
         out.dots[s].push(tips[i]);
         if beyond(i) {
             out.beyond[s].push([feet.foot[i], tips[i]]);
-            if scale * outward[i].abs() > cap {
-                out.broken.push([feet.foot[i], tips[i]]);
-            }
         }
         let next = i + 1;
         if next == coords.len() {
@@ -594,18 +586,22 @@ mod tests {
         assert_eq!(CombLaw::Linear.length(100.0, 1.0), 100.0);
     }
 
-    /// A whisker beyond the tolerance longer than the cap is cut there and
-    /// marked broken; one within it never is.
+    /// A missed tolerance changes only the styling, never a whisker's
+    /// length or the envelope and tips beside it.
     #[test]
-    fn long_misses_are_cut_at_the_cap() {
+    fn misses_use_the_same_geometry_as_other_deviations() {
         let c = arc();
         let (coords, mut feet) = off_arc(&c, 1e-3);
         feet.distance[0] = 1e-2;
-        let d = deviation(&coords, &feet, 1.0, Some(5e-3), 4e-3).unwrap();
-        assert_eq!(d.broken.len(), 1);
-        assert!((longest_whisker(&d) - 4e-3).abs() < 1e-12);
-        let d = deviation(&coords, &feet, 10.0, Some(5e-2), 4e-3).unwrap();
-        assert!(d.broken.is_empty() && (longest_whisker(&d) - 0.1).abs() < 1e-12);
+        for scale in [1.0, 10.0, 1e6] {
+            let missed = deviation(&coords, &feet, scale, Some(5e-3)).unwrap();
+            let within = deviation(&coords, &feet, scale, Some(5e-2)).unwrap();
+            assert!(missed.beyond.iter().any(|side| !side.is_empty()));
+            assert!(within.beyond.iter().all(Vec::is_empty));
+            assert_eq!(missed.strokes, within.strokes);
+            assert_eq!(missed.dots, within.dots);
+            assert!((longest_whisker(&missed) - scale * 1e-2).abs() < 1e-10);
+        }
     }
 
     /// The teeth of a comb as lines from the curve, each `0.05` long where
@@ -781,10 +777,10 @@ mod tests {
             };
         }
         let coords: Vec<Vec2> = (0..feet.foot.len()).map(|i| feet.foot[i] + feet.normal[i] * feet.distance[i]).collect();
-        let d = deviation(&coords, &feet, 50.0, Some(5e-4), f64::INFINITY).unwrap();
+        let d = deviation(&coords, &feet, 50.0, Some(5e-4)).unwrap();
         let far = |k: usize| (0..coords.len()).filter(|i| i % 3 == k).count();
         assert_eq!((d.beyond[OUTSIDE].len(), d.beyond[INSIDE].len()), (far(0), far(1)));
-        assert!(deviation(&coords, &feet, 50.0, None, f64::INFINITY).unwrap().beyond.iter().all(Vec::is_empty));
+        assert!(deviation(&coords, &feet, 50.0, None).unwrap().beyond.iter().all(Vec::is_empty));
     }
 
     #[test]
@@ -792,7 +788,7 @@ mod tests {
         let c = arc();
         let (coords, feet) = off_arc(&c, 1e-3);
         for scale in [1.0, 2.0, 10.0] {
-            let d = deviation(&coords, &feet, scale, None, f64::INFINITY).unwrap();
+            let d = deviation(&coords, &feet, scale, None).unwrap();
             assert!((longest_whisker(&d) - scale * 1e-3).abs() < 1e-12);
         }
     }
@@ -824,7 +820,7 @@ mod tests {
         let c = arc();
         for (offset, side) in [(1e-3, OUTSIDE), (-1e-3, INSIDE)] {
             let (coords, feet) = off_arc(&c, offset);
-            let d = deviation(&coords, &feet, 50.0, None, f64::INFINITY).unwrap();
+            let d = deviation(&coords, &feet, 50.0, None).unwrap();
             assert_eq!(d.strokes[side].teeth.len(), coords.len());
             assert!(d.strokes[1 - side].teeth.is_empty() && d.dots[1 - side].is_empty());
             for [foot, tip] in &d.strokes[side].teeth {
@@ -837,7 +833,7 @@ mod tests {
         feet.foot.reverse();
         feet.normal = feet.normal.iter().rev().map(|n| -n).collect();
         feet.distance = feet.distance.iter().map(|d| -d).collect();
-        let d = deviation(&coords, &feet, 50.0, None, f64::INFINITY).unwrap();
+        let d = deviation(&coords, &feet, 50.0, None).unwrap();
         assert_eq!(d.dots[INSIDE].len(), coords.len());
         for [foot, tip] in &d.strokes[INSIDE].teeth {
             assert!(tip.norm() > foot.norm() + 1e-3);
@@ -853,7 +849,7 @@ mod tests {
             *d = if i < 4 { 1e-3 } else { -3e-3 };
         }
         let coords: Vec<Vec2> = (0..feet.foot.len()).map(|i| feet.foot[i] + feet.normal[i] * feet.distance[i]).collect();
-        let d = deviation(&coords, &feet, 50.0, None, f64::INFINITY).unwrap();
+        let d = deviation(&coords, &feet, 50.0, None).unwrap();
         let (outside, inside) = (&d.strokes[OUTSIDE].envelopes, &d.strokes[INSIDE].envelopes);
         assert_eq!((outside.len(), inside.len()), (1, 1));
         let zero = *outside[0].last().unwrap();

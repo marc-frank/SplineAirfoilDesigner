@@ -2408,6 +2408,35 @@ fn a_missed_tolerance_is_not_a_solver_failure() {
     h.run_steps(3);
     assert!(h.state().main_plot.misses() > 0);
     shot(&mut h, "m_missed_deviation");
+    // At a fixed scale even the misses grow with zoom: there is no
+    // screen-space cap, in either Fixed or Auto mode.
+    h.state_mut().main_plot.deviation_auto = false;
+    h.state_mut().main_plot.deviation_scale = 1e6;
+    h.run_steps(2);
+    let lengths = |h: &Harness<'static, App>| h.state().main_plot.drawn.deviation.as_ref().unwrap().beyond.iter()
+        .flatten().map(|[a, b]| (b - a).norm()).collect::<Vec<_>>();
+    let before = lengths(&h);
+    h.state_mut().main_plot.deviation_scale = 2e6;
+    h.run_steps(2);
+    let after = lengths(&h);
+    assert!(before.iter().zip(&after).all(|(a, b)| (b - 2.0 * a).abs() < 1e-8));
+    let old_scale = h.state().main_plot.drawn.scale;
+    let b = h.state().main_plot.view.shown.unwrap();
+    h.state_mut().main_plot.put_back(Some(egui_plot::PlotBounds::from_min_max(
+        [b.center().x - b.width() / 4.0, b.center().y - b.height() / 4.0],
+        [b.center().x + b.width() / 4.0, b.center().y + b.height() / 4.0],
+    )));
+    h.run_steps(3);
+    assert_eq!(lengths(&h), after, "zoom leaves fixed lengths in data units");
+    assert!(h.state().main_plot.drawn.scale > old_scale * 1.9);
+    h.state_mut().main_plot.deviation_auto = true;
+    h.run_steps(2);
+    let scale = h.state().main_plot.drawn.scale;
+    let auto = lengths(&h);
+    assert!(auto.iter().any(|length| length * scale > 42.0), "Auto does not cap extreme misses");
+    let ratio = report.max_deviation / report.tolerance.unwrap();
+    let longest = auto.iter().copied().fold(0.0, f64::max) * scale;
+    assert!((longest - 14.0 * ratio).abs() < longest * 1e-8, "the largest miss uses the same automatic scale: {longest}");
 }
 
 /// The Curvature points toggle marks on the curve the extrema the fit
@@ -3025,6 +3054,9 @@ fn the_tolerance_line_is_drawn_from_the_data() {
         app.settings.tolerance = 1e-4;
     }
     h.run_steps(2);
+    assert!(h.state().main_plot.tolerance_line.is_empty(), "Deviation off hides the tolerance line");
+    h.state_mut().main_plot.deviation_on = true;
+    h.run_steps(2);
     let before = h.state().main_plot.tolerance_line.clone();
     let data = h.state().airfoil.as_ref().unwrap().coordinates.clone();
     assert_eq!(before.len(), data.len());
@@ -3042,6 +3074,11 @@ fn the_tolerance_line_is_drawn_from_the_data() {
         assert!(((on_line - q).norm() - scale * 1e-4).abs() < 1e-12);
     }
     assert!(h.state().main_plot.drawn.key.contains(&"Deviation 100 times its size".to_string()));
+    h.state_mut().main_plot.deviation_on = false;
+    h.run_steps(2);
+    assert!(h.state().main_plot.tolerance_line.is_empty());
+    h.state_mut().main_plot.deviation_on = true;
+    h.run_steps(2);
     let before = h.state().main_plot.tolerance_line.clone();
     h.state_mut().on_fit();
     finish(&mut h);
@@ -8367,7 +8404,7 @@ fn the_profile_draws_every_layer() {
 /// callout: "Max deviation 8.24e-06, 4.1 times the tolerance". Off, the
 /// knots and the curvature points are not drawn, though still measured:
 /// beside the target only what is never a toggle's (the chord, the data,
-/// the junctions, the tolerance line) and what is on (the curve and the
+/// the junctions) and what is on (the curve and the
 /// control polygon).
 #[test]
 fn a_miss_shows_its_worst_point() {
@@ -8387,7 +8424,7 @@ fn a_miss_shows_its_worst_point() {
     assert!(text.starts_with("Max deviation ") && text.ends_with(" times the tolerance"), "{text}");
     assert!(h.state().regions.profile.contains_rect(rect));
     assert!(drawn.key_rect.is_none_or(|k| !k.intersects(rect)), "the key never covers the callout");
-    assert_eq!(drawn.layers, ["chord", "tolerance line", "polygon", "data", "curve", "junctions", "worst point"]);
+    assert_eq!(drawn.layers, ["chord", "polygon", "data", "curve", "junctions", "worst point"]);
     shot(&mut h, "p4_miss");
 }
 
@@ -8628,6 +8665,8 @@ fn a_millimetre_turned_airfoil_says_its_lengths_and_places_in_chords() {
     assert!(texts.contains(&number(t, ".3g")), "Auto's value {} in {texts:?}", number(t, ".3g"));
     assert!(h.query_by_label("One unit of the file's last decimal").is_some());
     // The tolerance line: drawn in millimetres, said in chords.
+    h.state_mut().main_plot.deviation_on = true;
+    h.run_steps(2);
     let lines = h.state().main_plot.drawn.key.clone();
     assert!(lines.contains(&format!("Deviation against the tolerance: the phantom line is {}", number(t, "g"))), "{lines:?}");
     h.state_mut().main_plot.deviation_auto = false;

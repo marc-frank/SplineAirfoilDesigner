@@ -1230,9 +1230,10 @@ pub struct Drawn {
     pub compared_clicked: Option<usize>,
     /// The data drawn as dots (too dense for rings).
     pub dots: bool,
-    /// Comb teeth cut at the clip, deviation whiskers cut with a break.
+    /// Comb teeth cut at the clip.
     pub clipped_teeth: usize,
-    pub broken: usize,
+    #[cfg(test)]
+    pub deviation: Option<Deviation>,
     /// The readout of the point under the pointer.
     pub hover: Option<String>,
     /// The tolerance line as drawn, in data units.
@@ -1764,16 +1765,16 @@ impl MainPlot {
             Some(self.deviation_scale)
         };
         if let (true, Some(feet), Some(factor)) = (self.deviation_on, &self.feet, deviation_scale) {
-            let cap = f64::from(size::WHISKER_CLIP) / scale;
-            if let Some(d) = deviation(&self.data, feet, factor, self.tolerance_length(), cap) {
-                drawn.broken = d.broken.len();
+            if let Some(d) = deviation(&self.data, feet, factor, self.tolerance_length()) {
                 paint_deviation(c, p, &d);
+                #[cfg(test)]
+                { drawn.deviation = Some(d); }
                 drawn.layers.push("deviation");
             }
         }
         // 4. The tolerance limit: a phantom line the reference length out
         // from the data.
-        if let Some(t) = self.tolerance_length() {
+        if let Some(t) = self.tolerance_length().filter(|_| self.deviation_on) {
             let reach = if self.deviation_auto { f64::from(size::DEVIATION_REFERENCE) / scale } else { t * self.deviation_scale };
             drawn.tolerance_line = tolerance_line(&self.data, reach);
             c.polyline(drawn.tolerance_line.iter().map(xy), Stroke::new(Line::Phantom.width(), p.pencil), Line::Phantom);
@@ -2319,8 +2320,7 @@ fn paint_comb(c: &Canvas, p: &Palette, teeth: &CombTeeth, settings: &CombSetting
     cut
 }
 
-/// The deviation's whiskers, envelopes and tips; the misses in alert, a
-/// break mark on those cut short.
+/// The deviation's whiskers, envelopes and tips; the misses in alert.
 fn paint_deviation(c: &Canvas, p: &Palette, d: &Deviation) {
     let thin = Stroke::new(Line::Thin.width(), p.pencil);
     for Strokes { teeth, envelopes } in &d.strokes {
@@ -2341,18 +2341,6 @@ fn paint_deviation(c: &Canvas, p: &Palette, d: &Deviation) {
     }
     for side in [INSIDE, OUTSIDE] {
         c.segments(&d.beyond[side], Stroke::new(Line::Thick.width(), p.alert));
-    }
-    // A break: a gap in the whisker near its end, two slashes across it.
-    for [foot, tip] in &d.broken {
-        let (Some(a), Some(b)) = (c.screen(xy(foot)), c.screen(xy(tip))) else { continue };
-        let along = (b - a).normalized();
-        let across = EVec2::new(-along.y, along.x);
-        let gap = [b - along * 9.0, b - along * 3.0];
-        c.painter.line_segment(gap, Stroke::new(Line::Thick.width() + 2.0, p.sheet));
-        let slant = (across + along * 0.6).normalized() * (size::BREAK_SLASH / 2.0);
-        for at in [b - along * 7.5, b - along * 4.5] {
-            c.painter.line_segment([at - slant, at + slant], Stroke::new(Line::Medium.width(), p.alert));
-        }
     }
     for side in [INSIDE, OUTSIDE] {
         let ends: Vec<Vec2> = d.beyond[side].iter().map(|w| w[1]).collect();

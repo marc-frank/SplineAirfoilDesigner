@@ -571,12 +571,8 @@ pub mod size {
     pub const COMB_CLIP: f32 = 64.0;
     pub const COMB_CLIP_GAP: f32 = 3.0;
     pub const COMB_CAP: f32 = 4.0;
-    /// Deviation at its automatic scale: the reference is this long, and a
-    /// whisker beyond the tolerance longer than `WHISKER_CLIP` is cut with
-    /// a break mark of two slashes `BREAK_SLASH` long.
+    /// Deviation at its automatic scale: the reference is this long.
     pub const DEVIATION_REFERENCE: f32 = 14.0;
-    pub const WHISKER_CLIP: f32 = 42.0;
-    pub const BREAK_SLASH: f32 = 3.0;
     /// A junction: an ink tick across the curve, and its chip out along the
     /// normal, moved along the curve by up to `CHIP_SLIDE` to keep off the
     /// data.

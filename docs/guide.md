@@ -27,8 +27,10 @@ What SplineAirfoilDesigner does, feature by feature. The
   curvature extrema, junction continuity, leading-edge radius, maximum
   thickness and camber with a chart along the chord.
 - **Plots**: knots, a curvature comb (κ to d³κ/ds³) and the deviation of every
-  point magnified along the normal with the tolerance band, live while a fit
-  runs; convergence; and a comparison of the project's runs along any column.
+  point magnified along the normal, live while a fit runs. Deviation also
+  shows the dashed tolerance line. Auto and Fixed use the same scale for
+  misses as for every other point. Other plots show convergence and compare
+  the project's runs along any column.
 - **Projects**: every fit is kept as a run in a `.splineairfoil` file
   (standard JSON; the `.asfproj` files of Airfoil Spline Fitter open too), each refit of a tolerance search too; the explorer filters, sorts
   and lays out the runs as rows, as columns or as a chart, and applies a run's settings. A project holds any
