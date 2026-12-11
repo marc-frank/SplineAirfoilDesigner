@@ -14,6 +14,17 @@ messages are `spline_airfoil_designer::project::wire`.
 Release packaging: `packaging/` and `.github/workflows/`.
 [docs/spec.md](docs/spec.md) specifies the behaviour.
 
+## Commit credits
+
+Keep the user's authorship and existing co-author credits. For implementation,
+review or adopted advice, credit each contributing model once. Use its actual
+name and tool, without separate role labels. Examples include
+
+```text
+Co-Authored-By: GPT-6.3 Astra (Codex) <noreply@openai.com>
+Co-Authored-By: Gemini 4 Hydrogen (Antigravity) <176961590+gemini-code-assist[bot]@users.noreply.github.com>
+```
+
 ## GUI design language
 
 The GUI follows the **Logbook** design language: read
