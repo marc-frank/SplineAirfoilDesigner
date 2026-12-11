@@ -1289,6 +1289,9 @@ blur 24) over the scrim.
 
 The wheel glides rather than jumps: 350 ms per notch for scrolling, 650 ms
 for zooming a plot about the cursor, each from 0 (off) to 1000, saved.
+The profile, charts and trace advance the zoom on every frame, even
+while the wheel is turning. A glide starts with the wheel event and
+excludes earlier idle time. Pinching zooms directly about the fingers.
 Over a number field the wheel steps its value. The one other animation
 is the settings sections opening and closing (120 ms, cubic ease-out; at
 once where the browser asks for reduced motion). Nothing else animates.

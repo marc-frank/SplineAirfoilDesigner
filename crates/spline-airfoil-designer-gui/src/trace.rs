@@ -650,7 +650,7 @@ impl ComparedLines {
 struct Glide {
     from: (f64, f64),
     to: (f64, f64),
-    start: Instant,
+    clock: crate::widgets::ZoomClock,
 }
 
 /// The probe: the one place along the outline that the profile, the
@@ -742,11 +742,6 @@ impl Default for Trace {
     }
 }
 
-/// The ease of a glide: an ease-out cubic.
-fn ease(t: f64) -> f64 {
-    1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(3)
-}
-
 /// `(lo, hi)` moved into 0 to 1, as wide as it is (at most 1, at least the
 /// least span).
 fn clamp_view((lo, hi): (f64, f64)) -> (f64, f64) {
@@ -805,7 +800,7 @@ impl Trace {
             self.view = to;
             self.glide = None;
         } else {
-            self.glide = Some(Glide { from: self.view, to, start: Instant::now() });
+            self.glide = Some(Glide { from: self.view, to, clock: Default::default() });
         }
     }
 
@@ -845,18 +840,15 @@ impl Trace {
         }
     }
 
-    /// Advances a glide; whether one still runs.
-    fn step(&mut self, motion_ms: u64) -> bool {
-        let Some(g) = &self.glide else { return false };
-        let t = if motion_ms == 0 { 1.0 } else { g.start.elapsed().as_secs_f64() * 1000.0 / motion_ms as f64 };
-        let e = ease(t);
-        self.view = (g.from.0 + (g.to.0 - g.from.0) * e, g.from.1 + (g.to.1 - g.from.1) * e);
-        if t >= 1.0 {
+    fn step(&mut self, ctx: &egui::Context, motion_ms: u64) {
+        let Some(g) = &mut self.glide else { return };
+        let e = g.clock.advance(ctx, motion_ms);
+        if e >= 1.0 {
             self.view = g.to;
             self.glide = None;
-            return false;
+        } else {
+            self.view = (g.from.0 + (g.to.0 - g.from.0) * e, g.from.1 + (g.to.1 - g.from.1) * e);
         }
-        true
     }
 
     /// The data point next to `i` in station order, `by` steps on.
@@ -946,9 +938,6 @@ impl Trace {
         if self.measured.as_ref().is_some_and(|m| m.shape != m.key) {
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(LIVE_SHAPE_MS as u64));
         }
-        if self.step(motion_ms) {
-            ui.ctx().request_repaint();
-        }
         // The rectangles: each channel's title line and plot area, then the
         // axis row.
         let mut y = rect.top();
@@ -972,13 +961,17 @@ impl Trace {
             let notches = crate::widgets::wheel_notches(ui.ctx());
             if notches != 0.0 {
                 let at = ui.ctx().input(|i| i.pointer.hover_pos()).map_or((lo + hi) / 2.0, |q| station_at(q.x));
-                let factor = (1.02f64.ln() * 15.0 * notches).exp();
+                let factor = crate::widgets::wheel_log_zoom(notches).exp();
                 let (a, b) = self.target();
                 self.go((at - (at - a) / factor, at + (b - at) / factor), motion_ms);
-                ui.ctx().request_repaint();
             }
         }
-        if response.dragged() {
+        let touch = crate::widgets::touch_gesture(ui, body);
+        if let Some((pos, factor)) = crate::widgets::pinch(&response, touch) {
+            let at = station_at(pos.x);
+            self.go((at - (at - lo) / f64::from(factor), at + (hi - at) / f64::from(factor)), 0);
+        }
+        if response.dragged() && touch.is_none() {
             let dx = f64::from(response.drag_delta().x);
             let span = hi - lo;
             self.glide = None;
@@ -987,6 +980,7 @@ impl Trace {
         if response.double_clicked() {
             self.go((0.0, 1.0), motion_ms);
         }
+        self.step(ui.ctx(), motion_ms);
         let measured = self.measured.as_ref().expect("measured above");
         let (lo, hi) = self.view;
         let to_x = |s: f64| x0 + ((s - lo) / (hi - lo)) as f32 * width;

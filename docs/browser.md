@@ -24,6 +24,8 @@ In the browser:
   100 pixels (Chrome, Edge, Safari) or 3 lines (Firefox), and the page
   counts either as one notch, so a notch zooms a plot, steps a number and
   scrolls a list as far as in the desktop app.
+- Pinch with two fingers to zoom the profile, trace or a chart. The plot
+  keeps the point between your fingers in place.
 - In Chrome and Edge, files are opened and saved through the File System
   Access API: Save writes over the opened project, recent files reopen,
   a folder of airfoils opens, and the splines of the selected runs are

@@ -8,8 +8,6 @@
 //! order. Log axes plot `log10` of the values with decade labels. The
 //! wheel zooms about the cursor in a short glide.
 
-use web_time::Instant;
-
 use eframe::egui::{self, Color32, Pos2, Rect, Response, Stroke, Ui, Vec2 as EVec2};
 use egui_plot::{Plot, PlotBounds, PlotPoint, PlotTransform};
 use spline_airfoil_designer::analysis::{foot_points, FootPoints};
@@ -27,7 +25,7 @@ use crate::theme::{size, typeface, Glyph, Line, Palette};
 struct Glide {
     total: f64,
     done: f64,
-    start: Instant,
+    clock: crate::widgets::ZoomClock,
     center: PlotPoint,
 }
 
@@ -497,7 +495,8 @@ pub fn show_plot(
     // Shift-drag is a box select where the plot has one: no panning then,
     // and the drag is not the user's move of the view.
     let boxing = view.box_select && (view.boxing || ui.input(|i| i.modifiers.shift));
-    if boxing {
+    let touch = crate::widgets::touch_gesture(ui, frame);
+    if boxing || touch.is_some() {
         plot = plot.allow_drag(false);
     }
     // An automatic range is padded by 1/sqrt(pixels) of its width, 2 to 10 %.
@@ -611,7 +610,7 @@ pub fn show_plot(
                     if notches != 0.0 {
                         let b = plot_ui.plot_bounds();
                         let center = PlotPoint::new((b.min()[0] + b.max()[0]) / 2.0, (b.min()[1] + b.max()[1]) / 2.0);
-                        *glide = Some(Glide { total: 1.02f64.ln() * 15.0 * notches, done: 0.0, start: Instant::now(), center });
+                        *glide = Some(Glide { total: crate::widgets::wheel_log_zoom(notches), done: 0.0, clock: Default::default(), center });
                         user_moved = true;
                     }
                     autoscale_key = key(egui::Key::Num0);
@@ -622,30 +621,29 @@ pub fn show_plot(
                 if response.hovered() && zooms {
                     let notches = crate::widgets::wheel_notches(plot_ui.ctx());
                     if notches != 0.0 {
-                        let log = 1.02f64.ln() * 15.0 * notches;
+                        let log = crate::widgets::wheel_log_zoom(notches);
                         let remaining = glide.as_ref().map_or(0.0, |g| g.total * (1.0 - g.done));
                         let center = plot_ui.pointer_coordinate().unwrap_or_else(|| {
                             let b = plot_ui.plot_bounds();
                             PlotPoint::new((b.min()[0] + b.max()[0]) / 2.0, (b.min()[1] + b.max()[1]) / 2.0)
                         });
-                        *glide = Some(Glide { total: log + remaining, done: 0.0, start: Instant::now(), center });
+                        *glide = Some(Glide { total: log + remaining, done: 0.0, clock: Default::default(), center });
                         user_moved = true;
                     }
                 }
+                if let Some((at, factor)) = crate::widgets::pinch(&response, touch) {
+                    *glide = None;
+                    let center = plot_ui.transform().value_from_position(at);
+                    plot_ui.zoom_bounds(EVec2::splat(factor), center);
+                    user_moved = true;
+                }
                 if let Some(g) = glide {
-                    let progress = if motion_ms == 0 {
-                        1.0
-                    } else {
-                        let t = (g.start.elapsed().as_secs_f64() * 1000.0 / motion_ms as f64).min(1.0);
-                        1.0 - (1.0 - t).powi(3)
-                    };
+                    let progress = g.clock.advance(plot_ui.ctx(), motion_ms);
                     let factor = (g.total * (progress - g.done)).exp() as f32;
                     plot_ui.zoom_bounds(EVec2::splat(factor), g.center);
                     g.done = progress;
                     if progress >= 1.0 {
                         *glide = None;
-                    } else {
-                        plot_ui.ctx().request_repaint();
                     }
                 }
             })

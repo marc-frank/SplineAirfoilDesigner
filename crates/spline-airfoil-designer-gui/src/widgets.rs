@@ -1172,6 +1172,61 @@ pub fn wheel_notches(ctx: &egui::Context) -> f64 {
     })
 }
 
+/// The profile, charts and trace share a wheel step and a cubic glide.
+pub fn wheel_log_zoom(notches: f64) -> f64 {
+    1.02f64.ln() * 15.0 * notches
+}
+
+#[derive(Default)]
+pub struct ZoomClock {
+    elapsed: f64,
+}
+
+impl ZoomClock {
+    /// Advance even on the first frame of a new wheel step, so a stream
+    /// of steps never stalls. Exclude idle time before the step and
+    /// limit the jump after a delayed repaint.
+    pub fn advance(&mut self, ctx: &egui::Context, motion_ms: u64) -> f64 {
+        if motion_ms == 0 {
+            return 1.0;
+        }
+        let dt = ctx.input(|i| if self.elapsed == 0.0 { i.stable_dt.min(i.predicted_dt) } else { i.stable_dt });
+        self.elapsed += f64::from(dt.clamp(0.0, 0.1));
+        let t = (self.elapsed * 1000.0 / motion_ms as f64).min(1.0);
+        if t < 1.0 {
+            ctx.request_repaint();
+        }
+        1.0 - (1.0 - t).powi(3)
+    }
+}
+
+/// Touch has its own centre. Native trackpad zoom follows the pointer.
+/// Read only Zoom events here: Ctrl+wheel is already a wheel step.
+pub fn pinch(response: &egui::Response, touch: Option<egui::MultiTouchInfo>) -> Option<(egui::Pos2, f32)> {
+    let (at, factor) = if let Some(t) = touch {
+        (t.center_pos, t.zoom_delta)
+    } else {
+        let at = response.hover_pos()?;
+        let factor = response.ctx.input(|i| i.events.iter().filter_map(|e| match e {
+            egui::Event::Zoom(factor) => Some(*factor),
+            _ => None,
+        }).product());
+        (at, factor)
+    };
+    (factor.is_finite() && factor > 0.0 && factor != 1.0).then_some((at, factor))
+}
+
+/// A touch gesture owned by this visible plot, respecting the same
+/// input layers as mouse interaction (including embedded dialogs).
+pub fn touch_gesture(ui: &Ui, rect: egui::Rect) -> Option<egui::MultiTouchInfo> {
+    ui.input(|i| i.multi_touch()).filter(|t| {
+        ui.is_enabled()
+            && rect.intersect(ui.clip_rect()).contains(t.start_pos)
+            && ui.ctx().layer_id_at(t.start_pos) == Some(ui.layer_id())
+            && ui.ctx().memory(|m| m.allows_interaction(ui.layer_id()))
+    })
+}
+
 /// The text being typed into a numeric field, until it is committed.
 #[derive(Clone, Default)]
 struct EditBuffer(String);

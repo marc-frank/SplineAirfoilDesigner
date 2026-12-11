@@ -2627,6 +2627,155 @@ fn plots_autoscale() {
     assert!(h.state().main_plot.view.follow, "a double-click autoscales");
 }
 
+/// A stream of wheel events must move the view before the stream ends.
+#[test]
+fn rapid_wheel_zoom_moves_on_every_frame() {
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 41, true);
+    h.run_steps(3);
+    let centre = h.state().regions.profile.center();
+    h.input_mut().events.push(egui::Event::PointerMoved(centre));
+    h.run_steps(1);
+    h.state_mut().zoom_ms = 650;
+    let mut width = h.state().main_plot.view.shown.unwrap().width();
+    for _ in 0..15 {
+        h.input_mut().events.push(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Line,
+            delta: egui::vec2(0.0, 3.0),
+            modifiers: Default::default(),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Wheel,
+        });
+        h.run_steps(1);
+        let next = h.state().main_plot.view.shown.unwrap().width();
+        assert!(next < width * 0.99, "a visible zoom during continuous input: {width} to {next}");
+        width = next;
+    }
+}
+
+/// The trace uses the same frame clock as the profile. A burst at an
+/// off-centre station keeps that station under the pointer.
+#[test]
+fn trace_wheel_zoom_advances_during_a_burst() {
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 41, true);
+    h.run_steps(3);
+    h.state_mut().zoom_ms = 650;
+    let area = h.state().trace.drawn.channels[0].2;
+    let at = area.left_center() + egui::vec2(area.width() / 4.0, 0.0);
+    h.input_mut().events.push(egui::Event::PointerMoved(at));
+    h.run_steps(1);
+    let mut width = 1.0;
+    for _ in 0..8 {
+        h.input_mut().events.push(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Line, delta: egui::vec2(0.0, 0.5),
+            modifiers: Default::default(), phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Wheel,
+        });
+        h.step();
+        let (lo, hi) = h.state().trace.drawn.view;
+        assert!(hi - lo < width, "the trace moves on the input frame");
+        width = hi - lo;
+        assert!((lo + 0.25 * width - 0.25).abs() < 1e-6);
+    }
+    h.run_steps(60);
+    let (lo, hi) = h.state().trace.drawn.view;
+    assert!((hi - lo - 1.02f64.powi(-60)).abs() < 1e-6);
+}
+
+/// A new wheel glide must not spend the time before its wheel event.
+/// Desktop input can arrive after a long reactive gap, focused or not;
+/// fine wheel deltas must retain their fraction of a notch in either case.
+#[test]
+fn wheel_zoom_glides_after_idle_in_either_focus_state() {
+    for focused in [true, false] {
+        for notches in [1.0, 1.0 / 120.0] {
+            let mut h = Harness::builder().with_size([1500.0, 950.0]).with_step_dt(1.0 / 60.0)
+                .wgpu_setup(wgpu_setup()).build_eframe(|cc| App::new(cc));
+            h.state_mut().new_naca_airfoil("2412", 41, true);
+            h.run_steps(3);
+            let centre = h.state().regions.profile.center();
+            h.input_mut().events.push(egui::Event::PointerMoved(centre));
+            h.run_steps(1);
+            h.state_mut().zoom_ms = 650;
+            let before = h.state().main_plot.view.shown.unwrap().width();
+            // A pending repaint can make stable_dt include the whole gap.
+            h.ctx.request_repaint();
+            h.input_mut().time = Some(h.ctx.input(|i| i.time) + 1.0);
+            h.input_mut().focused = focused;
+            h.input_mut().viewports.get_mut(&egui::ViewportId::ROOT).unwrap().focused = Some(focused);
+            h.input_mut().events.push(egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Line,
+                delta: egui::vec2(0.0, notches),
+                modifiers: Default::default(),
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Unknown,
+            });
+            h.run_steps(1);
+            let first = before / h.state().main_plot.view.shown.unwrap().width();
+            let target = (1.02f64.ln() * 15.0 * f64::from(notches)).exp();
+            assert!(first > 1.0 && first < 1.0 + (target - 1.0) * 0.2,
+                "new glide starts partway, focused={focused}, notches={notches}: {first}, target {target}");
+            // A delayed repaint during the glide also leaves intermediate
+            // movement to show, rather than jumping to the target.
+            h.input_mut().time = Some(h.ctx.input(|i| i.time) + 1.0);
+            h.run_steps(1);
+            let stalled = before / h.state().main_plot.view.shown.unwrap().width();
+            assert!(stalled > first && stalled < target,
+                "a stalled frame does not finish the glide: {first} to {stalled}, target {target}");
+            h.input_mut().time = None;
+            h.run_steps(60);
+            let final_factor = before / h.state().main_plot.view.shown.unwrap().width();
+            assert!((final_factor - target).abs() < 1e-5,
+                "fractional wheel distance is preserved, focused={focused}: {final_factor}, target {target}");
+        }
+    }
+}
+
+/// Touch gestures zoom about the two fingers, even without mouse hover.
+#[test]
+fn a_two_finger_pinch_zooms_the_profile() {
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 41, true);
+    h.run_steps(3);
+    let centre = h.state().regions.profile.center();
+    h.input_mut().events.push(egui::Event::PointerMoved(centre));
+    h.run_steps(1);
+    let before = h.state().main_plot.view.shown.unwrap();
+    for (phase, spread) in [(egui::TouchPhase::Start, 30.0), (egui::TouchPhase::Move, 60.0)] {
+        for id in 0..2 {
+            h.input_mut().events.push(egui::Event::Touch {
+                device_id: egui::TouchDeviceId(1), id: egui::TouchId(id), phase,
+                pos: centre + egui::vec2(if id == 0 { -spread } else { spread }, 0.0), force: None,
+            });
+        }
+        h.run_steps(1);
+    }
+    h.run_steps(1);
+    let after = h.state().main_plot.view.shown.unwrap();
+    assert!((before.width() / after.width() - 2.0).abs() < 0.01, "{before:?} to {after:?}");
+    assert!(!h.state().main_plot.view.follow);
+    for id in 0..2 {
+        h.input_mut().events.push(egui::Event::Touch {
+            device_id: egui::TouchDeviceId(1), id: egui::TouchId(id), phase: egui::TouchPhase::End,
+            pos: centre, force: None,
+        });
+    }
+    h.run_steps(2);
+    // Trackpads and Safari can send Zoom events rather than Touch.
+    h.input_mut().events.push(egui::Event::Zoom(0.5));
+    h.run_steps(2);
+    assert!((h.state().main_plot.view.shown.unwrap().width() / before.width() - 1.0).abs() < 0.01);
+    let trace = h.state().trace.drawn.channels[0].2.center();
+    h.input_mut().events.push(egui::Event::PointerMoved(trace));
+    h.run_steps(1);
+    h.input_mut().events.push(egui::Event::Zoom(2.0));
+    h.run_steps(2);
+    let (a, b) = h.state().trace.view_back();
+    assert!((b - a - 0.5).abs() < 0.01, "the trace also pinches: {a} to {b}");
+    assert!((h.state().main_plot.view.shown.unwrap().width() / before.width() - 1.0).abs() < 0.01, "the profile stays put when pinching the trace");
+}
+
 #[test]
 fn the_pinned_run_and_airfoil_columns_scroll_the_log() {
     let mut h = harness();
@@ -2652,6 +2801,42 @@ fn the_pinned_run_and_airfoil_columns_scroll_the_log() {
         assert!(h.state().explorer.scrolled > 100.0, "over the pinned column at {x}");
         assert_eq!(h.state().explorer.scrolled_across, 0.0);
     }
+}
+
+/// Embedded dialogs own touch input just as they own the mouse.
+#[test]
+fn a_pinch_over_a_dialog_leaves_the_plots_alone() {
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 41, true);
+    h.run_steps(3);
+    h.state_mut().dialog = Some(crate::dialogs::Dialog::naca(&h.state().store));
+    h.run_steps(4);
+    let before = h.state().main_plot.view.shown.unwrap();
+    let trace_before = h.state().trace.view_back();
+    for centre in [h.state().regions.profile.center(), h.state().trace.drawn.channels[0].2.center()] {
+        h.input_mut().events.push(egui::Event::PointerMoved(centre));
+        h.run_steps(1);
+        for (phase, spread) in [(egui::TouchPhase::Start, 30.0), (egui::TouchPhase::Move, 60.0)] {
+            for id in 0..2 {
+                h.input_mut().events.push(egui::Event::Touch {
+                    device_id: egui::TouchDeviceId(1), id: egui::TouchId(id), phase,
+                    pos: centre + egui::vec2(if id == 0 { -spread } else { spread }, 0.0), force: None,
+                });
+            }
+            h.run_steps(1);
+        }
+        h.run_steps(2);
+        assert_eq!(h.state().main_plot.view.shown.unwrap(), before, "the modal owns the pinch over the profile");
+        assert_eq!(h.state().trace.view_back(), trace_before, "the modal owns the pinch over the trace");
+        for id in 0..2 {
+            h.input_mut().events.push(egui::Event::Touch {
+                device_id: egui::TouchDeviceId(1), id: egui::TouchId(id), phase: egui::TouchPhase::End,
+                pos: centre, force: None,
+            });
+        }
+        h.run_steps(2);
+    }
+    assert!(h.state().dialog.is_some());
 }
 
 /// The tolerance can limit the RMS deviation instead of the largest: the
