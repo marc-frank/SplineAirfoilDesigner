@@ -1695,9 +1695,8 @@ impl MainPlot {
         }
     }
 
-    /// Draws the profile; the data point clicked, to select in the Points
-    /// tab.
-    pub fn show(&mut self, ui: &mut Ui, p: &Palette, motion_ms: u64, facts: &ProfileFacts) -> Option<usize> {
+    /// Draws the profile and records the pointer's target in `drawn`.
+    pub fn show(&mut self, ui: &mut Ui, p: &Palette, motion_ms: u64, facts: &ProfileFacts) {
         // x is x/c where the data are at unit chord and level (within
         // 5e-3, by their farthest point or as their designer placed them,
         // `ChordFrame::at_unit_chord`): the titles only, as every measure
@@ -1731,9 +1730,8 @@ impl MainPlot {
             chip.on_hover_text(tooltip);
         }
         drawn.id = Some(response.id);
-        let clicked = self.hover(ui, p, &response, facts, &mut drawn);
+        self.hover(ui, p, &response, facts, &mut drawn);
         self.drawn = drawn;
-        clicked
     }
 
     /// The layers, back to front (section 7.2 of the design).
@@ -2073,19 +2071,25 @@ impl MainPlot {
     /// order: the worst point's target (its callout; a click zooms there,
     /// as Z), a data point (its readout; a click selects it), the curve
     /// (the probe; a click pins it), a compared run's line or label (its
-    /// tooltip; a click shows it). The data point clicked.
-    fn hover(&mut self, ui: &mut Ui, p: &Palette, response: &Response, facts: &ProfileFacts, drawn: &mut Drawn) -> Option<usize> {
-        let at = response.hover_pos()?;
-        let transform = drawn.transform?;
+    /// tooltip; a click shows it).
+    fn hover(&mut self, ui: &mut Ui, p: &Palette, response: &Response, facts: &ProfileFacts, drawn: &mut Drawn) {
+        // On touch release the pointer is already gone, but the click
+        // still carries the position where the finger lifted.
+        let Some(at) = response.hover_pos().or_else(|| response.interact_pointer_pos().filter(|_| response.clicked())) else { return };
+        let Some(transform) = drawn.transform else { return };
         let frame = *transform.frame();
         let painter = ui.painter_at(frame);
+        // A blank click clears the shared point; specialized marks below
+        // keep their own actions. Drags never count as clicks.
+        drawn.probe_clicked = response.clicked() && frame.contains(at);
         // The triangle that points to the worst point out of view: a click
         // goes there.
         if drawn.worst_away.is_some_and(|r| r.contains(at)) {
+            drawn.probe_clicked = false;
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
             drawn.worst_clicked = response.clicked();
             response.clone().on_hover_text_at_pointer(WORST_AWAY);
-            return None;
+            return;
         }
         #[derive(Clone, Copy, PartialEq)]
         enum Mark {
@@ -2139,10 +2143,11 @@ impl MainPlot {
         // the text of a compared run's label is that run's.
         let nearest = marks.iter().map(|m| m.1).fold(f32::INFINITY, f32::min);
         let first = marks.iter().find(|m| m.1 <= nearest + size::HOVER_TIE).map(|m| m.0);
-        let mark = label.map(Mark::Compared).or(first)?;
+        let Some(mark) = label.map(Mark::Compared).or(first) else { return };
         match mark {
             Mark::Worst => {
-                let (Some(worst), Some(target)) = (&facts.worst, drawn.worst) else { return None };
+                drawn.probe_clicked = false;
+                let (Some(worst), Some(target)) = (&facts.worst, drawn.worst) else { return };
                 // Its callout, where it is not always shown.
                 if !worst.beyond {
                     let rect = callout(&painter, p, frame, target, &worst.callout);
@@ -2151,7 +2156,6 @@ impl MainPlot {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                 drawn.worst_clicked = response.clicked();
                 response.clone().on_hover_text_at_pointer(WORST_TIP);
-                None
             }
             Mark::Data(i) => {
                 drawn.probe_hover = Some(i);
@@ -2171,16 +2175,15 @@ impl MainPlot {
                     text += &format!(". Deviation {}, {side} the curve", number(self.frame.per_chord(d.abs()), ".2e"));
                 }
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-                let clicked = response.clicked();
                 // One line, however long: the tooltip's width would break it.
                 let line = text.clone();
                 response.clone().on_hover_ui_at_pointer(|ui| {
                     ui.add(egui::Label::new(line).extend());
                 });
                 drawn.hover = Some(text);
-                clicked.then_some(i)
             }
             Mark::Compared(k) => {
+                drawn.probe_clicked = false;
                 drawn.compared_hover = Some(k);
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                 let tip = self.compared[k].tooltip.clone();
@@ -2192,24 +2195,22 @@ impl MainPlot {
                 for section in &drawn.compared[k] {
                     Line::Phantom.draw(&painter, section, Stroke::new(size::COMPARED_LINE, p.ink), 0.0);
                 }
-                None
             }
             // The probe stands at the data point whose foot is nearest
             // there, and a click pins it.
             Mark::Curve(q) => {
-                let feet = self.ensure_feet().map(|f| f.foot.clone()).unwrap_or_default();
                 let on_screen = |v: &Vec2| transform.position_from_point(&PlotPoint::new(v.x, v.y));
-                let nearest = feet.iter().enumerate().min_by(|a, b| on_screen(a.1).distance(q).total_cmp(&on_screen(b.1).distance(q))).map(|(i, _)| i);
+                let nearest = self.ensure_feet().and_then(|feet| {
+                    feet.foot.iter().enumerate().min_by(|a, b| on_screen(a.1).distance(q).total_cmp(&on_screen(b.1).distance(q))).map(|(i, _)| i)
+                });
                 match nearest {
                     Some(i) => {
                         drawn.probe_hover = Some(i);
-                        drawn.probe_clicked = response.clicked();
                     }
                     None => {
                         painter.circle_stroke(q, size::TIP_RING, Stroke::new(Line::Medium.width(), p.ink));
                     }
                 }
-                None
             }
         }
     }

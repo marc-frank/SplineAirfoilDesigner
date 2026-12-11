@@ -1733,6 +1733,8 @@ QSettings key `recent_files` (a single string read back is treated as a one-item
 
 Ignored while fitting. If the clipboard has supported file URLs (as 19.11.2), `open_path` the first. Else take its text (empty if none), `parse_airfoil_text(text)` (an exception counts as no coordinates). Fewer than `MIN_PASTED_POINTS = 5` coordinates: status `No airfoil coordinates on the clipboard: copy x y pairs, one point per line`, error chime. Else `set_airfoil(coords, filename="", name=content_name or "Pasted airfoil", precision=precision or 6, verb="Pasted")`. Pasted airfoils are not added to recent files. [Rust: through the load window (19.11.1), and with the decimals the values use: a text of whole numbers, as of a drawing in millimetres, has 0 decimals, and its automatic tolerance is one unit of the last decimal, not 1e-6 in its units.]
 
+[Rust: A focused text or number field handles its own paste. On the desktop Ctrl+C and Ctrl+V use the system clipboard.]
+
 #### 19.11.5 New NACA airfoil
 
 Dialog `New NACA airfoil` (form with 16 px padding):
@@ -1866,6 +1868,8 @@ Pens are cosmetic (width in pixels). Lines connect only finite consecutive value
 - `plot_fitted_spline(fit)`: draw the fit's curves (built once per fit and cached); on an exception clear curve and polygon; refresh knots; refresh deviation; settle the range.
 - Knots: for each section, the curve points at the distinct values of its knot vector (exceptions ignored).
 - `clear_plot_items()`: curve, polygon, comb, knots, deviation (not the data points).
+
+[Rust: The profile, trace and Points table share one probe. A click or tap on a data point, curve or trace station selects its row. A table click keeps the chosen cells and pins the last point of the range. Each selected data point is marked in both plots. Another point replaces the pin. A blank click or Escape clears the selection when no popup owns the key. A change of run keeps the station at the nearest available point, even when the trace is folded. Control rows select control points separately. Ctrl+C copies the selected cells, including a row picked in a plot while the table is folded away.]
 
 #### 19.14.3 Curvature comb
 

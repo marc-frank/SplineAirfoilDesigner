@@ -1809,8 +1809,10 @@ fn values_are_copied_from_the_tables() {
     assert_eq!(all.len(), 1);
     assert_eq!(all[0].lines().count(), rows.len());
     assert_eq!(all[0].lines().next(), Some(rows[0].join("\t").as_str()));
-    // A click elsewhere takes the keys from the table: Ctrl+C is not its.
-    click_at(&mut h, 700.0, 300.0);
+    // Blank plot space clears the shared data selection and takes the
+    // keys from the table; a curve/point click now selects its own row.
+    let blank = h.state().regions.profile.left_top() + egui::vec2(65.0, 20.0);
+    click_at(&mut h, blank.x, blank.y);
     assert!(copied(&mut h).is_empty());
 
     // The control points: a block across the two sections' tables leaves
@@ -1866,7 +1868,8 @@ fn values_are_copied_from_the_tables() {
         h.run_steps(2);
         let texts = copied(h);
         // The click after leaves the selection.
-        click_at(h, 700.0, 300.0);
+        let blank = h.state().regions.profile.left_top() + egui::vec2(65.0, 20.0);
+        click_at(h, blank.x, blank.y);
         texts
     };
     let column = h.state().regions.report.unwrap();
@@ -1911,6 +1914,28 @@ fn values_are_copied_from_the_tables() {
     assert_eq!(cells.len(), 4, "{row:?}");
     assert_eq!((cells[0], cells[1].parse::<f64>().unwrap(), cells[2].parse::<f64>().unwrap()), (finding.line.unwrap().to_string().as_str(), finding.point.x, finding.point.y));
     assert_eq!(cells[3], finding.description());
+}
+
+/// Paste belongs to a focused number field, and its selected text can be
+/// copied through the framework's clipboard output.
+#[test]
+fn a_number_field_accepts_paste_and_copies_its_selected_value() {
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 41, true);
+    h.run_steps(3);
+    let field = settings_control(&h, "Control points");
+    click_at(&mut h, field.left() + 30.0, field.center().y);
+    key(&mut h, egui::Key::A, egui::Modifiers::COMMAND);
+    h.input_mut().events.push(egui::Event::Paste("12".into()));
+    h.run_steps(2);
+    key(&mut h, egui::Key::A, egui::Modifiers::COMMAND);
+    h.input_mut().events.push(egui::Event::Copy);
+    h.step();
+    assert!(h.output().platform_output.commands.iter().any(|c| matches!(c, egui::OutputCommand::CopyText(text) if text == "12")));
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    h.run_steps(2);
+    assert_eq!(h.state().settings.control_points.value.value, 12);
+    assert_eq!(h.state().projects.airfoils().len(), 1, "number paste is not Paste airfoil");
 }
 
 /// The side bar's Open offers every kind of file the app opens (an
@@ -12548,6 +12573,219 @@ fn the_probe_is_linked_across_the_profile_the_trace_and_the_points() {
     h.run_steps(2);
     assert!(h.state().probe.pinned().is_none());
     assert!(h.state().main_plot.drawn.probe.is_none() && h.state().trace.drawn.hairline.is_none());
+}
+
+#[test]
+fn a_pin_survives_a_sparser_outline() {
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 81, true);
+    h.run_steps(3);
+    let at = h.state().main_plot.drawn.data[120];
+    click_at(&mut h, at.x, at.y);
+    let (_, Some(station)) = h.state().probe.pin.unwrap() else { panic!("no station") };
+    h.state_mut().new_naca_airfoil("0012", 21, true);
+    h.run_steps(4);
+    let app = h.state();
+    let i = (0..app.main_plot.data_len()).min_by(|&a, &b| {
+        let distance = |j| (app.trace.station_of(j, &app.main_plot).unwrap() - station).abs();
+        distance(a).total_cmp(&distance(b))
+    }).unwrap();
+    assert_eq!(app.probe.pin, Some((i, Some(station))));
+    assert_eq!(app.explorer.point_selection, Some(((i, 0), (i, 2))));
+    assert_eq!(app.explorer.points_probe, Some(i));
+    h.state_mut().set_trace_folded(true);
+    h.state_mut().new_naca_airfoil("4412", 11, true);
+    h.run_steps(3);
+    let app = h.state();
+    assert!(app.regions.trace.is_none());
+    let j = app.probe.pinned().expect("the hidden trace keeps the same station");
+    assert_eq!(app.probe.pin, Some((j, Some(station))));
+    assert!(j < app.main_plot.data_len());
+    assert_eq!(app.explorer.point_selection, Some(((j, 0), (j, 2))));
+}
+
+#[test]
+fn a_point_picked_with_the_report_folded_can_be_copied() {
+    let mut h = harness_of(1100.0, 950.0);
+    h.state_mut().new_naca_airfoil("2412", 41, true);
+    h.run_steps(3);
+    assert!(h.state().regions.report.is_none());
+    let at = h.state().main_plot.drawn.data[25];
+    click_at(&mut h, at.x, at.y);
+    let row = h.state_mut().point_table(1).tables[0].1[25].join("\t");
+    h.input_mut().events.push(egui::Event::Copy);
+    h.step();
+    assert!(h.output().platform_output.commands.iter().any(|c| matches!(c, egui::OutputCommand::CopyText(t) if t == &row)));
+}
+
+/// Touch releases also remove the pointer in the same frame.
+#[test]
+fn a_tap_selects_a_point_without_hover() {
+    let mut h = harness();
+    h.state_mut().new_naca_airfoil("2412", 41, true);
+    h.run_steps(3);
+    let tap = |h: &mut Harness<'static, App>, pos| {
+        for pressed in [true, false] {
+            let events = &mut h.input_mut().events;
+            events.push(egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() });
+            if !pressed { events.push(egui::Event::PointerGone); }
+            events.push(egui::Event::Touch {
+                device_id: egui::TouchDeviceId(1), id: egui::TouchId(1), pos, force: None,
+                phase: if pressed { egui::TouchPhase::Start } else { egui::TouchPhase::End },
+            });
+            h.step();
+        }
+        h.run_steps(2);
+    };
+    let at = h.state().main_plot.drawn.data[25];
+    tap(&mut h, at);
+    assert_eq!(h.state().probe.pinned(), Some(25));
+    let area = h.state().trace.drawn.channels[0].2;
+    let station = h.state().trace.station_of(35, &h.state().main_plot).unwrap();
+    tap(&mut h, area.left_center() + egui::vec2(area.width() * station as f32, 0.0));
+    assert_eq!(h.state().probe.pinned(), Some(35));
+    let blank = h.state().regions.profile.left_top() + egui::vec2(65.0, 20.0);
+    tap(&mut h, blank);
+    assert!(h.state().probe.pinned().is_none() && h.state().explorer.point_selection.is_none());
+}
+
+/// A point chosen in any of the three views is one selection everywhere;
+/// another point replaces it, and blank space or Escape clears it.
+#[test]
+fn point_selection_goes_between_all_three_views() {
+    let mut h = traced(1500.0, 950.0, false, 41);
+    h.state_mut().set_motion(0, 0);
+    h.state_mut().set_report_tab(1);
+    h.state_mut().set_point_kind(0);
+    h.run_steps(3);
+    let check = |h: &Harness<'static, App>, i: usize| {
+        assert_eq!(h.state().probe.pinned(), Some(i));
+        assert!(h.state().main_plot.probe_pinned && h.state().main_plot.drawn.probe.is_some());
+        assert!(h.state().trace.drawn.pin.is_some() && h.state().trace.drawn.hairline.is_some());
+        assert_eq!(h.state().explorer.points_probe, Some(i));
+        let ((a, _), (b, _)) = h.state().explorer.point_selection.expect("the corresponding row selected");
+        assert_eq!((a, b), (i, i));
+        assert_eq!(h.state().trace.drawn.selected_stations.iter().map(|(i, _)| *i).collect::<Vec<_>>(), [i]);
+    };
+    // Data point in the profile: the case that previously selected only
+    // the table, leaving no shared trace pin.
+    let at = h.state().main_plot.drawn.data[25];
+    click_at(&mut h, at.x, at.y);
+    h.run_steps(3);
+    check(&h, 25);
+    // A trace station replaces the selection, and reveals its table row.
+    let area = h.state().trace.drawn.channels[0].2;
+    let station = h.state().trace.station_of(35, &h.state().main_plot).unwrap();
+    let x = area.left() + station as f32 * area.width();
+    click_at(&mut h, x, area.center().y);
+    h.run_steps(3);
+    check(&h, 35);
+    let table = h.state_mut().point_table(1);
+    let rows = &table.tables[0].1;
+    let cell = rects_of(&h, &rows[35].join(" "))[0];
+    assert!(h.state().explorer.points_rect.contains(cell.center()), "the row is revealed");
+    // A different table row replaces it without expanding a cell into
+    // a whole-row copy selection.
+    let i = (0..rows.len()).find(|&i| i != 35 && !rects_of(&h, &rows[i].join(" ")).is_empty()).unwrap();
+    let cell = rects_of(&h, &rows[i].join(" "))[0];
+    click_at(&mut h, cell.left() + 10.0, cell.center().y);
+    h.run_steps(3);
+    check(&h, i);
+    assert_eq!(h.state().explorer.point_selection, Some(((i, 0), (i, 0))));
+    // Choosing another cell of the same data row retains the point and
+    // copies that cell, rather than toggling away its fresh selection.
+    let y = h.state().explorer.points_rect.left() + 160.0;
+    click_at(&mut h, y, cell.center().y);
+    h.run_steps(3);
+    check(&h, i);
+    assert_eq!(h.state().explorer.point_selection, Some(((i, 2), (i, 2))));
+    h.input_mut().events.push(egui::Event::Copy);
+    h.run_steps(1);
+    assert!(h.output().platform_output.commands.iter().any(|c| matches!(c, egui::OutputCommand::CopyText(text) if text == &rows[i][2])));
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    h.run_steps(3);
+    assert!(h.state().probe.pinned().is_none() && h.state().explorer.point_selection.is_none(), "Escape from the table clears the shared point");
+    click_at(&mut h, y, cell.center().y);
+    h.run_steps(3);
+    check(&h, i);
+    // Blank profile space clears both the pin and table selection.
+    let blank = h.state().regions.profile.left_top() + egui::vec2(65.0, 20.0);
+    click_at(&mut h, blank.x, blank.y);
+    h.run_steps(3);
+    assert!(h.state().probe.pinned().is_none() && h.state().explorer.point_selection.is_none());
+    // The trace's empty gutter also clears a point chosen in the profile.
+    let at = h.state().main_plot.drawn.data[25];
+    click_at(&mut h, at.x, at.y);
+    let blank = h.state().regions.trace.unwrap().left_center() + egui::vec2(5.0, 0.0);
+    click_at(&mut h, blank.x, blank.y);
+    h.run_steps(3);
+    assert!(h.state().probe.pinned().is_none() && h.state().explorer.point_selection.is_none());
+    assert!(h.state().main_plot.drawn.probe.is_none() && h.state().trace.drawn.hairline.is_none());
+    // Re-selecting the same point keeps it in every view. Blank space
+    // and Escape provide the same clearing action everywhere.
+    let at = h.state().main_plot.drawn.data[25];
+    click_at(&mut h, at.x, at.y);
+    h.run_steps(2);
+    check(&h, 25);
+    click_at(&mut h, at.x, at.y);
+    h.run_steps(3);
+    check(&h, 25);
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    h.run_steps(3);
+    assert!(h.state().probe.pinned().is_none() && h.state().explorer.point_selection.is_none());
+}
+
+#[test]
+fn selected_data_ranges_reach_the_trace_and_control_rows_stay_distinct() {
+    let mut h = traced(1500.0, 1200.0, false, 8);
+    h.state_mut().set_report_tab(1);
+    h.state_mut().set_point_kind(0);
+    h.run_steps(3);
+    let table = h.state_mut().point_table(1);
+    let rows = table.tables[0].1.clone();
+    let row = |h: &Harness<'static, App>, i: usize| rects_of(h, &rows[i].join(" "))[0];
+    let a = row(&h, 2);
+    click_at(&mut h, a.left() + 10.0, a.center().y);
+    let b = row(&h, 4);
+    h.input_mut().events.push(egui::Event::ModifiersChanged(egui::Modifiers::SHIFT));
+    click_at(&mut h, b.left() + 10.0, b.center().y);
+    h.input_mut().events.push(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
+    h.run_steps(3);
+    assert_eq!(h.state().explorer.point_selection, Some(((2, 0), (4, 0))));
+    assert_eq!(h.state().probe.pinned(), Some(4));
+    assert_eq!(h.state().trace.drawn.selected_stations.iter().map(|(i, _)| *i).collect::<Vec<_>>(), [2, 3, 4]);
+    key(&mut h, egui::Key::A, egui::Modifiers::COMMAND);
+    h.run_steps(2);
+    assert_eq!(h.state().trace.drawn.selected_stations.iter().map(|(i, _)| *i).collect::<Vec<_>>(), (0..rows.len()).collect::<Vec<_>>(), "keyboard selection reaches the trace too");
+    // Blank table space below the last data row clears the same state.
+    let blank = h.state().explorer.points_rect.right_bottom() - egui::vec2(15.0, 15.0);
+    click_at(&mut h, blank.x, blank.y);
+    h.run_steps(3);
+    assert!(h.state().explorer.point_selection.is_none() && h.state().probe.pinned().is_none());
+    // A control row still selects a control point; its row index is never
+    // used as a station of the data.
+    click_at(&mut h, a.left() + 10.0, a.center().y);
+    h.run_steps(3);
+    assert_eq!(h.state().probe.pinned(), Some(2));
+    h.state_mut().set_point_kind(1);
+    h.run_steps(3);
+    // The table's empty header space can clear a data pin even while the
+    // table is showing control points.
+    let blank = h.state().explorer.points_rect.right_top() + egui::vec2(-15.0, crate::theme::size::ROW_HEIGHT / 2.0);
+    click_at(&mut h, blank.x, blank.y);
+    h.run_steps(3);
+    assert!(h.state().probe.pinned().is_none() && h.state().explorer.point_selection.is_none());
+    let controls = h.state_mut().point_table(2);
+    let label = controls.tables[0].1[1].join(" ");
+    let cell = rects_of(&h, &label)[0];
+    click_at(&mut h, cell.left() + 10.0, cell.center().y);
+    h.run_steps(3);
+    assert!(h.state().explorer.point_selection.is_some());
+    assert!(h.state().probe.pinned().is_none());
+    assert!(h.state().trace.drawn.selected_stations.is_empty());
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    h.run_steps(3);
+    assert!(h.state().explorer.point_selection.is_none(), "Escape also clears control-point marks");
 }
 
 /// Phase 9 review: where a compared run's line and the shown curve meet,

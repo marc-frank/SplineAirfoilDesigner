@@ -861,12 +861,12 @@ impl App {
         }
         // Else it lets go of a pinned probe, and only then stops
         // comparing (the log gets the keys back).
-        let pinned = self.probe.pin.is_some();
+        let pinned = self.probe.pin.is_some() || self.explorer.point_selection.is_some();
         let popup = egui::Popup::is_any_open(ctx) || self.modal_open() || self.explorer.popup_open() || self.popover_open(ctx);
         let free = !self.fitting() && !typing && !popup && !window_keys && self.dialog.is_none();
         if free && ctx.input(|i| i.key_pressed(Key::Escape)) {
             if pinned {
-                self.probe.pin = None;
+                self.probe.choose(None);
             } else if self.comparing.any() {
                 self.stop_comparing();
             }

@@ -192,13 +192,12 @@ impl App {
             } else {
                 body
             };
-            // The probe: a pin on a data point the shown airfoil does not
-            // have goes; what was under the pointer this frame is the hover
-            // of the next (drawn again at once when it changed), and a new
-            // pin brings its row into view in the Points table.
-            if self.probe.pinned().is_some_and(|i| i >= self.main_plot.data_len()) {
-                self.probe.pin = None;
+            // A press outside the table gives up its clipboard shortcuts
+            // even if the Points tab is folded away.
+            if ui.input(|i| i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|q| !self.explorer.points_rect.contains(q))) {
+                self.explorer.points_have_keys = false;
             }
+            self.explorer.points_rect = Rect::NOTHING;
             let (pinned, hover) = (self.probe.pinned(), self.probe.hover);
             {
                 let _s = crate::perf::span("sheet");
@@ -206,12 +205,37 @@ impl App {
             }
             self.regions = regions;
             self.probe.settle();
-            if self.probe.hover != hover || self.probe.pinned() != pinned {
+            // Resolve a pin by station before checking its index. The
+            // next outline may have fewer points, even with no trace open.
+            if self.probe.pinned().is_some() && regions.trace.is_none() && self.main_plot.has_data() {
+                let fitting = self.fitting();
+                self.trace.measure(ui, &mut self.main_plot, &mut self.probe, fitting, false);
+            }
+            if !self.main_plot.has_data() && (self.probe.pinned().is_some() || self.explorer.point_selection.is_some()) {
+                self.probe.choose(None);
+            }
+            let selection = self.probe.take_selection();
+            if selection.is_some() || self.probe.hover != hover || self.probe.pinned() != pinned {
                 ui.ctx().request_repaint();
             }
-            if let Some(i) = self.probe.pinned().filter(|i| Some(*i) != pinned && self.point_kind == 0) {
-                self.explorer.points_scroll_to = Some(i);
+            match selection {
+                Some(crate::trace::ProbeSelection::Point(i)) => self.pick_point(i, regions.report.is_some()),
+                Some(crate::trace::ProbeSelection::Clear) => {
+                    self.explorer.point_selection = None;
+                    self.explorer.points_scroll_to = None;
+                    self.explorer.points_have_keys = false;
+                }
+                None => {
+                    // A remap selects the new row without taking the keys
+                    // from the log or changing which tab is open.
+                    if let Some(i) = self.probe.pinned().filter(|_| self.point_kind == 0) {
+                        if self.explorer.point_selection.is_none_or(|(_, (end, _))| Some(i) != pinned && end != i) {
+                            self.select_point_row(i);
+                        }
+                    }
+                }
             }
+            self.point_keys(ui);
         });
     }
 
@@ -393,19 +417,16 @@ impl App {
             self.main_plot.probe = at.map(|i| self.main_plot.point_of(i));
             self.main_plot.probe_pinned = at.is_some() && at == self.probe.pinned();
             let profile_span = crate::perf::span("profile");
-            let shown = self.main_plot.show(&mut inside, &p, self.zoom_ms, &facts);
+            self.main_plot.show(&mut inside, &p, self.zoom_ms, &facts);
             drop(profile_span);
-            if let Some(i) = shown {
-                self.pick_point(i, column.is_some());
-            }
-            // The pointer on a data point or the curve moves the probe; a
-            // click on the curve pins it there, or lets go of a pin.
+            // The pointer on a data point or the curve moves the probe;
+            // a click selects that point across all three views.
             if let Some(i) = self.main_plot.drawn.probe_hover {
                 self.probe.hovered(i);
             }
             if self.main_plot.drawn.probe_clicked {
                 let at = self.main_plot.drawn.probe_hover.map(|i| (i, self.trace.station_of(i, &self.main_plot)));
-                self.probe.click(at);
+                self.probe.choose(at);
             }
             // A compared run's line under the pointer: its row in the log
             // has the hover fill; a click shows it.
@@ -539,7 +560,7 @@ impl App {
             Some(t) => Corridor::Max(t),
             None => Corridor::None,
         };
-        let mut facts = TraceFacts { state, junctions: profile.junctions, ..Default::default() };
+        let mut facts = TraceFacts { state, junctions: profile.junctions, selected_points: profile.selected_points, ..Default::default() };
         // In chords, as the deviation; 0 decimals are whole numbers.
         facts.rounding = self.airfoil.as_ref().map(|a| a.chord_frame().per_chord(spline_airfoil_designer::analysis::rounding_of_decimals(a.precision)));
         match state {
@@ -962,17 +983,20 @@ impl App {
     /// does: the whole row, scrolled into view; the report column shows the
     /// tab where it stands beside the profile.
     pub(crate) fn pick_point(&mut self, i: usize, column: bool) {
+        self.probe.pin = Some((i, self.trace.station_of(i, &self.main_plot)));
         self.set_point_kind(0);
-        // The data's table, so the selection is of it.
-        let _ = self.point_table(1);
-        self.explorer.point_selection = Some(((i, 0), (i, 2)));
-        self.explorer.points_scroll_to = Some(i);
-        // The table has the keys, as after a click in it: Ctrl+C copies
-        // the point picked.
+        self.select_point_row(i);
         self.explorer.points_have_keys = true;
         if column {
             self.set_report_tab(1);
         }
+    }
+
+    fn select_point_row(&mut self, i: usize) {
+        // Rebuild a changed table before recording its selection.
+        let _ = self.point_table(1);
+        self.explorer.point_selection = Some(((i, 0), (i, 2)));
+        self.explorer.points_scroll_to = Some(i);
     }
 
     /// The empty window's invitation, centred on the sheet: "Start with an

@@ -732,10 +732,8 @@ pub(crate) struct Info {
 /// are laid out. The row under the pointer is in the hover grey, as in the
 /// run table. A click selects a cell and a Shift-click all the cells from
 /// the selection's first to that one (in the selection grey); a click
-/// beside the columns takes the whole row. True when it was clicked.
-/// The Points table's grid: a cell or row clicked selects; `probe` is
-/// the line the probe stands at (the hover fill). Whether it was clicked,
-/// and the line under the pointer.
+/// beside the columns takes the whole row. Returns whether the selection
+/// was edited (including clearing it) and the row under the pointer.
 fn point_grid(ui: &mut Ui, p: &Palette, table: &PointTable, selection: &mut Option<PointSelection>, scroll_to: Option<usize>, probe: Option<usize>) -> (bool, Option<usize>) {
     let mut clicked = false;
     let mut hovered = None;
@@ -767,6 +765,7 @@ fn point_grid(ui: &mut Ui, p: &Palette, table: &PointTable, selection: &mut Opti
         Some(*at - size::CELL_PADDING)
     }).collect();
     let full = ui.available_rect_before_wrap();
+    let background = ui.interact(full, ui.scope_id().with(("points_background", table.noun)), Sense::CLICK);
     ui.spacing_mut().item_spacing.y = 0.0;
     let (band, _) = ui.allocate_exact_size(egui::vec2(full.width(), ROW_HEIGHT), Sense::hover());
     for (head, right) in table.heads.iter().zip(&rights) {
@@ -832,6 +831,10 @@ fn point_grid(ui: &mut Ui, p: &Palette, table: &PointTable, selection: &mut Opti
             response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, row.join(" ")));
         }
     });
+    if background.clicked() {
+        *selection = None;
+        clicked = true;
+    }
     (clicked, hovered)
 }
 
@@ -1612,27 +1615,38 @@ impl App {
             if let Some(i) = hovered.filter(|_| data) {
                 self.probe.hovered(i);
             }
-            // The table has the keys from a click in it to a click elsewhere.
-            let pressed = ui.input(|i| i.pointer.any_pressed().then(|| i.pointer.interact_pos()).flatten());
             if clicked {
-                self.explorer.points_have_keys = true;
-            } else if pressed.is_some_and(|at| !rect.contains(at)) {
-                self.explorer.points_have_keys = false;
+                // A control row or a blank click releases the data pin.
+                // Shift-click and single-cell copy keep the grid's range.
+                self.probe.pin = self.explorer.point_selection.filter(|_| data)
+                    .map(|(_, (i, _))| (i, self.trace.station_of(i, &self.main_plot)));
+                self.explorer.points_have_keys = self.explorer.point_selection.is_some();
+                ui.ctx().request_repaint();
             }
         }
-        if self.explorer.points_have_keys && !self.typing(ui.ctx()) {
+        ui.painter().rect_stroke(rect, radius, egui::Stroke::new(1.0, p.rule), egui::StrokeKind::Inside);
+    }
+
+    /// Picking a point gives the selection the clipboard even in a narrow
+    /// window where the Points tab does not stand beside the profile.
+    pub(crate) fn point_keys(&mut self, ui: &mut Ui) {
+        if self.explorer.points_have_keys && !self.typing(ui.ctx()) && !self.modal_open() && !self.popover_open(ui.ctx()) {
             // Ctrl+A selects every cell, Ctrl+C copies the selected ones.
             if ui.input_mut(|i| i.consume_shortcut(&egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, Key::A))) {
-                self.explorer.point_selection = table.everything();
+                self.explorer.point_selection = self.point_table(self.point_kind + 1).everything();
+                // The profile and trace may already have drawn this
+                // frame: show the newly selected range there as well.
+                ui.ctx().request_repaint();
             }
             let copy = ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Copy)));
-            if let (true, Some(selection)) = (copy, self.explorer.point_selection) {
+            if copy {
+                let table = self.point_table(self.point_kind + 1);
+                let Some(selection) = self.explorer.point_selection else { return };
                 let (text, count) = table.selected_text(selection);
                 ui.ctx().copy_text(text);
                 self.set_status(format!("Copied {count} value{}", if count == 1 { "" } else { "s" }));
             }
         }
-        ui.painter().rect_stroke(rect, radius, egui::Stroke::new(1.0, p.rule), egui::StrokeKind::Inside);
     }
 
     /// Selects one run (or a search's row), as a plain click on it does:

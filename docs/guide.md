@@ -31,6 +31,9 @@ What SplineAirfoilDesigner does, feature by feature. The
   shows the dashed tolerance line. Auto and Fixed use the same scale for
   misses as for every other point. Other plots show convergence and compare
   the project's runs along any column.
+- **Inspect a point** by clicking or tapping it in the profile, the trace
+  or the Points table. All three mark it. Ctrl+C copies the selected values.
+  Click blank space or press Esc to clear the selection.
 - **Projects**: every fit is kept as a run in a `.splineairfoil` file
   (standard JSON; the `.asfproj` files of Airfoil Spline Fitter open too), each refit of a tolerance search too; the explorer filters, sorts
   and lays out the runs as rows, as columns or as a chart, and applies a run's settings. A project holds any

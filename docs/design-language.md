@@ -362,12 +362,18 @@ narrower than its gutters (a narrow page in the browser) is not drawn.
   channels there with its readout ("x 0.300, upper side: deviation
   +3.10e-07; κ 0.68", ".2e" as every readout) on a sheet halo; the
   profile rings the point's foot on the curve; its row in the Points
-  table has the hover fill. A click on the curve or in the trace pins it
-  until the next click or Esc (no popup open; a popup's Esc is its own):
-  the profile adds a 13-point thin ink ring, the trace a 6 x 4 ink
+  table has the hover fill. A click on a data point, the curve, a trace
+  station or a data-table row pins it and selects that same point in all three
+  views. Another point replaces it; re-selecting the same point keeps it
+  (including a different cell of that row). A blank plot/table click or Esc
+  clears the pin and data selection. A popup takes Esc first.
+  While pinned, the profile adds a 13-point thin ink ring, the trace a 6 x 4 ink
   triangle on the station axis pointing down to the hairline and a
   pencil hairline where the pointer is, and the Points table brings the
-  row into view. A pin keeps its station and stands at the data point
+  row into view. Table ranges retain their cell selection and show their
+  selected stations as thin ink lines in the trace, with one active probe
+  anchor. Control-point rows keep their own identity and never select data
+  stations. A pin keeps its station and stands at the data point
   nearest it in whichever run is shown, so a place is compared from run
   to run; it stays when the trace is not drawn. The wheel zooms the stations
   about the pointer with the zooming glide, a drag pans, a double-click
