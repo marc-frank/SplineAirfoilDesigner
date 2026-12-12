@@ -56,6 +56,8 @@ pub struct App {
     pub temperature: i32,
     pub scroll_ms: u64,
     pub zoom_ms: u64,
+    #[cfg(windows)]
+    pub wheel: std::sync::Arc<std::sync::Mutex<crate::logitech::Wheel>>,
     /// The browser asks for reduced motion (`prefers-reduced-motion`):
     /// the glides and the opening of a section take no time.
     pub reduced_motion: bool,
@@ -255,6 +257,8 @@ impl App {
             temperature,
             scroll_ms,
             zoom_ms,
+            #[cfg(windows)]
+            wheel: crate::logitech::Wheel::install(&cc.egui_ctx, &store),
             reduced_motion,
             applied: None,
             store,
@@ -1924,6 +1928,8 @@ impl eframe::App for App {
             ctx.request_repaint_after(std::time::Duration::from_millis(50));
         }
         if main_hidden(ctx) {
+            #[cfg(windows)]
+            self.wheel.lock().unwrap().stop();
             self.answer_close(ctx, true);
         }
     }

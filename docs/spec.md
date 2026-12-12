@@ -2244,6 +2244,15 @@ Title `Theme`, deleted on close, form with 16 px padding:
 
 ### 19.20 Motion
 
+On Windows, Preferences > Motion > Logitech wheel > Use high-resolution input
+(`motion/logitech_wheel`, off by default) uses fractional vertical wheel
+movement for scrolling and zooming. Number fields accumulate a full notch
+before stepping. The app reads existing high-resolution HID++ reports from
+a compatible mouse on a Logi Bolt receiver while the pointer is over the
+focused window. It does not configure the mouse. Standard input remains
+available when direct reports are unavailable. Resetting Motion turns the
+option off.
+
 `Motion`: `DEFAULT_SCROLL_MS 350`, `DEFAULT_ZOOM_MS 650`, `MAX_MS 1000`; current values from QSettings clamped to `0..1000`. `set_motion(scroll_ms, zoom_ms)`: clamp, store in QSettings (`motion/scroll_ms`, `motion/zoom_ms`), used by the next wheel step.
 
 #### 19.20.1 Smooth scrolling (application event filter)

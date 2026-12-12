@@ -1298,7 +1298,10 @@ for zooming a plot about the cursor, each from 0 (off) to 1000, saved.
 The profile, charts and trace advance the zoom on every frame, even
 while the wheel is turning. A glide starts with the wheel event and
 excludes earlier idle time. Pinching zooms directly about the fingers.
-Over a number field the wheel steps its value. The one other animation
+On Windows, Motion also offers **Logitech wheel**. Its **Use high-resolution
+input** checkbox is off by default. With a compatible mouse on a Bolt
+receiver, it uses the mouse's fine wheel steps for both scrolling and zooming.
+Over a number field the wheel steps its value after a full notch. The one other animation
 is the settings sections opening and closing (120 ms, cubic ease-out; at
 once where the browser asks for reduced motion). Nothing else animates.
 
@@ -1460,7 +1463,7 @@ The design's section 7.7. Every dialog is built from one kit:
 | New NACA airfoil | 320 | the digits decoded as typed ("NACA 2412: 2% camber at 40% chord, 12% thick."), in two lines at most, whose room is kept; the 280 x 60 profile drawn as the log's profiles with the chord (the chord alone without four digits); Digits, Points per side with its total, Trailing edge; Create waits for four digits |
 | Export CAD | 420 | Format and Units as segmented choices, the format in full under it, Scale (the chord of the exported airfoil, in those units) with what it multiplies the coordinates by ("The coordinates are multiplied by 0.25" for a chord of 1000 in the file), the two checkboxes |
 | Save fitted airfoil | 380 | Points per side with its total, then the file dialog (Choose file...) |
-| Preferences | 440 | Appearance (Mode, Temperature, the reset icon Neutral), Motion (Scrolling, Zooming, the reset icon Default), Runs (Profiles); applied as they change; Close only. The temperature slider steps 5 with Left and Right, 25 with Page Up and Page Down, goes to its ends with Home and End and to neutral with 0 |
+| Preferences | 440 | Appearance (Mode, Temperature, the reset icon Neutral), Motion (Scrolling, Zooming, Logitech wheel on Windows, the reset icon Default), Runs (Profiles); applied as they change; Close only. The temperature slider steps 5 with Left and Right, 25 with Page Up and Page Down, goes to its ends with Home and End and to neutral with 0 |
 | Questions | 380 | the sentence and destructive buttons that name their object |
 | Save splines | 380 | asked once where spline files of the selected runs are in the folder already: "2 of the 12 spline files are already in C:\splines. Replace them, or skip them and save the others?"; Replace 2 files (destructive), Skip existing (the default, which Enter presses), Cancel |
 | Cancel fitting, Cancel sweep, Cancel search | 380 | Cancel (the busy button, Esc, Fit > Cancel) of a job of several fits: how far it is and what cancelling keeps ("12 of 1,600 airfoils are fitted. Cancelling stops the others; the runs fitted so far are kept.", with a sweep on its runs: "40 of 36,000 runs ..."), its count following the job; the title's action (not destructive: what was fitted stays), then Keep fitting, the default, which Enter and Esc press, so a second Esc does not end the job. The job goes on behind it; its end closes it. A single fit is not asked about |

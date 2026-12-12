@@ -2652,6 +2652,24 @@ fn plots_autoscale() {
     assert!(h.state().main_plot.view.follow, "a double-click autoscales");
 }
 
+#[cfg(windows)]
+#[test]
+fn logitech_wheel_is_optional_and_resets_with_motion() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = harness();
+    h.state_mut().open_preferences(crate::dialogs::Section::Motion);
+    h.run_steps(4);
+    assert!(!h.state().wheel.lock().unwrap().enabled());
+    h.get_by_label("Use high-resolution input").click();
+    h.run_steps(3);
+    assert!(h.state().wheel.lock().unwrap().enabled());
+    assert!(crate::logitech::Wheel::new(&h.state().store).enabled());
+    h.get_by_label("Default").click();
+    h.run_steps(3);
+    assert!(!h.state().wheel.lock().unwrap().enabled());
+    assert!(!crate::logitech::Wheel::new(&h.state().store).enabled());
+}
+
 /// A stream of wheel events must move the view before the stream ends.
 #[test]
 fn rapid_wheel_zoom_moves_on_every_frame() {
@@ -2812,18 +2830,19 @@ fn the_pinned_run_and_airfoil_columns_scroll_the_log() {
     append_runs(&mut h, 100);
     h.run_steps(3);
     let table = h.state().explorer.table_rect;
-    for x in [table.left() + 40.0, table.left() + 130.0] {
+    for (x, notches) in [(table.left() + 40.0, -3.0), (table.left() + 130.0, -2.0 / 15.0)] {
         h.state_mut().explorer.scroll_to[1] = Some(0.0);
         h.run_steps(2);
         h.input_mut().events.push(egui::Event::PointerMoved(egui::pos2(x, table.center().y)));
         h.run_steps(1);
         h.input_mut().events.push(egui::Event::MouseWheel {
-            unit: egui::MouseWheelUnit::Line, delta: egui::vec2(0.0, -3.0),
+            unit: egui::MouseWheelUnit::Line, delta: egui::vec2(0.0, notches),
             modifiers: Default::default(), phase: egui::TouchPhase::Move,
             source: egui::MouseWheelSource::Wheel,
         });
         h.run_steps(40);
-        assert!(h.state().explorer.scrolled > 100.0, "over the pinned column at {x}");
+        let expected = -notches * crate::widgets::LINE_SCROLL;
+        assert!((h.state().explorer.scrolled - expected).abs() < 1.0, "over the pinned column at {x}");
         assert_eq!(h.state().explorer.scrolled_across, 0.0);
     }
 }
@@ -2969,6 +2988,10 @@ fn the_wheel_steps_a_number_field() {
     assert_eq!(h.state().settings.tolerance, 2e-4, "one notch up: one step of the 1-2-5 ladder");
     wheel(&mut h, -2.0);
     assert_eq!(h.state().settings.tolerance, 5e-5, "two notches down: two steps");
+    wheel(&mut h, 2.0 / 15.0);
+    assert_eq!(h.state().settings.tolerance, 5e-5, "a partial step stays in the field");
+    wheel(&mut h, 13.0 / 15.0);
+    assert_eq!(h.state().settings.tolerance, 1e-4, "the fractions complete one step");
 }
 
 /// The sidebar hides to a rail and comes back, as the explorer does.

@@ -435,7 +435,7 @@ pub fn zoom_words(factor: f64) -> Option<String> {
         return None;
     }
     let (out, r) = if factor >= 1.0 { ("", factor) } else { (" out", 1.0 / factor) };
-    let times = if r < 10.0 { number(r, ".2g") } else { format!("{r:.0}") };
+    let times = if r < 10.0 { number(r, ".3g") } else { format!("{r:.0}") };
     (times != "1").then(|| format!("Zoomed{out} {times} times"))
 }
 

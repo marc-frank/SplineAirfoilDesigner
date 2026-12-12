@@ -20,6 +20,8 @@ mod job;
 mod keys;
 mod locale;
 mod log;
+#[cfg(windows)]
+mod logitech;
 mod measuring;
 mod messages;
 #[cfg(not(target_arch = "wasm32"))]

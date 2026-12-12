@@ -28,6 +28,9 @@ rodio = { version = "0.23", default-features = false, features = ["playback"] }
 sys-locale = "0.3"
 dirs = "7"
 
+[target.'cfg(windows)'.dependencies]
+hidapi = { version = "2.6.7", default-features = false, features = ["windows-native"] }
+
 # The browser (packaging/web, GitHub Pages).
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "0.2"
