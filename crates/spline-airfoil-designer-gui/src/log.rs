@@ -1507,13 +1507,14 @@ impl App {
             ui.add_space(gap - size::CONTROL_GAP);
             let mut view = if self.explorer.chart { 2 } else if self.explorer.columns_view { 1 } else { 0 };
             let items = [
-                (0, "Rows", crate::i18n::s("log-view-rows-tip")),
-                (1, "Columns", crate::i18n::s("log-view-columns-tip")),
-                (2, "Chart", crate::i18n::s("log-view-chart-tip")),
+                (0, crate::i18n::s("tab-rows"), crate::i18n::s("log-view-rows-tip")),
+                (1, crate::i18n::s("tab-columns"), crate::i18n::s("log-view-columns-tip")),
+                (2, crate::i18n::s("tab-chart"), crate::i18n::s("log-view-chart-tip")),
             ];
             let chose = if as_dropdown {
                 let tip = crate::i18n::s("log-view-switcher-tip");
-                widgets::named_combo(ui, &p, "log_view", "Log view", &mut view, &["Rows", "Columns", "Chart"], 0.0, tip)
+                let names = [crate::i18n::s("tab-rows"), crate::i18n::s("tab-columns"), crate::i18n::s("tab-chart")];
+                widgets::named_combo(ui, &p, "log_view", "Log view", &mut view, &names, 0.0, tip)
             } else {
                 widgets::segmented_by_labels(ui, &p, &mut view, &items)
             };

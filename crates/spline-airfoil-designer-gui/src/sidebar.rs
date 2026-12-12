@@ -85,7 +85,7 @@ impl Form {
     /// of `key` where the shown run differs. Its label is one of those the
     /// settings grid is measured from, so a new or longer label widens the
     /// grid.
-    fn row(&mut self, ui: &mut Ui, label: &str, key: &str, enabled: bool, tip: &str, height: f32) -> GridRow {
+    fn row(&mut self, ui: &mut Ui, label: &'static str, key: &str, enabled: bool, tip: &str, height: f32) -> GridRow {
         debug_assert!(label.is_empty() || SETTINGS_LABELS.contains(&label), "{label:?} is not in theme::SETTINGS_LABELS");
         let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::hover());
         let row = self.grid.row(rect.shrink2(Vec2::new(self.inset, 0.0)));
@@ -94,7 +94,8 @@ impl Form {
         let p = &self.p;
         if !label.is_empty() {
             let color = if enabled && ui.is_enabled() { p.ink } else { p.disabled };
-            ui.painter().text(band.left_center(), egui::Align2::LEFT_CENTER, label, FontId::proportional(typeface::BASE), color);
+            let shown = crate::i18n::label(label);
+            ui.painter().text(band.left_center(), egui::Align2::LEFT_CENTER, shown, FontId::proportional(typeface::BASE), color);
             if !tip.is_empty() {
                 ui.interact(band, ui.make_persistent_id(("label", label)), Sense::hover()).on_hover_text(tip).on_disabled_hover_text(tip);
             }
@@ -143,14 +144,15 @@ fn place<R>(ui: &mut Ui, rect: Rect, salt: impl std::hash::Hash + std::fmt::Debu
 /// available, it says `why_not` over every cell. Its choices are among
 /// those the grid is measured from, so a wider one widens the column (or
 /// the Fit area's Live preview, which the grid's test checks fits it).
-fn choice<T: PartialEq + Copy>(ui: &mut Ui, p: &Palette, value: &mut T, items: &[(T, &str, &str)], width: f32, why_not: &str) -> bool {
+fn choice<T: PartialEq + Copy>(ui: &mut Ui, p: &Palette, value: &mut T, items: &[(T, &'static str, &str)], width: f32, why_not: &str) -> bool {
     let same = |c: &[&str]| c.len() == items.len() && c.iter().zip(items).all(|(a, (_, b, _))| a == b);
     debug_assert!(
         SETTINGS_CHOICES.iter().any(|c| same(c)) || same(&FIT_AREA_CHOICE),
         "{:?} is in neither theme::SETTINGS_CHOICES nor theme::FIT_AREA_CHOICE",
         items.iter().map(|i| i.1).collect::<Vec<_>>()
     );
-    widgets::segmented_why(ui, p, value, items, width, why_not)
+    let localized: Vec<(T, &'static str, &str)> = items.iter().map(|&(v, text, tip)| (v, crate::i18n::label(text), tip)).collect();
+    widgets::segmented_why(ui, p, value, &localized, width, why_not)
 }
 
 /// The "to" of a sweep pair, in pencil, centred in its gap.
@@ -663,7 +665,7 @@ impl App {
         ui.spacing_mut().item_spacing.y = 0.0;
         let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), size::BAR_HEIGHT), Sense::hover());
         let row = grid.row(rect);
-        ui.painter().text(row.label.left_center(), egui::Align2::LEFT_CENTER, "Fit settings", crate::fonts::bold_id(typeface::BASE), p.ink);
+        ui.painter().text(row.label.left_center(), egui::Align2::LEFT_CENTER, crate::i18n::s("label-fit-settings"), crate::fonts::bold_id(typeface::BASE), p.ink);
         let load = Rect::from_x_y_ranges(row.control.right() - size::CONTROL_HEIGHT..=row.control.right(), rect.y_range());
         let k = self.projects.selected.len();
         // An airfoil's row loads its best run's settings: that run's.
@@ -721,7 +723,7 @@ impl App {
         let p = &form.p;
         let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), size::BAR_HEIGHT), Sense::hover());
         let row = form.grid.row(rect.shrink2(Vec2::new(form.inset, 0.0)));
-        ui.painter().text(row.label.left_center(), egui::Align2::LEFT_CENTER, "Airfoil", crate::fonts::bold_id(typeface::BASE), p.ink);
+        ui.painter().text(row.label.left_center(), egui::Align2::LEFT_CENTER, crate::i18n::s("label-airfoil"), crate::fonts::bold_id(typeface::BASE), p.ink);
         let fitting = self.fitting();
         if place(ui, row.slot, "open", |ui| widgets::named_icon_button(ui, p, Glyph::Open, !fitting, "Open...", OPEN_TIP)).clicked() {
             self.on_open();
@@ -767,7 +769,7 @@ impl App {
         let mut open = was;
         let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), size::BAR_HEIGHT), Sense::hover());
         let values_from = form.grid.row(rect.shrink2(Vec2::new(form.inset, 0.0))).control.left();
-        widgets::section_head(ui, &form.p, rect, title, &mut open, values_from, (&values.full, &values.short));
+        widgets::section_head(ui, &form.p, rect, crate::i18n::label(title), &mut open, values_from, (&values.full, &values.short));
         if open != was {
             self.store.set_bool(&key, open);
         }
@@ -871,7 +873,7 @@ impl App {
         let was = s.auto_tolerance;
         place(ui, row.control, "auto", |ui| {
             ui.add_enabled_ui(view.tolerance_mode, |ui| {
-                widgets::checkbox(ui, &p, &mut s.auto_tolerance, "Auto").on_hover_text(crate::i18n::s("sidebar-tol-auto-tip"));
+                widgets::checkbox(ui, &p, &mut s.auto_tolerance, crate::i18n::s("label-auto")).on_hover_text(crate::i18n::s("sidebar-tol-auto-tip"));
             });
         });
         let auto = s.auto_tolerance;
@@ -904,7 +906,7 @@ impl App {
         };
         let s = &mut self.settings;
         let view = s.view(false);
-        let sweep_row = |form: &mut Form, ui: &mut Ui, label: &str, key: &'static str, sweep: &mut IntSweep, why_not: &str, tooltip: &str| {
+        let sweep_row = |form: &mut Form, ui: &mut Ui, label: &'static str, key: &'static str, sweep: &mut IntSweep, why_not: &str, tooltip: &str| {
             let row = form.row(ui, label, key, true, "", size::CONTROL_HEIGHT);
             place(ui, row.control, key, |ui| int_sweep(ui, &p, key, sweep, row.control.width(), tooltip));
             place(ui, row.slot, (key, "sweep"), |ui| {
@@ -922,7 +924,7 @@ impl App {
         sweep_row(form, ui, count_label, "count", &mut s.control_points, count_why, crate::i18n::s("sidebar-count-tip"));
         let row = form.row(ui, "Bézier", "bezier", true, "", size::CONTROL_HEIGHT);
         place(ui, row.control, "bezier", |ui| {
-            widgets::checkbox(ui, &p, &mut s.bezier, "Single span").on_hover_text(crate::i18n::s("sidebar-bezier-tip"));
+            widgets::checkbox(ui, &p, &mut s.bezier, crate::i18n::s("label-single-span")).on_hover_text(crate::i18n::s("sidebar-bezier-tip"));
         });
         sweep_row(form, ui, "Sections", "sections", &mut s.sections, "", crate::i18n::s("sidebar-sections-tip"));
         // The continuity matrix: a cell sets the order and the kind.
@@ -983,7 +985,7 @@ impl App {
         let row = form.row(ui, "Corners", "corners", true, "", size::CONTROL_HEIGHT);
         let tip = crate::i18n::s("sidebar-corners-tip");
         place(ui, row.control, "corners", |ui| {
-            widgets::checkbox(ui, &p, &mut s.corners, "Join with G0").on_hover_text(tip);
+            widgets::checkbox(ui, &p, &mut s.corners, crate::i18n::s("label-join-g0")).on_hover_text(tip);
         });
         if let Some((found, found_tip)) = corners.filter(|c| !c.0.is_empty()) {
             form.note(ui, &found, true).on_hover_text(found_tip);
@@ -1062,7 +1064,7 @@ impl App {
         let row = form.row(ui, "Junctions", "junctions", view.has_junctions, tip, size::CONTROL_HEIGHT);
         place(ui, row.control, "junctions", |ui| {
             ui.add_enabled_ui(view.has_junctions, |ui| {
-                widgets::checkbox(ui, &p, &mut s.optimize_junctions, "Optimize positions").on_hover_text(crate::i18n::s("sidebar-optimize-junctions-tip"));
+                widgets::checkbox(ui, &p, &mut s.optimize_junctions, crate::i18n::s("label-optimize-positions")).on_hover_text(crate::i18n::s("sidebar-optimize-junctions-tip"));
             });
         });
     }
@@ -1156,7 +1158,7 @@ impl App {
             let more_tip = crate::i18n::s(if more_ready { "sidebar-fit-batch-tip" } else { "sidebar-fit-batch-disabled" });
             let (all, selected) = (self.fit_all_label(), self.fit_selected_label());
             let entries = [(all.as_str(), ""), (selected.as_str(), "")];
-            let (fit, more) = widgets::split_primary_button(ui, &p, "Fit spline", "Ctrl+Enter", reach, ready, FIT_MORE, more_ready, FIT_MORE_PLACE, |ui, more| {
+            let (fit, more) = widgets::split_primary_button(ui, &p, crate::i18n::s("label-fit-spline"), "Ctrl+Enter", reach, ready, FIT_MORE, more_ready, FIT_MORE_PLACE, |ui, more| {
                 widgets::alt_down_opens(ui, more);
                 egui::Popup::menu(more)
                     .style(crate::app::menu_items_style(&p))

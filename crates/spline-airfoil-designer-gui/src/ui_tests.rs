@@ -2652,6 +2652,30 @@ fn plots_autoscale() {
     assert!(h.state().main_plot.view.follow, "a double-click autoscales");
 }
 
+#[test]
+fn language_setting_switches_live_between_english_and_german() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = harness();
+    h.state_mut().open_preferences(crate::dialogs::Section::Appearance);
+    h.run_steps(4);
+    assert!(h.query_by_label("Fit spline").is_some());
+    assert!(h.query_by_label("Rows").is_some());
+
+    h.get_by_label("Deutsch").click();
+    h.run_steps(4);
+    assert_eq!(h.state().language, crate::i18n::Language::German);
+    assert_eq!(h.state().store.string("ui/language", ""), "de");
+    assert!(h.query_by_label("Spline anpassen").is_some(), "primary button switched to German");
+    assert!(h.query_by_label("Zeilen").is_some(), "log view tabs switched to German");
+    assert!(h.query_by_label("Datei").is_some(), "menu bar switched to German");
+
+    h.get_by_label("English").click();
+    h.run_steps(4);
+    assert_eq!(h.state().language, crate::i18n::Language::English);
+    assert_eq!(h.state().store.string("ui/language", ""), "en");
+    assert!(h.query_by_label("Fit spline").is_some(), "switched back to English");
+}
+
 /// At one line per notch Chrome sends 100/3 pixels. The desktop receives
 /// one native wheel unit instead. Both paths should stop at the same scale.
 #[cfg(windows)]

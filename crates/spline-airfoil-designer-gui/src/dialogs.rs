@@ -28,9 +28,6 @@ use crate::store::Store;
 use crate::theme::{size, typeface, Glyph, Palette, ThemeMode};
 use crate::widgets::{self, form_row, muted, Field, IntOptions};
 
-/// Motion durations: steps of 25, 0 shown as Off.
-const MILLISECONDS: IntOptions = IntOptions { suffix: " milliseconds", zero: Some("Off"), step: 25 };
-
 /// CAD formats: the segment's name, the file dialog's filter (the format
 /// in full, then its files) and the suffix.
 pub const CAD_FORMATS: [(&str, &str, &str); 3] = [("STEP", "STEP AP214 (*.step)", ".step"), ("IGES", "IGES 5.3 (*.igs)", ".igs"), ("DXF", "DXF R2000 (*.dxf)", ".dxf")];
@@ -1964,31 +1961,35 @@ impl App {
         let Some(mut prefs) = self.preferences.take() else { return };
         let p = self.palette.clone();
         let mut mode = self.theme_mode;
+        let mut language = self.language;
         let (mut scroll, mut zoom) = (self.scroll_ms as usize, self.zoom_ms as usize);
         let mut profiles = self.explorer.profiles;
         let section = prefs.section;
         let raise = std::mem::take(&mut prefs.raise);
-        let answer = open_dialog(ctx, &p, Spec::modeless(PREFERENCES, size::DIALOG_WIDE).focus_later().raised(raise), |ui| {
+        let title = crate::i18n::s("prefs-title");
+        let answer = open_dialog(ctx, &p, Spec::modeless(title, size::DIALOG_WIDE).focus_later().raised(raise), |ui| {
             let reset = |ui: &mut Ui, head: egui::Rect, name: &str, tip: &str, enabled: bool| {
                 let at = egui::Rect::from_min_size(egui::pos2(head.right() - size::CONTROL_HEIGHT, head.top()), egui::Vec2::splat(size::CONTROL_HEIGHT));
                 let r = on_top(ui, at, name, |ui| widgets::named_icon_button(ui, &p, Glyph::Reset, enabled, name, tip));
                 answers_enter(ui, &r);
                 r.clicked()
             };
-            let appearance = group_head(ui, &p, "Appearance");
+            let appearance = group_head(ui, &p, crate::i18n::s("prefs-appearance"));
             if section == Section::Appearance {
-                focus_here(ui, PREFERENCES);
+                focus_here(ui, title);
             }
-            row(ui, &p, "Mode", "", |ui| {
+            row(ui, &p, crate::i18n::s("prefs-mode"), "", |ui| {
                 let items: Vec<(ThemeMode, &str, &str)> = ThemeMode::ALL
                     .iter()
                     .map(|m| (*m, m.label(), if *m == ThemeMode::System { crate::i18n::s("prefs-mode-system-tip") } else { "" }))
                     .collect();
                 widgets::segmented_by_labels(ui, &p, &mut mode, &items);
             });
-            row(ui, &p, "Temperature", "", |ui| {
-                ui.label(RichText::new("Cool").color(p.pencil));
-                let width = (ui.available_width() - 2.0 * ui.spacing().item_spacing.x - crate::fonts::layout_width(ui, "Warm", &egui::FontId::proportional(typeface::BASE))).min(size::SLIDER_WIDTH);
+            row(ui, &p, crate::i18n::s("prefs-temperature"), "", |ui| {
+                let cool = crate::i18n::s("prefs-cool");
+                let warm = crate::i18n::s("prefs-warm");
+                ui.label(RichText::new(cool).color(p.pencil));
+                let width = (ui.available_width() - 2.0 * ui.spacing().item_spacing.x - crate::fonts::layout_width(ui, warm, &egui::FontId::proportional(typeface::BASE))).min(size::SLIDER_WIDTH);
                 let r = widgets::temperature_slider(ui, &p, &mut prefs.slider, width).on_hover_text(crate::i18n::s("prefs-temperature-tip"));
                 if r.dragged() && prefs.slider.abs() <= 4 {
                     prefs.slider = 0;
@@ -1996,49 +1997,62 @@ impl App {
                 if r.changed() {
                     prefs.pending = Some((prefs.slider, Instant::now()));
                 }
-                ui.label(RichText::new("Warm").color(p.pencil));
+                ui.label(RichText::new(warm).color(p.pencil));
             });
             let readout = match prefs.slider {
-                0 => "Neutral".to_string(),
-                t if t < 0 => format!("Cool {}", -t),
-                t => format!("Warm {t}"),
+                0 => crate::i18n::t("prefs-neutral"),
+                t if t < 0 => format!("{} {}", crate::i18n::s("prefs-cool"), -t),
+                t => format!("{} {t}", crate::i18n::s("prefs-warm")),
             };
             note(ui, &p, &readout, false);
-            if reset(ui, appearance, "Neutral", crate::i18n::s("prefs-neutral-tip"), prefs.slider != 0) {
+            if reset(ui, appearance, crate::i18n::s("prefs-neutral"), crate::i18n::s("prefs-neutral-tip"), prefs.slider != 0) {
                 prefs.slider = 0;
                 prefs.pending = Some((0, Instant::now() - Duration::from_millis(100)));
             }
-            group_gap(ui);
-            let motion = group_head(ui, &p, "Motion");
-            if section == Section::Motion {
-                focus_here(ui, PREFERENCES);
-            }
-            row(ui, &p, "Scrolling", "", |ui| {
-                let f = Field::new(control_width(ui), crate::i18n::s("prefs-scroll-ms-tip"));
-                widgets::int_field(ui, &p, "scroll_ms", &mut scroll, (0, 1000), f, MILLISECONDS);
+            row(ui, &p, crate::i18n::s("prefs-language"), "", |ui| {
+                ui.push_id("language", |ui| {
+                    let items: Vec<(crate::i18n::Language, &str, &str)> = crate::i18n::Language::ALL
+                        .iter()
+                        .map(|l| (*l, l.label(), if *l == crate::i18n::Language::System { crate::i18n::s("prefs-language-system-tip") } else { "" }))
+                        .collect();
+                    widgets::segmented_by_labels(ui, &p, &mut language, &items);
+                });
             });
-            row(ui, &p, "Zooming", "", |ui| {
+            group_gap(ui);
+            let motion = group_head(ui, &p, crate::i18n::s("prefs-motion"));
+            if section == Section::Motion {
+                focus_here(ui, title);
+            }
+            let ms = IntOptions { step: 25, suffix: crate::i18n::s("prefs-ms-suffix"), zero: Some(crate::i18n::s("prefs-off")) };
+            row(ui, &p, crate::i18n::s("prefs-scrolling"), "", |ui| {
+                let f = Field::new(control_width(ui), crate::i18n::s("prefs-scroll-ms-tip"));
+                widgets::int_field(ui, &p, "scroll_ms", &mut scroll, (0, 1000), f, ms);
+            });
+            row(ui, &p, crate::i18n::s("prefs-zooming"), "", |ui| {
                 let f = Field::new(control_width(ui), crate::i18n::s("prefs-zoom-ms-tip"));
-                widgets::int_field(ui, &p, "zoom_ms", &mut zoom, (0, 1000), f, MILLISECONDS);
+                widgets::int_field(ui, &p, "zoom_ms", &mut zoom, (0, 1000), f, ms);
             });
             let defaults = (DEFAULT_SCROLL_MS as usize, DEFAULT_ZOOM_MS as usize);
             let changed = (scroll, zoom) != defaults;
-            if reset(ui, motion, "Default", crate::i18n::s("prefs-motion-default-tip"), changed) {
+            if reset(ui, motion, crate::i18n::s("prefs-default"), crate::i18n::s("prefs-motion-default-tip"), changed) {
                 (scroll, zoom) = defaults;
             }
             group_gap(ui);
-            group_head(ui, &p, "Runs");
-            widgets::labelled_row(ui, &p, "Profiles", size::DIALOG_LABEL, true, "", |ui| {
-                widgets::checkbox(ui, &p, &mut profiles, "Show each airfoil's outline in the log").on_hover_text(crate::i18n::s("log-profiles-tip"));
+            group_head(ui, &p, crate::i18n::s("prefs-runs"));
+            widgets::labelled_row(ui, &p, crate::i18n::s("prefs-profiles"), size::DIALOG_LABEL, true, "", |ui| {
+                widgets::checkbox(ui, &p, &mut profiles, crate::i18n::s("prefs-profiles-show")).on_hover_text(crate::i18n::s("log-profiles-tip"));
             });
             group_gap(ui);
-            match buttons(ui, &p, &[Button::new("Close")], Some(0), None) {
+            match buttons(ui, &p, &[Button::new(crate::i18n::s("prefs-close"))], Some(0), None) {
                 Some(_) => Answer::Reject,
                 None => Answer::Open,
             }
         });
         if mode != self.theme_mode {
             self.set_theme(Some(mode), None);
+        }
+        if language != self.language {
+            self.set_language(language);
         }
         if (scroll as u64, zoom as u64) != (self.scroll_ms, self.zoom_ms) {
             self.set_motion(scroll as u64, zoom as u64);
@@ -2769,13 +2783,6 @@ fn split_toggle(
     (toggled, changed)
 }
 
-/// The texts of the plot's toggles that have settings.
-pub const CURVE_TOGGLE: &str = "Curve";
-pub const COMB_TOGGLE: &str = "Curvature comb";
-/// The Curvature points toggle's name.
-pub const EXTREMA_TOGGLE: &str = "Curvature points";
-pub const DEVIATION_TOGGLE: &str = "Deviation";
-
 /// The Curve toggle and its sampling density.
 pub fn curve_toggle(app: &mut App, ui: &mut Ui, show_name: bool) {
     use crate::plots::CURVE_DENSITIES;
@@ -2784,7 +2791,7 @@ pub fn curve_toggle(app: &mut App, ui: &mut Ui, show_name: bool) {
     let plot = &mut app.main_plot;
     let mut density = plot.curve_density as f64;
     let toggle = SplitToggle {
-        text: CURVE_TOGGLE,
+        text: crate::i18n::s("toggle-curve"),
         tooltip: crate::i18n::s("overlay-curve-tip"),
         arrow_tooltip: crate::i18n::s("overlay-curve-settings"),
         id: "curve_settings",
@@ -2846,7 +2853,7 @@ pub fn comb_toggle(app: &mut App, ui: &mut Ui, show_name: bool) {
     let plot = &mut app.main_plot;
     let mut settings = plot.comb;
     let toggle = SplitToggle {
-        text: COMB_TOGGLE,
+        text: crate::i18n::s("toggle-comb"),
         tooltip: crate::i18n::s("overlay-comb-tip"),
         arrow_tooltip: crate::i18n::s("overlay-comb-settings"),
         id: "comb_settings",
@@ -2928,7 +2935,7 @@ pub fn deviation_toggle(app: &mut App, ui: &mut Ui, show_name: bool) {
     let mut scale = plot.deviation_scale;
     let mut auto = plot.deviation_auto;
     let toggle = SplitToggle {
-        text: DEVIATION_TOGGLE,
+        text: crate::i18n::s("toggle-deviation"),
         tooltip: crate::i18n::s("overlay-deviation-tip"),
         arrow_tooltip: crate::i18n::s("overlay-deviation-settings"),
         id: "deviation_settings",
@@ -2981,7 +2988,7 @@ pub fn extrema_toggle(app: &mut App, ui: &mut Ui, show_name: bool) {
     let mut data_curvature = app.trace.data_curvature;
     let plot = &mut app.main_plot;
     let toggle = SplitToggle {
-        text: EXTREMA_TOGGLE,
+        text: crate::i18n::s("toggle-points"),
         tooltip: crate::i18n::s("overlay-points-tip"),
         arrow_tooltip: crate::i18n::s("overlay-points-settings"),
         id: "extrema_settings",

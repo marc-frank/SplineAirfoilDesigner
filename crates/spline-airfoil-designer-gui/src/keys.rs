@@ -167,16 +167,19 @@ mod tests {
         let listed: Vec<&str> = GROUPS.iter().flat_map(|g| g.keys.iter().map(|(_, k)| *k)).collect();
         let is_listed = |key: &str| listed.iter().any(|k| k.split(" or ").chain(k.split(", ")).any(|part| part == key));
         let mut seen = 0;
-        for (k, _) in menus.match_indices("\", \"") {
-            let rest = &menus[k + 4..];
-            let key = &rest[..rest.find('"').unwrap()];
-            let function = key.len() > 1 && key.starts_with('F') && key[1..].chars().all(|c| c.is_ascii_digit());
-            let modified = ["Ctrl+", "Shift+", "Alt+"].iter().any(|m| key.starts_with(m));
-            if !(function || modified || ["Delete", "Esc", "Enter", "Backspace"].contains(&key)) {
-                continue;
+        for sep in ["\", \"", "), \""] {
+            for (k, _) in menus.match_indices(sep) {
+                let rest = &menus[k + sep.len()..];
+                let Some(end) = rest.find('"') else { continue };
+                let key = &rest[..end];
+                let function = key.len() > 1 && key.starts_with('F') && key[1..].chars().all(|c| c.is_ascii_digit());
+                let modified = ["Ctrl+", "Shift+", "Alt+"].iter().any(|m| key.starts_with(m));
+                if !(function || modified || ["Delete", "Esc", "Enter", "Backspace"].contains(&key)) {
+                    continue;
+                }
+                seen += 1;
+                assert!(is_listed(key), "the menus' key {key:?} is not in the Keyboard shortcuts window");
             }
-            seen += 1;
-            assert!(is_listed(key), "the menus' key {key:?} is not in the Keyboard shortcuts window");
         }
         for wrapped in menus.match_indices("browsers_own(\"") {
             let rest = &menus[wrapped.0 + "browsers_own(\"".len()..];

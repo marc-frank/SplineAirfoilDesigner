@@ -132,12 +132,12 @@ impl PlotToggle {
 
     fn text(self) -> &'static str {
         match self {
-            PlotToggle::Curve => crate::dialogs::CURVE_TOGGLE,
-            PlotToggle::Polygon => "Control polygon",
-            PlotToggle::Knots => "Knots",
-            PlotToggle::Comb => crate::dialogs::COMB_TOGGLE,
-            PlotToggle::Extrema => crate::dialogs::EXTREMA_TOGGLE,
-            PlotToggle::Deviation => crate::dialogs::DEVIATION_TOGGLE,
+            PlotToggle::Curve => crate::i18n::s("toggle-curve"),
+            PlotToggle::Polygon => crate::i18n::s("toggle-polygon"),
+            PlotToggle::Knots => crate::i18n::s("toggle-knots"),
+            PlotToggle::Comb => crate::i18n::s("toggle-comb"),
+            PlotToggle::Extrema => crate::i18n::s("toggle-points"),
+            PlotToggle::Deviation => crate::i18n::s("toggle-deviation"),
         }
     }
 }

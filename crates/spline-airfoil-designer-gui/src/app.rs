@@ -22,8 +22,8 @@ use crate::widgets;
 const WEB: bool = cfg!(target_arch = "wasm32");
 
 /// File > Export runs as Parquet, which the browser leaves out.
-const EXPORT_RUNS: &str = "Export runs as Parquet...";
 /// File > Save splines of the selected runs.
+#[cfg(test)]
 pub(crate) const SAVE_SPLINES: &str = "Save splines of the selected runs...";
 
 /// A shortcut a browser keeps to itself (a new window): no page is told of
@@ -54,6 +54,7 @@ pub struct App {
     pub palette: Palette,
     pub theme_mode: ThemeMode,
     pub temperature: i32,
+    pub language: crate::i18n::Language,
     pub scroll_ms: u64,
     pub zoom_ms: u64,
     #[cfg(windows)]
@@ -224,6 +225,8 @@ impl App {
         let store = Store::open();
         let theme_mode = ThemeMode::from_value(&store.string("theme/mode", "system"));
         let temperature = store.int("theme/temperature", 0).clamp(-100, 100) as i32;
+        let language = crate::i18n::Language::from_value(&store.string("ui/language", "system"));
+        crate::i18n::set_language(language);
         let scroll_ms = (store.int("motion/scroll_ms", DEFAULT_SCROLL_MS as i64).clamp(0, MAX_MOTION_MS as i64)) as u64;
         let zoom_ms = (store.int("motion/zoom_ms", DEFAULT_ZOOM_MS as i64).clamp(0, MAX_MOTION_MS as i64)) as u64;
         #[cfg(target_arch = "wasm32")]
@@ -258,6 +261,7 @@ impl App {
             palette: Palette::new(true, temperature),
             theme_mode,
             temperature,
+            language,
             scroll_ms,
             zoom_ms,
             #[cfg(windows)]
@@ -552,6 +556,12 @@ impl App {
             self.temperature = t.clamp(-100, 100);
             self.store.set_int("theme/temperature", self.temperature as i64);
         }
+    }
+
+    pub fn set_language(&mut self, language: crate::i18n::Language) {
+        self.language = language;
+        self.store.set_string("ui/language", language.value());
+        crate::i18n::set_language(language);
     }
 
     pub fn set_motion(&mut self, scroll_ms: u64, zoom_ms: u64) {
@@ -1070,14 +1080,19 @@ impl App {
         let mut titles = Vec::new();
         egui::MenuBar::new().style(bar).config(egui::containers::menu::MenuConfig::new().style(items)).ui(ui, |ui| {
             ui.add_space(size::CONTROL_GAP);
-            titles.push(bar_menu(ui, "&File", |ui| self.file_menu(ui, &p)));
-            titles.push(bar_menu(ui, "&Edit", |ui| self.edit_menu(ui, &p)));
-            titles.push(bar_menu(ui, "F&it", |ui| self.fit_menu(ui, &p)));
-            titles.push(bar_menu(ui, "&Runs", |ui| self.runs_menu(ui, &p)));
-            titles.push(bar_menu(ui, "&View", |ui| self.view_menu(ui, &p)));
-            titles.push(bar_menu(ui, "&Help", |ui| {
+            titles.push(bar_menu(ui, crate::i18n::s("menu-file"), |ui| self.file_menu(ui, &p)));
+            titles.push(bar_menu(ui, crate::i18n::s("menu-edit"), |ui| self.edit_menu(ui, &p)));
+            titles.push(bar_menu(ui, crate::i18n::s("menu-fit"), |ui| self.fit_menu(ui, &p)));
+            titles.push(bar_menu(ui, crate::i18n::s("menu-runs"), |ui| self.runs_menu(ui, &p)));
+            titles.push(bar_menu(ui, crate::i18n::s("menu-view"), |ui| self.view_menu(ui, &p)));
+            titles.push(bar_menu(ui, crate::i18n::s("menu-help"), |ui| {
                 // The browser's page is the latest release: nothing to check.
-                let all = [("&Keyboard shortcuts", "F1"), ("&About", ""), ("Check for &updates", ""), ("Check when the app &starts", "")];
+                let all = [
+                    (crate::i18n::s("menu-shortcuts"), "F1"),
+                    (crate::i18n::s("menu-about"), ""),
+                    (crate::i18n::s("menu-check-updates"), ""),
+                    (crate::i18n::s("menu-check-on-start"), ""),
+                ];
                 let entries = &all[..if WEB { 2 } else { all.len() }];
                 let m = MenuLayout::of(ui, entries);
                 if m.item(ui, &p, entries[0], true, Some(self.shortcuts.is_some())) {
@@ -1146,23 +1161,24 @@ impl App {
         let has_project = self.projects.file.is_some();
         let files = busy.or(unless(keeps_files(), NO_FILES));
         let entries = [
-            ("&New NACA airfoil...", browsers_own("Ctrl+N")),
-            ("&Open airfoil...", "Ctrl+O"),
-            ("Open &folder of airfoils...", ""),
-            ("Open &recent", ""),
-            ("Save fitted airfoil (.dat)...", ""),
-            ("Save spline (.spline.dat)...", ""),
-            (SAVE_SPLINES, ""),
-            ("Export CAD (STEP, IGES, DXF)...", "Ctrl+E"),
-            ("Ne&w project", browsers_own("Ctrl+Shift+N")),
-            ("Open &project...", "Ctrl+Shift+O"),
-            ("&Save project", "Ctrl+S"),
-            ("Save project &as...", "Ctrl+Shift+S"),
-            (EXPORT_RUNS, ""),
-            ("E&xit", "Alt+F4"),
+            (crate::i18n::s("menu-new-naca"), browsers_own("Ctrl+N")),
+            (crate::i18n::s("menu-open-airfoil"), "Ctrl+O"),
+            (crate::i18n::s("menu-open-folder"), ""),
+            (crate::i18n::s("menu-open-recent"), ""),
+            (crate::i18n::s("menu-save-airfoil"), ""),
+            (crate::i18n::s("menu-save-spline"), ""),
+            (crate::i18n::s("menu-save-splines"), ""),
+            (crate::i18n::s("menu-export-cad"), "Ctrl+E"),
+            (crate::i18n::s("menu-new-project"), browsers_own("Ctrl+Shift+N")),
+            (crate::i18n::s("menu-open-project"), "Ctrl+Shift+O"),
+            (crate::i18n::s("menu-save-project"), "Ctrl+S"),
+            (crate::i18n::s("menu-save-project-as"), "Ctrl+Shift+S"),
+            (crate::i18n::s("menu-export-parquet"), ""),
+            (crate::i18n::s("menu-exit"), "Alt+F4"),
         ];
         // The browser has no Export runs as Parquet: it leaves the entry out.
-        let listed: Vec<(&str, &str)> = entries.iter().copied().filter(|e| !WEB || e.0 != EXPORT_RUNS).collect();
+        let export_parquet = crate::i18n::s("menu-export-parquet");
+        let listed: Vec<(&str, &str)> = entries.iter().copied().filter(|e| !WEB || e.0 != export_parquet).collect();
         let m = MenuLayout::of(ui, &listed).with_submenus();
         if m.item_why(ui, p, entries[0], busy) {
             self.on_new_naca();
@@ -1225,10 +1241,10 @@ impl App {
             (undo.as_str(), "Ctrl+Z"),
             (redo.as_str(), "Ctrl+Y"),
             (restore.as_str(), ""),
-            ("&Copy selected runs", "Ctrl+C"),
-            ("De&lete selected runs", "Delete"),
-            ("&Paste airfoil", "Ctrl+V"),
-            ("Re&move airfoil from project", ""),
+            (crate::i18n::s("menu-copy-runs"), "Ctrl+C"),
+            (crate::i18n::s("menu-delete-runs"), "Delete"),
+            (crate::i18n::s("menu-paste-airfoil"), "Ctrl+V"),
+            (crate::i18n::s("menu-remove-airfoil"), ""),
         ];
         let m = MenuLayout::of(ui, &entries);
         if m.item_why(ui, p, entries[0], busy.or(unless(self.history.can_undo(), "Nothing to undo"))) {
@@ -1263,13 +1279,13 @@ impl App {
         let fitting = self.fitting();
         let (all, selected) = (self.fit_all_label(), self.fit_selected_label());
         let entries = [
-            ("&Fit spline", "Ctrl+Enter"),
+            (crate::i18n::s("menu-fit-spline"), "Ctrl+Enter"),
             (all.as_str(), ""),
             (selected.as_str(), ""),
-            ("&Cancel", "Esc"),
-            ("&Load settings", "Enter"),
-            ("&Restore default settings", ""),
-            ("Live &preview", ""),
+            (crate::i18n::s("menu-cancel-fit"), "Esc"),
+            (crate::i18n::s("menu-load-settings"), "Enter"),
+            (crate::i18n::s("menu-restore-defaults"), ""),
+            (crate::i18n::s("menu-live-preview"), ""),
         ];
         let m = MenuLayout::of(ui, &entries).with_submenus();
         let fit = if fitting { Some(BUSY) } else { unless(self.airfoil.is_some(), "Open an airfoil to fit it (Ctrl+O)") };
@@ -1324,16 +1340,16 @@ impl App {
     fn runs_menu(&mut self, ui: &mut Ui, p: &Palette) {
         let view = if self.explorer.chart { 2 } else if self.explorer.columns_view { 1 } else { 0 };
         let entries = [
-            ("&Filter runs", "Ctrl+F"),
-            ("&Clear all filters", ""),
-            ("&Invert filter", ""),
-            ("&Next run that needs attention", "F8"),
-            ("Pre&vious run that needs attention", "Shift+F8"),
-            ("&Rows", "R"),
-            ("C&olumns", "P"),
-            ("C&hart", "C"),
-            ("Only &differences", ""),
-            ("&Shown columns", ""),
+            (crate::i18n::s("menu-filter-runs"), "Ctrl+F"),
+            (crate::i18n::s("menu-clear-filters"), ""),
+            (crate::i18n::s("menu-invert-filter"), ""),
+            (crate::i18n::s("menu-next-attention"), "F8"),
+            (crate::i18n::s("menu-prev-attention"), "Shift+F8"),
+            (crate::i18n::s("menu-rows"), "R"),
+            (crate::i18n::s("menu-columns"), "P"),
+            (crate::i18n::s("menu-chart"), "C"),
+            (crate::i18n::s("menu-only-differences"), ""),
+            (crate::i18n::s("menu-shown-columns"), ""),
         ];
         let m = MenuLayout::of(ui, &entries).with_submenus();
         if m.item_why(ui, p, entries[0], None) {
@@ -1395,13 +1411,13 @@ impl App {
     /// View: the report, the panels, the trace and the theme.
     fn view_menu(&mut self, ui: &mut Ui, p: &Palette) {
         let entries = [
-            ("&Fit report", "Ctrl+R"),
-            ("&Sidebar", "Ctrl+B"),
-            ("Project &explorer", "Ctrl+Shift+E"),
-            ("Tr&ace", ""),
-            ("&Report column", ""),
-            ("&Theme...", ""),
-            ("Scrolling and &zooming...", ""),
+            (crate::i18n::s("menu-fit-report"), "Ctrl+R"),
+            (crate::i18n::s("menu-sidebar"), "Ctrl+B"),
+            (crate::i18n::s("menu-explorer"), "Ctrl+Shift+E"),
+            (crate::i18n::s("menu-trace"), ""),
+            (crate::i18n::s("menu-report-column"), ""),
+            (crate::i18n::s("menu-theme"), ""),
+            (crate::i18n::s("menu-motion"), ""),
         ];
         let m = MenuLayout::of(ui, &entries).with_submenus();
         if m.item(ui, p, entries[0], true, None) {

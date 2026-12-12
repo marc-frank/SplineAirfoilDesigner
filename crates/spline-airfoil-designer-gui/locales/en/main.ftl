@@ -9,6 +9,72 @@
 
 ## Menus & top bar
 
+menu-file = &File
+menu-edit = &Edit
+menu-fit = F&it
+menu-runs = &Runs
+menu-view = &View
+menu-help = &Help
+
+menu-new-naca = &New NACA airfoil...
+menu-open-airfoil = &Open airfoil...
+menu-open-folder = Open &folder of airfoils...
+menu-open-recent = Open &recent
+menu-clear-recent = &Clear recent files
+menu-save-airfoil = Save fitted airfoil (.dat)...
+menu-save-spline = Save spline (.spline.dat)...
+menu-save-splines = Save splines of the selected runs...
+menu-export-cad = Export CAD (STEP, IGES, DXF)...
+menu-new-project = Ne&w project
+menu-open-project = Open &project...
+menu-save-project = &Save project
+menu-save-project-as = Save project &as...
+menu-export-parquet = Export runs as Parquet...
+menu-exit = E&xit
+
+menu-copy-runs = &Copy selected runs
+menu-delete-runs = De&lete selected runs
+menu-restore-runs = Restore &deleted runs
+menu-paste-airfoil = &Paste airfoil
+menu-remove-airfoil = Re&move airfoil from project
+
+menu-fit-spline = &Fit spline
+menu-cancel-fit = &Cancel
+menu-load-settings = &Load settings
+menu-restore-defaults = &Restore default settings
+menu-live-preview = Live &preview
+menu-live-minimal = &Minimal
+menu-live-moderate = M&oderate
+menu-live-detailed = &Detailed
+
+menu-filter-runs = &Filter runs
+menu-clear-filters = &Clear all filters
+menu-invert-filter = &Invert filter
+menu-next-attention = &Next run that needs attention
+menu-prev-attention = Pre&vious run that needs attention
+menu-rows = &Rows
+menu-columns = C&olumns
+menu-chart = C&hart
+menu-only-differences = Only &differences
+menu-shown-columns = &Shown columns
+menu-reset-column-order = Put the columns in their first &order
+
+menu-fit-report = &Fit report
+menu-sidebar = &Sidebar
+menu-explorer = Project &explorer
+menu-trace = Tr&ace
+menu-report-column = &Report column
+menu-theme = &Theme...
+menu-motion = Scrolling and &zooming...
+menu-preferences = &Preferences...
+menu-trace-deviation = &Deviation
+menu-trace-curvature = &Curvature
+
+menu-shortcuts = &Keyboard shortcuts
+menu-about = &About
+menu-check-updates = Check for &updates
+menu-check-on-start = Check when the app &starts
+
 menu-open-airfoil-tip = Open an airfoil file or project (Ctrl+O)
 menu-select-runs-first = Select runs in the log first
 menu-project-empty = Project is already empty
@@ -35,6 +101,91 @@ menu-needs-chrome-or-edge = Requires Chrome or Edge for direct folder and file a
 menu-update-check-again = { $name }. Version { $version } is available. Click to check again.
 menu-update-check-tip = { $name }. Click to check for a newer release.
 menu-update-available-tip = { $name } { $version } is available. Click to view release notes and download.
+
+## UI labels — Sidebar & Choices
+
+label-fit-settings = Fit settings
+label-airfoil = Airfoil
+label-goal = Goal
+label-target = Target
+label-max-deviation = Max deviation
+label-rms-deviation = RMS deviation
+label-degree = Degree
+label-control-points = Control points
+label-start-count = Start count
+label-step = Step
+label-bezier = Bézier
+label-single-span = Single span
+label-sections = Sections
+label-continuity = Continuity
+label-per-junction = Per junction
+label-corners = Corners
+label-join-g0 = Join with G0
+label-optimizer = Optimizer
+label-knots = Knots
+label-parameterization = Parameterization
+label-knot-spacing = Knot spacing
+label-smoothing = Smoothing
+label-junctions = Junctions
+label-optimize-positions = Optimize positions
+label-live-preview = Live preview
+label-curve = Curve
+label-solver = Solver
+label-auto = Auto
+label-fit-spline = Fit spline
+
+choice-fixed-count = Fixed count
+choice-tolerance = Tolerance
+choice-uniform = Uniform
+choice-free = Free
+choice-centripetal = Centripetal
+choice-arc-length = Arc length
+choice-minimal = Minimal
+choice-moderate = Moderate
+choice-detailed = Detailed
+
+## UI labels — Panels, tabs & Preferences
+
+tab-profile = Profile
+tab-trace = Trace
+tab-report = Report
+tab-points = Points
+tab-data = Data
+tab-control-points = Control points
+tab-rows = Rows
+tab-columns = Columns
+tab-chart = Chart
+
+toggle-curve = Curve
+toggle-polygon = Control polygon
+toggle-knots = Knots
+toggle-comb = Curvature comb
+toggle-points = Curvature points
+toggle-deviation = Deviation
+
+prefs-title = Preferences
+prefs-appearance = Appearance
+prefs-mode = Mode
+prefs-mode-system = System
+prefs-mode-light = Light
+prefs-mode-dark = Dark
+prefs-temperature = Temperature
+prefs-cool = Cool
+prefs-warm = Warm
+prefs-neutral = Neutral
+prefs-language = Language
+prefs-language-system = System
+prefs-language-system-tip = Follow the operating system's language
+prefs-motion = Motion
+prefs-scrolling = Scrolling
+prefs-zooming = Zooming
+prefs-default = Default
+prefs-runs = Runs
+prefs-profiles = Profiles
+prefs-profiles-show = Show each airfoil's outline in the log
+prefs-close = Close
+prefs-off = Off
+prefs-ms-suffix =  milliseconds
 
 ## Sidebar — Fit settings
 

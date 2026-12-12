@@ -32,9 +32,9 @@ impl ThemeMode {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::System => "System",
-            Self::Light => "Light",
-            Self::Dark => "Dark",
+            Self::System => crate::i18n::s("prefs-mode-system"),
+            Self::Light => crate::i18n::s("prefs-mode-light"),
+            Self::Dark => crate::i18n::s("prefs-mode-dark"),
         }
     }
 
@@ -799,10 +799,11 @@ impl SettingsGrid {
     /// by 1-point rules inside a 1-point outline.
     const CELL_PADDING: f32 = 16.0;
 
-    /// The grid, measured once when it is first asked for (the fonts are
-    /// then in place) and kept in `ctx`: every form row lays out from it.
+    /// The grid, measured once per active language when it is first asked
+    /// for (the fonts are then in place) and kept in `ctx`: every form row
+    /// lays out from it.
     pub fn of(ctx: &egui::Context) -> Self {
-        let id = egui::Id::unique("settings_grid");
+        let id = egui::Id::unique(("settings_grid", crate::i18n::active()));
         if let Some(grid) = ctx.data(|d| d.get_temp::<SettingsGrid>(id)) {
             return grid;
         }
@@ -811,17 +812,17 @@ impl SettingsGrid {
         grid
     }
 
-    /// The grid of B612 as `ctx` lays it out.
+    /// The grid of B612 as `ctx` lays it out for the active language.
     pub fn measure(ctx: &egui::Context) -> Self {
         let font = FontId::proportional(typeface::BASE);
         let width = |text: &str| ctx.fonts_mut(|f| f.layout_no_wrap(text.to_string(), font.clone(), Color32::PLACEHOLDER).size().x);
         let up = |w: f32| (w / 4.0).ceil() * 4.0;
-        let label = SETTINGS_LABELS.iter().map(|l| width(l)).fold(0.0, f32::max);
+        let label = SETTINGS_LABELS.iter().map(|l| width(crate::i18n::label(l))).fold(0.0, f32::max);
         let control = SETTINGS_CHOICES
             .iter()
             .map(|cells| {
                 let n = cells.len() as f32;
-                let widest = cells.iter().map(|c| width(c)).fold(0.0, f32::max);
+                let widest = cells.iter().map(|c| width(crate::i18n::label(c))).fold(0.0, f32::max);
                 n * (widest + Self::CELL_PADDING) + (n - 1.0) + 2.0
             })
             .fold(0.0, f32::max);
