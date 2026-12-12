@@ -254,9 +254,8 @@ impl App {
             ui.painter().text(at, egui::Align2::LEFT_CENTER, count, font, p.alert);
         }
         let tip = match unseen {
-            0 => "The messages of this session".to_string(),
-            1 => "The messages of this session: 1 error not seen yet".to_string(),
-            n => format!("The messages of this session: {n} errors not seen yet"),
+            0 => crate::i18n::t("msg-log-tip"),
+            n => crate::i18n::tf("msg-log-unseen-tip", &[("count", n.into())]),
         };
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Messages"));
         let response = response.on_hover_text(tip);
@@ -302,7 +301,7 @@ impl App {
                     }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         let any = self.messages.shown(self.messages.errors_only).next().is_some();
-                        let tip = "Copy the messages as text: a line each with its time, tab separated";
+                        let tip = crate::i18n::s("msg-copy-tip");
                         let button = widgets::copy_button(ui, p, any, tip);
                         if button.clicked() {
                             copy = Some(button);
@@ -313,7 +312,7 @@ impl App {
                 ui.painter().hline(list.x_range(), list.top() - 0.5, egui::Stroke::new(1.0, p.rule));
                 let errors_only = self.messages.errors_only;
                 if self.messages.shown(errors_only).next().is_none() {
-                    let hint = if errors_only { "No errors in this session." } else { "No messages yet." };
+                    let hint = crate::i18n::s(if errors_only { "msg-no-errors" } else { "msg-empty" });
                     let (rect, response) = ui.allocate_exact_size(list.size(), Sense::hover());
                     crate::plots::centred_hint(ui.painter(), rect, hint, p.pencil, size::INSET);
                     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, hint));

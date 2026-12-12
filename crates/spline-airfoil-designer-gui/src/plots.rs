@@ -422,7 +422,7 @@ fn autoscale_button(ui: &mut Ui, p: &Palette, id: &str, frame: Rect) -> bool {
     if response.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
-    response.on_hover_text("Autoscale: show all the data again (or double-click the plot)").clicked()
+    response.on_hover_text(crate::i18n::s("plot-autoscale-tip")).clicked()
 }
 
 /// The zoom readout for a view `factor` times narrower than its
@@ -1134,11 +1134,6 @@ impl Default for CombSettings {
         CombSettings { quantity: 0, law: CombLaw::Compressed, auto: true, height: 0.05, density: 250 }
     }
 }
-
-/// The tooltip of the triangle that points to the worst point out of view.
-pub const WORST_AWAY: &str = "The worst point is out of view. Click here, or press Z, to go there.";
-/// The worst point's target under the pointer.
-pub const WORST_TIP: &str = "Click, or press Z, to zoom to the worst point; Z again goes back";
 
 /// Points the curve is drawn through in each section, unless set otherwise.
 pub const CURVE_DENSITY: usize = 1000;
@@ -2115,7 +2110,7 @@ impl MainPlot {
             drawn.probe_clicked = false;
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
             drawn.worst_clicked = response.clicked();
-            response.clone().on_hover_text_at_pointer(WORST_AWAY);
+            response.clone().on_hover_text_at_pointer(crate::i18n::s("plot-worst-offscreen-tip"));
             return;
         }
         #[derive(Clone, Copy, PartialEq)]
@@ -2182,7 +2177,7 @@ impl MainPlot {
                 }
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                 drawn.worst_clicked = response.clicked();
-                response.clone().on_hover_text_at_pointer(WORST_TIP);
+                response.clone().on_hover_text_at_pointer(crate::i18n::s("plot-worst-tip"));
             }
             Mark::Data(i) => {
                 drawn.probe_hover = Some(i);

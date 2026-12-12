@@ -16,6 +16,7 @@ mod explorer;
 mod fitting;
 mod fonts;
 mod history;
+mod i18n;
 mod job;
 mod keys;
 mod locale;

@@ -1,9 +1,10 @@
 //! Every key of the window, grouped by where it works: the Keyboard
 //! shortcuts window (Help > Keyboard shortcuts, F1; Logbook section 7.7).
-//! The menus show their own keys too; a test checks that each of them is
-//! listed here, so the two cannot drift apart.
+//! Action descriptions come from `locales/en/main.ftl` via `i18n`.
 
-/// A group: where its keys work, and each key with what it does.
+use crate::i18n;
+
+/// A group: Fluent id of the group name, and `(action_id, shortcut)` pairs.
 pub struct Group {
     pub name: &'static str,
     pub keys: &'static [(&'static str, &'static str)],
@@ -16,118 +17,115 @@ const BROWSERS_OWN: [&str; 3] = ["Ctrl+N", "Ctrl+Shift+N", "Alt+F4"];
 /// The groups, in the order the window lists them.
 pub const GROUPS: [Group; 12] = [
     Group {
-        name: "Anywhere",
+        name: "keys-group-anywhere",
         keys: &[
-            ("Open an airfoil or a project", "Ctrl+O"),
-            ("Open a project", "Ctrl+Shift+O"),
-            ("New NACA airfoil", "Ctrl+N"),
-            ("Paste an airfoil", "Ctrl+V"),
-            ("Save the project", "Ctrl+S"),
-            ("Save the project as a new file", "Ctrl+Shift+S"),
-            ("New project", "Ctrl+Shift+N"),
-            ("Export CAD", "Ctrl+E"),
-            ("Undo a change of the settings", "Ctrl+Z"),
-            ("Redo it", "Ctrl+Y or Ctrl+Shift+Z"),
-            ("Fit report", "Ctrl+R"),
-            ("Show or hide the sidebar", "Ctrl+B"),
-            ("Show or hide the project explorer", "Ctrl+Shift+E"),
-            ("Give the keys to the profile, then the trace", "F6"),
-            ("The next run that needs attention", "F8"),
-            ("The previous run that needs attention", "Shift+F8"),
-            ("Zoom the profile and the trace to the worst point; again to go back", "Z"),
-            ("Once no menu is open and no fit runs: let go of the pinned probe, else stop comparing runs, else give the keys back to the log", "Esc"),
-            ("Keyboard shortcuts", "F1"),
-            ("Open a menu", "Alt and its underlined letter"),
-            ("Exit", "Alt+F4"),
+            ("keys-open-any", "Ctrl+O"),
+            ("keys-open-project", "Ctrl+Shift+O"),
+            ("keys-new-naca", "Ctrl+N"),
+            ("keys-paste-airfoil", "Ctrl+V"),
+            ("keys-save-project", "Ctrl+S"),
+            ("keys-save-project-as", "Ctrl+Shift+S"),
+            ("keys-new-project", "Ctrl+Shift+N"),
+            ("keys-export-cad", "Ctrl+E"),
+            ("keys-undo", "Ctrl+Z"),
+            ("keys-redo", "Ctrl+Y or Ctrl+Shift+Z"),
+            ("keys-fit-report", "Ctrl+R"),
+            ("keys-toggle-sidebar", "Ctrl+B"),
+            ("keys-toggle-explorer", "Ctrl+Shift+E"),
+            ("keys-focus-plots", "F6"),
+            ("keys-next-attention", "F8"),
+            ("keys-prev-attention", "Shift+F8"),
+            ("keys-zoom-worst", "Z"),
+            ("keys-escape-anywhere", "Esc"),
+            ("keys-shortcuts", "F1"),
+            ("keys-open-menu", "Alt and its underlined letter"),
+            ("keys-exit", "Alt+F4"),
         ],
     },
     Group {
-        name: "Fitting",
+        name: "keys-group-fitting",
+        keys: &[("keys-fit-spline", "Ctrl+Enter"), ("keys-cancel-fit", "Esc")],
+    },
+    Group {
+        name: "keys-group-log",
         keys: &[
-            ("Fit spline, also from a field, which keeps the value typed", "Ctrl+Enter"),
-            ("Cancel the fit (a sweep, the fits of several airfoils or a tolerance search ask first); an open menu or popover closes first", "Esc"),
+            ("keys-log-move", "Down, Up"),
+            ("keys-log-page", "Page Down, Page Up"),
+            ("keys-log-ends", "Ctrl+Home, Ctrl+End"),
+            ("keys-log-range", "Shift with a move"),
+            ("keys-log-focus-only", "Ctrl with a move"),
+            ("keys-log-toggle", "Ctrl+Space"),
+            ("keys-log-expand", "Right, Left"),
+            ("keys-log-load", "Enter"),
+            ("keys-log-select-all", "Ctrl+A"),
+            ("keys-log-copy", "Ctrl+C"),
+            ("keys-log-delete", "Delete"),
+            ("keys-log-views", "R, C"),
+            ("keys-log-pivot", "P"),
+            ("keys-log-box-select", "Shift+drag, Ctrl+Shift+drag"),
+            ("keys-log-filter", "Ctrl+F or /"),
+            ("keys-log-filter-pop", "Backspace in the empty filter"),
+            ("keys-log-filter-remove", "Backspace or Delete"),
+            ("keys-log-filter-keep", "Enter in the filter"),
+            ("keys-log-filter-clear", "Esc in the filter"),
         ],
     },
     Group {
-        name: "The log",
+        name: "keys-group-column-menus",
         keys: &[
-            ("The next or the previous run (in Columns, Left and Right)", "Down, Up"),
-            ("A page of runs", "Page Down, Page Up"),
-            ("The first or the last run", "Ctrl+Home, Ctrl+End"),
-            ("Select from the anchor to the run moved to", "Shift with a move"),
-            ("Move without selecting", "Ctrl with a move"),
-            ("Select or deselect the run moved to", "Ctrl+Space"),
-            ("Open or close a search or an airfoil (in Columns, Down and Up)", "Right, Left"),
-            ("Load the run's settings", "Enter"),
-            ("Select every run the filter leaves", "Ctrl+A"),
-            ("Copy the selected runs", "Ctrl+C"),
-            ("Delete the selected runs", "Delete"),
-            ("Rows, Chart", "R, C"),
-            ("Pivot the table: Rows to Columns and back", "P"),
-            ("In the Chart view: select the runs inside a box; with Ctrl, add them", "Shift+drag, Ctrl+Shift+drag"),
-            ("Filter runs", "Ctrl+F or /"),
-            ("Remove the last filter token", "Backspace in the empty filter"),
-            ("Remove the focused filter token", "Backspace or Delete"),
-            ("Keep the filter and return to the runs", "Enter in the filter"),
-            ("Empty the filter; again to return to the runs", "Esc in the filter"),
+            ("keys-col-sort", "Enter or Space"),
+            ("keys-col-open", "Alt+Down"),
+            ("keys-col-keep", "Enter in the condition"),
+            ("keys-col-add", "Shift+Enter in the condition"),
         ],
     },
     Group {
-        name: "Column drop-downs",
+        name: "keys-group-points",
+        keys: &[("keys-points-all", "Ctrl+A"), ("keys-points-copy", "Ctrl+C")],
+    },
+    Group {
+        name: "keys-group-profile",
+        keys: &[("keys-profile-pan", "Arrows"), ("keys-profile-zoom", "+, -"), ("keys-profile-reset", "0")],
+    },
+    Group {
+        name: "keys-group-trace",
         keys: &[
-            ("Sort by the focused column head", "Enter or Space"),
-            ("Open the drop-down of the focused column head", "Alt+Down"),
-            ("Keep matching: uncheck the values the condition does not match", "Enter in the condition"),
-            ("Add matching: check the values the condition matches", "Shift+Enter in the condition"),
+            ("keys-trace-step", "Right, Left"),
+            ("keys-trace-ends", "Home, End"),
+            ("keys-trace-presets", "0 to 3"),
+            ("keys-trace-unpin", "Esc"),
         ],
     },
     Group {
-        name: "The Points table",
-        keys: &[("Select every cell", "Ctrl+A"), ("Copy the selected cells", "Ctrl+C")],
+        name: "keys-group-fields",
+        keys: &[("keys-field-step", "Up, Down"), ("keys-field-commit", "Ctrl+Enter")],
     },
     Group {
-        name: "The profile",
-        keys: &[("Pan", "Arrows"), ("Zoom in or out", "+, -"), ("Show the whole airfoil", "0")],
+        name: "keys-group-choices",
+        keys: &[("keys-choice-move", "Left, Right"), ("keys-choice-open", "Alt+Down"), ("keys-matrix-move", "Arrows")],
     },
     Group {
-        name: "The trace",
+        name: "keys-group-dialogs",
         keys: &[
-            ("Move the probe to the next station", "Right, Left"),
-            ("The first or the last station", "Home, End"),
-            ("The trace's presets", "0 to 3"),
-            ("Let go of the probe", "Esc"),
+            ("keys-dialog-accept", "Enter"),
+            ("keys-dialog-cancel", "Esc"),
+            ("keys-dialog-tab", "Tab, Shift+Tab"),
+            ("keys-dialog-space", "Space"),
+            ("keys-dialog-copy-mistake", "Ctrl+C"),
         ],
     },
     Group {
-        name: "Fields",
-        keys: &[("Step the value", "Up, Down"), ("Commit the value and fit", "Ctrl+Enter")],
-    },
-    Group {
-        name: "Choices and the continuity matrix",
-        keys: &[("Move the choice", "Left, Right"), ("Open the focused dropdown", "Alt+Down"), ("Move in the matrix", "Arrows")],
-    },
-    Group {
-        name: "Dialogs",
+        name: "keys-group-prefs-temp",
         keys: &[
-            ("Press the default button", "Enter"),
-            ("Close without doing anything", "Esc"),
-            ("The next or the previous control", "Tab, Shift+Tab"),
-            ("Press the focused button, or check the focused box", "Space"),
-            ("Copy the mistake shown in the preview", "Ctrl+C"),
+            ("keys-temp-step", "Left, Right"),
+            ("keys-temp-page", "Page Down, Page Up"),
+            ("keys-temp-ends", "Home, End"),
+            ("keys-temp-neutral", "0"),
         ],
     },
     Group {
-        name: "Preferences: the temperature",
-        keys: &[
-            ("Cooler or warmer", "Left, Right"),
-            ("A larger step", "Page Down, Page Up"),
-            ("The coolest or the warmest", "Home, End"),
-            ("Neutral", "0"),
-        ],
-    },
-    Group {
-        name: "The empty window",
-        keys: &[("Open a recent file", "1 to 5")],
+        name: "keys-group-empty",
+        keys: &[("keys-empty-recent", "1 to 5")],
     },
 ];
 
@@ -148,10 +146,10 @@ pub fn matching(filter: &str) -> Vec<(&'static str, Vec<(&'static str, &'static 
             let keys = g
                 .keys
                 .iter()
-                .copied()
-                .filter(|(action, key)| available(key) && (filter.is_empty() || action.to_lowercase().contains(&filter) || key.to_lowercase().contains(&filter)))
+                .map(|&(id, key)| (i18n::s(id), key))
+                .filter(|&(action, key)| available(key) && (filter.is_empty() || action.to_lowercase().contains(&filter) || key.to_lowercase().contains(&filter)))
                 .collect::<Vec<_>>();
-            (g.name, keys)
+            (i18n::s(g.name), keys)
         })
         .filter(|(_, keys)| !keys.is_empty())
         .collect()
@@ -172,8 +170,6 @@ mod tests {
         for (k, _) in menus.match_indices("\", \"") {
             let rest = &menus[k + 4..];
             let key = &rest[..rest.find('"').unwrap()];
-            // Only what reads as a key: with a modifier, a function key or
-            // a named key (the other pairs are texts and their tooltips).
             let function = key.len() > 1 && key.starts_with('F') && key[1..].chars().all(|c| c.is_ascii_digit());
             let modified = ["Ctrl+", "Shift+", "Alt+"].iter().any(|m| key.starts_with(m));
             if !(function || modified || ["Delete", "Esc", "Enter", "Backspace"].contains(&key)) {
@@ -192,23 +188,23 @@ mod tests {
     }
 
     /// Every key a tooltip names in brackets ("Add matching (Shift+Enter)")
-    /// is listed in the window too.
+    /// in sources or `locales/en/main.ftl` is listed in the window too.
     #[test]
     fn every_key_a_tooltip_names_is_listed() {
         let listed: Vec<&str> = GROUPS.iter().flat_map(|g| g.keys.iter().map(|(_, k)| *k)).collect();
-        // A listed key, alone or as one of several ("Ctrl+Y or Ctrl+Shift+Z"),
-        // or where it works ("Shift+Enter in the condition").
         let is_listed = |key: &str| {
             listed.iter().any(|k| k.split(" or ").chain(k.split(", ")).any(|part| part == key || part.strip_prefix(key).is_some_and(|rest| rest.starts_with(" in "))))
         };
+        let mut texts: Vec<(String, String)> = vec![("locales/en/main.ftl".into(), include_str!("../locales/en/main.ftl").to_string())];
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-        let mut seen = 0;
         for entry in std::fs::read_dir(dir).unwrap() {
             let path = entry.unwrap().path();
-            if path.extension().is_none_or(|e| e != "rs") {
-                continue;
+            if path.extension().is_some_and(|e| e == "rs") {
+                texts.push((path.display().to_string(), std::fs::read_to_string(&path).unwrap()));
             }
-            let text = std::fs::read_to_string(&path).unwrap();
+        }
+        let mut seen = 0;
+        for (where_from, text) in texts {
             for (k, _) in text.match_indices('(') {
                 let Some(end) = text[k + 1..].find(')') else { continue };
                 let key = &text[k + 1..k + 1 + end];
@@ -218,7 +214,7 @@ mod tests {
                     continue;
                 }
                 seen += 1;
-                assert!(is_listed(key), "{} names {key:?}, which the Keyboard shortcuts window does not list", path.display());
+                assert!(is_listed(key), "{where_from} names {key:?}, which the Keyboard shortcuts window does not list");
             }
         }
         assert!(seen >= 30, "the tooltips' keys were found ({seen})");
@@ -245,7 +241,7 @@ mod tests {
     fn the_filter_matches_actions_and_keys() {
         let found = matching("ctrl+shift+e");
         assert_eq!(found.len(), 1);
-        assert_eq!(found[0].1, vec![("Show or hide the project explorer", "Ctrl+Shift+E")]);
+        assert_eq!(found[0].1, vec![(i18n::s("keys-toggle-explorer"), "Ctrl+Shift+E")]);
         assert!(matching("cancel").iter().any(|(g, _)| *g == "Fitting"));
         assert!(matching("no such key").is_empty());
         assert_eq!(matching("").len(), GROUPS.len());

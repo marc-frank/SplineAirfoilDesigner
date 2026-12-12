@@ -380,14 +380,14 @@ impl App {
         let p = self.palette.clone();
         if self.report_tab == 0 {
             let enabled = !self.fitting() && self.ensure_report_panel();
-            let tip = "Copy the report as text: a line per value, tab separated, so it\npastes into a spreadsheet as cells";
+            let tip = crate::i18n::s("report-copy-tip");
             let copy = widgets::copy_button(ui, &p, enabled, tip);
             if copy.clicked() && self.copy_report(ui.ctx()) {
                 widgets::mark_copied(ui.ctx(), &copy);
             }
         } else {
             let table = self.point_table(self.point_kind + 1);
-            let tip = "Copy the table as text: a line per point, tab separated, so it\npastes into a spreadsheet as cells";
+            let tip = crate::i18n::s("report-copy-table-tip");
             let copy = widgets::copy_button(ui, &p, table.len() > 0, tip);
             if copy.clicked() && self.copy_points(ui.ctx(), &table) {
                 widgets::mark_copied(ui.ctx(), &copy);
@@ -869,11 +869,11 @@ impl App {
         // Deviation.
         let mut deviation = vec![Fact {
             note: self.worst_place(&report),
-            tip: "The largest orthogonal distance of a point to the curve",
+            tip: crate::i18n::s("report-max-dev-tip"),
             ..fact("Max deviation", format_error(report.max_deviation))
         }];
         deviation.push(Fact {
-            tip: "The root mean square of the orthogonal distances of the points to the curve",
+            tip: crate::i18n::s("report-rms-dev-tip"),
             ..fact("RMS deviation", format_error(report.rms_deviation))
         });
         if report.section_max_deviation.len() > 1 {
@@ -1105,7 +1105,7 @@ impl App {
         let mut x = self.loss.x_axis;
         let mut changed = false;
         row(ui, "X axis", &mut |ui| {
-            let items = [(0, LOSS_X[0], "The solver's iterations along x"), (1, LOSS_X[1], "The time since the fit began along x")];
+            let items = [(0, LOSS_X[0], crate::i18n::s("report-loss-x-iter-tip")), (1, LOSS_X[1], crate::i18n::s("report-loss-x-time-tip"))];
             changed |= widgets::segmented(ui, &p, &mut x, &items, control);
         });
         if changed {
@@ -1117,10 +1117,10 @@ impl App {
         let mut changed = false;
         row(ui, "Log scale", &mut |ui| {
             let items = [
-                (0, LOSS_LOG[0], "Both axes linear"),
-                (1, LOSS_LOG[1], "The x axis logarithmic, y linear"),
-                (2, LOSS_LOG[2], "The y axis logarithmic, x linear"),
-                (3, LOSS_LOG[3], "Both axes logarithmic"),
+                (0, LOSS_LOG[0], crate::i18n::s("report-log-none-tip")),
+                (1, LOSS_LOG[1], crate::i18n::s("report-log-x-tip")),
+                (2, LOSS_LOG[2], crate::i18n::s("report-log-y-tip")),
+                (3, LOSS_LOG[3], crate::i18n::s("report-log-both-tip")),
             ];
             changed |= widgets::segmented(ui, &p, &mut log, &items, control);
         });
@@ -1173,7 +1173,7 @@ fn report_header(ui: &mut Ui, p: &Palette, c: &Content) -> Option<NoticeAction> 
         ui.add_space(size::LABEL_GAP);
         ui.add(egui::Label::new(reading(SHOWN_TRANSFORMED, p.ink)).wrap());
         ui.add_space(size::CONTROL_GAP);
-        if widgets::push_button(ui, p, true, REVERT).on_hover_text(REVERT_TIP).clicked() {
+        if widgets::push_button(ui, p, true, REVERT).on_hover_text(crate::i18n::s("report-revert-tip")).clicked() {
             chosen = Some(NoticeAction::RevertTransform);
         }
     }

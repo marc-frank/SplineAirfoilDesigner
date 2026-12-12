@@ -28,16 +28,10 @@ use crate::theme::{size, typeface, Glyph, Line, Palette};
 pub const NOT_FITTED: &str = "Fit the airfoil to measure each point's deviation along the outline.";
 /// Each channel's one line after a failed fit.
 pub const FAILED: &str = "The fit failed, so there is nothing to measure.";
-/// The station axis's tooltip.
-pub const AXIS_TIP: &str =
-    "Stations along the outline. The nose is stretched so its curvature has room: half of the spacing follows the arc length, half the turning of the curve.";
 /// The option of the Curvature points popover.
 pub const DATA_CURVATURE: &str = "Also show each point's own curvature in the trace";
 /// The context menu's entry.
 pub const SHOW_ON_PROFILE: &str = "Show this place on the profile";
-/// The tooltip of the curvature channel's title, which chooses the
-/// quantity.
-pub const QUANTITY_TIP: &str = "The quantity this channel and the curvature comb show";
 /// The way back from a zoomed trace, at the axis row's right end.
 pub const WHOLE_OUTLINE: &str = "Whole outline";
 /// The side names, which are the zoom presets 1 to 3 (0 is the whole
@@ -1625,7 +1619,7 @@ impl Trace {
         }
         // The axis's tooltip, over its label line.
         let tip = ui.interact(Rect::from_min_max(Pos2::new(x0, axis.top()), Pos2::new(x1, axis.top() + size::TRACE_AXIS / 2.0)), egui::Id::unique("trace_axis"), Sense::hover());
-        tip.on_hover_text(AXIS_TIP);
+        tip.on_hover_text(crate::i18n::s("trace-axis-tip"));
         // The side names: each centred at its anchor (a side at x/c 0.5, the
         // nose at the leading edge), as near it as the part of its stretch
         // in view, left of Whole outline, holds the word; none where that
@@ -1728,7 +1722,7 @@ fn quantity_menu(ui: &mut Ui, p: &Palette, id: egui::Id, title: Rect, text: Rect
         ui.painter().add(crate::widgets::focus_border(p, hit, crate::widgets::control_radius()));
     }
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, crate::overlays::QUANTITIES[quantity]));
-    let response = response.on_hover_text(QUANTITY_TIP).on_hover_cursor(egui::CursorIcon::PointingHand);
+    let response = response.on_hover_text(crate::i18n::s("trace-quantity-tip")).on_hover_cursor(egui::CursorIcon::PointingHand);
     crate::widgets::alt_down_opens(ui, &response);
     let mut chosen = None;
     egui::Popup::menu(&response).style(crate::app::menu_items_style(p)).show(|ui| {

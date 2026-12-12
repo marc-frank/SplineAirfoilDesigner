@@ -1328,7 +1328,7 @@ impl App {
             let at = Rect::from_center_size(rect.center() + egui::vec2(0.0, lift + size::LABEL_GAP), egui::vec2(width, size::CONTROL_HEIGHT));
             let mut button = ui.new_child(egui::UiBuilder::new().max_rect(at).layout(Layout::top_down(Align::Center)));
             button.set_clip_rect(rect.intersect(ui.clip_rect()));
-            if widgets::push_button(&mut button, &p, true, "Clear all filters").on_hover_text("Clear the filter's words, tokens and column filters").clicked() {
+            if widgets::push_button(&mut button, &p, true, "Clear all filters").on_hover_text(crate::i18n::s("log-clear-filters-tip")).clicked() {
                 self.clear_filters();
             }
         }
@@ -1484,22 +1484,22 @@ impl App {
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = size::CONTROL_GAP;
             // The log's own chevron, apart from the actions on runs.
-            if widgets::flat_icon_button(ui, &p, Glyph::ChevronDown, "Hide the project explorer (Ctrl+Shift+E)").clicked() {
+            if widgets::flat_icon_button(ui, &p, Glyph::ChevronDown, crate::i18n::s("log-hide")).clicked() {
                 self.set_explorer_visible(false);
             }
             ui.add_space(gap - size::CONTROL_GAP);
             let fitting = self.fitting();
             let k = self.projects.selected.len();
-            let tip = "Copy the selected runs as tab-separated text, with the column names (Ctrl+C)";
+            let tip = crate::i18n::s("log-copy-runs-tip");
             let copy = widgets::copy_button(ui, &p, k > 0, tip);
             if copy.clicked() && self.copy_selected_runs(ui.ctx(), table) {
                 widgets::mark_copied(ui.ctx(), &copy);
             }
-            let tip = "Delete the selected runs (Delete)\nEdit > Restore deleted runs brings them back.";
+            let tip = crate::i18n::s("log-delete-runs-tip");
             if widgets::named_icon_button(ui, &p, Glyph::Delete, !fitting && k > 0, "Delete", tip).clicked() {
                 self.confirm_delete_runs();
             }
-            let tip = "Load the selected run's settings into the settings column (Enter)\nOr double-click the run.";
+            let tip = crate::i18n::s("log-load-settings-tip");
             if widgets::named_icon_button(ui, &p, Glyph::LoadSettings, !fitting && k == 1, "Load settings", tip).clicked() {
                 let row = *self.projects.selected.iter().next().unwrap();
                 self.load_settings(row);
@@ -1507,12 +1507,12 @@ impl App {
             ui.add_space(gap - size::CONTROL_GAP);
             let mut view = if self.explorer.chart { 2 } else if self.explorer.columns_view { 1 } else { 0 };
             let items = [
-                (0, "Rows", "A row per run, a column per setting and result (R; P pivots to Columns)"),
-                (1, "Columns", "A column per run and a row per setting and result (P; P again pivots back to Rows)"),
-                (2, "Chart", "The runs as points: a column up y, another along x (C)"),
+                (0, "Rows", crate::i18n::s("log-view-rows-tip")),
+                (1, "Columns", crate::i18n::s("log-view-columns-tip")),
+                (2, "Chart", crate::i18n::s("log-view-chart-tip")),
             ];
             let chose = if as_dropdown {
-                let tip = "Rows: a row per run (R). Columns: a column per run (P pivots between the two). Chart: the runs as points (C).";
+                let tip = crate::i18n::s("log-view-switcher-tip");
                 widgets::named_combo(ui, &p, "log_view", "Log view", &mut view, &["Rows", "Columns", "Chart"], 0.0, tip)
             } else {
                 widgets::segmented_by_labels(ui, &p, &mut view, &items)
@@ -1623,7 +1623,7 @@ impl App {
     fn filter_field(&mut self, ui: &mut Ui) -> bool {
         let p = self.palette.clone();
         let mut changed = false;
-        let tip = "Show the runs that match in any column, and pass the filter of every\ncolumn (the funnel at the right of a column head).\nEvery word must match.\nText matches a part of a cell, for example varpro or tolerance.\nA number with a comparison compares the RMS deviation:\n>1e-5 or <=3e-4. =free matches a whole cell.\nEnter keeps the filter and returns to the runs (Ctrl+F or / comes back).";
+        let tip = crate::i18n::s("log-filter-field-tip");
         let width = (ui.available_width() - size::CONTROL_HEIGHT - size::CONTROL_GAP).max(size::FIELD_MIN_WIDTH);
         let before = self.explorer.filters.text.clone();
         let (edit, cleared) = widgets::clearable_field(ui, &p, "run_filter", &mut self.explorer.filters.text, width, FILTER_HINT);
@@ -2536,7 +2536,7 @@ impl App {
                     let [pw, ph] = size::PROFILE;
                     let box_ = Rect::from_min_size(egui::pos2(rect.left() + size::CELL_PADDING, rect.center().y - ph / 2.0), egui::vec2(pw, ph)).intersect(pinned_rect);
                     if box_.width() > 0.0 && box_.height() > 0.0 {
-                        ui.interact(box_, grid.with(("profile", id)), Sense::hover()).on_hover_text(crate::profiles::TOOLTIP);
+                        ui.interact(box_, grid.with(("profile", id)), Sense::hover()).on_hover_text(crate::i18n::s("log-profiles-tip"));
                     }
                 }
                 paint_cell(&painter, rect, &cells[c], &look);
@@ -3084,7 +3084,7 @@ impl App {
                     });
                 }
             });
-            if ui.button("Reset column order").on_hover_text("Results first: Run, Airfoil, Max deviation, RMS deviation, ...").clicked() {
+            if ui.button("Reset column order").on_hover_text(crate::i18n::s("log-reset-columns-tip")).clicked() {
                 self.reset_column_order();
                 ui.close();
             }
@@ -3246,16 +3246,16 @@ impl App {
                             close = true;
                         }
                         ui.add_space(size::LABEL_GAP);
-                        if widgets::named_icon_button(ui, &p, Glyph::SortDown, true, "Sort descending", "Sort by this column, largest first").clicked() {
+                        if widgets::named_icon_button(ui, &p, Glyph::SortDown, true, "Sort descending", crate::i18n::s("log-sort-desc-tip")).clicked() {
                             sort = Some(false);
                         }
-                        if widgets::named_icon_button(ui, &p, Glyph::SortUp, true, "Sort ascending", "Sort by this column, smallest first").clicked() {
+                        if widgets::named_icon_button(ui, &p, Glyph::SortUp, true, "Sort ascending", crate::i18n::s("log-sort-asc-tip")).clicked() {
                             sort = Some(true);
                         }
                     });
                 });
                 let popup = self.explorer.popup.as_mut().unwrap();
-                let tip = "Unchecks the values it does not match. Enter keeps the result,\nShift+Enter checks the values it matches instead.\nEvery word must match.\nText matches a part of a cell, for example varpro or tolerance.\nA number with a comparison compares the value:\n>1e-5, <=12, =5 or !=3. =free matches the whole cell.";
+                let tip = crate::i18n::s("log-condition-tip");
                 let (edit, cleared) = widgets::clearable_field(ui, &p, "popup_condition", &mut popup.condition, inner, "Condition");
                 let edit = edit.on_hover_text(tip);
                 // Focused on opening: asked again until it has the keys (the

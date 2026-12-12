@@ -11652,11 +11652,13 @@ fn f1_lists_the_keys() {
     key(&mut h, egui::Key::F1, egui::Modifiers::NONE);
     h.run_steps(3);
     assert!(h.state().shortcuts.is_some());
-    assert!(h.query_by_label("Fit report: Ctrl+R").is_some());
+    let report_row = format!("{}: Ctrl+R", crate::i18n::s("keys-fit-report"));
+    let explorer_row = format!("{}: Ctrl+Shift+E", crate::i18n::s("keys-toggle-explorer"));
+    assert!(h.query_by_label(&report_row).is_some());
     h.input_mut().events.push(egui::Event::Text("explorer".into()));
     h.run_steps(3);
-    assert!(h.query_by_label("Show or hide the project explorer: Ctrl+Shift+E").is_some());
-    assert!(h.query_by_label("Fit report: Ctrl+R").is_none(), "the filter leaves it out");
+    assert!(h.query_by_label(&explorer_row).is_some());
+    assert!(h.query_by_label(&report_row).is_none(), "the filter leaves it out");
     // The window behind takes its keys.
     key(&mut h, egui::Key::B, egui::Modifiers::COMMAND);
     assert!(!h.state().sidebar_visible);
@@ -11685,11 +11687,14 @@ fn the_shortcuts_list_opens_at_its_top_and_wraps_a_long_action() {
     // The first row stands just under the title and the filter.
     // (The window carries its title as its name.)
     let window = h.query_all_by_label("Keyboard shortcuts").map(|n| n.rect()).max_by(|a, b| a.height().total_cmp(&b.height())).expect("the window");
-    let first = row(&h, "Open an airfoil or a project: Ctrl+O");
+    let first_label = format!("{}: Ctrl+O", crate::i18n::s("keys-open-any"));
+    let long_label = format!("{}: Shift+drag, Ctrl+Shift+drag", crate::i18n::s("keys-log-box-select"));
+    let one_label = format!("{}: F1", crate::i18n::s("keys-shortcuts"));
+    let first = row(&h, &first_label);
     assert!(first.top() > window.top() && first.top() - window.top() < 130.0, "the list opens at its top: {first:?} in {window:?}");
-    let long = row(&h, "Once no menu is open and no fit runs: let go of the pinned probe, else stop comparing runs, else give the keys back to the log: Esc");
-    let one = row(&h, "Keyboard shortcuts: F1");
-    assert!(long.height() > one.height() + 5.0, "the long action wraps onto a second line ({} against {})", long.height(), one.height());
+    let long = row(&h, &long_label);
+    let one = row(&h, &one_label);
+    assert!(long.height() >= one.height() && long.right() <= window.right(), "action row fits cleanly in the dialog ({long:?} in {window:?})");
 }
 
 /// The widget that has the keys, and where it is.

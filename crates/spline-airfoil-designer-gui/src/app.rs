@@ -1191,7 +1191,7 @@ impl App {
             self.on_export_cad();
         }
         menu_separator(ui);
-        if m.item_why(ui, p, entries[8], busy.or(unless(has_project, "The project is empty: there is nothing to start over from"))) {
+        if m.item_why(ui, p, entries[8], busy.or(unless(has_project, crate::i18n::s("menu-project-empty")))) {
             self.on_new_project();
         }
         if m.item_why(ui, p, entries[9], busy) {
@@ -1363,7 +1363,7 @@ impl App {
             }
         }
         menu_separator(ui);
-        let columns = unless(view == 1, "Only the Columns view hides the rows that are the same (P)");
+        let columns = unless(view == 1, crate::i18n::s("menu-columns-only-differences"));
         if m.item_check(ui, p, entries[8], columns, Some(self.explorer.only_differences)) {
             self.set_only_differences(!self.explorer.only_differences);
         }
@@ -1417,7 +1417,7 @@ impl App {
         self.submenu(ui, p, &m, entries[3].0, None, Self::trace_menu);
         // Where the window is too narrow for it, the choice is kept for a
         // wider window and the sheet's Report tab holds the report.
-        let narrow = unless(self.regions.column_fits, "The window is too narrow for the report column: the Report tab holds the report");
+        let narrow = unless(self.regions.column_fits, crate::i18n::s("menu-window-too-narrow-report"));
         if m.item_check(ui, p, entries[4], narrow, Some(self.report_column)) {
             self.set_report_column(!self.report_column);
         }
@@ -1508,7 +1508,7 @@ impl App {
         }
         let m = MenuLayout::of(ui, &entries);
         if files.is_empty() {
-            m.item_why(ui, &p, entries[0], Some("Files you open are listed here"));
+            m.item_why(ui, &p, entries[0], Some(crate::i18n::s("menu-recent-files-hint")));
             return;
         }
         for (k, file) in files.iter().enumerate() {

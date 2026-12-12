@@ -1756,7 +1756,7 @@ impl App {
             naca_profile(ui, p, naca, valid);
             group_gap(ui);
             row(ui, p, "Digits", "", |ui| {
-                let tip = "Four digits: the camber in percent of the chord, its position in tenths\nof the chord, and the thickness in percent. 2412 has 2% camber at 40%\nof the chord and is 12% thick; 0012 is symmetric.";
+                let tip = crate::i18n::s("dialog-naca-digits-tip");
                 let width = widgets::spin_width(ui, &["0000"]);
                 widgets::text_field(ui, p, "naca_code", &mut naca.code, width, "", 0).on_hover_text(tip);
                 // Digits only, four at most: a pasted name with its digits keeps them.
@@ -1771,8 +1771,8 @@ impl App {
             note(ui, p, &points_note(naca.per_side), false);
             row(ui, p, "Trailing edge", "", |ui| {
                 let items = [
-                    (true, "Closed", "Modified thickness coefficient: a sharp trailing edge"),
-                    (false, "Open", "Original thickness coefficient: a thin blunt trailing edge"),
+                    (true, "Closed", crate::i18n::s("dialog-naca-closed-tip")),
+                    (false, "Open", crate::i18n::s("dialog-naca-open-tip")),
                 ];
                 widgets::segmented_by_labels(ui, p, &mut naca.closed, &items);
             });
@@ -1825,7 +1825,7 @@ impl App {
                 widgets::segmented_by_labels(ui, p, &mut choice.units, &items);
             });
             row(ui, p, "Scale", "", |ui| {
-                let f = Field::new(control_width(ui), "The chord length of the exported airfoil, in these units.");
+                let f = Field::new(control_width(ui), crate::i18n::s("dialog-cad-scale-tip"));
                 widgets::scientific_field(ui, p, "cad_scale", &mut choice.scale, (1e-6, f64::INFINITY), 1.0, f);
             });
             if let Some(chord) = chord {
@@ -1833,7 +1833,7 @@ impl App {
             }
             widgets::labelled_row(ui, p, "Sections", size::DIALOG_LABEL, true, "", |ui| {
                 widgets::checkbox(ui, p, &mut choice.merge, "Merge sections into one curve").on_hover_text(
-                    "Write the whole chain as a single B-spline (junctions become knots).\nOtherwise every section is its own curve.",
+                    crate::i18n::s("dialog-cad-merge-tip"),
                 );
             });
             widgets::labelled_row(ui, p, "Trailing edge", size::DIALOG_LABEL, true, "", |ui| {
@@ -1982,14 +1982,14 @@ impl App {
             row(ui, &p, "Mode", "", |ui| {
                 let items: Vec<(ThemeMode, &str, &str)> = ThemeMode::ALL
                     .iter()
-                    .map(|m| (*m, m.label(), if *m == ThemeMode::System { "Follow the light or dark setting of the system" } else { "" }))
+                    .map(|m| (*m, m.label(), if *m == ThemeMode::System { crate::i18n::s("prefs-mode-system-tip") } else { "" }))
                     .collect();
                 widgets::segmented_by_labels(ui, &p, &mut mode, &items);
             });
             row(ui, &p, "Temperature", "", |ui| {
                 ui.label(RichText::new("Cool").color(p.pencil));
                 let width = (ui.available_width() - 2.0 * ui.spacing().item_spacing.x - crate::fonts::layout_width(ui, "Warm", &egui::FontId::proportional(typeface::BASE))).min(size::SLIDER_WIDTH);
-                let r = widgets::temperature_slider(ui, &p, &mut prefs.slider, width).on_hover_text("Tint the greys cool (blue) or warm (sand); neutral in the middle");
+                let r = widgets::temperature_slider(ui, &p, &mut prefs.slider, width).on_hover_text(crate::i18n::s("prefs-temperature-tip"));
                 if r.dragged() && prefs.slider.abs() <= 4 {
                     prefs.slider = 0;
                 }
@@ -2004,7 +2004,7 @@ impl App {
                 t => format!("Warm {t}"),
             };
             note(ui, &p, &readout, false);
-            if reset(ui, appearance, "Neutral", "Untinted greys (the default)", prefs.slider != 0) {
+            if reset(ui, appearance, "Neutral", crate::i18n::s("prefs-neutral-tip"), prefs.slider != 0) {
                 prefs.slider = 0;
                 prefs.pending = Some((0, Instant::now() - Duration::from_millis(100)));
             }
@@ -2014,22 +2014,22 @@ impl App {
                 focus_here(ui, PREFERENCES);
             }
             row(ui, &p, "Scrolling", "", |ui| {
-                let f = Field::new(control_width(ui), "How long a wheel step glides in lists, tables, panels and documents; off jumps at once");
+                let f = Field::new(control_width(ui), crate::i18n::s("prefs-scroll-ms-tip"));
                 widgets::int_field(ui, &p, "scroll_ms", &mut scroll, (0, 1000), f, MILLISECONDS);
             });
             row(ui, &p, "Zooming", "", |ui| {
-                let f = Field::new(control_width(ui), "How long a wheel step glides when zooming a plot; off jumps at once");
+                let f = Field::new(control_width(ui), crate::i18n::s("prefs-zoom-ms-tip"));
                 widgets::int_field(ui, &p, "zoom_ms", &mut zoom, (0, 1000), f, MILLISECONDS);
             });
             let defaults = (DEFAULT_SCROLL_MS as usize, DEFAULT_ZOOM_MS as usize);
             let changed = (scroll, zoom) != defaults;
-            if reset(ui, motion, "Default", "350 milliseconds scrolling, 650 zooming", changed) {
+            if reset(ui, motion, "Default", crate::i18n::s("prefs-motion-default-tip"), changed) {
                 (scroll, zoom) = defaults;
             }
             group_gap(ui);
             group_head(ui, &p, "Runs");
             widgets::labelled_row(ui, &p, "Profiles", size::DIALOG_LABEL, true, "", |ui| {
-                widgets::checkbox(ui, &p, &mut profiles, "Show each airfoil's outline in the log").on_hover_text(crate::profiles::TOOLTIP);
+                widgets::checkbox(ui, &p, &mut profiles, "Show each airfoil's outline in the log").on_hover_text(crate::i18n::s("log-profiles-tip"));
             });
             group_gap(ui);
             match buttons(ui, &p, &[Button::new("Close")], Some(0), None) {
@@ -2072,7 +2072,7 @@ impl App {
         let answer = open_dialog(ctx, &p, Spec::modeless(SHORTCUTS, size::DIALOG_DOCUMENT).raised(raise), |ui| {
             // F1 in its own window closes it too.
             toggled = !ctx.embed_viewports() && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::F1));
-            widgets::text_field(ui, &p, "shortcuts_filter", &mut window.filter, ui.available_width(), "Find a key or an action", 0);
+            widgets::text_field(ui, &p, "shortcuts_filter", &mut window.filter, ui.available_width(), crate::i18n::s("keys-search-hint"), 0);
             group_gap(ui);
             let found = crate::keys::matching(&window.filter);
             let below = size::INSET + size::CONTROL_HEIGHT;
@@ -2785,8 +2785,8 @@ pub fn curve_toggle(app: &mut App, ui: &mut Ui, show_name: bool) {
     let mut density = plot.curve_density as f64;
     let toggle = SplitToggle {
         text: CURVE_TOGGLE,
-        tooltip: "Display the fitted curve.\nUse the arrow for its sampling density.",
-        arrow_tooltip: "Curve settings",
+        tooltip: crate::i18n::s("overlay-curve-tip"),
+        arrow_tooltip: crate::i18n::s("overlay-curve-settings"),
         id: "curve_settings",
         swatch: crate::plots::Swatch::Curve,
         show_name,
@@ -2808,7 +2808,7 @@ pub fn curve_toggle(app: &mut App, ui: &mut Ui, show_name: bool) {
                 range,
                 Field::new(
                     widgets::spin_width(ui, &[&fmt(range.0), &fmt(range.1)]),
-                    "Points the curve is drawn through in each section, evenly spaced\nalong its parameter. More keeps it smooth when zoomed in far.",
+                    crate::i18n::s("overlay-curve-density-tip"),
                 ),
                 &f,
             );
@@ -2847,8 +2847,8 @@ pub fn comb_toggle(app: &mut App, ui: &mut Ui, show_name: bool) {
     let mut settings = plot.comb;
     let toggle = SplitToggle {
         text: COMB_TOGGLE,
-        tooltip: "Display the curvature as teeth along the curve's normal,\nin the side colours on alternate sections.\nUse the arrow for its quantity, law, scale and density.",
-        arrow_tooltip: "Curvature comb settings",
+        tooltip: crate::i18n::s("overlay-comb-tip"),
+        arrow_tooltip: crate::i18n::s("overlay-comb-settings"),
         id: "comb_settings",
         swatch: crate::plots::Swatch::Comb,
         show_name,
@@ -2862,15 +2862,15 @@ pub fn comb_toggle(app: &mut App, ui: &mut Ui, show_name: bool) {
         });
         form_row(ui, &p, "Law", true, "", |ui| {
             let laws = [
-                (CombLaw::Compressed, "Compressed", "Large values grow as their logarithm, as in the trace:\nthe nose stays in view"),
-                (CombLaw::Linear, "Linear", "Every tooth in proportion to the quantity"),
+                (CombLaw::Compressed, "Compressed", crate::i18n::s("overlay-comb-compressed-tip")),
+                (CombLaw::Linear, "Linear", crate::i18n::s("overlay-comb-linear-tip")),
             ];
             changed |= widgets::segmented(ui, &p, &mut settings.law, &laws, width);
         });
         form_row(ui, &p, "Scale", true, "", |ui| {
             let scales = [
-                (true, "Auto", "The median tooth is 8 points long at any zoom"),
-                (false, "Fixed", "A tooth is the size below, in chords, for each unit of the quantity:\none value draws one length in every run.\nCompressed, it grows as its logarithm beyond 1"),
+                (true, "Auto", crate::i18n::s("overlay-comb-auto-tip")),
+                (false, "Fixed", crate::i18n::s("overlay-comb-fixed-tip")),
             ];
             changed |= widgets::segmented(ui, &p, &mut settings.auto, &scales, width);
         });
@@ -2880,7 +2880,7 @@ pub fn comb_toggle(app: &mut App, ui: &mut Ui, show_name: bool) {
             let parse = |t: &str| widgets::parse_scientific(t);
             let step = |v: f64, k: i32| v + 0.01 * k as f64;
             let f = widgets::NumberFormat { format: &fmt, parse: &parse, step: &step };
-            let tip = "Length of a tooth, in chords, for each unit of the quantity on the\nairfoil scaled to a unit chord (compressed: up to 1, then as its\nlogarithm). The comb looks the same at any size of the data.";
+            let tip = crate::i18n::s("overlay-comb-scale-tip");
             ui.add_enabled_ui(!settings.auto, |ui| {
                 changed |= widgets::number_field(ui, &p, "comb_height", &mut h, COMB_HEIGHTS, Field::new(width, tip), &f);
             });
@@ -2929,8 +2929,8 @@ pub fn deviation_toggle(app: &mut App, ui: &mut Ui, show_name: bool) {
     let mut auto = plot.deviation_auto;
     let toggle = SplitToggle {
         text: DEVIATION_TOGGLE,
-        tooltip: "Display each data point's distance from the curve, drawn outward:\na dot for a point outside the curve, a ring for one inside,\nin alert beyond the tolerance. The phantom line is the tolerance.\nUse the arrow for the scale.",
-        arrow_tooltip: "Deviation settings",
+        tooltip: crate::i18n::s("overlay-deviation-tip"),
+        arrow_tooltip: crate::i18n::s("overlay-deviation-settings"),
         id: "deviation_settings",
         swatch: crate::plots::Swatch::Deviation,
         show_name,
@@ -2941,8 +2941,8 @@ pub fn deviation_toggle(app: &mut App, ui: &mut Ui, show_name: bool) {
         let width = popover_width(ui);
         form_row(ui, &p, "Scale", true, "", |ui| {
             let scales = [
-                (true, "Auto", "A deviation as large as the tolerance (else the largest)\nis 14 points long at any zoom"),
-                (false, "Fixed", "So many times its size as the field below says"),
+                (true, "Auto", crate::i18n::s("overlay-deviation-auto-tip")),
+                (false, "Fixed", crate::i18n::s("overlay-deviation-fixed-tip")),
             ];
             changed |= widgets::segmented(ui, &p, &mut auto, &scales, width);
         });
@@ -2958,7 +2958,7 @@ pub fn deviation_toggle(app: &mut App, ui: &mut Ui, show_name: bool) {
                     "deviation_scale",
                     &mut scale,
                     DEVIATION_SCALES,
-                    Field::new(width, "How many times the real distance the deviations and the\ntolerance line are drawn: 1 is true to size."),
+                    Field::new(width, crate::i18n::s("overlay-deviation-scale-tip")),
                     &f,
                 );
             });
@@ -2982,10 +2982,8 @@ pub fn extrema_toggle(app: &mut App, ui: &mut Ui, show_name: bool) {
     let plot = &mut app.main_plot;
     let toggle = SplitToggle {
         text: EXTREMA_TOGGLE,
-        tooltip: "Mark the curvature extrema the fit report counts (dots)
-and the inflections, where the curvature changes sign (rings).
-Use the arrow for the data's own curvature in the trace.",
-        arrow_tooltip: "Curvature points settings",
+        tooltip: crate::i18n::s("overlay-points-tip"),
+        arrow_tooltip: crate::i18n::s("overlay-points-settings"),
         id: "extrema_settings",
         swatch: crate::plots::Swatch::Points,
         show_name,
@@ -2993,9 +2991,7 @@ Use the arrow for the data's own curvature in the trace.",
     };
     let (toggled, _) = split_toggle(ui, &p, toggle, &mut plot.show_extrema, |ui| {
         widgets::checkbox(ui, &p, &mut data_curvature, crate::trace::DATA_CURVATURE)
-            .on_hover_text("The circle through each point and its neighbours, as a dot
-in the curvature channel: noise or a mistyped point shows
-as a cloud or a spike around the fitted line.")
+            .on_hover_text(crate::i18n::s("overlay-data-curvature-tip"))
             .changed()
     });
     if toggled {

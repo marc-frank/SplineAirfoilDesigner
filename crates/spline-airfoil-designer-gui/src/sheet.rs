@@ -735,7 +735,7 @@ impl App {
     fn export_menu(&mut self, ui: &mut Ui) {
         let p = self.palette.clone();
         let has_fit = self.fit.is_some() && !self.fitting();
-        let tip = if has_fit { "Export the shown fit" } else { "Export the shown fit: fit the airfoil first" };
+        let tip = crate::i18n::s(if has_fit { "sheet-export-tip" } else { "sheet-export-disabled-tip" });
         let button = widgets::named_icon_button(ui, &p, Glyph::Export, has_fit, "Export", tip);
         let entries =
             [("Export CAD (STEP, IGES, DXF)...", "Ctrl+E"), ("Save spline (.spline.dat)...", ""), ("Save fitted airfoil (.dat)...", "")];
@@ -813,13 +813,13 @@ impl App {
         match toggle {
             PlotToggle::Curve => crate::dialogs::curve_toggle(self, ui, names),
             PlotToggle::Polygon => {
-                let tip = "Display the control points of every section\nand the lines joining them.";
+                let tip = crate::i18n::s("sheet-control-polygon-tip");
                 if plain(ui, Swatch::Polygon, plot.show_polygon, tip) {
                     plot.show_polygon = !plot.show_polygon;
                 }
             }
             PlotToggle::Knots => {
-                if plain(ui, Swatch::Knots, plot.show_knots, "Mark the curve points at the knots of every section.") {
+                if plain(ui, Swatch::Knots, plot.show_knots, crate::i18n::s("sheet-knots-tip")) {
                     plot.show_knots = !plot.show_knots;
                     plot.refresh_knots();
                 }

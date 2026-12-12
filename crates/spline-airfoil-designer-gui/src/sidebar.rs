@@ -44,9 +44,6 @@ const SECTION_MOTION: f32 = 0.12;
 /// Where Goal's rows point to while Direct LSQ is chosen.
 const NEEDS_VARPRO: &str = "A tolerance search needs VarPro LM (Solver)";
 
-/// Why Target and the tolerance are not available with a fixed count.
-const ONLY_SEARCHES: &str = "Only a tolerance search has a target and a tolerance: choose Tolerance (Goal)";
-
 /// A field of the settings that differs from the shown run's: the row it
 /// ticks, its name in the state line and the value the run used.
 #[derive(Debug, Clone, PartialEq)]
@@ -182,7 +179,7 @@ fn int_sweep(ui: &mut Ui, p: &Palette, id: &str, sweep: &mut IntSweep, width: f3
     widgets::int_field(ui, p, (id, "value"), &mut v.value, (v.min, v.max), Field::new(first, tooltip), IntOptions::default());
     sweep_to(ui, p);
     let e = &mut sweep.end;
-    widgets::int_field(ui, p, (id, "end"), &mut e.value, (e.min, e.max), Field::new(last, "The last value of the sweep"), IntOptions::default());
+    widgets::int_field(ui, p, (id, "end"), &mut e.value, (e.min, e.max), Field::new(last, crate::i18n::s("sidebar-sweep-end-tip")), IntOptions::default());
 }
 
 /// The smoothing weight across the control column: one field, or while
@@ -197,21 +194,22 @@ fn float_sweep(ui: &mut Ui, p: &Palette, sweep: &mut FloatSweep, width: f32, too
     let (first, last) = pair_widths(width);
     widgets::scientific_field(ui, p, "smoothing", &mut sweep.value, (0.0, f64::INFINITY), step, Field::new(first, tooltip));
     sweep_to(ui, p);
-    widgets::scientific_field(ui, p, "smoothing_end", &mut sweep.end, (0.0, f64::INFINITY), step, Field::new(last, "The last value of the sweep"));
+    widgets::scientific_field(ui, p, "smoothing_end", &mut sweep.end, (0.0, f64::INFINITY), step, Field::new(last, crate::i18n::s("sidebar-sweep-end-tip")));
 }
 
 /// What a junction's continuity asks of the curve there.
 pub(crate) fn continuity_tip(order: usize, geometric: bool) -> String {
     let order = order.min(3);
     if order == 0 {
-        return format!("{}0: the sections meet, with a corner allowed", if geometric { 'G' } else { 'C' });
+        let letter = if geometric { "G" } else { "C" };
+        return crate::i18n::tf("sidebar-continuity-g0", &[("letter", letter.into())]);
     }
-    let what = ["", "the tangent direction", "the curvature", "the rate of curvature"][order];
+    let what_key = ["", "sidebar-continuity-tangent", "sidebar-continuity-curvature", "sidebar-continuity-curvature-rate"][order];
     if geometric {
-        format!("G{order}: {what} matches across the junction (what CAD calls G{order})")
+        crate::i18n::tf("sidebar-continuity-g", &[("order", order.into()), ("what", crate::i18n::t(what_key).into())])
     } else {
-        let derivatives = ["", "first derivative", "first two derivatives", "first three derivatives"][order];
-        format!("C{order}: the {derivatives} match across the junction as those of one curve over the data parameter, stricter than G{order}, and needing more control points")
+        let deriv_key = ["", "sidebar-continuity-deriv-1", "sidebar-continuity-deriv-2", "sidebar-continuity-deriv-3"][order];
+        crate::i18n::tf("sidebar-continuity-c", &[("order", order.into()), ("derivatives", crate::i18n::t(deriv_key).into())])
     }
 }
 
@@ -817,8 +815,8 @@ impl App {
                     &p,
                     goal,
                     &[
-                        (false, "Fixed count", "Fit the given number of control points per section."),
-                        (true, "Tolerance", "Find the fewest control points that keep\nevery data point within the tolerance."),
+                        (false, "Fixed count", crate::i18n::s("sidebar-goal-fixed-tip")),
+                        (true, "Tolerance", crate::i18n::s("sidebar-goal-tolerance-tip")),
                     ],
                     row.control.width(),
                     why,
@@ -827,7 +825,7 @@ impl App {
         });
         // Target is a tolerance search's: with Direct LSQ where to change
         // that, else that a fixed count has none.
-        let target_why = if !varpro { NEEDS_VARPRO } else if view.tolerance_mode { "" } else { ONLY_SEARCHES };
+        let target_why = if !varpro { crate::i18n::s("sidebar-tolerance-needs-varpro") } else if view.tolerance_mode { "" } else { crate::i18n::s("sidebar-tolerance-only") };
         let row = form.row(ui, "Target", "target", view.tolerance_mode, target_why, size::CONTROL_HEIGHT);
         place(ui, row.control, "target", |ui| {
             ui.add_enabled_ui(view.tolerance_mode, |ui| {
@@ -836,11 +834,11 @@ impl App {
                     &p,
                     &mut s.tolerance_metric,
                     &[
-                        (ToleranceMetric::MaxDeviation, ToleranceMetric::MaxDeviation.name(), "Every data point within the tolerance of the curve."),
+                        (ToleranceMetric::MaxDeviation, ToleranceMetric::MaxDeviation.name(), crate::i18n::s("sidebar-target-max-tip")),
                         (
                             ToleranceMetric::RmsDeviation,
                             ToleranceMetric::RmsDeviation.name(),
-                            "The root mean square of the points' distances to the\ncurve within the tolerance: single points may lie farther.",
+                            crate::i18n::s("sidebar-target-rms-tip"),
                         ),
                     ],
                     row.control.width(),
@@ -849,12 +847,10 @@ impl App {
             });
         });
         // Named for what it limits.
-        let tolerance_tip = match s.tolerance_metric {
-            ToleranceMetric::MaxDeviation => "Maximum orthogonal distance of any data point to the curve,
-in chords of the airfoil.",
-            ToleranceMetric::RmsDeviation => "Root mean square of the orthogonal distances of the data points
-to the curve, in chords of the airfoil.",
-        };
+        let tolerance_tip = crate::i18n::s(match s.tolerance_metric {
+            ToleranceMetric::MaxDeviation => "sidebar-tol-max-tip",
+            ToleranceMetric::RmsDeviation => "sidebar-tol-rms-tip",
+        });
         let row = form.row(ui, s.tolerance_metric.name(), "tolerance", view.tolerance_mode && !s.auto_tolerance, target_why, size::CONTROL_HEIGHT);
         let has_airfoil = self.airfoil.is_some();
         place(ui, row.control, "tolerance", |ui| {
@@ -862,7 +858,7 @@ to the curve, in chords of the airfoil.",
                 if s.auto_tolerance {
                     // Set by the rule, not typed: the value in pencil.
                     let text = if has_airfoil { number(s.tolerance, ".3g") } else { "From the airfoil".into() };
-                    let tip = if target_why.is_empty() { "Derived from the airfoil: uncheck Auto to type a tolerance" } else { target_why };
+                    let tip = if target_why.is_empty() { crate::i18n::s("sidebar-tol-auto-derived-tip") } else { target_why };
                     widgets::derived_value(ui, &p, &text, row.control.width(), tip);
                 } else {
                     widgets::scientific_field(ui, &p, "tolerance", &mut s.tolerance, (1e-9, f64::INFINITY), 1e-6, Field::new(row.control.width(), tolerance_tip));
@@ -875,9 +871,7 @@ to the curve, in chords of the airfoil.",
         let was = s.auto_tolerance;
         place(ui, row.control, "auto", |ui| {
             ui.add_enabled_ui(view.tolerance_mode, |ui| {
-                widgets::checkbox(ui, &p, &mut s.auto_tolerance, "Auto").on_hover_text(
-                    "Derive the tolerance from the decimal precision of the file and\nthe estimated noise of the points.",
-                );
+                widgets::checkbox(ui, &p, &mut s.auto_tolerance, "Auto").on_hover_text(crate::i18n::s("sidebar-tol-auto-tip"));
             });
         });
         let auto = s.auto_tolerance;
@@ -921,20 +915,18 @@ to the curve, in chords of the airfoil.",
             });
             form.adjustment(ui, key);
         };
-        let degree_why = "With Bézier a tolerance search sets the degree with the count";
-        sweep_row(form, ui, "Degree", "degree", &mut s.degree, degree_why, "Polynomial degree of B-spline basis functions.\nTypical: 3 (cubic), 4, or 5 (quintic).");
+        let degree_why = crate::i18n::s("sidebar-bezier-degree-locked");
+        sweep_row(form, ui, "Degree", "degree", &mut s.degree, degree_why, crate::i18n::s("sidebar-degree-tip"));
         let count_label = if view.tolerance_mode { "Start count" } else { "Control points" };
-        let count_why = "A tolerance search sets the count itself";
-        sweep_row(form, ui, count_label, "count", &mut s.control_points, count_why, "Control points per section.\nMore = more flexibility but more variables.");
+        let count_why = crate::i18n::s("sidebar-count-locked");
+        sweep_row(form, ui, count_label, "count", &mut s.control_points, count_why, crate::i18n::s("sidebar-count-tip"));
         let row = form.row(ui, "Bézier", "bezier", true, "", size::CONTROL_HEIGHT);
         place(ui, row.control, "bezier", |ui| {
-            widgets::checkbox(ui, &p, &mut s.bezier, "Single span").on_hover_text(
-                "On: every section is one Bézier curve, a single span whose control\npoints are one more than its degree. Setting the degree sets the\ncontrol points and the other way round, a sweep of one sweeps both,\nand a tolerance search raises and lowers the degree with the count.\nOff: degree and control points are set apart, and a section can have\nseveral spans.",
-            );
+            widgets::checkbox(ui, &p, &mut s.bezier, "Single span").on_hover_text(crate::i18n::s("sidebar-bezier-tip"));
         });
-        sweep_row(form, ui, "Sections", "sections", &mut s.sections, "", "Number of sections, each its own spline, joined at junctions.\n2 (default) splits upper and lower surface at the leading edge.");
+        sweep_row(form, ui, "Sections", "sections", &mut s.sections, "", crate::i18n::s("sidebar-sections-tip"));
         // The continuity matrix: a cell sets the order and the kind.
-        let none = "One section has no junctions";
+        let none = crate::i18n::s("sidebar-one-section-no-junctions");
         let tip = if view.has_junctions { "" } else { none };
         let row = form.row(ui, "Continuity", "continuity", view.has_junctions, tip, 2.0 * size::CONTROL_HEIGHT);
         let varpro = s.varpro();
@@ -942,7 +934,7 @@ to the curve, in chords of the airfoil.",
             if !view.has_junctions {
                 none.to_string()
             } else if geometric && !varpro {
-                "Direct LSQ joins sections parametrically".to_string()
+                crate::i18n::t("sidebar-direct-lsq-parametric")
             } else {
                 continuity_tip(order, geometric)
             }
@@ -977,7 +969,7 @@ to the curve, in chords of the airfoil.",
                     place: places.as_ref().and_then(|p| p.get(i)).cloned().unwrap_or_default(),
                 })
                 .collect();
-            let tip = if view.has_junctions { "The continuity of each junction: a chip sets one apart from Continuity" } else { none };
+            let tip = if view.has_junctions { crate::i18n::s("sidebar-per-junction-tip") } else { none };
             let row = form.row(ui, "Per junction", "per_junction", view.has_junctions, tip, chain::chain_height());
             let continuity = s.continuity_spec();
             let edit = place(ui, row.control, "per_junction", |ui| chain::chain(ui, &p, row.control.width(), &junctions, view.has_junctions, &continuity));
@@ -989,13 +981,7 @@ to the curve, in chords of the airfoil.",
         // Corners: whether a junction on a corner of the data is joined
         // with G0, and where the open airfoil has such junctions.
         let row = form.row(ui, "Corners", "corners", true, "", size::CONTROL_HEIGHT);
-        let tip = "Join the sections with G0 (C0 with parametric continuity) at a junction
-that sits on a corner of the data, whatever Continuity is set for it:
-one smooth curve squeezes a corner into a curvature spike. With two
-sections that is a sharp nose. The Sections setting alone places the
-junctions; a corner without a junction on it is fitted like the rest
-of its side. Per junction in the run table says what each run had.
-Off: every junction has the Continuity set.";
+        let tip = crate::i18n::s("sidebar-corners-tip");
         place(ui, row.control, "corners", |ui| {
             widgets::checkbox(ui, &p, &mut s.corners, "Join with G0").on_hover_text(tip);
         });
@@ -1031,22 +1017,22 @@ Off: every junction has the Continuity set.";
                     &p,
                     &mut s.knot_placement,
                     &[
-                        (KnotPlacement::Uniform, "Uniform", "Knots stay evenly spaced in the curve parameter."),
-                        (KnotPlacement::Free, "Free", "Knots move to where they reduce the error most."),
+                        (KnotPlacement::Uniform, "Uniform", crate::i18n::s("sidebar-knots-uniform-tip")),
+                        (KnotPlacement::Free, "Free", crate::i18n::s("sidebar-knots-free-tip")),
                     ],
                     row.control.width(),
                     "",
                 );
             });
             let view = s.view(false);
-            let tip = if view.free_knots { "" } else { "Free knots only: uniform knots are evenly spaced" };
+            let tip = if view.free_knots { "" } else { crate::i18n::s("sidebar-knots-spacing-locked") };
             let row = form.row(ui, "Knot spacing", "knot_gap", view.free_knots, tip, size::CONTROL_HEIGHT);
             place(ui, row.control, "knot_gap", |ui| {
                 ui.add_enabled_ui(view.knot_gap_enabled, |ui| knot_gap_field(ui, &p, &mut s.knot_gap, row.control.width()));
             });
             let row = form.row(ui, "Smoothing", "smoothing", true, "", size::CONTROL_HEIGHT);
             let default = OptimizationConfig::default().smoothing_weight;
-            let tip = format!("Weight of the curve's bending for VarPro LM (0 turns it off; default {}).", number(default, ".6g"));
+            let tip = crate::i18n::tf("sidebar-smoothing-tip", &[("default", number(default, ".6g").into())]);
             place(ui, row.control, "smoothing", |ui| float_sweep(ui, &p, &mut s.smoothing, row.control.width(), &tip));
             place(ui, row.slot, ("smoothing", "sweep"), |ui| {
                 let mut active = s.smoothing.active;
@@ -1060,23 +1046,23 @@ Off: every junction has the Continuity set.";
                 let sm = &mut s.smoothing;
                 let min = sm.single_step / 1000.0;
                 place(ui, row.control, "smoothing_step", |ui| {
-                    widgets::scientific_field(ui, &p, "smoothing_step", &mut sm.step, (min, f64::INFINITY), sm.single_step, Field::new(row.control.width(), "Distance between the swept values"));
+                    widgets::scientific_field(ui, &p, "smoothing_step", &mut sm.step, (min, f64::INFINITY), sm.single_step, Field::new(row.control.width(), crate::i18n::s("sidebar-sweep-step-tip")));
                 });
             }
         } else {
             let row = form.row(ui, "Parameterization", "parameterization", true, "", size::CONTROL_HEIGHT);
             place(ui, row.control, "parameterization", |ui| {
                 choice(ui, &p, &mut s.parameterization, &[
-                    (Parameterization::Centripetal, "Centripetal", "Space the data parameters by the square root of the point distances.\nFollows tight curvature, such as the leading edge, more closely."),
-                    (Parameterization::ArcLength, "Arc length", "Space the data parameters by the distance along the data."),
+                    (Parameterization::Centripetal, "Centripetal", crate::i18n::s("sidebar-param-centripetal-tip")),
+                    (Parameterization::ArcLength, "Arc length", crate::i18n::s("sidebar-param-arc-tip")),
                 ], row.control.width(), "");
             });
         }
-        let tip = if view.has_junctions { "" } else { "One section has no junctions" };
+        let tip = if view.has_junctions { "" } else { crate::i18n::s("sidebar-one-section-no-junctions") };
         let row = form.row(ui, "Junctions", "junctions", view.has_junctions, tip, size::CONTROL_HEIGHT);
         place(ui, row.control, "junctions", |ui| {
             ui.add_enabled_ui(view.has_junctions, |ui| {
-                widgets::checkbox(ui, &p, &mut s.optimize_junctions, "Optimize positions").on_hover_text("Fit every junction to the point its two sections share, instead of\npassing through it. Each point stays on its section, the shared point\non both.");
+                widgets::checkbox(ui, &p, &mut s.optimize_junctions, "Optimize positions").on_hover_text(crate::i18n::s("sidebar-optimize-junctions-tip"));
             });
         });
     }
@@ -1130,9 +1116,9 @@ Off: every junction has the Continuity set.";
             let mut mode = self.live_mode;
             let [minimal, moderate, detailed] = LiveMode::LABELS;
             let items = [
-                (LiveMode::Minimal, minimal, "Update the plots only when the fit ends"),
-                (LiveMode::Moderate, moderate, "Update the plots once a second while fitting"),
-                (LiveMode::Detailed, detailed, "Update the plots at every iteration while fitting (slower)"),
+                (LiveMode::Minimal, minimal, crate::i18n::s("sidebar-live-minimal-tip")),
+                (LiveMode::Moderate, moderate, crate::i18n::s("sidebar-live-moderate-tip")),
+                (LiveMode::Detailed, detailed, crate::i18n::s("sidebar-live-detailed-tip")),
             ];
             if choice(ui, &p, &mut mode, &items, row.control.width(), "") {
                 self.set_live_mode(mode);
@@ -1150,12 +1136,12 @@ Off: every junction has the Continuity set.";
             let cancelling = self.running.as_ref().is_some_and(|r| r.live().cancelled());
             // Named for the job: a sweep, several airfoils or a search asks
             // first.
-            let tip = match self.running.as_ref().and_then(|r| r.cancel_question()).map(|(title, _)| title) {
-                Some("Cancel sweep") => "Stop the sweep (Esc)",
-                Some(crate::fitting::CANCEL_FITTING) => "Stop fitting the airfoils (Esc)",
-                Some("Cancel search") => "Stop the search (Esc)",
-                _ => "Stop the fit (Esc)",
-            };
+            let tip = crate::i18n::s(match self.running.as_ref().and_then(|r| r.cancel_question()).map(|(title, _)| title) {
+                Some("Cancel sweep") => "sidebar-cancel-sweep-tip",
+                Some(crate::fitting::CANCEL_FITTING) => "sidebar-cancel-airfoils-tip",
+                Some("Cancel search") => "sidebar-cancel-search-tip",
+                _ => "sidebar-cancel-fit-tip",
+            });
             if widgets::busy_button(ui, &p, reach, &progress, share, cancelling).on_hover_text(tip).clicked() {
                 self.on_cancel();
             }
@@ -1163,11 +1149,11 @@ Off: every junction has the Continuity set.";
             // Without an airfoil there is nothing to fit: the plan line
             // says how to start.
             let ready = self.airfoil.is_some();
-            let tip = if ready { "Fit the spline (Ctrl+Enter)" } else { "Open an airfoil to fit it (Ctrl+O)" };
+            let tip = crate::i18n::s(if ready { "sidebar-fit-tip" } else { "menu-open-airfoil-to-fit" });
             // The chevron opens the fits of several airfoils, each item
             // with why it is not available; with no project there are none.
             let more_ready = !self.projects.airfoils().is_empty();
-            let more_tip = if more_ready { FIT_MORE } else { "Fit all or the selected airfoils: open an airfoil first (Ctrl+O)" };
+            let more_tip = crate::i18n::s(if more_ready { "sidebar-fit-batch-tip" } else { "sidebar-fit-batch-disabled" });
             let (all, selected) = (self.fit_all_label(), self.fit_selected_label());
             let entries = [(all.as_str(), ""), (selected.as_str(), "")];
             let (fit, more) = widgets::split_primary_button(ui, &p, "Fit spline", "Ctrl+Enter", reach, ready, FIT_MORE, more_ready, FIT_MORE_PLACE, |ui, more| {
@@ -1512,7 +1498,7 @@ mod tests {
 
     #[test]
     fn continuity_tips_say_what_matches() {
-        assert!(continuity_tip(2, true).starts_with("G2: the curvature matches"));
+        assert!(continuity_tip(2, true).starts_with("G2: curvature matches"));
         assert!(continuity_tip(3, false).starts_with("C3: the first three derivatives match"));
         assert!(continuity_tip(0, true).starts_with("G0"));
     }

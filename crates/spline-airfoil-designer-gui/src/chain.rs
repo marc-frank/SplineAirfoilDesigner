@@ -192,11 +192,11 @@ fn editor(ui: &mut Ui, p: &Palette, k: usize, j: &Junction, continuity: &str) ->
         edit = Some((k, Some(format!("{}{order}", if geometric { 'G' } else { 'C' }))));
     }
     let same = format!("Same as Continuity ({continuity})");
-    if widgets::push_button(ui, p, j.overridden, &same).on_hover_text("Join it as Continuity joins every junction").clicked() {
+    if widgets::push_button(ui, p, j.overridden, &same).on_hover_text(crate::i18n::s("chain-same-as-continuity-tip")).clicked() {
         edit = Some((k, None));
     }
     if let Some(corner) = &j.corner {
-        let note = format!("On a corner of the data: joined with {corner} while Corners is checked");
+        let note = crate::i18n::tf("chain-corner-override-tip", &[("corner", corner.as_str().into())]);
         let galley = ui.painter().layout(note, FontId::proportional(typeface::MICRO), p.pencil, width);
         ui.add(egui::Label::new(galley).selectable(false));
     }

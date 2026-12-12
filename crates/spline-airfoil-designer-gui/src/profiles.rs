@@ -16,9 +16,6 @@ use spline_airfoil_designer::Vec2;
 
 use crate::theme::{size, Line};
 
-/// What a profile's tooltip says.
-pub const TOOLTIP: &str = "Each outline as large as its box holds, 1.5 times as tall as true";
-
 /// How far a simplified outline may stray from the drawn one, in points.
 const TOLERANCE: f32 = 0.33;
 /// How many outlines are kept; past it the half used longest ago goes.
