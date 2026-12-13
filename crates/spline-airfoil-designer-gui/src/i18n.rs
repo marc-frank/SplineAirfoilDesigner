@@ -1,24 +1,53 @@
-//! Localization backed by Project Fluent (`locales/en/main.ftl`, `locales/de/main.ftl`).
+//! Localization of the window, backed by Project Fluent.
 //!
-//! All UI copy and tooltips live in `.ftl` resources embedded at compile time
-//! so desktop and browser builds share one source of truth with zero runtime
-//! file I/O. Language changes take effect immediately on the next frame.
-//! Bidi isolation marks are disabled (`set_use_isolating(false)`) so B612
-//! never renders stray isolate glyphs.
+//! The runtime, the active locale and the helpers live in the core crate
+//! (`spline_airfoil_designer::i18n`); this module adds the window's
+//! catalog and keeps the window's API: [`t`], [`tf`], [`s`], [`label`],
+//! [`Language`], [`Locale`], [`set_language`], [`active`].
+//!
+//! The window's texts are in `locales/{en,de}/*.ftl`, one file per area
+//! ([`GUI_FILES`]), loaded with the core's `core.ftl` into one bundle per
+//! language: the window finds its own messages and the core's, and an id
+//! defined twice across all the files fails loudly. Each area's ids start
+//! with its file's name (`actions-`, `dialogs-`, `plots-`, `runlog-`,
+//! `fitting-`, `window-`, `i18n-`; `core-` in the core; `main.ftl`
+//! predates the rule).
+//!
+//! Language changes take effect on the next frame. Under `cfg(test)`
+//! [`set_language`] switches only the calling thread (the core's
+//! per-thread override), so window tests running side by side keep their
+//! own language; threads a test starts read English unless their closure
+//! is wrapped in [`carry`].
 
-#[cfg(test)]
-use std::cell::Cell;
-use std::cell::RefCell;
-use std::collections::HashMap;
-#[cfg(not(test))]
-use std::sync::atomic::{AtomicU8, Ordering};
-use std::sync::{LazyLock, Mutex};
+use spline_airfoil_designer::i18n::{self as core, Catalog, FtlFile, CORE_FILES};
+// The whole API, for every module of the window, used or not yet.
+#[allow(unused_imports)]
+pub use spline_airfoil_designer::i18n::{
+    active, and_all, and_list, carry, clause, count, english, grouped, lower_first, outside_markers, with_locale, FluentValue, Locale,
+    ThreadLocale, PSEUDO_CLOSE, PSEUDO_OPEN,
+};
 
-use fluent_bundle::{FluentArgs, FluentBundle, FluentResource, FluentValue};
-use unic_langid::LanguageIdentifier;
+macro_rules! ftl {
+    ($name:literal) => {
+        FtlFile { name: $name, en: include_str!(concat!("../locales/en/", $name)), de: include_str!(concat!("../locales/de/", $name)) }
+    };
+}
 
-const EN_FTL: &str = include_str!("../locales/en/main.ftl");
-const DE_FTL: &str = include_str!("../locales/de/main.ftl");
+/// The window's `.ftl` files, by area.
+pub const GUI_FILES: &[FtlFile] = &[
+    ftl!("main.ftl"),
+    ftl!("i18n.ftl"),
+    ftl!("actions.ftl"),
+    ftl!("dialogs.ftl"),
+    ftl!("plots.ftl"),
+    ftl!("runlog.ftl"),
+    ftl!("fitting.ftl"),
+    ftl!("window.ftl"),
+];
+
+thread_local! {
+    static CATALOG: Catalog = Catalog::new(&[GUI_FILES, CORE_FILES]);
+}
 
 /// The user's saved language preference.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -66,14 +95,6 @@ impl Language {
     }
 }
 
-/// Active resolved locale.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[repr(u8)]
-pub enum Locale {
-    En = 0,
-    De = 1,
-}
-
 fn system_locale() -> Locale {
     if cfg!(test) {
         return Locale::En;
@@ -83,121 +104,78 @@ fn system_locale() -> Locale {
     #[cfg(target_arch = "wasm32")]
     let tag = crate::web::language();
     let lang = tag.split(['-', '_']).next().unwrap_or("").to_ascii_lowercase();
-    if lang == "de" { Locale::De } else { Locale::En }
+    if lang == "de" {
+        Locale::De
+    } else {
+        Locale::En
+    }
 }
 
-#[cfg(not(test))]
-static ACTIVE: AtomicU8 = AtomicU8::new(Locale::En as u8);
-
-#[cfg(test)]
-thread_local! {
-    static ACTIVE: Cell<u8> = const { Cell::new(Locale::En as u8) };
-}
-
-/// Switch the active language immediately.
+/// Switches the language at once: the whole process, or under
+/// `cfg(test)` the calling thread only. A thread in the pseudo-locale
+/// stays in it (completeness tests open windows, which set the saved
+/// language).
 pub fn set_language(language: Language) {
-    let val = language.resolve() as u8;
+    let locale = language.resolve();
     #[cfg(not(test))]
-    ACTIVE.store(val, Ordering::Relaxed);
+    core::set_locale(locale);
     #[cfg(test)]
-    ACTIVE.with(|c| c.set(val));
-}
-
-/// Currently active resolved locale.
-pub fn active() -> Locale {
-    #[cfg(not(test))]
-    let val = ACTIVE.load(Ordering::Relaxed);
-    #[cfg(test)]
-    let val = ACTIVE.with(Cell::get);
-    match val {
-        1 => Locale::De,
-        _ => Locale::En,
+    if core::thread_locale() != Some(Locale::Pseudo) {
+        core::set_thread_locale(Some(locale));
     }
 }
 
-fn make_bundle(lang_tag: &str, ftl: &str) -> FluentBundle<FluentResource> {
-    let resource = FluentResource::try_new(ftl.to_string()).unwrap_or_else(|(_, e)| panic!("locales/{lang_tag}/main.ftl parse error: {e:?}"));
-    let lang: LanguageIdentifier = lang_tag.parse().expect("valid language identifier");
-    let mut bundle = FluentBundle::new(vec![lang]);
-    bundle.set_use_isolating(false);
-    bundle.add_resource(resource).unwrap_or_else(|e| panic!("locales/{lang_tag}/main.ftl duplicate ids: {e:?}"));
-    bundle
-}
-
-struct Bundles {
-    en: FluentBundle<FluentResource>,
-    de: FluentBundle<FluentResource>,
-}
-
-impl Bundles {
-    fn new() -> Self {
-        Self { en: make_bundle("en", EN_FTL), de: make_bundle("de", DE_FTL) }
-    }
-
-    fn get(&self, locale: Locale) -> &FluentBundle<FluentResource> {
-        match locale {
-            Locale::En => &self.en,
-            Locale::De => &self.de,
-        }
-    }
-}
-
-thread_local! {
-    static BUNDLES: RefCell<Bundles> = RefCell::new(Bundles::new());
-}
-
-static INTERNED: LazyLock<Mutex<HashMap<(Locale, &'static str), &'static str>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
-
-fn format_in(bundles: &Bundles, locale: Locale, id: &str, args: Option<&FluentArgs<'_>>) -> String {
-    let primary = bundles.get(locale);
-    let (bundle, msg) = match primary.get_message(id) {
-        Some(m) => (primary, m),
-        None => match bundles.en.get_message(id) {
-            Some(m) => (&bundles.en, m),
-            None => {
-                debug_assert!(false, "missing Fluent message id: {id}");
-                return id.to_string();
-            }
-        },
-    };
-    let Some(pattern) = msg.value() else {
-        debug_assert!(false, "Fluent message {id} has no value");
-        return id.to_string();
-    };
-    let mut errors = Vec::new();
-    let out = bundle.format_pattern(pattern, args, &mut errors);
-    debug_assert!(errors.is_empty(), "Fluent errors formatting {id}: {errors:?}");
-    out.into_owned()
-}
-
-/// Look up a static Fluent message by id in the active language.
+/// A message by id in the active language (the window's or the core's).
 pub fn t(id: &str) -> String {
-    let locale = active();
-    BUNDLES.with(|b| format_in(&b.borrow(), locale, id, None))
+    CATALOG.with(|c| c.t(id))
 }
 
-/// Look up a Fluent message with named arguments in the active language.
+/// A message with named arguments in the active language: a number that
+/// chooses a plural goes in as [`count`], other numbers as text already
+/// formatted (`spline_airfoil_designer::formatting`), names as text.
 pub fn tf<'a>(id: &str, args: &[(&'a str, FluentValue<'a>)]) -> String {
-    let locale = active();
-    let mut fluent_args = FluentArgs::with_capacity(args.len());
-    for (k, v) in args {
-        fluent_args.set(*k, v.clone());
-    }
-    BUNDLES.with(|b| format_in(&b.borrow(), locale, id, Some(&fluent_args)))
+    CATALOG.with(|c| c.tf(id, args))
 }
 
-/// Look up a static Fluent message and intern it as `&'static str` per locale
-/// for zero per-frame allocation on fixed labels and tooltips.
+/// A message without arguments, kept per language as `&'static str` (no
+/// allocation per frame for fixed labels and tooltips).
 pub fn s(id: &'static str) -> &'static str {
-    let locale = active();
-    let mut cache = INTERNED.lock().unwrap();
-    if let Some(&cached) = cache.get(&(locale, id)) {
-        return cached;
-    }
-    let text = BUNDLES.with(|b| format_in(&b.borrow(), locale, id, None));
-    let leaked: &'static str = Box::leak(text.into_boxed_str());
-    cache.insert((locale, id), leaked);
-    leaked
+    core::intern(id, || t(id))
+}
+
+/// A shortcut in the active language's key names: "Ctrl+Shift+S" is
+/// "Strg+Umschalt+S" in German. Keys are joined by "+", shortcuts by ", ";
+/// other names (letters, F8, Alt) stay. Prose around keys ("Ctrl+Y or
+/// Ctrl+Shift+Z", "Shift with a move") belongs in a message instead.
+#[allow(dead_code)] // For the window's modules, as they move to Fluent.
+pub fn shortcut(text: &str) -> String {
+    text.split(", ").map(|chord| chord.split('+').map(key_name).collect::<Vec<_>>().join("+")).collect::<Vec<_>>().join(", ")
+}
+
+#[allow(dead_code)]
+fn key_name(key: &str) -> String {
+    let id = match key {
+        "Ctrl" => "i18n-key-ctrl",
+        "Shift" => "i18n-key-shift",
+        "Alt" => "i18n-key-alt",
+        "Enter" => "i18n-key-enter",
+        "Esc" => "i18n-key-esc",
+        "Delete" => "i18n-key-delete",
+        "Backspace" => "i18n-key-backspace",
+        "Space" => "i18n-key-space",
+        "Tab" => "i18n-key-tab",
+        "Home" => "i18n-key-home",
+        "End" => "i18n-key-end",
+        "Up" => "i18n-key-up",
+        "Down" => "i18n-key-down",
+        "Left" => "i18n-key-left",
+        "Right" => "i18n-key-right",
+        "Page Up" => "i18n-key-page-up",
+        "Page Down" => "i18n-key-page-down",
+        "Arrows" => "i18n-key-arrows",
+        _ => return key.to_string(),
+    };
+    t(id)
 }
 
 /// Translate a canonical sidebar/choice label into the active language.
@@ -249,101 +227,229 @@ pub fn label(canonical: &'static str) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::BTreeSet;
+    use std::collections::{BTreeMap, BTreeSet};
 
-    fn parse_ids(ftl: &str) -> BTreeSet<String> {
-        let mut ids = BTreeSet::new();
-        for line in ftl.lines() {
-            let trimmed = line.trim();
-            if trimmed.is_empty() || trimmed.starts_with('#') || line.starts_with(' ') || line.starts_with('\t') {
-                continue;
-            }
-            if let Some((id, _)) = trimmed.split_once('=') {
-                assert!(ids.insert(id.trim().to_string()), "duplicate id {}", id.trim());
-            }
-        }
+    /// Every `.ftl` file of the window and the core.
+    fn all_files() -> Vec<FtlFile> {
+        GUI_FILES.iter().chain(CORE_FILES).copied().collect()
+    }
+
+    fn catalog() -> Catalog {
+        Catalog::new(&[GUI_FILES, CORE_FILES])
+    }
+
+    fn sorted(ids: &[String]) -> Vec<String> {
+        let mut ids = ids.to_vec();
+        ids.sort();
         ids
     }
 
     #[test]
-    fn en_and_de_ftl_parse_and_have_exact_key_parity() {
-        let bundles = Bundles::new();
-        let en_ids = parse_ids(EN_FTL);
-        let de_ids = parse_ids(DE_FTL);
-        assert!(en_ids.len() >= 250, "expected full catalog, found {}", en_ids.len());
-        let missing_in_de: Vec<_> = en_ids.difference(&de_ids).collect();
-        let extra_in_de: Vec<_> = de_ids.difference(&en_ids).collect();
-        assert!(missing_in_de.is_empty(), "missing in locales/de/main.ftl: {missing_in_de:?}");
-        assert!(extra_in_de.is_empty(), "extra in locales/de/main.ftl: {extra_in_de:?}");
-        for id in &en_ids {
-            assert!(bundles.en.has_message(id), "en bundle missing {id}");
-            assert!(bundles.de.has_message(id), "de bundle missing {id}");
+    fn every_ftl_file_parses_and_en_and_de_have_the_same_ids() {
+        let catalog = catalog();
+        for file in all_files() {
+            for (lang, source) in [("en", file.en), ("de", file.de)] {
+                let errors = core::parse_errors(source);
+                assert!(errors.is_empty(), "locales/{lang}/{} does not parse: {errors:#?}", file.name);
+            }
+            let (en, de) = (core::message_ids(file.en), core::message_ids(file.de));
+            let (en_set, de_set): (BTreeSet<_>, BTreeSet<_>) = (en.iter().collect(), de.iter().collect());
+            assert_eq!(en_set.len(), en.len(), "locales/en/{} repeats an id", file.name);
+            assert_eq!(de_set.len(), de.len(), "locales/de/{} repeats an id", file.name);
+            let missing_in_de: Vec<_> = en_set.difference(&de_set).collect();
+            let extra_in_de: Vec<_> = de_set.difference(&en_set).collect();
+            assert!(missing_in_de.is_empty(), "missing in locales/de/{}: {missing_in_de:?}", file.name);
+            assert!(extra_in_de.is_empty(), "extra in locales/de/{}: {extra_in_de:?}", file.name);
+            assert_eq!(sorted(&en), sorted(&de));
+            for id in en.iter().filter(|id| !id.starts_with('-')) {
+                assert!(catalog.has_message(Locale::En, id), "en bundle missing {id}");
+                assert!(catalog.has_message(Locale::De, id), "de bundle missing {id}");
+            }
         }
+        let main = core::message_ids(GUI_FILES[0].en);
+        assert!(main.len() >= 250, "expected the full catalog in main.ftl, found {}", main.len());
     }
 
+    /// An id is defined in one file only, and a file's ids start with its
+    /// area (`actions.ftl`: `actions-`); main.ftl predates the rule.
+    #[test]
+    fn ids_are_unique_across_files_and_carry_their_area() {
+        let mut files_of: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for file in all_files() {
+            for (lang, source) in [("en", file.en), ("de", file.de)] {
+                for id in core::message_ids(source) {
+                    files_of.entry(format!("{lang} {id}")).or_default().push(file.name.to_string());
+                }
+            }
+            if file.name == "main.ftl" {
+                continue;
+            }
+            let area = format!("{}-", file.name.trim_end_matches(".ftl"));
+            for id in core::message_ids(file.en).iter().filter(|id| !id.starts_with('-')) {
+                assert!(id.starts_with(&area), "{}: {id} does not start with {area}", file.name);
+            }
+        }
+        let repeated: Vec<_> = files_of.iter().filter(|(_, files)| files.len() > 1).collect();
+        assert!(repeated.is_empty(), "ids defined more than once: {repeated:#?}");
+    }
+
+    /// Every id the code of the window, the core and the worker names
+    /// exists in both languages: quoted ids with a known area, and the
+    /// argument of every `i18n::t("`, `i18n::s("` and `i18n::tf("`.
     #[test]
     fn every_i18n_key_referenced_in_src_exists_in_both_locales() {
-        let bundles = Bundles::new();
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-        let mut checked = 0usize;
-        for entry in std::fs::read_dir(dir).unwrap() {
-            let path = entry.unwrap().path();
-            if path.extension().is_none_or(|e| e != "rs") {
-                continue;
-            }
-            let name = path.file_name().unwrap().to_string_lossy();
-            if name == "i18n.rs" || name == "ui_tests.rs" {
-                continue;
-            }
-            let text = std::fs::read_to_string(&path).unwrap();
-            for prefix in ["i18n::t(\"", "i18n::s(\"", "i18n::tf(\""] {
-                let mut rest = text.as_str();
-                while let Some(pos) = rest.find(prefix) {
-                    let after = &rest[pos + prefix.len()..];
-                    let Some(end) = after.find('"') else { break };
-                    let key = &after[..end];
-                    assert!(bundles.en.has_message(key), "{name} references missing en key {key:?}");
-                    assert!(bundles.de.has_message(key), "{name} references missing de key {key:?}");
-                    checked += 1;
-                    rest = &after[end + 1..];
+        let catalog = catalog();
+        let mut prefixes: BTreeSet<String> =
+            ["actions", "dialogs", "plots", "runlog", "fitting", "window", "core", "i18n"].iter().map(|p| p.to_string()).collect();
+        for file in all_files() {
+            for id in core::message_ids(file.en) {
+                if let Some((first, _)) = id.split_once('-').filter(|(f, _)| !f.is_empty()) {
+                    prefixes.insert(first.to_string());
                 }
             }
         }
+        let prefixes: Vec<&str> = prefixes.iter().map(String::as_str).collect();
+        let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf();
+        let mut missing = Vec::new();
+        let mut checked = 0usize;
+        for dir in ["spline-airfoil-designer-gui/src", "spline-airfoil-designer/src", "spline-airfoil-designer-worker/src"] {
+            let sources = core::rust_sources(&crates.join(dir));
+            assert!(!sources.is_empty(), "no sources in {dir}");
+            for (name, text) in sources {
+                let mut ids = core::quoted_ids(&text, &prefixes);
+                for call in ["i18n::t(\"", "i18n::s(\"", "i18n::tf(\""] {
+                    for (k, _) in text.match_indices(call) {
+                        let after = &text[k + call.len()..];
+                        let end = after.find('"').unwrap_or(0);
+                        let id = &after[..end];
+                        if !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+                            ids.push(id.to_string());
+                        }
+                    }
+                }
+                for id in ids {
+                    checked += 1;
+                    if !catalog.has_message(Locale::En, &id) || !catalog.has_message(Locale::De, &id) {
+                        missing.push(format!("{name}: {id}"));
+                    }
+                }
+            }
+        }
+        assert!(missing.is_empty(), "ids the code names that no .ftl defines: {missing:#?}");
         assert!(checked >= 50, "expected wired i18n call sites, found {checked}");
+    }
+
+    /// A German message uses only variables its English one is given.
+    #[test]
+    fn german_messages_use_only_the_english_variables() {
+        for file in all_files() {
+            let en = core::message_variables(file.en);
+            for (id, vars) in core::message_variables(file.de) {
+                let given = en.get(&id).cloned().unwrap_or_default();
+                let unknown: Vec<_> = vars.difference(&given).collect();
+                assert!(unknown.is_empty(), "locales/de/{}: {id} uses {unknown:?}, which English does not", file.name);
+            }
+        }
     }
 
     #[test]
     fn all_ftl_messages_obey_logbook_copy_rules() {
-        for (lang, ftl) in [("en", EN_FTL), ("de", DE_FTL)] {
-            for (idx, line) in ftl.lines().enumerate() {
-                let trimmed = line.trim();
-                if trimmed.is_empty() || trimmed.starts_with('#') {
-                    continue;
-                }
-                assert!(!trimmed.contains(" pts"), "{lang}:{}: abbreviation 'pts': {trimmed}", idx + 1);
-                assert!(!trimmed.contains("Ctrl pts"), "{lang}:{}: abbreviation 'Ctrl pts': {trimmed}", idx + 1);
-                assert!(!trimmed.contains('·') && !trimmed.contains('•'), "{lang}:{}: bullet/middle dot: {trimmed}", idx + 1);
-                assert!(
-                    !trimmed.chars().any(|c| matches!(c as u32, 0x1F300..=0x1FAFF | 0x2600..=0x27BF)),
-                    "{lang}:{}: emoji in copy: {trimmed}",
-                    idx + 1
-                );
+        for file in all_files() {
+            for (locale, source) in [(Locale::En, file.en), (Locale::De, file.de)] {
+                let problems = core::copy_rule_problems(locale, source);
+                assert!(problems.is_empty(), "locales/{}/{}: {problems:#?}", locale.tag(), file.name);
             }
         }
     }
 
     #[test]
     fn fluent_plurals_and_live_language_switching_work() {
-        let bundles = Bundles::new();
-        let mut a1 = FluentArgs::new();
-        a1.set("count", 1);
-        let mut a3 = FluentArgs::new();
-        a3.set("count", 3);
-        assert_eq!(format_in(&bundles, Locale::En, "msg-log-unseen-tip", Some(&a1)), "Session message log (1 unread error)");
-        assert_eq!(format_in(&bundles, Locale::En, "msg-log-unseen-tip", Some(&a3)), "Session message log (3 unread errors)");
-        assert_eq!(format_in(&bundles, Locale::De, "msg-log-unseen-tip", Some(&a1)), "Meldungsprotokoll dieser Sitzung (1 ungelesener Fehler)");
-        assert_eq!(format_in(&bundles, Locale::De, "msg-log-unseen-tip", Some(&a3)), "Meldungsprotokoll dieser Sitzung (3 ungelesene Fehler)");
-        assert_eq!(format_in(&bundles, Locale::De, "label-control-points", None), "Kontrollpunkte");
-        assert_eq!(format_in(&bundles, Locale::En, "label-control-points", None), "Control points");
+        let catalog = catalog();
+        let format = |locale: Locale, id: &str, n: Option<usize>| {
+            let mut args = core::FluentArgs::new();
+            if let Some(n) = n {
+                args.set("count", n);
+            }
+            catalog.format(locale, id, Some(&args))
+        };
+        assert_eq!(format(Locale::En, "msg-log-unseen-tip", Some(1)), "Session message log (1 unread error)");
+        assert_eq!(format(Locale::En, "msg-log-unseen-tip", Some(3)), "Session message log (3 unread errors)");
+        assert_eq!(format(Locale::De, "msg-log-unseen-tip", Some(1)), "Meldungsprotokoll dieser Sitzung (1 ungelesener Fehler)");
+        assert_eq!(format(Locale::De, "msg-log-unseen-tip", Some(3)), "Meldungsprotokoll dieser Sitzung (3 ungelesene Fehler)");
+        assert_eq!(format(Locale::De, "label-control-points", None), "Kontrollpunkte");
+        assert_eq!(format(Locale::En, "label-control-points", None), "Control points");
+        assert_eq!(format(Locale::Pseudo, "label-control-points", None), "⟪Control points⟫");
+    }
+
+    /// The window finds the core's messages, and its helpers follow the
+    /// language.
+    #[test]
+    fn the_window_reads_the_cores_messages() {
+        assert_eq!(and_list(&["a", "b", "c"]), "a, b and c");
+        let _de = ThreadLocale::new(Locale::De);
+        assert_eq!(and_list(&["a", "b", "c"]), "a, b und c");
+    }
+
+    /// Switching the language in a test switches its thread only: the
+    /// tests beside it keep theirs; [`carry`] takes it to a thread.
+    #[test]
+    fn set_language_switches_only_this_thread() {
+        set_language(Language::German);
+        assert_eq!(active(), Locale::De);
+        assert_eq!(s("label-control-points"), "Kontrollpunkte");
+        assert_eq!(label("Fit spline"), "Spline anpassen");
+        assert_eq!(std::thread::spawn(|| s("label-control-points")).join().unwrap(), "Control points");
+        assert_eq!(std::thread::spawn(carry(|| s("label-control-points"))).join().unwrap(), "Kontrollpunkte");
+        set_language(Language::English);
+        assert_eq!(s("label-control-points"), "Control points");
+    }
+
+    /// Under the pseudo-locale every message, the window's and the core's,
+    /// is marked, and opening a window (which sets the saved language)
+    /// keeps it.
+    #[test]
+    fn the_pseudo_locale_marks_every_message() {
+        let _pseudo = ThreadLocale::pseudo();
+        assert_eq!(t("label-control-points"), "⟪Control points⟫");
+        assert_eq!(s("menu-file"), "⟪&File⟫");
+        assert_eq!(label("Fit spline"), "⟪Fit spline⟫");
+        assert_eq!(and_list(&["a", "b"]), "⟪a and b⟫");
+        set_language(Language::German);
+        assert_eq!(active(), Locale::Pseudo);
+        assert_eq!(outside_markers(&format!("{}: 3", t("label-degree"))), ": 3");
+    }
+
+    #[test]
+    fn shortcuts_use_the_active_languages_key_names() {
+        let keys = [
+            "Ctrl",
+            "Shift",
+            "Alt",
+            "Enter",
+            "Esc",
+            "Delete",
+            "Backspace",
+            "Space",
+            "Tab",
+            "Home",
+            "End",
+            "Up",
+            "Down",
+            "Left",
+            "Right",
+            "Page Up",
+            "Page Down",
+            "Arrows",
+        ];
+        for key in keys {
+            assert_eq!(shortcut(key), key, "English keeps the key's name");
+        }
+        assert_eq!(shortcut("Ctrl+Shift+S"), "Ctrl+Shift+S");
+        assert_eq!(shortcut("F8"), "F8");
+        let _de = ThreadLocale::new(Locale::De);
+        assert_eq!(shortcut("Ctrl+Shift+S"), "Strg+Umschalt+S");
+        assert_eq!(shortcut("Ctrl+Home, Ctrl+End"), "Strg+Pos1, Strg+Ende");
+        assert_eq!(shortcut("Delete"), "Entf");
+        assert_eq!(shortcut("Alt+F4"), "Alt+F4");
     }
 }

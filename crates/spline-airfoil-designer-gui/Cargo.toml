@@ -17,8 +17,6 @@ eframe = { version = "0.37", default-features = false, features = ["clipboard", 
 egui_plot = "0.38"
 rfd = "0.18"
 serde_json.workspace = true
-fluent-bundle = "0.16"
-unic-langid = "0.9"
 image = { version = "0.25", default-features = false, features = ["png"] }
 web-time = "1"
 

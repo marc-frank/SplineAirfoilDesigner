@@ -9,6 +9,7 @@ pub mod analysis;
 pub mod batch;
 pub mod formatting;
 pub mod geometry;
+pub mod i18n;
 pub mod io;
 pub mod models;
 pub mod naming;

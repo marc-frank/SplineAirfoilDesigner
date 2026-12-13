@@ -147,12 +147,14 @@ fn encode_optimization_config(c: &OptimizationConfig) -> Json {
     json
 }
 
-/// The fit for the worker to run.
+/// The fit for the worker to run, with the language the window shows
+/// (`locale`), so that the texts the worker makes are in it.
 pub fn request(config: &SplineConfig, options: &OptimizationConfig, airfoil: &AirfoilData) -> String {
     obj(vec![
         ("spline_config", encode_spline_config(config)),
         ("optimization_config", encode_optimization_config(options)),
         ("airfoil", encode_airfoil(airfoil)),
+        ("locale", string(crate::i18n::active().tag())),
     ])
     .to_text()
 }
@@ -290,6 +292,13 @@ pub fn done(result: &Result<Finished>) -> String {
 /// The worker's answer to a fit request: the fit of the settings on the
 /// airfoil, with its reports measured there.
 pub fn answer(request: &str, monitor: &mut dyn crate::optimize::Monitor) -> Result<Finished> {
+    // The worker's texts in the window's language: the worker has a locale
+    // of its own (its thread's, so that tests beside it keep theirs).
+    if let Ok(json) = Json::parse(request) {
+        if let Some(Json::Str(tag)) = (Part { json: &json, place: "Fit request" }).optional("locale") {
+            crate::i18n::set_thread_locale(Some(crate::i18n::Locale::from_tag(tag).unwrap_or(crate::i18n::Locale::En)));
+        }
+    }
     let (config, options, airfoil) = parse_request(request)?;
     let raw = crate::optimize::run_optimization(&config, &options, &airfoil, monitor)?;
     let reports = raw.reports(&options, &airfoil)?;
