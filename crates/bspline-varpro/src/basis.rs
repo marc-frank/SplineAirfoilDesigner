@@ -562,25 +562,6 @@ mod tests {
         }
     }
 
-    /// `P` written on the knots with `u` inserted (Boehm): the same curve.
-    fn insert_knot(knots: &[f64], degree: usize, points: &[Vec2], u: f64) -> (Vec<f64>, Vec<Vec2>) {
-        let k = find_span(knots, degree, u);
-        let mut refined = Vec::with_capacity(points.len() + 1);
-        for i in 0..=points.len() {
-            refined.push(if i + degree <= k {
-                points[i]
-            } else if i > k {
-                points[i - 1]
-            } else {
-                let a = (u - knots[i]) / (knots[i + degree] - knots[i]);
-                points[i - 1] * (1.0 - a) + points[i] * a
-            });
-        }
-        let mut t = knots.to_vec();
-        t.insert(k + 1, u);
-        (t, refined)
-    }
-
     fn bending(knots: &[f64], degree: usize, points: &[Vec2]) -> f64 {
         let s = bending_energy_matrix(knots, degree);
         let p = DMatrix::from_fn(points.len(), 2, |i, k| points[i][k]);
@@ -598,11 +579,11 @@ mod tests {
         assert!((&s - s.transpose()).abs().max() < 1e-12 * s.abs().max());
         let before = bending(&t, 5, &points);
         let original = crate::BSpline::new(5, t.clone(), points.clone()).unwrap();
-        let (mut knots, mut refined) = (t, points);
+        let mut curve = original.clone();
         for u in [0.01, 0.02, 0.03, 0.05, 0.08, 0.5, 0.51] {
-            (knots, refined) = insert_knot(&knots, 5, &refined, u);
+            curve = curve.insert_knot(u).unwrap();
         }
-        let curve = crate::BSpline::new(5, knots.clone(), refined.clone()).unwrap();
+        let (knots, refined) = (curve.knots.clone(), curve.control_points.clone());
         assert!((0..=100).all(|i| (curve.point(i as f64 / 100.0) - original.point(i as f64 / 100.0)).norm() < 1e-13));
         let after = bending(&knots, 5, &refined);
         assert!((after - before).abs() < 1e-10 * before, "{before} {after}");

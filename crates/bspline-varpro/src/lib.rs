@@ -6,8 +6,9 @@
 //! parametric (C0-C3) continuity, and [`fit_to_tolerance`] searches for the
 //! fewest control points that keep every point within a maximum orthogonal
 //! deviation. [`corners`] finds the corners of the data, where sections join
-//! with G0. Diagnostics, airfoil helpers and STEP/IGES/DXF export complete
-//! the toolbox.
+//! with G0. [`mixing`] mixes chains by weights, exactly, on the union of
+//! their knots. Diagnostics, airfoil helpers and STEP/IGES/DXF export
+//! complete the toolbox.
 
 pub mod airfoil;
 pub mod basis;
@@ -22,6 +23,7 @@ mod fitting;
 mod kkt;
 mod linalg;
 mod lm;
+pub mod mixing;
 pub mod numfmt;
 mod problem;
 pub mod quadrature;

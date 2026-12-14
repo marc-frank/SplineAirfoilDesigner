@@ -651,12 +651,28 @@ pub fn cosine_spacing(n: usize) -> Vec<f64> {
 /// geometric leading edge (shared), cosine spaced in arc length so they
 /// cluster at both edges.
 pub fn resample(curves: &[BSpline], n_per_side: usize) -> Result<Vec<Vec2>> {
+    Ok(sample(curves, n_per_side, false)?.0)
+}
+
+/// [`resample`] with every junction of the chain among the points: the
+/// point where curve `k` ends and curve `k + 1` starts, exactly, at its
+/// place in the order, besides the cosine-spaced points (a junction that is
+/// the leading edge, or one of them, is that point). Returns the points and
+/// the index of each junction among them, increasing. So an outline sampled
+/// from a chain can be cut where the chain's sections meet.
+pub fn resample_with_junctions(curves: &[BSpline], n_per_side: usize) -> Result<(Vec<Vec2>, Vec<usize>)> {
+    sample(curves, n_per_side, true)
+}
+
+fn sample(curves: &[BSpline], n_per_side: usize, with_junctions: bool) -> Result<(Vec<Vec2>, Vec<usize>)> {
     if n_per_side < 2 {
         bail!("Need at least two points per side.");
     }
     // Chain table; sections repeat their boundary arc length, so a bracket
     // never spans two sections.
     let (mut sections, mut us, mut ss) = (Vec::new(), Vec::new(), Vec::new());
+    // The arc length at the end of each curve.
+    let mut ends = Vec::with_capacity(curves.len());
     let mut offset = 0.0;
     for (i, curve) in curves.iter().enumerate() {
         let (u, s) = arc_table(curve);
@@ -665,6 +681,7 @@ pub fn resample(curves: &[BSpline], n_per_side: usize) -> Result<Vec<Vec2>> {
         let total = s[s.len() - 1];
         ss.extend(s.iter().map(|v| v + offset));
         offset += total;
+        ends.push(offset);
     }
     let LeadingEdge { section: i, parameter: u_le, point: p_le, .. } = leading_edge(curves);
     let rows: Vec<usize> = (0..sections.len()).filter(|&k| sections[k] == i).collect();
@@ -673,21 +690,45 @@ pub fn resample(curves: &[BSpline], n_per_side: usize) -> Result<Vec<Vec2>> {
     let s_le = interp(u_le, &row_u, &row_s);
     let total = ss[ss.len() - 1];
     let f = cosine_spacing(n_per_side);
-    let targets = f.iter().map(|v| v * s_le).chain(f[1..].iter().map(|v| s_le + v * (total - s_le)));
+    // The arc length of every point.
+    let place: Vec<f64> = f.iter().map(|v| v * s_le).chain(f[1..].iter().map(|v| s_le + v * (total - s_le))).collect();
     let last = ss.len() - 2;
-    let mut out: Vec<Vec2> = targets
-        .map(|value| {
-            let idx = (ss.partition_point(|&s| s <= value) as isize - 1).clamp(0, last as isize) as usize;
-            let ds = ss[idx + 1] - ss[idx];
-            let frac = if ds > 0.0 { ((value - ss[idx]) / ds).clamp(0.0, 1.0) } else { 0.0 };
-            curves[sections[idx]].point(us[idx] + frac * (us[idx + 1] - us[idx]))
-        })
-        .collect();
+    let at = |value: f64| {
+        let idx = (ss.partition_point(|&s| s <= value) as isize - 1).clamp(0, last as isize) as usize;
+        let ds = ss[idx + 1] - ss[idx];
+        let frac = if ds > 0.0 { ((value - ss[idx]) / ds).clamp(0.0, 1.0) } else { 0.0 };
+        curves[sections[idx]].point(us[idx] + frac * (us[idx + 1] - us[idx]))
+    };
+    let mut out: Vec<Vec2> = place.iter().map(|&v| at(v)).collect();
     out[n_per_side - 1] = p_le;
     out[0] = chain_start(curves);
     let n = out.len();
     out[n - 1] = chain_end(curves);
-    Ok(out)
+    if !with_junctions || curves.len() < 2 {
+        return Ok((out, vec![]));
+    }
+    // Merge the junctions in by arc length. One at the place of a point
+    // (within rounding of the length) is that point; else it goes in
+    // between, before the points that are farther along.
+    let same = 1e-12 * total;
+    let mut merged = Vec::with_capacity(n + curves.len());
+    let mut junctions = Vec::with_capacity(curves.len() - 1);
+    let mut next = 0;
+    for (k, &s) in ends[..curves.len() - 1].iter().enumerate() {
+        while next < n && place[next] < s - same {
+            merged.push(out[next]);
+            next += 1;
+        }
+        // The ends of the chain stay its ends.
+        let on = next < n && (place[next] - s).abs() <= same && next != 0 && next != n - 1;
+        junctions.push(merged.len());
+        merged.push(curves[k].end());
+        if on {
+            next += 1;
+        }
+    }
+    merged.extend_from_slice(&out[next..]);
+    Ok((merged, junctions))
 }
 
 /// Thickness and camber of a fitted airfoil (fractions of the chord).
@@ -946,6 +987,34 @@ mod tests {
         for (&u, &s) in u.iter().zip(&s) {
             assert!((s - exact(u)).abs() < 1e-11, "{u}: {s} {}", exact(u));
         }
+    }
+
+    /// The resampled points with every junction among them: one on the
+    /// leading edge is that point, one elsewhere comes in between at its
+    /// place; the other points are those of [`resample`].
+    #[test]
+    fn junctions_are_among_the_resampled_points() {
+        let chain = [
+            bezier([(1.0, 0.1), (0.8, 0.11), (0.6, 0.1), (0.4, 0.09)]),
+            bezier([(0.4, 0.09), (0.2, 0.08), (0.0, 0.05), (0.0, 0.0)]),
+            bezier([(0.0, 0.0), (0.0, -0.03), (0.3, -0.1), (1.0, -0.1)]),
+        ];
+        let n = 41;
+        let plain = resample(&chain, n).unwrap();
+        let (points, junctions) = resample_with_junctions(&chain, n).unwrap();
+        assert_eq!(leading_edge(&chain).junction, Some(1));
+        assert_eq!(points.len(), 2 * n);
+        assert_eq!(junctions.len(), 2);
+        assert_eq!(junctions[1], n);
+        assert!(junctions[0] > 0 && junctions[0] < junctions[1]);
+        assert_eq!(points[junctions[0]], Vec2::new(0.4, 0.09));
+        assert_eq!(points[junctions[1]], Vec2::zeros());
+        let others: Vec<Vec2> = points.iter().enumerate().filter(|&(i, _)| i != junctions[0]).map(|(_, p)| *p).collect();
+        assert_eq!(others, plain);
+        // In order along the upper side.
+        assert!(points[..=junctions[1]].windows(2).all(|w| w[1].x < w[0].x));
+        // One curve has no junction.
+        assert_eq!(resample_with_junctions(&chain[2..], n).unwrap(), (resample(&chain[2..], n).unwrap(), vec![]));
     }
 
     /// The chain listed from its other end.
