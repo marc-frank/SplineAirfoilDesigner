@@ -214,13 +214,6 @@ runlog-chart-x-tip =
     nacheinander, in der Reihenfolge ihrer y-Werte.
     Nur die Läufe, die den Filter des Laufprotokolls erfüllen, werden angezeigt.
 runlog-sweep-chart-tip = Das Diagramm folgt der Parametervariation und kehrt nach ihrem Ende zu den gewählten Spalten zurück
-runlog-sorted = Sortiert
-runlog-group-results = Ergebnisse
-runlog-group-fairness = Strakqualität
-runlog-group-junctions = Übergänge
-runlog-group-curve = Kurve
-runlog-group-method = Methode
-runlog-group-identity = Kennung
 runlog-no-run-in-box = Kein Lauf liegt im Rahmen: die Auswahl bleibt erhalten
 runlog-selected-rows = { $rows } ausgewählt
 

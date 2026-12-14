@@ -193,13 +193,6 @@ runlog-chart-x-tip =
     the other, in the order of their y values.
     Only the runs that pass the log's filter are shown.
 runlog-sweep-chart-tip = The chart follows the sweep and returns to your columns when it ends
-runlog-sorted = Sorted
-runlog-group-results = Results
-runlog-group-fairness = Fairness
-runlog-group-junctions = Junctions
-runlog-group-curve = Curve
-runlog-group-method = Method
-runlog-group-identity = Identity
 runlog-no-run-in-box = No run is inside the box: the selection stays
 runlog-selected-rows = Selected { $rows }
 

@@ -74,31 +74,17 @@ pub(crate) fn no_attention() -> &'static str {
     i18n::s("runlog-no-attention")
 }
 
-/// A column's name as the window shows it: in heads, tokens, the
-/// clipboard's heads and the chart's axes. `COLUMNS[c].name` is its key
-/// (kept settings, Parquet), and stays English.
+/// A column's name as the window shows it, in the user's language: in
+/// heads, tokens, the clipboard's heads, the Shown columns menu and the
+/// chart's axes. `COLUMNS[c].name` is its key (kept settings, Parquet,
+/// filters), and stays English.
 pub(crate) fn column_label(column: usize) -> &'static str {
-    COLUMNS[column].name
+    COLUMNS[column].label()
 }
 
-/// A column's tooltip as the window shows it.
+/// A column's tooltip as the window shows it ("" where it has none).
 fn column_tip(column: usize) -> &'static str {
-    COLUMNS[column].tooltip
-}
-
-/// A caption of the chart's lists of columns (`GROUPS`, and Sorted) as the
-/// window shows it.
-fn group_caption(caption: &'static str) -> &'static str {
-    match caption {
-        "Results" => i18n::s("runlog-group-results"),
-        "Fairness" => i18n::s("runlog-group-fairness"),
-        "Junctions" => i18n::s("runlog-group-junctions"),
-        "Curve" => i18n::s("runlog-group-curve"),
-        "Method" => i18n::s("runlog-group-method"),
-        "Identity" => i18n::s("runlog-group-identity"),
-        "Sorted" => i18n::s("runlog-sorted"),
-        _ => caption,
-    }
+    COLUMNS[column].help()
 }
 
 /// Whether the log showed its Columns view when it was last chosen:
@@ -342,7 +328,29 @@ pub(crate) type Cells = Rc<Vec<(Cell, String)>>;
 #[derive(Default)]
 pub(crate) struct RowCells {
     point: Option<(char, i18n::Locale)>,
-    rows: HashMap<Row, (Source, Option<Cells>)>,
+    /// Each row's source, its cells, and in a language other than
+    /// English what the filter's words match ([`filtered_cells`]).
+    rows: HashMap<Row, (Source, Option<Cells>, Option<Cells>)>,
+}
+
+/// What the filter matches of a row whose cells are `shown`, in a language
+/// other than English (`english`: the same cells made in English): the
+/// cells as shown, then the English texts that differ from them, so that
+/// a word of the filter ("yes", "free", "lower side") finds a row in
+/// either language. The column filters read the cells by their place,
+/// which the English ones come after, so they keep to the texts shown.
+fn filtered_cells(shown: &Cells, english: Vec<(Cell, String)>) -> Option<Cells> {
+    let mut extra = english.into_iter().zip(shown.iter()).filter(|(e, s)| e.1 != s.1).map(|(e, _)| e).peekable();
+    extra.peek()?;
+    Some(Rc::new(shown.iter().cloned().chain(extra).collect()))
+}
+
+/// [`filtered_cells`] of cells to be made by `make`, none in English.
+fn english_cells(shown: &Cells, make: impl FnOnce() -> Option<Vec<(Cell, String)>>) -> Option<Cells> {
+    if i18n::active() == i18n::Locale::En {
+        return None;
+    }
+    filtered_cells(shown, i18n::english(make)?)
 }
 
 /// What a row's cells are made of, held weakly: the same allocation is the
@@ -430,19 +438,32 @@ impl RowCells {
     }
 
     /// The cells of `row`, made of `made` by `make` where they were not yet.
-    pub(crate) fn of(&mut self, row: Row, made: Made, make: impl FnOnce() -> Vec<(Cell, String)>) -> Cells {
+    pub(crate) fn of(&mut self, row: Row, made: Made, make: impl Fn() -> Vec<(Cell, String)>) -> Cells {
         self.of_some(row, made, || Some(make())).expect("made")
     }
 
     /// The cells of `row` where it has some, made of `made` by `make` where
-    /// they were not yet.
-    fn of_some(&mut self, row: Row, made: Made, make: impl FnOnce() -> Option<Vec<(Cell, String)>>) -> Option<Cells> {
-        if let Some((_, cells)) = self.rows.get(&row).filter(|(source, _)| made.is(source)) {
+    /// they were not yet (in another language than English, made in
+    /// English too, for the filter: [`Self::filtered`]).
+    fn of_some(&mut self, row: Row, made: Made, make: impl Fn() -> Option<Vec<(Cell, String)>>) -> Option<Cells> {
+        if let Some((_, cells, _)) = self.rows.get(&row).filter(|(source, _, _)| made.is(source)) {
             return cells.clone();
         }
         let cells = make().map(Rc::new);
-        self.rows.insert(row, (made.source(), cells.clone()));
+        let english = cells.as_ref().and_then(|shown| english_cells(shown, &make));
+        self.rows.insert(row, (made.source(), cells.clone(), english));
         cells
+    }
+
+    /// What the filter matches of `row`, whose cells (made here) are
+    /// `shown`: those, and in another language than English the English
+    /// texts that differ ([`filtered_cells`]).
+    pub(crate) fn filtered(&self, row: Row, shown: &Cells) -> Cells {
+        self.rows
+            .get(&row)
+            .filter(|(_, cells, _)| cells.as_ref().is_some_and(|c| Rc::ptr_eq(c, shown)))
+            .and_then(|(_, _, english)| english.clone())
+            .unwrap_or_else(|| shown.clone())
     }
 
     /// Runs that moved to another allocation unchanged in what the log
@@ -457,7 +478,7 @@ impl RowCells {
                 *held = weak(run);
             }
         };
-        for (source, _) in self.rows.values_mut() {
+        for (source, _, _) in self.rows.values_mut() {
             match source {
                 Source::Run(run, _) | Source::Search(_, Some(run), _) | Source::Airfoil(_, _, Some(run)) => repoint(run),
                 Source::Search(_, None, _) | Source::Airfoil(_, _, None) => {}
@@ -469,7 +490,7 @@ impl RowCells {
     /// where it holds more rows than the project has (`rows`).
     fn prune(&mut self, rows: usize) {
         if self.rows.len() > rows {
-            self.rows.retain(|_, (source, _)| source.alive());
+            self.rows.retain(|_, (source, _, _)| source.alive());
         }
     }
 }
@@ -803,7 +824,7 @@ impl App {
         for r in self.projects.runs() {
             let cells = self.run_row_cells(&mut made, r);
             note(&cells);
-            let shows = matcher.shows(&cells);
+            let shows = matcher.shows(&made.filtered(Row::Run(r.number), &cells));
             passed += usize::from(shows);
             let entry = (Row::Run(r.number), cells, r.airfoil, run_attention(r));
             match r.search {
@@ -816,7 +837,7 @@ impl App {
             let Some(cells) = self.search_row_cells(&mut made, s) else { continue };
             note(&cells);
             let any = fits.get(&s.number).is_some_and(|f| f.iter().any(|(_, shows)| *shows));
-            if matcher.shows(&cells) || any {
+            if any || matcher.shows(&made.filtered(Row::Search(s.number), &cells)) {
                 own.push((Row::Search(s.number), cells, s.airfoil, search_attention(s)));
             }
         }
@@ -902,7 +923,7 @@ impl App {
                     if let Some(all) = values.get_mut(&AIRFOIL_COLUMN) {
                         all.insert(cells[AIRFOIL_COLUMN].1.clone());
                     }
-                    matcher.shows_name(&cells, AIRFOIL_COLUMN)
+                    matcher.shows_name(&made.filtered(Row::Airfoil(a.key), &cells), AIRFOIL_COLUMN)
                 };
                 if shows {
                     airfoils.push(((Row::Airfoil(a.key), cells, a.key, best.and_then(run_attention)), inside, runs > 0));
@@ -1955,11 +1976,12 @@ impl App {
     pub fn runs_choices(&mut self, ui: &mut Ui) {
         let p = self.palette.clone();
         let columns: Vec<&str> = (0..COLUMNS.len()).map(column_label).collect();
-        let along: Vec<&str> = std::iter::once(group_caption(crate::runs::SORTED)).chain(columns.iter().copied()).collect();
+        let sorted = crate::runs::sorted_label();
+        let along: Vec<&str> = std::iter::once(sorted).chain(columns.iter().copied()).collect();
         let groups: Vec<(&str, Vec<usize>)> =
-            GROUPS.iter().map(|(caption, names)| (group_caption(caption), names.iter().filter_map(|n| crate::runs::column_named(n)).collect())).collect();
+            GROUPS.iter().map(|(caption, names)| (crate::runs::caption(caption), names.iter().filter_map(|n| crate::runs::column_named(n)).collect())).collect();
         let shifted: Vec<(&str, Vec<usize>)> =
-            std::iter::once((group_caption("Sorted"), vec![0])).chain(groups.iter().map(|(c, m)| (*c, m.iter().map(|i| i + 1).collect()))).collect();
+            std::iter::once((sorted, vec![0])).chain(groups.iter().map(|(c, m)| (*c, m.iter().map(|i| i + 1).collect()))).collect();
         let label = |ui: &mut Ui, text: &str| ui.label(RichText::new(text).color(p.pencil));
         label(ui, i18n::s("runlog-chart-plot"));
         // While the chart follows a sweep its axes are the sweep's, and the
@@ -2313,12 +2335,18 @@ fn hint(ui: &Ui, rect: Rect, clip: Rect, text: &str, color: egui::Color32) {
 
 /// A head's text on up to two lines, broken where it is narrowest, and
 /// its width: so a long head ("Optimize junctions") never sets the width
-/// of a column of "yes".
+/// of a column of "yes". A name the tests' pseudo language marks
+/// (⟪Max deviation⟫) keeps the marks on each line.
 fn head_lines(name: &str, measure: &impl Fn(&str) -> f32) -> (Vec<String>, f32) {
-    let words: Vec<&str> = name.split(' ').collect();
+    let marked = name.strip_prefix(i18n::PSEUDO_OPEN).and_then(|n| n.strip_suffix(i18n::PSEUDO_CLOSE));
+    let line = |words: &[&str]| match marked {
+        Some(_) => format!("{}{}{}", i18n::PSEUDO_OPEN, words.join(" "), i18n::PSEUDO_CLOSE),
+        None => words.join(" "),
+    };
+    let words: Vec<&str> = marked.unwrap_or(name).split(' ').collect();
     let mut best = (vec![name.to_string()], measure(name));
     for k in 1..words.len() {
-        let (a, b) = (words[..k].join(" "), words[k..].join(" "));
+        let (a, b) = (line(&words[..k]), line(&words[k..]));
         let width = measure(&a).max(measure(&b));
         if width < best.1 {
             best = (vec![a, b], width);
@@ -3244,9 +3272,25 @@ impl App {
         // The rows' cells as the log has them (`RowCells`).
         let mut made = self.explorer.row_cells.borrow_mut();
         made.keep_for_point();
-        let runs: Vec<(Cells, AirfoilKey)> = self.projects.runs().iter().map(|r| (self.run_row_cells(&mut made, r), r.airfoil)).collect();
-        let searches: Vec<(Cells, AirfoilKey)> =
-            self.projects.searches().iter().filter_map(|s| self.search_row_cells(&mut made, s).map(|c| (c, s.airfoil))).collect();
+        // Each with what the filter matches of it.
+        let runs: Vec<(Cells, Cells, AirfoilKey)> = self
+            .projects
+            .runs()
+            .iter()
+            .map(|r| {
+                let cells = self.run_row_cells(&mut made, r);
+                (made.filtered(Row::Run(r.number), &cells), cells, r.airfoil)
+            })
+            .collect();
+        let searches: Vec<(Cells, Cells, AirfoilKey)> = self
+            .projects
+            .searches()
+            .iter()
+            .filter_map(|s| {
+                let cells = self.search_row_cells(&mut made, s)?;
+                Some((made.filtered(Row::Search(s.number), &cells), cells, s.airfoil))
+            })
+            .collect();
         drop(made);
         let mut offer = |cells: &[(Cell, String)], airfoil: AirfoilKey, passes: bool| {
             let (cell, text) = &cells[column];
@@ -3255,16 +3299,18 @@ impl App {
                 value.count += usize::from(passes);
             }
         };
-        for (cells, airfoil) in runs.into_iter().chain(searches) {
-            offer(&cells, airfoil, others.matches(&cells));
+        for (filtered, cells, airfoil) in runs.into_iter().chain(searches) {
+            offer(&cells, airfoil, others.matches(&filtered));
         }
         // An airfoil not fitted is a row of its name (not in the Chart),
         // which the Airfoil column filters (and nothing else does).
         if column == AIRFOIL_COLUMN && self.explorer.grouped() {
             let fitted: HashSet<AirfoilKey> = self.projects.runs().iter().map(|r| r.airfoil).collect();
             for a in self.projects.airfoils().iter().filter(|a| !fitted.contains(&a.key)) {
-                let cells = airfoil_cells(0, a.outline.display_name(), None);
-                offer(&cells, a.key, others.words_match(&cells));
+                let make = || airfoil_cells(0, a.outline.display_name(), None);
+                let cells = Rc::new(make());
+                let filtered = english_cells(&cells, || Some(make())).unwrap_or_else(|| cells.clone());
+                offer(&cells, a.key, others.words_match(&filtered));
             }
         }
         let mut values: Vec<Value> = seen.into_values().collect();
@@ -3581,7 +3627,9 @@ mod i18n_tests {
         assert_eq!(new_runs_text(&unseen, true), "1,601 neue Läufe weiter rechts, davon 1,600 in 1 Profil. Strg+Ende zeigt sie an");
         let unseen = BTreeMap::from([(Row::Airfoil(AirfoilKey(1)), 2), (Row::Airfoil(AirfoilKey(2)), 3)]);
         assert_eq!(new_runs_text(&unseen, false), "5 neue Läufe weiter unten, in 2 Profilen. Strg+Ende zeigt sie an");
-        assert_eq!(chevron_tip(true, false, "Left"), "Läufe dieses Profils ausblenden (Pfeil nach links)");
+        // The key's German name is the catalog's (`i18n-key-left`).
+        assert_eq!(chevron_tip(true, false, "Left"), format!("Läufe dieses Profils ausblenden ({})", i18n::shortcut("Left")));
+        assert_ne!(i18n::shortcut("Left"), "Left");
         assert_eq!(more_text(3), "3 weitere");
     }
 
@@ -3598,6 +3646,57 @@ mod i18n_tests {
         let _de = ThreadLocale::new(Locale::De);
         assert!(token_text(degree, None, &out, &all).ends_with(": nicht Nicht verwendet, 6"));
         assert!(token_text(degree, None, &all, &all).ends_with(": keine"));
+    }
+
+    #[test]
+    fn columns_are_named_in_the_language_and_keep_their_english() {
+        {
+            let _en = ThreadLocale::new(Locale::En);
+            for c in 0..COLUMNS.len() {
+                assert_eq!(column_label(c), COLUMNS[c].name);
+                assert_eq!(column_tip(c), COLUMNS[c].tooltip, "{}", COLUMNS[c].name);
+            }
+        }
+        let _de = ThreadLocale::new(Locale::De);
+        assert_eq!(column_label(RUN_COLUMN), "Lauf");
+        assert_eq!(column_label(MAX_DEVIATION_COLUMN), "Maximale Abweichung");
+        assert_eq!(head_lines(column_label(MAX_DEVIATION_COLUMN), &|t: &str| t.len() as f32).0, ["Maximale", "Abweichung"]);
+        assert_eq!(crate::runs::caption(GROUPS[0].0), "Ergebnisse");
+        let _p = ThreadLocale::pseudo();
+        for line in head_lines(column_label(MAX_DEVIATION_COLUMN), &|t: &str| t.len() as f32).0 {
+            assert!(!i18n::outside_markers(&line).chars().any(char::is_alphabetic), "{line}");
+        }
+    }
+
+    #[test]
+    fn a_filter_finds_a_row_by_its_english_words_too() {
+        let converged = crate::runs::column_named("Converged").unwrap();
+        let knots = crate::runs::column_named("Knots").unwrap();
+        let make = |b: bool, knots_text: &str| {
+            let mut cells = vec![(Cell::Empty, String::new()); COLUMNS.len()];
+            cells[converged] = (Cell::Bool(b), i18n::t(if b { "core-cell-yes" } else { "core-cell-no" }));
+            cells[knots] = (Cell::Text(knots_text.into()), knots_text.into());
+            cells
+        };
+        let english = i18n::english(|| make(true, "Free"));
+        let _de = ThreadLocale::new(Locale::De);
+        let shown: Cells = Rc::new(make(true, "Frei"));
+        let filtered = filtered_cells(&shown, english).expect("texts differ");
+        assert_eq!(&filtered[..COLUMNS.len()], &shown[..], "the cells shown keep their places");
+        let shows = |text: &str| crate::runs::Filters { text: text.into(), ..Default::default() }.matcher(None).shows(&filtered);
+        for word in ["ja", "yes", "frei", "free", "=Free", "=frei"] {
+            assert!(shows(word), "{word}");
+        }
+        for word in ["nein", "no", "!=free", "!=frei", "fixed"] {
+            assert!(!shows(word), "{word}");
+        }
+        // A column's filter keeps to the texts shown.
+        let mut filters = crate::runs::Filters::default();
+        filters.excluded.insert(knots, ["Frei".to_string()].into());
+        assert!(!filters.matcher(None).shows(&filtered));
+        let english = i18n::english(|| make(true, "Free"));
+        let _en = ThreadLocale::new(Locale::En);
+        assert!(filtered_cells(&Rc::new(english.clone()), english).is_none(), "nothing differs in English");
     }
 
     #[test]
