@@ -33,11 +33,15 @@ The full rules: [spec section 14.2](spec.md#142-spline-splinedat-ioexport_spline
 A project file holds the airfoils of a project and the runs and tolerance
 searches made on them: strict UTF-8 JSON, nested as the project is (an
 airfoil holds its points, its runs and its searches, a search its fits),
-one compact record per line. The app writes format 3
-(`"format_version":3`, the first member) and imports files of formats 1
-and 2 (the Python version's and releases 0.1 and 0.2) once on opening.
-Every float reopens bit for bit; a reader of format 3 ignores keys it does
-not know, and anything an older reader would misread needs format 4.
+one compact record per line. The app writes format 4
+(`"format_version":4`, the first member), reads format 3 (release 0.3)
+as well, and imports files of formats 1 and 2 (the Python version's and
+releases 0.1 and 0.2) once on opening. Format 4 is format 3 with one
+addition: a mix stored as an airfoil names the runs it was mixed of by
+their numbers, with their weights and locks, so it can be adjusted later;
+a run that was deleted since is simply gone. Every float reopens bit for
+bit; a reader ignores keys it does not know, and anything an older reader
+would misread needs a new format version.
 
 Projects are saved as `.splineairfoil`. Up to 0.2.1, when the app was
 called Airfoil Spline Fitter, they were saved as `.asfproj`: the content is
@@ -49,13 +53,13 @@ macOS app declares the file type but does not yet open a project from
 Finder: open it from the app (File > Open) or drop it on the
 window.
 
-Release 0.2 and the Python version do not open format 3 files and say to
-update. Saving over a file of format 1 or 2 asks first: Convert, Save as...
-(the old file stays) or Cancel. An imported run keeps the cut it was fitted
+Releases 0.2 and 0.3 and the Python version do not open format 4 files
+and say to update. Saving over a file of format 1, 2 or 3 asks first:
+Convert, Save as... (the old file stays) or Cancel. An imported run keeps the cut it was fitted
 on and its deviations; its curvature measures and shape, which formats 1 and
 2 took otherwise, are measured again once the project is open, and a save
 keeps them.
 
-The full rules: [spec section 15](spec.md#15-project-file-format-3-splineairfoil),
+The full rules: [spec section 15](spec.md#15-project-file-format-4-splineairfoil),
 the import of formats 1 and 2 in
 [section 15.9](spec.md#159-formats-1-and-2-the-import).
