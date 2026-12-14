@@ -28,7 +28,7 @@ Contents:
 | 5-6 | Configuration and result models; the application curve class |
 | 7-9 | Library: junction constraints, the VarPro core, free knots, growth, tolerance search |
 | 10-11 | Direct LSQ; optimizer dispatch and adapters |
-| 12-13 | Measuring a fit; airfoil geometry of a fit |
+| 12-13 | Measuring a fit; airfoil geometry of a fit [Rust: mixing airfoils, 13.7] |
 | 14-17 | File formats: `.dat`, `.spline.dat`, STEP, IGES, DXF, `.asfproj` [Rust: `.splineairfoil`], spline file names, CSV logs |
 | 18 | Display formatting |
 | 19 | Graphical user interface (19.1-19.23) |
@@ -236,6 +236,10 @@ Nodes and weights of `numpy.polynomial.legendre.leggauss(order)` on `[-1, 1]`, m
 - **Centripetal** (library `centripetal_parameters(P, α=0.5)`): fewer than 2 points -> zeros of the same length. `t_0 = 0`, `t_i = Σ_{k<=i} |P_k - P_{k-1}|^α`; if `t_last <= 0` return `linspace(0, 1, N)`, else `t / t_last`. `α = 1` is chord length, `α = 0` uniform.
 - The application uses the library function `[D8]`; it has no `centripetal_parametrize` of its own.
 - **Arc length** `geometry.compute_arc_length_parameters(points)`: empty -> `[]`; one point -> `[0.0]`; cumulative Euclidean segment lengths divided by the total; if the total is `<= 0`, `[i/(N-1)]`.
+
+### 2.7 Knot insertion and refinement [Rust]
+
+`BSpline::insert_knot(u)` (Boehm): with `t_k <= u < t_{k+1}` (`find_span`), the control points `Q_i = P_i` for `i <= k - p`, `Q_i = (1 - a_i) P_{i-1} + a_i P_i` with `a_i = (u - t_i)/(t_{i+p} - t_i)` for `k - p < i <= k`, `Q_i = P_{i-1}` for `i > k`, and `u` inserted after `t_k`: one control point more and the same curve, to rounding. `u` must lie strictly inside the domain (`A knot to insert must lie strictly inside the curve's domain.`, NaN included) and be a knot at most `p` times once inserted (`Interior knot multiplicity must not exceed the degree.`). `BSpline::refine(knots)`: the curve on `knots`, a nondecreasing vector (`Knot vector must be nondecreasing.`) that holds every knot of the curve as often as the curve has it (`The knots to refine to must hold every knot of the curve.`); each other knot is inserted in turn, so the result's knots are `knots` value for value. The Python module's `Fit.refine(knots)` gives it, one vector per section. Python had none (a test of the bending energy inserted knots).
 
 ---
 
@@ -1053,6 +1057,8 @@ Returns `x`, `thickness`, `camber` (at the stations), `chord`, `max_thickness`, 
 5. Evaluate each position: `idx = clip(searchsorted(s, value, "right") - 1, 0, len - 2)`; `frac = clip((value - s_idx)/(s_{idx+1} - s_idx), 0, 1)` (0 where the step is 0); parameter `u_idx + frac(u_{idx+1} - u_idx)` on the section of `idx`.
 6. Overwrite: index `n - 1` with `p_le`, the first with the chain start, the last with the chain end. Result `2n - 1` points, Selig order.
 
+[Rust: `resample_with_junctions(curves, n_per_side)` is `resample` with every junction point among the points: the end of curve `k` (`k < S - 1`), exactly, merged in by its arc length (the cumulative length at the end of curve `k`, the same sum as the table's). A point whose arc length is within `1e-12` of the total of a junction's (not the first or last) is that junction; on a leading edge on a junction (13.2) that is the leading-edge point, whose length is the junction's bit for bit. Else the junction comes in between, before the points farther along. Returns the points and the index of each junction among them, increasing; one curve has none. A stored mix's outline is sampled with it (13.7).]
+
 ### 13.5 Trailing-edge segment (`trailing_edge_segment(curves)`)
 
 `start` = chain end (lower TE), `end` = chain start (upper TE). If `|end - start| <= 1e-12·max(1, max|start|)`: `None`. Else a B-spline of the first curve's degree `k` with knots `[0]*(k+1) + [1]*(k+1)` and control points `start + (i/k)(end - start)`, `i = 0..k` (a straight line).
@@ -1066,6 +1072,20 @@ Signature: `fit_airfoil(points, tolerance=None, degree=5, *, le_continuity="G2",
 `tolerance` defaults to `default_tolerance(points)`; if `tolerance < precision_floor(points)`, issue a warning `"Tolerance {tol:g} is below the rounding error of the data ({floor:g})."`; sections default to `split_at_leading_edge`; returns `fit_to_tolerance(sections, tolerance, degree, continuity=le_continuity, fix_junctions=fix_leading_edge, **kw)`.
 
 `write_dat(path, points, name="airfoil", decimals=6)`: `"{name}\n"` then lines `f"{x: .{d}f} {y: .{d}f}"` joined by `\n`, final `\n`, ASCII.
+
+### 13.7 Mixing airfoils [Rust]
+
+Python had no mixing. The library mixes chains of sections (`bspline_varpro::mixing`), the application mixes fits of airfoils with it (`mixing`).
+
+**Weights** (`mixing::mix_weights`): at least one, each finite and `>= 0`, their sum within `1e-9` of 1 (`Weights must be finite and nonnegative, and add up to 1.`); each is divided by the sum.
+
+**Knot union** (`knot_union(vectors, tol)`): the distinct values of all vectors, sorted, are grouped: a value within `tol` of a group's first value joins it. A group's value is its first (smallest), but the last group's is its last (largest), so the ends of a domain stay where they are. The union holds each group's value as often as the most any one vector has the group's members. `snap_knots(knots, vectors, tol)` replaces each knot of one of the vectors by its group's value.
+
+**Mix** (`mix(chains, weights)`): every chain the same number `S >= 1` of sections (`Every chain needs the same number of sections, at least one.`), every section of every chain the same degree `p` (`Every section needs the same degree.`; the degree is never raised). Only the chains of positive weight take part: one of weight 0 adds nothing, not even knots, so the mix of `(1, 0)` is the first chain, knots and all. For each section `k`: `tol = 1e-12 ·` the longest domain of the sections `k`; the union `U` of their knots (above); each section snapped and refined to `U` (2.7), which must have the domain of `U` (`Section {k} does not have the same parameter domain in every chain.`); the mix's control points `M_j = Σ w_i Q_ij` on `U`. So `M(u) = Σ w_i C_ik(u)` at every parameter `u`, exactly (to rounding), and the mix can have more control points than any chain; sections of equal knots (open uniform knots of one count, 2.1) need no insertion. A junction point shared by every chain is shared by the mix (G0); a higher continuity holds only where the chains agree on it (the same tangent direction and speed ratio, and so on), which fits of different airfoils do not in general.
+
+**Application** (`mixing`): fits mix when they have the same `MixGroup` (degree, number of sections), whatever their knots and counts. Each fit is mixed in its own chord frame: `on_own_chord(curves)` places its curves on their own chord (`Chord::of_curves` and `Chord::place`, 13.2: leading edge on (0, 0), trailing-edge midpoint on (1, 0); `A fit to be mixed has no chord: ...` without one), so airfoils of any place, tilt and size mix as shapes at unit chord; the mix's trailing-edge midpoint is at (1, 0), its leading edge near (0, 0). `mix_curves(sources)` mixes placed chains; `mix(sources)` gives a `FitResult`: the mixed control points and knots, converged, 0 iterations, evaluations and seconds, no report, error 0, the message `Mixed from {n} fits by weight.` (stored in English as search messages are, 11.3).
+
+**A stored mix** (`stored_mix(fit, sources, name, per_side)`, Add to project): the mixed fit placed on its own chord again, so the stored airfoil has unit chord exactly (a similarity: the shape is the mix's). Its outline (`mixed_outline`): `resample_with_junctions` (13.4) with `per_side` points a side (`OUTLINE_POINTS_PER_SIDE`, 121), unrounded, precision 16, named `name`, no file name; its cut is on the junction points (`Cut::on_points`), each junction the layout's own and none a corner. Its run: that fit, measured on the outline (12.3, a deviation of rounding), `error` and `rms_error` the measured RMS deviation; settings `degree`, `sections`, `control_points` the largest section count, `continuity` `G0` (what a mix has exactly at every junction; its report's junction measures say how near it is to more, and refitting the airfoil gives any continuity), `corners` and `bezier` false, the default options without a tolerance, `knots` `"uniform"` where every section's knots are open uniform of its count, else `"free"`; no history; `mix` the airfoils and weights (15.4). `ProjectFile::add_mix(outline, run)` adds the airfoil (or finds the one of the same points and names, 15.3) and the run under the next number. A mix run is never the same fit as a fit (19.16.4 `same_fit`): only a mix of the same airfoils and weights replaces it. Where a run's method is named (the run table's Optimizer column, `Run::method_name`), a mix says `Mix`, not the optimizer of its settings, and the columns of VarPro's settings are empty for it.
 
 ---
 
@@ -1269,6 +1289,7 @@ A run of an airfoil's `runs` is a fit of its own. Keys, in any order:
 | `cut` | no | where the outline was cut for the fit; absent: not known (only the import makes such a run) |
 | `curve` | yes | the fitted curve |
 | `transform` | no | Normalize and align to curve of this run (19.16): `{"nose": [x, y], "trailing_edge": [x, y]}`, the chord of its curve, in the units of the airfoil's points, on which it is shown: the similarity that puts `nose` on (0, 0) and `trailing_edge` on (1, 0) (`Chord::place`, 13.2) maps its curve and its points wherever they are shown, measured or exported. Two finite points that are not one (`... run 2 transform: its nose and trailing edge are one point.`, `... must be finite points.`). The curve, the cut and the report stay as fitted, in the airfoil's frame. Absent: shown as fitted |
+| `mix` | no | [Rust] of a run that is a mix of other airfoils' fits (13.7): `[{"name": "NACA 2412", "weight": 0.6}, ...]`, the airfoils mixed (what they were called, `display_name`) and their weights, copied when the mix was stored: no references to other airfoils or runs, so renaming or deleting them later changes nothing here. At least one entry (`... run 1 mix: it names no airfoils.`), each weight finite and `>= 0`, the weights adding up to 1 within `1e-9` (`... run 1 mix: its weights must be finite, at least 0 and add up to 1.`). Its curve is the exact mix, which no optimizer fitted; its settings say `G0` at every junction. Absent: a fit (no `null`). Only a run of its own can be a mix: the writer refuses a fit of a search with one (`... search 1, fit 2 mix: a fit of a search cannot be a mix.`). A reader that ignores the key shows the run as a fit of its outline with the continuity its settings say, which is the mix's |
 | `outcome` | yes | how the solve ended |
 | `history` | no | the loss history; absent: none |
 | `report` | no | the measurements of the curve; absent: not measured |
