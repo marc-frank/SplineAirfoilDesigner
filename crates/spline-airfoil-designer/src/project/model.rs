@@ -69,6 +69,22 @@ pub struct Run {
     /// as they are, so clearing it reverts the run exactly. None: shown as
     /// fitted.
     pub transform: Option<Chord>,
+    /// Of a run that is a mix of other airfoils' fits
+    /// ([`crate::mixing`]): the airfoils mixed and their weights, as they
+    /// were when it was mixed (copies: renaming or deleting an airfoil
+    /// later changes nothing here). Its curve is the exact mix, which no
+    /// optimizer fitted. None: a fit.
+    pub mix: Option<Vec<MixSource>>,
+}
+
+/// An airfoil a mix was made of, with its weight.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MixSource {
+    /// What the airfoil was called ([`Outline::display_name`]).
+    pub name: String,
+    /// Its weight in the mix: at least 0, the weights of a mix adding up
+    /// to 1.
+    pub weight: f64,
 }
 
 /// How a tolerance search ended, as it measured it.
@@ -283,6 +299,19 @@ impl ProjectFile {
         Some(chord)
     }
 
+    /// Adds a mix stored as an airfoil of its own
+    /// ([`crate::mixing::stored_mix`]): its outline (a new airfoil, or the
+    /// one of the same points and names the project holds) and its run,
+    /// which takes the next number. Returns the airfoil's key and the run's
+    /// number; an error, the project unchanged, where there is no number
+    /// left to give.
+    pub fn add_mix(&mut self, outline: Outline, run: Run) -> Result<(AirfoilKey, u32)> {
+        let number = self.take_run_number()?;
+        let key = self.add_airfoil(outline);
+        self.runs.push(Arc::new(Run { number, airfoil: key, search: None, ..run }));
+        Ok((key, number))
+    }
+
     /// The runs of an airfoil, the fits of its searches among them, by
     /// number.
     pub fn runs_of(&self, key: AirfoilKey) -> impl Iterator<Item = &Run> + '_ {
@@ -365,13 +394,31 @@ impl Run {
         self.result.control_points_per_section()
     }
 
+    /// Whether it is a mix of other airfoils' fits ([`Self::mix`]).
+    pub fn is_mix(&self) -> bool {
+        self.mix.is_some()
+    }
+
+    /// How its curve was made, as the run table and its info name it: the
+    /// optimizer's name, or of a mix, which no optimizer fitted, "Mix" in
+    /// the active language.
+    pub fn method_name(&self) -> &'static str {
+        match self.mix {
+            Some(_) => crate::i18n::s("core-method-mix"),
+            None => self.optimization_config.optimizer.display_name(),
+        }
+    }
+
     /// Whether `fit`, a new run of its own, is this run fitted again, and
     /// takes its place and number (19.16.4): both runs of their own, of the
     /// same airfoil, cut and settings ([`Fitted`]); with a tolerance, also
-    /// with as many control points per section.
+    /// with as many control points per section. A mix is the same as a mix
+    /// of the same airfoils and weights only: a fit never takes a mix's
+    /// place, nor a mix a fit's.
     pub fn same_fit(&self, fit: &Run) -> bool {
         self.search.is_none()
             && fit.search.is_none()
+            && self.mix == fit.mix
             && same_fit(self.fitted(), fit.fitted())
             && (self.optimization_config.tolerance.is_none() || self.result.section_counts() == fit.result.section_counts())
     }
@@ -498,6 +545,7 @@ pub(crate) mod tests {
             result: curve(),
             loss_history: vec![IterationRecord { iteration: 1, error: 0.5, elapsed_seconds: 0.01 }],
             transform: None,
+            mix: None,
         }
     }
 
@@ -545,6 +593,7 @@ pub(crate) mod tests {
             result,
             loss_history: vec![],
             transform: None,
+            mix: None,
         }
     }
 

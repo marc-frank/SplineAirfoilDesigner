@@ -726,6 +726,7 @@ impl App {
                 result: fit,
                 loss_history: own,
                 transform: None,
+                mix: None,
             }));
         }
         // The log, following a job of several fits, follows its last fit.

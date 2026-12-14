@@ -83,6 +83,18 @@ core-curve-no-control-points = it has no control points
 core-curve-knot-vectors = it has { $sections } sections of control points but not as many knot vectors
 core-curve-section-degree = section { $section } is no curve of degree { $degree } ({ $reason })
 
+## Mixing airfoils (mixing.rs)
+
+# How a run that is a mix was made, where a fit's names its optimizer.
+core-method-mix = Mix
+# The message the curve of a mix keeps, stored in English: $count fits
+# were mixed.
+core-mix-message = { $count ->
+    [one] Mixed from 1 fit by weight.
+   *[other] Mixed from { $count } fits by weight.
+}
+core-mix-no-chord = A fit to be mixed has no chord: no point of its curve is farther from the midpoint of its ends than they are.
+
 ## The fit report (analysis.rs)
 
 # One line for the status bar, after the airfoil's name.
@@ -391,6 +403,10 @@ core-check-history-lengths = '{ $key }' has { $has } value(s), but 'error' has {
 core-check-comes-without = '{ $key }' comes without '{ $other }'
 core-check-transform-finite = its nose and trailing edge must be finite points
 core-check-transform-one-point = its nose and trailing edge are one point
+# The problems of what a mix run was made of (after "...mix: ").
+core-check-mix-empty = it names no airfoils
+core-check-mix-weights = its weights must be finite, at least 0 and add up to 1
+core-check-mix-of-fit = a fit of a search cannot be a mix
 core-check-no-fits = it has no fits
 core-check-ended-on = it did not end on one of its fits
 core-check-fit-airfoil = its airfoil is not its search's
@@ -454,3 +470,11 @@ core-lib-naca-digits = NACA 4-digit code must have four digits.
 core-lib-two-points-per-side = Need at least two points per side.
 core-lib-nose-at-end = Leading edge found at an end; expected an airfoil (TE -> LE -> TE).
 core-lib-nose-at-trailing-edge = The leading edge is at the trailing edge; expected an airfoil (TE -> LE -> TE).
+core-lib-insert-inside = A knot to insert must lie strictly inside the curve's domain.
+core-lib-refine-knots = The knots to refine to must hold every knot of the curve.
+core-lib-mix-weights = Weights must be finite and nonnegative, and add up to 1.
+core-lib-mix-no-chains = Need at least one chain to mix.
+core-lib-mix-weight-per-chain = Need one weight per chain.
+core-lib-mix-sections = Every chain needs the same number of sections, at least one.
+core-lib-mix-degree = Every section needs the same degree.
+core-lib-mix-domain = Section { $section } does not have the same parameter domain in every chain.

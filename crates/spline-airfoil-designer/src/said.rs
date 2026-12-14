@@ -90,6 +90,14 @@ static ERRORS: LazyLock<Vec<Said>> = LazyLock::new(|| {
         said(r"Need at least two points per side\.", "core-lib-two-points-per-side", &[]),
         said(r"Leading edge found at an end; expected an airfoil \(TE -> LE -> TE\)\.", "core-lib-nose-at-end", &[]),
         said(r"The leading edge is at the trailing edge; expected an airfoil \(TE -> LE -> TE\)\.", "core-lib-nose-at-trailing-edge", &[]),
+        said(r"A knot to insert must lie strictly inside the curve's domain\.", "core-lib-insert-inside", &[]),
+        said(r"The knots to refine to must hold every knot of the curve\.", "core-lib-refine-knots", &[]),
+        said(r"Weights must be finite and nonnegative, and add up to 1\.", "core-lib-mix-weights", &[]),
+        said(r"Need at least one chain to mix\.", "core-lib-mix-no-chains", &[]),
+        said(r"Need one weight per chain\.", "core-lib-mix-weight-per-chain", &[]),
+        said(r"Every chain needs the same number of sections, at least one\.", "core-lib-mix-sections", &[]),
+        said(r"Every section needs the same degree\.", "core-lib-mix-degree", &[]),
+        said(r"Section (\d+) does not have the same parameter domain in every chain\.", "core-lib-mix-domain", &["section"]),
     ]
 });
 
@@ -128,7 +136,7 @@ mod tests {
     use crate::i18n::{outside_markers, with_locale, Locale};
 
     /// One text of every error the list knows, as the library writes it.
-    const SAID: [&str; 40] = [
+    const SAID: [&str; 48] = [
         "Degree must be at least 1, got 0.",
         "Number of control points (3) must be greater than degree (5).",
         "Knot vector needs at least 8 finite values.",
@@ -169,6 +177,14 @@ mod tests {
         "Need at least two points per side.",
         "Leading edge found at an end; expected an airfoil (TE -> LE -> TE).",
         "The leading edge is at the trailing edge; expected an airfoil (TE -> LE -> TE).",
+        "A knot to insert must lie strictly inside the curve's domain.",
+        "The knots to refine to must hold every knot of the curve.",
+        "Weights must be finite and nonnegative, and add up to 1.",
+        "Need at least one chain to mix.",
+        "Need one weight per chain.",
+        "Every chain needs the same number of sections, at least one.",
+        "Every section needs the same degree.",
+        "Section 2 does not have the same parameter domain in every chain.",
     ];
 
     /// In English every error is said as the library said it; in German

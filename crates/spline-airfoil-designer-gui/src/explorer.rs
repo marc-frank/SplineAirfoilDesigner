@@ -1000,6 +1000,7 @@ impl App {
             result: fit,
             loss_history: history,
             transform: None,
+            mix: None,
         };
         let existing = file.runs.iter().position(|r| r.same_fit(&run));
         if run.result.cancelled && existing.is_some_and(|i| !file.runs[i].result.cancelled) {

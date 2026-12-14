@@ -30,7 +30,7 @@ use serde_json::error::Category;
 
 use super::import::Import;
 use super::legacy::{skip_space, value_end};
-use super::model::{AirfoilKey, LoadedProject, ProjectAirfoil, ProjectFile, Run, Search, SearchOutcomeStored};
+use super::model::{AirfoilKey, LoadedProject, MixSource, ProjectAirfoil, ProjectFile, Run, Search, SearchOutcomeStored};
 use super::places::{self, Nth};
 use super::{now_iso, platform};
 use crate::analysis::{FairnessReport, JunctionReport, JunctionSize, Report, ShapeReport};
@@ -701,7 +701,16 @@ record! {
 }
 
 record! {
-    /// A run of its own, an item of an airfoil's `runs`.
+    /// An airfoil a mix was made of, with its weight.
+    struct MixSourceDto {
+        name: required String,
+        weight: required F64,
+    }
+}
+
+record! {
+    /// A run of its own, an item of an airfoil's `runs`; `mix`, the
+    /// airfoils it mixes, only of a mix.
     struct RunDto {
         number: required Whole<u32>,
         date: required String,
@@ -709,6 +718,7 @@ record! {
         cut: optional CutDto,
         curve: required CurveDto,
         transform: optional TransformDto,
+        mix: optional List<MixSourceDto>,
         outcome: required OutcomeDto,
         history: optional HistoryDto,
         report: optional ReportDto,
@@ -1408,6 +1418,14 @@ fn check_transform(chord: &Chord) -> Said {
     Ok(())
 }
 
+/// What a mix was made of: at least one airfoil, and weights that are
+/// weights ([`crate::mixing::check_sources`]).
+fn mix_of(sources: List<MixSourceDto>) -> Said<Vec<MixSource>> {
+    let sources: Vec<MixSource> = sources.0.into_iter().map(|s| MixSource { name: s.name, weight: s.weight.0 }).collect();
+    crate::mixing::check_sources(&sources).map_err(|e| e.0)?;
+    Ok(sources)
+}
+
 /// A run of its own of the file on `airfoil`, checked.
 fn run_of(dto: RunDto, airfoil: &ProjectAirfoil, numbers: &mut Numbers) -> Checked<Run> {
     let number = dto.number.0;
@@ -1418,6 +1436,7 @@ fn run_of(dto: RunDto, airfoil: &ProjectAirfoil, numbers: &mut Numbers) -> Check
     let mut result = result_of(dto.curve, dto.outcome);
     check_curve(&result, Some(spline_config.degree), sections_of(cut.as_ref())).map_err(Wrong::of("curve"))?;
     let transform = dto.transform.map(transform_of).transpose().map_err(Wrong::of("transform"))?;
+    let mix = dto.mix.map(mix_of).transpose().map_err(Wrong::of("mix"))?;
     let loss_history = dto.history.map(history_of).transpose().map_err(Wrong::of("history"))?.unwrap_or_default();
     result.report = dto
         .report
@@ -1435,6 +1454,7 @@ fn run_of(dto: RunDto, airfoil: &ProjectAirfoil, numbers: &mut Numbers) -> Check
         result,
         loss_history,
         transform,
+        mix,
     })
 }
 
@@ -1472,6 +1492,7 @@ fn fit_of(dto: FitDto, search: &Search, airfoil: &ProjectAirfoil, numbers: &mut 
         result,
         loss_history,
         transform,
+        mix: None,
     })
 }
 
@@ -2434,6 +2455,19 @@ fn transform_view(run: &Run) -> Checked<Option<TransformView>> {
 }
 
 #[derive(Serialize)]
+struct MixSourceView<'a> {
+    name: &'a str,
+    weight: F64,
+}
+
+/// What a mix run was made of as written, checked as the reader checks it.
+fn mix_view(run: &Run) -> Checked<Option<Vec<MixSourceView<'_>>>> {
+    let Some(sources) = &run.mix else { return Ok(None) };
+    crate::mixing::check_sources(sources).map_err(|e| Wrong::new("mix", e.0))?;
+    Ok(Some(sources.iter().map(|s| MixSourceView { name: &s.name, weight: F64(s.weight) }).collect()))
+}
+
+#[derive(Serialize)]
 struct RunView<'a> {
     number: u32,
     date: &'a str,
@@ -2443,6 +2477,8 @@ struct RunView<'a> {
     curve: CurveView<'a>,
     #[serde(skip_serializing_if = "Option::is_none")]
     transform: Option<TransformView>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    mix: Option<Vec<MixSourceView<'a>>>,
     outcome: OutcomeView<'a>,
     #[serde(skip_serializing_if = "Option::is_none")]
     history: Option<HistoryView<'a>>,
@@ -2995,6 +3031,7 @@ impl<S: Sink> ProjectWriter<S> {
         }
         let (curve, outcome, history, report) = fit_parts(run, Some(config.degree), sections_of(run.cut.as_ref()), points.len())?;
         let transform = transform_view(run)?;
+        let mix = mix_view(run)?;
         Ok(RunView {
             number: run.number,
             date: &run.timestamp,
@@ -3002,6 +3039,7 @@ impl<S: Sink> ProjectWriter<S> {
             cut: run.cut.as_ref().map(|cut| cut_view(cut, config.num_sections)),
             curve,
             transform,
+            mix,
             outcome,
             history,
             report,
@@ -3092,6 +3130,10 @@ impl<S: Sink> ProjectWriter<S> {
         };
         let (curve, outcome, history, report) = fit_parts(fit, own.then_some(config.degree), sections_of(search.cut.as_ref()), points.len())?;
         let transform = transform_view(fit)?;
+        // A mix is a run of its own; a fit of a search has none to write.
+        if fit.mix.is_some() {
+            return Err(Wrong::new("mix", crate::i18n::t("core-check-mix-of-fit")));
+        }
         Ok(FitView { number: fit.number, settings, curve, transform, outcome, history, report })
     }
 }

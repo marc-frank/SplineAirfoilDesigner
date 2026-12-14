@@ -585,6 +585,7 @@ mod tests {
             loss_history: vec![],
             search: None,
             transform: None,
+            mix: None,
         };
         let mut at = |timestamp: &str| {
             run.timestamp = timestamp.into();
@@ -746,6 +747,7 @@ mod tests {
                 loss_history: vec![],
                 search: None,
                 transform: None,
+                mix: None,
             };
             let cell = column.cell(&run, Of::default());
             let text = column.text(&cell);

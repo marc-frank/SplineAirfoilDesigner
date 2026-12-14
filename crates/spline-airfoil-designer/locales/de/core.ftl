@@ -101,6 +101,19 @@ core-curve-no-control-points = sie hat keine Kontrollpunkte
 core-curve-knot-vectors = sie hat { $sections } Abschnitte aus Kontrollpunkten, aber nicht ebenso viele Knotenvektoren
 core-curve-section-degree = Abschnitt { $section } ist keine Kurve vom Grad { $degree } ({ $reason })
 
+## Profile mischen (mixing.rs)
+
+# Wie ein Lauf entstand, der eine Mischung ist, wo der einer Anpassung
+# seinen Optimierer nennt.
+core-method-mix = Mischung
+# Die Meldung, die die Kurve einer Mischung behält (gespeichert wird die
+# englische): $count Anpassungen wurden gemischt.
+core-mix-message = { $count ->
+    [one] Aus 1 Anpassung nach Gewicht gemischt.
+   *[other] Aus { $count } Anpassungen nach Gewicht gemischt.
+}
+core-mix-no-chord = Eine zu mischende Anpassung hat keine Sehne: Kein Punkt ihrer Kurve liegt weiter vom Mittelpunkt ihrer Enden entfernt als diese.
+
 ## Der Anpassungsbericht (analysis.rs)
 
 # Eine Zeile für die Statuszeile, nach dem Namen des Profils.
@@ -450,6 +463,10 @@ core-check-history-lengths = „{ $key }“ hat { $has ->
 core-check-comes-without = „{ $key }“ ist ohne „{ $other }“ angegeben
 core-check-transform-finite = seine Nase und Hinterkante müssen endliche Punkte sein
 core-check-transform-one-point = seine Nase und Hinterkante fallen zusammen
+# Die Fehler dessen, woraus ein Mischungslauf gemacht ist (nach „...mix: “).
+core-check-mix-empty = sie nennt keine Profile
+core-check-mix-weights = ihre Gewichte müssen endlich und mindestens 0 sein und sich zu 1 addieren
+core-check-mix-of-fit = eine Anpassung einer Suche kann keine Mischung sein
 core-check-no-fits = sie hat keine Anpassungen
 core-check-ended-on = sie endete nicht mit einer ihrer Anpassungen
 core-check-fit-airfoil = ihr Profil ist nicht das ihrer Suche
@@ -521,3 +538,11 @@ core-lib-naca-digits = Ein vierstelliger NACA-Code muss vier Ziffern haben.
 core-lib-two-points-per-side = Jede Seite braucht mindestens zwei Punkte.
 core-lib-nose-at-end = Die Vorderkante liegt an einem Ende; erwartet wird ein Profil (Hinterkante, Vorderkante, Hinterkante).
 core-lib-nose-at-trailing-edge = Die Vorderkante liegt an der Hinterkante; erwartet wird ein Profil (Hinterkante, Vorderkante, Hinterkante).
+core-lib-insert-inside = Ein einzufügender Knoten muss echt innerhalb des Parameterbereichs der Kurve liegen.
+core-lib-refine-knots = Die Knoten der Verfeinerung müssen jeden Knoten der Kurve enthalten.
+core-lib-mix-weights = Die Gewichte müssen endlich und nicht negativ sein und sich zu 1 addieren.
+core-lib-mix-no-chains = Zum Mischen wird mindestens eine Kette benötigt.
+core-lib-mix-weight-per-chain = Jede Kette braucht ein Gewicht.
+core-lib-mix-sections = Alle Ketten brauchen dieselbe Anzahl von Abschnitten, mindestens einen.
+core-lib-mix-degree = Alle Abschnitte brauchen denselben Grad.
+core-lib-mix-domain = Abschnitt { $section } hat nicht in jeder Kette denselben Parameterbereich.

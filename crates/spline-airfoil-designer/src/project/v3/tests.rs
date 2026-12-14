@@ -199,6 +199,7 @@ fn golden() -> ProjectFile {
         result: curve(),
         loss_history: vec![],
         transform: None,
+        mix: None,
     };
 
     let mut run1 = plain(1, &naca, "2026-12-07T10:13:02.114502+01:00", settings(5, 2, ContinuityMode::G2, OptimizerType::VarPro), cut(&[4], &[]));
@@ -293,6 +294,7 @@ fn golden() -> ProjectFile {
             result,
             loss_history,
             transform: None,
+            mix: None,
         }
     };
     let mut result = fitted(vec![points(&[1.0, 0.0, -0.21, 0.0904, -0.21, -0.0904, 1.0, 0.0])], None, (0.0041, 3, 0.0228), "");
@@ -800,6 +802,7 @@ impl Dice {
         let sections = self.sections(cut.as_ref(), &spline_config);
         let mut result = self.curve(spline_config.degree, sections);
         result.report = self.report(&result, &airfoil.outline, &optimization_config);
+        let mix = self.one_in(8).then(|| self.mix());
         Run {
             number,
             airfoil: airfoil.key,
@@ -811,7 +814,19 @@ impl Dice {
             result,
             loss_history: self.history(),
             transform: None,
+            mix,
         }
+    }
+
+    /// What a mix was made of: one to four airfoils, now and then one of
+    /// weight 0, the weights adding up to 1 to rounding.
+    fn mix(&mut self) -> Vec<MixSource> {
+        self.note("mix");
+        let n = self.int(1, 4);
+        let raw: Vec<f64> = (0..n).map(|_| if self.one_in(5) { 0.0 } else { self.unit() + 0.01 }).collect();
+        let sum: f64 = raw.iter().sum();
+        let weights: Vec<f64> = if sum > 0.0 { raw.iter().map(|w| w / sum).collect() } else { vec![1.0 / n as f64; n] };
+        weights.into_iter().map(|weight| MixSource { name: self.text(), weight }).collect()
     }
 
     /// A search with its fits, numbered from `run_numbers`: most with the
@@ -869,6 +884,7 @@ impl Dice {
                 result,
                 loss_history: self.history(),
                 transform: None,
+                mix: None,
             });
         }
         match self.one_in(4) {
@@ -934,6 +950,9 @@ impl Bits {
             for h in &r.loss_history {
                 b.f(h.error);
                 b.f(h.elapsed_seconds);
+            }
+            for source in r.mix.iter().flatten() {
+                b.f(source.weight);
             }
         }
         for s in &p.searches {
@@ -1057,6 +1076,7 @@ fn random_projects_read_back_bit_for_bit() {
             "junction sizes absent",
             "layout",
             "leading edge radius null",
+            "mix",
             "no cut",
             "per junction",
             "rms_error",
@@ -1517,6 +1537,17 @@ fn every_refusal_names_its_place() {
         ),
         // Curves: of their settings' degree, each section a B-spline.
         (golden_edit("{\"number\":2,", "\"curve\":{\"degree\":3", "\"curve\":{\"degree\":2"), "Airfoil 1 (naca0012), run 2 curve: it is of degree 2, but its settings are of degree 3."),
+        // A mix: of at least one airfoil, its weights weights.
+        (
+            golden_edit(first_run, "\"outcome\":", "\"mix\":[{\"name\":\"NACA 2412\",\"weight\":0.7}],\"outcome\":"),
+            "Airfoil 1 (naca0012), run 1 mix: its weights must be finite, at least 0 and add up to 1.",
+        ),
+        (
+            golden_edit(first_run, "\"outcome\":", "\"mix\":[{\"name\":\"A\",\"weight\":1.5},{\"name\":\"B\",\"weight\":-0.5}],\"outcome\":"),
+            "Airfoil 1 (naca0012), run 1 mix: its weights must be finite, at least 0 and add up to 1.",
+        ),
+        (golden_edit(first_run, "\"outcome\":", "\"mix\":[],\"outcome\":"), "Airfoil 1 (naca0012), run 1 mix: it names no airfoils."),
+        (golden_edit(first_run, "\"outcome\":", "\"mix\":null,\"outcome\":"), "Airfoil 1 (naca0012), run 1 mix: invalid type: null, expected a list."),
         // A transform: two finite points that are not one.
         (
             golden_edit("{\"number\":2,", "\"trailing_edge\":[1.0,0.0]", "\"trailing_edge\":[0.05499999999999998,4.336808689942018e-19]"),
@@ -1961,6 +1992,14 @@ fn the_writer_refuses_what_the_reader_would() {
     assert_eq!(refused(&|_| {}), None);
     type Change = Box<dyn Fn(&mut ProjectFile)>;
     let cases: Vec<(Change, &str)> = vec![
+        (
+            Box::new(|p: &mut ProjectFile| Arc::make_mut(&mut p.runs[0]).mix = Some(vec![MixSource { name: "A".into(), weight: 0.5 }])),
+            "Save failed: Airfoil 1 (naca0012), run 1 mix: its weights must be finite, at least 0 and add up to 1.",
+        ),
+        (
+            Box::new(|p: &mut ProjectFile| Arc::make_mut(&mut p.runs[1]).mix = Some(vec![MixSource { name: "A".into(), weight: 1.0 }])),
+            "Save failed: Airfoil 1 (naca0012), search 1, fit 2 mix: a fit of a search cannot be a mix.",
+        ),
         (
             Box::new(|p: &mut ProjectFile| Arc::make_mut(&mut p.searches[0]).ended_on = Some(9)),
             "Save failed: Airfoil 1 (naca0012), search 1: it did not end on one of its fits.",

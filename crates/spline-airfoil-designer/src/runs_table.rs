@@ -122,8 +122,10 @@ pub struct Column {
     applies: fn(&Run) -> bool,
 }
 
+/// A fit of VarPro LM: of a mix, which no optimizer fitted, its settings
+/// are not shown.
 fn varpro(r: &Run) -> bool {
-    r.optimization_config.optimizer == OptimizerType::VarPro
+    r.optimization_config.optimizer == OptimizerType::VarPro && !r.is_mix()
 }
 
 fn always(_: &Run) -> bool {
@@ -234,7 +236,7 @@ pub const COLUMNS: [Column; 35] = [
         log: false,
         format: Format::Plain,
         kind: Kind::Text,
-        value: |r, _| Cell::Text(r.optimization_config.optimizer.display_name().into()),
+        value: |r, _| Cell::Text(r.method_name().into()),
         applies: always,
     },
     Column {

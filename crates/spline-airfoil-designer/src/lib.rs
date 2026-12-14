@@ -2,8 +2,9 @@
 //!
 //! Reading airfoil files of many flavours, splitting an airfoil into
 //! sections, fitting the chain by variable projection or a direct
-//! constrained least-squares solve, measuring the fit, and the spline, CAD,
-//! project and log files the application writes.
+//! constrained least-squares solve, measuring the fit, mixing the fits of
+//! several airfoils by weights, and the spline, CAD, project and log files
+//! the application writes.
 
 pub mod analysis;
 pub mod batch;
@@ -11,6 +12,7 @@ pub mod formatting;
 pub mod geometry;
 pub mod i18n;
 pub mod io;
+pub mod mixing;
 pub mod models;
 pub mod naming;
 pub mod optimize;
