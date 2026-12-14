@@ -125,6 +125,9 @@ pub struct Snapshot {
     group: Option<MixGroup>,
     adjusting: Option<Adjusting>,
     missing: Vec<MixSource>,
+    /// Which mix it is ([`MixState::names`]): a new one with each Adjust
+    /// mix and Mix selected airfoils, so a step put back has its name.
+    named: usize,
 }
 
 /// The mix's undo history: a step each change the user makes (a drag of
@@ -167,8 +170,15 @@ pub struct MixState {
     pub search: String,
     /// The name the user typed for the mix; empty, the name blended from
     /// its airfoils' names ([`App::mix_name`]). Not a step of the mix's
-    /// history: the field has its own.
+    /// history (the field has its own), but a mix's own: Adjust mix and
+    /// Mix selected airfoils start another mix, with its name, and a step
+    /// of the history put back brings back the name of its mix.
     pub name: String,
+    /// The mix whose name [`Self::name`] is (a step's `named`).
+    named: usize,
+    /// The names of the other mixes of the history, by their `named`
+    /// (the current one's is [`Self::name`]).
+    names: Vec<String>,
     /// The chosen airfoil whose row, spoke or source line is under the
     /// pointer (as last drawn): its row has the hover fill, its spoke and
     /// its source on the plot show in ink.
@@ -217,6 +227,8 @@ impl Default for MixState {
             history: MixHistory::default(),
             search: String::new(),
             name: String::new(),
+            named: 0,
+            names: vec![String::new()],
             hovered: None,
             hover_now: None,
             lit_spoke: None,
@@ -412,7 +424,8 @@ fn mix_step_words(from: &Snapshot, to: &Snapshot) -> String {
         return match (added.as_slice(), removed.as_slice()) {
             ([one], []) => i18n::tf("mixing-step-add", &[("name", name(to, *one).into())]),
             ([], [one]) => i18n::tf("mixing-step-remove", &[("name", name(from, *one).into())]),
-            ([], several) => i18n::tf("mixing-step-remove-several", &[("count", several.len().into())]),
+            ([], several) if !several.is_empty() => i18n::tf("mixing-step-remove-several", &[("count", several.len().into())]),
+            // The same airfoils in another order, or others: mixed anew.
             _ => match to.adjusting.filter(|_| to.adjusting != from.adjusting) {
                 Some(adjusting) => i18n::tf("mixing-step-adjust", &[("run", adjusting.run.into())]),
                 None => i18n::t("mixing-step-airfoils"),
@@ -441,6 +454,13 @@ fn mix_step_words(from: &Snapshot, to: &Snapshot) -> String {
     }
     if pairs().any(|(x, y)| x.weight != y.weight) {
         return i18n::t("mixing-step-weights");
+    }
+    // The same airfoils mixed again as another mix (its name anew).
+    if to.named != from.named {
+        return match to.adjusting {
+            Some(adjusting) => i18n::tf("mixing-step-adjust", &[("run", adjusting.run.into())]),
+            None => i18n::t("mixing-step-airfoils"),
+        };
     }
     String::new()
 }
@@ -935,10 +955,11 @@ impl App {
             app.mix.group = Some(MixGroup::of(&run.result));
             app.mix.adjusting = Some(Adjusting { run: number, airfoil: run.airfoil });
             app.mix.hovered = None;
+            // Another mix, its name the user's until they change it: the
+            // stored mix's.
+            app.another_mix(name.clone());
             app.refresh_mix();
         });
-        // Its name is the user's until they change it: the stored mix's.
-        self.mix.name = name.clone();
         self.set_mode(Mode::Mixing);
         self.set_status(i18n::tf("mixing-status-adjusting", &[("name", name.into()), ("run", number.into())]));
     }
@@ -1026,10 +1047,10 @@ impl App {
             app.mix.adjusting = None;
             app.mix.group = group;
             app.mix.hovered = None;
+            // A new mix: its name is blended again.
+            app.another_mix(String::new());
             app.refresh_mix();
         });
-        // A new mix: its name is blended again.
-        self.mix.name.clear();
         self.set_mode(Mode::Mixing);
         self.set_status(i18n::tf("mixing-status-mixing", &[("count", count.into())]));
     }
@@ -1053,7 +1074,32 @@ impl App {
     /// The mix as a step of its history keeps it.
     fn mix_snapshot(&self) -> Snapshot {
         let m = &self.mix;
-        Snapshot { chosen: m.chosen.clone(), group: m.group, adjusting: m.adjusting, missing: m.missing.clone() }
+        Snapshot { chosen: m.chosen.clone(), group: m.group, adjusting: m.adjusting, missing: m.missing.clone(), named: m.named }
+    }
+
+    /// Starts another mix (Adjust mix, Mix selected airfoils) named
+    /// `name`: the name of the one before is kept for its steps.
+    fn another_mix(&mut self, name: String) {
+        let m = &mut self.mix;
+        m.names[m.named] = std::mem::replace(&mut m.name, name);
+        m.named = m.names.len();
+        m.names.push(String::new());
+    }
+
+    /// Makes mix `named` (a step's) the current one, with its name.
+    fn name_of_mix(&mut self, named: usize) {
+        let m = &mut self.mix;
+        if named != m.named && named < m.names.len() {
+            m.names[m.named] = std::mem::take(&mut m.name);
+            m.name = std::mem::take(&mut m.names[named]);
+            m.named = named;
+        }
+    }
+
+    /// Another project opened, or a new one: the mix's name was given to
+    /// airfoils of the project before, and is let go.
+    pub(crate) fn forget_mix_name(&mut self) {
+        self.mix.name.clear();
     }
 
     /// Takes the mix as it is now into the history's current step, as no
@@ -1108,8 +1154,9 @@ impl App {
     /// Puts a step of the history back, brought up to date with the
     /// project (an airfoil it names may be gone since).
     fn restore_mix(&mut self, state: Snapshot) {
-        let Snapshot { chosen, group, adjusting, missing } = state;
+        let Snapshot { chosen, group, adjusting, missing, named } = state;
         (self.mix.chosen, self.mix.group, self.mix.adjusting, self.mix.missing) = (chosen, group, adjusting, missing);
+        self.name_of_mix(named);
         self.mix.hovered = None;
         self.mix.index = None;
         self.refresh_mix();

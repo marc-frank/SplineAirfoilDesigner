@@ -1872,6 +1872,7 @@ impl App {
     pub fn reset_project(&mut self) {
         self.projects = crate::explorer::Projects::default();
         self.projects.touch();
+        self.forget_mix_name();
         self.measuring = None;
         self.explorer.forget_points();
         self.explorer.forget_open_rows();
@@ -1975,6 +1976,7 @@ impl App {
         let first_airfoil = project.airfoils.first().map(|a| a.key);
         self.clear_airfoil();
         self.projects = crate::explorer::Projects::default();
+        self.forget_mix_name();
         self.explorer.forget_open_rows();
         self.projects.file = Some(project);
         self.projects.path = Some(path.to_path_buf());

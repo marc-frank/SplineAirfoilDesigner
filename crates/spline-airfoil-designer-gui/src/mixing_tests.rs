@@ -395,8 +395,9 @@ fn a_row_spoke_or_line_under_the_pointer_lights_the_others() {
 
 /// The mix's name is blended from its airfoils' names by weight (the
 /// field's hint) until one is typed; it sticks while the weights change,
-/// is no step of the mix's history, and cleared it is blended again. A
-/// stored mix adjusted starts from its stored name.
+/// is no step of the mix's history, and the field emptied it is blended
+/// again. A stored mix adjusted starts from its stored name; Mix selected
+/// airfoils empties it.
 #[test]
 fn the_mix_s_name_is_blended_until_typed() {
     let mut h = three_mixed();
@@ -424,14 +425,77 @@ fn the_mix_s_name_is_blended_until_typed() {
     h.run_steps(2);
     let run = h.state().projects.runs().last().unwrap().clone();
     assert_eq!(h.state().projects.airfoil_name(run.airfoil), "Wing root");
-    h.state_mut().mix.name.clear();
+    // The field emptied: blended again.
+    h.get_by_role_and_label(Role::TextInput, "Name").click();
     h.run_steps(2);
-    assert_eq!(h.state().mix_name(), h.state().blended_mix_name(), "cleared, blended again");
+    key(&mut h, egui::Key::A, egui::Modifiers::COMMAND);
+    key(&mut h, egui::Key::Backspace, egui::Modifiers::NONE);
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert_eq!(h.state().mix.name, "");
+    assert_eq!(h.get_by_role_and_label(Role::TextInput, "Name").accesskit_node().value().as_deref().unwrap_or_default(), "");
+    assert_eq!(h.state().mix_name(), h.state().blended_mix_name(), "emptied, blended again");
     assert_ne!(h.state().mix_name(), "Wing root");
     h.state_mut().adjust_mix(run.number);
     h.run_steps(2);
     assert_eq!(h.state().mix.name, "Wing root", "adjusting starts from the stored name");
     assert_eq!(h.get_by_role_and_label(Role::TextInput, "Name").accesskit_node().value().as_deref(), Some("Wing root"));
+    // Mix selected airfoils: a new mix, its name blended again.
+    h.state_mut().mix.name = "Typed".into();
+    let keys: Vec<_> = h.state().mix.chosen.iter().map(|c| c.airfoil).collect();
+    h.state_mut().projects.selected = keys.iter().map(|&k| Row::Airfoil(k)).collect();
+    h.state_mut().mix_selected_airfoils();
+    h.run_steps(2);
+    assert_eq!(h.state().mix.name, "", "Mix selected airfoils empties it");
+    assert_eq!(h.get_by_role_and_label(Role::TextInput, "Name").accesskit_node().value().as_deref().unwrap_or_default(), "");
+}
+
+/// Each mix keeps its own name through undo and redo: the steps that
+/// start another mix (Adjust mix, Mix selected airfoils) take theirs
+/// back and again, and another project lets a typed name go.
+#[test]
+fn undo_brings_back_the_name_of_its_mix() {
+    let mut h = three_mixed();
+    h.state_mut().mix.name = "Root blend".into();
+    let (root, root_key) = stored(&mut h);
+    assert!(h.state_mut().set_mix_weight(0, 0.6));
+    h.state_mut().mix.name = "Tip blend".into();
+    let (tip, _) = stored(&mut h);
+    h.state_mut().mix.name = "Typed".into();
+    h.state_mut().adjust_mix(root);
+    h.run_steps(2);
+    h.state_mut().adjust_mix(tip);
+    h.run_steps(2);
+    assert_eq!(h.state().mix.name, "Tip blend");
+    h.state_mut().mix_undo();
+    h.run_steps(2);
+    assert_eq!(h.state().mix.adjusting.map(|a| a.run), Some(root));
+    assert_eq!(h.state().mix.name, "Root blend", "the name of the mix put back");
+    assert_eq!(h.get_by_role_and_label(Role::TextInput, "Name").accesskit_node().value().as_deref(), Some("Root blend"));
+    // Update mix keeps the stored airfoil's name.
+    h.state_mut().update_mix();
+    h.run_steps(2);
+    assert_eq!(h.state().projects.airfoil_name(root_key), "Root blend", "{}", h.state().status);
+    h.state_mut().mix_redo();
+    assert_eq!(h.state().mix.name, "Tip blend");
+    // Back before Adjust mix: the new mix and the name typed for it.
+    h.state_mut().mix_undo();
+    h.state_mut().mix_undo();
+    assert_eq!(h.state().mix.adjusting, None);
+    assert_eq!(h.state().mix.name, "Typed");
+    // Mix selected airfoils while adjusting, undone: the stored name.
+    h.state_mut().mix_redo();
+    let keys: Vec<_> = h.state().mix.chosen.iter().map(|c| c.airfoil).collect();
+    h.state_mut().projects.selected = keys.iter().map(|&k| Row::Airfoil(k)).collect();
+    h.state_mut().mix_selected_airfoils();
+    assert_eq!(h.state().mix.name, "");
+    assert_eq!(h.state().mix_undo_text(), "&Undo mix selected airfoils");
+    h.state_mut().mix_undo();
+    assert_eq!(h.state().mix.name, "Root blend");
+    // Another project: the name typed is let go.
+    h.state_mut().mix.name = "Typed".into();
+    h.state_mut().reset_project();
+    assert_eq!(h.state().mix.name, "");
 }
 
 /// The legend strip in Mixing is Fitting's without Deviation (the mix has
