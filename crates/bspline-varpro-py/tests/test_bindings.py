@@ -96,6 +96,43 @@ def test_fixed_count_fit_with_continuity_per_junction(naca2412):
     assert fit.rms_error < 1e-4
 
 
+def test_refine_keeps_the_curve(naca2412):
+    fit = bv.fit(bv.split_sections(naca2412, 2), 10, degree=5)
+    finer = [sorted(list(k) + [0.05, 0.5, 0.95]) for k in fit.knots]
+    refined = fit.refine(finer)
+    assert refined.num_control_points == [13, 13]
+    assert [list(k) for k in refined.knots] == finer
+    u = [i / 200 for i in range(401)]
+    assert [v for p in refined.evaluate(u) for v in p] == pytest.approx([v for p in fit.evaluate(u) for v in p], abs=1e-12)
+    with pytest.raises(ValueError, match="hold every knot"):
+        fit.refine([k[1:] for k in finer])
+
+
+def test_mix_is_the_weighted_sum_of_the_aligned_fits(naca2412):
+    naca0012 = [(round(x, 6), round(y, 6)) for x, y in bv.naca4("0012", 81)]
+    # Free knots: each fit has its own, so knots are inserted.
+    a = bv.fit(bv.split_sections(naca2412, 2), 10, knots="free")
+    b = bv.fit(bv.split_sections(naca0012, 2), 9, knots="free")
+    m = bv.mix([a, b], [0.25, 0.75])
+    assert m.success and m.message == "Mixed from 2 fits by weight." and math.isnan(m.rms_error)
+    assert all(n >= 10 for n in m.num_control_points)
+    (pa, _), (pb, _) = a.normalized_and_aligned(), b.normalized_and_aligned()
+    u = [i / 100 for i in range(201)]
+    expected = [(0.25 * p[0] + 0.75 * q[0], 0.25 * p[1] + 0.75 * q[1]) for p, q in zip(pa.evaluate(u), pb.evaluate(u))]
+    assert [v for p in m.evaluate(u) for v in p] == pytest.approx([v for p in expected for v in p], abs=1e-12)
+    # Weight 0 adds nothing: the first fit on its own chord, as it is.
+    alone = bv.mix([a, b], [1.0, 0.0])
+    assert [list(k) for k in alone.knots] == [list(k) for k in pa.knots]
+    # Where they lie, without aligning: the weighted sum of the fits.
+    raw = bv.mix([a, b], [0.5, 0.5], align=False)
+    expected = [(0.5 * (p[0] + q[0]), 0.5 * (p[1] + q[1])) for p, q in zip(a.evaluate(u), b.evaluate(u))]
+    assert [v for p in raw.evaluate(u) for v in p] == pytest.approx([v for p in expected for v in p], abs=1e-12)
+    with pytest.raises(ValueError, match="add up to 1"):
+        bv.mix([a, b], [0.5, 0.6])
+    with pytest.raises(ValueError, match="same number of sections"):
+        bv.mix([a, bv.fit(bv.split_sections(naca0012, 4), 8)], [0.5, 0.5])
+
+
 def test_export_writes_every_format(naca2412, tmp_path):
     fit = bv.fit_airfoil(naca2412, 1e-5, decimals=6)
     for suffix, marker in ((".step", "B_SPLINE_CURVE_WITH_KNOTS"), (".igs", "126,"), (".dxf", "SPLINE")):

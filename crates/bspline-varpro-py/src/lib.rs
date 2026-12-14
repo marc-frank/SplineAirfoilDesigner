@@ -1,6 +1,7 @@
 //! Python bindings of `bspline-varpro`: read an airfoil, fit it to a
 //! tolerance or with fixed control-point counts, measure the fit and write
-//! it to STEP, IGES or DXF, from scripts and notebooks.
+//! it to STEP, IGES or DXF, and mix fits by weights, from scripts and
+//! notebooks.
 //!
 //! Points go in as any sequence of `(x, y)` rows (a NumPy array shaped
 //! `(n, 2)` included) and come back as NumPy arrays (as lists without NumPy).
@@ -11,7 +12,7 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
 use varpro::{
-    airfoil, chain, diagnostics, export, ChainOptions, Continuity, FitOptions, Junction, KnotPlacement, Silent,
+    airfoil, chain, diagnostics, export, mixing, ChainOptions, Continuity, FitOptions, Junction, KnotPlacement, Silent,
     ToleranceOptions, Vec2,
 };
 
@@ -206,6 +207,24 @@ impl Fit {
     #[pyo3(signature = (n_per_side = 100))]
     fn resample<'py>(&self, py: Python<'py>, n_per_side: usize) -> PyResult<Bound<'py, PyAny>> {
         point_array(py, &airfoil::resample(&self.curves(), n_per_side).map_err(value_error)?)
+    }
+
+    /// The same fit written on finer knots: `knots` is one knot vector per
+    /// section, each holding every knot of its section (as often as the
+    /// section has it); the others are inserted (Boehm), which does not
+    /// change the curve. Its control points are more, its errors the same.
+    fn refine(&self, knots: Vec<Vec<f64>>) -> PyResult<Fit> {
+        let curves = self.curves();
+        if knots.len() != curves.len() {
+            return Err(value_error("Need one knot vector per section."));
+        }
+        let refined = curves.iter().zip(&knots).map(|(c, k)| c.refine(k)).collect::<varpro::Result<Vec<_>>>().map_err(value_error)?;
+        let mut inner = self.inner.clone();
+        inner.control_points = refined.iter().map(|c| c.control_points.clone()).collect();
+        inner.knots = knots;
+        // Warm-start values of the fit before, not of this one.
+        inner.theta.clear();
+        Ok(Fit { inner, per_chord: self.per_chord })
     }
 
     /// Orthogonal distance of every point to the nearest section.
@@ -680,6 +699,51 @@ fn fit_airfoil(
     Ok(Fit { inner, per_chord: true })
 }
 
+/// The fits mixed by `weights` (finite, at least 0, adding up to 1 within
+/// 1e-9; scaled to add up to 1): section `k` of the mix is the weighted sum
+/// of the fits' sections `k` at every parameter, exactly. The fits need the
+/// same degree and number of sections; their knots may differ: each section
+/// is written on the union of the knots of the sections `k` (each value as
+/// often as any of them has it, values within 1e-12 one value; `refine`),
+/// so the mix can have more control points than any fit. A fit of weight 0
+/// adds nothing, not even knots. With `align` (the default) each fit is
+/// first placed on its own chord, as `normalized_and_aligned` places it,
+/// so the mix is of the shapes at unit chord, as the application mixes
+/// airfoils; without, the fits are mixed where they lie. The mix joins its
+/// sections with G0 (a shared point); a higher continuity only where the
+/// fits agree on it. It has no data: no parameters and no errors
+/// (`rms_error` NaN).
+#[pyfunction]
+#[pyo3(signature = (fits, weights, align = true))]
+fn mix(fits: Vec<PyRef<'_, Fit>>, weights: Vec<f64>, align: bool) -> PyResult<Fit> {
+    let chains = fits
+        .iter()
+        .map(|f| {
+            let curves = f.curves();
+            if !align {
+                return Ok(curves);
+            }
+            let chord = airfoil::Chord::of_curves(&curves).ok_or_else(|| value_error("A fit has no chord: no point of it is farther from the midpoint of its ends than they are."))?;
+            Ok(curves.into_iter().map(|c| varpro::BSpline { control_points: c.control_points.iter().map(|&p| chord.place(p)).collect(), ..c }).collect())
+        })
+        .collect::<PyResult<Vec<Vec<varpro::BSpline>>>>()?;
+    let mixed = mixing::mix(&chains, &weights).map_err(value_error)?;
+    let inner = varpro::FitResult {
+        degree: mixed.first().map_or(0, |c| c.degree),
+        control_points: mixed.iter().map(|c| c.control_points.clone()).collect(),
+        knots: mixed.into_iter().map(|c| c.knots).collect(),
+        parameters: vec![],
+        rms_error: f64::NAN,
+        nfev: 0,
+        success: true,
+        message: format!("Mixed from {} fits by weight.", fits.len()),
+        stopped: false,
+        theta: vec![],
+        max_deviation: None,
+    };
+    Ok(Fit { inner, per_chord: align })
+}
+
 #[pymodule]
 fn bspline_varpro(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("__version__", varpro::VERSION)?;
@@ -695,5 +759,6 @@ fn bspline_varpro(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(fit, m)?)?;
     m.add_function(wrap_pyfunction!(fit_to_tolerance, m)?)?;
     m.add_function(wrap_pyfunction!(fit_airfoil, m)?)?;
+    m.add_function(wrap_pyfunction!(mix, m)?)?;
     Ok(())
 }
