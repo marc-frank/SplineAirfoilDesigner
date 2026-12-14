@@ -69,7 +69,7 @@ fn english_is_as_it_was() {
         "Direct LSQ: a single solve, no iteration.\n\
          One constrained least-squares solve on uniform knots, with the\n\
          data parameters taken from the point spacing (Parameterization).\n\
-         Parametric continuity; junctions fixed or free (Advanced).\n\
+         Parametric continuity; junctions fixed or free (Junctions).\n\
          Fastest, but less accurate than VarPro LM."
     );
     for metric in ToleranceMetric::ALL {

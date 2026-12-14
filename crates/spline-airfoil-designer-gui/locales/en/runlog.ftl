@@ -12,14 +12,14 @@ runlog-no-project = No project
 runlog-project-counts = { $airfoils } { $airfoils ->
         [one] airfoil
        *[other] airfoils
-    }, { $runs } optimization { $runs ->
+    }, { $runs } { $runs ->
         [one] run
        *[other] runs
     }
 runlog-project-counts-searches = { $airfoils } { $airfoils ->
         [one] airfoil
        *[other] airfoils
-    }, { $runs } optimization { $runs ->
+    }, { $runs } { $runs ->
         [one] run
        *[other] runs
     }, { $searches } tolerance { $searches ->

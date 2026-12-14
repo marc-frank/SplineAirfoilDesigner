@@ -63,7 +63,7 @@ core-optimizer-direct-lsq-tip =
     Direct LSQ: a single solve, no iteration.
     One constrained least-squares solve on uniform knots, with the
     data parameters taken from the point spacing (Parameterization).
-    Parametric continuity; junctions fixed or free (Advanced).
+    Parametric continuity; junctions fixed or free (Junctions).
     Fastest, but less accurate than VarPro LM.
 # What a tolerance limits, as the window shows it.
 core-metric-max-deviation = Max deviation

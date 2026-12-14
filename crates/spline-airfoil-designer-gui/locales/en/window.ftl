@@ -87,7 +87,7 @@ window-drop-mixed = Drop to open the airfoils of { $count ->
 
 window-open-tip = Open an airfoil coordinate file or a project (Ctrl+O)
 window-open-button = Open...
-window-needs-varpro = A tolerance search needs VarPro LM (Solver)
+window-needs-varpro = A tolerance search needs VarPro LM (Optimizer)
 # Between the two ends of a swept range.
 window-sweep-to = to
 # A range of values: "8 to 30".

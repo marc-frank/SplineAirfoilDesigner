@@ -14,15 +14,15 @@ runlog-project-counts = { $airfoils } { $airfoils ->
         [one] Profil
        *[other] Profile
     }, { $runs } { $runs ->
-        [one] Optimierungslauf
-       *[other] Optimierungsläufe
+        [one] Lauf
+       *[other] Läufe
     }
 runlog-project-counts-searches = { $airfoils } { $airfoils ->
         [one] Profil
        *[other] Profile
     }, { $runs } { $runs ->
-        [one] Optimierungslauf
-       *[other] Optimierungsläufe
+        [one] Lauf
+       *[other] Läufe
     }, { $searches } { $searches ->
         [one] Toleranzsuche
        *[other] Toleranzsuchen

@@ -52,7 +52,7 @@ menu-columns = &Spalten
 menu-chart = &Diagramm
 menu-only-differences = Nur Unte&rschiede
 menu-shown-columns = &Angezeigte Spalten
-menu-reset-column-order = Ursprüngliche Spalten&reihenfolge wiederherstellen
+menu-reset-column-order = Spalten&reihenfolge zurücksetzen
 
 menu-fit-report = &Anpassungsbericht
 menu-sidebar = &Seitenleiste
@@ -80,10 +80,7 @@ label-fit-settings = Anpassungseinstellungen
 label-airfoil = Profil
 label-goal = Ziel
 label-target = Kriterium
-# Ein Wort statt „Maximale Abweichung“: Der Text ist Beschriftung und Zelle
-# der Auswahl „Kriterium“ zugleich und bestimmt die Breite der Seitenleiste;
-# „Maximale Abweichung“ ergäbe 454 Punkt, mehr als die erlaubten 420.
-label-max-deviation = Maximalabweichung
+label-max-deviation = Maximale Abweichung
 label-rms-deviation = RMS-Abweichung
 label-degree = Grad
 label-control-points = Kontrollpunkte
@@ -159,7 +156,7 @@ prefs-ms-suffix =  Millisekunden
 
 ## Seitenleiste — Anpassungseinstellungen
 
-sidebar-tolerance-needs-varpro = Die Toleranzsuche erfordert VarPro LM (unter „Löser“)
+sidebar-tolerance-needs-varpro = Eine Toleranzsuche erfordert VarPro LM („Optimierer“)
 sidebar-tolerance-only = Nur verfügbar, wenn „Ziel“ auf „Toleranz“ steht
 sidebar-sweep-end-tip = Endwert der Parametervariation
 sidebar-sweep-step-tip = Schrittweite zwischen den variierten Werten
@@ -254,7 +251,7 @@ log-filter-field-tip =
     Jedes Wort muss passen. Text passt auch auf Wortteile (etwa varpro oder toleranz).
     Vergleiche filtern die RMS-Abweichung (>1e-5, <=3e-4); =frei findet nur Zellen mit genau diesem Inhalt.
     Eingabe übernimmt den Filter und kehrt zur Tabelle zurück (Strg+F oder / setzt den Fokus auf das Filterfeld).
-log-reset-columns-tip = Ursprüngliche Spaltenreihenfolge wiederherstellen (Lauf, Profil, Maximale Abweichung, RMS-Abweichung, ...)
+log-reset-columns-tip = Spalten auf ihre Standardreihenfolge zurücksetzen (Lauf, Profil, Maximale Abweichung, RMS-Abweichung, ...)
 log-sort-desc-tip = Absteigend sortieren (größte zuerst)
 log-sort-asc-tip = Aufsteigend sortieren (kleinste zuerst)
 log-condition-tip =

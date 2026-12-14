@@ -52,7 +52,7 @@ menu-columns = C&olumns
 menu-chart = C&hart
 menu-only-differences = Only &differences
 menu-shown-columns = &Shown columns
-menu-reset-column-order = Put the columns in their first &order
+menu-reset-column-order = Reset column &order
 
 menu-fit-report = &Fit report
 menu-sidebar = &Sidebar
@@ -151,11 +151,11 @@ prefs-zooming = Zooming
 prefs-default = Default
 prefs-runs = Runs
 prefs-off = Off
-prefs-ms-suffix =  milliseconds
+prefs-ms-suffix =  milliseconds
 
 ## Sidebar — Fit settings
 
-sidebar-tolerance-needs-varpro = Tolerance search requires VarPro LM (Solver)
+sidebar-tolerance-needs-varpro = A tolerance search needs VarPro LM (Optimizer)
 sidebar-tolerance-only = Available only when Goal is set to Tolerance
 sidebar-sweep-end-tip = End value of the parameter sweep
 sidebar-sweep-step-tip = Step size between swept values
@@ -250,7 +250,7 @@ log-filter-field-tip =
     Every word must match. Text matches substrings (e.g., varpro or tolerance).
     Comparisons filter RMS deviation (>1e-5, <=3e-4); =free matches an exact cell.
     Press Enter to apply and return to the table (Ctrl+F or / focuses the filter).
-log-reset-columns-tip = Restore default column order (Run, Airfoil, Max deviation, RMS deviation, ...)
+log-reset-columns-tip = Reset the columns to their default order (Run, Airfoil, Max deviation, RMS deviation, ...)
 log-sort-desc-tip = Sort descending (largest first)
 log-sort-asc-tip = Sort ascending (smallest first)
 log-condition-tip =

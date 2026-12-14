@@ -87,7 +87,7 @@ window-drop-mixed = Ablegen, um die Profile aus { $count ->
 
 window-open-tip = Profildatei oder Projekt öffnen (Strg+O)
 window-open-button = Öffnen...
-window-needs-varpro = Eine Toleranzsuche erfordert VarPro LM (unter „Löser“)
+window-needs-varpro = Eine Toleranzsuche erfordert VarPro LM („Optimierer“)
 window-sweep-to = bis
 window-range = { $from } bis { $to }
 window-restore-defaults = Standardeinstellungen wiederherstellen

@@ -75,7 +75,7 @@ core-optimizer-direct-lsq-tip =
     Direct LSQ: ein einziger Lösungsschritt, keine Iteration.
     Eine Ausgleichsrechnung nach kleinsten Quadraten mit Nebenbedingungen auf gleichmäßigen Knoten;
     die Datenparameter ergeben sich aus dem Punktabstand („Parametrisierung“).
-    Parametrische Stetigkeit; Übergänge fest oder frei („Erweitert“).
+    Parametrische Stetigkeit; Übergänge fest oder frei („Übergänge“).
     Am schnellsten, aber ungenauer als VarPro LM.
 # Was eine Toleranz begrenzt, wie das Fenster es anzeigt.
 core-metric-max-deviation = Maximale Abweichung

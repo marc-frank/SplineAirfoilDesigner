@@ -567,7 +567,7 @@ the window, at 342 and at 420 with every kind of row showing, and
   10 under the last row; a rule between sections.
   - Goal: Goal, Target, the tolerance field named by its metric, Auto,
     and Auto's note. With Direct LSQ, Goal and Target dim and say "A
-    tolerance search needs VarPro LM (Solver)" over the label and the
+    tolerance search needs VarPro LM (Optimizer)" over the label and the
     control alike; with a fixed count Target, the tolerance and Auto say
     "Only a tolerance search has a target and a tolerance: choose
     Tolerance (Goal)".

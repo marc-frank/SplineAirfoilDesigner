@@ -109,7 +109,7 @@ fn reference_session() {
         // How it ended, in the action's own words.
         assert!(app.status.starts_with("Fitted naca2412: 2 × 25 control points, max deviation 4.51e-06, in "), "{}", app.status);
         assert_eq!(app.status_kind, crate::messages::Kind::Ordinary);
-        assert_eq!(app.projects.label(), "Unsaved project*\n1 airfoil, 1 optimization run");
+        assert_eq!(app.projects.label(), "Unsaved project*\n1 airfoil, 1 run");
         assert_eq!(app.fit.as_ref().unwrap().section_counts(), vec![25, 25]);
     }
     h.state_mut().main_plot.comb_on = true;
@@ -4121,7 +4121,7 @@ fn airfoils_long_to_read_are_read_behind_a_progress_bar() {
     cancelled.run_steps(3);
     assert!(cancelled.state().dialog.is_none());
     assert_eq!(cancelled.state().status, "Cancelled: the airfoils were not loaded");
-    assert_eq!(cancelled.state().projects.label(), "Unsaved project*\n1 airfoil, 0 optimization runs");
+    assert_eq!(cancelled.state().projects.label(), "Unsaved project*\n1 airfoil, 0 runs");
     // So does Esc.
     cancelled.state_mut().open_airfoil_paths(&[dir.path().to_path_buf()]);
     cancelled.run_steps(2);
@@ -4494,7 +4494,7 @@ fn a_project_holds_several_airfoils() {
     h.state_mut().new_naca_airfoil("2412", 41, true);
     h.run_steps(2);
     // An airfoil added is a change to the project.
-    assert_eq!(h.state().projects.label(), "Unsaved project*\n1 airfoil, 0 optimization runs");
+    assert_eq!(h.state().projects.label(), "Unsaved project*\n1 airfoil, 0 runs");
     h.state_mut().settings.control_points.value.set(10);
     h.state_mut().on_fit();
     finish(&mut h);
@@ -4504,7 +4504,7 @@ fn a_project_holds_several_airfoils() {
     assert!(h.state().dialog.is_none());
     {
         let app = h.state();
-        assert_eq!(app.projects.label(), "Unsaved project*\n2 airfoils, 1 optimization run");
+        assert_eq!(app.projects.label(), "Unsaved project*\n2 airfoils, 1 run");
         assert_eq!(app.airfoil.as_ref().unwrap().name, "NACA 0012");
         assert!(app.fit.is_none() && app.projects.shown_run.is_none());
         assert_eq!(app.projects.current, Some(app.projects.airfoils()[1].key));
@@ -4567,7 +4567,7 @@ fn a_project_holds_several_airfoils() {
     {
         let app = again.state();
         assert_eq!(app.status, "Opened two.asfproj with 2 airfoils and 4 runs");
-        assert_eq!(app.projects.label(), "two.asfproj\n2 airfoils, 4 optimization runs");
+        assert_eq!(app.projects.label(), "two.asfproj\n2 airfoils, 4 runs");
         assert_eq!(app.projects.file.as_ref().unwrap().runs_of(ids[1]).count(), 2);
         // The table's first row is selected, as by a click on it: 2412's
         // folder (two runs each, in the order of the project), its best
@@ -5712,7 +5712,7 @@ fn fit_all_adds_a_run_to_every_airfoil() {
     {
         let app = h.state();
         assert!(app.status.starts_with("Fitted 3 airfoils in "), "{}", app.status);
-        assert_eq!(app.projects.label(), "Unsaved project*\n3 airfoils, 3 optimization runs");
+        assert_eq!(app.projects.label(), "Unsaved project*\n3 airfoils, 3 runs");
         let mut of: Vec<_> = app.projects.runs().iter().map(|r| r.airfoil).collect();
         of.sort();
         let mut all = ids.clone();
@@ -5892,7 +5892,7 @@ fn a_project_long_to_read_opens_behind_a_progress_bar() {
     // the first of them read as the reading began; then the file's end.
     assert_eq!(frames, 15);
     assert_eq!(reading.state().status, LOADED);
-    assert_eq!(reading.state().projects.label(), "long.asfproj\n2 airfoils, 1 optimization run");
+    assert_eq!(reading.state().projects.label(), "long.asfproj\n2 airfoils, 1 run");
     assert_eq!(reading.state().airfoil.as_ref().unwrap().name, "NACA 2412");
     assert!(reading.state().fit.is_some());
 
@@ -5906,7 +5906,7 @@ fn a_project_long_to_read_opens_behind_a_progress_bar() {
     cancelled.run_steps(3);
     assert!(cancelled.state().dialog.is_none());
     assert_eq!(cancelled.state().status, "Open cancelled");
-    assert_eq!(cancelled.state().projects.label(), "Unsaved project*\n1 airfoil, 0 optimization runs");
+    assert_eq!(cancelled.state().projects.label(), "Unsaved project*\n1 airfoil, 0 runs");
 
     // Unsaved runs are asked about when the project is read, and the
     // project read then opens: it is not read a second time.
@@ -5920,13 +5920,13 @@ fn a_project_long_to_read_opens_behind_a_progress_bar() {
         h.step();
     }
     assert!(matches!(h.state().dialog, Some(Dialog::Confirm(_))));
-    assert_eq!(h.state().projects.label(), "Unsaved project*\n2 airfoils, 1 optimization run");
+    assert_eq!(h.state().projects.label(), "Unsaved project*\n2 airfoils, 1 run");
     h.run_steps(3);
     h.get_by_label("Don't save").click();
     h.run_steps(3);
     assert!(h.state().dialog.is_none());
     assert_eq!(h.state().status, LOADED);
-    assert_eq!(h.state().projects.label(), "long.asfproj\n2 airfoils, 1 optimization run");
+    assert_eq!(h.state().projects.label(), "long.asfproj\n2 airfoils, 1 run");
 
     // A file that is no project says so when it is read, also in the dialog.
     let broken = dir.path().join("broken.asfproj");
@@ -6042,7 +6042,7 @@ fn a_project_long_to_write_is_saved_behind_a_progress_bar() {
     assert_eq!(frames, 7);
     assert_eq!(writing.state().status, saved(&path));
     assert!(!writing.state().projects.modified);
-    assert_eq!(writing.state().projects.label(), "long.asfproj\n5 airfoils, 1 optimization run");
+    assert_eq!(writing.state().projects.label(), "long.asfproj\n5 airfoils, 1 run");
     assert_eq!(in_file(&path), kept(&writing));
     assert!(temporary().is_empty());
 
@@ -7048,11 +7048,11 @@ fn adding_an_airfoil_marks_the_project_modified() {
     // The same airfoil again: the one the project holds.
     h.state_mut().new_naca_airfoil("2412", 41, true);
     h.run_steps(2);
-    assert_eq!(h.state().projects.label(), "airfoils.asfproj\n1 airfoil, 0 optimization runs");
+    assert_eq!(h.state().projects.label(), "airfoils.asfproj\n1 airfoil, 0 runs");
     // Another: a change.
     h.state_mut().new_naca_airfoil("0012", 41, true);
     h.run_steps(2);
-    assert_eq!(h.state().projects.label(), "airfoils.asfproj*\n2 airfoils, 0 optimization runs");
+    assert_eq!(h.state().projects.label(), "airfoils.asfproj*\n2 airfoils, 0 runs");
     // Asked about before the project is closed.
     h.state_mut().on_new_project();
     h.run_steps(3);
@@ -7068,7 +7068,7 @@ fn adding_an_airfoil_marks_the_project_modified() {
     assert!(!again.state().projects.modified);
     again.state_mut().confirm_remove_airfoil();
     again.run_steps(2);
-    assert_eq!(again.state().projects.label(), "airfoils.asfproj*\n1 airfoil, 0 optimization runs");
+    assert_eq!(again.state().projects.label(), "airfoils.asfproj*\n1 airfoil, 0 runs");
 }
 
 /// Fit all adds each airfoil's run with the cut it was fitted on: the
