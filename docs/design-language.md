@@ -1282,9 +1282,14 @@ underlined, the other the caption grey). Kept as `panels/mode`.
   22 (label pencil left, value ink right, tabular digits). At its foot,
   pinned as the Fit area is, the plan or why-not line in pencil and Add to
   project, the view's primary button, its edges those of the controls
-  above it.
+  above it. While a stored mix is adjusted (Runs > Adjust mix) the state
+  line begins "Adjusting run 7:", and the foot holds Add as new airfoil, a
+  secondary button, over Update mix, the primary one and still the
+  column's last control, both the controls' width, 8 apart.
 - **The sheet** takes the rest of the body: no log, no report column. A
-  title row (30, frame) with the mix's name; the profile, the mix in ink
+  title row (30, frame) with the mix's name (while a stored mix is
+  adjusted, Stop adjusting at its right: a flat `Cross` icon, the title
+  row's whole-row action); the profile, the mix in ink
   and the curve width over its sources in pencil phantom lines (the
   compared run's width), the polygon dashed in edge grey with its
   squares; then, past a rule, the band (half the height, 240 to 440): the
@@ -1297,7 +1302,10 @@ underlined, the other the caption grey). Kept as `panels/mode`.
   toggle and remove (`Minus`) ending under the Add icon. An airfoil
   without a fit of the group keeps its row, its lamp before the name in
   alert, everything else disabled; the notice above the rows says so and
-  offers Remove them.
+  offers Remove them. A source of an adjusted stored mix whose airfoil is
+  gone has such a row too, after the others, without a thumbnail. A
+  notice without a button says which fits the stored mix named are gone
+  and replaced by the airfoil's newest.
 - **The Add airfoil list**: a popover under its button, 380 wide or the
   button's width, a clearable search field focused at once and 26 rows
   (12 in view, `ScrollArea::show_rows`): thumbnail, name, the count of

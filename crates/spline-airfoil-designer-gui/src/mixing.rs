@@ -987,10 +987,7 @@ impl App {
             app.mix.chosen.remove(i);
             app.mix.hovered = None;
             app.mix.changed = true;
-            // A stored mix emptied is no longer adjusted.
-            if app.mix.chosen.is_empty() && app.mix.missing.is_empty() {
-                app.mix.adjusting = None;
-            }
+            app.end_emptied_adjusting();
             app.refresh_mix();
         });
     }
@@ -1002,6 +999,7 @@ impl App {
             self.mix_step(|app| {
                 app.mix.missing.remove(k);
                 app.mix.changed = true;
+                app.end_emptied_adjusting();
             });
         }
     }
@@ -1022,8 +1020,17 @@ impl App {
             app.mix.missing.clear();
             app.mix.hovered = None;
             app.mix.changed = true;
+            app.end_emptied_adjusting();
             app.refresh_mix();
         });
+    }
+
+    /// A stored mix whose every airfoil was taken off the list is no
+    /// longer adjusted.
+    fn end_emptied_adjusting(&mut self) {
+        if self.mix.chosen.is_empty() && self.mix.missing.is_empty() {
+            self.mix.adjusting = None;
+        }
     }
 
     /// Equal weights: the unlocked airfoils mixed get equal shares of what

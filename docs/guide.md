@@ -52,7 +52,11 @@ What SplineAirfoilDesigner does, feature by feature. The
   exact: its control points are the weighted sum of the fits'. The mix
   shows over its sources with its thickness, camber, leading-edge radius
   and junctions, and Add to project stores it as an airfoil of its own,
-  its run naming the runs it was mixed of.
+  its run naming the runs it was mixed of. Runs > Adjust mix opens a
+  stored mix again with its weights and locks, and Update mix replaces it
+  in place; Runs > Mix selected airfoils starts a mix of the airfoils
+  selected in the log. File's Save fitted airfoil, Save spline and Export
+  CAD write the mix, and Undo and Redo step through its changes.
 - Reads Selig and Lednicer files in many number formats (decimal commas,
   Fortran exponents, fixed-width columns), keeping the airfoil where the
   file has it, in its units (a drawing in millimetres stays one), and
