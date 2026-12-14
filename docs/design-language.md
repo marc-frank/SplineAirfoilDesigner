@@ -1274,48 +1274,70 @@ The window's second mode (View > Mixing, Ctrl+2; the tabs in the left
 column's head row: caption tabs as the sheet's, the chosen one ink and
 underlined, the other the caption grey). Kept as `panels/mode`.
 
+The Mixing view takes the Fitting view's frame, so the two read as one
+tool and spend no new tokens: the radar chart is its one bold element.
+
 - **The mix column** in the settings column's place, its width and its
   hide chevron: the head row (30) with the tabs, a state line under them
-  in pencil ("3 airfoils, degree 5, 2 sections"); the Spline group (its
-  dropdown spanning the label and control columns, as wide as every
-  control of the column); the Mix group, the mix's facts as label rows of
-  22 (label pencil left, value ink right, tabular digits; the value a
-  label of the toolkit's, selectable, as the report's facts). At its foot,
-  pinned as the Fit area is, the plan or why-not line in pencil and Add to
-  project, the view's primary button, its edges those of the controls
+  in pencil ("3 airfoils, degree 5, 2 sections"). Three groups, a rule
+  between them, in the settings grid: Spline (its dropdown) and Name (a
+  text field whose hint, in pencil, is the name blended from the
+  airfoils' names by weight; what is typed replaces it until the field is
+  cleared) as label rows, their controls in the control column, as wide
+  as every control of the column; Weights, its head in Base Bold with
+  Equal weights (`Equal`, a flat icon) in the slot, then the radar chart
+  from the label column's left to the slot's right, as tall as its disc
+  and labels need at that width (so the column does not hold empty
+  space), drawn on the frame; Mix, the mix's facts as label rows of 22
+  (label pencil left, value ink right, tabular digits; the value a label
+  of the toolkit's, selectable, as the report's facts). At its foot,
+  pinned as the Fit area is, the plan or why-not line in pencil and Add
+  to project, the view's primary button, its edges those of the controls
   above it. While a stored mix is adjusted (Runs > Adjust mix) the state
-  line begins "Adjusting run 7:", and the foot holds Add as new airfoil, a
-  secondary button, over Update mix, the primary one and still the
+  line begins "Adjusting run 7:", and the foot holds Add as new airfoil,
+  a secondary button, over Update mix, the primary one and still the
   column's last control, both the controls' width, 8 apart.
-- **The sheet** takes the rest of the body: no log, no report column. A
-  title row (30, frame) with the mix's name (while a stored mix is
-  adjusted, Stop adjusting at its right: a flat `Cross` icon, the title
-  row's whole-row action); the profile, the mix in ink
-  and the curve width over its sources in pencil phantom lines (the
-  compared run's width), the polygon dashed in edge grey with its
-  squares; then, past a rule, the band (half the height, 240 to 440): the
-  radar chart at the left (hidden below 120: the weights are typed) and
-  the Airfoils block at its right.
-- **The Airfoils block**: its head in Base Bold, Equal weights (`Equal`)
-  and Add airfoil (`Plus`) as flat icons at its top right. Rows of 30: the
-  thumbnail (dropped first where the row is narrow), the name, the fit
-  dropdown (its items shortened next, then cut with an ellipsis), the
-  weight field (84, named "Weight of {name}"), the lock
-  toggle and remove (`Minus`) ending under the Add icon. An airfoil
-  without a fit of the group keeps its row, its lamp before the name in
-  alert, everything else disabled; the notice above the rows says so and
-  offers Remove them. A source of an adjusted stored mix whose airfoil is
-  gone has such a row too, after the others, without a thumbnail. A
-  notice without a button says which fits the stored mix named are gone
-  and replaced by the airfoil's newest.
+- **The body** splits as Fitting's (`Sheet::split_body`, one helper for
+  both): the sheet over the table, the rule between them, its height,
+  folding and Ctrl+Shift+E the log's. No report column, no trace.
+- **The sheet**: a title row (30, frame) with the mix's name in Title
+  Bold, what it mixes on hover, its count or "Adjusting run 7" in pencil,
+  and at the right Export (the title row's whole-sheet action, as
+  Fitting's) with, while a stored mix is adjusted, Stop adjusting before
+  it (a flat `Cross`). The profile is the main plot a second time
+  (`MainPlot::of_sources`, its own view): the mix in ink at the curve
+  width with the marks the legend strip shows, the chord line, no data
+  points; the fits mixed are compared runs drawn `Phantom` in `rule`, the
+  chord line's grey, so they stay behind the mix; the one lit (its row,
+  its spoke, or its line under the pointer) in ink with its label, the
+  only label. The legend strip is Fitting's, without Deviation, its
+  choices shared with Fitting.
+- **The table** in the log's place: a bar row (30, frame) with Airfoils
+  in Base Bold, the count in pencil, Add airfoil (`Plus`) and apart the
+  hide chevron at its right, as the log's; the notices; the heads (34,
+  frame, the log's head style, not sorted: the order is the spokes');
+  rows of 30 banded and filled under the pointer as the log's
+  (`log::row_fill`), the row lit from the profile or the chart filled as
+  under the pointer. A row: the thumbnail (pencil, ink when lit), the
+  name, the fit dropdown, the weight field (84, named "Weight of
+  {name}"), the lock toggle, the fit's max thickness and max camber
+  (numbers at the right, selectable), remove (`Minus`) at the table's
+  right edge under the chevron. Narrow, the values go first, then the
+  thumbnail, then the dropdown's items shorten (then cut with an
+  ellipsis). An airfoil without a fit of the group keeps its row, its
+  lamp before the name in alert, everything else disabled; the notice
+  above the rows says so and offers Remove them. A source of an adjusted
+  stored mix whose airfoil is gone has such a row too, after the others,
+  without a thumbnail. A notice without a button says which fits the
+  stored mix named are gone and replaced by the airfoil's newest.
 - **The Add airfoil list**: a popover under its button, 380 wide or the
   button's width, a clearable search field focused at once and 26 rows
   (12 in view, `ScrollArea::show_rows`): thumbnail, name, the count of
   fits of the group at the right in pencil; an airfoil that cannot be
   added is dimmed with its reason in its tooltip.
-- **Nothing chosen** the sheet is the invitation: "Add airfoils to mix"
-  (Display), what mixing does, and Add airfoil (a secondary button the
-  invitation's width) opening the list under it.
+- **Nothing chosen** the sheet under its title row is the invitation:
+  "Add airfoils to mix" (Display), what mixing does, and Add airfoil (a
+  secondary button the invitation's width) opening the list under it.
 
 ### The line grammar (`theme::Line`)
 
@@ -1411,9 +1433,10 @@ are filled.
 - **Three lines are the message log** (`Glyph::Messages`), at the status
   line's right.
 - **Plus and minus add and remove** (`Glyph::Plus`, `Minus`): an airfoil
-  to and from the mix (the Mixing view's Airfoils block and its rows). **A
-  padlock locks** (`Lock`) a weight of the mix, an icon toggle raised while
-  on; **an equals sign** (`Equal`) gives the unlocked weights equal shares.
+  to and from the mix (the Mixing view's table: its bar row and its
+  rows). **A padlock locks** (`Lock`) a weight of the mix, an icon toggle
+  raised while on; **an equals sign** (`Equal`) gives the unlocked weights
+  equal shares (the mix column's Weights head).
 - Text symbols are limited to → (from one value to the next), Greek
   letters for maths (κ, dκ/ds) and × between numbers ("2 × 10").
 
@@ -1452,7 +1475,7 @@ that takes the `Palette`; none sets colours of its own.
 | Draggable rule | `widgets::drag_rule`: a 1-point rule with a 6-point grab and the resize cursor; the edge grey under the pointer. Left of the report column, between the sheet and the log and above the trace, each drawn after what it borders so its grab wins |
 | Progress | `widgets::progress_bar`: a raised track filled in ink |
 | Plot | `plots::show_plot` with its `Axes`; items painted through the `Canvas` in palette colours and the line grammar, in drawing order |
-| Radar chart | `radar::RadarChart`, the Mixing view's weights: a spoke an airfoil (as many as the mix holds; a label that would meet one placed before it is left out, the one under the pointer or lit from its row placed first), spoke 0 at the top and the others clockwise, warped radially (`r = w^p`, `p = ln 2 / ln n`, so the equal share stands at half the radius; two spokes are not warped). On the sheet, back to front: the weight polygon's tone in `band`, opaque, under the grid (its edges straight in the weights and drawn warped); the rings at 0.05, 0.25 and 0.5 in `grid` and 1 in `rule`, warped as the edges are (circles for two spokes), and the spokes in `grid`, all thin and never dashed; the rings' values in Micro pencil right of the top spoke, above their ring (the outer ring, the tips, none; a value that would meet the one above it or the middle left out); inside the polygon its mesh in `rule`, thin: the polygon shrunk towards the centre handle to 0.25, 0.5 and 0.75 and the lines from the handle to the corners, each straight in the weights and drawn warped, cut to the polygon (`radar::mesh`); the outline in ink, `Line::Medium`; at each spoke's end, beyond it by the label gap, its name in Base ink (cut with an ellipsis to its room, whole on hover) over its weight in Base pencil, three decimals. A weight's handle is an ink dot with a sheet rim (`size::RADAR_HANDLE`, 10), dragged along its spoke, the unlocked others giving way in their proportions; a locked weight's is 0.6 of it in pencil and not taken ("Locked" on hover, in the caller's words). The centre handle is the weights' centroid `(1/n) sum w_i d_i`, the average of the corners, warped (so all the weight on one spoke puts it at half the radius): a ring (`RADAR_CENTRE`, 12; sheet fill, ink 1.5), dragged to move the mix, which takes the weights nearest the current ones whose centroid is there within what the locked leave (a place out of reach, the nearest it reaches). A press on a spoke's track, off its handle, takes the handle there; handles lying on one another (weights at 0 all stand in the middle) are told apart by the way the pointer first moves. Under the pointer (or the caller's `highlight`, its row's) a handle is `ink_hover` and its spoke `edge`, the centre raised; the cursor is grab, grabbing while held, move on the centre. Each handle is a Tab stop and a slider for a screen reader, its square (`RADAR_HIT`, 20) taking the pointer and showing the keys by `widgets::focus_border`: arrows 0.01, Page Up and Down 0.1, Home and End to the ends; the centre's arrows move it a hundredth of the radius on the screen, Page Up and Down a tenth up and down, Home gives equal weights. The handles are no buttons, so not 26 tall. The weight math is pure functions in `radar.rs`: every weight at or above 0, their sum 1 to rounding, and the lock rule leaves at least two weights unlocked. One spoke draws it at full weight with nothing to drag; none draws nothing (the view invites). Every text is the caller's (`RadarTexts`) |
+| Radar chart | `radar::RadarChart`, the Mixing view's weights: a spoke an airfoil (as many as the mix holds; a label that would meet one placed before it is left out, the one under the pointer or lit from its row placed first), spoke 0 at the top and the others clockwise, warped radially (`r = w^p`, `p = ln 2 / ln n`, so the equal share stands at half the radius; two spokes are not warped). On the frame (the mix column), back to front: the weight polygon's tone in `sheet`, opaque, under the grid (the sheet's tone shows on the frame in light and dark, where `band` was nearly lost in dark) (its edges straight in the weights and drawn warped); the rings at 0.05, 0.25 and 0.5 in `grid` and 1 in `rule`, warped as the edges are (circles for two spokes), and the spokes in `grid`, all thin and never dashed; the rings' values in Micro pencil right of the top spoke, above their ring (the outer ring, the tips, none; a value that would meet the one above it or the middle left out); inside the polygon its mesh in `rule`, thin: the polygon shrunk towards the centre handle to 0.25, 0.5 and 0.75 and the lines from the handle to the corners, each straight in the weights and drawn warped, cut to the polygon (`radar::mesh`); the outline in ink, `Line::Medium`; at each spoke's end, beyond it by the label gap, its name in Base ink (cut with an ellipsis to its room, whole on hover) over its weight in Base pencil, three decimals. A weight's handle is an ink dot with a sheet rim (`size::RADAR_HANDLE`, 10), dragged along its spoke, the unlocked others giving way in their proportions; a locked weight's is 0.6 of it in pencil and not taken ("Locked" on hover, in the caller's words). The centre handle is the weights' centroid `(1/n) sum w_i d_i`, the average of the corners, warped (so all the weight on one spoke puts it at half the radius): a ring (`RADAR_CENTRE`, 12; sheet fill, ink 1.5), dragged to move the mix, which takes the weights nearest the current ones whose centroid is there within what the locked leave (a place out of reach, the nearest it reaches). A press on a spoke's track, off its handle, takes the handle there; handles lying on one another (weights at 0 all stand in the middle) are told apart by the way the pointer first moves. Under the pointer (or the caller's `highlight`, its row's) a handle is `ink_hover` and its spoke `edge`, the centre raised; the cursor is grab, grabbing while held, move on the centre. Each handle is a Tab stop and a slider for a screen reader, its square (`RADAR_HIT`, 20) taking the pointer and showing the keys by `widgets::focus_border`: arrows 0.01, Page Up and Down 0.1, Home and End to the ends; the centre's arrows move it a hundredth of the radius on the screen, Page Up and Down a tenth up and down, Home gives equal weights. The handles are no buttons, so not 26 tall. The weight math is pure functions in `radar.rs`: every weight at or above 0, their sum 1 to rounding, and the lock rule leaves at least two weights unlocked. One spoke draws it at full weight with nothing to drag; none draws nothing (the view invites). Every text is the caller's (`RadarTexts`) |
 | Table | no grid lines; rows 22 (the log's) banded in threes; the row under the pointer in `hover`, selected rows or cells in `selected`; numbers right-aligned; captions in sentence case |
 | Dialog | `dialogs.rs`, one kit (section "Dialogs" below): a sentence, a form with 112-wide labels, the buttons right-aligned, default first |
 

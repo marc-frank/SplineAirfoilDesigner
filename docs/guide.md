@@ -49,10 +49,15 @@ What SplineAirfoilDesigner does, feature by feature. The
 - **Mixing** (View > Mixing, Ctrl+2): mix the fits of any number of airfoils of
   a project that share a degree and a number of sections, by weights set
   on a radar chart or typed, with locks and equal shares. The mix is
-  exact: its control points are the weighted sum of the fits'. The mix
-  shows over its sources with its thickness, camber, leading-edge radius
-  and junctions, and Add to project stores it as an airfoil of its own,
-  its run naming the runs it was mixed of. Runs > Adjust mix opens a
+  exact: its control points are the weighted sum of the fits'. The view
+  is laid out as Fitting's: the radar chart, the mix's name and its
+  thickness, camber, leading-edge radius and junctions in the left
+  column; the mix's profile over its sources with Fitting's legend strip;
+  under it a table of the airfoils mixed with each one's fit, weight,
+  lock, thickness and camber. A row, a spoke or a source's line under the
+  pointer lights the other two. The name is blended from the airfoils'
+  names by weight until you type one. Add to project stores the mix as an
+  airfoil of its own, its run naming the runs it was mixed of. Runs > Adjust mix opens a
   stored mix again with its weights and locks, and Update mix replaces it
   in place; Runs > Mix selected airfoils starts a mix of the airfoils
   selected in the log. File's Save fitted airfoil, Save spline and Export
