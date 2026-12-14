@@ -39,11 +39,14 @@ pub fn mix_weights(weights: &[f64]) -> Result<Vec<f64>> {
 }
 
 /// The union of knot vectors as multisets: each value with the largest
-/// multiplicity any of them has it with, in order. Values closer than
-/// `tolerance` to the first of a group are that group's one value: the
-/// group's first (smallest), but the last group's last (largest), so that
-/// the ends stay where they are. [`snap_knots`] puts a vector on these
-/// values.
+/// multiplicity any of them has it with, in order. Values of different
+/// vectors closer than `tolerance` to the first of a group are that
+/// group's one value: the group's first (smallest), but the last group's
+/// last (largest), so that the ends stay where they are. Two values of one
+/// vector are never made one (they are its own knots, not rounding of
+/// another's): a knot within `tolerance` of an end, or of another knot of
+/// its vector, stays a knot of its own. [`snap_knots`] puts a vector on
+/// these values.
 pub fn knot_union(vectors: &[&[f64]], tolerance: f64) -> Vec<f64> {
     let groups = groups(vectors, tolerance);
     let mut union = Vec::new();
@@ -62,7 +65,8 @@ pub fn snap_knots(knots: &[f64], vectors: &[&[f64]], tolerance: f64) -> Vec<f64>
 }
 
 /// The distinct values of the vectors in groups closer than `tolerance` to
-/// the group's first: each group's value and members.
+/// the group's first, no two of a group in one vector: each group's value
+/// and members.
 fn groups(vectors: &[&[f64]], tolerance: f64) -> Vec<(f64, Vec<f64>)> {
     let mut values: Vec<f64> = vectors.iter().flat_map(|v| v.iter().copied()).collect();
     values.sort_by(f64::total_cmp);
@@ -70,7 +74,11 @@ fn groups(vectors: &[&[f64]], tolerance: f64) -> Vec<(f64, Vec<f64>)> {
     let mut groups: Vec<(f64, Vec<f64>)> = Vec::new();
     for v in values {
         match groups.last_mut() {
-            Some((first, members)) if v - *first <= tolerance => members.push(v),
+            Some((first, members))
+                if v - *first <= tolerance && !vectors.iter().any(|k| k.contains(&v) && members.iter().any(|m| k.contains(m))) =>
+            {
+                members.push(v)
+            }
             _ => groups.push((v, vec![v])),
         }
     }
@@ -208,8 +216,26 @@ mod tests {
         let worst = parameters().map(|u| (mixed[0].point(u) - (a[0].point(u) + b[0].point(u)) * 0.5).norm()).fold(0.0, f64::max);
         assert!(worst < 1e-12, "{worst:e}");
         // The ends stay the ends.
-        let union = knot_union(&[&[0.0, 0.0, 1.0 - 1e-15, 1.0, 1.0], &[0.0, 1e-15, 1.0]], 1e-12);
-        assert_eq!(union, [0.0, 0.0, 1.0, 1.0, 1.0]);
+        let union = knot_union(&[&[0.0, 0.0, 1.0, 1.0], &[1e-15, 1e-15, 1.0 - 1e-15, 1.0 - 1e-15]], 1e-12);
+        assert_eq!(union, [0.0, 0.0, 1.0, 1.0]);
+    }
+
+    /// A vector's own knots are never made one, however close: a knot
+    /// within rounding of an end, or of another knot of its curve, stays
+    /// one of its own, and the curve mixes, with itself too.
+    #[test]
+    fn knots_of_one_curve_stay_apart() {
+        let union = knot_union(&[&[0.0, 0.0, 1e-13, 1.0, 1.0], &[0.0, 0.0, 1.0, 1.0]], 1e-12);
+        assert_eq!(union, [0.0, 0.0, 1e-13, 1.0, 1.0]);
+        let b = vec![curve(3, &[0.5], 1.5)];
+        for interior in [vec![1e-13, 0.5], vec![0.5, 1.0 - 1e-13], vec![0.5, 0.5 + 5e-13]] {
+            let a = vec![curve(3, &interior, 0.5)];
+            assert_eq!(mix(&[a.clone()], &[1.0]).unwrap(), a, "{interior:?}");
+            let mixed = mix(&[a.clone(), b.clone()], &[0.5, 0.5]).unwrap();
+            assert_eq!(mixed[0].knots, a[0].knots, "{interior:?}");
+            let worst = parameters().map(|u| (mixed[0].point(u) - (a[0].point(u) + b[0].point(u)) * 0.5).norm()).fold(0.0, f64::max);
+            assert!(worst < 1e-12, "{interior:?}: {worst:e}");
+        }
     }
 
     /// The weights must be weights: finite, at least 0 and adding up to 1
