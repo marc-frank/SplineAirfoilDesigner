@@ -164,7 +164,7 @@ fn the_missing_fit_notice_and_remove_them() {
     }
     h.run_steps(3);
     let g = h.state().mix_group().unwrap();
-    let said = format!("1 of 3 airfoils have no fit with degree {} and {} sections: naca4415", g.degree, g.sections);
+    let said = format!("1 of 3 airfoils has no fit with degree {} and {} sections: naca4415", g.degree, g.sections);
     assert!(h.query_by_label_contains(&said).is_some(), "the notice");
     assert_eq!(h.state().mix_active().len(), 2, "4415 is left out");
     assert!((mixed_sum(h.state()) - 1.0).abs() < 1e-12);
@@ -665,8 +665,9 @@ fn adjusting_notes_what_is_gone() {
     let gone = format!("The fit of naca2412 that run {number} mixed is no longer in the project: its newest fit of the group is mixed in its place");
     assert!(h.query_by_label_contains(&gone).is_some(), "the notice of the fit gone");
     let g = app.mix_group().unwrap();
-    let missing = format!("1 of 3 airfoils have no fit with degree {} and {} sections: naca0012", g.degree, g.sections);
-    assert!(h.query_by_label_contains(&missing).is_some(), "the notice of the airfoil gone");
+    let missing = "naca0012 is no longer in the project: left out of the mix";
+    assert!(h.query_by_label_contains(missing).is_some(), "the notice of the airfoil gone, for what it is");
+    assert!(h.query_by_label_contains(&format!("has no fit with degree {}", g.degree)).is_none(), "not said to have no fit");
     assert!(h.query_by_role_and_label(Role::Button, "Remove naca0012").is_some(), "its row");
     shot(&mut h, "mixing_adjusted_gone");
     h.state_mut().set_theme(Some(crate::theme::ThemeMode::Light), None);
@@ -674,7 +675,7 @@ fn adjusting_notes_what_is_gone() {
     shot(&mut h, "mixing_adjusted_gone_light");
     h.get_by_role_and_label(Role::Button, "Remove them").click();
     h.run_steps(3);
-    assert!(h.state().mix.missing.is_empty() && h.query_by_label_contains(&missing).is_none());
+    assert!(h.state().mix.missing.is_empty() && h.query_by_label_contains(missing).is_none());
     // Its fit chosen, the fit gone is no longer noted.
     h.state_mut().set_mix_run(0, Some(newest));
     h.run_steps(2);

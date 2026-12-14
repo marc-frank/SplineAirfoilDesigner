@@ -45,8 +45,13 @@ mixing-add-to-project-tip = Store the mix as an airfoil of the project, with the
 # What Add to project does.
 mixing-plan = Adds the mix to the project as an airfoil of its own
 mixing-why-no-project = No project yet: open the airfoils to mix first (Ctrl+O)
-mixing-why-no-fits = No fits to mix yet: fit the airfoils first (Ctrl+Enter)
-mixing-why-fewer = Choose two airfoils or more with a fit of degree { $degree } and { $sections } sections
+# Fit > Fit all airfoils works in Mixing too; Ctrl+Enter (Fit spline) is a key of Fitting only.
+mixing-why-no-fits = No fits to mix yet: fit the airfoils first (Fit > Fit all airfoils)
+mixing-why-fewer =
+    Choose two airfoils or more with a fit of degree { $degree } and { $sections ->
+        [one] { $sections } section
+       *[other] { $sections } sections
+    }
 mixing-why-failed = These fits do not mix: { $error }
 mixing-status-added = Added { $name } to the project as run { $run }
 mixing-status-failed = The mix was not added: { $error }
@@ -91,11 +96,30 @@ mixing-handle-tip = Drag along the spoke, or use the arrow keys
 mixing-handle-locked-tip = Locked: unlock its weight to move it
 mixing-centre = Centre of the mix
 mixing-centre-tip = Drag to move every unlocked weight at once
-# The notice of chosen airfoils without a fit of the group ($names: theirs).
-mixing-unfitted = { $n } of { $m } airfoils have no fit with degree { $degree } and { $sections } sections: { $names }
+# The notice of chosen airfoils without a fit of the group ($names: theirs; $m: the airfoils listed).
+mixing-unfitted =
+    { $n } of { $m } airfoils { $n ->
+        [one] has
+       *[other] have
+    } no fit with degree { $degree } and { $sections ->
+        [one] { $sections } section
+       *[other] { $sections } sections
+    }: { $names }
+# The notice of the sources of a stored mix adjusted whose airfoil the project no longer holds ($names: theirs).
+mixing-missing-notice =
+    { $names } { $n ->
+        [one] is
+       *[other] are
+    } no longer in the project: left out of the mix
+# Both notices in one ($unfitted: mixing-unfitted; $missing: mixing-missing-notice).
+mixing-notice-both = { $unfitted }. { $missing }
 mixing-remove-them = Remove them
 mixing-remove-them-tip = Take the airfoils without a fit of this group out of the mix
-mixing-unfitted-row = No fit with degree { $degree } and { $sections } sections: left out of the mix
+mixing-unfitted-row =
+    No fit with degree { $degree } and { $sections ->
+        [one] { $sections } section
+       *[other] { $sections } sections
+    }: left out of the mix
 mixing-invitation = Add airfoils to mix
 mixing-invitation-text = Mix the fits of airfoils that share a degree and a number of sections, by weights set on a chart. The mix is exact: its control points are the weighted sum of the fits'.
 
@@ -108,7 +132,11 @@ mixing-popup-fits =
         [one] { $count } fit
        *[other] { $count } fits
     }
-mixing-popup-no-fit = No fit with degree { $degree } and { $sections } sections
+mixing-popup-no-fit =
+    No fit with degree { $degree } and { $sections ->
+        [one] { $sections } section
+       *[other] { $sections } sections
+    }
 mixing-popup-chosen = In the mix already
 mixing-popup-none = No airfoil matches
 

@@ -1348,8 +1348,10 @@ impl App {
     fn fit_menu(&mut self, ui: &mut Ui, p: &Palette) {
         let fitting = self.fitting();
         let (all, selected) = (self.fit_all_label(), self.fit_selected_label());
+        // Ctrl+Enter is a key of Fitting: Mixing does not take it.
+        let fit_key = if self.mode == crate::mixing::Mode::Fitting { "Ctrl+Enter" } else { "" };
         let entries = [
-            (crate::i18n::s("menu-fit-spline"), "Ctrl+Enter"),
+            (crate::i18n::s("menu-fit-spline"), fit_key),
             (all.as_str(), ""),
             (selected.as_str(), ""),
             (crate::i18n::s("menu-cancel-fit"), "Esc"),

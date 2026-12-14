@@ -258,15 +258,26 @@ impl App {
             crate::report::notice_block(ui, &p, &Notice { text, actions: vec![] }, Some(3));
             ui.add_space(size::LABEL_GAP);
         }
-        // The airfoils without a fit of the group, and those of a stored
-        // mix the project no longer holds: the notice, and its fix.
+        // The airfoils without a fit of the group, and the sources of a
+        // stored mix the project no longer holds, each said for what it
+        // is: the notice, and its fix.
         let unfitted = self.mix_unfitted();
         let missing = self.mix.missing.len();
         if let (false, Some(group)) = (unfitted.is_empty() && missing == 0, self.mix_group()) {
-            let mut names: Vec<String> = unfitted.iter().map(|&i| self.mix.chosen[i].name.clone()).collect();
-            names.extend(self.mix.missing.iter().map(|s| s.name.clone()));
-            let more = [("n", (unfitted.len() + missing).into()), ("m", (self.mix.chosen.len() + missing).into()), ("names", names.join(", ").into())];
-            let text = self.group_words("mixing-unfitted", group, &more);
+            let names: Vec<String> = unfitted.iter().map(|&i| self.mix.chosen[i].name.clone()).collect();
+            let listed = self.mix.chosen.len() + missing;
+            let no_fit = (!unfitted.is_empty()).then(|| {
+                let more = [("n", unfitted.len().into()), ("m", listed.into()), ("names", names.join(", ").into())];
+                self.group_words("mixing-unfitted", group, &more)
+            });
+            let gone = (missing > 0).then(|| {
+                let names: Vec<&str> = self.mix.missing.iter().map(|s| s.name.as_str()).collect();
+                i18n::tf("mixing-missing-notice", &[("n", missing.into()), ("names", names.join(", ").into())])
+            });
+            let text = match (no_fit, gone) {
+                (Some(a), Some(b)) => i18n::tf("mixing-notice-both", &[("unfitted", a.into()), ("missing", b.into())]),
+                (a, b) => a.or(b).unwrap_or_default(),
+            };
             let notice = Notice { text, actions: vec![(i18n::t("mixing-remove-them"), NoticeAction::RemoveUnfitted)] };
             ui.add_space(size::CONTROL_GAP);
             if crate::report::notice_block(ui, &p, &notice, Some(3)) == Some(NoticeAction::RemoveUnfitted) {

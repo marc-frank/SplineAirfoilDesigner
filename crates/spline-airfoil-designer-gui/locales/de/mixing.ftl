@@ -46,8 +46,13 @@ mixing-add-to-project-tip = Die Mischung als Profil des Projekts speichern, mit 
 # Was „Zum Projekt hinzufügen“ tut.
 mixing-plan = Fügt die Mischung dem Projekt als eigenes Profil hinzu
 mixing-why-no-project = Noch kein Projekt: zuerst die zu mischenden Profile öffnen (Strg+O)
-mixing-why-no-fits = Noch keine Anpassungen zum Mischen: zuerst die Profile anpassen (Strg+Eingabe)
-mixing-why-fewer = Zwei oder mehr Profile mit einer Anpassung vom Grad { $degree } mit { $sections } Abschnitten wählen
+# Anpassen > Alle Profile anpassen geht auch in der Mischung; Strg+Eingabe (Spline anpassen) nur in der Anpassung.
+mixing-why-no-fits = Noch keine Anpassungen zum Mischen: zuerst die Profile anpassen (Anpassen > Alle Profile anpassen)
+mixing-why-fewer =
+    Zwei oder mehr Profile mit einer Anpassung vom Grad { $degree } mit { $sections ->
+        [one] { $sections } Abschnitt
+       *[other] { $sections } Abschnitten
+    } wählen
 mixing-why-failed = Diese Anpassungen lassen sich nicht mischen: { $error }
 mixing-status-added = { $name } als Lauf { $run } zum Projekt hinzugefügt
 mixing-status-failed = Die Mischung wurde nicht hinzugefügt: { $error }
@@ -78,7 +83,7 @@ mixing-fit-item =
     }
 mixing-fit-item-short = Lauf { $run }, { $points }
 mixing-no-fit = Keine Anpassung dieser Gruppe
-mixing-weight-tip = Sein Anteil an der Mischung, 0 bis 1: die anderen nicht gesperrten Gewichte machen Platz
+mixing-weight-tip = Sein Anteil an der Mischung, 0 bis 1: Die anderen nicht gesperrten Gewichte machen Platz
 mixing-weight-locked = Gesperrt: das Gewicht entsperren, um es zu ändern
 mixing-lock = Gewicht von { $name } sperren
 mixing-lock-tip = Dieses Gewicht halten, während sich die anderen ändern
@@ -92,13 +97,32 @@ mixing-handle-tip = Entlang der Speiche ziehen oder die Pfeiltasten verwenden
 mixing-handle-locked-tip = Gesperrt: sein Gewicht entsperren, um es zu bewegen
 mixing-centre = Mitte der Mischung
 mixing-centre-tip = Ziehen, um alle nicht gesperrten Gewichte zugleich zu bewegen
-# Der Hinweis auf gewählte Profile ohne Anpassung der Gruppe ($names: ihre Namen).
-mixing-unfitted = { $n } von { $m } Profilen haben keine Anpassung vom Grad { $degree } mit { $sections } Abschnitten: { $names }
+# Der Hinweis auf gewählte Profile ohne Anpassung der Gruppe ($names: ihre Namen; $m: die aufgeführten Profile).
+mixing-unfitted =
+    { $n } von { $m } Profilen { $n ->
+        [one] hat
+       *[other] haben
+    } keine Anpassung vom Grad { $degree } mit { $sections ->
+        [one] { $sections } Abschnitt
+       *[other] { $sections } Abschnitten
+    }: { $names }
+# Der Hinweis auf Quellen der bearbeiteten gespeicherten Mischung, deren Profil das Projekt nicht mehr enthält ($names: ihre Namen).
+mixing-missing-notice =
+    { $names } { $n ->
+        [one] ist
+       *[other] sind
+    } nicht mehr im Projekt: nicht in der Mischung
+# Beide Hinweise in einem ($unfitted: mixing-unfitted; $missing: mixing-missing-notice).
+mixing-notice-both = { $unfitted }. { $missing }
 mixing-remove-them = Diese entfernen
 mixing-remove-them-tip = Die Profile ohne Anpassung dieser Gruppe aus der Mischung nehmen
-mixing-unfitted-row = Keine Anpassung vom Grad { $degree } mit { $sections } Abschnitten: nicht in der Mischung
+mixing-unfitted-row =
+    Keine Anpassung vom Grad { $degree } mit { $sections ->
+        [one] { $sections } Abschnitt
+       *[other] { $sections } Abschnitten
+    }: nicht in der Mischung
 mixing-invitation = Profile zum Mischen hinzufügen
-mixing-invitation-text = Die Anpassungen von Profilen mit gleichem Grad und gleicher Anzahl Abschnitte mischen, mit Gewichten, die Sie im Diagramm setzen. Die Mischung ist exakt: ihre Kontrollpunkte sind die gewichtete Summe derer der Anpassungen.
+mixing-invitation-text = Die Anpassungen von Profilen mit gleichem Grad und gleicher Anzahl Abschnitte mischen, mit Gewichten, die Sie im Diagramm setzen. Die Mischung ist exakt, denn ihre Kontrollpunkte sind die gewichtete Summe derer der Anpassungen.
 
 ## Die Liste „Profil hinzufügen“
 
@@ -109,7 +133,11 @@ mixing-popup-fits =
         [one] { $count } Anpassung
        *[other] { $count } Anpassungen
     }
-mixing-popup-no-fit = Keine Anpassung vom Grad { $degree } mit { $sections } Abschnitten
+mixing-popup-no-fit =
+    Keine Anpassung vom Grad { $degree } mit { $sections ->
+        [one] { $sections } Abschnitt
+       *[other] { $sections } Abschnitten
+    }
 mixing-popup-chosen = Bereits in der Mischung
 mixing-popup-none = Kein Profil passt
 
@@ -134,8 +162,8 @@ mixing-not-a-mix = Lauf { $run } ist keine Mischung
 # Der Hinweis auf Anpassungen, die eine gespeicherte Mischung nannte und die fehlen ($names: ihre Profile).
 mixing-gone =
     { $n ->
-        [one] Die Anpassung von { $names }, die Lauf { $run } mischte, ist nicht mehr im Projekt: ihre neueste Anpassung der Gruppe wird an ihrer Stelle gemischt
-       *[other] Die Anpassungen von { $names }, die Lauf { $run } mischte, sind nicht mehr im Projekt: ihre neuesten Anpassungen der Gruppe werden an ihrer Stelle gemischt
+        [one] Die Anpassung von { $names }, die Lauf { $run } mischte, ist nicht mehr im Projekt: Stattdessen wird die neueste Anpassung des Profils in dieser Gruppe gemischt
+       *[other] Die Anpassungen von { $names }, die Lauf { $run } mischte, sind nicht mehr im Projekt: Stattdessen werden die neuesten Anpassungen der Profile in dieser Gruppe gemischt
     }
 # Eine Quelle der gespeicherten Mischung, deren Profil das Projekt nicht mehr enthält.
 mixing-missing = Nicht mehr im Projekt

@@ -1442,6 +1442,33 @@ impl App {
 mod tests {
     use super::*;
 
+    /// A count says its noun in the number it takes, in both languages: one
+    /// section is a valid group, one airfoil without a fit a valid notice.
+    #[test]
+    fn counts_agree_with_their_nouns() {
+        use spline_airfoil_designer::i18n::{with_locale, Locale};
+        let group = |id: &str, sections: usize, more: &[(&str, i18n::FluentValue)]| {
+            let mut args: Vec<(&str, i18n::FluentValue)> = vec![("degree", 5.into()), ("sections", sections.into())];
+            args.extend(more.iter().cloned());
+            i18n::tf(id, &args)
+        };
+        let unfitted = [("n", 1.into()), ("m", 3.into()), ("names", "naca4415".into())];
+        with_locale(Locale::En, || {
+            assert_eq!(group("mixing-why-fewer", 1, &[]), "Choose two airfoils or more with a fit of degree 5 and 1 section");
+            assert_eq!(group("mixing-popup-no-fit", 1, &[]), "No fit with degree 5 and 1 section");
+            assert_eq!(group("mixing-unfitted-row", 2, &[]), "No fit with degree 5 and 2 sections: left out of the mix");
+            assert_eq!(group("mixing-unfitted", 1, &unfitted), "1 of 3 airfoils has no fit with degree 5 and 1 section: naca4415");
+            let two = [("n", 2.into()), ("m", 3.into()), ("names", "a, b".into())];
+            assert_eq!(group("mixing-unfitted", 2, &two), "2 of 3 airfoils have no fit with degree 5 and 2 sections: a, b");
+            assert_eq!(i18n::tf("mixing-missing-notice", &[("n", 1.into()), ("names", "naca0012".into())]), "naca0012 is no longer in the project: left out of the mix");
+        });
+        with_locale(Locale::De, || {
+            assert_eq!(group("mixing-why-fewer", 1, &[]), "Zwei oder mehr Profile mit einer Anpassung vom Grad 5 mit 1 Abschnitt wählen");
+            assert_eq!(group("mixing-unfitted", 1, &unfitted), "1 von 3 Profilen hat keine Anpassung vom Grad 5 mit 1 Abschnitt: naca4415");
+            assert_eq!(group("mixing-popup-no-fit", 3, &[]), "Keine Anpassung vom Grad 5 mit 3 Abschnitten");
+        });
+    }
+
     /// The mode is kept by its name; anything else is Fitting.
     #[test]
     fn the_mode_is_kept_by_name() {
