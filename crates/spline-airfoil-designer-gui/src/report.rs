@@ -1113,7 +1113,7 @@ impl App {
             }
         }
         // The curve as fitted.
-        let optimizer = run.map(|r| r.optimization_config.optimizer.display_name()).unwrap_or("");
+        let optimizer = run.map(|r| r.method_name()).unwrap_or("");
         let mut curve = Vec::new();
         if !optimizer.is_empty() {
             curve.push(fact(t("plots-fact-optimizer"), optimizer));

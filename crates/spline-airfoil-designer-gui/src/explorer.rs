@@ -1116,7 +1116,7 @@ impl App {
             "runlog-applied-run",
             &[
                 ("run", run.number.into()),
-                ("optimizer", run.optimization_config.optimizer.display_name().into()),
+                ("optimizer", run.method_name().into()),
                 ("degree", run.spline_config.degree.into()),
                 ("count", run.spline_config.num_control_points.into()),
                 ("sections", run.spline_config.num_sections.into()),
@@ -1824,7 +1824,7 @@ impl App {
         let (c, o, r) = (&run.spline_config, &run.optimization_config, &run.result);
         let yes_no = |b: bool| i18n::t(if b { "runlog-yes" } else { "runlog-no" });
         let mut pairs = vec![
-            (i18n::t("runlog-info-optimizer"), o.optimizer.display_name().to_string()),
+            (i18n::t("runlog-info-optimizer"), run.method_name().to_string()),
             (i18n::t("runlog-info-degree"), c.degree.to_string()),
             (i18n::t("runlog-info-control-points"), crate::sidebar::count_text(&r.section_counts())),
         ];
