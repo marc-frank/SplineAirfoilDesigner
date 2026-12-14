@@ -155,7 +155,8 @@ mixing-status-mixing =
         [one] { $count } Profil wird gemischt
        *[other] { $count } Profile werden gemischt
     }
-mixing-status-mixing-first = Die ersten { $count } von { $total } ausgewählten Profilen werden gemischt: eine Mischung enthält höchstens { $count }
+# Mehr Profile ausgewählt, als eine Mischung enthält: die mit einer Anpassung der Gruppe zuerst.
+mixing-status-mixing-some = { $count } der { $total } ausgewählten Profile werden gemischt: Eine Mischung enthält höchstens { $count }
 
 ## Die Schritte des Rückgängig-Verlaufs der Mischung, wie Bearbeiten > Rückgängig und Wiederholen sie nennen
 

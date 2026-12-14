@@ -826,54 +826,68 @@ impl App {
     }
 
     /// Mix selected airfoils: a new mix of the selected rows' airfoils, in
-    /// the log's order (the first 12), in Mixing. The group mixed is the
-    /// one the most of them have a fit of (a selected run's airfoil
-    /// counting its selected runs' groups only), ties going to the group
-    /// of the most airfoils of the project; each mixes its newest selected
-    /// run of the group, else its newest fit of it. Equal weights. One
-    /// step of the mix's history.
+    /// Mixing. The group mixed is the one the most of them have a fit of
+    /// (a selected run's airfoil counting its selected runs' groups only),
+    /// ties going to the group of the most airfoils of the project. Of
+    /// more than 12, those with a fit of the group are taken first, in the
+    /// log's order, then the others in theirs; the mix lists them in the
+    /// log's order. Each mixes its newest selected run of the group, else
+    /// its newest fit of it. Equal weights. One step of the mix's history.
     pub fn mix_selected_airfoils(&mut self) {
         if let Some(why) = self.mix_selected_why_not() {
             return self.set_status(why);
         }
         let selected = self.selected_airfoils();
         let airfoils: Vec<AirfoilKey> = self.airfoils_in_log_order().into_iter().filter(|k| selected.contains(k)).collect();
-        // The selected runs (a search's: the fit it ended on), newest first.
-        let mut runs: Vec<&spline_airfoil_designer::project::Run> =
-            self.projects.selected.iter().filter(|r| !matches!(r, Row::Airfoil(_))).filter_map(|&r| self.projects.run_of_row(r)).collect();
-        if let Some(file) = self.projects.file.as_ref() {
-            runs.sort_by_key(|r| std::cmp::Reverse(core::age(r, file)));
+        // The selected runs (a search's: the fit it ended on) of each
+        // airfoil, newest first: found once, however many are selected.
+        let mut runs: HashMap<AirfoilKey, Vec<&Run>> = HashMap::new();
+        for r in self.projects.selected.iter().filter(|r| !matches!(r, Row::Airfoil(_))).filter_map(|&r| self.projects.run_of_row(r)) {
+            runs.entry(r.airfoil).or_default().push(r);
         }
-        let groups_of = |key: AirfoilKey| -> Vec<MixGroup> {
-            let mut own: Vec<MixGroup> = runs.iter().filter(|r| r.airfoil == key).map(|r| MixGroup::of(&r.result)).collect();
-            if own.is_empty() {
-                own = self.mix_index().and_then(|i| i.fits.get(&key)).into_iter().flatten().map(|(g, _)| *g).collect();
+        if let Some(file) = self.projects.file.as_ref() {
+            for list in runs.values_mut() {
+                list.sort_by_key(|r| std::cmp::Reverse(core::age(r, file)));
             }
-            own.sort();
-            own.dedup();
-            own
-        };
-        let order = self.mix_groups();
-        let mut counts: Vec<(MixGroup, usize)> = order.iter().map(|&(g, _)| (g, 0)).collect();
-        for &key in &airfoils {
-            for g in groups_of(key) {
-                if let Some(c) = counts.iter_mut().find(|(h, _)| *h == g) {
-                    c.1 += 1;
-                }
-            }
+        }
+        let index = self.mix_index();
+        let groups: Vec<Vec<MixGroup>> = airfoils
+            .iter()
+            .map(|key| {
+                let mut own: Vec<MixGroup> = match runs.get(key) {
+                    Some(list) => list.iter().map(|r| MixGroup::of(&r.result)).collect(),
+                    None => index.and_then(|i| i.fits.get(key)).into_iter().flatten().map(|(g, _)| *g).collect(),
+                };
+                own.sort();
+                own.dedup();
+                own
+            })
+            .collect();
+        let mut counts: HashMap<MixGroup, usize> = HashMap::new();
+        for g in groups.iter().flatten() {
+            *counts.entry(*g).or_default() += 1;
         }
         // The most; the first of them in the project's order.
-        let best = counts.iter().map(|c| c.1).max().unwrap_or(0);
-        let group = counts.iter().find(|c| c.1 == best).map(|c| c.0);
-        let taken: Vec<AirfoilKey> = airfoils.iter().copied().take(MAX_AIRFOILS).collect();
-        let weight = 1.0 / taken.len().max(1) as f64;
-        let chosen: Vec<Chosen> = taken
+        let best = counts.values().copied().max().unwrap_or(0);
+        let group = self.mix_groups().into_iter().map(|(g, _)| g).find(|g| counts.get(g) == Some(&best));
+        // Those with a fit of the group first, the places left to the
+        // others; in the log's order.
+        let fitted = |k: &usize| group.is_some_and(|g| groups[*k].contains(&g));
+        let mut places: Vec<usize> = (0..airfoils.len()).filter(fitted).take(MAX_AIRFOILS).collect();
+        let left = MAX_AIRFOILS - places.len();
+        places.extend((0..airfoils.len()).filter(|k| !fitted(k)).take(left));
+        places.sort_unstable();
+        let weight = 1.0 / places.len().max(1) as f64;
+        let chosen: Vec<Chosen> = places
             .iter()
-            .map(|&key| {
-                let run = runs.iter().find(|r| r.airfoil == key && Some(MixGroup::of(&r.result)) == group).map(|r| r.number);
+            .map(|&k| {
+                let key = airfoils[k];
+                let run = runs.get(&key).and_then(|list| list.iter().find(|r| Some(MixGroup::of(&r.result)) == group)).map(|r| r.number);
                 Chosen { airfoil: key, name: self.projects.airfoil_name(key).to_string(), run, weight, locked: false, gone: None }
             })
             .collect();
+        drop(runs);
+        let count = chosen.len();
         self.mix_step(|app| {
             app.mix.chosen = chosen;
             app.mix.missing.clear();
@@ -884,9 +898,9 @@ impl App {
         });
         self.set_mode(Mode::Mixing);
         let status = if airfoils.len() > MAX_AIRFOILS {
-            i18n::tf("mixing-status-mixing-first", &[("count", MAX_AIRFOILS.into()), ("total", airfoils.len().into())])
+            i18n::tf("mixing-status-mixing-some", &[("count", count.into()), ("total", airfoils.len().into())])
         } else {
-            i18n::tf("mixing-status-mixing", &[("count", taken.len().into())])
+            i18n::tf("mixing-status-mixing", &[("count", count.into())])
         };
         self.set_status(status);
     }

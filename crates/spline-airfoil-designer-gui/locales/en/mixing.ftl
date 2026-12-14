@@ -154,7 +154,8 @@ mixing-status-mixing =
         [one] { $count } airfoil
        *[other] { $count } airfoils
     }
-mixing-status-mixing-first = Mixing the first { $count } of { $total } selected airfoils: a mix holds { $count } at most
+# More airfoils selected than a mix holds: those with a fit of the group are taken first.
+mixing-status-mixing-some = Mixing { $count } of the { $total } selected airfoils: a mix holds { $count } at most
 
 ## The steps of the mix's undo history, as Edit > Undo and Redo name them
 
