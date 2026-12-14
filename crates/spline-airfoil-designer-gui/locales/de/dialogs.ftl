@@ -61,7 +61,7 @@ dialogs-load-how =
             }
     }
 
-# Wie die Profile beim Laden platziert wurden, nach einem Komma in der Statuszeile.
+# Wie die Profile beim Laden platziert wurden (dialogs::placed_words, nur für Tests).
 dialogs-placed-normalized = normiert
 dialogs-placed-aligned = ausgerichtet
 dialogs-placed-both = normiert und ausgerichtet

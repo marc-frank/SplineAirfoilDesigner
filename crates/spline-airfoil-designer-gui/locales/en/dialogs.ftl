@@ -61,7 +61,7 @@ dialogs-load-how =
             }
     }
 
-# How airfoils were placed as they loaded, after a comma in the status line.
+# How airfoils were placed as they loaded (dialogs::placed_words, tests only).
 dialogs-placed-normalized = normalized
 dialogs-placed-aligned = aligned
 dialogs-placed-both = normalized and aligned
