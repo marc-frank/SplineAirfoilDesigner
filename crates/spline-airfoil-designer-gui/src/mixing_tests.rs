@@ -739,11 +739,10 @@ fn mix_selected_airfoils_from_the_log() {
     assert_eq!(h.state_mut().mix_selected_why_not().as_deref(), Some("The selected airfoils have no fits to mix yet: fit them first"));
 }
 
-/// Of more selected airfoils than a mix holds, those with a fit of the
-/// group are taken first, in the log's order: unfitted ones do not take
-/// the places of fitted ones.
+/// A mix holds as many airfoils as are selected: the unfitted join it
+/// left out of the mix, in the log's order.
 #[test]
-fn mixing_more_selected_airfoils_than_a_mix_holds() {
+fn mixing_many_selected_airfoils() {
     let codes = ["0006", "0008", "0009", "0010", "0012", "0015", "0018", "1408", "1410", "1412", "2408", "2410", "2412", "2415", "4412"];
     let (mut h, keys) = naca_airfoils(&codes);
     h.state_mut().fit_airfoils(false);
@@ -760,10 +759,10 @@ fn mixing_more_selected_airfoils_than_a_mix_holds() {
     h.run_steps(2);
     let app = h.state();
     let chosen: Vec<_> = app.mix.chosen.iter().map(|c| c.airfoil).collect();
-    assert_eq!(chosen.len(), crate::mixing::MAX_AIRFOILS);
-    assert!(chosen.iter().all(|k| !unfitted.contains(k)), "{chosen:?}");
-    assert_eq!(app.mix_active().len(), crate::mixing::MAX_AIRFOILS);
-    assert_eq!(app.status, "Mixing 12 of the 15 selected airfoils: a mix holds 12 at most");
+    assert_eq!(chosen.len(), codes.len());
+    assert_eq!(app.mix_active().len(), codes.len() - unfitted.len());
+    assert!(app.mix_active().iter().all(|(i, _)| !unfitted.contains(&chosen[*i])));
+    assert_eq!(app.status, "Mixing 15 airfoils");
 }
 
 /// In Mixing, Save fitted airfoil, Save spline and Export CAD write the

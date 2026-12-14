@@ -67,7 +67,6 @@ mixing-title-empty = New mix
 mixing-airfoils = Airfoils
 mixing-add-airfoil = Add airfoil
 mixing-add-airfoil-tip = Choose an airfoil of the project to mix
-mixing-add-limit = A mix holds { $count } airfoils at most
 mixing-equal = Equal weights
 mixing-equal-tip = Give the unlocked airfoils equal shares of what the locked leave
 mixing-equal-done = The unlocked weights are equal already
@@ -184,8 +183,6 @@ mixing-status-mixing =
         [one] { $count } airfoil
        *[other] { $count } airfoils
     }
-# More airfoils selected than a mix holds: those with a fit of the group are taken first.
-mixing-status-mixing-some = Mixing { $count } of the { $total } selected airfoils: a mix holds { $count } at most
 
 ## The steps of the mix's undo history, as Edit > Undo and Redo name them
 

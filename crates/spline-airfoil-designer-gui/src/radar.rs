@@ -7,9 +7,17 @@
 //! equal share `1/n` stands at half the radius whatever `n` is (two spokes
 //! are not warped). The weight polygon's edges are straight in the weights
 //! and drawn warped, as the grid rings are; the centre handle is the
-//! weights' centroid `sum w_i d_i` (`d_i` the unit spokes), warped as a
-//! vertex is, so it moves inside the outer ring and stands in the middle
-//! for equal weights.
+//! weights' centroid `(1/n) sum w_i d_i` (`d_i` the unit spokes), the
+//! average of the polygon's corners, warped as a vertex is: it stands in
+//! the middle for equal weights, and at half the radius for all the
+//! weight on one spoke (`1/n` warps to one half). Inside the polygon a
+//! mesh shows its shape: the polygon shrunk towards the centre handle to
+//! a quarter, a half and three quarters, and the lines from the handle to
+//! the corners, each cut to the polygon.
+//!
+//! The chart has no most spokes: where the labels at the spokes' ends
+//! would meet, those that would are left out (the one under the pointer
+//! or lit from the list is always shown).
 //!
 //! The weight math is pure functions here (set a weight, equal shares, the
 //! weights for a centroid, adding and removing a spoke, the lock rule),
@@ -22,9 +30,6 @@ use spline_airfoil_designer::formatting::number;
 
 use crate::theme::{size, typeface, Line, Palette};
 use crate::widgets;
-
-/// The most spokes the chart draws: the most airfoils a mix holds.
-pub const MAX_SPOKES: usize = 12;
 
 /// Weights (and sums of them) at or below this are none.
 const TINY: f64 = 1e-12;
@@ -79,14 +84,22 @@ pub fn unwarp_point(s: [f64; 2], n: usize) -> [f64; 2] {
     [s[0] * k, s[1] * k]
 }
 
-/// The weights' centroid `sum w_i d_i`: the middle for equal weights, the
-/// tip of a spoke for all the weight on it.
-pub fn centroid(weights: &[f64]) -> [f64; 2] {
+/// The weights' sum `sum w_i d_i` along their spokes.
+fn spoke_sum(weights: &[f64]) -> [f64; 2] {
     let n = weights.len();
     weights.iter().enumerate().fold([0.0, 0.0], |c, (i, &w)| {
         let d = spoke(i, n);
         [c[0] + w * d[0], c[1] + w * d[1]]
     })
+}
+
+/// The weights' centroid `(1/n) sum w_i d_i`, the average of the
+/// polygon's corners: the middle for equal weights, `1/n` along a spoke
+/// for all the weight on it (half the radius, warped).
+pub fn centroid(weights: &[f64]) -> [f64; 2] {
+    let n = weights.len().max(1) as f64;
+    let c = spoke_sum(weights);
+    [c[0] / n, c[1] / n]
 }
 
 /// How many weights are not locked.
@@ -247,9 +260,11 @@ pub fn solve_centroid(weights: &mut [f64], locked: &[bool], target: [f64; 2]) ->
         return false;
     }
     let before = weights.to_vec();
-    // In shares of the budget: the unlocked weights' own centroid.
-    let held = centroid(&(0..n).map(|i| if locked[i] { weights[i] } else { 0.0 }).collect::<Vec<_>>());
-    let goal = [(target[0] - held[0]) / budget, (target[1] - held[1]) / budget];
+    // In shares of the budget, and in sums along the spokes (n times the
+    // centroid): what the unlocked weights must add to the locked.
+    let held = spoke_sum(&(0..n).map(|i| if locked[i] { weights[i] } else { 0.0 }).collect::<Vec<_>>());
+    let k = n as f64;
+    let goal = [(k * target[0] - held[0]) / budget, (k * target[1] - held[1]) / budget];
     let tips: Vec<[f64; 2]> = free.iter().map(|&i| spoke(i, n)).collect();
     let start: Vec<f64> = free.iter().map(|&i| weights[i] / budget).collect();
     let shares = match reach(&tips, goal) {
@@ -430,9 +445,8 @@ pub struct RadarTexts<'a> {
     pub centre_tip: &'a str,
 }
 
-/// The radar chart of a mix's weights: one spoke an airfoil (at most
-/// [`MAX_SPOKES`]), each weight a handle along its spoke, the centroid a
-/// handle in the middle. Dragging a handle, or working it with the keys,
+/// The radar chart of a mix's weights: one spoke an airfoil, each weight
+/// a handle along its spoke, the centroid a handle in the middle. Dragging a handle, or working it with the keys,
 /// sets the weights in place; locked weights do not move.
 pub struct RadarChart<'a> {
     pub id: egui::Id,
@@ -471,14 +485,13 @@ enum Target {
 }
 
 /// What the pointer holds, kept from frame to frame.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 enum Grab {
     /// A handle, the pointer `offset` from its middle.
     Held(Target, egui::Vec2),
-    /// Pressed where handles lie on one another (bit `i` a spoke's, bit
-    /// [`MAX_SPOKES`] the centre's): the way the pointer first moves picks
-    /// one.
-    Pending { candidates: u32, origin: egui::Pos2 },
+    /// Pressed where handles lie on one another: the way the pointer
+    /// first moves picks one of them.
+    Pending { candidates: Vec<Target>, origin: egui::Pos2 },
 }
 
 /// The chart's disc on the screen for a frame.
@@ -562,7 +575,7 @@ impl RadarChart<'_> {
             centre_hovered: false,
             rect,
         };
-        let n = self.weights.len().min(self.names.len()).min(self.locked.len()).min(MAX_SPOKES);
+        let n = self.weights.len().min(self.names.len()).min(self.locked.len());
         if n == 0 {
             return out;
         }
@@ -623,18 +636,12 @@ impl RadarChart<'_> {
                         Grab::Held(Target::Vertex(i), egui::Vec2::ZERO)
                     }),
                     [(target, at, _)] => Some(Grab::Held(*target, *at - pos)),
-                    _ => {
-                        let bit = |t: &Target| match t {
-                            Target::Vertex(i) => 1u32 << i,
-                            Target::Centre => 1 << MAX_SPOKES,
-                        };
-                        Some(Grab::Pending { candidates: hits.iter().map(|h| bit(&h.0)).sum(), origin: pos })
-                    }
+                    _ => Some(Grab::Pending { candidates: hits.iter().map(|h| h.0).collect(), origin: pos }),
                 };
                 out.drag_started = grab.is_some();
             }
         }
-        if let (Some(Grab::Pending { candidates, origin }), Some(pos)) = (grab, chart.interact_pointer_pos()) {
+        if let (Some(Grab::Pending { candidates, origin }), Some(pos)) = (grab.clone(), chart.interact_pointer_pos()) {
             let moved = pos - origin;
             if moved.length() >= size::CONTROL_GAP {
                 let way = moved.normalized();
@@ -642,9 +649,12 @@ impl RadarChart<'_> {
                     let d = spoke(i, n);
                     way.x * d[0] as f32 + way.y * d[1] as f32
                 };
-                let spokes = (0..n).filter(|&i| candidates & (1 << i) != 0);
+                let spokes = candidates.iter().filter_map(|t| match *t {
+                    Target::Vertex(i) => Some(i),
+                    Target::Centre => None,
+                });
                 let best = spokes.max_by(|&a, &b| along(a).total_cmp(&along(b)));
-                let centre = candidates & (1 << MAX_SPOKES) != 0;
+                let centre = candidates.contains(&Target::Centre);
                 let target = match best {
                     Some(i) if along(i) > std::f32::consts::FRAC_1_SQRT_2 || !centre => Target::Vertex(i),
                     _ => Target::Centre,
@@ -656,7 +666,7 @@ impl RadarChart<'_> {
                 grab = Some(Grab::Held(target, at - origin));
             }
         }
-        if let (Some(Grab::Held(target, offset)), Some(pos)) = (grab, chart.interact_pointer_pos()) {
+        if let (Some(Grab::Held(target, offset)), Some(pos)) = (grab.clone(), chart.interact_pointer_pos()) {
             if chart.dragged() && (jumped || chart.drag_delta() != egui::Vec2::ZERO) {
                 let to = pos + offset;
                 out.changed |= match target {
@@ -671,14 +681,14 @@ impl RadarChart<'_> {
             grab = None;
         }
         out.dragging = grab.is_some();
-        ui.data_mut(|d| match grab {
+        ui.data_mut(|d| match grab.clone() {
             Some(g) => {
                 d.insert_temp(grab_id, g);
             }
             None => d.remove::<Grab>(grab_id),
         });
-        let held = match grab {
-            Some(Grab::Held(target, _)) => Some(target),
+        let held = match &grab {
+            Some(Grab::Held(target, _)) => Some(*target),
             _ => None,
         };
         // Under the pointer: the handle a press would take (the centre
@@ -758,19 +768,32 @@ impl RadarChart<'_> {
         }
 
         // The labels at the spokes' ends: the name, cut to its room, over
-        // the weight.
-        let labels: Vec<Label> = (0..n).map(|i| Label::new(&painter, &disc, rect, p, &self.names[i], weights[i], i)).collect();
-        let label_under = hover_pos.and_then(|pos| labels.iter().position(|l| l.rect.contains(pos)));
+        // the weight. One that would meet a label already placed is left
+        // out; the spoke under the pointer, or lit from the list, is
+        // placed first.
+        let first = match under {
+            Some(Target::Vertex(i)) => Some(i),
+            _ => self.highlight.filter(|&i| i < n),
+        };
+        let mut labels: Vec<Option<Label>> = (0..n).map(|_| None).collect();
+        for i in first.into_iter().chain((0..n).filter(|&i| Some(i) != first)) {
+            let label = Label::new(&painter, &disc, rect, p, &self.names[i], weights[i], i);
+            let clear = label.rect.expand(size::CONTROL_GAP / 2.0);
+            if labels.iter().flatten().all(|l| !l.rect.intersects(clear)) {
+                labels[i] = Some(label);
+            }
+        }
+        let label_under = hover_pos.and_then(|pos| labels.iter().position(|l| l.as_ref().is_some_and(|l| l.rect.contains(pos))));
         out.hovered = match under {
             Some(Target::Vertex(i)) => Some(i),
             _ => label_under,
         };
         out.centre_hovered = under == Some(Target::Centre);
         if under.is_some() || label_under.is_some() {
-            let cursor = match (under, grab) {
+            let cursor = match (under, grab.is_some()) {
                 (Some(Target::Centre), _) => egui::CursorIcon::Move,
-                (Some(_), Some(_)) => egui::CursorIcon::Grabbing,
-                (Some(_), None) => egui::CursorIcon::Grab,
+                (Some(_), true) => egui::CursorIcon::Grabbing,
+                (Some(_), false) => egui::CursorIcon::Grab,
                 (None, _) => egui::CursorIcon::Default,
             };
             ui.ctx().set_cursor_icon(cursor);
@@ -778,7 +801,7 @@ impl RadarChart<'_> {
                 Some(Target::Centre) => Some(self.texts.centre_tip.to_string()),
                 Some(Target::Vertex(_)) => Some(self.texts.handle_tip.to_string()),
                 // A name cut short is whole on hover.
-                None => label_under.and_then(|i| labels[i].cut.then(|| self.names[i].clone())),
+                None => label_under.and_then(|i| labels[i].as_ref().is_some_and(|l| l.cut).then(|| self.names[i].clone())),
             };
             if let Some(tip) = tip.filter(|t| !t.is_empty() && grab.is_none()) {
                 chart.on_hover_text(tip);
@@ -830,6 +853,11 @@ impl RadarChart<'_> {
         if n >= 2 {
             ring_values(&painter, &disc, p);
         }
+        if n > 2 {
+            for part in mesh(weights) {
+                Line::Thin.draw(&painter, &part.iter().map(|&s| disc.at(s)).collect::<Vec<_>>(), thin(p.rule), 0.0);
+            }
+        }
         let ink = egui::Stroke::new(Line::Medium.width(), p.ink);
         if n > 2 {
             Line::Medium.draw(&painter, &disc.outline(weights), ink, 0.0);
@@ -863,7 +891,7 @@ impl RadarChart<'_> {
                 focus(at);
             }
         }
-        for label in labels {
+        for label in labels.into_iter().flatten() {
             label.paint(&painter, p);
         }
         if out.changed {
@@ -871,6 +899,99 @@ impl RadarChart<'_> {
         }
         out
     }
+}
+
+/// The shares of the polygon's mesh: the polygon shrunk towards the
+/// centroid by each of these, drawn as rings inside it.
+pub const MESH_RINGS: [f64; 3] = [0.25, 0.5, 0.75];
+
+/// The mesh inside the weight polygon (three spokes or more), in the
+/// chart's unit disc: the polygon shrunk towards the centroid to each of
+/// [`MESH_RINGS`] and the lines from the centroid to the corners, each
+/// straight in the weights' plane, cut to the polygon and drawn warped as
+/// the polygon's edges are. A polyline a part.
+pub fn mesh(weights: &[f64]) -> Vec<Vec<[f64; 2]>> {
+    let n = weights.len();
+    if n < 3 {
+        return vec![];
+    }
+    let corners: Vec<[f64; 2]> = (0..n).map(|i| spoke(i, n)).zip(weights).map(|(d, &w)| [d[0] * w, d[1] * w]).collect();
+    let g = centroid(weights);
+    let towards = |c: [f64; 2], a: f64| [g[0] + a * (c[0] - g[0]), g[1] + a * (c[1] - g[1])];
+    let mut segments = Vec::with_capacity(n * (MESH_RINGS.len() + 1));
+    for &a in &MESH_RINGS {
+        for i in 0..n {
+            segments.push((towards(corners[i], a), towards(corners[(i + 1) % n], a)));
+        }
+    }
+    for &c in &corners {
+        segments.push((g, c));
+    }
+    let mut parts = Vec::new();
+    for (a, b) in segments {
+        for (t0, t1) in inside_parts(a, b, &corners) {
+            let steps = ((EDGE_SAMPLES as f64 * (t1 - t0)).ceil() as usize).max(1);
+            let at = |t: f64| warp_point([a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])], n);
+            parts.push((0..=steps).map(|k| at(t0 + (t1 - t0) * k as f64 / steps as f64)).collect());
+        }
+    }
+    parts
+}
+
+/// The stretches of the segment from `a` to `b` inside the polygon
+/// `corners` (closed; the even-odd rule), as intervals of its parameter
+/// from 0 at `a` to 1 at `b`, joined where they meet.
+fn inside_parts(a: [f64; 2], b: [f64; 2], corners: &[[f64; 2]]) -> Vec<(f64, f64)> {
+    let cross = |u: [f64; 2], v: [f64; 2]| u[0] * v[1] - u[1] * v[0];
+    let d = [b[0] - a[0], b[1] - a[1]];
+    let m = corners.len();
+    let mut cuts = vec![0.0, 1.0];
+    for k in 0..m {
+        let (p, q) = (corners[k], corners[(k + 1) % m]);
+        let e = [q[0] - p[0], q[1] - p[1]];
+        let den = cross(d, e);
+        if den.abs() <= TINY {
+            continue;
+        }
+        let w = [p[0] - a[0], p[1] - a[1]];
+        let (t, s) = (cross(w, e) / den, cross(w, d) / den);
+        if t > 0.0 && t < 1.0 && (-TINY..=1.0 + TINY).contains(&s) {
+            cuts.push(t);
+        }
+    }
+    cuts.sort_by(f64::total_cmp);
+    let mut parts: Vec<(f64, f64)> = Vec::new();
+    for pair in cuts.windows(2) {
+        let (t0, t1) = (pair[0], pair[1]);
+        if t1 - t0 <= TINY {
+            continue;
+        }
+        let mid = 0.5 * (t0 + t1);
+        if !contains(corners, [a[0] + mid * d[0], a[1] + mid * d[1]]) {
+            continue;
+        }
+        match parts.last_mut() {
+            Some(last) if t0 - last.1 <= TINY => last.1 = t1,
+            _ => parts.push((t0, t1)),
+        }
+    }
+    parts
+}
+
+/// Whether `q` is inside the closed polygon `corners` (the even-odd rule).
+fn contains(corners: &[[f64; 2]], q: [f64; 2]) -> bool {
+    let m = corners.len();
+    let mut inside = false;
+    for k in 0..m {
+        let (p, r) = (corners[k], corners[(k + 1) % m]);
+        if (p[1] > q[1]) != (r[1] > q[1]) {
+            let x = p[0] + (q[1] - p[1]) * (r[0] - p[0]) / (r[1] - p[1]);
+            if q[0] < x {
+                inside = !inside;
+            }
+        }
+    }
+    inside
 }
 
 /// A spoke's label: its name (cut to the room it has, with an ellipsis)
@@ -987,6 +1108,9 @@ mod tests {
         }
     }
 
+    /// The most spokes the tests try: the chart has no most.
+    const SPOKES: usize = 16;
+
     fn sum(weights: &[f64]) -> f64 {
         weights.iter().sum()
     }
@@ -1010,7 +1134,7 @@ mod tests {
         assert!(near(spoke(2, 4), [0.0, 1.0], 1e-15));
         assert!(near(spoke(3, 4), [-1.0, 0.0], 1e-15));
         assert!(near(spoke(1, 2), [0.0, 1.0], 1e-15), "two spokes: up and down");
-        for n in 1..=MAX_SPOKES {
+        for n in 1..=SPOKES {
             for i in 0..n {
                 let d = spoke(i, n);
                 assert!((d[0].hypot(d[1]) - 1.0).abs() < 1e-15);
@@ -1024,7 +1148,7 @@ mod tests {
     fn the_equal_share_stands_at_half_the_radius() {
         assert_eq!(exponent(1), 1.0);
         assert_eq!(exponent(2), 1.0);
-        for n in 2..=MAX_SPOKES {
+        for n in 2..=SPOKES {
             assert!((warp(1.0 / n as f64, n) - 0.5).abs() < 1e-14, "n = {n}");
             assert_eq!(warp(0.0, n), 0.0);
             assert_eq!(warp(1.0, n), 1.0);
@@ -1043,17 +1167,20 @@ mod tests {
         assert_eq!(warp_point([0.0, 0.0], 5), [0.0, 0.0]);
     }
 
-    /// The centroid: the middle for equal weights, a spoke's tip for all
-    /// the weight on it.
+    /// The centroid: the middle for equal weights, `1/n` along a spoke for
+    /// all the weight on it, which is half the radius warped.
     #[test]
     fn the_centroid_of_the_weights() {
-        for n in 2..=MAX_SPOKES {
+        for n in 2..=SPOKES {
             assert!(near(centroid(&vec![1.0 / n as f64; n]), [0.0, 0.0], 1e-15), "n = {n}");
             let mut one = vec![0.0; n];
             one[n - 1] = 1.0;
-            assert!(near(centroid(&one), spoke(n - 1, n), 1e-15));
+            let d = spoke(n - 1, n);
+            assert!(near(centroid(&one), [d[0] / n as f64, d[1] / n as f64], 1e-15));
+            let s = warp_point(centroid(&one), n);
+            assert!((s[0].hypot(s[1]) - 0.5).abs() < 1e-14, "n = {n}: half the radius");
         }
-        assert!(near(centroid(&[0.75, 0.25]), [0.0, -0.5], 1e-15), "two spokes: along the line");
+        assert!(near(centroid(&[0.75, 0.25]), [0.0, -0.25], 1e-15), "two spokes: along the line");
     }
 
     /// Setting a weight shares the rest among the unlocked others in their
@@ -1117,7 +1244,7 @@ mod tests {
         assert_eq!(w, [0.5, 0.5]);
         // Equal shares with one locked: the share of what the lock leaves
         // is 1/n to rounding only, and equal already all the same.
-        for n in 3..=MAX_SPOKES {
+        for n in 3..=SPOKES {
             let mut w = vec![1.0 / n as f64; n];
             let mut locked = vec![false; n];
             locked[0] = true;
@@ -1207,7 +1334,7 @@ mod tests {
     #[test]
     fn the_weights_meet_a_reachable_centroid() {
         let mut draw = Draw(0x2545_F491_4F6C_DD1D);
-        for n in 3..=MAX_SPOKES {
+        for n in 3..=SPOKES {
             for round in 0..40 {
                 let mut locked = vec![false; n];
                 if round % 3 == 1 {
@@ -1298,11 +1425,11 @@ mod tests {
         assert!((w[1] - 1.0).abs() < 1e-15, "{w:?}");
         let mut w = vec![0.25; 4];
         solve_centroid(&mut w, &[false; 4], [5.0, -5.0]);
-        assert!((w[0] - 0.5).abs() < 1e-15 && (w[1] - 0.5).abs() < 1e-15, "{w:?}");
+        assert!((w[0] - 0.5).abs() < 1e-14 && (w[1] - 0.5).abs() < 1e-14, "{w:?}");
         assert_weights(&w);
         // Two spokes: the centroid is on their line.
         let mut w = vec![0.5, 0.5];
-        solve_centroid(&mut w, &[false, false], [0.3, 0.5]);
+        solve_centroid(&mut w, &[false, false], [0.3, 0.25]);
         assert!((w[0] - 0.25).abs() < 1e-15 && (w[1] - 0.75).abs() < 1e-15, "{w:?}");
         // Locked: the rest moves within what the lock leaves.
         let mut w = vec![0.4, 0.2, 0.2, 0.2];
@@ -1314,6 +1441,77 @@ mod tests {
         // Fewer than two unlocked: nothing moves.
         let mut w = vec![0.4, 0.6];
         assert!(!solve_centroid(&mut w, &[true, false], [0.0, 1.0]));
+    }
+
+    /// The centre handle moved from equal weights shifts them by a cosine
+    /// of the angle to where it went, every weight above 0 as long as the
+    /// shift is less than the equal share: the polygon moves as a whole
+    /// and never collapses onto a few spokes through the middle.
+    #[test]
+    fn the_centre_moves_the_polygon_as_a_whole() {
+        for n in 3..=SPOKES {
+            let share = 1.0 / n as f64;
+            for k in 0..8 {
+                let phi = 0.4 + k as f64 * 0.7;
+                // A shift of 0.9 of the share: the centroid half of it.
+                let c = 0.45 * share;
+                let mut w = vec![share; n];
+                assert!(solve_centroid(&mut w, &vec![false; n], [c * phi.sin(), -c * phi.cos()]));
+                for (i, &wi) in w.iter().enumerate() {
+                    let theta = std::f64::consts::TAU * i as f64 / n as f64;
+                    let expected = share + 2.0 * c * (theta - phi).cos();
+                    assert!((wi - expected).abs() < 1e-12, "n = {n}, spoke {i}: {wi} for {expected}");
+                    assert!(wi > 0.0);
+                }
+            }
+        }
+    }
+
+    /// The mesh's stretches of a segment lie inside the polygon: a segment
+    /// across a square is cut at its sides, one through a notch is cut in
+    /// two, one outside has none.
+    #[test]
+    fn the_mesh_is_cut_to_the_polygon() {
+        let square = [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]];
+        let parts = inside_parts([-2.0, 0.0], [2.0, 0.0], &square);
+        assert_eq!(parts.len(), 1);
+        assert!((parts[0].0 - 0.25).abs() < 1e-15 && (parts[0].1 - 0.75).abs() < 1e-15, "{parts:?}");
+        assert!(inside_parts([-2.0, 3.0], [2.0, 3.0], &square).is_empty());
+        // A notch down from the top edge to the middle.
+        let notched = [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [0.1, 1.0], [0.0, 0.0], [-0.1, 1.0], [-1.0, 1.0]];
+        let parts = inside_parts([-1.0, 0.5], [1.0, 0.5], &notched);
+        assert_eq!(parts.len(), 2, "{parts:?}");
+        // Every point of the chart's mesh is in the polygon, for weights
+        // with spokes at 0 (where the polygon passes through the middle).
+        let mut draw = Draw(0x9E37_79B9_7F4A_7C15);
+        for n in 3..=SPOKES {
+            for round in 0..20 {
+                let mut w = draw.weights(n);
+                if round % 2 == 0 {
+                    w[round % n] = 0.0;
+                    w[(round + 2) % n] = 0.0;
+                    settle(&mut w, &vec![false; n]);
+                }
+                let corners: Vec<[f64; 2]> = (0..n).map(|i| [spoke(i, n)[0] * w[i], spoke(i, n)[1] * w[i]]).collect();
+                for part in mesh(&w) {
+                    for pair in part.windows(2) {
+                        // Mid-sample, back in the weights' plane, nudged
+                        // off a line along an edge.
+                        let m = unwarp_point([0.5 * (pair[0][0] + pair[1][0]), 0.5 * (pair[0][1] + pair[1][1])], n);
+                        let near_edge = (0..n).any(|k| {
+                            let (a, b) = (corners[k], corners[(k + 1) % n]);
+                            let e = [b[0] - a[0], b[1] - a[1]];
+                            let l = e[0].hypot(e[1]);
+                            l > 0.0 && ((m[0] - a[0]) * e[1] - (m[1] - a[1]) * e[0]).abs() / l < 1e-3
+                        });
+                        assert!(near_edge || contains(&corners, m), "n = {n}, round {round}: {m:?} outside");
+                    }
+                }
+            }
+        }
+        // Equal weights: three rings and a line to each corner, whole.
+        assert_eq!(mesh(&[0.2; 5]).len(), 4 * 5);
+        assert!(mesh(&[0.5, 0.5]).is_empty());
     }
 
     /// The chart in a window of its own, as the Mixing view shows it.

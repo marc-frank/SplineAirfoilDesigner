@@ -43,9 +43,6 @@ use crate::radar;
 use crate::theme::{size, typeface, Glyph, Palette, SettingsGrid};
 use crate::widgets;
 
-/// The most airfoils a mix holds: the radar chart's spokes.
-pub const MAX_AIRFOILS: usize = radar::MAX_SPOKES;
-
 /// The window's mode: fitting splines to airfoils, or mixing their fits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Mode {
@@ -787,7 +784,7 @@ impl App {
                 missing.push(source.clone());
                 continue;
             };
-            if chosen.len() >= MAX_AIRFOILS || chosen.iter().any(|c| c.airfoil == airfoil.key) {
+            if chosen.iter().any(|c| c.airfoil == airfoil.key) {
                 continue;
             }
             let name = airfoil.outline.display_name().to_string();
@@ -870,13 +867,8 @@ impl App {
         // The most; the first of them in the project's order.
         let best = counts.values().copied().max().unwrap_or(0);
         let group = self.mix_groups().into_iter().map(|(g, _)| g).find(|g| counts.get(g) == Some(&best));
-        // Those with a fit of the group first, the places left to the
-        // others; in the log's order.
-        let fitted = |k: &usize| group.is_some_and(|g| groups[*k].contains(&g));
-        let mut places: Vec<usize> = (0..airfoils.len()).filter(fitted).take(MAX_AIRFOILS).collect();
-        let left = MAX_AIRFOILS - places.len();
-        places.extend((0..airfoils.len()).filter(|k| !fitted(k)).take(left));
-        places.sort_unstable();
+        // Every one, in the log's order.
+        let places: Vec<usize> = (0..airfoils.len()).collect();
         let weight = 1.0 / places.len().max(1) as f64;
         let chosen: Vec<Chosen> = places
             .iter()
@@ -897,12 +889,7 @@ impl App {
             app.refresh_mix();
         });
         self.set_mode(Mode::Mixing);
-        let status = if airfoils.len() > MAX_AIRFOILS {
-            i18n::tf("mixing-status-mixing-some", &[("count", count.into()), ("total", airfoils.len().into())])
-        } else {
-            i18n::tf("mixing-status-mixing", &[("count", count.into())])
-        };
-        self.set_status(status);
+        self.set_status(i18n::tf("mixing-status-mixing", &[("count", count.into())]));
     }
 
     /// The mix as the File menu's exports write it in Mixing: the stored
@@ -1011,14 +998,11 @@ impl App {
         }
     }
 
-    /// Why an airfoil cannot be added to the mix: the mix is full, it is
-    /// in it already, or it has no fit of the group.
+    /// Why an airfoil cannot be added to the mix: it is in it already, or
+    /// it has no fit of the group.
     pub fn mix_add_refusal(&self, airfoil: AirfoilKey) -> Option<String> {
         if self.mix.chosen.iter().any(|c| c.airfoil == airfoil) {
             return Some(i18n::t("mixing-popup-chosen"));
-        }
-        if self.mix.chosen.len() >= MAX_AIRFOILS {
-            return Some(i18n::tf("mixing-add-limit", &[("count", MAX_AIRFOILS.into())]));
         }
         match self.mix_group() {
             Some(group) if self.mix_fits_of(airfoil).is_empty() => Some(self.group_words("mixing-popup-no-fit", group, &[])),
@@ -1031,7 +1015,7 @@ impl App {
     /// weight is taken from the unlocked weights only ([`radar::add`]).
     /// One without a fit of the group joins left out of the mix.
     pub fn choose_airfoil(&mut self, airfoil: AirfoilKey) -> bool {
-        if self.mix.chosen.len() >= MAX_AIRFOILS || self.mix.chosen.iter().any(|c| c.airfoil == airfoil) {
+        if self.mix.chosen.iter().any(|c| c.airfoil == airfoil) {
             return false;
         }
         let Some(a) = self.projects.airfoil_arc(airfoil) else { return false };

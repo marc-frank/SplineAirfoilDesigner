@@ -46,7 +46,7 @@ What SplineAirfoilDesigner does, feature by feature. The
 - **Sweeps** of degree, control points, sections and smoothing, and **Fit
   all airfoils** (or the selected ones) of a project, a sweep each where
   one is on; the airfoils of a folder open together and join the project.
-- **Mixing** (View > Mixing, Ctrl+2): mix the fits of up to 12 airfoils of
+- **Mixing** (View > Mixing, Ctrl+2): mix the fits of any number of airfoils of
   a project that share a degree and a number of sections, by weights set
   on a radar chart or typed, with locks and equal shares. The mix is
   exact: its control points are the weighted sum of the fits'. The mix

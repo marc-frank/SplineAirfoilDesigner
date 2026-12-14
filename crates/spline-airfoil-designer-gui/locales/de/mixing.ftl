@@ -68,7 +68,6 @@ mixing-title-empty = Neue Mischung
 mixing-airfoils = Profile
 mixing-add-airfoil = Profil hinzufügen
 mixing-add-airfoil-tip = Ein Profil des Projekts zum Mischen wählen
-mixing-add-limit = Eine Mischung enthält höchstens { $count } Profile
 mixing-equal = Gleiche Gewichte
 mixing-equal-tip = Den nicht gesperrten Profilen gleiche Anteile dessen geben, was die gesperrten übrig lassen
 mixing-equal-done = Die nicht gesperrten Gewichte sind bereits gleich
@@ -185,8 +184,6 @@ mixing-status-mixing =
         [one] { $count } Profil wird gemischt
        *[other] { $count } Profile werden gemischt
     }
-# Mehr Profile ausgewählt, als eine Mischung enthält: die mit einer Anpassung der Gruppe zuerst.
-mixing-status-mixing-some = { $count } der { $total } ausgewählten Profile werden gemischt: Eine Mischung enthält höchstens { $count }
 
 ## Die Schritte des Rückgängig-Verlaufs der Mischung, wie Bearbeiten > Rückgängig und Wiederholen sie nennen
 

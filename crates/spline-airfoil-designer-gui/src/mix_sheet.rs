@@ -506,8 +506,7 @@ impl App {
         place(ui, remove, ("mix_missing_remove", k), |ui| widgets::named_icon_button(ui, &p, Glyph::Minus, true, &remove_name, i18n::s("mixing-remove-tip"))).clicked()
     }
 
-    /// Why Add airfoil is not available: no project, no fits, or the mix
-    /// is full.
+    /// Why Add airfoil is not available: no project, or no fits.
     pub fn add_airfoil_why_not(&self) -> Option<String> {
         if self.projects.file.is_none() {
             return Some(i18n::t("mixing-why-no-project"));
@@ -515,7 +514,7 @@ impl App {
         if self.mix_group().is_none() {
             return Some(i18n::t("mixing-why-no-fits"));
         }
-        (self.mix.chosen.len() >= crate::mixing::MAX_AIRFOILS).then(|| i18n::tf("mixing-add-limit", &[("count", crate::mixing::MAX_AIRFOILS.into())]))
+        None
     }
 
     /// The places in the project of the airfoils whose names hold every
