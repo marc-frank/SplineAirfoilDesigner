@@ -15,7 +15,14 @@ use crate::trace::{Channel, Corridor, State, TraceFacts};
 use crate::theme::{size, typeface, Glyph};
 use crate::widgets;
 
+use crate::i18n;
+
+// The texts the tests name, in English; the window says them in the
+// active language (`window-invitation`, `window-hide-trace`,
+// `window-show-trace`, the `tab-` messages).
+
 /// The empty window's one line.
+#[cfg_attr(not(test), allow(dead_code))]
 pub const INVITATION: &str = "Start with an airfoil";
 
 /// The recent files the empty window offers.
@@ -23,7 +30,9 @@ const RECENT_SHOWN: usize = 5;
 
 /// The legend strip's chevron, which folds the trace under it and shows
 /// it again.
+#[cfg_attr(not(test), allow(dead_code))]
 pub const HIDE_TRACE: &str = "Hide the trace";
+#[cfg_attr(not(test), allow(dead_code))]
 pub const SHOW_TRACE: &str = "Show the trace";
 
 /// Where the regions of the body were drawn on the last frame (the tests
@@ -84,7 +93,10 @@ impl Default for Regions {
 /// The tabs of the sheet's title row, in their order: Profile, then
 /// Trace where the trace does not fit under the profile, then Report and
 /// Points while the report column is folded.
+#[cfg_attr(not(test), allow(dead_code))]
 pub const SHEET_TABS: [&str; 4] = ["Profile", "Trace", "Report", "Points"];
+/// The names of `SHEET_TABS` as the window shows them.
+const SHEET_TAB_NAMES: [&str; 4] = ["tab-profile", "tab-trace", "tab-report", "tab-points"];
 /// What `sheet_tab` holds for each tab (the report's tabs keep 1 and 2).
 pub const TAB_PROFILE: usize = 0;
 pub const TAB_REPORT: usize = 1;
@@ -601,7 +613,7 @@ impl App {
             if folded
                 && !self.report_column
                 && column_fits
-                && widgets::flat_icon_button(ui, &p, Glyph::ChevronLeft, "Show the report column").clicked()
+                && widgets::flat_icon_button(ui, &p, Glyph::ChevronLeft, i18n::s("window-show-report-column")).clicked()
             {
                 self.set_report_column(true);
             }
@@ -609,7 +621,7 @@ impl App {
                 self.copy_icon(ui);
             }
             self.export_menu(ui);
-            if self.comparing.any() && widgets::flat_icon_button(ui, &p, Glyph::Cross, "Stop comparing (Esc)").clicked() {
+            if self.comparing.any() && widgets::flat_icon_button(ui, &p, Glyph::Cross, i18n::s("window-stop-comparing")).clicked() {
                 self.stop_comparing();
             }
             ui.min_rect().width()
@@ -624,7 +636,7 @@ impl App {
         left.spacing_mut().item_spacing.x = gap;
         let name = match &self.airfoil {
             Some(a) => a.display_name().to_string(),
-            None => "No airfoil".to_string(),
+            None => i18n::t("window-no-airfoil"),
         };
         let title_font = crate::fonts::bold_id(typeface::TITLE);
         let base = egui::FontId::proportional(typeface::BASE);
@@ -645,7 +657,7 @@ impl App {
         let ids: Vec<usize> =
             TAB_IDS.into_iter().filter(|t| match *t { TAB_TRACE => trace_tab, TAB_REPORT | TAB_POINTS => folded, _ => true }).collect();
         let ids = if ids.len() > 1 { ids } else { vec![] };
-        let names: Vec<&str> = ids.iter().map(|id| SHEET_TABS[TAB_IDS.iter().position(|t| t == id).unwrap()]).collect();
+        let names: Vec<&str> = ids.iter().map(|id| i18n::s(SHEET_TAB_NAMES[TAB_IDS.iter().position(|t| t == id).unwrap()])).collect();
         let tabs = if ids.is_empty() { 0.0 } else { widgets::caption_tabs_width(&left, &names) + gap };
         let texts = (room - tabs).max(0.0);
         let width = |text: &str, font: &egui::FontId| if text.is_empty() { 0.0 } else { crate::fonts::layout_width(&left, text, font) + gap };
@@ -706,18 +718,18 @@ impl App {
     /// search 3", "fitting" or "not fitted yet".
     fn run_words(&self) -> String {
         if self.fitting() {
-            return "fitting".into();
+            return i18n::t("window-run-fitting");
         }
         if self.airfoil.is_none() || self.fit_failed().is_some() {
             return String::new();
         }
         match self.projects.shown() {
             Some(run) => match run.search {
-                Some(s) => format!("run {} of search {s}", run.number),
-                None => format!("run {}", run.number),
+                Some(s) => i18n::tf("window-run-of-search", &[("run", run.number.to_string().into()), ("search", s.to_string().into())]),
+                None => i18n::tf("window-ref-run", &[("run", run.number.to_string().into())]),
             },
             None if self.fit.is_some() => String::new(),
-            None => "not fitted yet".into(),
+            None => i18n::t("window-not-fitted-yet"),
         }
     }
 
@@ -736,9 +748,8 @@ impl App {
         let p = self.palette.clone();
         let has_fit = self.fit.is_some() && !self.fitting();
         let tip = crate::i18n::s(if has_fit { "sheet-export-tip" } else { "sheet-export-disabled-tip" });
-        let button = widgets::named_icon_button(ui, &p, Glyph::Export, has_fit, "Export", tip);
-        let entries =
-            [("Export CAD (STEP, IGES, DXF)...", "Ctrl+E"), ("Save spline (.spline.dat)...", ""), ("Save fitted airfoil (.dat)...", "")];
+        let button = widgets::named_icon_button(ui, &p, Glyph::Export, has_fit, i18n::s("window-export"), tip);
+        let entries = [(i18n::s("menu-export-cad"), "Ctrl+E"), (i18n::s("menu-save-spline"), ""), (i18n::s("menu-save-airfoil"), "")];
         let style = crate::app::menu_items_style(&p);
         egui::Popup::menu(&button).style(style).align(egui::RectAlign::BOTTOM_END).show(|ui| {
             let m = crate::app::MenuLayout::of(ui, &entries);
@@ -771,7 +782,7 @@ impl App {
             inner.max.x = chevron.left() - size::LABEL_GAP;
             let mut end = ui.new_child(egui::UiBuilder::new().max_rect(chevron).layout(Layout::right_to_left(Align::Center)));
             end.set_clip_rect(chevron.intersect(ui.clip_rect()));
-            let (glyph, tip) = if self.trace_folded { (Glyph::ChevronUp, SHOW_TRACE) } else { (Glyph::ChevronDown, HIDE_TRACE) };
+            let (glyph, tip) = if self.trace_folded { (Glyph::ChevronUp, i18n::s("window-show-trace")) } else { (Glyph::ChevronDown, i18n::s("window-hide-trace")) };
             if widgets::flat_icon_button(&mut end, &p, glyph, tip).clicked() {
                 self.set_trace_folded(!self.trace_folded);
             }
@@ -881,9 +892,10 @@ impl App {
         if let Some(running) = self.running.as_ref().filter(|_| self.fitting()) {
             let junctions = running.junctions();
             for (k, (label, corner)) in junctions.iter().enumerate() {
-                let text = if *corner { format!("{label}, corner") } else { label.clone() };
+                let text = if *corner { i18n::tf("window-chip-corner", &[("label", label.as_str().into())]) } else { label.clone() };
                 let at = self.junction_place(junctions.len() + 1, k).unwrap_or_else(|| (k + 1).to_string());
-                facts.junctions.push(crate::plots::JunctionChip { text, tip: format!("Junction {at}, fitted {label}"), caution: false });
+                let tip = i18n::tf("window-junction-fitted", &[("at", at.into()), ("label", label.as_str().into())]);
+                facts.junctions.push(crate::plots::JunctionChip { text, tip, caution: false });
             }
             return facts;
         }
@@ -897,9 +909,17 @@ impl App {
         // a jump that contradicts it.
         for j in self.junction_facts(fit, run.as_ref()) {
             let Some(label) = &j.fitted else { break };
-            let text = if j.corner { format!("{label}, corner") } else { label.clone() };
-            let measured = j.measured.map(|r| format!(": gap {}, angle {}, Δκ {}, Δ dκ/ds {}", r[1], r[2], r[3], r[4])).unwrap_or_default();
-            let mut tip = format!("Junction {}, fitted {label}{measured}", j.at);
+            let text = if j.corner { i18n::tf("window-chip-corner", &[("label", label.as_str().into())]) } else { label.clone() };
+            let at: (&str, i18n::FluentValue) = ("at", j.at.as_str().into());
+            let label: (&str, i18n::FluentValue) = ("label", label.as_str().into());
+            let mut tip = match &j.measured {
+                Some(r) => {
+                    let [_, gap, angle, dk, ddk] = r;
+                    let args = [at, label, ("gap", gap.as_str().into()), ("angle", angle.as_str().into()), ("dk", dk.as_str().into()), ("ddk", ddk.as_str().into())];
+                    i18n::tf("window-junction-fitted-measured", &args)
+                }
+                None => i18n::tf("window-junction-fitted", &[at, label]),
+            };
             if let Some(caution) = &j.caution {
                 tip = format!("{caution}\n{tip}");
             }
@@ -915,9 +935,9 @@ impl App {
                     // Two figures, and whole numbers from 10 on.
                     let ratio = report.max_deviation / t;
                     let times = if ratio < 10.0 { number(ratio, ".2g") } else { format!("{ratio:.0}") };
-                    format!("Max deviation {md}, {times} times the tolerance")
+                    i18n::tf("window-callout-times", &[("deviation", md.into()), ("times", times.into())])
                 }
-                None => format!("Max deviation {md}"),
+                None => i18n::tf("window-callout", &[("deviation", md.into())]),
             };
             // Z marks it while the profile is still zoomed by it (an
             // autoscale since gives the view back to the user).
@@ -957,15 +977,15 @@ impl App {
     pub(crate) fn go_to_worst(&mut self) {
         let Some(i) = self.worst_point() else {
             let why = if self.airfoil.is_none() {
-                "There is no worst point: open an airfoil (Ctrl+O) and fit it"
+                "window-worst-no-airfoil"
             } else if self.fitting() {
-                "The worst point shows when the fit is done"
+                "window-worst-fitting"
             } else if self.fit_failed().is_some() {
-                "The fit failed, so there is no worst point"
+                "window-worst-failed"
             } else {
-                "There is no worst point to zoom to: fit the airfoil first"
+                "window-worst-unfitted"
             };
-            self.set_status(why);
+            self.set_status(i18n::t(why));
             return;
         };
         // Zoomed there already by Z: the views to go back to stay.
@@ -1020,24 +1040,24 @@ impl App {
         let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(block).layout(Layout::top_down(Align::Min)));
         ui.set_clip_rect(rect.intersect(ui.clip_rect()));
         ui.spacing_mut().item_spacing.y = size::CONTROL_GAP;
-        ui.label(RichText::new(INVITATION).size(typeface::DISPLAY).color(p.ink));
+        ui.label(RichText::new(i18n::s("window-invitation")).size(typeface::DISPLAY).color(p.ink));
         ui.add_space(size::INSET - size::CONTROL_GAP);
-        if widgets::key_button(&mut ui, &p, "Open an airfoil or a project", "Ctrl+O", width).clicked() {
+        if widgets::key_button(&mut ui, &p, i18n::s("window-start-open"), "Ctrl+O", width).clicked() {
             self.on_open();
         }
-        if widgets::key_button(&mut ui, &p, "Paste coordinates", "Ctrl+V", width).clicked() {
+        if widgets::key_button(&mut ui, &p, i18n::s("window-start-paste"), "Ctrl+V", width).clicked() {
             self.on_paste();
         }
-        if widgets::key_button(&mut ui, &p, "New NACA airfoil", "Ctrl+N", width).clicked() {
+        if widgets::key_button(&mut ui, &p, i18n::s("window-start-naca"), "Ctrl+N", width).clicked() {
             self.on_new_naca();
         }
         ui.add_space(size::INSET - size::CONTROL_GAP);
-        ui.label(RichText::new("Or drop .dat files, a folder or a .splineairfoil file here.").color(p.pencil));
+        ui.label(RichText::new(i18n::s("window-start-drop")).color(p.pencil));
         if recent.is_empty() {
             return;
         }
         ui.add_space(size::WIDE_GAP - size::CONTROL_GAP);
-        widgets::caption(&mut ui, &p, "Recent files");
+        widgets::caption(&mut ui, &p, i18n::s("window-recent-files"));
         let keys = [egui::Key::Num1, egui::Key::Num2, egui::Key::Num3, egui::Key::Num4, egui::Key::Num5];
         // Not behind a dialog, which in the browser is drawn inside this
         // window and does not clear its input.

@@ -244,7 +244,7 @@ impl ProjectFile {
     /// is none to give.
     pub fn take_run_number(&mut self) -> Result<u32> {
         let number = self.next_run;
-        self.next_run = number.checked_add(1).ok_or_else(|| Error::new("The project has no number left to give a new run."))?;
+        self.next_run = number.checked_add(1).ok_or_else(|| Error::new(crate::i18n::t("core-project-no-run-number")))?;
         Ok(number)
     }
 
@@ -252,7 +252,7 @@ impl ProjectFile {
     /// be none left.
     pub fn take_search_number(&mut self) -> Result<u32> {
         let number = self.next_search;
-        self.next_search = number.checked_add(1).ok_or_else(|| Error::new("The project has no number left to give a new search."))?;
+        self.next_search = number.checked_add(1).ok_or_else(|| Error::new(crate::i18n::t("core-project-no-search-number")))?;
         Ok(number)
     }
 
@@ -300,8 +300,9 @@ impl ProjectFile {
     /// ([`Run::transform`]), mapped by its transform, as its curve is shown
     /// ([`Run::shown_result`]).
     pub fn sections_of(&self, run: &Run) -> Result<AirfoilData> {
-        let airfoil =
-            self.airfoil(run.airfoil).ok_or_else(|| Error::new(format!("Run {}: its airfoil is not in the project.", run.number)))?;
+        let airfoil = self
+            .airfoil(run.airfoil)
+            .ok_or_else(|| Error::new(crate::i18n::tf("core-project-run-airfoil-missing", &[("run", run.number.into())])))?;
         let cut = match &run.cut {
             Some(cut) => airfoil.outline.with_cut(cut, run.spline_config.split()),
             None => airfoil.outline.cut(run.spline_config.split()),

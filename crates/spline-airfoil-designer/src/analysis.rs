@@ -508,27 +508,32 @@ impl Report {
 
     /// One line for the status bar.
     pub fn summary_line(&self) -> String {
-        let mut text = format!(
-            "max deviation {}, RMS {}, {} control points",
-            number(self.max_deviation, ".2e"),
-            number(self.rms_deviation, ".2e"),
-            self.control_points
-        );
-        if let Some(t) = self.tolerance.filter(|t| *t != 0.0) {
-            let rms = if self.tolerance_metric == ToleranceMetric::RmsDeviation { "RMS " } else { "" };
-            text += &format!(" ({rms}tolerance {})", number(t, ".2e"));
+        let args = |tolerance: Option<f64>| {
+            let mut args: Vec<(&str, crate::i18n::FluentValue)> = vec![
+                ("max", number(self.max_deviation, ".2e").into()),
+                ("rms", number(self.rms_deviation, ".2e").into()),
+                ("count", self.control_points.into()),
+            ];
+            args.extend(tolerance.map(|t| ("tolerance", number(t, ".2e").into())));
+            args
+        };
+        match self.tolerance.filter(|t| *t != 0.0) {
+            None => crate::i18n::tf("core-summary", &args(None)),
+            Some(t) => match self.tolerance_metric {
+                ToleranceMetric::MaxDeviation => crate::i18n::tf("core-summary-tolerance", &args(Some(t))),
+                ToleranceMetric::RmsDeviation => crate::i18n::tf("core-summary-rms-tolerance", &args(Some(t))),
+            },
         }
-        text
     }
 
     /// The rows of the report window.
     pub fn rows(&self) -> Vec<ReportRow> {
         let join = |values: &[usize]| values.iter().map(usize::to_string).collect::<Vec<_>>().join(", ");
         let mut rows = vec![
-            ReportRow::new("Max orthogonal deviation", number(self.max_deviation, ".3e")),
-            ReportRow::new("RMS orthogonal deviation", number(self.rms_deviation, ".3e")),
+            ReportRow::new(crate::i18n::s("core-report-max-deviation"), number(self.max_deviation, ".3e")),
+            ReportRow::new(crate::i18n::s("core-report-rms-deviation"), number(self.rms_deviation, ".3e")),
             ReportRow::new(
-                "Max deviation per section",
+                crate::i18n::s("core-report-max-per-section"),
                 self.section_max_deviation.iter().map(|d| number(*d, ".2e")).collect::<Vec<_>>().join(", "),
             ),
         ];
@@ -537,46 +542,57 @@ impl Report {
             let met = self.within_tolerance() == Some(true);
             rows.push(ReportRow {
                 label: match self.tolerance_metric {
-                    ToleranceMetric::MaxDeviation => "Tolerance",
-                    ToleranceMetric::RmsDeviation => "RMS tolerance",
+                    ToleranceMetric::MaxDeviation => crate::i18n::s("core-report-tolerance"),
+                    ToleranceMetric::RmsDeviation => crate::i18n::s("core-report-rms-tolerance"),
                 },
                 value: number(t, ".3e"),
-                note: Some(if met { Note::Ok("met") } else { Note::Warn("not met") }),
+                note: Some(if met {
+                    Note::Ok(crate::i18n::s("core-report-met"))
+                } else {
+                    Note::Warn(crate::i18n::s("core-report-not-met"))
+                }),
             });
         }
         if let Some(floor) = self.precision_floor.filter(|f| *f != 0.0) {
             let below = tolerance.is_some_and(|t| t < floor);
             rows.push(ReportRow {
-                label: "Rounding error of the data",
+                label: crate::i18n::s("core-report-rounding"),
                 value: number(floor, ".2e"),
-                note: below.then_some(Note::Warn("tolerance is below the data rounding")),
+                note: below.then(|| Note::Warn(crate::i18n::s("core-report-below-rounding"))),
             });
         }
         rows.extend([
-            ReportRow::new("Degree", self.degree.to_string()),
-            ReportRow::new("Control points (chain)", self.control_points.to_string()),
-            ReportRow::new("Control points per section", join(&self.section_control_points)),
-            ReportRow::new("Interior knots per section", join(&self.section_interior_knots)),
+            ReportRow::new(crate::i18n::s("core-report-degree"), self.degree.to_string()),
+            ReportRow::new(crate::i18n::s("core-report-control-points"), self.control_points.to_string()),
+            ReportRow::new(crate::i18n::s("core-report-control-points-per-section"), join(&self.section_control_points)),
+            ReportRow::new(crate::i18n::s("core-report-interior-knots"), join(&self.section_interior_knots)),
         ]);
         if let Some(f) = &self.fairness {
             rows.extend([
-                ReportRow::new("Max curvature", number(f.max_curvature, ".4g")),
-                ReportRow::new("Curvature extrema (wiggles)", f.curvature_extrema.to_string()),
-                ReportRow::new("Roughness ∫(dκ/ds)² ds", number(f.roughness, ".4g")),
+                ReportRow::new(crate::i18n::s("core-report-max-curvature"), number(f.max_curvature, ".4g")),
+                ReportRow::new(crate::i18n::s("core-report-curvature-extrema"), f.curvature_extrema.to_string()),
+                ReportRow::new(crate::i18n::s("core-report-roughness"), number(f.roughness, ".4g")),
             ]);
             // A radius of 0 is a sharp leading edge. Reports saved before,
             // by this app or by Python, never hold 0: they took the
             // radius of one side, 1/κ.
             match f.leading_edge_radius {
-                Some(0.0) => rows.push(ReportRow::new("Leading-edge radius", "sharp".to_string())),
-                Some(r) => rows.push(ReportRow::new("Leading-edge radius", number(r, ".6g"))),
+                Some(0.0) => {
+                    rows.push(ReportRow::new(crate::i18n::s("core-report-le-radius"), crate::i18n::t("core-report-le-radius-sharp")))
+                }
+                Some(r) => rows.push(ReportRow::new(crate::i18n::s("core-report-le-radius"), number(r, ".6g"))),
                 None => {}
             }
         }
         if let Some(s) = &self.shape {
-            let at_chord = |v: f64, x: f64| format!("{}% at {}% chord", number(100.0 * v, ".3f"), number(100.0 * x, ".1f"));
-            rows.push(ReportRow::new("Max thickness", at_chord(s.max_thickness, s.max_thickness_x)));
-            rows.push(ReportRow::new("Max camber", at_chord(s.max_camber, s.max_camber_x)));
+            let at_chord = |v: f64, x: f64| {
+                crate::i18n::tf(
+                    "core-report-at-chord",
+                    &[("value", number(100.0 * v, ".3f").into()), ("at", number(100.0 * x, ".1f").into())],
+                )
+            };
+            rows.push(ReportRow::new(crate::i18n::s("core-report-max-thickness"), at_chord(s.max_thickness, s.max_thickness_x)));
+            rows.push(ReportRow::new(crate::i18n::s("core-report-max-camber"), at_chord(s.max_camber, s.max_camber_x)));
         }
         rows
     }
@@ -596,7 +612,7 @@ impl Report {
         let junctions = self.junction_rows();
         if !junctions.is_empty() {
             lines.push(String::new());
-            lines.push(JUNCTION_COLUMNS.join("\t"));
+            lines.push(junction_columns().join("\t"));
             lines.extend(junctions.iter().map(|r| r.join("\t")));
         }
         lines.join("\n") + "\n"
@@ -621,8 +637,19 @@ impl Report {
     }
 }
 
-/// Header of [`Report::junction_rows`].
+/// Header of [`Report::junction_rows`], in English.
 pub const JUNCTION_COLUMNS: [&str; 5] = ["Junction", "Gap", "Tangent angle", "Δκ", "Δ dκ/ds"];
+
+/// Header of [`Report::junction_rows`] in the active language.
+pub fn junction_columns() -> [&'static str; 5] {
+    [
+        crate::i18n::s("core-junction-column-junction"),
+        crate::i18n::s("core-junction-column-gap"),
+        crate::i18n::s("core-junction-column-tangent-angle"),
+        JUNCTION_COLUMNS[3],
+        JUNCTION_COLUMNS[4],
+    ]
+}
 
 /// A remark after a report value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

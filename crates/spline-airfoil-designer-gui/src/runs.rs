@@ -16,7 +16,8 @@ pub use spline_airfoil_designer::runs_table::{
 
 use crate::theme::Glyph;
 
-/// The groups of the runs chart's axis lists, each column in one.
+/// The groups of the runs chart's axis lists, each column in one: their
+/// captions are keys, shown as [`caption`] says them.
 pub const GROUPS: [(&str, &[&str]); 6] = [
     ("Results", &["Max deviation", "RMS deviation", "Worst point", "Converged", "Iterations", "Evaluations", "Time"]),
     ("Fairness", &["Curvature extrema", "Inflections", "Max curvature", "Roughness"]),
@@ -25,6 +26,19 @@ pub const GROUPS: [(&str, &[&str]); 6] = [
     ("Method", &["Optimizer", "Goal", "Tolerance", "Target", "Knots", "Knot spacing", "Parameterization", "Smoothing", "Optimize junctions"]),
     ("Identity", &["Run", "Airfoil", "Date"]),
 ];
+
+/// A group's caption of [`GROUPS`] in the active language.
+#[allow(dead_code)] // For the runs chart's axis lists (log.rs).
+pub fn caption(group: &str) -> &'static str {
+    crate::i18n::s(match group {
+        "Results" => "fitting-group-results",
+        "Fairness" => "fitting-group-fairness",
+        "Junctions" => "fitting-group-junctions",
+        "Curve" => "fitting-group-curve",
+        "Method" => "fitting-group-method",
+        _ => "fitting-group-identity",
+    })
+}
 
 /// The columns that say how a run was made (its airfoil and settings): runs
 /// that differ only in the one plotted along x are a series, as a sweep's.
@@ -115,8 +129,15 @@ pub enum XAxis {
     Column(usize),
 }
 
-/// The name of [`XAxis::Sorted`], in the plot's list and the settings file.
+/// The name of [`XAxis::Sorted`], in the plot's list and the settings file
+/// (a key: the list shows [`sorted_label`]).
 pub const SORTED: &str = "Sorted";
+
+/// [`SORTED`] in the active language.
+#[allow(dead_code)] // For the runs chart's axis lists (log.rs).
+pub fn sorted_label() -> &'static str {
+    crate::i18n::s("fitting-sorted")
+}
 
 impl XAxis {
     pub fn name(self) -> &'static str {
@@ -521,6 +542,17 @@ mod tests {
         let mut grouped: Vec<usize> = GROUPS.iter().flat_map(|(_, names)| names.iter().map(|n| column_named(n).unwrap())).collect();
         grouped.sort();
         assert_eq!(grouped, (0..COLUMNS.len()).collect::<Vec<_>>());
+    }
+
+    /// The captions of the chart's groups are keys; the list shows them in
+    /// the active language.
+    #[test]
+    fn group_captions_follow_the_language() {
+        assert_eq!(GROUPS.map(|(name, _)| caption(name)), ["Results", "Fairness", "Junctions", "Curve", "Method", "Identity"]);
+        assert_eq!(sorted_label(), SORTED);
+        let _de = crate::i18n::ThreadLocale::new(crate::i18n::Locale::De);
+        assert_eq!(GROUPS.map(|(name, _)| caption(name)), ["Ergebnisse", "Strakqualität", "Übergänge", "Kurve", "Verfahren", "Identität"]);
+        assert_eq!(sorted_label(), "Sortiert");
     }
 
     /// A bare comparison leaves the text for a token of its own.

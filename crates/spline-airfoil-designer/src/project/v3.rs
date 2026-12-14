@@ -31,6 +31,7 @@ use serde_json::error::Category;
 use super::import::Import;
 use super::legacy::{skip_space, value_end};
 use super::model::{AirfoilKey, LoadedProject, ProjectAirfoil, ProjectFile, Run, Search, SearchOutcomeStored};
+use super::places::{self, Nth};
 use super::{now_iso, platform};
 use crate::analysis::{FairnessReport, JunctionReport, JunctionSize, Report, ShapeReport};
 use crate::geometry::{Chord, Cut, Outline, Place, Seam};
@@ -102,7 +103,7 @@ pub fn open(mut bytes: Vec<u8>) -> Result<Opened> {
     if bytes.starts_with(BOM) {
         bytes.drain(..BOM.len());
     }
-    let text = String::from_utf8(bytes).map_err(|e| Error::new(format!("The file is not a project file: {}.", e.utf8_error())))?;
+    let text = String::from_utf8(bytes).map_err(|e| Error::new(super::legacy::not_a_project(&utf8_problem(e.utf8_error()))))?;
     let Some((start, end)) = first_version(text.as_bytes()) else {
         return Ok(Opened::Older(Import::new(text)));
     };
@@ -117,10 +118,22 @@ pub fn open(mut bytes: Vec<u8>) -> Result<Opened> {
     };
     let major: Option<u32> = version.split('.').next().and_then(|m| m.trim().parse().ok());
     match major {
-        None => bail!("Project file version {} is not valid.", bspline_varpro::numfmt::quoted(&version)),
-        Some(major) if major > 3 => bail!("Project file version {version} is not supported. Please update the application."),
+        None => {
+            bail!("{}", crate::i18n::tf("core-project-version-invalid", &[("version", bspline_varpro::numfmt::quoted(&version).into())]))
+        }
+        Some(major) if major > 3 => {
+            bail!("{}", crate::i18n::tf("core-project-version-unsupported", &[("version", version.as_str().into())]))
+        }
         Some(3) => Ok(Opened::Format3(ProjectReader::new(text.into_bytes(), start, end))),
         Some(_) => Ok(Opened::Older(Import::new(text))),
+    }
+}
+
+/// What std says of text that is not UTF-8, in the active language.
+fn utf8_problem(e: std::str::Utf8Error) -> String {
+    match e.error_len() {
+        Some(length) => crate::i18n::tf("core-utf8-invalid", &[("length", length.into()), ("index", e.valid_up_to().into())]),
+        None => crate::i18n::tf("core-utf8-incomplete", &[("index", e.valid_up_to().into())]),
     }
 }
 
@@ -805,8 +818,8 @@ impl Wrong {
     /// The error at the unit's `place`.
     fn at(&self, place: &str) -> Error {
         match self.part {
-            "" => Error::new(format!("{place}: {}.", self.problem)),
-            part => Error::new(format!("{place} {part}: {}.", self.problem)),
+            "" => places::error(place, &self.problem),
+            part => places::error_in(place, part, &self.problem),
         }
     }
 }
@@ -817,7 +830,7 @@ type Said<T = ()> = std::result::Result<T, String>;
 /// A count the head holds: next_run or next_search.
 fn check_counter(key: &str, value: u32) -> Said {
     if value < 1 {
-        return Err(format!("'{key}' must be at least 1, got {value}"));
+        return Err(at_least_one(key, value));
     }
     Ok(())
 }
@@ -825,7 +838,7 @@ fn check_counter(key: &str, value: u32) -> Said {
 /// An airfoil's points: an outline has two at least.
 fn check_points(points: usize) -> Said {
     if points < 2 {
-        return Err("'points' holds fewer than two points".into());
+        return Err(crate::i18n::tf("core-json-few-points", &[("key", "points".into())]));
     }
     Ok(())
 }
@@ -835,11 +848,11 @@ fn check_points(points: usize) -> Said {
 fn check_settings(config: &SplineConfig, options: &OptimizationConfig) -> Said {
     for (key, value) in [("degree", config.degree), ("control_points", config.num_control_points), ("sections", config.num_sections)] {
         if value < 1 {
-            return Err(format!("'{key}' must be at least 1, got {value}"));
+            return Err(at_least_one(key, value));
         }
     }
     if let Some(spec) = config.junction_continuity.iter().find(|s| !is_spec(s)) {
-        return Err(format!("Invalid junction continuity {}; use e.g. G2 or C1", bspline_varpro::numfmt::quoted(spec)));
+        return Err(crate::i18n::tf("core-settings-invalid-continuity", &[("spec", bspline_varpro::numfmt::quoted(spec).into())]));
     }
     config.clone().validated().map_err(|e| e.0)?;
     options.clone().validated().map_err(|e| e.0)?;
@@ -850,7 +863,7 @@ fn check_settings(config: &SplineConfig, options: &OptimizationConfig) -> Said {
 fn check_search_settings(config: &SplineConfig, options: &OptimizationConfig) -> Said {
     check_settings(config, options)?;
     if options.tolerance.is_none() {
-        return Err("it has no tolerance".into());
+        return Err(crate::i18n::t("core-check-no-tolerance"));
     }
     Ok(())
 }
@@ -863,7 +876,10 @@ fn check_cut(cut: &Cut, points: &[Vec2], config: &SplineConfig) -> Said {
 /// The error of a cut without a layout whose junctions are not those of
 /// the layout of `sections` sections.
 fn not_of_the_layout(junctions: usize, sections: usize) -> String {
-    format!("it has {junctions} junction(s) and no layout, but {sections} sections have {}", sections - 1)
+    crate::i18n::tf(
+        "core-check-not-of-layout",
+        &[("junctions", junctions.into()), ("sections", sections.into()), ("layout", (sections - 1).into())],
+    )
 }
 
 /// The cut of a fit with settings of its own, which is its search's: held
@@ -890,14 +906,14 @@ fn sections_of(cut: Option<&Cut>) -> Option<usize> {
 /// its knots.
 fn check_curve(result: &FitResult, settings_degree: Option<usize>, sections: Option<usize>) -> Said {
     if result.degree < 1 {
-        return Err(format!("'degree' must be at least 1, got {}", result.degree));
+        return Err(at_least_one("degree", result.degree));
     }
     if let Some(degree) = settings_degree.filter(|&d| d != result.degree) {
-        return Err(format!("it is of degree {}, but its settings are of degree {degree}", result.degree));
+        return Err(crate::i18n::tf("core-check-curve-degree", &[("degree", result.degree.into()), ("settings", degree.into())]));
     }
     let has = result.section_control_points.len();
     if let Some(sections) = sections.filter(|&n| n != has) {
-        return Err(format!("it has {has} section(s), but its cut makes {sections}"));
+        return Err(crate::i18n::tf("core-check-curve-sections", &[("has", has.into()), ("sections", sections.into())]));
     }
     result.check().map_err(|e| e.0)
 }
@@ -908,12 +924,18 @@ fn check_curve(result: &FitResult, settings_degree: Option<usize>, sections: Opt
 fn check_report(report: &Report, sections: usize, points: usize) -> Said {
     let has = report.section_max_deviation.len();
     if has != sections {
-        return Err(format!("'section_max_deviation' has {has} value(s), but the curve has {sections} section(s)"));
+        return Err(crate::i18n::tf(
+            "core-check-values-sections",
+            &[("key", "section_max_deviation".into()), ("has", has.into()), ("sections", sections.into())],
+        ));
     }
     if let Some(fairness) = &report.fairness {
         let (has, junctions) = (fairness.junctions.len(), sections - 1);
         if has != junctions {
-            return Err(format!("'fairness.junctions' has {has} value(s), but the curve has {junctions} junction(s)"));
+            return Err(crate::i18n::tf(
+                "core-check-values-junctions",
+                &[("key", "fairness.junctions".into()), ("has", has.into()), ("junctions", junctions.into())],
+            ));
         }
     }
     check_worst_point(report.worst_point, points)
@@ -923,7 +945,7 @@ fn check_report(report: &Report, sections: usize, points: usize) -> Said {
 /// `points` points.
 fn check_worst_point(worst: Option<usize>, points: usize) -> Said {
     match worst {
-        Some(i) if i >= points => Err(format!("'worst_point' is point {i}, not one of an outline of {points} points")),
+        Some(i) if i >= points => Err(crate::i18n::tf("core-check-worst-point", &[("point", i.into()), ("points", points.into())])),
         _ => Ok(()),
     }
 }
@@ -931,9 +953,14 @@ fn check_worst_point(worst: Option<usize>, points: usize) -> Said {
 /// A number below the counter that gives the next one.
 fn check_below(number: u32, counter: u32, key: &str) -> Checked {
     if number >= counter {
-        return Err(Wrong::new("", format!("number {number} is not below {key}")));
+        return Err(Wrong::new("", crate::i18n::tf("core-check-number-below", &[("number", number.into()), ("key", key.into())])));
     }
     Ok(())
+}
+
+/// "'degree' must be at least 1, got 0".
+fn at_least_one<'a>(key: &str, value: impl Into<crate::i18n::FluentValue<'a>>) -> String {
+    crate::i18n::tf("core-check-at-least-one", &[("key", key.into()), ("value", value.into())])
 }
 
 /// The numbers of the runs and searches so far: each is unique.
@@ -946,20 +973,20 @@ struct Numbers {
 impl Numbers {
     fn run(&mut self, number: u32) -> Checked {
         if number < 1 {
-            return Err(Wrong::new("", format!("'number' must be at least 1, got {number}")));
+            return Err(Wrong::new("", at_least_one("number", number)));
         }
         if !self.runs.insert(number) {
-            return Err(Wrong::new("", format!("another run has number {number}")));
+            return Err(Wrong::new("", crate::i18n::tf("core-check-run-number-taken", &[("number", number.into())])));
         }
         Ok(())
     }
 
     fn search(&mut self, number: u32) -> Checked {
         if number < 1 {
-            return Err(Wrong::new("", format!("'number' must be at least 1, got {number}")));
+            return Err(Wrong::new("", at_least_one("number", number)));
         }
         if !self.searches.insert(number) {
-            return Err(Wrong::new("", format!("another search has number {number}")));
+            return Err(Wrong::new("", crate::i18n::tf("core-check-search-number-taken", &[("number", number.into())])));
         }
         Ok(())
     }
@@ -981,7 +1008,7 @@ enum Failure {
 fn problem(e: &serde_json::Error) -> String {
     let said = e.to_string();
     let at = format!(" at line {} column {}", e.line(), e.column());
-    said.strip_suffix(&at).map_or_else(|| said.clone(), str::to_string)
+    super::said::serde_text(said.strip_suffix(&at).unwrap_or(&said))
 }
 
 /// The error of a value at `place` that did not decode, named by the keys
@@ -996,31 +1023,24 @@ fn failure(failure: Failure, place: &str, keys: &[&str]) -> Error {
                 Step::Fit(_) => None,
             }));
             match path.is_empty() {
-                true => Error::new(format!("{place}: {problem}.")),
-                false => Error::new(format!("{place} {}: {problem}.", path.join("."))),
+                true => places::error(place, &problem),
+                false => places::error_in(place, &path.join("."), &problem),
             }
         }
     }
 }
 
-/// 1st, 2nd, 3rd, 4th, ..., 11th, ..., 21st.
-fn ordinal(n: usize) -> String {
-    let suffix = match (n % 10, n % 100) {
-        (1, m) if m != 11 => "st",
-        (2, m) if m != 12 => "nd",
-        (3, m) if m != 13 => "rd",
-        _ => "th",
-    };
-    format!("{n}{suffix}")
-}
-
 /// The place of a run, search or fit: by its number, else (a record that
-/// did not decode as far as its number) by its place in its list.
-fn item_place(within: &str, noun: &str, number: Option<u32>, nth: usize) -> String {
-    match number {
-        Some(number) => format!("{within}, {noun} {number}"),
-        None => format!("{within}, {} {noun}", ordinal(nth)),
-    }
+/// did not decode as far as its number) by its place in its list ("2nd
+/// run").
+fn item_place(within: &str, kind: Nth, number: Option<u32>, nth: usize) -> String {
+    let item = match (number, kind) {
+        (Some(number), Nth::Run) => places::run(number),
+        (Some(number), Nth::Search) => places::search(number),
+        (Some(number), Nth::Fit) => places::fit(number),
+        (None, kind) => places::nth(kind, nth),
+    };
+    places::within(within, &item)
 }
 
 /// The members of the object that begins `bytes`, as far as they can be
@@ -1173,7 +1193,10 @@ fn settings_of(s: SettingsDto) -> Said<(SplineConfig, OptimizationConfig)> {
     // none, so it is said here.
     let sections = config.num_sections;
     if listed.is_some_and(|l| l.is_empty()) && sections > 1 {
-        return Err(format!("{sections} sections have {} junction(s), but 0 continuity entries were given", sections - 1));
+        return Err(crate::i18n::tf(
+            "core-settings-continuity-entries",
+            &[("sections", sections.into()), ("junctions", (sections - 1).into()), ("entries", 0.into())],
+        ));
     }
     Ok((config, options))
 }
@@ -1194,7 +1217,10 @@ fn cut_of(c: CutDto, config: &SplineConfig, points: &[Vec2]) -> Said<Cut> {
     let layout: Vec<Option<usize>> = match c.layout {
         Some(List(layout)) => {
             if layout.len() != junctions.len() {
-                return Err(format!("it has {} junction(s) but {} layout entries", junctions.len(), layout.len()));
+                return Err(crate::i18n::tf(
+                    "core-check-layout-entries",
+                    &[("junctions", junctions.len().into()), ("entries", layout.len().into())],
+                ));
             }
             layout.into_iter().map(|k| k.map(|k| k.0 as usize)).collect()
         }
@@ -1208,10 +1234,10 @@ fn cut_of(c: CutDto, config: &SplineConfig, points: &[Vec2]) -> Said<Cut> {
     };
     for (k, &corner) in corners.iter().enumerate() {
         if k > 0 && corner <= corners[k - 1] {
-            return Err("its corners are not increasing".into());
+            return Err(crate::i18n::t("core-check-corners-increasing"));
         }
         if !junctions.contains(&Place::Point(corner)) {
-            return Err(format!("corner {corner} is not one of its junctions"));
+            return Err(crate::i18n::tf("core-check-corner-junction", &[("corner", corner.into())]));
         }
     }
     let corner = |j: &Place| matches!(j, Place::Point(i) if corners.contains(i));
@@ -1251,11 +1277,17 @@ fn result_of(curve: CurveDto, outcome: OutcomeDto) -> FitResult {
 fn history_of(h: HistoryDto) -> Said<Vec<IterationRecord>> {
     let n = h.error.0.len();
     if h.seconds.0.len() != n {
-        return Err(format!("'seconds' has {} value(s), but 'error' has {n}", h.seconds.0.len()));
+        return Err(crate::i18n::tf(
+            "core-check-history-lengths",
+            &[("key", "seconds".into()), ("has", h.seconds.0.len().into()), ("errors", n.into())],
+        ));
     }
     if let Some(List(iteration)) = &h.iteration {
         if iteration.len() != n {
-            return Err(format!("'iteration' has {} value(s), but 'error' has {n}", iteration.len()));
+            return Err(crate::i18n::tf(
+                "core-check-history-lengths",
+                &[("key", "iteration".into()), ("has", iteration.len().into()), ("errors", n.into())],
+            ));
         }
     }
     Ok((0..n)
@@ -1273,7 +1305,10 @@ fn report_of(r: ReportDto, result: &FitResult, points: usize, outline: &Outline,
     let sections = result.section_control_points.len();
     let has = r.section_max_deviation.0.len();
     if has != sections {
-        return Err(format!("'section_max_deviation' has {has} value(s), but the curve has {sections} section(s)"));
+        return Err(crate::i18n::tf(
+            "core-check-values-sections",
+            &[("key", "section_max_deviation".into()), ("has", has.into()), ("sections", sections.into())],
+        ));
     }
     let fairness = match r.fairness {
         None => None,
@@ -1283,14 +1318,27 @@ fn report_of(r: ReportDto, result: &FitResult, points: usize, outline: &Outline,
             let sizes = match (&j.curvature, &j.curvature_slope) {
                 (Some(k), Some(s)) => Some((k, s)),
                 (None, None) => None,
-                (Some(_), None) => return Err("'fairness.junctions.curvature' comes without 'curvature_slope'".into()),
-                (None, Some(_)) => return Err("'fairness.junctions.curvature_slope' comes without 'curvature'".into()),
+                (Some(_), None) => {
+                    return Err(crate::i18n::tf(
+                        "core-check-comes-without",
+                        &[("key", "fairness.junctions.curvature".into()), ("other", "curvature_slope".into())],
+                    ))
+                }
+                (None, Some(_)) => {
+                    return Err(crate::i18n::tf(
+                        "core-check-comes-without",
+                        &[("key", "fairness.junctions.curvature_slope".into()), ("other", "curvature".into())],
+                    ))
+                }
             };
             let columns = [("gap", &j.gap), ("tangent_angle_deg", &j.tangent_angle_deg), ("curvature_jump", &j.curvature_jump), ("curvature_slope_jump", &j.curvature_slope_jump)];
             let size_columns = sizes.map(|(k, s)| [("curvature", k), ("curvature_slope", s)]);
             for (name, list) in columns.into_iter().chain(size_columns.into_iter().flatten()) {
                 if list.0.len() != junctions {
-                    return Err(format!("'fairness.junctions.{name}' has {} value(s), but the curve has {junctions} junction(s)", list.0.len()));
+                    return Err(crate::i18n::tf(
+                        "core-check-values-junctions",
+                        &[("key", format!("fairness.junctions.{name}").into()), ("has", list.0.len().into()), ("junctions", junctions.into())],
+                    ));
                 }
             }
             Some(FairnessReport {
@@ -1352,10 +1400,10 @@ fn transform_of(t: TransformDto) -> Said<Chord> {
 fn check_transform(chord: &Chord) -> Said {
     let finite = |p: Vec2| p.x.is_finite() && p.y.is_finite();
     if !(finite(chord.leading) && finite(chord.trailing)) {
-        return Err("its nose and trailing edge must be finite points".into());
+        return Err(crate::i18n::t("core-check-transform-finite"));
     }
     if !(chord.length() > 0.0 && chord.length().is_finite()) {
-        return Err("its nose and trailing edge are one point".into());
+        return Err(crate::i18n::t("core-check-transform-one-point"));
     }
     Ok(())
 }
@@ -1437,7 +1485,7 @@ fn search_of(dto: SearchDto, airfoil: &ProjectAirfoil, numbers: &mut Numbers, pl
         .map_err(|p| Wrong::new("settings", p).at(place))?;
     let cut = dto.cut.map(|c| cut_of(c, &spline_config, &airfoil.outline.coordinates)).transpose().map_err(|p| Wrong::new("cut", p).at(place))?;
     if dto.fits.0.is_empty() {
-        return Err(Wrong::new("", "it has no fits").at(place));
+        return Err(Wrong::new("", crate::i18n::t("core-check-no-fits")).at(place));
     }
     let o = dto.outcome;
     let search = Search {
@@ -1462,7 +1510,7 @@ fn search_of(dto: SearchDto, airfoil: &ProjectAirfoil, numbers: &mut Numbers, pl
     };
     let mut fits = Vec::with_capacity(dto.fits.0.len());
     for fit in dto.fits.0 {
-        let fit_place = format!("{place}, fit {}", fit.number.0);
+        let fit_place = places::within(place, &places::fit(fit.number.0));
         fits.push(fit_of(fit, &search, airfoil, numbers).map_err(|w| w.at(&fit_place))?);
     }
     check_ended_on(&search, fits.iter()).map_err(|w| w.at(place))?;
@@ -1472,7 +1520,7 @@ fn search_of(dto: SearchDto, airfoil: &ProjectAirfoil, numbers: &mut Numbers, pl
 /// A search ended on one of its own fits, if on one it still has.
 fn check_ended_on<'a>(search: &Search, mut fits: impl Iterator<Item = &'a Run>) -> Checked {
     match search.ended_on {
-        Some(ended_on) if !fits.any(|f| f.number == ended_on) => Err(Wrong::new("", "it did not end on one of its fits")),
+        Some(ended_on) if !fits.any(|f| f.number == ended_on) => Err(Wrong::new("", crate::i18n::t("core-check-ended-on"))),
         _ => Ok(()),
     }
 }
@@ -1614,7 +1662,7 @@ impl ProjectReader {
         };
         match reader.decode::<Version>(start, end) {
             Ok(Version(version)) => reader.project.read_version = Some(version),
-            Err(f) => reader.fail(failure(f, "Head", &["format_version"])),
+            Err(f) => reader.fail(failure(f, &crate::i18n::t("core-place-head"), &["format_version"])),
         }
         reader
     }
@@ -1658,7 +1706,7 @@ impl ProjectReader {
             check_below(run.number, self.project.next_run, "next_run").map_err(|w| w.at(&self.run_place(run)))?;
         }
         for search in &self.project.searches {
-            let place = self.item_of(search.airfoil, format!("search {}", search.number));
+            let place = self.item_of(search.airfoil, places::search(search.number));
             check_below(search.number, self.project.next_search, "next_search").map_err(|w| w.at(&place))?;
         }
         let mut project = self.project;
@@ -1707,7 +1755,8 @@ impl ProjectReader {
             0 | 1 => (lines + 1, (start - line_start + e.column()).saturating_sub(skip)),
             line => (lines + line, e.column()),
         };
-        Error::new(format!("The file is not a project file: {} at line {line} column {column}.", problem(e)))
+        let at = crate::i18n::tf("core-serde-at-line", &[("problem", problem(e).into()), ("line", line.into()), ("column", column.into())]);
+        Error::new(super::legacy::not_a_project(&at))
     }
 
     /// The error of a text that is not what the steps take it for where the
@@ -1735,7 +1784,7 @@ impl ProjectReader {
         let text = [opened, rest].concat();
         match serde_json::from_slice::<Scanned>(&text) {
             Err(e) => self.not_json_at(self.pos.min(self.text.len()), opened.len(), &e),
-            Ok(_) => Error::new("The file is not a project file: it holds no project."),
+            Ok(_) => Error::new(crate::i18n::t("core-project-holds-none")),
         }
     }
 
@@ -1801,14 +1850,14 @@ impl ProjectReader {
     /// "search 2".
     fn item_of(&self, airfoil: AirfoilKey, item: String) -> String {
         let name = self.project.airfoil(airfoil).map_or("", |a| a.outline.display_name());
-        format!("Airfoil {} ({name}), {item}", airfoil.0)
+        places::within(&places::airfoil_named(airfoil.0, name), &item)
     }
 
     /// The place of a run, or of a fit with its search's.
     fn run_place(&self, run: &Run) -> String {
         match run.search {
-            Some(search) => self.item_of(run.airfoil, format!("search {search}, fit {}", run.number)),
-            None => self.item_of(run.airfoil, format!("run {}", run.number)),
+            Some(search) => self.item_of(run.airfoil, places::search_fit(search, run.number)),
+            None => self.item_of(run.airfoil, places::run(run.number)),
         }
     }
 
@@ -1816,9 +1865,9 @@ impl ProjectReader {
     /// read.
     fn airfoil_place(&self) -> String {
         match &self.airfoil {
-            Some(a) if a.added => format!("Airfoil {} ({})", a.index, self.project.airfoils[a.index - 1].outline.display_name()),
-            Some(a) => format!("Airfoil {}", a.index),
-            None => "Airfoil".into(),
+            Some(a) if a.added => places::airfoil_named(a.index, self.project.airfoils[a.index - 1].outline.display_name()),
+            Some(a) => places::airfoil(a.index),
+            None => places::some_airfoil(),
         }
     }
 
@@ -1849,7 +1898,7 @@ impl ProjectReader {
                 }
                 let index = count + 1;
                 if self.byte(i) != Some(b'{') {
-                    return Err(self.not_a::<Object>(i, &format!("Airfoil {index}"), &[]));
+                    return Err(self.not_a::<Object>(i, &places::airfoil(index), &[]));
                 }
                 self.airfoil = Some(AirfoilRead {
                     index,
@@ -1917,23 +1966,27 @@ impl ProjectReader {
     /// A member of the head; the airfoils open their list.
     fn head_member(&mut self, key: String, start: usize) -> Result<bool> {
         if self.head.seen.contains(&key) {
-            bail!("Head: duplicate field `{key}`.");
+            return Err(places::error(
+                &crate::i18n::t("core-place-head"),
+                &crate::i18n::tf("core-serde-duplicate-field", &[("name", format!("`{key}`").into())]),
+            ));
         }
         self.head.seen.push(key.clone());
         if key == "airfoils" {
             if self.byte(start) != Some(b'[') {
-                return Err(self.not_a::<List<Scanned>>(start, "Head", &["airfoils"]));
+                return Err(self.not_a::<List<Scanned>>(start, &crate::i18n::t("core-place-head"), &["airfoils"]));
             }
             self.pos = start + 1;
             self.at = At::Airfoils { count: 0 };
             return Ok(false);
         }
         let end = self.end_of(start)?;
-        let at = |f| failure(f, "Head", &[key.as_str()]);
+        let head = crate::i18n::t("core-place-head");
+        let at = |f| failure(f, &head, &[key.as_str()]);
         let text = |reader: &Self| reader.decode::<String>(start, end).map_err(at);
         let counter = |reader: &Self| -> Result<u32> {
             let Whole(value) = reader.decode::<Whole<u32>>(start, end).map_err(at)?;
-            check_counter(&key, value).map_err(|p| Error::new(format!("Head: {p}.")))?;
+            check_counter(&key, value).map_err(|p| places::error(&head, &p))?;
             Ok(value)
         };
         match key.as_str() {
@@ -1954,7 +2007,12 @@ impl ProjectReader {
     /// The head is read: it has all its members.
     fn end_head(&mut self) -> Result<()> {
         let head = std::mem::take(&mut self.head);
-        let missing = |key: &str| Error::new(format!("Head: missing field `{key}`."));
+        let missing = |key: &str| {
+            places::error(
+                &crate::i18n::t("core-place-head"),
+                &crate::i18n::tf("core-serde-missing-field", &[("name", format!("`{key}`").into())]),
+            )
+        };
         self.project.created = head.created.ok_or_else(|| missing("created"))?;
         self.project.saved = head.saved.ok_or_else(|| missing("saved"))?;
         self.project.app = head.app.ok_or_else(|| missing("app"))?;
@@ -1973,12 +2031,15 @@ impl ProjectReader {
         let place = self.airfoil_place();
         let mut a = self.airfoil.take().expect("inside an airfoil");
         if a.seen.contains(&key) {
-            bail!("{place}: duplicate field `{key}`.");
+            return Err(places::error(&place, &crate::i18n::tf("core-serde-duplicate-field", &[("name", format!("`{key}`").into())])));
         }
         a.seen.push(key.clone());
         if key == "runs" || key == "searches" {
             if let Some(missing) = a.missing() {
-                bail!("{place}: '{missing}' must come before '{key}'.");
+                return Err(places::error(
+                    &place,
+                    &crate::i18n::tf("core-check-comes-before", &[("missing", missing.into()), ("key", key.as_str().into())]),
+                ));
             }
             self.airfoil = Some(a);
             if self.byte(start) != Some(b'[') {
@@ -1996,7 +2057,7 @@ impl ProjectReader {
             "decimals" => a.decimals = Some(self.decode::<Whole<i32>>(start, end).map_err(at)?.0),
             "points" => {
                 let Flat(points) = self.decode(start, end).map_err(at)?;
-                check_points(points.len()).map_err(|p| Error::new(format!("{place}: {p}.")))?;
+                check_points(points.len()).map_err(|p| places::error(&place, &p))?;
                 a.points = Some(points);
             }
             _ => {
@@ -2028,7 +2089,7 @@ impl ProjectReader {
         let a = self.airfoil.take().expect("inside an airfoil");
         let missing = a.missing().into_iter().chain(["runs", "searches"].into_iter().filter(|k| !a.seen.iter().any(|s| s == k)));
         if let Some(key) = missing.into_iter().next() {
-            bail!("{place}: missing field `{key}`.");
+            return Err(places::error(&place, &crate::i18n::tf("core-serde-missing-field", &[("name", format!("`{key}`").into())])));
         }
         Ok(a.index)
     }
@@ -2039,12 +2100,12 @@ impl ProjectReader {
         let dto: RunDto = match self.decode(start, end) {
             Ok(dto) => dto,
             Err(f) => {
-                let place = item_place(&at, "run", number_in(&self.text[start..end]), nth);
+                let place = item_place(&at, Nth::Run, number_in(&self.text[start..end]), nth);
                 return Err(failure(f, &place, &[]));
             }
         };
         let airfoil = self.project.airfoils.last().expect("runs come after their airfoil's head").clone();
-        let place = format!("{at}, run {}", dto.number.0);
+        let place = places::within(&at, &places::run(dto.number.0));
         let run = run_of(dto, &airfoil, &mut self.numbers).map_err(|w| w.at(&place))?;
         self.project.runs.push(Arc::new(run));
         Ok(())
@@ -2058,11 +2119,11 @@ impl ProjectReader {
             Ok(dto) => dto,
             Err(f) => {
                 let record = &self.text[start..end];
-                let place = item_place(&at, "search", number_in(record), nth);
+                let place = item_place(&at, Nth::Search, number_in(record), nth);
                 // An error in a fit is the fit's.
                 if let Failure::Data(problem, trail) = &f {
                     if let [Step::Key("fits"), Step::Fit(k), rest @ ..] = trail.as_slice() {
-                        let place = item_place(&place, "fit", fit_number(record, *k), k + 1);
+                        let place = item_place(&place, Nth::Fit, fit_number(record, *k), k + 1);
                         return Err(failure(Failure::Data(problem.clone(), rest.to_vec()), &place, &[]));
                     }
                 }
@@ -2070,7 +2131,7 @@ impl ProjectReader {
             }
         };
         let airfoil = self.project.airfoils.last().expect("searches come after their airfoil's head").clone();
-        let place = format!("{at}, search {}", dto.number.0);
+        let place = places::within(&at, &places::search(dto.number.0));
         let (search, fits) = search_of(dto, &airfoil, &mut self.numbers, &place)?;
         self.project.runs.extend(fits.into_iter().map(Arc::new));
         self.project.searches.push(Arc::new(search));
@@ -2434,7 +2495,8 @@ struct SearchView<'a> {
 
 /// A count as the file holds it, a whole number up to 4294967295.
 fn whole(key: &str, value: usize) -> Said<u32> {
-    u32::try_from(value).map_err(|_| format!("'{key}' is {value}, more than a file holds"))
+    u32::try_from(value)
+        .map_err(|_| crate::i18n::tf("core-check-too-large", &[("key", key.into()), ("value", crate::formatting::whole(value as u64))]))
 }
 
 /// The continuity of the settings as the file writes it: `G2`, `C1`.
@@ -2661,10 +2723,15 @@ pub struct ProjectWriter<S: Sink> {
     failed: Option<Error>,
 }
 
+/// "Save failed: {reason}", the error of every save that fails.
+fn save_failed(reason: &str) -> Error {
+    Error::new(crate::i18n::tf("core-save-failed", &[("reason", reason.into())]))
+}
+
 /// A sink that could not take a chunk fails the save as a unit the reader
 /// would refuse does: every error of the writer says that the save failed.
 fn sink_failed(e: Error) -> Error {
-    Error::new(format!("Save failed: {}", e.0))
+    save_failed(&e.0)
 }
 
 /// The weight of a run or fit, for the progress: the floats it holds (its
@@ -2713,7 +2780,7 @@ impl<S: Sink> ProjectWriter<S> {
                     searches[a].push((s.clone(), vec![]));
                 }
                 None => {
-                    failed.get_or_insert_with(|| Error::new(format!("Save failed: Search {}: its airfoil is not in the project.", s.number)));
+                    failed.get_or_insert_with(|| save_failed(&crate::i18n::tf("core-save-search-airfoil-missing", &[("search", s.number.into())])));
                 }
             }
         }
@@ -2722,13 +2789,13 @@ impl<S: Sink> ProjectWriter<S> {
                 None => match index.get(&r.airfoil) {
                     Some(&a) => runs[a].push(r.clone()),
                     None => {
-                        failed.get_or_insert_with(|| Error::new(format!("Save failed: Run {}: its airfoil is not in the project.", r.number)));
+                        failed.get_or_insert_with(|| save_failed(&crate::i18n::tf("core-project-run-airfoil-missing", &[("run", r.number.into())])));
                     }
                 },
                 Some(s) => match slot.get(&s) {
                     Some(&(a, k)) => searches[a][k].1.push(r.clone()),
                     None => {
-                        failed.get_or_insert_with(|| Error::new(format!("Save failed: Run {}: its search {s} is not in the project.", r.number)));
+                        failed.get_or_insert_with(|| save_failed(&crate::i18n::tf("core-save-run-search-missing", &[("run", r.number.into()), ("search", s.into())])));
                     }
                 },
             }
@@ -2806,20 +2873,20 @@ impl<S: Sink> ProjectWriter<S> {
 
     /// The place of airfoil `a` (from 0).
     fn airfoil_place(&self, a: usize) -> String {
-        format!("Airfoil {} ({})", a + 1, self.airfoils[a].outline.display_name())
+        places::airfoil_named(a + 1, self.airfoils[a].outline.display_name())
     }
 
     fn json(&mut self, value: &impl Serialize) -> Result<()> {
-        serde_json::to_writer(&mut self.buffer, value).map_err(|e| Error::new(format!("Save failed: {e}.")))
+        serde_json::to_writer(&mut self.buffer, value).map_err(|e| save_failed(&format!("{}.", super::said::serde_text(&e.to_string()))))
     }
 
     fn step(&mut self) -> Result<()> {
-        let saving = |e: Error| Error::new(format!("Save failed: {}", e.0));
+        let saving = |e: Error| save_failed(&e.0);
         match self.next {
             Next::Head => {
                 let head = &self.head;
                 for (key, value) in [("next_run", head.next_run), ("next_search", head.next_search)] {
-                    check_counter(key, value).map_err(|p| Error::new(format!("Save failed: Head: {p}.")))?;
+                    check_counter(key, value).map_err(|p| save_failed(&places::text(&crate::i18n::t("core-place-head"), &p)))?;
                 }
                 let texts = [("created", head.created.clone()), ("saved", head.saved.clone()), ("app", head.app.clone()), ("platform", head.platform.clone())];
                 let counters = [("next_run", head.next_run), ("next_search", head.next_search)];
@@ -2839,7 +2906,7 @@ impl<S: Sink> ProjectWriter<S> {
             Next::Airfoil(a) => {
                 let airfoil = self.airfoils[a].clone();
                 let outline = &airfoil.outline;
-                check_points(outline.coordinates.len()).map_err(|p| Error::new(format!("Save failed: {}: {p}.", self.airfoil_place(a))))?;
+                check_points(outline.coordinates.len()).map_err(|p| save_failed(&places::text(&self.airfoil_place(a), &p)))?;
                 self.buffer.extend_from_slice(if a == 0 { b"\n" } else { b",\n" });
                 self.json(&AirfoilHeadView {
                     name: &outline.name,
@@ -2857,7 +2924,7 @@ impl<S: Sink> ProjectWriter<S> {
             }
             Next::Run(a, k) => {
                 let run = self.runs[a][k].clone();
-                let place = format!("{}, run {}", self.airfoil_place(a), run.number);
+                let place = places::within(&self.airfoil_place(a), &places::run(run.number));
                 let airfoil = self.airfoils[a].clone();
                 let view = self.run_view(&run, &airfoil.outline.coordinates).map_err(|w| saving(w.at(&place)))?;
                 self.buffer.extend_from_slice(if k == 0 { b"\n" } else { b",\n" });
@@ -2870,7 +2937,7 @@ impl<S: Sink> ProjectWriter<S> {
             }
             Next::Search(a, k) => {
                 let (search, fits) = self.searches[a][k].clone();
-                let place = format!("{}, search {}", self.airfoil_place(a), search.number);
+                let place = places::within(&self.airfoil_place(a), &places::search(search.number));
                 let airfoil = self.airfoils[a].clone();
                 self.write_search(&search, &fits, &airfoil.outline.coordinates, &place, k == 0)?;
                 self.written += search_weight(&fits);
@@ -2937,7 +3004,7 @@ impl<S: Sink> ProjectWriter<S> {
 
     /// A search with its fits, checked as the reader checks it.
     fn write_search(&mut self, search: &Search, fits: &[Arc<Run>], points: &[Vec2], place: &str, first: bool) -> Result<()> {
-        let saving = |w: Wrong, place: &str| Error::new(format!("Save failed: {}", w.at(place).0));
+        let saving = |w: Wrong, place: &str| save_failed(&w.at(place).0);
         self.numbers.search(search.number).map_err(|w| saving(w, place))?;
         check_below(search.number, self.head.next_search, "next_search").map_err(|w| saving(w, place))?;
         let (config, options) = (&search.spline_config, &search.optimization_config);
@@ -2947,7 +3014,7 @@ impl<S: Sink> ProjectWriter<S> {
             check_cut(cut, points, config).map_err(|p| saving(Wrong::new("cut", p), place))?;
         }
         if fits.is_empty() {
-            return Err(saving(Wrong::new("", "it has no fits"), place));
+            return Err(saving(Wrong::new("", crate::i18n::t("core-check-no-fits")), place));
         }
         let o = &search.outcome;
         let counts = (|| Ok::<_, String>((whole("control_points", o.control_points)?, whole("fits", o.fits)?, whole("evaluations", o.evaluations)?)))();
@@ -2972,7 +3039,7 @@ impl<S: Sink> ProjectWriter<S> {
         };
         let mut views = Vec::with_capacity(fits.len());
         for fit in fits {
-            let fit_place = format!("{place}, fit {}", fit.number);
+            let fit_place = places::within(place, &places::fit(fit.number));
             views.push(self.fit_view(search, fit, points).map_err(|w| saving(w, &fit_place))?);
         }
         check_ended_on(search, fits.iter().map(|f| &**f)).map_err(|w| saving(w, place))?;
@@ -2994,13 +3061,13 @@ impl<S: Sink> ProjectWriter<S> {
     fn fit_view<'a>(&mut self, search: &Search, fit: &'a Run, points: &[Vec2]) -> Checked<FitView<'a>> {
         // The file keeps a fit's airfoil, date and cut as its search's.
         if fit.airfoil != search.airfoil {
-            return Err(Wrong::new("", "its airfoil is not its search's"));
+            return Err(Wrong::new("", crate::i18n::t("core-check-fit-airfoil")));
         }
         if fit.timestamp != search.timestamp {
-            return Err(Wrong::new("", "its date is not its search's"));
+            return Err(Wrong::new("", crate::i18n::t("core-check-fit-date")));
         }
         if fit.cut != search.cut {
-            return Err(Wrong::new("", "its cut is not its search's"));
+            return Err(Wrong::new("", crate::i18n::t("core-check-fit-cut")));
         }
         self.numbers.run(fit.number)?;
         check_below(fit.number, self.head.next_run, "next_run")?;

@@ -6,13 +6,14 @@
 use eframe::egui::{self, Align, Layout, Rect, RichText, Sense, Ui};
 use spline_airfoil_designer::analysis::Report;
 use spline_airfoil_designer::bspline_varpro::airfoil::Shape;
-use spline_airfoil_designer::formatting::{format_count, format_duration, format_error, number};
+use spline_airfoil_designer::formatting::{format_duration, format_error, number};
 use spline_airfoil_designer::geometry::{AirfoilData, Chord, Place, Side};
 use spline_airfoil_designer::models::ToleranceMetric;
 use spline_airfoil_designer::project::Run;
 
 use crate::app::App;
 use crate::explorer::Row;
+use crate::i18n::{s, t, tf};
 use crate::plots::{shape_plot, View};
 use crate::runs::tolerance_met;
 use crate::theme::{size, typeface, Glyph, Palette};
@@ -33,21 +34,53 @@ pub struct ReportPanel {
     pub chord: Option<Chord>,
 }
 
-/// The report column's tabs.
+/// The report column's tabs, in English; shown as [`report_tabs`].
 pub const REPORT_TABS: [&str; 2] = ["Report", "Points"];
 
-/// The Points tab's choice: the airfoil's points or the fit's control points.
+/// [`REPORT_TABS`] in the active language.
+pub fn report_tabs() -> [&'static str; 2] {
+    [s("tab-report"), s("tab-points")]
+}
+
+/// The Points tab's choice: the airfoil's points or the fit's control
+/// points, in English; shown as [`point_kinds`].
 pub const POINT_KINDS: [&str; 2] = ["Data", "Control points"];
 
-/// What the convergence chart's choices offer.
-const LOSS_X: [&str; 2] = ["Iterations", "Time"];
-const LOSS_LOG: [&str; 4] = ["None", "X", "Y", "Both"];
+/// [`POINT_KINDS`] in the active language.
+#[allow(dead_code)] // For the Points tab's choice (explorer.rs).
+pub fn point_kinds() -> [&'static str; 2] {
+    [s("tab-data"), s("tab-control-points")]
+}
+
+/// What the convergence chart's choices offer, in the active language.
+fn loss_x() -> [&'static str; 2] {
+    [s("plots-loss-x-iterations"), s("plots-loss-x-time")]
+}
+
+fn loss_log() -> [&'static str; 4] {
+    [s("plots-loss-log-none"), s("plots-loss-log-x"), s("plots-loss-log-y"), s("plots-loss-log-both")]
+}
 
 /// The groups of the Report tab, in order, and whether each starts open:
 /// Deviation and Solver do (the convergence chart is the first thing in
 /// Solver, so it shows after every fit with no click).
 pub const GROUPS: [(&str, bool); 6] =
     [("Deviation", true), ("Fairness", false), ("Junctions", false), ("Curve", false), ("Shape", false), ("Solver", true)];
+
+/// A group's name as its head shows it, in the active language (`name`
+/// is its key in the store and in [`GROUPS`]).
+fn group_label(name: &'static str) -> &'static str {
+    match name {
+        "Deviation" => s("plots-group-deviation"),
+        "Fairness" => s("plots-group-fairness"),
+        "Junctions" => s("plots-group-junctions"),
+        "Curve" => s("plots-group-curve"),
+        "Shape" => s("plots-group-shape"),
+        "Solver" => s("plots-group-solver"),
+        "Search" => s("plots-group-search"),
+        _ => name,
+    }
+}
 
 /// The label column of a group's facts.
 const LABEL_WIDTH: f32 = 112.0;
@@ -85,24 +118,34 @@ impl NoticeAction {
     /// all.
     pub fn tooltip(&self) -> Option<&'static str> {
         match self {
-            NoticeAction::NormalizeAndAlign => Some(NORMALIZE_AND_ALIGN_TIP),
-            NoticeAction::RevertTransform => Some(REVERT_TIP),
+            NoticeAction::NormalizeAndAlign => Some(s("plots-normalize-and-align-tip")),
+            NoticeAction::RevertTransform => Some(s("plots-revert-tip")),
             _ => None,
         }
     }
 }
 
+// The words of the Normalize and align notice and of a transformed run's
+// report, in English as the tests name them; the window shows them in the
+// active language (`plots-normalize-and-align`, `-tip`,
+// `plots-shown-transformed`, `plots-revert`, `plots-revert-tip`).
+
 /// The button of the Normalize and align notice.
+#[cfg(test)]
 pub const NORMALIZE_AND_ALIGN: &str = "Normalize and align to curve";
 
 /// Its tooltip.
+#[cfg(test)]
 pub const NORMALIZE_AND_ALIGN_TIP: &str = "Transform this run, its curve and its data together, so the fitted curve's nose lands on (0, 0) and its trailing edge on (1, 0). Other runs and the airfoil's points stay as they are.";
 
 /// What the report of a transformed run says of it, where the notice was.
+#[cfg(test)]
 pub const SHOWN_TRANSFORMED: &str = "Normalized and aligned to its fitted curve. The airfoil's points are unchanged; this run shows them moved with it.";
 
 /// The button under it, which clears the transform, and its tooltip.
+#[cfg(test)]
 pub const REVERT: &str = "Revert";
+#[cfg(test)]
 pub const REVERT_TIP: &str = "Show this run as fitted, on the airfoil's points as they are.";
 
 /// A notice of the shown run (Logbook 7.3 item 5): a problem in Reading
@@ -144,24 +187,29 @@ fn fit_key(fit: &spline_airfoil_designer::models::FitResult) -> u64 {
 /// tell.
 pub fn chord_off(chord: &Chord, rounding: f64) -> Option<String> {
     let (le, te) = (chord.leading, chord.trailing);
-    let mut chord_parts = Vec::new();
-    if (te.y - le.y).abs() > rounding {
-        chord_parts.push(format!("{} degrees off level", number(chord_angle(chord), ".3g")));
-    }
-    if (chord.length() - 1.0).abs() > rounding {
-        chord_parts.push(format!("{} long", number(chord.length(), ".6g")));
-    }
-    let nose = (le.norm() > rounding).then(|| format!("the nose is {} from (0, 0)", number(le.norm(), ".3g")));
-    let chord_text = (!chord_parts.is_empty()).then(|| format!("the chord is {}", chord_parts.join(" and ")));
-    // The clauses joined with commas and a final "and": the chord's two
-    // parts share theirs.
-    let text = match (nose, chord_text) {
-        (Some(n), Some(c)) if chord_parts.len() > 1 => format!("{n}, {c}"),
-        (Some(n), Some(c)) => format!("{n} and {c}"),
-        (Some(t), None) | (None, Some(t)) => t,
-        (None, None) => return None,
+    let angle = ((te.y - le.y).abs() > rounding).then(|| number(chord_angle(chord), ".3g"));
+    let length = ((chord.length() - 1.0).abs() > rounding).then(|| number(chord.length(), ".6g"));
+    let nose = (le.norm() > rounding).then(|| number(le.norm(), ".3g"));
+    // One whole sentence for each set of what is off (in English the
+    // clauses joined with commas and a final "and", the chord's two parts
+    // sharing theirs).
+    let case = match (nose.is_some(), angle.is_some(), length.is_some()) {
+        (false, false, false) => return None,
+        (true, false, false) => "nose",
+        (false, true, false) => "angle",
+        (false, false, true) => "length",
+        (false, true, true) => "angle-length",
+        (true, true, false) => "nose-angle",
+        (true, false, true) => "nose-length",
+        (true, true, true) => "all",
     };
-    Some(format!("On the fitted curve, {text}. This moves this run only."))
+    let args = [
+        ("case", case.into()),
+        ("nose", nose.unwrap_or_default().into()),
+        ("angle", angle.unwrap_or_default().into()),
+        ("length", length.unwrap_or_default().into()),
+    ];
+    Some(tf("plots-chord-off", &args))
 }
 
 /// How far `chord` is off level, in degrees, whichever way.
@@ -173,12 +221,13 @@ fn chord_angle(chord: &Chord) -> f64 {
 /// What the message log says of a run normalized and aligned on `chord`,
 /// the chord of its curve before.
 pub fn transformed_words(run: u32, chord: &Chord) -> String {
-    format!(
-        "Run {run} normalized and aligned to its fitted curve (nose {} from (0, 0), chord {} degrees off level and {} long before).",
-        number(chord.leading.norm(), ".3g"),
-        number(chord_angle(chord), ".3g"),
-        number(chord.length(), ".6g")
-    )
+    let args = [
+        ("run", run.to_string().into()),
+        ("nose", number(chord.leading.norm(), ".3g").into()),
+        ("angle", number(chord_angle(chord), ".3g").into()),
+        ("length", number(chord.length(), ".6g").into()),
+    ];
+    tf("plots-transformed", &args)
 }
 
 /// Whether `points` lie at unit chord: their chord (the farthest point
@@ -195,19 +244,39 @@ fn data_at_unit_chord(points: &[spline_airfoil_designer::Vec2]) -> bool {
 /// "Tolerance not reached: 11 control points are as many as the points of
 /// a section allow; the closest fit, ..." gives "11 control points are as
 /// many as the points of a section allow."
+///
+/// The message is stored in English (a project file keeps it so); its
+/// reasons the search knows are said in the active language, from their
+/// structure. One it does not know is shown as stored.
 fn search_reason(message: &str) -> Option<String> {
     let rest = message.strip_prefix("Tolerance not reached")?.trim_start_matches(':').trim();
     let rest = rest.split("; the closest fit").next().unwrap_or(rest).trim_end_matches('.').trim();
     if rest.is_empty() {
         return None;
     }
-    let sentence = match rest.strip_prefix("in ") {
-        Some(fits) => format!("The search stopped after {fits}"),
-        None => {
-            let mut chars = rest.chars();
-            chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default()
-        }
-    };
+    let number_before = |text: &str, tail: &str| text.strip_suffix(tail).and_then(|n| n.parse::<usize>().ok());
+    if let Some(fits) = rest.strip_prefix("in ") {
+        return Some(match number_before(fits, " fits") {
+            Some(n) => tf("plots-search-stopped-after-fits", &[("count", n.into())]),
+            None => tf("plots-search-stopped-after", &[("fits", fits.into())]),
+        });
+    }
+    if let Some(n) = number_before(rest, " control points are as many as the points of a section allow") {
+        return Some(tf("plots-search-reason-section-limit", &[("count", n.into())]));
+    }
+    if let Some(limit) = rest.strip_prefix("the next refinement takes more control points than the limit allows (").and_then(|r| r.strip_suffix(')')) {
+        return Some(tf("plots-search-reason-limit", &[("limit", limit.into())]));
+    }
+    if let Some(spacing) = rest.strip_prefix("the worst knot spans are as narrow as the knot spacing ").and_then(|r| r.strip_suffix(" allows")) {
+        return Some(tf("plots-search-reason-knot-spacing", &[("spacing", spacing.into())]));
+    }
+    match rest {
+        "no knot span can be refined further" => return Some(t("plots-search-reason-no-refinement")),
+        "within max_iterations" => return Some(t("plots-search-reason-max-iterations")),
+        _ => {}
+    }
+    let mut chars = rest.chars();
+    let sentence: String = chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default();
     Some(format!("{sentence}."))
 }
 
@@ -249,18 +318,48 @@ fn fact(label: impl Into<String>, value: impl Into<String>) -> Fact {
     Fact { label: label.into(), value: value.into(), note: None, alert: false, tip: "", head: false, caution: None }
 }
 
-/// Where a place on an airfoil is (a point, or a junction inserted between
-/// two): "at x 0.570, lower side" (x/c, along the chord from the leading
-/// edge, [`spline_airfoil_designer::geometry::ChordFrame`]), or "at the nose", beside
-/// the nose as the airfoil is cut ([`AirfoilData::side_of`]), so that a run
-/// is described on the cut it was fitted on.
-fn place_of(airfoil: &AirfoilData, at: &Place) -> String {
-    let x = airfoil.chord_frame().along(at.point(&airfoil.coordinates));
-    match airfoil.side_of(at) {
-        Side::Upper => format!("at x {}, upper side", number(x, ".3f")),
-        Side::Lower => format!("at x {}, lower side", number(x, ".3f")),
-        Side::Nose => "at the nose".into(),
+/// Where a place on an airfoil is, as words say it: its x/c and side, or
+/// the nose ([`place_of`]).
+struct Spot {
+    x: String,
+    side: Side,
+}
+
+impl Spot {
+    fn args(&self) -> [(&'static str, crate::i18n::FluentValue<'_>); 2] {
+        let side = match self.side {
+            Side::Upper => "upper",
+            Side::Lower => "lower",
+            Side::Nose => "nose",
+        };
+        [("x", self.x.as_str().into()), ("side", side.into())]
     }
+
+    /// "at x 0.570, lower side", "at the nose".
+    fn at(&self) -> String {
+        tf("plots-place-at", &self.args())
+    }
+
+    /// "near x 0.570, lower side", "near the nose".
+    fn near(&self) -> String {
+        tf("plots-place-near", &self.args())
+    }
+}
+
+/// Where a place on an airfoil is (a point, or a junction inserted between
+/// two): x/c, along the chord from the leading edge
+/// ([`spline_airfoil_designer::geometry::ChordFrame`]), and its side, or
+/// the nose, beside the nose as the airfoil is cut
+/// ([`AirfoilData::side_of`]), so that a run is described on the cut it
+/// was fitted on.
+fn spot_of(airfoil: &AirfoilData, at: &Place) -> Spot {
+    let x = airfoil.chord_frame().along(at.point(&airfoil.coordinates));
+    Spot { x: number(x, ".3f"), side: airfoil.side_of(at) }
+}
+
+/// [`spot_of`] in words: "at x 0.570, lower side", or "at the nose".
+fn place_of(airfoil: &AirfoilData, at: &Place) -> String {
+    spot_of(airfoil, at).at()
 }
 
 /// What a group shows beside its facts.
@@ -307,9 +406,9 @@ fn short(v: f64) -> String {
 
 fn yes_no(b: bool) -> &'static str {
     if b {
-        "yes"
+        s("plots-yes")
     } else {
-        "no"
+        s("plots-no")
     }
 }
 
@@ -325,12 +424,12 @@ impl App {
             egui::UiBuilder::new().max_rect(tabs.shrink2(egui::vec2(size::INSET, 2.0))).layout(Layout::left_to_right(Align::Center)),
         );
         let mut tab = self.report_tab;
-        if widgets::caption_tabs(&mut row, &p, &mut tab, &REPORT_TABS) {
+        if widgets::caption_tabs(&mut row, &p, &mut tab, &report_tabs()) {
             self.set_report_tab(tab);
         }
         row.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = size::CONTROL_GAP;
-            if widgets::flat_icon_button(ui, &p, Glyph::ChevronRight, "Hide the report column").clicked() {
+            if widgets::flat_icon_button(ui, &p, Glyph::ChevronRight, s("report-hide")).clicked() {
                 self.set_report_column(false);
             }
             self.copy_icon(ui);
@@ -380,14 +479,14 @@ impl App {
         let p = self.palette.clone();
         if self.report_tab == 0 {
             let enabled = !self.fitting() && self.ensure_report_panel();
-            let tip = crate::i18n::s("report-copy-tip");
+            let tip = s("report-copy-tip");
             let copy = widgets::copy_button(ui, &p, enabled, tip);
             if copy.clicked() && self.copy_report(ui.ctx()) {
                 widgets::mark_copied(ui.ctx(), &copy);
             }
         } else {
             let table = self.point_table(self.point_kind + 1);
-            let tip = crate::i18n::s("report-copy-table-tip");
+            let tip = s("report-copy-table-tip");
             let copy = widgets::copy_button(ui, &p, table.len() > 0, tip);
             if copy.clicked() && self.copy_points(ui.ctx(), &table) {
                 widgets::mark_copied(ui.ctx(), &copy);
@@ -428,11 +527,13 @@ impl App {
     /// copied.
     pub fn copy_report(&mut self, ctx: &egui::Context) -> bool {
         let Some(panel) = &self.report_panel else { return false };
-        let text = panel.report.text(&panel.title);
+        // A fit of no file and no name is titled as what it is.
+        let title = if panel.title.is_empty() { t("plots-fit-report") } else { panel.title.clone() };
+        let text = panel.report.text(&title);
         match crate::parent::copy_text(ctx, text) {
-            Ok(()) => self.set_status("Copied the fit report"),
+            Ok(()) => self.set_status(t("plots-copied-report")),
             Err(e) => {
-                self.fail(format!("Could not copy the fit report: {}", crate::messages::lower_first(&e)));
+                self.fail(tf("plots-copy-report-failed", &[("reason", crate::i18n::clause(&e).into())]));
                 return false;
             }
         }
@@ -468,7 +569,9 @@ impl App {
             fit.report = Some(spline_airfoil_designer::analysis::fit_report(&airfoil.sections, fit, Some(airfoil.precision), None));
             None
         };
-        let title = [&airfoil.filename, &airfoil.name].into_iter().find(|s| !s.is_empty()).cloned().unwrap_or_else(|| "Fit report".into());
+        // Empty without a file or a name: copied as "Fit report", in the
+        // language of the copy.
+        let title = [&airfoil.filename, &airfoil.name].into_iter().find(|s| !s.is_empty()).cloned().unwrap_or_default();
         let report = fit.report.clone().expect("made above");
         let chord = Chord::of_curves(&curves);
         self.report_panel = Some(ReportPanel { key, title, report, shape, view: View::default(), chord });
@@ -500,9 +603,14 @@ impl App {
 
     /// Where the worst point is: "at x 0.570, lower side".
     fn worst_place(&self, report: &Report) -> Option<String> {
+        self.worst_spot(report).map(|s| s.at())
+    }
+
+    /// Where the worst point is, for words to say.
+    fn worst_spot(&self, report: &Report) -> Option<Spot> {
         let airfoil = self.airfoil.as_ref()?;
         let i = report.worst_point.filter(|&i| i < airfoil.coordinates.len())?;
-        Some(place_of(airfoil, &Place::Point(i)))
+        Some(spot_of(airfoil, &Place::Point(i)))
     }
 
     /// Each junction of `fit`, the shown fit, of `run`, the run it is of:
@@ -530,11 +638,11 @@ impl App {
                 let caution = label.as_ref().zip(measures.get(k)).and_then(|(label, m)| {
                     let m = spline_airfoil_designer::analysis::JunctionReport { size: m.size.or(sizes.get(k).copied()), ..*m };
                     // In the readout's own form, as the measures under it.
-                    let (what, by) = match m.contradicts(order_of(label))? {
-                        Jump::Curvature(v) => ("the curvature", v),
-                        Jump::CurvatureSlope(v) => ("the slope of the curvature, dκ/ds,", v),
+                    let (id, by) = match m.contradicts(order_of(label))? {
+                        Jump::Curvature(v) => ("plots-caution-curvature", v),
+                        Jump::CurvatureSlope(v) => ("plots-caution-curvature-slope", v),
                     };
-                    Some(format!("Fitted {label}, but {what} jumps by {} here.", number(by, ".2e")))
+                    Some(tf(id, &[("continuity", label.as_str().into()), ("jump", number(by, ".2e").into())]))
                 });
                 JunctionFact {
                     at: self.junction_place(sections, k).unwrap_or_else(|| (k + 1).to_string()),
@@ -576,53 +684,58 @@ impl App {
         let run = reported.as_ref().map(|(_, r)| r);
         if fit.cancelled {
             let row = |r: &Run| r.search.map(Row::Search).unwrap_or(Row::Run(r.number));
-            let actions = run.map(|r| vec![("Fit again".to_string(), NoticeAction::FitAgain(row(r)))]).unwrap_or_default();
-            notices.push(Notice {
-                text: "Fit again runs these settings from the start.".into(),
-                actions,
-            });
+            let actions = run.map(|r| vec![(t("plots-fit-again"), NoticeAction::FitAgain(row(r)))]).unwrap_or_default();
+            notices.push(Notice { text: t("plots-notice-cancelled"), actions });
             return notices;
         }
         let tolerance = self.tolerance_of(report, run);
         let floor = report.precision_floor.filter(|f| *f > 0.0);
         if let (Some((t, _)), Some(floor)) = (tolerance, floor) {
             if t < floor {
+                let args = [("tolerance", short(t).into()), ("decimals", airfoil.precision.into()), ("rounding", number(floor, ".2e").into())];
                 notices.push(Notice {
-                    text: format!(
-                        "The tolerance {} is below the rounding of the file's {} decimals ({}): a curve that close follows the rounding, not the airfoil.",
-                        short(t),
-                        airfoil.precision,
-                        number(floor, ".2e")
-                    ),
-                    actions: vec![("Use Auto tolerance".into(), NoticeAction::UseAutoTolerance)],
+                    text: tf("plots-notice-below-rounding", &args),
+                    actions: vec![(crate::i18n::t("plots-use-auto-tolerance"), NoticeAction::UseAutoTolerance)],
                 });
             }
         }
         if let Some((t, metric)) = tolerance.filter(|(t, m)| !tolerance_met(report, *t, *m)) {
             let counts = crate::sidebar::count_text(&fit.section_counts());
             let worst = report.worst_point.filter(|&i| i < airfoil.coordinates.len());
-            let place = worst.and_then(|_| self.worst_place(report)).map(|w| format!(" near {}", w.trim_start_matches("at "))).unwrap_or_default();
-            let off = match metric {
-                ToleranceMetric::MaxDeviation => format!("is {} off{place}", number(report.max_deviation, ".2e")),
-                ToleranceMetric::RmsDeviation => format!("has an RMS deviation of {}", number(report.rms_deviation, ".2e")),
+            let place = worst.and_then(|_| self.worst_spot(report)).map(|w| w.near());
+            // What is off: the largest deviation and where, or the RMS.
+            let (off, deviation) = match metric {
+                ToleranceMetric::MaxDeviation if place.is_some() => ("max-near", report.max_deviation),
+                ToleranceMetric::MaxDeviation => ("max", report.max_deviation),
+                ToleranceMetric::RmsDeviation => ("rms", report.rms_deviation),
             };
             let search = run.and_then(|r| r.search).and_then(|s| self.projects.search(s));
+            let mut args = vec![
+                ("tolerance", short(t).into()),
+                ("counts", counts.as_str().into()),
+                ("off", off.into()),
+                ("deviation", number(deviation, ".2e").into()),
+                ("place", place.unwrap_or_default().into()),
+            ];
             let mut text = match search {
-                Some(s) => format!("Search {} did not reach {}. The fit it ended on, {counts} control points, {off}.", s.number, short(t)),
-                None => format!("This fit did not reach {}: with {counts} control points it {off}.", short(t)),
+                Some(s) => {
+                    args.push(("search", s.number.to_string().into()));
+                    tf("plots-notice-search-missed", &args)
+                }
+                None => tf("plots-notice-fit-missed", &args),
             };
             if let Some(reason) = search.and_then(|s| search_reason(&s.outcome.message)) {
                 text = format!("{text} {reason}");
             }
             let mut actions = Vec::new();
             if let Some(i) = worst {
-                actions.push(("Show the point".to_string(), NoticeAction::ShowPoint(i)));
+                actions.push((crate::i18n::t("plots-show-point"), NoticeAction::ShowPoint(i)));
             }
             let reached = if metric == ToleranceMetric::RmsDeviation { report.rms_deviation } else { report.max_deviation };
             let next = next_125(reached);
             // Only where the fit meets it and it is above the rounding.
             if next > t && next >= reached && floor.is_none_or(|f| next >= f) {
-                actions.push((format!("Use {} as the tolerance", short(next)), NoticeAction::UseTolerance(next)));
+                actions.push((tf("plots-use-tolerance", &[("tolerance", short(next).into())]), NoticeAction::UseTolerance(next)));
             }
             notices.push(Notice { text, actions });
         }
@@ -639,7 +752,7 @@ impl App {
             };
             let rounding = (0.5 * 10f64.powi(-airfoil.precision)).max(1e-12);
             if let Some(text) = chord.as_ref().and_then(|c| chord_off(c, rounding)) {
-                notices.push(Notice { text, actions: vec![(NORMALIZE_AND_ALIGN.into(), NoticeAction::NormalizeAndAlign)] });
+                notices.push(Notice { text, actions: vec![(t("plots-normalize-and-align"), NoticeAction::NormalizeAndAlign)] });
             }
         }
         notices
@@ -676,7 +789,7 @@ impl App {
                     app.settings.auto_tolerance = false;
                     app.settings.tolerance = t;
                 });
-                self.set_status(format!("The tolerance is {}: fit again (Ctrl+Enter) for the run within it", short(t)));
+                self.set_status(tf("plots-status-tolerance-set", &[("tolerance", short(t).into())]));
             }
             NoticeAction::UseAutoTolerance => {
                 let settings = self.notice_settings();
@@ -688,7 +801,7 @@ impl App {
                     app.settings.auto_tolerance = true;
                     app.update_auto_tolerance();
                 });
-                self.set_status(format!("The tolerance is Auto, {}: fit again (Ctrl+Enter) for the run within it", short(self.settings.tolerance)));
+                self.set_status(tf("plots-status-tolerance-auto", &[("tolerance", short(self.settings.tolerance).into())]));
             }
             NoticeAction::FitAgain(row) => {
                 self.load_settings(row);
@@ -707,50 +820,59 @@ impl App {
             return None;
         }
         if let Some(e) = self.fit_failed() {
-            return Some(Verdict { lamp: Some(Glyph::Cross), short: "Failed".into(), full: format!("The fit failed: {}.", e.trim_end_matches('.')) });
+            let full = tf("plots-verdict-failed-full", &[("reason", e.trim_end_matches('.').into())]);
+            return Some(Verdict { lamp: Some(Glyph::Cross), short: t("plots-verdict-failed"), full });
         }
         let fit = self.fit.as_ref()?;
         let report = fit.report.as_ref()?;
         let run = self.reported_run().map(|(_, r)| r);
         let md = number(report.max_deviation, ".2e");
-        let at = self.worst_place(report).map(|w| format!(" {w}")).unwrap_or_default();
+        let at = self.worst_place(report);
         if fit.cancelled {
             return Some(Verdict {
                 lamp: Some(Glyph::LampCancelled),
-                short: "Cancelled".into(),
-                full: format!("Cancelled after {}: the last step, not a finished fit.", format_count(fit.num_evaluations, "evaluation")),
+                short: t("plots-verdict-cancelled"),
+                full: tf("plots-verdict-cancelled-full", &[("count", crate::i18n::count(fit.num_evaluations))]),
             });
         }
-        if let Some((t, metric)) = self.tolerance_of(report, run.as_ref()) {
-            let met = tolerance_met(report, t, metric);
-            let (rms, value) = match metric {
-                ToleranceMetric::MaxDeviation => ("", format!("max deviation {md}{at}")),
-                ToleranceMetric::RmsDeviation => ("RMS ", format!("RMS deviation {}", number(report.rms_deviation, ".2e"))),
+        if let Some((tolerance, metric)) = self.tolerance_of(report, run.as_ref()) {
+            let met = tolerance_met(report, tolerance, metric);
+            let (case, value) = match metric {
+                ToleranceMetric::MaxDeviation if at.is_some() => ("max-at", md.clone()),
+                ToleranceMetric::MaxDeviation => ("max", md.clone()),
+                ToleranceMetric::RmsDeviation => ("rms", number(report.rms_deviation, ".2e")),
             };
             let target = number(if metric == ToleranceMetric::RmsDeviation { report.rms_deviation } else { report.max_deviation }, ".2e");
+            let args =
+                [("metric", case.into()), ("tolerance", short(tolerance).into()), ("deviation", value.into()), ("place", at.clone().unwrap_or_default().into())];
+            let short_args = [("tolerance", short(tolerance).into()), ("deviation", target.into())];
             return Some(if met {
-                Verdict { lamp: None, short: format!("Within {}", short(t)), full: format!("Within {rms}tolerance {}: {value}.", short(t)) }
+                Verdict { lamp: None, short: tf("plots-verdict-within", &short_args), full: tf("plots-verdict-within-full", &args) }
             } else {
-                Verdict {
-                    lamp: Some(Glyph::LampMissed),
-                    short: format!("Missed {}: {target}", short(t)),
-                    full: format!("Missed {rms}tolerance {}: {value}.", short(t)),
-                }
+                Verdict { lamp: Some(Glyph::LampMissed), short: tf("plots-verdict-missed", &short_args), full: tf("plots-verdict-missed-full", &args) }
             });
         }
         if !fit.converged {
             return Some(Verdict {
                 lamp: Some(Glyph::LampNotConverged),
-                short: "Not converged".into(),
-                full: format!("The solver stopped before converging: max deviation {md}."),
+                short: t("plots-verdict-not-converged"),
+                full: tf("plots-verdict-not-converged-full", &[("deviation", md.as_str().into())]),
             });
         }
-        let rounded = report
-            .precision_floor
-            .filter(|f| *f > 0.0)
-            .map(|f| format!("; the points are rounded to {}", number(f, ".2e")))
-            .unwrap_or_default();
-        Some(Verdict { lamp: None, short: format!("Max deviation {md}"), full: format!("Max deviation {md}{at}{rounded}.") })
+        let rounding = report.precision_floor.filter(|f| *f > 0.0).map(|f| number(f, ".2e"));
+        let case = match (at.is_some(), rounding.is_some()) {
+            (false, false) => "plain",
+            (true, false) => "at",
+            (false, true) => "rounded",
+            (true, true) => "at-rounded",
+        };
+        let args = [
+            ("case", case.into()),
+            ("deviation", md.as_str().into()),
+            ("place", at.unwrap_or_default().into()),
+            ("rounding", rounding.unwrap_or_default().into()),
+        ];
+        Some(Verdict { lamp: None, short: tf("plots-verdict-max", &[("deviation", md.as_str().into())]), full: tf("plots-verdict-max-full", &args) })
     }
 
     /// The Report tab's "what this run is" line.
@@ -781,14 +903,14 @@ impl App {
     fn report_of_shown(&mut self) -> Content {
         if self.fitting() {
             let last = self.loss.last();
-            let mut facts = vec![fact("Evaluations", self.loss.len().to_string())];
+            let mut facts = vec![fact(t("plots-fact-evaluations"), self.loss.len().to_string())];
             if let Some((_, seconds, error)) = last {
-                facts.push(fact("RMS error", number(error, ".3e")));
-                facts.push(fact("Time", format_duration(seconds)));
+                facts.push(fact(t("plots-fact-rms-error"), number(error, ".3e")));
+                facts.push(fact(t("plots-fact-time"), format_duration(seconds)));
             }
             return Content {
-                title: "Fitting".into(),
-                what: Some("The report of this fit shows when it is done.".into()),
+                title: t("plots-report-fitting"),
+                what: Some(t("plots-report-fitting-what")),
                 groups: vec![Group { name: "Solver", summary: String::new(), facts, chart: Chart::Convergence, lead: None, caution: None }],
                 ..Default::default()
             };
@@ -800,12 +922,8 @@ impl App {
         if !self.ensure_report_panel() {
             // With nothing loaded the sheet's invitation is the one action
             // offered (section 11): the column only says what it is for.
-            let what = "The report of the shown fit appears here: how close it keeps to the points, how fair it is, and its shape.";
-            let next = if self.airfoil.is_some() { " Fit the airfoil (Ctrl+Enter) or pick a run." } else { "" };
-            return Content {
-                what: Some(format!("{what}{next}")),
-                ..Default::default()
-            };
+            let what = if self.airfoil.is_some() { t("plots-report-empty-airfoil") } else { t("plots-report-empty") };
+            return Content { what: Some(what), ..Default::default() };
         }
         let fit = self.fit.clone().expect("a report has a fit");
         let report = self.report_panel.as_ref().expect("made above").report.clone();
@@ -817,9 +935,9 @@ impl App {
             None => (None, None),
         };
         let title = match (search_row, run) {
-            (Some(s), _) => format!("Search {s}"),
-            (None, Some(r)) => format!("Run {}", r.number),
-            _ => "Fit".into(),
+            (Some(s), _) => tf("plots-report-title-search", &[("search", s.to_string().into())]),
+            (None, Some(r)) => tf("plots-report-title-run", &[("run", r.number.to_string().into())]),
+            _ => t("plots-report-title-fit"),
         };
         let mut c = Content { title, ..Default::default() };
         // The airfoil and the date, then what its file says of it.
@@ -833,29 +951,34 @@ impl App {
         // What this run is.
         let counts = crate::sidebar::count_text(&fit.section_counts());
         let tolerance = self.tolerance_of(&report, run);
+        // What a tolerance keeps within it, as the messages choose it.
         let within = |metric: ToleranceMetric| match metric {
-            ToleranceMetric::MaxDeviation => "keep every point within",
-            ToleranceMetric::RmsDeviation => "keep the RMS deviation within",
+            ToleranceMetric::MaxDeviation => "max",
+            ToleranceMetric::RmsDeviation => "rms",
         };
         let search = run.and_then(|r| r.search).and_then(|s| self.projects.search(s));
         c.what = match (search, run) {
             (Some(search), Some(run)) => {
-                let t = short(search.tolerance());
                 let ended_on = self.projects.search_result(search).is_some_and(|r| r.number == run.number);
+                let args = [
+                    ("search", search.number.to_string().into()),
+                    ("tolerance", short(search.tolerance()).into()),
+                    ("metric", within(search.optimization_config.tolerance_metric).into()),
+                    ("counts", counts.as_str().into()),
+                ];
                 Some(match (ended_on, search.outcome.met) {
-                    (true, true) => format!(
-                        "Tolerance search {} ended on this fit: the fewest control points that {} {t}.",
-                        search.number,
-                        within(search.optimization_config.tolerance_metric)
-                    ),
-                    (true, _) if fit.cancelled => format!("Tolerance search {} was cancelled on this fit.", search.number),
-                    (true, false) => format!("Tolerance search {} ended on this fit without reaching {t}.", search.number),
-                    (false, _) => format!("One of the fits of tolerance search {}: {counts} control points.", search.number),
+                    (true, true) => tf("plots-what-search-ended", &args),
+                    (true, _) if fit.cancelled => tf("plots-what-search-cancelled", &args),
+                    (true, false) => tf("plots-what-search-not-reached", &args),
+                    (false, _) => tf("plots-what-search-one-of", &args),
                 })
             }
             _ => match tolerance {
-                Some((t, metric)) => Some(format!("A tolerance fit of {counts} control points that {} {}.", within(metric), short(t))),
-                None => Some(format!("A fixed-count fit of {counts} control points.")),
+                Some((tol, metric)) => Some(tf(
+                    "plots-what-tolerance-fit",
+                    &[("counts", counts.as_str().into()), ("metric", within(metric).into()), ("tolerance", short(tol).into())],
+                )),
+                None => Some(tf("plots-what-fixed-count-fit", &[("counts", counts.as_str().into())])),
             },
         };
         c.verdict = self.verdict();
@@ -869,39 +992,43 @@ impl App {
         // Deviation.
         let mut deviation = vec![Fact {
             note: self.worst_place(&report),
-            tip: crate::i18n::s("report-max-dev-tip"),
-            ..fact("Max deviation", format_error(report.max_deviation))
+            tip: s("report-max-dev-tip"),
+            ..fact(t("plots-fact-max-deviation"), format_error(report.max_deviation))
         }];
         deviation.push(Fact {
-            tip: crate::i18n::s("report-rms-dev-tip"),
-            ..fact("RMS deviation", format_error(report.rms_deviation))
+            tip: s("report-rms-dev-tip"),
+            ..fact(t("plots-fact-rms-deviation"), format_error(report.rms_deviation))
         });
         if report.section_max_deviation.len() > 1 {
             deviation.push(fact(
-                "Max per section",
+                t("plots-fact-max-per-section"),
                 report.section_max_deviation.iter().map(|d| number(*d, ".2e")).collect::<Vec<_>>().join(", "),
             ));
         }
-        if let Some((t, metric)) = tolerance {
+        if let Some((tol, metric)) = tolerance {
             // Of the deviation itself: a cancelled fit's last step may meet it.
-            let met = tolerance_met(&report, t, metric);
-            let label = if metric == ToleranceMetric::RmsDeviation { "RMS tolerance" } else { "Tolerance" };
-            deviation.push(Fact { alert: !met, ..fact(label, format!("{}, {}", short(t), if met { "met" } else { "not met" })) });
+            let met = tolerance_met(&report, tol, metric);
+            let label = if metric == ToleranceMetric::RmsDeviation { t("plots-fact-rms-tolerance") } else { t("plots-fact-tolerance") };
+            let value = tf(if met { "plots-tolerance-met" } else { "plots-tolerance-not-met" }, &[("tolerance", short(tol).into())]);
+            deviation.push(Fact { alert: !met, ..fact(label, value) });
         }
         if let Some(floor) = report.precision_floor.filter(|f| *f > 0.0) {
-            let decimals = self.airfoil.as_ref().map(|a| format!(", {} decimals", a.precision)).unwrap_or_default();
+            let value = match self.airfoil.as_ref() {
+                Some(a) => tf("plots-rounding-decimals", &[("rounding", format_error(floor).into()), ("decimals", a.precision.into())]),
+                None => format_error(floor),
+            };
             // A tolerance below it asks the curve to follow the rounding.
-            let below = tolerance.map(|(t, _)| t).filter(|t| *t < floor);
+            let below = tolerance.map(|(tol, _)| tol).filter(|tol| *tol < floor);
             deviation.push(Fact {
-                tip: "The largest error the rounding of the points alone causes",
-                note: below.map(|t| format!("the tolerance {} is below it", short(t))),
+                tip: s("plots-fact-rounding-tip"),
+                note: below.map(|tol| tf("plots-rounding-tolerance-below", &[("tolerance", short(tol).into())])),
                 alert: below.is_some(),
-                ..fact("Rounding of the data", format!("{}{decimals}", format_error(floor)))
+                ..fact(t("plots-fact-rounding"), value)
             });
         }
         c.groups.push(Group {
             name: "Deviation",
-            summary: format!("max {}", number(report.max_deviation, ".2e")),
+            summary: tf("plots-deviation-summary", &[("deviation", number(report.max_deviation, ".2e").into())]),
             facts: deviation,
             chart: Chart::None,
             lead: None,
@@ -909,13 +1036,16 @@ impl App {
         });
         // Fairness and the junctions.
         if let Some(f) = &report.fairness {
-            let inflections = f.inflections.map_or("not counted".to_string(), |i| i.to_string());
-            let summary = format!("{} extrema, {} inflections", f.curvature_extrema, inflections);
+            let summary = match f.inflections {
+                Some(i) => tf("plots-fairness-summary", &[("extrema", f.curvature_extrema.into()), ("inflections", i.into())]),
+                None => tf("plots-fairness-summary-uncounted", &[("extrema", f.curvature_extrema.into())]),
+            };
+            let inflections = f.inflections.map_or_else(|| t("plots-not-counted"), |i| i.to_string());
             let facts = vec![
-                fact("Curvature extrema", f.curvature_extrema.to_string()),
-                fact("Inflections", inflections),
-                fact("Max curvature", number(f.max_curvature, ".4g")),
-                fact("Roughness ∫(dκ/ds)² ds", number(f.roughness, ".4g")),
+                fact(t("plots-fact-curvature-extrema"), f.curvature_extrema.to_string()),
+                fact(t("plots-fact-inflections"), inflections),
+                fact(t("plots-fact-max-curvature"), number(f.max_curvature, ".4g")),
+                fact(t("plots-fact-roughness"), number(f.roughness, ".4g")),
             ];
             c.groups.push(Group { name: "Fairness", summary, facts, chart: Chart::None, lead: None, caution: None });
             let junctions: Vec<JunctionFact> = self.junction_facts(&fit, run).into_iter().filter(|j| j.measured.is_some()).collect();
@@ -925,9 +1055,13 @@ impl App {
                 for j in &junctions {
                     // A block a junction: "Junction at the nose, fitted G3",
                     // with the lamp where a jump contradicts it.
-                    let as_fitted = j.fitted.as_ref().map(|f| format!(", fitted {f}")).unwrap_or_default();
-                    facts.push(Fact { head: true, caution: j.caution.clone(), ..fact(format!("Junction {}{as_fitted}", j.at), "") });
-                    for (label, value) in ["Gap", "Tangent angle", "Δκ", "Δ dκ/ds"].iter().zip(&j.measured.as_ref().unwrap()[1..]) {
+                    let head = match &j.fitted {
+                        Some(f) => tf("plots-junction-head-fitted", &[("place", j.at.as_str().into()), ("continuity", f.as_str().into())]),
+                        None => tf("plots-junction-head", &[("place", j.at.as_str().into())]),
+                    };
+                    facts.push(Fact { head: true, caution: j.caution.clone(), ..fact(head, "") });
+                    let labels = [s("plots-fact-gap"), s("plots-fact-tangent-angle"), s("plots-fact-curvature-jump"), s("plots-fact-curvature-slope-jump")];
+                    for (label, value) in labels.iter().zip(&j.measured.as_ref().unwrap()[1..]) {
                         facts.push(fact(*label, value.clone()));
                     }
                 }
@@ -935,22 +1069,30 @@ impl App {
                 // Closed, its head keeps a caution in view: the lamp, how
                 // many jump, and on hover what was found where.
                 let cautioned: Vec<&JunctionFact> = junctions.iter().filter(|j| j.caution.is_some()).collect();
-                let jumps = match (n, cautioned.len()) {
-                    (_, 0) => String::new(),
+                let id = match (n, cautioned.len()) {
+                    (_, 0) => "plots-junctions-summary",
                     // Short, to stay whole in the head: the tooltip says
                     // what jumps, by how much.
-                    (1, _) => ", jumps".into(),
-                    (_, m) => format!("; {m} jump{}", if m == 1 { "s" } else { "" }),
+                    (1, _) => "plots-junctions-summary-jumps",
+                    (_, _) => "plots-junctions-summary-some-jump",
                 };
-                let summary = format!(
-                    "{n} junction{}{}{jumps}",
-                    if n == 1 { "" } else { "s" },
-                    if fitted.is_empty() { String::new() } else { format!(", fitted {}", fitted.join(", ")) }
-                );
+                let args = [
+                    ("count", n.into()),
+                    ("fitted", if fitted.is_empty() { "no" } else { "yes" }.into()),
+                    ("continuity", fitted.join(", ").into()),
+                    ("jumped", cautioned.len().into()),
+                ];
+                let summary = tf(id, &args);
                 let caution = match cautioned.as_slice() {
                     [] => None,
                     [one] => one.caution.clone(),
-                    several => Some(several.iter().map(|j| format!("Junction {}: {}", j.at, j.caution.as_deref().unwrap_or(""))).collect::<Vec<_>>().join("\n")),
+                    several => Some(
+                        several
+                            .iter()
+                            .map(|j| tf("plots-junction-caution", &[("place", j.at.as_str().into()), ("caution", j.caution.as_deref().unwrap_or("").into())]))
+                            .collect::<Vec<_>>()
+                            .join("\n"),
+                    ),
                 };
                 c.groups.push(Group { name: "Junctions", summary, facts, chart: Chart::None, lead: None, caution });
             }
@@ -959,50 +1101,53 @@ impl App {
         let optimizer = run.map(|r| r.optimization_config.optimizer.display_name()).unwrap_or("");
         let mut curve = Vec::new();
         if !optimizer.is_empty() {
-            curve.push(fact("Optimizer", optimizer));
+            curve.push(fact(t("plots-fact-optimizer"), optimizer));
         }
-        curve.push(fact("Degree", fit.degree.to_string()));
-        let chain = (fit.section_counts().len() > 1).then(|| format!("{} in the chain", report.control_points));
-        curve.push(Fact { note: chain, ..fact("Control points", counts.clone()) });
+        curve.push(fact(t("plots-fact-degree"), fit.degree.to_string()));
+        let chain = (fit.section_counts().len() > 1).then(|| tf("plots-in-the-chain", &[("count", report.control_points.into())]));
+        curve.push(Fact { note: chain, ..fact(t("plots-fact-control-points"), counts.clone()) });
         if !report.section_interior_knots.is_empty() {
             let knots = report.section_interior_knots.iter().map(usize::to_string).collect::<Vec<_>>().join(", ");
-            curve.push(fact("Interior knots", knots));
+            curve.push(fact(t("plots-fact-interior-knots"), knots));
         }
         if let Some(r) = run {
             if let Some(junctions) = r.curve_continuity().filter(|j| !j.is_empty()) {
-                curve.push(fact("Continuity", junctions.join(", ")));
+                curve.push(fact(t("plots-fact-continuity"), junctions.join(", ")));
             }
-            curve.push(fact("G0 at corners", yes_no(r.spline_config.split_at_corners)));
-            curve.push(fact("Smoothing", number(r.optimization_config.smoothing_weight, ".3g")));
+            curve.push(fact(t("plots-fact-g0-at-corners"), yes_no(r.spline_config.split_at_corners)));
+            curve.push(fact(t("plots-fact-smoothing"), number(r.optimization_config.smoothing_weight, ".3g")));
         }
-        let summary = [optimizer.to_string(), format!("degree {}", fit.degree), counts.clone()]
-            .into_iter()
-            .filter(|s| !s.is_empty())
-            .collect::<Vec<_>>()
-            .join(", ");
+        // The optimizer (a name), the degree and the counts; the counts
+        // are never empty.
+        let degree = fit.degree.to_string();
+        let summary = if optimizer.is_empty() {
+            tf("plots-curve-summary", &[("degree", degree.into()), ("counts", counts.as_str().into())])
+        } else {
+            tf("plots-curve-summary-optimizer", &[("optimizer", optimizer.into()), ("degree", degree.into()), ("counts", counts.as_str().into())])
+        };
         c.groups.push(Group { name: "Curve", summary, facts: curve, chart: Chart::None, lead: None, caution: None });
         // The shape.
         if let Some(s) = &report.shape {
-            let at_chord = |v: f64, x: f64| format!("{}% at {}% chord", number(100.0 * v, ".1f"), number(100.0 * x, ".1f"));
+            let at_chord = |v: f64, x: f64| tf("plots-at-chord", &[("value", number(100.0 * v, ".1f").into()), ("x", number(100.0 * x, ".1f").into())]);
             let mut facts = vec![
-                fact("Max thickness", at_chord(s.max_thickness, s.max_thickness_x)),
-                fact("Max camber", at_chord(s.max_camber, s.max_camber_x)),
+                fact(t("plots-fact-max-thickness"), at_chord(s.max_thickness, s.max_thickness_x)),
+                fact(t("plots-fact-max-camber"), at_chord(s.max_camber, s.max_camber_x)),
             ];
             if let Some(r) = report.fairness.as_ref().and_then(|f| f.leading_edge_radius).filter(|r| *r != 0.0) {
-                facts.push(fact("Leading-edge radius", number(r, ".6g")));
+                facts.push(fact(t("plots-fact-leading-edge-radius"), number(r, ".6g")));
             }
-            let summary = format!(
-                "{}% thick at {}%, {}% camber",
-                number(100.0 * s.max_thickness, ".1f"),
-                number(100.0 * s.max_thickness_x, ".1f"),
-                number(100.0 * s.max_camber, ".1f")
-            );
+            let args = [
+                ("thickness", number(100.0 * s.max_thickness, ".1f").into()),
+                ("x", number(100.0 * s.max_thickness_x, ".1f").into()),
+                ("camber", number(100.0 * s.max_camber, ".1f").into()),
+            ];
+            let summary = tf("plots-shape-summary", &args);
             c.groups.push(Group { name: "Shape", summary, facts, chart: if shape_drawn { Chart::Shape } else { Chart::None }, lead: None, caution: None });
         }
         // The solver: the convergence chart first.
         let (fits, label) = match (search_row, &search) {
-            (Some(_), Some(s)) => (Some(s.outcome.fits), "Fits"),
-            _ => (None, "Iterations"),
+            (Some(_), Some(s)) => (Some(s.outcome.fits), t("plots-fact-fits")),
+            _ => (None, t("plots-fact-iterations")),
         };
         let evaluations = match (search_row, &search) {
             (Some(_), Some(s)) => s.outcome.evaluations,
@@ -1012,17 +1157,17 @@ impl App {
             (Some(_), Some(s)) => s.outcome.seconds,
             _ => fit.elapsed_seconds,
         };
-        let converged = if fit.converged { "converged" } else { "not converged" };
-        let lead = [optimizer.to_string(), format!("{evaluations} evaluations"), converged.to_string()]
-            .into_iter()
-            .filter(|s| !s.is_empty())
-            .collect::<Vec<_>>()
-            .join(", ");
+        let args = [
+            ("optimizer", optimizer.into()),
+            ("evaluations", evaluations.into()),
+            ("converged", if fit.converged { "yes" } else { "no" }.into()),
+        ];
+        let lead = tf(if optimizer.is_empty() { "plots-solver-lead" } else { "plots-solver-lead-optimizer" }, &args);
         let facts = vec![
             fact(label, fits.unwrap_or(fit.num_iterations).to_string()),
-            fact("Evaluations", evaluations.to_string()),
-            fact("Time", format_duration(seconds)),
-            fact("Converged", yes_no(fit.converged)),
+            fact(t("plots-fact-evaluations"), evaluations.to_string()),
+            fact(t("plots-fact-time"), format_duration(seconds)),
+            fact(t("plots-fact-converged"), yes_no(fit.converged)),
         ];
         c.groups.push(Group { name: "Solver", summary: lead.clone(), facts, chart: Chart::Convergence, lead: Some(lead), caution: None });
         c
@@ -1104,8 +1249,9 @@ impl App {
         };
         let mut x = self.loss.x_axis;
         let mut changed = false;
-        row(ui, "X axis", &mut |ui| {
-            let items = [(0, LOSS_X[0], crate::i18n::s("report-loss-x-iter-tip")), (1, LOSS_X[1], crate::i18n::s("report-loss-x-time-tip"))];
+        let loss_x = loss_x();
+        row(ui, s("plots-loss-x-axis"), &mut |ui| {
+            let items = [(0, loss_x[0], s("report-loss-x-iter-tip")), (1, loss_x[1], s("report-loss-x-time-tip"))];
             changed |= widgets::segmented(ui, &p, &mut x, &items, control);
         });
         if changed {
@@ -1115,12 +1261,13 @@ impl App {
         ui.add_space(size::CONTROL_GAP);
         let mut log = self.loss.log_mode;
         let mut changed = false;
-        row(ui, "Log scale", &mut |ui| {
+        let loss_log = loss_log();
+        row(ui, s("plots-loss-log-scale"), &mut |ui| {
             let items = [
-                (0, LOSS_LOG[0], crate::i18n::s("report-log-none-tip")),
-                (1, LOSS_LOG[1], crate::i18n::s("report-log-x-tip")),
-                (2, LOSS_LOG[2], crate::i18n::s("report-log-y-tip")),
-                (3, LOSS_LOG[3], crate::i18n::s("report-log-both-tip")),
+                (0, loss_log[0], s("report-log-none-tip")),
+                (1, loss_log[1], s("report-log-x-tip")),
+                (2, loss_log[2], s("report-log-y-tip")),
+                (3, loss_log[3], s("report-log-both-tip")),
             ];
             changed |= widgets::segmented(ui, &p, &mut log, &items, control);
         });
@@ -1171,9 +1318,9 @@ fn report_header(ui: &mut Ui, p: &Palette, c: &Content) -> Option<NoticeAction> 
     let mut chosen = None;
     if c.transformed {
         ui.add_space(size::LABEL_GAP);
-        ui.add(egui::Label::new(reading(SHOWN_TRANSFORMED, p.ink)).wrap());
+        ui.add(egui::Label::new(reading(s("plots-shown-transformed"), p.ink)).wrap());
         ui.add_space(size::CONTROL_GAP);
-        if widgets::push_button(ui, p, true, REVERT).on_hover_text(crate::i18n::s("report-revert-tip")).clicked() {
+        if widgets::push_button(ui, p, true, s("plots-revert")).on_hover_text(s("report-revert-tip")).clicked() {
             chosen = Some(NoticeAction::RevertTransform);
         }
     }
@@ -1273,7 +1420,7 @@ pub fn notice_block(ui: &mut Ui, p: &Palette, notice: &Notice, rows: Option<usiz
 /// where a fact inside needs caution (what it is on hover). True when it
 /// was opened or closed.
 fn group_head(ui: &mut Ui, p: &Palette, group: &Group, open: &mut bool, width: f32) -> bool {
-    let (name, summary) = (group.name, group.summary.as_str());
+    let (name, summary) = (group_label(group.name), group.summary.as_str());
     let (rect, response) = ui.allocate_exact_size(egui::vec2(width.max(0.0), size::CONTROL_HEIGHT), Sense::click());
     let mut response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
     // With the keys, a border in the edge grey, as a field's.
@@ -1459,5 +1606,63 @@ mod tests {
         assert!(!data_at_unit_chord(&placed.iter().map(|&p| p * 100.0).collect::<Vec<_>>()), "percent");
         let (sin, cos) = 3f64.to_radians().sin_cos();
         assert!(!data_at_unit_chord(&placed.iter().map(|&p| Vec2::new(cos * p.x - sin * p.y, sin * p.x + cos * p.y)).collect::<Vec<_>>()), "tilted");
+    }
+
+    /// The words the tests name in English are the catalog's English.
+    #[test]
+    fn the_notice_words_are_the_catalogs() {
+        let _english = crate::i18n::ThreadLocale::new(crate::i18n::Locale::En);
+        assert_eq!(s("plots-normalize-and-align"), NORMALIZE_AND_ALIGN);
+        assert_eq!(NoticeAction::NormalizeAndAlign.tooltip(), Some(NORMALIZE_AND_ALIGN_TIP));
+        assert_eq!(NoticeAction::RevertTransform.tooltip(), Some(REVERT_TIP));
+        assert_eq!([s("plots-shown-transformed"), s("plots-revert")], [SHOWN_TRANSFORMED, REVERT]);
+        assert_eq!((report_tabs(), point_kinds()), (REPORT_TABS, POINT_KINDS));
+        for (name, _) in GROUPS {
+            assert_eq!(group_label(name), name);
+        }
+    }
+
+    /// A search's stored (English) message is said from its structure:
+    /// in English as before, in German as a German sentence; a reason the
+    /// window does not know is shown as stored.
+    #[test]
+    fn a_searchs_reason_is_said_in_the_active_language() {
+        use crate::i18n::{Locale, ThreadLocale};
+        let limit = "Tolerance not reached: 11 control points are as many as the points of a section allow; the closest fit, 13, 12 control points, is farthest near x 0.012.";
+        let fits = "Tolerance not reached in 200 fits; the closest fit, 13, 12 control points, is farthest near x 0.012.";
+        let knots = "Tolerance not reached: the worst knot spans are as narrow as the knot spacing 0.01 allows.";
+        let other = "Tolerance not reached: something new.";
+        let english = ThreadLocale::new(Locale::En);
+        assert_eq!(search_reason(limit).as_deref(), Some("11 control points are as many as the points of a section allow."));
+        assert_eq!(search_reason(fits).as_deref(), Some("The search stopped after 200 fits."));
+        assert_eq!(search_reason(knots).as_deref(), Some("The worst knot spans are as narrow as the knot spacing 0.01 allows."));
+        assert_eq!(search_reason(other).as_deref(), Some("Something new."));
+        assert_eq!(search_reason("Tolerance reached."), None);
+        drop(english);
+        let _german = ThreadLocale::new(Locale::De);
+        assert_eq!(search_reason(limit).as_deref(), Some("Mehr als 11 Kontrollpunkte lassen die Punkte eines Abschnitts nicht zu."));
+        assert_eq!(search_reason(fits).as_deref(), Some("Die Suche endete nach 200 Anpassungen."));
+        assert_eq!(search_reason(other).as_deref(), Some("Something new."));
+    }
+
+    /// In German the places, the chord's notice and the log's sentence
+    /// are whole German sentences.
+    #[test]
+    fn the_report_speaks_german() {
+        use spline_airfoil_designer::Vec2;
+        let _german = crate::i18n::ThreadLocale::new(crate::i18n::Locale::De);
+        let spot = |side| Spot { x: "0.570".into(), side };
+        assert_eq!((spot(Side::Lower).at(), spot(Side::Upper).near()), ("bei x 0.570, Unterseite".to_string(), "nahe x 0.570, Oberseite".to_string()));
+        assert_eq!((spot(Side::Nose).at(), spot(Side::Nose).near()), ("an der Nase".to_string(), "nahe der Nase".to_string()));
+        let chord = |le: (f64, f64), te: (f64, f64)| Chord { leading: Vec2::new(le.0, le.1), trailing: Vec2::new(te.0, te.1) };
+        assert_eq!(
+            chord_off(&chord((0.0, 0.001), (1.5, 0.001)), 5e-7).as_deref(),
+            Some("Auf der angepassten Kurve liegt die Nase 0.001 von (0, 0) entfernt, und die Profiltiefe beträgt 1.5. Das verschiebt nur diesen Lauf.")
+        );
+        assert_eq!(
+            transformed_words(7, &chord((0.0, 0.0), (250.0, 0.0))),
+            "Lauf 7 an seiner angepassten Kurve normiert und ausgerichtet (vorher: Nase 0 von (0, 0) entfernt, Sehne um 0 Grad gegen die Waagerechte geneigt, Profiltiefe 250)."
+        );
+        assert_eq!((yes_no(true), group_label("Fairness")), ("ja", "Strakqualität"));
     }
 }

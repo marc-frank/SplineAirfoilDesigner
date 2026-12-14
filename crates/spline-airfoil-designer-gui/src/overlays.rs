@@ -20,8 +20,16 @@ pub struct Strokes {
     pub envelopes: Vec<Vec<Vec2>>,
 }
 
-/// Comb quantities.
+/// Comb quantities, in English as the settings and the tests name them;
+/// shown as [`quantity_names`].
 pub const QUANTITIES: [&str; 4] = ["Curvature (κ)", "Gradient (dκ/ds)", "Acceleration (d²κ/ds²)", "Jerk (d³κ/ds³)"];
+
+/// The comb quantities in the active language, as the window shows them
+/// (in the order of [`QUANTITIES`]).
+pub fn quantity_names() -> [&'static str; 4] {
+    use crate::i18n::s;
+    [s("plots-quantity-curvature"), s("plots-quantity-gradient"), s("plots-quantity-acceleration"), s("plots-quantity-jerk")]
+}
 
 fn cumulative_trapezoid(values: &[f64], t: &[f64]) -> Vec<f64> {
     let mut out = vec![0.0; values.len()];

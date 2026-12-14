@@ -16,6 +16,7 @@ use eframe::egui::{self, Ui};
 
 use crate::app::App;
 use crate::dialogs::Dialog;
+use crate::i18n;
 use crate::theme::{size, typeface, Palette};
 use crate::widgets;
 
@@ -56,11 +57,11 @@ impl Kind {
 
     /// What the window's button says it does with the file.
     pub fn button(self) -> &'static str {
-        match self {
-            Kind::Msi => "Download and install",
-            Kind::Dmg | Kind::Deb => "Download and open",
-            Kind::Exe | Kind::AppImage => "Download",
-        }
+        i18n::s(match self {
+            Kind::Msi => "fitting-update-download-install",
+            Kind::Dmg | Kind::Deb => "fitting-update-download-open",
+            Kind::Exe | Kind::AppImage => "fitting-update-download",
+        })
     }
 }
 
@@ -168,9 +169,9 @@ pub fn newer(latest: &str, current: &str) -> bool {
 /// The release GitHub answered with (`json`), when it is newer than
 /// `current`; with its file for `build`.
 pub fn newer_release(json: &str, current: &str, build: Option<Build>) -> Result<Option<Release>, String> {
-    let answer: serde_json::Value = serde_json::from_str(json).map_err(|e| format!("the answer is not a release ({e})"))?;
+    let answer: serde_json::Value = serde_json::from_str(json).map_err(|e| i18n::tf("fitting-update-not-a-release", &[("error", e.to_string().into())]))?;
     let Some(tag) = answer["tag_name"].as_str() else {
-        return Err(answer["message"].as_str().map_or_else(|| "the answer names no release".to_string(), str::to_string));
+        return Err(answer["message"].as_str().map_or_else(|| i18n::t("fitting-update-no-release-named"), str::to_string));
     };
     if answer["draft"].as_bool() == Some(true) || answer["prerelease"].as_bool() == Some(true) || !newer(tag, current) {
         return Ok(None);
@@ -225,14 +226,23 @@ fn quiet(program: &str) -> Command {
     command
 }
 
+/// What failed: a tool of the system by its name, or the download.
+#[derive(Clone, Copy)]
+enum Failed<'a> {
+    Tool(&'a str),
+    Download,
+}
+
 /// What a failed tool said, or that it failed.
-fn said(tool: &str, stderr: &[u8]) -> String {
+fn said(failed: Failed, stderr: &[u8]) -> String {
     let text = String::from_utf8_lossy(stderr);
     let line = text.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("").trim().to_string();
-    if line.is_empty() {
-        format!("{tool} failed")
-    } else {
-        line
+    if !line.is_empty() {
+        return line;
+    }
+    match failed {
+        Failed::Tool(tool) => i18n::tf("fitting-update-tool-failed", &[("tool", tool.into())]),
+        Failed::Download => i18n::t("fitting-update-download-failed"),
     }
 }
 
@@ -244,15 +254,15 @@ fn fetch(url: &str) -> Result<String, String> {
         .output();
     let output = match curl {
         Ok(output) if output.status.success() => output,
-        Ok(output) => return Err(said("curl", &output.stderr)),
+        Ok(output) => return Err(said(Failed::Tool("curl"), &output.stderr)),
         // No curl: wget, where there is one.
         Err(_) => match quiet("wget").args(["--quiet", "--timeout=20", "--output-document=-", url]).output() {
             Ok(output) if output.status.success() => output,
-            Ok(output) => return Err(said("wget", &output.stderr)),
-            Err(_) => return Err("neither curl nor wget is installed".into()),
+            Ok(output) => return Err(said(Failed::Tool("wget"), &output.stderr)),
+            Err(_) => return Err(i18n::t("fitting-update-no-tool")),
         },
     };
-    String::from_utf8(output.stdout).map_err(|_| "the answer is not text".into())
+    String::from_utf8(output.stdout).map_err(|_| i18n::t("fitting-update-not-text"))
 }
 
 /// A check for a newer release, made beside the window.
@@ -262,11 +272,11 @@ impl Check {
     /// Asks; the window is drawn again when the answer is there.
     pub fn start(ctx: egui::Context) -> Self {
         let (answer, check) = mpsc::channel();
-        std::thread::spawn(move || {
+        std::thread::spawn(i18n::carry(move || {
             let found = fetch(LATEST).and_then(|json| newer_release(&json, spline_airfoil_designer::VERSION, Build::this()));
             let _ = answer.send(found);
             ctx.request_repaint();
-        });
+        }));
         Check(check)
     }
 
@@ -275,7 +285,7 @@ impl Check {
         match self.0.try_recv() {
             Ok(found) => Some(found),
             Err(mpsc::TryRecvError::Empty) => None,
-            Err(mpsc::TryRecvError::Disconnected) => Some(Err("the check ended early".into())),
+            Err(mpsc::TryRecvError::Disconnected) => Some(Err(i18n::t("fitting-update-ended-early"))),
         }
     }
 }
@@ -291,7 +301,7 @@ pub struct Download {
 
 impl Download {
     pub fn start(file: &ReleaseFile) -> Result<Self, String> {
-        let folder = dirs::download_dir().or_else(dirs::home_dir).ok_or("there is no folder to download to")?;
+        let folder = dirs::download_dir().or_else(dirs::home_dir).ok_or_else(|| i18n::t("fitting-update-no-folder"))?;
         Self::into(file, &folder)
     }
 
@@ -305,7 +315,7 @@ impl Download {
         let tool = match curl {
             Ok(tool) => tool,
             Err(_) => piped(quiet("wget").arg("--quiet").arg("--output-document").arg(&part).arg(&file.url))
-                .map_err(|_| "neither curl nor wget is installed".to_string())?,
+                .map_err(|_| i18n::t("fitting-update-no-tool"))?,
         };
         Ok(Download { tool, file: file.clone(), part, path })
     }
@@ -337,11 +347,12 @@ impl Download {
             if let Some(mut stderr) = self.tool.stderr.take() {
                 let _ = std::io::Read::read_to_end(&mut stderr, &mut said_so);
             }
-            return Some(Err(said("the download", &said_so)));
+            return Some(Err(said(Failed::Download, &said_so)));
         }
         let there = std::fs::metadata(&self.part).map_or(0, |m| m.len());
         if there == 0 || (self.file.size > 0 && there != self.file.size) {
-            return Some(Err(format!("{} of {} bytes arrived", there, self.file.size)));
+            let args = [("arrived", there.to_string().into()), ("size", self.file.size.to_string().into())];
+            return Some(Err(i18n::tf("fitting-update-bytes", &args)));
         }
         let _ = std::fs::remove_file(&self.path);
         Some(std::fs::rename(&self.part, &self.path).map(|()| self.path.clone()).map_err(|e| e.to_string()))
@@ -451,7 +462,7 @@ impl App {
         if self.updates.check.is_none() && !cfg!(test) {
             self.updates.check = Some(Check::start(ctx.clone()));
         }
-        self.set_status("Checking for updates");
+        self.set_status(i18n::s("fitting-update-checking"));
     }
 
     /// Help > Check when the app starts.
@@ -467,15 +478,19 @@ impl App {
         let asked = std::mem::take(&mut self.updates.asked);
         match found {
             Ok(Some(release)) => {
-                let available = format!("{} {} is available", spline_airfoil_designer::APP_NAME, release.version);
+                let args = [("name", spline_airfoil_designer::APP_NAME.into()), ("version", release.version.as_str().into())];
+                let available = i18n::tf("fitting-update-available", &args);
                 self.updates.latest = Some(release);
                 if asked {
                     self.set_status(available);
                     self.open_update();
                 }
             }
-            Ok(None) if asked => self.set_status(format!("{} {} is the latest release", spline_airfoil_designer::APP_NAME, spline_airfoil_designer::VERSION)),
-            Err(e) if asked => self.fail(format!("Could not check for updates: {e}")),
+            Ok(None) if asked => {
+                let args = [("name", spline_airfoil_designer::APP_NAME.into()), ("version", spline_airfoil_designer::VERSION.into())];
+                self.set_status(i18n::tf("fitting-update-latest", &args));
+            }
+            Err(e) if asked => self.fail(i18n::tf("fitting-update-check-failed", &[("reason", e.into())])),
             // A check nobody asked for says nothing when there is nothing.
             _ => {}
         }
@@ -495,7 +510,7 @@ impl App {
         match &update.release.file {
             Some(file) => match Download::start(file) {
                 Ok(download) => update.download = Some(download),
-                Err(e) => update.failed = Some(Failure::Download(format!("The download did not start: {e}. Try again, or download it from the release page."))),
+                Err(e) => update.failed = Some(Failure::Download(i18n::tf("fitting-update-start-failed", &[("reason", e.into())]))),
             },
             None => return self.open_release_page(update),
         }
@@ -507,11 +522,12 @@ impl App {
     pub fn open_release_page(&mut self, update: &mut UpdateDialog) -> bool {
         match open_page() {
             Ok(()) => {
-                self.set_status("Opened the release's page in the browser");
+                self.set_status(i18n::s("fitting-update-page-opened"));
                 false
             }
             Err(e) => {
-                update.failed = Some(Failure::Page(format!("The release page did not open: {e}. Its address is {PAGE}.")));
+                let args = [("reason", e.into()), ("address", PAGE.into())];
+                update.failed = Some(Failure::Page(i18n::tf("fitting-update-page-failed", &args)));
                 true
             }
         }
@@ -521,16 +537,18 @@ impl App {
     /// disk image or a package opens, a program is shown in its folder.
     pub fn finish_update(&mut self, ctx: &egui::Context, release: &Release, path: &Path) {
         let Some(kind) = release.file.as_ref().map(|f| f.kind) else { return };
-        let shown = path.display();
+        let shown = path.display().to_string();
+        let shown = || ("path", i18n::FluentValue::from(shown.clone()));
         match (open(path, kind), kind) {
-            (Err(e), _) => self.fail(format!("Downloaded {shown}, which did not open: {e}")),
+            (Err(e), _) => self.fail(i18n::tf("fitting-update-open-failed", &[shown(), ("reason", e.into())])),
             (Ok(()), Kind::Msi) => {
-                self.set_status(format!("Installing {} {}: the app closes for it", spline_airfoil_designer::APP_NAME, release.version));
+                let args = [("name", spline_airfoil_designer::APP_NAME.into()), ("version", release.version.as_str().into())];
+                self.set_status(i18n::tf("fitting-update-installing", &args));
                 // As the window's close button: unsaved runs are asked about.
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }
-            (Ok(()), Kind::Dmg | Kind::Deb) => self.set_status(format!("Opened {shown}")),
-            (Ok(()), Kind::Exe | Kind::AppImage) => self.set_status(format!("Downloaded {shown}")),
+            (Ok(()), Kind::Dmg | Kind::Deb) => self.set_status(i18n::tf("fitting-update-opened", &[shown()])),
+            (Ok(()), Kind::Exe | Kind::AppImage) => self.set_status(i18n::tf("fitting-update-downloaded", &[shown()])),
         }
     }
 }
@@ -897,6 +915,21 @@ mod tests {
         assert!(wait(&mut failing).is_err());
         drop(failing);
         assert_eq!(std::fs::read_dir(&target).unwrap().count(), 0);
+    }
+
+    /// The window's words, a check's and a download's failures follow the
+    /// language; what a tool or GitHub said stays as said.
+    #[test]
+    fn the_update_texts_follow_the_language() {
+        assert_eq!(said(Failed::Download, b""), "the download failed");
+        assert_eq!(said(Failed::Tool("curl"), b""), "curl failed");
+        let _de = i18n::ThreadLocale::new(i18n::Locale::De);
+        assert_eq!([Kind::Msi.button(), Kind::Dmg.button(), Kind::Exe.button()], ["Herunterladen und installieren", "Herunterladen und öffnen", "Herunterladen"]);
+        assert!(newer_release("<html>", "0.2.0", Some(WINDOWS)).unwrap_err().starts_with("die Antwort beschreibt keine Version"));
+        assert_eq!(newer_release("{}", "0.2.0", Some(WINDOWS)), Err("die Antwort nennt keine Version".into()));
+        assert_eq!(newer_release(r#"{"message":"Not Found"}"#, "0.2.0", Some(WINDOWS)), Err("Not Found".into()));
+        assert_eq!(said(Failed::Download, b""), "das Herunterladen ist fehlgeschlagen");
+        assert_eq!(said(Failed::Tool("curl"), b"curl: (6) Could not resolve host\n"), "curl: (6) Could not resolve host");
     }
 
     /// Asks GitHub itself: run by hand (`cargo test -- --ignored the_real`).

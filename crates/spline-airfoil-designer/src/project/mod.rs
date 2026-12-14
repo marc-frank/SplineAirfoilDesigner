@@ -18,6 +18,8 @@ use crate::{Error, Result};
 pub mod import;
 mod legacy;
 mod model;
+mod places;
+mod said;
 pub mod v3;
 pub mod wire;
 
@@ -97,7 +99,7 @@ fn platform() -> String {
 pub fn check_writable(path: &Path) -> Result<()> {
     if let Ok(meta) = std::fs::metadata(path) {
         if meta.permissions().readonly() {
-            crate::bail!("{} is read-only.", path.display());
+            crate::bail!("{}", crate::i18n::tf("core-file-read-only", &[("path", path.display().to_string().into())]));
         }
     }
     Ok(())

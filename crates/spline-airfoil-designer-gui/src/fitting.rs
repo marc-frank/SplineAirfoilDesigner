@@ -7,7 +7,7 @@ use std::sync::Arc;
 use web_time::Instant;
 
 use spline_airfoil_designer::bspline_varpro::KnotPlacement;
-use spline_airfoil_designer::formatting::{format_count, format_count_with, format_duration, number};
+use spline_airfoil_designer::formatting::{format_duration, number};
 use spline_airfoil_designer::geometry::{AirfoilData, Outline, Seam};
 use spline_airfoil_designer::models::{FitResult, IterationRecord, OptimizationConfig, SplineConfig, ToleranceMetric};
 use spline_airfoil_designer::optimize::fitted_junctions;
@@ -17,7 +17,8 @@ use spline_airfoil_designer::BSpline;
 use crate::app::App;
 use crate::explorer::Row;
 use crate::job::{FitJob, Live, Outcome};
-use crate::messages::{lower_first, Kind};
+use crate::i18n::{self, clause, count};
+use crate::messages::Kind;
 use crate::settings::{combination_configs, sweep_axes, sweep_x_axis, Axis, AxisValue, Combination};
 use crate::theme::Glyph;
 
@@ -184,24 +185,23 @@ impl Running {
     pub fn cancel_question(&self) -> Option<(&'static str, String)> {
         match self {
             Running::Fit(j) if j.options.tolerance.is_some() => {
-                let made = format_count(self.live().refits().len(), "fit");
-                Some(("Cancel search", format!("The tolerance search has made {made}. Cancelling stops the search; the fits made so far are kept.")))
+                let made = count(self.live().refits().len());
+                Some((i18n::s("fitting-cancel-search"), i18n::tf("fitting-cancel-search-question", &[("count", made)])))
             }
             Running::Fit(_) => None,
             Running::Sweep(_, sweep) => {
-                let (done, of) = (grouped(sweep.index), format_count(sweep.combos.len(), "run"));
-                Some(("Cancel sweep", format!("{done} of {of} are fitted. Cancelling stops the sweep; the runs fitted so far are kept.")))
+                let args = [("done", count(sweep.index)), ("count", count(sweep.combos.len()))];
+                Some((i18n::s("fitting-cancel-sweep"), i18n::tf("fitting-cancel-sweep-question", &args)))
             }
             Running::Airfoils(_, all) => {
-                // With a sweep the runs are counted, else the airfoils.
-                let (done, of, total) = if all.sweeping() {
-                    (grouped(all.steps_done), format_count(all.steps(), "run"), all.steps())
+                // With a sweep the runs are counted, else the airfoils; "0
+                // of 1 airfoil is fitted" where the selection holds one.
+                let (id, done, total) = if all.sweeping() {
+                    ("fitting-cancel-airfoil-runs-question", all.steps_done, all.steps())
                 } else {
-                    (grouped(all.fitted()), format_count(all.keys.len(), "airfoil"), all.keys.len())
+                    ("fitting-cancel-airfoils-question", all.fitted(), all.keys.len())
                 };
-                // "0 of 1 airfoil is fitted" where the selection holds one.
-                let verb = if total == 1 { "is" } else { "are" };
-                Some((CANCEL_FITTING, format!("{done} of {of} {verb} fitted. Cancelling stops the others; the runs fitted so far are kept.")))
+                Some((i18n::s("fitting-cancel-fitting"), i18n::tf(id, &[("done", count(done)), ("count", count(total))])))
             }
         }
     }
@@ -246,7 +246,8 @@ pub struct SweepChart {
 }
 
 /// The title of the question before cancelling the fits of several
-/// airfoils.
+/// airfoils, in English (the question itself says it in the active
+/// language: [`Running::cancel_question`]).
 pub const CANCEL_FITTING: &str = "Cancel fitting";
 
 /// How far a running job is.
@@ -287,91 +288,161 @@ pub(crate) fn fitted_words(name: &str, outcome: &Outcome, options: &Optimization
     let search = outcome.raw.search.as_ref();
     if outcome.cancelled {
         let evaluations = search.map_or(outcome.raw.evaluations, |s| s.evaluations);
-        return (format!("Cancelled {name} after {}", format_count(evaluations, "evaluation")), Kind::Ordinary);
+        return (i18n::tf("fitting-fit-cancelled-after", &[("name", name.into()), ("count", count(evaluations))]), Kind::Ordinary);
     }
     let fit = &outcome.fit;
     let counts = crate::sidebar::count_text(&fit.section_counts());
     let max = fit.report.as_ref().map(|r| r.max_deviation).or(search.map(|s| s.max_deviation));
-    let mut parts = vec![format!("{counts} control points")];
     let rms = options.tolerance.is_some() && options.tolerance_metric == ToleranceMetric::RmsDeviation;
-    if rms {
-        parts.push(format!("RMS deviation {}", number(fit.rms_deviation(), ".2e")));
+    let (metric, deviation) = if rms {
+        ("rms", number(fit.rms_deviation(), ".2e"))
     } else if let Some(max) = max {
-        parts.push(format!("max deviation {}", number(max, ".2e")));
-    }
+        ("max", number(max, ".2e"))
+    } else {
+        ("none", String::new())
+    };
     let mut kind = Kind::Ordinary;
-    if let (Some(t), Some(search)) = (options.tolerance, search) {
+    let (check, tolerance) = if let (Some(t), Some(search)) = (options.tolerance, search) {
         let t = number(t, ".3g");
         if search.met {
-            parts.push(format!("within {t}"));
+            ("within", t)
         } else {
-            parts.push(format!("missed {t}"));
             kind = Kind::Problem(Glyph::LampMissed);
+            ("missed", t)
         }
     } else if !outcome.raw.success {
-        parts.push("not converged".into());
         kind = Kind::Problem(Glyph::LampNotConverged);
-    }
-    (format!("Fitted {name}: {}, in {}", parts.join(", "), format_duration(outcome.elapsed)), kind)
-}
-
-/// A count with its thousands grouped as the counts of messages are:
-/// "1,597".
-fn grouped(k: usize) -> String {
-    format_count_with(k, "", "").trim_end().to_string()
+        ("unconverged", String::new())
+    } else {
+        ("none", String::new())
+    };
+    let args = [
+        ("name", name.into()),
+        ("counts", counts.into()),
+        ("metric", metric.into()),
+        ("deviation", deviation.into()),
+        ("check", check.into()),
+        ("tolerance", tolerance.into()),
+        ("duration", format_duration(outcome.elapsed).into()),
+    ];
+    (i18n::tf("fitting-fitted", &args), kind)
 }
 
 /// Why the settings cannot be fitted, in the settings column's words
 /// (the library's own words of a rule the column already keeps are not
 /// for the user): "G3 needs degree 3 or more. Raise the degree, or choose
 /// G2 or lower."
+#[cfg(test)]
 pub fn settings_words(error: &str) -> String {
+    settings_words_in(error, error)
+}
+
+/// [`settings_words`] of the library's error as it says it in English
+/// (`english`, whose words are read) and in the active language (`local`,
+/// said where no rule of the column is found).
+fn settings_words_in(english: &str, local: &str) -> String {
+    let error = english;
     let number_after = |text: &str, from: &str| text.split(from).nth(1).and_then(|t| t.split(|c: char| !c.is_ascii_digit()).next()).and_then(|n| n.parse::<usize>().ok());
     if error.starts_with("num_sections must be") {
-        return "Sections must be 1 or more".into();
+        return i18n::t("fitting-settings-sections");
     }
     if error.starts_with("tolerance must be positive") {
-        return "The tolerance must be above 0. Type a value such as 1e-5, or check Auto.".into();
+        return i18n::t("fitting-settings-tolerance");
     }
     if error.starts_with("min_knot_gap must be") {
-        return "Knot spacing must be between 0 and 0.5 of a section".into();
+        return i18n::t("fitting-settings-knot-spacing");
     }
     if let (Some(spec), Some(least)) = (error.split(' ').next(), number_after(error, "requires degree >= ")) {
         // A continuity, or a junction's, above what the degree joins.
         let order = spec.get(1..).and_then(|d| d.parse::<usize>().ok()).unwrap_or(least);
         let lower = spec.chars().next().map(|c| format!("{c}{}", order.saturating_sub(1))).unwrap_or_default();
-        return format!("{spec} needs degree {least} or more. Raise the degree, or choose {lower} or lower.");
+        let args = [("spec", spec.into()), ("least", least.to_string().into()), ("lower", lower.into())];
+        return i18n::tf("fitting-settings-degree", &args);
     }
     if error.starts_with("A Bezier curve of degree") {
         if let (Some(degree), Some(count)) = (number_after(error, "degree "), number_after(error, "got ")) {
-            return format!("A Bézier section of degree {degree} has {} control points, not {count}", degree + 1);
+            let args = [("degree", degree.to_string().into()), ("points", (degree + 1).to_string().into()), ("count", count.to_string().into())];
+            return i18n::tf("fitting-settings-bezier", &args);
         }
     }
-    format!("These settings cannot be fitted: {}", lower_first(error))
+    i18n::tf("fitting-settings-other", &[("reason", clause(local).into())])
+}
+
+/// Why the settings of the column cannot be fitted ([`settings_words`]),
+/// `local` the error the settings gave in the active language: the
+/// library's words are read as it says them in English.
+fn settings_error_words(settings: &crate::settings::Settings, local: &str) -> String {
+    let english = i18n::english(|| settings.spline_config().err().or_else(|| settings.optimization_config().err()));
+    settings_words_in(english.as_ref().map_or(local, |e| e.0.as_str()), local)
 }
 
 /// Why an airfoil cannot be cut as the settings cut it: "naca2412 has 9
 /// points, too few for 10 sections. Lower Sections to 8 or fewer."
+#[cfg(test)]
 fn cut_words(name: &str, error: &str) -> String {
+    cut_words_in(name, error, error)
+}
+
+/// [`cut_words`] of the error as the core says it in English (`english`,
+/// whose words are read) and in the active language (`local`).
+fn cut_words_in(name: &str, english: &str, local: &str) -> String {
+    let error = english;
     let numbers: Vec<usize> = error.split(|c: char| !c.is_ascii_digit()).filter_map(|n| n.parse().ok()).collect();
     match (error.starts_with("Need at least"), &numbers[..]) {
         (true, [_, sections, points]) => {
-            format!("{name} has {points} points, too few for {sections} sections. Lower Sections to {} or fewer.", points.saturating_sub(1).max(1))
+            let most = points.saturating_sub(1).max(1);
+            let args = [
+                ("name", name.into()),
+                ("points", points.to_string().into()),
+                ("sections", sections.to_string().into()),
+                ("most", most.to_string().into()),
+            ];
+            i18n::tf("fitting-cut-too-few", &args)
         }
-        _ => format!("Cannot cut {name} into its sections: {}", lower_first(error)),
+        _ => i18n::tf("fitting-cut-failed", &[("name", name.into()), ("reason", clause(local).into())]),
     }
+}
+
+/// Why `outline` cannot be cut by `split` ([`cut_words`]), `local` the
+/// core's error in the active language: its words are read in English.
+fn cut_error_words(name: &str, outline: &Outline, split: spline_airfoil_designer::geometry::Split, local: &str) -> String {
+    let english = i18n::english(|| outline.cut(split).err());
+    cut_words_in(name, english.as_ref().map_or(local, |e| e.0.as_str()), local)
 }
 
 /// A sweep's combination in words, as the fit settings name it: "degree
 /// 5, 30 control points".
 fn sweep_words(combo: &[(Axis, AxisValue)]) -> String {
-    let word = |(axis, value): &(Axis, AxisValue)| match axis {
-        Axis::Degree => format!("degree {}", value.label()),
-        Axis::ControlPoints => format!("{} control points", value.label()),
-        Axis::Sections => format!("{} sections", value.label()),
-        Axis::Smoothing => format!("smoothing weight {}", value.label()),
+    let word = |(axis, value): &(Axis, AxisValue)| {
+        // A whole value as a number (German chooses its plural by it),
+        // shown as the label shows it; a weight as its label.
+        let value = match value {
+            AxisValue::Int(i) => i18n::FluentValue::from(*i),
+            AxisValue::Float(_) => value.label().into(),
+        };
+        let id = match axis {
+            Axis::Degree => "fitting-combo-degree",
+            Axis::ControlPoints => "fitting-combo-control-points",
+            Axis::Sections => "fitting-combo-sections",
+            Axis::Smoothing => "fitting-combo-smoothing",
+        };
+        i18n::tf(id, &[("value", value)])
     };
     combo.iter().map(word).collect::<Vec<_>>().join(", ")
+}
+
+/// A step of a job that failed, for the message log: what it fitted (a
+/// combination, an airfoil's name), then why.
+fn step_failed(what: &str, error: &str) -> String {
+    i18n::tf("fitting-step-failed", &[("what", what.into()), ("reason", clause(error).into())])
+}
+
+/// What a tolerance limits, as the runs plot's axis names it.
+fn metric_name(metric: ToleranceMetric) -> String {
+    match metric {
+        ToleranceMetric::MaxDeviation => i18n::t("fitting-axis-max-deviation"),
+        ToleranceMetric::RmsDeviation => i18n::t("fitting-axis-rms-deviation"),
+    }
 }
 
 impl App {
@@ -381,11 +452,11 @@ impl App {
     fn failures_words(&self, failed: usize, first: u64) -> String {
         let kept = self.messages.errors_kept_since(first);
         if kept >= failed {
-            "The message log lists them.".into()
+            i18n::t("fitting-failures-listed")
         } else if kept == 0 {
-            "The message log no longer keeps them.".into()
+            i18n::t("fitting-failures-gone")
         } else {
-            format!("The message log lists the last {}.", grouped(kept))
+            i18n::tf("fitting-failures-last", &[("count", count(kept))])
         }
     }
 
@@ -421,7 +492,7 @@ impl App {
     /// keeps the cut; the project, the outline.
     pub fn on_fit(&mut self) {
         let Some(shown) = &self.airfoil else {
-            return self.set_status("Open an airfoil to fit it (Ctrl+O)");
+            return self.set_status(i18n::s("fitting-open-airfoil-first"));
         };
         // The airfoil's points as the project holds them: a transformed
         // run shows them mapped ([`Run::transform`]), and a fit is of the
@@ -440,11 +511,11 @@ impl App {
         }
         let (config, opt) = match self.configs() {
             Ok(c) => c,
-            Err(e) => return self.fail(settings_words(&e.0)),
+            Err(e) => return self.fail(settings_error_words(&self.settings, &e.0)),
         };
         let airfoil = match outline.cut(config.split()) {
             Ok(a) => a,
-            Err(e) => return self.fail(cut_words(&name, &e.0)),
+            Err(e) => return self.fail(cut_error_words(&name, &outline, config.split(), &e.0)),
         };
         self.airfoil = Some(airfoil.clone());
         if self.settings.sweeping() {
@@ -452,20 +523,25 @@ impl App {
         }
         // The status line announces the fit in its own words for a frame,
         // then the fit starts; its progress is the Fit area's.
-        // The control points each section gets: a section at a corner takes
-        // of the count what its points determine ("25, 12").
-        let size = match opt.tolerance {
-            Some(t) => format!(" to tolerance {}", number(t, ".3g")),
-            None => {
-                let counts = spline_airfoil_designer::optimize::fitted_counts(&config, &opt, &airfoil).unwrap_or_else(|_| vec![config.num_control_points; config.num_sections.max(1)]);
-                format!(": {} control points", crate::sidebar::count_text(&counts))
-            }
-        };
         // Every junction as it will be joined: a corner of the data with G0
         // (C0), every junction of a Direct LSQ fit with C continuity.
         let specs = fitted_junctions(&config, &opt, &airfoil.seams);
         let mode = if specs.is_empty() { format!("G{}", config.continuity.order()) } else { specs.join(", ") };
-        self.set_status(format!("Fitting {}{size}, degree {}, {mode} continuity", airfoil.display_name(), config.degree));
+        let mut args = vec![("name", airfoil.display_name().into()), ("degree", config.degree.to_string().into()), ("mode", mode.into())];
+        let id = match opt.tolerance {
+            Some(t) => {
+                args.push(("tolerance", number(t, ".3g").into()));
+                "fitting-start-tolerance"
+            }
+            None => {
+                // The control points each section gets: a section at a
+                // corner takes of the count what its points determine ("25, 12").
+                let counts = spline_airfoil_designer::optimize::fitted_counts(&config, &opt, &airfoil).unwrap_or_else(|_| vec![config.num_control_points; config.num_sections.max(1)]);
+                args.push(("counts", crate::sidebar::count_text(&counts).into()));
+                "fitting-start-count"
+            }
+        };
+        self.set_status(i18n::tf(id, &args));
         self.preparing = Some(Box::new((config, opt, airfoil)));
     }
 
@@ -485,7 +561,7 @@ impl App {
         let latest = *points.last().expect("at least one refit");
         points.sort_by(|a, b| a[0].total_cmp(&b[0]).then(a[1].total_cmp(&b[1])));
         let c = &mut self.comparison;
-        c.x_label = "Control points".into();
+        c.x_label = i18n::t("fitting-axis-control-points");
         c.y_label = y.into();
         c.log_x = false;
         c.log_y = points.iter().all(|p| p[1] > 0.0) && tolerance > 0.0;
@@ -528,7 +604,7 @@ impl App {
             let refits = job.live.refits();
             if refits.len() != job.shown_refits {
                 job.shown_refits = refits.len();
-                self.show_live_refits(&refits, tolerance, metric.name());
+                self.show_live_refits(&refits, tolerance, &metric_name(metric));
             }
         }
         if !self.running.as_mut().unwrap().job().finished() {
@@ -690,14 +766,14 @@ impl App {
         match job.join() {
             // Cancelled before its first step: nothing to keep, no failure.
             Err(_) if stopped => {
-                self.set_status(format!("Cancelled {} before its first step", job.name));
+                self.set_status(i18n::tf("fitting-cancelled-before-step", &[("name", job.name.as_str().into())]));
                 self.show_current_fit();
                 self.explorer.forget_points();
                 self.refresh_comparison();
             }
             Err(e) => {
                 eprintln!("The fit failed: {e}");
-                self.fail(format!("The fit failed: {}", lower_first(&e.to_string())));
+                self.fail(i18n::tf("fitting-fit-failed", &[("reason", clause(&e.to_string()).into())]));
                 self.show_failure(e.to_string());
                 // The runs plot may show the search's refits.
                 self.explorer.forget_points();
@@ -739,11 +815,11 @@ impl App {
                 match added {
                     Ok(true) => self.say_kind(text, kind),
                     Ok(false) => {
-                        let what = if outcome.raw.search.is_some() { "search" } else { "run" };
-                        self.say_kind(format!("{text}. The project keeps its finished {what} of these settings."), kind);
+                        let id = if outcome.raw.search.is_some() { "fitting-kept-search" } else { "fitting-kept-run" };
+                        self.say_kind(i18n::tf(id, &[("text", text.into())]), kind);
                     }
                     // Fitted, but not kept.
-                    Err(e) => self.fail(format!("{text}, but the project could not keep it: {}", lower_first(&e.0))),
+                    Err(e) => self.fail(i18n::tf("fitting-not-kept", &[("text", text.into()), ("reason", clause(&e.0).into())])),
                 }
                 if !outcome.cancelled {
                     crate::chime::completion();
@@ -787,9 +863,10 @@ impl App {
         let x_axis = sweep_x_axis(&axes).unwrap();
         let (combos, left_out) = crate::settings::sweep_fits(&base, &opt, &axes);
         self.main_plot.clear_items();
-        let names_text: Vec<String> = names.iter().map(|a| a.name().to_lowercase()).collect();
+        let names_text: Vec<&str> = names.iter().map(|a| a.in_sentence()).collect();
         let name = self.airfoil.as_ref().map(|a| a.display_name()).unwrap_or_default();
-        self.set_status(format!("Fitting {} of {name} over {}", format_count(combos.len(), "run"), names_text.join(" and ")));
+        let args = [("count", count(combos.len())), ("name", name.into()), ("axes", i18n::and_all(&names_text).into())];
+        self.set_status(i18n::tf("fitting-sweep-start", &args));
         let first_message = self.messages.next_number();
         let sweep = Sweep {
             combos,
@@ -837,7 +914,7 @@ impl App {
                     sweep.failed += 1;
                     sweep.index += 1;
                     let combo = sweep.combos[sweep.index - 1].clone();
-                    self.log_error(format!("{}: {}", sweep_words(&combo), lower_first(&e.0)));
+                    self.log_error(step_failed(&sweep_words(&combo), &e.0));
                     sweep.made.push(combo);
                     self.draw_sweep_chart(sweep.chart());
                     return self.next_sweep_step(sweep);
@@ -866,7 +943,7 @@ impl App {
             Err(e) => {
                 eprintln!("Sweep fit failed: {e}");
                 sweep.failed += 1;
-                self.log_error(format!("{}: {}", sweep_words(&combo), lower_first(&e.to_string())));
+                self.log_error(step_failed(&sweep_words(&combo), &e.to_string()));
                 sweep.made.push(combo);
                 self.draw_sweep_chart(sweep.chart());
             }
@@ -883,7 +960,7 @@ impl App {
                 if let Err(e) = added {
                     // Fitted, but not kept.
                     sweep.failed += 1;
-                    self.log_error(format!("{}: {}", sweep_words(&combo), lower_first(&e.0)));
+                    self.log_error(step_failed(&sweep_words(&combo), &e.0));
                     sweep.made.push(combo);
                     self.draw_sweep_chart(sweep.chart());
                 } else if outcome.cancelled {
@@ -975,7 +1052,7 @@ impl App {
         };
         let c = &mut self.comparison;
         c.x_label = chart.x_axis.name().into();
-        c.y_label = "RMS deviation".into();
+        c.y_label = i18n::t("fitting-axis-rms-deviation");
         c.log_x = false;
         c.log_y = points.iter().all(|p| p[1] > 0.0);
         c.ticks = None;
@@ -1077,7 +1154,7 @@ impl App {
                 _ => Some(r),
             })
             .cloned();
-        let runs = format_count(sweep.results.len(), "run");
+        let runs = count(sweep.results.len());
         let mut status = match &best {
             Some((combo, fit)) => {
                 if !sweep.cancelled {
@@ -1094,30 +1171,26 @@ impl App {
                     }
                 }
                 self.show_current_fit();
-                let lowest = format!("Lowest RMS deviation {} at {}", number(fit.rms_deviation(), ".2e"), sweep_words(combo));
-                if sweep.cancelled {
-                    format!("Cancelled the sweep after {runs} in {duration}. {lowest}.")
-                } else {
-                    format!("Fitted {runs} in {duration}. {lowest}, now in the fit settings.")
-                }
+                let args = [
+                    ("count", runs),
+                    ("duration", duration.into()),
+                    ("rms", number(fit.rms_deviation(), ".2e").into()),
+                    ("combo", sweep_words(combo).into()),
+                ];
+                i18n::tf(if sweep.cancelled { "fitting-sweep-cancelled-best" } else { "fitting-sweep-done-best" }, &args)
             }
             None => {
                 self.show_current_fit();
-                if sweep.cancelled {
-                    "Cancelled the sweep before a fit finished.".into()
-                } else {
-                    "No fit of the sweep succeeded.".into()
-                }
+                i18n::t(if sweep.cancelled { "fitting-sweep-cancelled-none" } else { "fitting-sweep-none" })
             }
         };
         if !sweep.left_out.is_empty() {
-            status += &format!(
-                " Left out {} with too few control points for their degree and junctions.",
-                format_count(sweep.left_out.len(), "combination")
-            );
+            status += " ";
+            status += &i18n::tf("fitting-sweep-left-out", &[("count", count(sweep.left_out.len()))]);
         }
         if sweep.failed > 0 {
-            status += &format!(" {} failed. {}", grouped(sweep.failed), self.failures_words(sweep.failed, sweep.first_message));
+            let failed = i18n::tf("fitting-sweep-failed", &[("count", count(sweep.failed))]);
+            status += &format!(" {failed} {}", self.failures_words(sweep.failed, sweep.first_message));
             self.fail_after_logged(status);
         } else {
             self.set_status(status);
@@ -1190,7 +1263,7 @@ impl App {
         }
         match self.projects.airfoils().len() {
             0 => Some(crate::app::NO_PROJECT),
-            1 => Some("The project holds one airfoil"),
+            1 => Some(i18n::s("fitting-one-airfoil")),
             _ => None,
         }
     }
@@ -1198,23 +1271,23 @@ impl App {
     /// Why Fit the selected airfoils cannot start now: as Fit all, or
     /// nothing is selected.
     pub(crate) fn fit_selected_why_not(&self) -> Option<&'static str> {
-        self.fit_all_why_not().or_else(|| self.projects.selected.is_empty().then_some("Select runs or airfoils in the log first"))
+        self.fit_all_why_not().or_else(|| self.projects.selected.is_empty().then(|| i18n::s("fitting-select-first")))
     }
 
     /// Fit all's menu item: "Fit all 3 airfoils" (the access key marked).
     pub(crate) fn fit_all_label(&self) -> String {
         match self.projects.airfoils().len() {
-            n @ 2.. => format!("Fit &all {} airfoils", grouped(n)),
-            _ => "Fit &all airfoils".into(),
+            n @ 2.. => i18n::tf("fitting-fit-all-count", &[("count", count(n))]),
+            _ => i18n::t("fitting-fit-all"),
         }
     }
 
     /// Fit the selected airfoils' menu item: "Fit the 2 selected airfoils".
     pub(crate) fn fit_selected_label(&self) -> String {
         match self.selected_airfoils().len() {
-            0 => "Fit the &selected airfoils".into(),
-            1 => "Fit the 1 &selected airfoil".into(),
-            k => format!("Fit the {} &selected airfoils", grouped(k)),
+            0 => i18n::t("fitting-fit-selected"),
+            1 => i18n::t("fitting-fit-selected-one"),
+            k => i18n::tf("fitting-fit-selected-count", &[("count", count(k))]),
         }
     }
 
@@ -1232,7 +1305,7 @@ impl App {
         }
         let (base, opt) = match (self.settings.spline_config(), self.settings.optimization_config()) {
             (Ok(c), Ok(o)) => (c, o),
-            (Err(e), _) | (_, Err(e)) => return self.fail(settings_words(&e.0)),
+            (Err(e), _) | (_, Err(e)) => return self.fail(settings_error_words(&self.settings, &e.0)),
         };
         let mut keys = self.airfoils_in_log_order();
         if selected {
@@ -1242,7 +1315,7 @@ impl App {
         let combos = if self.settings.sweeping() {
             let (combos, _) = crate::settings::sweep_fits(&base, &opt, &sweep_axes(&self.settings));
             if combos.is_empty() {
-                return self.fail("Every combination of the sweep has too few control points for its degree and junctions");
+                return self.fail(i18n::s("fitting-sweep-too-few"));
             }
             combos
         } else {
@@ -1291,7 +1364,12 @@ impl App {
                     all.index += 1;
                     continue;
                 };
-                self.show_progress(format!("[{}/{}] Fitting {}...", all.index + 1, all.keys.len(), outline.display_name()));
+                let args = [
+                    ("place", (all.index + 1).to_string().into()),
+                    ("total", all.keys.len().to_string().into()),
+                    ("name", outline.display_name().into()),
+                ];
+                self.show_progress(i18n::tf("fitting-airfoil-progress", &args));
                 let mut opt = all.opt.clone();
                 if all.auto {
                     let (tolerance, _) = spline_airfoil_designer::analysis::default_tolerance_and_source(&outline.coordinates, outline.precision);
@@ -1320,8 +1398,8 @@ impl App {
                     return;
                 }
                 Err(e) => {
-                    let words = cut_words(outline.display_name(), &e.0);
-                    let words = if all.sweeping() { format!("{}: {words}", sweep_words(combo)) } else { words };
+                    let words = cut_error_words(outline.display_name(), outline, config.split(), &e.0);
+                    let words = if all.sweeping() { i18n::tf("fitting-step-failed", &[("what", sweep_words(combo).into()), ("reason", words.into())]) } else { words };
                     self.log_error(words);
                     all.failed_here = true;
                     all.step += 1;
@@ -1342,7 +1420,7 @@ impl App {
         let combo = all.combos[all.step].clone();
         all.step += 1;
         all.steps_done += 1;
-        let what = if all.sweeping() { format!("{name}, {}", sweep_words(&combo)) } else { name };
+        let what = if all.sweeping() { i18n::tf("fitting-airfoil-step", &[("name", name.into()), ("combo", sweep_words(&combo).into())]) } else { name };
         // Cancel ends the job with the fit that runs, whenever in that fit
         // it came.
         let stopped = job.live.cancelled();
@@ -1351,7 +1429,7 @@ impl App {
             Err(e) => {
                 eprintln!("The fit of {what} failed: {e}");
                 all.failed_here = true;
-                self.log_error(format!("{what}: {}", lower_first(&e.to_string())));
+                self.log_error(step_failed(&what, &e.to_string()));
             }
             Ok(outcome) => {
                 let history: Vec<IterationRecord> =
@@ -1365,7 +1443,7 @@ impl App {
                     // Fitted, but not kept.
                     Err(e) => {
                         all.failed_here = true;
-                        self.log_error(format!("{what}: {}", lower_first(&e.0)));
+                        self.log_error(step_failed(&what, &e.0));
                     }
                     Ok(_) if outcome.cancelled => {}
                     Ok(_) => {
@@ -1399,15 +1477,20 @@ impl App {
     /// sweep, its best).
     fn finish_airfoils(&mut self, all: Airfoils) {
         let duration = format_duration(all.started.elapsed().as_secs_f64());
-        let mut status = if all.cancelled {
-            format!("Cancelled after {duration}: {} of {} fitted", grouped(all.fitted()), format_count(all.keys.len(), "airfoil"))
-        } else {
-            format!("Fitted {} in {duration}", format_count(all.fitted(), "airfoil"))
+        let failed = all.failed > 0;
+        let (id, args) = match (all.cancelled, failed) {
+            (true, false) => ("fitting-airfoils-cancelled", vec![("done", count(all.fitted())), ("count", count(all.keys.len()))]),
+            (true, true) => ("fitting-airfoils-cancelled-failed", vec![("done", count(all.fitted())), ("count", count(all.keys.len()))]),
+            (false, false) => ("fitting-airfoils-done", vec![("count", count(all.fitted()))]),
+            (false, true) => ("fitting-airfoils-done-failed", vec![("count", count(all.fitted()))]),
         };
-        if all.failed > 0 {
-            status += &format!(" ({} failed)", grouped(all.failed));
+        let mut args = args;
+        args.push(("duration", duration.into()));
+        args.push(("failed", count(all.failed)));
+        let status = i18n::tf(id, &args);
+        if failed {
             let words = self.failures_words(all.failed, all.first_message);
-            self.fail_after_logged(format!("{status}. {words}"));
+            self.fail_after_logged(format!("{status} {words}"));
         } else {
             self.set_status(status);
             if !all.cancelled {
@@ -1458,5 +1541,86 @@ mod tests {
             cut_words("naca2412", "Need at least 11 points for 10 sections, got 9"),
             "naca2412 has 9 points, too few for 10 sections. Lower Sections to 8 or fewer."
         );
+    }
+
+    /// German says them in its own sentences, reads the library's words in
+    /// English, and keeps the capitals of nouns after a colon.
+    #[test]
+    fn settings_errors_are_said_in_german() {
+        let _de = i18n::ThreadLocale::new(i18n::Locale::De);
+        assert_eq!(
+            settings_words("G3 continuity requires degree >= 3, got 2"),
+            "G3 erfordert Grad 3 oder höher. Den Grad erhöhen oder G2 oder niedriger wählen."
+        );
+        assert_eq!(settings_words_in("Something else", "Etwas anderes"), "Diese Einstellungen lassen sich nicht anpassen: Etwas anderes");
+        assert_eq!(
+            cut_words_in("naca2412", "Need at least 11 points for 10 sections, got 9", "Mindestens 11 Punkte"),
+            "naca2412 hat 9 Punkte, zu wenige für 10 Abschnitte. „Abschnitte“ auf 8 oder weniger senken."
+        );
+        let combo = [(Axis::Degree, AxisValue::Int(5)), (Axis::Sections, AxisValue::Int(1)), (Axis::ControlPoints, AxisValue::Int(12))];
+        assert_eq!(sweep_words(&combo), "Grad 5, 1 Abschnitt, 12 Kontrollpunkte");
+        assert_eq!(step_failed("Grad 5", "Zu wenige Punkte"), "Grad 5: Zu wenige Punkte");
+        assert_eq!(metric_name(ToleranceMetric::MaxDeviation), "Maximale Abweichung");
+    }
+
+    /// How a fit ended reads as one sentence in either language, whatever
+    /// it measured and however it ended.
+    #[test]
+    fn a_fits_end_reads_whole_in_both_languages() {
+        let said = |metric: &str, check: &str| {
+            let args = [
+                ("name", "e387".into()),
+                ("counts", "2 × 11".into()),
+                ("metric", metric.to_string().into()),
+                ("deviation", "8.24e-06".into()),
+                ("check", check.to_string().into()),
+                ("tolerance", "2e-06".into()),
+                ("duration", "6 ms".into()),
+            ];
+            i18n::tf("fitting-fitted", &args)
+        };
+        assert_eq!(said("max", "missed"), "Fitted e387: 2 × 11 control points, max deviation 8.24e-06, missed 2e-06, in 6 ms");
+        assert_eq!(said("rms", "within"), "Fitted e387: 2 × 11 control points, RMS deviation 8.24e-06, within 2e-06, in 6 ms");
+        assert_eq!(said("none", "none"), "Fitted e387: 2 × 11 control points, in 6 ms");
+        assert_eq!(said("max", "unconverged"), "Fitted e387: 2 × 11 control points, max deviation 8.24e-06, not converged, in 6 ms");
+        let _de = i18n::ThreadLocale::new(i18n::Locale::De);
+        assert_eq!(said("max", "missed"), "e387 angepasst: 2 × 11 Kontrollpunkte, maximale Abweichung 8.24e-06, 2e-06 verfehlt, in 6 ms");
+        assert_eq!(said("rms", "within"), "e387 angepasst: 2 × 11 Kontrollpunkte, RMS-Abweichung 8.24e-06, innerhalb 2e-06, in 6 ms");
+        assert_eq!(said("none", "none"), "e387 angepasst: 2 × 11 Kontrollpunkte, in 6 ms");
+        assert_eq!(said("none", "unconverged"), "e387 angepasst: 2 × 11 Kontrollpunkte, nicht konvergiert, in 6 ms");
+    }
+
+    /// The English of a combination and of a failed step stay as they were.
+    #[test]
+    fn sweep_words_in_english() {
+        let combo = [(Axis::Degree, AxisValue::Int(5)), (Axis::Sections, AxisValue::Int(1)), (Axis::Smoothing, AxisValue::Float(1e-7))];
+        assert_eq!(sweep_words(&combo), "degree 5, 1 sections, smoothing weight 1e-07");
+        assert_eq!(step_failed("degree 5", "Too few points"), "degree 5: too few points");
+    }
+
+    /// Every text of these words goes through the catalog: in the
+    /// pseudo-locale nothing but data and separators is left outside the
+    /// markers.
+    #[test]
+    fn fitting_words_are_all_in_the_catalog() {
+        let _pseudo = i18n::ThreadLocale::pseudo();
+        let combo = [(Axis::Degree, AxisValue::Int(5)), (Axis::ControlPoints, AxisValue::Int(12)), (Axis::Smoothing, AxisValue::Float(1e-7))];
+        let texts = [
+            settings_words("num_sections must be >= 1, got 0"),
+            settings_words("tolerance must be positive, got 0"),
+            settings_words("min_knot_gap must be between 0 and 0.5, got 0.7"),
+            settings_words("G3 continuity requires degree >= 3, got 2"),
+            settings_words("A Bezier curve of degree 5 has 6 control points, got 8"),
+            settings_words("Something else"),
+            cut_words("naca2412", "Need at least 11 points for 10 sections, got 9"),
+            cut_words("naca2412", "Something else"),
+            sweep_words(&combo),
+            step_failed("e387", "No coordinates"),
+            metric_name(ToleranceMetric::RmsDeviation),
+        ];
+        for text in texts {
+            let outside = i18n::outside_markers(&text);
+            assert!(!outside.chars().any(char::is_alphabetic), "{text:?} leaves {outside:?}");
+        }
     }
 }

@@ -12,7 +12,7 @@ use spline_airfoil_designer::analysis::default_tolerance_and_source;
 use spline_airfoil_designer::batch::Batch;
 use spline_airfoil_designer::bspline_varpro::airfoil::{resample, trailing_edge_segment, Naca4};
 use spline_airfoil_designer::bspline_varpro::export::{self, merge_curves, Units};
-use spline_airfoil_designer::formatting::{file_stem, format_count, format_count_with};
+use spline_airfoil_designer::formatting::file_stem;
 use spline_airfoil_designer::geometry::{AirfoilData, Outline, Split};
 use spline_airfoil_designer::io::{airfoil_data_text, decode, parse_airfoil_text, spline_data_text, LoadFrame, ParsedAirfoil, SplineFile};
 use spline_airfoil_designer::models::FitResult;
@@ -24,7 +24,123 @@ use spline_airfoil_designer::{Result, Vec2};
 use crate::app::App;
 use crate::dialogs::{CadChoice, Choice, Dialog, ReadReport, Unread};
 use crate::explorer::Row;
-use crate::messages::lower_first;
+use crate::i18n::{self, clause, count, FluentValue};
+
+/// A message of `id` with its arguments, in the active language.
+fn tf(id: &str, args: &[(&str, FluentValue<'_>)]) -> String {
+    i18n::tf(id, args)
+}
+
+/// A whole number as it is written without grouping ("1600"), choosing
+/// a plural as a number: what `format!("{n}")` gave.
+fn plain(n: usize) -> FluentValue<'static> {
+    FluentValue::from(n)
+}
+
+/// A button that names `name` while it is short, else its noun
+/// ([`crate::dialogs::button_object`]), each a whole message: `with_name`
+/// takes `$name`, `with_noun` is the button with the noun.
+fn named_button(name: &str, with_name: &str, with_noun: &str) -> String {
+    let short = name.is_empty() || !crate::dialogs::button_object(name, "").is_empty();
+    if short {
+        tf(with_name, &[("name", name.into())])
+    } else {
+        i18n::t(with_noun)
+    }
+}
+
+/// The sentence after a question of removing or deleting rows.
+fn restore_hint() -> String {
+    i18n::t("actions-restore-hint")
+}
+
+/// How an airfoil was placed as it loaded, as a message's selector:
+/// "none", "normalized", "aligned" or "both".
+fn placed_key(frame: LoadFrame) -> &'static str {
+    match (frame.normalize, frame.align) {
+        (false, false) => "none",
+        (true, false) => "normalized",
+        (false, true) => "aligned",
+        (true, true) => "both",
+    }
+}
+
+/// The status verb the load window hands [`App::set_airfoil`], taken
+/// apart: "Loaded", "Pasted" or "Created", the corrections made ("as
+/// read", "with its correction", "with all 2 corrections", "with 1 of 2
+/// corrections") and the placing ("normalized", "aligned", "normalized and
+/// aligned"), as `crate::dialogs::ReadReport` puts them together, so the
+/// status is one message in every language.
+#[derive(Debug, PartialEq)]
+struct LoadVerb {
+    action: &'static str,
+    corrections: &'static str,
+    made: usize,
+    all: usize,
+    placed: &'static str,
+}
+
+/// The status after an airfoil loads, of the load window's `verb`:
+/// "Loaded e387: 61 points", "Pasted t with 1 of 2 corrections,
+/// normalized: 61 points".
+fn airfoil_status(verb: &str, name: &str, points: &str) -> String {
+    match LoadVerb::parse(verb) {
+        Some(v) => tf(
+            "actions-airfoil-status",
+            &[
+                ("action", v.action.into()),
+                ("name", name.into()),
+                ("corrections", v.corrections.into()),
+                ("made", plain(v.made)),
+                ("all", plain(v.all)),
+                ("placed", v.placed.into()),
+                ("points", points.into()),
+            ],
+        ),
+        // A verb of no known form: as it is.
+        None => {
+            let (action, how) = verb.split_once(' ').unwrap_or((verb, ""));
+            let how = if how.is_empty() { String::new() } else { format!(" {how}") };
+            tf("actions-airfoil-status-other", &[("action", action.into()), ("name", name.into()), ("how", how.into()), ("points", points.into())])
+        }
+    }
+}
+
+impl LoadVerb {
+    fn parse(verb: &str) -> Option<Self> {
+        let (action, rest) = verb.split_once(' ').unwrap_or((verb, ""));
+        let action = match action {
+            "Loaded" => "loaded",
+            "Pasted" => "pasted",
+            "Created" => "created",
+            _ => return None,
+        };
+        let rest = format!(" {rest}");
+        let rest = rest.trim_end();
+        let (rest, placed) = [(" normalized and aligned", "both"), (" normalized", "normalized"), (" aligned", "aligned")]
+            .into_iter()
+            .find_map(|(words, key)| rest.strip_suffix(words).map(|r| (r, key)))
+            .unwrap_or((rest, "none"));
+        let rest = if placed == "none" { rest } else { rest.strip_suffix(',').unwrap_or(rest) };
+        let number = |s: &str| s.parse::<usize>().ok();
+        let (corrections, made, all) = match rest {
+            "" => ("none", 0, 0),
+            " as read" => ("read", 0, 0),
+            " with its correction" => ("its", 1, 1),
+            _ => {
+                let counted = rest.strip_prefix(" with ")?.strip_suffix(" corrections")?;
+                match counted.strip_prefix("all ") {
+                    Some(all) => ("all", number(all)?, number(all)?),
+                    None => {
+                        let (made, all) = counted.split_once(" of ")?;
+                        ("some", number(made)?, number(all)?)
+                    }
+                }
+            }
+        };
+        Some(LoadVerb { action, corrections, made, all, placed })
+    }
+}
 
 /// The text of a spline file of `fit`, as Save spline writes it: the
 /// airfoil's `name`, the degree, each section's control points and knots,
@@ -246,13 +362,21 @@ pub(crate) fn file_name(path: &Path) -> String {
 /// An airfoil's points as messages say them: "161 points in 2 sections of
 /// 81", "160 points in 2 sections of 81 and 80", "61 points".
 pub(crate) fn points_words(a: &AirfoilData) -> String {
-    let points = format_count(a.coordinates.len(), "point");
-    let sizes: Vec<String> = a.sections.iter().map(|s| format_count_with(s.len(), "", "").trim_end().to_string()).collect();
+    let points = count(a.coordinates.len());
+    let sizes: Vec<String> = a.sections.iter().map(|s| i18n::grouped(s.len())).collect();
     match &sizes[..] {
-        [] | [_] => points,
-        [first, rest @ ..] if rest.iter().all(|s| s == first) => format!("{points} in {} sections of {first}", sizes.len()),
-        [most @ .., last] => format!("{points} in {} sections of {} and {last}", sizes.len(), most.join(", ")),
+        [] | [_] => tf("actions-points", &[("points", points)]),
+        [first, rest @ ..] if rest.iter().all(|s| s == first) => tf(
+            "actions-points-in-equal-sections",
+            &[("points", points), ("sections", plain(sizes.len())), ("size", first.as_str().into())],
+        ),
+        _ => tf("actions-points-in-sections", &[("points", points), ("sections", plain(sizes.len())), ("sizes", i18n::and_list(&sizes).into())]),
     }
+}
+
+/// "Cannot open { $name }: { $reason }", the reason as a clause.
+fn cannot_open(name: &str, why: &str) -> String {
+    tf("actions-cannot-open", &[("name", name.into()), ("reason", clause(why).into())])
 }
 
 /// What a file of another type says: "Cannot open .x files. Open an
@@ -260,38 +384,41 @@ pub(crate) fn points_words(a: &AirfoilData) -> String {
 /// extension (.asfproj) open too; the message names the one they are saved
 /// with.
 pub(crate) fn cannot_open_type(ext: &str) -> String {
-    let what = if ext.is_empty() { "files without an extension".to_string() } else { format!("{ext} files") };
-    format!("Cannot open {what}. Open an airfoil (.dat) or a project (.{}).", project::EXTENSION)
+    if ext.is_empty() {
+        tf("actions-cannot-open-no-extension", &[("project", project::EXTENSION.into())])
+    } else {
+        tf("actions-cannot-open-type", &[("ext", ext.into()), ("project", project::EXTENSION.into())])
+    }
 }
 
 /// Why a file of several is not loaded for its type: "Cannot open
 /// notes.txt: it is not an airfoil file (.dat)."
 fn not_an_airfoil(source: &str) -> String {
-    format!("Cannot open {source}: it is not an airfoil file (.dat).")
+    tf("actions-not-an-airfoil", &[("name", source.into())])
 }
 
 /// Why an outline is not added: "Cannot open e387: ..." with why the
 /// settings cannot cut it.
 fn cannot_cut(outline: &Outline, why: &str) -> String {
-    format!("Cannot open {}: {}", outline.display_name(), lower_first(why))
+    cannot_open(outline.display_name(), why)
 }
 
 /// What a folder without airfoil files says: "No airfoils in uiuc: the
 /// folder holds no .dat files."
 fn no_airfoils_in(folder: &str) -> String {
-    format!("No airfoils in {folder}: the folder holds no .dat files.")
+    tf("actions-no-airfoils-in", &[("folder", folder.into())])
 }
 
 /// What `folders` (several) without airfoil files say: "No airfoils in
 /// the 2 folders: they hold no .dat files."
 fn no_airfoils_in_folders(folders: usize) -> String {
-    format!("No airfoils in the {folders} folders: they hold no .dat files.")
+    tf("actions-no-airfoils-in-folders", &[("count", plain(folders))])
 }
 
 /// Why a folder could not be read: "Cannot read the folder uiuc: access
 /// is denied."
 fn folder_unread(folder: &str, error: &str) -> String {
-    format!("Cannot read the folder {folder}: {}", lower_first(error))
+    tf("actions-folder-unread", &[("folder", folder.into()), ("reason", clause(error).into())])
 }
 
 /// A file the browser read, of several read together: its name, its bytes
@@ -312,7 +439,7 @@ impl ReadFile {
         if self.folder {
             folder_unread(&self.name, error)
         } else {
-            format!("Cannot open {}: {}", self.name, lower_first(error))
+            cannot_open(&self.name, error)
         }
     }
 }
@@ -418,13 +545,27 @@ impl SplineTask {
 }
 
 /// Why File > Export runs as Parquet waits: an export is still writing.
+/// The English of [`exporting`], for code that needs a constant.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) const EXPORTING: &str = "The runs are still being exported";
 
-/// The status while closing waits for an export of the runs to write its
-/// file.
+/// Why File > Export runs as Parquet waits, in the active language.
 #[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn exporting() -> &'static str {
+    i18n::s("actions-exporting")
+}
+
+/// The status while closing waits for an export of the runs to write its
+/// file, in English ([`closing_after_export`] says it).
+#[cfg(not(target_arch = "wasm32"))]
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) const CLOSING_AFTER_EXPORT: &str = "The window closes once the runs are exported";
+
+/// The status while closing waits for an export of the runs.
+#[cfg(not(target_arch = "wasm32"))]
+fn closing_after_export() -> &'static str {
+    i18n::s("actions-closing-after-export")
+}
 
 /// An export of the runs as Parquet, writing on its thread
 /// ([`App::export_runs`]).
@@ -482,8 +623,8 @@ fn read_report(parsed: Result<Option<ParsedAirfoil>>, filename: &str, path: &str
     let source = Path::new(path).file_name().map_or_else(|| format!("{filename}.dat"), |f| f.to_string_lossy().into_owned());
     // A browser's path (fsa/<id>/<name>) ends in the name too.
     match parsed {
-        Err(e) => Err(format!("Cannot open {source}: {}", lower_first(&e.0))),
-        Ok(None) => Err(format!("No coordinates in {source}: the file needs x y pairs, one point per line.")),
+        Err(e) => Err(cannot_open(&source, &e.0)),
+        Ok(None) => Err(tf("actions-no-coordinates", &[("name", source.as_str().into())])),
         Ok(Some(parsed)) => {
             let name = parsed.name.clone().unwrap_or_else(|| filename.to_string());
             Ok(ReadReport::placed_in(parsed, &source, filename, &name, path, verb, frame))
@@ -496,26 +637,29 @@ fn read_report(parsed: Result<Option<ParsedAirfoil>>, filename: &str, path: &str
 /// file and put in its place only when whole).
 pub(crate) fn could_not_save(path: &Path, error: &str) -> String {
     let why = error.strip_prefix("Save failed: ").unwrap_or(error).trim_end_matches('.');
-    format!("Could not save {}: {}. The file on disk is unchanged.", file_name(path), lower_first(why))
+    tf("actions-could-not-save-unchanged", &[("name", file_name(path).into()), ("reason", clause(why).into())])
 }
 
-/// What a finished save says: the browser downloads the file.
-const SAVED: &str = if cfg!(target_arch = "wasm32") { "Downloaded" } else { "Saved" };
+/// What a finished save says: "Saved C:\a.dat" (the browser downloads the
+/// file: "Downloaded a.dat").
+fn saved(path: &Path) -> String {
+    let id = if cfg!(target_arch = "wasm32") { "actions-downloaded" } else { "actions-saved" };
+    tf(id, &[("path", path.display().to_string().into())])
+}
 
 /// Why a save of the fit waits while a fit runs: the fit kept is the one
 /// before, no longer the one on screen (the menu items are disabled).
-const FIT_RUNS_SAVE: &str = "Cancel the fit first (Esc) to save the fit";
+fn fit_runs_save() -> &'static str {
+    i18n::s("actions-fit-runs-save")
+}
+
+/// Why a file is not opened while a fit runs.
+fn fit_runs_open() -> &'static str {
+    i18n::s("actions-fit-runs-open")
+}
 
 pub(crate) fn extension(path: &Path) -> String {
     path.extension().map(|e| format!(".{}", e.to_string_lossy().to_lowercase())).unwrap_or_default()
-}
-
-fn plural(k: usize) -> &'static str {
-    if k == 1 {
-        ""
-    } else {
-        "s"
-    }
 }
 
 /// The major number of a format version ("2.0.0": 2); 0 for a version
@@ -553,17 +697,17 @@ impl App {
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(paths) = self
             .file_dialog()
-            .set_title("Open")
+            .set_title(i18n::s("actions-dialog-open"))
             .set_directory(crate::parent::home())
-            .add_filter("Airfoils and projects", &OPENABLE)
-            .add_filter("Airfoil data", &["dat"])
-            .add_filter("Spline project", &project::EXTENSIONS)
+            .add_filter(i18n::s("actions-filter-airfoils-and-projects"), &OPENABLE)
+            .add_filter(i18n::s("actions-filter-airfoil-data"), &["dat"])
+            .add_filter(i18n::s("actions-filter-spline-project"), &project::EXTENSIONS)
             .pick_files()
         {
             self.open_airfoil_paths(&paths);
         }
         #[cfg(target_arch = "wasm32")]
-        crate::web::pick_files("Open", "Airfoils and projects", &OPENABLE);
+        crate::web::pick_files(i18n::s("actions-dialog-open"), i18n::s("actions-filter-airfoils-and-projects"), &OPENABLE);
     }
 
     /// File > Open airfoil: one file or several (the load window for
@@ -575,15 +719,15 @@ impl App {
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(paths) = self
             .file_dialog()
-            .set_title("Open airfoil")
+            .set_title(i18n::s("actions-dialog-open-airfoil"))
             .set_directory(crate::parent::home())
-            .add_filter("Airfoil data", &["dat"])
+            .add_filter(i18n::s("actions-filter-airfoil-data"), &["dat"])
             .pick_files()
         {
             self.open_airfoil_paths(&paths);
         }
         #[cfg(target_arch = "wasm32")]
-        crate::web::pick_files("Open airfoil", "Airfoil data", &["dat"]);
+        crate::web::pick_files(i18n::s("actions-dialog-open-airfoil"), i18n::s("actions-filter-airfoil-data"), &["dat"]);
     }
 
     /// File > Open folder of airfoils: every airfoil file of a folder (not
@@ -594,7 +738,7 @@ impl App {
             return;
         }
         #[cfg(not(target_arch = "wasm32"))]
-        if let Some(folder) = self.file_dialog().set_title("Open folder of airfoils").set_directory(crate::parent::home()).pick_folder() {
+        if let Some(folder) = self.file_dialog().set_title(i18n::s("actions-dialog-open-folder")).set_directory(crate::parent::home()).pick_folder() {
             self.open_airfoil_paths(&[folder]);
         }
         #[cfg(target_arch = "wasm32")]
@@ -609,7 +753,7 @@ impl App {
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub fn open_airfoil_paths(&mut self, paths: &[PathBuf]) {
         if self.fitting() {
-            return self.set_status("Cancel the fit first (Esc) to open a file");
+            return self.set_status(fit_runs_open());
         }
         if let Some(project) = paths.iter().find(|p| !p.is_dir() && is_project(p)) {
             return self.open_path(project);
@@ -645,7 +789,7 @@ impl App {
     #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     pub fn open_read_files(&mut self, mut files: Vec<ReadFile>, folders: &[String]) {
         if self.fitting() {
-            return self.set_status("Cancel the fit first (Esc) to open a file");
+            return self.set_status(fit_runs_open());
         }
         if let Some(k) = files.iter().position(|f| is_project(Path::new(&f.name))) {
             let f = files.swap_remove(k);
@@ -685,7 +829,7 @@ impl App {
         batch.spawn(self.work_threads);
         let mut reading = ReadingAirfoils { batch, frame };
         if behind_bar(reading.read(self.file_slice), reading.progress()) {
-            self.show_progress(format!("Opening {}", format_count(reading.count(), "file")));
+            self.show_progress(tf("actions-opening-files", &[("count", count(reading.count()))]));
             self.dialog = Some(Dialog::ReadingAirfoils(reading));
             return;
         }
@@ -753,13 +897,9 @@ impl App {
                 self.show_run(&run);
             }
         }
-        let placed = crate::dialogs::placed_words(frame);
-        let mut status = format!("Loaded {}", format_count(loaded, "airfoil"));
-        if !placed.is_empty() {
-            status += &format!(", {placed}");
-        }
+        let status = tf("actions-loaded-airfoils", &[("count", count(loaded)), ("placed", placed_key(frame).into())]);
         if failed > 0 {
-            status += &format!(" | {} could not be read", format_count_with(failed, "", "").trim_end());
+            let status = tf("actions-loaded-some-unread", &[("status", status.into()), ("count", count(failed))]);
             self.fail_after_logged(status);
         } else {
             self.set_status(status);
@@ -770,7 +910,7 @@ impl App {
     #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     pub fn open_bytes(&mut self, name: &str, bytes: &[u8], path: Option<&str>) {
         if self.fitting() {
-            self.set_status("Cancel the fit first (Esc) to open a file");
+            self.set_status(fit_runs_open());
             return;
         }
         let ext = extension(Path::new(name));
@@ -788,7 +928,7 @@ impl App {
     /// Opens an airfoil or project file (recent files, drag and drop).
     pub fn open_path(&mut self, path: &Path) {
         if self.fitting() {
-            self.set_status("Cancel the fit first (Esc) to open a file");
+            self.set_status(fit_runs_open());
             return;
         }
         // The browser reopens a file it was allowed to keep; it answers later.
@@ -798,10 +938,7 @@ impl App {
         {
             if !path.is_file() {
                 self.store.remove_recent(&path.to_string_lossy());
-                self.fail(format!(
-                    "Not found: {}. It may have been moved or renamed; open it from its new place (Ctrl+O).",
-                    path.display()
-                ));
+                self.fail(tf("actions-not-found", &[("path", path.display().to_string().into())]));
                 return;
             }
             if is_project(path) {
@@ -864,9 +1001,7 @@ impl App {
         }
         if let Some(a) = &self.airfoil {
             // "Loaded e387: ...", "Pasted t with 1 of 2 corrections: ...".
-            let (action, how) = verb.split_once(' ').unwrap_or((verb, ""));
-            let how = if how.is_empty() { String::new() } else { format!(" {how}") };
-            let status = format!("{action} {}{how}: {}", a.display_name(), points_words(a));
+            let status = airfoil_status(verb, a.display_name(), &points_words(a));
             self.set_status(status);
         }
         true
@@ -953,7 +1088,7 @@ impl App {
     /// (the one that takes the place of a removed airfoil, a restored one).
     pub fn switch_airfoil(&mut self, key: AirfoilKey) {
         if self.fitting() {
-            return self.set_status("Cancel the fit first (Esc) to show another airfoil");
+            return self.set_status(i18n::s("actions-fit-runs-switch"));
         }
         if !self.show_airfoil(key) {
             return;
@@ -963,8 +1098,11 @@ impl App {
             self.show_run(run);
         }
         let Some(a) = &self.airfoil else { return };
-        let fit = last.map_or_else(|| "not fitted yet".to_string(), |r| format!("run {}", r.number));
-        let status = format!("Showing {} ({} points), {fit}", a.display_name(), a.coordinates.len());
+        let run = last.map_or_else(|| "none".to_string(), |r| r.number.to_string());
+        let status = tf(
+            "actions-showing-airfoil",
+            &[("name", a.display_name().to_string().into()), ("points", a.coordinates.len().to_string().into()), ("run", run.into())],
+        );
         self.set_status(status);
     }
 
@@ -977,7 +1115,7 @@ impl App {
     /// back.
     pub fn normalize_and_align(&mut self) {
         if self.fitting() {
-            return self.set_status("Cancel the fit (Esc) to normalize and align the run");
+            return self.set_status(i18n::s("actions-fit-runs-normalize"));
         }
         let Some(number) = self.projects.shown_run else { return };
         let Some(file) = self.projects.file.as_mut() else { return };
@@ -986,7 +1124,7 @@ impl App {
         // The status line says what was done, the message log also where
         // the curve was.
         self.messages.add(&crate::report::transformed_words(number, &chord), crate::messages::Kind::Ordinary);
-        self.status = format!("Run {number} normalized and aligned to its fitted curve.");
+        self.status = tf("actions-run-normalized", &[("run", number.to_string().into())]);
         self.status_kind = crate::messages::Kind::Ordinary;
     }
 
@@ -994,7 +1132,7 @@ impl App {
     /// is cleared, and it is shown as fitted again.
     pub fn revert_transform(&mut self) {
         if self.fitting() {
-            return self.set_status("Cancel the fit (Esc) to revert the run");
+            return self.set_status(i18n::s("actions-fit-runs-revert"));
         }
         let Some(number) = self.projects.shown_run else { return };
         let Some(file) = self.projects.file.as_mut() else { return };
@@ -1002,7 +1140,7 @@ impl App {
             return;
         }
         self.transform_changed(number);
-        self.set_status(format!("Run {number} reverted to the airfoil's points as they are."));
+        self.set_status(tf("actions-run-reverted", &[("run", number.to_string().into())]));
     }
 
     /// Run `number`'s transform changed: the project is modified, and the
@@ -1038,12 +1176,12 @@ impl App {
         if self.fitting() {
             return;
         }
-        if !self.confirm_discard("Cancelled: the project stays open", |app| app.on_new_project()) {
+        if !self.confirm_discard(i18n::s("actions-new-project-cancelled"), |app| app.on_new_project()) {
             return;
         }
         self.clear_airfoil();
         self.reset_project();
-        self.set_status("New project");
+        self.set_status(i18n::s("actions-new-project"));
     }
 
     /// Edit > Remove airfoil from project: asks when it has runs, whether
@@ -1058,15 +1196,15 @@ impl App {
             return self.remove_current_airfoil();
         }
         let name = self.projects.airfoil_name(key).to_string();
-        let its = if k == 1 { "its run".to_string() } else { format!("its {k} runs") };
+        let question = tf("actions-remove-airfoil-question", &[("name", name.as_str().into()), ("count", plain(k))]);
         self.ask_to_delete(
-            "Remove airfoil".into(),
-            format!("Remove {name} and {its} from the project, or delete {its} and keep the airfoil? Edit > Restore deleted runs brings them back."),
-            format!("Remove {}", crate::dialogs::button_object(&name, "airfoil")),
+            i18n::t("actions-remove-airfoil-title"),
+            format!("{question} {}", restore_hint()),
+            named_button(&name, "actions-remove-named", "actions-remove-airfoil"),
             Box::new(|app: &mut App| app.remove_current_airfoil()),
-            Some((format!("Delete {k} run{}", plural(k)), Box::new(|app: &mut App| app.delete_runs_of_current_airfoil()))),
+            Some((tf("actions-delete-runs-button", &[("count", plain(k))]), Box::new(|app: &mut App| app.delete_runs_of_current_airfoil()))),
             Choice::Accept,
-            Some((name.clone(), "airfoil")),
+            Some((name.clone(), i18n::s("actions-noun-airfoil"))),
         );
     }
 
@@ -1111,10 +1249,11 @@ impl App {
         }
         match parse_airfoil_text(text, None) {
             Some(parsed) if parsed.coords.len() >= MIN_PASTED_POINTS => {
+                // The name is the airfoil's, kept in the project: English.
                 let name = parsed.name.clone().unwrap_or_else(|| "Pasted airfoil".into());
-                self.offer(ReadReport::placed_in(parsed, "The pasted airfoil", "", &name, "", "Pasted", self.load_frame()));
+                self.offer(ReadReport::placed_in(parsed, i18n::s("actions-pasted-source"), "", &name, "", "Pasted", self.load_frame()));
             }
-            _ => self.fail("No airfoil coordinates on the clipboard: copy x y pairs, one point per line"),
+            _ => self.fail(i18n::s("actions-no-coordinates-pasted")),
         }
     }
 
@@ -1131,7 +1270,7 @@ impl App {
         }
         let points = match Naca4::new(code, closed) {
             Ok(naca) => naca.points(per_side).into_iter().map(|p| p.map(|v| (v * 1e6).round_ties_even() / 1e6)).collect(),
-            Err(e) => return self.fail(format!("Cannot create the airfoil: {e}")),
+            Err(e) => return self.fail(tf("actions-cannot-create-naca", &[("reason", e.to_string().into())])),
         };
         self.set_airfoil(points, &format!("naca{code}"), &format!("NACA {code}"), 6, "", "Created");
     }
@@ -1176,10 +1315,10 @@ impl App {
     /// File > Save fitted airfoil: asks for the points per side first.
     pub fn on_save_airfoil(&mut self) {
         if self.fitting() {
-            return self.set_status(FIT_RUNS_SAVE);
+            return self.set_status(fit_runs_save());
         }
         let (Some(_), Some(airfoil)) = (&self.fit, &self.airfoil) else {
-            return self.set_status("No fitted spline to save");
+            return self.set_status(i18n::s("actions-no-fit-to-save"));
         };
         let default = 20.max(airfoil.coordinates.len().div_ceil(2));
         self.dialog = Some(Dialog::points_per_side(default));
@@ -1189,21 +1328,21 @@ impl App {
         let (Some(fit), Some(airfoil)) = (self.fit.clone(), self.airfoil.clone()) else { return };
         let default = format!("{}_fitted.dat", file_stem(airfoil.file_base(), "airfoil"));
         let make = |_: &Path| fitted_airfoil_text(&fit, &airfoil, per_side);
-        match self.save_text_as("Save fitted airfoil", &default, ("Airfoil data", &["dat"]), make) {
-            None => self.set_status("Save cancelled"),
-            Some(Ok(Some(path))) => self.set_status(format!("{SAVED} {}", path.display())),
+        match self.save_text_as(i18n::s("actions-dialog-save-airfoil"), &default, (i18n::s("actions-filter-airfoil-data"), &["dat"]), make) {
+            None => self.set_status(i18n::s("actions-save-cancelled")),
+            Some(Ok(Some(path))) => self.set_status(saved(&path)),
             Some(Ok(None)) => {}
-            Some(Err(e)) => self.fail(format!("Could not save the file: {}", lower_first(&e.0))),
+            Some(Err(e)) => self.fail(tf("actions-could-not-save-file", &[("reason", clause(&e.0).into())])),
         }
     }
 
     /// File > Save spline.
     pub fn on_save_spline(&mut self) {
         if self.fitting() {
-            return self.set_status(FIT_RUNS_SAVE);
+            return self.set_status(fit_runs_save());
         }
         let (Some(fit), Some(airfoil)) = (self.fit.clone(), self.airfoil.clone()) else {
-            return self.set_status("No fitted spline to save");
+            return self.set_status(i18n::s("actions-no-fit-to-save"));
         };
         let stem = file_stem(airfoil.file_base(), "airfoil");
         let default = match self.projects.shown() {
@@ -1230,11 +1369,11 @@ impl App {
         .filter(|labels| labels.len() + 1 == fit.section_control_points.len());
         let name = if airfoil.name.is_empty() { airfoil.file_base().to_string() } else { airfoil.name.clone() };
         let make = |_: &Path| spline_text(&fit, name, continuity);
-        match self.save_text_as("Save spline control points", &default, ("Spline data", &["spline.dat", "dat"]), make) {
-            None => self.set_status("Save cancelled"),
-            Some(Ok(Some(path))) => self.set_status(format!("{SAVED} {}", path.display())),
+        match self.save_text_as(i18n::s("actions-dialog-save-spline"), &default, (i18n::s("actions-filter-spline-data"), &["spline.dat", "dat"]), make) {
+            None => self.set_status(i18n::s("actions-save-cancelled")),
+            Some(Ok(Some(path))) => self.set_status(saved(&path)),
             Some(Ok(None)) => {}
-            Some(Err(e)) => self.fail(format!("Could not save the file: {}", lower_first(&e.0))),
+            Some(Err(e)) => self.fail(tf("actions-could-not-save-file", &[("reason", clause(&e.0).into())])),
         }
     }
 
@@ -1246,14 +1385,14 @@ impl App {
     pub fn on_save_selected_splines(&mut self) {
         let plan = self.spline_plan();
         if plan.files.is_empty() {
-            return self.set_status("Select runs in the log first");
+            return self.set_status(i18n::s("actions-select-runs-first"));
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let picked = self.file_dialog().set_title("Save splines of the selected runs").set_directory(crate::parent::home()).pick_folder();
+            let picked = self.file_dialog().set_title(i18n::s("actions-dialog-save-splines")).set_directory(crate::parent::home()).pick_folder();
             match picked {
                 Some(folder) => self.save_splines_to(plan, folder),
-                None => self.set_status("Save cancelled"),
+                None => self.set_status(i18n::s("actions-save-cancelled")),
             }
         }
         #[cfg(target_arch = "wasm32")]
@@ -1324,29 +1463,25 @@ impl App {
         }
         let n = plan.files.len();
         let first = plan.files.iter().zip(&there).find(|(_, &t)| t).map(|(f, _)| f.name.clone()).unwrap_or_default();
+        let shown = folder.shown.as_str();
         let message = match (k, n) {
-            (1, 1) => format!("{first} is already in {}. Replace it?", folder.shown),
-            (1, _) => format!("{first} is already in {}. Replace it, or skip it and save the others?", folder.shown),
-            _ if k == n => format!("All {} spline files are already in {}. Replace them?", format_count_with(n, "", "").trim_end(), folder.shown),
-            _ => format!(
-                "{} of the {} spline files are already in {}. Replace them, or skip them and save the others?",
-                format_count_with(k, "", "").trim_end(),
-                format_count_with(n, "", "").trim_end(),
-                folder.shown
-            ),
+            (1, 1) => tf("actions-spline-there", &[("name", first.as_str().into()), ("folder", shown.into())]),
+            (1, _) => tf("actions-spline-there-of-several", &[("name", first.as_str().into()), ("folder", shown.into())]),
+            _ if k == n => tf("actions-splines-all-there", &[("count", count(n)), ("folder", shown.into())]),
+            _ => tf("actions-splines-some-there", &[("count", count(k)), ("total", count(n)), ("folder", shown.into())]),
         };
         let accept = match k {
-            1 => format!("Replace {}", crate::dialogs::button_object(&first, "file")),
-            _ => format!("Replace {}", format_count(k, "file")),
+            1 => named_button(&first, "actions-replace-named", "actions-replace-file"),
+            _ => tf("actions-replace-files", &[("count", count(k))]),
         };
         let skip = Rc::new(RefCell::new(Some((plan, folder, there))));
         let replace = skip.clone();
         self.dialog = Some(Dialog::Confirm(crate::dialogs::Confirm {
-            title: "Save splines".into(),
+            title: i18n::t("actions-save-splines-title"),
             message,
             accept,
             destructive: true,
-            other: Some("Skip existing".into()),
+            other: Some(i18n::t("actions-skip-existing")),
             other_destructive: false,
             otherwise: Some(Box::new(move |app: &mut App| {
                 if let Some((plan, folder, there)) = skip.borrow_mut().take() {
@@ -1354,9 +1489,9 @@ impl App {
                 }
             })),
             save_first: false,
-            named: (k == 1).then(|| (first.clone(), "file")),
+            named: (k == 1).then(|| (first.clone(), i18n::s("actions-noun-file"))),
             default: crate::dialogs::Choice::Other,
-            cancelled: "Save cancelled".into(),
+            cancelled: i18n::t("actions-save-cancelled"),
             then: Box::new(move |app: &mut App| {
                 if let Some((plan, folder, there)) = replace.borrow_mut().take() {
                     app.write_splines(plan, folder, &there, true);
@@ -1387,7 +1522,7 @@ impl App {
         batch.spawn(self.work_threads);
         let mut saving = SavingSplines { batch, folder, skipped };
         if behind_bar(saving.write(self.file_slice), saving.progress()) {
-            self.show_progress(format!("Saving {} to {}", format_count(saving.count(), "spline"), saving.folder()));
+            self.show_progress(tf("actions-saving-splines", &[("count", count(saving.count())), ("folder", saving.folder().into())]));
             self.dialog = Some(Dialog::SavingSplines(saving));
             return;
         }
@@ -1419,7 +1554,7 @@ impl App {
         let SavingSplines { batch, folder, skipped } = saving;
         let written = batch.stop();
         if cfg!(target_arch = "wasm32") {
-            return self.set_status("Save cancelled");
+            return self.set_status(i18n::s("actions-save-cancelled"));
         }
         let (mut saved, mut failed) = (0, Vec::new());
         for (_, w) in written {
@@ -1437,32 +1572,33 @@ impl App {
     /// naca0012.deg5.spline.dat: access is denied", each failure in the
     /// message log.
     pub(crate) fn splines_saved(&mut self, folder: &str, saved: usize, skipped: usize, failed: Vec<(String, String)>, cancelled: usize) {
-        let mut status = format!("Saved {} to {folder}", format_count(saved, "spline"));
+        // Each part a statement of its own, joined by " | ".
+        let mut parts = vec![tf("actions-splines-saved", &[("count", count(saved)), ("folder", folder.into())])];
         if skipped > 0 {
-            status += &format!(" | skipped {} already there", format_count_with(skipped, "", "").trim_end());
+            parts.push(tf("actions-splines-skipped", &[("count", count(skipped))]));
         }
         if cancelled > 0 {
-            status += &format!(" | cancelled, {} not saved", format_count_with(cancelled, "", "").trim_end());
+            parts.push(tf("actions-splines-cancelled", &[("count", count(cancelled))]));
         }
         let Some((name, why)) = failed.first() else {
-            return self.set_status(status);
+            return self.set_status(parts.join(" | "));
         };
-        status += &format!(" | {} failed: {name}: {}", format_count_with(failed.len(), "", "").trim_end(), lower_first(why));
+        parts.push(tf("actions-splines-failed", &[("count", count(failed.len())), ("name", name.as_str().into()), ("reason", clause(why).into())]));
         for (name, why) in &failed {
-            self.log_error(format!("Could not save {name}: {}", lower_first(why)));
+            self.log_error(tf("actions-could-not-save", &[("name", name.as_str().into()), ("reason", clause(why).into())]));
         }
-        self.fail_after_logged(status);
+        self.fail_after_logged(parts.join(" | "));
     }
 
     /// File > Export CAD.
     pub fn on_export_cad(&mut self) {
         if self.fit.is_none() {
-            return self.set_status("No fitted spline to export");
+            return self.set_status(i18n::s("actions-no-fit-to-export"));
         }
         // The fit kept is the one before the fit that runs, no longer the
         // one on screen (the menu item and the Export icon are disabled).
         if self.fitting() {
-            return self.set_status("Cancel the fit first (Esc) to export the fit");
+            return self.set_status(i18n::s("actions-fit-runs-export"));
         }
         self.dialog = Some(Dialog::cad(&self.store));
     }
@@ -1477,11 +1613,11 @@ impl App {
         let (_, label, suffix) = crate::dialogs::CAD_FORMATS[choice.format];
         let default = format!("{}{suffix}", file_stem(airfoil.file_base(), "airfoil"));
         let make = |path: &Path| cad_text(&fit, &airfoil, &choice, path);
-        match self.save_text_as("Export CAD", &default, (label, &[suffix.trim_start_matches('.')]), make) {
-            None => self.set_status("Export cancelled"),
-            Some(Ok(Some(path))) => self.set_status(format!("Exported {}", path.display())),
+        match self.save_text_as(i18n::s("actions-dialog-export-cad"), &default, (label, &[suffix.trim_start_matches('.')]), make) {
+            None => self.set_status(i18n::s("actions-export-cancelled")),
+            Some(Ok(Some(path))) => self.set_status(tf("actions-exported", &[("path", path.display().to_string().into())])),
             Some(Ok(None)) => {}
-            Some(Err(e)) => self.fail(format!("Could not export the curve: {}", lower_first(&e.0))),
+            Some(Err(e)) => self.fail(tf("actions-could-not-export-curve", &[("reason", clause(&e.0).into())])),
         }
     }
 
@@ -1491,7 +1627,7 @@ impl App {
     #[cfg(not(target_arch = "wasm32"))]
     pub fn on_export_runs(&mut self) {
         if self.projects.runs().is_empty() {
-            return self.set_status("No runs to export");
+            return self.set_status(i18n::s("actions-no-runs-to-export"));
         }
         // Named after the project's file, else as Save project as names it.
         let base = match (&self.projects.path, self.projects.airfoils()) {
@@ -1502,13 +1638,13 @@ impl App {
         let default = format!("{}_runs.parquet", file_stem(&base, "project"));
         let Some(path) = self
             .file_dialog()
-            .set_title("Export runs as Parquet")
+            .set_title(i18n::s("actions-dialog-export-runs"))
             .set_directory(crate::parent::home())
             .set_file_name(default)
             .add_filter("Parquet", &["parquet"])
             .save_file()
         else {
-            return self.set_status("Export cancelled");
+            return self.set_status(i18n::s("actions-export-cancelled"));
         };
         self.export_runs(&path);
     }
@@ -1520,18 +1656,18 @@ impl App {
     #[cfg(not(target_arch = "wasm32"))]
     pub fn export_runs(&mut self, path: &Path) {
         if self.exporting.is_some() {
-            return self.set_status(EXPORTING);
+            return self.set_status(exporting());
         }
         let Some(file) = &self.projects.file else {
-            return self.set_status("No runs to export");
+            return self.set_status(i18n::s("actions-no-runs-to-export"));
         };
         if file.runs.is_empty() {
-            return self.set_status("No runs to export");
+            return self.set_status(i18n::s("actions-no-runs-to-export"));
         }
         let (file, order, path) = (file.clone(), self.explorer.table_order(), path.to_path_buf());
-        self.set_status(format!("Exporting {} to {}", format_count(file.runs.len(), "run"), path.display()));
+        self.set_status(tf("actions-exporting-runs", &[("count", count(file.runs.len())), ("path", path.display().to_string().into())]));
         let to = path.clone();
-        let thread = std::thread::spawn(move || spline_airfoil_designer::runs_parquet::save(&file, &order, &to));
+        let thread = std::thread::spawn(i18n::carry(move || spline_airfoil_designer::runs_parquet::save(&file, &order, &to)));
         self.exporting = Some(Exporting { path, thread });
     }
 
@@ -1546,14 +1682,14 @@ impl App {
         let closing = std::mem::take(&mut self.close_after_export);
         match thread.join() {
             Ok(Ok(rows)) => {
-                self.set_status(format!("Exported {} to {}", format_count(rows, "run"), path.display()));
+                self.set_status(tf("actions-exported-runs", &[("count", count(rows)), ("path", path.display().to_string().into())]));
                 if closing {
                     self.close_window(ctx);
                 }
                 return;
             }
-            Ok(Err(e)) => self.fail(format!("Could not export the runs: {}", lower_first(&e.0))),
-            Err(_) => self.fail("Could not export the runs: the export failed".to_string()),
+            Ok(Err(e)) => self.fail(tf("actions-could-not-export-runs", &[("reason", clause(&e.0).into())])),
+            Err(_) => self.fail(i18n::t("actions-export-runs-crashed")),
         }
         // The window waited to close: it stays, shown, to say why.
         if closing {
@@ -1594,14 +1730,23 @@ impl App {
             .as_ref()
             .and_then(|p| p.file_name())
             .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "the project".into());
+            .filter(|n| !n.is_empty());
+        let (message, accept, name) = match name {
+            Some(name) => (
+                tf("actions-save-changes-to", &[("name", name.as_str().into())]),
+                named_button(&name, "actions-save-named", "actions-save-project"),
+                name,
+            ),
+            // A project without a file: the button says "Save the project".
+            None => (i18n::t("actions-save-changes-unnamed"), i18n::t("actions-save-the-project"), i18n::t("actions-the-project")),
+        };
         self.dialog = Some(Dialog::Confirm(crate::dialogs::Confirm {
-            title: "Unsaved changes".into(),
-            message: format!("Save the changes to {name}? Changes that are not saved are lost."),
-            accept: format!("Save {}", crate::dialogs::button_object(&name, "project")),
-            named: Some((name.clone(), "project")),
+            title: i18n::t("actions-unsaved-changes"),
+            message,
+            accept,
+            named: Some((name, i18n::s("actions-noun-project"))),
             destructive: false,
-            other: Some("Don't save".into()),
+            other: Some(i18n::t("actions-dont-save")),
             other_destructive: true,
             otherwise: None,
             save_first: true,
@@ -1624,16 +1769,16 @@ impl App {
     pub fn confirm_close(&mut self) -> bool {
         #[cfg(not(target_arch = "wasm32"))]
         if self.close_after_export {
-            self.set_status(CLOSING_AFTER_EXPORT);
+            self.set_status(closing_after_export());
             return false;
         }
-        if !self.confirm_discard("Close cancelled.", |app| app.close_now = true) {
+        if !self.confirm_discard(i18n::s("actions-close-cancelled"), |app| app.close_now = true) {
             return false;
         }
         #[cfg(not(target_arch = "wasm32"))]
         if self.exporting.is_some() {
             self.close_after_export = true;
-            self.set_status(CLOSING_AFTER_EXPORT);
+            self.set_status(closing_after_export());
             return false;
         }
         if let Some(r) = &self.running {
@@ -1650,7 +1795,7 @@ impl App {
         #[cfg(not(target_arch = "wasm32"))]
         if self.exporting.is_some() {
             self.close_after_export = true;
-            return self.set_status(CLOSING_AFTER_EXPORT);
+            return self.set_status(closing_after_export());
         }
         if let Some(r) = &self.running {
             r.cancel();
@@ -1676,16 +1821,16 @@ impl App {
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(path) = self
             .file_dialog()
-            .set_title("Open project")
+            .set_title(i18n::s("actions-dialog-open-project"))
             .set_directory(crate::parent::home())
-            .add_filter("Spline project", &project::EXTENSIONS)
-            .add_filter("All files", &["*"])
+            .add_filter(i18n::s("actions-filter-spline-project"), &project::EXTENSIONS)
+            .add_filter(i18n::s("actions-filter-all-files"), &["*"])
             .pick_file()
         {
             self.open_project(&path);
         }
         #[cfg(target_arch = "wasm32")]
-        crate::web::pick_file("Open project", "Spline project", &project::EXTENSIONS);
+        crate::web::pick_file(i18n::s("actions-dialog-open-project"), i18n::s("actions-filter-spline-project"), &project::EXTENSIONS);
     }
 
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
@@ -1698,7 +1843,7 @@ impl App {
     /// cancel it. False when the project was not opened and will not be.
     fn open_project_from(&mut self, source: ProjectSource) -> bool {
         if self.fitting() {
-            self.set_status("Cancel the fit first (Esc) to open a file");
+            self.set_status(fit_runs_open());
             return false;
         }
         let (bytes, path, recent) = match source {
@@ -1712,13 +1857,13 @@ impl App {
         let opened = match bytes.and_then(v3::open) {
             Ok(opened) => opened,
             Err(e) => {
-                self.fail(format!("Cannot open {}: {}", file_name(&path), lower_first(&e.0)));
+                self.fail(cannot_open(&file_name(&path), &e.0));
                 return false;
             }
         };
         let mut opening = Opening { opened, path, recent };
         if behind_bar(opening.read(self.file_slice), opening.progress()) {
-            self.show_progress(format!("Opening {}", opening.name()));
+            self.show_progress(tf("actions-opening", &[("name", opening.name().into())]));
             self.dialog = Some(Dialog::Opening(opening));
             return true;
         }
@@ -1731,14 +1876,14 @@ impl App {
         // the dialog, where the dialog is inside the window): its run
         // belongs to the project that is open, which stays.
         if self.fitting() {
-            self.set_status("Cancel the fit first (Esc) to open a file");
+            self.set_status(fit_runs_open());
             return false;
         }
         let Opening { opened, path, recent } = opening;
         match opened.finish() {
             Ok(loaded) => self.open_loaded(loaded, path, recent),
             Err(e) => {
-                self.fail(format!("Cannot open {}: {}", file_name(&path), lower_first(&e.0)));
+                self.fail(cannot_open(&file_name(&path), &e.0));
                 false
             }
         }
@@ -1749,7 +1894,7 @@ impl App {
     fn open_loaded(&mut self, loaded: LoadedProject, path: PathBuf, recent: bool) -> bool {
         let held = Rc::new(RefCell::new(Some((loaded, path, recent))));
         let again = held.clone();
-        if !self.confirm_discard("Open cancelled.", move |app| {
+        if !self.confirm_discard(i18n::s("actions-open-cancelled"), move |app| {
             if let Some((loaded, path, recent)) = again.borrow_mut().take() {
                 app.open_loaded(loaded, path, recent);
             }
@@ -1789,16 +1934,10 @@ impl App {
             eprintln!("{warning}");
             self.messages.add(warning, crate::messages::Kind::Ordinary);
         }
-        let mut status = format!(
-            "Opened {} with {} and {}",
-            file_name(path),
-            format_count(airfoil_count, "airfoil"),
-            format_count(run_count, "run")
+        let status = tf(
+            "actions-opened-project",
+            &[("name", file_name(path).into()), ("airfoils", count(airfoil_count)), ("runs", count(run_count)), ("changes", plain(warnings.len()))],
         );
-        if !warnings.is_empty() {
-            let notes = if warnings.len() == 1 { "the change" } else { "the changes" };
-            status += &format!(". The message log lists {notes} its import made.");
-        }
         self.set_status(status);
         self.explorer.forget_points();
         self.refresh_comparison();
@@ -1853,12 +1992,12 @@ impl App {
         let then = Rc::new(RefCell::new(then));
         let elsewhere = then.clone();
         self.dialog = Some(Dialog::Confirm(crate::dialogs::Confirm {
-            title: "Save project".into(),
-            message: format!("{name} was saved by an older version. Saving converts it to format 3, which versions before 0.3 cannot open."),
-            accept: format!("Convert {}", crate::dialogs::button_object(&name, "project")),
-            named: Some((name.clone(), "project")),
+            title: i18n::t("actions-save-project-title"),
+            message: tf("actions-convert-question", &[("name", name.as_str().into())]),
+            accept: named_button(&name, "actions-convert-named", "actions-convert-project"),
+            named: Some((name.clone(), i18n::s("actions-noun-project"))),
             destructive: true,
-            other: Some("Save as...".into()),
+            other: Some(i18n::t("actions-save-as")),
             other_destructive: false,
             otherwise: Some(Box::new(move |app: &mut App| {
                 app.on_save_project_as();
@@ -1866,7 +2005,7 @@ impl App {
             })),
             save_first: false,
             default: crate::dialogs::Choice::Accept,
-            cancelled: "Save cancelled".into(),
+            cancelled: i18n::t("actions-save-cancelled"),
             then: Box::new(move |app: &mut App| {
                 app.begin_saving(path, false);
                 app.go_on_when_saved(then.borrow_mut().take());
@@ -1892,7 +2031,7 @@ impl App {
     /// File > Save project as.
     pub fn on_save_project_as(&mut self) {
         let Some((folder, default)) = self.save_as_proposal() else {
-            return self.set_status("No airfoil loaded to save");
+            return self.set_status(i18n::s("actions-nothing-to-save"));
         };
         // The browser downloads the file under its default name.
         #[cfg(target_arch = "wasm32")]
@@ -1934,30 +2073,30 @@ impl App {
     fn ask_project_path(&mut self, folder: PathBuf, default: String) {
         let Some(chosen) = self
             .file_dialog()
-            .set_title("Save project as")
+            .set_title(i18n::s("actions-dialog-save-project-as"))
             .set_directory(folder)
             .set_file_name(default)
-            .add_filter("Spline project", &[project::EXTENSION])
+            .add_filter(i18n::s("actions-filter-spline-project"), &[project::EXTENSION])
             .save_file()
         else {
-            return self.set_status("Save cancelled");
+            return self.set_status(i18n::s("actions-save-cancelled"));
         };
         let path = with_project_extension(&chosen);
         if path != chosen {
             if path.exists() {
                 let base = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                 self.dialog = Some(Dialog::Confirm(crate::dialogs::Confirm {
-                    title: "Save project as".into(),
-                    message: format!("{base} already exists. Replace it?"),
-                    accept: format!("Replace {}", crate::dialogs::button_object(&base, "file")),
-                    named: Some((base.clone(), "file")),
+                    title: i18n::t("actions-dialog-save-project-as"),
+                    message: tf("actions-file-exists", &[("name", base.as_str().into())]),
+                    accept: named_button(&base, "actions-replace-named", "actions-replace-file"),
+                    named: Some((base.clone(), i18n::s("actions-noun-file"))),
                     destructive: true,
                     other: None,
                     other_destructive: false,
                     otherwise: None,
                     save_first: false,
                     default: crate::dialogs::Choice::Cancel,
-                    cancelled: "Save cancelled".into(),
+                    cancelled: i18n::t("actions-save-cancelled"),
                     then: Box::new(move |app: &mut App| app.save_project_to(path)),
                 }));
                 return;
@@ -1992,7 +2131,7 @@ impl App {
         // now, but no faster than the file takes it: one the browser has
         // to catch up with goes on in the dialog.
         if saving.write(self.file_slice) && (saving.progress() < AT_ONCE || saving.write(Duration::MAX)) {
-            self.show_progress(format!("Saving {}", saving.name()));
+            self.show_progress(tf("actions-saving", &[("name", saving.name().into())]));
             self.dialog = Some(Dialog::Saving(saving));
             return;
         }
@@ -2003,7 +2142,7 @@ impl App {
     /// place, then goes on with what waited for the save.
     pub fn finish_saving(&mut self, saving: Saving) {
         if saving.given_up() {
-            return self.set_status("Save cancelled");
+            return self.set_status(i18n::s("actions-save-cancelled"));
         }
         let Saving { writer, path, becomes, stamp, then } = saving;
         // A project the reader would refuse is not saved: the error says
@@ -2027,7 +2166,7 @@ impl App {
                 if self.projects.stamp == stamp {
                     self.projects.modified = false;
                 }
-                self.set_status(format!("{SAVED} {}", path.display()));
+                self.set_status(saved(&path));
                 if let Some(then) = then.filter(|_| !self.projects.modified) {
                     then(self);
                 }
@@ -2076,51 +2215,57 @@ impl App {
             // What goes, counted as the status counts it after: a search's
             // row stands for its fits, and the search goes with them.
             let (r, n) = (removal.other_runs, removal.other_searches);
-            let runs = format!("{r} run{}", plural(r));
-            let searches = match n {
-                1 => "1 tolerance search".to_string(),
-                n => format!("{n} tolerance searches"),
-            };
-            let (title, what, button) = match (r, n) {
+            let (runs, searches) = (plain(r), plain(n));
+            let (title, message, button) = match (r, n) {
                 (0, 0) => return,
-                (0, _) => (format!("Delete tolerance search{}", if n == 1 { "" } else { "es" }), searches.clone(), searches),
-                (_, 0) => (format!("Delete run{}", plural(r)), runs.clone(), runs),
-                _ => (format!("Delete run{}", plural(r)), format!("{runs} and {searches}"), runs),
+                (0, _) => (
+                    tf("actions-delete-searches-title", &[("count", searches.clone())]),
+                    tf("actions-delete-searches-question", &[("searches", searches.clone())]),
+                    tf("actions-delete-searches-button", &[("count", searches)]),
+                ),
+                (_, 0) => (
+                    tf("actions-delete-runs-title", &[("count", runs.clone())]),
+                    tf("actions-delete-runs-question", &[("runs", runs.clone())]),
+                    tf("actions-delete-runs-button", &[("count", runs)]),
+                ),
+                _ => (
+                    tf("actions-delete-runs-title", &[("count", runs.clone())]),
+                    tf("actions-delete-runs-and-searches-question", &[("runs", runs.clone()), ("searches", searches)]),
+                    tf("actions-delete-runs-button", &[("count", runs)]),
+                ),
             };
             // Singular for one, as "Remove airfoil" is.
-            return self.ask_to_delete(
-                title,
-                format!("Delete {what} from the project? Edit > Restore deleted runs brings them back."),
-                format!("Delete {button}"),
-                Box::new(delete),
-                None,
-                Choice::Accept,
-                None,
-            );
+            return self.ask_to_delete(title, format!("{message} {}", restore_hint()), button, Box::new(delete), None, Choice::Accept, None);
         };
         // A long name gives way to its noun on the button.
         let name = self.projects.airfoil_name(first).to_string();
         let a = removal.airfoils.len();
         let remove = match a {
-            1 => format!("Remove {}", crate::dialogs::button_object(&name, "airfoil")),
-            a => format!("Remove {a} airfoils"),
+            1 => named_button(&name, "actions-remove-named", "actions-remove-airfoil"),
+            a => tf("actions-remove-airfoils", &[("count", plain(a))]),
         };
-        let named = (a == 1).then(|| (name.clone(), "airfoil"));
+        let named = (a == 1).then(|| (name.clone(), i18n::s("actions-noun-airfoil")));
         let remove_them = Box::new(|app: &mut App| app.remove_selected_airfoils());
         let r = removal.runs();
         if r == 0 {
             // Airfoils without runs, and nothing else: no run to delete,
             // so removing them is all there is to ask about.
             // Cancel is the default: Delete then Enter never removes an
-            // airfoil, also not one a deletion just emptied of runs.
-            let title = if a == 1 { "Remove airfoil" } else { "Remove airfoils" };
-            let message = format!("Remove {} from the project? Edit > Restore deleted runs brings them back.", removal.words(&name));
-            return self.ask_to_delete(title.into(), message, remove, remove_them, None, Choice::Cancel, named);
+            // airfoil, also not one a deletion just emptied of runs. What
+            // else goes: the searches of other airfoils left without fits.
+            let title = tf("actions-remove-airfoils-title", &[("count", plain(a))]);
+            let question = tf(
+                "actions-remove-airfoils-question",
+                &[("airfoils", plain(a)), ("name", name.as_str().into()), ("searches", plain(removal.other_searches))],
+            );
+            let message = format!("{question} {}", restore_hint());
+            return self.ask_to_delete(title, message, remove, remove_them, None, Choice::Cancel, named);
         }
         // What else is selected is said apart (Logbook detail 14.3).
-        let title = if a == 1 { "Delete runs or airfoil" } else { "Delete runs or airfoils" };
-        let message = format!("{} Edit > Restore deleted runs brings them back.", removal.question(&name));
-        self.ask_to_delete(title.into(), message, format!("Delete {r} run{}", plural(r)), Box::new(delete), Some((remove, remove_them)), Choice::Accept, named);
+        let title = tf("actions-delete-runs-or-airfoils-title", &[("count", plain(a))]);
+        let message = format!("{} {}", removal.question(&name), restore_hint());
+        let delete_runs = tf("actions-delete-runs-button", &[("count", plain(r))]);
+        self.ask_to_delete(title, message, delete_runs, Box::new(delete), Some((remove, remove_them)), Choice::Accept, named);
     }
 
     /// The question before rows are deleted: `accept` does `then`; the
@@ -2178,7 +2323,7 @@ fn open_sink(path: &Path) -> Result<ProjectSink> {
     #[cfg(not(target_arch = "wasm32"))]
     return spline_airfoil_designer::project::FileSink::create(path);
     #[cfg(target_arch = "wasm32")]
-    crate::web::SaveSink::begin(&path.to_string_lossy(), "Spline project", &project::EXTENSIONS).map_err(spline_airfoil_designer::Error::new)
+    crate::web::SaveSink::begin(&path.to_string_lossy(), i18n::s("actions-filter-spline-project"), &project::EXTENSIONS).map_err(spline_airfoil_designer::Error::new)
 }
 
 /// Puts the written file in place; false when the browser finishes it
@@ -2224,6 +2369,153 @@ fn chord_decimals(chord: f64) -> i32 {
         ((6.0 - chord.log10()) - 1e-9).ceil().max(0.0) as i32
     } else {
         6
+    }
+}
+
+#[cfg(test)]
+mod i18n_tests {
+    use super::*;
+    use crate::i18n::{Locale, ThreadLocale};
+
+    /// The status verbs of the load window, as `ReadReport::verb` makes
+    /// them, with the status the app said before its texts were messages.
+    fn verbs() -> Vec<String> {
+        let mut verbs = Vec::new();
+        for action in ["Loaded", "Pasted", "Created"] {
+            for corrections in ["", " as read", " with its correction", " with all 2 corrections", " with 1 of 3 corrections", " with 12 of 1600 corrections"] {
+                for placed in ["", "normalized", "aligned", "normalized and aligned"] {
+                    let comma = if corrections.is_empty() || placed.is_empty() { "" } else { "," };
+                    let space = if placed.is_empty() { "" } else { " " };
+                    verbs.push(format!("{action}{corrections}{comma}{space}{placed}"));
+                }
+            }
+        }
+        verbs
+    }
+
+    #[test]
+    fn the_airfoil_status_is_said_in_english_as_before() {
+        let _en = ThreadLocale::new(Locale::En);
+        for verb in verbs() {
+            assert!(LoadVerb::parse(&verb).is_some(), "{verb}");
+            let (action, how) = verb.split_once(' ').unwrap_or((&verb, ""));
+            let how = if how.is_empty() { String::new() } else { format!(" {how}") };
+            let before = format!("{action} e387{how}: 61 points");
+            assert_eq!(airfoil_status(&verb, "e387", "61 points"), before);
+        }
+        assert_eq!(airfoil_status("Imported with care", "e387", "61 points"), "Imported e387 with care: 61 points");
+        let v = LoadVerb::parse("Pasted with 1 of 3 corrections, normalized and aligned").unwrap();
+        assert_eq!(v, LoadVerb { action: "pasted", corrections: "some", made: 1, all: 3, placed: "both" });
+    }
+
+    #[test]
+    fn the_airfoil_status_is_one_german_sentence() {
+        let _de = ThreadLocale::new(Locale::De);
+        assert_eq!(airfoil_status("Loaded", "e387", "61 Punkte"), "e387 geladen: 61 Punkte");
+        assert_eq!(airfoil_status("Pasted with 1 of 3 corrections, normalized", "t", "61 Punkte"), "t mit 1 von 3 Korrekturen eingefügt, normiert: 61 Punkte");
+        assert_eq!(airfoil_status("Created aligned", "NACA 2412", "81 Punkte"), "NACA 2412 erstellt, ausgerichtet: 81 Punkte");
+        assert_eq!(airfoil_status("Loaded as read", "e387", "61 Punkte"), "e387 ohne Korrekturen geladen: 61 Punkte");
+    }
+
+    /// The questions before rows go, as they were said before their texts
+    /// were messages.
+    #[test]
+    fn delete_and_remove_questions_keep_their_english() {
+        let _en = ThreadLocale::new(Locale::En);
+        let plural = |k: usize| if k == 1 { "" } else { "s" };
+        for r in [0usize, 1, 2, 1600] {
+            for n in [0usize, 1, 3] {
+                let runs = format!("{r} run{}", plural(r));
+                let searches = if n == 1 { "1 tolerance search".to_string() } else { format!("{n} tolerance searches") };
+                let (runs_v, searches_v) = (plain(r), plain(n));
+                match (r, n) {
+                    (0, 0) => {}
+                    (0, _) => {
+                        assert_eq!(tf("actions-delete-searches-title", &[("count", searches_v.clone())]), format!("Delete tolerance search{}", if n == 1 { "" } else { "es" }));
+                        assert_eq!(tf("actions-delete-searches-question", &[("searches", searches_v.clone())]), format!("Delete {searches} from the project?"));
+                        assert_eq!(tf("actions-delete-searches-button", &[("count", searches_v)]), format!("Delete {searches}"));
+                    }
+                    (_, 0) => {
+                        assert_eq!(tf("actions-delete-runs-title", &[("count", runs_v.clone())]), format!("Delete run{}", plural(r)));
+                        assert_eq!(tf("actions-delete-runs-question", &[("runs", runs_v.clone())]), format!("Delete {runs} from the project?"));
+                        assert_eq!(tf("actions-delete-runs-button", &[("count", runs_v)]), format!("Delete {runs}"));
+                    }
+                    _ => assert_eq!(
+                        tf("actions-delete-runs-and-searches-question", &[("runs", runs_v), ("searches", searches_v)]),
+                        format!("Delete {runs} and {searches} from the project?")
+                    ),
+                }
+            }
+        }
+        for a in [1usize, 2, 5] {
+            for n in [0usize, 1, 4] {
+                let words = crate::explorer::Removal { airfoils: vec![AirfoilKey(0); a], own_runs: 0, other_runs: 0, other_searches: n }.words("e387");
+                let question = tf("actions-remove-airfoils-question", &[("airfoils", plain(a)), ("name", "e387".into()), ("searches", plain(n))]);
+                assert_eq!(question, format!("Remove {words} from the project?"));
+            }
+            assert_eq!(tf("actions-remove-airfoils-title", &[("count", plain(a))]), if a == 1 { "Remove airfoil" } else { "Remove airfoils" });
+            assert_eq!(tf("actions-delete-runs-or-airfoils-title", &[("count", plain(a))]), if a == 1 { "Delete runs or airfoil" } else { "Delete runs or airfoils" });
+        }
+        for k in [1usize, 2, 1600] {
+            let its = if k == 1 { "its run".to_string() } else { format!("its {k} runs") };
+            assert_eq!(
+                tf("actions-remove-airfoil-question", &[("name", "e387".into()), ("count", plain(k))]),
+                format!("Remove e387 and {its} from the project, or delete {its} and keep the airfoil?")
+            );
+        }
+        assert_eq!(restore_hint(), "Edit > Restore deleted runs brings them back.");
+        assert_eq!(named_button("e387", "actions-remove-named", "actions-remove-airfoil"), "Remove e387");
+        assert_eq!(named_button("2032c-il-aft-long-name", "actions-remove-named", "actions-remove-airfoil"), "Remove airfoil");
+    }
+
+    /// Counts, lists and the export's constants say what they said.
+    #[test]
+    fn counted_texts_keep_their_english() {
+        let _en = ThreadLocale::new(Locale::En);
+        assert_eq!(tf("actions-points", &[("points", count(1))]), "1 point");
+        assert_eq!(tf("actions-points", &[("points", count(1600))]), "1,600 points");
+        assert_eq!(
+            tf("actions-points-in-sections", &[("points", count(160)), ("sections", plain(3)), ("sizes", i18n::and_list(&["81", "40", "39"]).into())]),
+            "160 points in 3 sections of 81, 40 and 39"
+        );
+        assert_eq!(tf("actions-loaded-airfoils", &[("count", count(3)), ("placed", placed_key(LoadFrame { normalize: true, align: false }).into())]), "Loaded 3 airfoils, normalized");
+        assert_eq!(tf("actions-loaded-airfoils", &[("count", count(1)), ("placed", "none".into())]), "Loaded 1 airfoil");
+        for (changes, tail) in [(0, ""), (1, ". The message log lists the change its import made."), (2, ". The message log lists the changes its import made.")] {
+            let opened = tf("actions-opened-project", &[("name", "a.splineairfoil".into()), ("airfoils", count(1)), ("runs", count(1200)), ("changes", plain(changes))]);
+            assert_eq!(opened, format!("Opened a.splineairfoil with 1 airfoil and 1,200 runs{tail}"));
+        }
+        let showing = |run: &str| tf("actions-showing-airfoil", &[("name", "e387".into()), ("points", "1600".into()), ("run", run.into())]);
+        assert_eq!(showing("none"), "Showing e387 (1600 points), not fitted yet");
+        assert_eq!(showing("12"), "Showing e387 (1600 points), run 12");
+        assert_eq!(cannot_open_type(""), "Cannot open files without an extension. Open an airfoil (.dat) or a project (.splineairfoil).");
+        assert_eq!(cannot_open_type(".txt"), "Cannot open .txt files. Open an airfoil (.dat) or a project (.splineairfoil).");
+        assert_eq!(no_airfoils_in_folders(2), "No airfoils in the 2 folders: they hold no .dat files.");
+        assert_eq!(could_not_save(Path::new("a/b.splineairfoil"), "Save failed: The disk is full."), "Could not save b.splineairfoil: the disk is full. The file on disk is unchanged.");
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            assert_eq!(exporting(), EXPORTING);
+            assert_eq!(closing_after_export(), CLOSING_AFTER_EXPORT);
+        }
+    }
+
+    /// Under the pseudo-locale every text of this module is a message.
+    #[test]
+    fn every_text_is_a_message() {
+        let _p = ThreadLocale::pseudo();
+        let texts = [
+            airfoil_status("Pasted with its correction, aligned", "t", "61"),
+            cannot_open_type(".txt"),
+            not_an_airfoil("a.txt"),
+            no_airfoils_in("uiuc"),
+            folder_unread("uiuc", "Access is denied"),
+            could_not_save(Path::new("b.splineairfoil"), "Disk full"),
+            named_button("e387", "actions-save-named", "actions-save-project"),
+            restore_hint(),
+        ];
+        for text in texts {
+            let left = i18n::outside_markers(&text);
+            assert!(!left.chars().any(char::is_alphabetic), "{text:?} leaves {left:?}");
+        }
     }
 }
 

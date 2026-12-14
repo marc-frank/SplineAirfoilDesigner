@@ -137,7 +137,7 @@ fn main() {
         if let Some(loading) = document.get_element_by_id("loading") {
             match started {
                 Ok(()) => loading.remove(),
-                Err(e) => loading.set_text_content(Some(&format!("The app could not start: {e:?}"))),
+                Err(e) => loading.set_text_content(Some(&crate::i18n::tf("actions-could-not-start", &[("error", format!("{e:?}").into())]))),
             }
         }
     });

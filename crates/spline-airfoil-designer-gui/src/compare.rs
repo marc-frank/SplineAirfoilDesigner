@@ -12,12 +12,18 @@
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
-use spline_airfoil_designer::formatting::{format_count_with, number};
+use spline_airfoil_designer::formatting::number;
 use spline_airfoil_designer::project::Run;
 
 use crate::app::App;
 use crate::explorer::Row;
+use crate::i18n::{self, count, FluentValue};
 use crate::plots::ComparedRun;
+
+/// A whole number as `format!("{n}")` writes it, choosing a plural.
+fn plain(n: usize) -> FluentValue<'static> {
+    FluentValue::from(n)
+}
 
 /// At most this many compared runs are drawn.
 pub const DRAWN: usize = 3;
@@ -34,8 +40,8 @@ pub struct Comparing {
     pub total: usize,
     /// Selected rows of other airfoils: not compared.
     pub other_airfoils: usize,
-    /// The shown run's name ("run 9412"), where one is shown.
-    pub shown: Option<String>,
+    /// The shown run's number, where one is shown.
+    pub shown: Option<u32>,
 }
 
 impl Comparing {
@@ -47,7 +53,7 @@ impl Comparing {
     /// "run 9410", "run 9410 and run 9411", "run 9410, run 9411 and run
     /// 9413".
     fn drawn_names(&self) -> String {
-        listed(&self.rows.iter().map(|(_, n)| n.as_str()).collect::<Vec<_>>())
+        i18n::and_list(&self.rows.iter().map(|(_, n)| n.as_str()).collect::<Vec<_>>())
     }
 
     /// The title row's words after the run, long and short: ", compared
@@ -58,37 +64,32 @@ impl Comparing {
             return None;
         }
         let long = if self.total > self.rows.len() {
-            format!(", compared with {} of {} selected runs", self.rows.len(), self.total)
+            i18n::tf("actions-compared-with-some", &[("drawn", plain(self.rows.len())), ("total", plain(self.total))])
         } else {
-            format!(", compared with {}", self.drawn_names())
+            i18n::tf("actions-compared-with", &[("names", self.drawn_names().into())])
         };
-        Some((long, format!(", {} compared", self.total)))
+        Some((long, i18n::tf("actions-compared-count", &[("count", plain(self.total))])))
     }
 
     /// The title row's tooltip: those drawn and why, and the selected runs
     /// of other airfoils.
     pub fn title_tooltip(&self) -> String {
-        let shown = self.shown.clone().unwrap_or_else(|| "the shown run".into());
+        let names = self.drawn_names();
         let mut text = if self.total > self.rows.len() {
-            format!("Drawn beside it: {}, the {} nearest {shown} in the log.", self.drawn_names(), self.rows.len())
+            let args = [("names", names.into()), ("count", plain(self.rows.len()))];
+            match self.shown {
+                Some(run) => i18n::tf("actions-drawn-nearest-run", &[&args[..], &[("run", run.to_string().into())]].concat()),
+                None => i18n::tf("actions-drawn-nearest-shown", &args),
+            }
         } else {
-            format!("Drawn beside it: {}.", self.drawn_names())
+            i18n::tf("actions-drawn-beside", &[("names", names.into())])
         };
-        match self.other_airfoils {
-            0 => {}
-            1 => text += " 1 selected run is of another airfoil and is not drawn.",
-            n => text += &format!(" {n} selected runs are of other airfoils and are not drawn."),
+        // A sentence of its own.
+        if self.other_airfoils > 0 {
+            text += " ";
+            text += &i18n::tf("actions-drawn-others", &[("count", plain(self.other_airfoils))]);
         }
         text
-    }
-}
-
-/// "a", "a and b", "a, b and c".
-fn listed(names: &[&str]) -> String {
-    match names {
-        [] => String::new(),
-        [one] => one.to_string(),
-        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
     }
 }
 
@@ -105,9 +106,19 @@ fn holds(row: Row, run: &Run) -> bool {
 /// A row's name: "run 9410", "search 3".
 fn row_name(row: Row) -> String {
     match row {
-        Row::Run(n) => format!("run {n}"),
-        Row::Search(s) => format!("search {s}"),
-        Row::Airfoil(_) => "airfoil".into(),
+        Row::Run(n) => i18n::tf("actions-compared-run", &[("number", n.to_string().into())]),
+        Row::Search(s) => i18n::tf("actions-compared-search", &[("number", s.to_string().into())]),
+        Row::Airfoil(_) => i18n::t("actions-compared-airfoil"),
+    }
+}
+
+/// A row's kind and number, for a message that names it at the start of a
+/// sentence ("Run 9410: ...").
+fn row_kind(row: Row) -> (&'static str, String) {
+    match row {
+        Row::Run(n) => ("run", n.to_string()),
+        Row::Search(s) => ("search", s.to_string()),
+        Row::Airfoil(_) => ("airfoil", String::new()),
     }
 }
 
@@ -122,6 +133,8 @@ impl App {
         let plot = &self.main_plot;
         (self.projects.stamp, self.projects.shown_run, self.projects.current, fitting, Rc::as_ptr(&table) as usize).hash(&mut h);
         (plot.data_stamp(), plot.curve_density, plot.show_curve).hash(&mut h);
+        // The names are in the language of the window.
+        i18n::active().tag().hash(&mut h);
         self.projects.selected.iter().for_each(|r| r.hash(&mut h));
         let key = h.finish();
         if self.comparing.key == Some(key) {
@@ -131,7 +144,7 @@ impl App {
         // While a fit runs no run is on the sheet: every selected run of
         // its airfoil is compared, nearest the current row.
         let shown = if fitting { None } else { self.projects.shown_run };
-        comparing.shown = shown.map(|n| format!("run {n}"));
+        comparing.shown = shown;
         let at = shown
             .and_then(|_| self.shown_place(&table))
             .or_else(|| self.explorer.current.and_then(|c| table.places.get(&c).copied()))
@@ -172,12 +185,19 @@ impl App {
         for &(_, row) in &candidates {
             let Some(run) = self.projects.run_of_row(row) else { continue };
             let name = row_name(row);
-            let label = if run.result.cancelled { format!("{name}, cancelled") } else { name.clone() };
+            let label = if run.result.cancelled { i18n::tf("actions-compared-cancelled", &[("name", name.as_str().into())]) } else { name.clone() };
             let counts: Vec<usize> = run.result.section_control_points.iter().map(Vec::len).collect();
-            let deviation = run.result.report.as_ref().map(|r| format!(", max deviation {}", number(r.max_deviation, ".3e"))).unwrap_or_default();
-            let mut title = name.clone();
-            title[..1].make_ascii_uppercase();
-            let tooltip = format!("{title}: {} control points{deviation}. Click to show it.", crate::sidebar::count_text(&counts));
+            let deviation = run.result.report.as_ref().map_or_else(|| "none".to_string(), |r| number(r.max_deviation, ".3e"));
+            let (kind, n) = row_kind(row);
+            let tooltip = i18n::tf(
+                "actions-compared-tip",
+                &[
+                    ("kind", kind.into()),
+                    ("number", n.into()),
+                    ("counts", crate::sidebar::count_text(&counts).into()),
+                    ("deviation", deviation.into()),
+                ],
+            );
             let curves = match (self.main_plot.show_curve, &frame) {
                 (false, _) => vec![],
                 (true, None) => run.result.curves(),
@@ -190,7 +210,8 @@ impl App {
             drawn.push(ComparedRun::of(label, tooltip, curves, &data, density));
             comparing.rows.push((row, name));
         }
-        self.main_plot.compared_note = (comparing.total > comparing.rows.len()).then(|| format!("{} of {} selected runs drawn", comparing.rows.len(), comparing.total));
+        self.main_plot.compared_note = (comparing.total > comparing.rows.len())
+            .then(|| i18n::tf("actions-compared-note", &[("drawn", plain(comparing.rows.len())), ("total", plain(comparing.total))]));
         self.main_plot.compared = Rc::new(drawn);
         self.comparing = comparing;
     }
@@ -208,7 +229,7 @@ impl App {
             self.explorer.anchor = Some(row);
         }
         self.mark_selection();
-        self.set_status("Stopped comparing");
+        self.set_status(i18n::s("actions-stopped-comparing"));
     }
 
     /// A click on a compared run's line on the profile: that run is shown;
@@ -216,7 +237,7 @@ impl App {
     pub(crate) fn show_compared(&mut self, k: usize) {
         let Some(&(row, _)) = self.comparing.rows.get(k) else { return };
         if self.fitting() {
-            self.set_status("Cancel the fit (Esc) to show another run");
+            self.set_status(i18n::s("actions-fit-runs-show-run"));
             return;
         }
         let Some(run) = self.projects.run_of_row(row).cloned() else { return };
@@ -237,12 +258,12 @@ impl App {
                 Row::Airfoil(_) => airfoils += 1,
             }
         }
-        let kinds: Vec<String> = [(runs, "run", "runs"), (searches, "search", "searches"), (airfoils, "airfoil", "airfoils")]
+        let kinds: Vec<String> = [(runs, "actions-selected-runs"), (searches, "actions-selected-searches"), (airfoils, "actions-selected-airfoils")]
             .into_iter()
-            .filter(|(n, ..)| *n > 0)
-            .map(|(n, one, many)| format_count_with(n, one, many))
+            .filter(|(n, _)| *n > 0)
+            .map(|(n, id)| i18n::tf(id, &[("count", count(n))]))
             .collect();
-        format!("{} selected", listed(&kinds.iter().map(String::as_str).collect::<Vec<_>>()))
+        i18n::tf("actions-selected", &[("items", i18n::and_list(&kinds).into())])
     }
 
     /// With several rows selected, the report's first line: what is
@@ -260,32 +281,41 @@ impl App {
         self.refresh_compared();
         // The plots' own curve: the fit running, the shown run, or a fit
         // that is no run of the log; none after a failed fit.
-        let own = if self.fitting() {
-            Some("the fit".to_string())
+        let (own, run) = if self.fitting() {
+            ("fit", String::new())
         } else if self.fit_failed().is_some() {
-            None
+            ("none", String::new())
         } else if let Some(run) = self.projects.shown() {
             let held = self.projects.selected.iter().any(|&row| holds(row, run));
-            Some(format!("run {}{}", run.number, if held { "" } else { " (not selected)" }))
+            (if held { "run" } else { "unselected" }, run.number.to_string())
+        } else if self.fit.is_some() {
+            ("fit", String::new())
         } else {
-            self.fit.as_ref().map(|_| "the fit".to_string())
+            ("none", String::new())
         };
         let c = &self.comparing;
-        let drawn = c.drawn_names();
-        let nearest = if c.total > c.rows.len() { format!(", the nearest {} of {} in the log", c.rows.len(), c.total) } else { String::new() };
+        let nearest = if c.total > c.rows.len() { "nearest" } else { "none" };
+        let args = [
+            ("own", FluentValue::from(own)),
+            ("run", run.into()),
+            ("names", c.drawn_names().into()),
+            ("drawn", plain(c.rows.len())),
+            ("total", plain(c.total)),
+            ("nearest", nearest.into()),
+        ];
         let plots = match (own, c.rows.len()) {
-            (Some(own), 0) => format!("the plots show {own} alone"),
-            (Some(own), _) => format!("the plots compare {own} with {drawn}{nearest}"),
-            (None, 0) => "the plots show none of them".to_string(),
-            (None, 1) => format!("the plots show {drawn}"),
-            (None, _) => format!("the plots compare {drawn}{nearest}"),
+            ("none", 0) => i18n::t("actions-plots-show-none"),
+            ("none", 1) => i18n::tf("actions-plots-show", &args),
+            ("none", _) => i18n::tf("actions-plots-compare", &args),
+            (_, 0) => i18n::tf("actions-plots-show-own-alone", &args),
+            (_, _) => i18n::tf("actions-plots-compare-own", &args),
         };
-        let others = match c.other_airfoils {
-            0 => String::new(),
-            1 => "; 1 of another airfoil is not drawn".to_string(),
-            n => format!("; {} of other airfoils are not drawn", crate::log::grouped(n)),
-        };
-        Some(format!("{}; {plots}{others}", self.selection_words()))
+        // Each a clause of its own, joined by "; ".
+        let mut line = vec![self.selection_words(), plots];
+        if c.other_airfoils > 0 {
+            line.push(i18n::tf("actions-plots-others", &[("count", count(c.other_airfoils))]));
+        }
+        Some(line.join("; "))
     }
 
     /// The compared run drawn in ink: the one whose row is under the
@@ -293,5 +323,78 @@ impl App {
     pub(crate) fn compared_ink(&self) -> Option<usize> {
         let row = self.explorer.hovered_row?;
         self.comparing.rows.iter().position(|(r, _)| *r == row)
+    }
+}
+
+#[cfg(test)]
+mod i18n_tests {
+    use super::*;
+    use crate::i18n::{Locale, ThreadLocale};
+
+    fn comparing(drawn: &[u32], total: usize, others: usize, shown: Option<u32>) -> Comparing {
+        let rows = drawn.iter().map(|&n| (Row::Run(n), row_name(Row::Run(n)))).collect();
+        Comparing { rows, total, other_airfoils: others, shown, ..Default::default() }
+    }
+
+    /// The title row's words and tooltip say what they said before their
+    /// texts were messages.
+    #[test]
+    fn the_title_row_keeps_its_english() {
+        let _en = ThreadLocale::new(Locale::En);
+        let c = comparing(&[2, 3, 24], 3, 0, Some(1));
+        assert_eq!(c.title_words().unwrap(), (", compared with run 2, run 3 and run 24".to_string(), ", 3 compared".to_string()));
+        assert_eq!(c.title_tooltip(), "Drawn beside it: run 2, run 3 and run 24.");
+        let c = comparing(&[2, 3, 24], 4, 1, Some(1));
+        assert_eq!(c.title_words().unwrap().0, ", compared with 3 of 4 selected runs");
+        assert_eq!(
+            c.title_tooltip(),
+            "Drawn beside it: run 2, run 3 and run 24, the 3 nearest run 1 in the log. 1 selected run is of another airfoil and is not drawn."
+        );
+        let c = comparing(&[2, 3, 24], 1004, 1200, None);
+        assert_eq!(
+            c.title_tooltip(),
+            "Drawn beside it: run 2, run 3 and run 24, the 3 nearest the shown run in the log. 1200 selected runs are of other airfoils and are not drawn."
+        );
+        assert_eq!(row_name(Row::Search(3)), "search 3");
+        let tip = |kind: &str, deviation: &str| {
+            i18n::tf("actions-compared-tip", &[("kind", kind.into()), ("number", "9".into()), ("counts", "2 × 11".into()), ("deviation", deviation.into())])
+        };
+        assert_eq!(tip("run", "1.234e-05"), "Run 9: 2 × 11 control points, max deviation 1.234e-05. Click to show it.");
+        assert_eq!(tip("search", "none"), "Search 9: 2 × 11 control points. Click to show it.");
+    }
+
+    /// The report's selection line, clause by clause.
+    #[test]
+    fn the_selection_line_keeps_its_english() {
+        let _en = ThreadLocale::new(Locale::En);
+        let plots = |id: &str, own: &str, names: &str, nearest: &str| {
+            let args = [
+                ("own", FluentValue::from(own.to_string())),
+                ("run", "4".into()),
+                ("names", names.to_string().into()),
+                ("drawn", plain(3)),
+                ("total", plain(1200)),
+                ("nearest", nearest.to_string().into()),
+            ];
+            i18n::tf(id, &args)
+        };
+        assert_eq!(plots("actions-plots-show-own-alone", "fit", "", "none"), "the plots show the fit alone");
+        assert_eq!(plots("actions-plots-show-own-alone", "unselected", "", "none"), "the plots show run 4 (not selected) alone");
+        assert_eq!(plots("actions-plots-compare-own", "run", "run 7 and run 9", "none"), "the plots compare run 4 with run 7 and run 9");
+        assert_eq!(plots("actions-plots-compare-own", "run", "run 7, run 8 and run 9", "nearest"), "the plots compare run 4 with run 7, run 8 and run 9, the nearest 3 of 1200 in the log");
+        assert_eq!(plots("actions-plots-compare", "none", "run 7 and run 9", "none"), "the plots compare run 7 and run 9");
+        assert_eq!(plots("actions-plots-show", "none", "run 7", "none"), "the plots show run 7");
+        assert_eq!(i18n::tf("actions-plots-others", &[("count", count(1))]), "1 of another airfoil is not drawn");
+        assert_eq!(i18n::tf("actions-plots-others", &[("count", count(1200))]), "1,200 of other airfoils are not drawn");
+        let kinds = [i18n::tf("actions-selected-runs", &[("count", count(2))]), i18n::tf("actions-selected-searches", &[("count", count(1))])];
+        assert_eq!(i18n::tf("actions-selected", &[("items", i18n::and_list(&kinds).into())]), "2 runs and 1 search selected");
+    }
+
+    #[test]
+    fn the_comparison_is_said_in_german() {
+        let _de = ThreadLocale::new(Locale::De);
+        let c = comparing(&[2, 3, 24], 3, 0, Some(1));
+        assert_eq!(c.title_words().unwrap().0, ", verglichen mit Lauf 2, Lauf 3 und Lauf 24");
+        assert_eq!(row_name(Row::Search(3)), "Suche 3");
     }
 }

@@ -240,7 +240,7 @@ impl FitJob {
         #[cfg(not(target_arch = "wasm32"))]
         let handle = std::thread::Builder::new()
             .name("spline-airfoil-designer-work".into())
-            .spawn(move || work(c, o, a, monitor))
+            .spawn(crate::i18n::carry(move || work(c, o, a, monitor)))
             .expect("the worker thread starts");
         #[cfg(target_arch = "wasm32")]
         let handle = browser::WorkerFit::start(c, o, a, monitor);
@@ -263,7 +263,7 @@ impl FitJob {
     pub fn join(&mut self) -> Result<Outcome> {
         let handle = self.handle.take().expect("joined once");
         handle.poll();
-        handle.take().unwrap_or_else(|| Err(spline_airfoil_designer::Error::new("the fit stopped unexpectedly")))
+        handle.take().unwrap_or_else(|| Err(spline_airfoil_designer::Error::new(crate::i18n::t("actions-fit-stopped"))))
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -274,7 +274,7 @@ impl FitJob {
             Ok(result) => result,
             Err(panic) => {
                 let message = panic.downcast_ref::<String>().cloned().or_else(|| panic.downcast_ref::<&str>().map(|s| s.to_string()));
-                Err(spline_airfoil_designer::Error::new(message.unwrap_or_else(|| "the fit stopped unexpectedly".into())))
+                Err(spline_airfoil_designer::Error::new(message.unwrap_or_else(|| crate::i18n::t("actions-fit-stopped"))))
             }
         }
     }
@@ -395,7 +395,7 @@ mod browser {
             });
             let c = channel.clone();
             let onerror = Closure::<dyn FnMut(web_sys::MessageEvent)>::new(move |_| {
-                let error: Result<wire::Finished> = Err(spline_airfoil_designer::Error::new("the fit stopped unexpectedly"));
+                let error: Result<wire::Finished> = Err(spline_airfoil_designer::Error::new(crate::i18n::t("actions-fit-stopped")));
                 let mut c = c.borrow_mut();
                 c.failed = true;
                 c.inbox.push(wire::done(&error));
@@ -445,7 +445,7 @@ mod browser {
                     Some(line)
                 }
                 Err(e) => {
-                    state.done = Some(Err(spline_airfoil_designer::Error::new(format!("the fitting worker did not start: {e:?}"))));
+                    state.done = Some(Err(spline_airfoil_designer::Error::new(crate::i18n::tf("actions-worker-did-not-start", &[("error", format!("{e:?}").into())]))));
                     None
                 }
             };
@@ -515,7 +515,7 @@ mod browser {
                 self.end();
                 let elapsed = s.monitor.start.elapsed().as_secs_f64();
                 let done = match s.arrived.last_step() {
-                    None => Err(spline_airfoil_designer::Error::new("cancelled before the first step")),
+                    None => Err(spline_airfoil_designer::Error::new(crate::i18n::t("actions-cancelled-before-first-step"))),
                     Some(u) => {
                         let raw = RawResult {
                             section_control_points: u.control_points.clone(),

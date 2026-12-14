@@ -15,7 +15,7 @@ use crate::analysis::{FairnessReport, JunctionReport, JunctionSize, Report, Shap
 use crate::geometry::{AirfoilData, Place};
 use crate::models::{placement_value, OptimizationConfig, SplineConfig, ToleranceMetric};
 use crate::optimize::{RawResult, SearchOutcome, Update, UpdateKind};
-use crate::{bail, Error, Result, Vec2};
+use crate::{Error, Result, Vec2};
 
 fn obj(fields: Vec<(&str, Json)>) -> Json {
     Json::Object(fields.into_iter().map(|(k, v)| (k.to_string(), v)).collect())
@@ -69,7 +69,7 @@ fn decode_places(part: &Part) -> Result<Vec<Place>> {
                 [after, x, y] => {
                     Ok(Place::Inserted { after: part.count_of(key, after)?, point: Vec2::new(part.number_of(key, x)?, part.number_of(key, y)?) })
                 }
-                _ => Err(part.error("an inserted junction is not [after, x, y]")),
+                _ => Err(part.error(crate::i18n::t("core-wire-inserted-junction"))),
             },
             other => part.count_of(key, other).map(Place::Point),
         })
@@ -160,11 +160,12 @@ pub fn request(config: &SplineConfig, options: &OptimizationConfig, airfoil: &Ai
 }
 
 pub fn parse_request(text: &str) -> Result<(SplineConfig, OptimizationConfig, AirfoilData)> {
-    let json = Json::parse(text).map_err(Error::new)?;
-    let part = Part { json: &json, place: "Fit request" };
-    let config = decode_spline_config(part.field("spline_config")?, "Fit request")?;
-    let (options, _) = decode_optimization_config(part.field("optimization_config")?, "Fit request")?;
-    let airfoil = decode_airfoil_with(part.field("airfoil")?, "Airfoil", decode_places)?;
+    let json = Json::parse(text).map_err(|e| Error::new(super::said::serde_text(&e)))?;
+    let place = crate::i18n::t("core-place-fit-request");
+    let part = Part { json: &json, place: &place };
+    let config = decode_spline_config(part.field("spline_config")?, &place)?;
+    let (options, _) = decode_optimization_config(part.field("optimization_config")?, &place)?;
+    let airfoil = decode_airfoil_with(part.field("airfoil")?, &super::places::some_airfoil(), decode_places)?;
     Ok((config, options, airfoil))
 }
 
@@ -289,16 +290,29 @@ pub fn done(result: &Result<Finished>) -> String {
     .to_text()
 }
 
+/// The language a fit request asks the worker's texts in (`locale`, as
+/// [`request`] writes it): English where it names none, or one this
+/// version does not ship.
+pub fn request_locale(request: &str) -> crate::i18n::Locale {
+    let tag = match Json::parse(request) {
+        Ok(Json::Object(members)) => members.into_iter().find(|(key, _)| key == "locale").map(|(_, value)| value),
+        _ => None,
+    };
+    match tag {
+        Some(Json::Str(tag)) => {
+            crate::i18n::Locale::from_tag(&tag).filter(|l| crate::i18n::Locale::SHIPPED.contains(l)).unwrap_or(crate::i18n::Locale::En)
+        }
+        _ => crate::i18n::Locale::En,
+    }
+}
+
 /// The worker's answer to a fit request: the fit of the settings on the
 /// airfoil, with its reports measured there.
 pub fn answer(request: &str, monitor: &mut dyn crate::optimize::Monitor) -> Result<Finished> {
     // The worker's texts in the window's language: the worker has a locale
     // of its own (its thread's, so that tests beside it keep theirs).
-    if let Ok(json) = Json::parse(request) {
-        if let Some(Json::Str(tag)) = (Part { json: &json, place: "Fit request" }).optional("locale") {
-            crate::i18n::set_thread_locale(Some(crate::i18n::Locale::from_tag(tag).unwrap_or(crate::i18n::Locale::En)));
-        }
-    }
+    // English where the request names none, or one not shipped.
+    crate::i18n::set_thread_locale(Some(request_locale(request)));
     let (config, options, airfoil) = parse_request(request)?;
     let raw = crate::optimize::run_optimization(&config, &options, &airfoil, monitor)?;
     let reports = raw.reports(&options, &airfoil)?;
@@ -342,11 +356,12 @@ fn encode_report(r: &Report) -> Json {
 
 /// The report [`encode_report`] wrote, with nothing echoed yet.
 fn decode_report(json: &Json) -> Result<Report> {
-    let part = Part { json, place: "Fit report" };
+    let place = crate::i18n::t("core-place-fit-report");
+    let part = Part { json, place: &place };
     let fairness = match part.optional("fairness") {
         None => None,
         Some(f) => {
-            let f = Part { json: f, place: "Fit report" };
+            let f = Part { json: f, place: &place };
             let junctions = f
                 .list("junctions")?
                 .iter()
@@ -359,10 +374,10 @@ fn decode_report(json: &Json) -> Result<Report> {
                         size: match *size {
                             [] => None,
                             [curvature, curvature_slope] => Some(JunctionSize { curvature, curvature_slope }),
-                            _ => return Err(f.error("a junction is not [gap, angle, jump, jump] with its size or without")),
+                            _ => return Err(f.error(crate::i18n::t("core-wire-junction"))),
                         },
                     }),
-                    _ => Err(f.error("a junction is not [gap, angle, jump, jump] with its size or without")),
+                    _ => Err(f.error(crate::i18n::t("core-wire-junction"))),
                 })
                 .collect::<Result<_>>()?;
             Some(FairnessReport {
@@ -380,7 +395,7 @@ fn decode_report(json: &Json) -> Result<Report> {
         None => None,
         Some(v) => match part.floats_of("shape", v)?.as_slice() {
             &[max_thickness, max_thickness_x, max_camber, max_camber_x] => Some(ShapeReport { max_thickness, max_thickness_x, max_camber, max_camber_x }),
-            _ => bail!("Fit report: the shape is not [thickness, at, camber, at]."),
+            _ => return Err(super::places::error(&place, &crate::i18n::t("core-wire-shape"))),
         },
     };
     Ok(Report {
@@ -402,8 +417,9 @@ fn decode_report(json: &Json) -> Result<Report> {
 }
 
 pub fn parse(text: &str) -> Result<Message> {
-    let json = Json::parse(text).map_err(Error::new)?;
-    let part = Part { json: &json, place: "Worker message" };
+    let json = Json::parse(text).map_err(|e| Error::new(super::said::serde_text(&e)))?;
+    let place = crate::i18n::t("core-place-worker-message");
+    let part = Part { json: &json, place: &place };
     Ok(match part.text("type")? {
         "update" => Message::Update(OwnedUpdate {
             kind: if part.bool_or("refit", false)? { UpdateKind::Refit } else { UpdateKind::Evaluation },
@@ -418,7 +434,7 @@ pub fn parse(text: &str) -> Result<Message> {
             reports: part.list("reports")?.iter().map(decode_report).collect::<Result<_>>()?,
         })),
         "error" => Message::Done(Err(part.text("message")?.to_string())),
-        other => bail!("Worker message: unknown type '{other}'."),
+        other => return Err(super::places::error(&place, &crate::i18n::tf("core-wire-unknown-type", &[("kind", other.into())]))),
     })
 }
 
@@ -456,11 +472,12 @@ fn encode_raw(r: &RawResult) -> Json {
 }
 
 fn decode_raw(json: &Json) -> Result<RawResult> {
-    let part = Part { json, place: "Fit result" };
+    let place = crate::i18n::t("core-place-fit-result");
+    let part = Part { json, place: &place };
     let search = match part.optional("search") {
         None => None,
         Some(s) => {
-            let s = Part { json: s, place: "Fit result" };
+            let s = Part { json: s, place: &place };
             Some(SearchOutcome {
                 count: s.count("count")?,
                 deviation: s.float("deviation")?,

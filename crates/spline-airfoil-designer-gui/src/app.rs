@@ -597,7 +597,8 @@ impl App {
                 "sections" => "Sections",
                 _ => "Continuity",
             };
-            self.set_status(format!("{field}: {}", crate::messages::lower_first(note)));
+            let (field, note) = (crate::i18n::label(field), crate::i18n::clause(note));
+            self.set_status(crate::i18n::tf("window-adjusted", &[("field", field.into()), ("note", note.into())]));
         }
         self.adjusted = notes;
     }
@@ -640,9 +641,9 @@ impl App {
     /// or where the fields already hold the defaults.
     pub(crate) fn restore_defaults_why_not(&self) -> Option<&'static str> {
         if self.fitting() {
-            Some(BUSY)
+            Some(busy())
         } else if self.settings.holds_defaults() {
-            Some(AT_DEFAULTS)
+            Some(crate::i18n::s("window-at-defaults"))
         } else {
             None
         }
@@ -654,36 +655,51 @@ impl App {
     /// are loaded. Live preview and the airfoil are not fit settings.
     pub fn restore_default_settings(&mut self) {
         if self.fitting() {
-            return self.set_status("Cancel the fit (Esc) to restore the default settings");
+            return self.set_status(crate::i18n::t("window-cancel-to-restore-defaults"));
         }
         self.as_one_step(|app| {
             app.settings.restore_defaults();
             app.update_auto_tolerance();
         });
-        self.set_status("Restored the default settings.");
+        self.set_status(crate::i18n::t("window-restored-defaults"));
     }
 
     /// Edit > Undo as it names the step it takes back: "Undo control
     /// points 25 to 30"; "Undo" when there is none.
     pub fn undo_text(&self) -> String {
         let current = self.settings.values();
-        let step = self.history.undo_step(&current).map(|(from, to)| self.step_words(to, from));
-        format!("&Undo {}", step.unwrap_or_default()).trim_end().to_string()
+        let step = self.history.undo_step(&current).map(|(from, to)| self.step_words(to, from)).unwrap_or_default();
+        if step.is_empty() {
+            crate::i18n::t("window-undo")
+        } else {
+            crate::i18n::tf("window-undo-step", &[("step", step.into())])
+        }
     }
 
     /// Edit > Redo as it names the step it takes again.
     pub fn redo_text(&self) -> String {
-        let step = self.history.redo_step().map(|(from, to)| self.step_words(from, to));
-        format!("&Redo {}", step.unwrap_or_default()).trim_end().to_string()
+        let step = self.history.redo_step().map(|(from, to)| self.step_words(from, to)).unwrap_or_default();
+        if step.is_empty() {
+            crate::i18n::t("window-redo")
+        } else {
+            crate::i18n::tf("window-redo-step", &[("step", step.into())])
+        }
     }
 
     /// Edit > Restore deleted runs as it names what it brings back: the
     /// last deletion's runs ("Restore 3 deleted runs"), or its airfoil.
     pub fn restore_text(&self) -> String {
-        match self.projects.deleted.last() {
-            None => "Restore &deleted runs".into(),
-            // The access key on "deleted", which every name has.
-            Some(d) => format!("Restore {}", d.restored_words().replace('&', "&&").replacen("deleted", "&deleted", 1)),
+        let Some(d) = self.projects.deleted.last() else { return crate::i18n::t("window-restore-deleted") };
+        // What it brings back, read from its English words ("3 deleted
+        // runs", "deleted naca4415"); the access key on "deleted", which
+        // every name has.
+        let words = crate::i18n::english(|| d.restored_words());
+        match words.strip_prefix("deleted ") {
+            Some(name) => crate::i18n::tf("window-restore-deleted-airfoil", &[("name", name.replace('&', "&&").into())]),
+            None => {
+                let count: usize = words.split(' ').next().and_then(|k| k.parse().ok()).unwrap_or(0);
+                crate::i18n::tf("window-restore-deleted-runs", &[("count", count.into())])
+            }
         }
     }
 
@@ -933,7 +949,7 @@ impl App {
             Incoming::Files { files, folders } => self.open_read_files(files, &folders),
             Incoming::Text(text) => self.paste_text(&text),
             Incoming::Saved { path, project } => {
-                self.set_status(format!("Saved {}", crate::web::name_of(&path)));
+                self.set_status(crate::i18n::tf("window-saved", &[("name", crate::web::name_of(&path).to_string().into())]));
                 if project {
                     self.project_saved(std::path::PathBuf::from(&path));
                 }
@@ -943,7 +959,7 @@ impl App {
                 if project {
                     self.saved_later = None;
                 }
-                self.set_status("Save cancelled");
+                self.set_status(crate::i18n::t("window-save-cancelled"));
             }
             Incoming::Failed(text) => {
                 // A save that did not end: nothing waits for it any more.
@@ -980,7 +996,7 @@ impl App {
         let files: Vec<_> = ctx.input(|i| i.raw.dropped_files.clone());
         let Some(first) = files.first() else { return };
         if self.fitting() {
-            self.set_status("Cancel the fit first (Esc) to open a file");
+            self.set_status(crate::i18n::t("window-drop-busy-open-file"));
             return;
         }
         // The browser hands a folder over as a file by its name; web/fs.js
@@ -1016,30 +1032,31 @@ impl App {
             return None;
         }
         if self.fitting() {
-            return Some("Cancel the fit (Esc) to open files".into());
+            return Some(crate::i18n::t("window-drop-busy"));
         }
-        let name = |p: &std::path::Path| crate::actions::file_name(p);
+        use crate::i18n::{t, tf};
+        let name = |p: &std::path::Path| crate::actions::file_name(p).to_string();
         let paths: Vec<&std::path::Path> = files.iter().filter_map(|f| f.path.as_deref()).collect();
         if paths.len() < files.len() {
             return Some(match files.len() {
-                1 => "Drop to open the file".into(),
-                n => format!("Drop to open {n} files: a project opens alone, else every airfoil (.dat) loads"),
+                1 => t("window-drop-file"),
+                n => tf("window-drop-unnamed", &[("count", n.into())]),
             });
         }
         let project = paths.iter().find(|p| !p.is_dir() && crate::actions::is_project(p));
         let folders: Vec<&&std::path::Path> = paths.iter().filter(|p| p.is_dir()).collect();
         let airfoils = paths.iter().filter(|p| !p.is_dir() && crate::actions::extension(p) == ".dat").count();
         Some(match (project, &folders[..], airfoils) {
-            (Some(p), _, _) if files.len() == 1 => format!("Drop to open {}", name(p)),
-            (Some(p), _, _) => format!("Drop to open {} files: the project, {}, opens alone", files.len(), name(p)),
+            (Some(p), _, _) if files.len() == 1 => tf("window-drop-name", &[("name", name(p).into())]),
+            (Some(p), _, _) => tf("window-drop-project-of", &[("count", files.len().into()), ("name", name(p).into())]),
             (None, [], 0) => crate::actions::cannot_open_type(&crate::actions::extension(paths[0])),
             (None, [], 1) => match paths.iter().find(|p| crate::actions::extension(p) == ".dat") {
-                Some(p) if files.len() == 1 => format!("Drop to open {}", name(p)),
-                _ => "Drop to open 1 airfoil".into(),
+                Some(p) if files.len() == 1 => tf("window-drop-name", &[("name", name(p).into())]),
+                _ => t("window-drop-one-airfoil"),
             },
-            (None, [], n) => format!("Drop to open {}", spline_airfoil_designer::formatting::format_count(n, "airfoil")),
-            (None, [folder], 0) => format!("Drop to open the airfoils in {}", name(folder)),
-            (None, _, _) => format!("Drop to open the airfoils of {} files and folders", files.len()),
+            (None, [], n) => tf("window-drop-airfoils", &[("count", crate::i18n::count(n))]),
+            (None, [folder], 0) => tf("window-drop-folder", &[("name", name(folder).into())]),
+            (None, _, _) => tf("window-drop-mixed", &[("count", files.len().into())]),
         })
     }
 
@@ -1128,15 +1145,15 @@ impl App {
                 {
                     let latest = self.updates.latest.as_ref().map(|release| release.version.clone());
                     let tip = match &latest {
-                        Some(version) => format!("{name}. {version} is available. Click to check again."),
-                        None => format!("{name}. Click to check for a newer release."),
+                        Some(version) => crate::i18n::tf("window-version-tip-newer", &[("name", name.as_str().into()), ("version", version.as_str().into())]),
+                        None => crate::i18n::tf("window-version-tip", &[("name", name.as_str().into())]),
                     };
                     if ui.add(egui::Button::new(RichText::new(this).color(p.pencil))).on_hover_text(tip).clicked() {
                         self.check_for_updates(ui.ctx());
                     }
                     if let Some(version) = latest {
-                        let tip = format!("{} {version} is available: see what changed and download it.", spline_airfoil_designer::APP_NAME);
-                        if ui.button(format!("Update to {version}")).on_hover_text(tip).clicked() {
+                        let tip = crate::i18n::tf("window-update-tip", &[("app", spline_airfoil_designer::APP_NAME.into()), ("version", version.as_str().into())]);
+                        if ui.button(crate::i18n::tf("window-update-button", &[("version", version.as_str().into())])).on_hover_text(tip).clicked() {
                             self.open_update();
                         }
                     }
@@ -1156,10 +1173,10 @@ impl App {
     /// File: today's items and order; Save project as gains Ctrl+Shift+S.
     fn file_menu(&mut self, ui: &mut Ui, p: &Palette) {
         let fitting = self.fitting();
-        let busy = fitting.then_some(BUSY);
-        let no_fit = busy.or(unless(self.fit.is_some(), NO_FIT));
+        let busy = fitting.then_some(busy());
+        let no_fit = busy.or(unless(self.fit.is_some(), crate::i18n::s("window-no-fit")));
         let has_project = self.projects.file.is_some();
-        let files = busy.or(unless(keeps_files(), NO_FILES));
+        let files = busy.or(unless(keeps_files(), no_files()));
         let entries = [
             (crate::i18n::s("menu-new-naca"), browsers_own("Ctrl+N")),
             (crate::i18n::s("menu-open-airfoil"), "Ctrl+O"),
@@ -1199,8 +1216,8 @@ impl App {
         }
         // The runs the project holds: also while a fit runs, as Export runs
         // as Parquet.
-        let selected = unless(!self.projects.selected.is_empty(), "Select runs in the log first");
-        if m.item_why(ui, p, entries[6], unless(keeps_files(), NO_FILES).or(selected)) {
+        let selected = unless(!self.projects.selected.is_empty(), crate::i18n::s("window-select-runs-first"));
+        if m.item_why(ui, p, entries[6], unless(keeps_files(), no_files()).or(selected)) {
             self.on_save_selected_splines();
         }
         if m.item_why(ui, p, entries[7], no_fit) {
@@ -1213,7 +1230,7 @@ impl App {
         if m.item_why(ui, p, entries[9], busy) {
             self.on_open_project();
         }
-        let no_project = unless(has_project, NO_PROJECT);
+        let no_project = unless(has_project, no_project());
         if m.item_why(ui, p, entries[10], no_project) {
             self.on_save_project();
         }
@@ -1221,11 +1238,11 @@ impl App {
             self.on_save_project_as();
         }
         #[cfg(not(target_arch = "wasm32"))]
-        if m.item_why(ui, p, entries[12], unless(!self.projects.runs().is_empty(), "No runs yet: fit an airfoil first").or(self.exporting.is_some().then_some(crate::actions::EXPORTING))) {
+        if m.item_why(ui, p, entries[12], unless(!self.projects.runs().is_empty(), crate::i18n::s("window-no-runs-yet")).or(self.exporting.is_some().then_some(crate::actions::EXPORTING))) {
             self.on_export_runs();
         }
         menu_separator(ui);
-        if m.item_why(ui, p, entries[13], WEB.then_some("The browser closes the page")) {
+        if m.item_why(ui, p, entries[13], WEB.then_some(crate::i18n::s("window-browser-closes-page"))) {
             ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
         }
     }
@@ -1233,10 +1250,11 @@ impl App {
     /// Edit: Undo and Redo naming their step, Restore deleted runs with
     /// its count, the selected runs, the airfoil.
     fn edit_menu(&mut self, ui: &mut Ui, p: &Palette) {
-        let busy = self.fitting().then_some(BUSY);
+        let busy = self.fitting().then_some(busy());
         let (undo, redo) = (self.undo_text(), self.redo_text());
         let restore = self.restore_text();
-        let selected = busy.or(unless(!self.projects.selected.is_empty(), "Select runs in the log first"));
+        let select_first = crate::i18n::s("window-select-runs-first");
+        let selected = busy.or(unless(!self.projects.selected.is_empty(), select_first));
         let entries = [
             (undo.as_str(), "Ctrl+Z"),
             (redo.as_str(), "Ctrl+Y"),
@@ -1247,17 +1265,17 @@ impl App {
             (crate::i18n::s("menu-remove-airfoil"), ""),
         ];
         let m = MenuLayout::of(ui, &entries);
-        if m.item_why(ui, p, entries[0], busy.or(unless(self.history.can_undo(), "Nothing to undo"))) {
+        if m.item_why(ui, p, entries[0], busy.or(unless(self.history.can_undo(), crate::i18n::s("window-nothing-to-undo")))) {
             self.undo();
         }
-        if m.item_why(ui, p, entries[1], busy.or(unless(self.history.can_redo(), "Nothing to redo"))) {
+        if m.item_why(ui, p, entries[1], busy.or(unless(self.history.can_redo(), crate::i18n::s("window-nothing-to-redo")))) {
             self.redo();
         }
-        if m.item_why(ui, p, entries[2], busy.or(unless(!self.projects.deleted.is_empty(), "No deleted runs to restore"))) {
+        if m.item_why(ui, p, entries[2], busy.or(unless(!self.projects.deleted.is_empty(), crate::i18n::s("window-no-deleted-runs")))) {
             self.restore_deleted_runs();
         }
         menu_separator(ui);
-        if m.item_why(ui, p, entries[3], unless(!self.projects.selected.is_empty(), "Select runs in the log first")) {
+        if m.item_why(ui, p, entries[3], unless(!self.projects.selected.is_empty(), select_first)) {
             let table = self.table();
             self.copy_selected_runs(ui.ctx(), &table);
         }
@@ -1268,7 +1286,7 @@ impl App {
         if m.item_why(ui, p, entries[5], busy) {
             self.on_paste();
         }
-        if m.item_why(ui, p, entries[6], busy.or(unless(self.projects.current.is_some(), "No airfoil on screen"))) {
+        if m.item_why(ui, p, entries[6], busy.or(unless(self.projects.current.is_some(), crate::i18n::s("window-no-airfoil-on-screen")))) {
             self.confirm_remove_airfoil();
         }
     }
@@ -1288,18 +1306,18 @@ impl App {
             (crate::i18n::s("menu-live-preview"), ""),
         ];
         let m = MenuLayout::of(ui, &entries).with_submenus();
-        let fit = if fitting { Some(BUSY) } else { unless(self.airfoil.is_some(), "Open an airfoil to fit it (Ctrl+O)") };
+        let fit = if fitting { Some(busy()) } else { unless(self.airfoil.is_some(), crate::i18n::s("window-open-airfoil-to-fit")) };
         if m.item_why(ui, p, entries[0], fit) {
             self.fit_requested = true;
         }
         self.fit_airfoils_items(ui, p, &m, (entries[1], entries[2]));
         menu_separator(ui);
-        if m.item_why(ui, p, entries[3], unless(fitting, "No fit is running")) {
+        if m.item_why(ui, p, entries[3], unless(fitting, crate::i18n::s("window-no-fit-running"))) {
             self.on_cancel();
         }
         // The run Enter in the log loads the settings of.
         let target = self.settings_row();
-        let load = if fitting { Some(BUSY) } else { unless(target.is_some(), "Select a run in the log first") };
+        let load = if fitting { Some(busy()) } else { unless(target.is_some(), crate::i18n::s("window-select-run-first")) };
         if m.item_why(ui, p, entries[4], load) {
             if let Some(row) = target {
                 self.load_settings(row);
@@ -1327,7 +1345,7 @@ impl App {
     /// Fit > Live preview: how often the plots follow a running fit.
     fn live_menu(&mut self, ui: &mut Ui) {
         let p = self.palette.clone();
-        let entries = [("&Minimal", ""), ("M&oderate", ""), ("&Detailed", "")];
+        let entries = [(crate::i18n::s("window-live-minimal"), ""), (crate::i18n::s("window-live-moderate"), ""), (crate::i18n::s("window-live-detailed"), "")];
         let m = MenuLayout::of(ui, &entries);
         for (k, mode) in LiveMode::ALL.into_iter().enumerate() {
             if m.item(ui, &p, entries[k], true, Some(self.live_mode == mode)) {
@@ -1356,7 +1374,7 @@ impl App {
             self.set_explorer_visible(true);
             self.explorer.focus_filter = true;
         }
-        if m.item_why(ui, p, entries[1], unless(self.explorer.filters.is_set(), "No filter is set")) {
+        if m.item_why(ui, p, entries[1], unless(self.explorer.filters.is_set(), crate::i18n::s("window-no-filter-set"))) {
             self.clear_filters();
         }
         if m.item(ui, p, entries[2], true, Some(self.explorer.filters.invert)) {
@@ -1391,13 +1409,13 @@ impl App {
         let p = self.palette.clone();
         let order = crate::runs::default_order();
         let names: Vec<String> = order.iter().map(|&c| crate::runs::COLUMNS[c].name.replace('&', "&&")).collect();
-        let reset = "Put the columns in their first &order";
+        let reset = crate::i18n::s("menu-reset-column-order");
         let mut entries: Vec<(&str, &str)> = names.iter().map(|n| (n.as_str(), "")).collect();
         entries.push((reset, ""));
         let m = MenuLayout::of(ui, &entries);
         for (k, &c) in order.iter().enumerate() {
             let shows = !self.explorer.hidden.contains(&c);
-            let always = (c == crate::runs::RUN_COLUMN).then_some("The Run column always shows");
+            let always = (c == crate::runs::RUN_COLUMN).then_some(crate::i18n::s("window-run-column-always"));
             if m.item_check(ui, &p, entries[k], always, Some(shows)) {
                 self.set_column_hidden(c, shows);
             }
@@ -1485,7 +1503,7 @@ impl App {
     /// View > Trace: its two channels, each on or off.
     fn trace_menu(&mut self, ui: &mut Ui) {
         let p = self.palette.clone();
-        let entries = [("&Deviation", ""), ("&Curvature", "")];
+        let entries = [(crate::i18n::s("menu-trace-deviation"), ""), (crate::i18n::s("menu-trace-curvature"), "")];
         let m = MenuLayout::of(ui, &entries);
         for (k, channel) in crate::trace::Channel::ALL.into_iter().enumerate() {
             let on = self.trace.is_on(channel);
@@ -1516,11 +1534,11 @@ impl App {
                 }
             })
             .collect();
-        let clear = "&Clear recent files";
+        let clear = crate::i18n::s("window-clear-recent");
         let mut entries: Vec<(&str, &str)> = texts.iter().map(|t| (t.as_str(), "")).collect();
         entries.push((clear, ""));
         if files.is_empty() {
-            entries.insert(0, ("No recent files", ""));
+            entries.insert(0, (crate::i18n::s("window-no-recent-files"), ""));
         }
         let m = MenuLayout::of(ui, &entries);
         if files.is_empty() {
@@ -1577,18 +1595,44 @@ struct Display {
     runs_y: &'static str,
 }
 
-/// Why a menu item is not available while a fit runs.
+// The reasons and tips below in English, as the tests name them (and
+// code that has yet to say them in the user's language); the functions
+// after them say them in the active language.
+
+/// Why a menu item is not available while a fit runs ([`busy`]).
 pub(crate) const BUSY: &str = "Cancel the fit first (Esc)";
 /// Why Restore default settings is not available where it has nothing to do.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) const AT_DEFAULTS: &str = "These fields hold the default settings";
-/// What Restore default settings does.
+/// What Restore default settings does ([`restore_defaults_tip`]).
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) const RESTORE_DEFAULTS_TIP: &str = "Set every fit setting to its default (Ctrl+Z takes it back)";
-/// Why an item on the project is not, without one.
+/// Why an item on the project is not, without one ([`no_project`]).
 pub(crate) const NO_PROJECT: &str = "No project yet: open an airfoil first (Ctrl+O)";
-/// Why an item on the shown fit is not.
-const NO_FIT: &str = "Fit a spline first (Ctrl+Enter)";
-/// Why an item on folders and files is not, in a browser that cannot.
+/// Why an item on folders and files is not, in a browser that cannot
+/// ([`no_files`]).
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 pub(crate) const NO_FILES: &str = "Needs Chrome or Edge, which can open folders and files directly";
+
+/// Why a menu item is not available while a fit runs.
+pub(crate) fn busy() -> &'static str {
+    crate::i18n::s("window-busy")
+}
+
+/// What Restore default settings does.
+pub(crate) fn restore_defaults_tip() -> &'static str {
+    crate::i18n::s("window-restore-defaults-tip")
+}
+
+/// Why an item on the project is not, without one.
+pub(crate) fn no_project() -> &'static str {
+    crate::i18n::s("window-no-project")
+}
+
+/// Why an item on folders and files is not, in a browser that cannot.
+pub(crate) fn no_files() -> &'static str {
+    crate::i18n::s("window-no-files")
+}
 
 /// `why` unless `ok`: a menu item's reason for not being available.
 fn unless(ok: bool, why: &str) -> Option<&str> {
@@ -1639,7 +1683,7 @@ impl MenuLayout {
         let font = egui::FontId::proportional(typeface::BASE);
         let width = |t: &str| crate::fonts::layout_width(ui, &access_key(t).0, &font);
         let text = entries.iter().map(|(t, _)| width(t)).fold(0.0, f32::max);
-        let shortcut = entries.iter().map(|(_, s)| crate::fonts::layout_width(ui, s, &font)).fold(0.0, f32::max);
+        let shortcut = entries.iter().map(|(_, s)| crate::fonts::layout_width(ui, &crate::i18n::shortcut(s), &font)).fold(0.0, f32::max);
         let shortcuts = if shortcut > 0.0 { Self::SHORTCUT_GAP + shortcut } else { 0.0 };
         let width = (Self::TEXT_X + text + shortcuts + Self::PAD_RIGHT).ceil();
         MenuLayout { width, text, shortcut_right: width - Self::PAD_RIGHT, chevron_x: width - Self::PAD_RIGHT - size::GLYPH / 2.0 }
@@ -1724,7 +1768,8 @@ impl MenuLayout {
         if !shortcut.is_empty() {
             let font = egui::FontId::proportional(typeface::BASE);
             let at = egui::pos2(rect.left() + self.shortcut_right, rect.center().y);
-            ui.painter().text(at, egui::Align2::RIGHT_CENTER, shortcut, font, pencil);
+            // In the active language's key names ("Strg+O").
+            ui.painter().text(at, egui::Align2::RIGHT_CENTER, crate::i18n::shortcut(shortcut), font, pencil);
         }
     }
 }

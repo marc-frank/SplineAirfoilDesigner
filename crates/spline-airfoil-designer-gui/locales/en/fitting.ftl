@@ -2,3 +2,215 @@
 #
 # Every id in this file starts with "fitting-"; ids are unique across all
 # .ftl files (a test fails on a repeat). Copy rules as in main.ftl.
+
+## The status line and the message log (messages.rs)
+
+# What a copied message is, in its own cell.
+fitting-msg-problem = problem
+fitting-msg-error = error
+fitting-msg-show-explorer = Show the project explorer (Ctrl+Shift+E)
+# The message log icon, for screen readers.
+fitting-msg-messages = Messages
+fitting-msg-errors-only = Errors only
+fitting-msg-copied = Copied the messages
+fitting-msg-copy-failed = Could not copy the messages: { $reason }
+
+## Fits, sweeps and the fits of several airfoils (fitting.rs)
+
+# The question before cancelling a job of several fits: its title is the
+# accept button's label too.
+fitting-cancel-search = Cancel search
+fitting-cancel-sweep = Cancel sweep
+fitting-cancel-fitting = Cancel fitting
+fitting-cancel-search-question = The tolerance search has made { $count ->
+        [one] { $count } fit
+       *[other] { $count } fits
+    }. Cancelling stops the search; the fits made so far are kept.
+# $done: the runs fitted; $count: the runs of the sweep.
+fitting-cancel-sweep-question = { $done } of { $count ->
+        [one] { $count } run
+       *[other] { $count } runs
+    } are fitted. Cancelling stops the sweep; the runs fitted so far are kept.
+# Several airfoils with a sweep: the runs are counted.
+fitting-cancel-airfoil-runs-question = { $done } of { $count ->
+        [one] { $count } run is
+       *[other] { $count } runs are
+    } fitted. Cancelling stops the others; the runs fitted so far are kept.
+fitting-cancel-airfoils-question = { $done } of { $count ->
+        [one] { $count } airfoil is
+       *[other] { $count } airfoils are
+    } fitted. Cancelling stops the others; the runs fitted so far are kept.
+
+# How a fit ended. $counts: control points per section ("2 × 11");
+# $metric: rms, max or none; $check: within, missed, unconverged or none.
+fitting-fitted = Fitted { $name }: { $counts } control points{ $metric ->
+        [rms] , RMS deviation { $deviation }
+        [max] , max deviation { $deviation }
+       *[none] {""}
+    }{ $check ->
+        [within] , within { $tolerance }
+        [missed] , missed { $tolerance }
+        [unconverged] , not converged
+       *[none] {""}
+    }, in { $duration }
+fitting-fit-cancelled-after = Cancelled { $name } after { $count ->
+        [one] { $count } evaluation
+       *[other] { $count } evaluations
+    }
+
+# Why the settings cannot be fitted, in the settings column's words.
+fitting-settings-sections = Sections must be 1 or more
+fitting-settings-tolerance = The tolerance must be above 0. Type a value such as 1e-5, or check Auto.
+fitting-settings-knot-spacing = Knot spacing must be between 0 and 0.5 of a section
+# $spec: G3 or C3; $lower: the continuity a step lower (G2).
+fitting-settings-degree = { $spec } needs degree { $least } or more. Raise the degree, or choose { $lower } or lower.
+fitting-settings-bezier = A Bézier section of degree { $degree } has { $points } control points, not { $count }
+fitting-settings-other = These settings cannot be fitted: { $reason }
+# Why an airfoil cannot be cut as the settings cut it.
+fitting-cut-too-few = { $name } has { $points } points, too few for { $sections } sections. Lower Sections to { $most } or fewer.
+fitting-cut-failed = Cannot cut { $name } into its sections: { $reason }
+
+# A sweep's combination, a value of each swept setting, joined by ", ".
+fitting-combo-degree = degree { $value }
+fitting-combo-control-points = { $value } control points
+fitting-combo-sections = { $value } sections
+fitting-combo-smoothing = smoothing weight { $value }
+
+# The swept settings in a sentence, joined by "and".
+fitting-over-degree = degree
+fitting-over-control-points = control points
+fitting-over-sections = sections
+fitting-over-smoothing = smoothing weight
+
+# The swept settings as axis titles of the runs chart.
+fitting-axis-degree = Degree
+fitting-axis-control-points = Control points
+fitting-axis-sections = Sections
+fitting-axis-smoothing = Smoothing weight
+fitting-axis-max-deviation = Max deviation
+fitting-axis-rms-deviation = RMS deviation
+
+# Where a job's failures are.
+fitting-failures-listed = The message log lists them.
+fitting-failures-gone = The message log no longer keeps them.
+fitting-failures-last = The message log lists the last { $count }.
+
+fitting-open-airfoil-first = Open an airfoil to fit it (Ctrl+O)
+# The status line as a fit starts. $mode: G3, or each junction's ("G3, G0").
+fitting-start-count = Fitting { $name }: { $counts } control points, degree { $degree }, { $mode } continuity
+fitting-start-tolerance = Fitting { $name } to tolerance { $tolerance }, degree { $degree }, { $mode } continuity
+fitting-cancelled-before-step = Cancelled { $name } before its first step
+fitting-fit-failed = The fit failed: { $reason }
+# $text: how the fit ended (fitting-fitted).
+fitting-kept-search = { $text }. The project keeps its finished search of these settings.
+fitting-kept-run = { $text }. The project keeps its finished run of these settings.
+fitting-not-kept = { $text }, but the project could not keep it: { $reason }
+# A step of a job that failed: what it fitted, and why.
+fitting-step-failed = { $what }: { $reason }
+# An airfoil's step of a sweep: its name and the combination.
+fitting-airfoil-step = { $name }, { $combo }
+
+fitting-sweep-start = Fitting { $count ->
+        [one] { $count } run
+       *[other] { $count } runs
+    } of { $name } over { $axes }
+fitting-sweep-cancelled-best = Cancelled the sweep after { $count ->
+        [one] { $count } run
+       *[other] { $count } runs
+    } in { $duration }. Lowest RMS deviation { $rms } at { $combo }.
+fitting-sweep-done-best = Fitted { $count ->
+        [one] { $count } run
+       *[other] { $count } runs
+    } in { $duration }. Lowest RMS deviation { $rms } at { $combo }, now in the fit settings.
+fitting-sweep-cancelled-none = Cancelled the sweep before a fit finished.
+fitting-sweep-none = No fit of the sweep succeeded.
+fitting-sweep-left-out = Left out { $count ->
+        [one] { $count } combination
+       *[other] { $count } combinations
+    } with too few control points for their degree and junctions.
+fitting-sweep-failed = { $count } failed.
+fitting-sweep-too-few = Every combination of the sweep has too few control points for its degree and junctions
+
+# Fit all airfoils, Fit the selected airfoils.
+fitting-one-airfoil = The project holds one airfoil
+fitting-select-first = Select runs or airfoils in the log first
+fitting-fit-all = Fit &all airfoils
+fitting-fit-all-count = Fit &all { $count } airfoils
+fitting-fit-selected = Fit the &selected airfoils
+fitting-fit-selected-one = Fit the 1 &selected airfoil
+fitting-fit-selected-count = Fit the { $count } &selected airfoils
+fitting-airfoil-progress = [{ $place }/{ $total }] Fitting { $name }...
+fitting-airfoils-cancelled = Cancelled after { $duration }: { $done } of { $count ->
+        [one] { $count } airfoil
+       *[other] { $count } airfoils
+    } fitted
+fitting-airfoils-cancelled-failed = Cancelled after { $duration }: { $done } of { $count ->
+        [one] { $count } airfoil
+       *[other] { $count } airfoils
+    } fitted ({ $failed } failed).
+fitting-airfoils-done = Fitted { $count ->
+        [one] { $count } airfoil
+       *[other] { $count } airfoils
+    } in { $duration }
+fitting-airfoils-done-failed = Fitted { $count ->
+        [one] { $count } airfoil
+       *[other] { $count } airfoils
+    } in { $duration } ({ $failed } failed).
+
+## The rules' notes under a settings field (settings.rs)
+
+# $cause: what the user changed (fitting-cause-*, fitting-combo-degree, G3,
+# Bézier, VarPro LM or Direct LSQ).
+fitting-note-raised = Raised to { $value } for { $cause }
+fitting-note-lowered = Lowered to { $value } for { $cause }
+fitting-note-raised-end = Raised the sweep's end to { $value } for { $cause }
+fitting-note-lowered-end = Lowered the sweep's end to { $value } for { $cause }
+fitting-cause-control-points = { $count ->
+        [one] { $count } control point
+       *[other] { $count } control points
+    }
+fitting-cause-sections = { $count ->
+        [one] { $count } section
+       *[other] { $count } sections
+    }
+fitting-cause-junction-chain = the junction chain
+fitting-cause-these-settings = these settings
+
+## The runs chart's axis lists (runs.rs)
+
+fitting-group-results = Results
+fitting-group-fairness = Fairness
+fitting-group-junctions = Junctions
+fitting-group-curve = Curve
+fitting-group-method = Method
+fitting-group-identity = Identity
+fitting-sorted = Sorted
+
+## Updates (update.rs)
+
+# The update window's button: what it does with the file.
+fitting-update-download-install = Download and install
+fitting-update-download-open = Download and open
+fitting-update-download = Download
+# Why a check or a download failed, after a colon.
+fitting-update-not-a-release = the answer is not a release ({ $error })
+fitting-update-no-release-named = the answer names no release
+fitting-update-tool-failed = { $tool } failed
+fitting-update-download-failed = the download failed
+fitting-update-no-tool = neither curl nor wget is installed
+fitting-update-not-text = the answer is not text
+fitting-update-ended-early = the check ended early
+fitting-update-no-folder = there is no folder to download to
+fitting-update-bytes = { $arrived } of { $size } bytes arrived
+# The status line.
+fitting-update-checking = Checking for updates
+fitting-update-available = { $name } { $version } is available
+fitting-update-latest = { $name } { $version } is the latest release
+fitting-update-check-failed = Could not check for updates: { $reason }
+fitting-update-start-failed = The download did not start: { $reason }. Try again, or download it from the release page.
+fitting-update-page-opened = Opened the release's page in the browser
+fitting-update-page-failed = The release page did not open: { $reason }. Its address is { $address }.
+fitting-update-open-failed = Downloaded { $path }, which did not open: { $reason }
+fitting-update-installing = Installing { $name } { $version }: the app closes for it
+fitting-update-opened = Opened { $path }
+fitting-update-downloaded = Downloaded { $path }

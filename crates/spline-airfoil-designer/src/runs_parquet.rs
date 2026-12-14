@@ -84,11 +84,11 @@ fn write_in_groups<W: Write + Send>(project: &ProjectFile, order: &[usize], out:
     let mut seen = vec![false; COLUMNS.len()];
     for &c in order {
         if c >= COLUMNS.len() || std::mem::replace(&mut seen[c], true) {
-            crate::bail!("The columns of the runs table are not each named once.");
+            crate::bail!("{}", crate::i18n::t("core-parquet-columns-once"));
         }
     }
     if seen.contains(&false) {
-        crate::bail!("The columns of the runs table are not each named once.");
+        crate::bail!("{}", crate::i18n::t("core-parquet-columns-once"));
     }
     let fields = order.iter().map(|&c| fields(c)).collect::<Result<Vec<_>>>()?.concat();
     let schema = Arc::new(Type::group_type_builder("runs").with_fields(fields).build().map_err(error)?);
@@ -98,11 +98,12 @@ fn write_in_groups<W: Write + Send>(project: &ProjectFile, order: &[usize], out:
         .build();
     let mut writer = SerializedFileWriter::new(out, schema, Arc::new(properties)).map_err(error)?;
     for runs in project.runs.chunks(group_rows.max(1)) {
-        let ofs: Vec<Of> = runs.iter().map(|r| Of::airfoil(project.airfoil(r.airfoil))).collect();
+        // The file's texts are English, whatever language the window shows.
+        let ofs: Vec<Of> = crate::i18n::english(|| runs.iter().map(|r| Of::airfoil(project.airfoil(r.airfoil))).collect());
         let mut group = writer.next_row_group().map_err(error)?;
         for &c in order {
             let column = &COLUMNS[c];
-            let cells: Vec<Cell> = runs.iter().zip(&ofs).map(|(r, of)| column.cell(r, *of)).collect();
+            let cells: Vec<Cell> = crate::i18n::english(|| runs.iter().zip(&ofs).map(|(r, of)| column.cell(r, *of)).collect());
             write_column(&mut group, column.kind, runs, &ofs, &cells)?;
         }
         group.close().map_err(error)?;
@@ -152,9 +153,9 @@ fn put<T: DataType, W: Write + Send>(group: &mut SerializedRowGroupWriter<'_, W>
         present.extend(value);
     }
     if !nullable && present.len() != levels.len() {
-        crate::bail!("A run has no number.");
+        crate::bail!("{}", crate::i18n::t("core-parquet-no-number"));
     }
-    let mut column = group.next_column().map_err(error)?.ok_or_else(|| Error::new("The runs table has fewer columns than its schema."))?;
+    let mut column = group.next_column().map_err(error)?.ok_or_else(|| Error::new(crate::i18n::t("core-parquet-fewer-columns")))?;
     column.typed::<T>().write_batch(&present, nullable.then_some(&levels[..]), None).map_err(error)?;
     column.close().map_err(error)
 }
@@ -205,7 +206,7 @@ fn write_column<W: Write + Send>(group: &mut SerializedRowGroupWriter<'_, W>, ki
                     }
                 }
             }
-            let mut column = group.next_column().map_err(error)?.ok_or_else(|| Error::new("The runs table has fewer columns than its schema."))?;
+            let mut column = group.next_column().map_err(error)?.ok_or_else(|| Error::new(crate::i18n::t("core-parquet-fewer-columns")))?;
             column.typed::<Int64Type>().write_batch(&values, Some(&levels), Some(&repeats)).map_err(error)?;
             column.close().map_err(error)
         }

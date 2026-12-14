@@ -432,11 +432,11 @@ pub fn zoom_words(factor: f64) -> Option<String> {
     if !factor.is_finite() || factor <= 0.0 {
         return None;
     }
-    let (out, r) = if factor >= 1.0 { ("", factor) } else { (" out", 1.0 / factor) };
+    let (id, r) = if factor >= 1.0 { ("plots-zoomed-in", factor) } else { ("plots-zoomed-out", 1.0 / factor) };
     // A very small turn can change the scale by less than a tenth of a
     // percent. Show that change even around 1x and above 10x.
     let times = if r < 10_000.0 { number(r, ".5g") } else { format!("{r:.0}") };
-    (times != "1").then(|| format!("Zoomed{out} {times} times"))
+    (times != "1").then(|| crate::i18n::tf(id, &[("times", times.into())]))
 }
 
 /// The profile's frame in `outer`: its gutters off (section 7.2), the
@@ -1708,12 +1708,13 @@ impl MainPlot {
         if !(shown || tolerance_drawn) {
             return None;
         }
+        use crate::i18n::tf;
         if !self.deviation_auto {
-            return Some(format!("Deviation {} times its size", number(self.deviation_scale, "g")));
+            return Some(tf("plots-key-deviation-times", &[("times", number(self.deviation_scale, "g").into())]));
         }
         match self.tolerance {
-            Some(t) => Some(format!("Deviation against the tolerance: the phantom line is {}", number(t, "g"))),
-            None => self.largest_deviation().map(|l| format!("Deviation against the largest, {}", number(self.frame.per_chord(l), ".2e"))),
+            Some(t) => Some(tf("plots-key-deviation-tolerance", &[("tolerance", number(t, "g").into())])),
+            None => self.largest_deviation().map(|l| tf("plots-key-deviation-largest", &[("deviation", number(self.frame.per_chord(l), ".2e").into())])),
         }
     }
 
@@ -1725,8 +1726,8 @@ impl MainPlot {
         // is in the true chord.
         let unit = self.unit_chord;
         let axes = Axes {
-            x_label: if unit { "x/c" } else { "x" },
-            y_label: if unit { "y/c" } else { "y" },
+            x_label: if unit { crate::i18n::s("plots-axis-xc") } else { crate::i18n::s("plots-axis-x") },
+            y_label: if unit { crate::i18n::s("plots-axis-yc") } else { crate::i18n::s("plots-axis-y") },
             log_x: false,
             log_y: false,
             x_ticks: None,
@@ -1898,9 +1899,10 @@ impl MainPlot {
         // The key: a line for each scale in use.
         if let Some(teeth) = self.comb_teeth.as_ref().filter(|_| self.comb_on && !self.curves.is_empty()) {
             let law = if self.comb.law == CombLaw::Compressed { "compressed" } else { "linear" };
-            let scale = if self.comb.auto { "automatic scale".to_string() } else { format!("fixed scale {}", number(self.comb.height, "g")) };
+            let scale = if self.comb.auto { "automatic" } else { "fixed" };
             if teeth.reference > 0.0 || !self.comb.auto {
-                drawn.key.push(format!("Comb {law}, {scale}"));
+                let args = [("law", law.into()), ("scale", scale.into()), ("height", number(self.comb.height, "g").into())];
+                drawn.key.push(crate::i18n::tf("plots-key-comb", &args));
             }
         }
         if let Some(line) = self.deviation_key(!drawn.tolerance_line.is_empty()) {
@@ -2188,14 +2190,19 @@ impl MainPlot {
                     let nothing = text.starts_with('-') && text[1..].chars().all(|c| !c.is_ascii_digit() || c == '0');
                     if nothing { text[1..].to_string() } else { text }
                 };
-                let mut text = format!("Point {}: x {}, y {}", i + 1, fixed(q.x), fixed(q.y));
+                let (point, x, y) = ((i + 1).to_string(), fixed(q.x), fixed(q.y));
                 let out_sign = orientation(&self.data);
-                if let Some(feet) = self.ensure_feet() {
+                let text = match self.ensure_feet() {
                     // Measured in the units of the points, named in chords.
-                    let d = feet.distance[i] * out_sign;
-                    let side = if d > 0.0 { "outside" } else if d < 0.0 { "inside" } else { "on" };
-                    text += &format!(". Deviation {}, {side} the curve", number(self.frame.per_chord(d.abs()), ".2e"));
-                }
+                    Some(feet) => {
+                        let d = feet.distance[i] * out_sign;
+                        let side = if d > 0.0 { "outside" } else if d < 0.0 { "inside" } else { "on" };
+                        let deviation = number(self.frame.per_chord(d.abs()), ".2e");
+                        let args = [("point", point.into()), ("x", x.into()), ("y", y.into()), ("deviation", deviation.into()), ("side", side.into())];
+                        crate::i18n::tf("plots-point-readout-deviation", &args)
+                    }
+                    None => crate::i18n::tf("plots-point-readout", &[("point", point.into()), ("x", x.into()), ("y", y.into())]),
+                };
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                 // One line, however long: the tooltip's width would break it.
                 let line = text.clone();
@@ -2604,9 +2611,9 @@ impl LossPlot {
     /// log scale.
     fn axes(&self) -> Axes<'static> {
         let (log_x, log_y) = (self.log_mode == 1 || self.log_mode == 3, self.log_mode >= 2);
-        let x_label = if self.x_axis == 0 { "Iterations" } else { "Time (s)" };
+        let x_label = if self.x_axis == 0 { crate::i18n::s("plots-loss-iterations") } else { crate::i18n::s("plots-loss-time") };
         let marker_pad = marker_pad(size::RUN_DOT, 0.0);
-        Axes { x_label, y_label: "RMS error", log_x, log_y, x_ticks: None, whole_x: false, y_ticks: None, whole_y: false, equal_aspect: false, marker_pad, profile: false, key: &[] }
+        Axes { x_label, y_label: crate::i18n::s("plots-loss-rms-error"), log_x, log_y, x_ticks: None, whole_x: false, y_ticks: None, whole_y: false, equal_aspect: false, marker_pad, profile: false, key: &[] }
     }
 
     /// Its height `width` wide: its y title whole and three major ticks
@@ -2755,7 +2762,9 @@ pub struct SweepPlan {
 }
 
 /// The best fit's label in the sweep plan.
-pub const BEST_LABEL: &str = "lowest RMS deviation";
+fn best_label() -> &'static str {
+    crate::i18n::s("plots-best-label")
+}
 
 /// What a pointer did in the runs chart.
 #[derive(Debug, Clone, PartialEq)]
@@ -2976,7 +2985,7 @@ fn paint_best(c: &Canvas, p: &Palette, best: [f64; 2]) -> Option<Rect> {
     let at = c.screen(best).filter(|s| c.frame().contains(*s))?;
     let stroke = Stroke::new(Line::Medium.width(), p.ink);
     c.painter.circle_stroke(at, size::BEST_RING / 2.0 - stroke.width / 2.0, stroke);
-    let galley = c.painter.layout_no_wrap(BEST_LABEL.to_string(), egui::FontId::proportional(typeface::MICRO), p.ink);
+    let galley = c.painter.layout_no_wrap(best_label().to_string(), egui::FontId::proportional(typeface::MICRO), p.ink);
     let off = size::BEST_RING / 2.0 + size::BEST_LABEL_GAP;
     let halo = EVec2::new(2.0, 1.0);
     let right = Rect::from_min_size(Pos2::new(at.x + off, at.y - galley.size().y / 2.0), galley.size()).expand2(halo);
@@ -2989,16 +2998,16 @@ fn paint_best(c: &Canvas, p: &Palette, best: [f64; 2]) -> Option<Rect> {
 /// The shape chart's key: the thickness and the camber, as their lines.
 fn shape_key(p: &Palette) -> [KeyEntry<'static>; 2] {
     [
-        KeyEntry { name: "Thickness", stroke: Stroke::new(Line::Medium.width(), p.pencil), pattern: Line::Medium },
-        KeyEntry { name: "Camber", stroke: Stroke::new(Line::Medium.width(), p.edge), pattern: Line::Dashed },
+        KeyEntry { name: crate::i18n::s("plots-shape-thickness"), stroke: Stroke::new(Line::Medium.width(), p.pencil), pattern: Line::Medium },
+        KeyEntry { name: crate::i18n::s("plots-shape-camber"), stroke: Stroke::new(Line::Medium.width(), p.edge), pattern: Line::Dashed },
     ]
 }
 
 /// The shape chart's axes.
 fn shape_axes<'a>(key: &'a [KeyEntry<'a>]) -> Axes<'a> {
     Axes {
-        x_label: "Chord (%)",
-        y_label: "Percent of the chord",
+        x_label: crate::i18n::s("plots-shape-x"),
+        y_label: crate::i18n::s("plots-shape-y"),
         log_x: false,
         log_y: false,
         x_ticks: None,
@@ -3121,5 +3130,29 @@ mod tests {
                 assert!((drawn - f64::from(size::COMB_MEDIAN)).abs() < 1e-9, "{law:?}: the median is {drawn} points");
             }
         }
+    }
+
+    /// The zoom readout and the profile's key read in the active
+    /// language: in English as before, in German as German engineering
+    /// plots say it.
+    #[test]
+    fn the_readouts_follow_the_language() {
+        use crate::i18n::{Locale, ThreadLocale};
+        let english = ThreadLocale::new(Locale::En);
+        assert_eq!(zoom_words(20.0).as_deref(), Some("Zoomed 20 times"));
+        assert_eq!(zoom_words(1.0 / 3.0).as_deref(), Some("Zoomed out 3 times"));
+        assert_eq!(zoom_words(1.0), None);
+        let args = [("law", "compressed".into()), ("scale", "automatic".into()), ("height", "1".into())];
+        assert_eq!(crate::i18n::tf("plots-key-comb", &args), "Comb compressed, automatic scale");
+        let args = [("law", "linear".into()), ("scale", "fixed".into()), ("height", "0.05".into())];
+        assert_eq!(crate::i18n::tf("plots-key-comb", &args), "Comb linear, fixed scale 0.05");
+        drop(english);
+        let _german = ThreadLocale::new(Locale::De);
+        assert_eq!(zoom_words(20.0).as_deref(), Some("20-fach vergrößert"));
+        assert_eq!(zoom_words(1.0 / 3.0).as_deref(), Some("3-fach verkleinert"));
+        let args = [("law", "linear".into()), ("scale", "fixed".into()), ("height", "0.05".into())];
+        assert_eq!(crate::i18n::tf("plots-key-comb", &args), "Krümmungskamm linear, fester Maßstab 0.05");
+        let args = [("point", "31".into()), ("x", "0.5".into()), ("y", "0.1".into()), ("deviation", "1.20e-05".into()), ("side", "inside".into())];
+        assert_eq!(crate::i18n::tf("plots-point-readout-deviation", &args), "Punkt 31: x 0.5, y 0.1. Abweichung 1.20e-05, innerhalb der Kurve");
     }
 }

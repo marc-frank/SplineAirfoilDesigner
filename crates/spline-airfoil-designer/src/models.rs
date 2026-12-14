@@ -77,22 +77,11 @@ impl OptimizerType {
         }
     }
 
+    /// What the optimizer does, in the active language.
     pub fn tooltip(self) -> &'static str {
         match self {
-            Self::VarPro => {
-                "Levenberg-Marquardt Variable Projection (bspline-varpro).\n\
-                 Tolerance mode: fewest control points within a maximum\n\
-                 orthogonal deviation, non-uniform knots.\n\
-                 Geometric (G) or parametric (C) continuity per junction.\n\
-                 Recommended for CAD-quality results."
-            }
-            Self::DirectLsq => {
-                "Direct LSQ: a single solve, no iteration.\n\
-                 One constrained least-squares solve on uniform knots, with the\n\
-                 data parameters taken from the point spacing (Parameterization).\n\
-                 Parametric continuity; junctions fixed or free (Advanced).\n\
-                 Fastest, but less accurate than VarPro LM."
-            }
+            Self::VarPro => crate::i18n::s("core-optimizer-varpro-tip"),
+            Self::DirectLsq => crate::i18n::s("core-optimizer-direct-lsq-tip"),
         }
     }
 
@@ -159,28 +148,67 @@ impl SplineConfig {
     pub fn validated(mut self) -> Result<Self> {
         let s = self.num_sections;
         if s < 1 {
-            bail!("num_sections must be >= 1, got {s}");
+            bail!("{}", crate::i18n::tf("core-sections-at-least-one", &[("count", crate::formatting::whole(s as u64))]));
         }
         if self.bezier && self.num_control_points != self.degree + 1 {
-            bail!("A Bezier curve of degree {} has {} control points, got {}", self.degree, self.degree + 1, self.num_control_points);
+            bail!(
+                "{}",
+                crate::i18n::tf(
+                    "core-settings-bezier-count",
+                    &[
+                        ("degree", crate::formatting::whole(self.degree as u64)),
+                        ("count", crate::formatting::whole((self.degree + 1) as u64)),
+                        ("got", crate::formatting::whole(self.num_control_points as u64))
+                    ]
+                )
+            );
         }
         self.junction_continuity = self.junction_continuity.iter().map(|j| j.trim().to_uppercase()).collect();
         let minimum = self.continuity.minimum_degree();
         if s > 1 && self.junction_continuity.is_empty() && self.degree < minimum {
-            bail!("{} continuity requires degree >= {minimum}, got {}", self.continuity.name(), self.degree);
+            bail!(
+                "{}",
+                crate::i18n::tf(
+                    "core-settings-continuity-degree",
+                    &[
+                        ("continuity", self.continuity.name().into()),
+                        ("minimum", crate::formatting::whole(minimum as u64)),
+                        ("degree", crate::formatting::whole(self.degree as u64))
+                    ]
+                )
+            );
         }
         if !self.junction_continuity.is_empty() {
             if self.junction_continuity.len() != s - 1 {
-                bail!("{s} sections have {} junction(s), but {} continuity entries were given", s - 1, self.junction_continuity.len());
+                bail!(
+                    "{}",
+                    crate::i18n::tf(
+                        "core-settings-continuity-entries",
+                        &[
+                            ("sections", crate::formatting::whole(s as u64)),
+                            ("junctions", crate::formatting::whole((s - 1) as u64)),
+                            ("entries", crate::formatting::whole(self.junction_continuity.len() as u64))
+                        ]
+                    )
+                );
             }
             for spec in &self.junction_continuity {
                 let bytes = spec.as_bytes();
                 if bytes.len() != 2 || !b"CG".contains(&bytes[0]) || !b"0123".contains(&bytes[1]) {
-                    bail!("Invalid junction continuity {}; use e.g. G2 or C1", bspline_varpro::numfmt::quoted(spec));
+                    bail!(
+                        "{}",
+                        crate::i18n::tf("core-settings-invalid-continuity", &[("spec", bspline_varpro::numfmt::quoted(spec).into())])
+                    );
                 }
                 let digit = (bytes[1] - b'0') as usize;
                 if digit > self.degree {
-                    bail!("{spec} continuity requires degree >= {digit}");
+                    bail!(
+                        "{}",
+                        crate::i18n::tf(
+                            "core-settings-spec-degree",
+                            &[("spec", spec.as_str().into()), ("minimum", crate::formatting::whole(digit as u64))]
+                        )
+                    );
                 }
             }
         }
@@ -288,7 +316,7 @@ impl Parameterization {
         match value {
             "centripetal" => Ok(Self::Centripetal),
             "arc_length" => Ok(Self::ArcLength),
-            _ => bail!("parameterization must be 'centripetal' or 'arc_length', got {}", bspline_varpro::numfmt::quoted(value)),
+            _ => bail!("{}", crate::i18n::tf("core-settings-parameterization", &[("value", bspline_varpro::numfmt::quoted(value).into())])),
         }
     }
 }
@@ -304,7 +332,7 @@ pub fn placement_from_value(value: &str) -> Result<KnotPlacement> {
     match value {
         "uniform" => Ok(KnotPlacement::Uniform),
         "free" => Ok(KnotPlacement::Free),
-        _ => bail!("knot_placement must be 'uniform' or 'free', got {}", bspline_varpro::numfmt::quoted(value)),
+        _ => bail!("{}", crate::i18n::tf("core-settings-knot-placement", &[("value", bspline_varpro::numfmt::quoted(value).into())])),
     }
 }
 
@@ -332,15 +360,24 @@ impl ToleranceMetric {
         match value {
             "max_deviation" => Ok(Self::MaxDeviation),
             "rms_deviation" => Ok(Self::RmsDeviation),
-            _ => bail!("tolerance_metric must be 'max_deviation' or 'rms_deviation', got {}", bspline_varpro::numfmt::quoted(value)),
+            _ => bail!("{}", crate::i18n::tf("core-settings-tolerance-metric", &[("value", bspline_varpro::numfmt::quoted(value).into())])),
         }
     }
 
-    /// The name as the window shows it.
+    /// The name in English, as the run log's columns and settings name it
+    /// ("Max deviation", the name of its column).
     pub fn name(self) -> &'static str {
         match self {
             Self::MaxDeviation => "Max deviation",
             Self::RmsDeviation => "RMS deviation",
+        }
+    }
+
+    /// The name as the window shows it, in the active language.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::MaxDeviation => crate::i18n::s("core-metric-max-deviation"),
+            Self::RmsDeviation => crate::i18n::s("core-metric-rms-deviation"),
         }
     }
 
@@ -396,10 +433,13 @@ impl Default for OptimizationConfig {
 impl OptimizationConfig {
     pub fn validated(self) -> Result<Self> {
         if let Some(t) = self.tolerance.filter(|t| t.is_nan() || *t <= 0.0) {
-            bail!("tolerance must be positive, got {}", bspline_varpro::numfmt::shortest(t));
+            bail!("{}", crate::i18n::tf("core-settings-tolerance-positive", &[("value", bspline_varpro::numfmt::shortest(t).into())]));
         }
         if !(0.0..=0.5).contains(&self.min_knot_gap) {
-            bail!("min_knot_gap must be between 0 and 0.5, got {}", bspline_varpro::numfmt::shortest(self.min_knot_gap));
+            bail!(
+                "{}",
+                crate::i18n::tf("core-settings-knot-gap", &[("value", bspline_varpro::numfmt::shortest(self.min_knot_gap).into())])
+            );
         }
         Ok(self)
     }
@@ -448,14 +488,22 @@ impl FitResult {
     pub fn check(&self) -> crate::Result<()> {
         let sections = self.section_control_points.len();
         if sections == 0 {
-            crate::bail!("it has no control points");
+            crate::bail!("{}", crate::i18n::t("core-curve-no-control-points"));
         }
         if self.section_knots.len() != sections {
-            crate::bail!("it has {sections} sections of control points but not as many knot vectors");
+            crate::bail!("{}", crate::i18n::tf("core-curve-knot-vectors", &[("sections", crate::formatting::whole(sections as u64))]));
         }
         for (i, (points, knots)) in self.section_control_points.iter().zip(&self.section_knots).enumerate() {
-            BSpline::new(self.degree, knots.clone(), points.clone())
-                .map_err(|e| crate::Error::new(format!("section {} is no curve of degree {} ({e})", i + 1, self.degree)))?;
+            BSpline::new(self.degree, knots.clone(), points.clone()).map_err(|e| {
+                crate::Error::new(crate::i18n::tf(
+                    "core-curve-section-degree",
+                    &[
+                        ("section", crate::formatting::whole((i + 1) as u64)),
+                        ("degree", crate::formatting::whole(self.degree as u64)),
+                        ("reason", e.to_string().into()),
+                    ],
+                ))
+            })?;
         }
         Ok(())
     }

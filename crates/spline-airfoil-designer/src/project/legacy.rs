@@ -414,6 +414,11 @@ fn mark_non_finite(text: &str) -> String {
 // ---------------------------------------------------------------------------
 // Decoding
 
+/// "The file is not a project file: {reason}."
+pub(super) fn not_a_project(reason: &str) -> String {
+    crate::i18n::tf("core-project-not-project", &[("reason", reason.into())])
+}
+
 /// Reads one part of a project, naming it in errors. The worker's messages
 /// are read with it too.
 pub(super) struct Part<'a> {
@@ -423,13 +428,13 @@ pub(super) struct Part<'a> {
 
 impl<'a> Part<'a> {
     pub(super) fn error(&self, message: impl std::fmt::Display) -> Error {
-        Error::new(format!("{}: {message}.", self.place))
+        super::places::error(self.place, &message.to_string())
     }
 
     pub(super) fn field(&self, key: &str) -> Result<&'a Json> {
         match self.json {
-            Json::Object(_) => self.json.get(key).ok_or_else(|| self.error(format_args!("the '{key}' field is missing"))),
-            _ => Err(self.error("it is not an object")),
+            Json::Object(_) => self.json.get(key).ok_or_else(|| self.error(crate::i18n::tf("core-json-missing", &[("key", key.into())]))),
+            _ => Err(self.error(crate::i18n::t("core-json-not-object"))),
         }
     }
 
@@ -445,7 +450,7 @@ impl<'a> Part<'a> {
             Json::Str(s) if s == "NaN" => Ok(f64::NAN),
             Json::Str(s) if s == "Infinity" => Ok(f64::INFINITY),
             Json::Str(s) if s == "-Infinity" => Ok(f64::NEG_INFINITY),
-            _ => Err(self.error(format_args!("'{key}' is not a number"))),
+            _ => Err(self.error(crate::i18n::tf("core-json-not-number", &[("key", key.into())]))),
         }
     }
 
@@ -465,7 +470,7 @@ impl<'a> Part<'a> {
         match v {
             Json::Int(i) if *i >= 0 => Ok(*i as usize),
             Json::Float(f) if *f >= 0.0 && f.fract() == 0.0 => Ok(*f as usize),
-            _ => Err(self.error(format_args!("'{key}' is not a count"))),
+            _ => Err(self.error(crate::i18n::tf("core-json-not-count", &[("key", key.into())]))),
         }
     }
 
@@ -481,14 +486,14 @@ impl<'a> Part<'a> {
         match self.optional(key) {
             None => Ok(default),
             Some(Json::Bool(b)) => Ok(*b),
-            Some(_) => Err(self.error(format_args!("'{key}' is not true or false"))),
+            Some(_) => Err(self.error(crate::i18n::tf("core-json-not-bool", &[("key", key.into())]))),
         }
     }
 
     pub(super) fn text_of(&self, key: &str, v: &'a Json) -> Result<&'a str> {
         match v {
             Json::Str(s) => Ok(s),
-            _ => Err(self.error(format_args!("'{key}' is not a text"))),
+            _ => Err(self.error(crate::i18n::tf("core-json-not-text", &[("key", key.into())]))),
         }
     }
 
@@ -503,7 +508,7 @@ impl<'a> Part<'a> {
     pub(super) fn list_of(&self, key: &str, v: &'a Json) -> Result<&'a [Json]> {
         match v {
             Json::Array(items) => Ok(items),
-            _ => Err(self.error(format_args!("'{key}' is not a list"))),
+            _ => Err(self.error(crate::i18n::tf("core-json-not-list", &[("key", key.into())]))),
         }
     }
 
@@ -517,7 +522,7 @@ impl<'a> Part<'a> {
             .map(|p| {
                 let xy = self.list_of(key, p)?;
                 if xy.len() < 2 {
-                    return Err(self.error(format_args!("a point of '{key}' has fewer than two coordinates")));
+                    return Err(self.error(crate::i18n::tf("core-json-point-short", &[("key", key.into())])));
                 }
                 Ok(Vec2::new(self.number_of(key, &xy[0])?, self.number_of(key, &xy[1])?))
             })
@@ -555,14 +560,14 @@ pub(super) fn decode_airfoil_with(json: &Json, place: &str, junctions: impl FnOn
     let n = coordinates.len();
     // Without points there is no section to make (and no last point).
     if n < 2 {
-        return Err(part.error("'coordinates' holds fewer than two points"));
+        return Err(part.error(crate::i18n::tf("core-json-few-points", &[("key", "coordinates".into())])));
     }
     let inside = junctions.iter().all(|p| match *p {
         Place::Point(j) => 1 <= j && j + 2 <= n,
         Place::Inserted { after, point } => after < n - 1 && point.x.is_finite() && point.y.is_finite(),
     });
     if !inside || junctions.windows(2).any(|w| w[1].order() <= w[0].order()) {
-        return Err(part.error("the junction indices do not split the coordinates"));
+        return Err(part.error(crate::i18n::t("core-json-junctions-split")));
     }
     let sections = split_at(&coordinates, &junctions);
     let (seams, split) = if part.bool_or("split_at_corners", false)? {
@@ -571,7 +576,7 @@ pub(super) fn decode_airfoil_with(json: &Json, place: &str, junctions: impl FnOn
             .iter()
             .map(|v| match v {
                 Json::Bool(b) => Ok(*b),
-                _ => Err(part.error("'corner_junctions' holds something other than true or false")),
+                _ => Err(part.error(crate::i18n::t("core-json-corner-junctions"))),
             })
             .collect::<Result<Vec<bool>>>()?;
         let layout = part
@@ -589,7 +594,7 @@ pub(super) fn decode_airfoil_with(json: &Json, place: &str, junctions: impl FnOn
             && of_layout.windows(2).all(|w| w[0] < w[1])
             && of_layout.iter().all(|&k| k + 1 < layout_sections);
         if !fits {
-            return Err(part.error("the corner and layout junctions do not describe the junction indices"));
+            return Err(part.error(crate::i18n::t("core-json-corners-layout")));
         }
         (seams, Split::at_corners(layout_sections, part.count_or("section_points", 0)?))
     } else {
@@ -621,7 +626,7 @@ fn decode_spline_config_said(json: &Json, place: &str) -> Result<(SplineConfig, 
     let unknown = (!ContinuityMode::ALL.iter().any(|m| m.name().eq_ignore_ascii_case(named))).then(|| named.to_string());
     let geometric = match part.optional("geometric_continuity") {
         Some(Json::Bool(b)) => *b,
-        Some(_) => return Err(part.error("'geometric_continuity' is not true or false")),
+        Some(_) => return Err(part.error(crate::i18n::tf("core-json-not-bool", &[("key", "geometric_continuity".into())]))),
         // Older projects stored "continuity_type": "GEOMETRIC" or "PARAMETRIC".
         None => part.text_or("continuity_type", "")?.eq_ignore_ascii_case("GEOMETRIC"),
     };
@@ -654,8 +659,8 @@ pub(super) fn decode_optimization_config(json: &Json, place: &str) -> Result<(Op
     let stored = part.text("optimizer")?;
     let (optimizer, known) = OptimizerType::from_value(stored);
     let warning = (stored.to_lowercase() != optimizer.value()).then(|| {
-        let verb = if known { "was retired" } else { "is unknown" };
-        format!("Optimizer '{stored}' {verb}; showing the run as {}.", optimizer.display_name())
+        let id = if known { "core-import-optimizer-retired" } else { "core-import-optimizer-unknown" };
+        crate::i18n::tf(id, &[("stored", stored.into()), ("shown", optimizer.display_name().into())])
     });
     let tolerance = part.opt_float("tolerance")?;
     let default_placement = if tolerance.is_none() { "uniform" } else { "free" };
@@ -786,7 +791,7 @@ fn decode_history(json: &Json, place: &str) -> Result<Vec<IterationRecord>> {
     let errors = lists.floats_of("error", lists.field("error")?)?;
     let times = lists.floats_of("time", lists.field("time")?)?;
     if errors.len() != iterations.len() || times.len() != iterations.len() {
-        return Err(part.error("its lists differ in length"));
+        return Err(part.error(crate::i18n::t("core-json-lists-differ")));
     }
     Ok(iterations
         .into_iter()
@@ -824,13 +829,23 @@ type SearchRead = (ToleranceSearch, Option<bool>, Option<String>);
 
 fn decode_run(json: &Json, place: &str, warnings: &mut Vec<String>) -> Result<RunRead> {
     let run = Part { json, place };
-    let control_points = Part { json, place: &format!("{place} control points") }.sections("section_control_points")?;
-    let (spline_config, unknown) = decode_spline_config_said(run.field("spline_config")?, &format!("{place} spline settings"))?;
-    let (optimization_config, warning) = decode_optimization_config(run.field("optimization_config")?, &format!("{place} fit settings"))?;
+    let control_points = Part { json, place: &crate::i18n::tf("core-place-control-points", &[("place", place.into())]) }
+        .sections("section_control_points")?;
+    let (spline_config, unknown) =
+        decode_spline_config_said(run.field("spline_config")?, &crate::i18n::tf("core-place-spline-settings", &[("place", place.into())]))?;
+    let (optimization_config, warning) = decode_optimization_config(
+        run.field("optimization_config")?,
+        &crate::i18n::tf("core-place-fit-settings", &[("place", place.into())]),
+    )?;
     warnings.extend(warning);
-    let grew = decode_grew(run.field("optimization_config")?, &format!("{place} fit settings"))?;
-    let result = decode_fit_result(run.field("result")?, &format!("{place} result"), control_points, spline_config.degree)?;
-    let loss_history = decode_history(json, &format!("{place} loss history"))?;
+    let grew = decode_grew(run.field("optimization_config")?, &crate::i18n::tf("core-place-fit-settings", &[("place", place.into())]))?;
+    let result = decode_fit_result(
+        run.field("result")?,
+        &crate::i18n::tf("core-place-result", &[("place", place.into())]),
+        control_points,
+        spline_config.degree,
+    )?;
+    let loss_history = decode_history(json, &crate::i18n::tf("core-place-loss-history", &[("place", place.into())]))?;
     let run = OptimizationRun {
         run_id: run.text("run_id")?.to_string(),
         number: run.count_or("number", 0)?,
@@ -847,13 +862,17 @@ fn decode_run(json: &Json, place: &str, warnings: &mut Vec<String>) -> Result<Ru
 
 fn decode_search(json: &Json, place: &str, warnings: &mut Vec<String>) -> Result<SearchRead> {
     let s = Part { json, place };
-    let (spline_config, unknown) = decode_spline_config_said(s.field("spline_config")?, &format!("{place} spline settings"))?;
-    let (optimization_config, warning) = decode_optimization_config(s.field("optimization_config")?, &format!("{place} fit settings"))?;
+    let (spline_config, unknown) =
+        decode_spline_config_said(s.field("spline_config")?, &crate::i18n::tf("core-place-spline-settings", &[("place", place.into())]))?;
+    let (optimization_config, warning) = decode_optimization_config(
+        s.field("optimization_config")?,
+        &crate::i18n::tf("core-place-fit-settings", &[("place", place.into())]),
+    )?;
     warnings.extend(warning);
     if optimization_config.tolerance.is_none() {
-        return Err(s.error("the search has no tolerance"));
+        return Err(s.error(crate::i18n::t("core-json-search-tolerance")));
     }
-    let grew = decode_grew(s.field("optimization_config")?, &format!("{place} fit settings"))?;
+    let grew = decode_grew(s.field("optimization_config")?, &crate::i18n::tf("core-place-fit-settings", &[("place", place.into())]))?;
     let search = ToleranceSearch {
         search_id: s.text("search_id")?.to_string(),
         number: s.count_or("number", 0)?,
@@ -891,7 +910,8 @@ pub(crate) fn parse_project(text: &str) -> Result<LoadedProject> {
 /// the other. The first that cannot be decoded is the list's error; those
 /// after it are not decoded.
 struct Items<T> {
-    noun: &'static str,
+    /// The place of the item of a number: "Run 3".
+    place: fn(usize) -> String,
     decode: fn(&Json, &str, &mut Vec<String>) -> Result<T>,
     items: Vec<T>,
     failed: Option<Error>,
@@ -899,8 +919,8 @@ struct Items<T> {
 }
 
 impl<T> Items<T> {
-    fn new(noun: &'static str, decode: fn(&Json, &str, &mut Vec<String>) -> Result<T>) -> Self {
-        Items { noun, decode, items: Vec::new(), failed: None, warnings: Vec::new() }
+    fn new(place: fn(usize) -> String, decode: fn(&Json, &str, &mut Vec<String>) -> Result<T>) -> Self {
+        Items { place, decode, items: Vec::new(), failed: None, warnings: Vec::new() }
     }
 
     /// Decodes the list's next item; the item when it could be.
@@ -908,7 +928,7 @@ impl<T> Items<T> {
         if self.failed.is_some() {
             return None;
         }
-        let place = format!("{} {}", self.noun, self.items.len() + 1);
+        let place = (self.place)(self.items.len() + 1);
         match (self.decode)(json, &place, &mut self.warnings) {
             Ok(item) => {
                 self.items.push(item);
@@ -935,18 +955,21 @@ impl<T> Items<T> {
 }
 
 fn runs_of_list() -> Items<RunRead> {
-    Items::new("Run", decode_run)
+    Items::new(|n| super::places::listed_run(n), decode_run)
 }
 
 fn searches_of_list() -> Items<SearchRead> {
-    Items::new("Search", decode_search)
+    Items::new(|n| super::places::listed_search(n), decode_search)
 }
 
 fn airfoils_of_list() -> Items<ProjectAirfoil> {
-    Items::new("Airfoil", |json, place, _| {
-        let id = Part { json, place }.text("airfoil_id")?.to_string();
-        Ok(ProjectAirfoil { id, data: decode_airfoil(json, place)? })
-    })
+    Items::new(
+        |n| super::places::airfoil(n),
+        |json, place, _| {
+            let id = Part { json, place }.text("airfoil_id")?.to_string();
+            Ok(ProjectAirfoil { id, data: decode_airfoil(json, place)? })
+        },
+    )
 }
 
 /// The lists of a project file that are read an item at a time.
@@ -1215,14 +1238,14 @@ impl ProjectReader {
         let ProjectReader { text, members, runs, searches, airfoils, whole, dispatched, importing, .. } = self;
         // The lists were read in steps, or are in the text read whole.
         let (json, runs, searches, airfoils) = if whole {
-            let json = Json::parse(&text).map_err(|e| Error::new(format!("The file is not a project file: {e}.")))?;
+            let json = Json::parse(&text).map_err(|e| Error::new(not_a_project(&super::said::serde_text(&e))))?;
             (json, None, None, None)
         } else {
             (Json::Object(members), runs, searches, airfoils)
         };
         drop(text);
         if !matches!(json, Json::Object(_)) {
-            bail!("The file is not a project file: it holds no project.");
+            bail!("{}", crate::i18n::t("core-project-holds-none"));
         }
         let version = match json.get("format_version") {
             // Only the first files, written by the Python app, had no version: a file without
@@ -1231,20 +1254,19 @@ impl ProjectReader {
             Some(Json::Str(s)) => s.clone(),
             Some(other) => other.to_text(),
         };
-        let major: u32 = version
-            .split('.')
-            .next()
-            .and_then(|m| m.trim().parse().ok())
-            .ok_or_else(|| Error::new(format!("Project file version {} is not valid.", bspline_varpro::numfmt::quoted(&version))))?;
+        let major: u32 = version.split('.').next().and_then(|m| m.trim().parse().ok()).ok_or_else(|| {
+            Error::new(crate::i18n::tf("core-project-version-invalid", &[("version", bspline_varpro::numfmt::quoted(&version).into())]))
+        })?;
         if major > 2 {
             if major == 3 && dispatched {
-                bail!("A project of format 3 must begin with its format_version.");
+                bail!("{}", crate::i18n::t("core-project-format3-begin"));
             }
-            bail!("Project file version {version} is not supported. Please update the application.");
+            bail!("{}", crate::i18n::tf("core-project-version-unsupported", &[("version", version.as_str().into())]));
         }
         let minor: u32 = version.split('.').nth(1).and_then(|m| m.trim().parse().ok()).unwrap_or(0);
         let mut warnings = Vec::new();
-        let root = Part { json: &json, place: "Run list" };
+        let run_list = crate::i18n::t("core-place-run-list");
+        let root = Part { json: &json, place: &run_list };
         let runs = match (runs, root.optional("optimization_runs")) {
             (Some(read), _) => Some(read),
             (None, Some(v)) => Some(runs_of_list().all(root.list_of("optimization_runs", v)?)),
@@ -1266,7 +1288,10 @@ impl ProjectReader {
         // so, by the number the file gives the run.
         if importing {
             for (i, named) in unknown.drain(..) {
-                warnings.push(format!("Run {}: continuity '{named}' is unknown; it is now G1.", runs[i].number));
+                warnings.push(crate::i18n::tf(
+                    "core-import-run-continuity",
+                    &[("run", crate::formatting::whole(runs[i].number as u64)), ("named", named.as_str().into())],
+                ));
             }
         }
         if major == 1 && minor < 1 {
@@ -1275,7 +1300,8 @@ impl ProjectReader {
             }
         }
         let empty = Json::Object(vec![]);
-        let m = Part { json: json.get("metadata").unwrap_or(&empty), place: "Metadata" };
+        let metadata = crate::i18n::t("core-place-metadata");
+        let m = Part { json: json.get("metadata").unwrap_or(&empty), place: &metadata };
         let metadata = ProjectMetadata {
             format_version: version.clone(),
             created: m.text_or("created", "")?.to_string(),
@@ -1317,7 +1343,10 @@ impl ProjectReader {
         number_searches(&mut searches);
         if importing {
             for (k, named) in unknown {
-                warnings.push(format!("Search {}: continuity '{named}' is unknown; it is now G1.", searches[k].number));
+                warnings.push(crate::i18n::tf(
+                    "core-import-search-continuity",
+                    &[("search", crate::formatting::whole(searches[k].number as u64)), ("named", named.as_str().into())],
+                ));
             }
         }
         let airfoils = if major < 2 {
@@ -1325,9 +1354,11 @@ impl ProjectReader {
             let id = new_id();
             runs.iter_mut().for_each(|r| r.airfoil = id.clone());
             searches.iter_mut().for_each(|s| s.airfoil = id.clone());
-            vec![ProjectAirfoil { id, data: decode_airfoil(Part { json: &json, place: "Airfoil" }.field("airfoil")?, "Airfoil")? }]
+            let place = super::places::some_airfoil();
+            vec![ProjectAirfoil { id, data: decode_airfoil(Part { json: &json, place: &place }.field("airfoil")?, &place)? }]
         } else {
-            let list = Part { json: &json, place: "Airfoil list" };
+            let airfoil_list = crate::i18n::t("core-place-airfoil-list");
+            let list = Part { json: &json, place: &airfoil_list };
             let airfoils = match airfoils {
                 Some(read) => read,
                 None => airfoils_of_list().all(list.list("airfoils")?),
@@ -1335,10 +1366,10 @@ impl ProjectReader {
             let airfoils: Vec<ProjectAirfoil> = airfoils.done(&mut warnings)?;
             let mut ids: HashSet<&str> = HashSet::new();
             if let Some(i) = airfoils.iter().position(|a| !ids.insert(a.id.as_str())) {
-                bail!("Airfoil {}: another airfoil has its id.", i + 1);
+                bail!("{}", crate::i18n::tf("core-project-airfoil-id-twice", &[("airfoil", (i + 1).into())]));
             }
             if let Some(i) = runs.iter().position(|r| !ids.contains(r.airfoil.as_str())) {
-                bail!("Run {}: its airfoil is not in the project.", i + 1);
+                bail!("{}", crate::i18n::tf("core-project-run-airfoil-missing", &[("run", (i + 1).into())]));
             }
             // A search fitted the airfoil of its runs.
             let mut fitted: HashMap<&str, &str> = HashMap::new();

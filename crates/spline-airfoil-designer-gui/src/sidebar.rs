@@ -11,7 +11,7 @@
 use eframe::egui::{self, Align, FontId, Layout, Rect, RichText, Sense, Ui, UiBuilder, Vec2};
 use spline_airfoil_designer::analysis::ToleranceSource;
 use spline_airfoil_designer::bspline_varpro::KnotPlacement;
-use spline_airfoil_designer::formatting::{format_count, number};
+use spline_airfoil_designer::formatting::number;
 use spline_airfoil_designer::geometry::{corners, cut_into_sections, leading_edge, side_of_place, split_into_sections, ChordFrame, Corner, Place, Side, Split};
 use spline_airfoil_designer::models::{OptimizationConfig, OptimizerType, Parameterization, SplineConfig, ToleranceMetric};
 use spline_airfoil_designer::Vec2 as Point;
@@ -24,10 +24,11 @@ use crate::job::LiveMode;
 use crate::settings::{FloatSweep, IntSweep, Settings};
 use crate::theme::{size, typeface, Glyph, GridRow, Palette, SettingsGrid, FIT_AREA_CHOICE, SETTINGS_CHOICES, SETTINGS_LABELS};
 use crate::widgets::{self, Field, IntOptions};
+use crate::i18n;
 
 /// The tooltip of the Airfoil block's Open button: it opens either kind of
 /// file the app opens.
-const OPEN_TIP: &str = "Open an airfoil coordinate file or a project (Ctrl+O)";
+const OPEN_TIP: &str = "window-open-tip";
 
 /// The trailing slot of the settings grid: a gap and one icon button.
 const SLOT: f32 = size::CONTROL_GAP + size::CONTROL_HEIGHT;
@@ -42,7 +43,22 @@ const BLOCK_END: f32 = 12.0;
 const SECTION_MOTION: f32 = 0.12;
 
 /// Where Goal's rows point to while Direct LSQ is chosen.
-const NEEDS_VARPRO: &str = "A tolerance search needs VarPro LM (Solver)";
+const NEEDS_VARPRO: &str = "window-needs-varpro";
+
+/// A tolerance's metric as the settings column names it: its canonical
+/// label (`theme::SETTINGS_LABELS`, `theme::SETTINGS_CHOICES`), shown in
+/// the active language by `i18n::label`.
+fn metric_label(metric: ToleranceMetric) -> &'static str {
+    match metric {
+        ToleranceMetric::MaxDeviation => "Max deviation",
+        ToleranceMetric::RmsDeviation => "RMS deviation",
+    }
+}
+
+/// A range of values: "8 to 30".
+fn range_words(from: impl ToString, to: impl ToString) -> String {
+    i18n::tf("window-range", &[("from", from.to_string().into()), ("to", to.to_string().into())])
+}
 
 /// A field of the settings that differs from the shown run's: the row it
 /// ticks, its name in the state line and the value the run used.
@@ -159,7 +175,7 @@ fn choice<T: PartialEq + Copy>(ui: &mut Ui, p: &Palette, value: &mut T, items: &
 fn sweep_to(ui: &mut Ui, p: &Palette) {
     let (rect, _) = ui.allocate_exact_size(Vec2::new(size::SWEEP_TO, size::CONTROL_HEIGHT), Sense::hover());
     let color = if ui.is_enabled() { p.pencil } else { p.disabled };
-    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, "to", FontId::proportional(typeface::BASE), color);
+    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, i18n::s("window-sweep-to"), FontId::proportional(typeface::BASE), color);
 }
 
 /// The widths of a sweep pair's ends across `width`: the first end and the
@@ -201,18 +217,18 @@ fn float_sweep(ui: &mut Ui, p: &Palette, sweep: &mut FloatSweep, width: f32, too
 
 /// What a junction's continuity asks of the curve there.
 pub(crate) fn continuity_tip(order: usize, geometric: bool) -> String {
-    let order = order.min(3);
-    if order == 0 {
-        let letter = if geometric { "G" } else { "C" };
-        return crate::i18n::tf("sidebar-continuity-g0", &[("letter", letter.into())]);
-    }
-    let what_key = ["", "sidebar-continuity-tangent", "sidebar-continuity-curvature", "sidebar-continuity-curvature-rate"][order];
-    if geometric {
-        crate::i18n::tf("sidebar-continuity-g", &[("order", order.into()), ("what", crate::i18n::t(what_key).into())])
-    } else {
-        let deriv_key = ["", "sidebar-continuity-deriv-1", "sidebar-continuity-deriv-2", "sidebar-continuity-deriv-3"][order];
-        crate::i18n::tf("sidebar-continuity-c", &[("order", order.into()), ("derivatives", crate::i18n::t(deriv_key).into())])
-    }
+    // A whole sentence for each order and kind.
+    let id = match (order.min(3), geometric) {
+        (0, true) => "window-continuity-g0",
+        (1, true) => "window-continuity-g1",
+        (2, true) => "window-continuity-g2",
+        (_, true) => "window-continuity-g3",
+        (0, false) => "window-continuity-c0",
+        (1, false) => "window-continuity-c1",
+        (2, false) => "window-continuity-c2",
+        (_, false) => "window-continuity-c3",
+    };
+    i18n::t(id)
 }
 
 /// Where the junctions of `sections` sections sit on a corner of the
@@ -225,41 +241,35 @@ fn corners_found(coords: &[Point], precision: i32, sections: usize) -> (String, 
     let le = leading_edge(coords).unwrap_or(Place::Point(0));
     // At x/c, along the chord.
     let frame = ChordFrame::of(coords);
+    // The places as a list ("x 0.400 and x 0.570"), and how many.
     let places = |corners: &[&Corner]| {
         let mut places: Vec<String> = vec![];
         for c in corners {
-            let place = if Place::Point(c.index) == le { "the leading edge".to_string() } else { format!("x {}", number(frame.along(coords[c.index]), ".3f")) };
+            let place = if Place::Point(c.index) == le {
+                i18n::t("window-place-leading-edge")
+            } else {
+                i18n::tf("window-place-x", &[("x", number(frame.along(coords[c.index]), ".3f").into())])
+            };
             if !places.contains(&place) {
                 places.push(place);
             }
         }
-        match places.split_last() {
-            Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
-            _ => places.concat(),
-        }
+        (i18n::and_list(&places), places.len())
     };
     let (clear, sparse): (Vec<&Corner>, Vec<&Corner>) = found.iter().partition(|c| !c.sparse);
     let joined: Vec<&Corner> = clear.iter().copied().filter(|c| junctions.contains(&Place::Point(c.index))).collect();
     if !joined.is_empty() {
-        return (format!("At {}", places(&joined)), "A junction sits on a point where the points bend sharply, far more than beside it.".into());
+        let (places, count) = places(&joined);
+        return (i18n::tf("window-corner-at", &[("places", places.into()), ("count", count.into())]), i18n::t("window-corner-at-tip"));
     }
     if sparse.iter().any(|c| junctions.contains(&Place::Point(c.index))) {
-        return (
-            "Unclear, sparse points".into(),
-            "The points bend sharply at a junction, but they are more than 1 % of
-the chord apart there, and the sides do not meet at the point: too
-few to tell a corner from a tight bend. Not joined with G0."
-                .into(),
-        );
+        return (i18n::t("window-corner-sparse"), i18n::t("window-corner-sparse-tip"));
     }
     if clear.is_empty() {
         return (String::new(), String::new());
     }
-    (
-        "No junction on a corner".into(),
-        format!("The points have a corner at {}, where the Sections setting places
-no junction: it is fitted like the rest of its side.", places(&clear)),
-    )
+    let (places, count) = places(&clear);
+    (i18n::t("window-corner-none"), i18n::tf("window-corner-none-tip", &[("places", places.into()), ("count", count.into())]))
 }
 
 /// For each junction of `sections` sections, whether it sits on a clear
@@ -270,17 +280,17 @@ fn corner_junctions(coords: &[Point], precision: i32, sections: usize) -> Vec<bo
     cut_into_sections(coords, Split::at_corners(sections, 0), Some(precision)).map(|(_, _, seams)| seams.iter().map(|s| s.corner).collect()).unwrap_or_default()
 }
 
-/// Where each junction of `sections` sections sits on `coords`: "the
-/// nose", "x 0.400, upper side" (x/c, along the chord).
-fn junction_places(coords: &[Point], sections: usize) -> Vec<String> {
+/// Where each junction of `sections` sections sits on `coords`: at the
+/// nose, or at x/c along the chord on a side ("x 0.400, upper side").
+fn junction_places(coords: &[Point], sections: usize) -> Vec<chain::Place> {
     let junctions = split_into_sections(coords, sections).map(|s| s.1).unwrap_or_default();
     let frame = ChordFrame::of(coords);
     junctions
         .iter()
         .map(|at| match side_of_place(coords, at) {
-            Side::Nose => "the nose".to_string(),
-            Side::Upper => format!("x {}, upper side", number(frame.along(at.point(coords)), ".3f")),
-            Side::Lower => format!("x {}, lower side", number(frame.along(at.point(coords)), ".3f")),
+            Side::Nose => chain::Place::Nose,
+            Side::Upper => chain::Place::Upper(number(frame.along(at.point(coords)), ".3f")),
+            Side::Lower => chain::Place::Lower(number(frame.along(at.point(coords)), ".3f")),
         })
         .collect()
 }
@@ -292,45 +302,50 @@ fn junction_places(coords: &[Point], sections: usize) -> Vec<String> {
 /// and a range is not the run's one value.
 pub fn differences(now: &Settings, then: &Settings) -> Vec<Difference> {
     let mut found = Vec::new();
-    let mut add = |key: &'static str, name: &str, differs: bool, used: String| {
+    // Each field by its name in the active language.
+    let mut add = |key: &'static str, name: &'static str, differs: bool, used: String| {
         if differs {
-            found.push(Difference { key, name: name.to_string(), used });
+            found.push(Difference { key, name: i18n::t(name), used });
         }
     };
+    let said = |id: &'static str| i18n::t(id);
     let g = |v: f64| number(v, ".3g");
     let close = |a: f64, b: f64| (a - b).abs() <= 1e-9 * a.abs().max(b.abs());
     let varpro = now.varpro() && then.varpro();
-    add("goal", "goal", now.varpro() && now.tolerance_goal != then.tolerance_goal, if then.tolerance_goal { "Tolerance" } else { "Fixed count" }.into());
+    let goal = i18n::label(if then.tolerance_goal { "Tolerance" } else { "Fixed count" });
+    add("goal", "window-field-goal", now.varpro() && now.tolerance_goal != then.tolerance_goal, goal.into());
     let searching = now.tolerance_mode() && then.tolerance_mode();
-    add("target", "target", searching && now.tolerance_metric != then.tolerance_metric, then.tolerance_metric.name().into());
-    let tolerance = now.tolerance_metric.name().to_lowercase();
-    add("tolerance", &tolerance, searching && !close(now.tolerance, then.tolerance), g(then.tolerance));
+    add("target", "window-field-target", searching && now.tolerance_metric != then.tolerance_metric, i18n::label(metric_label(then.tolerance_metric)).into());
+    let tolerance = match now.tolerance_metric {
+        ToleranceMetric::MaxDeviation => "window-field-max-deviation",
+        ToleranceMetric::RmsDeviation => "window-field-rms-deviation",
+    };
+    add("tolerance", tolerance, searching && !close(now.tolerance, then.tolerance), g(then.tolerance));
     let (degree, then_degree) = (now.degree.value.value, then.degree.value.value);
-    add("degree", "degree", now.degree.active || degree != then_degree, then_degree.to_string());
-    let count = if now.tolerance_mode() { "start count" } else { "control points" };
+    add("degree", "window-field-degree", now.degree.active || degree != then_degree, then_degree.to_string());
+    let count = if now.tolerance_mode() { "window-field-start-count" } else { "window-field-control-points" };
     let then_count = then.control_points.value.value;
     add("count", count, now.control_points.active || now.control_points.value.value != then_count, then_count.to_string());
-    add("bezier", "Bézier", now.bezier != then.bezier, if then.bezier { "single spans" } else { "several spans" }.into());
+    let spans = said(if then.bezier { "window-used-single-spans" } else { "window-used-several-spans" });
+    add("bezier", "window-field-bezier", now.bezier != then.bezier, spans);
     let then_sections = then.sections.value.value;
-    add("sections", "sections", now.sections.active || now.sections.value.value != then_sections, then_sections.to_string());
-    add("continuity", "continuity", now.has_junctions() && now.continuity_spec() != then.continuity_spec(), then.continuity_spec());
+    add("sections", "window-field-sections", now.sections.active || now.sections.value.value != then_sections, then_sections.to_string());
+    add("continuity", "window-field-continuity", now.has_junctions() && now.continuity_spec() != then.continuity_spec(), then.continuity_spec());
     let overrides = |s: &Settings| s.junction_overrides().contains(&true);
     let junctions_differ = now.junction_specs() != then.junction_specs() && (overrides(now) || overrides(then));
-    add("per_junction", "per junction", now.varpro() && now.has_junctions() && junctions_differ, then.junction_specs().join(", "));
-    add("corners", "corners", now.corners != then.corners, if then.corners { "G0 at corners" } else { "no G0 at corners" }.into());
-    add("optimizer", "optimizer", now.optimizer != then.optimizer, then.optimizer.display_name().into());
-    add("knots", "knots", varpro && now.knot_placement != then.knot_placement, placement_name(then.knot_placement).into());
+    add("per_junction", "window-field-per-junction", now.varpro() && now.has_junctions() && junctions_differ, then.junction_specs().join(", "));
+    let corners = said(if then.corners { "window-used-corners-g0" } else { "window-used-corners-none" });
+    add("corners", "window-field-corners", now.corners != then.corners, corners);
+    add("optimizer", "window-field-optimizer", now.optimizer != then.optimizer, then.optimizer.display_name().into());
+    add("knots", "window-field-knots", varpro && now.knot_placement != then.knot_placement, i18n::label(placement_name(then.knot_placement)).into());
     let lsq = !now.varpro() && !then.varpro();
-    add("parameterization", "parameterization", lsq && now.parameterization != then.parameterization, parameterization_name(then.parameterization).into());
+    let parameterization = i18n::label(parameterization_name(then.parameterization));
+    add("parameterization", "window-field-parameterization", lsq && now.parameterization != then.parameterization, parameterization.into());
     let free = |s: &Settings| s.view(false).free_knots;
-    add("knot_gap", "knot spacing", free(now) && free(then) && !close(now.knot_gap, then.knot_gap), number(then.knot_gap, ".3f"));
-    add("smoothing", "smoothing", varpro && (now.smoothing.active || !close(now.smoothing.value, then.smoothing.value)), g(then.smoothing.value));
-    add(
-        "junctions",
-        "junctions",
-        now.has_junctions() && now.optimize_junctions != then.optimize_junctions,
-        if then.optimize_junctions { "optimized positions" } else { "fixed positions" }.into(),
-    );
+    add("knot_gap", "window-field-knot-spacing", free(now) && free(then) && !close(now.knot_gap, then.knot_gap), number(then.knot_gap, ".3f"));
+    add("smoothing", "window-field-smoothing", varpro && (now.smoothing.active || !close(now.smoothing.value, then.smoothing.value)), g(then.smoothing.value));
+    let positions = said(if then.optimize_junctions { "window-used-optimized-positions" } else { "window-used-fixed-positions" });
+    add("junctions", "window-field-junctions", now.has_junctions() && now.optimize_junctions != then.optimize_junctions, positions);
     found
 }
 
@@ -377,32 +392,32 @@ pub fn step_words(from: &Settings, to: &Settings) -> String {
     match keys[..] {
         [] => String::new(),
         [key] => match (of(&before, key), of(&after, key)) {
-            (Some(a), Some(b)) if a.used != b.used => format!("{} {} to {}", b.name, a.used, b.used),
+            (Some(a), Some(b)) if a.used != b.used => {
+                i18n::tf("window-step-change", &[("name", b.name.into()), ("from", a.used.into()), ("to", b.used.into())])
+            }
             _ => name(key).unwrap_or_default(),
         },
         _ if keys.len() <= 3 => {
             let names: Vec<String> = keys.iter().filter_map(|&k| name(k)).collect();
-            match &names[..] {
-                [a, b] => format!("{a} and {b}"),
-                [a, b, c] => format!("{a}, {b} and {c}"),
-                _ => names.join(", "),
-            }
+            i18n::and_list(&names)
         }
-        _ => format!("{} settings", keys.len()),
+        _ => i18n::tf("window-step-settings", &[("count", keys.len().into())]),
     }
 }
 
 /// "Same as run 9", "Differs from run 9 in degree and smoothing": up to
-/// three fields, then how many more.
+/// three fields, then how many more. `reference` is the row compared as
+/// its words say it ([`App::compared_row`]: "run 9", "search 3").
 fn state_sentence(reference: &str, names: &[String]) -> String {
-    let list = match names {
-        [] => return format!("Same as {reference}"),
-        [one] => one.clone(),
-        [a, b] => format!("{a} and {b}"),
-        [a, b, c] => format!("{a}, {b} and {c}"),
-        [a, b, c, rest @ ..] => format!("{a}, {b}, {c} and {} more", rest.len()),
+    let fields = match names {
+        [] => return i18n::tf("window-state-same", &[("reference", reference.into())]),
+        [a, b, c, rest @ ..] if !rest.is_empty() => {
+            let first = [a, b, c].map(|n| n.as_str()).join(", ");
+            i18n::tf("window-state-more", &[("fields", first.into()), ("count", rest.len().into())])
+        }
+        names => i18n::and_list(names),
     };
-    format!("Differs from {reference} in {list}")
+    i18n::tf("window-state-differs", &[("reference", reference.into()), ("fields", fields.into())])
 }
 
 fn placement_name(placement: KnotPlacement) -> &'static str {
@@ -419,23 +434,42 @@ fn parameterization_name(parameterization: Parameterization) -> &'static str {
     }
 }
 
+/// The category of English's ordinal suffix of `n`: "one" for "1st",
+/// "two" for "2nd", "few" for "3rd", "other" for "4th" and "11th" (the
+/// messages choose the suffix by it; other languages need none).
+fn ordinal_category(n: usize) -> &'static str {
+    match (n % 10, n % 100) {
+        (_, 11..=13) => "other",
+        (1, _) => "one",
+        (2, _) => "two",
+        (3, _) => "few",
+        _ => "other",
+    }
+}
+
 /// "1st", "2nd", "23rd", "11th".
+#[cfg(test)]
 fn ordinal(n: usize) -> String {
-    let suffix = match (n % 10, n % 100) {
-        (_, 11..=13) => "th",
-        (1, _) => "st",
-        (2, _) => "nd",
-        (3, _) => "rd",
+    let suffix = match ordinal_category(n) {
+        "one" => "st",
+        "two" => "nd",
+        "few" => "rd",
         _ => "th",
     };
     format!("{n}{suffix}")
+}
+
+/// The arguments of a message that says `n` as an ordinal: `n` and its
+/// English suffix's category.
+fn ordinal_args(n: usize) -> [(&'static str, i18n::FluentValue<'static>); 2] {
+    [("n", n.to_string().into()), ("nth", ordinal_category(n).into())]
 }
 
 /// A value of an integer setting as its closed section names it: "5", or
 /// "5 to 7" while swept.
 fn range_of(w: &IntSweep) -> String {
     if w.active {
-        format!("{} to {}", w.value.value, w.end.value)
+        range_words(w.value.value, w.end.value)
     } else {
         w.value.value.to_string()
     }
@@ -448,8 +482,13 @@ pub(crate) fn fit_words(c: &SplineConfig, o: &OptimizationConfig, counts: Option
     let sections = c.num_sections.max(1);
     let count = count_text(counts.unwrap_or(&vec![c.num_control_points; sections]));
     let letter = if o.optimizer == OptimizerType::VarPro && c.geometric_continuity { 'G' } else { 'C' };
-    let joined = if sections > 1 { format!(", {letter}{}", c.continuity.order()) } else { String::new() };
-    format!("{count} control points, degree {}{joined}", c.degree)
+    let degree = c.degree.to_string();
+    if sections > 1 {
+        let continuity = format!("{letter}{}", c.continuity.order());
+        i18n::tf("window-fit-words-joined", &[("count", count.into()), ("degree", degree.into()), ("continuity", continuity.into())])
+    } else {
+        i18n::tf("window-fit-words", &[("count", count.into()), ("degree", degree.into())])
+    }
 }
 
 /// What a closed section's head says: its values in full, and in short
@@ -464,23 +503,31 @@ pub(crate) struct HeadValues {
 /// What Goal's closed head says.
 fn goal_values(s: &Settings) -> HeadValues {
     if s.tolerance_mode() {
-        let tolerance = format!("Tolerance {}", number(s.tolerance, ".3g"));
-        HeadValues { full: format!("{tolerance}, {}", s.tolerance_metric.name().to_lowercase()), short: tolerance }
+        let tolerance = || [("tolerance", number(s.tolerance, ".3g").into())];
+        let full = match s.tolerance_metric {
+            ToleranceMetric::MaxDeviation => "window-head-tolerance-max",
+            ToleranceMetric::RmsDeviation => "window-head-tolerance-rms",
+        };
+        HeadValues { full: i18n::tf(full, &tolerance()), short: i18n::tf("window-head-tolerance", &tolerance()) }
     } else {
-        HeadValues { full: "Fixed count".into(), short: "Fixed count".into() }
+        let fixed = i18n::label("Fixed count");
+        HeadValues { full: fixed.into(), short: fixed.into() }
     }
 }
 
 /// What Curve's closed head says: in short the count as "2 × 25", as the
 /// plan line and the log write it.
 fn curve_values(s: &Settings) -> HeadValues {
-    let from = if s.tolerance_mode() { "from " } else { "" };
+    let from = s.tolerance_mode();
     let count = range_of(&s.control_points);
-    let sections = if s.sections.active || s.sections.value.value != 1 { format!("{} sections", range_of(&s.sections)) } else { "1 section".into() };
-    let together = if s.sections.active || s.sections.value.value != 1 { format!("{} × {count}", range_of(&s.sections)) } else { count.clone() };
-    let degree = format!("Degree {}", range_of(&s.degree));
-    let mut full = vec![degree.clone(), format!("{from}{count} control points"), sections];
-    let mut short = vec![degree, format!("{from}{together}")];
+    let several = s.sections.active || s.sections.value.value != 1;
+    let sections = if several { i18n::tf("window-head-sections", &[("sections", range_of(&s.sections).into())]) } else { i18n::t("window-head-one-section") };
+    let together = if several { format!("{} × {count}", range_of(&s.sections)) } else { count.clone() };
+    let degree = i18n::tf("window-head-degree", &[("degree", range_of(&s.degree).into())]);
+    let counted = i18n::tf(if from { "window-head-count-from" } else { "window-head-count" }, &[("count", count.into())]);
+    let together = if from { i18n::tf("window-head-from", &[("count", together.into())]) } else { together };
+    let mut full = vec![degree.clone(), counted, sections];
+    let mut short = vec![degree, together];
     if s.has_junctions() || s.sections.active {
         full.push(s.continuity_spec());
         short.push(s.continuity_spec());
@@ -495,11 +542,18 @@ fn curve_values(s: &Settings) -> HeadValues {
 /// What Solver's closed head says: in short the knots without the word.
 fn solver_values(s: &Settings) -> HeadValues {
     if s.varpro() {
-        let smoothing = if s.smoothing.active { format!("{} to {}", number(s.smoothing.value, ".3g"), number(s.smoothing.end, ".3g")) } else { number(s.smoothing.value, ".3g") };
-        let knots = placement_name(s.knot_placement).to_lowercase();
-        HeadValues { full: format!("VarPro LM, {knots} knots, smoothing {smoothing}"), short: format!("VarPro LM, {knots}, smoothing {smoothing}") }
+        let smoothing = if s.smoothing.active { range_words(number(s.smoothing.value, ".3g"), number(s.smoothing.end, ".3g")) } else { number(s.smoothing.value, ".3g") };
+        let (full, short) = match s.knot_placement {
+            KnotPlacement::Uniform => ("window-head-varpro-uniform", "window-head-varpro-uniform-short"),
+            KnotPlacement::Free => ("window-head-varpro-free", "window-head-varpro-free-short"),
+        };
+        let args = [("smoothing", smoothing.into())];
+        HeadValues { full: i18n::tf(full, &args), short: i18n::tf(short, &args) }
     } else {
-        let full = format!("Direct LSQ, {}", parameterization_name(s.parameterization).to_lowercase());
+        let full = i18n::t(match s.parameterization {
+            Parameterization::Centripetal => "window-head-lsq-centripetal",
+            Parameterization::ArcLength => "window-head-lsq-arc-length",
+        });
         HeadValues { full: full.clone(), short: full }
     }
 }
@@ -620,8 +674,8 @@ impl App {
     fn compared_row(&self) -> Option<(String, Row)> {
         let shown = self.projects.shown()?;
         match shown.search.filter(|&n| self.projects.search(n).is_some()) {
-            Some(n) => Some((format!("search {n}"), Row::Search(n))),
-            None => Some((format!("run {}", shown.number), Row::Run(shown.number))),
+            Some(n) => Some((i18n::tf("window-ref-search", &[("search", n.to_string().into())]), Row::Search(n))),
+            None => Some((i18n::tf("window-ref-run", &[("run", shown.number.to_string().into())]), Row::Run(shown.number))),
         }
     }
 
@@ -637,13 +691,17 @@ impl App {
     /// compared.
     fn state(&self) -> State {
         if self.fitting() {
-            return State { line: "Fitting with these settings. Esc cancels.".into(), ..State::default() };
+            return State { line: i18n::t("window-state-fitting"), ..State::default() };
         }
         let Some((found, name, row)) = self.compared_row().and_then(|(name, row)| Some((self.differences_from(row)?, name, row))) else {
-            return State { line: "No run shown".into(), ..State::default() };
+            return State { line: i18n::t("window-state-no-run"), ..State::default() };
         };
-        let mut named = name.clone();
-        named[..1].make_ascii_uppercase();
+        // The tick's tooltip: "Run 9 used 5".
+        let used = |value: &str| match row {
+            Row::Search(n) => i18n::tf("window-tick-search", &[("search", n.to_string().into()), ("value", value.into())]),
+            Row::Run(n) => i18n::tf("window-tick-run", &[("run", n.to_string().into()), ("value", value.into())]),
+            Row::Airfoil(_) => value.to_string(),
+        };
         let names: Vec<String> = found.iter().map(|d| d.name.clone()).collect();
         // Load settings has nothing to load where the fields hold the
         // settings of the row selected, compared or not.
@@ -653,7 +711,7 @@ impl App {
             Some(s) => self.differences_from(s).is_some_and(|d| d.is_empty()),
             None => false,
         };
-        State { line: state_sentence(&name, &names), ticks: found.iter().map(|d| (d.key, format!("{named} used {}", d.used))).collect(), loaded }
+        State { line: state_sentence(&name, &names), ticks: found.iter().map(|d| (d.key, used(&d.used))).collect(), loaded }
     }
 
     /// The column's top row: its name, Restore default settings and Load
@@ -674,26 +732,28 @@ impl App {
             row => Some(row),
         });
         let tip = match selected {
-            Some(Row::Run(n)) if state.loaded => format!("These fields hold the settings of run {n}"),
-            Some(Row::Search(n)) if state.loaded => format!("These fields hold the settings of search {n}"),
-            Some(Row::Run(n)) => format!("Load the settings of run {n} into these fields (Enter in the log)"),
-            Some(Row::Search(n)) => format!("Load the settings of search {n} into these fields (Enter in the log)"),
-            _ => "Load the settings of the selected run into these fields: select one run".to_string(),
+            Some(Row::Run(n)) if state.loaded => i18n::tf("window-load-holds-run", &[("run", n.to_string().into())]),
+            Some(Row::Search(n)) if state.loaded => i18n::tf("window-load-holds-search", &[("search", n.to_string().into())]),
+            Some(Row::Run(n)) => i18n::tf("window-load-run", &[("run", n.to_string().into())]),
+            Some(Row::Search(n)) => i18n::tf("window-load-search", &[("search", n.to_string().into())]),
+            _ => i18n::t("window-load-select-one"),
         };
         let enabled = selected.is_some() && !self.fitting() && !state.loaded;
         // Restore default settings just left of it, the same kind of icon.
         let restore = load.translate(Vec2::new(-(size::CONTROL_HEIGHT + size::CONTROL_GAP), 0.0));
         let why_not = self.restore_defaults_why_not();
-        let restore_tip = why_not.unwrap_or(crate::app::RESTORE_DEFAULTS_TIP);
-        if place(ui, restore, "restore_defaults", |ui| widgets::named_icon_button(ui, &p, Glyph::Reset, why_not.is_none(), "Restore default settings", restore_tip)).clicked() {
+        let restore_tip = why_not.unwrap_or(crate::app::restore_defaults_tip());
+        let restore_name = i18n::s("window-restore-defaults");
+        if place(ui, restore, "restore_defaults", |ui| widgets::named_icon_button(ui, &p, Glyph::Reset, why_not.is_none(), restore_name, restore_tip)).clicked() {
             self.restore_default_settings();
         }
-        if place(ui, load, "load_settings", |ui| widgets::named_icon_button(ui, &p, Glyph::LoadSettings, enabled, "Load settings", &tip)).clicked() {
+        let load_name = i18n::s("window-load-settings");
+        if place(ui, load, "load_settings", |ui| widgets::named_icon_button(ui, &p, Glyph::LoadSettings, enabled, load_name, &tip)).clicked() {
             if let Some(row) = selected {
                 self.load_settings(row);
             }
         }
-        if place(ui, row.slot, "hide_sidebar", |ui| widgets::flat_icon_button(ui, &p, Glyph::ChevronLeft, "Hide the sidebar (Ctrl+B)")).clicked() {
+        if place(ui, row.slot, "hide_sidebar", |ui| widgets::flat_icon_button(ui, &p, Glyph::ChevronLeft, i18n::s("window-hide-sidebar"))).clicked() {
             self.set_sidebar_visible(false);
         }
         // The state line, as wide as the controls: at most two lines.
@@ -711,7 +771,7 @@ impl App {
             .exact_size(size::RAIL)
             .frame(egui::Frame::new().fill(p.frame).inner_margin(egui::Margin { left: 1, right: 1, top: 2, bottom: 2 }))
             .show(ui, |ui| {
-                if widgets::flat_icon_button(ui, &p, Glyph::ChevronRight, "Show the sidebar (Ctrl+B)").clicked() {
+                if widgets::flat_icon_button(ui, &p, Glyph::ChevronRight, i18n::s("window-show-sidebar")).clicked() {
                     self.set_sidebar_visible(true);
                 }
             });
@@ -725,17 +785,18 @@ impl App {
         let row = form.grid.row(rect.shrink2(Vec2::new(form.inset, 0.0)));
         ui.painter().text(row.label.left_center(), egui::Align2::LEFT_CENTER, crate::i18n::s("label-airfoil"), crate::fonts::bold_id(typeface::BASE), p.ink);
         let fitting = self.fitting();
-        if place(ui, row.slot, "open", |ui| widgets::named_icon_button(ui, p, Glyph::Open, !fitting, "Open...", OPEN_TIP)).clicked() {
+        let (open_name, open_tip) = (i18n::s("window-open-button"), i18n::s(OPEN_TIP));
+        if place(ui, row.slot, "open", |ui| widgets::named_icon_button(ui, p, Glyph::Open, !fitting, open_name, open_tip)).clicked() {
             self.on_open();
         }
         let (name, said, detail) = match &self.airfoil {
             Some(a) => (
                 a.display_name().to_string(),
                 a.description().map(str::to_string),
-                format!("{}, {}", format_count(a.coordinates.len(), "point"), format_count(a.precision.max(0) as usize, "decimal")),
+                i18n::tf("window-airfoil-detail", &[("points", i18n::count(a.coordinates.len())), ("decimals", i18n::count(a.precision.max(0) as usize))]),
             ),
             // The empty state invites its one action, with its key.
-            None => ("No airfoil loaded".to_string(), None, "Open a .dat file or a project (Ctrl+O)".to_string()),
+            None => (i18n::t("window-no-airfoil-loaded"), None, i18n::t("window-no-airfoil-hint")),
         };
         // On hover: what the file says of its airfoil in its first line,
         // and where the file is.
@@ -805,7 +866,7 @@ impl App {
         let s = &mut self.settings;
         let varpro = s.varpro();
         let view = s.view(false);
-        let why = if varpro { "" } else { NEEDS_VARPRO };
+        let why = if varpro { "" } else { i18n::s(NEEDS_VARPRO) };
         let row = form.row(ui, "Goal", "goal", varpro, why, size::CONTROL_HEIGHT);
         place(ui, row.control, "goal", |ui| {
             ui.add_enabled_ui(varpro, |ui| {
@@ -836,10 +897,10 @@ impl App {
                     &p,
                     &mut s.tolerance_metric,
                     &[
-                        (ToleranceMetric::MaxDeviation, ToleranceMetric::MaxDeviation.name(), crate::i18n::s("sidebar-target-max-tip")),
+                        (ToleranceMetric::MaxDeviation, metric_label(ToleranceMetric::MaxDeviation), crate::i18n::s("sidebar-target-max-tip")),
                         (
                             ToleranceMetric::RmsDeviation,
-                            ToleranceMetric::RmsDeviation.name(),
+                            metric_label(ToleranceMetric::RmsDeviation),
                             crate::i18n::s("sidebar-target-rms-tip"),
                         ),
                     ],
@@ -853,13 +914,13 @@ impl App {
             ToleranceMetric::MaxDeviation => "sidebar-tol-max-tip",
             ToleranceMetric::RmsDeviation => "sidebar-tol-rms-tip",
         });
-        let row = form.row(ui, s.tolerance_metric.name(), "tolerance", view.tolerance_mode && !s.auto_tolerance, target_why, size::CONTROL_HEIGHT);
+        let row = form.row(ui, metric_label(s.tolerance_metric), "tolerance", view.tolerance_mode && !s.auto_tolerance, target_why, size::CONTROL_HEIGHT);
         let has_airfoil = self.airfoil.is_some();
         place(ui, row.control, "tolerance", |ui| {
             ui.add_enabled_ui(view.tolerance_mode, |ui| {
                 if s.auto_tolerance {
                     // Set by the rule, not typed: the value in pencil.
-                    let text = if has_airfoil { number(s.tolerance, ".3g") } else { "From the airfoil".into() };
+                    let text = if has_airfoil { number(s.tolerance, ".3g") } else { i18n::t("window-from-airfoil") };
                     let tip = if target_why.is_empty() { crate::i18n::s("sidebar-tol-auto-derived-tip") } else { target_why };
                     widgets::derived_value(ui, &p, &text, row.control.width(), tip);
                 } else {
@@ -881,11 +942,11 @@ impl App {
             self.update_auto_tolerance();
         }
         if let (true, Some(source)) = (auto && has_airfoil, self.tolerance_source) {
-            let note = match source {
-                ToleranceSource::Decimals => "One unit of the file's last decimal",
-                ToleranceSource::Noise => "Set by the noise of the points",
-                ToleranceSource::Size => "One millionth of the chord",
-            };
+            let note = i18n::s(match source {
+                ToleranceSource::Decimals => "window-tol-decimals",
+                ToleranceSource::Noise => "window-tol-noise",
+                ToleranceSource::Size => "window-tol-size",
+            });
             form.note(ui, note, view.tolerance_mode);
         }
     }
@@ -968,7 +1029,7 @@ impl App {
                     spec,
                     overridden: overrides.get(i).copied().unwrap_or(false),
                     corner: on_corner.get(i).copied().unwrap_or(false).then(|| corner.clone()),
-                    place: places.as_ref().and_then(|p| p.get(i)).cloned().unwrap_or_default(),
+                    place: places.as_ref().and_then(|p| p.get(i)).cloned().unwrap_or(chain::Place::Unknown),
                 })
                 .collect();
             let tip = if view.has_junctions { crate::i18n::s("sidebar-per-junction-tip") } else { none };
@@ -1094,7 +1155,7 @@ impl App {
             r.cancel();
         } else if self.preparing.take().is_some() {
             // Not started yet: nothing to wait for.
-            self.set_status("Cancelled");
+            self.set_status(i18n::t("window-cancelled"));
         }
     }
 
@@ -1130,18 +1191,24 @@ impl App {
         if self.fitting() {
             // Busy: Cancel in its place, with how far the job is.
             let (progress, share) = match self.running.as_ref().map(|r| r.progress()) {
-                Some(Progress::Fit { evaluations }) => (format!("{evaluations} evaluation{}", if evaluations == 1 { "" } else { "s" }), None),
-                Some(Progress::Search { fit }) => (format!("searching, fit {fit}"), None),
-                Some(Progress::Steps { done, of }) => (format!("{} of {of}", (done + 1).min(of)), Some(done as f32 / of.max(1) as f32)),
+                Some(Progress::Fit { evaluations }) => (i18n::tf("window-progress-evaluations", &[("count", evaluations.into())]), None),
+                Some(Progress::Search { fit }) => (i18n::tf("window-progress-search", &[("fit", fit.to_string().into())]), None),
+                Some(Progress::Steps { done, of }) => {
+                    let args = [("done", (done + 1).min(of).to_string().into()), ("of", of.to_string().into())];
+                    (i18n::tf("window-progress-steps", &args), Some(done as f32 / of.max(1) as f32))
+                }
                 None => (String::new(), None),
             };
             let cancelling = self.running.as_ref().is_some_and(|r| r.live().cancelled());
             // Named for the job: a sweep, several airfoils or a search asks
             // first.
-            let tip = crate::i18n::s(match self.running.as_ref().and_then(|r| r.cancel_question()).map(|(title, _)| title) {
-                Some("Cancel sweep") => "sidebar-cancel-sweep-tip",
-                Some(crate::fitting::CANCEL_FITTING) => "sidebar-cancel-airfoils-tip",
-                Some("Cancel search") => "sidebar-cancel-search-tip",
+            // (By the job's kind, as its question asks: not by the question's
+            // words, which are the user's language.)
+            use crate::fitting::Running;
+            let tip = crate::i18n::s(match self.running.as_ref() {
+                Some(Running::Sweep(..)) => "sidebar-cancel-sweep-tip",
+                Some(Running::Airfoils(..)) => "sidebar-cancel-airfoils-tip",
+                Some(r @ Running::Fit(_)) if r.configs().1.tolerance.is_some() => "sidebar-cancel-search-tip",
                 _ => "sidebar-cancel-fit-tip",
             });
             if widgets::busy_button(ui, &p, reach, &progress, share, cancelling).on_hover_text(tip).clicked() {
@@ -1151,14 +1218,14 @@ impl App {
             // Without an airfoil there is nothing to fit: the plan line
             // says how to start.
             let ready = self.airfoil.is_some();
-            let tip = crate::i18n::s(if ready { "sidebar-fit-tip" } else { "menu-open-airfoil-to-fit" });
+            let tip = crate::i18n::s(if ready { "sidebar-fit-tip" } else { "window-open-airfoil-to-fit" });
             // The chevron opens the fits of several airfoils, each item
             // with why it is not available; with no project there are none.
             let more_ready = !self.projects.airfoils().is_empty();
             let more_tip = crate::i18n::s(if more_ready { "sidebar-fit-batch-tip" } else { "sidebar-fit-batch-disabled" });
             let (all, selected) = (self.fit_all_label(), self.fit_selected_label());
             let entries = [(all.as_str(), ""), (selected.as_str(), "")];
-            let (fit, more) = widgets::split_primary_button(ui, &p, crate::i18n::s("label-fit-spline"), "Ctrl+Enter", reach, ready, FIT_MORE, more_ready, FIT_MORE_PLACE, |ui, more| {
+            let (fit, more) = widgets::split_primary_button(ui, &p, crate::i18n::s("label-fit-spline"), "Ctrl+Enter", reach, ready, fit_more(), more_ready, FIT_MORE_PLACE, |ui, more| {
                 widgets::alt_down_opens(ui, more);
                 egui::Popup::menu(more)
                     .style(crate::app::menu_items_style(&p))
@@ -1184,14 +1251,13 @@ impl App {
             return running.doing();
         }
         if self.fitting() {
-            return "Starting the fit.".into();
+            return i18n::t("window-plan-starting");
         }
         if self.airfoil.is_none() {
-            return "Open an airfoil to fit it (Ctrl+O)".into();
+            return i18n::t("window-open-airfoil-to-fit");
         }
         let s = &self.settings;
         let sections = s.sections.value.value.max(1);
-        let joined = if sections > 1 { format!(", {}", s.continuity_spec()) } else { String::new() };
         let degree = s.degree.value.value;
         if s.sweeping() {
             let axes = crate::settings::sweep_axes(s);
@@ -1206,16 +1272,22 @@ impl App {
             return sweep_plan(s, fits, left_out);
         }
         if s.tolerance_mode() {
-            let within = match s.tolerance_metric {
-                ToleranceMetric::MaxDeviation => "keep every point within",
-                ToleranceMetric::RmsDeviation => "keep the RMS deviation within",
+            let id = match s.tolerance_metric {
+                ToleranceMetric::MaxDeviation => "window-plan-tolerance-max",
+                ToleranceMetric::RmsDeviation => "window-plan-tolerance-rms",
             };
             let start = s.control_points.value.value;
-            return format!("Tolerance search: the fewest control points, from {start}, that {within} {}.", number(s.tolerance, ".3g"));
+            return i18n::tf(id, &[("start", start.to_string().into()), ("tolerance", number(s.tolerance, ".3g").into())]);
         }
         let count = s.control_points.value.value;
         let count = if sections > 1 { format!("{sections} × {count}") } else { count.to_string() };
-        format!("Fit {count} control points, degree {degree}{joined}.")
+        let count: (&str, i18n::FluentValue) = ("count", count.into());
+        let degree: (&str, i18n::FluentValue) = ("degree", degree.to_string().into());
+        if sections > 1 {
+            i18n::tf("window-plan-fit-joined", &[count, degree, ("continuity", s.continuity_spec().into())])
+        } else {
+            i18n::tf("window-plan-fit", &[count, degree])
+        }
     }
 }
 
@@ -1228,34 +1300,57 @@ impl crate::fitting::Running {
             (Running::Fit(_), Progress::Search { fit }) => {
                 let refits = self.live().refits();
                 let sections = config.num_sections.max(1);
+                let fit: (&str, i18n::FluentValue) = ("fit", fit.to_string().into());
                 match refits.last() {
                     // As the readout writes them: "2 × 13", or "13, 12" where
                     // a section at a corner takes fewer.
-                    Some(last) => format!(
-                        "Tolerance search: fit {fit}; the last fitted {} control points with a {} of {}.",
-                        count_text(&last.counts),
-                        options.tolerance_metric.name().to_lowercase(),
-                        number(last.error, ".2e")
-                    ),
-                    None => format!("Tolerance search: fit {fit}, from {} control points.", count_text(&vec![config.num_control_points; sections])),
+                    Some(last) => {
+                        let id = match options.tolerance_metric {
+                            ToleranceMetric::MaxDeviation => "window-doing-search-last-max",
+                            ToleranceMetric::RmsDeviation => "window-doing-search-last-rms",
+                        };
+                        i18n::tf(id, &[fit, ("counts", count_text(&last.counts).into()), ("error", number(last.error, ".2e").into())])
+                    }
+                    None => i18n::tf("window-doing-search", &[fit, ("counts", count_text(&vec![config.num_control_points; sections]).into())]),
                 }
             }
-            (Running::Fit(job), _) => format!("Fitting {}.", fit_words(config, options, job.counts.as_deref())),
+            (Running::Fit(job), _) => i18n::tf("window-doing-fit", &[("what", fit_words(config, options, job.counts.as_deref()).into())]),
             (Running::Sweep(..), Progress::Steps { done, of }) => {
-                let step = self.step_label().map(|l| format!(": {l}")).unwrap_or_default();
-                let lowest = self.lowest_so_far().map(|rms| format!(" Lowest RMS deviation so far {}.", number(rms, ".2e"))).unwrap_or_default();
-                format!("Fitting the {} of {of}{step}.{lowest}", ordinal(done + 1))
+                let mut args = ordinal_args(done + 1).to_vec();
+                args.push(("of", of.to_string().into()));
+                let said = match self.step_label() {
+                    Some(step) => {
+                        args.push(("step", step.into()));
+                        i18n::tf("window-doing-sweep-step", &args)
+                    }
+                    None => i18n::tf("window-doing-sweep", &args),
+                };
+                match self.lowest_so_far() {
+                    Some(rms) => format!("{said} {}", i18n::tf("window-doing-lowest", &[("rms", number(rms, ".2e").into())])),
+                    None => said,
+                }
             }
             (Running::Airfoils(..), _) => {
                 let (name, place, of) = self.airfoil_label().unwrap_or_default();
-                let step = self.step_label().map(|l| format!(": {l}")).unwrap_or_default();
-                match of {
-                    // The selection's one airfoil.
-                    1 => format!("Fitting {name}{step}."),
-                    _ => format!("Fitting {name}, the {} of {of} airfoils{step}.", ordinal(place)),
+                let step = self.step_label();
+                let mut args: Vec<(&str, i18n::FluentValue)> = vec![("name", name.into())];
+                // The selection's one airfoil.
+                if of != 1 {
+                    args.extend(ordinal_args(place));
+                    args.push(("of", of.to_string().into()));
                 }
+                let id = match (of, &step) {
+                    (1, None) => "window-doing-airfoil",
+                    (1, Some(_)) => "window-doing-airfoil-step",
+                    (_, None) => "window-doing-airfoils",
+                    (_, Some(_)) => "window-doing-airfoils-step",
+                };
+                if let Some(step) = step {
+                    args.push(("step", step.into()));
+                }
+                i18n::tf(id, &args)
             }
-            _ => format!("Fitting {}.", fit_words(config, options, None)),
+            _ => i18n::tf("window-doing-fit", &[("what", fit_words(config, options, None).into())]),
         }
     }
 }
@@ -1269,36 +1364,46 @@ const FIT_MORE_PLACE: widgets::MenuPlace = widgets::MenuPlace {
     estimate: widgets::MenuPlace::menu_rows(2),
 };
 
-/// The tooltip of Fit spline's chevron, and its name for assistive tools.
+/// The tooltip of Fit spline's chevron, and its name for assistive tools,
+/// in English as the tests name it ([`fit_more`] in the active language).
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) const FIT_MORE: &str = "Fit all the airfoils or the selected ones";
+
+/// The tooltip of Fit spline's chevron, and its name for assistive tools.
+fn fit_more() -> &'static str {
+    i18n::s("window-fit-more")
+}
 
 /// What a sweep of `s` will do: `fits` steps, each a fit or a tolerance
 /// search, and every setting they use, the swept ones as ranges and the
 /// others as their values; then how many combinations it leaves out.
 /// "23 fits: control points 8 to 30, degree 5, G3."
 fn sweep_plan(s: &Settings, fits: usize, left_out: usize) -> String {
-    let ends = |values: Vec<usize>| format!("{} to {}", values.first().copied().unwrap_or(0), values.last().copied().unwrap_or(0));
+    let ends = |values: Vec<usize>| range_words(values.first().copied().unwrap_or(0), values.last().copied().unwrap_or(0));
     let searching = s.tolerance_mode();
     let sections = s.sections.value.value.max(1);
     let count = s.control_points.value.value;
     let mut parts = Vec::new();
+    let counted: (&str, i18n::FluentValue) = ("count", count.to_string().into());
+    let sections_arg: (&str, i18n::FluentValue) = ("sections", sections.to_string().into());
     // The count, with the sections where they are one value: "2 × 25".
     parts.push(if searching {
-        format!("from {count} control points")
+        i18n::tf("window-sweep-from-count", &[counted.clone()])
     } else if s.control_points.active {
-        format!("control points {}", ends(s.control_points.values()))
+        i18n::tf("window-sweep-count-range", &[("range", ends(s.control_points.values()).into())])
     } else if s.sections.active {
-        format!("{count} control points a section")
+        i18n::tf("window-sweep-count-per-section", &[counted.clone()])
     } else if sections > 1 {
-        format!("{sections} × {count} control points")
+        i18n::tf("window-sweep-count-sections", &[sections_arg.clone(), counted.clone()])
     } else {
-        format!("{count} control points")
+        i18n::tf("window-head-count", &[counted.clone()])
     });
-    parts.push(if s.degree.active { format!("degree {}", ends(s.degree.values())) } else { format!("degree {}", s.degree.value.value) });
+    let degree = if s.degree.active { ends(s.degree.values()) } else { s.degree.value.value.to_string() };
+    parts.push(i18n::tf("window-sweep-degree", &[("degree", degree.into())]));
     if s.sections.active {
-        parts.push(format!("sections {}", ends(s.sections.values())));
+        parts.push(i18n::tf("window-sweep-sections-range", &[("range", ends(s.sections.values()).into())]));
     } else if sections > 1 && (searching || s.control_points.active) {
-        parts.push(format!("{sections} sections"));
+        parts.push(i18n::tf("window-head-sections", &[sections_arg]));
     }
     // How they join, wherever a step has junctions.
     let most_sections = if s.sections.active { s.sections.values().into_iter().max().unwrap_or(1) } else { sections };
@@ -1308,27 +1413,21 @@ fn sweep_plan(s: &Settings, fits: usize, left_out: usize) -> String {
     if s.smoothing.active && s.varpro() {
         let values = s.smoothing.values();
         let label = |v: Option<&f64>| v.map(|v| crate::settings::AxisValue::Float(*v).label()).unwrap_or_default();
-        parts.push(format!("smoothing {} to {}", label(values.first()), label(values.last())));
+        parts.push(i18n::tf("window-sweep-smoothing", &[("range", range_words(label(values.first()), label(values.last())).into())]));
     }
     if searching {
         let within = match s.tolerance_metric {
-            ToleranceMetric::MaxDeviation => "every point within",
-            ToleranceMetric::RmsDeviation => "the RMS deviation within",
+            ToleranceMetric::MaxDeviation => "window-sweep-within-max",
+            ToleranceMetric::RmsDeviation => "window-sweep-within-rms",
         };
-        parts.push(format!("{within} {}", number(s.tolerance, ".3g")));
+        parts.push(i18n::tf(within, &[("tolerance", number(s.tolerance, ".3g").into())]));
     }
-    let what = match (searching, fits) {
-        (true, 1) => "tolerance search",
-        (true, _) => "tolerance searches",
-        (false, 1) => "fit",
-        (false, _) => "fits",
-    };
-    let left = match left_out {
-        0 => String::new(),
-        1 => " 1 is left out, with too few control points for its degree and junctions.".into(),
-        k => format!(" {k} are left out, with too few control points for their degree and junctions."),
-    };
-    format!("{fits} {what}: {}.{left}", parts.join(", "))
+    let what = if searching { "window-sweep-searches" } else { "window-sweep-fits" };
+    let plan = i18n::tf(what, &[("count", fits.into()), ("parts", parts.join(", ").into())]);
+    match left_out {
+        0 => plan,
+        k => format!("{plan} {}", i18n::tf("window-sweep-left-out", &[("count", k.into())])),
+    }
 }
 
 /// `text` in Micro, wrapped at `width`, at most `lines` lines (the last
@@ -1347,7 +1446,7 @@ fn knot_gap_field(ui: &mut Ui, p: &Palette, value: &mut f64, width: f32) {
     let parse = |t: &str| widgets::parse_scientific(t).map(|v| (v * 1000.0).round() / 1000.0);
     let step = |v: f64, k: i32| ((v + 0.01 * k as f64) * 1000.0).round() / 1000.0;
     let fmt = widgets::NumberFormat { format: &format, parse: &parse, step: &step };
-    let tooltip = "Smallest spacing of free knots, as a fraction of a section.\nCloser knots follow the data more tightly but can bend the\ncurve sharply between the points, and fits take longer.";
+    let tooltip = i18n::s("window-knot-gap-tip");
     widgets::number_field(ui, p, "knot_gap", value, (0.0, 0.5), Field::new(width, tooltip), &fmt);
 }
 
@@ -1401,6 +1500,26 @@ mod tests {
         assert_eq!(state_sentence("run 9", &names(2)), "Differs from run 9 in degree and control points");
         assert_eq!(state_sentence("run 9", &names(3)), "Differs from run 9 in degree, control points and sections");
         assert_eq!(state_sentence("run 9", &names(5)), "Differs from run 9 in degree, control points, sections and 2 more");
+    }
+
+    /// In German the state line and a step are whole German sentences,
+    /// and a sweep's count needs no ordinal suffix.
+    #[test]
+    fn the_state_line_and_a_step_speak_german() {
+        let _de = i18n::ThreadLocale::new(i18n::Locale::De);
+        let names = |k: usize| ["Grad", "Kontrollpunkte", "Abschnitte", "Glättung", "Knoten"][..k].iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(state_sentence("Lauf 9", &names(0)), "Wie Lauf 9");
+        assert_eq!(state_sentence("Lauf 9", &names(2)), "Unterscheidet sich von Lauf 9 in Grad und Kontrollpunkte");
+        assert_eq!(state_sentence("Lauf 9", &names(5)), "Unterscheidet sich von Lauf 9 in Grad, Kontrollpunkte, Abschnitte und 2 weiteren");
+        let from = Settings::default();
+        let mut to = from.clone();
+        to.control_points.value.set(30);
+        assert_eq!(step_words(&from, &to), "Kontrollpunkte 10 auf 30");
+        let mut args = ordinal_args(2).to_vec();
+        args.push(("of", "5".into()));
+        assert_eq!(i18n::tf("window-doing-sweep", &args), "Anpassung 2 von 5 läuft.");
+        drop(_de);
+        assert_eq!(i18n::tf("window-doing-sweep", &args), "Fitting the 2nd of 5.");
     }
 
     #[test]

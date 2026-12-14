@@ -2,7 +2,7 @@
 //! fittable.
 
 use spline_airfoil_designer::bspline_varpro::KnotPlacement;
-use spline_airfoil_designer::formatting::{format_count, number};
+use spline_airfoil_designer::formatting::number;
 use spline_airfoil_designer::models::{
     minimum_control_points, placement_from_value, placement_value, ContinuityMode, OptimizationConfig, OptimizerType, Parameterization,
     SplineConfig, ToleranceMetric,
@@ -904,20 +904,33 @@ pub enum Axis {
 }
 
 impl Axis {
+    /// Its name in the active language, as the runs chart's axis title.
     pub fn name(self) -> &'static str {
+        crate::i18n::s(match self {
+            Axis::Degree => "fitting-axis-degree",
+            Axis::ControlPoints => "fitting-axis-control-points",
+            Axis::Sections => "fitting-axis-sections",
+            Axis::Smoothing => "fitting-axis-smoothing",
+        })
+    }
+
+    /// Its name inside a sentence ("over degree and control points").
+    pub fn in_sentence(self) -> &'static str {
+        crate::i18n::s(match self {
+            Axis::Degree => "fitting-over-degree",
+            Axis::ControlPoints => "fitting-over-control-points",
+            Axis::Sections => "fitting-over-sections",
+            Axis::Smoothing => "fitting-over-smoothing",
+        })
+    }
+
+    /// The log's column of the setting (the column's own name, a key).
+    pub fn column(self) -> &'static str {
         match self {
             Axis::Degree => "Degree",
             Axis::ControlPoints => "Control points",
             Axis::Sections => "Sections",
-            Axis::Smoothing => "Smoothing weight",
-        }
-    }
-
-    /// The log's column of the setting.
-    pub fn column(self) -> &'static str {
-        match self {
             Axis::Smoothing => "Smoothing",
-            _ => self.name(),
         }
     }
 }
@@ -1039,16 +1052,17 @@ fn adjustments(before: &Settings, asked: &Settings, after: &Settings) -> Vec<(&'
     let changed = |a: &IntSweep, b: &IntSweep| a.value.value != b.value.value || a.active != b.active || (a.active && a.end.value != b.end.value);
     let asked_value = |a: &IntSweep, b: &IntSweep| if a.value.value != b.value.value || !a.active { a.value.value } else { a.end.value };
     let (degree_changed, count_changed) = (changed(&asked.degree, &before.degree), changed(&asked.control_points, &before.control_points));
+    use crate::i18n::{count, t, tf, FluentValue};
     let cause = if asked.continuity != before.continuity || asked.geometric != before.geometric {
         asked.continuity_spec()
     } else if degree_changed {
-        format!("degree {}", asked_value(&asked.degree, &before.degree))
+        tf("fitting-combo-degree", &[("value", FluentValue::from(asked_value(&asked.degree, &before.degree)))])
     } else if count_changed {
-        format_count(asked_value(&asked.control_points, &before.control_points), "control point")
+        tf("fitting-cause-control-points", &[("count", count(asked_value(&asked.control_points, &before.control_points)))])
     } else if changed(&asked.sections, &before.sections) {
-        format_count(asked_value(&asked.sections, &before.sections), "section")
+        tf("fitting-cause-sections", &[("count", count(asked_value(&asked.sections, &before.sections)))])
     } else if asked.per_junction != before.per_junction {
-        "the junction chain".to_string()
+        t("fitting-cause-junction-chain")
     } else if asked.bezier != before.bezier {
         "Bézier".to_string()
     } else if asked.optimizer != before.optimizer {
@@ -1058,11 +1072,17 @@ fn adjustments(before: &Settings, asked: &Settings, after: &Settings) -> Vec<(&'
         }
         .to_string()
     } else {
-        "these settings".to_string()
+        t("fitting-cause-these-settings")
     };
-    let moved = |from: usize, to: usize, what: &str, value: String| {
-        let way = if to > from { "Raised" } else { "Lowered" };
-        format!("{way}{what} to {value} for {cause}")
+    // Raised or lowered, the value or the sweep's end.
+    let moved = |from: usize, to: usize, end: bool, value: String| {
+        let id = match (to > from, end) {
+            (true, false) => "fitting-note-raised",
+            (false, false) => "fitting-note-lowered",
+            (true, true) => "fitting-note-raised-end",
+            (false, true) => "fitting-note-lowered-end",
+        };
+        tf(id, &[("value", value.into()), ("cause", cause.as_str().into())])
     };
     let paired = |key: &str| after.bezier && ((key == "count" && degree_changed) || (key == "degree" && count_changed));
     let mut notes = Vec::new();
@@ -1072,13 +1092,13 @@ fn adjustments(before: &Settings, asked: &Settings, after: &Settings) -> Vec<(&'
             continue;
         }
         if a.value.value != b.value.value {
-            notes.push((key, moved(a.value.value, b.value.value, "", b.value.value.to_string())));
+            notes.push((key, moved(a.value.value, b.value.value, false, b.value.value.to_string())));
         } else if a.active && b.active && a.end.value != b.end.value {
-            notes.push((key, moved(a.end.value, b.end.value, " the sweep's end", b.end.value.to_string())));
+            notes.push((key, moved(a.end.value, b.end.value, true, b.end.value.to_string())));
         }
     }
     if asked.continuity != after.continuity {
-        notes.push(("continuity", moved(asked.continuity, after.continuity, "", after.continuity_spec())));
+        notes.push(("continuity", moved(asked.continuity, after.continuity, false, after.continuity_spec())));
     }
     notes
 }
@@ -1375,6 +1395,23 @@ mod tests {
         assert_eq!((s.per_junction.as_str(), s.junction_specs()), ("", vec!["G3".to_string()]));
         s.per_junction = "G2, G1".into();
         assert_eq!(s.spline_config().unwrap().junction_specs(), ["G3"]);
+    }
+
+    /// The notes and the axes in German: the cause in the note's own
+    /// sentence, the log's column keys as they are.
+    #[test]
+    fn adjustments_are_noted_in_german() {
+        let _de = crate::i18n::ThreadLocale::new(crate::i18n::Locale::De);
+        let mut s = Settings::default();
+        let before = s.clone();
+        s.degree.value.set(2);
+        assert_eq!(s.settle_noting(&before), [("continuity", "Für Grad 2 auf G2 gesenkt".to_string())]);
+        let before = s.clone();
+        s.control_points.value.set(2);
+        let notes = s.settle_noting(&before);
+        assert_eq!(notes[0], ("degree", "Für 2 Kontrollpunkte auf 1 gesenkt".to_string()));
+        assert_eq!((Axis::Smoothing.name(), Axis::Smoothing.in_sentence(), Axis::Smoothing.column()), ("Glättungsgewicht", "Glättungsgewicht", "Smoothing"));
+        assert_eq!((Axis::ControlPoints.name(), Axis::ControlPoints.column()), ("Kontrollpunkte", "Control points"));
     }
 
     #[test]

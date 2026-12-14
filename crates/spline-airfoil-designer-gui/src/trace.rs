@@ -24,19 +24,62 @@ use crate::overlays::{
 use crate::plots::MainPlot;
 use crate::theme::{size, typeface, Glyph, Line, Palette};
 
+// The trace's words, in English as the tests name them; the window shows
+// them in the active language (the functions below).
+
 /// The deviation channel's one line before the first fit.
+#[cfg(test)]
 pub const NOT_FITTED: &str = "Fit the airfoil to measure each point's deviation along the outline.";
 /// Each channel's one line after a failed fit.
+#[cfg(test)]
 pub const FAILED: &str = "The fit failed, so there is nothing to measure.";
-/// The option of the Curvature points popover.
+/// The option of the Curvature points popover; shown as
+/// [`data_curvature_label`].
+#[allow(dead_code)] // Named by the popover until it shows the label.
 pub const DATA_CURVATURE: &str = "Also show each point's own curvature in the trace";
 /// The context menu's entry.
+#[cfg(test)]
 pub const SHOW_ON_PROFILE: &str = "Show this place on the profile";
 /// The way back from a zoomed trace, at the axis row's right end.
+#[cfg(test)]
 pub const WHOLE_OUTLINE: &str = "Whole outline";
 /// The side names, which are the zoom presets 1 to 3 (0 is the whole
 /// outline).
+#[cfg(test)]
 pub const SIDE_NAMES: [&str; 3] = ["Upper side", "Nose", "Lower side"];
+
+/// [`NOT_FITTED`] in the active language.
+fn not_fitted() -> &'static str {
+    crate::i18n::s("plots-trace-not-fitted")
+}
+
+/// [`FAILED`] in the active language.
+fn failed_line() -> &'static str {
+    crate::i18n::s("plots-trace-failed")
+}
+
+/// [`DATA_CURVATURE`] in the active language: the option of the
+/// Curvature points popover.
+#[allow(dead_code)] // For the popover (dialogs.rs).
+pub fn data_curvature_label() -> &'static str {
+    crate::i18n::s("plots-trace-data-curvature")
+}
+
+/// [`SHOW_ON_PROFILE`] in the active language.
+fn show_on_profile_label() -> &'static str {
+    crate::i18n::s("plots-trace-show-on-profile")
+}
+
+/// [`WHOLE_OUTLINE`] in the active language.
+fn whole_outline() -> &'static str {
+    crate::i18n::s("plots-trace-whole-outline")
+}
+
+/// [`SIDE_NAMES`] in the active language.
+pub fn side_names() -> [&'static str; 3] {
+    use crate::i18n::s;
+    [s("plots-trace-upper-side"), s("plots-trace-nose"), s("plots-trace-lower-side")]
+}
 /// The quantities' symbols in the readout, as `overlays::QUANTITIES`.
 const SYMBOLS: [&str; 4] = ["κ", "dκ/ds", "d²κ/ds²", "d³κ/ds³"];
 
@@ -256,13 +299,26 @@ struct Axis {
 impl Axis {
     /// The side a station is on, as the readout says it: ", upper side",
     /// ", nose", or nothing on an outline without sides.
+    #[cfg(test)]
     fn side_at(&self, station: f64) -> &'static str {
-        let (Some(le), Some(_)) = (self.leading, self.stretches) else { return "" };
-        let (before, after) = if self.clockwise { (", lower side", ", upper side") } else { (", upper side", ", lower side") };
+        match self.side_key(station) {
+            "upper" => ", upper side",
+            "lower" => ", lower side",
+            "nose" => ", nose",
+            _ => "",
+        }
+    }
+
+    /// The side a station is on, as the readout's message chooses it
+    /// (`plots-trace-place`): "upper", "lower", "nose", or "none" on an
+    /// outline without sides.
+    fn side_key(&self, station: f64) -> &'static str {
+        let (Some(le), Some(_)) = (self.leading, self.stretches) else { return "none" };
+        let (before, after) = if self.clockwise { ("lower", "upper") } else { ("upper", "lower") };
         match station.total_cmp(&le) {
             std::cmp::Ordering::Less => before,
             std::cmp::Ordering::Greater => after,
-            std::cmp::Ordering::Equal => ", nose",
+            std::cmp::Ordering::Equal => "nose",
         }
     }
 }
@@ -1055,7 +1111,7 @@ impl Trace {
         }
         let mut show_on_profile = None;
         response.context_menu(|ui| {
-            let entries = [(SHOW_ON_PROFILE, "")];
+            let entries = [(show_on_profile_label(), "")];
             let m = crate::app::MenuLayout::of(ui, &entries);
             if m.item(ui, p, entries[0], self.menu_at.is_some(), None) {
                 show_on_profile = self.menu_at;
@@ -1138,19 +1194,20 @@ impl Trace {
                     drawn.titles.push(text.into());
                     title_tip = Some(at);
                     if failed {
-                        message(&painter, p, area, FAILED, &mut drawn);
+                        message(&painter, p, area, failed_line(), &mut drawn);
                         continue;
                     }
                     if measured.data_only && !fitting {
-                        message(&painter, p, area, NOT_FITTED, &mut drawn);
+                        message(&painter, p, area, not_fitted(), &mut drawn);
                         continue;
                     }
                     self.paint_deviation(&painter, &clipped, p, (title, area), measured, facts, plot.compared_ink, to_x, &mut drawn);
                 }
                 Channel::Curvature => {
-                    let text = crate::overlays::QUANTITIES[quantity];
+                    let text = crate::overlays::quantity_names()[quantity];
                     let at = painter.text(Pos2::new(x0, title.center().y), Align2::LEFT_CENTER, text, font.clone(), p.pencil);
-                    painter.text(Pos2::new(x1, title.center().y), Align2::RIGHT_CENTER, "Compressed scale", font.clone(), p.pencil);
+                    let compressed = crate::i18n::s("plots-trace-compressed-scale");
+                    painter.text(Pos2::new(x1, title.center().y), Align2::RIGHT_CENTER, compressed, font.clone(), p.pencil);
                     drawn.titles.push(text.into());
                     // With a curve the title chooses the quantity, the
                     // comb's: changing it here changes both.
@@ -1164,7 +1221,7 @@ impl Trace {
                         }
                     }
                     if failed {
-                        message(&painter, p, area, FAILED, &mut drawn);
+                        message(&painter, p, area, failed_line(), &mut drawn);
                         continue;
                     }
                     let dots = measured.data_only || (self.data_curvature && quantity == 0);
@@ -1181,10 +1238,12 @@ impl Trace {
         // The deviation's title says what the channel shows, and the
         // legend entries the worst tag took the room of.
         if let Some(at) = title_tip {
-            let mut tip = DEVIATION_TIP.to_string();
+            let mut tip = deviation_tip().to_string();
             if !drawn.legend_dropped.is_empty() {
+                // Each entry after the first as a clause (English lowers its
+                // first letter; German keeps its nouns capitalised).
                 let dropped: Vec<String> =
-                    drawn.legend_dropped.iter().enumerate().map(|(k, t)| if k == 0 { t.clone() } else { crate::messages::lower_first(t) }).collect();
+                    drawn.legend_dropped.iter().enumerate().map(|(k, t)| if k == 0 { t.clone() } else { crate::i18n::clause(t) }).collect();
                 tip += &format!(" {}.", dropped.join("; "));
             }
             let r = ui.interact(at, id.with("deviation_title"), Sense::hover());
@@ -1253,13 +1312,14 @@ impl Trace {
                 painter.add(egui::Shape::convex_polygon(triangle, p.ink, Stroke::NONE));
                 drawn.pin = Some(Rect::from_min_max(Pos2::new(x - w / 2.0, tip.y - h), Pos2::new(x + w / 2.0, tip.y)));
             }
-            let side = measured.axis.side_at(measured.station[i]);
+            let side = measured.axis.side_key(measured.station[i]);
             // After a failed fit only the place: there is nothing to
             // measure.
             let mut parts = vec![];
             if let Some(d) = measured.deviation.get(i).filter(|_| !failed) {
                 let sign = if *d > 0.0 { "+" } else { "" };
-                parts.push(format!("deviation {sign}{}", number(*d, ".2e")));
+                let value = format!("{sign}{}", number(*d, ".2e"));
+                parts.push(crate::i18n::tf("plots-trace-readout-deviation", &[("value", value.into())]));
             }
             let value = if failed {
                 None
@@ -1271,7 +1331,8 @@ impl Trace {
             if let Some(v) = value {
                 parts.push(format!("{} {}", SYMBOLS[quantity], number(v, ".2g")));
             }
-            let text = format!("x {}{side}{}{}", number(measured.x[i], ".3f"), if parts.is_empty() { "" } else { ": " }, parts.join("; "));
+            let place = crate::i18n::tf("plots-trace-place", &[("x", number(measured.x[i], ".3f").into()), ("side", side.into())]);
+            let text = if parts.is_empty() { place } else { format!("{place}: {}", parts.join("; ")) };
             let galley = painter.layout_no_wrap(text.clone(), font.clone(), p.ink);
             let pad = EVec2::new(size::CONTROL_GAP, 1.0);
             let box_size = galley.size() + 2.0 * pad;
@@ -1297,7 +1358,7 @@ impl Trace {
                 shown_on_profile = true;
             }
         }
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, "Trace"));
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, crate::i18n::s("tab-trace")));
         drawn.view = self.view;
         self.drawn = drawn;
         shown_on_profile
@@ -1397,8 +1458,8 @@ impl Trace {
         painter.hline(area.x_range(), zero.round() + 0.5, Stroke::new(thin, p.rule));
         painter.vline(area.left() + 0.5, area.y_range(), Stroke::new(thin, p.rule));
         let gutter = area.left() - size::CONTROL_GAP - 2.0;
-        painter.text(Pos2::new(gutter, area.top() + area.height() / 4.0), Align2::RIGHT_CENTER, "outside", font.clone(), p.pencil);
-        painter.text(Pos2::new(gutter, area.bottom() - area.height() / 4.0), Align2::RIGHT_CENTER, "inside", font.clone(), p.pencil);
+        painter.text(Pos2::new(gutter, area.top() + area.height() / 4.0), Align2::RIGHT_CENTER, crate::i18n::s("plots-trace-outside"), font.clone(), p.pencil);
+        painter.text(Pos2::new(gutter, area.bottom() - area.height() / 4.0), Align2::RIGHT_CENTER, crate::i18n::s("plots-trace-inside"), font.clone(), p.pencil);
         // The compared runs: a phantom polyline each through their stems'
         // tips (no stems), labelled at the right end.
         let compared: Vec<(&str, Vec<Pos2>, bool)> = self
@@ -1451,15 +1512,15 @@ impl Trace {
         }
         let mut items: Vec<(String, Swatch)> = vec![];
         if let Some(r) = facts.rounding.filter(|r| r.is_finite() && *r > 0.0) {
-            items.push((format!("Data rounding {}", number(r, ".1e")), Swatch::Rounding));
+            items.push((crate::i18n::tf("plots-trace-legend-rounding", &[("rounding", number(r, ".1e").into())]), Swatch::Rounding));
         }
         match facts.corridor {
-            Corridor::Max(t) => items.push((format!("Tolerance {}", number(t, ".3g")), Swatch::Phantom)),
+            Corridor::Max(t) => items.push((crate::i18n::tf("plots-trace-legend-tolerance", &[("tolerance", number(t, ".3g").into())]), Swatch::Phantom)),
             Corridor::Rms { tolerance: t, rms } => {
                 if let Some(r) = rms.filter(|r| r.is_finite() && *r > 0.0) {
-                    items.push((format!("RMS deviation {}", number(r, ".2e")), Swatch::Solid));
+                    items.push((crate::i18n::tf("plots-trace-legend-rms", &[("deviation", number(r, ".2e").into())]), Swatch::Solid));
                 }
-                items.push((format!("RMS tolerance {}", number(t, ".3g")), Swatch::Dotted));
+                items.push((crate::i18n::tf("plots-trace-legend-rms-tolerance", &[("tolerance", number(t, ".3g").into())]), Swatch::Dotted));
             }
             Corridor::None => {}
         }
@@ -1477,7 +1538,9 @@ impl Trace {
         let title_text = deviation_title(facts.state);
         let title_end = area.left() + painter.layout_no_wrap(title_text.into(), font.clone(), p.pencil).size().x + size::LABEL_GAP;
         let pad = EVec2::new(size::CONTROL_GAP, 1.0);
-        let tag_text = worst.map(|(w, _)| format!("{} at x {}", number(m.deviation[w].abs(), ".2e"), number(m.x[w], ".3f")));
+        let tag_text = worst.map(|(w, _)| {
+            crate::i18n::tf("plots-trace-worst-tag", &[("deviation", number(m.deviation[w].abs(), ".2e").into()), ("x", number(m.x[w], ".3f").into())])
+        });
         let box_size = tag_text.as_ref().map(|t| painter.layout_no_wrap(t.clone(), font.clone(), p.ink).size() + 2.0 * pad);
         // The tag wins the lane (the collision order of the plot kit): it
         // stands centred over its stem, clamped inside the lane, and the
@@ -1582,7 +1645,7 @@ impl Trace {
         painter.hline(axis.x_range(), axis.top() + 0.5, thin);
         let font = FontId::proportional(typeface::MICRO);
         let label_y = axis.top() + size::AXIS_TICK + 1.0;
-        let x_title = if m.axis.leading.is_some() { "x/c" } else { "x" };
+        let x_title = if m.axis.leading.is_some() { crate::i18n::s("plots-axis-xc") } else { crate::i18n::s("plots-axis-x") };
         painter.text(Pos2::new(x0 - size::CONTROL_GAP - 2.0, label_y), Align2::RIGHT_TOP, x_title, font.clone(), p.pencil);
         // The ticks in view, then their labels by rank, each kept clear of
         // those placed.
@@ -1629,11 +1692,12 @@ impl Trace {
         let mut clicked = None;
         let zoomed = self.zoomed();
         let whole = zoomed.then(|| {
-            let w = painter.layout_no_wrap(WHOLE_OUTLINE.into(), base.clone(), p.pencil).size().x;
+            let w = painter.layout_no_wrap(whole_outline().into(), base.clone(), p.pencil).size().x;
             Rect::from_min_max(Pos2::new(x1 - w, axis.top()), Pos2::new(x1, axis.bottom()))
         });
         let (vlo, vhi) = self.target();
         let centre = (vlo + vhi) / 2.0;
+        let side_names = side_names();
         if let (Some(stretches), Some(anchors)) = (m.axis.stretches, m.axis.anchors) {
             for (k, (a, b)) in stretches.iter().enumerate() {
                 if b <= a {
@@ -1641,7 +1705,7 @@ impl Trace {
                 }
                 let (l, r) = (to_x(*a).max(x0), to_x(*b).min(x1));
                 let room = whole.map_or(r, |wr| r.min(wr.left() - size::LABEL_GAP));
-                let w = painter.layout_no_wrap(SIDE_NAMES[k].into(), base.clone(), p.pencil).size().x;
+                let w = painter.layout_no_wrap(side_names[k].into(), base.clone(), p.pencil).size().x;
                 if r - l < w || room - l < w {
                     continue;
                 }
@@ -1650,28 +1714,28 @@ impl Trace {
                 let at = name_centre(anchor, l, room, w);
                 let text = Rect::from_center_size(Pos2::new(at, names_y), EVec2::new(w, typeface::BASE_LINE));
                 let ink = zoomed && (*a..=*b).contains(&centre);
-                painter.text(text.center(), Align2::CENTER_CENTER, SIDE_NAMES[k], base.clone(), if ink { p.ink } else { p.pencil });
+                painter.text(text.center(), Align2::CENTER_CENTER, side_names[k], base.clone(), if ink { p.ink } else { p.pencil });
                 let r = ui.interact(hit, egui::Id::unique(("trace_side", k)), Sense::click());
                 if r.has_focus() {
                     keys_line(&painter, p, text, hit);
                 }
                 // A preset, as a tab is: the one in view selected.
-                r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, ink, SIDE_NAMES[k]));
+                r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, ink, side_names[k]));
                 if r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                     clicked = Some(k + 1);
                 }
-                drawn.names.push((text, SIDE_NAMES[k].into(), ink));
+                drawn.names.push((text, side_names[k].into(), ink));
                 drawn.anchors.push(anchor);
             }
         }
         if let Some(wr) = whole {
-            painter.text(Pos2::new(wr.right(), names_y), Align2::RIGHT_CENTER, WHOLE_OUTLINE, base, p.pencil);
+            painter.text(Pos2::new(wr.right(), names_y), Align2::RIGHT_CENTER, whole_outline(), base, p.pencil);
             let r = ui.interact(wr, egui::Id::unique("trace_whole"), Sense::click());
             if r.has_focus() {
                 let text = Rect::from_center_size(Pos2::new(wr.center().x, names_y), EVec2::new(wr.width(), typeface::BASE_LINE));
                 keys_line(&painter, p, text, wr);
             }
-            r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, WHOLE_OUTLINE));
+            r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, whole_outline()));
             if r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                 clicked = Some(0);
             }
@@ -1682,14 +1746,16 @@ impl Trace {
 }
 
 /// The deviation channel's title's tooltip.
-pub const DEVIATION_TIP: &str = "Deviation of each data point from the curve, along the outline: up for a point outside the curve, down for one inside.";
+fn deviation_tip() -> &'static str {
+    crate::i18n::s("plots-trace-deviation-tip")
+}
 
 /// The deviation channel's title: of a cancelled run, its last step's.
 fn deviation_title(state: State) -> &'static str {
     if state == State::Cancelled {
-        "Deviation of the last step"
+        crate::i18n::s("plots-trace-deviation-last-step")
     } else {
-        "Deviation"
+        crate::i18n::s("plots-trace-deviation")
     }
 }
 
@@ -1721,12 +1787,13 @@ fn quantity_menu(ui: &mut Ui, p: &Palette, id: egui::Id, title: Rect, text: Rect
     if response.has_focus() {
         ui.painter().add(crate::widgets::focus_border(p, hit, crate::widgets::control_radius()));
     }
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, crate::overlays::QUANTITIES[quantity]));
+    let names = crate::overlays::quantity_names();
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, names[quantity]));
     let response = response.on_hover_text(crate::i18n::s("trace-quantity-tip")).on_hover_cursor(egui::CursorIcon::PointingHand);
     crate::widgets::alt_down_opens(ui, &response);
     let mut chosen = None;
     egui::Popup::menu(&response).style(crate::app::menu_items_style(p)).show(|ui| {
-        let entries: Vec<(&str, &str)> = crate::overlays::QUANTITIES.iter().map(|q| (*q, "")).collect();
+        let entries: Vec<(&str, &str)> = names.iter().map(|q| (*q, "")).collect();
         let m = crate::app::MenuLayout::of(ui, &entries);
         for (k, entry) in entries.iter().enumerate() {
             if m.item(ui, p, *entry, true, Some(k == quantity)) {
@@ -2133,5 +2200,26 @@ mod tests {
         assert!(near(clamp_view((0.9, 1.4)), (0.5, 1.0)));
         let (lo, hi) = clamp_view((0.5, 0.5));
         assert!((hi - lo - LEAST_SPAN).abs() < 1e-12);
+    }
+
+    /// The words the tests name in English are the catalog's English, and
+    /// German shows its own: the side names, the readout's place.
+    #[test]
+    fn the_trace_speaks_the_active_language() {
+        use crate::i18n::{tf, Locale, ThreadLocale};
+        let english = ThreadLocale::new(Locale::En);
+        assert_eq!([not_fitted(), failed_line(), data_curvature_label()], [NOT_FITTED, FAILED, DATA_CURVATURE]);
+        assert_eq!([show_on_profile_label(), whole_outline()], [SHOW_ON_PROFILE, WHOLE_OUTLINE]);
+        assert_eq!(side_names(), SIDE_NAMES);
+        assert_eq!(crate::overlays::quantity_names(), crate::overlays::QUANTITIES);
+        for (side, words) in [("upper", "x 0.300, upper side"), ("lower", "x 0.300, lower side"), ("nose", "x 0.300, nose"), ("none", "x 0.300")] {
+            assert_eq!(tf("plots-trace-place", &[("x", "0.300".into()), ("side", side.into())]), words);
+        }
+        drop(english);
+        let _german = ThreadLocale::new(Locale::De);
+        assert_eq!(side_names(), ["Oberseite", "Nase", "Unterseite"]);
+        assert_eq!(crate::overlays::quantity_names()[3], "Ruck (d³κ/ds³)");
+        assert_eq!(tf("plots-trace-place", &[("x", "0.300".into()), ("side", "lower".into())]), "x 0.300, Unterseite");
+        assert_eq!(deviation_title(State::Cancelled), "Abweichung des letzten Schritts");
     }
 }

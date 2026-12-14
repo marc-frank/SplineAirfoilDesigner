@@ -34,3 +34,6 @@ macro_rules! bail {
     ($($arg:tt)*) => { return Err($crate::Error(format!($($arg)*))) };
 }
 pub(crate) use bail;
+
+#[cfg(test)]
+mod locale_tests;

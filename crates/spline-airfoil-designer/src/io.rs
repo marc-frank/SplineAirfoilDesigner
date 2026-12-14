@@ -21,6 +21,7 @@ use bspline_varpro::numfmt::{fixed, shortest};
 use bspline_varpro::open_uniform_knots;
 
 use crate::geometry::Chord;
+use crate::i18n;
 use crate::{bail, Error, Result, Vec2};
 
 /// The text of a data file: UTF-8 (with or without byte order mark),
@@ -265,11 +266,12 @@ impl Finding {
     /// The mistake in words, for a report.
     pub fn description(&self) -> String {
         match self.mistake {
-            Mistake::Repeated { times: 1 } => "Written twice in a row".into(),
-            Mistake::Repeated { times } => format!("Written {} times in a row", times + 1),
-            Mistake::RepeatedOutline { points } => format!("The whole outline again, {points} more points"),
-            Mistake::AfterTrailingEdge => "A stray point after the closing trailing edge".into(),
-            Mistake::Spike => "Sticks out of the outline: mistyped".into(),
+            Mistake::Repeated { times } => i18n::tf("core-mistake-repeated", &[("count", crate::formatting::whole((times + 1) as u64))]),
+            Mistake::RepeatedOutline { points } => {
+                i18n::tf("core-mistake-repeated-outline", &[("points", crate::formatting::whole(points as u64))])
+            }
+            Mistake::AfterTrailingEdge => i18n::t("core-mistake-after-trailing-edge"),
+            Mistake::Spike => i18n::t("core-mistake-spike"),
         }
     }
 }
@@ -823,7 +825,7 @@ pub fn export_airfoil_data(path: &Path, coords: &[Vec2], name: Option<&str>, pre
 /// The text [`export_airfoil_data`] writes.
 pub fn airfoil_data_text(coords: &[Vec2], name: Option<&str>, precision: Option<i32>) -> Result<String> {
     if coords.is_empty() {
-        bail!("No coordinates to export.");
+        bail!("{}", i18n::t("core-export-no-coordinates"));
     }
     let d = decimals(precision);
     let mut text = String::new();
@@ -863,18 +865,18 @@ pub fn export_spline_data(path: &Path, spline: &SplineFile, precision: Option<i3
 pub fn spline_data_text(spline: &SplineFile, precision: Option<i32>) -> Result<String> {
     let sections = &spline.control_points;
     if sections.iter().all(Vec::is_empty) {
-        bail!("No control points to export.");
+        bail!("{}", i18n::t("core-export-no-control-points"));
     }
-    let Some(degree) = spline.degree else { bail!("The spline has no degree.") };
+    let Some(degree) = spline.degree else { bail!("{}", i18n::t("core-export-no-degree")) };
     let knots = match &spline.knots {
         Some(k) => k.clone(),
         None => sections.iter().map(|c| open_uniform_knots(degree, c.len())).collect::<Result<_>>()?,
     };
     if knots.len() != sections.len() {
-        bail!("Need one knot vector per section.");
+        bail!("{}", i18n::t("core-export-knot-vectors"));
     }
     if knots.iter().zip(sections).any(|(k, c)| k.len() != c.len() + degree + 1) {
-        bail!("Knot vector length must be control points + degree + 1.");
+        bail!("{}", i18n::t("core-export-knot-length"));
     }
     let d = decimals(precision);
     let mut text = String::new();
@@ -975,7 +977,17 @@ pub fn parse_spline_data(path: &Path) -> Result<SplineFile> {
         offset += take;
     }
     if offset != points.len() {
-        bail!("{}: expected {offset} control points, found {}.", path.display(), points.len());
+        bail!(
+            "{}",
+            i18n::tf(
+                "core-spline-file-count",
+                &[
+                    ("path", path.display().to_string().into()),
+                    ("expected", crate::formatting::whole(offset as u64)),
+                    ("found", crate::formatting::whole(points.len() as u64))
+                ]
+            )
+        );
     }
     if knots.len() == counts.len() && knots.keys().eq(counts.keys()) {
         spline.knots = Some(knots.into_values().collect());

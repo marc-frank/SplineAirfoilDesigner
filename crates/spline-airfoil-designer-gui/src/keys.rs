@@ -1,6 +1,8 @@
 //! Every key of the window, grouped by where it works: the Keyboard
 //! shortcuts window (Help > Keyboard shortcuts, F1; Logbook section 7.7).
-//! Action descriptions come from `locales/en/main.ftl` via `i18n`.
+//! Action descriptions come from `locales/en/main.ftl` via `i18n`; the
+//! keys are written here in English and shown in the active language's
+//! key names ([`key_text`]).
 
 use crate::i18n;
 
@@ -129,6 +131,37 @@ pub const GROUPS: [Group; 12] = [
     },
 ];
 
+/// The keys said in words, by the message that says them in the active
+/// language; every other key is a shortcut whose key names
+/// `i18n::shortcut` puts in the active language.
+const KEYS_IN_WORDS: [(&str, &str); 15] = [
+    ("Ctrl+Y or Ctrl+Shift+Z", "window-key-redo"),
+    ("Alt and its underlined letter", "window-key-open-menu"),
+    ("Shift with a move", "window-key-shift-move"),
+    ("Ctrl with a move", "window-key-ctrl-move"),
+    ("Shift+drag, Ctrl+Shift+drag", "window-key-box-select"),
+    ("Ctrl+F or /", "window-key-filter"),
+    ("Backspace in the empty filter", "window-key-filter-pop"),
+    ("Backspace or Delete", "window-key-filter-remove"),
+    ("Enter in the filter", "window-key-filter-keep"),
+    ("Esc in the filter", "window-key-filter-clear"),
+    ("Enter or Space", "window-key-col-sort"),
+    ("Enter in the condition", "window-key-col-keep"),
+    ("Shift+Enter in the condition", "window-key-col-add"),
+    ("0 to 3", "window-key-presets"),
+    ("1 to 5", "window-key-recent"),
+];
+
+/// A key of [`GROUPS`] as the window shows it, in the active language:
+/// "Ctrl+Shift+E" is "Strg+Umschalt+E" in German.
+pub fn key_text(key: &'static str) -> &'static str {
+    match KEYS_IN_WORDS.iter().find(|(k, _)| *k == key) {
+        Some((_, id)) => i18n::s(id),
+        // Kept per language as the messages are (a key is no message's id).
+        None => spline_airfoil_designer::i18n::intern(key, || i18n::shortcut(key)),
+    }
+}
+
 /// Whether this copy of the app has the key: the browser leaves out the
 /// keys it keeps for itself.
 pub fn available(key: &str) -> bool {
@@ -136,8 +169,8 @@ pub fn available(key: &str) -> bool {
 }
 
 /// The groups' keys that this copy has and that match `filter` (in the
-/// action or the key, case ignored), group by group; groups with none
-/// left out.
+/// action or the key as shown, or the key in English, case ignored),
+/// group by group, in the active language; groups with none left out.
 pub fn matching(filter: &str) -> Vec<(&'static str, Vec<(&'static str, &'static str)>)> {
     let filter = filter.trim().to_lowercase();
     GROUPS
@@ -146,8 +179,11 @@ pub fn matching(filter: &str) -> Vec<(&'static str, Vec<(&'static str, &'static 
             let keys = g
                 .keys
                 .iter()
-                .map(|&(id, key)| (i18n::s(id), key))
-                .filter(|&(action, key)| available(key) && (filter.is_empty() || action.to_lowercase().contains(&filter) || key.to_lowercase().contains(&filter)))
+                .filter(|&&(id, key)| {
+                    let found = |text: &str| text.to_lowercase().contains(&filter);
+                    available(key) && (filter.is_empty() || found(i18n::s(id)) || found(key_text(key)) || found(key))
+                })
+                .map(|&(id, key)| (i18n::s(id), key_text(key)))
                 .collect::<Vec<_>>();
             (i18n::s(g.name), keys)
         })

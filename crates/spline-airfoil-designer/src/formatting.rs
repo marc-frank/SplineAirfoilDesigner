@@ -9,6 +9,18 @@ use bspline_varpro::numfmt;
 
 static DECIMAL_COMMA: AtomicBool = AtomicBool::new(false);
 
+/// A whole number as a message argument, written as `{n}` writes it, every
+/// digit, also beyond the 53 bits a float holds (a number read from a file
+/// may be as large as any); one a float holds exactly also selects the
+/// plural form.
+pub fn whole(n: u64) -> crate::i18n::FluentValue<'static> {
+    if n < 1 << 53 {
+        crate::i18n::FluentValue::from(n as f64)
+    } else {
+        crate::i18n::FluentValue::from(n.to_string())
+    }
+}
+
 /// Sets the display decimal point (`.` or `,`).
 pub fn set_decimal_point(point: char) {
     DECIMAL_COMMA.store(point == ',', Ordering::Relaxed);

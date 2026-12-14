@@ -186,9 +186,9 @@
     return null;
   }
 
-  // What is said of a file the save picker chose, once its save did not end.
-  const leftEmpty = (save) =>
-    save.emptied ? `${save.emptied} is left empty: the browser empties a file as soon as it is chosen to save to.` : "";
+  // The name of a file the save picker chose, once its save did not end:
+  // the app says it is left empty, in its own language (crate::web).
+  const leftEmpty = (save) => save.emptied || "";
 
   // Hands a download to the browser. The address of its data is let go a
   // minute later, not at once: a large file may not have started by then.
@@ -282,10 +282,11 @@
         download(save.name, save.parts);
         return Promise.resolve({ id: "", name: save.name });
       }
-      // Why it failed, and what is left of a file the picker chose.
+      // Why it failed, and the name of a file the picker chose, which is
+      // left empty: { why, emptied } (crate::web says both).
       const failed = (why) => {
-        const note = leftEmpty(save);
-        return note ? `${why.replace(/\.?$/, ".")} ${note}` : why;
+        const emptied = leftEmpty(save);
+        return emptied ? { why, emptied } : why;
       };
       return save.chain.then(async (w) => {
         if (!w) {
@@ -302,7 +303,7 @@
     },
 
     // Gives a save up: a file saved over stays as it was. Answers, once the
-    // picker has answered, what to say of a file it chose (left empty), or
+    // picker has answered, the name of a file it chose (left empty), or
     // null.
     abortSave: (token) => {
       const save = saves.get(token);
