@@ -9,8 +9,45 @@
 
 use eframe::egui::{self, FontId, Ui, Vec2};
 
+use crate::i18n;
 use crate::theme::{size, typeface, Line, Palette};
 use crate::widgets;
+
+/// Where a junction sits on the airfoil.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Place {
+    /// Not known: no airfoil.
+    Unknown,
+    /// At the nose.
+    Nose,
+    /// On the upper or the lower side, at x/c along the chord, as written
+    /// ("0.400").
+    Upper(String),
+    Lower(String),
+}
+
+impl Place {
+    /// Where it is in words: "the nose", "x 0.400, upper side"; empty
+    /// where not known.
+    fn words(&self) -> String {
+        match self {
+            Place::Unknown => String::new(),
+            Place::Nose => i18n::t("window-place-nose"),
+            Place::Upper(x) => i18n::tf("window-place-upper", &[("x", x.as_str().into())]),
+            Place::Lower(x) => i18n::tf("window-place-lower", &[("x", x.as_str().into())]),
+        }
+    }
+
+    /// Where it is in short, under its chip: "nose", "x 0.400" (the place
+    /// without its article and side).
+    fn short(&self) -> String {
+        match self {
+            Place::Unknown => String::new(),
+            Place::Nose => i18n::t("window-place-nose-short"),
+            Place::Upper(x) | Place::Lower(x) => format!("x {x}"),
+        }
+    }
+}
 
 /// A junction as the chain shows it.
 pub struct Junction {
@@ -21,18 +58,17 @@ pub struct Junction {
     /// It sits on a corner of the data and Corners is checked: the next
     /// fit joins it with this ("G0", "C0") whatever is set for it.
     pub corner: Option<String>,
-    /// Where it is: "the nose", "x 0.400, upper side"; empty without an
-    /// airfoil.
-    pub place: String,
+    /// Where it is: at the nose, at x 0.400 on the upper side; not known
+    /// without an airfoil.
+    pub place: Place,
 }
 
 impl Junction {
     /// "Junction at the nose", or "Junction 2" where its place is not known.
     fn title(&self, number: usize) -> String {
-        if self.place.is_empty() {
-            format!("Junction {number}")
-        } else {
-            format!("Junction at {}", self.place)
+        match &self.place {
+            Place::Unknown => i18n::tf("window-junction-number", &[("number", number.to_string().into())]),
+            place => i18n::tf("window-junction-at", &[("place", place.words().into())]),
         }
     }
 
@@ -44,10 +80,10 @@ impl Junction {
     /// What its chip says on hover.
     fn tip(&self, number: usize) -> String {
         let title = self.title(number);
-        let set = if self.overridden { format!("{}, set apart from Continuity", self.spec) } else { format!("{}, as Continuity", self.spec) };
+        let set = i18n::tf(if self.overridden { "window-junction-set-own" } else { "window-junction-set-continuity" }, &[("spec", self.spec.as_str().into())]);
         match &self.corner {
-            Some(corner) => format!("{title}: {corner}, on a corner of the data (Corners).\nWithout Corners: {set}"),
-            None => format!("{title}: {set}"),
+            Some(corner) => i18n::tf("window-junction-tip-corner", &[("title", title.into()), ("corner", corner.as_str().into()), ("set", set.into())]),
+            None => i18n::tf("window-junction-tip", &[("title", title.into()), ("set", set.into())]),
         }
     }
 }
@@ -80,7 +116,7 @@ pub fn chain(ui: &mut Ui, p: &Palette, width: f32, junctions: &[Junction], edita
         *sum += c + 2.0 * gap;
         Some(*sum)
     })).collect();
-    let more_text = |rest: usize| format!("+{rest} more");
+    let more_text = |rest: usize| i18n::tf("window-chain-more", &[("count", rest.into())]);
     let taken = |shown: usize| {
         let rest = junctions.len() - shown;
         taken_by[shown] + if rest > 0 { widgets::chip_width(ui, &more_text(rest)) + gap } else { 0.0 }
@@ -118,9 +154,9 @@ pub fn chain(ui: &mut Ui, p: &Palette, width: f32, junctions: &[Junction], edita
         let look = widgets::ChipLook { overridden: j.overridden, derived: j.corner.is_some() };
         let id = ui.make_persistent_id(("junction", section));
         let response = ui.add_enabled_ui(live, |ui| widgets::chip(ui, p, chip, id, j.fitted(), look, &title, &j.tip(section + 1))).inner;
-        if !j.place.is_empty() {
+        if j.place != Place::Unknown {
             // "nose", "x 0.400": the place without its article and side.
-            let short = j.place.trim_start_matches("the ").split(',').next().unwrap_or_default().to_string();
+            let short = j.place.short();
             let galley = ui.painter().layout_no_wrap(short, micro.clone(), p.pencil);
             // Only where it has the room of its chip and the lines beside it.
             if galley.size().x <= chips[section] + stretch {
@@ -136,7 +172,8 @@ pub fn chain(ui: &mut Ui, p: &Palette, width: f32, junctions: &[Junction], edita
         let text = more_text(rest);
         let look = widgets::ChipLook { overridden: junctions[shown..].iter().any(|j| j.overridden), derived: false };
         let id = ui.make_persistent_id("junctions_more");
-        let response = ui.add_enabled_ui(live, |ui| widgets::chip(ui, p, chip, id, &text, look, "More junctions", "The other junctions")).inner;
+        let (name, tip) = (i18n::s("window-chain-more-name"), i18n::s("window-chain-more-tip"));
+        let response = ui.add_enabled_ui(live, |ui| widgets::chip(ui, p, chip, id, &text, look, name, tip)).inner;
         popover(ui, live, &response, |ui| {
             // However many there are, the popover stays within the window.
             let room = ui.ctx().content_rect().height() * 0.6;
@@ -191,7 +228,7 @@ fn editor(ui: &mut Ui, p: &Palette, k: usize, j: &Junction, continuity: &str) ->
     if let Some((order, geometric)) = widgets::continuity_matrix(ui, p, ui.make_persistent_id(("junction_matrix", k)), chosen, [true, true], width, &tip) {
         edit = Some((k, Some(format!("{}{order}", if geometric { 'G' } else { 'C' }))));
     }
-    let same = format!("Same as Continuity ({continuity})");
+    let same = i18n::tf("window-same-as-continuity", &[("continuity", continuity.into())]);
     if widgets::push_button(ui, p, j.overridden, &same).on_hover_text(crate::i18n::s("chain-same-as-continuity-tip")).clicked() {
         edit = Some((k, None));
     }
@@ -211,4 +248,30 @@ fn parse(spec: &str) -> (usize, bool) {
     let b = spec.as_bytes();
     let order = b.get(1).map_or(0, |d| d.saturating_sub(b'0') as usize).min(3);
     (order, b.first() == Some(&b'G'))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn junction(place: Place, corner: Option<&str>) -> Junction {
+        Junction { spec: "G2".into(), overridden: false, corner: corner.map(str::to_string), place }
+    }
+
+    /// A junction's title and tip say where it is, in English and in
+    /// German, and its short place is the same in both but for the nose.
+    #[test]
+    fn a_junction_says_where_it_is() {
+        let upper = junction(Place::Upper("0.400".into()), None);
+        assert_eq!(upper.title(2), "Junction at x 0.400, upper side");
+        assert_eq!(junction(Place::Unknown, None).title(2), "Junction 2");
+        assert_eq!(junction(Place::Nose, Some("G0")).tip(1), "Junction at the nose: G0, on a corner of the data (Corners).\nWithout Corners: G2, as Continuity");
+        assert_eq!(Place::Nose.short(), "nose");
+        let _de = i18n::ThreadLocale::new(i18n::Locale::De);
+        assert_eq!(upper.title(2), "Übergang bei x 0.400, Oberseite");
+        assert_eq!(junction(Place::Unknown, None).title(2), "Übergang 2");
+        assert_eq!(junction(Place::Nose, Some("G0")).tip(1), "Übergang an der Nase: G0, auf einer Ecke der Daten („Ecken“).\nOhne „Ecken“: G2, wie „Stetigkeit“");
+        assert_eq!(Place::Nose.short(), "Nase");
+        assert_eq!(Place::Lower("0.250".into()).short(), "x 0.250");
+    }
 }

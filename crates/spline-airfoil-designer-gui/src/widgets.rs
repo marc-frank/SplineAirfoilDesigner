@@ -214,6 +214,8 @@ pub fn split_primary_button(
         let middle = rect.center().y;
         painter.text(egui::pos2(main.left() + size::BUTTON_PADDING, middle), egui::Align2::LEFT_CENTER, text, crate::fonts::bold_id(typeface::BASE), label);
         if !key.is_empty() {
+            // In the active language's key names ("Strg+Eingabe").
+            let key = crate::i18n::shortcut(key);
             painter.text(egui::pos2(main.right() - size::BUTTON_PADDING, middle), egui::Align2::RIGHT_CENTER, key, FontId::proportional(typeface::BASE), hint);
         }
         let (fill, _, _) = fills(&more_response, more_enabled);
@@ -337,7 +339,7 @@ pub fn key_button(ui: &mut Ui, p: &Palette, text: &str, key: &str, width: f32) -
     let middle = rect.center().y;
     let font = FontId::proportional(typeface::BASE);
     painter.text(egui::pos2(rect.left() + size::BUTTON_PADDING, middle), egui::Align2::LEFT_CENTER, text, font.clone(), p.ink);
-    painter.text(egui::pos2(rect.right() - size::BUTTON_PADDING, middle), egui::Align2::RIGHT_CENTER, key, font, p.pencil);
+    painter.text(egui::pos2(rect.right() - size::BUTTON_PADDING, middle), egui::Align2::RIGHT_CENTER, crate::i18n::shortcut(key), font, p.pencil);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, text));
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
@@ -764,7 +766,7 @@ pub fn temperature_slider(ui: &mut Ui, p: &Palette, value: &mut i32, width: f32)
     let border = if response.has_focus() { p.edge } else { p.sheet };
     ui.painter().circle(centre, handle / 2.0, fill, egui::Stroke::new(1.0, border));
     // Painted, not a widget of egui's: a slider for a screen reader.
-    response.widget_info(|| egui::WidgetInfo::slider(ui.is_enabled(), f64::from(*value), "Temperature"));
+    response.widget_info(|| egui::WidgetInfo::slider(ui.is_enabled(), f64::from(*value), crate::i18n::s("window-temperature")));
     response
 }
 
@@ -889,7 +891,7 @@ pub fn copy_button(ui: &mut Ui, p: &Palette, enabled: bool, tooltip: &str) -> Re
     };
     glyph.paint(ui.painter(), rect.center(), size::GLYPH, color);
     // Without a text: named for assistive tools by what it does.
-    let name = if left.is_some() { "Copied" } else { "Copy" };
+    let name = crate::i18n::s(if left.is_some() { "window-copied" } else { "window-copy" });
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, name));
     response.on_hover_text(tooltip)
 }
@@ -1458,8 +1460,8 @@ pub fn scientific_field(
 /// span.
 /// Not `allowed`, it dims and says `why_not` on hover.
 pub fn sweep_toggle(ui: &mut Ui, p: &Palette, active: &mut bool, allowed: bool, why_not: &str) -> bool {
-    const TIP: &str = "Sweep a range of values: one fit per value, or per combination with the other swept settings";
-    let mut response = ui.add_enabled_ui(allowed && ui.is_enabled(), |ui| icon_button(ui, p, Glyph::Sweep, *active, TIP)).inner;
+    let tip = crate::i18n::s("window-sweep-tip");
+    let mut response = ui.add_enabled_ui(allowed && ui.is_enabled(), |ui| icon_button(ui, p, Glyph::Sweep, *active, tip)).inner;
     if !allowed && !why_not.is_empty() {
         response = response.on_disabled_hover_text(why_not);
     }
@@ -1670,7 +1672,7 @@ pub fn chip_width(ui: &Ui, text: &str) -> f32 {
 pub fn busy_button(ui: &mut Ui, p: &Palette, width: f32, progress: &str, share: Option<f32>, cancelling: bool) -> Response {
     let sense = if cancelling { Sense::hover() } else { Sense::click() };
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, size::CONTROL_HEIGHT), sense);
-    let label = if cancelling { "Cancelling..." } else { "Cancel" };
+    let label = crate::i18n::s(if cancelling { "window-cancelling" } else { "window-cancel" });
     unfaded(ui, |ui| {
         let painter = ui.painter();
         let track = if !cancelling && response.is_pointer_button_down_on() {
@@ -1994,8 +1996,8 @@ pub fn token(ui: &mut Ui, p: &Palette, text: &str, removable: bool, tooltip: &st
         if remove.has_focus() {
             ui.painter().add(focus_border(p, x_rect, control_radius()));
         }
-        remove.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Remove {text}")));
-        let remove = remove.on_hover_text("Remove this filter");
+        remove.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, crate::i18n::tf("window-remove-token", &[("token", text.into())])));
+        let remove = remove.on_hover_text(crate::i18n::s("window-remove-filter"));
         removed = remove.clicked();
     }
     // With the focus, Backspace or Delete removes it (and does nothing
@@ -2221,7 +2223,7 @@ pub fn searchable_combo(
             *ui.visuals_mut() = visuals.clone();
             ui.spacing_mut().item_spacing.y = 0.0;
             let mut search: String = ui.data(|d| d.get_temp(search_id)).unwrap_or_default();
-            let field = text_field(ui, p, &format!("{id_salt}_search"), &mut search, width.max(180.0), "Search columns", 0);
+            let field = text_field(ui, p, &format!("{id_salt}_search"), &mut search, width.max(180.0), crate::i18n::s("window-search-columns"), 0);
             let opened = ui.data(|d| d.get_temp::<bool>(search_id.with("opened"))).is_none();
             if opened {
                 field.request_focus();
