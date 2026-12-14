@@ -112,6 +112,9 @@ pub enum NoticeAction {
     NormalizeAndAlign,
     /// Clears the shown run's transform ([`App::revert_transform`]).
     RevertTransform,
+    /// Takes the airfoils without a fit of the group out of the mix
+    /// ([`App::remove_unfitted`]).
+    RemoveUnfitted,
 }
 
 impl NoticeAction {
@@ -121,6 +124,7 @@ impl NoticeAction {
         match self {
             NoticeAction::NormalizeAndAlign => Some(s("plots-normalize-and-align-tip")),
             NoticeAction::RevertTransform => Some(s("plots-revert-tip")),
+            NoticeAction::RemoveUnfitted => Some(s("mixing-remove-them-tip")),
             _ => None,
         }
     }
@@ -821,6 +825,7 @@ impl App {
             }
             NoticeAction::NormalizeAndAlign => self.normalize_and_align(),
             NoticeAction::RevertTransform => self.revert_transform(),
+            NoticeAction::RemoveUnfitted => self.remove_unfitted(),
         }
     }
 

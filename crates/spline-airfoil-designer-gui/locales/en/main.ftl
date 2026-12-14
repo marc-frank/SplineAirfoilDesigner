@@ -74,7 +74,6 @@ menu-recent-files-hint = Recently opened files appear here
 
 ## UI labels — Sidebar & Choices
 
-label-fit-settings = Fit settings
 label-airfoil = Airfoil
 label-goal = Goal
 label-target = Target
@@ -301,6 +300,8 @@ keys-redo = Redo fit settings change
 keys-fit-report = Open Fit report
 keys-toggle-sidebar = Show or hide the sidebar
 keys-toggle-explorer = Show or hide the project explorer
+keys-mode-fitting = Show the fitting view
+keys-mode-mixing = Show the mixing view
 keys-focus-plots = Move keyboard focus to the profile, then the trace
 keys-next-attention = Next run needing attention
 keys-prev-attention = Previous run needing attention

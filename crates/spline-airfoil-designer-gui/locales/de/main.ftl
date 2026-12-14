@@ -74,7 +74,6 @@ menu-recent-files-hint = Zuletzt geöffnete Dateien erscheinen hier
 
 ## UI-Beschriftungen — Seitenleiste & Auswahlfelder
 
-label-fit-settings = Anpassungseinstellungen
 label-airfoil = Profil
 label-goal = Ziel
 label-target = Kriterium
@@ -302,6 +301,8 @@ keys-redo = Einstellungsänderung wiederholen
 keys-fit-report = Anpassungsbericht öffnen
 keys-toggle-sidebar = Seitenleiste ein- oder ausblenden
 keys-toggle-explorer = Projekt-Explorer ein- oder ausblenden
+keys-mode-fitting = Ansicht „Anpassung“ zeigen
+keys-mode-mixing = Ansicht „Mischung“ zeigen
 keys-focus-plots = Tastaturfokus auf das Profil, danach auf den Verlauf setzen
 keys-next-attention = Nächster auffälliger Lauf
 keys-prev-attention = Vorheriger auffälliger Lauf

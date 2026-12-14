@@ -13,8 +13,8 @@ pub struct Group {
 }
 
 /// Keys the browser keeps for itself (it opens a window or a tab with
-/// them, or closes the page): not the page's.
-const BROWSERS_OWN: [&str; 3] = ["Ctrl+N", "Ctrl+Shift+N", "Alt+F4"];
+/// them, goes to a tab, or closes the page): not the page's.
+const BROWSERS_OWN: [&str; 5] = ["Ctrl+N", "Ctrl+Shift+N", "Ctrl+1", "Ctrl+2", "Alt+F4"];
 
 /// The groups, in the order the window lists them.
 pub const GROUPS: [Group; 12] = [
@@ -34,6 +34,8 @@ pub const GROUPS: [Group; 12] = [
             ("keys-fit-report", "Ctrl+R"),
             ("keys-toggle-sidebar", "Ctrl+B"),
             ("keys-toggle-explorer", "Ctrl+Shift+E"),
+            ("keys-mode-fitting", "Ctrl+1"),
+            ("keys-mode-mixing", "Ctrl+2"),
             ("keys-focus-plots", "F6"),
             ("keys-next-attention", "F8"),
             ("keys-prev-attention", "Shift+F8"),

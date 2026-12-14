@@ -246,6 +246,42 @@ pub fn split_primary_button(
     (main_response, more_response)
 }
 
+/// The primary button, `width` wide: ink, its label in Base Bold in the
+/// sheet colour at the left (ink hover, ink pressed); raised with its
+/// label in the disabled grey where it is not available. A column's one
+/// primary action (the mix column's Add to project; Fit spline is split,
+/// [`split_primary_button`]).
+pub fn primary_button(ui: &mut Ui, p: &Palette, text: &str, width: f32, enabled: bool) -> Response {
+    let enabled = enabled && ui.is_enabled();
+    let sense = if enabled { Sense::click() } else { Sense::hover() };
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, size::CONTROL_HEIGHT), sense);
+    let (fill, label) = if !enabled {
+        (p.raised, p.disabled)
+    } else if response.is_pointer_button_down_on() {
+        (p.ink_pressed, p.sheet)
+    } else if response.hovered() {
+        (p.ink_hover, p.sheet)
+    } else {
+        (p.ink, p.sheet)
+    };
+    unfaded(ui, |ui| {
+        let painter = ui.painter();
+        painter.rect_filled(rect, control_radius(), fill);
+        let at = egui::pos2(rect.left() + size::BUTTON_PADDING, rect.center().y);
+        painter.text(at, egui::Align2::LEFT_CENTER, text, crate::fonts::bold_id(typeface::BASE), label);
+        if response.has_focus() {
+            painter.add(focus_border(p, rect, control_radius()));
+        }
+    });
+    // Painted, not a widget of egui's: named for a screen reader here.
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, text));
+    if enabled {
+        response.on_hover_cursor(egui::CursorIcon::PointingHand)
+    } else {
+        response
+    }
+}
+
 /// Adds a widget of egui's for its behaviour and its name for assistive
 /// tools, without drawing it: the caller paints it.
 fn unpainted<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {

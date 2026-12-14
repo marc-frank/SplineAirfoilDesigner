@@ -110,6 +110,11 @@ pub struct App {
     pub explorer: ExplorerState,
     pub explorer_visible: bool,
     pub sidebar_visible: bool,
+    /// Fitting or Mixing (View > Fitting, View > Mixing; the left column's
+    /// tabs); kept between sessions.
+    pub mode: crate::mixing::Mode,
+    /// The mix of the session (crate::mixing).
+    pub mix: crate::mixing::MixState,
     /// Where the sidebar was on the last frame (its fields are settings).
     pub sidebar_rect: egui::Rect,
     /// Put the sidebar back to its default width on the next frame.
@@ -242,6 +247,7 @@ impl App {
         explorer.profiles = store.bool("explorer/profiles", true);
         explorer.hide_columns_named(&store.string("explorer/hidden", ""));
         let (explorer_visible, sidebar_visible) = (store.bool("panels/explorer", true), store.bool("panels/sidebar", true));
+        let mode = crate::mixing::Mode::from_value(&store.string("panels/mode", "fitting"));
         let stored_size = |key: &str| Some(store.float(key, -1.0) as f32).filter(|w| *w > 0.0);
         let (report_width, log_height) = (stored_size("panels/report_width"), stored_size("panels/log_height"));
         let report_column = store.bool("panels/report", true);
@@ -296,6 +302,8 @@ impl App {
             explorer,
             explorer_visible,
             sidebar_visible,
+            mode,
+            mix: Default::default(),
             sidebar_rect: egui::Rect::NOTHING,
             reset_sidebar: false,
             regions: Default::default(),
@@ -788,6 +796,16 @@ impl App {
         if pressed(ctrl(Key::B)) {
             self.set_sidebar_visible(!self.sidebar_visible);
         }
+        // Ctrl+1 and Ctrl+2: the modes (the browser keeps them, for its tabs).
+        if pressed(ctrl(Key::Num1)) {
+            self.set_mode(crate::mixing::Mode::Fitting);
+        }
+        if pressed(ctrl(Key::Num2)) {
+            self.set_mode(crate::mixing::Mode::Mixing);
+        }
+        // In Mixing the keys of the fitting body (its plots, the log, the
+        // settings' undo, Fit spline) have nothing on screen to act on.
+        let fitting_view = self.mode == crate::mixing::Mode::Fitting;
         if pressed(ctrl(Key::N)) {
             self.on_new_naca();
         }
@@ -842,7 +860,7 @@ impl App {
         let profile = self.main_plot.drawn.id.filter(|_| self.main_plot.has_data() && self.sheet_tab == crate::sheet::TAB_PROFILE);
         let trace = self.trace.drawn.id.filter(|_| self.trace.drawn.rect.is_some_and(|r| r.height() > 0.0));
         let stops: Vec<egui::Id> = profile.into_iter().chain(trace).collect();
-        if !stops.is_empty() && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F6)) {
+        if fitting_view && !stops.is_empty() && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F6)) {
             let focused = ctx.memory(|m| m.focused());
             let next = match stops.iter().position(|id| Some(*id) == focused) {
                 Some(k) if k + 1 < stops.len() => stops[k + 1],
@@ -854,7 +872,7 @@ impl App {
         // Z: the profile and the trace to the shown run's worst point and
         // back. From anywhere but a field being typed in (the log, the
         // profile and the trace hold the keys for their own use only).
-        if !typing {
+        if !typing && fitting_view {
             let shift = |key| KeyboardShortcut::new(Modifiers::SHIFT, key);
             let plain = |key| KeyboardShortcut::new(Modifiers::NONE, key);
             if pressed(shift(Key::F8)) {
@@ -869,7 +887,7 @@ impl App {
         // Ctrl+Enter fits, also from a settings field: the field gives up
         // the focus, so its text is committed when the sidebar is drawn,
         // and the fit starts after that.
-        if pressed(ctrl(Key::Enter)) && !self.fitting() {
+        if fitting_view && pressed(ctrl(Key::Enter)) && !self.fitting() {
             ctx.memory_mut(|m| {
                 if let Some(id) = m.focused() {
                     m.surrender_focus(id);
@@ -884,7 +902,7 @@ impl App {
         let window_keys = modeless_has_keys(ctx, PREFERENCES) || in_shortcuts;
         // The log's keys work while it is hidden too, as the menu items
         // that name them do.
-        if !self.explorer_visible && !window_keys {
+        if fitting_view && !self.explorer_visible && !window_keys {
             self.hidden_log_keys(ctx);
         }
         if self.fitting() && !self.popover_open(ctx) && !window_keys && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
@@ -894,7 +912,7 @@ impl App {
         // comparing (the log gets the keys back).
         let pinned = self.probe.pin.is_some() || self.explorer.point_selection.is_some();
         let popup = egui::Popup::is_any_open(ctx) || self.modal_open() || self.explorer.popup_open() || self.popover_open(ctx);
-        let free = !self.fitting() && !typing && !popup && !window_keys && self.dialog.is_none();
+        let free = fitting_view && !self.fitting() && !typing && !popup && !window_keys && self.dialog.is_none();
         if free && ctx.input(|i| i.key_pressed(Key::Escape)) {
             if pinned {
                 self.probe.choose(None);
@@ -906,7 +924,7 @@ impl App {
         // field (the field keeps its own text undo otherwise).
         let in_settings =
             ctx.memory(|m| m.focused()).and_then(|id| ctx.read_response(id)).is_some_and(|r| self.sidebar_rect.contains(r.rect.center()));
-        if (!typing || in_settings) && !self.fitting() {
+        if fitting_view && (!typing || in_settings) && !self.fitting() {
             let (redo, undo) = (pressed(ctrl_shift(Key::Z)) || pressed(ctrl(Key::Y)), pressed(ctrl(Key::Z)));
             if redo || undo {
                 widgets::forget_edits(ctx);
@@ -1428,14 +1446,24 @@ impl App {
 
     /// View: the report, the panels and the trace.
     fn view_menu(&mut self, ui: &mut Ui, p: &Palette) {
+        use crate::mixing::Mode;
         let entries = [
             (crate::i18n::s("menu-fit-report"), "Ctrl+R"),
             (crate::i18n::s("menu-sidebar"), "Ctrl+B"),
             (crate::i18n::s("menu-explorer"), "Ctrl+Shift+E"),
             (crate::i18n::s("menu-trace"), ""),
             (crate::i18n::s("menu-report-column"), ""),
+            (Mode::Fitting.menu_item(), browsers_own("Ctrl+1")),
+            (Mode::Mixing.menu_item(), browsers_own("Ctrl+2")),
         ];
         let m = MenuLayout::of(ui, &entries).with_submenus();
+        // The modes, the one shown checked.
+        for (k, mode) in Mode::ALL.into_iter().enumerate() {
+            if m.item(ui, p, entries[5 + k], true, Some(self.mode == mode)) {
+                self.set_mode(mode);
+            }
+        }
+        menu_separator(ui);
         if m.item(ui, p, entries[0], true, None) {
             self.on_report();
         }
@@ -1913,14 +1941,22 @@ impl eframe::App for App {
         let r = menu.response.rect;
         ui.painter().hline(r.x_range(), r.bottom() - 0.5, egui::Stroke::new(1.0, p.rule));
         self.status_bar(ui);
+        let mixing = self.mode == crate::mixing::Mode::Mixing;
+        if mixing {
+            self.begin_mix_frame();
+        }
         let sidebar = crate::perf::span("sidebar");
-        if self.sidebar_visible {
-            self.sidebar(ui);
-        } else {
-            self.sidebar_rail(ui);
+        match (self.sidebar_visible, mixing) {
+            (true, false) => self.sidebar(ui),
+            (true, true) => self.mix_column(ui),
+            (false, _) => self.sidebar_rail(ui),
         }
         drop(sidebar);
-        self.body(ui);
+        if mixing {
+            self.mix_body(ui);
+        } else {
+            self.body(ui);
+        }
         self.drop_overlay(&ctx);
         self.column_popup(&ctx);
         self.paint_scrim(&ctx);

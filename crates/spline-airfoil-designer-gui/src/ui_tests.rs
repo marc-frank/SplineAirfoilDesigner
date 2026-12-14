@@ -61,7 +61,7 @@ fn read_project(path: &std::path::Path) -> ProjectFile {
 }
 
 /// Saves a screenshot when `SPLINE_AIRFOIL_DESIGNER_SHOTS` names a folder.
-fn shot(h: &mut Harness<'static, App>, name: &str) {
+pub(crate) fn shot(h: &mut Harness<'static, App>, name: &str) {
     if let Some(dir) = std::env::var_os("SPLINE_AIRFOIL_DESIGNER_SHOTS") {
         let image = h.render().expect("the window renders");
         std::fs::create_dir_all(&dir).unwrap();
@@ -418,7 +418,7 @@ fn dialogs() {
 }
 
 /// Where the nodes named `label` are (those with a place on screen).
-fn rects_of(h: &Harness<'static, App>, label: &str) -> Vec<egui::Rect> {
+pub(crate) fn rects_of(h: &Harness<'static, App>, label: &str) -> Vec<egui::Rect> {
     use egui_kittest::kittest::{NodeT, Queryable};
     h.query_all_by_label(label)
         .filter_map(|n| n.accesskit_node().bounding_box())
@@ -469,7 +469,7 @@ fn run_cell(h: &Harness<'static, App>, label: &str) -> Option<egui::Rect> {
 }
 
 /// Clicks at a point of the window.
-fn click_at(h: &mut Harness<'static, App>, x: f32, y: f32) {
+pub(crate) fn click_at(h: &mut Harness<'static, App>, x: f32, y: f32) {
     let pos = egui::pos2(x, y);
     h.input_mut().events.push(egui::Event::PointerMoved(pos));
     h.run_steps(1);
@@ -992,7 +992,7 @@ fn cancel_asks_before_ending_a_job_of_several_fits() {
 
 /// A project of NACA airfoils, one per code (41 points a side), none
 /// fitted, the last on screen; Fit spline set to 10 control points.
-fn naca_airfoils(codes: &[&str]) -> (Harness<'static, App>, Vec<spline_airfoil_designer::project::AirfoilKey>) {
+pub(crate) fn naca_airfoils(codes: &[&str]) -> (Harness<'static, App>, Vec<spline_airfoil_designer::project::AirfoilKey>) {
     let mut h = harness();
     for code in codes {
         h.state_mut().new_naca_airfoil(code, 41, true);
@@ -2132,7 +2132,7 @@ fn load_offered(h: &mut Harness<'static, App>) {
     assert!(h.state().dialog.is_none(), "the load window loaded");
 }
 
-fn key(h: &mut Harness<'static, App>, key: egui::Key, modifiers: egui::Modifiers) {
+pub(crate) fn key(h: &mut Harness<'static, App>, key: egui::Key, modifiers: egui::Modifiers) {
     h.input_mut().events.push(egui::Event::ModifiersChanged(modifiers));
     for pressed in [true, false] {
         h.input_mut().events.push(egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers });
@@ -2160,7 +2160,7 @@ fn double_click_at(h: &mut Harness<'static, App>, x: f32, y: f32) {
 }
 
 /// Drags the pointer from one point to another.
-fn drag(h: &mut Harness<'static, App>, from: egui::Pos2, to: egui::Pos2) {
+pub(crate) fn drag(h: &mut Harness<'static, App>, from: egui::Pos2, to: egui::Pos2) {
     let button =
         |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
     h.input_mut().events.push(egui::Event::PointerMoved(from));
@@ -4848,7 +4848,7 @@ fn a_jump_at_a_sharp_nose_is_judged_by_its_size() {
 
 /// A project of three airfoils, two fitted (2412 twice, 0012 once) and
 /// 4415 not, every airfoil's folder closed.
-fn three_airfoils() -> (Harness<'static, App>, Vec<spline_airfoil_designer::project::AirfoilKey>) {
+pub(crate) fn three_airfoils() -> (Harness<'static, App>, Vec<spline_airfoil_designer::project::AirfoilKey>) {
     let mut h = harness();
     let ids = three_airfoils_in(&mut h);
     (h, ids)
@@ -7308,7 +7308,7 @@ fn the_font_licence_is_shown() {
 }
 
 /// A window of `width` x `height`.
-fn harness_of(width: f32, height: f32) -> Harness<'static, App> {
+pub(crate) fn harness_of(width: f32, height: f32) -> Harness<'static, App> {
     Harness::builder().with_size([width, height]).wgpu_setup(wgpu_setup()).build_eframe(|cc| App::new(cc))
 }
 
@@ -7924,9 +7924,9 @@ fn restore_default_settings_sets_every_field_back() {
     assert!((load.right() - control.right()).abs() < 0.5, "Load settings ends on the control column's edge: {load:?} {control:?}");
     assert!(restore.right() < load.left() && (restore.size() - load.size()).length() < 0.5, "{restore:?} {load:?}");
     assert!((restore.center().y - load.center().y).abs() < 0.5 && hide.left() > load.right());
-    let name = h.ctx.fonts_mut(|f| f.layout_no_wrap("Fit settings".into(), crate::fonts::bold_id(crate::theme::typeface::BASE), egui::Color32::WHITE).size().x);
-    let name_right = h.state().sidebar_rect.left() + crate::theme::size::INSET + name;
-    assert!(restore.left() > name_right + crate::theme::size::LABEL_GAP, "the name is not overlapped: {name_right} {restore:?}");
+    // The mode's tabs stand where the column's name stood, clear of it.
+    let tabs = rects_of(&h, "Fitting").into_iter().chain(rects_of(&h, "Mixing")).filter(|r| h.state().sidebar_rect.contains(r.center())).reduce(|a, b| a.union(b)).expect("the tabs");
+    assert!(restore.left() >= tabs.right() + crate::theme::size::LABEL_GAP - crate::theme::size::CELL_PADDING, "the tabs are not overlapped: {tabs:?} {restore:?}");
 
     // Several fields changed: a tolerance search with a typed tolerance,
     // a sweep, the curve and the solver.

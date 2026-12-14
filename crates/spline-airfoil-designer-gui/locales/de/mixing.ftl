@@ -1,0 +1,114 @@
+# SplineAirfoilDesigner: deutsche (de) Texte der Ansicht „Mischung“: die Reiter und Menüeinträge des Modus, die Mischspalte, das Blatt mit Diagramm und Block „Profile“, die Liste „Profil hinzufügen“ (Fluent).
+#
+# Jede Id in dieser Datei beginnt mit "mixing-"; Ids sind über alle
+# .ftl-Dateien eindeutig (ein Test schlägt bei Wiederholung fehl).
+# Textregeln wie in main.ftl.
+
+## Der Modus: die Reiter im Kopf der linken Spalte, Ansicht > Anpassung und Mischung
+
+mixing-mode-fitting = Anpassung
+mixing-mode-mixing = Mischung
+mixing-menu-fitting = A&npassung
+mixing-menu-mixing = &Mischung
+
+## Die Mischspalte (mixing.rs)
+
+# Die Zustandszeile unter den Reitern ($airfoils: die gemischten Profile).
+mixing-state =
+    { $airfoils ->
+        [one] { $airfoils } Profil
+       *[other] { $airfoils } Profile
+    }, Grad { $degree }, { $sections ->
+        [one] { $sections } Abschnitt
+       *[other] { $sections } Abschnitte
+    }
+mixing-state-empty = Keine Profile gewählt
+mixing-state-no-fits = Noch keine Anpassungen zum Mischen
+mixing-label-spline = Spline
+mixing-label-mix = Gemischtes Profil
+# Eine Gruppe mischbarer Anpassungen in der Auswahl „Spline“.
+mixing-group =
+    Grad { $degree }, { $sections ->
+        [one] { $sections } Abschnitt
+       *[other] { $sections } Abschnitte
+    }, { $airfoils ->
+        [one] { $airfoils } Profil
+       *[other] { $airfoils } Profile
+    }
+mixing-group-name = Splinegruppe
+mixing-group-tip = Grad und Anzahl der Abschnitte, die die gemischten Anpassungen teilen: Anpassungen einer Gruppe lassen sich unabhängig von ihren Knoten mischen
+mixing-group-none = Noch keine Anpassungen
+mixing-fact-tangent-angle = Größter Tangentenwinkel
+mixing-fact-curvature-jump = Größtes Δκ
+mixing-facts-none = Zwei Profile mit einer Anpassung der Gruppe hinzufügen, um ihre Mischung zu messen
+mixing-add-to-project = Zum Projekt hinzufügen
+mixing-add-to-project-tip = Die Mischung als Profil des Projekts speichern, mit dem gemischten Spline als Lauf
+# Was „Zum Projekt hinzufügen“ tut.
+mixing-plan = Fügt die Mischung dem Projekt als eigenes Profil hinzu
+mixing-why-no-project = Noch kein Projekt: zuerst die zu mischenden Profile öffnen (Strg+O)
+mixing-why-no-fits = Noch keine Anpassungen zum Mischen: zuerst die Profile anpassen (Strg+Eingabe)
+mixing-why-fewer = Zwei oder mehr Profile mit einer Anpassung vom Grad { $degree } mit { $sections } Abschnitten wählen
+mixing-why-failed = Diese Anpassungen lassen sich nicht mischen: { $error }
+mixing-status-added = { $name } als Lauf { $run } zum Projekt hinzugefügt
+mixing-status-failed = Die Mischung wurde nicht hinzugefügt: { $error }
+
+## Der Name der Mischung ($list: die gemischten Profile mit ihren Gewichten, „NACA 2412 0,60, NACA 0012 0,40“)
+
+mixing-name = Mischung aus { $list }
+mixing-name-part = { $name } { $weight }
+mixing-title-empty = Neue Mischung
+
+## Das Blatt (mix_sheet.rs)
+
+mixing-airfoils = Profile
+mixing-add-airfoil = Profil hinzufügen
+mixing-add-airfoil-tip = Ein Profil des Projekts zum Mischen wählen
+mixing-add-limit = Eine Mischung enthält höchstens { $count } Profile
+mixing-equal = Gleiche Gewichte
+mixing-equal-tip = Den nicht gesperrten Profilen gleiche Anteile dessen geben, was die gesperrten übrig lassen
+mixing-equal-done = Die nicht gesperrten Gewichte sind bereits gleich
+mixing-needs-two = Eine Mischung braucht zwei Profile: ein weiteres hinzufügen
+# Die Auswahl der Anpassung einer Zeile, für Bildschirmleser benannt, und ihre Einträge.
+mixing-fit-name = Anpassung von { $name }
+mixing-fit-tip = Die Anpassung dieses Profils, die gemischt wird: die neueste der Gruppe, sofern Sie keine andere wählen
+mixing-fit-item =
+    Lauf { $run }, { $points } { $count ->
+        [one] Kontrollpunkt
+       *[other] Kontrollpunkte
+    }
+mixing-fit-item-short = Lauf { $run }, { $points }
+mixing-no-fit = Keine Anpassung dieser Gruppe
+mixing-weight-tip = Sein Anteil an der Mischung, 0 bis 1: die anderen nicht gesperrten Gewichte machen Platz
+mixing-weight-locked = Gesperrt: das Gewicht entsperren, um es zu ändern
+mixing-lock = Gewicht von { $name } sperren
+mixing-lock-tip = Dieses Gewicht halten, während sich die anderen ändern
+mixing-unlock-tip = Dieses Gewicht wieder ändern lassen
+mixing-lock-refused = Zwei Gewichte bleiben entsperrt, damit sich die anderen bewegen können
+mixing-remove = { $name } entfernen
+mixing-remove-tip = Dieses Profil aus der Mischung nehmen
+# Die Griffe des Diagramms: der einer Speiche, für Bildschirmleser benannt, und die Mitte.
+mixing-handle = Gewicht von { $name } im Diagramm
+mixing-handle-tip = Entlang der Speiche ziehen oder die Pfeiltasten verwenden
+mixing-handle-locked-tip = Gesperrt: sein Gewicht entsperren, um es zu bewegen
+mixing-centre = Mitte der Mischung
+mixing-centre-tip = Ziehen, um alle nicht gesperrten Gewichte zugleich zu bewegen
+# Der Hinweis auf gewählte Profile ohne Anpassung der Gruppe ($names: ihre Namen).
+mixing-unfitted = { $n } von { $m } Profilen haben keine Anpassung vom Grad { $degree } mit { $sections } Abschnitten: { $names }
+mixing-remove-them = Diese entfernen
+mixing-remove-them-tip = Die Profile ohne Anpassung dieser Gruppe aus der Mischung nehmen
+mixing-unfitted-row = Keine Anpassung vom Grad { $degree } mit { $sections } Abschnitten: nicht in der Mischung
+mixing-invitation = Profile zum Mischen hinzufügen
+mixing-invitation-text = Die Anpassungen von Profilen mit gleichem Grad und gleicher Anzahl Abschnitte mischen, mit Gewichten, die Sie im Diagramm setzen. Die Mischung ist exakt: ihre Kontrollpunkte sind die gewichtete Summe derer der Anpassungen.
+
+## Die Liste „Profil hinzufügen“
+
+mixing-search = Profile suchen
+mixing-popup-fits =
+    { $count ->
+        [0] keine Anpassung
+        [one] { $count } Anpassung
+       *[other] { $count } Anpassungen
+    }
+mixing-popup-no-fit = Keine Anpassung vom Grad { $degree } mit { $sections } Abschnitten
+mixing-popup-chosen = Bereits in der Mischung
+mixing-popup-none = Kein Profil passt

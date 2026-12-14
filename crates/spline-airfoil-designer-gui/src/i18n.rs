@@ -10,7 +10,7 @@
 //! language: the window finds its own messages and the core's, and an id
 //! defined twice across all the files fails loudly. Each area's ids start
 //! with its file's name (`actions-`, `dialogs-`, `plots-`, `runlog-`,
-//! `fitting-`, `window-`, `i18n-`; `core-` in the core; `main.ftl`
+//! `fitting-`, `window-`, `i18n-`, `mixing-`; `core-` in the core; `main.ftl`
 //! predates the rule).
 //!
 //! Language changes take effect on the next frame. Under `cfg(test)`
@@ -43,6 +43,7 @@ pub const GUI_FILES: &[FtlFile] = &[
     ftl!("runlog.ftl"),
     ftl!("fitting.ftl"),
     ftl!("window.ftl"),
+    ftl!("mixing.ftl"),
 ];
 
 thread_local! {

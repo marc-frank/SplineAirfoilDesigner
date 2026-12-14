@@ -150,7 +150,7 @@ impl Form {
 
 /// Runs `add` in `rect` (a part of a row), left to right with no spacing,
 /// centred on the row.
-fn place<R>(ui: &mut Ui, rect: Rect, salt: impl std::hash::Hash + std::fmt::Debug, add: impl FnOnce(&mut Ui) -> R) -> R {
+pub(crate) fn place<R>(ui: &mut Ui, rect: Rect, salt: impl std::hash::Hash + std::fmt::Debug, add: impl FnOnce(&mut Ui) -> R) -> R {
     let mut child = ui.new_child(UiBuilder::new().id_salt(salt).max_rect(rect).layout(Layout::left_to_right(Align::Center)));
     child.spacing_mut().item_spacing.x = 0.0;
     add(&mut child)
@@ -714,16 +714,16 @@ impl App {
         State { line: state_sentence(&name, &names), ticks: found.iter().map(|d| (d.key, used(&d.used))).collect(), loaded }
     }
 
-    /// The column's top row: its name, Restore default settings and Load
-    /// settings ending on the control column's edge and in the trailing
-    /// slot the button that hides the column; under it the state line.
+    /// The column's top row: the mode's tabs (Fitting, Mixing), Restore
+    /// default settings and Load settings ending on the control column's
+    /// edge and in the trailing slot the button that hides the column;
+    /// under it the state line.
     fn settings_head(&mut self, ui: &mut Ui, state: &State) {
         let p = self.palette.clone();
         let grid = SettingsGrid::of(ui.ctx());
         ui.spacing_mut().item_spacing.y = 0.0;
         let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), size::BAR_HEIGHT), Sense::hover());
         let row = grid.row(rect);
-        ui.painter().text(row.label.left_center(), egui::Align2::LEFT_CENTER, crate::i18n::s("label-fit-settings"), crate::fonts::bold_id(typeface::BASE), p.ink);
         let load = Rect::from_x_y_ranges(row.control.right() - size::CONTROL_HEIGHT..=row.control.right(), rect.y_range());
         let k = self.projects.selected.len();
         // An airfoil's row loads its best run's settings: that run's.
@@ -741,6 +741,8 @@ impl App {
         let enabled = selected.is_some() && !self.fitting() && !state.loaded;
         // Restore default settings just left of it, the same kind of icon.
         let restore = load.translate(Vec2::new(-(size::CONTROL_HEIGHT + size::CONTROL_GAP), 0.0));
+        // The mode's tabs where the column's name would stand.
+        self.mode_tabs(ui, Rect::from_x_y_ranges(row.label.left()..=restore.left() - size::LABEL_GAP, rect.y_range()));
         let why_not = self.restore_defaults_why_not();
         let restore_tip = why_not.unwrap_or(crate::app::restore_defaults_tip());
         let restore_name = i18n::s("window-restore-defaults");
@@ -1432,7 +1434,7 @@ fn sweep_plan(s: &Settings, fits: usize, left_out: usize) -> String {
 
 /// `text` in Micro, wrapped at `width`, at most `lines` lines (the last
 /// cut short with an ellipsis).
-fn wrapped(ui: &Ui, text: &str, width: f32, lines: usize, color: egui::Color32) -> std::sync::Arc<egui::Galley> {
+pub(crate) fn wrapped(ui: &Ui, text: &str, width: f32, lines: usize, color: egui::Color32) -> std::sync::Arc<egui::Galley> {
     let mut job = egui::text::LayoutJob::simple(text.to_string(), FontId::proportional(typeface::MICRO), color, width);
     job.wrap.max_rows = lines;
     job.wrap.break_anywhere = false;

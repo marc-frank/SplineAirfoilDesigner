@@ -15,8 +15,6 @@
 //! weights for a centroid, adding and removing a spoke, the lock rule),
 //! each keeping the weights at or above 0 with a sum of 1 to rounding.
 
-#![allow(dead_code)] // The Mixing view (the next stage) is its caller.
-
 use std::f64::consts::{LN_2, TAU};
 
 use eframe::egui;

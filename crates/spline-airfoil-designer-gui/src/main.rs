@@ -27,6 +27,10 @@ mod log;
 mod logitech;
 mod measuring;
 mod messages;
+mod mix_sheet;
+mod mixing;
+#[cfg(test)]
+mod mixing_tests;
 #[cfg(not(target_arch = "wasm32"))]
 mod migrate;
 mod motion;

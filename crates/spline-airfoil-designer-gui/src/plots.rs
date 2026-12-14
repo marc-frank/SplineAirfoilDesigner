@@ -2537,6 +2537,109 @@ impl Swatch {
     }
 }
 
+/// The Mixing view's profile (specification 19.25): the mix's curve in ink
+/// at the curve's width, the fits mixed under it as thin phantom lines in
+/// pencil (the one whose row is under the pointer in ink), and the mix's
+/// control polygon as construction, as the fitting profile draws them. All
+/// are at unit chord: x/c and y/c. The view fits the fits mixed (the mix
+/// lies among them) when they change, until the user zooms or pans.
+#[derive(Default)]
+pub struct MixPlot {
+    pub view: View,
+    /// The runs whose fits are drawn, and their sections sampled.
+    runs: Vec<u32>,
+    sources: Vec<Vec<Vec<Vec2>>>,
+    /// The mix's curves, and their sections sampled.
+    curves: Vec<BSpline>,
+    sampled: Vec<Vec<Vec2>>,
+    density: usize,
+    /// The fit mixed drawn in ink (its row is under the pointer).
+    pub highlight: Option<usize>,
+    /// The id of the plot as last drawn.
+    pub id: Option<egui::Id>,
+}
+
+impl MixPlot {
+    /// Shows the mix of `runs`, whose fits on their own chords are
+    /// `sources`, as `curves`, each section sampled at `density` points.
+    /// Only what changed is sampled again; other fits refit the view.
+    pub fn set(&mut self, runs: &[u32], sources: &[Vec<BSpline>], curves: &[BSpline], density: usize) {
+        let density = density.clamp(CURVE_DENSITIES.0, CURVE_DENSITIES.1);
+        let sample = |c: &BSpline| c.points(&linspace(0.0, 1.0, density));
+        if self.runs != runs || self.density != density {
+            self.runs = runs.to_vec();
+            self.sources = sources.iter().map(|chain| chain.iter().map(sample).collect()).collect();
+            let bounds = bounds_of(self.sources.iter().flatten().flatten().map(xy));
+            if self.view.follow {
+                self.view.fit(bounds);
+            } else {
+                self.view.hold(bounds);
+            }
+        }
+        if self.curves != curves || self.density != density {
+            self.curves = curves.to_vec();
+            self.sampled = curves.iter().map(sample).collect();
+        }
+        self.density = density;
+    }
+
+    /// Nothing to show.
+    pub fn clear(&mut self) {
+        self.runs.clear();
+        self.sources.clear();
+        self.curves.clear();
+        self.sampled.clear();
+    }
+
+    /// The mix's curve, sampled, as drawn.
+    #[cfg(test)]
+    pub fn sampled(&self) -> &[Vec<Vec2>] {
+        &self.sampled
+    }
+
+    /// Draws the plot in the room `ui` has.
+    pub fn show(&mut self, ui: &mut Ui, p: &Palette, motion_ms: u64) -> Response {
+        let axes = Axes {
+            x_label: crate::i18n::s("plots-axis-xc"),
+            y_label: crate::i18n::s("plots-axis-yc"),
+            log_x: false,
+            log_y: false,
+            x_ticks: None,
+            whole_x: false,
+            y_ticks: None,
+            whole_y: false,
+            equal_aspect: true,
+            marker_pad: 0.0,
+            profile: true,
+            key: &[],
+        };
+        let mut view = std::mem::take(&mut self.view);
+        let response = show_plot(ui, p, "mix_plot", &mut view, &axes, motion_ms, |c| {
+            let thin = Line::Thin.width();
+            // Construction: the mix's control polygon.
+            for curve in &self.curves {
+                c.polyline(curve.control_points.iter().map(xy), Stroke::new(Line::Dashed.width(), p.edge), Line::Dashed);
+                c.markers(curve.control_points.iter().map(xy), Marker::Square, size::CONTROL_SQUARE, p.sheet, Stroke::new(thin, p.pencil));
+            }
+            // The fits mixed: thin phantom lines, the one under the
+            // pointer in ink.
+            for (k, chain) in self.sources.iter().enumerate() {
+                let color = if self.highlight == Some(k) { p.ink } else { p.pencil };
+                for section in chain {
+                    c.polyline(section.iter().map(xy), Stroke::new(size::COMPARED_LINE, color), Line::Phantom);
+                }
+            }
+            // The mix.
+            for section in &self.sampled {
+                c.polyline(section.iter().map(xy), Stroke::new(p.curve_width(), p.ink), Line::Thick);
+            }
+        });
+        self.view = view;
+        self.id = Some(response.id);
+        response
+    }
+}
+
 /// `text` in the middle of `rect`, wrapped `margin` inside it, every line
 /// centred.
 pub fn centred_hint(painter: &egui::Painter, rect: Rect, text: &str, color: Color32, margin: f32) {

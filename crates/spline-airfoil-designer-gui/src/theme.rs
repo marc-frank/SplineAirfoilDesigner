@@ -654,11 +654,8 @@ pub mod size {
     /// The radar chart of a mix's weights: a weight's handle (an ink dot;
     /// a locked one 0.6 of it), the centre handle (a ring), and the square
     /// either takes the pointer in and shows the keys by.
-    #[allow(dead_code)] // The Mixing view draws the chart.
     pub const RADAR_HANDLE: f32 = 10.0;
-    #[allow(dead_code)]
     pub const RADAR_CENTRE: f32 = 12.0;
-    #[allow(dead_code)]
     pub const RADAR_HIT: f32 = 20.0;
 }
 
@@ -1017,15 +1014,11 @@ pub enum Glyph {
     Reset,
     /// Add and remove: an airfoil to and from the mix. Plus also opens
     /// what adds; minus takes one row away.
-    #[allow(dead_code)] // The Mixing view's (radar.rs's chart beside its list).
     Plus,
-    #[allow(dead_code)] // The Mixing view's.
     Minus,
     /// A padlock: a weight of the mix held where it is.
-    #[allow(dead_code)] // The Mixing view's.
     Lock,
     /// An equals sign: the weights that are not locked get equal shares.
-    #[allow(dead_code)] // The Mixing view's.
     Equal,
     /// Lamps of a run that needs attention, on a 10 grid: missed (a filled
     /// triangle), not converged (the triangle hollow), cancelled (a hollow

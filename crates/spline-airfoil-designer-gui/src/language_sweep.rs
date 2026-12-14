@@ -850,6 +850,12 @@ fn walk(h: &mut Harness<'static, App>, s: &mut Sweep, dir: &std::path::Path, siz
     click(h, &file);
     s.steps(h, 2);
 
+    // The Mixing view of the empty window.
+    h.state_mut().set_mode(crate::mixing::Mode::Mixing);
+    s.screen(h, "the Mixing view of the empty window", false);
+    h.state_mut().set_mode(crate::mixing::Mode::Fitting);
+    s.steps(h, 2);
+
     // The windows of the empty window.
     h.state_mut().open_preferences();
     s.screen(h, "Preferences", true);
@@ -1112,6 +1118,37 @@ fn walk(h: &mut Harness<'static, App>, s: &mut Sweep, dir: &std::path::Path, siz
     }
     s.steps(h, 2);
 
+    // The Mixing view: nothing chosen, the Add airfoil list, airfoils
+    // chosen, one without a fit of the group and its notice, Add to
+    // project.
+    h.state_mut().set_mode(crate::mixing::Mode::Mixing);
+    s.screen(h, "the Mixing view, nothing chosen", false);
+    s.combos(h);
+    menus(h, s, "the Mixing view");
+    click(h, &shown("mixing-add-airfoil"));
+    s.steps(h, 3);
+    s.screen(h, "the Add airfoil list", true);
+    escape(h, s);
+    let keys: Vec<_> = h.state().projects.airfoils().iter().map(|a| a.key).collect();
+    for key in keys {
+        h.state_mut().choose_airfoil(key);
+    }
+    s.screen(h, "the Mixing view with airfoils", false);
+    s.combos(h);
+    click(h, &shown("mixing-add-airfoil"));
+    s.steps(h, 3);
+    s.screen(h, "the Add airfoil list with airfoils chosen", true);
+    escape(h, s);
+    h.state_mut().new_naca_airfoil("6409", 21, true);
+    s.steps(h, 2);
+    let unfitted = h.state().projects.airfoils().last().unwrap().key;
+    h.state_mut().choose_airfoil(unfitted);
+    s.screen(h, "the Mixing view with an airfoil without a fit", false);
+    act(h, s, "Add to project", App::add_mix_to_project);
+    act(h, s, "Remove them", App::remove_unfitted);
+    h.state_mut().set_mode(crate::mixing::Mode::Fitting);
+    s.steps(h, 2);
+
     // The questions: delete, remove, unsaved changes, cancel a job.
     let run = h.state().projects.runs()[0].number;
     h.state_mut().select_run(Row::Run(run));
@@ -1342,6 +1379,7 @@ const UI_CALLS: &[&str] = &[
     "section_head",
     "busy_button",
     "split_primary_button",
+    "primary_button",
     "note",
     "copy_text",
     "set_title",
