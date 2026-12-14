@@ -115,7 +115,7 @@ fitting-cancelled-before-step = { $name } vor dem ersten Schritt abgebrochen
 fitting-fit-failed = Die Anpassung ist fehlgeschlagen: { $reason }
 fitting-kept-search = { $text }. Das Projekt behält seine abgeschlossene Suche mit diesen Einstellungen.
 fitting-kept-run = { $text }. Das Projekt behält seinen abgeschlossenen Lauf mit diesen Einstellungen.
-fitting-not-kept = { $text }, das Projekt konnte das Ergebnis aber nicht übernehmen: { $reason }
+fitting-not-kept = { $text }, das Projekt konnte die Anpassung aber nicht behalten: { $reason }
 fitting-step-failed = { $what }: { $reason }
 fitting-airfoil-step = { $name }, { $combo }
 
@@ -215,7 +215,7 @@ fitting-update-latest = { $name } { $version } ist die neueste Version
 fitting-update-check-failed = Die Suche nach Updates ist fehlgeschlagen: { $reason }
 fitting-update-start-failed = Das Herunterladen hat nicht begonnen: { $reason }. Erneut versuchen oder die Datei von der Release-Seite herunterladen.
 fitting-update-page-opened = Release-Seite im Browser geöffnet
-fitting-update-page-failed = Die Release-Seite wurde nicht geöffnet: { $reason }. Ihre Adresse ist { $address }.
+fitting-update-page-failed = Die Release-Seite wurde nicht geöffnet: { $reason }. Die Adresse lautet { $address }.
 fitting-update-open-failed = { $path } heruntergeladen, die Datei ließ sich aber nicht öffnen: { $reason }
 fitting-update-installing = { $name } { $version } wird installiert: das Programm wird dafür geschlossen
 fitting-update-opened = { $path } geöffnet

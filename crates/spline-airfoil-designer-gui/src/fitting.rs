@@ -245,11 +245,6 @@ pub struct SweepChart {
     best: Option<(Combination, f64)>,
 }
 
-/// The title of the question before cancelling the fits of several
-/// airfoils, in English (the question itself says it in the active
-/// language: [`Running::cancel_question`]).
-pub const CANCEL_FITTING: &str = "Cancel fitting";
-
 /// How far a running job is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Progress {
@@ -1259,10 +1254,10 @@ impl App {
     /// it holds one airfoil (Fit spline fits that).
     pub(crate) fn fit_all_why_not(&self) -> Option<&'static str> {
         if self.fitting() {
-            return Some(crate::app::BUSY);
+            return Some(crate::app::busy());
         }
         match self.projects.airfoils().len() {
-            0 => Some(crate::app::NO_PROJECT),
+            0 => Some(crate::app::no_project()),
             1 => Some(i18n::s("fitting-one-airfoil")),
             _ => None,
         }

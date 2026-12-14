@@ -365,7 +365,10 @@ fn message_row(ui: &mut Ui, p: &Palette, m: &Message, width: f32, time_width: f3
 
 /// A part of a message that follows a name: its first letter lower case
 /// where its first word is a plain word ("No coordinates" becomes "no
-/// coordinates"; "RMS", "C:\data" and "e387" stay).
+/// coordinates"; "RMS", "C:\data" and "e387" stay). The window says such
+/// parts through `i18n::clause`, whose English is this rule; kept for the
+/// test that holds the rule.
+#[cfg(test)]
 pub fn lower_first(text: &str) -> String {
     let word = text.split(' ').next().unwrap_or("").trim_end_matches([',', ';', ':']);
     let mut letters = word.chars();

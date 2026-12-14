@@ -3,8 +3,10 @@
 //! core's ([`spline_airfoil_designer::runs_table`]), which the Parquet export and the
 //! Python module share.
 
+use std::borrow::Cow;
 use std::cmp::Ordering;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::OnceLock;
 
 use spline_airfoil_designer::formatting::{decimal_point, number};
 use spline_airfoil_designer::models::ToleranceMetric;
@@ -279,11 +281,14 @@ pub fn comparison_words(term: &Term) -> String {
     format!("{} {}", &text[..at], &text[at..])
 }
 
-/// Whether a term matches a cell.
+/// Whether a term matches a cell: its text as shown, or the same words in
+/// English ([`english_cell`]), so a filter typed in English finds them in
+/// every language.
 pub fn term_matches(term: &Term, cell: &Cell, text: &str) -> bool {
+    let english = || if matches!(cell, Cell::Text(_) | Cell::Keyed(..) | Cell::Bool(_)) { english_cell(text) } else { None };
     match term {
-        Term::Substring(s) => folded_contains(text, s),
-        Term::Whole { equal, text: t } => folded_equals(text, t) == *equal,
+        Term::Substring(s) => folded_contains(text, s) || english().is_some_and(|e| folded_contains(&e, s)),
+        Term::Whole { equal, text: t } => (folded_equals(text, t) || english().is_some_and(|e| folded_equals(&e, t))) == *equal,
         Term::Numeric { op, value } => cell.number().is_some_and(|v| match op {
             Op::Le => v <= *value,
             Op::Ge => v >= *value,
@@ -314,6 +319,70 @@ fn folded_equals(text: &str, folded: &str) -> bool {
     text.eq_ignore_ascii_case(folded)
 }
 
+/// The words the core writes into cells (the run log's yes and no, a
+/// goal, knots, a parameterization, a continuity type, a target, the
+/// worst point's side) as each shipped language says them, with their
+/// English: messages whole, and those of one variable as the text before
+/// and after it.
+struct CellWords {
+    whole: HashMap<String, String>,
+    around: Vec<[String; 4]>,
+}
+
+impl CellWords {
+    fn get() -> &'static CellWords {
+        static WORDS: OnceLock<CellWords> = OnceLock::new();
+        WORDS.get_or_init(|| {
+            use spline_airfoil_designer::i18n::{message_ids, message_variables, Locale, CORE_FILES};
+            const MARK: &str = "\u{E000}";
+            let mut words = CellWords { whole: HashMap::new(), around: Vec::new() };
+            for file in CORE_FILES {
+                let variables = message_variables(file.en);
+                let ids = message_ids(file.en);
+                for id in ids.iter().filter(|id| id.starts_with("core-cell-") || id.starts_with("core-metric-")) {
+                    let names = variables.get(id.as_str()).cloned().unwrap_or_default();
+                    let args: Vec<(&str, crate::i18n::FluentValue)> = names.iter().map(|n| (n.as_str(), MARK.into())).collect();
+                    let said = |locale| crate::i18n::with_locale(locale, || crate::i18n::tf(id, &args));
+                    let english = said(Locale::En);
+                    for locale in Locale::SHIPPED.into_iter().filter(|l| *l != Locale::En) {
+                        let local = said(locale);
+                        match (names.len(), local.split_once(MARK), english.split_once(MARK)) {
+                            (0, ..) if local != english => {
+                                words.whole.entry(local).or_insert_with(|| english.clone());
+                            }
+                            (1, Some((before, after)), Some((en_before, en_after))) if local != english => {
+                                words.around.push([before, after, en_before, en_after].map(String::from));
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+            }
+            words
+        })
+    }
+}
+
+/// A cell's text in English, where it is the core's words said in another
+/// language ("Frei" is "Free", "0.570, Unterseite" is "0.570, lower");
+/// None where it is English already, or a name or a number.
+pub fn english_cell(text: &str) -> Option<Cow<'static, str>> {
+    let words = CellWords::get();
+    if let Some(english) = words.whole.get(text) {
+        return Some(Cow::Borrowed(english.as_str()));
+    }
+    words.around.iter().find_map(|[before, after, en_before, en_after]| {
+        let inside = text.strip_prefix(before.as_str())?.strip_suffix(after.as_str())?;
+        Some(Cow::Owned(format!("{en_before}{inside}{en_after}")))
+    })
+}
+
+/// A cell's text as a column filter's values compare it: in English, so
+/// values left out in one language stay left out in another.
+fn canonical(text: &str) -> Cow<'_, str> {
+    english_cell(text).unwrap_or(Cow::Borrowed(text))
+}
+
 /// The explorer's filters: global terms and excluded cell texts per column.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Filters {
@@ -337,8 +406,9 @@ pub struct Filters {
 pub struct Matcher<'a> {
     filters: &'a Filters,
     terms: Vec<Term>,
-    /// The column filters that apply: by condition, or by values left out.
-    columns: Vec<(usize, Result<Vec<Term>, &'a BTreeSet<String>>)>,
+    /// The column filters that apply: by condition, or by values left out
+    /// (as [`canonical`] says them).
+    columns: Vec<(usize, Result<Vec<Term>, BTreeSet<String>>)>,
     set: bool,
 }
 
@@ -390,10 +460,10 @@ fn global_matches(term: &Term, cells: &[(Cell, String)]) -> bool {
 
 /// Whether column `c`'s filter (a condition, or the values it leaves out)
 /// passes a row.
-fn column_matches(c: usize, filter: &Result<Vec<Term>, &BTreeSet<String>>, cells: &[(Cell, String)]) -> bool {
+fn column_matches(c: usize, filter: &Result<Vec<Term>, BTreeSet<String>>, cells: &[(Cell, String)]) -> bool {
     match filter {
         Ok(terms) => terms.iter().all(|t| term_matches(t, &cells[c].0, &cells[c].1)),
-        Err(excluded) => !excluded.contains(&cells[c].1),
+        Err(excluded) => !excluded.contains(canonical(&cells[c].1).as_ref()),
     }
 }
 
@@ -414,7 +484,10 @@ impl Filters {
             .excluded
             .iter()
             .filter(|(c, _)| Some(**c) != skip)
-            .map(|(c, excluded)| (*c, self.said.get(c).map(|condition| parse_filter(condition)).ok_or(excluded)))
+            .map(|(c, excluded)| {
+                let values = || excluded.iter().map(|e| canonical(e).into_owned()).collect();
+                (*c, self.said.get(c).map(|condition| parse_filter(condition)).ok_or_else(values))
+            })
             .collect();
         Matcher { filters: self, terms: parse_filter(&self.text), columns, set: self.is_set() }
     }
@@ -553,6 +626,39 @@ mod tests {
         let _de = crate::i18n::ThreadLocale::new(crate::i18n::Locale::De);
         assert_eq!(GROUPS.map(|(name, _)| caption(name)), ["Ergebnisse", "Strakqualität", "Übergänge", "Kurve", "Verfahren", "Identität"]);
         assert_eq!(sorted_label(), "Sortiert");
+    }
+
+    /// A filter typed in English finds the core's words in German cells as
+    /// it finds them in English ones, and the German words too; values
+    /// left out in one language stay left out in the other. English cells
+    /// match English words alone.
+    #[test]
+    fn filters_find_the_cells_in_english_and_in_the_language_shown() {
+        let holds = |filter: &str, cell: Cell, text: &str| parse_filter(filter).iter().all(|t| term_matches(t, &cell, text));
+        assert!(holds("free", Cell::Text("Free".into()), "Free") && !holds("frei", Cell::Text("Free".into()), "Free"));
+        let column = column_named("Knots").unwrap();
+        let row = |text: &str| {
+            let mut cells = vec![(Cell::Blank, String::new()); COLUMNS.len()];
+            cells[column] = (Cell::Text(text.into()), text.into());
+            cells
+        };
+        let mut left_out = Filters::default();
+        left_out.excluded.insert(column, ["Frei".to_string()].into());
+        assert!(!left_out.shows(&row("Free")) && left_out.shows(&row("Uniform")));
+        let _de = crate::i18n::ThreadLocale::new(crate::i18n::Locale::De);
+        let free = || Cell::Text(crate::i18n::t("core-cell-knots-free"));
+        assert_eq!(crate::i18n::t("core-cell-knots-free"), "Frei");
+        for filter in ["free", "=free", "frei", "=Frei", "fre"] {
+            assert!(holds(filter, free(), "Frei"), "{filter}");
+        }
+        assert!(!holds("!=free", free(), "Frei") && !holds("uniform", free(), "Frei"));
+        assert!(holds("lower", Cell::Keyed(0.57, "0.570, Unterseite".into()), "0.570, Unterseite"));
+        assert!(holds("=yes", Cell::Bool(true), "ja") && holds("ja", Cell::Bool(true), "ja") && !holds("=no", Cell::Bool(true), "ja"));
+        assert!(holds("max deviation", Cell::Text("Maximale Abweichung".into()), "Maximale Abweichung"));
+        assert!(!left_out.shows(&row("Frei")) && left_out.shows(&row("Gleichmäßig")));
+        let mut english = Filters::default();
+        english.excluded.insert(column, ["Free".to_string()].into());
+        assert!(!english.shows(&row("Frei")));
     }
 
     /// A bare comparison leaves the text for a token of its own.
