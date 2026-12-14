@@ -219,6 +219,19 @@ core-search-not-reached-limit = Tolerance not reached: { $limit } control points
 # What stopped a search that did not reach its tolerance, as a sentence.
 core-search-reason-fits = The search stopped after { $fits } fits.
 core-search-reason-limit = { $limit } control points are as many as the points of a section allow.
+# How the fitting library's own tolerance search ended (projects of the
+# Python application hold it), stored and read back as above. $sections
+# lists each section held back, as core-search-section-held says it,
+# joined by "; ".
+core-search-not-reached-refinement = Tolerance not reached: the next refinement takes more control points than the limit allows ({ $sections }).
+core-search-section-held = section { $section }: { $count } of at most { $limit }
+core-search-not-reached-knot-spacing = Tolerance not reached: the worst knot spans are as narrow as the knot spacing { $spacing } allows.
+core-search-not-reached-no-refinement = Tolerance not reached: no knot span can be refined further.
+core-search-not-reached-rounds = Tolerance not reached within max_iterations.
+core-search-reason-refinement = The next refinement takes more control points than the limit allows ({ $sections }).
+core-search-reason-knot-spacing = The worst knot spans are as narrow as the knot spacing { $spacing } allows.
+core-search-reason-no-refinement = No knot span can be refined further.
+core-search-reason-rounds = Within max_iterations.
 
 ## Project files: places, errors and warnings (project)
 
@@ -398,3 +411,46 @@ core-wire-shape = the shape is not [thickness, at, camber, at]
 core-wire-unknown-type = unknown type '{ $kind }'
 core-wire-inserted-junction = an inserted junction is not [after, x, y]
 core-wire-junction = a junction is not [gap, angle, jump, jump] with its size or without
+
+## What the fitting library says (said.rs): its errors, said from their
+## English. The English is the library's, byte for byte.
+
+core-lib-degree-at-least-one = Degree must be at least 1, got { $degree }.
+core-lib-count-above-degree = Number of control points ({ $count }) must be greater than degree ({ $degree }).
+core-lib-knots-finite = Knot vector needs at least { $count } finite values.
+core-lib-knots-nondecreasing = Knot vector must be nondecreasing.
+core-lib-knots-clamped = Knot vector must be clamped on [0, 1] (degree + 1 zeros and ones).
+core-lib-interior-knots-inside = Interior knots must lie strictly inside (0, 1).
+core-lib-interior-knot-multiplicity = Interior knot multiplicity must not exceed the degree.
+core-lib-knots-length = Knot vector length must be control points + degree + 1.
+core-lib-section-parameters = Parameters must match each section and increase from 0 to 1.
+core-lib-chain-parameters = Chain parameters need one value per point, increasing from 0 to the section count, the points of the k-th section from k - 1 to k.
+core-lib-continuity-order = Continuity order must be between 0 and 3.
+# $spec is the text given, in double quotes.
+core-lib-invalid-continuity = Invalid continuity { $spec }; use e.g. 'G2' or 'C1'.
+core-lib-derivative-order = Derivative order { $order } exceeds the spline degree { $degree }.
+core-lib-junction-per-pair = Need one junction per pair of consecutive sections.
+core-lib-junction-order = Junction { $junction }: continuity order exceeds the degree.
+core-lib-section-end-conditions = Section { $section } needs at least { $count } control points for its end conditions.
+core-lib-section-no-length = Section { $section } has no length: its points all coincide.
+core-lib-section-limit = Section { $section } needs { $count } control points for its end conditions, more than the limit of { $limit }.
+core-lib-units = units must be 'mm', 'm', or 'inch'.
+core-lib-export-format = Unsupported export format '{ $format }'; use .step, .iges, or .dxf.
+core-lib-export-non-finite = Cannot export non-finite coordinates or knots.
+# $name is the layer name in double quotes; $quote is the character ".
+core-lib-dxf-layer = Invalid DXF layer name { $name }: it must not be empty or contain control characters or any of < > / \ { $quote } : ; ? * | = `.
+core-lib-no-sections-to-merge = There are no sections to merge.
+core-lib-merge-same-degree = All sections must have the same degree to be merged.
+core-lib-knot-gap = min_knot_gap must be between 0 and 0.5.
+core-lib-section-points = Each section needs at least two finite points shaped (n, dim).
+core-lib-count-per-section = Need one control-point count per section.
+core-lib-count-at-least = Control-point count must be at least degree + 1.
+core-lib-smoothing = Smoothing weight must be finite and nonnegative.
+core-lib-regularization = Regularization must be finite and nonnegative.
+core-lib-max-nfev = max_nfev must be at least 1 or None.
+core-lib-knot-vector-per-section = Need one knot vector per section.
+core-lib-max-iterations = max_iterations must be at least 1.
+core-lib-naca-digits = NACA 4-digit code must have four digits.
+core-lib-two-points-per-side = Need at least two points per side.
+core-lib-nose-at-end = Leading edge found at an end; expected an airfoil (TE -> LE -> TE).
+core-lib-nose-at-trailing-edge = The leading edge is at the trailing edge; expected an airfoil (TE -> LE -> TE).

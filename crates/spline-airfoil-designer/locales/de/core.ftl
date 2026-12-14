@@ -154,8 +154,8 @@ core-column-degree = Grad
 core-column-control-points = Kontrollpunkte
 core-column-control-points-tip =
     Kontrollpunkte je Abschnitt der Anpassung (bei einer Toleranzsuche: der Anpassung, mit der sie endete).
-    Wo sich die Abschnitte unterscheiden, die jedes Abschnitts vom Anfang der Kontur an, etwa 13, 12:
-    ein Abschnitt an einer Ecke der Daten nimmt von der Anzahl, was seine Punkte bestimmen.
+    Wo sich die Abschnitte unterscheiden, die Anzahl jedes Abschnitts vom Anfang der Kontur an, etwa 13, 12:
+    Ein Abschnitt an einer Ecke der Daten erhält von der Anzahl so viel, wie seine Punkte bestimmen.
     Sortiert nach der Summe aller Abschnitte; eine Bedingung und das Diagramm der Läufe nehmen das Maximum aller Abschnitte.
 core-column-sections = Abschnitte
 core-column-continuity = Stetigkeit
@@ -197,7 +197,7 @@ core-column-junction-slope-jump = Δ dκ/ds am Übergang
 core-column-junction-slope-jump-tip = Der größte Sprung der Krümmungsänderung an einem Übergang
 core-column-junction-caution = Warnung am Übergang
 core-column-junction-caution-tip =
-    Ob die Krümmung eines Übergangs oder ihre Steigung springt, wo die Stetigkeit, mit der er angepasst wurde, das ausschließt:
+    Ob die Krümmung oder die Krümmungsänderung an einem Übergang springt, wo die Stetigkeit, mit der er angepasst wurde, das ausschließt:
     die Warnung des Berichts zu diesem Übergang
 # Die Texte der Zellen des Laufprotokolls.
 core-cell-goal-tolerance = Toleranz
@@ -233,11 +233,40 @@ core-search-bezier-too-few = Die Abschnitte haben zu wenige Punkte für Bézier-
 # weitesten abweicht.
 core-search-stopped = Abgebrochen.
 core-search-within = Innerhalb der Toleranz { $tolerance }.
-core-search-not-reached-fits = Toleranz in { $fits } Anpassungen nicht erreicht; die Anpassung, die ihr am nächsten kam, { $counts } Kontrollpunkte, weicht nahe x { $x } am stärksten ab.
-core-search-not-reached-limit = Toleranz nicht erreicht: { $limit } Kontrollpunkte sind so viele, wie die Punkte eines Abschnitts zulassen; die Anpassung, die ihr am nächsten kam, { $counts } Kontrollpunkte, weicht nahe x { $x } am stärksten ab.
+core-search-not-reached-fits =
+    { $fits ->
+        [one] Toleranz nach { $fits } Anpassung nicht erreicht; die nächstliegende Anpassung mit { $counts } Kontrollpunkten weicht nahe x { $x } am stärksten ab.
+       *[other] Toleranz nach { $fits } Anpassungen nicht erreicht; die nächstliegende Anpassung mit { $counts } Kontrollpunkten weicht nahe x { $x } am stärksten ab.
+    }
+core-search-not-reached-limit =
+    { $limit ->
+        [one] Toleranz nicht erreicht: Mehr als { $limit } Kontrollpunkt lassen die Punkte eines Abschnitts nicht zu; die nächstliegende Anpassung mit { $counts } Kontrollpunkten weicht nahe x { $x } am stärksten ab.
+       *[other] Toleranz nicht erreicht: Mehr als { $limit } Kontrollpunkte lassen die Punkte eines Abschnitts nicht zu; die nächstliegende Anpassung mit { $counts } Kontrollpunkten weicht nahe x { $x } am stärksten ab.
+    }
 # Was eine Suche beendete, die ihre Toleranz nicht erreichte, als Satz.
-core-search-reason-fits = Die Suche endete nach { $fits } Anpassungen.
-core-search-reason-limit = { $limit } Kontrollpunkte sind so viele, wie die Punkte eines Abschnitts zulassen.
+core-search-reason-fits =
+    { $fits ->
+        [one] Die Suche endete nach { $fits } Anpassung.
+       *[other] Die Suche endete nach { $fits } Anpassungen.
+    }
+core-search-reason-limit =
+    { $limit ->
+        [one] Mehr als { $limit } Kontrollpunkt lassen die Punkte eines Abschnitts nicht zu.
+       *[other] Mehr als { $limit } Kontrollpunkte lassen die Punkte eines Abschnitts nicht zu.
+    }
+# Wie die eigene Toleranzsuche der Anpassungsbibliothek endete (Projekte der
+# Python-Anwendung enthalten sie), gespeichert und zurückgelesen wie oben.
+# $sections nennt jeden zurückgehaltenen Abschnitt, wie
+# core-search-section-held ihn nennt, durch „; “ getrennt.
+core-search-not-reached-refinement = Toleranz nicht erreicht: Die nächste Verfeinerung braucht mehr Kontrollpunkte, als die Grenze zulässt ({ $sections }).
+core-search-section-held = Abschnitt { $section }: { $count } von höchstens { $limit }
+core-search-not-reached-knot-spacing = Toleranz nicht erreicht: Die ungünstigsten Segmente sind so schmal, wie der Knotenabstand { $spacing } zulässt.
+core-search-not-reached-no-refinement = Toleranz nicht erreicht: Kein Segment lässt sich weiter verfeinern.
+core-search-not-reached-rounds = Toleranz innerhalb von max_iterations nicht erreicht.
+core-search-reason-refinement = Die nächste Verfeinerung braucht mehr Kontrollpunkte, als die Grenze zulässt ({ $sections }).
+core-search-reason-knot-spacing = Die ungünstigsten Segmente sind so schmal, wie der Knotenabstand { $spacing } zulässt.
+core-search-reason-no-refinement = Kein Segment lässt sich weiter verfeinern.
+core-search-reason-rounds = Toleranz innerhalb von max_iterations nicht erreicht.
 
 ## Projektdateien: Stellen, Fehler und Warnungen (project)
 
@@ -441,3 +470,54 @@ core-wire-shape = die Profilform ist nicht [Dicke, Stelle, Wölbung, Stelle]
 core-wire-unknown-type = unbekannter Typ „{ $kind }“
 core-wire-inserted-junction = ein eingefügter Übergang ist nicht [after, x, y]
 core-wire-junction = ein Übergang ist nicht [gap, angle, jump, jump], mit oder ohne seine Größe
+
+## Was die Anpassungsbibliothek sagt (said.rs): ihre Fehler, aus ihrem
+## Englisch gelesen.
+
+core-lib-degree-at-least-one = Der Grad muss mindestens 1 sein, ist aber { $degree }.
+core-lib-count-above-degree = Die Anzahl der Kontrollpunkte ({ $count }) muss größer als der Grad ({ $degree }) sein.
+core-lib-knots-finite = Der Knotenvektor braucht mindestens { $count } endliche Werte.
+core-lib-knots-nondecreasing = Der Knotenvektor darf nirgends abnehmen.
+core-lib-knots-clamped = Der Knotenvektor muss auf [0, 1] eingespannt sein (Grad + 1 Nullen und Einsen).
+core-lib-interior-knots-inside = Innere Knoten müssen echt innerhalb von (0, 1) liegen.
+core-lib-interior-knot-multiplicity = Die Vielfachheit eines inneren Knotens darf den Grad nicht übersteigen.
+core-lib-knots-length = Der Knotenvektor muss so lang sein wie Kontrollpunkte + Grad + 1.
+core-lib-section-parameters = Die Parameter müssen zu jedem Abschnitt passen und von 0 bis 1 steigen.
+core-lib-chain-parameters = Die Parameter der Kette brauchen einen Wert je Punkt, steigend von 0 bis zur Anzahl der Abschnitte, die Punkte des k-ten Abschnitts von k - 1 bis k.
+core-lib-continuity-order = Die Ordnung der Stetigkeit muss zwischen 0 und 3 liegen.
+# $spec ist der angegebene Text in Anführungszeichen.
+core-lib-invalid-continuity = Ungültige Stetigkeit { $spec }; etwa G2 oder C1 verwenden.
+core-lib-derivative-order = Die Ableitung der Ordnung { $order } übersteigt den Grad { $degree } des Splines.
+core-lib-junction-per-pair = Je zwei aufeinanderfolgende Abschnitte brauchen einen Übergang.
+core-lib-junction-order = Übergang { $junction }: Die Ordnung der Stetigkeit übersteigt den Grad.
+core-lib-section-end-conditions =
+    { $count ->
+        [one] Abschnitt { $section } braucht für seine Endbedingungen mindestens { $count } Kontrollpunkt.
+       *[other] Abschnitt { $section } braucht für seine Endbedingungen mindestens { $count } Kontrollpunkte.
+    }
+core-lib-section-no-length = Abschnitt { $section } hat keine Länge: Alle seine Punkte fallen zusammen.
+core-lib-section-limit =
+    { $count ->
+        [one] Abschnitt { $section } braucht für seine Endbedingungen { $count } Kontrollpunkt, mehr als die Grenze von { $limit }.
+       *[other] Abschnitt { $section } braucht für seine Endbedingungen { $count } Kontrollpunkte, mehr als die Grenze von { $limit }.
+    }
+core-lib-units = Die Einheit muss „mm“, „m“ oder „inch“ sein.
+core-lib-export-format = Das Exportformat „{ $format }“ wird nicht unterstützt; .step, .iges oder .dxf verwenden.
+core-lib-export-non-finite = Nicht endliche Koordinaten oder Knoten können nicht exportiert werden.
+# $name ist der Name der Ebene in Anführungszeichen; $quote ist das Zeichen ".
+core-lib-dxf-layer = Ungültiger Name { $name } für eine DXF-Ebene: Er darf weder leer sein noch Steuerzeichen oder eines der Zeichen < > / \ { $quote } : ; ? * | = ` enthalten.
+core-lib-no-sections-to-merge = Es gibt keine Abschnitte zum Zusammenfassen.
+core-lib-merge-same-degree = Zum Zusammenfassen müssen alle Abschnitte denselben Grad haben.
+core-lib-knot-gap = min_knot_gap muss zwischen 0 und 0,5 liegen.
+core-lib-section-points = Jeder Abschnitt braucht mindestens zwei endliche Punkte der Form (n, dim).
+core-lib-count-per-section = Jeder Abschnitt braucht eine Anzahl von Kontrollpunkten.
+core-lib-count-at-least = Die Anzahl der Kontrollpunkte muss mindestens Grad + 1 sein.
+core-lib-smoothing = Das Glättungsgewicht muss endlich und nicht negativ sein.
+core-lib-regularization = Die Regularisierung muss endlich und nicht negativ sein.
+core-lib-max-nfev = max_nfev muss mindestens 1 oder None sein.
+core-lib-knot-vector-per-section = Jeder Abschnitt braucht einen Knotenvektor.
+core-lib-max-iterations = max_iterations muss mindestens 1 sein.
+core-lib-naca-digits = Ein vierstelliger NACA-Code muss vier Ziffern haben.
+core-lib-two-points-per-side = Jede Seite braucht mindestens zwei Punkte.
+core-lib-nose-at-end = Die Vorderkante liegt an einem Ende; erwartet wird ein Profil (Hinterkante, Vorderkante, Hinterkante).
+core-lib-nose-at-trailing-edge = Die Vorderkante liegt an der Hinterkante; erwartet wird ein Profil (Hinterkante, Vorderkante, Hinterkante).

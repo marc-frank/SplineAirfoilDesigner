@@ -167,6 +167,18 @@ pub enum SearchEnd {
     /// The search reached `limit` control points, as many as the points of
     /// a section allow, without meeting it; the closest fit as above.
     AtLimit { limit: usize, counts: String, x: String },
+    /// The fitting library's search (`bspline_varpro::fit_to_tolerance`,
+    /// as projects of the Python application hold it): the next refinement
+    /// takes more control points than the limit allows, in each section
+    /// held back (section from 1, the count it would take, the limit).
+    Refinement { sections: Vec<(usize, usize, usize)> },
+    /// The library's search: free knots crowd down to the knot spacing,
+    /// written as the message writes it.
+    KnotSpacing { spacing: String },
+    /// The library's search: no knot span can be refined further.
+    NoRefinement,
+    /// The library's search ran out of rounds (its `max_iterations`).
+    Rounds,
 }
 
 impl SearchEnd {
@@ -183,7 +195,25 @@ impl SearchEnd {
                 "core-search-not-reached-limit",
                 &[("limit", (*limit).into()), ("counts", counts.as_str().into()), ("x", x.as_str().into())],
             ),
+            SearchEnd::Refinement { sections } => {
+                crate::i18n::tf("core-search-not-reached-refinement", &[("sections", Self::held(sections).into())])
+            }
+            SearchEnd::KnotSpacing { spacing } => {
+                crate::i18n::tf("core-search-not-reached-knot-spacing", &[("spacing", spacing.as_str().into())])
+            }
+            SearchEnd::NoRefinement => crate::i18n::t("core-search-not-reached-no-refinement"),
+            SearchEnd::Rounds => crate::i18n::t("core-search-not-reached-rounds"),
         }
+    }
+
+    /// The sections a refinement is held back in: "section 1: 12 of at
+    /// most 10; section 2: 11 of at most 10".
+    fn held(sections: &[(usize, usize, usize)]) -> String {
+        let whole = |n: usize| crate::formatting::whole(n as u64);
+        let held = sections.iter().map(|&(section, count, limit)| {
+            crate::i18n::tf("core-search-section-held", &[("section", whole(section)), ("count", whole(count)), ("limit", whole(limit))])
+        });
+        held.collect::<Vec<_>>().join("; ")
     }
 
     /// The message as a project file stores it: in English.
@@ -221,18 +251,53 @@ impl SearchEnd {
         if let Some((Some(limit), counts, x)) = LIMIT.captures(stored).map(parts) {
             return Some(SearchEnd::AtLimit { limit, counts, x });
         }
-        None
+        Self::parse_library(stored)
+    }
+
+    /// What the fitting library's search wrote, read as [`Self::parse`]
+    /// reads the application's.
+    fn parse_library(stored: &str) -> Option<SearchEnd> {
+        use std::sync::LazyLock;
+        static HELD: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"^section (\d+): (\d+) of at most (\d+)$").unwrap());
+        match stored {
+            "Tolerance not reached: no knot span can be refined further." => return Some(SearchEnd::NoRefinement),
+            "Tolerance not reached within max_iterations." => return Some(SearchEnd::Rounds),
+            _ => {}
+        }
+        if let Some(spacing) = stored
+            .strip_prefix("Tolerance not reached: the worst knot spans are as narrow as the knot spacing ")
+            .and_then(|r| r.strip_suffix(" allows."))
+        {
+            return Some(SearchEnd::KnotSpacing { spacing: spacing.to_string() });
+        }
+        let held = stored
+            .strip_prefix("Tolerance not reached: the next refinement takes more control points than the limit allows (")
+            .and_then(|r| r.strip_suffix(")."))?;
+        let section = |text: &str| {
+            let c = HELD.captures(text)?;
+            Some((c[1].parse().ok()?, c[2].parse().ok()?, c[3].parse().ok()?))
+        };
+        let sections = held.split("; ").map(section).collect::<Option<Vec<_>>>()?;
+        Some(SearchEnd::Refinement { sections })
     }
 
     /// What stopped a search that did not meet its tolerance, as a
     /// sentence ("The search stopped after 200 fits.", "11 control points
     /// are as many as the points of a section allow."); `None` otherwise.
     pub fn reason(&self) -> Option<String> {
-        match self {
-            SearchEnd::FitsUsed { fits, .. } => Some(crate::i18n::tf("core-search-reason-fits", &[("fits", (*fits).into())])),
-            SearchEnd::AtLimit { limit, .. } => Some(crate::i18n::tf("core-search-reason-limit", &[("limit", (*limit).into())])),
-            SearchEnd::Stopped | SearchEnd::Within { .. } => None,
-        }
+        Some(match self {
+            SearchEnd::FitsUsed { fits, .. } => crate::i18n::tf("core-search-reason-fits", &[("fits", (*fits).into())]),
+            SearchEnd::AtLimit { limit, .. } => crate::i18n::tf("core-search-reason-limit", &[("limit", (*limit).into())]),
+            SearchEnd::Refinement { sections } => {
+                crate::i18n::tf("core-search-reason-refinement", &[("sections", Self::held(sections).into())])
+            }
+            SearchEnd::KnotSpacing { spacing } => {
+                crate::i18n::tf("core-search-reason-knot-spacing", &[("spacing", spacing.as_str().into())])
+            }
+            SearchEnd::NoRefinement => crate::i18n::t("core-search-reason-no-refinement"),
+            SearchEnd::Rounds => crate::i18n::t("core-search-reason-rounds"),
+            SearchEnd::Stopped | SearchEnd::Within { .. } => return None,
+        })
     }
 }
 
@@ -388,7 +453,9 @@ impl Chain {
     }
 }
 
-/// Fits the airfoil's sections with the configured method.
+/// Fits the airfoil's sections with the configured method. An error is
+/// said in the active language, the fitting library's too
+/// ([`crate::said::library`]).
 pub fn run_optimization(
     config: &SplineConfig,
     options: &OptimizationConfig,
@@ -397,20 +464,21 @@ pub fn run_optimization(
 ) -> Result<RawResult> {
     // A tolerance search for Bezier sections has a chain for every degree.
     if config.bezier && options.optimizer == OptimizerType::VarPro && options.tolerance.is_some() {
-        return varpro::bezier_search(config, options, airfoil, monitor);
+        return varpro::bezier_search(config, options, airfoil, monitor).map_err(crate::said::library_error);
     }
-    let chain = Chain::new(config, options, airfoil)?;
+    let chain = Chain::new(config, options, airfoil).map_err(crate::said::library_error)?;
     match options.optimizer {
         OptimizerType::VarPro => varpro::fit(config, options, &chain, monitor),
         OptimizerType::DirectLsq => direct_lsq::fit(config, options, &chain, monitor),
     }
+    .map_err(crate::said::library_error)
 }
 
 /// The control points every section of `airfoil` gets in a fixed-count fit
 /// of `config`, before it runs: the configured count, a section at a corner
 /// what its points determine of it ([`Chain`]).
 pub fn fitted_counts(config: &SplineConfig, options: &OptimizationConfig, airfoil: &AirfoilData) -> Result<Vec<usize>> {
-    Ok(Chain::new(config, options, airfoil)?.counts(config.num_control_points))
+    Ok(Chain::new(config, options, airfoil).map_err(crate::said::library_error)?.counts(config.num_control_points))
 }
 
 #[cfg(test)]
@@ -1064,5 +1132,49 @@ pub(crate) mod tests {
                 near(floor, crate::analysis::rounding_of_decimals(3) / scale, "rounding");
             }
         }
+    }
+
+    /// What the fitting library's own search wrote (projects of the Python
+    /// application hold it) is read back and stored again as it was, and
+    /// its message and reason are said in the window's language: in
+    /// English the report's sentences of before.
+    #[test]
+    fn the_librarys_search_ends_are_read_in_every_language() {
+        use crate::i18n::{outside_markers, with_locale, Locale};
+        let ends = [
+            (
+                "Tolerance not reached: the next refinement takes more control points than the limit allows (section 1: 12 of at most 10; section 2: 11 of at most 10).",
+                SearchEnd::Refinement { sections: vec![(1, 12, 10), (2, 11, 10)] },
+                "The next refinement takes more control points than the limit allows (section 1: 12 of at most 10; section 2: 11 of at most 10).",
+            ),
+            (
+                "Tolerance not reached: the worst knot spans are as narrow as the knot spacing 0.01 allows.",
+                SearchEnd::KnotSpacing { spacing: "0.01".into() },
+                "The worst knot spans are as narrow as the knot spacing 0.01 allows.",
+            ),
+            ("Tolerance not reached: no knot span can be refined further.", SearchEnd::NoRefinement, "No knot span can be refined further."),
+            ("Tolerance not reached within max_iterations.", SearchEnd::Rounds, "Within max_iterations."),
+        ];
+        for (stored, end, reason) in ends {
+            assert_eq!(SearchEnd::parse(stored), Some(end.clone()), "{stored}");
+            assert_eq!(with_locale(Locale::De, || end.stored()), stored);
+            assert_eq!((end.message(), end.reason().as_deref()), (stored.to_string(), Some(reason)));
+            let (message, german) = with_locale(Locale::De, || (search_message(stored), end.reason().unwrap()));
+            assert!(message.starts_with("Toleranz ") && german != reason, "{message} {german}");
+            with_locale(Locale::Pseudo, || {
+                let letters = |t: &str| outside_markers(t).chars().filter(|c| c.is_alphabetic()).collect::<String>();
+                assert_eq!((letters(&end.message()), letters(&end.reason().unwrap())), (String::new(), String::new()), "{end:?}");
+            });
+        }
+        let german = |end: SearchEnd| with_locale(Locale::De, || end.reason().unwrap());
+        assert_eq!(
+            german(SearchEnd::Refinement { sections: vec![(1, 12, 10)] }),
+            "Die nächste Verfeinerung braucht mehr Kontrollpunkte, als die Grenze zulässt (Abschnitt 1: 12 von höchstens 10)."
+        );
+        assert_eq!(german(SearchEnd::AtLimit { limit: 11, counts: "13, 12".into(), x: "0.012".into() }), "Mehr als 11 Kontrollpunkte lassen die Punkte eines Abschnitts nicht zu.");
+        assert_eq!(german(SearchEnd::FitsUsed { fits: 200, counts: "13".into(), x: "0.012".into() }), "Die Suche endete nach 200 Anpassungen.");
+        assert_eq!(german(SearchEnd::FitsUsed { fits: 1, counts: "13".into(), x: "0.012".into() }), "Die Suche endete nach 1 Anpassung.");
+        // A list of sections not as the library writes it is not read.
+        assert_eq!(SearchEnd::parse("Tolerance not reached: the next refinement takes more control points than the limit allows (soon)."), None);
     }
 }
