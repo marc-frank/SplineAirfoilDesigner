@@ -147,12 +147,10 @@ pub fn s(id: &'static str) -> &'static str {
 /// "Strg+Umschalt+S" in German. Keys are joined by "+", shortcuts by ", ";
 /// other names (letters, F8, Alt) stay. Prose around keys ("Ctrl+Y or
 /// Ctrl+Shift+Z", "Shift with a move") belongs in a message instead.
-#[allow(dead_code)] // For the window's modules, as they move to Fluent.
 pub fn shortcut(text: &str) -> String {
     text.split(", ").map(|chord| chord.split('+').map(key_name).collect::<Vec<_>>().join("+")).collect::<Vec<_>>().join(", ")
 }
 
-#[allow(dead_code)]
 fn key_name(key: &str) -> String {
     let id = match key {
         "Ctrl" => "i18n-key-ctrl",
@@ -451,5 +449,8 @@ mod tests {
         assert_eq!(shortcut("Ctrl+Home, Ctrl+End"), "Strg+Pos1, Strg+Ende");
         assert_eq!(shortcut("Delete"), "Entf");
         assert_eq!(shortcut("Alt+F4"), "Alt+F4");
+        // The glossary's names of the arrow keys.
+        let arrows = ["Up", "Down", "Left", "Right", "Arrows"].map(shortcut);
+        assert_eq!(arrows, ["Pfeil auf", "Pfeil ab", "Pfeil links", "Pfeil rechts", "Pfeiltasten"]);
     }
 }
