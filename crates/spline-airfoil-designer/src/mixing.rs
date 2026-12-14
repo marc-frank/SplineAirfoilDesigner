@@ -3,9 +3,12 @@
 //!
 //! Fits of one [`MixGroup`] (degree and number of sections) can be mixed,
 //! whatever their knots. Each is mixed in its own chord frame: its curve
-//! placed on its own chord ([`Chord::of_curves`], [`Chord::place`]: leading
-//! edge on (0, 0), trailing-edge midpoint on (1, 0)), so the mix is of the
-//! shapes at unit chord, wherever and however large the airfoils are. The
+//! listed counterclockwise ([`bspline_varpro::airfoil::counterclockwise`],
+//! so that section `k` is the same part of every outline, whichever end
+//! its points were listed from) and placed on its own chord
+//! ([`Chord::of_curves`], [`Chord::place`]: leading edge on (0, 0),
+//! trailing-edge midpoint on (1, 0)), so the mix is of the shapes at unit
+//! chord, wherever, however turned and however large the airfoils are. The
 //! sections are then mixed by the library ([`bspline_varpro::mixing::mix`]):
 //! section `k` of the mix is the weighted sum of the sections `k` at every
 //! parameter, exactly, on the union of their knots, so the mix can have
@@ -43,13 +46,17 @@ impl MixGroup {
     }
 }
 
-/// Curves of an airfoil placed on their own chord ([`Chord::of_curves`]):
-/// the one similarity that puts the leading edge on (0, 0) and the
+/// Curves of an airfoil listed counterclockwise, in Selig order
+/// ([`bspline_varpro::airfoil::counterclockwise`]: those of an outline
+/// listed clockwise, from the trailing edge along the lower side, are
+/// reversed), and placed on their own chord ([`Chord::of_curves`]): the
+/// one similarity that puts the leading edge on (0, 0) and the
 /// trailing-edge midpoint on (1, 0), applied to the control points. An
 /// error for curves without a chord (an arc, an S).
 pub fn on_own_chord(curves: &[BSpline]) -> Result<Vec<BSpline>> {
-    let chord = Chord::of_curves(curves).ok_or_else(|| Error::new(crate::i18n::t("core-mix-no-chord")))?;
-    Ok(curves.iter().map(|c| BSpline { control_points: c.control_points.iter().map(|&p| chord.place(p)).collect(), ..c.clone() }).collect())
+    let curves = bspline_varpro::airfoil::counterclockwise(curves);
+    let chord = Chord::of_curves(&curves).ok_or_else(|| Error::new(crate::i18n::t("core-mix-no-chord")))?;
+    Ok(curves.into_iter().map(|c| BSpline { control_points: c.control_points.iter().map(|&p| chord.place(p)).collect(), ..c }).collect())
 }
 
 /// The mix of chains of curves, each with its weight (at least 0, adding
@@ -258,6 +265,38 @@ mod tests {
         // Uniform knots of one count: nothing inserted.
         let (u, v) = (naca_fit("2412", 10, KnotPlacement::Uniform), naca_fit("4412", 10, KnotPlacement::Uniform));
         assert_eq!(mix(&[(&u, 0.5), (&v, 0.5)]).unwrap().section_knots, u.section_knots);
+    }
+
+    /// The fit of an outline listed clockwise (from the trailing edge along
+    /// the lower side) mixes as the same fit in Selig order: its sections
+    /// are taken in Selig order, so upper side mixes with upper side, and
+    /// the mix, and the outline of a stored mix, run counterclockwise.
+    #[test]
+    fn a_fit_listed_clockwise_mixes_in_selig_order() {
+        let a = naca_fit("2412", 10, KnotPlacement::Free);
+        let b = naca_fit("0012", 9, KnotPlacement::Free);
+        // The same curves listed from the other end, turned upside down
+        // by the listing only.
+        let clockwise = |fit: &FitResult| {
+            let curves: Vec<BSpline> = fit.curves().iter().rev().map(BSpline::reversed).collect();
+            FitResult {
+                section_control_points: curves.iter().map(|c| c.control_points.clone()).collect(),
+                section_knots: curves.iter().map(|c| c.knots.clone()).collect(),
+                ..fit.clone()
+            }
+        };
+        let (ac, bc) = (clockwise(&a), clockwise(&b));
+        assert!(crate::geometry::orientation(&bspline_varpro::airfoil::resample(&ac.curves(), 41).unwrap()) < 0.0);
+        let selig = mix(&[(&a, 0.3), (&b, 0.7)]).unwrap();
+        for (x, y) in [(&ac, &b), (&a, &bc), (&ac, &bc)] {
+            let mixed = mix(&[(x, 0.3), (y, 0.7)]).unwrap();
+            assert!(distance(&mixed.curves(), &selig.curves()) < 1e-12, "{:e}", distance(&mixed.curves(), &selig.curves()));
+        }
+        // All listed clockwise: the stored outline is in Selig order still.
+        let fit = mix(&[(&ac, 0.5), (&bc, 0.5)]).unwrap();
+        let (outline, _) = stored_mix(&fit, sources(&[0.5, 0.5]), "M", 61).unwrap();
+        assert!(crate::geometry::orientation(&outline.coordinates) > 0.0);
+        assert!(outline.coordinates[0].y > outline.coordinates[outline.coordinates.len() - 1].y);
     }
 
     /// Fits of other groups are not mixed; weights must be weights.

@@ -127,6 +127,10 @@ def test_mix_is_the_weighted_sum_of_the_aligned_fits(naca2412):
     raw = bv.mix([a, b], [0.5, 0.5], align=False)
     expected = [(0.5 * (p[0] + q[0]), 0.5 * (p[1] + q[1])) for p, q in zip(a.evaluate(u), b.evaluate(u))]
     assert [v for p in raw.evaluate(u) for v in p] == pytest.approx([v for p in expected for v in p], abs=1e-12)
+    # Points listed clockwise: the fit is mixed in Selig order all the same.
+    clockwise = bv.fit(bv.split_sections(naca0012[::-1], 2), 9, knots="free")
+    turned = bv.mix([a, clockwise], [0.25, 0.75])
+    assert [v for p in turned.evaluate(u) for v in p] == pytest.approx([v for p in m.evaluate(u) for v in p], abs=1e-4)
     with pytest.raises(ValueError, match="add up to 1"):
         bv.mix([a, b], [0.5, 0.6])
     with pytest.raises(ValueError, match="same number of sections"):

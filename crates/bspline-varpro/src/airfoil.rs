@@ -731,6 +731,33 @@ fn sample(curves: &[BSpline], n_per_side: usize, with_junctions: bool) -> Result
     Ok((merged, junctions))
 }
 
+/// The chain listed counterclockwise, as Selig order lists an airfoil:
+/// from the trailing edge along the upper side, over the leading edge and
+/// back along the lower side. A chain that runs clockwise (from the
+/// trailing edge along the lower side) is reversed: its curves in reverse
+/// order, each run the other way ([`BSpline::reversed`]), so that curve
+/// `k` of airfoils listed either way is the same part of their outlines.
+/// One that runs counterclockwise, or encloses no area, is as it is. The
+/// sense is the sign of the area the chain encloses with a straight
+/// trailing edge, of the polygon of 64 steps a curve, equal in parameter.
+pub fn counterclockwise(curves: &[BSpline]) -> Vec<BSpline> {
+    let points: Vec<Vec2> = curves
+        .iter()
+        .flat_map(|c| {
+            let (a, b) = c.domain();
+            (0..=64).map(move |i| c.point(a + (b - a) * i as f64 / 64.0))
+        })
+        .collect();
+    let Some(&origin) = points.first() else { return vec![] };
+    let n = points.len();
+    let area: f64 = (0..n).map(|i| cross(points[i] - origin, points[(i + 1) % n] - origin)).sum();
+    if area < 0.0 {
+        curves.iter().rev().map(BSpline::reversed).collect()
+    } else {
+        curves.to_vec()
+    }
+}
+
 /// Thickness and camber of a fitted airfoil (fractions of the chord).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Shape {
@@ -1019,11 +1046,30 @@ mod tests {
 
     /// The chain listed from its other end.
     fn reversed(curves: &[BSpline]) -> Vec<BSpline> {
-        curves
-            .iter()
-            .rev()
-            .map(|c| BSpline { knots: c.knots.iter().rev().map(|t| 1.0 - t).collect(), control_points: c.control_points.iter().rev().copied().collect(), ..c.clone() })
-            .collect()
+        curves.iter().rev().map(BSpline::reversed).collect()
+    }
+
+    /// A chain listed clockwise is listed counterclockwise, curve `k` the
+    /// same part of the outline as in Selig order; one in Selig order, as
+    /// it is, wherever it lies and however it is turned.
+    #[test]
+    fn a_chain_is_listed_counterclockwise() {
+        let chain = [
+            bezier([(1.0, 0.1), (0.8, 0.11), (0.6, 0.1), (0.4, 0.09)]),
+            bezier([(0.4, 0.09), (0.2, 0.08), (0.0, 0.05), (0.0, 0.0)]),
+            bezier([(0.0, 0.0), (0.0, -0.03), (0.3, -0.1), (1.0, -0.1)]),
+        ];
+        for degrees in [0.0, 90.0, 180.0, -135.0] {
+            let placed = placed(&chain, degrees, 250.0, Vec2::new(4000.0, -300.0));
+            assert_eq!(counterclockwise(&placed), placed, "{degrees}");
+            let back = counterclockwise(&reversed(&placed));
+            assert_eq!(back.len(), 3);
+            for (a, b) in back.iter().zip(&placed) {
+                assert_eq!(a.knots, b.knots);
+                assert!((0..=100).all(|i| (a.point(i as f64 / 100.0) - b.point(i as f64 / 100.0)).norm() < 1e-9), "{degrees}");
+            }
+        }
+        assert!(counterclockwise(&[]).is_empty());
     }
 
     /// A leading edge on a junction is the junction's whichever curve is

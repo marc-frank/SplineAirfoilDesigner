@@ -230,7 +230,7 @@ mod tests {
         let b = vec![curve(3, &[0.5], 1.5)];
         for interior in [vec![1e-13, 0.5], vec![0.5, 1.0 - 1e-13], vec![0.5, 0.5 + 5e-13]] {
             let a = vec![curve(3, &interior, 0.5)];
-            assert_eq!(mix(&[a.clone()], &[1.0]).unwrap(), a, "{interior:?}");
+            assert_eq!(mix(&[&a[..]], &[1.0]).unwrap(), a, "{interior:?}");
             let mixed = mix(&[a.clone(), b.clone()], &[0.5, 0.5]).unwrap();
             assert_eq!(mixed[0].knots, a[0].knots, "{interior:?}");
             let worst = parameters().map(|u| (mixed[0].point(u) - (a[0].point(u) + b[0].point(u)) * 0.5).norm()).fold(0.0, f64::max);

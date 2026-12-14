@@ -98,6 +98,19 @@ impl BSpline {
         curvature_and_slope(d[1], d[2], d[3])
     }
 
+    /// The same curve run the other way, on the same domain `[a, b]`:
+    /// `C'(u) = C(a + b - u)`, its control points in reverse order and its
+    /// knots `a + b - t` in reverse order (the ends exactly `a` and `b`).
+    pub fn reversed(&self) -> BSpline {
+        let (a, b) = self.domain();
+        let flip = |t: f64| if t == a { b } else if t == b { a } else { a + b - t };
+        BSpline {
+            degree: self.degree,
+            knots: self.knots.iter().rev().map(|&t| flip(t)).collect(),
+            control_points: self.control_points.iter().rev().copied().collect(),
+        }
+    }
+
     /// The same curve with the knot `u` inserted once (Boehm): one control
     /// point more, and every point of the curve where it was, to rounding.
     /// The `degree` control points around `u` are replaced by `degree + 1`
@@ -250,6 +263,17 @@ mod tests {
         }
         // Its own knots: the curve as it is.
         assert_eq!(curve.refine(&curve.knots).unwrap(), curve);
+    }
+
+    /// Reversed, a curve runs the other way through the same points, its
+    /// ends exactly swapped; twice, it is itself to rounding.
+    #[test]
+    fn a_reversed_curve_runs_the_other_way() {
+        let curve = uneven();
+        let back = curve.reversed();
+        assert_eq!((back.domain(), back.start(), back.end()), (curve.domain(), curve.end(), curve.start()));
+        assert!((0..=1000).all(|i| (back.point(i as f64 / 1000.0) - curve.point(1.0 - i as f64 / 1000.0)).norm() < 1e-12));
+        assert!(distance(&back.reversed(), &curve) < 1e-12);
     }
 
     /// A knot outside the domain, or one more than the degree allows, is
