@@ -1301,7 +1301,7 @@ impl App {
         }
         let points = match Naca4::new(code, closed) {
             Ok(naca) => naca.points(per_side).into_iter().map(|p| p.map(|v| (v * 1e6).round_ties_even() / 1e6)).collect(),
-            Err(e) => return self.fail(tf("actions-cannot-create-naca", &[("reason", e.to_string().into())])),
+            Err(e) => return self.fail(tf("actions-cannot-create-naca", &[("reason", spline_airfoil_designer::said::library(&e.to_string()).into())])),
         };
         self.set_airfoil(points, &format!("naca{code}"), &format!("NACA {code}"), 6, "", "Created");
     }

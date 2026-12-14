@@ -624,7 +624,7 @@ mod tests {
         assert_eq!(GROUPS.map(|(name, _)| caption(name)), ["Results", "Fairness", "Junctions", "Curve", "Method", "Identity"]);
         assert_eq!(sorted_label(), SORTED);
         let _de = crate::i18n::ThreadLocale::new(crate::i18n::Locale::De);
-        assert_eq!(GROUPS.map(|(name, _)| caption(name)), ["Ergebnisse", "Strakqualität", "Übergänge", "Kurve", "Verfahren", "Identität"]);
+        assert_eq!(GROUPS.map(|(name, _)| caption(name)), ["Ergebnisse", "Strakqualität", "Übergänge", "Kurve", "Verfahren", "Zuordnung"]);
         assert_eq!(sorted_label(), "Sortiert");
     }
 

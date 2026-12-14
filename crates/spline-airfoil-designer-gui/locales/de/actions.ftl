@@ -31,14 +31,14 @@ actions-filter-spline-project = Spline-Projekt
 actions-filter-spline-data = Spline-Daten
 actions-filter-all-files = Alle Dateien
 actions-cannot-open = { $name } kann nicht geöffnet werden: { $reason }
-actions-cannot-open-no-extension = Dateien ohne Endung können nicht geöffnet werden. Geöffnet werden Profile (.dat) und Projekte (.{ $project }).
-actions-cannot-open-type = { $ext }-Dateien können nicht geöffnet werden. Geöffnet werden Profile (.dat) und Projekte (.{ $project }).
-actions-not-an-airfoil = { $name } kann nicht geöffnet werden: es ist keine Profildatei (.dat).
-actions-no-airfoils-in = Keine Profile in { $folder }: der Ordner enthält keine .dat-Dateien.
-actions-no-airfoils-in-folders = Keine Profile in den { $count } Ordnern: sie enthalten keine .dat-Dateien.
+actions-cannot-open-no-extension = Dateien ohne Endung können nicht geöffnet werden. Unterstützt werden Profile (.dat) und Projekte (.{ $project }).
+actions-cannot-open-type = { $ext }-Dateien können nicht geöffnet werden. Unterstützt werden Profile (.dat) und Projekte (.{ $project }).
+actions-not-an-airfoil = { $name } kann nicht geöffnet werden: Es ist keine Profildatei (.dat).
+actions-no-airfoils-in = Keine Profile in { $folder }: Der Ordner enthält keine .dat-Dateien.
+actions-no-airfoils-in-folders = Keine Profile in den { $count } Ordnern: Sie enthalten keine .dat-Dateien.
 actions-folder-unread = Der Ordner { $folder } kann nicht gelesen werden: { $reason }
-actions-no-coordinates = Keine Koordinaten in { $name }: die Datei braucht Paare aus x und y, einen Punkt je Zeile.
-actions-not-found = { $path } nicht gefunden. Die Datei wurde vielleicht verschoben oder umbenannt; sie lässt sich an ihrem neuen Ort öffnen (Strg+O).
+actions-no-coordinates = Keine Koordinaten in { $name }: Die Datei muss je Zeile einen Punkt als x-y-Paar enthalten.
+actions-not-found = { $path } nicht gefunden. Verschoben oder umbenannt? Am neuen Ort öffnen (Strg+O).
 actions-fit-runs-open = Zuerst die Anpassung abbrechen (Esc), um eine Datei zu öffnen
 actions-opening-files = { $count ->
         [one] { $count } Datei wird geöffnet
@@ -94,8 +94,8 @@ actions-opened-project =
        *[other] { $runs } Läufen
     } { $changes ->
         [0] geöffnet
-        [one] geöffnet. Das Meldungsprotokoll nennt die Änderung, die der Import vorgenommen hat.
-       *[other] geöffnet. Das Meldungsprotokoll nennt die Änderungen, die der Import vorgenommen hat.
+        [one] geöffnet. Das Meldungsprotokoll führt die beim Import vorgenommene Änderung auf.
+       *[other] geöffnet. Das Meldungsprotokoll führt die beim Import vorgenommenen Änderungen auf.
     }
 
 ## Profile des Projekts
@@ -103,7 +103,7 @@ actions-opened-project =
 actions-fit-runs-switch = Zuerst die Anpassung abbrechen (Esc), um ein anderes Profil anzuzeigen
 # $run: die Nummer des Laufs, oder none.
 actions-showing-airfoil =
-    { $name } ({ $points } Punkte) angezeigt, { $run ->
+    Angezeigt: { $name } ({ $points } Punkte), { $run ->
         [none] noch nicht angepasst
        *[other] Lauf { $run }
     }
@@ -112,15 +112,15 @@ actions-run-normalized = Lauf { $run } an seiner angepassten Kurve normiert und 
 actions-fit-runs-revert = Die Anpassung abbrechen (Esc), um den Lauf zurückzusetzen
 actions-run-reverted = Lauf { $run } auf die unveränderten Punkte des Profils zurückgesetzt.
 actions-new-project = Neues Projekt
-actions-new-project-cancelled = Abgebrochen: das Projekt bleibt geöffnet
+actions-new-project-cancelled = Abgebrochen: Das Projekt bleibt geöffnet
 actions-pasted-source = Das eingefügte Profil
-actions-no-coordinates-pasted = Keine Profilkoordinaten in der Zwischenablage: Paare aus x und y kopieren, einen Punkt je Zeile
+actions-no-coordinates-pasted = Keine Profilkoordinaten in der Zwischenablage: je Zeile einen Punkt als x-y-Paar kopieren
 actions-cannot-create-naca = Das Profil kann nicht erstellt werden: { $reason }
 
 ## Profile entfernen und Läufe löschen
 
 # Der Satz nach jeder Frage zum Löschen oder Entfernen.
-actions-restore-hint = Bearbeiten > Gelöschte Läufe wiederherstellen holt sie zurück.
+actions-restore-hint = Bearbeiten > Gelöschte Läufe wiederherstellen macht das rückgängig.
 # Das Nomen, das eine Schaltfläche statt eines langen Namens zeigt.
 actions-noun-airfoil = Profil
 actions-noun-file = Datei
@@ -156,8 +156,8 @@ actions-delete-searches-title = { $count ->
        *[other] Toleranzsuchen löschen
     }
 actions-delete-runs-or-airfoils-title = { $count ->
-        [one] Läufe oder Profil löschen
-       *[other] Läufe oder Profile löschen
+        [one] Läufe löschen oder Profil entfernen
+       *[other] Läufe löschen oder Profile entfernen
     }
 actions-delete-runs-question = { $runs ->
         [one] { $runs } Lauf
@@ -197,7 +197,7 @@ actions-save-cancelled = Speichern abgebrochen
 actions-could-not-save = { $name } konnte nicht gespeichert werden: { $reason }
 actions-could-not-save-file = Die Datei konnte nicht gespeichert werden: { $reason }
 actions-could-not-save-unchanged = { $name } konnte nicht gespeichert werden: { $reason }. Die Datei auf dem Datenträger ist unverändert.
-actions-fit-runs-save = Zuerst die laufende Anpassung abbrechen (Esc), um die Anpassung zu speichern
+actions-fit-runs-save = Zuerst die laufende Anpassung abbrechen (Esc), um zu speichern
 actions-no-fit-to-save = Kein angepasster Spline zum Speichern
 actions-nothing-to-save = Kein Profil zum Speichern geladen
 actions-select-runs-first = Zuerst Läufe im Laufprotokoll auswählen
@@ -213,36 +213,36 @@ actions-replace-files = { $count ->
         [one] { $count } Datei ersetzen
        *[other] { $count } Dateien ersetzen
     }
-actions-saving-splines = Speichern von { $count ->
-        [one] { $count } Spline
-       *[other] { $count } Splines
-    } nach { $folder }
+actions-saving-splines = { $count ->
+        [one] { $count } Spline wird in { $folder } gespeichert
+       *[other] { $count } Splines werden in { $folder } gespeichert
+    }
 # Die Teile des Status nach dem Speichern von Splines, mit „ | “ verbunden.
 actions-splines-saved = { $count ->
         [one] { $count } Spline
        *[other] { $count } Splines
-    } nach { $folder } gespeichert
+    } in { $folder } gespeichert
 actions-splines-skipped = { $count } bereits vorhandene übersprungen
 actions-splines-cancelled = abgebrochen, { $count } nicht gespeichert
 actions-splines-failed = { $count } fehlgeschlagen: { $name }: { $reason }
 actions-no-fit-to-export = Kein angepasster Spline zum Exportieren
-actions-fit-runs-export = Zuerst die laufende Anpassung abbrechen (Esc), um die Anpassung zu exportieren
+actions-fit-runs-export = Zuerst die laufende Anpassung abbrechen (Esc), um zu exportieren
 actions-export-cancelled = Export abgebrochen
 actions-exported = { $path } exportiert
 actions-could-not-export-curve = Die Kurve konnte nicht exportiert werden: { $reason }
 actions-no-runs-to-export = Keine Läufe zum Exportieren
 actions-exporting = Die Läufe werden noch exportiert
-actions-closing-after-export = Das Fenster schließt, sobald die Läufe exportiert sind
-actions-exporting-runs = Export von { $count ->
-        [one] { $count } Lauf
-       *[other] { $count } Läufen
-    } nach { $path }
+actions-closing-after-export = Das Fenster schließt sich, sobald die Läufe exportiert sind
+actions-exporting-runs = { $count ->
+        [one] { $count } Lauf wird nach { $path } exportiert
+       *[other] { $count } Läufe werden nach { $path } exportiert
+    }
 actions-exported-runs = { $count ->
         [one] { $count } Lauf
        *[other] { $count } Läufe
     } nach { $path } exportiert
 actions-could-not-export-runs = Die Läufe konnten nicht exportiert werden: { $reason }
-actions-export-runs-crashed = Die Läufe konnten nicht exportiert werden: der Export ist fehlgeschlagen
+actions-export-runs-crashed = Die Läufe konnten nicht exportiert werden: Der Export ist fehlgeschlagen
 
 ## Projekte
 
@@ -268,7 +268,7 @@ actions-saving = { $name } wird gespeichert
 
 actions-fit-stopped = die Anpassung wurde unerwartet beendet
 actions-cancelled-before-first-step = vor dem ersten Schritt abgebrochen
-actions-worker-did-not-start = der Web Worker für die Anpassung ist nicht gestartet: { $error }
+actions-worker-did-not-start = der Hintergrundprozess für die Anpassung ist nicht gestartet: { $error }
 actions-could-not-start = Die Anwendung konnte nicht gestartet werden: { $error }
 
 ## Läufe vergleichen (compare.rs)
@@ -354,9 +354,9 @@ actions-web-file-not-found = Datei nicht gefunden: { $name }
 actions-web-save-failed = Speichern fehlgeschlagen: { $reason }
 actions-web-cannot-save = der Browser kann keine Dateien speichern
 actions-web-file-not-taken = der Browser hat die Datei nicht angenommen
-actions-web-download-refused = der Browser hat den Download verweigert
+actions-web-download-refused = der Browser hat das Herunterladen verweigert
 actions-web-no-window = kein Browserfenster
 actions-web-no-document = kein Dokument
 actions-web-no-write-folder = der Browser hat das Schreiben in den Ordner nicht erlaubt
 actions-web-no-write-file = der Browser hat das Schreiben von { $name } nicht erlaubt
-actions-web-left-empty = { $name } bleibt leer: der Browser leert eine Datei, sobald sie zum Speichern gewählt wird.
+actions-web-left-empty = { $name } bleibt leer: Der Browser leert eine Datei, sobald sie als Speicherziel gewählt wird.

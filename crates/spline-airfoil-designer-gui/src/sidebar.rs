@@ -1509,12 +1509,12 @@ mod tests {
         let _de = i18n::ThreadLocale::new(i18n::Locale::De);
         let names = |k: usize| ["Grad", "Kontrollpunkte", "Abschnitte", "Glättung", "Knoten"][..k].iter().map(|s| s.to_string()).collect::<Vec<_>>();
         assert_eq!(state_sentence("Lauf 9", &names(0)), "Wie Lauf 9");
-        assert_eq!(state_sentence("Lauf 9", &names(2)), "Unterscheidet sich von Lauf 9 in Grad und Kontrollpunkte");
-        assert_eq!(state_sentence("Lauf 9", &names(5)), "Unterscheidet sich von Lauf 9 in Grad, Kontrollpunkte, Abschnitte und 2 weiteren");
+        assert_eq!(state_sentence("Lauf 9", &names(2)), "Unterschiede zu Lauf 9: Grad und Kontrollpunkte");
+        assert_eq!(state_sentence("Lauf 9", &names(5)), "Unterschiede zu Lauf 9: Grad, Kontrollpunkte, Abschnitte und 2 weitere");
         let from = Settings::default();
         let mut to = from.clone();
         to.control_points.value.set(30);
-        assert_eq!(step_words(&from, &to), "Kontrollpunkte 10 auf 30");
+        assert_eq!(step_words(&from, &to), "Kontrollpunkte von 10 auf 30");
         let mut args = ordinal_args(2).to_vec();
         args.push(("of", "5".into()));
         assert_eq!(i18n::tf("window-doing-sweep", &args), "Anpassung 2 von 5 läuft.");

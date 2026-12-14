@@ -34,7 +34,7 @@ menu-exit = &Beenden
 menu-copy-runs = Ausgewählte Läufe &kopieren
 menu-delete-runs = Ausgewählte Läufe &löschen
 menu-paste-airfoil = Profil &einfügen
-menu-remove-airfoil = Profil aus Projekt ent&fernen
+menu-remove-airfoil = Profil aus dem Projekt ent&fernen
 
 menu-fit-spline = &Spline anpassen
 menu-cancel-fit = Ab&brechen
@@ -71,7 +71,7 @@ menu-check-on-start = Beim &Programmstart prüfen
 
 menu-project-empty = Das Projekt ist bereits leer
 menu-columns-only-differences = Nur in der Spaltenansicht verfügbar (P)
-menu-window-too-narrow-report = Das Fenster ist zu schmal für die Seitenspalte; stattdessen die Registerkarte „Bericht“ verwenden
+menu-window-too-narrow-report = Das Fenster ist zu schmal für die Berichtsspalte; stattdessen die Registerkarte „Bericht“ verwenden
 menu-recent-files-hint = Zuletzt geöffnete Dateien erscheinen hier
 
 ## UI-Beschriftungen — Seitenleiste & Auswahlfelder
@@ -154,11 +154,12 @@ prefs-zooming = Zoomen
 prefs-default = Standard
 prefs-runs = Läufe
 prefs-off = Aus
-prefs-ms-suffix =  Millisekunden
+# Ein geschütztes Leerzeichen vor der Einheit: Fluent nimmt ein gewöhnliches am Anfang weg.
+prefs-ms-suffix =  Millisekunden
 
 ## Seitenleiste — Anpassungseinstellungen
 
-sidebar-tolerance-needs-varpro = Die Toleranzsuche erfordert VarPro LM („Löser“)
+sidebar-tolerance-needs-varpro = Die Toleranzsuche erfordert VarPro LM (unter „Löser“)
 sidebar-tolerance-only = Nur verfügbar, wenn „Ziel“ auf „Toleranz“ steht
 sidebar-sweep-end-tip = Endwert der Parametervariation
 sidebar-sweep-step-tip = Schrittweite zwischen den variierten Werten
@@ -170,19 +171,19 @@ sidebar-target-rms-tip = Den quadratischen Mittelwert (RMS) der Abstände aller 
 sidebar-tol-max-tip = Größter zulässiger orthogonaler Abstand eines Datenpunkts zur Kurve, bezogen auf die Profiltiefe
 sidebar-tol-rms-tip = Zielwert für den quadratischen Mittelwert der orthogonalen Abstände der Datenpunkte zur Kurve, bezogen auf die Profiltiefe
 sidebar-tol-auto-derived-tip = Aus den Profildaten abgeleitet; „Automatisch“ deaktivieren, um eine eigene Toleranz einzugeben
-sidebar-tol-auto-tip = Toleranz aus der Anzahl der Nachkommastellen der Datei und dem geschätzten Punktrauschen ableiten
+sidebar-tol-auto-tip = Toleranz aus der Anzahl der Nachkommastellen der Datei und dem geschätzten Rauschen der Punkte ableiten
 
 sidebar-bezier-degree-locked = Im Bézier-Modus passt die Toleranzsuche den Grad gemeinsam mit den Kontrollpunkten an
 sidebar-degree-tip = Polynomgrad jedes B-Spline-Abschnitts (üblich sind 3, 4 oder 5)
 sidebar-count-locked = Wird während der Toleranzsuche automatisch gewählt
-sidebar-count-tip = Kontrollpunkte je Abschnitt. Mehr Punkte erlauben eine genauere Anpassung, verlängern aber die Optimierung.
+sidebar-count-tip = Kontrollpunkte je Abschnitt. Mehr Punkte erlauben eine genauere Anpassung, die Optimierung dauert aber länger.
 sidebar-bezier-tip =
     Ein: Jeder Abschnitt ist eine einsegmentige Bézier-Kurve (Kontrollpunkte = Grad + 1); die Toleranzsuche passt Grad und Anzahl gemeinsam an.
-    Aus: Grad und Kontrollpunkte sind unabhängig voneinander, was mehrsegmentige B-Splines erlaubt.
-sidebar-sections-tip = Anzahl der aneinandergereihten Spline-Abschnitte. Zwei Abschnitte (Standard) teilen Ober- und Unterseite an der Vorderkante.
+    Aus: Grad und Kontrollpunkte sind unabhängig voneinander, sodass auch mehrsegmentige B-Splines möglich sind.
+sidebar-sections-tip = Anzahl der aneinandergereihten Spline-Abschnitte. Zwei Abschnitte (Standard) trennen Ober- und Unterseite an der Vorderkante.
 sidebar-one-section-no-junctions = Ein einzelner Abschnitt hat keine Übergänge
 sidebar-direct-lsq-parametric = Direct LSQ verwendet stets parametrische Stetigkeit (C)
-sidebar-per-junction-tip = Stetigkeit einzelner Übergänge überschreiben; zum Ändern ein Übergangsfeld anklicken
+sidebar-per-junction-tip = Stetigkeit für einzelne Übergänge abweichend festlegen; zum Ändern auf ein Übergangsfeld klicken
 sidebar-corners-tip =
     Eine G0-Ecke (oder C0-Ecke) an jedem Übergang erlauben, der auf einer scharfen Ecke der Daten liegt, und so Krümmungsspitzen an einer scharfen Nase verhindern.
     Aus: Die Einstellung „Stetigkeit“ gilt für jeden Übergang.
@@ -193,7 +194,7 @@ sidebar-knots-spacing-locked = Nur bei freien Knoten verfügbar; gleichmäßige 
 sidebar-smoothing-tip = Gewichtung der Biegeenergie für VarPro LM (0 schaltet die Glättung ab; Standard { $default })
 sidebar-param-centripetal-tip = Startparameter nach der Quadratwurzel der Punktabstände verteilen; folgt stark gekrümmten Nasen genauer
 sidebar-param-arc-tip = Startparameter proportional zur Bogenlänge entlang der Datenpunkte verteilen
-sidebar-optimize-junctions-tip = Die Koordinaten der Übergänge frei beweglich lassen, damit sie bestmöglich an den gemeinsamen Punkt angepasst werden, statt sie am Eckpunkt der Daten festzuhalten
+sidebar-optimize-junctions-tip = Die Koordinaten der Übergänge freigeben, damit der gemeinsame Punkt bestmöglich angepasst wird, statt sie auf dem Eckpunkt der Daten festzuhalten
 
 sidebar-live-minimal-tip = Diagramme erst nach Abschluss der Anpassung aktualisieren
 sidebar-live-moderate-tip = Diagramme während der Anpassung einmal pro Sekunde aktualisieren
@@ -210,12 +211,12 @@ sidebar-fit-batch-tip = Alle Profile oder die ausgewählten Profile im Projekt a
 
 sheet-export-tip = Angezeigte Anpassung exportieren
 sheet-export-disabled-tip = Zum Exportieren zuerst das Profil anpassen
-sheet-control-polygon-tip = Kontrollpunkte und Kontrollpolygon jedes Abschnitts anzeigen
+sheet-control-polygon-tip = Kontrollpunkte und Kontrollpolygon jedes Abschnitts einblenden
 sheet-knots-tip = Knotenpositionen entlang jedes Abschnitts markieren
 
-plot-autoscale-tip = Ansicht auf alle Daten zurücksetzen (Doppelklick ins Diagramm)
+plot-autoscale-tip = Ansicht zurücksetzen, sodass alle Daten sichtbar sind (Doppelklick ins Diagramm)
 plot-worst-offscreen-tip = Der ungünstigste Punkt liegt außerhalb der Ansicht. Zum Heranzoomen klicken oder Z drücken.
-plot-worst-tip = Zum ungünstigsten Punkt zoomen (Z); erneut Z kehrt zurück
+plot-worst-tip = Auf den ungünstigsten Punkt zoomen (Z); erneut Z drücken, um zurückzukehren
 
 ## Verlauf
 
@@ -239,27 +240,27 @@ report-log-both-tip = Logarithmische Skala auf beiden Achsen
 
 ## Projekt-Explorer / Laufprotokoll
 
-log-clear-filters-tip = Filtertext leeren und Filterbegriffe und Spaltenfilter entfernen
+log-clear-filters-tip = Filtertext leeren, Filterbegriffe und Spaltenfilter entfernen
 log-hide = Projekt-Explorer ausblenden (Strg+Umschalt+E)
 log-copy-runs-tip = Ausgewählte Läufe mit Spaltenköpfen als tabulatorgetrennten Text kopieren (Strg+C)
-log-delete-runs-tip = Ausgewählte Läufe löschen (Entf). Rückgängig über Bearbeiten > Gelöschte Läufe wiederherstellen.
+log-delete-runs-tip = Ausgewählte Läufe löschen (Entf). Bearbeiten > Gelöschte Läufe wiederherstellen macht das rückgängig.
 log-load-settings-tip = Einstellungen des ausgewählten Laufs in die Seitenleiste laden (Eingabe oder Doppelklick)
-log-view-rows-tip = Tabelle mit einer Zeile je Lauf (R; P transponiert zur Spaltenansicht)
-log-view-columns-tip = Transponierte Tabelle mit einer Spalte je Lauf (P; erneut P für Zeilen)
+log-view-rows-tip = Tabelle mit einer Zeile je Lauf (R; mit P zur Spaltenansicht transponieren)
+log-view-columns-tip = Transponierte Tabelle mit einer Spalte je Lauf (P; erneut P für die Zeilenansicht)
 log-view-chart-tip = Streudiagramm der Läufe über zwei gewählte Spalten (C)
 log-view-switcher-tip = Zwischen Zeilen (R), Spalten (P) und Diagramm (C) wechseln
 log-filter-field-tip =
-    Läufe über alle Spalten und die aktiven Spaltenfilter filtern.
-    Jedes Wort muss passen. Text findet Teilzeichenfolgen (etwa varpro oder toleranz).
-    Vergleiche filtern die RMS-Abweichung (>1e-5, <=3e-4); =frei findet genau passende Zellen.
-    Eingabe übernimmt den Filter und kehrt zur Tabelle zurück (Strg+F oder / setzt den Fokus in das Filterfeld).
+    Läufe über alle Spalten filtern, zusätzlich zu den aktiven Spaltenfiltern.
+    Jedes Wort muss passen. Text passt auch auf Wortteile (etwa varpro oder toleranz).
+    Vergleiche filtern die RMS-Abweichung (>1e-5, <=3e-4); =frei findet nur Zellen mit genau diesem Inhalt.
+    Eingabe übernimmt den Filter und kehrt zur Tabelle zurück (Strg+F oder / setzt den Fokus auf das Filterfeld).
 log-reset-columns-tip = Ursprüngliche Spaltenreihenfolge wiederherstellen (Lauf, Profil, Maximale Abweichung, RMS-Abweichung, ...)
 log-sort-desc-tip = Absteigend sortieren (größte zuerst)
 log-sort-asc-tip = Aufsteigend sortieren (kleinste zuerst)
 log-condition-tip =
     Nicht passende Werte abwählen. Eingabe übernimmt; Umschalt+Eingabe fügt stattdessen passende Werte hinzu.
-    Jedes Wort muss passen. Vergleiche filtern Zahlenwerte (>1e-5, <=12, =5, !=3); =frei findet genau passende Zellen.
-log-profiles-tip = Profilskizze, auf die Zelle skaliert (senkrecht 1,5-fach gestreckt)
+    Jedes Wort muss passen. Vergleiche filtern Zahlenwerte (>1e-5, <=12, =5, !=3); =frei findet nur Zellen mit genau diesem Inhalt.
+log-profiles-tip = Profilskizze, auf die Größe ihrer Zelle skaliert (senkrecht 1,5-fach gestreckt)
 
 ## Übergangskette
 
@@ -309,8 +310,8 @@ keys-toggle-explorer = Projekt-Explorer ein- oder ausblenden
 keys-focus-plots = Tastaturfokus auf das Profil, danach auf den Verlauf setzen
 keys-next-attention = Nächster auffälliger Lauf
 keys-prev-attention = Vorheriger auffälliger Lauf
-keys-zoom-worst = Profil und Verlauf auf den ungünstigsten Punkt zoomen (erneut drücken kehrt zurück)
-keys-escape-anywhere = Fixierten Punkt lösen, Vergleich beenden oder den Fokus zurück ins Laufprotokoll setzen
+keys-zoom-worst = Profil und Verlauf auf den ungünstigsten Punkt zoomen (erneut drücken, um zurückzukehren)
+keys-escape-anywhere = Fixierten Punkt lösen, Vergleich beenden oder den Fokus zurück auf das Laufprotokoll setzen
 keys-shortcuts = Tastenkürzel anzeigen
 keys-open-menu = Menü öffnen
 keys-exit = Beenden
@@ -321,7 +322,7 @@ keys-cancel-fit = Laufende Anpassung abbrechen (schließt zuerst ein offenes Men
 
 keys-group-log = Laufprotokoll
 keys-log-move = Nächster oder vorheriger Lauf (Pfeil links und Pfeil rechts in der Spaltenansicht)
-keys-log-page = Um eine Seite Läufe blättern
+keys-log-page = Seitenweise durch die Läufe blättern
 keys-log-ends = Erster oder letzter Lauf
 keys-log-range = Auswahl bis zum angesteuerten Lauf erweitern
 keys-log-focus-only = Fokus bewegen, ohne die Auswahl zu ändern
@@ -338,13 +339,13 @@ keys-log-filter = Fokus auf das Filterfeld setzen
 keys-log-filter-pop = Letzten Filterbegriff entfernen
 keys-log-filter-remove = Fokussierten Filterbegriff entfernen
 keys-log-filter-keep = Filter übernehmen und zu den Läufen zurückkehren
-keys-log-filter-clear = Filter leeren; erneut drücken kehrt zu den Läufen zurück
+keys-log-filter-clear = Filter leeren; erneut drücken, um zu den Läufen zurückzukehren
 
 keys-group-column-menus = Spaltenfiltermenüs
 keys-col-sort = Nach dem fokussierten Spaltenkopf sortieren
 keys-col-open = Filtermenü der fokussierten Spalte öffnen
-keys-col-keep = In der Bedingung passende Werte behalten
-keys-col-add = In der Bedingung passende Werte hinzufügen
+keys-col-keep = Zur Bedingung passende Werte behalten
+keys-col-add = Zur Bedingung passende Werte hinzufügen
 
 keys-group-points = Punktetabelle
 keys-points-all = Alle Zellen auswählen
@@ -357,8 +358,8 @@ keys-profile-reset = Ansicht auf das gesamte Profil zurücksetzen
 
 keys-group-trace = Verlauf
 keys-trace-step = Messcursor zur nächsten oder vorherigen Station bewegen
-keys-trace-ends = Messcursor zur ersten oder letzten Station setzen
-keys-trace-presets = Zoomstufen des Verlaufs (0 = gesamte Kontur, 1–3 = Seiten und Nase)
+keys-trace-ends = Messcursor auf die erste oder letzte Station setzen
+keys-trace-presets = Vordefinierte Ausschnitte des Verlaufs (0 = gesamte Kontur, 1–3 = Seiten und Nase)
 keys-trace-unpin = Fixierten Punkt lösen
 
 keys-group-fields = Zahlenfelder
@@ -375,13 +376,13 @@ keys-dialog-accept = Standardschaltfläche auslösen
 keys-dialog-cancel = Abbrechen und Dialog schließen
 keys-dialog-tab = Nächstes oder vorheriges Bedienelement
 keys-dialog-space = Fokussierte Schaltfläche drücken oder Kontrollkästchen umschalten
-keys-dialog-copy-mistake = Hervorgehobenen Fehler in der Datei kopieren
+keys-dialog-copy-mistake = Hervorgehobenen Dateifehler kopieren
 
 keys-group-prefs-temp = Optionen: Farbtemperatur
 keys-temp-step = Kühler oder wärmer
 keys-temp-page = Größerer Schritt der Farbtemperatur
 keys-temp-ends = Kühlster oder wärmster Wert
-keys-temp-neutral = Auf Neutral zurücksetzen
+keys-temp-neutral = Auf neutrale Grautöne zurücksetzen
 
 keys-group-empty = Leeres Fenster
 keys-empty-recent = Zuletzt geöffnete Datei öffnen

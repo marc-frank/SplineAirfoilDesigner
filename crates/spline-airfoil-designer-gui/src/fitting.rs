@@ -1545,12 +1545,12 @@ mod tests {
         let _de = i18n::ThreadLocale::new(i18n::Locale::De);
         assert_eq!(
             settings_words("G3 continuity requires degree >= 3, got 2"),
-            "G3 erfordert Grad 3 oder höher. Den Grad erhöhen oder G2 oder niedriger wählen."
+            "G3 erfordert mindestens Grad 3. Den Grad erhöhen oder G2 oder niedriger wählen."
         );
-        assert_eq!(settings_words_in("Something else", "Etwas anderes"), "Diese Einstellungen lassen sich nicht anpassen: Etwas anderes");
+        assert_eq!(settings_words_in("Something else", "Etwas anderes"), "Mit diesen Einstellungen ist keine Anpassung möglich: Etwas anderes");
         assert_eq!(
             cut_words_in("naca2412", "Need at least 11 points for 10 sections, got 9", "Mindestens 11 Punkte"),
-            "naca2412 hat 9 Punkte, zu wenige für 10 Abschnitte. „Abschnitte“ auf 8 oder weniger senken."
+            "naca2412 hat 9 Punkte, zu wenige für 10 Abschnitte. „Abschnitte“ auf höchstens 8 verringern."
         );
         let combo = [(Axis::Degree, AxisValue::Int(5)), (Axis::Sections, AxisValue::Int(1)), (Axis::ControlPoints, AxisValue::Int(12))];
         assert_eq!(sweep_words(&combo), "Grad 5, 1 Abschnitt, 12 Kontrollpunkte");

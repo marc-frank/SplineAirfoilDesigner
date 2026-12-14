@@ -24,6 +24,14 @@
 //! Threads the window starts read English unless their closure is wrapped
 //! in [`i18n::carry`]: a text one of them makes without it shows here as a
 //! leak though the application says it in the user's language.
+//!
+//! The same walk, in a real language at a normal and at the smallest window,
+//! is a look at how its texts fit: [`the_window_looked_at_in_german`] (and
+//! [`the_window_looked_at_in_english`], to compare) save a screenshot of
+//! every screen, open list and submenu into `SPLINE_AIRFOIL_DESIGNER_SHOTS`
+//! (a folder per size) and list the texts cut short (elided, or painted
+//! past the side of their clip) in `cut.txt` there. Run them with
+//! `SPLINE_AIRFOIL_DESIGNER_SHOTS=<folder> cargo test -p spline-airfoil-designer-gui --bin SplineAirfoilDesigner looked_at -- --ignored --nocapture`.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::time::Duration;
@@ -83,10 +91,13 @@ const PROPER_NAMES: &[&str] = &[
 /// handle): the window cannot say them otherwise.
 const EGUI_OWN: &[&str] = &["Resize panel"];
 
-/// The window in the pseudo-locale, its numbers with the decimal point.
-fn pseudo_harness() -> Harness<'static, App> {
+/// The size the pseudo-locale walk reads the window at.
+const PSEUDO_SIZE: egui::Vec2 = egui::vec2(1600.0, 1300.0);
+
+/// The window at `size`, its numbers with the decimal point.
+fn sweep_harness(size: egui::Vec2) -> Harness<'static, App> {
     Harness::builder()
-        .with_size([1600.0, 1300.0])
+        .with_size(size)
         .wgpu_setup(crate::ui_tests::wgpu_setup())
         .allow_missing_glyphs()
         .build_eframe(|cc| App::new(cc))
@@ -104,11 +115,41 @@ struct Sweep {
     names: BTreeSet<String>,
     /// The screen being read.
     screen: String,
+    /// Where screenshots go, when they are taken.
+    shots: Option<Shots>,
+    /// The texts cut short: elided, or painted past the side of their
+    /// clip, each with where it was first seen.
+    cut: BTreeMap<String, String>,
+}
+
+/// Screenshots of the walk: a folder and the number of the next.
+struct Shots {
+    dir: std::path::PathBuf,
+    count: usize,
 }
 
 impl Sweep {
     fn at(&mut self, screen: &str) {
         self.screen = screen.to_string();
+    }
+
+    /// Saves a screenshot of the last frame named after the screen and
+    /// `what`, when screenshots are taken.
+    fn shoot(&mut self, h: &mut Harness<'static, App>, what: &str) {
+        let Some(shots) = &mut self.shots else { return };
+        let name = format!("{} {what}", self.screen);
+        let slug: String = name
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' })
+            .collect::<String>()
+            .split('_')
+            .filter(|w| !w.is_empty())
+            .collect::<Vec<_>>()
+            .join("_");
+        let slug: String = slug.chars().take(80).collect();
+        let image = h.render().expect("the window renders");
+        image.save(shots.dir.join(format!("{:03}_{slug}.png", shots.count))).unwrap();
+        shots.count += 1;
     }
 
     fn note(&mut self, text: &str, how: &str) {
@@ -176,17 +217,52 @@ impl Sweep {
                 found.push((description, format!("tooltip of {of}")));
             }
         }
-        fn painted(shape: &egui::Shape, out: &mut Vec<(String, egui::Pos2)>) {
+        /// Each text painted, with where, and how much it is cut short
+        /// (elided, or past the left or right side of `clip`).
+        fn painted(shape: &egui::Shape, clip: egui::Rect, out: &mut Vec<(String, egui::Pos2, Option<String>)>) {
             match shape {
-                egui::Shape::Text(text) => out.push((text.galley.text().to_string(), text.pos)),
-                egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| painted(s, out)),
+                egui::Shape::Text(text) => {
+                    let galley = &text.galley;
+                    let bounds = galley.mesh_bounds.translate(text.pos.to_vec2());
+                    // Seen at all, upright, and past a side of its clip.
+                    let seen = bounds.intersects(clip) && text.angle == 0.0;
+                    let past = (bounds.right() - clip.right()).max(clip.left() - bounds.left());
+                    // A word broken over two rows: a letter ends a row
+                    // that no newline ends, and a letter starts the next.
+                    let broken = galley.rows.windows(2).any(|w| {
+                        let end = w[0].glyphs.last().map(|g| g.chr);
+                        let start = w[1].glyphs.first().map(|g| g.chr);
+                        !w[0].ends_with_newline && end.is_some_and(char::is_alphanumeric) && start.is_some_and(char::is_alphanumeric)
+                    });
+                    let cut = if galley.elided {
+                        Some("elided".to_string())
+                    } else if broken {
+                        Some("a word broken over two rows".to_string())
+                    } else if seen && past > 1.0 && bounds.top() >= clip.top() - 1.0 && bounds.bottom() <= clip.bottom() + 1.0 {
+                        Some(format!("{past:.0} past its clip"))
+                    } else {
+                        None
+                    };
+                    out.push((galley.text().to_string(), text.pos, cut));
+                }
+                egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| painted(s, clip, out)),
                 _ => {}
             }
         }
         let mut texts = Vec::new();
         for clipped in &h.output().shapes {
-            painted(&clipped.shape, &mut texts);
+            painted(&clipped.shape, clipped.clip_rect, &mut texts);
         }
+        for (text, at, cut) in &texts {
+            if let Some(cut) = cut {
+                let key = text.trim().to_string();
+                if !key.is_empty() && !self.cut.contains_key(&key) {
+                    let place = place(h, *at);
+                    self.cut.insert(key, format!("{cut}, {}: in the {place}", self.screen));
+                }
+            }
+        }
+        let texts: Vec<(String, egui::Pos2)> = texts.into_iter().map(|(text, at, _)| (text, at)).collect();
         found.extend(texts.into_iter().map(|(text, at)| (text, format!("painted in the {}", place(h, at)))));
         for (text, kind) in found {
             match how {
@@ -205,6 +281,7 @@ impl Sweep {
         self.steps(h, 2);
         self.learn_names(h);
         self.collect(h, None);
+        self.shoot(h, "");
         let targets = targets_in(h, |layer| !popups_only || layer.order != egui::Order::Background);
         // Menus and dialogs are hovered whole each time: what they say
         // differs with the state, and their submenus open under the pointer.
@@ -231,6 +308,7 @@ impl Sweep {
             if depth < 2 {
                 let opened: Vec<egui::LayerId> = popup_layers(h).into_iter().filter(|l| !before.contains(l)).collect();
                 if !opened.is_empty() {
+                    self.shoot(h, &format!("submenu of {}", target.name));
                     let inner = targets_in(h, |layer| opened.contains(&layer));
                     self.hover(h, inner, depth + 1);
                 }
@@ -269,6 +347,7 @@ impl Sweep {
             node.click();
             self.steps(h, 2);
             self.collect(h, Some(&format!("list of {}", short(&name))));
+            self.shoot(h, &format!("list of {name}"));
             if let Some(node) = h.query_all_by_label(&name).find(|n| n.accesskit_node().role() == egui::accesskit::Role::ComboBox) {
                 node.click();
             }
@@ -277,9 +356,10 @@ impl Sweep {
     }
 
     /// Reads the last frame as the screen `screen`.
-    fn read(&mut self, h: &Harness<'static, App>, screen: &str) {
+    fn read(&mut self, h: &mut Harness<'static, App>, screen: &str) {
         self.at(screen);
         self.collect(h, None);
+        self.shoot(h, "");
     }
 
     /// Runs frames until the running fit ends, reading the window now and
@@ -293,7 +373,12 @@ impl Sweep {
             }
             if k % 10 == 3 {
                 let screen = self.screen.clone();
-                self.read(h, &format!("{screen}, while fitting"));
+                self.at(&format!("{screen}, while fitting"));
+                self.collect(h, None);
+                // One shot of the fit's progress.
+                if k == 3 {
+                    self.shoot(h, "");
+                }
                 self.at(&screen);
             }
             std::thread::sleep(Duration::from_millis(5));
@@ -540,16 +625,12 @@ fn naca_file(per_side: usize) -> String {
 fn the_window_says_everything_through_the_catalog() {
     let started = std::time::Instant::now();
     let _pseudo = i18n::ThreadLocale::pseudo();
-    let mut h = pseudo_harness();
+    let mut h = sweep_harness(PSEUDO_SIZE);
     let mut s = Sweep::default();
     h.run_steps(3);
-    // Tooltips at once, wherever the pointer stops.
-    h.ctx.all_styles_mut(|style| {
-        style.interaction.tooltip_delay = 0.0;
-        style.interaction.show_tooltips_only_when_still = false;
-    });
+    tooltips_at_once(&mut h);
     let dir = tempfile::tempdir().unwrap();
-    walk(&mut h, &mut s, dir.path());
+    walk(&mut h, &mut s, dir.path(), PSEUDO_SIZE);
     // Data: the airfoils and files of the walk.
     s.learn_names(&h);
     for name in [env!("CARGO_PKG_LICENSE"), "qqqq", "9x", "99999"] {
@@ -567,6 +648,84 @@ fn the_window_says_everything_through_the_catalog() {
         println!("{text} | {place}");
     }
     assert!(leaks.is_empty(), "{} texts bypass the catalog (listed above)", leaks.len());
+}
+
+/// Tooltips at once, wherever the pointer stops.
+fn tooltips_at_once(h: &mut Harness<'static, App>) {
+    h.ctx.all_styles_mut(|style| {
+        style.interaction.tooltip_delay = 0.0;
+        style.interaction.show_tooltips_only_when_still = false;
+    });
+}
+
+/// The window walked in `language` at each of `sizes`, shot into
+/// `SPLINE_AIRFOIL_DESIGNER_SHOTS` (a folder `{name}_{width}x{height}` a
+/// size, with `cut.txt`, the texts cut short); without it only the cut
+/// texts are printed. `then` runs after the walk, on the same window.
+fn look(language: i18n::Language, name: &str, sizes: &[[f32; 2]], then: impl Fn(&mut Harness<'static, App>, &mut Sweep)) {
+    let shots = std::env::var_os("SPLINE_AIRFOIL_DESIGNER_SHOTS").map(std::path::PathBuf::from);
+    for &[width, height] in sizes {
+        let size = egui::vec2(width, height);
+        let _locale = i18n::ThreadLocale::new(language.resolve());
+        let mut h = sweep_harness(size);
+        h.state_mut().set_language(language);
+        h.run_steps(3);
+        tooltips_at_once(&mut h);
+        let folder = shots.as_ref().map(|dir| dir.join(format!("{name}_{width:.0}x{height:.0}")));
+        if let Some(folder) = &folder {
+            let _ = std::fs::remove_dir_all(folder);
+            std::fs::create_dir_all(folder).unwrap();
+        }
+        let mut s = Sweep { shots: folder.clone().map(|dir| Shots { dir, count: 0 }), ..Sweep::default() };
+        let dir = tempfile::tempdir().unwrap();
+        walk(&mut h, &mut s, dir.path(), size);
+        // The whole report, every group open, in a window tall enough.
+        h.state_mut().on_report();
+        h.state_mut().set_report_tab(0);
+        for (group, _) in crate::report::GROUPS {
+            h.state_mut().store.set_bool(&format!("report/open/{group}"), true);
+        }
+        h.set_size(egui::vec2(1600.0, 2400.0));
+        s.steps(&mut h, 3);
+        s.read(&mut h, "the whole report in a tall window");
+        h.set_size(size);
+        s.steps(&mut h, 3);
+        then(&mut h, &mut s);
+        let cut: String = s.cut.iter().map(|(text, place)| format!("{} | {place}\n", short(text))).collect();
+        println!("{name} at {width:.0} x {height:.0}: {} shots, {} texts cut short:\n{cut}", s.shots.as_ref().map_or(0, |s| s.count), s.cut.len());
+        if let Some(folder) = &folder {
+            std::fs::write(folder.join("cut.txt"), cut).unwrap();
+        }
+    }
+}
+
+/// The sizes the window is looked at: a normal one and the smallest.
+const LOOK_SIZES: [[f32; 2]; 2] = [[1600.0, 1000.0], [880.0, 420.0]];
+
+/// The window walked in German and shot: what the screenshots show is
+/// checked by eye, for German that is cut, overflows or pushes things out
+/// of line. Preferences' language choice is switched to English and back.
+#[test]
+#[ignore = "screenshots: run with SPLINE_AIRFOIL_DESIGNER_SHOTS"]
+fn the_window_looked_at_in_german() {
+    look(i18n::Language::German, "de", &LOOK_SIZES, |h, s| {
+        h.state_mut().open_preferences(crate::dialogs::Section::Appearance);
+        s.screen(h, "Preferences in German", true);
+        click(h, "English");
+        s.steps(h, 4);
+        s.screen(h, "Preferences switched to English", true);
+        click(h, "Deutsch");
+        s.steps(h, 4);
+        s.screen(h, "Preferences switched back to German", true);
+        assert_eq!(h.state().language, i18n::Language::German);
+    });
+}
+
+/// The same walk in English, to compare with German.
+#[test]
+#[ignore = "screenshots: run with SPLINE_AIRFOIL_DESIGNER_SHOTS"]
+fn the_window_looked_at_in_english() {
+    look(i18n::Language::English, "en", &LOOK_SIZES, |_, _| {});
 }
 
 /// Each menu of the menu bar opened, its items hovered (a submenu opens
@@ -590,6 +749,7 @@ fn escape(h: &mut Harness<'static, App>, s: &mut Sweep) {
     press(h, egui::Key::Escape, egui::Modifiers::NONE);
     s.steps(h, 2);
     s.collect(h, None);
+    s.shoot(h, "");
 }
 
 /// Runs an action and reads the status line it leaves.
@@ -598,6 +758,7 @@ fn act(h: &mut Harness<'static, App>, s: &mut Sweep, what: &str, action: impl Fn
     action(h.state_mut());
     s.steps(h, 2);
     s.collect(h, None);
+    s.shoot(h, "");
 }
 
 /// Runs frames until `ready` holds (files read on their threads).
@@ -619,8 +780,9 @@ fn dialog_is(h: &Harness<'static, App>, what: fn(&crate::dialogs::Dialog) -> boo
 
 /// Opens each junction chip's popover of the settings column in turn.
 fn chips(h: &mut Harness<'static, App>, s: &mut Sweep, state: &str) {
-    let stem = i18n::english(|| i18n::tf("window-junction-number", &[("number", "1".into())]));
-    let stem = format!("{}{}", i18n::PSEUDO_OPEN, stem.split_whitespace().next().unwrap_or_default());
+    // The chip's name up to its number, in the language shown.
+    let stem = i18n::tf("window-junction-number", &[("number", "1".into())]);
+    let stem = stem.split_whitespace().next().unwrap_or_default().to_string();
     let side = h.state().sidebar_rect;
     let chips: Vec<String> = h
         .query_all_by_role(egui::accesskit::Role::Button)
@@ -638,8 +800,14 @@ fn chips(h: &mut Harness<'static, App>, s: &mut Sweep, state: &str) {
 
 /// Runs frames while a progress dialog stands, reading each.
 fn through_progress(h: &mut Harness<'static, App>, s: &mut Sweep, screen: &str) {
-    for _ in 0..400 {
-        s.read(h, screen);
+    for k in 0..400 {
+        // The first frame shot, the others read.
+        if k == 0 {
+            s.read(h, screen);
+        } else {
+            s.at(screen);
+            s.collect(h, None);
+        }
         let busy = h.state().dialog.as_ref().is_some_and(|d| {
             use crate::dialogs::Dialog;
             matches!(d, Dialog::Opening(_) | Dialog::Saving(_) | Dialog::ReadingAirfoils(_) | Dialog::SavingSplines(_))
@@ -655,7 +823,7 @@ fn through_progress(h: &mut Harness<'static, App>, s: &mut Sweep, screen: &str) 
 }
 
 /// The window's screens and states, one after the other.
-fn walk(h: &mut Harness<'static, App>, s: &mut Sweep, dir: &std::path::Path) {
+fn walk(h: &mut Harness<'static, App>, s: &mut Sweep, dir: &std::path::Path, size: egui::Vec2) {
     use crate::dialogs::{Dialog, Section};
     use crate::explorer::Row;
 
@@ -1084,13 +1252,13 @@ fn walk(h: &mut Harness<'static, App>, s: &mut Sweep, dir: &std::path::Path) {
     s.steps(h, 2);
 
     // A narrow window: the report folds into the sheet's tabs.
-    h.set_size(egui::vec2(1000.0, 800.0));
+    h.set_size(size.min(egui::vec2(1000.0, 800.0)));
     s.steps(h, 3);
     for tab in 0..4 {
         h.state_mut().sheet_tab = tab;
         s.screen(h, &format!("a narrow window, sheet tab {tab}"), false);
     }
-    h.set_size(egui::vec2(1600.0, 1300.0));
+    h.set_size(size);
     s.steps(h, 3);
 
     // A project of an older version, with several airfoils.

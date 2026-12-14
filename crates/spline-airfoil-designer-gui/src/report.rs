@@ -1667,7 +1667,7 @@ mod tests {
         let chord = |le: (f64, f64), te: (f64, f64)| Chord { leading: Vec2::new(le.0, le.1), trailing: Vec2::new(te.0, te.1) };
         assert_eq!(
             chord_off(&chord((0.0, 0.001), (1.5, 0.001)), 5e-7).as_deref(),
-            Some("Auf der angepassten Kurve liegt die Nase 0.001 von (0, 0) entfernt, und die Profiltiefe beträgt 1.5. Das verschiebt nur diesen Lauf.")
+            Some("Bei der angepassten Kurve liegt die Nase 0.001 von (0, 0) entfernt und die Sehne ist 1.5 lang. Das verschiebt nur diesen Lauf.")
         );
         assert_eq!(
             transformed_words(7, &chord((0.0, 0.0), (250.0, 0.0))),

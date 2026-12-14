@@ -3261,8 +3261,8 @@ mod language_tests {
     #[test]
     fn the_dialog_texts_read_in_german() {
         let _de = ThreadLocale::new(Locale::De);
-        assert_eq!(decode("2412"), "NACA 2412: 2 % Wölbung bei 40 % der Profiltiefe, 12 % dick.");
-        assert_eq!(decode("0012"), "NACA 0012: symmetrisch, 12 % dick.");
+        assert_eq!(decode("2412"), "NACA 2412: 2 % Wölbung bei 40 % der Profiltiefe, 12 % Dicke.");
+        assert_eq!(decode("0012"), "NACA 0012: symmetrisch, 12 % Dicke.");
         assert_eq!(points_note(1), "1 Punkt insgesamt, zur Vorder- und Hinterkante hin dichter");
         assert_eq!(load_how(2, 3, frame(true, false)), "mit 2 von 3 Korrekturen, normiert");
         assert_eq!(load_how(0, 0, frame(false, true)), "ausgerichtet");

@@ -1887,11 +1887,11 @@ mod i18n_tests {
         assert_eq!(removal(1, 1, 3, 1).words("naca0012"), "naca0012 und seinen Lauf sowie 3 weitere Läufe und 1 Toleranzsuche");
         assert_eq!(
             removal(1, 2, 1, 0).question("naca0012"),
-            "Die 2 Läufe von naca0012 löschen und das Profil behalten, oder naca0012 mit seinen Läufen aus dem Projekt entfernen? 1 weiterer Lauf wird in beiden Fällen gelöscht."
+            "Die 2 Läufe von naca0012 löschen und das Profil behalten oder naca0012 mit seinen Läufen aus dem Projekt entfernen? 1 weiterer Lauf wird in beiden Fällen gelöscht."
         );
         assert_eq!(
             removal(1, 0, 0, 0).remove_prompt("e387"),
-            "e387 aus dem Projekt entfernen? Bearbeiten > Gelöschte Läufe wiederherstellen holt sie zurück."
+            "e387 aus dem Projekt entfernen? Bearbeiten > Gelöschte Läufe wiederherstellen macht das rückgängig."
         );
     }
 

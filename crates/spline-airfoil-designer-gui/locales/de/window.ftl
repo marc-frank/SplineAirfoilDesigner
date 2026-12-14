@@ -1,4 +1,4 @@
-# SplineAirfoilDesigner: deutsche (de) Texte für Fenster: Menüs, Statuszeile, Meldungsprotokoll, Hinweise, Überlagerungen, Updateprüfung, Rückgängig und Wiederherstellen (Fluent).
+# SplineAirfoilDesigner: deutsche (de) Texte für Fenster: Menüs, Statuszeile, Meldungsprotokoll, Hinweise, Überlagerungen, Updateprüfung, Rückgängig und Wiederholen (Fluent).
 #
 # Jede Id in dieser Datei beginnt mit "window-"; Ids sind über alle
 # .ftl-Dateien eindeutig (ein Test schlägt bei Wiederholung fehl).
@@ -8,7 +8,7 @@
 
 window-busy = Zuerst die Anpassung abbrechen (Esc)
 window-at-defaults = Diese Felder enthalten bereits die Standardeinstellungen
-window-restore-defaults-tip = Alle Anpassungseinstellungen auf ihre Standardwerte setzen (Strg+Z nimmt es zurück)
+window-restore-defaults-tip = Alle Anpassungseinstellungen auf ihre Standardwerte setzen (Strg+Z macht das rückgängig)
 window-no-project = Noch kein Projekt: zuerst ein Profil öffnen (Strg+O)
 window-no-fit = Zuerst einen Spline anpassen (Strg+Eingabe)
 window-no-files = Erfordert Chrome oder Edge, die Ordner und Dateien direkt öffnen können
@@ -28,7 +28,7 @@ window-run-column-always = Die Spalte „Lauf“ wird immer angezeigt
 ## Menüs (app.rs): Einträge
 
 # Bearbeiten > Rückgängig und Wiederholen mit dem Schritt, den sie
-# zurücknehmen ($step: „Kontrollpunkte 25 auf 30“).
+# zurücknehmen ($step: „Kontrollpunkte von 25 auf 30“).
 window-undo = &Rückgängig
 window-undo-step = &Rückgängig: { $step }
 window-redo = &Wiederholen
@@ -47,7 +47,7 @@ window-no-recent-files = Keine zuletzt geöffneten Dateien
 
 window-version-tip = { $name }. Klicken, um nach einer neueren Version zu suchen.
 window-version-tip-newer = { $name }. { $version } ist verfügbar. Klicken, um erneut zu suchen.
-window-update-button = Update auf { $version }
+window-update-button = Auf { $version } aktualisieren
 window-update-tip = { $app } { $version } ist verfügbar: Änderungen ansehen und herunterladen.
 
 ## Statuszeile (app.rs)
@@ -66,12 +66,12 @@ window-drop-file = Ablegen, um die Datei zu öffnen
 window-drop-unnamed = Ablegen, um { $count ->
         [one] { $count } Datei
        *[other] { $count } Dateien
-    } zu öffnen: ein Projekt wird allein geöffnet, sonst wird jedes Profil (.dat) geladen
+    } zu öffnen: Ein Projekt wird allein geöffnet, sonst wird jedes Profil (.dat) geladen
 window-drop-name = Ablegen, um { $name } zu öffnen
 window-drop-project-of = Ablegen, um { $count ->
         [one] { $count } Datei
        *[other] { $count } Dateien
-    } zu öffnen: das Projekt { $name } wird allein geöffnet
+    } zu öffnen: Das Projekt { $name } wird allein geöffnet
 window-drop-one-airfoil = Ablegen, um 1 Profil zu öffnen
 window-drop-airfoils = Ablegen, um { $count ->
         [one] { $count } Profil
@@ -87,7 +87,7 @@ window-drop-mixed = Ablegen, um die Profile aus { $count ->
 
 window-open-tip = Profildatei oder Projekt öffnen (Strg+O)
 window-open-button = Öffnen...
-window-needs-varpro = Eine Toleranzsuche erfordert VarPro LM (Löser)
+window-needs-varpro = Eine Toleranzsuche erfordert VarPro LM (unter „Löser“)
 window-sweep-to = bis
 window-range = { $from } bis { $to }
 window-restore-defaults = Standardeinstellungen wiederherstellen
@@ -114,12 +114,12 @@ window-tol-noise = Aus dem Rauschen der Punkte bestimmt
 window-tol-size = Ein Millionstel der Profiltiefe
 window-cancelled = Abgebrochen
 window-knot-gap-tip =
-    Kleinster Abstand freier Knoten, als Anteil eines Abschnitts.
-    Engere Knoten folgen den Daten genauer, können die Kurve aber
-    zwischen den Punkten scharf biegen, und Anpassungen dauern länger.
+    Kleinster Abstand der freien Knoten, als Anteil eines Abschnitts.
+    Mit engeren Knoten folgt die Kurve den Daten genauer, kann sich aber
+    zwischen den Punkten stark krümmen, und Anpassungen dauern länger.
 
-window-continuity-g0 = G0: Die Abschnitte treffen stetig aufeinander, eine scharfe Ecke ist möglich
-window-continuity-c0 = C0: Die Abschnitte treffen stetig aufeinander, eine scharfe Ecke ist möglich
+window-continuity-g0 = G0: Die Abschnitte schließen lückenlos aneinander an, eine scharfe Ecke ist möglich
+window-continuity-c0 = C0: Die Abschnitte schließen lückenlos aneinander an, eine scharfe Ecke ist möglich
 window-continuity-g1 = G1: Die Tangentenrichtung stimmt am Übergang überein (übliche G1-Stetigkeit im CAD)
 window-continuity-g2 = G2: Die Krümmung stimmt am Übergang überein (übliche G2-Stetigkeit im CAD)
 window-continuity-g3 = G3: Die Änderung der Krümmung stimmt am Übergang überein (übliche G3-Stetigkeit im CAD)
@@ -135,19 +135,19 @@ window-corner-at = { $count ->
         [one] Ecke { $places }
        *[other] Ecken { $places }
     }
-window-corner-at-tip = Ein Übergang liegt auf einem Punkt, an dem die Punkte scharf abknicken, weit stärker als daneben.
+window-corner-at-tip = Ein Übergang liegt auf einem Punkt, an dem die Punktfolge scharf abknickt, weit stärker als an den Nachbarpunkten.
 window-corner-sparse = Unklar, dünn verteilte Punkte
 window-corner-sparse-tip =
-    Die Punkte knicken an einem Übergang scharf ab, liegen dort aber mehr als 1 % der
-    Profiltiefe auseinander, und die Seiten treffen sich nicht im Punkt: zu wenige,
-    um eine Ecke von einer engen Biegung zu unterscheiden. Nicht mit G0 verbunden.
+    Die Punktfolge knickt an einem Übergang scharf ab, die Punkte liegen dort aber mehr als
+    1 % der Profiltiefe auseinander, und die Seiten treffen sich nicht in einem Punkt: Es sind
+    zu wenige, um eine Ecke von einer engen Rundung zu unterscheiden. Nicht mit G0 verbunden.
 window-corner-none = Kein Übergang auf einer Ecke
 window-corner-none-tip =
-    Die Punkte haben { $count ->
-        [one] eine Ecke { $places }
-       *[other] Ecken { $places }
-    }, wo die Einstellung „Abschnitte“
-    keinen Übergang setzt: Dort wird wie im Rest der Seite angepasst.
+    Die Punktfolge hat { $count ->
+        [one] eine Ecke { $places }, an der
+       *[other] Ecken { $places }, an denen
+    } die Einstellung „Abschnitte“
+    keinen Übergang vorsieht: Die Kurve wird dort wie der Rest ihrer Seite angepasst.
 
 # Wo ein Übergang liegt, mit seiner Präposition (x/c entlang der Sehne).
 window-place-nose = an der Nase
@@ -180,7 +180,7 @@ window-used-corners-g0 = G0 an Ecken
 window-used-corners-none = kein G0 an Ecken
 window-used-optimized-positions = optimierte Positionen
 window-used-fixed-positions = feste Positionen
-window-step-change = { $name } { $from } auf { $to }
+window-step-change = { $name } von { $from } auf { $to }
 window-step-settings = { $count ->
         [one] { $count } Einstellung
        *[other] { $count } Einstellungen
@@ -189,8 +189,8 @@ window-step-settings = { $count ->
 window-ref-run = Lauf { $run }
 window-ref-search = Suche { $search }
 window-state-same = Wie { $reference }
-window-state-differs = Unterscheidet sich von { $reference } in { $fields }
-window-state-more = { $fields } und { $count } weiteren
+window-state-differs = Unterschiede zu { $reference }: { $fields }
+window-state-more = { $fields } und { $count } weitere
 window-state-fitting = Anpassung mit diesen Einstellungen läuft. Esc bricht ab.
 window-state-no-run = Kein Lauf angezeigt
 window-tick-run = Lauf { $run } verwendete { $value }
@@ -222,8 +222,8 @@ window-progress-evaluations = { $count ->
 window-progress-search = Suche läuft, Anpassung { $fit }
 window-progress-steps = { $done } von { $of }
 window-plan-starting = Die Anpassung startet.
-window-plan-tolerance-max = Toleranzsuche: die wenigsten Kontrollpunkte ab { $start }, die jeden Punkt innerhalb { $tolerance } halten.
-window-plan-tolerance-rms = Toleranzsuche: die wenigsten Kontrollpunkte ab { $start }, die die RMS-Abweichung innerhalb { $tolerance } halten.
+window-plan-tolerance-max = Toleranzsuche: die kleinste Anzahl Kontrollpunkte ab { $start }, bei der jeder Punkt innerhalb von { $tolerance } bleibt.
+window-plan-tolerance-rms = Toleranzsuche: die kleinste Anzahl Kontrollpunkte ab { $start }, bei der die RMS-Abweichung innerhalb von { $tolerance } bleibt.
 window-plan-fit = Anpassung mit { $count } Kontrollpunkten, Grad { $degree }.
 window-plan-fit-joined = Anpassung mit { $count } Kontrollpunkten, Grad { $degree }, { $continuity }.
 window-sweep-from-count = ab { $count } Kontrollpunkten
@@ -233,8 +233,8 @@ window-sweep-count-sections = { $sections } × { $count } Kontrollpunkte
 window-sweep-degree = Grad { $degree }
 window-sweep-sections-range = Abschnitte { $range }
 window-sweep-smoothing = Glättung { $range }
-window-sweep-within-max = jeder Punkt innerhalb { $tolerance }
-window-sweep-within-rms = RMS-Abweichung innerhalb { $tolerance }
+window-sweep-within-max = jeder Punkt innerhalb von { $tolerance }
+window-sweep-within-rms = RMS-Abweichung innerhalb von { $tolerance }
 window-sweep-fits = { $count ->
         [one] { $count } Anpassung
        *[other] { $count } Anpassungen
@@ -255,7 +255,7 @@ window-doing-search-last-max = Toleranzsuche: Anpassung { $fit }; die letzte mit
 window-doing-search-last-rms = Toleranzsuche: Anpassung { $fit }; die letzte mit { $counts } Kontrollpunkten erreichte eine RMS-Abweichung von { $error }.
 window-doing-sweep = Anpassung { $n } von { $of } läuft.
 window-doing-sweep-step = Anpassung { $n } von { $of } läuft: { $step }.
-window-doing-lowest = Niedrigste RMS-Abweichung bisher { $rms }.
+window-doing-lowest = Bisher kleinste RMS-Abweichung { $rms }.
 window-doing-airfoil = { $name } wird angepasst.
 window-doing-airfoil-step = { $name } wird angepasst: { $step }.
 window-doing-airfoils = { $name } wird angepasst, Profil { $n } von { $of }.
@@ -301,7 +301,7 @@ window-callout-times = Maximale Abweichung { $deviation }, das { $times }-Fache 
 window-worst-no-airfoil = Es gibt keinen ungünstigsten Punkt: ein Profil öffnen (Strg+O) und anpassen
 window-worst-fitting = Der ungünstigste Punkt erscheint, sobald die Anpassung fertig ist
 window-worst-failed = Die Anpassung ist fehlgeschlagen, daher gibt es keinen ungünstigsten Punkt
-window-worst-unfitted = Es gibt keinen ungünstigsten Punkt zum Hineinzoomen: zuerst das Profil anpassen
+window-worst-unfitted = Es gibt keinen ungünstigsten Punkt, auf den gezoomt werden könnte: zuerst das Profil anpassen
 
 ## Bedienelemente (widgets.rs)
 
@@ -323,12 +323,12 @@ window-key-shift-move = Umschalt mit einer Bewegungstaste
 window-key-ctrl-move = Strg mit einer Bewegungstaste
 window-key-box-select = Umschalt+Ziehen, Strg+Umschalt+Ziehen
 window-key-filter = Strg+F oder /
-window-key-filter-pop = Rücktaste im leeren Filter
+window-key-filter-pop = Rücktaste im leeren Filterfeld
 window-key-filter-remove = Rücktaste oder Entf
-window-key-filter-keep = Eingabe im Filter
-window-key-filter-clear = Esc im Filter
+window-key-filter-keep = Eingabe im Filterfeld
+window-key-filter-clear = Esc im Filterfeld
 window-key-col-sort = Eingabe oder Leertaste
-window-key-col-keep = Eingabe in der Bedingung
-window-key-col-add = Umschalt+Eingabe in der Bedingung
+window-key-col-keep = Eingabe im Bedingungsfeld
+window-key-col-add = Umschalt+Eingabe im Bedingungsfeld
 window-key-presets = 0 bis 3
 window-key-recent = 1 bis 5

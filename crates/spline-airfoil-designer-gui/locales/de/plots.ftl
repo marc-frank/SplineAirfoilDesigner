@@ -27,7 +27,7 @@ plots-zoomed-out = { $times }-fach verkleinert
 # Die Legende des Profils: eine Zeile je verwendetem Maßstab.
 plots-key-deviation-times = Abweichung { $times }-fach überhöht
 plots-key-deviation-tolerance = Abweichung bezogen auf die Toleranz: Die Toleranzlinie liegt bei { $tolerance }
-plots-key-deviation-largest = Abweichung bezogen auf die größte, { $deviation }
+plots-key-deviation-largest = Abweichung bezogen auf ihr Maximum { $deviation }
 # $law ist compressed oder linear; $scale ist automatic oder fixed.
 plots-key-comb =
     { $law ->
@@ -53,7 +53,7 @@ plots-loss-iterations = Iterationen
 plots-loss-time = Zeit (s)
 plots-loss-rms-error = RMS-Fehler
 # Die Beschriftung der besten Anpassung im Plan einer Parametervariation.
-plots-best-label = geringste RMS-Abweichung
+plots-best-label = kleinste RMS-Abweichung
 plots-shape-thickness = Dicke
 plots-shape-camber = Wölbung
 plots-shape-x = Profiltiefe (%)
@@ -61,9 +61,9 @@ plots-shape-y = Prozent der Profiltiefe
 
 ## Verlauf (trace.rs)
 
-plots-trace-not-fitted = Profil anpassen, um die Abweichung jedes Punkts entlang der Kontur zu messen.
+plots-trace-not-fitted = Das Profil anpassen, um die Abweichung jedes Punkts entlang der Kontur zu messen.
 plots-trace-failed = Die Anpassung ist fehlgeschlagen, daher gibt es nichts zu messen.
-plots-trace-data-curvature = Zusätzlich die eigene Krümmung jedes Punkts im Verlauf anzeigen
+plots-trace-data-curvature = Auch die Krümmung der Datenpunkte selbst im Verlauf einblenden
 plots-trace-show-on-profile = Diese Stelle im Profil anzeigen
 plots-trace-whole-outline = Ganze Kontur
 plots-trace-upper-side = Oberseite
@@ -74,7 +74,7 @@ plots-trace-outside = außen
 plots-trace-inside = innen
 plots-trace-deviation = Abweichung
 plots-trace-deviation-last-step = Abweichung des letzten Schritts
-plots-trace-deviation-tip = Abweichung jedes Datenpunkts von der Kurve entlang der Kontur: nach oben für einen Punkt außerhalb der Kurve, nach unten für einen innerhalb.
+plots-trace-deviation-tip = Abweichung jedes Datenpunkts von der Kurve entlang der Kontur: nach oben, wenn der Punkt außerhalb der Kurve liegt, nach unten, wenn er innerhalb liegt.
 plots-trace-legend-rounding = Datenrundung { $rounding }
 plots-trace-legend-tolerance = Toleranz { $tolerance }
 plots-trace-legend-rms = RMS-Abweichung { $deviation }
@@ -95,7 +95,7 @@ plots-trace-readout-deviation = Abweichung { $value }
 ## Berichtsspalte (report.rs)
 
 plots-loss-x-axis = x-Achse
-plots-loss-log-scale = Logarithmische Skala
+plots-loss-log-scale = Logarithmisch
 plots-loss-x-iterations = Iterationen
 plots-loss-x-time = Zeit
 plots-loss-log-none = Keine
@@ -107,7 +107,7 @@ plots-group-deviation = Abweichung
 plots-group-fairness = Strakqualität
 plots-group-junctions = Übergänge
 plots-group-curve = Kurve
-plots-group-shape = Profilform
+plots-group-shape = Form
 plots-group-solver = Löser
 plots-group-search = Suche
 
@@ -118,7 +118,7 @@ plots-not-counted = nicht gezählt
 # Der Titel, unter dem der Bericht kopiert wird, wenn sein Profil weder Datei noch Namen hat.
 plots-fit-report = Anpassungsbericht
 plots-copied-report = Anpassungsbericht kopiert
-plots-copy-report-failed = Anpassungsbericht konnte nicht kopiert werden: { $reason }
+plots-copy-report-failed = Der Anpassungsbericht konnte nicht kopiert werden: { $reason }
 
 # Wo eine Stelle liegt; $side ist upper, lower oder nose.
 plots-place-at =
@@ -136,23 +136,23 @@ plots-place-near =
 
 # Ein Sprung an einem Übergang, den die angepasste Stetigkeit ausschließt.
 plots-caution-curvature = { $continuity }-stetig angepasst, aber die Krümmung springt hier um { $jump }.
-plots-caution-curvature-slope = { $continuity }-stetig angepasst, aber die Krümmungsänderung, dκ/ds, springt hier um { $jump }.
+plots-caution-curvature-slope = { $continuity }-stetig angepasst, aber die Krümmungsänderung dκ/ds springt hier um { $jump }.
 
 # Der Hinweis „An Kurve normieren und ausrichten“; $case sagt, was an der Sehne abweicht.
 plots-normalize-and-align = An Kurve normieren und ausrichten
-plots-normalize-and-align-tip = Diesen Lauf mit seiner Kurve und seinen Daten gemeinsam transformieren, sodass die Nase der angepassten Kurve auf (0, 0) und ihre Hinterkante auf (1, 0) liegt. Andere Läufe und die Punkte des Profils bleiben unverändert.
-plots-shown-transformed = An der angepassten Kurve normiert und ausgerichtet. Die Punkte des Profils sind unverändert; dieser Lauf zeigt sie mit ihm verschoben.
+plots-normalize-and-align-tip = Diesen Lauf samt Kurve und Daten so transformieren, dass die Nase der angepassten Kurve auf (0, 0) und ihre Hinterkante auf (1, 0) liegen. Andere Läufe und die Punkte des Profils bleiben unverändert.
+plots-shown-transformed = An der angepassten Kurve normiert und ausgerichtet. Die Punkte des Profils bleiben unverändert; dieser Lauf zeigt sie entsprechend verschoben.
 plots-revert = Zurücksetzen
-plots-revert-tip = Diesen Lauf wie angepasst zeigen, auf den unveränderten Punkten des Profils.
+plots-revert-tip = Diesen Lauf so anzeigen, wie er angepasst wurde, mit den unveränderten Punkten des Profils.
 plots-chord-off =
     { $case ->
-        [nose] Auf der angepassten Kurve liegt die Nase { $nose } von (0, 0) entfernt. Das verschiebt nur diesen Lauf.
-        [angle] Auf der angepassten Kurve ist die Sehne um { $angle } Grad gegen die Waagerechte geneigt. Das verschiebt nur diesen Lauf.
-        [length] Auf der angepassten Kurve beträgt die Profiltiefe { $length }. Das verschiebt nur diesen Lauf.
-        [angle-length] Auf der angepassten Kurve ist die Sehne um { $angle } Grad gegen die Waagerechte geneigt, und die Profiltiefe beträgt { $length }. Das verschiebt nur diesen Lauf.
-        [nose-angle] Auf der angepassten Kurve liegt die Nase { $nose } von (0, 0) entfernt, und die Sehne ist um { $angle } Grad gegen die Waagerechte geneigt. Das verschiebt nur diesen Lauf.
-        [nose-length] Auf der angepassten Kurve liegt die Nase { $nose } von (0, 0) entfernt, und die Profiltiefe beträgt { $length }. Das verschiebt nur diesen Lauf.
-       *[all] Auf der angepassten Kurve liegt die Nase { $nose } von (0, 0) entfernt, die Sehne ist um { $angle } Grad gegen die Waagerechte geneigt, und die Profiltiefe beträgt { $length }. Das verschiebt nur diesen Lauf.
+        [nose] Bei der angepassten Kurve liegt die Nase { $nose } von (0, 0) entfernt. Das verschiebt nur diesen Lauf.
+        [angle] Bei der angepassten Kurve ist die Sehne um { $angle } Grad gegen die Waagerechte geneigt. Das verschiebt nur diesen Lauf.
+        [length] Bei der angepassten Kurve ist die Sehne { $length } lang. Das verschiebt nur diesen Lauf.
+        [angle-length] Bei der angepassten Kurve ist die Sehne um { $angle } Grad geneigt und { $length } lang. Das verschiebt nur diesen Lauf.
+        [nose-angle] Bei der angepassten Kurve liegt die Nase { $nose } von (0, 0) entfernt und die Sehne ist um { $angle } Grad geneigt. Das verschiebt nur diesen Lauf.
+        [nose-length] Bei der angepassten Kurve liegt die Nase { $nose } von (0, 0) entfernt und die Sehne ist { $length } lang. Das verschiebt nur diesen Lauf.
+       *[all] Bei der angepassten Kurve liegt die Nase { $nose } von (0, 0) entfernt, die Sehne ist um { $angle } Grad geneigt und { $length } lang. Das verschiebt nur diesen Lauf.
     }
 # Das Meldungsprotokoll nach „An Kurve normieren und ausrichten“.
 plots-transformed = Lauf { $run } an seiner angepassten Kurve normiert und ausgerichtet (vorher: Nase { $nose } von (0, 0) entfernt, Sehne um { $angle } Grad gegen die Waagerechte geneigt, Profiltiefe { $length }).
@@ -169,18 +169,18 @@ plots-search-reason-section-limit =
         [one] Mehr als { $count } Kontrollpunkt lassen die Punkte eines Abschnitts nicht zu.
        *[other] Mehr als { $count } Kontrollpunkte lassen die Punkte eines Abschnitts nicht zu.
     }
-plots-search-reason-limit = Die nächste Verfeinerung braucht mehr Kontrollpunkte, als die Grenze zulässt ({ $limit }).
-plots-search-reason-knot-spacing = Die ungünstigsten Segmente sind so schmal, wie der Knotenabstand { $spacing } zulässt.
+plots-search-reason-limit = Die nächste Verfeinerung erfordert mehr Kontrollpunkte, als die Obergrenze zulässt ({ $limit }).
+plots-search-reason-knot-spacing = Die ungünstigsten Segmente sind bereits so schmal, wie es der Knotenabstand { $spacing } zulässt.
 plots-search-reason-no-refinement = Kein Segment lässt sich weiter verfeinern.
 plots-search-reason-max-iterations = Toleranz innerhalb von max_iterations nicht erreicht.
 
 # Hinweise zum angezeigten Lauf und ihre Aktionen.
 plots-fit-again = Erneut anpassen
-plots-notice-cancelled = „Erneut anpassen“ führt diese Einstellungen von Anfang an aus.
+plots-notice-cancelled = „Erneut anpassen“ startet die Anpassung mit diesen Einstellungen von vorn.
 plots-notice-below-rounding =
     { $decimals ->
-        [one] Die Toleranz { $tolerance } liegt unter der Rundung der { $decimals } Nachkommastelle der Datei ({ $rounding }): Eine so nahe Kurve folgt der Rundung, nicht dem Profil.
-       *[other] Die Toleranz { $tolerance } liegt unter der Rundung der { $decimals } Nachkommastellen der Datei ({ $rounding }): Eine so nahe Kurve folgt der Rundung, nicht dem Profil.
+        [one] Die Toleranz { $tolerance } liegt unter der Rundung der Datei auf { $decimals } Nachkommastelle ({ $rounding }): Eine so eng anliegende Kurve folgt der Rundung, nicht dem Profil.
+       *[other] Die Toleranz { $tolerance } liegt unter der Rundung der Datei auf { $decimals } Nachkommastellen ({ $rounding }): Eine so eng anliegende Kurve folgt der Rundung, nicht dem Profil.
     }
 plots-use-auto-tolerance = Automatische Toleranz verwenden
 # $off ist max-near (mit $place), max oder rms.
@@ -198,8 +198,8 @@ plots-notice-fit-missed =
     }.
 plots-show-point = Punkt anzeigen
 plots-use-tolerance = { $tolerance } als Toleranz verwenden
-plots-status-tolerance-set = Die Toleranz ist { $tolerance }: für den Lauf innerhalb dieser Toleranz erneut anpassen (Strg+Eingabe)
-plots-status-tolerance-auto = Die Toleranz ist automatisch, { $tolerance }: für den Lauf innerhalb dieser Toleranz erneut anpassen (Strg+Eingabe)
+plots-status-tolerance-set = Toleranz auf { $tolerance } gesetzt: für einen Lauf innerhalb dieser Toleranz erneut anpassen (Strg+Eingabe)
+plots-status-tolerance-auto = Toleranz auf „Automatisch“ gesetzt ({ $tolerance }): für einen Lauf innerhalb dieser Toleranz erneut anpassen (Strg+Eingabe)
 
 # Das Ergebnis: seine Kurzform und sein Satz. $metric ist max-at (mit
 # $place), max oder rms; $case des einfachen Ergebnisses ist plain, at,
@@ -240,23 +240,23 @@ plots-verdict-max-full =
 # Der Titel des Berichts und was der Lauf ist; $metric ist max oder rms.
 plots-report-fitting = Anpassung läuft
 plots-report-fitting-what = Der Bericht dieser Anpassung erscheint, sobald sie abgeschlossen ist.
-plots-report-empty = Hier erscheint der Bericht der angezeigten Anpassung: wie nah sie an den Punkten bleibt, wie gut ihre Strakqualität ist und welche Profilform sie hat.
-plots-report-empty-airfoil = Hier erscheint der Bericht der angezeigten Anpassung: wie nah sie an den Punkten bleibt, wie gut ihre Strakqualität ist und welche Profilform sie hat. Profil anpassen (Strg+Eingabe) oder einen Lauf auswählen.
+plots-report-empty = Hier erscheint der Bericht der angezeigten Anpassung: wie genau sie den Punkten folgt, ihre Strakqualität und ihre Profilform.
+plots-report-empty-airfoil = Hier erscheint der Bericht der angezeigten Anpassung: wie genau sie den Punkten folgt, ihre Strakqualität und ihre Profilform. Das Profil anpassen (Strg+Eingabe) oder einen Lauf auswählen.
 plots-report-title-search = Suche { $search }
 plots-report-title-run = Lauf { $run }
 plots-report-title-fit = Anpassung
 plots-what-search-ended =
     { $metric ->
-        [rms] Toleranzsuche { $search } endete mit dieser Anpassung: die wenigsten Kontrollpunkte, die die RMS-Abweichung innerhalb von { $tolerance } halten.
-       *[max] Toleranzsuche { $search } endete mit dieser Anpassung: die wenigsten Kontrollpunkte, die jeden Punkt innerhalb von { $tolerance } halten.
+        [rms] Toleranzsuche { $search } endete mit dieser Anpassung: die kleinste Anzahl Kontrollpunkte, mit der die RMS-Abweichung innerhalb von { $tolerance } bleibt.
+       *[max] Toleranzsuche { $search } endete mit dieser Anpassung: die kleinste Anzahl Kontrollpunkte, mit der jeder Punkt innerhalb von { $tolerance } bleibt.
     }
 plots-what-search-cancelled = Toleranzsuche { $search } wurde bei dieser Anpassung abgebrochen.
 plots-what-search-not-reached = Toleranzsuche { $search } endete mit dieser Anpassung, ohne { $tolerance } zu erreichen.
 plots-what-search-one-of = Eine der Anpassungen der Toleranzsuche { $search }: { $counts } Kontrollpunkte.
 plots-what-tolerance-fit =
     { $metric ->
-        [rms] Eine Toleranzanpassung mit { $counts } Kontrollpunkten, die die RMS-Abweichung innerhalb von { $tolerance } halten.
-       *[max] Eine Toleranzanpassung mit { $counts } Kontrollpunkten, die jeden Punkt innerhalb von { $tolerance } halten.
+        [rms] Eine Anpassung mit Toleranzvorgabe: { $counts } Kontrollpunkte, mit denen die RMS-Abweichung innerhalb von { $tolerance } bleibt.
+       *[max] Eine Anpassung mit Toleranzvorgabe: { $counts } Kontrollpunkte, mit denen jeder Punkt innerhalb von { $tolerance } bleibt.
     }
 plots-what-fixed-count-fit = Eine Anpassung mit fester Anzahl von { $counts } Kontrollpunkten.
 
@@ -281,7 +281,7 @@ plots-rounding-decimals =
 plots-rounding-tolerance-below = die Toleranz { $tolerance } liegt darunter
 plots-deviation-summary = maximal { $deviation }
 
-plots-fact-curvature-extrema = Krümmungsextrema
+plots-fact-curvature-extrema = Extrema der Krümmung
 plots-fact-inflections = Wendepunkte
 plots-fact-max-curvature = Maximale Krümmung
 plots-fact-roughness = Rauheit ∫(dκ/ds)² ds
@@ -315,7 +315,7 @@ plots-junctions-summary =
             { $count ->
                 [one] { $count } Übergang
                *[other] { $count } Übergänge
-            }, angepasst mit { $continuity }
+            }, { $continuity }-stetig angepasst
        *[no]
             { $count ->
                 [one] { $count } Übergang
@@ -325,22 +325,16 @@ plots-junctions-summary =
 # Ein einzelner Übergang, der springt.
 plots-junctions-summary-jumps =
     { $fitted ->
-        [yes] { $count } Übergang, angepasst mit { $continuity }, springt
-       *[no] { $count } Übergang, springt
+        [yes] { $count } Übergang, { $continuity }-stetig angepasst, mit Sprung
+       *[no] { $count } Übergang, mit Sprung
     }
-# Mehrere Übergänge, von denen $jumped springen.
+# Mehrere Übergänge, von denen $jumped einen Sprung haben.
 plots-junctions-summary-some-jump =
     { $fitted ->
         [yes]
-            { $count } Übergänge, angepasst mit { $continuity }; { $jumped ->
-                [one] { $jumped } springt
-               *[other] { $jumped } springen
-            }
+            { $count } Übergänge, { $continuity }-stetig angepasst; { $jumped } mit Sprung
        *[no]
-            { $count } Übergänge; { $jumped ->
-                [one] { $jumped } springt
-               *[other] { $jumped } springen
-            }
+            { $count } Übergänge; { $jumped } mit Sprung
     }
 
 plots-fact-optimizer = Optimierer
@@ -358,7 +352,7 @@ plots-fact-max-thickness = Maximale Dicke
 plots-fact-max-camber = Maximale Wölbung
 plots-fact-leading-edge-radius = Nasenradius
 plots-at-chord = { $value } % bei { $x } % der Profiltiefe
-plots-shape-summary = { $thickness } % dick bei { $x } %, { $camber } % Wölbung
+plots-shape-summary = { $thickness } % Dicke bei { $x } %, { $camber } % Wölbung
 
 plots-fact-fits = Anpassungen
 plots-fact-iterations = Iterationen

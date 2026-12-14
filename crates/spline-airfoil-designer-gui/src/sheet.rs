@@ -671,7 +671,15 @@ impl App {
         };
         let lamp = verdict.as_ref().and_then(|v| v.lamp).map_or(0.0, |_| LAMP + size::CONTROL_GAP);
         let short = verdict.as_ref().map(|v| v.short.clone()).unwrap_or_default();
-        let first = short.split_whitespace().next().unwrap_or_default().to_string();
+        // Its first word that is no number, without a colon after it: a
+        // language that puts the tolerance first ("1e-09 verfehlt") keeps
+        // its verb, not a number that says nothing alone.
+        let first = short
+            .split_whitespace()
+            .map(|w| w.trim_end_matches([':', ',']))
+            .find(|w| w.chars().any(char::is_alphabetic) && w.replace(',', ".").parse::<f64>().is_err())
+            .unwrap_or_default()
+            .to_string();
         let fitting_run = runs.iter().find(|r| name_width + width(r, &base) + lamp + width(&short, &base) <= texts).cloned();
         let (run, show_run, short) = if let Some(r) = fitting_run {
             (r, true, short)

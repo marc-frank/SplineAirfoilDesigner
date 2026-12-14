@@ -77,12 +77,12 @@ fitting-fit-cancelled-after = { $name } nach { $count ->
 
 fitting-settings-sections = „Abschnitte“ muss mindestens 1 sein
 fitting-settings-tolerance = Die Toleranz muss größer als 0 sein. Einen Wert wie 1e-5 eingeben oder „Automatisch“ aktivieren.
-fitting-settings-knot-spacing = „Knotenabstand“ muss zwischen 0 und 0,5 eines Abschnitts liegen
-fitting-settings-degree = { $spec } erfordert Grad { $least } oder höher. Den Grad erhöhen oder { $lower } oder niedriger wählen.
+fitting-settings-knot-spacing = „Knotenabstand“ muss zwischen 0 und 0,5 der Abschnittslänge liegen
+fitting-settings-degree = { $spec } erfordert mindestens Grad { $least }. Den Grad erhöhen oder { $lower } oder niedriger wählen.
 fitting-settings-bezier = Ein Bézier-Abschnitt vom Grad { $degree } hat { $points } Kontrollpunkte, nicht { $count }
-fitting-settings-other = Diese Einstellungen lassen sich nicht anpassen: { $reason }
-fitting-cut-too-few = { $name } hat { $points } Punkte, zu wenige für { $sections } Abschnitte. „Abschnitte“ auf { $most } oder weniger senken.
-fitting-cut-failed = { $name } lässt sich nicht in seine Abschnitte teilen: { $reason }
+fitting-settings-other = Mit diesen Einstellungen ist keine Anpassung möglich: { $reason }
+fitting-cut-too-few = { $name } hat { $points } Punkte, zu wenige für { $sections } Abschnitte. „Abschnitte“ auf höchstens { $most } verringern.
+fitting-cut-failed = { $name } lässt sich nicht in seine Abschnitte aufteilen: { $reason }
 
 fitting-combo-degree = Grad { $value }
 fitting-combo-control-points = { $value } Kontrollpunkte
@@ -108,29 +108,29 @@ fitting-failures-listed = Das Meldungsprotokoll führt sie auf.
 fitting-failures-gone = Das Meldungsprotokoll enthält sie nicht mehr.
 fitting-failures-last = Das Meldungsprotokoll führt die letzten { $count } auf.
 
-fitting-open-airfoil-first = Profil öffnen, um es anzupassen (Strg+O)
-fitting-start-count = { $name } wird angepasst: { $counts } Kontrollpunkte, Grad { $degree }, { $mode }-Stetigkeit
-fitting-start-tolerance = { $name } wird auf Toleranz { $tolerance } angepasst, Grad { $degree }, { $mode }-Stetigkeit
+fitting-open-airfoil-first = Ein Profil öffnen, um es anzupassen (Strg+O)
+fitting-start-count = { $name } wird angepasst: { $counts } Kontrollpunkte, Grad { $degree }, Stetigkeit { $mode }
+fitting-start-tolerance = { $name } wird auf Toleranz { $tolerance } angepasst, Grad { $degree }, Stetigkeit { $mode }
 fitting-cancelled-before-step = { $name } vor dem ersten Schritt abgebrochen
 fitting-fit-failed = Die Anpassung ist fehlgeschlagen: { $reason }
-fitting-kept-search = { $text }. Das Projekt behält seine abgeschlossene Suche mit diesen Einstellungen.
-fitting-kept-run = { $text }. Das Projekt behält seinen abgeschlossenen Lauf mit diesen Einstellungen.
-fitting-not-kept = { $text }, das Projekt konnte die Anpassung aber nicht behalten: { $reason }
+fitting-kept-search = { $text }. Das Projekt behält die bereits abgeschlossene Suche mit diesen Einstellungen.
+fitting-kept-run = { $text }. Das Projekt behält den bereits abgeschlossenen Lauf mit diesen Einstellungen.
+fitting-not-kept = { $text }, aber das Projekt konnte die Anpassung nicht übernehmen: { $reason }
 fitting-step-failed = { $what }: { $reason }
 fitting-airfoil-step = { $name }, { $combo }
 
 fitting-sweep-start = { $name } wird in { $count ->
         [one] { $count } Lauf
        *[other] { $count } Läufen
-    } über { $axes } angepasst
+    } angepasst (variiert: { $axes })
 fitting-sweep-cancelled-best = Parametervariation nach { $count ->
         [one] { $count } Lauf
        *[other] { $count } Läufen
-    } in { $duration } abgebrochen. Niedrigste RMS-Abweichung { $rms } ({ $combo }).
+    } in { $duration } abgebrochen. Kleinste RMS-Abweichung { $rms } ({ $combo }).
 fitting-sweep-done-best = { $count ->
         [one] { $count } Lauf
        *[other] { $count } Läufe
-    } in { $duration } angepasst. Niedrigste RMS-Abweichung { $rms } ({ $combo }), jetzt in den Anpassungseinstellungen.
+    } in { $duration } angepasst. Kleinste RMS-Abweichung { $rms } ({ $combo }), jetzt in den Anpassungseinstellungen.
 fitting-sweep-cancelled-none = Parametervariation abgebrochen, bevor eine Anpassung abgeschlossen war.
 fitting-sweep-none = Keine Anpassung der Parametervariation ist gelungen.
 fitting-sweep-left-out = { $count ->
@@ -172,8 +172,8 @@ fitting-airfoils-done-failed = { $count ->
 
 fitting-note-raised = Für { $cause } auf { $value } erhöht
 fitting-note-lowered = Für { $cause } auf { $value } gesenkt
-fitting-note-raised-end = Für { $cause } das Ende der Parametervariation auf { $value } erhöht
-fitting-note-lowered-end = Für { $cause } das Ende der Parametervariation auf { $value } gesenkt
+fitting-note-raised-end = Endwert der Parametervariation für { $cause } auf { $value } erhöht
+fitting-note-lowered-end = Endwert der Parametervariation für { $cause } auf { $value } gesenkt
 fitting-cause-control-points = { $count ->
         [one] { $count } Kontrollpunkt
        *[other] { $count } Kontrollpunkte
@@ -192,7 +192,7 @@ fitting-group-fairness = Strakqualität
 fitting-group-junctions = Übergänge
 fitting-group-curve = Kurve
 fitting-group-method = Verfahren
-fitting-group-identity = Identität
+fitting-group-identity = Zuordnung
 fitting-sorted = Sortiert
 
 ## Updates (update.rs)
@@ -208,15 +208,15 @@ fitting-update-no-tool = weder curl noch wget ist installiert
 fitting-update-not-text = die Antwort ist kein Text
 fitting-update-ended-early = die Prüfung endete vorzeitig
 fitting-update-no-folder = es gibt keinen Ordner, in den heruntergeladen werden kann
-fitting-update-bytes = { $arrived } von { $size } Bytes sind angekommen
-fitting-update-checking = Nach Updates wird gesucht
+fitting-update-bytes = { $arrived } von { $size } Bytes empfangen
+fitting-update-checking = Suche nach Updates
 fitting-update-available = { $name } { $version } ist verfügbar
 fitting-update-latest = { $name } { $version } ist die neueste Version
 fitting-update-check-failed = Die Suche nach Updates ist fehlgeschlagen: { $reason }
-fitting-update-start-failed = Das Herunterladen hat nicht begonnen: { $reason }. Erneut versuchen oder die Datei von der Release-Seite herunterladen.
+fitting-update-start-failed = Das Herunterladen konnte nicht gestartet werden: { $reason }. Erneut versuchen oder die Datei von der Release-Seite herunterladen.
 fitting-update-page-opened = Release-Seite im Browser geöffnet
-fitting-update-page-failed = Die Release-Seite wurde nicht geöffnet: { $reason }. Die Adresse lautet { $address }.
+fitting-update-page-failed = Die Release-Seite ließ sich nicht öffnen: { $reason }. Die Adresse lautet { $address }.
 fitting-update-open-failed = { $path } heruntergeladen, die Datei ließ sich aber nicht öffnen: { $reason }
-fitting-update-installing = { $name } { $version } wird installiert: das Programm wird dafür geschlossen
+fitting-update-installing = { $name } { $version } wird installiert: Das Programm wird dazu beendet
 fitting-update-opened = { $path } geöffnet
 fitting-update-downloaded = { $path } heruntergeladen

@@ -154,7 +154,7 @@ fn german_says_it_in_german() {
         assert!(r.text("e387").lines().any(|l| l == "Nasenradius\tspitz"), "{}", r.text("e387"));
         let finding =
             Finding { mistake: Mistake::Repeated { times: 1 }, index: 0, point: Vec2::new(0.0, 0.0), line: None, removes: vec![] };
-        assert_eq!(finding.description(), "Zweimal hintereinander geschrieben");
+        assert_eq!(finding.description(), "Steht zweimal hintereinander");
         assert_eq!(
             crate::models::SplineConfig { num_sections: 0, ..Default::default() }.validated().unwrap_err().0,
             "num_sections muss >= 1 sein, ist aber 0"

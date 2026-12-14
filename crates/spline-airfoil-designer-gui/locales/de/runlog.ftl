@@ -64,25 +64,25 @@ runlog-removal-other-searches = { $searches ->
        *[other] { $searches } Toleranzsuchen
     }
 runlog-removal-and-others = { $what } sowie { $others }
-runlog-remove-prompt = { $what } aus dem Projekt entfernen? Bearbeiten > Gelöschte Läufe wiederherstellen holt sie zurück.
-runlog-delete-prompt = { $question } Bearbeiten > Gelöschte Läufe wiederherstellen holt sie zurück.
+runlog-remove-prompt = { $what } aus dem Projekt entfernen? Bearbeiten > Gelöschte Läufe wiederherstellen macht das rückgängig.
+runlog-delete-prompt = { $question } Bearbeiten > Gelöschte Läufe wiederherstellen macht das rückgängig.
 # Zeilen von Profilen löschen: nur ihre Läufe, oder die Profile mit?
 runlog-question-unfitted-one = { $runs ->
         [one] { $runs } Lauf
        *[other] { $runs } Läufe
-    } löschen und { $name } behalten, oder { $name } ebenfalls aus dem Projekt entfernen?
+    } löschen und { $name } behalten oder { $name } ebenfalls aus dem Projekt entfernen?
 runlog-question-unfitted-many = { $runs ->
         [one] { $runs } Lauf
        *[other] { $runs } Läufe
-    } löschen und die { $airfoils } Profile behalten, oder die { $airfoils } Profile ebenfalls aus dem Projekt entfernen?
+    } löschen und die { $airfoils } Profile behalten oder die { $airfoils } Profile ebenfalls aus dem Projekt entfernen?
 runlog-question-one = { $own ->
         [one] Den Lauf
        *[other] Die { $own } Läufe
-    } von { $name } löschen und das Profil behalten, oder { $name } mit seinen Läufen aus dem Projekt entfernen?
+    } von { $name } löschen und das Profil behalten oder { $name } mit seinen Läufen aus dem Projekt entfernen?
 runlog-question-many = { $own ->
         [one] Den Lauf
        *[other] Die { $own } Läufe
-    } der { $airfoils } Profile löschen und die Profile behalten, oder die { $airfoils } Profile mit ihren Läufen aus dem Projekt entfernen?
+    } der { $airfoils } Profile löschen und die Profile behalten oder die { $airfoils } Profile mit ihren Läufen aus dem Projekt entfernen?
 runlog-either-runs = { $runs ->
         [one] { $runs } weiterer Lauf wird
        *[other] { $runs } weitere Läufe werden
@@ -98,18 +98,18 @@ runlog-either-both = { $runs ->
         [one] { $searches } Toleranzsuche
        *[other] { $searches } Toleranzsuchen
     } werden in beiden Fällen gelöscht.
-runlog-removed = { $what } aus dem Projekt entfernt. Bearbeiten > Gelöschte Läufe wiederherstellen holt sie zurück.
+runlog-removed = { $what } aus dem Projekt entfernt. Bearbeiten > Gelöschte Läufe wiederherstellen macht das rückgängig.
 runlog-deleted-runs = { $runs ->
         [one] { $runs } Lauf
        *[other] { $runs } Läufe
-    } gelöscht. Bearbeiten > Gelöschte Läufe wiederherstellen holt sie zurück.
+    } gelöscht. Bearbeiten > Gelöschte Läufe wiederherstellen macht das rückgängig.
 runlog-deleted-runs-searches = { $runs ->
         [one] { $runs } Lauf
        *[other] { $runs } Läufe
     } und { $searches ->
         [one] { $searches } Toleranzsuche
        *[other] { $searches } Toleranzsuchen
-    } gelöscht. Bearbeiten > Gelöschte Läufe wiederherstellen holt sie zurück.
+    } gelöscht. Bearbeiten > Gelöschte Läufe wiederherstellen macht das rückgängig.
 runlog-restored-airfoil = { $runs ->
         [one] { $name } und seinen Lauf wiederhergestellt
        *[other] { $name } und seine { $runs } Läufe wiederhergestellt
@@ -121,9 +121,9 @@ runlog-restored-runs = { $runs ->
 
 ## Läufe laden und anzeigen
 
-runlog-cancel-to-load = Anpassung abbrechen (Esc), um die Einstellungen eines Laufs zu laden
-runlog-cancel-to-show-airfoil = Anpassung abbrechen (Esc), um ein anderes Profil anzuzeigen
-runlog-cancel-to-show-run = Anpassung abbrechen (Esc), um einen anderen Lauf anzuzeigen
+runlog-cancel-to-load = Die Anpassung abbrechen (Esc), um die Einstellungen eines Laufs zu laden
+runlog-cancel-to-show-airfoil = Die Anpassung abbrechen (Esc), um ein anderes Profil anzuzeigen
+runlog-cancel-to-show-run = Die Anpassung abbrechen (Esc), um einen anderen Lauf anzuzeigen
 runlog-applied-search = Einstellungen von Suche { $search } übernommen (Toleranz { $tolerance }, ab { $count ->
         [one] { $count } Kontrollpunkt
        *[other] { $count } Kontrollpunkten
@@ -178,7 +178,7 @@ runlog-points-hint = Ein Profil öffnen oder erstellen, um seine Koordinaten zu 
 runlog-points-section = Abschnitt { $section }
 runlog-control-points-about = { $name }: Grad { $degree }, { $counts } Kontrollpunkte
 runlog-control-points-hint = Das Profil anpassen, um die Kontrollpunkte seiner Kurve zu sehen
-runlog-points-data-tip = Die Punkte des Profils, wie sie gelesen wurden
+runlog-points-data-tip = Die Punkte des Profils, wie sie eingelesen wurden
 runlog-points-control-tip = Die Kontrollpunkte der angezeigten Anpassung
 runlog-copied-points = { $count ->
         [one] { $count } Punkt kopiert
@@ -212,16 +212,16 @@ runlog-chart-y-tip = Die Spalte, die für jeden Lauf auf der y-Achse aufgetragen
 runlog-chart-x-tip =
     Die Spalte, entlang der die Läufe aufgetragen werden, oder „Sortiert“: die Läufe
     nacheinander, in der Reihenfolge ihrer y-Werte.
-    Nur die Läufe, die den Filter des Laufprotokolls erfüllen, werden angezeigt.
+    Angezeigt werden nur die Läufe, die zum Filter des Laufprotokolls passen.
 runlog-sweep-chart-tip = Das Diagramm folgt der Parametervariation und kehrt nach ihrem Ende zu den gewählten Spalten zurück
-runlog-no-run-in-box = Kein Lauf liegt im Rahmen: die Auswahl bleibt erhalten
+runlog-no-run-in-box = Kein Lauf liegt im Rahmen: Die Auswahl bleibt erhalten
 runlog-selected-rows = { $rows } ausgewählt
 
 ## Das leere Laufprotokoll
 
-runlog-no-project-hint = Jede Anpassung wird hier als Lauf festgehalten, zum Vergleichen, Neuladen und Speichern als Projekt.
-runlog-no-match-hint = Kein Lauf entspricht diesen Filtern.
-runlog-no-airfoil-match-hint = Kein Profil entspricht diesen Filtern.
+runlog-no-project-hint = Hier wird jede Anpassung als Lauf festgehalten, um sie zu vergleichen, erneut zu laden und als Projekt zu speichern.
+runlog-no-match-hint = Kein Lauf passt zu diesen Filtern.
+runlog-no-airfoil-match-hint = Kein Profil passt zu diesen Filtern.
 runlog-chart-empty-hint = Jeder Lauf erscheint hier als Punkt. Das Profil anpassen, um den ersten darzustellen.
 runlog-chart-no-values = Keiner dieser Läufe hat einen Wert auf beiden Achsen.
 runlog-fit-to-see-run = { $name } anpassen (Strg+Eingabe), dann erscheint sein Lauf hier.
@@ -260,7 +260,7 @@ runlog-not-fitted = nicht angepasst
 
 ## Die runde Schaltfläche am Fuß der Läufe ($rows: runlog-rows-*-in)
 
-runlog-follow-tip = Den neuesten Lauf anzeigen und den Läufen folgen, während sie hinzukommen
+runlog-follow-tip = Den neuesten Lauf anzeigen und neu hinzukommenden Läufen folgen
 runlog-new-runs-below = { $count ->
         [one] { $count } neuer Lauf weiter unten. Strg+Ende zeigt ihn an
        *[other] { $count } neue Läufe weiter unten. Strg+Ende zeigt sie an
@@ -339,10 +339,13 @@ runlog-count-tip-shown-airfoils = { $shown } von { $airfoils ->
         [one] { $airfoils } Profil
        *[other] { $airfoils } Profilen
     } aufgeführt, nach Profil gruppiert.
-runlog-count-tip-passed = { $passed ->
-        [one] { $passed } Lauf entspricht
-       *[other] { $passed } Läufe entsprechen
-    } den Filtern, von { $runs } im Projekt.
+runlog-count-tip-passed = { $passed } von { $runs ->
+        [one] { $runs } Lauf
+       *[other] { $runs } Läufen
+    } im Projekt { $passed ->
+        [one] passt
+       *[other] passen
+    } zu den Filtern.
 runlog-count-tip-runs = { $runs ->
         [one] { $runs } Lauf
        *[other] { $runs } Läufe
@@ -360,13 +363,13 @@ runlog-load-settings = Einstellungen laden
 runlog-log-view = Ansicht des Laufprotokolls
 runlog-filter-hint = Läufe filtern: Wörter oder ein Vergleich wie >1e-5 (RMS-Abweichung)
 runlog-invert = Umkehren
-runlog-invert-tip = Filter umkehren: die Läufe anzeigen, denen er nicht entspricht
+runlog-invert-tip = Filter umkehren: die Läufe anzeigen, auf die er nicht passt
 # Die Filterbegriffe.
 runlog-token-not = Nicht
 runlog-token-more = { $count } weitere
-runlog-token-not-tip = Zeigt die Läufe, denen die Filter nicht entsprechen
-runlog-token-column-tip = Filter dieser Spalte: ein Klick öffnet ihn
-runlog-token-comparison-tip = Ein einfacher Vergleich prüft die RMS-Abweichung: ein Klick bearbeitet ihn
+runlog-token-not-tip = Zeigt die Läufe, auf die die Filter nicht passen
+runlog-token-column-tip = Filter dieser Spalte: zum Öffnen klicken
+runlog-token-comparison-tip = Ein Vergleich ohne Spalte prüft die RMS-Abweichung: zum Bearbeiten klicken
 runlog-token-none = { $column }: keine
 runlog-token-values = { $column }: { $values }
 runlog-token-not-values = { $column }: nicht { $values }
@@ -382,7 +385,7 @@ runlog-show-search-runs = Läufe dieser Suche einblenden ({ $key })
 runlog-hide-airfoil-runs = Läufe dieses Profils ausblenden ({ $key })
 runlog-show-airfoil-runs = Läufe dieses Profils einblenden ({ $key })
 runlog-only-differences = Nur Unterschiede
-runlog-only-differences-tip = Zeilen ausblenden, die für jeden angezeigten Lauf gleich sind
+runlog-only-differences-tip = Zeilen ausblenden, die für alle angezeigten Läufe gleich sind
 # Das Kontextmenü einer Zeile (Rechtsklick auf einen Lauf).
 runlog-menu-load-settings = Einstellungen laden
 runlog-menu-compare-run = Mit Lauf { $run } vergleichen
@@ -392,12 +395,12 @@ runlog-menu-delete = Löschen...
 runlog-menu-busy = Zuerst die Anpassung abbrechen (Esc)
 runlog-menu-unfitted = Das Profil hat keinen Lauf, aus dem sich Einstellungen laden lassen
 # Das Kontextmenü eines Spaltenkopfs.
-runlog-plot-as-x = Als x-Achse auftragen
-runlog-plot-as-y = Als y-Achse auftragen
+runlog-plot-as-x = Auf der x-Achse auftragen
+runlog-plot-as-y = Auf der y-Achse auftragen
 runlog-filter-column = Diese Spalte filtern...
 runlog-hide-column = Diese Spalte ausblenden
 runlog-run-column-always = Die Spalte „Lauf“ wird immer angezeigt
-runlog-shown-columns-again = Das Menü „Angezeigte Spalten“ darunter blendet sie wieder ein
+runlog-shown-columns-again = Über das Menü „Angezeigte Spalten“ darunter lässt sie sich wieder einblenden
 runlog-shown-columns = Angezeigte Spalten
 runlog-reset-column-order = Spaltenreihenfolge zurücksetzen
 
@@ -410,7 +413,7 @@ runlog-sort-ascending = Aufsteigend sortieren
 runlog-condition = Bedingung
 runlog-condition-examples = zum Beispiel >1e-5, <=12, =5 oder !=3
 runlog-keep-matching = Passende behalten
-runlog-keep-matching-tip = Die Werte abwählen, denen die Bedingung nicht entspricht (Eingabe)
+runlog-keep-matching-tip = Die Werte abwählen, auf die die Bedingung nicht zutrifft (Eingabe)
 runlog-add-matching = Passende hinzufügen
-runlog-add-matching-tip = Die Werte auswählen, denen die Bedingung entspricht (Umschalt+Eingabe)
+runlog-add-matching-tip = Die Werte auswählen, auf die die Bedingung zutrifft (Umschalt+Eingabe)
 runlog-all-values = Alle Werte

@@ -1169,7 +1169,7 @@ pub(crate) mod tests {
         let german = |end: SearchEnd| with_locale(Locale::De, || end.reason().unwrap());
         assert_eq!(
             german(SearchEnd::Refinement { sections: vec![(1, 12, 10)] }),
-            "Die nächste Verfeinerung braucht mehr Kontrollpunkte, als die Grenze zulässt (Abschnitt 1: 12 von höchstens 10)."
+            "Die nächste Verfeinerung erfordert mehr Kontrollpunkte, als die Obergrenze zulässt (Abschnitt 1: 12 von höchstens 10)."
         );
         assert_eq!(german(SearchEnd::AtLimit { limit: 11, counts: "13, 12".into(), x: "0.012".into() }), "Mehr als 11 Kontrollpunkte lassen die Punkte eines Abschnitts nicht zu.");
         assert_eq!(german(SearchEnd::FitsUsed { fits: 200, counts: "13".into(), x: "0.012".into() }), "Die Suche endete nach 200 Anpassungen.");
