@@ -2,3 +2,346 @@
 #
 # Every id in this file starts with "plots-"; ids are unique across all
 # .ftl files (a test fails on a repeat). Copy rules as in main.ftl.
+
+## Axis titles (plots.rs, trace.rs)
+
+plots-axis-xc = x/c
+plots-axis-x = x
+plots-axis-yc = y/c
+plots-axis-y = y
+
+## Curvature comb quantities (overlays.rs)
+
+plots-quantity-curvature = Curvature (κ)
+plots-quantity-gradient = Gradient (dκ/ds)
+plots-quantity-acceleration = Acceleration (d²κ/ds²)
+plots-quantity-jerk = Jerk (d³κ/ds³)
+
+## Profile plot (plots.rs)
+
+# The zoom readout beside the autoscale icon; $times is a formatted number.
+plots-zoomed-in = Zoomed { $times } times
+plots-zoomed-out = Zoomed out { $times } times
+
+# The profile's key: a line for each scale in use.
+plots-key-deviation-times = Deviation { $times } times its size
+plots-key-deviation-tolerance = Deviation against the tolerance: the phantom line is { $tolerance }
+plots-key-deviation-largest = Deviation against the largest, { $deviation }
+# $law is compressed or linear; $scale is automatic or fixed.
+plots-key-comb =
+    { $law ->
+        [compressed] Comb compressed
+       *[linear] Comb linear
+    }, { $scale ->
+        [automatic] automatic scale
+       *[fixed] fixed scale { $height }
+    }
+
+# A data point under the pointer; $side is outside, inside or on.
+plots-point-readout = Point { $point }: x { $x }, y { $y }
+plots-point-readout-deviation =
+    Point { $point }: x { $x }, y { $y }. Deviation { $deviation }, { $side ->
+        [outside] outside the curve
+        [inside] inside the curve
+       *[on] on the curve
+    }
+
+## Convergence chart and shape chart (plots.rs)
+
+plots-loss-iterations = Iterations
+plots-loss-time = Time (s)
+plots-loss-rms-error = RMS error
+# The best fit's label in a sweep's plan.
+plots-best-label = lowest RMS deviation
+plots-shape-thickness = Thickness
+plots-shape-camber = Camber
+plots-shape-x = Chord (%)
+plots-shape-y = Percent of the chord
+
+## Trace (trace.rs)
+
+plots-trace-not-fitted = Fit the airfoil to measure each point's deviation along the outline.
+plots-trace-failed = The fit failed, so there is nothing to measure.
+plots-trace-data-curvature = Also show each point's own curvature in the trace
+plots-trace-show-on-profile = Show this place on the profile
+plots-trace-whole-outline = Whole outline
+plots-trace-upper-side = Upper side
+plots-trace-nose = Nose
+plots-trace-lower-side = Lower side
+plots-trace-compressed-scale = Compressed scale
+plots-trace-outside = outside
+plots-trace-inside = inside
+plots-trace-deviation = Deviation
+plots-trace-deviation-last-step = Deviation of the last step
+plots-trace-deviation-tip = Deviation of each data point from the curve, along the outline: up for a point outside the curve, down for one inside.
+plots-trace-legend-rounding = Data rounding { $rounding }
+plots-trace-legend-tolerance = Tolerance { $tolerance }
+plots-trace-legend-rms = RMS deviation { $deviation }
+plots-trace-legend-rms-tolerance = RMS tolerance { $tolerance }
+# The worst stem's tag.
+plots-trace-worst-tag = { $deviation } at x { $x }
+# The hairline's readout: the place ($side is upper, lower, nose or none),
+# then its values after a colon.
+plots-trace-place =
+    { $side ->
+        [upper] x { $x }, upper side
+        [lower] x { $x }, lower side
+        [nose] x { $x }, nose
+       *[none] x { $x }
+    }
+plots-trace-readout-deviation = deviation { $value }
+
+## Report column (report.rs)
+
+plots-loss-x-axis = X axis
+plots-loss-log-scale = Log scale
+plots-loss-x-iterations = Iterations
+plots-loss-x-time = Time
+plots-loss-log-none = None
+plots-loss-log-x = X
+plots-loss-log-y = Y
+plots-loss-log-both = Both
+
+plots-group-deviation = Deviation
+plots-group-fairness = Fairness
+plots-group-junctions = Junctions
+plots-group-curve = Curve
+plots-group-shape = Shape
+plots-group-solver = Solver
+plots-group-search = Search
+
+plots-yes = yes
+plots-no = no
+plots-not-counted = not counted
+
+# The title the report is copied under when its airfoil has no file or name.
+plots-fit-report = Fit report
+plots-copied-report = Copied the fit report
+plots-copy-report-failed = Could not copy the fit report: { $reason }
+
+# Where a place is; $side is upper, lower or nose.
+plots-place-at =
+    { $side ->
+        [upper] at x { $x }, upper side
+        [lower] at x { $x }, lower side
+       *[nose] at the nose
+    }
+plots-place-near =
+    { $side ->
+        [upper] near x { $x }, upper side
+        [lower] near x { $x }, lower side
+       *[nose] near the nose
+    }
+
+# A jump at a junction that the continuity fitted rules out.
+plots-caution-curvature = Fitted { $continuity }, but the curvature jumps by { $jump } here.
+plots-caution-curvature-slope = Fitted { $continuity }, but the slope of the curvature, dκ/ds, jumps by { $jump } here.
+
+# The Normalize and align notice; $case says what of the chord is off.
+plots-normalize-and-align = Normalize and align to curve
+plots-normalize-and-align-tip = Transform this run, its curve and its data together, so the fitted curve's nose lands on (0, 0) and its trailing edge on (1, 0). Other runs and the airfoil's points stay as they are.
+plots-shown-transformed = Normalized and aligned to its fitted curve. The airfoil's points are unchanged; this run shows them moved with it.
+plots-revert = Revert
+plots-revert-tip = Show this run as fitted, on the airfoil's points as they are.
+plots-chord-off =
+    { $case ->
+        [nose] On the fitted curve, the nose is { $nose } from (0, 0). This moves this run only.
+        [angle] On the fitted curve, the chord is { $angle } degrees off level. This moves this run only.
+        [length] On the fitted curve, the chord is { $length } long. This moves this run only.
+        [angle-length] On the fitted curve, the chord is { $angle } degrees off level and { $length } long. This moves this run only.
+        [nose-angle] On the fitted curve, the nose is { $nose } from (0, 0) and the chord is { $angle } degrees off level. This moves this run only.
+        [nose-length] On the fitted curve, the nose is { $nose } from (0, 0) and the chord is { $length } long. This moves this run only.
+       *[all] On the fitted curve, the nose is { $nose } from (0, 0), the chord is { $angle } degrees off level and { $length } long. This moves this run only.
+    }
+# The message log, after Normalize and align.
+plots-transformed = Run { $run } normalized and aligned to its fitted curve (nose { $nose } from (0, 0), chord { $angle } degrees off level and { $length } long before).
+
+# What stopped a tolerance search, from its stored (English) message.
+plots-search-stopped-after-fits = The search stopped after { $count } fits.
+plots-search-stopped-after = The search stopped after { $fits }.
+plots-search-reason-section-limit = { $count } control points are as many as the points of a section allow.
+plots-search-reason-limit = The next refinement takes more control points than the limit allows ({ $limit }).
+plots-search-reason-knot-spacing = The worst knot spans are as narrow as the knot spacing { $spacing } allows.
+plots-search-reason-no-refinement = No knot span can be refined further.
+plots-search-reason-max-iterations = Within max_iterations.
+
+# Notices of the shown run and their actions.
+plots-fit-again = Fit again
+plots-notice-cancelled = Fit again runs these settings from the start.
+plots-notice-below-rounding = The tolerance { $tolerance } is below the rounding of the file's { $decimals } decimals ({ $rounding }): a curve that close follows the rounding, not the airfoil.
+plots-use-auto-tolerance = Use Auto tolerance
+# $off is max-near (with $place), max or rms.
+plots-notice-search-missed =
+    Search { $search } did not reach { $tolerance }. The fit it ended on, { $counts } control points, { $off ->
+        [max-near] is { $deviation } off { $place }
+        [max] is { $deviation } off
+       *[rms] has an RMS deviation of { $deviation }
+    }.
+plots-notice-fit-missed =
+    This fit did not reach { $tolerance }: with { $counts } control points it { $off ->
+        [max-near] is { $deviation } off { $place }
+        [max] is { $deviation } off
+       *[rms] has an RMS deviation of { $deviation }
+    }.
+plots-show-point = Show the point
+plots-use-tolerance = Use { $tolerance } as the tolerance
+plots-status-tolerance-set = The tolerance is { $tolerance }: fit again (Ctrl+Enter) for the run within it
+plots-status-tolerance-auto = The tolerance is Auto, { $tolerance }: fit again (Ctrl+Enter) for the run within it
+
+# The verdict: its short form and its sentence. $metric is max-at (with
+# $place), max or rms; $case of the plain verdict is plain, at, rounded
+# or at-rounded.
+plots-verdict-failed = Failed
+plots-verdict-failed-full = The fit failed: { $reason }.
+plots-verdict-cancelled = Cancelled
+plots-verdict-cancelled-full =
+    { $count ->
+        [one] Cancelled after { $count } evaluation: the last step, not a finished fit.
+       *[other] Cancelled after { $count } evaluations: the last step, not a finished fit.
+    }
+plots-verdict-within = Within { $tolerance }
+plots-verdict-within-full =
+    { $metric ->
+        [max-at] Within tolerance { $tolerance }: max deviation { $deviation } { $place }.
+        [max] Within tolerance { $tolerance }: max deviation { $deviation }.
+       *[rms] Within RMS tolerance { $tolerance }: RMS deviation { $deviation }.
+    }
+plots-verdict-missed = Missed { $tolerance }: { $deviation }
+plots-verdict-missed-full =
+    { $metric ->
+        [max-at] Missed tolerance { $tolerance }: max deviation { $deviation } { $place }.
+        [max] Missed tolerance { $tolerance }: max deviation { $deviation }.
+       *[rms] Missed RMS tolerance { $tolerance }: RMS deviation { $deviation }.
+    }
+plots-verdict-not-converged = Not converged
+plots-verdict-not-converged-full = The solver stopped before converging: max deviation { $deviation }.
+plots-verdict-max = Max deviation { $deviation }
+plots-verdict-max-full =
+    { $case ->
+        [at] Max deviation { $deviation } { $place }.
+        [rounded] Max deviation { $deviation }; the points are rounded to { $rounding }.
+        [at-rounded] Max deviation { $deviation } { $place }; the points are rounded to { $rounding }.
+       *[plain] Max deviation { $deviation }.
+    }
+
+# The report's title and what the run is; $metric is max or rms.
+plots-report-fitting = Fitting
+plots-report-fitting-what = The report of this fit shows when it is done.
+plots-report-empty = The report of the shown fit appears here: how close it keeps to the points, how fair it is, and its shape.
+plots-report-empty-airfoil = The report of the shown fit appears here: how close it keeps to the points, how fair it is, and its shape. Fit the airfoil (Ctrl+Enter) or pick a run.
+plots-report-title-search = Search { $search }
+plots-report-title-run = Run { $run }
+plots-report-title-fit = Fit
+plots-what-search-ended =
+    { $metric ->
+        [rms] Tolerance search { $search } ended on this fit: the fewest control points that keep the RMS deviation within { $tolerance }.
+       *[max] Tolerance search { $search } ended on this fit: the fewest control points that keep every point within { $tolerance }.
+    }
+plots-what-search-cancelled = Tolerance search { $search } was cancelled on this fit.
+plots-what-search-not-reached = Tolerance search { $search } ended on this fit without reaching { $tolerance }.
+plots-what-search-one-of = One of the fits of tolerance search { $search }: { $counts } control points.
+plots-what-tolerance-fit =
+    { $metric ->
+        [rms] A tolerance fit of { $counts } control points that keep the RMS deviation within { $tolerance }.
+       *[max] A tolerance fit of { $counts } control points that keep every point within { $tolerance }.
+    }
+plots-what-fixed-count-fit = A fixed-count fit of { $counts } control points.
+
+# The facts of the groups and their summaries.
+plots-fact-evaluations = Evaluations
+plots-fact-rms-error = RMS error
+plots-fact-time = Time
+plots-fact-max-deviation = Max deviation
+plots-fact-rms-deviation = RMS deviation
+plots-fact-max-per-section = Max per section
+plots-fact-tolerance = Tolerance
+plots-fact-rms-tolerance = RMS tolerance
+plots-tolerance-met = { $tolerance }, met
+plots-tolerance-not-met = { $tolerance }, not met
+plots-fact-rounding = Rounding of the data
+plots-fact-rounding-tip = The largest error the rounding of the points alone causes
+plots-rounding-decimals = { $rounding }, { $decimals } decimals
+plots-rounding-tolerance-below = the tolerance { $tolerance } is below it
+plots-deviation-summary = max { $deviation }
+
+plots-fact-curvature-extrema = Curvature extrema
+plots-fact-inflections = Inflections
+plots-fact-max-curvature = Max curvature
+plots-fact-roughness = Roughness ∫(dκ/ds)² ds
+plots-fairness-summary = { $extrema } extrema, { $inflections } inflections
+plots-fairness-summary-uncounted = { $extrema } extrema, not counted inflections
+
+# A junction's block; $place is "at the nose", "at x 0.300, upper side"
+# (plots-place-at) or its number.
+plots-junction-head = Junction { $place }
+plots-junction-head-fitted = Junction { $place }, fitted { $continuity }
+plots-junction-caution = Junction { $place }: { $caution }
+plots-fact-gap = Gap
+plots-fact-tangent-angle = Tangent angle
+plots-fact-curvature-jump = Δκ
+plots-fact-curvature-slope-jump = Δ dκ/ds
+# The Junctions group's head: how many and as fitted.
+plots-junctions-summary =
+    { $fitted ->
+        [yes]
+            { $count ->
+                [one] { $count } junction
+               *[other] { $count } junctions
+            }, fitted { $continuity }
+       *[no]
+            { $count ->
+                [one] { $count } junction
+               *[other] { $count } junctions
+            }
+    }
+# A lone junction that jumps.
+plots-junctions-summary-jumps =
+    { $fitted ->
+        [yes] { $count } junction, fitted { $continuity }, jumps
+       *[no] { $count } junction, jumps
+    }
+# Several junctions, $jumped of them jump.
+plots-junctions-summary-some-jump =
+    { $fitted ->
+        [yes]
+            { $count } junctions, fitted { $continuity }; { $jumped ->
+                [one] { $jumped } jumps
+               *[other] { $jumped } jump
+            }
+       *[no]
+            { $count } junctions; { $jumped ->
+                [one] { $jumped } jumps
+               *[other] { $jumped } jump
+            }
+    }
+
+plots-fact-optimizer = Optimizer
+plots-fact-degree = Degree
+plots-fact-control-points = Control points
+plots-in-the-chain = { $count } in the chain
+plots-fact-interior-knots = Interior knots
+plots-fact-continuity = Continuity
+plots-fact-g0-at-corners = G0 at corners
+plots-fact-smoothing = Smoothing
+plots-curve-summary = degree { $degree }, { $counts }
+plots-curve-summary-optimizer = { $optimizer }, degree { $degree }, { $counts }
+
+plots-fact-max-thickness = Max thickness
+plots-fact-max-camber = Max camber
+plots-fact-leading-edge-radius = Leading-edge radius
+plots-at-chord = { $value }% at { $x }% chord
+plots-shape-summary = { $thickness }% thick at { $x }%, { $camber }% camber
+
+plots-fact-fits = Fits
+plots-fact-iterations = Iterations
+plots-fact-converged = Converged
+plots-solver-lead =
+    { $evaluations } evaluations, { $converged ->
+        [yes] converged
+       *[no] not converged
+    }
+plots-solver-lead-optimizer =
+    { $optimizer }, { $evaluations } evaluations, { $converged ->
+        [yes] converged
+       *[no] not converged
+    }
