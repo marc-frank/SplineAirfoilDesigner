@@ -651,6 +651,15 @@ pub mod size {
     pub const WASH_REACH: f32 = 6.0;
     /// The empty window's buttons.
     pub const INVITATION_WIDTH: f32 = 400.0;
+    /// The radar chart of a mix's weights: a weight's handle (an ink dot;
+    /// a locked one 0.6 of it), the centre handle (a ring), and the square
+    /// either takes the pointer in and shows the keys by.
+    #[allow(dead_code)] // The Mixing view draws the chart.
+    pub const RADAR_HANDLE: f32 = 10.0;
+    #[allow(dead_code)]
+    pub const RADAR_CENTRE: f32 = 12.0;
+    #[allow(dead_code)]
+    pub const RADAR_HIT: f32 = 20.0;
 }
 
 /// The type scale: B612 in five sizes (points), from the classic scale.
