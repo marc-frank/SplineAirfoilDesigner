@@ -3,3 +3,360 @@
 # Jede Id in dieser Datei beginnt mit "actions-"; Ids sind über alle
 # .ftl-Dateien eindeutig (ein Test schlägt bei Wiederholung fehl).
 # Textregeln wie in main.ftl.
+
+## Punkte eines Profils, wie Meldungen sie nennen (actions.rs)
+
+actions-points = { $points ->
+        [one] { $points } Punkt
+       *[other] { $points } Punkte
+    }
+actions-points-in-equal-sections = { $points ->
+        [one] { $points } Punkt
+       *[other] { $points } Punkte
+    } in { $sections } Abschnitten zu je { $size }
+actions-points-in-sections = { $points ->
+        [one] { $points } Punkt
+       *[other] { $points } Punkte
+    } in { $sections } Abschnitten zu { $sizes }
+
+## Dateien und Ordner öffnen
+
+actions-dialog-open = Öffnen
+actions-dialog-open-airfoil = Profil öffnen
+actions-dialog-open-folder = Ordner mit Profilen öffnen
+actions-dialog-open-project = Projekt öffnen
+actions-filter-airfoils-and-projects = Profile und Projekte
+actions-filter-airfoil-data = Profildaten
+actions-filter-spline-project = Spline-Projekt
+actions-filter-spline-data = Spline-Daten
+actions-filter-all-files = Alle Dateien
+actions-cannot-open = { $name } kann nicht geöffnet werden: { $reason }
+actions-cannot-open-no-extension = Dateien ohne Endung können nicht geöffnet werden. Geöffnet werden Profile (.dat) und Projekte (.{ $project }).
+actions-cannot-open-type = { $ext }-Dateien können nicht geöffnet werden. Geöffnet werden Profile (.dat) und Projekte (.{ $project }).
+actions-not-an-airfoil = { $name } kann nicht geöffnet werden: es ist keine Profildatei (.dat).
+actions-no-airfoils-in = Keine Profile in { $folder }: der Ordner enthält keine .dat-Dateien.
+actions-no-airfoils-in-folders = Keine Profile in den { $count } Ordnern: sie enthalten keine .dat-Dateien.
+actions-folder-unread = Der Ordner { $folder } kann nicht gelesen werden: { $reason }
+actions-no-coordinates = Keine Koordinaten in { $name }: die Datei braucht Paare aus x und y, einen Punkt je Zeile.
+actions-not-found = { $path } nicht gefunden. Die Datei wurde vielleicht verschoben oder umbenannt; sie lässt sich an ihrem neuen Ort öffnen (Strg+O).
+actions-fit-runs-open = Zuerst die Anpassung abbrechen (Esc), um eine Datei zu öffnen
+actions-opening-files = { $count ->
+        [one] { $count } Datei wird geöffnet
+       *[other] { $count } Dateien werden geöffnet
+    }
+actions-opening = { $name } wird geöffnet
+actions-open-cancelled = Öffnen abgebrochen.
+# $placed: none, normalized, aligned oder both.
+actions-loaded-airfoils =
+    { $count ->
+        [one] { $count } Profil
+       *[other] { $count } Profile
+    } { $placed ->
+        [normalized] geladen, normiert
+        [aligned] geladen, ausgerichtet
+        [both] geladen, normiert und ausgerichtet
+       *[none] geladen
+    }
+# $status: actions-loaded-airfoils.
+actions-loaded-some-unread = { $status } | { $count ->
+        [one] { $count } konnte nicht gelesen werden
+       *[other] { $count } konnten nicht gelesen werden
+    }
+# Der Status nach dem Laden eines Profils: „e387 geladen: 61 Punkte“.
+# $action: loaded, pasted oder created; $corrections: none, read, its,
+# all oder some ($made von $all); $placed: none, normalized, aligned oder
+# both; $points: actions-points.
+actions-airfoil-status =
+    { $corrections ->
+        [read] { $name } ohne Korrekturen
+        [its] { $name } mit seiner Korrektur
+        [all] { $name } mit allen { $all } Korrekturen
+        [some] { $name } mit { $made } von { $all } Korrekturen
+       *[none] { $name }
+    } { $action ->
+        [pasted] eingefügt
+        [created] erstellt
+       *[loaded] geladen
+    }{ $placed ->
+        [normalized] , normiert: { $points }
+        [aligned] , ausgerichtet: { $points }
+        [both] , normiert und ausgerichtet: { $points }
+       *[none] : { $points }
+    }
+# Dasselbe für ein Statusverb anderer Form, wie es ist.
+actions-airfoil-status-other = { $action } { $name }{ $how }: { $points }
+actions-opened-project =
+    { $name } mit { $airfoils ->
+        [one] { $airfoils } Profil
+       *[other] { $airfoils } Profilen
+    } und { $runs ->
+        [one] { $runs } Lauf
+       *[other] { $runs } Läufen
+    } { $changes ->
+        [0] geöffnet
+        [one] geöffnet. Das Meldungsprotokoll nennt die Änderung, die der Import vorgenommen hat.
+       *[other] geöffnet. Das Meldungsprotokoll nennt die Änderungen, die der Import vorgenommen hat.
+    }
+
+## Profile des Projekts
+
+actions-fit-runs-switch = Zuerst die Anpassung abbrechen (Esc), um ein anderes Profil anzuzeigen
+# $run: die Nummer des Laufs, oder none.
+actions-showing-airfoil =
+    { $name } ({ $points } Punkte) angezeigt, { $run ->
+        [none] noch nicht angepasst
+       *[other] Lauf { $run }
+    }
+actions-fit-runs-normalize = Die Anpassung abbrechen (Esc), um den Lauf zu normieren und auszurichten
+actions-run-normalized = Lauf { $run } an seiner angepassten Kurve normiert und ausgerichtet.
+actions-fit-runs-revert = Die Anpassung abbrechen (Esc), um den Lauf zurückzusetzen
+actions-run-reverted = Lauf { $run } auf die unveränderten Punkte des Profils zurückgesetzt.
+actions-new-project = Neues Projekt
+actions-new-project-cancelled = Abgebrochen: das Projekt bleibt geöffnet
+actions-pasted-source = Das eingefügte Profil
+actions-no-coordinates-pasted = Keine Profilkoordinaten in der Zwischenablage: Paare aus x und y kopieren, einen Punkt je Zeile
+actions-cannot-create-naca = Das Profil kann nicht erstellt werden: { $reason }
+
+## Profile entfernen und Läufe löschen
+
+# Der Satz nach jeder Frage zum Löschen oder Entfernen.
+actions-restore-hint = Bearbeiten > Gelöschte Läufe wiederherstellen holt sie zurück.
+# Das Nomen, das eine Schaltfläche statt eines langen Namens zeigt.
+actions-noun-airfoil = Profil
+actions-noun-file = Datei
+actions-noun-project = Projekt
+actions-remove-airfoil-title = Profil entfernen
+actions-remove-airfoil-question =
+    { $count ->
+        [one] { $name } mit seinem Lauf aus dem Projekt entfernen oder seinen Lauf löschen und das Profil behalten?
+       *[other] { $name } mit seinen { $count } Läufen aus dem Projekt entfernen oder seine { $count } Läufe löschen und das Profil behalten?
+    }
+actions-remove-named = { $name } entfernen
+actions-remove-airfoil = Profil entfernen
+actions-remove-airfoils = { $count } Profile entfernen
+actions-remove-airfoils-title = { $count ->
+        [one] Profil entfernen
+       *[other] Profile entfernen
+    }
+actions-remove-airfoils-question =
+    { $airfoils ->
+        [one] { $name }
+       *[other] { $airfoils } Profile
+    } { $searches ->
+        [0] aus dem Projekt entfernen?
+        [one] und 1 Toleranzsuche aus dem Projekt entfernen?
+       *[other] und { $searches } Toleranzsuchen aus dem Projekt entfernen?
+    }
+actions-delete-runs-title = { $count ->
+        [one] Lauf löschen
+       *[other] Läufe löschen
+    }
+actions-delete-searches-title = { $count ->
+        [one] Toleranzsuche löschen
+       *[other] Toleranzsuchen löschen
+    }
+actions-delete-runs-or-airfoils-title = { $count ->
+        [one] Läufe oder Profil löschen
+       *[other] Läufe oder Profile löschen
+    }
+actions-delete-runs-question = { $runs ->
+        [one] { $runs } Lauf
+       *[other] { $runs } Läufe
+    } aus dem Projekt löschen?
+actions-delete-searches-question = { $searches ->
+        [one] 1 Toleranzsuche
+       *[other] { $searches } Toleranzsuchen
+    } aus dem Projekt löschen?
+actions-delete-runs-and-searches-question = { $runs ->
+        [one] { $runs } Lauf
+       *[other] { $runs } Läufe
+    } und { $searches ->
+        [one] 1 Toleranzsuche
+       *[other] { $searches } Toleranzsuchen
+    } aus dem Projekt löschen?
+actions-delete-runs-button = { $count ->
+        [one] { $count } Lauf löschen
+       *[other] { $count } Läufe löschen
+    }
+actions-delete-searches-button = { $count ->
+        [one] 1 Toleranzsuche löschen
+       *[other] { $count } Toleranzsuchen löschen
+    }
+
+## Speichern und Exportieren
+
+actions-dialog-save-airfoil = Angepasstes Profil speichern
+actions-dialog-save-spline = Kontrollpunkte des Splines speichern
+actions-dialog-save-splines = Splines der ausgewählten Läufe speichern
+actions-dialog-save-project-as = Projekt speichern unter
+actions-dialog-export-cad = CAD exportieren
+actions-dialog-export-runs = Läufe als Parquet exportieren
+actions-saved = { $path } gespeichert
+actions-downloaded = { $path } heruntergeladen
+actions-save-cancelled = Speichern abgebrochen
+actions-could-not-save = { $name } konnte nicht gespeichert werden: { $reason }
+actions-could-not-save-file = Die Datei konnte nicht gespeichert werden: { $reason }
+actions-could-not-save-unchanged = { $name } konnte nicht gespeichert werden: { $reason }. Die Datei auf dem Datenträger ist unverändert.
+actions-fit-runs-save = Zuerst die laufende Anpassung abbrechen (Esc), um die Anpassung zu speichern
+actions-no-fit-to-save = Kein angepasster Spline zum Speichern
+actions-nothing-to-save = Kein Profil zum Speichern geladen
+actions-select-runs-first = Zuerst Läufe im Laufprotokoll auswählen
+actions-save-splines-title = Splines speichern
+actions-skip-existing = Vorhandene überspringen
+actions-spline-there = { $name } ist bereits in { $folder } vorhanden. Ersetzen?
+actions-spline-there-of-several = { $name } ist bereits in { $folder } vorhanden. Ersetzen oder überspringen und die übrigen speichern?
+actions-splines-all-there = Alle { $count } Spline-Dateien sind bereits in { $folder } vorhanden. Ersetzen?
+actions-splines-some-there = { $count } der { $total } Spline-Dateien sind bereits in { $folder } vorhanden. Ersetzen oder überspringen und die übrigen speichern?
+actions-replace-named = { $name } ersetzen
+actions-replace-file = Datei ersetzen
+actions-replace-files = { $count ->
+        [one] { $count } Datei ersetzen
+       *[other] { $count } Dateien ersetzen
+    }
+actions-saving-splines = Speichern von { $count ->
+        [one] { $count } Spline
+       *[other] { $count } Splines
+    } nach { $folder }
+# Die Teile des Status nach dem Speichern von Splines, mit „ | “ verbunden.
+actions-splines-saved = { $count ->
+        [one] { $count } Spline
+       *[other] { $count } Splines
+    } nach { $folder } gespeichert
+actions-splines-skipped = { $count } bereits vorhandene übersprungen
+actions-splines-cancelled = abgebrochen, { $count } nicht gespeichert
+actions-splines-failed = { $count } fehlgeschlagen: { $name }: { $reason }
+actions-no-fit-to-export = Kein angepasster Spline zum Exportieren
+actions-fit-runs-export = Zuerst die laufende Anpassung abbrechen (Esc), um die Anpassung zu exportieren
+actions-export-cancelled = Export abgebrochen
+actions-exported = { $path } exportiert
+actions-could-not-export-curve = Die Kurve konnte nicht exportiert werden: { $reason }
+actions-no-runs-to-export = Keine Läufe zum Exportieren
+actions-exporting = Die Läufe werden noch exportiert
+actions-closing-after-export = Das Fenster schließt, sobald die Läufe exportiert sind
+actions-exporting-runs = Export von { $count ->
+        [one] { $count } Lauf
+       *[other] { $count } Läufen
+    } nach { $path }
+actions-exported-runs = { $count ->
+        [one] { $count } Lauf
+       *[other] { $count } Läufe
+    } nach { $path } exportiert
+actions-could-not-export-runs = Die Läufe konnten nicht exportiert werden: { $reason }
+actions-export-runs-crashed = Die Läufe konnten nicht exportiert werden: der Export ist fehlgeschlagen
+
+## Projekte
+
+actions-unsaved-changes = Ungespeicherte Änderungen
+actions-save-changes-to = Änderungen an { $name } speichern? Nicht gespeicherte Änderungen gehen verloren.
+actions-save-changes-unnamed = Änderungen am Projekt speichern? Nicht gespeicherte Änderungen gehen verloren.
+actions-save-named = { $name } speichern
+actions-save-project = Projekt speichern
+actions-save-the-project = Projekt speichern
+# Die Wörter aus actions-save-the-project, die dem Nomen weichen.
+actions-the-project = das Projekt
+actions-dont-save = Nicht speichern
+actions-close-cancelled = Schließen abgebrochen.
+actions-save-project-title = Projekt speichern
+actions-convert-question = { $name } wurde mit einer älteren Version gespeichert. Beim Speichern wird es in Format 3 umgewandelt, das Versionen vor 0.3 nicht öffnen können.
+actions-convert-named = { $name } umwandeln
+actions-convert-project = Projekt umwandeln
+actions-save-as = Speichern unter...
+actions-file-exists = { $name } ist bereits vorhanden. Ersetzen?
+actions-saving = { $name } wird gespeichert
+
+## Laufende Anpassungen (job.rs) und der Start der Seite (main.rs)
+
+actions-fit-stopped = die Anpassung wurde unerwartet beendet
+actions-cancelled-before-first-step = vor dem ersten Schritt abgebrochen
+actions-worker-did-not-start = der Web Worker für die Anpassung ist nicht gestartet: { $error }
+actions-could-not-start = Die Anwendung konnte nicht gestartet werden: { $error }
+
+## Läufe vergleichen (compare.rs)
+
+actions-compared-run = Lauf { $number }
+actions-compared-search = Suche { $number }
+actions-compared-airfoil = Profil
+actions-compared-cancelled = { $name }, abgebrochen
+# $kind: run, search oder airfoil; $deviation: die maximale Abweichung, oder none.
+actions-compared-tip =
+    { $kind ->
+        [search] Suche { $number }
+        [airfoil] Profil
+       *[run] Lauf { $number }
+    }: { $counts } Kontrollpunkte{ $deviation ->
+        [none] . Zum Anzeigen klicken.
+       *[other] , maximale Abweichung { $deviation }. Zum Anzeigen klicken.
+    }
+actions-compared-note = { $drawn } von { $total } ausgewählten Läufen dargestellt
+# Nach dem Lauf in der Titelzeile.
+actions-compared-with-some = , verglichen mit { $drawn } von { $total } ausgewählten Läufen
+actions-compared-with = , verglichen mit { $names }
+actions-compared-count = , { $count } verglichen
+actions-drawn-nearest-run = Daneben dargestellt: { $names }, die { $count } Läufe, die im Laufprotokoll Lauf { $run } am nächsten stehen.
+actions-drawn-nearest-shown = Daneben dargestellt: { $names }, die { $count } Läufe, die im Laufprotokoll dem angezeigten Lauf am nächsten stehen.
+actions-drawn-beside = Daneben dargestellt: { $names }.
+actions-drawn-others =
+    { $count ->
+        [one] 1 ausgewählter Lauf gehört zu einem anderen Profil und wird nicht dargestellt.
+       *[other] { $count } ausgewählte Läufe gehören zu anderen Profilen und werden nicht dargestellt.
+    }
+actions-stopped-comparing = Vergleich beendet
+actions-fit-runs-show-run = Die Anpassung abbrechen (Esc), um einen anderen Lauf anzuzeigen
+actions-selected-runs = { $count ->
+        [one] { $count } Lauf
+       *[other] { $count } Läufe
+    }
+actions-selected-searches = { $count ->
+        [one] { $count } Suche
+       *[other] { $count } Suchen
+    }
+actions-selected-airfoils = { $count ->
+        [one] { $count } Profil
+       *[other] { $count } Profile
+    }
+actions-selected = { $items } ausgewählt
+# Die Teilsätze der Auswahlzeile des Berichts nach dem, was ausgewählt ist;
+# $own: fit, run oder unselected (Lauf $run); $nearest: nearest oder none.
+actions-plots-show-none = die Diagramme zeigen keinen davon
+actions-plots-show = die Diagramme zeigen { $names }
+actions-plots-compare =
+    die Diagramme vergleichen { $nearest ->
+        [nearest] { $names }, die { $drawn } nächsten von { $total } im Laufprotokoll
+       *[none] { $names }
+    }
+actions-plots-show-own-alone =
+    die Diagramme zeigen nur { $own ->
+        [fit] die Anpassung
+        [unselected] Lauf { $run } (nicht ausgewählt)
+       *[run] Lauf { $run }
+    }
+actions-plots-compare-own =
+    die Diagramme vergleichen { $own ->
+        [fit] die Anpassung
+        [unselected] Lauf { $run } (nicht ausgewählt)
+       *[run] Lauf { $run }
+    } mit { $nearest ->
+        [nearest] { $names }, den { $drawn } nächsten von { $total } im Laufprotokoll
+       *[none] { $names }
+    }
+actions-plots-others = { $count ->
+        [one] 1 aus einem anderen Profil wird nicht dargestellt
+       *[other] { $count } aus anderen Profilen werden nicht dargestellt
+    }
+
+## Der Browser (web.rs, web/fs.js)
+
+actions-web-cannot = der Browser kann { $name } nicht ausführen
+actions-web-open-failed = Öffnen fehlgeschlagen: { $reason }
+actions-web-open-folder-failed = Öffnen des Ordners fehlgeschlagen: { $reason }
+actions-web-choose-folder-failed = Auswahl des Ordners fehlgeschlagen: { $reason }
+actions-web-file-not-found = Datei nicht gefunden: { $name }
+actions-web-save-failed = Speichern fehlgeschlagen: { $reason }
+actions-web-cannot-save = der Browser kann keine Dateien speichern
+actions-web-file-not-taken = der Browser hat die Datei nicht angenommen
+actions-web-download-refused = der Browser hat den Download verweigert
+actions-web-no-window = kein Browserfenster
+actions-web-no-document = kein Dokument
+actions-web-no-write-folder = der Browser hat das Schreiben in den Ordner nicht erlaubt
+actions-web-no-write-file = der Browser hat das Schreiben von { $name } nicht erlaubt
+actions-web-left-empty = { $name } bleibt leer: der Browser leert eine Datei, sobald sie zum Speichern gewählt wird.

@@ -190,7 +190,7 @@ impl Measuring {
         {
             for _ in 0..threads().min(self.work.items.len()) {
                 let work = self.work.clone();
-                let started = std::thread::Builder::new().name("measuring".into()).spawn(move || while work.step() {});
+                let started = std::thread::Builder::new().name("measuring".into()).spawn(crate::i18n::carry(move || while work.step() {}));
                 if started.is_err() {
                     break;
                 }

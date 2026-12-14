@@ -70,10 +70,46 @@ fn call_sync(name: &str, args: &[JsValue]) -> Option<JsValue> {
 
 /// Calls a function of web/fs.js and waits for its promise.
 async fn call(name: &str, args: Vec<JsValue>) -> Result<JsValue, String> {
-    let promise = call_sync(name, &args).ok_or_else(|| format!("the browser cannot {name}"))?;
-    wasm_bindgen_futures::JsFuture::from(js_sys::Promise::resolve(&promise))
-        .await
-        .map_err(|e| e.as_string().unwrap_or_else(|| format!("{e:?}")))
+    let promise = call_sync(name, &args).ok_or_else(|| tf("actions-web-cannot", &[("name", name.into())]))?;
+    wasm_bindgen_futures::JsFuture::from(js_sys::Promise::resolve(&promise)).await.map_err(|e| why(&e))
+}
+
+/// A message of `id` with its arguments, in the active language.
+fn tf(id: &str, args: &[(&str, crate::i18n::FluentValue<'_>)]) -> String {
+    crate::i18n::tf(id, args)
+}
+
+/// Why web/fs.js or the browser failed, as the app says it: the browser's
+/// own words, but web/fs.js's in the active language. A failed save that
+/// left a file the picker chose empty (`{ why, emptied }`) says that too.
+fn why(e: &JsValue) -> String {
+    if let Some(text) = e.as_string() {
+        return script_text(&text);
+    }
+    let emptied = text_field(e, "emptied");
+    if e.is_object() && !emptied.is_empty() {
+        let why = script_text(&text_field(e, "why"));
+        let why = format!("{}.", why.strip_suffix('.').unwrap_or(&why));
+        return format!("{why} {}", left_empty(&emptied));
+    }
+    format!("{e:?}")
+}
+
+/// What web/fs.js says in English, in the active language.
+fn script_text(text: &str) -> String {
+    match text {
+        "the browser did not allow writing to the folder" => crate::i18n::t("actions-web-no-write-folder"),
+        _ => match text.strip_prefix("the browser did not allow writing ") {
+            Some(name) => tf("actions-web-no-write-file", &[("name", name.into())]),
+            None => text.to_string(),
+        },
+    }
+}
+
+/// What is said of a file the save picker chose, once its save did not
+/// end: Chrome and Edge empty it as soon as it is chosen.
+fn left_empty(name: &str) -> String {
+    tf("actions-web-left-empty", &[("name", name.into())])
 }
 
 fn field(value: &JsValue, key: &str) -> JsValue {
@@ -172,7 +208,7 @@ pub fn pick_file(title: &str, filter: &str, exts: &[&str]) {
             match call("open", args).await {
                 Ok(v) if v.is_object() => deliver_file(&v),
                 Ok(_) => {}
-                Err(e) => deliver(Incoming::Failed(format!("Open failed: {e}"))),
+                Err(e) => deliver(Incoming::Failed(tf("actions-web-open-failed", &[("reason", e.into())]))),
             }
         });
         return;
@@ -206,7 +242,7 @@ pub fn pick_files(title: &str, filter: &str, exts: &[&str]) {
                     deliver(Incoming::Files { files, folders: Vec::new() });
                 }
                 Ok(_) => {}
-                Err(e) => deliver(Incoming::Failed(format!("Open failed: {e}"))),
+                Err(e) => deliver(Incoming::Failed(tf("actions-web-open-failed", &[("reason", e.into())]))),
             }
         });
         return;
@@ -248,7 +284,7 @@ pub fn pick_airfoil_folder() {
                 deliver(Incoming::Files { files, folders: vec![text_field(&v, "name")] });
             }
             Ok(_) => {}
-            Err(e) => deliver(Incoming::Failed(format!("Opening the folder failed: {e}"))),
+            Err(e) => deliver(Incoming::Failed(tf("actions-web-open-folder-failed", &[("reason", e.into())]))),
         }
     });
 }
@@ -263,7 +299,7 @@ pub fn pick_save_folder() {
                 Incoming::SaveFolder { id: text_field(&v, "id"), name: text_field(&v, "name"), names }
             }
             Ok(_) => Incoming::Cancelled { project: false },
-            Err(e) => Incoming::Failed(format!("Choosing the folder failed: {e}")),
+            Err(e) => Incoming::Failed(tf("actions-web-choose-folder-failed", &[("reason", e.into())])),
         });
     });
 }
@@ -285,7 +321,7 @@ pub fn write_files(id: &str, folder: &str, files: Vec<(String, String)>, skipped
                 let before = failed.len();
                 failed.extend(js_sys::Array::from(&v).iter().map(|pair| {
                     let pair = js_sys::Array::from(&pair);
-                    (pair.get(0).as_string().unwrap_or_default(), pair.get(1).as_string().unwrap_or_default())
+                    (pair.get(0).as_string().unwrap_or_default(), script_text(&pair.get(1).as_string().unwrap_or_default()))
                 }));
                 count - (failed.len() - before)
             }
@@ -305,7 +341,7 @@ pub fn reopen(path: &str) {
     wasm_bindgen_futures::spawn_local(async move {
         match call("reopen", args).await {
             Ok(v) if v.is_object() => deliver_file(&v),
-            _ => deliver(Incoming::Failed(format!("File not found: {}", name_of(&path)))),
+            _ => deliver(Incoming::Failed(tf("actions-web-file-not-found", &[("name", name_of(&path).into())]))),
         }
     });
 }
@@ -335,7 +371,7 @@ pub fn save_as(name: &str, filter: &str, exts: &[&str], text: &str) -> Result<Sa
         deliver(match call("saveAs", args).await {
             Ok(v) if v.is_object() => Incoming::Saved { path: fsa_path(&text_field(&v, "id"), &text_field(&v, "name")), project: false },
             Ok(_) => Incoming::Cancelled { project: false },
-            Err(e) => Incoming::Failed(format!("Save failed: {e}")),
+            Err(e) => Incoming::Failed(tf("actions-web-save-failed", &[("reason", e.into())])),
         });
     });
     Ok(Saving::Asked)
@@ -370,7 +406,7 @@ impl SaveSink {
         let id = fsa_id(path).map_or(JsValue::NULL, JsValue::from_str);
         let download = id.is_null() && !files_supported();
         let args = [id, JsValue::from_str(&name_of(path)), JsValue::from_str(filter), extensions(exts)];
-        let token = call_sync("beginSave", &args).filter(|t| !t.is_undefined()).ok_or("the browser cannot save files")?;
+        let token = call_sync("beginSave", &args).filter(|t| !t.is_undefined()).ok_or_else(|| crate::i18n::t("actions-web-cannot-save"))?;
         Ok(SaveSink { token, download, cancelled: false, waiting: std::cell::Cell::new(0.0), ended: false })
     }
 
@@ -409,15 +445,13 @@ impl SaveSink {
         }
         wasm_bindgen_futures::spawn_local(async move {
             let answer = match promise {
-                Some(p) => wasm_bindgen_futures::JsFuture::from(js_sys::Promise::resolve(&p))
-                    .await
-                    .map_err(|e| e.as_string().unwrap_or_else(|| format!("{e:?}"))),
-                None => Err("the browser cannot save files".to_string()),
+                Some(p) => wasm_bindgen_futures::JsFuture::from(js_sys::Promise::resolve(&p)).await.map_err(|e| why(&e)),
+                None => Err(crate::i18n::t("actions-web-cannot-save")),
             };
             deliver(match answer {
                 Ok(v) if v.is_object() => Incoming::Saved { path: fsa_path(&text_field(&v, "id"), &text_field(&v, "name")), project: true },
                 Ok(_) => Incoming::Cancelled { project: true },
-                Err(e) => Incoming::Failed(format!("Save failed: {e}")),
+                Err(e) => Incoming::Failed(tf("actions-web-save-failed", &[("reason", e.into())])),
             });
         });
         false
@@ -440,8 +474,8 @@ impl spline_airfoil_designer::project::v3::Sink for SaveSink {
                 self.cancelled = true;
                 Ok(())
             }
-            Some(v) => Err(spline_airfoil_designer::Error::new(v.as_string().unwrap_or_else(|| "the browser did not take the file".into()))),
-            None => Err(spline_airfoil_designer::Error::new("the browser cannot save files")),
+            Some(v) => Err(spline_airfoil_designer::Error::new(v.as_string().map_or_else(|| crate::i18n::t("actions-web-file-not-taken"), |t| script_text(&t)))),
+            None => Err(spline_airfoil_designer::Error::new(crate::i18n::t("actions-web-cannot-save"))),
         }
     }
 }
@@ -455,9 +489,10 @@ impl Drop for SaveSink {
         // file it chose, which is left empty.
         let Some(promise) = call_sync("abortSave", std::slice::from_ref(&self.token)) else { return };
         wasm_bindgen_futures::spawn_local(async move {
-            let note = wasm_bindgen_futures::JsFuture::from(js_sys::Promise::resolve(&promise)).await.ok().and_then(|v| v.as_string());
-            if let Some(note) = note {
-                deliver(Incoming::Emptied(note));
+            // The name of the file left empty, if any.
+            let emptied = wasm_bindgen_futures::JsFuture::from(js_sys::Promise::resolve(&promise)).await.ok().and_then(|v| v.as_string());
+            if let Some(name) = emptied.filter(|n| !n.is_empty()) {
+                deliver(Incoming::Emptied(left_empty(&name)));
             }
         });
     }
@@ -495,7 +530,7 @@ pub fn read_dropped(dropped: Vec<eframe::egui::DroppedFileHandle>, folders: Vec<
             match wasm_bindgen_futures::JsFuture::from(js_sys::Promise::resolve(&read)).await {
                 Ok(list) => of_folders.extend(folder_files(&list)),
                 Err(e) => {
-                    let why = e.as_string().unwrap_or_else(|| format!("{e:?}"));
+                    let why = why(&e);
                     of_folders.push(ReadFile { name: name.clone(), bytes: Err(why), path: None, folder: true });
                 }
             }
@@ -526,9 +561,9 @@ pub fn read_clipboard() {
 
 /// Hands `text` to the browser as the download `name`.
 pub fn download(name: &str, text: &str) -> Result<(), String> {
-    let error = |e: wasm_bindgen::JsValue| e.as_string().unwrap_or_else(|| "the browser refused the download".into());
-    let window = web_sys::window().ok_or("no browser window")?;
-    let document = window.document().ok_or("no document")?;
+    let error = |e: wasm_bindgen::JsValue| e.as_string().unwrap_or_else(|| crate::i18n::t("actions-web-download-refused"));
+    let window = web_sys::window().ok_or_else(|| crate::i18n::t("actions-web-no-window"))?;
+    let document = window.document().ok_or_else(|| crate::i18n::t("actions-web-no-document"))?;
     let parts = js_sys::Array::of1(&wasm_bindgen::JsValue::from_str(text));
     let options = web_sys::BlobPropertyBag::new();
     options.set_type("application/octet-stream");
