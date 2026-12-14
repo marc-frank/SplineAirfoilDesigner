@@ -46,7 +46,7 @@ the file it was opened from, `.asfproj` included; Save as proposes the same
 name with `.splineairfoil`. The Windows and Linux installers register both
 extensions for the app, so a project opens from the file manager. The
 macOS app declares the file type but does not yet open a project from
-Finder: open it from the app (File > Open project) or drop it on the
+Finder: open it from the app (File > Open) or drop it on the
 window.
 
 Release 0.2 and the Python version do not open format 3 files and say to

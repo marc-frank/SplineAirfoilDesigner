@@ -717,10 +717,10 @@ pub fn openable(path: &Path) -> bool {
 }
 
 impl App {
-    /// The side bar's Open, Ctrl+O and the empty window's first button:
-    /// any file the app opens, an airfoil or a project, as their labels
-    /// say (the menu's entries each ask for one kind); several
-    /// airfoils wait in the load window together, a project opens alone.
+    /// File > Open, Ctrl+O, the side bar's Open and the empty window's
+    /// first button: any file the app opens, an airfoil or a project;
+    /// several airfoils wait in the load window together, a project opens
+    /// alone.
     pub fn on_open(&mut self) {
         if self.fitting() {
             return;
@@ -739,26 +739,6 @@ impl App {
         }
         #[cfg(target_arch = "wasm32")]
         crate::web::pick_files(i18n::s("actions-dialog-open"), i18n::s("actions-filter-airfoils-and-projects"), &OPENABLE);
-    }
-
-    /// File > Open airfoil: one file or several (the load window for
-    /// several files).
-    pub fn on_open_airfoil(&mut self) {
-        if self.fitting() {
-            return;
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(paths) = self
-            .file_dialog()
-            .set_title(i18n::s("actions-dialog-open-airfoil"))
-            .set_directory(crate::parent::home())
-            .add_filter(i18n::s("actions-filter-airfoil-data"), &["dat"])
-            .pick_files()
-        {
-            self.open_airfoil_paths(&paths);
-        }
-        #[cfg(target_arch = "wasm32")]
-        crate::web::pick_files(i18n::s("actions-dialog-open-airfoil"), i18n::s("actions-filter-airfoil-data"), &["dat"]);
     }
 
     /// File > Open folder of airfoils: every airfoil file of a folder (not
@@ -1844,7 +1824,7 @@ impl App {
         self.refresh_comparison();
     }
 
-    /// File > Open project.
+    /// Ctrl+Shift+O: a project only (File > Open takes either kind).
     pub fn on_open_project(&mut self) {
         if self.fitting() {
             return;

@@ -511,18 +511,9 @@ pub struct Preferences {
     /// A temperature dragged to, applied a moment later.
     pending: Option<(i32, Instant)>,
     slider: i32,
-    /// The section whose first control takes the focus on opening.
-    pub section: Section,
-    /// Asked for again while open: it comes to the front, its section's
-    /// first control taking the keys.
+    /// Asked for again while open: it comes to the front, its first
+    /// control taking the keys.
     raise: bool,
-}
-
-/// A section of Preferences, opened by its menu item.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Section {
-    Appearance,
-    Motion,
 }
 
 /// The Keyboard shortcuts window: its filter, and whether it was asked
@@ -595,8 +586,8 @@ impl Dialog {
 }
 
 impl Preferences {
-    pub fn new(app: &App, section: Section) -> Self {
-        Preferences { pending: None, slider: app.temperature, section, raise: false }
+    pub fn new(app: &App) -> Self {
+        Preferences { pending: None, slider: app.temperature, raise: false }
     }
 }
 
@@ -1465,16 +1456,12 @@ impl App {
         self.dialog.is_some()
     }
 
-    /// Opens Preferences at a section (View > Theme..., View > Scrolling
-    /// and zooming...); open already, it comes to the front with the
-    /// section's first control taking the keys.
-    pub fn open_preferences(&mut self, section: Section) {
+    /// Edit > Preferences (Ctrl+,): opens Preferences; open already, it
+    /// comes to the front with its first control taking the keys.
+    pub fn open_preferences(&mut self) {
         match &mut self.preferences {
-            Some(open) => {
-                open.section = section;
-                open.raise = true;
-            }
-            None => self.preferences = Some(Preferences::new(self, section)),
+            Some(open) => open.raise = true,
+            None => self.preferences = Some(Preferences::new(self)),
         }
     }
 
@@ -2070,7 +2057,6 @@ impl App {
         let mut language = self.language;
         let (mut scroll, mut zoom) = (self.scroll_ms as usize, self.zoom_ms as usize);
         let mut profiles = self.explorer.profiles;
-        let section = prefs.section;
         let raise = std::mem::take(&mut prefs.raise);
         let title = PREFERENCES;
         let answer = open_dialog(ctx, &p, Spec::modeless(title, i18n::s("dialogs-prefs-title"), size::DIALOG_WIDE).focus_later().raised(raise), |ui| {
@@ -2081,9 +2067,7 @@ impl App {
                 r.clicked()
             };
             let appearance = group_head(ui, &p, crate::i18n::s("prefs-appearance"));
-            if section == Section::Appearance {
-                focus_here(ui, title);
-            }
+            focus_here(ui, title);
             row(ui, &p, crate::i18n::s("prefs-mode"), "", |ui| {
                 let items: Vec<(ThemeMode, &str, &str)> = ThemeMode::ALL
                     .iter()
@@ -2126,9 +2110,6 @@ impl App {
             });
             group_gap(ui);
             let motion = group_head(ui, &p, i18n::s("dialogs-prefs-motion"));
-            if section == Section::Motion {
-                focus_here(ui, title);
-            }
             let ms = IntOptions { step: 25, suffix: crate::i18n::s("prefs-ms-suffix"), zero: Some(crate::i18n::s("prefs-off")) };
             row(ui, &p, crate::i18n::s("prefs-scrolling"), "", |ui| {
                 let f = Field::new(control_width(ui), i18n::s("dialogs-prefs-scroll-ms-tip"));

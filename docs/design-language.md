@@ -40,7 +40,7 @@ fails if another GUI module sets its own (section 8).
 
 ## 2. Colour
 
-### Theme setting (Preferences, View > Theme...)
+### Theme setting (Edit > Preferences)
 
 The user picks the **mode** (system, light or dark) and the
 **temperature** (-100 cool .. 0 neutral .. +100 warm). Both are saved and
@@ -858,7 +858,8 @@ never from content. The least window is 880 x 420 (`MIN_WINDOW`).
 
 ### Menus (`app.rs`: `MenuLayout`, `menu_items_style`)
 
-- **The menu bar** (28, frame): File, Edit, Fit, Runs, View, Help, each
+- **The menu bar** (28, frame): File, Edit, View, Fit, Runs, Help (the
+  three every desktop app has first, then the app's own), each
   with its access key underlined (Alt and the key opens it; the key alone
   chooses an item of the open menu). The version and a newer release
   stand at its right end.
@@ -889,22 +890,29 @@ never from content. The least window is 880 x 420 (`MIN_WINDOW`).
   receives (Ctrl+Shift+S; Ctrl+F and Ctrl+R, which `web/fs.js` keeps from
   the browser, as it keeps F1 and F6), not those the browser keeps
   (Ctrl+N, Ctrl+Shift+N).
-- **Access keys**: each item keeps its place and key, except where two
-  items of a menu shared one: View's Sidebar keeps S, and Scrolling and
-  zooming... takes Z.
-- **Contents**: File as before, Save splines of the selected runs...
-  after Save spline (not available with "Select runs in the log first",
+- **Access keys**: one key per item of a menu, a letter (a key the
+  keyboard has: German's Öffnen... takes f, not Ö). Edit's
+  Preferences... takes E (Paste airfoil keeps P).
+- **Contents**: File: opening, then starting anew, the project, and
+  what is written out of it: Open... (Ctrl+O; any file the app opens,
+  an airfoil or a project, as the side bar's Open), Open folder of
+  airfoils..., Open recent; New NACA airfoil... (Ctrl+N), New project
+  (Ctrl+Shift+N); Save project (Ctrl+S), Save project as...
+  (Ctrl+Shift+S); Save fitted airfoil, Save spline, Save splines of the
+  selected runs... (not available with "Select runs in the log first",
   or in a browser without folder access; available while a fit runs, as
-  it writes the runs the project holds), Save project as with Ctrl+Shift+S and,
-  after it on the desktop, Export runs as Parquet... (not available
-  without runs: "No runs yet: fit an airfoil first", nor while the last
-  export still writes: "The runs are still being exported"; the browser's File
-  menu leaves it out, as the page has no Parquet writer, rather than
-  dimming it); Edit:
+  it writes the runs the project holds), Export CAD... (Ctrl+E) and, on
+  the desktop, Export runs as Parquet... (not available without runs:
+  "No runs yet: fit an airfoil first", nor while the last export still
+  writes: "The runs are still being exported"; the browser's File menu
+  leaves it out, as the page has no Parquet writer, rather than dimming
+  it); Exit. Ctrl+Shift+O, a project only, has no item of its own (the
+  Keyboard shortcuts window lists it); Edit:
   Undo and Redo naming their step ("Undo control points 25 to 30"),
   Restore deleted runs with what it brings back ("Restore 3 deleted
   runs"), Copy selected runs (Ctrl+C), Delete selected runs (Delete),
-  Paste airfoil, Remove airfoil from project; Fit: Fit spline
+  Paste airfoil, Remove airfoil from project, and last Preferences...
+  (Ctrl+,); Fit: Fit spline
   (Ctrl+Enter), Fit all {n} airfoils and Fit the {k} selected airfoils
   (not available with "No project yet: open an airfoil first (Ctrl+O)",
   "The project holds one airfoil", "Select runs or airfoils in the log
@@ -917,8 +925,7 @@ never from content. The least window is 880 x 420 (`MIN_WINDOW`).
   and Chart (R, P, C; P pivots between Rows and Columns), Only
   differences (the Columns view's), Shown columns (the column heads' menu
   has it too); View: Fit report, Sidebar,
-  Project explorer, Trace, Report column, Theme... and Scrolling and
-  zooming... (both open Preferences at their section); Help: Keyboard
+  Project explorer, Trace, Report column; Help: Keyboard
   shortcuts (F1), Check for updates, Check when the app starts (the
   desktop), About
 
@@ -1291,7 +1298,7 @@ blur 8); a popup of the app's own takes it from the style
 (`visuals.popup_shadow`), never writes its own. Level 2 (dialogs in the browser) has `dialog_shadow` (offset 8,
 blur 24) over the scrim.
 
-### Motion (Preferences, View > Scrolling and zooming...)
+### Motion (Edit > Preferences)
 
 The wheel glides with smooth momentum rather than jumping: 350 ms for
 scrolling and horizontal panning, 650 ms for zooming a plot about the
@@ -1459,9 +1466,8 @@ The design's section 7.7. Every dialog is built from one kit:
   are theirs only while they have them: Enter presses Close and Esc
   closes them then (Esc before it cancels a running fit), while Enter in
   the main window, or in a dialog over them, is not theirs. Asked for
-  again while open (View > Theme..., View > Scrolling and zooming...,
-  F1), a window comes to the front and its section's first control
-  takes the keys. F1 gives Keyboard shortcuts the keys, opening it if it
+  again while open (Edit > Preferences or Ctrl+,; F1), a window comes
+  to the front and its first control takes the keys. F1 gives Keyboard shortcuts the keys, opening it if it
   is closed; F1 in it closes it; F1 does nothing while a field is typed
   in. The browser keeps F1 from opening its own help (`web/fs.js`).
 
@@ -1470,12 +1476,12 @@ The design's section 7.7. Every dialog is built from one kit:
 | New NACA airfoil | 320 | the digits decoded as typed ("NACA 2412: 2% camber at 40% chord, 12% thick."), in two lines at most, whose room is kept; the 280 x 60 profile drawn as the log's profiles with the chord (the chord alone without four digits); Digits, Points per side with its total, Trailing edge; Create waits for four digits |
 | Export CAD | 420 | Format and Units as segmented choices, the format in full under it, Scale (the chord of the exported airfoil, in those units) with what it multiplies the coordinates by ("The coordinates are multiplied by 0.25" for a chord of 1000 in the file), the two checkboxes |
 | Save fitted airfoil | 380 | Points per side with its total, then the file dialog (Choose file...) |
-| Preferences | 440 | Appearance (Mode, Temperature, the reset icon Neutral), Motion (Scrolling, Zooming, the reset icon Default), Runs (Profiles); applied as they change; Close only. The temperature slider steps 5 with Left and Right, 25 with Page Up and Page Down, goes to its ends with Home and End and to neutral with 0 |
+| Preferences | 440 | Appearance (Mode, Temperature, the reset icon Neutral, Language), Motion (Scrolling, Zooming, the reset icon Default), Runs (Profiles); applied as they change; Close only. The temperature slider steps 5 with Left and Right, 25 with Page Up and Page Down, goes to its ends with Home and End and to neutral with 0 |
 | Questions | 380 | the sentence and destructive buttons that name their object |
 | Save splines | 380 | asked once where spline files of the selected runs are in the folder already: "2 of the 12 spline files are already in C:\splines. Replace them, or skip them and save the others?"; Replace 2 files (destructive), Skip existing (the default, which Enter presses), Cancel |
 | Cancel fitting, Cancel sweep, Cancel search | 380 | Cancel (the busy button, Esc, Fit > Cancel) of a job of several fits: how far it is and what cancelling keeps ("12 of 1,600 airfoils are fitted. Cancelling stops the others; the runs fitted so far are kept.", with a sweep on its runs: "40 of 36,000 runs ..."), its count following the job; the title's action (not destructive: what was fitted stays), then Keep fitting, the default, which Enter and Esc press, so a second Esc does not end the job. The job goes on behind it; its end closes it. A single fit is not asked about |
 | Open airfoil, Paste airfoil (the load window) | 640 | every airfoil read alone (opened, dropped, pasted) waits here, several read together in Open airfoils below: what was read ("e387.dat holds 61 points, written with 5 decimals."), the preview of the points where they load (as tall as the window leaves, 104 to 280; x/c and y/c only at unit chord and level), Points with the checkboxes "Normalize to unit chord" and "Align the chord with the x axis" (the user's last choice, off at first) and a note on the chord that loads ("The chord is 250 long and level."); Load, Cancel. Normalize takes the keys first; Enter on a checkbox loads |
-| Open airfoils (the load window for several files) | 876 | several files opened together (Open airfoil, Open folder of airfoils, a drop): at the left the list of them, 224 wide (`size::LOAD_LIST`) and as tall as the tallest column shown beside it, its head on the frame in Base Bold ink ("File", "Points", "Mistakes", as the mistakes table's), a row of 22 per file with its name (cut in the middle), its points and the count of its mistakes in alert where it has any (alert there only), "Not read" in pencil for a file that could not be read, banded in threes, the selected row in the selection fill, a rule round it; the list takes the keys first (Up, Down, Page Up, Page Down, Home, End). Beside it the file selected as the load window shows one (what was read, or its mistakes table with its own checks, the preview), or why it was not read ("No coordinates in c.dat: ... It is not loaded; the other files are."); Points with the two checkboxes, which place every file; Load {n} airfoils (default; not available where none was read: "None of the files could be read"), Cancel. Enter loads, also on a checkbox |
+| Open airfoils (the load window for several files) | 876 | several files opened together (Open, Open folder of airfoils, a drop): at the left the list of them, 224 wide (`size::LOAD_LIST`) and as tall as the tallest column shown beside it, its head on the frame in Base Bold ink ("File", "Points", "Mistakes", as the mistakes table's), a row of 22 per file with its name (cut in the middle), its points and the count of its mistakes in alert where it has any (alert there only), "Not read" in pencil for a file that could not be read, banded in threes, the selected row in the selection fill, a rule round it; the list takes the keys first (Up, Down, Page Up, Page Down, Home, End). Beside it the file selected as the load window shows one (what was read, or its mistakes table with its own checks, the preview), or why it was not read ("No coordinates in c.dat: ... It is not loaded; the other files are."); Points with the two checkboxes, which place every file; Load {n} airfoils (default; not available where none was read: "None of the files could be read"), Cancel. Enter loads, also on a checkbox |
 | Mistakes in the airfoil file | 640 | the load window where the reader found mistakes: the file as subject, the table (x and y right-aligned with the file's decimals, the head on the frame in Base Bold ink, as the log's) above the preview, which rings the points the checked corrections remove; Load corrected, Load as read, Cancel |
 | Open and save (Open project, Save project, Opening airfoils, Save splines) | 380 | work on files that takes over a second: shown where its first 100 ms neither finished it nor did a tenth of it (else what is left is done at once). What it is doing, a long name cut in the middle ("Reading library.splineairfoil", "Writing library.splineairfoil", "Reading 12,407 files", "Writing 12,407 spline files to C:\splines"), a bar with its percentage (99% at most until done), what Cancel leaves ("Cancel leaves the open project as it was.", "Cancel leaves library.splineairfoil as it was.", "Cancel leaves the project as it was.", "Cancel keeps the files written so far."), Cancel (Esc). The window is drawn meanwhile and the bar moves ten times a second: airfoil files are read and spline files written by threads on the desktop, the rest a slice of 100 ms a frame. Behind it the main window takes no input, as behind any modal dialog, so nothing starts twice; the status line says what goes on ("Opening library.splineairfoil", "Opening 12,407 files", "Saving 12,407 splines to C:\splines") and then how it ended. Airfoil files, read, go on to Open airfoils, which opens anew in their place; Cancel there loads none ("Cancelled: the airfoils were not loaded") |
 | Update (the desktop) | 560 | what changed, the download with its bar; a failure inside it with Try again and Open the release page |
@@ -1498,7 +1504,7 @@ The design's section 7.7. Every dialog is built from one kit:
   the grid is derived from them, and a note wraps.
 - **No trailing colons** on labels. Menu items that open a dialog that
   asks for more before it acts end with an ellipsis ("Export CAD...",
-  "Theme..."); one that only shows a window (Keyboard shortcuts, About)
+  "Save project as..."); one that only shows a window (Keyboard shortcuts, About)
   does not.
 - **No emoji, no bullets or middle dots** as separators: use a comma.
 - Every icon button has a tooltip saying what it does, with its shortcut in
@@ -1511,7 +1517,7 @@ The design's section 7.7. Every dialog is built from one kit:
 1. Need a colour, size or font? Take it from `theme.rs`. If none fits, add
    a **named** token there (named by role, not hue) and document it here.
    A new grey is a lightness pair in `GREY_LIGHTNESS`.
-2. Check it in light and dark, cool and warm (View > Theme...), and that it
+2. Check it in light and dark, cool and warm (Edit > Preferences), and that it
    follows a switch while the window is open.
 3. A new widget look is a function in `widgets.rs` drawn from the palette,
    26 tall.

@@ -525,7 +525,7 @@ impl App {
     /// up front, so a switch of the mode (by the user or by the system)
     /// only picks the other one and never draws a frame of the wrong
     /// widgets; the palette for painting is read from the mode egui shows.
-    /// A change made in the app (View > Theme...) is applied here, at the
+    /// A change made in the app (Edit > Preferences) is applied here, at the
     /// start of the next pass: egui gave this pass's root `ui` the style
     /// before it, so the root takes the new one too, and nothing drawn in
     /// this pass mixes the two.
@@ -819,6 +819,10 @@ impl App {
         if pressed(ctrl(Key::R)) {
             self.on_report();
         }
+        // Ctrl+, : Edit > Preferences, opened or brought to the front.
+        if pressed(ctrl(Key::Comma)) {
+            self.open_preferences();
+        }
         // F1: Keyboard shortcuts takes the keys, opened or brought to the
         // front; F1 in it closes it. Not while a field is being typed in
         // (the shortcuts' own filter aside).
@@ -1092,9 +1096,9 @@ impl App {
             ui.add_space(size::CONTROL_GAP);
             titles.push(bar_menu(ui, crate::i18n::s("menu-file"), |ui| self.file_menu(ui, &p)));
             titles.push(bar_menu(ui, crate::i18n::s("menu-edit"), |ui| self.edit_menu(ui, &p)));
+            titles.push(bar_menu(ui, crate::i18n::s("menu-view"), |ui| self.view_menu(ui, &p)));
             titles.push(bar_menu(ui, crate::i18n::s("menu-fit"), |ui| self.fit_menu(ui, &p)));
             titles.push(bar_menu(ui, crate::i18n::s("menu-runs"), |ui| self.runs_menu(ui, &p)));
-            titles.push(bar_menu(ui, crate::i18n::s("menu-view"), |ui| self.view_menu(ui, &p)));
             titles.push(bar_menu(ui, crate::i18n::s("menu-help"), |ui| {
                 // The browser's page is the latest release: nothing to check.
                 let all = [
@@ -1163,7 +1167,8 @@ impl App {
         }
     }
 
-    /// File: today's items and order; Save project as gains Ctrl+Shift+S.
+    /// File: opening (any file the app opens, a folder, a recent file),
+    /// starting anew, the project, what is written out of it, Exit.
     fn file_menu(&mut self, ui: &mut Ui, p: &Palette) {
         let fitting = self.fitting();
         let busy = fitting.then_some(busy());
@@ -1171,18 +1176,17 @@ impl App {
         let has_project = self.projects.file.is_some();
         let files = busy.or(unless(keeps_files(), no_files()));
         let entries = [
-            (crate::i18n::s("menu-new-naca"), browsers_own("Ctrl+N")),
-            (crate::i18n::s("menu-open-airfoil"), "Ctrl+O"),
+            (crate::i18n::s("menu-open"), "Ctrl+O"),
             (crate::i18n::s("menu-open-folder"), ""),
             (crate::i18n::s("menu-open-recent"), ""),
+            (crate::i18n::s("menu-new-naca"), browsers_own("Ctrl+N")),
+            (crate::i18n::s("menu-new-project"), browsers_own("Ctrl+Shift+N")),
+            (crate::i18n::s("menu-save-project"), "Ctrl+S"),
+            (crate::i18n::s("menu-save-project-as"), "Ctrl+Shift+S"),
             (crate::i18n::s("menu-save-airfoil"), ""),
             (crate::i18n::s("menu-save-spline"), ""),
             (crate::i18n::s("menu-save-splines"), ""),
             (crate::i18n::s("menu-export-cad"), "Ctrl+E"),
-            (crate::i18n::s("menu-new-project"), browsers_own("Ctrl+Shift+N")),
-            (crate::i18n::s("menu-open-project"), "Ctrl+Shift+O"),
-            (crate::i18n::s("menu-save-project"), "Ctrl+S"),
-            (crate::i18n::s("menu-save-project-as"), "Ctrl+Shift+S"),
             (crate::i18n::s("menu-export-parquet"), ""),
             (crate::i18n::s("menu-exit"), "Alt+F4"),
         ];
@@ -1191,57 +1195,55 @@ impl App {
         let listed: Vec<(&str, &str)> = entries.iter().copied().filter(|e| !WEB || e.0 != export_parquet).collect();
         let m = MenuLayout::of(ui, &listed).with_submenus();
         if m.item_why(ui, p, entries[0], busy) {
-            self.on_new_naca();
+            self.on_open();
         }
-        if m.item_why(ui, p, entries[1], busy) {
-            self.on_open_airfoil();
-        }
-        if m.item_why(ui, p, entries[2], files) {
+        if m.item_why(ui, p, entries[1], files) {
             self.on_open_folder();
         }
-        self.submenu(ui, p, &m, entries[3].0, files, Self::recent_menu);
+        self.submenu(ui, p, &m, entries[2].0, files, Self::recent_menu);
         menu_separator(ui);
-        if m.item_why(ui, p, entries[4], no_fit) {
+        if m.item_why(ui, p, entries[3], busy) {
+            self.on_new_naca();
+        }
+        if m.item_why(ui, p, entries[4], busy.or(unless(has_project, crate::i18n::s("menu-project-empty")))) {
+            self.on_new_project();
+        }
+        menu_separator(ui);
+        let no_project = unless(has_project, no_project());
+        if m.item_why(ui, p, entries[5], no_project) {
+            self.on_save_project();
+        }
+        if m.item_why(ui, p, entries[6], no_project) {
+            self.on_save_project_as();
+        }
+        menu_separator(ui);
+        if m.item_why(ui, p, entries[7], no_fit) {
             self.on_save_airfoil();
         }
-        if m.item_why(ui, p, entries[5], no_fit) {
+        if m.item_why(ui, p, entries[8], no_fit) {
             self.on_save_spline();
         }
         // The runs the project holds: also while a fit runs, as Export runs
         // as Parquet.
         let selected = unless(!self.projects.selected.is_empty(), crate::i18n::s("window-select-runs-first"));
-        if m.item_why(ui, p, entries[6], unless(keeps_files(), no_files()).or(selected)) {
+        if m.item_why(ui, p, entries[9], unless(keeps_files(), no_files()).or(selected)) {
             self.on_save_selected_splines();
         }
-        if m.item_why(ui, p, entries[7], no_fit) {
+        if m.item_why(ui, p, entries[10], no_fit) {
             self.on_export_cad();
         }
-        menu_separator(ui);
-        if m.item_why(ui, p, entries[8], busy.or(unless(has_project, crate::i18n::s("menu-project-empty")))) {
-            self.on_new_project();
-        }
-        if m.item_why(ui, p, entries[9], busy) {
-            self.on_open_project();
-        }
-        let no_project = unless(has_project, no_project());
-        if m.item_why(ui, p, entries[10], no_project) {
-            self.on_save_project();
-        }
-        if m.item_why(ui, p, entries[11], no_project) {
-            self.on_save_project_as();
-        }
         #[cfg(not(target_arch = "wasm32"))]
-        if m.item_why(ui, p, entries[12], unless(!self.projects.runs().is_empty(), crate::i18n::s("window-no-runs-yet")).or(self.exporting.is_some().then(crate::actions::exporting))) {
+        if m.item_why(ui, p, entries[11], unless(!self.projects.runs().is_empty(), crate::i18n::s("window-no-runs-yet")).or(self.exporting.is_some().then(crate::actions::exporting))) {
             self.on_export_runs();
         }
         menu_separator(ui);
-        if m.item_why(ui, p, entries[13], WEB.then_some(crate::i18n::s("window-browser-closes-page"))) {
+        if m.item_why(ui, p, entries[12], WEB.then_some(crate::i18n::s("window-browser-closes-page"))) {
             ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
         }
     }
 
     /// Edit: Undo and Redo naming their step, Restore deleted runs with
-    /// its count, the selected runs, the airfoil.
+    /// its count, the selected runs, the airfoil, and Preferences last.
     fn edit_menu(&mut self, ui: &mut Ui, p: &Palette) {
         let busy = self.fitting().then_some(busy());
         let (undo, redo) = (self.undo_text(), self.redo_text());
@@ -1256,6 +1258,7 @@ impl App {
             (crate::i18n::s("menu-delete-runs"), "Delete"),
             (crate::i18n::s("menu-paste-airfoil"), "Ctrl+V"),
             (crate::i18n::s("menu-remove-airfoil"), ""),
+            (crate::i18n::s("menu-preferences"), "Ctrl+,"),
         ];
         let m = MenuLayout::of(ui, &entries);
         if m.item_why(ui, p, entries[0], busy.or(unless(self.history.can_undo(), crate::i18n::s("window-nothing-to-undo")))) {
@@ -1281,6 +1284,10 @@ impl App {
         }
         if m.item_why(ui, p, entries[6], busy.or(unless(self.projects.current.is_some(), crate::i18n::s("window-no-airfoil-on-screen")))) {
             self.confirm_remove_airfoil();
+        }
+        menu_separator(ui);
+        if m.item(ui, p, entries[7], true, None) {
+            self.open_preferences();
         }
     }
 
@@ -1419,7 +1426,7 @@ impl App {
         }
     }
 
-    /// View: the report, the panels, the trace and the theme.
+    /// View: the report, the panels and the trace.
     fn view_menu(&mut self, ui: &mut Ui, p: &Palette) {
         let entries = [
             (crate::i18n::s("menu-fit-report"), "Ctrl+R"),
@@ -1427,8 +1434,6 @@ impl App {
             (crate::i18n::s("menu-explorer"), "Ctrl+Shift+E"),
             (crate::i18n::s("menu-trace"), ""),
             (crate::i18n::s("menu-report-column"), ""),
-            (crate::i18n::s("menu-theme"), ""),
-            (crate::i18n::s("menu-motion"), ""),
         ];
         let m = MenuLayout::of(ui, &entries).with_submenus();
         if m.item(ui, p, entries[0], true, None) {
@@ -1447,14 +1452,6 @@ impl App {
         let narrow = unless(self.regions.column_fits, crate::i18n::s("menu-window-too-narrow-report"));
         if m.item_check(ui, p, entries[4], narrow, Some(self.report_column)) {
             self.set_report_column(!self.report_column);
-        }
-        menu_separator(ui);
-        // Both open Preferences, at their section.
-        if m.item(ui, p, entries[5], true, None) {
-            self.open_preferences(crate::dialogs::Section::Appearance);
-        }
-        if m.item(ui, p, entries[6], true, None) {
-            self.open_preferences(crate::dialogs::Section::Motion);
         }
     }
 

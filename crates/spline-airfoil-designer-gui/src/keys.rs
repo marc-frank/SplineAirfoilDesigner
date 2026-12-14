@@ -39,6 +39,7 @@ pub const GROUPS: [Group; 12] = [
             ("keys-prev-attention", "Shift+F8"),
             ("keys-zoom-worst", "Z"),
             ("keys-escape-anywhere", "Esc"),
+            ("keys-preferences", "Ctrl+,"),
             ("keys-shortcuts", "F1"),
             ("keys-open-menu", "Alt and its underlined letter"),
             ("keys-exit", "Alt+F4"),

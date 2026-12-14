@@ -21,7 +21,6 @@ actions-points-in-sections = { $points ->
 ## Opening files and folders
 
 actions-dialog-open = Open
-actions-dialog-open-airfoil = Open airfoil
 actions-dialog-open-folder = Open folder of airfoils
 actions-dialog-open-project = Open project
 actions-filter-airfoils-and-projects = Airfoils and projects

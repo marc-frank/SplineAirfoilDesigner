@@ -709,7 +709,7 @@ const LOOK_SIZES: [[f32; 2]; 2] = [[1600.0, 1000.0], [880.0, 420.0]];
 #[ignore = "screenshots: run with SPLINE_AIRFOIL_DESIGNER_SHOTS"]
 fn the_window_looked_at_in_german() {
     look(i18n::Language::German, "de", &LOOK_SIZES, |h, s| {
-        h.state_mut().open_preferences(crate::dialogs::Section::Appearance);
+        h.state_mut().open_preferences();
         s.screen(h, "Preferences in German", true);
         click(h, "English");
         s.steps(h, 4);
@@ -824,7 +824,7 @@ fn through_progress(h: &mut Harness<'static, App>, s: &mut Sweep, screen: &str) 
 
 /// The window's screens and states, one after the other.
 fn walk(h: &mut Harness<'static, App>, s: &mut Sweep, dir: &std::path::Path, size: egui::Vec2) {
-    use crate::dialogs::{Dialog, Section};
+    use crate::dialogs::Dialog;
     use crate::explorer::Row;
 
     // Nothing open yet.
@@ -851,13 +851,11 @@ fn walk(h: &mut Harness<'static, App>, s: &mut Sweep, dir: &std::path::Path, siz
     s.steps(h, 2);
 
     // The windows of the empty window.
-    for (name, section) in [("Preferences, Appearance", Section::Appearance), ("Preferences, Scrolling and zooming", Section::Motion)] {
-        h.state_mut().open_preferences(section);
-        s.screen(h, name, true);
-        s.combos(h);
-        h.state_mut().preferences = None;
-        s.steps(h, 2);
-    }
+    h.state_mut().open_preferences();
+    s.screen(h, "Preferences", true);
+    s.combos(h);
+    h.state_mut().preferences = None;
+    s.steps(h, 2);
     h.state_mut().toggle_shortcuts();
     s.screen(h, "Keyboard shortcuts", true);
     h.state_mut().shortcuts.as_mut().unwrap().filter = "qqqq".into();

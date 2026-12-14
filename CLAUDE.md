@@ -45,8 +45,8 @@ anything in `crates/spline-airfoil-designer-gui/src/`.
   Live preview above it. The convergence chart stays viewable after a fit
   (the report column's Solver group).
 - One typeface, B612 (`fonts.rs`), with tabular digits: no monospace face.
-- The user chooses light/dark/system and a cool-to-warm temperature (View >
-  Theme...), applied live. Greys are OKLCH lightness values in
+- The user chooses light/dark/system and a cool-to-warm temperature (Edit >
+  Preferences), applied live. Greys are OKLCH lightness values in
   `GREY_LIGHTNESS`, never hex; read the palette at draw time.
 - Labels: sentence case (captions too), spelled out (no "pts"), no trailing
   colons; no emoji.

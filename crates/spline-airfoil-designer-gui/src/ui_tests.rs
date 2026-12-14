@@ -2094,18 +2094,23 @@ fn projects_save_as_splineairfoil_and_asfproj_files_still_open() {
 /// chooses it, a submenu's opens the submenu (Qt's access keys).
 #[test]
 fn menus_answer_their_access_keys() {
-    use crate::dialogs::Section;
     use egui_kittest::kittest::Queryable;
     let mut h = harness();
     h.run_steps(2);
-    key(&mut h, egui::Key::V, egui::Modifiers::ALT);
+    // The bar: File, Edit, View, then the app's own Fit and Runs, Help.
+    let lefts: Vec<f32> = ["File", "Edit", "View", "Fit", "Runs", "Help"]
+        .iter()
+        .map(|title| h.get_all_by_label(title).map(|n| n.rect()).min_by(|a, b| a.top().total_cmp(&b.top())).unwrap().left())
+        .collect();
+    assert!(lefts.windows(2).all(|w| w[0] < w[1]), "the menus in order: {lefts:?}");
+    key(&mut h, egui::Key::E, egui::Modifiers::ALT);
     h.run_steps(2);
-    shot(&mut h, "p_view_by_key");
-    assert!(h.query_by_label("Theme...").is_some(), "Alt+V opens the View menu");
-    key(&mut h, egui::Key::T, egui::Modifiers::NONE);
+    shot(&mut h, "p_edit_by_key");
+    assert!(h.query_by_label("Preferences...").is_some(), "Alt+E opens the Edit menu");
+    key(&mut h, egui::Key::E, egui::Modifiers::NONE);
     h.run_steps(2);
-    assert!(h.state().preferences.as_ref().is_some_and(|p| p.section == Section::Appearance), "T chooses Theme..., which opens Preferences");
-    assert!(h.query_by_label("Theme...").is_none(), "the menu closed");
+    assert!(h.state().preferences.is_some(), "E chooses Preferences...");
+    assert!(h.query_by_label("Preferences...").is_none(), "the menu closed");
     h.state_mut().preferences = None;
     h.state_mut().store.set_recent_files(&["C:/airfoils/naca0012.dat".into()]);
     h.run_steps(2);
@@ -2320,11 +2325,11 @@ fn dialogs_focus_their_first_control() {
     h.run_steps(3);
     assert!(h.state().dialog.is_none(), "Enter pressed Create");
     assert_eq!(h.state().airfoil.as_ref().map(|a| a.name.clone()), Some("NACA 0012".into()));
-    // In Preferences (View > Theme...), Tab past the segmented choice (one
+    // In Preferences (Edit > Preferences), Tab past the segmented choice (one
     // stop, its arrows move the choice) and the slider reaches Neutral,
     // which Enter then presses (Close is no longer the default).
     h.state_mut().set_theme(None, Some(40));
-    h.state_mut().open_preferences(crate::dialogs::Section::Appearance);
+    h.state_mut().open_preferences();
     h.run_steps(4);
     for _ in 0..2 {
         key(&mut h, egui::Key::Tab, egui::Modifiers::NONE);
@@ -2656,7 +2661,7 @@ fn plots_autoscale() {
 fn language_setting_switches_live_between_english_and_german() {
     use egui_kittest::kittest::Queryable;
     let mut h = harness();
-    h.state_mut().open_preferences(crate::dialogs::Section::Appearance);
+    h.state_mut().open_preferences();
     h.run_steps(4);
     assert!(h.query_by_label("Fit spline").is_some());
     assert!(h.query_by_label("Rows").is_some());
@@ -3942,11 +3947,13 @@ fn a_folder_of_airfoils_opens_in_the_load_window() {
     let (dir, _) = airfoil_folder();
     let mut h = harness();
     h.run_steps(2);
-    // The File menu has it under Open airfoil.
+    // The File menu has it under Open.
     key(&mut h, egui::Key::F, egui::Modifiers::ALT);
     h.run_steps(2);
-    let (open, folder) = (h.get_by_label("Open airfoil...").rect(), h.get_by_label("Open folder of airfoils...").rect());
-    assert!(folder.top() > open.top() && (folder.left() - open.left()).abs() < 1.0, "{open:?} {folder:?}");
+    // The side bar's Open... is named so too: the menu's is the one above.
+    let folder = h.get_by_label("Open folder of airfoils...").rect();
+    let open = h.get_all_by_label("Open...").map(|n| n.rect()).find(|r| (folder.left() - r.left()).abs() < 1.0);
+    assert!(open.is_some_and(|open| folder.top() > open.top()), "{open:?} {folder:?}");
     shot(&mut h, "s_file_menu");
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
     h.run_steps(2);
@@ -11795,7 +11802,7 @@ fn the_focus_is_shown_as_a_fields() {
 /// it from inside it.
 #[test]
 fn windows_beside_the_main_window_take_only_their_own_keys() {
-    use crate::dialogs::{Dialog, Section};
+    use crate::dialogs::Dialog;
     use egui_kittest::kittest::Queryable;
     let mut h = harness();
     h.state_mut().new_naca_airfoil("2412", 81, true);
@@ -11808,7 +11815,7 @@ fn windows_beside_the_main_window_take_only_their_own_keys() {
         // Enter again, with nothing focused: the log's Load settings.
         key(h, egui::Key::Enter, egui::Modifiers::NONE);
     };
-    h.state_mut().open_preferences(Section::Appearance);
+    h.state_mut().open_preferences();
     h.run_steps(4);
     commit_a_field(&mut h);
     assert!(h.state().preferences.is_some(), "Enter in the main window left Preferences open");
@@ -11844,7 +11851,7 @@ fn windows_beside_the_main_window_take_only_their_own_keys() {
     assert!(h.state().shortcuts.is_none(), "F1 in it closes it");
 
     // Enter in a dialog over Preferences is the dialog's.
-    h.state_mut().open_preferences(Section::Appearance);
+    h.state_mut().open_preferences();
     h.run_steps(4);
     h.state_mut().dialog = Some(Dialog::naca(&h.state().store));
     h.run_steps(4);
@@ -11855,18 +11862,20 @@ fn windows_beside_the_main_window_take_only_their_own_keys() {
     assert!(h.state().dialog.is_none(), "Enter pressed Create");
     assert!(h.state().preferences.is_some(), "and left Preferences open");
 
-    // Opened again at its other section, the section's first control takes
-    // the keys.
-    h.state_mut().open_preferences(Section::Appearance);
+    // Ctrl+, opens it with its first control, Mode, taking the keys; from
+    // the main window again, it takes them back.
+    h.state_mut().preferences = None;
+    h.run_steps(2);
+    key(&mut h, egui::Key::Comma, egui::Modifiers::COMMAND);
     h.run_steps(4);
     let mode = focused(&h).expect("Mode has the keys");
-    h.state_mut().open_preferences(Section::Motion);
+    let field = settings_control(&h, "Control points");
+    click_at(&mut h, field.left() + 30.0, field.center().y);
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    assert!(focused(&h).is_none_or(|(id, _)| id != mode.0));
+    key(&mut h, egui::Key::Comma, egui::Modifiers::COMMAND);
     h.run_steps(4);
-    let scrolling = focused(&h).expect("a control has the keys");
-    // The first row under the Motion head, whose reset icon is "Default".
-    let head = h.get_by_label("Default").rect();
-    let under = scrolling.1.top() - head.bottom();
-    assert!(scrolling.0 != mode.0 && (0.0..10.0).contains(&under), "Scrolling has the keys: {scrolling:?} under {head:?}");
+    assert_eq!(focused(&h).map(|(id, _)| id), Some(mode.0), "Mode has the keys again");
     // In it, Enter presses Close (its default).
     key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
     h.run_steps(2);
@@ -11883,7 +11892,7 @@ fn windows_beside_the_main_window_take_only_their_own_keys() {
     }
     h.run_steps(2);
     h.state_mut().on_fit();
-    h.state_mut().open_preferences(Section::Appearance);
+    h.state_mut().open_preferences();
     h.run_steps(4);
     assert!(h.state().fitting(), "the sweep runs");
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
@@ -11947,7 +11956,7 @@ fn the_temperature_slider_takes_its_keys() {
     let mut h = harness();
     h.run_steps(2);
     h.state_mut().set_theme(None, Some(0));
-    h.state_mut().open_preferences(crate::dialogs::Section::Appearance);
+    h.state_mut().open_preferences();
     h.run_steps(4);
     // Mode has the keys; Tab gives them to the slider.
     key(&mut h, egui::Key::Tab, egui::Modifiers::NONE);
@@ -11976,7 +11985,7 @@ fn the_temperature_slider_takes_its_keys() {
 /// Every dialog in its states (Logbook section 7.7), as screenshots into
 /// SPLINE_AIRFOIL_DESIGNER_SHOTS named `p8_{prefix}_{state}`; `only` picks states.
 fn dialog_states(width: f32, height: f32, mode: crate::theme::ThemeMode, prefix: &str, only: Option<&[&str]>) {
-    use crate::dialogs::{Confirm, Dialog, Section};
+    use crate::dialogs::{Confirm, Dialog};
     use crate::update::{Failure, Kind, Release, ReleaseFile, UpdateDialog};
     let dir = tempfile::tempdir().unwrap();
     let mut h = harness_of(width, height);
@@ -12018,7 +12027,7 @@ fn dialog_states(width: f32, height: f32, mode: crate::theme::ThemeMode, prefix:
         ),
         ("export_cad", Box::new(|h| h.state_mut().dialog = Some(Dialog::cad(&h.state().store)))),
         ("save_dat", Box::new(|h| h.state_mut().dialog = Some(Dialog::points_per_side(81)))),
-        ("preferences", Box::new(|h| h.state_mut().open_preferences(Section::Appearance))),
+        ("preferences", Box::new(|h| h.state_mut().open_preferences())),
         (
             "delete_runs",
             Box::new(|h| {
@@ -12144,7 +12153,7 @@ fn every_dialog_light_and_small() {
 #[ignore = "reads the project file that SPLINE_AIRFOIL_DESIGNER_LIBRARY names"]
 fn a_dialog_over_a_library() {
     let (mut h, _dir) = library_harness();
-    h.state_mut().open_preferences(crate::dialogs::Section::Appearance);
+    h.state_mut().open_preferences();
     h.run_steps(6);
     shot(&mut h, "p8_library_preferences");
 }
@@ -13774,7 +13783,7 @@ fn final_shots_with_a_library() {
         }
         h.run_steps(6);
         shot(&mut h, &format!("final_report_{name}"));
-        h.state_mut().open_preferences(crate::dialogs::Section::Appearance);
+        h.state_mut().open_preferences();
         h.run_steps(6);
         shot(&mut h, &format!("final_preferences_{name}"));
         h.state_mut().preferences = None;
@@ -14019,7 +14028,7 @@ fn every_tab_stop_on_screen() {
         key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
         h.run_steps(3);
         // Preferences > Appearance.
-        h.state_mut().open_preferences(crate::dialogs::Section::Appearance);
+        h.state_mut().open_preferences();
         h.run_steps(6);
         let mut seen = Vec::new();
         for i in 0..30 {

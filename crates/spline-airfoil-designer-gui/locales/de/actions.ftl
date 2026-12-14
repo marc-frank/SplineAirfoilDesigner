@@ -22,7 +22,6 @@ actions-points-in-sections = { $points ->
 ## Dateien und Ordner öffnen
 
 actions-dialog-open = Öffnen
-actions-dialog-open-airfoil = Profil öffnen
 actions-dialog-open-folder = Ordner mit Profilen öffnen
 actions-dialog-open-project = Projekt öffnen
 actions-filter-airfoils-and-projects = Profile und Projekte
