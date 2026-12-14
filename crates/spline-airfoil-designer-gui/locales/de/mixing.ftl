@@ -1,4 +1,4 @@
-# SplineAirfoilDesigner: deutsche (de) Texte der Ansicht „Mischung“: die Reiter und Menüeinträge des Modus, die Mischspalte, das Blatt mit Diagramm und Block „Profile“, die Liste „Profil hinzufügen“ (Fluent).
+# SplineAirfoilDesigner: deutsche (de) Texte der Ansicht „Mischung“: die Reiter und Menüeinträge des Modus, die Mischspalte mit dem Diagramm der Gewichte, das Blatt mit dem Profil der Mischung über der Tabelle ihrer Profile, die Liste „Profil hinzufügen“ (Fluent).
 #
 # Jede Id in dieser Datei beginnt mit "mixing-"; Ids sind über alle
 # .ftl-Dateien eindeutig (ein Test schlägt bei Wiederholung fehl).
@@ -71,12 +71,12 @@ mixing-title-count =
         [one] { $airfoils } Profil
        *[other] { $airfoils } Profile
     }
-mixing-title-adjusting = Lauf { $run } wird angepasst
+mixing-title-adjusting = Lauf { $run } in Bearbeitung
 mixing-export-tip = Die Mischung exportieren
 # Die Linie einer Quelle im Profil, beim Überfahren ($fit: mixing-fit-item).
 mixing-source-tip = { $name }: { $fit }
 
-## Das Blatt (mix_sheet.rs)
+## Das Blatt, die Tabelle der Profile und das Diagramm (mix_sheet.rs)
 
 mixing-airfoils = Profile
 # Die Anzahl in der Leiste der Tabelle ($out: die aus der Mischung gelassenen).

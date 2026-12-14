@@ -1,4 +1,4 @@
-# SplineAirfoilDesigner: English (en) texts of the Mixing view: the mode's tabs and menu items, the mix column, the sheet with its chart and Airfoils block, the Add airfoil list (Fluent).
+# SplineAirfoilDesigner: English (en) texts of the Mixing view: the mode's tabs and menu items, the mix column with the chart of the weights, the sheet with the mix's profile over the table of its airfoils, the Add airfoil list (Fluent).
 #
 # Every id in this file starts with "mixing-"; ids are unique across all
 # .ftl files (a test fails on a repeat). Copy rules as in main.ftl.
@@ -75,7 +75,7 @@ mixing-export-tip = Export the mix
 # A source's line on the profile, on hover ($fit: mixing-fit-item).
 mixing-source-tip = { $name }: { $fit }
 
-## The sheet (mix_sheet.rs)
+## The sheet, the table of the airfoils and the chart (mix_sheet.rs)
 
 mixing-airfoils = Airfoils
 # The count in the table's bar row ($out: those left out of the mix).

@@ -1300,9 +1300,9 @@ tool and spend no new tokens: the radar chart is its one bold element.
   line begins "Adjusting run 7:", and the foot holds Add as new airfoil,
   a secondary button, over Update mix, the primary one and still the
   column's last control, both the controls' width, 8 apart.
-- **The body** splits as Fitting's (`Sheet::split_body`, one helper for
-  both): the sheet over the table, the rule between them, its height,
-  folding and Ctrl+Shift+E the log's. No report column, no trace.
+- **The body** splits as Fitting's (`App::split_body` in `sheet.rs`, one
+  helper for both): the sheet over the table, the rule between them, its
+  height, folding and Ctrl+Shift+E the log's. No report column, no trace.
 - **The sheet**: a title row (30, frame) with the mix's name in Title
   Bold, what it mixes on hover, its count or "Adjusting run 7" in pencil,
   and at the right Export (the title row's whole-sheet action, as

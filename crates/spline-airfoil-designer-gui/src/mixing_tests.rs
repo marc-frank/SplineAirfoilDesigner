@@ -943,8 +943,7 @@ fn stored_mixes_keep_unique_names() {
     h.run_steps(2);
     assert!(h.state().status.starts_with(&format!("Updated run {number}")), "{}", h.state().status);
     let key = h.state().projects.run(number).unwrap().airfoil;
-    assert_ne!(h.state().projects.airfoil_name(key), taken);
-    assert!(h.state().projects.airfoil_name(key).starts_with(&taken), "{}", h.state().projects.airfoil_name(key));
+    assert_eq!(h.state().projects.airfoil_name(key), format!("{taken} (2)"));
     unique(&h);
 }
 
