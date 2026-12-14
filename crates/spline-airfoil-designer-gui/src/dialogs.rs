@@ -17,11 +17,12 @@ use std::time::Duration;
 use web_time::Instant;
 
 use eframe::egui::{self, Align, Layout, RichText, Ui};
-use spline_airfoil_designer::formatting::{format_count, format_count_with, number};
+use spline_airfoil_designer::formatting::{format_count_with, number};
 use spline_airfoil_designer::io::{Finding, LoadFrame, ParsedAirfoil};
 use spline_airfoil_designer::Vec2;
 
 use crate::app::{App, DEFAULT_SCROLL_MS, DEFAULT_ZOOM_MS};
+use crate::i18n::{self, FluentValue};
 use crate::overlays::QUANTITIES;
 use crate::plots::View;
 use crate::store::Store;
@@ -32,6 +33,31 @@ use crate::widgets::{self, form_row, muted, Field, IntOptions};
 /// in full, then its files) and the suffix.
 pub const CAD_FORMATS: [(&str, &str, &str); 3] = [("STEP", "STEP AP214 (*.step)", ".step"), ("IGES", "IGES 5.3 (*.igs)", ".igs"), ("DXF", "DXF R2000 (*.dxf)", ".dxf")];
 const CAD_UNITS: [&str; 3] = ["mm", "m", "inch"];
+
+/// A unit of Export CAD as its segment shows it: the symbols as they are,
+/// the inch in words of the language (the kept value stays "inch").
+fn unit_label(unit: &'static str) -> &'static str {
+    match unit {
+        "inch" => i18n::s("dialogs-cad-unit-inch"),
+        other => other,
+    }
+}
+
+/// Where a file or folder name goes in a message that the progress
+/// dialogs cut around it ([`around_name`]).
+const NAME_SLOT: &str = "\u{E000}";
+
+/// A message with a name in it, as the text before the name and the text
+/// after it (the dialog cuts the name in the middle where it is long, and
+/// keeps the words around it whole): the message is formatted with
+/// [`NAME_SLOT`] for its `$name`-like argument, given in `args`.
+fn around_name<'a>(id: &str, args: &[(&'a str, FluentValue<'a>)]) -> (String, String) {
+    let text = i18n::tf(id, args);
+    match text.split_once(NAME_SLOT) {
+        Some((before, after)) => (before.to_string(), after.to_string()),
+        None => (text, String::new()),
+    }
+}
 
 /// The Export CAD choices.
 #[derive(Debug, Clone, PartialEq)]
@@ -192,11 +218,11 @@ impl ReadReport {
     /// The window's title.
     pub fn title(&self) -> &'static str {
         if self.has_mistakes() {
-            "Mistakes in the airfoil file"
+            i18n::s("dialogs-read-title-mistakes")
         } else if self.verb == "Pasted" {
-            "Paste airfoil"
+            i18n::s("dialogs-read-title-paste")
         } else {
-            "Open airfoil"
+            i18n::s("dialogs-read-title-open")
         }
     }
 
@@ -291,20 +317,50 @@ impl ReadReport {
     }
 
     /// The status verb for the corrections chosen and the placing:
-    /// "Loaded with all 2 corrections, normalized", "Pasted as read".
+    /// "Loaded with all 2 corrections, normalized", "Pasted as read". The
+    /// first word is the verb as `App::set_airfoil` takes it ("Loaded",
+    /// "Pasted"); what follows it is [`Self::how`].
     fn verb(&self) -> String {
-        let (made, all) = (self.accept.iter().filter(|a| **a).count(), self.accept.len());
-        let corrections = match made {
-            _ if all == 0 => String::new(),
-            0 => " as read".to_string(),
-            1 if all == 1 => " with its correction".to_string(),
-            m if m == all => format!(" with all {all} corrections"),
-            m => format!(" with {m} of {all} corrections"),
-        };
-        let placed = placed_words(self.frame);
-        let comma = if corrections.is_empty() || placed.is_empty() { "" } else { "," };
-        let space = if placed.is_empty() { "" } else { " " };
-        format!("{}{corrections}{comma}{space}{placed}", self.verb)
+        let how = self.how();
+        if how.is_empty() {
+            self.verb.clone()
+        } else {
+            format!("{} {how}", self.verb)
+        }
+    }
+
+    /// How the airfoil loads, in the active language, one message: the
+    /// corrections chosen and the placing ("with all 2 corrections,
+    /// normalized", "as read"), or nothing.
+    pub fn how(&self) -> String {
+        load_how(self.accept.iter().filter(|a| **a).count(), self.accept.len(), self.frame)
+    }
+}
+
+/// How an airfoil loads with `made` of its `all` corrections, placed in
+/// `frame` ([`ReadReport::how`]).
+fn load_how(made: usize, all: usize, frame: LoadFrame) -> String {
+    let corrections = match made {
+        _ if all == 0 => "none",
+        0 => "as-read",
+        1 if all == 1 => "its",
+        m if m == all => "all",
+        _ => "some",
+    };
+    let placed = placed_key(frame);
+    if (corrections, placed) == ("none", "none") {
+        return String::new();
+    }
+    i18n::tf("dialogs-load-how", &[("corrections", corrections.into()), ("placed", placed.into()), ("made", made.into()), ("all", all.into())])
+}
+
+/// The placing of an airfoil as a message's selector.
+fn placed_key(frame: LoadFrame) -> &'static str {
+    match (frame.normalize, frame.align) {
+        (false, false) => "none",
+        (true, false) => "normalized",
+        (false, true) => "aligned",
+        (true, true) => "both",
     }
 }
 
@@ -313,19 +369,23 @@ impl ReadReport {
 pub fn placed_words(frame: LoadFrame) -> &'static str {
     match (frame.normalize, frame.align) {
         (false, false) => "",
-        (true, false) => "normalized",
-        (false, true) => "aligned",
-        (true, true) => "normalized and aligned",
+        (true, false) => i18n::s("dialogs-placed-normalized"),
+        (false, true) => i18n::s("dialogs-placed-aligned"),
+        (true, true) => i18n::s("dialogs-placed-both"),
     }
 }
 
 /// The load window's title for several files.
-pub const LOAD_MANY: &str = "Open airfoils";
+fn load_many_title() -> &'static str {
+    i18n::s("dialogs-load-many-title")
+}
 
 /// The title of the dialog that shows how far the files for it are read.
 /// Not the load window's: a dialog keeps its place by its title, and the
 /// load window opens anew, centred at its own size.
-pub const READING_AIRFOILS: &str = "Opening airfoils";
+fn reading_airfoils_title() -> &'static str {
+    i18n::s("dialogs-reading-airfoils-title")
+}
 
 /// A file of several that could not be read at all: listed with why, and
 /// not loaded.
@@ -417,17 +477,19 @@ impl LoadMany {
 
     /// The window's Load button: "Load 3 airfoils".
     pub fn load_label(&self) -> String {
-        format!("Load {}", format_count(self.readable(), "airfoil"))
+        i18n::tf("dialogs-load-airfoils", &[("count", i18n::count(self.readable()))])
     }
 }
 
 /// The check boxes that place an airfoil as it loads (the load window):
 /// their text and tooltip.
-pub const NORMALIZE: (&str, &str) = (
-    "Normalize to unit chord",
-    "Move the leading edge to (0, 0) and scale the chord to 1,\ndividing data in percent of the chord by 100 first.",
-);
-pub const ALIGN: (&str, &str) = ("Align the chord with the x axis", "Turn the outline about its leading edge until the chord is level.");
+fn normalize_texts() -> (&'static str, &'static str) {
+    (i18n::s("dialogs-normalize"), i18n::s("dialogs-normalize-tip"))
+}
+
+fn align_texts() -> (&'static str, &'static str) {
+    (i18n::s("dialogs-align"), i18n::s("dialogs-align-tip"))
+}
 
 /// New NACA airfoil: the digits, the points a side, the trailing edge; the
 /// decoded airfoil's outline, drawn once per digits and trailing edge.
@@ -545,7 +607,9 @@ enum Answer {
 /// About window, so every copy of the app carries it, a lone executable too.
 pub const FONT_LICENCE: &str = include_str!("../assets/fonts/OFL-B612.txt");
 /// The app's one line, in the About window.
-pub const ABOUT_LINE: &str = "Fits exact B-splines to airfoil coordinates for CAD.";
+fn about_line() -> &'static str {
+    i18n::s("dialogs-about-line")
+}
 /// Where the source is.
 pub const SOURCE: &str = "https://github.com/marc-frank/SplineAirfoilDesigner";
 
@@ -561,8 +625,12 @@ enum Host {
 /// control takes the focus (a dialog without a form gives it to a button
 /// itself, by `focus_here` before it), and whether it is to come to the
 /// front and take the keys again (a window open already, asked for again).
+/// `key` is what the dialog keeps its state by (its place, its focus):
+/// the title, or a name that stays when the language changes, for a
+/// window the main window asks about ([`modeless_has_keys`]).
 struct Spec<'a> {
     title: &'a str,
+    key: &'a str,
     width: f32,
     host: Host,
     focus_first: bool,
@@ -571,11 +639,13 @@ struct Spec<'a> {
 
 impl<'a> Spec<'a> {
     fn modal(title: &'a str, width: f32) -> Self {
-        Spec { title, width, host: Host::Modal, focus_first: true, raise: false }
+        Spec { title, key: title, width, host: Host::Modal, focus_first: true, raise: false }
     }
 
-    fn modeless(title: &'a str, width: f32) -> Self {
-        Spec { title, width, host: Host::Modeless, focus_first: true, raise: false }
+    /// A window that leaves the main window live, titled `title`, kept by
+    /// `key`.
+    fn modeless(key: &'a str, title: &'a str, width: f32) -> Self {
+        Spec { title, key, width, host: Host::Modeless, focus_first: true, raise: false }
     }
 
     fn focus_later(mut self) -> Self {
@@ -589,7 +659,8 @@ impl<'a> Spec<'a> {
     }
 }
 
-/// The titles of the windows that leave the main window live.
+/// The keys of the windows that leave the main window live (their titles
+/// in English, which they keep in every language).
 pub const PREFERENCES: &str = "Preferences";
 pub const SHORTCUTS: &str = "Keyboard shortcuts";
 
@@ -661,7 +732,7 @@ fn room(ui: &Ui) -> f32 {
 fn open_dialog(ctx: &egui::Context, p: &Palette, spec: Spec, content: impl FnOnce(&mut Ui) -> Answer) -> Answer {
     let main_height = ctx.input(|i| i.viewport().inner_rect.map(|r| r.height())).unwrap_or_else(|| ctx.content_rect().height());
     let inset = size::INSET;
-    let title = spec.title.to_string();
+    let title = spec.key.to_string();
     // Not shown in the pass before: it opens now, and finds its place and
     // its first control anew. Asked for again while open, it gives its
     // first control the keys again.
@@ -707,7 +778,7 @@ fn body(ui: &mut Ui, spec: &Spec, content: impl FnOnce(&mut Ui) -> Answer) -> An
     ui.set_width(spec.width - 2.0 * size::INSET);
     ui.spacing_mut().item_spacing.y = size::CONTROL_GAP;
     if spec.focus_first {
-        focus_here(ui, spec.title);
+        focus_here(ui, spec.key);
     }
     content(ui)
 }
@@ -715,7 +786,7 @@ fn body(ui: &mut Ui, spec: &Spec, content: impl FnOnce(&mut Ui) -> Answer) -> An
 /// A dialog inside the main window (the browser; under test): a modal over
 /// the scrim, or a window that leaves the main window live.
 fn embedded(ctx: &egui::Context, p: &Palette, spec: Spec, content: impl FnOnce(&mut Ui) -> Answer) -> Answer {
-    let id = egui::Id::unique(("dialog", spec.title));
+    let id = egui::Id::unique(("dialog", spec.key));
     let frame = dialog_frame(ctx, p);
     let titled = |ui: &mut Ui, content: Box<dyn FnOnce(&mut Ui) -> Answer + '_>| {
         // The title, Title Bold at the left, then the body 8 below it.
@@ -729,7 +800,7 @@ fn embedded(ctx: &egui::Context, p: &Palette, spec: Spec, content: impl FnOnce(&
     // nothing moves under the caret or the pointer as its content changes
     // (egui keeps it inside the window).
     let screen = ctx.content_rect();
-    let placed_id = placed_id(spec.title);
+    let placed_id = placed_id(spec.key);
     let placed: Option<(f32, bool)> = ctx.data(|d| d.get_temp(placed_id));
     let mut sizing = false;
     let (mut answer, rect) = match spec.host {
@@ -755,7 +826,7 @@ fn embedded(ctx: &egui::Context, p: &Palette, spec: Spec, content: impl FnOnce(&
             if let (true, Some(_)) = (spec.raise, placed) {
                 ctx.move_to_top(egui::LayerId::new(egui::Order::Middle, id));
             }
-            let had_keys = had_keys_id(spec.title);
+            let had_keys = had_keys_id(spec.key);
             let shown = window.show(ctx, |ui| {
                 sizing = ui.is_sizing_pass();
                 // Esc closes it while it has the keys: egui takes the
@@ -807,7 +878,7 @@ fn widget_has_keys(ui: &Ui) -> bool {
 /// back to the front); one asked for again comes to the front.
 fn in_window(ctx: &egui::Context, p: &Palette, spec: Spec, content: impl FnOnce(&mut Ui) -> Answer) -> Answer {
     let width = spec.width;
-    let placed_id = placed_id(spec.title);
+    let placed_id = placed_id(spec.key);
     let placed: Option<Placed> = ctx.data(|d| d.get_temp(placed_id));
     let (main_inner, main_outer, main_focused, main_minimized, main_scale) = ctx.input(|i| {
         let v = i.viewport();
@@ -839,7 +910,7 @@ fn in_window(ctx: &egui::Context, p: &Palette, spec: Spec, content: impl FnOnce(
         // centred at its own height, not grown downward from a short one.
         None => builder.with_inner_size([width, (main_height - size::DIALOG_CLEARANCE).max(size::DIALOG_TEXT_MIN)]).with_visible(false),
     };
-    let (title, modal, raise) = (spec.title, spec.host == Host::Modal, spec.raise);
+    let (title, modal, raise) = (spec.key, spec.host == Host::Modal, spec.raise);
     let mut content = Some(content);
     let sheet = p.sheet;
     ctx.show_viewport_immediate(egui::ViewportId::from_hash_of(("dialog", title)), builder, |ui, _class| {
@@ -1210,14 +1281,14 @@ fn repaint_while_working(ctx: &egui::Context, background: bool, slice: Duration)
 
 /// The dialog of work that shows how far it is (opening and saving a
 /// project, reading airfoil files, saving spline files): what it is doing,
-/// `doing` (the text before the object, and the object, a file name cut
-/// in the middle where it is long), the bar at the share done, what Cancel
-/// leaves (`leaves`, the text around a file name), and Cancel. The work
-/// goes on while it is open.
-fn progress_dialog(ctx: &egui::Context, p: &Palette, title: &str, doing: (&str, &str), leaves: (&str, &str, &str), share: f32) -> Answer {
+/// `doing` (the text before the object, the object, a file name cut in
+/// the middle where it is long, and the text after it), the bar at the
+/// share done, what Cancel leaves (`leaves`, the text around a file name),
+/// and Cancel. The work goes on while it is open.
+fn progress_dialog(ctx: &egui::Context, p: &Palette, title: &str, doing: (&str, &str, &str), leaves: (&str, &str, &str), share: f32) -> Answer {
     open_dialog(ctx, p, Spec::modal(title, size::DIALOG_CONFIRM).focus_later(), |ui| {
         let reading = egui::FontId::proportional(typeface::READING);
-        let line = cut_name(ui, doing.0, doing.1, "", &reading, ui.available_width());
+        let line = cut_name(ui, doing.0, doing.1, doing.2, &reading, ui.available_width());
         ui.add(egui::Label::new(RichText::new(line).size(typeface::READING).color(p.ink)).truncate()).on_hover_text(doing.1);
         ui.add_space(size::LABEL_GAP - ui.spacing().item_spacing.y);
         progress_row(ui, p, share);
@@ -1225,7 +1296,7 @@ fn progress_dialog(ctx: &egui::Context, p: &Palette, title: &str, doing: (&str, 
         let line = cut_name(ui, leaves.0, leaves.1, leaves.2, &base, ui.available_width());
         ui.add(egui::Label::new(RichText::new(line).color(p.pencil)).truncate());
         group_gap(ui);
-        match buttons(ui, p, &[Button::new("Cancel")], Some(0), Some(title)) {
+        match buttons(ui, p, &[Button::new(i18n::s("dialogs-cancel"))], Some(0), Some(title)) {
             Some(_) => Answer::Reject,
             None => Answer::Open,
         }
@@ -1236,9 +1307,9 @@ fn progress_dialog(ctx: &egui::Context, p: &Palette, title: &str, doing: (&str, 
 /// 8.10): whole percent, 99% at most while the work is not done.
 fn progress_row(ui: &mut Ui, p: &Palette, share: f32) {
     let percent = ((share.clamp(0.0, 1.0) * 100.0).floor() as i32).min(99);
-    let label = format!("{percent}%");
+    let label = i18n::tf("dialogs-percent", &[("percent", percent.into())]);
     let font = egui::FontId::proportional(typeface::BASE);
-    let label_width = crate::fonts::layout_width(ui, "100%", &font);
+    let label_width = crate::fonts::layout_width(ui, &i18n::tf("dialogs-percent", &[("percent", 100.into())]), &font);
     ui.horizontal(|ui| {
         ui.set_min_height(typeface::READING_LINE);
         ui.spacing_mut().item_spacing.x = size::LABEL_GAP;
@@ -1254,34 +1325,46 @@ fn progress_row(ui: &mut Ui, p: &Palette, share: f32) {
 /// thickness, by `Naca4`'s own rule (no camber without its position).
 pub fn decode(code: &str) -> String {
     if code.chars().count() != 4 || !code.chars().all(|c| c.is_ascii_digit()) {
-        return "Type four digits: the camber, its position and the thickness.".into();
+        return i18n::t("dialogs-naca-type-digits");
     }
     let digit = |i: usize| code.as_bytes()[i] - b'0';
     let (m, position, t) = (digit(0), digit(1), u32::from(digit(2)) * 10 + u32::from(digit(3)));
-    let head = format!("NACA {code}:");
-    match (m, position, t) {
-        (0, 0, 0) => format!("{head} no thickness and no camber, a flat line along the chord."),
-        (_, _, 0) if m > 0 && position > 0 => format!("{head} no thickness, only the camber line of {m}% at {}% chord.", 10 * position),
-        (_, _, 0) => format!("{head} no thickness and no camber, a flat line along the chord."),
-        (0, 0, _) => format!("{head} symmetric, {t}% thick."),
-        (0, _, _) => format!("{head} symmetric, {t}% thick. The position digit has no effect without camber."),
+    let id = match (m, position, t) {
+        (0, 0, 0) => "dialogs-naca-flat",
+        (_, _, 0) if m > 0 && position > 0 => "dialogs-naca-camber-line",
+        (_, _, 0) => "dialogs-naca-flat",
+        (0, 0, _) => "dialogs-naca-symmetric",
+        (0, _, _) => "dialogs-naca-symmetric-position",
         // Two lines at most (the dialog keeps their room): the position is
         // named as the digit it is.
-        (_, 0, _) => format!("{head} symmetric, {t}% thick. A {m}% camber needs a second digit of 1 to 9."),
-        _ => format!("{head} {m}% camber at {}% chord, {t}% thick.", 10 * position),
-    }
+        (_, 0, _) => "dialogs-naca-symmetric-camber",
+        _ => "dialogs-naca-cambered",
+    };
+    i18n::tf(
+        id,
+        &[
+            ("code", code.into()),
+            ("camber", m.to_string().into()),
+            ("position", (10 * u32::from(position)).to_string().into()),
+            ("thickness", t.to_string().into()),
+        ],
+    )
 }
 
 /// The points a side a fitted or NACA airfoil is made with, said under the
 /// field: the total (the trailing edge is shared) and the spacing.
 fn points_note(per_side: usize) -> String {
-    format!("{} in all, closer toward the leading and trailing edges", format_count((2 * per_side).saturating_sub(1), "point"))
+    i18n::tf("dialogs-points-note", &[("count", i18n::count((2 * per_side).saturating_sub(1)))])
 }
 
-/// The version line of the About window.
-fn version_line() -> String {
+/// The version line of the About window, and the name and the version as
+/// its copy icon copies them.
+fn version_texts() -> (String, String) {
+    let app = spline_airfoil_designer::APP_NAME;
+    let version = spline_airfoil_designer::VERSION;
     if cfg!(target_arch = "wasm32") {
-        return format!("Version {}, in the browser", spline_airfoil_designer::VERSION);
+        let args = [("app", app.into()), ("version", version.into())];
+        return (i18n::tf("dialogs-version-browser", &args), i18n::tf("dialogs-version-browser-copy", &args));
     }
     let system = match std::env::consts::OS {
         "windows" => "Windows",
@@ -1289,8 +1372,9 @@ fn version_line() -> String {
         "linux" => "Linux",
         other => other,
     };
-    let bits = if cfg!(target_pointer_width = "64") { "64-bit" } else { "32-bit" };
-    format!("Version {}, {system}, {bits}", spline_airfoil_designer::VERSION)
+    let bits = if cfg!(target_pointer_width = "64") { "64" } else { "32" };
+    let args = [("app", app.into()), ("version", version.into()), ("system", system.into()), ("bits", bits.into())];
+    (i18n::tf("dialogs-version-desktop", &args), i18n::tf("dialogs-version-desktop-copy", &args))
 }
 
 /// Opens a web address: in the system's browser, or a tab of the page's.
@@ -1437,7 +1521,7 @@ impl App {
                     group_gap(ui);
                     let mut labels = vec![c.accept.clone()];
                     labels.extend(c.other.clone());
-                    labels.push("Cancel".into());
+                    labels.push(i18n::t("dialogs-cancel"));
                     if let Some((name, noun)) = &c.named {
                         let wide = labels.iter().map(|l| button_width(ui, l)).sum::<f32>() + size::DIALOG_BUTTON_GAP * (labels.len() - 1) as f32;
                         if wide > ui.available_width() {
@@ -1448,7 +1532,7 @@ impl App {
                     if c.other.is_some() {
                         row.push(Button::new(&labels[1]).destructive(c.other_destructive));
                     }
-                    row.push(Button::new("Cancel"));
+                    row.push(Button::new(i18n::s("dialogs-cancel")));
                     let default = match c.default {
                         Choice::Accept => 0,
                         Choice::Other if c.other.is_some() => 1,
@@ -1495,7 +1579,7 @@ impl App {
                     group_gap(ui);
                     // Keep fitting is the default, and Esc's: a second Esc
                     // does not end the job.
-                    match buttons(ui, &p, &[Button::new(title), Button::new("Keep fitting")], Some(1), Some(title)) {
+                    match buttons(ui, &p, &[Button::new(title), Button::new(i18n::s("dialogs-keep-fitting"))], Some(1), Some(title)) {
                         Some(0) => Answer::Accept,
                         Some(_) => Answer::Reject,
                         None => Answer::Open,
@@ -1525,10 +1609,11 @@ impl App {
                     let enter = on_check && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
                     read_report_content(ui, &p, report, zoom_ms, true);
                     group_gap(ui);
+                    let cancel = Button::new(i18n::s("dialogs-cancel"));
                     let row: &[Button] = if report.has_mistakes() {
-                        &[Button::new("Load corrected"), Button::new("Load as read"), Button::new("Cancel")]
+                        &[Button::new(i18n::s("dialogs-load-corrected")), Button::new(i18n::s("dialogs-load-as-read")), cancel]
                     } else {
-                        &[Button::new("Load"), Button::new("Cancel")]
+                        &[Button::new(i18n::s("dialogs-load")), cancel]
                     };
                     match buttons(ui, &p, row, Some(0), None) {
                         Some(0) => Answer::Accept,
@@ -1544,7 +1629,7 @@ impl App {
                 match answer {
                     Answer::Open => true,
                     Answer::Reject => {
-                        self.set_status("Cancelled: the airfoil was not loaded");
+                        self.set_status(i18n::s("dialogs-airfoil-not-loaded"));
                         false
                     }
                     Answer::Accept => {
@@ -1565,11 +1650,11 @@ impl App {
                 }
             }
             Dialog::About { licence } => {
-                let answer = open_dialog(ctx, &p, Spec::modal(&format!("About {}", spline_airfoil_designer::APP_NAME), size::DIALOG_WIDE).focus_later(), |ui| {
+                let title = i18n::tf("dialogs-about-title", &[("app", spline_airfoil_designer::APP_NAME.into())]);
+                let answer = open_dialog(ctx, &p, Spec::modal(&title, size::DIALOG_WIDE).focus_later(), |ui| {
                     about_content(ui, &p, licence);
                     group_gap(ui);
-                    let title = format!("About {}", spline_airfoil_designer::APP_NAME);
-                    match buttons(ui, &p, &[Button::new("Close")], Some(0), Some(&title)) {
+                    match buttons(ui, &p, &[Button::new(i18n::s("dialogs-close"))], Some(0), Some(&title)) {
                         Some(_) => Answer::Reject,
                         None => Answer::Open,
                     }
@@ -1578,16 +1663,16 @@ impl App {
             }
             Dialog::PointsPerSide { value } => {
                 let name = self.airfoil.as_ref().map(|a| a.display_name()).unwrap_or_default();
-                let answer = open_dialog(ctx, &p, Spec::modal("Save fitted airfoil", size::DIALOG_CONFIRM), |ui| {
-                    sentence(ui, &p, &format!("Save the fitted curve of {name} as coordinates in a .dat file."));
+                let answer = open_dialog(ctx, &p, Spec::modal(i18n::s("dialogs-save-airfoil-title"), size::DIALOG_CONFIRM), |ui| {
+                    sentence(ui, &p, &i18n::tf("dialogs-save-airfoil", &[("name", name.into())]));
                     group_gap(ui);
-                    row(ui, &p, "Points per side", "", |ui| {
-                        let f = Field::new(control_width(ui), "Spaced closer toward the leading and trailing edge");
+                    row(ui, &p, i18n::s("dialogs-points-per-side"), "", |ui| {
+                        let f = Field::new(control_width(ui), i18n::s("dialogs-points-per-side-tip"));
                         widgets::int_field(ui, &p, "points_per_side", value, (3, 100_000), f, IntOptions::default());
                     });
                     note(ui, &p, &points_note(*value), false);
                     group_gap(ui);
-                    match buttons(ui, &p, &[Button::new("Choose file..."), Button::new("Cancel")], Some(0), None) {
+                    match buttons(ui, &p, &[Button::new(i18n::s("dialogs-choose-file")), Button::new(i18n::s("dialogs-cancel"))], Some(0), None) {
                         Some(0) => Answer::Accept,
                         Some(_) => Answer::Reject,
                         None => Answer::Open,
@@ -1600,7 +1685,7 @@ impl App {
                         false
                     }
                     Answer::Reject => {
-                        self.set_status("Save cancelled");
+                        self.set_status(i18n::s("dialogs-save-cancelled"));
                         false
                     }
                     Answer::Open => true,
@@ -1609,10 +1694,12 @@ impl App {
             Dialog::Opening(opening) => {
                 // Reads on, then shows how far it is.
                 let more = opening.read(self.file_slice);
-                let leaves = ("Cancel leaves the open project as it was.", "", "");
-                match progress_dialog(ctx, &p, "Open project", ("Reading ", &opening.name()), leaves, opening.progress()) {
+                let leaves = (i18n::s("dialogs-open-leaves"), "", "");
+                let name = opening.name();
+                let (before, after) = around_name("dialogs-reading", &[("name", NAME_SLOT.into())]);
+                match progress_dialog(ctx, &p, i18n::s("dialogs-open-project-title"), (&before, &name, &after), leaves, opening.progress()) {
                     Answer::Reject => {
-                        self.set_status("Open cancelled");
+                        self.set_status(i18n::s("dialogs-open-cancelled"));
                         false
                     }
                     _ if more => {
@@ -1630,9 +1717,13 @@ impl App {
                 // Writes on, then shows how far it is.
                 let more = saving.write(self.file_slice);
                 let name = saving.name();
-                match progress_dialog(ctx, &p, "Save project", ("Writing ", &name), ("Cancel leaves ", &name, " as it was."), saving.progress()) {
+                let (before, after) = around_name("dialogs-writing", &[("name", NAME_SLOT.into())]);
+                let (leaves_before, leaves_after) = around_name("dialogs-save-leaves", &[("name", NAME_SLOT.into())]);
+                let doing = (before.as_str(), name.as_str(), after.as_str());
+                let leaves = (leaves_before.as_str(), name.as_str(), leaves_after.as_str());
+                match progress_dialog(ctx, &p, i18n::s("dialogs-save-project-title"), doing, leaves, saving.progress()) {
                     Answer::Reject => {
-                        self.set_status("Save cancelled");
+                        self.set_status(i18n::s("dialogs-save-cancelled"));
                         false
                     }
                     _ if more => {
@@ -1652,11 +1743,13 @@ impl App {
                 // waited for: the window looks again in a slice's time.
                 let background = reading.in_background();
                 let more = reading.read(if background { Duration::ZERO } else { self.file_slice });
-                let files = format_count(reading.count(), "file");
-                let leaves = ("Cancel leaves the project as it was.", "", "");
-                match progress_dialog(ctx, &p, READING_AIRFOILS, ("Reading ", &files), leaves, reading.progress()) {
+                let n = i18n::count(reading.count());
+                let files = i18n::tf("dialogs-files", &[("count", n.clone())]);
+                let (before, after) = around_name("dialogs-reading-files", &[("count", n), ("files", NAME_SLOT.into())]);
+                let leaves = (i18n::s("dialogs-project-leaves"), "", "");
+                match progress_dialog(ctx, &p, reading_airfoils_title(), (&before, &files, &after), leaves, reading.progress()) {
                     Answer::Reject => {
-                        self.set_status("Cancelled: the airfoils were not loaded");
+                        self.set_status(i18n::s("dialogs-airfoils-not-loaded"));
                         false
                     }
                     _ if more => {
@@ -1675,10 +1768,10 @@ impl App {
                 // (the desktop) are not waited for.
                 let background = saving.in_background();
                 let more = saving.write(if background { Duration::ZERO } else { self.file_slice });
-                let doing = format!("Writing {} to ", format_count(saving.count(), "spline file"));
+                let (before, after) = around_name("dialogs-writing-splines", &[("count", i18n::count(saving.count())), ("folder", NAME_SLOT.into())]);
                 // The browser writes them all at the end.
-                let leaves = if cfg!(target_arch = "wasm32") { "Cancel saves none of them." } else { "Cancel keeps the files written so far." };
-                match progress_dialog(ctx, &p, "Save splines", (&doing, saving.folder()), (leaves, "", ""), saving.progress()) {
+                let leaves = if cfg!(target_arch = "wasm32") { i18n::s("dialogs-splines-leave-none") } else { i18n::s("dialogs-splines-leave-written") };
+                match progress_dialog(ctx, &p, i18n::s("dialogs-save-splines-title"), (&before, saving.folder(), &after), (leaves, "", ""), saving.progress()) {
                     Answer::Reject => {
                         let Dialog::SavingSplines(saving) = dialog else { unreachable!() };
                         self.cancel_saving_splines(saving);
@@ -1708,18 +1801,18 @@ impl App {
     /// them all; Load {n} airfoils, Cancel. The list takes the keys first;
     /// Enter loads, also on a check box.
     fn load_many_dialog(&mut self, ctx: &egui::Context, p: &Palette, many: &mut LoadMany) -> bool {
-        const NONE_READ: &str = "None of the files could be read";
+        let none_read = i18n::s("dialogs-none-read");
         let zoom_ms = self.zoom_ms;
         let (load, readable) = (many.load_label(), many.readable());
-        let answer = open_dialog(ctx, p, Spec::modal(LOAD_MANY, size::DIALOG_LOAD_MANY).focus_later(), |ui| {
+        let answer = open_dialog(ctx, p, Spec::modal(load_many_title(), size::DIALOG_LOAD_MANY).focus_later(), |ui| {
             let on_check = ui.memory(|m| m.focused()).is_some_and(|f| many.checks.contains(&f));
             let enter = on_check && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
             load_many_content(ui, p, many, zoom_ms);
             group_gap(ui);
             if readable == 0 {
-                reason(ui, p, Some(NONE_READ));
+                reason(ui, p, Some(none_read));
             }
-            let row = [Button::new(&load).enabled(readable > 0, NONE_READ), Button::new("Cancel")];
+            let row = [Button::new(&load).enabled(readable > 0, none_read), Button::new(i18n::s("dialogs-cancel"))];
             match buttons(ui, p, &row, Some(0), None) {
                 Some(0) => Answer::Accept,
                 Some(_) => Answer::Reject,
@@ -1730,7 +1823,7 @@ impl App {
         match answer {
             Answer::Open => true,
             Answer::Reject => {
-                self.set_status("Cancelled: the airfoils were not loaded");
+                self.set_status(i18n::s("dialogs-airfoils-not-loaded"));
                 false
             }
             Answer::Accept => {
@@ -1745,15 +1838,16 @@ impl App {
     /// are typed, the profile they make, Create when there are four.
     fn naca_dialog(&mut self, ctx: &egui::Context, p: &Palette, naca: &mut Naca) -> bool {
         let valid = naca.code.len() == 4 && naca.code.chars().all(|c| c.is_ascii_digit());
-        let create = if valid { format!("Create NACA {}", naca.code) } else { "Create NACA airfoil".to_string() };
-        let answer = open_dialog(ctx, p, Spec::modal("New NACA airfoil", size::DIALOG_NARROW), |ui| {
+        let create_code = |code: &str| i18n::tf("dialogs-naca-create", &[("code", code.into())]);
+        let create = if valid { create_code(&naca.code) } else { i18n::t("dialogs-naca-create-airfoil") };
+        let answer = open_dialog(ctx, p, Spec::modal(i18n::s("dialogs-naca-title"), size::DIALOG_NARROW), |ui| {
             // Two lines kept, the longest it says: the form stays put.
             sentence_in(ui, p, &decode(&naca.code), 2);
             ui.add_space(size::LABEL_GAP - ui.spacing().item_spacing.y);
             naca_profile(ui, p, naca, valid);
             group_gap(ui);
-            row(ui, p, "Digits", "", |ui| {
-                let tip = crate::i18n::s("dialog-naca-digits-tip");
+            row(ui, p, i18n::s("dialogs-naca-digits"), "", |ui| {
+                let tip = i18n::s("dialogs-naca-digits-tip");
                 let width = widgets::spin_width(ui, &["0000"]);
                 widgets::text_field(ui, p, "naca_code", &mut naca.code, width, "", 0).on_hover_text(tip);
                 // Digits only, four at most: a pasted name with its digits keeps them.
@@ -1761,23 +1855,23 @@ impl App {
                     naca.code = naca.code.chars().filter(char::is_ascii_digit).take(4).collect();
                 }
             });
-            row(ui, p, "Points per side", "", |ui| {
-                let f = Field::new(control_width(ui), "Spaced closer toward the leading and trailing edge");
+            row(ui, p, i18n::s("dialogs-points-per-side"), "", |ui| {
+                let f = Field::new(control_width(ui), i18n::s("dialogs-points-per-side-tip"));
                 widgets::int_field(ui, p, "naca_points", &mut naca.per_side, (10, NACA_POINTS), f, IntOptions::default());
             });
             note(ui, p, &points_note(naca.per_side), false);
-            row(ui, p, "Trailing edge", "", |ui| {
+            row(ui, p, i18n::s("dialogs-trailing-edge"), "", |ui| {
                 let items = [
-                    (true, "Closed", crate::i18n::s("dialog-naca-closed-tip")),
-                    (false, "Open", crate::i18n::s("dialog-naca-open-tip")),
+                    (true, i18n::s("dialogs-naca-closed"), i18n::s("dialog-naca-closed-tip")),
+                    (false, i18n::s("dialogs-naca-open"), i18n::s("dialog-naca-open-tip")),
                 ];
                 widgets::segmented_by_labels(ui, p, &mut naca.closed, &items);
             });
             group_gap(ui);
-            const WHY: &str = "Type four digits, such as 2412 or 0012";
-            reason(ui, p, (!valid).then_some(WHY));
-            let widest = button_width(ui, "Create NACA 0000").max(button_width(ui, "Create NACA airfoil"));
-            match buttons(ui, p, &[Button::new(&create).enabled(valid, WHY).at_least(widest), Button::new("Cancel")], Some(0), None) {
+            let why = i18n::s("dialogs-naca-why");
+            reason(ui, p, (!valid).then_some(why));
+            let widest = button_width(ui, &create_code("0000")).max(button_width(ui, i18n::s("dialogs-naca-create-airfoil")));
+            match buttons(ui, p, &[Button::new(&create).enabled(valid, why).at_least(widest), Button::new(i18n::s("dialogs-cancel"))], Some(0), None) {
                 Some(0) => Answer::Accept,
                 Some(_) => Answer::Reject,
                 None => Answer::Open,
@@ -1804,40 +1898,38 @@ impl App {
         // The chord the airfoil's lengths are given in.
         let chord = self.airfoil.as_ref().map(|a| a.chord_frame().length);
         let what = match self.projects.shown_run {
-            Some(run) => format!("Export the fitted curve of {name}, run {run}, as exact B-splines."),
-            None => format!("Export the fitted curve of {name} as exact B-splines."),
+            Some(run) => i18n::tf("dialogs-cad-what-run", &[("name", name.into()), ("run", run.to_string().into())]),
+            None => i18n::tf("dialogs-cad-what", &[("name", name.into())]),
         };
-        let answer = open_dialog(ctx, p, Spec::modal("Export CAD", size::DIALOG_FORM), |ui| {
+        let answer = open_dialog(ctx, p, Spec::modal(i18n::s("dialogs-cad-title"), size::DIALOG_FORM), |ui| {
             sentence(ui, p, &what);
             group_gap(ui);
-            row(ui, p, "Format", "", |ui| {
+            row(ui, p, i18n::s("dialogs-cad-format"), "", |ui| {
                 let items: Vec<(usize, &str, &str)> = CAD_FORMATS.iter().enumerate().map(|(k, f)| (k, f.0, f.1)).collect();
                 widgets::segmented_by_labels(ui, p, &mut choice.format, &items);
             });
             let (_, filter, suffix) = CAD_FORMATS[choice.format];
             let full = filter.split(" (").next().unwrap_or(filter);
-            note(ui, p, &format!("{full}, written as {suffix}"), false);
-            row(ui, p, "Units", "", |ui| {
-                let items: Vec<(&'static str, &str, &str)> = CAD_UNITS.iter().map(|u| (*u, *u, "")).collect();
+            note(ui, p, &i18n::tf("dialogs-cad-format-note", &[("format", full.into()), ("suffix", suffix.into())]), false);
+            row(ui, p, i18n::s("dialogs-cad-units"), "", |ui| {
+                let items: Vec<(&'static str, &str, &str)> = CAD_UNITS.iter().map(|u| (*u, unit_label(u), "")).collect();
                 widgets::segmented_by_labels(ui, p, &mut choice.units, &items);
             });
-            row(ui, p, "Scale", "", |ui| {
-                let f = Field::new(control_width(ui), crate::i18n::s("dialog-cad-scale-tip"));
+            row(ui, p, i18n::s("dialogs-scale"), "", |ui| {
+                let f = Field::new(control_width(ui), i18n::s("dialog-cad-scale-tip"));
                 widgets::scientific_field(ui, p, "cad_scale", &mut choice.scale, (1e-6, f64::INFINITY), 1.0, f);
             });
             if let Some(chord) = chord {
-                note(ui, p, &format!("The coordinates are multiplied by {}", number(choice.scale / chord, ".4g")), false);
+                note(ui, p, &i18n::tf("dialogs-cad-multiplied", &[("factor", number(choice.scale / chord, ".4g").into())]), false);
             }
-            widgets::labelled_row(ui, p, "Sections", size::DIALOG_LABEL, true, "", |ui| {
-                widgets::checkbox(ui, p, &mut choice.merge, "Merge sections into one curve").on_hover_text(
-                    crate::i18n::s("dialog-cad-merge-tip"),
-                );
+            widgets::labelled_row(ui, p, i18n::s("dialogs-cad-sections"), size::DIALOG_LABEL, true, "", |ui| {
+                widgets::checkbox(ui, p, &mut choice.merge, i18n::s("dialogs-cad-merge")).on_hover_text(i18n::s("dialogs-cad-merge-tip"));
             });
-            widgets::labelled_row(ui, p, "Trailing edge", size::DIALOG_LABEL, true, "", |ui| {
-                widgets::checkbox(ui, p, &mut choice.close_te, "Close a blunt trailing edge with a line");
+            widgets::labelled_row(ui, p, i18n::s("dialogs-trailing-edge"), size::DIALOG_LABEL, true, "", |ui| {
+                widgets::checkbox(ui, p, &mut choice.close_te, i18n::s("dialogs-cad-close-te"));
             });
             group_gap(ui);
-            match buttons(ui, p, &[Button::new("Export..."), Button::new("Cancel")], Some(0), None) {
+            match buttons(ui, p, &[Button::new(i18n::s("dialogs-cad-export")), Button::new(i18n::s("dialogs-cancel"))], Some(0), None) {
                 Some(0) => Answer::Accept,
                 Some(_) => Answer::Reject,
                 None => Answer::Open,
@@ -1850,7 +1942,7 @@ impl App {
                 false
             }
             Answer::Reject => {
-                self.set_status("Export cancelled");
+                self.set_status(i18n::s("dialogs-export-cancelled"));
                 false
             }
             Answer::Open => true,
@@ -1866,8 +1958,16 @@ impl App {
         let ended = update.download.as_mut().and_then(|d| d.poll());
         let downloading = update.download.is_some() && ended.is_none();
         let (mut stop, mut page) = (false, false);
-        let answer = open_dialog(ctx, p, Spec::modal("Update", size::DIALOG_DOCUMENT).focus_later(), |ui| {
-            let line = format!("{} {} is available. This is {}.", spline_airfoil_designer::APP_NAME, update.release.version, spline_airfoil_designer::VERSION);
+        let title = i18n::s("dialogs-update-title");
+        let answer = open_dialog(ctx, p, Spec::modal(title, size::DIALOG_DOCUMENT).focus_later(), |ui| {
+            let line = i18n::tf(
+                "dialogs-update-available",
+                &[
+                    ("app", spline_airfoil_designer::APP_NAME.into()),
+                    ("version", update.release.version.to_string().into()),
+                    ("current", spline_airfoil_designer::VERSION.into()),
+                ],
+            );
             sentence(ui, p, &line);
             group_gap(ui);
             // What changed: the release's notes, as a document, as tall as
@@ -1879,7 +1979,7 @@ impl App {
                 egui::ScrollArea::vertical().max_height(height).min_scrolled_height(height).auto_shrink([false, true]).show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     if update.release.notes.trim().is_empty() {
-                        ui.label(RichText::new("This release has no notes.").color(p.pencil));
+                        ui.label(RichText::new(i18n::s("dialogs-update-no-notes")).color(p.pencil));
                     } else {
                         crate::update::notes_ui(ui, p, &update.release.notes);
                     }
@@ -1897,23 +1997,25 @@ impl App {
                 Some(download) if downloading => {
                     group_gap(ui);
                     let base = egui::FontId::proportional(typeface::BASE);
-                    let line = cut_name(ui, "Downloading ", download.name(), "", &base, ui.available_width());
+                    let (before, after) = around_name("dialogs-downloading", &[("name", NAME_SLOT.into())]);
+                    let line = cut_name(ui, &before, download.name(), &after, &base, ui.available_width());
                     ui.add(egui::Label::new(RichText::new(line).color(p.ink)).truncate());
                     progress_row(ui, p, download.progress());
                     group_gap(ui);
-                    stop = buttons(ui, p, &[Button::new("Cancel")], Some(0), None).is_some();
+                    stop = buttons(ui, p, &[Button::new(i18n::s("dialogs-cancel"))], Some(0), None).is_some();
                     Answer::Open
                 }
                 _ => {
                     group_gap(ui);
-                    let label = update.release.file.as_ref().map_or("Open the release page", |file| file.kind.button());
+                    let (again, page_label, later) = (i18n::s("dialogs-try-again"), i18n::s("dialogs-open-release-page"), i18n::s("dialogs-later"));
+                    let label = update.release.file.as_ref().map_or(page_label, |file| file.kind.button());
                     let row: Vec<Button> = match &update.failed {
-                        Some(Failure::Download(_)) => vec![Button::new("Try again"), Button::new("Open the release page"), Button::new("Later")],
-                        Some(Failure::Page(_)) => vec![Button::new("Try again"), Button::new("Later")],
-                        None => vec![Button::new(label), Button::new("Later")],
+                        Some(Failure::Download(_)) => vec![Button::new(again), Button::new(page_label), Button::new(later)],
+                        Some(Failure::Page(_)) => vec![Button::new(again), Button::new(later)],
+                        None => vec![Button::new(label), Button::new(later)],
                     };
                     let last = row.len() - 1;
-                    match buttons(ui, p, &row, Some(0), Some("Update")) {
+                    match buttons(ui, p, &row, Some(0), Some(title)) {
                         Some(0) => Answer::Accept,
                         Some(k) if k == last => Answer::Reject,
                         Some(_) => {
@@ -1935,7 +2037,7 @@ impl App {
             }
             (_, Some(Err(e))) => {
                 update.download = None;
-                update.failed = Some(Failure::Download(format!("The download failed: {e}. Try again, or download it from the release page.")));
+                update.failed = Some(Failure::Download(i18n::tf("dialogs-download-failed", &[("reason", e.to_string().into())])));
                 true
             }
             (Answer::Accept, _) => match &update.failed {
@@ -1966,8 +2068,8 @@ impl App {
         let mut profiles = self.explorer.profiles;
         let section = prefs.section;
         let raise = std::mem::take(&mut prefs.raise);
-        let title = crate::i18n::s("prefs-title");
-        let answer = open_dialog(ctx, &p, Spec::modeless(title, size::DIALOG_WIDE).focus_later().raised(raise), |ui| {
+        let title = PREFERENCES;
+        let answer = open_dialog(ctx, &p, Spec::modeless(title, i18n::s("dialogs-prefs-title"), size::DIALOG_WIDE).focus_later().raised(raise), |ui| {
             let reset = |ui: &mut Ui, head: egui::Rect, name: &str, tip: &str, enabled: bool| {
                 let at = egui::Rect::from_min_size(egui::pos2(head.right() - size::CONTROL_HEIGHT, head.top()), egui::Vec2::splat(size::CONTROL_HEIGHT));
                 let r = on_top(ui, at, name, |ui| widgets::named_icon_button(ui, &p, Glyph::Reset, enabled, name, tip));
@@ -1981,11 +2083,11 @@ impl App {
             row(ui, &p, crate::i18n::s("prefs-mode"), "", |ui| {
                 let items: Vec<(ThemeMode, &str, &str)> = ThemeMode::ALL
                     .iter()
-                    .map(|m| (*m, m.label(), if *m == ThemeMode::System { crate::i18n::s("prefs-mode-system-tip") } else { "" }))
+                    .map(|m| (*m, m.label(), if *m == ThemeMode::System { i18n::s("dialogs-prefs-mode-system-tip") } else { "" }))
                     .collect();
                 widgets::segmented_by_labels(ui, &p, &mut mode, &items);
             });
-            row(ui, &p, crate::i18n::s("prefs-temperature"), "", |ui| {
+            row(ui, &p, i18n::s("dialogs-prefs-temperature"), "", |ui| {
                 let cool = crate::i18n::s("prefs-cool");
                 let warm = crate::i18n::s("prefs-warm");
                 ui.label(RichText::new(cool).color(p.pencil));
@@ -2001,8 +2103,8 @@ impl App {
             });
             let readout = match prefs.slider {
                 0 => crate::i18n::t("prefs-neutral"),
-                t if t < 0 => format!("{} {}", crate::i18n::s("prefs-cool"), -t),
-                t => format!("{} {t}", crate::i18n::s("prefs-warm")),
+                t if t < 0 => i18n::tf("dialogs-prefs-cool-by", &[("amount", (-t).to_string().into())]),
+                t => i18n::tf("dialogs-prefs-warm-by", &[("amount", t.to_string().into())]),
             };
             note(ui, &p, &readout, false);
             if reset(ui, appearance, crate::i18n::s("prefs-neutral"), crate::i18n::s("prefs-neutral-tip"), prefs.slider != 0) {
@@ -2019,17 +2121,17 @@ impl App {
                 });
             });
             group_gap(ui);
-            let motion = group_head(ui, &p, crate::i18n::s("prefs-motion"));
+            let motion = group_head(ui, &p, i18n::s("dialogs-prefs-motion"));
             if section == Section::Motion {
                 focus_here(ui, title);
             }
             let ms = IntOptions { step: 25, suffix: crate::i18n::s("prefs-ms-suffix"), zero: Some(crate::i18n::s("prefs-off")) };
             row(ui, &p, crate::i18n::s("prefs-scrolling"), "", |ui| {
-                let f = Field::new(control_width(ui), crate::i18n::s("prefs-scroll-ms-tip"));
+                let f = Field::new(control_width(ui), i18n::s("dialogs-prefs-scroll-ms-tip"));
                 widgets::int_field(ui, &p, "scroll_ms", &mut scroll, (0, 1000), f, ms);
             });
             row(ui, &p, crate::i18n::s("prefs-zooming"), "", |ui| {
-                let f = Field::new(control_width(ui), crate::i18n::s("prefs-zoom-ms-tip"));
+                let f = Field::new(control_width(ui), i18n::s("dialogs-prefs-zoom-ms-tip"));
                 widgets::int_field(ui, &p, "zoom_ms", &mut zoom, (0, 1000), f, ms);
             });
             let defaults = (DEFAULT_SCROLL_MS as usize, DEFAULT_ZOOM_MS as usize);
@@ -2039,11 +2141,11 @@ impl App {
             }
             group_gap(ui);
             group_head(ui, &p, crate::i18n::s("prefs-runs"));
-            widgets::labelled_row(ui, &p, crate::i18n::s("prefs-profiles"), size::DIALOG_LABEL, true, "", |ui| {
-                widgets::checkbox(ui, &p, &mut profiles, crate::i18n::s("prefs-profiles-show")).on_hover_text(crate::i18n::s("log-profiles-tip"));
+            widgets::labelled_row(ui, &p, i18n::s("dialogs-prefs-profiles"), size::DIALOG_LABEL, true, "", |ui| {
+                widgets::checkbox(ui, &p, &mut profiles, i18n::s("dialogs-prefs-profiles-show")).on_hover_text(i18n::s("dialogs-prefs-profiles-tip"));
             });
             group_gap(ui);
-            match buttons(ui, &p, &[Button::new(crate::i18n::s("prefs-close"))], Some(0), None) {
+            match buttons(ui, &p, &[Button::new(i18n::s("dialogs-close"))], Some(0), None) {
                 Some(_) => Answer::Reject,
                 None => Answer::Open,
             }
@@ -2083,7 +2185,7 @@ impl App {
         let p = self.palette.clone();
         let mut toggled = false;
         let raise = std::mem::take(&mut window.raise);
-        let answer = open_dialog(ctx, &p, Spec::modeless(SHORTCUTS, size::DIALOG_DOCUMENT).raised(raise), |ui| {
+        let answer = open_dialog(ctx, &p, Spec::modeless(SHORTCUTS, i18n::s("dialogs-shortcuts-title"), size::DIALOG_DOCUMENT).raised(raise), |ui| {
             // F1 in its own window closes it too.
             toggled = !ctx.embed_viewports() && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::F1));
             widgets::text_field(ui, &p, "shortcuts_filter", &mut window.filter, ui.available_width(), crate::i18n::s("keys-search-hint"), 0);
@@ -2100,7 +2202,7 @@ impl App {
             list.show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 if found.is_empty() {
-                    ui.label(RichText::new(format!("No key or action matches \"{}\".", window.filter.trim())).color(p.pencil));
+                    ui.label(RichText::new(i18n::tf("dialogs-shortcuts-none", &[("filter", window.filter.trim().into())])).color(p.pencil));
                 }
                 let font = egui::FontId::proportional(typeface::BASE);
                 for (k, (group, keys)) in found.iter().enumerate() {
@@ -2121,12 +2223,12 @@ impl App {
                         let pad = (size::ROW_HEIGHT - typeface::BASE_LINE) / 2.0;
                         ui.painter().galley(egui::pos2(rect.left(), rect.top() + pad), action_galley, p.ink);
                         ui.painter().galley(egui::pos2(rect.left() + right - key_galley.size().x, rect.top() + pad), key_galley, p.pencil);
-                        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("{action}: {key}")));
+                        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, i18n::tf("dialogs-shortcut-row", &[("action", action.to_string().into()), ("key", key.to_string().into())])));
                     }
                 }
             });
             group_gap(ui);
-            match buttons(ui, &p, &[Button::new("Close")], Some(0), None) {
+            match buttons(ui, &p, &[Button::new(i18n::s("dialogs-close"))], Some(0), None) {
                 Some(_) => Answer::Reject,
                 None => Answer::Open,
             }
@@ -2178,31 +2280,31 @@ fn about_content(ui: &mut Ui, p: &Palette, licence: &mut bool) {
         let name = RichText::new(spline_airfoil_designer::APP_NAME).font(crate::fonts::bold_id(typeface::TITLE)).color(p.ink);
         ui.add(egui::Label::new(name));
     }
-    let version = version_line();
+    let (version, text) = version_texts();
     let line = ui.label(RichText::new(&version).color(p.pencil)).rect;
     // The copy icon at the block's right, centred on the line it copies.
     let right = ui.max_rect().right();
     let copy = egui::Rect::from_center_size(egui::pos2(right - size::CONTROL_HEIGHT / 2.0, line.center().y), egui::Vec2::splat(size::CONTROL_HEIGHT));
     // What it copies, as the tooltip says it: the name and the version.
-    let text = format!("{} {}", spline_airfoil_designer::APP_NAME, version.trim_start_matches("Version "));
-    let copied = on_top(ui, copy, "copy_version", |ui| widgets::copy_button(ui, p, true, &format!("Copy the version: {text}")));
+    let tip = i18n::tf("dialogs-copy-version", &[("text", text.as_str().into())]);
+    let copied = on_top(ui, copy, "copy_version", |ui| widgets::copy_button(ui, p, true, &tip));
     answers_enter(ui, &copied);
     if copied.clicked() && crate::parent::copy_text(ui.ctx(), text).is_ok() {
         widgets::mark_copied(ui.ctx(), &copied);
     }
     group_gap(ui);
-    sentence(ui, p, ABOUT_LINE);
+    sentence(ui, p, about_line());
     group_gap(ui);
-    row(ui, p, "Licence", "", |ui| ui.label(RichText::new(env!("CARGO_PKG_LICENSE")).color(p.ink)));
-    row(ui, p, "Source", "", |ui| {
+    row(ui, p, i18n::s("dialogs-licence"), "", |ui| ui.label(RichText::new(env!("CARGO_PKG_LICENSE")).color(p.ink)));
+    row(ui, p, i18n::s("dialogs-source"), "", |ui| {
         if link(ui, p, SOURCE.trim_start_matches("https://"), SOURCE) {
             let _ = open_address(ui.ctx(), SOURCE);
         }
     });
-    row(ui, p, "Fonts", "", |ui| ui.label(RichText::new("B612, under the SIL Open Font License 1.1").color(p.ink)));
+    row(ui, p, i18n::s("dialogs-fonts"), "", |ui| ui.label(RichText::new(i18n::s("dialogs-fonts-b612")).color(p.ink)));
     ui.horizontal(|ui| {
         ui.add_space(size::DIALOG_LABEL + size::LABEL_GAP);
-        if disclosure(ui, p, if *licence { "Hide the licence" } else { "Show the licence" }, *licence) {
+        if disclosure(ui, p, if *licence { i18n::s("dialogs-hide-licence") } else { i18n::s("dialogs-show-licence") }, *licence) {
             *licence = !*licence;
         }
     });
@@ -2238,13 +2340,12 @@ fn read_report_content(ui: &mut Ui, p: &Palette, report: &mut ReadReport, motion
         // A correction checked or not moves what loads.
         report.place();
     } else {
-        let decimals = match report.parsed.read_precision() {
-            0 => "as whole numbers".to_string(),
-            1 => "with 1 decimal".to_string(),
-            d => format!("with {d} decimals"),
-        };
-        let points = format_count(report.parsed.read_points.len(), "point");
-        sentence(ui, p, &format!("{} holds {points}, written {decimals}.", report.source));
+        let args = [
+            ("source", report.source.as_str().into()),
+            ("count", i18n::count(report.parsed.read_points.len())),
+            ("decimals", report.parsed.read_precision().into()),
+        ];
+        sentence(ui, p, &i18n::tf("dialogs-read-holds", &args));
         group_gap(ui);
     }
 
@@ -2292,11 +2393,10 @@ fn read_report_content(ui: &mut Ui, p: &Palette, report: &mut ReadReport, motion
         muted(
             ui,
             p,
-            "The line joins the points that are loaded. Rings mark the points the checked corrections remove, grey rings
-the mistakes left in. Click a row to zoom to it; scroll to zoom, drag to pan.",
+            i18n::s("dialogs-preview-mistakes"),
         );
     } else {
-        muted(ui, p, "The line joins the points that are loaded, where they load. Scroll to zoom, drag to pan.");
+        muted(ui, p, i18n::s("dialogs-preview-plain"));
     }
     group_gap(ui);
 
@@ -2317,8 +2417,10 @@ the mistakes left in. Click a row to zoom to it; scroll to zoom, drag to pan.",
 /// The rows that place the airfoils as they load, Normalize and Align
 /// under the label Points: their check boxes' ids.
 fn placing_rows(ui: &mut Ui, p: &Palette, frame: &mut LoadFrame) -> [egui::Id; 2] {
-    let normalize = row(ui, p, "Points", "", |ui| widgets::checkbox(ui, p, &mut frame.normalize, NORMALIZE.0).on_hover_text(NORMALIZE.1));
-    let align = row(ui, p, "", "", |ui| widgets::checkbox(ui, p, &mut frame.align, ALIGN.0).on_hover_text(ALIGN.1));
+    let (normalize, normalize_tip) = normalize_texts();
+    let (align, align_tip) = align_texts();
+    let normalize = row(ui, p, i18n::s("dialogs-points"), "", |ui| widgets::checkbox(ui, p, &mut frame.normalize, normalize).on_hover_text(normalize_tip));
+    let align = row(ui, p, "", "", |ui| widgets::checkbox(ui, p, &mut frame.align, align).on_hover_text(align_tip));
     [normalize.id, align.id]
 }
 
@@ -2326,15 +2428,15 @@ fn placing_rows(ui: &mut Ui, p: &Palette, frame: &mut LoadFrame) -> [egui::Id; 2
 /// level", "The chord is 1 long and turned 3.2 degrees".
 fn chord_words(points: &[Vec2]) -> String {
     let Some(chord) = spline_airfoil_designer::geometry::Chord::of(points) else {
-        return "The points have no chord: their ends are farthest apart.".to_string();
+        return i18n::t("dialogs-no-chord");
     };
     let length = number(chord.length(), ".4g");
     let d = chord.direction();
     let degrees = d.y.atan2(d.x).to_degrees();
     if degrees.abs() < 0.05 {
-        format!("The chord is {length} long and level.")
+        i18n::tf("dialogs-chord-level", &[("length", length.into())])
     } else {
-        format!("The chord is {length} long and turned {} degrees.", number(degrees, ".1f"))
+        i18n::tf("dialogs-chord-turned", &[("length", length.into()), ("degrees", number(degrees, ".1f").into())])
     }
 }
 
@@ -2374,7 +2476,7 @@ fn load_many_content(ui: &mut Ui, p: &Palette, many: &mut LoadMany, motion_ms: u
                     }
                     Some(Err(unread)) => {
                         let reason = unread.reason.trim_end().trim_end_matches('.');
-                        sentence(ui, p, &format!("{reason}. It is not loaded; the other files are."));
+                        sentence(ui, p, &i18n::tf("dialogs-unread", &[("reason", reason.into())]));
                         group_gap(ui);
                         let boxes = placing_rows(ui, p, &mut placed);
                         many.checks.extend(boxes);
@@ -2405,7 +2507,7 @@ fn files_list(ui: &mut Ui, p: &Palette, many: &mut LoadMany, height: f32) {
     const HEAD: f32 = size::CONTROL_HEIGHT;
     let font = egui::FontId::proportional(typeface::BASE);
     let header = crate::fonts::bold_id(typeface::BASE);
-    let heads = ["File", "Points", "Mistakes"];
+    let heads = [i18n::s("dialogs-file"), i18n::s("dialogs-points"), i18n::s("dialogs-mistakes")];
     if many.list.is_none() {
         let lines: Vec<FileLine> = many
             .files
@@ -2414,8 +2516,11 @@ fn files_list(ui: &mut Ui, p: &Palette, many: &mut LoadMany, height: f32) {
                 Ok(r) => {
                     let (points, mistakes) = (r.parsed.read_points.len(), r.findings().len());
                     let tip = match mistakes {
-                        0 => format!("{} holds {}", r.source, format_count(points, "point")),
-                        m => format!("{} holds {} and has {}", r.source, format_count(points, "point"), format_count(m, "mistake")),
+                        0 => i18n::tf("dialogs-file-tip", &[("source", r.source.as_str().into()), ("count", i18n::count(points))]),
+                        m => i18n::tf(
+                            "dialogs-file-tip-mistakes",
+                            &[("source", r.source.as_str().into()), ("count", i18n::count(points)), ("mistakes", i18n::count(m))],
+                        ),
                     };
                     let mistakes = if mistakes == 0 { String::new() } else { format_count_with(mistakes, "", "").trim_end().to_string() };
                     FileLine { name: r.source.clone(), points: format_count_with(points, "", "").trim_end().to_string(), mistakes, tip, read: true }
@@ -2433,7 +2538,7 @@ fn files_list(ui: &mut Ui, p: &Palette, many: &mut LoadMany, height: f32) {
     }
     let list = many.list.take().expect("made above");
     let (lines, points_w, mistakes_w) = (&list.lines, list.points_width, list.mistakes_width);
-    const NOT_READ: &str = "Not read";
+    let not_read = i18n::s("dialogs-not-read");
     let cells = |ui: &Ui, r: egui::Rect, line: Option<&FileLine>| {
         let name_room = r.width() - points_w - mistakes_w - 2.0 * size::CELL_PADDING;
         let right = |x: f32, text: &str, font: egui::FontId, color: egui::Color32| {
@@ -2454,7 +2559,7 @@ fn files_list(ui: &mut Ui, p: &Palette, many: &mut LoadMany, height: f32) {
                     right(points_end, &line.points, font.clone(), p.ink);
                     right(end, &line.mistakes, font.clone(), p.alert);
                 } else {
-                    right(end, NOT_READ, font.clone(), p.pencil);
+                    right(end, not_read, font.clone(), p.pencil);
                 }
             }
         }
@@ -2505,7 +2610,7 @@ fn files_list(ui: &mut Ui, p: &Palette, many: &mut LoadMany, height: f32) {
     let mut clicked = None;
     let mut focused = false;
     // The list takes the keys as the window opens: its first row.
-    focus_here(ui, LOAD_MANY);
+    focus_here(ui, load_many_title());
     let shown = area.show_rows(ui, ROW, rows, |ui, range| {
         ui.spacing_mut().item_spacing.y = 0.0;
         for i in range {
@@ -2563,23 +2668,10 @@ fn mistakes_table(ui: &mut Ui, p: &Palette, report: &mut ReadReport, after: f32,
     let mistakes = report.findings().len();
     let removed: usize = report.findings().iter().zip(&report.accept).filter(|(_, a)| **a).map(|(f, _)| f.removed()).sum();
     let all = report.parsed.read_points.len();
-    let message = if removed == 0 {
-        format!(
-            "{} has {} {} that would make the fitted curve loop or turn back. With no correction checked, it is loaded as read.",
-            report.source,
-            mistakes,
-            if mistakes == 1 { "mistake" } else { "mistakes" },
-        )
-    } else {
-        format!(
-            "{} has {} {} that would make the fitted curve loop or turn back. With the checked corrections the airfoil leaves out {} of its {} points.",
-            report.source,
-            mistakes,
-            if mistakes == 1 { "mistake" } else { "mistakes" },
-            removed,
-            all,
-        )
-    };
+    // The counts as the sentence has always said them: without the
+    // thousands separator.
+    let args = [("source", report.source.as_str().into()), ("count", mistakes.into()), ("removed", removed.into()), ("all", all.into())];
+    let message = i18n::tf(if removed == 0 { "dialogs-mistakes-none-checked" } else { "dialogs-mistakes-checked" }, &args);
     sentence(ui, p, &message);
     group_gap(ui);
 
@@ -2603,7 +2695,7 @@ fn mistakes_table(ui: &mut Ui, p: &Palette, report: &mut ReadReport, after: f32,
         .collect();
     let painter = ui.painter().clone();
     let width = |text: &str, font: &egui::FontId| painter.layout_no_wrap(text.to_string(), font.clone(), p.ink).size().x;
-    let heads = ["Line", "x", "y", "Mistake"];
+    let heads = [i18n::s("dialogs-line"), "x", "y", i18n::s("dialogs-mistake")];
     // The check box, then line, x and y as wide as their widest text; the mistake takes the rest.
     let check = size::CONTROL_HEIGHT;
     let widths: Vec<f32> = (0..3).map(|c| rows.iter().map(|r| width(&r[c], &font)).fold(width(heads[c], &header), f32::max) + size::INSET).collect();
@@ -2637,7 +2729,7 @@ fn mistakes_table(ui: &mut Ui, p: &Palette, report: &mut ReadReport, after: f32,
     let partly = !every && report.accept.iter().any(|a| *a);
     let all_box = on_top(ui, check_rect(head), "check_all", |ui| widgets::tristate_checkbox(ui, p, &mut every, partly, ""));
     report.checks.push(all_box.id);
-    let toggled = all_box.on_hover_text("Make all corrections or none").changed();
+    let toggled = all_box.on_hover_text(i18n::s("dialogs-make-all-tip")).changed();
     if toggled {
         report.accept.iter_mut().for_each(|a| *a = every);
     }
@@ -2668,9 +2760,9 @@ fn mistakes_table(ui: &mut Ui, p: &Palette, report: &mut ReadReport, after: f32,
             }
             let check = on_top(ui, check_rect(rect), ("check", i), |ui| widgets::checkbox(ui, p, &mut report.accept[i], ""));
             report.checks.push(check.id);
-            check.on_hover_text("Make this correction");
+            check.on_hover_text(i18n::s("dialogs-make-one-tip"));
             cells(ui, rect, [&r[0], &r[1], &r[2], &r[3]], false);
-            if row.on_hover_text("Show it in the preview; click again for the whole airfoil").clicked() {
+            if row.on_hover_text(i18n::s("dialogs-show-in-preview-tip")).clicked() {
                 clicked = Some(i);
             }
         }
@@ -2792,8 +2884,8 @@ pub fn curve_toggle(app: &mut App, ui: &mut Ui, show_name: bool) {
     let mut density = plot.curve_density as f64;
     let toggle = SplitToggle {
         text: crate::i18n::s("toggle-curve"),
-        tooltip: crate::i18n::s("overlay-curve-tip"),
-        arrow_tooltip: crate::i18n::s("overlay-curve-settings"),
+        tooltip: i18n::s("dialogs-overlay-curve-tip"),
+        arrow_tooltip: i18n::s("dialogs-overlay-curve-settings"),
         id: "curve_settings",
         swatch: crate::plots::Swatch::Curve,
         show_name,
@@ -2801,7 +2893,7 @@ pub fn curve_toggle(app: &mut App, ui: &mut Ui, show_name: bool) {
     };
     let (toggled, changed) = split_toggle(ui, &p, toggle, &mut plot.show_curve, |ui| {
         let mut changed = false;
-        form_row(ui, &p, "Density", true, "", |ui| {
+        form_row(ui, &p, i18n::s("dialogs-density"), true, "", |ui| {
             let fmt = |v: f64| format!("{}", v.round() as i64);
             let parse = |t: &str| widgets::parse_scientific(t).map(f64::round);
             let step = |v: f64, k: i32| step_1_2_5(v, k);
@@ -2815,7 +2907,7 @@ pub fn curve_toggle(app: &mut App, ui: &mut Ui, show_name: bool) {
                 range,
                 Field::new(
                     widgets::spin_width(ui, &[&fmt(range.0), &fmt(range.1)]),
-                    crate::i18n::s("overlay-curve-density-tip"),
+                    i18n::s("dialogs-overlay-curve-density-tip"),
                 ),
                 &f,
             );
@@ -2854,8 +2946,8 @@ pub fn comb_toggle(app: &mut App, ui: &mut Ui, show_name: bool) {
     let mut settings = plot.comb;
     let toggle = SplitToggle {
         text: crate::i18n::s("toggle-comb"),
-        tooltip: crate::i18n::s("overlay-comb-tip"),
-        arrow_tooltip: crate::i18n::s("overlay-comb-settings"),
+        tooltip: i18n::s("dialogs-overlay-comb-tip"),
+        arrow_tooltip: i18n::s("dialogs-overlay-comb-settings"),
         id: "comb_settings",
         swatch: crate::plots::Swatch::Comb,
         show_name,
@@ -2864,37 +2956,37 @@ pub fn comb_toggle(app: &mut App, ui: &mut Ui, show_name: bool) {
     let (toggled, changed) = split_toggle(ui, &p, toggle, &mut plot.comb_on, |ui| {
         let mut changed = false;
         let width = popover_width(ui);
-        form_row(ui, &p, "Quantity", true, "", |ui| {
-            changed |= widgets::named_combo(ui, &p, "comb_quantity", "Quantity", &mut settings.quantity, &QUANTITIES, width, "")
+        form_row(ui, &p, i18n::s("dialogs-quantity"), true, "", |ui| {
+            changed |= widgets::named_combo(ui, &p, "comb_quantity", i18n::s("dialogs-quantity"), &mut settings.quantity, &QUANTITIES, width, "")
         });
-        form_row(ui, &p, "Law", true, "", |ui| {
+        form_row(ui, &p, i18n::s("dialogs-law"), true, "", |ui| {
             let laws = [
-                (CombLaw::Compressed, "Compressed", crate::i18n::s("overlay-comb-compressed-tip")),
-                (CombLaw::Linear, "Linear", crate::i18n::s("overlay-comb-linear-tip")),
+                (CombLaw::Compressed, i18n::s("dialogs-compressed"), i18n::s("dialogs-overlay-comb-compressed-tip")),
+                (CombLaw::Linear, i18n::s("dialogs-linear"), i18n::s("dialogs-overlay-comb-linear-tip")),
             ];
             changed |= widgets::segmented(ui, &p, &mut settings.law, &laws, width);
         });
-        form_row(ui, &p, "Scale", true, "", |ui| {
+        form_row(ui, &p, i18n::s("dialogs-scale"), true, "", |ui| {
             let scales = [
-                (true, "Auto", crate::i18n::s("overlay-comb-auto-tip")),
-                (false, "Fixed", crate::i18n::s("overlay-comb-fixed-tip")),
+                (true, i18n::s("dialogs-auto"), i18n::s("dialogs-overlay-comb-auto-tip")),
+                (false, i18n::s("dialogs-fixed"), i18n::s("dialogs-overlay-comb-fixed-tip")),
             ];
             changed |= widgets::segmented(ui, &p, &mut settings.auto, &scales, width);
         });
-        form_row(ui, &p, "Fixed scale", !settings.auto, "", |ui| {
+        form_row(ui, &p, i18n::s("dialogs-fixed-scale"), !settings.auto, "", |ui| {
             let mut h = settings.height;
             let fmt = |v: f64| spline_airfoil_designer::formatting::number(v, ".4f");
             let parse = |t: &str| widgets::parse_scientific(t);
             let step = |v: f64, k: i32| v + 0.01 * k as f64;
             let f = widgets::NumberFormat { format: &fmt, parse: &parse, step: &step };
-            let tip = crate::i18n::s("overlay-comb-scale-tip");
+            let tip = i18n::s("dialogs-overlay-comb-scale-tip");
             ui.add_enabled_ui(!settings.auto, |ui| {
                 changed |= widgets::number_field(ui, &p, "comb_height", &mut h, COMB_HEIGHTS, Field::new(width, tip), &f);
             });
             settings.height = h;
         });
-        form_row(ui, &p, "Density", true, "", |ui| {
-            changed |= widgets::int_field(ui, &p, "comb_density", &mut settings.density, COMB_DENSITIES, Field::new(width, "Teeth in each section"), IntOptions::default())
+        form_row(ui, &p, i18n::s("dialogs-density"), true, "", |ui| {
+            changed |= widgets::int_field(ui, &p, "comb_density", &mut settings.density, COMB_DENSITIES, Field::new(width, i18n::s("dialogs-comb-teeth-tip")), IntOptions::default())
         });
         changed
     });
@@ -2936,8 +3028,8 @@ pub fn deviation_toggle(app: &mut App, ui: &mut Ui, show_name: bool) {
     let mut auto = plot.deviation_auto;
     let toggle = SplitToggle {
         text: crate::i18n::s("toggle-deviation"),
-        tooltip: crate::i18n::s("overlay-deviation-tip"),
-        arrow_tooltip: crate::i18n::s("overlay-deviation-settings"),
+        tooltip: i18n::s("dialogs-overlay-deviation-tip"),
+        arrow_tooltip: i18n::s("dialogs-overlay-deviation-settings"),
         id: "deviation_settings",
         swatch: crate::plots::Swatch::Deviation,
         show_name,
@@ -2946,14 +3038,14 @@ pub fn deviation_toggle(app: &mut App, ui: &mut Ui, show_name: bool) {
     let (toggled, _) = split_toggle(ui, &p, toggle, &mut plot.deviation_on, |ui| {
         let mut changed = false;
         let width = popover_width(ui);
-        form_row(ui, &p, "Scale", true, "", |ui| {
+        form_row(ui, &p, i18n::s("dialogs-scale"), true, "", |ui| {
             let scales = [
-                (true, "Auto", crate::i18n::s("overlay-deviation-auto-tip")),
-                (false, "Fixed", crate::i18n::s("overlay-deviation-fixed-tip")),
+                (true, i18n::s("dialogs-auto"), i18n::s("dialogs-overlay-deviation-auto-tip")),
+                (false, i18n::s("dialogs-fixed"), i18n::s("dialogs-overlay-deviation-fixed-tip")),
             ];
             changed |= widgets::segmented(ui, &p, &mut auto, &scales, width);
         });
-        form_row(ui, &p, "Fixed scale", !auto, "", |ui| {
+        form_row(ui, &p, i18n::s("dialogs-fixed-scale"), !auto, "", |ui| {
             let fmt = |v: f64| spline_airfoil_designer::formatting::number(v, "g");
             let parse = |t: &str| widgets::parse_scientific(t);
             let step = |v: f64, k: i32| step_1_2_5(v, k);
@@ -2965,7 +3057,7 @@ pub fn deviation_toggle(app: &mut App, ui: &mut Ui, show_name: bool) {
                     "deviation_scale",
                     &mut scale,
                     DEVIATION_SCALES,
-                    Field::new(width, crate::i18n::s("overlay-deviation-scale-tip")),
+                    Field::new(width, i18n::s("dialogs-overlay-deviation-scale-tip")),
                     &f,
                 );
             });
@@ -2989,8 +3081,8 @@ pub fn extrema_toggle(app: &mut App, ui: &mut Ui, show_name: bool) {
     let plot = &mut app.main_plot;
     let toggle = SplitToggle {
         text: crate::i18n::s("toggle-points"),
-        tooltip: crate::i18n::s("overlay-points-tip"),
-        arrow_tooltip: crate::i18n::s("overlay-points-settings"),
+        tooltip: i18n::s("dialogs-overlay-points-tip"),
+        arrow_tooltip: i18n::s("dialogs-overlay-points-settings"),
         id: "extrema_settings",
         swatch: crate::plots::Swatch::Points,
         show_name,
@@ -2998,7 +3090,7 @@ pub fn extrema_toggle(app: &mut App, ui: &mut Ui, show_name: bool) {
     };
     let (toggled, _) = split_toggle(ui, &p, toggle, &mut plot.show_extrema, |ui| {
         widgets::checkbox(ui, &p, &mut data_curvature, crate::trace::DATA_CURVATURE)
-            .on_hover_text(crate::i18n::s("overlay-data-curvature-tip"))
+            .on_hover_text(i18n::s("dialogs-overlay-data-curvature-tip"))
             .changed()
     });
     if toggled {
@@ -3080,5 +3172,104 @@ mod tests {
         for (v, k, want) in [(1.0, 1, 2.0), (2.0, 1, 5.0), (5.0, 1, 10.0), (10.0, -1, 5.0), (1.0, -1, 0.5), (1.0, 3, 10.0), (3.0, 1, 5.0), (3.0, -1, 2.0), (1000.0, 2, 5000.0), (0.002, -1, 0.001)] {
             assert!(close(step_1_2_5(v, k), want), "{v} {k}: {}", step_1_2_5(v, k));
         }
+    }
+}
+
+#[cfg(test)]
+mod language_tests {
+    //! The dialogs' texts in the languages: English as it always was,
+    //! German whole, and nothing that bypasses the catalog.
+    use super::{around_name, chord_words, decode, load_how, placed_words, points_note, NAME_SLOT};
+    use crate::i18n::{self, Locale, ThreadLocale};
+    use spline_airfoil_designer::io::LoadFrame;
+    use spline_airfoil_designer::Vec2;
+
+    fn frame(normalize: bool, align: bool) -> LoadFrame {
+        LoadFrame { normalize, align }
+    }
+
+    /// A thin outline from the trailing edge round the nose at (0, 0) and
+    /// back, `chord` long, its trailing edge `rise` above the nose.
+    fn outline(chord: f64, rise: f64) -> Vec<Vec2> {
+        [(1.0, rise), (0.5, 0.05), (0.0, 0.0), (0.5, -0.05), (1.0, rise)].iter().map(|&(x, y)| Vec2::new(chord * x, chord * y)).collect()
+    }
+
+    /// The status words of a load as they were glued before they were one
+    /// message: the English the window has always shown.
+    fn old_how(made: usize, all: usize, f: LoadFrame) -> String {
+        let corrections = match made {
+            _ if all == 0 => String::new(),
+            0 => " as read".to_string(),
+            1 if all == 1 => " with its correction".to_string(),
+            m if m == all => format!(" with all {all} corrections"),
+            m => format!(" with {m} of {all} corrections"),
+        };
+        let placed = match (f.normalize, f.align) {
+            (false, false) => "",
+            (true, false) => "normalized",
+            (false, true) => "aligned",
+            (true, true) => "normalized and aligned",
+        };
+        let comma = if corrections.is_empty() || placed.is_empty() { "" } else { "," };
+        let space = if placed.is_empty() { "" } else { " " };
+        format!("{corrections}{comma}{space}{placed}").trim_start().to_string()
+    }
+
+    const CASES: [(usize, usize); 7] = [(0, 0), (0, 1), (1, 1), (0, 3), (2, 3), (3, 3), (1, 2)];
+
+    fn frames() -> [LoadFrame; 4] {
+        [frame(false, false), frame(true, false), frame(false, true), frame(true, true)]
+    }
+
+    #[test]
+    fn the_load_words_read_in_english_as_they_always_did() {
+        let _en = ThreadLocale::new(Locale::En);
+        for (made, all) in CASES {
+            for f in frames() {
+                assert_eq!(load_how(made, all, f), old_how(made, all, f), "{made} of {all}, {f:?}");
+            }
+        }
+        assert_eq!(placed_words(frame(true, true)), "normalized and aligned");
+        assert_eq!(points_note(81), "161 points in all, closer toward the leading and trailing edges");
+        assert_eq!(points_note(1), "1 point in all, closer toward the leading and trailing edges");
+        assert_eq!(around_name("dialogs-reading", &[("name", NAME_SLOT.into())]), ("Reading ".to_string(), String::new()));
+        assert_eq!(around_name("dialogs-save-leaves", &[("name", NAME_SLOT.into())]), ("Cancel leaves ".to_string(), " as it was.".to_string()));
+        let splines = around_name("dialogs-writing-splines", &[("count", i18n::count(1600)), ("folder", NAME_SLOT.into())]);
+        assert_eq!(splines, ("Writing 1,600 spline files to ".to_string(), String::new()));
+        assert_eq!(chord_words(&outline(250.0, 0.0)), "The chord is 250 long and level.");
+    }
+
+    #[test]
+    fn the_dialog_texts_read_in_german() {
+        let _de = ThreadLocale::new(Locale::De);
+        assert_eq!(decode("2412"), "NACA 2412: 2 % Wölbung bei 40 % der Profiltiefe, 12 % dick.");
+        assert_eq!(decode("0012"), "NACA 0012: symmetrisch, 12 % dick.");
+        assert_eq!(points_note(1), "1 Punkt insgesamt, zur Vorder- und Hinterkante hin dichter");
+        assert_eq!(load_how(2, 3, frame(true, false)), "mit 2 von 3 Korrekturen, normiert");
+        assert_eq!(load_how(0, 0, frame(false, true)), "ausgerichtet");
+        assert_eq!(placed_words(frame(true, true)), "normiert und ausgerichtet");
+        let (before, after) = around_name("dialogs-reading-files", &[("count", i18n::count(3)), ("files", NAME_SLOT.into())]);
+        assert_eq!((before.as_str(), after.as_str()), ("", " werden gelesen"));
+    }
+
+    /// Every text these functions make comes from the catalog: in the
+    /// pseudo locale nothing but data stands outside the markers.
+    #[test]
+    fn the_dialog_texts_all_come_from_the_catalog() {
+        let _p = ThreadLocale::pseudo();
+        let leftover = |text: &str| i18n::outside_markers(text).chars().filter(|c| c.is_alphabetic()).collect::<String>();
+        for code in ["0000", "2410", "0010", "0012", "0412", "2012", "2412", "24"] {
+            assert_eq!(leftover(&decode(code)), "", "{code}");
+        }
+        assert_eq!(leftover(&points_note(81)), "");
+        for (made, all) in CASES {
+            for f in frames() {
+                assert_eq!(leftover(&load_how(made, all, f)), "", "{made} of {all}, {f:?}");
+            }
+        }
+        assert_eq!(leftover(placed_words(frame(true, false))), "");
+        assert_eq!(leftover(&chord_words(&outline(1.0, 0.0))), "");
+        assert_eq!(leftover(&chord_words(&outline(1.0, 0.1))), "");
+        assert_eq!(leftover(&chord_words(&[])), "");
     }
 }

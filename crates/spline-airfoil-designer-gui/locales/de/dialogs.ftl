@@ -1,5 +1,298 @@
-# SplineAirfoilDesigner: deutsche (de) Texte für Dialoge und Fenster: Einstellungen, NACA, Lade- und Ordnerdialoge, Info, Tastenkürzel, Design, Rückfragen (Fluent).
+# SplineAirfoilDesigner: deutsche (de) Texte für Dialoge und Fenster: Optionen, NACA, Lade- und Ordnerdialoge, Info, Tastenkürzel, Farbschema, Rückfragen (Fluent).
 #
 # Jede Id in dieser Datei beginnt mit "dialogs-"; Ids sind über alle
 # .ftl-Dateien eindeutig (ein Test schlägt bei Wiederholung fehl).
 # Textregeln wie in main.ftl.
+
+## Schaltflächen aller Dialoge
+
+dialogs-cancel = Abbrechen
+dialogs-close = Schließen
+
+## Der Ladedialog (eine Profildatei)
+
+dialogs-read-title-mistakes = Fehler in der Profildatei
+dialogs-read-title-paste = Profil einfügen
+dialogs-read-title-open = Profil öffnen
+dialogs-load-corrected = Korrigiert laden
+dialogs-load-as-read = Unverändert laden
+dialogs-load = Laden
+dialogs-airfoil-not-loaded = Abgebrochen: das Profil wurde nicht geladen
+dialogs-airfoils-not-loaded = Abgebrochen: die Profile wurden nicht geladen
+
+# Was die Statuszeile nach dem Verb sagt, wenn ein Profil geladen wird.
+# $corrections: none, as-read, its, all, some ($made von $all);
+# $placed: none, normalized, aligned, both. Nie beide none.
+dialogs-load-how =
+    { $corrections ->
+        [as-read]
+            { $placed ->
+                [normalized] unverändert, normiert
+                [aligned] unverändert, ausgerichtet
+                [both] unverändert, normiert und ausgerichtet
+               *[none] unverändert
+            }
+        [its]
+            { $placed ->
+                [normalized] mit der Korrektur, normiert
+                [aligned] mit der Korrektur, ausgerichtet
+                [both] mit der Korrektur, normiert und ausgerichtet
+               *[none] mit der Korrektur
+            }
+        [all]
+            { $placed ->
+                [normalized] mit allen { $all } Korrekturen, normiert
+                [aligned] mit allen { $all } Korrekturen, ausgerichtet
+                [both] mit allen { $all } Korrekturen, normiert und ausgerichtet
+               *[none] mit allen { $all } Korrekturen
+            }
+        [some]
+            { $placed ->
+                [normalized] mit { $made } von { $all } Korrekturen, normiert
+                [aligned] mit { $made } von { $all } Korrekturen, ausgerichtet
+                [both] mit { $made } von { $all } Korrekturen, normiert und ausgerichtet
+               *[none] mit { $made } von { $all } Korrekturen
+            }
+       *[none]
+            { $placed ->
+                [aligned] ausgerichtet
+                [both] normiert und ausgerichtet
+               *[normalized] normiert
+            }
+    }
+
+# Wie die Profile beim Laden platziert wurden, nach einem Komma in der Statuszeile.
+dialogs-placed-normalized = normiert
+dialogs-placed-aligned = ausgerichtet
+dialogs-placed-both = normiert und ausgerichtet
+
+dialogs-normalize = Auf Profiltiefe 1 normieren
+dialogs-normalize-tip =
+    Die Vorderkante nach (0, 0) verschieben und die Profiltiefe auf 1 skalieren,
+    Daten in Prozent der Profiltiefe zuvor durch 100 teilen.
+dialogs-align = Sehne an der x-Achse ausrichten
+dialogs-align-tip = Die Kontur um ihre Vorderkante drehen, bis die Sehne waagerecht liegt.
+dialogs-points = Punkte
+
+dialogs-read-holds =
+    { $source } enthält { $count ->
+        [one] { $count } Punkt
+       *[other] { $count } Punkte
+    }, { $decimals ->
+        [0] als ganze Zahlen geschrieben
+        [one] mit 1 Nachkommastelle geschrieben
+       *[other] mit { $decimals } Nachkommastellen geschrieben
+    }.
+
+dialogs-mistakes-none-checked =
+    { $source } hat { $count ->
+        [one] { $count } Fehler, der die angepasste Kurve eine Schleife bilden oder umkehren ließe
+       *[other] { $count } Fehler, die die angepasste Kurve eine Schleife bilden oder umkehren ließen
+    }. Ohne aktivierte Korrektur wird das Profil unverändert geladen.
+dialogs-mistakes-checked =
+    { $source } hat { $count ->
+        [one] { $count } Fehler, der die angepasste Kurve eine Schleife bilden oder umkehren ließe
+       *[other] { $count } Fehler, die die angepasste Kurve eine Schleife bilden oder umkehren ließen
+    }. Mit den aktivierten Korrekturen lässt das Profil { $removed } seiner { $all } Punkte weg.
+
+dialogs-line = Zeile
+dialogs-mistake = Fehler
+dialogs-make-all-tip = Alle Korrekturen vornehmen oder keine
+dialogs-make-one-tip = Diese Korrektur vornehmen
+dialogs-show-in-preview-tip = In der Vorschau zeigen; erneut klicken für das ganze Profil
+
+dialogs-preview-mistakes =
+    Die Linie verbindet die geladenen Punkte. Ringe markieren die Punkte, die die aktivierten Korrekturen entfernen, graue Ringe
+    die verbliebenen Fehler. Eine Zeile anklicken, um dorthin zu zoomen; zum Zoomen scrollen, zum Verschieben ziehen.
+dialogs-preview-plain = Die Linie verbindet die geladenen Punkte dort, wo sie geladen werden. Zum Zoomen scrollen, zum Verschieben ziehen.
+
+dialogs-no-chord = Die Punkte haben keine Sehne: ihre Enden liegen am weitesten auseinander.
+dialogs-chord-level = Die Sehne ist { $length } lang und waagerecht.
+dialogs-chord-turned = Die Sehne ist { $length } lang und um { $degrees } Grad gedreht.
+
+## Der Ladedialog für mehrere Dateien
+
+dialogs-load-many-title = Profile öffnen
+dialogs-load-airfoils =
+    { $count ->
+        [one] { $count } Profil laden
+       *[other] { $count } Profile laden
+    }
+dialogs-none-read = Keine der Dateien konnte gelesen werden
+dialogs-file = Datei
+dialogs-mistakes = Fehler
+dialogs-not-read = Nicht gelesen
+dialogs-file-tip =
+    { $source } enthält { $count ->
+        [one] { $count } Punkt
+       *[other] { $count } Punkte
+    }
+dialogs-file-tip-mistakes =
+    { $source } enthält { $count ->
+        [one] { $count } Punkt
+       *[other] { $count } Punkte
+    } und hat { $mistakes } Fehler
+dialogs-unread = { $reason }. Diese Datei wird nicht geladen, die anderen schon.
+
+## Fortschrittsdialoge
+
+dialogs-reading-airfoils-title = Profile werden geöffnet
+dialogs-open-project-title = Projekt öffnen
+dialogs-save-project-title = Projekt speichern
+dialogs-save-splines-title = Splines speichern
+dialogs-reading = { $name } wird gelesen
+dialogs-writing = { $name } wird geschrieben
+dialogs-files =
+    { $count ->
+        [one] { $count } Datei
+       *[other] { $count } Dateien
+    }
+dialogs-reading-files =
+    { $count ->
+        [one] { $files } wird gelesen
+       *[other] { $files } werden gelesen
+    }
+dialogs-writing-splines =
+    { $count ->
+        [one] { $count } Spline-Datei wird nach { $folder } geschrieben
+       *[other] { $count } Spline-Dateien werden nach { $folder } geschrieben
+    }
+dialogs-open-leaves = „Abbrechen“ lässt das geöffnete Projekt unverändert.
+dialogs-project-leaves = „Abbrechen“ lässt das Projekt unverändert.
+dialogs-save-leaves = „Abbrechen“ lässt { $name } unverändert.
+dialogs-splines-leave-none = Bei „Abbrechen“ wird keine der Dateien gespeichert.
+dialogs-splines-leave-written = „Abbrechen“ behält die bereits geschriebenen Dateien.
+dialogs-percent = { $percent } %
+dialogs-open-cancelled = Öffnen abgebrochen
+dialogs-save-cancelled = Speichern abgebrochen
+
+## Angepasstes Profil speichern
+
+dialogs-save-airfoil-title = Angepasstes Profil speichern
+dialogs-save-airfoil = Die angepasste Kurve von { $name } als Koordinaten in einer .dat-Datei speichern.
+dialogs-points-per-side = Punkte je Seite
+dialogs-points-per-side-tip = Zur Vorder- und Hinterkante hin dichter verteilt
+dialogs-points-note =
+    { $count ->
+        [one] { $count } Punkt
+       *[other] { $count } Punkte
+    } insgesamt, zur Vorder- und Hinterkante hin dichter
+dialogs-choose-file = Datei auswählen...
+
+## Neues NACA-Profil
+
+dialogs-naca-title = Neues NACA-Profil
+dialogs-naca-create = NACA { $code } erstellen
+dialogs-naca-create-airfoil = NACA-Profil erstellen
+dialogs-naca-digits = Ziffern
+dialogs-naca-digits-tip = Vier Ziffern: maximale Wölbung (% der Profiltiefe), Wölbungsrücklage (Zehntel der Profiltiefe) und Dicke (% der Profiltiefe). Beispiel: 2412 hat 2 % Wölbung bei 40 % der Profiltiefe und 12 % Dicke; 0012 ist symmetrisch.
+dialogs-trailing-edge = Hinterkante
+dialogs-naca-closed = Geschlossen
+dialogs-naca-open = Offen
+dialogs-naca-why = Vier Ziffern eingeben, etwa 2412 oder 0012
+dialogs-naca-type-digits = Vier Ziffern eingeben: die Wölbung, ihre Rücklage und die Dicke.
+dialogs-naca-flat = NACA { $code }: keine Dicke und keine Wölbung, eine gerade Linie entlang der Sehne.
+dialogs-naca-camber-line = NACA { $code }: keine Dicke, nur die Skelettlinie mit { $camber } % Wölbung bei { $position } % der Profiltiefe.
+dialogs-naca-symmetric = NACA { $code }: symmetrisch, { $thickness } % dick.
+dialogs-naca-symmetric-position = NACA { $code }: symmetrisch, { $thickness } % dick. Die Ziffer der Wölbungsrücklage wirkt ohne Wölbung nicht.
+dialogs-naca-symmetric-camber = NACA { $code }: symmetrisch, { $thickness } % dick. Eine Wölbung von { $camber } % erfordert als zweite Ziffer 1 bis 9.
+dialogs-naca-cambered = NACA { $code }: { $camber } % Wölbung bei { $position } % der Profiltiefe, { $thickness } % dick.
+
+## CAD exportieren
+
+dialogs-cad-title = CAD exportieren
+dialogs-cad-what = Die angepasste Kurve von { $name } als exakte B-Splines exportieren.
+dialogs-cad-what-run = Die angepasste Kurve von { $name }, Lauf { $run }, als exakte B-Splines exportieren.
+dialogs-cad-format = Format
+dialogs-cad-format-note = { $format }, als { $suffix }-Datei geschrieben
+dialogs-cad-units = Einheiten
+dialogs-cad-unit-inch = Zoll
+dialogs-scale = Skalierung
+dialogs-cad-multiplied = Die Koordinaten werden mit { $factor } multipliziert
+dialogs-cad-sections = Abschnitte
+dialogs-cad-merge = Abschnitte zu einer Kurve zusammenfassen
+dialogs-cad-merge-tip = Alle Abschnitte zu einer einzigen B-Spline-Kurve zusammenfassen (Übergänge werden zu inneren Knoten); deaktiviert wird je Abschnitt eine Kurve exportiert
+dialogs-cad-close-te = Stumpfe Hinterkante mit einer Linie schließen
+dialogs-cad-export = Exportieren...
+dialogs-export-cancelled = Export abgebrochen
+
+## Einen Auftrag aus mehreren Anpassungen abbrechen
+
+dialogs-keep-fitting = Anpassung fortsetzen
+
+## Über
+
+dialogs-about-title = Über { $app }
+dialogs-about-line = Passt exakte B-Splines an Profilkoordinaten für CAD an.
+dialogs-version-browser = Version { $version }, im Browser
+dialogs-version-browser-copy = { $app } { $version }, im Browser
+dialogs-version-desktop = Version { $version }, { $system }, { $bits }-Bit
+dialogs-version-desktop-copy = { $app } { $version }, { $system }, { $bits }-Bit
+dialogs-copy-version = Version kopieren: { $text }
+dialogs-licence = Lizenz
+dialogs-source = Quellcode
+dialogs-fonts = Schriftarten
+dialogs-fonts-b612 = B612, unter der SIL Open Font License 1.1
+dialogs-show-licence = Lizenz einblenden
+dialogs-hide-licence = Lizenz ausblenden
+
+## Update
+
+dialogs-update-title = Update
+dialogs-update-available = { $app } { $version } ist verfügbar. Installiert ist { $current }.
+dialogs-update-no-notes = Diese Version hat keine Versionshinweise.
+dialogs-downloading = { $name } wird heruntergeladen
+dialogs-try-again = Erneut versuchen
+dialogs-open-release-page = Release-Seite öffnen
+dialogs-later = Später
+dialogs-download-failed = Der Download ist fehlgeschlagen: { $reason }. Erneut versuchen oder die Datei von der Release-Seite herunterladen.
+
+## Optionen
+
+dialogs-prefs-title = Optionen
+dialogs-prefs-mode-system-tip = Helles oder dunkles Farbschema des Betriebssystems übernehmen
+dialogs-prefs-temperature = Farbtemperatur
+dialogs-prefs-cool-by = Kühl { $amount }
+dialogs-prefs-warm-by = Warm { $amount }
+dialogs-prefs-motion = Animation
+dialogs-prefs-scroll-ms-tip = Dauer des weichen Scrollens in Listen, Tabellen und Bereichen; „Aus“ springt sofort
+dialogs-prefs-zoom-ms-tip = Dauer des weichen Zoomens in Diagrammen; „Aus“ springt sofort
+dialogs-prefs-profiles = Profilskizzen
+dialogs-prefs-profiles-show = Profilskizze jedes Profils im Laufprotokoll einblenden
+dialogs-prefs-profiles-tip = Profilskizze, auf ihre Zelle skaliert (senkrecht 1,5-fach gestreckt)
+
+## Tastenkürzel
+
+dialogs-shortcuts-title = Tastenkürzel
+dialogs-shortcuts-none = Keine Taste und keine Aktion passt zu „{ $filter }“.
+dialogs-shortcut-row = { $action }: { $key }
+
+## Die Schalter der Legendenleiste und ihre Einblendungen
+
+dialogs-overlay-curve-tip = Angepasste Kurve einblenden (Pfeil anklicken für die Abtastdichte)
+dialogs-overlay-curve-settings = Einstellungen der Kurve
+dialogs-overlay-curve-density-tip = Anzahl der Auswertungspunkte je Abschnitt. Höhere Werte bleiben auch bei starker Vergrößerung glatt.
+dialogs-overlay-comb-tip = Krümmungskamm entlang der Kurvennormalen in den Farben der Seiten einblenden (Pfeil anklicken für Messgröße, Skalierung und Dichte)
+dialogs-overlay-comb-settings = Einstellungen des Krümmungskamms
+dialogs-overlay-comb-compressed-tip = Große Krümmungswerte logarithmisch stauchen (wie im Verlauf), damit die Vorderkante sichtbar bleibt
+dialogs-overlay-comb-linear-tip = Jeden Zahn streng proportional zu seinem Wert zeichnen
+dialogs-overlay-comb-auto-tip = Automatisch skalieren, sodass der mittlere Zahn (Median) bei jedem Zoom 8 Punkt lang ist
+dialogs-overlay-comb-fixed-tip = Feste Zahnlänge bezogen auf die Profiltiefe je Werteinheit (gleich über alle Läufe; gestaucht wird oberhalb von 1 logarithmisch skaliert)
+dialogs-overlay-comb-scale-tip = Zahnlänge bezogen auf die Profiltiefe je Werteinheit bei einem Profil der Profiltiefe 1
+dialogs-overlay-deviation-tip = Orthogonale Abweichungen der Punkte von der Kurve nach außen einblenden; Rot markiert Punkte außerhalb der Toleranz (Pfeil anklicken für die Skalierung)
+dialogs-overlay-deviation-settings = Einstellungen der Abweichung
+dialogs-overlay-deviation-auto-tip = Automatisch skalieren, sodass die Toleranz (oder die größte Abweichung) bei jedem Zoom 14 Punkt lang ist
+dialogs-overlay-deviation-fixed-tip = Abweichungen und Toleranzband um den festen Faktor unten überhöhen
+dialogs-overlay-deviation-scale-tip = Überhöhungsfaktor für Abweichungen und Toleranzlinie (1 ist maßstäblich)
+dialogs-overlay-points-tip = Krümmungsextrema (Punkte) und Wendepunkte (Ringe) markieren; Pfeil anklicken für die Krümmung der Daten im Verlauf
+dialogs-overlay-points-settings = Einstellungen der Krümmungspunkte
+dialogs-overlay-data-curvature-tip = Diskrete Krümmung der Daten aus Kreisen durch je 3 Punkte im Verlauf einblenden; zeigt Rauschen oder Tippfehler als Streuung um die angepasste Kurve
+dialogs-density = Dichte
+dialogs-quantity = Messgröße
+dialogs-law = Skalenart
+dialogs-compressed = Gestaucht
+dialogs-linear = Linear
+dialogs-auto = Automatisch
+dialogs-fixed = Fest
+dialogs-fixed-scale = Fester Maßstab
+dialogs-comb-teeth-tip = Zähne je Abschnitt
