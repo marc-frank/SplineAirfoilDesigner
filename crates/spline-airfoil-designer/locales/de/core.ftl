@@ -11,3 +11,433 @@
 # Die letzten beiden Glieder einer Aufzählung („a, b und c“); $head hält
 # die Glieder vor dem letzten, mit „, “ verbunden.
 core-list-and = { $head } und { $last }
+
+## Profil- und Spline-Dateien (io.rs)
+
+# Ein Fehler in einer Profildatei; $count ist, wie oft der Punkt dasteht
+# (2 oder mehr).
+core-mistake-repeated = { $count ->
+    [2] Zweimal hintereinander geschrieben
+   *[other] { $count }-mal hintereinander geschrieben
+}
+core-mistake-repeated-outline = { $points ->
+    [one] Die ganze Kontur noch einmal, 1 weiterer Punkt
+   *[other] Die ganze Kontur noch einmal, { $points } weitere Punkte
+}
+core-mistake-after-trailing-edge = Ein verirrter Punkt nach der schließenden Hinterkante
+core-mistake-spike = Ragt aus der Kontur heraus: Tippfehler
+core-export-no-coordinates = Keine Koordinaten zum Exportieren.
+core-export-no-control-points = Keine Kontrollpunkte zum Exportieren.
+core-export-no-degree = Der Spline hat keinen Grad.
+core-export-knot-vectors = Je Abschnitt wird ein Knotenvektor benötigt.
+core-export-knot-length = Die Länge des Knotenvektors muss Kontrollpunkte + Grad + 1 sein.
+core-spline-file-count = { $path }: { $expected } Kontrollpunkte erwartet, { $found } gefunden.
+
+## Konturen, Abschnitte und Schnitte (geometry.rs)
+
+core-leading-edge-empty = In einer leeren Koordinatenliste lässt sich keine Vorderkante finden
+core-sections-at-least-one = num_sections muss >= 1 sein, ist aber { $count }
+core-sections-too-few-points = { $count ->
+    [one] Für 1 Abschnitt werden mindestens { $least } Punkte benötigt, vorhanden sind { $points }
+   *[other] Für { $count } Abschnitte werden mindestens { $least } Punkte benötigt, vorhanden sind { $points }
+}
+core-sections-too-few-side-points = { $count ->
+    [one] Für 1 Abschnitt werden auf jeder Seite der Vorderkante mindestens { $least } Punkte benötigt, vorhanden sind { $upper } und { $lower }
+   *[other] Für { $count } Abschnitte werden auf jeder Seite der Vorderkante mindestens { $least } Punkte benötigt, vorhanden sind { $upper } und { $lower }
+}
+# Der Name eines Profils, dem weder Datei noch erste Zeile einen geben.
+core-airfoil-unnamed = Profil
+# Die Fehler eines Schnitts (nach „...cut: “).
+core-cut-seams = er hat { $junctions } Übergänge, aber { $seams } Nahtstellen
+core-cut-junction-at-point = Übergang { $junction } liegt auf Punkt { $point }, nicht innerhalb einer Kontur aus { $points } Punkten
+core-cut-junction-after-point = Übergang { $junction } ist nach Punkt { $after } eingefügt, nicht innerhalb einer Kontur aus { $points } Punkten
+core-cut-junction-not-finite = Übergang { $junction } ist an einem Punkt eingefügt, der nicht endlich ist
+core-cut-not-increasing = seine Übergänge sind nicht aufsteigend
+core-cut-junction-between-one = Übergang { $junction } ist zwischen den Punkten { $after } und { $next } eingefügt, die ein und derselbe Punkt sind
+core-cut-corner-not-looked-for = Übergang { $junction } ist eine Ecke, aber die Einstellungen suchen keine Ecken
+core-cut-corner-inserted = Übergang { $junction } ist eine Ecke, ist aber zwischen Punkten eingefügt
+core-cut-neither = Übergang { $junction } ist weder ein Übergang der Aufteilung noch eine Ecke
+core-cut-beyond-layout = { $sections ->
+    [one] Übergang { $junction } ist Übergang { $layout } einer Aufteilung in 1 Abschnitt
+   *[other] Übergang { $junction } ist Übergang { $layout } einer Aufteilung in { $sections } Abschnitte
+}
+core-cut-layout-order = seine Übergänge der Aufteilung sind nicht in der richtigen Reihenfolge
+
+## Anpassungseinstellungen und Ergebnisse (models.rs)
+
+core-optimizer-varpro-tip =
+    Levenberg-Marquardt Variable Projection (bspline-varpro).
+    Toleranzmodus: möglichst wenige Kontrollpunkte innerhalb einer maximalen
+    orthogonalen Abweichung, ungleichmäßige Knoten.
+    Geometrische (G) oder parametrische (C) Stetigkeit je Übergang.
+    Empfohlen für Ergebnisse in CAD-Qualität.
+core-optimizer-direct-lsq-tip =
+    Direct LSQ: eine einzige Lösung, keine Iteration.
+    Eine Lösung der kleinsten Quadrate mit Nebenbedingungen auf gleichmäßigen Knoten, mit
+    Datenparametern aus dem Punktabstand („Parametrisierung“).
+    Parametrische Stetigkeit; Übergänge fest oder frei („Erweitert“).
+    Am schnellsten, aber ungenauer als VarPro LM.
+# Was eine Toleranz begrenzt, wie das Fenster es anzeigt.
+core-metric-max-deviation = Maximale Abweichung
+core-metric-rms-deviation = RMS-Abweichung
+core-settings-bezier-count = Eine Bézier-Kurve vom Grad { $degree } hat { $count } Kontrollpunkte, nicht { $got }
+core-settings-continuity-degree = { $continuity }-Stetigkeit erfordert Grad >= { $minimum }, eingestellt ist { $degree }
+core-settings-continuity-entries = { $sections ->
+    [one] 1 Abschnitt hat { $junctions } Übergänge, aber es wurden { $entries } Stetigkeitsangaben gemacht
+   *[other] { $sections } Abschnitte haben { $junctions ->
+        [one] 1 Übergang
+       *[other] { $junctions } Übergänge
+    }, aber es wurden { $entries } Stetigkeitsangaben gemacht
+}
+core-settings-invalid-continuity = Ungültige Stetigkeit am Übergang { $spec }; zum Beispiel G2 oder C1 verwenden
+core-settings-spec-degree = { $spec }-Stetigkeit erfordert Grad >= { $minimum }
+core-settings-parameterization = parameterization muss „centripetal“ oder „arc_length“ sein, nicht { $value }
+core-settings-knot-placement = knot_placement muss „uniform“ oder „free“ sein, nicht { $value }
+core-settings-tolerance-metric = tolerance_metric muss „max_deviation“ oder „rms_deviation“ sein, nicht { $value }
+core-settings-tolerance-positive = tolerance muss positiv sein, nicht { $value }
+core-settings-knot-gap = min_knot_gap muss zwischen 0 und 0,5 liegen, nicht { $value }
+# Die Fehler einer angepassten Kurve (nach „...curve: “).
+core-curve-no-control-points = sie hat keine Kontrollpunkte
+core-curve-knot-vectors = sie hat { $sections } Abschnitte aus Kontrollpunkten, aber nicht ebenso viele Knotenvektoren
+core-curve-section-degree = Abschnitt { $section } ist keine Kurve vom Grad { $degree } ({ $reason })
+
+## Der Anpassungsbericht (analysis.rs)
+
+# Eine Zeile für die Statuszeile, nach dem Namen des Profils.
+core-summary = maximale Abweichung { $max }, RMS { $rms }, { $count } Kontrollpunkte
+core-summary-tolerance = maximale Abweichung { $max }, RMS { $rms }, { $count } Kontrollpunkte (Toleranz { $tolerance })
+core-summary-rms-tolerance = maximale Abweichung { $max }, RMS { $rms }, { $count } Kontrollpunkte (RMS-Toleranz { $tolerance })
+# Die Zeilen des Berichts als Text (in die Zwischenablage kopiert).
+core-report-max-deviation = Maximale orthogonale Abweichung
+core-report-rms-deviation = Orthogonale RMS-Abweichung
+core-report-max-per-section = Maximale Abweichung je Abschnitt
+core-report-tolerance = Toleranz
+core-report-rms-tolerance = RMS-Toleranz
+core-report-met = eingehalten
+core-report-not-met = nicht eingehalten
+core-report-rounding = Rundungsfehler der Daten
+core-report-below-rounding = Toleranz liegt unter der Datenrundung
+core-report-degree = Grad
+core-report-control-points = Kontrollpunkte (Kette)
+core-report-control-points-per-section = Kontrollpunkte je Abschnitt
+core-report-interior-knots = Innere Knoten je Abschnitt
+core-report-max-curvature = Maximale Krümmung
+core-report-curvature-extrema = Krümmungsextrema (Welligkeit)
+core-report-roughness = Rauheit ∫(dκ/ds)² ds
+core-report-le-radius = Nasenradius
+core-report-le-radius-sharp = spitz
+# Eine Dicke oder Wölbung in Prozent der Profiltiefe, an ihrer Stelle in Prozent.
+core-report-at-chord = { $value } % bei { $at } % der Profiltiefe
+core-report-max-thickness = Maximale Dicke
+core-report-max-camber = Maximale Wölbung
+core-junction-column-junction = Übergang
+core-junction-column-gap = Spalt
+core-junction-column-tangent-angle = Tangentenwinkel
+
+## Spalten des Laufprotokolls (runs_table.rs): Namen und Tooltips, wie das Fenster sie zeigt
+
+core-column-run = Lauf
+core-column-run-tip = Reihenfolge, in der die Läufe gemacht wurden; eine Nummer bleibt, wenn andere Läufe gelöscht werden
+core-column-airfoil = Profil
+core-column-airfoil-tip = Das Profil, das der Lauf angepasst hat
+core-column-optimizer = Optimierer
+core-column-goal = Ziel
+core-column-tolerance = Toleranz
+core-column-tolerance-tip = Die Toleranz, die die Suche für ihr Kriterium einhalten musste
+core-column-target = Kriterium
+core-column-target-tip = Was die Toleranz begrenzt: der größte Abstand eines Punkts zur Kurve oder ihr RMS-Wert (quadratischer Mittelwert)
+core-column-knots = Knoten
+core-column-knot-spacing = Knotenabstand
+core-column-knot-spacing-tip = Kleinster Abstand der freien Knoten, als Anteil eines Abschnitts
+core-column-parameterization = Parametrisierung
+core-column-degree = Grad
+core-column-control-points = Kontrollpunkte
+core-column-control-points-tip =
+    Kontrollpunkte je Abschnitt der Anpassung (bei einer Toleranzsuche: der Anpassung, mit der sie endete).
+    Wo sich die Abschnitte unterscheiden, die jedes Abschnitts vom Anfang der Kontur an, etwa 13, 12:
+    ein Abschnitt an einer Ecke der Daten nimmt von der Anzahl, was seine Punkte bestimmen.
+    Sortiert nach der Summe aller Abschnitte; eine Bedingung und das Diagramm der Läufe nehmen das Maximum aller Abschnitte.
+core-column-sections = Abschnitte
+core-column-continuity = Stetigkeit
+core-column-type = Art
+core-column-per-junction = Je Übergang
+core-column-per-junction-tip =
+    Die Stetigkeit der Kurve an jedem Übergang, vom Anfang der Kontur an:
+    G0 (C0), wo ein Übergang auf einer Ecke der Daten liegt; Direct LSQ verbindet mit C-Stetigkeit
+core-column-g0-at-corners = G0 an Ecken
+core-column-g0-at-corners-tip =
+    Ein Übergang, der auf einer Ecke der Daten liegt, wird mit G0 (C0) verbunden:
+    „Je Übergang“ eines Laufs, der einen solchen hatte, gibt das an
+core-column-smoothing = Glättung
+core-column-optimize-junctions = Übergänge optimieren
+core-column-max-deviation = Maximale Abweichung
+core-column-rms-deviation = RMS-Abweichung
+core-column-iterations = Iterationen
+core-column-evaluations = Auswertungen
+core-column-time = Zeit
+core-column-converged = Konvergiert
+core-column-date = Datum
+core-column-worst-point = Ungünstigster Punkt
+core-column-worst-point-tip = Wo die maximale Abweichung liegt: x/c des Punkts, der am weitesten von der Kurve entfernt ist, entlang der Sehne, und seine Seite
+core-column-curvature-extrema = Krümmungsextrema
+core-column-curvature-extrema-tip = Die Maxima und Minima der Krümmung entlang der Kurve (Welligkeit)
+core-column-inflections = Wendepunkte
+core-column-inflections-tip = Wo die Krümmung entlang der Kurve das Vorzeichen wechselt
+core-column-max-curvature = Maximale Krümmung
+core-column-max-curvature-tip = Die größte Krümmung der Kurve, am auf Profiltiefe 1 skalierten Profil
+core-column-roughness = Rauheit
+core-column-roughness-tip = Das Integral des Quadrats der Krümmungsänderung entlang der Kurve, ∫(dκ/ds)² ds
+core-column-junction-gap = Spalt am Übergang
+core-column-junction-gap-tip = Der größte Spalt zwischen den Enden zweier Abschnitte an einem Übergang
+core-column-junction-angle = Winkel am Übergang
+core-column-junction-angle-tip = Der größte Winkel zwischen den Tangenten zweier Abschnitte an einem Übergang, in Grad
+core-column-junction-curvature-jump = Δκ am Übergang
+core-column-junction-curvature-jump-tip = Der größte Sprung der Krümmung an einem Übergang
+core-column-junction-slope-jump = Δ dκ/ds am Übergang
+core-column-junction-slope-jump-tip = Der größte Sprung der Krümmungsänderung an einem Übergang
+core-column-junction-caution = Warnung am Übergang
+core-column-junction-caution-tip =
+    Ob die Krümmung eines Übergangs oder ihre Steigung springt, wo die Stetigkeit, mit der er angepasst wurde, das ausschließt:
+    die Warnung des Berichts zu diesem Übergang
+# Die Texte der Zellen des Laufprotokolls.
+core-cell-goal-tolerance = Toleranz
+core-cell-goal-fixed = Feste Anzahl
+core-cell-knots-uniform = Gleichmäßig
+core-cell-knots-free = Frei
+core-cell-centripetal = Zentripetal
+core-cell-arc-length = Bogenlänge
+core-cell-geometric = Geometrisch
+core-cell-parametric = Parametrisch
+# Wo der ungünstigste Punkt liegt: sein x/c entlang der Sehne und seine Seite.
+core-cell-worst-upper = { $x }, Oberseite
+core-cell-worst-lower = { $x }, Unterseite
+core-cell-worst-nose = Nase
+core-cell-yes = ja
+core-cell-no = nein
+
+## Die Tabelle der Läufe als Parquet-Datei (runs_parquet.rs)
+
+core-parquet-columns-once = Nicht jede Spalte der Lauftabelle ist genau einmal genannt.
+core-parquet-no-number = Ein Lauf hat keine Nummer.
+core-parquet-fewer-columns = Die Lauftabelle hat weniger Spalten als ihr Schema.
+
+## Anpassungen und Toleranzsuchen (optimize)
+
+core-chain-continuity-entries = { $expected } Stetigkeitsangaben erwartet, { $got } erhalten.
+core-search-tolerance-positive = Die Toleranz muss positiv sein.
+core-search-section-too-short = Abschnitt { $section } hat { $points } Punkte, zu wenige für seine Endbedingungen, die { $count } Kontrollpunkte benötigen, also mindestens { $least } Punkte.
+core-search-bezier-too-few = Die Abschnitte haben zu wenige Punkte für Bézier-Kurven, die ihre Endbedingungen erfüllen.
+# Wie eine Toleranzsuche endete. In Projektdateien englisch gespeichert;
+# das Fenster zeigt sie in seiner Sprache. $counts sind die Kontrollpunkte
+# je Abschnitt („13, 12“), $x das x/c, wo die nächstliegende Anpassung am
+# weitesten abweicht.
+core-search-stopped = Abgebrochen.
+core-search-within = Innerhalb der Toleranz { $tolerance }.
+core-search-not-reached-fits = Toleranz in { $fits } Anpassungen nicht erreicht; die Anpassung, die ihr am nächsten kam, { $counts } Kontrollpunkte, weicht nahe x { $x } am stärksten ab.
+core-search-not-reached-limit = Toleranz nicht erreicht: { $limit } Kontrollpunkte sind so viele, wie die Punkte eines Abschnitts zulassen; die Anpassung, die ihr am nächsten kam, { $counts } Kontrollpunkte, weicht nahe x { $x } am stärksten ab.
+# Was eine Suche beendete, die ihre Toleranz nicht erreichte, als Satz.
+core-search-reason-fits = Die Suche endete nach { $fits } Anpassungen.
+core-search-reason-limit = { $limit } Kontrollpunkte sind so viele, wie die Punkte eines Abschnitts zulassen.
+
+## Projektdateien: Stellen, Fehler und Warnungen (project)
+
+# Eine Datei, die nicht ersetzt werden kann.
+core-file-read-only = { $path } ist schreibgeschützt.
+core-project-no-run-number = Das Projekt hat keine Nummer mehr für einen neuen Lauf.
+core-project-no-search-number = Das Projekt hat keine Nummer mehr für eine neue Suche.
+core-project-run-airfoil-missing = Das Profil von Lauf { $run } ist nicht im Projekt.
+# Stellen einer Projektdatei, die Fehler nennen: „Profil 2 (e387), Lauf 5“.
+core-place-airfoil = Profil { $index }
+core-place-airfoil-named = Profil { $index } ({ $name })
+core-place-airfoil-unknown = Profil
+core-place-in = { $within }, { $item }
+core-item-run = Lauf { $number }
+core-item-search = Suche { $number }
+core-item-fit = Anpassung { $number }
+core-item-search-fit = Suche { $search }, Anpassung { $number }
+# Ein Lauf, eine Suche oder eine Anpassung nach der Stelle in ihrer Liste:
+# „2. Lauf“.
+core-ordinal = { $n }.
+core-item-nth-run = { $nth } Lauf
+core-item-nth-search = { $nth } Suche
+core-item-nth-fit = { $nth } Anpassung
+# Ein Lauf oder eine Suche einer Liste der älteren Formate.
+core-place-run = Lauf { $number }
+core-place-search = Suche { $number }
+# Ein Fehler an einer Stelle der Datei; $part ist ein Schlüssel der Datei
+# (settings, cut, curve...), wie die Datei ihn schreibt.
+core-error-at = { $place }: { $problem }.
+core-error-at-part = { $place } { $part }: { $problem }.
+# Warnungen beim Öffnen eines Projekts eines älteren Formats.
+core-import-run-no-number = Lauf { $number }: Das Projekt hat keine Nummer mehr für ihn.
+core-import-search-no-number = Suche { $number }: Das Projekt hat keine Nummer mehr für sie.
+core-import-run-too-large = Lauf { $number } hat eine für ein Projekt zu große Nummer; er ist jetzt Lauf { $given }.
+core-import-search-too-large = Suche { $number } hat eine für ein Projekt zu große Nummer; sie ist jetzt Suche { $given }.
+core-import-run-twice = Lauf { $number } kam zweimal vor; der spätere ist jetzt Lauf { $given }.
+core-import-search-twice = Suche { $number } kam zweimal vor; die spätere ist jetzt Suche { $given }.
+core-import-search-missing = Lauf { $run } nennt eine Suche, die die Datei nicht enthält; er ist jetzt ein eigenständiger Lauf.
+core-import-search-no-fits = Suche { $search } hat keine Anpassungen; sie wird ausgelassen.
+core-import-fit-other-airfoil = Lauf { $run } war eine Anpassung der Suche { $search } an einem anderen Profil; er ist jetzt ein eigenständiger Lauf, ohne die Toleranz seiner Suche.
+core-import-search-end-missing = Suche { $search } endete mit einer Anpassung, die sie nicht enthält; sie zeigt ihre letzte Anpassung.
+core-import-fit-other-cut = Lauf { $run } war eine Anpassung der Suche { $search } auf einem anderen Schnitt; er ist jetzt ein eigenständiger Lauf, ohne die Toleranz seiner Suche.
+core-import-cut-unknown = Lauf { $run }: Die Datei sagt nicht, wie sein Profil für ihn geschnitten wurde; er wird auf dem Schnitt seiner Einstellungen gezeigt.
+# Was der JSON-Leser zu einer Projektdatei sagt. Namen und Werte ($name,
+# $value, $a, $b, $token) kommen mit ihren Anführungszeichen.
+core-serde-at-line = { $problem } in Zeile { $line }, Spalte { $column }
+core-serde-invalid-type = ungültiger Typ: { $unexpected }, erwartet: { $expected }
+core-serde-invalid-value = ungültiger Wert: { $unexpected }, erwartet: { $expected }
+core-serde-invalid-length = ungültige Länge { $length }, erwartet: { $expected }
+core-serde-unknown-variant = unbekannte Variante { $name }, erwartet: { $expected }
+core-serde-unknown-field = unbekanntes Feld { $name }, erwartet: { $expected }
+core-serde-missing-field = Feld { $name } fehlt
+core-serde-duplicate-field = Feld { $name } kommt doppelt vor
+core-serde-eof-list = Dateiende beim Lesen einer Liste
+core-serde-eof-object = Dateiende beim Lesen eines Objekts
+core-serde-eof-string = Dateiende beim Lesen eines Texts
+core-serde-eof-value = Dateiende beim Lesen eines Werts
+core-serde-expected-ident = Bezeichner erwartet
+core-serde-expected-value = Wert erwartet
+core-serde-expected-token = { $token } erwartet
+core-serde-expected-either = { $a } oder { $b } erwartet
+core-serde-invalid-escape = ungültige Escape-Sequenz
+core-serde-invalid-number = ungültige Zahl
+core-serde-number-out-of-range = Zahl außerhalb des Wertebereichs
+core-serde-invalid-code-point = ungültiger Unicode-Codepunkt
+core-serde-control-character = Steuerzeichen (\u0000-\u001F) beim Lesen eines Texts gefunden
+core-serde-key-string = Schlüssel muss ein Text sein
+core-serde-lone-surrogate = einzelnes führendes Surrogat in Hex-Escape-Sequenz
+core-serde-trailing-comma = überzähliges Komma am Ende
+core-serde-trailing-characters = überzählige Zeichen am Ende
+core-serde-hex-escape-end = unerwartetes Ende einer Hex-Escape-Sequenz
+core-serde-recursion = Verschachtelungsgrenze überschritten
+core-serde-found-boolean = Wahrheitswert { $value }
+core-serde-found-integer = ganze Zahl { $value }
+core-serde-found-float = Gleitkommazahl { $value }
+core-serde-found-character = Zeichen { $value }
+core-serde-found-string = Text { $value }
+core-serde-found-null = null
+core-serde-found-bytes = Bytefolge
+core-serde-found-unit = leerer Wert
+core-serde-found-sequence = Liste
+core-serde-found-map = Objekt
+core-serde-expected-float = eine Zahl oder „NaN“, „Infinity“ oder „-Infinity“
+core-serde-expected-version = die ganze Zahl 3 oder ein Versionstext
+core-serde-expected-whole = eine ganze Zahl
+core-serde-expected-unsigned = eine ganze Zahl von 0 bis 4294967295
+core-serde-expected-signed = eine ganze Zahl von -2147483648 bis 2147483647
+core-serde-expected-list = eine Liste
+core-serde-expected-even = eine gerade Anzahl von Koordinaten
+core-serde-expected-continuity = eine Stetigkeit wie G2 oder C1
+core-serde-expected-key = ein Schlüssel
+core-serde-expected-object = ein Objekt
+core-serde-expected-two = zwei Koordinaten
+core-serde-expected-junction = ein Punktindex oder ein eingefügter Übergang
+core-serde-expected-any = ein Wert
+core-serde-expected-boolean = ein Wahrheitswert
+core-serde-expected-string = ein Text
+core-serde-one-of = eines von { $names }
+core-serde-either = { $a } oder { $b }
+# Teile eines Laufs der älteren Formate: „Lauf 3, Anpassungseinstellungen“.
+core-place-control-points = { $place }, Kontrollpunkte
+core-place-spline-settings = { $place }, Spline-Einstellungen
+core-place-fit-settings = { $place }, Anpassungseinstellungen
+core-place-result = { $place }, Ergebnis
+core-place-loss-history = { $place }, Werte der Zielfunktion
+core-place-run-list = Liste der Läufe
+core-place-metadata = Metadaten
+core-place-airfoil-list = Liste der Profile
+core-place-head = Dateikopf
+# Was mit einem Wert einer Projektdatei nicht stimmt; $key ist sein Schlüssel.
+core-json-missing = das Feld „{ $key }“ fehlt
+core-json-not-object = es ist kein Objekt
+core-json-not-number = „{ $key }“ ist keine Zahl
+core-json-not-count = „{ $key }“ ist keine Anzahl
+core-json-not-bool = „{ $key }“ ist weder true noch false
+core-json-not-text = „{ $key }“ ist kein Text
+core-json-not-list = „{ $key }“ ist keine Liste
+core-json-point-short = ein Punkt von „{ $key }“ hat weniger als zwei Koordinaten
+core-json-few-points = „{ $key }“ enthält weniger als zwei Punkte
+core-json-junctions-split = die Indizes der Übergänge teilen die Koordinaten nicht auf
+core-json-corner-junctions = „corner_junctions“ enthält etwas anderes als true oder false
+core-json-corners-layout = die Ecken- und Aufteilungsübergänge beschreiben die Indizes der Übergänge nicht
+core-json-lists-differ = seine Listen sind unterschiedlich lang
+core-json-search-tolerance = die Suche hat keine Toleranz
+core-import-optimizer-retired = Den Optimierer „{ $stored }“ gibt es nicht mehr; der Lauf wird als { $shown } gezeigt.
+core-import-optimizer-unknown = Der Optimierer „{ $stored }“ ist unbekannt; der Lauf wird als { $shown } gezeigt.
+core-import-run-continuity = Lauf { $run }: Die Stetigkeit „{ $named }“ ist unbekannt; sie ist jetzt G1.
+core-import-search-continuity = Suche { $search }: Die Stetigkeit „{ $named }“ ist unbekannt; sie ist jetzt G1.
+core-project-not-project = Die Datei ist keine Projektdatei: { $reason }.
+core-project-holds-none = Die Datei ist keine Projektdatei, denn sie enthält kein Projekt.
+core-project-version-invalid = Die Projektdateiversion { $version } ist ungültig.
+core-project-format3-begin = Ein Projekt des Formats 3 muss mit seiner format_version beginnen.
+core-project-version-unsupported = Die Projektdateiversion { $version } wird nicht unterstützt. Dafür wird eine neuere Version der Anwendung benötigt.
+core-project-airfoil-id-twice = Profil { $airfoil }: Ein anderes Profil hat dieselbe Id.
+# Was std zu einer Datei sagt, die nicht UTF-8 ist.
+core-utf8-invalid = ungültige UTF-8-Folge aus { $length } Bytes ab Index { $index }
+core-utf8-incomplete = unvollständige UTF-8-Bytefolge ab Index { $index }
+# Was mit einer Einheit einer Projektdatei des Formats 3 nicht stimmt (nach
+# ihrer Stelle). $key ist ein Schlüssel der Datei.
+core-check-at-least-one = „{ $key }“ muss mindestens 1 sein, ist aber { $value }
+core-check-too-large = „{ $key }“ ist { $value }, mehr als eine Datei aufnimmt
+core-check-comes-before = „{ $missing }“ muss vor „{ $key }“ stehen
+core-check-no-tolerance = sie hat keine Toleranz
+core-check-not-of-layout = { $junctions ->
+    [one] er hat 1 Übergang und keine Aufteilung, aber { $sections } Abschnitte haben { $layout }
+   *[other] er hat { $junctions } Übergänge und keine Aufteilung, aber { $sections } Abschnitte haben { $layout }
+}
+core-check-curve-degree = sie hat den Grad { $degree }, ihre Einstellungen aber den Grad { $settings }
+core-check-curve-sections = { $has ->
+    [one] sie hat 1 Abschnitt, ihr Schnitt ergibt aber { $sections }
+   *[other] sie hat { $has } Abschnitte, ihr Schnitt ergibt aber { $sections }
+}
+core-check-values-sections = „{ $key }“ hat { $has ->
+    [one] 1 Wert
+   *[other] { $has } Werte
+}, die Kurve aber { $sections ->
+    [one] 1 Abschnitt
+   *[other] { $sections } Abschnitte
+}
+core-check-values-junctions = „{ $key }“ hat { $has ->
+    [one] 1 Wert
+   *[other] { $has } Werte
+}, die Kurve aber { $junctions ->
+    [one] 1 Übergang
+   *[other] { $junctions } Übergänge
+}
+core-check-worst-point = „worst_point“ ist Punkt { $point }, keiner einer Kontur aus { $points } Punkten
+core-check-number-below = Nummer { $number } ist nicht kleiner als { $key }
+core-check-run-number-taken = ein anderer Lauf hat die Nummer { $number }
+core-check-search-number-taken = eine andere Suche hat die Nummer { $number }
+core-check-layout-entries = { $junctions ->
+    [one] er hat 1 Übergang, aber { $entries } Angaben zur Aufteilung
+   *[other] er hat { $junctions } Übergänge, aber { $entries } Angaben zur Aufteilung
+}
+core-check-corners-increasing = seine Ecken sind nicht aufsteigend
+core-check-corner-junction = Ecke { $corner } ist keiner seiner Übergänge
+core-check-history-lengths = „{ $key }“ hat { $has ->
+    [one] 1 Wert
+   *[other] { $has } Werte
+}, „error“ aber { $errors }
+core-check-comes-without = „{ $key }“ steht ohne „{ $other }“
+core-check-transform-finite = seine Nase und Hinterkante müssen endliche Punkte sein
+core-check-transform-one-point = seine Nase und Hinterkante sind ein und derselbe Punkt
+core-check-no-fits = sie hat keine Anpassungen
+core-check-ended-on = sie endete nicht mit einer ihrer Anpassungen
+core-check-fit-airfoil = ihr Profil ist nicht das ihrer Suche
+core-check-fit-date = ihr Datum ist nicht das ihrer Suche
+core-check-fit-cut = ihr Schnitt ist nicht der ihrer Suche
+# Ein Speichern, das fehlschlug, und warum.
+core-save-failed = Speichern fehlgeschlagen: { $reason }
+core-save-search-airfoil-missing = Das Profil von Suche { $search } ist nicht im Projekt.
+core-save-run-search-missing = Die Suche { $search } von Lauf { $run } ist nicht im Projekt.
+
+## Nachrichten zwischen dem Fenster der Browserversion und seinem Rechenprozess (wire.rs)
+
+core-place-fit-request = Anpassungsauftrag
+core-place-fit-report = Anpassungsbericht
+core-place-fit-result = Anpassungsergebnis
+core-place-worker-message = Nachricht des Rechenprozesses
+core-wire-shape = die Profilform ist nicht [Dicke, Stelle, Wölbung, Stelle]
+core-wire-unknown-type = unbekannter Typ „{ $kind }“
+core-wire-inserted-junction = ein eingefügter Übergang ist nicht [after, x, y]
+core-wire-junction = ein Übergang ist nicht [gap, angle, jump, jump], mit oder ohne seine Größe

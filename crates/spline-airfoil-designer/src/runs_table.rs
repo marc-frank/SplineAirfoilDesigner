@@ -8,7 +8,7 @@ use crate::analysis::{largest, FairnessReport, JunctionReport, Report};
 use crate::bspline_varpro::KnotPlacement;
 use crate::formatting::{format_duration, number};
 use crate::geometry::Side;
-use crate::models::OptimizerType;
+use crate::models::{OptimizerType, Parameterization};
 use crate::project::Run;
 use crate::Vec2;
 
@@ -106,7 +106,10 @@ pub enum Kind {
 
 /// A column of the run table.
 pub struct Column {
+    /// Its name in English, as files (Parquet), settings and saved filters
+    /// keep it; the window shows [`Column::label`].
     pub name: &'static str,
+    /// Its tooltip in English; the window shows [`Column::help`].
     pub tooltip: &'static str,
     /// Plotted on a log axis.
     pub log: bool,
@@ -178,9 +181,9 @@ fn worst_place(r: &Run, of: Of) -> Cell {
     let Some(report) = r.result.report.as_ref() else { return Cell::Empty };
     if let Some((x, side)) = worst_point(r, of) {
         let text = match side {
-            Side::Upper => format!("{}, upper", number(x, ".3f")),
-            Side::Lower => format!("{}, lower", number(x, ".3f")),
-            Side::Nose => "nose".to_string(),
+            Side::Upper => crate::i18n::tf("core-cell-worst-upper", &[("x", number(x, ".3f").into())]),
+            Side::Lower => crate::i18n::tf("core-cell-worst-lower", &[("x", number(x, ".3f").into())]),
+            Side::Nose => crate::i18n::t("core-cell-worst-nose"),
         };
         return Cell::Keyed(x, text);
     }
@@ -204,11 +207,6 @@ fn junction_caution(r: &Run, _of: Of) -> Cell {
         sized.then(|| f.junctions.iter().zip(&fitted).any(|(j, label)| j.contradicts(crate::analysis::order_of(label)).is_some()))
     };
     fairness(r, jumps, Cell::Bool)
-}
-
-fn capitalized(text: &str) -> String {
-    let mut chars = text.chars();
-    chars.next().map(|c| c.to_uppercase().chain(chars.flat_map(|c| c.to_lowercase())).collect()).unwrap_or_default()
 }
 
 pub const COLUMNS: [Column; 35] = [
@@ -245,7 +243,7 @@ pub const COLUMNS: [Column; 35] = [
         log: false,
         format: Format::Plain,
         kind: Kind::Text,
-        value: |r, _| Cell::Text(if r.optimization_config.tolerance.is_some() { "Tolerance" } else { "Fixed count" }.into()),
+        value: |r, _| Cell::Text(crate::i18n::t(if r.optimization_config.tolerance.is_some() { "core-cell-goal-tolerance" } else { "core-cell-goal-fixed" })),
         applies: varpro,
     },
     Column {
@@ -263,7 +261,7 @@ pub const COLUMNS: [Column; 35] = [
         log: false,
         format: Format::Plain,
         kind: Kind::Text,
-        value: |r, _| Cell::Text(r.optimization_config.tolerance_metric.name().into()),
+        value: |r, _| Cell::Text(r.optimization_config.tolerance_metric.label().into()),
         applies: |r| varpro(r) && r.optimization_config.tolerance.is_some(),
     },
     Column {
@@ -273,13 +271,10 @@ pub const COLUMNS: [Column; 35] = [
         format: Format::Plain,
         kind: Kind::Text,
         value: |r, _| {
-            Cell::Text(
-                match r.optimization_config.knot_placement {
-                    KnotPlacement::Uniform => "Uniform",
-                    KnotPlacement::Free => "Free",
-                }
-                .into(),
-            )
+            Cell::Text(crate::i18n::t(match r.optimization_config.knot_placement {
+                KnotPlacement::Uniform => "core-cell-knots-uniform",
+                KnotPlacement::Free => "core-cell-knots-free",
+            }))
         },
         applies: varpro,
     },
@@ -298,7 +293,12 @@ pub const COLUMNS: [Column; 35] = [
         log: false,
         format: Format::Plain,
         kind: Kind::Text,
-        value: |r, _| Cell::Text(capitalized(&r.optimization_config.parameterization.value().replace('_', " "))),
+        value: |r, _| {
+            Cell::Text(crate::i18n::t(match r.optimization_config.parameterization {
+                Parameterization::Centripetal => "core-cell-centripetal",
+                Parameterization::ArcLength => "core-cell-arc-length",
+            }))
+        },
         applies: |r| r.optimization_config.optimizer == OptimizerType::DirectLsq,
     },
     Column {
@@ -343,7 +343,7 @@ pub const COLUMNS: [Column; 35] = [
         log: false,
         format: Format::Plain,
         kind: Kind::Text,
-        value: |r, _| Cell::Text(if r.spline_config.geometric_continuity { "Geometric" } else { "Parametric" }.into()),
+        value: |r, _| Cell::Text(crate::i18n::t(if r.spline_config.geometric_continuity { "core-cell-geometric" } else { "core-cell-parametric" })),
         applies: |r| varpro(r) && junctions(r),
     },
     Column {
@@ -605,7 +605,72 @@ pub fn column_named(name: &str) -> Option<usize> {
     COLUMNS.iter().position(|c| c.name == name)
 }
 
+/// A text with its first letter upper case and the others lower case.
+#[cfg(test)]
+fn capitalized(text: &str) -> String {
+    let mut chars = text.chars();
+    chars.next().map(|c| c.to_uppercase().chain(chars.flat_map(|c| c.to_lowercase())).collect()).unwrap_or_default()
+}
+
+/// The ids of a column's name and tooltip as the window shows them, by its
+/// name in files ("" where it has no tooltip).
+fn shown(name: &str) -> (&'static str, &'static str) {
+    match name {
+        "Run" => ("core-column-run", "core-column-run-tip"),
+        "Airfoil" => ("core-column-airfoil", "core-column-airfoil-tip"),
+        "Optimizer" => ("core-column-optimizer", ""),
+        "Goal" => ("core-column-goal", ""),
+        "Tolerance" => ("core-column-tolerance", "core-column-tolerance-tip"),
+        "Target" => ("core-column-target", "core-column-target-tip"),
+        "Knots" => ("core-column-knots", ""),
+        "Knot spacing" => ("core-column-knot-spacing", "core-column-knot-spacing-tip"),
+        "Parameterization" => ("core-column-parameterization", ""),
+        "Degree" => ("core-column-degree", ""),
+        "Control points" => ("core-column-control-points", "core-column-control-points-tip"),
+        "Sections" => ("core-column-sections", ""),
+        "Continuity" => ("core-column-continuity", ""),
+        "Type" => ("core-column-type", ""),
+        "Per junction" => ("core-column-per-junction", "core-column-per-junction-tip"),
+        "G0 at corners" => ("core-column-g0-at-corners", "core-column-g0-at-corners-tip"),
+        "Smoothing" => ("core-column-smoothing", ""),
+        "Optimize junctions" => ("core-column-optimize-junctions", ""),
+        "Max deviation" => ("core-column-max-deviation", ""),
+        "RMS deviation" => ("core-column-rms-deviation", ""),
+        "Iterations" => ("core-column-iterations", ""),
+        "Evaluations" => ("core-column-evaluations", ""),
+        "Time" => ("core-column-time", ""),
+        "Converged" => ("core-column-converged", ""),
+        "Date" => ("core-column-date", ""),
+        "Worst point" => ("core-column-worst-point", "core-column-worst-point-tip"),
+        "Curvature extrema" => ("core-column-curvature-extrema", "core-column-curvature-extrema-tip"),
+        "Inflections" => ("core-column-inflections", "core-column-inflections-tip"),
+        "Max curvature" => ("core-column-max-curvature", "core-column-max-curvature-tip"),
+        "Roughness" => ("core-column-roughness", "core-column-roughness-tip"),
+        "Junction gap" => ("core-column-junction-gap", "core-column-junction-gap-tip"),
+        "Junction angle" => ("core-column-junction-angle", "core-column-junction-angle-tip"),
+        "Junction Δκ" => ("core-column-junction-curvature-jump", "core-column-junction-curvature-jump-tip"),
+        "Junction Δ dκ/ds" => ("core-column-junction-slope-jump", "core-column-junction-slope-jump-tip"),
+        "Junction caution" => ("core-column-junction-caution", "core-column-junction-caution-tip"),
+        _ => unreachable!("a column of COLUMNS: {name}"),
+    }
+}
+
 impl Column {
+    /// The name as the window shows it, in the active language. [`Self::name`]
+    /// is the one files, settings and filters keep, always English.
+    pub fn label(&self) -> &'static str {
+        crate::i18n::s(shown(self.name).0)
+    }
+
+    /// The tooltip as the window shows it, in the active language ("" where
+    /// it has none). [`Self::tooltip`] is the English one.
+    pub fn help(&self) -> &'static str {
+        match shown(self.name).1 {
+            "" => "",
+            id => crate::i18n::s(id),
+        }
+    }
+
     pub fn cell(&self, run: &Run, of: Of) -> Cell {
         if (self.applies)(run) {
             (self.value)(run, of)
@@ -617,7 +682,7 @@ impl Column {
     pub fn text(&self, cell: &Cell) -> String {
         match (cell, self.format) {
             (Cell::Empty | Cell::Blank, _) => String::new(),
-            (Cell::Bool(b), _) => if *b { "yes" } else { "no" }.into(),
+            (Cell::Bool(b), _) => crate::i18n::t(if *b { "core-cell-yes" } else { "core-cell-no" }),
             (Cell::Float(v), Format::Duration) => format_duration(*v),
             (Cell::Float(v), Format::Spec(spec)) => number(*v, spec),
             (Cell::Int(i), _) => i.to_string(),

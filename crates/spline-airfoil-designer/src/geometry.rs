@@ -33,7 +33,7 @@ pub fn leading_edge(points: &[Vec2]) -> Result<Place> {
 
 fn leading_edge_by(points: &[Vec2], ties: Ties) -> Result<Place> {
     if points.is_empty() {
-        bail!("Cannot find leading edge in empty coordinate list");
+        bail!("{}", crate::i18n::t("core-leading-edge-empty"));
     }
     let te = 0.5 * (points[0] + points[points.len() - 1]);
     Ok(match ties {
@@ -390,11 +390,21 @@ pub fn split_into_sections(coords: &[Vec2], count: usize) -> Result<(Vec<Vec<Vec
 
 fn split_by(coords: &[Vec2], count: usize, ties: Ties) -> Result<(Vec<Vec<Vec2>>, Vec<Place>)> {
     if count < 1 {
-        bail!("num_sections must be >= 1, got {count}");
+        bail!("{}", crate::i18n::tf("core-sections-at-least-one", &[("count", crate::formatting::whole(count as u64))]));
     }
     let n = coords.len();
     if n < count + 1 {
-        bail!("Need at least {} points for {count} sections, got {n}", count + 1);
+        bail!(
+            "{}",
+            crate::i18n::tf(
+                "core-sections-too-few-points",
+                &[
+                    ("least", crate::formatting::whole((count + 1) as u64)),
+                    ("count", crate::formatting::whole(count as u64)),
+                    ("points", crate::formatting::whole(n as u64))
+                ]
+            )
+        );
     }
     let places = match count {
         1 => vec![],
@@ -414,10 +424,16 @@ fn split_by(coords: &[Vec2], count: usize, ties: Ties) -> Result<(Vec<Vec<Vec2>>
             let half = count / 2;
             if upper.len() < half + 1 || lower.len() < half + 1 {
                 bail!(
-                    "Need at least {} points on each side of the leading edge for {count} sections, got {} and {}",
-                    half + 1,
-                    upper.len(),
-                    lower.len()
+                    "{}",
+                    crate::i18n::tf(
+                        "core-sections-too-few-side-points",
+                        &[
+                            ("least", crate::formatting::whole((half + 1) as u64)),
+                            ("count", crate::formatting::whole(count as u64)),
+                            ("upper", crate::formatting::whole(upper.len() as u64)),
+                            ("lower", crate::formatting::whole(lower.len() as u64))
+                        ]
+                    )
                 );
             }
             // A junction next to an inserted leading edge is on a point, not
@@ -511,7 +527,7 @@ pub fn cut_into_sections_by(coords: &[Vec2], split: Split, ties: Ties, decimals:
 /// file is named after its airfoil; its first line, the name, says anything
 /// about it), else the name, else `Airfoil`.
 fn display_name<'a>(filename: &'a str, name: &'a str) -> &'a str {
-    [filename, name].into_iter().find(|s| !s.is_empty()).unwrap_or("Airfoil")
+    [filename, name].into_iter().find(|s| !s.is_empty()).unwrap_or_else(|| crate::i18n::s("core-airfoil-unnamed"))
 }
 
 /// The file name, else the name: what default file names are made from.
@@ -617,27 +633,56 @@ impl Cut {
     fn check_points(&self, coordinates: &[Vec2]) -> Result<()> {
         let points = coordinates.len();
         if self.seams.len() != self.junctions.len() {
-            bail!("it has {} junctions but {} seams", self.junctions.len(), self.seams.len());
+            bail!(
+                "{}",
+                crate::i18n::tf(
+                    "core-cut-seams",
+                    &[
+                        ("junctions", crate::formatting::whole(self.junctions.len() as u64)),
+                        ("seams", crate::formatting::whole(self.seams.len() as u64))
+                    ]
+                )
+            );
         }
         for (k, place) in self.junctions.iter().enumerate() {
             match *place {
                 // Not j + 1 >= points: a file may give the largest index,
                 // which has no successor where usize is 32 bits (the browser).
                 Place::Point(j) if j == 0 || j >= points.saturating_sub(1) => {
-                    bail!("junction {} is at point {j}, not inside an outline of {points} points", k + 1)
+                    bail!(
+                        "{}",
+                        crate::i18n::tf(
+                            "core-cut-junction-at-point",
+                            &[
+                                ("junction", crate::formatting::whole((k + 1) as u64)),
+                                ("point", crate::formatting::whole(j as u64)),
+                                ("points", crate::formatting::whole(points as u64))
+                            ]
+                        )
+                    )
                 }
                 Place::Inserted { after, .. } if after >= points.saturating_sub(1) => {
-                    bail!("junction {} is inserted after point {after}, not inside an outline of {points} points", k + 1)
+                    bail!(
+                        "{}",
+                        crate::i18n::tf(
+                            "core-cut-junction-after-point",
+                            &[
+                                ("junction", crate::formatting::whole((k + 1) as u64)),
+                                ("after", crate::formatting::whole(after as u64)),
+                                ("points", crate::formatting::whole(points as u64))
+                            ]
+                        )
+                    )
                 }
                 Place::Inserted { point, .. } if !(point.x.is_finite() && point.y.is_finite()) => {
-                    bail!("junction {} is inserted at a point that is not finite", k + 1)
+                    bail!("{}", crate::i18n::tf("core-cut-junction-not-finite", &[("junction", crate::formatting::whole((k + 1) as u64))]))
                 }
                 _ => {}
             }
             // Orders below 2^31 points cannot overflow; a larger index is
             // outside every outline and refused above.
             if k > 0 && place.order() <= self.junctions[k - 1].order() {
-                bail!("its junctions are not increasing");
+                bail!("{}", crate::i18n::t("core-cut-not-increasing"));
             }
         }
         // Two points a fit takes for one (equal to rounding, as a shared
@@ -647,7 +692,17 @@ impl Cut {
         let shared = shared_junctions(&split_at(coordinates, &self.junctions));
         if let Some(k) = (0..self.junctions.len()).find(|&k| shared[k] && matches!(self.junctions[k], Place::Inserted { .. })) {
             let Place::Inserted { after, .. } = self.junctions[k] else { unreachable!() };
-            bail!("junction {} is inserted between points {after} and {}, which are one point", k + 1, after + 1);
+            bail!(
+                "{}",
+                crate::i18n::tf(
+                    "core-cut-junction-between-one",
+                    &[
+                        ("junction", crate::formatting::whole((k + 1) as u64)),
+                        ("after", crate::formatting::whole(after as u64)),
+                        ("next", crate::formatting::whole((after + 1) as u64))
+                    ]
+                )
+            );
         }
         Ok(())
     }
@@ -663,12 +718,12 @@ impl Cut {
         self.check_points(points)?;
         if !config.split_at_corners {
             if let Some(k) = self.seams.iter().position(|s| s.corner) {
-                bail!("junction {} is a corner, but the settings do not look for corners", k + 1);
+                bail!("{}", crate::i18n::tf("core-cut-corner-not-looked-for", &[("junction", crate::formatting::whole((k + 1) as u64))]));
             }
         }
         // A corner is one of the points.
         if let Some(k) = (0..self.seams.len()).find(|&k| self.seams[k].corner && matches!(self.junctions[k], Place::Inserted { .. })) {
-            bail!("junction {} is a corner, but is inserted between points", k + 1);
+            bail!("{}", crate::i18n::tf("core-cut-corner-inserted", &[("junction", crate::formatting::whole((k + 1) as u64))]));
         }
         let layout = config.num_sections.saturating_sub(1);
         let of_now = self.seams.iter().enumerate().all(|(k, s)| s.layout == Some(k));
@@ -678,10 +733,22 @@ impl Cut {
         let mut last = None;
         for (k, seam) in self.seams.iter().enumerate() {
             match seam.layout {
-                None if !seam.corner => bail!("junction {} is neither a junction of the layout nor a corner", k + 1),
+                None if !seam.corner => {
+                    bail!("{}", crate::i18n::tf("core-cut-neither", &[("junction", crate::formatting::whole((k + 1) as u64))]))
+                }
                 None => {}
-                Some(i) if i >= layout => bail!("junction {} is junction {} of a layout of {} sections", k + 1, i + 1, config.num_sections),
-                Some(i) if last.is_some_and(|l| i <= l) => bail!("its junctions of the layout are not in order"),
+                Some(i) if i >= layout => bail!(
+                    "{}",
+                    crate::i18n::tf(
+                        "core-cut-beyond-layout",
+                        &[
+                            ("junction", crate::formatting::whole((k + 1) as u64)),
+                            ("layout", crate::formatting::whole((i + 1) as u64)),
+                            ("sections", crate::formatting::whole(config.num_sections as u64))
+                        ]
+                    )
+                ),
+                Some(i) if last.is_some_and(|l| i <= l) => bail!("{}", crate::i18n::t("core-cut-layout-order")),
                 Some(i) => last = Some(i),
             }
         }

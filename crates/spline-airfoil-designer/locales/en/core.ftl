@@ -11,3 +11,390 @@
 # The last two items of a list ("a, b and c"); $head holds the items
 # before the last, joined by ", ".
 core-list-and = { $head } and { $last }
+
+## Airfoil and spline files (io.rs)
+
+# A mistake found in an airfoil file; $count is how often the point is
+# written (2 or more).
+core-mistake-repeated = { $count ->
+    [2] Written twice in a row
+   *[other] Written { $count } times in a row
+}
+core-mistake-repeated-outline = The whole outline again, { $points } more points
+core-mistake-after-trailing-edge = A stray point after the closing trailing edge
+core-mistake-spike = Sticks out of the outline: mistyped
+core-export-no-coordinates = No coordinates to export.
+core-export-no-control-points = No control points to export.
+core-export-no-degree = The spline has no degree.
+core-export-knot-vectors = Need one knot vector per section.
+core-export-knot-length = Knot vector length must be control points + degree + 1.
+core-spline-file-count = { $path }: expected { $expected } control points, found { $found }.
+
+## Outlines, sections and cuts (geometry.rs)
+
+core-leading-edge-empty = Cannot find leading edge in empty coordinate list
+core-sections-at-least-one = num_sections must be >= 1, got { $count }
+core-sections-too-few-points = Need at least { $least } points for { $count } sections, got { $points }
+core-sections-too-few-side-points = Need at least { $least } points on each side of the leading edge for { $count } sections, got { $upper } and { $lower }
+# The name of an airfoil whose file and first line name none.
+core-airfoil-unnamed = Airfoil
+# The problems of a cut (after "...cut: "), lower case.
+core-cut-seams = it has { $junctions } junctions but { $seams } seams
+core-cut-junction-at-point = junction { $junction } is at point { $point }, not inside an outline of { $points } points
+core-cut-junction-after-point = junction { $junction } is inserted after point { $after }, not inside an outline of { $points } points
+core-cut-junction-not-finite = junction { $junction } is inserted at a point that is not finite
+core-cut-not-increasing = its junctions are not increasing
+core-cut-junction-between-one = junction { $junction } is inserted between points { $after } and { $next }, which are one point
+core-cut-corner-not-looked-for = junction { $junction } is a corner, but the settings do not look for corners
+core-cut-corner-inserted = junction { $junction } is a corner, but is inserted between points
+core-cut-neither = junction { $junction } is neither a junction of the layout nor a corner
+core-cut-beyond-layout = junction { $junction } is junction { $layout } of a layout of { $sections } sections
+core-cut-layout-order = its junctions of the layout are not in order
+
+## Fit settings and results (models.rs)
+
+core-optimizer-varpro-tip =
+    Levenberg-Marquardt Variable Projection (bspline-varpro).
+    Tolerance mode: fewest control points within a maximum
+    orthogonal deviation, non-uniform knots.
+    Geometric (G) or parametric (C) continuity per junction.
+    Recommended for CAD-quality results.
+core-optimizer-direct-lsq-tip =
+    Direct LSQ: a single solve, no iteration.
+    One constrained least-squares solve on uniform knots, with the
+    data parameters taken from the point spacing (Parameterization).
+    Parametric continuity; junctions fixed or free (Advanced).
+    Fastest, but less accurate than VarPro LM.
+# What a tolerance limits, as the window shows it.
+core-metric-max-deviation = Max deviation
+core-metric-rms-deviation = RMS deviation
+core-settings-bezier-count = A Bezier curve of degree { $degree } has { $count } control points, got { $got }
+core-settings-continuity-degree = { $continuity } continuity requires degree >= { $minimum }, got { $degree }
+core-settings-continuity-entries = { $sections } sections have { $junctions } junction(s), but { $entries } continuity entries were given
+core-settings-invalid-continuity = Invalid junction continuity { $spec }; use e.g. G2 or C1
+core-settings-spec-degree = { $spec } continuity requires degree >= { $minimum }
+core-settings-parameterization = parameterization must be 'centripetal' or 'arc_length', got { $value }
+core-settings-knot-placement = knot_placement must be 'uniform' or 'free', got { $value }
+core-settings-tolerance-metric = tolerance_metric must be 'max_deviation' or 'rms_deviation', got { $value }
+core-settings-tolerance-positive = tolerance must be positive, got { $value }
+core-settings-knot-gap = min_knot_gap must be between 0 and 0.5, got { $value }
+# The problems of a fitted curve (after "...curve: "), lower case.
+core-curve-no-control-points = it has no control points
+core-curve-knot-vectors = it has { $sections } sections of control points but not as many knot vectors
+core-curve-section-degree = section { $section } is no curve of degree { $degree } ({ $reason })
+
+## The fit report (analysis.rs)
+
+# One line for the status bar, after the airfoil's name.
+core-summary = max deviation { $max }, RMS { $rms }, { $count } control points
+core-summary-tolerance = max deviation { $max }, RMS { $rms }, { $count } control points (tolerance { $tolerance })
+core-summary-rms-tolerance = max deviation { $max }, RMS { $rms }, { $count } control points (RMS tolerance { $tolerance })
+# The rows of the report as text (copied to the clipboard).
+core-report-max-deviation = Max orthogonal deviation
+core-report-rms-deviation = RMS orthogonal deviation
+core-report-max-per-section = Max deviation per section
+core-report-tolerance = Tolerance
+core-report-rms-tolerance = RMS tolerance
+core-report-met = met
+core-report-not-met = not met
+core-report-rounding = Rounding error of the data
+core-report-below-rounding = tolerance is below the data rounding
+core-report-degree = Degree
+core-report-control-points = Control points (chain)
+core-report-control-points-per-section = Control points per section
+core-report-interior-knots = Interior knots per section
+core-report-max-curvature = Max curvature
+core-report-curvature-extrema = Curvature extrema (wiggles)
+core-report-roughness = Roughness ∫(dκ/ds)² ds
+core-report-le-radius = Leading-edge radius
+core-report-le-radius-sharp = sharp
+# A thickness or camber in percent of the chord, at its place in percent.
+core-report-at-chord = { $value }% at { $at }% chord
+core-report-max-thickness = Max thickness
+core-report-max-camber = Max camber
+core-junction-column-junction = Junction
+core-junction-column-gap = Gap
+core-junction-column-tangent-angle = Tangent angle
+
+## Run log columns (runs_table.rs): names and tooltips as the window shows them
+
+core-column-run = Run
+core-column-run-tip = Order in which the runs were done; a number stays when other runs are deleted
+core-column-airfoil = Airfoil
+core-column-airfoil-tip = The airfoil the run fitted
+core-column-optimizer = Optimizer
+core-column-goal = Goal
+core-column-tolerance = Tolerance
+core-column-tolerance-tip = The tolerance the search had to meet, of its target
+core-column-target = Target
+core-column-target-tip = What the tolerance limits: the largest distance of a point to the curve, or their RMS
+core-column-knots = Knots
+core-column-knot-spacing = Knot spacing
+core-column-knot-spacing-tip = Smallest spacing of the free knots, as a fraction of a section
+core-column-parameterization = Parameterization
+core-column-degree = Degree
+core-column-control-points = Control points
+core-column-control-points-tip =
+    Control points per section of the fit (a tolerance search: of the fit it ended on).
+    Where the sections differ, each section's from the start of the outline on, as 13, 12:
+    a section at a corner of the data takes of the count what its points determine.
+    Sorted by the total of all sections; a condition and the runs plot take the most of any section.
+core-column-sections = Sections
+core-column-continuity = Continuity
+core-column-type = Type
+core-column-per-junction = Per junction
+core-column-per-junction-tip =
+    The continuity the curve has at each junction, from the start of the outline on:
+    G0 (C0) where a junction sits on a corner of the data; Direct LSQ joins with C continuity
+core-column-g0-at-corners = G0 at corners
+core-column-g0-at-corners-tip =
+    A junction that sits on a corner of the data is joined with G0 (C0):
+    Per junction of a run that had one says so
+core-column-smoothing = Smoothing
+core-column-optimize-junctions = Optimize junctions
+core-column-max-deviation = Max deviation
+core-column-rms-deviation = RMS deviation
+core-column-iterations = Iterations
+core-column-evaluations = Evaluations
+core-column-time = Time
+core-column-converged = Converged
+core-column-date = Date
+core-column-worst-point = Worst point
+core-column-worst-point-tip = Where the max deviation is: the x/c of the point farthest from the curve, along the chord, and its side
+core-column-curvature-extrema = Curvature extrema
+core-column-curvature-extrema-tip = The peaks and dips of the curvature along the curve (wiggles)
+core-column-inflections = Inflections
+core-column-inflections-tip = Where the curvature changes sign along the curve
+core-column-max-curvature = Max curvature
+core-column-max-curvature-tip = The largest curvature of the curve, on the airfoil scaled to a unit chord
+core-column-roughness = Roughness
+core-column-roughness-tip = The integral of the square of the curvature's slope along the curve, ∫(dκ/ds)² ds
+core-column-junction-gap = Junction gap
+core-column-junction-gap-tip = The largest gap between the ends of two sections at a junction
+core-column-junction-angle = Junction angle
+core-column-junction-angle-tip = The largest angle between the tangents of two sections at a junction, in degrees
+core-column-junction-curvature-jump = Junction Δκ
+core-column-junction-curvature-jump-tip = The largest jump of the curvature at a junction
+core-column-junction-slope-jump = Junction Δ dκ/ds
+core-column-junction-slope-jump-tip = The largest jump of the curvature's slope at a junction
+core-column-junction-caution = Junction caution
+core-column-junction-caution-tip =
+    Whether a junction's curvature, or its slope, jumps where the continuity it was fitted with rules that out:
+    the report's caution on that junction
+# The texts of the run log's cells.
+core-cell-goal-tolerance = Tolerance
+core-cell-goal-fixed = Fixed count
+core-cell-knots-uniform = Uniform
+core-cell-knots-free = Free
+core-cell-centripetal = Centripetal
+core-cell-arc-length = Arc length
+core-cell-geometric = Geometric
+core-cell-parametric = Parametric
+# Where the worst point is: its x/c along the chord and its side.
+core-cell-worst-upper = { $x }, upper
+core-cell-worst-lower = { $x }, lower
+core-cell-worst-nose = nose
+core-cell-yes = yes
+core-cell-no = no
+
+## The runs table as a Parquet file (runs_parquet.rs)
+
+core-parquet-columns-once = The columns of the runs table are not each named once.
+core-parquet-no-number = A run has no number.
+core-parquet-fewer-columns = The runs table has fewer columns than its schema.
+
+## Fits and tolerance searches (optimize)
+
+core-chain-continuity-entries = Expected { $expected } continuity entries, got { $got }.
+core-search-tolerance-positive = Tolerance must be positive.
+core-search-section-too-short = Section { $section } has { $points } points, too few for its end conditions: they need { $count } control points, so at least { $least } points.
+core-search-bezier-too-few = The sections have too few points for Bezier curves that meet their end conditions.
+# How a tolerance search ended. Stored in English in project files; the
+# window shows it in its language. $counts is the control points per
+# section ("13, 12"), $x the x/c where the closest fit is farthest off.
+core-search-stopped = Stopped by callback.
+core-search-within = Within tolerance { $tolerance }.
+core-search-not-reached-fits = Tolerance not reached in { $fits } fits; the closest fit, { $counts } control points, is farthest near x { $x }.
+core-search-not-reached-limit = Tolerance not reached: { $limit } control points are as many as the points of a section allow; the closest fit, { $counts } control points, is farthest near x { $x }.
+# What stopped a search that did not reach its tolerance, as a sentence.
+core-search-reason-fits = The search stopped after { $fits } fits.
+core-search-reason-limit = { $limit } control points are as many as the points of a section allow.
+
+## Project files: places, errors and warnings (project)
+
+# A file that cannot be replaced.
+core-file-read-only = { $path } is read-only.
+core-project-no-run-number = The project has no number left to give a new run.
+core-project-no-search-number = The project has no number left to give a new search.
+core-project-run-airfoil-missing = Run { $run }: its airfoil is not in the project.
+# Places in a project file that errors name: "Airfoil 2 (e387), run 5".
+core-place-airfoil = Airfoil { $index }
+core-place-airfoil-named = Airfoil { $index } ({ $name })
+core-place-airfoil-unknown = Airfoil
+core-place-in = { $within }, { $item }
+core-item-run = run { $number }
+core-item-search = search { $number }
+core-item-fit = fit { $number }
+core-item-search-fit = search { $search }, fit { $number }
+# A run, search or fit by its place in its list: "2nd run". $suffix is the
+# English ordinal's ending.
+core-ordinal = { $n }{ $suffix }
+core-item-nth-run = { $nth } run
+core-item-nth-search = { $nth } search
+core-item-nth-fit = { $nth } fit
+# A run or search of a list of the older formats.
+core-place-run = Run { $number }
+core-place-search = Search { $number }
+# An error at a place of the file; $part is a key of the file (settings,
+# cut, curve...), as the file writes it.
+core-error-at = { $place }: { $problem }.
+core-error-at-part = { $place } { $part }: { $problem }.
+# Warnings of opening a project of an older format.
+core-import-run-no-number = Run { $number }: the project has no number left to give it.
+core-import-search-no-number = Search { $number }: the project has no number left to give it.
+core-import-run-too-large = Run { $number } has a number too large for a project; it is now run { $given }.
+core-import-search-too-large = Search { $number } has a number too large for a project; it is now search { $given }.
+core-import-run-twice = Run { $number } appeared twice; the later one is now run { $given }.
+core-import-search-twice = Search { $number } appeared twice; the later one is now search { $given }.
+core-import-search-missing = Run { $run } names a search the file does not hold; it is now a run of its own.
+core-import-search-no-fits = Search { $search } has no fits; it is left out.
+core-import-fit-other-airfoil = Run { $run } was a fit of search { $search } on another airfoil; it is now a run of its own, without its search's tolerance.
+core-import-search-end-missing = Search { $search } ended on a fit it does not hold; it shows its last fit.
+core-import-fit-other-cut = Run { $run } was a fit of search { $search } on another cut; it is now a run of its own, without its search's tolerance.
+core-import-cut-unknown = Run { $run }: the file does not tell how its airfoil was cut for it; it is drawn on the cut of its settings.
+# What the JSON reader says of a project file, as serde_json says it.
+# Names and values ($name, $value, $a, $b, $token) come with their quotes.
+core-serde-at-line = { $problem } at line { $line } column { $column }
+core-serde-invalid-type = invalid type: { $unexpected }, expected { $expected }
+core-serde-invalid-value = invalid value: { $unexpected }, expected { $expected }
+core-serde-invalid-length = invalid length { $length }, expected { $expected }
+core-serde-unknown-variant = unknown variant { $name }, expected { $expected }
+core-serde-unknown-field = unknown field { $name }, expected { $expected }
+core-serde-missing-field = missing field { $name }
+core-serde-duplicate-field = duplicate field { $name }
+core-serde-eof-list = EOF while parsing a list
+core-serde-eof-object = EOF while parsing an object
+core-serde-eof-string = EOF while parsing a string
+core-serde-eof-value = EOF while parsing a value
+core-serde-expected-ident = expected ident
+core-serde-expected-value = expected value
+core-serde-expected-token = expected { $token }
+core-serde-expected-either = expected { $a } or { $b }
+core-serde-invalid-escape = invalid escape
+core-serde-invalid-number = invalid number
+core-serde-number-out-of-range = number out of range
+core-serde-invalid-code-point = invalid unicode code point
+core-serde-control-character = control character (\u0000-\u001F) found while parsing a string
+core-serde-key-string = key must be a string
+core-serde-lone-surrogate = lone leading surrogate in hex escape
+core-serde-trailing-comma = trailing comma
+core-serde-trailing-characters = trailing characters
+core-serde-hex-escape-end = unexpected end of hex escape
+core-serde-recursion = recursion limit exceeded
+core-serde-found-boolean = boolean { $value }
+core-serde-found-integer = integer { $value }
+core-serde-found-float = floating point { $value }
+core-serde-found-character = character { $value }
+core-serde-found-string = string { $value }
+core-serde-found-null = null
+core-serde-found-bytes = byte array
+core-serde-found-unit = unit value
+core-serde-found-sequence = sequence
+core-serde-found-map = map
+core-serde-expected-float = a number or 'NaN', 'Infinity' or '-Infinity'
+core-serde-expected-version = the integer 3 or a version text
+core-serde-expected-whole = a whole number
+core-serde-expected-unsigned = a whole number from 0 to 4294967295
+core-serde-expected-signed = a whole number from -2147483648 to 2147483647
+core-serde-expected-list = a list
+core-serde-expected-even = an even number of coordinates
+core-serde-expected-continuity = a continuity such as G2 or C1
+core-serde-expected-key = a key
+core-serde-expected-object = an object
+core-serde-expected-two = two coordinates
+core-serde-expected-junction = a point index or an inserted junction
+core-serde-expected-any = a value
+core-serde-expected-boolean = a boolean
+core-serde-expected-string = a string
+core-serde-one-of = one of { $names }
+core-serde-either = { $a } or { $b }
+# Parts of a run of the older formats: "Run 3 fit settings".
+core-place-control-points = { $place } control points
+core-place-spline-settings = { $place } spline settings
+core-place-fit-settings = { $place } fit settings
+core-place-result = { $place } result
+core-place-loss-history = { $place } loss history
+core-place-run-list = Run list
+core-place-metadata = Metadata
+core-place-airfoil-list = Airfoil list
+core-place-head = Head
+# What is wrong with a value of a project file; $key is its key.
+core-json-missing = the '{ $key }' field is missing
+core-json-not-object = it is not an object
+core-json-not-number = '{ $key }' is not a number
+core-json-not-count = '{ $key }' is not a count
+core-json-not-bool = '{ $key }' is not true or false
+core-json-not-text = '{ $key }' is not a text
+core-json-not-list = '{ $key }' is not a list
+core-json-point-short = a point of '{ $key }' has fewer than two coordinates
+core-json-few-points = '{ $key }' holds fewer than two points
+core-json-junctions-split = the junction indices do not split the coordinates
+core-json-corner-junctions = 'corner_junctions' holds something other than true or false
+core-json-corners-layout = the corner and layout junctions do not describe the junction indices
+core-json-lists-differ = its lists differ in length
+core-json-search-tolerance = the search has no tolerance
+core-import-optimizer-retired = Optimizer '{ $stored }' was retired; showing the run as { $shown }.
+core-import-optimizer-unknown = Optimizer '{ $stored }' is unknown; showing the run as { $shown }.
+core-import-run-continuity = Run { $run }: continuity '{ $named }' is unknown; it is now G1.
+core-import-search-continuity = Search { $search }: continuity '{ $named }' is unknown; it is now G1.
+core-project-not-project = The file is not a project file: { $reason }.
+core-project-holds-none = The file is not a project file: it holds no project.
+core-project-version-invalid = Project file version { $version } is not valid.
+core-project-format3-begin = A project of format 3 must begin with its format_version.
+core-project-version-unsupported = Project file version { $version } is not supported. Please update the application.
+core-project-airfoil-id-twice = Airfoil { $airfoil }: another airfoil has its id.
+# What std says of a file that is not UTF-8.
+core-utf8-invalid = invalid utf-8 sequence of { $length } bytes from index { $index }
+core-utf8-incomplete = incomplete utf-8 byte sequence from index { $index }
+# What is wrong with a unit of a project file of format 3 (after its
+# place), lower case. $key is a key of the file.
+core-check-at-least-one = '{ $key }' must be at least 1, got { $value }
+core-check-too-large = '{ $key }' is { $value }, more than a file holds
+core-check-comes-before = '{ $missing }' must come before '{ $key }'
+core-check-no-tolerance = it has no tolerance
+core-check-not-of-layout = it has { $junctions } junction(s) and no layout, but { $sections } sections have { $layout }
+core-check-curve-degree = it is of degree { $degree }, but its settings are of degree { $settings }
+core-check-curve-sections = it has { $has } section(s), but its cut makes { $sections }
+core-check-values-sections = '{ $key }' has { $has } value(s), but the curve has { $sections } section(s)
+core-check-values-junctions = '{ $key }' has { $has } value(s), but the curve has { $junctions } junction(s)
+core-check-worst-point = 'worst_point' is point { $point }, not one of an outline of { $points } points
+core-check-number-below = number { $number } is not below { $key }
+core-check-run-number-taken = another run has number { $number }
+core-check-search-number-taken = another search has number { $number }
+core-check-layout-entries = it has { $junctions } junction(s) but { $entries } layout entries
+core-check-corners-increasing = its corners are not increasing
+core-check-corner-junction = corner { $corner } is not one of its junctions
+core-check-history-lengths = '{ $key }' has { $has } value(s), but 'error' has { $errors }
+core-check-comes-without = '{ $key }' comes without '{ $other }'
+core-check-transform-finite = its nose and trailing edge must be finite points
+core-check-transform-one-point = its nose and trailing edge are one point
+core-check-no-fits = it has no fits
+core-check-ended-on = it did not end on one of its fits
+core-check-fit-airfoil = its airfoil is not its search's
+core-check-fit-date = its date is not its search's
+core-check-fit-cut = its cut is not its search's
+# A save that failed, and why.
+core-save-failed = Save failed: { $reason }
+core-save-search-airfoil-missing = Search { $search }: its airfoil is not in the project.
+core-save-run-search-missing = Run { $run }: its search { $search } is not in the project.
+
+## Messages between the browser's window and its fitting worker (wire.rs)
+
+core-place-fit-request = Fit request
+core-place-fit-report = Fit report
+core-place-fit-result = Fit result
+core-place-worker-message = Worker message
+core-wire-shape = the shape is not [thickness, at, camber, at]
+core-wire-unknown-type = unknown type '{ $kind }'
+core-wire-inserted-junction = an inserted junction is not [after, x, y]
+core-wire-junction = a junction is not [gap, angle, jump, jump] with its size or without

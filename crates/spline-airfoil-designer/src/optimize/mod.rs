@@ -140,12 +140,106 @@ pub struct SearchOutcome {
     pub max_deviation: f64,
     /// Whether that fit is within the tolerance.
     pub met: bool,
+    /// Why it ended, in English as a project file stores it
+    /// ([`SearchEnd::stored`]; shown with [`search_message`]).
     pub message: String,
     /// Fixed-count fits it ran (the result among them).
     pub fits: usize,
     /// Evaluations of all its fits.
     pub evaluations: usize,
     pub seconds: f64,
+}
+
+/// Why a tolerance search ended: what its message ([`SearchOutcome::message`])
+/// says. The message is stored in English ([`SearchEnd::stored`]), as a
+/// project file keeps it; the window shows it in its language by reading it
+/// back ([`SearchEnd::parse`], [`search_message`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SearchEnd {
+    /// Cancelled ([`bspline_varpro::STOPPED`]).
+    Stopped,
+    /// A fit met the tolerance, written as the message writes it.
+    Within { tolerance: String },
+    /// The search ran its most fits (`fits`) without meeting it; the
+    /// closest fit had `counts` control points per section ("13, 12") and
+    /// was farthest from the data near `x` (x/c, three decimals).
+    FitsUsed { fits: usize, counts: String, x: String },
+    /// The search reached `limit` control points, as many as the points of
+    /// a section allow, without meeting it; the closest fit as above.
+    AtLimit { limit: usize, counts: String, x: String },
+}
+
+impl SearchEnd {
+    /// The message in the active language.
+    pub fn message(&self) -> String {
+        match self {
+            SearchEnd::Stopped => crate::i18n::t("core-search-stopped"),
+            SearchEnd::Within { tolerance } => crate::i18n::tf("core-search-within", &[("tolerance", tolerance.as_str().into())]),
+            SearchEnd::FitsUsed { fits, counts, x } => crate::i18n::tf(
+                "core-search-not-reached-fits",
+                &[("fits", (*fits).into()), ("counts", counts.as_str().into()), ("x", x.as_str().into())],
+            ),
+            SearchEnd::AtLimit { limit, counts, x } => crate::i18n::tf(
+                "core-search-not-reached-limit",
+                &[("limit", (*limit).into()), ("counts", counts.as_str().into()), ("x", x.as_str().into())],
+            ),
+        }
+    }
+
+    /// The message as a project file stores it: in English.
+    pub fn stored(&self) -> String {
+        match self {
+            SearchEnd::Stopped => bspline_varpro::STOPPED.to_string(),
+            _ => crate::i18n::english(|| self.message()),
+        }
+    }
+
+    /// What a stored message says; `None` for one this version does not
+    /// write (an older project's, or none).
+    pub fn parse(stored: &str) -> Option<SearchEnd> {
+        use std::sync::LazyLock;
+        static FITS: LazyLock<regex::Regex> = LazyLock::new(|| {
+            regex::Regex::new(r"^Tolerance not reached in (\d+) fits; the closest fit, (.+) control points, is farthest near x (\S+)\.$")
+                .unwrap()
+        });
+        static LIMIT: LazyLock<regex::Regex> = LazyLock::new(|| {
+            regex::Regex::new(
+                r"^Tolerance not reached: (\d+) control points are as many as the points of a section allow; the closest fit, (.+) control points, is farthest near x (\S+)\.$",
+            )
+            .unwrap()
+        });
+        if stored == bspline_varpro::STOPPED {
+            return Some(SearchEnd::Stopped);
+        }
+        if let Some(tolerance) = stored.strip_prefix("Within tolerance ").and_then(|t| t.strip_suffix('.')) {
+            return Some(SearchEnd::Within { tolerance: tolerance.to_string() });
+        }
+        let parts = |c: regex::Captures| (c[1].parse::<usize>().ok(), c[2].to_string(), c[3].to_string());
+        if let Some((Some(fits), counts, x)) = FITS.captures(stored).map(parts) {
+            return Some(SearchEnd::FitsUsed { fits, counts, x });
+        }
+        if let Some((Some(limit), counts, x)) = LIMIT.captures(stored).map(parts) {
+            return Some(SearchEnd::AtLimit { limit, counts, x });
+        }
+        None
+    }
+
+    /// What stopped a search that did not meet its tolerance, as a
+    /// sentence ("The search stopped after 200 fits.", "11 control points
+    /// are as many as the points of a section allow."); `None` otherwise.
+    pub fn reason(&self) -> Option<String> {
+        match self {
+            SearchEnd::FitsUsed { fits, .. } => Some(crate::i18n::tf("core-search-reason-fits", &[("fits", (*fits).into())])),
+            SearchEnd::AtLimit { limit, .. } => Some(crate::i18n::tf("core-search-reason-limit", &[("limit", (*limit).into())])),
+            SearchEnd::Stopped | SearchEnd::Within { .. } => None,
+        }
+    }
+}
+
+/// A search's stored message ([`SearchOutcome::message`]) in the active
+/// language; one it cannot read, as it is.
+pub fn search_message(stored: &str) -> String {
+    SearchEnd::parse(stored).map_or_else(|| stored.to_string(), |end| end.message())
 }
 
 /// An airfoil's sections as an optimizer fits them: the continuity of
@@ -212,7 +306,16 @@ impl Chain {
             // The settings name the junctions of a layout: the airfoil's.
             let layout = config.junction_specs().len();
             if layout + 1 != airfoil.split.sections {
-                bail!("Expected {} continuity entries, got {layout}.", airfoil.split.sections.saturating_sub(1));
+                bail!(
+                    "{}",
+                    crate::i18n::tf(
+                        "core-chain-continuity-entries",
+                        &[
+                            ("expected", crate::formatting::whole(airfoil.split.sections.saturating_sub(1) as u64)),
+                            ("got", crate::formatting::whole(layout as u64))
+                        ]
+                    )
+                );
             }
         }
         // Joined as the labels say, read from the same text, so that a

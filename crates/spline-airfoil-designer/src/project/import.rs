@@ -31,9 +31,10 @@ use std::sync::Arc;
 
 use super::legacy::{self, OptimizationRun, ToleranceSearch};
 use super::model::{AirfoilKey, LoadedProject, ProjectAirfoil, ProjectFile, Run, Search, SearchOutcomeStored};
+use super::places;
 use crate::geometry::{cut_into_sections_by, AirfoilData, Cut, Outline, Ties};
 use crate::models::{FitResult, OptimizationConfig, SplineConfig};
-use crate::{bail, Error, Result};
+use crate::{bail, Result};
 
 /// The share of the progress that reading the file takes; converting what
 /// was read takes the rest.
@@ -184,25 +185,30 @@ impl Numbering {
         Numbering { given: HashSet::new(), next: largest as u64 + 1 }
     }
 
-    /// The number in the project of the next run (`noun` "Run") or search,
-    /// which the file numbers `number`, with a warning when it is another.
+    /// The number in the project of the next run (`noun` "Run") or search
+    /// ("Search"), which the file numbers `number`, with a warning when it
+    /// is another.
     fn give(&mut self, number: usize, noun: &str, warnings: &mut Vec<String>) -> Result<u32> {
+        let search = noun == "Search";
         if let Ok(n) = u32::try_from(number) {
             if (1..=LARGEST).contains(&n) && self.given.insert(n) {
                 return Ok(n);
             }
         }
         if self.next > u64::from(LARGEST) {
-            bail!("{noun} {number}: the project has no number left to give it.");
+            let id = if search { "core-import-search-no-number" } else { "core-import-run-no-number" };
+            bail!("{}", crate::i18n::tf(id, &[("number", crate::formatting::whole(number as u64))]));
         }
         let given = self.next as u32;
         self.next += 1;
         self.given.insert(given);
-        let lower = noun.to_lowercase();
-        warnings.push(match number > LARGEST as usize {
-            true => format!("{noun} {number} has a number too large for a project; it is now {lower} {given}."),
-            false => format!("{noun} {number} appeared twice; the later one is now {lower} {given}."),
-        });
+        let id = match (number > LARGEST as usize, search) {
+            (true, false) => "core-import-run-too-large",
+            (true, true) => "core-import-search-too-large",
+            (false, false) => "core-import-run-twice",
+            (false, true) => "core-import-search-twice",
+        };
+        warnings.push(crate::i18n::tf(id, &[("number", crate::formatting::whole(number as u64)), ("given", given.into())]));
         Ok(given)
     }
 }
@@ -250,7 +256,7 @@ impl Conversion {
         for (i, run) in runs.iter().enumerate() {
             match index.get(run.airfoil.as_str()) {
                 Some(&a) => run_airfoil.push(a),
-                None => bail!("Run {}: its airfoil is not in the project.", i + 1),
+                None => bail!("{}", crate::i18n::tf("core-project-run-airfoil-missing", &[("run", (i + 1).into())])),
             }
         }
 
@@ -269,7 +275,7 @@ impl Conversion {
         for (i, run) in runs.iter().enumerate() {
             let found = run.search.as_deref().map(|id| by_id.get(id).copied());
             if found == Some(None) {
-                warnings.push(format!("Run {} names a search the file does not hold; it is now a run of its own.", run_numbers[i]));
+                warnings.push(crate::i18n::tf("core-import-search-missing", &[("run", run_numbers[i].into())]));
             }
             search_of.push(found.flatten());
         }
@@ -284,7 +290,7 @@ impl Conversion {
         }
         for (k, s) in searches.iter().enumerate() {
             if search_airfoil[k].is_none() {
-                warnings.push(format!("Search {} has no fits; it is left out.", s.number));
+                warnings.push(crate::i18n::tf("core-import-search-no-fits", &[("search", crate::formatting::whole(s.number as u64))]));
             }
         }
         let mut numbering = Numbering::new(searches.iter().map(|s| s.number));
@@ -303,7 +309,7 @@ impl Conversion {
             if let Some(s) = *k {
                 if search_airfoil[s] != Some(run_airfoil[i]) {
                     let (run, search) = (run_numbers[i], search_numbers[s]);
-                    warnings.push(format!("Run {run} was a fit of search {search} on another airfoil; it is now a run of its own, without its search's tolerance."));
+                    warnings.push(crate::i18n::tf("core-import-fit-other-airfoil", &[("run", run.into()), ("search", search.into())]));
                     *k = None;
                 }
             }
@@ -369,14 +375,14 @@ impl Conversion {
         self.next += 1;
         let data = self.airfoils[a].take().expect("an airfoil is converted once");
         let key = AirfoilKey(a as u32 + 1);
-        let place = format!("Airfoil {} ({})", a + 1, data.display_name());
+        let place = places::airfoil_named(a + 1, data.display_name());
         let plan = std::mem::take(&mut self.plans[a]);
         let mut cuts = Cuts { airfoil: &data, made: HashMap::new() };
 
         for i in plan.runs {
             let old = self.runs[i].take().expect("a run is converted once");
             let number = self.run_numbers[i];
-            check_curve(&old.result, &format!("{place}, run {number}"))?;
+            check_curve(&old.result, &places::within(&place, &places::run(number)))?;
             let (cut, path) = cuts.of(&old.spline_config, &old.result);
             self.found(number, &cut, path);
             self.project.runs.push(Arc::new(own_run(old, number, key, cut, &data)));
@@ -391,14 +397,14 @@ impl Conversion {
             fits.sort_by_key(|(n, _)| *n);
             let mut found = Vec::with_capacity(fits.len());
             for (n, fit) in &fits {
-                check_curve(&fit.result, &format!("{place}, search {number}, fit {n}"))?;
+                check_curve(&fit.result, &places::within(&place, &places::search_fit(number, *n)))?;
                 found.push(cuts.of(&fit.spline_config, &fit.result));
             }
             // A fit of the search that is gone (deleted) leaves it without
             // the fit it ended on; the window then shows its last fit.
             let ended_on = fits.iter().position(|(_, fit)| fit.run_id == s.result_run);
             if ended_on.is_none() {
-                self.warnings.push(format!("Search {number} ended on a fit it does not hold; it shows its last fit."));
+                self.warnings.push(crate::i18n::tf("core-import-search-end-missing", &[("search", number.into())]));
             }
             let search = Search {
                 number,
@@ -427,7 +433,7 @@ impl Conversion {
                 // search's cut: a fit of another cut is a run of its own,
                 // as one of another airfoil is.
                 if cut != search.cut {
-                    self.warnings.push(format!("Run {n} was a fit of search {number} on another cut; it is now a run of its own, without its search's tolerance."));
+                    self.warnings.push(crate::i18n::tf("core-import-fit-other-cut", &[("run", n.into()), ("search", number.into())]));
                     self.project.runs.push(Arc::new(own_run(fit, n, key, cut, &data)));
                     continue;
                 }
@@ -447,9 +453,7 @@ impl Conversion {
     fn found(&mut self, number: u32, cut: &Option<Cut>, path: Path) {
         self.paths[path as usize] += 1;
         if cut.is_none() {
-            self.warnings.push(format!(
-                "Run {number}: the file does not tell how its airfoil was cut for it; it is drawn on the cut of its settings."
-            ));
+            self.warnings.push(crate::i18n::tf("core-import-cut-unknown", &[("run", number.into())]));
         }
     }
 
@@ -467,7 +471,7 @@ impl Conversion {
 /// A curve that cannot be drawn or measured is an error at `place`, as it
 /// is in a file of format 3.
 fn check_curve(result: &FitResult, place: &str) -> Result<()> {
-    result.check().map_err(|e| Error::new(format!("{place} curve: {}.", e.0)))
+    result.check().map_err(|e| places::error_in(place, "curve", &e.0))
 }
 
 /// A report keeps its deviations, and what it tells of the fit and its

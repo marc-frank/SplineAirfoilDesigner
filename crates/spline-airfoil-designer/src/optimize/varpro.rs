@@ -11,9 +11,9 @@
 use web_time::Instant;
 
 use bspline_varpro::chain::{chain_data, chain_deviations, evaluate_chain};
-use bspline_varpro::{ChainOptions, Continuity, FitOptions, FitResult, Observer, Progress, STOPPED};
+use bspline_varpro::{ChainOptions, Continuity, FitOptions, FitResult, Observer, Progress};
 
-use super::{Chain, Monitor, RawResult, SearchOutcome, Update, UpdateKind};
+use super::{Chain, Monitor, RawResult, SearchEnd, SearchOutcome, Update, UpdateKind};
 use crate::geometry::{AirfoilData, ChordFrame};
 use crate::models::{OptimizationConfig, SplineConfig};
 use crate::{bail, Result, Vec2};
@@ -199,14 +199,21 @@ fn search(
     relay: &mut Relay,
 ) -> Result<RawResult> {
     if !tolerance.is_finite() || tolerance <= 0.0 {
-        bail!("Tolerance must be positive.");
+        bail!("{}", crate::i18n::t("core-search-tolerance-positive"));
     }
     // Name the section and the counts, so the user sees what to change.
     if let Some((s, points, n)) = chain.too_short() {
         bail!(
-            "Section {} has {points} points, too few for its end conditions: they need {n} control points, so at least {} points.",
-            s + 1,
-            n + 1
+            "{}",
+            crate::i18n::tf(
+                "core-search-section-too-short",
+                &[
+                    ("section", crate::formatting::whole((s + 1) as u64)),
+                    ("points", crate::formatting::whole(points as u64)),
+                    ("count", crate::formatting::whole(n as u64)),
+                    ("least", crate::formatting::whole((n + 1) as u64))
+                ]
+            )
         );
     }
     let (low, limit) = (chain.fewest(), chain.most());
@@ -226,7 +233,7 @@ fn search(
 pub fn bezier_search(config: &SplineConfig, options: &OptimizationConfig, airfoil: &AirfoilData, monitor: &mut dyn Monitor) -> Result<RawResult> {
     let tolerance = options.tolerance.unwrap_or(0.0);
     if !tolerance.is_finite() || tolerance <= 0.0 {
-        bail!("Tolerance must be positive.");
+        bail!("{}", crate::i18n::t("core-search-tolerance-positive"));
     }
     let at = |count: usize| -> Option<Chain> {
         let bezier = SplineConfig { degree: count.checked_sub(1)?, num_control_points: count, ..config.clone() }.validated().ok()?;
@@ -238,7 +245,7 @@ pub fn bezier_search(config: &SplineConfig, options: &OptimizationConfig, airfoi
     // point, which they end on.
     let most = airfoil.joined_sections().iter().map(Vec::len).max().unwrap_or(0);
     let Some(low) = (2..=most).find(|&count| at(count).is_some()) else {
-        bail!("The sections have too few points for Bezier curves that meet their end conditions.");
+        bail!("{}", crate::i18n::t("core-search-bezier-too-few"));
     };
     let limit = (low..=most).take_while(|&count| at(count).is_some()).last().unwrap_or(low);
     let mut relay = Relay { monitor, degree: config.degree, evaluations: 0, added: None, frame: airfoil.chord_frame() };
@@ -264,16 +271,17 @@ fn search_counts(
     let start = start.clamp(low, limit);
     let mut fits: Vec<Fitted> = Vec::new();
 
-    // The fit the search ends on, with whether it met the tolerance and why.
-    let (chosen, met, message) = 'search: {
+    // The fit the search ends on, with whether it met the tolerance and why
+    // (the message kept in English, as a project file stores it).
+    let (chosen, met, end) = 'search: {
         let first = one(start, relay)?;
         let first_met = first.deviation <= tolerance;
         let first_stopped = first.stopped;
         fits.push(first);
         if first_stopped {
-            break 'search (0, false, STOPPED.to_string());
+            break 'search (0, false, SearchEnd::Stopped);
         }
-        let within = format!("Within tolerance {}.", bspline_varpro::numfmt::general6(tolerance));
+        let within = SearchEnd::Within { tolerance: bspline_varpro::numfmt::general6(tolerance) };
         if first_met {
             // Fewer while the tolerance holds.
             let mut best = 0;
@@ -282,14 +290,14 @@ fn search_counts(
                 let (ok, stopped) = (fit.deviation <= tolerance, fit.stopped);
                 fits.push(fit);
                 if stopped {
-                    break 'search (best, true, STOPPED.to_string());
+                    break 'search (best, true, SearchEnd::Stopped);
                 }
                 if !ok {
                     break;
                 }
                 best = fits.len() - 1;
             }
-            break 'search (best, true, within);
+            break 'search (best, true, within.clone());
         }
         let mut closest = 0;
         // Where the closest fit is farthest from the data; its control
@@ -297,34 +305,29 @@ fn search_counts(
         // fewer).
         let near = |f: &Fitted| {
             let counts: Vec<usize> = f.raw.section_control_points.iter().map(Vec::len).collect();
-            format!("the closest fit, {} control points, is farthest near x {:.3}", crate::formatting::section_counts(&counts), f.worst)
+            (crate::formatting::section_counts(&counts), format!("{:.3}", f.worst))
         };
         for count in start + 1..=limit {
             if fits.len() >= MAX_FITS {
-                break 'search (closest, false, format!("Tolerance not reached in {MAX_FITS} fits; {}.", near(&fits[closest])));
+                let (counts, x) = near(&fits[closest]);
+                break 'search (closest, false, SearchEnd::FitsUsed { fits: MAX_FITS, counts, x });
             }
             let fit = one(count, relay)?;
             let (deviation, stopped) = (fit.deviation, fit.stopped);
             fits.push(fit);
             let index = fits.len() - 1;
             if stopped {
-                break 'search (closest, false, STOPPED.to_string());
+                break 'search (closest, false, SearchEnd::Stopped);
             }
             if deviation <= tolerance {
-                break 'search (index, true, within);
+                break 'search (index, true, within.clone());
             }
             if deviation < fits[closest].deviation {
                 closest = index;
             }
         }
-        (
-            closest,
-            false,
-            format!(
-                "Tolerance not reached: {limit} control points are as many as the points of a section allow; {}.",
-                near(&fits[closest])
-            ),
-        )
+        let (counts, x) = near(&fits[closest]);
+        (closest, false, SearchEnd::AtLimit { limit, counts, x })
     };
     // A fit stopped part way is not one of the search's fits, unless it is
     // the only one.
@@ -339,7 +342,7 @@ fn search_counts(
         deviation: found.deviation,
         max_deviation: found.max_deviation,
         met,
-        message,
+        message: end.stored(),
         fits: fits.len() + 1,
         evaluations: total,
         seconds: began.elapsed().as_secs_f64(),
