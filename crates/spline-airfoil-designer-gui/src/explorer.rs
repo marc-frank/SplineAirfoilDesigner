@@ -94,6 +94,16 @@ impl Deleted {
         self.runs.retain(|r| r.search != Some(search));
         self.ended_on.retain(|&(s, _)| s != search);
     }
+
+    /// Forgets the deleted runs and searches of airfoil `key`, whose
+    /// outline was replaced (Update mix): they were fitted to the outline
+    /// that is gone, which restored they would claim as theirs.
+    pub(crate) fn forget_runs_of(&mut self, key: AirfoilKey) {
+        let gone: HashSet<u32> = self.runs.iter().filter(|r| r.airfoil == key).map(|r| r.number).collect();
+        self.runs.retain(|r| r.airfoil != key);
+        self.searches.retain(|s| s.airfoil != key);
+        self.ended_on.retain(|(_, fit)| !gone.contains(fit));
+    }
 }
 
 /// A row of the run table: a run (a run of its own or a fit of a search),

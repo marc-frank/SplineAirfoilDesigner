@@ -246,8 +246,9 @@ impl ProjectFile {
     }
 
     /// The key of the airfoil of the same points and names as `outline`
-    /// ([`Self::add_airfoil`]), if the project holds one.
-    fn held_airfoil(&self, outline: &Outline) -> Option<AirfoilKey> {
+    /// ([`Self::add_airfoil`]), if the project holds one: the airfoil an
+    /// outline added (or a mix stored, [`Self::add_mix`]) goes to.
+    pub fn held_airfoil(&self, outline: &Outline) -> Option<AirfoilKey> {
         let same = |a: &Outline| a.coordinates == outline.coordinates && a.filename == outline.filename && a.name == outline.name;
         self.airfoils.iter().find(|a| same(&a.outline)).map(|a| a.key)
     }

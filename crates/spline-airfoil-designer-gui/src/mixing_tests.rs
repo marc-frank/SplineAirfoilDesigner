@@ -432,6 +432,100 @@ fn update_mix_replaces_the_stored_mix_in_place() {
     assert_eq!(app.projects.airfoil_name(app.projects.runs().last().unwrap().airfoil), format!("{name} (2)"));
 }
 
+/// Update mix replaces the outline its airfoil's deleted runs were fitted
+/// to: they are forgotten, so Edit > Restore deleted runs cannot put a fit
+/// of the old outline on the new one.
+#[test]
+fn update_mix_forgets_the_deleted_runs_of_its_airfoil() {
+    let mut h = three_mixed();
+    let (number, key) = stored(&mut h);
+    // The mix's airfoil fitted in Fitting, then the fit deleted: Update
+    // mix is available again.
+    h.state_mut().set_mode(Mode::Fitting);
+    h.state_mut().switch_airfoil(key);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    let fitted = h.state().projects.runs().iter().find(|r| r.airfoil == key && !r.is_mix()).expect("a fit of the mix's airfoil").number;
+    h.state_mut().select_run(Row::Run(fitted));
+    h.state_mut().delete_selected_runs();
+    h.run_steps(2);
+    assert_eq!(h.state().projects.deleted.len(), 1);
+    h.state_mut().adjust_mix(number);
+    h.run_steps(2);
+    assert!(h.state_mut().set_mix_weight(0, 0.6));
+    h.run_steps(2);
+    assert_eq!(h.state_mut().update_why_not(), None);
+    h.state_mut().update_mix();
+    h.run_steps(2);
+    assert!(h.state().status.starts_with(&format!("Updated run {number}")), "{}", h.state().status);
+    assert!(h.state().projects.deleted.is_empty(), "the fit of the old outline is forgotten");
+    h.state_mut().restore_deleted_runs();
+    h.run_steps(2);
+    assert!(h.state().projects.run(fitted).is_none(), "not restored onto the new outline");
+    assert_eq!(h.state().projects.runs().iter().filter(|r| r.airfoil == key).count(), 1);
+}
+
+/// The names of stored mixes stay unique: the same mix added again goes
+/// over its airfoil under its name, but a mix of the same sources with
+/// another outline (a source fitted again under its number) is another
+/// airfoil, numbered; and Update mix never takes another airfoil's name.
+#[test]
+fn stored_mixes_keep_unique_names() {
+    let mut h = three_mixed();
+    let names = |h: &Harness<'static, App>| {
+        let mut n: Vec<String> = h.state().projects.airfoils().iter().map(|a| a.outline.display_name().to_string()).collect();
+        n.sort();
+        n
+    };
+    let unique = |h: &Harness<'static, App>| {
+        let mut n = names(h);
+        let all = n.len();
+        n.dedup();
+        assert_eq!(n.len(), all, "{n:?}");
+    };
+    let (number, _) = stored(&mut h);
+    let name = h.state().projects.airfoil_name(h.state().projects.run(number).unwrap().airfoil).to_string();
+    // The same mix again: stored over itself, its name kept.
+    let airfoils = h.state().projects.airfoils().len();
+    assert_eq!(stored(&mut h).0, number);
+    assert_eq!(h.state().projects.airfoils().len(), airfoils);
+    // A source run fitted again under its number, to another curve: the
+    // same sources by number, name and weight, but another outline.
+    let source = h.state().mix_active()[1].1;
+    let other = h.state().mix_active()[0].1;
+    {
+        let file = h.state_mut().projects.file.as_mut().unwrap();
+        let curve = file.run(other).unwrap().result.clone();
+        let at = file.runs.iter().position(|r| r.number == source).unwrap();
+        file.runs[at] = std::sync::Arc::new(spline_airfoil_designer::project::Run { result: curve, ..(*file.runs[at]).clone() });
+    }
+    h.state_mut().projects.touch();
+    h.run_steps(2);
+    let (refitted, key) = stored(&mut h);
+    assert_ne!(refitted, number);
+    assert_eq!(h.state().projects.airfoil_name(key), format!("{name} (2)"));
+    unique(&h);
+    // Adjusting the first: another mix added as new, then the first
+    // updated to the same mix. Update mix does not take the new one's
+    // name.
+    h.state_mut().adjust_mix(number);
+    h.run_steps(2);
+    assert!(h.state_mut().set_mix_weight(0, 0.6));
+    h.run_steps(2);
+    let renamed = h.state().mix_name();
+    h.state_mut().add_mix_to_project();
+    h.run_steps(2);
+    let added = h.state().projects.runs().last().unwrap().airfoil;
+    assert_eq!(h.state().projects.airfoil_name(added), renamed);
+    assert_eq!(h.state().mix.adjusting.map(|a| a.run), Some(number));
+    h.state_mut().update_mix();
+    h.run_steps(2);
+    assert!(h.state().status.starts_with(&format!("Updated run {number}")), "{}", h.state().status);
+    let key = h.state().projects.run(number).unwrap().airfoil;
+    assert_eq!(h.state().projects.airfoil_name(key), format!("{renamed} (2)"));
+    unique(&h);
+}
+
 /// Adjusting a stored mix whose source fit is gone mixes the airfoil's
 /// newest fit of the group in its place, and says so; a source whose
 /// airfoil is gone is listed, missing, and Remove them takes it off.

@@ -560,24 +560,29 @@ impl App {
     }
 
     /// The mix's name as an airfoil of the project: [`Self::mix_name`],
-    /// numbered ("... (2)") where another airfoil has the name, unless
-    /// that airfoil is a stored mix of the same sources (Add to project
-    /// then stores the mix over it, 13.7). `except`: the airfoil Update
-    /// mix replaces, whose name it may keep.
-    pub fn mix_airfoil_name(&self, except: Option<AirfoilKey>) -> String {
+    /// numbered ("... (2)") where another airfoil has the name. For Add to
+    /// project (`except` none) the name is not taken by the airfoil the
+    /// mix is stored over: the one of the same points and name
+    /// ([`ProjectFile::held_airfoil`](spline_airfoil_designer::project::ProjectFile::held_airfoil),
+    /// the same mix added again, 13.7). For Update mix, `except` is the
+    /// airfoil it replaces, whose name it may keep; every other airfoil of
+    /// the name takes it, as replacing stores over no other.
+    pub fn mix_airfoil_name(&mut self, except: Option<AirfoilKey>) -> String {
         let base = self.mix_name();
-        let sources = self.mix_sources();
-        let Some(file) = self.projects.file.as_ref() else { return base };
-        let same = |key: AirfoilKey| {
-            file.runs_of(key).any(|r| r.mix.as_ref().is_some_and(|m| m.len() == sources.len() && m.iter().zip(&sources).all(|(a, b)| a.same_source(b))))
-        };
-        let taken = |name: &str| file.airfoils.iter().any(|a| Some(a.key) != except && a.outline.display_name() == name && !same(a.key));
-        if !taken(&base) {
+        let taken = |app: &Self, name: &str| app.projects.airfoils().iter().any(|a| Some(a.key) != except && a.outline.display_name() == name);
+        if !taken(self, &base) {
             return base;
+        }
+        if except.is_none() {
+            let stored = self.stored_mix(&base).ok();
+            let file = self.projects.file.as_ref();
+            if stored.is_some_and(|(outline, _)| file.is_some_and(|f| f.held_airfoil(&outline).is_some())) {
+                return base;
+            }
         }
         (2..)
             .map(|k: usize| i18n::tf("mixing-name-numbered", &[("name", base.as_str().into()), ("count", k.into())]))
-            .find(|name| !taken(name))
+            .find(|name| !taken(self, name))
             .unwrap_or(base)
     }
 
@@ -647,6 +652,12 @@ impl App {
         });
         match updated {
             Ok(key) => {
+                // What was deleted of the airfoil was fitted to the outline
+                // replaced: restored, it would claim the new one.
+                for batch in &mut self.projects.deleted {
+                    batch.forget_runs_of(key);
+                }
+                self.projects.deleted.retain(|d| !d.is_empty());
                 self.mix_stored(key, adjusting.run);
                 self.set_status(i18n::tf("mixing-status-updated", &[("name", name.into()), ("run", adjusting.run.into())]));
             }
