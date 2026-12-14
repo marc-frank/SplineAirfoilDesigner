@@ -59,6 +59,7 @@ pub struct Deleted {
 impl Deleted {
     /// What restoring it brings back, as Edit > Restore names it: "3
     /// deleted runs", or "deleted naca4415" for an airfoil without runs.
+    #[cfg(test)]
     pub(crate) fn restored_words(&self) -> String {
         match (self.runs.len(), self.airfoils.first()) {
             (0, Some(a)) => i18n::tf("runlog-restored-words-airfoil", &[("name", a.outline.display_name().into())]),

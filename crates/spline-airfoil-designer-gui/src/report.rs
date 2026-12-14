@@ -256,6 +256,7 @@ fn search_reason(message: &str) -> Option<String> {
         Some(SearchEnd::FitsUsed { fits, .. }) => return Some(tf("plots-search-stopped-after-fits", &[("count", fits.into())])),
         Some(SearchEnd::AtLimit { limit, .. }) => return Some(tf("plots-search-reason-section-limit", &[("count", limit.into())])),
         Some(SearchEnd::Stopped | SearchEnd::Within { .. }) => return None,
+        Some(other) => return other.reason(),
         None => {}
     }
     let rest = message.strip_prefix("Tolerance not reached")?.trim_start_matches(':').trim();

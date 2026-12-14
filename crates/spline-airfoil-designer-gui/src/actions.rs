@@ -561,7 +561,7 @@ impl SplineTask {
 
 /// Why File > Export runs as Parquet waits: an export is still writing.
 /// The English of [`exporting`], for code that needs a constant.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(test, not(target_arch = "wasm32")))]
 pub(crate) const EXPORTING: &str = "The runs are still being exported";
 
 /// Why File > Export runs as Parquet waits, in the active language.

@@ -1588,11 +1588,11 @@ struct Display {
     runs_y: &'static str,
 }
 
-// The reasons and tips below in English, as the tests name them (and
-// code that has yet to say them in the user's language); the functions
-// after them say them in the active language.
+// The reasons and tips below in English, as the tests name them; the
+// functions after them say them in the active language.
 
 /// Why a menu item is not available while a fit runs ([`busy`]).
+#[cfg(test)]
 pub(crate) const BUSY: &str = "Cancel the fit first (Esc)";
 /// Why Restore default settings is not available where it has nothing to do.
 #[cfg_attr(not(test), allow(dead_code))]
@@ -1601,11 +1601,8 @@ pub(crate) const AT_DEFAULTS: &str = "These fields hold the default settings";
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) const RESTORE_DEFAULTS_TIP: &str = "Set every fit setting to its default (Ctrl+Z takes it back)";
 /// Why an item on the project is not, without one ([`no_project`]).
+#[cfg(test)]
 pub(crate) const NO_PROJECT: &str = "No project yet: open an airfoil first (Ctrl+O)";
-/// Why an item on folders and files is not, in a browser that cannot
-/// ([`no_files`]).
-#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
-pub(crate) const NO_FILES: &str = "Needs Chrome or Edge, which can open folders and files directly";
 
 /// Why a menu item is not available while a fit runs.
 pub(crate) fn busy() -> &'static str {

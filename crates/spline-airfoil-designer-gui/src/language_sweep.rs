@@ -537,7 +537,6 @@ fn naca_file(per_side: usize) -> String {
 /// The window walked in the pseudo-locale: every text it shows must come
 /// from the catalog.
 #[test]
-#[ignore = "lists the texts not yet in the catalog; a normal test once there are none"]
 fn the_window_says_everything_through_the_catalog() {
     let started = std::time::Instant::now();
     let _pseudo = i18n::ThreadLocale::pseudo();
@@ -1530,7 +1529,6 @@ fn ui_arguments(src: &str) -> (Vec<(String, usize, String)>, BTreeSet<String>) {
 /// The window's source read for literals handed to the calls that show
 /// text, outside the catalog: texts the walk may not reach.
 #[test]
-#[ignore = "lists the texts not yet in the catalog; a normal test once there are none"]
 fn ui_calls_take_no_english_literals() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut leaks = BTreeSet::new();
