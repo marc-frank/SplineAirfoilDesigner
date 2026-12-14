@@ -19,6 +19,8 @@ mod history;
 mod i18n;
 mod job;
 mod keys;
+#[cfg(test)]
+mod language_sweep;
 mod locale;
 mod log;
 #[cfg(windows)]

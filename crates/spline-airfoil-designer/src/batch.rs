@@ -85,7 +85,8 @@ impl<T: Send + 'static, R: Send + 'static> Batch<T, R> {
         #[cfg(not(target_arch = "wasm32"))]
         for _ in 0..threads.min(self.len()) {
             let shared = self.shared.clone();
-            match std::thread::Builder::new().name("batch".into()).spawn(move || while shared.step() {}) {
+            // In the caller's language: a window test's, where it has one.
+            match std::thread::Builder::new().name("batch".into()).spawn(crate::i18n::carry(move || while shared.step() {})) {
                 Ok(_) => self.threaded = true,
                 Err(_) => break,
             }
