@@ -23,3 +23,6 @@ Thumbs.db
 # The README video and its frames (uploaded through GitHub, not committed)
 /docs/media/video/
 /docs/media/*.mp4
+
+# Python bytecode of the module's tests
+__pycache__/
