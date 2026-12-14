@@ -188,14 +188,27 @@ pub fn equalize(weights: &mut [f64], locked: &[bool]) -> bool {
     weights != before.as_slice()
 }
 
-/// Adds a spoke: the new weight is `1/(n+1)` and every other is scaled by
-/// `n/(n+1)`, so their proportions stay; the new one is unlocked.
+/// Adds a spoke, unlocked: the new weight takes its share from the
+/// unlocked weights only, `b/(m+1)` of what the locked leave (`b`) among
+/// the `m` unlocked, which are scaled by `m/(m+1)` so their proportions
+/// stay; the locked keep theirs. With none unlocked (a first spoke, or
+/// every one locked) the new weight is `1/(n+1)` and all are scaled.
 pub fn add(weights: &mut Vec<f64>, locked: &mut Vec<bool>) {
-    let n = weights.len() as f64;
-    for w in weights.iter_mut() {
-        *w *= n / (n + 1.0);
+    let m = unlocked_count(locked);
+    let budget = budget(weights, locked);
+    if m == 0 || budget <= TINY {
+        let n = weights.len() as f64;
+        for w in weights.iter_mut() {
+            *w *= n / (n + 1.0);
+        }
+        weights.push(1.0 / (n + 1.0));
+    } else {
+        let m = m as f64;
+        for (w, _) in weights.iter_mut().zip(locked.iter()).filter(|(_, &l)| !l) {
+            *w *= m / (m + 1.0);
+        }
+        weights.push(budget / (m + 1.0));
     }
-    weights.push(1.0 / (n + 1.0));
     locked.push(false);
     settle(weights, locked);
 }
@@ -1130,11 +1143,16 @@ mod tests {
         assert!((w[2] - 1.0 / 3.0).abs() < 1e-15);
         assert!((w[0] / w[1] - 4.0).abs() < 1e-12, "the proportions stay: {w:?}");
         assert_weights(&w);
-        // Removing: the third's weight goes to the unlocked second.
+        // A lock holds: the new weight takes a third of the unlocked half.
         let mut w = vec![0.5, 0.2, 0.3];
         let mut locked = vec![true, false, false];
         add(&mut w, &mut locked);
         assert_eq!(locked, [true, false, false, false]);
+        assert_eq!(w[0], 0.5, "the locked weight stays: {w:?}");
+        assert!((w[3] - 0.5 / 3.0).abs() < 1e-15, "{w:?}");
+        assert!((w[2] / w[1] - 1.5).abs() < 1e-12, "the unlocked proportions stay: {w:?}");
+        assert_weights(&w);
+        // Removing: the fourth's weight goes to the unlocked others.
         let mut w2 = vec![0.5, 0.2, 0.2, 0.1];
         let mut l2 = vec![true, false, false, false];
         remove(&mut w2, &mut l2, 3);
