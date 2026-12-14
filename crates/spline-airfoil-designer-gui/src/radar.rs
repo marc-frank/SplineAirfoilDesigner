@@ -475,6 +475,8 @@ pub struct RadarResponse {
     pub centre_hovered: bool,
     /// Where the chart was laid out.
     pub rect: egui::Rect,
+    /// What it drew there: the outer ring and the labels placed.
+    pub drawn: egui::Rect,
 }
 
 /// A handle.
@@ -569,16 +571,88 @@ fn side_room(painter: &egui::Painter) -> f32 {
     2.0 * painter.layout_no_wrap(number(1.0, ".3f"), egui::FontId::proportional(typeface::BASE), egui::Color32::PLACEHOLDER).size().x
 }
 
+/// Where a spoke's label stands by its end, by the spoke's direction:
+/// across (0 left of the spokes to the right, 1 right of those to the
+/// left, 0.5 centred on those up and down) and up and down (1 above the
+/// end, 0 under it, 0.5 beside it).
+fn label_place(d: [f64; 2]) -> (f32, f32) {
+    let (dx, dy) = (d[0] as f32, d[1] as f32);
+    let across = if dx > 0.25 {
+        0.0
+    } else if dx < -0.25 {
+        1.0
+    } else {
+        0.5
+    };
+    let up = if dy < -0.25 {
+        1.0
+    } else if dy > 0.25 {
+        0.0
+    } else {
+        0.5
+    };
+    (across, up)
+}
+
+/// The least radius of the disc of three spokes or more, where the
+/// height bounds it: two handles' squares.
+pub const LEAST_RADIUS: f32 = 2.0 * size::RADAR_HIT;
+
+/// The height of a chart of `n` spokes (three or more) as `(slope,
+/// offset)` lines in the disc's radius `r`: its height at `r` is the
+/// greatest `slope r + offset`. From the top of spoke 0's label (straight
+/// up, nothing stands higher) down to the lowest of each spoke's label
+/// and the outer ring (warped, so between two spokes it can reach below
+/// their tips), whose handles stand out by half their size.
+fn height_lines(n: usize) -> Vec<(f32, f32)> {
+    let g = size::LABEL_GAP;
+    let top = g + LABEL_HEIGHT;
+    let mut lines: Vec<(f32, f32)> = (0..n)
+        .map(|i| {
+            let d = spoke(i, n);
+            let dy = d[1] as f32;
+            let (_, up) = label_place(d);
+            (1.0 + dy, top + dy * g + (1.0 - up) * LABEL_HEIGHT)
+        })
+        .collect();
+    let ring = Disc { center: egui::Pos2::ZERO, radius: 1.0, n }.outline(&vec![1.0; n]).iter().map(|q| q.y).fold(0.0, f32::max);
+    lines.push((1.0 + ring, top + size::RADAR_HANDLE / 2.0));
+    lines
+}
+
+/// The height a chart of `n` spokes (three or more) takes with a disc
+/// of radius `r`.
+fn height_at(n: usize, r: f32) -> f32 {
+    height_lines(n).iter().map(|&(slope, offset)| slope * r + offset).fold(0.0, f32::max)
+}
+
+/// The largest radius a chart of `n` spokes (three or more) `height`
+/// tall has room for.
+fn radius_within(n: usize, height: f32) -> f32 {
+    height_lines(n).iter().filter(|l| l.0 > 0.0).map(|&(slope, offset)| (height - offset) / slope).fold(f32::INFINITY, f32::min)
+}
+
 impl RadarChart<'_> {
     /// The height a chart of `n` spokes takes at `width`: where the width
     /// bounds its disc (three spokes or more), what that disc and its
-    /// labels need; else as tall as wide.
+    /// labels need, found from the spokes' directions (so an odd number,
+    /// none of them straight down, leaves no empty room under it); else
+    /// as tall as wide.
     pub fn height_for(ui: &egui::Ui, width: f32, n: usize) -> f32 {
         if n <= 2 {
             return width;
         }
-        let radius = (width / 2.0 - side_room(ui.painter()) - size::LABEL_GAP).max(size::RADAR_HIT);
-        (2.0 * (radius + LABEL_HEIGHT + size::LABEL_GAP)).ceil().min(width)
+        let radius = (width / 2.0 - side_room(ui.painter()) - size::LABEL_GAP).max(LEAST_RADIUS);
+        height_at(n, radius).ceil().min(width)
+    }
+
+    /// The least height of a chart of `n` spokes: of its disc at
+    /// [`LEAST_RADIUS`] and its labels.
+    pub fn least_height(n: usize) -> f32 {
+        if n <= 2 {
+            return 2.0 * (LEAST_RADIUS + LABEL_HEIGHT + size::LABEL_GAP);
+        }
+        height_at(n, LEAST_RADIUS).ceil()
     }
 
     /// Lays the chart out in `size` and draws it in `p`: the disc as large
@@ -593,6 +667,7 @@ impl RadarChart<'_> {
             hovered: None,
             centre_hovered: false,
             rect,
+            drawn: egui::Rect::NOTHING,
         };
         let n = self.weights.len().min(self.names.len()).min(self.locked.len());
         if n == 0 {
@@ -600,11 +675,17 @@ impl RadarChart<'_> {
         }
         let (weights, locked) = (&mut self.weights[..n], &self.locked[..n]);
         let painter = ui.painter_at(rect);
-        let mut radius = rect.height() / 2.0 - LABEL_HEIGHT - size::LABEL_GAP;
-        if n > 2 {
-            radius = radius.min(rect.width() / 2.0 - side_room(&painter) - size::LABEL_GAP);
-        }
-        let disc = Disc { center: rect.center(), radius: radius.max(size::RADAR_HIT), n };
+        // Three spokes or more: as large as the width and the height let
+        // it be, and what it takes of the height in the middle; spoke 0's
+        // label the top of it.
+        let disc = if n > 2 {
+            let radius = radius_within(n, rect.height()).min(rect.width() / 2.0 - side_room(&painter) - size::LABEL_GAP).max(size::RADAR_HIT);
+            let top = rect.top() + ((rect.height() - height_at(n, radius)) / 2.0).max(0.0);
+            Disc { center: egui::pos2(rect.center().x, top + LABEL_HEIGHT + size::LABEL_GAP + radius), radius, n }
+        } else {
+            let radius = rect.height() / 2.0 - LABEL_HEIGHT - size::LABEL_GAP;
+            Disc { center: rect.center(), radius: radius.max(size::RADAR_HIT), n }
+        };
         let unlocked = locked.iter().filter(|&&l| !l).count();
         let moves = |i: usize| n >= 2 && !locked[i] && unlocked >= 2;
         let centre_moves = n >= 2 && unlocked >= 2;
@@ -865,7 +946,11 @@ impl RadarChart<'_> {
             painter.line_segment([disc.center, disc.vertex(i, 1.0)], thin(p.edge));
         }
         if n >= 2 {
-            ring_values(&painter, &disc, p);
+            // Clear of the outline and the handles drawn over them.
+            let outline = if n > 2 { disc.outline(weights) } else { vec![disc.vertex(0, weights[0]), disc.vertex(1, weights[1])] };
+            let mut handles: Vec<(egui::Pos2, f32)> = (0..n).map(|i| (disc.vertex(i, weights[i]), size::RADAR_HANDLE / 2.0)).collect();
+            handles.push((disc.centre(weights), size::RADAR_CENTRE / 2.0));
+            ring_values(&painter, &disc, p, &outline, &handles);
         }
         if n > 2 {
             for part in mesh(weights) {
@@ -905,7 +990,9 @@ impl RadarChart<'_> {
                 focus(at);
             }
         }
+        out.drawn = if n > 2 { egui::Rect::from_points(&disc.outline(&vec![1.0; n])) } else { egui::Rect::from_center_size(disc.center, egui::Vec2::splat(2.0 * disc.radius)) };
         for label in labels.into_iter().flatten() {
+            out.drawn = out.drawn.union(label.rect);
             label.paint(&painter, p);
         }
         if out.changed {
@@ -1028,20 +1115,7 @@ impl Label {
         let anchor = disc.center + egui::vec2(dx, dy) * (disc.radius + size::LABEL_GAP);
         // Left of the spokes to the right, right of those to the left,
         // centred on those up and down; above, beside or under the end.
-        let align = if dx > 0.25 {
-            0.0
-        } else if dx < -0.25 {
-            1.0
-        } else {
-            0.5
-        };
-        let vertical = if dy < -0.25 {
-            1.0
-        } else if dy > 0.25 {
-            0.0
-        } else {
-            0.5
-        };
+        let (align, vertical) = label_place(d);
         // The room: to the chart's edge at the sides; centred, the width
         // between the next spokes' ends.
         let width = if align == 0.0 {
@@ -1080,22 +1154,56 @@ impl Label {
 /// The rings' values in Micro pencil along the top spoke, each just
 /// outside its ring and right of the spoke: the outer ring (1) is the
 /// spokes' tips and has none, and a value that would meet the one above
-/// it or the middle (where the centre handle stands for equal weights)
-/// is left out.
-fn ring_values(painter: &egui::Painter, disc: &Disc, p: &Palette) {
+/// it, the middle (where the centre handle stands for equal weights), the
+/// weight polygon's `outline` or one of the `handles` (centre, radius),
+/// or comes nearer them than the spokes' labels come to one another, is
+/// left out.
+fn ring_values(painter: &egui::Painter, disc: &Disc, p: &Palette, outline: &[egui::Pos2], handles: &[(egui::Pos2, f32)]) {
     let font = egui::FontId::proportional(typeface::MICRO);
     let middle = egui::Rect::from_center_size(disc.center, egui::Vec2::splat(size::RADAR_HIT));
+    // Kept apart from the outline (its ink Medium, half of it either
+    // side of the line) and the handles (their rim) as the spokes'
+    // labels are from one another.
+    let apart = size::CONTROL_GAP / 2.0;
     let mut above: Option<egui::Rect> = None;
     for &w in RINGS[..RINGS.len() - 1].iter().rev() {
         let crossing = disc.vertex(0, w);
         let galley = painter.layout_no_wrap(number(w, "g"), font.clone(), p.pencil);
         let rect = egui::Rect::from_min_size(crossing + egui::vec2(size::LABEL_GAP, -size::CONTROL_GAP - galley.size().y), galley.size());
-        if above.is_some_and(|a| a.intersects(rect)) || rect.intersects(middle) {
+        let clear = rect.expand(apart + Line::Medium.width() / 2.0);
+        let crossed = outline.windows(2).any(|ab| segment_meets(clear, ab[0], ab[1]));
+        let covered = handles.iter().any(|&(at, r)| rect.distance_to_pos(at) <= r + Line::Thin.width() + apart);
+        if above.is_some_and(|a| a.intersects(rect)) || rect.intersects(middle) || crossed || covered {
             continue;
         }
         painter.galley(rect.min, galley, p.pencil);
         above = Some(rect);
     }
+}
+
+/// Whether the segment from `a` to `b` meets `rect` (Liang and Barsky's
+/// clipping: what is left of the segment inside each edge's side).
+fn segment_meets(rect: egui::Rect, a: egui::Pos2, b: egui::Pos2) -> bool {
+    let d = b - a;
+    let (mut t0, mut t1) = (0.0_f32, 1.0_f32);
+    for (q, r) in [(-d.x, a.x - rect.min.x), (d.x, rect.max.x - a.x), (-d.y, a.y - rect.min.y), (d.y, rect.max.y - a.y)] {
+        if q == 0.0 {
+            if r < 0.0 {
+                return false;
+            }
+        } else {
+            let t = r / q;
+            if q < 0.0 {
+                t0 = t0.max(t);
+            } else {
+                t1 = t1.min(t);
+            }
+            if t0 > t1 {
+                return false;
+            }
+        }
+    }
+    true
 }
 
 #[cfg(test)]
@@ -1536,6 +1644,10 @@ mod tests {
         locked: Vec<bool>,
         dark: bool,
         focus_centre: bool,
+        /// Laid out as tall as [`RadarChart::height_for`] the width says.
+        fitted: bool,
+        /// Where the chart was laid out and what it drew, the last frame.
+        laid: (egui::Rect, egui::Rect),
         /// What the frames so far said, each flag once seen.
         changed: bool,
         started: bool,
@@ -1561,7 +1673,7 @@ mod tests {
     fn mix(weights: Vec<f64>, locked: Vec<bool>, dark: bool) -> Mix {
         let names: Vec<String> = NAMES[..weights.len()].iter().map(|s| s.to_string()).collect();
         let handle_names = names.iter().map(|n| format!("Weight of {n}")).collect();
-        Mix { names, handle_names, weights, locked, dark, focus_centre: false, changed: false, started: false, dragging: false, stopped: false }
+        Mix { names, handle_names, weights, locked, dark, focus_centre: false, fitted: false, laid: (egui::Rect::NOTHING, egui::Rect::NOTHING), changed: false, started: false, dragging: false, stopped: false }
     }
 
     fn harness(state: Mix, size: [f32; 2]) -> Harness<'static, Mix> {
@@ -1589,8 +1701,13 @@ mod tests {
                         centre_name: "Centre of the mix",
                         centre_tip: "Drag to move the mix",
                     };
+                    let mut size = ui.available_size();
+                    if mix.fitted {
+                        size.y = RadarChart::height_for(ui, size.x, mix.weights.len());
+                    }
                     let chart = RadarChart { id, names: &mix.names, weights: &mut mix.weights, locked: &mix.locked, highlight: None, texts };
-                    let r = chart.show(ui, &p, ui.available_size());
+                    let r = chart.show(ui, &p, size);
+                    mix.laid = (r.rect, r.drawn);
                     mix.changed |= r.changed;
                     mix.started |= r.drag_started;
                     mix.dragging |= r.dragging;
@@ -1731,6 +1848,38 @@ mod tests {
         press(&mut h, egui::Key::Home);
         let w = h.state().weights.clone();
         assert!((w[0] - w[1]).abs() < 1e-12 && (w[1] - w[3]).abs() < 1e-12 && w[2] == 0.2, "the centre's Home: equal weights {w:?}");
+    }
+
+    /// A chart as tall as [`RadarChart::height_for`] says is filled from
+    /// its top to its bottom.
+    #[test]
+    fn a_chart_as_tall_as_its_width_says_is_filled() {
+        // Three spokes or more, as wide as the mix column: the top label
+        // at the top, the lowest label or ring at the bottom, whether a
+        // spoke points straight down (an even number) or none does.
+        for n in 3..=8 {
+            let weights = vec![1.0 / n as f64; n];
+            let mut state = mix(weights, vec![false; n], false);
+            state.fitted = true;
+            let mut h = harness(state, [300.0, 600.0]);
+            h.run_steps(2);
+            let (rect, drawn) = h.state().laid;
+            assert!(rect.height() < 300.0, "n = {n}: bound by the width, {rect:?}");
+            assert!((drawn.top() - rect.top()).abs() < 1.0, "n = {n}: the top label at the top: {drawn:?} in {rect:?}");
+            assert!(drawn.bottom() <= rect.bottom() + 0.5 && rect.bottom() - drawn.bottom() < 1.5, "n = {n}: no room left under it: {drawn:?} in {rect:?}");
+            assert!(drawn.left() >= rect.left() - 0.5 && drawn.right() <= rect.right() + 0.5, "n = {n}: {drawn:?} in {rect:?}");
+        }
+    }
+
+    /// [`segment_meets`]: across, into, inside, beside and past a corner.
+    #[test]
+    fn a_segment_meets_a_rect() {
+        let rect = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(10.0, 4.0));
+        assert!(segment_meets(rect, egui::pos2(-5.0, 2.0), egui::pos2(15.0, 2.0)), "across it");
+        assert!(segment_meets(rect, egui::pos2(5.0, -5.0), egui::pos2(5.0, 1.0)), "into it");
+        assert!(segment_meets(rect, egui::pos2(2.0, 1.0), egui::pos2(3.0, 2.0)), "inside it");
+        assert!(!segment_meets(rect, egui::pos2(-5.0, 6.0), egui::pos2(15.0, 5.0)), "under it");
+        assert!(!segment_meets(rect, egui::pos2(9.0, -10.0), egui::pos2(20.0, 3.0)), "past its corner");
     }
 
     /// Screenshots of the chart in light and dark at 1, 2, 3, 5, 8 and 12

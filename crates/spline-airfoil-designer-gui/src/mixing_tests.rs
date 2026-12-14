@@ -289,6 +289,22 @@ fn the_mixing_view_keeps_the_rules() {
     assert!((add.right() + size::CONTROL_GAP - hide.left()).abs() < 0.5, "Add to project ends where the slot begins: {add:?} {hide:?}");
     let equal = rect_of(&h, "Equal weights");
     assert!((equal.left() - hide.left()).abs() < 0.5 && (equal.right() - hide.right()).abs() < 0.5, "Equal weights in the slot: {equal:?} {hide:?}");
+    let (chart, drawn) = h.state().mix.chart_rects.expect("the chart");
+    assert!((chart.left() - add.left()).abs() < 0.5 && (chart.right() - hide.right()).abs() < 0.5, "the chart from the label column to the slot: {chart:?}");
+    assert!(chart.top() > equal.bottom() && drawn.top() - chart.top() < 1.0 && chart.bottom() - drawn.bottom() < 1.5, "no room left above or under it: {drawn:?} in {chart:?}");
+    // A short window: the chart gives way, so the column does not scroll
+    // and its controls keep Add to project's edges.
+    h.set_size(egui::vec2(1100.0, 650.0));
+    h.run_steps(4);
+    let (short, _) = h.state().mix.chart_rects.expect("the chart");
+    assert!(short.height() < chart.height(), "{short:?} {chart:?}");
+    let (combo, add) = (rect_of(&h, "Spline group"), rect_of(&h, "Add to project"));
+    assert!((combo.right() - add.right()).abs() < 0.5, "no scroll bar: {combo:?} {add:?}");
+    let column = h.state().mix.column_rect.unwrap();
+    let facts = rects_of(&h, "Max thickness").into_iter().find(|r| column.contains_rect(*r)).unwrap();
+    assert!(facts.bottom() < add.top(), "the facts in view over the foot: {facts:?} {add:?}");
+    h.set_size(egui::vec2(1500.0, 950.0));
+    h.run_steps(4);
     // A row's weight field is named by its airfoil; the Mix group's
     // values are labels of the toolkit's (selectable), not painted text.
     assert!(h.query_by_role_and_label(Role::TextInput, "Weight of naca0012").is_some(), "the weight field named");

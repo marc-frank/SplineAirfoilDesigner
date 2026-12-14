@@ -73,6 +73,7 @@ impl Columns {
     }
 
     /// The room the name has after the profile.
+    #[cfg(test)]
     fn name_room(&self) -> f32 {
         self.name.1 - self.name.0 - if self.profile { size::PROFILE[0] + size::LABEL_GAP } else { 0.0 }
     }
@@ -283,6 +284,7 @@ impl App {
     pub(crate) fn mix_chart(&mut self, ui: &mut Ui, rect: Rect) {
         let p = self.palette.clone();
         self.mix.lit_spoke = None;
+        self.mix.chart_rects = None;
         if rect.width() < 1.0 || rect.height() < 1.0 {
             return;
         }
@@ -306,6 +308,7 @@ impl App {
         let mut child = ui.new_child(egui::UiBuilder::new().id_salt("mix_chart").max_rect(rect));
         let chart = RadarChart { id: egui::Id::unique("mix_radar"), names: &names, weights: &mut weights, locked: &locked, highlight, texts };
         let r = chart.show(&mut child, &p, rect.size());
+        self.mix.chart_rects = Some((r.rect, r.drawn));
         // A drag is one step of the mix's history, from where it started
         // to where it ended; a key on a handle is a step of its own.
         let keyed = r.changed && !r.dragging && !r.drag_stopped;
