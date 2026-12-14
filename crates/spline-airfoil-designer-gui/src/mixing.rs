@@ -151,7 +151,6 @@ pub struct Gesture {
 }
 
 /// The mix of the session.
-#[derive(Default)]
 pub struct MixState {
     pub chosen: Vec<Chosen>,
     /// The group the user chose; none, or one no fit has any more: the
@@ -166,17 +165,35 @@ pub struct MixState {
     pub history: MixHistory,
     /// The Add airfoil list's search.
     pub search: String,
-    /// The chosen airfoil whose row or spoke is under the pointer (as last
-    /// drawn): its spoke and its source on the plot show in ink.
+    /// The name the user typed for the mix; empty, the name blended from
+    /// its airfoils' names ([`App::mix_name`]). Not a step of the mix's
+    /// history: the field has its own.
+    pub name: String,
+    /// The chosen airfoil whose row, spoke or source line is under the
+    /// pointer (as last drawn): its row has the hover fill, its spoke and
+    /// its source on the plot show in ink.
     pub hovered: Option<usize>,
+    /// The chosen airfoil under the pointer this frame, as the column, the
+    /// sheet and the table find it ([`Self::hovered`] next frame).
+    pub(crate) hover_now: Option<usize>,
+    /// The spoke the chart drew lit on the last frame (the tests read it).
+    pub lit_spoke: Option<usize>,
+    /// The Add airfoil list was opened by the invitation's button, not
+    /// the table's: it stays under the one that opened it.
+    pub(crate) add_from_invitation: bool,
     /// This frame's drag of the chart ([`Gesture`]).
     pub gesture: Gesture,
     /// The mix changed this frame by a step of its own: an airfoil added
     /// or removed, a lock, equal weights, a fit or the group chosen, a
     /// weight typed. A drag of the chart is [`Self::gesture`].
     pub changed: bool,
-    /// The profile of the mix.
-    pub plot: crate::plots::MixPlot,
+    /// The profile of the mix: the Fitting view's profile, its own view,
+    /// the mix as its curve and the fits mixed as its compared lines.
+    pub plot: crate::plots::MainPlot,
+    /// What the plot shows: the mix's key, the sources' as drawn (with
+    /// the density they were sampled at and their names), and the
+    /// sources' key the view was fitted to.
+    plotted: (u64, u64, u64),
     /// Where the mix column was on the last frame.
     pub column_rect: Option<Rect>,
     index: Option<Index>,
@@ -188,6 +205,33 @@ pub struct MixState {
     /// the search and the group they were found for, and the airfoils'
     /// places in the project.
     pub(crate) found: Option<(u64, String, Option<MixGroup>, Vec<usize>)>,
+}
+
+impl Default for MixState {
+    fn default() -> Self {
+        MixState {
+            chosen: vec![],
+            group: None,
+            adjusting: None,
+            missing: vec![],
+            history: MixHistory::default(),
+            search: String::new(),
+            name: String::new(),
+            hovered: None,
+            hover_now: None,
+            lit_spoke: None,
+            add_from_invitation: false,
+            gesture: Gesture::default(),
+            changed: false,
+            plot: crate::plots::MainPlot::of_sources("mix_plot"),
+            plotted: (0, 0, 0),
+            column_rect: None,
+            index: None,
+            live: None,
+            refusal: None,
+            found: None,
+        }
+    }
 }
 
 /// What Update mix's refusal was found for: the project's stamp, the run
@@ -247,6 +291,10 @@ struct Live {
     mix: Result<Mix, String>,
 }
 
+/// A fit's max thickness and max camber, in chords (none where they
+/// cannot be measured).
+pub type Shape = (Option<f64>, Option<f64>);
+
 /// The mix of the chosen airfoils' fits.
 pub struct Mix {
     /// The mixed fit, on unit chord ([`core::mix`]).
@@ -260,9 +308,19 @@ pub struct Mix {
     /// The runs mixed, as the project held them.
     pub runs: Vec<Arc<Run>>,
     pub facts: Facts,
+    /// Each fit mixed's max thickness and max camber on its own chord,
+    /// measured with `sources`.
+    pub shapes: Vec<Shape>,
+    /// A number no other mix had: the plot shows it anew only when it
+    /// changes.
+    pub key: u64,
 }
 
-/// A number no earlier call returned, for [`Mix::sources_key`].
+/// The points a section of the mix is sampled at for its chord line.
+const OUTLINE_SAMPLES: usize = 200;
+
+/// A number no earlier call returned, for [`Mix::sources_key`] and
+/// [`Mix::key`].
 fn next_sources_key() -> u64 {
     static NEXT: AtomicU64 = AtomicU64::new(1);
     NEXT.fetch_add(1, Ordering::Relaxed)
@@ -301,6 +359,14 @@ impl Facts {
             tangent_angle: largest(|j| j.tangent_angle.to_degrees()),
             curvature_jump: largest(|j| j.curvature_jump),
         }
+    }
+}
+
+/// The max thickness and max camber of `curves`, in chords.
+fn shape_of(curves: &[BSpline]) -> Shape {
+    match spline_airfoil_designer::bspline_varpro::airfoil::thickness_and_camber(curves) {
+        Ok(s) => (Some(s.max_thickness), Some(s.max_camber)),
+        Err(_) => (None, None),
     }
 }
 
@@ -517,10 +583,14 @@ impl App {
                 // same curves are mixed: a run fitted again under its
                 // number is another.
                 let same = |m: &Mix| m.runs.len() == runs.len() && m.runs.iter().zip(&runs).all(|(a, b)| Arc::ptr_eq(a, b) || same_curve(a, b));
-                let kept = self.mix.live.take().and_then(|l| l.mix.ok()).filter(same).map(|m| (m.sources, m.sources_key));
-                let (sources, sources_key) = match kept {
-                    Some((s, key)) => (Ok(s), key),
-                    None => (runs.iter().map(|r| core::on_own_chord(&r.result.curves())).collect::<spline_airfoil_designer::Result<Vec<_>>>(), next_sources_key()),
+                let kept = self.mix.live.take().and_then(|l| l.mix.ok()).filter(same).map(|m| (m.sources, m.shapes, m.sources_key));
+                let (sources, shapes, sources_key) = match kept {
+                    Some((s, shapes, key)) => (Ok(s), shapes, key),
+                    None => {
+                        let sources = runs.iter().map(|r| core::on_own_chord(&r.result.curves())).collect::<spline_airfoil_designer::Result<Vec<_>>>();
+                        let shapes = sources.as_ref().map(|s| s.iter().map(|c| shape_of(c)).collect()).unwrap_or_default();
+                        (sources, shapes, next_sources_key())
+                    }
                 };
                 let pairs: Vec<(&FitResult, f64)> = runs.iter().zip(&mixed).map(|(r, m)| (&r.result, m.2)).collect();
                 let fit = sources.and_then(|sources| core::mix(&pairs).map(|fit| (fit, sources)));
@@ -528,7 +598,7 @@ impl App {
                 fit.map(|(fit, sources)| {
                     let curves = fit.curves();
                     let facts = Facts::of(&curves);
-                    Mix { fit, curves, sources, sources_key, runs, facts }
+                    Mix { fit, curves, sources, sources_key, runs, facts, shapes, key: next_sources_key() }
                 })
                 .map_err(|e| e.to_string())
             };
@@ -537,29 +607,97 @@ impl App {
         self.mix.live.as_ref().map(|l| l.mix.as_ref().map_err(String::as_str))
     }
 
-    /// Puts the current mix on its plot; only what changed is sampled
-    /// again.
-    pub(crate) fn plot_mix(&mut self, density: usize) {
+    /// Puts the current mix on its profile: the mix as its curve, the
+    /// chord line from its outline, the fits mixed as its compared lines
+    /// (each named by its airfoil); only what changed is drawn anew, and
+    /// other fits mixed refit the view. The display choices are the
+    /// Fitting profile's.
+    pub(crate) fn plot_mix(&mut self) {
+        self.mix.plot.take_display(&self.main_plot);
         self.current_mix();
-        let MixState { live, plot, .. } = &mut self.mix;
-        match live.as_ref().map(|l| &l.mix) {
-            Some(Ok(m)) => plot.set(m.sources_key, &m.sources, &m.curves, density),
-            _ => plot.clear(),
+        let active = self.mix_active();
+        let names: Vec<String> = active.iter().map(|&(i, _)| self.mix.chosen[i].name.clone()).collect();
+        let tips: Vec<String> = active
+            .iter()
+            .zip(&names)
+            .map(|(&(i, n), name)| {
+                let fit = self.fit_items(i, false).into_iter().find(|(m, _)| *m == n).map(|(_, t)| t).unwrap_or_default();
+                i18n::tf("mixing-source-tip", &[("name", name.as_str().into()), ("fit", fit.into())])
+            })
+            .collect();
+        let MixState { live, plot, plotted, .. } = &mut self.mix;
+        let Some(m) = live.as_ref().and_then(|l| l.mix.as_ref().ok()) else {
+            if *plotted != (0, 0, 0) {
+                *plotted = (0, 0, 0);
+                plot.clear_items();
+                plot.compared = Default::default();
+                plot.set_chord_of(&[]);
+            }
+            return;
+        };
+        let density = plot.curve_density;
+        let sources = {
+            use std::hash::{Hash, Hasher};
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            (m.sources_key, density, &tips).hash(&mut h);
+            h.finish()
+        };
+        if plotted.0 != m.key {
+            plot.show_curves(m.curves.clone(), false);
+            let outline: Vec<_> = m.curves.iter().flat_map(|c| c.points(&spline_airfoil_designer::bspline_varpro::basis::linspace(0.0, 1.0, OUTLINE_SAMPLES))).collect();
+            plot.set_chord_of(&outline);
+        }
+        if plotted.1 != sources {
+            let compared: Vec<crate::plots::ComparedRun> = m
+                .sources
+                .iter()
+                .zip(names.iter().zip(&tips))
+                .map(|(s, (name, tip))| crate::plots::ComparedRun::of(name.clone(), tip.clone(), s.clone(), &[], density))
+                .collect();
+            // Other fits mixed: the view fits them (the mix lies among
+            // them), unless the user zoomed or panned.
+            if plotted.2 != m.sources_key {
+                let extent: Vec<_> = compared.iter().flat_map(|c| c.sampled.iter().flatten().copied()).collect();
+                plot.fit_view_to(&extent);
+            }
+            plot.compared = std::rc::Rc::new(compared);
+        }
+        *plotted = (m.key, sources, m.sources_key);
+    }
+
+    /// The name the mix's airfoils blend into by their weights
+    /// ([`core::blend_name`]): empty without an airfoil mixed.
+    pub fn blended_mix_name(&self) -> String {
+        let mixed = self.mix_weights();
+        let names: Vec<&str> = mixed.iter().map(|m| self.mix.chosen[m.0].name.as_str()).collect();
+        let weights: Vec<f64> = mixed.iter().map(|m| m.2).collect();
+        core::blend_name(&names, &weights)
+    }
+
+    /// The name of the mix: the one the user typed, else the one its
+    /// airfoils' names blend into by their weights; "New mix" without
+    /// either.
+    pub fn mix_name(&self) -> String {
+        let typed = self.mix.name.trim();
+        if !typed.is_empty() {
+            return typed.to_string();
+        }
+        let blended = self.blended_mix_name();
+        if blended.is_empty() {
+            i18n::t("mixing-title-empty")
+        } else {
+            blended
         }
     }
 
-    /// The name of the mix: "Mix of NACA 2412 0.60, NACA 0012 0.40" (the
-    /// airfoils mixed with their weights).
-    pub fn mix_name(&self) -> String {
-        let parts: Vec<String> = self
-            .mix_weights()
+    /// What the mix is made of, as the title's tooltip says it: "naca2412
+    /// 0.60, naca0012 0.40" (the airfoils mixed with their weights).
+    pub fn mix_composition(&self) -> String {
+        self.mix_weights()
             .iter()
-            .map(|&(i, _, weight, _)| i18n::tf("mixing-name-part", &[("name", self.mix.chosen[i].name.as_str().into()), ("weight", number(weight, ".2f").into())]))
-            .collect();
-        if parts.is_empty() {
-            return i18n::t("mixing-title-empty");
-        }
-        i18n::tf("mixing-name", &[("list", parts.join(", ").into())])
+            .map(|&(i, _, weight, _)| i18n::tf("mixing-composition-part", &[("name", self.mix.chosen[i].name.as_str().into()), ("weight", number(weight, ".2f").into())]))
+            .collect::<Vec<_>>()
+            .join(", ")
     }
 
     /// Why Add to project is not available: a fit running, no project,
@@ -799,6 +937,8 @@ impl App {
             app.mix.hovered = None;
             app.refresh_mix();
         });
+        // Its name is the user's until they change it: the stored mix's.
+        self.mix.name = name.clone();
         self.set_mode(Mode::Mixing);
         self.set_status(i18n::tf("mixing-status-adjusting", &[("name", name.into()), ("run", number.into())]));
     }
@@ -888,6 +1028,8 @@ impl App {
             app.mix.hovered = None;
             app.refresh_mix();
         });
+        // A new mix: its name is blended again.
+        self.mix.name.clear();
         self.set_mode(Mode::Mixing);
         self.set_status(i18n::tf("mixing-status-mixing", &[("count", count.into())]));
     }
@@ -1244,6 +1386,8 @@ impl App {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 self.mix_spline_group(ui);
                 widgets::rule(ui, &p);
+                self.mix_weights_group(ui);
+                widgets::rule(ui, &p);
                 self.mix_facts_group(ui);
             });
         });
@@ -1299,23 +1443,36 @@ impl App {
         row
     }
 
-    /// The Spline group: the group of fits mixed, "Degree 3, 2 sections,
-    /// 14 airfoils".
+    /// A row of the mix column `height` tall: its label in the label
+    /// column beside the control's first line, saying `tip` on hover.
+    fn mix_row(ui: &mut Ui, p: &Palette, label: &str, tip: &str, height: f32) -> crate::theme::GridRow {
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::hover());
+        let row = SettingsGrid::of(ui.ctx()).row(rect.shrink2(Vec2::new(size::INSET, 0.0)));
+        let band = row.label.with_max_y(row.label.top() + size::CONTROL_HEIGHT);
+        ui.painter().text(band.left_center(), egui::Align2::LEFT_CENTER, label, egui::FontId::proportional(typeface::BASE), p.ink);
+        if !tip.is_empty() {
+            ui.interact(band, ui.make_persistent_id(("mix_label", label)), Sense::hover()).on_hover_text(tip);
+        }
+        row
+    }
+
+    /// The first group: the group of fits mixed ("Degree 3, 2 sections,
+    /// 14 airfoils") and the mix's name, blended from its airfoils' names
+    /// by weight (the field's hint) until one is typed.
     fn mix_spline_group(&mut self, ui: &mut Ui) {
         let p = self.palette.clone();
-        let head = Self::mix_group_head(ui, &p, i18n::s("mixing-label-spline"));
+        ui.add_space(size::INSET);
+        let row = Self::mix_row(ui, &p, i18n::s("mixing-label-spline"), "", size::CONTROL_HEIGHT);
         let groups = self.mix_groups();
         let items: Vec<String> = groups.iter().map(|&(g, n)| self.group_words("mixing-group", g, &[("airfoils", n.into())])).collect();
-        let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), size::CONTROL_HEIGHT), Sense::hover());
-        let control = Rect::from_x_y_ranges(head.label.left()..=head.control.right(), rect.y_range());
         let current = self.mix_group();
         let mut selected = groups.iter().position(|(g, _)| Some(*g) == current).unwrap_or(0);
         let none = [i18n::s("mixing-group-none")];
         let refs: Vec<&str> = if items.is_empty() { none.to_vec() } else { items.iter().map(String::as_str).collect() };
         let enabled = !groups.is_empty();
-        let changed = crate::sidebar::place(ui, control, "mix_group", |ui| {
+        let changed = crate::sidebar::place(ui, row.control, "mix_group", |ui| {
             ui.add_enabled_ui(enabled, |ui| {
-                widgets::named_combo(ui, &p, "mix_group", i18n::s("mixing-group-name"), &mut selected, &refs, control.width(), i18n::s("mixing-group-tip"))
+                widgets::named_combo(ui, &p, "mix_group", i18n::s("mixing-group-name"), &mut selected, &refs, row.control.width(), i18n::s("mixing-group-tip"))
             })
             .inner
         });
@@ -1324,6 +1481,44 @@ impl App {
                 self.set_mix_group(g);
             }
         }
+        ui.add_space(size::CONTROL_GAP);
+        // The name: not a step of the mix's history (the field keeps its
+        // own while it has the keys).
+        let tip = i18n::t("mixing-name-tip");
+        let row = Self::mix_row(ui, &p, i18n::s("mixing-label-name"), &tip, size::CONTROL_HEIGHT);
+        let hint = self.blended_mix_name();
+        let mut name = self.mix.name.clone();
+        let field = crate::sidebar::place(ui, row.control, "mix_name", |ui| widgets::text_field(ui, &p, "mix_name", &mut name, row.control.width(), &hint, 0));
+        let label = i18n::s("mixing-label-name");
+        // Named "Name" for a screen reader, not by its hint.
+        field.widget_info(|| {
+            let mut info = egui::WidgetInfo::text_edit(true, "", &name, &hint);
+            info.label = Some(label.to_string());
+            info
+        });
+        field.on_hover_text(&tip);
+        if name != self.mix.name {
+            self.mix.name = name;
+        }
+        ui.add_space(size::INSET);
+    }
+
+    /// The Weights group: its head with Equal weights at the top right,
+    /// then the radar chart across the column, about as tall as wide.
+    fn mix_weights_group(&mut self, ui: &mut Ui) {
+        let p = self.palette.clone();
+        let head = Self::mix_group_head(ui, &p, i18n::s("mixing-label-weights"));
+        let why = self.equal_why_not();
+        let tip = why.clone().unwrap_or_else(|| i18n::t("mixing-equal-tip"));
+        if crate::sidebar::place(ui, head.slot, "mix_equal", |ui| widgets::named_icon_button(ui, &p, Glyph::Equal, why.is_none(), i18n::s("mixing-equal"), &tip)).clicked() {
+            self.equal_mix_weights();
+        }
+        let width = head.slot.right() - head.label.left();
+        let n = self.mix_weights().len();
+        let height = if n < 2 { 3.0 * size::CONTROL_HEIGHT } else { crate::radar::RadarChart::height_for(ui, width, n) };
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::hover());
+        let chart = Rect::from_x_y_ranges(head.label.left()..=head.slot.right(), rect.y_range());
+        self.mix_chart(ui, chart);
         ui.add_space(size::INSET);
     }
 

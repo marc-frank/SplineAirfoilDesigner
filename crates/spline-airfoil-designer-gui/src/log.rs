@@ -2365,7 +2365,7 @@ fn hint(ui: &Ui, rect: Rect, clip: Rect, text: &str, color: egui::Color32) {
 /// its width: so a long head ("Optimize junctions") never sets the width
 /// of a column of "yes". A name the tests' pseudo language marks
 /// (⟪Max deviation⟫) keeps the marks on each line.
-fn head_lines(name: &str, measure: &impl Fn(&str) -> f32) -> (Vec<String>, f32) {
+pub(crate) fn head_lines(name: &str, measure: &impl Fn(&str) -> f32) -> (Vec<String>, f32) {
     let marked = name.strip_prefix(i18n::PSEUDO_OPEN).and_then(|n| n.strip_suffix(i18n::PSEUDO_CLOSE));
     let line = |words: &[&str]| match marked {
         Some(_) => format!("{}{}{}", i18n::PSEUDO_OPEN, words.join(" "), i18n::PSEUDO_CLOSE),
@@ -2392,7 +2392,7 @@ fn run_text_inset(table: &Table) -> f32 {
 
 /// The fill of a row (or a run's column in the Columns view): selected wins over hover,
 /// which wins over the band of its three (Logbook section 7.4, Rows).
-fn row_fill(p: &Palette, index: usize, selected: bool, hovered: bool) -> Option<egui::Color32> {
+pub(crate) fn row_fill(p: &Palette, index: usize, selected: bool, hovered: bool) -> Option<egui::Color32> {
     if selected {
         Some(p.selected)
     } else if hovered {

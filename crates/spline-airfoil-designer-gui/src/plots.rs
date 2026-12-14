@@ -1246,6 +1246,8 @@ pub struct Drawn {
     /// under the pointer, and the one clicked.
     pub(crate) compared: Vec<Vec<Vec<Pos2>>>,
     pub compared_labels: Vec<(Rect, String)>,
+    /// The compared run of each label (not every run has one).
+    pub(crate) compared_label_runs: Vec<usize>,
     pub compared_hover: Option<usize>,
     pub compared_clicked: Option<usize>,
     /// The data drawn as dots (too dense for rings).
@@ -1334,6 +1336,13 @@ pub struct MainPlot {
     pub compared: std::rc::Rc<Vec<ComparedRun>>,
     pub compared_note: Option<String>,
     pub compared_ink: Option<usize>,
+    /// The compared lines are the sources of a mix (the Mixing view's
+    /// profile): drawn in the chord line's `rule` rather than pencil, so
+    /// the mix stands out, and labelled only while lit (in ink).
+    pub compared_as_sources: bool,
+    /// The plot's id among the window's plots ("main_plot", "mix_plot"):
+    /// its view, its keys and its chips' ids are its own.
+    pub name: &'static str,
     /// Counts every change of the data points.
     data_stamp: u64,
     /// A notice floating over the frame's top left: the data stays below
@@ -1378,6 +1387,8 @@ impl Default for MainPlot {
             compared: Default::default(),
             compared_note: None,
             compared_ink: None,
+            compared_as_sources: false,
+            name: "main_plot",
             probe_pinned: false,
             data_stamp: 0,
             drawn: Drawn::default(),
@@ -1440,6 +1451,77 @@ impl MainPlot {
             self.view.fit(bounds);
             self.view.follow = true;
         }
+    }
+
+    /// The chord line of a plot of curves without data points (the Mixing
+    /// view's profile), from `outline`, the curves sampled in their order:
+    /// from its leading edge (the point farthest from its trailing edge's
+    /// midpoint) to that midpoint, as `set_data` finds it of the data. The
+    /// axes say x/c and y/c where the outline lies at unit chord.
+    pub fn set_chord_of(&mut self, outline: &[Vec2]) {
+        self.chord = chord_of(outline);
+        self.frame = ChordFrame::of(outline);
+        self.unit_chord = outline.is_empty() || ChordFrame::at_unit_chord(outline);
+    }
+
+    /// Fits the view to `extent` (every line drawn, where there are no
+    /// data points to fit it to) while it follows; a view the user zoomed
+    /// or panned is held.
+    pub fn fit_view_to(&mut self, extent: &[Vec2]) {
+        let bounds = bounds_of(extent.iter().map(xy));
+        if self.view.follow {
+            self.view.fit(bounds);
+        } else {
+            self.view.hold(bounds);
+        }
+    }
+
+    /// A profile whose compared runs are the sources of what it shows
+    /// (the Mixing view's: the fits mixed under the mix), drawn as `name`.
+    pub fn of_sources(name: &'static str) -> MainPlot {
+        MainPlot { name, compared_as_sources: true, ..Default::default() }
+    }
+
+    /// Takes the display choices of `from` (the legend strip's toggles and
+    /// their settings, which the Fitting and Mixing profiles share),
+    /// measuring again what they change.
+    pub fn take_display(&mut self, from: &MainPlot) {
+        let curve = (self.show_curve, self.curve_density) != (from.show_curve, from.curve_density);
+        let knots = self.show_knots != from.show_knots;
+        let comb = (self.comb_on, self.comb.quantity, self.comb.density) != (from.comb_on, from.comb.quantity, from.comb.density);
+        let extrema = self.show_extrema != from.show_extrema;
+        let deviation = self.deviation_on != from.deviation_on;
+        self.show_curve = from.show_curve;
+        self.curve_density = from.curve_density;
+        self.show_polygon = from.show_polygon;
+        self.show_knots = from.show_knots;
+        self.comb_on = from.comb_on;
+        self.comb = from.comb;
+        self.show_extrema = from.show_extrema;
+        self.deviation_on = from.deviation_on;
+        self.deviation_auto = from.deviation_auto;
+        self.deviation_scale = from.deviation_scale;
+        if curve {
+            self.refresh_curve();
+        }
+        if knots {
+            self.refresh_knots();
+        }
+        if comb {
+            self.refresh_comb();
+        }
+        if extrema {
+            self.refresh_extrema();
+        }
+        if deviation {
+            self.refresh_deviation();
+        }
+    }
+
+    /// The curve on screen, sampled, as drawn.
+    #[cfg(test)]
+    pub fn sampled(&self) -> &[Vec<Vec2>] {
+        &self.sampled
     }
 
     /// The profile's left gutter, which the trace under it shares: as
@@ -1743,12 +1825,12 @@ impl MainPlot {
         view.clear_below = self.notice.map(|r| r.bottom() + size::CONTROL_GAP);
         let zoomed = !view.follow;
         let mut drawn = Drawn::default();
-        let response = show_plot(ui, p, "main_plot", &mut view, &axes, motion_ms, |c| drawn = self.paint(c, p, facts, zoomed));
+        let response = show_plot(ui, p, self.name, &mut view, &axes, motion_ms, |c| drawn = self.paint(c, p, facts, zoomed));
         self.view = view;
         self.tolerance_line = std::mem::take(&mut drawn.tolerance_line);
         // The chips are labels with a tooltip.
         for (i, (rect, text, tooltip, _)) in drawn.chips.iter().enumerate() {
-            let chip = ui.interact(*rect, ui.make_persistent_id(("junction_chip", i)), egui::Sense::hover());
+            let chip = ui.interact(*rect, ui.make_persistent_id((self.name, "junction_chip", i)), egui::Sense::hover());
             chip.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, text));
             chip.on_hover_text(tooltip);
         }
@@ -1928,7 +2010,12 @@ impl MainPlot {
         let font = egui::FontId::proportional(typeface::MICRO);
         let mut labels: Vec<(f32, f32, String, Color32)> = vec![];
         for (k, run) in self.compared.iter().enumerate() {
-            let color = if self.compared_ink == Some(k) || drawn.compared_hover == Some(k) { p.ink } else { p.pencil };
+            let lit = self.compared_ink == Some(k) || drawn.compared_hover == Some(k);
+            let color = match (lit, self.compared_as_sources) {
+                (true, _) => p.ink,
+                (false, false) => p.pencil,
+                (false, true) => p.rule,
+            };
             let stroke = Stroke::new(size::COMPARED_LINE, color);
             for section in &run.sampled {
                 c.polyline(section.iter().map(xy), stroke, Line::Phantom);
@@ -1944,11 +2031,19 @@ impl MainPlot {
                     // Where it leaves the plot area: its rightmost point in view.
                     screen.iter().flatten().filter(|q| frame.contains(**q)).max_by(|a, b| a.x.total_cmp(&b.x)).map(|q| (q.x, q.y))
                 };
-                if let Some((x, y)) = at {
+                // A mix's sources are labelled only while lit.
+                if let Some((x, y)) = at.filter(|_| lit || !self.compared_as_sources) {
                     labels.push((x, y, run.label.clone(), color));
+                    drawn.compared_label_runs.push(k);
                 }
             }
             drawn.compared.push(screen);
+        }
+        // A mix's lit source over the others, which may run along it.
+        if let Some(run) = self.compared_ink.and_then(|k| self.compared.get(k)).filter(|_| self.compared_as_sources) {
+            for section in &run.sampled {
+                c.polyline(section.iter().map(xy), Stroke::new(size::COMPARED_LINE, p.ink), Line::Phantom);
+            }
         }
         // Right of the trailing edge where they all fit there, apart by 13
         // about where they want to be; else (the autoscaled view leaves
@@ -2158,7 +2253,7 @@ impl MainPlot {
         let reach = |line: &Vec<Vec<Pos2>>| -> f32 {
             line.iter().flat_map(|s| s.windows(2)).map(|w| distance_to_segment(at, w[0], w[1])).fold(f32::INFINITY, f32::min)
         };
-        let label = drawn.compared_labels.iter().position(|(r, _)| r.contains(at)).filter(|k| *k < self.compared.len());
+        let label = drawn.compared_labels.iter().position(|(r, _)| r.contains(at)).and_then(|i| drawn.compared_label_runs.get(i).copied()).filter(|k| *k < self.compared.len());
         let near = drawn.compared.iter().enumerate().map(|(k, l)| (k, reach(l))).filter(|(k, d)| *d <= size::HOVER_POINT && *k < self.compared.len());
         if let Some((k, d)) = near.min_by(|a, b| a.1.total_cmp(&b.1)) {
             marks.push((Mark::Compared(k), d));
@@ -2214,7 +2309,10 @@ impl MainPlot {
             Mark::Compared(k) => {
                 drawn.probe_clicked = false;
                 drawn.compared_hover = Some(k);
-                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                // A mix's source is no run to show: no click to offer.
+                if !self.compared_as_sources {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                }
                 let tip = self.compared[k].tooltip.clone();
                 if response.clicked() {
                     drawn.compared_clicked = Some(k);
@@ -2534,117 +2632,6 @@ impl Swatch {
                 }
             }
         }
-    }
-}
-
-/// The Mixing view's profile (specification 19.25): the mix's curve in ink
-/// at the curve's width, the fits mixed under it as thin phantom lines in
-/// pencil (the one whose row is under the pointer in ink), and the mix's
-/// control polygon as construction, as the fitting profile draws them. All
-/// are at unit chord: x/c and y/c. The view fits the fits mixed (the mix
-/// lies among them) when they change, until the user zooms or pans.
-#[derive(Default)]
-pub struct MixPlot {
-    pub view: View,
-    /// The key of the fits drawn ([`crate::mixing::Mix::sources_key`]; 0
-    /// none), and their sections sampled.
-    sources_key: u64,
-    sources: Vec<Vec<Vec<Vec2>>>,
-    /// The mix's curves, and their sections sampled.
-    curves: Vec<BSpline>,
-    sampled: Vec<Vec<Vec2>>,
-    density: usize,
-    /// The fit mixed drawn in ink (its row is under the pointer).
-    pub highlight: Option<usize>,
-    /// The id of the plot as last drawn.
-    pub id: Option<egui::Id>,
-}
-
-impl MixPlot {
-    /// Shows the mix of the fits on their own chords `sources` (known by
-    /// `key`: other fits have another), as `curves`, each section sampled
-    /// at `density` points. Only what changed is sampled again; other
-    /// fits refit the view.
-    pub fn set(&mut self, key: u64, sources: &[Vec<BSpline>], curves: &[BSpline], density: usize) {
-        let density = density.clamp(CURVE_DENSITIES.0, CURVE_DENSITIES.1);
-        let sample = |c: &BSpline| c.points(&linspace(0.0, 1.0, density));
-        if self.sources_key != key || self.density != density {
-            self.sources_key = key;
-            self.sources = sources.iter().map(|chain| chain.iter().map(sample).collect()).collect();
-            let bounds = bounds_of(self.sources.iter().flatten().flatten().map(xy));
-            if self.view.follow {
-                self.view.fit(bounds);
-            } else {
-                self.view.hold(bounds);
-            }
-        }
-        if self.curves != curves || self.density != density {
-            self.curves = curves.to_vec();
-            self.sampled = curves.iter().map(sample).collect();
-        }
-        self.density = density;
-    }
-
-    /// Nothing to show.
-    pub fn clear(&mut self) {
-        self.sources_key = 0;
-        self.sources.clear();
-        self.curves.clear();
-        self.sampled.clear();
-    }
-
-    /// The fits mixed, sampled, as drawn.
-    #[cfg(test)]
-    pub fn sampled_sources(&self) -> &[Vec<Vec<Vec2>>] {
-        &self.sources
-    }
-
-    /// The mix's curve, sampled, as drawn.
-    #[cfg(test)]
-    pub fn sampled(&self) -> &[Vec<Vec2>] {
-        &self.sampled
-    }
-
-    /// Draws the plot in the room `ui` has.
-    pub fn show(&mut self, ui: &mut Ui, p: &Palette, motion_ms: u64) -> Response {
-        let axes = Axes {
-            x_label: crate::i18n::s("plots-axis-xc"),
-            y_label: crate::i18n::s("plots-axis-yc"),
-            log_x: false,
-            log_y: false,
-            x_ticks: None,
-            whole_x: false,
-            y_ticks: None,
-            whole_y: false,
-            equal_aspect: true,
-            marker_pad: 0.0,
-            profile: true,
-            key: &[],
-        };
-        let mut view = std::mem::take(&mut self.view);
-        let response = show_plot(ui, p, "mix_plot", &mut view, &axes, motion_ms, |c| {
-            let thin = Line::Thin.width();
-            // Construction: the mix's control polygon.
-            for curve in &self.curves {
-                c.polyline(curve.control_points.iter().map(xy), Stroke::new(Line::Dashed.width(), p.edge), Line::Dashed);
-                c.markers(curve.control_points.iter().map(xy), Marker::Square, size::CONTROL_SQUARE, p.sheet, Stroke::new(thin, p.pencil));
-            }
-            // The fits mixed: thin phantom lines, the one under the
-            // pointer in ink.
-            for (k, chain) in self.sources.iter().enumerate() {
-                let color = if self.highlight == Some(k) { p.ink } else { p.pencil };
-                for section in chain {
-                    c.polyline(section.iter().map(xy), Stroke::new(size::COMPARED_LINE, color), Line::Phantom);
-                }
-            }
-            // The mix.
-            for section in &self.sampled {
-                c.polyline(section.iter().map(xy), Stroke::new(p.curve_width(), p.ink), Line::Thick);
-            }
-        });
-        self.view = view;
-        self.id = Some(response.id);
-        response
     }
 }
 

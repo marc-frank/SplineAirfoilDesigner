@@ -561,7 +561,26 @@ impl Disc {
     }
 }
 
+/// The labels' room above and below the disc: two lines.
+const LABEL_HEIGHT: f32 = 2.0 * typeface::BASE_LINE;
+
+/// The labels' room at the disc's sides: a weight's width twice over.
+fn side_room(painter: &egui::Painter) -> f32 {
+    2.0 * painter.layout_no_wrap(number(1.0, ".3f"), egui::FontId::proportional(typeface::BASE), egui::Color32::PLACEHOLDER).size().x
+}
+
 impl RadarChart<'_> {
+    /// The height a chart of `n` spokes takes at `width`: where the width
+    /// bounds its disc (three spokes or more), what that disc and its
+    /// labels need; else as tall as wide.
+    pub fn height_for(ui: &egui::Ui, width: f32, n: usize) -> f32 {
+        if n <= 2 {
+            return width;
+        }
+        let radius = (width / 2.0 - side_room(ui.painter()) - size::LABEL_GAP).max(size::RADAR_HIT);
+        (2.0 * (radius + LABEL_HEIGHT + size::LABEL_GAP)).ceil().min(width)
+    }
+
     /// Lays the chart out in `size` and draws it in `p`: the disc as large
     /// as the labels at the spokes' ends leave it.
     pub fn show(self, ui: &mut egui::Ui, p: &Palette, size: egui::Vec2) -> RadarResponse {
@@ -580,15 +599,10 @@ impl RadarChart<'_> {
             return out;
         }
         let (weights, locked) = (&mut self.weights[..n], &self.locked[..n]);
-        let font = egui::FontId::proportional(typeface::BASE);
         let painter = ui.painter_at(rect);
-        // Two lines of label above and below; at the sides the room of a
-        // weight twice over.
-        let label_height = 2.0 * typeface::BASE_LINE;
-        let reserve = 2.0 * painter.layout_no_wrap(number(1.0, ".3f"), font.clone(), p.ink).size().x;
-        let mut radius = rect.height() / 2.0 - label_height - size::LABEL_GAP;
+        let mut radius = rect.height() / 2.0 - LABEL_HEIGHT - size::LABEL_GAP;
         if n > 2 {
-            radius = radius.min(rect.width() / 2.0 - reserve - size::LABEL_GAP);
+            radius = radius.min(rect.width() / 2.0 - side_room(&painter) - size::LABEL_GAP);
         }
         let disc = Disc { center: rect.center(), radius: radius.max(size::RADAR_HIT), n };
         let unlocked = locked.iter().filter(|&&l| !l).count();
@@ -825,9 +839,9 @@ impl RadarChart<'_> {
         if n > 2 {
             let outline = disc.outline(weights);
             let mut mesh = egui::Mesh::default();
-            mesh.colored_vertex(disc.center, p.band);
+            mesh.colored_vertex(disc.center, p.sheet);
             for &q in &outline {
-                mesh.colored_vertex(q, p.band);
+                mesh.colored_vertex(q, p.sheet);
             }
             for k in 1..outline.len() as u32 {
                 mesh.add_triangle(0, k, k + 1);

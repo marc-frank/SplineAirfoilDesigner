@@ -769,7 +769,9 @@ impl App {
     /// typing: it keeps only its own keys (the arrows, + and -, 0), and a
     /// click that picks a point leaves the window's keys working.
     pub(crate) fn typing(&self, ctx: &egui::Context) -> bool {
-        let own = |id: egui::Id| Some(id) == self.main_plot.drawn.id || Some(id) == self.trace.drawn.id || id == crate::log::table_focus();
+        let own = |id: egui::Id| {
+            Some(id) == self.main_plot.drawn.id || Some(id) == self.mix.plot.drawn.id || Some(id) == self.trace.drawn.id || id == crate::log::table_focus()
+        };
         ctx.memory(|m| m.focused()).is_some_and(|id| !own(id))
     }
 

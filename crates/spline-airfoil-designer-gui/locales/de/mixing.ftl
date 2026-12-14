@@ -26,6 +26,7 @@ mixing-state-empty = Keine Profile gewählt
 mixing-state-no-fits = Noch keine Anpassungen zum Mischen
 mixing-label-spline = Spline
 mixing-label-mix = Gemischtes Profil
+mixing-label-weights = Gewichte
 # Eine Gruppe mischbarer Anpassungen in der Auswahl „Spline“.
 mixing-group =
     Grad { $degree }, { $sections ->
@@ -57,15 +58,46 @@ mixing-why-failed = Diese Anpassungen lassen sich nicht mischen: { $error }
 mixing-status-added = { $name } als Lauf { $run } zum Projekt hinzugefügt
 mixing-status-failed = Die Mischung wurde nicht hinzugefügt: { $error }
 
-## Der Name der Mischung ($list: die gemischten Profile mit ihren Gewichten, „NACA 2412 0,60, NACA 0012 0,40“)
+## Der Name der Mischung, sein Feld in der Spalte und die Titelzeile des Blatts
 
-mixing-name = Mischung aus { $list }
-mixing-name-part = { $name } { $weight }
+mixing-label-name = Name
+mixing-name-tip = Der Name der Mischung: aus den Namen ihrer Profile nach Gewicht gemischt, bis Sie einen eingeben; leeren Sie das Feld, um ihn wieder zu mischen
 mixing-title-empty = Neue Mischung
+# Woraus die Mischung besteht, der Tooltip des Titels: ihre Teile durch Kommas getrennt („NACA 2412 0,60, NACA 0012 0,40“).
+mixing-composition-part = { $name } { $weight }
+# Die Worte nach dem Titel.
+mixing-title-count =
+    { $airfoils ->
+        [one] { $airfoils } Profil
+       *[other] { $airfoils } Profile
+    }
+mixing-title-adjusting = Lauf { $run } wird angepasst
+mixing-export-tip = Die Mischung exportieren
+# Die Linie einer Quelle im Profil, beim Überfahren ($fit: mixing-fit-item).
+mixing-source-tip = { $name }: { $fit }
 
 ## Das Blatt (mix_sheet.rs)
 
 mixing-airfoils = Profile
+# Die Anzahl in der Leiste der Tabelle ($out: die aus der Mischung gelassenen).
+mixing-table-count =
+    { $out ->
+        [0] { $airfoils ->
+            [one] { $airfoils } Profil
+           *[other] { $airfoils } Profile
+        }
+       *[other] { $airfoils ->
+            [one] { $airfoils } Profil
+           *[other] { $airfoils } Profile
+        }, { $out } ausgelassen
+    }
+mixing-hide-table = Profile ausblenden (Strg+Umschalt+E)
+# Die Köpfe der Tabelle.
+mixing-head-airfoil = Profil
+mixing-head-fit = Anpassung
+mixing-head-weight = Gewicht
+mixing-head-thickness = Maximale Dicke
+mixing-head-camber = Maximale Wölbung
 mixing-add-airfoil = Profil hinzufügen
 mixing-add-airfoil-tip = Ein Profil des Projekts zum Mischen wählen
 mixing-equal = Gleiche Gewichte

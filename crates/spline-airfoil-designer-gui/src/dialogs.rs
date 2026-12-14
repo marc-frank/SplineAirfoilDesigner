@@ -24,7 +24,7 @@ use spline_airfoil_designer::Vec2;
 use crate::app::{App, DEFAULT_SCROLL_MS, DEFAULT_ZOOM_MS};
 use crate::i18n::{self, FluentValue};
 use crate::overlays::quantity_names;
-use crate::plots::View;
+use crate::plots::{MainPlot, View};
 use crate::store::Store;
 use crate::theme::{size, typeface, Glyph, Palette, ThemeMode};
 use crate::widgets::{self, form_row, muted, Field, IntOptions};
@@ -2860,12 +2860,10 @@ fn split_toggle(
     (toggled, changed)
 }
 
-/// The Curve toggle and its sampling density.
-pub fn curve_toggle(app: &mut App, ui: &mut Ui, show_name: bool) {
+/// The Curve toggle of `plot` and its sampling density; `live` where it
+/// has a curve to draw on.
+pub fn curve_toggle(ui: &mut Ui, p: &Palette, plot: &mut MainPlot, live: bool, show_name: bool) {
     use crate::plots::CURVE_DENSITIES;
-    let p = app.palette.clone();
-    let live = app.overlays_live();
-    let plot = &mut app.main_plot;
     let mut density = plot.curve_density as f64;
     let toggle = SplitToggle {
         text: crate::i18n::s("toggle-curve"),
@@ -2876,9 +2874,9 @@ pub fn curve_toggle(app: &mut App, ui: &mut Ui, show_name: bool) {
         show_name,
         live,
     };
-    let (toggled, changed) = split_toggle(ui, &p, toggle, &mut plot.show_curve, |ui| {
+    let (toggled, changed) = split_toggle(ui, p, toggle, &mut plot.show_curve, |ui| {
         let mut changed = false;
-        form_row(ui, &p, i18n::s("dialogs-density"), true, "", |ui| {
+        form_row(ui, p, i18n::s("dialogs-density"), true, "", |ui| {
             let fmt = |v: f64| format!("{}", v.round() as i64);
             let parse = |t: &str| widgets::parse_scientific(t).map(f64::round);
             let step = |v: f64, k: i32| step_1_2_5(v, k);
@@ -2886,7 +2884,7 @@ pub fn curve_toggle(app: &mut App, ui: &mut Ui, show_name: bool) {
             let range = (CURVE_DENSITIES.0 as f64, CURVE_DENSITIES.1 as f64);
             changed |= widgets::number_field(
                 ui,
-                &p,
+                p,
                 "curve_density",
                 &mut density,
                 range,
@@ -2923,11 +2921,8 @@ pub const COMB_DENSITIES: (usize, usize) = (5, 2000);
 /// The Curvature comb toggle and its settings: the quantity, the law
 /// (compressed or linear), the scale (automatic, or fixed in chords where
 /// the quantity is 1) and the density.
-pub fn comb_toggle(app: &mut App, ui: &mut Ui, show_name: bool) {
+pub fn comb_toggle(ui: &mut Ui, p: &Palette, plot: &mut MainPlot, live: bool, show_name: bool) {
     use crate::plots::CombLaw;
-    let p = app.palette.clone();
-    let live = app.overlays_live();
-    let plot = &mut app.main_plot;
     let mut settings = plot.comb;
     let toggle = SplitToggle {
         text: crate::i18n::s("toggle-comb"),
@@ -2938,27 +2933,27 @@ pub fn comb_toggle(app: &mut App, ui: &mut Ui, show_name: bool) {
         show_name,
         live,
     };
-    let (toggled, changed) = split_toggle(ui, &p, toggle, &mut plot.comb_on, |ui| {
+    let (toggled, changed) = split_toggle(ui, p, toggle, &mut plot.comb_on, |ui| {
         let mut changed = false;
         let width = popover_width(ui);
-        form_row(ui, &p, i18n::s("dialogs-quantity"), true, "", |ui| {
-            changed |= widgets::named_combo(ui, &p, "comb_quantity", i18n::s("dialogs-quantity"), &mut settings.quantity, &quantity_names(), width, "")
+        form_row(ui, p, i18n::s("dialogs-quantity"), true, "", |ui| {
+            changed |= widgets::named_combo(ui, p, "comb_quantity", i18n::s("dialogs-quantity"), &mut settings.quantity, &quantity_names(), width, "")
         });
-        form_row(ui, &p, i18n::s("dialogs-law"), true, "", |ui| {
+        form_row(ui, p, i18n::s("dialogs-law"), true, "", |ui| {
             let laws = [
                 (CombLaw::Compressed, i18n::s("dialogs-compressed"), i18n::s("dialogs-overlay-comb-compressed-tip")),
                 (CombLaw::Linear, i18n::s("dialogs-linear"), i18n::s("dialogs-overlay-comb-linear-tip")),
             ];
-            changed |= widgets::segmented(ui, &p, &mut settings.law, &laws, width);
+            changed |= widgets::segmented(ui, p, &mut settings.law, &laws, width);
         });
-        form_row(ui, &p, i18n::s("dialogs-scale"), true, "", |ui| {
+        form_row(ui, p, i18n::s("dialogs-scale"), true, "", |ui| {
             let scales = [
                 (true, i18n::s("dialogs-auto"), i18n::s("dialogs-overlay-comb-auto-tip")),
                 (false, i18n::s("dialogs-fixed"), i18n::s("dialogs-overlay-comb-fixed-tip")),
             ];
-            changed |= widgets::segmented(ui, &p, &mut settings.auto, &scales, width);
+            changed |= widgets::segmented(ui, p, &mut settings.auto, &scales, width);
         });
-        form_row(ui, &p, i18n::s("dialogs-fixed-scale"), !settings.auto, "", |ui| {
+        form_row(ui, p, i18n::s("dialogs-fixed-scale"), !settings.auto, "", |ui| {
             let mut h = settings.height;
             let fmt = |v: f64| spline_airfoil_designer::formatting::number(v, ".4f");
             let parse = |t: &str| widgets::parse_scientific(t);
@@ -2966,12 +2961,12 @@ pub fn comb_toggle(app: &mut App, ui: &mut Ui, show_name: bool) {
             let f = widgets::NumberFormat { format: &fmt, parse: &parse, step: &step };
             let tip = i18n::s("dialogs-overlay-comb-scale-tip");
             ui.add_enabled_ui(!settings.auto, |ui| {
-                changed |= widgets::number_field(ui, &p, "comb_height", &mut h, COMB_HEIGHTS, Field::new(width, tip), &f);
+                changed |= widgets::number_field(ui, p, "comb_height", &mut h, COMB_HEIGHTS, Field::new(width, tip), &f);
             });
             settings.height = h;
         });
-        form_row(ui, &p, i18n::s("dialogs-density"), true, "", |ui| {
-            changed |= widgets::int_field(ui, &p, "comb_density", &mut settings.density, COMB_DENSITIES, Field::new(width, i18n::s("dialogs-comb-teeth-tip")), IntOptions::default())
+        form_row(ui, p, i18n::s("dialogs-density"), true, "", |ui| {
+            changed |= widgets::int_field(ui, p, "comb_density", &mut settings.density, COMB_DENSITIES, Field::new(width, i18n::s("dialogs-comb-teeth-tip")), IntOptions::default())
         });
         changed
     });
@@ -3005,10 +3000,7 @@ pub fn step_1_2_5(v: f64, k: i32) -> f64 {
 
 /// The Deviation toggle and its scale: automatic (a deviation as large as
 /// the reference is 14 points long) or fixed (so many times its size).
-pub fn deviation_toggle(app: &mut App, ui: &mut Ui, show_name: bool) {
-    let p = app.palette.clone();
-    let live = app.overlays_live();
-    let plot = &mut app.main_plot;
+pub fn deviation_toggle(ui: &mut Ui, p: &Palette, plot: &mut MainPlot, live: bool, show_name: bool) {
     let mut scale = plot.deviation_scale;
     let mut auto = plot.deviation_auto;
     let toggle = SplitToggle {
@@ -3020,17 +3012,17 @@ pub fn deviation_toggle(app: &mut App, ui: &mut Ui, show_name: bool) {
         show_name,
         live,
     };
-    let (toggled, _) = split_toggle(ui, &p, toggle, &mut plot.deviation_on, |ui| {
+    let (toggled, _) = split_toggle(ui, p, toggle, &mut plot.deviation_on, |ui| {
         let mut changed = false;
         let width = popover_width(ui);
-        form_row(ui, &p, i18n::s("dialogs-scale"), true, "", |ui| {
+        form_row(ui, p, i18n::s("dialogs-scale"), true, "", |ui| {
             let scales = [
                 (true, i18n::s("dialogs-auto"), i18n::s("dialogs-overlay-deviation-auto-tip")),
                 (false, i18n::s("dialogs-fixed"), i18n::s("dialogs-overlay-deviation-fixed-tip")),
             ];
-            changed |= widgets::segmented(ui, &p, &mut auto, &scales, width);
+            changed |= widgets::segmented(ui, p, &mut auto, &scales, width);
         });
-        form_row(ui, &p, i18n::s("dialogs-fixed-scale"), !auto, "", |ui| {
+        form_row(ui, p, i18n::s("dialogs-fixed-scale"), !auto, "", |ui| {
             let fmt = |v: f64| spline_airfoil_designer::formatting::number(v, "g");
             let parse = |t: &str| widgets::parse_scientific(t);
             let step = |v: f64, k: i32| step_1_2_5(v, k);
@@ -3038,7 +3030,7 @@ pub fn deviation_toggle(app: &mut App, ui: &mut Ui, show_name: bool) {
             ui.add_enabled_ui(!auto, |ui| {
                 changed |= widgets::number_field(
                     ui,
-                    &p,
+                    p,
                     "deviation_scale",
                     &mut scale,
                     DEVIATION_SCALES,
@@ -3058,12 +3050,8 @@ pub fn deviation_toggle(app: &mut App, ui: &mut Ui, show_name: bool) {
 
 /// The Curvature points toggle: the curvature extrema the report counts
 /// and the inflections, on the profile and in the trace; its arrow opens
-/// the option of the data's own curvature in the trace.
-pub fn extrema_toggle(app: &mut App, ui: &mut Ui, show_name: bool) {
-    let p = app.palette.clone();
-    let live = app.overlays_live();
-    let mut data_curvature = app.trace.data_curvature;
-    let plot = &mut app.main_plot;
+/// the option of the data's own curvature in the trace (`data_curvature`).
+pub fn extrema_toggle(ui: &mut Ui, p: &Palette, plot: &mut MainPlot, live: bool, data_curvature: &mut bool, show_name: bool) {
     let toggle = SplitToggle {
         text: crate::i18n::s("toggle-points"),
         tooltip: i18n::s("dialogs-overlay-points-tip"),
@@ -3073,15 +3061,14 @@ pub fn extrema_toggle(app: &mut App, ui: &mut Ui, show_name: bool) {
         show_name,
         live,
     };
-    let (toggled, _) = split_toggle(ui, &p, toggle, &mut plot.show_extrema, |ui| {
-        widgets::checkbox(ui, &p, &mut data_curvature, crate::trace::data_curvature_label())
+    let (toggled, _) = split_toggle(ui, p, toggle, &mut plot.show_extrema, |ui| {
+        widgets::checkbox(ui, p, data_curvature, crate::trace::data_curvature_label())
             .on_hover_text(i18n::s("dialogs-overlay-data-curvature-tip"))
             .changed()
     });
     if toggled {
         plot.refresh_extrema();
     }
-    app.trace.data_curvature = data_curvature;
 }
 
 #[cfg(test)]

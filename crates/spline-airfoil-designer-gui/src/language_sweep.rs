@@ -316,10 +316,15 @@ impl Sweep {
         }
     }
 
-    /// The names of the project's airfoils and their files: data.
+    /// The names of the project's airfoils and their files, and the mix's
+    /// (blended from its airfoils' names): data.
     fn learn_names(&mut self, h: &Harness<'static, App>) {
         if let Some(name) = h.state().projects.path.as_ref().and_then(|p| p.file_name()) {
             self.names.insert(name.to_string_lossy().into_owned());
+        }
+        let blended = h.state().blended_mix_name();
+        if !blended.is_empty() {
+            self.names.insert(blended);
         }
         for airfoil in h.state().projects.airfoils() {
             for name in [&airfoil.outline.name, &airfoil.outline.filename] {

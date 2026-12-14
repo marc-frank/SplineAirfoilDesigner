@@ -170,40 +170,10 @@ impl App {
             if !self.explorer_visible {
                 self.explorer.follow.frame_done(false);
             }
-            let sheet = if self.explorer_visible {
-                let (sheet, rule, log) = self.split(body);
-                regions.rule = Some(rule);
-                regions.log = Some(log);
-                {
-                    let _s = crate::perf::span("log");
-                    self.log_band(ui, log);
-                }
-                let response = widgets::drag_rule(ui, &p, egui::Id::unique("sheet_log_rule"), rule);
-                if response.double_clicked() {
-                    // Back to the share it starts with.
-                    self.log_height = None;
-                    self.sheet_folded = false;
-                    self.store.set_float("panels/log_height", -1.0);
-                    self.store.set_bool("panels/sheet_folded", false);
-                } else if response.dragged() {
-                    if let Some(at) = response.interact_pointer_pos() {
-                        let sheet = at.y - body.top();
-                        self.sheet_folded = sheet < size::SHEET_MIN_HEIGHT;
-                        // Kept within what the log can be, so a drag past
-                        // the window's edge is remembered as the least.
-                        let (least, most) = log_range(body.height());
-                        self.log_height = Some((body.bottom() - at.y).clamp(least, most));
-                    }
-                } else if response.drag_stopped() {
-                    if let Some(h) = self.log_height {
-                        self.store.set_float("panels/log_height", f64::from(h));
-                    }
-                    self.store.set_bool("panels/sheet_folded", self.sheet_folded);
-                }
-                sheet
-            } else {
-                body
-            };
+            let sheet = self.split_body(ui, body, &mut regions, |app, ui, log| {
+                let _s = crate::perf::span("log");
+                app.log_band(ui, log);
+            });
             // A press outside the table gives up its clipboard shortcuts
             // even if the Points tab is folded away.
             if ui.input(|i| i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|q| !self.explorer.points_rect.contains(q))) {
@@ -249,6 +219,48 @@ impl App {
             }
             self.point_keys(ui);
         });
+    }
+
+    /// The body split as both views split it: the sheet over the table
+    /// below it (the log in Fitting, the mix's airfoils in Mixing), drawn by
+    /// `table`, past the draggable rule between them (dragged, its height
+    /// is the user's and kept; dragged above the sheet's minimum, the sheet
+    /// folds to its title row; a double-click gives the default back). The
+    /// sheet's room; the body's whole while the table is hidden
+    /// (Ctrl+Shift+E).
+    pub(crate) fn split_body(&mut self, ui: &mut Ui, body: Rect, regions: &mut Regions, table: impl FnOnce(&mut Self, &mut Ui, Rect)) -> Rect {
+        if !self.explorer_visible {
+            return body;
+        }
+        let p = self.palette.clone();
+        let (sheet, rule, log) = self.split(body);
+        regions.rule = Some(rule);
+        regions.log = Some(log);
+        table(self, ui, log);
+        // After the table, so its grab wins over the table's top pixels.
+        let response = widgets::drag_rule(ui, &p, egui::Id::unique("sheet_log_rule"), rule);
+        if response.double_clicked() {
+            // Back to the share it starts with.
+            self.log_height = None;
+            self.sheet_folded = false;
+            self.store.set_float("panels/log_height", -1.0);
+            self.store.set_bool("panels/sheet_folded", false);
+        } else if response.dragged() {
+            if let Some(at) = response.interact_pointer_pos() {
+                let sheet = at.y - body.top();
+                self.sheet_folded = sheet < size::SHEET_MIN_HEIGHT;
+                // Kept within what the log can be, so a drag past the
+                // window's edge is remembered as the least.
+                let (least, most) = log_range(body.height());
+                self.log_height = Some((body.bottom() - at.y).clamp(least, most));
+            }
+        } else if response.drag_stopped() {
+            if let Some(h) = self.log_height {
+                self.store.set_float("panels/log_height", f64::from(h));
+            }
+            self.store.set_bool("panels/sheet_folded", self.sheet_folded);
+        }
+        sheet
     }
 
     /// The sheet, the rule and the log in `body`: the log by the user's
@@ -455,7 +467,7 @@ impl App {
         }
         ui.painter().hline(legend.x_range(), legend.top() + 0.5, egui::Stroke::new(1.0, p.rule));
         let legend_span = crate::perf::span("legend");
-        self.legend_strip(ui, legend);
+        self.legend_strip(ui, legend, false);
         drop(legend_span);
         if trace_height > 0.0 {
             let trace = Rect::from_min_max(egui::pos2(below.left(), legend.bottom()), below.max);
@@ -620,7 +632,9 @@ impl App {
             if folded && matches!(self.sheet_tab, TAB_REPORT | TAB_POINTS) {
                 self.copy_icon(ui);
             }
-            self.export_menu(ui);
+            let has_fit = self.fit.is_some() && !self.fitting();
+            let tip = i18n::s(if has_fit { "sheet-export-tip" } else { "sheet-export-disabled-tip" });
+            self.export_menu(ui, has_fit, tip);
             if self.comparing.any() && widgets::flat_icon_button(ui, &p, Glyph::Cross, i18n::s("window-stop-comparing")).clicked() {
                 self.stop_comparing();
             }
@@ -750,12 +764,11 @@ impl App {
         }
     }
 
-    /// The Export icon and its menu: the three ways out for the shown fit,
-    /// dimmed with none.
-    fn export_menu(&mut self, ui: &mut Ui) {
+    /// The Export icon and its menu: the three ways out for the shown fit
+    /// (in Mixing, the mix), dimmed without one (`has_fit`), `tip` saying
+    /// what it does or why not.
+    pub(crate) fn export_menu(&mut self, ui: &mut Ui, has_fit: bool, tip: &str) {
         let p = self.palette.clone();
-        let has_fit = self.fit.is_some() && !self.fitting();
-        let tip = crate::i18n::s(if has_fit { "sheet-export-tip" } else { "sheet-export-disabled-tip" });
         let button = widgets::named_icon_button(ui, &p, Glyph::Export, has_fit, i18n::s("window-export"), tip);
         let entries = [(i18n::s("menu-export-cad"), "Ctrl+E"), (i18n::s("menu-save-spline"), ""), (i18n::s("menu-save-airfoil"), "")];
         let style = crate::app::menu_items_style(&p);
@@ -777,13 +790,16 @@ impl App {
     /// name; where the names do not all fit, every toggle shows its swatch
     /// alone, its name in its tooltip (never a mix, never a second row).
     /// At its right end, while View > Trace has a channel on, the chevron
-    /// that folds the trace under it and unfolds it again.
-    fn legend_strip(&mut self, ui: &mut Ui, rect: Rect) {
+    /// that folds the trace under it and unfolds it again. `mixing`: the
+    /// Mixing view's strip, the same toggles on the mix's profile (their
+    /// choices shared with Fitting's) but Deviation, which a mix has no
+    /// data points for, and no trace to fold.
+    pub(crate) fn legend_strip(&mut self, ui: &mut Ui, rect: Rect, mixing: bool) {
         let p = self.palette.clone();
         ui.painter().rect_filled(rect.with_min_y(rect.top() + 1.0), 0.0, p.frame);
         let mut inner = rect.shrink2(egui::vec2(size::CONTROL_GAP, 0.0)).with_min_y(rect.top() + 1.0);
         let gap = size::CONTROL_GAP;
-        if !self.trace.wanted().is_empty() {
+        if !mixing && !self.trace.wanted().is_empty() {
             let chevron = Rect::from_min_max(egui::pos2(inner.right() - size::CONTROL_HEIGHT, inner.top()), inner.max);
             // Apart from the toggles, as the log's own chevron is from the
             // actions on runs.
@@ -795,19 +811,20 @@ impl App {
                 self.set_trace_folded(!self.trace_folded);
             }
         }
+        let toggles: Vec<PlotToggle> = PlotToggle::ALL.into_iter().filter(|t| !(mixing && *t == PlotToggle::Deviation)).collect();
         let width = |names: bool| {
-            let toggles: f32 = PlotToggle::ALL
+            let widths: f32 = toggles
                 .iter()
                 .map(|t| widgets::legend_toggle_width(ui, t.text(), names) + if t.has_settings() { 1.0 + size::SPLIT_ARROW } else { 0.0 })
                 .sum();
-            toggles + gap * (PlotToggle::ALL.len() - 1) as f32
+            widths + gap * (toggles.len() - 1) as f32
         };
         let names = width(true) <= inner.width();
         let mut strip = ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(Layout::left_to_right(Align::Center)));
         strip.set_clip_rect(inner.intersect(ui.clip_rect()));
         strip.spacing_mut().item_spacing.x = gap;
-        for toggle in PlotToggle::ALL {
-            self.plot_toggle(&mut strip, toggle, names);
+        for toggle in toggles {
+            self.plot_toggle(&mut strip, toggle, names, mixing);
         }
     }
 
@@ -819,18 +836,19 @@ impl App {
         self.fitting() || self.main_plot.has_curve()
     }
 
-    /// One of the plot's display toggles.
-    fn plot_toggle(&mut self, ui: &mut Ui, toggle: PlotToggle, names: bool) {
+    /// One of the plot's display toggles: of the mix's profile in Mixing,
+    /// live while there is a mix to draw on.
+    fn plot_toggle(&mut self, ui: &mut Ui, toggle: PlotToggle, names: bool, mixing: bool) {
         let p = self.palette.clone();
-        let live = self.overlays_live();
-        let plot = &mut self.main_plot;
+        let live = if mixing { self.mix.plot.has_curve() } else { self.overlays_live() };
+        let plot = if mixing { &mut self.mix.plot } else { &mut self.main_plot };
         let radius = egui::CornerRadius::same(size::CONTROL_RADIUS);
         let plain = |ui: &mut Ui, swatch: Swatch, on: bool, tip: &str| {
             let paint = |painter: &egui::Painter, centre, look| swatch.paint(painter, &p, centre, look);
             ui.add_enabled_ui(live, |ui| widgets::legend_toggle(ui, &p, toggle.text(), names, on, tip, radius, paint)).inner.clicked()
         };
         match toggle {
-            PlotToggle::Curve => crate::dialogs::curve_toggle(self, ui, names),
+            PlotToggle::Curve => crate::dialogs::curve_toggle(ui, &p, plot, live, names),
             PlotToggle::Polygon => {
                 let tip = crate::i18n::s("sheet-control-polygon-tip");
                 if plain(ui, Swatch::Polygon, plot.show_polygon, tip) {
@@ -843,9 +861,9 @@ impl App {
                     plot.refresh_knots();
                 }
             }
-            PlotToggle::Comb => crate::dialogs::comb_toggle(self, ui, names),
-            PlotToggle::Extrema => crate::dialogs::extrema_toggle(self, ui, names),
-            PlotToggle::Deviation => crate::dialogs::deviation_toggle(self, ui, names),
+            PlotToggle::Comb => crate::dialogs::comb_toggle(ui, &p, plot, live, names),
+            PlotToggle::Extrema => crate::dialogs::extrema_toggle(ui, &p, plot, live, &mut self.trace.data_curvature, names),
+            PlotToggle::Deviation => crate::dialogs::deviation_toggle(ui, &p, plot, live, names),
         }
     }
 

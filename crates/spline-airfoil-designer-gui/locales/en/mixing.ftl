@@ -25,6 +25,7 @@ mixing-state-empty = No airfoils chosen
 mixing-state-no-fits = No fits to mix yet
 mixing-label-spline = Spline
 mixing-label-mix = Mix
+mixing-label-weights = Weights
 # A group of fits that can be mixed, in the Spline dropdown.
 mixing-group =
     Degree { $degree }, { $sections ->
@@ -56,15 +57,43 @@ mixing-why-failed = These fits do not mix: { $error }
 mixing-status-added = Added { $name } to the project as run { $run }
 mixing-status-failed = The mix was not added: { $error }
 
-## The mix's name ($list: the airfoils mixed with their weights, "NACA 2412 0.60, NACA 0012 0.40")
+## The mix's name, its field in the column and the sheet's title row
 
-mixing-name = Mix of { $list }
-mixing-name-part = { $name } { $weight }
+mixing-label-name = Name
+mixing-name-tip = The mix's name: blended from its airfoils' names by weight until you type one; clear the field to blend it again
 mixing-title-empty = New mix
+# What the mix is made of, the title's tooltip: its parts joined by commas ("NACA 2412 0.60, NACA 0012 0.40").
+mixing-composition-part = { $name } { $weight }
+# The words after the title.
+mixing-title-count =
+    { $airfoils ->
+        [one] { $airfoils } airfoil
+       *[other] { $airfoils } airfoils
+    }
+mixing-title-adjusting = Adjusting run { $run }
+mixing-export-tip = Export the mix
+# A source's line on the profile, on hover ($fit: mixing-fit-item).
+mixing-source-tip = { $name }: { $fit }
 
 ## The sheet (mix_sheet.rs)
 
 mixing-airfoils = Airfoils
+# The count in the table's bar row ($out: those left out of the mix).
+mixing-table-count =
+    { $airfoils ->
+        [one] { $airfoils } airfoil
+       *[other] { $airfoils } airfoils
+    }{ $out ->
+        [0] {""}
+       *[other] , { $out } left out
+    }
+mixing-hide-table = Hide the airfoils (Ctrl+Shift+E)
+# The table's heads.
+mixing-head-airfoil = Airfoil
+mixing-head-fit = Fit
+mixing-head-weight = Weight
+mixing-head-thickness = Max thickness
+mixing-head-camber = Max camber
 mixing-add-airfoil = Add airfoil
 mixing-add-airfoil-tip = Choose an airfoil of the project to mix
 mixing-equal = Equal weights

@@ -85,7 +85,9 @@ fn the_body_is_known_in_mixing() {
     h.state_mut().set_mode(Mode::Mixing);
     h.run_steps(3);
     let regions = h.state().regions;
-    assert!(regions.body.is_positive() && regions.sheet == regions.body, "{regions:?}");
+    assert!(regions.body.is_positive() && regions.sheet.is_positive() && regions.body.contains_rect(regions.sheet), "{regions:?}");
+    // The sheet over the table, as Fitting's over the log.
+    assert!(regions.log.is_some_and(|log| log.is_positive() && log.top() >= regions.sheet.bottom()), "{regions:?}");
     let column = h.state().mix.column_rect.unwrap();
     assert!((regions.body.left() - column.right()).abs() < 1.0, "the body beside the mix column: {regions:?} {column:?}");
     assert!(regions.column_fits, "the report column fits at 1500 wide, as in Fitting");
@@ -105,7 +107,9 @@ fn choosing_airfoils_through_the_add_list() {
     let group = h.state().mix_group().expect("a group of fits");
     assert_eq!(h.state().mix_groups(), vec![(group, 2)], "2412 and 0012 have fits of one group");
     assert!(h.query_by_label("Add airfoils to mix").is_some());
-    h.get_by_role_and_label(Role::Button, "Add airfoil").click();
+    // The invitation's button and the table's both open the list.
+    assert_eq!(h.query_all_by_role_and_label(Role::Button, "Add airfoil").count(), 2);
+    h.query_all_by_role_and_label(Role::Button, "Add airfoil").next().unwrap().click();
     h.run_steps(3);
     assert!(h.query_by_role_and_label(Role::Button, "naca0012").is_some(), "the list is open");
     // The search has the keys: it narrows the list to 0012.
@@ -212,14 +216,17 @@ fn the_missing_fit_notice_and_remove_them() {
 }
 
 /// Add to project stores the mix as an airfoil with the mix as its run,
-/// named by its airfoils and weights; without two airfoils it says why.
+/// named by its name (blended from its airfoils' by weight); without two
+/// airfoils it says why.
 #[test]
 fn add_to_project_stores_the_mix() {
     let mut h = three_mixed();
     let airfoils = h.state().projects.airfoils().len();
     assert_eq!(h.state_mut().mix_why_not(), None);
     let name = h.state().mix_name();
-    assert!(name.starts_with("Mix of naca2412 0.33, naca0012 0.33, naca4415 0.3"), "{name}");
+    let blended = spline_airfoil_designer::mixing::blend_name(&["naca2412", "naca0012", "naca4415"], &h.state().mix_weights().iter().map(|m| m.2).collect::<Vec<_>>());
+    assert_eq!(name, blended);
+    assert!(name.starts_with("naca") && name.len() == "naca2412".len(), "{name}");
     h.get_by_role_and_label(Role::Button, "Add to project").click();
     h.run_steps(3);
     let app = h.state();
@@ -263,17 +270,25 @@ fn the_mixing_view_keeps_the_rules() {
         }
         assert!(seen > 20, "only {seen} controls");
     }
-    // The column: the group's dropdown and Add to project share their
-    // edges, at the grid's control column's right.
+    // The column: the group's dropdown and the name in the control
+    // column, equally wide, ending where Add to project does.
     let column = h.state().mix.column_rect.unwrap();
     let combo = rect_of(&h, "Spline group");
+    let name = h.get_by_role_and_label(Role::TextInput, "Name").rect();
+    let ppp = h.ctx.pixels_per_point();
+    let name = egui::Rect::from_min_max((name.min.to_vec2() / ppp).to_pos2(), (name.max.to_vec2() / ppp).to_pos2());
     let add = rect_of(&h, "Add to project");
-    assert!(column.contains_rect(combo) && column.contains_rect(add));
-    assert!((combo.left() - add.left()).abs() < 0.5 && (combo.right() - add.right()).abs() < 0.5, "{combo:?} {add:?}");
+    assert!(column.contains_rect(combo) && column.contains_rect(name) && column.contains_rect(add));
+    assert!((combo.left() - name.left()).abs() < 0.5 && (combo.right() - name.right()).abs() < 0.5, "{combo:?} {name:?}");
+    assert!((combo.right() - add.right()).abs() < 0.5, "{combo:?} {add:?}");
+    // The chart across the column, under the Weights head and Equal
+    // weights in the slot.
     let tabs = rect_of(&h, "Fitting");
     assert!((add.left() - (column.left() + size::INSET)).abs() < 0.5 && add.left() <= tabs.left() + size::CELL_PADDING + 0.5, "{add:?} {tabs:?}");
     let hide = rect_of(&h, "Hide the sidebar");
     assert!((add.right() + size::CONTROL_GAP - hide.left()).abs() < 0.5, "Add to project ends where the slot begins: {add:?} {hide:?}");
+    let equal = rect_of(&h, "Equal weights");
+    assert!((equal.left() - hide.left()).abs() < 0.5 && (equal.right() - hide.right()).abs() < 0.5, "Equal weights in the slot: {equal:?} {hide:?}");
     // A row's weight field is named by its airfoil; the Mix group's
     // values are labels of the toolkit's (selectable), not painted text.
     assert!(h.query_by_role_and_label(Role::TextInput, "Weight of naca0012").is_some(), "the weight field named");
@@ -286,9 +301,11 @@ fn the_mixing_view_keeps_the_rules() {
     let removes: Vec<egui::Rect> = ["naca2412", "naca0012", "naca4415"].iter().map(|n| rect_of(&h, &format!("Remove {n}"))).collect();
     let locks: Vec<egui::Rect> = ["naca2412", "naca0012", "naca4415"].iter().map(|n| rect_of(&h, &format!("Lock the weight of {n}"))).collect();
     let fits: Vec<egui::Rect> = ["naca2412", "naca0012", "naca4415"].iter().map(|n| rect_of(&h, &format!("Fit of {n}"))).collect();
+    let hide_table = rect_of(&h, "Hide the airfoils");
     let add_icon = rect_of(&h, "Add airfoil");
+    assert!((add_icon.right() + size::LABEL_GAP - hide_table.left()).abs() < 0.5, "Add airfoil, then apart the chevron: {add_icon:?} {hide_table:?}");
     for k in 0..3 {
-        assert!((removes[k].right() - add_icon.right()).abs() < 0.5, "remove ends on the block's edge: {:?} {add_icon:?}", removes[k]);
+        assert!((removes[k].right() - hide_table.right()).abs() < 0.5, "remove ends on the table's edge: {:?} {hide_table:?}", removes[k]);
         assert!((locks[k].left() - locks[0].left()).abs() < 0.5 && (fits[k].left() - fits[0].left()).abs() < 0.5);
         assert!((fits[k].width() - fits[0].width()).abs() < 0.5);
         assert!(locks[k].right() + size::CONTROL_GAP <= removes[k].left() + 0.5);
@@ -296,7 +313,8 @@ fn the_mixing_view_keeps_the_rules() {
 }
 
 /// Screenshots of the Mixing view, light and dark, with 3 and with 6
-/// airfoils (`SPLINE_AIRFOIL_DESIGNER_SHOTS`).
+/// airfoils, a row under the pointer, and a stored mix adjusted
+/// (`SPLINE_AIRFOIL_DESIGNER_SHOTS`).
 #[test]
 fn mixing_view_shots() {
     use crate::theme::ThemeMode;
@@ -306,6 +324,19 @@ fn mixing_view_shots() {
         h.run_steps(4);
         shot(&mut h, &format!("mixing_3_{name}"));
     }
+    let row = rect_of(&h, "naca0012");
+    h.input_mut().events.push(egui::Event::PointerMoved(row.center()));
+    h.run_steps(4);
+    shot(&mut h, "mixing_3_dark_hovered_row");
+    h.state_mut().set_theme(Some(ThemeMode::Light), None);
+    h.run_steps(4);
+    shot(&mut h, "mixing_3_light_hovered_row");
+    h.state_mut().add_mix_to_project();
+    h.run_steps(2);
+    let number = h.state().projects.runs().last().unwrap().number;
+    h.state_mut().adjust_mix(number);
+    h.run_steps(4);
+    shot(&mut h, "mixing_3_light_adjusting");
     let (mut h, keys) = naca_airfoils(&["0006", "0012", "2412", "4412", "4415", "6409"]);
     h.state_mut().fit_airfoils(false);
     finish(&mut h);
@@ -321,6 +352,129 @@ fn mixing_view_shots() {
         h.run_steps(4);
         shot(&mut h, &format!("mixing_6_{name}"));
     }
+    h.set_size(egui::vec2(1100.0, 700.0));
+    h.run_steps(4);
+    shot(&mut h, "mixing_6_dark_narrow");
+}
+
+/// A row of the table under the pointer lights its source's line on the
+/// profile (in ink, labelled) and its spoke; a spoke under the pointer
+/// lights its row and line, and so does the source's line itself.
+#[test]
+fn a_row_spoke_or_line_under_the_pointer_lights_the_others() {
+    let mut h = three_mixed();
+    h.run_steps(2);
+    assert_eq!(h.state().mix.plot.compared.len(), 3, "the sources drawn");
+    assert!(h.state().mix.plot.compared_ink.is_none() && h.state().mix.plot.drawn.compared_labels.is_empty(), "no labels while none is lit");
+    let row = rect_of(&h, "naca0012");
+    h.input_mut().events.push(egui::Event::PointerMoved(row.center()));
+    h.run_steps(3);
+    let app = h.state();
+    assert_eq!(app.mix.hovered, Some(1));
+    assert_eq!(app.mix.plot.compared_ink, Some(1), "its line in ink");
+    assert_eq!(app.mix.lit_spoke, Some(1), "its spoke");
+    assert_eq!(app.mix.plot.drawn.compared_labels.len(), 1, "its line labelled");
+    // A spoke's handle.
+    let handle = rect_of(&h, "Weight of naca4415 on the chart");
+    h.input_mut().events.push(egui::Event::PointerMoved(handle.center()));
+    h.run_steps(3);
+    assert_eq!(h.state().mix.hovered, Some(2));
+    assert_eq!(h.state().mix.plot.compared_ink, Some(2));
+    // The line of a source, where it stands apart from the mix.
+    let drawn = &h.state().mix.plot.drawn;
+    let mix: Vec<egui::Pos2> = drawn.curve.iter().flatten().copied().collect();
+    let away = |q: &egui::Pos2| mix.iter().map(|m| m.distance(*q)).fold(f32::INFINITY, f32::min);
+    let at = drawn.compared[0].iter().flatten().copied().max_by(|a, b| away(a).total_cmp(&away(b))).unwrap();
+    assert!(away(&at) > 3.0, "the source apart from the mix at {at:?}");
+    h.input_mut().events.push(egui::Event::PointerMoved(at));
+    h.run_steps(3);
+    assert_eq!(h.state().mix.plot.drawn.compared_hover, Some(0));
+    assert_eq!(h.state().mix.hovered, Some(0), "its row lit");
+    assert_eq!(h.state().mix.lit_spoke, Some(0), "its spoke lit");
+}
+
+/// The mix's name is blended from its airfoils' names by weight (the
+/// field's hint) until one is typed; it sticks while the weights change,
+/// is no step of the mix's history, and cleared it is blended again. A
+/// stored mix adjusted starts from its stored name.
+#[test]
+fn the_mix_s_name_is_blended_until_typed() {
+    let mut h = three_mixed();
+    let blended = h.state().blended_mix_name();
+    assert!(!blended.is_empty());
+    assert_eq!(h.state().mix_name(), blended);
+    let field = h.get_by_role_and_label(Role::TextInput, "Name");
+    assert_eq!(field.accesskit_node().value().as_deref().unwrap_or_default(), "", "empty: the hint shows the blended name");
+    let undo = h.state().mix_undo_text();
+    field.click();
+    h.run_steps(2);
+    h.input_mut().events.push(egui::Event::Text("Wing root".into()));
+    h.run_steps(3);
+    assert_eq!(h.state().mix.name, "Wing root");
+    assert_eq!(h.state().mix_name(), "Wing root");
+    assert!(h.query_by_label("Wing root").is_some(), "the title shows it");
+    assert_eq!(h.state().mix_undo_text(), undo, "no step of the mix's history");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert!(h.state_mut().set_mix_weight(0, 0.6));
+    h.run_steps(2);
+    assert_eq!(h.state().mix_name(), "Wing root", "kept while the weights change");
+    // Stored and adjusted: the stored name.
+    h.state_mut().add_mix_to_project();
+    h.run_steps(2);
+    let run = h.state().projects.runs().last().unwrap().clone();
+    assert_eq!(h.state().projects.airfoil_name(run.airfoil), "Wing root");
+    h.state_mut().mix.name.clear();
+    h.run_steps(2);
+    assert_eq!(h.state().mix_name(), h.state().blended_mix_name(), "cleared, blended again");
+    assert_ne!(h.state().mix_name(), "Wing root");
+    h.state_mut().adjust_mix(run.number);
+    h.run_steps(2);
+    assert_eq!(h.state().mix.name, "Wing root", "adjusting starts from the stored name");
+    assert_eq!(h.get_by_role_and_label(Role::TextInput, "Name").accesskit_node().value().as_deref(), Some("Wing root"));
+}
+
+/// The legend strip in Mixing is Fitting's without Deviation (the mix has
+/// no data to deviate from); its toggles are Fitting's choices too.
+#[test]
+fn the_legend_strip_in_mixing_has_no_deviation() {
+    let mut h = three_mixed();
+    let legend = h.state().regions.legend;
+    assert!(legend.is_positive());
+    let ppp = h.ctx.pixels_per_point();
+    let in_legend = |h: &Harness<'static, App>, label: &str| {
+        h.query_all_by_label(label).any(|n| legend.contains((n.rect().center().to_vec2() / ppp).to_pos2()))
+    };
+    assert!(in_legend(&h, "Curve") && in_legend(&h, "Curvature comb"), "the strip's toggles");
+    assert!(!in_legend(&h, "Deviation"), "no Deviation in Mixing");
+    // Shared with Fitting: the comb shown here is shown there.
+    let comb = h.state().main_plot.comb_on;
+    let toggle = h.query_all_by_label("Curvature comb").find(|n| legend.contains((n.rect().center().to_vec2() / ppp).to_pos2())).unwrap();
+    toggle.click();
+    h.run_steps(3);
+    assert_eq!(h.state().mix.plot.comb_on, !comb);
+    assert_eq!(h.state().main_plot.comb_on, !comb);
+    h.state_mut().set_mode(Mode::Fitting);
+    h.run_steps(3);
+    let legend = h.state().regions.legend;
+    assert!(h.query_all_by_label("Deviation").any(|n| legend.contains((n.rect().center().to_vec2() / ppp).to_pos2())), "Fitting's strip has it");
+}
+
+/// Ctrl+Shift+E hides the table in Mixing as it hides the log in Fitting
+/// (one choice); the table's chevron hides it too.
+#[test]
+fn the_table_hides_as_the_log_does() {
+    let mut h = three_mixed();
+    assert!(h.state().regions.log.is_some());
+    assert_eq!(h.query_all_by_label("Max thickness").count(), 2, "the Mix group's fact and the table's head");
+    h.get_by_label("Hide the airfoils").click();
+    h.run_steps(3);
+    assert!(!h.state().explorer_visible && h.state().regions.log.is_none());
+    assert!(h.query_by_role_and_label(Role::TextInput, "Weight of naca0012").is_none());
+    assert_eq!(h.query_all_by_label("Max thickness").count(), 1);
+    key(&mut h, egui::Key::E, egui::Modifiers::COMMAND | egui::Modifiers::SHIFT);
+    h.run_steps(3);
+    assert!(h.state().explorer_visible && h.state().regions.log.is_some());
 }
 
 /// The weights and locks of the airfoils chosen.
@@ -552,12 +706,17 @@ fn undo_names_the_step_it_takes_back() {
     assert_eq!(h.state().mix.chosen.len(), 2, "4415 stays gone");
 }
 
+/// The sources' lines on the mix's profile, as sampled.
+fn sources_drawn(app: &App) -> Vec<Vec<Vec<spline_airfoil_designer::Vec2>>> {
+    app.mix.plot.compared.iter().map(|c| c.sampled.clone()).collect()
+}
+
 /// A source run fitted again under its number, to another curve: the
 /// sources drawn are the ones mixed.
 #[test]
 fn a_source_fitted_again_is_drawn_anew() {
     let mut h = three_mixed();
-    let drawn = h.state().mix.plot.sampled_sources().to_vec();
+    let drawn = sources_drawn(h.state());
     let (source, other) = (h.state().mix_active()[1].1, h.state().mix_active()[0].1);
     {
         let file = h.state_mut().projects.file.as_mut().unwrap();
@@ -567,7 +726,7 @@ fn a_source_fitted_again_is_drawn_anew() {
     }
     h.state_mut().projects.touch();
     h.run_steps(3);
-    let now = h.state().mix.plot.sampled_sources().to_vec();
+    let now = sources_drawn(h.state());
     assert_ne!(now[1], drawn[1], "the new curve of the source");
     assert_eq!(now[1], now[0], "the same curve as the other source now");
     assert_eq!(now[2], drawn[2]);
@@ -653,17 +812,21 @@ fn stored_mixes_keep_unique_names() {
     h.run_steps(2);
     assert!(h.state_mut().set_mix_weight(0, 0.6));
     h.run_steps(2);
-    let renamed = h.state().mix_name();
+    assert_eq!(h.state().mix_name(), name, "adjusting starts from the stored name");
     h.state_mut().add_mix_to_project();
     h.run_steps(2);
     let added = h.state().projects.runs().last().unwrap().airfoil;
-    assert_eq!(h.state().projects.airfoil_name(added), renamed);
+    assert_eq!(h.state().projects.airfoil_name(added), format!("{name} (3)"));
     assert_eq!(h.state().mix.adjusting.map(|a| a.run), Some(number));
+    // Named as the one added, the update is numbered.
+    let taken = format!("{name} (3)");
+    h.state_mut().mix.name = taken.clone();
     h.state_mut().update_mix();
     h.run_steps(2);
     assert!(h.state().status.starts_with(&format!("Updated run {number}")), "{}", h.state().status);
     let key = h.state().projects.run(number).unwrap().airfoil;
-    assert_eq!(h.state().projects.airfoil_name(key), format!("{renamed} (2)"));
+    assert_ne!(h.state().projects.airfoil_name(key), taken);
+    assert!(h.state().projects.airfoil_name(key).starts_with(&taken), "{}", h.state().projects.airfoil_name(key));
     unique(&h);
 }
 
