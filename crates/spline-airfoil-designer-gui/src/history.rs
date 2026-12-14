@@ -90,6 +90,12 @@ impl<T: Clone + PartialEq> History<T> {
         (self.index > 0).then(|| (current, &self.states[self.index - 1]))
     }
 
+    /// The state the history holds as the current one: the last step
+    /// taken, with the quiet changes since.
+    pub fn current(&self) -> &T {
+        &self.states[self.index]
+    }
+
     /// The step a redo takes again: the state now and the one it goes to.
     pub fn redo_step(&self) -> Option<(&T, &T)> {
         (self.can_redo()).then(|| (&self.states[self.index], &self.states[self.index + 1]))

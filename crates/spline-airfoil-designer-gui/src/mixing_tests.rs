@@ -17,7 +17,7 @@ use crate::ui_tests::{drag, finish, harness, key, naca_airfoils, rects_of, shot,
 
 /// The sum of the weights mixed.
 fn mixed_sum(app: &App) -> f64 {
-    app.mix_active().iter().map(|&(i, _)| app.mix.chosen[i].weight).sum()
+    app.mix_weights().iter().map(|m| m.2).sum()
 }
 
 /// Where the node named `label` is.
@@ -432,6 +432,117 @@ fn update_mix_replaces_the_stored_mix_in_place() {
     assert_eq!(app.projects.airfoil_name(app.projects.runs().last().unwrap().airfoil), format!("{name} (2)"));
 }
 
+/// Another group looked at, which leaves airfoils out, changes no weight
+/// or lock the user set: back in the first group the mix is as it was.
+#[test]
+fn another_group_looked_at_keeps_the_weights() {
+    let mut h = three_mixed();
+    let keys: Vec<_> = h.state().mix.chosen.iter().map(|c| c.airfoil).collect();
+    assert!(h.state_mut().set_mix_weight(0, 0.5));
+    assert!(h.state_mut().set_mix_locked(0, true));
+    h.run_steps(2);
+    let first = h.state().mix_group().unwrap();
+    let before = weights(h.state());
+    let mixed = h.state().mix_weights();
+    // 2412 and 0012 fitted with 3 sections: a group 4415 has no fit of.
+    h.state_mut().set_mode(Mode::Fitting);
+    for &key in &keys[..2] {
+        h.state_mut().switch_airfoil(key);
+        h.state_mut().settings.sections.value.set(3);
+        h.state_mut().on_fit();
+        finish(&mut h);
+    }
+    h.state_mut().set_mode(Mode::Mixing);
+    h.run_steps(2);
+    let other = h.state().mix_groups().into_iter().map(|(g, _)| g).find(|g| *g != first).expect("a second group");
+    h.state_mut().set_mix_group(other);
+    h.run_steps(2);
+    // Two mixed: the lock goes for them, and they share the whole.
+    let two = h.state().mix_weights();
+    assert_eq!(two.len(), 2);
+    assert!(two.iter().all(|m| !m.3) && (two[0].2 + two[1].2 - 1.0).abs() < 1e-12, "{two:?}");
+    assert_eq!(weights(h.state()), before, "what the user set stays");
+    h.state_mut().set_mix_group(first);
+    h.run_steps(2);
+    assert_eq!(weights(h.state()), before);
+    assert_eq!(h.state().mix_weights(), mixed, "the mix as it was");
+}
+
+/// A stored mix no longer adjusted (Stop adjusting, or its run deleted)
+/// lets go of the sources it listed whose airfoil is gone.
+#[test]
+fn a_mix_no_longer_adjusted_lets_its_missing_sources_go() {
+    let mut h = three_mixed();
+    let keys: Vec<_> = h.state().mix.chosen.iter().map(|c| c.airfoil).collect();
+    let (number, _) = stored(&mut h);
+    h.state_mut().set_mode(Mode::Fitting);
+    h.state_mut().switch_airfoil(keys[1]);
+    h.state_mut().remove_current_airfoil();
+    h.run_steps(2);
+    h.state_mut().adjust_mix(number);
+    h.run_steps(2);
+    assert_eq!(h.state().mix.missing.len(), 1);
+    h.state_mut().stop_adjusting();
+    h.run_steps(2);
+    assert!(h.state().mix.missing.is_empty() && h.query_by_role_and_label(Role::Button, "Remove naca0012").is_none());
+    h.state_mut().adjust_mix(number);
+    h.run_steps(2);
+    assert_eq!(h.state().mix.missing.len(), 1);
+    // The mix run deleted in Fitting.
+    h.state_mut().set_mode(Mode::Fitting);
+    h.state_mut().select_run(Row::Run(number));
+    h.state_mut().delete_selected_runs();
+    h.state_mut().set_mode(Mode::Mixing);
+    h.run_steps(3);
+    assert_eq!(h.state().mix.adjusting, None);
+    assert!(h.state().mix.missing.is_empty(), "{:?}", h.state().mix.missing);
+    assert!(h.query_by_role_and_label(Role::Button, "Remove naca0012").is_none());
+    assert!(h.query_by_label_contains("naca0012").is_none(), "no row or notice names it");
+}
+
+/// Edit > Undo names the step it takes back: what the program changed
+/// since (an airfoil gone from the project) is no part of it.
+#[test]
+fn undo_names_the_step_it_takes_back() {
+    let mut h = three_mixed();
+    let keys: Vec<_> = h.state().mix.chosen.iter().map(|c| c.airfoil).collect();
+    assert!(h.state_mut().set_mix_locked(0, true));
+    h.run_steps(2);
+    assert_eq!(h.state().mix_undo_text(), "&Undo lock naca2412");
+    h.state_mut().set_mode(Mode::Fitting);
+    h.state_mut().switch_airfoil(keys[2]);
+    h.state_mut().remove_current_airfoil();
+    h.state_mut().set_mode(Mode::Mixing);
+    h.run_steps(3);
+    assert_eq!(h.state().mix.chosen.len(), 2);
+    assert_eq!(h.state().mix_undo_text(), "&Undo lock naca2412");
+    h.state_mut().mix_undo();
+    h.run_steps(2);
+    assert_eq!(weights(h.state()).iter().filter(|w| w.1).count(), 0, "the lock taken back");
+    assert_eq!(h.state().mix.chosen.len(), 2, "4415 stays gone");
+}
+
+/// A source run fitted again under its number, to another curve: the
+/// sources drawn are the ones mixed.
+#[test]
+fn a_source_fitted_again_is_drawn_anew() {
+    let mut h = three_mixed();
+    let drawn = h.state().mix.plot.sampled_sources().to_vec();
+    let (source, other) = (h.state().mix_active()[1].1, h.state().mix_active()[0].1);
+    {
+        let file = h.state_mut().projects.file.as_mut().unwrap();
+        let curve = file.run(other).unwrap().result.clone();
+        let at = file.runs.iter().position(|r| r.number == source).unwrap();
+        file.runs[at] = std::sync::Arc::new(spline_airfoil_designer::project::Run { result: curve, ..(*file.runs[at]).clone() });
+    }
+    h.state_mut().projects.touch();
+    h.run_steps(3);
+    let now = h.state().mix.plot.sampled_sources().to_vec();
+    assert_ne!(now[1], drawn[1], "the new curve of the source");
+    assert_eq!(now[1], now[0], "the same curve as the other source now");
+    assert_eq!(now[2], drawn[2]);
+}
+
 /// Update mix replaces the outline its airfoil's deleted runs were fitted
 /// to: they are forgotten, so Edit > Restore deleted runs cannot put a fit
 /// of the old outline on the new one.
@@ -590,7 +701,7 @@ fn mix_selected_airfoils_from_the_log() {
     let i = app.mix.chosen.iter().position(|c| c.airfoil == keys[1]).unwrap();
     assert_eq!(app.mix.chosen[i].run, Some(run_0012), "the selected run");
     assert_eq!(app.mix_active().len(), 2, "4415 has no fit");
-    assert!(app.mix_active().iter().all(|&(i, _)| app.mix.chosen[i].weight == 0.5));
+    assert!(app.mix_weights().iter().all(|m| m.2 == 0.5));
     assert_eq!(app.status, "Mixing 3 airfoils");
     // Only an unfitted airfoil selected: nothing to mix.
     h.state_mut().projects.selected = [Row::Airfoil(keys[2])].into_iter().collect();

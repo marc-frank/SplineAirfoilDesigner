@@ -183,16 +183,16 @@ impl App {
         if rect.width() < 1.0 || rect.height() < 1.0 {
             return;
         }
-        let active = self.mix_active();
+        let active = self.mix_weights();
         if active.len() < 2 {
             crate::plots::centred_hint(ui.painter(), rect, i18n::s("mixing-needs-two"), p.pencil, size::INSET);
             return;
         }
-        let names: Vec<String> = active.iter().map(|&(i, _)| self.mix.chosen[i].name.clone()).collect();
+        let names: Vec<String> = active.iter().map(|m| self.mix.chosen[m.0].name.clone()).collect();
         let handles: Vec<String> = names.iter().map(|n| i18n::tf("mixing-handle", &[("name", n.as_str().into())])).collect();
-        let mut weights: Vec<f64> = active.iter().map(|&(i, _)| self.mix.chosen[i].weight).collect();
-        let locked: Vec<bool> = active.iter().map(|&(i, _)| self.mix.chosen[i].locked).collect();
-        let highlight = hovered.and_then(|i| active.iter().position(|&(k, _)| k == i));
+        let mut weights: Vec<f64> = active.iter().map(|m| m.2).collect();
+        let locked: Vec<bool> = active.iter().map(|m| m.3).collect();
+        let highlight = hovered.and_then(|i| active.iter().position(|m| m.0 == i));
         let texts = RadarTexts {
             handle_names: &handles,
             handle_tip: i18n::s("mixing-handle-tip"),
@@ -210,8 +210,8 @@ impl App {
             self.mix_quietly();
         }
         if r.changed {
-            for (k, &(i, _)) in active.iter().enumerate() {
-                self.mix.chosen[i].weight = weights[k];
+            for (k, m) in active.iter().enumerate() {
+                (self.mix.chosen[m.0].weight, self.mix.chosen[m.0].locked) = (weights[k], locked[k]);
             }
         }
         if r.drag_stopped || keyed {
@@ -347,6 +347,9 @@ impl App {
         let c = self.mix.chosen[i].clone();
         let fit = self.mix_fit(i);
         let active = fit.is_some();
+        // The weight and lock as mixed (settled), the user's for one left
+        // out.
+        let (mixed, locked) = self.mix_weight(i).unwrap_or((c.weight, c.locked));
         let [w, h] = size::PROFILE;
         let mut x = row.left() + size::CONTROL_GAP;
         if layout.profile {
@@ -403,17 +406,17 @@ impl App {
         let step = |v: f64, k: i32| ((v + 0.01 * k as f64) * 1000.0).round() / 1000.0;
         let fmt = NumberFormat { format: &format, parse: &parse, step: &step };
         let many = self.mix_active().len() >= 2;
-        let editable = active && !c.locked && many;
+        let editable = active && !locked && many;
         let weight_tip = if !active {
             why_out.clone().unwrap_or_default()
-        } else if c.locked {
+        } else if locked {
             i18n::t("mixing-weight-locked")
         } else if !many {
             i18n::t("mixing-needs-two")
         } else {
             i18n::t("mixing-weight-tip")
         };
-        let mut value = if active { c.weight } else { 0.0 };
+        let mut value = if active { mixed } else { 0.0 };
         let typed = place(ui, weight, ("mix_weight", c.airfoil.0), |ui| {
             ui.add_enabled_ui(editable, |ui| widgets::number_field(ui, &p, ("mix_weight", c.airfoil.0), &mut value, (0.0, 1.0), Field::new(WEIGHT_WIDTH, &weight_tip), &fmt)).inner
         });
@@ -426,13 +429,13 @@ impl App {
         let clicked = place(ui, lock, ("mix_lock", c.airfoil.0), |ui| match &refused {
             Some(why) => widgets::named_icon_button(ui, &p, Glyph::Lock, false, &lock_name, why),
             None => {
-                let tip = if c.locked { i18n::s("mixing-unlock-tip") } else { i18n::s("mixing-lock-tip") };
-                widgets::named_icon_toggle(ui, &p, Glyph::Lock, c.locked, &lock_name, tip)
+                let tip = if locked { i18n::s("mixing-unlock-tip") } else { i18n::s("mixing-lock-tip") };
+                widgets::named_icon_toggle(ui, &p, Glyph::Lock, locked, &lock_name, tip)
             }
         })
         .clicked();
         if clicked && refused.is_none() {
-            self.set_mix_locked(i, !c.locked);
+            self.set_mix_locked(i, !locked);
         }
         // Remove.
         let remove_name = i18n::tf("mixing-remove", &[("name", c.name.as_str().into())]);

@@ -2546,8 +2546,9 @@ impl Swatch {
 #[derive(Default)]
 pub struct MixPlot {
     pub view: View,
-    /// The runs whose fits are drawn, and their sections sampled.
-    runs: Vec<u32>,
+    /// The key of the fits drawn ([`crate::mixing::Mix::sources_key`]; 0
+    /// none), and their sections sampled.
+    sources_key: u64,
     sources: Vec<Vec<Vec<Vec2>>>,
     /// The mix's curves, and their sections sampled.
     curves: Vec<BSpline>,
@@ -2560,14 +2561,15 @@ pub struct MixPlot {
 }
 
 impl MixPlot {
-    /// Shows the mix of `runs`, whose fits on their own chords are
-    /// `sources`, as `curves`, each section sampled at `density` points.
-    /// Only what changed is sampled again; other fits refit the view.
-    pub fn set(&mut self, runs: &[u32], sources: &[Vec<BSpline>], curves: &[BSpline], density: usize) {
+    /// Shows the mix of the fits on their own chords `sources` (known by
+    /// `key`: other fits have another), as `curves`, each section sampled
+    /// at `density` points. Only what changed is sampled again; other
+    /// fits refit the view.
+    pub fn set(&mut self, key: u64, sources: &[Vec<BSpline>], curves: &[BSpline], density: usize) {
         let density = density.clamp(CURVE_DENSITIES.0, CURVE_DENSITIES.1);
         let sample = |c: &BSpline| c.points(&linspace(0.0, 1.0, density));
-        if self.runs != runs || self.density != density {
-            self.runs = runs.to_vec();
+        if self.sources_key != key || self.density != density {
+            self.sources_key = key;
             self.sources = sources.iter().map(|chain| chain.iter().map(sample).collect()).collect();
             let bounds = bounds_of(self.sources.iter().flatten().flatten().map(xy));
             if self.view.follow {
@@ -2585,10 +2587,16 @@ impl MixPlot {
 
     /// Nothing to show.
     pub fn clear(&mut self) {
-        self.runs.clear();
+        self.sources_key = 0;
         self.sources.clear();
         self.curves.clear();
         self.sampled.clear();
+    }
+
+    /// The fits mixed, sampled, as drawn.
+    #[cfg(test)]
+    pub fn sampled_sources(&self) -> &[Vec<Vec<Vec2>>] {
+        &self.sources
     }
 
     /// The mix's curve, sampled, as drawn.
