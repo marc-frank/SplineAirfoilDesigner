@@ -689,17 +689,10 @@ impl App {
     /// Edit > Restore deleted runs as it names what it brings back: the
     /// last deletion's runs ("Restore 3 deleted runs"), or its airfoil.
     pub fn restore_text(&self) -> String {
-        let Some(d) = self.projects.deleted.last() else { return crate::i18n::t("window-restore-deleted") };
-        // What it brings back, read from its English words ("3 deleted
-        // runs", "deleted naca4415"); the access key on "deleted", which
-        // every name has.
-        let words = crate::i18n::english(|| d.restored_words());
-        match words.strip_prefix("deleted ") {
-            Some(name) => crate::i18n::tf("window-restore-deleted-airfoil", &[("name", name.replace('&', "&&").into())]),
-            None => {
-                let count: usize = words.split(' ').next().and_then(|k| k.parse().ok()).unwrap_or(0);
-                crate::i18n::tf("window-restore-deleted-runs", &[("count", count.into())])
-            }
+        match self.projects.deleted.last() {
+            // One message a language, its access key on the right word.
+            Some(d) => d.restore_label(),
+            None => crate::i18n::t("window-restore-deleted"),
         }
     }
 
@@ -1238,7 +1231,7 @@ impl App {
             self.on_save_project_as();
         }
         #[cfg(not(target_arch = "wasm32"))]
-        if m.item_why(ui, p, entries[12], unless(!self.projects.runs().is_empty(), crate::i18n::s("window-no-runs-yet")).or(self.exporting.is_some().then_some(crate::actions::EXPORTING))) {
+        if m.item_why(ui, p, entries[12], unless(!self.projects.runs().is_empty(), crate::i18n::s("window-no-runs-yet")).or(self.exporting.is_some().then(crate::actions::exporting))) {
             self.on_export_runs();
         }
         menu_separator(ui);
@@ -1382,7 +1375,7 @@ impl App {
             self.filters_changed();
         }
         menu_separator(ui);
-        let attention = unless(self.has_attention(), crate::log::NO_ATTENTION);
+        let attention = unless(self.has_attention(), crate::log::no_attention());
         for (k, forward) in [(3, true), (4, false)] {
             if m.item_why(ui, p, entries[k], attention) {
                 self.set_explorer_visible(true);
@@ -1408,7 +1401,7 @@ impl App {
     fn shown_columns_menu(&mut self, ui: &mut Ui) {
         let p = self.palette.clone();
         let order = crate::runs::default_order();
-        let names: Vec<String> = order.iter().map(|&c| crate::runs::COLUMNS[c].name.replace('&', "&&")).collect();
+        let names: Vec<String> = order.iter().map(|&c| crate::runs::COLUMNS[c].label().replace('&', "&&")).collect();
         let reset = crate::i18n::s("menu-reset-column-order");
         let mut entries: Vec<(&str, &str)> = names.iter().map(|n| (n.as_str(), "")).collect();
         entries.push((reset, ""));
