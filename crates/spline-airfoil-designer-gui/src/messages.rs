@@ -40,8 +40,8 @@ impl Kind {
     fn word(self) -> &'static str {
         match self {
             Kind::Ordinary => "",
-            Kind::Problem(_) => "problem",
-            Kind::Error => "error",
+            Kind::Problem(_) => crate::i18n::s("fitting-msg-problem"),
+            Kind::Error => crate::i18n::s("fitting-msg-error"),
         }
     }
 }
@@ -189,7 +189,7 @@ impl App {
                 icon = Some(self.message_log_icon(ui, p));
                 // The log hidden, the way back is here.
                 if !self.explorer_visible
-                    && widgets::flat_icon_button(ui, p, Glyph::ChevronUp, "Show the project explorer (Ctrl+Shift+E)").clicked()
+                    && widgets::flat_icon_button(ui, p, Glyph::ChevronUp, crate::i18n::s("fitting-msg-show-explorer")).clicked()
                 {
                     show_log = true;
                 }
@@ -255,9 +255,9 @@ impl App {
         }
         let tip = match unseen {
             0 => crate::i18n::t("msg-log-tip"),
-            n => crate::i18n::tf("msg-log-unseen-tip", &[("count", n.into())]),
+            n => crate::i18n::tf("msg-log-unseen-tip", &[("count", crate::i18n::count(n))]),
         };
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Messages"));
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, crate::i18n::s("fitting-msg-messages")));
         let response = response.on_hover_text(tip);
         if response.clicked() {
             self.messages.set_open(!self.messages.open);
@@ -296,7 +296,7 @@ impl App {
                 ui.spacing_mut().item_spacing.y = size::CONTROL_GAP;
                 ui.horizontal(|ui| {
                     let mut errors_only = self.messages.errors_only;
-                    if widgets::checkbox(ui, p, &mut errors_only, "Errors only").changed() {
+                    if widgets::checkbox(ui, p, &mut errors_only, crate::i18n::s("fitting-msg-errors-only")).changed() {
                         self.messages.errors_only = errors_only;
                     }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -334,9 +334,9 @@ impl App {
             match crate::parent::copy_text(ctx, text) {
                 Ok(()) => {
                     widgets::mark_copied(ctx, &button);
-                    self.set_status("Copied the messages");
+                    self.set_status(crate::i18n::s("fitting-msg-copied"));
                 }
-                Err(e) => self.fail(format!("Could not copy the messages: {e}")),
+                Err(e) => self.fail(crate::i18n::tf("fitting-msg-copy-failed", &[("reason", e.to_string().into())])),
             }
         }
         let escape = ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
@@ -436,6 +436,17 @@ mod tests {
         m.add_seen("Fitted 1,300 airfoils in 4m 12s (300 failed)", Kind::Error, true);
         assert_eq!(m.shown(true).filter(|e| e.text.starts_with('e')).count(), KEPT - 1);
         assert_eq!(m.unseen_errors(), KEPT - 1, "only the errors the log lists");
+    }
+
+    /// A copied message says its kind in the active language.
+    #[test]
+    fn a_copied_message_says_its_kind_in_german() {
+        let _de = crate::i18n::ThreadLocale::new(crate::i18n::Locale::De);
+        let mut m = Messages::default();
+        m.add("Lauf 3 ist auffällig", Kind::Problem(Glyph::LampMissed));
+        m.add("e912.dat: keine Koordinaten", Kind::Error);
+        assert!(m.text(false).contains("\tFehler\te912.dat: keine Koordinaten\n"), "{}", m.text(false));
+        assert!(m.text(false).contains("\tProblem\tLauf 3 ist auffällig\n"), "{}", m.text(false));
     }
 
     #[test]
