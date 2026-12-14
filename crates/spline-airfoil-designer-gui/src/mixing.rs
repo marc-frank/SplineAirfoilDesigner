@@ -191,6 +191,9 @@ pub struct MixState {
     /// The Add airfoil list was opened by the invitation's button, not
     /// the table's: it stays under the one that opened it.
     pub(crate) add_from_invitation: bool,
+    /// Where the button that showed the Add airfoil list last was: the
+    /// list stays there while open when neither button is on screen.
+    pub(crate) add_anchor: Option<Rect>,
     /// This frame's drag of the chart ([`Gesture`]).
     pub gesture: Gesture,
     /// The mix changed this frame by a step of its own: an airfoil added
@@ -233,6 +236,7 @@ impl Default for MixState {
             hover_now: None,
             lit_spoke: None,
             add_from_invitation: false,
+            add_anchor: None,
             gesture: Gesture::default(),
             changed: false,
             plot: crate::plots::MainPlot::of_sources("mix_plot"),

@@ -88,6 +88,7 @@ mixing-table-count =
        *[other] , { $out } left out
     }
 mixing-hide-table = Hide the airfoils (Ctrl+Shift+E)
+mixing-show-table = Show the airfoils (Ctrl+Shift+E)
 # The table's heads.
 mixing-head-airfoil = Airfoil
 mixing-head-fit = Fit

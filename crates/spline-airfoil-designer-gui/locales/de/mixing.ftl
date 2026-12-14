@@ -92,6 +92,7 @@ mixing-table-count =
         }, { $out } ausgelassen
     }
 mixing-hide-table = Profile ausblenden (Strg+Umschalt+E)
+mixing-show-table = Profile einblenden (Strg+Umschalt+E)
 # Die Köpfe der Tabelle.
 mixing-head-airfoil = Profil
 mixing-head-fit = Anpassung

@@ -33,9 +33,11 @@ const NAME_MIN: f32 = 60.0;
 const NOT_USED: &str = "\u{2013}";
 
 /// Where the table's columns stand across a row, from `left` to `right`:
-/// the name (after the profile where there is room), the fit dropdown
-/// (long or short items), the weight, the lock, the max thickness and
-/// camber where there is room, and remove at the right edge.
+/// the name (after the profile where there is room) as wide as the
+/// longest, then the fit dropdown (long or short items), the weight, the
+/// lock and the max thickness and camber where there is room, packed from
+/// the left as the log's columns are; what is left over stands before
+/// remove at the right edge.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Columns {
     profile: bool,
@@ -51,24 +53,23 @@ struct Columns {
 }
 
 impl Columns {
-    /// The columns of a row from `left` to `right` with a fit dropdown
-    /// `fit` wide and values `value` wide, with or without the profile and
-    /// the values.
-    fn build(left: f32, right: f32, fit: f32, value: f32, profile: bool, values: bool, short: bool) -> Columns {
+    /// The columns of a row from `left` to `right` with a name `name`
+    /// wide, a fit dropdown `fit` wide and values `value` wide, with or
+    /// without the profile and the values.
+    fn build(left: f32, right: f32, name: f32, fit: f32, value: f32, profile: bool, values: bool, short: bool) -> Columns {
         let icon = size::CONTROL_HEIGHT;
-        let remove = (right - icon, right);
-        let (thickness, camber, lock) = if values {
-            let camber = (remove.0 - size::WIDE_GAP - value, remove.0 - size::WIDE_GAP);
-            let thickness = (camber.0 - size::WIDE_GAP - value, camber.0 - size::WIDE_GAP);
-            (thickness, camber, (thickness.0 - size::WIDE_GAP - icon, thickness.0 - size::WIDE_GAP))
+        let after = |x: (f32, f32), gap: f32, width: f32| (x.1 + gap, x.1 + gap + width);
+        let name = (left, left + if profile { size::PROFILE[0] + size::LABEL_GAP } else { 0.0 } + name);
+        let fit = after(name, size::LABEL_GAP, fit);
+        let weight = after(fit, size::CONTROL_GAP, WEIGHT_WIDTH);
+        let lock = after(weight, size::CONTROL_GAP, icon);
+        let (thickness, camber) = if values {
+            let thickness = after(lock, size::WIDE_GAP, value);
+            (thickness, after(thickness, size::WIDE_GAP, value))
         } else {
-            let none = (remove.0, remove.0);
-            (none, none, (remove.0 - size::CONTROL_GAP - icon, remove.0 - size::CONTROL_GAP))
+            ((lock.1, lock.1), (lock.1, lock.1))
         };
-        let weight = (lock.0 - size::CONTROL_GAP - WEIGHT_WIDTH, lock.0 - size::CONTROL_GAP);
-        let fit = (weight.0 - size::CONTROL_GAP - fit, weight.0 - size::CONTROL_GAP);
-        let name = (left, fit.0 - size::LABEL_GAP);
-        Columns { profile, short, values, name, fit, weight, lock, thickness, camber, remove }
+        Columns { profile, short, values, name, fit, weight, lock, thickness, camber, remove: (right - icon, right) }
     }
 
     /// The room the name has after the profile.
@@ -76,19 +77,30 @@ impl Columns {
         self.name.1 - self.name.0 - if self.profile { size::PROFILE[0] + size::LABEL_GAP } else { 0.0 }
     }
 
-    /// The columns of rows from `left` to `right` whose fits' items are
-    /// `full` wide at most (`short` the short ones), the values `value`
-    /// wide: the values go first where the row is narrow, then the
-    /// profile; the short items are squeezed last.
-    fn of(left: f32, right: f32, full: f32, short: f32, value: f32) -> Columns {
+    /// The room left over before remove.
+    fn spare(&self) -> f32 {
+        let end = if self.values { self.camber.1 + size::WIDE_GAP } else { self.lock.1 + size::CONTROL_GAP };
+        self.remove.0 - end
+    }
+
+    /// The columns of rows from `left` to `right` whose names are `name`
+    /// wide at most, their fits' items `full` wide at most (`short` the
+    /// short ones), the values `value` wide: the name as wide as the
+    /// longest, cut where the row is narrow, but not below [`NAME_MIN`];
+    /// before that the values go, then the profile, and the short items
+    /// are squeezed last.
+    fn of(left: f32, right: f32, name: f32, full: f32, short: f32, value: f32) -> Columns {
+        let least = name.min(NAME_MIN);
         for (values, profile) in [(true, true), (false, true), (false, false)] {
-            let c = Self::build(left, right, full, value, profile, values, false);
-            if c.name_room() >= NAME_MIN {
-                return c;
+            let room = Self::build(left, right, 0.0, full, value, profile, values, false).spare();
+            if room >= least {
+                return Self::build(left, right, name.min(room), full, value, profile, values, false);
             }
         }
-        let room = Self::build(left, right, 0.0, value, false, false, true).name_room() - size::CONTROL_GAP - NAME_MIN;
-        Self::build(left, right, short.min(room).max(size::FIELD_MIN_WIDTH), value, false, false, true)
+        let room = Self::build(left, right, 0.0, 0.0, value, false, false, true).spare();
+        let fit = short.min(room - least).max(size::FIELD_MIN_WIDTH);
+        let name = name.min(Self::build(left, right, 0.0, fit, value, false, false, true).spare()).max(0.0);
+        Self::build(left, right, name, fit, value, false, false, true)
     }
 }
 
@@ -146,10 +158,10 @@ impl App {
             } else if table_add.as_ref().is_some_and(|b| b.clicked()) {
                 self.mix.add_from_invitation = false;
             }
+            // Neither on screen (the invitation gone with the first airfoil
+            // chosen, the table hidden): where the list was, while open.
             let button = if self.mix.add_from_invitation { invitation_add.or(table_add) } else { table_add.or(invitation_add) };
-            if let Some(button) = button {
-                self.add_list(ui, &button);
-            }
+            self.add_list(ui, button.as_ref());
             // Where the body is, for what reads it in either mode (the drop
             // overlay, View > Report column): the report column would fit
             // as it would in Fitting.
@@ -343,10 +355,11 @@ impl App {
         let measure = |t: &str| crate::fonts::layout_width(ui, t, &font);
         let lines: Vec<Vec<String>> = heads.iter().map(|h| crate::log::head_lines(h, &measure).0).collect();
         let value = heads.iter().map(|h| crate::log::head_lines(h, &measure).1).fold(measure(&percent(1.0)), f32::max);
-        let cols = Columns::of(below.left() + size::INSET, below.right() - size::INSET, full, short, value);
-        // The heads, on the frame as the log's.
+        let cols = Columns::of(below.left() + size::INSET, below.right() - size::INSET, self.name_width(ui), full, short, value);
+        // The heads, on the frame as the log's, a rule under them.
         let (head, _) = ui.allocate_exact_size(Vec2::new(below.width(), size::HEAD_HEIGHT), Sense::hover());
         self.mix_heads(ui, head, &cols, &lines);
+        ui.painter().hline(head.x_range(), head.bottom() - 0.5, egui::Stroke::new(1.0, p.rule));
         // The fits mixed: each one's shape, by its place in the chosen.
         let shapes: Vec<(usize, Shape)> = match self.current_mix() {
             Some(Ok(m)) => {
@@ -520,6 +533,17 @@ impl App {
         for x in dividers {
             ui.painter().vline(x.round() + 0.5, egui::Rangef::new(rect.center().y - half, rect.center().y + half), egui::Stroke::new(1.0, p.rule));
         }
+    }
+
+    /// The names' width: of the longest name of the rows, with the lamp
+    /// of one left out before it.
+    fn name_width(&self, ui: &Ui) -> f32 {
+        let font = egui::FontId::proportional(typeface::BASE);
+        let lamp = size::LAMP + size::CONTROL_GAP;
+        let unfitted = self.mix_unfitted();
+        let chosen = self.mix.chosen.iter().enumerate().map(|(i, c)| (c.name.as_str(), unfitted.contains(&i)));
+        let missing = self.mix.missing.iter().map(|s| (s.name.as_str(), true));
+        chosen.chain(missing).map(|(name, out)| crate::fonts::layout_width(ui, name, &font) + if out { lamp } else { 0.0 }).fold(0.0, f32::max).ceil()
     }
 
     /// The fit dropdowns' widths: of their longest items, long and short
@@ -763,8 +787,10 @@ impl App {
     /// project's airfoils whose names match (only those in view drawn),
     /// each with its profile and how many fits of the group it has; one
     /// that cannot be added is dimmed and says why. It stays open while
-    /// airfoils are added; Enter in the search adds the first that can be.
-    fn add_list(&mut self, ui: &mut Ui, button: &egui::Response) {
+    /// airfoils are added, also where no button is on screen any more
+    /// (where the last one was); Enter in the search adds the first that
+    /// can be.
+    fn add_list(&mut self, ui: &mut Ui, button: Option<&egui::Response>) {
         let p = self.palette.clone();
         // One list whichever button opened it (the invitation's, then the
         // table's once an airfoil is chosen), so it stays open meanwhile.
@@ -774,9 +800,15 @@ impl App {
         if !open {
             ui.data_mut(|d| d.remove::<bool>(opened_id));
         }
+        let (popup, anchor) = match (button, self.mix.add_anchor) {
+            (Some(button), _) => (egui::Popup::from_toggle_button_response(button), button.rect),
+            (None, Some(anchor)) if open => (egui::Popup::new(popup_id, ui.ctx().clone(), anchor, ui.layer_id()).open_memory(None), anchor),
+            _ => return,
+        };
+        self.mix.add_anchor = Some(anchor);
         let frame = egui::Frame::popup(ui.style()).inner_margin(egui::Margin::same(size::CONTROL_GAP as i8));
-        egui::Popup::from_toggle_button_response(button).id(popup_id).frame(frame).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
-            let width = LIST_WIDTH.max(button.rect.width() - 2.0 * size::CONTROL_GAP);
+        popup.id(popup_id).frame(frame).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
+            let width = LIST_WIDTH.max(anchor.width() - 2.0 * size::CONTROL_GAP);
             ui.set_width(width);
             ui.spacing_mut().item_spacing.y = 0.0;
             let mut search = self.mix.search.clone();
@@ -891,25 +923,31 @@ impl App {
 mod tests {
     use super::*;
 
-    /// A narrowing table gives up its value columns first, then the
-    /// profile, and only then shortens the fit items; remove keeps the
-    /// right edge.
+    /// The columns are packed from the left, the name as wide as the
+    /// longest, what is left over before remove at the right edge; a
+    /// narrowing table gives up its value columns first, then the
+    /// profile, and only then shortens the fit items.
     #[test]
     fn the_table_drops_columns_as_it_narrows() {
-        let (full, short, value) = (200.0, 110.0, 60.0);
-        let wide = Columns::of(0.0, 900.0, full, short, value);
+        let (name, full, short, value) = (90.0, 200.0, 110.0, 60.0);
+        let wide = Columns::of(0.0, 1400.0, name, full, short, value);
         assert!(wide.values && wide.profile && !wide.short, "{wide:?}");
-        let need = |values: bool, profile: bool| {
-            let c = Columns::build(0.0, 2000.0, full, value, profile, values, false);
-            2000.0 - c.name.1 + NAME_MIN + if profile { size::PROFILE[0] + size::LABEL_GAP } else { 0.0 }
-        };
-        let all = need(true, true);
-        let c = Columns::of(0.0, all - 1.0, full, short, value);
-        assert!(!c.values && c.profile && !c.short, "the values go first: {c:?}");
-        let c = Columns::of(0.0, need(false, true) - 1.0, full, short, value);
+        assert_eq!(wide.name_room(), name, "the name as wide as the longest");
+        assert_eq!(wide.fit.0, wide.name.1 + size::LABEL_GAP, "the fit after the name");
+        assert!(wide.weight.0 > wide.fit.1 && wide.lock.0 > wide.weight.1 && wide.thickness.0 > wide.lock.1 && wide.camber.0 > wide.thickness.1);
+        assert_eq!(wide.remove.1, 1400.0, "remove at the right edge");
+        assert!(wide.spare() > 500.0, "what is left over stands before remove: {wide:?}");
+        // As wide as the name at its least needs.
+        let need = |values: bool, profile: bool| 2000.0 - Columns::build(0.0, 2000.0, NAME_MIN, full, value, profile, values, false).spare();
+        let c = Columns::of(0.0, need(true, true), name, full, short, value);
+        assert!(c.values && c.profile && c.name_room() == NAME_MIN, "the name cut first, to its least: {c:?}");
+        let c = Columns::of(0.0, need(true, true) - 1.0, name, full, short, value);
+        assert!(!c.values && c.profile && !c.short, "then the values go: {c:?}");
+        let c = Columns::of(0.0, need(false, true) - 1.0, name, full, short, value);
         assert!(!c.values && !c.profile && !c.short, "then the profile: {c:?}");
-        let c = Columns::of(0.0, need(false, false) - 1.0, full, short, value);
+        let c = Columns::of(0.0, need(false, false) - 1.0, name, full, short, value);
         assert!(c.short && c.fit.1 - c.fit.0 <= short, "then the short items: {c:?}");
+        assert!(c.name_room() >= NAME_MIN - 1.0 && c.spare() >= -0.5, "{c:?}");
         for c in [wide, c] {
             assert_eq!(c.remove.1, c.remove.0 + size::CONTROL_HEIGHT);
         }

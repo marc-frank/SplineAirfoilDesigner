@@ -1315,16 +1315,19 @@ tool and spend no new tokens: the radar chart is its one bold element.
 - **The table** in the log's place: a bar row (30, frame) with Airfoils
   in Base Bold, the count in pencil, Add airfoil (`Plus`) and apart the
   hide chevron at its right, as the log's; the notices; the heads (34,
-  frame, the log's head style, not sorted: the order is the spokes');
+  frame, the log's head style, a rule under them, not sorted: the order
+  is the spokes');
   rows of 30 banded and filled under the pointer as the log's
   (`log::row_fill`), the row lit from the profile or the chart filled as
-  under the pointer. A row: the thumbnail (pencil, ink when lit), the
-  name, the fit dropdown, the weight field (84, named "Weight of
-  {name}"), the lock toggle, the fit's max thickness and max camber
-  (numbers at the right, selectable), remove (`Minus`) at the table's
-  right edge under the chevron. Narrow, the values go first, then the
-  thumbnail, then the dropdown's items shorten (then cut with an
-  ellipsis). An airfoil without a fit of the group keeps its row, its
+  under the pointer. A row, packed from the left as the log's columns
+  are: the thumbnail (pencil, ink when lit), the name (the column as
+  wide as the longest name), the fit dropdown, the weight field (84,
+  named "Weight of {name}"), the lock toggle, the fit's max thickness and
+  max camber (numbers at the right of their columns, selectable); what is
+  left over stands before remove (`Minus`) at the table's right edge
+  under the chevron. Narrow, the name is cut to 60 at least, then the
+  values go, then the thumbnail, then the dropdown's items shorten (then
+  cut with an ellipsis). An airfoil without a fit of the group keeps its row, its
   lamp before the name in alert, everything else disabled; the notice
   above the rows says so and offers Remove them. A source of an adjusted
   stored mix whose airfoil is gone has such a row too, after the others,
@@ -1334,7 +1337,11 @@ tool and spend no new tokens: the radar chart is its one bold element.
   button's width, a clearable search field focused at once and 26 rows
   (12 in view, `ScrollArea::show_rows`): thumbnail, name, the count of
   fits of the group at the right in pencil; an airfoil that cannot be
-  added is dimmed with its reason in its tooltip.
+  added is dimmed with its reason in its tooltip. It stays open while
+  airfoils are added, where it was when its button is no longer on
+  screen (the invitation gone with the first airfoil, the table hidden).
+  With the table hidden, the status line's chevron that shows it is
+  named "Show the airfoils" in Mixing.
 - **Nothing chosen** the sheet under its title row is the invitation:
   "Add airfoils to mix" (Display), what mixing does, and Add airfoil (a
   secondary button the invitation's width) opening the list under it.

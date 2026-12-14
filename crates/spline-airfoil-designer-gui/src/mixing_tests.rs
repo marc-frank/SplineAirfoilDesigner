@@ -304,6 +304,13 @@ fn the_mixing_view_keeps_the_rules() {
     let hide_table = rect_of(&h, "Hide the airfoils");
     let add_icon = rect_of(&h, "Add airfoil");
     assert!((add_icon.right() + size::LABEL_GAP - hide_table.left()).abs() < 0.5, "Add airfoil, then apart the chevron: {add_icon:?} {hide_table:?}");
+    // Packed from the left as the log's columns: the fit just after the
+    // longest name, what is left over before remove.
+    let names: Vec<egui::Rect> = ["naca2412", "naca0012", "naca4415"].iter().map(|n| rects_of(&h, n).into_iter().find(|r| r.top() > hide_table.bottom()).unwrap()).collect();
+    let longest = names.iter().map(|r| r.right()).fold(0.0, f32::max);
+    assert!(fits[0].left() - longest <= size::LABEL_GAP + 1.0, "the fit after the names: {longest} {:?}", fits[0]);
+    let weight = rect_of(&h, "Weight of naca0012");
+    assert!(weight.left() > fits[0].right() && locks[0].left() > weight.right(), "{weight:?} {:?}", locks[0]);
     for k in 0..3 {
         assert!((removes[k].right() - hide_table.right()).abs() < 0.5, "remove ends on the table's edge: {:?} {hide_table:?}", removes[k]);
         assert!((locks[k].left() - locks[0].left()).abs() < 0.5 && (fits[k].left() - fits[0].left()).abs() < 0.5);
@@ -539,6 +546,37 @@ fn the_table_hides_as_the_log_does() {
     key(&mut h, egui::Key::E, egui::Modifiers::COMMAND | egui::Modifiers::SHIFT);
     h.run_steps(3);
     assert!(h.state().explorer_visible && h.state().regions.log.is_some());
+}
+
+/// With the table hidden (as the log was in Fitting), the Add airfoil
+/// list the invitation opened stays open after the first airfoil chosen,
+/// where it was, for the next; the status line's chevron shows the table,
+/// named for it in Mixing.
+#[test]
+fn the_add_list_stays_open_with_the_table_hidden() {
+    let (mut h, keys) = three_airfoils();
+    h.state_mut().set_explorer_visible(false);
+    h.state_mut().set_mode(Mode::Mixing);
+    h.run_steps(3);
+    assert_eq!(h.query_all_by_role_and_label(Role::Button, "Add airfoil").count(), 1, "the invitation's alone");
+    h.get_by_role_and_label(Role::Button, "Add airfoil").click();
+    h.run_steps(3);
+    let at = h.get_by_role_and_label(Role::Button, "naca0012").rect();
+    h.get_by_role_and_label(Role::Button, "naca0012").click();
+    h.run_steps(3);
+    assert_eq!(h.state().mix.chosen.len(), 1);
+    assert!(h.query_by_role_and_label(Role::Button, "Add airfoil").is_none(), "no button on screen");
+    assert_eq!(h.get_by_role_and_label(Role::Button, "naca0012").rect(), at, "the list open where it was");
+    h.get_by_role_and_label(Role::Button, "naca2412").click();
+    h.run_steps(3);
+    assert_eq!(h.state().mix.chosen.iter().map(|c| c.airfoil).collect::<Vec<_>>(), [keys[1], keys[0]]);
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
+    assert!(h.query_by_role_and_label(Role::Button, "naca4415").is_none(), "closed");
+    assert!(h.query_by_label("Show the project explorer").is_none());
+    h.get_by_label("Show the airfoils").click();
+    h.run_steps(3);
+    assert!(h.state().explorer_visible && h.query_by_role_and_label(Role::Button, "Add airfoil").is_some());
 }
 
 /// The weights and locks of the airfoils chosen.
