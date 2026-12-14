@@ -94,6 +94,12 @@ core-mix-message = { $count ->
    *[other] Mixed from { $count } fits by weight.
 }
 core-mix-no-chord = A fit to be mixed has no chord: no point of its curve is farther from the midpoint of its ends than they are.
+# Why a stored mix cannot be updated in place (Update mix); $run is the
+# mix run's number, $airfoil the mix airfoil's name.
+core-mix-update-gone = Run { $run } is no longer in the project.
+core-mix-update-not-mix = Run { $run } is not a mix.
+core-mix-update-other-runs = { $airfoil } has runs besides its mix, fitted to the outline that updating the mix would replace.
+core-mix-update-own-source = A mix cannot be one of its own sources.
 
 ## The fit report (analysis.rs)
 
@@ -327,7 +333,7 @@ core-serde-found-unit = unit value
 core-serde-found-sequence = sequence
 core-serde-found-map = map
 core-serde-expected-float = a number or 'NaN', 'Infinity' or '-Infinity'
-core-serde-expected-version = the integer 3 or a version text
+core-serde-expected-version = the integer 3 or 4, or a version text
 core-serde-expected-whole = a whole number
 core-serde-expected-unsigned = a whole number from 0 to 4294967295
 core-serde-expected-signed = a whole number from -2147483648 to 2147483647
@@ -375,7 +381,7 @@ core-import-search-continuity = Search { $search }: continuity '{ $named }' is u
 core-project-not-project = The file is not a project file: { $reason }.
 core-project-holds-none = The file is not a project file: it holds no project.
 core-project-version-invalid = Project file version { $version } is not valid.
-core-project-format3-begin = A project of format 3 must begin with its format_version.
+core-project-format-begin = A project of format { $format } must begin with its format_version.
 core-project-version-unsupported = Project file version { $version } is not supported. Please update the application.
 core-project-airfoil-id-twice = Airfoil { $airfoil }: another airfoil has its id.
 # What std says of a file that is not UTF-8.
@@ -407,6 +413,7 @@ core-check-transform-one-point = its nose and trailing edge are one point
 core-check-mix-empty = it names no airfoils
 core-check-mix-weights = its weights must be finite, at least 0 and add up to 1
 core-check-mix-of-fit = a fit of a search cannot be a mix
+core-check-mix-of-itself = it names its own run as a source
 core-check-no-fits = it has no fits
 core-check-ended-on = it did not end on one of its fits
 core-check-fit-airfoil = its airfoil is not its search's

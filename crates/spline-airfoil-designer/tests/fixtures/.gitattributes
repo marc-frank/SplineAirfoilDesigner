@@ -1,3 +1,4 @@
-# The golden project file of format 3 is compared byte for byte with what
-# the writer writes, whose lines end in LF on every platform.
+# The golden project files of formats 4 and 3 are compared byte for byte
+# with what the writer writes, whose lines end in LF on every platform.
+format4.splineairfoil eol=lf
 format3.asfproj eol=lf

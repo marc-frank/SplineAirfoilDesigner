@@ -19,7 +19,7 @@
 use crate::analysis::fit_report;
 use crate::geometry::{Chord, Cut, Outline, Seam};
 use crate::models::{ContinuityMode, FitResult, OptimizationConfig, SplineConfig};
-use crate::project::{now_iso, AirfoilKey, MixSource, Run};
+use crate::project::{date_instant, now_iso, AirfoilKey, MixSource, ProjectFile, Run};
 use crate::{BSpline, Error, Result};
 use bspline_varpro::KnotPlacement;
 
@@ -44,6 +44,68 @@ impl MixGroup {
     pub fn of(fit: &FitResult) -> MixGroup {
         MixGroup { degree: fit.degree, sections: fit.section_control_points.len() }
     }
+}
+
+/// How new a run is, to compare: the instant of its date
+/// ([`date_instant`]; a date that is none, older than any), then its
+/// number (fits of one search share their search's date). A run fitted
+/// again with the same settings keeps its number but has the new date.
+pub fn age(run: &Run) -> (Option<i64>, u32) {
+    (date_instant(&run.timestamp), run.number)
+}
+
+/// The newest ([`age`]) of `runs` that is of `group`: the fit a mix takes
+/// of an airfoil by default (`runs` its runs, [`ProjectFile::runs_of`]),
+/// and where the run a stored mix names is gone ([`resolve_sources`]).
+pub fn newest_fit<'a>(runs: impl IntoIterator<Item = &'a Run>, group: MixGroup) -> Option<&'a Run> {
+    runs.into_iter().filter(|r| MixGroup::of(&r.result) == group).max_by_key(|r| age(r))
+}
+
+/// Where a source of a stored mix is in the project now
+/// ([`resolve_sources`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SourceFit {
+    /// The run it names, of the mix's group.
+    Run(u32),
+    /// The run it names is gone (deleted, or run again into another
+    /// group), or it names none (a mix of format 3): the newest fit of
+    /// the mix's group ([`newest_fit`]) of an airfoil of its name, of all
+    /// airfoils of that name.
+    Fallback(u32),
+    /// Its run is gone and an airfoil of its name (the first) has no fit
+    /// of the mix's group.
+    NoFit(AirfoilKey),
+    /// Its run is gone and no airfoil has its name.
+    Missing,
+}
+
+/// Where the sources of stored mix `mix` ([`Run::mix`]) are in `project`
+/// now, one for each of its sources, in order (none for a run that is no
+/// mix), to adjust the mix with: the run a source names where the project
+/// holds it and it is of the mix's group ([`MixGroup`] of the mix's
+/// curve); else, by the airfoil's name the source keeps, the newest fit of
+/// that group of an airfoil of that name ([`Outline::display_name`]),
+/// never the mix itself; else that airfoil without a fit, or nothing.
+pub fn resolve_sources(project: &ProjectFile, mix: &Run) -> Vec<SourceFit> {
+    let group = MixGroup::of(&mix.result);
+    let Some(sources) = &mix.mix else { return vec![] };
+    sources
+        .iter()
+        .map(|source| {
+            let named = source.run.filter(|&n| n != mix.number).and_then(|n| project.run(n));
+            if let Some(run) = named.filter(|r| MixGroup::of(&r.result) == group) {
+                return SourceFit::Run(run.number);
+            }
+            let airfoils: Vec<AirfoilKey> =
+                project.airfoils.iter().filter(|a| a.outline.display_name() == source.name).map(|a| a.key).collect();
+            let fits = project.runs.iter().map(|r| &**r).filter(|r| r.number != mix.number && airfoils.contains(&r.airfoil));
+            match (newest_fit(fits, group), airfoils.first()) {
+                (Some(run), _) => SourceFit::Fallback(run.number),
+                (None, Some(&key)) => SourceFit::NoFit(key),
+                (None, None) => SourceFit::Missing,
+            }
+        })
+        .collect()
 }
 
 /// Curves of an airfoil listed counterclockwise, in Selig order
@@ -202,6 +264,7 @@ mod tests {
     use crate::models::OptimizerType;
     use crate::optimize::{run_optimization, Unmonitored};
     use crate::project::ProjectFile;
+    use std::sync::Arc;
     use crate::Vec2;
 
     /// A fit of NACA `code` (81 points a side, rounded to 6 decimals)
@@ -217,7 +280,7 @@ mod tests {
     }
 
     fn sources(weights: &[f64]) -> Vec<MixSource> {
-        weights.iter().enumerate().map(|(i, &weight)| MixSource { name: format!("Airfoil {}", i + 1), weight }).collect()
+        weights.iter().enumerate().map(|(i, &weight)| MixSource { run: None, name: format!("Airfoil {}", i + 1), weight, locked: false }).collect()
     }
 
     fn distance(a: &[BSpline], b: &[BSpline]) -> f64 {
@@ -317,7 +380,7 @@ mod tests {
     /// among its points, its run the exact mix on it, measured there to
     /// rounding, G0 at its junctions, and a mix (not an optimizer) as its
     /// method. It goes into a project as an airfoil with its run, and comes
-    /// back from a file of format 3 as it went in.
+    /// back from a file as it went in.
     #[test]
     fn a_stored_mix_is_an_airfoil_with_its_exact_run() {
         let (a, b) = (naca_fit("2412", 10, KnotPlacement::Free), naca_fit("0012", 9, KnotPlacement::Uniform));
@@ -354,10 +417,124 @@ mod tests {
         // A fit of the same settings does not take its place.
         let fitted = Run { mix: None, ..stored.clone() };
         assert!(!stored.same_fit(&fitted) && stored.same_fit(stored));
-        // Through a file of format 3 and back.
+        // Through a file and back.
         let bytes = crate::project::v3::project_bytes(&project).unwrap();
         let back = crate::project::v3::open(bytes).unwrap().finish().unwrap().project;
         assert_eq!(back.runs, project.runs);
         assert_eq!(back.run(number).unwrap().mix, Some(sources(&[0.6, 0.4])));
+    }
+
+    /// A run of airfoil `key` with curve `fit`, of `date`.
+    fn fitted(number: u32, key: AirfoilKey, fit: &FitResult, date: &str) -> Run {
+        Run { result: fit.clone(), timestamp: date.into(), ..crate::project::model::tests::run(number, key) }
+    }
+
+    fn named(name: &str) -> Outline {
+        Outline { name: name.to_uppercase(), filename: name.into(), ..crate::project::model::tests::naca0012() }
+    }
+
+    /// The newest fit of a group is the one of the latest date (a date
+    /// that is none is older than any), of one date the one of the larger
+    /// number; fits of other groups do not count.
+    #[test]
+    fn the_newest_fit_is_the_latest() {
+        let fit = naca_fit("2412", 8, KnotPlacement::Uniform);
+        let other = crate::project::model::tests::curve();
+        let key = AirfoilKey(1);
+        let runs = [
+            fitted(1, key, &fit, "2026-12-07T11:00:00.000000+01:00"),
+            // Fitted again later: its number kept, its date new.
+            fitted(2, key, &fit, "2026-12-07T12:00:00.000000+01:00"),
+            fitted(3, key, &fit, "2026-12-07T11:30:00.000000+00:00"),
+            fitted(4, key, &other, "2026-12-08T10:00:00.000000+01:00"),
+            fitted(5, key, &fit, "not a date"),
+        ];
+        let group = MixGroup::of(&fit);
+        assert_eq!(newest_fit(&runs, group).map(|r| r.number), Some(3), "12:30 at +01:00 is the latest");
+        assert_eq!(newest_fit(&runs[..2], group).map(|r| r.number), Some(2));
+        let tied = [fitted(6, key, &fit, "2026-12-07T11:30:00.000000+00:00"), runs[2].clone()];
+        assert_eq!(newest_fit(&tied, group).map(|r| r.number), Some(6));
+        assert_eq!(newest_fit(&runs[4..], group).map(|r| r.number), Some(5));
+        assert_eq!(newest_fit(&runs[3..4], group), None);
+    }
+
+    /// A stored mix names the runs it was made of: they are found again as
+    /// long as they are there; a run gone falls back to the newest fit of
+    /// the group of an airfoil of its name, else that airfoil without a
+    /// fit, else nothing. Added again, the same mix is not added twice. It
+    /// is updated in place, its airfoil and number kept, unless its airfoil
+    /// has other runs or it would be one of its own sources.
+    #[test]
+    fn a_stored_mix_is_found_again_and_updated_in_place() {
+        let (a, b) = (naca_fit("2412", 10, KnotPlacement::Free), naca_fit("0012", 9, KnotPlacement::Uniform));
+        let mut project = ProjectFile::default();
+        let (ka, kb) = (project.add_airfoil(named("naca2412")), project.add_airfoil(named("naca0012")));
+        for run in [fitted(1, ka, &a, "2026-12-07T10:00:00.000000+01:00"), fitted(2, ka, &a, "2026-12-07T11:00:00.000000+01:00"), fitted(3, kb, &b, "2026-12-07T10:30:00.000000+01:00")] {
+            project.runs.push(Arc::new(run));
+        }
+        project.next_run = 4;
+        let sources = vec![
+            MixSource { run: Some(1), name: "naca2412".into(), weight: 0.6, locked: true },
+            MixSource { run: Some(3), name: "naca0012".into(), weight: 0.4, locked: false },
+        ];
+        let store = |weights: [f64; 2], sources: &[MixSource]| {
+            let fit = mix(&[(&a, weights[0]), (&b, weights[1])]).unwrap();
+            let sources = sources.iter().zip(weights).map(|(s, weight)| MixSource { weight, ..s.clone() }).collect();
+            stored_mix(&fit, sources, "Mix of naca2412 and naca0012", 41).unwrap()
+        };
+        let (outline, run) = store([0.6, 0.4], &sources);
+        let (key, number) = project.add_mix(outline.clone(), run.clone()).unwrap();
+        assert_eq!(number, 4);
+        // The same mix again, a lock changed: the same airfoil and run.
+        let mut relocked = run.clone();
+        relocked.mix.as_mut().unwrap()[1].locked = true;
+        assert_eq!(project.add_mix(outline.clone(), relocked).unwrap(), (key, 4));
+        assert_eq!((project.runs.len(), project.airfoils.len(), project.next_run), (4, 3, 5));
+        assert!(project.run(4).unwrap().mix.as_ref().unwrap()[1].locked);
+        // Of other weights: another airfoil and run.
+        let (other_outline, other_run) = store([0.5, 0.5], &sources);
+        let (other_key, other) = project.add_mix(other_outline, other_run).unwrap();
+        assert_ne!((other_key, other), (key, 4));
+        project.runs.retain(|r| r.number != other);
+        project.airfoils.retain(|a| a.key != other_key);
+
+        let mixed = |p: &ProjectFile| p.run(4).unwrap().clone();
+        assert_eq!(resolve_sources(&project, &mixed(&project)), [SourceFit::Run(1), SourceFit::Run(3)]);
+        assert_eq!(resolve_sources(&project, project.run(1).unwrap()), [], "no mix");
+        // Run 1 deleted: the newest fit of its airfoil, by name.
+        project.runs.retain(|r| r.number != 1);
+        assert_eq!(resolve_sources(&project, &mixed(&project)), [SourceFit::Fallback(2), SourceFit::Run(3)]);
+        // Run 3 fitted again into another group: gone, and its airfoil
+        // has no fit of the mix's group.
+        let at = project.runs.iter().position(|r| r.number == 3).unwrap();
+        project.runs[at] = Arc::new(fitted(3, kb, &crate::project::model::tests::curve(), "2026-12-07T12:00:00.000000+01:00"));
+        assert_eq!(resolve_sources(&project, &mixed(&project)), [SourceFit::Fallback(2), SourceFit::NoFit(kb)]);
+        // Its airfoil deleted too: missing.
+        project.runs.retain(|r| r.airfoil != kb);
+        project.airfoils.retain(|a| a.key != kb);
+        assert_eq!(resolve_sources(&project, &mixed(&project)), [SourceFit::Fallback(2), SourceFit::Missing]);
+
+        // Updated in place: the airfoil keeps its key, the run its number.
+        assert_eq!(project.mix_update_refusal(4, &sources), None);
+        let (new_outline, new_run) = store([0.3, 0.7], &sources);
+        let before = project.clone();
+        assert_eq!(project.replace_mix(4, new_outline.clone(), new_run.clone()).unwrap(), key);
+        assert_eq!((project.runs.len(), project.airfoils.len(), project.next_run), (before.runs.len(), before.airfoils.len(), before.next_run));
+        assert_eq!(project.airfoil(key).unwrap().outline, new_outline);
+        let updated = project.run(4).unwrap();
+        assert_eq!((updated.airfoil, updated.search, &updated.result, &updated.mix), (key, None, &new_run.result, &new_run.mix));
+        // Refused: of itself, of no mix, of a run not there, of an airfoil
+        // with another run; the project unchanged.
+        let own = vec![MixSource { run: Some(4), name: "Mix".into(), weight: 1.0, locked: false }];
+        assert_eq!(project.mix_update_refusal(4, &own).as_deref(), Some("A mix cannot be one of its own sources."));
+        assert_eq!(project.mix_update_refusal(2, &sources).as_deref(), Some("Run 2 is not a mix."));
+        assert_eq!(project.mix_update_refusal(9, &sources).as_deref(), Some("Run 9 is no longer in the project."));
+        project.runs.push(Arc::new(fitted(5, key, &a, "2026-12-07T13:00:00.000000+01:00")));
+        project.next_run = 6;
+        let reason = "Mix of naca2412 and naca0012 has runs besides its mix, fitted to the outline that updating the mix would replace.";
+        assert_eq!(project.mix_update_refusal(4, &sources).as_deref(), Some(reason));
+        let kept = project.clone();
+        assert_eq!(project.replace_mix(4, outline, run).unwrap_err().0, reason);
+        assert_eq!(project, kept);
     }
 }

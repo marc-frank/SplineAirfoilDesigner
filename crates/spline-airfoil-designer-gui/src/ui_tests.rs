@@ -1357,7 +1357,7 @@ fn a_save_finished_later_is_of_the_project_as_it_was() {
     assert!(!h.state().projects.modified && h.state().saved_later.is_none());
     assert_eq!(h.state().status, "Went on");
     assert_eq!(h.state().projects.path.as_deref(), Some(std::path::Path::new("fsa/1/saved.asfproj")));
-    // Its file is of format 3 now: a later Save does not ask to convert it.
+    // Its file is of format 4 now: a later Save does not ask to convert it.
     let read_version = h.state().projects.file.as_ref().unwrap().read_version.clone();
     assert_eq!(read_version.as_deref(), Some(spline_airfoil_designer::project::v3::FORMAT_VERSION));
     // A fit ended while the browser wrote: its run is not in the file, the
@@ -6233,8 +6233,8 @@ fn a_run_deleted_while_measured_is_restored_with_its_measures() {
     assert!(matches!(cell, crate::runs::Cell::Float(_)), "{cell:?}");
 }
 
-/// Saving over a file of format 1 or 2 asks first: format 3 is what
-/// versions before 0.3 cannot open. Cancel leaves the file as it was;
+/// Saving over a file of an older format asks first: format 4 is what
+/// versions before 0.4 cannot open. Cancel leaves the file as it was;
 /// Convert saves the project to it, and a later Save does not ask again.
 /// Asked between Save and the action that asked to save first, the action
 /// goes on once the file is converted.
@@ -6244,7 +6244,7 @@ fn saving_over_an_older_file_asks_first() {
     use egui_kittest::kittest::Queryable;
     const PYTHON: &[u8] = include_bytes!("../../spline-airfoil-designer/tests/fixtures/python.asfproj");
     const ASKED: &str =
-        "python.asfproj was saved by an older version. Saving converts it to format 3, which versions before 0.3 cannot open.";
+        "python.asfproj was saved by an older version. Saving converts it to format 4, which versions before 0.4 cannot open.";
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("python.asfproj");
     std::fs::write(&path, PYTHON).unwrap();
@@ -6269,7 +6269,7 @@ fn saving_over_an_older_file_asks_first() {
     assert!(h.state().dialog.is_none());
     assert_eq!(h.state().status, "Save cancelled");
     assert_eq!(std::fs::read(&path).unwrap(), PYTHON);
-    // Convert: the file is of format 3.
+    // Convert: the file is of format 4.
     h.state_mut().on_save_project();
     h.run_steps(3);
     h.get_by_label("Convert python.asfproj").click();
@@ -6277,7 +6277,7 @@ fn saving_over_an_older_file_asks_first() {
     assert!(h.state().dialog.is_none());
     assert_eq!(h.state().status, saved);
     let text = std::fs::read_to_string(&path).unwrap();
-    assert!(text.starts_with("{\"format_version\":3,"), "{}", &text[..80]);
+    assert!(text.starts_with("{\"format_version\":4,"), "{}", &text[..80]);
     assert_eq!(read_project(&path).runs.len(), h.state().projects.runs().len());
     // Asked once: the next Save saves at once.
     h.state_mut().set_status("");
@@ -6305,6 +6305,28 @@ fn saving_over_an_older_file_asks_first() {
     assert_eq!(h.state().status, "New project");
     assert!(h.state().projects.file.is_none());
     assert_eq!(read_project(&path).airfoils.len(), 2, "the airfoil added is in the file");
+
+    // A file of format 3 (release 0.3) is asked about too; one of format 4
+    // is not.
+    const FORMAT3: &[u8] = include_bytes!("../../spline-airfoil-designer/tests/fixtures/format3.asfproj");
+    let three = dir.path().join("three.splineairfoil");
+    std::fs::write(&three, FORMAT3).unwrap();
+    let mut h = harness();
+    assert!(h.state_mut().open_project(&three));
+    h.run_steps(2);
+    h.state_mut().on_save_project();
+    h.run_steps(3);
+    let question = "three.splineairfoil was saved by an older version. Saving converts it to format 4, which versions before 0.4 cannot open.";
+    assert!(matches!(&h.state().dialog, Some(Dialog::Confirm(c)) if c.message == question));
+    h.get_by_label(&format!("Convert {}", crate::dialogs::button_object("three.splineairfoil", "project"))).click();
+    h.run_steps(3);
+    assert!(std::fs::read_to_string(&three).unwrap().starts_with("{\"format_version\":4,"));
+    let mut h = harness();
+    assert!(h.state_mut().open_project(&three));
+    h.run_steps(2);
+    h.state_mut().on_save_project();
+    assert!(h.state().dialog.is_none());
+    assert_eq!(h.state().status, format!("Saved {}", three.display()));
 }
 
 /// The user's airfoil library opens in the window and is saved as File >
@@ -6340,7 +6362,7 @@ fn a_real_project_opens_and_is_saved_in_the_window() {
     assert!(h.state().status.starts_with("Opened "), "{}", h.state().status);
     let opened = h.state().projects.file.clone().unwrap();
     let version = opened.read_version.clone().unwrap();
-    assert!(version.starts_with("1.") || version.starts_with("2."), "{version}");
+    assert_ne!(version, spline_airfoil_designer::project::v3::FORMAT_VERSION, "of an older format");
     println!(
         "{}: format {version}, {} airfoils, {} runs, {} searches, opened in {opened_at:.2?} ({frames} frames)",
         path.display(),
@@ -6353,7 +6375,7 @@ fn a_real_project_opens_and_is_saved_in_the_window() {
     // Save asks before it converts the file.
     h.state_mut().on_save_project();
     h.run_steps(3);
-    let asked = matches!(&h.state().dialog, Some(Dialog::Confirm(c)) if c.message.ends_with("Saving converts it to format 3, which versions before 0.3 cannot open."));
+    let asked = matches!(&h.state().dialog, Some(Dialog::Confirm(c)) if c.message.ends_with("Saving converts it to format 4, which versions before 0.4 cannot open."));
     assert!(asked, "the question before converting");
     h.state_mut().file_slice = std::time::Duration::from_millis(5);
     let started = Instant::now();
@@ -6376,7 +6398,7 @@ fn a_real_project_opens_and_is_saved_in_the_window() {
     let kept = h.state().projects.file.clone().unwrap();
     assert_eq!(kept.read_version.as_deref(), Some(spline_airfoil_designer::project::v3::FORMAT_VERSION));
     let size = std::fs::metadata(&path).unwrap().len();
-    println!("  saved as format 3 in {saved_at:.2?} ({frames} frames): {:.1} MB", size as f64 / 1e6);
+    println!("  saved as format 4 in {saved_at:.2?} ({frames} frames): {:.1} MB", size as f64 / 1e6);
     let started = Instant::now();
     let again = read_project(&path);
     println!("  read again in {:.2?}", started.elapsed());
@@ -11446,7 +11468,7 @@ fn normalize_and_align_transforms_the_shown_run_alone() {
     assert!(app.projects.modified);
     // Saved and read back, with the transform.
     let bytes = spline_airfoil_designer::project::v3::project_bytes(file).unwrap();
-    let spline_airfoil_designer::project::v3::Opened::Format3(reader) = spline_airfoil_designer::project::v3::open(bytes).unwrap() else { panic!("format 3") };
+    let spline_airfoil_designer::project::v3::Opened::Current(reader) = spline_airfoil_designer::project::v3::open(bytes).unwrap() else { panic!("format 4") };
     let read = reader.finish().unwrap().project;
     assert_eq!(read.run(3).unwrap().transform, Some(chord));
     assert_eq!(read.run(2).unwrap().transform, None);

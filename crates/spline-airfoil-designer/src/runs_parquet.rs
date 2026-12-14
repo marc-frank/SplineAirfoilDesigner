@@ -236,7 +236,7 @@ mod tests {
     use parquet::file::reader::{FileReader, SerializedFileReader};
     use parquet::record::Field;
 
-    const FORMAT3: &[u8] = include_bytes!("../tests/fixtures/format3.asfproj");
+    const GOLDEN: &[u8] = include_bytes!("../tests/fixtures/format4.splineairfoil");
     const PYTHON: &[u8] = include_bytes!("../tests/fixtures/python.asfproj");
 
     fn project(bytes: &[u8]) -> ProjectFile {
@@ -329,7 +329,7 @@ mod tests {
     /// (imported: those not measured, null), written and read back.
     #[test]
     fn the_runs_read_back_bit_for_bit() {
-        let measured = project(FORMAT3);
+        let measured = project(GOLDEN);
         let (groups, _, held) = round_trip(&measured, ROW_GROUP);
         assert_eq!(groups, 1);
         // Every kind of column held a value somewhere.
@@ -351,7 +351,7 @@ mod tests {
     fn the_columns_have_real_types() {
         let order = default_order();
         let mut bytes = Vec::new();
-        write(&project(FORMAT3), &order, &mut bytes).unwrap();
+        write(&project(GOLDEN), &order, &mut bytes).unwrap();
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("runs.parquet");
         std::fs::write(&path, &bytes).unwrap();
@@ -374,7 +374,7 @@ mod tests {
     /// An order that leaves a column out, or names one twice, is refused.
     #[test]
     fn every_column_is_written_once() {
-        let measured = project(FORMAT3);
+        let measured = project(GOLDEN);
         let mut order = default_order();
         order.pop();
         assert!(write(&measured, &order, Vec::new()).is_err());

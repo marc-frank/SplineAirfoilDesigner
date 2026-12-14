@@ -721,7 +721,8 @@ mod tests {
     /// column of one type.
     #[test]
     fn cells_are_of_their_columns_kind() {
-        for bytes in [&include_bytes!("../tests/fixtures/format3.asfproj")[..], &include_bytes!("../tests/fixtures/python.asfproj")[..]] {
+        let fixtures = [&include_bytes!("../tests/fixtures/format4.splineairfoil")[..], &include_bytes!("../tests/fixtures/format3.asfproj")[..], &include_bytes!("../tests/fixtures/python.asfproj")[..]];
+        for bytes in fixtures {
             let project = crate::project::v3::open(bytes.to_vec()).unwrap().finish().unwrap().project;
             for run in &project.runs {
                 let of = Of::airfoil(project.airfoil(run.airfoil));

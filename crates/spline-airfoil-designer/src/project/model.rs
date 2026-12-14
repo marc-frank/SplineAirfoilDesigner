@@ -70,21 +70,56 @@ pub struct Run {
     /// fitted.
     pub transform: Option<Chord>,
     /// Of a run that is a mix of other airfoils' fits
-    /// ([`crate::mixing`]): the airfoils mixed and their weights, as they
-    /// were when it was mixed (copies: renaming or deleting an airfoil
-    /// later changes nothing here). Its curve is the exact mix, which no
-    /// optimizer fitted. None: a fit.
+    /// ([`crate::mixing`]): what it was mixed of, a source a fit, by its
+    /// number where known, with its airfoil's name, its weight and its
+    /// lock, so that the mix can be adjusted later
+    /// ([`crate::mixing::resolve_sources`]). Its curve is the exact mix,
+    /// which no optimizer fitted. None: a fit.
     pub mix: Option<Vec<MixSource>>,
 }
 
-/// An airfoil a mix was made of, with its weight.
+/// A fit a mix was made of: the run by its number, its airfoil's name,
+/// its weight and whether its weight was locked.
+///
+/// The number is a reference: run numbers are never given again, so it
+/// names that run as long as the project holds it (a fit run again with
+/// the same settings keeps the number, 19.16.4, and the reference follows
+/// it). Deleting the run leaves the reference as it is, naming no run:
+/// the source is gone, and a file saved then leaves it out. The name is a
+/// copy, what the airfoil was called when it was mixed: by it a source
+/// whose run is gone finds its airfoil's newest fit again.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MixSource {
+    /// The number of the run or fit mixed; None where not known (a mix
+    /// read from a file of format 3, or one whose run was gone when its
+    /// file was saved).
+    pub run: Option<u32>,
     /// What the airfoil was called ([`Outline::display_name`]).
     pub name: String,
     /// Its weight in the mix: at least 0, the weights of a mix adding up
     /// to 1.
     pub weight: f64,
+    /// Its weight was locked: adjusting the mix keeps it.
+    pub locked: bool,
+}
+
+impl MixSource {
+    /// Whether it is the same source in a mix as `other`: the same run,
+    /// airfoil name and weight. The lock is not compared: it says how the
+    /// mix is adjusted, not what it is.
+    pub fn same_source(&self, other: &MixSource) -> bool {
+        self.run == other.run && self.name == other.name && self.weight == other.weight
+    }
+}
+
+/// Whether two runs' mixes are the same: both none, or the same sources
+/// ([`MixSource::same_source`]) in the same order.
+fn same_mix(a: Option<&[MixSource]>, b: Option<&[MixSource]>) -> bool {
+    match (a, b) {
+        (None, None) => true,
+        (Some(a), Some(b)) => a.len() == b.len() && a.iter().zip(b).all(|(s, t)| s.same_source(t)),
+        _ => false,
+    }
 }
 
 /// How a tolerance search ended, as it measured it.
@@ -204,11 +239,17 @@ impl ProjectFile {
     /// zeros) is the same airfoil, which keeps the decimals it was fitted
     /// with.
     pub fn add_airfoil(&mut self, outline: Outline) -> AirfoilKey {
-        let same = |a: &Outline| a.coordinates == outline.coordinates && a.filename == outline.filename && a.name == outline.name;
-        if let Some(kept) = self.airfoils.iter().find(|a| same(&a.outline)) {
-            return kept.key;
+        match self.held_airfoil(&outline) {
+            Some(key) => key,
+            None => self.push_airfoil(outline),
         }
-        self.push_airfoil(outline)
+    }
+
+    /// The key of the airfoil of the same points and names as `outline`
+    /// ([`Self::add_airfoil`]), if the project holds one.
+    fn held_airfoil(&self, outline: &Outline) -> Option<AirfoilKey> {
+        let same = |a: &Outline| a.coordinates == outline.coordinates && a.filename == outline.filename && a.name == outline.name;
+        self.airfoils.iter().find(|a| same(&a.outline)).map(|a| a.key)
     }
 
     /// Adds outlines as [`Self::add_airfoil`] adds each, in their order,
@@ -302,14 +343,75 @@ impl ProjectFile {
     /// Adds a mix stored as an airfoil of its own
     /// ([`crate::mixing::stored_mix`]): its outline (a new airfoil, or the
     /// one of the same points and names the project holds) and its run,
-    /// which takes the next number. Returns the airfoil's key and the run's
-    /// number; an error, the project unchanged, where there is no number
-    /// left to give.
+    /// which takes the next number. A mix added again is not added twice:
+    /// by the rule of every run (19.16.4, [`Run::same_fit`]), a run of
+    /// that airfoil that is the same mix (the same sources and weights, on
+    /// the same cut and settings, which the same outline gives) takes the
+    /// new run in its place and keeps its number. Returns the airfoil's
+    /// key and the run's number; an error, the project unchanged, where
+    /// there is no number left to give.
     pub fn add_mix(&mut self, outline: Outline, run: Run) -> Result<(AirfoilKey, u32)> {
+        let held = self.held_airfoil(&outline);
+        let run = Run { airfoil: held.unwrap_or(AirfoilKey(0)), search: None, ..run };
+        if let Some(i) = held.and_then(|_| self.runs.iter().position(|r| r.same_fit(&run))) {
+            let number = self.runs[i].number;
+            self.runs[i] = Arc::new(Run { number, ..run });
+            return Ok((self.runs[i].airfoil, number));
+        }
         let number = self.take_run_number()?;
         let key = self.add_airfoil(outline);
-        self.runs.push(Arc::new(Run { number, airfoil: key, search: None, ..run }));
+        self.runs.push(Arc::new(Run { number, airfoil: key, ..run }));
         Ok((key, number))
+    }
+
+    /// Why mix run `number` cannot be updated in place to a mix of
+    /// `sources` ([`Self::replace_mix`]); None where it can. It cannot
+    /// where the project no longer holds it, where it is no mix, where
+    /// its airfoil has runs or searches besides it (they were fitted to
+    /// the outline the update replaces, which would no longer be theirs),
+    /// or where `sources` name the run itself (a mix is made of fits that
+    /// are there before it). The reason is a sentence in the active
+    /// language, for the button that would update it.
+    pub fn mix_update_refusal(&self, number: u32, sources: &[MixSource]) -> Option<String> {
+        let Some(run) = self.run(number) else {
+            return Some(crate::i18n::tf("core-mix-update-gone", &[("run", number.into())]));
+        };
+        if !run.is_mix() || run.search.is_some() {
+            return Some(crate::i18n::tf("core-mix-update-not-mix", &[("run", number.into())]));
+        }
+        let Some(airfoil) = self.airfoil(run.airfoil) else {
+            return Some(crate::i18n::tf("core-project-run-airfoil-missing", &[("run", number.into())]));
+        };
+        let others = self.runs_of(run.airfoil).any(|r| r.number != number) || self.searches.iter().any(|s| s.airfoil == run.airfoil);
+        if others {
+            return Some(crate::i18n::tf("core-mix-update-other-runs", &[("airfoil", airfoil.outline.display_name().into())]));
+        }
+        if sources.iter().any(|s| s.run == Some(number)) {
+            return Some(crate::i18n::t("core-mix-update-own-source"));
+        }
+        None
+    }
+
+    /// Updates mix run `number` in place (Update mix): its airfoil's
+    /// outline becomes `outline` and the run becomes `run` (a stored mix,
+    /// [`crate::mixing::stored_mix`]), the airfoil keeping its key and the
+    /// run its number, so that what names them (the selection, another
+    /// mix made of this one) names the update. Refused, the project
+    /// unchanged, where [`Self::mix_update_refusal`] gives a reason, and
+    /// for a run that is no mix. Returns the airfoil's key.
+    pub fn replace_mix(&mut self, number: u32, outline: Outline, run: Run) -> Result<AirfoilKey> {
+        let Some(sources) = run.mix.as_deref() else {
+            return Err(Error::new(crate::i18n::tf("core-mix-update-not-mix", &[("run", number.into())])));
+        };
+        if let Some(reason) = self.mix_update_refusal(number, sources) {
+            return Err(Error::new(reason));
+        }
+        let at = self.runs.binary_search_by_key(&number, |r| r.number).map_err(|_| Error::new(crate::i18n::tf("core-mix-update-gone", &[("run", number.into())])))?;
+        let key = self.runs[at].airfoil;
+        let a = self.airfoils.binary_search_by_key(&key, |a| a.key).map_err(|_| Error::new(crate::i18n::tf("core-project-run-airfoil-missing", &[("run", number.into())])))?;
+        self.airfoils[a] = Arc::new(ProjectAirfoil { key, outline });
+        self.runs[at] = Arc::new(Run { number, airfoil: key, search: None, ..run });
+        Ok(key)
     }
 
     /// The runs of an airfoil, the fits of its searches among them, by
@@ -413,12 +515,12 @@ impl Run {
     /// takes its place and number (19.16.4): both runs of their own, of the
     /// same airfoil, cut and settings ([`Fitted`]); with a tolerance, also
     /// with as many control points per section. A mix is the same as a mix
-    /// of the same airfoils and weights only: a fit never takes a mix's
-    /// place, nor a mix a fit's.
+    /// of the same sources and weights only ([`MixSource::same_source`]):
+    /// a fit never takes a mix's place, nor a mix a fit's.
     pub fn same_fit(&self, fit: &Run) -> bool {
         self.search.is_none()
             && fit.search.is_none()
-            && self.mix == fit.mix
+            && same_mix(self.mix.as_deref(), fit.mix.as_deref())
             && same_fit(self.fitted(), fit.fitted())
             && (self.optimization_config.tolerance.is_none() || self.result.section_counts() == fit.result.section_counts())
     }

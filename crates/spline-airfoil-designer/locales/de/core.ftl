@@ -113,6 +113,13 @@ core-mix-message = { $count ->
    *[other] Aus { $count } Anpassungen nach Gewicht gemischt.
 }
 core-mix-no-chord = Eine zu mischende Anpassung hat keine Sehne: Kein Punkt ihrer Kurve liegt weiter vom Mittelpunkt ihrer Enden entfernt als diese.
+# Warum eine gespeicherte Mischung nicht an ihrer Stelle aktualisiert
+# werden kann (Mischung aktualisieren); $run ist die Nummer des
+# Mischungslaufs, $airfoil der Name des Mischungsprofils.
+core-mix-update-gone = Lauf { $run } ist nicht mehr im Projekt.
+core-mix-update-not-mix = Lauf { $run } ist keine Mischung.
+core-mix-update-other-runs = { $airfoil } hat neben seiner Mischung weitere Läufe, angepasst an die Kontur, die das Aktualisieren der Mischung ersetzen würde.
+core-mix-update-own-source = Eine Mischung kann nicht eine ihrer eigenen Quellen sein.
 
 ## Der Anpassungsbericht (analysis.rs)
 
@@ -363,7 +370,7 @@ core-serde-found-unit = leerer Wert
 core-serde-found-sequence = Liste
 core-serde-found-map = Objekt
 core-serde-expected-float = eine Zahl oder „NaN“, „Infinity“ oder „-Infinity“
-core-serde-expected-version = die ganze Zahl 3 oder ein Versionstext
+core-serde-expected-version = die ganze Zahl 3 oder 4 oder ein Versionstext
 core-serde-expected-whole = eine ganze Zahl
 core-serde-expected-unsigned = eine ganze Zahl von 0 bis 4294967295
 core-serde-expected-signed = eine ganze Zahl von -2147483648 bis 2147483647
@@ -411,7 +418,7 @@ core-import-search-continuity = Suche { $search }: Die Stetigkeit „{ $named }�
 core-project-not-project = Die Datei ist keine Projektdatei: { $reason }.
 core-project-holds-none = Die Datei ist keine Projektdatei, denn sie enthält kein Projekt.
 core-project-version-invalid = Die Projektdateiversion { $version } ist ungültig.
-core-project-format3-begin = Ein Projekt des Formats 3 muss mit seiner format_version beginnen.
+core-project-format-begin = Ein Projekt des Formats { $format } muss mit seiner format_version beginnen.
 core-project-version-unsupported = Die Projektdateiversion { $version } wird nicht unterstützt. Dafür wird eine neuere Version der Anwendung benötigt.
 core-project-airfoil-id-twice = Profil { $airfoil }: Ein anderes Profil hat dieselbe Id.
 # Was std zu einer Datei sagt, die nicht UTF-8 ist.
@@ -467,6 +474,7 @@ core-check-transform-one-point = seine Nase und Hinterkante fallen zusammen
 core-check-mix-empty = sie nennt keine Profile
 core-check-mix-weights = ihre Gewichte müssen endlich und mindestens 0 sein und sich zu 1 addieren
 core-check-mix-of-fit = eine Anpassung einer Suche kann keine Mischung sein
+core-check-mix-of-itself = sie nennt ihren eigenen Lauf als Quelle
 core-check-no-fits = sie hat keine Anpassungen
 core-check-ended-on = sie endete nicht mit einer ihrer Anpassungen
 core-check-fit-airfoil = ihr Profil ist nicht das ihrer Suche

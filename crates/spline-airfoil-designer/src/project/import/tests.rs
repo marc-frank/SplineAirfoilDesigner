@@ -46,7 +46,7 @@ fn imported(bytes: &[u8]) -> (LoadedProject, [usize; 3]) {
 
 /// The project of a file of format 3.
 fn read(bytes: Vec<u8>) -> ProjectFile {
-    let Ok(Opened::Format3(reader)) = open(bytes) else { panic!("not of format 3") };
+    let Ok(Opened::Current(reader)) = open(bytes) else { panic!("not of format 3") };
     let loaded = reader.finish().unwrap();
     assert!(loaded.warnings.is_empty());
     loaded.project
@@ -712,7 +712,7 @@ fn imported_whole(var: &str, retired: bool, paths_of: fn(usize) -> [usize; 3]) {
     let saved = std::fs::read(&copy).unwrap();
     assert!(saved == project_bytes(&p).unwrap(), "the file saved in steps is the file of the project");
     let started = Instant::now();
-    let Ok(Opened::Format3(mut reader)) = open(saved.clone()) else { panic!("not of format 3") };
+    let Ok(Opened::Current(mut reader)) = open(saved.clone()) else { panic!("not of format 3") };
     let mut read_steps = 0usize;
     while reader.advance() {
         read_steps += 1;
@@ -759,7 +759,7 @@ fn imported_whole(var: &str, retired: bool, paths_of: fn(usize) -> [usize; 3]) {
     let measured = project_bytes(&full).unwrap();
     let measured_written_at = started.elapsed();
     let started = Instant::now();
-    let Ok(Opened::Format3(reader)) = open(measured.clone()) else { panic!("not of format 3") };
+    let Ok(Opened::Current(reader)) = open(measured.clone()) else { panic!("not of format 3") };
     let back = reader.finish().unwrap();
     let measured_read_at = started.elapsed();
     println!(

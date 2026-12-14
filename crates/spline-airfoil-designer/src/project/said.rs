@@ -116,7 +116,7 @@ fn unexpected(said: &str) -> String {
 fn expected(said: &str) -> String {
     let id = match said {
         "a number or 'NaN', 'Infinity' or '-Infinity'" => "core-serde-expected-float",
-        "the integer 3 or a version text" => "core-serde-expected-version",
+        "the integer 3 or 4, or a version text" => "core-serde-expected-version",
         "a whole number" => "core-serde-expected-whole",
         "a whole number from 0 to 4294967295" => "core-serde-expected-unsigned",
         "a whole number from -2147483648 to 2147483647" => "core-serde-expected-signed",

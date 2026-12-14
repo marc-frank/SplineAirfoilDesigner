@@ -1066,9 +1066,9 @@ pub struct ProjectReader {
     airfoils: Option<Items<ProjectAirfoil>>,
     /// The text is not what the steps take it for.
     whole: bool,
-    /// Sent here by the dispatch of format 3 ([`super::v3::open`]), which
-    /// reads a file that begins with a format_version of major 3 itself:
-    /// one of major 3 found here did not come first.
+    /// Sent here by the dispatch of formats 3 and 4 ([`super::v3::open`]),
+    /// which reads a file that begins with a format_version of major 3 or
+    /// 4 itself: one of those found here did not come first.
     dispatched: bool,
     /// Read for the import into the project of format 3
     /// ([`super::import`]), which keeps the settings as they were set and
@@ -1258,8 +1258,8 @@ impl ProjectReader {
             Error::new(crate::i18n::tf("core-project-version-invalid", &[("version", bspline_varpro::numfmt::quoted(&version).into())]))
         })?;
         if major > 2 {
-            if major == 3 && dispatched {
-                bail!("{}", crate::i18n::t("core-project-format3-begin"));
+            if super::v3::read_here(major) && dispatched {
+                bail!("{}", crate::i18n::tf("core-project-format-begin", &[("format", major.to_string().into())]));
             }
             bail!("{}", crate::i18n::tf("core-project-version-unsupported", &[("version", version.as_str().into())]));
         }

@@ -1979,15 +1979,16 @@ impl App {
     /// after the dialog that writes it, or when the browser has written it.
     /// Not saved (cancelled, or failed), nothing goes on.
     ///
-    /// A project read from a file of format 1 or 2 is saved over it only
-    /// when the user says so: format 3 is what versions before 0.3 cannot
-    /// open. Saved once, it is of format 3, and is not asked about again.
+    /// A project read from a file of an older format (1, 2 or 3) is saved
+    /// over it only when the user says so: format 4 is what versions before
+    /// 0.4 cannot open. Saved once, it is of format 4, and is not asked
+    /// about again.
     pub fn save_project_then(&mut self, then: Option<Box<dyn FnOnce(&mut App)>>) {
         let Some(path) = self.projects.path.clone().filter(|_| self.projects.file.is_some()) else {
             self.on_save_project_as();
             return self.go_on_when_saved(then);
         };
-        let older = self.projects.file.as_ref().and_then(|f| f.read_version.as_deref()).is_some_and(|v| major_version(v) < 3);
+        let older = self.projects.file.as_ref().and_then(|f| f.read_version.as_deref()).is_some_and(|v| major_version(v) < major_version(v3::FORMAT_VERSION));
         if older {
             return self.ask_to_convert(path, then);
         }
@@ -2171,7 +2172,7 @@ impl App {
                     self.projects.path = Some(path.clone());
                     self.store.add_recent(&path);
                 }
-                self.saved_as_format_3();
+                self.saved_in_current_format();
                 // A project that changed while it was written (a fit
                 // ended) holds what the file does not.
                 if self.projects.stamp == stamp {
@@ -2194,7 +2195,7 @@ impl App {
     pub fn project_saved(&mut self, path: PathBuf) {
         self.projects.path = Some(path.clone());
         self.store.add_recent(&path);
-        self.saved_as_format_3();
+        self.saved_in_current_format();
         let later = self.saved_later.take();
         if later.as_ref().is_none_or(|l| l.stamp == self.projects.stamp) {
             self.projects.modified = false;
@@ -2204,9 +2205,9 @@ impl App {
         }
     }
 
-    /// The project's file is of format 3 now, whatever it was read from:
-    /// a later Save does not ask before converting it.
-    fn saved_as_format_3(&mut self) {
+    /// The project's file is of the format written now, whatever it was
+    /// read from: a later Save does not ask before converting it.
+    fn saved_in_current_format(&mut self) {
         if let Some(file) = self.projects.file.as_mut() {
             file.read_version = Some(v3::FORMAT_VERSION.to_string());
         }

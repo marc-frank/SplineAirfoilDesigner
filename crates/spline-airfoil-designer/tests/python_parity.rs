@@ -179,7 +179,7 @@ fn projects_round_trip_with_python() {
     assert!(project.runs.iter().all(|r| r.airfoil == project.airfoils[0].key));
     // Rust writes what it read, field for field, in its own format.
     let bytes = project_bytes(project).unwrap();
-    let Ok(Opened::Format3(reader)) = open(bytes.clone()) else { panic!("not written in format 3") };
+    let Ok(Opened::Current(reader)) = open(bytes.clone()) else { panic!("not written in format 4") };
     let again = reader.finish().unwrap();
     assert!(again.warnings.is_empty(), "{:?}", again.warnings);
     assert_eq!(again.project, ProjectFile { read_version: Some(FORMAT_VERSION.into()), ..project.clone() });

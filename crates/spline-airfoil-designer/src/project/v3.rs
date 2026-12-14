@@ -1,11 +1,14 @@
-//! Project files of format 3: one strict UTF-8 JSON object whose first
-//! member is `"format_version": 3` (files written before the version was a
-//! counting integer have `"3.x.y"`), shaped the way the project is (an
-//! airfoil holds its runs and searches, a search its fits) and written one
-//! compact record per line.
+//! Project files of formats 3 and 4: one strict UTF-8 JSON object whose
+//! first member is `"format_version": 4` (`3` in a file of format 3; files
+//! written before the version was a counting integer have `"3.x.y"`),
+//! shaped the way the project is (an airfoil holds its runs and searches,
+//! a search its fits) and written one compact record per line. Format 4
+//! is format 3 with the references of a mix to the runs it was mixed of
+//! (and their locks): a file of format 3 is one of format 4 whose mixes
+//! name no runs, and both are read by one reader.
 //!
 //! [`open`] sends a file to the reader of its format by its first member.
-//! [`ProjectReader`] reads format 3 a unit at a time: a member of the head,
+//! [`ProjectReader`] reads formats 3 and 4 a unit at a time: a member of the head,
 //! a member of an airfoil's head, a run, or a search with its fits. A unit
 //! is found with a scanner that looks at brackets and strings only, so
 //! where the lines break does not matter, and decoded once from its own
@@ -40,10 +43,19 @@ use crate::models::{
 };
 use crate::{bail, Error, Result, Vec2};
 
-/// The version this module writes, a counting integer: `3`, written as
-/// the JSON integer. It reads that and the texts `"3.y.z"` the format was
-/// written with before, ignoring the keys it does not know.
-pub const FORMAT_VERSION: &str = "3";
+/// The version this module writes, a counting integer: `4`, written as
+/// the JSON integer. It reads that, `3`, and the texts `"3.y.z"` format 3
+/// was written with before, ignoring the keys it does not know.
+pub const FORMAT_VERSION: &str = "4";
+
+/// The oldest and the newest major version [`ProjectReader`] reads.
+const READ_MAJORS: std::ops::RangeInclusive<u32> = 3..=4;
+
+/// Whether a file whose format_version has major `major` is read by
+/// [`ProjectReader`] (3 and 4), and must then begin with its version.
+pub(crate) fn read_here(major: u32) -> bool {
+    READ_MAJORS.contains(&major)
+}
 
 const BOM: &[u8] = b"\xef\xbb\xbf";
 
@@ -58,8 +70,8 @@ const CHUNK: usize = 1 << 20;
 /// says it is done, then [`Self::finish`]; dropping it gives the reading
 /// up.
 pub enum Opened {
-    /// Format 3.
-    Format3(ProjectReader),
+    /// Formats 3 and 4.
+    Current(ProjectReader),
     /// Formats 1 and 2, read by the reader of release 0.2 and imported.
     Older(Import),
 }
@@ -68,7 +80,7 @@ impl Opened {
     /// The share of the reading that is done, 0 to 1.
     pub fn progress(&self) -> f32 {
         match self {
-            Opened::Format3(reader) => reader.progress(),
+            Opened::Current(reader) => reader.progress(),
             Opened::Older(import) => import.progress(),
         }
     }
@@ -77,7 +89,7 @@ impl Opened {
     /// found.
     pub fn advance(&mut self) -> bool {
         match self {
-            Opened::Format3(reader) => reader.advance(),
+            Opened::Current(reader) => reader.advance(),
             Opened::Older(import) => import.advance(),
         }
     }
@@ -86,7 +98,7 @@ impl Opened {
     /// Errors name the place that is wrong.
     pub fn finish(self) -> Result<LoadedProject> {
         match self {
-            Opened::Format3(reader) => reader.finish(),
+            Opened::Current(reader) => reader.finish(),
             Opened::Older(import) => import.finish(),
         }
     }
@@ -94,10 +106,10 @@ impl Opened {
 
 /// Opens the bytes of a project file. A byte order mark is skipped and
 /// what is not UTF-8 is refused, the same on desktop and in the browser. A
-/// file whose first member is a format_version of major 3 goes to
+/// file whose first member is a format_version of major 3 or 4 goes to
 /// [`ProjectReader`]; any other to the reader of formats 1 and 2, which
 /// takes its members in any order and a file without a version for one of
-/// 1.0.0, and then to the [`Import`]. A version above 3, or one that does
+/// 1.0.0, and then to the [`Import`]. A version above 4, or one that does
 /// not parse, is refused here.
 pub fn open(mut bytes: Vec<u8>) -> Result<Opened> {
     if bytes.starts_with(BOM) {
@@ -121,10 +133,10 @@ pub fn open(mut bytes: Vec<u8>) -> Result<Opened> {
         None => {
             bail!("{}", crate::i18n::tf("core-project-version-invalid", &[("version", bspline_varpro::numfmt::quoted(&version).into())]))
         }
-        Some(major) if major > 3 => {
+        Some(major) if major > *READ_MAJORS.end() => {
             bail!("{}", crate::i18n::tf("core-project-version-unsupported", &[("version", version.as_str().into())]))
         }
-        Some(3) => Ok(Opened::Format3(ProjectReader::new(text.into_bytes(), start, end))),
+        Some(major) if read_here(major) => Ok(Opened::Current(ProjectReader::new(text.into_bytes(), start, end))),
         Some(_) => Ok(Opened::Older(Import::new(text))),
     }
 }
@@ -210,9 +222,9 @@ impl Serialize for F64 {
     }
 }
 
-/// The format_version of a file of format 3: the integer 3, or a text of
-/// major 3 (`"3.0.0"`), as files were written before the version was a
-/// counting integer; as its text.
+/// The format_version of a file of format 3 or 4: the integer 3 or 4, or a
+/// text of major 3 (`"3.0.0"`), as files were written before the version
+/// was a counting integer; as its text.
 #[derive(Debug)]
 struct Version(String);
 
@@ -223,7 +235,7 @@ impl<'de> Deserialize<'de> for Version {
             type Value = Version;
 
             fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
-                f.write_str("the integer 3 or a version text")
+                f.write_str("the integer 3 or 4, or a version text")
             }
 
             fn visit_u64<E: de::Error>(self, v: u64) -> std::result::Result<Version, E> {
@@ -701,16 +713,20 @@ record! {
 }
 
 record! {
-    /// An airfoil a mix was made of, with its weight.
+    /// A fit a mix was made of: the number of its run (format 4; absent:
+    /// not known), its airfoil's name, its weight and its lock (absent:
+    /// not locked).
     struct MixSourceDto {
+        run: optional Whole<u32>,
         name: required String,
         weight: required F64,
+        locked: optional bool,
     }
 }
 
 record! {
-    /// A run of its own, an item of an airfoil's `runs`; `mix`, the
-    /// airfoils it mixes, only of a mix.
+    /// A run of its own, an item of an airfoil's `runs`; `mix`, the fits
+    /// it mixes, only of a mix.
     struct RunDto {
         number: required Whole<u32>,
         date: required String,
@@ -957,6 +973,27 @@ fn check_worst_point(worst: Option<usize>, points: usize) -> Said {
     match worst {
         Some(i) if i >= points => Err(crate::i18n::tf("core-check-worst-point", &[("point", i.into()), ("points", points.into())])),
         _ => Ok(()),
+    }
+}
+
+/// A mix's sources whose run the project does not hold read as sources
+/// of a run not known: the run was deleted before the file was saved (a
+/// number is never given again, so it names no other run), which is no
+/// error. `project.runs` are in order of their numbers.
+fn forget_gone_sources(project: &mut ProjectFile) {
+    let held = |runs: &[Arc<Run>], n: u32| runs.binary_search_by_key(&n, |r| r.number).is_ok();
+    for i in 0..project.runs.len() {
+        let gone = |s: &MixSource| s.run.is_some_and(|n| !held(&project.runs, n));
+        if !project.runs[i].mix.as_deref().is_some_and(|m| m.iter().any(gone)) {
+            continue;
+        }
+        let sources: Vec<MixSource> = project.runs[i]
+            .mix
+            .iter()
+            .flatten()
+            .map(|s| MixSource { run: s.run.filter(|&n| held(&project.runs, n)), ..s.clone() })
+            .collect();
+        Arc::make_mut(&mut project.runs[i]).mix = Some(sources);
     }
 }
 
@@ -1418,12 +1455,28 @@ fn check_transform(chord: &Chord) -> Said {
     Ok(())
 }
 
-/// What a mix was made of: at least one airfoil, and weights that are
-/// weights ([`crate::mixing::check_sources`]).
-fn mix_of(sources: List<MixSourceDto>) -> Said<Vec<MixSource>> {
-    let sources: Vec<MixSource> = sources.0.into_iter().map(|s| MixSource { name: s.name, weight: s.weight.0 }).collect();
-    crate::mixing::check_sources(&sources).map_err(|e| e.0)?;
+/// What mix run `number` was made of: at least one airfoil, weights that
+/// are weights ([`crate::mixing::check_sources`]), and none of its own
+/// run ([`check_mix`]). A run named that the file does not hold is known
+/// only at the end ([`ProjectReader::finish`]).
+fn mix_of(sources: List<MixSourceDto>, number: u32) -> Said<Vec<MixSource>> {
+    let sources: Vec<MixSource> = sources
+        .0
+        .into_iter()
+        .map(|s| MixSource { run: s.run.map(|n| n.0), name: s.name, weight: s.weight.0, locked: s.locked.unwrap_or(false) })
+        .collect();
+    check_mix(&sources, number)?;
     Ok(sources)
+}
+
+/// The reader's and the writer's check of what mix run `number` was made
+/// of: [`crate::mixing::check_sources`], and no source its own run.
+fn check_mix(sources: &[MixSource], number: u32) -> Said {
+    crate::mixing::check_sources(sources).map_err(|e| e.0)?;
+    if sources.iter().any(|s| s.run == Some(number)) {
+        return Err(crate::i18n::t("core-check-mix-of-itself"));
+    }
+    Ok(())
 }
 
 /// A run of its own of the file on `airfoil`, checked.
@@ -1436,7 +1489,7 @@ fn run_of(dto: RunDto, airfoil: &ProjectAirfoil, numbers: &mut Numbers) -> Check
     let mut result = result_of(dto.curve, dto.outcome);
     check_curve(&result, Some(spline_config.degree), sections_of(cut.as_ref())).map_err(Wrong::of("curve"))?;
     let transform = dto.transform.map(transform_of).transpose().map_err(Wrong::of("transform"))?;
-    let mix = dto.mix.map(mix_of).transpose().map_err(Wrong::of("mix"))?;
+    let mix = dto.mix.map(|m| mix_of(m, number)).transpose().map_err(Wrong::of("mix"))?;
     let loss_history = dto.history.map(history_of).transpose().map_err(Wrong::of("history"))?.unwrap_or_default();
     result.report = dto
         .report
@@ -1634,7 +1687,7 @@ impl AirfoilRead {
     }
 }
 
-/// Reads a project file of format 3 in steps, so that a window can show
+/// Reads a project file of format 3 or 4 in steps, so that a window can show
 /// how far the reading is and can give it up. A step ([`Self::advance`])
 /// reads one unit: a member of the head, a member of an airfoil's head, a
 /// run, or a search with its fits. Each unit is checked as it is read, and
@@ -1734,6 +1787,7 @@ impl ProjectReader {
         project.runs.sort_by_key(|r| r.number);
         project.searches.sort_by_key(|s| s.number);
         project.next_key = project.airfoils.len() as u32 + 1;
+        forget_gone_sources(&mut project);
         Ok(LoadedProject { project, warnings: vec![] })
     }
 
@@ -2456,15 +2510,27 @@ fn transform_view(run: &Run) -> Checked<Option<TransformView>> {
 
 #[derive(Serialize)]
 struct MixSourceView<'a> {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    run: Option<u32>,
     name: &'a str,
     weight: F64,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    locked: bool,
 }
 
-/// What a mix run was made of as written, checked as the reader checks it.
-fn mix_view(run: &Run) -> Checked<Option<Vec<MixSourceView<'_>>>> {
+/// What a mix run was made of as written, checked as the reader checks it:
+/// a run of a number `held` does not hold (sorted) is left out, as the
+/// reader would forget it ([`forget_gone_sources`]).
+fn mix_view<'a>(run: &'a Run, held: &[u32]) -> Checked<Option<Vec<MixSourceView<'a>>>> {
     let Some(sources) = &run.mix else { return Ok(None) };
-    crate::mixing::check_sources(sources).map_err(|e| Wrong::new("mix", e.0))?;
-    Ok(Some(sources.iter().map(|s| MixSourceView { name: &s.name, weight: F64(s.weight) }).collect()))
+    check_mix(sources, run.number).map_err(Wrong::of("mix"))?;
+    let view = |s: &'a MixSource| MixSourceView {
+        run: s.run.filter(|n| held.binary_search(n).is_ok()),
+        name: &s.name,
+        weight: F64(s.weight),
+        locked: s.locked,
+    };
+    Ok(Some(sources.iter().map(view).collect()))
 }
 
 #[derive(Serialize)]
@@ -2732,7 +2798,7 @@ struct HeadOf {
     next_search: u32,
 }
 
-/// Writes a project file of format 3 in steps to a [`Sink`], so that a
+/// Writes a project file of format 4 in steps to a [`Sink`], so that a
 /// window can show how far the saving is and can give it up. It writes the
 /// project as it was when the writer was made: its lists are copied as
 /// pointers, so the window may change the project meanwhile. A step
@@ -2748,6 +2814,9 @@ pub struct ProjectWriter<S: Sink> {
     runs: Vec<Vec<Arc<Run>>>,
     /// The searches of each airfoil, each with its fits.
     searches: Vec<Vec<(Arc<Search>, Vec<Arc<Run>>)>>,
+    /// The numbers of every run and fit, sorted: the runs a mix's source
+    /// can name.
+    held: Vec<u32>,
     next: Next,
     numbers: Numbers,
     /// The weight of the units written, and of all: the floats each holds,
@@ -2842,6 +2911,8 @@ impl<S: Sink> ProjectWriter<S> {
                 },
             }
         }
+        let mut held: Vec<u32> = project.runs.iter().map(|r| r.number).collect();
+        held.sort_unstable();
         let total = 8
             + project.airfoils.iter().map(|a| 2 * a.outline.coordinates.len() as u64 + 8).sum::<u64>()
             + runs.iter().flatten().map(|r| weight_of(r)).sum::<u64>()
@@ -2858,6 +2929,7 @@ impl<S: Sink> ProjectWriter<S> {
             airfoils: project.airfoils.clone(),
             runs,
             searches,
+            held,
             next: if failed.is_some() { Next::Done } else { Next::Head },
             numbers: Numbers::default(),
             written: 0,
@@ -3031,7 +3103,7 @@ impl<S: Sink> ProjectWriter<S> {
         }
         let (curve, outcome, history, report) = fit_parts(run, Some(config.degree), sections_of(run.cut.as_ref()), points.len())?;
         let transform = transform_view(run)?;
-        let mix = mix_view(run)?;
+        let mix = mix_view(run, &self.held)?;
         Ok(RunView {
             number: run.number,
             date: &run.timestamp,

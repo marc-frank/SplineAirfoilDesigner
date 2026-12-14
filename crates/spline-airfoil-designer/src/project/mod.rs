@@ -3,12 +3,12 @@
 //!
 //! The application keeps a project as [`ProjectFile`] has it: flat lists of
 //! airfoils, runs and searches, each run and search with the cut it was
-//! fitted on. It reads and writes files of format 3 ([`v3`]). Files of
-//! formats 1 and 2, which the Python application and release 0.2 wrote,
-//! are read by the reader of release 0.2 (`legacy`) and brought into the
-//! project by [`import`]; [`wire`] carries a fit to the browser version's
-//! worker and back, in the JSON of format 2. This module writes a file
-//! safely ([`FileSink`]).
+//! fitted on. It writes files of format 4 and reads those of formats 3 and
+//! 4 ([`v3`]). Files of formats 1 and 2, which the Python application and
+//! release 0.2 wrote, are read by the reader of release 0.2 (`legacy`) and
+//! brought into the project by [`import`]; [`wire`] carries a fit to the
+//! browser version's worker and back, in the JSON of format 2. This module
+//! writes a file safely ([`FileSink`]).
 
 use std::path::Path;
 
@@ -17,7 +17,7 @@ use crate::{Error, Result};
 
 pub mod import;
 mod legacy;
-mod model;
+pub(crate) mod model;
 mod places;
 mod said;
 pub mod v3;
@@ -228,18 +228,18 @@ mod tests {
     }
 
     /// A project saved under the new extension opens again as it was, and
-    /// a file saved before under the old one (the format 3 fixture) opens
-    /// from its file the same way: the extension is only the name.
+    /// a file saved under the old one (the golden file) opens from its file
+    /// the same way: the extension is only the name.
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn a_project_saved_as_splineairfoil_and_an_asfproj_both_open() {
         let read = |path: &Path| match v3::open(std::fs::read(path).unwrap()).unwrap() {
-            v3::Opened::Format3(reader) => reader.finish().unwrap().project,
-            v3::Opened::Older(_) => panic!("not of format 3"),
+            v3::Opened::Current(reader) => reader.finish().unwrap().project,
+            v3::Opened::Older(_) => panic!("not of format 4"),
         };
         let dir = tempfile::tempdir().unwrap();
         let old = dir.path().join("golden.asfproj");
-        std::fs::write(&old, include_bytes!("../../tests/fixtures/format3.asfproj")).unwrap();
+        std::fs::write(&old, include_bytes!("../../tests/fixtures/format4.splineairfoil")).unwrap();
         let opened = read(&old);
         let new = dir.path().join(project_file_name("golden"));
         let mut writer = v3::ProjectWriter::unstamped(&opened, FileSink::create(&new).unwrap());

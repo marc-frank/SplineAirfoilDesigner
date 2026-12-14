@@ -1,5 +1,6 @@
-//! The project file of format 3: the golden file, random projects, reading
-//! in steps, every refusal with its place, the dispatch and the writer.
+//! The project file of formats 3 and 4: the golden files, random projects,
+//! reading in steps, every refusal with its place, the dispatch and the
+//! writer.
 
 use serde::ser::SerializeMap;
 
@@ -8,17 +9,21 @@ use crate::analysis::fit_report_for;
 use crate::models::open_uniform_sections;
 use crate::project::model::tests::{curve, project, run};
 
-/// The example of the design.
-const GOLDEN: &[u8] = include_bytes!("../../../tests/fixtures/format3.asfproj");
+/// The example of the design, of format 4.
+const GOLDEN: &[u8] = include_bytes!("../../../tests/fixtures/format4.splineairfoil");
+
+/// The example of format 3, as release 0.3 wrote it: the golden project
+/// without its mix ([`golden3`]).
+const GOLDEN3: &[u8] = include_bytes!("../../../tests/fixtures/format3.asfproj");
 
 /// The head of a small file, open for its airfoils.
 const HEAD: &str =
-    r#"{"format_version":3,"created":"","saved":"","app":"","platform":"","next_run":1,"next_search":1,"#;
+    r#"{"format_version":4,"created":"","saved":"","app":"","platform":"","next_run":1,"next_search":1,"#;
 
-/// The project of a file of format 3, read at once.
+/// The project of a file of format 3 or 4, read at once.
 fn read(bytes: &[u8]) -> Result<ProjectFile> {
     match open(bytes.to_vec())? {
-        Opened::Format3(reader) => reader.finish().map(|loaded| {
+        Opened::Current(reader) => reader.finish().map(|loaded| {
             assert!(loaded.warnings.is_empty());
             loaded.project
         }),
@@ -26,7 +31,7 @@ fn read(bytes: &[u8]) -> Result<ProjectFile> {
     }
 }
 
-/// Why a file of format 3 is refused.
+/// Why a file of format 3 or 4 is refused.
 fn refusal(text: &str) -> String {
     match read(text.as_bytes()) {
         Ok(_) => panic!("read: {text}"),
@@ -324,18 +329,77 @@ fn golden() -> ProjectFile {
     let mut fit5 = fit(5, result, history(&[0.0035, 0.00071, 0.00021, 0.00018], &[0.009, 0.019, 0.029, 0.0385]));
     fit5.transform = Some(Chord { leading: Vec2::new(0.12513856594135758, 0.0010105427152976819), trailing: Vec2::new(1.0, 0.0) });
 
+    // A mix stored as an airfoil of its own: of run 1, its weight locked,
+    // run 3, and run 6 of NACA 4412, which was deleted with its airfoil
+    // before the file was saved (its number is not written).
+    let mixed = Arc::new(ProjectAirfoil {
+        key: AirfoilKey(3),
+        outline: Outline {
+            coordinates: points(&[1.0, 0.0, 0.75, 0.0301, 0.4, 0.0571, 0.1, 0.0411, 0.0, 0.0, 0.1, -0.0389, 0.4, -0.0512, 0.75, -0.0298, 1.0, 0.0]),
+            filename: String::new(),
+            name: "Mix of naca0012 0.50, wedge10 0.30, naca4412 0.20".into(),
+            precision: 16,
+        },
+    });
+    let mut result = fitted(
+        vec![points(&[1.0, 0.0, 0.66, 0.0598, 0.24, 0.0741, 0.0, 0.0213, 0.0, 0.0]), points(&[0.0, 0.0, 0.0, -0.0201, 0.24, -0.0692, 0.66, -0.0571, 1.0, 0.0])],
+        None,
+        (2.7e-17, 0, 0.0),
+        "Mixed from 3 fits by weight.",
+    );
+    result.num_evaluations = 0;
+    let source = |run: Option<u32>, name: &str, weight: f64, locked: bool| MixSource { run, name: name.into(), weight, locked };
+    let options = crate::mixing::mix_options(&result);
+    // Measured on its own outline: a deviation of rounding.
+    result.report = Some(measured(
+        &result,
+        (3.1e-17, Some(2), 2.7e-17, &[3.1e-17, 2.4e-17]),
+        (2, Some(0), 35.2, 2210.4, 58.3, Some(0.0153), vec![[0.0, 21.4, 12.7, 640.2]]),
+        [0.1083, 0.3121, 0.0061, 0.4012],
+        16,
+        &options,
+    ));
+    let run7 = Run {
+        number: 7,
+        airfoil: mixed.key,
+        search: None,
+        timestamp: "2026-12-07T10:58:30.512907+01:00".into(),
+        spline_config: crate::mixing::mix_config(&result),
+        optimization_config: options,
+        cut: Some(Cut::on_points(vec![4], vec![Seam { corner: false, layout: Some(0) }])),
+        result,
+        loss_history: vec![],
+        transform: None,
+        mix: Some(vec![source(Some(1), "naca0012", 0.5, true), source(Some(3), "wedge10", 0.3, false), source(None, "naca4412", 0.2, false)]),
+    };
+
     ProjectFile {
         created: "2026-12-07T10:12:40.118734+01:00".into(),
         saved: "2026-12-07T11:02:13.903215+01:00".into(),
-        app: "0.3.0".into(),
+        app: "0.4.0".into(),
         platform: "Windows".into(),
         read_version: Some(FORMAT_VERSION.into()),
-        next_run: 6,
+        next_run: 8,
         next_search: 2,
-        airfoils: vec![naca, wedge],
-        runs: [run1, run2, run3, fit4, fit5].into_iter().map(Arc::new).collect(),
+        airfoils: vec![naca, wedge, mixed],
+        runs: [run1, run2, run3, fit4, fit5, run7].into_iter().map(Arc::new).collect(),
         searches: vec![Arc::new(search)],
+        next_key: 4,
+    }
+}
+
+/// The project the golden file of format 3 holds: the golden project
+/// without its mix, as release 0.3 saved it.
+fn golden3() -> ProjectFile {
+    let p = golden();
+    ProjectFile {
+        app: "0.3.0".into(),
+        read_version: Some("3".into()),
+        next_run: 6,
+        airfoils: p.airfoils[..2].to_vec(),
+        runs: p.runs.iter().filter(|r| !r.is_mix()).cloned().collect(),
         next_key: 3,
+        ..p
     }
 }
 
@@ -360,6 +424,59 @@ fn the_golden_file_reads_into_its_project_and_back() {
     // Its fits are runs of their search, in the order of their numbers.
     assert_eq!(p.fits_of(1).map(|r| r.number).collect::<Vec<_>>(), [4, 5]);
     assert_eq!(p.runs_of(AirfoilKey(2)).map(|r| r.number).collect::<Vec<_>>(), [3, 4, 5]);
+}
+
+/// A mix names the runs it was mixed of by their numbers, with their
+/// airfoils' names, weights and locks; a run the file does not hold
+/// (deleted before it was saved, or a number not given yet) reads as a
+/// source of no known run, never as an error. Deleting a run leaves the
+/// mixes made of it as they are, their reference naming no run, and the
+/// file saved then leaves it out: what it reads back as.
+#[test]
+fn a_mix_names_its_sources_runs() {
+    let p = read(GOLDEN).unwrap();
+    let mix = p.run(7).unwrap().mix.clone().unwrap();
+    let named = |m: &[MixSource]| m.iter().map(|s| (s.run, s.name.clone(), s.weight, s.locked)).collect::<Vec<_>>();
+    assert_eq!(
+        named(&mix),
+        [(Some(1), "naca0012".into(), 0.5, true), (Some(3), "wedge10".into(), 0.3, false), (None, "naca4412".into(), 0.2, false)]
+    );
+    // Run 6, deleted, and 99, not given yet: no run known.
+    for gone in ["6", "99"] {
+        let text = golden_edit("{\"number\":7,", "{\"name\":\"naca4412\"", &format!("{{\"run\":{gone},\"name\":\"naca4412\""));
+        assert_eq!(read(text.as_bytes()).unwrap(), golden(), "{gone}");
+        assert_eq!(project_bytes(&read(text.as_bytes()).unwrap()).unwrap(), GOLDEN);
+    }
+    // Run 1 deleted: the mix is as it was, and saved without its number.
+    let mut q = p.clone();
+    q.runs.retain(|r| r.number != 1);
+    assert_eq!(q.run(7).unwrap().mix.as_ref().unwrap()[0].run, Some(1));
+    let text = String::from_utf8(project_bytes(&q).unwrap()).unwrap();
+    assert!(text.contains("\"mix\":[{\"name\":\"naca0012\",\"weight\":0.5,\"locked\":true},{\"run\":3,"), "{text}");
+    let back = read(text.as_bytes()).unwrap();
+    assert_eq!(named(back.run(7).unwrap().mix.as_ref().unwrap())[0], (None, "naca0012".into(), 0.5, true));
+    assert_eq!(back.runs.len(), 5);
+}
+
+/// A file of format 3 with a mix (written before format 4): its sources
+/// name no runs and none is locked; read by the same reader and written
+/// as format 4. Format 3 without a mix is the golden file of format 3
+/// ([`files_go_to_the_reader_of_their_format`]).
+#[test]
+fn a_mix_of_format_3_names_no_runs() {
+    let golden3 = std::str::from_utf8(GOLDEN3).unwrap();
+    let run3 = golden3.find("{\"number\":3,").unwrap();
+    let at = run3 + golden3[run3..].find("\"outcome\":").unwrap();
+    let mix = "\"mix\":[{\"name\":\"NACA 2412\",\"weight\":0.25},{\"name\":\"NACA 0012\",\"weight\":0.75}],";
+    let text = format!("{}{mix}{}", &golden3[..at], &golden3[at..]);
+    let p = read(text.as_bytes()).unwrap();
+    assert_eq!(p.read_version.as_deref(), Some("3"));
+    let sources = |n: f64, name: &str| MixSource { run: None, name: name.into(), weight: n, locked: false };
+    assert_eq!(p.run(3).unwrap().mix, Some(vec![sources(0.25, "NACA 2412"), sources(0.75, "NACA 0012")]));
+    let saved = String::from_utf8(project_bytes(&p).unwrap()).unwrap();
+    assert!(saved.starts_with("{\"format_version\":4,\n"));
+    assert_eq!(saved, text.replacen("{\"format_version\":3,", "{\"format_version\":4,", 1));
+    assert_eq!(read(saved.as_bytes()).unwrap(), ProjectFile { read_version: Some(FORMAT_VERSION.into()), ..p });
 }
 
 /// A save stamps the project as saved now, by this application on this
@@ -401,6 +518,7 @@ fn unknown_keys_and_written_defaults_read_as_left_out() {
     edit("\"searches\":[\n", "\"ended_on\":5,", "\"ended_on\":5,\"note\":[null],");
     edit("{\"number\":4,", "{\"number\":4,", &format!("{{\"number\":4,\"settings\":{FIT_SETTINGS},"));
     edit("{\"number\":5,", "\"converged\":true,", "\"converged\":true,\"why\":{},");
+    edit("{\"number\":7,", "\"weight\":0.3}", "\"weight\":0.3,\"locked\":false,\"source\":\"x\"}");
     assert_eq!(read(text.as_bytes()).unwrap(), golden());
     assert_eq!(project_bytes(&read(text.as_bytes()).unwrap()).unwrap(), GOLDEN);
     // Spaced and broken into lines otherwise, or all on one line.
@@ -819,14 +937,39 @@ impl Dice {
     }
 
     /// What a mix was made of: one to four airfoils, now and then one of
-    /// weight 0, the weights adding up to 1 to rounding.
+    /// weight 0, the weights adding up to 1 to rounding, some locked. The
+    /// runs they name are given once the project's runs are made
+    /// ([`Self::name_sources`]).
     fn mix(&mut self) -> Vec<MixSource> {
         self.note("mix");
         let n = self.int(1, 4);
         let raw: Vec<f64> = (0..n).map(|_| if self.one_in(5) { 0.0 } else { self.unit() + 0.01 }).collect();
         let sum: f64 = raw.iter().sum();
         let weights: Vec<f64> = if sum > 0.0 { raw.iter().map(|w| w / sum).collect() } else { vec![1.0 / n as f64; n] };
-        weights.into_iter().map(|weight| MixSource { name: self.text(), weight }).collect()
+        weights.into_iter().map(|weight| MixSource { run: None, name: self.text(), weight, locked: self.one_in(3) }).collect()
+    }
+
+    /// The sources of the project's mixes name its runs, but their own;
+    /// now and then none (a mix of format 3).
+    fn name_sources(&mut self, p: &mut ProjectFile) {
+        let numbers: Vec<u32> = p.runs.iter().map(|r| r.number).collect();
+        for run in &mut p.runs {
+            let own = run.number;
+            let Some(sources) = Arc::make_mut(run).mix.as_mut() else { continue };
+            for source in sources {
+                let others: Vec<u32> = numbers.iter().copied().filter(|&n| n != own).collect();
+                source.run = match self.one_in(4) || others.is_empty() {
+                    true => {
+                        self.note("mix source of no run");
+                        None
+                    }
+                    false => {
+                        self.note("mix source of a run");
+                        Some(others[self.int(0, others.len() - 1)])
+                    }
+                };
+            }
+        }
     }
 
     /// A search with its fits, numbered from `run_numbers`: most with the
@@ -930,6 +1073,7 @@ impl Dice {
         p.next_search = p.searches.iter().map(|s| s.number).max().unwrap_or(0) + self.int(1, 3) as u32;
         p.runs.sort_by_key(|r| r.number);
         p.searches.sort_by_key(|s| s.number);
+        self.name_sources(&mut p);
         p
     }
 }
@@ -1077,6 +1221,8 @@ fn random_projects_read_back_bit_for_bit() {
             "layout",
             "leading edge radius null",
             "mix",
+            "mix source of a run",
+            "mix source of no run",
             "no cut",
             "per junction",
             "rms_error",
@@ -1119,7 +1265,7 @@ fn a_nan_is_any_nan() {
 /// next would not be below it.
 #[test]
 fn the_largest_counter_gives_no_number() {
-    let text = golden_edit("\"next_run\"", "6", "4294967295").replacen("\"next_search\":2", "\"next_search\":4294967295", 1);
+    let text = golden_edit("\"next_run\"", "8", "4294967295").replacen("\"next_search\":2", "\"next_search\":4294967295", 1);
     let mut p = read(text.as_bytes()).unwrap();
     assert_eq!(p.take_run_number().unwrap_err().0, "The project has no number left to give a new run.");
     assert_eq!(p.take_search_number().unwrap_err().0, "The project has no number left to give a new search.");
@@ -1131,7 +1277,7 @@ fn the_largest_counter_gives_no_number() {
 /// Empty lists stay on their line.
 #[test]
 fn empty_lists_stay_on_their_line() {
-    let head = "{\"format_version\":3,
+    let head = "{\"format_version\":4,
 \"created\":\"c\",
 \"saved\":\"s\",
 \"app\":\"0.3.0\",
@@ -1259,7 +1405,7 @@ fn outcome(bytes: &[u8]) -> (std::result::Result<String, String>, usize) {
     let said = |e: Error| e.0;
     match open(bytes.to_vec()) {
         Err(e) => (Err(e.0), 0),
-        Ok(Opened::Format3(mut reader)) => {
+        Ok(Opened::Current(mut reader)) => {
             let (mut last, mut pos, mut units) = (reader.progress(), reader.pos, 0);
             while reader.advance() {
                 let now = reader.progress();
@@ -1309,7 +1455,7 @@ fn short(outcome: &std::result::Result<String, String>) -> String {
 fn same(text: &[u8]) {
     let (read, units) = outcome(text);
     let shown = || String::from_utf8_lossy(text).into_owned();
-    if !matches!(open(text.to_vec()), Ok(Opened::Format3(_))) {
+    if !matches!(open(text.to_vec()), Ok(Opened::Current(_))) {
         return;
     }
     let syntax = "The file is not a project file: ";
@@ -1359,14 +1505,14 @@ fn reading_in_steps_holds_to_serde_and_every_layout() {
 /// the bytes read.
 #[test]
 fn a_step_reads_a_unit() {
-    let Opened::Format3(mut reader) = open(GOLDEN.to_vec()).unwrap() else { panic!("not of format 3") };
+    let Opened::Current(mut reader) = open(GOLDEN.to_vec()).unwrap() else { panic!("not of format 4") };
     let mut progress = vec![reader.progress()];
     while reader.advance() {
         progress.push(reader.progress());
     }
     // Six members of the head after its version, four of each airfoil's
-    // head, three runs and a search.
-    assert_eq!(progress.len() - 1, 6 + 2 * 4 + 3 + 1);
+    // head, four runs and a search.
+    assert_eq!(progress.len() - 1, 6 + 3 * 4 + 4 + 1);
     assert!(progress.windows(2).all(|w| w[0] < w[1]), "{progress:?}");
     assert!(progress[1] < 0.02);
     assert_eq!(reader.progress(), 1.0);
@@ -1386,7 +1532,7 @@ fn every_refusal_names_its_place() {
     let search = "\"searches\":[\n{";
     let cases: Vec<(String, &str)> = vec![
         // Integers are whole numbers, without a fraction or an exponent.
-        (golden_edit("\"next_run\"", "6", "6.0"), "Head next_run: invalid type: floating point `6.0`, expected a whole number."),
+        (golden_edit("\"next_run\"", "8", "8.0"), "Head next_run: invalid type: floating point `8.0`, expected a whole number."),
         (
             golden_edit(first_run, "\"iterations\":4", "\"iterations\":4.0"),
             "Airfoil 1 (naca0012), run 1 outcome.iterations: invalid type: floating point `4.0`, expected a whole number.",
@@ -1414,7 +1560,7 @@ fn every_refusal_names_its_place() {
             "Airfoil 1 (naca0012), run 1 settings.per_junction: invalid value: string \"g2\", expected a continuity such as G2 or C1.",
         ),
         // Keys named twice, known or not, at every level.
-        (golden_edit("\"app\"", "\"app\":\"0.3.0\",", "\"app\":\"0.3.0\",\"app\":\"0.3.0\","), "Head: duplicate field `app`."),
+        (golden_edit("\"app\"", "\"app\":\"0.4.0\",", "\"app\":\"0.4.0\",\"app\":\"0.4.0\","), "Head: duplicate field `app`."),
         (golden_edit("{\"name\":\"Wedge", "\"decimals\":4,", "\"decimals\":4,\"decimals\":4,"), "Airfoil 2: duplicate field `decimals`."),
         (golden_edit("{\"number\":2,", "{\"number\":2,", "{\"number\":2,\"number\":2,"), "Airfoil 1 (naca0012), run 2: duplicate field `number`."),
         (golden_edit("{\"number\":2,", "{\"number\":2,", "{\"number\":2,\"x\":1,\"x\":[],"), "Airfoil 1 (naca0012), run 2: duplicate field `x`."),
@@ -1433,7 +1579,7 @@ fn every_refusal_names_its_place() {
         // Numbers: unique, below their counter.
         (golden_edit("{\"number\":2,", "{\"number\":2,", "{\"number\":1,"), "Airfoil 1 (naca0012), run 1: another run has number 1."),
         (golden_edit("{\"number\":4,", "{\"number\":4,", "{\"number\":3,"), "Airfoil 2 (wedge10), search 1, fit 3: another run has number 3."),
-        (golden_edit("\"next_run\"", "6", "5"), "Airfoil 2 (wedge10), search 1, fit 5: number 5 is not below next_run."),
+        (golden_edit("\"next_run\"", "8", "5"), "Airfoil 2 (wedge10), search 1, fit 5: number 5 is not below next_run."),
         (golden_edit("\"next_search\"", "2", "1"), "Airfoil 2 (wedge10), search 1: number 1 is not below next_search."),
         // A search ends on one of its own fits, has fits, and a tolerance.
         (golden_edit(search, "\"ended_on\":5", "\"ended_on\":3"), "Airfoil 2 (wedge10), search 1: it did not end on one of its fits."),
@@ -1548,6 +1694,18 @@ fn every_refusal_names_its_place() {
         ),
         (golden_edit(first_run, "\"outcome\":", "\"mix\":[],\"outcome\":"), "Airfoil 1 (naca0012), run 1 mix: it names no airfoils."),
         (golden_edit(first_run, "\"outcome\":", "\"mix\":null,\"outcome\":"), "Airfoil 1 (naca0012), run 1 mix: invalid type: null, expected a list."),
+        // Its sources: a run by its whole number, never its own; a lock
+        // true or false.
+        (golden_edit("{\"number\":7,", "{\"run\":1,", "{\"run\":7,"), "Airfoil 3 (Mix of naca0012 0.50, wedge10 0.30, naca4412 0.20), run 7 mix: it names its own run as a source."),
+        (
+            golden_edit("{\"number\":7,", "{\"run\":1,", "{\"run\":1.0,"),
+            "Airfoil 3 (Mix of naca0012 0.50, wedge10 0.30, naca4412 0.20), run 7 mix.run: invalid type: floating point `1.0`, expected a whole number.",
+        ),
+        (
+            golden_edit("{\"number\":7,", "\"locked\":true", "\"locked\":1"),
+            "Airfoil 3 (Mix of naca0012 0.50, wedge10 0.30, naca4412 0.20), run 7 mix.locked: invalid type: integer `1`, expected a boolean.",
+        ),
+        (golden_edit("{\"number\":7,", "\"locked\":true", "\"locked\":null"), "Airfoil 3 (Mix of naca0012 0.50, wedge10 0.30, naca4412 0.20), run 7 mix.locked: invalid type: null, expected a boolean."),
         // A transform: two finite points that are not one.
         (
             golden_edit("{\"number\":2,", "\"trailing_edge\":[1.0,0.0]", "\"trailing_edge\":[0.05499999999999998,4.336808689942018e-19]"),
@@ -1656,7 +1814,7 @@ fn every_refusal_names_its_place() {
         (golden_edit(first_run, "\"converged\":true,", ""), "Airfoil 1 (naca0012), run 1 outcome: missing field `converged`."),
         (golden_edit(first_run, "\"leading_edge_radius\":0.01592,", ""), "Airfoil 1 (naca0012), run 1 report.fairness: missing field `leading_edge_radius`."),
         (golden_edit("\"next_search\"", "\"next_search\":2,\n", ""), "Head: missing field `next_search`."),
-        (golden_edit("\"next_run\"", "6", "0"), "Head: 'next_run' must be at least 1, got 0."),
+        (golden_edit("\"next_run\"", "8", "0"), "Head: 'next_run' must be at least 1, got 0."),
         (golden_edit("{\"name\"", "],\"searches\":[]}", "]}"), "Airfoil 1 (naca0012): missing field `searches`."),
         // Fits: a value that is wrong in one is that fit's; one with
         // settings of its own is of their degree.
@@ -1677,7 +1835,7 @@ fn every_refusal_names_its_place() {
         (format!("{HEAD}\"airfoils\":7}}"), "Head airfoils: invalid type: integer `7`, expected a list."),
         (format!("{HEAD}\"airfoils\":[{{\"name\":\"\",\"file\":\"x\",\"decimals\":4,\"points\":[0,0,1,1],\"runs\":{{}}}}]}}"), "Airfoil 1 (x) runs: invalid type: map, expected a list."),
         (format!("{HEAD}\"next\":1}}"), "Head: missing field `airfoils`."),
-        (golden_edit("{\"format_version\"", "3", "3.0"), "Head format_version: invalid type: floating point `3.0`, expected the integer 3 or a version text."),
+        (golden_edit("{\"format_version\"", "4", "4.0"), "Head format_version: invalid type: floating point `4.0`, expected the integer 3 or 4, or a version text."),
     ];
     for (text, expected) in &cases {
         assert_eq!(refusal(text), *expected);
@@ -1698,7 +1856,7 @@ const FIT_SETTINGS: &str = r#"{"optimizer":"gn-varpro","degree":3,"control_point
 fn without_fits() -> String {
     let text = golden_text();
     let start = text.find("\"fits\":[").unwrap() + "\"fits\":[".len();
-    let end = text.rfind("\n]}\n]}\n]}").unwrap();
+    let end = start + text[start..].find("\n]}\n]}").unwrap();
     format!("{}{}", &text[..start], &text[end + 1..])
 }
 
@@ -1707,10 +1865,11 @@ fn without_fits() -> String {
 fn second_search_ending_on_the_first_ones_fit() -> String {
     let text = golden_text();
     let start = text.find("\"searches\":[\n").unwrap() + "\"searches\":[\n".len();
-    let end = text.rfind("\n]}\n]}").unwrap();
-    let second = text[start..end].replacen("{\"number\":1,", "{\"number\":2,", 1).replacen("{\"number\":4,", "{\"number\":6,", 1).replacen("{\"number\":5,", "{\"number\":7,", 1);
+    // After the first search, before its airfoil's end.
+    let end = start + text[start..].find("\n]}\n]}").unwrap() + "\n]}".len();
+    let second = text[start..end].replacen("{\"number\":1,", "{\"number\":2,", 1).replacen("{\"number\":4,", "{\"number\":8,", 1).replacen("{\"number\":5,", "{\"number\":9,", 1);
     let text = format!("{},\n{second}{}", &text[..end], &text[end..]);
-    text.replacen("\"next_run\":6", "\"next_run\":8", 1).replacen("\"next_search\":2", "\"next_search\":3", 1)
+    text.replacen("\"next_run\":8", "\"next_run\":10", 1).replacen("\"next_search\":2", "\"next_search\":3", 1)
 }
 
 /// What is not JSON is refused with serde's message for the whole text,
@@ -1724,15 +1883,15 @@ fn what_is_not_json_is_refused_where_serde_finds_it() {
         format!("{text}x"),
         // Between members and items, and inside them.
         golden_edit("{\"number\":1,", "},\n{\"number\":2", "}\n{\"number\":2"),
-        golden_edit("\"next_run\"", "6,", "6x,"),
-        golden_edit("\"next_run\"", "6,", "6 ,,"),
+        golden_edit("\"next_run\"", "8,", "8x,"),
+        golden_edit("\"next_run\"", "8,", "8 ,,"),
         golden_edit("{\"number\":1,", "\"converged\":true", "\"converged\":tru"),
         golden_edit("{\"number\":1,", "\"error\":0.00031472918830214", "\"error\":NaN"),
         golden_edit("{\"number\":5,", "\"knots\":[[0.0,", "\"knots\":[[0.0,,"),
         golden_edit("{\"name\":\"Wedge", "\"decimals\":4", "\"decimals\":4 // the file's"),
         golden_edit("\"airfoils\"", "\n]}\n", "\n],}\n"),
         // A number too large for a float, alone and in a record.
-        golden_edit("\"next_run\"", "6", "1e400"),
+        golden_edit("\"next_run\"", "8", "1e400"),
         golden_edit("{\"number\":1,", "\"smoothing\":0.001", "\"smoothing\":1e400"),
         // An escape that reads past the quote the scan took for the end.
         golden_edit("{\"name\":\"Wedge", "\"runs\"", "\"\\u12\""),
@@ -1740,7 +1899,7 @@ fn what_is_not_json_is_refused_where_serde_finds_it() {
     for case in &cases {
         assert_eq!(refusal(case), not_json(case));
     }
-    assert_eq!(refusal(&cases[0]), "The file is not a project file: EOF while parsing a list at line 20 column 2.");
+    assert_eq!(refusal(&cases[0]), "The file is not a project file: EOF while parsing a list at line 23 column 16.");
     assert_eq!(refusal(&cases[2]), "The file is not a project file: expected `,` or `]` at line 11 column 1.");
     // Inside a run, at the comma after the word that is not one.
     let word = "\"converged\":tru,";
@@ -1804,33 +1963,40 @@ fn what_the_reader_skips_is_json_as_the_whole_text_is() {
 // ---------------------------------------------------------------------------
 // Dispatch
 
-/// A file whose first member is a format_version of major 3 is read as
-/// format 3; one of major 1 or 2, or without a version first, by the
-/// reader of before; a later major or a version that does not parse is
-/// refused. A byte order mark is skipped, and what is not UTF-8 refused.
+/// A file whose first member is a format_version of major 3 or 4 is read
+/// by the reader of format 4; one of major 1 or 2, or without a version
+/// first, by the reader of before; a later major or a version that does
+/// not parse is refused. A byte order mark is skipped, and what is not
+/// UTF-8 refused.
 #[test]
 fn files_go_to_the_reader_of_their_format() {
     let message = |bytes: &[u8]| match open(bytes.to_vec()) {
         Err(e) => e.0,
-        Ok(Opened::Format3(reader)) => reader.finish().unwrap_err().0,
+        Ok(Opened::Current(reader)) => reader.finish().unwrap_err().0,
         Ok(Opened::Older(reader)) => reader.finish().unwrap_err().0,
     };
-    assert_eq!(message(b"{\"format_version\":\"4.0.0\",\"x\":1}"), "Project file version 4.0.0 is not supported. Please update the application.");
+    assert_eq!(message(b"{\"format_version\":\"5.0.0\",\"x\":1}"), "Project file version 5.0.0 is not supported. Please update the application.");
+    assert_eq!(message(b"{\"format_version\":5,\"x\":1}"), "Project file version 5 is not supported. Please update the application.");
     assert_eq!(message(b" \n{ \"format_version\" : \"x.y\" }"), "Project file version 'x.y' is not valid.");
-    assert_eq!(message(b"{\"format_version\":4.5}"), "Project file version 4.5 is not supported. Please update the application.");
+    assert_eq!(message(b"{\"format_version\":5.5}"), "Project file version 5.5 is not supported. Please update the application.");
+    assert_eq!(message(b"{\"format_version\":4.5}"), "Head format_version: invalid type: floating point `4.5`, expected the integer 3 or 4, or a version text.");
     assert_eq!(message(b"{\"created\":\"\",\"format_version\":\"3.0.0\"}"), "A project of format 3 must begin with its format_version.");
-    // The version is the integer 3, which the writer writes. A file of
-    // the texts it was written with before ("3.0.0") is read as format 3,
-    // also of a later minor version (its keys skipped), and written with
-    // the integer.
-    assert!(golden_text().starts_with("{\"format_version\":3,\n"));
-    for version in ["\"3.0.0\"", "\"3.7.2\""] {
-        let before = golden_edit("{\"format_version\"", "3", version);
+    assert_eq!(message(b"{\"created\":\"\",\"format_version\":4}"), "A project of format 4 must begin with its format_version.");
+    // The version is the integer 4, which the writer writes.
+    assert!(golden_text().starts_with("{\"format_version\":4,\n"));
+    // A file of format 3 is read by the same reader, its mixes naming no
+    // runs, and written as format 4: of release 0.3 (the integer 3), and
+    // of the texts format 3 was written with before ("3.0.0"), also of a
+    // later minor version (its keys skipped).
+    let golden3_text = std::str::from_utf8(GOLDEN3).unwrap();
+    assert!(golden3_text.starts_with("{\"format_version\":3,\n"));
+    let as_format_4 = golden3_text.replacen("{\"format_version\":3,", "{\"format_version\":4,", 1);
+    for version in ["3", "\"3.0.0\"", "\"3.7.2\""] {
+        let before = golden3_text.replacen("{\"format_version\":3,", &format!("{{\"format_version\":{version},"), 1);
         let p = read(before.as_bytes()).unwrap();
-        assert_eq!(p, ProjectFile { read_version: Some(version.trim_matches('"').into()), ..golden() });
-        assert_eq!(project_bytes(&p).unwrap(), GOLDEN);
+        assert_eq!(p, ProjectFile { read_version: Some(version.trim_matches('"').into()), ..golden3() });
+        assert_eq!(String::from_utf8(project_bytes(&p).unwrap()).unwrap(), as_format_4);
     }
-    assert_eq!(message(b"{\"format_version\":4,\"x\":1}"), "Project file version 4 is not supported. Please update the application.");
     // A file of release 0.2, and one of the first, which had no version:
     // both imported.
     let older = crate::project::import::tests::older();
@@ -1885,14 +2051,18 @@ fn first_format() -> String {
 }
 
 /// Release 0.2's reader, kept as the reader of formats 1 and 2, refuses a
-/// file of format 3 as one of a later version.
+/// file of format 3 or 4 as one of a later version.
 #[test]
 fn release_0_2_refuses_format_3() {
     assert_eq!(
         crate::project::legacy::parse_project(golden_text()).unwrap_err().0,
+        "Project file version 4 is not supported. Please update the application."
+    );
+    assert_eq!(
+        crate::project::legacy::parse_project(std::str::from_utf8(GOLDEN3).unwrap()).unwrap_err().0,
         "Project file version 3 is not supported. Please update the application."
     );
-    let before = golden_edit("{\"format_version\"", "3", "\"3.0.0\"");
+    let before = std::str::from_utf8(GOLDEN3).unwrap().replacen("{\"format_version\":3,", "{\"format_version\":\"3.0.0\",", 1);
     assert_eq!(
         crate::project::legacy::parse_project(&before).unwrap_err().0,
         "Project file version 3.0.0 is not supported. Please update the application."
@@ -1993,12 +2163,16 @@ fn the_writer_refuses_what_the_reader_would() {
     type Change = Box<dyn Fn(&mut ProjectFile)>;
     let cases: Vec<(Change, &str)> = vec![
         (
-            Box::new(|p: &mut ProjectFile| Arc::make_mut(&mut p.runs[0]).mix = Some(vec![MixSource { name: "A".into(), weight: 0.5 }])),
+            Box::new(|p: &mut ProjectFile| Arc::make_mut(&mut p.runs[0]).mix = Some(vec![MixSource { run: None, name: "A".into(), weight: 0.5, locked: false }])),
             "Save failed: Airfoil 1 (naca0012), run 1 mix: its weights must be finite, at least 0 and add up to 1.",
         ),
         (
-            Box::new(|p: &mut ProjectFile| Arc::make_mut(&mut p.runs[1]).mix = Some(vec![MixSource { name: "A".into(), weight: 1.0 }])),
+            Box::new(|p: &mut ProjectFile| Arc::make_mut(&mut p.runs[1]).mix = Some(vec![MixSource { run: None, name: "A".into(), weight: 1.0, locked: false }])),
             "Save failed: Airfoil 1 (naca0012), search 1, fit 2 mix: a fit of a search cannot be a mix.",
+        ),
+        (
+            Box::new(|p: &mut ProjectFile| Arc::make_mut(&mut p.runs[0]).mix = Some(vec![MixSource { run: Some(1), name: "A".into(), weight: 1.0, locked: false }])),
+            "Save failed: Airfoil 1 (naca0012), run 1 mix: it names its own run as a source.",
         ),
         (
             Box::new(|p: &mut ProjectFile| Arc::make_mut(&mut p.searches[0]).ended_on = Some(9)),
@@ -2134,9 +2308,9 @@ fn a_save_writes_a_unit_a_step_from_a_snapshot() {
     while writer.advance() {
         progress.push(writer.progress());
     }
-    // Before the first step, then the head, each airfoil's head, three
+    // Before the first step, then the head, each airfoil's head, four
     // runs and a search; the step that closes the file is the last.
-    assert_eq!(progress.len(), 1 + 1 + 2 + 3 + 1);
+    assert_eq!(progress.len(), 1 + 1 + 3 + 4 + 1);
     assert_eq!(progress[0], 0.0);
     assert!(progress.windows(2).all(|w| w[0] < w[1]), "{progress:?}");
     assert_eq!(writer.progress(), 1.0);
@@ -2164,6 +2338,13 @@ fn large_project() -> ProjectFile {
     let outline = &mut Arc::make_mut(&mut large.airfoils[0]).outline;
     outline.coordinates = (0..100_000).map(|i| Vec2::new(i as f64 / 7.0, -(i as f64) / 3.0)).collect();
     large.runs.retain(|r| r.airfoil != AirfoilKey(1));
+    // The mix's source of a run deleted with them names none, as it reads
+    // back.
+    for run in &mut large.runs {
+        for source in Arc::make_mut(run).mix.iter_mut().flatten() {
+            source.run = source.run.filter(|&n| n != 1 && n != 2);
+        }
+    }
     large
 }
 
