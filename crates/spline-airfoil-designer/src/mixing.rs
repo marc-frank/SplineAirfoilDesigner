@@ -272,6 +272,60 @@ pub fn stored_mix(fit: &FitResult, sources: Vec<MixSource>, name: &str, per_side
     Ok((outline, run))
 }
 
+/// A name for a mix, made of its airfoils' names: each character is drawn
+/// from one of the names, a name's weight its chance, and taken from that
+/// name at the same place along it (a character halfway along the mix's
+/// name comes from halfway along the name drawn), so each airfoil gives
+/// about its weight's share of the characters. The name is as long as the
+/// names are on average by weight; runs of spaces become one, and the ends
+/// are trimmed.
+///
+/// The draws follow from the names alone (not their order), so the same
+/// airfoils give the same draws: a weight that changes a little changes
+/// the name only where it crosses a draw, and the name stays the same from
+/// one session to the next. Names without weight (or empty) take no part;
+/// with none left the name is empty.
+pub fn blend_name(names: &[&str], weights: &[f64]) -> String {
+    let mut taken: Vec<(Vec<char>, f64)> = names
+        .iter()
+        .zip(weights)
+        .filter(|(n, w)| w.is_finite() && **w > 0.0 && !n.trim().is_empty())
+        .map(|(n, &w)| (n.trim().chars().collect(), w))
+        .collect();
+    let total: f64 = taken.iter().map(|t| t.1).sum();
+    if taken.is_empty() || total <= 0.0 {
+        return String::new();
+    }
+    taken.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+    let length = taken.iter().map(|(c, w)| w / total * c.len() as f64).sum::<f64>().round().max(1.0) as usize;
+    // FNV-1a over the names in order, a unit separating them.
+    let seed = taken.iter().fold(0xcbf2_9ce4_8422_2325_u64, |h, (chars, _)| {
+        chars.iter().chain(std::iter::once(&'\u{1f}')).fold(h, |h, &c| (h ^ c as u64).wrapping_mul(0x0000_0100_0000_01b3))
+    });
+    // SplitMix64: one draw a place, in [0, 1).
+    let draw = |j: usize| {
+        let mut z = seed.wrapping_add((j as u64 + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15));
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        (z ^ (z >> 31)) as f64 / 2f64.powi(64)
+    };
+    let mut name = String::with_capacity(length);
+    for j in 0..length {
+        let u = draw(j) * total;
+        let mut sum = 0.0;
+        let (chars, _) = taken.iter().find(|(_, w)| {
+            sum += w;
+            u < sum
+        }).unwrap_or(&taken[taken.len() - 1]);
+        let at = (((j as f64 + 0.5) / length as f64) * chars.len() as f64) as usize;
+        let c = chars[at.min(chars.len() - 1)];
+        if !(c.is_whitespace() && (name.is_empty() || name.ends_with(' '))) {
+            name.push(if c.is_whitespace() { ' ' } else { c });
+        }
+    }
+    name.trim_end().to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -281,6 +335,37 @@ mod tests {
     use crate::project::ProjectFile;
     use std::sync::Arc;
     use crate::Vec2;
+
+    /// A blended name is drawn from the names by weight: one name alone
+    /// is itself, the draws do not depend on the names' order, each name
+    /// gives about its weight's share of the characters, and a small change
+    /// of a weight changes few of them.
+    #[test]
+    fn a_blended_name() {
+        assert_eq!(blend_name(&["naca2412"], &[1.0]), "naca2412");
+        assert_eq!(blend_name(&["naca2412", "clarky"], &[1.0, 0.0]), "naca2412");
+        assert_eq!(blend_name(&[], &[]), "");
+        assert_eq!(blend_name(&["", "  "], &[0.5, 0.5]), "");
+        let a = blend_name(&["naca2412", "clarky", "e387"], &[0.5, 0.3, 0.2]);
+        assert_eq!(a, blend_name(&["e387", "naca2412", "clarky"], &[0.2, 0.5, 0.3]), "the order does not matter");
+        assert_eq!(a.chars().count(), (0.5f64 * 8.0 + 0.3 * 6.0 + 0.2 * 4.0).round() as usize);
+        assert!(a.chars().all(|c| "naca2412clarkye387".contains(c)), "{a}");
+        // Shares: of two names of distinct letters, long enough to count.
+        let (x, y) = ("a".repeat(400), "b".repeat(400));
+        for w in [0.1, 0.25, 0.5, 0.8] {
+            let name = blend_name(&[&x, &y], &[w, 1.0 - w]);
+            let share = name.chars().filter(|&c| c == 'a').count() as f64 / name.chars().count() as f64;
+            assert!((share - w).abs() < 0.06, "{w}: {share}");
+        }
+        // A weight moved by a hundredth changes few characters.
+        let before: Vec<char> = blend_name(&[&x, &y], &[0.5, 0.5]).chars().collect();
+        let after: Vec<char> = blend_name(&[&x, &y], &[0.51, 0.49]).chars().collect();
+        let changed = before.iter().zip(&after).filter(|(a, b)| a != b).count();
+        assert!(changed <= 12, "{changed} of {}", before.len());
+        // Spaces: never two in a row, none at the ends.
+        let spaced = blend_name(&["NACA 2412", "Clark Y"], &[0.5, 0.5]);
+        assert!(!spaced.contains("  ") && spaced.trim() == spaced, "{spaced:?}");
+    }
 
     /// A fit of NACA `code` (81 points a side, rounded to 6 decimals)
     /// with `count` control points a section, 2 sections, as the
