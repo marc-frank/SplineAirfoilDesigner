@@ -9,6 +9,7 @@ use spline_airfoil_designer::bspline_varpro::airfoil::Shape;
 use spline_airfoil_designer::formatting::{format_duration, format_error, number};
 use spline_airfoil_designer::geometry::{AirfoilData, Chord, Place, Side};
 use spline_airfoil_designer::models::ToleranceMetric;
+use spline_airfoil_designer::optimize::SearchEnd;
 use spline_airfoil_designer::project::Run;
 
 use crate::app::App;
@@ -245,10 +246,18 @@ fn data_at_unit_chord(points: &[spline_airfoil_designer::Vec2]) -> bool {
 /// a section allow; the closest fit, ..." gives "11 control points are as
 /// many as the points of a section allow."
 ///
-/// The message is stored in English (a project file keeps it so); its
-/// reasons the search knows are said in the active language, from their
-/// structure. One it does not know is shown as stored.
+/// The message is stored in English (a project file keeps it so); what
+/// the core writes today is read by its structure ([`SearchEnd::parse`])
+/// and said in the active language. The reasons older versions wrote are
+/// read from their stored English; one this version does not know is
+/// shown as stored.
 fn search_reason(message: &str) -> Option<String> {
+    match SearchEnd::parse(message) {
+        Some(SearchEnd::FitsUsed { fits, .. }) => return Some(tf("plots-search-stopped-after-fits", &[("count", fits.into())])),
+        Some(SearchEnd::AtLimit { limit, .. }) => return Some(tf("plots-search-reason-section-limit", &[("count", limit.into())])),
+        Some(SearchEnd::Stopped | SearchEnd::Within { .. }) => return None,
+        None => {}
+    }
     let rest = message.strip_prefix("Tolerance not reached")?.trim_start_matches(':').trim();
     let rest = rest.split("; the closest fit").next().unwrap_or(rest).trim_end_matches('.').trim();
     if rest.is_empty() {

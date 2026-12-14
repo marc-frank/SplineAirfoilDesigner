@@ -23,7 +23,7 @@ use spline_airfoil_designer::Vec2;
 
 use crate::app::{App, DEFAULT_SCROLL_MS, DEFAULT_ZOOM_MS};
 use crate::i18n::{self, FluentValue};
-use crate::overlays::QUANTITIES;
+use crate::overlays::quantity_names;
 use crate::plots::View;
 use crate::store::Store;
 use crate::theme::{size, typeface, Glyph, Palette, ThemeMode};
@@ -317,28 +317,30 @@ impl ReadReport {
     }
 
     /// The status verb for the corrections chosen and the placing:
-    /// "Loaded with all 2 corrections, normalized", "Pasted as read". The
-    /// first word is the verb as `App::set_airfoil` takes it ("Loaded",
-    /// "Pasted"); what follows it is [`Self::how`].
+    /// "Loaded with all 2 corrections, normalized", "Pasted as read"
+    /// ([`status_verb`]).
     fn verb(&self) -> String {
-        let how = self.how();
-        if how.is_empty() {
-            self.verb.clone()
-        } else {
-            format!("{} {how}", self.verb)
-        }
+        status_verb(&self.verb, self.accept.iter().filter(|a| **a).count(), self.accept.len(), self.frame)
     }
+}
 
-    /// How the airfoil loads, in the active language, one message: the
-    /// corrections chosen and the placing ("with all 2 corrections,
-    /// normalized", "as read"), or nothing.
-    pub fn how(&self) -> String {
-        load_how(self.accept.iter().filter(|a| **a).count(), self.accept.len(), self.frame)
+/// The status verb `App::set_airfoil` takes apart, in every language the
+/// same English: the verb ("Loaded", "Pasted", "Created"), then how the
+/// airfoil loads with `made` of its `all` corrections, placed in `frame`
+/// ([`load_how`]). The status line it makes of it is one message in the
+/// window's language.
+fn status_verb(verb: &str, made: usize, all: usize, frame: LoadFrame) -> String {
+    let how = i18n::english(|| load_how(made, all, frame));
+    if how.is_empty() {
+        verb.to_string()
+    } else {
+        format!("{verb} {how}")
     }
 }
 
 /// How an airfoil loads with `made` of its `all` corrections, placed in
-/// `frame` ([`ReadReport::how`]).
+/// `frame`, one message: the corrections chosen and the placing ("with all
+/// 2 corrections, normalized", "as read"), or nothing.
 fn load_how(made: usize, all: usize, frame: LoadFrame) -> String {
     let corrections = match made {
         _ if all == 0 => "none",
@@ -364,8 +366,10 @@ fn placed_key(frame: LoadFrame) -> &'static str {
     }
 }
 
-/// How an airfoil was placed as it loaded, for the status line:
-/// "normalized", "aligned", "normalized and aligned", or nothing.
+/// How an airfoil was placed as it loaded: "normalized", "aligned",
+/// "normalized and aligned", or nothing. The status line says it inside its
+/// own messages now; kept for the tests of these words.
+#[cfg(test)]
 pub fn placed_words(frame: LoadFrame) -> &'static str {
     match (frame.normalize, frame.align) {
         (false, false) => "",
@@ -2362,8 +2366,8 @@ fn read_report_content(ui: &mut Ui, p: &Palette, report: &mut ReadReport, motion
     // x/c and y/c where what loads is at unit chord and level.
     let unit = spline_airfoil_designer::geometry::ChordFrame::at_unit_chord(report.loads());
     let axes = crate::plots::Axes {
-        x_label: if unit { "x/c" } else { "x" },
-        y_label: if unit { "y/c" } else { "y" },
+        x_label: if unit { i18n::s("plots-axis-xc") } else { i18n::s("plots-axis-x") },
+        y_label: if unit { i18n::s("plots-axis-yc") } else { i18n::s("plots-axis-y") },
         log_x: false,
         log_y: false,
         x_ticks: None,
@@ -2922,7 +2926,7 @@ pub fn curve_toggle(app: &mut App, ui: &mut Ui, show_name: bool) {
 
 /// A popover's controls are all this wide: the widest of its fields.
 fn popover_width(ui: &Ui) -> f32 {
-    widgets::spin_width(ui, &["1000.0000", "1e+09"]).max(widgets::combo_width(ui, &QUANTITIES))
+    widgets::spin_width(ui, &["1000.0000", "1e+09"]).max(widgets::combo_width(ui, &quantity_names()))
 }
 
 /// The most points a side a NACA airfoil is made with: as many as the
@@ -2957,7 +2961,7 @@ pub fn comb_toggle(app: &mut App, ui: &mut Ui, show_name: bool) {
         let mut changed = false;
         let width = popover_width(ui);
         form_row(ui, &p, i18n::s("dialogs-quantity"), true, "", |ui| {
-            changed |= widgets::named_combo(ui, &p, "comb_quantity", i18n::s("dialogs-quantity"), &mut settings.quantity, &QUANTITIES, width, "")
+            changed |= widgets::named_combo(ui, &p, "comb_quantity", i18n::s("dialogs-quantity"), &mut settings.quantity, &quantity_names(), width, "")
         });
         form_row(ui, &p, i18n::s("dialogs-law"), true, "", |ui| {
             let laws = [
@@ -3089,7 +3093,7 @@ pub fn extrema_toggle(app: &mut App, ui: &mut Ui, show_name: bool) {
         live,
     };
     let (toggled, _) = split_toggle(ui, &p, toggle, &mut plot.show_extrema, |ui| {
-        widgets::checkbox(ui, &p, &mut data_curvature, crate::trace::DATA_CURVATURE)
+        widgets::checkbox(ui, &p, &mut data_curvature, crate::trace::data_curvature_label())
             .on_hover_text(i18n::s("dialogs-overlay-data-curvature-tip"))
             .changed()
     });
@@ -3179,7 +3183,7 @@ mod tests {
 mod language_tests {
     //! The dialogs' texts in the languages: English as it always was,
     //! German whole, and nothing that bypasses the catalog.
-    use super::{around_name, chord_words, decode, load_how, placed_words, points_note, NAME_SLOT};
+    use super::{around_name, chord_words, decode, load_how, placed_words, points_note, status_verb, NAME_SLOT};
     use crate::i18n::{self, Locale, ThreadLocale};
     use spline_airfoil_designer::io::LoadFrame;
     use spline_airfoil_designer::Vec2;
@@ -3237,6 +3241,21 @@ mod language_tests {
         let splines = around_name("dialogs-writing-splines", &[("count", i18n::count(1600)), ("folder", NAME_SLOT.into())]);
         assert_eq!(splines, ("Writing 1,600 spline files to ".to_string(), String::new()));
         assert_eq!(chord_words(&outline(250.0, 0.0)), "The chord is 250 long and level.");
+    }
+
+    /// The status verb the load window hands `App::set_airfoil` is the
+    /// same English in every language: the status takes it apart and says
+    /// it as one message in the window's language.
+    #[test]
+    fn the_status_verb_stays_english_to_be_taken_apart() {
+        let english = {
+            let _en = ThreadLocale::new(Locale::En);
+            status_verb("Loaded", 1, 2, frame(true, false))
+        };
+        assert_eq!(english, "Loaded with 1 of 2 corrections, normalized");
+        let _de = ThreadLocale::new(Locale::De);
+        assert_eq!(status_verb("Loaded", 1, 2, frame(true, false)), english);
+        assert_eq!(status_verb("Pasted", 0, 0, frame(false, false)), "Pasted");
     }
 
     #[test]

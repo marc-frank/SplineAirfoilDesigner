@@ -858,6 +858,13 @@ impl SettingsGrid {
     pub fn sidebar_min(&self) -> f32 {
         size::INSET + self.label + size::LABEL_GAP + self.control + size::CONTROL_GAP + size::CONTROL_HEIGHT + size::INSET
     }
+
+    /// The sidebar's widest: [`size::SIDEBAR_MAX_WIDTH`], or its least
+    /// width where a language's labels and choices need more (the column
+    /// grows rather than cut them).
+    pub fn sidebar_max(&self) -> f32 {
+        size::SIDEBAR_MAX_WIDTH.max(self.sidebar_min())
+    }
 }
 
 /// A row of the settings grid: its label column, control column and
@@ -1302,5 +1309,16 @@ mod tests {
         // Wider, every point goes to the control column.
         let row = grid.row(content(420.0));
         assert_eq!((row.control.left(), row.control.width(), row.slot.right()), (112.0, 266.0, 408.0));
+    }
+
+    /// A language whose labels and choices need more than the column's
+    /// widest makes the column wider, never narrower than its least.
+    #[test]
+    fn a_wide_language_widens_the_sidebar() {
+        let english = SettingsGrid { label: 92.0, control: 188.0 };
+        assert_eq!((english.sidebar_min(), english.sidebar_max()), (342.0, size::SIDEBAR_MAX_WIDTH));
+        let wide = SettingsGrid { label: 130.0, control: 260.0 };
+        assert!(wide.sidebar_min() > size::SIDEBAR_MAX_WIDTH);
+        assert_eq!(wide.sidebar_max(), wide.sidebar_min());
     }
 }

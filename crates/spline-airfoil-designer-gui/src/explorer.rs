@@ -403,12 +403,6 @@ fn in_sentence(name: &str) -> String {
     }
 }
 
-/// A tolerance's target as the window shows it: the name of the column
-/// it limits ([`ToleranceMetric::name`] is that column's key).
-fn metric_label(metric: &str) -> String {
-    crate::runs::column_named(metric).map_or_else(|| metric.to_string(), |c| crate::log::column_label(c).to_string())
-}
-
 /// Decimals of a control point's coordinates in its table: as many as a
 /// spline file is saved with.
 const CONTROL_POINT_DECIMALS: usize = 12;
@@ -909,7 +903,13 @@ impl App {
         let filters = self.explorer.filters.matcher(None);
         let mut made = self.explorer.row_cells.borrow_mut();
         made.keep_for_point();
-        let mut rows: Vec<_> = self.projects.runs().iter().map(|r| (r.number, self.run_row_cells(&mut made, r))).filter(|(_, c)| filters.shows(c)).collect();
+        let mut rows: Vec<_> = Vec::new();
+        for r in self.projects.runs() {
+            let cells = self.run_row_cells(&mut made, r);
+            if filters.shows(&made.filtered(Row::Run(r.number), &cells)) {
+                rows.push((r.number, cells));
+            }
+        }
         drop(made);
         self.sort_rows(&mut rows);
         rows
@@ -1374,7 +1374,7 @@ impl App {
                     let o = &search.optimization_config;
                     o.tolerance.filter(|_| y == o.tolerance_metric.name())
                 }
-                None => run.optimization_config.tolerance.filter(|_| y == "Max deviation"),
+                None => run.optimization_config.tolerance.filter(|_| y == ToleranceMetric::MaxDeviation.name()),
             }
         };
         let tolerances: BTreeSet<u64> = xy.iter().map(|(number, _)| tolerance_of(*number).map_or(u64::MAX, f64::to_bits)).collect();
@@ -1636,7 +1636,8 @@ impl App {
         let p = self.palette.clone();
         ui.spacing_mut().item_spacing.y = size::CONTROL_GAP;
         let mut kind = self.point_kind;
-        let items = [(0, crate::report::POINT_KINDS[0], i18n::s("runlog-points-data-tip")), (1, crate::report::POINT_KINDS[1], i18n::s("runlog-points-control-tip"))];
+        let kinds = crate::report::point_kinds();
+        let items = [(0, kinds[0], i18n::s("runlog-points-data-tip")), (1, kinds[1], i18n::s("runlog-points-control-tip"))];
         if widgets::segmented(ui, &p, &mut kind, &items, ui.available_width()) {
             self.set_point_kind(kind);
         }
@@ -1793,7 +1794,7 @@ impl App {
             let ended_on = self.projects.search_result(search).map(|r| crate::sidebar::count_text(&r.result.section_counts()));
             let mut pairs = vec![
                 (i18n::t("runlog-info-tolerance-search"), search.number.to_string()),
-                (i18n::t("runlog-info-target"), metric_label(o.tolerance_metric.name())),
+                (i18n::t("runlog-info-target"), o.tolerance_metric.label().to_string()),
                 (i18n::t("runlog-info-tolerance"), number(search.tolerance(), ".3e")),
                 (i18n::t("runlog-info-start-count"), start),
                 (i18n::t("runlog-info-control-points"), ended_on.unwrap_or_else(|| outcome.control_points.to_string())),
@@ -1830,7 +1831,7 @@ impl App {
         }
         pairs.push((i18n::t("runlog-info-g0-at-corners"), yes_no(c.split_at_corners)));
         if let Some(t) = o.tolerance {
-            pairs.push((i18n::t("runlog-info-target"), metric_label(o.tolerance_metric.name())));
+            pairs.push((i18n::t("runlog-info-target"), o.tolerance_metric.label().to_string()));
             pairs.push((i18n::t("runlog-info-tolerance"), number(t, ".3e")));
         }
         // The deviations of the report; the solver's error only for a run

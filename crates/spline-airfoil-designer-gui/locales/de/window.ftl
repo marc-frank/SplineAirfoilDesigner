@@ -33,13 +33,8 @@ window-undo = &Rückgängig
 window-undo-step = &Rückgängig: { $step }
 window-redo = &Wiederholen
 window-redo-step = &Wiederholen: { $step }
-# Bearbeiten > Gelöschte Läufe wiederherstellen.
+# Bearbeiten > Gelöschte Läufe wiederherstellen, ohne Löschung zu nennen (runlog.ftl nennt eine).
 window-restore-deleted = &Gelöschte Läufe wiederherstellen
-window-restore-deleted-runs = { $count ->
-        [one] { $count } &gelöschten Lauf wiederherstellen
-       *[other] { $count } &gelöschte Läufe wiederherstellen
-    }
-window-restore-deleted-airfoil = &Gelöschtes Profil { $name } wiederherstellen
 # Anpassen > Live-Vorschau.
 window-live-minimal = &Minimal
 window-live-moderate = M&ittel
@@ -76,7 +71,7 @@ window-drop-name = Ablegen, um { $name } zu öffnen
 window-drop-project-of = Ablegen, um { $count ->
         [one] { $count } Datei
        *[other] { $count } Dateien
-    } zu öffnen: Das Projekt { $name } wird allein geöffnet
+    } zu öffnen: das Projekt { $name } wird allein geöffnet
 window-drop-one-airfoil = Ablegen, um 1 Profil zu öffnen
 window-drop-airfoils = Ablegen, um { $count ->
         [one] { $count } Profil

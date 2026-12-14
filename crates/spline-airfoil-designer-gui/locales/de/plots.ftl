@@ -198,8 +198,8 @@ plots-notice-fit-missed =
     }.
 plots-show-point = Punkt anzeigen
 plots-use-tolerance = { $tolerance } als Toleranz verwenden
-plots-status-tolerance-set = Die Toleranz ist { $tolerance }: erneut anpassen (Strg+Eingabe) für den Lauf innerhalb dieser Toleranz
-plots-status-tolerance-auto = Die Toleranz ist automatisch, { $tolerance }: erneut anpassen (Strg+Eingabe) für den Lauf innerhalb dieser Toleranz
+plots-status-tolerance-set = Die Toleranz ist { $tolerance }: für den Lauf innerhalb dieser Toleranz erneut anpassen (Strg+Eingabe)
+plots-status-tolerance-auto = Die Toleranz ist automatisch, { $tolerance }: für den Lauf innerhalb dieser Toleranz erneut anpassen (Strg+Eingabe)
 
 # Das Ergebnis: seine Kurzform und sein Satz. $metric ist max-at (mit
 # $place), max oder rms; $case des einfachen Ergebnisses ist plain, at,

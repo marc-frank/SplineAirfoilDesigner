@@ -32,13 +32,8 @@ window-undo = &Undo
 window-undo-step = &Undo { $step }
 window-redo = &Redo
 window-redo-step = &Redo { $step }
-# Edit > Restore deleted runs, naming what the last deletion took.
+# Edit > Restore deleted runs with no deletion to name (runlog.ftl names one).
 window-restore-deleted = Restore &deleted runs
-window-restore-deleted-runs = Restore { $count } &deleted { $count ->
-        [one] run
-       *[other] runs
-    }
-window-restore-deleted-airfoil = Restore &deleted { $name }
 # Fit > Live preview.
 window-live-minimal = &Minimal
 window-live-moderate = M&oderate

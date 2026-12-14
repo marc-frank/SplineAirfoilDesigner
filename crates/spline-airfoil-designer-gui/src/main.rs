@@ -139,7 +139,12 @@ fn main() {
         if let Some(loading) = document.get_element_by_id("loading") {
             match started {
                 Ok(()) => loading.remove(),
-                Err(e) => loading.set_text_content(Some(&crate::i18n::tf("actions-could-not-start", &[("error", format!("{e:?}").into())]))),
+                Err(e) => {
+                    // In the user's language, also where the app did not
+                    // get as far as setting it.
+                    crate::i18n::set_language(crate::i18n::Language::from_value(&crate::store::Store::open().string("ui/language", "system")));
+                    loading.set_text_content(Some(&crate::i18n::tf("actions-could-not-start", &[("error", format!("{e:?}").into())])));
+                }
             }
         }
     });

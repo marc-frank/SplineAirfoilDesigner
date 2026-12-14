@@ -568,12 +568,12 @@ impl App {
         let grid = SettingsGrid::of(ui.ctx());
         // Room for the settings grid as B612 lays it out: its least width,
         // which is also its default.
-        let least = grid.sidebar_min();
+        let (least, most) = (grid.sidebar_min(), grid.sidebar_max());
         let mut panel = egui::Panel::left("sidebar")
             .resizable(true)
-            .default_size((self.store.float("panels/sidebar_width", f64::from(least)) as f32).clamp(least, size::SIDEBAR_MAX_WIDTH))
+            .default_size((self.store.float("panels/sidebar_width", f64::from(least)) as f32).clamp(least, most))
             .min_size(least)
-            .max_size(size::SIDEBAR_MAX_WIDTH)
+            .max_size(most)
             .frame(frame);
         if std::mem::take(&mut self.reset_sidebar) {
             panel = panel.exact_size(least);

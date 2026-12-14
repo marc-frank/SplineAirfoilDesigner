@@ -2725,7 +2725,13 @@ pub struct ProjectWriter<S: Sink> {
 
 /// "Save failed: {reason}", the error of every save that fails.
 fn save_failed(reason: &str) -> Error {
-    Error::new(crate::i18n::tf("core-save-failed", &[("reason", reason.into())]))
+    Error::new(save_failed_text(reason))
+}
+
+/// "Save failed: {reason}" in the active language: the text of a save
+/// that failed ([`super::save_failure_reason`] takes the lead off again).
+pub fn save_failed_text(reason: &str) -> String {
+    crate::i18n::tf("core-save-failed", &[("reason", reason.into())])
 }
 
 /// A sink that could not take a chunk fails the save as a unit the reader

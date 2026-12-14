@@ -107,39 +107,54 @@ fn airfoil_status(verb: &str, name: &str, points: &str) -> String {
 }
 
 impl LoadVerb {
+    /// The verb taken apart: its token ("Loaded", "Pasted", "Created",
+    /// never translated), then how the airfoil loads as the load window
+    /// says it (`dialogs-load-how`), in the active language or in English.
+    /// The how is matched whole against that message, so this works in
+    /// every language.
     fn parse(verb: &str) -> Option<Self> {
-        let (action, rest) = verb.split_once(' ').unwrap_or((verb, ""));
+        let (action, how) = verb.split_once(' ').unwrap_or((verb, ""));
         let action = match action {
             "Loaded" => "loaded",
             "Pasted" => "pasted",
             "Created" => "created",
             _ => return None,
         };
-        let rest = format!(" {rest}");
-        let rest = rest.trim_end();
-        let (rest, placed) = [(" normalized and aligned", "both"), (" normalized", "normalized"), (" aligned", "aligned")]
-            .into_iter()
-            .find_map(|(words, key)| rest.strip_suffix(words).map(|r| (r, key)))
-            .unwrap_or((rest, "none"));
-        let rest = if placed == "none" { rest } else { rest.strip_suffix(',').unwrap_or(rest) };
-        let number = |s: &str| s.parse::<usize>().ok();
-        let (corrections, made, all) = match rest {
-            "" => ("none", 0, 0),
-            " as read" => ("read", 0, 0),
-            " with its correction" => ("its", 1, 1),
-            _ => {
-                let counted = rest.strip_prefix(" with ")?.strip_suffix(" corrections")?;
-                match counted.strip_prefix("all ") {
-                    Some(all) => ("all", number(all)?, number(all)?),
-                    None => {
-                        let (made, all) = counted.split_once(" of ")?;
-                        ("some", number(made)?, number(all)?)
-                    }
-                }
-            }
-        };
+        let how = how.trim();
+        let (corrections, made, all, placed) = if how.is_empty() { ("none", 0, 0, "none") } else { said_how(how).or_else(|| i18n::english(|| said_how(how)))? };
         Some(LoadVerb { action, corrections, made, all, placed })
     }
+}
+
+/// The corrections (`actions-airfoil-status`'s selector, `$made` of
+/// `$all`) and the placing whose `dialogs-load-how` in the active language
+/// is `how`: each form of the message is said with the numbers `how`
+/// holds, and compared with it.
+fn said_how(how: &str) -> Option<(&'static str, usize, usize, &'static str)> {
+    let numbers: Vec<usize> = how.split(|c: char| !c.is_ascii_digit()).filter_map(|s| s.parse().ok()).collect();
+    let n = |k: usize| numbers.get(k).copied();
+    // The message's selector, this one's, and the numbers it says.
+    let forms = [
+        ("none", "none", Some((0, 0))),
+        ("as-read", "read", Some((0, 0))),
+        ("its", "its", Some((1, 1))),
+        ("all", "all", n(0).map(|a| (a, a))),
+        ("some", "some", n(0).zip(n(1))),
+    ];
+    for (key, corrections, counted) in forms {
+        let Some((made, all)) = counted else { continue };
+        for placed in ["none", "normalized", "aligned", "both"] {
+            // Never both none: the load window then says no how at all.
+            if (key, placed) == ("none", "none") {
+                continue;
+            }
+            let args = [("corrections", key.into()), ("placed", placed.into()), ("made", made.into()), ("all", all.into())];
+            if i18n::tf("dialogs-load-how", &args) == how {
+                return Some((corrections, made, all, placed));
+            }
+        }
+    }
+    None
 }
 
 /// The text of a spline file of `fit`, as Save spline writes it: the
@@ -636,8 +651,24 @@ fn read_report(parsed: Result<Option<ParsedAirfoil>>, filename: &str, path: &str
 /// full. The file on disk is unchanged." (a project is written beside its
 /// file and put in its place only when whole).
 pub(crate) fn could_not_save(path: &Path, error: &str) -> String {
-    let why = error.strip_prefix("Save failed: ").unwrap_or(error).trim_end_matches('.');
+    let why = save_failed_reason(error).trim_end_matches('.');
     tf("actions-could-not-save-unchanged", &[("name", file_name(path).into()), ("reason", clause(why).into())])
+}
+
+/// The reason of a save the core says failed (`core-save-failed`, "Save
+/// failed: { $reason }"), without the words around it, in the active
+/// language or in English; any other error as it is.
+fn save_failed_reason(error: &str) -> &str {
+    // A character no reason holds, where the reason goes.
+    const MARK: &str = "\u{E000}";
+    let shape = || i18n::tf("core-save-failed", &[("reason", MARK.into())]);
+    for shape in [shape(), i18n::english(shape)] {
+        let Some((before, after)) = shape.split_once(MARK) else { continue };
+        if let Some(reason) = error.strip_prefix(before).and_then(|r| r.strip_suffix(after)) {
+            return reason;
+        }
+    }
+    error
 }
 
 /// What a finished save says: "Saved C:\a.dat" (the browser downloads the
@@ -1398,7 +1429,7 @@ impl App {
         #[cfg(target_arch = "wasm32")]
         {
             if !crate::web::files_supported() {
-                return self.set_status(crate::app::NO_FILES);
+                return self.set_status(crate::app::no_files());
             }
             self.splines_waiting = Some(plan);
             crate::web::pick_save_folder();
@@ -2263,7 +2294,7 @@ impl App {
         }
         // What else is selected is said apart (Logbook detail 14.3).
         let title = tf("actions-delete-runs-or-airfoils-title", &[("count", plain(a))]);
-        let message = format!("{} {}", removal.question(&name), restore_hint());
+        let message = removal.delete_prompt(&name);
         let delete_runs = tf("actions-delete-runs-button", &[("count", plain(r))]);
         self.ask_to_delete(title, message, delete_runs, Box::new(delete), Some((remove, remove_them)), Choice::Accept, named);
     }
@@ -2415,6 +2446,35 @@ mod i18n_tests {
         assert_eq!(airfoil_status("Pasted with 1 of 3 corrections, normalized", "t", "61 Punkte"), "t mit 1 von 3 Korrekturen eingefügt, normiert: 61 Punkte");
         assert_eq!(airfoil_status("Created aligned", "NACA 2412", "81 Punkte"), "NACA 2412 erstellt, ausgerichtet: 81 Punkte");
         assert_eq!(airfoil_status("Loaded as read", "e387", "61 Punkte"), "e387 ohne Korrekturen geladen: 61 Punkte");
+    }
+
+    /// The load window says how an airfoil loads in the window's language:
+    /// the status still reads it, one whole sentence.
+    #[test]
+    fn the_load_windows_own_words_are_read_in_german() {
+        let _de = ThreadLocale::new(Locale::De);
+        let verb = |action: &str, corrections: &str, placed: &str, made: usize, all: usize| {
+            let args = [("corrections", corrections.into()), ("placed", placed.into()), ("made", made.into()), ("all", all.into())];
+            format!("{action} {}", i18n::tf("dialogs-load-how", &args))
+        };
+        assert_eq!(airfoil_status(&verb("Loaded", "all", "normalized", 2, 2), "e387", "61 Punkte"), "e387 mit allen 2 Korrekturen geladen, normiert: 61 Punkte");
+        assert_eq!(airfoil_status(&verb("Pasted", "some", "none", 1, 3), "t", "61 Punkte"), "t mit 1 von 3 Korrekturen eingefügt: 61 Punkte");
+        assert_eq!(airfoil_status(&verb("Created", "none", "aligned", 0, 0), "NACA 2412", "81 Punkte"), "NACA 2412 erstellt, ausgerichtet: 81 Punkte");
+        assert_eq!(airfoil_status(&verb("Loaded", "as-read", "both", 0, 2), "e387", "61 Punkte"), "e387 ohne Korrekturen geladen, normiert und ausgerichtet: 61 Punkte");
+        assert_eq!(airfoil_status(&verb("Loaded", "its", "none", 1, 1), "e387", "61 Punkte"), "e387 mit seiner Korrektur geladen: 61 Punkte");
+    }
+
+    /// A save the core says failed, in German or in English, is said
+    /// without the core's own words around its reason.
+    #[test]
+    fn a_failed_save_is_said_in_german() {
+        let _de = ThreadLocale::new(Locale::De);
+        let unchanged = "b.splineairfoil konnte nicht gespeichert werden: Die Festplatte ist voll. Die Datei auf dem Datenträger ist unverändert.";
+        let german = i18n::tf("core-save-failed", &[("reason", "Die Festplatte ist voll.".into())]);
+        assert_ne!(german, "Save failed: Die Festplatte ist voll.");
+        assert_eq!(could_not_save(Path::new("b.splineairfoil"), &german), unchanged);
+        assert_eq!(could_not_save(Path::new("b.splineairfoil"), "Save failed: Die Festplatte ist voll."), unchanged);
+        assert_eq!(could_not_save(Path::new("b.splineairfoil"), "Zugriff verweigert"), "b.splineairfoil konnte nicht gespeichert werden: Zugriff verweigert. Die Datei auf dem Datenträger ist unverändert.");
     }
 
     /// The questions before rows go, as they were said before their texts
