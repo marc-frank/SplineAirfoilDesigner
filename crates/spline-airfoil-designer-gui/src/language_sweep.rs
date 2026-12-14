@@ -1384,6 +1384,7 @@ const UI_CALLS: &[&str] = &[
     "key_button",
     "named_icon_button",
     "named_icon_toggle",
+    "with_name",
     "flat_icon_button",
     "icon_button",
     "round_icon_button",

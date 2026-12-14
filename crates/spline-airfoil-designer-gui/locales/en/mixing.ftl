@@ -82,6 +82,8 @@ mixing-fit-item =
     }
 mixing-fit-item-short = Run { $run }, { $points }
 mixing-no-fit = No fit of this group
+# A row's weight field, named for a screen reader.
+mixing-weight-name = Weight of { $name }
 mixing-weight-tip = Its share of the mix, 0 to 1: the other unlocked weights make room
 mixing-weight-locked = Locked: unlock the weight to change it
 mixing-lock = Lock the weight of { $name }

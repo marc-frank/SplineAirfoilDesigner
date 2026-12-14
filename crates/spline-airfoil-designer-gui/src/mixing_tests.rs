@@ -76,6 +76,24 @@ fn switching_modes() {
     assert_eq!(h.state().mode, Mode::Fitting);
 }
 
+/// A session that starts in Mixing knows where its body is: the drop
+/// overlay frames it and View > Report column knows the column would fit,
+/// also after the window is resized there.
+#[test]
+fn the_body_is_known_in_mixing() {
+    let mut h = harness();
+    h.state_mut().set_mode(Mode::Mixing);
+    h.run_steps(3);
+    let regions = h.state().regions;
+    assert!(regions.body.is_positive() && regions.sheet == regions.body, "{regions:?}");
+    let column = h.state().mix.column_rect.unwrap();
+    assert!((regions.body.left() - column.right()).abs() < 1.0, "the body beside the mix column: {regions:?} {column:?}");
+    assert!(regions.column_fits, "the report column fits at 1500 wide, as in Fitting");
+    h.set_size(egui::vec2(1100.0, 700.0));
+    h.run_steps(3);
+    assert!(h.state().regions.body.width() < regions.body.width() && h.state().regions.body.height() < regions.body.height());
+}
+
 /// Add airfoil opens the project's airfoils with a search; one is added
 /// with a click, the list staying open; one without a fit of the group
 /// is listed, not available, and says why.
@@ -100,7 +118,11 @@ fn choosing_airfoils_through_the_add_list() {
     h.run_steps(3);
     assert_eq!(h.state().mix.chosen.len(), 1);
     assert_eq!(h.state().mix.chosen[0].airfoil, keys[1]);
-    assert!(h.query_by_label("A mix needs two airfoils: add another").is_some(), "the note in the chart's place");
+    // No chart (a note is painted in its place), and the weight field,
+    // named by its airfoil, says why it takes no weight.
+    assert!(h.query_by_label_contains("on the chart").is_none(), "no chart's handles");
+    let field = h.get_by_role_and_label(Role::TextInput, "Weight of naca0012");
+    assert_eq!(field.accesskit_node().description().as_deref(), Some("A mix needs two airfoils: add another"));
     // The list is still open; cleared, it lists all three.
     h.state_mut().mix.search.clear();
     h.run_steps(3);
@@ -252,6 +274,14 @@ fn the_mixing_view_keeps_the_rules() {
     assert!((add.left() - (column.left() + size::INSET)).abs() < 0.5 && add.left() <= tabs.left() + size::CELL_PADDING + 0.5, "{add:?} {tabs:?}");
     let hide = rect_of(&h, "Hide the sidebar");
     assert!((add.right() + size::CONTROL_GAP - hide.left()).abs() < 0.5, "Add to project ends where the slot begins: {add:?} {hide:?}");
+    // A row's weight field is named by its airfoil; the Mix group's
+    // values are labels of the toolkit's (selectable), not painted text.
+    assert!(h.query_by_role_and_label(Role::TextInput, "Weight of naca0012").is_some(), "the weight field named");
+    let facts = h.state_mut().current_mix().unwrap().unwrap().facts.clone();
+    let (t, x) = facts.thickness.unwrap();
+    let number = |v: f64| spline_airfoil_designer::formatting::number(100.0 * v, ".1f");
+    let thickness = format!("{}% at {}% chord", number(t), number(x));
+    assert!(h.query_all_by_role(Role::Label).any(|n| n.accesskit_node().value().as_deref() == Some(thickness.as_str())), "{thickness} a label of its own");
     // The rows: each control in its column, remove on the right edge.
     let removes: Vec<egui::Rect> = ["naca2412", "naca0012", "naca4415"].iter().map(|n| rect_of(&h, &format!("Remove {n}"))).collect();
     let locks: Vec<egui::Rect> = ["naca2412", "naca0012", "naca4415"].iter().map(|n| rect_of(&h, &format!("Lock the weight of {n}"))).collect();

@@ -83,6 +83,8 @@ mixing-fit-item =
     }
 mixing-fit-item-short = Lauf { $run }, { $points }
 mixing-no-fit = Keine Anpassung dieser Gruppe
+# Das Gewichtsfeld einer Zeile, für Bildschirmleser benannt.
+mixing-weight-name = Gewicht von { $name }
 mixing-weight-tip = Sein Anteil an der Mischung, 0 bis 1: Die anderen nicht gesperrten Gewichte machen Platz
 mixing-weight-locked = Gesperrt: das Gewicht entsperren, um es zu ändern
 mixing-lock = Gewicht von { $name } sperren

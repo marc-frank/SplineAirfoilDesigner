@@ -1385,8 +1385,12 @@ impl App {
             job.wrap = egui::text::TextWrapping::truncate_at_width((right - left - value_width - size::LABEL_GAP).max(0.0));
             let galley = ui.painter().layout_job(job);
             ui.painter().galley(egui::pos2(left, rect.center().y - galley.size().y / 2.0), galley, p.pencil);
-            ui.painter().text(egui::pos2(right, rect.center().y), egui::Align2::RIGHT_CENTER, &value, base.clone(), p.ink);
-            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("{label} {value}")));
+            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &label));
+            // The value: a label of the toolkit's, so it can be selected
+            // and copied, at the right of the control column.
+            let room = Rect::from_x_y_ranges(left..=right, rect.y_range());
+            let mut cell = ui.new_child(egui::UiBuilder::new().id_salt(("mix_fact", &label)).max_rect(room).layout(egui::Layout::right_to_left(egui::Align::Center)));
+            cell.add(egui::Label::new(egui::RichText::new(&value).font(base.clone()).color(p.ink)).selectable(true).extend());
         }
         ui.add_space(size::INSET);
     }

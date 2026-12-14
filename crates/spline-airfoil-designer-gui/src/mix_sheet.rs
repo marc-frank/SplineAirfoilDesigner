@@ -91,6 +91,12 @@ impl App {
         let p = self.palette.clone();
         egui::CentralPanel::default().frame(egui::Frame::new().fill(p.frame)).show(ui, |ui| {
             let body = ui.max_rect();
+            // Where the body is, for what reads it in either mode (the drop
+            // overlay, View > Report column): the sheet is the whole of it,
+            // and the report column would fit as it would in Fitting.
+            let window = ui.ctx().content_rect().width();
+            let column_fits = self.report_column_width(body.width(), window).is_some();
+            self.regions = crate::sheet::Regions { body, sheet: body, column_fits, ..Default::default() };
             self.convergence_seen = None;
             self.explorer.hovered_row = None;
             self.explorer.follow.frame_done(false);
@@ -428,8 +434,10 @@ impl App {
             i18n::t("mixing-weight-tip")
         };
         let mut value = if active { mixed } else { 0.0 };
+        let weight_name = i18n::tf("mixing-weight-name", &[("name", c.name.as_str().into())]);
+        let field = Field::new(WEIGHT_WIDTH, &weight_tip).with_name(&weight_name);
         let typed = place(ui, weight, ("mix_weight", c.airfoil.0), |ui| {
-            ui.add_enabled_ui(editable, |ui| widgets::number_field(ui, &p, ("mix_weight", c.airfoil.0), &mut value, (0.0, 1.0), Field::new(WEIGHT_WIDTH, &weight_tip), &fmt)).inner
+            ui.add_enabled_ui(editable, |ui| widgets::number_field(ui, &p, ("mix_weight", c.airfoil.0), &mut value, (0.0, 1.0), field, &fmt)).inner
         });
         if typed && editable {
             self.set_mix_weight(i, value);
@@ -489,7 +497,9 @@ impl App {
         let step = |v: f64, _: i32| v;
         let fmt = NumberFormat { format: &format, parse: &parse, step: &step };
         let mut value = 0.0;
-        place(ui, weight, ("mix_missing_weight", k), |ui| ui.add_enabled_ui(false, |ui| widgets::number_field(ui, &p, ("mix_missing_weight", k), &mut value, (0.0, 1.0), Field::new(WEIGHT_WIDTH, &why), &fmt)));
+        let weight_name = i18n::tf("mixing-weight-name", &[("name", source.name.as_str().into())]);
+        let field = Field::new(WEIGHT_WIDTH, &why).with_name(&weight_name);
+        place(ui, weight, ("mix_missing_weight", k), |ui| ui.add_enabled_ui(false, |ui| widgets::number_field(ui, &p, ("mix_missing_weight", k), &mut value, (0.0, 1.0), field, &fmt)));
         let lock_name = i18n::tf("mixing-lock", &[("name", source.name.as_str().into())]);
         place(ui, lock, ("mix_missing_lock", k), |ui| widgets::named_icon_button(ui, &p, Glyph::Lock, false, &lock_name, &why));
         let remove_name = i18n::tf("mixing-remove", &[("name", source.name.as_str().into())]);

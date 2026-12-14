@@ -26,7 +26,7 @@ const BOLD: &[u8] = include_bytes!("../assets/fonts/B612-Bold.ttf");
 /// The families: proportional (and monospace, which points at it, so no
 /// widget can reach a code face) is B612, bold is B612 Bold; egui's
 /// default fonts follow when `fallbacks`.
-fn definitions(fallbacks: bool) -> FontDefinitions {
+pub(crate) fn definitions(fallbacks: bool) -> FontDefinitions {
     let mut fonts = FontDefinitions::default();
     let rest: Vec<String> = if fallbacks { fonts.families[&FontFamily::Proportional].clone() } else { Vec::new() };
     fonts.font_data.insert("B612".into(), Arc::new(FontData::from_static(REGULAR)));

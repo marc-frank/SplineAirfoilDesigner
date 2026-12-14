@@ -1116,16 +1116,24 @@ fn cell_edge(width: f32, i: usize, n: usize) -> f32 {
     (width * i as f32 / n as f32).round()
 }
 
-/// Width and tooltip of a field.
+/// Width and tooltip of a field, and its name for a screen reader where
+/// no label beside it names it.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Field<'a> {
     pub width: f32,
     pub tooltip: &'a str,
+    pub name: &'a str,
 }
 
 impl<'a> Field<'a> {
     pub fn new(width: f32, tooltip: &'a str) -> Self {
-        Field { width, tooltip }
+        Field { width, tooltip, name: "" }
+    }
+
+    /// Named `name` for a screen reader: a field of a row, whose rows a
+    /// name tells apart ("Weight of naca2412").
+    pub fn with_name(self, name: &'a str) -> Self {
+        Field { name, ..self }
     }
 }
 
@@ -1285,7 +1293,7 @@ fn number_body(
     field: Field,
     fmt: &NumberFormat,
 ) -> bool {
-    let Field { width, tooltip } = field;
+    let Field { width, tooltip, name } = field;
     let id = ui.make_persistent_id(id_salt);
     let buffer_id = id.with("buffer");
     let mut changed = false;
@@ -1314,6 +1322,9 @@ fn number_body(
         text.chars().count()
     };
     select_on_focus(ui, &response, number);
+    if !name.is_empty() {
+        ui.ctx().accesskit_node_builder(response.id, |node| node.set_label(name));
+    }
     let mut response = if tooltip.is_empty() { response } else { response.on_hover_text(tooltip) };
     let commit = |text: &str, value: &mut f64| {
         if let Some(v) = (fmt.parse)(text) {
@@ -1931,11 +1942,15 @@ pub fn named_combo(
     let chevron = if enabled { p.ink } else { p.disabled };
     let text = items.get(*selected).copied().unwrap_or("");
     let font = FontId::proportional(typeface::BASE);
-    let text_width = ui.painter().layout_no_wrap(text.to_string(), font, p.ink).size().x;
-    let spacing = ui.spacing().clone();
-    let visuals = ui.visuals().clone();
     let pad = size::CELL_PADDING;
     let icon = size::GLYPH;
+    // Cut with an ellipsis where it does not fit beside the chevron, whole
+    // on hover and for a screen reader.
+    let shown = elided(ui, text, &font, width - 2.0 * pad - icon);
+    let cut = shown != text;
+    let text_width = ui.painter().layout_no_wrap(shown.clone(), font, p.ink).size().x;
+    let spacing = ui.spacing().clone();
+    let visuals = ui.visuals().clone();
     let gap = (width - 2.0 * pad - icon - text_width).max(0.0);
     ui.spacing_mut().button_padding.x = pad;
     ui.spacing_mut().icon_width = icon;
@@ -1949,7 +1964,7 @@ pub fn named_combo(
     }
     states.inactive.bg_stroke.color = p.rule;
     // The chevron is drawn once the list is placed, below.
-    let combo = egui::ComboBox::from_id_salt(id_salt).width(width).selected_text(text).icon(|_, _, _, _| {});
+    let combo = egui::ComboBox::from_id_salt(id_salt).width(width).selected_text(shown.as_str()).icon(|_, _, _, _| {});
     let list = combo_estimate(items.len(), ui.spacing().item_spacing.y, ui.spacing().combo_height);
     let show = |ui: &mut Ui, selected: &mut usize| {
         combo
@@ -1991,14 +2006,37 @@ pub fn named_combo(
                 ui.painter().rect_stroke(rect, control_radius(), egui::Stroke::new(1.0, p.rule), egui::StrokeKind::Inside);
             }
             let value = egui::pos2(rect.left() + size::CELL_PADDING, rect.center().y);
-            ui.painter().text(value, egui::Align2::LEFT_CENTER, text, FontId::proportional(typeface::BASE), value_color(p, state));
+            ui.painter().text(value, egui::Align2::LEFT_CENTER, &shown, FontId::proportional(typeface::BASE), value_color(p, state));
             glyph.paint(ui.painter(), at, size::GLYPH, p.disabled);
         });
     }
+    let response = if cut { response.on_hover_text(text).on_disabled_hover_text(text) } else { response };
     if !tooltip.is_empty() {
         response.on_hover_text(tooltip).on_disabled_hover_text(tooltip);
     }
     *selected != before
+}
+
+/// `text` cut with an ellipsis to `room` wide in `font`; whole where it
+/// fits.
+pub fn elided(ui: &Ui, text: &str, font: &FontId, room: f32) -> String {
+    let width = |t: &str| crate::fonts::layout_width(ui, t, font);
+    if width(text) <= room {
+        return text.to_string();
+    }
+    let chars: Vec<char> = text.chars().collect();
+    let cut = |k: usize| format!("{}…", chars[..k].iter().collect::<String>().trim_end());
+    // The most characters that fit with the ellipsis (none, at least).
+    let (mut lo, mut hi) = (0, chars.len());
+    while lo < hi {
+        let mid = (lo + hi).div_ceil(2);
+        if width(&cut(mid)) <= room {
+            lo = mid;
+        } else {
+            hi = mid - 1;
+        }
+    }
+    cut(lo)
 }
 
 /// A filter's token: a 26-tall chip, raised, its text in ink and a 16 ×
@@ -2350,6 +2388,27 @@ pub fn combo_width(ui: &Ui, items: &[&str]) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A dropdown's value too long for it is cut with an ellipsis to its
+    /// room, as many characters kept as fit; one that fits is whole.
+    #[test]
+    fn a_value_too_long_is_cut_with_an_ellipsis() {
+        let ctx = egui::Context::default();
+        ctx.set_fonts(crate::fonts::definitions(true));
+        let mut out = ctx.run_ui(Default::default(), |ui| {
+            let font = FontId::proportional(typeface::BASE);
+            let text = "Keine Anpassung dieser Gruppe";
+            let whole = crate::fonts::layout_width(ui, text, &font);
+            assert_eq!(elided(ui, text, &font, whole), text);
+            let cut = elided(ui, text, &font, whole * 0.6);
+            assert!(cut.ends_with('…') && cut.chars().count() > 5, "{cut}");
+            assert!(crate::fonts::layout_width(ui, &cut, &font) <= whole * 0.6, "{cut}");
+            let one_more: String = text.chars().take(cut.chars().count()).collect::<String>().trim_end().to_string() + "…";
+            assert!(crate::fonts::layout_width(ui, &one_more, &font) > whole * 0.6 || one_more == cut, "the most that fit: {cut}");
+            assert_eq!(elided(ui, text, &font, 0.0), "…");
+        });
+        out.textures_delta.clear();
+    }
 
     /// The focus is shown as a field shows it: a 1-point border in the
     /// edge grey on the control's own edge, inside it, so it covers nothing

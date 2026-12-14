@@ -183,7 +183,13 @@ pub fn equalize(weights: &mut [f64], locked: &[bool]) -> bool {
         *w = share;
     }
     settle(weights, locked);
-    weights != before.as_slice()
+    // Equal already, to rounding (a share of what a lock leaves is no
+    // exact 1/n): nothing to do, nothing changed.
+    let changed = weights.iter().zip(&before).any(|(a, b)| (a - b).abs() > TINY);
+    if !changed {
+        weights.copy_from_slice(&before);
+    }
+    changed
 }
 
 /// Adds a spoke, unlocked: the new weight takes its share from the
@@ -1109,6 +1115,16 @@ mod tests {
         let mut w = vec![0.2, 0.8];
         equalize(&mut w, &[false, false]);
         assert_eq!(w, [0.5, 0.5]);
+        // Equal shares with one locked: the share of what the lock leaves
+        // is 1/n to rounding only, and equal already all the same.
+        for n in 3..=MAX_SPOKES {
+            let mut w = vec![1.0 / n as f64; n];
+            let mut locked = vec![false; n];
+            locked[0] = true;
+            let before = w.clone();
+            assert!(!equalize(&mut w, &locked), "{n} weights");
+            assert_eq!(w, before, "untouched");
+        }
     }
 
     /// The lock rule: at least two weights stay unlocked.
