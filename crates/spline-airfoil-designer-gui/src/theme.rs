@@ -651,6 +651,15 @@ pub mod size {
     pub const WASH_REACH: f32 = 6.0;
     /// The empty window's buttons.
     pub const INVITATION_WIDTH: f32 = 400.0;
+    /// The radar chart of a mix's weights: a weight's handle (an ink dot;
+    /// a locked one 0.6 of it), the centre handle (a ring), and the square
+    /// either takes the pointer in and shows the keys by.
+    #[allow(dead_code)] // The Mixing view draws the chart.
+    pub const RADAR_HANDLE: f32 = 10.0;
+    #[allow(dead_code)]
+    pub const RADAR_CENTRE: f32 = 12.0;
+    #[allow(dead_code)]
+    pub const RADAR_HIT: f32 = 20.0;
 }
 
 /// The type scale: B612 in five sizes (points), from the classic scale.
@@ -1006,6 +1015,18 @@ pub enum Glyph {
     /// Reset: three quarters of a circle, open at the top right, with an
     /// arrowhead at its upper end (Preferences' section heads).
     Reset,
+    /// Add and remove: an airfoil to and from the mix. Plus also opens
+    /// what adds; minus takes one row away.
+    #[allow(dead_code)] // The Mixing view's (radar.rs's chart beside its list).
+    Plus,
+    #[allow(dead_code)] // The Mixing view's.
+    Minus,
+    /// A padlock: a weight of the mix held where it is.
+    #[allow(dead_code)] // The Mixing view's.
+    Lock,
+    /// An equals sign: the weights that are not locked get equal shares.
+    #[allow(dead_code)] // The Mixing view's.
+    Equal,
     /// Lamps of a run that needs attention, on a 10 grid: missed (a filled
     /// triangle), not converged (the triangle hollow), cancelled (a hollow
     /// square). Failed is the cross.
@@ -1106,6 +1127,28 @@ impl Glyph {
                 ],
                 &[(6.2, 0.8), (8.6, 3.0), (6.2, 5.2)],
             ],
+            Glyph::Plus => &[&[(3.0, 8.0), (13.0, 8.0)], &[(8.0, 3.0), (8.0, 13.0)]],
+            Glyph::Minus => &[&[(3.0, 8.0), (13.0, 8.0)]],
+            // A body 10 wide and 6.5 tall with a keyhole, under a shackle:
+            // half a circle of radius 3 about (8, 5), every 22.5°.
+            Glyph::Lock => &[
+                &[(3.0, 7.5), (13.0, 7.5), (13.0, 14.0), (3.0, 14.0), (3.0, 7.5)],
+                &[
+                    (5.0, 7.5),
+                    (5.0, 5.0),
+                    (5.23, 3.85),
+                    (5.88, 2.88),
+                    (6.85, 2.23),
+                    (8.0, 2.0),
+                    (9.15, 2.23),
+                    (10.12, 2.88),
+                    (10.77, 3.85),
+                    (11.0, 5.0),
+                    (11.0, 7.5),
+                ],
+                &[(8.0, 10.0), (8.0, 11.5)],
+            ],
+            Glyph::Equal => &[&[(3.0, 6.0), (13.0, 6.0)], &[(3.0, 10.0), (13.0, 10.0)]],
             Glyph::LampMissed | Glyph::LampNotConverged => &[&[(5.0, 1.0), (9.5, 9.0), (0.5, 9.0), (5.0, 1.0)]],
             Glyph::LampCancelled => &[&[(1.5, 1.5), (8.5, 1.5), (8.5, 8.5), (1.5, 8.5), (1.5, 1.5)]],
         }
@@ -1150,6 +1193,20 @@ mod tests {
         assert_eq!(Glyph::drop_down(false, true), Glyph::ChevronUp, "below, open");
         assert_eq!(Glyph::drop_down(true, false), Glyph::ChevronUp, "above, closed");
         assert_eq!(Glyph::drop_down(true, true), Glyph::ChevronDown, "above, open");
+    }
+
+    /// The Mixing view's glyphs keep their 1.5 strokes inside the 16 grid
+    /// (a point of room all round) and stand centred on it, as the others.
+    #[test]
+    fn the_mixing_glyphs_stand_on_the_grid() {
+        for glyph in [Glyph::Plus, Glyph::Minus, Glyph::Lock, Glyph::Equal] {
+            let points: Vec<(f32, f32)> = glyph.strokes().iter().flat_map(|line| line.iter().copied()).collect();
+            assert!(points.iter().all(|&(x, y)| (1.0..=15.0).contains(&x) && (1.0..=15.0).contains(&y)), "{glyph:?}");
+            let (left, right) = points.iter().fold((16.0f32, 0.0f32), |(l, r), &(x, _)| (l.min(x), r.max(x)));
+            assert_eq!(left + right, 16.0, "{glyph:?} is centred across");
+        }
+        // The plus is the minus with its upright.
+        assert_eq!(Glyph::Plus.strokes()[0], Glyph::Minus.strokes()[0]);
     }
 
     /// The greys of the design's table, light and dark, at temperature 0.

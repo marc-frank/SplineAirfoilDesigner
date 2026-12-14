@@ -37,6 +37,7 @@ mod perf;
 mod perf_tests;
 mod plots;
 mod profiles;
+mod radar;
 mod report;
 mod runs;
 mod settings;

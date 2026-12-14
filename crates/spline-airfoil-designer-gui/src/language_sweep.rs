@@ -1359,7 +1359,7 @@ const UI_CALLS: &[&str] = &[
 const UI_TYPES: &[&str] = &["RichText", "Label", "Button", "Checkbox", "RadioButton", "SelectableLabel", "Hyperlink", "Error", "WidgetText"];
 
 /// Struct literals whose fields are shown texts.
-const UI_STRUCTS: &[&str] = &["Notice", "Confirm", "SplitToggle", "Verdict"];
+const UI_STRUCTS: &[&str] = &["Notice", "Confirm", "SplitToggle", "Verdict", "RadarTexts"];
 
 /// The catalog's functions (`i18n::label`, not `ui.label`): what they
 /// take is an id, a canonical label or a shortcut, said in the active
