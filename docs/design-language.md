@@ -525,7 +525,8 @@ the window, at 342 and at 420 with every kind of row showing, and
 
 **The column, from the top** (`sidebar.rs`):
 
-- **Top row** (30): "Fit settings" in Base Bold, Restore default
+- **Top row** (30): the mode's caption tabs, Fitting and Mixing (see
+  "The Mixing view"), in the label column, Restore default
   settings (`Glyph::Reset`, as Preferences' resets, named "Restore
   default settings") and 4 to its right Load settings (an icon, named
   "Load settings") ending on the control edge, the hide chevron in the
@@ -647,7 +648,7 @@ In the body:
 
 - **The settings column** at the left, 342 by default and at least, up
   to 420 (`SIDEBAR_MAX_WIDTH`), remembered; Ctrl+B folds it to a 28 rail.
-  Its head row (30) says "Fit settings" with Restore default settings,
+  Its head row (30) holds the mode's tabs, Fitting and Mixing, with Restore default settings,
   Load settings and the hide chevron at its right; the Fit area (plan line, Live preview, Fit
   spline) is pinned under the scrolling form. The form's scroll bar
   floats in the column's right inset, so the form keeps its width
@@ -1267,6 +1268,45 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   follows them. A tolerance search on its own adds its fits at its end, at
   once, as one closed row: it is no batch.
 
+### The Mixing view (`mixing.rs`, `mix_sheet.rs`)
+
+The window's second mode (View > Mixing, Ctrl+2; the tabs in the left
+column's head row: caption tabs as the sheet's, the chosen one ink and
+underlined, the other the caption grey). Kept as `panels/mode`.
+
+- **The mix column** in the settings column's place, its width and its
+  hide chevron: the head row (30) with the tabs, a state line under them
+  in pencil ("3 airfoils, degree 5, 2 sections"); the Spline group (its
+  dropdown spanning the label and control columns, as wide as every
+  control of the column); the Mix group, the mix's facts as label rows of
+  22 (label pencil left, value ink right, tabular digits). At its foot,
+  pinned as the Fit area is, the plan or why-not line in pencil and Add to
+  project, the view's primary button, its edges those of the controls
+  above it.
+- **The sheet** takes the rest of the body: no log, no report column. A
+  title row (30, frame) with the mix's name; the profile, the mix in ink
+  and the curve width over its sources in pencil phantom lines (the
+  compared run's width), the polygon dashed in edge grey with its
+  squares; then, past a rule, the band (half the height, 240 to 440): the
+  radar chart at the left (hidden below 120: the weights are typed) and
+  the Airfoils block at its right.
+- **The Airfoils block**: its head in Base Bold, Equal weights (`Equal`)
+  and Add airfoil (`Plus`) as flat icons at its top right. Rows of 30: the
+  thumbnail (dropped first where the row is narrow), the name, the fit
+  dropdown (its items shortened next), the weight field (84), the lock
+  toggle and remove (`Minus`) ending under the Add icon. An airfoil
+  without a fit of the group keeps its row, its lamp before the name in
+  alert, everything else disabled; the notice above the rows says so and
+  offers Remove them.
+- **The Add airfoil list**: a popover under its button, 380 wide or the
+  button's width, a clearable search field focused at once and 26 rows
+  (12 in view, `ScrollArea::show_rows`): thumbnail, name, the count of
+  fits of the group at the right in pencil; an airfoil that cannot be
+  added is dimmed with its reason in its tooltip.
+- **Nothing chosen** the sheet is the invitation: "Add airfoils to mix"
+  (Display), what mixing does, and Add airfoil (a secondary button the
+  invitation's width) opening the list under it.
+
 ### The line grammar (`theme::Line`)
 
 The weight says what a line is, and a dash always means "not the
@@ -1381,7 +1421,7 @@ that takes the `Palette`; none sets colours of its own.
 | Continuity matrix | `widgets::continuity_matrix`: two rows of four cells as a segmented choice, one chosen |
 | Chip | `widgets::chip`: 26 tall, its text and 8 each side in a rule border, raised under the pointer; a 1.5 ink border where it is set apart |
 | Derived value | `widgets::derived_value`: a value set by a rule, in pencil with no fill |
-| Primary button | `widgets::split_primary_button`: ink fill (ink hover, ink pressed), its label Base Bold in the sheet colour 12 in from the left, its shortcut ("Ctrl+Enter") at the right in `key_hint`; at its right a chevron part 26 wide, ink too, that opens a menu of more ways to take the action, divided from it by a 1-point line in the labels' colour (`sheet`), 4 short of each edge; each part with its own hover, press, Tab stop and focus border in the edge grey over the ink; not available, raised with the label in `disabled` and the reason in its tooltip (Fit spline without an airfoil; the chevron without a project). **One per view**: Fit spline. Busy, `widgets::busy_button` takes its place: Cancel in Base Bold on a raised track, the progress at its right in pencil, an ink fill for the share of a sweep or of several airfoils done (the label drawn twice, sheet over the ink; the focus border, edge, over both), "Cancelling..." dimmed once cancelled |
+| Primary button | `widgets::split_primary_button`: ink fill (ink hover, ink pressed), its label Base Bold in the sheet colour 12 in from the left, its shortcut ("Ctrl+Enter") at the right in `key_hint`; at its right a chevron part 26 wide, ink too, that opens a menu of more ways to take the action, divided from it by a 1-point line in the labels' colour (`sheet`), 4 short of each edge; each part with its own hover, press, Tab stop and focus border in the edge grey over the ink; not available, raised with the label in `disabled` and the reason in its tooltip (Fit spline without an airfoil; the chevron without a project). **One per view**: Fit spline; in Mixing, Add to project, drawn by `widgets::primary_button` (the same button without the chevron part and the shortcut). Busy, `widgets::busy_button` takes its place: Cancel in Base Bold on a raised track, the progress at its right in pencil, an ink fill for the share of a sweep or of several airfoils done (the label drawn twice, sheet over the ink; the focus border, edge, over both), "Cancelling..." dimmed once cancelled |
 | Secondary button | `widgets::push_button` (`push_button_sized` for a given width): no fill, a rule border; raised with an edge border under the pointer, `selected` pressed; with the keys the edge border alone, as a field's (not drawn as pressed) |
 | Icon toggle | `widgets::named_icon_toggle`: a flat icon button, raised while on, named by its action ("Invert") |
 | Token | `widgets::token`: 26 tall on `raised`, its text and an × part (named "Remove ..."); with the keys, the focus border (the × part, a Tab stop of its own, its own), and Backspace or Delete removes it; the log's filters |

@@ -46,6 +46,13 @@ What SplineAirfoilDesigner does, feature by feature. The
 - **Sweeps** of degree, control points, sections and smoothing, and **Fit
   all airfoils** (or the selected ones) of a project, a sweep each where
   one is on; the airfoils of a folder open together and join the project.
+- **Mixing** (View > Mixing, Ctrl+2): mix the fits of up to 12 airfoils of
+  a project that share a degree and a number of sections, by weights set
+  on a radar chart or typed, with locks and equal shares. The mix is
+  exact: its control points are the weighted sum of the fits'. The mix
+  shows over its sources with its thickness, camber, leading-edge radius
+  and junctions, and Add to project stores it as an airfoil of its own,
+  its run naming the runs it was mixed of.
 - Reads Selig and Lednicer files in many number formats (decimal commas,
   Fortran exponents, fixed-width columns), keeping the airfoil where the
   file has it, in its units (a drawing in millimetres stays one), and
