@@ -2,3 +2,392 @@
 #
 # Every id in this file starts with "runlog-"; ids are unique across all
 # .ftl files (a test fails on a repeat). Copy rules as in main.ftl.
+
+## The project (explorer.rs)
+
+runlog-unsaved-project = Unsaved project
+runlog-no-project = No project
+# The second line of the project's name in the log's top row (its
+# tooltip): what the project holds.
+runlog-project-counts = { $airfoils } { $airfoils ->
+        [one] airfoil
+       *[other] airfoils
+    }, { $runs } optimization { $runs ->
+        [one] run
+       *[other] runs
+    }
+runlog-project-counts-searches = { $airfoils } { $airfoils ->
+        [one] airfoil
+       *[other] airfoils
+    }, { $runs } optimization { $runs ->
+        [one] run
+       *[other] runs
+    }, { $searches } tolerance { $searches ->
+        [one] search
+       *[other] searches
+    }
+# A tolerance search's row, in the Run column.
+runlog-search-name = Search { $search }
+
+## Deleting and restoring runs
+
+# What Edit > Restore brings back.
+runlog-restored-words-airfoil = deleted { $name }
+runlog-restored-words-runs = { $runs } deleted { $runs ->
+        [one] run
+       *[other] runs
+    }
+# The same as Edit > Restore's item, with its access key.
+runlog-restore-airfoil-menu = Restore &deleted { $name }
+runlog-restore-runs-menu = Restore { $runs } &deleted { $runs ->
+        [one] run
+       *[other] runs
+    }
+# What removing airfoils takes along, inside a sentence ($what is the
+# airfoil's name or runlog-removal-airfoils).
+runlog-removal-airfoils = { $airfoils } airfoils
+runlog-removal-own-one = { $what } and its { $runs ->
+        [one] run
+       *[other] { $runs } runs
+    }
+runlog-removal-own-many = { $what } and their { $runs ->
+        [one] run
+       *[other] { $runs } runs
+    }
+runlog-removal-other-runs = { $runs } other { $runs ->
+        [one] run
+       *[other] runs
+    }
+runlog-removal-other-searches = { $searches } tolerance { $searches ->
+        [one] search
+       *[other] searches
+    }
+# $others: runlog-removal-other-runs and runlog-removal-other-searches.
+runlog-removal-and-others = { $what }, and { $others },
+runlog-remove-prompt = Remove { $what } from the project? Edit > Restore deleted runs brings them back.
+runlog-delete-prompt = { $question } Edit > Restore deleted runs brings them back.
+# Deleting airfoils' rows: delete their runs, or remove them too?
+runlog-question-unfitted-one = Delete { $runs } { $runs ->
+        [one] run
+       *[other] runs
+    } and keep { $name }, or remove { $name } from the project too?
+runlog-question-unfitted-many = Delete { $runs } { $runs ->
+        [one] run
+       *[other] runs
+    } and keep the { $airfoils } airfoils, or remove the { $airfoils } airfoils from the project too?
+runlog-question-one = Delete { $own ->
+        [one] the run
+       *[other] the { $own } runs
+    } of { $name } and keep the airfoil, or remove { $name } from the project with its runs?
+runlog-question-many = Delete { $own ->
+        [one] the run
+       *[other] the { $own } runs
+    } of the { $airfoils } airfoils and keep the airfoils, or remove the { $airfoils } airfoils from the project with their runs?
+runlog-either-runs = { $runs ->
+        [one] { $runs } other run goes
+       *[other] { $runs } other runs go
+    } either way.
+runlog-either-searches = { $searches ->
+        [one] { $searches } tolerance search goes
+       *[other] { $searches } tolerance searches go
+    } either way.
+runlog-either-both = { $runs } other { $runs ->
+        [one] run
+       *[other] runs
+    } and { $searches } tolerance { $searches ->
+        [one] search
+       *[other] searches
+    } go either way.
+runlog-removed = Removed { $what } from the project. Edit > Restore deleted runs brings them back.
+runlog-deleted-runs = Deleted { $runs } { $runs ->
+        [one] run
+       *[other] runs
+    }. Edit > Restore deleted runs brings them back.
+runlog-deleted-runs-searches = Deleted { $runs } { $runs ->
+        [one] run
+       *[other] runs
+    } and { $searches } tolerance { $searches ->
+        [one] search
+       *[other] searches
+    }. Edit > Restore deleted runs brings them back.
+runlog-restored-airfoil = Restored { $name } and its { $runs } { $runs ->
+        [one] run
+       *[other] runs
+    }
+runlog-restored-runs = Restored { $runs } { $runs ->
+        [one] run
+       *[other] runs
+    }
+
+## Loading and showing runs
+
+runlog-cancel-to-load = Cancel the fit (Esc) to load a run's settings
+runlog-cancel-to-show-airfoil = Cancel the fit (Esc) to show another airfoil
+runlog-cancel-to-show-run = Cancel the fit (Esc) to show another run
+runlog-applied-search = Applied the settings of search { $search } (tolerance { $tolerance }, from { $count } control points, degree { $degree }, { $sections } sections)
+runlog-applied-run = Applied the settings of run { $run } ({ $optimizer }, degree { $degree }, { $count } control points, { $sections } sections)
+runlog-select-run-to-load = Select a run to load its settings
+
+## The report's run details
+
+runlog-select-run-details = Select a run to view details
+runlog-info-tolerance-search = Tolerance search
+runlog-info-target = Target
+runlog-info-tolerance = Tolerance
+runlog-info-start-count = Start count
+runlog-info-control-points = Control points
+runlog-info-max-deviation = Max deviation
+runlog-info-rms-deviation = RMS deviation
+runlog-info-result = Result
+runlog-info-fits = Fits
+runlog-info-evaluations = Evaluations
+runlog-info-time = Time
+runlog-info-optimizer = Optimizer
+runlog-info-degree = Degree
+runlog-info-continuity = Continuity
+runlog-info-g0-at-corners = G0 at corners
+runlog-info-rms-error = RMS error
+runlog-info-iterations = Iterations
+runlog-info-converged = Converged
+runlog-result-cancelled = cancelled
+runlog-result-within = within the tolerance
+runlog-result-not-reached = tolerance not reached
+runlog-yes = yes
+runlog-no = no
+
+## The report's Points tab
+
+runlog-point-head = Point
+runlog-points-about = { $name }: { $count } points
+runlog-points-hint = Open or create an airfoil to see its coordinates
+runlog-points-section = Section { $section }
+runlog-control-points-about = { $name }: degree { $degree }, { $counts } control points
+runlog-control-points-hint = Fit the airfoil to see the control points of its curve
+runlog-points-data-tip = The airfoil's points as read
+runlog-points-control-tip = The control points of the shown fit
+runlog-copied-points = Copied { $count } points
+runlog-copied-control-points = Copied { $count } control points
+runlog-copy-points-failed = Could not copy the points: { $reason }
+runlog-copy-control-points-failed = Could not copy the control points: { $reason }
+runlog-copied-values = Copied { $count } { $count ->
+        [one] value
+       *[other] values
+    }
+
+## The runs chart
+
+runlog-runs-sorted-by = Runs sorted by { $column }
+# A point's tooltip: $counts as the sidebar writes them ("2 × 30"),
+# $quantity the y axis' column inside a sentence, $value its value.
+runlog-chart-point = Run { $run }: { $counts } control points, { $quantity } { $value }
+# "Plot [y] against [x]", with a dropdown for each; while a sweep runs,
+# runlog-chart-the-sweep follows them.
+runlog-chart-plot = Plot
+runlog-chart-against = against
+runlog-chart-the-sweep = : the sweep
+runlog-y-axis = Y axis
+runlog-x-axis = X axis
+runlog-chart-y-tip = The column plotted up the y axis for each run
+runlog-chart-x-tip =
+    The column the runs are plotted along, or Sorted: the runs one after
+    the other, in the order of their y values.
+    Only the runs that pass the log's filter are shown.
+runlog-sweep-chart-tip = The chart follows the sweep and returns to your columns when it ends
+runlog-sorted = Sorted
+runlog-group-results = Results
+runlog-group-fairness = Fairness
+runlog-group-junctions = Junctions
+runlog-group-curve = Curve
+runlog-group-method = Method
+runlog-group-identity = Identity
+runlog-no-run-in-box = No run is inside the box: the selection stays
+runlog-selected-rows = Selected { $rows }
+
+## The log's empty states
+
+runlog-no-project-hint = Every fit is kept here as a run, to compare, reload and save as a project.
+runlog-no-match-hint = No run matches these filters.
+runlog-no-airfoil-match-hint = No airfoil matches these filters.
+runlog-chart-empty-hint = Each run is a point here. Fit the airfoil to plot the first.
+runlog-chart-no-values = None of these runs has a value on both axes.
+runlog-fit-to-see-run = Fit { $name } (Ctrl+Enter) and its run appears here.
+runlog-clear-all-filters = Clear all filters
+
+## Rows as statuses count them ("3 runs", "2 runs and 1 search")
+
+runlog-rows-runs = { $count ->
+        [one] { $count } run
+       *[other] { $count } runs
+    }
+runlog-rows-airfoils = { $count ->
+        [one] { $count } airfoil
+       *[other] { $count } airfoils
+    }
+runlog-rows-searches = { $count ->
+        [one] { $count } search
+       *[other] { $count } searches
+    }
+# The same, as what something is in ("in 3 airfoils").
+runlog-rows-runs-in = { $count ->
+        [one] { $count } run
+       *[other] { $count } runs
+    }
+runlog-rows-airfoils-in = { $count ->
+        [one] { $count } airfoil
+       *[other] { $count } airfoils
+    }
+runlog-rows-searches-in = { $count ->
+        [one] { $count } search
+       *[other] { $count } searches
+    }
+runlog-copied-rows = Copied { $rows }
+# An airfoil's row, in the Run column.
+runlog-not-fitted = not fitted
+
+## The round button at the foot of the runs ($rows: runlog-rows-*-in)
+
+runlog-follow-tip = Show the newest run and follow the runs as they are added
+runlog-new-runs-below = { $count ->
+        [one] { $count } new run below. Ctrl+End shows it
+       *[other] { $count } new runs below. Ctrl+End shows them
+    }
+runlog-new-runs-right = { $count ->
+        [one] { $count } new run to the right. Ctrl+End shows it
+       *[other] { $count } new runs to the right. Ctrl+End shows them
+    }
+runlog-new-runs-below-in = { $count ->
+        [one] { $count } new run below, in { $rows }. Ctrl+End shows it
+       *[other] { $count } new runs below, in { $rows }. Ctrl+End shows them
+    }
+runlog-new-runs-right-in = { $count ->
+        [one] { $count } new run to the right, in { $rows }. Ctrl+End shows it
+       *[other] { $count } new runs to the right, in { $rows }. Ctrl+End shows them
+    }
+runlog-new-runs-below-some-in = { $count ->
+        [one] { $count } new run below, { $inside } of them in { $rows }. Ctrl+End shows it
+       *[other] { $count } new runs below, { $inside } of them in { $rows }. Ctrl+End shows them
+    }
+runlog-new-runs-right-some-in = { $count ->
+        [one] { $count } new run to the right, { $inside } of them in { $rows }. Ctrl+End shows it
+       *[other] { $count } new runs to the right, { $inside } of them in { $rows }. Ctrl+End shows them
+    }
+
+## F8: the runs that need attention
+
+runlog-no-attention = No run needs attention
+runlog-no-other-attention = No other runs need attention
+runlog-search-missed = Search { $search } did not reach its tolerance
+runlog-search-attention = Search { $search } needs attention
+runlog-run-missed = Run { $run } missed its tolerance
+runlog-run-not-converged = Run { $run } did not converge
+runlog-run-failed = Run { $run } failed
+runlog-run-attention = Run { $run } needs attention
+runlog-airfoil-attention = The airfoil's best run needs attention
+# $what: one of the texts above; $number its place among them.
+runlog-attention-place = { $what }: { $number } of { $total } that need attention
+
+## The log's top row
+
+# The count of the runs, and what follows it after a comma.
+runlog-count-runs = { $runs ->
+        [one] { $runs } run
+       *[other] { $runs } runs
+    }
+runlog-count-shown-runs = { $shown } of { $runs ->
+        [one] { $runs } run
+       *[other] { $runs } runs
+    }
+runlog-count-airfoils-runs = { $airfoils ->
+        [one] { $airfoils } airfoil
+       *[other] { $airfoils } airfoils
+    }, { $runs ->
+        [one] { $runs } run
+       *[other] { $runs } runs
+    }
+runlog-count-shown-airfoils-runs = { $shown } of { $airfoils ->
+        [one] { $airfoils } airfoil
+       *[other] { $airfoils } airfoils
+    }, { $runs ->
+        [one] { $runs } run
+       *[other] { $runs } runs
+    }
+runlog-count-missed = { $count } missed
+runlog-count-selected = { $count } selected
+# The count's tooltip, a sentence each.
+runlog-count-tip-airfoils = { $airfoils ->
+        [one] { $airfoils } airfoil
+       *[other] { $airfoils } airfoils
+    } listed, by airfoil.
+runlog-count-tip-shown-airfoils = { $shown } of { $airfoils ->
+        [one] { $airfoils } airfoil
+       *[other] { $airfoils } airfoils
+    } listed, by airfoil.
+runlog-count-tip-passed = { $passed ->
+        [one] { $passed } run
+       *[other] { $passed } runs
+    } pass the filters, of { $runs } in the project.
+runlog-count-tip-runs = { $runs ->
+        [one] { $runs } run
+       *[other] { $runs } runs
+    } in the project.
+runlog-count-tip-missed = { $count } missed their tolerance; F8 goes to the next.
+runlog-count-tip-selected = { $count } rows are selected.
+runlog-delete = Delete
+runlog-load-settings = Load settings
+runlog-log-view = Log view
+runlog-filter-hint = Filter runs: words, or a comparison such as >1e-5 (RMS deviation)
+runlog-invert = Invert
+runlog-invert-tip = Invert the filter: show the runs it does not match
+# The filter's tokens.
+runlog-token-not = Not
+runlog-token-more = { $count } more
+runlog-token-not-tip = Showing the runs the filters do not match
+runlog-token-column-tip = This column's filter: a click opens it
+runlog-token-comparison-tip = A bare comparison compares the RMS deviation: a click edits it
+runlog-token-none = { $column }: none
+runlog-token-values = { $column }: { $values }
+runlog-token-not-values = { $column }: not { $values }
+runlog-token-some-values = { $column }: { $kept } of { $all } values
+
+## The rows and the Columns view
+
+runlog-not-used = Not used
+runlog-not-used-tip = Not used by this run
+# A chevron's tooltip; $key the key that does the same.
+runlog-hide-search-runs = Hide the runs of this search ({ $key })
+runlog-show-search-runs = Show the runs of this search ({ $key })
+runlog-hide-airfoil-runs = Hide the runs of this airfoil ({ $key })
+runlog-show-airfoil-runs = Show the runs of this airfoil ({ $key })
+runlog-only-differences = Only differences
+runlog-only-differences-tip = Hide the rows that say the same for every run shown
+# The row menu (a right-click on a run).
+runlog-menu-load-settings = Load settings
+runlog-menu-compare-run = Compare with run { $run }
+runlog-menu-compare-search = Compare with search { $search }
+runlog-menu-copy = Copy
+runlog-menu-delete = Delete...
+runlog-menu-busy = Cancel the fit first (Esc)
+runlog-menu-unfitted = The airfoil has no run to load settings from
+# A column head's menu.
+runlog-plot-as-x = Plot as x axis
+runlog-plot-as-y = Plot as y axis
+runlog-filter-column = Filter this column...
+runlog-hide-column = Hide this column
+runlog-run-column-always = The Run column always shows
+runlog-shown-columns-again = The Shown columns menu below shows it again
+runlog-shown-columns = Shown columns
+runlog-reset-column-order = Reset column order
+
+## A column's filter (its drop-down)
+
+runlog-clear-filter = Clear filter
+runlog-clear-column-filter-tip = Clear this column's filter
+runlog-sort-descending = Sort descending
+runlog-sort-ascending = Sort ascending
+runlog-condition = Condition
+runlog-condition-examples = for example >1e-5, <=12, =5 or !=3
+runlog-keep-matching = Keep matching
+runlog-keep-matching-tip = Uncheck the values the condition does not match (Enter)
+runlog-add-matching = Add matching
+runlog-add-matching-tip = Check the values the condition matches (Shift+Enter)
+runlog-all-values = All values

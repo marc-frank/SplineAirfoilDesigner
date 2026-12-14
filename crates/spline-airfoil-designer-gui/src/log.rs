@@ -12,11 +12,11 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
 use eframe::egui::{self, Align, FontId, Key, Layout, Rect, RichText, Sense, Ui};
-use spline_airfoil_designer::formatting::format_count_with;
 use spline_airfoil_designer::project::{AirfoilKey, ProjectAirfoil, Run, Search};
 
 use crate::app::App;
 use crate::explorer::Row;
+use crate::i18n;
 use crate::runs::{
     comparison_text, comparison_words, parse_filter, run_attention, search_attention, split_comparisons, term_matches, Attention, Cell, Term,
     XAxis, AIRFOIL_COLUMN, COLUMNS, CONTROL_POINTS_COLUMN, GROUPS, MAX_DEVIATION_COLUMN, RMS_DEVIATION_COLUMN, RUN_COLUMN,
@@ -24,22 +24,26 @@ use crate::runs::{
 use crate::theme::{size, typeface, Glyph, Palette};
 use crate::widgets::{self, RulerMark, RulerTick};
 
+// The texts below are the English ones, as the tests find them; the window
+// shows each in the user's language (`runlog.ftl`, the functions after them).
+
 /// What the log says without a project, or without runs and an airfoil to
 /// fit (Logbook section 7.4, Empty log).
+#[allow(dead_code)]
 pub const NO_PROJECT_HINT: &str = "Every fit is kept here as a run, to compare, reload and save as a project.";
 /// What it says where the filters hide every run.
+#[allow(dead_code)]
 pub const NO_MATCH_HINT: &str = "No run matches these filters.";
 /// The same, where the airfoils are rows (the Rows and the Columns views).
+#[allow(dead_code)]
 pub const NO_AIRFOIL_MATCH_HINT: &str = "No airfoil matches these filters.";
 /// What the empty chart says.
+#[allow(dead_code)]
 pub const CHART_EMPTY_HINT: &str = "Each run is a point here. Fit the airfoil to plot the first.";
 /// The chart's choices while it follows a sweep.
+#[allow(dead_code)]
 pub const SWEEP_CHART_TIP: &str = "The chart follows the sweep and returns to your columns when it ends";
-/// The filter field's placeholder.
-const FILTER_HINT: &str = "Filter runs: words, or a comparison such as >1e-5 (RMS deviation)";
-/// What a cell of a setting the run did not use says on hover.
-const NOT_USED_TIP: &str = "Not used by this run";
-/// The en dash such a cell shows.
+/// The en dash a cell of a setting the run did not use shows.
 const NOT_USED: &str = "\u{2013}";
 
 /// The least width the log's filter keeps: room for a comparison and a
@@ -59,8 +63,43 @@ const CELL_EXTRA: f32 = 2.0 * size::CELL_PADDING;
 const NUMBER_RIGHT: f32 = size::FUNNEL_BOX + size::CONTROL_GAP;
 
 /// F8 with no row that needs attention, and with none but the current.
+#[allow(dead_code)]
 pub const NO_ATTENTION: &str = "No run needs attention";
+#[allow(dead_code)]
 pub const NO_OTHER_ATTENTION: &str = "No other runs need attention";
+
+/// [`NO_ATTENTION`] in the user's language (also the reason a menu item
+/// gives for being off).
+pub(crate) fn no_attention() -> &'static str {
+    i18n::s("runlog-no-attention")
+}
+
+/// A column's name as the window shows it: in heads, tokens, the
+/// clipboard's heads and the chart's axes. `COLUMNS[c].name` is its key
+/// (kept settings, Parquet), and stays English.
+pub(crate) fn column_label(column: usize) -> &'static str {
+    COLUMNS[column].name
+}
+
+/// A column's tooltip as the window shows it.
+fn column_tip(column: usize) -> &'static str {
+    COLUMNS[column].tooltip
+}
+
+/// A caption of the chart's lists of columns (`GROUPS`, and Sorted) as the
+/// window shows it.
+fn group_caption(caption: &'static str) -> &'static str {
+    match caption {
+        "Results" => i18n::s("runlog-group-results"),
+        "Fairness" => i18n::s("runlog-group-fairness"),
+        "Junctions" => i18n::s("runlog-group-junctions"),
+        "Curve" => i18n::s("runlog-group-curve"),
+        "Method" => i18n::s("runlog-group-method"),
+        "Identity" => i18n::s("runlog-group-identity"),
+        "Sorted" => i18n::s("runlog-sorted"),
+        _ => caption,
+    }
+}
 
 /// Whether the log showed its Columns view when it was last chosen:
 /// "explorer/columns_view", or where that was never written,
@@ -201,6 +240,8 @@ struct TableKey {
     /// Grouped by airfoil, and the airfoils open.
     grouped: bool,
     open_airfoils: BTreeSet<AirfoilKey>,
+    /// The language its texts are in.
+    locale: i18n::Locale,
 }
 
 /// The width of each row's cells as drawn, by row: measured once for the
@@ -271,7 +312,7 @@ type Entry = (Row, Cells, AirfoilKey, Option<Attention>);
 /// The Run cell of an airfoil's row: how many runs it has ("4 runs", "1
 /// run"), sorted by that count, or "not fitted", as 0.
 fn airfoil_run_cell(runs: usize) -> (Cell, String) {
-    let text = if runs == 0 { "not fitted".to_string() } else { format_count_with(runs, "run", "runs") };
+    let text = if runs == 0 { i18n::t("runlog-not-fitted") } else { i18n::tf("runlog-rows-runs", &[("count", i18n::count(runs))]) };
     (Cell::Keyed(runs as f64, text.clone()), text)
 }
 
@@ -300,7 +341,7 @@ pub(crate) type Cells = Rc<Vec<(Cell, String)>>;
 /// alone. Forgotten when the decimal point changes.
 #[derive(Default)]
 pub(crate) struct RowCells {
-    point: Option<char>,
+    point: Option<(char, i18n::Locale)>,
     rows: HashMap<Row, (Source, Option<Cells>)>,
 }
 
@@ -378,9 +419,10 @@ impl Source {
 }
 
 impl RowCells {
-    /// Forgets the cells written with another decimal point.
+    /// Forgets the cells written with another decimal point, or in
+    /// another language.
     pub(crate) fn keep_for_point(&mut self) {
-        let point = spline_airfoil_designer::formatting::decimal_point();
+        let point = (spline_airfoil_designer::formatting::decimal_point(), i18n::active());
         if self.point != Some(point) {
             self.point = Some(point);
             self.rows.clear();
@@ -442,28 +484,33 @@ enum RowAction {
 }
 
 /// What a box in the chart round no run says.
+#[allow(dead_code)]
 pub const NO_RUN_IN_BOX: &str = "No run is inside the box: the selection stays";
 
 /// Rows as the statuses count them: "3 runs", "2 runs and 1 search",
 /// "2 airfoils".
 pub(crate) fn rows_words(rows: &BTreeSet<Row>) -> String {
+    rows_said(rows, false)
+}
+
+/// The same, `inside` as what something is in ("in 3 airfoils": German
+/// has it in the dative).
+fn rows_said(rows: &BTreeSet<Row>, inside: bool) -> String {
     let count = |kind: fn(&Row) -> bool| rows.iter().filter(|r| kind(r)).count();
     let runs = count(|r| matches!(r, Row::Run(_)));
     let searches = count(|r| matches!(r, Row::Search(_)));
     let airfoils = count(|r| matches!(r, Row::Airfoil(_)));
-    let mut parts: Vec<String> = [(airfoils, "airfoil", "airfoils"), (searches, "search", "searches")]
-        .into_iter()
-        .filter(|(n, _, _)| *n > 0)
-        .map(|(n, one, many)| format_count_with(n, one, many))
-        .collect();
+    let ids = if inside {
+        ["runlog-rows-runs-in", "runlog-rows-airfoils-in", "runlog-rows-searches-in"]
+    } else {
+        ["runlog-rows-runs", "runlog-rows-airfoils", "runlog-rows-searches"]
+    };
+    let mut parts: Vec<String> =
+        [(airfoils, ids[1]), (searches, ids[2])].into_iter().filter(|(n, _)| *n > 0).map(|(n, id)| i18n::tf(id, &[("count", i18n::count(n))])).collect();
     if runs > 0 || parts.is_empty() {
-        parts.insert(0, format_count_with(runs, "run", "runs"));
+        parts.insert(0, i18n::tf(ids[0], &[("count", i18n::count(runs))]));
     }
-    match parts.as_slice() {
-        [one] => one.clone(),
-        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
-        [] => unreachable!(),
-    }
+    i18n::and_list(&parts)
 }
 
 /// What the round button says of the new runs past the view's end (its
@@ -476,18 +523,57 @@ pub(crate) fn new_runs_text(unseen: &BTreeMap<Row, usize>, columns: bool) -> Str
     let runs: usize = unseen.values().sum();
     let closed: BTreeSet<Row> = unseen.keys().copied().filter(|r| !matches!(r, Row::Run(_))).collect();
     let inside: usize = closed.iter().map(|r| unseen[r]).sum();
-    let at = match inside {
-        0 => String::new(),
-        n if n == runs => format!(", in {}", rows_words(&closed)),
-        n => format!(", {} of them in {}", grouped(n), rows_words(&closed)),
+    let id = match (inside, columns) {
+        (0, false) => "runlog-new-runs-below",
+        (0, true) => "runlog-new-runs-right",
+        (n, false) if n == runs => "runlog-new-runs-below-in",
+        (n, true) if n == runs => "runlog-new-runs-right-in",
+        (_, false) => "runlog-new-runs-below-some-in",
+        (_, true) => "runlog-new-runs-right-some-in",
     };
-    let past = if columns { "to the right" } else { "below" };
-    format!("{} {past}{at}. Ctrl+End shows {}", format_count_with(runs, "new run", "new runs"), if runs == 1 { "it" } else { "them" })
+    let rows = rows_said(&closed, true);
+    i18n::tf(id, &[("count", i18n::count(runs)), ("inside", i18n::count(inside)), ("rows", rows.into())])
 }
 
 /// The round button's tooltip, and its name for a screen reader, where no
 /// new runs are past the view's end (`new_runs_text` says those).
+#[allow(dead_code)]
 pub const FOLLOW_TIP: &str = "Show the newest run and follow the runs as they are added";
+
+/// What the log says where its rows end, if anything ([`App::empty_log`]).
+#[derive(Clone, PartialEq)]
+enum Empty {
+    /// No project, or no runs and no airfoil: [`NO_PROJECT_HINT`].
+    NoProject,
+    /// No runs yet, with an airfoil to fit (its name).
+    Fit(String),
+    /// The filters hide every run: [`NO_MATCH_HINT`].
+    NoMatch,
+    /// They hide every airfoil: [`NO_AIRFOIL_MATCH_HINT`].
+    NoAirfoilMatch,
+    /// The chart has no point to draw.
+    NoValues,
+    ChartEmpty,
+}
+
+impl Empty {
+    /// Its sentence in the user's language.
+    fn text(&self) -> String {
+        match self {
+            Empty::NoProject => i18n::t("runlog-no-project-hint"),
+            Empty::Fit(name) => i18n::tf("runlog-fit-to-see-run", &[("name", name.as_str().into())]),
+            Empty::NoMatch => i18n::t("runlog-no-match-hint"),
+            Empty::NoAirfoilMatch => i18n::t("runlog-no-airfoil-match-hint"),
+            Empty::NoValues => i18n::t("runlog-chart-no-values"),
+            Empty::ChartEmpty => i18n::t("runlog-chart-empty-hint"),
+        }
+    }
+
+    /// Filters hide the rows: a button clears them.
+    fn filtered(&self) -> bool {
+        matches!(self, Empty::NoMatch | Empty::NoAirfoilMatch)
+    }
+}
 
 /// Whether the log follows the runs a batch of fits adds one after another
 /// (a sweep, Fit all airfoils), as a chat follows its answer while it is
@@ -639,7 +725,7 @@ fn into_view(start: f32, len: f32, margin: f32, at: Option<f32>, view: f32, cont
 
 /// Groups a count's digits: "12,407".
 pub(crate) fn grouped(n: usize) -> String {
-    format_count_with(n, "", "").trim_end().to_string()
+    i18n::grouped(n)
 }
 
 /// What a column filter's token says: the condition that set it ("Max
@@ -647,22 +733,24 @@ pub(crate) fn grouped(n: usize) -> String {
 /// most ("Optimizer: VarPro LM", "Knots: not Free"), else how many it
 /// keeps ("Degree: 3 of 5 values").
 fn token_text(column: usize, said: Option<&String>, excluded: &BTreeSet<String>, all: &BTreeSet<String>) -> String {
-    let name = COLUMNS[column].name;
+    let name = column_label(column);
     if let Some(condition) = said {
+        // Symbols and numbers ("> 2e-06"), in every language.
         let words: Vec<String> = parse_filter(condition).iter().map(comparison_words).collect();
         return format!("{name} {}", words.join(" "));
     }
-    let shown = |v: &String| if v.is_empty() { "Not used".to_string() } else { v.clone() };
+    let shown = |v: &String| if v.is_empty() { i18n::t("runlog-not-used") } else { v.clone() };
     let kept: Vec<String> = all.iter().filter(|v| !excluded.contains(*v)).map(shown).collect();
     let out: Vec<String> = excluded.iter().map(shown).collect();
+    let column = ("column", i18n::FluentValue::from(name));
     if kept.is_empty() {
-        format!("{name}: none")
+        i18n::tf("runlog-token-none", &[column])
     } else if kept.len() <= 2 {
-        format!("{name}: {}", kept.join(", "))
+        i18n::tf("runlog-token-values", &[column, ("values", kept.join(", ").into())])
     } else if out.len() <= 2 {
-        format!("{name}: not {}", out.join(", "))
+        i18n::tf("runlog-token-not-values", &[column, ("values", out.join(", ").into())])
     } else {
-        format!("{name}: {} of {} values", kept.len(), all.len())
+        i18n::tf("runlog-token-some-values", &[column, ("kept", kept.len().into()), ("all", all.len().into())])
     }
 }
 
@@ -677,7 +765,7 @@ enum Token {
 impl Token {
     fn text(&self) -> &str {
         match self {
-            Token::Not => "Not",
+            Token::Not => i18n::s("runlog-token-not"),
             Token::Column(_, t) | Token::Comparison(_, t) => t,
         }
     }
@@ -915,9 +1003,15 @@ impl App {
             expanded: self.explorer.expanded.clone(),
             grouped: self.explorer.grouped(),
             open_airfoils: if self.explorer.grouped() { self.explorer.open_airfoils.clone() } else { BTreeSet::new() },
+            locale: i18n::active(),
         };
         if let Some(table) = self.explorer.table.as_ref().filter(|t| t.key == key) {
             return table.clone();
+        }
+        // Another language: the runs plot's axes and tooltips are said anew.
+        if self.explorer.table.as_ref().is_some_and(|t| t.key.locale != key.locale) {
+            self.explorer.forget_points();
+            self.refresh_comparison();
         }
         let _s = crate::perf::span("table.rebuild");
         let build_span = crate::perf::span("table.build_rows");
@@ -1038,7 +1132,7 @@ impl App {
     pub(crate) fn next_attention(&mut self, forward: bool) {
         let table = self.table();
         if table.walk.is_empty() {
-            self.set_status(NO_ATTENTION);
+            self.set_status(no_attention());
             return;
         }
         let at = |row: Row| table.places.get(&row).map(|&i| (i, 0)).or_else(|| table.closed_fits.get(&row).copied());
@@ -1052,7 +1146,7 @@ impl App {
             (false, None) => others.last(),
         };
         let Some(&&(place, sub, row, lamp)) = next else {
-            self.set_status(NO_OTHER_ATTENTION);
+            self.set_status(i18n::s("runlog-no-other-attention"));
             return;
         };
         // Inside a closed row: the rows it stands in open.
@@ -1063,17 +1157,17 @@ impl App {
         self.explorer.reveal = true;
         // What it needs, and where it stands among them.
         let what = match (row, lamp) {
-            (Row::Search(s), Attention::Missed) => format!("Search {s} did not reach its tolerance"),
-            (Row::Search(s), _) => format!("Search {s} needs attention"),
-            (Row::Run(n), Attention::Missed) => format!("Run {n} missed its tolerance"),
-            (Row::Run(n), Attention::NotConverged) => format!("Run {n} did not converge"),
-            (Row::Run(n), Attention::Failed) => format!("Run {n} failed"),
-            (Row::Run(n), _) => format!("Run {n} needs attention"),
-            (Row::Airfoil(_), _) => "The airfoil's best run needs attention".to_string(),
+            (Row::Search(s), Attention::Missed) => i18n::tf("runlog-search-missed", &[("search", s.into())]),
+            (Row::Search(s), _) => i18n::tf("runlog-search-attention", &[("search", s.into())]),
+            (Row::Run(n), Attention::Missed) => i18n::tf("runlog-run-missed", &[("run", n.into())]),
+            (Row::Run(n), Attention::NotConverged) => i18n::tf("runlog-run-not-converged", &[("run", n.into())]),
+            (Row::Run(n), Attention::Failed) => i18n::tf("runlog-run-failed", &[("run", n.into())]),
+            (Row::Run(n), _) => i18n::tf("runlog-run-attention", &[("run", n.into())]),
+            (Row::Airfoil(_), _) => i18n::t("runlog-airfoil-attention"),
         };
         let number = table.walk.iter().position(|w| (w.0, w.1) == (place, sub)).map_or(0, |k| k + 1);
         if !self.fitting() {
-            let text = format!("{what}: {number} of {} that need attention", table.walk.len());
+            let text = i18n::tf("runlog-attention-place", &[("what", what.into()), ("number", number.into()), ("total", table.walk.len().into())]);
             self.say_kind(text, crate::messages::Kind::Problem(lamp.glyph()));
         }
     }
@@ -1136,7 +1230,7 @@ impl App {
         let room = if columns { area.width() } else { area.height() };
         let inset = size::INSET.min((room - side) / 2.0) + side / 2.0;
         let centre = if columns { egui::pos2(area.right() - inset, area.center().y) } else { egui::pos2(area.center().x, area.bottom() - inset) };
-        let tip = if unseen { new_runs_text(&self.explorer.unseen, columns) } else { FOLLOW_TIP.to_string() };
+        let tip = if unseen { new_runs_text(&self.explorer.unseen, columns) } else { i18n::t("runlog-follow-tip") };
         if widgets::round_icon_button(ui, p, id, centre.round(), away.unwrap_or(ahead), &tip).clicked() {
             if away.is_some() {
                 self.explorer.follow.resume();
@@ -1177,8 +1271,8 @@ impl App {
         let mut width = Vec::with_capacity(n);
         let mut heads = Vec::with_capacity(n);
         let mut names = Vec::with_capacity(n);
-        for (c, column) in COLUMNS.iter().enumerate() {
-            let (lines, head) = head_lines(column.name, &measure);
+        for c in 0..n {
+            let (lines, head) = head_lines(column_label(c), &measure);
             let mut cells = widest[c];
             if c == RUN_COLUMN {
                 cells += run_text_inset(table);
@@ -1190,7 +1284,7 @@ impl App {
             let cell_extra = if c != RUN_COLUMN && table.numeric[c] { size::CELL_PADDING + NUMBER_RIGHT } else { CELL_EXTRA };
             width.push((head + HEAD_EXTRA).max(cells + cell_extra).ceil());
             heads.push(lines);
-            names.push(measure(column.name));
+            names.push(measure(column_label(c)));
         }
         let w = Rc::new(Widths { width, heads, names });
         *table.widths.borrow_mut() = Some((key, w.clone()));
@@ -1278,12 +1372,12 @@ impl App {
             self.log_chart(&mut inside, below, &table, empty);
         } else if self.projects.file.is_none() {
             ui.painter().rect_filled(below, 0.0, p.sheet);
-            hint(ui, below, below, NO_PROJECT_HINT, p.pencil);
+            hint(ui, below, below, &Empty::NoProject.text(), p.pencil);
             table_focus_target(&inside, false);
         } else {
             let cells = if self.explorer.columns_view { self.columns_view(&mut inside, below, &table) } else { self.rows_view(&mut inside, below, &table) };
-            if let Some(text) = empty {
-                self.empty_state(ui, cells, &text);
+            if let Some(empty) = empty {
+                self.empty_state(ui, cells, &empty);
             }
         }
         self.run_keys(ui, &table);
@@ -1298,37 +1392,38 @@ impl App {
     /// What the log says where its rows end, if anything: no runs, with
     /// the airfoil to fit (under the airfoils' rows, not fitted); or filters
     /// that hide every run.
-    fn empty_log(&self, table: &Table) -> Option<String> {
+    fn empty_log(&self, table: &Table) -> Option<Empty> {
         // The airfoils not fitted are rows of their own (not in the Chart).
         let airfoil_rows = table.grouped && self.projects.airfoils().len() > 0;
         if airfoil_rows && table.rows.is_empty() {
-            return Some(NO_AIRFOIL_MATCH_HINT.to_string());
+            return Some(Empty::NoAirfoilMatch);
         }
         if self.projects.runs().is_empty() {
             return Some(match &self.airfoil {
-                Some(a) => format!("Fit {} (Ctrl+Enter) and its run appears here.", a.display_name()),
-                None => NO_PROJECT_HINT.to_string(),
+                Some(a) => Empty::Fit(a.display_name().to_string()),
+                None => Empty::NoProject,
             });
         }
-        (!airfoil_rows && table.rows.is_empty()).then(|| NO_MATCH_HINT.to_string())
+        (!airfoil_rows && table.rows.is_empty()).then_some(Empty::NoMatch)
     }
 
     /// The empty log's sentence in `rect`, and where filters hide every
     /// run, the button that clears them.
-    fn empty_state(&mut self, ui: &mut Ui, rect: Rect, text: &str) {
+    fn empty_state(&mut self, ui: &mut Ui, rect: Rect, empty: &Empty) {
         let p = self.palette.clone();
         if rect.height() < 1.0 || rect.width() < 1.0 {
             return;
         }
-        let clear = text == NO_MATCH_HINT || text == NO_AIRFOIL_MATCH_HINT;
+        let clear = empty.filtered();
         let lift = if clear { (size::CONTROL_HEIGHT + size::LABEL_GAP) / 2.0 } else { 0.0 };
-        hint(ui, rect.translate(egui::vec2(0.0, -lift)), rect, text, p.pencil);
+        hint(ui, rect.translate(egui::vec2(0.0, -lift)), rect, &empty.text(), p.pencil);
         if clear {
-            let width = widgets::push_button_width(ui, "Clear all filters");
+            let label = i18n::s("runlog-clear-all-filters");
+            let width = widgets::push_button_width(ui, label);
             let at = Rect::from_center_size(rect.center() + egui::vec2(0.0, lift + size::LABEL_GAP), egui::vec2(width, size::CONTROL_HEIGHT));
             let mut button = ui.new_child(egui::UiBuilder::new().max_rect(at).layout(Layout::top_down(Align::Center)));
             button.set_clip_rect(rect.intersect(ui.clip_rect()));
-            if widgets::push_button(&mut button, &p, true, "Clear all filters").on_hover_text(crate::i18n::s("log-clear-filters-tip")).clicked() {
+            if widgets::push_button(&mut button, &p, true, label).on_hover_text(crate::i18n::s("log-clear-filters-tip")).clicked() {
                 self.clear_filters();
             }
         }
@@ -1391,39 +1486,41 @@ impl App {
         let measure = |ui: &Ui, s: &str, f: &FontId| crate::fonts::layout_width(ui, s, f);
         let name_font = crate::fonts::bold_id(typeface::BASE);
         let name = match &self.projects.file {
-            None => "No project".to_string(),
+            None => i18n::t("runlog-no-project"),
             Some(_) => format!("{}{}", self.projects.name(), if self.projects.modified { "*" } else { "" }),
         };
         let filters = &self.explorer.filters;
+        let (airfoils, total) = (("airfoils", i18n::count(table.airfoils_total)), ("runs", i18n::count(table.total)));
         let runs = match (table.grouped, filters.is_set()) {
             // The airfoils shown, then the runs.
-            (true, set) => format!(
-                "{}{}, {}",
-                if set { format!("{} of ", grouped(table.airfoils_shown)) } else { String::new() },
-                format_count_with(table.airfoils_total, "airfoil", "airfoils"),
-                format_count_with(table.total, "run", "runs")
-            ),
-            (false, true) => format!("{} of {}", grouped(table.passed), format_count_with(table.total, "run", "runs")),
-            (false, false) => format_count_with(table.total, "run", "runs"),
+            (true, true) => i18n::tf("runlog-count-shown-airfoils-runs", &[("shown", i18n::count(table.airfoils_shown)), airfoils.clone(), total.clone()]),
+            (true, false) => i18n::tf("runlog-count-airfoils-runs", &[airfoils.clone(), total.clone()]),
+            (false, true) => i18n::tf("runlog-count-shown-runs", &[("shown", i18n::count(table.passed)), total.clone()]),
+            (false, false) => i18n::tf("runlog-count-runs", &[total.clone()]),
         };
-        let missed = (table.missed > 0).then(|| format!(", {} missed", grouped(table.missed)));
+        // Each after a comma, as the count goes on.
+        let missed = (table.missed > 0).then(|| format!(", {}", i18n::tf("runlog-count-missed", &[("count", i18n::count(table.missed))])));
         let k = self.projects.selected.len();
-        let selected = (k >= 2).then(|| format!(", {} selected", grouped(k)));
+        let selected = (k >= 2).then(|| format!(", {}", i18n::tf("runlog-count-selected", &[("count", i18n::count(k))])));
         // The count in full, as sentences.
         let mut count_tip = if filters.is_set() {
-            format!("{} pass the filters, of {} in the project.", format_count_with(table.passed, "run", "runs"), grouped(table.total))
+            i18n::tf("runlog-count-tip-passed", &[("passed", i18n::count(table.passed)), total.clone()])
         } else {
-            format!("{} in the project.", format_count_with(table.total, "run", "runs"))
+            i18n::tf("runlog-count-tip-runs", &[total.clone()])
         };
         if table.grouped {
-            let of = if filters.is_set() { format!("{} of ", grouped(table.airfoils_shown)) } else { String::new() };
-            count_tip = format!("{of}{} listed, by airfoil. {count_tip}", format_count_with(table.airfoils_total, "airfoil", "airfoils"));
+            let listed = if filters.is_set() {
+                i18n::tf("runlog-count-tip-shown-airfoils", &[("shown", i18n::count(table.airfoils_shown)), airfoils.clone()])
+            } else {
+                i18n::tf("runlog-count-tip-airfoils", &[airfoils.clone()])
+            };
+            count_tip = format!("{listed} {count_tip}");
         }
         if table.missed > 0 {
-            count_tip += &format!(" {} missed their tolerance; F8 goes to the next.", grouped(table.missed));
+            count_tip += &format!(" {}", i18n::tf("runlog-count-tip-missed", &[("count", i18n::count(table.missed))]));
         }
         if k >= 2 {
-            count_tip += &format!(" {} rows are selected.", grouped(k));
+            count_tip += &format!(" {}", i18n::tf("runlog-count-tip-selected", &[("count", i18n::count(k))]));
         }
         // The tokens: Not first, then the column filters in the order of
         // the columns, then the bare comparisons.
@@ -1437,13 +1534,14 @@ impl App {
             }
         }
         for (i, term) in filters.comparisons.iter().enumerate() {
-            tokens.push(Token::Comparison(i, format!("{} {}", COLUMNS[RMS_DEVIATION_COLUMN].name, comparison_words(term))));
+            tokens.push(Token::Comparison(i, format!("{} {}", column_label(RMS_DEVIATION_COLUMN), comparison_words(term))));
         }
         // What each part takes.
         let gap = size::LABEL_GAP;
         let icons = 4.0 * size::CONTROL_HEIGHT + 2.0 * size::CONTROL_GAP + gap;
-        let segments = widgets::segmented_by_labels_width(ui, &["Rows", "Columns", "Chart"]);
-        let dropdown = widgets::combo_width(ui, &["Columns", "Chart", "Rows"]);
+        let (rows_label, columns_label, chart_label) = (i18n::s("tab-rows"), i18n::s("tab-columns"), i18n::s("tab-chart"));
+        let segments = widgets::segmented_by_labels_width(ui, &[rows_label, columns_label, chart_label]);
+        let dropdown = widgets::combo_width(ui, &[columns_label, chart_label, rows_label]);
         let count_full = [Some(&runs), missed.as_ref(), selected.as_ref()].iter().flatten().map(|t| measure(ui, t, &base)).sum::<f32>();
         let count_short = measure(ui, &runs, &base);
         let name_width = measure(ui, &name, &name_font) + gap;
@@ -1469,7 +1567,7 @@ impl App {
         // Tokens that do not fit fold, the earliest first, into one.
         let room = field_room(show_name, view_width, count_width, 0.0) - LOG_FILTER_MIN;
         let mut kept = tokens.len();
-        let more_width = |n: usize| if n > 0 { widgets::token_width(ui, &format!("{n} more"), false) + size::CONTROL_GAP } else { 0.0 };
+        let more_width = |n: usize| if n > 0 { widgets::token_width(ui, &more_text(n), false) + size::CONTROL_GAP } else { 0.0 };
         while kept > 0 && token_widths[tokens.len() - kept..].iter().sum::<f32>() + more_width(tokens.len() - kept) > room {
             kept -= 1;
         }
@@ -1496,11 +1594,11 @@ impl App {
                 widgets::mark_copied(ui.ctx(), &copy);
             }
             let tip = crate::i18n::s("log-delete-runs-tip");
-            if widgets::named_icon_button(ui, &p, Glyph::Delete, !fitting && k > 0, "Delete", tip).clicked() {
+            if widgets::named_icon_button(ui, &p, Glyph::Delete, !fitting && k > 0, i18n::s("runlog-delete"), tip).clicked() {
                 self.confirm_delete_runs();
             }
             let tip = crate::i18n::s("log-load-settings-tip");
-            if widgets::named_icon_button(ui, &p, Glyph::LoadSettings, !fitting && k == 1, "Load settings", tip).clicked() {
+            if widgets::named_icon_button(ui, &p, Glyph::LoadSettings, !fitting && k == 1, i18n::s("runlog-load-settings"), tip).clicked() {
                 let row = *self.projects.selected.iter().next().unwrap();
                 self.load_settings(row);
             }
@@ -1514,7 +1612,7 @@ impl App {
             let chose = if as_dropdown {
                 let tip = crate::i18n::s("log-view-switcher-tip");
                 let names = [crate::i18n::s("tab-rows"), crate::i18n::s("tab-columns"), crate::i18n::s("tab-chart")];
-                widgets::named_combo(ui, &p, "log_view", "Log view", &mut view, &names, 0.0, tip)
+                widgets::named_combo(ui, &p, "log_view", i18n::s("runlog-log-view"), &mut view, &names, 0.0, tip)
             } else {
                 widgets::segmented_by_labels(ui, &p, &mut view, &items)
             };
@@ -1578,13 +1676,13 @@ impl App {
         let mut changed = false;
         if folded > 0 {
             let list: Vec<&str> = tokens[..folded].iter().map(Token::text).collect();
-            widgets::token(ui, &p, &format!("{folded} more"), false, &list.join("\n"));
+            widgets::token(ui, &p, &more_text(folded), false, &list.join("\n"));
         }
         for token in &tokens[folded..] {
             let tip = match token {
-                Token::Not => "Showing the runs the filters do not match",
-                Token::Column(..) => "This column's filter: a click opens it",
-                Token::Comparison(..) => "A bare comparison compares the RMS deviation: a click edits it",
+                Token::Not => i18n::s("runlog-token-not-tip"),
+                Token::Column(..) => i18n::s("runlog-token-column-tip"),
+                Token::Comparison(..) => i18n::s("runlog-token-comparison-tip"),
             };
             let (chip, removed) = widgets::token(ui, &p, token.text(), true, tip);
             match token {
@@ -1627,7 +1725,7 @@ impl App {
         let tip = crate::i18n::s("log-filter-field-tip");
         let width = (ui.available_width() - size::CONTROL_HEIGHT - size::CONTROL_GAP).max(size::FIELD_MIN_WIDTH);
         let before = self.explorer.filters.text.clone();
-        let (edit, cleared) = widgets::clearable_field(ui, &p, "run_filter", &mut self.explorer.filters.text, width, FILTER_HINT);
+        let (edit, cleared) = widgets::clearable_field(ui, &p, "run_filter", &mut self.explorer.filters.text, width, i18n::s("runlog-filter-hint"));
         if std::mem::take(&mut self.explorer.focus_filter) {
             edit.request_focus();
         }
@@ -1668,8 +1766,8 @@ impl App {
         }
         edit.on_hover_text(tip);
         let invert = self.explorer.filters.invert;
-        let tip = "Invert the filter: show the runs it does not match";
-        if widgets::named_icon_toggle(ui, &p, Glyph::InvertFilter, invert, "Invert", tip).clicked() {
+        let tip = i18n::s("runlog-invert-tip");
+        if widgets::named_icon_toggle(ui, &p, Glyph::InvertFilter, invert, i18n::s("runlog-invert"), tip).clicked() {
             self.explorer.filters.invert = !invert;
             changed = true;
         }
@@ -1773,7 +1871,7 @@ impl App {
     }
 
     /// The Chart view: "Plot [y] against [x]" over the runs plot.
-    fn log_chart(&mut self, ui: &mut Ui, rect: Rect, table: &Table, empty: Option<String>) {
+    fn log_chart(&mut self, ui: &mut Ui, rect: Rect, table: &Table, empty: Option<Empty>) {
         let p = self.palette.clone();
         let choices = Rect::from_min_size(rect.min, egui::vec2(rect.width(), size::BAR_HEIGHT.min(rect.height())));
         ui.painter().rect_filled(rect, 0.0, p.sheet);
@@ -1791,14 +1889,14 @@ impl App {
         }
         let nothing = self.comparison.points.is_empty() && !self.fitting() && self.comparison.plan.is_none();
         if nothing {
-            let text = match empty {
+            let empty = match empty {
                 // Nothing to fit: the sentence of the other views.
-                Some(text) if text == NO_MATCH_HINT || text == NO_PROJECT_HINT => text,
-                _ if !table.rows.is_empty() => "None of these runs has a value on both axes.".to_string(),
-                _ => CHART_EMPTY_HINT.to_string(),
+                Some(empty @ (Empty::NoMatch | Empty::NoProject)) => empty,
+                _ if !table.rows.is_empty() => Empty::NoValues,
+                _ => Empty::ChartEmpty,
             };
             table_focus_target(ui, false);
-            self.empty_state(ui, plot, &text);
+            self.empty_state(ui, plot, &empty);
             return;
         }
         let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(plot).layout(Layout::top_down(Align::Min)));
@@ -1837,7 +1935,7 @@ impl App {
             .collect();
         // A box round no run leaves the selection as it is.
         if rows.is_empty() {
-            self.set_status(NO_RUN_IN_BOX);
+            self.set_status(i18n::s("runlog-no-run-in-box"));
             return;
         }
         if !add {
@@ -1848,7 +1946,7 @@ impl App {
             self.explorer.anchor = Some(*first);
         }
         self.on_selection_changed();
-        self.set_status(format!("Selected {}", rows_words(&rows)));
+        self.set_status(i18n::tf("runlog-selected-rows", &[("rows", rows_words(&rows).into())]));
     }
 
     /// The chart's axes as one sentence: "Plot [RMS deviation] against
@@ -1856,14 +1954,14 @@ impl App {
     /// Curve, Method and Identity (along x also Sorted).
     pub fn runs_choices(&mut self, ui: &mut Ui) {
         let p = self.palette.clone();
-        let columns: Vec<&str> = COLUMNS.iter().map(|c| c.name).collect();
-        let along: Vec<&str> = std::iter::once(crate::runs::SORTED).chain(columns.iter().copied()).collect();
+        let columns: Vec<&str> = (0..COLUMNS.len()).map(column_label).collect();
+        let along: Vec<&str> = std::iter::once(group_caption(crate::runs::SORTED)).chain(columns.iter().copied()).collect();
         let groups: Vec<(&str, Vec<usize>)> =
-            GROUPS.iter().map(|(caption, names)| (*caption, names.iter().filter_map(|n| crate::runs::column_named(n)).collect())).collect();
+            GROUPS.iter().map(|(caption, names)| (group_caption(caption), names.iter().filter_map(|n| crate::runs::column_named(n)).collect())).collect();
         let shifted: Vec<(&str, Vec<usize>)> =
-            std::iter::once(("Sorted", vec![0])).chain(groups.iter().map(|(c, m)| (*c, m.iter().map(|i| i + 1).collect()))).collect();
+            std::iter::once((group_caption("Sorted"), vec![0])).chain(groups.iter().map(|(c, m)| (*c, m.iter().map(|i| i + 1).collect()))).collect();
         let label = |ui: &mut Ui, text: &str| ui.label(RichText::new(text).color(p.pencil));
-        label(ui, "Plot");
+        label(ui, i18n::s("runlog-chart-plot"));
         // While the chart follows a sweep its axes are the sweep's, and the
         // choices wait for it to end.
         let sweep = self.comparison.plan.as_ref().map(|plan| plan.x_column);
@@ -1877,21 +1975,18 @@ impl App {
             (None, XAxis::Column(c)) => c + 1,
         };
         let (y_tip, x_tip) = match sweep {
-            Some(_) => (SWEEP_CHART_TIP, SWEEP_CHART_TIP),
-            None => (
-                "The column plotted up the y axis for each run",
-                "The column the runs are plotted along, or Sorted: the runs one after\nthe other, in the order of their y values.\nOnly the runs that pass the log's filter are shown.",
-            ),
+            Some(_) => (i18n::s("runlog-sweep-chart-tip"), i18n::s("runlog-sweep-chart-tip")),
+            None => (i18n::s("runlog-chart-y-tip"), i18n::s("runlog-chart-x-tip")),
         };
         ui.add_enabled_ui(sweep.is_none(), |ui| {
-            if widgets::searchable_combo(ui, &p, "cmp_y", "Y axis", &mut y, &columns, &groups, y_tip) {
+            if widgets::searchable_combo(ui, &p, "cmp_y", i18n::s("runlog-y-axis"), &mut y, &columns, &groups, y_tip) {
                 self.explorer.y_column = y;
                 self.filters_changed();
             }
         });
-        label(ui, "against");
+        label(ui, i18n::s("runlog-chart-against"));
         ui.add_enabled_ui(sweep.is_none(), |ui| {
-            if widgets::searchable_combo(ui, &p, "cmp_x", "X axis", &mut x, &along, &shifted, x_tip) {
+            if widgets::searchable_combo(ui, &p, "cmp_x", i18n::s("runlog-x-axis"), &mut x, &along, &shifted, x_tip) {
                 self.explorer.x_axis = x.checked_sub(1).map_or(XAxis::Sorted, XAxis::Column);
                 self.filters_changed();
             }
@@ -1899,7 +1994,7 @@ impl App {
         if sweep.is_some() {
             // The colon against the dropdown, as in the sentence written.
             ui.add_space(-ui.spacing().item_spacing.x);
-            label(ui, ": the sweep");
+            label(ui, i18n::s("runlog-chart-the-sweep"));
         }
     }
 
@@ -1924,12 +2019,12 @@ impl App {
         if picked.is_empty() {
             return false;
         }
-        let heads = columns.iter().map(|&c| COLUMNS[c].name).collect::<Vec<_>>().join("\t");
+        let heads = columns.iter().map(|&c| column_label(c)).collect::<Vec<_>>().join("\t");
         let lines: Vec<&str> = picked.iter().map(|(_, line)| line.as_str()).collect();
         ctx.copy_text(format!("{heads}\n{}\n", lines.join("\n")));
         // Said as the rows copied are: "Copied 3 airfoils".
         let copied: BTreeSet<Row> = picked.iter().map(|(id, _)| *id).collect();
-        self.set_status(format!("Copied {}", rows_words(&copied)));
+        self.set_status(i18n::tf("runlog-copied-rows", &[("rows", rows_words(&copied).into())]));
         true
     }
 
@@ -1971,7 +2066,7 @@ impl App {
 
     /// The row menu's items for `row`; the one chosen.
     fn row_menu(&mut self, ui: &mut Ui, p: &crate::theme::Palette, row: Row) -> Option<RowAction> {
-        let busy = self.fitting().then_some("Cancel the fit first (Esc)");
+        let busy = self.fitting().then(|| i18n::s("runlog-menu-busy"));
         let in_selection = self.projects.selected.contains(&row);
         // Compared: a run (or a search, through its fit) of the shown run's
         // airfoil, not shown and not yet selected.
@@ -1979,19 +2074,24 @@ impl App {
         let compare = match (row, shown, self.projects.run_of_row(row)) {
             (_, _, _) if in_selection => None,
             (Row::Run(n) | Row::Search(n), Some((number, airfoil)), Some(run)) if run.airfoil == airfoil && run.number != number => {
-                Some(if matches!(row, Row::Search(_)) { format!("Compare with search {n}") } else { format!("Compare with run {n}") })
+                Some(if matches!(row, Row::Search(_)) {
+                    i18n::tf("runlog-menu-compare-search", &[("search", n.into())])
+                } else {
+                    i18n::tf("runlog-menu-compare-run", &[("run", n.into())])
+                })
             }
             _ => None,
         };
-        let mut entries = vec![("Load settings", "Enter")];
+        let keys = [i18n::shortcut("Enter"), i18n::shortcut("Ctrl+C"), i18n::shortcut("Delete")];
+        let mut entries = vec![(i18n::s("runlog-menu-load-settings"), keys[0].as_str())];
         if let Some(text) = &compare {
             entries.push((text.as_str(), ""));
         }
-        entries.extend([("Copy", "Ctrl+C"), ("Delete...", "Delete")]);
+        entries.extend([(i18n::s("runlog-menu-copy"), keys[1].as_str()), (i18n::s("runlog-menu-delete"), keys[2].as_str())]);
         let m = crate::app::MenuLayout::of(ui, &entries);
         let mut chosen = None;
         // An airfoil not fitted has no run to load the settings of.
-        let unfitted = self.projects.run_of_row(row).is_none().then_some("The airfoil has no run to load settings from");
+        let unfitted = self.projects.run_of_row(row).is_none().then(|| i18n::s("runlog-menu-unfitted"));
         if m.item_why(ui, p, entries[0], busy.or(unfitted)) {
             chosen = Some(RowAction::Load);
         }
@@ -2102,7 +2202,7 @@ impl App {
             // With neither a shown run nor one selected, the status says why.
             match self.settings_row_in(|row| order.contains(&row)) {
                 Some(row) => self.load_settings(row),
-                None => self.set_status("Select a run to load its settings"),
+                None => self.set_status(i18n::t("runlog-select-run-to-load")),
             }
             return None;
         }
@@ -2181,6 +2281,23 @@ impl App {
         ui.ctx().request_repaint();
         Some(target)
     }
+}
+
+/// The token that stands for `n` folded tokens: "3 more".
+fn more_text(n: usize) -> String {
+    i18n::tf("runlog-token-more", &[("count", n.into())])
+}
+
+/// A chevron's tooltip: what a click does to the runs of its search's
+/// row (`search`) or airfoil's, and the key that does it too.
+fn chevron_tip(open: bool, search: bool, key: &str) -> String {
+    let id = match (open, search) {
+        (true, true) => "runlog-hide-search-runs",
+        (false, true) => "runlog-show-search-runs",
+        (true, false) => "runlog-hide-airfoil-runs",
+        (false, false) => "runlog-show-airfoil-runs",
+    };
+    i18n::tf(id, &[("key", i18n::shortcut(key).into())])
 }
 
 /// The sentence of an empty log, in the middle of `rect`, cut at `clip`;
@@ -2274,8 +2391,8 @@ fn name_cell(ui: &Ui, id: egui::Id, rect: Rect, clip: Rect, cell: &(Cell, String
     }
     let response = ui.interact(rect, id, Sense::hover());
     if cell.0 == Cell::Empty {
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, "Not used"));
-        response.on_hover_text(NOT_USED_TIP);
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, i18n::s("runlog-not-used")));
+        response.on_hover_text(i18n::s("runlog-not-used-tip"));
     } else {
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &cell.1));
     }
@@ -2508,11 +2625,11 @@ impl App {
                     let depth = table.depths[i] as f32 * size::SEARCH_INDENT;
                     look.inset = depth + chevron_room;
                     let opens = match table.kinds[i] {
-                        RowKind::Search { open } => Some((open, "search")),
-                        RowKind::Airfoil { open, runs: true } => Some((open, "airfoil")),
+                        RowKind::Search { open } => Some((open, true)),
+                        RowKind::Airfoil { open, runs: true } => Some((open, false)),
                         _ => None,
                     };
-                    if let Some((open, what)) = opens {
+                    if let Some((open, search)) = opens {
                         let centre = egui::pos2(rect.left() + depth + size::CELL_PADDING + size::ROW_CHEVRON / 2.0 - 2.0, rect.center().y);
                         let hit = Rect::from_center_size(centre, egui::vec2(size::ROW_CHEVRON + size::CONTROL_GAP, ROW)).intersect(pinned_rect);
                         let chevron = ui.interact(hit, grid.with(("open_row", id)), Sense::click());
@@ -2525,7 +2642,7 @@ impl App {
                             let around = Rect::from_center_size(centre, egui::vec2(size::ROW_CHEVRON, ROW - size::CONTROL_GAP)).intersect(hit);
                             painter.add(widgets::focus_border(&p, around, widgets::control_radius()));
                         }
-                        let tip = if open { format!("Hide the runs of this {what} (Left)") } else { format!("Show the runs of this {what} (Right)") };
+                        let tip = chevron_tip(open, search, if open { "Left" } else { "Right" });
                         if chevron.on_hover_text(tip).clicked() {
                             toggle = Some((*id, !open));
                         }
@@ -2648,7 +2765,7 @@ impl App {
         let widths = self.widths(ui, table);
         let font = FontId::proportional(typeface::BASE);
         let bold = crate::fonts::bold_id(typeface::BASE);
-        let corner = widgets::checkbox_width(ui, "Only differences") + 2.0 * size::CELL_PADDING;
+        let corner = widgets::checkbox_width(ui, i18n::s("runlog-only-differences")) + 2.0 * size::CELL_PADDING;
         let names = settings.iter().map(|&c| widths.names[c] + HEAD_EXTRA).fold(corner, f32::max).ceil();
         // A run's column: its widest cell (the profile in the Airfoil row),
         // its number in bold with its lamp (a folder's, an airfoil's or a
@@ -2834,12 +2951,12 @@ impl App {
             let f = if shown == Some(i) && !airfoil_row { bold.clone() } else { font.clone() };
             let color = if airfoil_row { p.pencil } else { p.ink };
             let opens = match table.kinds[i] {
-                RowKind::Search { open } => Some((open, "search")),
-                RowKind::Airfoil { open, runs: true } => Some((open, "airfoil")),
+                RowKind::Search { open } => Some((open, true)),
+                RowKind::Airfoil { open, runs: true } => Some((open, false)),
                 _ => None,
             };
             match opens {
-                Some((open, what)) => {
+                Some((open, search)) => {
                     let galley = painter.layout_no_wrap(cells[RUN_COLUMN].1.clone(), f, color);
                     let group = size::ROW_CHEVRON + size::CONTROL_GAP + galley.size().x;
                     let left = (rect.center().x - group / 2.0).round();
@@ -2854,7 +2971,7 @@ impl App {
                     }
                     let x = left + size::ROW_CHEVRON + size::CONTROL_GAP;
                     painter.galley(egui::pos2(x, rect.center().y - galley.size().y / 2.0), galley, color);
-                    let tip = if open { format!("Hide the runs of this {what} (Up)") } else { format!("Show the runs of this {what} (Down)") };
+                    let tip = chevron_tip(open, search, if open { "Up" } else { "Down" });
                     if chevron.on_hover_text(tip).clicked() {
                         toggle = Some((*id, !open));
                     }
@@ -2879,8 +2996,8 @@ impl App {
         let mut corner_ui = ui.new_child(egui::UiBuilder::new().max_rect(corner_rect.shrink2(egui::vec2(size::CELL_PADDING, 0.0))).layout(Layout::left_to_right(Align::Center)));
         corner_ui.set_clip_rect(corner_rect.intersect(ui.clip_rect()));
         let mut only = self.explorer.only_differences;
-        let tip = "Hide the rows that say the same for every run shown";
-        if widgets::checkbox(&mut corner_ui, &p, &mut only, "Only differences").on_hover_text(tip).clicked() {
+        let tip = i18n::s("runlog-only-differences-tip");
+        if widgets::checkbox(&mut corner_ui, &p, &mut only, i18n::s("runlog-only-differences")).on_hover_text(tip).clicked() {
             self.set_only_differences(only);
         }
         // The rows' names, as heads: a click sorts, the funnel filters.
@@ -2896,7 +3013,7 @@ impl App {
             }
             let mut cell = ui.new_child(egui::UiBuilder::new().max_rect(rect));
             cell.set_clip_rect(names_rect.intersect(ui.clip_rect()));
-            self.head_cell(&mut cell, &p, c, true, false, &[COLUMNS[c].name.to_string()]);
+            self.head_cell(&mut cell, &p, c, true, false, &[column_label(c).to_string()]);
         }
         let rule = egui::Stroke::new(1.0, p.rule);
         ui.painter().hline(head.x_range(), head.bottom() - 0.5, rule);
@@ -2952,7 +3069,6 @@ impl App {
     /// opens its filter; a drag moves the column; the context menu has the
     /// rest. With the keys, a ring inside it.
     fn head_cell(&mut self, ui: &mut Ui, p: &Palette, column: usize, vertical: bool, numeric: bool, lines: &[String]) {
-        let col = &COLUMNS[column];
         let filtered = self.explorer.filters.excluded.contains_key(&column);
         let (rect, _) = ui.allocate_exact_size(ui.available_size(), Sense::hover());
         let response = ui.interact(rect, head_id(column), Sense::click_and_drag());
@@ -3035,7 +3151,8 @@ impl App {
                 self.open_column_popup(column, anchor);
             }
         }
-        let response = if col.tooltip.is_empty() { response } else { response.on_hover_text(col.tooltip) };
+        let tooltip = column_tip(column);
+        let response = if tooltip.is_empty() { response } else { response.on_hover_text(tooltip) };
         if response.clicked() {
             let x = response.interact_pointer_pos().map_or(0.0, |q| q.x);
             if x >= button.left() {
@@ -3053,39 +3170,39 @@ impl App {
             }
         }
         response.context_menu(|ui| {
-            if ui.button("Plot as x axis").clicked() {
+            if ui.button(i18n::s("runlog-plot-as-x")).clicked() {
                 self.explorer.x_axis = XAxis::Column(column);
                 self.filters_changed();
             }
-            if ui.button("Plot as y axis").clicked() {
+            if ui.button(i18n::s("runlog-plot-as-y")).clicked() {
                 self.explorer.y_column = column;
                 self.filters_changed();
             }
             ui.separator();
-            if ui.button("Filter this column...").clicked() {
+            if ui.button(i18n::s("runlog-filter-column")).clicked() {
                 self.open_column_popup(column, rect);
             }
-            if ui.button("Clear all filters").clicked() {
+            if ui.button(i18n::s("runlog-clear-all-filters")).clicked() {
                 self.clear_filters();
             }
             ui.separator();
-            let tip = if column == RUN_COLUMN { "The Run column always shows" } else { "The Shown columns menu below shows it again" };
-            if ui.add_enabled(column != RUN_COLUMN, egui::Button::new("Hide this column")).on_hover_text(tip).on_disabled_hover_text(tip).clicked() {
+            let tip = if column == RUN_COLUMN { i18n::s("runlog-run-column-always") } else { i18n::s("runlog-shown-columns-again") };
+            if ui.add_enabled(column != RUN_COLUMN, egui::Button::new(i18n::s("runlog-hide-column"))).on_hover_text(tip).on_disabled_hover_text(tip).clicked() {
                 self.set_column_hidden(column, true);
                 ui.close();
             }
-            ui.menu_button("Shown columns", |ui| {
+            ui.menu_button(i18n::s("runlog-shown-columns"), |ui| {
                 let palette = self.palette.clone();
                 for c in crate::runs::default_order() {
                     let mut shows = !self.explorer.hidden.contains(&c);
                     ui.add_enabled_ui(c != RUN_COLUMN, |ui| {
-                        if widgets::checkbox(ui, &palette, &mut shows, COLUMNS[c].name).clicked() {
+                        if widgets::checkbox(ui, &palette, &mut shows, column_label(c)).clicked() {
                             self.set_column_hidden(c, !shows);
                         }
                     });
                 }
             });
-            if ui.button("Reset column order").on_hover_text(crate::i18n::s("log-reset-columns-tip")).clicked() {
+            if ui.button(i18n::s("runlog-reset-column-order")).on_hover_text(crate::i18n::s("log-reset-columns-tip")).clicked() {
                 self.reset_column_order();
                 ui.close();
             }
@@ -3236,28 +3353,29 @@ impl App {
                 // the right.
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 0.0;
-                    let name = RichText::new(COLUMNS[column].name).font(crate::fonts::bold_id(typeface::BASE)).color(p.ink);
+                    let name = RichText::new(column_label(column)).font(crate::fonts::bold_id(typeface::BASE)).color(p.ink);
                     ui.add(egui::Label::new(name).truncate());
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        let tip = "Clear this column's filter";
-                        if widgets::named_icon_button(ui, &p, Glyph::ClearFilter, filtered || !self.explorer.popup.as_ref().unwrap().excluded.is_empty(), "Clear filter", tip).clicked() {
+                        let tip = i18n::s("runlog-clear-column-filter-tip");
+                        let on = filtered || !self.explorer.popup.as_ref().unwrap().excluded.is_empty();
+                        if widgets::named_icon_button(ui, &p, Glyph::ClearFilter, on, i18n::s("runlog-clear-filter"), tip).clicked() {
                             let popup = self.explorer.popup.as_mut().unwrap();
                             popup.excluded.clear();
                             said = Some(None);
                             close = true;
                         }
                         ui.add_space(size::LABEL_GAP);
-                        if widgets::named_icon_button(ui, &p, Glyph::SortDown, true, "Sort descending", crate::i18n::s("log-sort-desc-tip")).clicked() {
+                        if widgets::named_icon_button(ui, &p, Glyph::SortDown, true, i18n::s("runlog-sort-descending"), crate::i18n::s("log-sort-desc-tip")).clicked() {
                             sort = Some(false);
                         }
-                        if widgets::named_icon_button(ui, &p, Glyph::SortUp, true, "Sort ascending", crate::i18n::s("log-sort-asc-tip")).clicked() {
+                        if widgets::named_icon_button(ui, &p, Glyph::SortUp, true, i18n::s("runlog-sort-ascending"), crate::i18n::s("log-sort-asc-tip")).clicked() {
                             sort = Some(true);
                         }
                     });
                 });
                 let popup = self.explorer.popup.as_mut().unwrap();
                 let tip = crate::i18n::s("log-condition-tip");
-                let (edit, cleared) = widgets::clearable_field(ui, &p, "popup_condition", &mut popup.condition, inner, "Condition");
+                let (edit, cleared) = widgets::clearable_field(ui, &p, "popup_condition", &mut popup.condition, inner, i18n::s("runlog-condition"));
                 let edit = edit.on_hover_text(tip);
                 // Focused on opening: asked again until it has the keys (the
                 // popup's first frame only sizes it, and drops a request).
@@ -3269,7 +3387,7 @@ impl App {
                     }
                 }
                 ui.add_space(-size::CONTROL_GAP + 1.0);
-                ui.label(RichText::new("for example >1e-5, <=12, =5 or !=3").size(typeface::MICRO).color(p.pencil));
+                ui.label(RichText::new(i18n::s("runlog-condition-examples")).size(typeface::MICRO).color(p.pencil));
                 let terms: Vec<Term> = parse_filter(&popup.condition);
                 let matches = |v: &Value| terms.iter().all(|t| term_matches(t, &v.cell, &v.text));
                 let ruled_out: BTreeSet<String> =
@@ -3308,12 +3426,12 @@ impl App {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = size::CONTROL_GAP;
                     ui.add_enabled_ui(!terms.is_empty(), |ui| {
-                        let keep_tip = "Uncheck the values the condition does not match (Enter)";
-                        if widgets::push_button_sized(ui, &p, true, "Keep matching", half).on_hover_text(keep_tip).clicked() {
+                        let keep_tip = i18n::s("runlog-keep-matching-tip");
+                        if widgets::push_button_sized(ui, &p, true, i18n::s("runlog-keep-matching"), half).on_hover_text(keep_tip).clicked() {
                             keep(popup, false, &mut said);
                         }
-                        let add_tip = "Check the values the condition matches (Shift+Enter)";
-                        if widgets::push_button_sized(ui, &p, true, "Add matching", half).on_hover_text(add_tip).clicked() {
+                        let add_tip = i18n::s("runlog-add-matching-tip");
+                        if widgets::push_button_sized(ui, &p, true, i18n::s("runlog-add-matching"), half).on_hover_text(add_tip).clicked() {
                             keep(popup, true, &mut said);
                         }
                     });
@@ -3328,7 +3446,7 @@ impl App {
                 let (row, _) = ui.allocate_exact_size(egui::vec2(inner, ROW), Sense::hover());
                 let mut cell = ui.new_child(egui::UiBuilder::new().max_rect(row.shrink2(egui::vec2(size::CONTROL_GAP + 2.0, 0.0))).layout(Layout::left_to_right(Align::Center)));
                 let mut every = all;
-                if widgets::tristate_checkbox(&mut cell, &p, &mut every, !all && !none, "All values").clicked() {
+                if widgets::tristate_checkbox(&mut cell, &p, &mut every, !all && !none, i18n::s("runlog-all-values")).clicked() {
                     keep(popup, false, &mut said);
                     if popup.excluded.is_empty() {
                         popup.excluded = values.iter().map(|v| v.text.clone()).collect();
@@ -3350,7 +3468,7 @@ impl App {
                     for k in range {
                         let v = &values[k];
                         let mut checked = !shown_excluded.contains(&v.text);
-                        let text = if v.text.is_empty() { "Not used" } else { v.text.as_str() };
+                        let text = if v.text.is_empty() { i18n::s("runlog-not-used") } else { v.text.as_str() };
                         let color = if ruled_out.contains(&v.text) { p.pencil } else { p.ink };
                         let (row, hover) = ui.allocate_exact_size(egui::vec2(ui.available_width(), ROW), Sense::hover());
                         if hover.hovered() {
@@ -3410,6 +3528,94 @@ impl App {
                 self.explorer.filters.said.remove(&column);
             }
             self.explorer.popup = None;
+        }
+    }
+}
+
+#[cfg(test)]
+mod i18n_tests {
+    use super::*;
+    use crate::i18n::{Locale, ThreadLocale};
+
+    fn rows(runs: u32, searches: u32, airfoils: u32) -> BTreeSet<Row> {
+        let mut rows: BTreeSet<Row> = (0..runs).map(Row::Run).collect();
+        rows.extend((0..searches).map(Row::Search));
+        rows.extend((0..airfoils).map(|k| Row::Airfoil(AirfoilKey(k))));
+        rows
+    }
+
+    #[test]
+    fn the_english_texts_the_tests_find_are_the_messages() {
+        let _en = ThreadLocale::new(Locale::En);
+        for (id, text) in [
+            ("runlog-no-project-hint", NO_PROJECT_HINT),
+            ("runlog-no-match-hint", NO_MATCH_HINT),
+            ("runlog-no-airfoil-match-hint", NO_AIRFOIL_MATCH_HINT),
+            ("runlog-chart-empty-hint", CHART_EMPTY_HINT),
+            ("runlog-sweep-chart-tip", SWEEP_CHART_TIP),
+            ("runlog-no-attention", NO_ATTENTION),
+            ("runlog-no-other-attention", NO_OTHER_ATTENTION),
+            ("runlog-no-run-in-box", NO_RUN_IN_BOX),
+            ("runlog-follow-tip", FOLLOW_TIP),
+        ] {
+            assert_eq!(i18n::t(id), text, "{id}");
+        }
+    }
+
+    #[test]
+    fn counts_of_rows_and_new_runs_are_whole_sentences() {
+        let _en = ThreadLocale::new(Locale::En);
+        assert_eq!(rows_words(&rows(3, 0, 0)), "3 runs");
+        assert_eq!(rows_words(&rows(2, 1, 0)), "2 runs and 1 search");
+        assert_eq!(rows_words(&rows(0, 1, 2)), "2 airfoils and 1 search");
+        assert_eq!(rows_words(&rows(1, 2, 1)), "1 run, 1 airfoil and 2 searches");
+        assert_eq!(rows_words(&BTreeSet::new()), "0 runs");
+        let unseen = BTreeMap::from([(Row::Run(7), 1)]);
+        assert_eq!(new_runs_text(&unseen, false), "1 new run below. Ctrl+End shows it");
+        let unseen = BTreeMap::from([(Row::Run(7), 1), (Row::Airfoil(AirfoilKey(1)), 1600)]);
+        assert_eq!(new_runs_text(&unseen, true), "1,601 new runs to the right, 1,600 of them in 1 airfoil. Ctrl+End shows them");
+
+        let _de = ThreadLocale::new(Locale::De);
+        assert_eq!(rows_words(&rows(2, 1, 0)), "2 Läufe und 1 Suche");
+        assert_eq!(rows_words(&rows(1, 2, 1)), "1 Lauf, 1 Profil und 2 Suchen");
+        assert_eq!(new_runs_text(&unseen, true), "1,601 neue Läufe weiter rechts, davon 1,600 in 1 Profil. Strg+Ende zeigt sie an");
+        let unseen = BTreeMap::from([(Row::Airfoil(AirfoilKey(1)), 2), (Row::Airfoil(AirfoilKey(2)), 3)]);
+        assert_eq!(new_runs_text(&unseen, false), "5 neue Läufe weiter unten, in 2 Profilen. Strg+Ende zeigt sie an");
+        assert_eq!(chevron_tip(true, false, "Left"), "Läufe dieses Profils ausblenden (Pfeil nach links)");
+        assert_eq!(more_text(3), "3 weitere");
+    }
+
+    #[test]
+    fn tokens_say_their_filter_in_the_language() {
+        let all: BTreeSet<String> = ["3", "4", "5", "6", ""].map(String::from).into();
+        let out: BTreeSet<String> = ["6", ""].map(String::from).into();
+        let degree = crate::runs::column_named("Degree").unwrap();
+        {
+            let _en = ThreadLocale::new(Locale::En);
+            assert_eq!(token_text(degree, None, &out, &all), "Degree: not Not used, 6");
+            assert_eq!(token_text(degree, None, &all, &all), "Degree: none");
+        }
+        let _de = ThreadLocale::new(Locale::De);
+        assert!(token_text(degree, None, &out, &all).ends_with(": nicht Nicht verwendet, 6"));
+        assert!(token_text(degree, None, &all, &all).ends_with(": keine"));
+    }
+
+    #[test]
+    fn the_log_texts_go_through_the_catalog() {
+        let _p = ThreadLocale::pseudo();
+        let unseen = BTreeMap::from([(Row::Run(7), 1), (Row::Search(2), 4), (Row::Airfoil(AirfoilKey(1)), 2)]);
+        let texts = [
+            rows_words(&rows(1, 2, 3)),
+            new_runs_text(&unseen, false),
+            new_runs_text(&unseen, true),
+            chevron_tip(false, true, "Right"),
+            more_text(2),
+            Empty::Fit("e387".into()).text(),
+            Empty::NoValues.text(),
+        ];
+        for text in texts {
+            let left = i18n::outside_markers(&text).replace("e387", "");
+            assert!(!left.chars().any(char::is_alphabetic), "{text:?} leaves {left:?}");
         }
     }
 }

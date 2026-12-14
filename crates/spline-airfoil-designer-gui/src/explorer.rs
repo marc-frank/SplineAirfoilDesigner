@@ -12,6 +12,7 @@ use spline_airfoil_designer::models::{FitResult, IterationRecord, OptimizationCo
 use spline_airfoil_designer::project::{AirfoilKey, ProjectAirfoil, ProjectFile, Run, Search};
 
 use crate::app::App;
+use crate::i18n;
 use crate::runs::{compare, row, Cell, Filters, XAxis, COLUMNS, CONTROL_POINTS_COLUMN, RMS_DEVIATION_COLUMN};
 use crate::theme::{size, Palette};
 use crate::widgets::{self};
@@ -60,8 +61,19 @@ impl Deleted {
     /// deleted runs", or "deleted naca4415" for an airfoil without runs.
     pub(crate) fn restored_words(&self) -> String {
         match (self.runs.len(), self.airfoils.first()) {
-            (0, Some(a)) => format!("deleted {}", a.outline.display_name()),
-            (k, _) => format!("{k} deleted run{}", if k == 1 { "" } else { "s" }),
+            (0, Some(a)) => i18n::tf("runlog-restored-words-airfoil", &[("name", a.outline.display_name().into())]),
+            (k, _) => i18n::tf("runlog-restored-words-runs", &[("runs", k.into())]),
+        }
+    }
+
+    /// Edit > Restore's item for it, its access key marked ("Restore 3
+    /// &deleted runs"), the name's own `&` doubled: one message a
+    /// language, so the key falls on the right word.
+    #[allow(dead_code)] // For the Edit menu (app.rs).
+    pub(crate) fn restore_label(&self) -> String {
+        match (self.runs.len(), self.airfoils.first()) {
+            (0, Some(a)) => i18n::tf("runlog-restore-airfoil-menu", &[("name", a.outline.display_name().replace('&', "&&").into())]),
+            (k, _) => i18n::tf("runlog-restore-runs-menu", &[("runs", k.into())]),
         }
     }
 
@@ -230,28 +242,20 @@ impl Projects {
 
     /// The file name, or `Unsaved project`.
     pub fn name(&self) -> String {
-        self.path.as_ref().and_then(|p| p.file_name()).map_or_else(|| "Unsaved project".into(), |n| n.to_string_lossy().into_owned())
+        self.path.as_ref().and_then(|p| p.file_name()).map_or_else(|| i18n::t("runlog-unsaved-project"), |n| n.to_string_lossy().into_owned())
     }
 
     /// The explorer's label.
     pub fn label(&self) -> String {
         match &self.file {
-            None => "No project".into(),
+            None => i18n::t("runlog-no-project"),
             Some(f) => {
-                let (a, k) = (f.airfoils.len(), f.runs.len());
-                let searches = match f.searches.len() {
-                    0 => String::new(),
-                    1 => ", 1 tolerance search".into(),
-                    n => format!(", {n} tolerance searches"),
+                let (a, k, n) = (f.airfoils.len(), f.runs.len(), f.searches.len());
+                let counts = match n {
+                    0 => i18n::tf("runlog-project-counts", &[("airfoils", a.into()), ("runs", k.into())]),
+                    n => i18n::tf("runlog-project-counts-searches", &[("airfoils", a.into()), ("runs", k.into()), ("searches", n.into())]),
                 };
-                let s = |n: usize| if n == 1 { "" } else { "s" };
-                format!(
-                    "{}{}\n{a} airfoil{}, {k} optimization run{}{searches}",
-                    self.name(),
-                    if self.modified { "*" } else { "" },
-                    s(a),
-                    s(k)
-                )
+                format!("{}{}\n{counts}", self.name(), if self.modified { "*" } else { "" })
             }
         }
     }
@@ -305,28 +309,27 @@ pub(crate) struct Removal {
 impl Removal {
     /// What goes, said: "naca0012 and its 2 runs", "2 airfoils and their
     /// 9 runs", "naca0012 and its run, and 3 other runs and 1 tolerance
-    /// search,", with `name` the one airfoil's.
+    /// search,", with `name` the one airfoil's. What a sentence removes
+    /// ("Remove ... from the project?"): German has it in the accusative.
     pub fn words(&self, name: &str) -> String {
         let a = self.airfoils.len();
-        let what = if a == 1 { name.to_string() } else { format!("{a} airfoils") };
-        let own = match (self.own_runs, a) {
-            (0, _) => String::new(),
-            (1, 1) => " and its run".into(),
-            (n, 1) => format!(" and its {n} runs"),
-            (1, _) => " and their run".into(),
-            (n, _) => format!(" and their {n} runs"),
+        let what = if a == 1 { name.to_string() } else { i18n::tf("runlog-removal-airfoils", &[("airfoils", a.into())]) };
+        let what = match (self.own_runs, a) {
+            (0, _) => what,
+            (n, 1) => i18n::tf("runlog-removal-own-one", &[("what", what.into()), ("runs", n.into())]),
+            (n, _) => i18n::tf("runlog-removal-own-many", &[("what", what.into()), ("runs", n.into())]),
         };
         let mut others = Vec::new();
         if self.other_runs > 0 {
-            others.push(format!("{} other run{}", self.other_runs, if self.other_runs == 1 { "" } else { "s" }));
+            others.push(i18n::tf("runlog-removal-other-runs", &[("runs", self.other_runs.into())]));
         }
-        match self.other_searches {
-            0 => {}
-            1 => others.push("1 tolerance search".into()),
-            n => others.push(format!("{n} tolerance searches")),
+        if self.other_searches > 0 {
+            others.push(i18n::tf("runlog-removal-other-searches", &[("searches", self.other_searches.into())]));
         }
-        let others = if others.is_empty() { String::new() } else { format!(", and {},", others.join(" and ")) };
-        format!("{what}{own}{others}")
+        if others.is_empty() {
+            return what;
+        }
+        i18n::tf("runlog-removal-and-others", &[("what", what.into()), ("others", i18n::and_all(&others).into())])
     }
 
     /// The runs that go either way: the airfoils' and the others.
@@ -341,28 +344,40 @@ impl Removal {
     /// airfoil's.
     pub fn question(&self, name: &str) -> String {
         let a = self.airfoils.len();
-        let (what, kept, its) = if a == 1 { (name.to_string(), "the airfoil", "its") } else { (format!("the {a} airfoils"), "the airfoils", "their") };
-        let runs = |n: usize| if n == 1 { "1 run".to_string() } else { format!("{n} runs") };
         if self.own_runs == 0 {
             // Airfoils not fitted, with runs of others.
-            return format!("Delete {} and keep {what}, or remove {what} from the project too?", runs(self.other_runs));
+            return match a {
+                1 => i18n::tf("runlog-question-unfitted-one", &[("runs", self.other_runs.into()), ("name", name.into())]),
+                _ => i18n::tf("runlog-question-unfitted-many", &[("runs", self.other_runs.into()), ("airfoils", a.into())]),
+            };
         }
-        let of = if self.own_runs == 1 { "the run".to_string() } else { format!("the {} runs", self.own_runs) };
-        let mut others = Vec::new();
-        if self.other_runs > 0 {
-            others.push(format!("{} other run{}", self.other_runs, if self.other_runs == 1 { "" } else { "s" }));
-        }
-        match self.other_searches {
-            0 => {}
-            1 => others.push("1 tolerance search".into()),
-            n => others.push(format!("{n} tolerance searches")),
-        }
-        let either = match others.len() {
-            0 => String::new(),
-            1 if self.other_runs <= 1 && self.other_searches <= 1 => format!(" {} goes either way.", others[0]),
-            _ => format!(" {} go either way.", others.join(" and ")),
+        let question = match a {
+            1 => i18n::tf("runlog-question-one", &[("own", self.own_runs.into()), ("name", name.into())]),
+            _ => i18n::tf("runlog-question-many", &[("own", self.own_runs.into()), ("airfoils", a.into())]),
         };
-        format!("Delete {of} of {what} and keep {kept}, or remove {what} from the project with {its} runs?{either}")
+        let (runs, searches) = (self.other_runs, self.other_searches);
+        let either = match (runs, searches) {
+            (0, 0) => return question,
+            (_, 0) => i18n::tf("runlog-either-runs", &[("runs", runs.into())]),
+            (0, _) => i18n::tf("runlog-either-searches", &[("searches", searches.into())]),
+            _ => i18n::tf("runlog-either-both", &[("runs", runs.into()), ("searches", searches.into())]),
+        };
+        format!("{question} {either}")
+    }
+
+    /// The question before rows with airfoils' rows among them are
+    /// deleted, where no runs go: "Remove naca0012 from the project? Edit >
+    /// Restore deleted runs brings them back.", with `name` the one
+    /// airfoil's.
+    #[allow(dead_code)] // For the confirmation (actions.rs).
+    pub fn remove_prompt(&self, name: &str) -> String {
+        i18n::tf("runlog-remove-prompt", &[("what", self.words(name).into())])
+    }
+
+    /// [`Self::question`], and how to undo either answer.
+    #[allow(dead_code)] // For the confirmation (actions.rs).
+    pub fn delete_prompt(&self, name: &str) -> String {
+        i18n::tf("runlog-delete-prompt", &[("question", self.question(name).into())])
     }
 }
 
@@ -370,6 +385,28 @@ impl Removal {
 fn insert_by<T, K: Ord>(list: &mut Vec<T>, item: T, key: impl Fn(&T) -> K) {
     let at = list.partition_point(|x| key(x) < key(&item));
     list.insert(at, item);
+}
+
+/// What a table of points holds, its key (its scroll state's, and which
+/// messages say it): the data's points or a fit's control points.
+const POINTS: &str = "points";
+const CONTROL_POINTS: &str = "control points";
+
+/// A column's name inside a sentence ("Runs sorted by max deviation"): in
+/// English lower case but for RMS ("RMS deviation"), in German as it is
+/// (its nouns keep their capitals).
+fn in_sentence(name: &str) -> String {
+    match i18n::active() {
+        i18n::Locale::De => name.to_string(),
+        _ if name.starts_with("RMS") => name.to_string(),
+        _ => name.to_lowercase(),
+    }
+}
+
+/// A tolerance's target as the window shows it: the name of the column
+/// it limits ([`ToleranceMetric::name`] is that column's key).
+fn metric_label(metric: &str) -> String {
+    crate::runs::column_named(metric).map_or_else(|| metric.to_string(), |c| crate::log::column_label(c).to_string())
 }
 
 /// Decimals of a control point's coordinates in its table: as many as a
@@ -845,7 +882,7 @@ impl App {
         let run = self.projects.search_as_run(search, true)?;
         let mut cells = row(&run, self.projects.of_row(run.airfoil));
         // Sorted by its number: Search 2 before Search 10.
-        let name = format!("Search {}", search.number);
+        let name = i18n::tf("runlog-search-name", &[("search", search.number.into())]);
         cells[0] = (Cell::Keyed(search.number.into(), name.clone()), name);
         Some(cells)
     }
@@ -1048,7 +1085,7 @@ impl App {
 
     pub(crate) fn load_settings(&mut self, row: Row) {
         if self.fitting() {
-            return self.set_status("Cancel the fit (Esc) to load a run's settings");
+            return self.set_status(i18n::t("runlog-cancel-to-load"));
         }
         // A search's row: the tolerance settings it ran with.
         if let Some(search) = row.search().and_then(|s| self.projects.search(s)).cloned() {
@@ -1059,25 +1096,29 @@ impl App {
                 self.show_run(&run);
             }
             let c = &search.spline_config;
-            return self.set_status(format!(
-                "Applied the settings of search {} (tolerance {}, from {} control points, degree {}, {} sections)",
-                search.number,
-                number(search.tolerance(), ".2e"),
-                c.num_control_points,
-                c.degree,
-                c.num_sections
+            return self.set_status(i18n::tf(
+                "runlog-applied-search",
+                &[
+                    ("search", search.number.into()),
+                    ("tolerance", number(search.tolerance(), ".2e").into()),
+                    ("count", c.num_control_points.into()),
+                    ("degree", c.degree.into()),
+                    ("sections", c.num_sections.into()),
+                ],
             ));
         }
         let Some(run) = self.projects.run_of_row(row).cloned() else { return };
         self.apply_run_settings(&run);
         self.show_run(&run);
-        self.set_status(format!(
-            "Applied the settings of run {} ({}, degree {}, {} control points, {} sections)",
-            run.number,
-            run.optimization_config.optimizer.display_name(),
-            run.spline_config.degree,
-            run.spline_config.num_control_points,
-            run.spline_config.num_sections
+        self.set_status(i18n::tf(
+            "runlog-applied-run",
+            &[
+                ("run", run.number.into()),
+                ("optimizer", run.optimization_config.optimizer.display_name().into()),
+                ("degree", run.spline_config.degree.into()),
+                ("count", run.spline_config.num_control_points.into()),
+                ("sections", run.spline_config.num_sections.into()),
+            ],
         ));
     }
 
@@ -1202,14 +1243,12 @@ impl App {
             let other_searches = batch.searches.iter().filter(|s| !airfoils.contains(&s.airfoil)).count();
             let removal = Removal { airfoils: airfoils.into_iter().collect(), own_runs: own, other_runs: k - own, other_searches };
             let words = removal.words(&first_name.unwrap_or_default());
-            return self.set_status(format!("Removed {words} from the project. Edit > Restore deleted runs brings them back."));
+            return self.set_status(i18n::tf("runlog-removed", &[("what", words.into())]));
         }
-        let searches = match n {
-            0 => String::new(),
-            1 => " and 1 tolerance search".into(),
-            n => format!(" and {n} tolerance searches"),
-        };
-        self.set_status(format!("Deleted {k} run{}{searches}. Edit > Restore deleted runs brings them back.", if k == 1 { "" } else { "s" }));
+        self.set_status(match n {
+            0 => i18n::tf("runlog-deleted-runs", &[("runs", k.into())]),
+            n => i18n::tf("runlog-deleted-runs-searches", &[("runs", k.into()), ("searches", n.into())]),
+        });
     }
 
     /// Brings back what the latest deletion took away, each item to its
@@ -1243,14 +1282,13 @@ impl App {
         self.projects.touch();
         self.explorer.forget_points();
         self.refresh_comparison();
-        let runs = format!("{k} run{}", if k == 1 { "" } else { "s" });
         match airfoil {
             // A removed airfoil is back on screen.
             Some((key, name)) => {
                 self.switch_airfoil(key);
-                self.set_status(format!("Restored {name} and its {runs}"));
+                self.set_status(i18n::tf("runlog-restored-airfoil", &[("name", name.into()), ("runs", k.into())]));
             }
-            None => self.set_status(format!("Restored {runs}")),
+            None => self.set_status(i18n::tf("runlog-restored-runs", &[("runs", k.into())])),
         }
     }
 
@@ -1315,15 +1353,13 @@ impl App {
         let xy: Vec<(u32, [f64; 2])> = order.iter().map(|&i| (rows[i].0, [xs[i], ys[i]])).collect();
         drop(points_span);
         let labels_span = crate::perf::span("refresh.labels");
-        // "max deviation", but "RMS deviation".
-        let lower = |name: &str| if name.starts_with("RMS") { name.to_string() } else { name.to_lowercase() };
         let y_name = COLUMNS[yc].name;
         let c = &mut self.comparison;
         c.x_label = match x_axis {
-            XAxis::Column(xc) => COLUMNS[xc].name.into(),
-            XAxis::Sorted => format!("Runs sorted by {}", lower(y_name)),
+            XAxis::Column(xc) => crate::log::column_label(xc).into(),
+            XAxis::Sorted => i18n::tf("runlog-runs-sorted-by", &[("column", in_sentence(crate::log::column_label(yc)).into())]),
         };
-        c.y_label = y_name.into();
+        c.y_label = crate::log::column_label(yc).into();
         let x_log = matches!(x_axis, XAxis::Column(xc) if COLUMNS[xc].log);
         c.log_x = x_log && ticks.is_none() && xy.iter().all(|p| p.1[0] > 0.0);
         c.log_y = COLUMNS[yc].log && y_ticks.is_none() && xy.iter().all(|p| p.1[1] > 0.0);
@@ -1351,7 +1387,7 @@ impl App {
         // readout writes them ("13, 12" where the sections differ), the y
         // value as the cell's text for text, a number as a readout shows it.
         let texts = y_ticks.is_some();
-        let named = lower(y_name);
+        let named = in_sentence(crate::log::column_label(yc));
         let said: Vec<(u32, crate::log::Cells, f64)> = order.iter().map(|&i| (rows[i].0, rows[i].1.clone(), ys[i])).collect();
         c.labels = crate::plots::Labels::new(said.len(), move |i| {
             let (number, cells, y) = &said[i];
@@ -1364,7 +1400,7 @@ impl App {
                 Cell::Counts(counts) => crate::sidebar::count_text(counts),
                 _ => String::new(),
             };
-            format!("Run {number}: {counts} control points, {named} {value}")
+            i18n::tf("runlog-chart-point", &[("run", (*number).into()), ("counts", counts.into()), ("quantity", named.as_str().into()), ("value", value.into())])
         });
         c.ticks = ticks;
         c.y_ticks = y_ticks;
@@ -1476,13 +1512,13 @@ impl App {
             let run = self.projects.run_of_row(row).cloned();
             match (run, row) {
                 // An airfoil's row stands for the airfoil.
-                (Some(_), Row::Airfoil(_)) if self.fitting() => self.set_status("Cancel the fit (Esc) to show another airfoil"),
-                (Some(_), _) if self.fitting() => self.set_status("Cancel the fit (Esc) to show another run"),
+                (Some(_), Row::Airfoil(_)) if self.fitting() => self.set_status(i18n::t("runlog-cancel-to-show-airfoil")),
+                (Some(_), _) if self.fitting() => self.set_status(i18n::t("runlog-cancel-to-show-run")),
                 (Some(run), _) => self.show_run(&run),
                 // An airfoil without runs: its points, not fitted yet.
                 (None, Row::Airfoil(key)) if !self.projects.of_current(key) || self.projects.shown_run.is_some() => {
                     if self.fitting() {
-                        self.set_status("Cancel the fit (Esc) to show another airfoil");
+                        self.set_status(i18n::t("runlog-cancel-to-show-airfoil"));
                     } else {
                         self.switch_airfoil(key);
                     }
@@ -1501,7 +1537,7 @@ impl App {
     pub(crate) fn point_table(&mut self, tab: usize) -> std::rc::Rc<PointTable> {
         use std::hash::{Hash, Hasher};
         let mut of = std::collections::hash_map::DefaultHasher::new();
-        (tab, spline_airfoil_designer::formatting::decimal_point()).hash(&mut of);
+        (tab, spline_airfoil_designer::formatting::decimal_point(), i18n::active()).hash(&mut of);
         let bits = |points: &[spline_airfoil_designer::Vec2], of: &mut std::collections::hash_map::DefaultHasher| {
             points.len().hash(of);
             points.iter().for_each(|q| (q.x.to_bits(), q.y.to_bits()).hash(of));
@@ -1524,7 +1560,14 @@ impl App {
             let nothing = text.starts_with('-') && text[1..].chars().all(|c| !c.is_ascii_digit() || c == '0');
             if nothing { text[1..].to_string() } else { text }
         };
-        let named = |about: String| name.as_ref().map_or(String::new(), |n| format!("{n}: {about}"));
+        // What the points are of: the airfoil's name, and what they are.
+        let named = |id: &str, args: &[(&str, i18n::FluentValue)]| {
+            name.as_ref().map_or(String::new(), |n| {
+                let mut args = args.to_vec();
+                args.push(("name", n.as_str().into()));
+                i18n::tf(id, &args)
+            })
+        };
         let table = match tab {
             1 => {
                 let decimals = self.airfoil.as_ref().map_or(0, |a| a.precision.clamp(0, 16) as usize);
@@ -1532,11 +1575,11 @@ impl App {
                 let rows: Vec<Vec<String>> =
                     points.iter().enumerate().map(|(i, q)| vec![(i + 1).to_string(), fixed(q.x, decimals), fixed(q.y, decimals)]).collect();
                 PointTable {
-                    heads: vec!["Point", "x", "y"],
+                    heads: vec![i18n::s("runlog-point-head"), "x", "y"],
                     tables: if rows.is_empty() { vec![] } else { vec![(None, rows)] },
-                    about: if points.is_empty() { String::new() } else { named(format!("{} points", points.len())) },
-                    hint: "Open or create an airfoil to see its coordinates",
-                    noun: "points",
+                    about: if points.is_empty() { String::new() } else { named("runlog-points-about", &[("count", points.len().into())]) },
+                    hint: i18n::s("runlog-points-hint"),
+                    noun: POINTS,
                 }
             }
             _ => {
@@ -1551,15 +1594,15 @@ impl App {
                             .enumerate()
                             .map(|(i, q)| vec![(i + 1).to_string(), fixed(q.x, CONTROL_POINT_DECIMALS), fixed(q.y, CONTROL_POINT_DECIMALS)])
                             .collect();
-                        (Some(format!("Section {}", s + 1)), rows)
+                        (Some(i18n::tf("runlog-points-section", &[("section", (s + 1).into())])), rows)
                     })
                     .collect();
                 let counts: Vec<usize> = sections.iter().map(Vec::len).collect();
                 let about = match &self.fit {
-                    Some(f) => named(format!("degree {}, {} control points", f.degree, crate::sidebar::count_text(&counts))),
+                    Some(f) => named("runlog-control-points-about", &[("degree", f.degree.into()), ("counts", crate::sidebar::count_text(&counts).into())]),
                     None => String::new(),
                 };
-                PointTable { heads: vec!["Point", "x", "y"], tables, about, hint: "Fit the airfoil to see the control points of its curve", noun: "control points" }
+                PointTable { heads: vec![i18n::s("runlog-point-head"), "x", "y"], tables, about, hint: i18n::s("runlog-control-points-hint"), noun: CONTROL_POINTS }
             }
         };
         let table = std::rc::Rc::new(table);
@@ -1571,10 +1614,15 @@ impl App {
 
     /// Copies the table of points as text. True when it is copied.
     pub(crate) fn copy_points(&mut self, ctx: &egui::Context, table: &PointTable) -> bool {
+        let data = table.noun == POINTS;
         match crate::parent::copy_text(ctx, table.text()) {
-            Ok(()) => self.set_status(format!("Copied {} {}", table.len(), table.noun)),
+            Ok(()) => {
+                let id = if data { "runlog-copied-points" } else { "runlog-copied-control-points" };
+                self.set_status(i18n::tf(id, &[("count", table.len().into())]));
+            }
             Err(e) => {
-                self.fail(format!("Could not copy the {}: {}", table.noun, crate::messages::lower_first(&e)));
+                let id = if data { "runlog-copy-points-failed" } else { "runlog-copy-control-points-failed" };
+                self.fail(i18n::tf(id, &[("reason", i18n::clause(&e).into())]));
                 return false;
             }
         }
@@ -1588,7 +1636,7 @@ impl App {
         let p = self.palette.clone();
         ui.spacing_mut().item_spacing.y = size::CONTROL_GAP;
         let mut kind = self.point_kind;
-        let items = [(0, crate::report::POINT_KINDS[0], "The airfoil's points as read"), (1, crate::report::POINT_KINDS[1], "The control points of the shown fit")];
+        let items = [(0, crate::report::POINT_KINDS[0], i18n::s("runlog-points-data-tip")), (1, crate::report::POINT_KINDS[1], i18n::s("runlog-points-control-tip"))];
         if widgets::segmented(ui, &p, &mut kind, &items, ui.available_width()) {
             self.set_point_kind(kind);
         }
@@ -1644,7 +1692,7 @@ impl App {
                 let Some(selection) = self.explorer.point_selection else { return };
                 let (text, count) = table.selected_text(selection);
                 ui.ctx().copy_text(text);
-                self.set_status(format!("Copied {count} value{}", if count == 1 { "" } else { "s" }));
+                self.set_status(i18n::tf("runlog-copied-values", &[("count", count.into())]));
             }
         }
     }
@@ -1725,7 +1773,7 @@ impl App {
         let shown = self.airfoil.as_ref().map(named);
         let k = self.projects.selected.len();
         if k == 0 {
-            return Info { airfoil: shown, note: Some("Select a run to view details".into()), pairs: vec![] };
+            return Info { airfoil: shown, note: Some(i18n::t("runlog-select-run-details")), pairs: vec![] };
         }
         if k > 1 {
             return Info { airfoil: shown, note: Some(self.selection_words()), pairs: vec![] };
@@ -1735,31 +1783,31 @@ impl App {
             let (c, o, outcome) = (&search.spline_config, &search.optimization_config, &search.outcome);
             let start = c.num_control_points.to_string();
             let result = if outcome.cancelled {
-                "cancelled"
+                i18n::t("runlog-result-cancelled")
             } else if outcome.met {
-                "within the tolerance"
+                i18n::t("runlog-result-within")
             } else {
-                "tolerance not reached"
+                i18n::t("runlog-result-not-reached")
             };
             // Of the fit it ended on, written as the sidebar's readout.
             let ended_on = self.projects.search_result(search).map(|r| crate::sidebar::count_text(&r.result.section_counts()));
             let mut pairs = vec![
-                ("Tolerance search".to_string(), search.number.to_string()),
-                ("Target".to_string(), o.tolerance_metric.name().to_string()),
-                ("Tolerance".to_string(), number(search.tolerance(), ".3e")),
-                ("Start count".to_string(), start),
-                ("Control points".to_string(), ended_on.unwrap_or_else(|| outcome.control_points.to_string())),
-                ("Max deviation".to_string(), number(outcome.max_deviation, ".3e")),
-                ("Result".to_string(), result.to_string()),
-                ("Fits".to_string(), outcome.fits.to_string()),
-                ("Evaluations".to_string(), outcome.evaluations.to_string()),
-                ("Time".to_string(), format_duration(outcome.seconds)),
+                (i18n::t("runlog-info-tolerance-search"), search.number.to_string()),
+                (i18n::t("runlog-info-target"), metric_label(o.tolerance_metric.name())),
+                (i18n::t("runlog-info-tolerance"), number(search.tolerance(), ".3e")),
+                (i18n::t("runlog-info-start-count"), start),
+                (i18n::t("runlog-info-control-points"), ended_on.unwrap_or_else(|| outcome.control_points.to_string())),
+                (i18n::t("runlog-info-max-deviation"), number(outcome.max_deviation, ".3e")),
+                (i18n::t("runlog-info-result"), result),
+                (i18n::t("runlog-info-fits"), outcome.fits.to_string()),
+                (i18n::t("runlog-info-evaluations"), outcome.evaluations.to_string()),
+                (i18n::t("runlog-info-time"), format_duration(outcome.seconds)),
             ];
             // With an RMS target, its value beside the largest deviation.
             if o.tolerance_metric == ToleranceMetric::RmsDeviation {
                 let rms = self.projects.search_result(search).and_then(|r| r.result.report.as_ref()).map(|r| r.rms_deviation);
                 if let Some(rms) = rms {
-                    pairs.insert(5, ("RMS deviation".to_string(), number(rms, ".3e")));
+                    pairs.insert(5, (i18n::t("runlog-info-rms-deviation"), number(rms, ".3e")));
                 }
             }
             return Info { airfoil: of(search.airfoil), note: None, pairs };
@@ -1771,34 +1819,100 @@ impl App {
         // one sat on a corner, none for one section), and whether it
         // looked for corners at all.
         let (c, o, r) = (&run.spline_config, &run.optimization_config, &run.result);
-        let yes_no = |b: bool| if b { "yes" } else { "no" }.to_string();
+        let yes_no = |b: bool| i18n::t(if b { "runlog-yes" } else { "runlog-no" });
         let mut pairs = vec![
-            ("Optimizer".to_string(), o.optimizer.display_name().to_string()),
-            ("Degree".to_string(), c.degree.to_string()),
-            ("Control points".to_string(), crate::sidebar::count_text(&r.section_counts())),
+            (i18n::t("runlog-info-optimizer"), o.optimizer.display_name().to_string()),
+            (i18n::t("runlog-info-degree"), c.degree.to_string()),
+            (i18n::t("runlog-info-control-points"), crate::sidebar::count_text(&r.section_counts())),
         ];
         if let Some(junctions) = run.curve_continuity().filter(|j| !j.is_empty()) {
-            pairs.push(("Continuity".into(), junctions.join(", ")));
+            pairs.push((i18n::t("runlog-info-continuity"), junctions.join(", ")));
         }
-        pairs.push(("G0 at corners".into(), yes_no(c.split_at_corners)));
+        pairs.push((i18n::t("runlog-info-g0-at-corners"), yes_no(c.split_at_corners)));
         if let Some(t) = o.tolerance {
-            pairs.push(("Target".into(), o.tolerance_metric.name().to_string()));
-            pairs.push(("Tolerance".into(), number(t, ".3e")));
+            pairs.push((i18n::t("runlog-info-target"), metric_label(o.tolerance_metric.name())));
+            pairs.push((i18n::t("runlog-info-tolerance"), number(t, ".3e")));
         }
         // The deviations of the report; the solver's error only for a run
         // without one (as the sidebar's readout).
         match &r.report {
             Some(rep) => {
-                pairs.push(("Max deviation".into(), number(rep.max_deviation, ".3e")));
-                pairs.push(("RMS deviation".into(), number(rep.rms_deviation, ".3e")));
+                pairs.push((i18n::t("runlog-info-max-deviation"), number(rep.max_deviation, ".3e")));
+                pairs.push((i18n::t("runlog-info-rms-deviation"), number(rep.rms_deviation, ".3e")));
             }
-            None => pairs.push(("RMS error".into(), number(r.final_error, ".3e"))),
+            None => pairs.push((i18n::t("runlog-info-rms-error"), number(r.final_error, ".3e"))),
         }
         pairs.extend([
-            ("Iterations".into(), r.num_iterations.to_string()),
-            ("Evaluations".into(), r.num_evaluations.to_string()),
-            ("Time".into(), format_duration(r.elapsed_seconds)),
-            ("Converged".into(), yes_no(r.converged)),
+            (i18n::t("runlog-info-iterations"), r.num_iterations.to_string()),
+            (i18n::t("runlog-info-evaluations"), r.num_evaluations.to_string()),
+            (i18n::t("runlog-info-time"), format_duration(r.elapsed_seconds)),
+            (i18n::t("runlog-info-converged"), yes_no(r.converged)),
         ]);
         Info { airfoil: of(run.airfoil), note: None, pairs }
     }}
+
+#[cfg(test)]
+mod i18n_tests {
+    use super::*;
+    use crate::i18n::{Locale, ThreadLocale};
+
+    fn removal(airfoils: u32, own_runs: usize, other_runs: usize, other_searches: usize) -> Removal {
+        Removal { airfoils: (0..airfoils).map(AirfoilKey).collect(), own_runs, other_runs, other_searches }
+    }
+
+    #[test]
+    fn removals_say_what_goes_in_whole_sentences() {
+        {
+            let _en = ThreadLocale::new(Locale::En);
+            assert_eq!(removal(1, 2, 0, 0).words("naca0012"), "naca0012 and its 2 runs");
+            assert_eq!(removal(2, 9, 0, 0).words("x"), "2 airfoils and their 9 runs");
+            assert_eq!(removal(1, 1, 3, 1).words("naca0012"), "naca0012 and its run, and 3 other runs and 1 tolerance search,");
+            assert_eq!(
+                removal(1, 2, 1, 0).question("naca0012"),
+                "Delete the 2 runs of naca0012 and keep the airfoil, or remove naca0012 from the project with its runs? 1 other run goes either way."
+            );
+            assert_eq!(
+                removal(2, 0, 1, 0).question("x"),
+                "Delete 1 run and keep the 2 airfoils, or remove the 2 airfoils from the project too?"
+            );
+            assert_eq!(
+                removal(1, 1, 3, 2).question("e387"),
+                "Delete the run of e387 and keep the airfoil, or remove e387 from the project with its runs? 3 other runs and 2 tolerance searches go either way."
+            );
+            assert_eq!(removal(1, 1, 0, 1).question("e387"), "Delete the run of e387 and keep the airfoil, or remove e387 from the project with its runs? 1 tolerance search goes either way.");
+        }
+        let _de = ThreadLocale::new(Locale::De);
+        assert_eq!(removal(1, 1, 3, 1).words("naca0012"), "naca0012 und seinen Lauf sowie 3 weitere Läufe und 1 Toleranzsuche");
+        assert_eq!(
+            removal(1, 2, 1, 0).question("naca0012"),
+            "Die 2 Läufe von naca0012 löschen und das Profil behalten, oder naca0012 mit seinen Läufen aus dem Projekt entfernen? 1 weiterer Lauf wird in beiden Fällen gelöscht."
+        );
+        assert_eq!(
+            removal(1, 0, 0, 0).remove_prompt("e387"),
+            "e387 aus dem Projekt entfernen? Bearbeiten > Gelöschte Läufe wiederherstellen holt sie zurück."
+        );
+    }
+
+    #[test]
+    fn deleted_runs_name_what_restoring_brings_back() {
+        let three = Deleted::default();
+        {
+            let _en = ThreadLocale::new(Locale::En);
+            assert_eq!(three.restored_words(), "0 deleted runs");
+            assert_eq!(three.restore_label(), "Restore 0 &deleted runs");
+        }
+        let _de = ThreadLocale::new(Locale::De);
+        assert_eq!(three.restore_label(), "0 &gelöschte Läufe wiederherstellen");
+    }
+
+    #[test]
+    fn names_inside_sentences_keep_their_capitals_in_german() {
+        {
+            let _en = ThreadLocale::new(Locale::En);
+            assert_eq!(in_sentence("Max deviation"), "max deviation");
+            assert_eq!(in_sentence("RMS deviation"), "RMS deviation");
+        }
+        let _de = ThreadLocale::new(Locale::De);
+        assert_eq!(in_sentence("Maximale Abweichung"), "Maximale Abweichung");
+    }
+}
