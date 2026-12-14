@@ -46,19 +46,34 @@ impl MixGroup {
     }
 }
 
-/// How new a run is, to compare: the instant of its date
-/// ([`date_instant`]; a date that is none, older than any), then its
-/// number (fits of one search share their search's date). A run fitted
-/// again with the same settings keeps its number but has the new date.
-pub fn age(run: &Run) -> (Option<i64>, u32) {
-    (date_instant(&run.timestamp), run.number)
+/// How new a run of `project` is, to compare: the instant of its date
+/// ([`date_instant`]; a date that is none, older than any), then whether
+/// it is a search's result ([`is_result`]), then its number. The fits of
+/// one search share their search's date: of them the one it ended on is
+/// the newest, not the trial it ran last (a count that missed the
+/// tolerance, or one farther from it). A run fitted again with the same
+/// settings keeps its number but has the new date.
+pub fn age(run: &Run, project: &ProjectFile) -> (Option<i64>, bool, u32) {
+    (date_instant(&run.timestamp), is_result(run, project), run.number)
 }
 
-/// The newest ([`age`]) of `runs` that is of `group`: the fit a mix takes
-/// of an airfoil by default (`runs` its runs, [`ProjectFile::runs_of`]),
-/// and where the run a stored mix names is gone ([`resolve_sources`]).
-pub fn newest_fit<'a>(runs: impl IntoIterator<Item = &'a Run>, group: MixGroup) -> Option<&'a Run> {
-    runs.into_iter().filter(|r| MixGroup::of(&r.result) == group).max_by_key(|r| age(r))
+/// Whether `run` is what its search found: a run of no search, the fit
+/// its search ended on, or any fit of a search whose fit it ended on was
+/// deleted (of which the last, by number, is then shown, as the window
+/// shows it).
+pub fn is_result(run: &Run, project: &ProjectFile) -> bool {
+    match run.search.and_then(|n| project.search(n)) {
+        Some(search) => search.ended_on.is_none_or(|n| n == run.number),
+        None => true,
+    }
+}
+
+/// The newest ([`age`]) of `runs` (of `project`) that is of `group`: the
+/// fit a mix takes of an airfoil by default (`runs` its runs,
+/// [`ProjectFile::runs_of`]), and where the run a stored mix names is gone
+/// ([`resolve_sources`]).
+pub fn newest_fit<'a>(runs: impl IntoIterator<Item = &'a Run>, group: MixGroup, project: &ProjectFile) -> Option<&'a Run> {
+    runs.into_iter().filter(|r| MixGroup::of(&r.result) == group).max_by_key(|r| age(r, project))
 }
 
 /// Where a source of a stored mix is in the project now
@@ -99,7 +114,7 @@ pub fn resolve_sources(project: &ProjectFile, mix: &Run) -> Vec<SourceFit> {
             let airfoils: Vec<AirfoilKey> =
                 project.airfoils.iter().filter(|a| a.outline.display_name() == source.name).map(|a| a.key).collect();
             let fits = project.runs.iter().map(|r| &**r).filter(|r| r.number != mix.number && airfoils.contains(&r.airfoil));
-            match (newest_fit(fits, group), airfoils.first()) {
+            match (newest_fit(fits, group, project), airfoils.first()) {
                 (Some(run), _) => SourceFit::Fallback(run.number),
                 (None, Some(&key)) => SourceFit::NoFit(key),
                 (None, None) => SourceFit::Missing,
@@ -450,12 +465,36 @@ mod tests {
             fitted(5, key, &fit, "not a date"),
         ];
         let group = MixGroup::of(&fit);
-        assert_eq!(newest_fit(&runs, group).map(|r| r.number), Some(3), "12:30 at +01:00 is the latest");
-        assert_eq!(newest_fit(&runs[..2], group).map(|r| r.number), Some(2));
+        let project = ProjectFile::default();
+        assert_eq!(newest_fit(&runs, group, &project).map(|r| r.number), Some(3), "12:30 at +01:00 is the latest");
+        assert_eq!(newest_fit(&runs[..2], group, &project).map(|r| r.number), Some(2));
         let tied = [fitted(6, key, &fit, "2026-12-07T11:30:00.000000+00:00"), runs[2].clone()];
-        assert_eq!(newest_fit(&tied, group).map(|r| r.number), Some(6));
-        assert_eq!(newest_fit(&runs[4..], group).map(|r| r.number), Some(5));
-        assert_eq!(newest_fit(&runs[3..4], group), None);
+        assert_eq!(newest_fit(&tied, group, &project).map(|r| r.number), Some(6));
+        assert_eq!(newest_fit(&runs[4..], group, &project).map(|r| r.number), Some(5));
+        assert_eq!(newest_fit(&runs[3..4], group, &project), None);
+    }
+
+    /// The fits of a tolerance search share its date: the newest of them
+    /// is the one it ended on, not the trial it ran last (a count that
+    /// missed the tolerance); with that fit deleted, its last.
+    #[test]
+    fn the_newest_fit_of_a_search_is_the_one_it_ended_on() {
+        let fit = naca_fit("2412", 8, KnotPlacement::Uniform);
+        let key = AirfoilKey(1);
+        let date = "2026-12-07T11:00:00.000000+01:00";
+        let mut project = ProjectFile::default();
+        // 12 points met the tolerance, 11 did, 10 missed: it ended on 11.
+        let trials: Vec<Run> = (1..=3).map(|n| Run { search: Some(7), ..fitted(n, key, &fit, date) }).collect();
+        project.searches.push(Arc::new(crate::project::Search { ended_on: Some(2), ..crate::project::model::tests::search(7, key) }));
+        let group = MixGroup::of(&fit);
+        assert_eq!(newest_fit(&trials, group, &project).map(|r| r.number), Some(2));
+        assert!(is_result(&trials[1], &project) && !is_result(&trials[2], &project));
+        // A later run of its own is newer still.
+        let later = fitted(4, key, &fit, "2026-12-07T12:00:00.000000+01:00");
+        assert_eq!(newest_fit(trials.iter().chain([&later]), group, &project).map(|r| r.number), Some(4));
+        // The fit it ended on deleted: its last.
+        Arc::make_mut(&mut project.searches[0]).ended_on = None;
+        assert_eq!(newest_fit(&trials, group, &project).map(|r| r.number), Some(3));
     }
 
     /// A stored mix names the runs it was made of: they are found again as

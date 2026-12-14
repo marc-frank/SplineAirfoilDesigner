@@ -198,10 +198,12 @@ struct Index {
 impl Index {
     fn of(projects: &crate::explorer::Projects) -> Index {
         /// A fit: its group, number and age.
-        type Aged = (MixGroup, u32, (Option<i64>, u32));
+        type Aged = (MixGroup, u32, (Option<i64>, bool, u32));
         let mut fits: HashMap<AirfoilKey, Vec<Aged>> = HashMap::new();
-        for run in projects.runs() {
-            fits.entry(run.airfoil).or_default().push((MixGroup::of(&run.result), run.number, core::age(run)));
+        if let Some(file) = projects.file.as_ref() {
+            for run in &file.runs {
+                fits.entry(run.airfoil).or_default().push((MixGroup::of(&run.result), run.number, core::age(run, file)));
+            }
         }
         let mut counts: HashMap<MixGroup, usize> = HashMap::new();
         let fits: HashMap<AirfoilKey, Vec<(MixGroup, u32)>> = fits
@@ -775,7 +777,9 @@ impl App {
         // The selected runs (a search's: the fit it ended on), newest first.
         let mut runs: Vec<&spline_airfoil_designer::project::Run> =
             self.projects.selected.iter().filter(|r| !matches!(r, Row::Airfoil(_))).filter_map(|&r| self.projects.run_of_row(r)).collect();
-        runs.sort_by_key(|r| std::cmp::Reverse(core::age(r)));
+        if let Some(file) = self.projects.file.as_ref() {
+            runs.sort_by_key(|r| std::cmp::Reverse(core::age(r, file)));
+        }
         let groups_of = |key: AirfoilKey| -> Vec<MixGroup> {
             let mut own: Vec<MixGroup> = runs.iter().filter(|r| r.airfoil == key).map(|r| MixGroup::of(&r.result)).collect();
             if own.is_empty() {
