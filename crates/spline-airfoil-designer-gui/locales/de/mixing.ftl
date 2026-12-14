@@ -112,3 +112,65 @@ mixing-popup-fits =
 mixing-popup-no-fit = Keine Anpassung vom Grad { $degree } mit { $sections } Abschnitten
 mixing-popup-chosen = Bereits in der Mischung
 mixing-popup-none = Kein Profil passt
+
+## Eine Mischung speichern und bearbeiten
+
+# Ein Name, den ein anderes Profil des Projekts trägt, nummeriert.
+mixing-name-numbered = { $name } ({ $count })
+mixing-status-updated = Lauf { $run } aktualisiert, { $name }
+mixing-status-not-updated = Die Mischung wurde nicht aktualisiert: { $error }
+mixing-update = Mischung aktualisieren
+mixing-update-tip = Die Mischung über Lauf { $run } und sein Profil speichern, ihre Nummern bleiben
+# Was „Mischung aktualisieren“ tut.
+mixing-plan-update = Ersetzt Lauf { $run } und sein Profil durch diese Mischung oder fügt sie als neues Profil hinzu
+mixing-add-as-new = Als neues Profil hinzufügen
+mixing-add-as-new-tip = Die Mischung als neues Profil des Projekts speichern: Lauf { $run } bleibt, wie er ist
+mixing-stop-adjusting = Bearbeiten beenden
+mixing-stop-adjusting-tip = Diese Mischung als neue behalten: Lauf { $run } bleibt, wie er ist, und „Zum Projekt hinzufügen“ fügt die Mischung als eigenes Profil hinzu
+# Die Zustandszeile, während eine gespeicherte Mischung bearbeitet wird ($state: die Zustandszeile).
+mixing-state-adjusting = Lauf { $run } in Bearbeitung: { $state }
+mixing-status-adjusting = Lauf { $run } in Bearbeitung, { $name }
+mixing-not-a-mix = Lauf { $run } ist keine Mischung
+# Der Hinweis auf Anpassungen, die eine gespeicherte Mischung nannte und die fehlen ($names: ihre Profile).
+mixing-gone =
+    { $n ->
+        [one] Die Anpassung von { $names }, die Lauf { $run } mischte, ist nicht mehr im Projekt: ihre neueste Anpassung der Gruppe wird an ihrer Stelle gemischt
+       *[other] Die Anpassungen von { $names }, die Lauf { $run } mischte, sind nicht mehr im Projekt: ihre neuesten Anpassungen der Gruppe werden an ihrer Stelle gemischt
+    }
+# Eine Quelle der gespeicherten Mischung, deren Profil das Projekt nicht mehr enthält.
+mixing-missing = Nicht mehr im Projekt
+mixing-missing-row = Nicht mehr im Projekt: nicht in der Mischung
+
+## Die Brücken aus der Anpassung: Läufe > Mischung bearbeiten und Ausgewählte Profile mischen, das Zeilenmenü der Liste
+
+mixing-menu-adjust = Mischung &bearbeiten
+mixing-menu-mix-selected = Ausgewählte Profile &mischen
+mixing-menu-adjust-row = Mischung bearbeiten
+mixing-menu-mix-selected-row = Ausgewählte Profile mischen
+mixing-adjust-why = Zuerst einen Mischungslauf anzeigen oder auswählen: „Mischung bearbeiten“ öffnet eine gespeicherte Mischung
+mixing-select-first = Zuerst Profile oder Läufe in der Liste auswählen
+mixing-selected-no-fits = Die ausgewählten Profile haben noch keine Anpassungen zum Mischen: zuerst anpassen
+mixing-status-mixing =
+    { $count ->
+        [one] { $count } Profil wird gemischt
+       *[other] { $count } Profile werden gemischt
+    }
+mixing-status-mixing-first = Die ersten { $count } von { $total } ausgewählten Profilen werden gemischt: eine Mischung enthält höchstens { $count }
+
+## Die Schritte des Rückgängig-Verlaufs der Mischung, wie Bearbeiten > Rückgängig und Wiederholen sie nennen
+
+mixing-step-add = { $name } hinzufügen
+mixing-step-remove = { $name } entfernen
+mixing-step-remove-several =
+    { $count ->
+        [one] { $count } Profil entfernen
+       *[other] { $count } Profile entfernen
+    }
+mixing-step-adjust = Lauf { $run } bearbeiten
+mixing-step-airfoils = Ausgewählte Profile mischen
+mixing-step-stop-adjusting = Bearbeiten beenden
+mixing-step-group = Splinegruppe
+mixing-step-fit = Anpassung von { $name }
+mixing-step-lock = { $name } sperren
+mixing-step-unlock = { $name } entsperren
+mixing-step-weights = Gewichte

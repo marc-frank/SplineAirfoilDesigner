@@ -111,3 +111,65 @@ mixing-popup-fits =
 mixing-popup-no-fit = No fit with degree { $degree } and { $sections } sections
 mixing-popup-chosen = In the mix already
 mixing-popup-none = No airfoil matches
+
+## Storing and adjusting a mix
+
+# A name another airfoil of the project has, numbered.
+mixing-name-numbered = { $name } ({ $count })
+mixing-status-updated = Updated run { $run }, { $name }
+mixing-status-not-updated = The mix was not updated: { $error }
+mixing-update = Update mix
+mixing-update-tip = Store the mix over run { $run } and its airfoil, keeping their numbers
+# What Update mix does.
+mixing-plan-update = Replaces run { $run } and its airfoil with this mix, or adds it as a new airfoil
+mixing-add-as-new = Add as new airfoil
+mixing-add-as-new-tip = Store the mix as a new airfoil of the project: run { $run } stays as it is
+mixing-stop-adjusting = Stop adjusting
+mixing-stop-adjusting-tip = Keep this mix as a new one: run { $run } stays as it is, and Add to project adds the mix as an airfoil of its own
+# The state line while a stored mix is adjusted ($state: the state line).
+mixing-state-adjusting = Adjusting run { $run }: { $state }
+mixing-status-adjusting = Adjusting run { $run }, { $name }
+mixing-not-a-mix = Run { $run } is not a mix
+# The notice of the fits a stored mix named that are gone ($names: their airfoils).
+mixing-gone =
+    { $n ->
+        [one] The fit of { $names } that run { $run } mixed is no longer in the project: its newest fit of the group is mixed in its place
+       *[other] The fits of { $names } that run { $run } mixed are no longer in the project: their newest fits of the group are mixed in their place
+    }
+# A source of the stored mix whose airfoil the project no longer holds.
+mixing-missing = No longer in the project
+mixing-missing-row = No longer in the project: left out of the mix
+
+## The bridges from Fitting: Runs > Adjust mix and Mix selected airfoils, the log's row menu
+
+mixing-menu-adjust = &Adjust mix
+mixing-menu-mix-selected = &Mix selected airfoils
+mixing-menu-adjust-row = Adjust mix
+mixing-menu-mix-selected-row = Mix selected airfoils
+mixing-adjust-why = Show or select a mix run first: Adjust mix opens a stored mix
+mixing-select-first = Select airfoils or runs in the log first
+mixing-selected-no-fits = The selected airfoils have no fits to mix yet: fit them first
+mixing-status-mixing =
+    Mixing { $count ->
+        [one] { $count } airfoil
+       *[other] { $count } airfoils
+    }
+mixing-status-mixing-first = Mixing the first { $count } of { $total } selected airfoils: a mix holds { $count } at most
+
+## The steps of the mix's undo history, as Edit > Undo and Redo name them
+
+mixing-step-add = add { $name }
+mixing-step-remove = remove { $name }
+mixing-step-remove-several =
+    remove { $count ->
+        [one] { $count } airfoil
+       *[other] { $count } airfoils
+    }
+mixing-step-adjust = adjust run { $run }
+mixing-step-airfoils = mix selected airfoils
+mixing-step-stop-adjusting = stop adjusting
+mixing-step-group = spline group
+mixing-step-fit = fit of { $name }
+mixing-step-lock = lock { $name }
+mixing-step-unlock = unlock { $name }
+mixing-step-weights = weights

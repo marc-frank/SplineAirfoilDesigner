@@ -831,7 +831,8 @@ impl App {
             self.save_requested = save;
         }
         // As File > Export CAD: refused, and said why, while a fit runs.
-        if pressed(ctrl(Key::E)) && self.fit.is_some() {
+        // In Mixing it exports the mix, or says why it cannot.
+        if pressed(ctrl(Key::E)) && (self.fit.is_some() || !fitting_view) {
             self.on_export_cad();
         }
         if pressed(ctrl(Key::R)) {
@@ -932,6 +933,21 @@ impl App {
                     self.redo();
                 } else {
                     self.undo();
+                }
+            }
+        }
+        // In Mixing they step through the mix's history, also from a
+        // weight field or a handle of the chart that has the keys (as from
+        // a settings field), not from the Add airfoil list's search or a
+        // window of its own; a fit running does not stop them.
+        if !fitting_view && !window_keys && !self.popover_open(ctx) {
+            let (redo, undo) = (pressed(ctrl_shift(Key::Z)) || pressed(ctrl(Key::Y)), pressed(ctrl(Key::Z)));
+            if redo || undo {
+                widgets::forget_edits(ctx);
+                if redo {
+                    self.mix_redo();
+                } else {
+                    self.mix_undo();
                 }
             }
         }
@@ -1190,7 +1206,13 @@ impl App {
     fn file_menu(&mut self, ui: &mut Ui, p: &Palette) {
         let fitting = self.fitting();
         let busy = fitting.then_some(busy());
-        let no_fit = busy.or(unless(self.fit.is_some(), crate::i18n::s("window-no-fit")));
+        // In Mixing the exports write the mix: not available where Add to
+        // project is not, for the same reason.
+        let mix_why = (self.mode == crate::mixing::Mode::Mixing).then(|| self.mix_why_not()).flatten();
+        let no_fit = match self.mode {
+            crate::mixing::Mode::Fitting => busy.or(unless(self.fit.is_some(), crate::i18n::s("window-no-fit"))),
+            crate::mixing::Mode::Mixing => mix_why.as_deref(),
+        };
         let has_project = self.projects.file.is_some();
         let files = busy.or(unless(keeps_files(), no_files()));
         let entries = [
@@ -1264,7 +1286,11 @@ impl App {
     /// its count, the selected runs, the airfoil, and Preferences last.
     fn edit_menu(&mut self, ui: &mut Ui, p: &Palette) {
         let busy = self.fitting().then_some(busy());
-        let (undo, redo) = (self.undo_text(), self.redo_text());
+        // In Mixing, Undo and Redo are the mix's, also while a fit runs.
+        let mixing = self.mode == crate::mixing::Mode::Mixing;
+        let (undo, redo) = if mixing { (self.mix_undo_text(), self.mix_redo_text()) } else { (self.undo_text(), self.redo_text()) };
+        let (can_undo, can_redo) = if mixing { (self.mix_can_undo(), self.mix_can_redo()) } else { (self.history.can_undo(), self.history.can_redo()) };
+        let history_busy = busy.filter(|_| !mixing);
         let restore = self.restore_text();
         let select_first = crate::i18n::s("window-select-runs-first");
         let selected = busy.or(unless(!self.projects.selected.is_empty(), select_first));
@@ -1279,11 +1305,19 @@ impl App {
             (crate::i18n::s("menu-preferences"), "Ctrl+,"),
         ];
         let m = MenuLayout::of(ui, &entries);
-        if m.item_why(ui, p, entries[0], busy.or(unless(self.history.can_undo(), crate::i18n::s("window-nothing-to-undo")))) {
-            self.undo();
+        if m.item_why(ui, p, entries[0], history_busy.or(unless(can_undo, crate::i18n::s("window-nothing-to-undo")))) {
+            if mixing {
+                self.mix_undo();
+            } else {
+                self.undo();
+            }
         }
-        if m.item_why(ui, p, entries[1], busy.or(unless(self.history.can_redo(), crate::i18n::s("window-nothing-to-redo")))) {
-            self.redo();
+        if m.item_why(ui, p, entries[1], history_busy.or(unless(can_redo, crate::i18n::s("window-nothing-to-redo")))) {
+            if mixing {
+                self.mix_redo();
+            } else {
+                self.redo();
+            }
         }
         if m.item_why(ui, p, entries[2], busy.or(unless(!self.projects.deleted.is_empty(), crate::i18n::s("window-no-deleted-runs")))) {
             self.restore_deleted_runs();
@@ -1372,7 +1406,9 @@ impl App {
         }
     }
 
-    /// Runs: the log's filter, its views and its columns.
+    /// Runs: the log's filter, the runs that need attention, the bridges
+    /// to Mixing (Adjust mix, Mix selected airfoils), the log's views and
+    /// its columns.
     fn runs_menu(&mut self, ui: &mut Ui, p: &Palette) {
         let view = if self.explorer.chart { 2 } else if self.explorer.columns_view { 1 } else { 0 };
         let entries = [
@@ -1381,6 +1417,8 @@ impl App {
             (crate::i18n::s("menu-invert-filter"), ""),
             (crate::i18n::s("menu-next-attention"), "F8"),
             (crate::i18n::s("menu-prev-attention"), "Shift+F8"),
+            (crate::i18n::s("mixing-menu-adjust"), ""),
+            (crate::i18n::s("mixing-menu-mix-selected"), ""),
             (crate::i18n::s("menu-rows"), "R"),
             (crate::i18n::s("menu-columns"), "P"),
             (crate::i18n::s("menu-chart"), "C"),
@@ -1408,18 +1446,31 @@ impl App {
             }
         }
         menu_separator(ui);
+        // The bridges to Mixing: the mix run shown or selected, adjusted;
+        // the selected airfoils, mixed.
+        let adjust = self.adjust_why_not();
+        if m.item_why(ui, p, entries[5], adjust.as_deref()) {
+            if let Some(number) = self.mix_run_target() {
+                self.adjust_mix(number);
+            }
+        }
+        let selected = self.mix_selected_why_not();
+        if m.item_why(ui, p, entries[6], selected.as_deref()) {
+            self.mix_selected_airfoils();
+        }
+        menu_separator(ui);
         for k in 0..3 {
-            if m.item(ui, p, entries[5 + k], true, Some(view == k)) {
+            if m.item(ui, p, entries[7 + k], true, Some(view == k)) {
                 self.set_explorer_visible(true);
                 self.set_log_view(k);
             }
         }
         menu_separator(ui);
         let columns = unless(view == 1, crate::i18n::s("menu-columns-only-differences"));
-        if m.item_check(ui, p, entries[8], columns, Some(self.explorer.only_differences)) {
+        if m.item_check(ui, p, entries[10], columns, Some(self.explorer.only_differences)) {
             self.set_only_differences(!self.explorer.only_differences);
         }
-        self.submenu(ui, p, &m, entries[9].0, None, Self::shown_columns_menu);
+        self.submenu(ui, p, &m, entries[11].0, None, Self::shown_columns_menu);
     }
 
     /// Runs > Shown columns: each column shown or hidden, and their first order.

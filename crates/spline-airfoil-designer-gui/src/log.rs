@@ -502,6 +502,10 @@ enum RowAction {
     Compare,
     Copy,
     Delete,
+    /// Adjust mix: the row's mix run opened in Mixing.
+    Adjust(u32),
+    /// Mix selected airfoils.
+    MixSelected,
 }
 
 /// What a box in the chart round no run says.
@@ -2082,6 +2086,8 @@ impl App {
                 }
                 self.confirm_delete_runs();
             }
+            Some(RowAction::Adjust(number)) => self.adjust_mix(number),
+            Some(RowAction::MixSelected) => self.mix_selected_airfoils(),
             None => {}
         }
     }
@@ -2104,10 +2110,20 @@ impl App {
             }
             _ => None,
         };
+        // The bridges to Mixing: a mix run's row adjusts it; a row of the
+        // selection mixes the selected airfoils.
+        let mix = self.projects.run_of_row(row).filter(|r| r.is_mix() && r.search.is_none()).map(|r| r.number);
+        let mix_selected = in_selection.then(|| self.mix_selected_why_not());
         let keys = [i18n::shortcut("Enter"), i18n::shortcut("Ctrl+C"), i18n::shortcut("Delete")];
         let mut entries = vec![(i18n::s("runlog-menu-load-settings"), keys[0].as_str())];
         if let Some(text) = &compare {
             entries.push((text.as_str(), ""));
+        }
+        if mix.is_some() {
+            entries.push((i18n::s("mixing-menu-adjust-row"), ""));
+        }
+        if mix_selected.is_some() {
+            entries.push((i18n::s("mixing-menu-mix-selected-row"), ""));
         }
         entries.extend([(i18n::s("runlog-menu-copy"), keys[1].as_str()), (i18n::s("runlog-menu-delete"), keys[2].as_str())]);
         let m = crate::app::MenuLayout::of(ui, &entries);
@@ -2121,6 +2137,18 @@ impl App {
         if compare.is_some() {
             if m.item_why(ui, p, entries[1], None) {
                 chosen = Some(RowAction::Compare);
+            }
+            k += 1;
+        }
+        if let Some(number) = mix {
+            if m.item_why(ui, p, entries[k], None) {
+                chosen = Some(RowAction::Adjust(number));
+            }
+            k += 1;
+        }
+        if let Some(why) = &mix_selected {
+            if m.item_why(ui, p, entries[k], why.as_deref()) {
+                chosen = Some(RowAction::MixSelected);
             }
             k += 1;
         }

@@ -1146,6 +1146,31 @@ fn walk(h: &mut Harness<'static, App>, s: &mut Sweep, dir: &std::path::Path, siz
     s.screen(h, "the Mixing view with an airfoil without a fit", false);
     act(h, s, "Add to project", App::add_mix_to_project);
     act(h, s, "Remove them", App::remove_unfitted);
+    // A stored mix adjusted: its state line, the column's two buttons,
+    // the notices of a fit and an airfoil gone, the menus naming its
+    // steps; Update mix, Stop adjusting, Mix selected airfoils.
+    let stored = h.state().projects.runs().iter().rev().find(|r| r.is_mix()).map(|r| r.number).expect("a stored mix");
+    act(h, s, "Adjust mix", move |app| app.adjust_mix(stored));
+    s.screen(h, "the Mixing view adjusting a stored mix", false);
+    menus(h, s, "the Mixing view adjusting a stored mix");
+    {
+        let app = h.state_mut();
+        app.mix.chosen[0].gone = Some(stored);
+        // A name the sweep knows as an airfoil's (data, not a message).
+        let name = app.mix.chosen[1].name.clone();
+        let source = spline_airfoil_designer::project::MixSource { run: None, name, weight: 0.1, locked: false };
+        app.mix.missing.push(source);
+    }
+    s.screen(h, "the Mixing view adjusting a stored mix, a fit and an airfoil gone", false);
+    act(h, s, "Remove them (gone)", App::remove_unfitted);
+    act(h, s, "Update mix", App::update_mix);
+    act(h, s, "Stop adjusting", App::stop_adjusting);
+    let rows: std::collections::BTreeSet<Row> = h.state().projects.airfoils().iter().map(|a| Row::Airfoil(a.key)).collect();
+    h.state_mut().projects.selected = rows;
+    act(h, s, "Mix selected airfoils", App::mix_selected_airfoils);
+    menus(h, s, "the Mixing view after Mix selected airfoils");
+    act(h, s, "Undo in Mixing", App::mix_undo);
+    h.state_mut().projects.selected.clear();
     h.state_mut().set_mode(crate::mixing::Mode::Fitting);
     s.steps(h, 2);
 

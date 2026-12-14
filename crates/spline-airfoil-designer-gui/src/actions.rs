@@ -171,6 +171,12 @@ fn spline_text(fit: &FitResult, name: String, continuity: Option<Vec<String>>) -
     spline_data_text(&spline, Some(12))
 }
 
+#[cfg(all(test, not(target_arch = "wasm32")))]
+thread_local! {
+    /// The folder a test's saves go to, in the picker's place.
+    pub(crate) static SAVE_INTO: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
+}
+
 /// The spline files File > Save splines of the selected runs writes.
 pub struct SplinePlan {
     pub(crate) files: Vec<PlannedSpline>,
@@ -1297,13 +1303,21 @@ impl App {
     ) -> Option<Result<Option<PathBuf>>> {
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let path = self
-                .file_dialog()
-                .set_title(title)
-                .set_directory(crate::parent::home())
-                .set_file_name(default)
-                .add_filter(filter.0, filter.1)
-                .save_file()?;
+            #[cfg(test)]
+            let into = SAVE_INTO.with(|f| f.borrow().clone());
+            #[cfg(not(test))]
+            let into: Option<PathBuf> = None;
+            let path = match into {
+                // A test names the folder; the picker would wait for a user.
+                Some(folder) => folder.join(default),
+                None => self
+                    .file_dialog()
+                    .set_title(title)
+                    .set_directory(crate::parent::home())
+                    .set_file_name(default)
+                    .add_filter(filter.0, filter.1)
+                    .save_file()?,
+            };
             Some(make(&path).and_then(|text| {
                 std::fs::write(&path, text).map_err(|e| spline_airfoil_designer::Error::new(e.to_string()))?;
                 Ok(Some(path))
@@ -1323,20 +1337,35 @@ impl App {
         }
     }
 
+    /// The fit File's exports write and its airfoil: in Fitting the fit
+    /// on screen; in Mixing the mix, on the outline Add to project would
+    /// store, named by the mix ([`App::mix_export`]). Why not, where
+    /// there is none.
+    fn exported(&mut self) -> std::result::Result<(FitResult, AirfoilData), String> {
+        match self.mode {
+            crate::mixing::Mode::Mixing => self.mix_export().map(|(fit, airfoil, _)| (fit, airfoil)),
+            crate::mixing::Mode::Fitting => match (self.fit.clone(), self.airfoil.clone()) {
+                (Some(fit), Some(airfoil)) => Ok((fit, airfoil)),
+                _ => Err(i18n::t("actions-no-fit-to-save")),
+            },
+        }
+    }
+
     /// File > Save fitted airfoil: asks for the points per side first.
     pub fn on_save_airfoil(&mut self) {
         if self.fitting() {
             return self.set_status(fit_runs_save());
         }
-        let (Some(_), Some(airfoil)) = (&self.fit, &self.airfoil) else {
-            return self.set_status(i18n::s("actions-no-fit-to-save"));
+        let airfoil = match self.exported() {
+            Ok((_, airfoil)) => airfoil,
+            Err(why) => return self.set_status(why),
         };
         let default = 20.max(airfoil.coordinates.len().div_ceil(2));
         self.dialog = Some(Dialog::points_per_side(default));
     }
 
     pub fn save_airfoil(&mut self, per_side: usize) {
-        let (Some(fit), Some(airfoil)) = (self.fit.clone(), self.airfoil.clone()) else { return };
+        let Ok((fit, airfoil)) = self.exported() else { return };
         let default = format!("{}_fitted.dat", file_stem(airfoil.file_base(), "airfoil"));
         let make = |_: &Path| fitted_airfoil_text(&fit, &airfoil, per_side);
         match self.save_text_as(i18n::s("actions-dialog-save-airfoil"), &default, (i18n::s("actions-filter-airfoil-data"), &["dat"]), make) {
@@ -1351,6 +1380,9 @@ impl App {
     pub fn on_save_spline(&mut self) {
         if self.fitting() {
             return self.set_status(fit_runs_save());
+        }
+        if self.mode == crate::mixing::Mode::Mixing {
+            return self.save_mix_spline();
         }
         let (Some(fit), Some(airfoil)) = (self.fit.clone(), self.airfoil.clone()) else {
             return self.set_status(i18n::s("actions-no-fit-to-save"));
@@ -1379,6 +1411,24 @@ impl App {
         }
         .filter(|labels| labels.len() + 1 == fit.section_control_points.len());
         let name = if airfoil.name.is_empty() { airfoil.file_base().to_string() } else { airfoil.name.clone() };
+        let make = |_: &Path| spline_text(&fit, name, continuity);
+        match self.save_text_as(i18n::s("actions-dialog-save-spline"), &default, (i18n::s("actions-filter-spline-data"), &["spline.dat", "dat"]), make) {
+            None => self.set_status(i18n::s("actions-save-cancelled")),
+            Some(Ok(Some(path))) => self.set_status(saved(&path)),
+            Some(Ok(None)) => {}
+            Some(Err(e)) => self.fail(tf("actions-could-not-save-file", &[("reason", clause(&e.0).into())])),
+        }
+    }
+
+    /// File > Save spline in Mixing: the mix's spline, named by the mix,
+    /// with the continuity of a stored mix (G0 at every junction).
+    fn save_mix_spline(&mut self) {
+        let (fit, airfoil, continuity) = match self.mix_export() {
+            Ok(m) => m,
+            Err(why) => return self.set_status(why),
+        };
+        let name = airfoil.name.clone();
+        let default = format!("{}.deg{}.spline.dat", file_stem(&name, "mix"), fit.degree);
         let make = |_: &Path| spline_text(&fit, name, continuity);
         match self.save_text_as(i18n::s("actions-dialog-save-spline"), &default, (i18n::s("actions-filter-spline-data"), &["spline.dat", "dat"]), make) {
             None => self.set_status(i18n::s("actions-save-cancelled")),
@@ -1601,9 +1651,13 @@ impl App {
         self.fail_after_logged(parts.join(" | "));
     }
 
-    /// File > Export CAD.
+    /// File > Export CAD (in Mixing: of the mix).
     pub fn on_export_cad(&mut self) {
-        if self.fit.is_none() {
+        if self.mode == crate::mixing::Mode::Mixing {
+            if let Err(why) = self.mix_export() {
+                return self.set_status(why);
+            }
+        } else if self.fit.is_none() {
             return self.set_status(i18n::s("actions-no-fit-to-export"));
         }
         // The fit kept is the one before the fit that runs, no longer the
@@ -1615,7 +1669,7 @@ impl App {
     }
 
     pub fn export_cad(&mut self, choice: CadChoice) {
-        let (Some(fit), Some(airfoil)) = (self.fit.clone(), self.airfoil.clone()) else { return };
+        let Ok((fit, airfoil)) = self.exported() else { return };
         self.store.set_int("cad_format", choice.format as i64);
         self.store.set_string("cad_units", choice.units);
         self.store.set_float("cad_scale", choice.scale);

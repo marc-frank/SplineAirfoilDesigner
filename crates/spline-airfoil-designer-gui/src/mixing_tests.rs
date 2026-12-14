@@ -1,7 +1,9 @@
 //! The Mixing view, driven headlessly as a user would (specification
 //! 19.25): switching modes, choosing airfoils through the Add airfoil
 //! list, the chart's drag, the notice of airfoils without a fit of the
-//! group, Add to project, and the Logbook's rules of the view.
+//! group, Add to project, the Logbook's rules of the view; a stored mix
+//! saved, reopened, adjusted and updated in place; Mix selected airfoils;
+//! the exports of the mix; undo and redo of the mix.
 
 use egui::accesskit::Role;
 use egui_kittest::kittest::{NodeT, Queryable};
@@ -9,6 +11,7 @@ use egui_kittest::Harness;
 use eframe::egui;
 
 use crate::app::App;
+use crate::explorer::Row;
 use crate::mixing::Mode;
 use crate::ui_tests::{drag, finish, harness, key, naca_airfoils, rects_of, shot, three_airfoils};
 
@@ -288,4 +291,298 @@ fn mixing_view_shots() {
         h.run_steps(4);
         shot(&mut h, &format!("mixing_6_{name}"));
     }
+}
+
+/// The weights and locks of the airfoils chosen.
+fn weights(app: &App) -> Vec<(f64, bool)> {
+    app.mix.chosen.iter().map(|c| (c.weight, c.locked)).collect()
+}
+
+/// Clicks `item` of the menu `menu`.
+fn menu_item(h: &mut Harness<'static, App>, menu: &str, item: &str) {
+    h.get_by_label(menu).click();
+    h.run_steps(2);
+    h.get_by_role_and_label(Role::Button, item).click();
+    h.run_steps(3);
+}
+
+/// Add to project, in the project as of now: the mix run's number and its
+/// airfoil.
+fn stored(h: &mut Harness<'static, App>) -> (u32, spline_airfoil_designer::project::AirfoilKey) {
+    h.state_mut().add_mix_to_project();
+    h.run_steps(2);
+    let run = h.state().projects.runs().last().unwrap().clone();
+    assert!(run.is_mix(), "{}", h.state().status);
+    (run.number, run.airfoil)
+}
+
+/// A stored mix names its sources' runs, with their weights and locks;
+/// the project saves as format 4 and opens again with them; Runs > Adjust
+/// mix on its run opens it in Mixing with its weights and locks, and the
+/// column's buttons become Add as new airfoil and Update mix.
+#[test]
+fn a_stored_mix_is_saved_reopened_and_adjusted() {
+    let mut h = three_mixed();
+    assert!(h.state_mut().set_mix_weight(0, 0.5));
+    assert!(h.state_mut().set_mix_locked(0, true));
+    h.run_steps(2);
+    let mixed = weights(h.state());
+    let runs: Vec<u32> = h.state().mix_active().iter().map(|&(_, n)| n).collect();
+    h.get_by_role_and_label(Role::Button, "Add to project").click();
+    h.run_steps(3);
+    let run = h.state().projects.runs().last().unwrap().clone();
+    let sources = run.mix.clone().expect("a mix run");
+    assert_eq!(sources.iter().map(|s| s.run).collect::<Vec<_>>(), runs.iter().map(|&n| Some(n)).collect::<Vec<_>>());
+    assert_eq!(sources.iter().map(|s| (s.weight, s.locked)).collect::<Vec<_>>(), mixed);
+    assert_eq!(h.state().mix.adjusting, None, "Add to project adjusts nothing");
+    // Saved: format 4, with the references.
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mixed.splineairfoil");
+    h.state_mut().projects.path = Some(path.clone());
+    h.state_mut().on_save_project();
+    h.run_steps(2);
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.starts_with("{\"format_version\":4,"), "{}", &text[..60]);
+    let read = spline_airfoil_designer::project::v3::open(std::fs::read(&path).unwrap()).unwrap().finish().unwrap().project;
+    assert_eq!(read.run(run.number).and_then(|r| r.mix.clone()), Some(sources.clone()));
+    // Opened in another window, the mix run shown in Fitting: Runs >
+    // Adjust mix.
+    let mut h = crate::ui_tests::harness();
+    assert!(h.state_mut().open_project(&path));
+    h.run_steps(3);
+    assert!(h.state().adjust_why_not().is_some(), "no mix run shown or selected");
+    h.state_mut().select_run(Row::Run(run.number));
+    h.run_steps(2);
+    assert_eq!(h.state().mix_run_target(), Some(run.number));
+    // The log's info box names its method: Mix, no optimizer.
+    let info = h.state().info();
+    assert!(info.pairs.iter().any(|(k, v)| k == "Optimizer" && v == "Mix"), "{:?}", info.pairs);
+    menu_item(&mut h, "Runs", "Adjust mix");
+    let app = h.state();
+    assert_eq!(app.mode, Mode::Mixing);
+    assert_eq!(app.mix.adjusting.map(|a| a.run), Some(run.number));
+    assert_eq!(weights(app), mixed, "the weights and locks as stored");
+    assert_eq!(app.mix_active().iter().map(|&(_, n)| n).collect::<Vec<_>>(), runs, "the runs it was mixed of");
+    assert!(app.mix_state_line().starts_with(&format!("Adjusting run {}: 3 airfoils", run.number)), "{}", app.mix_state_line());
+    assert!(app.status.starts_with(&format!("Adjusting run {}", run.number)), "{}", app.status);
+    assert!(h.query_by_role_and_label(Role::Button, "Update mix").is_some());
+    assert!(h.query_by_role_and_label(Role::Button, "Add as new airfoil").is_some());
+    assert!(h.query_by_role_and_label(Role::Button, "Add to project").is_none());
+    shot(&mut h, "mixing_adjusted");
+    // Stop adjusting: the mix stays, a new one.
+    h.get_by_role_and_label(Role::Button, "Stop adjusting").click();
+    h.run_steps(3);
+    assert_eq!(h.state().mix.adjusting, None);
+    assert_eq!(weights(h.state()), mixed);
+    assert!(h.query_by_role_and_label(Role::Button, "Add to project").is_some());
+}
+
+/// Update mix stores the mix over the stored one, its airfoil and run
+/// keeping their key and number; refused with the core's reason once the
+/// mix's airfoil has a fit of its own, while Add as new airfoil still
+/// adds one.
+#[test]
+fn update_mix_replaces_the_stored_mix_in_place() {
+    let mut h = three_mixed();
+    let (number, key) = stored(&mut h);
+    let (airfoils, runs) = (h.state().projects.airfoils().len(), h.state().projects.runs().len());
+    h.state_mut().adjust_mix(number);
+    h.run_steps(2);
+    assert!(h.state_mut().set_mix_weight(0, 0.6));
+    h.run_steps(2);
+    let name = h.state().mix_name();
+    assert_eq!(h.state_mut().update_why_not(), None);
+    let outline = h.state().projects.airfoil_arc(key).unwrap().outline.coordinates.clone();
+    h.get_by_role_and_label(Role::Button, "Update mix").click();
+    h.run_steps(3);
+    let app = h.state();
+    assert_eq!((app.projects.airfoils().len(), app.projects.runs().len()), (airfoils, runs), "replaced in place");
+    let run = app.projects.run(number).unwrap();
+    assert_eq!(run.airfoil, key);
+    assert_eq!(run.mix.as_ref().unwrap()[0].weight, 0.6);
+    assert_eq!(app.projects.airfoil_name(key), name);
+    assert_ne!(app.projects.airfoil_arc(key).unwrap().outline.coordinates, outline, "the outline is the new mix's");
+    assert_eq!(app.status, format!("Updated run {number}, {name}"));
+    assert_eq!(app.mix.adjusting.map(|a| a.run), Some(number));
+    assert!(app.projects.modified);
+    // The mix's airfoil fitted in Fitting: its outline is no longer only
+    // the mix's.
+    h.state_mut().set_mode(Mode::Fitting);
+    h.state_mut().switch_airfoil(key);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    h.state_mut().set_mode(Mode::Mixing);
+    h.run_steps(3);
+    let why = format!("{name} has runs besides its mix, fitted to the outline that updating the mix would replace.");
+    assert_eq!(h.state_mut().update_why_not(), Some(why.clone()));
+    assert!(h.get_by_role_and_label(Role::Button, "Update mix").accesskit_node().is_disabled());
+    assert!(h.query_by_label(&why).is_some(), "the column says why");
+    // The same mix again would be the stored one (13.7): a weight changed
+    // below the name's decimals makes another mix of the same name.
+    assert!(h.state_mut().set_mix_weight(0, 0.601));
+    h.run_steps(2);
+    assert_eq!(h.state().mix_name(), name);
+    h.get_by_role_and_label(Role::Button, "Add as new airfoil").click();
+    h.run_steps(3);
+    let app = h.state();
+    assert_eq!(app.projects.airfoils().len(), airfoils + 1);
+    assert!(app.projects.runs().last().unwrap().is_mix());
+    assert_eq!(app.mix.adjusting.map(|a| a.run), Some(number), "the stored mix adjusted stays the one");
+    // A name the project has: numbered.
+    assert_eq!(app.projects.airfoil_name(app.projects.runs().last().unwrap().airfoil), format!("{name} (2)"));
+}
+
+/// Adjusting a stored mix whose source fit is gone mixes the airfoil's
+/// newest fit of the group in its place, and says so; a source whose
+/// airfoil is gone is listed, missing, and Remove them takes it off.
+#[test]
+fn adjusting_notes_what_is_gone() {
+    let mut h = three_mixed();
+    let keys: Vec<_> = h.state().mix.chosen.iter().map(|c| c.airfoil).collect();
+    let fits = h.state().mix_fits_of(keys[0]);
+    let (newest, older) = (fits[0], fits[1]);
+    h.state_mut().set_mix_run(0, Some(older));
+    let (number, _) = stored(&mut h);
+    // The older fit of 2412 deleted, and 0012 removed from the project.
+    h.state_mut().set_mode(Mode::Fitting);
+    h.state_mut().select_run(Row::Run(older));
+    h.state_mut().delete_selected_runs();
+    h.state_mut().switch_airfoil(keys[1]);
+    h.state_mut().remove_current_airfoil();
+    h.run_steps(2);
+    h.state_mut().adjust_mix(number);
+    h.run_steps(3);
+    let app = h.state();
+    assert_eq!(app.mix.chosen.iter().map(|c| c.airfoil).collect::<Vec<_>>(), [keys[0], keys[2]]);
+    assert_eq!((app.mix.chosen[0].gone, app.mix_fit(0)), (Some(older), Some(newest)));
+    assert_eq!(app.mix.missing.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["naca0012"]);
+    assert!((mixed_sum(app) - 1.0).abs() < 1e-12);
+    let gone = format!("The fit of naca2412 that run {number} mixed is no longer in the project: its newest fit of the group is mixed in its place");
+    assert!(h.query_by_label_contains(&gone).is_some(), "the notice of the fit gone");
+    let g = app.mix_group().unwrap();
+    let missing = format!("1 of 3 airfoils have no fit with degree {} and {} sections: naca0012", g.degree, g.sections);
+    assert!(h.query_by_label_contains(&missing).is_some(), "the notice of the airfoil gone");
+    assert!(h.query_by_role_and_label(Role::Button, "Remove naca0012").is_some(), "its row");
+    shot(&mut h, "mixing_adjusted_gone");
+    h.state_mut().set_theme(Some(crate::theme::ThemeMode::Light), None);
+    h.run_steps(4);
+    shot(&mut h, "mixing_adjusted_gone_light");
+    h.get_by_role_and_label(Role::Button, "Remove them").click();
+    h.run_steps(3);
+    assert!(h.state().mix.missing.is_empty() && h.query_by_label_contains(&missing).is_none());
+    // Its fit chosen, the fit gone is no longer noted.
+    h.state_mut().set_mix_run(0, Some(newest));
+    h.run_steps(2);
+    assert!(h.query_by_label_contains(&gone).is_none());
+}
+
+/// Runs > Mix selected airfoils: the selected airfoils (a selected run's
+/// airfoil mixing that run) in Mixing, with equal weights, in the group
+/// most of them have a fit of; not available with nothing selected.
+#[test]
+fn mix_selected_airfoils_from_the_log() {
+    let (mut h, keys) = three_airfoils();
+    h.run_steps(2);
+    let run_0012 = h.state().projects.runs().iter().find(|r| r.airfoil == keys[1]).unwrap().number;
+    assert_eq!(h.state_mut().mix_selected_why_not().as_deref(), Some("Select airfoils or runs in the log first"));
+    h.state_mut().projects.selected = [Row::Airfoil(keys[0]), Row::Run(run_0012), Row::Airfoil(keys[2])].into_iter().collect();
+    h.run_steps(2);
+    menu_item(&mut h, "Runs", "Mix selected airfoils");
+    let app = h.state();
+    assert_eq!(app.mode, Mode::Mixing);
+    let mut chosen: Vec<_> = app.mix.chosen.iter().map(|c| c.airfoil).collect();
+    chosen.sort();
+    assert_eq!(chosen, keys);
+    let i = app.mix.chosen.iter().position(|c| c.airfoil == keys[1]).unwrap();
+    assert_eq!(app.mix.chosen[i].run, Some(run_0012), "the selected run");
+    assert_eq!(app.mix_active().len(), 2, "4415 has no fit");
+    assert!(app.mix_active().iter().all(|&(i, _)| app.mix.chosen[i].weight == 0.5));
+    assert_eq!(app.status, "Mixing 3 airfoils");
+    // Only an unfitted airfoil selected: nothing to mix.
+    h.state_mut().projects.selected = [Row::Airfoil(keys[2])].into_iter().collect();
+    assert_eq!(h.state_mut().mix_selected_why_not().as_deref(), Some("The selected airfoils have no fits to mix yet: fit them first"));
+}
+
+/// In Mixing, Save fitted airfoil, Save spline and Export CAD write the
+/// mix, named by it; without a mix they say why, as Add to project does.
+#[test]
+fn the_mix_is_exported() {
+    let dir = tempfile::tempdir().unwrap();
+    crate::actions::SAVE_INTO.with(|f| *f.borrow_mut() = Some(dir.path().to_path_buf()));
+    let mut h = three_mixed();
+    let name = h.state().mix_name();
+    let stem = spline_airfoil_designer::formatting::file_stem(&name, "mix");
+    h.state_mut().save_airfoil(41);
+    let dat = dir.path().join(format!("{stem}_fitted.dat"));
+    assert_eq!(h.state().status, format!("Saved {}", dat.display()));
+    let parsed = spline_airfoil_designer::io::parse_airfoil_text(&std::fs::read_to_string(&dat).unwrap(), None).unwrap();
+    assert_eq!(parsed.name.as_deref(), Some(name.as_str()));
+    assert_eq!(parsed.read_points.len(), 81);
+    h.state_mut().on_save_spline();
+    let degree = h.state_mut().current_mix().unwrap().unwrap().fit.degree;
+    let spline = dir.path().join(format!("{stem}.deg{degree}.spline.dat"));
+    let read = spline_airfoil_designer::io::parse_spline_data(&spline).unwrap_or_else(|e| panic!("{e:?}: {}", h.state().status));
+    assert_eq!((read.name.as_str(), read.degree), (name.as_str(), Some(degree)));
+    assert_eq!(read.continuity, Some(vec!["G0".to_string()]), "a stored mix is G0 at its junction");
+    let choice = crate::dialogs::CadChoice { format: 2, units: "mm", scale: 100.0, merge: false, close_te: false };
+    h.state_mut().export_cad(choice);
+    let dxf = std::fs::read_dir(dir.path()).unwrap().filter_map(|e| e.ok()).map(|e| e.path()).find(|p| p.extension().is_some_and(|x| x == "dxf")).expect("a DXF file");
+    assert!(std::fs::read_to_string(&dxf).unwrap().contains("SPLINE"));
+    // Ctrl+E asks how to export the mix.
+    key(&mut h, egui::Key::E, egui::Modifiers::COMMAND);
+    h.run_steps(2);
+    assert!(h.state().dialog.is_some(), "the CAD dialog: {}", h.state().status);
+    h.state_mut().dialog = None;
+    // One airfoil left: the exports say why not.
+    h.state_mut().remove_chosen(0);
+    h.state_mut().remove_chosen(0);
+    h.run_steps(2);
+    let why = h.state_mut().mix_why_not().unwrap();
+    h.state_mut().on_save_spline();
+    assert_eq!(h.state().status, why);
+    h.get_by_label("File").click();
+    h.run_steps(2);
+    assert!(h.get_by_role_and_label(Role::Button, "Save spline (.spline.dat)...").accesskit_node().is_disabled());
+    crate::actions::SAVE_INTO.with(|f| *f.borrow_mut() = None);
+}
+
+/// Edit > Undo and Redo (and Ctrl+Z, Ctrl+Y) step through the mix in
+/// Mixing: a drag of the chart is one step, a removal another, each
+/// named in the menu.
+#[test]
+fn undo_and_redo_step_through_the_mix() {
+    let mut h = three_mixed();
+    let start = weights(h.state());
+    let handle = rect_of(&h, "Weight of naca2412 on the chart");
+    drag(&mut h, handle.center(), handle.center() - egui::vec2(0.0, 40.0));
+    h.run_steps(2);
+    let dragged = weights(h.state());
+    assert_ne!(dragged, start);
+    assert_eq!(h.state().mix_undo_text(), "&Undo weights");
+    key(&mut h, egui::Key::Z, egui::Modifiers::COMMAND);
+    h.run_steps(2);
+    assert_eq!(weights(h.state()), start, "the whole drag, one step");
+    key(&mut h, egui::Key::Y, egui::Modifiers::COMMAND);
+    h.run_steps(2);
+    assert_eq!(weights(h.state()), dragged);
+    // A removal, through the Edit menu.
+    h.state_mut().remove_chosen(1);
+    h.run_steps(2);
+    assert_eq!(h.state().mix.chosen.len(), 2);
+    menu_item(&mut h, "Edit", "Undo remove naca0012");
+    assert_eq!(h.state().mix.chosen.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["naca2412", "naca0012", "naca4415"]);
+    assert_eq!(weights(h.state()), dragged);
+    assert_eq!(h.state().mix_redo_text(), "&Redo remove naca0012");
+    menu_item(&mut h, "Edit", "Redo remove naca0012");
+    assert_eq!(h.state().mix.chosen.len(), 2);
+    // Five steps back (three airfoils chosen, the drag, the removal):
+    // nothing chosen.
+    for _ in 0..5 {
+        h.state_mut().mix_undo();
+    }
+    assert!(h.state().mix.chosen.is_empty());
+    assert!(!h.state().mix_can_undo());
+    // In Fitting, Undo is the settings' again.
+    h.state_mut().set_mode(Mode::Fitting);
+    assert!(!h.state().undo_text().contains("naca"));
 }

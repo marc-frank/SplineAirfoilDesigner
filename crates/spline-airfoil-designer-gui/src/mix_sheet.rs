@@ -111,7 +111,7 @@ impl App {
             return;
         }
         ui.painter().rect_filled(below, 0.0, p.sheet);
-        if self.mix.chosen.is_empty() {
+        if self.mix.chosen.is_empty() && self.mix.missing.is_empty() {
             self.mix.plot.clear();
             self.mix_invitation(ui, below);
             return;
@@ -139,11 +139,20 @@ impl App {
         }
     }
 
-    /// The title row: the mix's name in Title Bold.
+    /// The title row: the mix's name in Title Bold; while a stored mix is
+    /// adjusted, Stop adjusting at its right.
     fn mix_title_row(&mut self, ui: &mut Ui, rect: Rect) {
         let p = self.palette.clone();
         ui.painter().rect_filled(rect, 0.0, p.frame);
-        let inner = rect.shrink2(Vec2::new(size::INSET, 2.0));
+        let mut inner = rect.shrink2(Vec2::new(size::INSET, 2.0));
+        if let Some(a) = self.mix.adjusting {
+            let icon = Rect::from_center_size(egui::pos2(inner.right() - size::CONTROL_HEIGHT / 2.0, rect.center().y), Vec2::splat(size::CONTROL_HEIGHT));
+            let tip = i18n::tf("mixing-stop-adjusting-tip", &[("run", a.run.into())]);
+            if place(ui, icon, "mix_stop_adjusting", |ui| widgets::named_icon_button(ui, &p, Glyph::Cross, true, i18n::s("mixing-stop-adjusting"), &tip)).clicked() {
+                self.stop_adjusting();
+            }
+            inner.max.x = icon.left() - size::CONTROL_GAP;
+        }
         let mut row = ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(Layout::left_to_right(Align::Center)));
         row.set_clip_rect(rect.intersect(ui.clip_rect()));
         row.set_max_width(inner.width());
@@ -194,10 +203,19 @@ impl App {
         let mut child = ui.new_child(egui::UiBuilder::new().id_salt("mix_chart").max_rect(rect));
         let chart = RadarChart { id: egui::Id::unique("mix_radar"), names: &names, weights: &mut weights, locked: &locked, highlight, texts };
         let r = chart.show(&mut child, &p, rect.size());
+        // A drag is one step of the mix's history, from where it started
+        // to where it ended; a key on a handle is a step of its own.
+        let keyed = r.changed && !r.dragging && !r.drag_stopped;
+        if r.drag_started || keyed {
+            self.mix_quietly();
+        }
         if r.changed {
             for (k, &(i, _)) in active.iter().enumerate() {
                 self.mix.chosen[i].weight = weights[k];
             }
+        }
+        if r.drag_stopped || keyed {
+            self.mix_step_taken();
         }
         self.mix.gesture.started |= r.drag_started;
         self.mix.gesture.ongoing |= r.dragging;
@@ -232,11 +250,22 @@ impl App {
         let add_tip = add_why.clone().unwrap_or_else(|| i18n::t("mixing-add-airfoil-tip"));
         let button = place(ui, add, "mix_add", |ui| widgets::named_icon_button(ui, &p, Glyph::Plus, add_why.is_none(), i18n::s("mixing-add-airfoil"), &add_tip));
         self.add_list(ui, &button);
-        // The airfoils without a fit of the group: the notice, and its fix.
+        // The fits a stored mix named that are gone: the notice.
+        let gone: Vec<String> = self.mix.chosen.iter().filter(|c| c.gone.is_some()).map(|c| c.name.clone()).collect();
+        if let (false, Some(a)) = (gone.is_empty(), self.mix.adjusting) {
+            let text = i18n::tf("mixing-gone", &[("n", gone.len().into()), ("names", gone.join(", ").into()), ("run", a.run.into())]);
+            ui.add_space(size::CONTROL_GAP);
+            crate::report::notice_block(ui, &p, &Notice { text, actions: vec![] }, Some(3));
+            ui.add_space(size::LABEL_GAP);
+        }
+        // The airfoils without a fit of the group, and those of a stored
+        // mix the project no longer holds: the notice, and its fix.
         let unfitted = self.mix_unfitted();
-        if let (false, Some(group)) = (unfitted.is_empty(), self.mix_group()) {
-            let names: Vec<String> = unfitted.iter().map(|&i| self.mix.chosen[i].name.clone()).collect();
-            let more = [("n", unfitted.len().into()), ("m", self.mix.chosen.len().into()), ("names", names.join(", ").into())];
+        let missing = self.mix.missing.len();
+        if let (false, Some(group)) = (unfitted.is_empty() && missing == 0, self.mix_group()) {
+            let mut names: Vec<String> = unfitted.iter().map(|&i| self.mix.chosen[i].name.clone()).collect();
+            names.extend(self.mix.missing.iter().map(|s| s.name.clone()));
+            let more = [("n", (unfitted.len() + missing).into()), ("m", (self.mix.chosen.len() + missing).into()), ("names", names.join(", ").into())];
             let text = self.group_words("mixing-unfitted", group, &more);
             let notice = Notice { text, actions: vec![(i18n::t("mixing-remove-them"), NoticeAction::RemoveUnfitted)] };
             ui.add_space(size::CONTROL_GAP);
@@ -262,6 +291,16 @@ impl App {
             }
             if let Some(i) = remove {
                 self.remove_chosen(i);
+            }
+            let mut remove = None;
+            for k in 0..self.mix.missing.len() {
+                let (row, _) = ui.allocate_exact_size(Vec2::new(width, size::CONTROL_HEIGHT), Sense::hover());
+                if self.missing_row(ui, row, k, layout) {
+                    remove = Some(k);
+                }
+            }
+            if let Some(k) = remove {
+                self.remove_missing(k);
             }
         });
     }
@@ -398,6 +437,49 @@ impl App {
         // Remove.
         let remove_name = i18n::tf("mixing-remove", &[("name", c.name.as_str().into())]);
         place(ui, remove, ("mix_remove", c.airfoil.0), |ui| widgets::named_icon_button(ui, &p, Glyph::Minus, true, &remove_name, i18n::s("mixing-remove-tip"))).clicked()
+    }
+
+    /// A row of a source of the stored mix being adjusted whose airfoil
+    /// the project no longer holds: as a row without a fit of the group,
+    /// its name dimmed after the alert lamp, its controls not available
+    /// but remove. True where remove was clicked.
+    fn missing_row(&mut self, ui: &mut Ui, row: Rect, k: usize, layout: RowLayout) -> bool {
+        let p = self.palette.clone();
+        let source = self.mix.missing[k].clone();
+        let why = i18n::t("mixing-missing-row");
+        let slot = |n: f32| row.right() - n * (size::CONTROL_HEIGHT + size::CONTROL_GAP) + size::CONTROL_GAP;
+        let remove = Rect::from_min_size(egui::pos2(slot(1.0), row.top()), Vec2::splat(size::CONTROL_HEIGHT));
+        let lock = Rect::from_min_size(egui::pos2(slot(2.0), row.top()), Vec2::splat(size::CONTROL_HEIGHT));
+        let weight = Rect::from_min_max(egui::pos2(lock.left() - size::CONTROL_GAP - WEIGHT_WIDTH, row.top()), egui::pos2(lock.left() - size::CONTROL_GAP, row.bottom()));
+        let fit_rect = Rect::from_min_max(egui::pos2(weight.left() - size::CONTROL_GAP - layout.fit, row.top()), egui::pos2(weight.left() - size::CONTROL_GAP, row.bottom()));
+        let mut x = row.left() + size::CONTROL_GAP;
+        if layout.profile {
+            x += size::PROFILE[0] + size::LABEL_GAP;
+        }
+        Glyph::LampMissed.paint(ui.painter(), egui::pos2(x + size::LAMP / 2.0, row.center().y), size::LAMP, p.alert);
+        x += size::LAMP + size::CONTROL_GAP;
+        let mut job = egui::text::LayoutJob::simple_singleline(source.name.clone(), egui::FontId::proportional(typeface::BASE), p.disabled);
+        job.wrap = egui::text::TextWrapping::truncate_at_width((fit_rect.left() - size::LABEL_GAP - x).max(0.0));
+        let galley = ui.painter().layout_job(job);
+        let name_rect = Rect::from_min_size(egui::pos2(x, row.center().y - galley.size().y / 2.0), galley.size());
+        ui.painter().galley(name_rect.min, galley, p.disabled);
+        let name_response = ui.interact(name_rect, ui.make_persistent_id(("mix_missing_name", k)), Sense::hover());
+        name_response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &source.name));
+        name_response.on_hover_text(&why);
+        let fit_name = i18n::tf("mixing-fit-name", &[("name", source.name.as_str().into())]);
+        let mut selected = 0;
+        let items = [i18n::s("mixing-missing")];
+        place(ui, fit_rect, ("mix_missing_fit", k), |ui| ui.add_enabled_ui(false, |ui| widgets::named_combo(ui, &p, ("mix_missing_fit", k), &fit_name, &mut selected, &items, fit_rect.width(), &why)));
+        let format = |v: f64| number(v, ".3f");
+        let parse = |t: &str| widgets::parse_scientific(t);
+        let step = |v: f64, _: i32| v;
+        let fmt = NumberFormat { format: &format, parse: &parse, step: &step };
+        let mut value = 0.0;
+        place(ui, weight, ("mix_missing_weight", k), |ui| ui.add_enabled_ui(false, |ui| widgets::number_field(ui, &p, ("mix_missing_weight", k), &mut value, (0.0, 1.0), Field::new(WEIGHT_WIDTH, &why), &fmt)));
+        let lock_name = i18n::tf("mixing-lock", &[("name", source.name.as_str().into())]);
+        place(ui, lock, ("mix_missing_lock", k), |ui| widgets::named_icon_button(ui, &p, Glyph::Lock, false, &lock_name, &why));
+        let remove_name = i18n::tf("mixing-remove", &[("name", source.name.as_str().into())]);
+        place(ui, remove, ("mix_missing_remove", k), |ui| widgets::named_icon_button(ui, &p, Glyph::Minus, true, &remove_name, i18n::s("mixing-remove-tip"))).clicked()
     }
 
     /// Why Add airfoil is not available: no project, no fits, or the mix
