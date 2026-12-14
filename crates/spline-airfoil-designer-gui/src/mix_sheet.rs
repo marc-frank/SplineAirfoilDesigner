@@ -54,9 +54,9 @@ struct Columns {
 
 impl Columns {
     /// The columns of a row from `left` to `right` with a name `name`
-    /// wide, a fit dropdown `fit` wide and values `value` wide, with or
-    /// without the profile and the values.
-    fn build(left: f32, right: f32, name: f32, fit: f32, value: f32, profile: bool, values: bool, short: bool) -> Columns {
+    /// wide, a fit dropdown `fit` wide (of long items) and values `value`
+    /// wide, with or without the profile and the values.
+    fn build(left: f32, right: f32, name: f32, fit: f32, value: f32, profile: bool, values: bool) -> Columns {
         let icon = size::CONTROL_HEIGHT;
         let after = |x: (f32, f32), gap: f32, width: f32| (x.1 + gap, x.1 + gap + width);
         let name = (left, left + if profile { size::PROFILE[0] + size::LABEL_GAP } else { 0.0 } + name);
@@ -69,7 +69,7 @@ impl Columns {
         } else {
             ((lock.1, lock.1), (lock.1, lock.1))
         };
-        Columns { profile, short, values, name, fit, weight, lock, thickness, camber, remove: (right - icon, right) }
+        Columns { profile, short: false, values, name, fit, weight, lock, thickness, camber, remove: (right - icon, right) }
     }
 
     /// The room the name has after the profile.
@@ -93,15 +93,15 @@ impl Columns {
     fn of(left: f32, right: f32, name: f32, full: f32, short: f32, value: f32) -> Columns {
         let least = name.min(NAME_MIN);
         for (values, profile) in [(true, true), (false, true), (false, false)] {
-            let room = Self::build(left, right, 0.0, full, value, profile, values, false).spare();
+            let room = Self::build(left, right, 0.0, full, value, profile, values).spare();
             if room >= least {
-                return Self::build(left, right, name.min(room), full, value, profile, values, false);
+                return Self::build(left, right, name.min(room), full, value, profile, values);
             }
         }
-        let room = Self::build(left, right, 0.0, 0.0, value, false, false, true).spare();
+        let room = Self::build(left, right, 0.0, 0.0, value, false, false).spare();
         let fit = short.min(room - least).max(size::FIELD_MIN_WIDTH);
-        let name = name.min(Self::build(left, right, 0.0, fit, value, false, false, true).spare()).max(0.0);
-        Self::build(left, right, name, fit, value, false, false, true)
+        let name = name.min(Self::build(left, right, 0.0, fit, value, false, false).spare()).max(0.0);
+        Columns { short: true, ..Self::build(left, right, name, fit, value, false, false) }
     }
 }
 
@@ -941,7 +941,7 @@ mod tests {
         assert_eq!(wide.remove.1, 1400.0, "remove at the right edge");
         assert!(wide.spare() > 500.0, "what is left over stands before remove: {wide:?}");
         // As wide as the name at its least needs.
-        let need = |values: bool, profile: bool| 2000.0 - Columns::build(0.0, 2000.0, NAME_MIN, full, value, profile, values, false).spare();
+        let need = |values: bool, profile: bool| 2000.0 - Columns::build(0.0, 2000.0, NAME_MIN, full, value, profile, values).spare();
         let c = Columns::of(0.0, need(true, true), name, full, short, value);
         assert!(c.values && c.profile && c.name_room() == NAME_MIN, "the name cut first, to its least: {c:?}");
         let c = Columns::of(0.0, need(true, true) - 1.0, name, full, short, value);
