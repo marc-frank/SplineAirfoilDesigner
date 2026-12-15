@@ -16,8 +16,8 @@
 //! the corners, each cut to the polygon.
 //!
 //! The chart has no most spokes: where the labels at the spokes' ends
-//! would meet, those that would are left out (the one under the pointer
-//! or lit from the list is always shown).
+//! would meet, the lightest are left out (the one under the pointer or
+//! lit from the list is always shown).
 //!
 //! The weight math is pure functions here (set a weight, equal shares, the
 //! weights for a centroid, adding and removing a spoke, the lock rule),
@@ -30,6 +30,9 @@ use spline_airfoil_designer::formatting::number;
 
 use crate::theme::{size, typeface, Line, Palette};
 use crate::widgets;
+
+/// The least room of a label's name over or under the disc.
+const LABEL_LEAST: f32 = 72.0;
 
 /// Weights (and sums of them) at or below this are none.
 const TINY: f64 = 1e-12;
@@ -864,14 +867,17 @@ impl RadarChart<'_> {
 
         // The labels at the spokes' ends: the name, cut to its room, over
         // the weight. One that would meet a label already placed is left
-        // out; the spoke under the pointer, or lit from the list, is
-        // placed first.
+        // out: the spoke under the pointer, or lit from the list, is
+        // placed first, then the heaviest first (equal ones in the
+        // spokes' order).
         let first = match under {
             Some(Target::Vertex(i)) => Some(i),
             _ => self.highlight.filter(|&i| i < n),
         };
         let mut labels: Vec<Option<Label>> = (0..n).map(|_| None).collect();
-        for i in first.into_iter().chain((0..n).filter(|&i| Some(i) != first)) {
+        let mut order: Vec<usize> = (0..n).filter(|&i| Some(i) != first).collect();
+        order.sort_by(|&a, &b| weights[b].total_cmp(&weights[a]));
+        for i in first.into_iter().chain(order) {
             let label = Label::new(&painter, &disc, rect, p, &self.names[i], weights[i], i);
             let clear = label.rect.expand(size::CONTROL_GAP / 2.0);
             if labels.iter().flatten().all(|l| !l.rect.intersects(clear)) {
@@ -1123,7 +1129,9 @@ impl Label {
         } else if align == 1.0 {
             anchor.x - room.left()
         } else if n > 2 {
-            (2.0 * (disc.radius + size::LABEL_GAP) * (std::f32::consts::TAU / n as f32).sin().abs() - size::LABEL_GAP).min(room.width())
+            // Where many spokes leave less than a name can be read in, a
+            // name's least room: the labels it meets are left out.
+            (2.0 * (disc.radius + size::LABEL_GAP) * (std::f32::consts::TAU / n as f32).sin().abs() - size::LABEL_GAP).max(LABEL_LEAST).min(room.width())
         } else {
             room.width()
         };
@@ -1783,6 +1791,41 @@ mod tests {
         drag(&mut h, tip + egui::vec2(-12.0, 0.0), egui::vec2(-6.0, 0.0));
         assert!(h.state().weights[3] > moved[3], "{:?}", h.state().weights);
         assert_weights(&h.state().weights);
+    }
+
+    /// The texts drawn, as they stand there (one cut short ends in "…").
+    fn drawn_texts(h: &Harness<'static, Mix>) -> Vec<String> {
+        let text = |s: &egui::epaint::ClippedShape| match &s.shape {
+            egui::Shape::Text(t) => Some(t.galley.rows.iter().flat_map(|r| r.glyphs.iter().map(|g| g.chr)).collect()),
+            _ => None,
+        };
+        h.output().shapes.iter().filter_map(text).collect()
+    }
+
+    /// With more spokes than labels have room, the heaviest airfoils are
+    /// named, wherever their spokes are, and no name is cut to nothing
+    /// but "…", also in a chart as narrow as the column.
+    #[test]
+    fn the_heaviest_of_many_are_named() {
+        for n in [13, 40, 100] {
+            for width in [310.0, 480.0] {
+                for heavy in [0, 1, n / 4, n / 2, n - 1] {
+                    let other = (heavy + n / 3) % n;
+                    let mut weights = vec![0.3 / (n - 2) as f64; n];
+                    (weights[heavy], weights[other]) = (0.4, 0.3);
+                    let mut m = mix(vec![0.5, 0.5], vec![false; 2], false);
+                    m.names = (0..n).map(|i| format!("{i:03} airfoil")).collect();
+                    m.handle_names = m.names.iter().map(|n| format!("Weight of {n}")).collect();
+                    (m.weights, m.locked) = (weights, vec![false; n]);
+                    let mut h = harness(m, [width, 300.0]);
+                    h.run_steps(2);
+                    let texts = drawn_texts(&h);
+                    let named = |i: usize| texts.iter().any(|t| t.starts_with(&format!("{i:03}")));
+                    assert!(named(heavy) && named(other), "{n} spokes, {heavy} and {other} the heaviest: {texts:?}");
+                    assert!(texts.iter().all(|t| !t.starts_with('…')), "{n} spokes: {texts:?}");
+                }
+            }
+        }
     }
 
     /// Handles on one another (weights at 0 all stand in the middle) are

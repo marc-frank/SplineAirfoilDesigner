@@ -115,6 +115,8 @@ pub enum NoticeAction {
     /// Takes the airfoils without a fit of the group out of the mix
     /// ([`App::remove_unfitted`]).
     RemoveUnfitted,
+    /// Opens the shown run, a stored mix, in Mixing ([`App::adjust_mix`]).
+    AdjustMix(u32),
 }
 
 impl NoticeAction {
@@ -125,6 +127,7 @@ impl NoticeAction {
             NoticeAction::AlignToCurve => Some(s("plots-align-to-curve-tip")),
             NoticeAction::Revert => Some(s("plots-revert-tip")),
             NoticeAction::RemoveUnfitted => Some(s("mixing-remove-them-tip")),
+            NoticeAction::AdjustMix(_) => Some(s("plots-adjust-mix-tip")),
             _ => None,
         }
     }
@@ -406,12 +409,30 @@ struct Content {
     title: String,
     sub: Vec<String>,
     what: Option<String>,
+    /// The run, where it is a stored mix: the report offers Adjust mix
+    /// under what it says of it.
+    mix: Option<u32>,
     verdict: Option<Verdict>,
     /// What the run is aligned to, if anything: the report says so, with
     /// Revert under it.
     aligned: Option<AlignTo>,
     notices: Vec<Notice>,
     groups: Vec<Group>,
+}
+
+/// The airfoils a report names of a stored mix, the heaviest.
+const MIX_NAMED: usize = 5;
+
+/// What a stored mix is made of: "A mix of 3 airfoils, 2 × 7 control
+/// points: naca2412 0.50, naca0012 0.30, naca4415 0.20." The heaviest
+/// first, [`MIX_NAMED`] of them, then how many more.
+fn mix_words(counts: &str, sources: &[spline_airfoil_designer::project::MixSource]) -> String {
+    let mut heaviest: Vec<_> = sources.iter().collect();
+    heaviest.sort_by(|a, b| b.weight.total_cmp(&a.weight));
+    let part = |m: &&spline_airfoil_designer::project::MixSource| tf("mixing-composition-part", &[("name", m.name.as_str().into()), ("weight", number(m.weight, ".2f").into())]);
+    let parts = heaviest.iter().take(MIX_NAMED).map(part).collect::<Vec<_>>().join(", ");
+    let more = sources.len().saturating_sub(MIX_NAMED);
+    tf("plots-what-mix", &[("airfoils", sources.len().into()), ("counts", counts.into()), ("parts", parts.into()), ("more", more.into())])
 }
 
 /// A tolerance in its short form: "2e-06".
@@ -827,6 +848,7 @@ impl App {
             NoticeAction::AlignToCurve => self.align_shown_to_curve(),
             NoticeAction::Revert => self.revert_shown(),
             NoticeAction::RemoveUnfitted => self.remove_unfitted(),
+            NoticeAction::AdjustMix(run) => self.adjust_mix(run),
         }
     }
 
@@ -997,6 +1019,11 @@ impl App {
                 None => Some(tf("plots-what-fixed-count-fit", &[("counts", counts.as_str().into())])),
             },
         };
+        // A stored mix was not fitted: what it is made of.
+        if let Some((run, sources)) = run.filter(|_| search_row.is_none()).and_then(|r| Some((r, r.mix.as_ref()?))) {
+            c.what = Some(mix_words(&counts, sources));
+            c.mix = Some(run.number);
+        }
         c.verdict = self.verdict();
         c.aligned = self.projects.shown().and_then(|r| r.aligned_to());
         c.notices = self.notices();
@@ -1319,6 +1346,14 @@ fn report_header(ui: &mut Ui, p: &Palette, c: &Content) -> Option<NoticeAction> 
         }
         ui.add(egui::Label::new(reading(what, p.ink)).wrap());
     }
+    let mut chosen = None;
+    if let Some(run) = c.mix {
+        let action = NoticeAction::AdjustMix(run);
+        ui.add_space(size::CONTROL_GAP);
+        if widgets::push_button(ui, p, true, s("mixing-menu-adjust-row")).on_hover_text(action.tooltip().unwrap_or_default()).clicked() {
+            chosen = Some(action);
+        }
+    }
     if let Some(v) = &c.verdict {
         ui.add_space(size::LABEL_GAP);
         ui.horizontal_top(|ui| {
@@ -1331,7 +1366,6 @@ fn report_header(ui: &mut Ui, p: &Palette, c: &Content) -> Option<NoticeAction> 
             ui.add(egui::Label::new(reading(&v.full, p.ink)).wrap());
         });
     }
-    let mut chosen = None;
     if let Some(to) = c.aligned {
         let to = if to == AlignTo::Data { "data" } else { "curve" };
         ui.add_space(size::LABEL_GAP);

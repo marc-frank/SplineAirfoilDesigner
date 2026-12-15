@@ -263,6 +263,15 @@ plots-what-tolerance-fit =
        *[max] Eine Anpassung mit Toleranzvorgabe: { $counts } Kontrollpunkte, mit denen jeder Punkt innerhalb von { $tolerance } bleibt.
     }
 plots-what-fixed-count-fit = Eine Anpassung mit fester Anzahl von { $counts } Kontrollpunkten.
+# Eine gespeicherte Mischung ($parts: die Profile mit dem größten Gewicht; $more: wie viele weitere).
+plots-what-mix = Eine Mischung von { $airfoils ->
+        [one] { $airfoils } Profil
+       *[other] { $airfoils } Profilen
+    }, { $counts } Kontrollpunkte: { $more ->
+        [0] { $parts }.
+       *[other] { $parts } und { $more } weitere.
+    }
+plots-adjust-mix-tip = Diese Mischung mit ihren Profilen, Gewichten und Sperren in der Ansicht „Mischung“ öffnen, um sie zu ändern
 
 # Die Angaben der Gruppen und ihre Zusammenfassungen.
 plots-fact-evaluations = Auswertungen

@@ -25,6 +25,7 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
 
 use eframe::egui::{self, Rect, Sense, Ui, Vec2};
 use spline_airfoil_designer::formatting::number;
@@ -218,6 +219,10 @@ pub struct MixState {
     pub chart_rects: Option<(Rect, Rect)>,
     index: Option<Index>,
     live: Option<Live>,
+    /// The shapes measured of the fits mixed ([`App::mixed_shape`]), by
+    /// run, each with the curves on their chord it was measured of (a run
+    /// fitted again under its number may have others).
+    shapes: HashMap<u32, (Vec<BSpline>, Shape)>,
     /// Why Update mix is refused, as of a stamp, the run adjusted, the
     /// sources and the language ([`App::update_why_not`]).
     refusal: Option<(Refusal, Option<String>)>,
@@ -253,6 +258,7 @@ impl Default for MixState {
             chart_rects: None,
             index: None,
             live: None,
+            shapes: HashMap::new(),
             refusal: None,
             found: None,
         }
@@ -316,9 +322,15 @@ struct Live {
     mix: Result<Mix, String>,
 }
 
-/// A fit's max thickness and max camber, in chords (none where they
-/// cannot be measured).
-pub type Shape = (Option<f64>, Option<f64>);
+/// What the table says of a fit mixed, in chords (none where it cannot
+/// be measured): its max thickness and max camber with where they are,
+/// and its leading-edge radius (0: sharp).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Shape {
+    pub thickness: Option<(f64, f64)>,
+    pub camber: Option<(f64, f64)>,
+    pub radius: Option<f64>,
+}
 
 /// The mix of the chosen airfoils' fits.
 pub struct Mix {
@@ -333,9 +345,9 @@ pub struct Mix {
     /// The runs mixed, as the project held them.
     pub runs: Vec<Arc<Run>>,
     pub facts: Facts,
-    /// Each fit mixed's max thickness and max camber on its own chord,
-    /// measured with `sources`.
-    pub shapes: Vec<Shape>,
+    /// Whether each fit mixed lies in the project neither on unit chord
+    /// nor aligned ([`off_unit_chord`]).
+    pub off_chord: Vec<bool>,
     /// A number no other mix had: the plot shows it anew only when it
     /// changes.
     pub key: u64,
@@ -363,6 +375,7 @@ pub struct Facts {
     /// Max thickness and camber with where they are, in chords.
     pub thickness: Option<(f64, f64)>,
     pub camber: Option<(f64, f64)>,
+    /// The leading edge's radius; 0, a sharp one.
     pub leading_edge_radius: Option<f64>,
     /// The largest tangent angle at a junction, in degrees, and the
     /// largest jump of the curvature; none with one section.
@@ -380,18 +393,42 @@ impl Facts {
         Facts {
             thickness: shape.as_ref().map(|s| (s.max_thickness, s.max_thickness_x)),
             camber: shape.as_ref().map(|s| (s.max_camber, s.max_camber_x)),
-            leading_edge_radius: Some(radius).filter(|r| r.is_finite() && *r > 0.0),
+            leading_edge_radius: Some(radius).filter(|r| r.is_finite()),
             tangent_angle: largest(|j| j.tangent_angle.to_degrees()),
             curvature_jump: largest(|j| j.curvature_jump),
         }
     }
 }
 
-/// The max thickness and max camber of `curves`, in chords.
-fn shape_of(curves: &[BSpline]) -> Shape {
-    match spline_airfoil_designer::bspline_varpro::airfoil::thickness_and_camber(curves) {
-        Ok(s) => (Some(s.max_thickness), Some(s.max_camber)),
-        Err(_) => (None, None),
+/// The shape of `run`, whose curves on their own chord are `placed`. The
+/// thickness and the camber are its report's where it has them (they are
+/// along the chord wherever the curves lie, and take the longest to
+/// measure), else measured.
+fn shape_of(run: &Run, placed: &[BSpline]) -> Shape {
+    use spline_airfoil_designer::{analysis::airfoil_shape, bspline_varpro::airfoil::leading_edge_radius};
+    let shape = run.result.report.as_ref().and_then(|r| r.shape).or_else(|| airfoil_shape(placed));
+    Shape {
+        thickness: shape.map(|s| (s.max_thickness, s.max_thickness_x)),
+        camber: shape.map(|s| (s.max_camber, s.max_camber_x)),
+        radius: Some(leading_edge_radius(placed)).filter(|r| r.is_finite()),
+    }
+}
+
+/// Whether `run` is of an airfoil whose points lie off unit chord (the
+/// rule the profile's axes say x/c by, [`ChordFrame::at_unit_chord`]), and
+/// is not aligned either: the mix takes its shape alone, not its size,
+/// place and angle.
+fn off_unit_chord(file: &spline_airfoil_designer::project::ProjectFile, run: &Run) -> bool {
+    use spline_airfoil_designer::geometry::ChordFrame;
+    run.transform.is_none() && file.airfoil(run.airfoil).is_some_and(|a| !ChordFrame::at_unit_chord(&a.outline.coordinates))
+}
+
+/// A leading-edge radius in chords, in `format`; 0 is a sharp one.
+pub(crate) fn radius_text(radius: f64, format: &str) -> String {
+    if radius == 0.0 {
+        i18n::t("mixing-radius-sharp")
+    } else {
+        number(radius, format)
     }
 }
 
@@ -584,12 +621,6 @@ impl App {
         active.into_iter().zip(w.into_iter().zip(l)).map(|((i, n), (w, l))| (i, n, w, l)).collect()
     }
 
-    /// The weight and lock of chosen airfoil `i` as mixed; none for one
-    /// left out.
-    pub fn mix_weight(&self, i: usize) -> Option<(f64, bool)> {
-        self.mix_weights().into_iter().find(|m| m.0 == i).map(|m| (m.2, m.3))
-    }
-
     /// The chosen airfoils without a fit of the group, left out of the mix.
     pub fn mix_unfitted(&self) -> Vec<usize> {
         (0..self.mix.chosen.len()).filter(|&i| self.mix_fit(i).is_none()).collect()
@@ -609,6 +640,10 @@ impl App {
         if self.mix.live.as_ref().is_none_or(|l| l.stamp != stamp || l.from != from) {
             let _s = crate::perf::span("mix");
             let runs: Vec<Arc<Run>> = mixed.iter().filter_map(|&(_, n, _, _)| self.projects.run_arc(n).cloned()).collect();
+            let off_chord = match self.projects.file.as_ref() {
+                Some(file) => runs.iter().map(|r| off_unit_chord(file, r)).collect(),
+                None => vec![],
+            };
             let mix = if runs.len() != mixed.len() {
                 Err(String::new())
             } else {
@@ -616,28 +651,49 @@ impl App {
                 // same curves are mixed: a run fitted again under its
                 // number is another.
                 let same = |m: &Mix| m.runs.len() == runs.len() && m.runs.iter().zip(&runs).all(|(a, b)| Arc::ptr_eq(a, b) || same_curve(a, b));
-                let kept = self.mix.live.take().and_then(|l| l.mix.ok()).filter(same).map(|m| (m.sources, m.shapes, m.sources_key));
-                let (sources, shapes, sources_key) = match kept {
-                    Some((s, shapes, key)) => (Ok(s), shapes, key),
+                let kept = self.mix.live.take().and_then(|l| l.mix.ok()).filter(same).map(|m| (m.sources, m.sources_key));
+                let (sources, sources_key) = match kept {
+                    Some((s, key)) => (Ok(s), key),
                     None => {
                         let sources = runs.iter().map(|r| core::on_own_chord(&r.result.curves())).collect::<spline_airfoil_designer::Result<Vec<_>>>();
-                        let shapes = sources.as_ref().map(|s| s.iter().map(|c| shape_of(c)).collect()).unwrap_or_default();
-                        (sources, shapes, next_sources_key())
+                        (sources, next_sources_key())
                     }
                 };
-                let pairs: Vec<(&FitResult, f64)> = runs.iter().zip(&mixed).map(|(r, m)| (&r.result, m.2)).collect();
-                let fit = sources.and_then(|sources| core::mix(&pairs).map(|fit| (fit, sources)));
-                drop(pairs);
+                let weights: Vec<f64> = mixed.iter().map(|m| m.2).collect();
+                let fit = sources.and_then(|sources| core::mix_placed(&sources, &weights).map(|fit| (fit, sources)));
                 fit.map(|(fit, sources)| {
                     let curves = fit.curves();
                     let facts = Facts::of(&curves);
-                    Mix { fit, curves, sources, sources_key, runs, facts, shapes, key: next_sources_key() }
+                    Mix { fit, curves, sources, sources_key, runs, facts, off_chord, key: next_sources_key() }
                 })
                 .map_err(|e| e.to_string())
             };
             self.mix.live = Some(Live { stamp, from, mix });
         }
         self.mix.live.as_ref().map(|l| l.mix.as_ref().map_err(String::as_str))
+    }
+
+    /// The shape of fit `k` of the current mix, on its own chord. It is
+    /// measured once, and only while the time `left` this frame is not
+    /// used up (a fit takes some 15 ms, so the fits of a large mix would
+    /// hold the window for seconds); none, not measured yet.
+    pub(crate) fn mixed_shape(&mut self, k: usize, left: &mut Duration) -> Option<Shape> {
+        let MixState { live, shapes, .. } = &mut self.mix;
+        let mix = live.as_ref()?.mix.as_ref().ok()?;
+        let (run, placed) = (mix.runs.get(k)?, mix.sources.get(k)?);
+        if let Some((of, shape)) = shapes.get(&run.number) {
+            if of == placed {
+                return Some(*shape);
+            }
+        }
+        if left.is_zero() {
+            return None;
+        }
+        let start = Instant::now();
+        let shape = shape_of(run, placed);
+        *left = left.saturating_sub(start.elapsed());
+        shapes.insert(run.number, (placed.clone(), shape));
+        Some(shape)
     }
 
     /// Puts the current mix on its profile: the mix as its curve, the
@@ -922,6 +978,12 @@ impl App {
         };
         let of_row = row.and_then(|r| self.projects.run_of_row(r)).filter(|r| r.is_mix() && r.search.is_none());
         of_row.or_else(|| self.projects.shown().filter(|r| r.is_mix())).map(|r| r.number)
+    }
+
+    /// The project's stored mixes, newest first: the run of each and its
+    /// airfoil's name.
+    pub fn stored_mixes(&self) -> Vec<(u32, String)> {
+        self.projects.runs().iter().rev().filter(|r| r.is_mix()).map(|r| (r.number, self.projects.airfoil_name(r.airfoil).to_string())).collect()
     }
 
     /// Why Adjust mix is not available: no mix run selected or shown.
@@ -1354,17 +1416,6 @@ impl App {
         })
     }
 
-    /// Why the weight of chosen airfoil `i` cannot be locked, where it
-    /// cannot (an unlocked weight of too few).
-    pub fn lock_why_not(&self, i: usize) -> Option<String> {
-        let active: Vec<usize> = self.mix_active().into_iter().map(|(k, _)| k).collect();
-        let Some(k) = active.iter().position(|&a| a == i) else {
-            return self.mix_group().map(|g| self.group_words("mixing-unfitted-row", g, &[]));
-        };
-        let (_, l) = weights_of(&self.mix.chosen, &active);
-        (!l[k] && !radar::may_lock(&l, k)).then(|| i18n::t("mixing-lock-refused"))
-    }
-
     /// Mixes fit `run` of chosen airfoil `i`: none, its newest of the group.
     /// The notice of a run gone is let go for it: the fit is chosen.
     pub fn set_mix_run(&mut self, i: usize, run: Option<u32>) {
@@ -1624,7 +1675,7 @@ impl App {
             rows.push((i18n::t("plots-fact-max-camber"), at_chord(c, x)));
         }
         if let Some(r) = facts.leading_edge_radius {
-            rows.push((i18n::t("plots-fact-leading-edge-radius"), number(r, ".6g")));
+            rows.push((i18n::t("plots-fact-leading-edge-radius"), radius_text(r, ".6g")));
         }
         if let Some(a) = facts.tangent_angle {
             rows.push((i18n::t("mixing-fact-tangent-angle"), number(a, ".2e") + "°"));

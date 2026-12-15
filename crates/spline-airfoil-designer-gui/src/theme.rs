@@ -1017,10 +1017,8 @@ pub enum Glyph {
     /// Reset: three quarters of a circle, open at the top right, with an
     /// arrowhead at its upper end (Preferences' section heads).
     Reset,
-    /// Add and remove: an airfoil to and from the mix. Plus also opens
-    /// what adds; minus takes one row away.
+    /// Add: opens what adds an airfoil to the mix.
     Plus,
-    Minus,
     /// A padlock: a weight of the mix held where it is.
     Lock,
     /// An equals sign: the weights that are not locked get equal shares.
@@ -1127,7 +1125,6 @@ impl Glyph {
                 &[(6.2, 0.8), (8.6, 3.0), (6.2, 5.2)],
             ],
             Glyph::Plus => &[&[(3.0, 8.0), (13.0, 8.0)], &[(8.0, 3.0), (8.0, 13.0)]],
-            Glyph::Minus => &[&[(3.0, 8.0), (13.0, 8.0)]],
             // A body 10 wide and 6.5 tall with a keyhole, under a shackle:
             // half a circle of radius 3 about (8, 5), every 22.5°.
             Glyph::Lock => &[
@@ -1198,14 +1195,12 @@ mod tests {
     /// (a point of room all round) and stand centred on it, as the others.
     #[test]
     fn the_mixing_glyphs_stand_on_the_grid() {
-        for glyph in [Glyph::Plus, Glyph::Minus, Glyph::Lock, Glyph::Equal] {
+        for glyph in [Glyph::Plus, Glyph::Lock, Glyph::Equal] {
             let points: Vec<(f32, f32)> = glyph.strokes().iter().flat_map(|line| line.iter().copied()).collect();
             assert!(points.iter().all(|&(x, y)| (1.0..=15.0).contains(&x) && (1.0..=15.0).contains(&y)), "{glyph:?}");
             let (left, right) = points.iter().fold((16.0f32, 0.0f32), |(l, r), &(x, _)| (l.min(x), r.max(x)));
             assert_eq!(left + right, 16.0, "{glyph:?} is centred across");
         }
-        // The plus is the minus with its upright.
-        assert_eq!(Glyph::Plus.strokes()[0], Glyph::Minus.strokes()[0]);
     }
 
     /// The greys of the design's table, light and dark, at temperature 0.

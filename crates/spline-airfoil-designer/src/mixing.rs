@@ -144,7 +144,12 @@ pub fn on_own_chord(curves: &[BSpline]) -> Result<Vec<BSpline>> {
 pub fn mix_curves(sources: &[(&[BSpline], f64)]) -> Result<Vec<BSpline>> {
     let chains = sources.iter().map(|(curves, _)| on_own_chord(curves)).collect::<Result<Vec<_>>>()?;
     let weights: Vec<f64> = sources.iter().map(|(_, w)| *w).collect();
-    bspline_varpro::mixing::mix(&chains, &weights).map_err(crate::said::library_error)
+    mix_chains(&chains, &weights)
+}
+
+/// The mix of chains that lie on their own chords already.
+fn mix_chains(placed: &[Vec<BSpline>], weights: &[f64]) -> Result<Vec<BSpline>> {
+    bspline_varpro::mixing::mix(placed, weights).map_err(crate::said::library_error)
 }
 
 /// The fits mixed by their weights ([`mix_curves`]) as a fit: the mixed
@@ -157,6 +162,13 @@ pub fn mix(sources: &[(&FitResult, f64)]) -> Result<FitResult> {
     let borrowed: Vec<(&[BSpline], f64)> = curves.iter().map(|(c, w)| (c.as_slice(), *w)).collect();
     let mixed = mix_curves(&borrowed)?;
     Ok(fit_of(mixed, sources.len()))
+}
+
+/// [`mix`] of fits whose curves were placed before (each [`on_own_chord`]):
+/// the same fit, without finding every chord again, for a mix whose
+/// weights change many times a second.
+pub fn mix_placed(placed: &[Vec<BSpline>], weights: &[f64]) -> Result<FitResult> {
+    Ok(fit_of(mix_chains(placed, weights)?, placed.len()))
 }
 
 /// A fit of mixed curves, of `count` fits.
@@ -405,6 +417,9 @@ mod tests {
         assert_eq!(alone.section_knots, a.section_knots);
         assert!(distance(&alone.curves(), &pa) < 1e-15);
         let mixed = mix(&[(&a, 0.3), (&b, 0.7)]).unwrap();
+        // Placed before, the same fit.
+        let placed = mix_placed(&[pa.clone(), pb.clone()], &[0.3, 0.7]).unwrap();
+        assert_eq!((placed.curves(), &placed.message), (mixed.curves(), &mixed.message));
         assert!(mixed.converged && !mixed.cancelled && mixed.num_iterations == 0);
         assert_eq!(mixed.message, "Mixed from 2 fits by weight.");
         assert_eq!(MixGroup::of(&mixed), MixGroup { degree: 5, sections: 2 });

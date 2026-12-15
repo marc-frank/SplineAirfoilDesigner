@@ -250,6 +250,15 @@ plots-what-tolerance-fit =
        *[max] A tolerance fit of { $counts } control points that keep every point within { $tolerance }.
     }
 plots-what-fixed-count-fit = A fixed-count fit of { $counts } control points.
+# A stored mix ($parts: the heaviest airfoils with their weights; $more: how many others).
+plots-what-mix = A mix of { $airfoils ->
+        [one] { $airfoils } airfoil
+       *[other] { $airfoils } airfoils
+    }, { $counts } control points: { $more ->
+        [0] { $parts }.
+       *[other] { $parts } and { $more } more.
+    }
+plots-adjust-mix-tip = Open this mix in Mixing with its airfoils, weights and locks, to change it
 
 # The facts of the groups and their summaries.
 plots-fact-evaluations = Evaluations

@@ -98,7 +98,16 @@ mixing-head-airfoil = Profil
 mixing-head-fit = Anpassung
 mixing-head-weight = Gewicht
 mixing-head-thickness = Maximale Dicke
+mixing-head-thickness-at = Dickenrücklage
 mixing-head-camber = Maximale Wölbung
+mixing-head-camber-at = Wölbungsrücklage
+mixing-head-radius = Nasenradius
+# Eine Nase ohne Radius, eine Ecke.
+mixing-radius-sharp = spitz
+# Wie viele der gemischten Profile nicht auf Einheitstiefe liegen und nicht ausgerichtet sind (die Leiste der Tabelle), die Markierung einer solchen Zeile und was sie bedeutet, beim Überfahren.
+mixing-off-chord = { $count } nicht normiert und ausgerichtet
+mixing-off-chord-row = Nicht normiert und ausgerichtet
+mixing-off-chord-tip = Die Punkte verlaufen nicht von (0, 0) bis (1, 0), und das Profil ist nicht ausgerichtet. Die Mischung nimmt nur seine Form, auf Einheitstiefe verschoben, gedreht und skaliert; Bearbeiten > Ausrichten zeigt auch das Profil selbst so.
 mixing-add-airfoil = Profil hinzufügen
 mixing-add-airfoil-tip = Ein Profil des Projekts zum Mischen wählen
 mixing-equal = Gleiche Gewichte
@@ -157,6 +166,10 @@ mixing-unfitted-row =
     }: nicht in der Mischung
 mixing-invitation = Profile zum Mischen hinzufügen
 mixing-invitation-text = Die Anpassungen von Profilen mit gleichem Grad und gleicher Anzahl Abschnitte mischen, mit Gewichten, die Sie im Diagramm setzen. Die Mischung ist exakt, denn ihre Kontrollpunkte sind die gewichtete Summe derer der Anpassungen.
+# Der Knopf darunter in einem Projekt mit gespeicherten Mischungen und ein Eintrag seiner Liste.
+mixing-open-stored = Gespeicherte Mischung bearbeiten
+mixing-open-stored-tip = Eine Mischung dieses Projekts mit ihren Profilen, Gewichten und Sperren wieder öffnen
+mixing-stored-item = { $name }, Lauf { $run }
 
 ## Die Liste „Profil hinzufügen“
 

@@ -171,7 +171,9 @@ fn dragging_the_chart_changes_the_mix() {
     // Locked, a weight stays while the others change; a third lock is
     // refused.
     assert!(h.state_mut().set_mix_locked(1, true));
-    assert_eq!(h.state().lock_why_not(0).as_deref(), Some("Two weights stay unlocked, so that the others can move"));
+    assert!(!h.state_mut().set_mix_locked(0, true));
+    h.run_steps(2);
+    assert!(h.get_by_role_and_label(Role::Button, "Lock the weight of naca2412").accesskit_node().is_disabled());
     assert!(h.state_mut().equal_mix_weights());
     assert_eq!(h.state().mix.chosen[1].weight, 0.25);
     assert!((h.state().mix.chosen[0].weight - 0.375).abs() < 1e-12);
@@ -604,7 +606,8 @@ fn weights(app: &App) -> Vec<(f64, bool)> {
 fn menu_item(h: &mut Harness<'static, App>, menu: &str, item: &str) {
     h.get_by_label(menu).click();
     h.run_steps(2);
-    h.get_by_role_and_label(Role::Button, item).click();
+    // Under the menu bar the view may have a button of the same name.
+    h.query_all_by_role_and_label(Role::Button, item).last().unwrap_or_else(|| panic!("no {item:?}")).click();
     h.run_steps(3);
 }
 
@@ -1127,4 +1130,117 @@ fn undo_and_redo_step_through_the_mix() {
     // In Fitting, Undo is the settings' again.
     h.state_mut().set_mode(Mode::Fitting);
     assert!(!h.state().undo_text().contains("naca"));
+}
+
+/// The values of a row of the table, as its labels say them.
+fn says(h: &Harness<'static, App>, text: &str) -> bool {
+    h.query_all_by_role(Role::Label).any(|n| n.accesskit_node().value().as_deref() == Some(text))
+}
+
+/// The table says where each fit is thickest and most cambered, and its
+/// leading-edge radius; a symmetric airfoil has no place of its camber. A
+/// fit is measured while the frame has time left, and once.
+#[test]
+fn the_table_says_where_and_how_round_each_fit_is() {
+    use spline_airfoil_designer::bspline_varpro::airfoil::{leading_edge_radius, thickness_and_camber};
+    use spline_airfoil_designer::formatting::number;
+    use std::time::Duration;
+    let (mut h, keys) = three_airfoils();
+    h.state_mut().set_mode(Mode::Mixing);
+    for key in &keys[..2] {
+        assert!(h.state_mut().choose_airfoil(*key));
+    }
+    h.state_mut().current_mix();
+    assert_eq!(h.state_mut().mixed_shape(0, &mut Duration::default()), None, "no time left");
+    let mut left = Duration::from_nanos(1);
+    assert!(h.state_mut().mixed_shape(0, &mut left).is_some());
+    assert!(left.is_zero(), "one fit at least, then no more");
+    assert!(h.state_mut().mixed_shape(0, &mut left).is_some(), "measured already");
+    h.run_steps(6);
+    let sources = h.state_mut().current_mix().unwrap().unwrap().sources.clone();
+    let percent = |v: f64| format!("{}%", number(100.0 * v, ".1f"));
+    for source in &sources {
+        let shape = thickness_and_camber(source).unwrap();
+        for text in [percent(shape.max_thickness), percent(shape.max_thickness_x), number(leading_edge_radius(source), ".4f")] {
+            assert!(says(&h, &text), "{text}");
+        }
+    }
+    let cambered = thickness_and_camber(&sources[0]).unwrap();
+    assert!(says(&h, &percent(cambered.max_camber_x)));
+    // 0012's camber, by its fit: none, or a trace of it.
+    let symmetric = thickness_and_camber(&sources[1]).unwrap();
+    assert_eq!(says(&h, "\u{2013}"), symmetric.max_camber == 0.0);
+    assert_eq!(crate::mixing::radius_text(0.0, ".4f"), "sharp");
+    shot(&mut h, "mixing_table_values");
+}
+
+/// An airfoil whose points lie off unit chord, not aligned either, has a
+/// mark after its name, and the table's bar counts it; the mix is the
+/// same, as it takes every fit on its own chord.
+#[test]
+fn an_airfoil_off_unit_chord_is_marked() {
+    let mut h = three_mixed();
+    assert!(h.query_by_label("Not normalized and aligned").is_none());
+    assert!(h.state_mut().current_mix().unwrap().unwrap().off_chord.iter().all(|off| !off));
+    let key = h.state().mix.chosen[1].airfoil;
+    let app = h.state_mut();
+    let file = app.projects.file.as_mut().unwrap();
+    let airfoil = file.airfoils.iter_mut().find(|a| a.key == key).unwrap();
+    for p in &mut std::sync::Arc::make_mut(airfoil).outline.coordinates {
+        *p *= 250.0;
+    }
+    app.projects.stamp += 1;
+    h.run_steps(3);
+    assert_eq!(h.state_mut().current_mix().unwrap().unwrap().off_chord, [false, true, false]);
+    shot(&mut h, "mixing_off_chord");
+    let marks = rects_of(&h, "Not normalized and aligned");
+    assert_eq!(marks.len(), 1, "one row marked");
+    let name = rects_of(&h, "naca0012").into_iter().find(|r| (r.center().y - marks[0].center().y).abs() < 2.0).expect("on 0012's row");
+    assert!(marks[0].left() >= name.right(), "{:?} after {name:?}", marks[0]);
+}
+
+/// A project with a stored mix, opened again: the mix run's report has a
+/// button that opens the mix to be adjusted, and the Mixing view, with
+/// nothing chosen, lists the stored mixes.
+#[test]
+fn a_stored_mix_is_found_again_in_both_views() {
+    let mut h = three_mixed();
+    assert!(h.query_by_role_and_label(Role::Button, "Adjust a stored mix").is_none());
+    assert!(h.state_mut().set_mix_weight(0, 0.5));
+    h.run_steps(2);
+    let mixed = weights(h.state());
+    let (number, airfoil) = stored(&mut h);
+    let name = h.state().projects.airfoil_name(airfoil).to_string();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mixed.splineairfoil");
+    h.state_mut().projects.path = Some(path.clone());
+    h.state_mut().on_save_project();
+    h.run_steps(2);
+    let adjusted = |h: &Harness<'static, App>| {
+        let app = h.state();
+        assert_eq!((app.mode, app.mix.adjusting.map(|a| a.run)), (Mode::Mixing, Some(number)));
+        assert_eq!(weights(app), mixed);
+    };
+    // From the report of the mix shown.
+    let mut h = crate::ui_tests::harness();
+    assert!(h.state_mut().open_project(&path));
+    h.run_steps(3);
+    assert!(h.query_by_role_and_label(Role::Button, "Adjust mix").is_none(), "a fit's report has no such button");
+    h.state_mut().select_run(Row::Run(number));
+    h.run_steps(3);
+    shot(&mut h, "mixing_stored_report");
+    h.get_by_role_and_label(Role::Button, "Adjust mix").click();
+    h.run_steps(3);
+    adjusted(&h);
+    // From the Mixing view with nothing chosen.
+    let mut h = crate::ui_tests::harness();
+    assert!(h.state_mut().open_project(&path));
+    h.state_mut().set_mode(Mode::Mixing);
+    h.run_steps(3);
+    h.get_by_role_and_label(Role::Button, "Adjust a stored mix").click();
+    h.run_steps(3);
+    shot(&mut h, "mixing_stored_list");
+    h.get_by_role_and_label(Role::Button, &format!("{name}, run {number}")).click();
+    h.run_steps(3);
+    adjusted(&h);
 }

@@ -94,7 +94,16 @@ mixing-head-airfoil = Airfoil
 mixing-head-fit = Fit
 mixing-head-weight = Weight
 mixing-head-thickness = Max thickness
+mixing-head-thickness-at = Thickness position
 mixing-head-camber = Max camber
+mixing-head-camber-at = Camber position
+mixing-head-radius = Leading-edge radius
+# A leading edge without a radius, a corner.
+mixing-radius-sharp = sharp
+# How many of the airfoils mixed lie off unit chord and are not aligned (the table's bar), the mark of such a row and what it means, on hover.
+mixing-off-chord = { $count } not normalized and aligned
+mixing-off-chord-row = Not normalized and aligned
+mixing-off-chord-tip = The points do not run from (0, 0) to (1, 0), and the airfoil is not aligned. The mix takes its shape alone, moved, turned and scaled to unit chord; Edit > Align shows the airfoil itself so.
 mixing-add-airfoil = Add airfoil
 mixing-add-airfoil-tip = Choose an airfoil of the project to mix
 mixing-equal = Equal weights
@@ -153,6 +162,10 @@ mixing-unfitted-row =
     }: left out of the mix
 mixing-invitation = Add airfoils to mix
 mixing-invitation-text = Mix the fits of airfoils that share a degree and a number of sections, by weights set on a chart. The mix is exact: its control points are the weighted sum of the fits'.
+# The button under it in a project with stored mixes, and an item of its list.
+mixing-open-stored = Adjust a stored mix
+mixing-open-stored-tip = Open a mix of this project again with its airfoils, weights and locks
+mixing-stored-item = { $name }, run { $run }
 
 ## The Add airfoil list
 

@@ -54,11 +54,14 @@ What SplineAirfoilDesigner does, feature by feature. The
   thickness, camber, leading-edge radius and junctions in the left
   column; the mix's profile over its sources with Fitting's legend strip;
   under it a table of the airfoils mixed with each one's fit, weight,
-  lock, thickness and camber. A row, a spoke or a source's line under the
+  lock, max thickness and camber with their places, and leading-edge
+  radius; one that is neither normalized nor aligned is marked. A row, a spoke or a source's line under the
   pointer lights the other two. The name is blended from the airfoils'
   names by weight until you type one. Add to project stores the mix as an
-  airfoil of its own, its run naming the runs it was mixed of. Runs > Adjust mix opens a
-  stored mix again with its weights and locks, and Update mix replaces it
+  airfoil of its own, its run naming the runs it was mixed of. Adjust mix (in
+  the report of a stored mix, on its row in the log or in Runs) or, in an
+  empty Mixing view, Adjust a stored mix opens a stored mix again with its
+  weights and locks, and Update mix replaces it
   in place; Runs > Mix selected airfoils starts a mix of the airfoils
   selected in the log. File's Save fitted airfoil, Save spline and Export
   CAD write the mix, and Undo and Redo step through its changes.
