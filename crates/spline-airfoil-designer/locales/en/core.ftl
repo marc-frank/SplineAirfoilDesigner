@@ -195,6 +195,10 @@ core-column-junction-curvature-jump = Junction Δκ
 core-column-junction-curvature-jump-tip = The largest jump of the curvature at a junction
 core-column-junction-slope-jump = Junction Δ dκ/ds
 core-column-junction-slope-jump-tip = The largest jump of the curvature's slope at a junction
+core-column-alignment = Alignment
+core-column-alignment-tip =
+    What the run is aligned to: as read (Original), or leading edge at (0, 0) and trailing edge at (1, 0)
+    by the chord of its airfoil's points (Data) or of its own fitted curve (Curve)
 core-column-junction-caution = Junction caution
 core-column-junction-caution-tip =
     Whether a junction's curvature, or its slope, jumps where the continuity it was fitted with rules that out:
@@ -212,6 +216,9 @@ core-cell-parametric = Parametric
 core-cell-worst-upper = { $x }, upper
 core-cell-worst-lower = { $x }, lower
 core-cell-worst-nose = nose
+core-cell-align-original = Original
+core-cell-align-data = Data
+core-cell-align-curve = Curve
 core-cell-yes = yes
 core-cell-no = no
 

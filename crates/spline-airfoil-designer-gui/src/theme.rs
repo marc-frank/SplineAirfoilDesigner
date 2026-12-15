@@ -521,6 +521,9 @@ pub mod size {
     pub const DIALOG_WIDE: f32 = 440.0;
     pub const DIALOG_DOCUMENT: f32 = 560.0;
     pub const DIALOG_TABLE: f32 = 640.0;
+    /// The popover of the log's Align icon, its three cells at least this
+    /// wide together.
+    pub const ALIGN_POPOVER: f32 = 264.0;
     /// The list of files at the left of the load window for several files,
     /// which is the load window's width wider by it and a gap of `INSET`
     /// (876, within the least window of 880).
@@ -1005,6 +1008,8 @@ pub enum Glyph {
     LoadSettings,
     /// Open: a folder.
     Open,
+    /// Align: an airfoil over a level line.
+    Align,
     /// Delete: a bin.
     Delete,
     /// The message log: three lines, the last one shorter.
@@ -1093,6 +1098,7 @@ impl Glyph {
             Glyph::Copy => &[&[(2.0, 5.0), (11.0, 5.0), (11.0, 14.0), (2.0, 14.0), (2.0, 5.0)], &[(5.0, 5.0), (5.0, 2.0), (14.0, 2.0), (14.0, 11.0), (11.0, 11.0)]],
             Glyph::Export => &[&[(2.0, 10.0), (2.0, 14.0), (14.0, 14.0), (14.0, 10.0)], &[(8.0, 11.0), (8.0, 2.0)], &[(5.0, 5.0), (8.0, 2.0), (11.0, 5.0)]],
             Glyph::Open => &[&[(2.0, 13.0), (2.0, 4.0), (6.0, 4.0), (7.5, 5.5), (14.0, 5.5), (14.0, 13.0), (2.0, 13.0)]],
+            Glyph::Align => &[&[(2.0, 7.5), (4.0, 5.0), (7.0, 4.0), (14.0, 8.0), (7.0, 9.0), (4.0, 9.0), (2.0, 7.5)], &[(2.0, 13.0), (14.0, 13.0)]],
             Glyph::LoadSettings => &[&[(3.0, 3.0), (3.0, 13.0)], &[(14.0, 8.0), (6.0, 8.0)], &[(9.0, 5.0), (6.0, 8.0), (9.0, 11.0)]],
             Glyph::Delete => &[
                 &[(3.0, 4.0), (13.0, 4.0)],

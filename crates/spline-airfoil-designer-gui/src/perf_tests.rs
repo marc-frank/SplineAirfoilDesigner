@@ -450,7 +450,7 @@ fn perf_open_a_folder_of_airfoils() {
         let Some(Dialog::LoadMany(mut many)) = h.state_mut().dialog.take() else { unreachable!() };
         let files = std::mem::take(&mut many.files);
         let start = Instant::now();
-        h.state_mut().load_many(files, many.frame);
+        h.state_mut().load_many(files, many.align);
         let load = start.elapsed();
         let after = paced(&mut h, 6, no_input, |_| false);
         out += &format!(
@@ -511,5 +511,27 @@ fn perf_save_the_splines_of_every_run() {
         out += &summary("the frames while the splines are written", &writing);
     }
     println!("{out}");
+    report(&out);
+}
+
+/// Align all of the library's airfoils and runs (12,407 of each), from the
+/// log's Align icon or Edit: how long each choice holds the window, and the
+/// frame after it, which writes the log anew.
+#[test]
+#[ignore = "reads the project file that SPLINE_AIRFOIL_DESIGNER_LIBRARY names"]
+fn perf_align_all() {
+    use crate::align::Scope;
+    use spline_airfoil_designer::project::AlignTo;
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = harness();
+    let mut out = open_library(&mut h, &dir);
+    settle(&mut h, 10);
+    for to in [Some(AlignTo::Data), Some(AlignTo::Curve), Some(AlignTo::Data), None] {
+        let start = Instant::now();
+        h.state_mut().align(Scope::All, to);
+        let held = start.elapsed();
+        let after = paced(&mut h, 6, no_input, |_| false);
+        out += &format!("\n### Align all, {to:?}: held the window {:.3} s, the frame after {:.1} ms; {}\n", held.as_secs_f64(), after.first().map_or(0.0, FrameRec::total), h.state().status);
+    }
     report(&out);
 }

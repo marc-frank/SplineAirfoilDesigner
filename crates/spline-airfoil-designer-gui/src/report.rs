@@ -10,7 +10,7 @@ use spline_airfoil_designer::formatting::{format_duration, format_error, number}
 use spline_airfoil_designer::geometry::{AirfoilData, Chord, Place, Side};
 use spline_airfoil_designer::models::ToleranceMetric;
 use spline_airfoil_designer::optimize::SearchEnd;
-use spline_airfoil_designer::project::Run;
+use spline_airfoil_designer::project::{AlignTo, Run};
 
 use crate::app::App;
 use crate::explorer::Row;
@@ -31,7 +31,7 @@ pub struct ReportPanel {
     pub shape: Option<Option<Shape>>,
     pub view: View,
     /// The chord of the fit's curve ([`Chord::of_curves`]), measured once
-    /// with the panel: what its Normalize and align notice says.
+    /// with the panel: what its Align to curve notice says.
     pub chord: Option<Chord>,
 }
 
@@ -107,11 +107,11 @@ pub enum NoticeAction {
     /// Fits the cancelled run's settings again: a search's, where the run
     /// was one fit of a search.
     FitAgain(Row),
-    /// Normalizes and aligns the shown run on its own curve's chord
-    /// ([`App::normalize_and_align`]).
-    NormalizeAndAlign,
-    /// Clears the shown run's transform ([`App::revert_transform`]).
-    RevertTransform,
+    /// Aligns the shown run to its own curve's chord
+    /// ([`App::align_shown_to_curve`]).
+    AlignToCurve,
+    /// Shows the shown run as fitted again ([`App::revert_shown`]).
+    Revert,
     /// Takes the airfoils without a fit of the group out of the mix
     /// ([`App::remove_unfitted`]).
     RemoveUnfitted,
@@ -122,32 +122,33 @@ impl NoticeAction {
     /// all.
     pub fn tooltip(&self) -> Option<&'static str> {
         match self {
-            NoticeAction::NormalizeAndAlign => Some(s("plots-normalize-and-align-tip")),
-            NoticeAction::RevertTransform => Some(s("plots-revert-tip")),
+            NoticeAction::AlignToCurve => Some(s("plots-align-to-curve-tip")),
+            NoticeAction::Revert => Some(s("plots-revert-tip")),
             NoticeAction::RemoveUnfitted => Some(s("mixing-remove-them-tip")),
             _ => None,
         }
     }
 }
 
-// The words of the Normalize and align notice and of a transformed run's
-// report, in English as the tests name them; the window shows them in the
-// active language (`plots-normalize-and-align`, `-tip`,
-// `plots-shown-transformed`, `plots-revert`, `plots-revert-tip`).
+// The words of the Align to curve notice and of an aligned run's report,
+// in English as the tests name them; the window shows them in the active
+// language (`plots-align-to-curve`, `-tip`, `plots-shown-aligned`,
+// `plots-revert`, `plots-revert-tip`).
 
-/// The button of the Normalize and align notice.
+/// The button of the Align to curve notice.
 #[cfg(test)]
-pub const NORMALIZE_AND_ALIGN: &str = "Normalize and align to curve";
+pub const ALIGN_TO_CURVE: &str = "Align to curve";
 
 /// Its tooltip.
 #[cfg(test)]
-pub const NORMALIZE_AND_ALIGN_TIP: &str = "Transform this run, its curve and its data together, so the fitted curve's nose lands on (0, 0) and its trailing edge on (1, 0). Other runs and the airfoil's points stay as they are.";
+pub const ALIGN_TO_CURVE_TIP: &str = "Move this run, its curve and its data together, so the fitted curve's nose lies at (0, 0) and its trailing edge at (1, 0). Other runs and the airfoil's points stay as they are.";
 
-/// What the report of a transformed run says of it, where the notice was.
+/// What the report of a run aligned to its curve says of it, where the
+/// notice was.
 #[cfg(test)]
-pub const SHOWN_TRANSFORMED: &str = "Normalized and aligned to its fitted curve. The airfoil's points are unchanged; this run shows them moved with it.";
+pub const SHOWN_ON_CURVE: &str = "Aligned to its fitted curve. The airfoil's points are unchanged; this run shows them moved with it.";
 
-/// The button under it, which clears the transform, and its tooltip.
+/// The button under it, which reverts the run, and its tooltip.
 #[cfg(test)]
 pub const REVERT: &str = "Revert";
 #[cfg(test)]
@@ -183,7 +184,7 @@ fn fit_key(fit: &spline_airfoil_designer::models::FitResult) -> u64 {
     h.finish()
 }
 
-/// What the Normalize and align notice says of a curve whose chord is off
+/// What the Align to curve notice says of a curve whose chord is off
 /// (0, 0) to (1, 0) by more than `rounding`, in the units of its points:
 /// where its nose lies, how far its chord is off level (its trailing edge
 /// above or below its nose by more than that) and how long it is, each
@@ -223,24 +224,24 @@ fn chord_angle(chord: &Chord) -> f64 {
     d.y.atan2(d.x).to_degrees().abs()
 }
 
-/// What the message log says of a run normalized and aligned on `chord`,
-/// the chord of its curve before.
-pub fn transformed_words(run: u32, chord: &Chord) -> String {
+/// What the message log says of a run aligned to its curve, whose chord was
+/// `chord` before.
+pub fn aligned_words(run: u32, chord: &Chord) -> String {
     let args = [
         ("run", run.to_string().into()),
         ("nose", number(chord.leading.norm(), ".3g").into()),
         ("angle", number(chord_angle(chord), ".3g").into()),
         ("length", number(chord.length(), ".6g").into()),
     ];
-    tf("plots-transformed", &args)
+    tf("plots-run-aligned", &args)
 }
 
 /// Whether `points` lie at unit chord: their chord (the farthest point
 /// from the trailing-edge midpoint to that midpoint) within the load
-/// window's tolerance, 5e-3, of (0, 0) to (1, 0), as Normalize and Align
-/// leave them or a file is written so. Only then does the fitted curve's
+/// window's tolerance, 5e-3, of (0, 0) to (1, 0), as a file is written
+/// so. Only then does the fitted curve's
 /// chord tell something the data do not: of points in their own units,
-/// the numbers would only say the outline is not normalized.
+/// the numbers would only say that the outline is not aligned.
 fn data_at_unit_chord(points: &[spline_airfoil_designer::Vec2]) -> bool {
     Chord::of(points).is_some_and(|c| c.leading.norm() <= 5e-3 && (c.trailing - spline_airfoil_designer::Vec2::new(1.0, 0.0)).norm() <= 5e-3)
 }
@@ -406,9 +407,9 @@ struct Content {
     sub: Vec<String>,
     what: Option<String>,
     verdict: Option<Verdict>,
-    /// Of a transformed run: that it is shown so ([`SHOWN_TRANSFORMED`]),
-    /// with Revert.
-    transformed: bool,
+    /// What the run is aligned to, if anything: the report says so, with
+    /// Revert under it.
+    aligned: Option<AlignTo>,
     notices: Vec<Notice>,
     groups: Vec<Group>,
 }
@@ -686,7 +687,7 @@ impl App {
     /// Auto tolerance), a tolerance missed (Show the point, Use the next
     /// 1-2-5 step the fit meets as the tolerance), a cancelled fit (Fit
     /// again), the curve of a run whose chord does not run from (0, 0) to
-    /// (1, 0) (Normalize and align, that run alone).
+    /// (1, 0) (Align to curve, that run alone).
     pub fn notices(&self) -> Vec<Notice> {
         let mut notices = Vec::new();
         if self.fitting() || self.fit_failed().is_some() {
@@ -756,7 +757,7 @@ impl App {
         // The shown run's curve's chord off (0, 0) to (1, 0) by more than
         // the data's rounding (half a unit of their last decimal; the data
         // cannot tell less, and 1e-12 is the map's own rounding), where the
-        // data lie at unit chord. A run already transformed says so in the
+        // data lie at unit chord. A run that is aligned says to what in the
         // report instead.
         if self.projects.shown().is_some_and(|r| r.transform.is_none()) && data_at_unit_chord(&airfoil.coordinates) {
             let key = fit_key(fit);
@@ -766,7 +767,7 @@ impl App {
             };
             let rounding = (0.5 * 10f64.powi(-airfoil.precision)).max(1e-12);
             if let Some(text) = chord.as_ref().and_then(|c| chord_off(c, rounding)) {
-                notices.push(Notice { text, actions: vec![(t("plots-normalize-and-align"), NoticeAction::NormalizeAndAlign)] });
+                notices.push(Notice { text, actions: vec![(t("plots-align-to-curve"), NoticeAction::AlignToCurve)] });
             }
         }
         notices
@@ -823,8 +824,8 @@ impl App {
                     self.fit_requested = true;
                 }
             }
-            NoticeAction::NormalizeAndAlign => self.normalize_and_align(),
-            NoticeAction::RevertTransform => self.revert_transform(),
+            NoticeAction::AlignToCurve => self.align_shown_to_curve(),
+            NoticeAction::Revert => self.revert_shown(),
             NoticeAction::RemoveUnfitted => self.remove_unfitted(),
         }
     }
@@ -997,7 +998,7 @@ impl App {
             },
         };
         c.verdict = self.verdict();
-        c.transformed = self.projects.shown().is_some_and(|r| r.transform.is_some());
+        c.aligned = self.projects.shown().and_then(|r| r.aligned_to());
         c.notices = self.notices();
         // A search's own facts, as the explorer's info box gave them.
         if search_row.is_some() && !info.pairs.is_empty() {
@@ -1331,12 +1332,13 @@ fn report_header(ui: &mut Ui, p: &Palette, c: &Content) -> Option<NoticeAction> 
         });
     }
     let mut chosen = None;
-    if c.transformed {
+    if let Some(to) = c.aligned {
+        let to = if to == AlignTo::Data { "data" } else { "curve" };
         ui.add_space(size::LABEL_GAP);
-        ui.add(egui::Label::new(reading(s("plots-shown-transformed"), p.ink)).wrap());
+        ui.add(egui::Label::new(reading(&tf("plots-shown-aligned", &[("to", to.into())]), p.ink)).wrap());
         ui.add_space(size::CONTROL_GAP);
         if widgets::push_button(ui, p, true, s("plots-revert")).on_hover_text(s("report-revert-tip")).clicked() {
-            chosen = Some(NoticeAction::RevertTransform);
+            chosen = Some(NoticeAction::Revert);
         }
     }
     for notice in &c.notices {
@@ -1563,7 +1565,7 @@ mod tests {
         assert_eq!(place_of(&today, &today.junctions[0]), "at the nose");
     }
 
-    /// The Normalize and align notice says what of the fitted curve's
+    /// The Align to curve notice says what of the fitted curve's
     /// chord is off (0, 0) to (1, 0) by more than the data's rounding, in
     /// the words given it (the clauses joined with commas and a final
     /// "and"), and nothing within it: the data cannot tell. The message log
@@ -1601,8 +1603,8 @@ mod tests {
             Some("On the fitted curve, the chord is 2 degrees off level and 2 long. This moves this run only.")
         );
         assert_eq!(
-            transformed_words(7, &chord((-4.6e-4, 0.0043), (1.0, 0.0))),
-            "Run 7 normalized and aligned to its fitted curve (nose 0.00432 from (0, 0), chord 0.246 degrees off level and 1.00047 long before)."
+            aligned_words(7, &chord((-4.6e-4, 0.0043), (1.0, 0.0))),
+            "Run 7 aligned to its fitted curve (nose 0.00432 from (0, 0), chord 0.246 degrees off level and 1.00047 long before)."
         );
     }
 
@@ -1627,10 +1629,10 @@ mod tests {
     #[test]
     fn the_notice_words_are_the_catalogs() {
         let _english = crate::i18n::ThreadLocale::new(crate::i18n::Locale::En);
-        assert_eq!(s("plots-normalize-and-align"), NORMALIZE_AND_ALIGN);
-        assert_eq!(NoticeAction::NormalizeAndAlign.tooltip(), Some(NORMALIZE_AND_ALIGN_TIP));
-        assert_eq!(NoticeAction::RevertTransform.tooltip(), Some(REVERT_TIP));
-        assert_eq!([s("plots-shown-transformed"), s("plots-revert")], [SHOWN_TRANSFORMED, REVERT]);
+        assert_eq!(s("plots-align-to-curve"), ALIGN_TO_CURVE);
+        assert_eq!(NoticeAction::AlignToCurve.tooltip(), Some(ALIGN_TO_CURVE_TIP));
+        assert_eq!(NoticeAction::Revert.tooltip(), Some(REVERT_TIP));
+        assert_eq!((tf("plots-shown-aligned", &[("to", "curve".into())]).as_str(), s("plots-revert")), (SHOWN_ON_CURVE, REVERT));
         assert_eq!((report_tabs(), point_kinds()), (REPORT_TABS, POINT_KINDS));
         for (name, _) in GROUPS {
             assert_eq!(group_label(name), name);
@@ -1675,8 +1677,8 @@ mod tests {
             Some("Bei der angepassten Kurve liegt die Nase 0.001 von (0, 0) entfernt und die Sehne ist 1.5 lang. Das verschiebt nur diesen Lauf.")
         );
         assert_eq!(
-            transformed_words(7, &chord((0.0, 0.0), (250.0, 0.0))),
-            "Lauf 7 an seiner angepassten Kurve normiert und ausgerichtet (vorher: Nase 0 von (0, 0) entfernt, Sehne um 0 Grad gegen die Waagerechte geneigt, Profiltiefe 250)."
+            aligned_words(7, &chord((0.0, 0.0), (250.0, 0.0))),
+            "Lauf 7 an seiner angepassten Kurve ausgerichtet (vorher: Nase 0 von (0, 0) entfernt, Sehne um 0 Grad gegen die Waagerechte geneigt, Profiltiefe 250)."
         );
         assert_eq!((yes_no(true), group_label("Fairness")), ("ja", "Strakqualität"));
     }

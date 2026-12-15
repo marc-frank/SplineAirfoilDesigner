@@ -45,15 +45,13 @@ actions-opening-files = { $count ->
     }
 actions-opening = { $name } wird geöffnet
 actions-open-cancelled = Öffnen abgebrochen.
-# $placed: none, normalized, aligned oder both.
+# $placed: none oder aligned.
 actions-loaded-airfoils =
     { $count ->
         [one] { $count } Profil
        *[other] { $count } Profile
     } { $placed ->
-        [normalized] geladen, normiert
         [aligned] geladen, ausgerichtet
-        [both] geladen, normiert und ausgerichtet
        *[none] geladen
     }
 # $status: actions-loaded-airfoils.
@@ -63,8 +61,8 @@ actions-loaded-some-unread = { $status } | { $count ->
     }
 # Der Status nach dem Laden eines Profils: „e387 geladen: 61 Punkte“.
 # $action: loaded, pasted oder created; $corrections: none, read, its,
-# all oder some ($made von $all); $placed: none, normalized, aligned oder
-# both; $points: actions-points.
+# all oder some ($made von $all); $placed: none oder aligned;
+# $points: actions-points.
 actions-airfoil-status =
     { $corrections ->
         [read] { $name } ohne Korrekturen
@@ -77,9 +75,7 @@ actions-airfoil-status =
         [created] erstellt
        *[loaded] geladen
     }{ $placed ->
-        [normalized] , normiert: { $points }
         [aligned] , ausgerichtet: { $points }
-        [both] , normiert und ausgerichtet: { $points }
        *[none] : { $points }
     }
 # Dasselbe für ein Statusverb anderer Form, wie es ist.
@@ -106,10 +102,45 @@ actions-showing-airfoil =
         [none] noch nicht angepasst
        *[other] Lauf { $run }
     }
-actions-fit-runs-normalize = Die Anpassung abbrechen (Esc), um den Lauf zu normieren und auszurichten
-actions-run-normalized = Lauf { $run } an seiner angepassten Kurve normiert und ausgerichtet.
-actions-fit-runs-revert = Die Anpassung abbrechen (Esc), um den Lauf zurückzusetzen
+actions-run-aligned = Lauf { $run } an seiner angepassten Kurve ausgerichtet.
 actions-run-reverted = Lauf { $run } auf die unveränderten Punkte des Profils zurückgesetzt.
+
+# Ausrichten: das Symbol des Laufprotokolls, sein Fenster mit der Wahl aus
+# dreien (die Zellen sind core-cell-align-*), die Untermenüs von Bearbeiten
+# und des Zeilenmenüs.
+actions-align-name = Profile ausrichten
+actions-align-icon-tip = Alle oder die ausgewählten Profile an ihren Daten oder ihrer Kurve ausrichten oder zurücksetzen
+actions-align-title = Ausrichten an
+actions-align-all = { $count ->
+        [one] { $count } Profil im Projekt
+       *[other] Alle { $count } Profile
+    }
+# $rows: runlog-rows-*.
+actions-align-selected = Ausgewählt: { $rows }
+actions-align-nothing-selected = Ausgewählt
+actions-align-select-first = Zuerst Profile oder Läufe im Laufprotokoll auswählen
+actions-align-original-tip = Wie eingelesen: die Punkte dort, wo die Datei sie hat
+actions-align-data-tip = Nach der Sehne der Profilpunkte: Vorderkante bei (0, 0), Hinterkante bei (1, 0)
+actions-align-curve-tip =
+    Nach der Sehne der angepassten Kurve jedes Laufs: Nase bei (0, 0), Hinterkante bei (1, 0).
+    Ein noch nicht angepasstes Profil wird bis dahin an seinen Daten ausgerichtet
+actions-align-note = Die Punkte bleiben wie eingelesen, „Original“ stellt sie genau wieder her. Neue Läufe werden wie ihr Profil ausgerichtet.
+actions-align-menu-original = &Original
+actions-align-menu-data = An &Daten ausrichten
+actions-align-menu-curve = An &Kurve ausrichten
+# $what: die Profile und Läufe (runlog-rows-*); $to: original, data oder curve.
+actions-aligned = { $to ->
+        [data] An Daten ausgerichtet: { $what }
+        [curve] An Kurve ausgerichtet: { $what }
+       *[original] Auf Original zurückgesetzt: { $what }
+    }
+# $status: actions-aligned; $count: Profile und Läufe ohne Sehne.
+actions-aligned-some = { $status } | { $count } ohne Sehne unverändert
+actions-align-none = { $count ->
+        [0] Nichts auszurichten
+       *[other] Nichts ausgerichtet: { $count } ohne Sehne
+    }
+
 actions-new-project = Neues Projekt
 actions-new-project-cancelled = Abgebrochen: Das Projekt bleibt geöffnet
 actions-pasted-source = Das eingefügte Profil

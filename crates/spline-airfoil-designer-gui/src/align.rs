@@ -1,0 +1,297 @@
+//! Aligning the project's airfoils and runs, all of them or the selected
+//! ones: as read (Original), to the chord of their points (Data), or to
+//! the chord of each run's own curve (Curve). Nothing stored moves
+//! ([`spline_airfoil_designer::project::ProjectFile::align`]): an alignment
+//! is what an airfoil and its runs are shown, measured and exported on, so
+//! any of the three can be chosen again at any time.
+//!
+//! The log's Align icon opens a popover with the three-way choice for all
+//! airfoils and for the selection; Edit and the row menu have the same.
+
+use std::collections::{BTreeSet, HashSet};
+
+use eframe::egui::{self, Ui};
+use spline_airfoil_designer::geometry::{Chord, Outline};
+use spline_airfoil_designer::project::{AirfoilKey, AlignTo, Aligned};
+
+use crate::app::App;
+use crate::explorer::Row;
+use crate::i18n;
+use crate::theme::{size, Glyph, Palette};
+use crate::widgets;
+
+/// What can be aligned to, as the choices list it.
+const CHOICES: [Option<AlignTo>; 3] = [None, Some(AlignTo::Data), Some(AlignTo::Curve)];
+
+/// What an alignment is asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scope {
+    /// Every airfoil with all its runs.
+    All,
+    /// The log's selected rows: an airfoil with all its runs, a search's
+    /// fits, a run alone.
+    Selected,
+    /// A row alone, or the selection where the row is in it (the row menu).
+    Row(Row),
+}
+
+/// A choice's tooltip.
+fn tip(to: Option<AlignTo>) -> &'static str {
+    i18n::s(match to {
+        None => "actions-align-original-tip",
+        Some(AlignTo::Data) => "actions-align-data-tip",
+        Some(AlignTo::Curve) => "actions-align-curve-tip",
+    })
+}
+
+impl App {
+    /// The points of the airfoil on screen as the project holds them,
+    /// however it is shown: what a fit is of.
+    pub(crate) fn stored_outline(&self) -> Option<&Outline> {
+        Some(&self.projects.file.as_ref()?.airfoil(self.projects.current?)?.outline)
+    }
+
+    /// The chord airfoil `key` is shown on while a fit of it runs: as it
+    /// is shown without a run.
+    pub(crate) fn chord_while_fitting(&self, key: Option<AirfoilKey>) -> Option<Chord> {
+        self.projects.file.as_ref()?.airfoil(key?)?.chord()
+    }
+
+    /// The chord what is on screen is shown on: the shown run's, else
+    /// (none is shown, or a fit runs) the airfoil's. None: as read.
+    pub(crate) fn chord_on_screen(&self) -> Option<Chord> {
+        match self.projects.shown().filter(|_| !self.fitting()) {
+            Some(run) => run.transform.map(|t| t.chord),
+            None => self.chord_while_fitting(self.projects.current),
+        }
+    }
+
+    /// The airfoils (each with all its runs) and the runs alone that
+    /// `scope` names.
+    fn to_align(&self, scope: Scope) -> (BTreeSet<AirfoilKey>, BTreeSet<u32>) {
+        let alone;
+        let selected = &self.projects.selected;
+        let rows = match scope {
+            Scope::All => return (self.projects.airfoils().iter().map(|a| a.key).collect(), BTreeSet::new()),
+            Scope::Row(row) if !selected.contains(&row) => {
+                alone = BTreeSet::from([row]);
+                &alone
+            }
+            Scope::Row(_) | Scope::Selected => selected,
+        };
+        let searches: HashSet<u32> = rows.iter().filter_map(|r| r.search()).collect();
+        let mut runs: BTreeSet<u32> = rows.iter().filter_map(|r| if let Row::Run(n) = r { Some(*n) } else { None }).collect();
+        if !searches.is_empty() {
+            runs.extend(self.projects.runs().iter().filter(|r| r.search.is_some_and(|s| searches.contains(&s))).map(|r| r.number));
+        }
+        (rows.iter().filter_map(|r| r.airfoil()).collect(), runs)
+    }
+
+    /// Why `scope` cannot be aligned now: a fit runs, there is no airfoil,
+    /// or nothing is selected.
+    pub(crate) fn align_why_not(&self, scope: Scope) -> Option<&'static str> {
+        if self.fitting() {
+            Some(crate::app::busy())
+        } else if self.projects.airfoils().is_empty() {
+            Some(crate::app::no_project())
+        } else if scope == Scope::Selected && self.projects.selected.is_empty() {
+            Some(i18n::s("actions-align-select-first"))
+        } else {
+            None
+        }
+    }
+
+    /// The alignment everything `scope` names has; None where they differ,
+    /// or it names nothing.
+    pub(crate) fn alignment_of(&self, scope: Scope) -> Option<Option<AlignTo>> {
+        let (airfoils, runs) = self.to_align(scope);
+        let own = self.projects.airfoils().iter().filter(|a| airfoils.contains(&a.key)).map(|a| a.align);
+        let of_runs = self.projects.runs().iter().filter(|r| airfoils.contains(&r.airfoil) || runs.contains(&r.number)).map(|r| r.aligned_to());
+        let mut all = own.chain(of_runs);
+        let first = all.next()?;
+        all.all(|to| to == first).then_some(first)
+    }
+
+    /// Aligns what `scope` names to `to`, or reverts it (None), and says
+    /// how much it was. Not a settings change: undo does not take it back,
+    /// choosing Original does.
+    pub fn align(&mut self, scope: Scope, to: Option<AlignTo>) {
+        if let Some(why) = self.align_why_not(scope) {
+            return self.set_status(why);
+        }
+        let (airfoils, runs) = self.to_align(scope);
+        let Some(done) = self.align_these(&airfoils, &runs, to) else { return };
+        let what: Vec<String> = [(done.airfoils, "runlog-rows-airfoils"), (done.runs, "runlog-rows-runs")]
+            .into_iter()
+            .filter(|(n, _)| *n > 0)
+            .map(|(n, id)| i18n::tf(id, &[("count", i18n::count(n))]))
+            .collect();
+        let key = match to {
+            None => "original",
+            Some(AlignTo::Data) => "data",
+            Some(AlignTo::Curve) => "curve",
+        };
+        let without = ("count", i18n::count(done.without_chord));
+        if what.is_empty() {
+            return self.set_status(i18n::tf("actions-align-none", &[without]));
+        }
+        let mut status = i18n::tf("actions-aligned", &[("what", i18n::and_list(&what).into()), ("to", key.into())]);
+        if done.without_chord > 0 {
+            status = i18n::tf("actions-aligned-some", &[("status", status.into()), without]);
+        }
+        self.set_status(status);
+    }
+
+    /// Aligns airfoils with all their runs, and runs alone; what is on
+    /// screen follows. None without a project.
+    fn align_these(&mut self, airfoils: &BTreeSet<AirfoilKey>, runs: &BTreeSet<u32>, to: Option<AlignTo>) -> Option<Aligned> {
+        let done = self.projects.file.as_mut()?.align(airfoils, runs, to);
+        if !done.changed() {
+            return Some(done);
+        }
+        self.projects.modified = true;
+        self.projects.touch();
+        match (self.projects.shown().cloned(), self.projects.current) {
+            (Some(run), _) => {
+                if done.changed_runs.binary_search(&run.number).is_ok() {
+                    self.show_run(&run);
+                }
+            }
+            (None, Some(key)) if done.changed_airfoils.contains(&key) => {
+                self.show_airfoil(key);
+            }
+            _ => {}
+        }
+        self.explorer.forget_points();
+        self.refresh_comparison();
+        Some(done)
+    }
+
+    /// Aligns airfoils just loaded to their data, with the runs of those
+    /// the project held already; one that is aligned already, to its curve
+    /// too, keeps its alignment.
+    pub(crate) fn align_loaded(&mut self, keys: &[AirfoilKey]) {
+        let Some(file) = self.projects.file.as_mut() else { return };
+        let original: BTreeSet<AirfoilKey> = keys.iter().copied().filter(|&k| file.airfoil(k).is_some_and(|a| a.align.is_none())).collect();
+        if file.align(&original, &BTreeSet::new(), Some(AlignTo::Data)).changed() {
+            self.projects.modified = true;
+            self.projects.touch();
+        }
+    }
+
+    /// Align to curve (the report's notice) of the shown run alone. The
+    /// message log also says where its curve was.
+    pub fn align_shown_to_curve(&mut self) {
+        self.align_shown(Some(AlignTo::Curve));
+    }
+
+    /// Revert (the report of an aligned run): the shown run alone, shown as
+    /// fitted again.
+    pub fn revert_shown(&mut self) {
+        self.align_shown(None);
+    }
+
+    fn align_shown(&mut self, to: Option<AlignTo>) {
+        if self.fitting() {
+            return self.set_status(crate::app::busy());
+        }
+        let Some(number) = self.projects.shown_run else { return };
+        let Some(done) = self.align_these(&BTreeSet::new(), &BTreeSet::from([number]), to) else { return };
+        if !done.changed() {
+            return;
+        }
+        let run = [("run", number.to_string().into())];
+        match self.projects.run(number).and_then(|r| r.transform) {
+            Some(t) => {
+                self.messages.add(&crate::report::aligned_words(number, &t.chord), crate::messages::Kind::Ordinary);
+                self.status = i18n::tf("actions-run-aligned", &run);
+                self.status_kind = crate::messages::Kind::Ordinary;
+            }
+            None => self.set_status(i18n::tf("actions-run-reverted", &run)),
+        }
+    }
+
+    /// The log's Align icon and the popover it opens: the three-way choice
+    /// for all airfoils and for the selection, each showing what all of
+    /// them have (none chosen where they differ).
+    pub(crate) fn align_button(&mut self, ui: &mut Ui, p: &Palette) {
+        let ready = !self.projects.airfoils().is_empty() && !self.fitting();
+        let icon = widgets::named_icon_button(ui, p, Glyph::Align, ready, i18n::s("actions-align-name"), i18n::s("actions-align-icon-tip"));
+        if !ready {
+            egui::Popup::close_id(ui.ctx(), egui::Popup::default_response_id(&icon));
+            return;
+        }
+        let frame = egui::Frame::popup(ui.style()).inner_margin(egui::Margin::same(size::INSET as i8));
+        let mut chosen = None;
+        egui::Popup::from_toggle_button_response(&icon).frame(frame).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
+            ui.spacing_mut().item_spacing.y = size::CONTROL_GAP;
+            let labels = CHOICES.map(AlignTo::label);
+            let cell = labels.iter().map(|l| widgets::segmented_by_labels_width(ui, &[*l])).fold(0.0, f32::max);
+            let width = (3.0 * cell).max(size::ALIGN_POPOVER);
+            ui.set_width(width);
+            widgets::caption(ui, p, i18n::s("actions-align-title"));
+            let items = [0, 1, 2].map(|k| (Some(CHOICES[k]), labels[k], tip(CHOICES[k])));
+            for (scope, label) in [(Scope::All, self.align_all_label()), (Scope::Selected, self.align_selected_label())] {
+                let why_not = self.align_why_not(scope);
+                ui.label(egui::RichText::new(label).color(if why_not.is_none() { p.ink } else { p.disabled }));
+                let mut value = self.alignment_of(scope);
+                ui.push_id(scope == Scope::All, |ui| {
+                    ui.add_enabled_ui(why_not.is_none(), |ui| {
+                        if widgets::segmented_why(ui, p, &mut value, &items, width, why_not.unwrap_or_default()) {
+                            chosen = value.map(|to| (scope, to));
+                        }
+                    });
+                });
+                ui.add_space(size::CONTROL_GAP);
+            }
+            widgets::muted(ui, p, i18n::s("actions-align-note"));
+        });
+        if let Some((scope, to)) = chosen {
+            self.align(scope, to);
+        }
+    }
+
+    /// "All 12,000 airfoils", over the popover's first choice.
+    fn align_all_label(&self) -> String {
+        i18n::tf("actions-align-all", &[("count", i18n::count(self.projects.airfoils().len()))])
+    }
+
+    /// "Selected: 3 airfoils", over its second.
+    fn align_selected_label(&self) -> String {
+        let rows = &self.projects.selected;
+        if rows.is_empty() {
+            i18n::t("actions-align-nothing-selected")
+        } else {
+            i18n::tf("actions-align-selected", &[("rows", crate::log::rows_words(rows).into())])
+        }
+    }
+
+    /// Edit > Align all airfoils.
+    pub(crate) fn align_all_menu(&mut self, ui: &mut Ui) {
+        self.align_menu(ui, Scope::All);
+    }
+
+    /// Edit > Align selected.
+    pub(crate) fn align_selected_menu(&mut self, ui: &mut Ui) {
+        self.align_menu(ui, Scope::Selected);
+    }
+
+    /// Align in the log's row menu.
+    pub(crate) fn align_row_menu(&mut self, ui: &mut Ui) {
+        if let Some(row) = self.explorer.menu_row {
+            self.align_menu(ui, Scope::Row(row));
+        }
+    }
+
+    fn align_menu(&mut self, ui: &mut Ui, scope: Scope) {
+        let p = self.palette.clone();
+        let entries = ["actions-align-menu-original", "actions-align-menu-data", "actions-align-menu-curve"].map(|id| (i18n::s(id), ""));
+        let m = crate::app::MenuLayout::of(ui, &entries);
+        let now = self.alignment_of(scope);
+        for (to, entry) in CHOICES.into_iter().zip(entries) {
+            if m.item(ui, &p, entry, true, Some(now == Some(to))) {
+                self.align(scope, to);
+            }
+        }
+    }
+}

@@ -1381,15 +1381,15 @@ fn a_save_finished_later_is_of_the_project_as_it_was() {
 /// small; and gives the range shown of the whole file. The points are
 /// where they load, with every correction.
 #[cfg(test)]
-fn zoom_to_every_mistake(h: &mut Harness<'static, App>, parsed: spline_airfoil_designer::io::ParsedAirfoil, frame: spline_airfoil_designer::io::LoadFrame, name: &str) -> egui_plot::PlotBounds {
+fn zoom_to_every_mistake(h: &mut Harness<'static, App>, parsed: spline_airfoil_designer::io::ParsedAirfoil, align: bool, name: &str) -> egui_plot::PlotBounds {
     use crate::dialogs::{Dialog, ReadReport};
-    let placement = parsed.placement(&vec![true; parsed.cleanup.findings.len()], frame);
+    let placement = parsed.placement(&vec![true; parsed.cleanup.findings.len()], spline_airfoil_designer::io::LoadFrame::aligned(align));
     let points: Vec<spline_airfoil_designer::Vec2> = parsed.read_points.iter().map(|&q| placement.apply(q)).collect();
     let all = crate::plots::bounds_of(points.iter().map(|q| [q.x, q.y])).unwrap();
     let span = all.width().max(all.height());
     let list = parsed.cleanup.findings.clone();
     assert!(!list.is_empty(), "{name}: a file with mistakes");
-    h.state_mut().dialog = Some(Dialog::ReadReport(ReadReport::new(parsed, name, name, name, "", "Opened").in_frame(frame)));
+    h.state_mut().dialog = Some(Dialog::ReadReport(ReadReport::new(parsed, name, name, name, "", "Opened").aligned(align)));
     h.run_steps(2);
     let shown = |h: &Harness<'static, App>| match &h.state().dialog {
         Some(Dialog::ReadReport(r)) => r.view.shown.expect("a frame was drawn"),
@@ -1438,12 +1438,12 @@ fn zoom_to_every_mistake(h: &mut Harness<'static, App>, parsed: spline_airfoil_d
 
 /// The preview of the mistakes window draws the points where they load:
 /// as the file has them by default (not scaled to a unit chord, moved or
-/// turned), at unit chord and level with Normalize and Align; and a click
+/// turned), at unit chord and level with Align to data; and a click
 /// on a mistake zooms to it: the mistake is in view with the outline
 /// around it, whatever the mistake and wherever the file's airfoil lies.
 #[test]
 fn the_mistakes_preview_shows_what_loads_and_zooms_to_each_mistake() {
-    use spline_airfoil_designer::io::{parse_airfoil_text, LoadFrame, Mistake};
+    use spline_airfoil_designer::io::{parse_airfoil_text, Mistake};
     let naca = spline_airfoil_designer::bspline_varpro::airfoil::Naca4::new("2412", true).unwrap().points(41);
     // As files have them: a unit chord; a chord of 250 moved off the origin;
     // that turned by 12 degrees; and a small one far off.
@@ -1497,15 +1497,14 @@ fn the_mistakes_preview_shows_what_loads_and_zooms_to_each_mistake() {
             for f in &parsed.cleanup.findings {
                 assert_eq!((f.point.x, f.point.y), file[f.index], "{name}: the mistake's place as the file has it");
             }
-            let placed = LoadFrame { normalize: true, align: true };
-            for frame in [LoadFrame::default(), placed] {
-                let whole = zoom_to_every_mistake(&mut h, parsed.clone(), frame, &name);
+            for align in [false, true] {
+                let whole = zoom_to_every_mistake(&mut h, parsed.clone(), align, &name);
                 // By default in the file's coordinates: the range shown is
                 // where the file's airfoil is, not a unit chord at the
-                // origin; placed, it is the unit chord.
-                let (x, y) = if frame == placed { (0.5, 0.0) } else { to_file(0.5, 0.0) };
-                assert!(whole.min()[0] < x && x < whole.max()[0] && whole.min()[1] < y && y < whole.max()[1], "{name}, {frame:?}: {whole:?}");
-                if frame == placed {
+                // origin; aligned, it is the unit chord.
+                let (x, y) = if align { (0.5, 0.0) } else { to_file(0.5, 0.0) };
+                assert!(whole.min()[0] < x && x < whole.max()[0] && whole.min()[1] < y && y < whole.max()[1], "{name}, aligned {align}: {whole:?}");
+                if align {
                     assert!(whole.width().max(whole.height()) < 2.0, "{name}: {whole:?}");
                 }
             }
@@ -1534,7 +1533,7 @@ fn the_zoom_shows_every_mistake_of_a_library() {
         }
         files += 1;
         mistakes += parsed.cleanup.findings.len();
-        zoom_to_every_mistake(&mut h, parsed, spline_airfoil_designer::io::LoadFrame::default(), &path.file_name().unwrap().to_string_lossy());
+        zoom_to_every_mistake(&mut h, parsed, false, &path.file_name().unwrap().to_string_lossy());
     }
     println!("{files} files with mistakes, {mistakes} mistakes: each in view when zoomed to");
     assert!(files > 0);
@@ -2530,7 +2529,7 @@ fn curvature_looks_the_same_whichever_way_the_points_run() {
     let mut windows = vec![];
     for (coords, name) in [(points.clone(), "ccw"), (points.iter().rev().copied().collect(), "cw")] {
         let mut h = harness();
-        assert!(h.state_mut().set_airfoil(coords, &format!("naca6412_{name}"), "NACA 6412", 6, "", "Created"));
+        assert!(h.state_mut().set_airfoil(outline(coords, &format!("naca6412_{name}"), "NACA 6412", 6), "", "Created", false));
         h.state_mut().settings.control_points.value.set(12);
         h.state_mut().trace.data_curvature = true;
         h.run_steps(3);
@@ -3647,13 +3646,13 @@ fn a_clean_file_waits_in_the_load_window_and_loads_where_the_file_has_it() {
     h.state_mut().open_path(&path);
     h.run_steps(3);
     let r = load_window(&h);
-    assert_eq!((r.title(), r.has_mistakes(), r.frame), ("Open airfoil", false, spline_airfoil_designer::io::LoadFrame::default()));
+    assert_eq!((r.title(), r.has_mistakes(), r.align), ("Open airfoil", false, false));
     assert_eq!(r.loads(), &file[..], "the preview's points are the file's");
     assert!(h.state().airfoil.is_none(), "nothing is loaded before the answer");
     assert!(h.query_by_label_contains(&format!("mm.dat holds {} points, written with 3 decimals.", file.len())).is_some());
     assert!(h.query_by_label_contains("The chord is 250 long and level.").is_some());
     assert!(h.query_by_label("Load corrected").is_none() && h.query_by_label("Load as read").is_none() && h.query_by_label("Load").is_some());
-    assert!(h.query_by_label("Normalize to unit chord").is_some() && h.query_by_label("Align the chord with the x axis").is_some());
+    assert!(h.query_by_label("Align to data").is_some() && h.query_by_label_contains("Normalize").is_none(), "one box");
     shot(&mut h, "r_load_window");
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
     h.run_steps(3);
@@ -3681,22 +3680,25 @@ fn a_clean_file_waits_in_the_load_window_and_loads_where_the_file_has_it() {
     h.run_steps(3);
     let shown = h.state().main_plot.view.shown.unwrap();
     assert!(shown.min()[1] < 3000.0 && shown.max()[1] > 3000.0, "refitted to the airfoil far off: {shown:?}");
-    assert!(!h.state().store.bool("load/normalize", false), "Enter loads, the boxes as they were");
+    assert!(!h.state().store.bool("load/align", false), "Enter loads, the box as it was");
     assert!(h.state().main_plot.left_gutter() > least, "{}", h.state().main_plot.left_gutter());
     shot(&mut h, "r_loaded_far_off");
 }
 
-/// Normalize and Align place the airfoil in the preview as it loads: the
-/// preview follows each box, Normalize gives a unit chord (still turned
-/// here), Align with it a chord from (0, 0) to (1, 0); what loads is what
-/// the preview showed, with the decimals scaled, and the axes say x/c.
+/// Align to data places the airfoil in the preview as it shows once
+/// loaded: its chord from (0, 0) to (1, 0), with the decimals scaled, and
+/// the axes say x/c. The project keeps the points as read, so Original
+/// brings them back exactly.
 #[test]
-fn normalize_and_align_place_the_airfoil_as_the_preview_shows() {
+fn align_to_data_shows_what_the_preview_showed_and_keeps_the_points() {
     use egui_kittest::kittest::Queryable;
     use spline_airfoil_designer::geometry::{Chord, ChordFrame};
+    use spline_airfoil_designer::project::AlignTo;
+    let text = drawn_naca(250.0, 12.0, (40.0, -15.0), 3);
+    let read = spline_airfoil_designer::io::parse_airfoil_text(&text, None).unwrap().read_points;
     let mut h = harness();
     h.run_steps(2);
-    h.state_mut().paste_text(&drawn_naca(250.0, 12.0, (40.0, -15.0), 3));
+    h.state_mut().paste_text(&text);
     h.run_steps(3);
     let shown = |h: &Harness<'static, App>| load_window(h).view.shown.unwrap();
     let chord = |h: &Harness<'static, App>| Chord::of(load_window(h).loads()).unwrap();
@@ -3704,89 +3706,68 @@ fn normalize_and_align_place_the_airfoil_as_the_preview_shows() {
     assert!((c.length() - 250.0).abs() < 0.5 && (c.direction().y - 12f64.to_radians().sin()).abs() < 1e-3, "{c:?}");
     assert!(shown(&h).width() > 250.0, "{:?}", shown(&h));
     assert_eq!(load_window(&h).title(), "Paste airfoil");
-    h.get_by_label("Normalize to unit chord").click();
-    h.run_steps(3);
-    let c = chord(&h);
-    assert!(c.leading.norm() < 1e-12, "{c:?}");
-    assert!((c.length() - 1.0).abs() < 1e-12 && (c.direction().y - 12f64.to_radians().sin()).abs() < 1e-3, "{c:?}");
-    assert!(!ChordFrame::at_unit_chord(load_window(&h).loads()), "turned: not level");
-    let b = shown(&h);
-    assert!(b.width() < 2.0 && b.min()[0] < 0.0 && b.max()[0] > 0.9, "the preview shows the unit chord: {b:?}");
-    assert!(h.query_by_label_contains("The chord is 1 long and turned 12.0 degrees.").is_some());
-    h.get_by_label("Align the chord with the x axis").click();
+    assert!(h.query_by_label_contains("The chord is 250 long and turned 12.0 degrees.").is_some());
+    h.get_by_label("Align to data").click();
     h.run_steps(3);
     let c = chord(&h);
     assert!(c.leading.norm() < 1e-12, "{c:?}");
     assert!((c.trailing - spline_airfoil_designer::Vec2::new(1.0, 0.0)).norm() < 1e-12, "{c:?}");
     assert!(ChordFrame::at_unit_chord(load_window(&h).loads()));
     let b = shown(&h);
-    assert!(b.min()[0] < 0.0 && b.max()[0] > 1.0 && b.width() < 2.0, "{b:?}");
+    assert!(b.min()[0] < 0.0 && b.max()[0] > 1.0 && b.width() < 2.0, "the preview shows the unit chord: {b:?}");
     shot(&mut h, "r_load_window_placed");
     let loads = load_window(&h).loads().to_vec();
     load_offered(&mut h);
     let a = h.state().airfoil.as_ref().unwrap();
-    assert_eq!(a.coordinates, loads, "what loads is what the preview showed");
+    assert!(a.coordinates.iter().zip(&loads).all(|(p, q)| (p - q).norm() < 1e-12) && a.coordinates.len() == loads.len(), "what shows is what the preview showed");
     // 3 decimals of millimetres, 250 to the chord: 5 of the chord.
     assert_eq!(a.precision, 5);
     assert!(h.state().main_plot.axes_in_chords());
-    assert!(h.state().status.starts_with("Pasted drawn normalized and aligned: "), "{}", h.state().status);
-}
-
-/// Align alone turns a tilted outline about its leading edge until the
-/// chord is level, in the file's units and with its decimals.
-#[test]
-fn align_levels_a_tilted_outline_in_its_units() {
-    use egui_kittest::kittest::Queryable;
-    use spline_airfoil_designer::geometry::Chord;
-    let text = drawn_naca(250.0, -7.0, (40.0, -15.0), 3);
-    let read = Chord::of(&spline_airfoil_designer::io::parse_airfoil_text(&text, None).unwrap().read_points).unwrap();
-    let mut h = harness();
+    assert!(h.state().status.starts_with("Pasted drawn aligned: "), "{}", h.state().status);
+    let held = &h.state().projects.airfoils()[0];
+    assert_eq!((held.align, held.outline.precision), (Some(AlignTo::Data), 3));
+    assert_eq!(held.outline.coordinates, read, "stored as read");
+    h.state_mut().align(crate::align::Scope::All, None);
     h.run_steps(2);
-    h.state_mut().paste_text(&text);
-    h.run_steps(3);
-    h.get_by_label("Align the chord with the x axis").click();
-    h.run_steps(3);
-    assert!(h.query_by_label_contains("The chord is 250 long and level.").is_some());
-    load_offered(&mut h);
     let a = h.state().airfoil.as_ref().unwrap();
-    let c = Chord::of(&a.coordinates).unwrap();
-    assert!((c.leading - read.leading).norm() < 1e-9, "turned about the leading edge: {c:?} {read:?}");
-    assert!((c.length() - read.length()).abs() < 1e-9 && c.direction().y.abs() < 1e-12, "{c:?}");
-    assert_eq!(a.precision, 3);
-    assert!(!h.state().main_plot.axes_in_chords(), "level, but not at unit chord");
+    assert_eq!((&a.coordinates, a.precision), (&read, 3));
+    assert!(!h.state().main_plot.axes_in_chords());
 }
 
-/// The boxes keep the user's last choice, off at first: written when an
+/// The box keeps the user's last choice, off at first: written when an
 /// airfoil loads (not when the window is cancelled) and read by the next
-/// load window.
+/// load window. Earlier versions had two boxes: Normalize alone checks it
+/// too, and the next load keeps the choice under the one key.
 #[test]
-fn the_load_windows_boxes_are_remembered() {
+fn the_load_windows_box_is_remembered() {
     use egui_kittest::kittest::Queryable;
     let text = drawn_naca(1.0, 0.0, (0.0, 0.0), 6);
     let mut h = harness();
     h.run_steps(2);
-    let frame = |h: &Harness<'static, App>| load_window(h).frame;
     let stored = |h: &Harness<'static, App>| (h.state().store.bool("load/normalize", false), h.state().store.bool("load/align", false));
     h.state_mut().paste_text(&text);
     h.run_steps(3);
-    assert_eq!(frame(&h), spline_airfoil_designer::io::LoadFrame::default(), "off at first");
-    h.get_by_label("Normalize to unit chord").click();
+    assert!(!load_window(&h).align, "off at first");
+    h.get_by_label("Align to data").click();
     h.run_steps(2);
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
     h.run_steps(3);
     assert_eq!(stored(&h), (false, false), "cancelled: not kept");
+    h.state_mut().store.set_bool("load/normalize", true);
     h.state_mut().paste_text(&text);
     h.run_steps(3);
-    assert!(!frame(&h).normalize);
-    h.get_by_label("Align the chord with the x axis").click();
-    h.run_steps(2);
+    assert!(load_window(&h).align, "an earlier version's Normalize");
     load_offered(&mut h);
     assert_eq!(stored(&h), (false, true));
     h.state_mut().paste_text(&text);
     h.run_steps(3);
-    assert_eq!(frame(&h), spline_airfoil_designer::io::LoadFrame { normalize: false, align: true }, "the last choice");
-    let checked = egui_kittest::kittest::NodeT::accesskit_node(&h.get_by_label("Align the chord with the x axis")).toggled();
+    assert!(load_window(&h).align, "the last choice");
+    let checked = egui_kittest::kittest::NodeT::accesskit_node(&h.get_by_label("Align to data")).toggled();
     assert_eq!(checked, Some(egui::accesskit::Toggled::True), "drawn checked");
+    h.get_by_label("Align to data").click();
+    h.run_steps(2);
+    load_offered(&mut h);
+    assert_eq!(stored(&h), (false, false), "cleared again");
 }
 
 /// A box changed while the preview shows a mistake keeps it on the mistake,
@@ -3814,7 +3795,7 @@ fn a_box_changed_keeps_the_preview_on_the_mistake_shown() {
     h.run_steps(3);
     let b = load_window(&h).view.shown.unwrap();
     assert!(inside(&b, mistake(&h)) && b.width() < 0.5 * 250.0, "{b:?}");
-    h.get_by_label("Normalize to unit chord").click();
+    h.get_by_label("Align to data").click();
     h.run_steps(3);
     let b = load_window(&h).view.shown.unwrap();
     assert!(inside(&b, mistake(&h)) && b.width() < 0.5, "zoomed to the mistake where it lies now: {b:?} {:?}", mistake(&h));
@@ -3824,7 +3805,7 @@ fn a_box_changed_keeps_the_preview_on_the_mistake_shown() {
     }
     h.run_steps(3);
     let b = load_window(&h).view.shown.unwrap();
-    assert!(b.min()[0] < 0.0 && b.max()[0] > 0.9 && b.width() < 2.0, "the whole airfoil: {b:?}");
+    assert!(b.min()[0] < 0.0 && b.max()[0] > 1.0 && b.width() < 2.0, "the whole airfoil: {b:?}");
 }
 
 /// The load window for several files, open.
@@ -3902,11 +3883,11 @@ fn several_files_wait_in_one_load_window() {
         m.report_mut().unwrap().accept[0] = false;
     }
     h.run_steps(2);
-    // c.dat: why it is not loaded, and the boxes that place the others.
+    // c.dat: why it is not loaded, and the box that places the others.
     h.get_by_role_and_label(egui::accesskit::Role::ListItem, "c.dat").click();
     h.run_steps(3);
     assert!(h.query_by_label_contains("No coordinates in c.dat: the file needs x y pairs, one point per line. It is not loaded; the other files are.").is_some());
-    assert!(h.query_by_label("Normalize to unit chord").is_some());
+    assert!(h.query_by_label("Align to data").is_some());
     shot(&mut h, "s_load_many_unread");
     // Up moves the selection while the list has the keys; b keeps its checks.
     key(&mut h, egui::Key::ArrowUp, egui::Modifiers::NONE);
@@ -3914,22 +3895,24 @@ fn several_files_wait_in_one_load_window() {
     let many = load_many_window(&h);
     assert_eq!(many.selected, 1, "Up selects b.dat");
     assert_eq!(many.report().unwrap().accept, [false], "b.dat keeps its own checks");
-    // Normalize places every file.
-    h.get_by_label("Normalize to unit chord").click();
+    // Align to data places every file.
+    h.get_by_label("Align to data").click();
     h.run_steps(3);
-    assert!(load_many_window(&h).frame.normalize);
+    assert!(load_many_window(&h).align);
     let b_loads = load_many_window(&h).report().unwrap().loads().to_vec();
     assert!((spline_airfoil_designer::geometry::Chord::of(&b_loads).unwrap().length() - 1.0).abs() < 1e-9, "b.dat at unit chord");
     h.get_by_label("Load 2 airfoils").click();
     h.run_steps(3);
     assert!(h.state().dialog.is_none());
-    assert_eq!(h.state().status, "Loaded 2 airfoils, normalized | 1 could not be read");
+    assert_eq!(h.state().status, "Loaded 2 airfoils, aligned | 1 could not be read");
     let airfoils = h.state().projects.airfoils();
     assert_eq!(airfoils.len(), 2);
-    assert_eq!(airfoils[1].outline.coordinates, b_loads, "b.dat as read (its mistake left in), normalized");
+    assert!(airfoils.iter().all(|a| a.align == Some(spline_airfoil_designer::project::AlignTo::Data)));
+    let b_read = spline_airfoil_designer::io::parse_airfoil_text(&std::fs::read_to_string(&b).unwrap(), None).unwrap().read_points;
+    assert_eq!(airfoils[1].outline.coordinates, b_read, "b.dat as read, its mistake left in");
     assert_eq!(airfoils[1].outline.coordinates.len(), b_points);
     assert_eq!(h.state().airfoil.as_ref().unwrap().name, "a", "the first is shown");
-    assert!(h.state().store.bool("load/normalize", false), "the box is kept");
+    assert!(h.state().store.bool("load/align", false), "the box is kept");
     assert!(h.state().messages.shown(true).any(|m| m.text.starts_with("No coordinates in c.dat")), "the message log says why");
     let keys: Vec<_> = airfoils.iter().map(|a| a.key).collect();
     assert!(keys.iter().all(|k| h.state().explorer.open_airfoils.contains(k)), "each airfoil's folder opens");
@@ -4643,7 +4626,7 @@ fn naca0012_without_nose(h: &mut Harness<'static, App>) {
     use spline_airfoil_designer::bspline_varpro::airfoil::Naca4;
     let mut points: Vec<spline_airfoil_designer::Vec2> = Naca4::new("0012", true).unwrap().points(81).into_iter().map(|p| p.map(|v| (v * 1e6).round_ties_even() / 1e6)).collect();
     points.remove(80);
-    assert!(h.state_mut().set_airfoil(points, "naca0012_no_nose", "NACA 0012 without its nose point", 6, "", "Created"));
+    assert!(h.state_mut().set_airfoil(outline(points, "naca0012_no_nose", "NACA 0012 without its nose point", 6), "", "Created", false));
     h.state_mut().settings.sections.value.set(2);
     h.state_mut().settings.control_points.value.set(10);
     h.run_steps(2);
@@ -5002,7 +4985,7 @@ fn phase_10_shots() {
 /// column, Down and Up); the Chart shows runs. No setting turns it off.
 #[test]
 fn airfoils_are_folders_of_their_runs() {
-    use crate::runs::{AIRFOIL_COLUMN, CONTROL_POINTS_COLUMN, MAX_DEVIATION_COLUMN, RUN_COLUMN};
+    use crate::runs::{ALIGNMENT_COLUMN, AIRFOIL_COLUMN, CONTROL_POINTS_COLUMN, MAX_DEVIATION_COLUMN, RUN_COLUMN};
     use egui_kittest::kittest::Queryable;
     let (mut h, ids) = three_airfoils();
     assert!(h.state().store.value("explorer/group").is_none(), "no setting");
@@ -5022,9 +5005,11 @@ fn airfoils_are_folders_of_their_runs() {
     let best_cells = crate::runs::row(&best, h.state().projects.of_row(best.airfoil));
     assert_eq!(cell(0, MAX_DEVIATION_COLUMN), best_cells[MAX_DEVIATION_COLUMN].1);
     assert_eq!(cell(0, CONTROL_POINTS_COLUMN), best_cells[CONTROL_POINTS_COLUMN].1);
-    // Every other cell is blank, and so is every cell of 4415 but its name.
-    assert!((0..crate::runs::COLUMNS.len()).filter(|c| ![RUN_COLUMN, AIRFOIL_COLUMN, MAX_DEVIATION_COLUMN, CONTROL_POINTS_COLUMN].contains(c)).all(|c| cell(0, c).is_empty()));
-    assert!((0..crate::runs::COLUMNS.len()).filter(|c| ![RUN_COLUMN, AIRFOIL_COLUMN].contains(c)).all(|c| cell(2, c).is_empty()));
+    // Its alignment is its own. Every other cell is blank, and so is every
+    // cell of 4415 but its name and alignment.
+    assert_eq!([cell(0, ALIGNMENT_COLUMN), cell(2, ALIGNMENT_COLUMN)], ["Original", "Original"]);
+    assert!((0..crate::runs::COLUMNS.len()).filter(|c| ![RUN_COLUMN, AIRFOIL_COLUMN, ALIGNMENT_COLUMN, MAX_DEVIATION_COLUMN, CONTROL_POINTS_COLUMN].contains(c)).all(|c| cell(0, c).is_empty()));
+    assert!((0..crate::runs::COLUMNS.len()).filter(|c| ![RUN_COLUMN, AIRFOIL_COLUMN, ALIGNMENT_COLUMN].contains(c)).all(|c| cell(2, c).is_empty()));
     assert!(h.query_by_label("3 airfoils, 3 runs").is_some(), "the count");
     // Selecting an airfoil's row shows its best run.
     h.state_mut().select_run(Row::Airfoil(ids[0]));
@@ -5586,7 +5571,7 @@ fn airfoil_rows_are_said_as_airfoils() {
 
 /// Phase 10 review: an airfoil not fitted is filtered by its name alone,
 /// the words of the text and the Airfoil column's filter, whose popup
-/// lists it; a condition on another column (of values it has none of)
+/// lists it, and by its alignment the same; a condition on another column (of values it has none of)
 /// leaves it shown, as leaving out that column's values does.
 #[test]
 fn an_airfoil_not_fitted_is_filtered_by_its_name() {
@@ -5609,6 +5594,13 @@ fn an_airfoil_not_fitted_is_filtered_by_its_name() {
     h.state_mut().clear_filters();
     h.state_mut().explorer.filters.text = "2412".into();
     assert!(!listed(&mut h), "the words of the text");
+    h.state_mut().clear_filters();
+    // Its alignment is a value it has.
+    h.state_mut().align(crate::align::Scope::Row(Row::Airfoil(ids[2])), Some(spline_airfoil_designer::project::AlignTo::Data));
+    let values: Vec<String> = h.state().column_values(crate::runs::ALIGNMENT_COLUMN).into_iter().map(|v| v.text).collect();
+    assert!(values.contains(&"Data".to_string()), "{values:?}");
+    h.state_mut().explorer.filters.excluded.insert(crate::runs::ALIGNMENT_COLUMN, ["Data".to_string()].into_iter().collect());
+    assert!(!listed(&mut h), "left out by the Alignment column");
 }
 
 /// Phase 10 review: the airfoils open are of one project: another
@@ -9839,7 +9831,7 @@ fn a_clockwise_outlines_side_names_stand_at_mid_chord_and_stay_in_view_as_it_zoo
     use spline_airfoil_designer::Vec2;
     let points: Vec<Vec2> = Naca4::new("4424", true).unwrap().points(81).into_iter().rev().map(|p| p.map(|v| (v * 1e6).round_ties_even() / 1e6)).collect();
     let mut h = harness_of(1500.0, 950.0);
-    assert!(h.state_mut().set_airfoil(points.clone(), "naca4424_cw", "NACA 4424", 6, "", "Created"));
+    assert!(h.state_mut().set_airfoil(outline(points.clone(), "naca4424_cw", "NACA 4424", 6), "", "Created", false));
     h.run_steps(3);
     // The data points either side of x/c 0.5 on each side, nearest the
     // nose: the lower side's (y < 0) first, then the upper side's.
@@ -11386,25 +11378,32 @@ fn a_notice_says_what_to_do_next() {
     h.run_steps(2);
 }
 
+/// An outline of `points` for [`App::set_airfoil`].
+#[cfg(test)]
+fn outline(points: Vec<spline_airfoil_designer::Vec2>, filename: &str, name: &str, precision: i32) -> spline_airfoil_designer::geometry::Outline {
+    spline_airfoil_designer::geometry::Outline { coordinates: points, filename: filename.into(), name: name.into(), precision }
+}
+
 /// After a fit of an airfoil at unit chord whose curve's chord does not
 /// run from (0, 0) to (1, 0) (a cambered section, 6 decimals), the report
-/// offers Normalize and align to curve for that run alone, saying what is
+/// offers Align to curve for that run alone, saying what is
 /// off in the owner's words; points in their own units (millimetres,
-/// turned) are offered nothing. The button transforms the shown run on
+/// turned) are offered nothing. The button aligns the shown run to
 /// its own curve's chord: its curve's nose is shown at (0, 0) and its
 /// trailing edge at (1, 0) to 1e-12, its data with it, so its deviations
 /// in chords hold to 1e-12; the airfoil's stored points and the other run
 /// stay as they were, the transform saves and reads back, the status line
 /// and the message log say what was done, the notice is gone and the
-/// report says the run is shown transformed. Revert shows the run exactly
+/// report says the run is shown aligned. Revert shows the run exactly
 /// as fitted again, and the notice is back.
 #[test]
-fn normalize_and_align_transforms_the_shown_run_alone() {
-    use crate::report::{NoticeAction, NORMALIZE_AND_ALIGN, NORMALIZE_AND_ALIGN_TIP, REVERT, SHOWN_TRANSFORMED};
+fn align_to_curve_aligns_the_shown_run_alone() {
+    use crate::report::{NoticeAction, ALIGN_TO_CURVE, ALIGN_TO_CURVE_TIP, REVERT, SHOWN_ON_CURVE};
     use egui_kittest::kittest::Queryable;
     use spline_airfoil_designer::geometry::Chord;
+    use spline_airfoil_designer::project::{AlignTo, Transform};
     use spline_airfoil_designer::Vec2;
-    let offered = |app: &App| app.notices().into_iter().find(|n| n.actions.iter().any(|(_, a)| *a == NoticeAction::NormalizeAndAlign));
+    let offered = |app: &App| app.notices().into_iter().find(|n| n.actions.iter().any(|(_, a)| *a == NoticeAction::AlignToCurve));
     let fit = |h: &mut Harness<'static, App>, count: usize| {
         h.state_mut().settings.control_points.value.set(count);
         h.run_steps(2);
@@ -11421,13 +11420,13 @@ fn normalize_and_align_transforms_the_shown_run_alone() {
         .map(|q| Vec2::new(30.0, 8.0) + 250.0 * Vec2::new(cos * q.x - sin * q.y, sin * q.x + cos * q.y))
         .map(|p| p.map(|v| (v * 1e3).round_ties_even() / 1e3))
         .collect();
-    assert!(h.state_mut().set_airfoil(mm, "naca4415_mm", "NACA 4415", 3, "", "Created"));
+    assert!(h.state_mut().set_airfoil(outline(mm, "naca4415_mm", "NACA 4415", 3), "", "Created", false));
     fit(&mut h, 12);
     assert!(offered(h.state()).is_none(), "{:?}", h.state().notices());
     // At unit chord by its farthest point, 6 decimals.
     let placed = Chord::of(&unit).unwrap();
     let data: Vec<Vec2> = unit.iter().map(|&q| placed.place(q).map(|v| (v * 1e6).round_ties_even() / 1e6)).collect();
-    assert!(h.state_mut().set_airfoil(data.clone(), "naca4415", "NACA 4415", 6, "", "Created"));
+    assert!(h.state_mut().set_airfoil(outline(data.clone(), "naca4415", "NACA 4415", 6), "", "Created", false));
     // Two runs of the airfoil; the second is shown.
     fit(&mut h, 10);
     fit(&mut h, 12);
@@ -11440,15 +11439,15 @@ fn normalize_and_align_transforms_the_shown_run_alone() {
     let notice = offered(h.state()).unwrap_or_else(|| panic!("{:?}", h.state().notices()));
     assert_eq!(Some(notice.text.clone()), crate::report::chord_off(&chord, 5e-7));
     assert!(notice.text.starts_with("On the fitted curve, the nose is ") && notice.text.ends_with(". This moves this run only."), "{}", notice.text);
-    assert_eq!(notice.actions, [(NORMALIZE_AND_ALIGN.to_string(), NoticeAction::NormalizeAndAlign)]);
-    assert_eq!(NoticeAction::NormalizeAndAlign.tooltip(), Some(NORMALIZE_AND_ALIGN_TIP));
-    assert!(h.query_by_label(SHOWN_TRANSFORMED).is_none());
-    shot(&mut h, "normalize_and_align_notice");
-    h.get_by_label(NORMALIZE_AND_ALIGN).click();
+    assert_eq!(notice.actions, [(ALIGN_TO_CURVE.to_string(), NoticeAction::AlignToCurve)]);
+    assert_eq!(NoticeAction::AlignToCurve.tooltip(), Some(ALIGN_TO_CURVE_TIP));
+    assert!(h.query_by_label(SHOWN_ON_CURVE).is_none());
+    shot(&mut h, "align_to_curve_notice");
+    h.get_by_label(ALIGN_TO_CURVE).click();
     h.run_steps(3);
     let app = h.state();
     let run = app.projects.run(3).unwrap().clone();
-    assert_eq!(run.transform, Some(chord));
+    assert_eq!(run.transform, Some(Transform { to: AlignTo::Curve, chord }));
     assert_eq!(run.result, stored.result, "the curve is stored as fitted");
     let shown = app.fit.clone().unwrap();
     let on = Chord::of_curves(&shown.curves()).unwrap();
@@ -11470,18 +11469,18 @@ fn normalize_and_align_transforms_the_shown_run_alone() {
     let bytes = spline_airfoil_designer::project::v3::project_bytes(file).unwrap();
     let spline_airfoil_designer::project::v3::Opened::Current(reader) = spline_airfoil_designer::project::v3::open(bytes).unwrap() else { panic!("format 4") };
     let read = reader.finish().unwrap().project;
-    assert_eq!(read.run(3).unwrap().transform, Some(chord));
+    assert_eq!(read.run(3).unwrap().transform, Some(Transform { to: AlignTo::Curve, chord }));
     assert_eq!(read.run(2).unwrap().transform, None);
     // Said, and the notice gone; the report says how the run is shown.
     assert!(offered(app).is_none(), "{:?}", app.notices());
-    assert_eq!(app.status.as_str(), "Run 3 normalized and aligned to its fitted curve.");
-    let said = crate::report::transformed_words(3, &chord);
-    assert!(said.starts_with("Run 3 normalized and aligned to its fitted curve (nose "), "{said}");
+    assert_eq!(app.status.as_str(), "Run 3 aligned to its fitted curve.");
+    let said = crate::report::aligned_words(3, &chord);
+    assert!(said.starts_with("Run 3 aligned to its fitted curve (nose "), "{said}");
     assert!(app.messages.text(false).contains(&said));
-    assert!(h.query_by_label(SHOWN_TRANSFORMED).is_some());
+    assert!(h.query_by_label(SHOWN_ON_CURVE).is_some());
     // The profile and the trace draw the points as the run shows them.
     assert_eq!(app.main_plot.data(), airfoil.coordinates.as_slice());
-    shot(&mut h, "normalize_and_align_applied");
+    shot(&mut h, "align_to_curve_applied");
     // The other run shows the points as they are stored, and this one
     // shows them transformed again.
     h.state_mut().show_run(&other);
@@ -11493,8 +11492,8 @@ fn normalize_and_align_transforms_the_shown_run_alone() {
     h.run_steps(2);
     assert_eq!(h.state().fit.as_ref().map(|f| &f.section_control_points), Some(&shown.section_control_points));
     assert_eq!(h.state().main_plot.data().first(), Some(&chord.place(data[0])));
-    // A fit with a transformed run on screen is of the points as stored,
-    // and its run is not transformed.
+    // A fit with an aligned run on screen is of the points as stored, and
+    // its run is aligned as its airfoil is: not.
     fit(&mut h, 14);
     let app = h.state();
     let fourth = app.projects.run(4).unwrap();
@@ -11512,7 +11511,263 @@ fn normalize_and_align_transforms_the_shown_run_alone() {
     assert_eq!(app.airfoil.as_ref().unwrap().coordinates, data);
     assert_eq!(app.status.as_str(), "Run 3 reverted to the airfoil's points as they are.");
     assert!(offered(app).is_some());
-    assert!(h.query_by_label(SHOWN_TRANSFORMED).is_none());
+    assert!(h.query_by_label(SHOWN_ON_CURVE).is_none());
+}
+
+/// Three airfoils as drawings have them (millimetres, turned, moved off
+/// the origin), as read, the last on screen; Fit spline set to 10 control
+/// points.
+#[cfg(test)]
+fn turned_airfoils() -> (Harness<'static, App>, Vec<spline_airfoil_designer::project::AirfoilKey>) {
+    let mut h = harness();
+    for (code, degrees) in [("0012", 3.0), ("2412", -5.0), ("4415", 8.0)] {
+        let naca = spline_airfoil_designer::bspline_varpro::airfoil::Naca4::new(code, true).unwrap().points(41);
+        let text = drawn(code, &naca, 250.0, degrees, (40.0, -15.0), 4);
+        let points = spline_airfoil_designer::io::parse_airfoil_text(&text, None).unwrap().read_points;
+        assert!(h.state_mut().set_airfoil(outline(points, &format!("naca{code}"), code, 4), "", "Created", false));
+        h.run_steps(2);
+    }
+    h.state_mut().settings.control_points.value.set(10);
+    h.run_steps(2);
+    let ids = h.state().projects.airfoils().iter().map(|a| a.key).collect();
+    (h, ids)
+}
+
+/// The log's Align icon opens the three-way choice: Original, Data or
+/// Curve, over All airfoils and over the selection, each showing what all
+/// of them have. Aligning moves every airfoil and every run of the scope
+/// in one step, and nothing that is stored; the log's Alignment column
+/// says what each has, on the airfoils' rows too; Original shows the
+/// points exactly as read again.
+#[test]
+fn all_airfoils_or_the_selected_ones_align_at_once() {
+    use crate::align::Scope;
+    use spline_airfoil_designer::geometry::Chord;
+    use spline_airfoil_designer::project::AlignTo;
+    use spline_airfoil_designer::Vec2;
+    use egui_kittest::kittest::Queryable;
+    let (mut h, ids) = turned_airfoils();
+    h.state_mut().fit_airfoils(false);
+    finish(&mut h);
+    let before = h.state().projects.file.clone().unwrap();
+    assert_eq!(before.runs.len(), 3);
+    let unit = |c: Chord, within: f64| c.leading.norm() < within && (c.trailing - Vec2::new(1.0, 0.0)).norm() < within;
+    let has = |h: &Harness<'static, App>| -> Vec<(Option<AlignTo>, Option<AlignTo>)> {
+        let app = h.state();
+        ids.iter().map(|&k| (app.projects.file.as_ref().unwrap().airfoil(k).unwrap().align, app.projects.runs().iter().find(|r| r.airfoil == k).unwrap().aligned_to())).collect()
+    };
+    let stored = |h: &Harness<'static, App>| {
+        let file = h.state().projects.file.as_ref().unwrap();
+        assert!(file.airfoils.iter().zip(&before.airfoils).all(|(a, b)| a.outline == b.outline), "the points are kept as read");
+        assert!(file.runs.iter().zip(&before.runs).all(|(a, b)| a.result == b.result && a.cut == b.cut), "and the curves as fitted");
+    };
+    // A cell of the popover: of All airfoils (0) or of the selection (1).
+    let choose = |h: &mut Harness<'static, App>, row: usize, label: &str| {
+        if h.query_by_label("All 3 airfoils").is_none() {
+            h.get_by_label("Align airfoils").click();
+            h.run_steps(4);
+            shot(h, "align_popover_open");
+        }
+        let title = rects_of(h, "All 3 airfoils")[0];
+        let mut cells: Vec<egui::Rect> = rects_of(h, label).into_iter().filter(|r| r.top() > title.top() && r.top() < title.top() + 160.0 && r.left() > title.left() - 4.0 && r.right() < title.left() + crate::theme::size::ALIGN_POPOVER + 4.0).collect();
+        cells.sort_by(|a, b| a.top().total_cmp(&b.top()));
+        assert_eq!(cells.len(), 2, "{label}: {cells:?}");
+        let at = cells[row].center();
+        click_at(h, at.x, at.y);
+        h.run_steps(2);
+    };
+    h.state_mut().projects.selected.clear();
+    h.run_steps(2);
+    choose(&mut h, 0, "Original");
+    assert_eq!(has(&h), [(None, None); 3], "as they were");
+    shot(&mut h, "align_popover");
+    // Nothing is selected: the second choice does nothing.
+    choose(&mut h, 1, "Data");
+    assert_eq!(has(&h), [(None, None); 3]);
+    choose(&mut h, 0, "Data");
+    assert_eq!(has(&h), [(Some(AlignTo::Data), Some(AlignTo::Data)); 3], "every airfoil, not the one on screen alone");
+    assert_eq!(h.state().status, "Aligned to data: 3 airfoils and 3 runs");
+    assert_eq!(h.state().alignment_of(Scope::All), Some(Some(AlignTo::Data)));
+    stored(&h);
+    assert!(unit(Chord::of(&h.state().airfoil.as_ref().unwrap().coordinates).unwrap(), 1e-12), "the points on screen");
+    shot(&mut h, "align_all_data");
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    h.run_steps(2);
+    assert!(h.query_by_label("All 3 airfoils").is_none(), "Esc closes the popover");
+
+    // Two airfoils selected: those alone, with their runs.
+    h.state_mut().projects.selected = [Row::Airfoil(ids[0]), Row::Airfoil(ids[2])].into_iter().collect();
+    h.run_steps(2);
+    choose(&mut h, 1, "Curve");
+    let (data, curve) = ((Some(AlignTo::Data), Some(AlignTo::Data)), (Some(AlignTo::Curve), Some(AlignTo::Curve)));
+    assert_eq!(has(&h), [curve, data, curve]);
+    assert_eq!(h.state().status, "Aligned to curve: 2 airfoils and 2 runs");
+    assert_eq!(h.state().alignment_of(Scope::All), None, "they differ: none chosen for all");
+    assert_eq!(h.state().alignment_of(Scope::Selected), Some(Some(AlignTo::Curve)));
+    stored(&h);
+    shot(&mut h, "align_selected_curve");
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    for run in h.state().projects.runs() {
+        let on = Chord::of_curves(&run.shown_result().curves()).unwrap();
+        assert_eq!(unit(on, 1e-12), run.aligned_to() == Some(AlignTo::Curve), "run {}: {on:?}", run.number);
+        assert!(unit(on, 2e-2), "run {}: {on:?}", run.number);
+    }
+    // What is drawn: the shown run's points, on its curve's chord.
+    let shown = h.state().projects.shown().unwrap().clone();
+    assert_eq!(shown.airfoil, ids[2]);
+    let chord = shown.transform.unwrap().chord;
+    let points = &before.airfoils[2].outline.coordinates;
+    assert!(h.state().main_plot.data().iter().zip(points).all(|(p, q)| (p - chord.place(*q)).norm() < 1e-12));
+    assert!(h.state().main_plot.axes_in_chords());
+
+    // The column: a run's cell, and an airfoil row's of what it is.
+    let table = h.state_mut().table();
+    let cell = |row: Row| table.rows.iter().find(|(id, _)| *id == row).map(|(_, cells)| cells[crate::runs::ALIGNMENT_COLUMN].1.clone()).unwrap_or_else(|| panic!("{row:?} is listed"));
+    assert_eq!([cell(Row::Run(1)), cell(Row::Run(2)), cell(Row::Airfoil(ids[0])), cell(Row::Airfoil(ids[1]))], ["Curve", "Data", "Curve", "Data"]);
+
+    // A run alone: its airfoil and the others stay.
+    h.state_mut().projects.selected = [Row::Run(2)].into_iter().collect();
+    h.state_mut().align(Scope::Selected, None);
+    assert_eq!(has(&h), [curve, (Some(AlignTo::Data), None), curve]);
+    // The row menu's scope: a row outside the selection alone, one in it
+    // with the selection.
+    h.state_mut().align(Scope::Row(Row::Airfoil(ids[0])), None);
+    assert_eq!(has(&h), [(None, None), (Some(AlignTo::Data), None), curve]);
+
+    // All of them back: exactly as they were.
+    h.state_mut().align(Scope::All, None);
+    h.run_steps(2);
+    assert_eq!(h.state().status, "Reverted to original: 3 airfoils and 3 runs");
+    assert_eq!(has(&h), [(None, None); 3]);
+    let after = h.state().projects.file.clone().unwrap();
+    assert_eq!((&after.airfoils, &after.runs), (&before.airfoils, &before.runs));
+    assert_eq!(h.state().airfoil.as_ref().unwrap().coordinates, *points);
+    assert!(!h.state().main_plot.axes_in_chords());
+}
+
+/// A fit of an aligned airfoil is of its points as read, and its run is
+/// aligned as the airfoil is: the curve is the one fitted before the
+/// airfoil was aligned, to the last bit. Nothing aligns while a fit runs,
+/// and the plots draw one airfoil in one place throughout.
+#[test]
+fn a_fit_of_an_aligned_airfoil_is_of_its_points_as_read() {
+    use crate::align::Scope;
+    use spline_airfoil_designer::geometry::Chord;
+    use spline_airfoil_designer::project::AlignTo;
+    for to in [AlignTo::Data, AlignTo::Curve] {
+        let (mut h, ids) = turned_airfoils();
+        h.state_mut().on_fit();
+        finish(&mut h);
+        let plain = h.state().projects.run(1).unwrap().clone();
+        h.state_mut().align(Scope::All, Some(to));
+        h.run_steps(2);
+        h.state_mut().live_mode = crate::job::LiveMode::Detailed;
+        h.state_mut().on_fit();
+        h.run_steps(2);
+        if h.state().fitting() {
+            h.state_mut().align(Scope::All, None);
+            assert_eq!(h.state().projects.airfoils()[0].align, Some(to), "a fit runs");
+            let drawn = Chord::of(h.state().main_plot.data()).unwrap();
+            assert!((drawn.length() - 1.0).abs() < 1e-12 && drawn.leading.norm() < 1e-12, "the points on their own chord while it fits: {drawn:?}");
+        }
+        finish(&mut h);
+        let app = h.state();
+        assert_eq!(app.projects.runs().len(), 1, "the same fit takes its place");
+        let run = app.projects.run(1).unwrap();
+        assert_eq!((run.airfoil, run.aligned_to()), (ids[2], Some(to)));
+        assert_eq!(run.result.section_control_points, plain.result.section_control_points);
+        assert_eq!(app.fit.as_ref(), Some(&*run.shown_result()));
+        let nose = Chord::of_curves(&app.fit.as_ref().unwrap().curves()).unwrap();
+        assert!(nose.leading.norm() < if to == AlignTo::Curve { 1e-12 } else { 2e-2 }, "{nose:?}");
+        // A sweep and a batch: their runs too.
+        {
+            let s = &mut h.state_mut().settings;
+            s.control_points.toggle(true);
+            s.control_points.end.set(12);
+        }
+        h.run_steps(2);
+        h.state_mut().fit_airfoils(false);
+        finish(&mut h);
+        let app = h.state();
+        assert_eq!(app.projects.runs().len(), 9);
+        assert!(app.projects.runs().iter().all(|r| r.aligned_to() == Some(to)));
+        let shown = app.projects.shown().unwrap();
+        assert_eq!(app.fit.as_ref(), Some(&*shown.shown_result()));
+        shot(&mut h, &format!("align_sweep_{}", if to == AlignTo::Data { "data" } else { "curve" }));
+    }
+}
+
+/// Align is in the Edit menu, for all airfoils and for the selection, and
+/// in the log's row menu, with the alignment they have checked.
+#[test]
+fn align_is_in_the_edit_and_row_menus() {
+    use egui_kittest::kittest::Queryable;
+    use spline_airfoil_designer::project::AlignTo;
+    let (mut h, ids) = turned_airfoils();
+    h.state_mut().projects.selected = [Row::Airfoil(ids[1])].into_iter().collect();
+    h.run_steps(2);
+    let aligned = |h: &Harness<'static, App>| -> Vec<Option<AlignTo>> { h.state().projects.airfoils().iter().map(|a| a.align).collect() };
+    key(&mut h, egui::Key::E, egui::Modifiers::ALT);
+    h.run_steps(2);
+    h.get_by_label("Align all airfoils").click();
+    h.run_steps(4);
+    shot(&mut h, "align_edit_menu");
+    h.get_by_label("Align to data").click();
+    h.run_steps(3);
+    assert_eq!(aligned(&h), [Some(AlignTo::Data); 3]);
+    // By its access keys: E, S, O.
+    key(&mut h, egui::Key::E, egui::Modifiers::ALT);
+    h.run_steps(2);
+    key(&mut h, egui::Key::S, egui::Modifiers::NONE);
+    h.run_steps(4);
+    key(&mut h, egui::Key::O, egui::Modifiers::NONE);
+    h.run_steps(3);
+    assert_eq!(aligned(&h), [Some(AlignTo::Data), None, Some(AlignTo::Data)]);
+    // The row menu of an airfoil outside the selection: it alone.
+    let cell = run_cell(&h, "naca0012").or_else(|| rects_of(&h, "naca0012").into_iter().find(|r| h.state().explorer.table_rect.contains(r.center()))).expect("naca0012's row");
+    let pos = cell.center();
+    h.input_mut().events.push(egui::Event::PointerMoved(pos));
+    h.run_steps(1);
+    for pressed in [true, false] {
+        h.input_mut().events.push(egui::Event::PointerButton { pos, button: egui::PointerButton::Secondary, pressed, modifiers: Default::default() });
+        h.run_steps(1);
+    }
+    h.run_steps(2);
+    h.get_by_label("Align").click();
+    h.run_steps(4);
+    shot(&mut h, "align_row_menu");
+    h.get_by_label("Align to curve").click();
+    h.run_steps(3);
+    assert_eq!(aligned(&h)[0], Some(AlignTo::Curve));
+}
+
+/// An airfoil loaded with the box checked that the project already has is
+/// aligned where it was not, its runs with it, and left as it is where it
+/// was aligned to its curve; with the box cleared nothing it has changes.
+#[test]
+fn loading_an_airfoil_again_aligns_what_was_not() {
+    use crate::align::Scope;
+    use spline_airfoil_designer::project::AlignTo;
+    let text = drawn_naca(250.0, 12.0, (40.0, -15.0), 3);
+    let mut h = harness();
+    h.run_steps(2);
+    let load = |h: &mut Harness<'static, App>, align: bool| {
+        h.state_mut().store.set_bool("load/align", align);
+        h.state_mut().paste_text(&text);
+        load_offered(h);
+        let app = h.state();
+        assert_eq!(app.projects.airfoils().len(), 1);
+        (app.projects.airfoils()[0].align, app.projects.runs().first().and_then(|r| r.aligned_to()))
+    };
+    assert_eq!(load(&mut h, false), (None, None));
+    h.state_mut().settings.control_points.value.set(10);
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    assert_eq!(load(&mut h, true), (Some(AlignTo::Data), Some(AlignTo::Data)));
+    assert_eq!(load(&mut h, false), (Some(AlignTo::Data), Some(AlignTo::Data)));
+    h.state_mut().align(Scope::All, Some(AlignTo::Curve));
+    assert_eq!(load(&mut h, true), (Some(AlignTo::Curve), Some(AlignTo::Curve)));
 }
 
 /// The floating notice covers none of the airfoil: its points and curve
@@ -12099,7 +12354,6 @@ fn dialog_states(width: f32, height: f32, mode: crate::theme::ThemeMode, prefix:
         (
             "load_placed",
             Box::new(|h| {
-                h.state_mut().store.set_bool("load/normalize", true);
                 h.state_mut().store.set_bool("load/align", true);
                 h.state_mut().open_bytes("drawn.dat", drawn_naca(250.0, 3.0, (40.0, -15.0), 3).as_bytes(), None);
             }),
@@ -14522,11 +14776,11 @@ fn the_selected_runs_save_their_splines_to_a_folder() {
     h.state_mut().save_splines_to(plan, best_dir.path().to_path_buf());
     assert!(same_points(&spline_points(&best_dir.path().join(&name)), &best.result.section_control_points));
 
-    // A transformed run: written as it is shown, mapped onto its unit chord.
+    // An aligned run: written as it is shown, mapped onto its unit chord.
     let number = runs.iter().find(|r| r.airfoil == ids[0]).unwrap().number;
     let run = h.state().projects.run(number).unwrap().clone();
     h.state_mut().show_run(&run);
-    h.state_mut().normalize_and_align();
+    h.state_mut().align_shown_to_curve();
     h.run_steps(2);
     let transformed = h.state().projects.run(number).unwrap().clone();
     assert!(transformed.transform.is_some());
@@ -14863,16 +15117,16 @@ fn readme_media() {
         s.tolerance = 1e-5;
         h.run_steps(3);
     };
-    // Normalize and align to curve, which the report offers for these
+    // Align to curve, which the report offers for these
     // cambered sections: the notice is gone. The view, held where it was,
     // follows the moved data again (autoscale, a double-click).
     let align = |h: &mut Harness<'static, App>| {
-        h.state_mut().normalize_and_align();
+        h.state_mut().align_shown_to_curve();
         h.run_steps(2);
         h.state_mut().main_plot.view.autoscale();
         h.run_steps(4);
-        assert!(h.state().status.contains("normalized and aligned"), "{}", h.state().status);
-        let offered = h.state().notices().into_iter().any(|n| n.actions.iter().any(|(_, a)| *a == crate::report::NoticeAction::NormalizeAndAlign));
+        assert!(h.state().status.contains("aligned to its fitted curve"), "{}", h.state().status);
+        let offered = h.state().notices().into_iter().any(|n| n.actions.iter().any(|(_, a)| *a == crate::report::NoticeAction::AlignToCurve));
         assert!(!offered, "no notice left");
     };
 

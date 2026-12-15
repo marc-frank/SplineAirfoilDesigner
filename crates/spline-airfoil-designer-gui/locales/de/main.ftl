@@ -34,6 +34,8 @@ menu-copy-runs = Ausgewählte Läufe &kopieren
 menu-delete-runs = Ausgewählte Läufe &löschen
 menu-paste-airfoil = Profil &einfügen
 menu-remove-airfoil = Profil aus dem Projekt ent&fernen
+menu-align-all = &Alle Profile ausrichten
+menu-align-selected = A&uswahl ausrichten
 menu-preferences = &Optionen...
 
 menu-fit-spline = &Spline anpassen

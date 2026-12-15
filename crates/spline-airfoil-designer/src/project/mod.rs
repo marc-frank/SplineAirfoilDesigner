@@ -23,7 +23,7 @@ mod said;
 pub mod v3;
 pub mod wire;
 
-pub use model::{AirfoilKey, LoadedProject, MixSource, ProjectAirfoil, ProjectFile, Run, Search, SearchOutcomeStored};
+pub use model::{AirfoilKey, AlignTo, Aligned, LoadedProject, MixSource, ProjectAirfoil, ProjectFile, Run, Search, SearchOutcomeStored, Transform};
 
 /// The extension a project is saved with: `library.splineairfoil`.
 pub const EXTENSION: &str = "splineairfoil";

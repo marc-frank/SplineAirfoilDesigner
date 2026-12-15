@@ -22,56 +22,36 @@ dialogs-airfoils-not-loaded = Abgebrochen: Die Profile wurden nicht geladen
 
 # Was die Statuszeile nach dem Verb sagt, wenn ein Profil geladen wird.
 # $corrections: none, as-read, its, all, some ($made von $all);
-# $placed: none, normalized, aligned, both. Nie beide none.
+# $placed: none, aligned. Nie beide none.
 dialogs-load-how =
     { $corrections ->
         [as-read]
             { $placed ->
-                [normalized] ohne Korrekturen, normiert
                 [aligned] ohne Korrekturen, ausgerichtet
-                [both] ohne Korrekturen, normiert und ausgerichtet
                *[none] ohne Korrekturen
             }
         [its]
             { $placed ->
-                [normalized] mit der Korrektur, normiert
                 [aligned] mit der Korrektur, ausgerichtet
-                [both] mit der Korrektur, normiert und ausgerichtet
                *[none] mit der Korrektur
             }
         [all]
             { $placed ->
-                [normalized] mit allen { $all } Korrekturen, normiert
                 [aligned] mit allen { $all } Korrekturen, ausgerichtet
-                [both] mit allen { $all } Korrekturen, normiert und ausgerichtet
                *[none] mit allen { $all } Korrekturen
             }
         [some]
             { $placed ->
-                [normalized] mit { $made } von { $all } Korrekturen, normiert
                 [aligned] mit { $made } von { $all } Korrekturen, ausgerichtet
-                [both] mit { $made } von { $all } Korrekturen, normiert und ausgerichtet
                *[none] mit { $made } von { $all } Korrekturen
             }
-       *[none]
-            { $placed ->
-                [aligned] ausgerichtet
-                [both] normiert und ausgerichtet
-               *[normalized] normiert
-            }
+       *[none] ausgerichtet
     }
 
-# Wie die Profile beim Laden platziert wurden (dialogs::placed_words, nur für Tests).
-dialogs-placed-normalized = normiert
-dialogs-placed-aligned = ausgerichtet
-dialogs-placed-both = normiert und ausgerichtet
-
-dialogs-normalize = Auf Profiltiefe 1 normieren
-dialogs-normalize-tip =
-    Die Vorderkante nach (0, 0) verschieben und die Profiltiefe auf 1 skalieren,
-    Daten in Prozent der Profiltiefe zuvor durch 100 teilen.
-dialogs-align = Sehne an der x-Achse ausrichten
-dialogs-align-tip = Die Kontur um ihre Vorderkante drehen, bis die Sehne waagerecht liegt.
+dialogs-align = An Daten ausrichten
+dialogs-align-tip =
+    Das Profil mit der Vorderkante bei (0, 0) und der Hinterkante bei (1, 0) zeigen: verschoben, waagerecht gedreht und auf Profiltiefe 1 skaliert.
+    Die Punkte werden wie eingelesen gespeichert: „Ausrichten“ im Laufprotokoll oder unter „Bearbeiten“ ändert das jederzeit oder setzt es zurück.
 dialogs-points = Punkte
 
 dialogs-read-holds =

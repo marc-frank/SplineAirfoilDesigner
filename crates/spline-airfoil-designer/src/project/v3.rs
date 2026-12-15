@@ -33,7 +33,7 @@ use serde_json::error::Category;
 
 use super::import::Import;
 use super::legacy::{skip_space, value_end};
-use super::model::{AirfoilKey, LoadedProject, MixSource, ProjectAirfoil, ProjectFile, Run, Search, SearchOutcomeStored};
+use super::model::{AirfoilKey, AlignTo, LoadedProject, MixSource, ProjectAirfoil, ProjectFile, Run, Search, SearchOutcomeStored, Transform};
 use super::places::{self, Nth};
 use super::{now_iso, platform};
 use crate::analysis::{FairnessReport, JunctionReport, JunctionSize, Report, ShapeReport};
@@ -703,10 +703,21 @@ record! {
     }
 }
 
+names!(AlignName: AlignTo { "data" => AlignTo::Data, "curve" => AlignTo::Curve });
+
+fn align_name(to: AlignTo) -> &'static str {
+    match to {
+        AlignTo::Data => "data",
+        AlignTo::Curve => "curve",
+    }
+}
+
 record! {
-    /// Normalize and align to curve, of one run: the chord of its curve it is shown
-    /// on, its nose put on (0, 0) and its trailing edge on (1, 0).
+    /// The alignment of one run: the chord it is shown on, its nose put on
+    /// (0, 0) and its trailing edge on (1, 0), and what chord it is
+    /// (absent: its curve's, the one there was before format 4).
     struct TransformDto {
+        to: optional AlignName,
         nose: required Xy,
         trailing_edge: required Xy,
     }
@@ -1438,10 +1449,10 @@ fn report_of(r: ReportDto, result: &FitResult, points: usize, outline: &Outline,
 }
 
 /// A run's transform: two finite points that are not one.
-fn transform_of(t: TransformDto) -> Said<Chord> {
+fn transform_of(t: TransformDto) -> Said<Transform> {
     let chord = Chord { leading: t.nose.0, trailing: t.trailing_edge.0 };
     check_transform(&chord)?;
-    Ok(chord)
+    Ok(Transform { to: t.to.map_or(AlignTo::Curve, |a| a.0), chord })
 }
 
 fn check_transform(chord: &Chord) -> Said {
@@ -1673,6 +1684,8 @@ struct AirfoilRead {
     file: Option<String>,
     decimals: Option<i32>,
     points: Option<Vec<Vec2>>,
+    /// What it is aligned to (absent: as read).
+    align: Option<AlignTo>,
     /// Its head is read, and it is the project's last airfoil.
     added: bool,
 }
@@ -1982,6 +1995,7 @@ impl ProjectReader {
                     file: None,
                     decimals: None,
                     points: None,
+                    align: None,
                     added: false,
                 });
                 self.pos = i + 1;
@@ -2135,6 +2149,13 @@ impl ProjectReader {
                 check_points(points.len()).map_err(|p| places::error(&place, &p))?;
                 a.points = Some(points);
             }
+            "align" => {
+                a.align = Some(self.decode::<AlignName>(start, end).map_err(at)?.0);
+                // After the rest of its head: the airfoil is there already.
+                if let Some(added) = self.project.airfoils.last_mut().filter(|_| a.added) {
+                    Arc::make_mut(added).align = a.align;
+                }
+            }
             _ => {
                 self.decode::<Scanned>(start, end).map_err(at)?;
             }
@@ -2150,7 +2171,7 @@ impl ProjectReader {
             // that it stays complete.
             a.points = Some(vec![]);
             a.added = true;
-            self.project.airfoils.push(Arc::new(ProjectAirfoil { key: AirfoilKey(a.index as u32), outline }));
+            self.project.airfoils.push(Arc::new(ProjectAirfoil { key: AirfoilKey(a.index as u32), outline, align: a.align }));
         }
         self.airfoil = Some(a);
         self.pos = end;
@@ -2364,6 +2385,8 @@ struct AirfoilHeadView<'a> {
     name: &'a str,
     file: &'a str,
     decimals: i32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    align: Option<&'static str>,
     points: FlatView<'a>,
 }
 
@@ -2496,16 +2519,20 @@ struct ReportView<'a> {
 
 #[derive(Serialize)]
 struct TransformView {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    to: Option<&'static str>,
     nose: [F64; 2],
     trailing_edge: [F64; 2],
 }
 
 /// A run's transform as written, checked as the reader checks it.
 fn transform_view(run: &Run) -> Checked<Option<TransformView>> {
-    let Some(chord) = &run.transform else { return Ok(None) };
+    let Some(Transform { to, chord }) = &run.transform else { return Ok(None) };
     check_transform(chord).map_err(Wrong::of("transform"))?;
     let xy = |p: Vec2| [F64(p.x), F64(p.y)];
-    Ok(Some(TransformView { nose: xy(chord.leading), trailing_edge: xy(chord.trailing) }))
+    // Its curve's chord is the one a file means without a word of it.
+    let to = (*to != AlignTo::Curve).then(|| align_name(*to));
+    Ok(Some(TransformView { to, nose: xy(chord.leading), trailing_edge: xy(chord.trailing) }))
 }
 
 #[derive(Serialize)]
@@ -3026,6 +3053,7 @@ impl<S: Sink> ProjectWriter<S> {
                     name: &outline.name,
                     file: &outline.filename,
                     decimals: outline.precision,
+                    align: airfoil.align.map(align_name),
                     points: FlatView(&outline.coordinates),
                 })?;
                 self.buffer.pop();

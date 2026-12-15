@@ -390,6 +390,7 @@ runlog-only-differences-tip = Zeilen ausblenden, die für alle angezeigten Läuf
 runlog-menu-load-settings = Einstellungen laden
 runlog-menu-compare-run = Mit Lauf { $run } vergleichen
 runlog-menu-compare-search = Mit Suche { $search } vergleichen
+runlog-menu-align = Ausrichten
 runlog-menu-copy = Kopieren
 runlog-menu-delete = Löschen...
 runlog-menu-busy = Zuerst die Anpassung abbrechen (Esc)

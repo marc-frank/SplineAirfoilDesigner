@@ -6,6 +6,7 @@ use eframe::egui::{self, Align, Key, KeyboardShortcut, Layout, Modifiers, RichTe
 use spline_airfoil_designer::geometry::AirfoilData;
 use spline_airfoil_designer::models::FitResult;
 
+use crate::align::Scope;
 use crate::dialogs::Dialog;
 use crate::report::ReportPanel;
 use crate::explorer::{ExplorerState, Projects};
@@ -1285,7 +1286,7 @@ impl App {
     }
 
     /// Edit: Undo and Redo naming their step, Restore deleted runs with
-    /// its count, the selected runs, the airfoil, and Preferences last.
+    /// its count, the selected runs, the airfoil, Align, and Preferences last.
     fn edit_menu(&mut self, ui: &mut Ui, p: &Palette) {
         let busy = self.fitting().then_some(busy());
         // In Mixing, Undo and Redo are the mix's, also while a fit runs.
@@ -1304,9 +1305,11 @@ impl App {
             (crate::i18n::s("menu-delete-runs"), "Delete"),
             (crate::i18n::s("menu-paste-airfoil"), "Ctrl+V"),
             (crate::i18n::s("menu-remove-airfoil"), ""),
+            (crate::i18n::s("menu-align-all"), ""),
+            (crate::i18n::s("menu-align-selected"), ""),
             (crate::i18n::s("menu-preferences"), "Ctrl+,"),
         ];
-        let m = MenuLayout::of(ui, &entries);
+        let m = MenuLayout::of(ui, &entries).with_submenus();
         if m.item_why(ui, p, entries[0], history_busy.or(unless(can_undo, crate::i18n::s("window-nothing-to-undo")))) {
             if mixing {
                 self.mix_undo();
@@ -1340,7 +1343,11 @@ impl App {
             self.confirm_remove_airfoil();
         }
         menu_separator(ui);
-        if m.item(ui, p, entries[7], true, None) {
+        // What the airfoils and their runs are shown on, all or selected.
+        self.submenu(ui, p, &m, entries[7].0, self.align_why_not(Scope::All), Self::align_all_menu);
+        self.submenu(ui, p, &m, entries[8].0, self.align_why_not(Scope::Selected), Self::align_selected_menu);
+        menu_separator(ui);
+        if m.item(ui, p, entries[9], true, None) {
             self.open_preferences();
         }
     }
@@ -1540,7 +1547,7 @@ impl App {
 
     /// A menu's entry `entry` that opens a submenu of `contents`, also by
     /// its access key; `why_not` disables it and says why.
-    fn submenu(&mut self, ui: &mut Ui, p: &Palette, m: &MenuLayout, entry: &str, why_not: Option<&str>, contents: fn(&mut Self, &mut Ui)) {
+    pub(crate) fn submenu(&mut self, ui: &mut Ui, p: &Palette, m: &MenuLayout, entry: &str, why_not: Option<&str>, contents: fn(&mut Self, &mut Ui)) {
         ui.add_enabled_ui(why_not.is_none(), |ui| {
             let id = ui.next_auto_id();
             if self.open_submenu == Some(id) {

@@ -19,6 +19,7 @@ use web_time::Instant;
 use eframe::egui::{self, Align, Layout, RichText, Ui};
 use spline_airfoil_designer::formatting::{format_count_with, number};
 use spline_airfoil_designer::io::{Finding, LoadFrame, ParsedAirfoil};
+use spline_airfoil_designer::geometry::Outline;
 use spline_airfoil_designer::Vec2;
 
 use crate::app::{App, DEFAULT_SCROLL_MS, DEFAULT_ZOOM_MS};
@@ -127,9 +128,10 @@ pub fn button_object<'a>(name: &'a str, noun: &'a str) -> &'a str {
 }
 
 /// The load window: an airfoil that was read, before it loads (every
-/// file opened, dropped or pasted). Two check boxes say where it is placed
-/// (Normalize, Align; remembered, off at first), and a preview shows the
-/// points where they load. Where the reader found mistakes it lists them,
+/// file opened, dropped or pasted). A check box aligns it to its data as
+/// it loads (remembered, off at first), and a preview shows the points
+/// where they will show; the points load as they were read either way
+/// ([`spline_airfoil_designer::project::ProjectAirfoil::align`]). Where the reader found mistakes it lists them,
 /// a check box per mistake choosing which corrections to make (all by
 /// default), and the preview rings the points they remove: Load corrected
 /// loads the airfoil with them, Load as read with none. Without mistakes
@@ -140,8 +142,8 @@ pub struct ReadReport {
     pub parsed: ParsedAirfoil,
     /// One per finding: make its correction.
     pub accept: Vec<bool>,
-    /// Where the airfoil is placed as it loads.
-    pub frame: LoadFrame,
+    /// The airfoil loads aligned to its data.
+    pub align: bool,
     /// The finding the preview is zoomed to.
     pub selected: Option<usize>,
     pub view: View,
@@ -153,19 +155,19 @@ pub struct ReadReport {
     /// The check boxes of the last frame: Enter on one loads, as anywhere
     /// else in the window, instead of toggling it (Space toggles).
     checks: Vec<egui::Id>,
-    /// Every point read, where it goes with the corrections and the frame
-    /// chosen ([`ParsedAirfoil::placement`]), and the points that load:
-    /// worked out again when either changes.
+    /// Every point read, where it shows with the corrections and the
+    /// alignment chosen ([`ParsedAirfoil::placement`]), and the points kept
+    /// there: worked out again when either changes.
     placed: PlacedPoints,
 }
 
 /// The points of a [`ReadReport`] where they go, and what they are of.
 #[derive(Default)]
 struct PlacedPoints {
-    of: Option<(Vec<bool>, LoadFrame)>,
+    of: Option<(Vec<bool>, bool)>,
     /// Every point read, placed; the findings' indices point into it.
     points: Vec<Vec2>,
-    /// The points that load, and their decimals.
+    /// The points kept, placed, and the decimals of those as read.
     loads: Vec<Vec2>,
     precision: i32,
 }
@@ -175,17 +177,17 @@ impl ReadReport {
     /// it was read.
     #[cfg(test)]
     pub fn new(parsed: ParsedAirfoil, source: &str, filename: &str, name: &str, path: &str, verb: &str) -> Self {
-        Self::placed_in(parsed, source, filename, name, path, verb, LoadFrame::default())
+        Self::placed_in(parsed, source, filename, name, path, verb, false)
     }
 
-    /// The load window's report of `parsed`, read from `source`, placed
-    /// in `frame`.
-    pub fn placed_in(parsed: ParsedAirfoil, source: &str, filename: &str, name: &str, path: &str, verb: &str, frame: LoadFrame) -> Self {
+    /// The load window's report of `parsed`, read from `source`, to load
+    /// aligned to its data with `align`.
+    pub fn placed_in(parsed: ParsedAirfoil, source: &str, filename: &str, name: &str, path: &str, verb: &str, align: bool) -> Self {
         let mut report = ReadReport {
             source: source.to_string(),
             accept: vec![true; parsed.cleanup.findings.len()],
             parsed,
-            frame,
+            align,
             selected: None,
             view: View::default(),
             filename: filename.to_string(),
@@ -199,9 +201,9 @@ impl ReadReport {
         report
     }
 
-    /// The same, placing the airfoil in `frame`.
-    pub fn in_frame(mut self, frame: LoadFrame) -> Self {
-        self.frame = frame;
+    /// The same, aligned to its data or not.
+    pub fn aligned(mut self, align: bool) -> Self {
+        self.align = align;
         self.place();
         self
     }
@@ -231,31 +233,32 @@ impl ReadReport {
         &self.placed.points
     }
 
-    /// The points that load now.
+    /// The points kept, where they show once loaded.
     pub fn loads(&self) -> &[Vec2] {
         &self.placed.loads
     }
 
-    /// The points that load placed in `frame`, with the corrections
+    /// The points that load, as they were read with the corrections
     /// checked, and their decimals: those of the preview where it shows
     /// them so already, else worked out now.
-    pub fn take_loads(&mut self, frame: LoadFrame) -> (Vec<Vec2>, i32) {
-        self.frame = frame;
-        self.place();
+    pub fn take_loads(&mut self) -> (Vec<Vec2>, i32) {
+        if self.align || self.placed.of.as_ref() != Some(&(self.accept.clone(), false)) {
+            return self.parsed.with_corrections(&self.accept, LoadFrame::default());
+        }
         // Taken: worked out again where they are asked for again.
         self.placed.of = None;
         (std::mem::take(&mut self.placed.loads), self.placed.precision)
     }
 
-    /// Places the points again where the corrections or the frame chosen
+    /// Places the points again where the corrections or the alignment
     /// changed. Where that moves them, the preview follows: zoomed to the
     /// mistake it shows, else the whole airfoil.
     fn place(&mut self) {
-        let of = (self.accept.clone(), self.frame);
+        let of = (self.accept.clone(), self.align);
         if self.placed.of.as_ref() == Some(&of) {
             return;
         }
-        let (loads, placement, precision) = self.parsed.placed(&self.accept, self.frame);
+        let (loads, placement, precision) = self.parsed.placed(&self.accept, LoadFrame::aligned(self.align));
         let points: Vec<Vec2> = self.parsed.read_points.iter().map(|&q| placement.apply(q)).collect();
         let moved = self.placed.of.is_some() && points != self.placed.points;
         self.placed = PlacedPoints { loads, precision, points, of: Some(of) };
@@ -316,21 +319,21 @@ impl ReadReport {
         self.view.follow = false;
     }
 
-    /// The status verb for the corrections chosen and the placing:
-    /// "Loaded with all 2 corrections, normalized", "Pasted as read"
+    /// The status verb for the corrections chosen and the alignment:
+    /// "Loaded with all 2 corrections, aligned", "Pasted as read"
     /// ([`status_verb`]).
     fn verb(&self) -> String {
-        status_verb(&self.verb, self.accept.iter().filter(|a| **a).count(), self.accept.len(), self.frame)
+        status_verb(&self.verb, self.accept.iter().filter(|a| **a).count(), self.accept.len(), self.align)
     }
 }
 
 /// The status verb `App::set_airfoil` takes apart, in every language the
 /// same English: the verb ("Loaded", "Pasted", "Created"), then how the
-/// airfoil loads with `made` of its `all` corrections, placed in `frame`
+/// airfoil loads with `made` of its `all` corrections, aligned or not
 /// ([`load_how`]). The status line it makes of it is one message in the
 /// window's language.
-fn status_verb(verb: &str, made: usize, all: usize, frame: LoadFrame) -> String {
-    let how = i18n::english(|| load_how(made, all, frame));
+fn status_verb(verb: &str, made: usize, all: usize, align: bool) -> String {
+    let how = i18n::english(|| load_how(made, all, align));
     if how.is_empty() {
         verb.to_string()
     } else {
@@ -338,10 +341,10 @@ fn status_verb(verb: &str, made: usize, all: usize, frame: LoadFrame) -> String 
     }
 }
 
-/// How an airfoil loads with `made` of its `all` corrections, placed in
-/// `frame`, one message: the corrections chosen and the placing ("with all
-/// 2 corrections, normalized", "as read"), or nothing.
-fn load_how(made: usize, all: usize, frame: LoadFrame) -> String {
+/// How an airfoil loads with `made` of its `all` corrections, aligned or
+/// not, one message: the corrections chosen and the alignment ("with all 2
+/// corrections, aligned", "as read"), or nothing.
+fn load_how(made: usize, all: usize, align: bool) -> String {
     let corrections = match made {
         _ if all == 0 => "none",
         0 => "as-read",
@@ -349,34 +352,11 @@ fn load_how(made: usize, all: usize, frame: LoadFrame) -> String {
         m if m == all => "all",
         _ => "some",
     };
-    let placed = placed_key(frame);
+    let placed = if align { "aligned" } else { "none" };
     if (corrections, placed) == ("none", "none") {
         return String::new();
     }
     i18n::tf("dialogs-load-how", &[("corrections", corrections.into()), ("placed", placed.into()), ("made", made.into()), ("all", all.into())])
-}
-
-/// The placing of an airfoil as a message's selector.
-fn placed_key(frame: LoadFrame) -> &'static str {
-    match (frame.normalize, frame.align) {
-        (false, false) => "none",
-        (true, false) => "normalized",
-        (false, true) => "aligned",
-        (true, true) => "both",
-    }
-}
-
-/// How an airfoil was placed as it loaded: "normalized", "aligned",
-/// "normalized and aligned", or nothing. The status line says it inside its
-/// own messages now; kept for the tests of these words.
-#[cfg(test)]
-pub fn placed_words(frame: LoadFrame) -> &'static str {
-    match (frame.normalize, frame.align) {
-        (false, false) => "",
-        (true, false) => i18n::s("dialogs-placed-normalized"),
-        (false, true) => i18n::s("dialogs-placed-aligned"),
-        (true, true) => i18n::s("dialogs-placed-both"),
-    }
 }
 
 /// The load window's title for several files.
@@ -403,15 +383,15 @@ pub struct Unread {
 /// The load window for several files (opened together, a folder, a drop):
 /// the list of the files at its left, then for the file selected in it what
 /// the load window shows of one file, its preview and its mistakes with
-/// their check boxes (each file keeps its own checks). Normalize and Align
-/// place every file. Load loads every file that was read, Cancel none.
+/// their check boxes (each file keeps its own checks). Align to data is of
+/// every file. Load loads every file that was read, Cancel none.
 pub struct LoadMany {
     /// Every file, as listed: read, or why it could not be.
     pub files: Vec<Result<ReadReport, Unread>>,
     /// The file the window shows.
     pub selected: usize,
-    /// Where every airfoil is placed as it loads.
-    pub frame: LoadFrame,
+    /// Every airfoil loads aligned to its data.
+    pub align: bool,
     /// The height of the column right of the list, the tallest drawn yet:
     /// the list is as tall.
     column: f32,
@@ -445,10 +425,10 @@ struct FileLine {
 }
 
 impl LoadMany {
-    /// The window for `files`, every one placed in `frame`.
-    pub fn new(files: Vec<Result<ReadReport, Unread>>, frame: LoadFrame) -> Self {
-        let files = files.into_iter().map(|f| f.map(|r| r.in_frame(frame))).collect();
-        LoadMany { files, selected: 0, frame, column: 0.0, focus_row: None, offset: 0.0, checks: Vec::new(), list: None }
+    /// The window for `files`, every one aligned to its data or none.
+    pub fn new(files: Vec<Result<ReadReport, Unread>>, align: bool) -> Self {
+        let files = files.into_iter().map(|f| f.map(|r| r.aligned(align))).collect();
+        LoadMany { files, selected: 0, align, column: 0.0, focus_row: None, offset: 0.0, checks: Vec::new(), list: None }
     }
 
     /// How many of the files were read: the airfoils Load loads.
@@ -459,10 +439,10 @@ impl LoadMany {
     /// Shows file `i` (in range), placed as every file is.
     pub fn select(&mut self, i: usize) {
         self.selected = i.min(self.files.len().saturating_sub(1));
-        let frame = self.frame;
+        let align = self.align;
         if let Some(Ok(r)) = self.files.get_mut(self.selected) {
-            if r.frame != frame {
-                r.frame = frame;
+            if r.align != align {
+                r.align = align;
                 r.place();
             }
         }
@@ -483,16 +463,6 @@ impl LoadMany {
     pub fn load_label(&self) -> String {
         i18n::tf("dialogs-load-airfoils", &[("count", i18n::count(self.readable()))])
     }
-}
-
-/// The check boxes that place an airfoil as it loads (the load window):
-/// their text and tooltip.
-fn normalize_texts() -> (&'static str, &'static str) {
-    (i18n::s("dialogs-normalize"), i18n::s("dialogs-normalize-tip"))
-}
-
-fn align_texts() -> (&'static str, &'static str) {
-    (i18n::s("dialogs-align"), i18n::s("dialogs-align-tip"))
 }
 
 /// New NACA airfoil: the digits, the points a side, the trailing edge; the
@@ -1589,7 +1559,7 @@ impl App {
                 let zoom_ms = self.zoom_ms;
                 let mut as_read = false;
                 // The first control takes the focus: the table's head, else
-                // Normalize (after the preview, which is no control).
+                // Align to data (after the preview, which is no control).
                 let spec = Spec::modal(report.title(), size::DIALOG_TABLE);
                 let spec = if report.has_mistakes() { spec } else { spec.focus_later() };
                 let title = report.title();
@@ -1628,14 +1598,11 @@ impl App {
                         if as_read {
                             r.accept.iter_mut().for_each(|a| *a = false);
                         }
-                        // The boxes keep their last choice for the next load.
-                        for (key, on) in [("load/normalize", r.frame.normalize), ("load/align", r.frame.align)] {
-                            if self.store.bool(key, false) != on {
-                                self.store.set_bool(key, on);
-                            }
-                        }
-                        let (coords, precision) = r.parsed.with_corrections(&r.accept, r.frame);
-                        self.set_airfoil(coords, &r.filename, &r.name, precision, &r.path, &r.verb());
+                        // The box keeps its last choice for the next load.
+                        crate::actions::keep_load_align(&mut self.store, r.align);
+                        let (coordinates, precision) = r.take_loads();
+                        let outline = Outline { coordinates, filename: std::mem::take(&mut r.filename), name: std::mem::take(&mut r.name), precision };
+                        self.set_airfoil(outline, &r.path, &r.verb(), r.align);
                         return;
                     }
                 }
@@ -1819,7 +1786,7 @@ impl App {
             }
             Answer::Accept => {
                 let files = std::mem::take(&mut many.files);
-                self.load_many(files, many.frame);
+                self.load_many(files, many.align);
                 false
             }
         }
@@ -2305,20 +2272,20 @@ fn about_content(ui: &mut Ui, p: &Palette, licence: &mut bool) {
 
 /// The load window's body: what was read; where the reader found mistakes,
 /// the table of them with a check box each; the preview of the points where
-/// they load, ringing those the checked corrections remove; and the boxes
-/// that place the airfoil. Clicking a row zooms the preview to it; clicking
+/// they show, ringing those the checked corrections remove; and the box
+/// that aligns the airfoil. Clicking a row zooms the preview to it; clicking
 /// it again shows the whole airfoil.
-/// `focus`: Normalize takes the focus as the window opens (a file without
+/// `focus`: Align to data takes the focus as the window opens (a file without
 /// mistakes in the window for one file).
 fn read_report_content(ui: &mut Ui, p: &Palette, report: &mut ReadReport, motion_ms: u64, focus: bool) {
     const PREVIEW_MIN: f32 = 104.0;
     const PREVIEW_MAX: f32 = 280.0;
     report.checks.clear();
     report.place();
-    // The note under the preview (two lines), the two boxes with the note
-    // under them, then the buttons.
+    // The note under the preview (two lines), the box with the note under
+    // it, then the buttons.
     let note_height = 2.0 * typeface::MICRO_LINE;
-    let boxes = size::INSET + 2.0 * (size::CONTROL_HEIGHT + size::CONTROL_GAP) + 2.0 + typeface::MICRO_LINE;
+    let boxes = size::INSET + size::CONTROL_HEIGHT + size::CONTROL_GAP + 2.0 + typeface::MICRO_LINE;
     let after = size::INSET + note_height + size::CONTROL_GAP + boxes + size::INSET + size::CONTROL_HEIGHT;
     if report.has_mistakes() {
         mistakes_table(ui, p, report, after, PREVIEW_MIN);
@@ -2385,28 +2352,24 @@ fn read_report_content(ui: &mut Ui, p: &Palette, report: &mut ReadReport, motion
     }
     group_gap(ui);
 
-    // Where the airfoil is placed: by default where the file has it.
+    // Aligned or not: by default where the file has it.
     if focus && !report.has_mistakes() {
         focus_here(ui, report.title());
     }
-    let mut frame = report.frame;
-    let boxes = placing_rows(ui, p, &mut frame);
-    report.checks.extend(boxes);
-    if frame != report.frame {
-        report.frame = frame;
+    let before = report.align;
+    let id = align_row(ui, p, &mut report.align);
+    report.checks.push(id);
+    if report.align != before {
         report.place();
     }
     note(ui, p, &chord_words(report.loads()), false);
 }
 
-/// The rows that place the airfoils as they load, Normalize and Align
-/// under the label Points: their check boxes' ids.
-fn placing_rows(ui: &mut Ui, p: &Palette, frame: &mut LoadFrame) -> [egui::Id; 2] {
-    let (normalize, normalize_tip) = normalize_texts();
-    let (align, align_tip) = align_texts();
-    let normalize = row(ui, p, i18n::s("dialogs-points"), "", |ui| widgets::checkbox(ui, p, &mut frame.normalize, normalize).on_hover_text(normalize_tip));
-    let align = row(ui, p, "", "", |ui| widgets::checkbox(ui, p, &mut frame.align, align).on_hover_text(align_tip));
-    [normalize.id, align.id]
+/// The row that aligns the airfoils to their data as they load, under the
+/// label Points: its check box's id.
+fn align_row(ui: &mut Ui, p: &Palette, align: &mut bool) -> egui::Id {
+    let tip = i18n::s("dialogs-align-tip");
+    row(ui, p, i18n::s("dialogs-points"), "", |ui| widgets::checkbox(ui, p, align, i18n::s("dialogs-align")).on_hover_text(tip)).id
 }
 
 /// What the chord of the points that load is: "The chord is 250 long and
@@ -2428,7 +2391,7 @@ fn chord_words(points: &[Vec2]) -> String {
 /// The body of the load window for several files: the list at the left, as
 /// tall as the column beside it; in that column the file selected as the
 /// load window shows one file (what was read, its mistakes, its preview),
-/// or why it could not be read, and the boxes that place every file.
+/// or why it could not be read, and the box that aligns every file.
 fn load_many_content(ui: &mut Ui, p: &Palette, many: &mut LoadMany, motion_ms: u64) {
     many.checks.clear();
     // The list keeps 6 rows under its head at least.
@@ -2444,31 +2407,30 @@ fn load_many_content(ui: &mut Ui, p: &Palette, many: &mut LoadMany, motion_ms: u
             ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 0.0), Layout::top_down(Align::Min), |ui| {
                 ui.set_width(ui.available_width());
                 ui.spacing_mut().item_spacing.y = size::CONTROL_GAP;
-                let frame = many.frame;
+                let mut align = many.align;
                 let selected = many.selected;
-                let mut placed = frame;
                 match many.files.get_mut(selected) {
                     Some(Ok(report)) => {
-                        if report.frame != frame {
-                            report.frame = frame;
+                        if report.align != align {
+                            report.align = align;
                             report.place();
                         }
                         report.checks.clear();
                         // Each file its own table and preview.
                         ui.push_id(("load_many", selected), |ui| read_report_content(ui, p, report, motion_ms, false));
-                        placed = report.frame;
+                        align = report.align;
                         many.checks.append(&mut report.checks);
                     }
                     Some(Err(unread)) => {
                         let reason = unread.reason.trim_end().trim_end_matches('.');
                         sentence(ui, p, &i18n::tf("dialogs-unread", &[("reason", reason.into())]));
                         group_gap(ui);
-                        let boxes = placing_rows(ui, p, &mut placed);
-                        many.checks.extend(boxes);
+                        let id = align_row(ui, p, &mut align);
+                        many.checks.push(id);
                     }
                     None => {}
                 }
-                many.frame = placed;
+                many.align = align;
                 ui.min_rect().height()
             })
             .inner
@@ -3151,14 +3113,9 @@ mod tests {
 mod language_tests {
     //! The dialogs' texts in the languages: English as it always was,
     //! German whole, and nothing that bypasses the catalog.
-    use super::{around_name, chord_words, decode, load_how, placed_words, points_note, status_verb, NAME_SLOT};
+    use super::{around_name, chord_words, decode, load_how, points_note, status_verb, NAME_SLOT};
     use crate::i18n::{self, Locale, ThreadLocale};
-    use spline_airfoil_designer::io::LoadFrame;
     use spline_airfoil_designer::Vec2;
-
-    fn frame(normalize: bool, align: bool) -> LoadFrame {
-        LoadFrame { normalize, align }
-    }
 
     /// A thin outline from the trailing edge round the nose at (0, 0) and
     /// back, `chord` long, its trailing edge `rise` above the nose.
@@ -3168,7 +3125,7 @@ mod language_tests {
 
     /// The status words of a load as they were glued before they were one
     /// message: the English the window has always shown.
-    fn old_how(made: usize, all: usize, f: LoadFrame) -> String {
+    fn old_how(made: usize, all: usize, align: bool) -> String {
         let corrections = match made {
             _ if all == 0 => String::new(),
             0 => " as read".to_string(),
@@ -3176,12 +3133,7 @@ mod language_tests {
             m if m == all => format!(" with all {all} corrections"),
             m => format!(" with {m} of {all} corrections"),
         };
-        let placed = match (f.normalize, f.align) {
-            (false, false) => "",
-            (true, false) => "normalized",
-            (false, true) => "aligned",
-            (true, true) => "normalized and aligned",
-        };
+        let placed = if align { "aligned" } else { "" };
         let comma = if corrections.is_empty() || placed.is_empty() { "" } else { "," };
         let space = if placed.is_empty() { "" } else { " " };
         format!("{corrections}{comma}{space}{placed}").trim_start().to_string()
@@ -3189,19 +3141,14 @@ mod language_tests {
 
     const CASES: [(usize, usize); 7] = [(0, 0), (0, 1), (1, 1), (0, 3), (2, 3), (3, 3), (1, 2)];
 
-    fn frames() -> [LoadFrame; 4] {
-        [frame(false, false), frame(true, false), frame(false, true), frame(true, true)]
-    }
-
     #[test]
     fn the_load_words_read_in_english_as_they_always_did() {
         let _en = ThreadLocale::new(Locale::En);
         for (made, all) in CASES {
-            for f in frames() {
-                assert_eq!(load_how(made, all, f), old_how(made, all, f), "{made} of {all}, {f:?}");
+            for f in [false, true] {
+                assert_eq!(load_how(made, all, f), old_how(made, all, f), "{made} of {all}, aligned {f}");
             }
         }
-        assert_eq!(placed_words(frame(true, true)), "normalized and aligned");
         assert_eq!(points_note(81), "161 points in all, closer toward the leading and trailing edges");
         assert_eq!(points_note(1), "1 point in all, closer toward the leading and trailing edges");
         assert_eq!(around_name("dialogs-reading", &[("name", NAME_SLOT.into())]), ("Reading ".to_string(), String::new()));
@@ -3218,12 +3165,12 @@ mod language_tests {
     fn the_status_verb_stays_english_to_be_taken_apart() {
         let english = {
             let _en = ThreadLocale::new(Locale::En);
-            status_verb("Loaded", 1, 2, frame(true, false))
+            status_verb("Loaded", 1, 2, true)
         };
-        assert_eq!(english, "Loaded with 1 of 2 corrections, normalized");
+        assert_eq!(english, "Loaded with 1 of 2 corrections, aligned");
         let _de = ThreadLocale::new(Locale::De);
-        assert_eq!(status_verb("Loaded", 1, 2, frame(true, false)), english);
-        assert_eq!(status_verb("Pasted", 0, 0, frame(false, false)), "Pasted");
+        assert_eq!(status_verb("Loaded", 1, 2, true), english);
+        assert_eq!(status_verb("Pasted", 0, 0, false), "Pasted");
     }
 
     #[test]
@@ -3232,9 +3179,8 @@ mod language_tests {
         assert_eq!(decode("2412"), "NACA 2412: 2 % Wölbung bei 40 % der Profiltiefe, 12 % Dicke.");
         assert_eq!(decode("0012"), "NACA 0012: symmetrisch, 12 % Dicke.");
         assert_eq!(points_note(1), "1 Punkt insgesamt, zur Vorder- und Hinterkante hin dichter");
-        assert_eq!(load_how(2, 3, frame(true, false)), "mit 2 von 3 Korrekturen, normiert");
-        assert_eq!(load_how(0, 0, frame(false, true)), "ausgerichtet");
-        assert_eq!(placed_words(frame(true, true)), "normiert und ausgerichtet");
+        assert_eq!(load_how(2, 3, true), "mit 2 von 3 Korrekturen, ausgerichtet");
+        assert_eq!(load_how(0, 0, true), "ausgerichtet");
         let (before, after) = around_name("dialogs-reading-files", &[("count", i18n::count(3)), ("files", NAME_SLOT.into())]);
         assert_eq!((before.as_str(), after.as_str()), ("", " werden gelesen"));
     }
@@ -3250,11 +3196,10 @@ mod language_tests {
         }
         assert_eq!(leftover(&points_note(81)), "");
         for (made, all) in CASES {
-            for f in frames() {
-                assert_eq!(leftover(&load_how(made, all, f)), "", "{made} of {all}, {f:?}");
+            for f in [false, true] {
+                assert_eq!(leftover(&load_how(made, all, f)), "", "{made} of {all}, aligned {f}");
             }
         }
-        assert_eq!(leftover(placed_words(frame(true, false))), "");
         assert_eq!(leftover(&chord_words(&outline(1.0, 0.0))), "");
         assert_eq!(leftover(&chord_words(&outline(1.0, 0.1))), "");
         assert_eq!(leftover(&chord_words(&[])), "");

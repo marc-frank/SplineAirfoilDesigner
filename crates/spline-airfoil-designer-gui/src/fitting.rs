@@ -8,7 +8,7 @@ use web_time::Instant;
 
 use spline_airfoil_designer::bspline_varpro::KnotPlacement;
 use spline_airfoil_designer::formatting::{format_duration, number};
-use spline_airfoil_designer::geometry::{AirfoilData, Outline, Seam};
+use spline_airfoil_designer::geometry::{AirfoilData, Chord, Outline, Seam};
 use spline_airfoil_designer::models::{FitResult, IterationRecord, OptimizationConfig, SplineConfig, ToleranceMetric};
 use spline_airfoil_designer::optimize::fitted_junctions;
 use spline_airfoil_designer::project::{AirfoilKey, Run, Search, SearchOutcomeStored};
@@ -257,6 +257,17 @@ pub enum Progress {
     Steps { done: usize, of: usize },
 }
 
+/// Curves fitted to an airfoil's points as they show on `chord` (None: as
+/// they are).
+fn placed_curves(mut curves: Vec<BSpline>, chord: Option<&Chord>) -> Vec<BSpline> {
+    if let Some(chord) = chord {
+        for p in curves.iter_mut().flat_map(|c| &mut c.control_points) {
+            *p = chord.place(*p);
+        }
+    }
+    curves
+}
+
 /// Curves of a live preview.
 /// The curves of a step of a running fit. A step whose control points and
 /// knots are not those of curves of its degree has none: nothing is drawn
@@ -489,21 +500,11 @@ impl App {
         let Some(shown) = &self.airfoil else {
             return self.set_status(i18n::s("fitting-open-airfoil-first"));
         };
-        // The airfoil's points as the project holds them: a transformed
-        // run shows them mapped ([`Run::transform`]), and a fit is of the
-        // points, not of how one run shows them; so is the automatic
-        // tolerance, of their decimals.
-        let stored = self.projects.shown().filter(|r| r.transform.is_some()).and_then(|r| self.projects.file.as_ref()?.airfoil(r.airfoil));
-        let transformed = stored.is_some();
-        let outline = stored.map_or_else(|| shown.outline(), |a| a.outline.clone());
+        // The airfoil's points as the project holds them, not as its
+        // alignment shows them; so is the automatic tolerance, of their
+        // decimals.
+        let outline = self.stored_outline().cloned().unwrap_or_else(|| shown.outline());
         let name = shown.display_name().to_string();
-        if transformed {
-            if let Ok(airfoil) = self.cut_by_settings(&outline) {
-                self.airfoil = Some(airfoil);
-            }
-            // The fit's live curve and the run it makes are of these.
-            self.main_plot.set_data(&outline.coordinates);
-        }
         let (config, opt) = match self.configs() {
             Ok(c) => c,
             Err(e) => return self.fail(settings_error_words(&self.settings, &e.0)),
@@ -512,7 +513,7 @@ impl App {
             Ok(a) => a,
             Err(e) => return self.fail(cut_error_words(&name, &outline, config.split(), &e.0)),
         };
-        self.airfoil = Some(airfoil.clone());
+        self.show_to_fit(airfoil.clone());
         if self.settings.sweeping() {
             return self.start_sweep(config, opt);
         }
@@ -538,6 +539,20 @@ impl App {
         };
         self.set_status(i18n::tf(id, &args));
         self.preparing = Some(Box::new((config, opt, airfoil)));
+    }
+
+    /// Puts the airfoil on screen as `cut`, a cut of its points as the
+    /// project holds them, for a fit of it: as the airfoil is aligned,
+    /// whatever the run on screen before was.
+    fn show_to_fit(&mut self, cut: AirfoilData) {
+        let placed = match self.chord_while_fitting(self.projects.current) {
+            Some(chord) => cut.transformed(&chord),
+            None => cut,
+        };
+        if self.main_plot.data() != placed.coordinates.as_slice() {
+            self.main_plot.set_data(&placed.coordinates);
+        }
+        self.airfoil = Some(placed);
     }
 
     /// Starts the fit `on_fit` prepared.
@@ -578,6 +593,12 @@ impl App {
             return;
         }
         let mode = self.live_mode;
+        // The airfoil being fitted, on the chord its data are shown on.
+        let key = match &self.running {
+            Some(Running::Airfoils(_, all)) => all.keys.get(all.index).copied(),
+            _ => self.projects.current,
+        };
+        let chord = self.chord_while_fitting(key);
         let Some(running) = self.running.as_mut() else { return };
         let job = running.job();
         let tolerance = job.options.tolerance;
@@ -589,7 +610,7 @@ impl App {
         };
         if let Some(p) = preview {
             let _s = crate::perf::span("tick_job.preview");
-            self.main_plot.show_live_curves(preview_curves(&p));
+            self.main_plot.show_live_curves(placed_curves(preview_curves(&p), chord.as_ref()));
             self.loss.set_data(history);
         }
         // A tolerance search draws its refits in the runs plot as they
@@ -715,7 +736,7 @@ impl App {
             // own); the search's date and cut.
             let (spline_config, optimization_config) = search.derived_fit_settings(&fit);
             // The numbers are the largest yet: the runs stay in their order.
-            file.runs.push(Arc::new(Run {
+            let fit = Run {
                 number: run,
                 airfoil,
                 search: Some(number),
@@ -727,7 +748,9 @@ impl App {
                 loss_history: own,
                 transform: None,
                 mix: None,
-            }));
+            };
+            let fit = file.aligned_as_airfoil(fit);
+            file.runs.push(Arc::new(fit));
         }
         // The log, following a job of several fits, follows its last fit.
         if let Some(last) = file.runs.last().filter(|r| r.search == Some(number)) {
@@ -763,7 +786,7 @@ impl App {
             // Cancelled before its first step: nothing to keep, no failure.
             Err(_) if stopped => {
                 self.set_status(i18n::tf("fitting-cancelled-before-step", &[("name", job.name.as_str().into())]));
-                self.show_current_fit();
+                self.show_fit_before();
                 self.explorer.forget_points();
                 self.refresh_comparison();
             }
@@ -791,8 +814,8 @@ impl App {
                     self.explorer.forget_points();
                     self.refresh_comparison();
                 }
-                self.fit = Some(outcome.fit.clone());
-                self.show_current_fit();
+                let run = if matches!(added, Ok(true)) { self.projects.shown().cloned() } else { None };
+                self.show_fit_of(&outcome.fit, run.as_ref());
                 let specs = fitted_junctions(&job.config, &job.options, &job.cut.seams);
                 let continuity = if specs.is_empty() {
                     "none".to_string()
@@ -841,6 +864,36 @@ impl App {
         (!self.fitting() && *generation == self.main_plot.generation()).then_some(e.as_str())
     }
 
+    /// Puts `fit`, just made of the airfoil on screen, on it: as its run
+    /// `run` is aligned and cut, or where the project did not keep it, as
+    /// the airfoil is.
+    fn show_fit_of(&mut self, fit: &FitResult, run: Option<&Run>) {
+        let chord = match run {
+            Some(run) => {
+                self.show_sections_of(run);
+                run.transform.map(|t| t.chord)
+            }
+            None => self.chord_while_fitting(self.projects.current),
+        };
+        let mut shown = fit.clone();
+        if let Some(chord) = chord {
+            shown.place(|p| chord.place(p));
+        }
+        self.fit = Some(shown);
+        self.show_current_fit();
+    }
+
+    /// Draws the fit that was on screen before a job that made none: on its
+    /// own run's sections, where the job showed the airfoil otherwise.
+    fn show_fit_before(&mut self) {
+        if let Some(run) = self.projects.shown().filter(|_| self.fit.is_some()).cloned() {
+            if run.transform.map(|t| t.chord) != self.chord_while_fitting(self.projects.current) {
+                self.show_sections_of(&run);
+            }
+        }
+        self.show_current_fit();
+    }
+
     /// Draws the current fit (or nothing) on the airfoil.
     pub fn show_current_fit(&mut self) {
         match &self.fit {
@@ -885,25 +938,16 @@ impl App {
         self.next_sweep_step(Box::new(sweep));
     }
 
-    /// The airfoil on screen cut as a fit shown was: its junctions' places
-    /// and corners are those of the run's own cut ([`spline_airfoil_designer::project::Run::cut`]),
-    /// not of the settings.
-    fn cut_as(&mut self, cut: &spline_airfoil_designer::geometry::Cut, split: spline_airfoil_designer::geometry::Split) {
-        let Some(a) = self.airfoil.as_ref().filter(|a| a.cut() != *cut || a.split != split) else { return };
-        if let Ok(recut) = a.outline().with_cut(cut, split) {
-            self.airfoil = Some(recut);
-        }
-    }
-
     fn next_sweep_step(&mut self, sweep: Box<Sweep>) {
         if sweep.cancelled || sweep.index >= sweep.combos.len() {
             return self.finish_sweep(*sweep);
         }
         let combo = &sweep.combos[sweep.index];
         let (config, opt) = combination_configs(&sweep.base, &sweep.opt, combo);
-        let airfoil: AirfoilData = match &self.airfoil {
-            Some(a) if a.split == config.split() => a.clone(),
-            Some(a) => match a.resplit(config.split()) {
+        // Of the points the project holds, however they are shown.
+        let outline = self.stored_outline().cloned().or_else(|| self.airfoil.as_ref().map(|a| a.outline()));
+        let airfoil: AirfoilData = match outline {
+            Some(outline) => match outline.cut(config.split()) {
                 Ok(a) => a,
                 Err(e) => {
                     let mut sweep = sweep;
@@ -964,9 +1008,12 @@ impl App {
                 } else {
                     sweep.made.push(combo.clone());
                     sweep.results.push((combo, outcome.fit.clone()));
-                    self.fit = Some(outcome.fit);
-                    self.cut_as(&job.cut, job.config.split());
-                    self.show_current_fit();
+                    // On its own cut, and on the data as the sweep shows
+                    // them: each run's own alignment waits for its end.
+                    if let Some(Ok(cut)) = self.stored_outline().map(|o| o.with_cut(&job.cut, job.config.split())) {
+                        self.show_to_fit(cut);
+                    }
+                    self.show_fit_of(&outcome.fit, None);
                     self.draw_sweep_chart(sweep.chart());
                 }
             }
@@ -1156,17 +1203,14 @@ impl App {
                 if !sweep.cancelled {
                     self.apply_best(combo);
                 }
-                self.fit = Some(fit.clone());
-                // The run on screen is the best fit's, not the last step's:
-                // what is saved or exported of it takes its settings.
-                if let Some(run) = self.projects.runs().iter().rev().find(|r| &r.result == fit).cloned() {
+                // The run on screen is the best fit's, not the last step's,
+                // on the cut it was fitted on: what is saved or exported of
+                // it takes its settings.
+                let run = self.projects.runs().iter().rev().find(|r| &r.result == fit).cloned();
+                if let Some(run) = &run {
                     self.projects.shown_run = Some(run.number);
-                    // On the cut it was fitted on.
-                    if let Some(cut) = &run.cut {
-                        self.cut_as(cut, run.spline_config.split());
-                    }
                 }
-                self.show_current_fit();
+                self.show_fit_of(fit, run.as_deref());
                 let args = [
                     ("count", runs),
                     ("duration", duration.into()),
@@ -1176,7 +1220,7 @@ impl App {
                 i18n::tf(if sweep.cancelled { "fitting-sweep-cancelled-best" } else { "fitting-sweep-done-best" }, &args)
             }
             None => {
-                self.show_current_fit();
+                self.show_fit_before();
                 i18n::t(if sweep.cancelled { "fitting-sweep-cancelled-none" } else { "fitting-sweep-none" })
             }
         };
@@ -1371,7 +1415,11 @@ impl App {
                     let (tolerance, _) = spline_airfoil_designer::analysis::default_tolerance_and_source(&outline.coordinates, outline.precision);
                     opt.tolerance = Some(tolerance.max(1e-9));
                 }
-                self.main_plot.set_data(&outline.coordinates);
+                // Shown as it is aligned, fitted as the project holds it.
+                match self.chord_while_fitting(Some(key)) {
+                    Some(chord) => self.main_plot.set_data(&outline.coordinates.iter().map(|p| chord.place(*p)).collect::<Vec<_>>()),
+                    None => self.main_plot.set_data(&outline.coordinates),
+                }
                 (all.current, all.step, all.failed_here) = (Some((outline, opt)), 0, false);
             }
             if all.step >= all.combos.len() {
@@ -1444,7 +1492,8 @@ impl App {
                     Ok(_) if outcome.cancelled => {}
                     Ok(_) => {
                         all.last = Some(key);
-                        self.main_plot.show_curves(outcome.fit.curves(), false);
+                        let chord = self.chord_while_fitting(Some(key));
+                        self.main_plot.show_curves(placed_curves(outcome.fit.curves(), chord.as_ref()), false);
                         // The airfoil on screen shows its best fit at the end.
                         let rms = outcome.fit.rms_deviation();
                         if self.projects.of_current(key) && all.best_shown.is_none_or(|(best, _)| rms < best) {

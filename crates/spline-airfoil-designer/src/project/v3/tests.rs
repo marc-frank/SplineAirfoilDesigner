@@ -173,26 +173,47 @@ fn cut(junctions: &[usize], corners: &[usize]) -> Cut {
     Cut::on_points(junctions.to_vec(), seams)
 }
 
+/// An airfoil's alignment and a run's are written and read again, the
+/// airfoil's wherever it stands in its head or after it; absent, an
+/// airfoil is as read and a transform is of its curve's chord, as the
+/// files before had it.
+#[test]
+fn alignments_are_kept() {
+    let mut p = golden();
+    let keys = std::collections::BTreeSet::from([AirfoilKey(1)]);
+    let runs = std::collections::BTreeSet::from([3]);
+    let none = std::collections::BTreeSet::new();
+    p.align(&keys, &none, Some(AlignTo::Data));
+    p.align(&std::collections::BTreeSet::from([AirfoilKey(3)]), &runs, Some(AlignTo::Curve));
+    let bytes = project_bytes(&p).unwrap();
+    let text = String::from_utf8(bytes.clone()).unwrap();
+    assert_eq!((text.matches("\"align\":\"data\"").count(), text.matches("\"align\":\"curve\"").count()), (1, 1));
+    assert_eq!(text.matches("\"transform\":{\"to\":\"data\",\"nose\"").count(), 2, "runs 1 and 2");
+    assert_eq!(text.matches("\"transform\":{\"nose\"").count(), 3, "runs 3 and 7, and fit 5 of old");
+    let read = |text: &str| open(text.as_bytes().to_vec()).unwrap().finish().map(|l| l.project);
+    assert_eq!(read(&text).unwrap(), ProjectFile { read_version: Some(FORMAT_VERSION.into()), ..p.clone() });
+    // After the runs of the airfoil.
+    let moved = text.replace("\"align\":\"data\",", "").replacen("\"searches\":[]", "\"searches\":[],\"align\":\"data\"", 1);
+    assert_ne!(moved, text);
+    assert_eq!(read(&moved).unwrap().airfoils, p.airfoils);
+    let wrong = read(&text.replace("\"align\":\"data\"", "\"align\":\"nose\"")).unwrap_err().0;
+    assert_eq!(wrong, "Airfoil 1 align: unknown variant `nose`, expected `data` or `curve`.");
+}
+
 /// The project the golden file holds, written out by hand.
 fn golden() -> ProjectFile {
-    let naca = Arc::new(ProjectAirfoil {
-        key: AirfoilKey(1),
-        outline: Outline {
+    let naca = Arc::new(ProjectAirfoil::new(AirfoilKey(1), Outline {
             coordinates: points(&[1.0, 0.00126, 0.75, 0.03315, 0.4, 0.05803, 0.1, 0.04683, 0.0, 0.0, 0.1, -0.04683, 0.4, -0.05803, 0.75, -0.03315, 1.0, -0.00126]),
             filename: "naca0012".into(),
             name: "NACA 0012".into(),
             precision: 5,
-        },
-    });
-    let wedge = Arc::new(ProjectAirfoil {
-        key: AirfoilKey(2),
-        outline: Outline {
+        }));
+    let wedge = Arc::new(ProjectAirfoil::new(AirfoilKey(2), Outline {
             coordinates: points(&[1.0, 0.0, 0.75, 0.025, 0.5, 0.05, 0.25, 0.025, 0.0, 0.0, 0.25, -0.025, 0.5, -0.05, 0.75, -0.025, 1.0, 0.0]),
             filename: "wedge10".into(),
             name: "Wedge 10%".into(),
             precision: 4,
-        },
-    });
+        }));
     let plain = |number: u32, airfoil: &ProjectAirfoil, timestamp: &str, (spline_config, optimization_config): (SplineConfig, OptimizationConfig), cut: Cut| Run {
         number,
         airfoil: airfoil.key,
@@ -234,7 +255,7 @@ fn golden() -> ProjectFile {
     run2.result = fitted(vec![points(&[1.0, 0.00126, 0.58, 0.0768, 0.02, 0.0496, 0.02, -0.0496, 0.58, -0.0768, 1.0, -0.00126])], None, (0.0021173, 1, 0.0009), "");
     run2.loss_history = history(&[0.0021173], &[0.0009]);
     // Normalized and aligned on its curve's chord.
-    run2.transform = Some(Chord { leading: Vec2::new(0.05499999999999998, 4.336808689942018e-19), trailing: Vec2::new(1.0, 0.0) });
+    run2.transform = Some(Transform { to: AlignTo::Curve, chord: Chord { leading: Vec2::new(0.05499999999999998, 4.336808689942018e-19), trailing: Vec2::new(1.0, 0.0) } });
     run2.result.report = Some(measured(
         &run2.result,
         (0.0048112, None, 0.0019874, &[0.0048112]),
@@ -327,20 +348,17 @@ fn golden() -> ProjectFile {
         &search.optimization_config,
     ));
     let mut fit5 = fit(5, result, history(&[0.0035, 0.00071, 0.00021, 0.00018], &[0.009, 0.019, 0.029, 0.0385]));
-    fit5.transform = Some(Chord { leading: Vec2::new(0.12513856594135758, 0.0010105427152976819), trailing: Vec2::new(1.0, 0.0) });
+    fit5.transform = Some(Transform { to: AlignTo::Curve, chord: Chord { leading: Vec2::new(0.12513856594135758, 0.0010105427152976819), trailing: Vec2::new(1.0, 0.0) } });
 
     // A mix stored as an airfoil of its own: of run 1, its weight locked,
     // run 3, and run 6 of NACA 4412, which was deleted with its airfoil
     // before the file was saved (its number is not written).
-    let mixed = Arc::new(ProjectAirfoil {
-        key: AirfoilKey(3),
-        outline: Outline {
+    let mixed = Arc::new(ProjectAirfoil::new(AirfoilKey(3), Outline {
             coordinates: points(&[1.0, 0.0, 0.75, 0.0301, 0.4, 0.0571, 0.1, 0.0411, 0.0, 0.0, 0.1, -0.0389, 0.4, -0.0512, 0.75, -0.0298, 1.0, 0.0]),
             filename: String::new(),
             name: "Mix of naca0012 0.50, wedge10 0.30, naca4412 0.20".into(),
             precision: 16,
-        },
-    });
+        }));
     let mut result = fitted(
         vec![points(&[1.0, 0.0, 0.66, 0.0598, 0.24, 0.0741, 0.0, 0.0213, 0.0, 0.0]), points(&[0.0, 0.0, 0.0, -0.0201, 0.24, -0.0692, 0.66, -0.0571, 1.0, 0.0])],
         None,
@@ -1056,7 +1074,7 @@ impl Dice {
             next_key: 1,
         };
         for _ in 0..self.int(1, 3) {
-            let airfoil = Arc::new(ProjectAirfoil { key: AirfoilKey(p.next_key), outline: self.outline() });
+            let airfoil = Arc::new(ProjectAirfoil::new(AirfoilKey(p.next_key), self.outline()));
             p.next_key += 1;
             p.airfoils.push(airfoil.clone());
             for _ in 0..self.int(0, 3) {
@@ -2204,7 +2222,7 @@ fn the_writer_refuses_what_the_reader_would() {
         (
             Box::new(|p: &mut ProjectFile| {
                 let at = Vec2::new(0.5, 0.0);
-                Arc::make_mut(&mut p.runs[1]).transform = Some(crate::geometry::Chord { leading: at, trailing: at });
+                Arc::make_mut(&mut p.runs[1]).transform = Some(Transform { to: AlignTo::Curve, chord: Chord { leading: at, trailing: at } });
             }),
             "Save failed: Airfoil 1 (naca0012), search 1, fit 2 transform: its nose and trailing edge are one point.",
         ),

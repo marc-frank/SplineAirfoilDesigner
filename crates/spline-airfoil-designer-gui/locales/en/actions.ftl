@@ -44,23 +44,21 @@ actions-opening-files = Opening { $count ->
     }
 actions-opening = Opening { $name }
 actions-open-cancelled = Open cancelled.
-# $placed: none, normalized, aligned or both.
+# $placed: none or aligned.
 actions-loaded-airfoils =
     Loaded { $count ->
         [one] { $count } airfoil
        *[other] { $count } airfoils
     }{ $placed ->
-        [normalized] , normalized
         [aligned] , aligned
-        [both] , normalized and aligned
        *[none] {""}
     }
 # $status: actions-loaded-airfoils.
 actions-loaded-some-unread = { $status } | { $count } could not be read
 # The status after an airfoil loads: "Loaded e387: 61 points", "Pasted
-# Pasted airfoil with 1 of 2 corrections, normalized: 61 points".
+# Pasted airfoil with 1 of 2 corrections, aligned: 61 points".
 # $action: loaded, pasted or created; $corrections: none, read, its, all
-# or some ($made of $all); $placed: none, normalized, aligned or both;
+# or some ($made of $all); $placed: none or aligned;
 # $points: actions-points.
 actions-airfoil-status =
     { $action ->
@@ -74,21 +72,11 @@ actions-airfoil-status =
         [some] {" "}with { $made } of { $all } corrections
        *[none] {""}
     }{ $placed ->
-        [normalized]
-            { $corrections ->
-                [none] {" "}
-               *[other] ,{" "}
-            }normalized
         [aligned]
             { $corrections ->
                 [none] {" "}
                *[other] ,{" "}
             }aligned
-        [both]
-            { $corrections ->
-                [none] {" "}
-               *[other] ,{" "}
-            }normalized and aligned
        *[none] {""}
     }: { $points }
 # The same for a status verb of another form, as it is.
@@ -115,10 +103,47 @@ actions-showing-airfoil =
         [none] not fitted yet
        *[other] run { $run }
     }
-actions-fit-runs-normalize = Cancel the fit (Esc) to normalize and align the run
-actions-run-normalized = Run { $run } normalized and aligned to its fitted curve.
-actions-fit-runs-revert = Cancel the fit (Esc) to revert the run
+actions-run-aligned = Run { $run } aligned to its fitted curve.
 actions-run-reverted = Run { $run } reverted to the airfoil's points as they are.
+
+# Align: the log's icon, its popover with the three-way choice (the cells
+# are core-cell-align-*), the submenus of Edit and of the row menu.
+actions-align-name = Align airfoils
+actions-align-icon-tip = Align all airfoils or the selected ones to their data or their curve, or revert them
+actions-align-title = Align to
+actions-align-all = { $count ->
+        [one] { $count } airfoil in the project
+       *[other] All { $count } airfoils
+    }
+# $rows: runlog-rows-*.
+actions-align-selected = Selected: { $rows }
+actions-align-nothing-selected = Selected
+actions-align-select-first = Select airfoils or runs in the log first
+actions-align-original-tip = As read: the points where the file has them
+actions-align-data-tip = By the chord of the airfoil's points: leading edge at (0, 0), trailing edge at (1, 0)
+actions-align-curve-tip =
+    By the chord of each run's own fitted curve: its nose at (0, 0), its trailing edge at (1, 0).
+    An airfoil that is not fitted yet is aligned to its data until it is
+actions-align-note = The points stay as read, so Original brings them back exactly. New runs are aligned as their airfoil is.
+actions-align-menu-original = &Original
+actions-align-menu-data = Align to &data
+actions-align-menu-curve = Align to &curve
+# $what: the airfoils and runs (runlog-rows-*); $to: original, data or curve.
+actions-aligned = { $to ->
+        [data] Aligned to data: { $what }
+        [curve] Aligned to curve: { $what }
+       *[original] Reverted to original: { $what }
+    }
+# $status: actions-aligned; $count: airfoils and runs without a chord.
+actions-aligned-some = { $status } | { $count } without a chord left as { $count ->
+        [one] it was
+       *[other] they were
+    }
+actions-align-none = { $count ->
+        [0] Nothing to align
+       *[other] Nothing aligned: { $count } without a chord
+    }
+
 actions-new-project = New project
 actions-new-project-cancelled = Cancelled: the project stays open
 actions-pasted-source = The pasted airfoil

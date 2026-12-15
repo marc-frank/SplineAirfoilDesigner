@@ -20,58 +20,38 @@ dialogs-airfoil-not-loaded = Cancelled: the airfoil was not loaded
 dialogs-airfoils-not-loaded = Cancelled: the airfoils were not loaded
 
 # What the status line says after the verb as an airfoil loads ("Loaded
-# e387 with all 2 corrections, normalized: ..."). $corrections: none,
+# e387 with all 2 corrections, aligned: ..."). $corrections: none,
 # as-read, its (the one correction of one), all, some ($made of $all);
-# $placed: none, normalized, aligned, both. Never both none.
+# $placed: none, aligned. Never both none.
 dialogs-load-how =
     { $corrections ->
         [as-read]
             { $placed ->
-                [normalized] as read, normalized
                 [aligned] as read, aligned
-                [both] as read, normalized and aligned
                *[none] as read
             }
         [its]
             { $placed ->
-                [normalized] with its correction, normalized
                 [aligned] with its correction, aligned
-                [both] with its correction, normalized and aligned
                *[none] with its correction
             }
         [all]
             { $placed ->
-                [normalized] with all { $all } corrections, normalized
                 [aligned] with all { $all } corrections, aligned
-                [both] with all { $all } corrections, normalized and aligned
                *[none] with all { $all } corrections
             }
         [some]
             { $placed ->
-                [normalized] with { $made } of { $all } corrections, normalized
                 [aligned] with { $made } of { $all } corrections, aligned
-                [both] with { $made } of { $all } corrections, normalized and aligned
                *[none] with { $made } of { $all } corrections
             }
-       *[none]
-            { $placed ->
-                [aligned] aligned
-                [both] normalized and aligned
-               *[normalized] normalized
-            }
+       *[none] aligned
     }
 
-# How airfoils were placed as they loaded (dialogs::placed_words, tests only).
-dialogs-placed-normalized = normalized
-dialogs-placed-aligned = aligned
-dialogs-placed-both = normalized and aligned
-
-dialogs-normalize = Normalize to unit chord
-dialogs-normalize-tip =
-    Move the leading edge to (0, 0) and scale the chord to 1,
-    dividing data in percent of the chord by 100 first.
-dialogs-align = Align the chord with the x axis
-dialogs-align-tip = Turn the outline about its leading edge until the chord is level.
+dialogs-align = Align to data
+dialogs-align-tip =
+    Show the airfoil with its leading edge at (0, 0) and its trailing edge at (1, 0): moved, turned level and scaled to chord 1.
+    The points are stored as read: Align in the log or under Edit reverts or changes this at any time.
 dialogs-points = Points
 
 # A file without mistakes; $decimals is the decimals its values are written with.

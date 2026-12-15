@@ -807,26 +807,27 @@ never from content. The least window is 880 x 420 (`MIN_WINDOW`).
   - a cancelled fit: [Fit again], which loads its settings (the
     search's, for a fit of a search) and fits them;
   - the fitted curve of the shown run, its points at unit chord (within
-    5e-3, as the load window normalizes and aligns them), whose chord
+    5e-3, as a file is written so), whose chord
     does not run from (0, 0) to (1, 0) by more than the data's rounding:
     one sentence naming the fitted curve first, only the clauses that
     are off, then the scope, "On the fitted curve, the nose is 4.6e-04
     from (0, 0), the chord is 0.246 degrees off level and 1.00047 long.
-    This moves this run only."; [Normalize and align to curve], whose
-    tooltip says what it does ("Transform this run, its curve and its
-    data together, so the fitted curve's nose lands on (0, 0) and its
-    trailing edge on (1, 0). Other runs and the airfoil's points stay as
+    This moves this run only."; [Align to curve], whose
+    tooltip says what it does ("Move this run, its curve and its
+    data together, so the fitted curve's nose lies at (0, 0) and its
+    trailing edge at (1, 0). Other runs and the airfoil's points stay as
     they are."), shows that run alone on its curve's chord (its nose,
     the curve's point farthest from the midpoint of its ends, on (0, 0),
     that midpoint on (1, 0)), and the status line says what was done
-    ("Run 3 normalized and aligned to its fitted curve."). Points in
+    ("Run 3 aligned to its fitted curve."). Points in
     their own units get none: the numbers would only say the outline is
-    not normalized. It comes last: a fix of the fit comes first.
+    not aligned. It comes last: a fix of the fit comes first.
 
-  A transformed run is no problem, so it has no notice: its report says,
+  An aligned run is no problem, so it has no notice: its report says,
   where the notice was, after the verdict, in Reading ink without the
-  alert bar, "Normalized and aligned to its fitted curve. The airfoil's
-  points are unchanged; this run shows them moved with it.", with
+  alert bar, "Aligned to its fitted curve. The airfoil's
+  points are unchanged; this run shows them moved with it." (or "Aligned
+  to its data: ..."), with
   [Revert] (secondary, its tooltip "Show this run as fitted, on the
   airfoil's points as they are.") under it.
 
@@ -1025,11 +1026,11 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   `selected`. With the keys a head has the focus border, Enter or
   Space sorts and Alt+Down opens its popup. A drag reorders (Run and Airfoil
   stay pinned); the menu adds Hide this column (never Run), Shown columns (all
-  35, checkable) and Reset column order. Order and hidden columns are kept
+  36, checkable) and Reset column order. Order and hidden columns are kept
   by name ("explorer/columns", "explorer/hidden").
 - **Columns**: results first by default (`runs::DEFAULT_ORDER`: Run,
-  Airfoil, Max deviation, RMS deviation, Tolerance, Control points, ...,
-  Date; Control points reads as the count where the sections have it
+  Airfoil, Max deviation, RMS deviation, Tolerance, Control points,
+  Alignment, ..., Date; Control points reads as the count where the sections have it
   alike, "12" beside Sections, else each section's, "13, 12", and sorts by
   the total of the sections); a saved order wins, a column it lacks
   following the one before it in the first order. The gutter (12), Run and
@@ -1042,6 +1043,8 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   Junction gap, Junction angle, Junction Δκ and Junction Δ dκ/ds, and
   Junction caution ("yes" where the report's junction block cautions), all
   read from what the run stores, every length in chords of the airfoil.
+  Alignment, after Control points by default, says Original, Data or Curve, on
+  the airfoils' rows too.
   A measure of an older project not measured yet is a blank cell (no
   dash: it will have a value), sorted last; the background
   measuring fills it in without a word, as the cells are remade. Widths
@@ -1050,10 +1053,21 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
 - **The row menu** (a right-click on a row, in Rows and in Columns): Load
   settings (Enter), "Compare with run 9410" (a row outside the selection
   whose run is of the shown airfoil and not shown: Ctrl-click's adding),
-  Copy (Ctrl+C: the selection when the row is in it, else that row), a
+  Align (a submenu: Original, Align to data, Align to curve, the one the
+  rows have checked; the selection when the row is in it, else that row),
+  Copy (Ctrl+C: likewise), a
   rule, Delete... (Delete: the row selected first when it is not). A
   right-click leaves the selection as it is, so "Compare with" can add to
   it.
+- **Align** (`Glyph::Align`, an airfoil over a level line) in the log's
+  top row opens a popover (`size::ALIGN_POPOVER`, 264 or three times its
+  widest cell): the caption "Align to", then the three-way segmented
+  choice Original, Data, Curve twice, under "All 12,407 airfoils" and
+  under "Selected: 3 airfoils" (not available without a selection), and
+  a muted line that the points stay as read. Each choice shows what all
+  of its rows have, no cell chosen where they differ. The popover stays
+  open until a click elsewhere or Esc. Edit has the same as two submenus,
+  Align all airfoils and Align selected.
 - **Rows** (22): banded in threes (`band` under rows 4 to 6, 10 to 12,
   ...), no rules; selected wins over hover, which wins over the band. The
   gutter has the shown run's 2-point ink bar at its left edge
@@ -1571,8 +1585,8 @@ The design's section 7.7. Every dialog is built from one kit:
 | Questions | 380 | the sentence and destructive buttons that name their object |
 | Save splines | 380 | asked once where spline files of the selected runs are in the folder already: "2 of the 12 spline files are already in C:\splines. Replace them, or skip them and save the others?"; Replace 2 files (destructive), Skip existing (the default, which Enter presses), Cancel |
 | Cancel fitting, Cancel sweep, Cancel search | 380 | Cancel (the busy button, Esc, Fit > Cancel) of a job of several fits: how far it is and what cancelling keeps ("12 of 1,600 airfoils are fitted. Cancelling stops the others; the runs fitted so far are kept.", with a sweep on its runs: "40 of 36,000 runs ..."), its count following the job; the title's action (not destructive: what was fitted stays), then Keep fitting, the default, which Enter and Esc press, so a second Esc does not end the job. The job goes on behind it; its end closes it. A single fit is not asked about |
-| Open airfoil, Paste airfoil (the load window) | 640 | every airfoil read alone (opened, dropped, pasted) waits here, several read together in Open airfoils below: what was read ("e387.dat holds 61 points, written with 5 decimals."), the preview of the points where they load (as tall as the window leaves, 104 to 280; x/c and y/c only at unit chord and level), Points with the checkboxes "Normalize to unit chord" and "Align the chord with the x axis" (the user's last choice, off at first) and a note on the chord that loads ("The chord is 250 long and level."); Load, Cancel. Normalize takes the keys first; Enter on a checkbox loads |
-| Open airfoils (the load window for several files) | 876 | several files opened together (Open, Open folder of airfoils, a drop): at the left the list of them, 224 wide (`size::LOAD_LIST`) and as tall as the tallest column shown beside it, its head on the frame in Base Bold ink ("File", "Points", "Mistakes", as the mistakes table's), a row of 22 per file with its name (cut in the middle), its points and the count of its mistakes in alert where it has any (alert there only), "Not read" in pencil for a file that could not be read, banded in threes, the selected row in the selection fill, a rule round it; the list takes the keys first (Up, Down, Page Up, Page Down, Home, End). Beside it the file selected as the load window shows one (what was read, or its mistakes table with its own checks, the preview), or why it was not read ("No coordinates in c.dat: ... It is not loaded; the other files are."); Points with the two checkboxes, which place every file; Load {n} airfoils (default; not available where none was read: "None of the files could be read"), Cancel. Enter loads, also on a checkbox |
+| Open airfoil, Paste airfoil (the load window) | 640 | every airfoil read alone (opened, dropped, pasted) waits here, several read together in Open airfoils below: what was read ("e387.dat holds 61 points, written with 5 decimals."), the preview of the points where they load (as tall as the window leaves, 104 to 280; x/c and y/c only at unit chord and level), Points with the one checkbox "Align to data" (the user's last choice, off at first) and a note on the chord that shows ("The chord is 250 long and level."); Load, Cancel. The checkbox takes the keys first; Enter on a checkbox loads |
+| Open airfoils (the load window for several files) | 876 | several files opened together (Open, Open folder of airfoils, a drop): at the left the list of them, 224 wide (`size::LOAD_LIST`) and as tall as the tallest column shown beside it, its head on the frame in Base Bold ink ("File", "Points", "Mistakes", as the mistakes table's), a row of 22 per file with its name (cut in the middle), its points and the count of its mistakes in alert where it has any (alert there only), "Not read" in pencil for a file that could not be read, banded in threes, the selected row in the selection fill, a rule round it; the list takes the keys first (Up, Down, Page Up, Page Down, Home, End). Beside it the file selected as the load window shows one (what was read, or its mistakes table with its own checks, the preview), or why it was not read ("No coordinates in c.dat: ... It is not loaded; the other files are."); Points with the checkbox, which aligns every file; Load {n} airfoils (default; not available where none was read: "None of the files could be read"), Cancel. Enter loads, also on a checkbox |
 | Mistakes in the airfoil file | 640 | the load window where the reader found mistakes: the file as subject, the table (x and y right-aligned with the file's decimals, the head on the frame in Base Bold ink, as the log's) above the preview, which rings the points the checked corrections remove; Load corrected, Load as read, Cancel |
 | Open and save (Open project, Save project, Opening airfoils, Save splines) | 380 | work on files that takes over a second: shown where its first 100 ms neither finished it nor did a tenth of it (else what is left is done at once). What it is doing, a long name cut in the middle ("Reading library.splineairfoil", "Writing library.splineairfoil", "Reading 12,407 files", "Writing 12,407 spline files to C:\splines"), a bar with its percentage (99% at most until done), what Cancel leaves ("Cancel leaves the open project as it was.", "Cancel leaves library.splineairfoil as it was.", "Cancel leaves the project as it was.", "Cancel keeps the files written so far."), Cancel (Esc). The window is drawn meanwhile and the bar moves ten times a second: airfoil files are read and spline files written by threads on the desktop, the rest a slice of 100 ms a frame. Behind it the main window takes no input, as behind any modal dialog, so nothing starts twice; the status line says what goes on ("Opening library.splineairfoil", "Opening 12,407 files", "Saving 12,407 splines to C:\splines") and then how it ended. Airfoil files, read, go on to Open airfoils, which opens anew in their place; Cancel there loads none ("Cancelled: the airfoils were not loaded") |
 | Update (the desktop) | 560 | what changed, the download with its bar; a failure inside it with Try again and Open the release page |

@@ -14,6 +14,7 @@
 //! snapshot of a project is a copy of pointers; an edit replaces an item or
 //! changes it through [`Arc::make_mut`].
 
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use bspline_varpro::KnotPlacement;
@@ -29,12 +30,84 @@ use crate::{Error, Result};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct AirfoilKey(pub u32);
 
+/// What an airfoil or a run is aligned to: its chord is put on (0, 0) to
+/// (1, 0), level and 1 long, by one similarity ([`Chord::place`]). Not
+/// aligned (Original) is `None` wherever an alignment is asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum AlignTo {
+    /// The chord of the airfoil's points ([`Chord::of`]).
+    Data,
+    /// The chord of the run's own fitted curve ([`Run::curve_chord`]).
+    Curve,
+}
+
+impl AlignTo {
+    /// Its name in the active language, as the run table's Alignment
+    /// column and the window's choices say it; of none, "Original".
+    pub fn label(to: Option<AlignTo>) -> &'static str {
+        crate::i18n::s(match to {
+            None => "core-cell-align-original",
+            Some(AlignTo::Data) => "core-cell-align-data",
+            Some(AlignTo::Curve) => "core-cell-align-curve",
+        })
+    }
+}
+
+/// The similarity an aligned run is shown on: what it is aligned to, and
+/// that chord in the units of the airfoil's points.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Transform {
+    pub to: AlignTo,
+    pub chord: Chord,
+}
+
 /// An airfoil of a project: its outline, uncut. Each run keeps the cut it
 /// was fitted on.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProjectAirfoil {
     pub key: AirfoilKey,
+    /// Its points as they were read, whatever it is aligned to: a fit is
+    /// always of these.
     pub outline: Outline,
+    /// What its new runs are aligned to, and the airfoil itself while no
+    /// run of it is shown ([`Self::chord`]). None: Original, as read.
+    pub align: Option<AlignTo>,
+}
+
+impl ProjectAirfoil {
+    /// An airfoil that is not aligned.
+    pub fn new(key: AirfoilKey, outline: Outline) -> Self {
+        ProjectAirfoil { key, outline, align: None }
+    }
+
+    /// The chord the airfoil is shown on while no run of it is: its
+    /// points' where it is aligned, to its curve too, which it does not
+    /// have yet. None: as read.
+    pub fn chord(&self) -> Option<Chord> {
+        self.align.and_then(|_| Chord::of(&self.outline.coordinates))
+    }
+}
+
+/// What [`ProjectFile::align`] did.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Aligned {
+    /// The airfoils and the runs asked for that have the alignment now,
+    /// those that had it already among them.
+    pub airfoils: usize,
+    pub runs: usize,
+    /// The airfoils and runs left as they were: their points or their
+    /// curve have no chord.
+    pub without_chord: usize,
+    /// The numbers of the runs, ascending, and the keys of the airfoils
+    /// that changed.
+    pub changed_runs: Vec<u32>,
+    pub changed_airfoils: Vec<AirfoilKey>,
+}
+
+impl Aligned {
+    pub fn changed(&self) -> bool {
+        !(self.changed_runs.is_empty() && self.changed_airfoils.is_empty())
+    }
 }
 
 /// A fit: a run of its own, or a fit of a tolerance search.
@@ -59,16 +132,16 @@ pub struct Run {
     /// points, whatever its transform.
     pub result: FitResult,
     pub loss_history: Vec<IterationRecord>,
-    /// Normalize and align to curve, of this run alone: the chord of its own curve
-    /// ([`Chord::of_curves`] of `result`), in the units of the airfoil's
-    /// points, on which the run is shown and measured
-    /// ([`Self::shown_result`], [`ProjectFile::sections_of`]): its curve
-    /// and its data mapped by the one similarity that puts that chord's
-    /// nose on (0, 0) and its trailing edge on (1, 0) ([`Chord::place`]).
-    /// The airfoil's points, the curve as stored and every other run stay
-    /// as they are, so clearing it reverts the run exactly. None: shown as
-    /// fitted.
-    pub transform: Option<Chord>,
+    /// What the run is aligned to ([`ProjectFile::align`]): the chord of
+    /// the airfoil's points, or of its own curve ([`Self::curve_chord`]),
+    /// in the units of the airfoil's points, on which the run is shown and
+    /// measured ([`Self::shown_result`], [`ProjectFile::sections_of`]):
+    /// its curve and its data mapped by the one similarity that puts that
+    /// chord's nose on (0, 0) and its trailing edge on (1, 0)
+    /// ([`Chord::place`]). The airfoil's points and the curve as stored
+    /// stay as they are, so clearing it reverts the run exactly. None:
+    /// shown as fitted.
+    pub transform: Option<Transform>,
     /// Of a run that is a mix of other airfoils' fits
     /// ([`crate::mixing`]): what it was mixed of, a source a fit, by its
     /// number where known, with its airfoil's name, its weight and its
@@ -258,7 +331,6 @@ impl ProjectFile {
     /// before it among them, is not added again. Each is looked up by its
     /// points and names at once, not compared with every airfoil.
     pub fn add_airfoils(&mut self, outlines: impl IntoIterator<Item = Outline>) -> Vec<AirfoilKey> {
-        use std::collections::HashMap;
         // Equal points have equal bits, but for the sign of a zero.
         let hash = |o: &Outline| {
             use std::hash::{Hash, Hasher};
@@ -292,7 +364,7 @@ impl ProjectFile {
     fn push_airfoil(&mut self, outline: Outline) -> AirfoilKey {
         let key = AirfoilKey(self.next_key);
         self.next_key += 1;
-        self.airfoils.push(Arc::new(ProjectAirfoil { key, outline }));
+        self.airfoils.push(Arc::new(ProjectAirfoil::new(key, outline)));
         key
     }
 
@@ -314,31 +386,75 @@ impl ProjectFile {
         Ok(number)
     }
 
-    /// Normalizes and aligns run `number` on the chord of its own curve
-    /// ([`Run::curve_chord`]): its transform is set to it, so its curve's
-    /// nose is shown on (0, 0) and its trailing edge on (1, 0), its data
-    /// with it. Nothing else changes: the airfoil's points, the curve as
-    /// stored and the other runs stay. The chord is the stored curve's,
-    /// which the transform maps to the shown curve's, so a run transformed
-    /// already gets the same transform again. The run is a new item (its
-    /// number kept). `None` where the project does not hold the run or its
-    /// curve has no chord.
-    pub fn transform_run(&mut self, number: u32) -> Option<Chord> {
-        let at = self.runs.binary_search_by_key(&number, |r| r.number).ok()?;
-        let chord = self.runs[at].curve_chord()?;
-        self.runs[at] = Arc::new(Run { transform: Some(chord), ..Run::clone(&self.runs[at]) });
-        Some(chord)
+    /// The transform that aligns `run` to `to`: None where `to` is none,
+    /// where the chord asked for does not exist (points or a curve of no
+    /// length), or where the project does not hold the run's airfoil.
+    pub fn transform_for(&self, run: &Run, to: Option<AlignTo>) -> Option<Transform> {
+        let to = to?;
+        let chord = match to {
+            AlignTo::Data => Chord::of(&self.airfoil(run.airfoil)?.outline.coordinates),
+            AlignTo::Curve => run.curve_chord(),
+        }?;
+        Some(Transform { to, chord })
     }
 
-    /// Clears the transform of run `number`: it is shown as fitted again,
-    /// exactly as before it was transformed (nothing else was changed).
-    /// The transform it had; `None` where it had none or the project does
-    /// not hold the run.
-    pub fn revert_transform(&mut self, number: u32) -> Option<Chord> {
-        let at = self.runs.binary_search_by_key(&number, |r| r.number).ok()?;
-        let chord = self.runs[at].transform?;
-        self.runs[at] = Arc::new(Run { transform: None, ..Run::clone(&self.runs[at]) });
-        Some(chord)
+    /// `run`, a new run, aligned as its airfoil is
+    /// ([`ProjectAirfoil::align`]).
+    pub fn aligned_as_airfoil(&self, run: Run) -> Run {
+        let to = self.airfoil(run.airfoil).and_then(|a| a.align);
+        Run { transform: self.transform_for(&run, to), ..run }
+    }
+
+    /// Aligns `airfoils`, each with every run and fit it has, and the runs
+    /// and fits of the numbers `runs`, those alone, to `to`; with none,
+    /// reverts them to Original. Only what they are shown and measured on
+    /// changes: the airfoils' points and the curves as stored stay, so
+    /// reverting gives them back exactly, and aligning again gives the
+    /// same. An airfoil or run without the chord asked for stays as it
+    /// was. A run that changes is a new item (its number kept).
+    pub fn align(&mut self, airfoils: &BTreeSet<AirfoilKey>, runs: &BTreeSet<u32>, to: Option<AlignTo>) -> Aligned {
+        let mut done = Aligned::default();
+        // The chord of each airfoil's points, found once for its runs.
+        let mut chords: HashMap<AirfoilKey, Option<Chord>> = HashMap::new();
+        let mut of_runs: BTreeSet<AirfoilKey> = airfoils.clone();
+        if to == Some(AlignTo::Data) {
+            of_runs.extend(runs.iter().filter_map(|&n| Some(self.run(n)?.airfoil)));
+        }
+        for a in self.airfoils.iter_mut().filter(|a| of_runs.contains(&a.key)) {
+            let chord = to.and_then(|_| Chord::of(&a.outline.coordinates));
+            chords.insert(a.key, chord);
+            if !airfoils.contains(&a.key) {
+                continue;
+            }
+            if to.is_some() && chord.is_none() {
+                done.without_chord += 1;
+                continue;
+            }
+            done.airfoils += 1;
+            if a.align != to {
+                *a = Arc::new(ProjectAirfoil { align: to, ..ProjectAirfoil::clone(a) });
+                done.changed_airfoils.push(a.key);
+            }
+        }
+        let mut asked: Vec<&mut Arc<Run>> = self.runs.iter_mut().filter(|r| airfoils.contains(&r.airfoil) || runs.contains(&r.number)).collect();
+        let own: Vec<Option<Chord>> = match to {
+            None => vec![None; asked.len()],
+            Some(AlignTo::Data) => asked.iter().map(|r| chords.get(&r.airfoil).copied().flatten()).collect(),
+            Some(AlignTo::Curve) => curve_chords(&asked),
+        };
+        for (r, chord) in asked.iter_mut().zip(own) {
+            let transform = to.zip(chord).map(|(to, chord)| Transform { to, chord });
+            if to.is_some() && transform.is_none() {
+                done.without_chord += 1;
+                continue;
+            }
+            done.runs += 1;
+            if r.transform != transform {
+                **r = Arc::new(Run { transform, ..Run::clone(r) });
+                done.changed_runs.push(r.number);
+            }
+        }
+        done
     }
 
     /// Adds a mix stored as an airfoil of its own
@@ -356,12 +472,12 @@ impl ProjectFile {
         let run = Run { airfoil: held.unwrap_or(AirfoilKey(0)), search: None, ..run };
         if let Some(i) = held.and_then(|_| self.runs.iter().position(|r| r.same_fit(&run))) {
             let number = self.runs[i].number;
-            self.runs[i] = Arc::new(Run { number, ..run });
+            self.runs[i] = Arc::new(self.aligned_as_airfoil(Run { number, ..run }));
             return Ok((self.runs[i].airfoil, number));
         }
         let number = self.take_run_number()?;
         let key = self.add_airfoil(outline);
-        self.runs.push(Arc::new(Run { number, airfoil: key, ..run }));
+        self.runs.push(Arc::new(self.aligned_as_airfoil(Run { number, airfoil: key, ..run })));
         Ok((key, number))
     }
 
@@ -410,8 +526,11 @@ impl ProjectFile {
         let at = self.runs.binary_search_by_key(&number, |r| r.number).map_err(|_| Error::new(crate::i18n::tf("core-mix-update-gone", &[("run", number.into())])))?;
         let key = self.runs[at].airfoil;
         let a = self.airfoils.binary_search_by_key(&key, |a| a.key).map_err(|_| Error::new(crate::i18n::tf("core-project-run-airfoil-missing", &[("run", number.into())])))?;
-        self.airfoils[a] = Arc::new(ProjectAirfoil { key, outline });
-        self.runs[at] = Arc::new(Run { number, airfoil: key, search: None, ..run });
+        // Aligned as they were, on the new outline and curve.
+        let to = self.runs[at].transform.map(|t| t.to);
+        self.airfoils[a] = Arc::new(ProjectAirfoil { outline, ..ProjectAirfoil::clone(&self.airfoils[a]) });
+        let run = Run { number, airfoil: key, search: None, ..run };
+        self.runs[at] = Arc::new(Run { transform: self.transform_for(&run, to), ..run });
         Ok(key)
     }
 
@@ -440,7 +559,7 @@ impl ProjectFile {
             None => airfoil.outline.cut(run.spline_config.split()),
         }?;
         Ok(match &run.transform {
-            Some(chord) => cut.transformed(chord),
+            Some(t) => cut.transformed(&t.chord),
             None => cut,
         })
     }
@@ -454,17 +573,16 @@ impl Run {
     pub fn shown_result(&self) -> std::borrow::Cow<'_, FitResult> {
         match &self.transform {
             None => std::borrow::Cow::Borrowed(&self.result),
-            Some(chord) => {
+            Some(t) => {
                 let mut shown = self.result.clone();
-                shown.place(|p| chord.place(p));
+                shown.place(|p| t.chord.place(p));
                 std::borrow::Cow::Owned(shown)
             }
         }
     }
 
     /// The chord of its curve as fitted ([`Chord::of_curves`]): what
-    /// Normalize and align to curve sets its transform to. None for a curve without
-    /// one.
+    /// [`AlignTo::Curve`] puts it on. None for a curve without one.
     pub fn curve_chord(&self) -> Option<Chord> {
         Chord::of_curves(&self.result.curves())
     }
@@ -495,6 +613,11 @@ impl Run {
     /// ([`FitResult::control_points_per_section`]).
     pub fn control_points_per_section(&self) -> usize {
         self.result.control_points_per_section()
+    }
+
+    /// What it is aligned to; None: Original, shown as fitted.
+    pub fn aligned_to(&self) -> Option<AlignTo> {
+        self.transform.map(|t| t.to)
     }
 
     /// Whether it is a mix of other airfoils' fits ([`Self::mix`]).
@@ -559,6 +682,22 @@ impl Search {
     fn fitted(&self) -> Fitted<'_> {
         Fitted { airfoil: self.airfoil, cut: self.cut.as_ref(), config: &self.spline_config, options: &self.optimization_config }
     }
+}
+
+/// The chord of each run's curve ([`Run::curve_chord`]): of many runs on
+/// half the processor's hardware threads, as a nose takes 0.2 ms to find
+/// and a library has thousands.
+fn curve_chords(runs: &[&mut Arc<Run>]) -> Vec<Option<Chord>> {
+    let of = |runs: &[&mut Arc<Run>]| -> Vec<Option<Chord>> { runs.iter().map(|r| r.curve_chord()).collect() };
+    #[cfg(not(target_arch = "wasm32"))]
+    if runs.len() >= 200 {
+        let threads = std::thread::available_parallelism().map_or(1, |n| n.get().div_ceil(2));
+        return std::thread::scope(|scope| {
+            let parts: Vec<_> = runs.chunks(runs.len().div_ceil(threads)).map(|part| scope.spawn(move || of(part))).collect();
+            parts.into_iter().flat_map(|part| part.join().expect("a curve's chord is found without a panic")).collect()
+        });
+    }
+    of(runs)
 }
 
 /// What a fit was made of: the airfoil, its cut and the settings.
@@ -873,7 +1012,7 @@ pub(crate) mod tests {
         assert!(!s.same_fit(&again), "free knots");
     }
 
-    /// A run normalized and aligned on the chord of its own curve: shown,
+    /// A run aligned to the chord of its own curve: shown,
     /// its curve's nose is on (0, 0) and its trailing edge on (1, 0) to
     /// 1e-12, and every point of the curve is mapped as the plane is; its
     /// data go with it (an inserted junction too), so the deviations in
@@ -915,10 +1054,13 @@ pub(crate) mod tests {
         project.runs.push(Arc::new(fit_of(&s, 3, fit.clone())));
         project.searches.push(Arc::new(s));
         let before = project.clone();
-        let chord = project.transform_run(1).unwrap();
-        assert_eq!(Some(chord), Chord::of_curves(&fit.curves()));
+        let one = BTreeSet::from([1]);
+        let none = BTreeSet::new();
+        let done = project.align(&none, &one, Some(AlignTo::Curve));
+        assert_eq!(done, Aligned { runs: 1, changed_runs: vec![1], ..Aligned::default() });
+        let chord = Chord::of_curves(&fit.curves()).unwrap();
         let run1 = project.run(1).unwrap().clone();
-        assert_eq!(run1.transform, Some(chord));
+        assert_eq!(run1.transform, Some(Transform { to: AlignTo::Curve, chord }));
         // Nothing else changed: the stored curve, the airfoil's points,
         // the other runs.
         assert_eq!(run1.result, fit);
@@ -949,13 +1091,95 @@ pub(crate) mod tests {
         assert!((again.max_deviation - measured.max_deviation).abs() < 1e-12, "{} {}", again.max_deviation, measured.max_deviation);
         assert!((again.rms_deviation - measured.rms_deviation).abs() < 1e-12);
         assert_eq!(again.worst_point, measured.worst_point);
-        // Again: the same transform, the shown curve's chord found on it.
-        assert_eq!(project.transform_run(1), Some(chord));
+        // Again: the same transform, and nothing that changed.
+        let again = project.align(&none, &one, Some(AlignTo::Curve));
+        assert_eq!((again.runs, again.changed()), (1, false));
         assert_eq!(project.run(1).unwrap(), &run1);
         // Reverted: the run as it was, exactly.
-        assert_eq!(project.revert_transform(1), Some(chord));
+        assert_eq!(project.align(&none, &one, None).changed_runs, [1]);
         assert_eq!(project, before);
-        assert_eq!(project.revert_transform(1), None);
-        assert_eq!(project.transform_run(9), None);
+        assert!(!project.align(&none, &one, None).changed());
+        assert_eq!(project.align(&none, &BTreeSet::from([9]), Some(AlignTo::Curve)), Aligned::default());
+
+        // The airfoil with all it has, to the chord of its points.
+        let all = BTreeSet::from([key]);
+        let done = project.align(&all, &BTreeSet::new(), Some(AlignTo::Data));
+        assert_eq!((done.airfoils, done.runs, done.changed_runs), (1, 3, vec![1, 2, 3]));
+        let of_data = Chord::of(&mm).unwrap();
+        assert!(project.runs.iter().all(|r| r.transform == Some(Transform { to: AlignTo::Data, chord: of_data })));
+        let a = project.airfoil(key).unwrap();
+        assert_eq!((a.align, a.chord()), (Some(AlignTo::Data), Some(of_data)));
+        assert_eq!(a.outline, outline, "its points stay");
+        let on = Chord::of(&project.sections_of(project.run(2).unwrap()).unwrap().coordinates).unwrap();
+        assert!(on.leading.norm() < 1e-12 && (on.trailing - Vec2::new(1.0, 0.0)).norm() < 1e-12, "{on:?}");
+        // A new run is aligned as its airfoil is, whatever the others are.
+        project.align(&none, &BTreeSet::from([1, 2, 3]), None);
+        let new = Run { transform: None, ..project.run(2).unwrap().clone() };
+        assert_eq!(project.aligned_as_airfoil(new.clone()).aligned_to(), Some(AlignTo::Data));
+        project.align(&all, &BTreeSet::new(), Some(AlignTo::Curve));
+        assert_eq!(project.airfoil(key).unwrap().chord(), Some(of_data), "without a run, on its points");
+        assert_eq!(project.aligned_as_airfoil(new.clone()).transform, Some(Transform { to: AlignTo::Curve, chord }));
+        project.align(&all, &BTreeSet::new(), None);
+        assert_eq!(project, before);
+        assert_eq!(project.aligned_as_airfoil(new.clone()), new);
+    }
+
+    /// What has no chord stays as it was, and is counted.
+    #[test]
+    fn an_airfoil_without_a_chord_is_not_aligned() {
+        let mut p = project();
+        let flat = Outline { coordinates: vec![Vec2::new(1.0, 1.0); 5], filename: "point".into(), name: "Point".into(), precision: 1 };
+        let key = p.add_airfoil(flat);
+        let first = p.airfoils[0].key;
+        for to in [AlignTo::Data, AlignTo::Curve] {
+            let done = p.align(&BTreeSet::from([first, key]), &BTreeSet::new(), Some(to));
+            assert_eq!((done.airfoils, done.runs, done.without_chord), (1, 2, 1), "{to:?}");
+            assert_eq!(p.airfoil(key).unwrap().align, None);
+            assert_eq!(p.airfoil(first).unwrap().align, Some(to));
+        }
+    }
+
+    /// Many runs, whose chords threads find, each get their own.
+    #[test]
+    fn every_one_of_many_runs_is_aligned_on_its_own_curve() {
+        let mut p = project();
+        let first = p.runs[0].clone();
+        for k in 0..450u32 {
+            let mut run = Run { number: 1000 + k, transform: None, ..Run::clone(&first) };
+            let shift = Vec2::new(0.0, f64::from(k));
+            run.result.section_control_points.iter_mut().flatten().for_each(|q| *q += shift);
+            p.runs.push(Arc::new(run));
+        }
+        let all = p.airfoils.iter().map(|a| a.key).collect();
+        let done = p.align(&all, &BTreeSet::new(), Some(AlignTo::Curve));
+        assert_eq!(done.runs, p.runs.len());
+        for run in &p.runs {
+            assert_eq!(run.transform, run.curve_chord().map(|chord| Transform { to: AlignTo::Curve, chord }), "run {}", run.number);
+        }
+    }
+
+    /// A fit is of the points as read, and an alignment only shows it
+    /// elsewhere: the fit of an airfoil in millimetres, turned, aligned to
+    /// its data is the fit of the points aligned first.
+    #[test]
+    fn an_aligned_fit_is_the_fit_of_aligned_points() {
+        use crate::optimize::{run_optimization, Unmonitored};
+        let (sin, cos) = 0.2f64.sin_cos();
+        let unit = bspline_varpro::airfoil::Naca4::new("4415", true).unwrap().points(41);
+        let mm: Vec<Vec2> = unit.iter().map(|q| Vec2::new(40.0, -12.0) + 250.0 * Vec2::new(cos * q.x - sin * q.y, sin * q.x + cos * q.y)).collect();
+        let outline = Outline { coordinates: mm, filename: "mm".into(), name: "mm".into(), precision: 6 };
+        let chord = Chord::of(&outline.coordinates).unwrap();
+        let config = SplineConfig { num_control_points: 10, ..SplineConfig::default() };
+        let cut = outline.cut(config.split()).unwrap();
+        let aligned = cut.transformed(&chord);
+        for optimizer in [OptimizerType::VarPro, OptimizerType::DirectLsq] {
+            let options = OptimizationConfig { optimizer, ..OptimizationConfig::default() };
+            let fitted = |airfoil: &AirfoilData| run_optimization(&config, &options, airfoil, &mut Unmonitored).unwrap().fit_result(0.0, false).unwrap();
+            let (of_mm, of_unit) = (fitted(&cut), fitted(&aligned));
+            for (a, b) in of_mm.section_control_points.iter().flatten().zip(of_unit.section_control_points.iter().flatten()) {
+                let off = (chord.place(*a) - *b).norm();
+                assert!(off < 1e-5, "{optimizer:?}: {off:e}");
+            }
+        }
     }
 }

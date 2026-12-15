@@ -138,10 +138,14 @@ plots-place-near =
 plots-caution-curvature = { $continuity }-stetig angepasst, aber die Krümmung springt hier um { $jump }.
 plots-caution-curvature-slope = { $continuity }-stetig angepasst, aber die Krümmungsänderung dκ/ds springt hier um { $jump }.
 
-# Der Hinweis „An Kurve normieren und ausrichten“; $case sagt, was an der Sehne abweicht.
-plots-normalize-and-align = An Kurve normieren und ausrichten
-plots-normalize-and-align-tip = Diesen Lauf samt Kurve und Daten so transformieren, dass die Nase der angepassten Kurve auf (0, 0) und ihre Hinterkante auf (1, 0) liegen. Andere Läufe und die Punkte des Profils bleiben unverändert.
-plots-shown-transformed = An der angepassten Kurve normiert und ausgerichtet. Die Punkte des Profils bleiben unverändert; dieser Lauf zeigt sie entsprechend verschoben.
+# Der Hinweis „An Kurve ausrichten“; $case sagt, was an der Sehne abweicht.
+plots-align-to-curve = An Kurve ausrichten
+plots-align-to-curve-tip = Diesen Lauf samt Kurve und Daten so verschieben, dass die Nase der angepassten Kurve bei (0, 0) und ihre Hinterkante bei (1, 0) liegt. Andere Läufe und die Punkte des Profils bleiben unverändert.
+# $to: data oder curve.
+plots-shown-aligned = { $to ->
+        [data] An seinen Daten ausgerichtet: Vorderkante bei (0, 0), Hinterkante bei (1, 0). Die Punkte des Profils bleiben unverändert; dieser Lauf zeigt sie verschoben.
+       *[curve] An der angepassten Kurve ausgerichtet. Die Punkte des Profils bleiben unverändert; dieser Lauf zeigt sie entsprechend verschoben.
+    }
 plots-revert = Zurücksetzen
 plots-revert-tip = Diesen Lauf so anzeigen, wie er angepasst wurde, mit den unveränderten Punkten des Profils.
 plots-chord-off =
@@ -154,8 +158,8 @@ plots-chord-off =
         [nose-length] Bei der angepassten Kurve liegt die Nase { $nose } von (0, 0) entfernt und die Sehne ist { $length } lang. Das verschiebt nur diesen Lauf.
        *[all] Bei der angepassten Kurve liegt die Nase { $nose } von (0, 0) entfernt, die Sehne ist um { $angle } Grad geneigt und { $length } lang. Das verschiebt nur diesen Lauf.
     }
-# Das Meldungsprotokoll nach „An Kurve normieren und ausrichten“.
-plots-transformed = Lauf { $run } an seiner angepassten Kurve normiert und ausgerichtet (vorher: Nase { $nose } von (0, 0) entfernt, Sehne um { $angle } Grad gegen die Waagerechte geneigt, Profiltiefe { $length }).
+# Das Meldungsprotokoll nach „An Kurve ausrichten“.
+plots-run-aligned = Lauf { $run } an seiner angepassten Kurve ausgerichtet (vorher: Nase { $nose } von (0, 0) entfernt, Sehne um { $angle } Grad gegen die Waagerechte geneigt, Profiltiefe { $length }).
 
 # Was eine Toleranzsuche beendet hat, aus ihrer gespeicherten (englischen) Meldung.
 plots-search-stopped-after-fits =

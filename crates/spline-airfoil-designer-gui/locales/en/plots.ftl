@@ -137,10 +137,14 @@ plots-place-near =
 plots-caution-curvature = Fitted { $continuity }, but the curvature jumps by { $jump } here.
 plots-caution-curvature-slope = Fitted { $continuity }, but the slope of the curvature, dκ/ds, jumps by { $jump } here.
 
-# The Normalize and align notice; $case says what of the chord is off.
-plots-normalize-and-align = Normalize and align to curve
-plots-normalize-and-align-tip = Transform this run, its curve and its data together, so the fitted curve's nose lands on (0, 0) and its trailing edge on (1, 0). Other runs and the airfoil's points stay as they are.
-plots-shown-transformed = Normalized and aligned to its fitted curve. The airfoil's points are unchanged; this run shows them moved with it.
+# The Align to curve notice; $case says what of the chord is off.
+plots-align-to-curve = Align to curve
+plots-align-to-curve-tip = Move this run, its curve and its data together, so the fitted curve's nose lies at (0, 0) and its trailing edge at (1, 0). Other runs and the airfoil's points stay as they are.
+# $to: data or curve.
+plots-shown-aligned = { $to ->
+        [data] Aligned to its data: leading edge at (0, 0), trailing edge at (1, 0). The airfoil's points are unchanged; this run shows them moved.
+       *[curve] Aligned to its fitted curve. The airfoil's points are unchanged; this run shows them moved with it.
+    }
 plots-revert = Revert
 plots-revert-tip = Show this run as fitted, on the airfoil's points as they are.
 plots-chord-off =
@@ -153,8 +157,8 @@ plots-chord-off =
         [nose-length] On the fitted curve, the nose is { $nose } from (0, 0) and the chord is { $length } long. This moves this run only.
        *[all] On the fitted curve, the nose is { $nose } from (0, 0), the chord is { $angle } degrees off level and { $length } long. This moves this run only.
     }
-# The message log, after Normalize and align.
-plots-transformed = Run { $run } normalized and aligned to its fitted curve (nose { $nose } from (0, 0), chord { $angle } degrees off level and { $length } long before).
+# The message log, after Align to curve.
+plots-run-aligned = Run { $run } aligned to its fitted curve (nose { $nose } from (0, 0), chord { $angle } degrees off level and { $length } long before).
 
 # What stopped a tolerance search, from its stored (English) message.
 plots-search-stopped-after-fits = The search stopped after { $count } fits.

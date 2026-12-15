@@ -47,8 +47,7 @@ edge, its point farthest from the midpoint of its ends, and that
 midpoint), and has `evaluate(u)`, `resample(n)`, `deviations(points)`,
 `measure(points)`, `refine(knots)` (the same curve on finer knots, one vector per section), `normalized_and_aligned(points=None)` (the fit and
 the points mapped by the one map that puts the curve's chord from (0, 0)
-to (1, 0), as the app's Normalize and align to curve does for one
-run) and
+to (1, 0), as the app's Align to curve does) and
 `export(path, ...)`;
 `deviations` and `measure` are in the units of the points, and `export`'s `scale` multiplies the coordinates (for a fit at
 unit chord, the chord in `units`). Points come back as NumPy arrays;

@@ -12,14 +12,15 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
 use eframe::egui::{self, Align, FontId, Key, Layout, Rect, RichText, Sense, Ui};
-use spline_airfoil_designer::project::{AirfoilKey, ProjectAirfoil, Run, Search};
+use spline_airfoil_designer::project::{AirfoilKey, AlignTo, ProjectAirfoil, Run, Search};
 
 use crate::app::App;
 use crate::explorer::Row;
 use crate::i18n;
 use crate::runs::{
-    comparison_text, comparison_words, parse_filter, run_attention, search_attention, split_comparisons, term_matches, Attention, Cell, Term,
-    XAxis, AIRFOIL_COLUMN, COLUMNS, CONTROL_POINTS_COLUMN, GROUPS, MAX_DEVIATION_COLUMN, RMS_DEVIATION_COLUMN, RUN_COLUMN,
+    alignment, comparison_text, comparison_words, parse_filter, run_attention, search_attention, split_comparisons, term_matches, Attention, Cell,
+    Term, XAxis, AIRFOIL_COLUMN, ALIGNMENT_COLUMN, COLUMNS, CONTROL_POINTS_COLUMN, GROUPS, MAX_DEVIATION_COLUMN, NOT_FITTED_COLUMNS,
+    RMS_DEVIATION_COLUMN, RUN_COLUMN,
 };
 use crate::theme::{size, typeface, Glyph, Palette};
 use crate::widgets::{self, RulerMark, RulerTick};
@@ -303,12 +304,14 @@ fn airfoil_run_cell(runs: usize) -> (Cell, String) {
 }
 
 /// The cells of an airfoil's row: its run count, its
-/// name, and its best run's Max deviation and Control points (`best`, that
-/// run's cells); every other cell blank, as it sums its runs up.
-fn airfoil_cells(runs: usize, name: &str, best: Option<&[(Cell, String)]>) -> Vec<(Cell, String)> {
+/// name, what it is aligned to, and its best run's Max deviation and
+/// Control points (`best`, that run's cells); every other cell blank, as it
+/// sums its runs up.
+fn airfoil_cells(runs: usize, name: &str, align: Option<AlignTo>, best: Option<&[(Cell, String)]>) -> Vec<(Cell, String)> {
     let mut cells = vec![(Cell::Blank, String::new()); COLUMNS.len()];
     cells[RUN_COLUMN] = airfoil_run_cell(runs);
     cells[AIRFOIL_COLUMN] = (Cell::Text(name.to_string()), name.to_string());
+    cells[ALIGNMENT_COLUMN] = (alignment(align), AlignTo::label(align).to_string());
     if let Some(best) = best {
         for c in [MAX_DEVIATION_COLUMN, CONTROL_POINTS_COLUMN] {
             cells[c] = best[c].clone();
@@ -916,18 +919,21 @@ impl App {
                 let best = crate::explorer::best_run(of.iter().map(|r| &***r));
                 let best_arc = best.and_then(|b| of.iter().copied().find(|r| std::ptr::eq(&***r, b)));
                 let cells = made.of(Row::Airfoil(a.key), Made::Airfoil(a, runs, best_arc), || {
-                    airfoil_cells(runs, name, best.map(|r| crate::runs::row(r, facts)).as_deref())
+                    airfoil_cells(runs, name, a.align, best.map(|r| crate::runs::row(r, facts)).as_deref())
                 });
                 // With runs, it shows for its rows that show; without, for
-                // its name: the words of the text and the Airfoil column's
-                // filter, whose token counts its name among the values.
+                // its name and alignment: the words of the text and those
+                // columns' filters, whose tokens count them among the
+                // values.
                 let shows = if runs > 0 {
                     !inside.is_empty()
                 } else {
-                    if let Some(all) = values.get_mut(&AIRFOIL_COLUMN) {
-                        all.insert(cells[AIRFOIL_COLUMN].1.clone());
+                    for c in NOT_FITTED_COLUMNS {
+                        if let Some(all) = values.get_mut(&c) {
+                            all.insert(cells[c].1.clone());
+                        }
                     }
-                    matcher.shows_name(&made.filtered(Row::Airfoil(a.key), &cells), AIRFOIL_COLUMN)
+                    matcher.shows_not_fitted(&made.filtered(Row::Airfoil(a.key), &cells))
                 };
                 if shows {
                     airfoils.push(((Row::Airfoil(a.key), cells, a.key, best.and_then(run_attention)), inside, runs > 0));
@@ -1501,8 +1507,8 @@ impl App {
     }
 
     /// The log's top row: the project's name, the tokens and the filter
-    /// with its "not" icon, the count, the view, then Load settings, Delete
-    /// and Copy, and the chevron that hides the log. As it narrows, the name gives way first, then the view's
+    /// with its "not" icon, the count, the view, then Align, Load settings,
+    /// Delete and Copy, and the chevron that hides the log. As it narrows, the name gives way first, then the view's
     /// segments become a dropdown, then the count shortens and goes, and
     /// the tokens fold into one, so the filter keeps `LOG_FILTER_MIN`.
     fn log_top_row(&mut self, ui: &mut Ui, table: &Table) {
@@ -1563,7 +1569,7 @@ impl App {
         }
         // What each part takes.
         let gap = size::LABEL_GAP;
-        let icons = 4.0 * size::CONTROL_HEIGHT + 2.0 * size::CONTROL_GAP + gap;
+        let icons = 5.0 * size::CONTROL_HEIGHT + 3.0 * size::CONTROL_GAP + gap;
         let (rows_label, columns_label, chart_label) = (i18n::s("tab-rows"), i18n::s("tab-columns"), i18n::s("tab-chart"));
         let segments = widgets::segmented_by_labels_width(ui, &[rows_label, columns_label, chart_label]);
         let dropdown = widgets::combo_width(ui, &[columns_label, chart_label, rows_label]);
@@ -1627,6 +1633,7 @@ impl App {
                 let row = *self.projects.selected.iter().next().unwrap();
                 self.load_settings(row);
             }
+            self.align_button(ui, &p);
             ui.add_space(gap - size::CONTROL_GAP);
             let mut view = if self.explorer.chart { 2 } else if self.explorer.columns_view { 1 } else { 0 };
             let items = [
@@ -2059,7 +2066,7 @@ impl App {
     /// another it acts on that row and leaves the selection as it is, so
     /// that "Compare with run 9412" (a run of the shown run's airfoil that
     /// is not shown) can add it: "Load settings  Enter", "Compare with run
-    /// 9412", "Copy  Ctrl+C", then "Delete...  Delete".
+    /// 9412", "Align", "Copy  Ctrl+C", then "Delete...  Delete".
     fn row_context_menu(&mut self, response: &egui::Response, at: &dyn Fn(egui::Pos2) -> Option<Row>, table: &Table) {
         if response.secondary_clicked() {
             self.explorer.menu_row = response.interact_pointer_pos().and_then(at);
@@ -2125,8 +2132,8 @@ impl App {
         if mix_selected.is_some() {
             entries.push((i18n::s("mixing-menu-mix-selected-row"), ""));
         }
-        entries.extend([(i18n::s("runlog-menu-copy"), keys[1].as_str()), (i18n::s("runlog-menu-delete"), keys[2].as_str())]);
-        let m = crate::app::MenuLayout::of(ui, &entries);
+        entries.extend([(i18n::s("runlog-menu-align"), ""), (i18n::s("runlog-menu-copy"), keys[1].as_str()), (i18n::s("runlog-menu-delete"), keys[2].as_str())]);
+        let m = crate::app::MenuLayout::of(ui, &entries).with_submenus();
         let mut chosen = None;
         // An airfoil not fitted has no run to load the settings of.
         let unfitted = self.projects.run_of_row(row).is_none().then(|| i18n::s("runlog-menu-unfitted"));
@@ -2152,6 +2159,8 @@ impl App {
             }
             k += 1;
         }
+        self.submenu(ui, p, &m, entries[k].0, busy, Self::align_row_menu);
+        k += 1;
         if m.item_why(ui, p, entries[k], None) {
             chosen = Some(RowAction::Copy);
         }
@@ -3330,15 +3339,15 @@ impl App {
         for (filtered, cells, airfoil) in runs.into_iter().chain(searches) {
             offer(&cells, airfoil, others.matches(&filtered));
         }
-        // An airfoil not fitted is a row of its name (not in the Chart),
-        // which the Airfoil column filters (and nothing else does).
-        if column == AIRFOIL_COLUMN && self.explorer.grouped() {
+        // An airfoil not fitted is a row of its name and alignment (not in
+        // the Chart), which those columns filter (and no others do).
+        if NOT_FITTED_COLUMNS.contains(&column) && self.explorer.grouped() {
             let fitted: HashSet<AirfoilKey> = self.projects.runs().iter().map(|r| r.airfoil).collect();
             for a in self.projects.airfoils().iter().filter(|a| !fitted.contains(&a.key)) {
-                let make = || airfoil_cells(0, a.outline.display_name(), None);
+                let make = || airfoil_cells(0, a.outline.display_name(), a.align, None);
                 let cells = Rc::new(make());
                 let filtered = english_cells(&cells, || Some(make())).unwrap_or_else(|| cells.clone());
-                offer(&cells, a.key, others.words_match(&filtered));
+                offer(&cells, a.key, others.matches_not_fitted(&filtered));
             }
         }
         let mut values: Vec<Value> = seen.into_values().collect();

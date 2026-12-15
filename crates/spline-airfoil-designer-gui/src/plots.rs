@@ -3169,13 +3169,14 @@ mod tests {
     #[test]
     fn the_away_triangle_fits_a_tiny_frame() {
         let ctx = egui::Context::default();
-        let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
             let painter = ui.painter();
             let frame = Rect::from_min_size(Pos2::new(100.0, 100.0), EVec2::new(10.0, 400.0));
             let mark = paint_away(painter, frame, Pos2::new(500.0, 50.0), Color32::BLACK);
             assert!(mark.center().x.is_finite());
             assert!((mark.center().x - frame.center().x).abs() <= size::AWAY_TRIANGLE, "{mark:?}");
         });
+        out.textures_delta.clear();
     }
 
     /// A cleared plot follows its data again but keeps the room its axis

@@ -177,10 +177,10 @@ impl App {
         let data = self.main_plot.data().to_vec();
         let density = self.main_plot.curve_density;
         // The compared curves are drawn on the data on screen, in its
-        // frame: the shown run's transform where it has one (each curve
+        // frame: the chord the shown run is aligned to, if any (each curve
         // as fitted, mapped as the data are), so each lies on the points
-        // it fitted whatever its own transform.
-        let frame = shown.and_then(|n| self.projects.run(n)).and_then(|r| r.transform);
+        // it fitted however it is aligned itself.
+        let frame = self.chord_on_screen();
         let mut drawn = vec![];
         for &(_, row) in &candidates {
             let Some(run) = self.projects.run_of_row(row) else { continue };

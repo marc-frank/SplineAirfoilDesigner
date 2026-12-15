@@ -19,7 +19,7 @@ use spline_airfoil_designer::models::FitResult;
 use spline_airfoil_designer::project::v3::{self, Opened, ProjectWriter};
 use spline_airfoil_designer::naming::{numbered, output_name};
 use spline_airfoil_designer::project::{self, AirfoilKey, LoadedProject, ProjectAirfoil, ProjectFile, Run};
-use spline_airfoil_designer::{Result, Vec2};
+use spline_airfoil_designer::Result;
 
 use crate::app::App;
 use crate::dialogs::{CadChoice, Choice, Dialog, ReadReport, Unread};
@@ -54,23 +54,12 @@ fn restore_hint() -> String {
     i18n::t("actions-restore-hint")
 }
 
-/// How an airfoil was placed as it loaded, as a message's selector:
-/// "none", "normalized", "aligned" or "both".
-fn placed_key(frame: LoadFrame) -> &'static str {
-    match (frame.normalize, frame.align) {
-        (false, false) => "none",
-        (true, false) => "normalized",
-        (false, true) => "aligned",
-        (true, true) => "both",
-    }
-}
-
 /// The status verb the load window hands [`App::set_airfoil`], taken
 /// apart: "Loaded", "Pasted" or "Created", the corrections made ("as
 /// read", "with its correction", "with all 2 corrections", "with 1 of 2
-/// corrections") and the placing ("normalized", "aligned", "normalized and
-/// aligned"), as `crate::dialogs::ReadReport` puts them together, so the
-/// status is one message in every language.
+/// corrections") and whether it loads "aligned", as
+/// `crate::dialogs::ReadReport` puts them together, so the status is one
+/// message in every language.
 #[derive(Debug, PartialEq)]
 struct LoadVerb {
     action: &'static str,
@@ -82,7 +71,7 @@ struct LoadVerb {
 
 /// The status after an airfoil loads, of the load window's `verb`:
 /// "Loaded e387: 61 points", "Pasted t with 1 of 2 corrections,
-/// normalized: 61 points".
+/// aligned: 61 points".
 fn airfoil_status(verb: &str, name: &str, points: &str) -> String {
     match LoadVerb::parse(verb) {
         Some(v) => tf(
@@ -143,7 +132,7 @@ fn said_how(how: &str) -> Option<(&'static str, usize, usize, &'static str)> {
     ];
     for (key, corrections, counted) in forms {
         let Some((made, all)) = counted else { continue };
-        for placed in ["none", "normalized", "aligned", "both"] {
+        for placed in ["none", "aligned"] {
             // Never both none: the load window then says no how at all.
             if (key, placed) == ("none", "none") {
                 continue;
@@ -476,8 +465,9 @@ pub(crate) enum ToRead {
 }
 
 impl ToRead {
-    /// The file read and placed in `frame`, for the load window; why not.
-    fn read(self, frame: LoadFrame) -> std::result::Result<ReadReport, Unread> {
+    /// The file read, to load aligned to its data or not, for the load
+    /// window; why not.
+    fn read(self, align: bool) -> std::result::Result<ReadReport, Unread> {
         let (source, stem, parsed, path) = match self {
             ToRead::Unread(unread) => return Err(unread),
             ToRead::Path(path) => {
@@ -501,7 +491,7 @@ impl ToRead {
                 (source, stem.clone(), Ok(parse_airfoil_text(&decode(bytes), Some(&stem))), f.path.clone().unwrap_or_default())
             }
         };
-        read_report(parsed, &stem, &path, "Loaded", frame).map_err(|reason| Unread { source, reason })
+        read_report(parsed, &stem, &path, "Loaded", align).map_err(|reason| Unread { source, reason })
     }
 }
 
@@ -512,7 +502,7 @@ impl ToRead {
 /// nothing is loaded, as the load window's Cancel loads nothing.
 pub struct ReadingAirfoils {
     batch: Batch<ToRead, std::result::Result<ReadReport, Unread>>,
-    frame: LoadFrame,
+    align: bool,
 }
 
 impl ReadingAirfoils {
@@ -638,9 +628,9 @@ impl SavingSplines {
 
 /// An airfoil file read, for the load window; why not, as the window or
 /// the status line says it, where it could not be read or holds no
-/// coordinates. `path` is empty for a file the browser read. Placed in
-/// `frame`.
-fn read_report(parsed: Result<Option<ParsedAirfoil>>, filename: &str, path: &str, verb: &str, frame: LoadFrame) -> std::result::Result<ReadReport, String> {
+/// coordinates. `path` is empty for a file the browser read. `align`: to
+/// load aligned to its data.
+fn read_report(parsed: Result<Option<ParsedAirfoil>>, filename: &str, path: &str, verb: &str, align: bool) -> std::result::Result<ReadReport, String> {
     let source = Path::new(path).file_name().map_or_else(|| format!("{filename}.dat"), |f| f.to_string_lossy().into_owned());
     // A browser's path (fsa/<id>/<name>) ends in the name too.
     match parsed {
@@ -648,7 +638,7 @@ fn read_report(parsed: Result<Option<ParsedAirfoil>>, filename: &str, path: &str
         Ok(None) => Err(tf("actions-no-coordinates", &[("name", source.as_str().into())])),
         Ok(Some(parsed)) => {
             let name = parsed.name.clone().unwrap_or_else(|| filename.to_string());
-            Ok(ReadReport::placed_in(parsed, &source, filename, &name, path, verb, frame))
+            Ok(ReadReport::placed_in(parsed, &source, filename, &name, path, verb, align))
         }
     }
 }
@@ -720,6 +710,16 @@ pub(crate) fn is_project(path: &Path) -> bool {
 /// Whether the app opens the file at `path`, by its extension.
 pub fn openable(path: &Path) -> bool {
     path.extension().map(|e| e.to_string_lossy().to_lowercase()).is_some_and(|e| OPENABLE.contains(&e.as_str()))
+}
+
+/// Keeps the load window's Align to data for the next load, in the place
+/// of the two boxes of versions before.
+pub(crate) fn keep_load_align(store: &mut crate::store::Store, align: bool) {
+    for (key, on) in [("load/align", align), ("load/normalize", false)] {
+        if store.bool(key, false) != on {
+            store.set_bool(key, on);
+        }
+    }
 }
 
 impl App {
@@ -841,10 +841,10 @@ impl App {
     /// threads read them, so the window is drawn meanwhile; the browser
     /// reads them between its frames.
     fn begin_reading(&mut self, files: Vec<ToRead>) {
-        let frame = self.load_frame();
-        let mut batch = Batch::new(files, move |file: ToRead| file.read(frame));
+        let align = self.load_align();
+        let mut batch = Batch::new(files, move |file: ToRead| file.read(align));
         batch.spawn(self.work_threads);
-        let mut reading = ReadingAirfoils { batch, frame };
+        let mut reading = ReadingAirfoils { batch, align };
         if behind_bar(reading.read(self.file_slice), reading.progress()) {
             self.show_progress(tf("actions-opening-files", &[("count", count(reading.count()))]));
             self.dialog = Some(Dialog::ReadingAirfoils(reading));
@@ -855,22 +855,23 @@ impl App {
 
     /// The load window for the files read (what is left of them is read now).
     pub fn finish_reading(&mut self, reading: ReadingAirfoils) {
-        let ReadingAirfoils { batch, frame } = reading;
-        self.dialog = Some(Dialog::LoadMany(crate::dialogs::LoadMany::new(batch.finish(), frame)));
+        let ReadingAirfoils { batch, align } = reading;
+        self.dialog = Some(Dialog::LoadMany(crate::dialogs::LoadMany::new(batch.finish(), align)));
     }
 
-    /// Where the load window places airfoils at first: the user's last
-    /// choice, off at first.
-    fn load_frame(&self) -> LoadFrame {
-        LoadFrame { normalize: self.store.bool("load/normalize", false), align: self.store.bool("load/align", false) }
+    /// Whether the load window aligns airfoils at first: the user's last
+    /// choice, off at first. Versions before had two boxes; either of them
+    /// on was an airfoil placed, so it is on.
+    pub(crate) fn load_align(&self) -> bool {
+        self.store.bool("load/align", false) || self.store.bool("load/normalize", false)
     }
 
     /// Loads the files of the load window for several: every one that was
-    /// read, with its own corrections checked and placed in `frame`, joins
-    /// the project (one it holds already is not added twice), and the
-    /// first is shown with its latest fit. "Loaded 3 airfoils, normalized |
-    /// 1 could not be read"; the message log says why of each.
-    pub fn load_many(&mut self, files: Vec<std::result::Result<ReadReport, Unread>>, frame: LoadFrame) {
+    /// read, with its own corrections checked, joins the project (one it
+    /// holds already is not added twice), aligned to its data with `align`,
+    /// and the first is shown with its latest fit. "Loaded 3 airfoils,
+    /// aligned | 1 could not be read"; the message log says why of each.
+    pub fn load_many(&mut self, files: Vec<std::result::Result<ReadReport, Unread>>, align: bool) {
         let mut failed = 0;
         let (mut outlines, mut paths) = (Vec::new(), Vec::new());
         for file in files {
@@ -882,8 +883,7 @@ impl App {
                     continue;
                 }
             };
-            // The points as the preview placed them.
-            let (coords, precision) = r.take_loads(frame);
+            let (coords, precision) = r.take_loads();
             let outline = Outline { coordinates: coords, filename: std::mem::take(&mut r.filename), name: std::mem::take(&mut r.name), precision };
             match self.cut_by_settings(&outline) {
                 Ok(_) => {
@@ -897,15 +897,14 @@ impl App {
             }
         }
         let keys = self.add_outlines(outlines, &paths);
+        if align {
+            self.align_loaded(&keys);
+        }
         let (first, loaded) = (keys.first().copied(), keys.len());
-        // The boxes keep their last choice, the first file loaded tops the
+        // The box keeps its last choice, the first file loaded tops the
         // recent files: one write of the settings.
         self.store.set_many(|store| {
-            for (key, on) in [("load/normalize", frame.normalize), ("load/align", frame.align)] {
-                if store.bool(key, false) != on {
-                    store.set_bool(key, on);
-                }
-            }
+            keep_load_align(store, align);
             store.add_recents(paths.iter().filter(|p| !p.is_empty()).map(Path::new));
         });
         if let Some(key) = first {
@@ -914,7 +913,7 @@ impl App {
                 self.show_run(&run);
             }
         }
-        let status = tf("actions-loaded-airfoils", &[("count", count(loaded)), ("placed", placed_key(frame).into())]);
+        let status = tf("actions-loaded-airfoils", &[("count", count(loaded)), ("placed", if align { "aligned" } else { "none" }.into())]);
         if failed > 0 {
             let status = tf("actions-loaded-some-unread", &[("status", status.into()), ("count", count(failed))]);
             self.fail_after_logged(status);
@@ -981,14 +980,14 @@ impl App {
     /// Makes a read airfoil file the airfoil; `path` is empty for one the
     /// browser read.
     fn set_parsed_airfoil(&mut self, parsed: Result<Option<ParsedAirfoil>>, filename: &str, path: &str) {
-        match read_report(parsed, filename, path, "Loaded", self.load_frame()) {
+        match read_report(parsed, filename, path, "Loaded", self.load_align()) {
             Ok(report) => self.offer(report),
             Err(e) => self.fail(e),
         }
     }
 
-    /// Offers a read airfoil in the load window before it loads: where it
-    /// is placed (Normalize and Align, as last chosen) and, where the reader
+    /// Offers a read airfoil in the load window before it loads: whether it
+    /// is aligned to its data (as last chosen) and, where the reader
     /// found mistakes, which corrections to make (all by default). The
     /// decimals are those the values use: a text without decimals (pasted,
     /// or a file) is of whole numbers, as in millimetres.
@@ -996,12 +995,11 @@ impl App {
         self.dialog = Some(Dialog::ReadReport(report));
     }
 
-    /// Puts `coords` on screen as an airfoil of the project: added to it,
-    /// or the one it holds already, with its latest fit (a file's `path`
-    /// goes to the recent files); false when the coordinates cannot be
-    /// split.
-    pub fn set_airfoil(&mut self, coords: Vec<Vec2>, filename: &str, name: &str, precision: i32, path: &str, verb: &str) -> bool {
-        let outline = Outline { coordinates: coords, filename: filename.into(), name: name.into(), precision };
+    /// Puts `outline` on screen as an airfoil of the project: added to it,
+    /// or the one it holds already, with its latest fit, aligned to its
+    /// data with `align` (a file's `path` goes to the recent files); false
+    /// when the coordinates cannot be split.
+    pub fn set_airfoil(&mut self, outline: Outline, path: &str, verb: &str, align: bool) -> bool {
         let key = match self.add_outline(outline, path) {
             Ok(key) => key,
             Err(e) => {
@@ -1011,6 +1009,9 @@ impl App {
         };
         if !path.is_empty() {
             self.store.add_recent(Path::new(path));
+        }
+        if align {
+            self.align_loaded(&[key]);
         }
         self.show_airfoil(key);
         if let Some(run) = self.projects.last_run_of(key).cloned() {
@@ -1084,10 +1085,12 @@ impl App {
 
     /// Puts an airfoil of the project on screen, without a fit, cut as the
     /// next fit will cut it (in one section where the settings cannot cut
-    /// it); false when the project does not hold it.
+    /// it), on the chord it is aligned to ([`ProjectAirfoil::chord`]);
+    /// false when the project does not hold it.
     pub fn show_airfoil(&mut self, key: AirfoilKey) -> bool {
-        let Some(outline) = self.projects.file.as_ref().and_then(|f| f.airfoil(key)).map(|a| a.outline.clone()) else { return false };
-        let Ok(airfoil) = self.cut_by_settings(&outline).or_else(|_| outline.cut(1)) else { return false };
+        let Some(held) = self.projects.airfoil_arc(key).cloned() else { return false };
+        let Ok(cut) = self.cut_by_settings(&held.outline).or_else(|_| held.outline.cut(1)) else { return false };
+        let airfoil = held.chord().map_or_else(|| cut.clone(), |chord| cut.transformed(&chord));
         self.projects.current = Some(key);
         self.projects.shown_run = None;
         self.quiet = true;
@@ -1121,55 +1124,6 @@ impl App {
             &[("name", a.display_name().to_string().into()), ("points", a.coordinates.len().to_string().into()), ("run", run.into())],
         );
         self.set_status(status);
-    }
-
-    /// Normalize and align to curve (the report's notice): the shown run is
-    /// transformed on the chord of its own fitted curve
-    /// ([`ProjectFile::transform_run`]), so its curve's nose is shown on
-    /// (0, 0) and its trailing edge on (1, 0), its data with it. The
-    /// airfoil's points and the other runs stay as they are; Revert gives
-    /// the run back as fitted. Not a settings change: undo does not take it
-    /// back.
-    pub fn normalize_and_align(&mut self) {
-        if self.fitting() {
-            return self.set_status(i18n::s("actions-fit-runs-normalize"));
-        }
-        let Some(number) = self.projects.shown_run else { return };
-        let Some(file) = self.projects.file.as_mut() else { return };
-        let Some(chord) = file.transform_run(number) else { return };
-        self.transform_changed(number);
-        // The status line says what was done, the message log also where
-        // the curve was.
-        self.messages.add(&crate::report::transformed_words(number, &chord), crate::messages::Kind::Ordinary);
-        self.status = tf("actions-run-normalized", &[("run", number.to_string().into())]);
-        self.status_kind = crate::messages::Kind::Ordinary;
-    }
-
-    /// Revert (the report of a transformed run): the shown run's transform
-    /// is cleared, and it is shown as fitted again.
-    pub fn revert_transform(&mut self) {
-        if self.fitting() {
-            return self.set_status(i18n::s("actions-fit-runs-revert"));
-        }
-        let Some(number) = self.projects.shown_run else { return };
-        let Some(file) = self.projects.file.as_mut() else { return };
-        if file.revert_transform(number).is_none() {
-            return;
-        }
-        self.transform_changed(number);
-        self.set_status(tf("actions-run-reverted", &[("run", number.to_string().into())]));
-    }
-
-    /// Run `number`'s transform changed: the project is modified, and the
-    /// run is shown again in its frame, its comparison with it.
-    fn transform_changed(&mut self, number: u32) {
-        self.projects.modified = true;
-        self.projects.touch();
-        if let Some(run) = self.projects.run(number).cloned() {
-            self.show_run(&run);
-        }
-        self.explorer.forget_points();
-        self.refresh_comparison();
     }
 
     /// No airfoil on screen: the window as at its start.
@@ -1234,10 +1188,15 @@ impl App {
     }
 
     /// Sets the tolerance from the airfoil when Auto is checked.
-    /// Where it came from is Auto's note.
+    /// Where it came from is Auto's note. Of the airfoil's points as they
+    /// were read, which the fit is of, however they are shown.
     pub fn update_auto_tolerance(&mut self) {
-        if let (true, Some(a)) = (self.settings.auto_tolerance, &self.airfoil) {
-            let (tolerance, source) = default_tolerance_and_source(&a.coordinates, a.precision);
+        if !self.settings.auto_tolerance {
+            return;
+        }
+        let stored = self.stored_outline().map(|o| (&o.coordinates, o.precision));
+        if let Some((points, precision)) = stored.or_else(|| self.airfoil.as_ref().map(|a| (&a.coordinates, a.precision))) {
+            let (tolerance, source) = default_tolerance_and_source(points, precision);
             self.settings.tolerance = tolerance.max(1e-9);
             self.tolerance_source = Some(source);
         }
@@ -1268,7 +1227,7 @@ impl App {
             Some(parsed) if parsed.coords.len() >= MIN_PASTED_POINTS => {
                 // The name is the airfoil's, kept in the project: English.
                 let name = parsed.name.clone().unwrap_or_else(|| "Pasted airfoil".into());
-                self.offer(ReadReport::placed_in(parsed, i18n::s("actions-pasted-source"), "", &name, "", "Pasted", self.load_frame()));
+                self.offer(ReadReport::placed_in(parsed, i18n::s("actions-pasted-source"), "", &name, "", "Pasted", self.load_align()));
             }
             _ => self.fail(i18n::s("actions-no-coordinates-pasted")),
         }
@@ -1289,7 +1248,8 @@ impl App {
             Ok(naca) => naca.points(per_side).into_iter().map(|p| p.map(|v| (v * 1e6).round_ties_even() / 1e6)).collect(),
             Err(e) => return self.fail(tf("actions-cannot-create-naca", &[("reason", spline_airfoil_designer::said::library(&e.to_string()).into())])),
         };
-        self.set_airfoil(points, &format!("naca{code}"), &format!("NACA {code}"), 6, "", "Created");
+        let outline = Outline { coordinates: points, filename: format!("naca{code}"), name: format!("NACA {code}"), precision: 6 };
+        self.set_airfoil(outline, "", "Created", false);
     }
 
     /// Asks where to save (the browser downloads `default` instead) and
@@ -1390,7 +1350,7 @@ impl App {
         let stem = file_stem(airfoil.file_base(), "airfoil");
         let default = match self.projects.shown() {
             Some(run) => {
-                let frame = if run.transform.is_some() { LoadFrame { normalize: true, align: true } } else { LoadFrame::default() };
+                let frame = LoadFrame::aligned(run.transform.is_some());
                 output_name(&stem, &run.spline_config, &run.optimization_config, false, frame)
             }
             None => match (self.settings.spline_config(), self.settings.optimization_config()) {
@@ -1471,8 +1431,8 @@ impl App {
     /// run once, in the log's order (rows its filters hide, or a closed
     /// folder holds, after it), named by spec 16 after the airfoil's file
     /// and the run's settings ([`spline_airfoil_designer::naming::output_name`]). A
-    /// transformed run is written on its unit chord, which its name says
-    /// as Normalize and Align say theirs. Names taken twice are numbered.
+    /// run that is aligned is written on its unit chord, which its name
+    /// says ("normalized.aligned"). Names taken twice are numbered.
     pub(crate) fn spline_plan(&mut self) -> SplinePlan {
         let table = self.table();
         let selected = &self.projects.selected;
@@ -1488,7 +1448,7 @@ impl App {
                 continue;
             }
             let stem = file_stem(airfoil.outline.file_base(), "airfoil");
-            let frame = if run.transform.is_some() { LoadFrame { normalize: true, align: true } } else { LoadFrame::default() };
+            let frame = LoadFrame::aligned(run.transform.is_some());
             names.push(output_name(&stem, &run.spline_config, &run.optimization_config, false, frame));
             files.push(PlannedSpline { name: String::new(), run: run.clone(), airfoil: airfoil.clone() });
         }
@@ -2451,7 +2411,7 @@ mod i18n_tests {
         let mut verbs = Vec::new();
         for action in ["Loaded", "Pasted", "Created"] {
             for corrections in ["", " as read", " with its correction", " with all 2 corrections", " with 1 of 3 corrections", " with 12 of 1600 corrections"] {
-                for placed in ["", "normalized", "aligned", "normalized and aligned"] {
+                for placed in ["", "aligned"] {
                     let comma = if corrections.is_empty() || placed.is_empty() { "" } else { "," };
                     let space = if placed.is_empty() { "" } else { " " };
                     verbs.push(format!("{action}{corrections}{comma}{space}{placed}"));
@@ -2472,15 +2432,15 @@ mod i18n_tests {
             assert_eq!(airfoil_status(&verb, "e387", "61 points"), before);
         }
         assert_eq!(airfoil_status("Imported with care", "e387", "61 points"), "Imported e387 with care: 61 points");
-        let v = LoadVerb::parse("Pasted with 1 of 3 corrections, normalized and aligned").unwrap();
-        assert_eq!(v, LoadVerb { action: "pasted", corrections: "some", made: 1, all: 3, placed: "both" });
+        let v = LoadVerb::parse("Pasted with 1 of 3 corrections, aligned").unwrap();
+        assert_eq!(v, LoadVerb { action: "pasted", corrections: "some", made: 1, all: 3, placed: "aligned" });
     }
 
     #[test]
     fn the_airfoil_status_is_one_german_sentence() {
         let _de = ThreadLocale::new(Locale::De);
         assert_eq!(airfoil_status("Loaded", "e387", "61 Punkte"), "e387 geladen: 61 Punkte");
-        assert_eq!(airfoil_status("Pasted with 1 of 3 corrections, normalized", "t", "61 Punkte"), "t mit 1 von 3 Korrekturen eingefügt, normiert: 61 Punkte");
+        assert_eq!(airfoil_status("Pasted with 1 of 3 corrections, aligned", "t", "61 Punkte"), "t mit 1 von 3 Korrekturen eingefügt, ausgerichtet: 61 Punkte");
         assert_eq!(airfoil_status("Created aligned", "NACA 2412", "81 Punkte"), "NACA 2412 erstellt, ausgerichtet: 81 Punkte");
         assert_eq!(airfoil_status("Loaded as read", "e387", "61 Punkte"), "e387 ohne Korrekturen geladen: 61 Punkte");
     }
@@ -2494,10 +2454,10 @@ mod i18n_tests {
             let args = [("corrections", corrections.into()), ("placed", placed.into()), ("made", made.into()), ("all", all.into())];
             format!("{action} {}", i18n::tf("dialogs-load-how", &args))
         };
-        assert_eq!(airfoil_status(&verb("Loaded", "all", "normalized", 2, 2), "e387", "61 Punkte"), "e387 mit allen 2 Korrekturen geladen, normiert: 61 Punkte");
+        assert_eq!(airfoil_status(&verb("Loaded", "all", "aligned", 2, 2), "e387", "61 Punkte"), "e387 mit allen 2 Korrekturen geladen, ausgerichtet: 61 Punkte");
         assert_eq!(airfoil_status(&verb("Pasted", "some", "none", 1, 3), "t", "61 Punkte"), "t mit 1 von 3 Korrekturen eingefügt: 61 Punkte");
         assert_eq!(airfoil_status(&verb("Created", "none", "aligned", 0, 0), "NACA 2412", "81 Punkte"), "NACA 2412 erstellt, ausgerichtet: 81 Punkte");
-        assert_eq!(airfoil_status(&verb("Loaded", "as-read", "both", 0, 2), "e387", "61 Punkte"), "e387 ohne Korrekturen geladen, normiert und ausgerichtet: 61 Punkte");
+        assert_eq!(airfoil_status(&verb("Loaded", "as-read", "aligned", 0, 2), "e387", "61 Punkte"), "e387 ohne Korrekturen geladen, ausgerichtet: 61 Punkte");
         assert_eq!(airfoil_status(&verb("Loaded", "its", "none", 1, 1), "e387", "61 Punkte"), "e387 mit seiner Korrektur geladen: 61 Punkte");
     }
 
@@ -2575,7 +2535,7 @@ mod i18n_tests {
             tf("actions-points-in-sections", &[("points", count(160)), ("sections", plain(3)), ("sizes", i18n::and_list(&["81", "40", "39"]).into())]),
             "160 points in 3 sections of 81, 40 and 39"
         );
-        assert_eq!(tf("actions-loaded-airfoils", &[("count", count(3)), ("placed", placed_key(LoadFrame { normalize: true, align: false }).into())]), "Loaded 3 airfoils, normalized");
+        assert_eq!(tf("actions-loaded-airfoils", &[("count", count(3)), ("placed", "aligned".into())]), "Loaded 3 airfoils, aligned");
         assert_eq!(tf("actions-loaded-airfoils", &[("count", count(1)), ("placed", "none".into())]), "Loaded 1 airfoil");
         for (changes, tail) in [(0, ""), (1, ". The message log lists the change its import made."), (2, ". The message log lists the changes its import made.")] {
             let opened = tf("actions-opened-project", &[("name", "a.splineairfoil".into()), ("airfoils", count(1)), ("runs", count(1200)), ("changes", plain(changes))]);

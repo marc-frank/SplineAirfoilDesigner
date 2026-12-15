@@ -69,15 +69,21 @@ What SplineAirfoilDesigner does, feature by feature. The
   the outline written twice, stray points after the closing trailing edge,
   and a single mistyped point sticking out of the outline to either side.
   Every airfoil opened, dropped or pasted waits in a load window with a
-  preview of where its points will load, and two check boxes that place
-  it: Normalize (to a unit chord from (0, 0), data in percent divided by
-  100) and Align (the chord turned level with the x axis). A file with
+  preview of its points, and a check box, Align to data, that shows it
+  with its leading edge at (0, 0) and its trailing edge at (1, 0). A file with
   mistakes lists each with its line and a check box (all checked), rings
   the points the checked corrections remove, and loads corrected or as
   read. Several airfoils open at once (several files chosen,
   File > Open folder of airfoils, or files or a folder dropped) in one
-  load window that lists them, each with its own corrections, the two
-  boxes placing them all.
+  load window that lists them, each with its own corrections, the box
+  aligning them all.
+- Aligns airfoils and their runs at any time, all of them or those
+  selected in the log (its Align icon, Edit, or the row menu): Original
+  (as read), Data (the chord of the points from (0, 0) to (1, 0)) or
+  Curve (the chord of each run's own fitted curve). The points and curves
+  are stored as they were, so Original brings them back exactly, and fits
+  are the same whatever the choice. The log's Alignment column says what
+  each airfoil and run has.
 - Tolerances and measures are in chords of the airfoil, whatever its units,
   place and tilt: 1e-5 means the same on a file in millimetres as at unit
   chord, and a worst point "at x 0.570" is 57 % of the way along the

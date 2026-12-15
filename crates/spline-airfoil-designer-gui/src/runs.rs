@@ -12,11 +12,14 @@ use spline_airfoil_designer::formatting::{decimal_point, number};
 use spline_airfoil_designer::models::ToleranceMetric;
 use spline_airfoil_designer::project::{Run, Search};
 pub use spline_airfoil_designer::runs_table::{
-    column_named, default_order, row, Cell, Of, AIRFOIL_COLUMN, COLUMNS, CONTROL_POINTS_COLUMN, MAX_DEVIATION_COLUMN,
+    alignment, column_named, default_order, row, Cell, Of, AIRFOIL_COLUMN, ALIGNMENT_COLUMN, COLUMNS, CONTROL_POINTS_COLUMN, MAX_DEVIATION_COLUMN,
     RMS_DEVIATION_COLUMN, RUN_COLUMN,
 };
 
 use crate::theme::Glyph;
+
+/// The columns an airfoil's row has a value in without a run.
+pub const NOT_FITTED_COLUMNS: [usize; 2] = [AIRFOIL_COLUMN, ALIGNMENT_COLUMN];
 
 /// The groups of the runs chart's axis lists, each column in one: their
 /// captions are keys, shown as [`caption`] says them.
@@ -26,7 +29,7 @@ pub const GROUPS: [(&str, &[&str]); 6] = [
     ("Junctions", &["Junction gap", "Junction angle", "Junction Δκ", "Junction Δ dκ/ds", "Junction caution"]),
     ("Curve", &["Degree", "Control points", "Sections", "Continuity", "Type", "Per junction", "G0 at corners"]),
     ("Method", &["Optimizer", "Goal", "Tolerance", "Target", "Knots", "Knot spacing", "Parameterization", "Smoothing", "Optimize junctions"]),
-    ("Identity", &["Run", "Airfoil", "Date"]),
+    ("Identity", &["Run", "Airfoil", "Alignment", "Date"]),
 ];
 
 /// A group's caption of [`GROUPS`] in the active language.
@@ -426,23 +429,23 @@ impl Matcher<'_> {
         !self.set || self.matches(cells) != self.filters.invert
     }
 
-    /// Whether a row that has nothing but a name shows (an airfoil not
-    /// fitted, a row of its own): the words of the filter text and the
-    /// filter of column `name` decide, inverted as the rest; the
+    /// Whether the row of an airfoil not fitted shows: the words of the
+    /// filter text and the filters of the columns it has a value in
+    /// ([`NOT_FITTED_COLUMNS`]) decide, inverted as the rest; the
     /// comparisons and the other columns' filters are of values it has
     /// none of, and leave it shown.
-    pub fn shows_name(&self, cells: &[(Cell, String)], name: usize) -> bool {
-        let words = !self.terms.is_empty();
-        let column = self.columns.iter().find(|(c, _)| *c == name);
-        if !words && column.is_none() {
-            return true;
-        }
-        let matches = self.words_match(cells) && column.is_none_or(|(c, filter)| column_matches(*c, filter, cells));
-        matches != self.filters.invert
+    pub fn shows_not_fitted(&self, cells: &[(Cell, String)]) -> bool {
+        let own = self.columns.iter().any(|(c, _)| NOT_FITTED_COLUMNS.contains(c));
+        (self.terms.is_empty() && !own) || self.matches_not_fitted(cells) != self.filters.invert
+    }
+
+    /// Whether the row of an airfoil not fitted passes those filters.
+    pub fn matches_not_fitted(&self, cells: &[(Cell, String)]) -> bool {
+        self.words_match(cells) && self.columns.iter().filter(|(c, _)| NOT_FITTED_COLUMNS.contains(c)).all(|(c, filter)| column_matches(*c, filter, cells))
     }
 
     /// Whether a row passes the words of the filter text alone.
-    pub fn words_match(&self, cells: &[(Cell, String)]) -> bool {
+    fn words_match(&self, cells: &[(Cell, String)]) -> bool {
         self.terms.iter().all(|term| global_matches(term, cells))
     }
 }

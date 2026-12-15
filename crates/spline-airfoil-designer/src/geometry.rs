@@ -939,7 +939,7 @@ pub(crate) mod tests {
     use bspline_varpro::airfoil::Naca4;
 
     /// An outline is at unit chord (x is x/c) where it lies from (0, 0) to
-    /// (1, 0) within 5e-3: as written, or after Normalize and Align; not
+    /// (1, 0) within 5e-3: as written, or aligned; not
     /// scaled, in percent, moved, normalized but turned, or without a chord.
     #[test]
     fn an_outline_is_at_unit_chord_only_from_0_0_to_1_0() {

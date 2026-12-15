@@ -169,7 +169,7 @@ impl Fit {
     }
 
     /// The fit normalized and aligned on its own `chord`, as the
-    /// application's Normalize and align to curve does for one run: one
+    /// application's Align to curve does: one
     /// map, a turn about the leading edge, a move and a scale by one over
     /// the chord, puts the curve's leading edge on (0, 0) and its trailing
     /// edge on (1, 0) (to the rounding of floating point). The curve is mapped by

@@ -444,7 +444,7 @@ impl Conversion {
 
         drop(cuts);
         let AirfoilData { coordinates, filename, name, precision, .. } = data;
-        self.project.airfoils.push(Arc::new(ProjectAirfoil { key, outline: Outline { coordinates, filename, name, precision } }));
+        self.project.airfoils.push(Arc::new(ProjectAirfoil::new(key, Outline { coordinates, filename, name, precision })));
         Ok(true)
     }
 

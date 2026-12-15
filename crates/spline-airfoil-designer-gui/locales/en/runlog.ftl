@@ -357,6 +357,7 @@ runlog-only-differences-tip = Hide the rows that say the same for every run show
 runlog-menu-load-settings = Load settings
 runlog-menu-compare-run = Compare with run { $run }
 runlog-menu-compare-search = Compare with search { $search }
+runlog-menu-align = Align
 runlog-menu-copy = Copy
 runlog-menu-delete = Delete...
 runlog-menu-busy = Cancel the fit first (Esc)

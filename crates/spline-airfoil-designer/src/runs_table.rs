@@ -9,7 +9,7 @@ use crate::bspline_varpro::KnotPlacement;
 use crate::formatting::{format_duration, number};
 use crate::geometry::Side;
 use crate::models::{OptimizerType, Parameterization};
-use crate::project::Run;
+use crate::project::{AlignTo, Run};
 use crate::Vec2;
 
 /// A cell value.
@@ -211,7 +211,7 @@ fn junction_caution(r: &Run, _of: Of) -> Cell {
     fairness(r, jumps, Cell::Bool)
 }
 
-pub const COLUMNS: [Column; 35] = [
+pub const COLUMNS: [Column; 36] = [
     Column {
         name: "Run",
         tooltip: "Order in which the runs were done; a number stays when other runs are deleted",
@@ -544,7 +544,21 @@ Per junction of a run that had one says so",
         value: junction_caution,
         applies: joined,
     },
+    Column {
+        name: "Alignment",
+        tooltip: "What the run is aligned to: as read (Original), or leading edge at (0, 0) and trailing edge at (1, 0)\nby the chord of its airfoil's points (Data) or of its own fitted curve (Curve)",
+        log: false,
+        format: Format::Plain,
+        kind: Kind::Text,
+        value: |r, _| alignment(r.aligned_to()),
+        applies: always,
+    },
 ];
+
+/// The Alignment cell of a run, or of an airfoil's row, aligned to `to`.
+pub fn alignment(to: Option<AlignTo>) -> Cell {
+    Cell::Text(AlignTo::label(to).into())
+}
 
 pub const RUN_COLUMN: usize = 0;
 pub const AIRFOIL_COLUMN: usize = 1;
@@ -556,16 +570,19 @@ pub const RMS_DEVIATION_COLUMN: usize = 19;
 const _: () = assert!(matches!(COLUMNS[RMS_DEVIATION_COLUMN].name.as_bytes(), b"RMS deviation"));
 const _: () = assert!(matches!(COLUMNS[CONTROL_POINTS_COLUMN].name.as_bytes(), b"Control points"));
 pub const CONTROL_POINTS_COLUMN: usize = 10;
+pub const ALIGNMENT_COLUMN: usize = 35;
+const _: () = assert!(matches!(COLUMNS[ALIGNMENT_COLUMN].name.as_bytes(), b"Alignment"));
 
 /// The order of the columns of a log with no order of its own saved:
 /// results first (Logbook section 7.4), then how the run was made.
-pub const DEFAULT_ORDER: [&str; 35] = [
+pub const DEFAULT_ORDER: [&str; 36] = [
     "Run",
     "Airfoil",
     "Max deviation",
     "RMS deviation",
     "Tolerance",
     "Control points",
+    "Alignment",
     "Degree",
     "Sections",
     "Continuity",
@@ -653,6 +670,7 @@ fn shown(name: &str) -> (&'static str, &'static str) {
         "Junction Δκ" => ("core-column-junction-curvature-jump", "core-column-junction-curvature-jump-tip"),
         "Junction Δ dκ/ds" => ("core-column-junction-slope-jump", "core-column-junction-slope-jump-tip"),
         "Junction caution" => ("core-column-junction-caution", "core-column-junction-caution-tip"),
+        "Alignment" => ("core-column-alignment", "core-column-alignment-tip"),
         _ => unreachable!("a column of COLUMNS: {name}"),
     }
 }

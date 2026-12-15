@@ -215,6 +215,10 @@ core-column-junction-curvature-jump = Δκ am Übergang
 core-column-junction-curvature-jump-tip = Der größte Sprung der Krümmung an einem Übergang
 core-column-junction-slope-jump = Δ dκ/ds am Übergang
 core-column-junction-slope-jump-tip = Der größte Sprung der Krümmungsänderung an einem Übergang
+core-column-alignment = Ausrichtung
+core-column-alignment-tip =
+    Woran der Lauf ausgerichtet ist: wie eingelesen (Original) oder Vorderkante auf (0, 0) und Hinterkante auf (1, 0)
+    nach der Sehne der Profilpunkte (Daten) oder der angepassten Kurve (Kurve)
 core-column-junction-caution = Warnung am Übergang
 core-column-junction-caution-tip =
     Ob die Krümmung oder die Krümmungsänderung an einem Übergang springt, obwohl die Stetigkeit, mit der er angepasst wurde, das ausschließt:
@@ -232,6 +236,9 @@ core-cell-parametric = Parametrisch
 core-cell-worst-upper = { $x }, Oberseite
 core-cell-worst-lower = { $x }, Unterseite
 core-cell-worst-nose = Nase
+core-cell-align-original = Original
+core-cell-align-data = Daten
+core-cell-align-curve = Kurve
 core-cell-yes = ja
 core-cell-no = nein
 

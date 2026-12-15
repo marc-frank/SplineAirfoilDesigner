@@ -448,6 +448,13 @@ pub struct LoadFrame {
     pub align: bool,
 }
 
+impl LoadFrame {
+    /// Both steps, the chord exactly from (0, 0) to (1, 0), or neither.
+    pub fn aligned(on: bool) -> Self {
+        LoadFrame { normalize: on, align: on }
+    }
+}
+
 /// Where the points of an outline go when it loads in a [`LoadFrame`]: a
 /// map of the plane that divides, turns about the leading edge, and moves
 /// and scales, the same for every point. Computed from the points that are
