@@ -13715,6 +13715,53 @@ fn a_picker_opens_after_its_dialog_is_gone() {
     assert_eq!(h.state().status, "after", "two passes later");
 }
 
+/// A held key steps from an airfoil of more points to one of fewer while
+/// the trace keeps the shape it measured: the data's own curvature, drawn
+/// as dots, is the new airfoil's (it was the kept one's, whose points the
+/// new data lack, and the window panicked).
+#[test]
+fn a_held_key_steps_to_fewer_points_with_the_data_s_curvature_shown() {
+    let mut h = harness();
+    for (code, points) in [("2412", 61), ("0012", 31)] {
+        h.state_mut().new_naca_airfoil(code, points, true);
+        h.run_steps(2);
+        h.state_mut().on_fit();
+        finish(&mut h);
+    }
+    {
+        let app = h.state_mut();
+        app.trace.curvature = true;
+        app.trace.data_curvature = true;
+        app.main_plot.comb.quantity = 0;
+        app.set_trace_folded(false);
+    }
+    // The second airfoil's run shown; then the key held up to the first
+    // airfoil (its shape measured) and straight back down, within the
+    // tenth of a second the shape is kept for.
+    let last = *h.state_mut().table().order.last().unwrap();
+    h.state_mut().select_run(last);
+    h.ctx.memory_mut(|m| m.request_focus(crate::log::table_focus()));
+    h.run_steps(3);
+    let points = |h: &Harness<'static, App>| h.state().main_plot.data().len();
+    let fewer = points(&h);
+    let held = |h: &mut Harness<'static, App>, key: egui::Key| {
+        h.input_mut().events.push(egui::Event::Key { key, physical_key: None, pressed: true, repeat: true, modifiers: egui::Modifiers::NONE });
+        h.step();
+    };
+    let mut more = fewer;
+    for _ in 0..4 {
+        for _ in 0..3 {
+            held(&mut h, egui::Key::ArrowUp);
+            more = more.max(points(&h));
+        }
+        for _ in 0..3 {
+            held(&mut h, egui::Key::ArrowDown);
+        }
+    }
+    assert!(more > fewer, "the held key reached the airfoil of more points ({more} against {fewer})");
+    assert_eq!(points(&h), fewer, "and came back");
+}
+
 /// Holding Down in the log steps faster than the trace measures a run's
 /// shape: while the key repeats the trace keeps the shape it measured for
 /// up to a tenth of a second, as while a fit runs, and measures the run

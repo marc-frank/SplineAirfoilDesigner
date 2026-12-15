@@ -476,8 +476,10 @@ struct Measured {
     unit: f64,
     reference: f64,
     /// The data's own curvature on a unit chord, by point, signed as the
-    /// curve's ([`data_curvature`]).
+    /// curve's ([`data_curvature`]), and that chord. Of the data, not the
+    /// shape: measured anew for new data where the shape is kept.
     data_kappa: Vec<(usize, f64)>,
+    chord: f64,
     /// The curvature points: (section, station, κ on a unit chord) of each
     /// extremum, (section, station) of each inflection.
     extrema: Vec<(usize, f64, f64)>,
@@ -505,6 +507,7 @@ impl Measured {
             unit: 1.0,
             reference: 1.0,
             data_kappa: vec![],
+            chord: 1.0,
             extrema: vec![],
             inflections: vec![],
             junctions: vec![],
@@ -531,6 +534,11 @@ impl Measured {
         });
         let fresh = kept.is_none();
         let mut m = kept.unwrap_or_else(|| Self::shape_of(plot, key, x.clone()));
+        // The data's own curvature is the data's: a kept shape (a held key
+        // steps to another airfoil, a fit runs) takes the new data's.
+        if !fresh && key.3 {
+            m.data_kappa = data_curvature(&data, chain_orientation(&m.curves)).into_iter().map(|(i, k)| (i, k * m.chord)).collect();
+        }
         m.key = key;
         m.x = x;
         m.frame = frame;
@@ -599,6 +607,7 @@ impl Measured {
         if curvature {
             m.data_kappa = data_curvature(data, turning).into_iter().map(|(i, k)| (i, k * chord)).collect();
         }
+        m.chord = chord;
         m.stations = Some(stations);
         m.curves = curves;
         m.data_only = false;
@@ -612,6 +621,7 @@ impl Measured {
         let chord = frame.length;
         let mut m = Self::empty(key, x);
         m.frame = frame;
+        m.chord = chord;
         m.station = polyline_stations(data);
         let samples: Vec<(f64, Vec2)> = m.station.iter().copied().zip(data.iter().copied()).collect();
         m.axis = axis_of(&samples, leading_on_data(data, &m.station));
