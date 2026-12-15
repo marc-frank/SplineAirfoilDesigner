@@ -266,30 +266,42 @@ impl App {
         }
     }
 
-    /// Edit > Align all airfoils.
-    pub(crate) fn align_all_menu(&mut self, ui: &mut Ui) {
-        self.align_menu(ui, Scope::All);
-    }
-
-    /// Edit > Align selected.
-    pub(crate) fn align_selected_menu(&mut self, ui: &mut Ui) {
-        self.align_menu(ui, Scope::Selected);
+    /// Edit > Align: the three-way choice for all airfoils and, under it,
+    /// for the selection, each under what it is for, as in the popover.
+    pub(crate) fn align_edit_menu(&mut self, ui: &mut Ui) {
+        let p = self.palette.clone();
+        let (all, selected) = (self.align_all_label(), self.align_selected_label());
+        let groups = [
+            (Scope::All, all.as_str(), ["actions-align-menu-original", "actions-align-menu-data", "actions-align-menu-curve"]),
+            (Scope::Selected, selected.as_str(), ["actions-align-menu-selected-original", "actions-align-menu-selected-data", "actions-align-menu-selected-curve"]),
+        ];
+        let texts: Vec<(&str, &str)> = groups.iter().flat_map(|(_, label, ids)| [(*label, "")].into_iter().chain(ids.map(|id| (i18n::s(id), "")))).collect();
+        let m = crate::app::MenuLayout::of(ui, &texts);
+        for (scope, label, ids) in groups {
+            if scope == Scope::Selected {
+                crate::app::menu_separator(ui);
+            }
+            m.heading(ui, &p, label);
+            self.align_items(ui, &p, &m, scope, ids.map(i18n::s));
+        }
     }
 
     /// Align in the log's row menu.
     pub(crate) fn align_row_menu(&mut self, ui: &mut Ui) {
         if let Some(row) = self.explorer.menu_row {
-            self.align_menu(ui, Scope::Row(row));
+            let p = self.palette.clone();
+            let items = ["actions-align-menu-original", "actions-align-menu-data", "actions-align-menu-curve"].map(i18n::s);
+            let m = crate::app::MenuLayout::of(ui, &items.map(|item| (item, "")));
+            self.align_items(ui, &p, &m, Scope::Row(row), items);
         }
     }
 
-    fn align_menu(&mut self, ui: &mut Ui, scope: Scope) {
-        let p = self.palette.clone();
-        let entries = ["actions-align-menu-original", "actions-align-menu-data", "actions-align-menu-curve"].map(|id| (i18n::s(id), ""));
-        let m = crate::app::MenuLayout::of(ui, &entries);
-        let now = self.alignment_of(scope);
-        for (to, entry) in CHOICES.into_iter().zip(entries) {
-            if m.item(ui, &p, entry, true, Some(now == Some(to))) {
+    /// The three choices as a menu's items, the one all of `scope` has
+    /// checked.
+    fn align_items(&mut self, ui: &mut Ui, p: &Palette, m: &crate::app::MenuLayout, scope: Scope, items: [&str; 3]) {
+        let (now, why_not) = (self.alignment_of(scope), self.align_why_not(scope));
+        for (to, item) in CHOICES.into_iter().zip(items) {
+            if m.item_check(ui, p, (item, ""), why_not, Some(now == Some(to))) {
                 self.align(scope, to);
             }
         }

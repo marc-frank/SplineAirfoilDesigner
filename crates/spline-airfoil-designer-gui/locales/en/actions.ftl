@@ -128,6 +128,10 @@ actions-align-note = The points stay as read, so Original brings them back exact
 actions-align-menu-original = &Original
 actions-align-menu-data = Align to &data
 actions-align-menu-curve = Align to &curve
+# The same for the selection, under them in Edit > Align: other access keys.
+actions-align-menu-selected-original = O&riginal
+actions-align-menu-selected-data = Align to d&ata
+actions-align-menu-selected-curve = Align to c&urve
 # $what: the airfoils and runs (runlog-rows-*); $to: original, data or curve.
 actions-aligned = { $to ->
         [data] Aligned to data: { $what }

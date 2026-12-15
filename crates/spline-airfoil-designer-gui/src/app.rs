@@ -1305,8 +1305,7 @@ impl App {
             (crate::i18n::s("menu-delete-runs"), "Delete"),
             (crate::i18n::s("menu-paste-airfoil"), "Ctrl+V"),
             (crate::i18n::s("menu-remove-airfoil"), ""),
-            (crate::i18n::s("menu-align-all"), ""),
-            (crate::i18n::s("menu-align-selected"), ""),
+            (crate::i18n::s("menu-align"), ""),
             (crate::i18n::s("menu-preferences"), "Ctrl+,"),
         ];
         let m = MenuLayout::of(ui, &entries).with_submenus();
@@ -1344,10 +1343,9 @@ impl App {
         }
         menu_separator(ui);
         // What the airfoils and their runs are shown on, all or selected.
-        self.submenu(ui, p, &m, entries[7].0, self.align_why_not(Scope::All), Self::align_all_menu);
-        self.submenu(ui, p, &m, entries[8].0, self.align_why_not(Scope::Selected), Self::align_selected_menu);
+        self.submenu(ui, p, &m, entries[7].0, self.align_why_not(Scope::All), Self::align_edit_menu);
         menu_separator(ui);
-        if m.item(ui, p, entries[9], true, None) {
+        if m.item(ui, p, entries[8], true, None) {
             self.open_preferences();
         }
     }
@@ -1773,6 +1771,14 @@ impl MenuLayout {
         self.shortcut_right = self.width - Self::PAD_RIGHT;
         self.chevron_x = self.shortcut_right - size::GLYPH / 2.0;
         self
+    }
+
+    /// A row that names the items under it, in pencil.
+    pub(crate) fn heading(&self, ui: &mut Ui, p: &Palette, text: &str) {
+        let (rect, response) = ui.allocate_exact_size(egui::vec2(self.width, Self::ROW), egui::Sense::hover());
+        let at = egui::pos2(rect.left() + Self::TEXT_X, rect.center().y);
+        ui.painter().text(at, egui::Align2::LEFT_CENTER, text, egui::FontId::proportional(typeface::BASE), p.pencil);
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, text));
     }
 
     /// An item (checked or not when `check` is given), available or not;

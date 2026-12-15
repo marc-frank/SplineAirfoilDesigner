@@ -3652,7 +3652,7 @@ fn a_clean_file_waits_in_the_load_window_and_loads_where_the_file_has_it() {
     assert!(h.query_by_label_contains(&format!("mm.dat holds {} points, written with 3 decimals.", file.len())).is_some());
     assert!(h.query_by_label_contains("The chord is 250 long and level.").is_some());
     assert!(h.query_by_label("Load corrected").is_none() && h.query_by_label("Load as read").is_none() && h.query_by_label("Load").is_some());
-    assert!(h.query_by_label("Align to data").is_some() && h.query_by_label_contains("Normalize").is_none(), "one box");
+    assert!(h.query_by_label("Normalize and align to data").is_some() && h.query_by_label("Normalize to unit chord").is_none(), "one box");
     shot(&mut h, "r_load_window");
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
     h.run_steps(3);
@@ -3707,7 +3707,7 @@ fn align_to_data_shows_what_the_preview_showed_and_keeps_the_points() {
     assert!(shown(&h).width() > 250.0, "{:?}", shown(&h));
     assert_eq!(load_window(&h).title(), "Paste airfoil");
     assert!(h.query_by_label_contains("The chord is 250 long and turned 12.0 degrees.").is_some());
-    h.get_by_label("Align to data").click();
+    h.get_by_label("Normalize and align to data").click();
     h.run_steps(3);
     let c = chord(&h);
     assert!(c.leading.norm() < 1e-12, "{c:?}");
@@ -3748,7 +3748,7 @@ fn the_load_windows_box_is_remembered() {
     h.state_mut().paste_text(&text);
     h.run_steps(3);
     assert!(!load_window(&h).align, "off at first");
-    h.get_by_label("Align to data").click();
+    h.get_by_label("Normalize and align to data").click();
     h.run_steps(2);
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
     h.run_steps(3);
@@ -3762,9 +3762,9 @@ fn the_load_windows_box_is_remembered() {
     h.state_mut().paste_text(&text);
     h.run_steps(3);
     assert!(load_window(&h).align, "the last choice");
-    let checked = egui_kittest::kittest::NodeT::accesskit_node(&h.get_by_label("Align to data")).toggled();
+    let checked = egui_kittest::kittest::NodeT::accesskit_node(&h.get_by_label("Normalize and align to data")).toggled();
     assert_eq!(checked, Some(egui::accesskit::Toggled::True), "drawn checked");
-    h.get_by_label("Align to data").click();
+    h.get_by_label("Normalize and align to data").click();
     h.run_steps(2);
     load_offered(&mut h);
     assert_eq!(stored(&h), (false, false), "cleared again");
@@ -3795,7 +3795,7 @@ fn a_box_changed_keeps_the_preview_on_the_mistake_shown() {
     h.run_steps(3);
     let b = load_window(&h).view.shown.unwrap();
     assert!(inside(&b, mistake(&h)) && b.width() < 0.5 * 250.0, "{b:?}");
-    h.get_by_label("Align to data").click();
+    h.get_by_label("Normalize and align to data").click();
     h.run_steps(3);
     let b = load_window(&h).view.shown.unwrap();
     assert!(inside(&b, mistake(&h)) && b.width() < 0.5, "zoomed to the mistake where it lies now: {b:?} {:?}", mistake(&h));
@@ -3887,7 +3887,7 @@ fn several_files_wait_in_one_load_window() {
     h.get_by_role_and_label(egui::accesskit::Role::ListItem, "c.dat").click();
     h.run_steps(3);
     assert!(h.query_by_label_contains("No coordinates in c.dat: the file needs x y pairs, one point per line. It is not loaded; the other files are.").is_some());
-    assert!(h.query_by_label("Align to data").is_some());
+    assert!(h.query_by_label("Normalize and align to data").is_some());
     shot(&mut h, "s_load_many_unread");
     // Up moves the selection while the list has the keys; b keeps its checks.
     key(&mut h, egui::Key::ArrowUp, egui::Modifiers::NONE);
@@ -3896,7 +3896,7 @@ fn several_files_wait_in_one_load_window() {
     assert_eq!(many.selected, 1, "Up selects b.dat");
     assert_eq!(many.report().unwrap().accept, [false], "b.dat keeps its own checks");
     // Align to data places every file.
-    h.get_by_label("Align to data").click();
+    h.get_by_label("Normalize and align to data").click();
     h.run_steps(3);
     assert!(load_many_window(&h).align);
     let b_loads = load_many_window(&h).report().unwrap().loads().to_vec();
@@ -11709,20 +11709,38 @@ fn align_is_in_the_edit_and_row_menus() {
     let aligned = |h: &Harness<'static, App>| -> Vec<Option<AlignTo>> { h.state().projects.airfoils().iter().map(|a| a.align).collect() };
     key(&mut h, egui::Key::E, egui::Modifiers::ALT);
     h.run_steps(2);
-    h.get_by_label("Align all airfoils").click();
+    h.get_by_label("Align").click();
     h.run_steps(4);
     shot(&mut h, "align_edit_menu");
-    h.get_by_label("Align to data").click();
+    // One submenu: the choices for all, then those for the selection.
+    let (all, selected) = (rects_of(&h, "All 3 airfoils"), rects_of(&h, "Selected: 1 airfoil"));
+    let data = rects_of(&h, "Align to data");
+    assert_eq!((all.len(), selected.len(), data.len()), (1, 1, 2));
+    assert!(all[0].top() < data[0].top() && data[0].top() < selected[0].top() && selected[0].top() < data[1].top());
+    click_at(&mut h, data[0].center().x, data[0].center().y);
     h.run_steps(3);
     assert_eq!(aligned(&h), [Some(AlignTo::Data); 3]);
-    // By its access keys: E, S, O.
+    // By its access keys, the selection's its own: E, A, R.
     key(&mut h, egui::Key::E, egui::Modifiers::ALT);
     h.run_steps(2);
-    key(&mut h, egui::Key::S, egui::Modifiers::NONE);
+    key(&mut h, egui::Key::A, egui::Modifiers::NONE);
     h.run_steps(4);
-    key(&mut h, egui::Key::O, egui::Modifiers::NONE);
+    key(&mut h, egui::Key::R, egui::Modifiers::NONE);
     h.run_steps(3);
     assert_eq!(aligned(&h), [Some(AlignTo::Data), None, Some(AlignTo::Data)]);
+    // Nothing selected: the second group is there, and does nothing.
+    h.state_mut().projects.selected.clear();
+    key(&mut h, egui::Key::E, egui::Modifiers::ALT);
+    h.run_steps(2);
+    key(&mut h, egui::Key::A, egui::Modifiers::NONE);
+    h.run_steps(4);
+    shot(&mut h, "align_edit_menu_unselected");
+    key(&mut h, egui::Key::U, egui::Modifiers::NONE);
+    h.run_steps(3);
+    assert_eq!(aligned(&h), [Some(AlignTo::Data), None, Some(AlignTo::Data)]);
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    h.run_steps(3);
     // The row menu of an airfoil outside the selection: it alone.
     let cell = run_cell(&h, "naca0012").or_else(|| rects_of(&h, "naca0012").into_iter().find(|r| h.state().explorer.table_rect.contains(r.center()))).expect("naca0012's row");
     let pos = cell.center();
@@ -15231,4 +15249,36 @@ fn readme_media() {
     align(&mut h);
     frame(&mut h, &mut n, &mut saving);
     eprintln!("the search took {took:?} in the window ({saving:?} saving frames), {n} frames; {}", h.state().status);
+}
+
+#[test]
+#[ignore]
+fn zz_mix_100() {
+    let (mut h, _dir) = library_harness();
+    let keys: Vec<_> = h.state().projects.airfoils().iter().map(|a| a.key).collect();
+    eprintln!("airfoils {}", keys.len());
+    let step = keys.len() / 100;
+    h.state_mut().projects.selected = keys.iter().step_by(step).take(100).map(|&k| Row::Airfoil(k)).collect();
+    let t = std::time::Instant::now();
+    h.state_mut().mix_selected_airfoils();
+    eprintln!("mix {:?}", t.elapsed());
+    for i in 0..4 { let t = std::time::Instant::now(); h.step(); eprintln!("frame {i} {:?}", t.elapsed()); }
+    h.run_steps(4);
+    let name = h.state().mix_name();
+    let groups = h.state().mix_groups();
+    eprintln!("status {:?} chosen {} active {} name {name:?} groups {groups:?}", h.state().status, h.state().mix.chosen.len(), h.state().mix_active().len());
+    eprintln!("why not {:?}", h.state_mut().mix_why_not());
+    match h.state_mut().current_mix() { Some(Ok(m)) => eprintln!("mix ok, control points {:?}", m.fit.curves.iter().map(|c| c.control_points.len()).collect::<Vec<_>>()), Some(Err(e)) => eprintln!("mix err {e}"), None => eprintln!("no mix") }
+    shot(&mut h, "mix100_1_equal");
+    let active = h.state().mix_active();
+    let heavy = active[active.len() / 3].0;
+    for w in [0.2, 0.5] {
+        let t = std::time::Instant::now();
+        h.state_mut().set_mix_weight(heavy, w);
+        h.step();
+        eprintln!("weight {w} in {:?}", t.elapsed());
+        h.run_steps(4);
+        shot(&mut h, &format!("mix100_2_one_at_{}", (w * 100.0) as u32));
+    }
+    eprintln!("name {:?}", h.state().mix_name());
 }

@@ -48,7 +48,7 @@ dialogs-load-how =
        *[none] aligned
     }
 
-dialogs-align = Align to data
+dialogs-align = Normalize and align to data
 dialogs-align-tip =
     Show the airfoil with its leading edge at (0, 0) and its trailing edge at (1, 0): moved, turned level and scaled to chord 1.
     The points are stored as read: Align in the log or under Edit reverts or changes this at any time.

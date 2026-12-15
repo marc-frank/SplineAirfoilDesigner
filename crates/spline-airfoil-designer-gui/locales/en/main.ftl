@@ -34,8 +34,7 @@ menu-copy-runs = &Copy selected runs
 menu-delete-runs = De&lete selected runs
 menu-paste-airfoil = &Paste airfoil
 menu-remove-airfoil = Re&move airfoil from project
-menu-align-all = &Align all airfoils
-menu-align-selected = Align &selected
+menu-align = &Align
 menu-preferences = Pr&eferences...
 
 menu-fit-spline = &Fit spline

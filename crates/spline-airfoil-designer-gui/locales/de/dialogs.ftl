@@ -48,7 +48,7 @@ dialogs-load-how =
        *[none] ausgerichtet
     }
 
-dialogs-align = An Daten ausrichten
+dialogs-align = Normieren und an Daten ausrichten
 dialogs-align-tip =
     Das Profil mit der Vorderkante bei (0, 0) und der Hinterkante bei (1, 0) zeigen: verschoben, waagerecht gedreht und auf Profiltiefe 1 skaliert.
     Die Punkte werden wie eingelesen gespeichert: „Ausrichten“ im Laufprotokoll oder unter „Bearbeiten“ ändert das jederzeit oder setzt es zurück.

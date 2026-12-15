@@ -128,6 +128,10 @@ actions-align-note = Die Punkte bleiben wie eingelesen, „Original“ stellt si
 actions-align-menu-original = &Original
 actions-align-menu-data = An &Daten ausrichten
 actions-align-menu-curve = An &Kurve ausrichten
+# Dasselbe für die Auswahl, darunter in Bearbeiten > Ausrichten: andere Zugriffstasten.
+actions-align-menu-selected-original = O&riginal
+actions-align-menu-selected-data = An D&aten ausrichten
+actions-align-menu-selected-curve = An K&urve ausrichten
 # $what: die Profile und Läufe (runlog-rows-*); $to: original, data oder curve.
 actions-aligned = { $to ->
         [data] An Daten ausgerichtet: { $what }
