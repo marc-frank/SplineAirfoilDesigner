@@ -2347,8 +2347,11 @@ impl MainPlot {
 /// outside it; the rectangle it covers.
 fn paint_away(painter: &egui::Painter, frame: Rect, target: Pos2, color: Color32) -> Rect {
     let side = size::AWAY_TRIANGLE;
+    // In a frame too small for the inset, its middle on that axis (a
+    // clamp to an inverted range panics).
     let inner = frame.shrink(side);
-    let tip = Pos2::new(target.x.clamp(inner.left(), inner.right()), target.y.clamp(inner.top(), inner.bottom()));
+    let within = |v: f32, lo: f32, hi: f32| if lo <= hi { v.clamp(lo, hi) } else { (lo + hi) / 2.0 };
+    let tip = Pos2::new(within(target.x, inner.left(), inner.right()), within(target.y, inner.top(), inner.bottom()));
     let d = (target - tip).normalized();
     let d = if d.length() > 0.5 { d } else { EVec2::X };
     let across = EVec2::new(-d.y, d.x) * (side / 2.0);
@@ -3160,6 +3163,20 @@ pub fn shape_plot(ui: &mut Ui, p: &Palette, shape: &spline_airfoil_designer::bsp
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The worst point's triangle in a frame too small for its inset (a
+    /// window made tiny) points from the frame's middle on that axis.
+    #[test]
+    fn the_away_triangle_fits_a_tiny_frame() {
+        let ctx = egui::Context::default();
+        let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let painter = ui.painter();
+            let frame = Rect::from_min_size(Pos2::new(100.0, 100.0), EVec2::new(10.0, 400.0));
+            let mark = paint_away(painter, frame, Pos2::new(500.0, 50.0), Color32::BLACK);
+            assert!(mark.center().x.is_finite());
+            assert!((mark.center().x - frame.center().x).abs() <= size::AWAY_TRIANGLE, "{mark:?}");
+        });
+    }
 
     /// A cleared plot follows its data again but keeps the room its axis
     /// labels took: from there the hysteresis lets the axis shrink to
