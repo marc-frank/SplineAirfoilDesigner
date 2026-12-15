@@ -15250,35 +15250,3 @@ fn readme_media() {
     frame(&mut h, &mut n, &mut saving);
     eprintln!("the search took {took:?} in the window ({saving:?} saving frames), {n} frames; {}", h.state().status);
 }
-
-#[test]
-#[ignore]
-fn zz_mix_100() {
-    let (mut h, _dir) = library_harness();
-    let keys: Vec<_> = h.state().projects.airfoils().iter().map(|a| a.key).collect();
-    eprintln!("airfoils {}", keys.len());
-    let step = keys.len() / 100;
-    h.state_mut().projects.selected = keys.iter().step_by(step).take(100).map(|&k| Row::Airfoil(k)).collect();
-    let t = std::time::Instant::now();
-    h.state_mut().mix_selected_airfoils();
-    eprintln!("mix {:?}", t.elapsed());
-    for i in 0..4 { let t = std::time::Instant::now(); h.step(); eprintln!("frame {i} {:?}", t.elapsed()); }
-    h.run_steps(4);
-    let name = h.state().mix_name();
-    let groups = h.state().mix_groups();
-    eprintln!("status {:?} chosen {} active {} name {name:?} groups {groups:?}", h.state().status, h.state().mix.chosen.len(), h.state().mix_active().len());
-    eprintln!("why not {:?}", h.state_mut().mix_why_not());
-    match h.state_mut().current_mix() { Some(Ok(m)) => eprintln!("mix ok, control points {:?}", m.fit.curves.iter().map(|c| c.control_points.len()).collect::<Vec<_>>()), Some(Err(e)) => eprintln!("mix err {e}"), None => eprintln!("no mix") }
-    shot(&mut h, "mix100_1_equal");
-    let active = h.state().mix_active();
-    let heavy = active[active.len() / 3].0;
-    for w in [0.2, 0.5] {
-        let t = std::time::Instant::now();
-        h.state_mut().set_mix_weight(heavy, w);
-        h.step();
-        eprintln!("weight {w} in {:?}", t.elapsed());
-        h.run_steps(4);
-        shot(&mut h, &format!("mix100_2_one_at_{}", (w * 100.0) as u32));
-    }
-    eprintln!("name {:?}", h.state().mix_name());
-}
