@@ -343,7 +343,8 @@ pub fn leading_edge(curves: &[BSpline]) -> LeadingEdge {
     crossing(curves, te, first, last).unwrap_or(first)
 }
 
-/// Samples of each curve the leading edge is looked for on.
+/// Samples of each curve the leading edge is looked for on
+/// ([`far_samples`] leaves out those that cannot be it).
 const SAMPLES: usize = 2001;
 
 /// The tops of the distance from the trailing-edge midpoint that tie for
@@ -358,6 +359,11 @@ struct Farthest {
 }
 
 fn farthest(curves: &[BSpline]) -> Farthest {
+    farthest_among(curves, false)
+}
+
+/// [`farthest`], looking at every sample with `all`.
+fn farthest_among(curves: &[BSpline], all: bool) -> Farthest {
     let last = SAMPLES - 1;
     let n = curves.len();
     let te = 0.5 * (chain_start(curves) + chain_end(curves));
@@ -403,7 +409,7 @@ fn farthest(curves: &[BSpline]) -> Farthest {
             linspace(lo, hi, SAMPLES)
         })
         .collect();
-    let d: Vec<Vec<f64>> = grids.iter().enumerate().map(|(s, grid)| grid.iter().map(|&u| distance(s, u)).collect()).collect();
+    let d = far_samples(curves, &grids, distance, all);
     let mut tops = Vec::new();
     for s in 0..n {
         // A junction is one node, read at the end of the curve ending there.
@@ -416,7 +422,7 @@ fn farthest(curves: &[BSpline]) -> Farthest {
                 _ if on_junction => d[s + 1][1],
                 _ => f64::NEG_INFINITY,
             };
-            if !(here >= before && here >= after) {
+            if here == f64::NEG_INFINITY || !(here >= before && here >= after) {
                 continue;
             }
             if on_junction {
@@ -460,6 +466,54 @@ fn farthest(curves: &[BSpline]) -> Farthest {
     tops.sort_by(|a, b| a.section.cmp(&b.section).then(a.parameter.total_cmp(&b.parameter)));
     tops.dedup_by(|a, b| a.section == b.section && a.parameter == b.parameter);
     Farthest { tops, te, tie }
+}
+
+/// Samples of a curve between two that [`far_samples`] always takes.
+const COARSE: usize = 20;
+
+/// The distances at the samples `grids` of the curves, and minus infinity
+/// at those that cannot be near the farthest point of the chain: between
+/// two samples the distance is at most the middle of theirs and half of
+/// what the curve runs at its greatest speed, which is at most its largest
+/// derivative control point. A stretch that stays below the farthest of
+/// every twentieth sample holds no top that counts, so it is not sampled:
+/// of an airfoil all but the nose. `all` samples everything.
+fn far_samples(curves: &[BSpline], grids: &[Vec<f64>], distance: impl Fn(usize, f64) -> f64, all: bool) -> Vec<Vec<f64>> {
+    let coarse: Vec<Vec<f64>> = grids.iter().enumerate().map(|(s, grid)| grid.iter().step_by(COARSE).map(|&u| distance(s, u)).collect()).collect();
+    let best = coarse.iter().flatten().copied().fold(f64::NEG_INFINITY, f64::max);
+    // The farthest top is as far as the farthest sample, to the rounding of
+    // a distance (the slack is well over it and the tie) and, where two
+    // sections do not meet, to the gap between them: their junction is its
+    // middle.
+    let gap = curves.windows(2).map(|w| (w[1].start() - w[0].end()).norm()).fold(0.0, f64::max);
+    let floor = best - gap - 1e-6 * size(curves, Vec2::zeros());
+    let mut d: Vec<Vec<f64>> = grids.iter().map(|grid| vec![f64::NEG_INFINITY; grid.len()]).collect();
+    let speeds: Vec<f64> = curves.iter().map(greatest_speed).collect();
+    // Nothing is left out of a chain that may jump, whose farthest sample
+    // need not be beside a top, nor of one with a place that is no number.
+    let all = all || !floor.is_finite() || speeds.iter().any(|v| !v.is_finite());
+    for ((s, grid), speed) in grids.iter().enumerate().zip(speeds) {
+        for (i, ends) in coarse[s].windows(2).enumerate() {
+            let (a, b) = (i * COARSE, (i + 1) * COARSE);
+            let most = 0.5 * (ends[0] + ends[1] + speed * (grid[b] - grid[a]));
+            if !all && most < floor {
+                continue;
+            }
+            for (at, &u) in d[s][a..=b].iter_mut().zip(&grid[a..=b]) {
+                *at = distance(s, u);
+            }
+        }
+    }
+    d
+}
+
+/// A bound of the speed of a curve over its domain: the largest of the
+/// control points of its derivative, infinite where the curve may jump (a
+/// knot as often as the degree and once more).
+fn greatest_speed(curve: &BSpline) -> f64 {
+    let p = curve.degree;
+    let speeds = curve.control_points.windows(2).enumerate().map(|(i, q)| p as f64 * (q[1] - q[0]).norm() / (curve.knots[i + p + 1] - curve.knots[i + 1]));
+    speeds.fold(0.0, |m, v| if v <= m { m } else if v.is_nan() { f64::INFINITY } else { v })
 }
 
 /// The size of the coordinates, which their rounding is a fraction of:
@@ -1273,6 +1327,68 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Leaving out the stretches that cannot be the nose changes nothing:
+    /// the tops are those of every sample, to the last bit, of chains of
+    /// one to four sections of any degree, knots and shape, also with
+    /// jumps, sections that do not meet and control points in one place, far
+    /// from the origin, and of
+    /// coordinates that are no numbers. Of an airfoil most is left out.
+    #[test]
+    fn the_tops_are_those_of_every_sample() {
+        let mut state = 7u64;
+        let mut random = || {
+            state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (state >> 33) as f64 / (1u64 << 31) as f64
+        };
+        let same = |curves: &[BSpline], what: &str| {
+            let (some, all) = (farthest_among(curves, false), farthest_among(curves, true));
+            assert_eq!(format!("{:?}", some.tops), format!("{:?}", all.tops), "{what}");
+        };
+        for case in 0..4000 {
+            let mut at = Vec2::new(1.0, 0.0);
+            let curves: Vec<BSpline> = (0..1 + case % 4)
+                .map(|_| {
+                    let degree = 1 + (random() * 6.0) as usize;
+                    let n = degree + 1 + (random() * 8.0) as usize;
+                    let mut inner: Vec<f64> = (0..n - degree - 1).map(|_| random()).collect();
+                    // Knots met several times over, up to a jump.
+                    if case % 5 == 0 {
+                        inner.iter_mut().for_each(|k| *k = (*k * 2.0).round_ties_even() / 2.0);
+                        inner.iter_mut().for_each(|k| *k = k.clamp(0.25, 0.75));
+                    }
+                    inner.sort_by(f64::total_cmp);
+                    let knots = [vec![0.0; degree + 1], inner, vec![1.0; degree + 1]].concat();
+                    let mut points: Vec<Vec2> = (0..n).map(|_| Vec2::new(random(), 0.4 * random() - 0.2)).collect();
+                    points[0] = at;
+                    if case % 7 == 0 {
+                        points[1] = points[0];
+                    }
+                    if case % 13 == 0 {
+                        points[0] += Vec2::new(0.1 * random(), 0.1 * random());
+                    }
+                    if case % 11 == 0 {
+                        points.iter_mut().for_each(|q| *q += Vec2::new(1e7, -3e7));
+                    }
+                    at = points[n - 1];
+                    BSpline::new(degree, knots, points).unwrap()
+                })
+                .collect();
+            same(&curves, &format!("case {case}"));
+        }
+        for bad in [f64::NAN, f64::INFINITY] {
+            same(&[BSpline::uniform(2, vec![Vec2::new(1.0, 0.0), Vec2::new(0.0, bad), Vec2::new(0.0, 0.1), Vec2::new(1.0, 0.1)]).unwrap()], "no number");
+        }
+        let nose = vec![
+            bezier([(1.0, 0.0), (0.5, 0.1), (0.0, 0.08), (0.0, 0.0)]),
+            bezier([(0.0, 0.0), (0.0, -0.05), (0.5, -0.05), (1.0, 0.0)]),
+        ];
+        same(&nose, "an airfoil");
+        let grids = vec![linspace(0.0, 1.0, SAMPLES); 2];
+        let taken = std::cell::Cell::new(0);
+        far_samples(&nose, &grids, |s, u| { taken.set(taken.get() + 1); (nose[s].point(u) - nose[0].start()).norm() }, false);
+        assert!(taken.get() < SAMPLES, "{} of {}", taken.get(), 2 * SAMPLES);
     }
 
     /// A level peak is at the middle of the level, and a camber within
