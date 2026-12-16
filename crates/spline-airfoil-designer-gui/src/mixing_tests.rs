@@ -1288,6 +1288,14 @@ fn the_mix_is_exported() {
     key(&mut h, egui::Key::E, egui::Modifiers::COMMAND);
     h.run_steps(2);
     assert!(h.state().dialog.is_some(), "the CAD dialog: {}", h.state().status);
+    // Its factor is of the mix's chord, not of the airfoil's in Fitting.
+    for p in &mut h.state_mut().airfoil.as_mut().unwrap().coordinates {
+        *p *= 1000.0;
+    }
+    h.run_steps(2);
+    let chord = h.state_mut().mix_export().unwrap().1.chord_frame().length;
+    let factor = spline_airfoil_designer::formatting::number(100.0 / chord, ".4g");
+    assert!(says(&h, &format!("The coordinates are multiplied by {factor}")));
     h.state_mut().dialog = None;
     // One airfoil left: the exports say why not.
     h.state_mut().remove_chosen(0);

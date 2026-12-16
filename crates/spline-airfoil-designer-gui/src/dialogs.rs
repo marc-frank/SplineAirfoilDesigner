@@ -1864,8 +1864,12 @@ impl App {
     /// what the scale makes of the chord.
     fn cad_dialog(&mut self, ctx: &egui::Context, p: &Palette, choice: &mut CadChoice) -> bool {
         let (name, run, mix) = self.exported_words();
-        // The chord the airfoil's lengths are given in.
-        let chord = self.airfoil.as_ref().map(|a| a.chord_frame().length);
+        // The chord the lengths of the airfoil written are given in.
+        let chord = if self.mode == crate::mixing::Mode::Mixing {
+            self.mix_export().ok().map(|(_, airfoil, _)| airfoil.chord_frame().length)
+        } else {
+            self.airfoil.as_ref().map(|a| a.chord_frame().length)
+        };
         let what = match run {
             Some(run) => i18n::tf("dialogs-cad-what-run", &[("name", name.into()), ("run", run.to_string().into()), mix]),
             None => i18n::tf("dialogs-cad-what", &[("name", name.into()), mix]),
