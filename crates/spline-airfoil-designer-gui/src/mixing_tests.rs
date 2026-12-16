@@ -1174,9 +1174,38 @@ fn the_table_says_where_and_how_round_each_fit_is() {
     shot(&mut h, "mixing_table_values");
 }
 
-/// An airfoil whose points lie off unit chord, not aligned either, has a
-/// mark after its name, and the table's bar counts it; the mix is the
-/// same, as it takes every fit on its own chord.
+/// The mix takes every fit as it lies in the project and places none
+/// itself: a run aligned moves its source and the mix with it, and one set
+/// back to as read takes them back.
+#[test]
+fn the_mix_takes_the_fits_as_they_lie() {
+    use spline_airfoil_designer::project::AlignTo;
+    let mut h = three_mixed();
+    let sources = |h: &mut Harness<'static, App>| h.state_mut().current_mix().unwrap().unwrap().sources.clone();
+    let curves = |h: &mut Harness<'static, App>| h.state_mut().current_mix().unwrap().unwrap().curves.clone();
+    let (read, mixed) = (sources(&mut h), curves(&mut h));
+    let active = h.state().mix_active();
+    for (source, &(_, n)) in read.iter().zip(&active) {
+        assert_eq!(source, &h.state().projects.run(n).unwrap().result.curves(), "as fitted");
+    }
+    let key = h.state().mix.chosen[0].airfoil;
+    let mut align = |to| {
+        let app = h.state_mut();
+        app.projects.file.as_mut().unwrap().align(&[key].into(), &Default::default(), to);
+        app.projects.stamp += 1;
+        h.run_steps(2);
+        (sources(&mut h), curves(&mut h))
+    };
+    let (aligned, moved) = align(Some(AlignTo::Curve));
+    assert_ne!(aligned[0], read[0]);
+    assert_eq!(aligned[1..], read[1..]);
+    assert_ne!(moved, mixed);
+    assert_eq!(align(None), (read, mixed));
+}
+
+/// An airfoil whose points lie off unit chord, not aligned either, has an
+/// alert mark after its name, and the table's bar counts it: the mix takes
+/// it as it lies.
 #[test]
 fn an_airfoil_off_unit_chord_is_marked() {
     let mut h = three_mixed();

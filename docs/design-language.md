@@ -1351,8 +1351,8 @@ tool and spend no new tokens: the radar chart is its one bold element.
   first, then the name is cut to 60 at least, then the other values go,
   then the thumbnail, then the dropdown's items shorten (then cut with an
   ellipsis). An airfoil neither on unit chord nor aligned has `Align` (14,
-  pencil) after its name, and the bar counts them after the same glyph: a
-  note, not an alert, as the mix takes every fit on its own chord. An
+  alert) after its name, and the bar counts them in ink after the same
+  glyph: the mix takes every fit as it lies, so it is the user's to align. An
   airfoil without a fit of the group keeps its row, its
   lamp before the name in alert, everything else disabled; the notice
   above the rows says so and offers Remove them. A source of an adjusted

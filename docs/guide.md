@@ -55,7 +55,8 @@ What SplineAirfoilDesigner does, feature by feature. The
   column; the mix's profile over its sources with Fitting's legend strip;
   under it a table of the airfoils mixed with each one's fit, weight,
   lock, max thickness and camber with their places, and leading-edge
-  radius; one that is neither normalized nor aligned is marked. A row, a spoke or a source's line under the
+  radius; each is mixed as it lies, so one that is neither normalized nor
+  aligned is marked, to be aligned first (Edit > Align). A row, a spoke or a source's line under the
   pointer lights the other two. The name is blended from the airfoils'
   names by weight until you type one. Add to project stores the mix as an
   airfoil of its own, its run naming the runs it was mixed of. Adjust mix (in

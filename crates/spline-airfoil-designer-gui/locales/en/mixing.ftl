@@ -103,7 +103,7 @@ mixing-radius-sharp = sharp
 # How many of the airfoils mixed lie off unit chord and are not aligned (the table's bar), the mark of such a row and what it means, on hover.
 mixing-off-chord = { $count } not normalized and aligned
 mixing-off-chord-row = Not normalized and aligned
-mixing-off-chord-tip = The points do not run from (0, 0) to (1, 0), and the airfoil is not aligned. The mix takes its shape alone, moved, turned and scaled to unit chord; Edit > Align shows the airfoil itself so.
+mixing-off-chord-tip = The points do not run from (0, 0) to (1, 0), and the airfoil is not aligned. The mix takes every airfoil as it lies: align this one first with Edit > Align.
 mixing-add-airfoil = Add airfoil
 mixing-add-airfoil-tip = Choose an airfoil of the project to mix
 mixing-equal = Equal weights

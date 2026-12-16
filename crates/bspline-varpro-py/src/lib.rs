@@ -706,27 +706,26 @@ fn fit_airfoil(
 /// is written on the union of the knots of the sections `k` (each value as
 /// often as any of them has it, values within 1e-12 one value; `refine`),
 /// so the mix can have more control points than any fit. A fit of weight 0
-/// adds nothing, not even knots. With `align` (the default) each fit is
-/// first listed counterclockwise, in Selig order (a fit of points listed
-/// clockwise, from the trailing edge along the lower side, is reversed, so
-/// that upper side mixes with upper side), and placed on its own chord, as
+/// adds nothing, not even knots. Each fit is first listed counterclockwise,
+/// in Selig order (a fit of points listed clockwise, from the trailing edge
+/// along the lower side, is reversed, so that upper side mixes with upper
+/// side), and mixed where it lies, as the application mixes airfoils. With
+/// `align` each is first placed on its own chord, as
 /// `normalized_and_aligned` places it, so the mix is of the shapes at unit
-/// chord, as the application mixes airfoils; without, the fits are mixed
-/// where and as they lie. The mix joins its
+/// chord. The mix joins its
 /// sections with G0 (a shared point); a higher continuity only where the
 /// fits agree on it. It has no data: no parameters and no errors
 /// (`rms_error` NaN).
 #[pyfunction]
-#[pyo3(signature = (fits, weights, align = true))]
+#[pyo3(signature = (fits, weights, align = false))]
 fn mix(fits: Vec<PyRef<'_, Fit>>, weights: Vec<f64>, align: bool) -> PyResult<Fit> {
     let chains = fits
         .iter()
         .map(|f| {
-            let curves = f.curves();
+            let curves = airfoil::counterclockwise(&f.curves());
             if !align {
                 return Ok(curves);
             }
-            let curves = airfoil::counterclockwise(&curves);
             let chord = airfoil::Chord::of_curves(&curves).ok_or_else(|| value_error("A fit has no chord: no point of it is farther from the midpoint of its ends than they are."))?;
             Ok(curves.into_iter().map(|c| varpro::BSpline { control_points: c.control_points.iter().map(|&p| chord.place(p)).collect(), ..c }).collect())
         })

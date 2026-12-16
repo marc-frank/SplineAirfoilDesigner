@@ -2,13 +2,13 @@
 //! exact spline, and a mix stored as an airfoil of its own with its run.
 //!
 //! Fits of one [`MixGroup`] (degree and number of sections) can be mixed,
-//! whatever their knots. Each is mixed in its own chord frame: its curve
-//! listed counterclockwise ([`bspline_varpro::airfoil::counterclockwise`],
+//! whatever their knots. Each is mixed as it lies in the project, aligned
+//! as the user aligned it or not at all ([`as_it_lies`]): mixing places
+//! nothing itself, so airfoils of other sizes and places are to be aligned
+//! first (Edit > Align). Only the order is made the same: every curve is
+//! listed counterclockwise ([`bspline_varpro::airfoil::counterclockwise`]),
 //! so that section `k` is the same part of every outline, whichever end
-//! its points were listed from) and placed on its own chord
-//! ([`Chord::of_curves`], [`Chord::place`]: leading edge on (0, 0),
-//! trailing-edge midpoint on (1, 0)), so the mix is of the shapes at unit
-//! chord, wherever, however turned and however large the airfoils are. The
+//! its points were listed from. The
 //! sections are then mixed by the library ([`bspline_varpro::mixing::mix`]):
 //! section `k` of the mix is the weighted sum of the sections `k` at every
 //! parameter, exactly, on the union of their knots, so the mix can have
@@ -17,7 +17,7 @@
 //! agree on it, which is why a stored mix says G0 at every junction.
 
 use crate::analysis::fit_report;
-use crate::geometry::{Chord, Cut, Outline, Seam};
+use crate::geometry::{Cut, Outline, Seam};
 use crate::models::{ContinuityMode, FitResult, OptimizationConfig, SplineConfig};
 use crate::project::{date_instant, now_iso, AirfoilKey, MixSource, ProjectFile, Run};
 use crate::{BSpline, Error, Result};
@@ -123,52 +123,35 @@ pub fn resolve_sources(project: &ProjectFile, mix: &Run) -> Vec<SourceFit> {
         .collect()
 }
 
-/// Curves of an airfoil listed counterclockwise, in Selig order
+/// The curves of `run` as a mix takes them: where the project shows them
+/// ([`Run::shown_result`]: aligned as the run is, else as fitted), listed
+/// counterclockwise, in Selig order
 /// ([`bspline_varpro::airfoil::counterclockwise`]: those of an outline
 /// listed clockwise, from the trailing edge along the lower side, are
-/// reversed), and placed on their own chord ([`Chord::of_curves`]): the
-/// one similarity that puts the leading edge on (0, 0) and the
-/// trailing-edge midpoint on (1, 0), applied to the control points. An
-/// error for curves without a chord (an arc, an S).
-pub fn on_own_chord(curves: &[BSpline]) -> Result<Vec<BSpline>> {
-    let curves = bspline_varpro::airfoil::counterclockwise(curves);
-    let chord = Chord::of_curves(&curves).ok_or_else(|| Error::new(crate::i18n::t("core-mix-no-chord")))?;
-    Ok(curves.into_iter().map(|c| BSpline { control_points: c.control_points.iter().map(|&p| chord.place(p)).collect(), ..c }).collect())
+/// reversed).
+pub fn as_it_lies(run: &Run) -> Vec<BSpline> {
+    bspline_varpro::airfoil::counterclockwise(&run.shown_result().curves())
 }
 
-/// The mix of chains of curves, each with its weight (at least 0, adding
-/// up to 1), each chain placed on its own chord first ([`on_own_chord`]):
-/// section `k` of the mix is the weighted sum of the placed sections `k`
-/// at every parameter, exactly ([`bspline_varpro::mixing::mix`]). A chain
-/// of weight 0 adds nothing, not even knots.
-pub fn mix_curves(sources: &[(&[BSpline], f64)]) -> Result<Vec<BSpline>> {
-    let chains = sources.iter().map(|(curves, _)| on_own_chord(curves)).collect::<Result<Vec<_>>>()?;
+/// The fits mixed by their weights (at least 0, adding up to 1), each
+/// where it lies, listed counterclockwise ([`mix_chains`]). The fits must
+/// be of one [`MixGroup`].
+pub fn mix(sources: &[(&FitResult, f64)]) -> Result<FitResult> {
+    let chains: Vec<Vec<BSpline>> = sources.iter().map(|(fit, _)| bspline_varpro::airfoil::counterclockwise(&fit.curves())).collect();
     let weights: Vec<f64> = sources.iter().map(|(_, w)| *w).collect();
     mix_chains(&chains, &weights)
 }
 
-/// The mix of chains that lie on their own chords already.
-fn mix_chains(placed: &[Vec<BSpline>], weights: &[f64]) -> Result<Vec<BSpline>> {
-    bspline_varpro::mixing::mix(placed, weights).map_err(crate::said::library_error)
-}
-
-/// The fits mixed by their weights ([`mix_curves`]) as a fit: the mixed
-/// control points and knots, its degree, converged in no iterations and
-/// no time, with no report and no error (it has no data), and a message
-/// that says it is a mix (stored in English). The fits must be of one
-/// [`MixGroup`].
-pub fn mix(sources: &[(&FitResult, f64)]) -> Result<FitResult> {
-    let curves: Vec<(Vec<BSpline>, f64)> = sources.iter().map(|(fit, w)| (fit.curves(), *w)).collect();
-    let borrowed: Vec<(&[BSpline], f64)> = curves.iter().map(|(c, w)| (c.as_slice(), *w)).collect();
-    let mixed = mix_curves(&borrowed)?;
-    Ok(fit_of(mixed, sources.len()))
-}
-
-/// [`mix`] of fits whose curves were placed before (each [`on_own_chord`]):
-/// the same fit, without finding every chord again, for a mix whose
-/// weights change many times a second.
-pub fn mix_placed(placed: &[Vec<BSpline>], weights: &[f64]) -> Result<FitResult> {
-    Ok(fit_of(mix_chains(placed, weights)?, placed.len()))
+/// The mix of chains of curves listed counterclockwise (each
+/// [`as_it_lies`]) by their weights: section `k` of the mix is the
+/// weighted sum of the sections `k` at every parameter, exactly
+/// ([`bspline_varpro::mixing::mix`]); a chain of weight 0 adds nothing,
+/// not even knots. As a fit: the mixed control points and knots, its
+/// degree, converged in no iterations and no time, with no report and no
+/// error (it has no data), and a message that says it is a mix (stored in
+/// English).
+pub fn mix_chains(chains: &[Vec<BSpline>], weights: &[f64]) -> Result<FitResult> {
+    Ok(fit_of(bspline_varpro::mixing::mix(chains, weights).map_err(crate::said::library_error)?, chains.len()))
 }
 
 /// A fit of mixed curves, of `count` fits.
@@ -201,8 +184,7 @@ pub fn check_sources(sources: &[MixSource]) -> Result<()> {
     Ok(())
 }
 
-/// The outline of mixed curves (a chain in Selig order, as they are: a
-/// stored mix places them on their own chord first, [`stored_mix`]):
+/// The outline of mixed curves (a chain in Selig order, where it lies):
 /// `per_side` points a side of the leading edge, cosine spaced by arc
 /// length so they are dense at both edges, the leading edge among them,
 /// and every junction point of the chain, exactly, among them too
@@ -250,18 +232,15 @@ pub fn mix_options(fit: &FitResult) -> OptimizationConfig {
 
 /// A mix stored as an airfoil of its own (Add to project): the outline of
 /// the mix ([`mixed_outline`], `per_side` points a side, named `name`)
-/// and its run, the exact mixed fit. The fit (as [`mix`] gives it) is
-/// placed on its own chord first, so the outline has unit chord exactly;
-/// a similarity, so the shape is the mix's. The run has the cut on the
+/// and its run, the exact mixed fit (as [`mix`] gives it), where it lies.
+/// The run has the cut on the
 /// junction points, the settings of [`mix_config`] and [`mix_options`],
 /// its report measured on its outline (a deviation of rounding only), no
 /// history, and `sources` as its [`Run::mix`]. Its number and airfoil are
 /// given when it is added ([`crate::project::ProjectFile::add_mix`]).
 pub fn stored_mix(fit: &FitResult, sources: Vec<MixSource>, name: &str, per_side: usize) -> Result<(Outline, Run)> {
     check_sources(&sources)?;
-    let curves = on_own_chord(&fit.curves())?;
-    let mut result = fit_of(curves, sources.len());
-    result.message = fit.message.clone();
+    let mut result = fit.clone();
     let (outline, cut) = mixed_outline(&result.curves(), per_side, name)?;
     let (spline_config, optimization_config) = (mix_config(&result), mix_options(&result));
     let data = outline.with_cut(&cut, spline_config.split())?;
@@ -402,23 +381,23 @@ mod tests {
             .fold(0.0, f64::max)
     }
 
-    /// Weights (1, 0) give the first fit on its own chord, its knots
-    /// included; (0.3, 0.7) the weighted sum of both on their own chords
-    /// at every parameter, on the union of their knots.
+    /// Weights (1, 0) give the first fit, its knots included; (0.3, 0.7)
+    /// the weighted sum of both where they lie at every parameter, on the
+    /// union of their knots: neither is moved, turned or scaled.
     #[test]
-    fn a_mix_is_the_weighted_sum_on_own_chords() {
+    fn a_mix_is_the_weighted_sum_where_the_fits_lie() {
         let a = naca_fit("2412", 10, KnotPlacement::Free);
-        // Moved, turned and scaled: the chord frame takes it back.
+        // Moved, turned and scaled: it is mixed so.
         let mut b = naca_fit("0012", 9, KnotPlacement::Free);
         let (sin, cos) = 0.3f64.sin_cos();
         b.place(|p| Vec2::new(cos * p.x - sin * p.y, sin * p.x + cos * p.y) * 250.0 + Vec2::new(40.0, -12.0));
-        let (pa, pb) = (on_own_chord(&a.curves()).unwrap(), on_own_chord(&b.curves()).unwrap());
+        let (pa, pb) = (a.curves(), b.curves());
         let alone = mix(&[(&a, 1.0), (&b, 0.0)]).unwrap();
         assert_eq!(alone.section_knots, a.section_knots);
-        assert!(distance(&alone.curves(), &pa) < 1e-15);
+        assert_eq!(alone.curves(), pa);
         let mixed = mix(&[(&a, 0.3), (&b, 0.7)]).unwrap();
-        // Placed before, the same fit.
-        let placed = mix_placed(&[pa.clone(), pb.clone()], &[0.3, 0.7]).unwrap();
+        // Of their curves, the same fit.
+        let placed = mix_chains(&[pa.clone(), pb.clone()], &[0.3, 0.7]).unwrap();
         assert_eq!((placed.curves(), &placed.message), (mixed.curves(), &mixed.message));
         assert!(mixed.converged && !mixed.cancelled && mixed.num_iterations == 0);
         assert_eq!(mixed.message, "Mixed from 2 fits by weight.");
@@ -439,7 +418,7 @@ mod tests {
             .zip(&sum)
             .flat_map(|(m, s)| (0..=500).map(move |i| (m.point(i as f64 / 500.0) - s.control_points[i]).norm()))
             .fold(0.0, f64::max);
-        assert!(worst < 1e-12, "{worst:e}");
+        assert!(worst < 1e-12 * 250.0, "{worst:e}");
         // Uniform knots of one count: nothing inserted.
         let (u, v) = (naca_fit("2412", 10, KnotPlacement::Uniform), naca_fit("4412", 10, KnotPlacement::Uniform));
         assert_eq!(mix(&[(&u, 0.5), (&v, 0.5)]).unwrap().section_knots, u.section_knots);
@@ -491,8 +470,8 @@ mod tests {
         assert!(check_sources(&sources(&[0.25, 0.75])).is_ok());
     }
 
-    /// A stored mix: its outline at unit chord with every junction point
-    /// among its points, its run the exact mix on it, measured there to
+    /// A stored mix: its outline the mix's, where it lies, with every
+    /// junction point among its points, its run the exact mix on it, measured there to
     /// rounding, G0 at its junctions, and a mix (not an optimizer) as its
     /// method. It goes into a project as an airfoil with its run, and comes
     /// back from a file as it went in.
@@ -510,9 +489,8 @@ mod tests {
         let cut = run.cut.as_ref().unwrap();
         let [crate::geometry::Place::Point(junction)] = cut.junctions[..] else { panic!("{cut:?}") };
         assert_eq!(outline.coordinates[junction], curves[0].end());
-        // Unit chord: the curve on its own chord.
-        let chord = Chord::of_curves(&curves).unwrap();
-        assert!((chord.leading - Vec2::zeros()).norm() < 1e-12 && (chord.trailing - Vec2::new(1.0, 0.0)).norm() < 1e-15);
+        // The mix as it lies, placed nowhere else.
+        assert_eq!(curves, fit.curves());
         let report = run.result.report.as_ref().unwrap();
         assert!(report.max_deviation < 1e-12, "{:e}", report.max_deviation);
         assert_eq!(run.result.rms_error, report.rms_deviation);

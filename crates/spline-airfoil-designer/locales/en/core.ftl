@@ -93,7 +93,6 @@ core-mix-message = { $count ->
     [one] Mixed from 1 fit by weight.
    *[other] Mixed from { $count } fits by weight.
 }
-core-mix-no-chord = A fit to be mixed has no chord: no point of its curve is farther from the midpoint of its ends than they are.
 # Why a stored mix cannot be updated in place (Update mix); $run is the
 # mix run's number, $airfoil the mix airfoil's name.
 core-mix-update-gone = Run { $run } is no longer in the project.

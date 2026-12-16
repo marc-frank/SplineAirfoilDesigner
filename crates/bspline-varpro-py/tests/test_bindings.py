@@ -108,12 +108,12 @@ def test_refine_keeps_the_curve(naca2412):
         fit.refine([k[1:] for k in finer])
 
 
-def test_mix_is_the_weighted_sum_of_the_aligned_fits(naca2412):
+def test_mix_is_the_weighted_sum_of_the_fits(naca2412):
     naca0012 = [(round(x, 6), round(y, 6)) for x, y in bv.naca4("0012", 81)]
     # Free knots: each fit has its own, so knots are inserted.
     a = bv.fit(bv.split_sections(naca2412, 2), 10, knots="free")
     b = bv.fit(bv.split_sections(naca0012, 2), 9, knots="free")
-    m = bv.mix([a, b], [0.25, 0.75])
+    m = bv.mix([a, b], [0.25, 0.75], align=True)
     assert m.success and m.message == "Mixed from 2 fits by weight." and math.isnan(m.rms_error)
     assert all(n >= 10 for n in m.num_control_points)
     (pa, _), (pb, _) = a.normalized_and_aligned(), b.normalized_and_aligned()
@@ -121,15 +121,15 @@ def test_mix_is_the_weighted_sum_of_the_aligned_fits(naca2412):
     expected = [(0.25 * p[0] + 0.75 * q[0], 0.25 * p[1] + 0.75 * q[1]) for p, q in zip(pa.evaluate(u), pb.evaluate(u))]
     assert [v for p in m.evaluate(u) for v in p] == pytest.approx([v for p in expected for v in p], abs=1e-12)
     # Weight 0 adds nothing: the first fit on its own chord, as it is.
-    alone = bv.mix([a, b], [1.0, 0.0])
+    alone = bv.mix([a, b], [1.0, 0.0], align=True)
     assert [list(k) for k in alone.knots] == [list(k) for k in pa.knots]
-    # Where they lie, without aligning: the weighted sum of the fits.
-    raw = bv.mix([a, b], [0.5, 0.5], align=False)
+    # Where they lie, the default: the weighted sum of the fits.
+    raw = bv.mix([a, b], [0.5, 0.5])
     expected = [(0.5 * (p[0] + q[0]), 0.5 * (p[1] + q[1])) for p, q in zip(a.evaluate(u), b.evaluate(u))]
     assert [v for p in raw.evaluate(u) for v in p] == pytest.approx([v for p in expected for v in p], abs=1e-12)
     # Points listed clockwise: the fit is mixed in Selig order all the same.
     clockwise = bv.fit(bv.split_sections(naca0012[::-1], 2), 9, knots="free")
-    turned = bv.mix([a, clockwise], [0.25, 0.75])
+    turned = bv.mix([a, clockwise], [0.25, 0.75], align=True)
     assert [v for p in turned.evaluate(u) for v in p] == pytest.approx([v for p in m.evaluate(u) for v in p], abs=1e-4)
     with pytest.raises(ValueError, match="add up to 1"):
         bv.mix([a, b], [0.5, 0.6])

@@ -112,7 +112,6 @@ core-mix-message = { $count ->
     [one] Aus 1 Anpassung nach Gewicht gemischt.
    *[other] Aus { $count } Anpassungen nach Gewicht gemischt.
 }
-core-mix-no-chord = Eine zu mischende Anpassung hat keine Sehne: Kein Punkt ihrer Kurve liegt weiter vom Mittelpunkt ihrer Enden entfernt als diese.
 # Warum eine gespeicherte Mischung nicht an ihrer Stelle aktualisiert
 # werden kann (Mischung aktualisieren); $run ist die Nummer des
 # Mischungslaufs, $airfoil der Name des Mischungsprofils.

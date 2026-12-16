@@ -518,8 +518,9 @@ impl App {
             let count = i18n::tf("mixing-table-count", &[("airfoils", listed.into()), ("out", out.into())]);
             left.add(egui::Label::new(RichText::new(count).color(p.pencil)).truncate().selectable(false));
         }
-        // How many of the airfoils mixed lie off unit chord: the mark of
-        // their rows, and what it means for the mix on hover.
+        // How many of the airfoils mixed lie off unit chord, in alert as
+        // the mix takes them so: the mark of their rows, and what to do on
+        // hover.
         let off = match self.current_mix() {
             Some(Ok(mix)) => mix.off_chord.iter().filter(|o| **o).count(),
             _ => 0,
@@ -527,10 +528,10 @@ impl App {
         if off > 0 {
             let words = i18n::tf("mixing-off-chord", &[("count", off.into())]);
             let (mark, response) = left.allocate_exact_size(Vec2::splat(MARK), Sense::hover());
-            Glyph::Align.paint(left.painter(), mark.center(), MARK, p.pencil);
+            Glyph::Align.paint(left.painter(), mark.center(), MARK, p.alert);
             response.on_hover_text(i18n::s("mixing-off-chord-tip"));
             left.spacing_mut().item_spacing.x = size::CONTROL_GAP;
-            left.add(egui::Label::new(RichText::new(words).color(p.pencil)).truncate().selectable(false)).on_hover_text(i18n::s("mixing-off-chord-tip"));
+            left.add(egui::Label::new(RichText::new(words).color(p.ink)).truncate().selectable(false)).on_hover_text(i18n::s("mixing-off-chord-tip"));
         }
         add.expect("the Add airfoil button")
     }
@@ -705,7 +706,7 @@ impl App {
     /// A row of the table: the profile, the name, the fit, the weight, the
     /// lock, the values of the fit mixed and remove. One without a fit of
     /// the group is dimmed after an alert lamp, left out of the mix; one
-    /// off unit chord has a mark after its name. `lit`: its row, spoke or
+    /// off unit chord has an alert mark after its name. `lit`: its row, spoke or
     /// source line is under the pointer (its profile in ink). `many`: two
     /// airfoils or more are mixed. `measuring`: the time this frame has
     /// left to measure fits. True where remove was clicked.
@@ -753,7 +754,7 @@ impl App {
         }
         if marked {
             let mark = Rect::from_center_size(egui::pos2(name_rect.right() + size::CONTROL_GAP + MARK / 2.0, row.center().y), Vec2::splat(MARK));
-            Glyph::Align.paint(ui.painter(), mark.center(), MARK, p.pencil);
+            Glyph::Align.paint(ui.painter(), mark.center(), MARK, p.alert);
             let response = ui.interact(mark, ui.make_persistent_id(("mix_off_chord", c.airfoil.0)), Sense::hover());
             response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, i18n::s("mixing-off-chord-row")));
             response.on_hover_text(i18n::s("mixing-off-chord-tip"));
@@ -815,7 +816,7 @@ impl App {
         if clicked && refused.is_none() {
             self.set_mix_locked(i, !locked);
         }
-        // What the fit mixed measures, on its own chord: blank until it is
+        // What the fit mixed measures, in chords: blank until it is
         // measured, in one of the next frames.
         let shape = if active && cols.shown != Shown::None { self.mixed_shape(facts.place, measuring) } else { Some(Shape::default()) };
         match shape {
