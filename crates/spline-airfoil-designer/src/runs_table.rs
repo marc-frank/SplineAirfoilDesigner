@@ -127,10 +127,15 @@ pub struct Column {
     applies: fn(&Run) -> bool,
 }
 
-/// A fit of VarPro LM: of a mix, which no optimizer fitted, its settings
-/// are not shown.
+/// Solved by an optimizer: a mix was not, so the settings and the outcome
+/// of a solver say nothing of it.
+fn solved(r: &Run) -> bool {
+    !r.is_mix()
+}
+
+/// A fit of VarPro LM.
 fn varpro(r: &Run) -> bool {
-    r.optimization_config.optimizer == OptimizerType::VarPro && !r.is_mix()
+    r.optimization_config.optimizer == OptimizerType::VarPro && solved(r)
 }
 
 fn always(_: &Run) -> bool {
@@ -370,7 +375,7 @@ Per junction of a run that had one says so",
         format: Format::Plain,
         kind: Kind::YesNo,
         value: |r, _| Cell::Bool(r.spline_config.split_at_corners),
-        applies: always,
+        applies: solved,
     },
     Column {
         name: "Smoothing",
@@ -388,7 +393,7 @@ Per junction of a run that had one says so",
         format: Format::Plain,
         kind: Kind::YesNo,
         value: |r, _| Cell::Bool(r.optimization_config.optimize_le_position),
-        applies: junctions,
+        applies: |r| solved(r) && junctions(r),
     },
     Column {
         name: "Max deviation",
@@ -415,7 +420,7 @@ Per junction of a run that had one says so",
         format: Format::Plain,
         kind: Kind::Integer,
         value: |r, _| Cell::Int(r.result.num_iterations as i64),
-        applies: always,
+        applies: solved,
     },
     Column {
         name: "Evaluations",
@@ -424,7 +429,7 @@ Per junction of a run that had one says so",
         format: Format::Plain,
         kind: Kind::Integer,
         value: |r, _| Cell::Int(r.result.num_evaluations as i64),
-        applies: always,
+        applies: solved,
     },
     Column {
         name: "Time",
@@ -433,7 +438,7 @@ Per junction of a run that had one says so",
         format: Format::Duration,
         kind: Kind::Real,
         value: |r, _| Cell::Float(r.result.elapsed_seconds),
-        applies: always,
+        applies: solved,
     },
     Column {
         name: "Converged",
@@ -442,7 +447,7 @@ Per junction of a run that had one says so",
         format: Format::Plain,
         kind: Kind::YesNo,
         value: |r, _| Cell::Bool(r.result.converged),
-        applies: always,
+        applies: solved,
     },
     Column {
         name: "Date",
@@ -759,6 +764,27 @@ mod tests {
             run.spline_config.continuity = crate::models::ContinuityMode::G3;
             run.spline_config.geometric_continuity = geometric;
             assert!(matches!(column.cell(&run, Of::airfoil(None)), Cell::Text(t) if t == label));
+        }
+    }
+
+    /// Nothing solved a mix: what an optimizer was set to and how it went
+    /// is not used, as of a fit whose setting does not apply; what is
+    /// measured of its curve is there, and every cell of the same run as
+    /// a fit.
+    #[test]
+    fn a_mix_has_no_solver_values() {
+        let project = crate::project::v3::open(include_bytes!("../tests/fixtures/format4.splineairfoil").to_vec()).unwrap().finish().unwrap().project;
+        let mix = project.runs.iter().find(|r| r.is_mix()).expect("a stored mix");
+        let fit = Run { mix: None, ..(**mix).clone() };
+        let solver = ["Iterations", "Evaluations", "Time", "Converged", "G0 at corners", "Optimize junctions", "Goal", "Knots", "Smoothing"];
+        for column in &COLUMNS {
+            let (of_mix, of_fit) = (column.cell(mix, Of::airfoil(None)), column.cell(&fit, Of::airfoil(None)));
+            if solver.contains(&column.name) {
+                assert_eq!((of_mix.clone(), column.text(&of_mix)), (Cell::Empty, String::new()), "{}", column.name);
+                assert!(!of_fit.is_none(), "{}", column.name);
+            } else if !["Optimizer", "Type"].contains(&column.name) {
+                assert_eq!(of_mix, of_fit, "{}", column.name);
+            }
         }
     }
 

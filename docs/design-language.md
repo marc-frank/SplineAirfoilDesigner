@@ -519,7 +519,8 @@ the design):
    300 at the least width), so it ends on the same right edge.
 3. **The convergence chart stays viewable after a fit.** It is the first
    thing in the report column's Solver group, open by default, for every
-   run (from its stored loss history), and live while fitting.
+   run (from its stored loss history), and live while fitting. Only a
+   stored mix, which nothing solved, has no Solver group.
 
 `every_settings_control_ends_on_one_right_edge` checks the first rule in
 the window, at 342 and at 420 with every kind of row showing, and
@@ -1041,7 +1042,8 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   Airfoil are pinned. A column is as wide as its widest cell or its head
   with the triangle and funnel's room; numbers stand right, 22 in, under
   the end of their head. A cell that does not apply is a pencil en dash,
-  "Not used by this run" on hover. The report's measures follow Time:
+  "Not used by this run" on hover: of a stored mix, every setting and
+  outcome of a solver (Time, Converged). The report's measures follow Time:
   Worst point ("0.570, upper", x/c along the chord, sorted by it),
   Curvature extrema, Inflections, Max curvature, Roughness, the largest
   Junction gap, Junction angle, Junction Δκ and Junction Δ dκ/ds, and

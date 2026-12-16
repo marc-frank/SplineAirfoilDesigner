@@ -918,7 +918,7 @@ impl App {
                 Verdict { lamp: Some(Glyph::LampMissed), short: tf("plots-verdict-missed", &short_args), full: tf("plots-verdict-missed-full", &args) }
             });
         }
-        if !fit.converged {
+        if !fit.converged && !run.as_ref().is_some_and(Run::is_mix) {
             return Some(Verdict {
                 lamp: Some(Glyph::LampNotConverged),
                 short: t("plots-verdict-not-converged"),
@@ -1196,8 +1196,10 @@ impl App {
             if let Some(chord) = self.report_panel.as_ref().and_then(|panel| panel.chord).filter(|_| r.is_mix()) {
                 curve.extend(chord_facts(&chord));
             }
-            curve.push(fact(t("plots-fact-g0-at-corners"), yes_no(r.spline_config.split_at_corners)));
-            curve.push(fact(t("plots-fact-smoothing"), number(r.optimization_config.smoothing_weight, ".3g")));
+            if !r.is_mix() {
+                curve.push(fact(t("plots-fact-g0-at-corners"), yes_no(r.spline_config.split_at_corners)));
+                curve.push(fact(t("plots-fact-smoothing"), number(r.optimization_config.smoothing_weight, ".3g")));
+            }
         }
         // The optimizer (a name), the degree and the counts; the counts
         // are never empty.
@@ -1225,6 +1227,11 @@ impl App {
             ];
             let summary = tf("plots-shape-summary", &args);
             c.groups.push(Group { name: "Shape", summary, facts, chart: if shape_drawn { Chart::Shape } else { Chart::None }, lead: None, caution: None });
+        }
+        // Nothing solved a mix: it has no Solver group, as a fit without
+        // junctions has no Junctions group.
+        if run.is_some_and(Run::is_mix) {
+            return c;
         }
         // The solver: the convergence chart first.
         let (fits, label) = match (search_row, &search) {

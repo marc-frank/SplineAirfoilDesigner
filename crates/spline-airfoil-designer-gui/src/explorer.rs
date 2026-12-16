@@ -1862,7 +1862,11 @@ impl App {
         if let Some(junctions) = run.curve_continuity().filter(|j| !j.is_empty()) {
             pairs.push((i18n::t("runlog-info-continuity"), junctions.join(", ")));
         }
-        pairs.push((i18n::t("runlog-info-g0-at-corners"), yes_no(c.split_at_corners)));
+        // A mix, which nothing solved, has no such setting, nor what is
+        // said of a solver below.
+        if !run.is_mix() {
+            pairs.push((i18n::t("runlog-info-g0-at-corners"), yes_no(c.split_at_corners)));
+        }
         if let Some(t) = o.tolerance {
             pairs.push((i18n::t("runlog-info-target"), o.tolerance_metric.label().to_string()));
             pairs.push((i18n::t("runlog-info-tolerance"), number(t, ".3e")));
@@ -1876,12 +1880,14 @@ impl App {
             }
             None => pairs.push((i18n::t("runlog-info-rms-error"), number(r.final_error, ".3e"))),
         }
-        pairs.extend([
-            (i18n::t("runlog-info-iterations"), r.num_iterations.to_string()),
-            (i18n::t("runlog-info-evaluations"), r.num_evaluations.to_string()),
-            (i18n::t("runlog-info-time"), format_duration(r.elapsed_seconds)),
-            (i18n::t("runlog-info-converged"), yes_no(r.converged)),
-        ]);
+        if !run.is_mix() {
+            pairs.extend([
+                (i18n::t("runlog-info-iterations"), r.num_iterations.to_string()),
+                (i18n::t("runlog-info-evaluations"), r.num_evaluations.to_string()),
+                (i18n::t("runlog-info-time"), format_duration(r.elapsed_seconds)),
+                (i18n::t("runlog-info-converged"), yes_no(r.converged)),
+            ]);
+        }
         Info { airfoil: of(run.airfoil), note: None, pairs }
     }}
 

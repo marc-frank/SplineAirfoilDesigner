@@ -2090,3 +2090,87 @@ fn a_stored_mix_says_where_it_lies_without_a_notice() {
         }
     }
 }
+
+/// Nothing solved a stored mix, so nothing says how a solver went: its
+/// report has no Solver group and its info no such pairs; its cells of the
+/// log are the en dash of a setting not used, which sort last either way,
+/// pass no condition and are copied empty, and no lamp says that it did not
+/// converge.
+#[test]
+fn a_stored_mix_says_nothing_of_a_solver() {
+    use crate::runs::{column_named, run_attention, Attention};
+    use spline_airfoil_designer::runs_table::Cell;
+    const SOLVER: [&str; 4] = ["Iterations", "Evaluations", "Time", "Converged"];
+    let mut h = three_mixed();
+    let (number, key) = stored(&mut h);
+    let fit = h.state().projects.runs().iter().find(|r| !r.is_mix()).unwrap().number;
+    h.state_mut().set_mode(Mode::Fitting);
+    h.state_mut().explorer.open_airfoils.insert(key);
+    // Closed, so that the Solver group's chart is in view.
+    h.state_mut().store.set_bool("report/open/Deviation", false);
+    // The report and the info: of a fit, then of the mix.
+    for (run, solved) in [(fit, true), (number, false)] {
+        h.state_mut().select_run(Row::Run(run));
+        h.run_steps(3);
+        assert_eq!(h.state_mut().report_facts("Solver").is_some(), solved);
+        assert_eq!(h.state().convergence_seen.is_some(), solved);
+        let curve = h.state_mut().report_facts("Curve").unwrap();
+        for label in ["G0 at corners", "Smoothing"] {
+            assert_eq!(curve.iter().any(|(l, _)| l == label), solved, "{label}: {curve:?}");
+        }
+        let info = h.state().info();
+        for label in SOLVER.into_iter().chain(["G0 at corners"]) {
+            assert_eq!(info.pairs.iter().any(|(l, _)| l == label), solved, "{label}: {:?}", info.pairs);
+        }
+        assert!(info.pairs.iter().any(|(l, _)| l == "RMS deviation"));
+    }
+    shot(&mut h, "mixing_stored_row");
+    // The log's cells, and where they sort among the runs of one airfoil:
+    // the mix and a fit of its outline.
+    h.state_mut().on_fit();
+    finish(&mut h);
+    let shown = |app: &App| -> Vec<(Row, Vec<(Cell, String)>)> {
+        app.run_rows().into_iter().filter(|(row, _)| matches!(row, Row::Run(n) if app.projects.run(*n).unwrap().airfoil == key)).collect()
+    };
+    for name in SOLVER {
+        let column = column_named(name).unwrap();
+        for ascending in [true, false] {
+            h.state_mut().explorer.sort = (column, ascending);
+            let rows = shown(h.state());
+            assert_eq!(rows.len(), 2, "the mix and the fit of its outline");
+            assert!(!rows[0].1[column].0.is_none(), "{name}");
+            assert_eq!((rows[1].0, rows[1].1[column].clone()), (Row::Run(number), (Cell::Empty, String::new())), "{name}, {ascending}");
+        }
+    }
+    // A condition is of a value: it leaves the mix out.
+    let converged = column_named("Converged").unwrap();
+    for (condition, left) in [("=yes", 1), ("=no", 0)] {
+        let filters = &mut h.state_mut().explorer.filters;
+        filters.excluded.insert(converged, Default::default());
+        filters.said.insert(converged, condition.into());
+        let rows = shown(h.state());
+        assert!(rows.len() == left && rows.iter().all(|(row, _)| *row != Row::Run(number)), "{condition}: {rows:?}");
+    }
+    h.state_mut().explorer.filters.clear();
+    // Copied, such a cell is empty.
+    h.state_mut().projects.selected = [Row::Run(number)].into_iter().collect();
+    h.run_steps(3);
+    h.input_mut().events.push(egui::Event::Copy);
+    h.step();
+    let text = h.output().platform_output.commands.iter().find_map(|c| match c {
+        egui::OutputCommand::CopyText(text) => Some(text.clone()),
+        _ => None,
+    });
+    let text = text.expect("the row copied");
+    let lines: Vec<Vec<&str>> = text.lines().map(|l| l.split('\t').collect()).collect();
+    assert_eq!(lines.len(), 2, "{text}");
+    for name in SOLVER {
+        assert_eq!(lines[1][lines[0].iter().position(|l| *l == name).unwrap()], "", "{name}");
+    }
+    // Whatever its file says of converging, a mix needs no attention for it.
+    let mut run = h.state().projects.run(number).unwrap().clone();
+    run.result.converged = false;
+    assert_eq!(run_attention(&run), None);
+    run.mix = None;
+    assert_eq!(run_attention(&run), Some(Attention::NotConverged));
+}
