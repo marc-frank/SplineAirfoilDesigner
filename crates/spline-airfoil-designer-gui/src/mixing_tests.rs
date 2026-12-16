@@ -426,6 +426,124 @@ fn the_mixing_view_keeps_the_rules() {
     }
 }
 
+/// The texts the last frame painted that start in `rect` (points), each
+/// with where it stands.
+fn texts_in(h: &Harness<'static, App>, rect: egui::Rect) -> Vec<(String, egui::Rect)> {
+    fn walk(shape: &egui::Shape, out: &mut Vec<(String, egui::Rect)>) {
+        match shape {
+            egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| walk(s, out)),
+            egui::Shape::Text(t) => out.push((t.galley.text().to_string(), t.galley.rect.translate(t.pos.to_vec2()))),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    for clipped in &h.output().shapes {
+        walk(&clipped.shape, &mut out);
+    }
+    out.retain(|(text, at)| !text.is_empty() && rect.contains(at.left_center()));
+    out
+}
+
+/// The Spline dropdown says the group's degree and sections whole, at the
+/// column's default and least width, in both languages and at any zoom;
+/// its list says with each group, at the right, how many airfoils have a
+/// fit of it, cut nowhere and named whole for a screen reader.
+#[test]
+fn the_spline_dropdown_is_not_cut() {
+    use crate::i18n::Language;
+    let mut h = three_mixed();
+    // A second group, of one airfoil.
+    h.state_mut().set_mode(Mode::Fitting);
+    h.state_mut().settings.degree.value.set(4);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    h.state_mut().set_mode(Mode::Mixing);
+    // A node's place in points, as the shapes are, at any zoom.
+    let place = |h: &Harness<'static, App>, label: &str| rect_of(h, label) / h.ctx.pixels_per_point();
+    let english = ("Spline group", "Degree 5, 2 sections", [("Degree 5, 2 sections", "3 airfoils"), ("Degree 4, 2 sections", "1 airfoil")]);
+    let german = ("Splinegruppe", "Grad 5, 2 Abschnitte", [("Grad 5, 2 Abschnitte", "3 Profile"), ("Grad 4, 2 Abschnitte", "1 Profil")]);
+    for (language, (name, closed, items)) in [(Language::English, english), (Language::German, german)] {
+        h.state_mut().set_language(language);
+        for zoom in [0.8, 1.0, 1.25, 1.5, 2.0] {
+            h.ctx.set_zoom_factor(zoom);
+            h.run_steps(4);
+            let least = crate::theme::SettingsGrid::of(&h.ctx).sidebar_min();
+            let column = h.state().mix.column_rect.unwrap();
+            assert!((column.width() - least).abs() < 1.0, "the least width is the default: {column:?} {least}");
+            let said: Vec<String> = texts_in(&h, place(&h, name)).into_iter().map(|t| t.0).collect();
+            assert_eq!(said, [closed], "{language:?} at zoom {zoom}");
+            let combo = h.get_by_role_and_label(Role::ComboBox, name);
+            assert_eq!(combo.accesskit_node().value().as_deref(), Some(closed));
+            if zoom == 1.0 {
+                shot(&mut h, &format!("mixing_spline_closed_{}", language.value()));
+            }
+            h.get_by_role_and_label(Role::ComboBox, name).click();
+            h.run_steps(3);
+            for (text, count) in items {
+                // Its name says both; they are painted apart, whole.
+                let row = place(&h, &format!("{text}, {count}"));
+                // Over what the list covers, so painted last.
+                let mut painted = texts_in(&h, row);
+                painted.drain(..painted.len().saturating_sub(2));
+                assert_eq!(painted.iter().map(|t| t.0.as_str()).collect::<Vec<_>>(), [text, count], "{language:?} at zoom {zoom}");
+                let (text, count) = (painted[0].1, painted[1].1);
+                assert!(row.contains_rect(count.shrink(0.5)) && text.right() + crate::theme::size::LABEL_GAP <= count.left() + 0.5, "{row:?} {text:?} {count:?}");
+                assert!((row.right() - count.right() - (text.left() - row.left())).abs() < 1.0, "the count at the right edge: {row:?} {count:?}");
+            }
+            if zoom == 1.0 {
+                shot(&mut h, &format!("mixing_spline_open_{}", language.value()));
+            }
+            key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+            h.run_steps(2);
+        }
+    }
+    h.state_mut().set_language(Language::English);
+    // A row of the list chooses its group and closes the list.
+    h.ctx.set_zoom_factor(1.0);
+    h.run_steps(3);
+    h.get_by_role_and_label(Role::ComboBox, "Spline group").click();
+    h.run_steps(3);
+    h.get_by_role_and_label(Role::Button, "Degree 4, 2 sections, 1 airfoil").click();
+    h.run_steps(3);
+    assert_eq!(h.state().mix_group().map(|g| (g.degree, g.sections)), Some((4, 2)));
+    assert_eq!(h.get_by_role_and_label(Role::ComboBox, "Spline group").accesskit_node().value().as_deref(), Some("Degree 4, 2 sections"));
+    assert!(h.query_by_label("Degree 5, 2 sections, 3 airfoils").is_none(), "the list is closed");
+}
+
+/// Any group's degree and sections fit the dropdown at the column's least
+/// width, with numbers of one and of two digits, and so does what it says
+/// without fits.
+#[test]
+fn every_group_fits_the_spline_dropdown() {
+    use crate::i18n::{self, Language};
+    for language in [Language::English, Language::German] {
+        i18n::set_language(language);
+        for zoom in [0.8, 1.0, 1.25, 1.5, 2.0] {
+            let ctx = egui::Context::default();
+            ctx.set_fonts(crate::fonts::definitions(true));
+            ctx.set_zoom_factor(zoom);
+            // The zoom is taken as the next frame begins.
+            for _ in 0..2 {
+                let mut out = ctx.run_ui(Default::default(), |ui| {
+                    let room = crate::theme::SettingsGrid::of(ui.ctx()).control;
+                    let mut said = vec![i18n::t("mixing-group-none")];
+                    for degree in [1, 9, 10, 88] {
+                        for sections in [1, 2, 10, 88] {
+                            said.push(i18n::tf("mixing-group", &[("degree", degree.into()), ("sections", sections.into())]));
+                        }
+                    }
+                    for text in &said {
+                        let width = crate::widgets::combo_width(ui, &[text]);
+                        assert!(width <= room, "{text:?} needs {width} of {room} at zoom {zoom}");
+                    }
+                });
+                out.textures_delta.clear();
+            }
+        }
+    }
+    i18n::set_language(Language::English);
+}
+
 /// Screenshots of the Mixing view, light and dark, with 3 and with 6
 /// airfoils, a row under the pointer, and a stored mix adjusted
 /// (`SPLINE_AIRFOIL_DESIGNER_SHOTS`).

@@ -1969,15 +1969,17 @@ impl App {
         row
     }
 
-    /// The first group: the group of fits mixed ("Degree 3, 2 sections,
-    /// 14 airfoils") and the mix's name, blended from its airfoils' names
-    /// by weight (the field's hint) until one is typed.
+    /// The first group: the group of fits mixed ("Degree 3, 2 sections",
+    /// in the list with "14 airfoils") and the mix's name, blended from
+    /// its airfoils' names by weight (the field's hint) until one is typed.
     fn mix_spline_group(&mut self, ui: &mut Ui) {
         let p = self.palette.clone();
         ui.add_space(size::INSET);
         let row = Self::mix_row(ui, &p, i18n::s("mixing-label-spline"), "", size::CONTROL_HEIGHT);
         let groups = self.mix_groups();
-        let items: Vec<String> = groups.iter().map(|&(g, n)| self.group_words("mixing-group", g, &[("airfoils", n.into())])).collect();
+        let items: Vec<String> = groups.iter().map(|&(g, _)| self.group_words("mixing-group", g, &[])).collect();
+        let counts: Vec<String> = groups.iter().map(|&(_, n)| i18n::tf("mixing-group-airfoils", &[("airfoils", n.into())])).collect();
+        let notes: Vec<&str> = counts.iter().map(String::as_str).collect();
         let current = self.mix_group();
         let mut selected = groups.iter().position(|(g, _)| Some(*g) == current).unwrap_or(0);
         let none = [i18n::s("mixing-group-none")];
@@ -1985,7 +1987,7 @@ impl App {
         let enabled = !groups.is_empty();
         let changed = crate::sidebar::place(ui, row.control, "mix_group", |ui| {
             ui.add_enabled_ui(enabled, |ui| {
-                widgets::named_combo(ui, &p, "mix_group", i18n::s("mixing-group-name"), &mut selected, &refs, row.control.width(), i18n::s("mixing-group-tip"))
+                widgets::noted_combo(ui, &p, "mix_group", i18n::s("mixing-group-name"), &mut selected, &refs, &notes, row.control.width(), i18n::s("mixing-group-tip"))
             })
             .inner
         });

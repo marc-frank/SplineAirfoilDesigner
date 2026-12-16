@@ -1934,6 +1934,25 @@ pub fn named_combo(
     width: f32,
     tooltip: &str,
 ) -> bool {
+    noted_combo(ui, p, id_salt, name, selected, items, &[], width, tooltip)
+}
+
+/// [`named_combo`] whose list says a note with each item (`notes`, in the
+/// items' order), at its right edge in pencil: what one chooses by and the
+/// closed dropdown leaves out. For assistive tools an item's name is its
+/// text and its note.
+#[allow(clippy::too_many_arguments)]
+pub fn noted_combo(
+    ui: &mut Ui,
+    p: &Palette,
+    id_salt: impl std::hash::Hash + std::fmt::Debug,
+    name: &str,
+    selected: &mut usize,
+    items: &[&str],
+    notes: &[&str],
+    width: f32,
+    tooltip: &str,
+) -> bool {
     let before = *selected;
     // As wide as the longest item, its padding and the chevron.
     let width = if width > 0.0 { width } else { combo_width(ui, items) };
@@ -1972,7 +1991,17 @@ pub fn named_combo(
                 *ui.spacing_mut() = spacing.clone();
                 *ui.visuals_mut() = visuals.clone();
                 for (i, item) in items.iter().enumerate() {
-                    ui.selectable_value(selected, i, *item);
+                    let Some(note) = notes.get(i) else {
+                        ui.selectable_value(selected, i, *item);
+                        continue;
+                    };
+                    // A gap before and one after what is left between them.
+                    let row = egui::Button::selectable(*selected == i, *item).right_text(RichText::new(*note).color(p.pencil)).gap(size::LABEL_GAP / 2.0);
+                    let row = ui.add(row);
+                    row.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, *selected == i, format!("{item}, {note}")));
+                    if row.clicked() {
+                        *selected = i;
+                    }
                 }
             })
             .response

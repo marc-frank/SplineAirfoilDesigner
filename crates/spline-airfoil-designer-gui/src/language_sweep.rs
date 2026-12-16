@@ -1418,6 +1418,7 @@ const UI_CALLS: &[&str] = &[
     "text_field",
     "clearable_field",
     "named_combo",
+    "noted_combo",
     "searchable_combo",
     "segmented",
     "segmented_by_labels",

@@ -31,7 +31,10 @@ mixing-group =
     Degree { $degree }, { $sections ->
         [one] { $sections } section
        *[other] { $sections } sections
-    }, { $airfoils ->
+    }
+# How many airfoils have a fit of the group, beside it in the dropdown's list.
+mixing-group-airfoils =
+    { $airfoils ->
         [one] { $airfoils } airfoil
        *[other] { $airfoils } airfoils
     }

@@ -32,7 +32,10 @@ mixing-group =
     Grad { $degree }, { $sections ->
         [one] { $sections } Abschnitt
        *[other] { $sections } Abschnitte
-    }, { $airfoils ->
+    }
+# Wie viele Profile eine Anpassung der Gruppe haben, neben ihr in der Liste der Auswahl.
+mixing-group-airfoils =
+    { $airfoils ->
         [one] { $airfoils } Profil
        *[other] { $airfoils } Profile
     }
