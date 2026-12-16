@@ -70,7 +70,9 @@ What SplineAirfoilDesigner does, feature by feature. The
   the report of a stored mix, on its row in the log or in Runs) or, in an
   empty Mixing view, Adjust a stored mix opens a stored mix again with its
   weights and locks, and Update mix replaces it
-  in place; Runs > Mix selected airfoils starts a mix of the airfoils
+  in place. A mix of aligned airfoils need not have its own nose at (0, 0):
+  its report says where it lies (Curve: Nose, Chord length, Chord angle), and
+  Align moves it there. Runs > Mix selected airfoils starts a mix of the airfoils
   selected in the log. File's Save fitted airfoil, Save spline and Export
   CAD write the mix, and Undo and Redo step through its changes, Add to
   project and Update mix among them.

@@ -234,6 +234,22 @@ fn chord_angle(chord: &Chord) -> f64 {
     d.y.atan2(d.x).to_degrees().abs()
 }
 
+/// Where `chord`, the chord of a stored mix's curve, lies, as facts: its
+/// nose, its length and its angle (positive with the trailing edge above
+/// the nose). A mix has no data its curve could lie off, so this is no
+/// notice. What is within the rounding of the map that aligns it reads 0.
+fn chord_facts(chord: &Chord) -> [Fact; 3] {
+    let rounding = 1e-12 * chord.length().max(1.0);
+    let exact = |v: f64| if v.abs() <= rounding { 0.0 } else { v };
+    let d = chord.trailing - chord.leading;
+    let nose = [("x", number(exact(chord.leading.x), ".3g").into()), ("y", number(exact(chord.leading.y), ".3g").into())];
+    [
+        fact(t("plots-fact-nose"), tf("plots-nose-at", &nose)),
+        fact(t("plots-fact-chord-length"), number(chord.length(), ".6g")),
+        fact(t("plots-fact-chord-angle"), number(exact(d.y).atan2(d.x).to_degrees(), ".3g") + "°"),
+    ]
+}
+
 /// What the message log says of a run aligned to its curve, whose chord was
 /// `chord` before.
 pub fn aligned_words(run: u32, chord: &Chord) -> String {
@@ -717,7 +733,8 @@ impl App {
     /// Auto tolerance), a tolerance missed (Show the point, Use the next
     /// 1-2-5 step the fit meets as the tolerance), a cancelled fit (Fit
     /// again), the curve of a run whose chord does not run from (0, 0) to
-    /// (1, 0) (Align to curve, that run alone).
+    /// (1, 0) (Align to curve, that run alone; never of a mix, which has no
+    /// data of its own).
     pub fn notices(&self) -> Vec<Notice> {
         let mut notices = Vec::new();
         if self.fitting() || self.fit_failed().is_some() {
@@ -788,8 +805,10 @@ impl App {
         // the data's rounding (half a unit of their last decimal; the data
         // cannot tell less, and 1e-12 is the map's own rounding), where the
         // data lie at unit chord. A run that is aligned says to what in the
-        // report instead.
-        if self.projects.shown().is_some_and(|r| r.transform.is_none()) && data_at_unit_chord(&airfoil.coordinates) {
+        // report instead. A mix has no data its curve could lie off (its
+        // outline is points of that curve): where it lies is a fact of the
+        // report ([`chord_facts`]).
+        if self.projects.shown().is_some_and(|r| r.transform.is_none() && !r.is_mix()) && data_at_unit_chord(&airfoil.coordinates) {
             let key = fit_key(fit);
             let chord = match self.report_panel.as_ref().filter(|p| p.key == key) {
                 Some(panel) => panel.chord,
@@ -933,6 +952,14 @@ impl App {
     pub fn report_head(&mut self) -> (Option<String>, String) {
         let c = self.report_content();
         (c.selection, c.title)
+    }
+
+    /// The facts (label, value) of the report's group `name`; None where
+    /// the report has no such group.
+    #[cfg(test)]
+    pub fn report_facts(&mut self, name: &str) -> Option<Vec<(String, String)>> {
+        let group = self.report_content().groups.into_iter().find(|g| g.name == name)?;
+        Some(group.facts.into_iter().map(|f| (f.label, f.value)).collect())
     }
 
     /// What the Report tab says, gathered from the shown fit and its run.
@@ -1165,6 +1192,9 @@ impl App {
         if let Some(r) = run {
             if let Some(junctions) = r.curve_continuity().filter(|j| !j.is_empty()) {
                 curve.push(fact(t("plots-fact-continuity"), junctions.join(", ")));
+            }
+            if let Some(chord) = self.report_panel.as_ref().and_then(|panel| panel.chord).filter(|_| r.is_mix()) {
+                curve.extend(chord_facts(&chord));
             }
             curve.push(fact(t("plots-fact-g0-at-corners"), yes_no(r.spline_config.split_at_corners)));
             curve.push(fact(t("plots-fact-smoothing"), number(r.optimization_config.smoothing_weight, ".3g")));
@@ -1649,6 +1679,24 @@ mod tests {
             aligned_words(7, &chord((-4.6e-4, 0.0043), (1.0, 0.0))),
             "Run 7 aligned to its fitted curve (nose 0.00432 from (0, 0), chord 0.246 degrees off level and 1.00047 long before)."
         );
+    }
+
+    /// Where a stored mix's curve lies, as facts: its nose by x and y, the
+    /// length and the angle of its chord, the angle up or down; one that
+    /// is aligned reads exactly so, whatever the map's rounding left.
+    #[test]
+    fn a_chord_is_said_as_facts() {
+        use spline_airfoil_designer::Vec2;
+        let _english = crate::i18n::ThreadLocale::new(crate::i18n::Locale::En);
+        let said = |le: (f64, f64), te: (f64, f64)| {
+            let facts = chord_facts(&Chord { leading: Vec2::new(le.0, le.1), trailing: Vec2::new(te.0, te.1) });
+            assert!(facts.iter().all(|f| !f.alert));
+            facts.map(|f| (f.label, f.value))
+        };
+        let named = |nose: &str, length: &str, angle: &str| [("Nose", nose), ("Chord length", length), ("Chord angle", angle)].map(|(l, v)| (l.to_string(), v.to_string()));
+        assert_eq!(said((-4.6e-4, 0.0043), (1.0, 0.0)), named("x -0.00046, y 0.0043", "1.00047", "-0.246°"));
+        assert_eq!(said((30.0, 8.0), (30.0, 258.0)), named("x 30, y 8", "250", "90°"));
+        assert_eq!(said((3e-17, -2e-17), (1.0 - 1e-16, 1e-17)), named("x 0, y 0", "1", "0°"));
     }
 
     /// The notice is for data at unit chord, within 5e-3 of (0, 0) to

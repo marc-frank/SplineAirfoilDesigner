@@ -356,6 +356,11 @@ plots-fact-control-points = Kontrollpunkte
 plots-in-the-chain = { $count } in der Kette
 plots-fact-interior-knots = Innere Knoten
 plots-fact-continuity = Stetigkeit
+# Wo die Kurve einer gespeicherten Mischung liegt: ihre Nase sowie Länge und Winkel ihrer Sehne.
+plots-fact-nose = Nase
+plots-nose-at = x { $x }, y { $y }
+plots-fact-chord-length = Sehnenlänge
+plots-fact-chord-angle = Sehnenwinkel
 plots-fact-g0-at-corners = G0 an Ecken
 plots-fact-smoothing = Glättung
 plots-curve-summary = Grad { $degree }, { $counts }

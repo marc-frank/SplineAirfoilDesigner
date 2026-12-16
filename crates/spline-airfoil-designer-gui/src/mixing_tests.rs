@@ -2004,3 +2004,89 @@ fn a_mix_taken_back_is_asked_about_again() {
     undo_key(&mut h, false);
     assert_eq!(h.state_mut().mix_to_keep(), None);
 }
+
+/// The notices of the shown run that offer Align to curve.
+fn curve_notices(app: &App) -> usize {
+    app.notices().iter().filter(|n| n.actions.iter().any(|(_, a)| *a == crate::report::NoticeAction::AlignToCurve)).count()
+}
+
+/// The report of a stored mix has no notice that its curve's chord lies
+/// off (0, 0) to (1, 0), whether its sources are aligned or not: its
+/// points are its own curve's. Where it lies is a fact of its Curve group.
+/// It is aligned from the Edit menu as any run is, and reverted from its
+/// report; a fit made to its outline is a fit, with the notice and without
+/// the facts.
+#[test]
+fn a_stored_mix_says_where_it_lies_without_a_notice() {
+    use crate::align::Scope;
+    use spline_airfoil_designer::geometry::Chord;
+    use spline_airfoil_designer::project::AlignTo;
+    let mut h = three_mixed();
+    let lies = |h: &mut Harness<'static, App>| -> Vec<String> {
+        let facts = h.state_mut().report_facts("Curve").expect("the Curve group");
+        ["Nose", "Chord length", "Chord angle"].iter().filter_map(|l| facts.iter().find(|f| f.0 == *l).map(|f| f.1.clone())).collect()
+    };
+    let at_unit = ["x 0, y 0", "1", "0°"];
+    for to in [Some(AlignTo::Curve), Some(AlignTo::Data), None] {
+        h.state_mut().set_mode(Mode::Mixing);
+        h.state_mut().align(Scope::All, to);
+        h.run_steps(2);
+        let (number, key) = stored(&mut h);
+        h.state_mut().set_mode(Mode::Fitting);
+        h.state_mut().select_run(Row::Run(number));
+        h.run_steps(3);
+        let run = h.state().projects.run(number).unwrap().clone();
+        assert_eq!((run.airfoil, run.transform), (key, None), "{to:?}");
+        // Its own nose is off (0, 0), which a fit would be told of.
+        let chord = run.curve_chord().unwrap();
+        assert!(crate::report::chord_off(&chord, 1e-12).is_some(), "{to:?}: {chord:?}");
+        assert!(chord.leading.norm() < 5e-3 && Chord::of(&h.state().airfoil.as_ref().unwrap().coordinates).is_some());
+        assert_eq!(h.state().notices(), [], "{to:?}");
+        let said = lies(&mut h);
+        assert!(said.len() == 3 && said[..] != at_unit, "{to:?}: {said:?}");
+        if to != Some(AlignTo::Curve) {
+            continue;
+        }
+        h.state_mut().store.set_bool("report/open/Deviation", false);
+        h.state_mut().store.set_bool("report/open/Curve", true);
+        h.run_steps(3);
+        shot(&mut h, "mixing_stored_lies");
+        // Edit > Align > Align to curve, of the selection.
+        h.get_by_label("Edit").click();
+        h.run_steps(2);
+        h.get_by_label("Align").click();
+        h.run_steps(4);
+        let item = rects_of(&h, "Align to curve");
+        assert_eq!(item.len(), 2, "for all and for the selection");
+        crate::ui_tests::click_at(&mut h, item[1].center().x, item[1].center().y);
+        h.run_steps(3);
+        let app = h.state();
+        assert_eq!(app.projects.run(number).unwrap().aligned_to(), Some(AlignTo::Curve), "{}", app.status);
+        assert_eq!(app.projects.run(number).unwrap().result, run.result, "stored as mixed");
+        let on = Chord::of_curves(&app.fit.as_ref().unwrap().curves()).unwrap();
+        assert!(on.leading.norm() < 1e-12 && (on.length() - 1.0).abs() < 1e-12, "{on:?}");
+        assert_eq!(app.notices(), []);
+        assert_eq!(lies(&mut h), at_unit);
+        shot(&mut h, "mixing_stored_aligned");
+        h.get_by_role_and_label(Role::Button, "Revert").click();
+        h.run_steps(3);
+        assert_eq!(h.state().projects.run(number).unwrap().transform, None);
+        assert_eq!(h.state().notices(), []);
+        assert_eq!(lies(&mut h), said);
+        // A fit of the mix's outline.
+        h.state_mut().on_fit();
+        finish(&mut h);
+        let fitted = h.state().projects.shown().unwrap().clone();
+        assert!(fitted.airfoil == key && !fitted.is_mix());
+        assert_eq!(curve_notices(h.state()), 1, "{:?}", h.state().notices());
+        assert_eq!(lies(&mut h), Vec::<String>::new());
+        // Selected together: the notice is of the run shown.
+        for (first, second) in [(number, fitted.number), (fitted.number, number)] {
+            h.state_mut().select_run(Row::Run(first));
+            h.state_mut().projects.selected.insert(Row::Run(second));
+            h.run_steps(3);
+            let shown = h.state().projects.shown().unwrap().is_mix();
+            assert_eq!(curve_notices(h.state()), usize::from(!shown));
+        }
+    }
+}

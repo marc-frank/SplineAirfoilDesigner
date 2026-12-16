@@ -823,7 +823,9 @@ never from content. The least window is 880 x 420 (`MIN_WINDOW`).
     that midpoint on (1, 0)), and the status line says what was done
     ("Run 3 aligned to its fitted curve."). Points in
     their own units get none: the numbers would only say the outline is
-    not aligned. It comes last: a fix of the fit comes first.
+    not aligned. Nor does a stored mix, whose points are its own curve's:
+    its Curve group says its Nose, Chord length and Chord angle as facts.
+    It comes last: a fix of the fit comes first.
 
   An aligned run is no problem, so it has no notice: its report says,
   where the notice was, after the verdict, in Reading ink without the
