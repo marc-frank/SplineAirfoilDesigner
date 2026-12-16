@@ -1293,7 +1293,9 @@ impl App {
         let mixing = self.mode == crate::mixing::Mode::Mixing;
         let (undo, redo) = if mixing { (self.mix_undo_text(), self.mix_redo_text()) } else { (self.undo_text(), self.redo_text()) };
         let (can_undo, can_redo) = if mixing { (self.mix_can_undo(), self.mix_can_redo()) } else { (self.history.can_undo(), self.history.can_redo()) };
-        let history_busy = busy.filter(|_| !mixing);
+        // But not a mix stored: that step changes the project.
+        let undo_busy = busy.filter(|_| !mixing || self.mix_undo_stored().is_some());
+        let redo_busy = busy.filter(|_| !mixing || self.mix_redo_stored().is_some());
         let restore = self.restore_text();
         let select_first = crate::i18n::s("window-select-runs-first");
         let selected = busy.or(unless(!self.projects.selected.is_empty(), select_first));
@@ -1309,14 +1311,14 @@ impl App {
             (crate::i18n::s("menu-preferences"), "Ctrl+,"),
         ];
         let m = MenuLayout::of(ui, &entries).with_submenus();
-        if m.item_why(ui, p, entries[0], history_busy.or(unless(can_undo, crate::i18n::s("window-nothing-to-undo")))) {
+        if m.item_why(ui, p, entries[0], undo_busy.or(unless(can_undo, crate::i18n::s("window-nothing-to-undo")))) {
             if mixing {
                 self.mix_undo();
             } else {
                 self.undo();
             }
         }
-        if m.item_why(ui, p, entries[1], history_busy.or(unless(can_redo, crate::i18n::s("window-nothing-to-redo")))) {
+        if m.item_why(ui, p, entries[1], redo_busy.or(unless(can_redo, crate::i18n::s("window-nothing-to-redo")))) {
             if mixing {
                 self.mix_redo();
             } else {

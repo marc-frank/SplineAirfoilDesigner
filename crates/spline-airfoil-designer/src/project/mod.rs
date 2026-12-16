@@ -20,10 +20,12 @@ mod legacy;
 pub(crate) mod model;
 mod places;
 mod said;
+mod store_step;
 pub mod v3;
 pub mod wire;
 
 pub use model::{AirfoilKey, AlignTo, Aligned, LoadedProject, MixSource, ProjectAirfoil, ProjectFile, Run, Search, SearchOutcomeStored, Transform};
+pub use store_step::StoreStep;
 
 /// The extension a project is saved with: `library.splineairfoil`.
 pub const EXTENSION: &str = "splineairfoil";

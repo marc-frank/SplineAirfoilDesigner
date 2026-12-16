@@ -1151,6 +1151,9 @@ fn walk(h: &mut Harness<'static, App>, s: &mut Sweep, dir: &std::path::Path, siz
     h.state_mut().choose_airfoil(unfitted);
     s.screen(h, "the Mixing view with an airfoil without a fit", false);
     act(h, s, "Add to project", App::add_mix_to_project);
+    menus(h, s, "the Mixing view after Add to project");
+    act(h, s, "Undo Add to project", App::mix_undo);
+    act(h, s, "Redo Add to project", App::mix_redo);
     act(h, s, "Remove them", App::remove_unfitted);
     // A stored mix adjusted: its state line, the column's two buttons,
     // the notices of a fit and an airfoil gone, the menus naming its
@@ -1174,6 +1177,10 @@ fn walk(h: &mut Harness<'static, App>, s: &mut Sweep, dir: &std::path::Path, siz
     s.screen(h, "the question before losing the changes to a stored mix", true);
     escape(h, s);
     act(h, s, "Update mix", App::update_mix);
+    menus(h, s, "the Mixing view after Update mix");
+    act(h, s, "Undo Update mix", App::mix_undo);
+    act(h, s, "Redo Update mix", App::mix_redo);
+    act(h, s, "Redo with nothing to redo", App::mix_redo);
     act(h, s, "Stop adjusting", App::stop_adjusting);
     let rows: std::collections::BTreeSet<Row> = h.state().projects.airfoils().iter().map(|a| Row::Airfoil(a.key)).collect();
     h.state_mut().projects.selected = rows;

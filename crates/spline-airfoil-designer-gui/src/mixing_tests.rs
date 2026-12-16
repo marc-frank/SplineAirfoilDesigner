@@ -1671,3 +1671,204 @@ fn a_mix_that_cannot_be_kept_keeps_the_project_open() {
     h.state_mut().project_saved(path);
     assert_eq!(h.state().status, "Went on");
 }
+
+/// Presses Ctrl+Z (or Ctrl+Y) in the window.
+fn undo_key(h: &mut Harness<'static, App>, undo: bool) {
+    key(h, if undo { egui::Key::Z } else { egui::Key::Y }, egui::Modifiers::COMMAND);
+    h.run_steps(3);
+}
+
+/// The numbers of the project's runs and the keys of its airfoils.
+fn holds(app: &App) -> (Vec<u32>, Vec<spline_airfoil_designer::project::AirfoilKey>) {
+    (app.projects.runs().iter().map(|r| r.number).collect(), app.projects.airfoils().iter().map(|a| a.key).collect())
+}
+
+/// Ctrl+Z right after Add to project takes the airfoil and its run out of
+/// the project again, in order with the mix's own steps, and Ctrl+Y puts
+/// them back under their numbers; the column's line, the selection, what is
+/// shown and the modified mark follow.
+#[test]
+fn undo_takes_back_add_to_project() {
+    let mut h = three_mixed();
+    let start = weights(h.state());
+    assert!(h.state_mut().set_mix_weight(0, 0.5));
+    h.run_steps(2);
+    let before = holds(h.state());
+    let (number, key) = stored(&mut h);
+    let name = h.state().projects.airfoil_name(key).to_string();
+    let (after, stored_run) = (holds(h.state()), h.state().projects.run_arc(number).unwrap().clone());
+    let line = format!("In the project as run {number}, {name}");
+    assert!(h.query_by_label(&line).is_some(), "the column says where it is");
+    // The mix run on screen and selected in Fitting.
+    h.state_mut().set_mode(Mode::Fitting);
+    h.state_mut().select_run(Row::Run(number));
+    h.run_steps(2);
+    assert_eq!(h.state().projects.shown_run, Some(number));
+    h.state_mut().set_mode(Mode::Mixing);
+    h.run_steps(2);
+    h.state_mut().projects.modified = false;
+    assert_eq!(h.state().mix_undo_text(), format!("&Undo add {name} to project"));
+    undo_key(&mut h, true);
+    let app = h.state();
+    assert_eq!(holds(app), before, "{}", app.status);
+    assert_eq!(app.status, format!("Took run {number}, {name}, out of the project"));
+    assert!(app.projects.modified && app.projects.selected.is_empty() && app.projects.shown_run != Some(number));
+    assert!(app.projects.current.is_some_and(|c| before.1.contains(&c)), "an airfoil of the project on screen");
+    assert!(app.projects.deleted.is_empty(), "no deletion to restore");
+    assert_ne!(weights(app), start, "the mix itself stays");
+    assert!(h.query_by_label(&line).is_none());
+    assert!(!h.get_by_role_and_label(Role::Button, "Add to project").accesskit_node().is_disabled());
+    assert_eq!(h.state().mix_redo_text(), format!("&Redo add {name} to project"));
+    // Then the mix's own step, and both again.
+    undo_key(&mut h, true);
+    assert_eq!(weights(h.state()), start);
+    undo_key(&mut h, false);
+    undo_key(&mut h, false);
+    assert_eq!(holds(h.state()), after);
+    assert_eq!(h.state().projects.run(number), Some(&*stored_run));
+    assert_eq!(h.state().status, format!("Added {name} to the project as run {number}"));
+    assert!(h.query_by_label(&line).is_some());
+    assert!(h.get_by_role_and_label(Role::Button, "Add to project").accesskit_node().is_disabled());
+    // Taken back and another added: its number is a new one, and there is
+    // nothing to do again.
+    undo_key(&mut h, true);
+    assert!(h.state_mut().set_mix_weight(0, 0.7));
+    h.run_steps(2);
+    let (next, _) = stored(&mut h);
+    assert_eq!(next, number + 1);
+    assert!(!h.state().mix_can_redo());
+    let item = format!("Undo add {} to project", h.state().mix_name());
+    menu_item(&mut h, "Edit", &item);
+    assert_eq!(holds(h.state()), before);
+}
+
+/// Undo after Update mix puts back the mix it replaced, redo the new one,
+/// each with its outline, run and name.
+#[test]
+fn undo_takes_back_update_mix() {
+    let mut h = three_mixed();
+    h.state_mut().mix.name = "First".into();
+    let (number, key) = stored(&mut h);
+    let of = |h: &Harness<'static, App>| (h.state().projects.airfoil_arc(key).cloned(), h.state().projects.run_arc(number).cloned());
+    let first = of(&h);
+    h.state_mut().adjust_mix(number);
+    assert!(h.state_mut().set_mix_weight(0, 0.6));
+    h.state_mut().mix.name = "Second".into();
+    h.run_steps(2);
+    let after = holds(h.state());
+    h.state_mut().update_mix();
+    h.run_steps(2);
+    let second = of(&h);
+    assert_ne!(first, second);
+    assert_eq!(h.state().mix_undo_text(), format!("&Undo update run {number}"));
+    undo_key(&mut h, true);
+    assert!(of(&h) == first, "{}", h.state().status);
+    assert_eq!(h.state().status, format!("Put run {number}, First, back as it was before the update"));
+    assert_eq!(h.state().mix.adjusting.map(|a| a.run), Some(number));
+    assert!(!h.get_by_role_and_label(Role::Button, "Update mix").accesskit_node().is_disabled());
+    undo_key(&mut h, false);
+    assert!(of(&h) == second);
+    assert_eq!(h.state().status, format!("Updated run {number}, Second"));
+    assert_eq!(holds(h.state()), after);
+    assert_eq!(h.state_mut().mix_in_project(), Some(number));
+    // Back through the update, the weight and Adjust mix to the mix added,
+    // and that out too: each step finds what the one after it left.
+    for _ in 0..4 {
+        undo_key(&mut h, true);
+    }
+    assert!(h.state().projects.run(number).is_none() && h.state().projects.airfoil_arc(key).is_none(), "{}", h.state().status);
+}
+
+/// Undo leaves what was made since where it is: an airfoil with fits of its
+/// own, or with deleted ones that can be restored, stays with its mix, and
+/// the status line says why; the steps before stay within reach. A mix the
+/// user deleted is brought back by Restore deleted runs alone, once.
+#[test]
+fn undo_of_add_to_project_destroys_nothing_made_since() {
+    let mut h = three_mixed();
+    assert!(h.state_mut().set_mix_weight(0, 0.5));
+    let (number, key) = stored(&mut h);
+    let name = h.state().projects.airfoil_name(key).to_string();
+    h.state_mut().set_mode(Mode::Fitting);
+    h.state_mut().switch_airfoil(key);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    h.state_mut().set_mode(Mode::Mixing);
+    h.run_steps(2);
+    let kept = holds(h.state());
+    let fitted = *kept.0.last().unwrap();
+    undo_key(&mut h, true);
+    assert_eq!(holds(h.state()), kept);
+    assert_eq!(h.state().status, format!("Not undone: {name} has other runs now."));
+    // The step before it is next; again, there is nothing to put back.
+    assert_eq!(h.state().mix_undo_text(), "&Undo weights");
+    undo_key(&mut h, false);
+    assert_eq!(h.state().status, format!("Not redone: Run {number} is in the project already."));
+    assert_eq!(holds(h.state()), kept);
+    // The fit deleted: it can still be restored, so its airfoil stays.
+    h.state_mut().projects.selected = [Row::Run(fitted)].into();
+    h.state_mut().delete_selected_runs();
+    undo_key(&mut h, true);
+    assert_eq!(h.state().status, format!("Not undone: Edit > Restore deleted runs can still bring back runs of {name}."));
+    h.state_mut().restore_deleted_runs();
+    assert_eq!(holds(h.state()), kept);
+    undo_key(&mut h, false);
+    // The whole airfoil removed: neither way changes the project, and
+    // restoring it brings each back once.
+    h.state_mut().projects.selected = [Row::Airfoil(key)].into();
+    h.state_mut().remove_selected_airfoils();
+    let without = holds(h.state());
+    undo_key(&mut h, true);
+    assert_eq!(h.state().status, format!("Not undone: Run {number} is no longer in the project."));
+    undo_key(&mut h, false);
+    assert_eq!(h.state().status, format!("Not redone: Edit > Restore deleted runs can still bring back runs of {name}."));
+    assert_eq!(holds(h.state()), without);
+    h.state_mut().restore_deleted_runs();
+    assert_eq!(holds(h.state()), kept);
+}
+
+/// A mix stored waits for a fit that runs: undo neither takes it out of
+/// the project nor passes the step. Another project has none of these
+/// steps.
+#[test]
+fn undo_of_add_to_project_waits_for_a_fit_and_ends_with_the_project() {
+    let mut h = three_mixed();
+    let (number, _) = stored(&mut h);
+    let kept = holds(h.state());
+    let undo = h.state().mix_undo_text();
+    h.state_mut().on_fit();
+    assert!(h.state().fitting());
+    h.state_mut().mix_undo();
+    assert_eq!((holds(h.state()), h.state().mix_undo_text()), (kept, undo));
+    assert_eq!(h.state().status, crate::app::busy());
+    finish(&mut h);
+    // Saved and opened again: the same numbers, no step of this history.
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mixed.splineairfoil");
+    h.state_mut().projects.path = Some(path.clone());
+    h.state_mut().on_save_project();
+    h.run_steps(2);
+    assert!(h.state_mut().open_project(&path));
+    h.run_steps(3);
+    let opened = holds(h.state());
+    assert!(opened.0.contains(&number));
+    assert!(!h.state().mix_can_undo() && !h.state().mix_can_redo());
+    undo_key(&mut h, true);
+    assert_eq!(holds(h.state()), opened);
+    assert!(!h.state().projects.modified);
+}
+
+/// Add to project taken back leaves a mix the project does not hold:
+/// closing asks about it again; taken again, it does not.
+#[test]
+fn a_mix_taken_back_is_asked_about_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut h, _) = three_mixed_saved(dir.path());
+    assert_eq!(h.state_mut().mix_to_keep(), Some(KeepMix::Add));
+    h.state_mut().add_mix_to_project();
+    assert_eq!(h.state_mut().mix_to_keep(), None);
+    undo_key(&mut h, true);
+    assert_eq!(h.state_mut().mix_to_keep(), Some(KeepMix::Add));
+    undo_key(&mut h, false);
+    assert_eq!(h.state_mut().mix_to_keep(), None);
+}

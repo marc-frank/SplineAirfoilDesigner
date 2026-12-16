@@ -258,3 +258,12 @@ mixing-step-fit = Anpassung von { $name }
 mixing-step-lock = { $name } sperren
 mixing-step-unlock = { $name } entsperren
 mixing-step-weights = Gewichte
+# „Zum Projekt hinzufügen“ und „Mischung aktualisieren“.
+mixing-step-store = { $name } zum Projekt hinzufügen
+mixing-step-update = Lauf { $run } aktualisieren
+# Was das Rückgängigmachen bewirkt hat, und warum es (oder das Wiederholen) nichts bewirkt hat ($error: ein Satz).
+mixing-status-add-undone = Lauf { $run }, { $name }, aus dem Projekt genommen
+mixing-status-update-undone = Lauf { $run }, { $name }, auf den Stand vor der Aktualisierung zurückgesetzt
+mixing-status-not-undone = Nicht rückgängig gemacht: { $error }
+mixing-status-not-redone = Nicht wiederholt: { $error }
+mixing-step-deleted = Bearbeiten > Gelöschte Läufe wiederherstellen kann noch Läufe von { $name } zurückholen.

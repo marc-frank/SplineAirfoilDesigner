@@ -95,6 +95,14 @@ impl Deleted {
         self.ended_on.retain(|&(s, _)| s != search);
     }
 
+    /// Whether restoring it would bring back run `number`, or anything of
+    /// airfoil `key` where one is given.
+    pub(crate) fn holds(&self, key: Option<AirfoilKey>, number: u32) -> bool {
+        self.runs.iter().any(|r| r.number == number || Some(r.airfoil) == key)
+            || self.airfoils.iter().any(|a| Some(a.key) == key)
+            || self.searches.iter().any(|s| Some(s.airfoil) == key)
+    }
+
     /// Forgets the deleted runs and searches of airfoil `key`, whose
     /// outline was replaced (Update mix): they were fitted to the outline
     /// that is gone, which restored they would claim as theirs.
@@ -1230,29 +1238,8 @@ impl App {
         }
         let (k, n, a) = (removed.runs.len(), removed.searches.len(), removed.airfoils.len());
         let first_name = removed.airfoils.first().map(|a| a.outline.display_name().to_string());
-        // The airfoil that took the place of a removed one on screen, else
-        // the one before it, comes on screen.
-        let next = self.projects.current.filter(|c| remove_airfoils && airfoils.contains(c)).map(|c| {
-            let at = file.airfoils.partition_point(|x| x.key < c);
-            file.airfoils.get(at).or(file.airfoils.last()).map(|x| x.key)
-        });
-        if self.projects.shown_run.is_some_and(|r| gone.contains(&r)) {
-            self.fit = None;
-            self.projects.shown_run = None;
-            self.main_plot.clear_items();
-            self.loss.reset();
-        }
         self.projects.deleted.push(removed);
-        self.projects.modified = true;
-        self.projects.touch();
-        self.retain_selection();
-        match next {
-            Some(Some(key)) => self.switch_airfoil(key),
-            Some(None) => self.clear_airfoil(),
-            None => {}
-        }
-        self.explorer.forget_points();
-        self.refresh_comparison();
+        self.rows_taken_out();
         if a > 0 {
             let batch = self.projects.deleted.last().expect("pushed above");
             let own = batch.runs.iter().filter(|r| airfoils.contains(&r.airfoil)).count();
@@ -1265,6 +1252,36 @@ impl App {
             0 => i18n::tf("runlog-deleted-runs", &[("runs", k.into())]),
             n => i18n::tf("runlog-deleted-runs-searches", &[("runs", k.into()), ("searches", n.into())]),
         });
+    }
+
+    /// What follows runs, and airfoils with them, taken out of the project
+    /// (deleted, or a mix added taken back): the project modified, the run
+    /// and the airfoil on screen let go where they went, the selection kept
+    /// to what stays.
+    pub(crate) fn rows_taken_out(&mut self) {
+        // The airfoil that took the place of a removed one on screen, else
+        // the one before it, comes on screen.
+        let next = self.projects.current.filter(|&c| self.projects.airfoil_arc(c).is_none()).map(|c| {
+            let airfoils = self.projects.airfoils();
+            let at = airfoils.partition_point(|x| x.key < c);
+            airfoils.get(at).or(airfoils.last()).map(|x| x.key)
+        });
+        if self.projects.shown_run.is_some_and(|r| self.projects.run(r).is_none()) {
+            self.fit = None;
+            self.projects.shown_run = None;
+            self.main_plot.clear_items();
+            self.loss.reset();
+        }
+        self.projects.modified = true;
+        self.projects.touch();
+        self.retain_selection();
+        match next {
+            Some(Some(key)) => self.switch_airfoil(key),
+            Some(None) => self.clear_airfoil(),
+            None => {}
+        }
+        self.explorer.forget_points();
+        self.refresh_comparison();
     }
 
     /// Brings back what the latest deletion took away, each item to its

@@ -72,7 +72,8 @@ What SplineAirfoilDesigner does, feature by feature. The
   weights and locks, and Update mix replaces it
   in place; Runs > Mix selected airfoils starts a mix of the airfoils
   selected in the log. File's Save fitted airfoil, Save spline and Export
-  CAD write the mix, and Undo and Redo step through its changes.
+  CAD write the mix, and Undo and Redo step through its changes, Add to
+  project and Update mix among them.
 - Reads Selig and Lednicer files in many number formats (decimal commas,
   Fortran exponents, fixed-width columns), keeping the airfoil where the
   file has it, in its units (a drawing in millimetres stays one), and

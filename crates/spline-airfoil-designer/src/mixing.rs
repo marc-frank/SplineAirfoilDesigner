@@ -722,4 +722,118 @@ mod tests {
         assert_eq!(project.replace_mix(4, outline, run).unwrap_err().0, reason);
         assert_eq!(project, kept);
     }
+
+    /// A mix added or updated is taken back and again as it was: its
+    /// airfoil's key, its run's number, its outline and curve; an
+    /// alignment chosen since stays. No number is given twice.
+    #[test]
+    fn a_mix_stored_is_taken_back_and_again() {
+        use crate::project::{AlignTo, StoreStep};
+        let (mut project, store) = two_fitted();
+        let before = project.clone();
+        let (outline, run) = store([0.6, 0.4], "Mix");
+        let mut add = StoreStep::add(&mut project, outline, run).unwrap();
+        let (key, number) = add.place();
+        assert_eq!((number, add.name(), add.name_before()), (3, "Mix", None));
+        let added = project.clone();
+        add.take(&mut project, true).unwrap();
+        assert_eq!(project, ProjectFile { next_run: 4, next_key: added.next_key, ..before.clone() }, "the numbers stay given");
+        assert_eq!(add.refusal(&project, true).as_deref(), Some("Run 3 is no longer in the project."));
+        // An airfoil added meanwhile takes another key; the mix comes back
+        // to its place.
+        let other = project.add_airfoil(named("naca4415"));
+        assert_ne!(other, key);
+        add.take(&mut project, false).unwrap();
+        assert_eq!((&project.runs, &project.airfoils[..3]), (&added.runs, &added.airfoils[..]));
+        assert_eq!(add.refusal(&project, false).as_deref(), Some("Run 3 is in the project already."));
+
+        // Updated, then aligned: the update taken back keeps the alignment.
+        let (outline, run) = store([0.3, 0.7], "Other");
+        let mut update = StoreStep::update(&mut project, number, outline, run).unwrap();
+        assert_eq!((update.place(), update.name(), update.name_before()), ((key, number), "Other", Some("Mix")));
+        let updated = project.clone();
+        // The step before it does not take the update away.
+        assert_eq!(add.refusal(&project, true).as_deref(), Some("Run 3 was changed since."));
+        update.take(&mut project, true).unwrap();
+        assert_eq!((&project.runs, &project.airfoils[..3]), (&added.runs, &added.airfoils[..]));
+        update.take(&mut project, false).unwrap();
+        assert_eq!(project, updated);
+        project.align(&[key].into(), &Default::default(), Some(AlignTo::Data));
+        update.take(&mut project, true).unwrap();
+        let (airfoil, run) = (project.airfoil(key).unwrap(), project.run(number).unwrap());
+        assert_eq!((airfoil.align, run.aligned_to()), (Some(AlignTo::Data), Some(AlignTo::Data)));
+        assert_eq!((&airfoil.outline, &run.result), (&added.airfoil(key).unwrap().outline, &added.run(number).unwrap().result));
+        assert_eq!(run.transform, project.transform_for(run, Some(AlignTo::Data)), "on its own chord");
+        // Added, aligned and taken back, it comes back aligned.
+        add.take(&mut project, true).unwrap();
+        assert!(project.airfoil(key).is_none() && project.run(number).is_none());
+        add.take(&mut project, false).unwrap();
+        assert_eq!(project.run(number).unwrap().aligned_to(), Some(AlignTo::Data));
+    }
+
+    /// A step is refused, the project unchanged, where something made
+    /// since would go with the mix or lose what it is of.
+    #[test]
+    fn a_mix_stored_is_not_taken_back_from_under_what_was_made_since() {
+        use crate::project::StoreStep;
+        let (mut project, store) = two_fitted();
+        let (outline, run) = store([0.6, 0.4], "Mix");
+        let mut add = StoreStep::add(&mut project, outline.clone(), run.clone()).unwrap();
+        let (key, number) = add.place();
+        let added = project.clone();
+        let refused = |step: &mut StoreStep, project: &mut ProjectFile, back: bool, why: &str| {
+            let kept = project.clone();
+            assert_eq!(step.refusal(project, back).as_deref(), Some(why));
+            assert_eq!(step.take(project, back).unwrap_err().0, why);
+            assert_eq!(*project, kept);
+        };
+        // A fit of its airfoil; a search.
+        project.runs.push(Arc::new(fitted(4, key, &naca_fit("2412", 8, KnotPlacement::Uniform), "2026-12-07T13:00:00.000000+01:00")));
+        refused(&mut add, &mut project, true, "Mix has other runs now.");
+        project = added.clone();
+        project.searches.push(Arc::new(crate::project::model::tests::search(1, key)));
+        refused(&mut add, &mut project, true, "Mix has other runs now.");
+        // A source of another mix.
+        project = added.clone();
+        let (of_it, mut mix_of_it) = store([0.2, 0.8], "Mix of the mix");
+        mix_of_it.mix.as_mut().unwrap()[0].run = Some(number);
+        project.add_mix(of_it, mix_of_it).unwrap();
+        refused(&mut add, &mut project, true, "Run 3 is a source of the mix Mix of the mix.");
+        // Its run deleted, its airfoil kept; then both.
+        project = added.clone();
+        project.runs.retain(|r| r.number != number);
+        refused(&mut add, &mut project, true, "Run 3 is no longer in the project.");
+        refused(&mut add, &mut project, false, "Mix is in the project already.");
+        // The mix added once more goes to the airfoil that stayed: taken
+        // back, the run alone goes, the airfoil's own fits or not.
+        let mut again = StoreStep::add(&mut project, outline, run).unwrap();
+        assert_eq!((again.place(), again.changes_airfoil()), ((key, 4), false));
+        project.runs.push(Arc::new(fitted(5, key, &naca_fit("2412", 8, KnotPlacement::Uniform), "2026-12-07T13:00:00.000000+01:00")));
+        again.take(&mut project, true).unwrap();
+        assert!(project.run(4).is_none() && project.run(5).is_some() && project.airfoil(key).is_some());
+        again.take(&mut project, false).unwrap();
+        assert_eq!(project.runs.iter().map(|r| r.number).collect::<Vec<_>>(), [1, 2, 4, 5]);
+        // Taken back, its name given to another airfoil meanwhile.
+        project = added.clone();
+        add.take(&mut project, true).unwrap();
+        project.add_airfoil(Outline { name: String::new(), filename: "Mix".into(), ..named("naca4415") });
+        refused(&mut add, &mut project, false, "Another airfoil is called Mix now.");
+    }
+
+    /// A project of two airfoils with a fit each (runs 1 and 2), and what
+    /// stores a mix of them by two weights, under a name.
+    fn two_fitted() -> (ProjectFile, impl Fn([f64; 2], &str) -> (Outline, Run)) {
+        let (a, b) = (naca_fit("2412", 10, KnotPlacement::Free), naca_fit("0012", 9, KnotPlacement::Uniform));
+        let mut project = ProjectFile::default();
+        let (ka, kb) = (project.add_airfoil(named("naca2412")), project.add_airfoil(named("naca0012")));
+        project.runs.push(Arc::new(fitted(1, ka, &a, "2026-12-07T10:00:00.000000+01:00")));
+        project.runs.push(Arc::new(fitted(2, kb, &b, "2026-12-07T10:30:00.000000+01:00")));
+        project.next_run = 3;
+        let store = move |weights: [f64; 2], name: &str| {
+            let fit = mix(&[(&a, weights[0]), (&b, weights[1])]).unwrap();
+            let source = |run, name: &str, weight| MixSource { run: Some(run), name: name.into(), weight, locked: false };
+            stored_mix(&fit, vec![source(1, "naca2412", weights[0]), source(2, "naca0012", weights[1])], name, 41).unwrap()
+        };
+        (project, store)
+    }
 }
