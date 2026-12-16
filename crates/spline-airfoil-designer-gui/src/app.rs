@@ -9,7 +9,7 @@ use spline_airfoil_designer::models::FitResult;
 use crate::align::Scope;
 use crate::dialogs::Dialog;
 use crate::report::ReportPanel;
-use crate::explorer::{ExplorerState, Projects};
+use crate::explorer::{ExplorerState, Folders, Projects};
 use crate::fitting::Running;
 use crate::history::History;
 use crate::job::LiveMode;
@@ -1423,6 +1423,7 @@ impl App {
     /// its columns.
     fn runs_menu(&mut self, ui: &mut Ui, p: &Palette) {
         let view = if self.explorer.chart { 2 } else if self.explorer.columns_view { 1 } else { 0 };
+        let [airfoils, searches] = [Folders::Airfoils, Folders::Searches].map(|folders| self.any_open(folders));
         let entries = [
             (crate::i18n::s("menu-filter-runs"), "Ctrl+F"),
             (crate::i18n::s("menu-clear-filters"), ""),
@@ -1434,6 +1435,8 @@ impl App {
             (crate::i18n::s("menu-rows"), "R"),
             (crate::i18n::s("menu-columns"), "P"),
             (crate::i18n::s("menu-chart"), "C"),
+            (crate::i18n::s(if airfoils == Some(true) { "menu-close-all-airfoils" } else { "menu-open-all-airfoils" }), ""),
+            (crate::i18n::s(if searches == Some(true) { "menu-close-all-searches" } else { "menu-open-all-searches" }), ""),
             (crate::i18n::s("menu-only-differences"), ""),
             (crate::i18n::s("menu-shown-columns"), ""),
         ];
@@ -1478,11 +1481,22 @@ impl App {
             }
         }
         menu_separator(ui);
+        // The folders, which the Chart does not list: all opened, or closed
+        // where one is open.
+        let folders = [(entries[10], Folders::Airfoils, airfoils, "menu-no-airfoil-with-runs"), (entries[11], Folders::Searches, searches, "menu-no-searches")];
+        for (entry, folders, open, none) in folders {
+            let why = unless(view != 2, crate::i18n::s("menu-rows-columns-only")).or(unless(open.is_some(), crate::i18n::s(none)));
+            if m.item_why(ui, p, entry, why) {
+                self.set_explorer_visible(true);
+                self.fold_all(folders, open == Some(false));
+            }
+        }
+        menu_separator(ui);
         let columns = unless(view == 1, crate::i18n::s("menu-columns-only-differences"));
-        if m.item_check(ui, p, entries[10], columns, Some(self.explorer.only_differences)) {
+        if m.item_check(ui, p, entries[12], columns, Some(self.explorer.only_differences)) {
             self.set_only_differences(!self.explorer.only_differences);
         }
-        self.submenu(ui, p, &m, entries[11].0, None, Self::shown_columns_menu);
+        self.submenu(ui, p, &m, entries[13].0, None, Self::shown_columns_menu);
     }
 
     /// Runs > Shown columns: each column shown or hidden, and their first order.

@@ -587,6 +587,12 @@ pub struct ExplorerState {
     pub(crate) closed_by_press: Option<usize>,
     /// Offsets a scroll bar of the table asked for: sideways, down.
     pub(crate) scroll_to: [Option<f32>; 2],
+    /// The runs as last drawn, the row to keep in place now that folders
+    /// open or close, and where the view is still to be scrolled to for it
+    /// (`App::kept_offset`).
+    pub(crate) drawn: Option<crate::log::Drawn>,
+    pub(crate) hold: Option<Row>,
+    pub(crate) settle: Option<f32>,
     /// Bring the current run's row into view on the next frame.
     pub(crate) reveal: bool,
     /// The log's row under the pointer on the last frame, and the row of
@@ -613,6 +619,14 @@ pub struct ExplorerState {
     /// The width of each run's cells as drawn, by row, measured once
     /// (`log::CellMeasures`).
     pub(crate) measured: crate::log::CellMeasures,
+}
+
+/// The rows of the log that open to others, opened or closed all at once
+/// ([`App::fold_all`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Folders {
+    Airfoils,
+    Searches,
 }
 
 impl Default for ExplorerState {
@@ -650,6 +664,9 @@ impl Default for ExplorerState {
             shaded: None,
             closed_by_press: None,
             scroll_to: [None, None],
+            drawn: None,
+            hold: None,
+            settle: None,
             reveal: false,
             hovered_row: None,
             hovered_on_plot: None,
@@ -950,6 +967,44 @@ impl App {
             self.explorer.open_airfoils.insert(airfoil);
         } else {
             self.explorer.open_airfoils.remove(&airfoil);
+        }
+    }
+
+    /// Opens or closes every airfoil's row, or every search's, of the
+    /// project. Searches opened, the airfoils that hold them open too, so
+    /// the log lists them; a current row no longer listed, the one that
+    /// holds it is current.
+    pub(crate) fn fold_all(&mut self, folders: Folders, open: bool) {
+        match (folders, open) {
+            (Folders::Airfoils, true) => self.explorer.open_airfoils = self.projects.airfoils().iter().map(|a| a.key).collect(),
+            (Folders::Airfoils, false) => self.explorer.open_airfoils.clear(),
+            (Folders::Searches, true) => {
+                self.explorer.expanded = self.projects.searches().iter().map(|s| s.number).collect();
+                self.explorer.open_airfoils.extend(self.projects.searches().iter().map(|s| s.airfoil));
+            }
+            (Folders::Searches, false) => self.explorer.expanded.clear(),
+        }
+        if open {
+            return;
+        }
+        let (search, airfoil) = match self.explorer.current {
+            Some(Row::Run(n)) => self.projects.run(n).map_or((None, None), |r| (r.search, Some(r.airfoil))),
+            Some(Row::Search(s)) => (None, self.projects.search(s).map(|s| s.airfoil)),
+            _ => (None, None),
+        };
+        if let Some(key) = airfoil.filter(|key| !self.explorer.open_airfoils.contains(key)) {
+            self.explorer.current = Some(Row::Airfoil(key));
+        } else if let Some(search) = search.filter(|s| !self.explorer.expanded.contains(s)) {
+            self.explorer.current = Some(Row::Search(search));
+        }
+    }
+
+    /// Whether an airfoil with runs, or a search, is open; None where the
+    /// project has none.
+    pub(crate) fn any_open(&self, folders: Folders) -> Option<bool> {
+        match folders {
+            Folders::Airfoils => (!self.projects.runs().is_empty()).then(|| self.projects.runs().iter().any(|r| self.explorer.open_airfoils.contains(&r.airfoil))),
+            Folders::Searches => (!self.projects.searches().is_empty()).then(|| self.projects.searches().iter().any(|s| self.explorer.expanded.contains(&s.number))),
         }
     }
 

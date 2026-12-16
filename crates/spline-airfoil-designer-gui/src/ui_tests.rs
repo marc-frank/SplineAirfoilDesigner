@@ -5077,7 +5077,7 @@ fn airfoils_are_folders_of_their_runs() {
     h.run_steps(2);
     assert_eq!(h.state_mut().table().order.len(), 3, "and closes it");
     // The chevron opens it too.
-    let chevron = rects_of(&h, "Show the runs of this airfoil (Right)").into_iter().max_by(|a, b| a.top().total_cmp(&b.top())).expect("2412's chevron, the lowest");
+    let chevron = rects_of(&h, "Show the runs of this airfoil (Right), with Ctrl of all airfoils").into_iter().max_by(|a, b| a.top().total_cmp(&b.top())).expect("2412's chevron, the lowest");
     click_at(&mut h, chevron.center().x, chevron.center().y);
     assert_eq!(h.state_mut().table().order.len(), 5);
     // A filter shows an airfoil with a run that passes, or without runs,
@@ -5099,7 +5099,7 @@ fn airfoils_are_folders_of_their_runs() {
     assert!(table.grouped);
     assert_eq!(table.order.len(), 5, "three airfoils, 2412 open to its two runs");
     shot(&mut h, "airfoil_folders_columns");
-    let chevron = rects_of(&h, "Hide the runs of this airfoil (Up)");
+    let chevron = rects_of(&h, "Hide the runs of this airfoil (Up), with Ctrl of all airfoils");
     assert_eq!(chevron.len(), 1, "2412's, open");
     click_at(&mut h, chevron[0].center().x, chevron[0].center().y);
     assert_eq!(h.state_mut().table().order.len(), 3, "closed");
@@ -11001,7 +11001,7 @@ fn the_log_follows_a_batch_where_the_sort_puts_its_runs() {
     scroll_runs(&mut h, end);
     assert_eq!(h.state().explorer.follow.state, Following::Away);
     batch_adds(&mut h, 2);
-    assert_eq!(h.state().explorer.scrolled, end);
+    assert_eq!(h.state().explorer.scrolled, end + 2.0 * 22.0, "the rows in view stay, two more above them");
     let button = follow_button(&h).expect("the round button");
     click_at(&mut h, button.center().x, button.center().y);
     h.run_steps(2);
@@ -11058,6 +11058,233 @@ fn the_columns_view_follows_a_batchs_runs() {
     batch_adds(&mut h, 1);
     assert!(h.state().explorer.follow.newest_shown);
     h.state_mut().explorer.follow.end();
+}
+
+/// A library of 60 airfoils with a run each, all closed, and the next
+/// run's fit to copy.
+fn library_of_60() -> (Harness<'static, App>, Vec<spline_airfoil_designer::project::AirfoilKey>) {
+    let (mut h, _) = naca_airfoils(&["0012"]);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    for camber in 1..=6 {
+        for thickness in 8..18 {
+            h.state_mut().new_naca_airfoil(&format!("{camber}4{thickness:02}"), 21, true);
+        }
+    }
+    h.run_steps(2);
+    let ids: Vec<_> = h.state().projects.airfoils().iter().map(|a| a.key).skip(1).collect();
+    for &id in &ids {
+        run_for(&mut h, id, None);
+    }
+    h.state_mut().explorer.open_airfoils.clear();
+    h.run_steps(3);
+    (h, ids)
+}
+
+/// Another run of `airfoil` (a fit of `search`), as a batch adds it.
+fn run_for(h: &mut Harness<'static, App>, airfoil: spline_airfoil_designer::project::AirfoilKey, search: Option<u32>) {
+    let app = h.state_mut();
+    let file = app.projects.file.as_mut().unwrap();
+    let mut run = (*file.runs[0]).clone();
+    (run.number, run.airfoil, run.search) = (file.next_run, airfoil, search);
+    file.next_run += 1;
+    let number = run.number;
+    file.runs.push(std::sync::Arc::new(run));
+    app.projects.touch();
+    app.explorer.follow.added(number);
+}
+
+/// Each row in view and where it stands on the screen: down the rows, or
+/// across the Columns view.
+fn rows_on_screen(h: &mut Harness<'static, App>) -> Vec<(Row, f32)> {
+    let table = h.state_mut().table();
+    let drawn = h.state().explorer.drawn.as_ref().unwrap();
+    (0..table.order.len()).map(|i| (table.order[i], drawn.place(i))).filter(|(_, at)| *at >= 0.0 && *at < drawn.view()).collect()
+}
+
+/// Scrolled away from a batch, the rows in view keep their place on the
+/// screen while the airfoils, sorted by their run counts, pass from before
+/// them to behind them; also where one in view goes itself, and in the
+/// Columns view. Scrolled to them, the batch is followed again as before.
+#[test]
+fn the_rows_in_view_stay_while_a_batch_moves_others_past() {
+    use crate::log::Following;
+    for columns in [false, true] {
+        let (mut h, ids) = library_of_60();
+        h.state_mut().set_log_view(usize::from(columns));
+        h.state_mut().explorer.follow.start();
+        h.run_steps(3);
+        for &id in &ids[..3] {
+            run_for(&mut h, id, None);
+            h.run_steps(3);
+        }
+        assert_eq!(h.state().explorer.follow.state, Following::On);
+        assert!(h.state().explorer.follow.newest_shown);
+        let table = h.state_mut().table();
+        let from = table.places[&Row::Airfoil(ids[25])];
+        let to = h.state().explorer.drawn.as_ref().unwrap().start(from);
+        scroll_runs(&mut h, to + 5.0);
+        assert_eq!(h.state().explorer.follow.state, Following::Away);
+        let before = rows_on_screen(&mut h);
+        assert!(before.len() > 5, "{before:?}");
+        let offset = h.state().explorer.scrolled;
+        // The twelve before the view, one after another, every frame.
+        for &id in &ids[3..15] {
+            run_for(&mut h, id, None);
+            for _ in 0..3 {
+                h.run_steps(1);
+                let now = rows_on_screen(&mut h);
+                for (row, at) in &before {
+                    let (_, is) = now.iter().find(|(r, _)| r == row).unwrap_or_else(|| panic!("{row:?} out of view (columns: {columns})"));
+                    assert!((is - at).abs() < 0.6, "{row:?} moved from {at} to {is} (columns: {columns})");
+                }
+            }
+        }
+        assert!(h.state().explorer.scrolled < offset - 100.0, "the rows before it are fewer");
+        assert_eq!(h.state().explorer.follow.state, Following::Away);
+        // One in view goes to the end: those before it stay.
+        let (gone, _) = before[4];
+        let Row::Airfoil(key) = gone else { panic!() };
+        run_for(&mut h, key, None);
+        h.run_steps(3);
+        let now = rows_on_screen(&mut h);
+        assert!(before[..4].iter().all(|b| now.iter().any(|n| n.0 == b.0 && (n.1 - b.1).abs() < 0.6)), "{before:?} {now:?}");
+        assert!(!now.iter().any(|(r, _)| *r == gone));
+        // The round button: the newest, followed again.
+        let button = follow_button(&h).expect("the round button");
+        click_at(&mut h, button.center().x, button.center().y);
+        h.run_steps(3);
+        assert_eq!(h.state().explorer.follow.state, Following::On);
+        assert!(h.state().explorer.follow.newest_shown);
+    }
+}
+
+/// Every airfoil, and every search, opens and closes at once: the chevron
+/// in the Run column's head (in the Columns view, in the corner), Ctrl with
+/// a row's chevron or the keys that open one, and the Runs menu. The row
+/// it is done on stays where it is.
+#[test]
+fn all_airfoils_and_all_searches_open_and_close_at_once() {
+    let (mut h, ids) = library_of_60();
+    // Two searches of two fits each.
+    for (number, id) in [(1, ids[10]), (2, ids[40])] {
+        let file = h.state_mut().projects.file.as_mut().unwrap();
+        let run = file.runs[0].clone();
+        let ended_on = Some(file.next_run + 1);
+        file.searches.push(std::sync::Arc::new(spline_airfoil_designer::project::Search {
+            number,
+            airfoil: id,
+            timestamp: run.timestamp.clone(),
+            spline_config: run.spline_config.clone(),
+            optimization_config: run.optimization_config.clone(),
+            cut: run.cut.clone(),
+            outcome: spline_airfoil_designer::project::SearchOutcomeStored { control_points: 10, max_deviation: 1e-4, deviation: None, met: true, cancelled: false, fits: 2, evaluations: 9, seconds: 0.1, message: String::new() },
+            ended_on,
+        }));
+        file.next_search = number + 1;
+        run_for(&mut h, id, Some(number));
+        run_for(&mut h, id, Some(number));
+    }
+    h.run_steps(3);
+    let rows = |h: &mut Harness<'static, App>| h.state_mut().table().order.len();
+    let closed = rows(&mut h);
+    assert_eq!(closed, 61);
+    let runs = h.state().projects.runs().len();
+    let airfoils_open = closed + runs - 4 + 2;
+    let open_all = |h: &Harness<'static, App>, label: &str| rects_of(h, label).first().copied().unwrap_or_else(|| panic!("{label}"));
+    for view in [0, 1] {
+        h.state_mut().set_log_view(view);
+        h.run_steps(3);
+        // The head's chevron opens them, and closes them. Those closed
+        // again leave the first in view at its place.
+        let at = open_all(&h, "Open all airfoils").center();
+        click_at(&mut h, at.x, at.y);
+        assert_eq!(rows(&mut h), airfoils_open, "view {view}");
+        shot(&mut h, if view == 0 { "log_all_airfoils_open" } else { "log_all_airfoils_open_columns" });
+        let first = rows_on_screen(&mut h)[0].0;
+        let same = open_all(&h, "Close all airfoils").center();
+        assert!((same - at).length() < 1.0, "the chevron stays under the pointer: {same:?}, {at:?}");
+        click_at(&mut h, same.x, same.y);
+        assert_eq!(rows(&mut h), closed);
+        assert_eq!(rows_on_screen(&mut h)[0].0, first);
+    }
+    h.state_mut().set_log_view(0);
+    h.run_steps(2);
+    shot(&mut h, "log_all_airfoils_closed");
+    // Ctrl with a row's chevron: all of them, and the row stays.
+    h.state_mut().explorer.current = None;
+    scroll_runs(&mut h, 20.0 * 22.0);
+    let place = |h: &mut Harness<'static, App>, row: Row| rows_on_screen(h).into_iter().find(|r| r.0 == row).map(|r| r.1);
+    let (row, at) = rows_on_screen(&mut h)[5];
+    let table = h.state().explorer.table_rect;
+    let mut chevrons = rects_of(&h, "Open all airfoils");
+    let x = chevrons.remove(0).center().x;
+    let pos = egui::pos2(x, table.top() + crate::theme::size::HEAD_HEIGHT + at + 11.0);
+    ctrl_click_at(&mut h, pos);
+    assert_eq!(rows(&mut h), airfoils_open);
+    assert_eq!(h.state().explorer.current, Some(row));
+    assert!((place(&mut h, row).expect("in view") - at).abs() < 0.6);
+    ctrl_click_at(&mut h, pos);
+    assert_eq!(rows(&mut h), closed);
+    assert!((place(&mut h, row).expect("in view") - at).abs() < 0.6);
+    // The keys: Ctrl+Right on a search opens all searches, with the
+    // airfoils that hold them; Ctrl+Left on one of their fits closes the
+    // searches, then the airfoils.
+    let command = egui::Modifiers::COMMAND | egui::Modifiers::CTRL;
+    h.state_mut().toggle_airfoil(ids[10], true);
+    h.state_mut().explorer.current = Some(Row::Search(1));
+    h.state_mut().explorer.reveal = true;
+    h.run_steps(20);
+    h.ctx.memory_mut(|m| m.request_focus(crate::log::table_focus()));
+    h.run_steps(1);
+    let at = place(&mut h, Row::Search(1)).expect("in view");
+    key(&mut h, egui::Key::ArrowRight, command);
+    h.run_steps(3);
+    assert_eq!(h.state().explorer.expanded.len(), 2);
+    assert!(h.state().explorer.open_airfoils.contains(&ids[40]));
+    assert!((place(&mut h, Row::Search(1)).expect("in view") - at).abs() < 0.6);
+    let fit = h.state().projects.runs().iter().find(|r| r.search == Some(1)).unwrap().number;
+    h.state_mut().explorer.current = Some(Row::Run(fit));
+    key(&mut h, egui::Key::ArrowLeft, command);
+    h.run_steps(2);
+    assert!(h.state().explorer.expanded.is_empty());
+    assert_eq!(h.state().explorer.open_airfoils.len(), 2, "the airfoils stay open");
+    assert_eq!(h.state().explorer.current, Some(Row::Search(1)));
+    key(&mut h, egui::Key::ArrowLeft, command);
+    h.run_steps(2);
+    assert!(h.state().explorer.open_airfoils.is_empty());
+    assert_eq!(h.state().explorer.current, Some(Row::Airfoil(ids[10])));
+    // The Runs menu.
+    for (open, close) in [("Open all airfoils", "Close all airfoils"), ("Open all searches", "Close all searches")] {
+        for label in [open, close] {
+            key(&mut h, egui::Key::R, egui::Modifiers::ALT);
+            h.run_steps(2);
+            if label == open {
+                shot(&mut h, "runs_menu_open_all");
+            }
+            // The head's chevron has the airfoils' name too: the menu's is
+            // the wider.
+            let item = rects_of(&h, label).into_iter().max_by(|a, b| a.width().total_cmp(&b.width())).unwrap_or_else(|| panic!("{label}"));
+            click_at(&mut h, item.center().x, item.center().y);
+            h.run_steps(2);
+            let folders = if open.ends_with("airfoils") { crate::explorer::Folders::Airfoils } else { crate::explorer::Folders::Searches };
+            assert_eq!(h.state().any_open(folders), Some(label == open), "{label}");
+        }
+    }
+}
+
+/// Clicks at a point with Ctrl held.
+fn ctrl_click_at(h: &mut Harness<'static, App>, pos: egui::Pos2) {
+    let modifiers = egui::Modifiers::COMMAND | egui::Modifiers::CTRL;
+    h.input_mut().events.push(egui::Event::ModifiersChanged(modifiers));
+    h.input_mut().events.push(egui::Event::PointerMoved(pos));
+    h.run_steps(1);
+    for pressed in [true, false] {
+        h.input_mut().events.push(egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers });
+        h.run_steps(1);
+    }
+    h.input_mut().events.push(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
+    h.run_steps(2);
 }
 
 /// The chart follows a batch's runs by its range, which takes in each new

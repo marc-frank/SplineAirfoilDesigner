@@ -347,10 +347,13 @@ runlog-token-some-values = { $column }: { $kept } of { $all } values
 runlog-not-used = Not used
 runlog-not-used-tip = Not used by this run
 # A chevron's tooltip; $key the key that does the same.
-runlog-hide-search-runs = Hide the runs of this search ({ $key })
-runlog-show-search-runs = Show the runs of this search ({ $key })
-runlog-hide-airfoil-runs = Hide the runs of this airfoil ({ $key })
-runlog-show-airfoil-runs = Show the runs of this airfoil ({ $key })
+runlog-hide-search-runs = Hide the runs of this search ({ $key }), with Ctrl of all searches
+runlog-show-search-runs = Show the runs of this search ({ $key }), with Ctrl of all searches
+runlog-hide-airfoil-runs = Hide the runs of this airfoil ({ $key }), with Ctrl of all airfoils
+runlog-show-airfoil-runs = Show the runs of this airfoil ({ $key }), with Ctrl of all airfoils
+# The chevron in the Run column's head.
+runlog-open-all-airfoils = Open all airfoils
+runlog-close-all-airfoils = Close all airfoils
 runlog-only-differences = Only differences
 runlog-only-differences-tip = Hide the rows that say the same for every run shown
 # The row menu (a right-click on a run).
