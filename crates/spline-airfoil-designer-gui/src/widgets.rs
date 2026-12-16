@@ -609,8 +609,29 @@ fn select_on_focus(ui: &Ui, response: &Response, chars: usize) {
     }
 }
 
+/// Whether a field's text or hint is wider than its `room`.
+fn field_too_long(ui: &Ui, shown: &str, room: f32) -> bool {
+    crate::fonts::layout_width(ui, shown, &FontId::proportional(typeface::BASE)) > room
+}
+
+/// A field's text or hint `shown` whole on hover where it is wider than
+/// its `room`; the caller's own tooltip follows it. Not the description
+/// for a screen reader, which is the caller's: the value is whole there.
+fn whole_on_hover(ui: &Ui, response: Response, shown: &str, room: f32) -> Response {
+    if !field_too_long(ui, shown, room) {
+        return response;
+    }
+    let whole = |ui: &mut Ui| {
+        ui.set_max_width(ui.spacing().tooltip_width);
+        ui.label(shown);
+    };
+    response.on_hover_ui(whole).on_disabled_hover_ui(whole)
+}
+
 /// A one-line text field (a number field's frame, without the step
-/// chevrons); at most `limit` characters (0: any).
+/// chevrons); at most `limit` characters (0: any). A text or hint longer
+/// than the field is whole on hover; the hint is cut with an ellipsis,
+/// the text scrolls with the cursor.
 pub fn text_field(ui: &mut Ui, p: &Palette, id_salt: &str, text: &mut String, width: f32, hint: &str, limit: usize) -> Response {
     field_of(ui, p, id_salt, text, width, hint, limit, false).0
 }
@@ -726,6 +747,7 @@ fn field_body(
         edit = edit.char_limit(limit);
     }
     let response = ui.new_child(egui::UiBuilder::new().max_rect(edit_rect)).add(edit);
+    let response = whole_on_hover(ui, response, if text.is_empty() { hint } else { text.as_str() }, edit_rect.width() - 2.0 * padding);
     select_on_focus(ui, &response, text.chars().count());
     let mut cleared = false;
     if show_clear {
@@ -2437,6 +2459,49 @@ mod tests {
             assert_eq!(elided(ui, text, &font, 0.0), "…");
         });
         out.textures_delta.clear();
+    }
+
+    /// A field's hint is cut with an ellipsis exactly where it is said to
+    /// be too long for the field (so whole on hover), whatever its length
+    /// and the zoom.
+    #[test]
+    fn a_hint_is_cut_where_it_is_whole_on_hover() {
+        fn elided_texts(shape: &egui::Shape, out: &mut Vec<(String, bool)>) {
+            match shape {
+                egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| elided_texts(s, out)),
+                egui::Shape::Text(t) if !t.galley.text().is_empty() => out.push((t.galley.text().to_string(), t.galley.elided)),
+                _ => {}
+            }
+        }
+        let name = "wing_root of the long glider_wing_tip";
+        for zoom in [0.8, 1.0, 1.25, 1.5, 2.0] {
+            let ctx = egui::Context::default();
+            ctx.set_fonts(crate::fonts::definitions(true));
+            crate::theme::install(&ctx, 0);
+            ctx.set_zoom_factor(zoom);
+            let p = Palette::new(true, 0);
+            let mut cut = 0;
+            for k in 1..=name.len() {
+                let hint = &name[..k];
+                for width in [120.0, 140.3, 187.0] {
+                    let mut too_long = false;
+                    let mut texts = Vec::new();
+                    // The zoom is taken as the next frame begins.
+                    for _ in 0..2 {
+                        let mut out = ctx.run_ui(Default::default(), |ui| {
+                            text_field(ui, &p, "hint", &mut String::new(), width, hint, 0);
+                            too_long = field_too_long(ui, hint, width - 2.0 * size::CELL_PADDING);
+                        });
+                        out.textures_delta.clear();
+                        texts.clear();
+                        out.shapes.iter().for_each(|s| elided_texts(&s.shape, &mut texts));
+                    }
+                    assert_eq!(texts, [(hint.to_string(), too_long)], "{width} wide at zoom {zoom}");
+                    cut += usize::from(too_long);
+                }
+            }
+            assert!(cut > 0 && cut < 3 * name.len(), "both seen: {cut}");
+        }
     }
 
     /// The focus is shown as a field shows it: a 1-point border in the

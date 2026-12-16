@@ -2435,3 +2435,146 @@ fn a_project_opens_with_the_settings_of_its_last_fit() {
     assert!(h.state().projects.runs().last().unwrap().is_mix());
     assert_eq!(h.state().settings.spline_config().unwrap(), fitted);
 }
+
+/// Rests the pointer on `at` (points) past the tooltips' delay: the texts
+/// of the tooltips shown, the first on top, none reaching past its tooltip
+/// or the window.
+fn tooltips_at(h: &mut Harness<'static, App>, at: egui::Pos2) -> Vec<String> {
+    h.input_mut().events.push(egui::Event::PointerGone);
+    h.run_steps(3);
+    h.input_mut().events.push(egui::Event::PointerMoved(at));
+    h.run_steps(8);
+    let window = h.ctx.content_rect();
+    let layers = h.ctx.memory(|m| m.areas().visible_layer_ids());
+    let mut out = Vec::new();
+    for layer in layers.into_iter().filter(|l| l.order == egui::Order::Tooltip) {
+        let area = h.ctx.memory(|m| m.area_rect(layer.id)).expect("the tooltip's place");
+        assert!(window.expand(0.5).contains_rect(area), "{area:?} in {window:?}");
+        // Over what it covers, so painted last.
+        let (text, at) = texts_in(h, area).pop().expect("the tooltip's text");
+        assert!(area.expand(0.5).contains_rect(at), "{text:?} at {at:?} in {area:?}");
+        out.push((text, area));
+    }
+    out.sort_by(|a, b| a.1.top().total_cmp(&b.1.top()));
+    assert!(out.windows(2).all(|w| w[0].1.bottom() <= w[1].1.top() + 0.5), "one under the other: {out:?}");
+    out.into_iter().map(|t| t.0).collect()
+}
+
+/// Whether `text`, as painted starting in `rect`, ends in an ellipsis.
+fn elided_in(h: &Harness<'static, App>, rect: egui::Rect, text: &str) -> bool {
+    fn walk(shape: &egui::Shape, rect: egui::Rect, text: &str, out: &mut Option<bool>) {
+        match shape {
+            egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| walk(s, rect, text, out)),
+            egui::Shape::Text(t) if t.galley.text() == text && rect.contains(t.galley.rect.translate(t.pos.to_vec2()).left_center()) => {
+                *out = Some(t.galley.elided);
+            }
+            _ => {}
+        }
+    }
+    let mut out = None;
+    for clipped in &h.output().shapes {
+        walk(&clipped.shape, rect, text, &mut out);
+    }
+    out.unwrap_or_else(|| panic!("{text:?} is not painted in {rect:?}"))
+}
+
+/// A mix's name longer than the Name field or the title is whole on hover,
+/// typed or blended (the field's hint, which ends in an ellipsis), the
+/// field's explanation and the mix's composition under it; one that fits
+/// leaves the tooltips as they are. In both languages, at any zoom, at the
+/// column's least width, with spaces, underscores or no place to break.
+#[test]
+fn a_long_mix_name_is_whole_on_hover() {
+    use crate::i18n::{self, Language};
+    let mut h = three_mixed();
+    let place = |h: &Harness<'static, App>, label: &str| rect_of(h, label) / h.ctx.pixels_per_point();
+    let names = [
+        ("spaces", "Wing root of the long glider with a thick trailing edge ".repeat(6).trim_end().to_string()),
+        ("underscores", "wing_root_of_the_long_glider_with_a_thick_trailing_edge".repeat(6)),
+        ("unbroken", "wingrootofthelongglider".repeat(14)),
+    ];
+    for (language, label) in [(Language::English, "Name"), (Language::German, "Name")] {
+        h.state_mut().set_language(language);
+        for zoom in [0.8, 1.0, 1.25, 1.5, 2.0] {
+            h.ctx.set_zoom_factor(zoom);
+            for (kind, name) in &names {
+                let case = format!("{language:?} at zoom {zoom}, {kind}");
+                let said = format!("{}_{zoom}_{kind}", language.value());
+                let shown = (zoom == 1.0 || *kind == "underscores" && zoom == 2.0) && (language == Language::English || *kind == "spaces");
+                let file = |h: &mut Harness<'static, App>, name: &str| {
+                    let app = h.state_mut();
+                    for airfoil in &mut app.projects.file.as_mut().unwrap().airfoils {
+                        std::sync::Arc::make_mut(airfoil).outline.filename = name.to_string();
+                    }
+                    app.mix.chosen.iter_mut().for_each(|c| c.name = name.to_string());
+                    app.projects.touch();
+                    h.run_steps(4);
+                };
+                let tip = i18n::t("mixing-name-tip");
+                // Typed: in the field and in the title.
+                h.state_mut().mix.name = name.clone();
+                h.run_steps(4);
+                let least = crate::theme::SettingsGrid::of(&h.ctx).sidebar_min();
+                let column = h.state().mix.column_rect.unwrap();
+                assert!((column.width() - least).abs() < 1.0, "the least width: {column:?} {least}");
+                let field = place(&h, label);
+                assert_eq!(tooltips_at(&mut h, field.center()), [name.clone(), tip.clone()], "{case}");
+                // What a screen reader reads: the whole name, explained.
+                let node = h.get_by_role_and_label(Role::TextInput, label);
+                assert_eq!(node.accesskit_node().value().as_deref(), Some(name.as_str()), "{case}");
+                assert_eq!(node.accesskit_node().description().as_deref(), Some(tip.as_str()), "{case}");
+                if shown {
+                    shot(&mut h, &format!("mix_name_typed_{said}"));
+                }
+                // The field's tooltip, which says the name too, closed.
+                h.input_mut().events.push(egui::Event::PointerGone);
+                h.run_steps(3);
+                let title = place(&h, name);
+                assert!(elided_in(&h, title.expand(0.5), name), "{case}");
+                let composition = h.state().mix_composition();
+                assert_eq!(tooltips_at(&mut h, title.left_center() + egui::vec2(20.0, 0.0)), [name.clone(), composition], "{case}");
+                if shown {
+                    shot(&mut h, &format!("mix_name_title_{said}"));
+                }
+                // Blended: the hint.
+                h.state_mut().mix.name.clear();
+                file(&mut h, name);
+                let blended = h.state().blended_mix_name();
+                assert_eq!(&blended, name, "blended of one name");
+                let field = place(&h, label);
+                assert!(elided_in(&h, field, &blended), "the hint ends in an ellipsis: {case}");
+                assert_eq!(tooltips_at(&mut h, field.center()), [blended, tip.clone()], "{case}");
+                if shown {
+                    shot(&mut h, &format!("mix_name_blended_{said}"));
+                }
+                // One that fits, blended and typed.
+                file(&mut h, "naca4012");
+                assert!(!elided_in(&h, field, "naca4012"), "{case}");
+                assert_eq!(tooltips_at(&mut h, field.center()), [tip.clone()], "{case}");
+                h.state_mut().mix.name = "Wing root".into();
+                h.run_steps(4);
+                assert_eq!(tooltips_at(&mut h, field.center()), [tip.clone()], "{case}");
+                let title = place(&h, "Wing root");
+                let composition = h.state().mix_composition();
+                assert_eq!(tooltips_at(&mut h, title.center()), [composition], "{case}");
+            }
+        }
+    }
+    // Typed into the field showing a long hint, the name starts anew and
+    // scrolls with the cursor.
+    h.state_mut().set_language(Language::English);
+    h.ctx.set_zoom_factor(1.0);
+    h.state_mut().mix.name.clear();
+    h.run_steps(4);
+    h.get_by_role_and_label(Role::TextInput, "Name").click();
+    h.run_steps(2);
+    let typed = &names[1].1;
+    h.input_mut().events.push(egui::Event::Text(typed.clone()));
+    h.run_steps(3);
+    assert_eq!(&h.state().mix.name, typed);
+    let field = place(&h, "Name");
+    let window = h.ctx.content_rect();
+    let left = egui::Rect::from_x_y_ranges(-1e5..=field.left(), field.y_range());
+    let end = texts_in(&h, left).into_iter().find(|t| &t.0 == typed).expect("scrolled out at the left").1.right();
+    assert!(window.contains_rect(field) && end <= field.right() && end > field.center().x, "its end in view: {end} in {field:?}");
+}
