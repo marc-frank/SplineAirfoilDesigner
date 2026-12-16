@@ -249,13 +249,43 @@ pub fn remove(weights: &mut Vec<f64>, locked: &mut Vec<bool>, i: usize) {
     }
 }
 
-/// The weights whose centroid is `target` nearest the weights as they are
-/// (the Euclidean projection onto the weights of that centroid), the
-/// locked ones kept: the centre handle's drag. A target the unlocked
-/// weights cannot reach is taken at the nearest centroid they can. With
-/// fewer than two unlocked weights nothing moves. Whether any weight
-/// changed.
-pub fn solve_centroid(weights: &mut [f64], locked: &[bool], target: [f64; 2]) -> bool {
+/// How far the weights a centre handle's rest leads to may lie from the
+/// weights as they are: far below the three decimals shown.
+const SAME: f64 = 1e-6;
+
+/// Moves the centre handle to `target`. From four spokes on many weights
+/// have the same centroid, so the weights are always taken nearest one
+/// `rest`, not nearest the last step's: the handle's place alone says
+/// them, whatever way it came, and back in its old place it gives the old
+/// weights back.
+///
+/// The rest is the caller's to keep between moves. It holds as long as it
+/// leads to the weights as they are. Where it does not (a weight was set,
+/// a spoke added), equal weights are the rest if they lead there, else the
+/// weights as they are, so taking the handle never makes them jump.
+/// Whether any weight changed.
+pub fn move_centre(weights: &mut [f64], locked: &[bool], rest: &mut Vec<f64>, target: [f64; 2]) -> bool {
+    let here = centroid(weights);
+    let leads_here = |from: &[f64]| {
+        let mut w = weights.to_vec();
+        from.len() == w.len() && {
+            solve_centroid(&mut w, locked, from, here);
+            w.iter().zip(weights.iter()).all(|(a, b)| (a - b).abs() <= SAME)
+        }
+    };
+    if !leads_here(rest) {
+        let equal = vec![1.0 / weights.len().max(1) as f64; weights.len()];
+        *rest = if leads_here(&equal) { equal } else { weights.to_vec() };
+    }
+    solve_centroid(weights, locked, rest, target)
+}
+
+/// The weights whose centroid is `target` nearest the weights `from` (the
+/// Euclidean projection onto the weights of that centroid), the locked
+/// ones kept as they are. A target the unlocked weights cannot reach is
+/// taken at the nearest centroid they can. With fewer than two unlocked
+/// weights nothing moves. Whether any weight changed.
+fn solve_centroid(weights: &mut [f64], locked: &[bool], from: &[f64], target: [f64; 2]) -> bool {
     let n = weights.len();
     let free: Vec<usize> = (0..n).filter(|&i| !locked[i]).collect();
     let budget = budget(weights, locked);
@@ -269,7 +299,7 @@ pub fn solve_centroid(weights: &mut [f64], locked: &[bool], target: [f64; 2]) ->
     let k = n as f64;
     let goal = [(k * target[0] - held[0]) / budget, (k * target[1] - held[1]) / budget];
     let tips: Vec<[f64; 2]> = free.iter().map(|&i| spoke(i, n)).collect();
-    let start: Vec<f64> = free.iter().map(|&i| weights[i] / budget).collect();
+    let start: Vec<f64> = free.iter().map(|&i| from[i] / budget).collect();
     let shares = match reach(&tips, goal) {
         Reach::Inside => project_with_centroid(&tips, &start, goal),
         Reach::Edge(a, b, s) => {
@@ -698,6 +728,9 @@ impl RadarChart<'_> {
         // pointer first moves) is held.
         let chart = ui.interact(rect, self.id, egui::Sense::DRAG);
         let grab_id = self.id.with("grab");
+        // The weights the centre handle leads back to (`move_centre`).
+        let rest_id = self.id.with("rest");
+        let mut rest: Vec<f64> = ui.data(|d| d.get_temp(rest_id)).unwrap_or_default();
         let mut grab: Option<Grab> = ui.data(|d| d.get_temp(grab_id));
         let reach = size::RADAR_HIT / 2.0;
         let handles_at = |weights: &[f64], pos: egui::Pos2| {
@@ -769,7 +802,7 @@ impl RadarChart<'_> {
                 let to = pos + offset;
                 out.changed |= match target {
                     Target::Vertex(i) => set_weight(weights, locked, i, disc.weight_at(i, to)),
-                    Target::Centre => solve_centroid(weights, locked, unwarp_point(disc.unit(to), n)),
+                    Target::Centre => move_centre(weights, locked, &mut rest, unwarp_point(disc.unit(to), n)),
                 };
             }
         }
@@ -856,7 +889,7 @@ impl RadarChart<'_> {
                 for (key, step) in steps {
                     if pressed(ui, key) {
                         let s = warp_point(centroid(weights), n);
-                        out.changed |= solve_centroid(weights, locked, unwarp_point([s[0] + step[0], s[1] + step[1]], n));
+                        out.changed |= move_centre(weights, locked, &mut rest, unwarp_point([s[0] + step[0], s[1] + step[1]], n));
                     }
                 }
                 if pressed(ui, egui::Key::Home) {
@@ -864,6 +897,7 @@ impl RadarChart<'_> {
                 }
             }
         }
+        ui.data_mut(|d| d.insert_temp(rest_id, rest));
 
         // The labels at the spokes' ends: the name, cut to its room, over
         // the weight. One that would meet a label already placed is left
@@ -1486,7 +1520,7 @@ mod tests {
                 settle(&mut other, &locked);
                 let goal = centroid(&other);
                 let mut w = start.clone();
-                solve_centroid(&mut w, &locked, goal);
+                solve_centroid(&mut w, &locked, &start, goal);
                 assert_weights(&w);
                 assert!(near(centroid(&w), goal, 1e-12), "n = {n}, round {round}: {:?} for {goal:?}", centroid(&w));
                 for i in 0..n {
@@ -1542,35 +1576,76 @@ mod tests {
     fn the_centroid_past_its_reach_and_on_a_line() {
         let mut w = vec![0.2, 0.3, 0.5];
         let still = w.clone();
-        solve_centroid(&mut w, &[false; 3], centroid(&still));
+        move_centre(&mut w, &[false; 3], &mut Vec::new(), centroid(&still));
         assert!(w.iter().zip(&still).all(|(a, b)| (a - b).abs() < 1e-12), "{w:?}");
         // Far up: all the weight on the top spoke.
         let mut w = vec![1.0 / 3.0; 3];
-        solve_centroid(&mut w, &[false; 3], [0.0, -5.0]);
+        move_centre(&mut w, &[false; 3], &mut Vec::new(), [0.0, -5.0]);
         assert_eq!(w, [1.0, 0.0, 0.0]);
         // Far to the right of a square: the edge between the right-hand
         // spokes, half each.
         let mut w = vec![0.25; 4];
-        solve_centroid(&mut w, &[false; 4], [9.0, 0.0]);
+        move_centre(&mut w, &[false; 4], &mut Vec::new(), [9.0, 0.0]);
         assert!((w[1] - 1.0).abs() < 1e-15, "{w:?}");
         let mut w = vec![0.25; 4];
-        solve_centroid(&mut w, &[false; 4], [5.0, -5.0]);
+        move_centre(&mut w, &[false; 4], &mut Vec::new(), [5.0, -5.0]);
         assert!((w[0] - 0.5).abs() < 1e-14 && (w[1] - 0.5).abs() < 1e-14, "{w:?}");
         assert_weights(&w);
         // Two spokes: the centroid is on their line.
         let mut w = vec![0.5, 0.5];
-        solve_centroid(&mut w, &[false, false], [0.3, 0.25]);
+        move_centre(&mut w, &[false, false], &mut Vec::new(), [0.3, 0.25]);
         assert!((w[0] - 0.25).abs() < 1e-15 && (w[1] - 0.75).abs() < 1e-15, "{w:?}");
         // Locked: the rest moves within what the lock leaves.
         let mut w = vec![0.4, 0.2, 0.2, 0.2];
         let locked = [true, false, false, false];
-        solve_centroid(&mut w, &locked, [0.0, 5.0]);
+        move_centre(&mut w, &locked, &mut Vec::new(), [0.0, 5.0]);
         assert_eq!(w[0], 0.4);
         assert!((w[2] - 0.6).abs() < 1e-15, "{w:?}");
         assert_weights(&w);
         // Fewer than two unlocked: nothing moves.
         let mut w = vec![0.4, 0.6];
-        assert!(!solve_centroid(&mut w, &[true, false], [0.0, 1.0]));
+        assert!(!move_centre(&mut w, &[true, false], &mut Vec::new(), [0.0, 1.0]));
+    }
+
+    /// The centre handle's place alone says the weights, for any number of
+    /// spokes: led round the disc and out past its edge and back, it gives
+    /// the weights back that it left, equal ones or ones set by hand, with
+    /// a lock and in as many drags as it takes; and it never jumps.
+    #[test]
+    fn the_centre_brings_the_weights_back() {
+        let mut draw = Draw(0x9E37_79B9_7F4A_7C15);
+        for n in 3..=SPOKES {
+            for round in 0..12 {
+                let mut locked = vec![false; n];
+                locked[round % n] = round % 3 == 1 && n > 3;
+                let start = if round % 2 == 0 { vec![1.0 / n as f64; n] } else { draw.weights(n) };
+                let home = centroid(&start);
+                let (mut w, mut rest) = (start.clone(), Vec::new());
+                let near_start = |w: &[f64]| w.iter().zip(&start).all(|(a, b)| (a - b).abs() < 1e-6);
+                move_centre(&mut w, &locked, &mut rest, home);
+                assert!(near_start(&w), "n = {n}, round {round}: a jump, {start:?} to {w:?}");
+                for _ in 0..12 {
+                    let at = [(draw.next() - 0.5) * 3.0 / n as f64, (draw.next() - 0.5) * 3.0 / n as f64];
+                    move_centre(&mut w, &locked, &mut rest, at);
+                    assert_weights(&w);
+                }
+                move_centre(&mut w, &locked, &mut rest, home);
+                assert!(near_start(&w), "n = {n}, round {round}: {start:?} came back as {w:?}");
+            }
+        }
+        // All the weight on one spoke, however it came there: back in the
+        // middle the weights are equal, also with no rest kept.
+        let mut w = vec![1.0, 0.0, 0.0, 0.0];
+        move_centre(&mut w, &[false; 4], &mut Vec::new(), [0.0, 0.0]);
+        assert!(w.iter().all(|x| (x - 0.25).abs() < 1e-9), "{w:?}");
+        // A weight set by hand since is the new rest.
+        let (mut w, mut rest) = (vec![0.25; 4], Vec::new());
+        move_centre(&mut w, &[false; 4], &mut rest, [0.05, 0.02]);
+        set_weight(&mut w, &[false; 4], 0, 0.6);
+        let set = w.clone();
+        move_centre(&mut w, &[false; 4], &mut rest, [-0.2, 0.1]);
+        move_centre(&mut w, &[false; 4], &mut rest, centroid(&set));
+        assert!(w.iter().zip(&set).all(|(a, b)| (a - b).abs() < 1e-6), "{set:?} came back as {w:?}");
     }
 
     /// The centre handle moved from equal weights shifts them by a cosine
@@ -1586,7 +1661,7 @@ mod tests {
                 // A shift of 0.9 of the share: the centroid half of it.
                 let c = 0.45 * share;
                 let mut w = vec![share; n];
-                assert!(solve_centroid(&mut w, &vec![false; n], [c * phi.sin(), -c * phi.cos()]));
+                assert!(move_centre(&mut w, &vec![false; n], &mut Vec::new(), [c * phi.sin(), -c * phi.cos()]));
                 for (i, &wi) in w.iter().enumerate() {
                     let theta = std::f64::consts::TAU * i as f64 / n as f64;
                     let expected = share + 2.0 * c * (theta - phi).cos();
@@ -1791,6 +1866,24 @@ mod tests {
         drag(&mut h, tip + egui::vec2(-12.0, 0.0), egui::vec2(-6.0, 0.0));
         assert!(h.state().weights[3] > moved[3], "{:?}", h.state().weights);
         assert_weights(&h.state().weights);
+    }
+
+    /// The centre handle of four airfoils, dragged up to one, to another
+    /// and back to the middle in drags of their own, leaves equal weights
+    /// as it found them.
+    #[test]
+    fn the_centre_dragged_back_leaves_equal_weights() {
+        let mut h = harness(mix(vec![0.25; 4], vec![false; 4], false), [480.0, 400.0]);
+        h.run_steps(2);
+        let middle = handle(&h, "Centre of the mix");
+        for by in [egui::vec2(0.0, -90.0), egui::vec2(90.0, 10.0), egui::vec2(-30.0, 60.0)] {
+            let from = handle(&h, "Centre of the mix");
+            drag(&mut h, from, middle + by - from);
+            assert!(h.state().weights.iter().any(|w| (w - 0.25).abs() > 0.05), "{:?}", h.state().weights);
+        }
+        let from = handle(&h, "Centre of the mix");
+        drag(&mut h, from, middle - from);
+        assert!(h.state().weights.iter().all(|w| (w - 0.25).abs() < 2e-3), "{:?}", h.state().weights);
     }
 
     /// The texts drawn, as they stand there (one cut short ends in "…").
