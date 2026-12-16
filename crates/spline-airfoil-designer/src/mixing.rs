@@ -578,6 +578,10 @@ mod tests {
         // A fit of the same settings does not take its place.
         let fitted = Run { mix: None, ..stored.clone() };
         assert!(!stored.same_fit(&fitted) && stored.same_fit(stored));
+        // Its spline file is named by its curve, not by settings of a fit.
+        let name = |run: &Run| crate::naming::run_output_name("x", run);
+        assert_eq!(name(stored), "x.deg5.n13.s2.G0.mix.spline.dat");
+        assert_eq!(name(&fitted), "x.deg5.n13.s2.G0.no-corners.varpro.knots-free.gap0.05.smooth5e-12.spline.dat");
         // Through a file and back.
         let bytes = crate::project::v3::project_bytes(&project).unwrap();
         let back = crate::project::v3::open(bytes).unwrap().finish().unwrap().project;

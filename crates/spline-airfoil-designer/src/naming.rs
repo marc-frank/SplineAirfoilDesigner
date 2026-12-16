@@ -14,6 +14,7 @@ use bspline_varpro::KnotPlacement;
 
 use crate::io::LoadFrame;
 use crate::models::{OptimizationConfig, OptimizerType, SplineConfig, ToleranceMetric};
+use crate::project::Run;
 use crate::{Error, Result};
 
 /// A number for a file name, the same in every locale: small ones as
@@ -37,17 +38,7 @@ pub fn num(v: f64) -> String {
 /// `naca0012.deg5.n30.s3.G2-C1.corners.varpro.tol1e-4.max.knots-uniform.smooth5e-12.spline.dat`).
 /// The tolerance is in chords.
 pub fn output_name(stem: &str, config: &SplineConfig, opt: &OptimizationConfig, auto_tolerance: bool, frame: LoadFrame) -> String {
-    let mut parts = vec![
-        stem.to_string(),
-        format!("deg{}", config.degree),
-        format!("n{}", config.num_control_points),
-        format!("s{}", config.num_sections),
-    ];
-    let specs = config.junction_specs();
-    if !specs.is_empty() {
-        let all_equal = specs.iter().all(|s| *s == specs[0]);
-        parts.push(if all_equal { specs[0].clone() } else { specs.join("-") });
-    }
+    let mut parts = curve_parts(stem, config);
     // A search for Bezier sections is another search; a fixed-count fit is
     // already defined by its degree and count (n = deg + 1).
     if config.bezier && opt.tolerance.is_some() {
@@ -78,6 +69,42 @@ pub fn output_name(stem: &str, config: &SplineConfig, opt: &OptimizationConfig, 
     if opt.optimize_le_position {
         parts.push("free-le".into());
     }
+    named(parts, frame)
+}
+
+/// The spline file of `run`, a run of the airfoil `stem`: named by its
+/// settings ([`output_name`]), aligned where the run is. A mix was not
+/// fitted: its name says what its curve is, and `mix` for how it was made
+/// (`naca4012.deg5.n12.s2.C3.mix.spline.dat`).
+pub fn run_output_name(stem: &str, run: &Run) -> String {
+    let frame = LoadFrame::aligned(run.transform.is_some());
+    if run.is_mix() {
+        let mut parts = curve_parts(stem, &run.spline_config);
+        parts.push("mix".into());
+        return named(parts, frame);
+    }
+    output_name(stem, &run.spline_config, &run.optimization_config, false, frame)
+}
+
+/// The first parts of a name, what the curve is: its degree, control
+/// points a section, sections and continuity.
+fn curve_parts(stem: &str, config: &SplineConfig) -> Vec<String> {
+    let mut parts = vec![
+        stem.to_string(),
+        format!("deg{}", config.degree),
+        format!("n{}", config.num_control_points),
+        format!("s{}", config.num_sections),
+    ];
+    let specs = config.junction_specs();
+    if !specs.is_empty() {
+        let all_equal = specs.iter().all(|s| *s == specs[0]);
+        parts.push(if all_equal { specs[0].clone() } else { specs.join("-") });
+    }
+    parts
+}
+
+/// The name of `parts`, with the last ones: the frame the file is in.
+fn named(mut parts: Vec<String>, frame: LoadFrame) -> String {
     if frame.normalize {
         parts.push("normalized".into());
     }

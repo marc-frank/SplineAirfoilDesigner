@@ -17,7 +17,7 @@ use spline_airfoil_designer::geometry::{AirfoilData, Outline, Split};
 use spline_airfoil_designer::io::{airfoil_data_text, decode, parse_airfoil_text, spline_data_text, LoadFrame, ParsedAirfoil, SplineFile};
 use spline_airfoil_designer::models::FitResult;
 use spline_airfoil_designer::project::v3::{self, Opened, ProjectWriter};
-use spline_airfoil_designer::naming::{numbered, output_name};
+use spline_airfoil_designer::naming::{numbered, output_name, run_output_name};
 use spline_airfoil_designer::project::{self, AirfoilKey, LoadedProject, ProjectAirfoil, ProjectFile, Run};
 use spline_airfoil_designer::Result;
 
@@ -1350,10 +1350,7 @@ impl App {
         };
         let stem = file_stem(airfoil.file_base(), "airfoil");
         let default = match self.projects.shown() {
-            Some(run) => {
-                let frame = LoadFrame::aligned(run.transform.is_some());
-                output_name(&stem, &run.spline_config, &run.optimization_config, false, frame)
-            }
+            Some(run) => run_output_name(&stem, run),
             None => match (self.settings.spline_config(), self.settings.optimization_config()) {
                 (Ok(config), Ok(options)) => output_name(&stem, &config, &options, false, LoadFrame::default()),
                 _ => format!("{stem}.deg{}.spline.dat", fit.degree),
@@ -1431,7 +1428,7 @@ impl App {
     /// search's row the fit it ended on, an airfoil's its best run), each
     /// run once, in the log's order (rows its filters hide, or a closed
     /// folder holds, after it), named by spec 16 after the airfoil's file
-    /// and the run's settings ([`spline_airfoil_designer::naming::output_name`]). A
+    /// and the run's settings ([`spline_airfoil_designer::naming::run_output_name`]). A
     /// run that is aligned is written on its unit chord, which its name
     /// says ("normalized.aligned"). Names taken twice are numbered.
     pub(crate) fn spline_plan(&mut self) -> SplinePlan {
@@ -1449,8 +1446,7 @@ impl App {
                 continue;
             }
             let stem = file_stem(airfoil.outline.file_base(), "airfoil");
-            let frame = LoadFrame::aligned(run.transform.is_some());
-            names.push(output_name(&stem, &run.spline_config, &run.optimization_config, false, frame));
+            names.push(run_output_name(&stem, &run));
             files.push(PlannedSpline { name: String::new(), run: run.clone(), airfoil: airfoil.clone() });
         }
         for (file, name) in files.iter_mut().zip(numbered(&names)) {
