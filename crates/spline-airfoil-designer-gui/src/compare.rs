@@ -187,7 +187,8 @@ impl App {
             let name = row_name(row);
             let label = if run.result.cancelled { i18n::tf("actions-compared-cancelled", &[("name", name.as_str().into())]) } else { name.clone() };
             let counts: Vec<usize> = run.result.section_control_points.iter().map(Vec::len).collect();
-            let deviation = run.result.report.as_ref().map_or_else(|| "none".to_string(), |r| number(r.max_deviation, ".3e"));
+            // A mix was fitted to no points: it has no deviation to say.
+            let deviation = run.result.report.as_ref().filter(|_| !run.is_mix()).map_or_else(|| "none".to_string(), |r| number(r.max_deviation, ".3e"));
             let (kind, n) = row_kind(row);
             let tooltip = i18n::tf(
                 "actions-compared-tip",
@@ -207,7 +208,7 @@ impl App {
                     mapped.curves()
                 }
             };
-            drawn.push(ComparedRun::of(label, tooltip, curves, &data, density));
+            drawn.push(ComparedRun { of_mix: run.is_mix(), ..ComparedRun::of(label, tooltip, curves, &data, density) });
             comparing.rows.push((row, name));
         }
         self.main_plot.compared_note = (comparing.total > comparing.rows.len())

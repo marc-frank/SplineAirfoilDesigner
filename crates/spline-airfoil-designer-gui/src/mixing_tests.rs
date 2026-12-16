@@ -2154,7 +2154,7 @@ fn a_stored_mix_says_nothing_of_a_solver() {
         for label in SOLVER.into_iter().chain(["G0 at corners"]) {
             assert_eq!(info.pairs.iter().any(|(l, _)| l == label), solved, "{label}: {:?}", info.pairs);
         }
-        assert!(info.pairs.iter().any(|(l, _)| l == "RMS deviation"));
+        assert_eq!(info.pairs.iter().any(|(l, _)| l == "RMS deviation"), solved, "{:?}", info.pairs);
     }
     shot(&mut h, "mixing_stored_row");
     // The log's cells, and where they sort among the runs of one airfoil:
@@ -2577,4 +2577,166 @@ fn a_long_mix_name_is_whole_on_hover() {
     let left = egui::Rect::from_x_y_ranges(-1e5..=field.left(), field.y_range());
     let end = texts_in(&h, left).into_iter().find(|t| &t.0 == typed).expect("scrolled out at the left").1.right();
     assert!(window.contains_rect(field) && end <= field.right() && end > field.center().x, "its end in view: {end} in {field:?}");
+}
+
+/// A stored mix was fitted to no points (its outline is points of its own
+/// curve), so nothing says how far it lies from them: its report has no
+/// verdict and no Deviation group, nor has the report copied, its info no
+/// such pairs; the legend strip has no Deviation, the profile draws none
+/// though it is chosen, and the curvature takes the trace's whole room, so
+/// nothing around it moves. Beside it, a fit of its outline has them all.
+#[test]
+fn a_stored_mix_shown_has_no_deviation() {
+    use crate::trace::Channel;
+    let mut h = three_mixed();
+    let (number, key_of) = stored(&mut h);
+    let fit = h.state().projects.runs().iter().find(|r| !r.is_mix()).unwrap().number;
+    h.state_mut().set_mode(Mode::Fitting);
+    h.state_mut().explorer.open_airfoils.insert(key_of);
+    h.state_mut().main_plot.deviation_on = true;
+    let ppp = h.ctx.pixels_per_point();
+    let in_legend = |h: &Harness<'static, App>, label: &str| -> Option<egui::Rect> {
+        let legend = h.state().regions.legend;
+        h.query_all_by_label(label).map(|n| n.rect() / ppp).find(|r| legend.contains(r.center()))
+    };
+    let places = |h: &Harness<'static, App>| {
+        let r = &h.state().regions;
+        let toggles = ["Curve", "Control polygon", "Knots", "Curvature comb", "Curvature points"].map(|l| in_legend(h, l).expect(l));
+        (r.profile, r.legend, r.trace, r.log, toggles)
+    };
+    let channels = |h: &Harness<'static, App>| h.state().trace.drawn.channels.iter().map(|c| c.0).collect::<Vec<_>>();
+    let copied = |h: &mut Harness<'static, App>| {
+        let ctx = h.ctx.clone();
+        assert!(h.state_mut().copy_report(&ctx));
+        h.step();
+        let text = h.output().platform_output.commands.iter().find_map(|c| match c {
+            egui::OutputCommand::CopyText(text) => Some(text.clone()),
+            _ => None,
+        });
+        text.expect("the report copied")
+    };
+    let show = |h: &mut Harness<'static, App>, run: u32| {
+        h.state_mut().select_run(Row::Run(run));
+        h.run_steps(4);
+    };
+    // A fit, then the mix, then a fit of the mix's outline.
+    show(&mut h, fit);
+    let around = places(&h);
+    let check = |h: &mut Harness<'static, App>, mix: bool| {
+        assert_eq!(h.state().verdict().is_none(), mix);
+        assert_eq!(h.state_mut().report_facts("Deviation").is_none(), mix);
+        assert_eq!(h.query_all_by_label_contains("Max deviation ").count() == 0, mix, "the report's sentence");
+        for label in ["Max deviation", "RMS deviation"] {
+            assert_eq!(h.state().info().pairs.iter().any(|(l, _)| l == label), !mix);
+        }
+        let text = copied(h);
+        assert_eq!(!text.contains("deviation") && !text.contains("ounding"), mix, "{text}");
+        assert!(text.contains("Degree\t"), "{text}");
+        assert_eq!(in_legend(h, "Deviation").is_none(), mix);
+        let plot = &h.state().main_plot;
+        assert!(plot.deviation_on, "the choice is kept");
+        assert_eq!(!plot.drawn.layers.contains(&"deviation") && plot.drawn.worst.is_none(), mix, "{:?}", plot.drawn.layers);
+        assert_eq!(!plot.drawn.key.iter().any(|k| k.starts_with("Deviation")), mix, "{:?}", plot.drawn.key);
+        assert_eq!(channels(h), if mix { vec![Channel::Curvature] } else { vec![Channel::Deviation, Channel::Curvature] });
+        assert_eq!(h.state_mut().worst_point().is_none(), mix);
+        // The readouts of a point, on the profile and in the trace.
+        let at = h.state().main_plot.data_on_screen()[60];
+        h.input_mut().events.push(egui::Event::PointerMoved(at));
+        h.run_steps(3);
+        let point = h.state().main_plot.drawn.hover.clone().expect("a point's readout");
+        assert!(point.starts_with("Point ") && point.contains("Deviation") != mix, "{point}");
+        let line = h.state().trace.drawn.readout.clone().expect("the trace's readout");
+        assert!(line.contains('κ') && line.contains("deviation") != mix, "{line}");
+        h.input_mut().events.push(egui::Event::PointerGone);
+        h.run_steps(2);
+    };
+    check(&mut h, false);
+    show(&mut h, number);
+    check(&mut h, true);
+    assert_eq!(places(&h), around, "nothing around it moves");
+    shot(&mut h, "mixing_stored_fitting");
+    // Z has no worst point to go to, and says why.
+    h.state_mut().zoom_to_worst();
+    assert_eq!(h.state().status, "A mix was not fitted to points, so it has no worst point");
+    // With the curvature off, the channel says why it is empty.
+    h.state_mut().trace.set(Channel::Curvature, false);
+    h.run_steps(3);
+    assert_eq!((channels(&h), &h.state().trace.drawn.messages[..]), (vec![Channel::Deviation], &[crate::trace::MIX.to_string()][..]));
+    assert_eq!((h.state().trace.drawn.stems, h.state().trace.drawn.bands), (0, 0));
+    assert!(h.state().trace.drawn.junctions.is_empty(), "no junction's line through the words");
+    shot(&mut h, "mixing_stored_fitting_deviation_only");
+    h.state_mut().trace.set(Channel::Curvature, true);
+    // A fit of its outline is a fit.
+    h.state_mut().on_fit();
+    finish(&mut h);
+    let fitted = h.state().projects.shown().unwrap().number;
+    assert!(h.state().projects.run(fitted).unwrap().airfoil == key_of && fitted != number);
+    show(&mut h, fitted);
+    check(&mut h, false);
+    assert_eq!(places(&h), around);
+    // Compared, either with the other shown: only the fit says a deviation.
+    for (shown, compared, lines) in [(number, fitted, 1), (fitted, number, 1)] {
+        show(&mut h, shown);
+        h.state_mut().projects.selected.insert(Row::Run(compared));
+        h.run_steps(4);
+        let plot = &h.state().main_plot;
+        assert_eq!(plot.compared.len(), 1);
+        assert_eq!(plot.compared[0].tooltip.contains("max deviation"), compared == fitted, "{}", plot.compared[0].tooltip);
+        assert_eq!(h.state().trace.drawn.compared_lines, lines, "the curvature's alone");
+    }
+    shot(&mut h, "mixing_stored_compared");
+}
+
+/// The log's Max deviation, RMS deviation and Worst point of a stored mix
+/// are the en dash of what does not apply: sorted last either way, passed
+/// by no condition, in no runs chart. Its airfoil's row says the same while
+/// it is the only run; a fit of its outline is the airfoil's best run,
+/// however small the mix's rounding.
+#[test]
+fn a_stored_mix_is_not_ranked_by_its_deviation() {
+    use crate::runs::{column_named, MAX_DEVIATION_COLUMN, RMS_DEVIATION_COLUMN};
+    use spline_airfoil_designer::runs_table::Cell;
+    let mut h = three_mixed();
+    let (number, key_of) = stored(&mut h);
+    h.state_mut().set_mode(Mode::Fitting);
+    h.state_mut().select_run(Row::Run(number));
+    h.state_mut().explorer.open_airfoils.insert(key_of);
+    h.run_steps(3);
+    let cell = |h: &mut Harness<'static, App>, row: Row, column: usize| {
+        let table = h.state_mut().table();
+        table.rows[table.places[&row]].1[column].clone()
+    };
+    let none = (Cell::Empty, String::new());
+    assert_eq!(h.state().projects.best_run_of(key_of).unwrap().number, number);
+    assert_eq!(cell(&mut h, Row::Airfoil(key_of), MAX_DEVIATION_COLUMN), none);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    let fitted = h.state().projects.shown().unwrap().number;
+    let stored_at = |h: &Harness<'static, App>, n: u32| h.state().projects.run(n).unwrap().result.report.as_ref().unwrap().max_deviation;
+    assert!(stored_at(&h, number) < 1e-12 && stored_at(&h, number) < stored_at(&h, fitted), "its stored value stays as it was");
+    assert_eq!(h.state().projects.best_run_of(key_of).unwrap().number, fitted);
+    let best = cell(&mut h, Row::Airfoil(key_of), MAX_DEVIATION_COLUMN);
+    assert_eq!(best, cell(&mut h, Row::Run(fitted), MAX_DEVIATION_COLUMN));
+    assert!(matches!(best.0, Cell::Float(_)));
+    for column in [MAX_DEVIATION_COLUMN, RMS_DEVIATION_COLUMN, column_named("Worst point").unwrap()] {
+        assert_eq!(cell(&mut h, Row::Run(number), column), none);
+        for ascending in [true, false] {
+            h.state_mut().explorer.sort = (column, ascending);
+            let table = h.state_mut().table();
+            assert!(table.places[&Row::Run(number)] > table.places[&Row::Run(fitted)], "{column} {ascending}");
+        }
+    }
+    let shown = |h: &Harness<'static, App>, n: u32| h.state().run_rows().iter().any(|(row, _)| *row == Row::Run(n));
+    h.state_mut().explorer.filters.text = "<1".into();
+    assert!(!shown(&h, number) && shown(&h, fitted));
+    let filters = &mut h.state_mut().explorer.filters;
+    filters.clear();
+    filters.excluded.insert(MAX_DEVIATION_COLUMN, Default::default());
+    filters.said.insert(MAX_DEVIATION_COLUMN, "<1".into());
+    assert!(!shown(&h, number) && shown(&h, fitted));
+    h.state_mut().explorer.filters.clear();
+    h.state_mut().explorer.y_column = RMS_DEVIATION_COLUMN;
+    h.state_mut().refresh_comparison();
+    let runs = h.state().projects.runs().len();
+    assert_eq!(h.state().comparison.points.len(), runs - 1, "the chart leaves the mix out");
 }

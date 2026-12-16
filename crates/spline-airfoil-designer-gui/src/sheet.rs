@@ -309,6 +309,16 @@ impl App {
         (channels, tab)
     }
 
+    /// The channels as drawn: of a stored mix, which has no deviation, the
+    /// curvature (where View > Trace has it on) takes the room of them all,
+    /// so the trace and all around it stay where they are from run to run.
+    fn drawn_channels(&self, channels: Vec<(Channel, f32)>) -> Vec<(Channel, f32)> {
+        if channels.is_empty() || !self.shows_mix() || !self.trace.is_on(Channel::Curvature) {
+            return channels;
+        }
+        vec![(Channel::Curvature, channels.iter().map(|c| c.1).sum())]
+    }
+
     /// The report column's width in a sheet `sheet` wide, in a window
     /// `window` wide; none where it does not fit. Its default is 280, or
     /// 320 in windows of 1440 and more. It shows while the smaller of the
@@ -334,6 +344,7 @@ impl App {
         let compared_span = crate::perf::span("compared");
         self.refresh_compared();
         self.main_plot.compared_ink = self.compared_ink();
+        self.main_plot.of_mix = self.shows_mix();
         drop(compared_span);
         self.explorer.hovered_on_plot = None;
         let fits = self.report_column_width(rect.width(), window);
@@ -366,6 +377,9 @@ impl App {
         let title = Rect::from_min_size(left.min, egui::vec2(left.width(), size::BAR_HEIGHT.min(left.height())));
         regions.title = title;
         let (channels, trace_tab) = self.trace_channels(rect.height());
+        // The rule above the trace sets the height of as many as there are.
+        let sized = channels.len();
+        let channels = self.drawn_channels(channels);
         regions.trace_tab = trace_tab;
         // A tab that is gone shows the profile.
         let report_tab = matches!(self.sheet_tab, TAB_REPORT | TAB_POINTS);
@@ -391,7 +405,7 @@ impl App {
             let wanted = self.trace.wanted();
             let tallest = size::TRACE_CHANNELS[0].1;
             let h = ((below.height() - size::TRACE_AXIS) / wanted.len().max(1) as f32).min(tallest).floor();
-            let channels: Vec<(Channel, f32)> = wanted.into_iter().map(|c| (c, h)).collect();
+            let channels = self.drawn_channels(wanted.into_iter().map(|c| (c, h)).collect());
             let trace = Rect::from_min_size(below.min, egui::vec2(below.width(), crate::trace::height(&channels).min(below.height())));
             ui.painter().rect_filled(below, 0.0, p.sheet);
             regions.trace = Some(trace);
@@ -480,7 +494,7 @@ impl App {
             // rule does over the log.
             let line = Rect::from_min_size(trace.min, egui::vec2(trace.width(), 1.0));
             regions.trace_rule = Some(line);
-            self.trace_rule(ui, line, rect.height(), below.bottom(), channels.len());
+            self.trace_rule(ui, line, rect.height(), below.bottom(), sized);
         } else {
             self.trace.hide();
         }
@@ -584,7 +598,7 @@ impl App {
             Some(t) => Corridor::Max(t),
             None => Corridor::None,
         };
-        let mut facts = TraceFacts { state, junctions: profile.junctions, selected_points: profile.selected_points, ..Default::default() };
+        let mut facts = TraceFacts { state, of_mix: self.shows_mix(), junctions: profile.junctions, selected_points: profile.selected_points, ..Default::default() };
         // In chords, as the deviation; 0 decimals are whole numbers.
         facts.rounding = self.airfoil.as_ref().map(|a| a.chord_frame().per_chord(spline_airfoil_designer::analysis::rounding_of_decimals(a.precision)));
         match state {
@@ -793,7 +807,8 @@ impl App {
     /// that folds the trace under it and unfolds it again. `mixing`: the
     /// Mixing view's strip, the same toggles on the mix's profile (their
     /// choices shared with Fitting's) but Deviation, which a mix has no
-    /// data points for, and no trace to fold.
+    /// data points for, and no trace to fold. Fitting's strip of a stored
+    /// mix has no Deviation either, the others staying as they are.
     pub(crate) fn legend_strip(&mut self, ui: &mut Ui, rect: Rect, mixing: bool) {
         let p = self.palette.clone();
         ui.painter().rect_filled(rect.with_min_y(rect.top() + 1.0), 0.0, p.frame);
@@ -811,13 +826,17 @@ impl App {
                 self.set_trace_folded(!self.trace_folded);
             }
         }
-        let toggles: Vec<PlotToggle> = PlotToggle::ALL.into_iter().filter(|t| !(mixing && *t == PlotToggle::Deviation)).collect();
+        let without = |no_deviation: bool| -> Vec<PlotToggle> { PlotToggle::ALL.into_iter().filter(|t| !(no_deviation && *t == PlotToggle::Deviation)).collect() };
+        let toggles = without(mixing || self.shows_mix());
+        // Whether the names fit is the view's, not the run's: the toggles
+        // do not change from a fit to a mix.
+        let measured = without(mixing);
         let width = |names: bool| {
-            let widths: f32 = toggles
+            let widths: f32 = measured
                 .iter()
                 .map(|t| widgets::legend_toggle_width(ui, t.text(), names) + if t.has_settings() { 1.0 + size::SPLIT_ARROW } else { 0.0 })
                 .sum();
-            widths + gap * (toggles.len() - 1) as f32
+            widths + gap * (measured.len() - 1) as f32
         };
         let names = width(true) <= inner.width();
         let mut strip = ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(Layout::left_to_right(Align::Center)));
@@ -951,8 +970,9 @@ impl App {
             }
             facts.junctions.push(crate::plots::JunctionChip { text, tip, caution: j.caution.is_some() });
         }
-        // The worst point: always on a miss, else with the deviation.
-        if let Some(i) = report.worst_point.filter(|&i| i < points) {
+        // The worst point: always on a miss, else with the deviation; none
+        // of a mix.
+        if let Some(i) = report.worst_point.filter(|&i| i < points && !self.shows_mix()) {
             // The profile's one tolerance (see `profile_tolerance`).
             let beyond = tolerance.is_some_and(|t| report.max_deviation > t);
             let md = number(report.max_deviation, ".2e");
@@ -975,9 +995,9 @@ impl App {
         facts
     }
 
-    /// The shown run's worst point, where it has one.
+    /// The shown run's worst point, where it has one (a mix has none).
     pub(crate) fn worst_point(&mut self) -> Option<usize> {
-        if self.fitting() || self.fit_failed().is_some() || !self.ensure_report_panel() {
+        if self.shows_mix() || self.fitting() || self.fit_failed().is_some() || !self.ensure_report_panel() {
             return None;
         }
         let points = self.airfoil.as_ref().map_or(0, |a| a.coordinates.len());
@@ -1008,6 +1028,8 @@ impl App {
                 "window-worst-fitting"
             } else if self.fit_failed().is_some() {
                 "window-worst-failed"
+            } else if self.shows_mix() {
+                "window-worst-mix"
             } else {
                 "window-worst-unfitted"
             };

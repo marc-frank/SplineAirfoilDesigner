@@ -30,6 +30,9 @@ use crate::theme::{size, typeface, Glyph, Line, Palette};
 /// The deviation channel's one line before the first fit.
 #[cfg(test)]
 pub const NOT_FITTED: &str = "Fit the airfoil to measure each point's deviation along the outline.";
+/// The deviation channel's one line of a stored mix.
+#[cfg(test)]
+pub const MIX: &str = "A mix was not fitted to points, so it has no deviation.";
 /// Each channel's one line after a failed fit.
 #[cfg(test)]
 pub const FAILED: &str = "The fit failed, so there is nothing to measure.";
@@ -51,6 +54,11 @@ pub const SIDE_NAMES: [&str; 3] = ["Upper side", "Nose", "Lower side"];
 /// [`NOT_FITTED`] in the active language.
 fn not_fitted() -> &'static str {
     crate::i18n::s("plots-trace-not-fitted")
+}
+
+/// [`MIX`] in the active language.
+fn mix_line() -> &'static str {
+    crate::i18n::s("plots-trace-mix")
 }
 
 /// [`FAILED`] in the active language.
@@ -200,6 +208,9 @@ impl Corridor {
 #[derive(Debug, Clone, Default)]
 pub struct TraceFacts {
     pub state: State,
+    /// The curve is a stored mix's, whose data are points of it: no
+    /// deviation, drawn or read out.
+    pub of_mix: bool,
     pub corridor: Corridor,
     /// The data's rounding (the report's "Rounding error of the data").
     pub rounding: Option<f64>,
@@ -685,7 +696,7 @@ impl ComparedLines {
     fn of(run: &crate::plots::ComparedRun, m: &Measured, quantity: usize) -> Self {
         let n = m.station.len();
         let ok = run.feet.len() == n && run.deviation.len() == n;
-        let deviation = if ok { m.order.iter().map(|&i| (m.station[i], m.frame.per_chord(run.deviation[i]))).collect() } else { vec![] };
+        let deviation = if ok && !run.of_mix { m.order.iter().map(|&i| (m.station[i], m.frame.per_chord(run.deviation[i]))).collect() } else { vec![] };
         let mut curvature = vec![];
         if ok && !m.data_only {
             for w in m.order.windows(2) {
@@ -1211,6 +1222,10 @@ impl Trace {
                         message(&painter, p, area, not_fitted(), &mut drawn);
                         continue;
                     }
+                    if facts.of_mix {
+                        message(&painter, p, area, mix_line(), &mut drawn);
+                        continue;
+                    }
                     self.paint_deviation(&painter, &clipped, p, (title, area), measured, facts, plot.compared_ink, to_x, &mut drawn);
                 }
                 Channel::Curvature => {
@@ -1260,8 +1275,9 @@ impl Trace {
             r.on_hover_text(tip);
         }
         // The junctions: a line through both channels, the chip in the
-        // curvature channel's title line (else the deviation's).
-        if !measured.data_only && !failed {
+        // curvature channel's title line (else the deviation's); none
+        // through a mix's one line where only the deviation is on.
+        if !measured.data_only && !failed && (curvature || !facts.of_mix) {
             let top = drawn.channels.first().map_or(body.top(), |c| c.2.top());
             let bottom = drawn.channels.last().map_or(body.bottom(), |c| c.2.bottom());
             let chip_line = drawn.channels.iter().find(|c| c.0 == Channel::Curvature).or(drawn.channels.first()).map(|c| c.1);
@@ -1326,7 +1342,7 @@ impl Trace {
             // After a failed fit only the place: there is nothing to
             // measure.
             let mut parts = vec![];
-            if let Some(d) = measured.deviation.get(i).filter(|_| !failed) {
+            if let Some(d) = measured.deviation.get(i).filter(|_| !failed && !facts.of_mix) {
                 let sign = if *d > 0.0 { "+" } else { "" };
                 let value = format!("{sign}{}", number(*d, ".2e"));
                 parts.push(crate::i18n::tf("plots-trace-readout-deviation", &[("value", value.into())]));
@@ -1476,6 +1492,8 @@ impl Trace {
             .compared
             .iter()
             .flat_map(|(_, l)| l.iter().enumerate())
+            // A mix has none.
+            .filter(|(_, l)| !l.deviation.is_empty())
             .map(|(k, l)| (l.label.as_str(), l.deviation.iter().map(|(s, d)| Pos2::new(to_x(*s), to_y(*d))).collect(), ink == Some(k)))
             .collect();
         let labels = paint_compared_lines(clipped, p, area, &compared, drawn);
@@ -2218,7 +2236,7 @@ mod tests {
     fn the_trace_speaks_the_active_language() {
         use crate::i18n::{tf, Locale, ThreadLocale};
         let english = ThreadLocale::new(Locale::En);
-        assert_eq!([not_fitted(), failed_line(), data_curvature_label()], [NOT_FITTED, FAILED, DATA_CURVATURE]);
+        assert_eq!([not_fitted(), mix_line(), failed_line(), data_curvature_label()], [NOT_FITTED, MIX, FAILED, DATA_CURVATURE]);
         assert_eq!([show_on_profile_label(), whole_outline()], [SHOW_ON_PROFILE, WHOLE_OUTLINE]);
         assert_eq!(side_names(), SIDE_NAMES);
         assert_eq!(crate::overlays::quantity_names(), crate::overlays::QUANTITIES);

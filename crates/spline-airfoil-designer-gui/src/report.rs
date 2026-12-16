@@ -597,7 +597,7 @@ impl App {
         let title = if panel.title.is_empty() { t("plots-fit-report") } else { panel.title.clone() };
         let run = self.reported_run().map(|(_, r)| r);
         let curves = self.fit.as_ref().map(|fit| measured_curves(fit, run.as_ref())).unwrap_or_default();
-        let text = panel.report.text(&title, &curves);
+        let text = panel.report.text(&title, &curves, run.as_ref().is_some_and(Run::is_mix));
         match crate::parent::copy_text(ctx, text) {
             Ok(()) => self.set_status(t("plots-copied-report")),
             Err(e) => {
@@ -658,9 +658,19 @@ impl App {
         self.projects.shown().map(|r| (None, r.clone()))
     }
 
+    /// Whether a stored mix is on screen, not a running or failed fit:
+    /// its points are points of its own curve, so nothing measured against
+    /// them is shown.
+    pub(crate) fn shows_mix(&self) -> bool {
+        !self.fitting() && self.projects.shown().is_some_and(Run::is_mix)
+    }
+
     /// The tolerance the shown fit is measured against, with what it
-    /// limits: its own, or its search's.
+    /// limits: its own, or its search's; a mix has none.
     pub(crate) fn tolerance_of(&self, report: &Report, run: Option<&Run>) -> Option<(f64, ToleranceMetric)> {
+        if run.is_some_and(Run::is_mix) {
+            return None;
+        }
         if let Some(t) = report.tolerance.filter(|t| *t > 0.0) {
             return Some((t, report.tolerance_metric));
         }
@@ -887,7 +897,8 @@ impl App {
         }
     }
 
-    /// The verdict of the shown fit; none without one or while fitting.
+    /// The verdict of the shown fit; none without one or while fitting, and
+    /// none of a mix, which was not fitted.
     pub fn verdict(&self) -> Option<Verdict> {
         if self.fitting() {
             return None;
@@ -899,6 +910,9 @@ impl App {
         let fit = self.fit.as_ref()?;
         let report = fit.report.as_ref()?;
         let run = self.reported_run().map(|(_, r)| r);
+        if run.as_ref().is_some_and(Run::is_mix) {
+            return None;
+        }
         let md = number(report.max_deviation, ".2e");
         let at = self.worst_place(report);
         if fit.cancelled {
@@ -925,7 +939,7 @@ impl App {
                 Verdict { lamp: Some(Glyph::LampMissed), short: tf("plots-verdict-missed", &short_args), full: tf("plots-verdict-missed-full", &args) }
             });
         }
-        if !fit.converged && !run.as_ref().is_some_and(Run::is_mix) {
+        if !fit.converged {
             return Some(Verdict {
                 lamp: Some(Glyph::LampNotConverged),
                 short: t("plots-verdict-not-converged"),
@@ -1075,7 +1089,7 @@ impl App {
             let facts = info.pairs.iter().map(|(l, v)| fact(l.clone(), v.clone())).collect();
             c.groups.push(Group { name: "Search", summary: String::new(), facts, chart: Chart::None, lead: None, caution: None });
         }
-        // Deviation.
+        // Deviation; none of a mix, which was fitted to no points.
         let mut deviation = vec![Fact {
             note: self.worst_place(&report),
             tip: s("report-max-dev-tip"),
@@ -1112,14 +1126,16 @@ impl App {
                 ..fact(t("plots-fact-rounding"), value)
             });
         }
-        c.groups.push(Group {
-            name: "Deviation",
-            summary: tf("plots-deviation-summary", &[("deviation", number(report.max_deviation, ".2e").into())]),
-            facts: deviation,
-            chart: Chart::None,
-            lead: None,
-            caution: None,
-        });
+        if !run.is_some_and(Run::is_mix) {
+            c.groups.push(Group {
+                name: "Deviation",
+                summary: tf("plots-deviation-summary", &[("deviation", number(report.max_deviation, ".2e").into())]),
+                facts: deviation,
+                chart: Chart::None,
+                lead: None,
+                caution: None,
+            });
+        }
         // Fairness and the junctions.
         if let Some(f) = &report.fairness {
             let summary = match f.inflections {

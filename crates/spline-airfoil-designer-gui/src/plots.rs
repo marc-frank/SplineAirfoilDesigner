@@ -1194,6 +1194,8 @@ pub struct ComparedRun {
     /// signed deviation from them, outward positive.
     pub feet: Vec<(usize, f64)>,
     pub deviation: Vec<f64>,
+    /// A stored mix, which has no deviation: the trace draws none of it.
+    pub of_mix: bool,
 }
 
 impl ComparedRun {
@@ -1208,7 +1210,7 @@ impl ComparedRun {
             let sign = orientation(data);
             (f.curve.iter().copied().zip(f.parameter.iter().copied()).collect(), f.distance.iter().map(|d| d * sign).collect())
         };
-        ComparedRun { label, tooltip, curves, sampled, feet, deviation }
+        ComparedRun { label, tooltip, curves, sampled, feet, deviation, of_mix: false }
     }
 }
 
@@ -1293,6 +1295,10 @@ pub struct MainPlot {
     /// Deviation whiskers and the tolerance line are this many times the
     /// real distance, at the fixed scale.
     pub deviation_scale: f64,
+    /// The curve on screen is a stored mix's, whose data are points of it:
+    /// no deviation is drawn or read out, whatever `deviation_on` keeps
+    /// for the fits.
+    pub of_mix: bool,
     data: Vec<Vec2>,
     /// The chord: from the leading edge (the point farthest from the
     /// trailing edge's midpoint) to that midpoint.
@@ -1366,6 +1372,7 @@ impl Default for MainPlot {
             deviation_on: false,
             deviation_auto: true,
             deviation_scale: 100.0,
+            of_mix: false,
             data: vec![],
             chord: None,
             frame: ChordFrame::UNIT,
@@ -1762,6 +1769,11 @@ impl MainPlot {
         Some(self.feet.get_or_insert_with(|| foot_points(&self.data, &self.curves)))
     }
 
+    /// Whether the deviation is drawn: chosen, and of a curve that has one.
+    pub fn deviation_shown(&self) -> bool {
+        self.deviation_on && !self.of_mix
+    }
+
     /// Measures what the deviation needs, when it is shown.
     pub fn refresh_deviation(&mut self) {
         if self.deviation_on {
@@ -1786,7 +1798,7 @@ impl MainPlot {
     /// The key's line of the deviation scale, where it is in use: the
     /// deviation is shown, or the tolerance line.
     fn deviation_key(&self, tolerance_drawn: bool) -> Option<String> {
-        let shown = self.deviation_on && self.feet.is_some();
+        let shown = self.deviation_shown() && self.feet.is_some();
         if !(shown || tolerance_drawn) {
             return None;
         }
@@ -1865,7 +1877,7 @@ impl MainPlot {
         } else {
             Some(self.deviation_scale)
         };
-        if let (true, Some(feet), Some(factor)) = (self.deviation_on, &self.feet, deviation_scale) {
+        if let (true, Some(feet), Some(factor)) = (self.deviation_shown(), &self.feet, deviation_scale) {
             if let Some(d) = deviation(&self.data, feet, factor, self.tolerance_length()) {
                 paint_deviation(c, p, &d);
                 #[cfg(test)]
@@ -1875,7 +1887,7 @@ impl MainPlot {
         }
         // 4. The tolerance limit: a phantom line the reference length out
         // from the data.
-        if let Some(t) = self.tolerance_length().filter(|_| self.deviation_on) {
+        if let Some(t) = self.tolerance_length().filter(|_| self.deviation_shown()) {
             let reach = if self.deviation_auto { f64::from(size::DEVIATION_REFERENCE) / scale } else { t * self.deviation_scale };
             drawn.tolerance_line = tolerance_line(&self.data, reach);
             c.polyline(drawn.tolerance_line.iter().map(xy), Stroke::new(Line::Phantom.width(), p.pencil), Line::Phantom);
@@ -2287,7 +2299,8 @@ impl MainPlot {
                 };
                 let (point, x, y) = ((i + 1).to_string(), fixed(q.x), fixed(q.y));
                 let out_sign = orientation(&self.data);
-                let text = match self.ensure_feet() {
+                let feet = if self.of_mix { None } else { self.ensure_feet() };
+                let text = match feet {
                     // Measured in the units of the points, named in chords.
                     Some(feet) => {
                         let d = feet.distance[i] * out_sign;

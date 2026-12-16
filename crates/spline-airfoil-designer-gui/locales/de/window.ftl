@@ -313,6 +313,7 @@ window-worst-no-airfoil = Es gibt keinen ungünstigsten Punkt: ein Profil öffne
 window-worst-fitting = Der ungünstigste Punkt erscheint, sobald die Anpassung fertig ist
 window-worst-failed = Die Anpassung ist fehlgeschlagen, daher gibt es keinen ungünstigsten Punkt
 window-worst-unfitted = Es gibt keinen ungünstigsten Punkt, auf den gezoomt werden könnte: zuerst das Profil anpassen
+window-worst-mix = Eine Mischung wird nicht an Punkte angepasst und hat daher keinen ungünstigsten Punkt
 
 ## Bedienelemente (widgets.rs)
 

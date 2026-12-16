@@ -207,7 +207,8 @@ row under the pointer draws its run in ink; a compared
 line under the pointer (within 6 points) gives its row the hover fill
 and the tooltip "Run 9410: 2 × 11 control points, max deviation
 8.244e-06. Click to show it.", and a click shows it (the selection stays,
-so the run shown before is compared now). The title row reads "run 9412,
+so the run shown before is compared now). A stored mix compared has no
+deviation, in the tooltip or in the trace's Deviation channel. The title row reads "run 9412,
 compared with run 9410 and run 9411" (past three "compared with 3 of 7
 selected runs", narrow ", 2 compared"; its tooltip names those drawn and
 the selected runs of other airfoils), with a Stop comparing x icon before
@@ -277,6 +278,11 @@ narrower than its gutters (a narrow page in the browser) is not drawn.
   View > Trace turns Deviation and Curvature on and off; with neither the
   log takes the rows the trace would have had (23 at 1500 x 950) and the
   strip has no chevron.
+  A stored mix has no deviation, as its points are points of its curve:
+  Curvature takes the room of both channels, so the trace's height, the
+  profile and the log stay as they are from a fit to a mix. With
+  Deviation alone on, the channel says "A mix was not fitted to points,
+  so it has no deviation."
 - **Deviation**: zero line in rule; a stem a data point, up outside the
   curve and down inside ("outside" and "inside" in the gutter), pencil 1
   with a 2.5 dot, beyond a largest-deviation tolerance alert 2 with a 4
@@ -682,7 +688,9 @@ In the body:
   is a drop-down's: closed, it points the way its popover opens; open,
   back toward the arrow. The side is where egui
   places it this frame for the size it had when last shown (a popover
-  never shown yet is laid out once, unseen, so the arrow knows). At its
+  never shown yet is laid out once, unseen, so the arrow knows). Of a
+  stored mix Deviation, the last, is left out and the others stay as they
+  are. At its
   right end, while View > Trace has a channel on, the chevron that folds
   and unfolds the trace, 8 apart from the toggles as the log's own
   chevron is (its room kept before the names are measured). Under the legend strip, the trace (below). Where
@@ -1049,7 +1057,9 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   with the triangle and funnel's room; numbers stand right, 22 in, under
   the end of their head. A cell that does not apply is a pencil en dash,
   "Not used by this run" on hover: of a stored mix, every setting and
-  outcome of a solver (Time, Converged). The report's measures follow Time:
+  outcome of a solver (Time, Converged) and all that is measured against
+  the data (Max and RMS deviation, Worst point), as its points are points
+  of its own curve. The report's measures follow Time:
   Worst point ("0.570, upper", x/c along the chord, sorted by it),
   Curvature extrema, Inflections, Max curvature, Roughness, the largest
   Junction gap, Junction angle, Junction Δκ and Junction Δ dκ/ds, and
@@ -1100,7 +1110,8 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   Rows and the Columns views (the Chart shows runs), a chevron, then
   "4 runs", "1 run" or "not fitted" in pencil (sorted as the count), its
   outline and name, and its best run's Max deviation and Control points
-  (the smallest max deviation, the latest of ties); every other cell
+  (the smallest max deviation, the latest of ties; a stored mix has none
+  and is the best only where no fit has one); every other cell
   blank and the lamp its best run's. Open (the chevron, Right and Left),
   its runs and searches stand 12 in and a search's fits 12 more.
   Open or closed: a project opened from a file starts with its folders
@@ -1391,7 +1402,8 @@ tool and spend no new tokens: the radar chart is its one bold element.
   a project with stored mixes a second one under it, Adjust a stored mix,
   opens a menu of them, newest first. The report of a stored mix says
   what it mixes (its five heaviest airfoils with their weights) and has
-  Adjust mix, a secondary button, under it.
+  Adjust mix, a secondary button, under it; it has no verdict and no
+  Deviation group, as it was fitted to no points.
 
 ### The line grammar (`theme::Line`)
 

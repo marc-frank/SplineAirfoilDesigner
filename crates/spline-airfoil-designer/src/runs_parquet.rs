@@ -345,6 +345,27 @@ mod tests {
         assert_eq!(groups, imported.runs.len());
     }
 
+    /// A mix, which was fitted to no points, has no deviation and no worst
+    /// point: null, as the columns allow.
+    #[test]
+    fn a_mix_has_no_deviation() {
+        let project = project(GOLDEN);
+        let mix = project.runs.iter().position(|r| r.is_mix()).expect("a stored mix");
+        assert!(project.runs[mix].result.report.is_some());
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("runs.parquet");
+        save(&project, &default_order(), &path).unwrap();
+        let reader = SerializedFileReader::new(std::fs::File::open(&path).unwrap()).unwrap();
+        for (i, row) in reader.get_row_iter(None).unwrap().enumerate() {
+            let row = row.unwrap();
+            for (name, field) in row.get_column_iter() {
+                if ["Max deviation", "RMS deviation", "Worst point", "Worst point side"].contains(&name.as_str()) {
+                    assert!(i != mix || matches!(field, Field::Null), "{name}: {field:?}");
+                }
+            }
+        }
+    }
+
     /// The columns' types: the run's number unsigned, the date a timestamp
     /// in microseconds, the control points a list, the texts strings.
     #[test]

@@ -528,7 +528,14 @@ impl Report {
 
     /// The rows of the report window.
     pub fn rows(&self) -> Vec<ReportRow> {
-        let join = |values: &[usize]| values.iter().map(usize::to_string).collect::<Vec<_>>().join(", ");
+        let mut rows = self.deviation_rows();
+        rows.extend(self.curve_rows());
+        rows
+    }
+
+    /// What is measured against the points fitted: the deviations, the
+    /// tolerance and the points' rounding.
+    fn deviation_rows(&self) -> Vec<ReportRow> {
         let mut rows = vec![
             ReportRow::new(crate::i18n::s("core-report-max-deviation"), number(self.max_deviation, ".3e")),
             ReportRow::new(crate::i18n::s("core-report-rms-deviation"), number(self.rms_deviation, ".3e")),
@@ -561,12 +568,18 @@ impl Report {
                 note: below.then(|| Note::Warn(crate::i18n::s("core-report-below-rounding"))),
             });
         }
-        rows.extend([
+        rows
+    }
+
+    /// What is measured of the curve itself.
+    fn curve_rows(&self) -> Vec<ReportRow> {
+        let join = |values: &[usize]| values.iter().map(usize::to_string).collect::<Vec<_>>().join(", ");
+        let mut rows = vec![
             ReportRow::new(crate::i18n::s("core-report-degree"), self.degree.to_string()),
             ReportRow::new(crate::i18n::s("core-report-control-points"), self.control_points.to_string()),
             ReportRow::new(crate::i18n::s("core-report-control-points-per-section"), join(&self.section_control_points)),
             ReportRow::new(crate::i18n::s("core-report-interior-knots"), join(&self.section_interior_knots)),
-        ]);
+        ];
         if let Some(f) = &self.fairness {
             rows.extend([
                 ReportRow::new(crate::i18n::s("core-report-max-curvature"), number(f.max_curvature, ".4g")),
@@ -600,10 +613,11 @@ impl Report {
     /// The report as text: `title`, then a line per row (label, tab,
     /// value and its note in parentheses), then the junction table with tab
     /// separated columns; it pastes into a spreadsheet as cells. `curves`
-    /// are the fit's ([`Self::resolved_junctions`]).
-    pub fn text(&self, title: &str, curves: &[BSpline]) -> String {
+    /// are the fit's ([`Self::resolved_junctions`]). Of a mix (`of_mix`),
+    /// which was fitted to no points, without the deviations.
+    pub fn text(&self, title: &str, curves: &[BSpline], of_mix: bool) -> String {
         let mut lines = vec![title.to_string()];
-        for row in self.rows() {
+        for row in if of_mix { self.curve_rows() } else { self.rows() } {
             let note = match row.note {
                 Some(Note::Ok(t) | Note::Warn(t)) => format!(" ({t})"),
                 None => String::new(),
@@ -877,7 +891,7 @@ mod tests {
             let raw = report.fairness.as_ref().unwrap().junctions[0];
             assert!(raw.curvature_jump > 0.0 || raw.curvature_slope_jump > 0.0, "noise: {raw:?}");
             assert_eq!(report.junction_rows(&curves), [["1", "0", "0°", "0", "0"]], "{scale} {offset}: {raw:?}");
-            assert!(report.text("", &curves).ends_with("\n1\t0\t0°\t0\t0\n"));
+            assert!(report.text("", &curves, false).ends_with("\n1\t0\t0°\t0\t0\n"));
             // The log's cells hold what was measured, its texts say 0.
             let logged = |fit: &FitResult, report: Report| {
                 let result = FitResult { report: Some(report), ..fit.clone() };
@@ -997,13 +1011,17 @@ mod tests {
         assert!(close(s.max_camber, 0.019069, 1e-3) && close(s.max_camber_x, 0.41672, 1e-3), "{s:?}");
         assert_eq!(r.summary_line(), "max deviation 4.51e-06, RMS 8.89e-07, 49 control points");
         // As text: the title, a tab between label and value, the junction table.
-        let text = r.text("NACA 2412", &fit.curves());
+        let text = r.text("NACA 2412", &fit.curves(), false);
         let lines: Vec<&str> = text.lines().collect();
         assert_eq!(lines[0], "NACA 2412");
         assert_eq!(lines[1], "Max orthogonal deviation\t4.509e-06");
         assert!(lines.contains(&"Control points (chain)\t49"), "{text}");
         assert!(lines.contains(&"Junction\tGap\tTangent angle\tΔκ\tΔ dκ/ds"), "{text}");
         assert!(text.ends_with('\n'));
+        // Of a mix, without what is measured against the points.
+        let of_mix = r.text("NACA 2412", &fit.curves(), true);
+        assert_eq!(of_mix.lines().nth(1).map(|l| l.split('\t').next().unwrap()), Some("Degree"), "{of_mix}");
+        assert!(!of_mix.contains("eviation") && !of_mix.contains("ounding") && text.ends_with(of_mix.strip_prefix("NACA 2412").unwrap()), "{of_mix}");
 
         let config = SplineConfig { continuity: ContinuityMode::G2, geometric_continuity: false, ..crate::optimize::tests::reference_config() };
         let options = OptimizationConfig { optimizer: crate::models::OptimizerType::DirectLsq, ..options };

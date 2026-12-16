@@ -61,6 +61,7 @@ plots-shape-y = Percent of the chord
 ## Trace (trace.rs)
 
 plots-trace-not-fitted = Fit the airfoil to measure each point's deviation along the outline.
+plots-trace-mix = A mix was not fitted to points, so it has no deviation.
 plots-trace-failed = The fit failed, so there is nothing to measure.
 plots-trace-data-curvature = Also show each point's own curvature in the trace
 plots-trace-show-on-profile = Show this place on the profile

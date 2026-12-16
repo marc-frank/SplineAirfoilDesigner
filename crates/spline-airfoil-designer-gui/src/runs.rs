@@ -90,10 +90,13 @@ pub fn tolerance_met(report: &spline_airfoil_designer::analysis::Report, t: f64,
 
 /// What a run's lamp says, as the report's verdict judges the run: failed
 /// (no finite deviation), cancelled, its own tolerance missed, or not
-/// converged (a mix is not judged by that: nothing solved it). A fit of a
-/// search is one step of it: its search's row says whether the search
-/// reached the tolerance, so the fit is not judged by it.
+/// converged. A mix is not judged: nothing solved it or fitted it to
+/// points. A fit of a search is one step of it: its search's row says
+/// whether the search reached the tolerance, so the fit is not judged by it.
 pub fn run_attention(run: &Run) -> Option<Attention> {
+    if run.is_mix() {
+        return None;
+    }
     let r = &run.result;
     let failed = match &r.report {
         Some(report) => !report.max_deviation.is_finite(),
@@ -111,7 +114,7 @@ pub fn run_attention(run: &Run) -> Option<Attention> {
             return Some(Attention::Missed);
         }
     }
-    (!r.converged && !run.is_mix()).then_some(Attention::NotConverged)
+    (!r.converged).then_some(Attention::NotConverged)
 }
 
 /// What a search's lamp says: cancelled, or the tolerance not reached.
