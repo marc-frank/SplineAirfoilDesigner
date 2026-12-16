@@ -170,7 +170,7 @@ core-junction-column-tangent-angle = Tangentenwinkel
 core-column-run = Lauf
 core-column-run-tip = Reihenfolge, in der die Läufe gerechnet wurden; die Nummer bleibt erhalten, wenn andere Läufe gelöscht werden
 core-column-airfoil = Profil
-core-column-airfoil-tip = Das Profil, das in diesem Lauf angepasst wurde
+core-column-airfoil-tip = Das Profil des Laufs
 core-column-optimizer = Optimierer
 core-column-goal = Ziel
 core-column-tolerance = Toleranz
@@ -184,7 +184,7 @@ core-column-parameterization = Parametrisierung
 core-column-degree = Grad
 core-column-control-points = Kontrollpunkte
 core-column-control-points-tip =
-    Kontrollpunkte je Abschnitt der Anpassung (bei einer Toleranzsuche: der Anpassung, mit der sie endete).
+    Kontrollpunkte je Abschnitt der Kurve (bei einer Toleranzsuche: der Anpassung, mit der sie endete).
     Unterscheiden sich die Abschnitte, wird jeder einzeln angegeben, vom Anfang der Kontur an, etwa 13, 12:
     Ein Abschnitt an einer Ecke der Daten erhält den Anteil an der Anzahl, den seine Punkte bestimmen.
     Sortiert wird nach der Summe aller Abschnitte; Bedingungen und das Diagramm der Läufe verwenden den größten Wert aller Abschnitte.
@@ -229,10 +229,10 @@ core-column-junction-slope-jump-tip = Der größte Sprung der Krümmungsänderun
 core-column-alignment = Ausrichtung
 core-column-alignment-tip =
     Woran der Lauf ausgerichtet ist: wie eingelesen (Original) oder Vorderkante auf (0, 0) und Hinterkante auf (1, 0)
-    nach der Sehne der Profilpunkte (Daten) oder der angepassten Kurve (Kurve)
+    nach der Sehne der Profilpunkte (Daten) oder seiner eigenen Kurve (Kurve)
 core-column-junction-caution = Warnung am Übergang
 core-column-junction-caution-tip =
-    Ob die Krümmung oder die Krümmungsänderung an einem Übergang springt, obwohl die Stetigkeit, mit der er angepasst wurde, das ausschließt:
+    Ob die Krümmung oder die Krümmungsänderung an einem Übergang springt, obwohl die Stetigkeit des Übergangs das ausschließt:
     die Warnung des Berichts zu diesem Übergang
 # Die Texte der Zellen des Laufprotokolls.
 core-cell-goal-tolerance = Toleranz

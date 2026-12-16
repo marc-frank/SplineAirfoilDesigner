@@ -294,8 +294,17 @@ window-run-fitting = wird angepasst
 window-run-of-search = Lauf { $run } der Suche { $search }
 window-not-fitted-yet = noch nicht angepasst
 window-chip-corner = { $label }, Ecke
-window-junction-fitted = Übergang { $at }, { $label }-stetig angepasst
-window-junction-fitted-measured = Übergang { $at }, { $label }-stetig angepasst: Spalt { $gap }, Winkel { $angle }, Δκ { $dk }, Δ dκ/ds { $ddk }
+# $mix: yes bei einer Mischung, die nicht angepasst wurde.
+window-junction-fitted =
+    { $mix ->
+        [yes] Übergang { $at }, { $label }-stetig
+       *[no] Übergang { $at }, { $label }-stetig angepasst
+    }
+window-junction-fitted-measured =
+    { $mix ->
+        [yes] Übergang { $at }, { $label }-stetig: Spalt { $gap }, Winkel { $angle }, Δκ { $dk }, Δ dκ/ds { $ddk }
+       *[no] Übergang { $at }, { $label }-stetig angepasst: Spalt { $gap }, Winkel { $angle }, Δκ { $dk }, Δ dκ/ds { $ddk }
+    }
 window-callout = Maximale Abweichung { $deviation }
 window-callout-times = Maximale Abweichung { $deviation }, das { $times }-Fache der Toleranz
 window-worst-no-airfoil = Es gibt keinen ungünstigsten Punkt: ein Profil öffnen (Strg+O) und anpassen

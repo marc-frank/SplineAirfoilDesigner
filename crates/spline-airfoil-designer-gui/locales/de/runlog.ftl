@@ -179,7 +179,7 @@ runlog-points-section = Abschnitt { $section }
 runlog-control-points-about = { $name }: Grad { $degree }, { $counts } Kontrollpunkte
 runlog-control-points-hint = Das Profil anpassen, um die Kontrollpunkte seiner Kurve zu sehen
 runlog-points-data-tip = Die Punkte des Profils, wie sie eingelesen wurden
-runlog-points-control-tip = Die Kontrollpunkte der angezeigten Anpassung
+runlog-points-control-tip = Die Kontrollpunkte der angezeigten Kurve
 runlog-copied-points = { $count ->
         [one] { $count } Punkt kopiert
        *[other] { $count } Punkte kopiert

@@ -94,7 +94,7 @@ What SplineAirfoilDesigner does, feature by feature. The
 - Aligns airfoils and their runs at any time, all of them or those
   selected in the log (its Align icon, Edit, or the row menu): Original
   (as read), Data (the chord of the points from (0, 0) to (1, 0)) or
-  Curve (the chord of each run's own fitted curve). The points and curves
+  Curve (the chord of each run's own curve). The points and curves
   are stored as they were, so Original brings them back exactly, and fits
   are the same whatever the choice. The log's Alignment column says what
   each airfoil and run has.

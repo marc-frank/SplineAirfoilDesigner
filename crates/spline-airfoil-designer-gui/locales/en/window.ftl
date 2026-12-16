@@ -327,8 +327,17 @@ window-run-of-search = run { $run } of search { $search }
 window-not-fitted-yet = not fitted yet
 # A junction's chip on the profile ($at: "at the nose", or its number).
 window-chip-corner = { $label }, corner
-window-junction-fitted = Junction { $at }, fitted { $label }
-window-junction-fitted-measured = Junction { $at }, fitted { $label }: gap { $gap }, angle { $angle }, Δκ { $dk }, Δ dκ/ds { $ddk }
+# $mix: yes of a mix, which was not fitted.
+window-junction-fitted =
+    { $mix ->
+        [yes] Junction { $at }, { $label }
+       *[no] Junction { $at }, fitted { $label }
+    }
+window-junction-fitted-measured =
+    { $mix ->
+        [yes] Junction { $at }, { $label }: gap { $gap }, angle { $angle }, Δκ { $dk }, Δ dκ/ds { $ddk }
+       *[no] Junction { $at }, fitted { $label }: gap { $gap }, angle { $angle }, Δκ { $dk }, Δ dκ/ds { $ddk }
+    }
 # The worst point's callout.
 window-callout = Max deviation { $deviation }
 window-callout-times = Max deviation { $deviation }, { $times } times the tolerance

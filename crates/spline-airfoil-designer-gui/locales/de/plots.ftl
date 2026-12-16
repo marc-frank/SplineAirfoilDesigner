@@ -117,8 +117,8 @@ plots-not-counted = nicht gezählt
 
 # Der Titel, unter dem der Bericht kopiert wird, wenn sein Profil weder Datei noch Namen hat.
 plots-fit-report = Anpassungsbericht
-plots-copied-report = Anpassungsbericht kopiert
-plots-copy-report-failed = Der Anpassungsbericht konnte nicht kopiert werden: { $reason }
+plots-copied-report = Bericht kopiert
+plots-copy-report-failed = Der Bericht konnte nicht kopiert werden: { $reason }
 
 # Wo eine Stelle liegt; $side ist upper, lower oder nose.
 plots-place-at =
@@ -134,9 +134,18 @@ plots-place-near =
        *[nose] nahe der Nase
     }
 
-# Ein Sprung an einem Übergang, den die angepasste Stetigkeit ausschließt.
-plots-caution-curvature = { $continuity }-stetig angepasst, aber die Krümmung springt hier um { $jump }.
-plots-caution-curvature-slope = { $continuity }-stetig angepasst, aber die Krümmungsänderung dκ/ds springt hier um { $jump }.
+# Ein Sprung an einem Übergang, den die angepasste Stetigkeit ausschließt, oder
+# die einer Mischung, die nicht angepasst wurde ($mix: yes).
+plots-caution-curvature =
+    { $mix ->
+        [yes] { $continuity }-stetig verbunden, aber die Krümmung springt hier um { $jump }.
+       *[no] { $continuity }-stetig angepasst, aber die Krümmung springt hier um { $jump }.
+    }
+plots-caution-curvature-slope =
+    { $mix ->
+        [yes] { $continuity }-stetig verbunden, aber die Krümmungsänderung dκ/ds springt hier um { $jump }.
+       *[no] { $continuity }-stetig angepasst, aber die Krümmungsänderung dκ/ds springt hier um { $jump }.
+    }
 
 # Der Hinweis „An Kurve ausrichten“; $case sagt, was an der Sehne abweicht.
 plots-align-to-curve = An Kurve ausrichten
@@ -144,10 +153,9 @@ plots-align-to-curve-tip = Diesen Lauf samt Kurve und Daten so verschieben, dass
 # $to: data oder curve.
 plots-shown-aligned = { $to ->
         [data] An seinen Daten ausgerichtet: Vorderkante bei (0, 0), Hinterkante bei (1, 0). Die Punkte des Profils bleiben unverändert; dieser Lauf zeigt sie verschoben.
-       *[curve] An der angepassten Kurve ausgerichtet. Die Punkte des Profils bleiben unverändert; dieser Lauf zeigt sie entsprechend verschoben.
+       *[curve] An seiner Kurve ausgerichtet. Die Punkte des Profils bleiben unverändert; dieser Lauf zeigt sie entsprechend verschoben.
     }
 plots-revert = Zurücksetzen
-plots-revert-tip = Diesen Lauf so anzeigen, wie er angepasst wurde, mit den unveränderten Punkten des Profils.
 plots-chord-off =
     { $case ->
         [nose] Bei der angepassten Kurve liegt die Nase { $nose } von (0, 0) entfernt. Das verschiebt nur diesen Lauf.
@@ -315,13 +323,19 @@ plots-fairness-summary-uncounted =
 # Der Block eines Übergangs; $place ist „an der Nase“, „bei x 0,300, Oberseite“
 # (plots-place-at) oder seine Nummer.
 plots-junction-head = Übergang { $place }
-plots-junction-head-fitted = Übergang { $place }, { $continuity }-stetig angepasst
+# $mix: yes bei einer Mischung, die nicht angepasst wurde.
+plots-junction-head-fitted =
+    { $mix ->
+        [yes] Übergang { $place }, { $continuity }-stetig
+       *[no] Übergang { $place }, { $continuity }-stetig angepasst
+    }
 plots-junction-caution = Übergang { $place }: { $caution }
 plots-fact-gap = Spalt
 plots-fact-tangent-angle = Tangentenwinkel
 plots-fact-curvature-jump = Δκ
 plots-fact-curvature-slope-jump = Δ dκ/ds
-# Der Kopf der Gruppe Übergänge: wie viele und wie angepasst.
+# Der Kopf der Gruppe Übergänge: wie viele und wie angepasst ($fitted: yes, mix
+# bei einer Mischung, die nicht angepasst wurde, oder no bei unbekannter Stetigkeit).
 plots-junctions-summary =
     { $fitted ->
         [yes]
@@ -329,6 +343,11 @@ plots-junctions-summary =
                 [one] { $count } Übergang
                *[other] { $count } Übergänge
             }, { $continuity }-stetig angepasst
+        [mix]
+            { $count ->
+                [one] { $count } Übergang
+               *[other] { $count } Übergänge
+            }, { $continuity }-stetig
        *[no]
             { $count ->
                 [one] { $count } Übergang
@@ -339,6 +358,7 @@ plots-junctions-summary =
 plots-junctions-summary-jumps =
     { $fitted ->
         [yes] { $count } Übergang, { $continuity }-stetig angepasst, mit Sprung
+        [mix] { $count } Übergang, { $continuity }-stetig, mit Sprung
        *[no] { $count } Übergang, mit Sprung
     }
 # Mehrere Übergänge, von denen $jumped einen Sprung haben.
@@ -346,6 +366,8 @@ plots-junctions-summary-some-jump =
     { $fitted ->
         [yes]
             { $count } Übergänge, { $continuity }-stetig angepasst; { $jumped } mit Sprung
+        [mix]
+            { $count } Übergänge, { $continuity }-stetig; { $jumped } mit Sprung
        *[no]
             { $count } Übergänge; { $jumped } mit Sprung
     }

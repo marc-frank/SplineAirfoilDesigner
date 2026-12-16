@@ -1620,9 +1620,9 @@ impl App {
                 !matches!(answer, Answer::Reject)
             }
             Dialog::PointsPerSide { value } => {
-                let name = self.airfoil.as_ref().map(|a| a.display_name()).unwrap_or_default();
+                let (name, _, mix) = self.exported_words();
                 let answer = open_dialog(ctx, &p, Spec::modal(i18n::s("dialogs-save-airfoil-title"), size::DIALOG_CONFIRM), |ui| {
-                    sentence(ui, &p, &i18n::tf("dialogs-save-airfoil", &[("name", name.into())]));
+                    sentence(ui, &p, &i18n::tf("dialogs-save-airfoil", &[("name", name.into()), mix]));
                     group_gap(ui);
                     row(ui, &p, i18n::s("dialogs-points-per-side"), "", |ui| {
                         let f = Field::new(control_width(ui), i18n::s("dialogs-points-per-side-tip"));
@@ -1849,15 +1849,26 @@ impl App {
         }
     }
 
+    /// What the export dialogs say they write, as `App::exported` gives
+    /// it: the airfoil's name (in Mixing the mix's), the run, and whether
+    /// its curve is a mix's, which was not fitted.
+    fn exported_words(&self) -> (String, Option<u32>, (&'static str, i18n::FluentValue<'static>)) {
+        if self.mode == crate::mixing::Mode::Mixing {
+            return (self.mix_name(), None, ("mix", "yes".into()));
+        }
+        let name = self.airfoil.as_ref().map(|a| a.display_name().to_string()).unwrap_or_default();
+        (name, self.projects.shown_run, crate::report::mix_arg(self.projects.shown()))
+    }
+
     /// Export CAD (Logbook section 7.7): the format as a segmented choice,
     /// what the scale makes of the chord.
     fn cad_dialog(&mut self, ctx: &egui::Context, p: &Palette, choice: &mut CadChoice) -> bool {
-        let name = self.airfoil.as_ref().map(|a| a.display_name()).unwrap_or_default();
+        let (name, run, mix) = self.exported_words();
         // The chord the airfoil's lengths are given in.
         let chord = self.airfoil.as_ref().map(|a| a.chord_frame().length);
-        let what = match self.projects.shown_run {
-            Some(run) => i18n::tf("dialogs-cad-what-run", &[("name", name.into()), ("run", run.to_string().into())]),
-            None => i18n::tf("dialogs-cad-what", &[("name", name.into())]),
+        let what = match run {
+            Some(run) => i18n::tf("dialogs-cad-what-run", &[("name", name.into()), ("run", run.to_string().into()), mix]),
+            None => i18n::tf("dialogs-cad-what", &[("name", name.into()), mix]),
         };
         let answer = open_dialog(ctx, p, Spec::modal(i18n::s("dialogs-cad-title"), size::DIALOG_FORM), |ui| {
             sentence(ui, p, &what);

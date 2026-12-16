@@ -203,7 +203,7 @@ sidebar-fit-batch-tip = Fit all airfoils or the selected airfoils in the project
 
 ## Sheet, profile plot & overlays
 
-sheet-export-tip = Export the shown fit
+sheet-export-tip = Export the shown curve
 sheet-export-disabled-tip = Fit the airfoil first to export
 sheet-control-polygon-tip = Show control points and control polygons for each section
 sheet-knots-tip = Mark knot locations along each section
@@ -222,7 +222,7 @@ trace-quantity-tip = Choose the derivative shown in the trace and curvature comb
 report-hide = Hide the report column
 report-copy-tip = Copy the report as tab-separated text for spreadsheets
 report-copy-table-tip = Copy the table as tab-separated text for spreadsheets
-report-revert-tip = Revert this run to its original fitted coordinates
+report-revert-tip = Revert this run to its original coordinates
 report-max-dev-tip = Largest orthogonal distance from any data point to the curve
 report-rms-dev-tip = Root mean square orthogonal distance of all data points to the curve
 report-loss-x-iter-tip = Plot solver iterations on the horizontal axis

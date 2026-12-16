@@ -2198,3 +2198,111 @@ fn a_stored_mix_says_nothing_of_a_solver() {
     run.mix = None;
     assert_eq!(run_attention(&run), Some(Attention::NotConverged));
 }
+
+/// No text calls the curve of a stored mix fitted, which it was not: its
+/// report aligned, its junctions (the group's head, a junction's block and
+/// the chip on the profile), a jump there and the export dialogs, in both
+/// languages. A fit's say it as before.
+#[test]
+fn a_stored_mix_is_not_said_to_be_fitted() {
+    use crate::dialogs::Dialog;
+    use crate::i18n::{Locale, ThreadLocale};
+    use crate::report::{REVERT_TIP, SHOWN_ON_CURVE};
+    use spline_airfoil_designer::project::AlignTo;
+    let mut h = three_mixed();
+    let mixed = h.state().mix_name();
+    let (number, _) = stored(&mut h);
+    let fit = h.state().projects.runs().iter().find(|r| !r.is_mix()).unwrap().number;
+    // In Mixing the dialogs are of the mix, not of the run in Fitting.
+    let dialogs = |h: &mut Harness<'static, App>, save: &str, export: &str| {
+        h.state_mut().dialog = Some(Dialog::points_per_side(41));
+        h.run_steps(3);
+        assert!(says(h, save), "{save}");
+        h.state_mut().dialog = Some(Dialog::cad(&h.state().store));
+        h.run_steps(3);
+        assert!(says(h, export), "{export}");
+        h.state_mut().dialog = None;
+        h.run_steps(3);
+    };
+    // The values in a closed group's head, which are painted.
+    let head = |h: &Harness<'static, App>, text: &str| texts_in(h, h.state().regions.report.unwrap()).iter().any(|(t, _)| t == text);
+    let save = format!("Save the curve of the mix {mixed} as coordinates in a .dat file.");
+    dialogs(&mut h, &save, &format!("Export the curve of the mix {mixed} as exact B-splines."));
+    h.state_mut().set_mode(Mode::Fitting);
+    for group in ["Deviation", "Fairness", "Curve", "Shape", "Solver"] {
+        h.state_mut().store.set_bool(&format!("report/open/{group}"), false);
+    }
+    for (run, mix) in [(number, true), (fit, false)] {
+        h.state_mut().select_run(Row::Run(run));
+        h.state_mut().align(crate::align::Scope::Selected, Some(AlignTo::Curve));
+        h.state_mut().store.set_bool("report/open/Junctions", false);
+        h.run_steps(3);
+        // One text for both where it is true of both.
+        assert!(says(&h, SHOWN_ON_CURVE) && h.query_by_role_and_label(Role::Button, "Revert").is_some());
+        assert_eq!(crate::report::NoticeAction::Revert.tooltip(), Some(REVERT_TIP));
+        assert!(head(&h, if mix { "1 junction, C3" } else { "1 junction, fitted C3" }));
+        if mix {
+            shot(&mut h, "mixing_stored_aligned_words");
+        }
+        h.state_mut().store.set_bool("report/open/Junctions", true);
+        h.run_steps(3);
+        let block = if mix { "Junction at the nose, C3" } else { "Junction at the nose, fitted C3" };
+        assert_eq!(h.state_mut().report_facts("Junctions").unwrap()[0].0, block);
+        assert!(h.state().main_plot.drawn.chips[0].2.starts_with(&format!("{block}: gap ")), "{}", h.state().main_plot.drawn.chips[0].2);
+        let name = h.state().airfoil.as_ref().unwrap().display_name().to_string();
+        let of = if mix { format!("the curve of the mix {name}") } else { format!("the fitted curve of {name}") };
+        dialogs(&mut h, &format!("Save {of} as coordinates in a .dat file."), &format!("Export {of}, run {run}, as exact B-splines."));
+        {
+            let _german = ThreadLocale::new(Locale::De);
+            let block = h.state_mut().report_facts("Junctions").unwrap()[0].0.clone();
+            assert_eq!(block, if mix { "Übergang an der Nase, C3-stetig" } else { "Übergang an der Nase, C3-stetig angepasst" });
+        }
+        // The curvature jumps at the junction: a control point beside it
+        // moved, the curve measured again.
+        let shown = h.state_mut().fit.as_mut().unwrap();
+        let section = &mut shown.section_control_points[0];
+        let n = section.len();
+        section[n - 3].y += 2e-3;
+        shown.report = None;
+        h.run_steps(3);
+        let chip = h.state().main_plot.drawn.chips[0].2.clone();
+        assert!(chip.starts_with(if mix { "Joined with C3, but the curvature jumps by " } else { "Fitted C3, but the curvature jumps by " }), "{chip}");
+        h.state_mut().store.set_bool("report/open/Junctions", false);
+        h.run_steps(3);
+        assert!(head(&h, if mix { "1 junction, C3, jumps" } else { "1 junction, fitted C3, jumps" }));
+    }
+}
+
+/// The messages that tell a mix from a fit, in both languages: whole
+/// sentences for each, the fit's as before.
+#[test]
+fn the_words_of_a_mix_and_of_a_fit() {
+    use crate::i18n::{tf, Locale, ThreadLocale};
+    let jumps = |fitted: &str| {
+        let args = [("count", 3.into()), ("fitted", fitted.into()), ("continuity", "C3, C2, C3".into()), ("jumped", 2.into())];
+        ["plots-junctions-summary", "plots-junctions-summary-some-jump"].map(|id| tf(id, &args))
+    };
+    let said = |id: &str, mix: &str| {
+        let args = [("mix", mix.into()), ("at", "1".into()), ("label", "C3".into()), ("continuity", "C3".into()), ("jump", "2".into()), ("name", "a".into()), ("run", "5".into())];
+        tf(id, &args)
+    };
+    let english = ThreadLocale::new(Locale::En);
+    assert_eq!(jumps("mix"), ["3 junctions, C3, C2, C3", "3 junctions, C3, C2, C3; 2 jump"]);
+    assert_eq!(jumps("yes"), ["3 junctions, fitted C3, C2, C3", "3 junctions, fitted C3, C2, C3; 2 jump"]);
+    assert_eq!(said("window-junction-fitted", "yes"), "Junction 1, C3");
+    assert_eq!(said("window-junction-fitted", "no"), "Junction 1, fitted C3");
+    assert_eq!(said("plots-caution-curvature-slope", "yes"), "Joined with C3, but the slope of the curvature, dκ/ds, jumps by 2 here.");
+    assert_eq!(said("plots-caution-curvature-slope", "no"), "Fitted C3, but the slope of the curvature, dκ/ds, jumps by 2 here.");
+    drop(english);
+    let _german = ThreadLocale::new(Locale::De);
+    assert_eq!(jumps("mix"), ["3 Übergänge, C3, C2, C3-stetig", "3 Übergänge, C3, C2, C3-stetig; 2 mit Sprung"]);
+    assert_eq!(jumps("yes"), ["3 Übergänge, C3, C2, C3-stetig angepasst", "3 Übergänge, C3, C2, C3-stetig angepasst; 2 mit Sprung"]);
+    assert_eq!(said("window-junction-fitted", "yes"), "Übergang 1, C3-stetig");
+    assert_eq!(said("plots-caution-curvature", "yes"), "C3-stetig verbunden, aber die Krümmung springt hier um 2.");
+    assert_eq!(said("plots-caution-curvature", "no"), "C3-stetig angepasst, aber die Krümmung springt hier um 2.");
+    assert_eq!(said("dialogs-save-airfoil", "yes"), "Die Kurve der Mischung a als Koordinaten in einer .dat-Datei speichern.");
+    assert_eq!(said("dialogs-save-airfoil", "no"), "Die angepasste Kurve von a als Koordinaten in einer .dat-Datei speichern.");
+    assert_eq!(said("dialogs-cad-what-run", "yes"), "Die Kurve der Mischung a, Lauf 5, als exakte B-Splines exportieren.");
+    assert_eq!(said("dialogs-cad-what-run", "no"), "Die angepasste Kurve von a, Lauf 5, als exakte B-Splines exportieren.");
+    assert!(tf("plots-shown-aligned", &[("to", "curve".into())]).starts_with("An seiner Kurve ausgerichtet. "));
+}

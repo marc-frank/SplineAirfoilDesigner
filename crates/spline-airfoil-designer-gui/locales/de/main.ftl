@@ -204,7 +204,7 @@ sidebar-fit-batch-tip = Alle Profile oder die ausgewählten Profile im Projekt a
 
 ## Hauptbereich, Profildiagramm & Einblendungen
 
-sheet-export-tip = Angezeigte Anpassung exportieren
+sheet-export-tip = Angezeigte Kurve exportieren
 sheet-export-disabled-tip = Zum Exportieren zuerst das Profil anpassen
 sheet-control-polygon-tip = Kontrollpunkte und Kontrollpolygon jedes Abschnitts einblenden
 sheet-knots-tip = Knotenpositionen entlang jedes Abschnitts markieren
@@ -223,7 +223,7 @@ trace-quantity-tip = Die im Verlauf und im Krümmungskamm angezeigte Ableitung w
 report-hide = Berichtsspalte ausblenden
 report-copy-tip = Bericht als tabulatorgetrennten Text für Tabellenkalkulationen kopieren
 report-copy-table-tip = Tabelle als tabulatorgetrennten Text für Tabellenkalkulationen kopieren
-report-revert-tip = Diesen Lauf auf seine ursprünglichen angepassten Koordinaten zurücksetzen
+report-revert-tip = Diesen Lauf auf seine ursprünglichen Koordinaten zurücksetzen
 report-max-dev-tip = Größter orthogonaler Abstand eines Datenpunkts zur Kurve
 report-rms-dev-tip = Quadratischer Mittelwert der orthogonalen Abstände aller Datenpunkte zur Kurve
 report-loss-x-iter-tip = Iterationen des Lösers auf der waagerechten Achse auftragen

@@ -157,7 +157,12 @@ dialogs-save-cancelled = Save cancelled
 ## Save fitted airfoil
 
 dialogs-save-airfoil-title = Save fitted airfoil
-dialogs-save-airfoil = Save the fitted curve of { $name } as coordinates in a .dat file.
+# $mix: yes of a mix, which was not fitted.
+dialogs-save-airfoil =
+    { $mix ->
+        [yes] Save the curve of the mix { $name } as coordinates in a .dat file.
+       *[no] Save the fitted curve of { $name } as coordinates in a .dat file.
+    }
 dialogs-points-per-side = Points per side
 dialogs-points-per-side-tip = Spaced closer toward the leading and trailing edge
 dialogs-points-note =
@@ -191,8 +196,17 @@ dialogs-naca-cambered = NACA { $code }: { $camber }% camber at { $position }% ch
 ## Export CAD
 
 dialogs-cad-title = Export CAD
-dialogs-cad-what = Export the fitted curve of { $name } as exact B-splines.
-dialogs-cad-what-run = Export the fitted curve of { $name }, run { $run }, as exact B-splines.
+# $mix: yes of a mix, which was not fitted.
+dialogs-cad-what =
+    { $mix ->
+        [yes] Export the curve of the mix { $name } as exact B-splines.
+       *[no] Export the fitted curve of { $name } as exact B-splines.
+    }
+dialogs-cad-what-run =
+    { $mix ->
+        [yes] Export the curve of the mix { $name }, run { $run }, as exact B-splines.
+       *[no] Export the fitted curve of { $name }, run { $run }, as exact B-splines.
+    }
 dialogs-cad-format = Format
 dialogs-cad-format-note = { $format }, written as { $suffix }
 dialogs-cad-units = Units
@@ -261,7 +275,7 @@ dialogs-shortcut-row = { $action }: { $key }
 
 ## The legend strip's toggles and their popovers
 
-dialogs-overlay-curve-tip = Show the fitted curve (click arrow for sampling density)
+dialogs-overlay-curve-tip = Show the spline curve (click arrow for sampling density)
 dialogs-overlay-curve-settings = Curve settings
 dialogs-overlay-curve-density-tip = Number of evaluation points per section. Higher values stay smooth at deep zoom.
 dialogs-overlay-comb-tip = Show curvature comb along curve normals in side colors (click arrow for quantity, scale, and density)
@@ -278,7 +292,7 @@ dialogs-overlay-deviation-fixed-tip = Magnify deviations and the tolerance band 
 dialogs-overlay-deviation-scale-tip = Magnification factor applied to deviations and the tolerance line (1 is true to scale)
 dialogs-overlay-points-tip = Mark curvature extrema (dots) and inflections (rings); click arrow for data curvature in the trace
 dialogs-overlay-points-settings = Curvature points settings
-dialogs-overlay-data-curvature-tip = Show discrete data curvature from 3-point circles in the trace; highlights noise or mistyped points as scatter around the fitted curve
+dialogs-overlay-data-curvature-tip = Show discrete data curvature from 3-point circles in the trace; highlights noise or mistyped points as scatter around the curve
 dialogs-density = Density
 dialogs-quantity = Quantity
 dialogs-law = Law

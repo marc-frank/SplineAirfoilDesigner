@@ -149,7 +149,12 @@ dialogs-save-cancelled = Speichern abgebrochen
 ## Angepasstes Profil speichern
 
 dialogs-save-airfoil-title = Angepasstes Profil speichern
-dialogs-save-airfoil = Die angepasste Kurve von { $name } als Koordinaten in einer .dat-Datei speichern.
+# $mix: yes bei einer Mischung, die nicht angepasst wurde.
+dialogs-save-airfoil =
+    { $mix ->
+        [yes] Die Kurve der Mischung { $name } als Koordinaten in einer .dat-Datei speichern.
+       *[no] Die angepasste Kurve von { $name } als Koordinaten in einer .dat-Datei speichern.
+    }
 dialogs-points-per-side = Punkte je Seite
 dialogs-points-per-side-tip = Zur Vorder- und Hinterkante hin dichter verteilt
 dialogs-points-note =
@@ -181,8 +186,17 @@ dialogs-naca-cambered = NACA { $code }: { $camber } % Wölbung bei { $position }
 ## CAD exportieren
 
 dialogs-cad-title = CAD exportieren
-dialogs-cad-what = Die angepasste Kurve von { $name } als exakte B-Splines exportieren.
-dialogs-cad-what-run = Die angepasste Kurve von { $name }, Lauf { $run }, als exakte B-Splines exportieren.
+# $mix: yes bei einer Mischung, die nicht angepasst wurde.
+dialogs-cad-what =
+    { $mix ->
+        [yes] Die Kurve der Mischung { $name } als exakte B-Splines exportieren.
+       *[no] Die angepasste Kurve von { $name } als exakte B-Splines exportieren.
+    }
+dialogs-cad-what-run =
+    { $mix ->
+        [yes] Die Kurve der Mischung { $name }, Lauf { $run }, als exakte B-Splines exportieren.
+       *[no] Die angepasste Kurve von { $name }, Lauf { $run }, als exakte B-Splines exportieren.
+    }
 dialogs-cad-format = Format
 dialogs-cad-format-note = { $format }, als { $suffix }-Datei geschrieben
 dialogs-cad-units = Einheiten
@@ -249,7 +263,7 @@ dialogs-shortcut-row = { $action }: { $key }
 
 ## Die Schalter der Legendenleiste und ihre Einblendungen
 
-dialogs-overlay-curve-tip = Angepasste Kurve einblenden (Pfeil anklicken für die Abtastdichte)
+dialogs-overlay-curve-tip = Splinekurve einblenden (Pfeil anklicken für die Abtastdichte)
 dialogs-overlay-curve-settings = Darstellung der Kurve
 dialogs-overlay-curve-density-tip = Anzahl der Auswertungspunkte je Abschnitt. Höhere Werte bleiben auch bei starker Vergrößerung glatt.
 dialogs-overlay-comb-tip = Krümmungskamm entlang der Kurvennormalen in den Farben der Seiten einblenden (Pfeil anklicken für Messgröße, Skalierung und Dichte)
@@ -266,7 +280,7 @@ dialogs-overlay-deviation-fixed-tip = Abweichungen und Toleranzband um den feste
 dialogs-overlay-deviation-scale-tip = Überhöhungsfaktor für Abweichungen und Toleranzlinie (1 ist maßstäblich)
 dialogs-overlay-points-tip = Krümmungsextrema (Punkte) und Wendepunkte (Ringe) markieren; Pfeil anklicken für die Krümmung der Daten im Verlauf
 dialogs-overlay-points-settings = Darstellung der Krümmungspunkte
-dialogs-overlay-data-curvature-tip = Diskrete Krümmung der Daten aus Kreisen durch je 3 Punkte im Verlauf einblenden; zeigt Rauschen oder Tippfehler als Streuung um die angepasste Kurve
+dialogs-overlay-data-curvature-tip = Diskrete Krümmung der Daten aus Kreisen durch je 3 Punkte im Verlauf einblenden; zeigt Rauschen oder Tippfehler als Streuung um die Kurve
 dialogs-density = Dichte
 dialogs-quantity = Messgröße
 dialogs-law = Skalenart

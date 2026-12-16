@@ -125,7 +125,7 @@ impl NoticeAction {
     pub fn tooltip(&self) -> Option<&'static str> {
         match self {
             NoticeAction::AlignToCurve => Some(s("plots-align-to-curve-tip")),
-            NoticeAction::Revert => Some(s("plots-revert-tip")),
+            NoticeAction::Revert => Some(s("report-revert-tip")),
             NoticeAction::RemoveUnfitted => Some(s("mixing-remove-them-tip")),
             NoticeAction::AdjustMix(_) => Some(s("plots-adjust-mix-tip")),
             _ => None,
@@ -136,7 +136,7 @@ impl NoticeAction {
 // The words of the Align to curve notice and of an aligned run's report,
 // in English as the tests name them; the window shows them in the active
 // language (`plots-align-to-curve`, `-tip`, `plots-shown-aligned`,
-// `plots-revert`, `plots-revert-tip`).
+// `plots-revert`, `report-revert-tip`).
 
 /// The button of the Align to curve notice.
 #[cfg(test)]
@@ -149,13 +149,13 @@ pub const ALIGN_TO_CURVE_TIP: &str = "Move this run, its curve and its data toge
 /// What the report of a run aligned to its curve says of it, where the
 /// notice was.
 #[cfg(test)]
-pub const SHOWN_ON_CURVE: &str = "Aligned to its fitted curve. The airfoil's points are unchanged; this run shows them moved with it.";
+pub const SHOWN_ON_CURVE: &str = "Aligned to its curve. The airfoil's points are unchanged; this run shows them moved with it.";
 
 /// The button under it, which reverts the run, and its tooltip.
 #[cfg(test)]
 pub const REVERT: &str = "Revert";
 #[cfg(test)]
-pub const REVERT_TIP: &str = "Show this run as fitted, on the airfoil's points as they are.";
+pub const REVERT_TIP: &str = "Revert this run to its original coordinates";
 
 /// A notice of the shown run (Logbook 7.3 item 5): a problem in Reading
 /// text after an alert bar, and its actions as secondary buttons. It
@@ -185,6 +185,12 @@ fn fit_key(fit: &spline_airfoil_designer::models::FitResult) -> u64 {
     }
     fit.final_error.to_bits().hash(&mut h);
     h.finish()
+}
+
+/// What tells the messages of a run's curve that it is a mix's, which was
+/// not fitted: the argument `$mix`, yes or no.
+pub(crate) fn mix_arg(run: Option<&Run>) -> (&'static str, crate::i18n::FluentValue<'static>) {
+    ("mix", if run.is_some_and(Run::is_mix) { "yes" } else { "no" }.into())
 }
 
 /// The curves the report of `fit`, the shown fit, was measured on, which
@@ -342,7 +348,8 @@ pub(crate) struct JunctionFact {
     /// Where it is ("at the nose", "at x 0.300, upper side"), or its
     /// number where the airfoil on screen is cut otherwise.
     pub at: String,
-    /// The continuity it was fitted with ("G3", "C2"), where the run says.
+    /// The continuity it was fitted with, or a mix has ("G3", "C2"), where
+    /// the run says.
     pub fitted: Option<String>,
     /// Corners joined it with G0.
     pub corner: bool,
@@ -703,7 +710,7 @@ impl App {
                         Jump::Curvature(v) => ("plots-caution-curvature", v),
                         Jump::CurvatureSlope(v) => ("plots-caution-curvature-slope", v),
                     };
-                    Some(tf(id, &[("continuity", label.as_str().into()), ("jump", number(by, ".2e").into())]))
+                    Some(tf(id, &[("continuity", label.as_str().into()), ("jump", number(by, ".2e").into()), mix_arg(run)]))
                 });
                 JunctionFact {
                     at: self.junction_place(sections, k).unwrap_or_else(|| (k + 1).to_string()),
@@ -1132,10 +1139,11 @@ impl App {
                 let fitted = run.and_then(|r| r.curve_continuity()).unwrap_or_default();
                 let mut facts = Vec::new();
                 for j in &junctions {
-                    // A block a junction: "Junction at the nose, fitted G3",
-                    // with the lamp where a jump contradicts it.
+                    // A block a junction: "Junction at the nose, fitted G3"
+                    // (of a mix "Junction at the nose, C3"), with the lamp
+                    // where a jump contradicts it.
                     let head = match &j.fitted {
-                        Some(f) => tf("plots-junction-head-fitted", &[("place", j.at.as_str().into()), ("continuity", f.as_str().into())]),
+                        Some(f) => tf("plots-junction-head-fitted", &[("place", j.at.as_str().into()), ("continuity", f.as_str().into()), mix_arg(run)]),
                         None => tf("plots-junction-head", &[("place", j.at.as_str().into())]),
                     };
                     facts.push(Fact { head: true, caution: j.caution.clone(), ..fact(head, "") });
@@ -1155,9 +1163,14 @@ impl App {
                     (1, _) => "plots-junctions-summary-jumps",
                     (_, _) => "plots-junctions-summary-some-jump",
                 };
+                let how = match run {
+                    _ if fitted.is_empty() => "no",
+                    Some(r) if r.is_mix() => "mix",
+                    _ => "yes",
+                };
                 let args = [
                     ("count", n.into()),
-                    ("fitted", if fitted.is_empty() { "no" } else { "yes" }.into()),
+                    ("fitted", how.into()),
                     ("continuity", fitted.join(", ").into()),
                     ("jumped", cautioned.len().into()),
                 ];

@@ -920,7 +920,7 @@ impl App {
             for (k, (label, corner)) in junctions.iter().enumerate() {
                 let text = if *corner { i18n::tf("window-chip-corner", &[("label", label.as_str().into())]) } else { label.clone() };
                 let at = self.junction_place(junctions.len() + 1, k).unwrap_or_else(|| (k + 1).to_string());
-                let tip = i18n::tf("window-junction-fitted", &[("at", at.into()), ("label", label.as_str().into())]);
+                let tip = i18n::tf("window-junction-fitted", &[("at", at.into()), ("label", label.as_str().into()), crate::report::mix_arg(None)]);
                 facts.junctions.push(crate::plots::JunctionChip { text, tip, caution: false });
             }
             return facts;
@@ -941,10 +941,10 @@ impl App {
             let mut tip = match &j.measured {
                 Some(r) => {
                     let [_, gap, angle, dk, ddk] = r;
-                    let args = [at, label, ("gap", gap.as_str().into()), ("angle", angle.as_str().into()), ("dk", dk.as_str().into()), ("ddk", ddk.as_str().into())];
+                    let args = [at, label, ("gap", gap.as_str().into()), ("angle", angle.as_str().into()), ("dk", dk.as_str().into()), ("ddk", ddk.as_str().into()), crate::report::mix_arg(run.as_ref())];
                     i18n::tf("window-junction-fitted-measured", &args)
                 }
-                None => i18n::tf("window-junction-fitted", &[at, label]),
+                None => i18n::tf("window-junction-fitted", &[at, label, crate::report::mix_arg(run.as_ref())]),
             };
             if let Some(caution) = &j.caution {
                 tip = format!("{caution}\n{tip}");

@@ -149,7 +149,7 @@ core-junction-column-tangent-angle = Tangent angle
 core-column-run = Run
 core-column-run-tip = Order in which the runs were done; a number stays when other runs are deleted
 core-column-airfoil = Airfoil
-core-column-airfoil-tip = The airfoil the run fitted
+core-column-airfoil-tip = The airfoil of the run
 core-column-optimizer = Optimizer
 core-column-goal = Goal
 core-column-tolerance = Tolerance
@@ -163,7 +163,7 @@ core-column-parameterization = Parameterization
 core-column-degree = Degree
 core-column-control-points = Control points
 core-column-control-points-tip =
-    Control points per section of the fit (a tolerance search: of the fit it ended on).
+    Control points per section of the curve (a tolerance search: of the fit it ended on).
     Where the sections differ, each section's from the start of the outline on, as 13, 12:
     a section at a corner of the data takes of the count what its points determine.
     Sorted by the total of all sections; a condition and the runs plot take the most of any section.
@@ -208,10 +208,10 @@ core-column-junction-slope-jump-tip = The largest jump of the curvature's slope 
 core-column-alignment = Alignment
 core-column-alignment-tip =
     What the run is aligned to: as read (Original), or leading edge at (0, 0) and trailing edge at (1, 0)
-    by the chord of its airfoil's points (Data) or of its own fitted curve (Curve)
+    by the chord of its airfoil's points (Data) or of its own curve (Curve)
 core-column-junction-caution = Junction caution
 core-column-junction-caution-tip =
-    Whether a junction's curvature, or its slope, jumps where the continuity it was fitted with rules that out:
+    Whether a junction's curvature, or its slope, jumps where the junction's continuity rules that out:
     the report's caution on that junction
 # The texts of the run log's cells.
 core-cell-goal-tolerance = Tolerance

@@ -116,8 +116,8 @@ plots-not-counted = not counted
 
 # The title the report is copied under when its airfoil has no file or name.
 plots-fit-report = Fit report
-plots-copied-report = Copied the fit report
-plots-copy-report-failed = Could not copy the fit report: { $reason }
+plots-copied-report = Copied the report
+plots-copy-report-failed = Could not copy the report: { $reason }
 
 # Where a place is; $side is upper, lower or nose.
 plots-place-at =
@@ -133,9 +133,18 @@ plots-place-near =
        *[nose] near the nose
     }
 
-# A jump at a junction that the continuity fitted rules out.
-plots-caution-curvature = Fitted { $continuity }, but the curvature jumps by { $jump } here.
-plots-caution-curvature-slope = Fitted { $continuity }, but the slope of the curvature, dκ/ds, jumps by { $jump } here.
+# A jump at a junction that the continuity fitted rules out, or a mix's,
+# which was not fitted ($mix: yes).
+plots-caution-curvature =
+    { $mix ->
+        [yes] Joined with { $continuity }, but the curvature jumps by { $jump } here.
+       *[no] Fitted { $continuity }, but the curvature jumps by { $jump } here.
+    }
+plots-caution-curvature-slope =
+    { $mix ->
+        [yes] Joined with { $continuity }, but the slope of the curvature, dκ/ds, jumps by { $jump } here.
+       *[no] Fitted { $continuity }, but the slope of the curvature, dκ/ds, jumps by { $jump } here.
+    }
 
 # The Align to curve notice; $case says what of the chord is off.
 plots-align-to-curve = Align to curve
@@ -143,10 +152,9 @@ plots-align-to-curve-tip = Move this run, its curve and its data together, so th
 # $to: data or curve.
 plots-shown-aligned = { $to ->
         [data] Aligned to its data: leading edge at (0, 0), trailing edge at (1, 0). The airfoil's points are unchanged; this run shows them moved.
-       *[curve] Aligned to its fitted curve. The airfoil's points are unchanged; this run shows them moved with it.
+       *[curve] Aligned to its curve. The airfoil's points are unchanged; this run shows them moved with it.
     }
 plots-revert = Revert
-plots-revert-tip = Show this run as fitted, on the airfoil's points as they are.
 plots-chord-off =
     { $case ->
         [nose] On the fitted curve, the nose is { $nose } from (0, 0). This moves this run only.
@@ -287,13 +295,19 @@ plots-fairness-summary-uncounted = { $extrema } extrema, not counted inflections
 # A junction's block; $place is "at the nose", "at x 0.300, upper side"
 # (plots-place-at) or its number.
 plots-junction-head = Junction { $place }
-plots-junction-head-fitted = Junction { $place }, fitted { $continuity }
+# $mix: yes of a mix, which was not fitted.
+plots-junction-head-fitted =
+    { $mix ->
+        [yes] Junction { $place }, { $continuity }
+       *[no] Junction { $place }, fitted { $continuity }
+    }
 plots-junction-caution = Junction { $place }: { $caution }
 plots-fact-gap = Gap
 plots-fact-tangent-angle = Tangent angle
 plots-fact-curvature-jump = Δκ
 plots-fact-curvature-slope-jump = Δ dκ/ds
-# The Junctions group's head: how many and as fitted.
+# The Junctions group's head: how many and as fitted ($fitted: yes, mix of a
+# mix, which was not fitted, or no where the continuity is not known).
 plots-junctions-summary =
     { $fitted ->
         [yes]
@@ -301,6 +315,11 @@ plots-junctions-summary =
                 [one] { $count } junction
                *[other] { $count } junctions
             }, fitted { $continuity }
+        [mix]
+            { $count ->
+                [one] { $count } junction
+               *[other] { $count } junctions
+            }, { $continuity }
        *[no]
             { $count ->
                 [one] { $count } junction
@@ -311,6 +330,7 @@ plots-junctions-summary =
 plots-junctions-summary-jumps =
     { $fitted ->
         [yes] { $count } junction, fitted { $continuity }, jumps
+        [mix] { $count } junction, { $continuity }, jumps
        *[no] { $count } junction, jumps
     }
 # Several junctions, $jumped of them jump.
@@ -318,6 +338,11 @@ plots-junctions-summary-some-jump =
     { $fitted ->
         [yes]
             { $count } junctions, fitted { $continuity }; { $jumped ->
+                [one] { $jumped } jumps
+               *[other] { $jumped } jump
+            }
+        [mix]
+            { $count } junctions, { $continuity }; { $jumped ->
                 [one] { $jumped } jumps
                *[other] { $jumped } jump
             }
