@@ -123,9 +123,9 @@ window-continuity-c0 = C0: Die Abschnitte schließen lückenlos aneinander an, e
 window-continuity-g1 = G1: Die Tangentenrichtung stimmt am Übergang überein (übliche G1-Stetigkeit im CAD)
 window-continuity-g2 = G2: Die Krümmung stimmt am Übergang überein (übliche G2-Stetigkeit im CAD)
 window-continuity-g3 = G3: Die Änderung der Krümmung stimmt am Übergang überein (übliche G3-Stetigkeit im CAD)
-window-continuity-c1 = C1: Die erste Ableitung nach dem Datenparameter stimmt am Übergang überein (strenger als G1, erfordert mehr Kontrollpunkte)
-window-continuity-c2 = C2: Die ersten zwei Ableitungen nach dem Datenparameter stimmen am Übergang überein (strenger als G2, erfordert mehr Kontrollpunkte)
-window-continuity-c3 = C3: Die ersten drei Ableitungen nach dem Datenparameter stimmen am Übergang überein (strenger als G3, erfordert mehr Kontrollpunkte)
+window-continuity-c1 = C1: Die erste Ableitung stimmt am Übergang überein (strenger als G1, erfordert mehr Kontrollpunkte)
+window-continuity-c2 = C2: Die ersten zwei Ableitungen stimmen am Übergang überein (strenger als G2, erfordert mehr Kontrollpunkte)
+window-continuity-c3 = C3: Die ersten drei Ableitungen stimmen am Übergang überein (strenger als G3, erfordert mehr Kontrollpunkte)
 
 # Wo die Punkte eine Ecke haben: $places zählt die Orte auf, jeder mit
 # seiner Präposition; $count ist ihre Anzahl.

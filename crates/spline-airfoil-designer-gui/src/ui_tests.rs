@@ -129,7 +129,7 @@ fn reference_session() {
     finish(&mut h);
     {
         let app = h.state();
-        assert!(app.status.starts_with("Fitted naca2412: 2 × 25 control points, max deviation 4.31e-05, in "), "{}", app.status);
+        assert!(app.status.starts_with("Fitted naca2412: 2 × 25 control points, max deviation 4.72e-05, in "), "{}", app.status);
         assert_eq!(app.projects.runs().len(), 2);
         // The table says so of its run, as of the VarPro run's G3.
         let per_junction = crate::runs::COLUMNS.iter().find(|c| c.name == "Per junction").unwrap();

@@ -712,9 +712,8 @@ fn fit_airfoil(
 /// side), and mixed where it lies, as the application mixes airfoils. With
 /// `align` each is first placed on its own chord, as
 /// `normalized_and_aligned` places it, so the mix is of the shapes at unit
-/// chord. The mix joins its
-/// sections with G0 (a shared point); a higher continuity only where the
-/// fits agree on it. It has no data: no parameters and no errors
+/// chord. Fits joined with C1 to C3 mix into a curve joined so too; of fits
+/// joined with G1 to G3 only the junction point is sure to be shared. It has no data: no parameters and no errors
 /// (`rms_error` NaN).
 #[pyfunction]
 #[pyo3(signature = (fits, weights, align = false))]

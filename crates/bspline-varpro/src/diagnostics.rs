@@ -4,6 +4,7 @@
 use crate::basis::{distinct, linspace, runs};
 use crate::curve::{cross, curvature_and_slope};
 use crate::chain::largest_extent;
+use crate::constraints::end_derivative_coefficients;
 use crate::curve::BSpline;
 use crate::quadrature::{gauss_legendre, on_interval};
 use crate::Vec2;
@@ -497,6 +498,33 @@ pub struct JunctionMeasure {
 pub(crate) fn tangent_angle(a: Vec2, b: Vec2) -> f64 {
     let (ta, tb) = (a.normalize(), b.normalize());
     2.0 * (ta - tb).norm().atan2((ta + tb).norm())
+}
+
+/// How far apart the derivatives of two curves may be at their junction,
+/// as a share of their size, to count as equal ([`parametric_order`]): the
+/// rounding of control points solved and mixed, far below any difference
+/// of a fit's making.
+const SAME_DERIVATIVE: f64 = 1e-9;
+
+/// The highest order `k`, 0 to 3, up to which the derivatives of `a` where
+/// it ends and of `b` where it starts are equal: the parametric continuity
+/// `C^k` the two have, whatever they were fitted or mixed with. A
+/// derivative is measured against the size of the terms it is the sum of
+/// (the control points next to the junction, from the junction).
+pub fn parametric_order(a: &BSpline, b: &BSpline) -> usize {
+    let (pa, pb) = (&a.control_points, &b.control_points);
+    let (Some(&end), Some(&start)) = (pa.last(), pb.first()) else { return 0 };
+    let sum = |coefficients: &[f64], points: &[Vec2], at: Vec2| {
+        let terms = coefficients.iter().zip(points).map(|(c, p)| (p - at) * *c);
+        terms.fold((Vec2::zeros(), 0.0), |(sum, size), t| (sum + t, size + t.norm()))
+    };
+    let equal = |r: usize| {
+        let of = |c: &BSpline| end_derivative_coefficients(&c.knots, c.degree, r);
+        let (Ok((ea, _)), Ok((_, sb))) = (of(a), of(b)) else { return false };
+        let ((da, size_a), (db, size_b)) = (sum(&ea, &pa[pa.len() - r - 1..], end), sum(&sb, pb, start));
+        (da - db).norm() <= SAME_DERIVATIVE * size_a.max(size_b)
+    };
+    (1..=a.degree.min(b.degree).min(3)).take_while(|&r| equal(r)).count()
 }
 
 /// One measure per junction of consecutive curves.

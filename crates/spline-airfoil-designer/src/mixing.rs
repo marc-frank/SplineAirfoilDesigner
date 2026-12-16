@@ -12,9 +12,10 @@
 //! sections are then mixed by the library ([`bspline_varpro::mixing::mix`]):
 //! section `k` of the mix is the weighted sum of the sections `k` at every
 //! parameter, exactly, on the union of their knots, so the mix can have
-//! more control points than any fit. Its junctions are joined with G0 (the
-//! shared junction point) exactly; a higher continuity only where the fits
-//! agree on it, which is why a stored mix says G0 at every junction.
+//! more control points than any fit. Fits joined with C1 to C3 mix into a
+//! curve joined so too; of fits joined with G1 to G3 the junction point is
+//! shared (G0) and nothing more in general. What the mix has is measured
+//! ([`continuity_of`]), and a stored mix says it.
 
 use crate::analysis::fit_report;
 use crate::geometry::{Cut, Outline, Seam};
@@ -199,17 +200,30 @@ pub fn mixed_outline(curves: &[BSpline], per_side: usize, name: &str) -> Result<
     Ok((outline, Cut::on_points(junctions, seams)))
 }
 
+/// The continuity mixed curves have at each junction: `C1` to `C3` as far
+/// as the derivatives agree
+/// ([`bspline_varpro::diagnostics::parametric_order`]), else `G0`, the
+/// shared junction point.
+pub fn continuity_of(curves: &[BSpline]) -> Vec<String> {
+    let order = |w: &[BSpline]| bspline_varpro::diagnostics::parametric_order(&w[0], &w[1]);
+    curves.windows(2).map(|w| match order(w) { 0 => "G0".to_string(), k => format!("C{k}") }).collect()
+}
+
 /// The settings a stored mix says it has: its degree, sections and
-/// largest per-section count, G0 at every junction (what a mix has
-/// exactly), no corners looked for and no Bezier search.
+/// largest per-section count, the continuity its curve has at its
+/// junctions ([`continuity_of`]; one for all, or else each its own), no
+/// corners looked for and no Bezier search.
 pub fn mix_config(fit: &FitResult) -> SplineConfig {
+    let junctions = continuity_of(&fit.curves());
+    let one = junctions.first().filter(|first| junctions.iter().all(|j| j == *first)).cloned();
+    let order = |label: &str| label[1..].parse().unwrap_or(0);
     SplineConfig {
         degree: fit.degree,
         num_control_points: fit.control_points_per_section(),
         num_sections: fit.section_control_points.len(),
-        continuity: ContinuityMode::G0,
-        geometric_continuity: true,
-        junction_continuity: vec![],
+        continuity: one.as_deref().map_or(ContinuityMode::G0, |j| ContinuityMode::from_order(order(j))),
+        geometric_continuity: one.as_deref().is_none_or(|j| j.starts_with('G')),
+        junction_continuity: if one.is_some() { vec![] } else { junctions },
         bezier: false,
         split_at_corners: false,
     }
@@ -454,6 +468,35 @@ mod tests {
         let (outline, _) = stored_mix(&fit, sources(&[0.5, 0.5]), "M", 61).unwrap();
         assert!(crate::geometry::orientation(&outline.coordinates) > 0.0);
         assert!(outline.coordinates[0].y > outline.coordinates[outline.coordinates.len() - 1].y);
+    }
+
+    /// Fits joined with C3 mix into a curve joined with C3, whichever the
+    /// airfoils, their knots and how they lie, and the stored mix says so;
+    /// of fits joined with G3 the mix keeps the junction point alone.
+    #[test]
+    fn a_mix_of_c3_fits_is_c3() {
+        let fitted = |code: &str, sections: usize, geometric: bool, knots| {
+            let points: Vec<Vec2> = bspline_varpro::airfoil::Naca4::new(code, true).unwrap().points(81);
+            let config = SplineConfig { num_sections: sections, geometric_continuity: geometric, ..SplineConfig::default() };
+            let data = AirfoilData::new(points, config.split(), "", code, 16).unwrap();
+            let options = OptimizationConfig { knot_placement: knots, ..OptimizationConfig::default() };
+            run_optimization(&config, &options, &data, &mut Unmonitored).unwrap().fit_result(0.0, false).unwrap()
+        };
+        for sections in [2, 4] {
+            let (a, mut b) = (fitted("2412", sections, false, KnotPlacement::Uniform), fitted("6418", sections, false, KnotPlacement::Free));
+            let (sin, cos) = 0.2f64.sin_cos();
+            b.place(|p| Vec2::new(cos * p.x - sin * p.y, sin * p.x + cos * p.y) * 1.3 + Vec2::new(0.4, -0.1));
+            let mixed = mix(&[(&a, 0.35), (&b, 0.65)]).unwrap();
+            assert_eq!(continuity_of(&mixed.curves()), vec!["C3"; sections - 1]);
+            for j in bspline_varpro::diagnostics::junctions(&mixed.curves()) {
+                assert!(j.tangent_angle < 1e-12 && j.curvature_jump < 1e-8 && j.curvature_slope_jump < 1e-5, "{j:?}");
+            }
+            let (_, run) = stored_mix(&mixed, sources(&[0.35, 0.65]), "M", 61).unwrap();
+            assert_eq!(run.fitted_continuity(), vec!["C3"; sections - 1]);
+            assert!(run.spline_config.junction_continuity.is_empty() && run.spline_config.clone().validated().is_ok());
+        }
+        let g = mix(&[(&fitted("2412", 2, true, KnotPlacement::Uniform), 0.5), (&fitted("6418", 2, true, KnotPlacement::Uniform), 0.5)]).unwrap();
+        assert_eq!(continuity_of(&g.curves()), ["G0"]);
     }
 
     /// Fits of other groups are not mixed; weights must be weights.

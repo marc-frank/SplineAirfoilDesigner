@@ -4,8 +4,8 @@
 //! ends and section `b` starts, the end points coincide and derivatives up
 //! to the junction order are linked. Geometric continuity `G^k` lets the
 //! curves agree after a local reparameterization; parametric continuity
-//! `C^k` is the special case below with `α` the ratio of the sections'
-//! parameter intervals and `b = c = 0`. Neither section is the reference: both are
+//! `C^k` is the special case `α = 1`, `b = c = 0`: the derivatives
+//! themselves agree. Neither section is the reference: both are
 //! reparameterized towards each other by the same amounts, the ending one
 //! with `φ' = α^-½`, `φ'' = -b/2`, `φ''' = -c/2` and the starting one with
 //! `φ' = α^½`, `φ'' = b/2`, `φ''' = c/2`:
@@ -24,25 +24,23 @@
 //! and a symmetric outline gets a symmetric curve (`α = 1`, `c = 0`)
 //! without being asked to.
 //!
-//! Each section runs over `u ∈ [0, 1]`, but its points take an interval
-//! `T_s = Σ |ΔD|^e` of the parameterization they are given (exponent `e`,
-//! [`parameter_measure`]: 0.5 centripetal, 1 chord length), and the
-//! sections' intervals differ. A parametric join is the one of a single
-//! curve over that parameter, cut where the sections meet:
-//! `C_a^(r)(1) / T_a^r = C_b^(r)(0) / T_b^r`, the rows above with
-//! `α = ρ = T_a / T_b` fixed, `ρ^-r/2 C_a^(r) = ρ^r/2 C_b^(r)`. Equating
-//! the derivatives themselves would ask the section of the shorter interval
-//! to cross the join as fast per unit of `u` as the other: where the cut
-//! falls, not the curve, would shape the join. The intervals are those of
-//! the data's own parameterization, not their lengths: with centripetal
-//! parameters the points imply the speed ratio `T_a / T_b`, and a length
-//! ratio would ask the join for another. Reversing the points turns `ρ`
-//! into `1/ρ` and the rows into themselves, and sections of equal
-//! intervals still get equal derivatives.
+//! Parametric continuity is a property of the curve alone: every section
+//! runs over `u ∈ [0, 1]`, and `C^k` says `C_a^(r)(1) = C_b^(r)(0)` up to
+//! order `k`, whatever points were fitted. So every chain joined `C^k`
+//! meets the same linear conditions, and a weighted sum of such chains
+//! ([`crate::mixing`]) meets them too. (The join of one curve over the
+//! points' own parameter, `α = T_a / T_b`, would be another condition for
+//! every airfoil, which a mix of them keeps for none.)
+//!
+//! The points of a section take an interval `T_s = Σ |ΔD|^e` of the
+//! parameterization they are given (exponent `e`, [`parameter_measure`]:
+//! 0.5 centripetal, 1 chord length). Their ratio `ρ = T_a / T_b` is the
+//! speed ratio the points imply: a geometric junction's `α` starts there
+//! and is pulled towards it.
 //!
 //! `C` is linear in the control points for any shape parameters, so the fit stays separable per
 //! coordinate. `α` is kept within a factor [`ALPHA_RANGE`] of the interval
-//! between 1 (equal derivatives) and the ratio `ρ` (the parametric join):
+//! between 1 (equal derivatives) and the ratio `ρ` of the points:
 //! `ln α = m + h·tanh(a/h)`. Unbounded, `α` could collapse to 0 and make the
 //! join degenerate (any curvature satisfies "G2" at zero speed).
 
@@ -336,15 +334,10 @@ impl ChainConstraints {
         self.slots.iter().filter(|(_, s)| *s == Shape::Alpha).count()
     }
 
-    /// `(α, b, c)` per junction: `(ρ, 0, 0)` for parametric joins, with
-    /// `ρ` the interval ratio of their sections, and `(1, 0, 0)` for order 0.
+    /// `(α, b, c)` per junction: `(1, 0, 0)` for parametric joins and for
+    /// order 0.
     pub fn shape_values(&self, theta: &[f64]) -> Vec<[f64; 3]> {
-        let mut values: Vec<[f64; 3]> = self
-            .junctions
-            .iter()
-            .enumerate()
-            .map(|(j, jn)| [if jn.order > 0 && !jn.geometric { self.ratio(j) } else { 1.0 }, 0.0, 0.0])
-            .collect();
+        let mut values = vec![[1.0, 0.0, 0.0]; self.junctions.len()];
         for (i, &(j, shape)) in self.slots.iter().enumerate() {
             match shape {
                 Shape::Alpha => values[j][0] = alpha(theta[i], self.ratio(j)).0,
@@ -438,9 +431,8 @@ impl ChainConstraints {
                 continue;
             }
             let (ia, ib, ig) = (self.slot(j, Shape::Alpha), self.slot(j, Shape::Beta), self.slot(j, Shape::Gamma));
-            // A parametric join has no slot: its α is the interval ratio, the
-            // join of one curve over the data's parameter.
-            let (al, dal) = ia.map_or((self.ratio(j), 0.0), |i| alpha(theta[i], self.ratio(j)));
+            // A parametric join has no slot: its derivatives are equal.
+            let (al, dal) = ia.map_or((1.0, 0.0), |i| alpha(theta[i], self.ratio(j)));
             let be = ib.map_or(0.0, |i| theta[i]);
             let ga = ig.map_or(0.0, |i| theta[i]);
             let start_row = |order: usize| {
@@ -595,63 +587,9 @@ mod tests {
         }
     }
 
-    /// Points along the x axis from `x0`, `count` of them `step` apart: a
-    /// section whose interval in exponent `e` is `(count - 1) * step^e`.
-    fn line(x0: f64, count: usize, step: f64) -> Vec<Vec2> {
-        (0..count).map(|i| Vec2::new(x0 + i as f64 * step, 0.0)).collect()
-    }
-
-    /// Control points of one degree-5 Bézier curve cut at `t` (de
-    /// Casteljau): the pieces over `[0, t]` and `[t, 1]`, each on `[0, 1]`.
-    fn cut_bezier(control: &[Vec2], t: f64) -> (Vec<Vec2>, Vec<Vec2>) {
-        let mut rows = vec![control.to_vec()];
-        while rows.last().unwrap().len() > 1 {
-            let last = rows.last().unwrap();
-            rows.push(last.windows(2).map(|w| w[0] * (1.0 - t) + w[1] * t).collect());
-        }
-        let first = rows.iter().map(|r| r[0]).collect();
-        let second = rows.iter().rev().map(|r| r[r.len() - 1]).collect();
-        (first, second)
-    }
-
-    /// A parametric join is that of one curve over the data's parameter: a
-    /// Bézier curve cut at `t` meets every row of C3 exactly when the
-    /// sections' intervals in the points' parameterization are as `t` to
-    /// `1 - t`, centripetal or chord length, and not when they are measured
-    /// in the other one.
-    #[test]
-    fn a_parametric_junction_is_one_curve_cut_by_its_parameter() {
-        let curve: Vec<Vec2> = (0..6).map(|i| Vec2::new(i as f64, ((i * i * 3) % 5) as f64 - 1.7)).collect();
-        let knots = vec![open_uniform_knots(5, 6).unwrap(); 2];
-        let junction = vec![Junction::new(3, false, false).unwrap()];
-        let free = End { fixed: false };
-        // Ten steps of a section whose interval in exponent `e` is `m`.
-        let step = |m: f64, e: f64| (m / 10.0).powf(1.0 / e);
-        let residual = |t: f64, measures: (f64, f64), e: f64, built: f64| {
-            let (a, b) = cut_bezier(&curve, t);
-            let (first, second) = (step(measures.0, e), step(measures.1, e));
-            let sections = [line(0.0, 11, first), line(10.0 * first, 11, second)];
-            let chain = ChainConstraints::new(&sections, &knots, 5, junction.clone(), free, free, built).unwrap();
-            let rows = chain.build(&[]);
-            let p = DMatrix::from_fn(12, 2, |i, k| if i < 6 { a[i][k] } else { b[i - 6][k] });
-            (rows.c * p).abs().max()
-        };
-        for (e, other) in [(CENTRIPETAL, 1.0), (1.0, CENTRIPETAL)] {
-            assert!(residual(0.3, (0.3, 0.7), e, e) < 1e-12, "{e}: {:e}", residual(0.3, (0.3, 0.7), e, e));
-            assert!(residual(0.8, (2.4, 0.6), e, e) < 1e-12, "{e}: {:e}", residual(0.8, (2.4, 0.6), e, e));
-            assert!(residual(0.5, (1.0, 1.0), e, e) < 1e-12);
-            // Cut at another place than the intervals say, the rows see the kink.
-            assert!(residual(0.3, (0.5, 0.5), e, e) > 1e-2);
-            // Measured in the other parameterization, the intervals are not the cut's.
-            assert!(residual(0.3, (0.3, 0.7), e, other) > 1e-2, "{e}: {:e}", residual(0.3, (0.3, 0.7), e, other));
-        }
-    }
-
-    /// A parametric junction between sections of intervals `T_a`, `T_b`
-    /// asks `ρ^-r/2 C_a^(r)(1) = ρ^r/2 C_b^(r)(0)`, `ρ = T_a / T_b`, not
-    /// equal derivatives; listed from the other end it asks the same of the
-    /// same control points; between sections of equal intervals it equates
-    /// the derivatives.
+    /// A parametric junction equates the derivatives themselves, whatever
+    /// intervals the sections' points take; listed from the other end it
+    /// asks the same of the same control points.
     #[test]
     fn a_parametric_junction_has_no_direction() {
         let first: Vec<Vec2> = (0..10).map(|i| Vec2::new(1.0 - i as f64 / 9.0, 0.1 * (i as f64).sin())).collect();
@@ -662,12 +600,12 @@ mod tests {
         let control: Vec<f64> = (0..18).map(|i| ((i * i * 7 + 3) % 11) as f64 - 0.37 * i as f64).collect();
         let listed_back: Vec<f64> = control.iter().rev().copied().collect();
         let free = End { fixed: false };
-        // The row of order `r` with the end and start coefficients scaled.
-        let scaled = |r: usize, end_scale: f64, start_scale: f64| {
+        // The difference of the derivatives of order `r`.
+        let plain = |r: usize| {
             let (end, start) = end_derivative_coefficients(&knots[0], 5, r).unwrap();
             let mut row = vec![0.0; 18];
-            end.iter().enumerate().for_each(|(k, c)| row[9 - r - 1 + k] += end_scale * c);
-            start.iter().enumerate().for_each(|(k, c)| row[9 + k] -= start_scale * c);
+            end.iter().enumerate().for_each(|(k, c)| row[9 - r - 1 + k] += c);
+            start.iter().enumerate().for_each(|(k, c)| row[9 + k] -= c);
             row
         };
         let rho = parameter_measure(&first, CENTRIPETAL) / parameter_measure(&second, CENTRIPETAL);
@@ -677,10 +615,7 @@ mod tests {
             let forward = ChainConstraints::new(&[first.clone(), second.clone()], &knots, 5, junction.clone(), free, free, CENTRIPETAL).unwrap();
             let rows = forward.build(&[]).c;
             for r in 1..=order {
-                let (want, plain) = (scaled(r, rho.powf(-0.5 * r as f64), rho.powf(0.5 * r as f64)), scaled(r, 1.0, 1.0));
-                let biggest = plain.iter().fold(0.0f64, |m, v| m.max(v.abs()));
-                assert!(rows.row(r).iter().zip(&want).all(|(a, b)| (a - b).abs() < 1e-12 * biggest), "C{order} order {r}");
-                assert!(rows.row(r).iter().zip(&plain).any(|(a, b)| (a - b).abs() > 0.1 * biggest), "C{order} order {r}: equal derivatives");
+                assert!(rows.row(r).iter().zip(&plain(r)).all(|(a, b)| a == b), "C{order} order {r}");
             }
             let reverse = ChainConstraints::new(&[backwards(&second), backwards(&first)], &knots, 5, junction.clone(), free, free, CENTRIPETAL).unwrap();
             let one = forward.build(&[]).c * DMatrix::from_column_slice(18, 1, &control);
@@ -690,14 +625,12 @@ mod tests {
                 let sign = if row % 2 == 0 { -1.0 } else { 1.0 };
                 assert!((one[(row, 0)] - sign * other[(row, 0)]).abs() < 1e-10 * (1.0 + one[(row, 0)].abs()), "C{order} row {row}");
             }
-            // Of equal intervals, the rows are the derivatives' differences.
-            let even = [line(0.0, 10, 0.1), line(0.9, 10, 0.1)];
-            let rows = ChainConstraints::new(&even, &knots, 5, junction, free, free, CENTRIPETAL).unwrap().build(&[]).c;
-            for r in 1..=order {
-                let plain = scaled(r, 1.0, 1.0);
-                assert!(rows.row(r).iter().zip(&plain).all(|(a, b)| (a - b).abs() < 1e-12 * (1.0 + b.abs())), "C{order} order {r}");
-            }
         }
+    }
+
+    /// Points along the x axis from `x0`, `count` of them `step` apart.
+    fn line(x0: f64, count: usize, step: f64) -> Vec<Vec2> {
+        (0..count).map(|i| Vec2::new(x0 + i as f64 * step, 0.0)).collect()
     }
 
     /// A section whose points all coincide is refused at any scale: it

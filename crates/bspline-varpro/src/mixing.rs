@@ -12,9 +12,13 @@
 //! it must be the same.
 //!
 //! The junctions of the mix join as every chain's do where the chains share
-//! the continuity in the same terms: a shared junction point (G0) always,
-//! a higher order only where the chains agree on it (equal tangent
-//! directions and speed ratios, and so on). The mix is not refitted.
+//! the continuity in the same terms. Parametric continuity is such: chains
+//! joined `C^k` (equal derivatives) make a mix joined `C^k`, as a
+//! derivative of the sum is the sum of the derivatives. Geometric
+//! continuity is not: of `G^k` chains only the shared junction point (G0)
+//! is sure, more only where they agree on it (equal tangent directions and
+//! speed ratios, and so on). The mix is not refitted;
+//! [`crate::diagnostics::parametric_order`] says what it has.
 
 use crate::curve::BSpline;
 use crate::{bail, Result};

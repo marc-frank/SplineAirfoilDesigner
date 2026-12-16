@@ -381,6 +381,10 @@ pub struct Facts {
     pub camber: Option<(f64, f64)>,
     /// The leading edge's radius in chords; 0, a sharp one.
     pub leading_edge_radius: Option<f64>,
+    /// The continuity the mix has at its junctions
+    /// ([`core::continuity_of`]), one where all have it; none with one
+    /// section.
+    pub continuity: Vec<String>,
     /// The largest tangent angle at a junction, in degrees, and the
     /// largest jump of the curvature, times the chord; none with one
     /// section.
@@ -402,7 +406,12 @@ impl Facts {
         let radius = airfoil::leading_edge_radius(curves) / chord;
         let junctions = diagnostics::junctions(curves);
         let largest = |f: fn(&diagnostics::JunctionMeasure) -> f64| junctions.iter().map(f).filter(|v| v.is_finite()).reduce(f64::max);
+        let mut continuity = core::continuity_of(curves);
+        if continuity.iter().all(|c| *c == continuity[0]) {
+            continuity.truncate(1);
+        }
         Facts {
+            continuity,
             thickness: shape.as_ref().map(|s| (s.max_thickness, s.max_thickness_x)),
             camber: shape.as_ref().map(|s| (s.max_camber, s.max_camber_x)),
             leading_edge_radius: Some(radius).filter(|r| r.is_finite()),
@@ -1684,6 +1693,9 @@ impl App {
         }
         if let Some(r) = facts.leading_edge_radius {
             rows.push((i18n::t("plots-fact-leading-edge-radius"), radius_text(r, ".6g")));
+        }
+        if !facts.continuity.is_empty() {
+            rows.push((i18n::t("plots-fact-continuity"), facts.continuity.join(", ")));
         }
         if let Some(a) = facts.tangent_angle {
             rows.push((i18n::t("mixing-fact-tangent-angle"), number(a, ".2e") + "°"));

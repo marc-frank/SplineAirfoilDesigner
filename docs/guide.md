@@ -49,7 +49,9 @@ What SplineAirfoilDesigner does, feature by feature. The
 - **Mixing** (View > Mixing, Ctrl+2): mix the fits of any number of airfoils of
   a project that share a degree and a number of sections, by weights set
   on a radar chart or typed, with locks and equal shares. The mix is
-  exact: its control points are the weighted sum of the fits'. The view
+  exact: its control points are the weighted sum of the fits'. Fits joined
+  with C3 mix into a curve that is C3 at its junctions; of fits joined
+  with G3 only the junction point is kept (the column says which). The view
   is laid out as Fitting's: the radar chart, the mix's name and its
   thickness, camber, leading-edge radius and junctions in the left
   column; the mix's profile over its sources with Fitting's legend strip;

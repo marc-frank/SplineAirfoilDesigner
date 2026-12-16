@@ -1203,6 +1203,26 @@ fn the_mix_takes_the_fits_as_they_lie() {
     assert_eq!(align(None), (read, mixed));
 }
 
+/// The column says which continuity the mix has at its junctions: of G3
+/// fits the shared point (G0), of C3 fits C3.
+#[test]
+fn the_column_says_the_mix_s_continuity() {
+    let mut h = three_mixed();
+    let continuity = |h: &mut Harness<'static, App>| h.state_mut().current_mix().unwrap().unwrap().facts.continuity.clone();
+    assert_eq!(continuity(&mut h), ["G0"]);
+    assert!(says(&h, "Continuity") && says(&h, "G0"));
+    h.state_mut().set_mode(Mode::Fitting);
+    h.state_mut().settings.geometric = false;
+    h.run_steps(2);
+    h.state_mut().fit_airfoils(false);
+    finish(&mut h);
+    h.state_mut().set_mode(Mode::Mixing);
+    h.run_steps(3);
+    assert_eq!(continuity(&mut h), ["C3"]);
+    assert!(says(&h, "C3"));
+    shot(&mut h, "mixing_c3");
+}
+
 /// An airfoil whose points lie off unit chord, not aligned either, has an
 /// alert mark after its name, and the table's bar counts it: the mix takes
 /// it as it lies.

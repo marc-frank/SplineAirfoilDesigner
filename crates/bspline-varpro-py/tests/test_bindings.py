@@ -127,6 +127,9 @@ def test_mix_is_the_weighted_sum_of_the_fits(naca2412):
     raw = bv.mix([a, b], [0.5, 0.5])
     expected = [(0.5 * (p[0] + q[0]), 0.5 * (p[1] + q[1])) for p, q in zip(a.evaluate(u), b.evaluate(u))]
     assert [v for p in raw.evaluate(u) for v in p] == pytest.approx([v for p in expected for v in p], abs=1e-12)
+    # Parametric continuity is kept by the mix: equal derivatives.
+    c3 = bv.mix([bv.fit(bv.split_sections(p, 2), 10, continuity="C3") for p in (naca2412, naca0012)], [0.3, 0.7])
+    assert c3.measure()["junctions"][0]["tangent_angle"] < 1e-10
     # Points listed clockwise: the fit is mixed in Selig order all the same.
     clockwise = bv.fit(bv.split_sections(naca0012[::-1], 2), 9, knots="free")
     turned = bv.mix([a, clockwise], [0.25, 0.75], align=True)

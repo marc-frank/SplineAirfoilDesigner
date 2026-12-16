@@ -1046,7 +1046,7 @@ pub(crate) mod tests {
         let config = SplineConfig { continuity: ContinuityMode::G2, geometric_continuity: false, ..reference_config() };
         let options = OptimizationConfig { optimizer: OptimizerType::DirectLsq, ..options };
         let r = run_optimization(&config, &options, &airfoil, &mut Unmonitored).unwrap();
-        assert!(close(r.error, 1.893e-5), "{}", r.error);
+        assert!(close(r.error, 1.897e-5), "{}", r.error);
         assert_eq!((r.iterations, r.evaluations), (1, 1));
         assert_eq!(r.section_control_points.iter().map(Vec::len).collect::<Vec<_>>(), vec![25, 25]);
     }
