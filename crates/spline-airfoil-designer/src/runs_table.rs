@@ -353,7 +353,7 @@ pub const COLUMNS: [Column; 36] = [
         log: false,
         format: Format::Plain,
         kind: Kind::Text,
-        value: |r, _| Cell::Text(r.spline_config.continuity_set()),
+        value: |r, _| Cell::Text(crate::optimize::continuity_set(&r.spline_config, &r.optimization_config)),
         applies: junctions,
     },
     Column {
@@ -759,18 +759,31 @@ mod tests {
         assert_eq!(capitalized("centripetal"), "Centripetal");
     }
 
-    /// The Continuity column says the label the settings show: C3 of a
-    /// parametric run, G3 of a geometric one.
+    /// The Continuity column says the label the run was set to: C3 of a
+    /// parametric run, G3 of a geometric one; C3 of every Direct LSQ run,
+    /// which has no other type; and of junctions set one by one theirs.
     #[test]
     fn the_continuity_is_labelled_by_its_type() {
         let project = crate::project::v3::open(include_bytes!("../tests/fixtures/format4.splineairfoil").to_vec()).unwrap().finish().unwrap().project;
         let run = project.runs.iter().find(|r| r.spline_config.num_sections > 1).expect("a run of two sections");
         let column = COLUMNS.iter().find(|c| c.name == "Continuity").unwrap();
-        for (geometric, label) in [(false, "C3"), (true, "G3")] {
+        use OptimizerType::{DirectLsq, VarPro};
+        let cases: [(_, _, &[&str], _); 7] = [
+            (VarPro, false, &[], "C3"),
+            (VarPro, true, &[], "G3"),
+            (DirectLsq, false, &[], "C3"),
+            (DirectLsq, true, &[], "C3"),
+            (VarPro, true, &["C2", "C2"], "C2"),
+            (VarPro, true, &["C3", "C0"], "C3, C0"),
+            (DirectLsq, true, &["G2", "G2"], "C3"),
+        ];
+        for (optimizer, geometric, listed, label) in cases {
             let mut run = (**run).clone();
+            run.optimization_config.optimizer = optimizer;
             run.spline_config.continuity = crate::models::ContinuityMode::G3;
             run.spline_config.geometric_continuity = geometric;
-            assert!(matches!(column.cell(&run, Of::airfoil(None)), Cell::Text(t) if t == label));
+            run.spline_config.junction_continuity = listed.iter().map(|s| s.to_string()).collect();
+            assert_eq!(column.cell(&run, Of::airfoil(None)), Cell::Text(label.into()), "{optimizer:?} {geometric} {listed:?}");
         }
     }
 

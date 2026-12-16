@@ -285,20 +285,17 @@ impl SplineConfig {
         minimum_control_points(&self.junction_orders(), self.degree)
     }
 
-    /// The continuity set for every junction, as its label: `G3`, or `C3`
-    /// where it is parametric.
+    /// The continuity set, as its label: `G3`, or `C3` where it is
+    /// parametric; of junctions set one by one, which take nothing from it,
+    /// theirs: `C2` where all have it, else each its own (`C3, C0, C3`).
+    /// What a fit joins them with is of its method too:
+    /// [`crate::optimize::continuity_set`].
     pub fn continuity_set(&self) -> String {
-        format!("{}{}", if self.geometric_continuity { "G" } else { "C" }, &self.continuity.name()[1..])
-    }
-
-    /// The continuity label of the configuration: the per-junction specs
-    /// joined by `, `, else the mode name.
-    pub fn continuity_label(&self) -> String {
-        let specs = self.junction_specs();
-        if specs.is_empty() {
-            self.continuity.name().to_string()
-        } else {
-            specs.join(", ")
+        let listed = &self.junction_continuity;
+        match listed.first() {
+            Some(one) if listed.iter().all(|s| s == one) => one.clone(),
+            Some(_) => listed.join(", "),
+            None => format!("{}{}", if self.geometric_continuity { 'G' } else { 'C' }, self.continuity.order()),
         }
     }
 }

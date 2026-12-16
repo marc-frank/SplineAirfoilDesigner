@@ -111,6 +111,9 @@ fitting-failures-last = Das Meldungsprotokoll führt die letzten { $count } auf.
 fitting-open-airfoil-first = Ein Profil öffnen, um es anzupassen (Strg+O)
 fitting-start-count = { $name } wird angepasst: { $counts } Kontrollpunkte, Grad { $degree }, Stetigkeit { $mode }
 fitting-start-tolerance = { $name } wird auf Toleranz { $tolerance } angepasst, Grad { $degree }, Stetigkeit { $mode }
+# The same for one section, which has no junction to join.
+fitting-start-count-one = { $name } wird angepasst: { $counts } Kontrollpunkte, Grad { $degree }
+fitting-start-tolerance-one = { $name } wird auf Toleranz { $tolerance } angepasst, Grad { $degree }
 fitting-cancelled-before-step = { $name } vor dem ersten Schritt abgebrochen
 fitting-fit-failed = Die Anpassung ist fehlgeschlagen: { $reason }
 fitting-kept-search = { $text }. Das Projekt behält die bereits abgeschlossene Suche mit diesen Einstellungen.

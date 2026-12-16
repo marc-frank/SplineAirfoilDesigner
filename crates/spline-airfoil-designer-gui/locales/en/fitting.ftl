@@ -99,6 +99,9 @@ fitting-open-airfoil-first = Open an airfoil to fit it (Ctrl+O)
 # The status line as a fit starts. $mode: G3, or each junction's ("G3, G0").
 fitting-start-count = Fitting { $name }: { $counts } control points, degree { $degree }, { $mode } continuity
 fitting-start-tolerance = Fitting { $name } to tolerance { $tolerance }, degree { $degree }, { $mode } continuity
+# The same for one section, which has no junction to join.
+fitting-start-count-one = Fitting { $name }: { $counts } control points, degree { $degree }
+fitting-start-tolerance-one = Fitting { $name } to tolerance { $tolerance }, degree { $degree }
 fitting-cancelled-before-step = Cancelled { $name } before its first step
 fitting-fit-failed = The fit failed: { $reason }
 # $text: how the fit ended (fitting-fitted).

@@ -481,10 +481,9 @@ fn range_of(w: &IntSweep) -> String {
 pub(crate) fn fit_words(c: &SplineConfig, o: &OptimizationConfig, counts: Option<&[usize]>) -> String {
     let sections = c.num_sections.max(1);
     let count = count_text(counts.unwrap_or(&vec![c.num_control_points; sections]));
-    let letter = if o.optimizer == OptimizerType::VarPro && c.geometric_continuity { 'G' } else { 'C' };
     let degree = c.degree.to_string();
     if sections > 1 {
-        let continuity = format!("{letter}{}", c.continuity.order());
+        let continuity = spline_airfoil_designer::optimize::continuity_set(c, o);
         i18n::tf("window-fit-words-joined", &[("count", count.into()), ("degree", degree.into()), ("continuity", continuity.into())])
     } else {
         i18n::tf("window-fit-words", &[("count", count.into()), ("degree", degree.into())])

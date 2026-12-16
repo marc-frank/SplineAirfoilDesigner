@@ -365,6 +365,17 @@ pub fn fitted_junctions(config: &SplineConfig, options: &OptimizationConfig, sea
     }
 }
 
+/// The continuity set for a fit with these settings, as its label, corners
+/// aside: [`SplineConfig::continuity_set`], and of Direct LSQ, which joins
+/// every junction parametrically with the one order set, `C{order}`
+/// whatever type or list the settings hold.
+pub fn continuity_set(config: &SplineConfig, options: &OptimizationConfig) -> String {
+    match options.optimizer {
+        OptimizerType::VarPro => config.continuity_set(),
+        OptimizerType::DirectLsq => format!("C{}", config.continuity.order()),
+    }
+}
+
 impl Chain {
     pub fn new(config: &SplineConfig, options: &OptimizationConfig, airfoil: &AirfoilData) -> Result<Self> {
         if options.optimizer == OptimizerType::VarPro {

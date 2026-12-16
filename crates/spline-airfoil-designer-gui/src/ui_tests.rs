@@ -175,6 +175,22 @@ fn reference_session() {
     shot(&mut h, "10_columns");
 }
 
+/// One section has no junction: the status line of its fit names no
+/// continuity (it said G3 whatever was set).
+#[test]
+fn a_fit_of_one_section_names_no_continuity() {
+    let mut h = harness();
+    h.run_steps(3);
+    h.state_mut().new_naca_airfoil("2412", 81, true);
+    h.run_steps(2);
+    h.state_mut().settings.sections.value.set(1);
+    h.run_steps(2);
+    h.state_mut().on_fit();
+    assert_eq!(h.state().status, "Fitting naca2412: 10 control points, degree 5");
+    h.state_mut().on_cancel();
+    finish(&mut h);
+}
+
 /// The empty window says how to start: the invitation (section 11 of the
 /// design) takes the place of the profile and its legend strip, "Start
 /// with an airfoil" over the three ways with their keys, the drop line and

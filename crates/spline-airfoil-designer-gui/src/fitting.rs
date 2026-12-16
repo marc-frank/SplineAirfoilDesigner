@@ -520,21 +520,25 @@ impl App {
         // The status line announces the fit in its own words for a frame,
         // then the fit starts; its progress is the Fit area's.
         // Every junction as it will be joined: a corner of the data with G0
-        // (C0), every junction of a Direct LSQ fit with C continuity.
+        // (C0), every junction of a Direct LSQ fit with C continuity. One
+        // section has none to join, and the words name no continuity.
         let specs = fitted_junctions(&config, &opt, &airfoil.seams);
-        let mode = if specs.is_empty() { format!("G{}", config.continuity.order()) } else { specs.join(", ") };
-        let mut args = vec![("name", airfoil.display_name().into()), ("degree", config.degree.to_string().into()), ("mode", mode.into())];
+        let joined = !specs.is_empty();
+        let mut args = vec![("name", airfoil.display_name().into()), ("degree", config.degree.to_string().into())];
+        if joined {
+            args.push(("mode", specs.join(", ").into()));
+        }
         let id = match opt.tolerance {
             Some(t) => {
                 args.push(("tolerance", number(t, ".3g").into()));
-                "fitting-start-tolerance"
+                if joined { "fitting-start-tolerance" } else { "fitting-start-tolerance-one" }
             }
             None => {
                 // The control points each section gets: a section at a
                 // corner takes of the count what its points determine ("25, 12").
                 let counts = spline_airfoil_designer::optimize::fitted_counts(&config, &opt, &airfoil).unwrap_or_else(|_| vec![config.num_control_points; config.num_sections.max(1)]);
                 args.push(("counts", crate::sidebar::count_text(&counts).into()));
-                "fitting-start-count"
+                if joined { "fitting-start-count" } else { "fitting-start-count-one" }
             }
         };
         self.set_status(i18n::tf(id, &args));
