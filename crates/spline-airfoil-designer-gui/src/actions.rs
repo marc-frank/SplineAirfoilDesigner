@@ -1982,8 +1982,9 @@ impl App {
         let path = path.as_path();
         let LoadedProject { project, warnings } = loaded;
         let (airfoil_count, run_count) = (project.airfoils.len(), project.runs.len());
-        // The run of the highest number: the work as it was left.
-        let last = project.runs.last().map(|r| (**r).clone());
+        // The fitted run of the highest number: the work as it was left. A
+        // mix has no settings to go on with.
+        let last = project.runs.iter().rfind(|r| !r.is_mix()).map(|r| (**r).clone());
         let first_airfoil = project.airfoils.first().map(|a| a.key);
         self.clear_airfoil();
         self.projects = crate::explorer::Projects::default();
@@ -2001,7 +2002,8 @@ impl App {
         if let Some(key) = first.as_ref().map(|(_, run)| run.airfoil).or(first_airfoil) {
             self.show_airfoil(key);
         }
-        // The sidebar has the settings of the last run, as they were set.
+        // The sidebar has the settings of the last run fitted, as they were
+        // set.
         if let Some(last) = &last {
             self.apply_run_settings(last);
         }

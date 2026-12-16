@@ -2314,3 +2314,124 @@ fn the_words_of_a_mix_and_of_a_fit() {
     assert_eq!(said("dialogs-cad-what-run", "no"), "Die angepasste Kurve von a, Lauf 5, als exakte B-Splines exportieren.");
     assert!(tf("plots-shown-aligned", &[("to", "curve".into())]).starts_with("An seiner Kurve ausgerichtet. "));
 }
+
+/// A stored mix was not fitted, so it has no fit settings: with it shown
+/// the state line says so and no row is ticked, whatever the fields hold,
+/// and Load settings is not available for it, with that reason, in the
+/// head, the log, the Fit menu and the row menu; Enter and a double-click
+/// say it and change nothing. A fit of its outline is a run as any.
+#[test]
+fn a_stored_mix_has_no_settings_to_compare_or_load() {
+    let mut h = three_mixed();
+    let (number, key) = stored(&mut h);
+    let fit = h.state().projects.runs().iter().rev().find(|r| !r.is_mix()).unwrap().number;
+    h.state_mut().set_mode(Mode::Fitting);
+    h.state_mut().explorer.open_airfoils.insert(key);
+    let line = format!("Run {number} is a mix and has no fit settings");
+    let loads = |h: &Harness<'static, App>| h.query_all_by_label("Load settings").map(|n| !n.accesskit_node().is_disabled()).collect::<Vec<_>>();
+    // Its own row, and its airfoil's, whose best run it is.
+    for row in [Row::Run(number), Row::Airfoil(key)] {
+        for corners in [true, false] {
+            h.state_mut().settings.corners = corners;
+            h.state_mut().select_run(row);
+            h.run_steps(3);
+            assert_eq!(h.state().projects.shown_run, Some(number));
+            assert!(says(&h, &line));
+            assert_eq!(h.state().ticked(), Vec::<&str>::new());
+            assert_eq!(loads(&h), [false, false], "the head's and the log's icon");
+        }
+        let before = h.state().settings.clone();
+        h.state_mut().set_status("");
+        h.state_mut().load_settings(row);
+        assert_eq!((h.state().status.as_str(), &h.state().settings), (line.as_str(), &before));
+    }
+    h.state_mut().settings.corners = true;
+    h.state_mut().select_run(Row::Run(number));
+    h.run_steps(3);
+    shot(&mut h, "mixing_stored_settings");
+    let before = h.state().settings.clone();
+    // Enter in the log, and a double-click on the row.
+    h.ctx.memory_mut(|m| m.request_focus(crate::log::table_focus()));
+    h.state_mut().set_status("");
+    crate::ui_tests::key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    assert_eq!((h.state().status.as_str(), &h.state().settings), (line.as_str(), &before));
+    h.state_mut().set_status("");
+    let at = crate::ui_tests::run_cell(&h, &number.to_string()).expect("the mix's row").center();
+    crate::ui_tests::double_click_at(&mut h, at.x, at.y);
+    assert_eq!((h.state().status.as_str(), &h.state().settings), (line.as_str(), &before));
+    // The row menu, then the Fit menu: their items beside the two icons.
+    for pressed in [true, false] {
+        h.input_mut().events.push(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Secondary, pressed, modifiers: Default::default() });
+        h.run_steps(1);
+    }
+    h.run_steps(2);
+    assert_eq!(loads(&h), [false, false, false]);
+    crate::ui_tests::key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    h.get_by_label("Fit").click();
+    h.run_steps(3);
+    assert_eq!(loads(&h), [false, false, false]);
+    crate::ui_tests::key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    // A run that was fitted is compared and loaded as before.
+    h.state_mut().select_run(Row::Run(fit));
+    h.run_steps(3);
+    assert!(says(&h, &format!("Same as run {fit}")));
+    h.state_mut().settings.corners = false;
+    h.run_steps(2);
+    assert!(says(&h, &format!("Differs from run {fit} in corners")));
+    assert_eq!(h.state().ticked(), ["corners"]);
+    assert_eq!(loads(&h), [true, true]);
+    // So is a fit of the mix's outline.
+    h.state_mut().select_run(Row::Run(number));
+    h.state_mut().on_fit();
+    finish(&mut h);
+    let own = h.state().projects.shown().unwrap().clone();
+    assert!(own.airfoil == key && !own.is_mix());
+    assert!(says(&h, &format!("Same as run {}", own.number)));
+    h.state_mut().settings.corners = true;
+    h.run_steps(2);
+    assert_eq!(h.state().ticked(), ["corners"]);
+    h.state_mut().load_settings(Row::Run(own.number));
+    assert!(!h.state().settings.corners);
+}
+
+/// A mix is no point of a sweep over settings its stored ones happen to
+/// equal, where it would stand for a fit that was never made.
+#[test]
+fn a_stored_mix_is_no_point_of_a_sweep() {
+    use crate::settings::Axis;
+    let mut h = three_mixed();
+    let (number, _) = stored(&mut h);
+    h.state_mut().set_mode(Mode::Fitting);
+    h.state_mut().select_run(Row::Run(number));
+    let points = |h: &Harness<'static, App>| {
+        let run = h.state().projects.run(number).unwrap();
+        h.state().sweep_series(&run.spline_config, &run.optimization_config, &[Axis::ControlPoints], Axis::ControlPoints).len()
+    };
+    assert_eq!(points(&h), 0);
+    // Its outline fitted with these very settings is one.
+    h.state_mut().settings.corners = false;
+    h.state_mut().on_fit();
+    finish(&mut h);
+    assert!(!h.state().projects.shown().unwrap().is_mix());
+    assert_eq!(points(&h), 1);
+}
+
+/// A project opened goes on with the settings of its last run fitted, not
+/// with those of a mix stored after it.
+#[test]
+fn a_project_opens_with_the_settings_of_its_last_fit() {
+    let mut h = three_mixed();
+    stored(&mut h);
+    let fitted = h.state().projects.runs().iter().rev().find(|r| !r.is_mix()).unwrap().spline_config.clone();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mixed.splineairfoil");
+    h.state_mut().projects.path = Some(path.clone());
+    h.state_mut().on_save_project();
+    h.run_steps(2);
+    let mut h = crate::ui_tests::harness();
+    assert_ne!(h.state().settings.spline_config().unwrap(), fitted, "the defaults");
+    assert!(h.state_mut().open_project(&path));
+    h.run_steps(3);
+    assert!(h.state().projects.runs().last().unwrap().is_mix());
+    assert_eq!(h.state().settings.spline_config().unwrap(), fitted);
+}

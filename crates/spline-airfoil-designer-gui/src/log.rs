@@ -1628,8 +1628,9 @@ impl App {
             if widgets::named_icon_button(ui, &p, Glyph::Delete, !fitting && k > 0, i18n::s("runlog-delete"), tip).clicked() {
                 self.confirm_delete_runs();
             }
-            let tip = crate::i18n::s("log-load-settings-tip");
-            if widgets::named_icon_button(ui, &p, Glyph::LoadSettings, !fitting && k == 1, i18n::s("runlog-load-settings"), tip).clicked() {
+            let mix = self.projects.selected.iter().next().filter(|_| k == 1).and_then(|&row| self.mix_without_settings(row));
+            let tip = mix.as_deref().unwrap_or(crate::i18n::s("log-load-settings-tip"));
+            if widgets::named_icon_button(ui, &p, Glyph::LoadSettings, !fitting && k == 1 && mix.is_none(), i18n::s("runlog-load-settings"), tip).clicked() {
                 let row = *self.projects.selected.iter().next().unwrap();
                 self.load_settings(row);
             }
@@ -2135,9 +2136,11 @@ impl App {
         entries.extend([(i18n::s("runlog-menu-align"), ""), (i18n::s("runlog-menu-copy"), keys[1].as_str()), (i18n::s("runlog-menu-delete"), keys[2].as_str())]);
         let m = crate::app::MenuLayout::of(ui, &entries).with_submenus();
         let mut chosen = None;
-        // An airfoil not fitted has no run to load the settings of.
+        // An airfoil not fitted has no run to load the settings of, and a
+        // mix no settings.
         let unfitted = self.projects.run_of_row(row).is_none().then(|| i18n::s("runlog-menu-unfitted"));
-        if m.item_why(ui, p, entries[0], busy.or(unfitted)) {
+        let no_settings = self.mix_without_settings(row);
+        if m.item_why(ui, p, entries[0], busy.or(unfitted).or(no_settings.as_deref())) {
             chosen = Some(RowAction::Load);
         }
         let mut k = 1;

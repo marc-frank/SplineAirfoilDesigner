@@ -1107,9 +1107,24 @@ impl App {
         self.airfoil = Some(sections);
     }
 
+    /// Why `row` has no settings to load or to compare with: the run it
+    /// shows is a mix, which was made of other fits and not fitted. The
+    /// settings stored with it ([`spline_airfoil_designer::mixing::mix_config`])
+    /// describe its curve, with defaults for all that only a fit uses.
+    /// None for a run that was fitted, a search and a row without a run.
+    pub(crate) fn mix_without_settings(&self, row: Row) -> Option<String> {
+        let run = self.projects.run_of_row(row).filter(|r| r.is_mix())?;
+        Some(i18n::tf("window-state-mix", &[("run", run.number.to_string().into())]))
+    }
+
+    /// Sets the sidebar to the settings of `row` and shows its run. A mix
+    /// has none: the status says so and nothing changes.
     pub(crate) fn load_settings(&mut self, row: Row) {
         if self.fitting() {
             return self.set_status(i18n::t("runlog-cancel-to-load"));
+        }
+        if let Some(why) = self.mix_without_settings(row) {
+            return self.set_status(why);
         }
         // A search's row: the tolerance settings it ran with.
         if let Some(search) = row.search().and_then(|s| self.projects.search(s)).cloned() {

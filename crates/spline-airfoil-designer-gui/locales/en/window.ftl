@@ -200,6 +200,8 @@ window-state-differs = Differs from { $reference } in { $fields }
 window-state-more = { $fields } and { $count } more
 window-state-fitting = Fitting with these settings. Esc cancels.
 window-state-no-run = No run shown
+# A stored mix, which no fit made: the state line, and why Load settings is not available for it.
+window-state-mix = Run { $run } is a mix and has no fit settings
 window-tick-run = Run { $run } used { $value }
 window-tick-search = Search { $search } used { $value }
 

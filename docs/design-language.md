@@ -534,7 +534,8 @@ the window, at 342 and at 420 with every kind of row showing, and
   default settings") and 4 to its right Load settings (an icon, named
   "Load settings") ending on the control edge, the hide chevron in the
   slot. Load settings dims where the fields already hold the selected
-  run's settings. Restore default settings sets every fit setting to the
+  run's settings, and for a stored mix, which has none.
+  Restore default settings sets every fit setting to the
   value the window starts with on a first run (`Settings::default`: Auto
   checked, every sweep off; not Live preview or the airfoil) as one undo
   step, with the rules after, as a run's settings are loaded; it asks
@@ -552,7 +553,10 @@ the window, at 342 and at 420 with every kind of row showing, and
   tolerance search, that search ("Same as search 4": the fields hold a
   search's settings), whichever row is selected. Only fields the
   settings show as used count, and a field that sweeps always differs
-  (the next fit is a sweep). Each row that differs has a 2 x 12 ink tick
+  (the next fit is a sweep). A stored mix was not fitted, so nothing is
+  compared with it: "Run 5 is a mix and has no fit settings", no ticks,
+  and the same words say why Load settings is not available for it.
+  Each row that differs has a 2 x 12 ink tick
   centred in the gap before its control, saying "Run 9 used 25" on
   hover. Load settings dims where the fields hold the selected row's
   settings, compared or not.
@@ -891,7 +895,9 @@ never from content. The least window is 880 x 420 (`MIN_WINDOW`).
   `theme::size::MENU_*`.
 - **An item does what its shortcut does**: Fit > Load settings loads the
   run Enter in the log loads (the shown run's, else the one selected;
-  `App::settings_row`). Ctrl+S and Ctrl+Shift+S save also from a field
+  `App::settings_row`). For a stored mix the item is not available, and
+  Enter says the same on the status line ("Run 5 is a mix and has no fit
+  settings"). Ctrl+S and Ctrl+Shift+S save also from a field
   being typed in, which gives up the focus and commits its text first,
   as for Ctrl+Enter. While a fit runs, Ctrl+E is refused as File >
   Export CAD and the Export icon are, and says why on the status line

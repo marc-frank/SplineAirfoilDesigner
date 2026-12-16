@@ -1380,7 +1380,8 @@ impl App {
         }
         // The run Enter in the log loads the settings of.
         let target = self.settings_row();
-        let load = if fitting { Some(busy()) } else { unless(target.is_some(), crate::i18n::s("window-select-run-first")) };
+        let mix = target.and_then(|row| self.mix_without_settings(row));
+        let load = if fitting { Some(busy()) } else { mix.as_deref().or(unless(target.is_some(), crate::i18n::s("window-select-run-first"))) };
         if m.item_why(ui, p, entries[4], load) {
             if let Some(row) = target {
                 self.load_settings(row);

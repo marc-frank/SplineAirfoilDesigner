@@ -1110,8 +1110,9 @@ impl App {
 
     /// `(axis value, comparison error)` of the runs of the airfoil on screen
     /// that match the configuration in everything but the swept settings,
-    /// sorted; of runs at the same swept values the latest counts.
-    fn sweep_series(&self, base: &SplineConfig, opt: &OptimizationConfig, swept: &[Axis], axis: Axis) -> Vec<[f64; 2]> {
+    /// sorted; of runs at the same swept values the latest counts. A mix
+    /// was not fitted with any settings, so it is no point of a sweep.
+    pub(crate) fn sweep_series(&self, base: &SplineConfig, opt: &OptimizationConfig, swept: &[Axis], axis: Axis) -> Vec<[f64; 2]> {
         let fixed = |c: &SplineConfig, o: &OptimizationConfig, a: Axis| match a {
             Axis::ControlPoints => c.num_control_points as f64,
             Axis::Degree => c.degree as f64,
@@ -1134,7 +1135,7 @@ impl App {
         } else {
             self.projects.runs().iter().map(|r| &**r).collect()
         };
-        for run in candidates.into_iter().filter(|r| self.projects.of_current(r.airfoil)) {
+        for run in candidates.into_iter().filter(|r| self.projects.of_current(r.airfoil) && !r.is_mix()) {
             let (c, o) = (&run.spline_config, &run.optimization_config);
             // The continuity as fitted on the run's own cut, as a refit
             // compares it ([`Run::same_fit`]): a run whose settings say G2 at

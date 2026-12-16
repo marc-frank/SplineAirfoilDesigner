@@ -461,7 +461,7 @@ fn wheel_into_view(h: &mut Harness<'static, App>, area: egui::Rect, label: &str)
 }
 
 /// The cell of the Run column of the log that reads `label`, in points.
-fn run_cell(h: &Harness<'static, App>, label: &str) -> Option<egui::Rect> {
+pub(crate) fn run_cell(h: &Harness<'static, App>, label: &str) -> Option<egui::Rect> {
     use egui_kittest::kittest::Queryable;
     let ppp = h.ctx.pixels_per_point();
     let table = h.state().explorer.table_rect;
@@ -2146,7 +2146,7 @@ pub(crate) fn key(h: &mut Harness<'static, App>, key: egui::Key, modifiers: egui
 
 /// Double-clicks at a point (both clicks in one frame: the harness renders
 /// each frame, slower than a double-click allows).
-fn double_click_at(h: &mut Harness<'static, App>, x: f32, y: f32) {
+pub(crate) fn double_click_at(h: &mut Harness<'static, App>, x: f32, y: f32) {
     let pos = egui::pos2(x, y);
     h.input_mut().events.push(egui::Event::PointerMoved(pos));
     h.run_steps(1);

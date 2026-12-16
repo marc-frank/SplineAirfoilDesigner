@@ -193,6 +193,8 @@ window-state-differs = Unterschiede zu { $reference }: { $fields }
 window-state-more = { $fields } und { $count } weitere
 window-state-fitting = Anpassung mit diesen Einstellungen läuft. Esc bricht ab.
 window-state-no-run = Kein Lauf angezeigt
+# Eine gespeicherte Mischung, aus keiner Anpassung: die Statuszeile, und warum „Einstellungen laden“ für sie nicht geht.
+window-state-mix = Lauf { $run } ist eine Mischung und hat keine Anpassungseinstellungen
 window-tick-run = Lauf { $run } verwendete { $value }
 window-tick-search = Suche { $search } verwendete { $value }
 
