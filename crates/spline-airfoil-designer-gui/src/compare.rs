@@ -5,7 +5,7 @@
 //! the log (on a tie the one above); selecting is comparing, so there is
 //! no command of its own, and "Stop comparing" (Esc) selects the shown run
 //! alone. While a fit runs the selected runs of its airfoil stay drawn
-//! behind the live curve. With several rows selected the report names
+//! behind the live curve (of several airfoils fitted, the one being fitted). With several rows selected the report names
 //! them and the runs compared over the shown run's report
 //! ([`App::selection_line`]).
 
@@ -131,7 +131,7 @@ impl App {
         let fitting = self.fitting();
         let mut h = std::collections::hash_map::DefaultHasher::new();
         let plot = &self.main_plot;
-        (self.projects.stamp, self.projects.shown_run, self.projects.current, fitting, Rc::as_ptr(&table) as usize).hash(&mut h);
+        (self.projects.stamp, self.projects.shown_run, self.plotted(), fitting, Rc::as_ptr(&table) as usize).hash(&mut h);
         (plot.data_stamp(), plot.curve_density, plot.show_curve).hash(&mut h);
         // The names are in the language of the window.
         i18n::active().tag().hash(&mut h);
@@ -150,7 +150,7 @@ impl App {
             .or_else(|| self.explorer.current.and_then(|c| table.places.get(&c).copied()))
             .unwrap_or(0);
         let mut candidates: Vec<(usize, Row)> = vec![];
-        if let Some(airfoil) = self.projects.current {
+        if let Some(airfoil) = self.plotted() {
             for &row in &self.projects.selected {
                 // An airfoil's row stands for its runs, not for one run.
                 if matches!(row, Row::Airfoil(_)) {

@@ -51,6 +51,12 @@ impl App {
         Some(&self.projects.file.as_ref()?.airfoil(self.projects.current?)?.outline)
     }
 
+    /// The airfoil the plots show: while several are fitted the one being
+    /// fitted, else the one on screen.
+    pub(crate) fn plotted(&self) -> Option<AirfoilKey> {
+        self.running.as_ref().and_then(|r| r.of_several()).map_or(self.projects.current, |(key, _)| Some(key))
+    }
+
     /// The chord airfoil `key` is shown on while a fit of it runs: as it
     /// is shown without a run.
     pub(crate) fn chord_while_fitting(&self, key: Option<AirfoilKey>) -> Option<Chord> {
@@ -62,7 +68,7 @@ impl App {
     pub(crate) fn chord_on_screen(&self) -> Option<Chord> {
         match self.projects.shown().filter(|_| !self.fitting()) {
             Some(run) => run.transform.map(|t| t.chord),
-            None => self.chord_while_fitting(self.projects.current),
+            None => self.chord_while_fitting(self.plotted()),
         }
     }
 

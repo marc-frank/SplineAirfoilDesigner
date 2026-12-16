@@ -5723,6 +5723,38 @@ fn fitting_the_one_selected_airfoil_counts_it_in_the_singular() {
     finish(&mut h);
 }
 
+/// While several airfoils are fitted the sheet is about the one being
+/// fitted: the title row names it, and the runs drawn beside the live curve
+/// are the selected ones of it, not of the airfoil on screen before.
+#[test]
+fn fit_all_compares_each_airfoil_with_its_own_runs() {
+    use egui_kittest::kittest::Queryable;
+    let (mut h, ids) = naca_airfoils(&["2412", "0012", "4415"]);
+    h.state_mut().fit_airfoils(false);
+    finish(&mut h);
+    let run_of = |h: &Harness<'static, App>, key| h.state().projects.runs().iter().find(|r| r.airfoil == key).unwrap().number;
+    let (first, last) = (run_of(&h, ids[0]), run_of(&h, ids[2]));
+    assert_eq!(h.state().projects.current, Some(ids[2]), "on screen");
+    h.state_mut().projects.selected = [Row::Run(first), Row::Run(last)].into_iter().collect();
+    h.state_mut().settings.control_points.value.set(12);
+    h.run_steps(2);
+    h.state_mut().fit_airfoils(false);
+    let mut seen = std::collections::BTreeSet::new();
+    for _ in 0..3000 {
+        h.step();
+        let Some((key, name)) = h.state().running.as_ref().and_then(|r| r.of_several()).map(|(k, o)| (k, o.display_name().to_string())) else { break };
+        let beside: Vec<Row> = h.state().comparing.rows.iter().map(|(r, _)| *r).collect();
+        let own = if key == ids[0] { vec![Row::Run(first)] } else if key == ids[2] { vec![Row::Run(last)] } else { vec![] };
+        assert_eq!(beside, own, "beside {name}");
+        assert_eq!(h.state().main_plot.compared.len(), own.len());
+        let title = h.state().regions.sheet.with_max_y(h.state().regions.sheet.top() + crate::theme::size::BAR_HEIGHT);
+        assert!(h.query_all_by_label(&name).any(|n| title.intersects(n.rect())), "the title row names {name}");
+        seen.insert(key);
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert_eq!(seen.len(), 3, "each was seen being fitted");
+}
+
 /// Fit all adds a run to every airfoil, as Fit spline would on screen,
 /// and the airfoil on screen shows its new run. Fit the selected airfoils
 /// fits those the log's selection is of; a tolerance search adds a search
