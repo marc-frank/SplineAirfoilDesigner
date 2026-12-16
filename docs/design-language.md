@@ -428,6 +428,8 @@ against 1e-08.
 - **Numbers** take the decimal point of the system locale and no group
   separators: format with `spline_airfoil_designer::formatting::number`, never a bare
   `format!`. Small or large values are written in e-notation (`1.23e-05`).
+  A junction's gap, angle and jumps that cannot be told from zero in double
+  precision read `0` (`analysis::jump_text` of `resolved_junctions`).
   Values spanning decades use `widgets::scientific_field` (1-2-5 steps).
 
 ---

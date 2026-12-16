@@ -1416,7 +1416,8 @@ fn the_mix_takes_the_fits_as_they_lie() {
 
 /// The column says which continuity the mix has at its junctions: of C3
 /// fits C3, of G3 fits the shared point (G0), and then a notice over the
-/// table names the fits to fit again with C3.
+/// table names the fits to fit again with C3. The largest tangent angle and
+/// Δκ say the same: 0 where the mix joins to rounding, else the jump.
 #[test]
 fn the_column_says_the_mix_s_continuity() {
     let mut h = three_mixed();
@@ -1424,6 +1425,15 @@ fn the_column_says_the_mix_s_continuity() {
     assert_eq!(continuity(&mut h), ["C3"]);
     assert!(says(&h, "Continuity") && says(&h, "C3"));
     assert!(h.query_by_label_contains("not joined with C3").is_none());
+    let jumps = |h: &mut Harness<'static, App>| {
+        let mix = h.state_mut().current_mix().unwrap().unwrap();
+        let raw = spline_airfoil_designer::bspline_varpro::diagnostics::junctions(&mix.fit.curves())[0];
+        ((raw.tangent_angle.to_degrees(), raw.curvature_jump), (mix.facts.tangent_angle.unwrap(), mix.facts.curvature_jump.unwrap()))
+    };
+    let (raw, shown) = jumps(&mut h);
+    assert!(raw.0 > 0.0 || raw.1 > 0.0, "rounding noise: {raw:?}");
+    assert_eq!(shown, (0.0, 0.0), "{raw:?}");
+    assert!(says(&h, "Largest tangent angle") && says(&h, "0°") && says(&h, "Largest Δκ") && says(&h, "0"));
     shot(&mut h, "mixing_c3");
     h.state_mut().set_mode(Mode::Fitting);
     h.state_mut().settings.geometric = true;
@@ -1434,6 +1444,10 @@ fn the_column_says_the_mix_s_continuity() {
     h.run_steps(3);
     assert_eq!(continuity(&mut h), ["G0"]);
     assert!(says(&h, "G0"));
+    let (raw, shown) = jumps(&mut h);
+    assert!(shown.0 == raw.0 && shown.0 > 0.0 && shown.1 > 0.0, "{raw:?} {shown:?}");
+    let text = |v: f64| spline_airfoil_designer::formatting::number(v, ".2e");
+    assert!(says(&h, &(text(shown.0) + "°")) && says(&h, &text(shown.1)));
     assert!(h.query_by_label_contains("3 fits are not joined with C3").is_some());
     shot(&mut h, "mixing_rough");
 }

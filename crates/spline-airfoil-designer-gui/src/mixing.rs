@@ -28,6 +28,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use eframe::egui::{self, Rect, Sense, Ui, Vec2};
+use spline_airfoil_designer::analysis::jump_text;
 use spline_airfoil_designer::formatting::number;
 use spline_airfoil_designer::geometry::AirfoilData;
 use spline_airfoil_designer::mixing::{self as core, MixGroup, SourceFit};
@@ -435,8 +436,11 @@ pub struct Facts {
     /// section.
     pub continuity: Vec<String>,
     /// The largest tangent angle at a junction, in degrees, and the
-    /// largest jump of the curvature, times the chord; none with one
-    /// section.
+    /// largest jump of the curvature, times the chord, 0 where rounding is
+    /// all there is ([`diagnostics::resolved_junctions`], as the report's);
+    /// none with one section.
+    ///
+    /// [`diagnostics::resolved_junctions`]: spline_airfoil_designer::bspline_varpro::diagnostics::resolved_junctions
     pub tangent_angle: Option<f64>,
     pub curvature_jump: Option<f64>,
 }
@@ -453,7 +457,7 @@ impl Facts {
         let shape = airfoil::thickness_and_camber(curves).ok();
         let chord = chord_length(curves);
         let radius = airfoil::leading_edge_radius(curves) / chord;
-        let junctions = diagnostics::junctions(curves);
+        let junctions = diagnostics::resolved_junctions(curves);
         let largest = |f: fn(&diagnostics::JunctionMeasure) -> f64| junctions.iter().map(f).filter(|v| v.is_finite()).reduce(f64::max);
         let mut continuity = core::continuity_of(curves);
         if continuity.iter().all(|c| *c == continuity[0]) {
@@ -2075,10 +2079,10 @@ impl App {
             rows.push((i18n::t("plots-fact-continuity"), facts.continuity.join(", ")));
         }
         if let Some(a) = facts.tangent_angle {
-            rows.push((i18n::t("mixing-fact-tangent-angle"), number(a, ".2e") + "°"));
+            rows.push((i18n::t("mixing-fact-tangent-angle"), jump_text(a, ".2e") + "°"));
         }
         if let Some(j) = facts.curvature_jump {
-            rows.push((i18n::t("mixing-fact-curvature-jump"), number(j, ".2e")));
+            rows.push((i18n::t("mixing-fact-curvature-jump"), jump_text(j, ".2e")));
         }
         let base = egui::FontId::proportional(typeface::BASE);
         for (label, value) in rows {

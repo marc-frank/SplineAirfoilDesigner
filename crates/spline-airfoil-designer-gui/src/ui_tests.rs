@@ -1889,7 +1889,8 @@ fn values_are_copied_from_the_tables() {
     h.state_mut().store.set_bool("report/open/Junctions", true);
     h.state_mut().on_report();
     h.run_steps(4);
-    let junction = h.state().report_panel.as_ref().unwrap().report.junction_rows()[0].clone();
+    let curves = h.state().fit.as_ref().unwrap().curves();
+    let junction = h.state().report_panel.as_ref().unwrap().report.junction_rows(&curves)[0].clone();
     // The group is under the others: wheel the report down to it.
     let column = h.state().regions.report.unwrap();
     let angle = wheel_into_view(&mut h, column, junction[2].as_str());
@@ -4764,7 +4765,8 @@ Junction at the nose, fitted G2: gap "), "{}", chip.2);
     let head = h.query_all_by_label("Junction at the nose, fitted G2").find(|n| column.x_range().contains(n.rect().center().x)).expect("the junction's block");
     assert_eq!(egui_kittest::kittest::NodeT::accesskit_node(&head).description(), Some(said.clone()));
     // The jump in the readout's own form, as the measures say it.
-    let measured = h.state().fit.as_ref().unwrap().report.as_ref().unwrap().junction_rows()[0][3].clone();
+    let fit = h.state().fit.as_ref().unwrap();
+    let measured = fit.report.as_ref().unwrap().junction_rows(&fit.curves())[0][3].clone();
     assert!(said.contains(&format!("jumps by {measured} here")), "{said} against {measured}");
     // The Junctions group closed keeps the caution in its head: its
     // values say it, and so does its tooltip.

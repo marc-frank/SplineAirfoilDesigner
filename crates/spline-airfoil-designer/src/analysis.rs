@@ -12,7 +12,7 @@
 pub use bspline_varpro::airfoil::ToleranceSource;
 use bspline_varpro::airfoil::{default_tolerance as library_default_tolerance, leading_edge_radius, thickness_and_camber, Shape};
 use bspline_varpro::chain::{chain_data, largest_extent, shared_junctions};
-use bspline_varpro::diagnostics::{curvature_inflections, fairness, junctions, project};
+use bspline_varpro::diagnostics::{curvature_inflections, fairness, junctions, project, resolved_junctions};
 use bspline_varpro::{interior_knots, BSpline};
 
 use crate::formatting::number;
@@ -599,8 +599,9 @@ impl Report {
 
     /// The report as text: `title`, then a line per row (label, tab,
     /// value and its note in parentheses), then the junction table with tab
-    /// separated columns; it pastes into a spreadsheet as cells.
-    pub fn text(&self, title: &str) -> String {
+    /// separated columns; it pastes into a spreadsheet as cells. `curves`
+    /// are the fit's ([`Self::resolved_junctions`]).
+    pub fn text(&self, title: &str, curves: &[BSpline]) -> String {
         let mut lines = vec![title.to_string()];
         for row in self.rows() {
             let note = match row.note {
@@ -609,7 +610,7 @@ impl Report {
             };
             lines.push(format!("{}\t{}{note}", row.label, row.value));
         }
-        let junctions = self.junction_rows();
+        let junctions = self.junction_rows(curves);
         if !junctions.is_empty() {
             lines.push(String::new());
             lines.push(junction_columns().join("\t"));
@@ -618,22 +619,54 @@ impl Report {
         lines.join("\n") + "\n"
     }
 
-    /// The junction table: index, gap, tangent angle, Δκ, Δ dκ/ds.
-    pub fn junction_rows(&self) -> Vec<[String; 5]> {
+    /// The junctions as they are shown, of `curves`, the fit's the report
+    /// is of: each measure that cannot be told from zero in double
+    /// precision on those curves ([`resolved_junctions`]) is 0. The report
+    /// itself, what is stored and exported and what
+    /// [`JunctionReport::contradicts`] judges keep the values as measured.
+    pub fn resolved_junctions(&self, curves: &[BSpline]) -> Vec<JunctionReport> {
         let Some(f) = &self.fairness else { return vec![] };
-        f.junctions
+        let mut shown = f.junctions.clone();
+        for (j, resolved) in shown.iter_mut().zip(resolved_junctions(curves)) {
+            let zero = |v: &mut f64, resolved: f64| {
+                if resolved == 0.0 {
+                    *v = 0.0;
+                }
+            };
+            zero(&mut j.gap, resolved.gap);
+            zero(&mut j.tangent_angle_deg, resolved.tangent_angle);
+            zero(&mut j.curvature_jump, resolved.curvature_jump);
+            zero(&mut j.curvature_slope_jump, resolved.curvature_slope_jump);
+        }
+        shown
+    }
+
+    /// The junction table: index, gap, tangent angle, Δκ, Δ dκ/ds, as
+    /// [`Self::resolved_junctions`] of `curves` shows them.
+    pub fn junction_rows(&self, curves: &[BSpline]) -> Vec<[String; 5]> {
+        self.resolved_junctions(curves)
             .iter()
             .enumerate()
             .map(|(i, j)| {
                 [
                     (i + 1).to_string(),
-                    number(j.gap, ".1e"),
-                    number(j.tangent_angle_deg, ".2e") + "°",
-                    number(j.curvature_jump, ".2e"),
-                    number(j.curvature_slope_jump, ".2e"),
+                    jump_text(j.gap, ".1e"),
+                    jump_text(j.tangent_angle_deg, ".2e") + "°",
+                    jump_text(j.curvature_jump, ".2e"),
+                    jump_text(j.curvature_slope_jump, ".2e"),
                 ]
             })
             .collect()
+    }
+}
+
+/// A measure of a junction as every readout writes it, once resolved
+/// ([`Report::resolved_junctions`]): in `spec`, and one that is zero `0`.
+pub fn jump_text(v: f64, spec: &str) -> String {
+    if v == 0.0 {
+        "0".into()
+    } else {
+        number(v, spec)
     }
 }
 
@@ -825,6 +858,48 @@ mod tests {
         assert_eq!(none(0.42, 0.0).contradicts(2), Some(Jump::Curvature(0.42)));
     }
 
+    /// What a report shows of a junction that joins to rounding is 0, in
+    /// the report's text and the log's, while what it holds, stores and
+    /// judges stays as measured; a jump past rounding is shown as it is. The
+    /// same for an outline in millimetres, far from the origin.
+    #[test]
+    fn rounding_is_shown_as_zero_and_kept_as_measured() {
+        use crate::geometry::Cut;
+        use crate::project::{AirfoilKey, Run};
+        use crate::runs_table::{row, Cell, Of, COLUMNS};
+        for (scale, offset) in [(1.0, 0.0), (1000.0, 0.0), (1.0, 500.0)] {
+            let points: Vec<Vec2> =
+                bspline_varpro::airfoil::Naca4::new("2412", true).unwrap().points(81).iter().map(|p| p * scale + Vec2::new(offset, -offset)).collect();
+            let airfoil = crate::geometry::AirfoilData::new(points, 2, "", "", 12).unwrap();
+            let fit = to_fit(run_optimization(&SplineConfig::default(), &OptimizationConfig::default(), &airfoil, &mut Unmonitored).unwrap(), 5);
+            let curves = fit.curves();
+            let report = fit_report(&airfoil.sections, &fit, None, None);
+            let raw = report.fairness.as_ref().unwrap().junctions[0];
+            assert!(raw.curvature_jump > 0.0 || raw.curvature_slope_jump > 0.0, "noise: {raw:?}");
+            assert_eq!(report.junction_rows(&curves), [["1", "0", "0°", "0", "0"]], "{scale} {offset}: {raw:?}");
+            assert!(report.text("", &curves).ends_with("\n1\t0\t0°\t0\t0\n"));
+            // The log's cells hold what was measured, its texts say 0.
+            let logged = |fit: &FitResult, report: Report| {
+                let result = FitResult { report: Some(report), ..fit.clone() };
+                let run = Run { result, cut: Some(Cut::on_points(vec![80], vec![])), ..crate::project::model::tests::run(1, AirfoilKey(1)) };
+                let cells = row(&run, Of::default());
+                ["Junction gap", "Junction angle", "Junction Δκ", "Junction Δ dκ/ds"].map(|name| cells[COLUMNS.iter().position(|c| c.name == name).unwrap()].clone())
+            };
+            let measures = |j: JunctionReport| [j.gap, j.tangent_angle_deg, j.curvature_jump, j.curvature_slope_jump];
+            assert_eq!(logged(&fit, report), measures(raw).map(|v| (Cell::Float(v), "0".to_string())));
+            // A control point beside the junction off by 1e-9 of the chord,
+            // across the nose's upright tangent.
+            let mut moved = fit.clone();
+            moved.section_control_points[1][2].x += 1e-9 * scale;
+            let report = fit_report(&airfoil.sections, &moved, None, None);
+            let raw = report.fairness.as_ref().unwrap().junctions[0];
+            assert!(raw.curvature_jump > 0.0 && raw.curvature_jump < 1e-4 * report.fairness.as_ref().unwrap().max_curvature, "{raw:?}");
+            let shown = report.junction_rows(&moved.curves())[0].clone();
+            assert_eq!((&shown[3], &shown[4]), (&number(raw.curvature_jump, ".2e"), &number(raw.curvature_slope_jump, ".2e")));
+            assert_eq!(logged(&moved, report)[2], (Cell::Float(raw.curvature_jump), number(raw.curvature_jump, ".2e")));
+        }
+    }
+
     /// The sizes at a junction are the larger of its two sides', measured
     /// where the curves meet.
     #[test]
@@ -922,7 +997,7 @@ mod tests {
         assert!(close(s.max_camber, 0.019069, 1e-3) && close(s.max_camber_x, 0.41672, 1e-3), "{s:?}");
         assert_eq!(r.summary_line(), "max deviation 4.51e-06, RMS 8.89e-07, 49 control points");
         // As text: the title, a tab between label and value, the junction table.
-        let text = r.text("NACA 2412");
+        let text = r.text("NACA 2412", &fit.curves());
         let lines: Vec<&str> = text.lines().collect();
         assert_eq!(lines[0], "NACA 2412");
         assert_eq!(lines[1], "Max orthogonal deviation\t4.509e-06");

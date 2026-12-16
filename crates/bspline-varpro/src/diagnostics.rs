@@ -1,7 +1,7 @@
 //! Geometric quality measures: orthogonal deviation, curvature fairness and
 //! junction continuity.
 
-use crate::basis::{distinct, linspace, runs};
+use crate::basis::{basis_derivatives, distinct, find_span, linspace, runs};
 use crate::curve::{cross, curvature_and_slope};
 use crate::chain::largest_extent;
 use crate::constraints::end_derivative_coefficients;
@@ -534,13 +534,90 @@ pub fn junctions(curves: &[BSpline]) -> Vec<JunctionMeasure> {
         .map(|w| {
             let (a, b) = (&w[0], &w[1]);
             let (ua, ub) = (a.knots[a.knots.len() - 1], b.knots[0]);
-            let (ka, sa) = a.curvature_and_slope(ua);
-            let (kb, sb) = b.curvature_and_slope(ub);
+            let (da, db) = (a.derivatives(ua, 3), b.derivatives(ub, 3));
+            let (ka, sa) = curvature_and_slope(da[1], da[2], da[3]);
+            let (kb, sb) = curvature_and_slope(db[1], db[2], db[3]);
             JunctionMeasure {
-                gap: (a.point(ua) - b.point(ub)).norm(),
-                tangent_angle: tangent_angle(a.derivative(ua, 1), b.derivative(ub, 1)),
+                gap: (da[0] - db[0]).norm(),
+                tangent_angle: tangent_angle(da[1], db[1]),
                 curvature_jump: (ka - kb).abs(),
                 curvature_slope_jump: (sa - sb).abs(),
+            }
+        })
+        .collect()
+}
+
+/// [`junctions`] with every measure that cannot be told from zero in double
+/// precision ([`junction_rounding`]) given as 0: what to show of them. A
+/// jump past its rounding, however small, keeps its value, and one that is
+/// no number stays so.
+pub fn resolved_junctions(curves: &[BSpline]) -> Vec<JunctionMeasure> {
+    let resolved = |v: f64, rounding: f64| if v <= rounding { 0.0 } else { v };
+    junctions(curves)
+        .iter()
+        .zip(junction_rounding(curves))
+        .map(|(j, r)| JunctionMeasure {
+            gap: resolved(j.gap, r.gap),
+            tangent_angle: resolved(j.tangent_angle, r.tangent_angle),
+            curvature_jump: resolved(j.curvature_jump, r.curvature_jump),
+            curvature_slope_jump: resolved(j.curvature_slope_jump, r.curvature_slope_jump),
+        })
+        .collect()
+}
+
+/// How large rounding alone can make each measure of [`junctions`], where
+/// the curves themselves join without a jump: to first order, what an error
+/// in the control points does to it.
+///
+/// The control points were solved for, mixed and moved together, so each is
+/// known to `N ε M`: `M` the farthest control point of the chain from the
+/// origin (the rounding of a point at the origin is that of the numbers it
+/// was computed from), `N` the number of control points of the two curves,
+/// the growth of the backward error of a linear solve in as many unknowns
+/// (the `N ε` by which a matrix's rank is judged), which also covers a
+/// mix's knot insertions, fewer than `N`. The `r`-th derivative at the
+/// junction is `Σ c_j P_j`, its coefficients of size `p!/(p - r)!` over the
+/// knot spans there to the power `r`, so it is known to
+/// `e_r = N ε M Σ|c_j|`. The angle, `κ` and `dκ/ds` then follow by their
+/// derivatives with respect to `C'`, `C''` and `C'''`, both sides' errors
+/// added. So the bound scales with the curve, and grows with the curvature
+/// and as the curve slows down (a sharp leading edge).
+///
+/// Where the speed `|C'|` itself is within its rounding the curve has no
+/// direction there, and the bounds but the gap's are no numbers.
+fn junction_rounding(curves: &[BSpline]) -> Vec<JunctionMeasure> {
+    let size = curves.iter().flat_map(|c| &c.control_points).map(|p| p.norm()).fold(0.0, f64::max);
+    let side = |curve: &BSpline, u: f64, unit: f64| {
+        let span = find_span(&curve.knots, curve.degree, u);
+        let basis = basis_derivatives(&curve.knots, curve.degree, span, u, 3);
+        let points = &curve.control_points[span - curve.degree..=span];
+        let d: [Vec2; 4] = std::array::from_fn(|r| points.iter().zip(&basis[r]).map(|(p, &c)| p * c).sum());
+        let [_, e1, e2, e3] = std::array::from_fn(|r| unit * basis[r].iter().map(|c| c.abs()).sum::<f64>());
+        let v = d[1].norm();
+        if v <= e1 {
+            return [f64::NAN; 3];
+        }
+        // κ = a/v³ and dκ/ds = b/v⁴ - 3ac/v⁶, with a = C' × C'',
+        // b = C' × C''' and c = C' · C''; a and c have the same error.
+        let (a, b, c) = (cross(d[1], d[2]).abs(), cross(d[1], d[3]).abs(), d[1].dot(&d[2]).abs());
+        let (ea, eb) = (d[2].norm() * e1 + v * e2, d[3].norm() * e1 + v * e3);
+        [
+            e1 / v,
+            ea / v.powi(3) + 3.0 * a * e1 / v.powi(4),
+            eb / v.powi(4) + 4.0 * b * e1 / v.powi(5) + 3.0 * (a + c) * ea / v.powi(6) + 18.0 * a * c * e1 / v.powi(7),
+        ]
+    };
+    curves
+        .windows(2)
+        .map(|w| {
+            let (a, b) = (&w[0], &w[1]);
+            let unit = (a.control_points.len() + b.control_points.len()) as f64 * f64::EPSILON * size;
+            let (x, y) = (side(a, a.knots[a.knots.len() - 1], unit), side(b, b.knots[0], unit));
+            JunctionMeasure {
+                gap: 2.0 * unit,
+                tangent_angle: x[0] + y[0],
+                curvature_jump: x[1] + y[1],
+                curvature_slope_jump: x[2] + y[2],
             }
         })
         .collect()
@@ -549,6 +626,65 @@ pub fn junctions(curves: &[BSpline]) -> Vec<JunctionMeasure> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What rounding leaves of a junction's measures is 0, and a jump past
+    /// it keeps its value, however small, whatever the size of the curve,
+    /// where it lies and how it is turned.
+    #[test]
+    fn a_measure_within_rounding_is_zero() {
+        // One curve cut in two by knots inserted to the degree: the halves
+        // join as smoothly as the curve runs, to rounding. Tight at the
+        // cut, as a nose.
+        let halves = |scale: f64, offset: Vec2, turn: f64| {
+            let (sin, cos) = turn.sin_cos();
+            let place = |x: f64, y: f64| Vec2::new(cos * x - sin * y, sin * x + cos * y) * scale + offset;
+            let points = [(1.0, 0.0), (0.7, 0.08), (0.3, 0.12), (0.05, 0.07), (0.0, 0.02), (0.0, -0.01), (0.04, -0.05), (0.3, -0.08), (0.8, -0.03), (1.0, 0.0)];
+            let mut whole = BSpline::new(5, crate::clamped_knots(5, &[0.21, 0.4, 0.63, 0.8]), points.iter().map(|&(x, y)| place(x, y)).collect()).unwrap();
+            for _ in 0..5 {
+                whole = whole.insert_knot(0.52).unwrap();
+            }
+            let at = whole.knots.iter().position(|&t| t == 0.52).unwrap();
+            let a = BSpline::new(5, [&whole.knots[..at + 5], &[0.52]].concat(), whole.control_points[..at].to_vec()).unwrap();
+            let b = BSpline::new(5, [&[0.52], &whole.knots[at..]].concat(), whole.control_points[at - 1..].to_vec()).unwrap();
+            [a, b]
+        };
+        let measures = |j: &JunctionMeasure| [j.gap, j.tangent_angle, j.curvature_jump, j.curvature_slope_jump];
+        for (scale, offset) in [(1.0, 0.0), (1e3, 0.0), (1e-3, 0.0), (1.0, 1e3), (1e-6, 0.0), (1e6, -1e7)] {
+            let mut noisy = [false; 4];
+            for k in 0..40 {
+                let curves = halves(scale, Vec2::new(offset, -0.3 * offset), 0.1 * k as f64);
+                let raw = measures(&junctions(&curves)[0]);
+                let rounding = measures(&junction_rounding(&curves)[0]);
+                assert_eq!(measures(&resolved_junctions(&curves)[0]), [0.0; 4], "{scale} {offset} {k}: {raw:?} {rounding:?}");
+                for i in 0..4 {
+                    noisy[i] |= raw[i] > 0.0;
+                }
+                // A control point moved by a thousand times what it is known
+                // to: the jump it makes is past the rounding, as measured.
+                // The second point turns the tangent, the third bends κ.
+                let unit = 0.5 * rounding[0];
+                let along = curves[1].derivative(0.52, 1).normalize();
+                let across = Vec2::new(-along.y, along.x);
+                for (point, measure) in [(1, 1), (2, 2), (3, 3)] {
+                    let mut moved = curves.clone();
+                    moved[1].control_points[point] += 1000.0 * unit * across;
+                    let (raw, shown) = (measures(&junctions(&moved)[0])[measure], measures(&resolved_junctions(&moved)[0])[measure]);
+                    assert!(raw > 0.0 && shown == raw, "{scale} {offset} {k}: {measure} {raw:e} {shown:e} {rounding:?}");
+                }
+            }
+            assert_eq!(noisy[1..], [true; 3], "the raw measures are no zeros: {scale} {offset}");
+        }
+        // A gap, a corner and a curve without a direction keep what they
+        // measure: no number is no zero.
+        let line = |p: [[f64; 2]; 3]| BSpline::uniform(2, p.iter().map(|q| Vec2::new(q[0], q[1])).collect()).unwrap();
+        let (a, b) = (line([[0.0, 0.0], [0.5, 0.0], [1.0, 0.0]]), line([[1.0, 1e-13], [1.5, 0.5], [2.0, 1.0]]));
+        let (raw, shown) = (junctions(&[a.clone(), b.clone()]), resolved_junctions(&[a.clone(), b]));
+        assert_eq!((raw[0].gap, raw[0].tangent_angle), (shown[0].gap, shown[0].tangent_angle));
+        assert!(raw[0].gap > 0.0 && raw[0].tangent_angle > 0.5);
+        let stopped = line([[1.0, 0.0], [1.0, 0.0], [2.0, 1.0]]);
+        assert!(resolved_junctions(&[a, stopped])[0].tangent_angle.is_nan());
+    }
+
 
     /// A reflexed S-curve inflects once, where its curvature is zero, also
     /// when the sign change falls on a junction; a curve that never changes

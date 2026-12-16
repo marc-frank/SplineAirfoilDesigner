@@ -187,6 +187,13 @@ fn fit_key(fit: &spline_airfoil_designer::models::FitResult) -> u64 {
     h.finish()
 }
 
+/// The curves the report of `fit`, the shown fit, was measured on, which
+/// say what of it is rounding ([`Report::resolved_junctions`]): as fitted,
+/// where `run`, the run it is of, shows it moved.
+fn measured_curves(fit: &spline_airfoil_designer::models::FitResult, run: Option<&Run>) -> Vec<spline_airfoil_designer::BSpline> {
+    run.filter(|r| r.transform.is_some()).map_or(fit, |r| &r.result).curves()
+}
+
 /// What the Align to curve notice says of a curve whose chord is off
 /// (0, 0) to (1, 0) by more than `rounding`, in the units of its points:
 /// where its nose lies, how far its chord is off level (its trailing edge
@@ -565,7 +572,9 @@ impl App {
         let Some(panel) = &self.report_panel else { return false };
         // A fit of no file and no name is titled as what it is.
         let title = if panel.title.is_empty() { t("plots-fit-report") } else { panel.title.clone() };
-        let text = panel.report.text(&title);
+        let run = self.reported_run().map(|(_, r)| r);
+        let curves = self.fit.as_ref().map(|fit| measured_curves(fit, run.as_ref())).unwrap_or_default();
+        let text = panel.report.text(&title, &curves);
         match crate::parent::copy_text(ctx, text) {
             Ok(()) => self.set_status(t("plots-copied-report")),
             Err(e) => {
@@ -659,7 +668,7 @@ impl App {
         let sections = fit.section_control_points.len();
         let fitted = run.and_then(|r| r.curve_continuity()).unwrap_or_default();
         let report = fit.report.as_ref();
-        let rows = report.map(|r| r.junction_rows()).unwrap_or_default();
+        let rows = report.map(|r| r.junction_rows(&measured_curves(fit, run))).unwrap_or_default();
         let measures = report.and_then(|r| r.fairness.as_ref()).map(|f| f.junctions.as_slice()).unwrap_or_default();
         // The outline's chord, whatever cut is on screen: it is of the
         // outline. The report gives the jumps in it.

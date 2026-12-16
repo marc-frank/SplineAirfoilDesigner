@@ -4,7 +4,7 @@
 //! export ([`crate::runs_parquet`]) and the Python module all take their
 //! columns from here.
 
-use crate::analysis::{largest, FairnessReport, JunctionReport, Report};
+use crate::analysis::{jump_text, largest, FairnessReport, JunctionReport, Report};
 use crate::bspline_varpro::KnotPlacement;
 use crate::formatting::{format_duration, number};
 use crate::geometry::Side;
@@ -59,10 +59,15 @@ impl Cell {
 }
 
 /// How a column formats its numbers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy)]
 enum Format {
     Plain,
     Spec(&'static str),
+    /// The largest of this measure at the run's junctions. The text of a
+    /// run's cell ([`row`]) says 0 where it cannot be told from zero, as the
+    /// report does ([`Report::resolved_junctions`]); the cell keeps it as
+    /// measured, to sort and filter by and to export.
+    Junctions(&'static str, fn(&JunctionReport) -> f64),
     Duration,
 }
 
@@ -503,7 +508,7 @@ Per junction of a run that had one says so",
         name: "Junction gap",
         tooltip: "The largest gap between the ends of two sections at a junction",
         log: true,
-        format: Format::Spec(".2e"),
+        format: Format::Junctions(".2e", |j| j.gap),
         kind: Kind::Real,
         value: |r, _| largest_at_junctions(r, |j| j.gap),
         applies: joined,
@@ -512,7 +517,7 @@ Per junction of a run that had one says so",
         name: "Junction angle",
         tooltip: "The largest angle between the tangents of two sections at a junction, in degrees",
         log: true,
-        format: Format::Spec(".2e"),
+        format: Format::Junctions(".2e", |j| j.tangent_angle_deg),
         kind: Kind::Real,
         value: |r, _| largest_at_junctions(r, |j| j.tangent_angle_deg),
         applies: joined,
@@ -521,7 +526,7 @@ Per junction of a run that had one says so",
         name: "Junction Δκ",
         tooltip: "The largest jump of the curvature at a junction",
         log: true,
-        format: Format::Spec(".2e"),
+        format: Format::Junctions(".2e", |j| j.curvature_jump),
         kind: Kind::Real,
         value: |r, _| largest_at_junctions(r, |j| j.curvature_jump),
         applies: joined,
@@ -530,7 +535,7 @@ Per junction of a run that had one says so",
         name: "Junction Δ dκ/ds",
         tooltip: "The largest jump of the curvature's slope at a junction",
         log: true,
-        format: Format::Spec(".2e"),
+        format: Format::Junctions(".2e", |j| j.curvature_slope_jump),
         kind: Kind::Real,
         value: |r, _| largest_at_junctions(r, |j| j.curvature_slope_jump),
         applies: joined,
@@ -705,6 +710,7 @@ impl Column {
             (Cell::Bool(b), _) => crate::i18n::t(if *b { "core-cell-yes" } else { "core-cell-no" }),
             (Cell::Float(v), Format::Duration) => format_duration(*v),
             (Cell::Float(v), Format::Spec(spec)) => number(*v, spec),
+            (Cell::Float(v), Format::Junctions(spec, _)) => jump_text(*v, spec),
             (Cell::Int(i), _) => i.to_string(),
             (Cell::Float(v), Format::Plain) => crate::bspline_varpro::numfmt::shortest(*v),
             (Cell::Text(t), _) | (Cell::Keyed(_, t), _) => t.clone(),
@@ -715,11 +721,17 @@ impl Column {
 
 /// Every cell of a run with its text; `of` is its airfoil.
 pub fn row(run: &Run, of: Of) -> Vec<(Cell, String)> {
+    let junctions = std::cell::OnceCell::new();
+    let resolved = || run.result.report.as_ref().map(|r| r.resolved_junctions(&run.result.curves())).unwrap_or_default();
     COLUMNS
         .iter()
         .map(|c| {
             let cell = c.cell(run, of);
-            let text = c.text(&cell);
+            let shown = match (&cell, c.format) {
+                (Cell::Float(_), Format::Junctions(_, measure)) => largest(junctions.get_or_init(resolved).iter().map(measure)).map(Cell::Float),
+                _ => None,
+            };
+            let text = c.text(shown.as_ref().unwrap_or(&cell));
             (cell, text)
         })
         .collect()
