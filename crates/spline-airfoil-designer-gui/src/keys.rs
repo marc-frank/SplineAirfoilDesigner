@@ -61,6 +61,7 @@ pub const GROUPS: [Group; 12] = [
             ("keys-log-focus-only", "Ctrl with a move"),
             ("keys-log-toggle", "Ctrl+Space"),
             ("keys-log-expand", "Right, Left"),
+            ("keys-log-expand-all", "Ctrl+Right, Ctrl+Left"),
             ("keys-log-load", "Enter"),
             ("keys-log-select-all", "Ctrl+A"),
             ("keys-log-copy", "Ctrl+C"),

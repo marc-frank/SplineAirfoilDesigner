@@ -380,10 +380,13 @@ runlog-token-some-values = { $column }: { $kept } von { $all } Werten
 runlog-not-used = Nicht verwendet
 runlog-not-used-tip = Von diesem Lauf nicht verwendet
 # Der Tooltip eines Pfeils; $key die Taste, die dasselbe tut.
-runlog-hide-search-runs = Läufe dieser Suche ausblenden ({ $key })
-runlog-show-search-runs = Läufe dieser Suche einblenden ({ $key })
-runlog-hide-airfoil-runs = Läufe dieses Profils ausblenden ({ $key })
-runlog-show-airfoil-runs = Läufe dieses Profils einblenden ({ $key })
+runlog-hide-search-runs = Läufe dieser Suche ausblenden ({ $key }), mit Strg die aller Suchen
+runlog-show-search-runs = Läufe dieser Suche einblenden ({ $key }), mit Strg die aller Suchen
+runlog-hide-airfoil-runs = Läufe dieses Profils ausblenden ({ $key }), mit Strg die aller Profile
+runlog-show-airfoil-runs = Läufe dieses Profils einblenden ({ $key }), mit Strg die aller Profile
+# Der Pfeil im Kopf der Laufspalte.
+runlog-open-all-airfoils = Alle Profile aufklappen
+runlog-close-all-airfoils = Alle Profile zuklappen
 runlog-only-differences = Nur Unterschiede
 runlog-only-differences-tip = Zeilen ausblenden, die für alle angezeigten Läufe gleich sind
 # Das Kontextmenü einer Zeile (Rechtsklick auf einen Lauf).

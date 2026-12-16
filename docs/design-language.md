@@ -1017,7 +1017,8 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   empties the field and then returns, and Backspace at its start takes
   the last token back. Arrows, Page Up and Down, Ctrl+Home and Ctrl+End,
   Shift and Ctrl, Ctrl+Space, Right and Left on folders (searches and
-  airfoils; Down and Up in the Columns view), Delete and
+  airfoils; Down and Up in the Columns view; with Ctrl all of them),
+  Delete and
   Ctrl+C as before; Enter loads the shown run's settings (a closed
   search's row for its fit; without a shown run, the one selected);
   Ctrl+A selects every row. With the log hidden (Ctrl+Shift+E) its keys
@@ -1115,6 +1116,17 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   and is the best only where no fit has one); every other cell
   blank and the lamp its best run's. Open (the chevron, Right and Left),
   its runs and searches stand 12 in and a search's fits 12 more.
+  All at once: the Run head has a chevron of its own, over the rows'
+  (its name stands over theirs), that opens every airfoil of the project,
+  or closes them where one is open ("Open all airfoils", "Close all
+  airfoils"; in the Columns view at the end of the corner). Ctrl with a
+  row's chevron, or with Right and Left, does so for every row of its
+  kind, airfoils or searches (Ctrl+Left on a run: those of the folder it
+  is in; with no search open, the airfoils); Runs > Open all airfoils and
+  Open all searches too, which read Close all ... while one is open.
+  Searches opened, the airfoils that hold them open with them
+  (`App::fold_all`). The row it is done on keeps its place on the screen,
+  from the head or the menu the first row in view (`App::kept_offset`).
   Open or closed: a project opened from a file starts with its folders
   closed, but those that hold the run its opening shows open
   (`App::open_to`); an airfoil added in the session (opened, pasted,
@@ -1163,7 +1175,7 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   right ..." in the Columns view); a run inside a closed row (a search's,
   an airfoil's) is counted at that row, "12 new runs below, in 3
   airfoils" (`log::new_runs_text`). Outside a batch the view keeps its
-  place (as before), a row (column) scrolled into view leaves the count,
+  place, its rows where they are on the screen, a row (column) scrolled into view leaves the count,
   and a click on the button or Ctrl+End shows them.
 - **Profiles** (`profiles.rs`): each airfoil's outline in a 64 x 18 box
   before its name, 1.5 times as tall as true, at its own scale: the
@@ -1276,8 +1288,14 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   columns, followed sideways. A scroll of the user's (the wheel, the
   ruler or scroll bar, the keys, a row revealed) that leaves the newest
   run's row out of view stops following: the view stays where they put
-  it, and the round button (`widgets::round_icon_button`, 26, on the frame
-  in a rule border) shows: at the middle of the rows' foot, 12 up from it
+  it, its rows in place on the screen (`App::kept_offset`), however many
+  the batch adds, takes away or moves before them (an airfoil sorted by
+  its run count passes behind those with fewer runs): of the rows in view
+  as many as can stay do, the first at its place; a row that moves away
+  itself leaves, and does not take the view along. At the very start of
+  the rows there is nothing to scroll back to: what moves away there
+  brings the next up. The round button (`widgets::round_icon_button`, 26,
+  on the frame in a rule border) shows: at the middle of the rows' foot, 12 up from it
   (in the Columns view at the middle of the right edge of the runs'
   columns, 12 in from it; in a box too short for that inset, as near
   its edge as the box leaves room, and none in one shorter than the

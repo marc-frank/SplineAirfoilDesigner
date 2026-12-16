@@ -15,7 +15,7 @@ use eframe::egui::{self, Align, FontId, Key, Layout, Rect, RichText, Sense, Ui};
 use spline_airfoil_designer::project::{AirfoilKey, AlignTo, ProjectAirfoil, Run, Search};
 
 use crate::app::App;
-use crate::explorer::Row;
+use crate::explorer::{Folders, Row};
 use crate::i18n;
 use crate::runs::{
     alignment, comparison_text, comparison_words, parse_filter, run_attention, search_attention, split_comparisons, term_matches, Attention, Cell,
@@ -172,6 +172,8 @@ pub(crate) struct Table {
     tokens: BTreeMap<usize, String>,
     /// A row opens and closes: the Run column has room for its chevron.
     has_chevrons: bool,
+    /// An airfoil's row is open.
+    airfoil_open: bool,
     /// The deepest a row stands in.
     max_depth: u8,
     /// Rows that need attention, for the ruler's ticks.
@@ -705,6 +707,14 @@ impl Follow {
         self.last.filter(|(c, _, _)| *c == columns).map(|(_, at, _)| at)
     }
 
+    /// The log scrolls the view drawn as `columns` to `at` itself, to keep
+    /// its rows in place ([`App::kept_offset`]): no scroll of the user's.
+    fn kept_at(&mut self, columns: bool, to: f32) {
+        if let Some((c, at, _)) = self.last.as_mut().filter(|(c, _, _)| *c == columns) {
+            (*c, *at) = (columns, to);
+        }
+    }
+
     /// The runs were drawn scrolled to `at`; `ours` where the log scrolled
     /// them itself. A scroll of the user's (the wheel, the scroll bar or
     /// ruler, the keys, a row revealed) follows the newest run where it
@@ -734,6 +744,63 @@ impl Follow {
             self.pending = false;
         }
     }
+}
+
+/// The runs as the Rows or the Columns view drew them last, to keep the
+/// rows in view at their place once the table has others
+/// ([`App::kept_offset`]).
+pub(crate) struct Drawn {
+    table: Rc<Table>,
+    columns: bool,
+    /// In the Columns view: where each run's column begins and the last ends.
+    lefts: Option<Rc<Vec<f32>>>,
+    /// How far along the runs it was scrolled, and how much of them it showed.
+    at: f32,
+    view: f32,
+}
+
+#[cfg(test)]
+impl Drawn {
+    /// Where run `i` begins along the runs, and on the screen from the
+    /// view's start.
+    pub(crate) fn start(&self, i: usize) -> f32 {
+        extent(self.lefts.as_ref().map(|l| l.as_slice()), i).0
+    }
+
+    pub(crate) fn place(&self, i: usize) -> f32 {
+        self.start(i) - self.at
+    }
+
+    pub(crate) fn view(&self) -> f32 {
+        self.view
+    }
+}
+
+/// Where run `i` begins and ends along the runs: a row each, or columns at
+/// `lefts`.
+fn extent(lefts: Option<&[f32]>, i: usize) -> (f32, f32) {
+    match lefts {
+        Some(lefts) => (lefts[i], lefts[i + 1]),
+        None => (i as f32 * ROW, (i + 1) as f32 * ROW),
+    }
+}
+
+/// How far to scroll with rows that were in a view `view` long and stand
+/// elsewhere now (each where it was and is, as `extent`s): so that as many
+/// of them as can be are in view still, the first of them at its place
+/// where that leaves a choice. A row that moved away from the others (an
+/// airfoil sorted by its run count, with a run more) does not take the view
+/// along, and a row that came between them moves those after it.
+fn shift_keeping(rows: &[((f32, f32), (f32, f32))], at: f32, view: f32) -> Option<f32> {
+    let mut best: Option<(usize, f32)> = None;
+    for &((was, _), (is, _)) in rows {
+        let to = at + is - was;
+        let kept = rows.iter().filter(|(_, (start, end))| *end > to + 0.5 && *start < to + view - 0.5).count();
+        if best.is_none_or(|(most, _)| kept > most) {
+            best = Some((kept, is - was));
+        }
+    }
+    best.map(|(_, shift)| shift)
 }
 
 /// The offset that brings `start..start + len` into a view `view` long
@@ -1102,6 +1169,7 @@ impl App {
         let table = Rc::new(Table {
             key,
             has_chevrons: built.kinds.iter().any(|k| k.opens()),
+            airfoil_open: built.kinds.iter().any(|k| matches!(k, RowKind::Airfoil { open: true, .. })),
             max_depth: built.depths.iter().copied().max().unwrap_or(0),
             grouped: built.grouped,
             airfoils_shown: built.kinds.iter().filter(|k| matches!(k, RowKind::Airfoil { .. })).count(),
@@ -1227,11 +1295,121 @@ impl App {
     /// listed that holds it (its closed search's, its airfoil's).
     fn newest_place(&self, table: &Table) -> Option<usize> {
         let number = self.explorer.follow.newest.filter(|_| self.explorer.follow.active())?;
-        let run = self.projects.run(number)?;
-        [Some(Row::Run(number)), run.search.map(Row::Search), Some(Row::Airfoil(run.airfoil))]
-            .into_iter()
-            .flatten()
-            .find_map(|row| table.places.get(&row).copied())
+        self.place_holding(table, Row::Run(number))
+    }
+
+    /// The place of `row`, or of the nearest row listed that holds it (a
+    /// fit's closed search, a run's or search's closed airfoil).
+    fn place_holding(&self, table: &Table, row: Row) -> Option<usize> {
+        let (search, airfoil) = match row {
+            Row::Run(n) => self.projects.run(n).map_or((None, None), |r| (r.search, Some(r.airfoil))),
+            Row::Search(s) => (None, self.projects.search(s).map(|s| s.airfoil)),
+            Row::Airfoil(_) => (None, None),
+        };
+        [Some(row), search.map(Row::Search), airfoil.map(Row::Airfoil)].into_iter().flatten().find_map(|row| table.places.get(&row).copied())
+    }
+
+    /// Where the runs `length` long are to be scrolled so that those in
+    /// view stay where they are on the screen, the table having others than
+    /// when they were drawn last: runs added (a batch's, the user scrolled
+    /// away from them) or removed, folders opened or closed (the one the
+    /// user opened stays under the pointer, else the first row in view).
+    /// None where it has not changed, or the view is not to hold still: the
+    /// rows sorted or filtered otherwise, a batch's runs followed, or the
+    /// view at its start with no batch to keep it from what comes there.
+    fn kept_offset(&mut self, ui: &Ui, table: &Rc<Table>, lefts: Option<&Rc<Vec<f32>>>, view: f32, length: f32) -> Option<f32> {
+        let columns = lefts.is_some();
+        let hold = self.explorer.hold.take();
+        let settle = self.explorer.settle.take();
+        let old = self.explorer.drawn.as_ref().filter(|old| old.columns == columns && old.table.project == table.project)?;
+        let to = if Rc::ptr_eq(&old.table, table) {
+            settle?
+        } else {
+            let (was, is) = (&old.table.key, &table.key);
+            if was.sort != is.sort || was.filters != is.filters || was.locale != is.locale || was.grouped != is.grouped {
+                return None;
+            }
+            let folded = was.stamp == is.stamp && was.counts == is.counts;
+            let state = self.explorer.follow.state;
+            if !folded && (state == Following::On || (state == Following::Off && old.at < 0.5)) {
+                return None;
+            }
+            let before = |i: usize| extent(old.lefts.as_ref().map(|l| l.as_slice()), i);
+            let after = |i: usize| extent(lefts.map(|l| l.as_slice()), i);
+            let in_view = |i: usize| before(i).1 > old.at + 0.5 && before(i).0 < old.at + old.view - 0.5;
+            let seen: Vec<usize> = match &old.lefts {
+                Some(l) => l[1..].partition_point(|&x| x <= old.at + 0.5)..old.table.order.len(),
+                None => ((old.at + 0.5) / ROW).floor().max(0.0) as usize..old.table.order.len(),
+            }
+            .take_while(|&i| in_view(i))
+            .collect();
+            let moved = |i: usize| self.place_holding(table, old.table.order[i]).map(|k| after(k).0 - before(i).0);
+            let held = hold.and_then(|row| old.table.places.get(&row).copied()).filter(|&i| in_view(i)).and_then(moved);
+            let kept = || {
+                let rows: Vec<_> = seen.iter().filter_map(|&i| Some((before(i), after(*table.places.get(&old.table.order[i])?)))).collect();
+                shift_keeping(&rows, old.at, view)
+            };
+            let first = || seen.iter().find_map(|&i| moved(i));
+            old.at + held.or_else(|| if folded { None } else { kept() }).or_else(first)?
+        };
+        let to = to.clamp(0.0, (length - view).max(0.0));
+        // Past the length the runs had last, a scroll area takes an offset
+        // for a pull past its end: as far as that now, the rest in the next
+        // frame.
+        let last = self.explorer.follow.last.filter(|(c, _, _)| *c == columns).map_or(length, |(_, _, l)| l);
+        let now = to.min((last - view).max(0.0));
+        if to > now + 0.5 {
+            self.explorer.settle = Some(to);
+            ui.ctx().request_repaint();
+        }
+        self.explorer.follow.kept_at(columns, now);
+        Some(now)
+    }
+
+    /// The chevron that opens every airfoil of the project, or closes them
+    /// where one is open: over the rows' chevrons in the Run column's head,
+    /// and in the Columns view at the end of the corner, before the runs'
+    /// heads. Whether it was clicked.
+    fn all_airfoils_chevron(&mut self, ui: &Ui, p: &Palette, id: egui::Id, centre: egui::Pos2, clip: Rect, table: &Table) -> bool {
+        let clip = clip.intersect(ui.clip_rect());
+        // As tall as a control, inside the head where the chevron stands on
+        // its last line.
+        let middle = centre.y.min(clip.bottom() - size::CONTROL_HEIGHT / 2.0);
+        let hit = Rect::from_center_size(egui::pos2(centre.x, middle), egui::vec2(size::ROW_CHEVRON + size::CONTROL_GAP, size::CONTROL_HEIGHT)).intersect(clip);
+        if !hit.is_positive() {
+            return false;
+        }
+        let open = table.airfoil_open;
+        let chevron = ui.interact(hit, id, Sense::click());
+        let painter = ui.painter().with_clip_rect(clip);
+        let glyph = if open { Glyph::ChevronDown } else { Glyph::ChevronRight };
+        glyph.paint(&painter, centre, size::ROW_CHEVRON, if chevron.hovered() { p.ink } else { p.pencil });
+        if chevron.has_focus() {
+            let around = Rect::from_center_size(centre, egui::vec2(size::ROW_CHEVRON, ROW - size::CONTROL_GAP)).intersect(hit);
+            painter.add(widgets::focus_border(p, around, widgets::control_radius()));
+        }
+        let tip = i18n::s(if open { "runlog-close-all-airfoils" } else { "runlog-open-all-airfoils" });
+        chevron.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tip));
+        let clicked = chevron.on_hover_text(tip).clicked();
+        if clicked {
+            self.fold_all(Folders::Airfoils, !open);
+            ui.ctx().request_repaint();
+        }
+        clicked
+    }
+
+    /// A click on a row's chevron, or the key that does the same: opens or
+    /// closes it, or with Ctrl (`all`) every row of its kind. It stays where
+    /// it is on the screen.
+    fn toggle_row(&mut self, row: Row, open: bool, all: bool) {
+        match row {
+            Row::Search(_) if all => self.fold_all(Folders::Searches, open),
+            Row::Airfoil(_) if all => self.fold_all(Folders::Airfoils, open),
+            Row::Search(search) => self.toggle_search(search, open),
+            Row::Airfoil(key) => self.toggle_airfoil(key, open),
+            Row::Run(_) => {}
+        }
+        self.explorer.hold = Some(row);
     }
 
     /// The round button of the runs `area` shows (Logbook section 7.4,
@@ -1303,10 +1481,12 @@ impl App {
         let mut heads = Vec::with_capacity(n);
         let mut names = Vec::with_capacity(n);
         for c in 0..n {
-            let (lines, head) = head_lines(column_label(c), &measure);
+            let (lines, mut head) = head_lines(column_label(c), &measure);
             let mut cells = widest[c];
             if c == RUN_COLUMN {
                 cells += run_text_inset(table);
+                // The head's own chevron, for all the airfoils.
+                head += if table.has_chevrons { size::ROW_CHEVRON } else { 0.0 };
             }
             if c == AIRFOIL_COLUMN && profiles {
                 cells += size::PROFILE[0] + size::CELL_PADDING;
@@ -2275,7 +2455,23 @@ impl App {
         // on a row inside one, goes up to it); in the Columns view, whose
         // runs go across, Down and Up.
         let (opens, closes) = if columns_view { (Key::ArrowDown, Key::ArrowUp) } else { (Key::ArrowRight, Key::ArrowLeft) };
-        let (right, left) = ui.input(|i| (i.key_pressed(opens), i.key_pressed(closes)));
+        // With Ctrl, all the rows of its kind: on a run, Left those of the
+        // folder it is in, and once no search is open, the airfoils.
+        let (right, left, all) = ui.input(|i| (i.key_pressed(opens), i.key_pressed(closes), i.modifiers.command));
+        if let (Some(c), true, true) = (current, right || left, all) {
+            let searches = match order[c] {
+                Row::Run(number) => self.projects.run(number).is_some_and(|r| r.search.is_some()),
+                Row::Search(_) => true,
+                Row::Airfoil(_) => false,
+            };
+            if left || !matches!(order[c], Row::Run(_)) {
+                let folders = if searches && (right || !self.explorer.expanded.is_empty()) { Folders::Searches } else { Folders::Airfoils };
+                self.fold_all(folders, right);
+                self.explorer.hold = Some(order[c]);
+                ui.ctx().request_repaint();
+            }
+            return None;
+        }
         if let (Some(c), true) = (current, right || left) {
             let open = match order[c] {
                 Row::Search(search) => Some(self.explorer.expanded.contains(&search)),
@@ -2283,11 +2479,7 @@ impl App {
                 _ => None,
             };
             if let Some(open) = open.filter(|open| (right && !open) || (left && *open)) {
-                match order[c] {
-                    Row::Search(search) => self.toggle_search(search, !open),
-                    Row::Airfoil(key) => self.toggle_airfoil(key, !open),
-                    Row::Run(_) => {}
-                }
+                self.toggle_row(order[c], !open, false);
                 ui.ctx().request_repaint();
                 return None;
             }
@@ -2561,6 +2753,7 @@ impl App {
         // first).
         let newest = self.newest_place(table);
         let mut followed = false;
+        let kept = self.kept_offset(ui, table, None, viewport.height(), content.y);
         if let Some(y) = self.explorer.scroll_to[1].take() {
             area_ = area_.vertical_scroll_offset(y);
         } else if self.explorer.follow.take_pending(ui, false, content.y) {
@@ -2569,6 +2762,8 @@ impl App {
                 area_ = area_.vertical_scroll_offset(into_view(i as f32 * ROW, ROW, ROW, at, viewport.height(), content.y));
                 followed = true;
             }
+        } else if let Some(y) = kept {
+            area_ = area_.vertical_scroll_offset(y);
         }
         let focused = ui.memory(|m| m.has_focus(table_focus()));
         let shown = self.shown_place(table);
@@ -2639,6 +2834,7 @@ impl App {
         });
         let offset = scrolled.state.clamped_offset();
         (self.explorer.scrolled, self.explorer.scrolled_across) = (offset.y, offset.x);
+        self.explorer.drawn = Some(Drawn { table: table.clone(), columns: false, lefts: None, at: offset.y, view: viewport.height() });
         let in_view = |i: usize| i as f32 * ROW >= offset.y - 0.5 && (i + 1) as f32 * ROW <= offset.y + viewport.height() + 0.5;
         let newest_in_view = newest.map_or(offset.y >= bottom_offset - 0.5, in_view);
         self.explorer.follow.drawn(false, offset.y, content.y, followed && reveal.is_none(), newest_in_view);
@@ -2739,12 +2935,21 @@ impl App {
         // The heads: the gutter's and the pinned ones, then the others as
         // far as they are scrolled sideways.
         let mut x = area.left() + size::GUTTER;
+        let mut all = false;
         for &c in &pinned {
             let rect = Rect::from_min_size(egui::pos2(x, head.top()), egui::vec2(w(c), HEAD));
             x += w(c);
             let mut cell = ui.new_child(egui::UiBuilder::new().max_rect(rect));
-            cell.set_clip_rect(rect.intersect(Rect::from_min_max(head.min, egui::pos2(pinned_rect.right(), head.bottom()))).intersect(ui.clip_rect()));
-            self.head_cell(&mut cell, &p, c, false, numeric(c), &widths.heads[c]);
+            let clip = rect.intersect(Rect::from_min_max(head.min, egui::pos2(pinned_rect.right(), head.bottom())));
+            cell.set_clip_rect(clip.intersect(ui.clip_rect()));
+            // The Run head's name over the rows' names, and over their
+            // chevrons the one for all the airfoils.
+            let chevron = c == RUN_COLUMN && table.has_chevrons;
+            self.head_cell(&mut cell, &p, c, false, numeric(c), if chevron { size::ROW_CHEVRON } else { 0.0 }, &widths.heads[c]);
+            if chevron {
+                let centre = egui::pos2(rect.left() + size::CELL_PADDING + size::ROW_CHEVRON / 2.0 - 2.0, rect.center().y + typeface::BASE_LINE / 2.0);
+                all = self.all_airfoils_chevron(ui, &p, grid.with("open_all"), centre, clip, table);
+            }
         }
         let scrolled_heads = Rect::from_min_max(egui::pos2(viewport.left(), head.top()), egui::pos2(viewport.right(), head.bottom()));
         for (k, &c) in rest.iter().enumerate() {
@@ -2754,7 +2959,7 @@ impl App {
             }
             let mut cell = ui.new_child(egui::UiBuilder::new().max_rect(rect));
             cell.set_clip_rect(scrolled_heads.intersect(ui.clip_rect()));
-            self.head_cell(&mut cell, &p, c, false, numeric(c), &widths.heads[c]);
+            self.head_cell(&mut cell, &p, c, false, numeric(c), 0.0, &widths.heads[c]);
         }
         ui.painter().hline(head.x_range(), head.bottom() - 0.5, egui::Stroke::new(1.0, p.rule));
         // The scroll bars: the ruler down the right, a bar along the bottom.
@@ -2786,14 +2991,10 @@ impl App {
         for response in cells_response.iter().chain([&pin]) {
             self.row_context_menu(response, &at_row, table);
         }
-        table_focus_target(ui, clicked.is_some() || toggle.is_some());
+        table_focus_target(ui, clicked.is_some() || toggle.is_some() || all);
         if let Some((row, open)) = toggle {
-            match row {
-                Row::Search(search) => self.toggle_search(search, open),
-                Row::Airfoil(key) => self.toggle_airfoil(key, open),
-                Row::Run(_) => {}
-            }
             self.explorer.current = Some(row);
+            self.toggle_row(row, open, ui.input(|i| i.modifiers.command));
         } else {
             if let Some((i, modifiers)) = clicked {
                 self.click_run(order[i], order, modifiers);
@@ -2833,7 +3034,9 @@ impl App {
         let widths = self.widths(ui, table);
         let font = FontId::proportional(typeface::BASE);
         let bold = crate::fonts::bold_id(typeface::BASE);
-        let corner = widgets::checkbox_width(ui, i18n::s("runlog-only-differences")) + 2.0 * size::CELL_PADDING;
+        // The corner: Only differences, then the chevron for all airfoils.
+        let all_room = if table.has_chevrons { size::ROW_CHEVRON + size::CONTROL_GAP } else { 0.0 };
+        let corner = widgets::checkbox_width(ui, i18n::s("runlog-only-differences")) + 2.0 * size::CELL_PADDING + all_room;
         let names = settings.iter().map(|&c| widths.names[c] + HEAD_EXTRA).fold(corner, f32::max).ceil();
         // A run's column: its widest cell (the profile in the Airfoil row),
         // its number in bold with its lamp (a folder's, an airfoil's or a
@@ -2894,6 +3097,7 @@ impl App {
         // A batch's newest run: its column brought into view as it comes.
         let newest = self.newest_place(table);
         let mut followed = false;
+        let kept = self.kept_offset(ui, table, Some(&lefts), viewport.width(), content.x);
         if let Some(x) = self.explorer.scroll_to[0].take() {
             area_ = area_.horizontal_scroll_offset(x);
         } else if self.explorer.follow.take_pending(ui, true, content.x) {
@@ -2902,6 +3106,8 @@ impl App {
                 area_ = area_.horizontal_scroll_offset(into_view(lefts[i], lefts[i + 1] - lefts[i], 0.0, at, viewport.width(), content.x));
                 followed = true;
             }
+        } else if let Some(x) = kept {
+            area_ = area_.horizontal_scroll_offset(x);
         }
         if let Some(y) = self.explorer.scroll_to[1].take() {
             area_ = area_.vertical_scroll_offset(y);
@@ -2977,6 +3183,7 @@ impl App {
         });
         let offset = scrolled.state.clamped_offset();
         (self.explorer.scrolled, self.explorer.scrolled_across) = (offset.x, offset.y);
+        self.explorer.drawn = Some(Drawn { table: table.clone(), columns: true, lefts: Some(lefts.clone()), at: offset.x, view: viewport.width() });
         let in_view = |i: usize| lefts[i] >= offset.x - 0.5 && lefts[i + 1] <= offset.x + viewport.width() + 0.5;
         let newest_in_view = newest.map_or(offset.x >= content.x - viewport.width() - 0.5, in_view);
         self.explorer.follow.drawn(true, offset.x, content.x, followed && reveal.is_none(), newest_in_view);
@@ -3068,6 +3275,11 @@ impl App {
         if widgets::checkbox(&mut corner_ui, &p, &mut only, i18n::s("runlog-only-differences")).on_hover_text(tip).clicked() {
             self.set_only_differences(only);
         }
+        let mut all = false;
+        if table.has_chevrons {
+            let centre = egui::pos2(corner_rect.right() - size::CELL_PADDING - size::ROW_CHEVRON / 2.0, corner_rect.center().y);
+            all = self.all_airfoils_chevron(ui, &p, grid.with("open_all"), centre, corner_rect, table);
+        }
         // The rows' names, as heads: a click sorts, the funnel filters.
         let names_rect = Rect::from_min_max(body.min, egui::pos2(viewport.left(), bottom));
         for (k, &c) in settings.iter().enumerate() {
@@ -3081,7 +3293,7 @@ impl App {
             }
             let mut cell = ui.new_child(egui::UiBuilder::new().max_rect(rect));
             cell.set_clip_rect(names_rect.intersect(ui.clip_rect()));
-            self.head_cell(&mut cell, &p, c, true, false, &[column_label(c).to_string()]);
+            self.head_cell(&mut cell, &p, c, true, false, 0.0, &[column_label(c).to_string()]);
         }
         let rule = egui::Stroke::new(1.0, p.rule);
         ui.painter().hline(head.x_range(), head.bottom() - 0.5, rule);
@@ -3107,14 +3319,10 @@ impl App {
         let away = newest.filter(|&i| self.explorer.follow.state == Following::Away && !in_view(i));
         let glyph = away.map(|i| if lefts[i] < offset.x { Glyph::ArrowLeft } else { Glyph::ArrowRight });
         self.new_runs_button(ui, &p, grid.with("follow"), viewport, true, glyph, (content.x - viewport.width()).max(0.0));
-        table_focus_target(ui, clicked.is_some() || toggle.is_some());
+        table_focus_target(ui, clicked.is_some() || toggle.is_some() || all);
         if let Some((row, open)) = toggle {
-            match row {
-                Row::Search(search) => self.toggle_search(search, open),
-                Row::Airfoil(key) => self.toggle_airfoil(key, open),
-                Row::Run(_) => {}
-            }
             self.explorer.current = Some(row);
+            self.toggle_row(row, open, ui.input(|i| i.modifiers.command));
         } else {
             if let Some((i, modifiers)) = clicked {
                 self.click_run(order[i], order, modifiers);
@@ -3135,8 +3343,9 @@ impl App {
     /// raised on the frame (a row name of the Columns view on the sheet: hover). A
     /// click, Enter or Space sorts by the column; on the funnel, or Alt+Down,
     /// opens its filter; a drag moves the column; the context menu has the
-    /// rest. With the keys, a ring inside it.
-    fn head_cell(&mut self, ui: &mut Ui, p: &Palette, column: usize, vertical: bool, numeric: bool, lines: &[String]) {
+    /// rest. With the keys, a ring inside it. Its name stands `inset` in.
+    #[allow(clippy::too_many_arguments)]
+    fn head_cell(&mut self, ui: &mut Ui, p: &Palette, column: usize, vertical: bool, numeric: bool, inset: f32, lines: &[String]) {
         let filtered = self.explorer.filters.excluded.contains_key(&column);
         let (rect, _) = ui.allocate_exact_size(ui.available_size(), Sense::hover());
         let response = ui.interact(rect, head_id(column), Sense::click_and_drag());
@@ -3194,13 +3403,13 @@ impl App {
             let y = top + line * (k as f32 + 0.5);
             let galley = ui.painter().layout_no_wrap(text.clone(), font.clone(), p.ink);
             widest = widest.max(galley.size().x);
-            let x = if numeric { text_right - galley.size().x } else { rect.left() + size::CELL_PADDING };
+            let x = if numeric { text_right - galley.size().x } else { rect.left() + size::CELL_PADDING + inset };
             last_left = x;
             ui.painter().galley(egui::pos2(x, y - galley.size().y / 2.0), galley, p.ink);
         }
         if let Some(ascending) = sorted {
             // On the last line: after the name, or over numbers before it.
-            let x = if numeric { last_left - size::CONTROL_GAP - size::SORT_TRIANGLE } else { rect.left() + size::CELL_PADDING + widest + size::CONTROL_GAP };
+            let x = if numeric { last_left - size::CONTROL_GAP - size::SORT_TRIANGLE } else { rect.left() + size::CELL_PADDING + inset + widest + size::CONTROL_GAP };
             let glyph = if ascending { Glyph::SortUp } else { Glyph::SortDown };
             glyph.paint(ui.painter(), egui::pos2(x + size::SORT_TRIANGLE / 2.0, last), size::GLYPH, p.ink);
         }
@@ -3668,7 +3877,7 @@ mod i18n_tests {
         let unseen = BTreeMap::from([(Row::Airfoil(AirfoilKey(1)), 2), (Row::Airfoil(AirfoilKey(2)), 3)]);
         assert_eq!(new_runs_text(&unseen, false), "5 neue Läufe weiter unten, in 2 Profilen. Strg+Ende zeigt sie an");
         // The key's German name is the catalog's (`i18n-key-left`).
-        assert_eq!(chevron_tip(true, false, "Left"), format!("Läufe dieses Profils ausblenden ({})", i18n::shortcut("Left")));
+        assert_eq!(chevron_tip(true, false, "Left"), format!("Läufe dieses Profils ausblenden ({}), mit Strg die aller Profile", i18n::shortcut("Left")));
         assert_ne!(i18n::shortcut("Left"), "Left");
         assert_eq!(more_text(3), "3 weitere");
     }
