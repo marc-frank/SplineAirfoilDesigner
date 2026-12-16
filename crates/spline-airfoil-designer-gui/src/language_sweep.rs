@@ -1169,12 +1169,19 @@ fn walk(h: &mut Harness<'static, App>, s: &mut Sweep, dir: &std::path::Path, siz
     }
     s.screen(h, "the Mixing view adjusting a stored mix, a fit and an airfoil gone", false);
     act(h, s, "Remove them (gone)", App::remove_unfitted);
+    h.state_mut().set_mix_weight(0, 0.3);
+    act(h, s, "New project with a stored mix changed", App::on_new_project);
+    s.screen(h, "the question before losing the changes to a stored mix", true);
+    escape(h, s);
     act(h, s, "Update mix", App::update_mix);
     act(h, s, "Stop adjusting", App::stop_adjusting);
     let rows: std::collections::BTreeSet<Row> = h.state().projects.airfoils().iter().map(|a| Row::Airfoil(a.key)).collect();
     h.state_mut().projects.selected = rows;
     act(h, s, "Mix selected airfoils", App::mix_selected_airfoils);
     menus(h, s, "the Mixing view after Mix selected airfoils");
+    act(h, s, "New project with a mix not added", App::on_new_project);
+    s.screen(h, "the question before losing a mix", true);
+    escape(h, s);
     act(h, s, "Undo in Mixing", App::mix_undo);
     h.state_mut().projects.selected.clear();
     h.state_mut().set_mode(crate::mixing::Mode::Fitting);
@@ -1202,6 +1209,7 @@ fn walk(h: &mut Harness<'static, App>, s: &mut Sweep, dir: &std::path::Path, siz
     s.read(h, "the status line after deleting a run");
     menus(h, s, "after deleting a run");
     act(h, s, "Restore deleted runs", App::restore_deleted_runs);
+    h.state_mut().forget_mix();
     act(h, s, "New project with unsaved runs", App::on_new_project);
     s.screen(h, "the question before losing unsaved changes", true);
     escape(h, s);

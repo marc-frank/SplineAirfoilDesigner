@@ -25,6 +25,7 @@ use crate::app::App;
 use crate::dialogs::{CadChoice, Choice, Dialog, ReadReport, Unread};
 use crate::explorer::Row;
 use crate::i18n::{self, clause, count, FluentValue};
+use crate::mixing::KeepMix;
 
 /// A message of `id` with its arguments, in the active language.
 fn tf(id: &str, args: &[(&str, FluentValue<'_>)]) -> String {
@@ -1740,15 +1741,24 @@ impl App {
     // -----------------------------------------------------------------
     // Projects
 
+    /// Whether something would be lost with the project: changes of it not
+    /// saved, or a mix it does not hold ([`App::mix_to_keep`]).
+    pub fn has_unsaved(&mut self) -> bool {
+        self.projects.file.is_some() && (self.projects.modified || self.mix_to_keep().is_some())
+    }
+
     /// True when nothing unsaved is lost (or the user already said so).
     /// Otherwise asks, in the app's own dialog: Save (then goes on if it
     /// saved), Don't save (goes on) or Cancel (status `cancelled`); going
     /// on calls `retry`, which repeats the action that asked. The changes
     /// are runs, or airfoils added or removed: the question names neither.
+    /// A mix that would be lost is named, and Save stores it in the project
+    /// first; where that fails nothing is saved and nothing goes on.
     pub fn confirm_discard(&mut self, cancelled: &str, retry: impl FnOnce(&mut App) + 'static) -> bool {
-        if std::mem::take(&mut self.discard_confirmed) || self.projects.file.is_none() || !self.projects.modified {
+        if std::mem::take(&mut self.discard_confirmed) || !self.has_unsaved() {
             return true;
         }
+        let keep = self.mix_to_keep();
         let name = self
             .projects
             .path
@@ -1765,6 +1775,49 @@ impl App {
             // A project without a file: the button says "Save the project".
             None => (i18n::t("actions-save-changes-unnamed"), i18n::t("actions-save-the-project"), i18n::t("actions-the-project")),
         };
+        let message = match keep {
+            None => message,
+            Some(keep) => {
+                let yes = |yes: bool| if yes { "yes" } else { "no" };
+                let mut args = vec![
+                    ("mix", self.kept_mix_name(keep).into()),
+                    ("named", yes(self.projects.path.is_some()).into()),
+                    ("project", name.as_str().into()),
+                    ("changes", yes(self.projects.modified).into()),
+                ];
+                match keep {
+                    KeepMix::Add => tf("actions-save-mix-added", &args),
+                    KeepMix::Update(run) => {
+                        args.push(("run", run.into()));
+                        tf("actions-save-mix-updated", &args)
+                    }
+                }
+            }
+        };
+        let go_on: Box<dyn FnOnce(&mut App)> = Box::new(move |app: &mut App| {
+            app.discard_confirmed = true;
+            retry(app);
+            app.discard_confirmed = false;
+        });
+        type Then = Box<dyn FnOnce(&mut App)>;
+        let (then, otherwise): (Then, Option<Then>) = match keep {
+            None => (go_on, None),
+            Some(_) => {
+                let go_on = Rc::new(RefCell::new(Some(go_on)));
+                let without = go_on.clone();
+                let saved = move |app: &mut App| {
+                    if app.keep_mix() {
+                        app.save_project_then(go_on.take());
+                    }
+                };
+                let lost = move |app: &mut App| {
+                    if let Some(go_on) = without.take() {
+                        go_on(app);
+                    }
+                };
+                (Box::new(saved), Some(Box::new(lost)))
+            }
+        };
         self.dialog = Some(Dialog::Confirm(crate::dialogs::Confirm {
             title: i18n::t("actions-unsaved-changes"),
             message,
@@ -1773,15 +1826,12 @@ impl App {
             destructive: false,
             other: Some(i18n::t("actions-dont-save")),
             other_destructive: true,
-            otherwise: None,
-            save_first: true,
+            otherwise,
+            // The mix first: `then` saves after it.
+            save_first: keep.is_none(),
             default: crate::dialogs::Choice::Accept,
             cancelled: cancelled.into(),
-            then: Box::new(move |app: &mut App| {
-                app.discard_confirmed = true;
-                retry(app);
-                app.discard_confirmed = false;
-            }),
+            then,
         }));
         false
     }
@@ -1826,13 +1876,14 @@ impl App {
             r.cancel();
         }
         self.projects.modified = false;
+        self.forget_mix();
         ctx.send_viewport_cmd(eframe::egui::ViewportCommand::Close);
     }
 
     pub fn reset_project(&mut self) {
         self.projects = crate::explorer::Projects::default();
         self.projects.touch();
-        self.forget_mix_name();
+        self.forget_mix();
         self.measuring = None;
         self.explorer.forget_points();
         self.explorer.forget_open_rows();
@@ -1936,7 +1987,7 @@ impl App {
         let first_airfoil = project.airfoils.first().map(|a| a.key);
         self.clear_airfoil();
         self.projects = crate::explorer::Projects::default();
-        self.forget_mix_name();
+        self.forget_mix();
         self.explorer.forget_open_rows();
         self.projects.file = Some(project);
         self.projects.path = Some(path.to_path_buf());
@@ -2051,7 +2102,7 @@ impl App {
             saving.then = Some(then);
         } else if let Some(later) = &mut self.saved_later {
             later.then = Some(then);
-        } else if !self.projects.modified && self.dialog.is_none() {
+        } else if self.dialog.is_none() && !self.has_unsaved() {
             then(self);
         }
     }
@@ -2195,7 +2246,7 @@ impl App {
                     self.projects.modified = false;
                 }
                 self.set_status(saved(&path));
-                if let Some(then) = then.filter(|_| !self.projects.modified) {
+                if let Some(then) = then.filter(|_| !self.has_unsaved()) {
                     then(self);
                 }
             }
@@ -2216,7 +2267,7 @@ impl App {
         if later.as_ref().is_none_or(|l| l.stamp == self.projects.stamp) {
             self.projects.modified = false;
         }
-        if let Some(then) = later.and_then(|l| l.then).filter(|_| !self.projects.modified) {
+        if let Some(then) = later.and_then(|l| l.then).filter(|_| !self.has_unsaved()) {
             then(self);
         }
     }

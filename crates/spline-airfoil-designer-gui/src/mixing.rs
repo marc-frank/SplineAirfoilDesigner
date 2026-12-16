@@ -119,6 +119,31 @@ pub struct Adjusting {
     pub airfoil: AirfoilKey,
 }
 
+/// How a mix that would be lost with the project is kept
+/// ([`App::mix_to_keep`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum KeepMix {
+    /// Added as an airfoil of its own (Add to project).
+    Add,
+    /// Stored over the stored mix being adjusted, this run (Update mix).
+    Update(u32),
+}
+
+/// The mix as the project last held it: added, updated, or opened with
+/// Adjust mix. While the project holds that stored mix and the user
+/// changed nothing since, there is nothing of theirs to lose, also where
+/// the mix is another now: a source fitted again, or one gone, whose
+/// airfoil's newest fit is mixed in its place.
+struct Kept {
+    /// The stored mix: its run, its sources and its airfoil's name.
+    run: u32,
+    sources: Option<Vec<MixSource>>,
+    airfoil: String,
+    /// What the user had set then.
+    mix: Snapshot,
+    name: String,
+}
+
 /// What a step of the mix's undo history keeps.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Snapshot {
@@ -229,6 +254,11 @@ pub struct MixState {
     /// What Add to project would store the mix as, for a stamp, the mix's
     /// name and its key ([`App::mix_place`]).
     place: Option<((u64, String, u64), (String, Option<u32>))>,
+    /// The mix as the project last held it.
+    kept: Option<Kept>,
+    /// How the mix is kept ([`App::mix_to_keep`]), for a stamp, the mix,
+    /// its name and whether a fit ran.
+    keep: Option<((u64, Snapshot, String, bool), Option<KeepMix>)>,
     /// The rows of the Add airfoil list for a search: the project's stamp,
     /// the search and the group they were found for, and the airfoils'
     /// places in the project.
@@ -264,6 +294,8 @@ impl Default for MixState {
             shapes: HashMap::new(),
             refusal: None,
             place: None,
+            kept: None,
+            keep: None,
             found: None,
         }
     }
@@ -570,15 +602,22 @@ impl App {
             self.mix.index = Some(Index::of(&self.projects));
             let projects = &self.projects;
             let held = |c: &Chosen| projects.airfoil_arc(c.airfoil).is_some_and(|a| a.outline.display_name() == c.name);
+            let up_to_date = |chosen: &mut Vec<Chosen>| {
+                chosen.retain(held);
+                for c in chosen {
+                    if c.run.is_some_and(|n| projects.run_arc(n).is_none_or(|r| r.airfoil != c.airfoil)) {
+                        c.run = None;
+                    }
+                }
+            };
             let before = self.mix.chosen.len();
-            self.mix.chosen.retain(held);
+            up_to_date(&mut self.mix.chosen);
             if self.mix.chosen.len() != before {
                 self.mix.hovered = None;
             }
-            for c in &mut self.mix.chosen {
-                if c.run.is_some_and(|n| projects.run_arc(n).is_none_or(|r| r.airfoil != c.airfoil)) {
-                    c.run = None;
-                }
+            // What the program changes is no change of the user's.
+            if let Some(kept) = &mut self.mix.kept {
+                up_to_date(&mut kept.mix.chosen);
             }
             // The stored mix being adjusted, deleted or refitted, is no
             // longer one to update, nor what it named to note.
@@ -821,6 +860,12 @@ impl App {
         if self.fitting() {
             return Some(crate::app::busy().to_string());
         }
+        self.no_mix_why()
+    }
+
+    /// Why there is no mix to store ([`Self::mix_why_not`]), a running fit
+    /// aside.
+    fn no_mix_why(&mut self) -> Option<String> {
         if self.projects.file.is_none() {
             return Some(i18n::t("mixing-why-no-project"));
         }
@@ -988,9 +1033,15 @@ impl App {
             self.fail(why);
             return;
         }
+        self.store_new_mix();
+    }
+
+    /// Adds the mix to the project; whether the project holds it then.
+    fn store_new_mix(&mut self) -> bool {
         let (name, held) = self.mix_place();
         if let Some(number) = held {
-            return self.set_status(self.in_project_words(number));
+            self.set_status(self.in_project_words(number));
+            return true;
         }
         let added = self.stored_mix(&name).and_then(|(outline, run)| match self.projects.file.as_mut() {
             Some(file) => file.add_mix(outline, run).map_err(|e| e.to_string()),
@@ -1000,8 +1051,12 @@ impl App {
             Ok((key, number)) => {
                 self.mix_stored(key, number);
                 self.set_status(i18n::tf("mixing-status-added", &[("name", name.into()), ("run", number.into())]));
+                true
             }
-            Err(e) => self.fail(i18n::tf("mixing-status-failed", &[("error", e.into())])),
+            Err(e) => {
+                self.fail(i18n::tf("mixing-status-failed", &[("error", e.into())]));
+                false
+            }
         }
     }
 
@@ -1017,6 +1072,11 @@ impl App {
         if self.mix_unchanged(adjusting) {
             return Some(self.in_project_words(adjusting.run));
         }
+        self.update_refusal(adjusting)
+    }
+
+    /// The core's reason the stored mix cannot be replaced in place.
+    fn update_refusal(&mut self, adjusting: Adjusting) -> Option<String> {
         // Found again only when the project, the mix or the language
         // changes: it looks at every run of the project.
         let key: Refusal = (self.projects.stamp, adjusting.run, self.mix_sources(), spline_airfoil_designer::i18n::active());
@@ -1042,6 +1102,11 @@ impl App {
             self.fail(why);
             return;
         }
+        self.store_over(adjusting);
+    }
+
+    /// Stores the mix over the stored mix `adjusting`; whether it did.
+    fn store_over(&mut self, adjusting: Adjusting) -> bool {
         let name = self.mix_update_name(adjusting.airfoil);
         let updated = self.stored_mix(&name).and_then(|(outline, run)| match self.projects.file.as_mut() {
             Some(file) => file.replace_mix(adjusting.run, outline, run).map_err(|e| e.to_string()),
@@ -1057,9 +1122,98 @@ impl App {
                 self.projects.deleted.retain(|d| !d.is_empty());
                 self.mix_stored(key, adjusting.run);
                 self.set_status(i18n::tf("mixing-status-updated", &[("name", name.into()), ("run", adjusting.run.into())]));
+                true
             }
-            Err(e) => self.fail(i18n::tf("mixing-status-not-updated", &[("error", e.into())])),
+            Err(e) => {
+                self.fail(i18n::tf("mixing-status-not-updated", &[("error", e.into())]));
+                false
+            }
         }
+    }
+
+    /// How the mix is kept where it would be lost with the project (the
+    /// window closed, another project opened, a new one): there is a mix
+    /// to store, the user made or changed it ([`Kept`]), and the project
+    /// does not hold it as it is. A stored mix being adjusted is updated,
+    /// its locks too; where it cannot be, or another stored mix is this one
+    /// already, as Update mix and Add to project tell it. While a fit runs,
+    /// which closing cancels, the mix is added: the stored mix's airfoil
+    /// may be the one being fitted. Found again only when the project, the
+    /// mix or its name changes, so the browser may ask each frame.
+    pub fn mix_to_keep(&mut self) -> Option<KeepMix> {
+        if self.projects.file.is_none() || self.mix.chosen.len() < 2 {
+            return None;
+        }
+        self.refresh_mix();
+        let fitting = self.fitting();
+        if let Some(((stamp, mix, name, fitted), keep)) = &self.mix.keep {
+            if *stamp == self.projects.stamp && *fitted == fitting && *name == self.mix.name && self.is_mix(mix) && mix.named == self.mix.named {
+                return *keep;
+            }
+        }
+        let keep = self.find_mix_to_keep(fitting);
+        self.mix.keep = Some(((self.projects.stamp, self.mix_snapshot(), self.mix.name.clone(), fitting), keep));
+        keep
+    }
+
+    fn find_mix_to_keep(&mut self, fitting: bool) -> Option<KeepMix> {
+        if self.no_mix_why().is_some() || self.mix_untouched() {
+            return None;
+        }
+        let held = self.mix_place().1;
+        if let Some(adjusting) = self.mix.adjusting {
+            if self.mix_unchanged(adjusting) {
+                return None;
+            }
+            // A lock changed is no other mix to add, but one to update.
+            if !fitting && held.is_none_or(|n| n == adjusting.run) && self.update_refusal(adjusting).is_none() {
+                return Some(KeepMix::Update(adjusting.run));
+            }
+        }
+        held.is_none().then_some(KeepMix::Add)
+    }
+
+    /// The name [`Self::keep_mix`] stores the mix under.
+    pub(crate) fn kept_mix_name(&mut self, keep: KeepMix) -> String {
+        match (keep, self.mix.adjusting) {
+            (KeepMix::Update(_), Some(adjusting)) => self.mix_update_name(adjusting.airfoil),
+            _ => self.mix_place().0,
+        }
+    }
+
+    /// Keeps the mix that would be lost ([`Self::mix_to_keep`]) in the
+    /// project; false where that failed, with the error said.
+    pub(crate) fn keep_mix(&mut self) -> bool {
+        match (self.mix_to_keep(), self.mix.adjusting) {
+            (None, _) => true,
+            (Some(KeepMix::Update(_)), Some(adjusting)) => self.store_over(adjusting),
+            (Some(_), _) => self.store_new_mix(),
+        }
+    }
+
+    /// Whether the mix is `mix` as the user set it: the airfoils with
+    /// their fits, weights and locks, the group and the stored mix
+    /// adjusted.
+    fn is_mix(&self, mix: &Snapshot) -> bool {
+        let set = |c: &Chosen| (c.airfoil, c.run, c.weight.to_bits(), c.locked);
+        self.mix.adjusting == mix.adjusting && self.mix.group == mix.group && self.mix.chosen.iter().map(set).eq(mix.chosen.iter().map(set))
+    }
+
+    /// Whether the user changed nothing of the mix since the project held
+    /// it ([`Kept`]), and it holds that stored mix still.
+    fn mix_untouched(&self) -> bool {
+        let Some(kept) = &self.mix.kept else { return false };
+        let held = self.projects.run_arc(kept.run).is_some_and(|r| r.mix == kept.sources && self.projects.airfoil_name(r.airfoil) == kept.airfoil);
+        held && self.mix.name.trim() == kept.name.trim() && self.is_mix(&kept.mix)
+    }
+
+    /// The project holds the mix as stored mix `number` from now on
+    /// ([`Kept`]).
+    fn mix_is_kept(&mut self, number: u32) {
+        let Some(run) = self.projects.run_arc(number).cloned() else { return };
+        let airfoil = self.projects.airfoil_name(run.airfoil).to_string();
+        self.mix.keep = None;
+        self.mix.kept = Some(Kept { run: number, sources: run.mix.clone(), airfoil, mix: self.mix_snapshot(), name: self.mix.name.clone() });
     }
 
     /// What follows a mix stored as run `number` of airfoil `key`, as a
@@ -1073,7 +1227,8 @@ impl App {
         self.projects.touch();
         self.explorer.follow.added(number);
         self.retain_selection();
-        if self.projects.of_current(key) {
+        // (A running fit keeps the screen.)
+        if self.projects.of_current(key) && !self.fitting() {
             if let Some(run) = self.projects.run(number).cloned() {
                 self.show_run(&run);
             }
@@ -1086,6 +1241,7 @@ impl App {
         self.mix.missing.clear();
         self.refresh_mix();
         self.mix_quietly();
+        self.mix_is_kept(number);
     }
 
     /// The run Runs > Adjust mix opens: the selected row's (one row
@@ -1155,6 +1311,7 @@ impl App {
             app.another_mix(name.clone());
             app.refresh_mix();
         });
+        self.mix_is_kept(number);
         self.set_mode(Mode::Mixing);
         self.set_status(i18n::tf("mixing-status-adjusting", &[("name", name.into()), ("run", number.into())]));
     }
@@ -1291,10 +1448,17 @@ impl App {
         }
     }
 
-    /// Another project opened, or a new one: the mix's name was given to
-    /// airfoils of the project before, and is let go.
-    pub(crate) fn forget_mix_name(&mut self) {
-        self.mix.name.clear();
+    /// Another project opened, or a new one: the mix, its name and its
+    /// history were of the project before, and are let go (the group stays
+    /// chosen for the session). A project opened again has airfoils and runs
+    /// of the same keys and numbers, so a mix left here would be taken for
+    /// one of its own, and Update mix store over its run.
+    pub(crate) fn forget_mix(&mut self) {
+        let m = &mut self.mix;
+        (m.chosen, m.missing, m.adjusting, m.kept, m.hovered) = (vec![], vec![], None, None, None);
+        (m.name, m.named, m.names) = (String::new(), 0, vec![String::new()]);
+        m.history = MixHistory::default();
+        self.mix_quietly();
     }
 
     /// Takes the mix as it is now into the history's current step, as no

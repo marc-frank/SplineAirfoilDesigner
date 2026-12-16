@@ -2059,7 +2059,7 @@ impl eframe::App for App {
             ctx.request_repaint_after(std::time::Duration::from_millis(50));
         }
         #[cfg(target_arch = "wasm32")]
-        crate::web::set_unsaved((self.projects.file.is_some() && self.projects.modified) || self.fitting());
+        crate::web::set_unsaved(self.fitting() || self.has_unsaved());
         if std::mem::take(&mut self.close_now) {
             self.close_window(&ctx);
         } else if !main_hidden(&ctx) {

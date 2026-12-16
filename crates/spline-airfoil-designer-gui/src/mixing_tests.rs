@@ -12,7 +12,7 @@ use eframe::egui;
 
 use crate::app::App;
 use crate::explorer::Row;
-use crate::mixing::Mode;
+use crate::mixing::{KeepMix, Mode};
 use crate::ui_tests::{drag, finish, harness, key, naca_airfoils, rects_of, shot, three_airfoils};
 
 /// The sum of the weights mixed.
@@ -1389,4 +1389,285 @@ fn a_stored_mix_is_found_again_in_both_views() {
     h.get_by_role_and_label(Role::Button, &format!("{name}, run {number}")).click();
     h.run_steps(3);
     adjusted(&h);
+}
+
+/// [`three_mixed`], saved in `dir` as library.asfproj: nothing but the mix
+/// is unsaved.
+fn three_mixed_saved(dir: &std::path::Path) -> (Harness<'static, App>, std::path::PathBuf) {
+    let mut h = three_mixed();
+    let path = dir.join("library.asfproj");
+    h.state_mut().projects.path = Some(path.clone());
+    h.state_mut().on_save_project();
+    h.run_steps(2);
+    assert!(!h.state().projects.modified, "{}", h.state().status);
+    (h, path)
+}
+
+/// What the open question asks, and its accept button.
+fn question(h: &Harness<'static, App>) -> Option<(String, String)> {
+    match &h.state().dialog {
+        Some(crate::dialogs::Dialog::Confirm(c)) => Some((c.message.clone(), c.accept.clone())),
+        None => None,
+        _ => panic!("another dialog"),
+    }
+}
+
+/// The project as its file holds it.
+fn in_file(path: &std::path::Path) -> spline_airfoil_designer::project::ProjectFile {
+    spline_airfoil_designer::project::v3::open(std::fs::read(path).unwrap()).unwrap().finish().unwrap().project
+}
+
+/// Closing the window, New project and opening another ask about a mix
+/// the project does not hold, also where nothing else is unsaved and
+/// Fitting is shown: Save adds it, saves the project and goes on.
+#[test]
+fn a_mix_not_in_the_project_is_asked_about() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut h, path) = three_mixed_saved(dir.path());
+    let name = h.state().mix_name();
+    let asked = format!("Add the mix {name} to library.asfproj and save it? A mix that is not saved is lost.");
+    for mode in [Mode::Mixing, Mode::Fitting] {
+        h.state_mut().set_mode(mode);
+        h.run_steps(2);
+        assert!(!h.state_mut().confirm_close(), "the mix would be lost");
+        assert_eq!(question(&h), Some((asked.clone(), "Save library.asfproj".into())));
+        h.run_steps(3);
+        shot(&mut h, "mixing_unsaved_close");
+        h.get_by_label("Cancel").click();
+        h.run_steps(3);
+        assert_eq!(h.state().status, "Close cancelled.");
+        assert!(h.state().dialog.is_none() && h.state().mix.chosen.len() == 3, "the mix stays");
+    }
+    h.state_mut().on_new_project();
+    h.run_steps(3);
+    let runs = h.state().projects.runs().len();
+    h.get_by_label("Save library.asfproj").click();
+    h.run_steps(3);
+    assert_eq!(h.state().status, "New project");
+    assert!(h.state().projects.file.is_none() && h.state().dialog.is_none());
+    let saved = in_file(&path);
+    assert_eq!(saved.runs.len(), runs + 1);
+    assert!(saved.runs.last().unwrap().is_mix());
+    assert_eq!(saved.airfoils.last().unwrap().outline.display_name(), name);
+}
+
+/// Only a mix the user made, that can be stored and that the project does
+/// not hold is asked about: not one airfoil alone, one added, a stored one
+/// adjusted but not changed, or one only the project changed under.
+#[test]
+fn a_mix_with_nothing_to_lose_is_not_asked_about() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut h, _) = three_mixed_saved(dir.path());
+    assert!(h.state_mut().has_unsaved());
+    let keys: Vec<_> = h.state().mix.chosen.iter().map(|c| c.airfoil).collect();
+    let save = |h: &mut Harness<'static, App>| {
+        h.state_mut().on_save_project();
+        h.run_steps(2);
+        assert!(!h.state().projects.modified, "{}", h.state().status);
+    };
+    // Taken apart to one airfoil there is no mix to store; undone, it is
+    // there again.
+    h.state_mut().remove_chosen(0);
+    h.state_mut().remove_chosen(0);
+    assert!(!h.state_mut().has_unsaved());
+    h.state_mut().mix_undo();
+    h.state_mut().mix_undo();
+    assert!(h.state_mut().has_unsaved());
+    // Added and the project saved: nothing to ask, until it is changed.
+    let (number, _) = stored(&mut h);
+    save(&mut h);
+    assert!(!h.state_mut().has_unsaved() && h.state_mut().confirm_close());
+    assert!(h.state_mut().set_mix_weight(0, 0.6));
+    assert!(h.state_mut().has_unsaved());
+    h.state_mut().mix_undo();
+    assert!(!h.state_mut().has_unsaved(), "the one in the project again");
+    // An airfoil fitted again: the mix takes its newest fit, so it is not
+    // the stored one any more, but the user did nothing to it.
+    h.state_mut().set_mode(Mode::Fitting);
+    h.state_mut().switch_airfoil(keys[0]);
+    h.state_mut().settings.control_points.value.set(9);
+    h.state_mut().on_fit();
+    finish(&mut h);
+    save(&mut h);
+    h.state_mut().refresh_mix();
+    assert_eq!(h.state_mut().mix_in_project(), None);
+    assert!(!h.state_mut().has_unsaved());
+    // Adjust mix alone changes nothing, also where a fit it names is gone
+    // and another is mixed in its place.
+    h.state_mut().adjust_mix(number);
+    h.run_steps(2);
+    assert!(!h.state_mut().has_unsaved());
+    let source = h.state().projects.run(number).unwrap().mix.as_ref().unwrap()[0].run.unwrap();
+    h.state_mut().select_run(Row::Run(source));
+    h.state_mut().delete_selected_runs();
+    save(&mut h);
+    h.state_mut().adjust_mix(number);
+    h.run_steps(2);
+    assert_eq!(h.state().mix.chosen[0].gone, Some(source));
+    assert_eq!(h.state_mut().mix_in_project(), None);
+    assert!(!h.state_mut().has_unsaved() && h.state_mut().confirm_close());
+    // Kept as a new one by the user, it is in no project; and the stored
+    // mix gone, the one here is all there is of it.
+    h.state_mut().stop_adjusting();
+    assert!(h.state_mut().has_unsaved());
+    h.state_mut().mix_undo();
+    assert!(!h.state_mut().has_unsaved());
+    h.state_mut().select_run(Row::Run(number));
+    h.state_mut().delete_selected_runs();
+    save(&mut h);
+    assert!(h.state_mut().has_unsaved());
+}
+
+/// A stored mix adjusted and changed, a lock too, is updated in place by
+/// Save; where Update mix is refused, or while a fit runs, it is added.
+/// With the project changed too there is one question for both, and a
+/// project without a file is called the project.
+#[test]
+fn an_adjusted_mix_is_updated_by_save() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut h, path) = three_mixed_saved(dir.path());
+    let (number, key) = stored(&mut h);
+    h.state_mut().on_save_project();
+    h.state_mut().adjust_mix(number);
+    h.run_steps(2);
+    let name = h.state().mix_name();
+    assert!(h.state_mut().set_mix_locked(0, true));
+    let alone = format!("Update run {number} with the mix {name} and save library.asfproj? A mix that is not saved is lost.");
+    assert!(!h.state_mut().confirm_close());
+    assert_eq!(question(&h).unwrap().0, alone);
+    h.state_mut().dialog = None;
+    // The project changed too: one question.
+    assert!(h.state_mut().set_mix_weight(1, 0.5));
+    h.state_mut().new_naca_airfoil("6409", 41, true);
+    h.run_steps(2);
+    assert!(h.state().projects.modified);
+    h.state_mut().on_new_project();
+    h.run_steps(3);
+    let both = format!("Update run {number} with the mix {name} and save the changes to library.asfproj? Changes that are not saved are lost.");
+    assert_eq!(question(&h).unwrap().0, both);
+    shot(&mut h, "mixing_unsaved_update");
+    let runs = h.state().projects.runs().len();
+    h.get_by_label("Save library.asfproj").click();
+    h.run_steps(3);
+    assert!(h.state().dialog.is_none() && h.state().projects.file.is_none(), "one question: {}", h.state().status);
+    let saved = in_file(&path);
+    assert_eq!((saved.runs.len(), saved.airfoils.len()), (runs, 5));
+    let run = saved.run(number).unwrap();
+    assert_eq!((run.airfoil, run.mix.as_ref().unwrap()[1].weight, run.mix.as_ref().unwrap()[0].locked), (key, 0.5, true));
+
+    // While a fit runs, and once the mix's airfoil has a fit of its own,
+    // the stored mix is not replaced.
+    assert!(h.state_mut().open_project(&path));
+    h.run_steps(3);
+    assert!(h.state().mix.chosen.is_empty());
+    h.state_mut().adjust_mix(number);
+    assert!(h.state_mut().set_mix_weight(1, 0.4));
+    assert_eq!(h.state_mut().mix_to_keep(), Some(KeepMix::Update(number)));
+    h.state_mut().switch_airfoil(key);
+    h.state_mut().on_fit();
+    assert!(h.state().fitting());
+    assert_eq!(h.state_mut().mix_to_keep(), Some(KeepMix::Add));
+    finish(&mut h);
+    assert!(h.state_mut().update_why_not().is_some());
+    assert_eq!(h.state_mut().mix_to_keep(), Some(KeepMix::Add));
+    h.state_mut().projects.path = None;
+    let name = h.state_mut().kept_mix_name(KeepMix::Add);
+    assert!(!h.state_mut().confirm_close());
+    let unnamed = format!("Add the mix {name} and save the changes to the project? Changes that are not saved are lost.");
+    assert_eq!(question(&h), Some((unnamed, "Save the project".into())));
+}
+
+/// Closing cancels a running fit, so the mix is asked about and kept also
+/// while one runs.
+#[test]
+fn a_mix_is_kept_while_a_fit_runs() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut h, path) = three_mixed_saved(dir.path());
+    let runs = h.state().projects.runs().len();
+    h.state_mut().on_fit();
+    assert!(h.state().fitting() && h.state_mut().mix_why_not().is_some());
+    assert!(!h.state_mut().confirm_close());
+    assert!(question(&h).unwrap().0.starts_with("Add the mix "));
+    assert!(h.state_mut().keep_mix(), "{}", h.state().status);
+    assert_eq!(h.state().projects.runs().len(), runs + 1);
+    assert_eq!(h.state_mut().mix_to_keep(), None);
+    h.state_mut().dialog = None;
+    h.state_mut().on_save_project();
+    assert!(in_file(&path).runs.last().unwrap().is_mix());
+    finish(&mut h);
+}
+
+/// Don't save lets the mix go with the project: the same file opened again
+/// has airfoils of the same keys and names, and the mix is not back in it.
+#[test]
+fn dont_save_lets_the_mix_go() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut h, path) = three_mixed_saved(dir.path());
+    let before = std::fs::read(&path).unwrap();
+    assert!(!h.state_mut().open_project(&path));
+    h.run_steps(3);
+    assert!(question(&h).is_some());
+    h.get_by_label("Don't save").click();
+    h.run_steps(3);
+    assert!(h.state().dialog.is_none() && h.state().projects.file.is_some());
+    assert!(h.state().mix.chosen.is_empty() && !h.state().mix_can_undo());
+    assert!(!h.state_mut().has_unsaved());
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    // Closing: the window is told to close, and the close it asks for is
+    // not asked about again.
+    let keys: Vec<_> = h.state().projects.airfoils().iter().map(|a| a.key).collect();
+    h.state_mut().set_mode(Mode::Mixing);
+    for key in keys {
+        h.state_mut().choose_airfoil(key);
+    }
+    assert!(!h.state_mut().confirm_close());
+    h.run_steps(3);
+    h.get_by_label("Don't save").click();
+    h.run_steps(3);
+    assert!(h.state_mut().confirm_close() && h.state().dialog.is_none());
+}
+
+/// What cannot be added or saved is not lost, and nothing goes on; nor
+/// does what waited for a save the browser finishes later, if a mix was
+/// made meanwhile.
+#[test]
+fn a_mix_that_cannot_be_kept_keeps_the_project_open() {
+    let dir = tempfile::tempdir().unwrap();
+    // No run number left to give.
+    let (mut h, path) = three_mixed_saved(dir.path());
+    let before = std::fs::read(&path).unwrap();
+    let next = std::mem::replace(&mut h.state_mut().projects.file.as_mut().unwrap().next_run, u32::MAX);
+    h.state_mut().on_new_project();
+    h.run_steps(3);
+    h.get_by_label("Save library.asfproj").click();
+    h.run_steps(3);
+    assert!(h.state().status.starts_with("The mix was not added: "), "{}", h.state().status);
+    assert!(h.state().projects.file.is_some() && h.state().mix.chosen.len() == 3);
+    assert!(h.state_mut().has_unsaved());
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    // A file that cannot be written: the mix is in the project, unsaved.
+    h.state_mut().projects.file.as_mut().unwrap().next_run = next;
+    h.state_mut().projects.path = Some(dir.path().join("no folder").join("library.asfproj"));
+    h.state_mut().on_new_project();
+    h.run_steps(3);
+    h.get_by_label("Save library.asfproj").click();
+    h.run_steps(3);
+    assert!(h.state().status.starts_with("Could not save library.asfproj: "), "{}", h.state().status);
+    assert!(h.state().projects.modified && h.state().projects.runs().last().unwrap().is_mix());
+    assert_eq!(h.state().mix.chosen.len(), 3);
+
+    // The browser writes the file in its own time.
+    let went_on = |h: &mut Harness<'static, App>| {
+        let stamp = h.state().projects.stamp;
+        h.state_mut().saved_later = Some(crate::actions::SavedLater { stamp, then: Some(Box::new(|app| app.status = "Went on".into())) });
+    };
+    went_on(&mut h);
+    assert!(h.state_mut().set_mix_weight(0, 0.6));
+    h.state_mut().project_saved(path.clone());
+    assert!(!h.state().projects.modified);
+    assert_ne!(h.state().status, "Went on", "the mix changed is not saved");
+    h.state_mut().mix_undo();
+    went_on(&mut h);
+    h.state_mut().project_saved(path);
+    assert_eq!(h.state().status, "Went on");
 }

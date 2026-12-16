@@ -605,7 +605,7 @@ pub fn language() -> String {
     web_sys::window().and_then(|w| w.navigator().language()).unwrap_or_default()
 }
 
-/// Whether leaving the page loses unsaved runs: the page then asks first
+/// Whether leaving the page loses unsaved changes or a mix: the page then asks first
 /// (index.html listens for `beforeunload`).
 pub fn set_unsaved(unsaved: bool) {
     thread_local! {

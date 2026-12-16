@@ -286,6 +286,36 @@ actions-export-runs-crashed = Could not export the runs: the export failed
 actions-unsaved-changes = Unsaved changes
 actions-save-changes-to = Save the changes to { $name }? Changes that are not saved are lost.
 actions-save-changes-unnamed = Save the changes to the project? Changes that are not saved are lost.
+# The same where the mix of the Mixing view is not in the project: Save
+# adds it first, or updates the stored mix being adjusted, run $run.
+# $named: yes where the project has a file, $project its name; $changes:
+# yes where the project has other changes too.
+actions-save-mix-added =
+    { $changes ->
+        [yes]
+            Add the mix { $mix } and save the changes to { $named ->
+                [yes] { $project }
+               *[no] the project
+            }? Changes that are not saved are lost.
+       *[no]
+            Add the mix { $mix } to { $named ->
+                [yes] { $project }
+               *[no] the project
+            } and save it? A mix that is not saved is lost.
+    }
+actions-save-mix-updated =
+    { $changes ->
+        [yes]
+            Update run { $run } with the mix { $mix } and save the changes to { $named ->
+                [yes] { $project }
+               *[no] the project
+            }? Changes that are not saved are lost.
+       *[no]
+            Update run { $run } with the mix { $mix } and save { $named ->
+                [yes] { $project }
+               *[no] the project
+            }? A mix that is not saved is lost.
+    }
 actions-save-named = Save { $name }
 actions-save-project = Save project
 actions-save-the-project = Save the project
