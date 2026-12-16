@@ -1385,6 +1385,30 @@ fn the_table_says_where_and_how_round_each_fit_is() {
     shot(&mut h, "mixing_table_values");
 }
 
+/// The table's heads stand on one line each where there is room for all
+/// its columns so; a narrower table breaks the long ones before it gives
+/// up a column.
+#[test]
+fn the_table_s_heads_take_one_line_where_there_is_room() {
+    const HEADS: [&str; 5] = ["Max thickness", "Thickness position", "Max camber", "Camber position", "Leading-edge radius"];
+    let mut h = three_mixed();
+    let heights = |h: &mut Harness<'static, App>, width: f32| {
+        h.set_size(egui::vec2(width, 950.0));
+        h.run_steps(4);
+        let column = h.state().mix.column_rect.unwrap();
+        // (The mix column's facts say Max thickness too.)
+        HEADS.map(|head| rects_of(h, head).into_iter().find(|r| !column.contains(r.center())).map(|r| r.height()))
+    };
+    let one = |height: &Option<f32>| height.is_some_and(|r| r < 1.5 * crate::theme::typeface::BASE_LINE);
+    let wide = heights(&mut h, 1500.0);
+    assert!(wide.iter().all(one), "{wide:?}");
+    shot(&mut h, "mixing_heads_one_line");
+    // The widest window that has not the room breaks them, all still there.
+    let broken = (0..80).map(|k| 1500.0 - 10.0 * k as f32).map(|w| heights(&mut h, w)).find(|r| !r.iter().all(one)).unwrap();
+    assert!(broken.iter().all(|r| r.is_some()) && !broken.iter().any(one), "{broken:?}");
+    shot(&mut h, "mixing_heads_two_lines");
+}
+
 /// The mix takes every fit as it lies in the project and places none
 /// itself: a run aligned moves its source and the mix with it, and one set
 /// back to as read takes them back.

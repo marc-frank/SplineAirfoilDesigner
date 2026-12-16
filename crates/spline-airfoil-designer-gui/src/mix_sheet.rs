@@ -425,12 +425,22 @@ impl App {
         let heads = ["mixing-head-thickness", "mixing-head-thickness-at", "mixing-head-camber", "mixing-head-camber-at", "mixing-head-radius"].map(i18n::s);
         let font = egui::FontId::proportional(typeface::BASE);
         let measure = |t: &str| crate::fonts::layout_width(ui, t, &font);
-        let heads = heads.map(|h| crate::log::head_lines(h, &measure));
         // As wide as the widest value there is: "100.0%", a radius.
         let (share, length) = (measure(&percent(1.0)), measure(&radius(0.0)).max(measure(&radius(0.1))));
-        let widths: [f32; VALUES] = std::array::from_fn(|k| heads[k].1.max(if k == 4 { length } else { share }).ceil());
-        let lines = heads.map(|h| h.0);
-        let cols = Columns::of(below.left() + size::INSET, below.right() - size::INSET, self.name_width(ui, &facts), full, short, &widths);
+        let name = self.name_width(ui, &facts);
+        let columns = |heads: &[(Vec<String>, f32); VALUES]| {
+            let widths: [f32; VALUES] = std::array::from_fn(|k| heads[k].1.max(if k == 4 { length } else { share }).ceil());
+            Columns::of(below.left() + size::INSET, below.right() - size::INSET, name, full, short, &widths)
+        };
+        // On one line each where the table has the room for all of them,
+        // else broken where they are narrowest, as the log's.
+        let mut heads_lines = heads.map(|h| (vec![h.to_string()], measure(h)));
+        let mut cols = columns(&heads_lines);
+        if cols.shown != Shown::All {
+            heads_lines = heads.map(|h| crate::log::head_lines(h, &measure));
+            cols = columns(&heads_lines);
+        }
+        let lines = heads_lines.map(|h| h.0);
         // The heads, on the frame as the log's, a rule under them.
         let (head, _) = ui.allocate_exact_size(Vec2::new(below.width(), size::HEAD_HEIGHT), Sense::hover());
         self.mix_heads(ui, head, &cols, &lines);
@@ -606,8 +616,8 @@ impl App {
     }
 
     /// The table's heads in `rect` on the frame, in the log's style: Base
-    /// ink on up to two lines, left over text and right over numbers, a
-    /// 16-point rule between them; the lock and remove have none. Not
+    /// ink on one line where there is room for all, else on up to two, left
+    /// over text and right over numbers, a 16-point rule between them; the lock and remove have none. Not
     /// sorted: the rows keep the spokes' order.
     fn mix_heads(&self, ui: &Ui, rect: Rect, cols: &Columns, values: &[Vec<String>; VALUES]) {
         let p = &self.palette;
