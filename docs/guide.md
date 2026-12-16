@@ -11,7 +11,8 @@ What SplineAirfoilDesigner does, feature by feature. The
   point. The automatic tolerance follows the file's decimals (or the noise
   level of scanned data).
 - **Continuity per junction**: geometric G0-G3 or parametric C0-C3, one
-  setting for all junctions or a list such as `G2, C1, G3`.
+  setting for all junctions or a list such as `G2, C1, G3`. C3 is the
+  default, as a mix of airfoils keeps it.
 - **Whole-chain fitting**: the sections are fitted to all points at once.
   Each point stays on its section and slides along it as the curve fits it;
   a point two sections share is their junction, the end of the one and the
@@ -51,7 +52,8 @@ What SplineAirfoilDesigner does, feature by feature. The
   on a radar chart or typed, with locks and equal shares. The mix is
   exact: its control points are the weighted sum of the fits'. Fits joined
   with C3 mix into a curve that is C3 at its junctions; of fits joined
-  with G3 only the junction point is kept (the column says which). The view
+  with G3 only the junction point is kept (the column says which, and a
+  notice over the table names the fits to make again with C3). The view
   is laid out as Fitting's: the radar chart, the mix's name and its
   thickness, camber, leading-edge radius and junctions in the left
   column; the mix's profile over its sources with Fitting's legend strip;

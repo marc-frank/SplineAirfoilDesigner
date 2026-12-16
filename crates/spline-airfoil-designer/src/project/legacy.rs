@@ -1455,7 +1455,7 @@ mod tests {
         let (mut p, id) = ProjectFile::new(airfoil);
         p.runs.push(OptimizationRun::new(
             &id,
-            SplineConfig::default(),
+            SplineConfig { geometric_continuity: true, ..SplineConfig::default() },
             OptimizationConfig::default(),
             result,
             vec![IterationRecord { iteration: 1, error: 0.5, elapsed_seconds: 0.0 }],

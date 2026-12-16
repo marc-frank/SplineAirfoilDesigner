@@ -1535,7 +1535,7 @@ mod tests {
     /// LSQ.
     #[test]
     fn the_differences_follow_what_is_used() {
-        let now = Settings::default();
+        let now = Settings { geometric: true, ..Settings::default() };
         let mut then = now.clone();
         then.tolerance_metric = ToleranceMetric::RmsDeviation;
         then.tolerance = 1.0;
@@ -1575,11 +1575,11 @@ mod tests {
     /// step is a tolerance search.
     #[test]
     fn the_sweep_plan_names_every_setting() {
-        let mut s = Settings::default();
+        let mut s = Settings { geometric: true, ..Settings::default() };
         s.degree.toggle(true);
         s.degree.end.set(9);
         assert_eq!(sweep_plan(&s, 5, 0), "5 fits: 2 × 10 control points, degree 5 to 9, G3.");
-        let mut count = Settings::default();
+        let mut count = Settings { geometric: true, ..Settings::default() };
         count.control_points.toggle(true);
         count.control_points.value.set(8);
         count.control_points.end.set(30);
@@ -1593,13 +1593,13 @@ mod tests {
         assert!(sweep_plan(&search, 1, 0).starts_with("1 tolerance search: "), "{}", sweep_plan(&search, 1, 0));
         assert!(sweep_plan(&search, 1, 0).ends_with("the RMS deviation within 1e-06."));
         // Sections swept from 1: the continuity of the steps with junctions.
-        let mut sections = Settings::default();
+        let mut sections = Settings { geometric: true, ..Settings::default() };
         sections.sections.value.set(1);
         sections.sections.toggle(true);
         sections.sections.end.set(3);
         assert_eq!(sweep_plan(&sections, 3, 1), "3 fits: 10 control points a section, degree 5, sections 1 to 3, G3. 1 is left out, with too few control points for its degree and junctions.");
         // Smoothing alone: the count and the sections as they are.
-        let mut smoothing = Settings::default();
+        let mut smoothing = Settings { geometric: true, ..Settings::default() };
         smoothing.smoothing.toggle(true);
         let plan = sweep_plan(&smoothing, 10, 0);
         assert!(plan.starts_with("10 fits: 2 × 10 control points, degree 5, G3, smoothing 5e-12 to 5e-11"), "{plan}");
@@ -1609,7 +1609,7 @@ mod tests {
     /// every value.
     #[test]
     fn closed_heads_say_every_value_in_short() {
-        let s = Settings::default();
+        let s = Settings { geometric: true, ..Settings::default() };
         assert_eq!(curve_values(&s), HeadValues { full: "Degree 5, 10 control points, 2 sections, G3".into(), short: "Degree 5, 2 × 10, G3".into() });
         assert_eq!(solver_values(&s).short, "VarPro LM, uniform, smoothing 5e-12");
         let mut t = s.clone();

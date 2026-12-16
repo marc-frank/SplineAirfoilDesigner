@@ -209,6 +209,23 @@ pub fn continuity_of(curves: &[BSpline]) -> Vec<String> {
     curves.windows(2).map(|w| match order(w) { 0 => "G0".to_string(), k => format!("C{k}") }).collect()
 }
 
+/// Whether a mix keeps how smoothly `run`'s curve runs through its
+/// junctions: each, but those on a corner of its airfoil, is joined with
+/// the highest parametric continuity its degree has up to C3, measured on
+/// the curve. One joined with G1 to G3 mixes into a curve joined with G0.
+pub fn keeps_continuity(run: &Run) -> bool {
+    let best = best_order(run.result.degree);
+    let corner = |k: usize| run.cut.as_ref().and_then(|c| c.seams.get(k)).is_some_and(|s| s.corner);
+    let curves = run.result.curves();
+    curves.windows(2).enumerate().all(|(k, w)| corner(k) || bspline_varpro::diagnostics::parametric_order(&w[0], &w[1]) >= best)
+}
+
+/// The highest continuity order a junction of curves of `degree` is joined
+/// with: 3, or the degree where that is less.
+pub fn best_order(degree: usize) -> usize {
+    degree.min(3)
+}
+
 /// The settings a stored mix says it has: its degree, sections and
 /// largest per-section count, the continuity its curve has at its
 /// junctions ([`continuity_of`]; one for all, or else each its own), no
@@ -373,13 +390,12 @@ mod tests {
     }
 
     /// A fit of NACA `code` (81 points a side, rounded to 6 decimals)
-    /// with `count` control points a section, 2 sections, as the
-    /// application fits it.
+    /// with `count` control points a section, 2 sections, G3.
     fn naca_fit(code: &str, count: usize, knots: KnotPlacement) -> FitResult {
         let naca = bspline_varpro::airfoil::Naca4::new(code, true).unwrap();
         let points: Vec<Vec2> = naca.points(81).into_iter().map(|p| p.map(|v| (v * 1e6).round_ties_even() / 1e6)).collect();
         let data = AirfoilData::new(points, 2, "", code, 6).unwrap();
-        let config = SplineConfig { degree: 5, num_control_points: count, ..SplineConfig::default() };
+        let config = SplineConfig { degree: 5, num_control_points: count, geometric_continuity: true, ..SplineConfig::default() };
         let options = OptimizationConfig { knot_placement: knots, ..OptimizationConfig::default() };
         run_optimization(&config, &options, &data, &mut Unmonitored).unwrap().fit_result(0.0, false).unwrap()
     }
@@ -497,6 +513,15 @@ mod tests {
         }
         let g = mix(&[(&fitted("2412", 2, true, KnotPlacement::Uniform), 0.5), (&fitted("6418", 2, true, KnotPlacement::Uniform), 0.5)]).unwrap();
         assert_eq!(continuity_of(&g.curves()), ["G0"]);
+        // Which runs a mix keeps the continuity of: a C3 run, and one whose
+        // only junction without it is on a corner.
+        let run = |fit: FitResult, corner: bool| {
+            let cut = Cut::on_points(vec![80], vec![Seam { corner, layout: Some(0) }]);
+            Run { cut: Some(cut), result: fit, ..crate::project::model::tests::run(1, AirfoilKey(1)) }
+        };
+        assert!(keeps_continuity(&run(fitted("2412", 2, false, KnotPlacement::Uniform), false)));
+        assert!(!keeps_continuity(&run(fitted("2412", 2, true, KnotPlacement::Uniform), false)));
+        assert!(keeps_continuity(&run(fitted("2412", 2, true, KnotPlacement::Uniform), true)));
     }
 
     /// Fits of other groups are not mixed; weights must be weights.

@@ -33,7 +33,7 @@ pub fn num(v: f64) -> String {
 /// every active setting is named uniformly, default or not, so two
 /// different settings never write the same file and names never depend on
 /// default values
-/// (`naca0012.deg5.n10.s2.G3.corners.varpro.knots-uniform.smooth5e-12.spline.dat`,
+/// (`naca0012.deg5.n10.s2.C3.corners.varpro.knots-uniform.smooth5e-12.spline.dat`,
 /// `naca0012.deg5.n30.s3.G2-C1.corners.varpro.tol1e-4.max.knots-uniform.smooth5e-12.spline.dat`).
 /// The tolerance is in chords.
 pub fn output_name(stem: &str, config: &SplineConfig, opt: &OptimizationConfig, auto_tolerance: bool, frame: LoadFrame) -> String {
@@ -185,7 +185,7 @@ mod tests {
 
     #[test]
     fn output_names() {
-        let (spline, opt) = (SplineConfig::default(), OptimizationConfig::default());
+        let (spline, opt) = (SplineConfig { geometric_continuity: true, ..SplineConfig::default() }, OptimizationConfig::default());
         assert_eq!(
             output_name("naca0012", &spline, &opt, false, LoadFrame::default()),
             "naca0012.deg5.n10.s2.G3.corners.varpro.knots-uniform.smooth5e-12.spline.dat"
@@ -254,7 +254,7 @@ mod tests {
         );
         assert_eq!(
             output_name("x", &SplineConfig::default(), &opt, false, LoadFrame { normalize: true, align: true }),
-            "x.deg5.n10.s2.G3.corners.varpro.knots-uniform.smooth5e-12.normalized.aligned.spline.dat"
+            "x.deg5.n10.s2.C3.corners.varpro.knots-uniform.smooth5e-12.normalized.aligned.spline.dat"
         );
     }
 }

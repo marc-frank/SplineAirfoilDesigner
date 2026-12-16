@@ -124,12 +124,12 @@ window-knot-gap-tip =
 # What a junction's continuity asks of the curve there.
 window-continuity-g0 = G0: sections meet continuously, allowing a sharp corner
 window-continuity-c0 = C0: sections meet continuously, allowing a sharp corner
-window-continuity-g1 = G1: tangent direction matches across the junction (standard CAD G1 continuity)
-window-continuity-g2 = G2: curvature matches across the junction (standard CAD G2 continuity)
-window-continuity-g3 = G3: rate of curvature change matches across the junction (standard CAD G3 continuity)
-window-continuity-c1 = C1: the first derivatives match across the junction (stricter than G1, requiring more control points)
-window-continuity-c2 = C2: the first two derivatives match across the junction (stricter than G2, requiring more control points)
-window-continuity-c3 = C3: the first three derivatives match across the junction (stricter than G3, requiring more control points)
+window-continuity-g1 = G1: tangent direction matches across the junction (standard CAD G1 continuity; lost when airfoils are mixed)
+window-continuity-g2 = G2: curvature matches across the junction (standard CAD G2 continuity; lost when airfoils are mixed)
+window-continuity-g3 = G3: rate of curvature change matches across the junction (standard CAD G3 continuity; lost when airfoils are mixed)
+window-continuity-c1 = C1: the first derivatives match across the junction (stricter than G1, requiring more control points; kept when airfoils are mixed)
+window-continuity-c2 = C2: the first two derivatives match across the junction (stricter than G2, requiring more control points; kept when airfoils are mixed)
+window-continuity-c3 = C3: the first three derivatives match across the junction (stricter than G3, requiring more control points; kept when airfoils are mixed)
 
 # Where the points have a corner: $places lists window-place-leading-edge
 # and window-place-x items; $count is how many.

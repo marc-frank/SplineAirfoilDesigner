@@ -157,6 +157,12 @@ mixing-missing-notice =
     } nicht mehr im Projekt: nicht in der Mischung
 # Beide Hinweise in einem ($unfitted: mixing-unfitted; $missing: mixing-missing-notice).
 mixing-notice-both = { $unfitted }. { $missing }
+# Die gemischten Anpassungen ohne C-Stetigkeit, die beim Mischen erhalten bleibt ($best: C3 oder die höchste, die der Grad zulässt).
+mixing-rough =
+    { $n ->
+        [one] Eine Anpassung hat
+       *[other] { $n } Anpassungen haben
+    } an den Übergängen nicht { $best }, daher ist die Mischung dort weniger glatt. Mit Stetigkeit { $best } neu anpassen: C1 bis C3 bleiben beim Mischen erhalten, G1 bis G3 nicht. Nicht { $best }: { $names }
 mixing-remove-them = Diese entfernen
 mixing-remove-them-tip = Die Profile ohne Anpassung dieser Gruppe aus der Mischung nehmen
 mixing-unfitted-row =

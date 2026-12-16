@@ -153,6 +153,12 @@ mixing-missing-notice =
     } no longer in the project: left out of the mix
 # Both notices in one ($unfitted: mixing-unfitted; $missing: mixing-missing-notice).
 mixing-notice-both = { $unfitted }. { $missing }
+# The fits mixed that are not joined with C continuity, which a mix keeps ($best: C3, or the highest the degree has).
+mixing-rough =
+    { $n ->
+        [one] One fit is
+       *[other] { $n } fits are
+    } not joined with { $best }, so the mix is less smooth at the junctions. Fit again with continuity { $best }: mixing keeps C1 to C3, but not G1 to G3. Not { $best }: { $names }
 mixing-remove-them = Remove them
 mixing-remove-them-tip = Take the airfoils without a fit of this group out of the mix
 mixing-unfitted-row =

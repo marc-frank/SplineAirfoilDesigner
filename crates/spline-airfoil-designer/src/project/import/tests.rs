@@ -330,7 +330,7 @@ fn a_corner_cut_of_format_1_2_keeps_its_layout() {
 #[test]
 fn imported_runs_keep_the_continuity_that_was_set() {
     use crate::geometry::tests::{cut_at_every_corner, cut_nose, wedge};
-    let settings = SplineConfig::default();
+    let settings = SplineConfig { geometric_continuity: true, ..SplineConfig::default() };
     assert!(settings.split_at_corners && settings.continuity == ContinuityMode::G3);
     // (the airfoil as the project kept it, the sections of its run)
     let kept = [

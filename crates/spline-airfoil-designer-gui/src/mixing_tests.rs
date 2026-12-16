@@ -1068,7 +1068,7 @@ fn the_mix_is_exported() {
     let spline = dir.path().join(format!("{stem}.deg{degree}.spline.dat"));
     let read = spline_airfoil_designer::io::parse_spline_data(&spline).unwrap_or_else(|e| panic!("{e:?}: {}", h.state().status));
     assert_eq!((read.name.as_str(), read.degree), (name.as_str(), Some(degree)));
-    assert_eq!(read.continuity, Some(vec!["G0".to_string()]), "a stored mix is G0 at its junction");
+    assert_eq!(read.continuity, Some(vec!["C3".to_string()]), "the mix of C3 fits is C3");
     let choice = crate::dialogs::CadChoice { format: 2, units: "mm", scale: 100.0, merge: false, close_te: false };
     h.state_mut().export_cad(choice);
     let dxf = std::fs::read_dir(dir.path()).unwrap().filter_map(|e| e.ok()).map(|e| e.path()).find(|p| p.extension().is_some_and(|x| x == "dxf")).expect("a DXF file");
@@ -1203,24 +1203,28 @@ fn the_mix_takes_the_fits_as_they_lie() {
     assert_eq!(align(None), (read, mixed));
 }
 
-/// The column says which continuity the mix has at its junctions: of G3
-/// fits the shared point (G0), of C3 fits C3.
+/// The column says which continuity the mix has at its junctions: of C3
+/// fits C3, of G3 fits the shared point (G0), and then a notice over the
+/// table names the fits to fit again with C3.
 #[test]
 fn the_column_says_the_mix_s_continuity() {
     let mut h = three_mixed();
     let continuity = |h: &mut Harness<'static, App>| h.state_mut().current_mix().unwrap().unwrap().facts.continuity.clone();
-    assert_eq!(continuity(&mut h), ["G0"]);
-    assert!(says(&h, "Continuity") && says(&h, "G0"));
+    assert_eq!(continuity(&mut h), ["C3"]);
+    assert!(says(&h, "Continuity") && says(&h, "C3"));
+    assert!(h.query_by_label_contains("not joined with C3").is_none());
+    shot(&mut h, "mixing_c3");
     h.state_mut().set_mode(Mode::Fitting);
-    h.state_mut().settings.geometric = false;
+    h.state_mut().settings.geometric = true;
     h.run_steps(2);
     h.state_mut().fit_airfoils(false);
     finish(&mut h);
     h.state_mut().set_mode(Mode::Mixing);
     h.run_steps(3);
-    assert_eq!(continuity(&mut h), ["C3"]);
-    assert!(says(&h, "C3"));
-    shot(&mut h, "mixing_c3");
+    assert_eq!(continuity(&mut h), ["G0"]);
+    assert!(says(&h, "G0"));
+    assert!(h.query_by_label_contains("3 fits are not joined with C3").is_some());
+    shot(&mut h, "mixing_rough");
 }
 
 /// An airfoil whose points lie off unit chord, not aligned either, has an

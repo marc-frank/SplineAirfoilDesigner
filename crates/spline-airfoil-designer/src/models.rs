@@ -111,7 +111,8 @@ pub struct SplineConfig {
     pub num_control_points: usize,
     pub num_sections: usize,
     pub continuity: ContinuityMode,
-    /// Geometric (G) instead of parametric (C) continuity.
+    /// Geometric (G) instead of parametric (C) continuity. Parametric by
+    /// default: a mix of fits keeps it ([`crate::mixing`]).
     pub geometric_continuity: bool,
     /// Per-junction continuity (`G2`, `C1`, ...), overriding the above.
     pub junction_continuity: Vec<String>,
@@ -135,7 +136,7 @@ impl Default for SplineConfig {
             num_control_points: 10,
             num_sections: 2,
             continuity: ContinuityMode::G3,
-            geometric_continuity: true,
+            geometric_continuity: false,
             junction_continuity: vec![],
             bezier: false,
             split_at_corners: true,
@@ -576,7 +577,8 @@ mod tests {
         let (corner, layout) = (|k| Seam { corner: true, layout: k }, |k| Seam { corner: false, layout: Some(k) });
         let list = |s: &[&str]| s.iter().map(|x| x.to_string()).collect::<Vec<_>>();
         let set = SplineConfig::default();
-        assert_eq!((set.continuity, set.geometric_continuity, set.split_at_corners), (ContinuityMode::G3, true, true));
+        assert_eq!((set.continuity, set.geometric_continuity, set.split_at_corners), (ContinuityMode::G3, false, true), "C3");
+        let set = SplineConfig { geometric_continuity: true, ..set };
         // No corner: the settings.
         assert_eq!(set.as_fitted(&[layout(0)]), set);
         assert_eq!(set.as_fitted(&[]), set);

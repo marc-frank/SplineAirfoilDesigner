@@ -495,10 +495,10 @@ pub(crate) mod tests {
     }
 
     /// The settings of the reference fits (specification 21, item 11):
-    /// the defaults, at the 25 control points a section they were measured
-    /// at.
+    /// the defaults, at the G3 and the 25 control points a section they were
+    /// measured at.
     pub fn reference_config() -> SplineConfig {
-        SplineConfig { num_control_points: 25, ..SplineConfig::default() }
+        SplineConfig { num_control_points: 25, geometric_continuity: true, ..SplineConfig::default() }
     }
 
     /// Evaluations of the reference G3 fit (specification 21, item 11: 33
@@ -543,7 +543,7 @@ pub(crate) mod tests {
     #[test]
     fn corners_are_g0_and_nothing_else_is() {
         use crate::geometry::tests::saratov;
-        let config = SplineConfig { num_control_points: 8, ..Default::default() };
+        let config = SplineConfig { num_control_points: 8, geometric_continuity: true, ..Default::default() };
         let airfoil = cut(saratov(), &config);
         assert_eq!(airfoil.section_sizes(), "[15, 9, 7]");
         let options = OptimizationConfig::default();
@@ -594,7 +594,7 @@ pub(crate) mod tests {
         use crate::geometry::Split;
         let labels = |chain: &Chain| chain.junctions.iter().map(|j| j.label()).collect::<Vec<_>>();
         let list = |s: &[&str]| s.iter().map(|x| x.to_string()).collect::<Vec<_>>();
-        let g3 = SplineConfig::default();
+        let g3 = SplineConfig { geometric_continuity: true, ..SplineConfig::default() };
         let c2 = SplineConfig { continuity: ContinuityMode::G2, geometric_continuity: false, ..g3.clone() };
         let four = SplineConfig { num_sections: 4, junction_continuity: list(&["G2", "C3", "G1"]), ..g3.clone() };
         let plain = |c: &SplineConfig| SplineConfig { split_at_corners: false, ..c.clone() };

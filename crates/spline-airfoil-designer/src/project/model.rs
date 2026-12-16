@@ -781,7 +781,7 @@ pub(crate) mod tests {
             airfoil,
             search: None,
             timestamp: "2026-12-07T10:13:02.114502+01:00".into(),
-            spline_config: SplineConfig { degree: 3, num_control_points: 4, ..SplineConfig::default() },
+            spline_config: SplineConfig { degree: 3, num_control_points: 4, geometric_continuity: true, ..SplineConfig::default() },
             optimization_config: OptimizationConfig::default(),
             cut: Some(Cut::on_points(vec![5], vec![Seam { corner: false, layout: Some(0) }])),
             result: curve(),

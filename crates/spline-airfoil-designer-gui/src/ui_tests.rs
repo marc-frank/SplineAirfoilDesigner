@@ -78,12 +78,13 @@ fn reference_session() {
         assert_eq!(app.status, "", "nothing said yet");
         let s = &app.settings;
         assert_eq!(s.optimizer, OptimizerType::VarPro);
-        assert!(!s.tolerance_goal && s.auto_tolerance && s.geometric);
+        assert!(!s.tolerance_goal && s.auto_tolerance && !s.geometric);
         assert_eq!((s.degree.value.value, s.control_points.value.value, s.sections.value.value, s.continuity), (5, 10, 2, 3));
     }
     shot(&mut h, "1_start");
     // The reference fits are of 25 control points a section (specification
-    // 21, items 11 and 17).
+    // 21, items 11 and 17), joined with G3.
+    h.state_mut().settings.geometric = true;
     h.state_mut().settings.control_points.value.set(25);
     h.run_steps(2);
 
@@ -210,6 +211,7 @@ fn the_empty_window_says_how_to_start() {
 #[test]
 fn light_theme_and_dialogs() {
     let mut h = harness();
+    h.state_mut().settings.geometric = true;
     h.state_mut().set_theme(Some(crate::theme::ThemeMode::Light), Some(30));
     h.state_mut().new_naca_airfoil("0012", 61, false);
     h.run_steps(3);
@@ -4201,6 +4203,7 @@ fn a_junction_on_a_corner_is_joined_with_g0() {
             .collect()
     }
     let mut h = harness();
+    h.state_mut().settings.geometric = true;
     h.state_mut().new_naca_airfoil("2412", 81, true);
     h.run_steps(3);
     assert!(h.state().settings.corners, "joined unless switched off");
@@ -4342,6 +4345,7 @@ fn control_points_that_differ_read_per_section() {
     use crate::runs::CONTROL_POINTS_COLUMN;
     use egui_kittest::kittest::Queryable;
     let mut h = harness();
+    h.state_mut().settings.geometric = true;
     // A sharp nose, 14 points over it and 13 under it (the nose one of
     // both): the upper section takes 13 control points at most, the lower 12.
     let half = |x: f64| 0.2 * x * (1.0 - x);
@@ -4437,6 +4441,7 @@ fn control_points_that_differ_read_per_section() {
 #[test]
 fn a_sweep_compares_the_continuity_as_fitted() {
     let mut h = harness();
+    h.state_mut().settings.geometric = true;
     // A wedge: straight sides meeting at a point.
     let xs: Vec<f64> = (0..=200).map(|i| 1.0 - i as f64 * 0.005).collect();
     let half = |x: f64| 0.1 * x.min(1.0 - x) + 0.02 * x;
@@ -4641,6 +4646,7 @@ fn a_run_draws_its_junctions_on_its_own_cut() {
     use egui_kittest::kittest::Queryable;
     use spline_airfoil_designer::geometry::Place;
     let mut h = harness();
+    h.state_mut().settings.geometric = true;
     naca0012_without_nose(&mut h);
     h.state_mut().on_fit();
     finish(&mut h);
@@ -4710,6 +4716,7 @@ fn naca2412_fitted_g2(h: &mut Harness<'static, App>) {
 fn the_junctions_say_the_continuity_fitted() {
     use egui_kittest::kittest::Queryable;
     let mut h = harness();
+    h.state_mut().settings.geometric = true;
     naca2412_fitted_g2(&mut h);
     h.state_mut().settings.continuity = 3;
     h.run_steps(3);
@@ -4731,6 +4738,7 @@ fn the_junctions_say_the_continuity_fitted() {
 fn a_jump_against_the_continuity_fitted_is_cautioned() {
     use egui_kittest::kittest::Queryable;
     let mut h = harness();
+    h.state_mut().settings.geometric = true;
     naca2412_fitted_g2(&mut h);
     assert!(h.state().main_plot.drawn.chips.iter().all(|c| !c.3) && h.query_by_label_contains("but the curvature jumps").is_none());
     // The third control point from the junction moved off the curve: the
@@ -4774,6 +4782,7 @@ Junction at the nose, fitted G2: gap "), "{}", chip.2);
 #[test]
 fn a_jump_at_a_sharp_nose_is_judged_by_its_size() {
     let mut h = harness();
+    h.state_mut().settings.geometric = true;
     // NACA 4402, 2 % thick: in two sections at its nose, fitted G3.
     h.state_mut().new_naca_airfoil("4402", 161, true);
     h.run_steps(2);
@@ -5765,6 +5774,7 @@ fn the_log_fills_its_band_and_the_report_has_the_info() {
     let path = dir.path().join("as5045.dat");
     std::fs::write(&path, format!("{said}\n{lines}")).unwrap();
     let mut h = harness();
+    h.state_mut().settings.geometric = true;
     // No runs: the table says so beside its row names, not over them.
     h.state_mut().explorer.columns_view = true;
     h.run_steps(3);
@@ -6820,6 +6830,7 @@ fn bezier_sections_are_fitted_and_searched() {
 #[test]
 fn a_run_of_another_section_count_draws_on_its_own_sections() {
     let mut h = harness();
+    h.state_mut().settings.geometric = true;
     h.state_mut().new_naca_airfoil("2412", 41, true);
     h.run_steps(2);
     h.state_mut().settings.control_points.value.set(10);
@@ -7833,6 +7844,7 @@ fn the_state_line_compares_with_the_search_shown() {
 fn load_settings_keeps_the_runs_junctions() {
     use egui_kittest::kittest::Queryable;
     let mut h = harness();
+    h.state_mut().settings.geometric = true;
     h.state_mut().new_naca_airfoil("2412", 41, true);
     h.state_mut().settings.sections.value.set(3);
     h.run_steps(2);
@@ -8030,6 +8042,7 @@ fn restore_default_settings_sets_every_field_back() {
 fn the_junction_popover_closes_while_fitting() {
     use egui_kittest::kittest::Queryable;
     let mut h = harness();
+    h.state_mut().settings.geometric = true;
     h.state_mut().new_naca_airfoil("2412", 81, true);
     {
         let s = &mut h.state_mut().settings;
@@ -8059,6 +8072,7 @@ fn the_junction_popover_closes_while_fitting() {
 fn a_junction_on_a_corner_shows_g0() {
     use egui_kittest::kittest::{NodeT, Queryable};
     let mut h = harness();
+    h.state_mut().settings.geometric = true;
     // A wedge: straight sides meeting at a point.
     let xs: Vec<f64> = (0..=200).map(|i| 1.0 - i as f64 * 0.005).collect();
     let half = |x: f64| 0.1 * x.min(1.0 - x) + 0.02 * x;
@@ -8791,6 +8805,7 @@ fn stepping_through_the_library() {
 /// largest-deviation tolerance it meets and every layer of the profile on.
 fn every_layer(w: f32, ht: f32, dark: bool) -> Harness<'static, App> {
     let mut h = harness_of(w, ht);
+    h.state_mut().settings.geometric = true;
     let mode = if dark { crate::theme::ThemeMode::Dark } else { crate::theme::ThemeMode::Light };
     h.state_mut().set_theme(Some(mode), Some(0));
     h.state_mut().new_naca_airfoil("2412", 61, true);
@@ -9373,6 +9388,7 @@ fn the_profile_has_keys() {
 /// search meets.
 fn traced(w: f32, ht: f32, dark: bool, per_side: usize) -> Harness<'static, App> {
     let mut h = harness_of(w, ht);
+    h.state_mut().settings.geometric = true;
     let mode = if dark { crate::theme::ThemeMode::Dark } else { crate::theme::ThemeMode::Light };
     h.state_mut().set_theme(Some(mode), Some(0));
     h.state_mut().new_naca_airfoil("2412", per_side, true);
@@ -9968,6 +9984,7 @@ fn the_trace_states() {
 #[test]
 fn the_trace_is_live_while_fitting() {
     let mut h = harness();
+    h.state_mut().settings.geometric = true;
     h.state_mut().new_naca_airfoil("2412", 81, true);
     h.run_steps(3);
     // A fixed count.
@@ -11850,6 +11867,7 @@ fn a_cancelled_fit_offers_to_fit_again() {
 fn an_adjustment_is_noted_under_its_field() {
     use egui_kittest::kittest::Queryable;
     let mut h = harness();
+    h.state_mut().settings.geometric = true;
     h.state_mut().new_naca_airfoil("2412", 41, true);
     h.run_steps(2);
     assert_eq!(h.state().settings.continuity, 3);
@@ -11896,6 +11914,7 @@ fn the_status_line_menus_and_notices_in_their_states() {
     for (w, ht, dark) in [(1500.0, 950.0, false), (1500.0, 950.0, true), (1366.0, 768.0, false), (911.0, 512.0, false)] {
         let size = format!("{}_{}_{}", if dark { "dark" } else { "light" }, w, ht);
         let mut h = harness_of(w, ht);
+        h.state_mut().settings.geometric = true;
         let mode = if dark { crate::theme::ThemeMode::Dark } else { crate::theme::ThemeMode::Light };
         h.state_mut().set_theme(Some(mode), Some(0));
         h.state_mut().new_naca_airfoil("2412", 81, true);
@@ -14676,6 +14695,7 @@ fn closing_while_exporting_waits_for_the_file() {
 fn with_a_fit_the_traces_zero_is_the_datas_nose() {
     use spline_airfoil_designer::geometry::{leading_edge, ChordFrame, Place};
     let mut h = harness_of(1500.0, 950.0);
+    h.state_mut().settings.geometric = true;
     h.run_steps(2);
     h.state_mut().new_naca_airfoil("4424", 18, true);
     h.run_steps(2);
@@ -14756,7 +14776,7 @@ fn the_selected_runs_save_their_splines_to_a_folder() {
     let plan = h.state_mut().spline_plan();
     let mut names: Vec<String> = plan.names().map(String::from).collect();
     names.sort();
-    let suffix = "deg5.n10.s2.G3.corners.varpro.knots-uniform.smooth5e-12";
+    let suffix = "deg5.n10.s2.C3.corners.varpro.knots-uniform.smooth5e-12";
     assert_eq!(names, [format!("naca0012.{suffix} (2).spline.dat"), format!("naca0012.{suffix}.spline.dat"), format!("naca2412.{suffix}.spline.dat")]);
     h.state_mut().save_splines_to(plan, dir.path().to_path_buf());
     h.run_steps(2);
@@ -14788,7 +14808,7 @@ fn the_selected_runs_save_their_splines_to_a_folder() {
     let plan = h.state_mut().spline_plan();
     assert_eq!(plan.files.len(), 1);
     let n = if best.number == first { 10 } else { 20 };
-    let name = format!("naca0012.deg5.n{n}.s2.G3.corners.varpro.knots-uniform.smooth5e-12.spline.dat");
+    let name = format!("naca0012.deg5.n{n}.s2.C3.corners.varpro.knots-uniform.smooth5e-12.spline.dat");
     assert_eq!(plan.names().collect::<Vec<_>>(), [name.as_str()]);
     let best_dir = tempfile::tempdir().unwrap();
     h.state_mut().save_splines_to(plan, best_dir.path().to_path_buf());
@@ -14835,7 +14855,7 @@ fn saving_splines_asks_before_replacing_files() {
     };
     save(&mut h);
     assert_eq!(h.state().status, format!("Saved 3 splines to {}", dir.path().display()));
-    let suffix = "deg5.n10.s2.G3.corners.varpro.knots-uniform.smooth5e-12";
+    let suffix = "deg5.n10.s2.C3.corners.varpro.knots-uniform.smooth5e-12";
     let (old, gone) = (dir.path().join(format!("naca2412.{suffix}.spline.dat")), dir.path().join(format!("naca4415.{suffix}.spline.dat")));
     std::fs::write(&old, "old").unwrap();
     std::fs::remove_file(&gone).unwrap();

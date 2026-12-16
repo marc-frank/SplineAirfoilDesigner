@@ -538,7 +538,8 @@ impl App {
 
     /// The table's notices, over its heads: the fits a stored mix named
     /// that are gone; the airfoils without a fit of the group and the
-    /// sources gone from the project, with Remove them.
+    /// sources gone from the project, with Remove them; the fits whose
+    /// continuity the mix does not keep ([`Self::rough_fits`]).
     fn mix_notices(&mut self, ui: &mut Ui, area: Rect) {
         let p = self.palette.clone();
         let margin = egui::Margin { left: size::INSET as i8, right: size::INSET as i8, top: size::LABEL_GAP as i8, bottom: size::LABEL_GAP as i8 };
@@ -580,6 +581,28 @@ impl App {
                 self.remove_unfitted();
             }
         }
+        let (rough, best) = self.rough_fits();
+        if !rough.is_empty() {
+            let text = i18n::tf("mixing-rough", &[("n", rough.len().into()), ("best", format!("C{best}").into()), ("names", rough.join(", ").into())]);
+            egui::Frame::new().inner_margin(margin).show(ui, |ui| {
+                ui.set_width(width - 2.0 * size::INSET);
+                crate::report::notice_block(ui, &p, &Notice { text, actions: vec![] }, Some(3));
+            });
+        }
+    }
+
+    /// The airfoils mixed whose fits are not joined so that a mix keeps it
+    /// ([`spline_airfoil_designer::mixing::keeps_continuity`]), and the
+    /// order of C continuity that would be. None with fewer than two
+    /// airfoils mixed: one alone is its fit.
+    fn rough_fits(&mut self) -> (Vec<String>, usize) {
+        let (keeps, degree) = match self.current_mix() {
+            Some(Ok(mix)) if mix.keeps.len() >= 2 => (mix.keeps.clone(), mix.fit.degree),
+            _ => return (vec![], 0),
+        };
+        let active = self.mix_active();
+        let rough = active.iter().zip(keeps).filter(|(_, keeps)| !keeps).map(|(&(i, _), _)| self.mix.chosen[i].name.clone()).collect();
+        (rough, spline_airfoil_designer::mixing::best_order(degree))
     }
 
     /// The table's heads in `rect` on the frame, in the log's style: Base

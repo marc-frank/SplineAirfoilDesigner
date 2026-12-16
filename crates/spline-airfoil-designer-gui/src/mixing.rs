@@ -349,6 +349,9 @@ pub struct Mix {
     /// Whether each fit mixed lies in the project neither on unit chord
     /// nor aligned ([`off_unit_chord`]).
     pub off_chord: Vec<bool>,
+    /// Whether each fit mixed is joined so that the mix keeps it
+    /// ([`core::keeps_continuity`]).
+    pub keeps: Vec<bool>,
     /// A number no other mix had: the plot shows it anew only when it
     /// changes.
     pub key: u64,
@@ -678,10 +681,11 @@ impl App {
                     None => (runs.iter().map(|r| core::as_it_lies(r)).collect::<Vec<_>>(), next_sources_key()),
                 };
                 let weights: Vec<f64> = mixed.iter().map(|m| m.2).collect();
+                let keeps = runs.iter().map(|r| core::keeps_continuity(r)).collect();
                 core::mix_chains(&sources, &weights).map(|fit| {
                     let curves = fit.curves();
                     let facts = Facts::of(&curves);
-                    Mix { fit, curves, sources, sources_key, runs, facts, off_chord, key: next_sources_key() }
+                    Mix { fit, curves, sources, sources_key, runs, facts, off_chord, keeps, key: next_sources_key() }
                 })
                 .map_err(|e| e.to_string())
             };

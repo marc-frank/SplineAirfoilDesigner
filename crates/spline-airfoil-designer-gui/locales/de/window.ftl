@@ -120,12 +120,12 @@ window-knot-gap-tip =
 
 window-continuity-g0 = G0: Die Abschnitte schließen lückenlos aneinander an, eine scharfe Ecke ist möglich
 window-continuity-c0 = C0: Die Abschnitte schließen lückenlos aneinander an, eine scharfe Ecke ist möglich
-window-continuity-g1 = G1: Die Tangentenrichtung stimmt am Übergang überein (übliche G1-Stetigkeit im CAD)
-window-continuity-g2 = G2: Die Krümmung stimmt am Übergang überein (übliche G2-Stetigkeit im CAD)
-window-continuity-g3 = G3: Die Änderung der Krümmung stimmt am Übergang überein (übliche G3-Stetigkeit im CAD)
-window-continuity-c1 = C1: Die erste Ableitung stimmt am Übergang überein (strenger als G1, erfordert mehr Kontrollpunkte)
-window-continuity-c2 = C2: Die ersten zwei Ableitungen stimmen am Übergang überein (strenger als G2, erfordert mehr Kontrollpunkte)
-window-continuity-c3 = C3: Die ersten drei Ableitungen stimmen am Übergang überein (strenger als G3, erfordert mehr Kontrollpunkte)
+window-continuity-g1 = G1: Die Tangentenrichtung stimmt am Übergang überein (übliche G1-Stetigkeit im CAD; geht beim Mischen verloren)
+window-continuity-g2 = G2: Die Krümmung stimmt am Übergang überein (übliche G2-Stetigkeit im CAD; geht beim Mischen verloren)
+window-continuity-g3 = G3: Die Änderung der Krümmung stimmt am Übergang überein (übliche G3-Stetigkeit im CAD; geht beim Mischen verloren)
+window-continuity-c1 = C1: Die erste Ableitung stimmt am Übergang überein (strenger als G1, erfordert mehr Kontrollpunkte; bleibt beim Mischen erhalten)
+window-continuity-c2 = C2: Die ersten zwei Ableitungen stimmen am Übergang überein (strenger als G2, erfordert mehr Kontrollpunkte; bleibt beim Mischen erhalten)
+window-continuity-c3 = C3: Die ersten drei Ableitungen stimmen am Übergang überein (strenger als G3, erfordert mehr Kontrollpunkte; bleibt beim Mischen erhalten)
 
 # Wo die Punkte eine Ecke haben: $places zählt die Orte auf, jeder mit
 # seiner Präposition; $count ist ihre Anzahl.

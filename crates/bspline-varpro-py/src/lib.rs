@@ -606,7 +606,7 @@ impl ContinuityArg {
 /// is the one it ended on.
 #[pyfunction]
 #[pyo3(signature = (
-    points, tolerance = None, degree = 5, sections = 2, continuity = ContinuityArg::All("G3".into()),
+    points, tolerance = None, degree = 5, sections = 2, continuity = ContinuityArg::All("C3".into()),
     smoothing = 5e-12, knots = "uniform", start_control_points = 10, decimals = None, corners = true,
     bezier = false,
 ))]

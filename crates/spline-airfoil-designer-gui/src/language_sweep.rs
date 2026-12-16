@@ -83,6 +83,7 @@ const PROPER_NAMES: &[&str] = &[
     // Units after numbers.
     "s",
     "ms",
+    "µs",
     "mm",
     "m",
 ];
@@ -579,7 +580,7 @@ fn is_data(word: &str) -> bool {
         return true;
     }
     // A number, in scientific notation too, with a unit after it.
-    let number = ["ms", "mm", "s", "m", "px"].iter().fold(word, |w, unit| w.strip_suffix(unit).filter(|n| n.ends_with(|c: char| c.is_ascii_digit())).unwrap_or(w));
+    let number = ["µs", "ms", "mm", "s", "m", "px"].iter().fold(word, |w, unit| w.strip_suffix(unit).filter(|n| n.ends_with(|c: char| c.is_ascii_digit())).unwrap_or(w));
     number.replace(',', "").replace('−', "-").parse::<f64>().is_ok()
         // A path, an address.
         || word.contains('\\')

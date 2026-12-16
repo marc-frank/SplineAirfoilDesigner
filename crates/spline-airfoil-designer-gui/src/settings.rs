@@ -1111,9 +1111,9 @@ mod tests {
     fn defaults() {
         let s = Settings::default();
         assert_eq!((s.degree.value.value, s.control_points.value.value, s.sections.value.value, s.continuity), (5, 10, 2, 3));
-        assert!(s.geometric && s.auto_tolerance);
+        assert!(!s.geometric && s.auto_tolerance);
         assert_eq!(s.degree.end.max, 9);
-        assert_eq!(s.spline_config().unwrap().junction_specs(), vec!["G3"]);
+        assert_eq!(s.spline_config().unwrap().junction_specs(), vec!["C3"]);
     }
 
     #[test]
@@ -1144,7 +1144,7 @@ mod tests {
     /// of the change that caused it; the user's own change is not.
     #[test]
     fn adjustments_are_noted_with_their_cause() {
-        let mut s = Settings::default();
+        let mut s = Settings { geometric: true, ..Settings::default() };
         let before = s.clone();
         s.degree.value.set(2);
         assert_eq!(s.settle_noting(&before), [("continuity", "Lowered to G2 for degree 2".to_string())]);
@@ -1313,7 +1313,7 @@ mod tests {
     /// and an entry that was Continuity's follows it.
     #[test]
     fn the_junction_chain_keeps_one_entry_a_junction() {
-        let mut s = Settings::default();
+        let mut s = Settings { geometric: true, ..Settings::default() };
         let change = |s: &mut Settings, f: &dyn Fn(&mut Settings)| {
             let before = s.clone();
             f(s);
@@ -1357,13 +1357,13 @@ mod tests {
             s.settle(&before);
         };
         // A run of 3 sections, G3, with junction 2 at G2 ...
-        let mut run = Settings::default();
+        let mut run = Settings { geometric: true, ..Settings::default() };
         change(&mut run, &|s| s.sections.value.set(3));
         change(&mut run, &|s| s.set_junction(1, Some("G2")));
         assert_eq!(run.per_junction, "G3, G2");
         let (c, o) = (run.spline_config().unwrap(), run.optimization_config().unwrap());
         // ... loaded into fields of 2 sections at G2.
-        let mut s = Settings::default();
+        let mut s = Settings { geometric: true, ..Settings::default() };
         change(&mut s, &|s| s.continuity = 2);
         assert_eq!((s.sections.value.value, s.continuity_spec().as_str()), (2, "G2"));
         change(&mut s, &|s| s.apply_configs(&c, &o));
@@ -1371,7 +1371,7 @@ mod tests {
         assert_eq!(s.spline_config().unwrap().junction_specs(), ["G3", "G2"]);
 
         // Direct LSQ and back: a C3 junction stays C3.
-        let mut s = Settings::default();
+        let mut s = Settings { geometric: true, ..Settings::default() };
         change(&mut s, &|s| s.sections.value.set(3));
         change(&mut s, &|s| s.set_junction(1, Some("C3")));
         assert_eq!(s.per_junction, "G3, C3");
@@ -1388,9 +1388,9 @@ mod tests {
 
         // Two entries kept for one junction: restored as Continuity's, and
         // never fitted.
-        let mut odd = Settings::default().values();
+        let mut odd = Settings { geometric: true, ..Settings::default() }.values();
         odd.per_junction = "G2, G1".into();
-        let mut s = Settings::default();
+        let mut s = Settings { geometric: true, ..Settings::default() };
         s.restore(&odd);
         assert_eq!((s.per_junction.as_str(), s.junction_specs()), ("", vec!["G3".to_string()]));
         s.per_junction = "G2, G1".into();
@@ -1402,7 +1402,7 @@ mod tests {
     #[test]
     fn adjustments_are_noted_in_german() {
         let _de = crate::i18n::ThreadLocale::new(crate::i18n::Locale::De);
-        let mut s = Settings::default();
+        let mut s = Settings { geometric: true, ..Settings::default() };
         let before = s.clone();
         s.degree.value.set(2);
         assert_eq!(s.settle_noting(&before), [("continuity", "Für Grad 2 auf G2 gesenkt".to_string())]);
