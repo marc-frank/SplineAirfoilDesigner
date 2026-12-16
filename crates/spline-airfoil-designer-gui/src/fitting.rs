@@ -166,6 +166,15 @@ impl Running {
         }
     }
 
+    /// Of the fits of several airfoils, the airfoil being fitted: the one
+    /// the plots show, not the one on screen before the job.
+    pub fn of_several(&self) -> Option<(AirfoilKey, &Outline)> {
+        match self {
+            Running::Airfoils(_, all) => Some((*all.keys.get(all.index)?, &all.current.as_ref()?.0)),
+            _ => None,
+        }
+    }
+
     /// The lowest RMS deviation of a sweep's fits so far.
     pub fn lowest_so_far(&self) -> Option<f64> {
         match self {
@@ -598,11 +607,7 @@ impl App {
         }
         let mode = self.live_mode;
         // The airfoil being fitted, on the chord its data are shown on.
-        let key = match &self.running {
-            Some(Running::Airfoils(_, all)) => all.keys.get(all.index).copied(),
-            _ => self.projects.current,
-        };
-        let chord = self.chord_while_fitting(key);
+        let chord = self.chord_while_fitting(self.plotted());
         let Some(running) = self.running.as_mut() else { return };
         let job = running.job();
         let tolerance = job.options.tolerance;

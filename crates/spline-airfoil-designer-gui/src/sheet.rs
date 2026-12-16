@@ -600,7 +600,9 @@ impl App {
         };
         let mut facts = TraceFacts { state, of_mix: self.shows_mix(), junctions: profile.junctions, selected_points: profile.selected_points, ..Default::default() };
         // In chords, as the deviation; 0 decimals are whole numbers.
-        facts.rounding = self.airfoil.as_ref().map(|a| a.chord_frame().per_chord(spline_airfoil_designer::analysis::rounding_of_decimals(a.precision)));
+        let several = self.running.as_ref().and_then(|r| r.of_several());
+        let data = several.map(|(_, o)| (o.chord_frame(), o.precision)).or_else(|| self.airfoil.as_ref().map(|a| (a.chord_frame(), a.precision)));
+        facts.rounding = data.map(|(frame, precision)| frame.per_chord(spline_airfoil_designer::analysis::rounding_of_decimals(precision)));
         match state {
             State::Fitting => {
                 if let Some(running) = &self.running {
@@ -662,9 +664,11 @@ impl App {
                 .layout(Layout::left_to_right(Align::Center)),
         );
         left.spacing_mut().item_spacing.x = gap;
-        let name = match &self.airfoil {
-            Some(a) => a.display_name().to_string(),
-            None => i18n::t("window-no-airfoil"),
+        // The airfoil the plots show: of several fitted, the one being fitted.
+        let name = match (self.running.as_ref().and_then(|r| r.of_several()), &self.airfoil) {
+            (Some((_, outline)), _) => outline.display_name().to_string(),
+            (None, Some(a)) => a.display_name().to_string(),
+            (None, None) => i18n::t("window-no-airfoil"),
         };
         let title_font = crate::fonts::bold_id(typeface::TITLE);
         let base = egui::FontId::proportional(typeface::BASE);
@@ -912,7 +916,13 @@ impl App {
     /// junctions' chips, the worst point and the points selected in the
     /// Points tab.
     fn profile_facts(&mut self, tolerance: Option<f64>) -> ProfileFacts {
-        let mut facts = ProfileFacts { decimals: self.airfoil.as_ref().map_or(4, |a| a.precision.clamp(0, 16) as usize), ..Default::default() };
+        let decimals = |precision: i32| precision.clamp(0, 16) as usize;
+        // Of several airfoils fitted the profile shows the one being fitted:
+        // the rows selected in the Points tab are not of its points.
+        if let Some((_, outline)) = self.running.as_ref().and_then(|r| r.of_several()) {
+            return ProfileFacts { decimals: decimals(outline.precision), ..Default::default() };
+        }
+        let mut facts = ProfileFacts { decimals: self.airfoil.as_ref().map_or(4, |a| decimals(a.precision)), ..Default::default() };
         let points = self.airfoil.as_ref().map_or(0, |a| a.coordinates.len());
         // The rows selected in the Points tab: a line a point, under a
         // title line a section of control points.

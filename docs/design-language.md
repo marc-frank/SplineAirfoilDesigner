@@ -227,7 +227,8 @@ says ", the nearest 3 of 4 in the log"; with nothing compared "the plots
 show run 1 alone"; with no run shown (a failed fit) "the plots compare
 run 1, run 2 and run 3". With one row selected the title names it and
 there is no such line. While a fit runs the selected runs of its airfoil
-stay drawn behind the live curve.
+stay drawn behind the live curve; while several airfoils are fitted, those
+of the airfoil being fitted, which the title row names.
 
 ### The trace (`trace.rs`)
 
