@@ -172,7 +172,7 @@ impl SplineConfig {
                 crate::i18n::tf(
                     "core-settings-continuity-degree",
                     &[
-                        ("continuity", self.continuity.name().into()),
+                        ("continuity", self.continuity_set().into()),
                         ("minimum", crate::formatting::whole(minimum as u64)),
                         ("degree", crate::formatting::whole(self.degree as u64))
                     ]
@@ -283,6 +283,12 @@ impl SplineConfig {
 
     pub fn minimum_control_points(&self) -> usize {
         minimum_control_points(&self.junction_orders(), self.degree)
+    }
+
+    /// The continuity set for every junction, as its label: `G3`, or `C3`
+    /// where it is parametric.
+    pub fn continuity_set(&self) -> String {
+        format!("{}{}", if self.geometric_continuity { "G" } else { "C" }, &self.continuity.name()[1..])
     }
 
     /// The continuity label of the configuration: the per-junction specs
@@ -619,6 +625,8 @@ mod tests {
     #[test]
     fn spline_config_rules() {
         let c = SplineConfig { continuity: ContinuityMode::G2, geometric_continuity: false, degree: 1, ..Default::default() };
+        assert_eq!(c.clone().validated().unwrap_err().0, "C2 continuity requires degree >= 2, got 1");
+        let c = SplineConfig { geometric_continuity: true, ..c };
         assert_eq!(c.validated().unwrap_err().0, "G2 continuity requires degree >= 2, got 1");
         let c = SplineConfig { num_sections: 3, junction_continuity: vec![" g2".into(), "c1".into()], ..Default::default() };
         let c = c.validated().unwrap();

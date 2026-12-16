@@ -336,7 +336,7 @@ pub const COLUMNS: [Column; 36] = [
         log: false,
         format: Format::Plain,
         kind: Kind::Text,
-        value: |r, _| Cell::Text(r.spline_config.continuity.name().into()),
+        value: |r, _| Cell::Text(r.spline_config.continuity_set()),
         applies: junctions,
     },
     Column {
@@ -733,6 +733,21 @@ mod tests {
     fn capitalizes_like_python() {
         assert_eq!(capitalized("arc length"), "Arc length");
         assert_eq!(capitalized("centripetal"), "Centripetal");
+    }
+
+    /// The Continuity column says the label the settings show: C3 of a
+    /// parametric run, G3 of a geometric one.
+    #[test]
+    fn the_continuity_is_labelled_by_its_type() {
+        let project = crate::project::v3::open(include_bytes!("../tests/fixtures/format4.splineairfoil").to_vec()).unwrap().finish().unwrap().project;
+        let run = project.runs.iter().find(|r| r.spline_config.num_sections > 1).expect("a run of two sections");
+        let column = COLUMNS.iter().find(|c| c.name == "Continuity").unwrap();
+        for (geometric, label) in [(false, "C3"), (true, "G3")] {
+            let mut run = (**run).clone();
+            run.spline_config.continuity = crate::models::ContinuityMode::G3;
+            run.spline_config.geometric_continuity = geometric;
+            assert!(matches!(column.cell(&run, Of::airfoil(None)), Cell::Text(t) if t == label));
+        }
     }
 
     /// Every column's cells are of its kind: the Parquet export writes a

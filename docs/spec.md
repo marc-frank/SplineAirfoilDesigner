@@ -446,7 +446,7 @@ Construction (in this order):
 
 1. `num_sections < 1`: `ValueError("num_sections must be >= 1, got {S}")`.
 2. `junction_continuity` becomes a tuple of `s.strip().upper()`.
-3. If `S > 1`, `junction_continuity` empty and `degree < continuity.minimum_degree`: `ValueError("{continuity name} continuity requires degree >= {continuity.minimum_degree}, got {degree}")` (for example `G2 continuity requires degree >= 2, got 1`).
+3. If `S > 1`, `junction_continuity` empty and `degree < continuity.minimum_degree`: `ValueError("{continuity name} continuity requires degree >= {continuity.minimum_degree}, got {degree}")` (for example `G2 continuity requires degree >= 2, got 1`) [Rust: the label as set, `C2` where it is parametric].
 4. If `junction_continuity` non-empty: length must be `S - 1`, else `ValueError("{S} sections have {S-1} junction(s), but {k} continuity entries were given")`; each entry must be 2 characters, first in `CG`, second in `0123`, else `ValueError("Invalid junction continuity {spec!r}; use e.g. G2 or C1")`; `int(spec[1]) > degree`: `ValueError("{spec} continuity requires degree >= {digit}")`.
 
 `junction_specs()`: the entries if given; else `[("G" if geometric_continuity else "C") + str(order)] * (S - 1)`.
@@ -2124,7 +2124,7 @@ The run's result becomes the current fit; the loss data become its history (iter
 | 9 | `Degree` | degree | | | | | |
 | 10 | `Control points` | configured count | | | | | `Control points per section as set (the start count of a tolerance goal)` |
 | 11 | `Sections` | sections | | | | | |
-| 12 | `Continuity` | `G0`..`G3` (enum name) | | | | sections > 1 | |
+| 12 | `Continuity` | `G0`..`G3` (enum name) [Rust: `C0`..`C3` where the type is parametric, as the settings show it] | | | | sections > 1 | |
 | 13 | `Type` | `Geometric` / `Parametric` | | | | VarPro and sections > 1 | |
 | 14 | `Per junction` | entries joined by `", "` [Rust: the continuity the curve has at each junction (15.4), joined by `, `: `G0` (`C0`) at a corner, Direct LSQ runs with `C` labels (`C2` for a G2 setting); empty for one section, and for a run whose cut is not known where its settings place another number of junctions than its curve has] | | | | VarPro [Rust: every run] | [Rust: `The continuity the curve has at each junction, from the start of the outline on:` / `G0 (C0) where a junction sits on a corner of the data; Direct LSQ joins with C continuity`] |
 | 14a | `G0 at corners` [Rust] | bool, `split_at_corners` | | | | | `A junction that sits on a corner of the data is joined with G0:` / `the Continuity of a run that had one says so` |
