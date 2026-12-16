@@ -226,6 +226,9 @@ pub struct MixState {
     /// Why Update mix is refused, as of a stamp, the run adjusted, the
     /// sources and the language ([`App::update_why_not`]).
     refusal: Option<(Refusal, Option<String>)>,
+    /// What Add to project would store the mix as, for a stamp, the mix's
+    /// name and its key ([`App::mix_place`]).
+    place: Option<((u64, String, u64), (String, Option<u32>))>,
     /// The rows of the Add airfoil list for a search: the project's stamp,
     /// the search and the group they were found for, and the airfoils'
     /// places in the project.
@@ -260,6 +263,7 @@ impl Default for MixState {
             live: None,
             shapes: HashMap::new(),
             refusal: None,
+            place: None,
             found: None,
         }
     }
@@ -848,31 +852,116 @@ impl App {
             .collect()
     }
 
-    /// The mix's name as an airfoil of the project: [`Self::mix_name`],
-    /// numbered ("... (2)") where another airfoil has the name. For Add to
-    /// project (`except` none) the name is not taken by the airfoil the
-    /// mix is stored over: the one of the same points and name
-    /// ([`ProjectFile::held_airfoil`](spline_airfoil_designer::project::ProjectFile::held_airfoil),
-    /// the same mix added again, 13.7). For Update mix, `except` is the
-    /// airfoil it replaces, whose name it may keep; every other airfoil of
-    /// the name takes it, as replacing stores over no other.
-    pub fn mix_airfoil_name(&mut self, except: Option<AirfoilKey>) -> String {
+    /// The names the mix may have as an airfoil of the project, the first
+    /// that is free its own: [`Self::mix_name`], then numbered ("... (2)").
+    fn mix_airfoil_names(&self) -> impl Iterator<Item = String> {
         let base = self.mix_name();
-        let taken = |app: &Self, name: &str| app.projects.airfoils().iter().any(|a| Some(a.key) != except && a.outline.display_name() == name);
-        if !taken(self, &base) {
-            return base;
-        }
-        if except.is_none() {
-            let stored = self.stored_mix(&base).ok();
-            let file = self.projects.file.as_ref();
-            if stored.is_some_and(|(outline, _)| file.is_some_and(|f| f.held_airfoil(&outline).is_some())) {
-                return base;
+        let numbered = base.clone();
+        std::iter::once(base).chain((2..).map(move |k: usize| i18n::tf("mixing-name-numbered", &[("name", numbered.as_str().into()), ("count", k.into())])))
+    }
+
+    /// Whether an airfoil of the project but `except` has the name.
+    fn airfoil_name_taken(&self, name: &str, except: Option<AirfoilKey>) -> bool {
+        self.projects.airfoils().iter().any(|a| Some(a.key) != except && a.outline.display_name() == name)
+    }
+
+    /// The name Update mix stores the mix under: `airfoil` is the one it
+    /// replaces, whose name it may keep; every other airfoil of a name
+    /// takes it, as replacing stores over no other.
+    fn mix_update_name(&self, airfoil: AirfoilKey) -> String {
+        self.mix_airfoil_names().find(|name| !self.airfoil_name_taken(name, Some(airfoil))).unwrap_or_default()
+    }
+
+    /// What Add to project stores the mix as: its name, and the run that
+    /// is this mix already, if the project holds it under that name
+    /// ([`ProjectFile::held_mix`](spline_airfoil_designer::project::ProjectFile::held_mix):
+    /// the same sources, weights and outline, 13.7). An airfoil that has
+    /// the name takes it unless it is the one the mix would be stored over,
+    /// the one of the same points. Found again only when the project, the
+    /// mix or its name changes.
+    fn mix_place(&mut self) -> (String, Option<u32>) {
+        let base = self.mix_name();
+        let mix = match self.current_mix() {
+            Some(Ok(mix)) => mix.key,
+            _ => return (base, None),
+        };
+        let key = (self.projects.stamp, base, mix);
+        if let Some((k, place)) = &self.mix.place {
+            if *k == key {
+                return place.clone();
             }
         }
-        (2..)
-            .map(|k: usize| i18n::tf("mixing-name-numbered", &[("name", base.as_str().into()), ("count", k.into())]))
-            .find(|name| !taken(self, name))
-            .unwrap_or(base)
+        let mut stored = None;
+        let mut place = (key.1.clone(), None);
+        for name in self.mix_airfoil_names() {
+            place = (name, None);
+            if !self.airfoil_name_taken(&place.0, None) {
+                break;
+            }
+            // The same mix but for its name under each of them.
+            if stored.is_none() {
+                stored = self.stored_mix(&key.1).ok();
+            }
+            let (Some((outline, run)), Some(file)) = (stored.as_mut(), self.projects.file.as_ref()) else { break };
+            outline.name = place.0.clone();
+            if file.held_airfoil(outline).is_some() {
+                place.1 = file.held_mix(outline, run);
+                break;
+            }
+        }
+        self.mix.place = Some((key, place.clone()));
+        place
+    }
+
+    /// The run of the project that is this mix already: the stored mix
+    /// being adjusted while nothing of it is changed (its locks and its
+    /// name too), or the one Add to project would add again.
+    pub fn mix_in_project(&mut self) -> Option<u32> {
+        let unchanged = self.mix.adjusting.filter(|&a| self.mix_unchanged(a));
+        unchanged.map(|a| a.run).or_else(|| self.mix_place().1)
+    }
+
+    /// Whether the mix is the stored one being adjusted as the project has
+    /// it, so Update mix would change nothing.
+    fn mix_unchanged(&mut self, adjusting: Adjusting) -> bool {
+        let sources = self.mix_sources();
+        let Some(run) = self.projects.run_arc(adjusting.run).cloned() else { return false };
+        if run.mix.as_ref() != Some(&sources) || self.mix_update_name(adjusting.airfoil) != self.projects.airfoil_name(adjusting.airfoil) {
+            return false;
+        }
+        // A source fitted again under its number mixes into another curve.
+        matches!(self.current_mix(), Some(Ok(mix)) if mix.fit.section_control_points == run.result.section_control_points && mix.fit.section_knots == run.result.section_knots)
+    }
+
+    /// "In the project as run 7, naca2412".
+    fn in_project_words(&self, number: u32) -> String {
+        let name = self.projects.run(number).map(|r| self.projects.airfoil_name(r.airfoil).to_string()).unwrap_or_default();
+        i18n::tf("mixing-in-project", &[("run", number.into()), ("name", name.into())])
+    }
+
+    /// Why Add to project (Add as new airfoil) is not available: there is
+    /// no mix to store ([`Self::mix_why_not`]), or the project holds it
+    /// already.
+    pub fn add_why_not(&mut self) -> Option<String> {
+        self.mix_why_not().or_else(|| self.mix_place().1.map(|n| self.in_project_words(n)))
+    }
+
+    /// Show in project: run `number`, the mix as the project holds it, in
+    /// Fitting, its row selected and in view in the log, which is shown
+    /// where it was hidden; filters that hide the row are cleared.
+    pub fn show_in_project(&mut self, number: u32) {
+        if self.fitting() {
+            return self.set_status(crate::app::busy());
+        }
+        let row = crate::explorer::Row::Run(number);
+        self.set_mode(Mode::Fitting);
+        self.set_explorer_visible(true);
+        self.open_to(row);
+        if !self.table().order.contains(&row) {
+            self.clear_filters();
+        }
+        self.select_run(row);
+        self.explorer.reveal = true;
     }
 
     /// The mix as Add to project or Update mix stores it ([`core::stored_mix`]),
@@ -899,7 +988,10 @@ impl App {
             self.fail(why);
             return;
         }
-        let name = self.mix_airfoil_name(None);
+        let (name, held) = self.mix_place();
+        if let Some(number) = held {
+            return self.set_status(self.in_project_words(number));
+        }
         let added = self.stored_mix(&name).and_then(|(outline, run)| match self.projects.file.as_mut() {
             Some(file) => file.add_mix(outline, run).map_err(|e| e.to_string()),
             None => Err(i18n::t("mixing-why-no-project")),
@@ -913,13 +1005,17 @@ impl App {
         }
     }
 
-    /// Why Update mix is not available: as Add to project, or the core's
-    /// reason the stored mix cannot be replaced in place (its airfoil has
-    /// other runs, 13.7); none while no stored mix is adjusted.
+    /// Why Update mix is not available: there is no mix to store
+    /// ([`Self::mix_why_not`]), the stored mix is this one already, or the
+    /// core's reason it cannot be replaced in place (its airfoil has other
+    /// runs, 13.7); none while no stored mix is adjusted.
     pub fn update_why_not(&mut self) -> Option<String> {
         let adjusting = self.mix.adjusting?;
         if let Some(why) = self.mix_why_not() {
             return Some(why);
+        }
+        if self.mix_unchanged(adjusting) {
+            return Some(self.in_project_words(adjusting.run));
         }
         // Found again only when the project, the mix or the language
         // changes: it looks at every run of the project.
@@ -939,11 +1035,14 @@ impl App {
     /// airfoil and the run's number ([`spline_airfoil_designer::project::ProjectFile::replace_mix`]).
     pub fn update_mix(&mut self) {
         let Some(adjusting) = self.mix.adjusting else { return };
+        if self.mix_why_not().is_none() && self.mix_unchanged(adjusting) {
+            return self.set_status(self.in_project_words(adjusting.run));
+        }
         if let Some(why) = self.update_why_not() {
             self.fail(why);
             return;
         }
-        let name = self.mix_airfoil_name(Some(adjusting.airfoil));
+        let name = self.mix_update_name(adjusting.airfoil);
         let updated = self.stored_mix(&name).and_then(|(outline, run)| match self.projects.file.as_mut() {
             Some(file) => file.replace_mix(adjusting.run, outline, run).map_err(|e| e.to_string()),
             None => Err(i18n::t("mixing-why-no-project")),
@@ -1735,8 +1834,9 @@ impl App {
         let p = self.palette.clone();
         ui.spacing_mut().item_spacing.y = 0.0;
         let reach = ui.available_width() - size::CONTROL_GAP - size::CONTROL_HEIGHT;
-        let add_why = self.mix_why_not();
+        let add_why = self.add_why_not();
         let adjusting = self.mix.adjusting;
+        let stored = if self.mix_why_not().is_none() { self.mix_in_project() } else { None };
         let (why, plan) = match adjusting {
             Some(a) => {
                 let why = self.update_why_not();
@@ -1745,9 +1845,34 @@ impl App {
             }
             None => (add_why.clone(), add_why.clone().unwrap_or_else(|| i18n::t("mixing-plan"))),
         };
-        let galley = crate::sidebar::wrapped(ui, &plan, reach, size::PLAN_LINES, p.pencil);
-        ui.add(egui::Label::new(galley).selectable(false)).on_hover_text(&plan);
+        match stored {
+            // The mix is in the project: said in ink after a check, where
+            // the click that added it was.
+            Some(number) => {
+                let words = self.in_project_words(number);
+                let indent = size::CHECK_BOX + size::CONTROL_GAP;
+                let galley = crate::sidebar::wrapped(ui, &words, reach - indent, size::PLAN_LINES, p.ink);
+                let line = galley.rows.first().map_or(typeface::MICRO_LINE, |r| r.height());
+                ui.horizontal_top(|ui| {
+                    ui.spacing_mut().item_spacing.x = size::CONTROL_GAP;
+                    let (mark, _) = ui.allocate_exact_size(Vec2::new(size::CHECK_BOX, line), Sense::hover());
+                    Glyph::Check.paint(ui.painter(), mark.center(), size::CHECK_BOX, p.ink);
+                    ui.add(egui::Label::new(galley).selectable(false)).on_hover_text(&words);
+                });
+            }
+            None => {
+                let galley = crate::sidebar::wrapped(ui, &plan, reach, size::PLAN_LINES, p.pencil);
+                ui.add(egui::Label::new(galley).selectable(false)).on_hover_text(&plan);
+            }
+        }
         ui.add_space(size::CELL_PADDING);
+        if let Some(number) = stored {
+            let show = widgets::push_button_sized(ui, &p, true, i18n::s("mixing-show-in-project"), reach);
+            if show.on_hover_text(i18n::tf("mixing-show-in-project-tip", &[("run", number.into())])).clicked() {
+                self.show_in_project(number);
+            }
+            ui.add_space(size::CONTROL_GAP);
+        }
         let Some(a) = adjusting else {
             let tip = why.clone().unwrap_or_else(|| i18n::t("mixing-add-to-project-tip"));
             let response = widgets::primary_button(ui, &p, i18n::s("mixing-add-to-project"), reach, why.is_none());

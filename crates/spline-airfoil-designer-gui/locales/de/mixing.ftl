@@ -46,6 +46,10 @@ mixing-add-to-project = Zum Projekt hinzufügen
 mixing-add-to-project-tip = Die Mischung als Profil des Projekts speichern, mit dem gemischten Spline als Lauf
 # Was „Zum Projekt hinzufügen“ tut.
 mixing-plan = Fügt die Mischung dem Projekt als eigenes Profil hinzu
+# Die Mischung ist so im Projekt: die Zeile über den Knöpfen der Spalte, nach einem Haken, und warum sie nichts hinzufügen.
+mixing-in-project = Im Projekt als Lauf { $run }, { $name }
+mixing-show-in-project = Im Projekt zeigen
+mixing-show-in-project-tip = Lauf { $run } in der Anpassung zeigen, seine Zeile im Projekt-Explorer ausgewählt
 mixing-why-no-project = Noch kein Projekt: zuerst die zu mischenden Profile öffnen (Strg+O)
 # Anpassen > Alle Profile anpassen geht auch in der Mischung; Strg+Eingabe (Spline anpassen) nur in der Anpassung.
 mixing-why-no-fits = Noch keine Anpassungen zum Mischen: zuerst die Profile anpassen (Anpassen > Alle Profile anpassen)

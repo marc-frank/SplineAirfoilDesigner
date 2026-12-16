@@ -470,7 +470,7 @@ impl ProjectFile {
     pub fn add_mix(&mut self, outline: Outline, run: Run) -> Result<(AirfoilKey, u32)> {
         let held = self.held_airfoil(&outline);
         let run = Run { airfoil: held.unwrap_or(AirfoilKey(0)), search: None, ..run };
-        if let Some(i) = held.and_then(|_| self.runs.iter().position(|r| r.same_fit(&run))) {
+        if let Some(i) = self.held_mix_at(&outline, &run) {
             let number = self.runs[i].number;
             self.runs[i] = Arc::new(self.aligned_as_airfoil(Run { number, ..run }));
             return Ok((self.runs[i].airfoil, number));
@@ -479,6 +479,17 @@ impl ProjectFile {
         let key = self.add_airfoil(outline);
         self.runs.push(Arc::new(self.aligned_as_airfoil(Run { number, airfoil: key, ..run })));
         Ok((key, number))
+    }
+
+    /// The run that is the stored mix of `outline` and `run` already, if
+    /// the project holds one: [`Self::add_mix`] would add nothing.
+    pub fn held_mix(&self, outline: &Outline, run: &Run) -> Option<u32> {
+        self.held_mix_at(outline, run).map(|i| self.runs[i].number)
+    }
+
+    fn held_mix_at(&self, outline: &Outline, run: &Run) -> Option<usize> {
+        let run = Run { airfoil: self.held_airfoil(outline)?, search: None, ..run.clone() };
+        self.runs.iter().position(|r| r.same_fit(&run))
     }
 
     /// Why mix run `number` cannot be updated in place to a mix of

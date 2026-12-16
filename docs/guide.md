@@ -63,7 +63,8 @@ What SplineAirfoilDesigner does, feature by feature. The
   aligned is marked, to be aligned first (Edit > Align). A row, a spoke or a source's line under the
   pointer lights the other two. The name is blended from the airfoils'
   names by weight until you type one. Add to project stores the mix as an
-  airfoil of its own, its run naming the runs it was mixed of. Adjust mix (in
+  airfoil of its own, its run naming the runs it was mixed of; the column
+  then says where the mix is, and Show in project opens it there. Adjust mix (in
   the report of a stored mix, on its row in the log or in Runs) or, in an
   empty Mixing view, Adjust a stored mix opens a stored mix again with its
   weights and locks, and Update mix replaces it

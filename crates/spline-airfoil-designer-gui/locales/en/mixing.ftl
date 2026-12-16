@@ -45,6 +45,10 @@ mixing-add-to-project = Add to project
 mixing-add-to-project-tip = Store the mix as an airfoil of the project, with the mixed spline as its run
 # What Add to project does.
 mixing-plan = Adds the mix to the project as an airfoil of its own
+# The mix is in the project as it is: the line over the column's buttons, after a check, and why they add nothing.
+mixing-in-project = In the project as run { $run }, { $name }
+mixing-show-in-project = Show in project
+mixing-show-in-project-tip = Show run { $run } in Fitting, its row selected in the project explorer
 mixing-why-no-project = No project yet: open the airfoils to mix first (Ctrl+O)
 # Fit > Fit all airfoils works in Mixing too; Ctrl+Enter (Fit spline) is a key of Fitting only.
 mixing-why-no-fits = No fits to mix yet: fit the airfoils first (Fit > Fit all airfoils)

@@ -1315,7 +1315,12 @@ tool and spend no new tokens: the radar chart is its one bold element.
   above it. While a stored mix is adjusted (Runs > Adjust mix) the state
   line begins "Adjusting run 7:", and the foot holds Add as new airfoil,
   a secondary button, over Update mix, the primary one and still the
-  column's last control, both the controls' width, 8 apart.
+  column's last control, both the controls' width, 8 apart. While the
+  project holds the mix as it is, the line says where in ink after a check
+  ("In the project as run 7, naca2412"), Show in project, a secondary
+  button, comes first under it, and the buttons that would store the mix
+  again are disabled: a click that adds is answered where it was made,
+  the status line only repeats it.
 - **The body** splits as Fitting's (`App::split_body` in `sheet.rs`, one
   helper for both): the sheet over the table, the rule between them, its
   height, folding and Ctrl+Shift+E the log's. No report column, no trace.

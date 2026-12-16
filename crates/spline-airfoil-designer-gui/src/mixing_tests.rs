@@ -250,6 +250,95 @@ fn add_to_project_stores_the_mix() {
     assert!(h.get_by_role_and_label(Role::Button, "Add to project").accesskit_node().is_disabled());
 }
 
+/// A mix added says so where it was added: the column's line names its
+/// run after a check, the button has nothing more to add, and Show in
+/// project shows the run in Fitting, its row selected in the log, also
+/// where the log is hidden and a filter hides the row. Changed, the mix is
+/// another and can be added; changed back, it is the one in the project
+/// again, also under a numbered name.
+#[test]
+fn a_mix_added_is_said_to_be_in_the_project() {
+    let mut h = three_mixed();
+    let disabled = |h: &Harness<'static, App>, label: &str| h.get_by_role_and_label(Role::Button, label).accesskit_node().is_disabled();
+    assert_eq!(h.state_mut().mix_in_project(), None);
+    assert!(!disabled(&h, "Add to project") && h.query_by_label("Show in project").is_none());
+    h.get_by_role_and_label(Role::Button, "Add to project").click();
+    h.run_steps(3);
+    let run = h.state().projects.runs().last().unwrap().clone();
+    let name = h.state().projects.airfoil_name(run.airfoil).to_string();
+    let words = format!("In the project as run {}, {name}", run.number);
+    assert!(h.query_by_label(&words).is_some(), "the column says where the mix is");
+    assert!(disabled(&h, "Add to project"));
+    shot(&mut h, "mixing_added");
+    // Exported as before: only adding it again has no use.
+    assert_eq!(h.state_mut().mix_why_not(), None);
+    let (airfoils, runs) = (h.state().projects.airfoils().len(), h.state().projects.runs().len());
+    // Another weight: another mix, of the name typed, so it is numbered.
+    h.state_mut().mix.name = name.clone();
+    assert!(h.state_mut().set_mix_weight(0, 0.5));
+    h.run_steps(2);
+    assert!(h.query_by_label(&words).is_none() && !disabled(&h, "Add to project"));
+    for _ in 0..2 {
+        // Twice: the second time it is there already, under its number.
+        h.state_mut().add_mix_to_project();
+        h.run_steps(2);
+        assert_eq!((h.state().projects.airfoils().len(), h.state().projects.runs().len()), (airfoils + 1, runs + 1));
+    }
+    let second = h.state().projects.runs().last().unwrap().clone();
+    assert_eq!(h.state().projects.airfoil_name(second.airfoil), format!("{name} (2)"));
+    assert_eq!(h.state().status, format!("In the project as run {}, {name} (2)", second.number));
+    // Another name: another airfoil.
+    h.state_mut().mix.name = "Wing root".into();
+    assert_eq!(h.state_mut().add_why_not(), None);
+    h.state_mut().mix.name = name.clone();
+    // Shown in the project, the log hidden and filtered to nothing.
+    h.state_mut().set_explorer_visible(false);
+    h.state_mut().explorer.filters.text = "nothing has this name".into();
+    h.state_mut().filters_changed();
+    h.run_steps(2);
+    h.get_by_role_and_label(Role::Button, "Show in project").click();
+    h.run_steps(3);
+    let row = Row::Run(second.number);
+    let app = h.state_mut();
+    assert_eq!((app.mode, app.projects.shown_run), (Mode::Fitting, Some(second.number)));
+    assert!(app.explorer_visible && app.projects.selected.iter().eq([&row]));
+    assert!(app.table().order.contains(&row), "listed");
+    shot(&mut h, "mixing_shown_in_project");
+    // Deleted there, the mix is not in the project any more.
+    h.state_mut().delete_selected_runs();
+    h.state_mut().set_mode(Mode::Mixing);
+    h.run_steps(2);
+    assert_eq!(h.state_mut().mix_in_project(), None);
+}
+
+/// A stored mix adjusted is in the project until something of it changes,
+/// a lock or its name too, which Update mix then stores.
+#[test]
+fn an_adjusted_mix_unchanged_has_nothing_to_update() {
+    let mut h = three_mixed();
+    let (number, _) = stored(&mut h);
+    h.state_mut().adjust_mix(number);
+    h.run_steps(3);
+    let disabled = |h: &Harness<'static, App>, label: &str| h.get_by_role_and_label(Role::Button, label).accesskit_node().is_disabled();
+    assert!(disabled(&h, "Update mix") && disabled(&h, "Add as new airfoil"));
+    assert!(h.query_by_role_and_label(Role::Button, "Show in project").is_some());
+    shot(&mut h, "mixing_adjusted_unchanged");
+    assert!(h.state_mut().set_mix_locked(0, true));
+    h.run_steps(2);
+    assert!(!disabled(&h, "Update mix") && disabled(&h, "Add as new airfoil"), "a lock changed: the same mix, adjusted otherwise");
+    h.state_mut().update_mix();
+    h.run_steps(2);
+    assert!(h.state().projects.run(number).unwrap().mix.as_ref().unwrap()[0].locked);
+    assert!(disabled(&h, "Update mix"));
+    h.state_mut().mix.name = "Wing root".into();
+    h.run_steps(2);
+    assert!(!disabled(&h, "Update mix") && !disabled(&h, "Add as new airfoil"));
+    h.get_by_role_and_label(Role::Button, "Update mix").click();
+    h.run_steps(3);
+    assert!(disabled(&h, "Update mix"));
+    assert!(h.query_by_label(&format!("In the project as run {number}, Wing root")).is_some());
+}
+
 /// The Logbook's rules hold in the Mixing view: every button and field 26
 /// tall, the mix column's controls equally wide, ending on the control
 /// column's edge, and the rows' controls in columns, ending on the
@@ -718,6 +807,10 @@ fn update_mix_replaces_the_stored_mix_in_place() {
     finish(&mut h);
     h.state_mut().set_mode(Mode::Mixing);
     h.run_steps(3);
+    // Unchanged there is nothing to update; changed, the core refuses.
+    assert_eq!(h.state_mut().mix_in_project(), Some(number));
+    assert!(h.state_mut().set_mix_weight(0, 0.602));
+    h.run_steps(2);
     let why = format!("{name} has runs besides its mix, fitted to the outline that updating the mix would replace.");
     assert_eq!(h.state_mut().update_why_not(), Some(why.clone()));
     assert!(h.get_by_role_and_label(Role::Button, "Update mix").accesskit_node().is_disabled());
