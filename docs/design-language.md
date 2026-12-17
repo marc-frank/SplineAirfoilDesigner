@@ -267,8 +267,9 @@ narrower than its gutters (a narrow page in the browser) is not drawn.
   double-click gives the steps back. A channel turned off leaves the
   other at that height.
   Where it does not fit it is a Trace tab of the title row, after
-  Profile (Profile | Trace | Report | Points), and takes the sheet there
-  (with no rule).
+  Profile (Profile | Trace | Report | Points), and takes all of the sheet
+  there, its channels sharing the height down to the axis row (with no
+  rule).
   The flat chevron at the legend strip's right end folds it, down, "Hide
   the trace", and unfolds it, up, "Show the trace" (`sheet::HIDE_TRACE`,
   `SHOW_TRACE`): folded, it is neither drawn nor a tab, its room is the
