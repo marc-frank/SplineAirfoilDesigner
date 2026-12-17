@@ -167,6 +167,10 @@ mixing-add-airfoil-tip = Ein Profil des Projekts zum Mischen wählen
 mixing-equal = Gleiche Gewichte
 mixing-equal-tip = Den nicht gesperrten Profilen gleiche Anteile dessen geben, was die gesperrten übrig lassen
 mixing-equal-done = Die nicht gesperrten Gewichte sind bereits gleich
+# Die Skala des Netzdiagramms, ein Umschalter; seine Tooltips, der zweite bei zwei gemischten Profilen.
+mixing-linear = Lineare Skala
+mixing-linear-tip = Ein: doppeltes Gewicht liegt doppelt so weit außen. Aus: gleiche Gewichte liegen auf halbem Weg, egal wie viele Profile gemischt werden, so sind kleine Gewichte besser zu unterscheiden
+mixing-linear-two = Bei zwei Profilen ist die Skala immer linear
 mixing-needs-two = Eine Mischung braucht zwei Profile: ein weiteres hinzufügen
 # Die Auswahl der Anpassung einer Zeile, für Bildschirmleser benannt, und ihre Einträge.
 mixing-fit-name = Anpassung von { $name }
