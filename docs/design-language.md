@@ -1372,8 +1372,10 @@ tool and spend no new tokens: the radar chart is its one bold element.
 - **The sheet**: a title row (30, frame) with the mix's name in Title
   Bold, what it mixes on hover, its count or "Adjusting run 7" in pencil,
   and at the right Export (the title row's whole-sheet action, as
-  Fitting's) with, while a stored mix is adjusted, Stop adjusting before
-  it (a flat `Cross`). The profile is the main plot a second time
+  Fitting's), before it New mix while there is a mix to let go (a push
+  button in words, as the table's plus adds an airfoil to this one), and
+  before that, while a stored mix is adjusted, Stop adjusting (a flat
+  `Cross`). The profile is the main plot a second time
   (`MainPlot::of_sources`, its own view): the mix in ink at the curve
   width with the marks the legend strip shows, the chord line, no data
   points; the fits mixed are compared runs drawn `Phantom` in `rule`, the

@@ -730,6 +730,56 @@ fn undo_brings_back_the_name_of_its_mix() {
     assert_eq!(h.state().mix.name, "");
 }
 
+/// New mix, at the right of the title row while there is a mix, lets it
+/// go and starts another with nothing chosen and no name typed, in the
+/// same group; the mix added stays in the project, and Undo brings the
+/// one let go back, as the status line says where the project lacks it.
+#[test]
+fn new_mix_starts_another() {
+    let mut h = three_mixed();
+    let group = h.state().mix_group();
+    h.state_mut().mix.name = "Root blend".into();
+    let (root, root_key) = stored(&mut h);
+    shot(&mut h, "mixing_new_mix");
+    h.get_by_role_and_label(Role::Button, "New mix").click();
+    h.run_steps(3);
+    let app = h.state();
+    assert!(app.mix.chosen.is_empty() && app.mix.adjusting.is_none());
+    assert_eq!((app.mix.name.as_str(), app.mix_group()), ("", group));
+    assert_eq!(app.status, "New mix");
+    assert!(app.projects.run(root).is_some_and(|r| r.is_mix()), "the mix added stays");
+    assert!(h.query_by_label("Add airfoils to mix").is_some(), "the invitation");
+    assert!(h.query_by_role_and_label(Role::Button, "New mix").is_none(), "nothing to let go");
+    shot(&mut h, "mixing_new_mix_started");
+    // A second mix beside the first, of two of the airfoils.
+    let keys: Vec<_> = h.state().projects.airfoils().iter().map(|a| a.key).filter(|&k| k != root_key).collect();
+    for &key in &keys[..2] {
+        assert!(h.state_mut().choose_airfoil(key));
+    }
+    h.run_steps(2);
+    let (second, _) = stored(&mut h);
+    assert_ne!(second, root);
+    // Changed and not added, then let go: the status line says how to get
+    // it back, and Undo does. While one is adjusted, the same.
+    for adjusting in [false, true] {
+        if adjusting {
+            h.state_mut().adjust_mix(root);
+        }
+        assert!(h.state_mut().set_mix_weight(0, 0.7));
+        h.run_steps(2);
+        let (chosen, name, adjusted) = (h.state().mix.chosen.len(), h.state().mix.name.clone(), h.state().mix.adjusting.is_some());
+        h.get_by_role_and_label(Role::Button, "New mix").click();
+        h.run_steps(2);
+        assert!(h.state().mix.chosen.is_empty() && h.state().mix.adjusting.is_none());
+        assert_eq!(h.state().status, "New mix. The one before is not in the project: Undo (Ctrl+Z) brings it back");
+        assert_eq!(h.state().mix_undo_text(), "&Undo new mix");
+        h.state_mut().mix_undo();
+        h.run_steps(2);
+        assert_eq!((h.state().mix.chosen.len(), h.state().mix.name.clone(), h.state().mix.adjusting.is_some()), (chosen, name, adjusted));
+        assert!((h.state().mix_weights()[0].2 - 0.7).abs() < 1e-9);
+    }
+}
+
 /// The legend strip in Mixing is Fitting's without Deviation (the mix has
 /// no data to deviate from); its toggles are Fitting's choices too.
 #[test]

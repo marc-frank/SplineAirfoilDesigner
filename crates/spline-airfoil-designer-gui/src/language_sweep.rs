@@ -1189,6 +1189,8 @@ fn walk(h: &mut Harness<'static, App>, s: &mut Sweep, dir: &std::path::Path, siz
     act(h, s, "New project with a mix not added", App::on_new_project);
     s.screen(h, "the question before losing a mix", true);
     escape(h, s);
+    act(h, s, "New mix", App::new_mix);
+    menus(h, s, "the Mixing view after New mix");
     act(h, s, "Undo in Mixing", App::mix_undo);
     h.state_mut().projects.selected.clear();
     h.state_mut().set_mode(crate::mixing::Mode::Fitting);

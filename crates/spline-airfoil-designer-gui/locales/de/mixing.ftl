@@ -79,6 +79,12 @@ mixing-title-count =
        *[other] { $airfoils } Profile
     }
 mixing-title-adjusting = Lauf { $run } in Bearbeitung
+# Der Knopf rechts in der Titelzeile.
+mixing-new = Neue Mischung
+mixing-new-tip = Eine weitere Mischung ohne Profile beginnen: Was Sie zum Projekt hinzugefügt haben, bleibt dort
+mixing-status-new = Neue Mischung
+# Die vorherige Mischung war so nicht im Projekt.
+mixing-status-new-undo = Neue Mischung. Die vorherige ist nicht im Projekt: Rückgängig (Strg+Z) holt sie zurück
 mixing-export-tip = Die Mischung exportieren
 # Die Linie einer Quelle im Profil, beim Überfahren ($fit: mixing-fit-item).
 mixing-source-tip = { $name }: { $fit }
@@ -254,6 +260,7 @@ mixing-step-remove-several =
        *[other] { $count } Profile entfernen
     }
 mixing-step-adjust = Lauf { $run } bearbeiten
+mixing-step-new = Neue Mischung
 mixing-step-airfoils = Ausgewählte Profile mischen
 mixing-step-stop-adjusting = Bearbeiten beenden
 mixing-step-group = Splinegruppe

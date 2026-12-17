@@ -78,6 +78,12 @@ mixing-title-count =
        *[other] { $airfoils } airfoils
     }
 mixing-title-adjusting = Adjusting run { $run }
+# The button at the right of the title row.
+mixing-new = New mix
+mixing-new-tip = Start another mix with no airfoils: what you added to the project stays there
+mixing-status-new = New mix
+# The mix let go was not in the project as it was.
+mixing-status-new-undo = New mix. The one before is not in the project: Undo (Ctrl+Z) brings it back
 mixing-export-tip = Export the mix
 # A source's line on the profile, on hover ($fit: mixing-fit-item).
 mixing-source-tip = { $name }: { $fit }
@@ -250,6 +256,7 @@ mixing-step-remove-several =
        *[other] { $count } airfoils
     }
 mixing-step-adjust = adjust run { $run }
+mixing-step-new = new mix
 mixing-step-airfoils = mix selected airfoils
 mixing-step-stop-adjusting = stop adjusting
 mixing-step-group = spline group

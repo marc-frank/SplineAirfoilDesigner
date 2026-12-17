@@ -277,8 +277,9 @@ impl App {
 
     /// The title row: the mix's name in Title Bold (what it is made of on
     /// hover), how many airfoils it mixes or the stored mix adjusted in
-    /// pencil; at the right Export (the mix, as File's exports in Mixing)
-    /// and, while a stored mix is adjusted, Stop adjusting before it.
+    /// pencil; at the right Export (the mix, as File's exports in Mixing),
+    /// before it New mix while there is one to let go, and before that,
+    /// while a stored mix is adjusted, Stop adjusting.
     fn mix_title_row(&mut self, ui: &mut Ui, rect: Rect) {
         let p = self.palette.clone();
         ui.painter().rect_filled(rect, 0.0, p.frame);
@@ -290,6 +291,10 @@ impl App {
             let why = self.mix_why_not();
             let tip = why.clone().unwrap_or_else(|| i18n::t("mixing-export-tip"));
             self.export_menu(ui, why.is_none(), &tip);
+            // In words: the plus under it adds an airfoil to this mix.
+            if !(self.mix.chosen.is_empty() && self.mix.missing.is_empty()) && widgets::push_button(ui, &p, true, i18n::s("mixing-new")).on_hover_text(i18n::s("mixing-new-tip")).clicked() {
+                self.new_mix();
+            }
             if let Some(a) = self.mix.adjusting {
                 let tip = i18n::tf("mixing-stop-adjusting-tip", &[("run", a.run.into())]);
                 if widgets::named_icon_button(ui, &p, Glyph::Cross, true, i18n::s("mixing-stop-adjusting"), &tip).clicked() {

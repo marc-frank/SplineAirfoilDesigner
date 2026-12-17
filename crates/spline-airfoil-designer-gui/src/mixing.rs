@@ -541,6 +541,9 @@ fn write_back(chosen: &mut [Chosen], active: &[usize], weights: &[f64], locked: 
 fn mix_step_words(from: &Snapshot, to: &Snapshot) -> String {
     let keys = |s: &Snapshot| s.chosen.iter().map(|c| c.airfoil).collect::<Vec<_>>();
     let (a, b) = (keys(from), keys(to));
+    if to.named != from.named && b.is_empty() && to.missing.is_empty() {
+        return i18n::t("mixing-step-new");
+    }
     let name = |s: &Snapshot, key: AirfoilKey| s.chosen.iter().find(|c| c.airfoil == key).map(|c| c.name.clone()).unwrap_or_default();
     if a != b {
         let added: Vec<AirfoilKey> = b.iter().copied().filter(|k| !a.contains(k)).collect();
@@ -1436,6 +1439,23 @@ impl App {
         self.set_status(i18n::tf("mixing-status-mixing", &[("count", count.into())]));
     }
 
+    /// New mix: lets the mix go and starts another with no airfoils, its
+    /// name blended again; the group stays. One step of the mix's history,
+    /// so Undo brings the mix back, which the status line says of one the
+    /// project does not hold.
+    pub fn new_mix(&mut self) {
+        let lost = self.mix_to_keep().is_some();
+        self.mix_step(|app| {
+            app.mix.chosen.clear();
+            app.mix.missing.clear();
+            app.mix.adjusting = None;
+            app.mix.hovered = None;
+            app.another_mix(String::new());
+            app.refresh_mix();
+        });
+        self.set_status(i18n::t(if lost { "mixing-status-new-undo" } else { "mixing-status-new" }));
+    }
+
     /// The mix as the File menu's exports write it in Mixing: the stored
     /// mix's fit and outline (as Add to project would store them, named
     /// by the mix) and its junctions' continuity; why not, where there is
@@ -1458,7 +1478,7 @@ impl App {
         Snapshot { chosen: m.chosen.clone(), group: m.group, adjusting: m.adjusting, missing: m.missing.clone(), named: m.named, stored: m.stored }
     }
 
-    /// Starts another mix (Adjust mix, Mix selected airfoils) named
+    /// Starts another mix (Adjust mix, Mix selected airfoils, New mix) named
     /// `name`: the name of the one before is kept for its steps.
     fn another_mix(&mut self, name: String) {
         let m = &mut self.mix;
