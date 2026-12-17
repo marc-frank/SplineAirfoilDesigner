@@ -528,9 +528,6 @@ pub struct ExplorerState {
     pub(crate) points_scroll_to: Option<usize>,
     /// It has the keys (Ctrl+C, Ctrl+A): the last click was in it.
     pub(crate) points_have_keys: bool,
-    /// The log shows its Columns view: a column per run, a row per
-    /// setting (kept, "explorer/columns_view").
-    pub columns_view: bool,
     /// The comparison plot's axes (column indices).
     /// The runs plot's axes: along x a column or the runs in the order of
     /// their y values, up y any column.
@@ -545,8 +542,6 @@ pub struct ExplorerState {
     pub points_rect: egui::Rect,
     /// The Points table's line drawn with the probe's hover fill.
     pub points_probe: Option<usize>,
-    /// The Columns view shows only the rows that differ between the runs.
-    pub(crate) only_differences: bool,
     /// The airfoils' profiles show in the log (Preferences > Runs > Profiles).
     pub(crate) profiles: bool,
     /// The profiles as drawn, by airfoil.
@@ -598,14 +593,12 @@ impl ExplorerState {
             point_selection: None,
             points_scroll_to: None,
             points_have_keys: false,
-            columns_view: false,
             x_axis: XAxis::Column(CONTROL_POINTS_COLUMN),
             y_column: RMS_DEVIATION_COLUMN,
             points: None,
             point_places: PointPlaces::default(),
             points_rect: egui::Rect::NOTHING,
             points_probe: None,
-            only_differences: false,
             profiles: true,
             outlines: Default::default(),
             drawn: None,

@@ -351,7 +351,7 @@ keys-log-filter-keep = Filter übernehmen und zu den Läufen zurückkehren
 keys-log-filter-clear = Filter leeren; erneut drücken, um zu den Läufen zurückzukehren
 
 keys-group-mixes = Liste der Mischungen
-keys-mixes-move = Nächste oder vorherige Mischung öffnen
+keys-mixes-move = Nächste oder vorherige Mischung öffnen (Pfeil links und Pfeil rechts in der Spaltenansicht)
 keys-mixes-range = Auswahl bis zur angesteuerten Mischung erweitern
 keys-mixes-focus-only = Fokus bewegen, ohne die Auswahl zu ändern
 keys-mixes-toggle = Auswahl der fokussierten Mischung umschalten
@@ -359,6 +359,8 @@ keys-mixes-open = Fokussierte Mischung öffnen
 keys-mixes-select-all = Alle sichtbaren Mischungen auswählen
 keys-mixes-copy = Ausgewählte Mischungen kopieren
 keys-mixes-delete = Ausgewählte Mischungen löschen
+keys-mixes-rows = Zur Zeilenansicht wechseln
+keys-mixes-pivot = Zwischen Zeilen- und Spaltenansicht wechseln
 keys-mixes-filter = Fokus auf das Filterfeld der Mischungen setzen
 
 keys-group-column-menus = Spaltenfiltermenüs

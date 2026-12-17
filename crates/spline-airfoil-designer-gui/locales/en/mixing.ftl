@@ -138,6 +138,12 @@ mixing-reset-columns-tip = Reset the columns to their default order (Number, Mix
 # A cell without a value (an airfoil without camber has no camber position), and its tooltip.
 mixing-none = None
 mixing-none-tip = This mix has none
+# The list's two views: a row a mix, or pivoted a column a mix.
+mixing-view = View of the mixes
+mixing-view-tip = Switch between Rows (R) and Columns (P)
+mixing-view-rows-tip = Table with one row per mix (R; press P to pivot to Columns)
+mixing-view-columns-tip = Pivoted table with one column per mix (P; press P again for Rows)
+mixing-only-differences-tip = Hide the rows that say the same for every mix shown
 mixing-hide-table = Hide the mixes (Ctrl+Shift+E)
 mixing-show-table = Show the mixes (Ctrl+Shift+E)
 # The table's heads.

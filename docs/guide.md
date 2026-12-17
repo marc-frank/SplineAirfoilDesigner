@@ -69,8 +69,8 @@ What SplineAirfoilDesigner does, feature by feature. The
   was mixed of, and every change goes with it; the column says where it
   is, and Show in project opens it there. The plus over the list adds
   another entry to it, and the one before stays. The list is the log's
-  table: it sorts, filters, moves and hides its columns, and takes the
-  arrow keys, and several mixes are copied or deleted at once. A click on a mix in
+  table: it sorts, filters, moves and hides its columns, is pivoted to a
+  column a mix to compare them side by side (P), and takes the arrow keys, and several mixes are copied or deleted at once. A click on a mix in
   the list, or Adjust mix (in the report of a stored mix, on its row in
   the log or in Runs), opens it again with its weights and locks; the bin
   over the list, or Delete, deletes it, and Duplicate mix in its

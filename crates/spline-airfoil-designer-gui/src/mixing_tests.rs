@@ -272,6 +272,17 @@ fn row_rect(h: &Harness<'static, App>, row: MixRow) -> egui::Rect {
     egui::Rect::from_min_size(egui::pos2(grid.table_rect.left(), top), egui::vec2(grid.table_rect.width(), crate::grid::ROW))
 }
 
+/// Clicks the window at `pos` with `button`.
+fn press_at(h: &mut Harness<'static, App>, pos: egui::Pos2, button: egui::PointerButton) {
+    h.input_mut().events.push(egui::Event::PointerMoved(pos));
+    h.run_steps(1);
+    for pressed in [true, false] {
+        h.input_mut().events.push(egui::Event::PointerButton { pos, button, pressed, modifiers: egui::Modifiers::NONE });
+        h.run_steps(1);
+    }
+    h.run_steps(2);
+}
+
 /// Clicks `row` of the list with `button`, `modifiers` held.
 fn click_row(h: &mut Harness<'static, App>, row: MixRow, button: egui::PointerButton, modifiers: egui::Modifiers) {
     let pos = row_rect(h, row).left_center() + egui::vec2(60.0, 0.0);
@@ -1845,6 +1856,111 @@ fn the_list_s_columns_are_kept() {
     assert_eq!(h.state().mix.grid.order, (MIXES.order)());
 }
 
+/// P pivots the list as it does the log: a column a mix, its sheet's mix
+/// the same, the airfoils it is made of a line each. Left and Right and a
+/// click open a mix, Only differences leaves the rows that differ, R and
+/// the Runs menu bring the rows back, and the log's view is its own.
+#[test]
+fn the_list_pivots_to_a_column_a_mix() {
+    let (mut h, [first, second, third]) = three_mixes();
+    key(&mut h, egui::Key::P, egui::Modifiers::NONE);
+    h.run_steps(3);
+    let kept = |h: &Harness<'static, App>| h.state().store.bool("mixes/columns_view", false);
+    assert!(h.state().mix.grid.columns_view && kept(&h) && !h.state().explorer.grid.columns_view);
+    assert!(crate::grid::Grid::<MixRow>::kept(&MIXES, &h.state().store).columns_view);
+    shot(&mut h, "mixing_list_pivoted");
+    let table = h.state().mix.grid.table_rect;
+    let names = h.state().mix.grid.names.x;
+    let heads = egui::Rect::from_min_size(table.min + egui::vec2(names, 0.0), egui::vec2(table.width() - names, crate::grid::HEAD));
+    let mut numbers = texts_in(&h, heads);
+    numbers.sort_by(|a, b| a.1.left().total_cmp(&b.1.left()));
+    assert_eq!(numbers.iter().map(|t| t.0.clone()).collect::<Vec<_>>(), [third, second, first].map(|n| n.to_string()));
+    // What each is made of: an airfoil a line, the weights under each other.
+    let column = |h: &Harness<'static, App>, k: usize| {
+        let mut heads = texts_in(h, heads);
+        heads.sort_by(|a, b| a.1.left().total_cmp(&b.1.left()));
+        heads[k].1.center()
+    };
+    let made = h.state().mix.grid.sections.iter().find(|s| s.0 == MADE_COLUMN).unwrap().1;
+    let cells = egui::Rect::from_min_max(egui::pos2(table.left() + names, made.top()), egui::pos2(table.right(), made.bottom()));
+    let parts = texts_in(&h, cells);
+    let of_first: Vec<_> = parts.iter().filter(|t| (t.1.center().x - column(&h, 2).x).abs() < 40.0).collect();
+    assert_eq!(of_first.iter().map(|t| t.0.as_str()).collect::<Vec<_>>(), ["naca2412 0.20", "naca0012 0.80"]);
+    assert!((of_first[0].1.right() - of_first[1].1.right()).abs() < 1.0 && of_first[0].1.bottom() <= of_first[1].1.top() + 1.0, "{of_first:?}");
+    // The keys go along the mixes, and open them.
+    let at = column(&h, 2);
+    press_at(&mut h, at, egui::PointerButton::Primary);
+    assert_eq!((stored(&mut h).0, selected(&h)), (first, vec![MixRow::Stored(first)]), "a click on its head");
+    key(&mut h, egui::Key::ArrowLeft, egui::Modifiers::NONE);
+    h.run_steps(3);
+    assert_eq!(stored(&mut h).0, second);
+    key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
+    h.run_steps(3);
+    assert_eq!(stored(&mut h).0, second, "Down is no move there");
+    key(&mut h, egui::Key::Home, egui::Modifiers::NONE);
+    h.run_steps(3);
+    assert_eq!(stored(&mut h).0, third);
+    // A right-click on a column has the row's menu.
+    let at = egui::pos2(column(&h, 1).x, made.center().y);
+    press_at(&mut h, at, egui::PointerButton::Secondary);
+    assert!(h.query_all_by_role_and_label(Role::Button, "Delete mix").count() == 2 && h.query_by_label("Duplicate mix").is_some());
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    h.run_steps(2);
+    // Only differences: the rows that say the same for all are gone.
+    let rows = |h: &Harness<'static, App>| h.state().mix.grid.sections.iter().map(|s| s.0).collect::<Vec<_>>();
+    let all = rows(&h);
+    h.get_by_label("Only differences").click();
+    h.run_steps(3);
+    let differs = h.state().mix.list.as_ref().unwrap().differs.clone();
+    assert!(h.state().store.bool("mixes/only_differences", false) && !h.state().explorer.grid.only_differences);
+    assert_eq!(rows(&h), all.iter().copied().filter(|&c| differs[c]).collect::<Vec<_>>());
+    assert!(rows(&h).contains(&MADE_COLUMN));
+    // A new mix is a column before the others.
+    h.state_mut().new_mix();
+    h.run_steps(3);
+    assert_eq!(listed(&h)[0], MixRow::Draft);
+    assert!(h.query_all_by_label("Draft").count() > 0);
+    shot(&mut h, "mixing_list_pivoted_draft");
+    // The Runs menu has the views, but the Chart, which is the runs'.
+    h.get_by_label("Runs").click();
+    h.run_steps(3);
+    assert!(h.get_by_role_and_label(Role::Button, "Chart").accesskit_node().is_disabled());
+
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    h.run_steps(2);
+    key(&mut h, egui::Key::R, egui::Modifiers::NONE);
+    h.run_steps(3);
+    assert!(!h.state().mix.grid.columns_view && !kept(&h));
+    // Hidden, the list comes back with the key that asks for a view of it.
+    h.state_mut().set_explorer_visible(false);
+    h.run_steps(2);
+    key(&mut h, egui::Key::P, egui::Modifiers::NONE);
+    h.run_steps(3);
+    assert!(h.state().explorer_visible && h.state().mix.grid.columns_view);
+}
+
+/// The view scrolled down as columns leaves the rows where they were: each
+/// view keeps its own place.
+#[test]
+fn each_view_of_the_list_keeps_its_place() {
+    let (mut h, _) = three_mixes();
+    h.set_size(egui::vec2(900.0, 560.0));
+    h.run_steps(3);
+    key(&mut h, egui::Key::P, egui::Modifiers::NONE);
+    h.run_steps(3);
+    h.state_mut().mix.grid.scroll_to[1] = Some(1000.0);
+    h.run_steps(3);
+    let down = h.state().mix.grid.scrolled_across;
+    assert!(down > 0.0, "the rows of the pivoted list scroll down");
+    shot(&mut h, "mixing_list_pivoted_small");
+    key(&mut h, egui::Key::P, egui::Modifiers::NONE);
+    h.run_steps(3);
+    assert_eq!((h.state().mix.grid.scrolled, h.state().mix.grid.scrolled_across), (0.0, 0.0));
+    key(&mut h, egui::Key::P, egui::Modifiers::NONE);
+    h.run_steps(3);
+    assert_eq!(h.state().mix.grid.scrolled_across, down);
+}
+
 /// Ctrl and Shift select several mixes, the sheet keeping its own; Ctrl+C
 /// copies them under the heads, and Delete deletes them all as one step,
 /// which Undo takes back. The mix on the sheet gone with them, the one
@@ -1954,7 +2070,15 @@ fn the_menus_are_the_list_s_in_mixing() {
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
     h.get_by_label("Runs").click();
     h.run_steps(3);
-    assert!(h.get_by_role_and_label(Role::Button, "Columns").accesskit_node().is_disabled(), "the log's views");
+    assert!(h.get_by_role_and_label(Role::Button, "Chart").accesskit_node().is_disabled(), "the log's alone");
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    h.run_steps(2);
+    menu_item(&mut h, "Runs", "Columns");
+    assert!(h.state().mix.grid.columns_view && !h.state().explorer.grid.columns_view);
+    menu_item(&mut h, "Runs", "Only differences");
+    assert!(h.state().mix.grid.only_differences && !h.state().explorer.grid.only_differences);
+    menu_item(&mut h, "Runs", "Rows");
+    assert!(!h.state().mix.grid.columns_view);
 }
 
 /// The heads stand on one line each where the list has the room for all its
@@ -2962,7 +3086,7 @@ fn a_long_mix_name_is_whole_on_hover() {
                 let bar = h.state().regions.title;
                 let title = rects_of(&h, name).into_iter().map(|r| r / h.ctx.pixels_per_point()).find(|r| bar.contains(r.center())).expect("the title");
                 assert!(elided_in(&h, title.expand(0.5), name), "{case}");
-                let composition = h.state().mix_composition();
+                let composition = h.state().mix_composition().join(", ");
                 assert_eq!(tooltips_at(&mut h, title.left_center() + egui::vec2(20.0, 0.0)), [name.clone(), composition], "{case}");
                 if shown {
                     shot(&mut h, &format!("mix_name_title_{said}"));
@@ -2987,7 +3111,7 @@ fn a_long_mix_name_is_whole_on_hover() {
                 assert_eq!(tooltips_at(&mut h, field.center()), [tip.clone()], "{case}");
                 let bar = h.state().regions.title;
                 let title = rects_of(&h, "Wing root").into_iter().map(|r| r / h.ctx.pixels_per_point()).find(|r| bar.contains(r.center())).expect("the title");
-                let composition = h.state().mix_composition();
+                let composition = h.state().mix_composition().join(", ");
                 assert_eq!(tooltips_at(&mut h, title.center()), [composition], "{case}");
             }
         }

@@ -350,7 +350,7 @@ keys-log-filter-keep = Apply filter and return to runs
 keys-log-filter-clear = Clear filter; press again to return to runs
 
 keys-group-mixes = List of mixes
-keys-mixes-move = Open the next or previous mix
+keys-mixes-move = Open the next or previous mix (Left and Right in Columns view)
 keys-mixes-range = Extend selection to the mix moved to
 keys-mixes-focus-only = Move focus without changing selection
 keys-mixes-toggle = Toggle selection on the focused mix
@@ -358,6 +358,8 @@ keys-mixes-open = Open the focused mix
 keys-mixes-select-all = Select all visible mixes
 keys-mixes-copy = Copy selected mixes
 keys-mixes-delete = Delete selected mixes
+keys-mixes-rows = Switch to Rows view
+keys-mixes-pivot = Pivot between Rows and Columns view
 keys-mixes-filter = Focus the filter of the mixes
 
 keys-group-column-menus = Column filter menus
