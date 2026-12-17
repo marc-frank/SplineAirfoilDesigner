@@ -1354,27 +1354,23 @@ tool and spend no new tokens: the radar chart is its one bold element.
   scrolls only in a window too short for that. Drawn on the frame; Mix, the mix's facts as label rows of 22
   (label pencil left, value ink right, tabular digits; the value a label
   of the toolkit's, selectable, as the report's facts). At its foot,
-  pinned as the Fit area is, the plan or why-not line in pencil and Add
-  to project, the view's primary button, its edges those of the controls
-  above it. While a stored mix is adjusted (Runs > Adjust mix) the state
-  line begins "Adjusting run 7:", and the foot holds Add as new airfoil,
-  a secondary button, over Update mix, the primary one and still the
-  column's last control, both the controls' width, 8 apart. While the
-  project holds the mix as it is, the line says where in ink after a check
-  ("In the project as run 7, naca2412"), Show in project, a secondary
-  button, comes first under it, and the buttons that would store the mix
-  again are disabled: a click that adds is answered where it was made,
-  the status line only repeats it.
+  pinned as the Fit area is, a line says where the mix is: in ink after a
+  check "In the project as run 7, naca2412", over Show in project, a
+  secondary button, its edges those of the controls above it. A mix is in
+  the project as soon as there is one and every change with it, so the
+  view has no primary button. Of a draft the line says in pencil what it
+  lacks. Only where the project or undo made the mix another than its run
+  a secondary button comes first, Update mix or Add to project, 8 over
+  Show in project.
 - **The body** splits as Fitting's (`App::split_body` in `sheet.rs`, one
   helper for both): the sheet over the list of the mixes, the rule between them, its
   height, folding and Ctrl+Shift+E the log's. No report column, no trace.
 - **The sheet**: a title row (30, frame) with the mix's name in Title
-  Bold, what it mixes on hover, its count or "Adjusting run 7" in pencil,
-  and at the right Export (the title row's whole-sheet action, as
-  Fitting's), before it New mix while there is a mix to let go (a push
-  button in words, as the column's plus adds an airfoil to this one), and
-  before that, while a stored mix is adjusted, Stop adjusting (a flat
-  `Cross`). The profile is the main plot a second time
+  Bold, what it mixes on hover, "Run 7, 3 airfoils" in pencil where both
+  fit whole, and at the right Export (the title row's whole-sheet action,
+  as Fitting's), before it New mix while the mix is in the project (a push
+  button in words, as the column's plus adds an airfoil to this one). The
+  profile is the main plot a second time
   (`MainPlot::of_sources`, its own view): the mix in ink at the curve
   width with the marks the legend strip shows, the chord line, no data
   points; the fits mixed are compared runs drawn `Phantom` in `rule`, the
@@ -1395,7 +1391,7 @@ tool and spend no new tokens: the radar chart is its one bold element.
   the mix takes every fit as it lies, so it is the user's to align. An
   airfoil without a fit of the group keeps its row, its lamp before the
   name in alert, all but remove disabled; the notice under the rows says
-  so and offers Remove them. A source of an adjusted stored mix whose
+  so and offers Remove them. A source of a stored mix whose
   airfoil is gone has a row after the others, without a thumbnail. A
   notice without a button says which fits the stored mix named are gone
   and replaced by the airfoil's newest.
@@ -1409,8 +1405,11 @@ tool and spend no new tokens: the radar chart is its one bold element.
   where it is, its max camber and where it is, and its leading-edge
   radius (numbers at the right of their columns; an en dash where one
   does not apply, "sharp" for no radius; blank for the few frames until
-  it is measured). A click opens the mix, a right-click has Show in
-  project too. Narrow, what it is mixed of is cut to 140 first, then the
+  it is measured), and at the list's right edge the bin that deletes it
+  (`Delete`; not asked about, as undo takes it back). A click opens the
+  mix, a right-click has Duplicate mix, Show in project and Delete mix
+  too. A new mix is a row at once, over the others: its name, an en dash
+  for its run, what it is made of so far. Narrow, what it is mixed of is cut to 140 first, then the
   places and the radius go, then the other values, then the thumbnail.
 - **The Add airfoil list**: a popover under its button, 380 wide or the
   button's width, a clearable search field focused at once and 26 rows
@@ -1545,7 +1544,7 @@ that takes the `Palette`; none sets colours of its own.
 | Continuity matrix | `widgets::continuity_matrix`: two rows of four cells as a segmented choice, one chosen |
 | Chip | `widgets::chip`: 26 tall, its text and 8 each side in a rule border, raised under the pointer; a 1.5 ink border where it is set apart |
 | Derived value | `widgets::derived_value`: a value set by a rule, in pencil with no fill |
-| Primary button | `widgets::split_primary_button`: ink fill (ink hover, ink pressed), its label Base Bold in the sheet colour 12 in from the left, its shortcut ("Ctrl+Enter") at the right in `key_hint`; at its right a chevron part 26 wide, ink too, that opens a menu of more ways to take the action, divided from it by a 1-point line in the labels' colour (`sheet`), 4 short of each edge; each part with its own hover, press, Tab stop and focus border in the edge grey over the ink; not available, raised with the label in `disabled` and the reason in its tooltip (Fit spline without an airfoil; the chevron without a project). **One per view**: Fit spline; in Mixing, Add to project, drawn by `widgets::primary_button` (the same button without the chevron part and the shortcut). Busy, `widgets::busy_button` takes its place: Cancel in Base Bold on a raised track, the progress at its right in pencil, an ink fill for the share of a sweep or of several airfoils done (the label drawn twice, sheet over the ink; the focus border, edge, over both), "Cancelling..." dimmed once cancelled |
+| Primary button | `widgets::split_primary_button`: ink fill (ink hover, ink pressed), its label Base Bold in the sheet colour 12 in from the left, its shortcut ("Ctrl+Enter") at the right in `key_hint`; at its right a chevron part 26 wide, ink too, that opens a menu of more ways to take the action, divided from it by a 1-point line in the labels' colour (`sheet`), 4 short of each edge; each part with its own hover, press, Tab stop and focus border in the edge grey over the ink; not available, raised with the label in `disabled` and the reason in its tooltip (Fit spline without an airfoil; the chevron without a project). **One per view** at most: Fit spline; Mixing, where every change is in the project at once, has none. Busy, `widgets::busy_button` takes its place: Cancel in Base Bold on a raised track, the progress at its right in pencil, an ink fill for the share of a sweep or of several airfoils done (the label drawn twice, sheet over the ink; the focus border, edge, over both), "Cancelling..." dimmed once cancelled |
 | Secondary button | `widgets::push_button` (`push_button_sized` for a given width): no fill, a rule border; raised with an edge border under the pointer, `selected` pressed; with the keys the edge border alone, as a field's (not drawn as pressed) |
 | Icon toggle | `widgets::named_icon_toggle`: a flat icon button, raised while on, named by its action ("Invert") |
 | Token | `widgets::token`: 26 tall on `raised`, its text and an × part (named "Remove ..."); with the keys, the focus border (the × part, a Tab stop of its own, its own), and Backspace or Delete removes it; the log's filters |

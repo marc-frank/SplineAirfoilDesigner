@@ -162,7 +162,7 @@ impl App {
         let p = self.palette.clone();
         let mut notices = Vec::new();
         let gone: Vec<String> = self.mix.chosen.iter().filter(|c| c.gone.is_some()).map(|c| c.name.clone()).collect();
-        if let (false, Some(a)) = (gone.is_empty(), self.mix.adjusting) {
+        if let (false, Some(a)) = (gone.is_empty(), self.mix.entry) {
             let text = i18n::tf("mixing-gone", &[("n", gone.len().into()), ("names", gone.join(", ").into()), ("run", a.run.into())]);
             notices.push(Notice { text, actions: vec![] });
         }
@@ -187,8 +187,11 @@ impl App {
         }
         let (rough, best) = self.rough_fits();
         if !rough.is_empty() {
-            let text = i18n::tf("mixing-rough", &[("n", rough.len().into()), ("best", format!("C{best}").into()), ("names", rough.join(", ").into())]);
-            notices.push(Notice { text, actions: vec![] });
+            let names = rough.iter().map(|&i| self.mix.chosen[i].name.as_str()).collect::<Vec<_>>().join(", ");
+            let text = i18n::tf("mixing-rough", &[("n", rough.len().into()), ("best", format!("C{best}").into()), ("names", names.into())]);
+            // Fitted again already: the fits that are joined so.
+            let actions = if self.smooth_fits().is_empty() { vec![] } else { vec![(i18n::t("mixing-newer-fits"), NoticeAction::MixSmoothFits)] };
+            notices.push(Notice { text, actions });
         }
         for notice in notices {
             ui.add_space(size::LABEL_GAP);
@@ -203,24 +206,41 @@ impl App {
                     .inner
                 })
                 .inner;
-            if action == Some(NoticeAction::RemoveUnfitted) {
-                self.remove_unfitted();
+            match action {
+                Some(NoticeAction::RemoveUnfitted) => self.remove_unfitted(),
+                Some(NoticeAction::MixSmoothFits) => self.mix_smooth_fits(),
+                _ => {}
             }
         }
     }
 
-    /// The airfoils mixed whose fits are not joined so that a mix keeps it
-    /// ([`spline_airfoil_designer::mixing::keeps_continuity`]), and the
-    /// order of C continuity that would be. None with fewer than two
+    /// The places of the airfoils mixed whose fits are not joined so that a
+    /// mix keeps it ([`spline_airfoil_designer::mixing::keeps_continuity`]),
+    /// and the order of C continuity that would be. None with fewer than two
     /// airfoils mixed: one alone is its fit.
-    fn rough_fits(&mut self) -> (Vec<String>, usize) {
+    fn rough_fits(&mut self) -> (Vec<usize>, usize) {
         let (keeps, degree) = match self.current_mix() {
             Some(Ok(mix)) if mix.keeps.len() >= 2 => (mix.keeps.clone(), mix.fit.degree),
             _ => return (vec![], 0),
         };
         let active = self.mix_active();
-        let rough = active.iter().zip(keeps).filter(|(_, keeps)| !keeps).map(|(&(i, _), _)| self.mix.chosen[i].name.clone()).collect();
+        let rough = active.iter().zip(keeps).filter(|(_, keeps)| !keeps).map(|(&(i, _), _)| i).collect();
         (rough, spline_airfoil_designer::mixing::best_order(degree))
+    }
+
+    /// The airfoils of [`Self::rough_fits`] that have a fit of the group
+    /// whose continuity a mix keeps, each with the newest one.
+    fn smooth_fits(&mut self) -> Vec<(usize, u32)> {
+        let (rough, _) = self.rough_fits();
+        let smooth = |n: &u32| self.projects.run(*n).is_some_and(spline_airfoil_designer::mixing::keeps_continuity);
+        rough.into_iter().filter_map(|i| self.mix_fits_of(self.mix.chosen[i].airfoil).into_iter().find(smooth).map(|n| (i, n))).collect()
+    }
+
+    /// Mix the fits with ...: those fits in place of the ones mixed. One
+    /// step of the mix's history.
+    pub(crate) fn mix_smooth_fits(&mut self) {
+        let fits = self.smooth_fits();
+        self.set_mix_runs(&fits);
     }
 
     /// What every chosen airfoil's row shows ([`RowFacts`]), in their order.
@@ -348,8 +368,7 @@ impl App {
                 }
             });
             if let Some(k) = picked {
-                // The newest is taken as "the newest", so a newer fit follows.
-                self.set_mix_run(i, (k > 0).then(|| items[k].0));
+                self.set_mix_runs(&[(i, items[k].0)]);
             }
         }
         // The weight.
@@ -402,8 +421,8 @@ impl App {
         place(ui, rect, salt, |ui| widgets::named_icon_button(ui, p, Glyph::Delete, true, &name, i18n::s("mixing-remove-tip"))).clicked()
     }
 
-    /// A row of a source of the stored mix being adjusted whose airfoil
-    /// the project no longer holds: its name dimmed after the alert lamp,
+    /// A row of a source of the stored mix whose airfoil the project no
+    /// longer holds: its name dimmed after the alert lamp,
     /// and remove. True where remove was clicked.
     fn missing_row(&mut self, ui: &mut Ui, at: Parts, k: usize) -> bool {
         let p = self.palette.clone();

@@ -63,21 +63,22 @@ What SplineAirfoilDesigner does, feature by feature. The
   lies, so one that is neither normalized nor
   aligned is marked, to be aligned first (Edit > Align). A row, a spoke or a source's line under the
   pointer lights the other two. The name is blended from the airfoils'
-  names by weight until you type one. Add to project stores the mix as an
-  airfoil of its own, its run naming the runs it was mixed of; the column
-  then says where the mix is, and Show in project opens it there. New mix,
-  at the top right, starts another with no airfoils. Closing
-  the window, or opening another project, asks about a mix you have not
-  added: Save adds it and saves the project. Adjust mix (in
-  the report of a stored mix, on its row in the log or in Runs), or a
-  click on it in the list of the mixes, opens a stored mix again with its
-  weights and locks, and Update mix replaces it
-  in place. A mix of aligned airfoils need not have its own nose at (0, 0):
+  names by weight until you type one. As soon as two airfoils mix, the mix
+  is in the project as an airfoil of its own, its run naming the runs it
+  was mixed of, and every change goes with it; the column says where it
+  is, and Show in project opens it there. New mix, at the top right, adds
+  another entry to the list, and the one before stays. A click on a mix in
+  the list, or Adjust mix (in the report of a stored mix, on its row in
+  the log or in Runs), opens it again with its weights and locks; the bin
+  at its row's end, or Delete, deletes it, and Duplicate mix in its
+  right-click menu copies it. Where a fit it was mixed of was made again
+  or deleted since, the stored mix stays as it was until you click Update
+  mix. A mix of aligned airfoils need not have its own nose at (0, 0):
   its report says where it lies (Curve: Nose, Chord length, Chord angle), and
   Align moves it there. Runs > Mix selected airfoils starts a mix of the airfoils
   selected in the log. File's Save fitted airfoil, Save spline and Export
-  CAD write the mix, and Undo and Redo step through its changes, Add to
-  project and Update mix among them.
+  CAD write the mix, and Undo and Redo step through its changes, in the
+  project too, deleted mixes included.
 - Reads Selig and Lednicer files in many number formats (decimal commas,
   Fortran exponents, fixed-width columns), keeping the airfoil where the
   file has it, in its units (a drawing in millimetres stays one), and

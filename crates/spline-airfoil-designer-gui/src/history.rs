@@ -96,6 +96,11 @@ impl<T: Clone + PartialEq> History<T> {
         &self.states[self.index]
     }
 
+    /// The oldest state the history holds.
+    pub fn oldest(&self) -> &T {
+        &self.states[0]
+    }
+
     /// The step a redo takes again: the state now and the one it goes to.
     pub fn redo_step(&self) -> Option<(&T, &T)> {
         (self.can_redo()).then(|| (&self.states[self.index], &self.states[self.index + 1]))

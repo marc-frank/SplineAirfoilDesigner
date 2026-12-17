@@ -461,6 +461,12 @@ fn metric_name(metric: ToleranceMetric) -> String {
 }
 
 impl App {
+    /// Whether airfoil `key` is being fitted: it is on screen while a fit
+    /// runs, or of those Fit all airfoils fits.
+    pub(crate) fn being_fitted(&self, key: AirfoilKey) -> bool {
+        self.fitting() && (self.projects.current == Some(key) || matches!(&self.running, Some(Running::Airfoils(_, a)) if a.keys.contains(&key)))
+    }
+
     /// What a job's end says of its `failed` failures, which it logged from
     /// message `first` on: where they are, or how many of them the message
     /// log still keeps (it keeps the session's last 200 messages).

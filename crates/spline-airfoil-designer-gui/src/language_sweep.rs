@@ -1150,46 +1150,41 @@ fn walk(h: &mut Harness<'static, App>, s: &mut Sweep, dir: &std::path::Path, siz
     let unfitted = h.state().projects.airfoils().last().unwrap().key;
     h.state_mut().choose_airfoil(unfitted);
     s.screen(h, "the Mixing view with an airfoil without a fit", false);
-    act(h, s, "Add to project", App::add_mix_to_project);
-    menus(h, s, "the Mixing view after Add to project");
-    act(h, s, "Undo Add to project", App::mix_undo);
-    act(h, s, "Redo Add to project", App::mix_redo);
+    menus(h, s, "the Mixing view with a mix in the project");
     act(h, s, "Remove them", App::remove_unfitted);
-    // A stored mix adjusted: its state line, the column's two buttons,
-    // the notices of a fit and an airfoil gone, the menus naming its
-    // steps; Update mix, Stop adjusting, Mix selected airfoils.
-    let stored = h.state().projects.runs().iter().rev().find(|r| r.is_mix()).map(|r| r.number).expect("a stored mix");
-    act(h, s, "Adjust mix", move |app| app.adjust_mix(stored));
-    s.screen(h, "the Mixing view adjusting a stored mix", false);
-    menus(h, s, "the Mixing view adjusting a stored mix");
+    // The mix in the project: a name typed, undo and redo, duplicated and
+    // deleted; a fit and an airfoil gone, and Update mix.
+    let entry = h.state().mix.entry.expect("a mix in the project");
+    h.state_mut().set_mix_weight(0, 0.3);
+    act(h, s, "Undo in Mixing", App::mix_undo);
+    act(h, s, "Redo in Mixing", App::mix_redo);
+    act(h, s, "Redo with nothing to redo", App::mix_redo);
+    act(h, s, "Duplicate mix", move |app| app.duplicate_mix(entry.run));
+    menus(h, s, "the Mixing view after Duplicate mix");
+    let copy = h.state().mix.entry.expect("the copy").run;
+    act(h, s, "Delete mix", move |app| app.delete_mix(copy));
+    menus(h, s, "the Mixing view after Delete mix");
+    act(h, s, "Undo Delete mix", App::mix_undo);
+    act(h, s, "Redo Delete mix", App::mix_redo);
+    act(h, s, "Adjust mix", move |app| app.adjust_mix(entry.run));
     {
         let app = h.state_mut();
-        app.mix.chosen[0].gone = Some(stored);
+        app.mix.chosen[0].gone = Some(entry.run);
         // A name the sweep knows as an airfoil's (data, not a message).
         let name = app.mix.chosen[1].name.clone();
         let source = spline_airfoil_designer::project::MixSource { run: None, name, weight: 0.1, locked: false };
         app.mix.missing.push(source);
+        app.mix.chosen.pop();
     }
-    s.screen(h, "the Mixing view adjusting a stored mix, a fit and an airfoil gone", false);
-    act(h, s, "Remove them (gone)", App::remove_unfitted);
-    h.state_mut().set_mix_weight(0, 0.3);
-    act(h, s, "New project with a stored mix changed", App::on_new_project);
-    s.screen(h, "the question before losing the changes to a stored mix", true);
-    escape(h, s);
+    s.screen(h, "the Mixing view with a fit and an airfoil gone", false);
     act(h, s, "Update mix", App::update_mix);
     menus(h, s, "the Mixing view after Update mix");
-    act(h, s, "Undo Update mix", App::mix_undo);
-    act(h, s, "Redo Update mix", App::mix_redo);
-    act(h, s, "Redo with nothing to redo", App::mix_redo);
-    act(h, s, "Stop adjusting", App::stop_adjusting);
     let rows: std::collections::BTreeSet<Row> = h.state().projects.airfoils().iter().map(|a| Row::Airfoil(a.key)).collect();
     h.state_mut().projects.selected = rows;
     act(h, s, "Mix selected airfoils", App::mix_selected_airfoils);
     menus(h, s, "the Mixing view after Mix selected airfoils");
-    act(h, s, "New project with a mix not added", App::on_new_project);
-    s.screen(h, "the question before losing a mix", true);
-    escape(h, s);
     act(h, s, "New mix", App::new_mix);
+    s.screen(h, "the Mixing view with a draft in the list", false);
     menus(h, s, "the Mixing view after New mix");
     act(h, s, "Undo in Mixing", App::mix_undo);
     h.state_mut().projects.selected.clear();
@@ -1429,7 +1424,6 @@ const UI_CALLS: &[&str] = &[
     "section_head",
     "busy_button",
     "split_primary_button",
-    "primary_button",
     "note",
     "copy_text",
     "set_title",

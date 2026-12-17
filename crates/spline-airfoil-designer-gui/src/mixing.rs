@@ -2,27 +2,33 @@
 //! Fitting. The fits of several airfoils of one [`MixGroup`] (degree and
 //! number of sections) are mixed by weights set on a radar chart
 //! ([`crate::radar`]) into one exact spline
-//! ([`spline_airfoil_designer::mixing::mix`]), which Add to project stores
-//! as an airfoil of its own with the mix as its run.
+//! ([`spline_airfoil_designer::mixing::mix`]).
 //!
-//! The mix of the session is [`MixState`] on [`App`]: the airfoils chosen,
-//! the fit of each the user picked (none: its newest of the group), the
-//! weights and locks, the group. It is not saved in the project; a stored
-//! mix is. What the project's runs say of the groups is indexed once per
+//! The mix on the sheet is an entry of the project's list of mixes: as
+//! soon as two airfoils mix it is stored as an airfoil of its own with the
+//! mix as its run, and every change the user makes of it updates both in
+//! place ([`App::mix_change`]). New mix starts the next entry. Until two
+//! airfoils mix it is a draft, of which the project holds nothing.
+//!
+//! The mix on the sheet is [`MixState`] on [`App`]: the airfoils chosen,
+//! the fit of each, the weights and locks, the group, its name and its
+//! [`Entry`]. What the project's runs say of the groups is indexed once per
 //! change of the project ([`Projects::stamp`](crate::explorer::Projects)),
 //! so a project of thousands of airfoils stays fast; the mix itself is
-//! computed again only when its runs or weights change.
+//! computed again only when its runs or weights change. What changes in the
+//! project outside Mixing (a source fitted again, or gone) changes no
+//! stored mix: the column says that the mix differs, and Update mix stores
+//! it.
 //!
-//! A stored mix can be adjusted (Runs > Adjust mix): its sources, weights
-//! and locks come back into the view, and Update mix stores the mix over
-//! it in place. Every change of the mix the user makes is a step of the
-//! mix's own undo history ([`MixState`]'s), which Edit > Undo and Redo
-//! take in Mixing.
+//! Every change of the mix the user makes is a step of the mix's own undo
+//! history ([`MixState`]'s), with what it stored in the project or deleted
+//! from it, which Edit > Undo and Redo take in Mixing.
 //!
 //! This module holds the state, its rules and the mix column; the sheet is
 //! in [`crate::mix_sheet`].
 
 use std::collections::HashMap;
+use std::ops::Range;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -30,10 +36,10 @@ use std::time::Duration;
 use eframe::egui::{self, Rect, Sense, Ui, Vec2};
 use spline_airfoil_designer::analysis::jump_text;
 use spline_airfoil_designer::formatting::number;
-use spline_airfoil_designer::geometry::AirfoilData;
+use spline_airfoil_designer::geometry::{AirfoilData, Outline};
 use spline_airfoil_designer::mixing::{self as core, MixGroup, SourceFit};
 use spline_airfoil_designer::models::FitResult;
-use spline_airfoil_designer::project::{AirfoilKey, MixSource, Run, StoreStep};
+use spline_airfoil_designer::project::{AirfoilKey, MixSource, Run, StoreKind, StoreStep};
 use spline_airfoil_designer::BSpline;
 use web_time::Instant;
 
@@ -96,8 +102,8 @@ pub struct Chosen {
     /// Its name when it was chosen: a key of another project (one opened
     /// since) is another airfoil, which the mix lets go.
     pub name: String,
-    /// The fit the user picked; none: its newest of the group, whichever
-    /// that is now.
+    /// The fit mixed: the one the user picked, or that was mixed when the
+    /// mix was stored; none: its newest of the group, whichever that is now.
     pub run: Option<u32>,
     /// Its weight and lock as the user set them. The mix takes them
     /// settled ([`App::mix_weights`]): the weights of the airfoils that
@@ -106,43 +112,18 @@ pub struct Chosen {
     /// another group, which leaves other airfoils out, changes nothing.
     pub weight: f64,
     pub locked: bool,
-    /// The run a stored mix being adjusted named for it, which is gone:
-    /// its newest fit of the group is mixed in its place, and a notice
-    /// says so until another fit is chosen or the mix is stored.
+    /// The run the stored mix names for it, which is gone: its newest fit
+    /// of the group is mixed in its place, and a notice says so until
+    /// another fit is chosen, the mix is stored, or the run is back.
     pub gone: Option<u32>,
 }
 
-/// A stored mix being adjusted (Runs > Adjust mix): its run and airfoil,
-/// which Update mix replaces in place.
+/// The mix on the sheet as the project holds it: its run and its airfoil,
+/// which a change of the mix updates in place.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Adjusting {
+pub struct Entry {
     pub run: u32,
     pub airfoil: AirfoilKey,
-}
-
-/// How a mix that would be lost with the project is kept
-/// ([`App::mix_to_keep`]).
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum KeepMix {
-    /// Added as an airfoil of its own (Add to project).
-    Add,
-    /// Stored over the stored mix being adjusted, this run (Update mix).
-    Update(u32),
-}
-
-/// The mix as the project last held it: added, updated, or opened with
-/// Adjust mix. While the project holds that stored mix and the user
-/// changed nothing since, there is nothing of theirs to lose, also where
-/// the mix is another now: a source fitted again, or one gone, whose
-/// airfoil's newest fit is mixed in its place.
-struct Kept {
-    /// The stored mix: its run, its sources and its airfoil's name.
-    run: u32,
-    sources: Option<Vec<MixSource>>,
-    airfoil: String,
-    /// What the user had set then.
-    mix: Snapshot,
-    name: String,
 }
 
 /// What a step of the mix's undo history keeps.
@@ -150,13 +131,14 @@ struct Kept {
 pub struct Snapshot {
     chosen: Vec<Chosen>,
     group: Option<MixGroup>,
-    adjusting: Option<Adjusting>,
+    entry: Option<Entry>,
     missing: Vec<MixSource>,
-    /// Which mix it is ([`MixState::names`]): a new one with each Adjust
-    /// mix and Mix selected airfoils, so a step put back has its name.
+    name: String,
+    /// Which mix it is: another one with each mix opened, duplicated or
+    /// begun.
     named: usize,
     /// How many of [`MixState::stores`] were taken: the step from a state
-    /// to one of another count is the mix stored between them.
+    /// to one of another count takes those between them.
     stored: usize,
 }
 
@@ -189,31 +171,39 @@ pub struct MixState {
     /// The group the user chose; none, or one no fit has any more: the
     /// group with the most airfoils ([`App::mix_group`]).
     pub group: Option<MixGroup>,
-    /// The stored mix being adjusted, if one is.
-    pub adjusting: Option<Adjusting>,
-    /// The sources of the stored mix being adjusted whose airfoil the
-    /// project no longer holds: listed, left out of the mix.
+    /// The mix as the project holds it; none, a draft it does not hold yet.
+    pub entry: Option<Entry>,
+    /// The sources of the stored mix whose airfoil the project no longer
+    /// holds: listed, left out of the mix.
     pub missing: Vec<MixSource>,
     /// The undo history of the mix.
     pub history: MixHistory,
     /// The Add airfoil list's search.
     pub search: String,
     /// The name the user typed for the mix; empty, the name blended from
-    /// its airfoils' names ([`App::mix_name`]). Not a step of the mix's
-    /// history (the field has its own), but a mix's own: Adjust mix and
-    /// Mix selected airfoils start another mix, with its name, and a step
-    /// of the history put back brings back the name of its mix.
+    /// its airfoils' names ([`App::mix_name`]). Typed, it is a step of the
+    /// history once the field lets go of the keys ([`App::take_name`]).
     pub name: String,
-    /// The mix whose name [`Self::name`] is (a step's `named`).
+    /// Which mix it is (a step's `named`), and how many there were.
     named: usize,
-    /// The names of the other mixes of the history, by their `named`
-    /// (the current one's is [`Self::name`]).
-    names: Vec<String>,
-    /// The mixes stored in the project (Add to project, Update mix) by
-    /// steps of the history, in their order, to take back and again.
-    stores: Vec<StoreStep>,
+    mixes: usize,
+    /// What the steps of the history stored in the project or deleted from
+    /// it, in their order, to take back and again; none, of steps the
+    /// history no longer holds.
+    stores: Vec<Option<StoreStep>>,
     /// How many of them the mix as it is has behind it (a step's `stored`).
     stored: usize,
+    /// The draft was none to mix on the last frame, though its airfoils are
+    /// chosen: their fits are to come ([`App::store_draft`]).
+    waits: bool,
+    /// The chart was dragged on the last frame: what it changes is stored
+    /// when it is let go.
+    pub(crate) dragging: bool,
+    /// The mix whose row of the list has the keys, as last drawn.
+    pub(crate) row_focused: Option<u32>,
+    /// The mix the list showed selected on the last frame (none, the
+    /// draft): another one scrolls into view.
+    pub(crate) row_shown: Option<u32>,
     /// The chosen airfoil whose row, spoke or source line is under the
     /// pointer (as last drawn): its row has the hover fill, its spoke and
     /// its source on the plot show in ink.
@@ -259,17 +249,6 @@ pub struct MixState {
     /// run, each with the curves on their chord it was measured of (a run
     /// fitted again under its number may have others).
     shapes: HashMap<u32, (Vec<BSpline>, Shape)>,
-    /// Why Update mix is refused, as of a stamp, the run adjusted, the
-    /// sources and the language ([`App::update_why_not`]).
-    refusal: Option<(Refusal, Option<String>)>,
-    /// What Add to project would store the mix as, for a stamp, the mix's
-    /// name and its key ([`App::mix_place`]).
-    place: Option<((u64, String, u64), (String, Option<u32>))>,
-    /// The mix as the project last held it.
-    kept: Option<Kept>,
-    /// How the mix is kept ([`App::mix_to_keep`]), for a stamp, the mix,
-    /// its name and whether a fit ran.
-    keep: Option<((u64, Snapshot, String, bool), Option<KeepMix>)>,
     /// The rows of the Add airfoil list for a search: the project's stamp,
     /// the search and the group they were found for, and the airfoils'
     /// places in the project.
@@ -281,15 +260,19 @@ impl Default for MixState {
         MixState {
             chosen: vec![],
             group: None,
-            adjusting: None,
+            entry: None,
             missing: vec![],
             history: MixHistory::default(),
             search: String::new(),
             name: String::new(),
             named: 0,
-            names: vec![String::new()],
+            mixes: 0,
             stores: vec![],
             stored: 0,
+            waits: false,
+            dragging: false,
+            row_focused: None,
+            row_shown: None,
             hovered: None,
             hover_now: None,
             lit_spoke: None,
@@ -306,18 +289,10 @@ impl Default for MixState {
             index: None,
             live: None,
             shapes: HashMap::new(),
-            refusal: None,
-            place: None,
-            kept: None,
-            keep: None,
             found: None,
         }
     }
 }
-
-/// What Update mix's refusal was found for: the project's stamp, the run
-/// adjusted, the sources mixed and the language it is said in.
-type Refusal = (u64, u32, Vec<MixSource>, spline_airfoil_designer::i18n::Locale);
 
 /// What the project's runs say of the groups, as of a stamp.
 struct Index {
@@ -556,44 +531,51 @@ fn write_back(chosen: &mut [Chosen], active: &[usize], weights: &[f64], locked: 
     }
 }
 
+/// Whether `name` is `base`, or `base` numbered ("... (2)").
+fn numbered_of(base: &str, name: &str) -> bool {
+    if base.is_empty() || name == base {
+        return name == base;
+    }
+    let numbered = i18n::tf("mixing-name-numbered", &[("name", base.into()), ("count", "\u{1}".into())]);
+    let Some((before, after)) = numbered.split_once('\u{1}') else { return false };
+    name.strip_prefix(before).and_then(|n| n.strip_suffix(after)).is_some_and(|n| n.parse::<usize>().is_ok_and(|n| n >= 2))
+}
+
 /// A step of the mix from `from` to `to` in words, as Edit > Undo and Redo
-/// name it: an airfoil added or removed, a stored mix opened, the
-/// airfoils mixed, the group, a fit, a lock, the weights.
-fn mix_step_words(from: &Snapshot, to: &Snapshot) -> String {
-    let keys = |s: &Snapshot| s.chosen.iter().map(|c| c.airfoil).collect::<Vec<_>>();
-    let (a, b) = (keys(from), keys(to));
-    if to.named != from.named && b.is_empty() && to.missing.is_empty() {
-        return i18n::t("mixing-step-new");
+/// name it, `added` where it stored a mix as a new one: another mix begun,
+/// opened or made, an airfoil added or removed, the group, a fit, a lock,
+/// the weights, the name. Empty where none of these changed.
+fn mix_step_words(from: &Snapshot, to: &Snapshot, added: bool) -> String {
+    let several = |count: usize| i18n::tf("mixing-step-remove-several", &[("count", count.into())]);
+    if to.named != from.named {
+        let set = |s: &Snapshot| s.chosen.iter().map(|c| (c.airfoil, c.run, c.weight.to_bits(), c.locked)).collect::<Vec<_>>();
+        return match (added, to.entry) {
+            _ if to.chosen.is_empty() && to.missing.is_empty() => i18n::t("mixing-step-new"),
+            (false, Some(entry)) => i18n::tf("mixing-step-adjust", &[("run", entry.run.into())]),
+            (true, _) if set(from) == set(to) => i18n::t("mixing-step-duplicate"),
+            _ => i18n::t("mixing-step-airfoils"),
+        };
     }
     let name = |s: &Snapshot, key: AirfoilKey| s.chosen.iter().find(|c| c.airfoil == key).map(|c| c.name.clone()).unwrap_or_default();
+    let keys = |s: &Snapshot| s.chosen.iter().map(|c| c.airfoil).collect::<Vec<_>>();
+    let (a, b) = (keys(from), keys(to));
     if a != b {
-        let added: Vec<AirfoilKey> = b.iter().copied().filter(|k| !a.contains(k)).collect();
+        let new: Vec<AirfoilKey> = b.iter().copied().filter(|k| !a.contains(k)).collect();
         let removed: Vec<AirfoilKey> = a.iter().copied().filter(|k| !b.contains(k)).collect();
-        return match (added.as_slice(), removed.as_slice()) {
+        return match (new.as_slice(), removed.as_slice()) {
             ([one], []) => i18n::tf("mixing-step-add", &[("name", name(to, *one).into())]),
             ([], [one]) => i18n::tf("mixing-step-remove", &[("name", name(from, *one).into())]),
-            ([], several) if !several.is_empty() => i18n::tf("mixing-step-remove-several", &[("count", several.len().into())]),
-            // The same airfoils in another order, or others: mixed anew.
-            _ => match to.adjusting.filter(|_| to.adjusting != from.adjusting) {
-                Some(adjusting) => i18n::tf("mixing-step-adjust", &[("run", adjusting.run.into())]),
-                None => i18n::t("mixing-step-airfoils"),
-            },
+            ([], all) if !all.is_empty() => several(all.len()),
+            _ => i18n::t("mixing-step-airfoils"),
         };
     }
-    if to.adjusting != from.adjusting {
-        return match to.adjusting {
-            Some(adjusting) => i18n::tf("mixing-step-adjust", &[("run", adjusting.run.into())]),
-            None => i18n::t("mixing-step-stop-adjusting"),
-        };
-    }
-    if to.group != from.group {
+    // (A group or a fit that stood for the first or the newest is named
+    // when the mix is stored: no choice of the user's.)
+    if to.group != from.group && from.group.is_some() {
         return i18n::t("mixing-step-group");
     }
-    if to.missing.len() < from.missing.len() {
-        return i18n::tf("mixing-step-remove-several", &[("count", (from.missing.len() - to.missing.len()).into())]);
-    }
     let pairs = || from.chosen.iter().zip(&to.chosen);
-    if let Some((_, c)) = pairs().find(|(x, y)| x.run != y.run) {
+    if let Some((_, c)) = pairs().find(|(x, y)| x.run != y.run && x.run.is_some()) {
         return i18n::tf("mixing-step-fit", &[("name", c.name.as_str().into())]);
     }
     if let Some((_, c)) = pairs().find(|(x, y)| x.locked != y.locked) {
@@ -603,12 +585,8 @@ fn mix_step_words(from: &Snapshot, to: &Snapshot) -> String {
     if pairs().any(|(x, y)| x.weight != y.weight) {
         return i18n::t("mixing-step-weights");
     }
-    // The same airfoils mixed again as another mix (its name anew).
-    if to.named != from.named {
-        return match to.adjusting {
-            Some(adjusting) => i18n::tf("mixing-step-adjust", &[("run", adjusting.run.into())]),
-            None => i18n::t("mixing-step-airfoils"),
-        };
+    if to.name != from.name {
+        return i18n::t("mixing-step-name");
     }
     String::new()
 }
@@ -619,6 +597,7 @@ impl App {
         if self.mode == mode {
             return;
         }
+        self.take_name();
         self.mode = mode;
         self.store.set_string("panels/mode", mode.value());
         if mode == Mode::Mixing {
@@ -631,50 +610,58 @@ impl App {
     }
 
     /// Brings the mix up to date with the project: the index of its fits
-    /// once per change, airfoils gone from it let go, fits gone forgotten
-    /// (the newest of the group takes their place), a stored mix adjusted
-    /// that is gone no longer adjusted (with the notes of what it named).
+    /// once per change. The airfoils gone from it are let go (of a stored
+    /// mix: listed, missing), the fits gone give way to their airfoil's
+    /// newest of the group, and both come back with them. A stored mix
+    /// that is gone leaves an empty draft.
     pub fn refresh_mix(&mut self) {
         let stamp = self.projects.stamp;
-        if self.mix.index.as_ref().is_none_or(|i| i.stamp != stamp) {
-            self.mix.index = Some(Index::of(&self.projects));
-            let projects = &self.projects;
-            let held = |c: &Chosen| projects.airfoil_arc(c.airfoil).is_some_and(|a| a.outline.display_name() == c.name);
-            let up_to_date = |chosen: &mut Vec<Chosen>| {
-                chosen.retain(held);
-                for c in chosen {
-                    if c.run.is_some_and(|n| projects.run_arc(n).is_none_or(|r| r.airfoil != c.airfoil)) {
-                        c.run = None;
-                    }
-                }
-            };
-            let before = self.mix.chosen.len();
-            up_to_date(&mut self.mix.chosen);
-            if self.mix.chosen.len() != before {
-                self.mix.hovered = None;
+        if self.mix.index.as_ref().is_some_and(|i| i.stamp == stamp) {
+            return;
+        }
+        self.mix.index = Some(Index::of(&self.projects));
+        if self.mix.entry.is_some_and(|e| !self.holds_mix(e)) {
+            return self.empty_mix();
+        }
+        let projects = &self.projects;
+        let entry = self.mix.entry;
+        let sources = entry.and_then(|e| projects.run(e.run)).and_then(|r| r.mix.clone()).unwrap_or_default();
+        let (chosen, missing) = (&mut self.mix.chosen, &mut self.mix.missing);
+        let before = chosen.len();
+        chosen.retain(|c| {
+            let held = projects.airfoil_arc(c.airfoil).is_some_and(|a| a.outline.display_name() == c.name);
+            if !held {
+                missing.extend(sources.iter().find(|s| s.name == c.name).cloned());
             }
-            // What the program changes is no change of the user's.
-            if let Some(kept) = &mut self.mix.kept {
-                up_to_date(&mut kept.mix.chosen);
+            held
+        });
+        for c in chosen.iter_mut() {
+            let holds = |n: u32| projects.run_arc(n).is_some_and(|r| r.airfoil == c.airfoil);
+            match (c.run, c.gone) {
+                (Some(n), _) if !holds(n) => (c.run, c.gone) = (None, entry.map(|_| n)),
+                (None, Some(n)) if holds(n) => (c.run, c.gone) = (Some(n), None),
+                _ => {}
             }
-            // The stored mix being adjusted, deleted or refitted, is no
-            // longer one to update, nor what it named to note.
-            if let Some(a) = self.mix.adjusting {
-                if projects.run_arc(a.run).is_none_or(|r| !r.is_mix() || r.airfoil != a.airfoil) {
-                    self.end_adjusting();
-                }
+        }
+        missing.retain(|s| {
+            let Some(run) = s.run.and_then(|n| projects.run(n)) else { return true };
+            if projects.airfoil_name(run.airfoil) != s.name || chosen.iter().any(|c| c.airfoil == run.airfoil) {
+                return true;
             }
+            // Back in its place among the sources.
+            let place = |name: &str| sources.iter().position(|s| s.name == name);
+            let at = chosen.iter().position(|c| place(&c.name) > place(&s.name)).unwrap_or(chosen.len());
+            chosen.insert(at, Chosen { airfoil: run.airfoil, name: s.name.clone(), run: s.run, weight: s.weight, locked: s.locked, gone: None });
+            false
+        });
+        if chosen.len() != before {
+            self.mix.hovered = None;
         }
     }
 
-    /// Nothing is adjusted any more: the stored mix's sources whose
-    /// airfoil is gone, and the notes of its fits gone, go with it.
-    fn end_adjusting(&mut self) {
-        self.mix.adjusting = None;
-        self.mix.missing.clear();
-        for c in &mut self.mix.chosen {
-            c.gone = None;
-        }
+    /// Whether the project holds stored mix `entry`.
+    fn holds_mix(&self, entry: Entry) -> bool {
+        self.projects.run_arc(entry.run).is_some_and(|r| r.is_mix() && r.airfoil == entry.airfoil)
     }
 
     fn mix_index(&self) -> Option<&Index> {
@@ -858,10 +845,10 @@ impl App {
         core::blend_name(&names, &weights)
     }
 
-    /// The name of the mix: the one the user typed, else the one its
-    /// airfoils' names blend into by their weights; "New mix" without
+    /// The name the mix has of itself: the one the user typed, else the one
+    /// its airfoils' names blend into by their weights; "New mix" without
     /// either.
-    pub fn mix_name(&self) -> String {
+    fn mix_base_name(&self) -> String {
         let typed = self.mix.name.trim();
         if !typed.is_empty() {
             return typed.to_string();
@@ -871,6 +858,16 @@ impl App {
             i18n::t("mixing-title-empty")
         } else {
             blended
+        }
+    }
+
+    /// The name of the mix as the project has it, or would: numbered where
+    /// another airfoil has its name.
+    pub fn mix_name(&self) -> String {
+        match self.mix.entry {
+            Some(entry) if self.mix_active().len() >= 2 => self.mix_entry_name(entry.airfoil),
+            Some(entry) => self.projects.airfoil_name(entry.airfoil).to_string(),
+            None => self.mix_base_name(),
         }
     }
 
@@ -884,9 +881,8 @@ impl App {
             .join(", ")
     }
 
-    /// Why Add to project is not available: a fit running, no project,
-    /// fewer than two airfoils with a fit of the group, or a mix that
-    /// failed.
+    /// Why the mix cannot be exported: a fit running, no project, fewer
+    /// than two airfoils with a fit of the group, or a mix that failed.
     pub fn mix_why_not(&mut self) -> Option<String> {
         if self.fitting() {
             return Some(crate::app::busy().to_string());
@@ -928,110 +924,52 @@ impl App {
             .collect()
     }
 
-    /// The names the mix may have as an airfoil of the project, the first
-    /// that is free its own: [`Self::mix_name`], then numbered ("... (2)").
-    fn mix_airfoil_names(&self) -> impl Iterator<Item = String> {
-        let base = self.mix_name();
-        let numbered = base.clone();
-        std::iter::once(base).chain((2..).map(move |k: usize| i18n::tf("mixing-name-numbered", &[("name", numbered.as_str().into()), ("count", k.into())])))
-    }
-
-    /// Whether an airfoil of the project but `except` has the name.
-    fn airfoil_name_taken(&self, name: &str, except: Option<AirfoilKey>) -> bool {
-        self.projects.airfoils().iter().any(|a| Some(a.key) != except && a.outline.display_name() == name)
-    }
-
-    /// The name Update mix stores the mix under: `airfoil` is the one it
-    /// replaces, whose name it may keep; every other airfoil of a name
-    /// takes it, as replacing stores over no other.
-    fn mix_update_name(&self, airfoil: AirfoilKey) -> String {
-        self.mix_airfoil_names().find(|name| !self.airfoil_name_taken(name, Some(airfoil))).unwrap_or_default()
-    }
-
-    /// What Add to project stores the mix as: its name, and the run that
-    /// is this mix already, if the project holds it under that name
-    /// ([`ProjectFile::held_mix`](spline_airfoil_designer::project::ProjectFile::held_mix):
-    /// the same sources, weights and outline, 13.7). An airfoil that has
-    /// the name takes it unless it is the one the mix would be stored over,
-    /// the one of the same points. Found again only when the project, the
-    /// mix or its name changes.
-    fn mix_place(&mut self) -> (String, Option<u32>) {
-        let base = self.mix_name();
-        let mix = match self.current_mix() {
-            Some(Ok(mix)) => mix.key,
-            _ => return (base, None),
-        };
-        let key = (self.projects.stamp, base, mix);
-        if let Some((k, place)) = &self.mix.place {
-            if *k == key {
-                return place.clone();
-            }
+    /// A name no airfoil of the project but `except` has: the mix's own
+    /// ([`Self::mix_base_name`]), else it numbered ("... (2)").
+    fn free_mix_name(&self, except: Option<AirfoilKey>) -> String {
+        let base = self.mix_base_name();
+        let taken = |name: &str| self.projects.airfoils().iter().any(|a| Some(a.key) != except && a.outline.display_name() == name);
+        if !taken(&base) {
+            return base;
         }
-        let mut stored = None;
-        let mut place = (key.1.clone(), None);
-        for name in self.mix_airfoil_names() {
-            place = (name, None);
-            if !self.airfoil_name_taken(&place.0, None) {
-                break;
-            }
-            // The same mix but for its name under each of them.
-            if stored.is_none() {
-                stored = self.stored_mix(&key.1).ok();
-            }
-            let (Some((outline, run)), Some(file)) = (stored.as_mut(), self.projects.file.as_ref()) else { break };
-            outline.name = place.0.clone();
-            if file.held_airfoil(outline).is_some() {
-                place.1 = file.held_mix(outline, run);
-                break;
-            }
-        }
-        self.mix.place = Some((key, place.clone()));
-        place
+        let numbered = |k: usize| i18n::tf("mixing-name-numbered", &[("name", base.as_str().into()), ("count", k.into())]);
+        (2..).map(numbered).find(|name| !taken(name)).unwrap_or_default()
     }
 
-    /// The run of the project that is this mix already: the stored mix
-    /// being adjusted while nothing of it is changed (its locks and its
-    /// name too), or the one Add to project would add again.
+    /// The name the stored mix of `airfoil` is updated under. A blended
+    /// name keeps the number it has, also where the name without it is free
+    /// again.
+    fn mix_entry_name(&self, airfoil: AirfoilKey) -> String {
+        let now = self.projects.airfoil_name(airfoil);
+        if self.mix.name.trim().is_empty() && numbered_of(&self.mix_base_name(), now) {
+            return now.to_string();
+        }
+        self.free_mix_name(Some(airfoil))
+    }
+
+    /// The run of the project that is this mix as it is now; none for a
+    /// draft, and where the mix differs from its entry.
+    #[cfg(test)]
     pub fn mix_in_project(&mut self) -> Option<u32> {
-        let unchanged = self.mix.adjusting.filter(|&a| self.mix_unchanged(a));
-        unchanged.map(|a| a.run).or_else(|| self.mix_place().1)
+        self.mix.entry.filter(|&e| self.mix_unchanged(e)).map(|e| e.run)
     }
 
-    /// Whether the mix is the stored one being adjusted as the project has
-    /// it, so Update mix would change nothing.
-    fn mix_unchanged(&mut self, adjusting: Adjusting) -> bool {
+    /// Whether the mix is its entry as the project has it: its sources,
+    /// weights and locks, its name, and its curve (a source fitted again
+    /// under its number, or aligned, mixes into another).
+    fn mix_unchanged(&mut self, entry: Entry) -> bool {
         let sources = self.mix_sources();
-        let Some(run) = self.projects.run_arc(adjusting.run).cloned() else { return false };
-        if run.mix.as_ref() != Some(&sources) || self.mix_update_name(adjusting.airfoil) != self.projects.airfoil_name(adjusting.airfoil) {
+        let Some(run) = self.projects.run_arc(entry.run).cloned() else { return false };
+        if run.mix.as_ref() != Some(&sources) || self.mix_entry_name(entry.airfoil) != self.projects.airfoil_name(entry.airfoil) {
             return false;
         }
-        // A source fitted again under its number mixes into another curve.
         matches!(self.current_mix(), Some(Ok(mix)) if mix.fit.section_control_points == run.result.section_control_points && mix.fit.section_knots == run.result.section_knots)
-    }
-
-    /// The stored mix the sheet shows: the one being adjusted, else the one
-    /// the mix is already.
-    pub(crate) fn mix_shown(&mut self) -> Option<u32> {
-        if let Some(a) = self.mix.adjusting {
-            return Some(a.run);
-        }
-        if self.no_mix_why().is_some() {
-            return None;
-        }
-        self.mix_in_project()
     }
 
     /// "In the project as run 7, naca2412".
     fn in_project_words(&self, number: u32) -> String {
         let name = self.projects.run(number).map(|r| self.projects.airfoil_name(r.airfoil).to_string()).unwrap_or_default();
         i18n::tf("mixing-in-project", &[("run", number.into()), ("name", name.into())])
-    }
-
-    /// Why Add to project (Add as new airfoil) is not available: there is
-    /// no mix to store ([`Self::mix_why_not`]), or the project holds it
-    /// already.
-    pub fn add_why_not(&mut self) -> Option<String> {
-        self.mix_why_not().or_else(|| self.mix_place().1.map(|n| self.in_project_words(n)))
     }
 
     /// Show in project: run `number`, the mix as the project holds it, in
@@ -1052,9 +990,9 @@ impl App {
         self.explorer.reveal = true;
     }
 
-    /// The mix as Add to project or Update mix stores it ([`core::stored_mix`]),
-    /// named `name`.
-    fn stored_mix(&mut self, name: &str) -> Result<(spline_airfoil_designer::geometry::Outline, spline_airfoil_designer::project::Run), String> {
+    /// The mix as the project stores it ([`core::stored_mix`]), named
+    /// `name`.
+    fn stored_mix(&mut self, name: &str) -> Result<(Outline, Run), String> {
         let sources = self.mix_sources();
         match self.current_mix() {
             Some(Ok(mix)) => {
@@ -1066,220 +1004,125 @@ impl App {
         }
     }
 
-    /// Add to project (Add as new airfoil while a stored mix is being
-    /// adjusted): stores the mix as an airfoil of the project, its outline
-    /// sampled from the mixed spline, with the mix as its run
-    /// ([`core::stored_mix`]); the window stays in Mixing, and a stored
-    /// mix being adjusted stays the one Update mix replaces.
-    pub fn add_mix_to_project(&mut self) {
-        if let Some(why) = self.mix_why_not() {
-            self.fail(why);
-            return;
-        }
-        self.store_new_mix();
-    }
-
-    /// Adds the mix to the project; whether the project holds it then.
-    fn store_new_mix(&mut self) -> bool {
-        let (name, held) = self.mix_place();
-        if let Some(number) = held {
-            self.set_status(self.in_project_words(number));
-            return true;
-        }
-        let added = self.stored_mix(&name).and_then(|(outline, run)| match self.projects.file.as_mut() {
-            Some(file) => StoreStep::add(file, outline, run).map_err(|e| e.to_string()),
-            None => Err(i18n::t("mixing-why-no-project")),
-        });
-        match added {
-            Ok(step) => {
-                let number = step.place().1;
-                self.mix_stored(step);
-                self.set_status(i18n::tf("mixing-status-added", &[("name", name.into()), ("run", number.into())]));
-                true
-            }
-            Err(e) => {
-                self.fail(i18n::tf("mixing-status-failed", &[("error", e.into())]));
-                false
-            }
-        }
-    }
-
-    /// Why Update mix is not available: there is no mix to store
-    /// ([`Self::mix_why_not`]), the stored mix is this one already, or the
-    /// core's reason it cannot be replaced in place (its airfoil has other
-    /// runs, 13.7); none while no stored mix is adjusted.
-    pub fn update_why_not(&mut self) -> Option<String> {
-        let adjusting = self.mix.adjusting?;
-        if let Some(why) = self.mix_why_not() {
+    /// Why the stored mix cannot be updated in place: its airfoil is being
+    /// fitted, or the core's reason (it has other runs, 13.7).
+    fn entry_refusal(&self, entry: Entry) -> Option<String> {
+        if let Some(why) = self.delete_mix_why_not(entry.run) {
             return Some(why);
         }
-        if self.mix_unchanged(adjusting) {
-            return Some(self.in_project_words(adjusting.run));
-        }
-        self.update_refusal(adjusting)
+        self.projects.file.as_ref().and_then(|f| f.mix_update_refusal(entry.run, &self.mix_sources()))
     }
 
-    /// The core's reason the stored mix cannot be replaced in place.
-    fn update_refusal(&mut self, adjusting: Adjusting) -> Option<String> {
-        // Found again only when the project, the mix or the language
-        // changes: it looks at every run of the project.
-        let key: Refusal = (self.projects.stamp, adjusting.run, self.mix_sources(), spline_airfoil_designer::i18n::active());
-        if let Some((k, why)) = &self.mix.refusal {
-            if *k == key {
-                return why.clone();
+    /// Stores the mix in the project where there is one and the project has
+    /// not got it as it is: over its entry, its airfoil and run keeping
+    /// their numbers, or as a new entry, for a draft and where the entry
+    /// cannot be updated in place. What it did; none, nothing. Part of the
+    /// step of the history it is called in ([`Self::mix_change`]).
+    fn store_mix(&mut self) -> Option<StoreKind> {
+        if self.no_mix_why().is_some() || self.mix.entry.is_some_and(|e| self.mix_unchanged(e)) {
+            return None;
+        }
+        let refused = self.mix.entry.and_then(|e| self.entry_refusal(e).map(|why| (e.run, why)));
+        let over = self.mix.entry.filter(|_| refused.is_none());
+        let name = match over {
+            Some(entry) => self.mix_entry_name(entry.airfoil),
+            None => self.free_mix_name(None),
+        };
+        let stored = self.stored_mix(&name).and_then(|(outline, run)| {
+            let file = self.projects.file.as_mut().ok_or_else(|| i18n::t("mixing-why-no-project"))?;
+            match over {
+                Some(entry) => StoreStep::update(file, entry.run, outline, run),
+                None => StoreStep::add(file, outline, run),
             }
-        }
-        let why = self.projects.file.as_ref().and_then(|f| f.mix_update_refusal(key.1, &key.2));
-        self.mix.refusal = Some((key, why.clone()));
-        why
-    }
-
-    /// Update mix: stores the mix over the stored mix being adjusted, its
-    /// airfoil's outline and its run replaced in place, keeping the
-    /// airfoil and the run's number ([`spline_airfoil_designer::project::ProjectFile::replace_mix`]).
-    pub fn update_mix(&mut self) {
-        let Some(adjusting) = self.mix.adjusting else { return };
-        if self.mix_why_not().is_none() && self.mix_unchanged(adjusting) {
-            return self.set_status(self.in_project_words(adjusting.run));
-        }
-        if let Some(why) = self.update_why_not() {
-            self.fail(why);
-            return;
-        }
-        self.store_over(adjusting);
-    }
-
-    /// Stores the mix over the stored mix `adjusting`; whether it did.
-    fn store_over(&mut self, adjusting: Adjusting) -> bool {
-        let name = self.mix_update_name(adjusting.airfoil);
-        let updated = self.stored_mix(&name).and_then(|(outline, run)| match self.projects.file.as_mut() {
-            Some(file) => StoreStep::update(file, adjusting.run, outline, run).map_err(|e| e.to_string()),
-            None => Err(i18n::t("mixing-why-no-project")),
+            .map_err(|e| e.to_string())
         });
-        match updated {
-            Ok(step) => {
-                let key = step.place().0;
-                // What was deleted of the airfoil was fitted to the outline
-                // replaced: restored, it would claim the new one.
-                for batch in &mut self.projects.deleted {
-                    batch.forget_runs_of(key);
-                }
-                self.projects.deleted.retain(|d| !d.is_empty());
-                self.mix_stored(step);
-                self.set_status(i18n::tf("mixing-status-updated", &[("name", name.into()), ("run", adjusting.run.into())]));
-                true
-            }
+        let step = match stored {
+            Ok(step) => step,
             Err(e) => {
-                self.fail(i18n::tf("mixing-status-not-updated", &[("error", e.into())]));
-                false
-            }
-        }
-    }
-
-    /// How the mix is kept where it would be lost with the project (the
-    /// window closed, another project opened, a new one): there is a mix
-    /// to store, the user made or changed it ([`Kept`]), and the project
-    /// does not hold it as it is. A stored mix being adjusted is updated,
-    /// its locks too; where it cannot be, or another stored mix is this one
-    /// already, as Update mix and Add to project tell it. While a fit runs,
-    /// which closing cancels, the mix is added: the stored mix's airfoil
-    /// may be the one being fitted. Found again only when the project, the
-    /// mix or its name changes, so the browser may ask each frame.
-    pub fn mix_to_keep(&mut self) -> Option<KeepMix> {
-        if self.projects.file.is_none() || self.mix.chosen.len() < 2 {
-            return None;
-        }
-        self.refresh_mix();
-        let fitting = self.fitting();
-        if let Some(((stamp, mix, name, fitted), keep)) = &self.mix.keep {
-            if *stamp == self.projects.stamp && *fitted == fitting && *name == self.mix.name && self.is_mix(mix) && mix.named == self.mix.named {
-                return *keep;
-            }
-        }
-        let keep = self.find_mix_to_keep(fitting);
-        self.mix.keep = Some(((self.projects.stamp, self.mix_snapshot(), self.mix.name.clone(), fitting), keep));
-        keep
-    }
-
-    fn find_mix_to_keep(&mut self, fitting: bool) -> Option<KeepMix> {
-        if self.no_mix_why().is_some() || self.mix_untouched() {
-            return None;
-        }
-        let held = self.mix_place().1;
-        if let Some(adjusting) = self.mix.adjusting {
-            if self.mix_unchanged(adjusting) {
+                let id = if over.is_some() { "mixing-status-not-updated" } else { "mixing-status-failed" };
+                self.fail(i18n::tf(id, &[("error", e.into())]));
                 return None;
             }
-            // A lock changed is no other mix to add, but one to update.
-            if !fitting && held.is_none_or(|n| n == adjusting.run) && self.update_refusal(adjusting).is_none() {
-                return Some(KeepMix::Update(adjusting.run));
-            }
+        };
+        let ((key, number), kind) = (step.place(), step.kind());
+        // The mix names the fits it was stored of: a newer one made since
+        // is no change of it.
+        for (i, n) in self.mix_active() {
+            self.mix.chosen[i].run = Some(n);
         }
-        held.is_none().then_some(KeepMix::Add)
+        self.mix.group = self.mix_group();
+        let m = &mut self.mix;
+        m.chosen.iter_mut().for_each(|c| c.gone = None);
+        m.missing.clear();
+        if !m.name.trim().is_empty() {
+            m.name = name.clone();
+        }
+        m.entry = Some(Entry { run: number, airfoil: key });
+        self.store_taken(step);
+        if over.is_some() {
+            // What was deleted of the airfoil was fitted to the outline
+            // replaced: restored, it would claim the new one.
+            self.forget_deleted_of(key);
+        }
+        self.mix_run_put(key, number);
+        self.refresh_mix();
+        let (name, run) = (("name", name.into()), ("run", number.into()));
+        match refused {
+            Some((old, why)) => self.set_status(i18n::tf("mixing-status-added-instead", &[name, run, ("old", old.into()), ("error", why.into())])),
+            None if over.is_none() => self.set_status(i18n::tf("mixing-status-added", &[name, run])),
+            None => {}
+        }
+        Some(kind)
     }
 
-    /// The name [`Self::keep_mix`] stores the mix under.
-    pub(crate) fn kept_mix_name(&mut self, keep: KeepMix) -> String {
-        match (keep, self.mix.adjusting) {
-            (KeepMix::Update(_), Some(adjusting)) => self.mix_update_name(adjusting.airfoil),
-            _ => self.mix_place().0,
+    /// `step` of the project is of the step of the history being taken;
+    /// those taken back before it are gone.
+    fn store_taken(&mut self, step: StoreStep) {
+        self.mix.stores.truncate(self.mix.stored);
+        self.mix.stores.push(Some(step));
+        self.mix.stored += 1;
+    }
+
+    /// Forgets the deleted runs and searches of airfoil `key`: what they
+    /// were fitted to is gone.
+    fn forget_deleted_of(&mut self, key: AirfoilKey) {
+        for batch in &mut self.projects.deleted {
+            batch.forget_runs_of(key);
+        }
+        self.projects.deleted.retain(|d| !d.is_empty());
+    }
+
+    /// Update mix, and Add to project of a mix that has no entry (taken
+    /// back, or not stored before): stores the mix as it is, where the
+    /// project or undo made it another than its entry. One step of the
+    /// mix's history.
+    pub fn update_mix(&mut self) {
+        if let Some(why) = self.no_mix_why() {
+            return self.fail(why);
+        }
+        self.take_name();
+        self.mix_quietly();
+        let kind = self.store_mix();
+        self.mix_step_taken();
+        if let (Some(StoreKind::Updated), Some(entry)) = (kind, self.mix.entry) {
+            let name = self.projects.airfoil_name(entry.airfoil).to_string();
+            self.set_status(i18n::tf("mixing-status-updated", &[("name", name.into()), ("run", entry.run.into())]));
         }
     }
 
-    /// Keeps the mix that would be lost ([`Self::mix_to_keep`]) in the
-    /// project; false where that failed, with the error said.
-    pub(crate) fn keep_mix(&mut self) -> bool {
-        match (self.mix_to_keep(), self.mix.adjusting) {
-            (None, _) => true,
-            (Some(KeepMix::Update(_)), Some(adjusting)) => self.store_over(adjusting),
-            (Some(_), _) => self.store_new_mix(),
+    /// Stores a draft that became a mix by what changed in the project (an
+    /// airfoil chosen before it had a fit): part of the step that chose it.
+    /// One that was a mix already is not stored by itself: undo took it out
+    /// of the project, or storing it failed.
+    pub(crate) fn store_draft(&mut self) {
+        let m = &self.mix;
+        let draft = m.entry.is_none() && m.chosen.len() >= 2;
+        let waits = draft && self.no_mix_why().is_some();
+        let waited = std::mem::replace(&mut self.mix.waits, waits);
+        if draft && waited && !waits && !self.mix.history.0.can_redo() {
+            self.store_mix();
+            self.mix_quietly();
         }
-    }
-
-    /// Whether the mix is `mix` as the user set it: the airfoils with
-    /// their fits, weights and locks, the group and the stored mix
-    /// adjusted.
-    fn is_mix(&self, mix: &Snapshot) -> bool {
-        let set = |c: &Chosen| (c.airfoil, c.run, c.weight.to_bits(), c.locked);
-        self.mix.adjusting == mix.adjusting && self.mix.group == mix.group && self.mix.chosen.iter().map(set).eq(mix.chosen.iter().map(set))
-    }
-
-    /// Whether the user changed nothing of the mix since the project held
-    /// it ([`Kept`]), and it holds that stored mix still.
-    fn mix_untouched(&self) -> bool {
-        let Some(kept) = &self.mix.kept else { return false };
-        let held = self.projects.run_arc(kept.run).is_some_and(|r| r.mix == kept.sources && self.projects.airfoil_name(r.airfoil) == kept.airfoil);
-        held && self.mix.name.trim() == kept.name.trim() && self.is_mix(&kept.mix)
-    }
-
-    /// The project holds the mix as stored mix `number` from now on
-    /// ([`Kept`]).
-    fn mix_is_kept(&mut self, number: u32) {
-        let Some(run) = self.projects.run_arc(number).cloned() else { return };
-        let airfoil = self.projects.airfoil_name(run.airfoil).to_string();
-        self.mix.keep = None;
-        self.mix.kept = Some(Kept { run: number, sources: run.mix.clone(), airfoil, mix: self.mix_snapshot(), name: self.mix.name.clone() });
-    }
-
-    /// What follows a mix stored in the project: the window follows it
-    /// ([`Self::mix_run_put`]), and the notes of the mix adjusted are let
-    /// go: what it names now is what was stored. One step of the mix's
-    /// history, which takes it out of the project again.
-    fn mix_stored(&mut self, step: StoreStep) {
-        let (key, number) = step.place();
-        self.mix_step(|app| {
-            app.mix_run_put(key, number);
-            for c in &mut app.mix.chosen {
-                c.gone = None;
-            }
-            app.mix.missing.clear();
-            app.refresh_mix();
-            // Those taken back are gone with the steps after this state.
-            app.mix.stores.truncate(app.mix.stored);
-            app.mix.stores.push(step);
-            app.mix.stored += 1;
-        });
-        self.mix_is_kept(number);
     }
 
     /// What follows a mix put in the project as run `number` of airfoil
@@ -1325,17 +1168,26 @@ impl App {
         self.mix_run_target().is_none().then(|| i18n::t("mixing-adjust-why"))
     }
 
-    /// Adjust mix: opens stored mix `number` in Mixing, its sources,
-    /// weights and locks restored ([`core::resolve_sources`]): a source
-    /// whose run is gone takes its airfoil's newest fit of the group (the
-    /// notice says so); one whose airfoil is gone is listed, missing, left
-    /// out of the mix. Update mix then replaces it in place. One step of
-    /// the mix's history.
+    /// Adjust mix: opens stored mix `number` in Mixing, to be changed in
+    /// place. One step of the mix's history.
     pub fn adjust_mix(&mut self, number: u32) {
-        let Some(file) = self.projects.file.as_ref() else { return };
-        let Some(run) = file.run(number).filter(|r| r.is_mix()).cloned() else {
+        if !self.projects.run(number).is_some_and(Run::is_mix) {
             return self.set_status(i18n::tf("mixing-not-a-mix", &[("run", number.into())]));
-        };
+        }
+        self.mix_step(|app| app.load_mix(number));
+        self.set_mode(Mode::Mixing);
+        let name = self.mix.entry.map(|e| self.projects.airfoil_name(e.airfoil).to_string()).unwrap_or_default();
+        self.set_status(i18n::tf("mixing-status-adjusting", &[("name", name.into()), ("run", number.into())]));
+    }
+
+    /// Puts stored mix `number` on the sheet, its sources, weights and
+    /// locks restored ([`core::resolve_sources`]): a source whose run is
+    /// gone takes its airfoil's newest fit of the group (the notice says
+    /// so); one whose airfoil is gone is listed, missing, left out of the
+    /// mix.
+    fn load_mix(&mut self, number: u32) {
+        let Some(file) = self.projects.file.as_ref() else { return };
+        let Some(run) = file.run(number).filter(|r| r.is_mix()).cloned() else { return };
         let sources = run.mix.clone().unwrap_or_default();
         let resolved = core::resolve_sources(file, &run);
         let mut chosen: Vec<Chosen> = Vec::new();
@@ -1358,30 +1210,89 @@ impl App {
             chosen.push(Chosen { airfoil: airfoil.key, name, run, weight: source.weight, locked: source.locked, gone });
         }
         let name = file.airfoil(run.airfoil).map(|a| a.outline.display_name().to_string()).unwrap_or_default();
-        let lost = self.mix_to_keep().is_some();
-        self.mix_step(|app| {
-            app.mix.chosen = chosen;
-            app.mix.missing = missing;
-            app.mix.group = Some(MixGroup::of(&run.result));
-            app.mix.adjusting = Some(Adjusting { run: number, airfoil: run.airfoil });
-            app.mix.hovered = None;
-            // Another mix, its name the user's until they change it: the
-            // stored mix's.
-            app.another_mix(name.clone());
-            app.refresh_mix();
-        });
-        self.mix_is_kept(number);
-        self.set_mode(Mode::Mixing);
-        // One the project does not hold was let go: how to get it back.
-        let said = if lost { "mixing-status-adjusting-undo" } else { "mixing-status-adjusting" };
-        self.set_status(i18n::tf(said, &[("name", name.into()), ("run", number.into())]));
+        self.empty_mix();
+        self.mix.chosen = chosen;
+        self.mix.missing = missing;
+        self.mix.group = Some(MixGroup::of(&run.result));
+        self.mix.entry = Some(Entry { run: number, airfoil: run.airfoil });
+        self.mix.index = None;
+        self.refresh_mix();
+        // A blended name goes on blending; another is the user's.
+        if !numbered_of(&self.blended_mix_name(), &name) {
+            self.mix.name = name;
+        }
     }
 
-    /// Stop adjusting: the mix stays, as a new one (Add to project adds it
-    /// as an airfoil of its own). One step of the mix's history.
-    pub fn stop_adjusting(&mut self) {
-        if self.mix.adjusting.is_some() {
-            self.mix_step(Self::end_adjusting);
+    /// Duplicate mix: a copy of stored mix `number` as a new entry of its
+    /// own, on the sheet. One step of the mix's history.
+    pub fn duplicate_mix(&mut self, number: u32) {
+        if !self.projects.run(number).is_some_and(Run::is_mix) {
+            return;
+        }
+        self.mix_step(|app| {
+            if app.mix.entry.is_none_or(|e| e.run != number) {
+                app.load_mix(number);
+            }
+            app.mix.entry = None;
+            app.mix.mixes += 1;
+            app.mix.named = app.mix.mixes;
+            app.store_mix();
+        });
+    }
+
+    /// Why stored mix `number` can neither be deleted nor updated now: its
+    /// airfoil is being fitted.
+    pub(crate) fn delete_mix_why_not(&self, number: u32) -> Option<String> {
+        let airfoil = self.projects.run(number)?.airfoil;
+        self.being_fitted(airfoil).then(|| i18n::tf("mixing-being-fitted", &[("name", self.projects.airfoil_name(airfoil).into())]))
+    }
+
+    /// Delete mix: takes stored mix `number` out of the project, and its
+    /// airfoil where the project has nothing else of it. Where it is the
+    /// one on the sheet the one under it in the list is opened (of the
+    /// last, the one over it), or an empty draft. Not asked about: one step
+    /// of the mix's history, which Undo takes back, as the status line
+    /// says.
+    pub fn delete_mix(&mut self, number: u32) {
+        if let Some(why) = self.delete_mix_why_not(number) {
+            return self.fail(why);
+        }
+        let mixes = self.stored_mixes();
+        let Some(at) = mixes.iter().position(|m| m.0 == number) else { return };
+        let next = mixes.get(at + 1).or(at.checked_sub(1).and_then(|k| mixes.get(k))).map(|m| m.0);
+        let open = self.mix.entry.is_some_and(|e| e.run == number);
+        let deleted = self.mix_step(|app| {
+            let step = match StoreStep::delete(app.projects.file.as_mut()?, number) {
+                Ok(step) => step,
+                Err(e) => {
+                    app.fail(e.to_string());
+                    return None;
+                }
+            };
+            if step.changes_airfoil() {
+                app.forget_deleted_of(step.place().0);
+            }
+            app.store_taken(step);
+            app.rows_taken_out();
+            match next {
+                Some(next) if open => app.load_mix(next),
+                _ if open => app.empty_mix(),
+                _ => {}
+            }
+            app.refresh_mix();
+            Some(())
+        });
+        if deleted.is_some() {
+            self.set_status(i18n::tf("mixing-status-deleted", &[("name", mixes[at].1.as_str().into()), ("run", number.into())]));
+        }
+    }
+
+    /// Lets the draft go: the newest mix of the project is opened in its
+    /// place, or an empty draft left.
+    pub(crate) fn discard_draft(&mut self) {
+        match self.stored_mixes().first() {
+            Some(&(number, _)) => self.adjust_mix(number),
+            None => self.new_mix(),
         }
     }
 
@@ -1403,7 +1314,8 @@ impl App {
     /// more than 12, those with a fit of the group are taken first, in the
     /// log's order, then the others in theirs; the mix lists them in the
     /// log's order. Each mixes its newest selected run of the group, else
-    /// its newest fit of it. Equal weights. One step of the mix's history.
+    /// its newest fit of it. Equal weights. One step of the mix's history,
+    /// which stores the mix as a new entry.
     pub fn mix_selected_airfoils(&mut self) {
         if let Some(why) = self.mix_selected_why_not() {
             return self.set_status(why);
@@ -1455,39 +1367,46 @@ impl App {
         drop(runs);
         let count = chosen.len();
         self.mix_step(|app| {
+            app.empty_mix();
             app.mix.chosen = chosen;
-            app.mix.missing.clear();
-            app.mix.adjusting = None;
             app.mix.group = group;
-            app.mix.hovered = None;
-            // A new mix: its name is blended again.
-            app.another_mix(String::new());
             app.refresh_mix();
+            app.store_mix();
         });
         self.set_mode(Mode::Mixing);
         self.set_status(i18n::tf("mixing-status-mixing", &[("count", count.into())]));
     }
 
-    /// New mix: lets the mix go and starts another with no airfoils, its
-    /// name blended again; the group stays. One step of the mix's history,
-    /// so Undo brings the mix back, which the status line says of one the
-    /// project does not hold.
+    /// New mix: another entry of the list, empty until airfoils are added;
+    /// the one before stays in the project as it is. The group stays. One
+    /// step of the mix's history.
     pub fn new_mix(&mut self) {
-        let lost = self.mix_to_keep().is_some();
-        self.mix_step(|app| {
-            app.mix.chosen.clear();
-            app.mix.missing.clear();
-            app.mix.adjusting = None;
-            app.mix.hovered = None;
-            app.another_mix(String::new());
-            app.refresh_mix();
-        });
-        self.set_status(i18n::t(if lost { "mixing-status-new-undo" } else { "mixing-status-new" }));
+        if !self.mix_is_empty() || !self.mix.name.trim().is_empty() {
+            self.mix_step(Self::empty_mix);
+        }
+        self.set_status(i18n::t("mixing-status-new"));
+    }
+
+    /// Whether the mix is an empty draft.
+    pub(crate) fn mix_is_empty(&self) -> bool {
+        self.mix.entry.is_none() && self.mix.chosen.is_empty() && self.mix.missing.is_empty()
+    }
+
+    /// Puts an empty draft on the sheet, its name blended again; the group
+    /// stays.
+    fn empty_mix(&mut self) {
+        let m = &mut self.mix;
+        m.chosen.clear();
+        m.missing.clear();
+        m.name.clear();
+        (m.entry, m.hovered) = (None, None);
+        m.mixes += 1;
+        m.named = m.mixes;
     }
 
     /// The mix as the File menu's exports write it in Mixing: the stored
-    /// mix's fit and outline (as Add to project would store them, named
-    /// by the mix) and its junctions' continuity; why not, where there is
+    /// mix's fit and outline (as the project stores them, named by the
+    /// mix) and its junctions' continuity; why not, where there is
     /// no mix to write.
     pub(crate) fn mix_export(&mut self) -> Result<(FitResult, AirfoilData, Option<Vec<String>>), String> {
         if let Some(why) = self.mix_why_not() {
@@ -1504,39 +1423,18 @@ impl App {
     /// The mix as a step of its history keeps it.
     fn mix_snapshot(&self) -> Snapshot {
         let m = &self.mix;
-        Snapshot { chosen: m.chosen.clone(), group: m.group, adjusting: m.adjusting, missing: m.missing.clone(), named: m.named, stored: m.stored }
-    }
-
-    /// Starts another mix (Adjust mix, Mix selected airfoils, New mix) named
-    /// `name`: the name of the one before is kept for its steps.
-    fn another_mix(&mut self, name: String) {
-        let m = &mut self.mix;
-        m.names[m.named] = std::mem::replace(&mut m.name, name);
-        m.named = m.names.len();
-        m.names.push(String::new());
-    }
-
-    /// Makes mix `named` (a step's) the current one, with its name.
-    fn name_of_mix(&mut self, named: usize) {
-        let m = &mut self.mix;
-        if named != m.named && named < m.names.len() {
-            m.names[m.named] = std::mem::take(&mut m.name);
-            m.name = std::mem::take(&mut m.names[named]);
-            m.named = named;
-        }
+        let (chosen, missing, name) = (m.chosen.clone(), m.missing.clone(), m.name.trim().to_string());
+        Snapshot { chosen, group: m.group, entry: m.entry, missing, name, named: m.named, stored: m.stored }
     }
 
     /// Another project opened, or a new one: the mix, its name and its
-    /// history, with the mixes stored, were of the project before, and are
+    /// history, with what it stored, were of the project before, and are
     /// let go (the group stays chosen for the session). A project opened
     /// again has airfoils and runs of the same keys and numbers, so a mix
-    /// left here would be taken for one of its own, and Update mix store
-    /// over its run.
+    /// left here would be taken for one of its own.
     pub(crate) fn forget_mix(&mut self) {
-        let m = &mut self.mix;
-        (m.chosen, m.missing, m.adjusting, m.kept, m.hovered) = (vec![], vec![], None, None, None);
-        (m.name, m.named, m.names) = (String::new(), 0, vec![String::new()]);
-        (m.stores, m.stored) = (vec![], 0);
+        self.empty_mix();
+        (self.mix.stores, self.mix.stored, self.mix.waits) = (vec![], 0, false);
         self.mix.history = MixHistory(History::new(self.mix_snapshot()));
     }
 
@@ -1554,15 +1452,57 @@ impl App {
         let h = &mut self.mix.history.0;
         h.on_change(now.clone(), false, Instant::now());
         h.commit(&now);
+        // What no step of the history can take back any more is let go.
+        let oldest = h.oldest().stored;
+        self.mix.stores.iter_mut().take(oldest).rev().take_while(|s| s.is_some()).for_each(|s| *s = None);
     }
 
     /// Makes `change` one step of the mix's history: what the program
-    /// changed before it is not part of the step.
+    /// changed before it is not part of the step. For what opens, begins or
+    /// deletes a mix; a change of the mix itself is [`Self::mix_change`].
     pub(crate) fn mix_step<R>(&mut self, change: impl FnOnce(&mut Self) -> R) -> R {
+        self.take_name();
         self.mix_quietly();
         let r = change(self);
         self.mix_step_taken();
         r
+    }
+
+    /// Makes `change` of the mix one step of its history, stored in the
+    /// project with it ([`Self::store_mix`]).
+    pub(crate) fn mix_change<R>(&mut self, change: impl FnOnce(&mut Self) -> R) -> R {
+        self.mix_step(|app| {
+            let r = change(app);
+            app.store_changed();
+            r
+        })
+    }
+
+    /// Stores the mix where it is another than the history's last step.
+    pub(crate) fn store_changed(&mut self) {
+        if self.mix_snapshot() != *self.mix.history.0.current() {
+            self.store_mix();
+        }
+    }
+
+    /// Whether a name typed is not taken yet ([`Self::take_name`]).
+    pub(crate) fn name_pending(&self) -> bool {
+        self.mix.name.trim() != self.mix.history.0.current().name
+    }
+
+    /// Takes the name typed as a step of the mix's history, stored in the
+    /// project: when the field lets go of the keys, and before any other
+    /// step or a save.
+    pub(crate) fn take_name(&mut self) {
+        if !self.name_pending() {
+            return;
+        }
+        let before = self.mix.history.0.current().name.clone();
+        let typed = std::mem::replace(&mut self.mix.name, before);
+        self.mix_quietly();
+        self.mix.name = typed;
+        self.store_changed();
+        self.mix_step_taken();
     }
 
     pub fn mix_can_undo(&self) -> bool {
@@ -1573,35 +1513,42 @@ impl App {
         self.mix.history.0.can_redo()
     }
 
-    /// The mix stored that the step from `from` to `to` takes back or
-    /// again, its place in [`MixState::stores`]; none for a step of the
-    /// mix itself.
-    fn store_between(&self, (from, to): (&Snapshot, &Snapshot)) -> Option<usize> {
-        (from.stored != to.stored).then(|| from.stored.min(to.stored)).filter(|&i| i < self.mix.stores.len())
+    /// What the step from `from` to `to` stored or deleted, its places in
+    /// [`MixState::stores`]; empty for a step of the mix itself.
+    fn stores_between(&self, from: &Snapshot, to: &Snapshot) -> Range<usize> {
+        let end = from.stored.max(to.stored).min(self.mix.stores.len());
+        from.stored.min(to.stored).min(end)..end
     }
 
-    /// The mix stored that Undo would take out of the project.
-    pub(crate) fn mix_undo_stored(&self) -> Option<usize> {
+    /// Why the stores at `range` cannot be taken back or again now: an
+    /// airfoil they change is being fitted.
+    fn stores_busy(&self, range: Range<usize>) -> Option<&'static str> {
+        let busy = self.mix.stores[range].iter().flatten().any(|s| self.being_fitted(s.place().0));
+        busy.then(crate::app::busy)
+    }
+
+    /// Why Undo waits for the fit that runs.
+    pub(crate) fn mix_undo_busy(&self) -> Option<&'static str> {
         let history = &self.mix.history.0;
-        history.undo_step(history.current()).and_then(|step| self.store_between(step))
+        history.undo_step(history.current()).and_then(|(from, to)| self.stores_busy(self.stores_between(from, to)))
     }
 
-    /// The mix stored that Redo would put in the project again.
-    pub(crate) fn mix_redo_stored(&self) -> Option<usize> {
-        self.mix.history.0.redo_step().and_then(|step| self.store_between(step))
+    /// Why Redo waits for the fit that runs.
+    pub(crate) fn mix_redo_busy(&self) -> Option<&'static str> {
+        self.mix.history.0.redo_step().and_then(|(from, to)| self.stores_busy(self.stores_between(from, to)))
     }
 
-    /// Edit > Undo in Mixing: the mix as it was before its last step; a
-    /// mix stored in the project is taken back there
-    /// ([`Self::take_stored`]).
+    /// Edit > Undo in Mixing: the mix as it was before its last step, and
+    /// the project with it ([`Self::take_stored`]).
     pub fn mix_undo(&mut self) {
-        let stored = self.mix_undo_stored();
-        if stored.is_some() && self.fitting() {
-            return self.set_status(crate::app::busy());
+        self.take_name();
+        if let Some(busy) = self.mix_undo_busy() {
+            return self.set_status(busy);
         }
         let now = self.mix_snapshot();
+        let from = self.mix.history.0.current().clone();
         if let Some(state) = self.mix.history.0.undo(&now) {
-            if let Some(i) = stored {
+            for i in self.stores_between(&from, &state).rev() {
                 self.take_stored(i, true);
             }
             self.restore_mix(state);
@@ -1610,27 +1557,29 @@ impl App {
 
     /// Edit > Redo in Mixing.
     pub fn mix_redo(&mut self) {
-        let stored = self.mix_redo_stored();
-        if stored.is_some() && self.fitting() {
-            return self.set_status(crate::app::busy());
+        self.take_name();
+        if let Some(busy) = self.mix_redo_busy() {
+            return self.set_status(busy);
         }
         let now = self.mix_snapshot();
+        let from = self.mix.history.0.current().clone();
         if let Some(state) = self.mix.history.0.redo(&now) {
-            if let Some(i) = stored {
+            for i in self.stores_between(&from, &state) {
                 self.take_stored(i, false);
             }
             self.restore_mix(state);
         }
     }
 
-    /// Takes mix `i` stored in the project back (`back`) or again, and
-    /// says so. Where the project changed so that it cannot
+    /// Takes what a step stored or deleted ([`MixState::stores`]) back
+    /// (`back`) or again; the status line says of a mix added or deleted
+    /// where it went. Where the project changed so that it cannot
     /// ([`StoreStep::refusal`]), or runs deleted from the mix's airfoil
     /// can still be restored to it, the project stays as it is and the
     /// status line says why: the step is passed, so the steps before it
     /// stay within reach.
     fn take_stored(&mut self, i: usize, back: bool) {
-        let (Some(step), Some(file)) = (self.mix.stores.get_mut(i), self.projects.file.as_mut()) else { return };
+        let (Some(Some(step)), Some(file)) = (self.mix.stores.get_mut(i), self.projects.file.as_mut()) else { return };
         let (key, number) = step.place();
         let deleted = || {
             let airfoil = step.changes_airfoil().then_some(key);
@@ -1644,42 +1593,58 @@ impl App {
         if let Err(e) = step.take(file, back) {
             return self.fail(e.to_string());
         }
-        let id = match (step.name_before(), back) {
-            (None, true) => "mixing-status-add-undone",
-            (None, false) => "mixing-status-added",
-            (Some(_), true) => "mixing-status-update-undone",
-            (Some(_), false) => "mixing-status-updated",
+        let said = match (step.kind(), back) {
+            (StoreKind::Added, true) => Some("mixing-status-add-undone"),
+            (StoreKind::Added, false) => Some("mixing-status-added"),
+            (StoreKind::Deleted, true) => Some("mixing-status-delete-undone"),
+            (StoreKind::Deleted, false) => Some("mixing-status-deleted"),
+            (StoreKind::Updated, _) => None,
         };
-        let name = step.name_before().filter(|_| back).unwrap_or(step.name());
-        let status = i18n::tf(id, &[("name", name.into()), ("run", number.into())]);
+        let status = said.map(|id| i18n::tf(id, &[("name", step.name().into()), ("run", number.into())]));
         if self.projects.run(number).is_some() {
             self.mix_run_put(key, number);
         } else {
             self.rows_taken_out();
         }
-        self.set_status(status);
+        if let Some(status) = status {
+            self.set_status(status);
+        }
     }
 
     /// Puts a step of the history back, brought up to date with the
-    /// project (an airfoil it names may be gone since).
+    /// project: an airfoil it names may be gone since, and where its entry
+    /// is, the mix is a draft.
     fn restore_mix(&mut self, state: Snapshot) {
-        let Snapshot { chosen, group, adjusting, missing, named, stored } = state;
-        (self.mix.chosen, self.mix.group, self.mix.adjusting, self.mix.missing) = (chosen, group, adjusting, missing);
-        self.name_of_mix(named);
-        self.mix.stored = stored;
-        self.mix.hovered = None;
-        self.mix.index = None;
+        let Snapshot { chosen, group, entry, missing, name, named, stored } = state;
+        let m = &mut self.mix;
+        (m.chosen, m.group, m.entry, m.missing) = (chosen, group, entry, missing);
+        (m.name, m.named, m.stored) = (name, named, stored);
+        (m.hovered, m.index, m.waits) = (None, None, false);
+        if entry.is_some_and(|e| !self.holds_mix(e)) {
+            self.mix.entry = None;
+            self.mix.missing.clear();
+            self.mix.chosen.iter_mut().for_each(|c| c.gone = None);
+        }
         self.refresh_mix();
         self.mix_quietly();
     }
 
-    /// A step of the history from `from` to `to` in words: a mix stored in
-    /// the project, else what changed of the mix ([`mix_step_words`]).
+    /// A step of the history from `from` to `to` in words: a mix deleted,
+    /// else what changed of the mix ([`mix_step_words`]), else the mix
+    /// stored as it was.
     fn step_of_mix_words(&self, from: &Snapshot, to: &Snapshot) -> String {
-        match self.store_between((from, to)).map(|i| &self.mix.stores[i]) {
-            None => mix_step_words(from, to),
-            Some(step) if step.name_before().is_some() => i18n::tf("mixing-step-update", &[("run", step.place().1.into())]),
-            Some(step) => i18n::tf("mixing-step-store", &[("name", step.name().into())]),
+        let stores: Vec<&StoreStep> = self.mix.stores[self.stores_between(from, to)].iter().flatten().collect();
+        if let Some(step) = stores.iter().find(|s| s.kind() == StoreKind::Deleted) {
+            return i18n::tf("mixing-step-delete", &[("name", step.name().into())]);
+        }
+        let words = mix_step_words(from, to, stores.iter().any(|s| s.kind() == StoreKind::Added));
+        match stores.last() {
+            _ if !words.is_empty() => words,
+            Some(step) if step.kind() == StoreKind::Added => i18n::tf("mixing-step-store", &[("name", step.name().into())]),
+            Some(step) => i18n::tf("mixing-step-update", &[("run", step.place().1.into())]),
+            // A source gone taken off a mix that is none without it.
+            None if to.missing.len() < from.missing.len() => i18n::tf("mixing-step-remove-several", &[("count", (from.missing.len() - to.missing.len()).into())]),
+            None => words,
         }
     }
 
@@ -1707,9 +1672,12 @@ impl App {
         }
     }
 
-    /// Why an airfoil cannot be added to the mix: it is in it already, or
-    /// it has no fit of the group.
+    /// Why an airfoil cannot be added to the mix: it is in it already, it is
+    /// the mix itself, or it has no fit of the group.
     pub fn mix_add_refusal(&self, airfoil: AirfoilKey) -> Option<String> {
+        if self.mix.entry.is_some_and(|e| e.airfoil == airfoil) {
+            return Some(i18n::t("mixing-popup-itself"));
+        }
         if self.mix.chosen.iter().any(|c| c.airfoil == airfoil) {
             return Some(i18n::t("mixing-popup-chosen"));
         }
@@ -1724,12 +1692,12 @@ impl App {
     /// weight is taken from the unlocked weights only ([`radar::add`]).
     /// One without a fit of the group joins left out of the mix.
     pub fn choose_airfoil(&mut self, airfoil: AirfoilKey) -> bool {
-        if self.mix.chosen.iter().any(|c| c.airfoil == airfoil) {
+        if self.mix.chosen.iter().any(|c| c.airfoil == airfoil) || self.mix.entry.is_some_and(|e| e.airfoil == airfoil) {
             return false;
         }
         let Some(a) = self.projects.airfoil_arc(airfoil) else { return false };
         let name = a.outline.display_name().to_string();
-        self.mix_step(|app| {
+        self.mix_change(|app| {
             let active: Vec<usize> = app.mix_active().into_iter().map(|(i, _)| i).collect();
             let fitted = !app.mix_fits_of(airfoil).is_empty();
             let (mut w, mut l) = weights_of(&app.mix.chosen, &active);
@@ -1753,7 +1721,7 @@ impl App {
         if i >= self.mix.chosen.len() {
             return;
         }
-        self.mix_step(|app| {
+        self.mix_change(|app| {
             let active: Vec<usize> = app.mix_active().into_iter().map(|(k, _)| k).collect();
             if let Some(k) = active.iter().position(|&a| a == i) {
                 let (mut w, mut l) = weights_of(&app.mix.chosen, &active);
@@ -1764,19 +1732,19 @@ impl App {
             app.mix.chosen.remove(i);
             app.mix.hovered = None;
             app.mix.changed = true;
-            app.end_emptied_adjusting();
+            app.end_emptied_mix();
             app.refresh_mix();
         });
     }
 
-    /// Takes source `k` of the stored mix being adjusted, whose airfoil is
-    /// gone, off the list.
+    /// Takes source `k` of the stored mix, whose airfoil is gone, off the
+    /// list.
     pub fn remove_missing(&mut self, k: usize) {
         if k < self.mix.missing.len() {
-            self.mix_step(|app| {
+            self.mix_change(|app| {
                 app.mix.missing.remove(k);
                 app.mix.changed = true;
-                app.end_emptied_adjusting();
+                app.end_emptied_mix();
             });
         }
     }
@@ -1788,7 +1756,7 @@ impl App {
         if unfitted.is_empty() && self.mix.missing.is_empty() {
             return;
         }
-        self.mix_step(|app| {
+        self.mix_change(|app| {
             let mut k = 0;
             app.mix.chosen.retain(|_| {
                 k += 1;
@@ -1797,23 +1765,24 @@ impl App {
             app.mix.missing.clear();
             app.mix.hovered = None;
             app.mix.changed = true;
-            app.end_emptied_adjusting();
+            app.end_emptied_mix();
             app.refresh_mix();
         });
     }
 
-    /// A stored mix whose every airfoil was taken off the list is no
-    /// longer adjusted.
-    fn end_emptied_adjusting(&mut self) {
+    /// A mix whose every airfoil was taken off the list is an empty draft:
+    /// its entry stays in the project as it was.
+    fn end_emptied_mix(&mut self) {
         if self.mix.chosen.is_empty() && self.mix.missing.is_empty() {
-            self.end_adjusting();
+            self.mix.entry = None;
+            self.mix.name.clear();
         }
     }
 
     /// Equal weights: the unlocked airfoils mixed get equal shares of what
     /// the locked leave ([`radar::equalize`]).
     pub fn equal_mix_weights(&mut self) -> bool {
-        self.mix_step(|app| {
+        self.mix_change(|app| {
             let active: Vec<usize> = app.mix_active().into_iter().map(|(i, _)| i).collect();
             let (mut w, l) = weights_of(&app.mix.chosen, &active);
             let changed = radar::equalize(&mut w, &l);
@@ -1838,7 +1807,7 @@ impl App {
     pub fn set_mix_weight(&mut self, i: usize, value: f64) -> bool {
         let active: Vec<usize> = self.mix_active().into_iter().map(|(k, _)| k).collect();
         let Some(k) = active.iter().position(|&a| a == i) else { return false };
-        self.mix_step(|app| {
+        self.mix_change(|app| {
             let (mut w, l) = weights_of(&app.mix.chosen, &active);
             let changed = radar::set_weight(&mut w, &l, k, value);
             write_back(&mut app.mix.chosen, &active, &w, &l);
@@ -1852,7 +1821,7 @@ impl App {
     pub fn set_mix_locked(&mut self, i: usize, on: bool) -> bool {
         let active: Vec<usize> = self.mix_active().into_iter().map(|(k, _)| k).collect();
         let Some(k) = active.iter().position(|&a| a == i) else { return false };
-        self.mix_step(|app| {
+        self.mix_change(|app| {
             let (w, mut l) = weights_of(&app.mix.chosen, &active);
             let changed = radar::set_locked(&mut l, k, on);
             write_back(&mut app.mix.chosen, &active, &w, &l);
@@ -1861,24 +1830,22 @@ impl App {
         })
     }
 
-    /// Mixes fit `run` of chosen airfoil `i`: none, its newest of the group.
-    /// The notice of a run gone is let go for it: the fit is chosen.
-    pub fn set_mix_run(&mut self, i: usize, run: Option<u32>) {
-        self.mix_step(|app| {
-            if let Some(c) = app.mix.chosen.get_mut(i) {
-                if c.run != run || c.gone.is_some() {
-                    c.run = run;
-                    c.gone = None;
+    /// Mixes fit `run` of each chosen airfoil `i` of `fits`. The notice of a
+    /// run gone is let go for it: the fit is chosen.
+    pub fn set_mix_runs(&mut self, fits: &[(usize, u32)]) {
+        self.mix_change(|app| {
+            for &(i, run) in fits {
+                if let Some(c) = app.mix.chosen.get_mut(i).filter(|c| c.run != Some(run)) {
+                    (c.run, c.gone) = (Some(run), None);
                     app.mix.changed = true;
                 }
             }
-            app.refresh_mix();
         });
     }
 
     /// Mixes the fits of `group`, remembered for the session.
     pub fn set_mix_group(&mut self, group: MixGroup) {
-        self.mix_step(|app| {
+        self.mix_change(|app| {
             if app.mix_group() != Some(group) {
                 app.mix.changed = true;
             }
@@ -1901,7 +1868,7 @@ impl App {
 
     /// The mix column: its head (the mode's tabs and the state line), the
     /// group mixed and what is measured of the mix (they scroll), and
-    /// under them Add to project, the column's last control.
+    /// under them where the project holds the mix.
     pub fn mix_column(&mut self, ui: &mut Ui) {
         let p = self.palette.clone();
         let grid = SettingsGrid::of(ui.ctx());
@@ -1970,19 +1937,14 @@ impl App {
         }
     }
 
-    /// The state line: "3 airfoils, degree 3, 2 sections"; while a stored
-    /// mix is adjusted, "Adjusting run 7: 3 airfoils, ...".
+    /// The state line: "3 airfoils, degree 3, 2 sections".
     pub fn mix_state_line(&self) -> String {
         let Some(group) = self.mix_group() else { return i18n::t("mixing-state-no-fits") };
         let n = self.mix_active().len();
         if self.mix.chosen.is_empty() {
             return i18n::t("mixing-state-empty");
         }
-        let line = self.group_words("mixing-state", group, &[("airfoils", n.into())]);
-        match self.mix.adjusting {
-            Some(a) => i18n::tf("mixing-state-adjusting", &[("run", a.run.into()), ("state", line.into())]),
-            None => line,
-        }
+        self.group_words("mixing-state", group, &[("airfoils", n.into())])
     }
 
     /// The column's head: the tabs, the button that hides the column in
@@ -2053,8 +2015,8 @@ impl App {
             }
         }
         ui.add_space(size::CONTROL_GAP);
-        // The name: not a step of the mix's history (the field keeps its
-        // own while it has the keys).
+        // The name: a step of the mix's history once the field lets go of
+        // the keys.
         let tip = i18n::t("mixing-name-tip");
         let row = Self::mix_row(ui, &p, i18n::s("mixing-label-name"), &tip, size::CONTROL_HEIGHT);
         let hint = self.blended_mix_name();
@@ -2067,9 +2029,13 @@ impl App {
             info.label = Some(label.to_string());
             info
         });
+        let typing = field.has_focus();
         field.on_hover_text(&tip);
         if name != self.mix.name {
             self.mix.name = name;
+        }
+        if !typing {
+            self.take_name();
         }
         ui.add_space(size::INSET);
     }
@@ -2156,75 +2122,58 @@ impl App {
         ui.add_space(size::INSET);
     }
 
-    /// The column's bottom area: what the primary button does, or why it
-    /// is not available, then the button, the column's last control: Add
-    /// to project, or while a stored mix is adjusted, Add as new airfoil
-    /// and under it Update mix.
+    /// The column's bottom area: where the project holds the mix, after a
+    /// check, and Show in project; of a draft, what it lacks to be a mix.
+    /// Where the mix is another than its entry by what changed in the
+    /// project (a source fitted again, or gone), or has none, a button
+    /// stores it as it is now.
     fn mix_area(&mut self, ui: &mut Ui) {
         let p = self.palette.clone();
         ui.spacing_mut().item_spacing.y = 0.0;
         let reach = ui.available_width() - size::CONTROL_GAP - size::CONTROL_HEIGHT;
-        let add_why = self.add_why_not();
-        let adjusting = self.mix.adjusting;
-        let stored = if self.mix_why_not().is_none() { self.mix_in_project() } else { None };
-        let (why, plan) = match adjusting {
-            Some(a) => {
-                let why = self.update_why_not();
-                let plan = why.clone().unwrap_or_else(|| i18n::tf("mixing-plan-update", &[("run", a.run.into())]));
-                (why, plan)
-            }
-            None => (add_why.clone(), add_why.clone().unwrap_or_else(|| i18n::t("mixing-plan"))),
-        };
-        match stored {
-            // The mix is in the project: said in ink after a check, where
-            // the click that added it was.
-            Some(number) => {
-                let words = self.in_project_words(number);
-                let indent = size::CHECK_BOX + size::CONTROL_GAP;
-                let galley = crate::sidebar::wrapped(ui, &words, reach - indent, size::PLAN_LINES, p.ink);
-                let line = galley.rows.first().map_or(typeface::MICRO_LINE, |r| r.height());
-                ui.horizontal_top(|ui| {
-                    ui.spacing_mut().item_spacing.x = size::CONTROL_GAP;
-                    let (mark, _) = ui.allocate_exact_size(Vec2::new(size::CHECK_BOX, line), Sense::hover());
-                    Glyph::Check.paint(ui.painter(), mark.center(), size::CHECK_BOX, p.ink);
-                    ui.add(egui::Label::new(galley).selectable(false)).on_hover_text(&words);
-                });
-            }
-            None => {
-                let galley = crate::sidebar::wrapped(ui, &plan, reach, size::PLAN_LINES, p.pencil);
-                ui.add(egui::Label::new(galley).selectable(false)).on_hover_text(&plan);
-            }
+        let why = self.no_mix_why();
+        let entry = self.mix.entry;
+        // (What a drag changes is stored when it ends.)
+        let held = entry.filter(|&e| self.mix.dragging || (why.is_none() && self.mix_unchanged(e)));
+        if let Some(e) = held {
+            let words = self.in_project_words(e.run);
+            let indent = size::CHECK_BOX + size::CONTROL_GAP;
+            let galley = crate::sidebar::wrapped(ui, &words, reach - indent, size::PLAN_LINES, p.ink);
+            let line = galley.rows.first().map_or(typeface::MICRO_LINE, |r| r.height());
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = size::CONTROL_GAP;
+                let (mark, _) = ui.allocate_exact_size(Vec2::new(size::CHECK_BOX, line), Sense::hover());
+                Glyph::Check.paint(ui.painter(), mark.center(), size::CHECK_BOX, p.ink);
+                ui.add(egui::Label::new(galley).selectable(false)).on_hover_text(&words);
+            });
+        } else {
+            let words = match (entry, &why) {
+                (Some(e), Some(_)) => i18n::tf("mixing-plan-kept", &[("run", e.run.into())]),
+                (Some(e), None) => i18n::tf("mixing-plan-update", &[("run", e.run.into())]),
+                (None, Some(why)) => why.clone(),
+                (None, None) => i18n::t("mixing-plan"),
+            };
+            let galley = crate::sidebar::wrapped(ui, &words, reach, size::PLAN_LINES, p.pencil);
+            ui.add(egui::Label::new(galley).selectable(false)).on_hover_text(&words);
         }
         ui.add_space(size::CELL_PADDING);
-        if let Some(number) = stored {
+        if held.is_none() && why.is_none() {
+            let (label, tip) = match entry {
+                Some(e) => (i18n::s("mixing-update"), i18n::tf("mixing-update-tip", &[("run", e.run.into())])),
+                None => (i18n::s("mixing-add-to-project"), i18n::t("mixing-add-to-project-tip")),
+            };
+            if widgets::push_button_sized(ui, &p, true, label, reach).on_hover_text(tip).clicked() {
+                self.update_mix();
+            }
+            if entry.is_some() {
+                ui.add_space(size::CONTROL_GAP);
+            }
+        }
+        if let Some(e) = entry {
             let show = widgets::push_button_sized(ui, &p, true, i18n::s("mixing-show-in-project"), reach);
-            if show.on_hover_text(i18n::tf("mixing-show-in-project-tip", &[("run", number.into())])).clicked() {
-                self.show_in_project(number);
+            if show.on_hover_text(i18n::tf("mixing-show-in-project-tip", &[("run", e.run.into())])).clicked() {
+                self.show_in_project(e.run);
             }
-            ui.add_space(size::CONTROL_GAP);
-        }
-        let Some(a) = adjusting else {
-            let tip = why.clone().unwrap_or_else(|| i18n::t("mixing-add-to-project-tip"));
-            let response = widgets::primary_button(ui, &p, i18n::s("mixing-add-to-project"), reach, why.is_none());
-            if response.on_hover_text(tip).clicked() {
-                self.add_mix_to_project();
-            }
-            return;
-        };
-        let add_tip = add_why.clone().unwrap_or_else(|| i18n::tf("mixing-add-as-new-tip", &[("run", a.run.into())]));
-        let add = widgets::push_button_sized(ui, &p, add_why.is_none(), i18n::s("mixing-add-as-new"), reach);
-        let add = match &add_why {
-            Some(w) => add.on_disabled_hover_text(w),
-            None => add.on_hover_text(add_tip),
-        };
-        if add.clicked() {
-            self.add_mix_to_project();
-        }
-        ui.add_space(size::CONTROL_GAP);
-        let tip = why.clone().unwrap_or_else(|| i18n::tf("mixing-update-tip", &[("run", a.run.into())]));
-        let response = widgets::primary_button(ui, &p, i18n::s("mixing-update"), reach, why.is_none());
-        if response.on_hover_text(tip).clicked() {
-            self.update_mix();
         }
     }
 }
@@ -2245,7 +2194,7 @@ mod tests {
         };
         let unfitted = [("n", 1.into()), ("m", 3.into()), ("names", "naca4415".into())];
         with_locale(Locale::En, || {
-            assert_eq!(group("mixing-why-fewer", 1, &[]), "Choose two airfoils or more with a fit of degree 5 and 1 section");
+            assert_eq!(group("mixing-why-fewer", 1, &[]), "Choose two airfoils or more with a fit of degree 5 and 1 section: their mix is in the project at once");
             assert_eq!(group("mixing-popup-no-fit", 1, &[]), "No fit with degree 5 and 1 section");
             assert_eq!(group("mixing-unfitted-row", 2, &[]), "No fit with degree 5 and 2 sections: left out of the mix");
             assert_eq!(group("mixing-unfitted", 1, &unfitted), "1 of 3 airfoils has no fit with degree 5 and 1 section: naca4415");
@@ -2254,10 +2203,24 @@ mod tests {
             assert_eq!(i18n::tf("mixing-missing-notice", &[("n", 1.into()), ("names", "naca0012".into())]), "naca0012 is no longer in the project: left out of the mix");
         });
         with_locale(Locale::De, || {
-            assert_eq!(group("mixing-why-fewer", 1, &[]), "Zwei oder mehr Profile mit einer Anpassung vom Grad 5 mit 1 Abschnitt wählen");
+            assert_eq!(group("mixing-why-fewer", 1, &[]), "Zwei oder mehr Profile mit einer Anpassung vom Grad 5 mit 1 Abschnitt wählen: die Mischung ist sofort im Projekt");
             assert_eq!(group("mixing-unfitted", 1, &unfitted), "1 von 3 Profilen hat keine Anpassung vom Grad 5 mit 1 Abschnitt: naca4415");
             assert_eq!(group("mixing-popup-no-fit", 3, &[]), "Keine Anpassung vom Grad 5 mit 3 Abschnitten");
         });
+    }
+
+    /// A name is told from its numbered ones, and they from others.
+    #[test]
+    fn a_numbered_name_is_of_its_base() {
+        use spline_airfoil_designer::i18n::{with_locale, Locale};
+        for locale in [Locale::En, Locale::De] {
+            with_locale(locale, || {
+                for (name, of) in [("naca", true), ("naca (2)", true), ("naca (13)", true), ("naca (1)", false), ("naca (x)", false), ("nacae (2)", false), ("nac", false)] {
+                    assert_eq!(numbered_of("naca", name), of, "{name}");
+                }
+                assert!(!numbered_of("", "naca") && !numbered_of("", " (2)"));
+            });
+        }
     }
 
     /// The mode is kept by its name; anything else is Fitting.
