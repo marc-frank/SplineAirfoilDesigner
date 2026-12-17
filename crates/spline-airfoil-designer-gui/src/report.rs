@@ -517,7 +517,6 @@ impl App {
             let c = self.report_content();
             // The header (the run, what it is, its verdict) is the first
             // part of the content: it scrolls away with the groups.
-            crate::theme::scroll_handles(&mut inside, &p);
             let mut action = None;
             egui::ScrollArea::vertical().id_salt("report_tab").auto_shrink([false, false]).show(&mut inside, |ui| {
                 egui::Frame::new().inner_margin(egui::Margin::same(size::INSET as i8)).show(ui, |ui| {

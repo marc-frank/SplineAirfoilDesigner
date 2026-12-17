@@ -1914,6 +1914,7 @@ impl App {
             // where the window is too short for that.
             let free = ui.available_rect_before_wrap().height();
             let mut chart = 0.0;
+            widgets::scroll_in_the_inset(ui);
             let scrolled = egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 self.mix_spline_group(ui);

@@ -10813,7 +10813,7 @@ fn new_runs_below_are_counted_by_the_round_button() {
     let at = button(&h).expect("the round button");
     let rows = h.state().explorer.table_rect;
     assert_eq!(at.width(), crate::theme::size::CONTROL_HEIGHT);
-    assert!((at.center().x - rows.center().x).abs() <= crate::theme::size::RULER / 2.0 + 1.0, "{at:?} at the middle of {rows:?}");
+    assert!((at.center().x - rows.center().x).abs() <= crate::theme::size::SCROLL_BAR / 2.0 + 1.0, "{at:?} at the middle of {rows:?}");
     assert!(at.bottom() < rows.bottom() && at.bottom() > rows.bottom() - 2.0 * crate::theme::size::CONTROL_HEIGHT, "{at:?} at the foot of {rows:?}");
     shot(&mut h, "log_new_runs_below");
     // Scrolled down a little: fewer below.
@@ -10926,7 +10926,7 @@ fn the_log_follows_a_batchs_runs() {
     assert!(rects_of(&h, "3 new runs below. Ctrl+End shows them").len() == 1, "its tooltip and name count them");
     let button = follow_button(&h).expect("the round button");
     let rows = h.state().explorer.table_rect;
-    assert!(button.bottom() < rows.bottom() && (button.center().x - rows.center().x).abs() <= crate::theme::size::RULER / 2.0 + 1.0, "{button:?} at the middle of the foot of {rows:?}");
+    assert!(button.bottom() < rows.bottom() && (button.center().x - rows.center().x).abs() <= crate::theme::size::SCROLL_BAR / 2.0 + 1.0, "{button:?} at the middle of the foot of {rows:?}");
     assert_eq!(button.width(), crate::theme::size::CONTROL_HEIGHT);
     shot(&mut h, "log_scrolled_away_from_a_batch");
     // The button: the newest in view again, followed, and the keys with
@@ -15605,4 +15605,156 @@ fn readme_media() {
     align(&mut h);
     frame(&mut h, &mut n, &mut saving);
     eprintln!("the search took {took:?} in the window ({saving:?} saving frames), {n} frames; {}", h.state().status);
+}
+
+/// The scroll bars the window draws, checked:
+/// each shows its thumb with no pointer on it, in the one colour, 6 wide,
+/// with the one corner, on its bar.
+fn scroll_bars(h: &mut Harness<'static, App>, what: &str) -> Vec<egui::Rect> {
+    use egui_kittest::kittest::{NodeT, Queryable};
+    h.input_mut().events.push(egui::Event::PointerGone);
+    // As long as egui takes to grow a bar that has just come.
+    h.run_steps(30);
+    shot(h, &format!("bar_{}", what.replace(' ', "_")));
+    fn walk(shape: &egui::Shape, clip: egui::Rect, color: egui::Color32, out: &mut Vec<(egui::Rect, egui::CornerRadius)>) {
+        match shape {
+            egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| walk(s, clip, color, out)),
+            egui::Shape::Rect(r) if r.fill == color && clip.expand(0.1).contains_rect(r.rect) => out.push((r.rect, r.corner_radius)),
+            _ => {}
+        }
+    }
+    let mut thumbs = Vec::new();
+    let color = h.state().palette.scroll_thumb;
+    h.output().shapes.iter().for_each(|c| walk(&c.shape, c.clip_rect, color, &mut thumbs));
+    let bars: Vec<egui::Rect> = h
+        .query_all_by_role(egui::accesskit::Role::ScrollBar)
+        .filter_map(|n| n.accesskit_node().bounding_box())
+        .map(|b| egui::Rect::from_min_max(egui::pos2(b.x0 as f32, b.y0 as f32), egui::pos2(b.x1 as f32, b.y1 as f32)))
+        .collect();
+    assert_eq!(bars.len(), thumbs.len(), "{what}: a thumb on every bar: {bars:?}, {thumbs:?}");
+    for bar in &bars {
+        let (thumb, radius) = thumbs.iter().find(|(t, _)| bar.expand(0.1).contains_rect(*t)).unwrap_or_else(|| panic!("{what}: no thumb on {bar:?}: {thumbs:?}"));
+        assert!((thumb.width().min(thumb.height()) - 6.0).abs() < 0.1, "{what}: {thumb:?}");
+        assert!(thumb.width().max(thumb.height()) >= crate::theme::size::SCROLL_HANDLE_MIN - 0.1, "{what}: {thumb:?}");
+        assert_eq!(*radius, crate::widgets::control_radius(), "{what}");
+    }
+    bars
+}
+
+/// Every place that scrolls, scrolling: its bars look the same, and show
+/// without the pointer on them ([`scroll_bars`]).
+#[test]
+fn every_scroll_bar_looks_the_same_and_shows_without_the_pointer() {
+    use crate::dialogs::Dialog;
+    use egui::accesskit::Role;
+    use egui_kittest::kittest::Queryable;
+    for mode in [crate::theme::ThemeMode::Light, crate::theme::ThemeMode::Dark] {
+        let tag = if mode == crate::theme::ThemeMode::Light { "light" } else { "dark" };
+        let name = |what: &str| format!("{what} {tag}");
+        let (mut h, ids) = library_of_60();
+        h.state_mut().set_theme(Some(mode), Some(0));
+        h.state_mut().set_motion(0, 0);
+        h.set_size(egui::vec2(1500.0, 560.0));
+        let run = h.state().projects.runs()[0].number;
+        h.state_mut().select_run(Row::Run(run));
+        h.state_mut().explorer.hidden.clear();
+        // The settings column, the report, and the log's two.
+        assert_eq!(scroll_bars(&mut h, &name("rows")).len(), 4);
+        h.state_mut().set_log_view(1);
+        assert_eq!(scroll_bars(&mut h, &name("columns")).len(), 4);
+        h.state_mut().set_log_view(0);
+        h.state_mut().set_report_tab(1);
+        assert_eq!(scroll_bars(&mut h, &name("points")).len(), 4);
+        h.set_size(egui::vec2(1500.0, 950.0));
+        h.run_steps(3);
+        let window = scroll_bars(&mut h, &name("window")).len();
+        // What opens over the window, each with one bar more.
+        let head = egui::Rect::from_min_size(h.state().explorer.table_rect.min, egui::vec2(116.0, 25.0));
+        h.state_mut().open_column_popup(crate::runs::AIRFOIL_COLUMN, head);
+        assert_eq!(scroll_bars(&mut h, &name("column popup")).len(), window + 1);
+        h.state_mut().explorer.close_popup();
+        for i in 0..60 {
+            h.state_mut().set_status(format!("Message {i}"));
+        }
+        h.state_mut().messages.set_open(true);
+        assert_eq!(scroll_bars(&mut h, &name("messages")).len(), window + 1);
+        h.state_mut().messages.set_open(false);
+        h.state_mut().toggle_shortcuts();
+        assert_eq!(scroll_bars(&mut h, &name("shortcuts")).len(), window + 1);
+        h.state_mut().shortcuts = None;
+        h.state_mut().dialog = Some(Dialog::About { licence: true });
+        assert_eq!(scroll_bars(&mut h, &name("licence")).len(), window + 1);
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let notes = "- A line of the notes\n".repeat(80);
+            let release = crate::update::Release { version: "9.9.9".into(), notes, file: None };
+            h.state_mut().dialog = Some(Dialog::Update(crate::update::UpdateDialog { release, download: None, failed: None }));
+            assert_eq!(scroll_bars(&mut h, &name("update")).len(), window + 1);
+        }
+        h.state_mut().dialog = None;
+        // The load windows: many mistakes, many files.
+        let mut text = String::from("typed\n");
+        for q in spline_airfoil_designer::bspline_varpro::airfoil::Naca4::new("2412", true).unwrap().points(41) {
+            let line = format!("{:.6} {:.6}\n", q.x, q.y);
+            text.push_str(&line.repeat(2));
+        }
+        h.state_mut().paste_text(&text);
+        h.run_steps(3);
+        assert!(matches!(h.state().dialog, Some(Dialog::ReadReport(_))));
+        assert_eq!(scroll_bars(&mut h, &name("mistakes")).len(), window + 1);
+        h.state_mut().dialog = None;
+        let folder = many_airfoils(60);
+        h.state_mut().open_airfoil_paths(&[folder.path().to_path_buf()]);
+        for _ in 0..400 {
+            h.run_steps(1);
+            if matches!(h.state().dialog, Some(Dialog::LoadMany(_))) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert_eq!(scroll_bars(&mut h, &name("files")).len(), window + 1);
+        h.state_mut().dialog = None;
+        // The junctions the chain has no room for.
+        h.state_mut().settings.sections.value.set(16);
+        h.run_steps(3);
+        let before = scroll_bars(&mut h, &name("chain")).len();
+        h.get_by_label("More junctions").click();
+        assert_eq!(scroll_bars(&mut h, &name("junctions")).len(), before + 1);
+        key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+        h.state_mut().settings.sections.value.set(2);
+        // The chart's list of columns.
+        h.state_mut().set_log_view(2);
+        h.run_steps(3);
+        let before = scroll_bars(&mut h, &name("chart")).len();
+        h.get_by_role_and_label(Role::ComboBox, "X axis").click();
+        assert_eq!(scroll_bars(&mut h, &name("chart axis")).len(), before + 1);
+        key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+        h.state_mut().set_log_view(0);
+        // Mixing: the column, the airfoils mixed, the list to add from and
+        // the stored mixes.
+        h.state_mut().set_mode(crate::mixing::Mode::Mixing);
+        for &id in &ids[..20] {
+            h.state_mut().choose_airfoil(id);
+        }
+        h.set_size(egui::vec2(1500.0, 560.0));
+        assert!(!scroll_bars(&mut h, &name("mixing")).is_empty());
+        h.set_size(egui::vec2(1500.0, 950.0));
+        h.run_steps(3);
+        let before = scroll_bars(&mut h, &name("mixing tall")).len();
+        h.get_by_label("Add airfoil").click();
+        assert_eq!(scroll_bars(&mut h, &name("add airfoil")).len(), before + 1);
+        key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+        h.run_steps(3);
+        for k in 0..14 {
+            assert!(h.state_mut().set_mix_weight(0, 0.1 + 0.05 * k as f64));
+            h.run_steps(1);
+            h.state_mut().add_mix_to_project();
+            h.run_steps(2);
+        }
+        h.state_mut().new_mix();
+        h.run_steps(3);
+        let before = scroll_bars(&mut h, &name("mixing empty")).len();
+        h.get_by_role_and_label(Role::Button, "Adjust a stored mix").click();
+        assert_eq!(scroll_bars(&mut h, &name("stored mixes")).len(), before + 1);
+    }
 }

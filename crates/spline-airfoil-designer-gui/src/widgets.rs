@@ -554,10 +554,29 @@ fn checkbox_body(ui: &mut Ui, p: &Palette, checked: &mut bool, partly: bool, tex
 
 /// A scroll bar in `track`, down it or (`sideways`) along it, for a view
 /// showing `view` of `content` from `offset`: the scroll thumb, the edge
-/// grey under the pointer. Dragging the handle or clicking the track (a
-/// page) returns the new offset.
+/// grey under the pointer. Dragging the thumb or clicking the track (a
+/// page) returns the new offset. egui's own bars (`ScrollArea`) look the
+/// same (`theme::install`).
 #[allow(clippy::too_many_arguments)]
 pub fn scroll_bar(ui: &mut Ui, p: &Palette, id: egui::Id, track: egui::Rect, offset: f32, content: f32, view: f32, sideways: bool) -> Option<f32> {
+    scroll_thumb(ui, p, id, track, offset, content, view, sideways).map(|to| match to {
+        ThumbMove::Dragged(to) | ThumbMove::Clicked { page: to, .. } => to,
+    })
+}
+
+/// What the pointer did on a scroll bar ([`scroll_thumb`]).
+enum ThumbMove {
+    /// The thumb dragged, to this offset.
+    Dragged(f32),
+    /// The track clicked at `at` along it, where a page that way leads to
+    /// the offset `page`.
+    Clicked { at: f32, page: f32 },
+}
+
+/// The thumb of every scroll bar the app draws itself, and what the pointer
+/// does with it.
+#[allow(clippy::too_many_arguments)]
+fn scroll_thumb(ui: &mut Ui, p: &Palette, id: egui::Id, track: egui::Rect, offset: f32, content: f32, view: f32, sideways: bool) -> Option<ThumbMove> {
     let range = (content - view).max(0.0);
     if range <= 0.0 {
         return None;
@@ -565,7 +584,7 @@ pub fn scroll_bar(ui: &mut Ui, p: &Palette, id: egui::Id, track: egui::Rect, off
     // Along the bar and across it.
     let along = |v: Vec2| if sideways { v.x } else { v.y };
     let place = |along: f32, across: f32| if sideways { Vec2::new(along, across) } else { Vec2::new(across, along) };
-    let inner = track.shrink(size::SCROLL_HANDLE_MARGIN);
+    let inner = thumb_track(track, sideways);
     let room = along(inner.size());
     let length = (room * view / content).max(size::SCROLL_HANDLE_MIN).min(room);
     let travel = (room - length).max(1.0);
@@ -574,18 +593,43 @@ pub fn scroll_bar(ui: &mut Ui, p: &Palette, id: egui::Id, track: egui::Rect, off
     let handle = egui::Rect::from_min_size(inner.min + place(start, 0.0), place(length, across));
     // Neither is a Tab stop: the keys scroll the view they belong to.
     let track_response = ui.interact(track, id.with("track"), Sense::CLICK);
+    track_response.widget_info(|| egui::WidgetInfo::new(egui::Role::ScrollBar));
     let response = ui.interact(handle, id.with("handle"), Sense::DRAG);
     let color = if response.hovered() || response.dragged() { p.edge } else { p.scroll_thumb };
     ui.painter().rect_filled(handle, control_radius(), color);
     if response.dragged() {
-        return Some((offset + along(response.drag_delta()) * range / travel).clamp(0.0, range));
+        return Some(ThumbMove::Dragged((offset + along(response.drag_delta()) * range / travel).clamp(0.0, range)));
     }
     if track_response.clicked() {
         let at = along(track_response.interact_pointer_pos()?.to_vec2());
         let page = if at < along(handle.min.to_vec2()) { -view } else { view };
-        return Some((offset + page).clamp(0.0, range));
+        return Some(ThumbMove::Clicked { at, page: (offset + page).clamp(0.0, range) });
     }
     None
+}
+
+/// Where a scroll bar's thumb runs in its `track` (and a ruler's ticks
+/// are): its whole length, a margin in from its sides.
+pub fn thumb_track(track: egui::Rect, sideways: bool) -> egui::Rect {
+    let margin = size::SCROLL_HANDLE_MARGIN;
+    track.shrink2(if sideways { Vec2::new(0.0, margin) } else { Vec2::new(margin, 0.0) })
+}
+
+/// The scroll bar of a left column's form (the settings, the mix) stands in
+/// the column's right inset, at the place and with the look it has
+/// elsewhere, but takes no width: the form's controls end on the right edge
+/// of the area pinned under it whether it scrolls or not.
+pub fn scroll_in_the_inset(ui: &mut Ui) {
+    let scroll = &mut ui.spacing_mut().scroll;
+    *scroll = egui::style::ScrollStyle {
+        floating: true,
+        floating_width: scroll.bar_width,
+        floating_allocated_width: 0.0,
+        dormant_handle_opacity: 1.0,
+        active_handle_opacity: 1.0,
+        interact_handle_opacity: 1.0,
+        ..*scroll
+    };
 }
 
 /// The width of a number field that can show `texts` (its least and
@@ -2244,55 +2288,29 @@ pub fn overview_ruler(
     marks: &[RulerMark],
 ) -> Option<f32> {
     let content = rows as f32 * row_height;
-    let range = (content - view).max(0.0);
-    let inner = ruler_inner(track);
+    let inner = thumb_track(track, false);
     let painter = ui.painter().with_clip_rect(track);
-    let place = |mark: &RulerMark| {
-        let (top, bottom) = (inner.top() + mark.top, inner.top() + mark.bottom);
-        match mark.kind {
-            RulerTick::Attention => (egui::Rect::from_x_y_ranges(inner.x_range(), top..=bottom), p.alert),
-            RulerTick::Selected => (egui::Rect::from_x_y_ranges(inner.center().x..=inner.right(), top..=bottom), p.pencil),
-            RulerTick::Shown => (egui::Rect::from_x_y_ranges(inner.x_range(), top..=bottom), p.ink),
-        }
-    };
     for mark in marks {
-        let (rect, color) = place(mark);
-        painter.rect_filled(rect, 0.0, color);
+        let (top, bottom) = (inner.top() + mark.top, inner.top() + mark.bottom);
+        let (x, color) = match mark.kind {
+            RulerTick::Attention => (inner.x_range(), p.alert),
+            RulerTick::Selected => (egui::Rangef::new(inner.center().x, inner.right()), p.pencil),
+            RulerTick::Shown => (inner.x_range(), p.ink),
+        };
+        painter.rect_filled(egui::Rect::from_x_y_ranges(x, top..=bottom), 0.0, color);
     }
-    if range <= 0.0 {
-        return None;
-    }
-    let room = inner.height();
-    let length = (room * view / content).max(size::SCROLL_HANDLE_MIN).min(room);
-    let travel = (room - length).max(1.0);
-    let handle = egui::Rect::from_min_size(egui::pos2(inner.left(), inner.top() + travel * (offset / range).clamp(0.0, 1.0)), Vec2::new(inner.width(), length));
-    // Neither is a Tab stop: the keys scroll the view they belong to.
-    let track_response = ui.interact(track, id.with("track"), Sense::CLICK);
-    let response = ui.interact(handle, id.with("handle"), Sense::DRAG);
-    let color = if response.hovered() || response.dragged() { p.edge } else { p.ruler_thumb };
-    painter.rect_filled(handle, control_radius(), color);
-    if response.dragged() {
-        return Some((offset + response.drag_delta().y * range / travel).clamp(0.0, range));
-    }
-    if track_response.clicked() {
-        let at = track_response.interact_pointer_pos()?.y;
-        // On a tick: its row (the one at the click, of a merged tick), in
-        // the middle of the view.
-        let distance = |m: &RulerMark| (inner.top() + m.top - at).max(at - inner.top() - m.bottom).max(0.0);
-        let near = marks.iter().map(|m| (m, distance(m))).filter(|(_, d)| *d <= 3.0).min_by(|a, b| a.1.total_cmp(&b.1));
-        if let Some((mark, _)) = near {
-            let row = (((at - inner.top()) / room * rows as f32).floor().max(0.0) as usize).clamp(*mark.rows.start(), *mark.rows.end());
-            return Some((row as f32 * row_height - (view - row_height) / 2.0).clamp(0.0, range));
+    match scroll_thumb(ui, p, id, track, offset, content, view, false)? {
+        ThumbMove::Dragged(to) => Some(to),
+        ThumbMove::Clicked { at, page } => {
+            // On a tick: its row (the one at the click, of a merged tick),
+            // in the middle of the view.
+            let distance = |m: &RulerMark| (inner.top() + m.top - at).max(at - inner.top() - m.bottom).max(0.0);
+            let near = marks.iter().map(|m| (m, distance(m))).filter(|(_, d)| *d <= 3.0).min_by(|a, b| a.1.total_cmp(&b.1));
+            let Some((mark, _)) = near else { return Some(page) };
+            let row = (((at - inner.top()) / inner.height() * rows as f32).floor().max(0.0) as usize).clamp(*mark.rows.start(), *mark.rows.end());
+            Some((row as f32 * row_height - (view - row_height) / 2.0).clamp(0.0, (content - view).max(0.0)))
         }
-        let page = if at < handle.top() { -view } else { view };
-        return Some((offset + page).clamp(0.0, range));
     }
-    None
-}
-
-/// Where a ruler's ticks and thumb are, in its track.
-pub fn ruler_inner(track: egui::Rect) -> egui::Rect {
-    track.shrink(size::SCROLL_HANDLE_MARGIN)
 }
 
 /// A dropdown whose list is searchable and grouped (the runs chart's

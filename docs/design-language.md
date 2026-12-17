@@ -85,7 +85,7 @@ heavier), comb teeth are 40 % rather than 35 %, alert is lighter than earth.
 | `hover` | `#EEEEEE` | `#2A2A2A` | A row or item under the pointer, on the sheet |
 | `frame` | `#ECECEC` | `#272727` | Chrome |
 | `grid` | `#E6E6E6` | `#2E2E2E` | Plot grid: one level, at the major ticks |
-| `raised` | `#E1E1E1` | `#313131` | A control under the pointer on the frame; a toggle that is on; scroll tracks |
+| `raised` | `#E1E1E1` | `#313131` | A control under the pointer on the frame; a toggle that is on |
 | `selected` | `#D7D7D7` | `#3C3C3C` | Selected rows and items; the pressed state |
 | `rule` | `#D1D1D1` | `#464646` | 1-point separators, axes, field side borders |
 | `disabled` | `#9E9E9E` | `#636363` | Labels and glyphs of disabled controls: dim but visible |
@@ -99,8 +99,7 @@ heavier), comb teeth are 40 % rather than 35 %, alert is lighter than earth.
 | `alert_tint`, `alert_pressed` | alert at 10 %, 18 % | at 16 %, 22 % | Destructive button under the pointer and pressed |
 | `sky_tooth`, `earth_tooth` | at 35 % | at 40 % | Comb teeth |
 | `scrim` | black at 28 % | at 50 % | Over the main window behind a modal dialog |
-| `scroll_thumb` | ink at 16 % | at 24 % | Scroll bar thumbs |
-| `ruler_thumb` | ink at 16 %, see-through | at 24 % | The log's overview ruler's thumb, drawn over its ticks |
+| `scroll_thumb` | ink at 30 %, see-through | at 24 % | Every scroll bar's thumb: the same step on any surface, about 1.9:1 in both modes, and over the overview ruler's ticks |
 | `dense_dot` | ink at 60 % | the same | The runs chart's small dots past 500 runs |
 | `popup_shadow`, `dialog_shadow` | | | The two elevations (section 4) |
 
@@ -664,7 +663,7 @@ In the body:
   to 420 (`SIDEBAR_MAX_WIDTH`), remembered; Ctrl+B folds it to a 28 rail.
   Its head row (30) holds the mode's tabs, Fitting and Mixing, with Restore default settings,
   Load settings and the hide chevron at its right; the Fit area (plan line, Live preview, Fit
-  spline) is pinned under the scrolling form. The form's scroll bar
+  spline) is pinned under the scrolling form. The form's scroll bar, here and in Mixing,
   floats in the column's right inset, so the form keeps its width
   whether it scrolls or not and its controls end on the Fit area's
   right edge either way.
@@ -1195,11 +1194,11 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   in the Airfoil column's popup and in the chart's tooltip (drawn when
   first hovered). Preferences >
   Runs > Profiles turns them off ("explorer/profiles").
-- **The overview ruler** (`widgets::overview_ruler`, 12 wide) is the
+- **The overview ruler** (`widgets::overview_ruler`, as wide as every scroll bar) is the
   rows' vertical scroll bar: a 2-tall alert tick a row that needs
   attention (each row F8 stops at, a closed row once for those inside it
   that do: an airfoil's whose best run is fine but another missed), pencil ticks across the right half for the selected rows, a
-  3-tall ink tick for the shown run, the thumb in `ruler_thumb` over them.
+  3-tall ink tick for the shown run, the thumb over them.
   The ticks are worked out into whole points of the track, those of a
   kind that touch merged into one (`widgets::ruler_marks`), so a cluster
   reads as a band and a ruler draws a few hundred at most. A click on a
@@ -1549,7 +1548,8 @@ that takes the `Palette`; none sets colours of its own.
 | Icon toggle | `widgets::named_icon_toggle`: a flat icon button, raised while on, named by its action ("Invert") |
 | Token | `widgets::token`: 26 tall on `raised`, its text and an × part (named "Remove ..."); with the keys, the focus border (the × part, a Tab stop of its own, its own), and Backspace or Delete removes it; the log's filters |
 | Searchable dropdown | `widgets::searchable_combo`: a dropdown whose list has a search field at its top and its items under Base Bold group captions, a check at the current one |
-| Overview ruler | `widgets::overview_ruler`: a 12-wide scroll bar that maps its rows with ticks, worked out once by `widgets::ruler_marks` (the log, section "The log") |
+| Scroll bar | One look everywhere, shown whenever there is more than the view, with or without the pointer: no track, a thumb 6 wide (`size::SCROLL_BAR`, 8, less a margin of 1 either side), at least 24 long, the control radius, in `scroll_thumb`, the edge grey under the pointer. egui's own (`ScrollArea`, a dropdown's list) take it from the installed style (`Palette::visuals`, `theme::install`), so a new one needs nothing; the log's are `widgets::scroll_bar`. In a left column it stands in the right inset (`widgets::scroll_in_the_inset`). `every_scroll_bar_looks_the_same_and_shows_without_the_pointer` opens each |
+| Overview ruler | `widgets::overview_ruler`: a scroll bar that maps its rows with ticks, worked out once by `widgets::ruler_marks` (the log, section "The log") |
 | Segmented choice (2 to 4 options) | `widgets::segmented`: equal cells in an edge outline, the chosen one ink with a sheet label. Locked or not available: a rule outline, labels in `disabled`, the chosen cell in `edge` with a sheet label, at full strength |
 | Field | `widgets::number_field`, `int_field`, `scientific_field`, `text_field`, `clearable_field`: field fill, rule sides, an edge bottom, step chevrons only under the pointer or with focus. With the keys, the edge all round and the caret, no focus ring, so nothing beside a field is covered (a note under it, as the example under the column popup's Condition). A text field's text or hint longer than the field is whole on hover, over the field's own tooltip, as a dropdown's value; the hint is cut with an ellipsis, the text scrolls with the cursor. A field of a row that no label beside it names is named for a screen reader by `Field::with_name` ("Weight of naca2412"), so the rows' fields are told apart |
 | Dropdown | `widgets::named_combo`: drawn as a field with a drop-down's chevron (down closed, up open; up closed, down open where egui places the list above for want of room below), named by its label; with the keys, Space, Enter or Alt+Down opens it (`widgets::alt_down_opens`, also for the searchable one and the curvature channel's title). A value longer than its room beside the chevron is cut with an ellipsis (`widgets::elided`), whole on hover and for a screen reader. What one chooses an item by but need not read once it is chosen stands in the list only, at the items' right edge in pencil (`widgets::noted_combo`: the Mixing view's Spline, "Degree 5, 2 sections" with "3 airfoils") |
