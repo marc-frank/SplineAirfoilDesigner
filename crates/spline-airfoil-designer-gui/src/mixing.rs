@@ -232,6 +232,8 @@ pub struct MixState {
     pub(crate) add_anchor: Option<Rect>,
     /// This frame's drag of the chart ([`Gesture`]).
     pub gesture: Gesture,
+    /// How far out the radar chart draws a weight.
+    pub scale: crate::radar::Scale,
     /// The mix changed this frame by a step of its own: an airfoil added
     /// or removed, a lock, equal weights, a fit or the group chosen, a
     /// weight typed. A drag of the chart is [`Self::gesture`].
@@ -297,6 +299,7 @@ impl MixState {
             add_from_invitation: false,
             add_anchor: None,
             gesture: Gesture::default(),
+            scale: Default::default(),
             changed: false,
             plot: crate::plots::MainPlot::of_sources("mix_plot"),
             plotted: (0, 0, 0),
@@ -2143,8 +2146,8 @@ impl App {
         ui.add_space(size::INSET);
     }
 
-    /// The Weights group: its head with Equal weights at the top right,
-    /// then the radar chart across the column, as tall as its disc and
+    /// The Weights group: its head with Equal weights at the top right and
+    /// the chart's scale before it, then the radar chart across the column, as tall as its disc and
     /// labels need at that width, or as the column has room for (not
     /// less than its least). The chart's height.
     fn mix_weights_group(&mut self, ui: &mut Ui) -> f32 {
@@ -2157,6 +2160,18 @@ impl App {
         }
         let width = head.slot.right() - head.label.left();
         let n = self.mix_weights().len();
+        // (Two spokes or fewer are never warped.)
+        let linear = self.mix.scale == crate::radar::Scale::Linear;
+        let at = head.slot.translate(Vec2::new(-(head.slot.width() + size::CONTROL_GAP), 0.0));
+        let clicked = crate::sidebar::place(ui, at, "mix_scale", |ui| match n {
+            0..=1 => widgets::named_icon_button(ui, &p, Glyph::LinearScale, false, i18n::s("mixing-linear"), i18n::s("mixing-needs-two")),
+            2 => widgets::named_icon_button(ui, &p, Glyph::LinearScale, false, i18n::s("mixing-linear"), i18n::s("mixing-linear-two")),
+            _ => widgets::named_icon_toggle(ui, &p, Glyph::LinearScale, linear, i18n::s("mixing-linear"), i18n::s("mixing-linear-tip")),
+        })
+        .clicked();
+        if clicked && n > 2 {
+            self.mix.scale = if linear { crate::radar::Scale::EqualHalfway } else { crate::radar::Scale::Linear };
+        }
         let height = if n < 2 {
             3.0 * size::CONTROL_HEIGHT
         } else {

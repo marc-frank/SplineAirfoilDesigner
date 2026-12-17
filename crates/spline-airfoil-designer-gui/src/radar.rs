@@ -3,9 +3,10 @@
 //! clockwise, each weight a point along its spoke. The weights are never
 //! negative and sum to 1.
 //!
-//! The chart is warped radially, `r = w^p` with `p = ln 2 / ln n`, so the
-//! equal share `1/n` stands at half the radius whatever `n` is (two spokes
-//! are not warped). The weight polygon's edges are straight in the weights
+//! The chart is warped radially, `r = w^p`. On the first [`Scale`] `p` is
+//! `ln 2 / ln n`, so the equal share `1/n` stands at half the radius
+//! whatever `n` is (two spokes are not warped); on the linear one it is 1,
+//! and everything said to be warped below stays as it is. The weight polygon's edges are straight in the weights
 //! and drawn warped, as the grid rings are; the centre handle is the
 //! weights' centroid `(1/n) sum w_i d_i` (`d_i` the unit spokes), the
 //! average of the polygon's corners, warped as a vertex is: it stands in
@@ -37,24 +38,36 @@ const LABEL_LEAST: f32 = 72.0;
 /// Weights (and sums of them) at or below this are none.
 const TINY: f64 = 1e-12;
 
-/// The warp's exponent for `n` spokes: `ln 2 / ln n`, so `(1/n)^p` is
-/// one half; 1 for two spokes or fewer.
-pub fn exponent(n: usize) -> f64 {
-    if n <= 2 {
-        1.0
-    } else {
-        LN_2 / (n as f64).ln()
+/// How far out along its spoke a weight stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Scale {
+    /// The equal share at half the radius, whatever the number of spokes.
+    #[default]
+    EqualHalfway,
+    /// The weight itself.
+    Linear,
+}
+
+impl Scale {
+    /// The warp's exponent for `n` spokes: `ln 2 / ln n`, so `(1/n)^p` is
+    /// one half; 1 for two spokes or fewer, and on the linear scale.
+    pub fn exponent(self, n: usize) -> f64 {
+        if n <= 2 || self == Scale::Linear {
+            1.0
+        } else {
+            LN_2 / (n as f64).ln()
+        }
     }
 }
 
 /// A weight's radius in the chart, 0 to 1: `w^p`.
-pub fn warp(w: f64, n: usize) -> f64 {
-    w.clamp(0.0, 1.0).powf(exponent(n))
+pub fn warp(w: f64, p: f64) -> f64 {
+    w.clamp(0.0, 1.0).powf(p)
 }
 
 /// The weight at radius `r` of the chart: the inverse of [`warp`].
-pub fn unwarp(r: f64, n: usize) -> f64 {
-    r.clamp(0.0, 1.0).powf(1.0 / exponent(n))
+pub fn unwarp(r: f64, p: f64) -> f64 {
+    r.clamp(0.0, 1.0).powf(1.0 / p)
 }
 
 /// The unit direction of spoke `i` of `n` on the screen (x to the right,
@@ -66,24 +79,24 @@ pub fn spoke(i: usize, n: usize) -> [f64; 2] {
 
 /// A point of the weights' plane (a vertex `w d_i`, a centroid) at its
 /// place in the chart's unit disc: its direction kept, its length warped.
-pub fn warp_point(c: [f64; 2], n: usize) -> [f64; 2] {
+pub fn warp_point(c: [f64; 2], p: f64) -> [f64; 2] {
     let r = c[0].hypot(c[1]);
     if r <= 0.0 {
         return [0.0, 0.0];
     }
-    let k = warp(r, n) / r;
+    let k = warp(r, p) / r;
     [c[0] * k, c[1] * k]
 }
 
 /// The point of the weights' plane at a place `s` of the chart's unit
 /// disc: the inverse of [`warp_point`] (a place outside the disc is taken
 /// at its edge).
-pub fn unwarp_point(s: [f64; 2], n: usize) -> [f64; 2] {
+pub fn unwarp_point(s: [f64; 2], p: f64) -> [f64; 2] {
     let r = s[0].hypot(s[1]);
     if r <= 0.0 {
         return [0.0, 0.0];
     }
-    let k = unwarp(r, n) / r;
+    let k = unwarp(r, p) / r;
     [s[0] * k, s[1] * k]
 }
 
@@ -459,6 +472,8 @@ fn project_with_centroid(tips: &[[f64; 2]], start: &[f64], goal: [f64; 2]) -> Ve
 
 /// The grid rings, in weights; the outer one is drawn in the rule grey.
 pub const RINGS: [f64; 4] = [0.05, 0.25, 0.5, 1.0];
+/// Those of a chart that is not warped: as far from one another.
+pub const LINEAR_RINGS: [f64; 4] = [0.25, 0.5, 0.75, 1.0];
 
 /// Points along each edge of the polygon and of the rings, drawn warped.
 const EDGE_SAMPLES: usize = 24;
@@ -489,6 +504,7 @@ pub struct RadarChart<'a> {
     pub locked: &'a [bool],
     /// A spoke to show as under the pointer (its row in the list is).
     pub highlight: Option<usize>,
+    pub scale: Scale,
     pub texts: RadarTexts<'a>,
 }
 
@@ -534,9 +550,16 @@ struct Disc {
     center: egui::Pos2,
     radius: f32,
     n: usize,
+    /// The warp's exponent ([`Scale::exponent`]).
+    p: f64,
 }
 
 impl Disc {
+    /// The grid rings, in weights.
+    fn rings(&self) -> [f64; 4] {
+        if self.p == 1.0 { LINEAR_RINGS } else { RINGS }
+    }
+
     /// A place of the unit disc on the screen.
     fn at(&self, s: [f64; 2]) -> egui::Pos2 {
         self.center + egui::vec2(s[0] as f32, s[1] as f32) * self.radius
@@ -550,13 +573,13 @@ impl Disc {
 
     /// Weight `w` on spoke `i`.
     fn vertex(&self, i: usize, w: f64) -> egui::Pos2 {
-        let (d, r) = (spoke(i, self.n), warp(w, self.n));
+        let (d, r) = (spoke(i, self.n), warp(w, self.p));
         self.at([d[0] * r, d[1] * r])
     }
 
     /// The centre handle: the weights' centroid, warped.
     fn centre(&self, weights: &[f64]) -> egui::Pos2 {
-        self.at(warp_point(centroid(weights), self.n))
+        self.at(warp_point(centroid(weights), self.p))
     }
 
     /// The closed polygon through the weights on their spokes, each edge
@@ -573,7 +596,7 @@ impl Disc {
             let (a, b) = (corner(i), corner(i + 1));
             for k in 0..EDGE_SAMPLES {
                 let t = k as f64 / EDGE_SAMPLES as f64;
-                out.push(self.at(warp_point([a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])], n)));
+                out.push(self.at(warp_point([a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])], self.p)));
             }
         }
         out.push(out[0]);
@@ -584,7 +607,7 @@ impl Disc {
     /// projection on the spoke, unwarped.
     fn weight_at(&self, i: usize, pos: egui::Pos2) -> f64 {
         let (d, s) = (spoke(i, self.n), self.unit(pos));
-        unwarp((s[0] * d[0] + s[1] * d[1]).clamp(0.0, 1.0), self.n)
+        unwarp((s[0] * d[0] + s[1] * d[1]).clamp(0.0, 1.0), self.p)
     }
 
     /// The distance from `pos` to spoke `i`, from the middle to its tip.
@@ -636,7 +659,9 @@ pub const LEAST_RADIUS: f32 = 2.0 * size::RADAR_HIT;
 /// greatest `slope r + offset`. From the top of spoke 0's label (straight
 /// up, nothing stands higher) down to the lowest of each spoke's label
 /// and the outer ring (warped, so between two spokes it can reach below
-/// their tips), whose handles stand out by half their size.
+/// their tips), whose handles stand out by half their size. It is the warped
+/// ring's on either scale, so the disc stays where it is from one to the
+/// other.
 fn height_lines(n: usize) -> Vec<(f32, f32)> {
     let g = size::LABEL_GAP;
     let top = g + LABEL_HEIGHT;
@@ -648,7 +673,7 @@ fn height_lines(n: usize) -> Vec<(f32, f32)> {
             (1.0 + dy, top + dy * g + (1.0 - up) * LABEL_HEIGHT)
         })
         .collect();
-    let ring = Disc { center: egui::Pos2::ZERO, radius: 1.0, n }.outline(&vec![1.0; n]).iter().map(|q| q.y).fold(0.0, f32::max);
+    let ring = Disc { center: egui::Pos2::ZERO, radius: 1.0, n, p: Scale::EqualHalfway.exponent(n) }.outline(&vec![1.0; n]).iter().map(|q| q.y).fold(0.0, f32::max);
     lines.push((1.0 + ring, top + size::RADAR_HANDLE / 2.0));
     lines
 }
@@ -708,16 +733,17 @@ impl RadarChart<'_> {
         }
         let (weights, locked) = (&mut self.weights[..n], &self.locked[..n]);
         let painter = ui.painter_at(rect);
+        let warped = self.scale.exponent(n);
         // Three spokes or more: as large as the width and the height let
         // it be, and what it takes of the height in the middle; spoke 0's
         // label the top of it.
         let disc = if n > 2 {
             let radius = radius_within(n, rect.height()).min(rect.width() / 2.0 - side_room(&painter) - size::LABEL_GAP).max(size::RADAR_HIT);
             let top = rect.top() + ((rect.height() - height_at(n, radius)) / 2.0).max(0.0);
-            Disc { center: egui::pos2(rect.center().x, top + LABEL_HEIGHT + size::LABEL_GAP + radius), radius, n }
+            Disc { center: egui::pos2(rect.center().x, top + LABEL_HEIGHT + size::LABEL_GAP + radius), radius, n, p: warped }
         } else {
             let radius = rect.height() / 2.0 - LABEL_HEIGHT - size::LABEL_GAP;
-            Disc { center: rect.center(), radius: radius.max(size::RADAR_HIT), n }
+            Disc { center: rect.center(), radius: radius.max(size::RADAR_HIT), n, p: warped }
         };
         let unlocked = locked.iter().filter(|&&l| !l).count();
         let moves = |i: usize| n >= 2 && !locked[i] && unlocked >= 2;
@@ -802,7 +828,7 @@ impl RadarChart<'_> {
                 let to = pos + offset;
                 out.changed |= match target {
                     Target::Vertex(i) => set_weight(weights, locked, i, disc.weight_at(i, to)),
-                    Target::Centre => move_centre(weights, locked, &mut rest, unwarp_point(disc.unit(to), n)),
+                    Target::Centre => move_centre(weights, locked, &mut rest, unwarp_point(disc.unit(to), warped)),
                 };
             }
         }
@@ -869,7 +895,7 @@ impl RadarChart<'_> {
             let at = disc.centre(weights);
             let rect = egui::Rect::from_center_size(at, egui::Vec2::splat(size::RADAR_HIT));
             let handle = ui.add_enabled_ui(centre_moves, |ui| ui.interact(rect, self.id.with("centre"), egui::Sense::FOCUSABLE)).inner;
-            let s = warp_point(centroid(weights), n);
+            let s = warp_point(centroid(weights), warped);
             let (value, name) = (s[0].hypot(s[1]), self.texts.centre_name.to_string());
             handle.widget_info(move || egui::WidgetInfo::slider(centre_moves, value, &name));
             if centre_moves && handle.has_focus() {
@@ -888,8 +914,8 @@ impl RadarChart<'_> {
                 ];
                 for (key, step) in steps {
                     if pressed(ui, key) {
-                        let s = warp_point(centroid(weights), n);
-                        out.changed |= move_centre(weights, locked, &mut rest, unwarp_point([s[0] + step[0], s[1] + step[1]], n));
+                        let s = warp_point(centroid(weights), warped);
+                        out.changed |= move_centre(weights, locked, &mut rest, unwarp_point([s[0] + step[0], s[1] + step[1]], warped));
                     }
                 }
                 if pressed(ui, egui::Key::Home) {
@@ -970,10 +996,11 @@ impl RadarChart<'_> {
             painter.add(egui::Shape::mesh(mesh));
         }
         if n >= 2 {
-            for (k, &w) in RINGS.iter().enumerate() {
-                let color = if k + 1 == RINGS.len() { p.rule } else { p.grid };
+            let rings = disc.rings();
+            for (k, &w) in rings.iter().enumerate() {
+                let color = if k + 1 == rings.len() { p.rule } else { p.grid };
                 if n == 2 {
-                    painter.circle_stroke(disc.center, warp(w, n) as f32 * disc.radius, thin(color));
+                    painter.circle_stroke(disc.center, warp(w, warped) as f32 * disc.radius, thin(color));
                 } else {
                     Line::Thin.draw(&painter, &disc.outline(&vec![w; n]), thin(color), 0.0);
                 }
@@ -993,7 +1020,7 @@ impl RadarChart<'_> {
             ring_values(&painter, &disc, p, &outline, &handles);
         }
         if n > 2 {
-            for part in mesh(weights) {
+            for part in mesh(weights, warped) {
                 Line::Thin.draw(&painter, &part.iter().map(|&s| disc.at(s)).collect::<Vec<_>>(), thin(p.rule), 0.0);
             }
         }
@@ -1049,9 +1076,9 @@ pub const MESH_RINGS: [f64; 3] = [0.25, 0.5, 0.75];
 /// The mesh inside the weight polygon (three spokes or more), in the
 /// chart's unit disc: the polygon shrunk towards the centroid to each of
 /// [`MESH_RINGS`] and the lines from the centroid to the corners, each
-/// straight in the weights' plane, cut to the polygon and drawn warped as
-/// the polygon's edges are. A polyline a part.
-pub fn mesh(weights: &[f64]) -> Vec<Vec<[f64; 2]>> {
+/// straight in the weights' plane, cut to the polygon and drawn warped
+/// (with the exponent `p`) as the polygon's edges are. A polyline a part.
+pub fn mesh(weights: &[f64], p: f64) -> Vec<Vec<[f64; 2]>> {
     let n = weights.len();
     if n < 3 {
         return vec![];
@@ -1072,7 +1099,7 @@ pub fn mesh(weights: &[f64]) -> Vec<Vec<[f64; 2]>> {
     for (a, b) in segments {
         for (t0, t1) in inside_parts(a, b, &corners) {
             let steps = ((EDGE_SAMPLES as f64 * (t1 - t0)).ceil() as usize).max(1);
-            let at = |t: f64| warp_point([a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])], n);
+            let at = |t: f64| warp_point([a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])], p);
             parts.push((0..=steps).map(|k| at(t0 + (t1 - t0) * k as f64 / steps as f64)).collect());
         }
     }
@@ -1208,7 +1235,8 @@ fn ring_values(painter: &egui::Painter, disc: &Disc, p: &Palette, outline: &[egu
     // labels are from one another.
     let apart = size::CONTROL_GAP / 2.0;
     let mut above: Option<egui::Rect> = None;
-    for &w in RINGS[..RINGS.len() - 1].iter().rev() {
+    let rings = disc.rings();
+    for &w in rings[..rings.len() - 1].iter().rev() {
         let crossing = disc.vertex(0, w);
         let galley = painter.layout_no_wrap(number(w, "g"), font.clone(), p.pencil);
         let rect = egui::Rect::from_min_size(crossing + egui::vec2(size::LABEL_GAP, -size::CONTROL_GAP - galley.size().y), galley.size());
@@ -1310,25 +1338,25 @@ mod tests {
     /// spokes (and one) are not warped; unwarp undoes it.
     #[test]
     fn the_equal_share_stands_at_half_the_radius() {
-        assert_eq!(exponent(1), 1.0);
-        assert_eq!(exponent(2), 1.0);
+        let exponent = |n| Scale::EqualHalfway.exponent(n);
+        assert_eq!((exponent(1), exponent(2)), (1.0, 1.0), "two spokes are not warped");
         for n in 2..=SPOKES {
-            assert!((warp(1.0 / n as f64, n) - 0.5).abs() < 1e-14, "n = {n}");
-            assert_eq!(warp(0.0, n), 0.0);
-            assert_eq!(warp(1.0, n), 1.0);
+            let p = exponent(n);
+            assert!((warp(1.0 / n as f64, p) - 0.5).abs() < 1e-14, "n = {n}");
+            assert_eq!(warp(0.0, p), 0.0);
+            assert_eq!(warp(1.0, p), 1.0);
             for w in [0.0, 0.01, 0.05, 0.3, 0.77, 1.0] {
-                assert!((unwarp(warp(w, n), n) - w).abs() < 1e-14, "n = {n}, w = {w}");
+                assert!((unwarp(warp(w, p), p) - w).abs() < 1e-14, "n = {n}, w = {w}");
+                assert_eq!(warp(w, Scale::Linear.exponent(n)), w, "linear: the weight itself");
             }
         }
-        assert_eq!(warp(0.3, 2), 0.3, "two spokes are not warped");
-        assert_eq!(warp(0.3, 1), 0.3);
         // A point keeps its direction; its length is warped.
-        let c = [0.1, -0.2];
-        let s = warp_point(c, 5);
+        let (c, p) = ([0.1, -0.2], exponent(5));
+        let s = warp_point(c, p);
         assert!((s[0] / s[1] - c[0] / c[1]).abs() < 1e-14);
-        assert!((s[0].hypot(s[1]) - warp(c[0].hypot(c[1]), 5)).abs() < 1e-15);
-        assert!(near(unwarp_point(s, 5), c, 1e-15));
-        assert_eq!(warp_point([0.0, 0.0], 5), [0.0, 0.0]);
+        assert!((s[0].hypot(s[1]) - warp(c[0].hypot(c[1]), p)).abs() < 1e-15);
+        assert!(near(unwarp_point(s, p), c, 1e-15));
+        assert_eq!(warp_point([0.0, 0.0], p), [0.0, 0.0]);
     }
 
     /// The centroid: the middle for equal weights, `1/n` along a spoke for
@@ -1341,7 +1369,7 @@ mod tests {
             one[n - 1] = 1.0;
             let d = spoke(n - 1, n);
             assert!(near(centroid(&one), [d[0] / n as f64, d[1] / n as f64], 1e-15));
-            let s = warp_point(centroid(&one), n);
+            let s = warp_point(centroid(&one), Scale::EqualHalfway.exponent(n));
             assert!((s[0].hypot(s[1]) - 0.5).abs() < 1e-14, "n = {n}: half the radius");
         }
         assert!(near(centroid(&[0.75, 0.25]), [0.0, -0.25], 1e-15), "two spokes: along the line");
@@ -1698,11 +1726,12 @@ mod tests {
                     settle(&mut w, &vec![false; n]);
                 }
                 let corners: Vec<[f64; 2]> = (0..n).map(|i| [spoke(i, n)[0] * w[i], spoke(i, n)[1] * w[i]]).collect();
-                for part in mesh(&w) {
+                let p = if round % 4 < 2 { Scale::EqualHalfway } else { Scale::Linear }.exponent(n);
+                for part in mesh(&w, p) {
                     for pair in part.windows(2) {
                         // Mid-sample, back in the weights' plane, nudged
                         // off a line along an edge.
-                        let m = unwarp_point([0.5 * (pair[0][0] + pair[1][0]), 0.5 * (pair[0][1] + pair[1][1])], n);
+                        let m = unwarp_point([0.5 * (pair[0][0] + pair[1][0]), 0.5 * (pair[0][1] + pair[1][1])], p);
                         let near_edge = (0..n).any(|k| {
                             let (a, b) = (corners[k], corners[(k + 1) % n]);
                             let e = [b[0] - a[0], b[1] - a[1]];
@@ -1715,8 +1744,8 @@ mod tests {
             }
         }
         // Equal weights: three rings and a line to each corner, whole.
-        assert_eq!(mesh(&[0.2; 5]).len(), 4 * 5);
-        assert!(mesh(&[0.5, 0.5]).is_empty());
+        assert_eq!(mesh(&[0.2; 5], 1.0).len(), 4 * 5);
+        assert!(mesh(&[0.5, 0.5], 1.0).is_empty());
     }
 
     /// The chart in a window of its own, as the Mixing view shows it.
@@ -1727,6 +1756,7 @@ mod tests {
         locked: Vec<bool>,
         dark: bool,
         focus_centre: bool,
+        scale: Scale,
         /// Laid out as tall as [`RadarChart::height_for`] the width says.
         fitted: bool,
         /// Where the chart was laid out and what it drew, the last frame.
@@ -1756,7 +1786,7 @@ mod tests {
     fn mix(weights: Vec<f64>, locked: Vec<bool>, dark: bool) -> Mix {
         let names: Vec<String> = NAMES[..weights.len()].iter().map(|s| s.to_string()).collect();
         let handle_names = names.iter().map(|n| format!("Weight of {n}")).collect();
-        Mix { names, handle_names, weights, locked, dark, focus_centre: false, fitted: false, laid: (egui::Rect::NOTHING, egui::Rect::NOTHING), changed: false, started: false, dragging: false, stopped: false }
+        Mix { names, handle_names, weights, locked, dark, focus_centre: false, scale: Scale::default(), fitted: false, laid: (egui::Rect::NOTHING, egui::Rect::NOTHING), changed: false, started: false, dragging: false, stopped: false }
     }
 
     fn harness(state: Mix, size: [f32; 2]) -> Harness<'static, Mix> {
@@ -1788,7 +1818,7 @@ mod tests {
                     if mix.fitted {
                         size.y = RadarChart::height_for(ui, size.x, mix.weights.len());
                     }
-                    let chart = RadarChart { id, names: &mix.names, weights: &mut mix.weights, locked: &mix.locked, highlight: None, texts };
+                    let chart = RadarChart { id, names: &mix.names, weights: &mut mix.weights, locked: &mix.locked, highlight: None, scale: mix.scale, texts };
                     let r = chart.show(ui, &p, size);
                     mix.laid = (r.rect, r.drawn);
                     mix.changed |= r.changed;

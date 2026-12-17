@@ -299,7 +299,7 @@ impl App {
             centre_tip: i18n::s("mixing-centre-tip"),
         };
         let mut child = ui.new_child(egui::UiBuilder::new().id_salt("mix_chart").max_rect(rect));
-        let chart = RadarChart { id: egui::Id::unique("mix_radar"), names: &names, weights: &mut weights, locked: &locked, highlight, texts };
+        let chart = RadarChart { id: egui::Id::unique("mix_radar"), names: &names, weights: &mut weights, locked: &locked, highlight, scale: self.mix.scale, texts };
         let r = chart.show(&mut child, &p, rect.size());
         self.mix.chart_rects = Some((r.rect, r.drawn));
         // A drag is one step of the mix's history, from where it started

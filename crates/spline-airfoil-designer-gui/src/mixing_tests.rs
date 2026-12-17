@@ -465,6 +465,41 @@ fn a_drag_is_stored_when_it_ends() {
     assert_eq!(h.state().mix_undo_text(), "&Undo weights");
 }
 
+/// The toggle in the Weights head puts the chart on a linear scale and back
+/// (kept between sessions): the weights stay as they are and the disc where
+/// it is, and a handle dragged there takes the weight it is at. Two
+/// airfoils are on a linear scale already.
+#[test]
+fn the_chart_has_a_linear_scale() {
+    use crate::radar::Scale;
+    let mut h = three_mixed();
+    assert!(h.state_mut().set_mix_weight(0, 0.6));
+    h.run_steps(3);
+    shot(&mut h, "mixing_scale_halfway");
+    let handle = |h: &Harness<'static, App>| rect_of(h, "Weight of naca2412 on the chart").center();
+    let (before, weights_before, rect) = (handle(&h), weights(h.state()), h.state().mix.chart_rects.unwrap().0);
+    h.get_by_label("Linear scale").click();
+    h.run_steps(3);
+    assert!(h.state().mix.scale == Scale::Linear && h.state().store.bool("display/mix_linear", false));
+    assert_eq!((weights(h.state()), h.state().mix.chart_rects.unwrap().0), (weights_before, rect));
+    shot(&mut h, "mixing_scale_linear");
+    let linear = handle(&h);
+    assert!((linear.x - before.x).abs() < 0.5 && linear.y > before.y + 5.0, "nearer the middle: {before:?} {linear:?}");
+    // The first spoke goes straight up: 0.6 of the radius now, and half
+    // that for 0.3.
+    let middle = linear.y + 0.6 * (linear.y - before.y) / (crate::radar::warp(0.6, Scale::EqualHalfway.exponent(3)) - 0.6) as f32;
+    drag(&mut h, linear, egui::pos2(linear.x, (linear.y + middle) / 2.0));
+    h.run_steps(3);
+    let w = weights(h.state())[0].0;
+    assert!((w - 0.3).abs() < 0.02, "{w}");
+    h.get_by_label("Linear scale").click();
+    h.run_steps(3);
+    assert_eq!(h.state().mix.scale, Scale::EqualHalfway);
+    h.state_mut().remove_chosen(2);
+    h.run_steps(3);
+    assert!(h.get_by_label("Linear scale").accesskit_node().is_disabled());
+}
+
 /// The Logbook's rules hold in the Mixing view: every button and field 26
 /// tall, the mix column's controls equally wide, ending on the control
 /// column's edge, and the airfoils' rows in columns, ending on the slot's
