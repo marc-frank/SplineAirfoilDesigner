@@ -463,7 +463,7 @@ impl App {
             let in_view = ui.clip_rect().expand(size::BAR_HEIGHT);
             let mut measuring = MEASURING;
             for (i, of_row) in facts.iter().enumerate() {
-                let (row, _) = ui.allocate_exact_size(Vec2::new(below.width(), size::BAR_HEIGHT), Sense::hover());
+                let (row, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), size::BAR_HEIGHT), Sense::hover());
                 if !in_view.intersects(row) {
                     continue;
                 }
@@ -485,7 +485,7 @@ impl App {
             let mut remove = None;
             for k in 0..self.mix.missing.len() {
                 let index = self.mix.chosen.len() + k;
-                let (row, _) = ui.allocate_exact_size(Vec2::new(below.width(), size::BAR_HEIGHT), Sense::hover());
+                let (row, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), size::BAR_HEIGHT), Sense::hover());
                 if let Some(fill) = crate::log::row_fill(&p, index, false, ui.rect_contains_pointer(row)) {
                     ui.painter().rect_filled(row, 0.0, fill);
                 }

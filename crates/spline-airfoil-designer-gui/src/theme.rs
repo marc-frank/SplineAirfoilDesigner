@@ -194,13 +194,12 @@ pub struct Palette {
     pub earth_tooth: Color32,
     /// Over the main window while a modal dialog is open.
     pub scrim: Color32,
-    /// The handle of a scroll bar (and of the log's overview ruler).
+    /// The thumb of every scroll bar: ink, see-through, so it stands out
+    /// the same over any surface (and over the overview ruler's ticks), as
+    /// strong in light as in dark.
     pub scroll_thumb: Color32,
     /// The runs chart's dots where there are many of them: ink at 60 %.
     pub dense_dot: Color32,
-    /// The overview ruler's thumb: ink at 16 % (24 % in dark), over its
-    /// ticks.
-    pub ruler_thumb: Color32,
     /// The shadows of menus and popups (level 1) and of dialogs drawn
     /// inside the window (level 2).
     pub popup_shadow: Color32,
@@ -249,9 +248,8 @@ impl Palette {
             sky_tooth: mix(sky, sheet, by_mode(0.35, 0.40)),
             earth_tooth: mix(earth, sheet, by_mode(0.35, 0.40)),
             scrim: black(by_mode(0.28, 0.50)),
-            scroll_thumb: mix(ink, sheet, by_mode(0.16, 0.24)),
+            scroll_thumb: ink.gamma_multiply(by_mode(0.30, 0.24)),
             dense_dot: mix(ink, sheet, 0.60),
-            ruler_thumb: ink.gamma_multiply(by_mode(0.16, 0.24)),
             popup_shadow: black(by_mode(0.14, 0.45)),
             dialog_shadow: black(by_mode(0.20, 0.55)),
         }
@@ -305,12 +303,19 @@ impl Palette {
         visuals.widgets.hovered = widget(self.raised, self.raised, self.edge);
         visuals.widgets.active = widget(self.selected, self.selected, self.edge);
         visuals.widgets.open = widget(self.raised, self.raised, self.edge);
+        // egui fills the thumbs of its scroll bars with `bg_fill` (the
+        // buttons have `weak_bg_fill`) and their tracks with
+        // `extreme_bg_color` (the fields have their own below): the thumb of
+        // `widgets::scroll_bar`, on whatever is behind it.
+        visuals.widgets.inactive.bg_fill = self.scroll_thumb;
+        visuals.widgets.hovered.bg_fill = self.edge;
+        visuals.widgets.active.bg_fill = self.edge;
+        visuals.extreme_bg_color = Color32::TRANSPARENT;
         visuals.selection.bg_fill = self.selected;
         visuals.selection.stroke = Stroke::new(1.0, self.ink);
         visuals.text_cursor.stroke = Stroke::new(Line::Thick.width(), self.ink);
         visuals.hyperlink_color = self.ink;
         visuals.faint_bg_color = self.band;
-        visuals.extreme_bg_color = self.field;
         visuals.text_edit_bg_color = Some(self.field);
         visuals.code_bg_color = self.band;
         visuals.warn_fg_color = self.alert;
@@ -369,7 +374,8 @@ pub mod size {
     pub const SPIN_EXTRA: f32 = CELL_PADDING + STEP_STRIP + CELL_PADDING;
     /// A checkbox's box, in a row of the control height.
     pub const CHECK_BOX: f32 = 14.0;
-    /// Scroll bars: a track of 8, the handle 1 in and at least 24 long.
+    /// Every scroll bar: a track of 8, the thumb 1 in from its sides and at
+    /// least 24 long.
     pub const SCROLL_BAR: f32 = 8.0;
     pub const SCROLL_HANDLE_MARGIN: f32 = 1.0;
     pub const SCROLL_HANDLE_MIN: f32 = 24.0;
@@ -438,9 +444,7 @@ pub mod size {
     pub const SHOWN_BAR: f32 = 2.0;
     /// A lamp glyph (in the gutter, a verdict).
     pub const LAMP: f32 = 10.0;
-    /// The log's vertical scroll bar, which is also its overview ruler.
-    pub const RULER: f32 = 12.0;
-    /// Ticks on the ruler: a row that needs attention, the shown run.
+    /// Ticks on the log's overview ruler: a row that needs attention, the shown run.
     pub const RULER_TICK: f32 = 2.0;
     pub const RULER_SHOWN_TICK: f32 = 3.0;
     /// How far the runs of an open search stand in.
@@ -731,17 +735,6 @@ pub fn install(ctx: &egui::Context, temperature: i32) {
         style.interaction.tooltip_delay = 0.4;
         style.text_styles = text_styles();
     });
-}
-
-/// Colours scroll handles as the scroll thumb (pencil when hovered or
-/// grabbed) in `ui`; egui paints them with the button fills, so only for a
-/// region without buttons.
-pub fn scroll_handles(ui: &mut egui::Ui, p: &Palette) {
-    ui.visuals_mut().extreme_bg_color = p.sheet;
-    let w = &mut ui.visuals_mut().widgets;
-    w.inactive.bg_fill = p.scroll_thumb;
-    w.hovered.bg_fill = p.edge;
-    w.active.bg_fill = p.edge;
 }
 
 /// The settings column's grid, measured from B612 at Base: a label column
@@ -1282,6 +1275,10 @@ mod tests {
                 }
                 for bg in [p.alert_tint, p.alert_pressed] {
                     assert!(contrast(p.alert, bg) >= 4.5, "alert on a destructive button {dark} {t}");
+                }
+                // A scroll bar's thumb is seen without the pointer on it.
+                for bg in [p.sheet, p.frame, p.field] {
+                    assert!(contrast(bg.blend(p.scroll_thumb), bg) >= 1.7, "thumb on {bg:?} {dark} {t}: {}", contrast(bg.blend(p.scroll_thumb), bg));
                 }
                 assert!(contrast(p.sheet, p.ink) >= 4.5 && contrast(p.sheet, p.ink_hover) >= 4.5);
                 assert!(contrast(p.key_hint, p.ink) >= 4.5 && contrast(p.key_hint_hover, p.ink_hover) >= 4.5, "key {dark} {t}");

@@ -2779,10 +2779,10 @@ impl App {
         self.explorer.names = egui::vec2(0.0, HEAD);
         let mut bars = [false; 2];
         for _ in 0..2 {
-            bars[0] = content.x > body.width() - pinned_width - if bars[1] { size::RULER } else { 0.0 };
+            bars[0] = content.x > body.width() - pinned_width - if bars[1] { size::SCROLL_BAR } else { 0.0 };
             bars[1] = content.y > body.height() - if bars[0] { size::SCROLL_BAR } else { 0.0 };
         }
-        let right = (body.right() - if bars[1] { size::RULER } else { 0.0 }).max(body.left());
+        let right = (body.right() - if bars[1] { size::SCROLL_BAR } else { 0.0 }).max(body.left());
         let bottom = (body.bottom() - if bars[0] { size::SCROLL_BAR } else { 0.0 }).max(body.top());
         let pinned_rect = Rect::from_min_max(body.min, egui::pos2((body.left() + pinned_width).min(right), bottom));
         let viewport = Rect::from_min_max(egui::pos2(pinned_rect.right(), body.top()), egui::pos2(right, bottom));
@@ -3021,7 +3021,7 @@ impl App {
         // The scroll bars: the ruler down the right, a bar along the bottom.
         if bars[1] {
             let track = Rect::from_min_max(egui::pos2(right, body.top()), egui::pos2(body.right(), bottom));
-            let marks = self.ruler_marks(table, shown, widgets::ruler_inner(track).height());
+            let marks = self.ruler_marks(table, shown, widgets::thumb_track(track, false).height());
             if let Some(to) = widgets::overview_ruler(ui, &p, grid.with("ruler"), track, offset.y, viewport.height(), rows, ROW, &marks) {
                 self.explorer.scroll_to[1] = Some(to);
                 ui.ctx().request_repaint();
@@ -3820,7 +3820,6 @@ impl App {
                 let radius = egui::CornerRadius::same(size::CONTROL_RADIUS);
                 ui.painter().rect(list, radius, p.field, egui::Stroke::new(1.0, p.rule), egui::StrokeKind::Inside);
                 let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(list.shrink(2.0)));
-                crate::theme::scroll_handles(&mut inside, &p);
                 egui::ScrollArea::vertical().auto_shrink([false, false]).show_rows(&mut inside, ROW, values.len(), |ui, range| {
                     ui.spacing_mut().item_spacing.y = 0.0;
                     for k in range {

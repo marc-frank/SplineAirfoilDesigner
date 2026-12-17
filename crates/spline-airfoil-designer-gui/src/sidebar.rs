@@ -604,22 +604,7 @@ impl App {
             ui.ctx().data_mut(|d| d.insert_temp(content, area.inner));
             let top = area.response.rect;
             ui.painter().hline(top.x_range(), top.top(), egui::Stroke::new(1.0, p.rule));
-            // The form's scroll bar floats in the column's right inset, at
-            // the place a solid one takes, so the form keeps its width
-            // whether it scrolls or not: its controls end on the Fit
-            // area's right edge either way.
-            ui.spacing_mut().scroll = egui::style::ScrollStyle {
-                floating: true,
-                floating_width: ui.spacing().scroll.bar_width,
-                floating_allocated_width: 0.0,
-                dormant_background_opacity: 1.0,
-                active_background_opacity: 1.0,
-                interact_background_opacity: 1.0,
-                dormant_handle_opacity: 1.0,
-                active_handle_opacity: 1.0,
-                interact_handle_opacity: 1.0,
-                ..ui.spacing().scroll
-            };
+            widgets::scroll_in_the_inset(ui);
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                 // Blocks, sections and their rules follow without gaps.
                 ui.spacing_mut().item_spacing.y = 0.0;

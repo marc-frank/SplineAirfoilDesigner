@@ -318,7 +318,6 @@ impl App {
                     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, hint));
                     return;
                 }
-                crate::theme::scroll_handles(ui, p);
                 let time_width = crate::fonts::layout_width(ui, "00:00:00", &egui::FontId::proportional(typeface::BASE));
                 egui::ScrollArea::vertical().id_salt("message_log_list").auto_shrink([false, false]).show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 0.0;
