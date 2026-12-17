@@ -64,7 +64,8 @@ What SplineAirfoilDesigner does, feature by feature. The
   pointer lights the other two. The name is blended from the airfoils'
   names by weight until you type one. Add to project stores the mix as an
   airfoil of its own, its run naming the runs it was mixed of; the column
-  then says where the mix is, and Show in project opens it there. Closing
+  then says where the mix is, and Show in project opens it there. New mix,
+  at the top right, starts another with no airfoils. Closing
   the window, or opening another project, asks about a mix you have not
   added: Save adds it and saves the project. Adjust mix (in
   the report of a stored mix, on its row in the log or in Runs) or, in an
