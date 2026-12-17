@@ -3461,7 +3461,9 @@ fn a_short_sheet_has_the_trace_as_a_tab() {
     assert!(h.state().regions.trace_tab && h.state().regions.trace.is_none());
     h.get_by_label("Trace").click();
     h.run_steps(3);
-    assert!(h.state().regions.trace.is_some() && h.state().mix.trace.drawn.curvature_points > 100);
+    let r = h.state().regions;
+    assert!(r.trace.is_some_and(|t| t.top() == r.title.bottom() && r.sheet.bottom() - t.bottom() < 2.0), "all of the sheet: {:?} in {:?}", r.trace, r.sheet);
+    assert!(h.state().mix.trace.drawn.curvature_points > 100);
     shot(&mut h, "mixing_trace_tab");
     h.get_by_label("Profile").click();
     h.run_steps(3);

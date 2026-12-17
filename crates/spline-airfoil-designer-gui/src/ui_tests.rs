@@ -10147,6 +10147,7 @@ fn a_trace_that_does_not_fit_is_a_tab() {
     let r = h.state().regions;
     let shown = r.trace.expect("the Trace tab shows the trace");
     assert_eq!(shown.top(), r.title.bottom());
+    assert!(r.sheet.bottom() - shown.bottom() < 2.0, "all of the sheet: {shown:?} in {:?}", r.sheet);
     let d = h.state().trace.drawn.clone();
     assert_eq!(d.channels.len(), 2);
     assert!(d.stems + d.bands > 0 && d.worst.is_some());

@@ -489,12 +489,11 @@ impl App {
     }
 
     /// The trace's tab, in `below` the title row, of either view: its
-    /// channels at their tallest that fit.
+    /// channels share all of its height down to the axis row.
     pub(crate) fn trace_tab(&mut self, ui: &mut Ui, below: Rect, facts: TraceFacts, regions: &mut Regions) {
         let p = self.palette.clone();
         let wanted = self.trace.wanted();
-        let tallest = size::TRACE_CHANNELS[0].1;
-        let h = ((below.height() - size::TRACE_AXIS) / wanted.len().max(1) as f32).min(tallest).floor();
+        let h = ((below.height() - size::TRACE_AXIS) / wanted.len().max(1) as f32).floor().max(0.0);
         let channels = self.drawn_channels(wanted.into_iter().map(|c| (c, h)).collect());
         let trace = Rect::from_min_size(below.min, egui::vec2(below.width(), crate::trace::height(&channels).min(below.height())));
         ui.painter().rect_filled(below, 0.0, p.sheet);
