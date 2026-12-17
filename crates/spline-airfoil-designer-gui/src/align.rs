@@ -294,7 +294,7 @@ impl App {
 
     /// Align in the log's row menu.
     pub(crate) fn align_row_menu(&mut self, ui: &mut Ui) {
-        if let Some(row) = self.explorer.menu_row {
+        if let Some(row) = self.explorer.grid.menu_row {
             let p = self.palette.clone();
             let items = ["actions-align-menu-original", "actions-align-menu-data", "actions-align-menu-curve"].map(i18n::s);
             let m = crate::app::MenuLayout::of(ui, &items.map(|item| (item, "")));

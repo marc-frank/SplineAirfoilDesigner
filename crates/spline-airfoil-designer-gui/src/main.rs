@@ -16,6 +16,7 @@ mod dialogs;
 mod explorer;
 mod fitting;
 mod fonts;
+mod grid;
 mod history;
 mod i18n;
 mod job;

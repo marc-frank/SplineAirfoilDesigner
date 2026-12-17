@@ -987,7 +987,7 @@ impl App {
             self.clear_filters();
         }
         self.select_run(row);
-        self.explorer.reveal = true;
+        self.explorer.grid.reveal = true;
     }
 
     /// The mix as the project stores it ([`core::stored_mix`]), named

@@ -480,7 +480,7 @@ fn wheel_into_view(h: &mut Harness<'static, App>, area: egui::Rect, label: &str)
 pub(crate) fn run_cell(h: &Harness<'static, App>, label: &str) -> Option<egui::Rect> {
     use egui_kittest::kittest::Queryable;
     let ppp = h.ctx.pixels_per_point();
-    let table = h.state().explorer.table_rect;
+    let table = h.state().explorer.grid.table_rect;
     h.query_all_by_label(label)
         .map(|n| egui::Rect::from_min_max((n.rect().min.to_vec2() / ppp).to_pos2(), (n.rect().max.to_vec2() / ppp).to_pos2()))
         .find(|r| table.contains(r.center()) && r.left() < table.left() + 80.0)
@@ -520,10 +520,10 @@ fn popups() {
         modifiers: Default::default(),
     });
     h.run_steps(3);
-    h.state_mut().open_column_popup(5, egui::Rect::from_min_max(egui::pos2(1290.0, 140.0), egui::pos2(1406.0, 165.0)));
+    h.state_mut().explorer.grid.open_popup(5, egui::Rect::from_min_max(egui::pos2(1290.0, 140.0), egui::pos2(1406.0, 165.0)));
     h.run_steps(3);
     shot(&mut h, "p_column_popup");
-    h.state_mut().explorer.close_popup();
+    h.state_mut().explorer.grid.close_popup();
     h.run_steps(3);
     egui_kittest::kittest::Queryable::get_by_label(&h, "Curvature comb settings").click();
     h.run_steps(3);
@@ -597,11 +597,11 @@ fn a_header_s_filter_glyph_shades_under_the_pointer() {
     h.state_mut().new_naca_airfoil("2412", 41, true);
     h.state_mut().on_fit();
     finish(&mut h);
-    let (column, section) = h.state().explorer.sections[2];
+    let (column, section) = h.state().explorer.grid.sections[2];
     let hover = |h: &mut Harness<'static, App>, x: f32| {
         h.input_mut().events.push(egui::Event::PointerMoved(egui::pos2(x, section.center().y)));
         h.run_steps(2);
-        h.state().explorer.shaded
+        h.state().explorer.grid.shaded
     };
     assert_eq!(hover(&mut h, section.left() + 12.0), None, "over the name");
     let (shaded, button) = hover(&mut h, section.right() - 9.0).expect("over the glyph");
@@ -614,10 +614,10 @@ fn a_header_s_filter_glyph_shades_under_the_pointer() {
     click_at(&mut h, section.right() - 9.0, section.center().y);
     h.input_mut().events.push(egui::Event::PointerMoved(egui::pos2(700.0, 300.0)));
     h.run_steps(2);
-    assert_eq!(h.state().explorer.shaded.map(|(c, _)| c), Some(column));
-    h.state_mut().explorer.close_popup();
+    assert_eq!(h.state().explorer.grid.shaded.map(|(c, _)| c), Some(column));
+    h.state_mut().explorer.grid.close_popup();
     h.run_steps(2);
-    assert_eq!(h.state().explorer.shaded, None);
+    assert_eq!(h.state().explorer.grid.shaded, None);
 }
 
 /// The Curve and Control polygon toggles show and hide the fitted curve
@@ -1327,11 +1327,11 @@ fn a_filter_glyph_closes_its_open_drop_down() {
     h.state_mut().on_fit();
     finish(&mut h);
     let glyph = |h: &Harness<'static, App>, k: usize| {
-        let (_, section) = h.state().explorer.sections[k];
+        let (_, section) = h.state().explorer.grid.sections[k];
         egui::pos2(section.right() - 9.0, section.center().y)
     };
-    let open = |h: &Harness<'static, App>| h.state().explorer.shaded.map(|(column, _)| column);
-    let (first, second) = (h.state().explorer.sections[1].0, h.state().explorer.sections[2].0);
+    let open = |h: &Harness<'static, App>| h.state().explorer.grid.shaded.map(|(column, _)| column);
+    let (first, second) = (h.state().explorer.grid.sections[1].0, h.state().explorer.grid.sections[2].0);
     let at = glyph(&h, 1);
     click_at(&mut h, at.x, at.y);
     // Away from the glyph, so that only an open drop-down shades it.
@@ -1718,41 +1718,41 @@ fn stepping_through_the_runs_does_not_move_the_table_sideways() {
     finish(&mut h);
     assert!(h.state().projects.runs().len() > 30, "more runs than the table shows at once");
     // The log followed the sweep to its last run; back to the first.
-    h.state_mut().explorer.scroll_to[1] = Some(0.0);
+    h.state_mut().explorer.grid.scroll_to[1] = Some(0.0);
     h.run_steps(2);
     let cell = run_cell(&h, "1").expect("run 1 in the Run column");
     click_at(&mut h, cell.center().x, cell.center().y);
     // At several places sideways, also ones between whole pixels and
     // between two columns.
     for offset in [0.0, 37.0, 151.3, 260.5, 333.7] {
-        h.state_mut().explorer.scroll_across_to(offset);
+        h.state_mut().explorer.grid.scroll_across_to(offset);
         h.run_steps(3);
-        let across = h.state().explorer.scrolled_across;
+        let across = h.state().explorer.grid.scrolled_across;
         assert!((across - offset).abs() < 1.0, "scrolled to {offset}: {across}");
-        let mut down = h.state().explorer.scrolled;
+        let mut down = h.state().explorer.grid.scrolled;
         for step in 0..40 {
             let back = step >= 28;
             key(&mut h, if back { egui::Key::ArrowUp } else { egui::Key::ArrowDown }, egui::Modifiers::NONE);
             h.run_steps(3);
-            assert_eq!(h.state().explorer.scrolled_across, across, "step {step} at {offset}: the table moved sideways");
-            down = down.max(h.state().explorer.scrolled);
+            assert_eq!(h.state().explorer.grid.scrolled_across, across, "step {step} at {offset}: the table moved sideways");
+            down = down.max(h.state().explorer.grid.scrolled);
         }
         assert!(down > 0.0, "the runs below came into view");
         key(&mut h, egui::Key::Home, egui::Modifiers::NONE);
         h.run_steps(3);
-        assert_eq!(h.state().explorer.scrolled_across, across);
+        assert_eq!(h.state().explorer.grid.scrolled_across, across);
     }
     // In the Columns view the runs lie side by side, and the settings stay
     // where they are.
     h.state_mut().explorer.columns_view = true;
     h.run_steps(3);
-    let settings = h.state().explorer.scrolled_across;
+    let settings = h.state().explorer.grid.scrolled_across;
     let mut along = 0.0f32;
     for step in 0..30 {
         key(&mut h, egui::Key::ArrowRight, egui::Modifiers::NONE);
         h.run_steps(3);
-        assert_eq!(h.state().explorer.scrolled_across, settings, "step {step}, in the Columns view: the settings moved");
-        along = along.max(h.state().explorer.scrolled);
+        assert_eq!(h.state().explorer.grid.scrolled_across, settings, "step {step}, in the Columns view: the settings moved");
+        along = along.max(h.state().explorer.grid.scrolled);
     }
     assert!(along > 0.0, "the runs further on came into view");
 }
@@ -2361,22 +2361,22 @@ fn dialogs_focus_their_first_control() {
 
 #[test]
 fn the_column_order_is_kept_by_name() {
-    use crate::explorer::ExplorerState;
-    let default = ExplorerState::default().column_names();
+    use crate::grid::Grid;
+    let default = Grid::<Row>::new(&crate::log::LOG, "").column_names();
     // Results first (Logbook section 7.4).
     assert!(default.starts_with("Run,Airfoil,Max deviation,RMS deviation,Tolerance,Control points,"), "{default}");
-    assert_eq!(ExplorerState::with_column_names("").column_names(), default);
+    assert_eq!(Grid::<Row>::new(&crate::log::LOG, "").column_names(), default);
     // Named columns in their order, unknown and repeated names skipped.
-    let state = ExplorerState::with_column_names("Max deviation,Control points,Gone,Max deviation,Run");
+    let state = Grid::<Row>::new(&crate::log::LOG, "Max deviation,Control points,Gone,Max deviation,Run");
     let names = state.column_names();
     let at = |name: &str| names.split(',').position(|n| n == name).unwrap();
     assert!(at("Max deviation") < at("Control points") && at("Control points") < at("Run"), "{names}");
     assert_eq!(names.split(',').count(), default.split(',').count());
-    assert_eq!(ExplorerState::with_column_names(&names).column_names(), names);
+    assert_eq!(Grid::<Row>::new(&crate::log::LOG, &names).column_names(), names);
     // An order stored before a column existed: the new column stands after
     // the one it usually follows, wherever that was moved to.
     let before = default.replace("Run,Airfoil,", "") + ",Run";
-    let names = ExplorerState::with_column_names(&before).column_names();
+    let names = Grid::<Row>::new(&crate::log::LOG, &before).column_names();
     assert!(names.starts_with("Max deviation,RMS deviation,") && names.ends_with(",Date,Run,Airfoil"), "{names}");
 }
 
@@ -2401,7 +2401,7 @@ fn the_run_table_pages_and_follows_the_runs_plot() {
     h.run_steps(2);
     // The log followed the sweep to its last run; back to the first.
     assert_eq!(h.state().explorer.follow.state, crate::log::Following::Off);
-    h.state_mut().explorer.scroll_to[1] = Some(0.0);
+    h.state_mut().explorer.grid.scroll_to[1] = Some(0.0);
     h.run_steps(2);
     // A run's number in the Run column (the left of the box).
     let in_run_column = |h: &Harness<'static, App>, number: &str| run_cell(h, number).is_some();
@@ -2410,7 +2410,7 @@ fn the_run_table_pages_and_follows_the_runs_plot() {
     let runs = h.state().projects.runs().len().to_string();
     assert!(!in_run_column(&h, &runs), "the last run is out of view");
     assert!(in_run_column(&h, "1"), "the first is in view");
-    let track = h.state().explorer.table_rect;
+    let track = h.state().explorer.grid.table_rect;
     for _ in 0..3 {
         click_at(&mut h, track.right() - 6.0, track.bottom() - 40.0);
     }
@@ -2957,7 +2957,7 @@ fn the_pinned_run_and_airfoil_columns_scroll_the_log() {
     finish(&mut h);
     append_runs(&mut h, 100);
     h.run_steps(3);
-    let table = h.state().explorer.table_rect;
+    let table = h.state().explorer.grid.table_rect;
     for (x, notches, count, lines) in [
         (table.left() + 40.0, -3.0, 1, 3),
         (table.left() + 130.0, -2.0 / 15.0, 1, 3),
@@ -2968,7 +2968,7 @@ fn the_pinned_run_and_airfoil_columns_scroll_the_log() {
     ] {
         #[cfg(windows)]
         crate::windows_wheel::set_scroll_lines(&h.ctx, lines);
-        h.state_mut().explorer.scroll_to[1] = Some(0.0);
+        h.state_mut().explorer.grid.scroll_to[1] = Some(0.0);
         h.run_steps(2);
         h.input_mut().events.push(egui::Event::PointerMoved(egui::pos2(x, table.center().y)));
         h.run_steps(1);
@@ -2982,9 +2982,9 @@ fn the_pinned_run_and_airfoil_columns_scroll_the_log() {
         }
         h.run_steps(40);
         let expected = -notches * count as f32 * crate::widgets::LINE_SCROLL * lines as f32 / crate::widgets::BROWSER_NOTCH_LINES;
-        let actual = h.state().explorer.scrolled;
+        let actual = h.state().explorer.grid.scrolled;
         assert!((actual - expected).abs() < 1.0, "over the pinned column at {x}, scrolled {actual}, expected {expected}");
-        assert_eq!(h.state().explorer.scrolled_across, 0.0);
+        assert_eq!(h.state().explorer.grid.scrolled_across, 0.0);
     }
 }
 
@@ -3000,11 +3000,11 @@ fn the_thumb_wheel_scrolls_across_pinned_names_headers_and_cells() {
     for columns in [false, true] {
         h.state_mut().explorer.columns_view = columns;
         h.run_steps(3);
-        let table = h.state().explorer.table_rect;
+        let table = h.state().explorer.grid.table_rect;
         // The explorer tracks the runs first, whether they are rows or columns.
         let offsets = |app: &App| {
             let e = &app.explorer;
-            if columns { (e.scrolled, e.scrolled_across) } else { (e.scrolled_across, e.scrolled) }
+            if columns { (e.grid.scrolled, e.grid.scrolled_across) } else { (e.grid.scrolled_across, e.grid.scrolled) }
         };
         for (pos, notches, count, chars) in [
             (egui::pos2(table.left() + 40.0, table.center().y), -1.0, 1, 3),
@@ -3015,7 +3015,7 @@ fn the_thumb_wheel_scrolls_across_pinned_names_headers_and_cells() {
         ] {
             #[cfg(windows)]
             crate::windows_wheel::set_scroll_chars(&h.ctx, chars);
-            h.state_mut().explorer.scroll_across_to(0.0);
+            h.state_mut().explorer.grid.scroll_across_to(0.0);
             h.input_mut().events.push(egui::Event::PointerMoved(pos));
             h.run_steps(2);
             let down = offsets(h.state()).1;
@@ -4415,7 +4415,7 @@ fn control_points_that_differ_read_per_section() {
     // of the sections (16, 24, 25).
     {
         let app = h.state_mut();
-        app.explorer.sort = (CONTROL_POINTS_COLUMN, true);
+        app.explorer.grid.sort = (CONTROL_POINTS_COLUMN, true);
         app.explorer.x_axis = crate::runs::XAxis::Column(CONTROL_POINTS_COLUMN);
         app.explorer.forget_points();
         app.refresh_comparison();
@@ -4441,8 +4441,8 @@ fn control_points_that_differ_read_per_section() {
     // A condition on the column compares the most of any section.
     {
         let app = h.state_mut();
-        app.explorer.filters.excluded.insert(CONTROL_POINTS_COLUMN, Default::default());
-        app.explorer.filters.said.insert(CONTROL_POINTS_COLUMN, "<=12".into());
+        app.explorer.grid.filters.excluded.insert(CONTROL_POINTS_COLUMN, Default::default());
+        app.explorer.grid.filters.said.insert(CONTROL_POINTS_COLUMN, "<=12".into());
         app.explorer.forget_points();
         app.refresh_comparison();
     }
@@ -5069,10 +5069,10 @@ fn airfoils_are_folders_of_their_runs() {
     assert_eq!(h.state().shown_place(&table), table.places.get(&Row::Run(best.number)).copied());
     key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
     h.run_steps(2);
-    assert!(matches!(h.state().explorer.current, Some(Row::Run(_))));
+    assert!(matches!(h.state().explorer.grid.current, Some(Row::Run(_))));
     key(&mut h, egui::Key::ArrowLeft, egui::Modifiers::NONE);
     h.run_steps(2);
-    assert_eq!(h.state().explorer.current, Some(Row::Airfoil(ids[0])), "Left goes up to the airfoil");
+    assert_eq!(h.state().explorer.grid.current, Some(Row::Airfoil(ids[0])), "Left goes up to the airfoil");
     key(&mut h, egui::Key::ArrowLeft, egui::Modifiers::NONE);
     h.run_steps(2);
     assert_eq!(h.state_mut().table().order.len(), 3, "and closes it");
@@ -5082,11 +5082,11 @@ fn airfoils_are_folders_of_their_runs() {
     assert_eq!(h.state_mut().table().order.len(), 5);
     // A filter shows an airfoil with a run that passes, or without runs,
     // by its name.
-    h.state_mut().explorer.filters.text = "4415".into();
+    h.state_mut().explorer.grid.filters.text = "4415".into();
     h.run_steps(2);
     assert_eq!(h.state_mut().table().order, vec![Row::Airfoil(ids[2])]);
     assert!(h.query_by_label("1 of 3 airfoils, 3 runs").is_some());
-    h.state_mut().explorer.filters.text = "nothing-matches-this".into();
+    h.state_mut().explorer.grid.filters.text = "nothing-matches-this".into();
     h.run_steps(2);
     assert!(h.query_by_label(crate::log::NO_AIRFOIL_MATCH_HINT).is_some());
     h.state_mut().clear_filters();
@@ -5103,7 +5103,7 @@ fn airfoils_are_folders_of_their_runs() {
     assert_eq!(chevron.len(), 1, "2412's, open");
     click_at(&mut h, chevron[0].center().x, chevron[0].center().y);
     assert_eq!(h.state_mut().table().order.len(), 3, "closed");
-    assert_eq!(h.state().explorer.current, Some(Row::Airfoil(ids[0])));
+    assert_eq!(h.state().explorer.grid.current, Some(Row::Airfoil(ids[0])));
     h.ctx.memory_mut(|m| m.request_focus(crate::log::table_focus()));
     h.run_steps(1);
     key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
@@ -5521,7 +5521,7 @@ fn the_chart_selects_the_run_an_airfoil_showed() {
     h.run_steps(2);
     let app = h.state();
     assert_eq!(app.projects.selected.iter().copied().collect::<Vec<_>>(), [Row::Run(best)]);
-    assert!(!matches!(app.explorer.current, Some(Row::Airfoil(_))) && !matches!(app.explorer.anchor, Some(Row::Airfoil(_))));
+    assert!(!matches!(app.explorer.grid.current, Some(Row::Airfoil(_))) && !matches!(app.explorer.grid.anchor, Some(Row::Airfoil(_))));
     h.state_mut().confirm_delete_runs();
     let Some(crate::dialogs::Dialog::Confirm(c)) = &h.state().dialog else { panic!("asked") };
     assert_eq!(c.title, "Delete run");
@@ -5606,7 +5606,7 @@ fn an_airfoil_not_fitted_is_filtered_by_its_name() {
     let (mut h, ids) = three_airfoils();
     let listed = |h: &mut Harness<'static, App>| h.state_mut().table().order.contains(&Row::Airfoil(ids[2]));
     {
-        let f = &mut h.state_mut().explorer.filters;
+        let f = &mut h.state_mut().explorer.grid.filters;
         f.excluded.insert(MAX_DEVIATION_COLUMN, Default::default());
         f.said.insert(MAX_DEVIATION_COLUMN, ">2e-06".into());
     }
@@ -5614,19 +5614,19 @@ fn an_airfoil_not_fitted_is_filtered_by_its_name() {
     h.state_mut().clear_filters();
     let values: Vec<String> = h.state().column_values(AIRFOIL_COLUMN).into_iter().map(|v| v.text).collect();
     assert!(values.contains(&"naca4415".to_string()), "{values:?}");
-    h.state_mut().explorer.filters.excluded.insert(AIRFOIL_COLUMN, ["naca4415".to_string()].into_iter().collect());
+    h.state_mut().explorer.grid.filters.excluded.insert(AIRFOIL_COLUMN, ["naca4415".to_string()].into_iter().collect());
     assert!(!listed(&mut h), "left out by the Airfoil column");
-    h.state_mut().explorer.filters.invert = true;
+    h.state_mut().explorer.grid.filters.invert = true;
     assert!(listed(&mut h), "and inverted, kept");
     h.state_mut().clear_filters();
-    h.state_mut().explorer.filters.text = "2412".into();
+    h.state_mut().explorer.grid.filters.text = "2412".into();
     assert!(!listed(&mut h), "the words of the text");
     h.state_mut().clear_filters();
     // Its alignment is a value it has.
     h.state_mut().align(crate::align::Scope::Row(Row::Airfoil(ids[2])), Some(spline_airfoil_designer::project::AlignTo::Data));
     let values: Vec<String> = h.state().column_values(crate::runs::ALIGNMENT_COLUMN).into_iter().map(|v| v.text).collect();
     assert!(values.contains(&"Data".to_string()), "{values:?}");
-    h.state_mut().explorer.filters.excluded.insert(crate::runs::ALIGNMENT_COLUMN, ["Data".to_string()].into_iter().collect());
+    h.state_mut().explorer.grid.filters.excluded.insert(crate::runs::ALIGNMENT_COLUMN, ["Data".to_string()].into_iter().collect());
     assert!(!listed(&mut h), "left out by the Alignment column");
 }
 
@@ -5838,7 +5838,7 @@ fn the_log_fills_its_band_and_the_report_has_the_info() {
     h.state_mut().on_fit();
     finish(&mut h);
     h.run_steps(3);
-    let table = |h: &Harness<'static, App>| h.state().explorer.table_rect;
+    let table = |h: &Harness<'static, App>| h.state().explorer.grid.table_rect;
     let log = h.state().regions.log.unwrap();
     // The table from under the top row to the log's end.
     assert_eq!(table(&h).bottom(), log.bottom());
@@ -6223,17 +6223,17 @@ fn an_older_project_s_measures_are_taken_in_the_background() {
     };
     let (low, high) = (value(&after[0]).min(value(&after[1])), value(&after[0]).max(value(&after[1])));
     assert!(low < high, "two roughnesses");
-    h.state_mut().explorer.sort = (roughness, false);
+    h.state_mut().explorer.grid.sort = (roughness, false);
     h.run_steps(2);
     let sorted: Vec<f64> = cells(&mut h).iter().map(|row| value(row)).collect();
     assert_eq!(sorted, [high, low]);
     // A condition is the filter, as the column's popup sets it.
-    let filters = &mut h.state_mut().explorer.filters;
+    let filters = &mut h.state_mut().explorer.grid.filters;
     filters.said.insert(roughness, format!("<{}", (low + high) / 2.0));
     filters.excluded.insert(roughness, Default::default());
     h.run_steps(2);
     assert_eq!(h.state_mut().table().passed, 1);
-    let filters = &mut h.state_mut().explorer.filters;
+    let filters = &mut h.state_mut().explorer.grid.filters;
     (filters.said, filters.excluded) = Default::default();
     h.run_steps(2);
     // Saved, the file keeps them: opened again, nothing is measured.
@@ -6524,8 +6524,8 @@ fn the_columns_view_scrolls_through_its_runs() {
     h.state_mut().log_height = Some(1150.0);
     h.run_steps(4);
     let ids: Vec<Row> = h.state().projects.runs().iter().map(|r| Row::Run(r.number)).collect();
-    assert_eq!((ids.len(), h.state().explorer.scrolled), (20, 0.0));
-    let table = h.state().explorer.table_rect;
+    assert_eq!((ids.len(), h.state().explorer.grid.scrolled), (20, 0.0));
+    let table = h.state().explorer.grid.table_rect;
     let rows = crate::runs::COLUMNS.len() as f32 * crate::theme::size::ROW_HEIGHT + crate::theme::size::SCROLL_BAR;
     assert!(table.height() >= rows, "every row shows: {table:?}");
     let wheel = |h: &mut Harness<'static, App>, delta: egui::Vec2| {
@@ -6539,10 +6539,10 @@ fn the_columns_view_scrolls_through_its_runs() {
             source: egui::MouseWheelSource::Wheel,
         });
         h.run_steps(40);
-        h.state().explorer.scrolled
+        h.state().explorer.grid.scrolled
     };
     // A click on the first column: the airfoil's folder, its runs after it.
-    let names = h.state().explorer.names.x;
+    let names = h.state().explorer.grid.names.x;
     click_at(&mut h, table.left() + names + 10.0, table.center().y);
     let folder = Row::Airfoil(h.state().projects.airfoils()[0].key);
     assert_eq!(h.state().projects.selected.iter().collect::<Vec<_>>(), [&folder]);
@@ -6560,7 +6560,7 @@ fn the_columns_view_scrolls_through_its_runs() {
     assert_eq!(h.state().comparison.points[19][0], 29.0);
     h.state_mut().click_plotted_run(19);
     h.run_steps(40);
-    let end = h.state().explorer.scrolled;
+    let end = h.state().explorer.grid.scrolled;
     assert!(end > 400.0, "{end}");
     assert!((wheel(&mut h, egui::vec2(0.0, -3.0)) - end).abs() < 1.0, "at its end");
     click_at(&mut h, table.left() + names + 10.0, table.center().y);
@@ -6690,9 +6690,9 @@ fn sorting_leaves_the_columns_in_place() {
     h.state_mut().on_fit();
     finish(&mut h);
     // The log followed the sweep to its last run; back to the first.
-    h.state_mut().explorer.scroll_to[1] = Some(0.0);
+    h.state_mut().explorer.grid.scroll_to[1] = Some(0.0);
     h.run_steps(3);
-    let table = h.state().explorer.table_rect;
+    let table = h.state().explorer.grid.table_rect;
     let wheel = |h: &mut Harness<'static, App>, delta: egui::Vec2| {
         h.input_mut().events.push(egui::Event::PointerMoved(table.center()));
         h.run_steps(1);
@@ -6708,18 +6708,18 @@ fn sorting_leaves_the_columns_in_place() {
     // Scrolled sideways to later columns and down the runs.
     wheel(&mut h, egui::vec2(-8.0, 0.0));
     wheel(&mut h, egui::vec2(0.0, -4.0));
-    let at = (h.state().explorer.scrolled_across, h.state().explorer.scrolled);
+    let at = (h.state().explorer.grid.scrolled_across, h.state().explorer.grid.scrolled);
     assert!((at.0 - 320.0).abs() < 1.0 && (at.1 - 160.0).abs() < 1.0, "{at:?}");
     // A click on a header in view sorts by its column.
-    let (column, header) = h.state().explorer.sections.iter().copied().find(|(_, r)| table.contains(r.center()) && r.left() > table.left() + 60.0).unwrap();
-    let sorted = |h: &Harness<'static, App>| h.state().explorer.sort;
+    let (column, header) = h.state().explorer.grid.sections.iter().copied().find(|(_, r)| table.contains(r.center()) && r.left() > table.left() + 60.0).unwrap();
+    let sorted = |h: &Harness<'static, App>| h.state().explorer.grid.sort;
     let before = sorted(&h);
     click_at(&mut h, header.left() + 12.0, header.center().y);
     h.run_steps(5);
     assert_ne!(sorted(&h), before);
     assert_eq!(sorted(&h).0, column, "{}", COLUMNS[column].name);
-    assert_eq!((h.state().explorer.scrolled_across, h.state().explorer.scrolled), at, "the table stays where it was");
-    let again = h.state().explorer.sections.iter().find(|(c, _)| *c == column).unwrap().1;
+    assert_eq!((h.state().explorer.grid.scrolled_across, h.state().explorer.grid.scrolled), at, "the table stays where it was");
+    let again = h.state().explorer.grid.sections.iter().find(|(c, _)| *c == column).unwrap().1;
     assert_eq!(again, header, "the header that was clicked is still under the pointer");
     // A sort that puts the runs in another order (the header clicked may
     // hold one value for all of them): the last run first.
@@ -6727,22 +6727,22 @@ fn sorting_leaves_the_columns_in_place() {
     let was = order(&h);
     {
         let app = h.state_mut();
-        app.explorer.sort = (0, false);
+        app.explorer.grid.sort = (0, false);
         app.explorer.forget_points();
         app.refresh_comparison();
     }
     h.run_steps(5);
     assert_eq!(order(&h), was.iter().rev().cloned().collect::<Vec<_>>());
-    assert_eq!((h.state().explorer.scrolled_across, h.state().explorer.scrolled), at, "the table stays where it was");
+    assert_eq!((h.state().explorer.grid.scrolled_across, h.state().explorer.grid.scrolled), at, "the table stays where it was");
     // The other way round, and filtered: still in place.
     click_at(&mut h, header.left() + 12.0, header.center().y);
     h.run_steps(5);
-    assert_eq!((sorted(&h).0, h.state().explorer.scrolled_across), (column, at.0));
-    h.state_mut().explorer.filters.text = "lsq".into();
+    assert_eq!((sorted(&h).0, h.state().explorer.grid.scrolled_across), (column, at.0));
+    h.state_mut().explorer.grid.filters.text = "lsq".into();
     h.state_mut().explorer.forget_points();
     h.state_mut().refresh_comparison();
     h.run_steps(5);
-    assert_eq!((h.state().explorer.scrolled_across, h.state().explorer.scrolled), at);
+    assert_eq!((h.state().explorer.grid.scrolled_across, h.state().explorer.grid.scrolled), at);
 }
 
 /// Another airfoil shows in the view the plot has: one after the other in
@@ -8738,8 +8738,8 @@ fn the_library_is_measured_in_the_background() {
     let front: Vec<usize> = names.iter().map(|n| crate::runs::column_named(n).unwrap()).collect();
     let mut order = front.clone();
     order.extend(crate::runs::default_order().into_iter().filter(|c| !front.contains(c)));
-    h.state_mut().explorer.order = order;
-    h.state_mut().explorer.sort = (crate::runs::column_named("Roughness").unwrap(), false);
+    h.state_mut().explorer.grid.order = order;
+    h.state_mut().explorer.grid.sort = (crate::runs::column_named("Roughness").unwrap(), false);
     h.run_steps(3);
     shot(&mut h, "measures_library_before");
     // A report shown before its run is measured measures what it lacks.
@@ -8843,7 +8843,7 @@ fn stepping_through_the_library() {
     h.run_steps(3);
     let mut typed = Vec::new();
     for c in ["n", "a", "c"] {
-        h.state_mut().explorer.filters.text.push_str(c);
+        h.state_mut().explorer.grid.filters.text.push_str(c);
         let t = std::time::Instant::now();
         h.step();
         typed.push(t.elapsed().as_secs_f64() * 1000.0);
@@ -9713,12 +9713,12 @@ fn the_trace_leaves_esc_to_a_popup() {
     click_at(&mut h, area.left() + 0.3 * area.width(), area.center().y);
     assert!(h.state().probe.pinned().is_some());
     let log = h.state().regions.log.unwrap();
-    h.state_mut().open_column_popup(5, egui::Rect::from_min_size(log.min + egui::vec2(200.0, 40.0), egui::vec2(116.0, 25.0)));
+    h.state_mut().explorer.grid.open_popup(5, egui::Rect::from_min_size(log.min + egui::vec2(200.0, 40.0), egui::vec2(116.0, 25.0)));
     h.run_steps(3);
-    assert!(h.state().explorer.popup_open());
+    assert!(h.state().explorer.grid.popup_open());
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
     h.run_steps(1);
-    assert!(!h.state().explorer.popup_open(), "Esc closes the drop-down");
+    assert!(!h.state().explorer.grid.popup_open(), "Esc closes the drop-down");
     assert!(h.state().probe.pinned().is_some(), "and leaves the pin");
     // Hidden in View > Trace, the trace is gone and the pin stays.
     h.state_mut().trace.set(crate::trace::Channel::Deviation, false);
@@ -10513,7 +10513,7 @@ fn the_log_in_its_views_and_states() {
     // The rows: results first, the gutter's lamps, the search closed.
     let table = h.state_mut().table();
     assert_eq!(table.order.len(), 2 + 6 + 3 + 1, "the airfoils' folders, open, the runs of their own, the search's one row");
-    let heads: Vec<usize> = h.state().explorer.sections.iter().map(|(c, _)| *c).take(4).collect();
+    let heads: Vec<usize> = h.state().explorer.grid.sections.iter().map(|(c, _)| *c).take(4).collect();
     let names: Vec<&str> = heads.iter().map(|&c| crate::runs::COLUMNS[c].name).collect();
     assert_eq!(names, ["Run", "Airfoil", "Max deviation", "RMS deviation"]);
     assert!(h.query_by_label("Search 1").is_some());
@@ -10528,9 +10528,9 @@ fn the_log_in_its_views_and_states() {
     {
         let app = h.state_mut();
         let column = crate::runs::column_named("Control points").unwrap();
-        app.explorer.filters.excluded.insert(column, ["8".to_string()].into());
-        app.explorer.filters.comparisons = crate::runs::parse_filter(">1e-6");
-        app.explorer.filters.invert = true;
+        app.explorer.grid.filters.excluded.insert(column, ["8".to_string()].into());
+        app.explorer.grid.filters.comparisons = crate::runs::parse_filter(">1e-6");
+        app.explorer.grid.filters.invert = true;
         app.explorer.forget_points();
         app.refresh_comparison();
     }
@@ -10541,28 +10541,28 @@ fn the_log_in_its_views_and_states() {
     }
     h.get_by_label("Remove Not").click();
     h.run_steps(3);
-    assert!(!h.state().explorer.filters.invert);
+    assert!(!h.state().explorer.grid.filters.invert);
     shot(&mut h, "log_filtered");
     // The column popup, under its head.
     let column = crate::runs::column_named("Max deviation").unwrap();
-    let head = h.state().explorer.sections.iter().find(|(c, _)| *c == column).unwrap().1;
-    h.state_mut().open_column_popup(column, head);
+    let head = h.state().explorer.grid.sections.iter().find(|(c, _)| *c == column).unwrap().1;
+    h.state_mut().explorer.grid.open_popup(column, head);
     h.run_steps(3);
     shot(&mut h, "log_popup");
     for part in ["Sort ascending", "Sort descending", "Clear filter", "Keep matching", "Add matching", "All values"] {
         assert!(h.query_by_label(part).is_some(), "the popup's {part}");
     }
-    h.state_mut().explorer.close_popup();
+    h.state_mut().explorer.grid.close_popup();
     // Filters that hide every run: the sentence and Clear all filters.
-    h.state_mut().explorer.filters.text = "nothing-matches-this".into();
+    h.state_mut().explorer.grid.filters.text = "nothing-matches-this".into();
     h.run_steps(3);
     shot(&mut h, "log_empty_filtered");
     assert!(h.query_by_label(crate::log::NO_AIRFOIL_MATCH_HINT).is_some());
     h.get_by_label("Clear all filters").click();
     h.run_steps(3);
-    assert!(!h.state().explorer.filters.is_set() && !h.state().explorer.filters.invert);
+    assert!(!h.state().explorer.grid.filters.is_set() && !h.state().explorer.grid.filters.invert);
     h.state_mut().set_log_view(2);
-    h.state_mut().explorer.filters.text = "nothing-matches-this".into();
+    h.state_mut().explorer.grid.filters.text = "nothing-matches-this".into();
     h.state_mut().explorer.forget_points();
     h.state_mut().refresh_comparison();
     h.run_steps(3);
@@ -10625,7 +10625,7 @@ fn the_log_has_its_keys_tokens_and_columns() {
     key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
     h.run_steps(3);
     {
-        let filters = &h.state().explorer.filters;
+        let filters = &h.state().explorer.grid.filters;
         assert_eq!((filters.text.as_str(), filters.comparisons.len()), ("varpro", 1));
     }
     assert!(log_has_keys(&h), "Enter returns to the log");
@@ -10638,14 +10638,14 @@ fn the_log_has_its_keys_tokens_and_columns() {
     // returns; at its start Backspace removes the token.
     key(&mut h, egui::Key::Slash, egui::Modifiers::NONE);
     h.run_steps(2);
-    assert_eq!(h.state().explorer.filters.text, "varpro");
+    assert_eq!(h.state().explorer.grid.filters.text, "varpro");
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
     h.run_steps(2);
-    assert_eq!(h.state().explorer.filters.text, "");
+    assert_eq!(h.state().explorer.grid.filters.text, "");
     assert!(!log_has_keys(&h), "the field keeps the keys");
     key(&mut h, egui::Key::Backspace, egui::Modifiers::NONE);
     h.run_steps(2);
-    assert!(h.state().explorer.filters.comparisons.is_empty(), "the token went");
+    assert!(h.state().explorer.grid.filters.comparisons.is_empty(), "the token went");
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
     h.run_steps(2);
     assert!(log_has_keys(&h), "from an empty field Esc returns to the log");
@@ -10667,21 +10667,21 @@ fn the_log_has_its_keys_tokens_and_columns() {
     h.state_mut().set_column_hidden(tolerance, true);
     h.state_mut().set_column_hidden(crate::runs::RUN_COLUMN, true);
     h.run_steps(2);
-    let shown: Vec<usize> = h.state().explorer.sections.iter().map(|(c, _)| *c).collect();
+    let shown: Vec<usize> = h.state().explorer.grid.sections.iter().map(|(c, _)| *c).collect();
     assert!(!shown.contains(&tolerance) && shown.first() == Some(&crate::runs::RUN_COLUMN), "{shown:?}");
     assert_eq!(h.state().store.string("explorer/hidden", ""), "Tolerance");
-    h.state_mut().explorer.order.reverse();
+    h.state_mut().explorer.grid.order.reverse();
     h.state_mut().reset_column_order();
-    assert_eq!(h.state().explorer.order, crate::runs::default_order());
+    assert_eq!(h.state().explorer.grid.order, crate::runs::default_order());
     // The Columns view's Only differences hides the rows that agree (Degree).
     h.state_mut().set_log_view(1);
     h.run_steps(2);
     let degree = crate::runs::column_named("Degree").unwrap();
-    assert!(h.state().explorer.sections.iter().any(|(c, _)| *c == degree));
+    assert!(h.state().explorer.grid.sections.iter().any(|(c, _)| *c == degree));
     h.get_by_label("Only differences").click();
     h.run_steps(3);
     assert!(h.state().explorer.only_differences && h.state().store.bool("explorer/only_differences", false));
-    assert!(!h.state().explorer.sections.iter().any(|(c, _)| *c == degree), "every run has degree 5");
+    assert!(!h.state().explorer.grid.sections.iter().any(|(c, _)| *c == degree), "every run has degree 5");
 }
 
 /// Copies of run 1 appended to the project as new runs (as a job of
@@ -10710,11 +10710,11 @@ fn append_runs(h: &mut Harness<'static, App>, count: usize) {
 fn a_column_condition_is_the_filter() {
     use egui_kittest::kittest::Queryable;
     let mut h = small_project(1500.0, 950.0);
-    h.state_mut().explorer.filters.text = "0012".into();
+    h.state_mut().explorer.grid.filters.text = "0012".into();
     h.run_steps(3);
     let column = crate::runs::column_named("Max deviation").unwrap();
-    let head = h.state().explorer.sections.iter().find(|(c, _)| *c == column).unwrap().1;
-    h.state_mut().open_column_popup(column, head);
+    let head = h.state().explorer.grid.sections.iter().find(|(c, _)| *c == column).unwrap().1;
+    h.state_mut().explorer.grid.open_popup(column, head);
     h.run_steps(3);
     h.input_mut().events.push(egui::Event::Text("<1e-12".into()));
     h.run_steps(2);
@@ -10722,11 +10722,11 @@ fn a_column_condition_is_the_filter() {
     h.run_steps(2);
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
     h.run_steps(3);
-    assert!(h.state().explorer.popup.is_none());
-    assert_eq!(h.state().explorer.filters.said.get(&column).map(String::as_str), Some("<1e-12"));
+    assert!(h.state().explorer.grid.popup.is_none());
+    assert_eq!(h.state().explorer.grid.filters.said.get(&column).map(String::as_str), Some("<1e-12"));
     assert!(h.query_by_label("Max deviation < 1e-12").is_some(), "the token says the condition");
     // The naca2412 runs the text hid when it was set are ruled out too.
-    h.state_mut().explorer.filters.text.clear();
+    h.state_mut().explorer.grid.filters.text.clear();
     h.run_steps(3);
     assert_eq!(h.state_mut().table().passed, 0);
     assert!(h.query_by_label(crate::log::NO_AIRFOIL_MATCH_HINT).is_some(), "no airfoil's folder holds a run that passes");
@@ -10759,23 +10759,23 @@ fn the_log_takes_the_keys_back_and_gives_them_to_tokens_and_heads() {
     h.run_steps(3);
     assert!(log_has_keys(&h), "Esc returns them to the log");
     // A token with the keys: Delete removes it, and no run.
-    h.state_mut().explorer.filters.comparisons = crate::runs::parse_filter(">1e-6");
+    h.state_mut().explorer.grid.filters.comparisons = crate::runs::parse_filter(">1e-6");
     h.run_steps(3);
     let runs = h.state().projects.runs().len();
     h.get_by_label("RMS deviation > 1e-06").focus();
     h.run_steps(2);
     key(&mut h, egui::Key::Delete, egui::Modifiers::NONE);
     h.run_steps(3);
-    assert!(h.state().explorer.filters.comparisons.is_empty(), "the token went");
+    assert!(h.state().explorer.grid.filters.comparisons.is_empty(), "the token went");
     assert!(h.state().dialog.is_none() && h.state().projects.runs().len() == runs, "no run deleted");
     // Backspace too.
-    h.state_mut().explorer.filters.comparisons = crate::runs::parse_filter("<1");
+    h.state_mut().explorer.grid.filters.comparisons = crate::runs::parse_filter("<1");
     h.run_steps(3);
     h.get_by_label("RMS deviation < 1").focus();
     h.run_steps(2);
     key(&mut h, egui::Key::Backspace, egui::Modifiers::NONE);
     h.run_steps(3);
-    assert!(h.state().explorer.filters.comparisons.is_empty());
+    assert!(h.state().explorer.grid.filters.comparisons.is_empty());
     // A head with the keys: Enter sorts, Alt+Down opens its popup.
     let column = crate::runs::column_named("Max deviation").unwrap();
     h.ctx.memory_mut(|m| m.request_focus(crate::log::head_id(column)));
@@ -10784,10 +10784,10 @@ fn the_log_takes_the_keys_back_and_gives_them_to_tokens_and_heads() {
     shot(&mut h, "log_head_focused");
     key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
     h.run_steps(2);
-    assert_eq!(h.state().explorer.sort, (column, true));
+    assert_eq!(h.state().explorer.grid.sort, (column, true));
     key(&mut h, egui::Key::ArrowDown, egui::Modifiers::ALT);
     h.run_steps(2);
-    assert_eq!(h.state().explorer.popup.as_ref().map(|p| p.column), Some(column));
+    assert_eq!(h.state().explorer.grid.popup.as_ref().map(|p| p.column), Some(column));
 }
 
 /// Runs appended below the rows in view are counted by the round button at
@@ -10807,17 +10807,17 @@ fn new_runs_below_are_counted_by_the_round_button() {
     assert!(h.state().explorer.unseen.is_empty() && button(&h).is_none() && follow_button(&h).is_none());
     append_runs(&mut h, 30);
     h.run_steps(3);
-    assert_eq!(h.state().explorer.scrolled, 0.0, "the view keeps its place");
+    assert_eq!(h.state().explorer.grid.scrolled, 0.0, "the view keeps its place");
     let below = h.state().explorer.unseen.len();
     assert!(below > 0 && below < 30, "{below}: those in view are seen");
     let at = button(&h).expect("the round button");
-    let rows = h.state().explorer.table_rect;
+    let rows = h.state().explorer.grid.table_rect;
     assert_eq!(at.width(), crate::theme::size::CONTROL_HEIGHT);
     assert!((at.center().x - rows.center().x).abs() <= crate::theme::size::SCROLL_BAR / 2.0 + 1.0, "{at:?} at the middle of {rows:?}");
     assert!(at.bottom() < rows.bottom() && at.bottom() > rows.bottom() - 2.0 * crate::theme::size::CONTROL_HEIGHT, "{at:?} at the foot of {rows:?}");
     shot(&mut h, "log_new_runs_below");
     // Scrolled down a little: fewer below.
-    h.state_mut().explorer.scroll_to[1] = Some(5.0 * 22.0);
+    h.state_mut().explorer.grid.scroll_to[1] = Some(5.0 * 22.0);
     h.run_steps(3);
     assert_eq!(h.state().explorer.unseen.len(), below - 5);
     // A click on the button: the end, and nothing below.
@@ -10826,10 +10826,10 @@ fn new_runs_below_are_counted_by_the_round_button() {
     h.run_steps(3);
     assert!(h.state().explorer.unseen.is_empty() && button(&h).is_none() && follow_button(&h).is_none());
     let rows = h.state_mut().table().order.len() as f32;
-    let end = h.state().explorer.scrolled;
-    assert!(end > 5.0 * 22.0 && end + h.state().explorer.table_rect.height() >= rows * 22.0, "{end}");
+    let end = h.state().explorer.grid.scrolled;
+    assert!(end > 5.0 * 22.0 && end + h.state().explorer.grid.table_rect.height() >= rows * 22.0, "{end}");
     // Ctrl+End too.
-    h.state_mut().explorer.scroll_to[1] = Some(0.0);
+    h.state_mut().explorer.grid.scroll_to[1] = Some(0.0);
     h.run_steps(3);
     append_runs(&mut h, 3);
     h.run_steps(3);
@@ -10840,12 +10840,12 @@ fn new_runs_below_are_counted_by_the_round_button() {
     // A log two rows tall, too short for the inset: the button stays,
     // nearer the foot, inside the rows.
     h.state_mut().log_height = Some(crate::theme::size::LOG_FIXED + 2.0 * crate::theme::size::ROW_HEIGHT);
-    h.state_mut().explorer.scroll_to[1] = Some(0.0);
+    h.state_mut().explorer.grid.scroll_to[1] = Some(0.0);
     h.run_steps(3);
     append_runs(&mut h, 3);
     h.run_steps(3);
     // The rows: under the head, over the scroll bar along the bottom.
-    let mut rows = h.state().explorer.table_rect;
+    let mut rows = h.state().explorer.grid.table_rect;
     (rows.min.y, rows.max.y) = (rows.top() + crate::theme::size::HEAD_HEIGHT, rows.bottom() - crate::theme::size::SCROLL_BAR);
     assert!(rows.height() < crate::theme::size::CONTROL_HEIGHT + 2.0 * crate::theme::size::INSET, "{rows:?}");
     let at = button(&h).expect("the round button in a short log");
@@ -10877,7 +10877,7 @@ fn follow_button(h: &Harness<'static, App>) -> Option<egui::Rect> {
 /// as the scroll bar does.
 fn scroll_runs(h: &mut Harness<'static, App>, offset: f32) {
     let axis = if h.state().explorer.columns_view { 0 } else { 1 };
-    h.state_mut().explorer.scroll_to[axis] = Some(offset);
+    h.state_mut().explorer.grid.scroll_to[axis] = Some(offset);
     h.run_steps(3);
 }
 
@@ -10910,22 +10910,22 @@ fn the_log_follows_a_batchs_runs() {
         assert!(h.state().explorer.follow.newest_shown, "run {:?} out of view", h.state().explorer.follow.newest);
         assert!(h.state().explorer.unseen.is_empty(), "{:?}", h.state().explorer.unseen);
     }
-    assert!(h.state().explorer.scrolled > 0.0, "the rows scrolled to follow");
+    assert!(h.state().explorer.grid.scrolled > 0.0, "the rows scrolled to follow");
     let newest = h.state().explorer.follow.newest.unwrap().to_string();
-    let (cell, table) = (run_cell(&h, &newest).expect("the newest run's row"), h.state().explorer.table_rect);
+    let (cell, table) = (run_cell(&h, &newest).expect("the newest run's row"), h.state().explorer.grid.table_rect);
     assert!(cell.bottom() <= table.bottom(), "{cell:?} in {table:?}");
-    let followed = h.state().explorer.scrolled;
+    let followed = h.state().explorer.grid.scrolled;
     shot(&mut h, "log_follows_a_batch");
     // Scrolled away (the wheel, here the scroll bar): the view stays.
     scroll_runs(&mut h, 3.0 * 22.0);
     assert_eq!(state(&h), Following::Away);
     batch_adds(&mut h, 3);
-    assert_eq!(h.state().explorer.scrolled, 3.0 * 22.0, "the view stays where the user put it");
+    assert_eq!(h.state().explorer.grid.scrolled, 3.0 * 22.0, "the view stays where the user put it");
     assert!(!h.state().explorer.follow.newest_shown);
     assert_eq!(h.state().explorer.unseen.values().sum::<usize>(), 3, "the button counts them");
     assert!(rects_of(&h, "3 new runs below. Ctrl+End shows them").len() == 1, "its tooltip and name count them");
     let button = follow_button(&h).expect("the round button");
-    let rows = h.state().explorer.table_rect;
+    let rows = h.state().explorer.grid.table_rect;
     assert!(button.bottom() < rows.bottom() && (button.center().x - rows.center().x).abs() <= crate::theme::size::SCROLL_BAR / 2.0 + 1.0, "{button:?} at the middle of the foot of {rows:?}");
     assert_eq!(button.width(), crate::theme::size::CONTROL_HEIGHT);
     shot(&mut h, "log_scrolled_away_from_a_batch");
@@ -10935,7 +10935,7 @@ fn the_log_follows_a_batchs_runs() {
     h.run_steps(2);
     assert_eq!(state(&h), Following::On);
     assert!(h.state().explorer.follow.newest_shown && follow_button(&h).is_none());
-    let end = h.state().explorer.scrolled;
+    let end = h.state().explorer.grid.scrolled;
     assert_eq!(end, followed + 3.0 * 22.0, "the end, three rows on");
     assert!(h.ctx.memory(|m| m.has_focus(crate::log::table_focus())));
     // Away again, then back to the end by hand: followed again.
@@ -10966,17 +10966,17 @@ fn the_log_follows_a_batchs_runs() {
     h.state_mut().explorer.follow.end();
     h.run_steps(2);
     assert_eq!(state(&h), Following::Off);
-    let at = h.state().explorer.scrolled;
+    let at = h.state().explorer.grid.scrolled;
     append_runs(&mut h, 3);
     h.run_steps(3);
-    assert_eq!(h.state().explorer.scrolled, at, "no batch: the view keeps its place");
+    assert_eq!(h.state().explorer.grid.scrolled, at, "no batch: the view keeps its place");
     // The button counts them still, and shows them without following.
     assert!(rects_of(&h, crate::log::FOLLOW_TIP).is_empty());
     let button = follow_button(&h).expect("the round button, for the new runs below");
     click_at(&mut h, button.center().x, button.center().y);
     h.run_steps(3);
     assert_eq!(state(&h), Following::Off);
-    assert!(h.state().explorer.scrolled > at && h.state().explorer.unseen.is_empty() && follow_button(&h).is_none());
+    assert!(h.state().explorer.grid.scrolled > at && h.state().explorer.unseen.is_empty() && follow_button(&h).is_none());
 }
 
 /// The log follows the row a batch's run lands on, wherever the sort puts
@@ -10989,30 +10989,30 @@ fn the_log_follows_a_batch_where_the_sort_puts_its_runs() {
     append_runs(&mut h, 40);
     h.run_steps(2);
     // Newest first: following keeps the top in view.
-    h.state_mut().explorer.sort = (crate::runs::RUN_COLUMN, false);
+    h.state_mut().explorer.grid.sort = (crate::runs::RUN_COLUMN, false);
     h.run_steps(2);
     scroll_runs(&mut h, 20.0 * 22.0);
-    let end = h.state().explorer.scrolled;
+    let end = h.state().explorer.grid.scrolled;
     assert_eq!(end, 20.0 * 22.0);
     h.state_mut().explorer.follow.start();
     batch_adds(&mut h, 1);
-    assert_eq!(h.state().explorer.scrolled, 0.0, "the newest run's row is the first");
+    assert_eq!(h.state().explorer.grid.scrolled, 0.0, "the newest run's row is the first");
     assert!(h.state().explorer.follow.newest_shown);
     scroll_runs(&mut h, end);
     assert_eq!(h.state().explorer.follow.state, Following::Away);
     batch_adds(&mut h, 2);
-    assert_eq!(h.state().explorer.scrolled, end + 2.0 * 22.0, "the rows in view stay, two more above them");
+    assert_eq!(h.state().explorer.grid.scrolled, end + 2.0 * 22.0, "the rows in view stay, two more above them");
     let button = follow_button(&h).expect("the round button");
     click_at(&mut h, button.center().x, button.center().y);
     h.run_steps(2);
-    assert_eq!((h.state().explorer.follow.state, h.state().explorer.scrolled), (Following::On, 0.0));
+    assert_eq!((h.state().explorer.follow.state, h.state().explorer.grid.scrolled), (Following::On, 0.0));
     h.state_mut().explorer.follow.end();
     h.run_steps(2);
     // Sorted by max deviation, down: each new run lands beside the one it
     // repeats, in its airfoil's folder before the runs closer to the
     // points, and its row is brought into view there.
     let column = crate::runs::column_named("Max deviation").unwrap();
-    h.state_mut().explorer.sort = (column, false);
+    h.state_mut().explorer.grid.sort = (column, false);
     h.run_steps(2);
     scroll_runs(&mut h, 0.0);
     h.state_mut().explorer.follow.start();
@@ -11037,23 +11037,23 @@ fn the_columns_view_follows_a_batchs_runs() {
     h.state_mut().explorer.follow.start();
     batch_adds(&mut h, 30);
     assert!(h.state().explorer.follow.newest_shown);
-    let followed = h.state().explorer.scrolled;
+    let followed = h.state().explorer.grid.scrolled;
     assert!(followed > 0.0, "the runs scrolled sideways to follow");
     shot(&mut h, "columns_view_follows_a_batch");
     scroll_runs(&mut h, 0.0);
     assert_eq!(h.state().explorer.follow.state, Following::Away);
     batch_adds(&mut h, 2);
-    assert_eq!(h.state().explorer.scrolled, 0.0);
+    assert_eq!(h.state().explorer.grid.scrolled, 0.0);
     assert!(rects_of(&h, "2 new runs to the right. Ctrl+End shows them").len() == 1, "the button counts them");
     let button = follow_button(&h).expect("the round button");
-    let runs = h.state().explorer.table_rect;
+    let runs = h.state().explorer.grid.table_rect;
     assert_eq!(button.width(), crate::theme::size::CONTROL_HEIGHT);
     assert!(button.right() < runs.right() && button.right() > runs.right() - 2.0 * crate::theme::size::CONTROL_HEIGHT, "{button:?} at the right edge of {runs:?}");
     shot(&mut h, "columns_view_scrolled_away_from_a_batch");
     click_at(&mut h, button.center().x, button.center().y);
     h.run_steps(2);
     assert_eq!(h.state().explorer.follow.state, Following::On);
-    assert!(h.state().explorer.follow.newest_shown && h.state().explorer.scrolled > followed);
+    assert!(h.state().explorer.follow.newest_shown && h.state().explorer.grid.scrolled > followed);
     assert!(h.state().explorer.unseen.is_empty() && follow_button(&h).is_none());
     batch_adds(&mut h, 1);
     assert!(h.state().explorer.follow.newest_shown);
@@ -11127,7 +11127,7 @@ fn the_rows_in_view_stay_while_a_batch_moves_others_past() {
         assert_eq!(h.state().explorer.follow.state, Following::Away);
         let before = rows_on_screen(&mut h);
         assert!(before.len() > 5, "{before:?}");
-        let offset = h.state().explorer.scrolled;
+        let offset = h.state().explorer.grid.scrolled;
         // The twelve before the view, one after another, every frame.
         for &id in &ids[3..15] {
             run_for(&mut h, id, None);
@@ -11140,7 +11140,7 @@ fn the_rows_in_view_stay_while_a_batch_moves_others_past() {
                 }
             }
         }
-        assert!(h.state().explorer.scrolled < offset - 100.0, "the rows before it are fewer");
+        assert!(h.state().explorer.grid.scrolled < offset - 100.0, "the rows before it are fewer");
         assert_eq!(h.state().explorer.follow.state, Following::Away);
         // One in view goes to the end: those before it stay.
         let (gone, _) = before[4];
@@ -11212,17 +11212,17 @@ fn all_airfoils_and_all_searches_open_and_close_at_once() {
     h.run_steps(2);
     shot(&mut h, "log_all_airfoils_closed");
     // Ctrl with a row's chevron: all of them, and the row stays.
-    h.state_mut().explorer.current = None;
+    h.state_mut().explorer.grid.current = None;
     scroll_runs(&mut h, 20.0 * 22.0);
     let place = |h: &mut Harness<'static, App>, row: Row| rows_on_screen(h).into_iter().find(|r| r.0 == row).map(|r| r.1);
     let (row, at) = rows_on_screen(&mut h)[5];
-    let table = h.state().explorer.table_rect;
+    let table = h.state().explorer.grid.table_rect;
     let mut chevrons = rects_of(&h, "Open all airfoils");
     let x = chevrons.remove(0).center().x;
     let pos = egui::pos2(x, table.top() + crate::theme::size::HEAD_HEIGHT + at + 11.0);
     ctrl_click_at(&mut h, pos);
     assert_eq!(rows(&mut h), airfoils_open);
-    assert_eq!(h.state().explorer.current, Some(row));
+    assert_eq!(h.state().explorer.grid.current, Some(row));
     assert!((place(&mut h, row).expect("in view") - at).abs() < 0.6);
     ctrl_click_at(&mut h, pos);
     assert_eq!(rows(&mut h), closed);
@@ -11232,8 +11232,8 @@ fn all_airfoils_and_all_searches_open_and_close_at_once() {
     // searches, then the airfoils.
     let command = egui::Modifiers::COMMAND | egui::Modifiers::CTRL;
     h.state_mut().toggle_airfoil(ids[10], true);
-    h.state_mut().explorer.current = Some(Row::Search(1));
-    h.state_mut().explorer.reveal = true;
+    h.state_mut().explorer.grid.current = Some(Row::Search(1));
+    h.state_mut().explorer.grid.reveal = true;
     h.run_steps(20);
     h.ctx.memory_mut(|m| m.request_focus(crate::log::table_focus()));
     h.run_steps(1);
@@ -11244,16 +11244,16 @@ fn all_airfoils_and_all_searches_open_and_close_at_once() {
     assert!(h.state().explorer.open_airfoils.contains(&ids[40]));
     assert!((place(&mut h, Row::Search(1)).expect("in view") - at).abs() < 0.6);
     let fit = h.state().projects.runs().iter().find(|r| r.search == Some(1)).unwrap().number;
-    h.state_mut().explorer.current = Some(Row::Run(fit));
+    h.state_mut().explorer.grid.current = Some(Row::Run(fit));
     key(&mut h, egui::Key::ArrowLeft, command);
     h.run_steps(2);
     assert!(h.state().explorer.expanded.is_empty());
     assert_eq!(h.state().explorer.open_airfoils.len(), 2, "the airfoils stay open");
-    assert_eq!(h.state().explorer.current, Some(Row::Search(1)));
+    assert_eq!(h.state().explorer.grid.current, Some(Row::Search(1)));
     key(&mut h, egui::Key::ArrowLeft, command);
     h.run_steps(2);
     assert!(h.state().explorer.open_airfoils.is_empty());
-    assert_eq!(h.state().explorer.current, Some(Row::Airfoil(ids[10])));
+    assert_eq!(h.state().explorer.grid.current, Some(Row::Airfoil(ids[10])));
     // A right-click on a chevron, a row's or the head's, in both views: the
     // folders' menu. The row stays where it is, or where one it stood in
     // is listed. What has nothing left to do is not available.
@@ -11261,7 +11261,7 @@ fn all_airfoils_and_all_searches_open_and_close_at_once() {
     h.run_steps(2);
     scroll_runs(&mut h, 20.0 * 22.0);
     let (row, at) = rows_on_screen(&mut h)[5];
-    let pos = egui::pos2(x, h.state().explorer.table_rect.top() + crate::theme::size::HEAD_HEIGHT + at + 11.0);
+    let pos = egui::pos2(x, h.state().explorer.grid.table_rect.top() + crate::theme::size::HEAD_HEIGHT + at + 11.0);
     let item = |h: &Harness<'static, App>, label: &str| {
         use egui_kittest::kittest::{NodeT, Queryable};
         let nodes = h.query_all_by_label(label).filter(|n| n.rect().width() > 60.0);
@@ -11449,16 +11449,16 @@ fn the_columns_view_measures_each_run_once() {
     h.state_mut().set_log_view(1);
     h.run_steps(3);
     let all = h.state_mut().table().order.len();
-    assert_eq!(h.state().explorer.measured.len(), all);
+    assert_eq!(h.state().explorer.grid.measured.len(), all);
     let cells = |h: &mut Harness<'static, App>| h.state_mut().table().cells_measured();
     let first = cells(&mut h).expect("measured");
     h.state_mut().explorer.only_differences = true;
     h.run_steps(3);
     assert!(std::rc::Rc::ptr_eq(&first, &cells(&mut h).unwrap()), "Only differences measures nothing");
-    h.state_mut().explorer.filters.text = "0012".into();
+    h.state_mut().explorer.grid.filters.text = "0012".into();
     h.run_steps(3);
     assert!(h.state_mut().table().order.len() < all);
-    assert_eq!(h.state().explorer.measured.len(), all, "a filter measures no run again");
+    assert_eq!(h.state().explorer.grid.measured.len(), all, "a filter measures no run again");
 }
 
 /// A run added makes and measures its own row alone: every other row keeps
@@ -11470,11 +11470,11 @@ fn a_run_added_makes_its_own_row_alone() {
     use crate::explorer::Row;
     let mut h = small_project(1500.0, 950.0);
     h.run_steps(3);
-    let cells_of = |h: &mut Harness<'static, App>| -> std::collections::HashMap<Row, crate::log::Cells> {
+    let cells_of = |h: &mut Harness<'static, App>| -> std::collections::HashMap<Row, crate::grid::Cells> {
         h.state_mut().table().rows.iter().map(|(row, cells)| (*row, cells.clone())).collect()
     };
     let before = cells_of(&mut h);
-    let measured = h.state().explorer.measured.len();
+    let measured = h.state().explorer.grid.measured.len();
     append_runs(&mut h, 1);
     h.run_steps(3);
     let after = cells_of(&mut h);
@@ -11483,7 +11483,7 @@ fn a_run_added_makes_its_own_row_alone() {
     for (row, cells) in &before {
         assert_eq!(std::rc::Rc::ptr_eq(cells, &after[row]), *row != folder, "{row:?}");
     }
-    assert_eq!(h.state().explorer.measured.len(), measured + 1, "the new row alone is measured, and its airfoil's again");
+    assert_eq!(h.state().explorer.grid.measured.len(), measured + 1, "the new row alone is measured, and its airfoil's again");
     // A run changed in place of its own: its row says what it is now.
     let (row, column) = (Row::Run(h.state().projects.runs()[0].number), crate::runs::MAX_DEVIATION_COLUMN);
     let old = after[&row][column].1.clone();
@@ -11559,7 +11559,7 @@ fn the_log_with_a_library() {
     h.run_steps(2);
     for (what, change) in [("a filter typed", 0), ("only differences", 1)] {
         match change {
-            0 => h.state_mut().explorer.filters.text = "naca".into(),
+            0 => h.state_mut().explorer.grid.filters.text = "naca".into(),
             _ => h.state_mut().explorer.only_differences = true,
         }
         let started = web_time::Instant::now();
@@ -11571,7 +11571,7 @@ fn the_log_with_a_library() {
     h.run_steps(4);
     shot(&mut h, "log_library_filtered_1500");
     // Every run selected: the ruler's ticks are worked out once.
-    h.state_mut().explorer.filters.text.clear();
+    h.state_mut().explorer.grid.filters.text.clear();
     h.run_steps(2);
     key(&mut h, egui::Key::A, egui::Modifiers::COMMAND);
     h.run_steps(2);
@@ -12095,7 +12095,7 @@ fn align_is_in_the_edit_and_row_menus() {
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
     h.run_steps(3);
     // The row menu of an airfoil outside the selection: it alone.
-    let cell = run_cell(&h, "naca0012").or_else(|| rects_of(&h, "naca0012").into_iter().find(|r| h.state().explorer.table_rect.contains(r.center()))).expect("naca0012's row");
+    let cell = run_cell(&h, "naca0012").or_else(|| rects_of(&h, "naca0012").into_iter().find(|r| h.state().explorer.grid.table_rect.contains(r.center()))).expect("naca0012's row");
     let pos = cell.center();
     h.input_mut().events.push(egui::Event::PointerMoved(pos));
     h.run_steps(1);
@@ -12412,8 +12412,8 @@ fn the_focus_is_shown_as_a_fields() {
     let mut h = small_project(1500.0, 950.0);
     let (edge, ink) = (h.state().palette.edge, h.state().palette.ink);
     let column = crate::runs::column_named("Max deviation").unwrap();
-    let head = h.state().explorer.sections.iter().find(|(c, _)| *c == column).unwrap().1;
-    h.state_mut().open_column_popup(column, head);
+    let head = h.state().explorer.grid.sections.iter().find(|(c, _)| *c == column).unwrap().1;
+    h.state_mut().explorer.grid.open_popup(column, head);
     h.run_steps(3);
     let (condition, field) = focused(&h).expect("the condition has the keys");
     let popup = h.ctx.read_response(condition).unwrap().layer_id;
@@ -12810,7 +12810,7 @@ fn a_dialog_over_a_library() {
 /// The lamp of the log's current row: whether it asks for the user.
 fn current_needs_attention(h: &Harness<'static, App>) -> bool {
     let app = h.state();
-    let lamp = match app.explorer.current {
+    let lamp = match app.explorer.grid.current {
         Some(Row::Run(n)) => app.projects.run(n).and_then(crate::runs::run_attention),
         Some(Row::Search(s)) => app.projects.search(s).and_then(crate::runs::search_attention),
         Some(Row::Airfoil(_)) | None => None,
@@ -12832,7 +12832,7 @@ fn f8_walks_the_runs_that_need_attention_and_z_zooms_to_the_worst_point() {
         key(&mut h, egui::Key::F8, egui::Modifiers::NONE);
         h.run_steps(2);
         assert!(current_needs_attention(&h), "F8 lands on a row with an alert lamp");
-        seen.push(h.state().explorer.current.unwrap());
+        seen.push(h.state().explorer.grid.current.unwrap());
     }
     assert_eq!(h.state().projects.selected.len(), 1, "the row is selected");
     let distinct: std::collections::BTreeSet<Row> = seen.iter().copied().collect();
@@ -12840,13 +12840,13 @@ fn f8_walks_the_runs_that_need_attention_and_z_zooms_to_the_worst_point() {
     assert_eq!(seen[2], seen[0], "the walk wraps");
     key(&mut h, egui::Key::F8, egui::Modifiers::SHIFT);
     h.run_steps(2);
-    assert_eq!(h.state().explorer.current, Some(seen[1]), "Shift+F8 goes back");
+    assert_eq!(h.state().explorer.grid.current, Some(seen[1]), "Shift+F8 goes back");
     key(&mut h, egui::Key::F8, egui::Modifiers::SHIFT);
     h.run_steps(2);
-    assert_eq!(h.state().explorer.current, Some(seen[0]));
+    assert_eq!(h.state().explorer.grid.current, Some(seen[0]));
     // The missed run, with the status line.
     let missed = seen.iter().copied().find(|r| matches!(r, Row::Run(n) if h.state().projects.run(*n).is_some_and(|r| crate::runs::run_attention(r) == Some(crate::runs::Attention::Missed)))).unwrap();
-    while h.state().explorer.current != Some(missed) {
+    while h.state().explorer.grid.current != Some(missed) {
         key(&mut h, egui::Key::F8, egui::Modifiers::NONE);
     }
     h.run_steps(4);
@@ -12858,10 +12858,10 @@ fn f8_walks_the_runs_that_need_attention_and_z_zooms_to_the_worst_point() {
     let other = seen.iter().copied().find(|r| *r != missed).unwrap();
     let clause = rects_of(&h, "1 missed").into_iter().next().expect("the count's missed clause");
     click_at(&mut h, clause.center().x, clause.center().y);
-    assert_eq!(h.state().explorer.current, Some(other), "the click went to the next run that needs attention");
+    assert_eq!(h.state().explorer.grid.current, Some(other), "the click went to the next run that needs attention");
     key(&mut h, egui::Key::F8, egui::Modifiers::SHIFT);
     h.run_steps(2);
-    assert_eq!(h.state().explorer.current, Some(missed));
+    assert_eq!(h.state().explorer.grid.current, Some(missed));
     for (name, w, ht, dark) in [("1500", 1500.0, 950.0, false), ("1500_dark", 1500.0, 950.0, true), ("1366", 1366.0, 768.0, false)] {
         h.set_size(egui::vec2(w, ht));
         let mode = if dark { crate::theme::ThemeMode::Dark } else { crate::theme::ThemeMode::Light };
@@ -13708,7 +13708,7 @@ fn f8_reaches_a_fit_inside_a_closed_search() {
     for _ in 0..4 {
         key(&mut h, egui::Key::F8, egui::Modifiers::NONE);
         h.run_steps(3);
-        if h.state().explorer.current == Some(Row::Run(fit)) {
+        if h.state().explorer.grid.current == Some(Row::Run(fit)) {
             landed = true;
             break;
         }
@@ -14513,8 +14513,8 @@ fn the_profiles_of_thin_thick_and_cambered_sections() {
         shot(&mut h, &format!("profiles_columns_{w}"));
         h.state_mut().explorer.columns_view = false;
         h.run_steps(3);
-        let head = h.state().explorer.sections.iter().find(|(c, _)| *c == crate::runs::AIRFOIL_COLUMN).expect("the Airfoil column").1;
-        h.state_mut().open_column_popup(crate::runs::AIRFOIL_COLUMN, head);
+        let head = h.state().explorer.grid.sections.iter().find(|(c, _)| *c == crate::runs::AIRFOIL_COLUMN).expect("the Airfoil column").1;
+        h.state_mut().explorer.grid.open_popup(crate::runs::AIRFOIL_COLUMN, head);
         h.run_steps(4);
         shot(&mut h, &format!("profiles_popup_{w}"));
     }
@@ -14708,8 +14708,8 @@ fn every_tab_stop_on_screen() {
         // The column popup.
         h.state_mut().explorer.follow.end();
         let column = crate::runs::column_named("Max deviation").unwrap();
-        let head = h.state().explorer.sections.iter().find(|(c, _)| *c == column).unwrap().1;
-        h.state_mut().open_column_popup(column, head);
+        let head = h.state().explorer.grid.sections.iter().find(|(c, _)| *c == column).unwrap().1;
+        h.state_mut().explorer.grid.open_popup(column, head);
         h.run_steps(3);
         let popup = focused(&h).and_then(|(id, _)| h.ctx.read_response(id)).map(|r| r.layer_id);
         save(&mut h, &format!("focus_{theme}_popup_000"), &mut index);
@@ -14894,10 +14894,10 @@ fn the_runs_export_as_parquet() {
     // in the order shown.
     let named = |n: &str| crate::runs::column_named(n).unwrap();
     let (max, date) = (named("Max deviation"), named("Date"));
-    h.state_mut().explorer.order.retain(|&c| c != max);
-    h.state_mut().explorer.order.push(max);
-    h.state_mut().explorer.hidden.insert(date);
-    let order = h.state().explorer.table_order();
+    h.state_mut().explorer.grid.order.retain(|&c| c != max);
+    h.state_mut().explorer.grid.order.push(max);
+    h.state_mut().explorer.grid.hidden.insert(date);
+    let order = h.state().explorer.grid.table_order();
     assert_eq!(order.len(), crate::runs::COLUMNS.len());
     assert_eq!((order[0], order[1], order[order.len() - 1]), (crate::runs::RUN_COLUMN, crate::runs::AIRFOIL_COLUMN, max));
     // It writes on a thread of its own, one export at a time, and the
@@ -14938,7 +14938,7 @@ fn closing_while_exporting_waits_for_the_file() {
     };
     // An export held until `go` says, so the close comes while it runs.
     let held = |h: &Harness<'static, App>, out: &std::path::Path, fails: bool| {
-        let (file, order, to) = (h.state().projects.file.clone().unwrap(), h.state().explorer.table_order(), out.to_path_buf());
+        let (file, order, to) = (h.state().projects.file.clone().unwrap(), h.state().explorer.grid.table_order(), out.to_path_buf());
         let (go, wait) = std::sync::mpsc::channel::<()>();
         let thread = std::thread::spawn(move || {
             wait.recv().unwrap();
@@ -15657,7 +15657,7 @@ fn every_scroll_bar_looks_the_same_and_shows_without_the_pointer() {
         h.set_size(egui::vec2(1500.0, 560.0));
         let run = h.state().projects.runs()[0].number;
         h.state_mut().select_run(Row::Run(run));
-        h.state_mut().explorer.hidden.clear();
+        h.state_mut().explorer.grid.hidden.clear();
         // The settings column, the report, and the log's two.
         assert_eq!(scroll_bars(&mut h, &name("rows")).len(), 4);
         h.state_mut().set_log_view(1);
@@ -15669,10 +15669,10 @@ fn every_scroll_bar_looks_the_same_and_shows_without_the_pointer() {
         h.run_steps(3);
         let window = scroll_bars(&mut h, &name("window")).len();
         // What opens over the window, each with one bar more.
-        let head = egui::Rect::from_min_size(h.state().explorer.table_rect.min, egui::vec2(116.0, 25.0));
-        h.state_mut().open_column_popup(crate::runs::AIRFOIL_COLUMN, head);
+        let head = egui::Rect::from_min_size(h.state().explorer.grid.table_rect.min, egui::vec2(116.0, 25.0));
+        h.state_mut().explorer.grid.open_popup(crate::runs::AIRFOIL_COLUMN, head);
         assert_eq!(scroll_bars(&mut h, &name("column popup")).len(), window + 1);
-        h.state_mut().explorer.close_popup();
+        h.state_mut().explorer.grid.close_popup();
         for i in 0..60 {
             h.state_mut().set_status(format!("Message {i}"));
         }

@@ -417,13 +417,15 @@ pub struct Matcher<'a> {
     /// (as [`canonical`] says them).
     columns: Vec<(usize, Result<Vec<Term>, BTreeSet<String>>)>,
     set: bool,
+    /// The column a bare comparison compares.
+    compared: usize,
 }
 
 impl Matcher<'_> {
     /// Whether a row matches the global terms and every column filter that
     /// applies.
     pub fn matches(&self, cells: &[(Cell, String)]) -> bool {
-        self.terms.iter().chain(&self.filters.comparisons).all(|term| global_matches(term, cells))
+        self.terms.iter().chain(&self.filters.comparisons).all(|term| global_matches(term, cells, self.compared))
             && self.columns.iter().all(|(c, filter)| column_matches(*c, filter, cells))
     }
 
@@ -450,15 +452,15 @@ impl Matcher<'_> {
 
     /// Whether a row passes the words of the filter text alone.
     fn words_match(&self, cells: &[(Cell, String)]) -> bool {
-        self.terms.iter().all(|term| global_matches(term, cells))
+        self.terms.iter().all(|term| global_matches(term, cells, self.compared))
     }
 }
 
 /// Whether a term of the filter text holds for a row: a comparison of its
-/// RMS deviation, a word in any cell, `!=text` in none.
-fn global_matches(term: &Term, cells: &[(Cell, String)]) -> bool {
+/// `compared` column (the log's: the RMS deviation), a word in any cell, `!=text` in none.
+fn global_matches(term: &Term, cells: &[(Cell, String)], compared: usize) -> bool {
     match term {
-        Term::Numeric { .. } => term_matches(term, &cells[RMS_DEVIATION_COLUMN].0, &cells[RMS_DEVIATION_COLUMN].1),
+        Term::Numeric { .. } => term_matches(term, &cells[compared].0, &cells[compared].1),
         // `!=text`: no cell equals the text, the exact opposite of `=text`.
         Term::Whole { equal: false, .. } => cells.iter().all(|(c, t)| term_matches(term, c, t)),
         _ => cells.iter().any(|(c, t)| term_matches(term, c, t)),
@@ -486,7 +488,14 @@ impl Filters {
 
     /// The filters ready to match rows, leaving out the filter of column
     /// `skip`.
+    #[cfg(test)]
     pub fn matcher(&self, skip: Option<usize>) -> Matcher<'_> {
+        self.matcher_of(skip, RMS_DEVIATION_COLUMN)
+    }
+
+    /// The filters ready to match rows, leaving out the filter of column
+    /// `skip`; a comparison typed without a column compares `compared`.
+    pub fn matcher_of(&self, skip: Option<usize>, compared: usize) -> Matcher<'_> {
         let columns = self
             .excluded
             .iter()
@@ -496,7 +505,7 @@ impl Filters {
                 (*c, self.said.get(c).map(|condition| parse_filter(condition)).ok_or_else(values))
             })
             .collect();
-        Matcher { filters: self, terms: parse_filter(&self.text), columns, set: self.is_set() }
+        Matcher { filters: self, terms: parse_filter(&self.text), columns, set: self.is_set(), compared }
     }
 
     /// Whether a row matches the global terms and every column filter,

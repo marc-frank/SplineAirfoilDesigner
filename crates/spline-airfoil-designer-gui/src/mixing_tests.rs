@@ -340,7 +340,7 @@ fn every_change_is_in_the_project() {
     assert_eq!(holds(h.state()), held, "one mix all along");
     // Shown in the project, the log hidden and filtered to nothing.
     h.state_mut().set_explorer_visible(false);
-    h.state_mut().explorer.filters.text = "nothing has this name".into();
+    h.state_mut().explorer.grid.filters.text = "nothing has this name".into();
     h.state_mut().filters_changed();
     h.run_steps(2);
     h.get_by_role_and_label(Role::Button, "Show in project").click();
@@ -2339,7 +2339,7 @@ fn a_stored_mix_says_nothing_of_a_solver() {
     for name in SOLVER {
         let column = column_named(name).unwrap();
         for ascending in [true, false] {
-            h.state_mut().explorer.sort = (column, ascending);
+            h.state_mut().explorer.grid.sort = (column, ascending);
             let rows = shown(h.state());
             assert_eq!(rows.len(), 2, "the mix and the fit of its outline");
             assert!(!rows[0].1[column].0.is_none(), "{name}");
@@ -2349,13 +2349,13 @@ fn a_stored_mix_says_nothing_of_a_solver() {
     // A condition is of a value: it leaves the mix out.
     let converged = column_named("Converged").unwrap();
     for (condition, left) in [("=yes", 1), ("=no", 0)] {
-        let filters = &mut h.state_mut().explorer.filters;
+        let filters = &mut h.state_mut().explorer.grid.filters;
         filters.excluded.insert(converged, Default::default());
         filters.said.insert(converged, condition.into());
         let rows = shown(h.state());
         assert!(rows.len() == left && rows.iter().all(|(row, _)| *row != Row::Run(number)), "{condition}: {rows:?}");
     }
-    h.state_mut().explorer.filters.clear();
+    h.state_mut().explorer.grid.filters.clear();
     // Copied, such a cell is empty.
     h.state_mut().projects.selected = [Row::Run(number)].into_iter().collect();
     h.run_steps(3);
@@ -2893,20 +2893,20 @@ fn a_stored_mix_is_not_ranked_by_its_deviation() {
     for column in [MAX_DEVIATION_COLUMN, RMS_DEVIATION_COLUMN, column_named("Worst point").unwrap()] {
         assert_eq!(cell(&mut h, Row::Run(number), column), none);
         for ascending in [true, false] {
-            h.state_mut().explorer.sort = (column, ascending);
+            h.state_mut().explorer.grid.sort = (column, ascending);
             let table = h.state_mut().table();
             assert!(table.places[&Row::Run(number)] > table.places[&Row::Run(fitted)], "{column} {ascending}");
         }
     }
     let shown = |h: &Harness<'static, App>, n: u32| h.state().run_rows().iter().any(|(row, _)| *row == Row::Run(n));
-    h.state_mut().explorer.filters.text = "<1".into();
+    h.state_mut().explorer.grid.filters.text = "<1".into();
     assert!(!shown(&h, number) && shown(&h, fitted));
-    let filters = &mut h.state_mut().explorer.filters;
+    let filters = &mut h.state_mut().explorer.grid.filters;
     filters.clear();
     filters.excluded.insert(MAX_DEVIATION_COLUMN, Default::default());
     filters.said.insert(MAX_DEVIATION_COLUMN, "<1".into());
     assert!(!shown(&h, number) && shown(&h, fitted));
-    h.state_mut().explorer.filters.clear();
+    h.state_mut().explorer.grid.filters.clear();
     h.state_mut().explorer.y_column = RMS_DEVIATION_COLUMN;
     h.state_mut().refresh_comparison();
     let runs = h.state().projects.runs().len();
