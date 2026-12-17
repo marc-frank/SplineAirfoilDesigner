@@ -84,9 +84,10 @@ mixing-title-count =
     }
 # The same of a mix in the project ($airfoils: mixing-title-count).
 mixing-title-run = Run { $run }, { $airfoils }
-# The button at the right of the title row.
+# The plus in the list's bar, and why it is not available.
 mixing-new = New mix
 mixing-new-tip = Start another mix: this one stays in the list
+mixing-new-why = The mix on the sheet is a new one already: add airfoils to it
 mixing-status-new = New mix
 mixing-export-tip = Export the mix
 # A source's line on the profile, on hover ($fit: mixing-fit-item).
@@ -104,10 +105,10 @@ mixing-mixes-count =
     }
 # The draft's row in the list, named for a screen reader.
 mixing-draft-item = { $name }, not in the project yet
-# The bin at the end of a row, named for a screen reader, and its tooltips: of a stored mix, of the draft.
-mixing-delete-of = Delete { $name }
-mixing-delete-tip = Delete this mix from the project. Undo (Ctrl+Z) brings it back
+# The tooltips of the bin in the list's bar: of a stored mix, of the draft, with neither.
+mixing-delete-tip = Delete the selected mix from the project. Undo (Ctrl+Z) brings it back
 mixing-discard-tip = Let this draft go
+mixing-delete-none = No mix to delete
 mixing-run = Run { $run }
 mixing-hide-table = Hide the mixes (Ctrl+Shift+E)
 mixing-show-table = Show the mixes (Ctrl+Shift+E)

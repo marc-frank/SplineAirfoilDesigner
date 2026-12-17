@@ -131,11 +131,13 @@ enum PlotToggle {
     Comb,
     Extrema,
     Deviation,
+    /// The airfoils mixed, in Mixing only.
+    Sources,
 }
 
 impl PlotToggle {
-    const ALL: [PlotToggle; 6] =
-        [PlotToggle::Curve, PlotToggle::Polygon, PlotToggle::Knots, PlotToggle::Comb, PlotToggle::Extrema, PlotToggle::Deviation];
+    const ALL: [PlotToggle; 7] =
+        [PlotToggle::Curve, PlotToggle::Polygon, PlotToggle::Knots, PlotToggle::Comb, PlotToggle::Extrema, PlotToggle::Deviation, PlotToggle::Sources];
 
     /// Whether it has an arrow that opens its settings.
     fn has_settings(self) -> bool {
@@ -150,6 +152,7 @@ impl PlotToggle {
             PlotToggle::Comb => crate::i18n::s("toggle-comb"),
             PlotToggle::Extrema => crate::i18n::s("toggle-points"),
             PlotToggle::Deviation => crate::i18n::s("toggle-deviation"),
+            PlotToggle::Sources => crate::i18n::s("toggle-sources"),
         }
     }
 }
@@ -811,7 +814,8 @@ impl App {
     /// that folds the trace under it and unfolds it again. `mixing`: the
     /// Mixing view's strip, the same toggles on the mix's profile (their
     /// choices shared with Fitting's) but Deviation, which a mix has no
-    /// data points for, and no trace to fold. Fitting's strip of a stored
+    /// data points for, with one that shows the airfoils mixed in its place,
+    /// and no trace to fold. Fitting's strip of a stored
     /// mix has no Deviation either, the others staying as they are.
     pub(crate) fn legend_strip(&mut self, ui: &mut Ui, rect: Rect, mixing: bool) {
         let p = self.palette.clone();
@@ -830,7 +834,7 @@ impl App {
                 self.set_trace_folded(!self.trace_folded);
             }
         }
-        let without = |no_deviation: bool| -> Vec<PlotToggle> { PlotToggle::ALL.into_iter().filter(|t| !(no_deviation && *t == PlotToggle::Deviation)).collect() };
+        let without = |no_deviation: bool| -> Vec<PlotToggle> { PlotToggle::ALL.into_iter().filter(|t| if *t == PlotToggle::Deviation { !no_deviation } else { mixing || *t != PlotToggle::Sources }).collect() };
         let toggles = without(mixing || self.shows_mix());
         // Whether the names fit is the view's, not the run's: the toggles
         // do not change from a fit to a mix.
@@ -887,6 +891,11 @@ impl App {
             PlotToggle::Comb => crate::dialogs::comb_toggle(ui, &p, plot, live, names),
             PlotToggle::Extrema => crate::dialogs::extrema_toggle(ui, &p, plot, live, &mut self.trace.data_curvature, names),
             PlotToggle::Deviation => crate::dialogs::deviation_toggle(ui, &p, plot, live, names),
+            PlotToggle::Sources => {
+                if plain(ui, Swatch::Sources, plot.show_compared, crate::i18n::s("sheet-sources-tip")) {
+                    plot.show_compared = !plot.show_compared;
+                }
+            }
         }
     }
 
