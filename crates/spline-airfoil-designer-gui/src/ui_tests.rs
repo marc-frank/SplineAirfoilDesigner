@@ -8682,7 +8682,7 @@ fn the_frame_with_a_library() {
 }
 
 /// The library opened from a temporary copy, its first row shown.
-fn library_harness() -> (Harness<'static, App>, tempfile::TempDir) {
+pub(crate) fn library_harness() -> (Harness<'static, App>, tempfile::TempDir) {
     use crate::dialogs::Dialog;
     let Some(source) = std::env::var_os("SPLINE_AIRFOIL_DESIGNER_LIBRARY") else { panic!("SPLINE_AIRFOIL_DESIGNER_LIBRARY names no project file") };
     let dir = tempfile::tempdir().unwrap();
@@ -15746,9 +15746,10 @@ fn every_scroll_bar_looks_the_same_and_shows_without_the_pointer() {
         key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
         h.run_steps(3);
         for k in 0..14 {
-            assert!(h.state_mut().set_mix_weight(0, 0.1 + 0.05 * k as f64));
-            h.run_steps(1);
-            h.state_mut().add_mix_to_project();
+            h.state_mut().new_mix();
+            for &id in &ids[k..k + 3] {
+                h.state_mut().choose_airfoil(id);
+            }
             h.run_steps(2);
         }
         h.state_mut().new_mix();

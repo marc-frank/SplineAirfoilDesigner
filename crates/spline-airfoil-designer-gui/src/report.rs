@@ -115,6 +115,9 @@ pub enum NoticeAction {
     /// Takes the airfoils without a fit of the group out of the mix
     /// ([`App::remove_unfitted`]).
     RemoveUnfitted,
+    /// Mixes the newer fits of the airfoils whose fits are not joined as a
+    /// mix keeps it ([`App::mix_smooth_fits`]).
+    MixSmoothFits,
     /// Opens the shown run, a stored mix, in Mixing ([`App::adjust_mix`]).
     AdjustMix(u32),
 }
@@ -127,6 +130,7 @@ impl NoticeAction {
             NoticeAction::AlignToCurve => Some(s("plots-align-to-curve-tip")),
             NoticeAction::Revert => Some(s("report-revert-tip")),
             NoticeAction::RemoveUnfitted => Some(s("mixing-remove-them-tip")),
+            NoticeAction::MixSmoothFits => Some(s("mixing-newer-fits-tip")),
             NoticeAction::AdjustMix(_) => Some(s("plots-adjust-mix-tip")),
             _ => None,
         }
@@ -892,6 +896,7 @@ impl App {
             NoticeAction::AlignToCurve => self.align_shown_to_curve(),
             NoticeAction::Revert => self.revert_shown(),
             NoticeAction::RemoveUnfitted => self.remove_unfitted(),
+            NoticeAction::MixSmoothFits => self.mix_smooth_fits(),
             NoticeAction::AdjustMix(run) => self.adjust_mix(run),
         }
     }

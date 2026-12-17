@@ -46,9 +46,11 @@ mixing-fact-curvature-jump = Largest Δκ
 mixing-facts-none = Add two airfoils with a fit of the group to measure their mix
 mixing-add-to-project = Add to project
 mixing-add-to-project-tip = Store the mix as an airfoil of the project, with the mixed spline as its run
-# What Add to project does.
-mixing-plan = Adds the mix to the project as an airfoil of its own
-# The mix is in the project as it is: the line over the column's buttons, after a check, and why they add nothing.
+# The line at the column's foot of a mix that undo took out of the project, or that could not be stored.
+mixing-plan = This mix is not in the project
+# Of a stored mix with fewer than two airfoils left to mix.
+mixing-plan-kept = Run { $run } stays as it was: a mix needs two airfoils
+# The mix is in the project as it is: the line at the column's foot, after a check.
 mixing-in-project = In the project as run { $run }, { $name }
 mixing-show-in-project = Show in project
 mixing-show-in-project-tip = Show run { $run } in Fitting, its row selected in the project explorer
@@ -59,9 +61,12 @@ mixing-why-fewer =
     Choose two airfoils or more with a fit of degree { $degree } and { $sections ->
         [one] { $sections } section
        *[other] { $sections } sections
-    }
+    }: their mix is in the project at once
 mixing-why-failed = These fits do not mix: { $error }
 mixing-status-added = Added { $name } to the project as run { $run }
+# A change of a stored mix that cannot be updated in place made a new one ($old: the run that stays; $error: why).
+mixing-status-added-instead = Added { $name } to the project as run { $run }. Run { $old } stays as it was: { $error }
+mixing-being-fitted = { $name } is being fitted
 mixing-status-failed = The mix was not added: { $error }
 
 ## The mix's name, its field in the column and the sheet's title row
@@ -77,13 +82,12 @@ mixing-title-count =
         [one] { $airfoils } airfoil
        *[other] { $airfoils } airfoils
     }
-mixing-title-adjusting = Adjusting run { $run }
+# The same of a mix in the project ($airfoils: mixing-title-count).
+mixing-title-run = Run { $run }, { $airfoils }
 # The button at the right of the title row.
 mixing-new = New mix
-mixing-new-tip = Start another mix with no airfoils: what you added to the project stays there
+mixing-new-tip = Start another mix: this one stays in the list
 mixing-status-new = New mix
-# The mix let go was not in the project as it was.
-mixing-status-new-undo = New mix. The one before is not in the project: Undo (Ctrl+Z) brings it back
 mixing-export-tip = Export the mix
 # A source's line on the profile, on hover ($fit: mixing-fit-item).
 mixing-source-tip = { $name }: { $fit }
@@ -98,7 +102,12 @@ mixing-mixes-count =
         [one] { $count } mix
        *[other] { $count } mixes
     }
-mixing-mixes-none = No mixes in the project yet: Add to project puts the mix here
+# The draft's row in the list, named for a screen reader.
+mixing-draft-item = { $name }, not in the project yet
+# The bin at the end of a row, named for a screen reader, and its tooltips: of a stored mix, of the draft.
+mixing-delete-of = Delete { $name }
+mixing-delete-tip = Delete this mix from the project. Undo (Ctrl+Z) brings it back
+mixing-discard-tip = Let this draft go
 mixing-run = Run { $run }
 mixing-hide-table = Hide the mixes (Ctrl+Shift+E)
 mixing-show-table = Show the mixes (Ctrl+Shift+E)
@@ -169,6 +178,9 @@ mixing-rough =
         [one] One fit is
        *[other] { $n } fits are
     } not joined with { $best }, so the mix is less smooth at the junctions. Fit again with continuity { $best }: mixing keeps C1 to C3, but not G1 to G3. Not { $best }: { $names }
+# The button under it where the airfoils have fits that are joined so.
+mixing-newer-fits = Mix their smooth fits
+mixing-newer-fits-tip = Mix the newest fits of these airfoils that a mix keeps smooth, in place of the ones mixed now
 mixing-remove-them = Remove them
 mixing-remove-them-tip = Take the airfoils without a fit of this group out of the mix
 mixing-unfitted-row =
@@ -198,9 +210,10 @@ mixing-popup-no-fit =
        *[other] { $sections } sections
     }
 mixing-popup-chosen = In the mix already
+mixing-popup-itself = This is the mix itself
 mixing-popup-none = No airfoil matches
 
-## Storing and adjusting a mix
+## Storing, adjusting and deleting a mix
 
 # A name another airfoil of the project has, numbered.
 mixing-name-numbered = { $name } ({ $count })
@@ -208,16 +221,12 @@ mixing-status-updated = Updated run { $run }, { $name }
 mixing-status-not-updated = The mix was not updated: { $error }
 mixing-update = Update mix
 mixing-update-tip = Store the mix over run { $run } and its airfoil, keeping their numbers
-# What Update mix does.
-mixing-plan-update = Replaces run { $run } and its airfoil with this mix, or adds it as a new airfoil
-mixing-add-as-new = Add as new airfoil
-mixing-add-as-new-tip = Store the mix as a new airfoil of the project: run { $run } stays as it is
-mixing-stop-adjusting = Stop adjusting
-mixing-stop-adjusting-tip = Keep this mix as a new one: run { $run } stays as it is, and Add to project adds the mix as an airfoil of its own
-# The state line while a stored mix is adjusted ($state: the state line).
-mixing-state-adjusting = Adjusting run { $run }: { $state }
+# The line at the column's foot where the project changed under the mix: what Update mix is for.
+mixing-plan-update = Run { $run } was mixed of other fits: what it mixes has changed since
 mixing-status-adjusting = Adjusting run { $run }, { $name }
-mixing-status-adjusting-undo = Adjusting run { $run }, { $name }. The mix before is not in the project: Undo (Ctrl+Z) brings it back
+mixing-status-deleted = Deleted run { $run }, { $name }. Undo (Ctrl+Z) brings it back
+mixing-menu-duplicate = Duplicate mix
+mixing-menu-delete = Delete mix
 mixing-not-a-mix = Run { $run } is not a mix
 # The notice of the fits a stored mix named that are gone ($names: their airfoils).
 mixing-gone =
@@ -255,7 +264,9 @@ mixing-step-remove-several =
 mixing-step-adjust = adjust run { $run }
 mixing-step-new = new mix
 mixing-step-airfoils = mix selected airfoils
-mixing-step-stop-adjusting = stop adjusting
+mixing-step-duplicate = duplicate mix
+mixing-step-delete = delete { $name }
+mixing-step-name = name
 mixing-step-group = spline group
 mixing-step-fit = fit of { $name }
 mixing-step-lock = lock { $name }
@@ -266,7 +277,7 @@ mixing-step-store = add { $name } to project
 mixing-step-update = update run { $run }
 # What undoing them did, and why it (or doing them again) did not ($error: a sentence).
 mixing-status-add-undone = Took run { $run }, { $name }, out of the project
-mixing-status-update-undone = Put run { $run }, { $name }, back as it was before the update
+mixing-status-delete-undone = Brought back run { $run }, { $name }
 mixing-status-not-undone = Not undone: { $error }
 mixing-status-not-redone = Not redone: { $error }
 mixing-step-deleted = Edit > Restore deleted runs can still bring back runs of { $name }.

@@ -283,37 +283,6 @@ actions-export-runs-crashed = Die Läufe konnten nicht exportiert werden: Der Ex
 actions-unsaved-changes = Ungespeicherte Änderungen
 actions-save-changes-to = Änderungen an { $name } speichern? Nicht gespeicherte Änderungen gehen verloren.
 actions-save-changes-unnamed = Änderungen am Projekt speichern? Nicht gespeicherte Änderungen gehen verloren.
-# Dasselbe, wenn die Mischung der Mischansicht nicht im Projekt ist:
-# Speichern fügt sie zuerst hinzu oder aktualisiert die gespeicherte
-# Mischung in Bearbeitung, Lauf $run. $named: yes, wenn das Projekt eine
-# Datei hat, $project ihr Name; $changes: yes, wenn das Projekt auch
-# andere Änderungen hat.
-actions-save-mix-added =
-    { $changes ->
-        [yes]
-            Mischung { $mix } hinzufügen und Änderungen { $named ->
-                [yes] an { $project }
-               *[no] am Projekt
-            } speichern? Nicht gespeicherte Änderungen gehen verloren.
-       *[no]
-            Mischung { $mix } { $named ->
-                [yes] zu { $project }
-               *[no] zum Projekt
-            } hinzufügen und speichern? Eine nicht gespeicherte Mischung geht verloren.
-    }
-actions-save-mix-updated =
-    { $changes ->
-        [yes]
-            Lauf { $run } mit der Mischung { $mix } aktualisieren und Änderungen { $named ->
-                [yes] an { $project }
-               *[no] am Projekt
-            } speichern? Nicht gespeicherte Änderungen gehen verloren.
-       *[no]
-            Lauf { $run } mit der Mischung { $mix } aktualisieren und { $named ->
-                [yes] { $project }
-               *[no] das Projekt
-            } speichern? Eine nicht gespeicherte Mischung geht verloren.
-    }
 actions-save-named = { $name } speichern
 actions-save-project = Projekt speichern
 actions-save-the-project = Projekt speichern

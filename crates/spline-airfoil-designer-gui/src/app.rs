@@ -953,6 +953,15 @@ impl App {
                     self.mix_undo();
                 }
             }
+            // Delete: the mix whose row of the list has the keys; where
+            // nothing has them, the one the list shows selected.
+            let focused = ctx.memory(|m| m.focused()).is_some();
+            let of_row = self.mix.row_focused.filter(|_| focused);
+            let target = of_row.or(self.mix.entry.map(|e| e.run).filter(|_| !typing || !focused));
+            let listed = self.explorer_visible && !self.modal_open() && self.dialog.is_none();
+            if let Some(number) = target.filter(|_| listed && ctx.input(|i| i.key_pressed(Key::Delete))) {
+                self.delete_mix(number);
+            }
         }
         if !typing && !self.fitting() {
             let pasted = ctx.input(|i| {
@@ -1293,9 +1302,8 @@ impl App {
         let mixing = self.mode == crate::mixing::Mode::Mixing;
         let (undo, redo) = if mixing { (self.mix_undo_text(), self.mix_redo_text()) } else { (self.undo_text(), self.redo_text()) };
         let (can_undo, can_redo) = if mixing { (self.mix_can_undo(), self.mix_can_redo()) } else { (self.history.can_undo(), self.history.can_redo()) };
-        // But not a mix stored: that step changes the project.
-        let undo_busy = busy.filter(|_| !mixing || self.mix_undo_stored().is_some());
-        let redo_busy = busy.filter(|_| !mixing || self.mix_redo_stored().is_some());
+        // But not of an airfoil being fitted: its step changes the project.
+        let (undo_busy, redo_busy) = if mixing { (self.mix_undo_busy(), self.mix_redo_busy()) } else { (busy, busy) };
         let restore = self.restore_text();
         let select_first = crate::i18n::s("window-select-runs-first");
         let selected = busy.or(unless(!self.projects.selected.is_empty(), select_first));

@@ -25,7 +25,6 @@ use crate::app::App;
 use crate::dialogs::{CadChoice, Choice, Dialog, ReadReport, Unread};
 use crate::explorer::Row;
 use crate::i18n::{self, clause, count, FluentValue};
-use crate::mixing::KeepMix;
 
 /// A message of `id` with its arguments, in the active language.
 fn tf(id: &str, args: &[(&str, FluentValue<'_>)]) -> String {
@@ -1299,7 +1298,7 @@ impl App {
     }
 
     /// The fit File's exports write and its airfoil: in Fitting the fit
-    /// on screen; in Mixing the mix, on the outline Add to project would
+    /// on screen; in Mixing the mix, on the outline the project would
     /// store, named by the mix ([`App::mix_export`]). Why not, where
     /// there is none.
     fn exported(&mut self) -> std::result::Result<(FitResult, AirfoilData), String> {
@@ -1738,9 +1737,9 @@ impl App {
     // Projects
 
     /// Whether something would be lost with the project: changes of it not
-    /// saved, or a mix it does not hold ([`App::mix_to_keep`]).
-    pub fn has_unsaved(&mut self) -> bool {
-        self.projects.file.is_some() && (self.projects.modified || self.mix_to_keep().is_some())
+    /// saved, or a name typed for a stored mix that is not taken yet.
+    pub fn has_unsaved(&self) -> bool {
+        self.projects.file.is_some() && (self.projects.modified || (self.mix.entry.is_some() && self.name_pending()))
     }
 
     /// True when nothing unsaved is lost (or the user already said so).
@@ -1748,13 +1747,10 @@ impl App {
     /// saved), Don't save (goes on) or Cancel (status `cancelled`); going
     /// on calls `retry`, which repeats the action that asked. The changes
     /// are runs, or airfoils added or removed: the question names neither.
-    /// A mix that would be lost is named, and Save stores it in the project
-    /// first; where that fails nothing is saved and nothing goes on.
     pub fn confirm_discard(&mut self, cancelled: &str, retry: impl FnOnce(&mut App) + 'static) -> bool {
         if std::mem::take(&mut self.discard_confirmed) || !self.has_unsaved() {
             return true;
         }
-        let keep = self.mix_to_keep();
         let name = self
             .projects
             .path
@@ -1771,49 +1767,6 @@ impl App {
             // A project without a file: the button says "Save the project".
             None => (i18n::t("actions-save-changes-unnamed"), i18n::t("actions-save-the-project"), i18n::t("actions-the-project")),
         };
-        let message = match keep {
-            None => message,
-            Some(keep) => {
-                let yes = |yes: bool| if yes { "yes" } else { "no" };
-                let mut args = vec![
-                    ("mix", self.kept_mix_name(keep).into()),
-                    ("named", yes(self.projects.path.is_some()).into()),
-                    ("project", name.as_str().into()),
-                    ("changes", yes(self.projects.modified).into()),
-                ];
-                match keep {
-                    KeepMix::Add => tf("actions-save-mix-added", &args),
-                    KeepMix::Update(run) => {
-                        args.push(("run", run.into()));
-                        tf("actions-save-mix-updated", &args)
-                    }
-                }
-            }
-        };
-        let go_on: Box<dyn FnOnce(&mut App)> = Box::new(move |app: &mut App| {
-            app.discard_confirmed = true;
-            retry(app);
-            app.discard_confirmed = false;
-        });
-        type Then = Box<dyn FnOnce(&mut App)>;
-        let (then, otherwise): (Then, Option<Then>) = match keep {
-            None => (go_on, None),
-            Some(_) => {
-                let go_on = Rc::new(RefCell::new(Some(go_on)));
-                let without = go_on.clone();
-                let saved = move |app: &mut App| {
-                    if app.keep_mix() {
-                        app.save_project_then(go_on.take());
-                    }
-                };
-                let lost = move |app: &mut App| {
-                    if let Some(go_on) = without.take() {
-                        go_on(app);
-                    }
-                };
-                (Box::new(saved), Some(Box::new(lost)))
-            }
-        };
         self.dialog = Some(Dialog::Confirm(crate::dialogs::Confirm {
             title: i18n::t("actions-unsaved-changes"),
             message,
@@ -1822,12 +1775,15 @@ impl App {
             destructive: false,
             other: Some(i18n::t("actions-dont-save")),
             other_destructive: true,
-            otherwise,
-            // The mix first: `then` saves after it.
-            save_first: keep.is_none(),
+            otherwise: None,
+            save_first: true,
             default: crate::dialogs::Choice::Accept,
             cancelled: cancelled.into(),
-            then,
+            then: Box::new(move |app: &mut App| {
+                app.discard_confirmed = true;
+                retry(app);
+                app.discard_confirmed = false;
+            }),
         }));
         false
     }
@@ -2195,6 +2151,7 @@ impl App {
         if self.projects.file.is_none() {
             return;
         }
+        self.take_name();
         // The file is opened first: one that cannot be written says so
         // before anything is written, and the browser asks where to save
         // while the click that asked still lets it.

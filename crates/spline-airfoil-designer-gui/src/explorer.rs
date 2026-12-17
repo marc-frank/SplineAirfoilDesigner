@@ -104,7 +104,7 @@ impl Deleted {
     }
 
     /// Forgets the deleted runs and searches of airfoil `key`, whose
-    /// outline was replaced (Update mix): they were fitted to the outline
+    /// outline was replaced (a mix changed): they were fitted to the outline
     /// that is gone, which restored they would claim as theirs.
     pub(crate) fn forget_runs_of(&mut self, key: AirfoilKey) {
         let gone: HashSet<u32> = self.runs.iter().filter(|r| r.airfoil == key).map(|r| r.number).collect();
