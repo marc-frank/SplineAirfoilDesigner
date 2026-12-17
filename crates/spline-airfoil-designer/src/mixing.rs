@@ -824,6 +824,40 @@ mod tests {
         refused(&mut add, &mut project, false, "Another airfoil is called Mix now.");
     }
 
+    /// A mix deleted takes its airfoil along, taken back both are as they
+    /// were; an airfoil with a fit of its own stays, and a mix made of the
+    /// one deleted does not keep it.
+    #[test]
+    fn a_mix_deleted_is_put_back_and_deleted_again() {
+        use crate::project::{StoreKind, StoreStep};
+        let (mut project, store) = two_fitted();
+        let before = project.clone();
+        let (outline, run) = store([0.6, 0.4], "Mix");
+        let (key, number) = project.add_mix(outline, run).unwrap();
+        let (of_it, mut mix_of_it) = store([0.2, 0.8], "Mix of the mix");
+        mix_of_it.mix.as_mut().unwrap()[0].run = Some(number);
+        project.add_mix(of_it, mix_of_it).unwrap();
+        let added = project.clone();
+        let mut delete = StoreStep::delete(&mut project, number).unwrap();
+        assert_eq!((delete.kind(), delete.place(), delete.name()), (StoreKind::Deleted, (key, number), "Mix"));
+        let deleted = project.clone();
+        assert!(project.run(number).is_none() && project.airfoil(key).is_none());
+        assert_eq!((project.runs.len(), project.airfoils.len()), (before.runs.len() + 1, before.airfoils.len() + 1));
+        delete.take(&mut project, true).unwrap();
+        assert_eq!(project, added);
+        delete.take(&mut project, false).unwrap();
+        assert_eq!(project, deleted);
+        // A fit of its airfoil: the mix goes alone.
+        project = added.clone();
+        project.runs.push(Arc::new(fitted(9, key, &naca_fit("2412", 8, KnotPlacement::Uniform), "2026-12-07T13:00:00.000000+01:00")));
+        let mut delete = StoreStep::delete(&mut project, number).unwrap();
+        assert!(project.run(number).is_none() && project.airfoil(key).is_some() && project.run(9).is_some());
+        delete.take(&mut project, true).unwrap();
+        assert!(project.run(number).is_some());
+        // A fit is no mix to delete.
+        assert_eq!(StoreStep::delete(&mut project, 1).unwrap_err().0, "Run 1 is not a mix.");
+    }
+
     /// A project of two airfoils with a fit each (runs 1 and 2), and what
     /// stores a mix of them by two weights, under a name.
     fn two_fitted() -> (ProjectFile, impl Fn([f64; 2], &str) -> (Outline, Run)) {
