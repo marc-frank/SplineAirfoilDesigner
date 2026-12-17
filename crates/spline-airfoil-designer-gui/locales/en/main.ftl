@@ -76,6 +76,7 @@ menu-project-empty = Project is already empty
 menu-rows-columns-only = Only available in Rows and Columns view (R, P)
 menu-no-airfoil-with-runs = No airfoil has runs yet
 menu-no-searches = The project has no searches yet
+menu-fitting-only = Only available in Fitting
 menu-columns-only-differences = Only available in Columns view (P)
 menu-window-too-narrow-report = Window is too narrow for the side column; use the Report tab instead
 menu-recent-files-hint = Recently opened files appear here
@@ -347,6 +348,17 @@ keys-log-filter-pop = Remove the last filter token
 keys-log-filter-remove = Remove the focused filter token
 keys-log-filter-keep = Apply filter and return to runs
 keys-log-filter-clear = Clear filter; press again to return to runs
+
+keys-group-mixes = List of mixes
+keys-mixes-move = Open the next or previous mix
+keys-mixes-range = Extend selection to the mix moved to
+keys-mixes-focus-only = Move focus without changing selection
+keys-mixes-toggle = Toggle selection on the focused mix
+keys-mixes-open = Open the focused mix
+keys-mixes-select-all = Select all visible mixes
+keys-mixes-copy = Copy selected mixes
+keys-mixes-delete = Delete selected mixes
+keys-mixes-filter = Focus the filter of the mixes
 
 keys-group-column-menus = Column filter menus
 keys-col-sort = Sort by the focused column header

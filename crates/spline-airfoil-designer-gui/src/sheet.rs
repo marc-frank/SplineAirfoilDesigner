@@ -552,7 +552,7 @@ impl App {
     fn show_trace(&mut self, ui: &mut Ui, rect: Rect, channels: &[(Channel, f32)], profile: ProfileFacts) -> bool {
         let p = self.palette.clone();
         let mut facts = self.trace_facts(profile);
-        facts.popup_open = egui::Popup::is_any_open(ui.ctx()) || self.modal_open() || self.explorer.grid.popup_open();
+        facts.popup_open = egui::Popup::is_any_open(ui.ctx()) || self.modal_open() || self.column_popup_open();
         let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(Layout::top_down(Align::Min)));
         inside.set_clip_rect(rect.intersect(ui.clip_rect()));
         self.trace.show(&mut inside, &p, rect, channels, &mut self.main_plot, &mut self.probe, &facts, self.zoom_ms)

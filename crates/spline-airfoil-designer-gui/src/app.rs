@@ -246,6 +246,7 @@ impl App {
         explorer.chart = store.bool("explorer/chart", false);
         explorer.only_differences = store.bool("explorer/only_differences", false);
         explorer.profiles = store.bool("explorer/profiles", true);
+        let mix = crate::mixing::MixState::new(crate::grid::Grid::kept(&crate::mix_list::MIXES, &store));
         let (explorer_visible, sidebar_visible) = (store.bool("panels/explorer", true), store.bool("panels/sidebar", true));
         let mode = crate::mixing::Mode::from_value(&store.string("panels/mode", "fitting"));
         let stored_size = |key: &str| Some(store.float(key, -1.0) as f32).filter(|w| *w > 0.0);
@@ -303,7 +304,7 @@ impl App {
             explorer_visible,
             sidebar_visible,
             mode,
-            mix: Default::default(),
+            mix,
             sidebar_rect: egui::Rect::NOTHING,
             reset_sidebar: false,
             regions: Default::default(),
@@ -773,15 +774,22 @@ impl App {
     /// click that picks a point leaves the window's keys working.
     pub(crate) fn typing(&self, ctx: &egui::Context) -> bool {
         let own = |id: egui::Id| {
-            Some(id) == self.main_plot.drawn.id || Some(id) == self.mix.plot.drawn.id || Some(id) == self.trace.drawn.id || id == crate::log::table_focus()
+            let plots = [self.main_plot.drawn.id, self.mix.plot.drawn.id, self.trace.drawn.id];
+            plots.contains(&Some(id)) || id == crate::log::table_focus() || id == crate::mix_list::MIXES.focus()
         };
         ctx.memory(|m| m.focused()).is_some_and(|id| !own(id))
+    }
+
+    /// Whether a column's drop-down is open, of the log or of the list of
+    /// the mixes.
+    pub(crate) fn column_popup_open(&self) -> bool {
+        self.explorer.grid.popup_open() || self.mix.grid.popup_open()
     }
 
     /// Whether a menu or a popover is open (as last drawn): Esc is its, to
     /// close it.
     pub(crate) fn popover_open(&self, ctx: &egui::Context) -> bool {
-        self.messages.open || self.explorer.grid.popup_open() || egui::Popup::is_any_open(ctx)
+        self.messages.open || self.column_popup_open() || egui::Popup::is_any_open(ctx)
     }
 
     fn shortcuts(&mut self, ctx: &egui::Context) {
@@ -911,13 +919,17 @@ impl App {
         if fitting_view && !self.explorer_visible && !window_keys {
             self.hidden_log_keys(ctx);
         }
+        // Ctrl+F and / show the list of the mixes too.
+        if !fitting_view && !self.explorer_visible && !window_keys && !typing && self.dialog.is_none() && !self.popover_open(ctx) && self.mix.grid.find_keys(ctx) {
+            self.set_explorer_visible(true);
+        }
         if self.fitting() && !self.popover_open(ctx) && !window_keys && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
             self.on_cancel();
         }
         // Else it lets go of a pinned probe, and only then stops
         // comparing (the log gets the keys back).
         let pinned = self.probe.pin.is_some() || self.explorer.point_selection.is_some();
-        let popup = egui::Popup::is_any_open(ctx) || self.modal_open() || self.explorer.grid.popup_open() || self.popover_open(ctx);
+        let popup = self.modal_open() || self.popover_open(ctx);
         let free = fitting_view && !self.fitting() && !typing && !popup && !window_keys && self.dialog.is_none();
         if free && ctx.input(|i| i.key_pressed(Key::Escape)) {
             if pinned {
@@ -945,7 +957,9 @@ impl App {
         // weight field or a handle of the chart that has the keys (as from
         // a settings field), not from the Add airfoil list's search or a
         // window of its own; a fit running does not stop them.
-        if !fitting_view && !window_keys && !self.popover_open(ctx) {
+        // The filter of the list of the mixes has a text undo of its own.
+        let in_filter = self.mix.grid.filter_id.is_some_and(|id| ctx.memory(|m| m.has_focus(id)));
+        if !fitting_view && !window_keys && !self.popover_open(ctx) && !in_filter {
             let (redo, undo) = (pressed(ctrl_shift(Key::Z)) || pressed(ctrl(Key::Y)), pressed(ctrl(Key::Z)));
             if redo || undo {
                 widgets::forget_edits(ctx);
@@ -954,15 +968,6 @@ impl App {
                 } else {
                     self.mix_undo();
                 }
-            }
-            // Delete: the mix whose row of the list has the keys; where
-            // nothing has them, the one the list shows selected.
-            let focused = ctx.memory(|m| m.focused()).is_some();
-            let of_row = self.mix.row_focused.filter(|_| focused);
-            let target = of_row.or(self.mix.entry.map(|e| e.run).filter(|_| !typing || !focused));
-            let listed = self.explorer_visible && !self.modal_open() && self.dialog.is_none();
-            if let Some(number) = target.filter(|_| listed && ctx.input(|i| i.key_pressed(Key::Delete))) {
-                self.delete_mix(number);
             }
         }
         if !typing && !self.fitting() {
@@ -1307,14 +1312,18 @@ impl App {
         // But not of an airfoil being fitted: its step changes the project.
         let (undo_busy, redo_busy) = if mixing { (self.mix_undo_busy(), self.mix_redo_busy()) } else { (busy, busy) };
         let restore = self.restore_text();
-        let select_first = crate::i18n::s("window-select-runs-first");
-        let selected = busy.or(unless(!self.projects.selected.is_empty(), select_first));
+        // The selected rows are the mixes' in Mixing, the log's in Fitting.
+        let mixes = if mixing { self.picked_mixes() } else { vec![] };
+        let delete_mixes = self.delete_mixes_why_not(&mixes).filter(|_| mixing);
+        let select_first = crate::i18n::s(if mixing { "mixing-select-mixes-first" } else { "window-select-runs-first" });
+        let any = if mixing { !mixes.is_empty() } else { !self.projects.selected.is_empty() };
+        let selected = if mixing { delete_mixes.as_deref() } else { busy.or(unless(any, select_first)) };
         let entries = [
             (undo.as_str(), "Ctrl+Z"),
             (redo.as_str(), "Ctrl+Y"),
             (restore.as_str(), ""),
-            (crate::i18n::s("menu-copy-runs"), "Ctrl+C"),
-            (crate::i18n::s("menu-delete-runs"), "Delete"),
+            (crate::i18n::s(if mixing { "mixing-menu-copy-selected" } else { "menu-copy-runs" }), "Ctrl+C"),
+            (crate::i18n::s(if mixing { "mixing-menu-delete-selected" } else { "menu-delete-runs" }), "Delete"),
             (crate::i18n::s("menu-paste-airfoil"), "Ctrl+V"),
             (crate::i18n::s("menu-remove-airfoil"), ""),
             (crate::i18n::s("menu-align"), ""),
@@ -1339,12 +1348,20 @@ impl App {
             self.restore_deleted_runs();
         }
         menu_separator(ui);
-        if m.item_why(ui, p, entries[3], unless(!self.projects.selected.is_empty(), select_first)) {
-            let table = self.table();
-            self.copy_selected_runs(ui.ctx(), &table);
+        if m.item_why(ui, p, entries[3], unless(any, select_first)) {
+            if mixing {
+                self.copy_mixes(ui.ctx(), &mixes.iter().copied().collect());
+            } else {
+                let table = self.table();
+                self.copy_selected_runs(ui.ctx(), &table);
+            }
         }
         if m.item_why(ui, p, entries[4], selected) {
-            self.confirm_delete_runs();
+            if mixing {
+                self.delete_mix_rows(&mixes);
+            } else {
+                self.confirm_delete_runs();
+            }
         }
         menu_separator(ui);
         if m.item_why(ui, p, entries[5], busy) {
@@ -1430,12 +1447,15 @@ impl App {
 
     /// Runs: the log's filter, the runs that need attention, the bridges
     /// to Mixing (Adjust mix, Mix selected airfoils), the log's views and
-    /// its columns.
+    /// its columns. In Mixing the filter and the columns are the list of
+    /// the mixes', and what only the log has is not available.
     fn runs_menu(&mut self, ui: &mut Ui, p: &Palette) {
+        let mixing = self.mode == crate::mixing::Mode::Mixing;
+        let in_fitting = unless(!mixing, crate::i18n::s("menu-fitting-only"));
         let view = if self.explorer.chart { 2 } else if self.explorer.columns_view { 1 } else { 0 };
         let [airfoils, searches] = [Folders::Airfoils, Folders::Searches].map(|folders| self.any_open(folders));
         let entries = [
-            (crate::i18n::s("menu-filter-runs"), "Ctrl+F"),
+            (crate::i18n::s(if mixing { "mixing-menu-filter" } else { "menu-filter-runs" }), "Ctrl+F"),
             (crate::i18n::s("menu-clear-filters"), ""),
             (crate::i18n::s("menu-invert-filter"), ""),
             (crate::i18n::s("menu-next-attention"), "F8"),
@@ -1453,17 +1473,23 @@ impl App {
         let m = MenuLayout::of(ui, &entries).with_submenus();
         if m.item_why(ui, p, entries[0], None) {
             self.set_explorer_visible(true);
-            self.explorer.grid.focus_filter = true;
+            *(if mixing { &mut self.mix.grid.focus_filter } else { &mut self.explorer.grid.focus_filter }) = true;
         }
-        if m.item_why(ui, p, entries[1], unless(self.explorer.grid.filters.is_set(), crate::i18n::s("window-no-filter-set"))) {
-            self.clear_filters();
+        let filters = if mixing { &mut self.mix.grid.filters } else { &mut self.explorer.grid.filters };
+        let mut changed = false;
+        if m.item_why(ui, p, entries[1], unless(filters.is_set(), crate::i18n::s("window-no-filter-set"))) {
+            filters.clear();
+            changed = true;
         }
-        if m.item(ui, p, entries[2], true, Some(self.explorer.grid.filters.invert)) {
-            self.explorer.grid.filters.invert = !self.explorer.grid.filters.invert;
+        if m.item(ui, p, entries[2], true, Some(filters.invert)) {
+            filters.invert = !filters.invert;
+            changed = true;
+        }
+        if changed && !mixing {
             self.filters_changed();
         }
         menu_separator(ui);
-        let attention = unless(self.has_attention(), crate::log::no_attention());
+        let attention = in_fitting.or(unless(self.has_attention(), crate::log::no_attention()));
         for (k, forward) in [(3, true), (4, false)] {
             if m.item_why(ui, p, entries[k], attention) {
                 self.set_explorer_visible(true);
@@ -1485,7 +1511,7 @@ impl App {
         }
         menu_separator(ui);
         for k in 0..3 {
-            if m.item(ui, p, entries[7 + k], true, Some(view == k)) {
+            if m.item_check(ui, p, entries[7 + k], in_fitting, Some(view == k)) {
                 self.set_explorer_visible(true);
                 self.set_log_view(k);
             }
@@ -1495,14 +1521,14 @@ impl App {
         // where one is open.
         let folders = [(entries[10], Folders::Airfoils, airfoils, "menu-no-airfoil-with-runs"), (entries[11], Folders::Searches, searches, "menu-no-searches")];
         for (entry, folders, open, none) in folders {
-            let why = unless(view != 2, crate::i18n::s("menu-rows-columns-only")).or(unless(open.is_some(), crate::i18n::s(none)));
+            let why = in_fitting.or(unless(view != 2, crate::i18n::s("menu-rows-columns-only"))).or(unless(open.is_some(), crate::i18n::s(none)));
             if m.item_why(ui, p, entry, why) {
                 self.set_explorer_visible(true);
                 self.fold_all(folders, open == Some(false));
             }
         }
         menu_separator(ui);
-        let columns = unless(view == 1, crate::i18n::s("menu-columns-only-differences"));
+        let columns = in_fitting.or(unless(view == 1, crate::i18n::s("menu-columns-only-differences")));
         if m.item_check(ui, p, entries[12], columns, Some(self.explorer.only_differences)) {
             self.set_only_differences(!self.explorer.only_differences);
         }
@@ -1512,22 +1538,32 @@ impl App {
     /// Runs > Shown columns: each column shown or hidden, and their first order.
     fn shown_columns_menu(&mut self, ui: &mut Ui) {
         let p = self.palette.clone();
-        let order = crate::runs::default_order();
-        let names: Vec<String> = order.iter().map(|&c| crate::runs::COLUMNS[c].label().replace('&', "&&")).collect();
+        let mixing = self.mode == crate::mixing::Mode::Mixing;
+        let (spec, hidden) = if mixing { (self.mix.grid.spec, self.mix.grid.hidden.clone()) } else { (self.explorer.grid.spec, self.explorer.grid.hidden.clone()) };
+        let order = (spec.order)();
+        let names: Vec<String> = order.iter().map(|&c| (spec.label)(c).replace('&', "&&")).collect();
         let reset = crate::i18n::s("menu-reset-column-order");
         let mut entries: Vec<(&str, &str)> = names.iter().map(|n| (n.as_str(), "")).collect();
         entries.push((reset, ""));
         let m = MenuLayout::of(ui, &entries);
         for (k, &c) in order.iter().enumerate() {
-            let shows = !self.explorer.grid.hidden.contains(&c);
+            let shows = !hidden.contains(&c);
             let always = (c == crate::runs::RUN_COLUMN).then_some(crate::i18n::s("window-run-column-always"));
             if m.item_check(ui, &p, entries[k], always, Some(shows)) {
-                self.set_column_hidden(c, shows);
+                if mixing {
+                    self.mix.grid.set_hidden(&mut self.store, c, shows);
+                } else {
+                    self.set_column_hidden(c, shows);
+                }
             }
         }
         menu_separator(ui);
         if m.item(ui, &p, (reset, ""), true, None) {
-            self.reset_column_order();
+            if mixing {
+                self.mix.grid.reset_order(&mut self.store);
+            } else {
+                self.reset_column_order();
+            }
         }
     }
 
@@ -2054,7 +2090,11 @@ impl eframe::App for App {
             self.body(ui);
         }
         self.drop_overlay(&ctx);
-        self.column_popup(&ctx);
+        if mixing {
+            self.mix_column_popup(&ctx);
+        } else {
+            self.column_popup(&ctx);
+        }
         self.paint_scrim(&ctx);
         let had_modal = self.modal_open();
         self.show_dialogs(&ctx);

@@ -104,13 +104,41 @@ mixing-mixes-count =
         [one] { $count } Mischung
        *[other] { $count } Mischungen
     }
-# Die Zeile des Entwurfs in der Liste, für Bildschirmleser benannt.
-mixing-draft-item = { $name }, noch nicht im Projekt
-# Die Tooltips des Papierkorbs in der Leiste der Liste: für eine gespeicherte Mischung, für den Entwurf, ohne beides.
-mixing-delete-tip = Die ausgewählte Mischung aus dem Projekt löschen. Rückgängig (Strg+Z) holt sie zurück
+# Dasselbe mit Filtern: wie viele davon übrig bleiben.
+mixing-mixes-count-shown =
+    { $shown } von { $count ->
+        [one] { $count } Mischung
+       *[other] { $count } Mischungen
+    }
+# In der Spalte „Lauf“: die Mischung auf dem Blatt, noch nicht im Projekt.
+mixing-draft = Entwurf
+# Die Tooltips des Papierkorbs in der Leiste der Liste: für eine gespeicherte Mischung, für mehrere, für den Entwurf, ohne Mischung im Projekt, ohne Auswahl.
+mixing-delete-tip = Die ausgewählte Mischung aus dem Projekt löschen (Entf). Rückgängig (Strg+Z) holt sie zurück
+mixing-delete-several-tip = Die ausgewählten Mischungen aus dem Projekt löschen (Entf). Rückgängig (Strg+Z) holt sie zurück
 mixing-discard-tip = Diesen Entwurf verwerfen
 mixing-delete-none = Keine Mischung zum Löschen
-mixing-run = Lauf { $run }
+mixing-select-mixes-first = Zuerst Mischungen in der Liste auswählen
+mixing-copy-tip = Ausgewählte Mischungen mit Spaltenköpfen als tabulatorgetrennten Text kopieren (Strg+C)
+mixing-status-copied =
+    { $count ->
+        [one] { $count } Mischung
+       *[other] { $count } Mischungen
+    } kopiert
+# Der Filter der Liste wie der des Laufprotokolls (runlog-filter-hint, log-filter-field-tip) und seine Marken.
+mixing-filter-hint = Mischungen filtern: Wörter oder ein Vergleich wie >12 (maximale Dicke in %)
+mixing-filter-tip =
+    Mischungen über alle Spalten filtern, zusätzlich zu den aktiven Spaltenfiltern.
+    Jedes Wort muss passen. Text passt auch auf Wortteile (etwa einen Teil des Namens eines gemischten Profils).
+    Vergleiche filtern die maximale Dicke in % (>12, <=9,5); =spitz findet nur Zellen mit genau diesem Inhalt.
+    Eingabe übernimmt den Filter und kehrt zur Tabelle zurück (Strg+F oder / setzt den Fokus auf das Filterfeld).
+mixing-invert-tip = Filter umkehren: die Mischungen anzeigen, auf die er nicht passt
+mixing-token-not-tip = Zeigt die Mischungen, auf die die Filter nicht passen
+mixing-token-comparison-tip = Ein Vergleich ohne Spalte prüft die maximale Dicke in %: zum Bearbeiten klicken
+mixing-no-match = Keine Mischung passt zu diesen Filtern.
+mixing-reset-columns-tip = Spalten auf ihre Standardreihenfolge zurücksetzen (Lauf, Mischung, Maximale Dicke, ...)
+# Eine Zelle ohne Wert (ein Profil ohne Wölbung hat keine Wölbungsrücklage) und ihr Tooltip.
+mixing-none = Keine Angabe
+mixing-none-tip = Für diese Mischung gibt es keinen Wert
 mixing-hide-table = Mischungen ausblenden (Strg+Umschalt+E)
 mixing-show-table = Mischungen einblenden (Strg+Umschalt+E)
 # Die Köpfe der Tabelle.
@@ -227,8 +255,14 @@ mixing-update-tip = Die Mischung über Lauf { $run } und sein Profil speichern, 
 mixing-plan-update = Lauf { $run } wurde aus anderen Anpassungen gemischt: Was er mischt, hat sich seitdem geändert
 mixing-status-adjusting = Lauf { $run } in Bearbeitung, { $name }
 mixing-status-deleted = Lauf { $run }, { $name }, gelöscht. Rückgängig (Strg+Z) holt ihn zurück
+mixing-status-deleted-several = { $count } Mischungen gelöscht. Rückgängig (Strg+Z) holt sie zurück
 mixing-menu-duplicate = Mischung duplizieren
 mixing-menu-delete = Mischung löschen
+mixing-menu-delete-several = { $count } Mischungen löschen
+# In Bearbeiten und Läufe, für die Liste der Mischungen.
+mixing-menu-copy-selected = Ausgewählte Mischungen &kopieren
+mixing-menu-delete-selected = Ausgewählte Mischungen &löschen
+mixing-menu-filter = Mischungen &filtern
 mixing-not-a-mix = Lauf { $run } ist keine Mischung
 # Der Hinweis auf Anpassungen, die eine gespeicherte Mischung nannte und die fehlen ($names: ihre Profile).
 mixing-gone =
@@ -268,6 +302,7 @@ mixing-step-new = Neue Mischung
 mixing-step-airfoils = Ausgewählte Profile mischen
 mixing-step-duplicate = Mischung duplizieren
 mixing-step-delete = { $name } löschen
+mixing-step-delete-several = { $count } Mischungen löschen
 mixing-step-name = Name
 mixing-step-group = Splinegruppe
 mixing-step-fit = Anpassung von { $name }
@@ -280,6 +315,7 @@ mixing-step-update = Lauf { $run } aktualisieren
 # Was das Rückgängigmachen bewirkt hat, und warum es (oder das Wiederholen) nichts bewirkt hat ($error: ein Satz).
 mixing-status-add-undone = Lauf { $run }, { $name }, aus dem Projekt genommen
 mixing-status-delete-undone = Lauf { $run }, { $name }, zurückgeholt
+mixing-status-delete-several-undone = { $count } Mischungen zurückgeholt
 mixing-status-not-undone = Nicht rückgängig gemacht: { $error }
 mixing-status-not-redone = Nicht wiederholt: { $error }
 mixing-step-deleted = Bearbeiten > Gelöschte Läufe wiederherstellen kann noch Läufe von { $name } zurückholen.

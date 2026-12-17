@@ -76,6 +76,7 @@ menu-project-empty = Das Projekt ist bereits leer
 menu-rows-columns-only = Nur in der Zeilen- und Spaltenansicht verfügbar (R, P)
 menu-no-airfoil-with-runs = Noch kein Profil hat Läufe
 menu-no-searches = Das Projekt enthält noch keine Suchen
+menu-fitting-only = Nur in der Ansicht „Anpassung“ verfügbar
 menu-columns-only-differences = Nur in der Spaltenansicht verfügbar (P)
 menu-window-too-narrow-report = Das Fenster ist zu schmal für die Berichtsspalte; stattdessen die Registerkarte „Bericht“ verwenden
 menu-recent-files-hint = Zuletzt geöffnete Dateien erscheinen hier
@@ -348,6 +349,17 @@ keys-log-filter-pop = Letzten Filterbegriff entfernen
 keys-log-filter-remove = Fokussierten Filterbegriff entfernen
 keys-log-filter-keep = Filter übernehmen und zu den Läufen zurückkehren
 keys-log-filter-clear = Filter leeren; erneut drücken, um zu den Läufen zurückzukehren
+
+keys-group-mixes = Liste der Mischungen
+keys-mixes-move = Nächste oder vorherige Mischung öffnen
+keys-mixes-range = Auswahl bis zur angesteuerten Mischung erweitern
+keys-mixes-focus-only = Fokus bewegen, ohne die Auswahl zu ändern
+keys-mixes-toggle = Auswahl der fokussierten Mischung umschalten
+keys-mixes-open = Fokussierte Mischung öffnen
+keys-mixes-select-all = Alle sichtbaren Mischungen auswählen
+keys-mixes-copy = Ausgewählte Mischungen kopieren
+keys-mixes-delete = Ausgewählte Mischungen löschen
+keys-mixes-filter = Fokus auf das Filterfeld der Mischungen setzen
 
 keys-group-column-menus = Spaltenfiltermenüs
 keys-col-sort = Nach dem fokussierten Spaltenkopf sortieren
