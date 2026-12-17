@@ -87,6 +87,8 @@ pub const GROUPS: [Group; 13] = [
             ("keys-mixes-select-all", "Ctrl+A"),
             ("keys-mixes-copy", "Ctrl+C"),
             ("keys-mixes-delete", "Delete"),
+            ("keys-mixes-rows", "R"),
+            ("keys-mixes-pivot", "P"),
             ("keys-mixes-filter", "Ctrl+F or /"),
         ],
     },

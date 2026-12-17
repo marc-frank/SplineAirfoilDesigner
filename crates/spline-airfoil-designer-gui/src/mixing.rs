@@ -927,14 +927,13 @@ impl App {
         }
     }
 
-    /// What the mix is made of, as the title's tooltip says it: "naca2412
-    /// 0.60, naca0012 0.40" (the airfoils mixed with their weights).
-    pub fn mix_composition(&self) -> String {
+    /// What the mix is made of, the airfoils mixed with their weights:
+    /// "naca2412 0.60", "naca0012 0.40".
+    pub fn mix_composition(&self) -> Vec<String> {
         self.mix_weights()
             .iter()
             .map(|&(i, _, weight, _)| i18n::tf("mixing-composition-part", &[("name", self.mix.chosen[i].name.as_str().into()), ("weight", number(weight, ".2f").into())]))
-            .collect::<Vec<_>>()
-            .join(", ")
+            .collect()
     }
 
     /// Why the mix cannot be exported: a fit running, no project, fewer

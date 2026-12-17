@@ -139,6 +139,12 @@ mixing-reset-columns-tip = Spalten auf ihre Standardreihenfolge zurücksetzen (N
 # Eine Zelle ohne Wert (ein Profil ohne Wölbung hat keine Wölbungsrücklage) und ihr Tooltip.
 mixing-none = Keine Angabe
 mixing-none-tip = Für diese Mischung gibt es keinen Wert
+# Die zwei Ansichten der Liste: eine Zeile je Mischung, oder transponiert eine Spalte je Mischung.
+mixing-view = Ansicht der Mischungen
+mixing-view-tip = Zwischen Zeilen (R) und Spalten (P) wechseln
+mixing-view-rows-tip = Tabelle mit einer Zeile je Mischung (R; mit P zur Spaltenansicht transponieren)
+mixing-view-columns-tip = Transponierte Tabelle mit einer Spalte je Mischung (P; erneut P für die Zeilenansicht)
+mixing-only-differences-tip = Zeilen ausblenden, die für alle angezeigten Mischungen gleich sind
 mixing-hide-table = Mischungen ausblenden (Strg+Umschalt+E)
 mixing-show-table = Mischungen einblenden (Strg+Umschalt+E)
 # Die Köpfe der Tabelle.

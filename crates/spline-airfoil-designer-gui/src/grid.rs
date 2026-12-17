@@ -1,14 +1,17 @@
 //! The table of runs the log (Fitting) and the list of the mixes (Mixing)
 //! share, with the table of Logbook section 8.6: heads that sort, filter,
 //! move and hide their columns, the filter field with its tokens, rows
-//! pinned at the left and scrolled both ways, the selection with the
-//! pointer and the keys, and the rows copied as text.
+//! pinned at the left and scrolled both ways, the same pivoted (the
+//! Columns view, [`columns`]), the selection with the pointer and the keys,
+//! and the rows copied as text.
 //!
 //! A view says which columns there are ([`Spec`]), makes the rows
 //! ([`List`]) and says what one looks like beside its cells ([`Look`]); a
 //! [`Grid`] holds what the user did to the table. What is a view's own (the
-//! log's folders, its Columns view and chart, what a click on a row opens)
-//! stays with the view.
+//! log's folders and its chart, what a click on a row opens) stays with the
+//! view.
+
+mod columns;
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -53,8 +56,10 @@ impl<T: Copy + Ord + Hash + std::fmt::Debug + 'static> RowKey for T {}
 pub(crate) struct Spec {
     /// What its ids begin with, one in the window.
     pub id: &'static str,
-    /// Where its columns' order and the hidden ones are kept between
-    /// sessions: "{store}/columns" and "{store}/hidden".
+    /// Where what the user did to it is kept between sessions: its
+    /// columns' order ("{store}/columns"), the hidden ones
+    /// ("{store}/hidden"), the Columns view ("{store}/columns_view") and
+    /// Only differences ("{store}/only_differences").
     pub store: &'static str,
     pub columns: usize,
     /// A column's key in the kept settings, in English.
@@ -70,6 +75,9 @@ pub(crate) struct Spec {
     /// The most room the airfoils' names take, in points: a longer one is
     /// cut there, whole on hover.
     pub name_max: f32,
+    /// A column whose cells list items: the Columns view has a line an item
+    /// ([`Look::items`]).
+    pub items: Option<usize>,
     /// The column a comparison typed without one compares.
     pub compared: usize,
     /// Its columns are axes of the runs plot (a head's menu).
@@ -89,6 +97,7 @@ pub(crate) struct Texts {
     pub unused: &'static str,
     pub unused_tip: &'static str,
     pub reset_tip: &'static str,
+    pub only_differences_tip: &'static str,
 }
 
 impl Spec {
@@ -123,6 +132,11 @@ pub(crate) struct Grid<R> {
     pub order: Vec<usize>,
     /// The columns hidden (a head's context menu), kept between sessions.
     pub hidden: BTreeSet<usize>,
+    /// The table shows its Columns view: a column per row of the list, a
+    /// row per column; and of those only the ones that differ between the
+    /// list's rows. Kept between sessions.
+    pub columns_view: bool,
+    pub only_differences: bool,
     /// Where a Shift-click or Shift-arrow selects from.
     pub anchor: Option<R>,
     /// The table's current row: the arrow keys move from it.
@@ -133,10 +147,13 @@ pub(crate) struct Grid<R> {
     /// Where the table was on the last frame.
     pub table_rect: Rect,
     /// How far the rows were scrolled on the last frame, in points: rows
-    /// down, or (in the log's Columns view) columns sideways.
+    /// down, or (in the Columns view) columns sideways.
     pub scrolled: f32,
     /// The same of the columns: sideways, or (in the Columns view) down.
     pub scrolled_across: f32,
+    /// How far each view was scrolled when it was drawn last, sideways and
+    /// down: the rows, the Columns view.
+    offsets: [egui::Vec2; 2],
     /// What the table's box holds beside its cells: the width of the row
     /// names (in the Columns view) and the height of the heads.
     pub names: egui::Vec2,
@@ -192,6 +209,8 @@ impl<R: RowKey> Grid<R> {
             sort: spec.sort,
             order,
             hidden: BTreeSet::new(),
+            columns_view: false,
+            only_differences: false,
             anchor: None,
             current: None,
             reveal: false,
@@ -199,6 +218,7 @@ impl<R: RowKey> Grid<R> {
             table_rect: Rect::NOTHING,
             scrolled: 0.0,
             scrolled_across: 0.0,
+            offsets: [egui::Vec2::ZERO; 2],
             names: egui::Vec2::ZERO,
             focus_filter: false,
             filter_id: None,
@@ -217,7 +237,15 @@ impl<R: RowKey> Grid<R> {
     pub fn kept(spec: &'static Spec, store: &Store) -> Self {
         let mut grid = Self::new(spec, &store.string(&format!("{}/columns", spec.store), ""));
         grid.hide_columns_named(&store.string(&format!("{}/hidden", spec.store), ""));
+        grid.columns_view = store.bool(&format!("{}/columns_view", spec.store), false);
+        grid.only_differences = store.bool(&format!("{}/only_differences", spec.store), false);
         grid
+    }
+
+    /// Chooses the Columns view, or the rows; kept between sessions.
+    pub fn set_columns_view(&mut self, store: &mut Store, on: bool) {
+        self.columns_view = on;
+        store.set_bool(&format!("{}/columns_view", self.spec.store), on);
     }
 
     /// The columns' names in the order shown, to keep between sessions.
@@ -637,10 +665,11 @@ impl<R: RowKey> Grid<R> {
         // by fewer rows or narrower columns, would spring back over several
         // frames with nothing drawn.
         let most = (content - viewport.size()).max(egui::Vec2::ZERO);
-        if let Some(x) = self.scroll_to[0].take().or(Some(self.scrolled_across).filter(|&x| x > most.x)) {
+        let last = self.offsets[0];
+        if let Some(x) = self.scroll_to[0].take().or(Some(last.x).filter(|&x| x > most.x)) {
             area_ = area_.horizontal_scroll_offset(x.clamp(0.0, most.x));
         }
-        if let Some(y) = self.scroll_to[1].take().or(scroll).or(Some(self.scrolled).filter(|&y| y > most.y)) {
+        if let Some(y) = self.scroll_to[1].take().or(scroll).or(Some(last.y).filter(|&y| y > most.y)) {
             area_ = area_.vertical_scroll_offset(y.clamp(0.0, most.y));
         }
         let focused = ui.memory(|m| m.has_focus(self.spec.focus()));
@@ -707,6 +736,7 @@ impl<R: RowKey> Grid<R> {
         });
         let offset = scrolled.state.clamped_offset();
         (self.scrolled, self.scrolled_across) = (offset.y, offset.x);
+        self.offsets[0] = offset;
         self.hovered_row = hovered.and_then(|i| list.order.get(i).copied());
         // The pinned part: the gutter, Run and Airfoil, scrolled down only.
         let pin = ui.interact(pinned_rect, grid.with("pinned"), Sense::CLICK);
@@ -754,7 +784,7 @@ impl<R: RowKey> Grid<R> {
                         cell.color = p.pencil;
                     }
                     cell.inset = look.inset(i);
-                    if let Some((open, tip)) = look.fold(i) {
+                    if let Some((open, tip)) = look.fold(i, false) {
                         // Its chevron stands before its text.
                         let centre = egui::pos2(rect.left() + cell.inset - size::ROW_CHEVRON / 2.0 + size::CELL_PADDING - 2.0, rect.center().y);
                         let hit = Rect::from_center_size(centre, egui::vec2(size::ROW_CHEVRON + size::CONTROL_GAP, ROW)).intersect(pinned_rect);
@@ -854,7 +884,7 @@ impl<R: RowKey> Grid<R> {
         }
         let below = (body.top() + rows as f32 * ROW - drawn.y).clamp(body.top(), area.bottom());
         RowsDrawn {
-            responses: [scrolled.inner, pin],
+            responses: vec![scrolled.inner, pin],
             clicked,
             double,
             toggle,
@@ -863,8 +893,7 @@ impl<R: RowKey> Grid<R> {
             offset: egui::vec2(offset.x, offset.y),
             run_head,
             rest: Rect::from_min_max(egui::pos2(area.left(), below), area.max),
-            top: body.top() - drawn.y,
-            rows,
+            place: Place::Down { top: body.top() - drawn.y, rows },
         }
     }
 
@@ -1483,6 +1512,8 @@ pub(crate) struct List<R> {
     /// two lines, and on one.
     #[allow(clippy::type_complexity)]
     widths: RefCell<[Option<((u32, bool), Rc<Widths>)>; 2]>,
+    /// In the Columns view: where each run's column is.
+    across: RefCell<Option<(columns::AcrossKey, columns::Across)>>,
 }
 
 impl<R: RowKey> List<R> {
@@ -1517,6 +1548,7 @@ impl<R: RowKey> List<R> {
             attention_marks: Default::default(),
             cell_widths: Default::default(),
             widths: Default::default(),
+            across: Default::default(),
         }
     }
 
@@ -1576,8 +1608,14 @@ pub(crate) trait Look<R> {
         0.0
     }
 
-    /// It opens to others: whether it is open, and its chevron's tooltip.
-    fn fold(&self, _i: usize) -> Option<(bool, String)> {
+    /// It opens to others, closed or open.
+    fn opens(&self, _i: usize) -> bool {
+        false
+    }
+
+    /// Where it does: whether it is open, and its chevron's tooltip
+    /// (`across`: in the Columns view).
+    fn fold(&self, _i: usize, _across: bool) -> Option<(bool, String)> {
         None
     }
 
@@ -1590,6 +1628,12 @@ pub(crate) trait Look<R> {
     /// The airfoil's profile, drawn before its name.
     fn profile(&mut self, _i: usize) -> Option<Outline> {
         None
+    }
+
+    /// The items its cell of the listed column ([`Spec::items`]) has, a
+    /// line each in the Columns view.
+    fn items(&self, _i: usize) -> Vec<String> {
+        Vec::new()
     }
 }
 
@@ -1636,14 +1680,15 @@ pub(crate) struct Draw<'a, R> {
     pub linked: Option<usize>,
     /// The row to bring into view.
     pub reveal: Option<usize>,
-    /// How far down to scroll, where no scroll bar asked.
+    /// How far along the rows to scroll (down; in the Columns view
+    /// sideways), where no scroll bar asked.
     pub scroll: Option<f32>,
 }
 
 /// What the rows drawn were asked, and where they are.
 pub(crate) struct RowsDrawn<R> {
     /// The cells and the pinned columns, for the row menu.
-    pub responses: [egui::Response; 2],
+    pub responses: Vec<egui::Response>,
     pub clicked: Option<(usize, egui::Modifiers)>,
     pub double: Option<usize>,
     /// A chevron clicked: open it (or close it).
@@ -1652,19 +1697,29 @@ pub(crate) struct RowsDrawn<R> {
     pub fold_menu: Option<R>,
     pub head: Option<HeadAsked>,
     pub offset: egui::Vec2,
-    /// The Run column's head, and what of it shows.
+    /// The Run column's head (in the Columns view the corner), and what of
+    /// it shows.
     pub run_head: (Rect, Rect),
-    /// Below the rows.
+    /// Past the rows: below them, in the Columns view right of them.
     pub rest: Rect,
-    /// Where the first row begins.
-    top: f32,
-    rows: usize,
+    place: Place,
+}
+
+/// Where the rows drawn are in the window.
+enum Place {
+    /// Rows: where the first begins, and how many there are.
+    Down { top: f32, rows: usize },
+    /// The Columns view: where the first column begins, and each along them.
+    Across { left: f32, lefts: Rc<Vec<f32>> },
 }
 
 impl<R> RowsDrawn<R> {
     /// The row under a point.
     pub fn row_at(&self, at: egui::Pos2) -> Option<usize> {
-        row_at(at.y - self.top, self.rows)
+        match &self.place {
+            Place::Down { top, rows } => row_at(at.y - top, *rows),
+            Place::Across { left, lefts } => columns::column_at(lefts, at.x - left),
+        }
     }
 }
 

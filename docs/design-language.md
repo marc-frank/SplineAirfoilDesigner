@@ -1403,13 +1403,16 @@ tool and spend no new tokens: the radar chart is its one bold element.
 - **The list of the mixes** in the log's place is the log's table
   (`grid.rs`, filled by `mix_list.rs` as `log.rs` fills it with the runs):
   heads, rows, sort, filter, column menus, selection, keys and scroll bars
-  are one component, so a change to one is a change to both. A bar row
-  (30, frame) with Mixes in Base Bold, the count in pencil, the filter with
-  its tokens, then for the selected mixes New mix (`Plus`), Delete mix
+  are one component, so a change to one is a change to both, the Columns
+  view (`grid/columns.rs`) with them. A bar row (30, frame) in the log's
+  order: Mixes in Base Bold, the filter with its tokens, the count in
+  pencil, the view (Rows, Columns; a dropdown where it is narrow), then for
+  the selected mixes New mix (`Plus`), Delete mix
   (`Delete`; not asked about, as undo takes it back) and Copy, apart from
   them the hide chevron. Number (the mix's run number) and Mix (the thumbnail and the name, 240 at
   most) are pinned, then the measures with their numbers at the right and
-  last what it is mixed of. Blank for the few frames until it is measured;
+  last what it is mixed of (in the Columns view a line an airfoil, the
+  weights under each other). Blank for the few frames until it is measured;
   an en dash where a measure does not apply, "sharp" for no radius. A click,
   or a move with the keys, opens the mix; a right-click has Adjust mix,
   Duplicate mix, Show in project, Copy and Delete mix. A new mix is a row at

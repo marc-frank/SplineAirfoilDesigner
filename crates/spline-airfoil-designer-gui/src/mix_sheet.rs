@@ -221,7 +221,7 @@ impl App {
         // list and in the column too.
         let words_width = crate::fonts::layout_width(&left, &words, &base) + size::LABEL_GAP;
         let words = if crate::fonts::layout_width(&left, &name, &title_font).ceil() + words_width <= room { words } else { String::new() };
-        let composition = self.mix_composition();
+        let composition = self.mix_composition().join(", ");
         left.scope(|ui| {
             ui.set_max_width(if words.is_empty() { room } else { room - words_width });
             let label = ui.add(egui::Label::new(RichText::new(name).font(title_font).color(p.ink)).truncate());

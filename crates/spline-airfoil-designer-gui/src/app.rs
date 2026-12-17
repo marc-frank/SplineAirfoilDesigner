@@ -242,9 +242,9 @@ impl App {
         // Reduced motion sets both glides to 0 (the user's own stay stored).
         let (scroll_ms, zoom_ms) = if reduced_motion { (0, 0) } else { (scroll_ms, zoom_ms) };
         let mut explorer = ExplorerState::new(crate::grid::Grid::kept(&crate::log::LOG, &store));
-        explorer.columns_view = crate::log::kept_columns_view(&store);
+        explorer.grid.columns_view = crate::log::kept_columns_view(&store);
         explorer.chart = store.bool("explorer/chart", false);
-        explorer.only_differences = store.bool("explorer/only_differences", false);
+
         explorer.profiles = store.bool("explorer/profiles", true);
         let mix = crate::mixing::MixState::new(crate::grid::Grid::kept(&crate::mix_list::MIXES, &store));
         let (explorer_visible, sidebar_visible) = (store.bool("panels/explorer", true), store.bool("panels/sidebar", true));
@@ -921,8 +921,8 @@ impl App {
         if fitting_view && !self.explorer_visible && !window_keys {
             self.hidden_log_keys(ctx);
         }
-        // Ctrl+F and / show the list of the mixes too.
-        if !fitting_view && !self.explorer_visible && !window_keys && !typing && self.dialog.is_none() && !self.popover_open(ctx) && self.mix.grid.find_keys(ctx) {
+        // R, P, Ctrl+F and / show the list of the mixes too.
+        if !fitting_view && !self.explorer_visible && !window_keys && !typing && self.dialog.is_none() && !self.popover_open(ctx) && self.mixes_view_keys(ctx) {
             self.set_explorer_visible(true);
         }
         if self.fitting() && !self.popover_open(ctx) && !window_keys && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
@@ -1451,12 +1451,18 @@ impl App {
 
     /// Runs: the log's filter, the runs that need attention, the bridges
     /// to Mixing (Adjust mix, Mix selected airfoils), the log's views and
-    /// its columns. In Mixing the filter and the columns are the list of
-    /// the mixes', and what only the log has is not available.
+    /// its columns. In Mixing the filter, the Rows and Columns views and the
+    /// columns are the list of the mixes', and what only the log has is not
+    /// available.
     fn runs_menu(&mut self, ui: &mut Ui, p: &Palette) {
         let mixing = self.mode == crate::mixing::Mode::Mixing;
         let in_fitting = unless(!mixing, crate::i18n::s("menu-fitting-only"));
-        let view = if self.explorer.chart { 2 } else if self.explorer.columns_view { 1 } else { 0 };
+        let (columns_view, only_differences) = if mixing {
+            (self.mix.grid.columns_view, self.mix.grid.only_differences)
+        } else {
+            (self.explorer.grid.columns_view, self.explorer.grid.only_differences)
+        };
+        let view = if self.explorer.chart && !mixing { 2 } else { usize::from(columns_view) };
         let [airfoils, searches] = [Folders::Airfoils, Folders::Searches].map(|folders| self.any_open(folders));
         let entries = [
             (crate::i18n::s(if mixing { "mixing-menu-filter" } else { "menu-filter-runs" }), "Ctrl+F"),
@@ -1515,9 +1521,14 @@ impl App {
         }
         menu_separator(ui);
         for k in 0..3 {
-            if m.item_check(ui, p, entries[7 + k], in_fitting, Some(view == k)) {
+            // The Chart is the runs' alone.
+            if m.item_check(ui, p, entries[7 + k], in_fitting.filter(|_| k == 2), Some(view == k)) {
                 self.set_explorer_visible(true);
-                self.set_log_view(k);
+                if mixing {
+                    self.mix.grid.set_columns_view(&mut self.store, k == 1);
+                } else {
+                    self.set_log_view(k);
+                }
             }
         }
         menu_separator(ui);
@@ -1532,9 +1543,13 @@ impl App {
             }
         }
         menu_separator(ui);
-        let columns = in_fitting.or(unless(view == 1, crate::i18n::s("menu-columns-only-differences")));
-        if m.item_check(ui, p, entries[12], columns, Some(self.explorer.only_differences)) {
-            self.set_only_differences(!self.explorer.only_differences);
+        let columns = unless(view == 1, crate::i18n::s("menu-columns-only-differences"));
+        if m.item_check(ui, p, entries[12], columns, Some(only_differences)) {
+            if mixing {
+                self.mix.grid.set_only_differences(&mut self.store, !only_differences);
+            } else {
+                self.set_only_differences(!only_differences);
+            }
         }
         self.submenu(ui, p, &m, entries[13].0, None, Self::shown_columns_menu);
     }

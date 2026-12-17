@@ -9,7 +9,6 @@
 //! heads, filters and selection, is [`crate::grid`]'s, which Mixing's list
 //! of the mixes shares.
 
-use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
@@ -20,8 +19,8 @@ use crate::app::App;
 use crate::explorer::{Folders, Row};
 use crate::i18n;
 use crate::grid::{
-    english_cells, hint, name_cell, row_fill, row_popup, scroll_pinned, tokens_kept, Cells, Draw, HeadAsked, List, Look, Move, RunInset, Spec, Texts, Value,
-    Values, FILTER_MIN as LOG_FILTER_MIN, HEAD, HEAD_EXTRA, NOT_USED, ROW,
+    english_cells, hint, row_popup, tokens_kept, Cells, Draw, HeadAsked, List, Look, Move, RowsDrawn, RunInset, Spec, Texts, Value,
+    Values, FILTER_MIN as LOG_FILTER_MIN, ROW,
 };
 use crate::runs::{
     alignment, run_attention, search_attention, Attention, Cell, XAxis, AIRFOIL_COLUMN, ALIGNMENT_COLUMN, COLUMNS, CONTROL_POINTS_COLUMN, GROUPS,
@@ -85,6 +84,7 @@ pub(crate) static LOG: Spec = Spec {
     order: crate::runs::default_order,
     sort: (RUN_COLUMN, true),
     name_max: f32::INFINITY,
+    items: None,
     compared: RMS_DEVIATION_COLUMN,
     plotted: true,
     texts: Texts {
@@ -96,6 +96,7 @@ pub(crate) static LOG: Spec = Spec {
         unused: "runlog-not-used",
         unused_tip: "runlog-not-used-tip",
         reset_tip: "log-reset-columns-tip",
+        only_differences_tip: "runlog-only-differences-tip",
     },
 };
 
@@ -180,9 +181,6 @@ pub(crate) struct Table {
     /// number: runs past it in the next table are new.
     project: Option<String>,
     max_run: u32,
-    /// In the Columns view: where each run's column begins and, last, where the last
-    /// ends, for a font scale and the rows shown.
-    lefts: RefCell<Option<((u32, Vec<usize>, bool), Rc<Vec<f32>>)>>,
 }
 
 impl std::ops::Deref for Table {
@@ -1013,7 +1011,6 @@ impl App {
             closed_fits,
             project,
             max_run,
-            lefts: Default::default(),
         });
         drop(derive_span);
         let _unseen = crate::perf::span("table.unseen");
@@ -1357,7 +1354,7 @@ impl App {
             hint(ui, below, below, &Empty::NoProject.text(), p.pencil);
             LOG.hold_focus(&inside, false);
         } else {
-            let cells = if self.explorer.columns_view { self.columns_view(&mut inside, below, &table) } else { self.rows_view(&mut inside, below, &table) };
+            let cells = if self.explorer.grid.columns_view { self.columns_view(&mut inside, below, &table) } else { self.rows_view(&mut inside, below, &table) };
             if let Some(empty) = empty {
                 if self.explorer.grid.empty_state(ui, &p, cells, &empty.text(), empty.filtered()) {
                     self.filters_changed();
@@ -1406,7 +1403,7 @@ impl App {
     /// and P pivots the table, Rows to Columns and Columns back to Rows
     /// (from the Chart, Columns).
     fn view_keys(&self) -> [(Key, usize); 3] {
-        let pivoted = if self.explorer.columns_view { 0 } else { 1 };
+        let pivoted = if self.explorer.grid.columns_view { 0 } else { 1 };
         [(Key::R, 0), (Key::P, pivoted), (Key::C, 2)]
     }
 
@@ -1537,7 +1534,7 @@ impl App {
             }
             self.align_button(ui, &p);
             ui.add_space(gap - size::CONTROL_GAP);
-            let mut view = if self.explorer.chart { 2 } else if self.explorer.columns_view { 1 } else { 0 };
+            let mut view = if self.explorer.chart { 2 } else if self.explorer.grid.columns_view { 1 } else { 0 };
             let items = [
                 (0, crate::i18n::s("tab-rows"), crate::i18n::s("log-view-rows-tip")),
                 (1, crate::i18n::s("tab-columns"), crate::i18n::s("log-view-columns-tip")),
@@ -1607,9 +1604,9 @@ impl App {
     /// sessions ([`kept_columns_view`]; the old key goes).
     pub fn set_log_view(&mut self, view: usize) {
         let was = self.explorer.grouped();
-        self.explorer.columns_view = view == 1;
+        self.explorer.grid.columns_view = view == 1;
         self.explorer.chart = view == 2;
-        let (columns_view, chart) = (self.explorer.columns_view, self.explorer.chart);
+        let (columns_view, chart) = (self.explorer.grid.columns_view, self.explorer.chart);
         self.store.set_many(|s| {
             s.remove("explorer/pivot");
             s.set_bool("explorer/columns_view", columns_view);
@@ -1656,8 +1653,7 @@ impl App {
     /// The Columns view hides its rows that say the same for every run shown, or
     /// not; kept between sessions.
     pub fn set_only_differences(&mut self, on: bool) {
-        self.explorer.only_differences = on;
-        self.store.set_bool("explorer/only_differences", on);
+        self.explorer.grid.set_only_differences(&mut self.store, on);
     }
 
     /// Draws the airfoils' profiles in the log, or not; kept between
@@ -2104,13 +2100,18 @@ impl Look<Row> for LogLook<'_> {
         self.table.depths[i] as f32 * size::SEARCH_INDENT + if self.table.has_chevrons { size::ROW_CHEVRON } else { 0.0 }
     }
 
-    fn fold(&self, i: usize) -> Option<(bool, String)> {
+    fn opens(&self, i: usize) -> bool {
+        self.table.kinds[i].opens()
+    }
+
+    fn fold(&self, i: usize, across: bool) -> Option<(bool, String)> {
         let (open, search) = match self.table.kinds[i] {
             RowKind::Search { open } => (open, true),
             RowKind::Airfoil { open, runs: true } => (open, false),
             _ => return None,
         };
-        Some((open, chevron_tip(open, search, if open { "Left" } else { "Right" })))
+        let keys = if across { ["Up", "Down"] } else { ["Left", "Right"] };
+        Some((open, chevron_tip(open, search, keys[usize::from(!open)])))
     }
 
     fn sums_up(&self, i: usize) -> bool {
@@ -2177,23 +2178,7 @@ impl App {
         let away = newest.filter(|&i| self.explorer.follow.state == Following::Away && !in_view(i));
         let glyph = away.map(|i| if (i as f32) * ROW < at { Glyph::ArrowUp } else { Glyph::ArrowDown });
         self.new_runs_button(ui, &p, grid.with("follow"), laid.rows_rect, false, glyph, laid.end());
-        // A right-click on a row: the row menu.
-        for response in &drawn.responses {
-            self.row_context_menu(response, &|q| drawn.row_at(q).map(|i| order[i]), table);
-        }
-        self.folders_menu(ui, &p, grid.with("folders_menu"), menu);
-        LOG.hold_focus(ui, drawn.clicked.is_some() || drawn.toggle.is_some() || all);
-        if let Some((row, open)) = drawn.toggle {
-            self.explorer.grid.current = Some(row);
-            self.toggle_row(row, open, ui.input(|i| i.modifiers.command));
-        } else {
-            if let Some((i, modifiers)) = drawn.clicked {
-                self.click_run(order[i], order, modifiers);
-            }
-            if let Some(i) = drawn.double {
-                self.load_settings(order[i]);
-            }
-        }
+        self.table_asked(ui, &p, grid, &drawn, table, menu, all);
         drawn.rest
     }
 
@@ -2208,337 +2193,89 @@ impl App {
         self.filters_changed();
     }
 
-    /// The Columns view: a column per run and a row per column of the log, the
-    /// runs' numbers in a head row and the rows' names at the left, both
-    /// in view while the rest scrolls. Rows that agree in every run shown
-    /// are in pencil, rows that differ in ink; "Only differences" hides
-    /// the first. Where the columns leave room right of them (all of the
-    /// cells' box without columns), for the empty log's sentence.
+    /// The Columns view ([`Grid::show_columns`]), the log following a batch's
+    /// runs and keeping its place as columns come and go. Where the columns
+    /// leave room right of them (all of the cells' box without columns), for
+    /// the empty log's sentence.
+    ///
+    /// [`Grid::show_columns`]: crate::grid::Grid::show_columns
     fn columns_view(&mut self, ui: &mut Ui, area: Rect, table: &Rc<Table>) -> Rect {
         let p = self.palette.clone();
-        let (pinned, rest) = self.explorer.grid.shown_columns();
-        self.explorer.grid.begin_heads(ui);
-        let mut settings: Vec<usize> = pinned.into_iter().chain(rest).filter(|&c| c != RUN_COLUMN).collect();
-        if self.explorer.only_differences {
-            settings.retain(|&c| table.differs[c]);
-        }
         let profiles = self.explorer.profiles;
-        let height = |c: usize| if c == AIRFOIL_COLUMN && profiles { size::PROFILE_ROW } else { ROW };
-        let mut tops = vec![0.0];
-        for &c in &settings {
-            tops.push(tops.last().unwrap() + height(c));
-        }
-        let widths = self.explorer.grid.widths(ui, table, run_inset(table), profiles, false);
-        let font = FontId::proportional(typeface::BASE);
-        let bold = crate::fonts::bold_id(typeface::BASE);
-        // The corner: Only differences, then the chevron for all airfoils.
-        let all_room = if table.has_chevrons { size::ROW_CHEVRON + size::CONTROL_GAP } else { 0.0 };
-        let corner = widgets::checkbox_width(ui, i18n::s("runlog-only-differences")) + 2.0 * size::CELL_PADDING + all_room;
-        let names = settings.iter().map(|&c| widths.names[c] + HEAD_EXTRA).fold(corner, f32::max).ceil();
-        // A run's column: its widest cell (the profile in the Airfoil row),
-        // its number in bold with its lamp (a folder's, an airfoil's or a
-        // search's, with its chevron before it), and 12 between columns.
-        // The cells are measured once; which rows show only picks among
-        // them.
-        let key = (ui.ctx().pixels_per_point().to_bits(), settings.clone(), profiles);
-        let kept = table.lefts.borrow().as_ref().filter(|(k, _)| *k == key).map(|(_, l)| l.clone());
-        let lefts = kept.unwrap_or_else(|| {
-            let cells = self.explorer.grid.cell_widths(ui, table);
-            let n = COLUMNS.len();
-            let mut lefts = Vec::with_capacity(table.rows.len() + 1);
-            let mut at = 0.0;
-            lefts.push(at);
-            for (i, widths) in cells.chunks_exact(n).enumerate() {
-                let chevron = if table.kinds[i].opens() { size::ROW_CHEVRON + size::CONTROL_GAP } else { 0.0 };
-                let head = widths[RUN_COLUMN] + chevron + 2.0 * (size::LAMP + size::CONTROL_GAP);
-                let widest = settings.iter().map(|&c| if c == AIRFOIL_COLUMN && profiles { widths[c].max(size::PROFILE[0]) } else { widths[c] }).fold(head, f32::max);
-                at += (widest + size::RUN_COLUMN_GAP).ceil();
-                lefts.push(at);
-            }
-            let lefts = Rc::new(lefts);
-            *table.lefts.borrow_mut() = Some((key, lefts.clone()));
-            lefts
-        });
-        let runs = table.rows.len();
-        let content = egui::vec2(*lefts.last().unwrap(), *tops.last().unwrap());
-        ui.painter().rect_filled(area, 0.0, p.sheet);
-        let head = Rect::from_min_size(area.min, egui::vec2(area.width(), HEAD.min(area.height())));
-        ui.painter().rect_filled(head, 0.0, p.frame);
-        let body = Rect::from_min_max(egui::pos2(area.left(), head.bottom()), area.max.max(head.left_bottom()));
-        self.explorer.grid.names = egui::vec2(names, 0.0);
-        let mut bars = [false; 2];
-        for _ in 0..2 {
-            bars[0] = content.x > body.width() - names - if bars[1] { size::SCROLL_BAR } else { 0.0 };
-            bars[1] = content.y > body.height() - if bars[0] { size::SCROLL_BAR } else { 0.0 };
-        }
-        let right = (body.right() - if bars[1] { size::SCROLL_BAR } else { 0.0 }).max(body.left());
-        let bottom = (body.bottom() - if bars[0] { size::SCROLL_BAR } else { 0.0 }).max(body.top());
-        let viewport = Rect::from_min_max(egui::pos2((body.left() + names).min(right), body.top()), egui::pos2(right, bottom));
-        let heads = Rect::from_min_max(egui::pos2(viewport.left(), head.top()), egui::pos2(viewport.right(), head.bottom()));
+        // The corner has the chevron for all airfoils at its end.
+        let corner = if table.has_chevrons { size::ROW_CHEVRON + size::CONTROL_GAP } else { 0.0 };
+        let look = LogLook { table, file: None, outlines: &mut self.explorer.outlines };
+        let laid = self.explorer.grid.lay_columns(ui, &p, area, table, &look, run_inset(table), profiles, corner);
+        let (lefts, content, viewport) = (laid.lefts.clone(), laid.content, laid.viewport);
         let order = &table.order;
         let reveal = self.table_keys(ui, order, true, 1).or_else(|| self.explorer.grid.take_reveal(order));
-        // The wheel scrolls through the runs: sideways, where the rows all
-        // show and there is nothing to scroll down to.
-        if !bars[1] && ui.rect_contains_pointer(area) {
-            ui.input_mut(|i| {
-                if i.smooth_scroll_delta.x == 0.0 {
-                    i.smooth_scroll_delta = egui::vec2(i.smooth_scroll_delta.y, 0.0);
-                }
-            });
-        }
-        let grid = ui.scope_id().with("run_columns_view");
-        let mut area_ = egui::ScrollArea::both()
-            .id_salt("run_columns_view")
-            .auto_shrink([false, false])
-            .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden);
-        // A batch's newest run: its column brought into view as it comes.
+        // A batch's newest run: its column brought into view as it comes (a
+        // scroll bar dragged on this frame first).
         let newest = self.newest_place(table);
         let mut followed = false;
-        let kept = self.kept_offset(ui, table, Some(&lefts), viewport.width(), content.x);
-        if let Some(x) = self.explorer.grid.scroll_to[0].take() {
-            area_ = area_.horizontal_scroll_offset(x);
-        } else if self.explorer.follow.take_pending(ui, true, content.x) {
-            if let Some(i) = newest {
-                let at = self.explorer.follow.offset(true);
-                area_ = area_.horizontal_scroll_offset(into_view(lefts[i], lefts[i + 1] - lefts[i], 0.0, at, viewport.width(), content.x));
-                followed = true;
-            }
-        } else if let Some(x) = kept {
-            area_ = area_.horizontal_scroll_offset(x);
+        let mut scroll = self.kept_offset(ui, table, Some(&lefts), viewport.width(), content.x);
+        if self.explorer.grid.scroll_to[0].is_none() && self.explorer.follow.take_pending(ui, true, content.x) {
+            let at = self.explorer.follow.offset(true);
+            scroll = newest.map(|i| into_view(lefts[i], lefts[i + 1] - lefts[i], 0.0, at, viewport.width(), content.x));
+            followed = newest.is_some();
         }
-        if let Some(y) = self.explorer.grid.scroll_to[1].take() {
-            area_ = area_.vertical_scroll_offset(y);
-        }
-        let focused = ui.memory(|m| m.has_focus(table_focus()));
         let shown = self.shown_place(table);
-        let current = self.explorer.grid.current.and_then(|c| table.places.get(&c).copied()).or(shown);
-        let run_at = |x: f32, offset: f32| -> Option<usize> {
-            let x = x - viewport.left() + offset;
-            let i = lefts.partition_point(|&l| l <= x);
-            (i >= 1 && i <= runs).then(|| i - 1)
-        };
-        let columns_area = Rect::from_min_max(heads.min, viewport.max);
-        let mut drawn = egui::Vec2::ZERO;
-        let mut hovered = None;
-        let mut clicked: Option<(usize, egui::Modifiers)> = None;
-        let mut double = None;
-        let mut cells_ui = ui.new_child(egui::UiBuilder::new().max_rect(viewport));
-        cells_ui.set_clip_rect(viewport.intersect(ui.clip_rect()));
-        let selected = &self.projects.selected;
-        let file = self.projects.file.as_ref();
-        let outlines = &mut self.explorer.outlines;
-        let scrolled = area_.show_viewport(&mut cells_ui, |ui, visible| {
-            scroll_pinned(ui, area, viewport);
-            drawn = visible.min.to_vec2();
-            let (all, _) = ui.allocate_exact_size(content, Sense::hover());
-            let over = |r: Rect| ui.ctx().rect_contains_pointer(ui.layer_id(), r);
-            hovered = ui.ctx().pointer_hover_pos().filter(|_| over(columns_area)).and_then(|q| run_at(q.x, drawn.x));
-            let first = lefts.partition_point(|&x| x <= visible.left()).saturating_sub(1).min(runs);
-            let end = lefts.partition_point(|&x| x < visible.right()).min(runs);
-            let rows = tops.partition_point(|&y| y <= visible.top()).saturating_sub(1).min(settings.len())..tops.partition_point(|&y| y < visible.bottom()).min(settings.len());
-            // The bands of the rows, then the runs' fills over them.
-            for k in rows.clone() {
-                if (k / 3) % 2 == 1 {
-                    let band = Rect::from_min_max(egui::pos2(viewport.left(), all.top() + tops[k]), egui::pos2(viewport.right(), all.top() + tops[k + 1]));
-                    ui.painter().rect_filled(band, 0.0, p.band);
-                }
-            }
-            for i in first..end {
-                let (id, cells) = &table.rows[i];
-                let column = Rect::from_min_max(egui::pos2(all.left() + lefts[i], viewport.top()), egui::pos2(all.left() + lefts[i + 1], viewport.bottom()));
-                if let Some(fill) = row_fill(&p, 0, selected.contains(id), hovered == Some(i)) {
-                    ui.painter().rect_filled(column, 0.0, fill);
-                }
-                for k in rows.clone() {
-                    let c = settings[k];
-                    let rect = Rect::from_min_max(egui::pos2(column.left(), all.top() + tops[k]), egui::pos2(column.right(), all.top() + tops[k + 1]));
-                    let color = if table.differs[c] { p.ink } else { p.pencil };
-                    let cell = &cells[c];
-                    let (text, color) = if cell.0 == Cell::Empty { (NOT_USED, p.pencil) } else { (cell.1.as_str(), color) };
-                    if c == AIRFOIL_COLUMN && profiles {
-                        // The profile centred over the name: the outline,
-                        // not its box, which a thick one does not fill.
-                        if let Some(airfoil) = file.and_then(|f| crate::profiles::airfoil_of(f, table.airfoils[i])) {
-                            let outline = outlines.of(airfoil);
-                            let [pw, ph] = size::PROFILE;
-                            let left = rect.center().x - crate::profiles::width(&outline) / 2.0;
-                            let profile = Rect::from_min_size(egui::pos2(left, rect.top() + size::CONTROL_GAP), egui::vec2(pw, ph));
-                            let own = shown == Some(i) && !matches!(id, Row::Airfoil(_));
-                            crate::profiles::paint(ui.painter(), profile, &outline, if own { p.ink } else { p.pencil });
-                        }
-                        ui.painter().text(egui::pos2(rect.center().x, rect.bottom() - ROW / 2.0), egui::Align2::CENTER_CENTER, text, font.clone(), color);
-                    } else {
-                        ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, text, font.clone(), color);
-                    }
-                    name_cell(ui, &LOG, grid.with((id, c)), rect, viewport, cell);
-                }
-            }
-            if let Some(i) = reveal.filter(|&i| i < runs) {
-                let line = Rect::from_min_size(egui::pos2(all.left() + lefts[i], all.top() + visible.center().y), egui::vec2(lefts[i + 1] - lefts[i], 0.0));
-                ui.scroll_to_rect(line, None);
-            }
-        });
-        let offset = scrolled.state.clamped_offset();
-        (self.explorer.grid.scrolled, self.explorer.grid.scrolled_across) = (offset.x, offset.y);
-        self.explorer.drawn = Some(Drawn { table: table.clone(), columns: true, lefts: Some(lefts.clone()), at: offset.x, view: viewport.width() });
-        let in_view = |i: usize| lefts[i] >= offset.x - 0.5 && lefts[i + 1] <= offset.x + viewport.width() + 0.5;
-        let newest_in_view = newest.map_or(offset.x >= content.x - viewport.width() - 0.5, in_view);
-        self.explorer.follow.drawn(true, offset.x, content.x, followed && reveal.is_none(), newest_in_view);
+        let linked = self.explorer.hovered_on_plot.and_then(|r| table.places.get(&r).copied());
+        let draw = Draw { list: table, selected: &self.projects.selected, shown, linked, reveal, scroll };
+        let mut look = LogLook { table, file: self.projects.file.as_ref().filter(|_| profiles), outlines: &mut self.explorer.outlines };
+        let drawn = self.explorer.grid.show_columns(ui, &p, &mut self.store, &laid, draw, &mut look);
+        self.head_asked(drawn.head);
+        let at = drawn.offset.x;
+        self.explorer.drawn = Some(Drawn { table: table.clone(), columns: true, lefts: Some(lefts.clone()), at, view: viewport.width() });
+        let in_view = |i: usize| lefts[i] >= at - 0.5 && lefts[i + 1] <= at + viewport.width() + 0.5;
+        let newest_in_view = newest.map_or(at >= content.x - viewport.width() - 0.5, in_view);
+        self.explorer.follow.drawn(true, at, content.x, followed && reveal.is_none(), newest_in_view);
         // New runs seen (in view or left of it) leave the round button's
         // count.
-        let seen = lefts[1..].partition_point(|&x| x <= offset.x + viewport.width() + 0.5);
+        let seen = lefts[1..].partition_point(|&x| x <= at + viewport.width() + 0.5);
         self.explorer.unseen.retain(|row, _| table.places.get(row).is_some_and(|&i| i >= seen));
-        // A click anywhere in a run's column, its head too, picks it.
-        let response = ui.interact(columns_area, grid.with("columns"), Sense::CLICK);
-        if response.clicked() {
-            clicked = response.interact_pointer_pos().and_then(|q| run_at(q.x, drawn.x)).map(|i| (i, ui.input(|i| i.modifiers)));
-        }
-        if response.double_clicked() {
-            double = response.interact_pointer_pos().and_then(|q| run_at(q.x, drawn.x));
-        }
-        // A right-click on a run's column: the row menu.
-        self.row_context_menu(&response, &|q: egui::Pos2| run_at(q.x, drawn.x).map(|i| table.order[i]), table);
-        // The head row: the runs' numbers, the shown run's in bold under an
-        // ink bar, each with its lamp; a folder (an airfoil, its run count
-        // in pencil, or a search) with its chevron before its name, which
-        // opens it to its runs, as columns after it.
-        let painter = ui.painter().with_clip_rect(heads.intersect(ui.clip_rect()));
-        let first = lefts.partition_point(|&x| x <= drawn.x).saturating_sub(1).min(runs);
-        let end = lefts.partition_point(|&x| x < drawn.x + viewport.width()).min(runs);
-        let mut toggle: Option<(Row, bool)> = None;
-        // The chevron the folders' menu is asked for on.
-        let mut menu = None;
-        for i in first..end {
-            let (id, cells) = &table.rows[i];
-            let rect = Rect::from_min_max(egui::pos2(viewport.left() + lefts[i] - drawn.x, head.top()), egui::pos2(viewport.left() + lefts[i + 1] - drawn.x, head.bottom()));
-            if self.projects.selected.contains(id) {
-                painter.rect_filled(rect, 0.0, p.selected);
-            } else if hovered == Some(i) {
-                painter.rect_filled(rect, 0.0, p.raised);
-            }
-            if shown == Some(i) {
-                painter.rect_filled(Rect::from_min_size(rect.min, egui::vec2(rect.width(), size::SHOWN_BAR)), 0.0, p.ink);
-            }
-            // The shown run's own column in bold; a folder it stands inside
-            // wears the bar only.
-            let airfoil_row = matches!(id, Row::Airfoil(_));
-            let f = if shown == Some(i) && !airfoil_row { bold.clone() } else { font.clone() };
-            let color = if airfoil_row { p.pencil } else { p.ink };
-            let opens = match table.kinds[i] {
-                RowKind::Search { open } => Some((open, true)),
-                RowKind::Airfoil { open, runs: true } => Some((open, false)),
-                _ => None,
-            };
-            match opens {
-                Some((open, search)) => {
-                    let galley = painter.layout_no_wrap(cells[RUN_COLUMN].1.clone(), f, color);
-                    let group = size::ROW_CHEVRON + size::CONTROL_GAP + galley.size().x;
-                    let left = (rect.center().x - group / 2.0).round();
-                    let centre = egui::pos2(left + size::ROW_CHEVRON / 2.0, rect.center().y);
-                    let hit = Rect::from_center_size(centre, egui::vec2(size::ROW_CHEVRON + size::CONTROL_GAP, HEAD)).intersect(heads);
-                    let chevron = ui.interact(hit, grid.with(("open_column", id)), Sense::click());
-                    let glyph = if open { Glyph::ChevronDown } else { Glyph::ChevronRight };
-                    glyph.paint(&painter, centre, size::ROW_CHEVRON, if chevron.hovered() { p.ink } else { p.pencil });
-                    if chevron.has_focus() {
-                        let around = Rect::from_center_size(centre, egui::vec2(size::ROW_CHEVRON, HEAD - 2.0 * size::CONTROL_GAP)).intersect(hit);
-                        painter.add(widgets::focus_border(&p, around, widgets::control_radius()));
-                    }
-                    let x = left + size::ROW_CHEVRON + size::CONTROL_GAP;
-                    painter.galley(egui::pos2(x, rect.center().y - galley.size().y / 2.0), galley, color);
-                    let tip = chevron_tip(open, search, if open { "Up" } else { "Down" });
-                    if chevron.secondary_clicked() {
-                        menu = Some(Some(*id));
-                    }
-                    if chevron.on_hover_text(tip).clicked() {
-                        toggle = Some((*id, !open));
-                    }
-                }
-                None => {
-                    painter.text(rect.center(), egui::Align2::CENTER_CENTER, &cells[RUN_COLUMN].1, f, color);
-                }
-            }
-            if let Some(lamp) = table.lamps[i] {
-                let color = if lamp.alert() { p.alert } else { p.pencil };
-                lamp.glyph().paint(&painter, egui::pos2(rect.left() + size::RUN_COLUMN_GAP / 2.0 + size::LAMP / 2.0, rect.center().y), size::LAMP, color);
-            }
-            name_cell(ui, &LOG, grid.with((id, RUN_COLUMN)), rect, heads, &cells[RUN_COLUMN]);
-        }
-        // The focus column: the same outline inside it.
-        if let Some(i) = current.filter(|_| focused && *lefts.last().unwrap() > 0.0) {
-            let rect = Rect::from_min_max(egui::pos2(viewport.left() + lefts[i] - drawn.x, head.top()), egui::pos2(viewport.left() + lefts[i + 1] - drawn.x, viewport.bottom()));
-            ui.painter().with_clip_rect(columns_area.intersect(ui.clip_rect())).add(widgets::focus_border(&p, rect, egui::CornerRadius::ZERO));
-        }
-        // The corner: Only differences.
-        let corner_rect = Rect::from_min_max(head.min, egui::pos2(viewport.left(), head.bottom()));
-        let mut corner_ui = ui.new_child(egui::UiBuilder::new().max_rect(corner_rect.shrink2(egui::vec2(size::CELL_PADDING, 0.0))).layout(Layout::left_to_right(Align::Center)));
-        corner_ui.set_clip_rect(corner_rect.intersect(ui.clip_rect()));
-        let mut only = self.explorer.only_differences;
-        let tip = i18n::s("runlog-only-differences-tip");
-        if widgets::checkbox(&mut corner_ui, &p, &mut only, i18n::s("runlog-only-differences")).on_hover_text(tip).clicked() {
-            self.set_only_differences(only);
-        }
+        let grid = ui.scope_id().with("run_columns_view");
+        let mut menu = drawn.fold_menu.map(Some);
         let mut all = false;
         if table.has_chevrons {
-            let centre = egui::pos2(corner_rect.right() - size::CELL_PADDING - size::ROW_CHEVRON / 2.0, corner_rect.center().y);
-            all = self.all_airfoils_chevron(ui, &p, grid.with("open_all"), centre, corner_rect, table, &mut menu);
-        }
-        // The rows' names, as heads: a click sorts, the funnel filters.
-        let names_rect = Rect::from_min_max(body.min, egui::pos2(viewport.left(), bottom));
-        for (k, &c) in settings.iter().enumerate() {
-            let rect = Rect::from_min_size(egui::pos2(body.left(), body.top() + tops[k] - drawn.y), egui::vec2(names, height(c)));
-            if !rect.intersects(names_rect) {
-                continue;
-            }
-            // The rows' band of three reaches across their names.
-            if (k / 3) % 2 == 1 {
-                ui.painter().with_clip_rect(names_rect.intersect(ui.clip_rect())).rect_filled(rect, 0.0, p.band);
-            }
-            let mut cell = ui.new_child(egui::UiBuilder::new().max_rect(rect));
-            cell.set_clip_rect(names_rect.intersect(ui.clip_rect()));
-            let asked = self.explorer.grid.head_cell(&mut cell, &p, &mut self.store, c, true, false, 0.0, &[column_label(c).to_string()]);
-            self.head_asked(asked);
-        }
-        let rule = egui::Stroke::new(1.0, p.rule);
-        ui.painter().hline(head.x_range(), head.bottom() - 0.5, rule);
-        ui.painter().vline(viewport.left() - 0.5, egui::Rangef::new(head.top(), bottom), rule);
-        let tracks = [
-            // Along the whole box, under the row names too (as in the rows).
-            Rect::from_min_max(egui::pos2(body.left(), bottom), egui::pos2(viewport.right(), body.bottom())),
-            Rect::from_min_max(egui::pos2(right, body.top()), egui::pos2(body.right(), bottom)),
-        ];
-        for (axis, sideways) in [(0, true), (1, false)] {
-            if !bars[axis] {
-                continue;
-            }
-            let (at, all, view) = if sideways { (offset.x, content.x, viewport.width()) } else { (offset.y, content.y, viewport.height()) };
-            if let Some(to) = widgets::scroll_bar(ui, &p, grid.with(("bar", axis)), tracks[axis], at, all, view, sideways) {
-                self.explorer.grid.scroll_to[axis] = Some(to);
-                ui.ctx().request_repaint();
-            }
+            let (corner, clip) = drawn.run_head;
+            let centre = egui::pos2(corner.right() - size::CELL_PADDING - size::ROW_CHEVRON / 2.0, corner.center().y);
+            all = self.all_airfoils_chevron(ui, &p, grid.with("open_all"), centre, clip, table, &mut menu);
         }
         // New runs to the right of the view, or a batch's newest run
         // scrolled away from: the round button at the middle of the right
         // edge.
         let away = newest.filter(|&i| self.explorer.follow.state == Following::Away && !in_view(i));
-        let glyph = away.map(|i| if lefts[i] < offset.x { Glyph::ArrowLeft } else { Glyph::ArrowRight });
+        let glyph = away.map(|i| if lefts[i] < at { Glyph::ArrowLeft } else { Glyph::ArrowRight });
         self.new_runs_button(ui, &p, grid.with("follow"), viewport, true, glyph, (content.x - viewport.width()).max(0.0));
-        self.folders_menu(ui, &p, grid.with("folders_menu"), menu);
-        LOG.hold_focus(ui, clicked.is_some() || toggle.is_some() || all);
-        if let Some((row, open)) = toggle {
+        self.table_asked(ui, &p, grid, &drawn, table, menu, all);
+        drawn.rest
+    }
+
+    /// Does what the rows drawn, or the Columns view's columns, were asked:
+    /// the row menu and the folders' (`menu`), a chevron, a click, a double
+    /// click (`all`: the chevron for all the airfoils was clicked).
+    #[allow(clippy::too_many_arguments)]
+    fn table_asked(&mut self, ui: &mut Ui, p: &Palette, grid: egui::Id, drawn: &RowsDrawn<Row>, table: &Rc<Table>, menu: Option<Option<Row>>, all: bool) {
+        let order = &table.order;
+        // A right-click on a row: the row menu.
+        for response in &drawn.responses {
+            self.row_context_menu(response, &|q| drawn.row_at(q).map(|i| order[i]), table);
+        }
+        self.folders_menu(ui, p, grid.with("folders_menu"), menu);
+        LOG.hold_focus(ui, drawn.clicked.is_some() || drawn.toggle.is_some() || all);
+        if let Some((row, open)) = drawn.toggle {
             self.explorer.grid.current = Some(row);
             self.toggle_row(row, open, ui.input(|i| i.modifiers.command));
         } else {
-            if let Some((i, modifiers)) = clicked {
+            if let Some((i, modifiers)) = drawn.clicked {
                 self.click_run(order[i], order, modifiers);
             }
-            if let Some(i) = double {
+            if let Some(i) = drawn.double {
                 self.load_settings(order[i]);
             }
         }
-        let after = (viewport.left() + content.x - drawn.x).clamp(viewport.left(), viewport.right());
-        Rect::from_min_max(egui::pos2(after, viewport.top()), viewport.max)
     }
-
 }
 
 impl App {

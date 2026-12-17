@@ -170,7 +170,7 @@ fn reference_session() {
     h.state_mut().select_run(Row::Run(first));
     h.run_steps(3);
     shot(&mut h, "8_selected");
-    h.state_mut().explorer.columns_view = true;
+    h.state_mut().explorer.grid.columns_view = true;
     h.run_steps(3);
     shot(&mut h, "10_columns");
 }
@@ -1744,7 +1744,7 @@ fn stepping_through_the_runs_does_not_move_the_table_sideways() {
     }
     // In the Columns view the runs lie side by side, and the settings stay
     // where they are.
-    h.state_mut().explorer.columns_view = true;
+    h.state_mut().explorer.grid.columns_view = true;
     h.run_steps(3);
     let settings = h.state().explorer.grid.scrolled_across;
     let mut along = 0.0f32;
@@ -2295,7 +2295,7 @@ fn sweeps_show_the_whole_project_range() {
     key(&mut h, egui::Key::ArrowUp, egui::Modifiers::NONE);
     assert_eq!(selected(&h), [ids[2].clone()]);
     // In the Columns view the runs are columns: Left and Right move.
-    h.state_mut().explorer.columns_view = true;
+    h.state_mut().explorer.grid.columns_view = true;
     h.run_steps(2);
     key(&mut h, egui::Key::ArrowLeft, egui::Modifiers::NONE);
     assert_eq!(selected(&h), [ids[1].clone()]);
@@ -2998,7 +2998,7 @@ fn the_thumb_wheel_scrolls_across_pinned_names_headers_and_cells() {
     finish(&mut h);
     append_runs(&mut h, 100);
     for columns in [false, true] {
-        h.state_mut().explorer.columns_view = columns;
+        h.state_mut().explorer.grid.columns_view = columns;
         h.run_steps(3);
         let table = h.state().explorer.grid.table_rect;
         // The explorer tracks the runs first, whether they are rows or columns.
@@ -3220,18 +3220,18 @@ fn the_log_view_is_kept() {
     let mut h = harness();
     h.state_mut().new_naca_airfoil("2412", 41, true);
     h.run_steps(3);
-    assert!(!h.state().explorer.columns_view);
+    assert!(!h.state().explorer.grid.columns_view);
     assert!(h.query_by_label("Pivot").is_none(), "the view is named Columns");
     h.get_by_label("Columns").click();
     h.run_steps(2);
-    assert!(h.state().explorer.columns_view && !h.state().explorer.chart);
+    assert!(h.state().explorer.grid.columns_view && !h.state().explorer.chart);
     assert!(h.state().store.bool("explorer/columns_view", false));
     h.get_by_label("Chart").click();
     h.run_steps(2);
-    assert!(!h.state().explorer.columns_view && h.state().explorer.chart && h.state().store.bool("explorer/chart", false));
+    assert!(!h.state().explorer.grid.columns_view && h.state().explorer.chart && h.state().store.bool("explorer/chart", false));
     h.get_by_label("Rows").click();
     h.run_steps(2);
-    assert!(!h.state().explorer.columns_view && !h.state().store.bool("explorer/columns_view", true) && !h.state().store.bool("explorer/chart", true));
+    assert!(!h.state().explorer.grid.columns_view && !h.state().store.bool("explorer/columns_view", true) && !h.state().store.bool("explorer/chart", true));
     // A choice stored under the old name is read, and goes with the next.
     let mut store = crate::store::Store::open();
     assert!(!crate::log::kept_columns_view(&store));
@@ -5826,10 +5826,10 @@ fn the_log_fills_its_band_and_the_report_has_the_info() {
     let mut h = harness();
     h.state_mut().settings.geometric = true;
     // No runs: the table says so beside its row names, not over them.
-    h.state_mut().explorer.columns_view = true;
+    h.state_mut().explorer.grid.columns_view = true;
     h.run_steps(3);
     shot(&mut h, "x_empty_columns");
-    h.state_mut().explorer.columns_view = false;
+    h.state_mut().explorer.grid.columns_view = false;
     h.run_steps(3);
     shot(&mut h, "x_empty_rows");
     h.state_mut().open_path(&path);
@@ -5846,7 +5846,7 @@ fn the_log_fills_its_band_and_the_report_has_the_info() {
     let load = rects_of(&h, "Load settings").into_iter().find(|r| log.contains(r.center())).unwrap();
     assert!(load.bottom() <= table(&h).top() && load.top() >= log.top() && load.right() > log.right() - 120.0, "{load:?}");
     shot(&mut h, "x_table_rows");
-    h.state_mut().explorer.columns_view = true;
+    h.state_mut().explorer.grid.columns_view = true;
     h.run_steps(3);
     shot(&mut h, "x_table_columns");
     assert_eq!(table(&h).bottom(), log.bottom(), "the table keeps its place when Columns is switched on");
@@ -6519,7 +6519,7 @@ fn the_columns_view_scrolls_through_its_runs() {
     h.state_mut().on_fit();
     finish(&mut h);
     h.state_mut().refresh_comparison();
-    h.state_mut().explorer.columns_view = true;
+    h.state_mut().explorer.grid.columns_view = true;
     // The log dragged tall enough for every row of the Columns view.
     h.state_mut().log_height = Some(1150.0);
     h.run_steps(4);
@@ -6571,7 +6571,7 @@ fn the_columns_view_scrolls_through_its_runs() {
     shot(&mut h, "p_columns_end");
     // In Rows, the runs are rows and the same notch scrolls them down
     // (here they all show: nothing moves).
-    h.state_mut().explorer.columns_view = false;
+    h.state_mut().explorer.grid.columns_view = false;
     h.run_steps(4);
     assert_eq!(wheel(&mut h, egui::vec2(0.0, -1.0)), 0.0);
 }
@@ -10611,7 +10611,7 @@ fn the_log_has_its_keys_tokens_and_columns() {
     for (k, columns_view, chart) in views {
         key(&mut h, k, egui::Modifiers::NONE);
         h.run_steps(2);
-        assert_eq!((h.state().explorer.columns_view, h.state().explorer.chart), (columns_view, chart), "{k:?}");
+        assert_eq!((h.state().explorer.grid.columns_view, h.state().explorer.chart), (columns_view, chart), "{k:?}");
         assert_eq!(h.state().store.bool("explorer/columns_view", false), columns_view);
     }
     // Ctrl+F, a comparison and a word, Enter: the comparison is a token,
@@ -10680,7 +10680,7 @@ fn the_log_has_its_keys_tokens_and_columns() {
     assert!(h.state().explorer.grid.sections.iter().any(|(c, _)| *c == degree));
     h.get_by_label("Only differences").click();
     h.run_steps(3);
-    assert!(h.state().explorer.only_differences && h.state().store.bool("explorer/only_differences", false));
+    assert!(h.state().explorer.grid.only_differences && h.state().store.bool("explorer/only_differences", false));
     assert!(!h.state().explorer.grid.sections.iter().any(|(c, _)| *c == degree), "every run has degree 5");
 }
 
@@ -10869,14 +10869,14 @@ fn batch_adds(h: &mut Harness<'static, App>, count: usize) {
 /// the new runs where there are any.
 fn follow_button(h: &Harness<'static, App>) -> Option<egui::Rect> {
     let explorer = &h.state().explorer;
-    let new_runs = crate::log::new_runs_text(&explorer.unseen, explorer.columns_view);
+    let new_runs = crate::log::new_runs_text(&explorer.unseen, explorer.grid.columns_view);
     rects_of(h, &new_runs).into_iter().chain(rects_of(h, crate::log::FOLLOW_TIP)).next()
 }
 
 /// Scrolls the rows (or in the Columns view, the runs sideways) to `offset`,
 /// as the scroll bar does.
 fn scroll_runs(h: &mut Harness<'static, App>, offset: f32) {
-    let axis = if h.state().explorer.columns_view { 0 } else { 1 };
+    let axis = if h.state().explorer.grid.columns_view { 0 } else { 1 };
     h.state_mut().explorer.grid.scroll_to[axis] = Some(offset);
     h.run_steps(3);
 }
@@ -11452,7 +11452,7 @@ fn the_columns_view_measures_each_run_once() {
     assert_eq!(h.state().explorer.grid.measured.len(), all);
     let cells = |h: &mut Harness<'static, App>| h.state_mut().table().cells_measured();
     let first = cells(&mut h).expect("measured");
-    h.state_mut().explorer.only_differences = true;
+    h.state_mut().explorer.grid.only_differences = true;
     h.run_steps(3);
     assert!(std::rc::Rc::ptr_eq(&first, &cells(&mut h).unwrap()), "Only differences measures nothing");
     h.state_mut().explorer.grid.filters.text = "0012".into();
@@ -11560,13 +11560,13 @@ fn the_log_with_a_library() {
     for (what, change) in [("a filter typed", 0), ("only differences", 1)] {
         match change {
             0 => h.state_mut().explorer.grid.filters.text = "naca".into(),
-            _ => h.state_mut().explorer.only_differences = true,
+            _ => h.state_mut().explorer.grid.only_differences = true,
         }
         let started = web_time::Instant::now();
         h.run_steps(6);
         eprintln!("columns, {what}: 6 frames in {:?}", started.elapsed());
     }
-    h.state_mut().explorer.only_differences = false;
+    h.state_mut().explorer.grid.only_differences = false;
     h.state_mut().set_log_view(0);
     h.run_steps(4);
     shot(&mut h, "log_library_filtered_1500");
@@ -14105,13 +14105,13 @@ fn the_log_s_keys_work_while_it_is_hidden() {
     };
     hide(&mut h);
     key(&mut h, egui::Key::P, egui::Modifiers::NONE);
-    assert!(h.state().explorer_visible && h.state().explorer.columns_view, "P shows the log in the Columns view");
+    assert!(h.state().explorer_visible && h.state().explorer.grid.columns_view, "P shows the log in the Columns view");
     hide(&mut h);
     key(&mut h, egui::Key::P, egui::Modifiers::NONE);
-    assert!(h.state().explorer_visible && !h.state().explorer.columns_view, "P again shows it pivoted back to Rows");
+    assert!(h.state().explorer_visible && !h.state().explorer.grid.columns_view, "P again shows it pivoted back to Rows");
     hide(&mut h);
     key(&mut h, egui::Key::R, egui::Modifiers::NONE);
-    assert!(h.state().explorer_visible && !h.state().explorer.columns_view && !h.state().explorer.chart, "R shows the rows");
+    assert!(h.state().explorer_visible && !h.state().explorer.grid.columns_view && !h.state().explorer.chart, "R shows the rows");
     hide(&mut h);
     key(&mut h, egui::Key::F, egui::Modifiers::COMMAND);
     h.run_steps(2);
@@ -14508,10 +14508,10 @@ fn the_profiles_of_thin_thick_and_cambered_sections() {
         }
         h.run_steps(4);
         shot(&mut h, &format!("profiles_rows_{w}"));
-        h.state_mut().explorer.columns_view = true;
+        h.state_mut().explorer.grid.columns_view = true;
         h.run_steps(4);
         shot(&mut h, &format!("profiles_columns_{w}"));
-        h.state_mut().explorer.columns_view = false;
+        h.state_mut().explorer.grid.columns_view = false;
         h.run_steps(3);
         let head = h.state().explorer.grid.sections.iter().find(|(c, _)| *c == crate::runs::AIRFOIL_COLUMN).expect("the Airfoil column").1;
         h.state_mut().explorer.grid.open_popup(crate::runs::AIRFOIL_COLUMN, head);
