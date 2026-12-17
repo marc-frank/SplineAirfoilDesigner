@@ -91,21 +91,20 @@ mixing-source-tip = { $name }: { $fit }
 ## The sheet, the table of the airfoils and the chart (mix_sheet.rs)
 
 mixing-airfoils = Airfoils
-# The count in the table's bar row ($out: those left out of the mix).
-mixing-table-count =
-    { $airfoils ->
-        [one] { $airfoils } airfoil
-       *[other] { $airfoils } airfoils
-    }{ $out ->
-        [0] {""}
-       *[other] , { $out } left out
+# The list of the mixes the project holds.
+mixing-mixes = Mixes
+mixing-mixes-count =
+    { $count ->
+        [one] { $count } mix
+       *[other] { $count } mixes
     }
-mixing-hide-table = Hide the airfoils (Ctrl+Shift+E)
-mixing-show-table = Show the airfoils (Ctrl+Shift+E)
+mixing-mixes-none = No mixes in the project yet: Add to project puts the mix here
+mixing-run = Run { $run }
+mixing-hide-table = Hide the mixes (Ctrl+Shift+E)
+mixing-show-table = Show the mixes (Ctrl+Shift+E)
 # The table's heads.
-mixing-head-airfoil = Airfoil
-mixing-head-fit = Fit
-mixing-head-weight = Weight
+mixing-head-mix = Mix
+mixing-head-run = Run
 mixing-head-thickness = Max thickness
 mixing-head-thickness-at = Thickness position
 mixing-head-camber = Max camber
@@ -131,8 +130,6 @@ mixing-fit-item =
         [one] control point
        *[other] control points
     }
-mixing-fit-item-short = Run { $run }, { $points }
-mixing-no-fit = No fit of this group
 # A row's weight field, named for a screen reader.
 mixing-weight-name = Weight of { $name }
 mixing-weight-tip = Its share of the mix, 0 to 1: the other unlocked weights make room
@@ -220,6 +217,7 @@ mixing-stop-adjusting-tip = Keep this mix as a new one: run { $run } stays as it
 # The state line while a stored mix is adjusted ($state: the state line).
 mixing-state-adjusting = Adjusting run { $run }: { $state }
 mixing-status-adjusting = Adjusting run { $run }, { $name }
+mixing-status-adjusting-undo = Adjusting run { $run }, { $name }. The mix before is not in the project: Undo (Ctrl+Z) brings it back
 mixing-not-a-mix = Run { $run } is not a mix
 # The notice of the fits a stored mix named that are gone ($names: their airfoils).
 mixing-gone =
@@ -228,7 +226,6 @@ mixing-gone =
        *[other] The fits of { $names } that run { $run } mixed are no longer in the project: their newest fits of the group are mixed in their place
     }
 # A source of the stored mix whose airfoil the project no longer holds.
-mixing-missing = No longer in the project
 mixing-missing-row = No longer in the project: left out of the mix
 
 ## The bridges from Fitting: Runs > Adjust mix and Mix selected airfoils, the log's row menu

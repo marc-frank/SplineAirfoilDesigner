@@ -341,8 +341,8 @@ fn an_adjusted_mix_unchanged_has_nothing_to_update() {
 
 /// The Logbook's rules hold in the Mixing view: every button and field 26
 /// tall, the mix column's controls equally wide, ending on the control
-/// column's edge, and the rows' controls in columns, ending on the
-/// block's right edge.
+/// column's edge, and the airfoils' rows in columns, ending on the slot's
+/// right edge.
 #[test]
 fn the_mixing_view_keeps_the_rules() {
     use crate::theme::{size, ThemeMode};
@@ -385,7 +385,7 @@ fn the_mixing_view_keeps_the_rules() {
     assert!(chart.top() > equal.bottom() && drawn.top() - chart.top() < 1.0 && chart.bottom() - drawn.bottom() < 1.5, "no room left above or under it: {drawn:?} in {chart:?}");
     // A short window: the chart gives way, so the column does not scroll
     // and its controls keep Add to project's edges.
-    h.set_size(egui::vec2(1100.0, 650.0));
+    h.set_size(egui::vec2(1100.0, 780.0));
     h.run_steps(4);
     let (short, _) = h.state().mix.chart_rects.expect("the chart");
     assert!(short.height() < chart.height(), "{short:?} {chart:?}");
@@ -404,26 +404,51 @@ fn the_mixing_view_keeps_the_rules() {
     let number = |v: f64| spline_airfoil_designer::formatting::number(100.0 * v, ".1f");
     let thickness = format!("{}% at {}% chord", number(t), number(x));
     assert!(h.query_all_by_role(Role::Label).any(|n| n.accesskit_node().value().as_deref() == Some(thickness.as_str())), "{thickness} a label of its own");
-    // The rows: each control in its column, remove on the right edge.
-    let removes: Vec<egui::Rect> = ["naca2412", "naca0012", "naca4415"].iter().map(|n| rect_of(&h, &format!("Remove {n}"))).collect();
-    let locks: Vec<egui::Rect> = ["naca2412", "naca0012", "naca4415"].iter().map(|n| rect_of(&h, &format!("Lock the weight of {n}"))).collect();
-    let fits: Vec<egui::Rect> = ["naca2412", "naca0012", "naca4415"].iter().map(|n| rect_of(&h, &format!("Fit of {n}"))).collect();
-    let hide_table = rect_of(&h, "Hide the airfoils");
-    let add_icon = rect_of(&h, "Add airfoil");
-    assert!((add_icon.right() + size::LABEL_GAP - hide_table.left()).abs() < 0.5, "Add airfoil, then apart the chevron: {add_icon:?} {hide_table:?}");
-    // Packed from the left as the log's columns: the fit just after the
-    // longest name, what is left over before remove.
-    let names: Vec<egui::Rect> = ["naca2412", "naca0012", "naca4415"].iter().map(|n| rects_of(&h, n).into_iter().find(|r| r.top() > hide_table.bottom()).unwrap()).collect();
-    let longest = names.iter().map(|r| r.right()).fold(0.0, f32::max);
-    assert!(fits[0].left() - longest <= size::LABEL_GAP + 1.0, "the fit after the names: {longest} {:?}", fits[0]);
-    let weight = rect_of(&h, "Weight of naca0012");
-    assert!(weight.left() > fits[0].right() && locks[0].left() > weight.right(), "{weight:?} {:?}", locks[0]);
+    // The airfoils' rows, in the column: each control in its place, remove
+    // on the slot's right edge under Add airfoil.
+    let names = ["naca2412", "naca0012", "naca4415"];
+    let all = |h: &Harness<'static, App>, of: &str| names.map(|n| rect_of(h, &of.replace("{}", n)));
+    let (removes, locks, weights) = (all(&h, "Remove {}"), all(&h, "Lock the weight of {}"), names.map(|n| {
+        let r = h.get_by_role_and_label(Role::TextInput, &format!("Weight of {n}")).rect();
+        egui::Rect::from_min_max((r.min.to_vec2() / ppp).to_pos2(), (r.max.to_vec2() / ppp).to_pos2())
+    }));
+    let (hide, add_icon, column) = (rect_of(&h, "Hide the sidebar"), rect_of(&h, "Add airfoil"), h.state().mix.column_rect.unwrap());
+    assert!((add_icon.left() - hide.left()).abs() < 0.5 && (add_icon.right() - hide.right()).abs() < 0.5, "Add airfoil in the slot: {add_icon:?} {hide:?}");
     for k in 0..3 {
-        assert!((removes[k].right() - hide_table.right()).abs() < 0.5, "remove ends on the table's edge: {:?} {hide_table:?}", removes[k]);
-        assert!((locks[k].left() - locks[0].left()).abs() < 0.5 && (fits[k].left() - fits[0].left()).abs() < 0.5);
-        assert!((fits[k].width() - fits[0].width()).abs() < 0.5);
-        assert!(locks[k].right() + size::CONTROL_GAP <= removes[k].left() + 0.5);
+        assert!((removes[k].right() - hide.right()).abs() < 0.5, "remove ends on the slot's edge: {:?} {hide:?}", removes[k]);
+        assert!(column.contains_rect(removes[k]) && removes[k].top() > add_icon.bottom());
+        assert!((locks[k].left() - locks[0].left()).abs() < 0.5 && (weights[k].left() - weights[0].left()).abs() < 0.5);
+        assert!(weights[k].right() < locks[k].left() && locks[k].right() <= removes[k].left() + 0.5);
+        let name = rects_of(&h, names[k]).into_iter().find(|r| (r.center().y - removes[k].center().y).abs() < 2.0).expect("its name on the row");
+        assert!(name.left() > column.left() + size::PROFILE[0] && name.right() < weights[k].left(), "{name:?}");
     }
+    // 2412 has two fits of the group, so a chevron to choose; the others,
+    // with one, have none.
+    let fit = rect_of(&h, "Fit of naca2412");
+    assert!(fit.right() < weights[0].left() && (fit.center().y - weights[0].center().y).abs() < 0.5, "{fit:?}");
+    for name in &names[1..] {
+        assert!(h.query_by_label(&format!("Fit of {name}")).is_none(), "nothing to choose for {name}");
+    }
+}
+
+/// The chevron of an airfoil with several fits of the group lists them,
+/// newest first, the one mixed checked; one chosen is mixed.
+#[test]
+fn a_row_s_chevron_chooses_its_fit() {
+    let mut h = three_mixed();
+    let items = h.state().fit_items(0);
+    assert_eq!(items.len(), 2);
+    let fit = |h: &Harness<'static, App>| h.state().mix_weights()[0].1;
+    assert_eq!(fit(&h), items[0].0, "the newest");
+    for k in [1, 0] {
+        h.get_by_label("Fit of naca2412").click();
+        h.run_steps(3);
+        shot(&mut h, "mixing_fit_menu");
+        h.get_by_role_and_label(Role::Button, &items[k].1).click();
+        h.run_steps(3);
+        assert_eq!(fit(&h), items[k].0);
+    }
+    assert_eq!(h.state().mix.chosen[0].run, None, "the newest is taken as the newest, so a newer one follows");
 }
 
 /// The texts the last frame painted that start in `rect` (points), each
@@ -806,32 +831,35 @@ fn the_legend_strip_in_mixing_has_no_deviation() {
     assert!(h.query_all_by_label("Deviation").any(|n| legend.contains((n.rect().center().to_vec2() / ppp).to_pos2())), "Fitting's strip has it");
 }
 
-/// Ctrl+Shift+E hides the table in Mixing as it hides the log in Fitting
-/// (one choice); the table's chevron hides it too.
+/// Ctrl+Shift+E hides the list of the mixes in Mixing as it hides the log
+/// in Fitting (one choice); the list's chevron hides it too. The airfoils
+/// mixed stay, in the column.
 #[test]
-fn the_table_hides_as_the_log_does() {
+fn the_list_of_mixes_hides_as_the_log_does() {
     let mut h = three_mixed();
     assert!(h.state().regions.log.is_some());
-    assert_eq!(h.query_all_by_label("Max thickness").count(), 2, "the Mix group's fact and the table's head");
-    h.get_by_label("Hide the airfoils").click();
+    assert_eq!(h.query_all_by_label("Max thickness").count(), 2, "the Mix group's fact and the list's head");
+    h.get_by_label("Hide the mixes").click();
     h.run_steps(3);
     assert!(!h.state().explorer_visible && h.state().regions.log.is_none());
-    assert!(h.query_by_role_and_label(Role::TextInput, "Weight of naca0012").is_none());
+    assert!(h.query_by_role_and_label(Role::TextInput, "Weight of naca0012").is_some());
     assert_eq!(h.query_all_by_label("Max thickness").count(), 1);
-    key(&mut h, egui::Key::E, egui::Modifiers::COMMAND | egui::Modifiers::SHIFT);
+    assert!(h.query_by_label("Show the project explorer").is_none(), "named for the mixes in Mixing");
+    h.get_by_label("Show the mixes").click();
     h.run_steps(3);
     assert!(h.state().explorer_visible && h.state().regions.log.is_some());
+    key(&mut h, egui::Key::E, egui::Modifiers::COMMAND | egui::Modifiers::SHIFT);
+    h.run_steps(3);
+    assert!(!h.state().explorer_visible);
 }
 
-/// With the table hidden (as the log was in Fitting), the Add airfoil
-/// list the invitation opened stays open after the first airfoil chosen,
-/// where it was, for the next; the status line's chevron shows the table,
-/// named for it in Mixing.
+/// With the column hidden, the Add airfoil list the invitation opened
+/// stays open after the first airfoil chosen, where it was, for the next.
 #[test]
-fn the_add_list_stays_open_with_the_table_hidden() {
+fn the_add_list_stays_open_with_the_column_hidden() {
     let (mut h, keys) = three_airfoils();
-    h.state_mut().set_explorer_visible(false);
     h.state_mut().set_mode(Mode::Mixing);
+    h.state_mut().set_sidebar_visible(false);
     h.run_steps(3);
     assert_eq!(h.query_all_by_role_and_label(Role::Button, "Add airfoil").count(), 1, "the invitation's alone");
     h.get_by_role_and_label(Role::Button, "Add airfoil").click();
@@ -848,10 +876,9 @@ fn the_add_list_stays_open_with_the_table_hidden() {
     h.key_press(egui::Key::Escape);
     h.run_steps(3);
     assert!(h.query_by_role_and_label(Role::Button, "naca4415").is_none(), "closed");
-    assert!(h.query_by_label("Show the project explorer").is_none());
-    h.get_by_label("Show the airfoils").click();
+    h.state_mut().set_sidebar_visible(true);
     h.run_steps(3);
-    assert!(h.state().explorer_visible && h.query_by_role_and_label(Role::Button, "Add airfoil").is_some());
+    assert!(h.query_by_role_and_label(Role::Button, "Add airfoil").is_some(), "the column's");
 }
 
 /// The weights and locks of the airfoils chosen.
@@ -1406,16 +1433,20 @@ fn says(h: &Harness<'static, App>, text: &str) -> bool {
     h.query_all_by_role(Role::Label).any(|n| n.accesskit_node().value().as_deref() == Some(text))
 }
 
-/// The table says where each fit is thickest and most cambered, and its
-/// leading-edge radius; a symmetric airfoil has no place of its camber. A
-/// fit is measured while the frame has time left, and once.
+/// The list of the mixes says what each is made of, where it is thickest
+/// and most cambered, and its leading-edge radius; the name of an airfoil
+/// mixed says the same of its fit on hover. A fit is measured while the
+/// frame has time left, and once.
 #[test]
-fn the_table_says_where_and_how_round_each_fit_is() {
+fn the_list_says_what_each_mix_is_and_measures() {
     use spline_airfoil_designer::bspline_varpro::airfoil::{leading_edge_radius, thickness_and_camber};
     use spline_airfoil_designer::formatting::number;
     use std::time::Duration;
     let (mut h, keys) = three_airfoils();
     h.state_mut().set_mode(Mode::Mixing);
+    h.run_steps(3);
+    let list = |h: &Harness<'static, App>| texts_in(h, h.state().regions.log.unwrap()).into_iter().map(|(t, _)| t).collect::<Vec<_>>();
+    assert!(list(&h).iter().any(|t| t == "No mixes in the project yet: Add to project puts the mix here"), "{:?}", list(&h));
     for key in &keys[..2] {
         assert!(h.state_mut().choose_airfoil(*key));
     }
@@ -1424,23 +1455,80 @@ fn the_table_says_where_and_how_round_each_fit_is() {
     let mut left = Duration::from_nanos(1);
     assert!(h.state_mut().mixed_shape(0, &mut left).is_some());
     assert!(left.is_zero(), "one fit at least, then no more");
-    assert!(h.state_mut().mixed_shape(0, &mut left).is_some(), "measured already");
+    let shape = h.state_mut().mixed_shape(0, &mut left).expect("measured already");
+    assert_eq!(shape.lines().len(), 5);
+    // Three mixes: the newest first.
+    for weight in [0.2, 0.5, 0.7] {
+        assert!(h.state_mut().set_mix_weight(0, weight));
+        stored(&mut h);
+    }
     h.run_steps(6);
-    let sources = h.state_mut().current_mix().unwrap().unwrap().sources.clone();
     let percent = |v: f64| format!("{}%", number(100.0 * v, ".1f"));
-    for source in &sources {
-        let shape = thickness_and_camber(source).unwrap();
-        for text in [percent(shape.max_thickness), percent(shape.max_thickness_x), number(leading_edge_radius(source), ".4f")] {
-            assert!(says(&h, &text), "{text}");
+    let said = list(&h);
+    let numbers: Vec<u32> = h.state().projects.runs().iter().filter(|r| r.is_mix()).map(|r| r.number).collect();
+    assert_eq!(numbers.len(), 3);
+    let runs: Vec<String> = said.iter().filter(|t| t.starts_with("Run ")).cloned().collect();
+    assert_eq!(runs, numbers.iter().rev().map(|n| format!("Run {n}")).collect::<Vec<_>>(), "the newest first");
+    assert!(said.iter().any(|t| t == "3 mixes"), "{said:?}");
+    for number_of in &numbers {
+        let run = h.state().projects.run(*number_of).unwrap().clone();
+        let curves = spline_airfoil_designer::mixing::as_it_lies(&run);
+        let shape = thickness_and_camber(&curves).unwrap();
+        let weight = run.mix.as_ref().unwrap()[0].weight;
+        let made = format!("naca2412 {weight:.2}, naca0012 {:.2}", 1.0 - weight);
+        for text in [made, percent(shape.max_thickness), percent(shape.max_thickness_x), percent(shape.max_camber), number(leading_edge_radius(&curves), ".4f")] {
+            assert!(said.contains(&text), "{text}: {said:?}");
         }
     }
-    let cambered = thickness_and_camber(&sources[0]).unwrap();
-    assert!(says(&h, &percent(cambered.max_camber_x)));
-    // 0012's camber, by its fit: none, or a trace of it.
-    let symmetric = thickness_and_camber(&sources[1]).unwrap();
-    assert_eq!(says(&h, "\u{2013}"), symmetric.max_camber == 0.0);
     assert_eq!(crate::mixing::radius_text(0.0, ".4f"), "sharp");
-    shot(&mut h, "mixing_table_values");
+    shot(&mut h, "mixing_list_of_three");
+}
+
+/// A click on a mix in the list opens it to be adjusted, selected in the
+/// list; one that lets a mix go the project does not hold says how to get
+/// it back, and a click on the one open already keeps its changes.
+#[test]
+fn a_click_on_a_mix_in_the_list_opens_it() {
+    let mut h = three_mixed();
+    let (first, _) = stored(&mut h);
+    assert!(h.state_mut().set_mix_weight(0, 0.6));
+    let (second, _) = stored(&mut h);
+    assert_eq!(h.state_mut().mix_shown(), Some(second), "the sheet shows it as the project holds it");
+    let row = |h: &Harness<'static, App>, n: u32| {
+        let run = h.state().projects.run(n).unwrap();
+        format!("{}, run {n}", h.state().projects.airfoil_name(run.airfoil))
+    };
+    let click = |h: &mut Harness<'static, App>, n: u32| {
+        let label = row(h, n);
+        h.get_by_role_and_label(Role::Button, &label).click();
+        h.run_steps(3);
+    };
+    click(&mut h, first);
+    assert_eq!(h.state().mix.adjusting.map(|a| a.run), Some(first));
+    assert!((h.state().mix_weights()[0].2 - 1.0 / 3.0).abs() < 1e-9);
+    assert!(h.state().status.starts_with(&format!("Adjusting run {first}")) && !h.state().status.contains("Undo"), "{}", h.state().status);
+    // Changed: a click on it again changes nothing.
+    assert!(h.state_mut().set_mix_weight(0, 0.8));
+    h.run_steps(2);
+    click(&mut h, first);
+    assert!((h.state().mix_weights()[0].2 - 0.8).abs() < 1e-9, "its changes stay");
+    // The other: the change is let go, and Undo brings it back.
+    click(&mut h, second);
+    assert_eq!(h.state().mix.adjusting.map(|a| a.run), Some(second));
+    assert!(h.state().status.contains("Undo (Ctrl+Z)"), "{}", h.state().status);
+    h.state_mut().mix_undo();
+    assert_eq!(h.state().mix.adjusting.map(|a| a.run), Some(first));
+    assert!((h.state().mix_weights()[0].2 - 0.8).abs() < 1e-9);
+    h.run_steps(3);
+    // A right-click: Adjust mix and Show in project.
+    let label = row(&h, second);
+    h.get_by_role_and_label(Role::Button, &label).click_secondary();
+    h.run_steps(3);
+    shot(&mut h, "mixing_list_menu");
+    let menu = h.query_all_by_role_and_label(Role::Button, "Show in project").last().unwrap();
+    menu.click();
+    h.run_steps(3);
+    assert_eq!((h.state().mode, h.state().projects.shown_run), (Mode::Fitting, Some(second)));
 }
 
 /// The table's heads stand on one line each where there is room for all
@@ -1561,7 +1649,8 @@ fn an_airfoil_off_unit_chord_is_marked() {
 
 /// A project with a stored mix, opened again: the mix run's report has a
 /// button that opens the mix to be adjusted, and the Mixing view, with
-/// nothing chosen, lists the stored mixes.
+/// nothing chosen, lists the stored mixes
+/// under the invitation, or with that list hidden in a menu.
 #[test]
 fn a_stored_mix_is_found_again_in_both_views() {
     let mut h = three_mixed();
@@ -1596,6 +1685,14 @@ fn a_stored_mix_is_found_again_in_both_views() {
     let mut h = crate::ui_tests::harness();
     assert!(h.state_mut().open_project(&path));
     h.state_mut().set_mode(Mode::Mixing);
+    h.run_steps(3);
+    assert!(h.query_by_role_and_label(Role::Button, "Adjust a stored mix").is_none(), "the list shows them");
+    h.get_by_role_and_label(Role::Button, &format!("{name}, run {number}")).click();
+    h.run_steps(3);
+    adjusted(&h);
+    // The list hidden: a menu of the invitation.
+    h.state_mut().new_mix();
+    h.state_mut().set_explorer_visible(false);
     h.run_steps(3);
     h.get_by_role_and_label(Role::Button, "Adjust a stored mix").click();
     h.run_steps(3);

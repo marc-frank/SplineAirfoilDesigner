@@ -28,6 +28,7 @@ mod log;
 mod logitech;
 mod measuring;
 mod messages;
+mod mix_rows;
 mod mix_sheet;
 mod mixing;
 #[cfg(test)]

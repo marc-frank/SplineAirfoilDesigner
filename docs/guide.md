@@ -53,13 +53,14 @@ What SplineAirfoilDesigner does, feature by feature. The
   exact: its control points are the weighted sum of the fits'. Fits joined
   with C3 mix into a curve that is C3 at its junctions; of fits joined
   with G3 only the junction point is kept (the column says which, and a
-  notice over the table names the fits to make again with C3). The view
-  is laid out as Fitting's: the radar chart, the mix's name and its
-  thickness, camber, leading-edge radius and junctions in the left
-  column; the mix's profile over its sources with Fitting's legend strip;
-  under it a table of the airfoils mixed with each one's fit, weight,
-  lock, max thickness and camber with their places, and leading-edge
-  radius; each is mixed as it lies, so one that is neither normalized nor
+  notice under the airfoils names the fits to make again with C3). The view
+  is laid out as Fitting's: in the left column the radar chart, the
+  airfoils mixed with their weights and locks (a chevron chooses the fit
+  where an airfoil has several), and the mix's thickness, camber,
+  leading-edge radius and junctions; the mix's profile over its sources
+  with Fitting's legend strip; under it the list of all mixes of the
+  project, where a click opens one again. Each airfoil is mixed as it
+  lies, so one that is neither normalized nor
   aligned is marked, to be aligned first (Edit > Align). A row, a spoke or a source's line under the
   pointer lights the other two. The name is blended from the airfoils'
   names by weight until you type one. Add to project stores the mix as an
@@ -68,8 +69,8 @@ What SplineAirfoilDesigner does, feature by feature. The
   at the top right, starts another with no airfoils. Closing
   the window, or opening another project, asks about a mix you have not
   added: Save adds it and saves the project. Adjust mix (in
-  the report of a stored mix, on its row in the log or in Runs) or, in an
-  empty Mixing view, Adjust a stored mix opens a stored mix again with its
+  the report of a stored mix, on its row in the log or in Runs), or a
+  click on it in the list of the mixes, opens a stored mix again with its
   weights and locks, and Update mix replaces it
   in place. A mix of aligned airfoils need not have its own nose at (0, 0):
   its report says where it lies (Curve: Nose, Chord length, Chord angle), and
