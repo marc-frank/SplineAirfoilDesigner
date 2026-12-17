@@ -299,10 +299,13 @@ impl App {
     /// The trace's channels in a sheet `sheet` tall, at the height the
     /// user dragged, and whether it is wanted but does not fit (a tab of
     /// the title row then). Folded, it has neither: View > Trace's choice
-    /// is kept, and its room is the profile's.
-    fn trace_channels(&self, sheet: f32) -> (Vec<(Channel, f32)>, bool) {
-        let wanted = if self.trace_folded { vec![] } else { self.trace.wanted() };
-        let shown = self.airfoil.is_some() || self.main_plot.has_data();
+    /// is kept, and its room is the profile's. In Mixing, whose mix has no
+    /// deviation, only with the curvature on.
+    pub(crate) fn trace_channels(&self, sheet: f32) -> (Vec<(Channel, f32)>, bool) {
+        let mixing = self.mode == crate::mixing::Mode::Mixing;
+        let none = self.trace_folded || (mixing && !self.trace.is_on(Channel::Curvature));
+        let wanted = if none { vec![] } else { self.trace.wanted() };
+        let shown = mixing || self.airfoil.is_some() || self.main_plot.has_data();
         let channels = if shown {
             crate::trace::dragged(sheet, crate::trace::channels(sheet, &wanted, self.trace.last), self.trace_height)
         } else {
@@ -312,11 +315,13 @@ impl App {
         (channels, tab)
     }
 
-    /// The channels as drawn: of a stored mix, which has no deviation, the
+    /// The channels as drawn: of a mix, which has no deviation, the
     /// curvature (where View > Trace has it on) takes the room of them all,
-    /// so the trace and all around it stay where they are from run to run.
-    fn drawn_channels(&self, channels: Vec<(Channel, f32)>) -> Vec<(Channel, f32)> {
-        if channels.is_empty() || !self.shows_mix() || !self.trace.is_on(Channel::Curvature) {
+    /// so the trace and all around it stay where they are from run to run,
+    /// and from Fitting to Mixing.
+    pub(crate) fn drawn_channels(&self, channels: Vec<(Channel, f32)>) -> Vec<(Channel, f32)> {
+        let of_mix = self.mode == crate::mixing::Mode::Mixing || self.shows_mix();
+        if channels.is_empty() || !of_mix || !self.trace.is_on(Channel::Curvature) {
             return channels;
         }
         vec![(Channel::Curvature, channels.iter().map(|c| c.1).sum())]
@@ -404,22 +409,10 @@ impl App {
             return;
         }
         if self.sheet_tab == TAB_TRACE {
-            // The trace's tab: its channels at their tallest that fit.
-            let wanted = self.trace.wanted();
-            let tallest = size::TRACE_CHANNELS[0].1;
-            let h = ((below.height() - size::TRACE_AXIS) / wanted.len().max(1) as f32).min(tallest).floor();
-            let channels = self.drawn_channels(wanted.into_iter().map(|c| (c, h)).collect());
-            let trace = Rect::from_min_size(below.min, egui::vec2(below.width(), crate::trace::height(&channels).min(below.height())));
-            ui.painter().rect_filled(below, 0.0, p.sheet);
-            regions.trace = Some(trace);
             let tolerance = self.profile_tolerance();
             let facts = self.profile_facts(tolerance);
-            // The place chosen shows on the profile, so the sheet turns to it.
-            if self.show_trace(ui, trace, &channels, facts) {
-                self.set_sheet_tab(TAB_PROFILE);
-                ui.ctx().request_repaint();
-            }
-            ui.painter().hline(trace.x_range(), trace.top() + 0.5, egui::Stroke::new(1.0, p.rule));
+            let facts = self.trace_facts(facts);
+            self.trace_tab(ui, below, facts, regions);
             return;
         }
         // Nothing loaded: the invitation in place of the profile and its
@@ -488,19 +481,46 @@ impl App {
         drop(legend_span);
         if trace_height > 0.0 {
             let trace = Rect::from_min_max(egui::pos2(below.left(), legend.bottom()), below.max);
-            regions.trace = Some(trace);
-            let trace_span = crate::perf::span("trace");
-            self.show_trace(ui, trace, &channels, facts);
-            drop(trace_span);
-            // The rule above it sets each channel's height: after the trace,
-            // so its grab wins over the trace's top pixels, as the log's
-            // rule does over the log.
-            let line = Rect::from_min_size(trace.min, egui::vec2(trace.width(), 1.0));
-            regions.trace_rule = Some(line);
-            self.trace_rule(ui, line, rect.height(), below.bottom(), sized);
+            let facts = self.trace_facts(facts);
+            self.trace_under(ui, trace, (&channels, sized), facts, rect.height(), regions);
         } else {
             self.trace.hide();
         }
+    }
+
+    /// The trace's tab, in `below` the title row, of either view: its
+    /// channels at their tallest that fit.
+    pub(crate) fn trace_tab(&mut self, ui: &mut Ui, below: Rect, facts: TraceFacts, regions: &mut Regions) {
+        let p = self.palette.clone();
+        let wanted = self.trace.wanted();
+        let tallest = size::TRACE_CHANNELS[0].1;
+        let h = ((below.height() - size::TRACE_AXIS) / wanted.len().max(1) as f32).min(tallest).floor();
+        let channels = self.drawn_channels(wanted.into_iter().map(|c| (c, h)).collect());
+        let trace = Rect::from_min_size(below.min, egui::vec2(below.width(), crate::trace::height(&channels).min(below.height())));
+        ui.painter().rect_filled(below, 0.0, p.sheet);
+        regions.trace = Some(trace);
+        // The place chosen shows on the profile, so the sheet turns to it.
+        if self.show_trace(ui, trace, &channels, facts) {
+            self.set_sheet_tab(TAB_PROFILE);
+            ui.ctx().request_repaint();
+        }
+        ui.painter().hline(trace.x_range(), trace.top() + 0.5, egui::Stroke::new(1.0, p.rule));
+    }
+
+    /// The trace in `rect` under the legend strip, of either view, in a
+    /// sheet `sheet` tall: its `channels` as drawn, and the rule above it
+    /// that sets the height of as many as there are room for.
+    pub(crate) fn trace_under(&mut self, ui: &mut Ui, rect: Rect, (channels, sized): (&[(Channel, f32)], usize), facts: TraceFacts, sheet: f32, regions: &mut Regions) {
+        regions.trace = Some(rect);
+        {
+            let _s = crate::perf::span("trace");
+            self.show_trace(ui, rect, channels, facts);
+        }
+        // The rule after the trace, so its grab wins over the trace's top
+        // pixels, as the log's rule does over the log.
+        let line = Rect::from_min_size(rect.min, egui::vec2(rect.width(), 1.0));
+        regions.trace_rule = Some(line);
+        self.trace_rule(ui, line, sheet, rect.bottom(), sized);
     }
 
     /// The shown run's first notice over the top-left margin of `profile`:
@@ -547,15 +567,18 @@ impl App {
         Some(area.response.rect)
     }
 
-    /// The trace in `rect` with `channels`, of the shown run; whether
-    /// "Show this place on the profile" was chosen.
-    fn show_trace(&mut self, ui: &mut Ui, rect: Rect, channels: &[(Channel, f32)], profile: ProfileFacts) -> bool {
+    /// The trace in `rect` with `channels`, of the shown run (in Mixing, of
+    /// the mix); whether "Show this place on the profile" was chosen.
+    fn show_trace(&mut self, ui: &mut Ui, rect: Rect, channels: &[(Channel, f32)], mut facts: TraceFacts) -> bool {
         let p = self.palette.clone();
-        let mut facts = self.trace_facts(profile);
         facts.popup_open = egui::Popup::is_any_open(ui.ctx()) || self.modal_open() || self.column_popup_open();
         let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(Layout::top_down(Align::Min)));
         inside.set_clip_rect(rect.intersect(ui.clip_rect()));
-        self.trace.show(&mut inside, &p, rect, channels, &mut self.main_plot, &mut self.probe, &facts, self.zoom_ms)
+        let (trace, plot, probe) = match self.mode {
+            crate::mixing::Mode::Fitting => (&mut self.trace, &mut self.main_plot, &mut self.probe),
+            crate::mixing::Mode::Mixing => (&mut self.mix.trace, &mut self.mix.plot, &mut self.mix.probe),
+        };
+        trace.show(&mut inside, &p, rect, channels, plot, probe, &facts, self.zoom_ms)
     }
 
     /// The draggable rule `line` above the trace, whose bottom is at
@@ -814,15 +837,16 @@ impl App {
     /// that folds the trace under it and unfolds it again. `mixing`: the
     /// Mixing view's strip, the same toggles on the mix's profile (their
     /// choices shared with Fitting's) but Deviation, which a mix has no
-    /// data points for, with one that shows the airfoils mixed in its place,
-    /// and no trace to fold. Fitting's strip of a stored
-    /// mix has no Deviation either, the others staying as they are.
+    /// data points for, with one that shows the airfoils mixed in its
+    /// place; its trace is there with the curvature on. Fitting's strip of
+    /// a stored mix has no Deviation either, the others staying as they are.
     pub(crate) fn legend_strip(&mut self, ui: &mut Ui, rect: Rect, mixing: bool) {
         let p = self.palette.clone();
         ui.painter().rect_filled(rect.with_min_y(rect.top() + 1.0), 0.0, p.frame);
         let mut inner = rect.shrink2(egui::vec2(size::CONTROL_GAP, 0.0)).with_min_y(rect.top() + 1.0);
         let gap = size::CONTROL_GAP;
-        if !mixing && !self.trace.wanted().is_empty() {
+        let foldable = if mixing { self.trace.is_on(Channel::Curvature) } else { !self.trace.wanted().is_empty() };
+        if foldable {
             let chevron = Rect::from_min_max(egui::pos2(inner.right() - size::CONTROL_HEIGHT, inner.top()), inner.max);
             // Apart from the toggles, as the log's own chevron is from the
             // actions on runs.
@@ -889,7 +913,7 @@ impl App {
                 }
             }
             PlotToggle::Comb => crate::dialogs::comb_toggle(ui, &p, plot, live, names),
-            PlotToggle::Extrema => crate::dialogs::extrema_toggle(ui, &p, plot, live, &mut self.trace.data_curvature, names),
+            PlotToggle::Extrema => crate::dialogs::extrema_toggle(ui, &p, plot, live, &mut self.trace.data_curvature, names, mixing),
             PlotToggle::Deviation => crate::dialogs::deviation_toggle(ui, &p, plot, live, names),
             PlotToggle::Sources => {
                 if plain(ui, Swatch::Sources, plot.show_compared, crate::i18n::s("sheet-sources-tip")) {

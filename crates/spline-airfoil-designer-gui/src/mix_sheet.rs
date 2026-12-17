@@ -1,8 +1,8 @@
 //! The Mixing view's body (specification 19.25), framed as the Fitting
 //! view's: the sheet (its title row with the mix's name, the profile of the
-//! mix over its sources, the legend strip) over the list of the mixes the
-//! project holds ([`crate::mix_list`]), past the draggable rule the two
-//! views share. Nothing chosen, an invitation to add airfoils takes the
+//! mix over its sources, the legend strip, the curvature trace) over the
+//! list of the mixes the project holds ([`crate::mix_list`]), past the
+//! draggable rule the two views share. Nothing chosen, an invitation to add airfoils takes the
 //! sheet's place. The radar chart of the weights and the airfoils mixed
 //! stand in the mix column ([`crate::mixing`], [`crate::mix_rows`]).
 
@@ -87,6 +87,7 @@ impl App {
             self.explorer.points_rect = Rect::NOTHING;
             self.explorer.points_have_keys = false;
             self.probe.settle();
+            let probed = (self.mix.probe.pinned(), self.mix.probe.hover);
             let column_add = self.mix.add_button.take();
             let sheet = self.split_body(ui, body, &mut regions, |app, ui, rect| app.mixes_table(ui, rect));
             let invitation_add = self.mix_sheet(ui, sheet, &mut regions);
@@ -106,6 +107,19 @@ impl App {
             // as it would in Fitting.
             regions.column_fits = self.report_column_width(regions.sheet.width(), window).is_some();
             self.regions = regions;
+            self.mix.probe.settle();
+            // A pin keeps its place along the outline also with no trace open.
+            if self.mix.probe.pinned().is_some() && regions.trace.is_none() && self.mix.plot.has_data() {
+                self.mix.trace.measure(ui, &mut self.mix.plot, &mut self.mix.probe, false, false);
+            }
+            if !self.mix.plot.has_data() {
+                self.mix.probe.pin = None;
+            }
+            // (No table of points to select a chosen one in.)
+            let chosen = self.mix.probe.take_selection().is_some();
+            if chosen || probed != (self.mix.probe.pinned(), self.mix.probe.hover) {
+                ui.ctx().request_repaint();
+            }
             if self.mix.hover_now != self.mix.hovered {
                 self.mix.hovered = self.mix.hover_now;
                 ui.ctx().request_repaint();
@@ -114,41 +128,67 @@ impl App {
     }
 
     /// The sheet: the title row, then the profile of the mix over the
-    /// legend strip, or the invitation while nothing is chosen (its Add
+    /// legend strip and the trace (a tab where it does not fit), as
+    /// Fitting's, or the invitation while nothing is chosen (its Add
     /// airfoil button, which opens the list).
     fn mix_sheet(&mut self, ui: &mut Ui, rect: Rect, regions: &mut Regions) -> Option<egui::Response> {
         let p = self.palette.clone();
         regions.sheet = rect;
         let title = Rect::from_min_size(rect.min, Vec2::new(rect.width(), size::BAR_HEIGHT.min(rect.height())));
         regions.title = title;
-        self.mix_title_row(ui, title);
+        let empty = self.mix.chosen.is_empty() && self.mix.missing.is_empty();
+        let (channels, trace_tab) = if empty { (vec![], false) } else { self.trace_channels(rect.height()) };
+        let sized = channels.len();
+        let channels = self.drawn_channels(channels);
+        regions.trace_tab = trace_tab;
+        self.mix_title_row(ui, title, trace_tab);
         ui.painter().hline(title.x_range(), title.bottom() - 0.5, egui::Stroke::new(1.0, p.rule));
         let below = Rect::from_min_max(egui::pos2(rect.left(), title.bottom()), rect.max);
         if below.height() < 1.0 {
+            self.mix.trace.hide();
             return None;
         }
-        if self.mix.chosen.is_empty() && self.mix.missing.is_empty() {
+        if empty {
+            self.mix.trace.hide();
             regions.profile = below;
             ui.painter().rect_filled(below, 0.0, p.sheet);
             return Some(self.mix_invitation(ui, below));
         }
+        self.plot_mix();
+        let active = self.mix_active();
+        self.mix.plot.compared_ink = self.mix.hovered.and_then(|i| active.iter().position(|&(k, _)| k == i));
+        let facts = crate::trace::TraceFacts { state: crate::trace::State::Fitted, of_mix: true, junctions: self.mix_junctions(), live: self.mix.dragging, ..Default::default() };
+        if trace_tab && self.sheet_tab == crate::sheet::TAB_TRACE {
+            self.trace_tab(ui, below, facts, regions);
+            // The quantity chosen there is the comb's, Fitting's too.
+            self.main_plot.take_display(&self.mix.plot);
+            return None;
+        }
         let strip = size::BAR_HEIGHT.min(below.height());
-        let profile = Rect::from_min_max(below.min, egui::pos2(below.right(), below.bottom() - strip));
-        let legend = Rect::from_min_max(egui::pos2(below.left(), profile.bottom()), below.max);
+        let trace_height = crate::trace::height(&channels);
+        let profile = Rect::from_min_max(below.min, egui::pos2(below.right(), below.bottom() - strip - trace_height));
+        let legend = Rect::from_min_max(egui::pos2(below.left(), profile.bottom()), egui::pos2(below.right(), profile.bottom() + strip));
         regions.profile = profile;
         regions.legend = legend;
         self.mix_profile(ui, profile);
         ui.painter().hline(legend.x_range(), legend.top() + 0.5, egui::Stroke::new(1.0, p.rule));
         self.legend_strip(ui, legend, true);
-        // The toggles' choices are Fitting's too.
+        if trace_height > 0.0 {
+            let trace = Rect::from_min_max(egui::pos2(below.left(), legend.bottom()), below.max);
+            self.trace_under(ui, trace, (&channels, sized), facts, rect.height(), regions);
+        } else {
+            self.mix.trace.hide();
+        }
+        // The toggles' choices are Fitting's too, and the trace's quantity.
         self.main_plot.take_display(&self.mix.plot);
         None
     }
 
     /// The title row: the mix's name in Title Bold (what it is made of on
-    /// hover), its run and how many airfoils it mixes in pencil; at the
-    /// right Export (the mix, as File's exports in Mixing).
-    fn mix_title_row(&mut self, ui: &mut Ui, rect: Rect) {
+    /// hover), its run and how many airfoils it mixes in pencil, the tabs
+    /// Profile and Trace where the trace does not fit (`trace_tab`); at
+    /// the right Export (the mix, as File's exports in Mixing).
+    fn mix_title_row(&mut self, ui: &mut Ui, rect: Rect, trace_tab: bool) {
         let p = self.palette.clone();
         ui.painter().rect_filled(rect, 0.0, p.frame);
         let mut row = ui.new_child(egui::UiBuilder::new().id_salt("mix_title").max_rect(rect.shrink2(Vec2::new(size::INSET, 2.0))).layout(Layout::left_to_right(Align::Center)));
@@ -166,6 +206,8 @@ impl App {
             egui::UiBuilder::new().max_rect(Rect::from_min_size(row.max_rect().min, Vec2::new(room, row.max_rect().height()))).layout(Layout::left_to_right(Align::Center)),
         );
         left.spacing_mut().item_spacing.x = size::LABEL_GAP;
+        let tabs = [i18n::s("tab-profile"), i18n::s("tab-trace")];
+        let room = if trace_tab { (room - widgets::caption_tabs_width(&left, &tabs) - size::LABEL_GAP).max(0.0) } else { room };
         let count = i18n::tf("mixing-title-count", &[("airfoils", self.mix_active().len().into())]);
         let words = match self.mix.entry {
             Some(e) => i18n::tf("mixing-title-run", &[("run", e.run.into()), ("airfoils", count.into())]),
@@ -190,24 +232,39 @@ impl App {
         if !words.is_empty() {
             left.add(egui::Label::new(RichText::new(words).color(p.pencil)).truncate());
         }
+        if trace_tab {
+            let mut tab = usize::from(self.sheet_tab == crate::sheet::TAB_TRACE);
+            if widgets::caption_tabs(&mut left, &p, &mut tab, &tabs) {
+                self.set_sheet_tab(if tab == 1 { crate::sheet::TAB_TRACE } else { crate::sheet::TAB_PROFILE });
+            }
+        }
     }
 
     /// The profile of the mix: the Fitting view's profile, the mix as its
     /// curve and the fits mixed under it, the one lit (its row or spoke
     /// under the pointer, or its own line) in ink. A source line under the
-    /// pointer lights its row and its spoke.
+    /// pointer lights its row and its spoke. The curve under the pointer
+    /// moves the probe, a click there pins it, as in Fitting.
     fn mix_profile(&mut self, ui: &mut Ui, rect: Rect) {
         let p = self.palette.clone();
-        self.plot_mix();
         let active = self.mix_active();
-        self.mix.plot.compared_ink = self.mix.hovered.and_then(|i| active.iter().position(|&(k, _)| k == i));
         if rect.height() < 1.0 {
             return;
         }
         ui.painter().rect_filled(rect, 0.0, p.sheet);
         let mut inside = ui.new_child(egui::UiBuilder::new().id_salt("mix_profile").max_rect(rect).layout(Layout::top_down(Align::Min)));
         inside.set_clip_rect(rect.intersect(ui.clip_rect()));
-        self.mix.plot.show(&mut inside, &p, self.zoom_ms, &crate::plots::ProfileFacts::default());
+        let crate::mixing::MixState { plot, probe, trace, .. } = &mut self.mix;
+        let at = probe.shown().filter(|i| *i < plot.data_len());
+        plot.probe = at.map(|i| plot.point_of(i));
+        plot.probe_pinned = at.is_some() && at == probe.pinned();
+        plot.show(&mut inside, &p, self.zoom_ms, &crate::plots::ProfileFacts::default());
+        if let Some(i) = plot.drawn.probe_hover {
+            probe.hovered(i);
+        }
+        if plot.drawn.probe_clicked {
+            probe.choose(plot.drawn.probe_hover.map(|i| (i, trace.station_of(i, plot))));
+        }
         if let Some(k) = self.mix.plot.drawn.compared_hover {
             self.mix.hover_now = active.get(k).map(|&(i, _)| i);
         }

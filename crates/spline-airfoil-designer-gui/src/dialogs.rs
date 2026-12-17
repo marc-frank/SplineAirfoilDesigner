@@ -3028,7 +3028,7 @@ pub fn deviation_toggle(ui: &mut Ui, p: &Palette, plot: &mut MainPlot, live: boo
 /// The Curvature points toggle: the curvature extrema the report counts
 /// and the inflections, on the profile and in the trace; its arrow opens
 /// the option of the data's own curvature in the trace (`data_curvature`).
-pub fn extrema_toggle(ui: &mut Ui, p: &Palette, plot: &mut MainPlot, live: bool, data_curvature: &mut bool, show_name: bool) {
+pub fn extrema_toggle(ui: &mut Ui, p: &Palette, plot: &mut MainPlot, live: bool, data_curvature: &mut bool, show_name: bool, mixing: bool) {
     let toggle = SplitToggle {
         text: crate::i18n::s("toggle-points"),
         tooltip: i18n::s("dialogs-overlay-points-tip"),
@@ -3039,9 +3039,14 @@ pub fn extrema_toggle(ui: &mut Ui, p: &Palette, plot: &mut MainPlot, live: bool,
         live,
     };
     let (toggled, _) = split_toggle(ui, p, toggle, &mut plot.show_extrema, |ui| {
-        widgets::checkbox(ui, p, data_curvature, crate::trace::data_curvature_label())
-            .on_hover_text(i18n::s("dialogs-overlay-data-curvature-tip"))
-            .changed()
+        // A mix has no data points whose curvature to draw.
+        ui.add_enabled_ui(!mixing, |ui| {
+            widgets::checkbox(ui, p, data_curvature, crate::trace::data_curvature_label())
+                .on_hover_text(i18n::s("dialogs-overlay-data-curvature-tip"))
+                .on_disabled_hover_text(i18n::s("menu-fitting-only"))
+                .changed()
+        })
+        .inner
     });
     if toggled {
         plot.refresh_extrema();

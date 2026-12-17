@@ -1212,6 +1212,15 @@ impl ComparedRun {
         };
         ComparedRun { label, tooltip, curves, sampled, feet, deviation, of_mix: false }
     }
+
+    /// A fit mixed, under the mix [`MainPlot::show_outline`] shows at the
+    /// parameters `at`: a place of the mix is the weighted sum of the fits'
+    /// places at its parameter, so those are the ones beside it in the
+    /// trace.
+    pub fn source(label: String, tooltip: String, curves: Vec<BSpline>, at: &[f64], density: usize) -> Self {
+        let feet = outline_places(curves.len(), at);
+        ComparedRun { feet, of_mix: true, ..Self::of(label, tooltip, curves, &[], density) }
+    }
 }
 
 /// What the profile drew on the last frame: where the hover and the
@@ -1406,6 +1415,12 @@ impl Default for MainPlot {
     }
 }
 
+/// The places of the outline of `sections` curves, each (section,
+/// parameter) of `at`, a junction the end of the section before it.
+fn outline_places(sections: usize, at: &[f64]) -> Vec<(usize, f64)> {
+    (0..sections).flat_map(|k| at.iter().skip(usize::from(k > 0)).map(move |&u| (k, u))).collect()
+}
+
 /// The chord of an outline: from its leading edge, the point farthest
 /// from the trailing edge's midpoint, to that midpoint.
 fn chord_of(coords: &[Vec2]) -> Option<(Vec2, Vec2)> {
@@ -1463,15 +1478,34 @@ impl MainPlot {
         }
     }
 
-    /// The chord line of a plot of curves without data points (the Mixing
-    /// view's profile), from `outline`, the curves sampled in their order:
-    /// from its leading edge (the point farthest from its trailing edge's
-    /// midpoint) to that midpoint, as `set_data` finds it of the data. The
-    /// axes say x/c and y/c where the outline lies at unit chord.
-    pub fn set_chord_of(&mut self, outline: &[Vec2]) {
-        self.chord = chord_of(outline);
-        self.frame = ChordFrame::of(outline);
-        self.unit_chord = outline.is_empty() || ChordFrame::at_unit_chord(outline);
+    /// Shows `curves` fitted to no points (the Mixing view's profile),
+    /// listed counterclockwise; none, nothing. Their outline, each curve at
+    /// the parameters `at` (0 to 1) and a junction once, stands in for the
+    /// data: the probe's places, the trace's stations, the chord line and
+    /// the axes' names (x/c and y/c at unit chord) are of it. It is not
+    /// drawn.
+    pub fn show_outline(&mut self, curves: Vec<BSpline>, at: &[f64]) {
+        self.data.clear();
+        self.show_curves(curves, false);
+        let places = outline_places(self.curves.len(), at);
+        self.data = places.iter().map(|&(k, u)| self.curves[k].point(u)).collect();
+        self.data_stamp += 1;
+        self.chord = chord_of(&self.data);
+        self.frame = ChordFrame::of(&self.data);
+        self.unit_chord = self.data.is_empty() || ChordFrame::at_unit_chord(&self.data);
+        // Each point is its own foot: measured on nothing.
+        self.feet = (!self.data.is_empty()).then(|| {
+            let (curve, parameter): (Vec<usize>, Vec<f64>) = places.into_iter().unzip();
+            let right = |d: Vec2| if d.norm() > 0.0 { Vec2::new(d.y, -d.x) / d.norm() } else { Vec2::new(0.0, 0.0) };
+            FootPoints {
+                distance: vec![0.0; curve.len()],
+                foot: self.data.clone(),
+                normal: curve.iter().zip(&parameter).map(|(&k, &u)| right(self.curves[k].derivative(u, 1))).collect(),
+                section: curve.clone(),
+                curve,
+                parameter,
+            }
+        });
     }
 
     /// Fits the view to `extent` (every line drawn, where there are no
@@ -1489,7 +1523,7 @@ impl MainPlot {
     /// A profile whose compared runs are the sources of what it shows
     /// (the Mixing view's: the fits mixed under the mix), drawn as `name`.
     pub fn of_sources(name: &'static str) -> MainPlot {
-        MainPlot { name, compared_as_sources: true, ..Default::default() }
+        MainPlot { name, compared_as_sources: true, of_mix: true, ..Default::default() }
     }
 
     /// Takes the display choices of `from` (the legend strip's toggles and
@@ -1858,7 +1892,9 @@ impl MainPlot {
     fn paint(&self, c: &Canvas, p: &Palette, facts: &ProfileFacts, zoomed: bool) -> Drawn {
         let scale = f64::from(c.transform.dpos_dvalue_x().abs() as f32).max(f64::MIN_POSITIVE);
         let mut drawn = Drawn { transform: Some(c.transform), scale, ..Drawn::default() };
-        drawn.data = self.data.iter().map(|q| c.screen(xy(q)).unwrap_or(Pos2::new(f32::NAN, f32::NAN))).collect();
+        // A mix's outline stands in for data it does not have.
+        let data: &[Vec2] = if self.compared_as_sources { &[] } else { &self.data };
+        drawn.data = data.iter().map(|q| c.screen(xy(q)).unwrap_or(Pos2::new(f32::NAN, f32::NAN))).collect();
         drawn.curve = self.sampled.iter().map(|s| s.iter().filter_map(|q| c.screen(xy(q))).collect()).collect();
         let thin = Line::Thin.width();
         // 1. The chord: a reference, never a toggle.
@@ -1908,11 +1944,11 @@ impl MainPlot {
         // where they stand too close for rings.
         drawn.dots = self.data_spacing * scale < f64::from(size::DOT_SPACING);
         if drawn.dots {
-            c.markers(self.data.iter().map(xy), Marker::Circle, size::DATA_DOT, p.edge, Stroke::NONE);
+            c.markers(data.iter().map(xy), Marker::Circle, size::DATA_DOT, p.edge, Stroke::NONE);
         } else {
-            c.markers(self.data.iter().map(xy), Marker::Circle, size::DATA_RING, p.sheet, Stroke::new(thin, p.edge));
+            c.markers(data.iter().map(xy), Marker::Circle, size::DATA_RING, p.sheet, Stroke::new(thin, p.edge));
         }
-        if !self.data.is_empty() {
+        if !data.is_empty() {
             drawn.layers.push("data");
         }
         // 7. Compared runs: thin phantom lines under the curve, in pencil

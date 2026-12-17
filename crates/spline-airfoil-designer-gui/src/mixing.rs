@@ -35,6 +35,8 @@ use std::time::Duration;
 
 use eframe::egui::{self, Rect, Sense, Ui, Vec2};
 use spline_airfoil_designer::analysis::jump_text;
+use spline_airfoil_designer::bspline_varpro::basis::linspace;
+use spline_airfoil_designer::bspline_varpro::diagnostics::JunctionMeasure;
 use spline_airfoil_designer::formatting::number;
 use spline_airfoil_designer::geometry::{AirfoilData, Outline};
 use spline_airfoil_designer::mixing::{self as core, MixGroup, SourceFit};
@@ -241,6 +243,10 @@ pub struct MixState {
     /// the density they were sampled at and their names), and the
     /// sources' key the view was fitted to.
     plotted: (u64, u64, u64),
+    /// The trace under it, with a view of its own (what it shows and how
+    /// tall is Fitting's too), and the probe the two share.
+    pub trace: crate::trace::Trace,
+    pub probe: crate::trace::Probe,
     /// Where the mix column was on the last frame.
     pub column_rect: Option<Rect>,
     /// The height the chart may take in the mix column: what the column
@@ -294,6 +300,8 @@ impl MixState {
             changed: false,
             plot: crate::plots::MainPlot::of_sources("mix_plot"),
             plotted: (0, 0, 0),
+            trace: Default::default(),
+            probe: Default::default(),
             column_rect: None,
             chart_room: None,
             chart_rects: None,
@@ -393,7 +401,8 @@ pub struct Mix {
     pub key: u64,
 }
 
-/// The points a section of the mix is sampled at for its chord line.
+/// The points a section of the mix is sampled at for its outline: its
+/// chord line, the probe's places and the trace's.
 const OUTLINE_SAMPLES: usize = 200;
 
 /// A number no earlier call returned, for [`Mix::sources_key`] and
@@ -432,6 +441,8 @@ pub struct Facts {
     /// [`diagnostics::resolved_junctions`]: spline_airfoil_designer::bspline_varpro::diagnostics::resolved_junctions
     pub tangent_angle: Option<f64>,
     pub curvature_jump: Option<f64>,
+    /// Each junction's continuity and measures, in chords, in order.
+    pub joints: Vec<(String, JunctionMeasure)>,
 }
 
 /// The length of the chord of `curves`, which lie as the project has them
@@ -449,6 +460,13 @@ impl Facts {
         let junctions = diagnostics::resolved_junctions(curves);
         let largest = |f: fn(&diagnostics::JunctionMeasure) -> f64| junctions.iter().map(f).filter(|v| v.is_finite()).reduce(f64::max);
         let mut continuity = core::continuity_of(curves);
+        let in_chords = |j: &JunctionMeasure| JunctionMeasure {
+            gap: j.gap / chord,
+            curvature_jump: j.curvature_jump * chord,
+            curvature_slope_jump: j.curvature_slope_jump * chord * chord,
+            ..*j
+        };
+        let joints = continuity.iter().cloned().zip(junctions.iter().map(in_chords)).collect();
         if continuity.iter().all(|c| *c == continuity[0]) {
             continuity.truncate(1);
         }
@@ -459,6 +477,7 @@ impl Facts {
             leading_edge_radius: Some(radius).filter(|r| r.is_finite()),
             tangent_angle: largest(|j| j.tangent_angle.to_degrees()),
             curvature_jump: largest(|j| j.curvature_jump).map(|jump| jump * chord),
+            joints,
         }
     }
 }
@@ -818,9 +837,8 @@ impl App {
         let Some(m) = live.as_ref().and_then(|l| l.mix.as_ref().ok()) else {
             if *plotted != (0, 0, 0) {
                 *plotted = (0, 0, 0);
-                plot.clear_items();
+                plot.show_outline(vec![], &[]);
                 plot.compared = Default::default();
-                plot.set_chord_of(&[]);
             }
             return;
         };
@@ -831,17 +849,16 @@ impl App {
             (m.sources_key, density, &tips).hash(&mut h);
             h.finish()
         };
+        let at = linspace(0.0, 1.0, OUTLINE_SAMPLES);
         if plotted.0 != m.key {
-            plot.show_curves(m.curves.clone(), false);
-            let outline: Vec<_> = m.curves.iter().flat_map(|c| c.points(&spline_airfoil_designer::bspline_varpro::basis::linspace(0.0, 1.0, OUTLINE_SAMPLES))).collect();
-            plot.set_chord_of(&outline);
+            plot.show_outline(m.curves.clone(), &at);
         }
         if plotted.1 != sources {
             let compared: Vec<crate::plots::ComparedRun> = m
                 .sources
                 .iter()
                 .zip(names.iter().zip(&tips))
-                .map(|(s, (name, tip))| crate::plots::ComparedRun::of(name.clone(), tip.clone(), s.clone(), &[], density))
+                .map(|(s, (name, tip))| crate::plots::ComparedRun::source(name.clone(), tip.clone(), s.clone(), &at, density))
                 .collect();
             // Other fits mixed: the view fits them (the mix lies among
             // them), unless the user zoomed or panned.
@@ -852,6 +869,27 @@ impl App {
             plot.compared = std::rc::Rc::new(compared);
         }
         *plotted = (m.key, sources, m.sources_key);
+    }
+
+    /// Each junction's chip of the mix on the plot: its continuity; where
+    /// it is and what it measures as its tooltip.
+    pub(crate) fn mix_junctions(&self) -> Vec<crate::plots::JunctionChip> {
+        let Some(m) = self.mix.live.as_ref().and_then(|l| l.mix.as_ref().ok()) else { return vec![] };
+        let joints = &m.facts.joints;
+        let chip = |(k, (label, j)): (usize, &(String, JunctionMeasure))| {
+            let at = crate::report::place_of_junction(self.mix.plot.data(), joints.len() + 1, k, (k + 1) * (OUTLINE_SAMPLES - 1));
+            let args = [
+                ("at", at.into()),
+                ("label", label.as_str().into()),
+                ("gap", jump_text(j.gap, ".1e").into()),
+                ("angle", (jump_text(j.tangent_angle.to_degrees(), ".2e") + "°").into()),
+                ("dk", jump_text(j.curvature_jump, ".2e").into()),
+                ("ddk", jump_text(j.curvature_slope_jump, ".2e").into()),
+                ("mix", "yes".into()),
+            ];
+            crate::plots::JunctionChip { text: label.clone(), tip: i18n::tf("window-junction-fitted-measured", &args), caution: false }
+        };
+        joints.iter().enumerate().map(chip).collect()
     }
 
     /// The name the mix's airfoils blend into by their weights
@@ -1477,6 +1515,7 @@ impl App {
         self.empty_mix();
         (self.mix.stores, self.mix.stored, self.mix.waits) = (vec![], 0, false);
         (self.mix.list, self.mix.cells, self.mix.row_shown) = (None, Default::default(), None);
+        self.mix.probe = Default::default();
         self.mix.grid.close_popup();
         self.mix.history = MixHistory(History::new(self.mix_snapshot()));
     }

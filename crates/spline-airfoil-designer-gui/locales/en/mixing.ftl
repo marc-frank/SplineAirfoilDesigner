@@ -134,7 +134,7 @@ mixing-invert-tip = Invert the filter: show the mixes it does not match
 mixing-token-not-tip = Showing the mixes the filters do not match
 mixing-token-comparison-tip = A bare comparison compares the max thickness in %: a click edits it
 mixing-no-match = No mix matches these filters.
-mixing-reset-columns-tip = Reset the columns to their default order (Run, Mix, Max thickness, ...)
+mixing-reset-columns-tip = Reset the columns to their default order (Number, Mix, Max thickness, ...)
 # A cell without a value (an airfoil without camber has no camber position), and its tooltip.
 mixing-none = None
 mixing-none-tip = This mix has none
@@ -142,7 +142,8 @@ mixing-hide-table = Hide the mixes (Ctrl+Shift+E)
 mixing-show-table = Show the mixes (Ctrl+Shift+E)
 # The table's heads.
 mixing-head-mix = Mix
-mixing-head-run = Run
+mixing-head-number = Number
+mixing-head-number-tip = The number the mix has as a run of the project
 mixing-head-thickness = Max thickness
 mixing-head-thickness-at = Thickness position
 mixing-head-camber = Max camber

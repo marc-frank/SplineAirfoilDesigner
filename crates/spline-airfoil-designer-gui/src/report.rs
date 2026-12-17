@@ -414,6 +414,16 @@ fn place_of(airfoil: &AirfoilData, at: &Place) -> String {
     spot_of(airfoil, at).at()
 }
 
+/// Where junction `k` of a chain of `sections` is, whose outline `points`
+/// has it at `index`, in the words of [`place_of`]: the middle one of an
+/// even number is the nose.
+pub(crate) fn place_of_junction(points: &[spline_airfoil_designer::Vec2], sections: usize, k: usize, index: usize) -> String {
+    use spline_airfoil_designer::geometry::{side_of, ChordFrame};
+    let Some(at) = points.get(index) else { return (k + 1).to_string() };
+    let side = if sections == 2 * (k + 1) { Side::Nose } else { side_of(points, index) };
+    Spot { x: number(ChordFrame::of(points).along(*at), ".3f"), side }.at()
+}
+
 /// What a group shows beside its facts.
 #[derive(Clone, Copy, PartialEq)]
 enum Chart {

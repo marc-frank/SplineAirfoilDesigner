@@ -23,7 +23,7 @@ window-open-airfoil-to-fit = Ein Profil öffnen, um es anzupassen (Strg+O)
 window-no-fit-running = Es läuft keine Anpassung
 window-select-run-first = Zuerst einen Lauf im Laufprotokoll auswählen
 window-no-filter-set = Kein Filter gesetzt
-window-run-column-always = Die Spalte „Lauf“ wird immer angezeigt
+window-run-column-always = Diese Spalte wird immer angezeigt
 
 ## Menüs (app.rs): Einträge
 

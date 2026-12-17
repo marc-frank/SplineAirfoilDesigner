@@ -211,6 +211,10 @@ pub struct TraceFacts {
     /// The curve is a stored mix's, whose data are points of it: no
     /// deviation, drawn or read out.
     pub of_mix: bool,
+    /// The curve changes from frame to frame though no fit runs (the
+    /// weights of a mix are dragged): its shape is measured as while one
+    /// does.
+    pub live: bool,
     pub corridor: Corridor,
     /// The data's rounding (the report's "Rounding error of the data").
     pub rounding: Option<f64>,
@@ -693,33 +697,58 @@ struct ComparedLines {
 const COMPARED_STEPS: usize = 8;
 
 impl ComparedLines {
-    fn of(run: &crate::plots::ComparedRun, m: &Measured, quantity: usize) -> Self {
+    /// `run` beside the shown curve `m`, its curvature `values`
+    /// ([`values_of`]) placed on the stations of that curve.
+    fn of(run: &crate::plots::ComparedRun, m: &Measured, values: &[(usize, f64, f64)]) -> Self {
         let n = m.station.len();
-        let ok = run.feet.len() == n && run.deviation.len() == n;
-        let deviation = if ok && !run.of_mix { m.order.iter().map(|&i| (m.station[i], m.frame.per_chord(run.deviation[i]))).collect() } else { vec![] };
-        let mut curvature = vec![];
-        if ok && !m.data_only {
-            for w in m.order.windows(2) {
-                let ((ci, ui), (cj, uj)) = (run.feet[w[0]], run.feet[w[1]]);
-                let (si, sj) = (m.station[w[0]], m.station[w[1]]);
-                let Some(curve) = run.curves.get(ci) else { continue };
-                // Within one section, the stretch between them; across a
-                // junction, the points alone.
-                let steps = if ci == cj { COMPARED_STEPS } else { 1 };
-                let t: Vec<f64> = (0..steps).map(|k| k as f64 / steps as f64).collect();
-                let params: Vec<f64> = t.iter().map(|f| if ci == cj { ui + (uj - ui) * f } else { ui }).collect();
-                let values = comb_values(curve, &params, quantity);
-                curvature.extend(t.iter().zip(values).map(|(f, v)| (si + (sj - si) * f, v * m.unit)).filter(|(_, v)| v.is_finite()));
-            }
-            if let Some(&last) = m.order.last() {
-                let (c, u) = run.feet[last];
-                if let Some(v) = run.curves.get(c).map(|curve| comb_values(curve, &[u], quantity)[0] * m.unit).filter(|v| v.is_finite()) {
-                    curvature.push((m.station[last], v));
-                }
-            }
-        }
+        let has = run.feet.len() == n && run.deviation.len() == n && !run.of_mix;
+        let deviation = if has { m.order.iter().map(|&i| (m.station[i], m.frame.per_chord(run.deviation[i]))).collect() } else { vec![] };
+        let at = |k: usize, f: f64| {
+            let s = m.station[m.order[k]];
+            m.order.get(k + 1).map_or(s, |&j| s + (m.station[j] - s) * f)
+        };
+        let curvature = values.iter().map(|&(k, f, v)| (at(k, f), v * m.unit)).collect();
         ComparedLines { label: run.label.clone(), deviation, curvature }
     }
+}
+
+/// The quantity along a compared run's curves from data point to data point
+/// in station `order`: (place in the order, share of the way to the next
+/// point, value in the units of the points). None where it is not measured
+/// against those points.
+fn values_of(run: &crate::plots::ComparedRun, order: &[usize], quantity: usize) -> Vec<(usize, f64, f64)> {
+    if run.feet.len() != order.len() {
+        return vec![];
+    }
+    let mut places: Vec<(usize, f64, usize, f64)> = vec![];
+    for (k, &i) in order.iter().enumerate() {
+        let (c, u) = run.feet[i];
+        // Within one section, the stretch to the next; across a junction
+        // and at the end, the point alone.
+        match order.get(k + 1).map(|&j| run.feet[j]).filter(|next| next.0 == c) {
+            Some((_, v)) => places.extend((0..COMPARED_STEPS).map(|s| s as f64 / COMPARED_STEPS as f64).map(|f| (k, f, c, u + (v - u) * f))),
+            None => places.push((k, 0.0, c, u)),
+        }
+    }
+    // A section's values in one go: the higher quantities are measured on
+    // a grid of the whole section each time.
+    let mut out = vec![];
+    for section in places.chunk_by(|a, b| a.2 == b.2) {
+        let Some(curve) = run.curves.get(section[0].2) else { continue };
+        let values = comb_values(curve, &section.iter().map(|p| p.3).collect::<Vec<_>>(), quantity);
+        out.extend(section.iter().zip(values).map(|(p, v)| (p.0, p.1, v)).filter(|p| p.2.is_finite()));
+    }
+    out
+}
+
+/// The compared runs' values ([`values_of`]), and what they were measured
+/// for: the runs, the order of the data points and the quantity. The same
+/// while the weights of a mix of them change.
+struct ComparedValues {
+    of: std::rc::Rc<Vec<crate::plots::ComparedRun>>,
+    order: Vec<usize>,
+    quantity: usize,
+    runs: Vec<Vec<(usize, f64, f64)>>,
 }
 
 /// A glide of the stretch in view.
@@ -808,6 +837,7 @@ pub struct Trace {
     /// The compared runs' lines, and what they were measured for: the
     /// compared runs, the shape and the quantity.
     compared: Option<((usize, Key, usize), Vec<ComparedLines>)>,
+    compared_values: Option<ComparedValues>,
     /// How often the outline's shape was measured (the tests read it).
     pub shapes: usize,
     pub drawn: Drawn,
@@ -826,6 +856,7 @@ impl Default for Trace {
             measured: None,
             sampled: None,
             compared: None,
+            compared_values: None,
             shapes: 0,
             drawn: Drawn::default(),
         }
@@ -1050,7 +1081,7 @@ impl Trace {
         let fitting = facts.state == State::Fitting;
         let quantity = plot.comb.quantity.min(SYMBOLS.len() - 1);
         let curvature = channels.iter().any(|c| c.0 == Channel::Curvature);
-        self.measure(ui, plot, probe, fitting, curvature);
+        self.measure(ui, plot, probe, fitting || facts.live, curvature);
         // The rectangles: each channel's title line and plot area, then the
         // axis row.
         let mut y = rect.top();
@@ -1184,11 +1215,22 @@ impl Trace {
             self.sampled = Some(Sampled { key: line_key, line: measured.line(quantity, (lo, hi), width) });
         }
         // The compared runs' lines, measured anew with them or the shape.
+        // (A mix's, while the profile shows them.)
         let compared_key = (std::rc::Rc::as_ptr(&plot.compared) as usize, measured.key, quantity);
-        if plot.compared.is_empty() {
-            self.compared = None;
+        if plot.compared.is_empty() || !plot.show_compared {
+            (self.compared, self.compared_values) = (None, None);
         } else if self.compared.as_ref().is_none_or(|(k, _)| *k != compared_key) {
-            let lines = plot.compared.iter().map(|run| ComparedLines::of(run, measured, quantity)).collect();
+            // (Before a fit there is no curve to set theirs beside.)
+            let order: &[usize] = if measured.data_only { &[] } else { &measured.order };
+            let same = |v: &ComparedValues| std::rc::Rc::ptr_eq(&v.of, &plot.compared) && v.quantity == quantity && v.order == order;
+            let values = self.compared_values.take().filter(same).unwrap_or_else(|| ComparedValues {
+                of: plot.compared.clone(),
+                order: order.to_vec(),
+                quantity,
+                runs: plot.compared.iter().map(|run| values_of(run, order, quantity)).collect(),
+            });
+            let lines = plot.compared.iter().zip(&values.runs).map(|(run, values)| ComparedLines::of(run, measured, values)).collect();
+            self.compared_values = Some(values);
             self.compared = Some((compared_key, lines));
         }
         let line = self.sampled.as_ref().map(|s| s.line.as_slice()).unwrap_or_default();
@@ -1256,7 +1298,8 @@ impl Trace {
                         .flat_map(|(_, l)| l.iter().enumerate())
                         .map(|(k, l)| (l.label.as_str(), l.curvature.as_slice(), plot.compared_ink == Some(k)))
                         .collect();
-                    paint_curvature(&painter, &clipped, p, area, measured, (line, &compared), dots, provisional, (lo, hi), to_x, &mut drawn);
+                    let compared = (compared.as_slice(), plot.compared_as_sources);
+                    paint_curvature(&painter, &clipped, p, area, measured, (line, compared), dots, provisional, (lo, hi), to_x, &mut drawn);
                 }
             }
         }
@@ -1496,7 +1539,7 @@ impl Trace {
             .filter(|(_, l)| !l.deviation.is_empty())
             .map(|(k, l)| (l.label.as_str(), l.deviation.iter().map(|(s, d)| Pos2::new(to_x(*s), to_y(*d))).collect(), ink == Some(k)))
             .collect();
-        let labels = paint_compared_lines(clipped, p, area, &compared, drawn);
+        let labels = paint_compared_lines(clipped, p, area, &compared, false, drawn);
         // The stems, or a band per pixel column where they crowd.
         let crowded = |k: usize| {
             let x = stems[k].1;
@@ -1840,15 +1883,19 @@ fn quantity_menu(ui: &mut Ui, p: &Palette, id: egui::Id, title: Rect, text: Rect
 }
 
 /// Compared runs' lines in a channel: thin phantom pencil lines (ink for
-/// the one whose row is under the pointer), under the channel's own marks.
+/// the one whose row is under the pointer), under the channel's own marks;
+/// the `sources` of a mix as on its profile, in the chord line's grey, the
+/// lit one over the others and alone with its label.
 /// Their labels, each at its line's right end in view, to draw over the
 /// marks ([`paint_compared_labels`]).
-fn paint_compared_lines<'a>(clipped: &egui::Painter, p: &Palette, area: Rect, lines: &[(&'a str, Vec<Pos2>, bool)], drawn: &mut Drawn) -> Vec<(f32, &'a str, egui::Color32)> {
+fn paint_compared_lines<'a>(clipped: &egui::Painter, p: &Palette, area: Rect, lines: &[(&'a str, Vec<Pos2>, bool)], sources: bool, drawn: &mut Drawn) -> Vec<(f32, &'a str, egui::Color32)> {
     let mut labels = vec![];
-    for (label, points, ink) in lines {
-        let color = if *ink { p.ink } else { p.pencil };
+    let lit_last = lines.iter().filter(|l| !(sources && l.2)).chain(lines.iter().filter(|l| sources && l.2));
+    for (label, points, ink) in lit_last {
+        let color = if *ink { p.ink } else if sources { p.rule } else { p.pencil };
         Line::Phantom.draw(clipped, points, Stroke::new(size::COMPARED_LINE, color), 0.0);
-        if let Some(end) = points.iter().filter(|q| q.x <= area.right() + 0.5 && q.x >= area.left() - 0.5).last() {
+        let end = points.iter().filter(|q| q.x <= area.right() + 0.5 && q.x >= area.left() - 0.5).last();
+        if let Some(end) = end.filter(|_| *ink || !sources) {
             labels.push((end.y, *label, color));
         }
         drawn.compared_lines += 1;
@@ -1899,7 +1946,7 @@ fn paint_curvature(
     p: &Palette,
     area: Rect,
     m: &Measured,
-    (line, compared): (&[(usize, Vec<(f64, f64)>)], &[(&str, &[(f64, f64)], bool)]),
+    (line, (compared, sources)): (&[(usize, Vec<(f64, f64)>)], (&[(&str, &[(f64, f64)], bool)], bool)),
     dots: bool,
     provisional: bool,
     (lo, hi): (f64, f64),
@@ -1943,7 +1990,7 @@ fn paint_curvature(
     // The compared runs' lines under the shown one.
     let lines: Vec<(&str, Vec<Pos2>, bool)> =
         compared.iter().map(|(label, l, ink)| (*label, l.iter().map(|(s, v)| Pos2::new(to_x(*s), to_y(law(*v)))).collect(), *ink)).collect();
-    let labels = paint_compared_lines(clipped, p, area, &lines, drawn);
+    let labels = paint_compared_lines(clipped, p, area, &lines, sources, drawn);
     // The line.
     for (k, l) in line {
         let points: Vec<Pos2> = l.iter().map(|(s, v)| Pos2::new(to_x(*s), to_y(law(*v)))).collect();

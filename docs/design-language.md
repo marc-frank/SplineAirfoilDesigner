@@ -1365,7 +1365,7 @@ tool and spend no new tokens: the radar chart is its one bold element.
   Show in project.
 - **The body** splits as Fitting's (`App::split_body` in `sheet.rs`, one
   helper for both): the sheet over the list of the mixes, the rule between them, its
-  height, folding and Ctrl+Shift+E the log's. No report column, no trace.
+  height, folding and Ctrl+Shift+E the log's. No report column.
 - **The sheet**: a title row (30, frame) with the mix's name in Title
   Bold, what it mixes on hover, "Run 7, 3 airfoils" in pencil where both
   fit whole, and at the right Export (the title row's whole-sheet action,
@@ -1377,7 +1377,12 @@ tool and spend no new tokens: the radar chart is its one bold element.
   its spoke, or its line under the pointer) in ink with its label, the
   only label. The legend strip is Fitting's, without Deviation and with
   Mixed airfoils last (two phantom arcs), which hides the sources, its other
-  choices shared with Fitting.
+  choices shared with Fitting. Under it Fitting's trace, of the curvature
+  alone, with its chevron, its drag rule, its linked probe and, in a short
+  sheet, its tab: the mix in sky and earth, the sources as in the profile,
+  each beside the place of the mix with its parameter. While the weights
+  are dragged the mix moves at once and the trace's scale at most ten
+  times a second.
 - **The airfoils mixed**, a group of the column between Weights and Mix:
   its head in Base Bold with Add airfoil (`Plus`) in the slot, then rows
   of 30 in the order of the spokes, the row lit from the profile or the
@@ -1402,7 +1407,7 @@ tool and spend no new tokens: the radar chart is its one bold element.
   (30, frame) with Mixes in Base Bold, the count in pencil, the filter with
   its tokens, then for the selected mixes New mix (`Plus`), Delete mix
   (`Delete`; not asked about, as undo takes it back) and Copy, apart from
-  them the hide chevron. Run and Mix (the thumbnail and the name, 240 at
+  them the hide chevron. Number (the mix's run number) and Mix (the thumbnail and the name, 240 at
   most) are pinned, then the measures with their numbers at the right and
   last what it is mixed of. Blank for the few frames until it is measured;
   an en dash where a measure does not apply, "sharp" for no radius. A click,

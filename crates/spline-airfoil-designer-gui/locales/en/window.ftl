@@ -22,7 +22,7 @@ window-open-airfoil-to-fit = Open an airfoil to fit it (Ctrl+O)
 window-no-fit-running = No fit is running
 window-select-run-first = Select a run in the log first
 window-no-filter-set = No filter is set
-window-run-column-always = The Run column always shows
+window-run-column-always = This column always shows
 
 ## Menus (app.rs): items
 
