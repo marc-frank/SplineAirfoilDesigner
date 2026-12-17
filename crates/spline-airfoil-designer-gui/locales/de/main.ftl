@@ -139,6 +139,7 @@ toggle-knots = Knoten
 toggle-comb = Krümmungskamm
 toggle-points = Krümmungspunkte
 toggle-deviation = Abweichung
+toggle-sources = Gemischte Profile
 
 prefs-appearance = Erscheinungsbild
 prefs-mode = Modus
@@ -215,6 +216,7 @@ sheet-export-tip = Angezeigte Kurve exportieren
 sheet-export-disabled-tip = Zum Exportieren zuerst das Profil anpassen
 sheet-control-polygon-tip = Kontrollpunkte und Kontrollpolygon jedes Abschnitts einblenden
 sheet-knots-tip = Knotenpositionen entlang jedes Abschnitts markieren
+sheet-sources-tip = Die gemischten Profile unter der Mischung einblenden
 
 plot-autoscale-tip = Ansicht zurücksetzen, sodass alle Daten sichtbar sind (Doppelklick ins Diagramm)
 plot-worst-offscreen-tip = Der ungünstigste Punkt liegt außerhalb der Ansicht. Zum Heranzoomen klicken oder Z drücken.

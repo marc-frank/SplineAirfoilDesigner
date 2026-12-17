@@ -807,8 +807,7 @@ fn undo_brings_back_the_name_of_its_mix() {
     assert_eq!(h.state().mix.name, "");
 }
 
-/// New mix, at the right of the title row while the mix on the sheet is
-/// not empty, adds an entry to the list: a draft with nothing chosen, in
+/// New mix, the plus in the bar over the list, adds an entry to the list: a draft with nothing chosen, in
 /// the same group, that becomes a mix of its own; the one before stays as
 /// it is, also where it was changed last. Undo goes back to it.
 #[test]
@@ -831,7 +830,13 @@ fn new_mix_adds_an_entry_to_the_list() {
     assert_eq!(app.mix_undo_text(), "&Undo new mix");
     assert_eq!(app.projects.run(root), Some(&first), "the one before stays");
     assert!(h.query_by_label("Add airfoils to mix").is_some(), "the invitation");
-    assert!(h.query_by_role_and_label(Role::Button, "New mix").is_none(), "empty already");
+    let plus = h.get_by_role_and_label(Role::Button, "New mix");
+    assert!(plus.accesskit_node().is_disabled(), "a new one already");
+    let plus = plus.rect();
+    let (bin, hide) = (rect_of(&h, "Delete mix"), rect_of(&h, "Hide the mixes"));
+    let table = h.state().regions.log.unwrap();
+    assert!(table.contains_rect(plus) && plus.bottom() <= table.top() + crate::theme::size::BAR_HEIGHT, "in the list's bar: {plus:?} {table:?}");
+    assert!(plus.right() < bin.left() && bin.right() < hide.left(), "{plus:?} {bin:?} {hide:?}");
     let list = h.state().regions.log.unwrap();
     let (new, old) = (rect_of(&h, draft), rect_of(&h, &format!("Root blend, run {root}")));
     assert!(list.contains_rect(new) && new.bottom() <= old.top() + 0.5, "the new entry over the old: {new:?} {old:?}");
@@ -856,19 +861,18 @@ fn new_mix_adds_an_entry_to_the_list() {
     assert!((h.state().mix_weights()[0].2 - 0.7).abs() < 1e-9);
 }
 
-/// A draft's bin lets it go: back to the newest mix, or an empty draft
+/// The bin lets a draft go: back to the newest mix, or an empty draft
 /// where there is none.
 #[test]
 fn a_draft_is_let_go_by_its_bin() {
     let (mut h, keys) = three_airfoils();
     h.state_mut().set_mode(Mode::Mixing);
     h.run_steps(3);
-    assert!(h.query_by_label("Delete New mix").is_none(), "nothing to let go");
+    assert!(h.get_by_role_and_label(Role::Button, "Delete mix").accesskit_node().is_disabled(), "nothing to let go");
     h.state_mut().choose_airfoil(keys[0]);
     h.run_steps(2);
     let bin = |h: &mut Harness<'static, App>| {
-        let name = format!("Delete {}", h.state().mix_name());
-        h.get_by_role_and_label(Role::Button, &name).click();
+        h.get_by_role_and_label(Role::Button, "Delete mix").click();
         h.run_steps(3);
     };
     bin(&mut h);
@@ -880,9 +884,9 @@ fn a_draft_is_let_go_by_its_bin() {
     assert_eq!(stored(&mut h).0, number);
 }
 
-/// The bin at a row's end deletes its mix, and the airfoil with it, without
-/// a question, and so do the row's menu and the Delete key; the one under
-/// it is opened where it was on the sheet. Undo brings each back, where it
+/// The bin in the list's bar deletes the mix on the sheet, and the airfoil
+/// with it, without a question, as the Delete key does, and a row's menu its
+/// own; the one under it is opened where it was on the sheet. Undo brings each back, where it
 /// was and as it was.
 #[test]
 fn a_mix_is_deleted_from_the_list() {
@@ -894,11 +898,12 @@ fn a_mix_is_deleted_from_the_list() {
     assert_eq!(mixes(&h), [third, second, first]);
     let all = holds(h.state());
     let project = h.state().projects.file.clone().unwrap();
+    // By its row's menu, the last of these buttons.
     let delete = |h: &mut Harness<'static, App>, number: u32| {
-        let name = format!("Delete {}", name_of(h, number));
-        let row = rect_of(h, &format!("{}, run {number}", name_of(h, number)));
-        let bin = rects_of(h, &name).into_iter().find(|r| (r.center().y - row.center().y).abs() < 1.0).expect("its bin");
-        crate::ui_tests::click_at(h, bin.center().x, bin.center().y);
+        let row = format!("{}, run {number}", name_of(h, number));
+        h.get_by_role_and_label(Role::Button, &row).click_secondary();
+        h.run_steps(3);
+        h.query_all_by_role_and_label(Role::Button, "Delete mix").last().unwrap().click();
         h.run_steps(3);
     };
     // One that is not on the sheet: the sheet stays.
@@ -922,6 +927,12 @@ fn a_mix_is_deleted_from_the_list() {
     h.run_steps(3);
     assert_eq!(mixes(&h), [second, first]);
     assert_eq!(stored(&mut h).0, second);
+    undo_key(&mut h, true);
+    assert_eq!(stored(&mut h).0, third);
+    h.get_by_role_and_label(Role::Button, "Delete mix").click();
+    h.run_steps(3);
+    assert_eq!(mixes(&h), [second, first]);
+    assert_eq!(stored(&mut h).0, second);
     // The last of the list: the one over it. By the menu.
     h.state_mut().adjust_mix(first);
     h.run_steps(2);
@@ -929,7 +940,7 @@ fn a_mix_is_deleted_from_the_list() {
     h.get_by_role_and_label(Role::Button, &row).click_secondary();
     h.run_steps(3);
     shot(&mut h, "mixing_list_menu");
-    h.get_by_role_and_label(Role::Button, "Delete mix").click();
+    h.query_all_by_role_and_label(Role::Button, "Delete mix").last().unwrap().click();
     h.run_steps(3);
     assert_eq!(mixes(&h), [second]);
     assert_eq!(stored(&mut h).0, second);
@@ -2930,4 +2941,33 @@ fn a_mix_is_stored_in_the_library() {
         println!("stored in {store:.1?}, the frame after {frame:.1?}, the next {:.1?}", start.elapsed() - store - frame);
     }
     stored(&mut h);
+}
+
+/// Mixed airfoils, the last toggle under the mix's profile, hides the lines
+/// of the airfoils mixed and shows them again; the mix and the view stay,
+/// and the choice is kept between sessions.
+#[test]
+fn the_mixed_airfoils_are_hidden() {
+    let mut h = three_mixed();
+    let lines = |h: &Harness<'static, App>| (h.state().mix.plot.drawn.compared.len(), h.state().mix.plot.drawn.curve.len());
+    let view = |h: &Harness<'static, App>| h.state().mix.plot.drawn.curve.clone();
+    let (shown, at) = (lines(&h), view(&h));
+    assert_eq!(shown, (3, 2));
+    let legend = h.state().regions.legend;
+    assert!(legend.contains_rect(rect_of(&h, "Mixed airfoils")));
+    h.get_by_label("Mixed airfoils").click();
+    h.run_steps(3);
+    assert_eq!((lines(&h), view(&h)), ((0, 2), at.clone()));
+    shot(&mut h, "mixing_sources_hidden");
+    h.state_mut().mix.plot.show_compared = true;
+    h.state_mut().load_display();
+    assert!(!h.state().mix.plot.show_compared, "kept");
+    h.run_steps(2);
+    h.get_by_label("Mixed airfoils").click();
+    h.run_steps(3);
+    assert_eq!((lines(&h), view(&h)), (shown, at));
+    // Fitting's strip has none.
+    h.state_mut().set_mode(Mode::Fitting);
+    h.run_steps(3);
+    assert!(h.query_by_label("Mixed airfoils").is_none());
 }

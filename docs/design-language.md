@@ -1368,15 +1368,14 @@ tool and spend no new tokens: the radar chart is its one bold element.
 - **The sheet**: a title row (30, frame) with the mix's name in Title
   Bold, what it mixes on hover, "Run 7, 3 airfoils" in pencil where both
   fit whole, and at the right Export (the title row's whole-sheet action,
-  as Fitting's), before it New mix while the mix is in the project (a push
-  button in words, as the column's plus adds an airfoil to this one). The
-  profile is the main plot a second time
+  as Fitting's). The profile is the main plot a second time
   (`MainPlot::of_sources`, its own view): the mix in ink at the curve
   width with the marks the legend strip shows, the chord line, no data
   points; the fits mixed are compared runs drawn `Phantom` in `rule`, the
   chord line's grey, so they stay behind the mix; the one lit (its row,
   its spoke, or its line under the pointer) in ink with its label, the
-  only label. The legend strip is Fitting's, without Deviation, its
+  only label. The legend strip is Fitting's, without Deviation and with
+  Mixed airfoils last (two phantom arcs), which hides the sources, its other
   choices shared with Fitting.
 - **The airfoils mixed**, a group of the column between Weights and Mix:
   its head in Base Bold with Add airfoil (`Plus`) in the slot, then rows
@@ -1396,8 +1395,10 @@ tool and spend no new tokens: the radar chart is its one bold element.
   notice without a button says which fits the stored mix named are gone
   and replaced by the airfoil's newest.
 - **The list of the mixes** in the log's place: a bar row (30, frame) with
-  Mixes in Base Bold, the count in pencil and the hide chevron at its
-  right, as the log's; the heads (34, frame, the log's head style, a rule
+  Mixes in Base Bold, the count in pencil and at its right, where the log
+  has its actions, New mix (`Plus`) and Delete mix (`Delete`; not asked
+  about, as undo takes it back), both of the row selected, apart from them
+  the hide chevron; the heads (34, frame, the log's head style, a rule
   under them, not sorted: the newest first); rows of 30 banded, filled
   under the pointer and selected as the log's (`log::row_fill`), the mix
   on the sheet selected. A row, packed from the left: the thumbnail, the
@@ -1405,9 +1406,7 @@ tool and spend no new tokens: the radar chart is its one bold element.
   where it is, its max camber and where it is, and its leading-edge
   radius (numbers at the right of their columns; an en dash where one
   does not apply, "sharp" for no radius; blank for the few frames until
-  it is measured), and at the list's right edge the bin that deletes it
-  (`Delete`; not asked about, as undo takes it back). A click opens the
-  mix, a right-click has Duplicate mix, Show in project and Delete mix
+  it is measured). A click opens the mix, a right-click has Duplicate mix, Show in project and Delete mix
   too. A new mix is a row at once, over the others: its name, an en dash
   for its run, what it is made of so far. Narrow, what it is mixed of is cut to 140 first, then the
   places and the radius go, then the other values, then the thumbnail.

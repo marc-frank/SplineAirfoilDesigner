@@ -88,6 +88,7 @@ mixing-title-run = Lauf { $run }, { $airfoils }
 # Der Knopf rechts in der Titelzeile.
 mixing-new = Neue Mischung
 mixing-new-tip = Eine weitere Mischung beginnen: Diese bleibt in der Liste
+mixing-new-why = Die Mischung auf dem Blatt ist schon eine neue: Profile hinzufügen
 mixing-status-new = Neue Mischung
 mixing-export-tip = Die Mischung exportieren
 # Die Linie einer Quelle im Profil, beim Überfahren ($fit: mixing-fit-item).
@@ -105,10 +106,10 @@ mixing-mixes-count =
     }
 # Die Zeile des Entwurfs in der Liste, für Bildschirmleser benannt.
 mixing-draft-item = { $name }, noch nicht im Projekt
-# Der Papierkorb am Ende einer Zeile, für Bildschirmleser benannt, und seine Tooltips: für eine gespeicherte Mischung, für den Entwurf.
-mixing-delete-of = { $name } löschen
-mixing-delete-tip = Diese Mischung aus dem Projekt löschen. Rückgängig (Strg+Z) holt sie zurück
+# Die Tooltips des Papierkorbs in der Leiste der Liste: für eine gespeicherte Mischung, für den Entwurf, ohne beides.
+mixing-delete-tip = Die ausgewählte Mischung aus dem Projekt löschen. Rückgängig (Strg+Z) holt sie zurück
 mixing-discard-tip = Diesen Entwurf verwerfen
+mixing-delete-none = Keine Mischung zum Löschen
 mixing-run = Lauf { $run }
 mixing-hide-table = Mischungen ausblenden (Strg+Umschalt+E)
 mixing-show-table = Mischungen einblenden (Strg+Umschalt+E)

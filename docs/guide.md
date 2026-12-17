@@ -58,7 +58,7 @@ What SplineAirfoilDesigner does, feature by feature. The
   airfoils mixed with their weights and locks (a chevron chooses the fit
   where an airfoil has several), and the mix's thickness, camber,
   leading-edge radius and junctions; the mix's profile over its sources
-  with Fitting's legend strip; under it the list of all mixes of the
+  with Fitting's legend strip, where Mixed airfoils hides the sources; under it the list of all mixes of the
   project, where a click opens one again. Each airfoil is mixed as it
   lies, so one that is neither normalized nor
   aligned is marked, to be aligned first (Edit > Align). A row, a spoke or a source's line under the
@@ -66,11 +66,11 @@ What SplineAirfoilDesigner does, feature by feature. The
   names by weight until you type one. As soon as two airfoils mix, the mix
   is in the project as an airfoil of its own, its run naming the runs it
   was mixed of, and every change goes with it; the column says where it
-  is, and Show in project opens it there. New mix, at the top right, adds
-  another entry to the list, and the one before stays. A click on a mix in
+  is, and Show in project opens it there. The plus over the list adds
+  another entry to it, and the one before stays. A click on a mix in
   the list, or Adjust mix (in the report of a stored mix, on its row in
   the log or in Runs), opens it again with its weights and locks; the bin
-  at its row's end, or Delete, deletes it, and Duplicate mix in its
+  over the list, or Delete, deletes it, and Duplicate mix in its
   right-click menu copies it. Where a fit it was mixed of was made again
   or deleted since, the stored mix stays as it was until you click Update
   mix. A mix of aligned airfoils need not have its own nose at (0, 0):

@@ -1346,6 +1346,8 @@ pub struct MainPlot {
     /// profile): drawn in the chord line's `rule` rather than pencil, so
     /// the mix stands out, and labelled only while lit (in ink).
     pub compared_as_sources: bool,
+    /// Whether the compared lines are drawn (the Mixing view's toggle).
+    pub show_compared: bool,
     /// The plot's id among the window's plots ("main_plot", "mix_plot"):
     /// its view, its keys and its chips' ids are its own.
     pub name: &'static str,
@@ -1395,6 +1397,7 @@ impl Default for MainPlot {
             compared_note: None,
             compared_ink: None,
             compared_as_sources: false,
+            show_compared: true,
             name: "main_plot",
             probe_pinned: false,
             data_stamp: 0,
@@ -1915,7 +1918,7 @@ impl MainPlot {
         // 7. Compared runs: thin phantom lines under the curve, in pencil
         // (ink while their row is under the pointer), each labelled at
         // its trailing edge.
-        if !self.compared.is_empty() {
+        if self.show_compared && !self.compared.is_empty() {
             self.paint_compared(c, p, &mut drawn);
             drawn.layers.push("compared runs");
         }
@@ -2570,6 +2573,7 @@ pub enum Swatch {
     Comb,
     Points,
     Deviation,
+    Sources,
 }
 
 /// How a swatch is drawn: in colour or as a grey outline, and the fill of
@@ -2628,6 +2632,11 @@ impl Swatch {
                     painter.circle_stroke(at(4.5, 6.0), size::EXTREMUM_DOT / 2.0 - thin / 2.0, Stroke::new(thin, grey));
                 }
                 painter.circle_stroke(at(11.5, 6.0), size::INFLECTION_RING / 2.0 - 0.75, Stroke::new(Line::Medium.width(), pick(p.section(1))));
+            }
+            Swatch::Sources => {
+                for lift in [8.0, 3.0] {
+                    Line::Phantom.draw(painter, &arc(lift), Stroke::new(thin, pick(p.pencil)), 0.0);
+                }
             }
             Swatch::Deviation => {
                 let base = arc(2.0);

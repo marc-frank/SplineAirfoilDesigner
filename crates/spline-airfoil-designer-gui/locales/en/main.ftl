@@ -139,6 +139,7 @@ toggle-knots = Knots
 toggle-comb = Curvature comb
 toggle-points = Curvature points
 toggle-deviation = Deviation
+toggle-sources = Mixed airfoils
 
 prefs-appearance = Appearance
 prefs-mode = Mode
@@ -214,6 +215,7 @@ sheet-export-tip = Export the shown curve
 sheet-export-disabled-tip = Fit the airfoil first to export
 sheet-control-polygon-tip = Show control points and control polygons for each section
 sheet-knots-tip = Mark knot locations along each section
+sheet-sources-tip = Show the airfoils mixed under the mix
 
 plot-autoscale-tip = Reset view to fit all data (double-click plot)
 plot-worst-offscreen-tip = Worst point is off-screen. Click or press Z to zoom to it.
