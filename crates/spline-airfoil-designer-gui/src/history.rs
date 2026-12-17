@@ -124,6 +124,14 @@ impl<T: Clone + PartialEq> History<T> {
         })
     }
 
+    /// Makes the last two steps one, from where the first began.
+    pub fn join_last(&mut self) {
+        if self.index >= 2 && self.pending.is_none() {
+            self.index -= 1;
+            self.states.remove(self.index);
+        }
+    }
+
     /// Stores the values a restore actually set (limits may clamp them).
     pub fn restored(&mut self, actual: T) {
         self.states[self.index] = actual;

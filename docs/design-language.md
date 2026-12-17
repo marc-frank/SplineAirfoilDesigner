@@ -1032,7 +1032,8 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   attention" ("No run needs attention" with none at all). A row revealed
   within a page of the view scrolls just into it with a row's margin;
   farther (F8, a chart click) it comes a third of the way down.
-- **Heads** (34, frame): Base ink on up to two lines broken where the head
+- **Heads** (34, frame): Base ink, on one line each where the table has the
+  room for all its columns so, else on up to two lines broken where the head
   is narrowest, left over text and right over numbers, ending where the
   numbers end (`NUMBER_RIGHT`, 22 in from the column's edge: left of the
   funnel's box, which never covers a head); two lines stand in the
@@ -1394,22 +1395,21 @@ tool and spend no new tokens: the radar chart is its one bold element.
   airfoil is gone has a row after the others, without a thumbnail. A
   notice without a button says which fits the stored mix named are gone
   and replaced by the airfoil's newest.
-- **The list of the mixes** in the log's place: a bar row (30, frame) with
-  Mixes in Base Bold, the count in pencil and at its right, where the log
-  has its actions, New mix (`Plus`) and Delete mix (`Delete`; not asked
-  about, as undo takes it back), both of the row selected, apart from them
-  the hide chevron; the heads (34, frame, the log's head style, a rule
-  under them, not sorted: the newest first); rows of 30 banded, filled
-  under the pointer and selected as the log's (`log::row_fill`), the mix
-  on the sheet selected. A row, packed from the left: the thumbnail, the
-  name, the run, what it is mixed of in pencil, its max thickness and
-  where it is, its max camber and where it is, and its leading-edge
-  radius (numbers at the right of their columns; an en dash where one
-  does not apply, "sharp" for no radius; blank for the few frames until
-  it is measured). A click opens the mix, a right-click has Duplicate mix, Show in project and Delete mix
-  too. A new mix is a row at once, over the others: its name, an en dash
-  for its run, what it is made of so far. Narrow, what it is mixed of is cut to 140 first, then the
-  places and the radius go, then the other values, then the thumbnail.
+- **The list of the mixes** in the log's place is the log's table
+  (`grid.rs`, filled by `mix_list.rs` as `log.rs` fills it with the runs):
+  heads, rows, sort, filter, column menus, selection, keys and scroll bars
+  are one component, so a change to one is a change to both. A bar row
+  (30, frame) with Mixes in Base Bold, the count in pencil, the filter with
+  its tokens, then for the selected mixes New mix (`Plus`), Delete mix
+  (`Delete`; not asked about, as undo takes it back) and Copy, apart from
+  them the hide chevron. Run and Mix (the thumbnail and the name, 240 at
+  most) are pinned, then the measures with their numbers at the right and
+  last what it is mixed of. Blank for the few frames until it is measured;
+  an en dash where a measure does not apply, "sharp" for no radius. A click,
+  or a move with the keys, opens the mix; a right-click has Adjust mix,
+  Duplicate mix, Show in project, Copy and Delete mix. A new mix is a row at
+  once, over the others: Draft for its run, its name, what it is made of so
+  far.
 - **The Add airfoil list**: a popover under its button, 380 wide or the
   button's width, a clearable search field focused at once and 26 rows
   (12 in view, `ScrollArea::show_rows`): thumbnail, name, the count of

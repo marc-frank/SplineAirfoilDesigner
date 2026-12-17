@@ -83,6 +83,8 @@ pub(crate) static LOG: Spec = Spec {
     label: column_label,
     help: column_tip,
     order: crate::runs::default_order,
+    sort: (RUN_COLUMN, true),
+    name_max: f32::INFINITY,
     compared: RMS_DEVIATION_COLUMN,
     plotted: true,
     texts: Texts {
@@ -91,6 +93,7 @@ pub(crate) static LOG: Spec = Spec {
         invert_tip: "runlog-invert-tip",
         not_tip: "runlog-token-not-tip",
         comparison_tip: "runlog-token-comparison-tip",
+        unused: "runlog-not-used",
         unused_tip: "runlog-not-used-tip",
         reset_tip: "log-reset-columns-tip",
     },
@@ -2225,7 +2228,7 @@ impl App {
         for &c in &settings {
             tops.push(tops.last().unwrap() + height(c));
         }
-        let widths = self.explorer.grid.widths(ui, table, run_inset(table), profiles);
+        let widths = self.explorer.grid.widths(ui, table, run_inset(table), profiles, false);
         let font = FontId::proportional(typeface::BASE);
         let bold = crate::fonts::bold_id(typeface::BASE);
         // The corner: Only differences, then the chevron for all airfoils.

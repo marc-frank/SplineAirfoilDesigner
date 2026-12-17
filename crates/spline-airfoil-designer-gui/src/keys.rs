@@ -17,7 +17,7 @@ pub struct Group {
 const BROWSERS_OWN: [&str; 5] = ["Ctrl+N", "Ctrl+Shift+N", "Ctrl+1", "Ctrl+2", "Alt+F4"];
 
 /// The groups, in the order the window lists them.
-pub const GROUPS: [Group; 12] = [
+pub const GROUPS: [Group; 13] = [
     Group {
         name: "keys-group-anywhere",
         keys: &[
@@ -74,6 +74,20 @@ pub const GROUPS: [Group; 12] = [
             ("keys-log-filter-remove", "Backspace or Delete"),
             ("keys-log-filter-keep", "Enter in the filter"),
             ("keys-log-filter-clear", "Esc in the filter"),
+        ],
+    },
+    Group {
+        name: "keys-group-mixes",
+        keys: &[
+            ("keys-mixes-move", "Down, Up"),
+            ("keys-mixes-range", "Shift with a move"),
+            ("keys-mixes-focus-only", "Ctrl with a move"),
+            ("keys-mixes-toggle", "Ctrl+Space"),
+            ("keys-mixes-open", "Enter"),
+            ("keys-mixes-select-all", "Ctrl+A"),
+            ("keys-mixes-copy", "Ctrl+C"),
+            ("keys-mixes-delete", "Delete"),
+            ("keys-mixes-filter", "Ctrl+F or /"),
         ],
     },
     Group {

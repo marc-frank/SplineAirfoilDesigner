@@ -14,8 +14,10 @@ use eframe::egui;
 use crate::app::App;
 use spline_airfoil_designer::project::AirfoilKey;
 use crate::explorer::Row;
+use crate::mix_list::{MixRow, MADE_COLUMN, MIXES, THICKNESS_COLUMN};
 use crate::mixing::Mode;
-use crate::ui_tests::{drag, finish, harness, key, naca_airfoils, rects_of, shot, three_airfoils};
+use crate::runs::{AIRFOIL_COLUMN, RUN_COLUMN};
+use crate::ui_tests::{click_at, drag, finish, harness, key, naca_airfoils, rects_of, shot, three_airfoils};
 
 /// The sum of the weights mixed.
 fn mixed_sum(app: &App) -> f64 {
@@ -247,6 +249,67 @@ fn another(h: &mut Harness<'static, App>, keys: &[AirfoilKey]) -> u32 {
     stored(h).0
 }
 
+/// The rows of the list as they were drawn last.
+fn listed(h: &Harness<'static, App>) -> Vec<MixRow> {
+    h.state().mix.list.as_ref().expect("the list was drawn").order.clone()
+}
+
+/// The stored mixes the list showed last, by run.
+fn listed_mixes(h: &Harness<'static, App>) -> Vec<u32> {
+    listed(h).into_iter().filter_map(|row| if let MixRow::Stored(n) = row { Some(n) } else { None }).collect()
+}
+
+/// The selected rows of the list.
+fn selected(h: &Harness<'static, App>) -> Vec<MixRow> {
+    h.state().mix.selected.iter().copied().collect()
+}
+
+/// Where `row` of the list is.
+fn row_rect(h: &Harness<'static, App>, row: MixRow) -> egui::Rect {
+    let grid = &h.state().mix.grid;
+    let at = listed(h).iter().position(|r| *r == row).unwrap_or_else(|| panic!("{row:?} is not listed"));
+    let top = grid.table_rect.top() + crate::grid::HEAD + at as f32 * crate::grid::ROW - grid.scrolled;
+    egui::Rect::from_min_size(egui::pos2(grid.table_rect.left(), top), egui::vec2(grid.table_rect.width(), crate::grid::ROW))
+}
+
+/// Clicks `row` of the list with `button`, `modifiers` held.
+fn click_row(h: &mut Harness<'static, App>, row: MixRow, button: egui::PointerButton, modifiers: egui::Modifiers) {
+    let pos = row_rect(h, row).left_center() + egui::vec2(60.0, 0.0);
+    h.input_mut().events.push(egui::Event::PointerMoved(pos));
+    h.input_mut().events.push(egui::Event::ModifiersChanged(modifiers));
+    h.run_steps(1);
+    for pressed in [true, false] {
+        h.input_mut().events.push(egui::Event::PointerButton { pos, button, pressed, modifiers });
+        h.run_steps(1);
+    }
+    h.input_mut().events.push(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
+    h.run_steps(3);
+}
+
+/// Clicks `item` of the menu of stored mix `number`'s row, the last of the
+/// nodes of that name.
+fn row_menu(h: &mut Harness<'static, App>, number: u32, item: &str) {
+    click_row(h, MixRow::Stored(number), egui::PointerButton::Secondary, egui::Modifiers::NONE);
+    h.query_all_by_role_and_label(Role::Button, item).last().unwrap_or_else(|| panic!("no {item:?}")).click();
+    h.run_steps(3);
+}
+
+/// Three mixes of two airfoils, the first with the weight 0.2 of naca2412
+/// (beside naca0012, which has no camber), then 0.45 and 0.7, the last on
+/// the sheet: their runs.
+fn three_mixes() -> (Harness<'static, App>, [u32; 3]) {
+    let (mut h, keys) = three_airfoils();
+    h.state_mut().set_mode(Mode::Mixing);
+    h.run_steps(3);
+    let numbers = [0.2, 0.45, 0.7].map(|weight| {
+        another(&mut h, &keys[..2]);
+        assert!(h.state_mut().set_mix_weight(0, weight));
+        stored(&mut h).0
+    });
+    h.run_steps(6);
+    (h, numbers)
+}
+
 /// One airfoil is no mix; the second makes one, which is in the project at
 /// once as an airfoil with the mix as its run, named by its name; the third
 /// changes it there, under its numbers. Fewer than two leave it as it was.
@@ -399,8 +462,7 @@ fn a_drag_is_stored_when_it_ends() {
 fn the_mixing_view_keeps_the_rules() {
     use crate::theme::{size, ThemeMode};
     let mut h = three_mixed();
-    let (number, _) = stored(&mut h);
-    let row = format!("{}, run {number}", name_of(&h, number));
+    stored(&mut h);
     for mode in [ThemeMode::Dark, ThemeMode::Light] {
         h.state_mut().set_theme(Some(mode), None);
         h.run_steps(3);
@@ -410,8 +472,6 @@ fn the_mixing_view_keeps_the_rules() {
                 let (rect, name) = (node.rect(), node.accesskit_node().label().unwrap_or_default());
                 let height = match () {
                     _ if rect.top() < size::MENU_BAR_HEIGHT => size::MENU_BAR_HEIGHT - 1.0,
-                    // A row of the list.
-                    _ if name == row => size::BAR_HEIGHT,
                     _ => size::CONTROL_HEIGHT,
                 };
                 assert_eq!(rect.height(), height, "{role:?} {name:?} at {rect:?}");
@@ -780,6 +840,7 @@ fn undo_brings_back_the_name_of_its_mix() {
     h.state_mut().mix.name = "Tip blend".into();
     assert_eq!(stored(&mut h).0, tip);
     h.state_mut().adjust_mix(root);
+    assert!(h.state_mut().set_mix_weight(0, 0.5));
     h.run_steps(2);
     h.state_mut().adjust_mix(tip);
     h.run_steps(2);
@@ -819,8 +880,7 @@ fn new_mix_adds_an_entry_to_the_list() {
     h.state_mut().mix.name = "Root blend".into();
     let (root, _) = stored(&mut h);
     let first = h.state().projects.run(root).unwrap().clone();
-    let draft = "New mix, not in the project yet";
-    assert!(h.query_by_label(draft).is_none());
+    assert_eq!(listed(&h), [MixRow::Stored(root)]);
     h.get_by_role_and_label(Role::Button, "New mix").click();
     h.run_steps(3);
     let app = h.state();
@@ -838,8 +898,9 @@ fn new_mix_adds_an_entry_to_the_list() {
     assert!(table.contains_rect(plus) && plus.bottom() <= table.top() + crate::theme::size::BAR_HEIGHT, "in the list's bar: {plus:?} {table:?}");
     assert!(plus.right() < bin.left() && bin.right() < hide.left(), "{plus:?} {bin:?} {hide:?}");
     let list = h.state().regions.log.unwrap();
-    let (new, old) = (rect_of(&h, draft), rect_of(&h, &format!("Root blend, run {root}")));
-    assert!(list.contains_rect(new) && new.bottom() <= old.top() + 0.5, "the new entry over the old: {new:?} {old:?}");
+    assert_eq!(listed(&h), [MixRow::Draft, MixRow::Stored(root)], "the new entry over the old");
+    assert!(list.contains_rect(row_rect(&h, MixRow::Draft)) && rect_of(&h, "Draft").intersects(row_rect(&h, MixRow::Draft)));
+    assert_eq!(selected(&h), [MixRow::Draft]);
     shot(&mut h, "mixing_new_mix_started");
     // Again: the same empty draft.
     h.state_mut().new_mix();
@@ -849,7 +910,7 @@ fn new_mix_adds_an_entry_to_the_list() {
     }
     let (second, _) = stored(&mut h);
     assert_eq!(mixes(&h), [second, root]);
-    assert!(h.query_by_label(draft).is_none());
+    assert_eq!(listed(&h), [MixRow::Stored(second), MixRow::Stored(root)]);
     assert_eq!(h.state().projects.run(root), Some(&first));
     shot(&mut h, "mixing_new_mix");
     // Back: the second airfoil, the first, New mix.
@@ -899,13 +960,7 @@ fn a_mix_is_deleted_from_the_list() {
     let all = holds(h.state());
     let project = h.state().projects.file.clone().unwrap();
     // By its row's menu, the last of these buttons.
-    let delete = |h: &mut Harness<'static, App>, number: u32| {
-        let row = format!("{}, run {number}", name_of(h, number));
-        h.get_by_role_and_label(Role::Button, &row).click_secondary();
-        h.run_steps(3);
-        h.query_all_by_role_and_label(Role::Button, "Delete mix").last().unwrap().click();
-        h.run_steps(3);
-    };
+    let delete = |h: &mut Harness<'static, App>, number: u32| row_menu(h, number, "Delete mix");
     // One that is not on the sheet: the sheet stays.
     let name = name_of(&h, second);
     delete(&mut h, second);
@@ -936,9 +991,7 @@ fn a_mix_is_deleted_from_the_list() {
     // The last of the list: the one over it. By the menu.
     h.state_mut().adjust_mix(first);
     h.run_steps(2);
-    let row = format!("{}, run {first}", name_of(&h, first));
-    h.get_by_role_and_label(Role::Button, &row).click_secondary();
-    h.run_steps(3);
+    click_row(&mut h, MixRow::Stored(first), egui::PointerButton::Secondary, egui::Modifiers::NONE);
     shot(&mut h, "mixing_list_menu");
     h.query_all_by_role_and_label(Role::Button, "Delete mix").last().unwrap().click();
     h.run_steps(3);
@@ -970,14 +1023,20 @@ fn delete_is_for_the_list_shown() {
     h.run_steps(2);
     key(&mut h, egui::Key::Delete, egui::Modifiers::NONE);
     assert_eq!(mixes(&h), [number]);
-    // A row with the keys: that mix, not the one on the sheet.
+    // The filter's text is edited too.
     h.state_mut().set_explorer_visible(true);
+    h.run_steps(2);
+    key(&mut h, egui::Key::F, egui::Modifiers::COMMAND);
+    h.run_steps(2);
+    key(&mut h, egui::Key::Delete, egui::Modifiers::NONE);
+    assert_eq!(mixes(&h), [number]);
+    // The selected mix, not the one on the sheet.
     h.state_mut().duplicate_mix(number);
     let (copy, _) = stored(&mut h);
     h.run_steps(2);
-    let row = format!("{}, run {number}", name_of(&h, number));
-    h.get_by_role_and_label(Role::Button, &row).focus();
-    h.run_steps(3);
+    click_row(&mut h, MixRow::Stored(number), egui::PointerButton::Primary, egui::Modifiers::COMMAND);
+    click_row(&mut h, MixRow::Stored(copy), egui::PointerButton::Primary, egui::Modifiers::COMMAND);
+    assert_eq!((selected(&h), stored(&mut h).0), (vec![MixRow::Stored(number)], copy));
     key(&mut h, egui::Key::Delete, egui::Modifiers::NONE);
     h.run_steps(2);
     assert_eq!(mixes(&h), [copy], "{}", h.state().status);
@@ -1043,12 +1102,12 @@ fn the_legend_strip_in_mixing_has_no_deviation() {
 fn the_list_of_mixes_hides_as_the_log_does() {
     let mut h = three_mixed();
     assert!(h.state().regions.log.is_some());
-    assert_eq!(h.query_all_by_label("Max thickness").count(), 2, "the Mix group's fact and the list's head");
+    assert_eq!(h.state().mix.grid.sections.len(), 8);
     h.get_by_label("Hide the mixes").click();
     h.run_steps(3);
     assert!(!h.state().explorer_visible && h.state().regions.log.is_none());
     assert!(h.query_by_role_and_label(Role::TextInput, "Weight of naca0012").is_some());
-    assert_eq!(h.query_all_by_label("Max thickness").count(), 1);
+
     assert!(h.query_by_label("Show the project explorer").is_none(), "named for the mixes in Mixing");
     h.get_by_label("Show the mixes").click();
     h.run_steps(3);
@@ -1656,8 +1715,8 @@ fn the_list_says_what_each_mix_is_and_measures() {
     let said = list(&h);
     let numbers: Vec<u32> = h.state().projects.runs().iter().filter(|r| r.is_mix()).map(|r| r.number).collect();
     assert_eq!(numbers.len(), 3);
-    let runs: Vec<String> = said.iter().filter(|t| t.starts_with("Run ")).cloned().collect();
-    assert_eq!(runs, numbers.iter().rev().map(|n| format!("Run {n}")).collect::<Vec<_>>(), "the newest first");
+    assert_eq!(listed_mixes(&h), numbers.iter().rev().copied().collect::<Vec<_>>(), "the newest first");
+    assert!(numbers.iter().all(|n| said.contains(&n.to_string())), "{said:?}");
     assert!(said.iter().any(|t| t == "3 mixes"), "{said:?}");
     for number_of in &numbers {
         let run = h.state().projects.run(*number_of).unwrap().clone();
@@ -1682,12 +1741,7 @@ fn a_click_on_a_mix_in_the_list_opens_it() {
     let keys: Vec<_> = h.state().mix.chosen.iter().map(|c| c.airfoil).collect();
     let (first, _) = stored(&mut h);
     let second = another(&mut h, &keys[..2]);
-    let row = |h: &Harness<'static, App>, n: u32| format!("{}, run {n}", name_of(h, n));
-    let click = |h: &mut Harness<'static, App>, n: u32| {
-        let label = row(h, n);
-        h.get_by_role_and_label(Role::Button, &label).click();
-        h.run_steps(3);
-    };
+    let click = |h: &mut Harness<'static, App>, n: u32| click_row(h, MixRow::Stored(n), egui::PointerButton::Primary, egui::Modifiers::NONE);
     click(&mut h, first);
     assert_eq!(stored(&mut h).0, first);
     assert!((h.state().mix_weights()[0].2 - 1.0 / 3.0).abs() < 1e-9);
@@ -1703,36 +1757,236 @@ fn a_click_on_a_mix_in_the_list_opens_it() {
     click(&mut h, first);
     assert!((h.state().mix_weights()[0].2 - 0.8).abs() < 1e-9);
     // A right-click: Show in project.
-    let label = row(&h, second);
-    h.get_by_role_and_label(Role::Button, &label).click_secondary();
-    h.run_steps(3);
-    h.query_all_by_role_and_label(Role::Button, "Show in project").last().unwrap().click();
-    h.run_steps(3);
+    row_menu(&mut h, second, "Show in project");
     assert_eq!((h.state().mode, h.state().projects.shown_run), (Mode::Fitting, Some(second)));
 }
 
-/// The table's heads stand on one line each where there is room for all
-/// its columns so; a narrower table breaks the long ones before it gives
-/// up a column.
+/// The list has the log's table: a click on a head sorts by its column, and
+/// the filter field, reached by Ctrl+F, leaves the mixes that match, a
+/// comparison by the max thickness; the draft and the sheet stay. Another
+/// mix opened that the filters hide clears them.
 #[test]
-fn the_table_s_heads_take_one_line_where_there_is_room() {
-    const HEADS: [&str; 5] = ["Max thickness", "Thickness position", "Max camber", "Camber position", "Leading-edge radius"];
-    let mut h = three_mixed();
-    let heights = |h: &mut Harness<'static, App>, width: f32| {
-        h.set_size(egui::vec2(width, 950.0));
-        h.run_steps(4);
-        let column = h.state().mix.column_rect.unwrap();
-        // (The mix column's facts say Max thickness too.)
-        HEADS.map(|head| rects_of(h, head).into_iter().find(|r| !column.contains(r.center())).map(|r| r.height()))
+fn the_list_sorts_and_filters() {
+    let (mut h, [first, second, third]) = three_mixes();
+    assert_eq!(listed_mixes(&h), [third, second, first]);
+    let head = |h: &Harness<'static, App>, column: usize| h.state().mix.grid.sections.iter().find(|s| s.0 == column).expect("its head").1;
+    let click_head = |h: &mut Harness<'static, App>, column: usize| {
+        let at = head(h, column);
+        click_at(h, at.left() + 12.0, at.center().y);
+        h.run_steps(2);
     };
-    let one = |height: &Option<f32>| height.is_some_and(|r| r < 1.5 * crate::theme::typeface::BASE_LINE);
-    let wide = heights(&mut h, 1500.0);
-    assert!(wide.iter().all(one), "{wide:?}");
+    const CAMBER: usize = THICKNESS_COLUMN + 2;
+    click_head(&mut h, CAMBER);
+    assert_eq!(h.state().mix.grid.sort, (CAMBER, true));
+    assert_eq!(listed_mixes(&h), [first, second, third], "the least cambered first");
+    click_head(&mut h, CAMBER);
+    assert_eq!(listed_mixes(&h), [third, second, first]);
+    assert_eq!(h.state().explorer.grid.sort, (RUN_COLUMN, true), "the log's is its own");
+    // Numbers as the percent they show: a condition on the camber.
+    h.state_mut().mix.grid.filters.said.insert(CAMBER, ">0.5".into());
+    h.state_mut().mix.grid.filters.excluded.insert(CAMBER, Default::default());
+    h.run_steps(2);
+    assert_eq!(listed_mixes(&h), [third, second]);
+    assert!(h.query_by_label("2 of 3 mixes").is_some() && h.query_by_label("Max camber > 0.5").is_some(), "its token");
+    h.state_mut().mix.grid.filters.clear();
+    // Typed: the keys go to the field and back to the list.
+    key(&mut h, egui::Key::F, egui::Modifiers::COMMAND);
+    h.run_steps(1);
+    h.input_mut().events.push(egui::Event::Text("0.45".into()));
+    h.run_steps(3);
+    assert_eq!(listed_mixes(&h), [second], "what it is mixed of");
+    shot(&mut h, "mixing_list_filtered");
+    h.input_mut().events.push(egui::Event::Text(" >99".into()));
+    h.run_steps(1);
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    h.run_steps(3);
+    assert!(h.query_by_label("Max thickness > 99").is_some(), "the comparison is a token");
+    assert!(listed(&h).is_empty() && h.query_by_label("No mix matches these filters.").is_some());
+    assert_eq!(stored(&mut h).0, third, "the sheet keeps its mix");
+    assert!(h.get_by_role_and_label(Role::Button, "Delete mix").accesskit_node().is_disabled(), "none listed is selected");
+    shot(&mut h, "mixing_list_no_match");
+    // Another mix: it shows.
+    h.state_mut().duplicate_mix(first);
+    h.run_steps(3);
+    let (copy, _) = stored(&mut h);
+    assert!(!h.state().mix.grid.filters.is_set());
+    assert_eq!(selected(&h), [MixRow::Stored(copy)]);
+    assert!(listed_mixes(&h).contains(&copy));
+}
+
+/// The list's columns hide and move as the log's, kept between sessions
+/// under its own name; the run always shows.
+#[test]
+fn the_list_s_columns_are_kept() {
+    let (mut h, _) = three_mixes();
+    let app = h.state_mut();
+    app.mix.grid.set_hidden(&mut app.store, THICKNESS_COLUMN, true);
+    app.mix.grid.set_hidden(&mut app.store, RUN_COLUMN, true);
+    h.run_steps(2);
+    let shown = h.state().mix.grid.shown_columns();
+    assert_eq!(shown.0, [RUN_COLUMN, AIRFOIL_COLUMN]);
+    assert!(!shown.1.contains(&THICKNESS_COLUMN));
+    assert!(h.state().explorer.grid.hidden.is_empty(), "the log's are its own");
+    // Airfoils dragged before the first of the others.
+    let at = |h: &Harness<'static, App>, column: usize| h.state().mix.grid.sections.iter().find(|s| s.0 == column).unwrap().1.center();
+    let (from, to) = (at(&h, MADE_COLUMN), at(&h, shown.1[0]));
+    drag(&mut h, from, to);
+    assert_eq!(h.state().mix.grid.shown_columns().1[0], MADE_COLUMN);
+    let kept = crate::grid::Grid::<MixRow>::kept(&MIXES, &h.state().store);
+    assert_eq!(kept.shown_columns(), h.state().mix.grid.shown_columns());
+    shot(&mut h, "mixing_list_columns");
+    let app = h.state_mut();
+    app.mix.grid.reset_order(&mut app.store);
+    assert_eq!(h.state().mix.grid.order, (MIXES.order)());
+}
+
+/// Ctrl and Shift select several mixes, the sheet keeping its own; Ctrl+C
+/// copies them under the heads, and Delete deletes them all as one step,
+/// which Undo takes back. The mix on the sheet gone with them, the one
+/// under it as the list is sorted is opened.
+#[test]
+fn several_mixes_are_copied_and_deleted() {
+    let (mut h, [first, second, third]) = three_mixes();
+    let before = h.state().projects.file.clone().unwrap();
+    let ctrl = egui::Modifiers::COMMAND;
+    let primary = egui::PointerButton::Primary;
+    click_row(&mut h, MixRow::Stored(first), primary, ctrl);
+    assert_eq!((selected(&h), stored(&mut h).0), (vec![MixRow::Stored(first), MixRow::Stored(third)], third));
+    assert!(h.query_by_label("3 mixes, 2 selected").is_some());
+    shot(&mut h, "mixing_list_several");
+    h.input_mut().events.push(egui::Event::Copy);
+    h.run_steps(1);
+    let text = h.output().platform_output.commands.iter().find_map(|c| if let egui::OutputCommand::CopyText(t) = c { Some(t.clone()) } else { None }).expect("copied");
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines[0], "Run\tMix\tMax thickness\tThickness position\tMax camber\tCamber position\tLeading-edge radius\tAirfoils");
+    assert!(lines.len() == 3 && lines[1].starts_with(&format!("{third}\t")) && lines[2].ends_with("naca2412 0.20, naca0012 0.80"), "{lines:?}");
+    assert_eq!(h.state().status, "Copied 2 mixes");
+    // The row menu of one of them is for both.
+    click_row(&mut h, MixRow::Stored(first), egui::PointerButton::Secondary, egui::Modifiers::NONE);
+    assert!(h.query_by_role_and_label(Role::Button, "Delete 2 mixes").is_some());
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    h.run_steps(2);
+    key(&mut h, egui::Key::Delete, egui::Modifiers::NONE);
+    h.run_steps(3);
+    assert_eq!(mixes(&h), [second]);
+    assert_eq!((stored(&mut h).0, selected(&h)), (second, vec![MixRow::Stored(second)]));
+    assert_eq!(h.state().status, "Deleted 2 mixes. Undo (Ctrl+Z) brings them back");
+    assert_eq!(h.state().mix_undo_text(), "&Undo delete 2 mixes");
+    undo_key(&mut h, true);
+    assert_eq!(h.state().status, "Brought back 2 mixes");
+    assert_eq!(h.state().projects.file.as_ref().unwrap().runs, before.runs);
+    assert_eq!(h.state().projects.file.as_ref().unwrap().airfoils, before.airfoils);
+    assert_eq!(stored(&mut h).0, third);
+    undo_key(&mut h, false);
+    assert_eq!(mixes(&h), [second]);
+    undo_key(&mut h, true);
+    // A range by Shift, and all by Ctrl+A.
+    h.run_steps(2);
+    click_row(&mut h, MixRow::Stored(second), primary, egui::Modifiers::SHIFT);
+    assert_eq!(selected(&h), [MixRow::Stored(second), MixRow::Stored(third)]);
+    key(&mut h, egui::Key::A, ctrl);
+    assert_eq!(selected(&h).len(), 3);
+    h.get_by_role_and_label(Role::Button, "Delete mix").click();
+    h.run_steps(3);
+    assert!(mixes(&h).is_empty() && h.state().mix_is_empty());
+    undo_key(&mut h, true);
+    assert_eq!(mixes(&h), [third, second, first]);
+    // Sorted the other way, the next is the one under it there.
+    h.state_mut().mix.grid.sort = (RUN_COLUMN, true);
+    h.state_mut().adjust_mix(second);
+    h.run_steps(3);
+    key(&mut h, egui::Key::Delete, egui::Modifiers::NONE);
+    h.run_steps(3);
+    assert_eq!(stored(&mut h).0, third);
+}
+
+/// The list has the keys: Up and Down open the next mix, one step of the
+/// history however many are looked through; with Shift they select, with
+/// Ctrl they move without selecting, and Enter opens the current mix.
+#[test]
+fn the_keys_walk_the_list() {
+    let (mut h, [first, second, third]) = three_mixes();
+    let press = |h: &mut Harness<'static, App>, k: egui::Key, m: egui::Modifiers| {
+        key(h, k, m);
+        h.run_steps(2);
+    };
+    let none = egui::Modifiers::NONE;
+    let undo = h.state().mix_undo_text();
+    press(&mut h, egui::Key::ArrowDown, none);
+    assert_eq!((stored(&mut h).0, selected(&h)), (second, vec![MixRow::Stored(second)]));
+    press(&mut h, egui::Key::ArrowDown, none);
+    assert_eq!(stored(&mut h).0, first);
+    press(&mut h, egui::Key::ArrowDown, none);
+    assert_eq!(stored(&mut h).0, first, "the last");
+    assert_eq!(h.state().mix_undo_text(), format!("&Undo adjust run {first}"));
+    undo_key(&mut h, true);
+    assert_eq!((stored(&mut h).0, h.state().mix_undo_text()), (third, undo), "one step");
+    press(&mut h, egui::Key::ArrowDown, egui::Modifiers::SHIFT);
+    assert_eq!((selected(&h), stored(&mut h).0), (vec![MixRow::Stored(second), MixRow::Stored(third)], third));
+    press(&mut h, egui::Key::ArrowDown, egui::Modifiers::COMMAND);
+    assert_eq!(selected(&h).len(), 2, "moved without selecting");
+    press(&mut h, egui::Key::Enter, none);
+    assert_eq!((stored(&mut h).0, selected(&h)), (first, vec![MixRow::Stored(first)]));
+}
+
+/// In Mixing, Edit's and Runs' items for rows are the list's: they copy and
+/// delete the selected mixes, filter them and hide their columns, and what
+/// only the log has is not available.
+#[test]
+fn the_menus_are_the_list_s_in_mixing() {
+    let (mut h, [first, second, _]) = three_mixes();
+    menu_item(&mut h, "Edit", "Delete selected mixes");
+    assert_eq!(mixes(&h), [second, first]);
+    menu_item(&mut h, "Runs", "Invert filter");
+    assert!(h.state().mix.grid.filters.invert && !h.state().explorer.grid.filters.invert);
+    menu_item(&mut h, "Runs", "Clear all filters");
+    assert!(!h.state().mix.grid.filters.is_set());
+    h.state_mut().set_explorer_visible(false);
+    menu_item(&mut h, "Runs", "Filter mixes");
+    h.run_steps(3);
+    assert!(h.state().explorer_visible);
+    assert_eq!(h.state().mix.grid.filter_id, h.ctx.memory(|m| m.focused()));
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    h.get_by_label("Runs").click();
+    h.run_steps(3);
+    assert!(h.get_by_role_and_label(Role::Button, "Columns").accesskit_node().is_disabled(), "the log's views");
+}
+
+/// The heads stand on one line each where the list has the room for all its
+/// columns so, else on up to two; columns that still do not fit are
+/// scrolled to.
+#[test]
+fn a_narrow_list_scrolls_across() {
+    let (mut h, _) = three_mixes();
+    let wide = h.state().mix.grid.shown_columns();
+    // (The heads are not in the mix column, whose facts say Max thickness.)
+    let heads = |h: &Harness<'static, App>| {
+        let table = h.state().mix.grid.table_rect;
+        let painted = texts_in(h, egui::Rect::from_min_size(table.min, egui::vec2(table.width(), crate::grid::HEAD)));
+        painted.into_iter().map(|t| t.0).collect::<Vec<_>>()
+    };
+    let (one, two) = (["Max thickness", "Leading-edge radius"], ["thickness", "Leading-edge"]);
+    assert!(one.iter().all(|t| heads(&h).iter().any(|x| x == t)), "{:?}", heads(&h));
     shot(&mut h, "mixing_heads_one_line");
-    // The widest window that has not the room breaks them, all still there.
-    let broken = (0..80).map(|k| 1500.0 - 10.0 * k as f32).map(|w| heights(&mut h, w)).find(|r| !r.iter().all(one)).unwrap();
-    assert!(broken.iter().all(|r| r.is_some()) && !broken.iter().any(one), "{broken:?}");
+    h.set_size(egui::vec2(1150.0, 900.0));
+    h.run_steps(4);
+    assert!(two.iter().all(|t| heads(&h).iter().any(|x| x == t)), "{:?}", heads(&h));
     shot(&mut h, "mixing_heads_two_lines");
+    h.set_size(egui::vec2(760.0, 700.0));
+    h.run_steps(4);
+    assert_eq!(h.state().mix.grid.shown_columns(), wide, "no column goes");
+    let last = |h: &Harness<'static, App>| h.state().mix.grid.sections.iter().find(|s| s.0 == MADE_COLUMN).map(|s| s.1);
+    let table = h.state().mix.grid.table_rect;
+    assert!(last(&h).is_none_or(|r| r.right() > table.right()), "past the edge");
+    h.state_mut().mix.grid.scroll_across_to(1e4);
+    h.run_steps(3);
+    shot(&mut h, "mixing_list_narrow");
+    assert!(last(&h).is_some_and(|r| r.right() <= table.right() + 0.5), "{:?} {} {table:?}", last(&h), h.state().mix.grid.scrolled_across);
+    // A little wider, the list stays at its end with no empty frame.
+    h.set_size(egui::vec2(860.0, 700.0));
+    h.run_steps(1);
+    let table = h.state().mix.grid.table_rect;
+    assert!(last(&h).is_some_and(|r| (r.right() - table.right()).abs() < 1.0), "{:?} {table:?}", last(&h));
 }
 
 /// The mix takes every fit as it lies in the project and places none
@@ -1883,8 +2137,7 @@ fn a_stored_mix_is_found_again_in_both_views() {
     h.state_mut().set_mode(Mode::Mixing);
     h.run_steps(3);
     assert!(h.query_by_role_and_label(Role::Button, "Adjust a stored mix").is_none(), "the list shows them");
-    h.get_by_role_and_label(Role::Button, &format!("{name}, run {number}")).click();
-    h.run_steps(3);
+    click_row(&mut h, MixRow::Stored(number), egui::PointerButton::Primary, egui::Modifiers::NONE);
     adjusted(&h);
     // The list hidden: a menu of the invitation.
     h.state_mut().new_mix();
@@ -2701,7 +2954,8 @@ fn a_long_mix_name_is_whole_on_hover() {
                 // The field's tooltip, which says the name too, closed.
                 h.input_mut().events.push(egui::Event::PointerGone);
                 h.run_steps(3);
-                let title = place(&h, name);
+                let bar = h.state().regions.title;
+                let title = rects_of(&h, name).into_iter().map(|r| r / h.ctx.pixels_per_point()).find(|r| bar.contains(r.center())).expect("the title");
                 assert!(elided_in(&h, title.expand(0.5), name), "{case}");
                 let composition = h.state().mix_composition();
                 assert_eq!(tooltips_at(&mut h, title.left_center() + egui::vec2(20.0, 0.0)), [name.clone(), composition], "{case}");
@@ -2726,7 +2980,8 @@ fn a_long_mix_name_is_whole_on_hover() {
                 h.state_mut().mix.name = "Wing root".into();
                 h.run_steps(4);
                 assert_eq!(tooltips_at(&mut h, field.center()), [tip.clone()], "{case}");
-                let title = place(&h, "Wing root");
+                let bar = h.state().regions.title;
+                let title = rects_of(&h, "Wing root").into_iter().map(|r| r / h.ctx.pixels_per_point()).find(|r| bar.contains(r.center())).expect("the title");
                 let composition = h.state().mix_composition();
                 assert_eq!(tooltips_at(&mut h, title.center()), [composition], "{case}");
             }

@@ -103,13 +103,41 @@ mixing-mixes-count =
         [one] { $count } mix
        *[other] { $count } mixes
     }
-# The draft's row in the list, named for a screen reader.
-mixing-draft-item = { $name }, not in the project yet
-# The tooltips of the bin in the list's bar: of a stored mix, of the draft, with neither.
-mixing-delete-tip = Delete the selected mix from the project. Undo (Ctrl+Z) brings it back
+# The same with filters set: how many of them they leave.
+mixing-mixes-count-shown =
+    { $shown } of { $count ->
+        [one] { $count } mix
+       *[other] { $count } mixes
+    }
+# In the Run column: the mix on the sheet, not in the project yet.
+mixing-draft = Draft
+# The tooltips of the bin in the list's bar: of a stored mix, of several, of the draft, with no mix in the project, with none selected.
+mixing-delete-tip = Delete the selected mix from the project (Delete). Undo (Ctrl+Z) brings it back
+mixing-delete-several-tip = Delete the selected mixes from the project (Delete). Undo (Ctrl+Z) brings them back
 mixing-discard-tip = Let this draft go
 mixing-delete-none = No mix to delete
-mixing-run = Run { $run }
+mixing-select-mixes-first = Select mixes in the list first
+mixing-copy-tip = Copy the selected mixes with column headers as tab-separated text (Ctrl+C)
+mixing-status-copied =
+    Copied { $count ->
+        [one] { $count } mix
+       *[other] { $count } mixes
+    }
+# The list's filter, as the log's (runlog-filter-hint, log-filter-field-tip), and its tokens.
+mixing-filter-hint = Filter mixes: words, or a comparison such as >12 (max thickness in %)
+mixing-filter-tip =
+    Filter mixes across all columns plus active column filters.
+    Every word must match. Text matches substrings (e.g., part of the name of an airfoil mixed).
+    Comparisons filter the max thickness in % (>12, <=9.5); =sharp matches an exact cell.
+    Press Enter to apply and return to the table (Ctrl+F or / focuses the filter).
+mixing-invert-tip = Invert the filter: show the mixes it does not match
+mixing-token-not-tip = Showing the mixes the filters do not match
+mixing-token-comparison-tip = A bare comparison compares the max thickness in %: a click edits it
+mixing-no-match = No mix matches these filters.
+mixing-reset-columns-tip = Reset the columns to their default order (Run, Mix, Max thickness, ...)
+# A cell without a value (an airfoil without camber has no camber position), and its tooltip.
+mixing-none = None
+mixing-none-tip = This mix has none
 mixing-hide-table = Hide the mixes (Ctrl+Shift+E)
 mixing-show-table = Show the mixes (Ctrl+Shift+E)
 # The table's heads.
@@ -226,8 +254,14 @@ mixing-update-tip = Store the mix over run { $run } and its airfoil, keeping the
 mixing-plan-update = Run { $run } was mixed of other fits: what it mixes has changed since
 mixing-status-adjusting = Adjusting run { $run }, { $name }
 mixing-status-deleted = Deleted run { $run }, { $name }. Undo (Ctrl+Z) brings it back
+mixing-status-deleted-several = Deleted { $count } mixes. Undo (Ctrl+Z) brings them back
 mixing-menu-duplicate = Duplicate mix
 mixing-menu-delete = Delete mix
+mixing-menu-delete-several = Delete { $count } mixes
+# In Edit and Runs, for the list of the mixes.
+mixing-menu-copy-selected = &Copy selected mixes
+mixing-menu-delete-selected = De&lete selected mixes
+mixing-menu-filter = &Filter mixes
 mixing-not-a-mix = Run { $run } is not a mix
 # The notice of the fits a stored mix named that are gone ($names: their airfoils).
 mixing-gone =
@@ -267,6 +301,7 @@ mixing-step-new = new mix
 mixing-step-airfoils = mix selected airfoils
 mixing-step-duplicate = duplicate mix
 mixing-step-delete = delete { $name }
+mixing-step-delete-several = delete { $count } mixes
 mixing-step-name = name
 mixing-step-group = spline group
 mixing-step-fit = fit of { $name }
@@ -279,6 +314,7 @@ mixing-step-update = update run { $run }
 # What undoing them did, and why it (or doing them again) did not ($error: a sentence).
 mixing-status-add-undone = Took run { $run }, { $name }, out of the project
 mixing-status-delete-undone = Brought back run { $run }, { $name }
+mixing-status-delete-several-undone = Brought back { $count } mixes
 mixing-status-not-undone = Not undone: { $error }
 mixing-status-not-redone = Not redone: { $error }
 mixing-step-deleted = Edit > Restore deleted runs can still bring back runs of { $name }.

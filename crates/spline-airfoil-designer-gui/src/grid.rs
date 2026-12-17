@@ -65,6 +65,11 @@ pub(crate) struct Spec {
     pub help: fn(usize) -> &'static str,
     /// The columns in their first order.
     pub order: fn() -> Vec<usize>,
+    /// What its rows are sorted by at first, and whether ascending.
+    pub sort: (usize, bool),
+    /// The most room the airfoils' names take, in points: a longer one is
+    /// cut there, whole on hover.
+    pub name_max: f32,
     /// The column a comparison typed without one compares.
     pub compared: usize,
     /// Its columns are axes of the runs plot (a head's menu).
@@ -80,6 +85,8 @@ pub(crate) struct Texts {
     pub invert_tip: &'static str,
     pub not_tip: &'static str,
     pub comparison_tip: &'static str,
+    /// What an empty cell ([`Cell::Empty`]) is called, and its tooltip.
+    pub unused: &'static str,
     pub unused_tip: &'static str,
     pub reset_tip: &'static str,
 }
@@ -135,6 +142,8 @@ pub(crate) struct Grid<R> {
     pub names: egui::Vec2,
     /// The filter field takes the keys on its next frame (Ctrl+F, /).
     pub focus_filter: bool,
+    /// The filter field, as last drawn.
+    pub filter_id: Option<egui::Id>,
     /// The last click was outside the table: it does not take the keys back
     /// by itself.
     pub keys_elsewhere: bool,
@@ -180,7 +189,7 @@ impl<R: RowKey> Grid<R> {
         Grid {
             spec,
             filters: Filters::default(),
-            sort: (RUN_COLUMN, true),
+            sort: spec.sort,
             order,
             hidden: BTreeSet::new(),
             anchor: None,
@@ -192,6 +201,7 @@ impl<R: RowKey> Grid<R> {
             scrolled_across: 0.0,
             names: egui::Vec2::ZERO,
             focus_filter: false,
+            filter_id: None,
             keys_elsewhere: false,
             sections: Vec::new(),
             shaded: None,
@@ -478,13 +488,13 @@ impl<R: RowKey> Grid<R> {
     }
 
     /// The columns' widths as rows and their heads' lines: a column as
-    /// wide as its head on up to two lines with room for the sort triangle
-    /// and the funnel, or its widest cell (the Run column with a search's
-    /// chevron and the indent of its runs, the Airfoil column with the
-    /// profile). Measured when the rows change.
-    pub fn widths(&mut self, ui: &Ui, list: &List<R>, inset: RunInset, profiles: bool) -> Rc<Widths> {
+    /// wide as its head on up to two lines (`whole`: on one) with room for
+    /// the sort triangle and the funnel, or its widest cell (the Run column
+    /// with a search's chevron and the indent of its runs, the Airfoil
+    /// column with the profile). Measured when the rows change.
+    pub fn widths(&mut self, ui: &Ui, list: &List<R>, inset: RunInset, profiles: bool, whole: bool) -> Rc<Widths> {
         let key = (ui.ctx().pixels_per_point().to_bits(), profiles);
-        if let Some((_, w)) = list.widths.borrow().as_ref().filter(|(k, _)| *k == key) {
+        if let Some((_, w)) = list.widths.borrow()[usize::from(whole)].as_ref().filter(|(k, _)| *k == key) {
             return w.clone();
         }
         let _s = crate::perf::span("table.widths");
@@ -503,8 +513,9 @@ impl<R: RowKey> Grid<R> {
         let mut heads = Vec::with_capacity(n);
         let mut names = Vec::with_capacity(n);
         for c in 0..n {
-            let (lines, mut head) = head_lines((self.spec.label)(c), &measure);
-            let mut cells = widest[c];
+            let name = (self.spec.label)(c);
+            let (lines, mut head) = if whole { (vec![name.to_string()], measure(name)) } else { head_lines(name, &measure) };
+            let mut cells = if c == AIRFOIL_COLUMN { widest[c].min(self.spec.name_max) } else { widest[c] };
             if c == RUN_COLUMN {
                 cells += inset.cells;
                 head += inset.head;
@@ -516,10 +527,10 @@ impl<R: RowKey> Grid<R> {
             let cell_extra = if c != RUN_COLUMN && list.numeric[c] { size::CELL_PADDING + NUMBER_RIGHT } else { CELL_EXTRA };
             width.push((head + HEAD_EXTRA).max(cells + cell_extra).ceil());
             heads.push(lines);
-            names.push(measure((self.spec.label)(c)));
+            names.push(measure(name));
         }
         let w = Rc::new(Widths { width, heads, names, run_head: inset.head });
-        *list.widths.borrow_mut() = Some((key, w.clone()));
+        list.widths.borrow_mut()[usize::from(whole)] = Some((key, w.clone()));
         w
     }
 
@@ -572,7 +583,10 @@ impl<R: RowKey> Grid<R> {
     pub fn lay(&mut self, ui: &Ui, p: &Palette, area: Rect, list: &List<R>, inset: RunInset, profiles: bool) -> Laid {
         let (pinned, rest) = self.shown_columns();
         self.begin_heads(ui);
-        let widths = self.widths(ui, list, inset, profiles);
+        // The heads on one line each where all the columns have the room so.
+        let all = |w: &Widths| size::GUTTER + pinned.iter().chain(&rest).map(|&c| w.width[c]).sum::<f32>() + size::SCROLL_BAR;
+        let widths = Some(self.widths(ui, list, inset, profiles, true)).filter(|w| all(w) <= area.width());
+        let widths = widths.unwrap_or_else(|| self.widths(ui, list, inset, profiles, false));
         let pinned_width = size::GUTTER + pinned.iter().map(|&c| widths.width[c]).sum::<f32>();
         let mut lefts = vec![0.0];
         for &c in &rest {
@@ -619,11 +633,15 @@ impl<R: RowKey> Grid<R> {
             .id_salt((self.spec.id, "rows"))
             .auto_shrink([false, false])
             .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden);
-        if let Some(x) = self.scroll_to[0].take() {
-            area_ = area_.horizontal_scroll_offset(x);
+        // Never past the end: an offset asked for beyond it, or left there
+        // by fewer rows or narrower columns, would spring back over several
+        // frames with nothing drawn.
+        let most = (content - viewport.size()).max(egui::Vec2::ZERO);
+        if let Some(x) = self.scroll_to[0].take().or(Some(self.scrolled_across).filter(|&x| x > most.x)) {
+            area_ = area_.horizontal_scroll_offset(x.clamp(0.0, most.x));
         }
-        if let Some(y) = self.scroll_to[1].take().or(scroll) {
-            area_ = area_.vertical_scroll_offset(y);
+        if let Some(y) = self.scroll_to[1].take().or(scroll).or(Some(self.scrolled).filter(|&y| y > most.y)) {
+            area_ = area_.vertical_scroll_offset(y.clamp(0.0, most.y));
         }
         let focused = ui.memory(|m| m.has_focus(self.spec.focus()));
         let current = self.current.and_then(|c| list.places.get(&c).copied()).or(shown);
@@ -729,6 +747,7 @@ impl<R: RowKey> Grid<R> {
                 x += w(c);
                 let mut cell = CellLook { p, numeric: false, inset: 0.0, bold: false, color: p.ink, profile: None };
                 let outline;
+                let mut cut = None;
                 if c == RUN_COLUMN {
                     cell.bold = own;
                     if sums_up {
@@ -766,9 +785,16 @@ impl<R: RowKey> Grid<R> {
                             ui.interact(box_, grid.with(("profile", id)), Sense::hover()).on_hover_text(i18n::s("log-profiles-tip"));
                         }
                     }
+                    if spec.name_max.is_finite() {
+                        let room = rect.width() - CELL_EXTRA - if outline.is_some() { size::PROFILE[0] + size::CELL_PADDING } else { 0.0 };
+                        let (whole, text) = &cells[c];
+                        cut = Some((whole.clone(), widgets::elided(ui, text, &FontId::proportional(typeface::BASE), room))).filter(|cell| cell.1 != *text);
+                    }
                 }
-                paint_cell(&painter, rect, &cells[c], &cell);
-                name_cell(ui, spec, grid.with((id, c)), rect, pinned_rect, &cells[c]);
+                paint_cell(&painter, rect, cut.as_ref().unwrap_or(&cells[c]), &cell);
+                if let Some(name) = name_cell(ui, spec, grid.with((id, c)), rect, pinned_rect, &cells[c]).filter(|_| cut.is_some()) {
+                    name.on_hover_text(&cells[c].1);
+                }
             }
         }
         // The focus row: a 1-point outline inside it in the edge grey, as a
@@ -1049,6 +1075,7 @@ impl<R: RowKey> Grid<R> {
         let width = (ui.available_width() - size::CONTROL_HEIGHT - size::CONTROL_GAP).max(size::FIELD_MIN_WIDTH);
         let before = self.filters.text.clone();
         let (edit, cleared) = widgets::clearable_field(ui, p, &format!("{}_filter", self.spec.id), &mut self.filters.text, width, i18n::s(self.spec.texts.filter_hint));
+        self.filter_id = Some(edit.id);
         if std::mem::take(&mut self.focus_filter) {
             edit.request_focus();
         }
@@ -1315,7 +1342,7 @@ impl<R: RowKey> Grid<R> {
                     for k in range {
                         let v = &values[k];
                         let mut checked = !shown_excluded.contains(&v.text);
-                        let text = if v.text.is_empty() { i18n::s("runlog-not-used") } else { v.text.as_str() };
+                        let text = if v.text.is_empty() { i18n::s(self.spec.texts.unused) } else { v.text.as_str() };
                         let color = if ruled_out.contains(&v.text) { p.pencil } else { p.ink };
                         let (row, hover) = ui.allocate_exact_size(egui::vec2(ui.available_width(), ROW), Sense::hover());
                         if hover.hovered() {
@@ -1452,8 +1479,10 @@ pub(crate) struct List<R> {
     /// Columns view's are worked out from them.
     cell_widths: RefCell<Option<(u32, Rc<Vec<f32>>)>>,
     /// Per column: its width as rows and the lines of its head, for a
-    /// font scale and whether profiles are drawn.
-    widths: RefCell<Option<((u32, bool), Rc<Widths>)>>,
+    /// font scale and whether profiles are drawn; with the heads on up to
+    /// two lines, and on one.
+    #[allow(clippy::type_complexity)]
+    widths: RefCell<[Option<((u32, bool), Rc<Widths>)>; 2]>,
 }
 
 impl<R: RowKey> List<R> {
@@ -1736,7 +1765,7 @@ pub(crate) fn token_text(spec: &Spec, column: usize, said: Option<&String>, excl
         let words: Vec<String> = parse_filter(condition).iter().map(comparison_words).collect();
         return format!("{name} {}", words.join(" "));
     }
-    let shown = |v: &String| if v.is_empty() { i18n::t("runlog-not-used") } else { v.clone() };
+    let shown = |v: &String| if v.is_empty() { i18n::t(spec.texts.unused) } else { v.clone() };
     let kept: Vec<String> = all.iter().filter(|v| !excluded.contains(*v)).map(shown).collect();
     let out: Vec<String> = excluded.iter().map(shown).collect();
     let column = ("column", i18n::FluentValue::from(name));
@@ -1925,19 +1954,16 @@ fn paint_cell(painter: &egui::Painter, rect: Rect, cell: &(Cell, String), look: 
 }
 
 /// Names a painted cell for a screen reader (and the tests), and gives a
-/// cell of a setting the run did not use its tooltip.
-pub(crate) fn name_cell(ui: &Ui, spec: &Spec, id: egui::Id, rect: Rect, clip: Rect, cell: &(Cell, String)) {
+/// cell of a setting the run did not use its tooltip; where it shows.
+pub(crate) fn name_cell(ui: &Ui, spec: &Spec, id: egui::Id, rect: Rect, clip: Rect, cell: &(Cell, String)) -> Option<egui::Response> {
     let rect = rect.intersect(clip);
     if rect.width() <= 0.0 || rect.height() <= 0.0 || cell.0 == Cell::Blank {
-        return;
+        return None;
     }
     let response = ui.interact(rect, id, Sense::hover());
-    if cell.0 == Cell::Empty {
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, i18n::s("runlog-not-used")));
-        response.on_hover_text(i18n::s(spec.texts.unused_tip));
-    } else {
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &cell.1));
-    }
+    let unused = cell.0 == Cell::Empty;
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, if unused { i18n::s(spec.texts.unused) } else { &cell.1 }));
+    Some(if unused { response.on_hover_text(i18n::s(spec.texts.unused_tip)) } else { response })
 }
 
 /// Headers and pinned names sit outside the cells' ScrollArea. Forward

@@ -25,9 +25,9 @@
 //! from it, which Edit > Undo and Redo take in Mixing.
 //!
 //! This module holds the state, its rules and the mix column; the sheet is
-//! in [`crate::mix_sheet`].
+//! in [`crate::mix_sheet`], the list of the mixes in [`crate::mix_list`].
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::ops::Range;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -45,8 +45,10 @@ use web_time::Instant;
 
 use crate::app::App;
 use crate::explorer::Row;
+use crate::grid::Grid;
 use crate::history::History;
 use crate::i18n;
+use crate::mix_list::MixRow;
 use crate::radar;
 use crate::theme::{size, typeface, Glyph, Palette, SettingsGrid};
 use crate::widgets;
@@ -199,11 +201,16 @@ pub struct MixState {
     /// The chart was dragged on the last frame: what it changes is stored
     /// when it is let go.
     pub(crate) dragging: bool,
-    /// The mix whose row of the list has the keys, as last drawn.
-    pub(crate) row_focused: Option<u32>,
-    /// The mix the list showed selected on the last frame (none, the
-    /// draft): another one scrolls into view.
-    pub(crate) row_shown: Option<u32>,
+    /// The list of the mixes ([`crate::mix_list`]): its table and the
+    /// selected rows.
+    pub grid: Grid<MixRow>,
+    pub selected: BTreeSet<MixRow>,
+    /// The mix the sheet showed as the list was asked for last: another one
+    /// is selected there and scrolls into view.
+    pub(crate) row_shown: Option<MixRow>,
+    /// The list as made last, and the cells of its rows.
+    pub(crate) list: Option<std::rc::Rc<crate::mix_list::MixList>>,
+    pub(crate) cells: crate::mix_list::MixCells,
     /// The chosen airfoil whose row, spoke or source line is under the
     /// pointer (as last drawn): its row has the hover fill, its spoke and
     /// its source on the plot show in ink.
@@ -255,8 +262,9 @@ pub struct MixState {
     pub(crate) found: Option<(u64, String, Option<MixGroup>, Vec<usize>)>,
 }
 
-impl Default for MixState {
-    fn default() -> Self {
+impl MixState {
+    /// An empty mix, the list of the mixes with its table as `grid` has it.
+    pub fn new(grid: Grid<MixRow>) -> Self {
         MixState {
             chosen: vec![],
             group: None,
@@ -271,8 +279,11 @@ impl Default for MixState {
             stored: 0,
             waits: false,
             dragging: false,
-            row_focused: None,
+            grid,
+            selected: BTreeSet::new(),
             row_shown: None,
+            list: None,
+            cells: Default::default(),
             hovered: None,
             hover_now: None,
             lit_spoke: None,
@@ -541,6 +552,11 @@ fn numbered_of(base: &str, name: &str) -> bool {
     name.strip_prefix(before).and_then(|n| n.strip_suffix(after)).is_some_and(|n| n.parse::<usize>().is_ok_and(|n| n >= 2))
 }
 
+/// Whether the step from `from` to `to` did no more than open a stored mix.
+fn opens(from: &Snapshot, to: &Snapshot) -> bool {
+    to.named != from.named && to.stored == from.stored && to.entry.is_some()
+}
+
 /// A step of the mix from `from` to `to` in words, as Edit > Undo and Redo
 /// name it, `added` where it stored a mix as a new one: another mix begun,
 /// opened or made, an airfoil added or removed, the group, a fit, a lock,
@@ -598,6 +614,8 @@ impl App {
             return;
         }
         self.take_name();
+        self.explorer.grid.close_popup();
+        self.mix.grid.close_popup();
         self.mode = mode;
         self.store.set_string("panels/mode", mode.value());
         if mode == Mode::Mixing {
@@ -1169,12 +1187,20 @@ impl App {
     }
 
     /// Adjust mix: opens stored mix `number` in Mixing, to be changed in
-    /// place. One step of the mix's history.
+    /// place. One step of the mix's history, with the mixes opened just
+    /// before it and not changed: looking through the list with the keys is
+    /// one step, which Undo takes back to where it began.
     pub fn adjust_mix(&mut self, number: u32) {
         if !self.projects.run(number).is_some_and(Run::is_mix) {
             return self.set_status(i18n::tf("mixing-not-a-mix", &[("run", number.into())]));
         }
+        self.take_name();
+        let history = &self.mix.history.0;
+        let opened = history.undo_step(history.current()).is_some_and(|(to, from)| opens(from, to));
         self.mix_step(|app| app.load_mix(number));
+        if opened {
+            self.mix.history.0.join_last();
+        }
         self.set_mode(Mode::Mixing);
         let name = self.mix.entry.map(|e| self.projects.airfoil_name(e.airfoil).to_string()).unwrap_or_default();
         self.set_status(i18n::tf("mixing-status-adjusting", &[("name", name.into()), ("run", number.into())]));
@@ -1247,52 +1273,67 @@ impl App {
         self.being_fitted(airfoil).then(|| i18n::tf("mixing-being-fitted", &[("name", self.projects.airfoil_name(airfoil).into())]))
     }
 
-    /// Delete mix: takes stored mix `number` out of the project, and its
-    /// airfoil where the project has nothing else of it. Where it is the
-    /// one on the sheet the one under it in the list is opened (of the
-    /// last, the one over it), or an empty draft. Not asked about: one step
-    /// of the mix's history, which Undo takes back, as the status line
-    /// says.
+    /// Delete mix: [`Self::delete_mixes`] of the one mix `number`.
+    #[cfg(test)]
     pub fn delete_mix(&mut self, number: u32) {
-        if let Some(why) = self.delete_mix_why_not(number) {
-            return self.fail(why);
-        }
-        let mixes = self.stored_mixes();
-        let Some(at) = mixes.iter().position(|m| m.0 == number) else { return };
-        let next = mixes.get(at + 1).or(at.checked_sub(1).and_then(|k| mixes.get(k))).map(|m| m.0);
-        let open = self.mix.entry.is_some_and(|e| e.run == number);
-        let deleted = self.mix_step(|app| {
-            let step = match StoreStep::delete(app.projects.file.as_mut()?, number) {
-                Ok(step) => step,
-                Err(e) => {
-                    app.fail(e.to_string());
-                    return None;
-                }
-            };
-            if step.changes_airfoil() {
-                app.forget_deleted_of(step.place().0);
-            }
-            app.store_taken(step);
-            app.rows_taken_out();
-            match next {
-                Some(next) if open => app.load_mix(next),
-                _ if open => app.empty_mix(),
-                _ => {}
-            }
-            app.refresh_mix();
-            Some(())
-        });
-        if deleted.is_some() {
-            self.set_status(i18n::tf("mixing-status-deleted", &[("name", mixes[at].1.as_str().into()), ("run", number.into())]));
-        }
+        self.delete_mixes(&[number], false);
     }
 
-    /// Lets the draft go: the newest mix of the project is opened in its
-    /// place, or an empty draft left.
-    pub(crate) fn discard_draft(&mut self) {
-        match self.stored_mixes().first() {
-            Some(&(number, _)) => self.adjust_mix(number),
-            None => self.new_mix(),
+    /// Takes the stored mixes `numbers` out of the project, and their
+    /// airfoils where the project has nothing else of them; with `draft`
+    /// the draft on the sheet is let go too. Where the one on the sheet
+    /// goes, the one under it in the list is opened (of the last, the one
+    /// over it: [`App::mix_after`]), or an empty draft. Not asked about: one
+    /// step of the mix's history, which Undo takes back, as the status line
+    /// says.
+    pub(crate) fn delete_mixes(&mut self, numbers: &[u32], draft: bool) {
+        if let Some(why) = numbers.iter().find_map(|&n| self.delete_mix_why_not(n)) {
+            return self.fail(why);
+        }
+        let open = match self.mix.entry {
+            Some(e) => numbers.contains(&e.run),
+            None => draft,
+        };
+        let next = if open { self.mix_after(numbers) } else { None };
+        if numbers.is_empty() {
+            return match next {
+                Some(number) => self.adjust_mix(number),
+                None if draft => self.new_mix(),
+                None => {}
+            };
+        }
+        let deleted = self.mix_step(|app| {
+            let mut deleted = Vec::new();
+            for &number in numbers {
+                let Some(file) = app.projects.file.as_mut() else { break };
+                match StoreStep::delete(file, number) {
+                    Ok(step) => {
+                        if step.changes_airfoil() {
+                            app.forget_deleted_of(step.place().0);
+                        }
+                        deleted.push((number, step.name().to_string()));
+                        app.store_taken(step);
+                    }
+                    Err(e) => app.fail(e.to_string()),
+                }
+            }
+            if !deleted.is_empty() {
+                app.rows_taken_out();
+                match next {
+                    Some(next) if open => app.load_mix(next),
+                    _ if open => app.empty_mix(),
+                    _ => {}
+                }
+                app.refresh_mix();
+            }
+            deleted
+        });
+        if deleted.len() == numbers.len() {
+            let (number, name) = &deleted[0];
+            self.set_status(match deleted.len() {
+                1 => i18n::tf("mixing-status-deleted", &[("name", name.as_str().into()), ("run", (*number).into())]),
+                count => i18n::tf("mixing-status-deleted-several", &[("count", count.into())]),
+            });
         }
     }
 
@@ -1435,6 +1476,8 @@ impl App {
     pub(crate) fn forget_mix(&mut self) {
         self.empty_mix();
         (self.mix.stores, self.mix.stored, self.mix.waits) = (vec![], 0, false);
+        (self.mix.list, self.mix.cells, self.mix.row_shown) = (None, Default::default(), None);
+        self.mix.grid.close_popup();
         self.mix.history = MixHistory(History::new(self.mix_snapshot()));
     }
 
@@ -1548,9 +1591,7 @@ impl App {
         let now = self.mix_snapshot();
         let from = self.mix.history.0.current().clone();
         if let Some(state) = self.mix.history.0.undo(&now) {
-            for i in self.stores_between(&from, &state).rev() {
-                self.take_stored(i, true);
-            }
+            self.take_stores(self.stores_between(&from, &state), true);
             self.restore_mix(state);
         }
     }
@@ -1564,22 +1605,46 @@ impl App {
         let now = self.mix_snapshot();
         let from = self.mix.history.0.current().clone();
         if let Some(state) = self.mix.history.0.redo(&now) {
-            for i in self.stores_between(&from, &state) {
-                self.take_stored(i, false);
-            }
+            self.take_stores(self.stores_between(&from, &state), false);
             self.restore_mix(state);
         }
     }
 
+    /// Takes the stores at `range` back (`back`, the last first) or again;
+    /// the status line says of a mix added or deleted where it went, of
+    /// several deleted how many, and why one could not be.
+    fn take_stores(&mut self, range: Range<usize>, back: bool) {
+        let places: Vec<usize> = if back { range.rev().collect() } else { range.collect() };
+        let (mut said, mut deleted, mut failed) = (None, 0, None);
+        for i in places {
+            match self.take_stored(i, back) {
+                Ok(Some((kind, words))) => {
+                    deleted += usize::from(kind == StoreKind::Deleted);
+                    said = Some(words);
+                }
+                Ok(None) => {}
+                Err(why) => failed = failed.or(Some(why)),
+            }
+        }
+        match (failed, said) {
+            (Some(why), _) => self.fail(why),
+            (None, Some(_)) if deleted >= 2 => {
+                let id = if back { "mixing-status-delete-several-undone" } else { "mixing-status-deleted-several" };
+                self.set_status(i18n::tf(id, &[("count", deleted.into())]));
+            }
+            (None, Some(words)) => self.set_status(words),
+            (None, None) => {}
+        }
+    }
+
     /// Takes what a step stored or deleted ([`MixState::stores`]) back
-    /// (`back`) or again; the status line says of a mix added or deleted
-    /// where it went. Where the project changed so that it cannot
+    /// (`back`) or again: what it was and where the mix went, in words, of
+    /// one added or deleted. Where the project changed so that it cannot
     /// ([`StoreStep::refusal`]), or runs deleted from the mix's airfoil
-    /// can still be restored to it, the project stays as it is and the
-    /// status line says why: the step is passed, so the steps before it
-    /// stay within reach.
-    fn take_stored(&mut self, i: usize, back: bool) {
-        let (Some(Some(step)), Some(file)) = (self.mix.stores.get_mut(i), self.projects.file.as_mut()) else { return };
+    /// can still be restored to it, the project stays as it is, and why:
+    /// the step is passed, so the steps before it stay within reach.
+    fn take_stored(&mut self, i: usize, back: bool) -> Result<Option<(StoreKind, String)>, String> {
+        let (Some(Some(step)), Some(file)) = (self.mix.stores.get_mut(i), self.projects.file.as_mut()) else { return Ok(None) };
         let (key, number) = step.place();
         let deleted = || {
             let airfoil = step.changes_airfoil().then_some(key);
@@ -1588,27 +1653,24 @@ impl App {
         };
         if let Some(reason) = step.refusal(file, back).or_else(deleted) {
             let id = if back { "mixing-status-not-undone" } else { "mixing-status-not-redone" };
-            return self.fail(i18n::tf(id, &[("error", reason.into())]));
+            return Err(i18n::tf(id, &[("error", reason.into())]));
         }
-        if let Err(e) = step.take(file, back) {
-            return self.fail(e.to_string());
-        }
-        let said = match (step.kind(), back) {
+        step.take(file, back).map_err(|e| e.to_string())?;
+        let kind = step.kind();
+        let said = match (kind, back) {
             (StoreKind::Added, true) => Some("mixing-status-add-undone"),
             (StoreKind::Added, false) => Some("mixing-status-added"),
             (StoreKind::Deleted, true) => Some("mixing-status-delete-undone"),
             (StoreKind::Deleted, false) => Some("mixing-status-deleted"),
             (StoreKind::Updated, _) => None,
         };
-        let status = said.map(|id| i18n::tf(id, &[("name", step.name().into()), ("run", number.into())]));
+        let words = said.map(|id| i18n::tf(id, &[("name", step.name().into()), ("run", number.into())]));
         if self.projects.run(number).is_some() {
             self.mix_run_put(key, number);
         } else {
             self.rows_taken_out();
         }
-        if let Some(status) = status {
-            self.set_status(status);
-        }
+        Ok(words.map(|words| (kind, words)))
     }
 
     /// Puts a step of the history back, brought up to date with the
@@ -1634,8 +1696,11 @@ impl App {
     /// stored as it was.
     fn step_of_mix_words(&self, from: &Snapshot, to: &Snapshot) -> String {
         let stores: Vec<&StoreStep> = self.mix.stores[self.stores_between(from, to)].iter().flatten().collect();
-        if let Some(step) = stores.iter().find(|s| s.kind() == StoreKind::Deleted) {
-            return i18n::tf("mixing-step-delete", &[("name", step.name().into())]);
+        let deleted: Vec<_> = stores.iter().filter(|s| s.kind() == StoreKind::Deleted).collect();
+        match deleted.as_slice() {
+            [] => {}
+            [step] => return i18n::tf("mixing-step-delete", &[("name", step.name().into())]),
+            several => return i18n::tf("mixing-step-delete-several", &[("count", several.len().into())]),
         }
         let words = mix_step_words(from, to, stores.iter().any(|s| s.kind() == StoreKind::Added));
         match stores.last() {
